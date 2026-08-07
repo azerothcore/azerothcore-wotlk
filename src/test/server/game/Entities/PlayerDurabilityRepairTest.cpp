@@ -251,6 +251,18 @@ protected:
         return item;
     }
 
+    // The same item, moved from the backpack to an equipment slot with one point of durability left.
+    Item* EquipNearlyBroken(uint8 slot)
+    {
+        Item* item = AddDamagedChest(TEST_REPAIR_MAX_DURABILITY - 1);
+        if (!item)
+            return nullptr;
+
+        Tester->RemoveItem(item->GetBagSlot(), item->GetSlot(), false);
+        Tester->VisualizeItem(slot, item);
+        return item;
+    }
+
     RepairTestGuild* CreateGuild(uint64 bankMoney, uint32 repairPerDay)
     {
         auto* guild = new RepairTestGuild(bankMoney);
@@ -402,4 +414,32 @@ TEST_F(PlayerDurabilityRepairTest, GuildRepairOneItemSavesBankDebitWithRepairedI
     }
 
     EXPECT_EQ(bankBatches, 1u);
+}
+
+// The client hides a weapon whose visible entry is negative.
+TEST_F(PlayerDurabilityRepairTest, BrokenWeaponIsHiddenUntilRepaired)
+{
+    ChestTemplate.Class = ITEM_CLASS_WEAPON;
+    ChestTemplate.SubClass = ITEM_SUBCLASS_WEAPON_SWORD;
+    ChestTemplate.InventoryType = INVTYPE_WEAPON;
+    Item* weapon = EquipNearlyBroken(EQUIPMENT_SLOT_MAINHAND);
+    ASSERT_NE(weapon, nullptr);
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
+
+    Tester->DurabilityPointsLoss(weapon, 1);
+    ASSERT_TRUE(weapon->IsBroken());
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID), -int32(TEST_REPAIR_ITEM_ENTRY));
+
+    Tester->DurabilityRepair(weapon->GetPos(), false, 1.0f, false);
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
+}
+
+TEST_F(PlayerDurabilityRepairTest, BrokenArmorStaysVisible)
+{
+    Item* chest = EquipNearlyBroken(EQUIPMENT_SLOT_CHEST);
+    ASSERT_NE(chest, nullptr);
+
+    Tester->DurabilityPointsLoss(chest, 1);
+    ASSERT_TRUE(chest->IsBroken());
+    EXPECT_EQ(Tester->GetInt32Value(PLAYER_VISIBLE_ITEM_5_ENTRYID), int32(TEST_REPAIR_ITEM_ENTRY));
 }

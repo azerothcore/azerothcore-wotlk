@@ -33,6 +33,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <sstream>
@@ -448,6 +449,7 @@ TEST_F(PlayerSaveOptimizationTest, SaveCharacterFormattingMatchesLegacyOStringSt
     ProbePlayer->SetUInt32Value(PLAYER_EXPLORED_ZONES_1 + 0, 0x00000001u);
     ProbePlayer->SetUInt32Value(PLAYER_EXPLORED_ZONES_1 + 127, 0xFFFFFFFFu);
     ProbePlayer->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID, 12345u);
+    ProbePlayer->SetInt32Value(PLAYER_VISIBLE_ITEM_16_ENTRYID, -23456); // broken weapon, saved as 23456
     ProbePlayer->SetUInt32Value(PLAYER__FIELD_KNOWN_TITLES, 0x55AAu);
 
     // Build expected strings using legacy ostringstream logic
@@ -460,7 +462,7 @@ TEST_F(PlayerSaveOptimizationTest, SaveCharacterFormattingMatchesLegacyOStringSt
 
     std::ostringstream expectedEquip;
     for (uint32 i = 0; i < EQUIPMENT_SLOT_END * 2; ++i)
-        expectedEquip << ProbePlayer->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i) << ' ';
+        expectedEquip << std::abs(ProbePlayer->GetInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i)) << ' ';
     for (uint32 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
         expectedEquip << "0 0 ";
 
