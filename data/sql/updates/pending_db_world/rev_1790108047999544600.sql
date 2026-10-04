@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS `game_event_locale` (
 -- HolidayNames.dbc names, extracted from a 3.3.5a client (locale deDE). Covers the festivals
 -- plus the Call to Arms battleground weekends, the fishing contests, and the Darkmoon Faire /
 -- Brewfest setup phases.
+-- HolidayNames.dbc has no location or setup phase, so the Darkmoon Faire and Brewfest Building
+-- rows mirror the enUS description instead: the zone from AreaTable.dbc (deDE) in parentheses,
+-- and an "Aufbau: " prefix for the setup events.
 -- Only deDE is seeded: a WotLK client's DBCs carry strings for that client's own locale only,
 -- so other locales must be extracted from a client of that locale. enUS uses the base
 -- `game_event`.`description` and needs no row here.
@@ -25,9 +28,9 @@ DELETE FROM `game_event_locale` WHERE `eventEntry` IN (1, 2, 3, 4, 5, 7, 8, 9, 1
 INSERT INTO `game_event_locale` (`eventEntry`, `locale`, `description`) VALUES
 (1, 'deDE', 'Sonnenwendfest'),
 (2, 'deDE', 'Winterhauchfest'),
-(3, 'deDE', 'Dunkelmond-Jahrmarkt'),
-(4, 'deDE', 'Dunkelmond-Jahrmarkt'),
-(5, 'deDE', 'Dunkelmond-Jahrmarkt'),
+(3, 'deDE', 'Dunkelmond-Jahrmarkt (Wälder von Terokkar)'),
+(4, 'deDE', 'Dunkelmond-Jahrmarkt (Wald von Elwynn)'),
+(5, 'deDE', 'Dunkelmond-Jahrmarkt (Mulgore)'),
 (7, 'deDE', 'Mondfest'),
 (8, 'deDE', 'Liebe liegt in der Luft'),
 (9, 'deDE', 'Nobelgartenfest'),
@@ -39,7 +42,7 @@ INSERT INTO `game_event_locale` (`eventEntry`, `locale`, `description`) VALUES
 (19, 'deDE', 'Zu den Waffen: Kriegshymnenschlucht'),
 (20, 'deDE', 'Zu den Waffen: Arathibecken'),
 (21, 'deDE', 'Zu den Waffen: Auge des Sturms'),
-(23, 'deDE', 'Dunkelmond-Jahrmarkt'),
+(23, 'deDE', 'Aufbau: Dunkelmond-Jahrmarkt (Wald von Elwynn)'),
 (24, 'deDE', 'Braufest'),
 (26, 'deDE', 'Pilgerfreudenfest'),
 (50, 'deDE', 'Piratentag'),
@@ -47,8 +50,8 @@ INSERT INTO `game_event_locale` (`eventEntry`, `locale`, `description`) VALUES
 (53, 'deDE', 'Zu den Waffen: Strand der Uralten'),
 (54, 'deDE', 'Zu den Waffen: Insel der Eroberung'),
 (64, 'deDE', 'Angelwettstreit der Kalu''ak'),
-(70, 'deDE', 'Braufest'),
-(71, 'deDE', 'Dunkelmond-Jahrmarkt'),
+(70, 'deDE', 'Aufbau: Braufest (Eisenschmiede)'),
+(71, 'deDE', 'Aufbau: Dunkelmond-Jahrmarkt (Mulgore)'),
 (72, 'deDE', 'Feuerwerksspektakel'),
-(77, 'deDE', 'Dunkelmond-Jahrmarkt'),
-(91, 'deDE', 'Braufest');
+(77, 'deDE', 'Aufbau: Dunkelmond-Jahrmarkt (Wälder von Terokkar)'),
+(91, 'deDE', 'Aufbau: Braufest (Orgrimmar)');
