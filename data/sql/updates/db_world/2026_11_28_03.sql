@@ -1,3 +1,4 @@
+-- DB update 2026_11_28_02 -> 2026_11_28_03
 -- Hot and Cold (quest 12981): Smoldering Scrap Bunny spawns from WotLK Classic sniffs
 -- Builds 45942, 46779, 50664, 51739, 52237 (analysis by Gultask, issue #26441)
 -- Each bunny summons its own Smoldering Scrap where it stands
