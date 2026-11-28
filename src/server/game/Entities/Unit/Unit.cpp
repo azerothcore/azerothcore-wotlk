@@ -61,6 +61,7 @@
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
@@ -451,12 +452,18 @@ Unit::Unit() : WorldObject(),
     _isCombatDisallowed = false;
 
     _lastExtraAttackSpell = 0;
+
+    _spellHistory = new SpellHistory(this);
 }
 
 ////////////////////////////////////////////////////////////
 // Methods of class Unit
 Unit::~Unit()
 {
+    // A player base keeps its kit through RemoveFromWorld(), so a unit destroyed without it would leak it.
+    if (m_vehicleKit)
+        RemoveVehicleKit();
+
     // Detach any AbstractFollowers still targeting this unit (e.g. a summoned pet/guardian/totem's
     // FollowMovementGenerator) before it is destroyed. RemoveAllFollowers() is otherwise only called
     // from RemoveFromWorld(), itself skipped entirely if this unit was already out of world -- so a
@@ -478,6 +485,7 @@ Unit::~Unit()
     delete i_motionMaster;
     delete m_charmInfo;
     delete movespline;
+    delete _spellHistory;
 
     ASSERT(!m_duringRemoveFromWorld);
     ASSERT(!m_attacking);
@@ -546,6 +554,7 @@ void Unit::Update(uint32 p_time)
     }
 
     _UpdateSpells( p_time );
+    _spellHistory->Update();
 
     // update combat timer only for players and pets (only pets with PetAI)
     if (IsInCombat() && (IsPlayer() || ((IsPet() || HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN)) && IsControlledByPlayer())))
@@ -6412,7 +6421,7 @@ void Unit::AddGameObject(GameObject* gameObj)
         // Need disable spell use for owner
         if (createBySpell && createBySpell->IsCooldownStartedOnEvent())
             // note: item based cooldowns and cooldown spell mods with charges ignored (unknown existing cases)
-            ToPlayer()->AddSpellAndCategoryCooldowns(createBySpell, 0, nullptr, true);
+            GetSpellHistory()->StartCooldown(createBySpell, 0, nullptr, true);
     }
 }
 
@@ -6443,7 +6452,7 @@ void Unit::RemoveGameObject(GameObject* gameObj, bool del)
             // Need activate spell use for owner
             if (createBySpell && createBySpell->IsCooldownStartedOnEvent())
                 // note: item based cooldowns and cooldown spell mods with charges ignored (unknown existing cases)
-                ToPlayer()->SendCooldownEvent(createBySpell);
+                GetSpellHistory()->SendCooldownEvent(createBySpell);
         }
     }
 
@@ -7707,7 +7716,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(minion->GetUInt32Value(UNIT_CREATED_BY_SPELL));
 
             if (spellInfo && spellInfo->IsCooldownStartedOnEvent())
-                ToPlayer()->AddSpellAndCategoryCooldowns(spellInfo, 0, nullptr, true);
+                GetSpellHistory()->StartCooldown(spellInfo, 0, nullptr, true);
         }
     }
     else
@@ -7751,7 +7760,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(minion->GetUInt32Value(UNIT_CREATED_BY_SPELL));
             // Remove infinity cooldown
             if (spellInfo && spellInfo->IsCooldownStartedOnEvent())
-                ToPlayer()->SendCooldownEvent(spellInfo);
+                GetSpellHistory()->SendCooldownEvent(spellInfo);
 
             // xinef: clear spell book
             if (m_Controlled.empty())
@@ -12266,8 +12275,14 @@ void Unit::RemoveFromWorld()
         if (IsAIEnabled)
             GetAI()->OnDespawn();
 
+        // A player base keeps its kit (and passengers) across the map change; a creature base keeps the teardown.
         if (IsVehicle())
-            RemoveVehicleKit();
+        {
+            if (IsPlayer() && GetVehicleKit())
+                GetVehicleKit()->DetachAccessories();
+            else
+                RemoveVehicleKit();
+        }
 
         RemoveCharmAuras();
         RemoveBindSightAuras();
@@ -15341,6 +15356,18 @@ void Unit::EnterVehicle(Unit* base, int8 seatId)
 void Unit::EnterVehicleUnattackable(Unit* base, int8 seatId)
 {
     CastCustomSpell(67830, SPELLVALUE_BASE_POINT0, seatId + 1, base, true);
+}
+
+void Unit::EnterVehicleBeforeCreate(Vehicle* vehicle, int8 seatId)
+{
+    // AddPassenger claims the seat before it bails out for a base outside the world.
+    if (!vehicle || m_vehicle || !vehicle->GetBase()->IsInWorld())
+        return;
+
+    m_vehicle = vehicle;
+
+    if (!vehicle->AddPassenger(this, seatId, true))
+        m_vehicle = nullptr;
 }
 
 void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* aurApp)
