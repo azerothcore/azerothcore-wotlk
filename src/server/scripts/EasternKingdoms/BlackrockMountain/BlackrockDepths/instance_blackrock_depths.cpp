@@ -127,8 +127,48 @@ Position const EmperorSpawnPosition  = { 1380.52f, -831.0f, 115.0f };
 
 ObjectData const creatureData[] =
 {
-    { NPC_COREN_DIREBREW, DATA_COREN },
-    { 0,                  0          }
+    { NPC_COREN_DIREBREW,       DATA_COREN     },
+    { NPC_EMPEROR,              DATA_EMPEROR   },
+    { NPC_PHALANX,              DATA_PHALANX   },
+    { NPC_MAGMUS,               DATA_MAGMUS    },
+    { NPC_GOLEM_LORD_ARGELMACH, DATA_ARGELMACH },
+    { NPC_ANGERREL,             DATA_ANGERREL  },
+    { NPC_SEETHREL,             DATA_SEETHREL  },
+    { NPC_DOPEREL,              DATA_DOPEREL   },
+    { NPC_GLOOMREL,             DATA_GLOOMREL  },
+    { NPC_VILEREL,              DATA_VILEREL   },
+    { NPC_HATEREL,              DATA_HATEREL   },
+    { NPC_DOOMREL,              DATA_DOOMREL   },
+    { 0,                        0              }
+};
+
+ObjectData const gameObjectData[] =
+{
+    { GO_ARENA1,           DATA_ARENA1          },
+    { GO_ARENA2,           DATA_ARENA2          },
+    { GO_ARENA3,           DATA_ARENA3          },
+    { GO_ARENA4,           DATA_ARENA4          },
+    { GO_BAR_KEG_SHOT,     DATA_GO_BAR_KEG      },
+    { GO_BAR_KEG_TRAP,     DATA_GO_BAR_KEG_TRAP },
+    { GO_BAR_DOOR,         DATA_GO_BAR_DOOR     },
+    { GO_TOMB_ENTER,       DATA_TOMB_ENTER      },
+    { GO_TOMB_EXIT,        DATA_TOMB_EXIT       },
+    { GO_CHEST_SEVEN,      DATA_TOMB_CHEST      },
+    { GO_SF_N,             DATA_SF_BRAZIER_N    },
+    { GO_SF_S,             DATA_SF_BRAZIER_S    },
+    { GO_GOLEM_ROOM_N,     DATA_GOLEM_DOOR_N    },
+    { GO_GOLEM_ROOM_S,     DATA_GOLEM_DOOR_S    },
+    { GO_THRONE_ROOM,      DATA_THRONE_DOOR     },
+    { GO_SPECTRAL_CHALICE, DATA_GO_CHALICE      },
+    { GO_SECRET_DOOR,      DATA_SECRET_DOOR     },
+    { GO_SECRET_SAFE,      DATA_SECRET_SAFE     },
+    { 0,                   0                    }
+};
+
+// Release order of the Tomb of Seven bosses
+std::array<uint32, TOMB_BOSS_COUNT> const TombBossData =
+{
+    DATA_ANGERREL, DATA_SEETHREL, DATA_DOPEREL, DATA_GLOOMREL, DATA_VILEREL, DATA_HATEREL, DATA_DOOMREL
 };
 
 ObjectData const summonData[] =
@@ -172,7 +212,7 @@ struct instance_blackrock_depths : public InstanceScript
     {
         SetHeaders(DataHeader);
         SetPersistentDataCount(MAX_PERSISTENT_DATA);
-        LoadObjectData(creatureData, nullptr);
+        LoadObjectData(creatureData, gameObjectData);
         LoadSummonData(summonData);
 
         // Rolled once per instance, not per Ring of Law attempt
@@ -180,43 +220,20 @@ struct instance_blackrock_depths : public InstanceScript
         ArenaBossToSpawn = urand(0, 5);
     }
 
-    ObjectGuid EmperorGUID;
-    ObjectGuid PhalanxGUID;
-    ObjectGuid MagmusGUID;
+    // Tracked by GUID, not ObjectData, because ReplaceMoiraIfSaved() summons one in place of the other
     ObjectGuid MoiraGUID;
     ObjectGuid PriestessGUID;
     GuidVector IronhandGUIDs;
 
-    ObjectGuid GoArena1GUID;
-    ObjectGuid GoArena2GUID;
-    ObjectGuid GoArena3GUID;
-    ObjectGuid GoArena4GUID;
-    ObjectGuid GoBarKegGUID;
-    ObjectGuid GoBarKegTrapGUID;
-    ObjectGuid GoBarDoorGUID;
-    ObjectGuid GoTombEnterGUID;
-    ObjectGuid GoTombExitGUID;
-    ObjectGuid GoSFSGUID;
-    ObjectGuid GoSFNGUID;
-    ObjectGuid GoGolemNGUID;
-    ObjectGuid GoGolemSGUID;
-    ObjectGuid GoThroneGUID;
-    ObjectGuid GoChestGUID;
-    ObjectGuid GoSpectralChaliceGUID;
-
     uint32 BarAleCount = 0;
     uint32 GhostKillCount = 0;
-    std::array<ObjectGuid, TOMB_BOSS_COUNT> TombBossGUIDs;
     uint32 TombEventCounter = 0;
     uint32 OpenedCoffers = 0;
 
     GuidList ArgelmachAdds;
-    ObjectGuid ArgelmachGUID;
 
     // The four Warbringer Constructs in the Relic Coffer room and Watchman Doomgrip
     GuidList VaultWarderGUIDs;
-    ObjectGuid GoSecretDoorGUID;
-    ObjectGuid GoSecretSafeGUID;
 
     ObjectGuid GrimstoneGUID;
     time_t TimeRingFail = 0;
@@ -264,40 +281,12 @@ struct instance_blackrock_depths : public InstanceScript
 
         switch (creature->GetEntry())
         {
-            case NPC_EMPEROR:
-                EmperorGUID = creature->GetGUID();
-                break;
-            case NPC_PHALANX:
-                PhalanxGUID = creature->GetGUID();
-                break;
             case NPC_MOIRA:
                 MoiraGUID = creature->GetGUID();
                 break;
-            case NPC_ANGERREL:
-                TombBossGUIDs[0] = creature->GetGUID();
-                break;
-            case NPC_SEETHREL:
-                TombBossGUIDs[1] = creature->GetGUID();
-                break;
-            case NPC_DOPEREL:
-                TombBossGUIDs[2] = creature->GetGUID();
-                break;
-            case NPC_GLOOMREL:
-                TombBossGUIDs[3] = creature->GetGUID();
-                break;
-            case NPC_VILEREL:
-                TombBossGUIDs[4] = creature->GetGUID();
-                break;
-            case NPC_HATEREL:
-                TombBossGUIDs[5] = creature->GetGUID();
-                break;
-            case NPC_DOOMREL:
-                TombBossGUIDs[6] = creature->GetGUID();
-                break;
             case NPC_MAGMUS:
-                MagmusGUID = creature->GetGUID();
                 if (!creature->IsAlive())
-                    HandleGameObject(GoThroneGUID, true);
+                    HandleGameObject(DATA_THRONE_DOOR, true);
 
                 break;
             case NPC_WEAPON_TECHNICIAN:
@@ -307,9 +296,6 @@ struct instance_blackrock_depths : public InstanceScript
                 if (creature->IsAlive() && creature->GetPositionZ() < -51.5f && creature->GetPositionZ() > -55.0f)
                     ArgelmachAdds.push_back(creature->GetGUID());
 
-                break;
-            case NPC_GOLEM_LORD_ARGELMACH:
-                ArgelmachGUID = creature->GetGUID();
                 break;
             case NPC_IRONHAND_GUARDIAN:
                 IronhandGUIDs.push_back(creature->GetGUID());
@@ -367,6 +353,8 @@ struct instance_blackrock_depths : public InstanceScript
 
     void OnGameObjectCreate(GameObject* go) override
     {
+        InstanceScript::OnGameObjectCreate(go);
+
         switch (go->GetEntry())
         {
             case GO_DARK_IRON_ALE_MUG:
@@ -397,26 +385,7 @@ struct instance_blackrock_depths : public InstanceScript
                 }
                 break;
             }
-            case GO_ARENA1:
-                GoArena1GUID = go->GetGUID();
-                break;
-            case GO_ARENA2:
-                GoArena2GUID = go->GetGUID();
-                break;
-            case GO_ARENA3:
-                GoArena3GUID = go->GetGUID();
-                break;
-            case GO_ARENA4:
-                GoArena4GUID = go->GetGUID();
-                break;
-            case GO_BAR_KEG_SHOT:
-                GoBarKegGUID = go->GetGUID();
-                break;
-            case GO_BAR_KEG_TRAP:
-                GoBarKegTrapGUID = go->GetGUID();
-                break;
             case GO_BAR_DOOR:
-                GoBarDoorGUID = go->GetGUID();
                 go->AllowSaveToDB(true);
                 if (GetData(DATA_LOVE_POTION_EVENT) == DONE)
                     go->SetGoState(GO_STATE_ACTIVE);
@@ -424,42 +393,15 @@ struct instance_blackrock_depths : public InstanceScript
                     go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
 
                 break;
-            case GO_TOMB_ENTER:
-                GoTombEnterGUID = go->GetGUID();
-                break;
             case GO_TOMB_EXIT:
-                GoTombExitGUID = go->GetGUID();
                 HandleGameObject(ObjectGuid::Empty, GhostKillCount >= TOMB_BOSS_COUNT, go);
                 break;
-            case GO_SF_S:
-                GoSFSGUID = go->GetGUID();
-                break;
-            case GO_SF_N:
-                GoSFNGUID = go->GetGUID();
-                break;
-            case GO_GOLEM_ROOM_N:
-                GoGolemNGUID = go->GetGUID();
-                break;
-            case GO_GOLEM_ROOM_S:
-                GoGolemSGUID = go->GetGUID();
-                break;
-            case GO_THRONE_ROOM:
-                GoThroneGUID = go->GetGUID();
-                break;
-            case GO_CHEST_SEVEN:
-                GoChestGUID = go->GetGUID();
-                break;
-            case GO_SPECTRAL_CHALICE:
-                GoSpectralChaliceGUID = go->GetGUID();
-                break;
             case GO_SECRET_DOOR:
-                GoSecretDoorGUID = go->GetGUID();
                 if (GetData(TYPE_VAULT) == DONE)
                     HandleGameObject(ObjectGuid::Empty, true, go);
 
                 break;
             case GO_SECRET_SAFE:
-                GoSecretSafeGUID = go->GetGUID();
                 // Non-interactable via gameobject_template_addon flags until the vault event is done
                 if (GetData(TYPE_VAULT) == DONE)
                     go->RemoveGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
@@ -500,7 +442,7 @@ struct instance_blackrock_depths : public InstanceScript
                     break;
 
                 DeadSenators.insert(unit->GetGUID());
-                if (Creature* emperor = instance->GetCreature(EmperorGUID))
+                if (Creature* emperor = GetCreature(DATA_EMPEROR))
                     emperor->AI()->SetData(DATA_PERCENT_DEAD_SENATORS, (100 * DeadSenators.size()) / EmperorSenators.size());
 
                 break;
@@ -561,8 +503,8 @@ struct instance_blackrock_depths : public InstanceScript
                 StorePersistentData(PERSISTENT_VAULT, data);
                 if (data == DONE)
                 {
-                    HandleGameObject(GoSecretDoorGUID, true);
-                    if (GameObject* safe = instance->GetGameObject(GoSecretSafeGUID))
+                    HandleGameObject(DATA_SECRET_DOOR, true);
+                    if (GameObject* safe = GetGameObject(DATA_SECRET_SAFE))
                         safe->RemoveGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
                 }
                 break;
@@ -586,17 +528,17 @@ struct instance_blackrock_depths : public InstanceScript
                 switch (data)
                 {
                     case IN_PROGRESS:
-                        HandleGameObject(GoTombExitGUID, false);
-                        HandleGameObject(GoTombEnterGUID, false);
+                        HandleGameObject(DATA_TOMB_EXIT, false);
+                        HandleGameObject(DATA_TOMB_ENTER, false);
                         if (previousState != IN_PROGRESS)
                             ScheduleTombOfSeven();
 
                         break;
                     case DONE:
                         scheduler.CancelGroupsOf({ GROUP_TOMB_OF_SEVEN, GROUP_TOMB_RESET });
-                        DoRespawnGameObject(GoChestGUID, DAY);
-                        HandleGameObject(GoTombExitGUID, true);
-                        HandleGameObject(GoTombEnterGUID, true);
+                        DoRespawnGameObject(GetGuidData(DATA_TOMB_CHEST), DAY);
+                        HandleGameObject(DATA_TOMB_EXIT, true);
+                        HandleGameObject(DATA_TOMB_ENTER, true);
                         break;
                     default:
                         break;
@@ -607,9 +549,9 @@ struct instance_blackrock_depths : public InstanceScript
                 StorePersistentData(PERSISTENT_LYCEUM, data);
                 if (data == DONE)
                 {
-                    HandleGameObject(GetGuidData(DATA_GOLEM_DOOR_N), true);
-                    HandleGameObject(GetGuidData(DATA_GOLEM_DOOR_S), true);
-                    if (Creature* magmus = instance->GetCreature(MagmusGUID))
+                    HandleGameObject(DATA_GOLEM_DOOR_N, true);
+                    HandleGameObject(DATA_GOLEM_DOOR_S, true);
+                    if (Creature* magmus = GetCreature(DATA_MAGMUS))
                         magmus->AI()->Talk(SAY_MAGMUS_WARNING);
 
                     // The final boss is only placed now because she has to be spawned first
@@ -629,7 +571,7 @@ struct instance_blackrock_depths : public InstanceScript
                         }
                         break;
                     case DONE:
-                        HandleGameObject(GetGuidData(DATA_THRONE_DOOR), true);
+                        HandleGameObject(DATA_THRONE_DOOR, true);
                         break;
                     default:
                         break;
@@ -661,7 +603,7 @@ struct instance_blackrock_depths : public InstanceScript
                 break;
             case DATA_GOLEM_LORD_ARGELMACH_INIT:
             {
-                Creature* argelmach = instance->GetCreature(ArgelmachGUID);
+                Creature* argelmach = GetCreature(DATA_ARGELMACH);
                 if (!argelmach)
                     break;
 
@@ -696,7 +638,7 @@ struct instance_blackrock_depths : public InstanceScript
             }
             case DATA_GOLEM_LORD_ARGELMACH_ADDS:
             {
-                Creature* argelmach = instance->GetCreature(ArgelmachGUID);
+                Creature* argelmach = GetCreature(DATA_ARGELMACH);
                 if (!argelmach)
                     break;
 
@@ -805,45 +747,8 @@ struct instance_blackrock_depths : public InstanceScript
 
     ObjectGuid GetGuidData(uint32 data) const override
     {
-        switch (data)
-        {
-            case DATA_EMPEROR:
-                return EmperorGUID;
-            case DATA_PHALANX:
-                return PhalanxGUID;
-            case DATA_MOIRA:
-                return MoiraGUID;
-            case DATA_ARENA1:
-                return GoArena1GUID;
-            case DATA_ARENA2:
-                return GoArena2GUID;
-            case DATA_ARENA3:
-                return GoArena3GUID;
-            case DATA_ARENA4:
-                return GoArena4GUID;
-            case DATA_GO_BAR_KEG:
-                return GoBarKegGUID;
-            case DATA_GO_BAR_KEG_TRAP:
-                return GoBarKegTrapGUID;
-            case DATA_GO_BAR_DOOR:
-                return GoBarDoorGUID;
-            case DATA_SF_BRAZIER_N:
-                return GoSFNGUID;
-            case DATA_SF_BRAZIER_S:
-                return GoSFSGUID;
-            case DATA_THRONE_DOOR:
-                return GoThroneGUID;
-            case DATA_GOLEM_DOOR_N:
-                return GoGolemNGUID;
-            case DATA_GOLEM_DOOR_S:
-                return GoGolemSGUID;
-            case DATA_GO_CHALICE:
-                return GoSpectralChaliceGUID;
-            case DATA_MAGMUS:
-                return MagmusGUID;
-            default:
-                break;
-        }
+        if (data == DATA_MOIRA)
+            return MoiraGUID;
 
         return InstanceScript::GetGuidData(data);
     }
@@ -925,7 +830,7 @@ struct instance_blackrock_depths : public InstanceScript
         if (TombEventCounter >= TOMB_BOSS_COUNT)
             return;
 
-        Creature* boss = instance->GetCreature(TombBossGUIDs[TombEventCounter]);
+        Creature* boss = GetCreature(TombBossData[TombEventCounter]);
         if (!boss)
             return;
 
@@ -942,12 +847,12 @@ struct instance_blackrock_depths : public InstanceScript
     }
 
     // True when at least one released boss is alive and none of them is in combat
-    bool IsTombOfSevenIdle() const
+    bool IsTombOfSevenIdle()
     {
         bool anyBossAlive = false;
         for (uint32 i = 0; i < TombEventCounter; ++i)
         {
-            Creature* boss = instance->GetCreature(TombBossGUIDs[i]);
+            Creature* boss = GetCreature(TombBossData[i]);
             if (!boss || !boss->IsAlive())
                 continue;
 
@@ -962,11 +867,11 @@ struct instance_blackrock_depths : public InstanceScript
 
     void TombOfSevenReset()
     {
-        HandleGameObject(GoTombExitGUID, false);
-        HandleGameObject(GoTombEnterGUID, true);
-        for (ObjectGuid const& bossGUID : TombBossGUIDs)
+        HandleGameObject(DATA_TOMB_EXIT, false);
+        HandleGameObject(DATA_TOMB_ENTER, true);
+        for (uint32 bossData : TombBossData)
         {
-            Creature* boss = instance->GetCreature(bossGUID);
+            Creature* boss = GetCreature(bossData);
             if (!boss)
                 continue;
 
