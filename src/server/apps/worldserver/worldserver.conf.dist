@@ -2779,11 +2779,22 @@ ItemDelete.Method = 0
 
 #
 #    ItemDelete.Vendor
-#        Description: Saving items into database when the player sells items to vendor
+#        Description: Saving items into database when the player sells items to vendor.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality and ItemDelete.ItemLevel also apply.
 #        Default:     0 (disabled)
 #                     1 (enabled)
 
 ItemDelete.Vendor = 0
+
+#
+#    ItemDelete.Disenchant
+#        Description: Saving items into database when the player disenchants them, along with
+#                     the materials looted from them.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality and ItemDelete.ItemLevel also apply.
+#        Default:     0 (disabled)
+#                     1 (enabled)
+
+ItemDelete.Disenchant = 0
 
 #
 #    ItemDelete.Quality
@@ -3316,14 +3327,6 @@ Group.RandomRollMaximum = 1000000
 
 ###################################################################################################
 # INSTANCE
-#
-#    Instance.GMSummonPlayer
-#        Description: Allow GM to summon players or only other GM accounts inside instances.
-#        Default:     0 - (Disabled, Only GM accounts can be summoned by GM)
-#                     1 - (Enabled, GM and Player accounts can be summoned by GM)
-
-Instance.GMSummonPlayer = 0
-
 #
 #    Instance.IgnoreLevel
 #        Description: Ignore level requirement when entering instances.
@@ -4031,6 +4034,18 @@ Battleground.Override.LowLevels.MinPlayers.SA = 0
 Battleground.Override.LowLevels.MinPlayers.IC = 0
 
 #
+#    Battleground.Random.CheckMapMinPlayers
+#        Description: When a Random Battleground match starts with fewer players per team than the
+#                     Random Battleground MaxPlayersPerTeam, skip maps whose minimum players per team
+#                     (battleground_template.MinPlayersPerTeam, or Battleground.Override.LowLevels.MinPlayers
+#                     below max level) is higher than the smaller team.
+#                     A full match can still start in any map. If no map fits, any map can be picked.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+Battleground.Random.CheckMapMinPlayers = 0
+
+#
 #    Battleground.Warsong.Flags
 #        Description: Set the number of flags required for a team to win in Warsong battleground
 #        Default:     3 (Blizzlike)
@@ -4415,10 +4430,12 @@ Chat.MuteTimeFirstLogin = 120
 #
 #    Channel.RestrictedLfg
 #        Description: Restrict LookupForGroup channel to characters registered in the LFG tool.
-#        Default:     1 - (Enabled, Allow join to channel only if registered in LFG)
-#                     0 - (Disabled, Allow join to channel in any time)
+#        Default:     0 - (Disabled, Allow join to channel in any time)
+#                     1 - (Enabled, Allow join to channel only if registered in LFG)
+#        Note:        The client expect the LFG channel to be always available in capital cities.
+#                     If this option is enabled, players will receive a Lua error when visiting a capital city.
 
-Channel.RestrictedLfg = 1
+Channel.RestrictedLfg = 0
 
 #
 #    Channel.SilentlyGMJoin
