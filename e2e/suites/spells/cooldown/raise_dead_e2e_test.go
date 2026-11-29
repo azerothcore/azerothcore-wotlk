@@ -95,16 +95,22 @@ func newRaiseDeadKnight(t *testing.T, prefix string, talents ...uint32) *e2eharn
 	return bot
 }
 
-// assertRaiseDeadNotReady checks the server still blocks Raise Dead. A rejected cast sends its own
-// cooldown event, so callers reset the event log afterwards.
-func assertRaiseDeadNotReady(t *testing.T, bot *e2eharness.ScenarioBot, when string) {
+// assertRaiseDeadNotReady checks the server still blocks Raise Dead, then clears the event log.
+// A rejected cast sends its own cooldown event right after SMSG_CAST_FAILED; waiting for it keeps
+// that event from landing in the log after the reset and passing for a later one.
+func assertRaiseDeadNotReady(t *testing.T, bot *e2eharness.ScenarioBot, events *cooldownEventLog, when string) {
 	t.Helper()
 	time.Sleep(gcdWait)
+	events.reset()
 	res := bot.Cast(t, e2eharness.SpellRaiseDead, 0, 10*time.Second)
 	if res.Success || res.FailReason != failNotReady {
 		e2eharness.Assertf(t, "Raise Dead %s: success=%v reason=%s, want NOT_READY",
 			when, res.Success, e2eharness.SpellFailReasonName(res.FailReason))
 	}
+	if _, ok := events.wait(5 * time.Second); !ok {
+		e2eharness.HarnessFailf(t, "no cooldown event after the rejected Raise Dead %s", when)
+	}
+	events.reset()
 }
 
 // PR: https://github.com/azerothcore/azerothcore-wotlk/pull/28612
@@ -125,8 +131,7 @@ func TestAC_25337_RaiseDeadCooldownStartsWhenGhoulDies(t *testing.T) {
 		e2eharness.Assertf(t, "%d Raise Dead cooldown events sent while the ghoul 0x%X is up", n, ghoul)
 	}
 
-	assertRaiseDeadNotReady(t, bot, "with the ghoul up")
-	events.reset()
+	assertRaiseDeadNotReady(t, bot, events, "with the ghoul up")
 
 	killedAt := time.Now()
 	bot.DamageKill(t, []uint64{ghoul}, 100000, 10*time.Second)
@@ -162,8 +167,7 @@ func TestAC_25337_RaiseDeadCooldownAfterGhoulResummon(t *testing.T) {
 	}
 	t.Logf("ghoul 0x%X resummoned as 0x%X after the mount", first, pet)
 
-	assertRaiseDeadNotReady(t, bot, "with the resummoned ghoul up")
-	events.reset()
+	assertRaiseDeadNotReady(t, bot, events, "with the resummoned ghoul up")
 
 	bot.DamageKill(t, []uint64{pet}, 100000, 10*time.Second)
 	diedAt, ok := events.wait(10 * time.Second)
@@ -172,7 +176,7 @@ func TestAC_25337_RaiseDeadCooldownAfterGhoulResummon(t *testing.T) {
 	}
 
 	time.Sleep(time.Until(diedAt.Add(raiseDeadMasterCooldown - 5*time.Second)))
-	assertRaiseDeadNotReady(t, bot, "5s before its cooldown ends")
+	assertRaiseDeadNotReady(t, bot, events, "5s before its cooldown ends")
 
 	time.Sleep(time.Until(diedAt.Add(raiseDeadMasterCooldown + time.Second)))
 	bot.CastMust(t, e2eharness.SpellRaiseDead, 0, 15*time.Second)
