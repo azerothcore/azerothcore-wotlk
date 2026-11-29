@@ -580,10 +580,10 @@ class spell_rog_rupture : public AuraScript
     int32 _backstabExtension = 0;
 
 public:
-    // Glyph of Backstab adds up to 6s per Rupture application. Max duration grows too, or the extra time deals no ticks.
-    void ExtendWithBackstab(int32 duration)
+    // Glyph of Backstab extends each Rupture application up to its cap. Max duration grows too, or the extra time deals no ticks.
+    void ExtendWithBackstab(int32 duration, int32 maxExtension)
     {
-        int32 extension = std::min(duration, 6 * IN_MILLISECONDS - _backstabExtension);
+        int32 extension = std::min(duration, maxExtension - _backstabExtension);
         if (extension <= 0)
             return;
 
@@ -812,7 +812,7 @@ class spell_rog_glyph_of_backstab : public AuraScript
             if (!rupture->IsRemoved() && rupture->GetDuration() > 0)
             {
                 if (spell_rog_rupture* script = rupture->GetScript<spell_rog_rupture>("spell_rog_rupture"))
-                    script->ExtendWithBackstab(aurEff->GetAmount() * IN_MILLISECONDS);
+                    script->ExtendWithBackstab(aurEff->GetAmount() * IN_MILLISECONDS, GetSpellInfo()->Effects[EFFECT_1].CalcValue() * IN_MILLISECONDS);
             }
         }
     }
