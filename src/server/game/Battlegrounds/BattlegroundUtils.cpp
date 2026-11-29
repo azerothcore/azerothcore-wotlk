@@ -1,6 +1,7 @@
 #include "BattlegroundUtils.h"
 #include "BattlegroundMgr.h"
 #include "World.h"
+#include <algorithm>
 
 static bool IsMaxLevelBracket(PvPDifficultyEntry const* bracketEntry)
 {
@@ -68,4 +69,12 @@ std::vector<BattlegroundTemplate const*> FilterRandomBGCandidates(std::vector<Ba
 
     // A zero-weight map is never picked next to weighted ones, so it must not become the only choice either.
     return hasWeight ? fitting : candidates;
+}
+
+uint32 GetRandomBGDemandPlayersPerTeam(uint32 matchedPlayersPerTeam, RandomBGDemand const& demand, Seconds now, Seconds demandWindow)
+{
+    if (now - demand.RecordedAt > demandWindow)
+        return matchedPlayersPerTeam;
+
+    return std::max(matchedPlayersPerTeam, demand.PeakPlayersPerTeam);
 }
