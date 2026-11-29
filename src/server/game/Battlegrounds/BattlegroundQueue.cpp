@@ -894,8 +894,14 @@ void BattlegroundQueue::BattlegroundQueueUpdate(uint32 diff, BattlegroundTypeId 
             (bg_template->isArena() && CheckSkirmishForSameFaction(bracket_id, MinPlayersPerTeam)))
         {
             uint32 playersPerTeam = 0;
-            if (bgTypeId == BATTLEGROUND_RB && sWorld->getBoolConfig(CONFIG_BATTLEGROUND_RANDOM_CHECK_MAP_MIN_PLAYERS))
+            uint32 const checkMapMinPlayers = sWorld->getIntConfig(CONFIG_BATTLEGROUND_RANDOM_CHECK_MAP_MIN_PLAYERS);
+            if (bgTypeId == BATTLEGROUND_RB && checkMapMinPlayers != RANDOM_BG_CHECK_MAP_MIN_PLAYERS_OFF)
+            {
                 playersPerTeam = std::min(m_SelectionPools[TEAM_ALLIANCE].GetPlayerCount(), m_SelectionPools[TEAM_HORDE].GetPlayerCount());
+
+                if (checkMapMinPlayers == RANDOM_BG_CHECK_MAP_MIN_PLAYERS_DEMAND)
+                    playersPerTeam = GetRandomBGDemandPlayersPerTeam(playersPerTeam, sBattlegroundMgr->GetRandomBGDemand(bracket_id), GameTime::GetGameTime(), 30min);
+            }
 
             // create new battleground
             Battleground* bg = sBattlegroundMgr->CreateNewBattleground(bgTypeId, bracketEntry, arenaType, false, playersPerTeam);

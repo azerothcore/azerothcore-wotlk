@@ -4038,10 +4038,17 @@ Battleground.Override.LowLevels.MinPlayers.IC = 0
 #        Description: When a Random Battleground match starts with fewer players per team than the
 #                     Random Battleground MaxPlayersPerTeam, skip maps whose minimum players per team
 #                     (battleground_template.MinPlayersPerTeam, or Battleground.Override.LowLevels.MinPlayers
-#                     below max level) is higher than the smaller team.
-#                     A full match can still start in any map. If no map fits, any map can be picked.
+#                     below max level) is higher than the team size checked.
+#                     A team size reaching the Random Battleground MaxPlayersPerTeam allows any map.
+#                     If no map fits, any map can be picked.
+#                     Values above 2 are rejected and fall back to the default.
+#        Range:       0-2
 #        Default:     0 - (Disabled)
-#                     1 - (Enabled)
+#                     1 - (Check the smaller team of the starting match)
+#                     2 - (Check the larger of the smaller team of the starting match and the
+#                          recent demand: the smaller of the two teams' peak player counts in the
+#                          most recently finished Random Battleground of the same level bracket,
+#                          if it finished within the last 30 minutes)
 
 Battleground.Random.CheckMapMinPlayers = 0
 

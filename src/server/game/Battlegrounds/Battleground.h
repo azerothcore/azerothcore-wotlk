@@ -492,13 +492,17 @@ public:
     virtual bool UpdatePlayerScore(Player* player, uint32 type, uint32 value, bool doAddHonor = true);
 
     [[nodiscard]] uint32 GetPlayersCountByTeam(TeamId teamId) const { return m_PlayersCount[teamId]; }
+    [[nodiscard]] uint32 GetPeakPlayersCountByTeam(TeamId teamId) const { return _peakPlayersCount[teamId]; }
     [[nodiscard]] uint32 GetAlivePlayersCountByTeam(TeamId teamId) const;   // used in arenas to correctly handle death in spirit of redemption / last stand etc. (killer = killed) cases
     void UpdatePlayersCountByTeam(TeamId teamId, bool remove)
     {
         if (remove)
             --m_PlayersCount[teamId];
         else
+        {
             ++m_PlayersCount[teamId];
+            _peakPlayersCount[teamId] = std::max(_peakPlayersCount[teamId], m_PlayersCount[teamId]);
+        }
     }
 
     virtual void CheckWinConditions() { }
@@ -724,6 +728,7 @@ private:
 
     // Players count by team
     uint32 m_PlayersCount[PVP_TEAMS_COUNT];
+    std::array<uint32, PVP_TEAMS_COUNT> _peakPlayersCount{};
 
     // Arena team ids by team
     uint32 m_ArenaTeamIds[PVP_TEAMS_COUNT];
