@@ -1,3 +1,4 @@
+-- DB update 2026_11_29_01 -> 2026_11_29_02
 --
 -- Allow partial overrides in `spell_dbc`: a NULL column keeps the value from Spell.dbc.
 -- Only `ID` stays mandatory. Existing rows are untouched (their 0 values stay 0).
