@@ -445,6 +445,17 @@ Ra.Port = 3443
 Ra.MinLevel = 3
 
 #
+#    Ra.AllowedIPs
+#        Description: Comma-separated list of client IP addresses and CIDR ranges allowed to connect
+#                     to the remote console. Other clients are disconnected before authentication.
+#                     IPv4-mapped IPv6 clients (::ffff:a.b.c.d) are matched against the IPv4 entries.
+#                     If any entry is invalid, an error is logged and every connection is refused.
+#        Example:     "127.0.0.1, 192.168.0.0/24, fe80::/10"
+#        Default:     "" - (No IP restriction, every client may connect)
+
+Ra.AllowedIPs = ""
+
+#
 #    SOAP.Enable
 #        Description: Enable soap service
 #        Default:     0 - (Disabled)
@@ -465,6 +476,17 @@ SOAP.IP = "127.0.0.1"
 #        Default:     7878
 
 SOAP.Port = 7878
+
+#
+#    SOAP.AllowedIPs
+#        Description: Comma-separated list of client IP addresses and CIDR ranges allowed to connect
+#                     to the SOAP service. Other clients are disconnected before authentication.
+#                     The SOAP service only accepts IPv4 clients, so IPv6 entries never match.
+#                     If any entry is invalid, an error is logged and every connection is refused.
+#        Example:     "127.0.0.1, 192.168.0.0/24"
+#        Default:     "" - (No IP restriction, every client may connect)
+
+SOAP.AllowedIPs = ""
 
 #
 ###################################################################################################
