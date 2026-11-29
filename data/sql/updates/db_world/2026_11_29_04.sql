@@ -1,3 +1,4 @@
+-- DB update 2026_11_29_03 -> 2026_11_29_04
 -- Assault by Ground (13301 Horde, 13284 Alliance): each squad leader escorts only the infantry standing next to it
 -- Each Kor'kron leader names its own infantry: a range pick reaches into the next squad
 UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x08000000 WHERE `entry` = 31833; -- CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI

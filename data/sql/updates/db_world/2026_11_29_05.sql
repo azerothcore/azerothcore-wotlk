@@ -1,3 +1,4 @@
+-- DB update 2026_11_29_04 -> 2026_11_29_05
 --
 UPDATE `creature_template` SET `ScriptName` = 'npc_omrogg_heads' WHERE `entry` IN (19523, 19524);
 
