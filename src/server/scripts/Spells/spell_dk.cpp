@@ -2191,6 +2191,13 @@ class spell_dk_raise_dead : public SpellScript
         GetCaster()->CastSpell(targets, spellInfo, nullptr, TRIGGERED_FULL_MASK, nullptr, nullptr, GetCaster()->GetGUID());
     }
 
+    void OverrideCooldown()
+    {
+        // The pet ghoul's SetMinion runs before its created-by spell is set, so it can't hold Raise Dead on this cast.
+        // Holding the shared category here makes the ghoul's cooldown event also release and start Raise Dead's.
+        GetCaster()->GetSpellHistory()->StartCooldown(GetSpellInfo(), 0, nullptr, true);
+    }
+
     void Register() override
     {
         OnCheckCast += SpellCheckCastFn(spell_dk_raise_dead::CheckCast);
@@ -2199,6 +2206,7 @@ class spell_dk_raise_dead : public SpellScript
         OnCast += SpellCastFn(spell_dk_raise_dead::ConsumeReagents);
         OnEffectHitTarget += SpellEffectFn(spell_dk_raise_dead::HandleRaiseDead, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
         OnEffectHitTarget += SpellEffectFn(spell_dk_raise_dead::HandleRaiseDead, EFFECT_2, SPELL_EFFECT_DUMMY);
+        AfterCast += SpellCastFn(spell_dk_raise_dead::OverrideCooldown);
     }
 
 private:
