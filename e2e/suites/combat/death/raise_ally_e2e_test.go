@@ -20,7 +20,7 @@ const (
 
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/2605
 // A dead player raised as a Risen Ally who releases spirit loses the Raise Ally aura, and the
-// ghoul they controlled despawns.
+// ghoul they controlled despawns. Green on a fixed core; AC#2605 CONFIRMED BUG on an unfixed one.
 func TestAC_2605_RaiseAllyReleaseSpiritRemovesGhoul(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
 		Tags:     []string{"short", "combat", "serial", "issue"},
@@ -45,16 +45,14 @@ func TestAC_2605_RaiseAllyReleaseSpiritRemovesGhoul(t *testing.T) {
 	ally.DieMust(t, 20*time.Second)
 	dk.CastMust(t, spellRaiseAlly, ally.GUID, 15*time.Second)
 
-	if !ally.World.SelfHasAura(spellRaiseAllyAura) {
-		e2eharness.WaitAura(t, ally.World, spellRaiseAllyAura, 10*time.Second)
-	}
+	e2eharness.WaitAura(t, ally.World, spellRaiseAllyAura, 10*time.Second)
 	ghoul := dk.WaitUnit(t, npcRisenAlly, 10*time.Second)
 	t.Logf("ally 0x%X raised, ghoul 0x%X", ally.GUID, ghoul)
 
 	ally.ReleaseSpirit(t)
 
 	if !ally.TryWaitAuraGone(t, spellRaiseAllyAura, 5*time.Second) {
-		e2eharness.Assertf(t, "Raise Ally aura %d still on ally after release (auras=%v)",
+		e2eharness.ConfirmedBugf(t, 2605, "Raise Ally aura %d still on ally after release (auras=%v)",
 			spellRaiseAllyAura, ally.World.SelfAuras())
 	}
 
@@ -73,7 +71,7 @@ func TestAC_2605_RaiseAllyReleaseSpiritRemovesGhoul(t *testing.T) {
 		}
 	}
 	if !ghoulGone {
-		e2eharness.Assertf(t, "Risen Ally 0x%X still in the world after its controller released spirit", ghoul)
+		e2eharness.ConfirmedBugf(t, 2605, "Risen Ally 0x%X still in the world after its controller released spirit", ghoul)
 	}
 
 	t.Logf("PASS release spirit removed Raise Ally aura %d and despawned ghoul 0x%X", spellRaiseAllyAura, ghoul)
