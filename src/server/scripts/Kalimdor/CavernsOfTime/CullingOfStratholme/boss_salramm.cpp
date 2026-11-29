@@ -69,9 +69,9 @@ public:
             Talk(SAY_SPAWN);
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustEngagedWith(Unit* who) override
         {
-            _JustEngagedWith();
+            _JustEngagedWith(who);
             Talk(SAY_AGGRO);
             events.ScheduleEvent(EVENT_SPELL_SHADOW_BOLT, 7s);
             events.ScheduleEvent(EVENT_SPELL_STEAL_FLESH, 11s);

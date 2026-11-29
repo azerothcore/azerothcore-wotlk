@@ -208,9 +208,9 @@ struct boss_anubarak_trial : public BossAI
         }
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         DoCastAOE(SPELL_DAZE_IMMUNITY, true);
         events.Reset();
         events.RescheduleEvent(EVENT_ENRAGE, 10min);
@@ -658,6 +658,8 @@ struct npc_anubarak_spike : public ScriptedAI
                 target->RemoveAura(SPELL_MARK);
             _targetGUID.Clear();
             RemoveSpeedAuras();
+            me->GetMotionMaster()->Clear();
+            me->StopMoving();
             me->GetMotionMaster()->MoveIdle();
             events.Reset();
             events.RescheduleEvent(EVENT_SPIKE_RESUME, 4s);
@@ -688,6 +690,8 @@ struct npc_anubarak_spike : public ScriptedAI
                 target->RemoveAura(SPELL_MARK);
         _targetGUID.Clear();
         me->AttackStop();
+        me->GetMotionMaster()->Clear();
+        me->StopMoving();
         me->GetMotionMaster()->MoveIdle();
         DoZoneInCombat();
         if (!next)
