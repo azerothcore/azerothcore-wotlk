@@ -2189,7 +2189,13 @@ class spell_dk_raise_dead : public SpellScript
         targets.SetDst(*GetHitUnit());
 
         GetCaster()->CastSpell(targets, spellInfo, nullptr, TRIGGERED_FULL_MASK, nullptr, nullptr, GetCaster()->GetGUID());
-        GetCaster()->ToPlayer()->GetSpellHistory()->ResetCooldown(GetSpellInfo()->Id, true);
+    }
+
+    void OverrideCooldown()
+    {
+        // The client locks this spell itself, but the cooldown event fires for the triggered ghoul summon.
+        // Holding the shared category on this spell makes that event also release and start this spell's cooldown.
+        GetCaster()->GetSpellHistory()->StartCooldown(GetSpellInfo(), 0, nullptr, true);
     }
 
     void Register() override
@@ -2200,6 +2206,7 @@ class spell_dk_raise_dead : public SpellScript
         OnCast += SpellCastFn(spell_dk_raise_dead::ConsumeReagents);
         OnEffectHitTarget += SpellEffectFn(spell_dk_raise_dead::HandleRaiseDead, EFFECT_1, SPELL_EFFECT_SCRIPT_EFFECT);
         OnEffectHitTarget += SpellEffectFn(spell_dk_raise_dead::HandleRaiseDead, EFFECT_2, SPELL_EFFECT_DUMMY);
+        AfterCast += SpellCastFn(spell_dk_raise_dead::OverrideCooldown);
     }
 
 private:
