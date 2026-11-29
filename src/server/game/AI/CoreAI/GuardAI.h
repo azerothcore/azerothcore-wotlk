@@ -30,7 +30,6 @@ public:
     static int32 Permissible(Creature const* creature);
 
     void Reset() override;
-    void EnterEvadeMode(EvadeReason /*why*/) override;
     void JustDied(Unit* killer) override;
 };
 #endif
