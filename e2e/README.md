@@ -145,6 +145,7 @@ go test -tags=e2e ./local/... -count=1 -v -timeout 30m -parallel 1
 | combat/charm | apply/cancel aura | P1 | covered; Yogg MC logout `blocked-harness` (no charm/MC drive) | #25506 |
 | combat/death | die → ghost → release → reclaim | P1 | covered | — |
 | combat/pets | summon / GUID / attack / dismiss | P1 | covered; dungeon Raise Dead `blocked-harness` (ready-check / instance summon) | #27081 |
+| combat/pets | a rogue bleeding a Soul Linked warlock leaves PvP combat and restealths while the ticks transfer to a passive Succubus; a Defensive Succubus attacks the rogue on a transferred tick and keeps it in combat | P1 | covered (`TestAC_28396_SoulLinkBleedLetsRogueRestealth`, `TestAC_28396_SoulLinkBleedDefensivePet`) | #28396 |
 | combat/threat | engage / taunt switch / kill clears combat | P1 | covered | — |
 | instances/trial_of_the_crusader | spike retains protected target on arrival; full immunity releases target; reacquire without speed reset | P1 | covered (`TestAC_14076_PursuingSpikesImmunity`); [fixture and scenarios](suites/instances/trial_of_the_crusader/spikes.md) | #14076 |
 | instances/trial_of_the_crusader | the spike idles 1.6s after spawning; a pursuit, first or restarted after breaking on a Permafrost sphere, casts the Pursuing Spikes target search (67470) on every eligible player, then holds the spike still with no target until it marks a player 1.6s later, emoting at that player; a target lost mid-pursuit is re-marked at once without 67470 | P2 | covered (`TestToC_PursuingSpikesTargetSearch`) | |
