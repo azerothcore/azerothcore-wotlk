@@ -23,8 +23,11 @@
 #include "SmartAI.h"
 #include "TemporarySummon.h"
 #include "blackrock_depths.h"
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <list>
+#include <sstream>
 #include <vector>
 
 enum PersistentDataSlots
@@ -82,16 +85,11 @@ enum GameObjects
     GO_ARENA2               = 161522,
     GO_ARENA3               = 161524,
     GO_ARENA4               = 161523,
-    GO_SHADOW_LOCK          = 161460,
-    GO_SHADOW_MECHANISM     = 161461,
-    GO_SHADOW_GIANT_DOOR    = 157923,
-    GO_SHADOW_DUMMY         = 161516,
     GO_BAR_KEG_SHOT         = 170607,
     GO_BAR_KEG_TRAP         = 171941,
     GO_BAR_DOOR             = 170571,
     GO_TOMB_ENTER           = 170576,
     GO_TOMB_EXIT            = 170577,
-    GO_LYCEUM               = 170558,
     GO_SF_N                 = 174745, // Shadowforge Brazier North
     GO_SF_S                 = 174744, // Shadowforge Brazier South
     GO_GOLEM_ROOM_N         = 170573, // Magmus door North
@@ -193,16 +191,11 @@ struct instance_blackrock_depths : public InstanceScript
     ObjectGuid GoArena2GUID;
     ObjectGuid GoArena3GUID;
     ObjectGuid GoArena4GUID;
-    ObjectGuid GoShadowLockGUID;
-    ObjectGuid GoShadowMechGUID;
-    ObjectGuid GoShadowGiantGUID;
-    ObjectGuid GoShadowDummyGUID;
     ObjectGuid GoBarKegGUID;
     ObjectGuid GoBarKegTrapGUID;
     ObjectGuid GoBarDoorGUID;
     ObjectGuid GoTombEnterGUID;
     ObjectGuid GoTombExitGUID;
-    ObjectGuid GoLyceumGUID;
     ObjectGuid GoSFSGUID;
     ObjectGuid GoSFNGUID;
     ObjectGuid GoGolemNGUID;
@@ -232,6 +225,7 @@ struct instance_blackrock_depths : public InstanceScript
 
     GuidVector ArenaSpectators;
     GuidVector EmperorSenators;
+    GuidSet DeadSenators;
 
     void OnPlayerEnter(Player* /*player*/) override
     {
@@ -333,8 +327,13 @@ struct instance_blackrock_depths : public InstanceScript
             case NPC_SHADOWFORGE_SENATOR:
                 // Only senators near the throne room count for the emperor's yells; some spawn at the Ring of Law.
                 // Distance is checked against the spawn point because the emperor may not be loaded yet.
-                if (creature->GetDistance2d(EmperorSpawnPosition.GetPositionX(), EmperorSpawnPosition.GetPositionY()) < DISTANCE_EMPEROR_ROOM)
-                    EmperorSenators.push_back(creature->GetGUID());
+                if (creature->GetDistance2d(EmperorSpawnPosition.GetPositionX(), EmperorSpawnPosition.GetPositionY()) >= DISTANCE_EMPEROR_ROOM)
+                    break;
+
+                EmperorSenators.push_back(creature->GetGUID());
+                // Senators killed before a reload come back dead with their saved respawn time
+                if (!creature->IsAlive())
+                    DeadSenators.insert(creature->GetGUID());
 
                 break;
             case NPC_WARBRINGER_CONSTRUCT:
@@ -410,18 +409,6 @@ struct instance_blackrock_depths : public InstanceScript
             case GO_ARENA4:
                 GoArena4GUID = go->GetGUID();
                 break;
-            case GO_SHADOW_LOCK:
-                GoShadowLockGUID = go->GetGUID();
-                break;
-            case GO_SHADOW_MECHANISM:
-                GoShadowMechGUID = go->GetGUID();
-                break;
-            case GO_SHADOW_GIANT_DOOR:
-                GoShadowGiantGUID = go->GetGUID();
-                break;
-            case GO_SHADOW_DUMMY:
-                GoShadowDummyGUID = go->GetGUID();
-                break;
             case GO_BAR_KEG_SHOT:
                 GoBarKegGUID = go->GetGUID();
                 break;
@@ -443,9 +430,6 @@ struct instance_blackrock_depths : public InstanceScript
             case GO_TOMB_EXIT:
                 GoTombExitGUID = go->GetGUID();
                 HandleGameObject(ObjectGuid::Empty, GhostKillCount >= TOMB_BOSS_COUNT, go);
-                break;
-            case GO_LYCEUM:
-                GoLyceumGUID = go->GetGUID();
                 break;
             case GO_SF_S:
                 GoSFSGUID = go->GetGUID();
@@ -511,22 +495,15 @@ struct instance_blackrock_depths : public InstanceScript
                 }
                 break;
             case NPC_SHADOWFORGE_SENATOR:
-            {
-                if (EmperorSenators.empty())
+                // Deaths are recorded because a decayed corpse leaves the map and can no longer be looked up
+                if (std::find(EmperorSenators.begin(), EmperorSenators.end(), unit->GetGUID()) == EmperorSenators.end())
                     break;
 
-                // Starts at 1: the dying senator is not flagged dead yet when OnUnitDeath() runs
-                uint32 deadSenators = 1;
-                for (ObjectGuid const& senatorGUID : EmperorSenators)
-                    if (Creature* senator = instance->GetCreature(senatorGUID))
-                        if (!senator->IsAlive() || senator->isDying())
-                            ++deadSenators;
-
+                DeadSenators.insert(unit->GetGUID());
                 if (Creature* emperor = instance->GetCreature(EmperorGUID))
-                    emperor->AI()->SetData(DATA_PERCENT_DEAD_SENATORS, (100 * deadSenators) / EmperorSenators.size());
+                    emperor->AI()->SetData(DATA_PERCENT_DEAD_SENATORS, (100 * DeadSenators.size()) / EmperorSenators.size());
 
                 break;
-            }
             case NPC_ANGERREL:
             case NPC_DOPEREL:
             case NPC_HATEREL:
@@ -873,7 +850,10 @@ struct instance_blackrock_depths : public InstanceScript
 
     void Load(char const* data) override
     {
-        InstanceScript::Load(data);
+        if (data && std::isdigit(static_cast<unsigned char>(*data)))
+            LoadLegacySaveData(data);
+        else
+            InstanceScript::Load(data);
 
         // Events interrupted by an unload restart from scratch
         for (uint32 slot = 0; slot < MAX_PERSISTENT_DATA; ++slot)
@@ -882,6 +862,31 @@ struct instance_blackrock_depths : public InstanceScript
 
         if (GetPersistentData(PERSISTENT_TOMB_OF_SEVEN) == DONE)
             GhostKillCount = TOMB_BOSS_COUNT;
+    }
+
+    // Saves without the "BRD" header predate the persistent data slots: the six event states in slot
+    // order, the ghost kill count, then the optional Phalanx and Love Potion states
+    void LoadLegacySaveData(char const* data)
+    {
+        std::istringstream loadStream(data);
+        for (uint32 slot = PERSISTENT_RING_OF_LAW; slot <= PERSISTENT_IRON_HALL; ++slot)
+        {
+            uint32 state = NOT_STARTED;
+            loadStream >> state;
+            StorePersistentData(slot, state);
+        }
+
+        uint32 ghostKillCount = 0;
+        if (loadStream >> ghostKillCount && ghostKillCount >= TOMB_BOSS_COUNT)
+            StorePersistentData(PERSISTENT_TOMB_OF_SEVEN, DONE);
+
+        uint32 phalanxState = NOT_STARTED;
+        if (loadStream >> phalanxState)
+            StorePersistentData(PERSISTENT_PHALANX_ACTIVATED, phalanxState);
+
+        uint32 lovePotionState = NOT_STARTED;
+        if (loadStream >> lovePotionState)
+            StorePersistentData(PERSISTENT_LOVE_POTION_EVENT, lovePotionState);
     }
 
     void ScheduleTombOfSeven()
