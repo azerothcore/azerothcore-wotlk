@@ -934,6 +934,10 @@ BattlegroundTypeId BattlegroundMgr::GetRandomBG(BattlegroundTypeId bgTypeId, PvP
         if (playersPerTeam)
             candidates = FilterRandomBGCandidates(candidates, bracketEntry, playersPerTeam, bgTemplate->MaxPlayersPerTeam);
 
+        // Empty when every map's template MinLvl is above this bracket, e.g. after a template edit while it is queued
+        if (candidates.empty())
+            return BATTLEGROUND_TYPE_NONE;
+
         std::vector<double> weights;
         weights.reserve(candidates.size());
         for (BattlegroundTemplate const* bg : candidates)
