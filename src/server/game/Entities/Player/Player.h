@@ -2048,6 +2048,8 @@ public:
     void ResurrectPlayer(float restore_percent, bool applySickness = false);
     void BuildPlayerRepop();
     void RepopAtGraveyard();
+    [[nodiscard]] bool IsGhouled() const;
+    void RemoveGhoul();
 
     void SendDurabilityLoss();
     void DurabilityLossAll(double percent, bool inventory);
