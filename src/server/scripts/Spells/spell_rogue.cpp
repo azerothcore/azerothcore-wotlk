@@ -536,21 +536,6 @@ class spell_rog_rupture : public AuraScript
 {
     PrepareAuraScript(spell_rog_rupture);
 
-public:
-    void ExtendWithBackstab(int32 duration)
-    {
-        int32 extension = std::min(duration, 6 * IN_MILLISECONDS - _backstabExtension);
-        if (extension <= 0)
-            return;
-
-        _backstabExtension += extension;
-        GetAura()->SetMaxDuration(GetAura()->GetMaxDuration() + extension);
-        GetAura()->SetDuration(GetAura()->GetDuration() + extension);
-    }
-
-private:
-    int32 _backstabExtension = 0;
-
     bool Load() override
     {
         Unit* caster = GetCaster();
@@ -589,8 +574,22 @@ private:
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_rog_rupture::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
-        AfterEffectApply += AuraEffectApplyFn(spell_rog_rupture::ResetBackstabExtension, EFFECT_0,
-            SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+        AfterEffectApply += AuraEffectApplyFn(spell_rog_rupture::ResetBackstabExtension, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+
+    int32 _backstabExtension = 0;
+
+public:
+    // Glyph of Backstab adds up to 6s per Rupture application. Max duration grows too, or the extra time deals no ticks.
+    void ExtendWithBackstab(int32 duration)
+    {
+        int32 extension = std::min(duration, 6 * IN_MILLISECONDS - _backstabExtension);
+        if (extension <= 0)
+            return;
+
+        _backstabExtension += extension;
+        GetAura()->SetMaxDuration(GetAura()->GetMaxDuration() + extension);
+        GetAura()->SetDuration(GetAura()->GetDuration() + extension);
     }
 };
 
@@ -811,8 +810,10 @@ class spell_rog_glyph_of_backstab : public AuraScript
         {
             Aura* rupture = ruptureEff->GetBase();
             if (!rupture->IsRemoved() && rupture->GetDuration() > 0)
+            {
                 if (spell_rog_rupture* script = rupture->GetScript<spell_rog_rupture>("spell_rog_rupture"))
                     script->ExtendWithBackstab(aurEff->GetAmount() * IN_MILLISECONDS);
+            }
         }
     }
 
