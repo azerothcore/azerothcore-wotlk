@@ -256,9 +256,9 @@ struct boss_archimonde : public BossAI
         }
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         me->InterruptNonMeleeSpells(false);
         Talk(SAY_AGGRO);
         ScheduleTimedEvent(25s, 35s, [&]
@@ -295,23 +295,9 @@ struct boss_archimonde : public BossAI
         }, 5s);
         ScheduleTimedEvent(5s, [&]
         {
-            bool noPlayersInRange = true;
-            if (Map* map = me->GetMap())
-            {
-                map->DoForAllPlayers([&noPlayersInRange, this](Player* player)
-                {
-                    if (me->IsWithinMeleeRange(player))
-                    {
-                        noPlayersInRange = false;
-                        return false;
-                    }
-                    return true;
-                });
-            }
-            if (noPlayersInRange)
-            {
+            auto inMeleeRange = [this](Unit const* target) { return me->IsWithinMeleeRange(target); };
+            if (!SelectTarget(SelectTargetMethod::Random, 0, inMeleeRange))
                 DoCastRandomTarget(SPELL_FINGER_OF_DEATH);
-            }
         }, 3500ms);
         ScheduleTimedEvent(10min, [&]
         {
