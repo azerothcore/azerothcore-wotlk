@@ -2537,6 +2537,18 @@ void Player::GiveLevel(uint8 level)
     InitTaxiNodesForLevel();
     InitGlyphsForLevel();
 
+    // Per-level amounts are only computed on apply, so passives (e.g. Magic Absorption) would keep the old level's value
+    for (auto const& [spellId, aura] : GetOwnedAuras())
+    {
+        if (!aura->IsPassive() || aura->GetCasterGUID() != GetGUID())
+            continue;
+
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect* effect = aura->GetEffect(i))
+                if (aura->GetSpellInfo()->Effects[i].RealPointsPerLevel != 0.0f)
+                    effect->RecalculateAmount(this);
+    }
+
     UpdateAllStats();
 
     if (sWorld->getBoolConfig(CONFIG_ALWAYS_MAXSKILL)) // Max weapon skill when leveling up
