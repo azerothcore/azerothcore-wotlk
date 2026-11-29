@@ -3,7 +3,11 @@
 package effects_test
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -27,26 +31,30 @@ const (
 
 	creatureViper         uint32 = 19921
 	creatureVenomousSnake uint32 = 19833
+
+	smsgAuraUpdate uint16 = 0x496
 )
 
 // trapToTrip is one hunter trap at the rank a level 80 hunter has, and how its effect
-// shows: an aura on the victim, or creatures summoned next to it.
+// shows: any of auras on the victim, or creatures summoned next to it.
 type trapToTrip struct {
 	name       string
 	spell      uint32 // places gameObject at the hunter's feet
 	gameObject uint32 // type 1 trap: despawns once it has cast
-	aura       uint32
+	auras      []uint32
 	summons    []uint32
 }
 
 // Freezing Trap comes first at every spot: its freeze breaks on damage, and the other
 // traps leave burning ground and snakes behind.
 var trapsToTrip = []trapToTrip{
-	{"Freezing", 14311, 164877, 14309, nil},   // Freezing Trap Effect
-	{"Frost", 13809, 164639, 67035, nil},      // the slow cast on the victim
-	{"Immolation", 49056, 189319, 49054, nil}, // Immolation Trap DoT
-	{"Explosive", 49067, 189322, 49065, nil},  // Explosive Trap Effect burn
-	{"Snake", 34600, 183957, 0, []uint32{creatureViper, creatureVenomousSnake}},
+	{"Freezing", 14311, 164877, []uint32{14309}, nil}, // Freezing Trap Effect
+	// The trap's 63487 casts both on its victim. 67035 lasts 100ms and expires unseen when a
+	// world tick runs longer than that; 13810 is the Frost Trap Aura area it leaves behind.
+	{"Frost", 13809, 164639, []uint32{67035, 13810}, nil},
+	{"Immolation", 49056, 189319, []uint32{49054}, nil}, // Immolation Trap DoT
+	{"Explosive", 49067, 189322, []uint32{49065}, nil},  // Explosive Trap Effect burn
+	{"Snake", 34600, 183957, nil, []uint32{creatureViper, creatureVenomousSnake}},
 }
 
 // Hunter traps share the 1.5s global cooldown, which `.cooldown` does not reset.
@@ -130,12 +138,19 @@ func TestTrap_EveryTrapAffectsItsVictimOnAnyFloor(t *testing.T) {
 		{"UtgardePinnacle4", at(541.58, -290.40, 119.78, mapUtgardePinnacle)},
 	} {
 		t.Run(spot.name, func(t *testing.T) {
-			spot.place(t, hunter)
+			// The placer clears the spot before the hunter arrives. Creatures standing on the
+			// spot (the Tunneling Ghouls at UtgardeKeep4) attack a hunter who lands among them
+			// within a second, and once they do the placer may not see them before the trap
+			// fires on one of them.
 			spot.place(t, placer)
-			clearSpot(t, placer)
+			spawned := clearSpot(t, placer)
+			spot.place(t, hunter)
 
 			for _, trap := range trapsToTrip {
 				t.Run(trap.name, func(t *testing.T) {
+					// A creature of the spot that came into sight late is killed before it can
+					// walk onto the trap.
+					killLiving(t, placer, spawned, map[uint64]struct{}{})
 					tripTrap(t, hunter, placer, trap, &lastCast)
 				})
 			}
@@ -163,9 +178,28 @@ func tripTrap(t *testing.T, hunter, placer *e2eharness.ScenarioBot, trap trapToT
 			staleSummons[u.GUID] = struct{}{}
 		}
 	}
+	// An aura as short as Frost Trap's 100ms slow can come and go between two polls of the
+	// object cache, so its arrival is latched from the aura update itself.
+	var auraSeen atomic.Bool
+	if len(trap.auras) > 0 {
+		cancel := placer.World.AddPacketHook(func(opcode uint16, data []byte) {
+			if opcode == smsgAuraUpdate && auraUpdateApplies(data, dummy, trap.auras) {
+				auraSeen.Store(true)
+			}
+		})
+		defer cancel()
+	}
 	landed := func() bool {
-		if trap.aura != 0 {
-			return placer.UnitHasAura(dummy, trap.aura)
+		if len(trap.auras) > 0 {
+			if auraSeen.Load() {
+				return true
+			}
+			for _, aura := range trap.auras {
+				if placer.UnitHasAura(dummy, aura) {
+					return true
+				}
+			}
+			return false
 		}
 		for _, u := range placer.UnitsByEntry(10, trap.summons...) {
 			if _, stale := staleSummons[u.GUID]; !stale {
@@ -179,11 +213,9 @@ func tripTrap(t *testing.T, hunter, placer *e2eharness.ScenarioBot, trap trapToT
 	time.Sleep(time.Until(lastCast.Add(trapGlobalCooldown)))
 	hunter.CastMust(t, trap.spell, 0, 10*time.Second)
 	*lastCast = time.Now()
-	trapGO := waitTrapGO(placer, trap.gameObject, true, 5*time.Second)
-	if trapGO == 0 {
-		e2eharness.Preconditionf(t, "%s Trap GO %d never appeared", trap.name, trap.gameObject)
-	}
 
+	// Laid out of combat, the trap is armed at once and can fire and despawn before the
+	// placer ever sees it, so its effect is checked first.
 	deadline := time.Now().Add(6 * time.Second)
 	for time.Now().Before(deadline) {
 		if landed() {
@@ -193,56 +225,94 @@ func tripTrap(t *testing.T, hunter, placer *e2eharness.ScenarioBot, trap trapToT
 		time.Sleep(40 * time.Millisecond)
 	}
 	// The trap despawns once it has cast; one still standing never triggered.
-	if waitTrapGO(placer, trap.gameObject, false, 2*time.Second) != 0 {
+	if trapGO := waitTrapGO(placer, trap.gameObject, false, 2*time.Second); trapGO != 0 {
 		e2eharness.Preconditionf(t, "%s Trap 0x%X never triggered on dummy 0x%X", trap.name, trapGO, dummy)
 	}
-	e2eharness.Assertf(t, "%s Trap 0x%X fired and despawned but its effect never reached dummy 0x%X",
-		trap.name, trapGO, dummy)
+	// The effect can land while the trap despawns.
+	if landed() {
+		t.Logf("PASS %s Trap affected dummy 0x%X", trap.name, dummy)
+		return
+	}
+	e2eharness.Assertf(t, "%s Trap %d fired and despawned but its effect never reached dummy 0x%X",
+		trap.name, trap.gameObject, dummy)
+}
+
+// auraUpdateApplies reports whether an SMSG_AURA_UPDATE applies one of auras to target. The
+// server sends one slot per packet: the target's packed GUID, the slot, then the spell id,
+// which is 0 when the slot is cleared.
+func auraUpdateApplies(data []byte, target uint64, auras []uint32) bool {
+	r := bytes.NewReader(data)
+	if guid, err := readPackedGUID(r); err != nil || guid != target {
+		return false
+	}
+	var slot struct {
+		Slot  uint8
+		Spell uint32
+	}
+	if binary.Read(r, binary.LittleEndian, &slot) != nil || slot.Spell == 0 {
+		return false
+	}
+	return slices.Contains(auras, slot.Spell)
 }
 
 // clearSpot kills every living creature spawned within trapLOSClearRadius of the bot, so
-// the dummy is the only thing a trap there can fire on. Dungeon instances are private to
-// the test's group, so nothing outside the test sees it.
-func clearSpot(t *testing.T, bot *e2eharness.ScenarioBot) {
+// the dummy is the only thing a trap there can fire on, and returns their entries. Dungeon
+// instances are private to the test's group, so nothing outside the test sees it.
+func clearSpot(t *testing.T, bot *e2eharness.ScenarioBot) []uint32 {
 	t.Helper()
 	x, y, _, mapID := bot.Pos()
 	rows, err := bot.WorldDB.Query(
-		`SELECT DISTINCT id FROM creature WHERE map = ? AND POW(position_x - ?, 2) + POW(position_y - ?, 2) < ?`,
+		`SELECT id, COUNT(*) FROM creature WHERE map = ? AND spawnMask & 1 AND phaseMask & 1
+			AND POW(position_x - ?, 2) + POW(position_y - ?, 2) < ? GROUP BY id`,
 		mapID, x, y, trapLOSClearRadius*trapLOSClearRadius)
 	if err != nil {
 		e2eharness.HarnessFailf(t, "query creatures near %.1f, %.1f: %v", x, y, err)
 	}
 	var entries []uint32
+	spawns := 0
 	for rows.Next() {
 		var entry uint32
-		if err := rows.Scan(&entry); err != nil {
+		var count int
+		if err := rows.Scan(&entry, &count); err != nil {
 			_ = rows.Close()
 			e2eharness.HarnessFailf(t, "scan creature entry: %v", err)
 		}
 		entries = append(entries, entry)
+		spawns += count
 	}
 	_ = rows.Close()
 	if len(entries) == 0 {
+		return nil
+	}
+	// The object cache fills in over the first moments after a teleport, one creature at a
+	// time and slower on a loaded host, so keep sweeping until as many have been killed as
+	// are spawned here: one left alive can attack the hunter and stand on the trap, which
+	// then fires on it rather than the dummy.
+	killed := map[uint64]struct{}{}
+	for deadline := time.Now().Add(10 * time.Second); len(killed) < spawns && time.Now().Before(deadline); {
+		killLiving(t, bot, entries, killed)
+		time.Sleep(100 * time.Millisecond)
+	}
+	bot.FlushWorld(t)
+	t.Logf("cleared %d of %d creatures spawned around %.1f, %.1f (map %d)", len(killed), spawns, x, y, mapID)
+	return entries
+}
+
+// killLiving kills the living creatures of entries in bot's sight that are not in killed,
+// and adds them to it.
+func killLiving(t *testing.T, bot *e2eharness.ScenarioBot, entries []uint32, killed map[uint64]struct{}) {
+	t.Helper()
+	if len(entries) == 0 {
 		return
 	}
-	// The object cache fills in over the first moments after a teleport.
-	var nearby []e2eharness.UnitSnap
-	deadline := time.Now().Add(5 * time.Second)
-	for len(nearby) == 0 && time.Now().Before(deadline) {
-		time.Sleep(100 * time.Millisecond)
-		nearby = bot.UnitsByEntry(trapLOSClearRadius+10, entries...)
-	}
-	killed := 0
-	for _, u := range nearby {
-		if u.Health == 0 || u.Entry == trapLOSDummy {
+	for _, u := range bot.UnitsByEntry(trapLOSClearRadius+10, entries...) {
+		if _, done := killed[u.GUID]; done || u.Health == 0 || u.Entry == trapLOSDummy {
 			continue
 		}
 		_ = bot.World.SetTarget(u.GUID)
 		bot.GM(t, ".die")
-		killed++
+		killed[u.GUID] = struct{}{}
 	}
-	bot.FlushWorld(t)
-	t.Logf("cleared %d creatures around %.1f, %.1f (map %d)", killed, x, y, mapID)
 }
 
 // waitTrapGO waits for a trap GameObject to be present (want=true, returns its GUID) or
