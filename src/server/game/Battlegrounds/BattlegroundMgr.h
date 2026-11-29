@@ -20,6 +20,7 @@
 
 #include "Battleground.h"
 #include "BattlegroundQueue.h"
+#include "BattlegroundUtils.h"
 #include "CreatureAIImpl.h"
 #include "DBCEnums.h"
 #include <unordered_map>
@@ -105,6 +106,9 @@ public:
     void ScheduleQueueUpdate(uint32 arenaMatchmakerRating, uint8 arenaType, BattlegroundQueueTypeId bgQueueTypeId, BattlegroundTypeId bgTypeId, BattlegroundBracketId bracket_id);
     uint32 GetPrematureFinishTime() const;
 
+    void RecordRandomBGDemand(BattlegroundBracketId bracketId, uint32 peakPlayersPerTeam);
+    [[nodiscard]] RandomBGDemand const& GetRandomBGDemand(BattlegroundBracketId bracketId) const { return _randomBGDemand[bracketId]; }
+
     void ToggleArenaTesting();
     void ToggleTesting();
 
@@ -171,6 +175,7 @@ private:
     uint32 m_AutoDistributionTimeChecker;
     uint32 m_NextPeriodicQueueUpdateTime;
     BattleMastersMap mBattleMastersMap;
+    std::array<RandomBGDemand, MAX_BATTLEGROUND_BRACKETS> _randomBGDemand;
 
     BattlegroundTemplate const* GetBattlegroundTemplateByMapId(uint32 mapId)
     {
