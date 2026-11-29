@@ -4395,6 +4395,8 @@ void Player::DeleteOldRecoveryItems(uint32 keepDays)
 */
 void Player::BuildPlayerRepop()
 {
+    RemoveGhoul();
+
     WorldPacket data(SMSG_PRE_RESURRECT, GetPackGUID().size());
     data << GetPackGUID();
     SendDirectMessage(&data);
@@ -4458,6 +4460,8 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
 {
     if (!sScriptMgr->OnPlayerCanResurrect(this))
         return;
+
+    RemoveGhoul();
 
     WorldPacket data(SMSG_DEATH_RELEASE_LOC, 4 * 4);        // remove spirit healer position
     data << uint32(-1);
