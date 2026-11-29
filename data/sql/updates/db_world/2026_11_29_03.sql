@@ -1,3 +1,4 @@
+-- DB update 2026_11_29_02 -> 2026_11_29_03
 --
 DELETE FROM `command` WHERE `name` IN ('bg template list', 'bg template show', 'bg template set minplayers', 'bg template set maxplayers', 'bg template set minlevel', 'bg template set maxlevel', 'bg template set weight');
 INSERT INTO `command` (`name`, `security`, `help`) VALUES
