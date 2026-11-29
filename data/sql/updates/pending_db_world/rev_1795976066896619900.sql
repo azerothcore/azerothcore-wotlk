@@ -1,6 +1,9 @@
 -- Assault by Ground (13301 Horde, 13284 Alliance): each squad leader escorts only the infantry standing next to it
-DELETE FROM `smart_scripts` WHERE `entryorguid` IN (31833, 31832, 31737, 31701) AND `source_type` = 0;
-DELETE FROM `smart_scripts` WHERE `entryorguid` IN (3183300, 3183301, 3183302, 3183303, 3183304, 3183305, 3183306, 3173700, 3173701, 3173702, 3173703, 3173704, 3173705) AND `source_type` = 9;
+-- Each Kor'kron leader names its own infantry: a range pick reaches into the next squad
+UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x08000000 WHERE `entry` = 31833; -- CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI
+
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (31833, 31832, 31737, 31701, -122312, -122313, -122314) AND `source_type` = 0;
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (3183200, 3183300, 3183301, 3183302, 3183303, 3183304, 3183305, 3183306, 3173700, 3173701, 3173702, 3173703, 3173704, 3173705, 3173706) AND `source_type` = 9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (31833, 0, 0, 0, 0, 0, 100, 0, 0, 0, 3500, 4100, 0, 0, 11, 15547, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - In Combat - Cast ''Shoot'''),
 (31833, 0, 1, 0, 0, 0, 100, 0, 3500, 4300, 15700, 16500, 0, 0, 11, 12551, 0, 0, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - In Combat - Cast ''Frost Shot'''),
@@ -15,14 +18,29 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (31833, 0, 10, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5000, 0, 0, 0, 0, 0, 9, 31832, 0, 50, 1, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Just Died - Despawn In 5 Seconds (Kor''kron Infantry)'),
 (31832, 0, 0, 0, 0, 0, 100, 0, 0, 0, 3500, 4100, 0, 0, 11, 15547, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Infantry - In Combat - Cast ''Shoot'''),
 (31832, 0, 1, 0, 0, 0, 100, 0, 4500, 5500, 11300, 12700, 0, 0, 11, 29426, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Infantry - In Combat - Cast ''Heroic Strike'''),
-(31832, 0, 2, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 232, 3183300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Infantry - On Data Set 1 1 - Start Path 3183300'),
+(31832, 0, 2, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 3183200, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Infantry - On Data Set 1 1 - Run Script'),
 (31832, 0, 3, 0, 38, 0, 100, 0, 2, 2, 0, 0, 0, 0, 232, 3183301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Infantry - On Data Set 2 2 - Start Path 3183301'),
 (31832, 0, 4, 5, 38, 0, 100, 0, 3, 3, 0, 0, 0, 0, 11, 59764, 0, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Infantry - On Data Set 3 3 - Cast ''Horde Ground Troop Kill Credit'''),
 (31832, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 10000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Infantry - On Data Set 3 3 - Despawn In 10 Seconds'),
+(3183200, 9, 0, 0, 0, 0, 100, 0, 2000, 2000, 0, 0, 0, 0, 232, 3183300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Infantry - Actionlist - Start Path 3183300'),
+(-122312, 0, 1000, 1001, 19, 0, 100, 0, 13301, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122296, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122296)'),
+(-122312, 0, 1001, 1002, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122297, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122297)'),
+(-122312, 0, 1002, 1003, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122298, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122298)'),
+(-122312, 0, 1003, 1004, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122299, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122299)'),
+(-122312, 0, 1004, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122300, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122300)'),
+(-122313, 0, 1000, 1001, 19, 0, 100, 0, 13301, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122301, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122301)'),
+(-122313, 0, 1001, 1002, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122302, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122302)'),
+(-122313, 0, 1002, 1003, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122303, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122303)'),
+(-122313, 0, 1003, 1004, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122304, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122304)'),
+(-122313, 0, 1004, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122305, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122305)'),
+(-122314, 0, 1000, 1001, 19, 0, 100, 0, 13301, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122306, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122306)'),
+(-122314, 0, 1001, 1002, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122307, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122307)'),
+(-122314, 0, 1002, 1003, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122308, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122308)'),
+(-122314, 0, 1003, 1004, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122309, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122309)'),
+(-122314, 0, 1004, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 122310, 31832, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - On Quest ''Assault by Ground'' Accepted - Set Data 1 1 (Kor''kron Infantry 122310)'),
 (3183300, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 16, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - Actionlist - Store Invoker''s Party'),
 (3183300, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 83, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - Actionlist - Remove Gossip+Questgiver Npcflag'),
 (3183300, 9, 2, 0, 0, 0, 100, 0, 2000, 2000, 0, 0, 0, 0, 232, 3183300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - Actionlist - Start Path 3183300'),
-(3183300, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 9, 31832, 0, 10, 1, 0, 0, 0, 0, 'Kor''kron Squad Leader - Actionlist - Set Data 1 1 (Kor''kron Infantry)'),
 (3183301, 9, 0, 0, 0, 0, 100, 0, 1000, 1000, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - Actionlist - Say Line 0'),
 (3183301, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 3183301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kor''kron Squad Leader - Actionlist - Start Path 3183301'),
 (3183301, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 2, 2, 0, 0, 0, 0, 9, 31832, 0, 10, 1, 0, 0, 0, 0, 'Kor''kron Squad Leader - Actionlist - Set Data 2 2 (Kor''kron Infantry)'),
@@ -49,7 +67,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (31737, 0, 5, 0, 108, 0, 100, 0, 3, 3173701, 0, 0, 0, 0, 80, 3173702, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - On Point 3 of Path 3173701 Reached - Run Script'),
 (31737, 0, 6, 0, 108, 0, 100, 0, 7, 3173701, 0, 0, 0, 0, 80, 3173703, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - On Point 7 of Path 3173701 Reached - Run Script'),
 (31737, 0, 7, 0, 108, 0, 100, 0, 13, 3173701, 0, 0, 0, 0, 80, 3173704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - On Point 13 of Path 3173701 Reached - Run Script'),
-(31737, 0, 8, 0, 108, 0, 100, 0, 15, 3173701, 0, 0, 0, 0, 107, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - On Point 15 of Path 3173701 Reached - Summon Creature Group 3'),
+(31737, 0, 8, 0, 108, 0, 100, 0, 15, 3173701, 0, 0, 0, 0, 80, 3173706, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - On Point 15 of Path 3173701 Reached - Run Script'),
 (31737, 0, 9, 0, 108, 0, 100, 0, 19, 3173701, 0, 0, 0, 0, 80, 3173705, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - On Point 19 of Path 3173701 Reached - Run Script'),
 (31737, 0, 10, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5000, 0, 0, 0, 0, 0, 9, 31701, 0, 50, 1, 0, 0, 0, 0, 'Skybreaker Squad Leader - On Just Died - Despawn In 5 Seconds (Skybreaker Infantry)'),
 (31701, 0, 0, 0, 0, 0, 100, 0, 0, 0, 3500, 4100, 0, 0, 11, 15547, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Infantry - In Combat - Cast ''Shoot'''),
@@ -77,7 +95,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (3173705, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - Actionlist - Say Line 5'),
 (3173705, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 100, 1, 0, 0, 0, 0, 0, 9, 31701, 0, 20, 1, 0, 0, 0, 0, 'Skybreaker Squad Leader - Actionlist - Send Target List (Skybreaker Infantry)'),
 (3173705, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 3, 3, 0, 0, 0, 0, 9, 31701, 0, 20, 1, 0, 0, 0, 0, 'Skybreaker Squad Leader - Actionlist - Set Data 3 3 (Skybreaker Infantry)'),
-(3173705, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 10000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - Actionlist - Despawn In 10 Seconds');
+(3173705, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 10000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - Actionlist - Despawn In 10 Seconds'),
+(3173706, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 107, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Skybreaker Squad Leader - Actionlist - Summon Creature Group 3');
 
 -- The 12 second rest is the point delay, shared by leader and infantry
 DELETE FROM `waypoints` WHERE `entry` IN (31833, 31737);
