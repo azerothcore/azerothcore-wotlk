@@ -57,9 +57,6 @@ func setupSoulLinkDuel(t *testing.T, prefix string, invisibilityAutocast bool) s
 	d.warlock.Learn(t, spellSummonSuccubus)
 	_ = d.warlock.CastOrGM(t, spellSummonSuccubus, 0, 20*time.Second)
 	d.pet = d.warlock.WaitPlayerPet(t, 25*time.Second)
-	if d.pet == 0 {
-		e2eharness.Preconditionf(t, "no pet after Summon Succubus")
-	}
 	if obj := d.warlock.World.GetObject(d.pet); obj == nil || obj.Value(client.UnitFieldEntry) != creatureSuccubus {
 		e2eharness.Preconditionf(t, "pet 0x%X is not a Succubus", d.pet)
 	}
@@ -146,7 +143,12 @@ func waitRogueOutOfCombat(t *testing.T, d soulLinkDuel, deadline time.Time) bool
 // PR 28396: a Soul Link transfer from a bleed tick must not keep the rogue in PvP combat.
 // https://github.com/azerothcore/azerothcore-wotlk/pull/28396
 func TestAC_28396_SoulLinkBleedLetsRogueRestealth(t *testing.T) {
-	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "combat", "pets", "pvp"}, Runtime: "med", Category: "combat/pets"})
+	meta.Begin(t, meta.TestMeta{
+		Tags:     []string{"med", "combat", "pets", "pvp", "issue"},
+		Runtime:  "med",
+		Issue:    28396,
+		Category: "combat/pets",
+	})
 
 	d := setupSoulLinkDuel(t, "SlBleed", true)
 	e2eharness.WaitUnitAura(t, d.warlock.World, d.pet, spellLesserInvisibility, 15*time.Second)
@@ -155,14 +157,18 @@ func TestAC_28396_SoulLinkBleedLetsRogueRestealth(t *testing.T) {
 	applied := applyGarrote(t, d)
 	bleedEnd := applied.Add(garroteDuration)
 
-	// Count invisibility re-applications on the pet while the bleed ticks.
-	recasts, invisible := 0, d.warlock.UnitHasAura(d.pet, spellLesserInvisibility)
+	// Count invisibility re-applications on the pet while the bleed ticks. The pet regenerates
+	// out of combat faster than a transferred tick hurts it, so track its lowest HP.
+	recasts, invisible, minPetHP := 0, d.warlock.UnitHasAura(d.pet, spellLesserInvisibility), petHP
 	sample := func() {
 		now := d.warlock.UnitHasAura(d.pet, spellLesserInvisibility)
 		if now && !invisible {
 			recasts++
 		}
 		invisible = now
+		if hp, _ := d.warlock.UnitHP(d.pet); hp > 0 && hp < minPetHP {
+			minPetHP = hp
+		}
 	}
 
 	dropped := false
@@ -197,17 +203,23 @@ func TestAC_28396_SoulLinkBleedLetsRogueRestealth(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if hp, _ := d.warlock.UnitHP(d.pet); hp >= petHP {
-		e2eharness.Preconditionf(t, "Succubus took no transferred damage (hp %d -> %d)", petHP, hp)
+	if minPetHP >= petHP {
+		e2eharness.Preconditionf(t, "Succubus took no transferred damage (hp %d, lowest %d)", petHP, minPetHP)
 	}
 
 	t.Logf("PASS rogue left combat %v after Garrote and restealthed; Succubus invisibility recasts: %d before drop, %d during the rest of the bleed",
 		droppedAfter.Round(time.Millisecond), recastsBeforeDrop, recasts-recastsBeforeDrop)
 }
 
-// A Defensive pet answers a transferred bleed tick by attacking the rogue (PetAI::AttackedBy).
+// PR 28396: a Defensive pet answers a transferred bleed tick by attacking the rogue (PetAI::AttackedBy).
+// https://github.com/azerothcore/azerothcore-wotlk/pull/28396
 func TestAC_28396_SoulLinkBleedDefensivePet(t *testing.T) {
-	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "combat", "pets", "pvp"}, Runtime: "med", Category: "combat/pets"})
+	meta.Begin(t, meta.TestMeta{
+		Tags:     []string{"med", "combat", "pets", "pvp", "issue"},
+		Runtime:  "med",
+		Issue:    28396,
+		Category: "combat/pets",
+	})
 
 	d := setupSoulLinkDuel(t, "SlDef", false)
 	applied := applyGarrote(t, d)
