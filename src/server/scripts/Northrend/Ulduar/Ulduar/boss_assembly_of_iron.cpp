@@ -508,7 +508,7 @@ struct boss_runemaster_molgeim : public ScriptedAI
                     if (!target || !target->IsAlive())
                         target = me;
 
-                    me->CastSpell(target, SPELL_RUNE_OF_POWER, false);
+                    DoCast(target, SPELL_RUNE_OF_POWER);
                     events.Repeat(32s, 40s);
                     break;
                 }
