@@ -1,3 +1,4 @@
+-- DB update 2026_11_29_00 -> 2026_11_29_01
 -- Sar'this (23093) - The Soul Cannon of Reth'hedron (11089): elemental ritual for the Flawless Arcane Essence
 -- Sniffed: 3.4.3.52237 (one run) and 4.4.0.54901 (two runs), identical paths, texts and spawn points
 
