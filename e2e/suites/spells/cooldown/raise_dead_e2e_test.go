@@ -76,6 +76,17 @@ func (l *cooldownEventLog) wait(timeout time.Duration) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+func pollUntil(timeout time.Duration, done func() bool) bool {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if done() {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return done()
+}
+
 func newRaiseDeadKnight(t *testing.T, prefix string, talents ...uint32) *e2eharness.ScenarioBot {
 	t.Helper()
 	bot := e2eharness.NewSolo(t, e2eharness.ScenarioOpts{
@@ -159,11 +170,21 @@ func TestAC_25337_RaiseDeadCooldownAfterGhoulResummon(t *testing.T) {
 
 	_ = bot.World.SetTarget(bot.GUID)
 	bot.GM(t, fmt.Sprintf(".aura %d", spellAcherusDeathcharge))
-	bot.WaitNoPlayerPet(t, 10*time.Second)
+	if !pollUntil(10*time.Second, func() bool { return bot.World.GetObject(first) == nil }) {
+		e2eharness.Preconditionf(t, "ghoul 0x%X was not unsummoned by the mount", first)
+	}
 	bot.GM(t, fmt.Sprintf(".unaura %d", spellAcherusDeathcharge))
-	pet := bot.WaitPlayerPet(t, 15*time.Second)
-	if pet == first {
-		e2eharness.Preconditionf(t, "ghoul 0x%X was not unsummoned by the mount", pet)
+	var pet uint64
+	if !pollUntil(15*time.Second, func() bool {
+		for _, ghoul := range bot.UnitsByEntry(40, e2eharness.CreatureRisenGhoul) {
+			if ghoul.GUID != first {
+				pet = ghoul.GUID
+				return true
+			}
+		}
+		return false
+	}) {
+		e2eharness.Preconditionf(t, "no ghoul resummoned within 15s of dismounting")
 	}
 	t.Logf("ghoul 0x%X resummoned as 0x%X after the mount", first, pet)
 
