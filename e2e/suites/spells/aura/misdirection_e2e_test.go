@@ -39,8 +39,7 @@ const (
 	mdNpcAttackTarget       = uint32(32171)
 	mdMisdirectionKeptAfter = 1 * time.Second
 	// Damage 100 (TEST): instant magic-class damage on an enemy, no weapon or cost.
-	mdSpellTestDamage  = uint32(2653)
-	mdOpSpellDamageLog = uint16(0x0250) // SMSG_SPELLNONMELEEDAMAGELOG
+	mdSpellTestDamage = uint32(2653)
 )
 
 func TestAC_27142_KillCommandKeepsMisdirection(t *testing.T) {
@@ -94,7 +93,7 @@ func TestAC_27142_KillCommandKeepsMisdirection(t *testing.T) {
 
 	var hits atomic.Int32
 	cancel := hunter.World.AddPacketHook(func(opcode uint16, data []byte) {
-		if opcode != mdOpSpellDamageLog {
+		if opcode != fiendOpSpellDamageLog {
 			return
 		}
 		r := bytes.NewReader(data)
