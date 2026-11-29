@@ -130,7 +130,10 @@ public:
 
         handler->PSendSysMessage(LANG_BG_TEMPLATE_SHOW, bgTypeId, GetTemplateName(handler, bgTemplate),
             bgTemplate->MinPlayersPerTeam, bgTemplate->MaxPlayersPerTeam, bgTemplate->MinLevel, bgTemplate->MaxLevel,
-            bgTemplate->Weight, std::sqrt(bgTemplate->MaxStartDistSq), sObjectMgr->GetScriptName(bgTemplate->ScriptId));
+            bgTemplate->Weight, std::sqrt(bgTemplate->MaxStartDistSq));
+
+        if (bgTemplate->ScriptId)
+            handler->PSendSysMessage(LANG_BG_TEMPLATE_SHOW_SCRIPT, sObjectMgr->GetScriptName(bgTemplate->ScriptId));
 
         // The loader reads no start positions for these two
         if (bgTemplate->Id == BATTLEGROUND_AA || bgTemplate->Id == BATTLEGROUND_RB)

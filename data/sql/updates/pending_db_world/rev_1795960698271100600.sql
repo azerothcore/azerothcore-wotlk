@@ -9,20 +9,21 @@ INSERT INTO `command` (`name`, `security`, `help`) VALUES
 ('bg template set maxlevel', 3, 'Syntax: .bg template set maxlevel #bgTypeId #value\nSets MaxLvl of battleground template #bgTypeId, saves it to the database and reloads the templates. #value may not be below MinLvl. Running battlegrounds keep their current value.'),
 ('bg template set weight', 3, 'Syntax: .bg template set weight #bgTypeId #value\nSets the random battleground selection Weight of battleground template #bgTypeId, saves it to the database and reloads the templates.');
 
-DELETE FROM `acore_string` WHERE `entry` BETWEEN 35492 AND 35501;
+DELETE FROM `acore_string` WHERE `entry` BETWEEN 35492 AND 35502;
 INSERT INTO `acore_string` (`entry`, `content_default`) VALUES
 (35492, 'Battleground template {} not found. It does not exist or is disabled.'),
 (35493, '{} - {}: min {} / max {} players per team, levels {}-{}, weight {}'),
-(35494, 'Battleground template {} - {}\nPlayers per team: {} - {}\nLevel range: {} - {}\nWeight: {}\nStart max distance: {}\nScript: {}'),
+(35494, 'Battleground template {} - {}\nPlayers per team: {} - {}\nLevel range: {} - {}\nWeight: {}\nStart max distance: {}'),
 (35495, 'Alliance start: X: {} Y: {} Z: {} O: {}'),
 (35496, 'Horde start: X: {} Y: {} Z: {} O: {}'),
 (35497, 'Invalid players per team (min {}, max {}). The maximum must be above 0 and not below the minimum.'),
 (35498, 'Invalid level range (min {}, max {}). The minimum must be above 0 and not above the maximum.'),
 (35499, 'Battleground template {} ({}): {} set to {}.'),
 (35500, 'Battleground templates (id - name):'),
-(35501, '{} - {} (arena): levels {}-{}, weight {}');
+(35501, '{} - {} (arena): levels {}-{}, weight {}'),
+(35502, 'Script: {}');
 
-DELETE FROM `acore_string_locale` WHERE `entry` BETWEEN 35492 AND 35501;
+DELETE FROM `acore_string_locale` WHERE `entry` BETWEEN 35492 AND 35502;
 INSERT INTO `acore_string_locale` (`entry`, `locale`, `content`) VALUES
 (35492, 'koKR', '전장 템플릿 {}을(를) 찾을 수 없습니다. 존재하지 않거나 비활성화되어 있습니다.'),
 (35492, 'frFR', 'Modèle de champ de bataille {} introuvable. Il n''existe pas ou est désactivé.'),
@@ -40,14 +41,14 @@ INSERT INTO `acore_string_locale` (`entry`, `locale`, `content`) VALUES
 (35493, 'esES', '{} - {}: mín. {} / máx. {} jugadores por equipo, niveles {}-{}, peso {}'),
 (35493, 'esMX', '{} - {}: mín. {} / máx. {} jugadores por equipo, niveles {}-{}, peso {}'),
 (35493, 'ruRU', '{} - {}: мин. {} / макс. {} игроков в команде, уровни {}-{}, вес {}'),
-(35494, 'koKR', '전장 템플릿 {} - {}\n진영당 인원: {} - {}\n레벨 범위: {} - {}\n가중치: {}\n최대 시작 거리: {}\n스크립트: {}'),
-(35494, 'frFR', 'Modèle de champ de bataille {} - {}\nJoueurs par équipe : {} - {}\nTranche de niveaux : {} - {}\nPoids : {}\nDistance de départ max. : {}\nScript : {}'),
-(35494, 'deDE', 'Schlachtfeldvorlage {} - {}\nSpieler pro Team: {} - {}\nStufenbereich: {} - {}\nGewichtung: {}\nMax. Startentfernung: {}\nSkript: {}'),
-(35494, 'zhCN', '战场模板 {} - {}\n每队人数：{} - {}\n等级范围：{} - {}\n权重：{}\n最大起始距离：{}\n脚本：{}'),
-(35494, 'zhTW', '戰場模板 {} - {}\n每隊人數：{} - {}\n等級範圍：{} - {}\n權重：{}\n最大起始距離：{}\n腳本：{}'),
-(35494, 'esES', 'Plantilla de campo de batalla {} - {}\nJugadores por equipo: {} - {}\nRango de niveles: {} - {}\nPeso: {}\nDistancia máxima de inicio: {}\nScript: {}'),
-(35494, 'esMX', 'Plantilla de campo de batalla {} - {}\nJugadores por equipo: {} - {}\nRango de niveles: {} - {}\nPeso: {}\nDistancia máxima de inicio: {}\nScript: {}'),
-(35494, 'ruRU', 'Шаблон поля боя {} - {}\nИгроков в команде: {} - {}\nДиапазон уровней: {} - {}\nВес: {}\nМакс. расстояние от старта: {}\nСкрипт: {}'),
+(35494, 'koKR', '전장 템플릿 {} - {}\n진영당 인원: {} - {}\n레벨 범위: {} - {}\n가중치: {}\n최대 시작 거리: {}'),
+(35494, 'frFR', 'Modèle de champ de bataille {} - {}\nJoueurs par équipe : {} - {}\nTranche de niveaux : {} - {}\nPoids : {}\nDistance de départ max. : {}'),
+(35494, 'deDE', 'Schlachtfeldvorlage {} - {}\nSpieler pro Team: {} - {}\nStufenbereich: {} - {}\nGewichtung: {}\nMax. Startentfernung: {}'),
+(35494, 'zhCN', '战场模板 {} - {}\n每队人数：{} - {}\n等级范围：{} - {}\n权重：{}\n最大起始距离：{}'),
+(35494, 'zhTW', '戰場模板 {} - {}\n每隊人數：{} - {}\n等級範圍：{} - {}\n權重：{}\n最大起始距離：{}'),
+(35494, 'esES', 'Plantilla de campo de batalla {} - {}\nJugadores por equipo: {} - {}\nRango de niveles: {} - {}\nPeso: {}\nDistancia máxima de inicio: {}'),
+(35494, 'esMX', 'Plantilla de campo de batalla {} - {}\nJugadores por equipo: {} - {}\nRango de niveles: {} - {}\nPeso: {}\nDistancia máxima de inicio: {}'),
+(35494, 'ruRU', 'Шаблон поля боя {} - {}\nИгроков в команде: {} - {}\nДиапазон уровней: {} - {}\nВес: {}\nМакс. расстояние от старта: {}'),
 (35495, 'koKR', '얼라이언스 시작 위치: X: {} Y: {} Z: {} O: {}'),
 (35495, 'frFR', 'Départ de l''Alliance : X : {} Y : {} Z : {} O : {}'),
 (35495, 'deDE', 'Start der Allianz: X: {} Y: {} Z: {} O: {}'),
@@ -103,4 +104,12 @@ INSERT INTO `acore_string_locale` (`entry`, `locale`, `content`) VALUES
 (35501, 'zhTW', '{} - {}（競技場）：等級 {}-{}，權重 {}'),
 (35501, 'esES', '{} - {} (arena): niveles {}-{}, peso {}'),
 (35501, 'esMX', '{} - {} (arena): niveles {}-{}, peso {}'),
-(35501, 'ruRU', '{} - {} (арена): уровни {}-{}, вес {}');
+(35501, 'ruRU', '{} - {} (арена): уровни {}-{}, вес {}'),
+(35502, 'koKR', '스크립트: {}'),
+(35502, 'frFR', 'Script : {}'),
+(35502, 'deDE', 'Skript: {}'),
+(35502, 'zhCN', '脚本：{}'),
+(35502, 'zhTW', '腳本：{}'),
+(35502, 'esES', 'Script: {}'),
+(35502, 'esMX', 'Script: {}'),
+(35502, 'ruRU', 'Скрипт: {}');
