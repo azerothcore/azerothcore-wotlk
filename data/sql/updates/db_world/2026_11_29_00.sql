@@ -1,3 +1,4 @@
+-- DB update 2026_11_28_04 -> 2026_11_29_00
 --
 DELETE FROM `acore_string` WHERE `entry` = 35491;
 INSERT INTO `acore_string` (`entry`, `content_default`) VALUES
