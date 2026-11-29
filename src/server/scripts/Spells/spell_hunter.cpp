@@ -883,7 +883,7 @@ class spell_hun_misdirection : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        // Only attacks on enemies consume it, not buffs on the hunter or pet (Kill Command's triggered 34027/58914, Mend Pet)
+        // Only attacks on enemies consume it, not buffs on the hunter or pet (Kill Command's triggered 34027/58914)
         if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
             if (spellInfo->IsPositive())
                 return false;

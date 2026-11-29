@@ -17,14 +17,15 @@ import (
 )
 
 // Kill Command (34026) makes the hunter cast 34027 on itself, which triggers 58914 on the pet.
-// Both have the ranged damage class, and Misdirection (34477) can proc from triggered spells,
-// so the self-buff consumed Misdirection before any attack landed. Misdirection now ignores
-// positive spells.
+// Both have the melee damage class, and Misdirection (34477) can proc from triggered spells,
+// so the self-buff consumed Misdirection before any attack landed.
 //
 // Drive: a level 80 hunter tames a wolf with `.pet create`, casts Misdirection on it, then
 // Kill Command; then it forces 2653 "Damage 100 (TEST)" on an Unkillable Test Dummy with `.cast`.
 // Oracle: Misdirection (34477) is still on the hunter after Kill Command's 34027 lands, and the
 // damaging hit on the dummy consumes it.
+// Expected: passes on a fixed core; on an unfixed one Kill Command consumes Misdirection and the
+// test fails with AC#27142 CONFIRMED BUG.
 //
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/27142
 
@@ -75,13 +76,12 @@ func TestAC_27142_KillCommandKeepsMisdirection(t *testing.T) {
 	}
 
 	hunter.CombatReadyFull(t)
-	hunter.GM(t, ".cooldown")
 
 	hunter.CastMust(t, mdSpellMisdirection, pet, 10*time.Second)
 	hunter.AssertHasAura(t, mdSpellMisdirection)
 
 	hunter.CastMust(t, mdSpellKillCommand, 0, 10*time.Second)
-	if !waitSelfAura(hunter, mdSpellKillCommandBuff, 5*time.Second) {
+	if !waitForSelfAura(hunter, mdSpellKillCommandBuff, 5*time.Second) {
 		e2eharness.Preconditionf(t, "Kill Command never applied %d to the hunter (auras=%v)",
 			mdSpellKillCommandBuff, hunter.World.SelfAuras())
 	}
@@ -112,6 +112,7 @@ func TestAC_27142_KillCommandKeepsMisdirection(t *testing.T) {
 	for attempt := 0; attempt < 3 && hits.Load() == 0; attempt++ {
 		hunter.GM(t, fmt.Sprintf(".cast %d", mdSpellTestDamage))
 		hunter.TryWaitAuraGone(t, mdSpellMisdirection, 3*time.Second)
+		t.Logf("cast %d attempt %d: %d hit(s) on dummy 0x%X", mdSpellTestDamage, attempt+1, hits.Load(), dummy)
 	}
 	if hits.Load() == 0 {
 		e2eharness.Preconditionf(t, "spell %d never hit dummy 0x%X", mdSpellTestDamage, dummy)
@@ -121,15 +122,4 @@ func TestAC_27142_KillCommandKeepsMisdirection(t *testing.T) {
 			mdSpellTestDamage, dummy, mdSpellMisdirection, hunter.World.SelfAuras())
 	}
 	t.Logf("PASS Kill Command kept Misdirection; spell %d on dummy 0x%X consumed it", mdSpellTestDamage, dummy)
-}
-
-func waitSelfAura(bot *e2eharness.ScenarioBot, spellID uint32, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if bot.HasAura(spellID) {
-			return true
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return false
 }
