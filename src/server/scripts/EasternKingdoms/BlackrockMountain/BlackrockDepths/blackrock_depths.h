@@ -87,6 +87,13 @@ enum DataTypes
     DATA_LOVE_POTION_EVENT
 };
 
+// Creature AI SetData ids, sent by the instance script
+enum CreatureAIData
+{
+    DATA_PERCENT_DEAD_SENATORS = 0,
+    DATA_IRONHAND_FLAMES       = 0
+};
+
 enum Creatures
 {
     NPC_EMPEROR   = 9019,
