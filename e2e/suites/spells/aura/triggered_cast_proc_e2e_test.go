@@ -4,7 +4,6 @@ package aura_test
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/binary"
 	"strconv"
 	"sync"
@@ -165,7 +164,7 @@ func watchTrigProcCasts(t *testing.T, bot *e2eharness.ScenarioBot) *trigProcLog 
 	return l
 }
 
-func newTrigProcBot(t *testing.T, db *sql.DB, prefix string, race, class uint8) *e2eharness.ScenarioBot {
+func newTrigProcBot(t *testing.T, prefix string, race, class uint8) *e2eharness.ScenarioBot {
 	t.Helper()
 	bot := e2eharness.NewSolo(t, e2eharness.ScenarioOpts{
 		Prefix: prefix,
@@ -173,7 +172,6 @@ func newTrigProcBot(t *testing.T, db *sql.DB, prefix string, race, class uint8) 
 		Class:  class,
 		Level:  80,
 	})
-	bot.WorldDB = db
 	bot.TeleportPad(t, e2eharness.PackagePad(t))
 	return bot
 }
@@ -250,15 +248,8 @@ func TestAC_25969_BlackMagicProcsFromTriggeredSpells(t *testing.T) {
 		Issue:    25969,
 	})
 
-	// Subtests close the harness's cached world DB after the first one; spawns need their own.
-	db, err := e2eharness.OpenWorldDB()
-	if err != nil {
-		e2eharness.Preconditionf(t, "world DB: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
 	t.Run("DeathCoil", func(t *testing.T) {
-		dk := newTrigProcBot(t, db, "BMagDK", e2eharness.RaceHuman, e2eharness.ClassDeathKnight)
+		dk := newTrigProcBot(t, "BMagDK", e2eharness.RaceHuman, e2eharness.ClassDeathKnight)
 		dk.Learn(t, trigProcSpellDeathCoil)
 		dk.Learn(t, trigProcSpellIcyTouch)
 		log := watchTrigProcCasts(t, dk)
@@ -289,7 +280,7 @@ func TestAC_25969_BlackMagicProcsFromTriggeredSpells(t *testing.T) {
 	})
 
 	t.Run("FlametongueAttack", func(t *testing.T) {
-		sham := newTrigProcBot(t, db, "BMagSh", e2eharness.RaceDraenei, e2eharness.ClassShaman)
+		sham := newTrigProcBot(t, "BMagSh", e2eharness.RaceDraenei, e2eharness.ClassShaman)
 		sham.Learn(t, trigProcSpellFlametongue)
 		sham.Learn(t, trigProcSpellLightningBolt)
 		// A fresh level 80 has mace skill 1 and misses the level 83 dummy on most swings.
