@@ -78,7 +78,11 @@ func TestAC_27142_KillCommandKeepsMisdirection(t *testing.T) {
 	hunter.CombatReadyFull(t)
 
 	hunter.CastMust(t, mdSpellMisdirection, pet, 10*time.Second)
-	hunter.AssertHasAura(t, mdSpellMisdirection)
+	// SMSG_SPELL_GO can arrive before the aura update.
+	if !waitForSelfAura(hunter, mdSpellMisdirection, 5*time.Second) {
+		e2eharness.Preconditionf(t, "Misdirection never applied %d to the hunter (auras=%v)",
+			mdSpellMisdirection, hunter.World.SelfAuras())
+	}
 
 	hunter.CastMust(t, mdSpellKillCommand, 0, 10*time.Second)
 	if !waitForSelfAura(hunter, mdSpellKillCommandBuff, 5*time.Second) {
