@@ -64,7 +64,7 @@ bool Acore::Net::IpAllowList::Load(std::string_view list, std::string& invalidEn
             boost::asio::ip::network_v6 const networkV6 = boost::asio::ip::make_network_v6(entry, error);
             if (!error)
             {
-                _networksV6.emplace_back(WithoutScope(networkV6.network()), networkV6.prefix_length());
+                AddNetworkV6(networkV6.network(), networkV6.prefix_length());
                 continue;
             }
         }
@@ -76,7 +76,7 @@ bool Acore::Net::IpAllowList::Load(std::string_view list, std::string& invalidEn
                 if (address.is_v4())
                     _networksV4.emplace_back(address.to_v4(), 32);
                 else
-                    _networksV6.emplace_back(WithoutScope(address.to_v6()), 128);
+                    AddNetworkV6(address.to_v6(), 128);
 
                 continue;
             }
@@ -91,10 +91,26 @@ bool Acore::Net::IpAllowList::Load(std::string_view list, std::string& invalidEn
     return true;
 }
 
+void Acore::Net::IpAllowList::AddNetworkV6(boost::asio::ip::address_v6 const& address, uint16 prefixLength)
+{
+    // Entries inside ::ffff:0:0/96 describe IPv4 addresses, so they join the IPv4 list that IPv4 clients are matched against
+    if (prefixLength >= 96 && address.is_v4_mapped())
+    {
+        boost::asio::ip::address_v4 const addressV4 = boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, address);
+        _networksV4.push_back(boost::asio::ip::network_v4(addressV4, prefixLength - 96).canonical());
+        return;
+    }
+
+    _networksV6.emplace_back(WithoutScope(address), prefixLength);
+}
+
 bool Acore::Net::IpAllowList::IsAllowed(boost::asio::ip::address const& address) const
 {
     if (_allowAll)
         return true;
+
+    if (address.is_v6() && address.to_v6().is_v4_mapped())
+        return IsAllowed(boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, address.to_v6()));
 
     if (address.is_v4())
     {
@@ -105,13 +121,9 @@ bool Acore::Net::IpAllowList::IsAllowed(boost::asio::ip::address const& address)
         });
     }
 
-    boost::asio::ip::address_v6 const addressV6 = address.to_v6();
-    if (addressV6.is_v4_mapped())
-        return IsAllowed(boost::asio::ip::make_address_v4(boost::asio::ip::v4_mapped, addressV6));
-
-    boost::asio::ip::address_v6 const unscoped = WithoutScope(addressV6);
-    return std::ranges::any_of(_networksV6, [&unscoped](boost::asio::ip::network_v6 const& network)
+    boost::asio::ip::address_v6 const addressV6 = WithoutScope(address.to_v6());
+    return std::ranges::any_of(_networksV6, [&addressV6](boost::asio::ip::network_v6 const& network)
     {
-        return boost::asio::ip::network_v6(unscoped, network.prefix_length()).canonical() == network;
+        return boost::asio::ip::network_v6(addressV6, network.prefix_length()).canonical() == network;
     });
 }

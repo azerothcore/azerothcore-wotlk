@@ -107,6 +107,30 @@ TEST(IpAllowListTest, V4MappedClientsMatchIpv4Entries)
     EXPECT_FALSE(Allows(allowList, "::ffff:192.168.1.5"));
 }
 
+TEST(IpAllowListTest, V4MappedEntriesMatchBothClientForms)
+{
+    Acore::Net::IpAllowList allowList;
+    std::string invalidEntry;
+    ASSERT_TRUE(allowList.Load("::ffff:10.0.0.5, ::ffff:192.168.0.0/120", invalidEntry));
+
+    EXPECT_TRUE(Allows(allowList, "::ffff:10.0.0.5"));
+    EXPECT_TRUE(Allows(allowList, "10.0.0.5"));
+    EXPECT_FALSE(Allows(allowList, "10.0.0.6"));
+    EXPECT_TRUE(Allows(allowList, "192.168.0.9"));
+    EXPECT_FALSE(Allows(allowList, "::ffff:192.168.1.9"));
+}
+
+TEST(IpAllowListTest, Ipv6RangesNeverMatchIpv4Clients)
+{
+    Acore::Net::IpAllowList allowList;
+    std::string invalidEntry;
+    ASSERT_TRUE(allowList.Load("::/0", invalidEntry));
+
+    EXPECT_TRUE(Allows(allowList, "2001:db8::1"));
+    EXPECT_FALSE(Allows(allowList, "203.0.113.7"));
+    EXPECT_FALSE(Allows(allowList, "::ffff:203.0.113.7"));
+}
+
 TEST(IpAllowListTest, ScopedLinkLocalClientMatchesUnscopedRange)
 {
     Acore::Net::IpAllowList allowList;

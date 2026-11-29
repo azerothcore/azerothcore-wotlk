@@ -36,10 +36,13 @@ namespace Acore::Net
         // invalidEntry and denies every address.
         bool Load(std::string_view list, std::string& invalidEntry);
 
-        // IPv4-mapped IPv6 addresses (::ffff:a.b.c.d) are matched against the IPv4 ranges.
+        // IPv4-mapped IPv6 clients and entries (::ffff:a.b.c.d) are treated as their IPv4 address, so other
+        // IPv6 ranges such as ::/0 never match an IPv4 client.
         [[nodiscard]] bool IsAllowed(boost::asio::ip::address const& address) const;
 
     private:
+        void AddNetworkV6(boost::asio::ip::address_v6 const& address, uint16 prefixLength);
+
         bool _allowAll = true;
         std::vector<boost::asio::ip::network_v4> _networksV4;
         std::vector<boost::asio::ip::network_v6> _networksV6;
