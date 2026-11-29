@@ -128,6 +128,15 @@ public:
     void LoadBattleMastersEntry();
     void CheckBattleMasters();
 
+    BattlegroundTemplate const* GetBattlegroundTemplateByTypeId(BattlegroundTypeId id) const
+    {
+        auto const& itr = _battlegroundTemplates.find(id);
+        if (itr != _battlegroundTemplates.end())
+            return &itr->second;
+
+        return nullptr;
+    }
+
     BattlegroundTypeId GetBattleMasterBG(uint32 entry) const
     {
         BattleMastersMap::const_iterator itr = mBattleMastersMap.find(entry);
@@ -162,15 +171,6 @@ private:
     uint32 m_AutoDistributionTimeChecker;
     uint32 m_NextPeriodicQueueUpdateTime;
     BattleMastersMap mBattleMastersMap;
-
-    BattlegroundTemplate const* GetBattlegroundTemplateByTypeId(BattlegroundTypeId id)
-    {
-        auto const& itr = _battlegroundTemplates.find(id);
-        if (itr != _battlegroundTemplates.end())
-            return &itr->second;
-
-        return nullptr;
-    }
 
     BattlegroundTemplate const* GetBattlegroundTemplateByMapId(uint32 mapId)
     {
