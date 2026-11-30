@@ -1960,14 +1960,16 @@ bool Creature::CanStartAttack(Unit const* who, bool force) const
 
 // A charm that ends with the death leaves the AI switch pending, and that switch only runs while alive:
 // JustDied would reach the charm AI and Respawn would skip Reset with the AI disabled.
-void Creature::RestoreAIAfterCharmedDeath()
+bool Creature::RestoreAIAfterCharmedDeath()
 {
     if (!NeedChangeAI || IsCharmed())
-        return;
+        return false;
 
+    bool const swapped = i_disabledAI != nullptr;
     UpdateCharmAI();
     NeedChangeAI = false;
     IsAIEnabled = true;
+    return swapped;
 }
 
 /**
@@ -1982,13 +1984,17 @@ void Creature::RestoreAIAfterCharmedDeath()
  */
 void Creature::setDeathState(DeathState state, bool despawn)
 {
+    // UpdateCharmAI picks PossessedAI for these; read before the death removes the charm
+    bool const possessedAI = isPossessed() || IsVehicle();
+
     Unit::setDeathState(state, despawn);
 
     if (state == DeathState::JustDied)
     {
-        // While the charm AI's own UpdateAI is running it can't be deleted; Update restores after it returns
-        if (!m_AI_locked)
-            RestoreAIAfterCharmedDeath();
+        // While the charm AI's own UpdateAI is running it can't be deleted; Update restores after it returns.
+        // A creature killed under PossessedAI yields no loot; its JustDied no longer runs to disable it.
+        if (!m_AI_locked && RestoreAIAfterCharmedDeath() && possessedAI)
+            loot.clear();
 
         m_corpseRemoveTime = GameTime::GetGameTime().count() + m_corpseDelay;
         uint32 dynamicRespawnDelay = GetMap()->ApplyDynamicModeRespawnScaling(this, m_respawnDelay);
