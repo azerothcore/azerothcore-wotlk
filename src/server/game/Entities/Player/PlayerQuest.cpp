@@ -173,25 +173,25 @@ void Player::SendPreparedQuest(ObjectGuid guid)
             }
             else
             {
-                qe = gossiptext->Options[0].Emotes[0];
+                GossipTextOption const& option = gossiptext->Options[0];
+                qe = option.Emotes[0];
 
-                if (!gossiptext->Options[0].Text_0.empty())
+                LocaleConstant locale = GetSession()->GetSessionDbLocaleIndex();
+
+                if (BroadcastText const* bct = sObjectMgr->GetBroadcastText(option.BroadcastTextID))
                 {
-                    title = gossiptext->Options[0].Text_0;
+                    title = bct->GetText(locale, GENDER_MALE, true);
 
-                    int loc_idx = GetSession()->GetSessionDbLocaleIndex();
-                    if (loc_idx >= 0)
-                        if (NpcTextLocale const* npcTextLocale = sObjectMgr->GetNpcTextLocale(textid))
-                            ObjectMgr::GetLocaleString(npcTextLocale->Text_0[0], loc_idx, title);
+                    if (title.empty())
+                        title = bct->GetText(locale, GENDER_FEMALE, true);
                 }
                 else
                 {
-                    title = gossiptext->Options[0].Text_1;
+                    bool const useMaleText = !option.Text_0.empty();
+                    title = useMaleText ? option.Text_0 : option.Text_1;
 
-                    int loc_idx = GetSession()->GetSessionDbLocaleIndex();
-                    if (loc_idx >= 0)
-                        if (NpcTextLocale const* npcTextLocale = sObjectMgr->GetNpcTextLocale(textid))
-                            ObjectMgr::GetLocaleString(npcTextLocale->Text_1[0], loc_idx, title);
+                    if (NpcTextLocale const* npcTextLocale = sObjectMgr->GetNpcTextLocale(textid))
+                        ObjectMgr::GetLocaleString(useMaleText ? npcTextLocale->Text_0[0] : npcTextLocale->Text_1[0], locale, title);
                 }
             }
         }
