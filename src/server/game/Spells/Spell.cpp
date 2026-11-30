@@ -4140,9 +4140,9 @@ void Spell::_cast(bool skipCheck)
 
     // CAST -> HIT -> FINISH ordering: fire CAST before handle_immediate so an aura
     // applied during HIT (e.g. Arcane Potency from Clearcasting) isn't consumed by
-    // the same cast. Triggered spells skip this so periodic ticks (Blizzard etc.)
-    // don't burn cast-charge buffs.
-    if (m_originalCaster && !IsTriggered())
+    // the same cast. Triggered spells are filtered per aura in Aura::GetProcEffectMask
+    // (e.g. Blizzard ticks don't consume Arcane Potency).
+    if (m_originalCaster)
     {
         uint32 procAttacker = m_procAttacker;
         if (!procAttacker)
