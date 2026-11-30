@@ -1171,7 +1171,7 @@ class spell_warr_sword_and_board : public AuraScript
         // Shield Slam category
         GetTarget()->GetSpellHistory()->ResetCooldowns([](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
             return itr->second.CategoryId == 1209 || (spellInfo && spellInfo->GetCategory() == 1209);
         }, true);
     }

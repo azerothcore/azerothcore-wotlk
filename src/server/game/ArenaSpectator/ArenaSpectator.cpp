@@ -265,10 +265,11 @@ void ArenaSpectator::HandleResetCommand(Player* player)
 
         // send all "CD"
         SpellHistory::Clock::time_point now = GameTime::GetSystemTime();
-        for (auto const& [spellId, cooldown] : plr->GetSpellHistory()->GetSpellCooldowns())
+        for (auto const& [key, cooldown] : plr->GetSpellHistory()->GetSpellCooldowns())
             if (cooldown.SpectatorDuration && cooldown.CooldownEnd > now)
                 if (uint32 cd = uint32(std::chrono::duration_cast<std::chrono::seconds>(cooldown.CooldownEnd - now).count()))
-                    SendCommand_Cooldown(player, itr->first, "ACD", spellId, cd, cooldown.SpectatorDuration / IN_MILLISECONDS);
+                    SendCommand_Cooldown(player, itr->first, "ACD", key.SpellId, cd,
+                        cooldown.SpectatorDuration / IN_MILLISECONDS);
 
         // send all visible "AUR"
         Unit::VisibleAuraMap const* visibleAuras = plr->GetVisibleAuras();
