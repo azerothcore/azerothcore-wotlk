@@ -34,6 +34,7 @@
 #include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "PassiveAI.h"
 #include "Pet.h"
 #include "Player.h"
 #include "PoolMgr.h"
@@ -1984,17 +1985,18 @@ bool Creature::RestoreAIAfterCharmedDeath()
  */
 void Creature::setDeathState(DeathState state, bool despawn)
 {
-    // UpdateCharmAI picks PossessedAI for these; read before the death removes the charm
-    bool const possessedAI = isPossessed() || IsVehicle();
-
     Unit::setDeathState(state, despawn);
 
     if (state == DeathState::JustDied)
     {
-        // While the charm AI's own UpdateAI is running it can't be deleted; Update restores after it returns.
-        // A creature killed under PossessedAI yields no loot; its JustDied no longer runs to disable it.
-        if (!m_AI_locked && RestoreAIAfterCharmedDeath() && possessedAI)
-            loot.clear();
+        // While the charm AI's own UpdateAI is running it can't be deleted; Update restores after it returns
+        _killedUnderPossessedAI = false;
+        if (!m_AI_locked)
+        {
+            bool const possessedAI = dynamic_cast<PossessedAI*>(i_AI) != nullptr;
+            if (RestoreAIAfterCharmedDeath())
+                _killedUnderPossessedAI = possessedAI;
+        }
 
         m_corpseRemoveTime = GameTime::GetGameTime().count() + m_corpseDelay;
         uint32 dynamicRespawnDelay = GetMap()->ApplyDynamicModeRespawnScaling(this, m_respawnDelay);
