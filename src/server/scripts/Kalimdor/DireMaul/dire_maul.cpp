@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "dire_maul.h"
 #include "CreatureScript.h"
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
@@ -25,8 +26,6 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "TaskScheduler.h"
-#include "TemporarySummon.h"
-#include "dire_maul.h"
 #include <algorithm>
 #include <array>
 
@@ -226,9 +225,7 @@ struct npc_warlock_mount_ritual : public ScriptedAI
             SummonWave();
 
             if (_wave < MAX_RITUAL_WAVES)
-            {
                 context.Repeat(45s);
-            }
             else
             {
                 context.Schedule(17500ms, [this](TaskContext /*context*/)
@@ -345,6 +342,10 @@ private:
     {
         scheduler.CancelAll();
         _summons.DespawnAll();
+
+        // Otherwise J'eevee keeps walking her path and relights the objects
+        if (Creature* jeevee = ObjectAccessor::GetCreature(*me, _jeeveeGUID))
+            jeevee->DespawnOrUnsummon();
 
         DespawnRitualObjects(me, { GO_WARLOCK_RITUAL_CIRCLE, GO_MOUNT_QUEST_SYMBOL_1, GO_MOUNT_QUEST_SYMBOL_2,
             GO_MOUNT_QUEST_SYMBOL_3, GO_WHEEL_OF_THE_BLACK_MARCH, GO_DOOMSDAY_CANDLE, GO_BELL_OF_DETHMOORA,
@@ -550,11 +551,15 @@ class spell_dire_maul_ritual_candle_aura : public SpellScript
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        // The candle only burns the demons attacking the circle
+        // The candle only burns the demons attacking the circle, never the players or the ritual controller
         targets.remove_if([](WorldObject const* target)
         {
             Unit const* unit = target->ToUnit();
-            return !unit || unit->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+            if (!unit || unit->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
+                return true;
+
+            Creature const* creature = unit->ToCreature();
+            return creature && creature->IsTrigger();
         });
     }
 
