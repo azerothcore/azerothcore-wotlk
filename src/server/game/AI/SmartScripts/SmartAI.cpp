@@ -865,6 +865,8 @@ bool SmartAI::AssistPlayerInCombatAgainst(Unit* who)
 
 void SmartAI::JustRespawned()
 {
+    // A charm that ended with the death left this set; there is no uncharm handling to run after respawn
+    mIsCharmed = false;
     mDespawnTime = 0;
     mDespawnState = 0;
     mEscortState = SMART_ESCORT_NONE;
@@ -923,9 +925,6 @@ void SmartAI::JustEngagedWith(Unit* enemy)
 
 void SmartAI::JustDied(Unit* killer)
 {
-    // Restored from the charm AI on death; no uncharm handling left to run
-    mIsCharmed = false;
-
     GetScript()->ProcessEventsFor(SMART_EVENT_DEATH, killer);
     if (HasEscortState(SMART_ESCORT_ESCORTING))
         EndPath(true);

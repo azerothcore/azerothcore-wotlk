@@ -521,6 +521,7 @@ protected:
 
 private:
     void ForcedDespawn(Milliseconds timeMSToDespawn = 0ms, Seconds forcedRespawnTimer = 0s);
+    void RestoreAIAfterCharmedDeath();
 
     [[nodiscard]] bool CanPeriodicallyCallForAssistance() const;
 

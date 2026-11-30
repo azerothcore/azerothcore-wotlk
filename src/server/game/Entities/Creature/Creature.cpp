@@ -899,7 +899,10 @@ void Creature::Update(uint32 diff)
             // creature can be dead after UpdateAI call
             // CORPSE/DEAD state will processed at next tick (in other case death timer will be updated unexpectedly)
             if (!IsAlive())
+            {
+                RestoreAIAfterCharmedDeath();
                 break;
+            }
 
             m_regenTimer -= diff;
             if (m_regenTimer <= 0)
@@ -1955,6 +1958,18 @@ bool Creature::CanStartAttack(Unit const* who, bool force) const
     return IsWithinLOSInMap(who);
 }
 
+// A charm that ends with the death leaves the AI switch pending, and that switch only runs while alive:
+// JustDied would reach the charm AI and Respawn would skip Reset with the AI disabled.
+void Creature::RestoreAIAfterCharmedDeath()
+{
+    if (!NeedChangeAI || IsCharmed())
+        return;
+
+    UpdateCharmAI();
+    NeedChangeAI = false;
+    IsAIEnabled = true;
+}
+
 /**
  * @brief A creature can be in 4 different states: Alive, JustDied, Corpse, and JustRespawned. The cycle follows the next order:
  * - Alive: The creature is alive and has spawned in the world
@@ -1971,14 +1986,9 @@ void Creature::setDeathState(DeathState state, bool despawn)
 
     if (state == DeathState::JustDied)
     {
-        // The charm ended with the death. Restore the creature's own AI now: the pending switch only runs
-        // while alive, so JustDied would reach the charm AI and Respawn would skip Reset with the AI disabled.
-        if (NeedChangeAI && !IsCharmed() && !m_AI_locked)
-        {
-            UpdateCharmAI();
-            NeedChangeAI = false;
-            IsAIEnabled = true;
-        }
+        // While the charm AI's own UpdateAI is running it can't be deleted; Update restores after it returns
+        if (!m_AI_locked)
+            RestoreAIAfterCharmedDeath();
 
         m_corpseRemoveTime = GameTime::GetGameTime().count() + m_corpseDelay;
         uint32 dynamicRespawnDelay = GetMap()->ApplyDynamicModeRespawnScaling(this, m_respawnDelay);
