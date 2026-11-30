@@ -67,17 +67,18 @@ namespace
         if (!effect.IsEffect())
             return false;
 
-        switch (effect.ApplyAuraName)
+        if (effect.IsAura())
         {
-            case SPELL_AURA_PERIODIC_DAMAGE:
-            case SPELL_AURA_PERIODIC_DAMAGE_PERCENT:
-            case SPELL_AURA_PERIODIC_LEECH:
-            case SPELL_AURA_PERIODIC_HEALTH_FUNNEL:
-                return true;
-            case SPELL_AURA_NONE:
-                break;
-            default:
-                return false;
+            switch (effect.ApplyAuraName)
+            {
+                case SPELL_AURA_PERIODIC_DAMAGE:
+                case SPELL_AURA_PERIODIC_DAMAGE_PERCENT:
+                case SPELL_AURA_PERIODIC_LEECH:
+                case SPELL_AURA_PERIODIC_HEALTH_FUNNEL:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         switch (effect.Effect)
