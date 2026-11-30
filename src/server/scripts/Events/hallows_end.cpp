@@ -1246,7 +1246,7 @@ struct boss_headless_horseman : public ScriptedAI
                 }
             case EVENT_HORSEMAN_CONFLAGRATION:
                 {
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 30.f, true, false))
                     {
                         me->CastSpell(target, SPELL_HORSEMAN_CONFLAGRATION, false);
                         target->CastSpell(target, SPELL_HORSEMAN_CONFLAGRATION_SOUND, true);
