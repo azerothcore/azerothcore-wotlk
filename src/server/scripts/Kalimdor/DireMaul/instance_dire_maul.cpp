@@ -37,6 +37,7 @@ public:
             _pylonsState = 0;
             _northWingProgress = 0;
             _northWingBosses = 0;
+            _dreadsteedState = NOT_STARTED;
             HighborneSummoners.clear();
         }
 
@@ -126,6 +127,9 @@ public:
                         }
                     }
                     break;
+                case TYPE_DREADSTEED:
+                    _dreadsteedState = data;
+                    break;
             }
 
             SaveToDB();
@@ -139,6 +143,8 @@ public:
                 return _westWingProgress;
             else if (type == TYPE_NORTH_WING_PROGRESS)
                 return _northWingProgress;
+            else if (type == TYPE_DREADSTEED)
+                return _dreadsteedState;
 
             return 0;
         }
@@ -150,6 +156,10 @@ public:
             data >> _pylonsState;
             data >> _northWingProgress;
             data >> _northWingBosses;
+
+            // A ritual still running or failed when the instance unloaded can be started again
+            if (!(data >> _dreadsteedState) || (_dreadsteedState != SPECIAL && _dreadsteedState != DONE))
+                _dreadsteedState = NOT_STARTED;
         }
 
         void WriteSaveDataMore(std::ostringstream& data) override
@@ -158,7 +168,8 @@ public:
                 << _westWingProgress << ' '
                 << _pylonsState << ' '
                 << _northWingProgress << ' '
-                << _northWingBosses;
+                << _northWingBosses << ' '
+                << _dreadsteedState;
         }
 
     private:
@@ -167,6 +178,7 @@ public:
         uint32 _pylonsState;
         uint32 _northWingProgress;
         uint32 _northWingBosses;
+        uint32 _dreadsteedState;
 
         ObjectGuid _immoltharGUID;
         std::vector<ObjectGuid> HighborneSummoners;
