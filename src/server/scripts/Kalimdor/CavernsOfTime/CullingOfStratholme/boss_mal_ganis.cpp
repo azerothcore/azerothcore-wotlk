@@ -84,9 +84,9 @@ public:
                 _Reset();
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustEngagedWith(Unit* who) override
         {
-            _JustEngagedWith();
+            _JustEngagedWith(who);
             Talk(SAY_AGGRO);
             events.ScheduleEvent(EVENT_SPELL_CARRION_SWARM, 6s);
             events.ScheduleEvent(EVENT_SPELL_MIND_BLAST, 11s);

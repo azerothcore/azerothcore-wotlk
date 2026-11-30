@@ -21,31 +21,50 @@
 #include "InstanceScript.h"
 #include "Player.h"
 #include "SmartAI.h"
+#include "TemporarySummon.h"
 #include "blackrock_depths.h"
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <list>
+#include <sstream>
+#include <vector>
 
-constexpr auto MAX_ENCOUNTER = 6;
-
-enum Timers
+enum PersistentDataSlots
 {
-    TIMER_TOMBOFTHESEVEN = 30000,
-    TIMER_TOMB_START     = 1000,
-    TIMER_TOMB_RESET     = 15000
+    PERSISTENT_RING_OF_LAW,
+    PERSISTENT_VAULT,
+    PERSISTENT_BAR,
+    PERSISTENT_TOMB_OF_SEVEN,
+    PERSISTENT_LYCEUM,
+    PERSISTENT_IRON_HALL,
+    PERSISTENT_PHALANX_ACTIVATED,
+    PERSISTENT_LOVE_POTION_EVENT,
+    MAX_PERSISTENT_DATA
 };
 
-enum Distances
+enum EventCounts
 {
-    RADIUS_RING_OF_LAW      = 80,
-    DISTANCE_EMPEROR_ROOM   = 125,
-    DISTANCE_DARK_IRON_ALE  = 20,
-    DISTANCE_VAULT_WARDER   = 15
+    TOMB_BOSS_COUNT    = 7,
+    RELIC_COFFER_COUNT = 12,
+    BAR_ALE_COUNT      = 3
 };
 
-enum DarkIronAle
+enum SchedulerGroups
 {
-    GO_DARK_IRON_ALE_MUG       = 165578,
-    NPC_GRIM_PATRON            = 9545,
-    NPC_GUZZLING_PATRON        = 9547,
-    NPC_HAMMERED_PATRON        = 9554,
+    GROUP_TOMB_OF_SEVEN = 1,
+    GROUP_TOMB_RESET
+};
+
+enum DarkIronAlePatrons
+{
+    NPC_GRIM_PATRON     = 9545,
+    NPC_GUZZLING_PATRON = 9547,
+    NPC_HAMMERED_PATRON = 9554
+};
+
+enum DarkIronAleData
+{
     DATA_DARK_IRON_ALE         = 1,
     DATA_DARK_IRON_ALE_DRINK   = 4,
     DATA_DARK_IRON_ALE_HOME    = 100,
@@ -54,10 +73,10 @@ enum DarkIronAle
     DATA_DARK_IRON_ALE_EMOTE   = 103
 };
 
-enum PrincessQuests
+enum Quests
 {
-    PRINCESS_QUEST_HORDE        = 4004,
-    PRINCESS_QUEST_ALLIANCE     = 4363
+    QUEST_THE_PRINCESS_SAVED    = 4004,
+    QUEST_THE_PRINCESS_SURPRISE = 4363
 };
 
 enum GameObjects
@@ -66,36 +85,108 @@ enum GameObjects
     GO_ARENA2               = 161522,
     GO_ARENA3               = 161524,
     GO_ARENA4               = 161523,
-    GO_SHADOW_LOCK          = 161460,
-    GO_SHADOW_MECHANISM     = 161461,
-    GO_SHADOW_GIANT_DOOR    = 157923,
-    GO_SHADOW_DUMMY         = 161516,
     GO_BAR_KEG_SHOT         = 170607,
     GO_BAR_KEG_TRAP         = 171941,
     GO_BAR_DOOR             = 170571,
     GO_TOMB_ENTER           = 170576,
     GO_TOMB_EXIT            = 170577,
-    GO_LYCEUM               = 170558,
     GO_SF_N                 = 174745, // Shadowforge Brazier North
     GO_SF_S                 = 174744, // Shadowforge Brazier South
     GO_GOLEM_ROOM_N         = 170573, // Magmus door North
-    GO_GOLEM_ROOM_S         = 170574, // Magmus door Soutsh
+    GO_GOLEM_ROOM_S         = 170574, // Magmus door South
     GO_THRONE_ROOM          = 170575, // Throne door
     GO_SPECTRAL_CHALICE     = 164869,
     GO_CHEST_SEVEN          = 169243,
     GO_SECRET_DOOR          = 174553,
     GO_SECRET_SAFE          = 161495,
+    GO_DARK_IRON_ALE_MUG    = 165578
 };
 
-enum MiscData
+enum Spells
 {
-    SPELL_STONED    = 10255
+    SPELL_STONED = 10255
 };
+
+enum Texts
+{
+    SAY_MAGMUS_WARNING = 0
+};
+
+constexpr float RADIUS_RING_OF_LAW      = 80.0f;
+constexpr float DISTANCE_EMPEROR_ROOM   = 125.0f;
+constexpr float DISTANCE_DARK_IRON_ALE  = 20.0f;
+constexpr float DISTANCE_VAULT_WARDER   = 15.0f;
+constexpr float DISTANCE_TOMB_AGGRO     = 130.0f;
+constexpr float DISTANCE_ARGELMACH_ADDS = 10.0f;
+
+Position const VaultWarderCenter     = { 813.5f, -348.0f };
+Position const DoomgripSpawnPosition = { 821.905f, -338.382f, -50.134f, 3.78736f };
+Position const GrimstonePosition     = { 625.559f, -205.618f, -52.735f, 2.609f };
+Position const CenterOfRingOfLaw     = { 595.289f, -186.56f };
+Position const EmperorSpawnPosition  = { 1380.52f, -831.0f, 115.0f };
+
+ObjectData const creatureData[] =
+{
+    { NPC_COREN_DIREBREW,       DATA_COREN     },
+    { NPC_EMPEROR,              DATA_EMPEROR   },
+    { NPC_PHALANX,              DATA_PHALANX   },
+    { NPC_MAGMUS,               DATA_MAGMUS    },
+    { NPC_GOLEM_LORD_ARGELMACH, DATA_ARGELMACH },
+    { NPC_ANGERREL,             DATA_ANGERREL  },
+    { NPC_SEETHREL,             DATA_SEETHREL  },
+    { NPC_DOPEREL,              DATA_DOPEREL   },
+    { NPC_GLOOMREL,             DATA_GLOOMREL  },
+    { NPC_VILEREL,              DATA_VILEREL   },
+    { NPC_HATEREL,              DATA_HATEREL   },
+    { NPC_DOOMREL,              DATA_DOOMREL   },
+    { 0,                        0              }
+};
+
+ObjectData const gameObjectData[] =
+{
+    { GO_ARENA1,           DATA_ARENA1          },
+    { GO_ARENA2,           DATA_ARENA2          },
+    { GO_ARENA3,           DATA_ARENA3          },
+    { GO_ARENA4,           DATA_ARENA4          },
+    { GO_BAR_KEG_SHOT,     DATA_GO_BAR_KEG      },
+    { GO_BAR_KEG_TRAP,     DATA_GO_BAR_KEG_TRAP },
+    { GO_BAR_DOOR,         DATA_GO_BAR_DOOR     },
+    { GO_TOMB_ENTER,       DATA_TOMB_ENTER      },
+    { GO_TOMB_EXIT,        DATA_TOMB_EXIT       },
+    { GO_CHEST_SEVEN,      DATA_TOMB_CHEST      },
+    { GO_SF_N,             DATA_SF_BRAZIER_N    },
+    { GO_SF_S,             DATA_SF_BRAZIER_S    },
+    { GO_GOLEM_ROOM_N,     DATA_GOLEM_DOOR_N    },
+    { GO_GOLEM_ROOM_S,     DATA_GOLEM_DOOR_S    },
+    { GO_THRONE_ROOM,      DATA_THRONE_DOOR     },
+    { GO_SPECTRAL_CHALICE, DATA_GO_CHALICE      },
+    { GO_SECRET_DOOR,      DATA_SECRET_DOOR     },
+    { GO_SECRET_SAFE,      DATA_SECRET_SAFE     },
+    { 0,                   0                    }
+};
+
+// Release order of the Tomb of Seven bosses
+std::array<uint32, TOMB_BOSS_COUNT> const TombBossData =
+{
+    DATA_ANGERREL, DATA_SEETHREL, DATA_DOPEREL, DATA_GLOOMREL, DATA_VILEREL, DATA_HATEREL, DATA_DOOMREL
+};
+
+ObjectData const summonData[] =
+{
+    { NPC_DIREBREW_MINION, DATA_COREN },
+    { 0,                   0          }
+};
+
+static void PacifySpectator(Creature* spectator)
+{
+    spectator->SetFaction(FACTION_NEUTRAL);
+    spectator->SetReactState(REACT_DEFENSIVE);
+}
 
 class RestoreAttack : public BasicEvent
 {
 public:
-    RestoreAttack(Creature* boss) : _boss(boss) {}
+    RestoreAttack(Creature* boss) : _boss(boss) { }
 
     bool Execute(uint64 /*execTime*/, uint32 /*diff*/) override
     {
@@ -120,241 +211,134 @@ struct instance_blackrock_depths : public InstanceScript
     instance_blackrock_depths(Map* map) : InstanceScript(map)
     {
         SetHeaders(DataHeader);
+        SetPersistentDataCount(MAX_PERSISTENT_DATA);
+        LoadObjectData(creatureData, gameObjectData);
+        LoadSummonData(summonData);
+
+        // Rolled once per instance, not per Ring of Law attempt
+        ArenaMobsToSpawn = urand(0, 5);
+        ArenaBossToSpawn = urand(0, 5);
     }
 
-    uint32 encounter[MAX_ENCOUNTER];
-    std::string str_data;
-
-    ObjectGuid EmperorGUID;
-    ObjectGuid PhalanxGUID;
-    ObjectGuid MagmusGUID;
+    // Tracked by GUID, not ObjectData, because ReplaceMoiraIfSaved() summons one in place of the other
     ObjectGuid MoiraGUID;
     ObjectGuid PriestessGUID;
-    ObjectGuid IronhandGUID[6];
-    ObjectGuid CorenGUID;
+    GuidVector IronhandGUIDs;
 
-    ObjectGuid GoArena1GUID;
-    ObjectGuid GoArena2GUID;
-    ObjectGuid GoArena3GUID;
-    ObjectGuid GoArena4GUID;
-    ObjectGuid GoShadowLockGUID;
-    ObjectGuid GoShadowMechGUID;
-    ObjectGuid GoShadowGiantGUID;
-    ObjectGuid GoShadowDummyGUID;
-    ObjectGuid GoBarKegGUID;
-    ObjectGuid GoBarKegTrapGUID;
-    ObjectGuid GoBarDoorGUID;
-    ObjectGuid GoTombEnterGUID;
-    ObjectGuid GoTombExitGUID;
-    ObjectGuid GoLyceumGUID;
-    ObjectGuid GoSFSGUID;
-    ObjectGuid GoSFNGUID;
-    ObjectGuid GoGolemNGUID;
-    ObjectGuid GoGolemSGUID;
-    ObjectGuid GoThroneGUID;
-    ObjectGuid GoChestGUID;
-    ObjectGuid GoSpectralChaliceGUID;
-
-    uint32 BarAleCount;
-    uint32 GhostKillCount;
-    uint32 LovePotionEventState;
-    ObjectGuid TombBossGUIDs[7];
-    uint32 tombResetTimer;
-    uint32 TombTimer;
-    uint32 TombEventCounter;
-    uint32 OpenedCoofers;
-    uint32 IronhandCounter;
-    uint32 PhalanxActivationState;
+    uint32 BarAleCount = 0;
+    uint32 GhostKillCount = 0;
+    uint32 TombEventCounter = 0;
+    uint32 OpenedCoffers = 0;
 
     GuidList ArgelmachAdds;
-    ObjectGuid ArgelmachGUID;
 
     // The four Warbringer Constructs in the Relic Coffer room and Watchman Doomgrip
     GuidList VaultWarderGUIDs;
-    ObjectGuid GoSecretDoorGUID;
-    ObjectGuid GoSecretSafeGUID;
-    Position VaultWarderCenter = Position(813.5f, -348.0f);
 
-    TempSummon* TempSummonGrimstone = nullptr;
-    Position GrimstonePositon = Position(625.559f, -205.618f, -52.735f, 2.609f);
-    time_t timeRingFail = 0;
-    uint8 arenaMobsToSpawn;
-    uint8 arenaBossToSpawn;
+    ObjectGuid GrimstoneGUID;
+    time_t TimeRingFail = 0;
+    uint8 ArenaMobsToSpawn;
+    uint8 ArenaBossToSpawn;
 
-    std::vector<ObjectGuid> ArenaSpectators;
-    Position CenterOfRingOfLaw = Position(595.289, -186.56);
+    GuidVector ArenaSpectators;
+    GuidVector EmperorSenators;
+    GuidSet DeadSenators;
 
-    ObjectGuid EmperorSenators[5];
-    std::vector<ObjectGuid> EmperorSenatorsVector;
-    Position EmperorSpawnPos = Position(1380.52, -831, 115);
-
-    void OnPlayerEnter(Player* /* player */) override
+    void OnPlayerEnter(Player* /*player*/) override
     {
-        ReplaceMoiraIfSaved(); // In case a player joins the party during the run
-     //   SetData(TYPE_RING_OF_LAW, DONE);
+        // A player joining mid-run may change whether Moira was saved by everyone
+        ReplaceMoiraIfSaved();
     }
 
     void ReplaceMoiraIfSaved()
     {
-        ObjectGuid* GUIDToReplace = &PriestessGUID; // default to having Moira
-        ObjectGuid* GUIDToSpawn   = &MoiraGUID;
-        uint32      NPCEntry      = NPC_MOIRA;
-        bool        MoiraSaved    = true;
-
-        // check if all players saved her.
-        Map::PlayerList const& lPlayers = instance->GetPlayers();
-        if (!lPlayers.IsEmpty())
+        // Moira is only replaced by the Priestess when every player in the instance has saved her
+        bool moiraSaved = true;
+        instance->DoForAllPlayers([&moiraSaved](Player* player)
         {
-            for (Map::PlayerList::const_iterator itr = lPlayers.begin(); itr != lPlayers.end(); ++itr)
+            if (player->GetQuestStatus(QUEST_THE_PRINCESS_SAVED) != QUEST_STATUS_REWARDED &&
+                player->GetQuestStatus(QUEST_THE_PRINCESS_SURPRISE) != QUEST_STATUS_REWARDED)
+                moiraSaved = false;
+        });
+
+        ObjectGuid& guidToReplace = moiraSaved ? MoiraGUID : PriestessGUID;
+        ObjectGuid& guidToSpawn = moiraSaved ? PriestessGUID : MoiraGUID;
+        uint32 const entry = moiraSaved ? NPC_PRIESTESS : NPC_MOIRA;
+
+        if (Creature* creatureToReplace = instance->GetCreature(guidToReplace))
+        {
+            if (Creature* newSpawn = instance->SummonCreature(entry, creatureToReplace->GetPosition()))
             {
-                if (Player* player = itr->GetSource())
-                {
-                    // set to false if this player hasn't saved her. Another player can't put it to true.
-                    MoiraSaved = MoiraSaved && ((player->GetQuestStatus(PRINCESS_QUEST_HORDE) == QUEST_STATUS_REWARDED)
-                                                || (player->GetQuestStatus(PRINCESS_QUEST_ALLIANCE) == QUEST_STATUS_REWARDED));
-                }
+                creatureToReplace->RemoveFromWorld();
+                guidToSpawn = newSpawn->GetGUID();
             }
         }
-
-        // assign correct GUIDs and spawn targets
-        if (MoiraSaved)
-        {
-            GUIDToReplace = &MoiraGUID;
-            GUIDToSpawn   = &PriestessGUID;
-            NPCEntry      = NPC_PRIESTESS;
-        }
-
-        if (Creature* CreatureToReplace = instance->GetCreature(*GUIDToReplace))
-        {
-            Creature* NewSpawn = instance->SummonCreature(NPCEntry, CreatureToReplace->GetPosition());
-            CreatureToReplace->RemoveFromWorld();
-            *GUIDToSpawn = NewSpawn->GetGUID();
-        }
-    }
-
-    void Initialize() override
-    {
-        memset(&encounter, 0, sizeof(encounter));
-
-        BarAleCount = 0;
-        GhostKillCount = 0;
-        LovePotionEventState = NOT_STARTED;
-        TombTimer = TIMER_TOMB_START;
-        TombEventCounter = 0;
-        tombResetTimer   = 0;
-        OpenedCoofers = 0;
-        IronhandCounter  = 0;
-        PhalanxActivationState = NOT_STARTED;
-        ArenaSpectators.clear();
-
-        // these are linked to the dungeon and not how many times the arena started.
-        arenaMobsToSpawn = urand(0, 5);
-        arenaBossToSpawn = urand(0, 5);
     }
 
     void OnCreatureCreate(Creature* creature) override
     {
+        InstanceScript::OnCreatureCreate(creature);
+
         switch (creature->GetEntry())
         {
-            case NPC_EMPEROR:
-                EmperorGUID = creature->GetGUID();
-                break;
-            case NPC_PHALANX:
-                PhalanxGUID = creature->GetGUID();
-                break;
             case NPC_MOIRA:
                 MoiraGUID = creature->GetGUID();
                 break;
-            case NPC_COREN_DIREBREW:
-                CorenGUID = creature->GetGUID();
-                break;
-            case NPC_ANGERREL:
-                TombBossGUIDs[0] = creature->GetGUID();
-                break;
-            case NPC_SEETHREL:
-                TombBossGUIDs[1] = creature->GetGUID();
-                break;
-            case NPC_DOPEREL:
-                TombBossGUIDs[2] = creature->GetGUID();
-                break;
-            case NPC_GLOOMREL:
-                TombBossGUIDs[3] = creature->GetGUID();
-                break;
-            case NPC_VILEREL:
-                TombBossGUIDs[4] = creature->GetGUID();
-                break;
-            case NPC_HATEREL:
-                TombBossGUIDs[5] = creature->GetGUID();
-                break;
-            case NPC_DOOMREL:
-                TombBossGUIDs[6] = creature->GetGUID();
-                break;
             case NPC_MAGMUS:
-                MagmusGUID = creature->GetGUID();
                 if (!creature->IsAlive())
-                    HandleGameObject(GoThroneGUID, true); // if Magmus is dead open door to last boss
+                    HandleGameObject(DATA_THRONE_DOOR, true);
+
                 break;
             case NPC_WEAPON_TECHNICIAN:
             case NPC_DOOMFORGE_ARCANASMITH:
             case NPC_RAGEREAVER_GOLEM:
             case NPC_WRATH_HAMMER_CONSTRUCT:
-                if (creature->IsAlive() && creature->GetPositionZ() < -51.5f && creature->GetPositionZ() > -55.f)
+                if (creature->IsAlive() && creature->GetPositionZ() < -51.5f && creature->GetPositionZ() > -55.0f)
                     ArgelmachAdds.push_back(creature->GetGUID());
-                break;
-            case NPC_GOLEM_LORD_ARGELMACH:
-                ArgelmachGUID = creature->GetGUID();
+
                 break;
             case NPC_IRONHAND_GUARDIAN:
-                IronhandGUID[IronhandCounter] = creature->GetGUID();
-                IronhandCounter++;
+                IronhandGUIDs.push_back(creature->GetGUID());
                 break;
             case NPC_ARENA_SPECTATOR:
-                ArenaSpectators.push_back(creature->GetGUID());
-                // note: reads GetData, not encounter[TYPE_RING_OF_LAW]: the types are 1-based
-                // while the array is 0-based, so the raw index would hit the vault slot
-                if (GetData(TYPE_RING_OF_LAW) == DONE) // added for crashes
-                {
-                    creature->SetFaction(FACTION_NEUTRAL);
-                    creature->SetReactState(REACT_DEFENSIVE);
-                }
-                break;
             case NPC_SHADOWFORGE_PEASANT:
-            case NPC_SHADOWFORCE_CITIZEN: // both do the same
-                if (creature->GetDistance2d(CenterOfRingOfLaw.GetPositionX(), CenterOfRingOfLaw.GetPositionY()) < (float)RADIUS_RING_OF_LAW)
+            case NPC_SHADOWFORCE_CITIZEN:
+                if (creature->GetEntry() == NPC_ARENA_SPECTATOR || creature->GetDistance2d(CenterOfRingOfLaw.GetPositionX(), CenterOfRingOfLaw.GetPositionY()) < RADIUS_RING_OF_LAW)
                     ArenaSpectators.push_back(creature->GetGUID());
-                // note: reads GetData, not encounter[TYPE_RING_OF_LAW]: the types are 1-based
-                // while the array is 0-based, so the raw index would hit the vault slot
-                if (GetData(TYPE_RING_OF_LAW) == DONE) // added for crashes
-                {
-                    creature->SetFaction(FACTION_NEUTRAL);
-                    creature->SetReactState(REACT_DEFENSIVE);
-                }
+
+                if (GetData(TYPE_RING_OF_LAW) == DONE)
+                    PacifySpectator(creature);
+
                 break;
             case NPC_SHADOWFORGE_SENATOR:
-                // keep track of Senators that are not too far from emperor. Can't really use emperor as creature due to him possibly not being spawned.
-                // some senators spawn at ring of law
-                if (creature->GetDistance2d(EmperorSpawnPos.GetPositionX(), EmperorSpawnPos.GetPositionY()) < (float)DISTANCE_EMPEROR_ROOM)
-                    EmperorSenatorsVector.push_back(creature->GetGUID());
+                // Only senators near the throne room count for the emperor's yells; some spawn at the Ring of Law.
+                // Distance is checked against the spawn point because the emperor may not be loaded yet.
+                if (creature->GetDistance2d(EmperorSpawnPosition.GetPositionX(), EmperorSpawnPosition.GetPositionY()) >= DISTANCE_EMPEROR_ROOM)
+                    break;
+
+                EmperorSenators.push_back(creature->GetGUID());
+                // Senators killed before a reload come back dead with their saved respawn time
+                if (!creature->IsAlive())
+                    DeadSenators.insert(creature->GetGUID());
+
                 break;
             case NPC_WARBRINGER_CONSTRUCT:
-                // only the four constructs in the Relic Coffer room belong to the vault event,
+                // Only the four constructs in the Relic Coffer room belong to the vault event,
                 // the rest of the Black Vault spawns are regular trash
-                if (creature->GetDistance2d(VaultWarderCenter.GetPositionX(), VaultWarderCenter.GetPositionY()) > (float)DISTANCE_VAULT_WARDER)
+                if (creature->GetDistance2d(VaultWarderCenter.GetPositionX(), VaultWarderCenter.GetPositionY()) > DISTANCE_VAULT_WARDER)
                     break;
-                // dead spawns with a pending respawn are loaded too: a corpse must not be frozen or
+
+                // Dead spawns with a pending respawn are loaded too: a corpse must not be frozen or
                 // counted, or the restarted event could not complete until its respawn timer expires
                 if (!creature->IsAlive())
                     break;
-                // frozen until all 12 Relic Coffers have been opened. Stoned (statue visual) is cast
-                // here instead of creature_addon on purpose: addon auras get re-applied on every
-                // evade, which would turn the constructs back into statues after the event has started.
+
+                // Frozen until all Relic Coffers have been opened. Stoned is cast here instead of via
+                // creature_addon because addon auras are re-applied on every evade.
                 if (GetData(TYPE_VAULT) == NOT_STARTED)
                 {
                     creature->CastSpell(creature, SPELL_STONED, true);
                     creature->SetImmuneToPC(true);
-                    // untargetable while inert: the reference video (https://youtu.be/KE1nElNN1YY)
-                    // shows the statues cannot be targeted until activated; vmangos likewise clears
-                    // UNIT_FLAG_NOT_SELECTABLE on them when Doomgrip aggroes
                     creature->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
                     creature->SetReactState(REACT_PASSIVE);
                 }
@@ -369,6 +353,8 @@ struct instance_blackrock_depths : public InstanceScript
 
     void OnGameObjectCreate(GameObject* go) override
     {
+        InstanceScript::OnGameObjectCreate(go);
+
         switch (go->GetEntry())
         {
             case GO_DARK_IRON_ALE_MUG:
@@ -399,95 +385,35 @@ struct instance_blackrock_depths : public InstanceScript
                 }
                 break;
             }
-            case GO_ARENA1:
-                GoArena1GUID = go->GetGUID();
-                break;
-            case GO_ARENA2:
-                GoArena2GUID = go->GetGUID();
-                break;
-            case GO_ARENA3:
-                GoArena3GUID = go->GetGUID();
-                break;
-            case GO_ARENA4:
-                GoArena4GUID = go->GetGUID();
-                break;
-            case GO_SHADOW_LOCK:
-                GoShadowLockGUID = go->GetGUID();
-                break;
-            case GO_SHADOW_MECHANISM:
-                GoShadowMechGUID = go->GetGUID();
-                break;
-            case GO_SHADOW_GIANT_DOOR:
-                GoShadowGiantGUID = go->GetGUID();
-                break;
-            case GO_SHADOW_DUMMY:
-                GoShadowDummyGUID = go->GetGUID();
-                break;
-            case GO_BAR_KEG_SHOT:
-                GoBarKegGUID = go->GetGUID();
-                break;
-            case GO_BAR_KEG_TRAP:
-                GoBarKegTrapGUID = go->GetGUID();
-                break;
             case GO_BAR_DOOR:
-                GoBarDoorGUID = go->GetGUID();
                 go->AllowSaveToDB(true);
-                if (LovePotionEventState == DONE)
+                if (GetData(DATA_LOVE_POTION_EVENT) == DONE)
                     go->SetGoState(GO_STATE_ACTIVE);
                 else if (GetData(TYPE_BAR) == DONE)
                     go->SetGoState(GO_STATE_ACTIVE_ALTERNATIVE);
-                break;
-            case GO_TOMB_ENTER:
-                GoTombEnterGUID = go->GetGUID();
+
                 break;
             case GO_TOMB_EXIT:
-                GoTombExitGUID = go->GetGUID();
-                if (GhostKillCount >= 7)
-                    HandleGameObject(ObjectGuid::Empty, true, go);
-                else
-                    HandleGameObject(ObjectGuid::Empty, false, go);
-                break;
-            case GO_LYCEUM:
-                GoLyceumGUID = go->GetGUID();
-                break;
-            case GO_SF_S:
-                GoSFSGUID = go->GetGUID();
-                break;
-            case GO_SF_N:
-                GoSFNGUID = go->GetGUID();
-                break;
-            case GO_GOLEM_ROOM_N:
-                GoGolemNGUID = go->GetGUID();
-                break;
-            case GO_GOLEM_ROOM_S:
-                GoGolemSGUID = go->GetGUID();
-                break;
-            case GO_THRONE_ROOM:
-                GoThroneGUID = go->GetGUID();
-                break;
-            case GO_CHEST_SEVEN:
-                GoChestGUID = go->GetGUID();
-                break;
-            case GO_SPECTRAL_CHALICE:
-                GoSpectralChaliceGUID = go->GetGUID();
+                HandleGameObject(ObjectGuid::Empty, GhostKillCount >= TOMB_BOSS_COUNT, go);
                 break;
             case GO_SECRET_DOOR:
-                GoSecretDoorGUID = go->GetGUID();
                 if (GetData(TYPE_VAULT) == DONE)
                     HandleGameObject(ObjectGuid::Empty, true, go);
+
                 break;
             case GO_SECRET_SAFE:
-                GoSecretSafeGUID = go->GetGUID();
-                // non-interactable via gameobject_template_addon flags until the vault event is done
+                // Non-interactable via gameobject_template_addon flags until the vault event is done
                 if (GetData(TYPE_VAULT) == DONE)
                     go->RemoveGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
+
+                break;
+            default:
                 break;
         }
     }
 
     void OnUnitDeath(Unit* unit) override
     {
-        uint32 deadSenators = 0;
         switch (unit->GetEntry())
         {
             case NPC_WEAPON_TECHNICIAN:
@@ -503,7 +429,7 @@ struct instance_blackrock_depths : public InstanceScript
             case NPC_WATCHMAN_DOOMGRIP:
                 if (GetData(TYPE_VAULT) == IN_PROGRESS)
                 {
-                    // regular Black Vault trash shares the entry but is not in the list,
+                    // Regular Black Vault trash shares the entry but is not in the list,
                     // remove() is a no-op for it
                     VaultWarderGUIDs.remove(unit->GetGUID());
                     if (VaultWarderGUIDs.empty())
@@ -511,15 +437,14 @@ struct instance_blackrock_depths : public InstanceScript
                 }
                 break;
             case NPC_SHADOWFORGE_SENATOR:
-                deadSenators = 1; //hacky, but we cannot count the unit that just died through its state because OnUnitDeath() is called before the state is set.
-                for (auto const& senatorGUID: EmperorSenatorsVector)
-                    if (Creature* senator = instance->GetCreature(senatorGUID))
-                        if (!senator->IsAlive() || senator->isDying())
-                            deadSenators++;
+                // Deaths are recorded because a decayed corpse leaves the map and can no longer be looked up
+                if (std::find(EmperorSenators.begin(), EmperorSenators.end(), unit->GetGUID()) == EmperorSenators.end())
+                    break;
 
-                if (Creature* emperor = instance->GetCreature(EmperorGUID))
-                    // send % of senators that died
-                    emperor->AI()->SetData(0, (100 * deadSenators) / EmperorSenatorsVector.size());
+                DeadSenators.insert(unit->GetGUID());
+                if (Creature* emperor = GetCreature(DATA_EMPEROR))
+                    emperor->AI()->SetData(DATA_PERCENT_DEAD_SENATORS, (100 * DeadSenators.size()) / EmperorSenators.size());
+
                 break;
             case NPC_ANGERREL:
             case NPC_DOPEREL:
@@ -528,9 +453,10 @@ struct instance_blackrock_depths : public InstanceScript
             case NPC_SEETHREL:
             case NPC_GLOOMREL:
             case NPC_DOOMREL:
-                GhostKillCount++;
-                if (GhostKillCount >= 7)
+                ++GhostKillCount;
+                if (GhostKillCount >= TOMB_BOSS_COUNT)
                     SetData(TYPE_TOMB_OF_SEVEN, DONE);
+
                 break;
             default:
                 break;
@@ -544,40 +470,41 @@ struct instance_blackrock_depths : public InstanceScript
         switch (type)
         {
             case TYPE_RING_OF_LAW:
-                encounter[0] = data;
+                StorePersistentData(PERSISTENT_RING_OF_LAW, data);
                 switch (data)
                 {
-                case IN_PROGRESS:
-                    TempSummonGrimstone = instance->SummonCreature(NPC_GRIMSTONE, GrimstonePositon);
-                    break;
-                case FAIL:
-                    if (TempSummonGrimstone)
-                    {
-                        TempSummonGrimstone->RemoveFromWorld();
-                        TempSummonGrimstone = nullptr;
-                        timeRingFail = GameTime::GetGameTime().count();
-                    }
-                    SetData(TYPE_RING_OF_LAW, NOT_STARTED);
-                    break;
-                case DONE:
-                    for (auto const& itr : ArenaSpectators)
-                        if (Creature* spectator = instance->GetCreature(itr))
+                    case IN_PROGRESS:
+                        if (TempSummon* grimstone = instance->SummonCreature(NPC_GRIMSTONE, GrimstonePosition))
+                            GrimstoneGUID = grimstone->GetGUID();
+
+                        break;
+                    case FAIL:
+                        if (Creature* grimstone = instance->GetCreature(GrimstoneGUID))
                         {
-                            spectator->SetFaction(FACTION_NEUTRAL);
-                            spectator->SetReactState(REACT_DEFENSIVE);
+                            grimstone->RemoveFromWorld();
+                            TimeRingFail = GameTime::GetGameTime().count();
                         }
-                    break;
-                default:
-                    break;
+
+                        GrimstoneGUID.Clear();
+                        SetData(TYPE_RING_OF_LAW, NOT_STARTED);
+                        break;
+                    case DONE:
+                        for (ObjectGuid const& spectatorGUID : ArenaSpectators)
+                        {
+                            if (Creature* spectator = instance->GetCreature(spectatorGUID))
+                                PacifySpectator(spectator);
+                        }
+                        break;
+                    default:
+                        break;
                 }
                 break;
             case TYPE_VAULT:
-                encounter[1] = data;
+                StorePersistentData(PERSISTENT_VAULT, data);
                 if (data == DONE)
                 {
-                    // vault cleared: open the secret door and make the Secret Safe lootable
-                    HandleGameObject(GoSecretDoorGUID, true);
-                    if (GameObject* safe = instance->GetGameObject(GoSecretSafeGUID))
+                    HandleGameObject(DATA_SECRET_DOOR, true);
+                    if (GameObject* safe = GetGameObject(DATA_SECRET_SAFE))
                         safe->RemoveGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
                 }
                 break;
@@ -585,65 +512,79 @@ struct instance_blackrock_depths : public InstanceScript
                 if (data == SPECIAL)
                     ++BarAleCount;
                 else
-                    encounter[2] = data;
+                    StorePersistentData(PERSISTENT_BAR, data);
+
                 break;
             case DATA_LOVE_POTION_EVENT:
-                LovePotionEventState = data;
+                StorePersistentData(PERSISTENT_LOVE_POTION_EVENT, data);
                 if (data == DONE)
-                    encounter[2] = DONE;
+                    StorePersistentData(PERSISTENT_BAR, DONE);
+
                 break;
             case TYPE_TOMB_OF_SEVEN:
-                encounter[3] = data;
+            {
+                uint32 const previousState = GetPersistentData(PERSISTENT_TOMB_OF_SEVEN);
+                StorePersistentData(PERSISTENT_TOMB_OF_SEVEN, data);
                 switch (data)
                 {
                     case IN_PROGRESS:
-                        HandleGameObject(GoTombExitGUID, false);
-                        HandleGameObject(GoTombEnterGUID, false);
+                        HandleGameObject(DATA_TOMB_EXIT, false);
+                        HandleGameObject(DATA_TOMB_ENTER, false);
+                        if (previousState != IN_PROGRESS)
+                            ScheduleTombOfSeven();
+
                         break;
                     case DONE:
-                        DoRespawnGameObject(GoChestGUID, DAY);
-                        HandleGameObject(GoTombExitGUID, true);
-                        HandleGameObject(GoTombEnterGUID, true);
+                        scheduler.CancelGroupsOf({ GROUP_TOMB_OF_SEVEN, GROUP_TOMB_RESET });
+                        DoRespawnGameObject(GetGuidData(DATA_TOMB_CHEST), DAY);
+                        HandleGameObject(DATA_TOMB_EXIT, true);
+                        HandleGameObject(DATA_TOMB_ENTER, true);
+                        break;
+                    default:
                         break;
                 }
                 break;
+            }
             case TYPE_LYCEUM:
-                encounter[4] = data;
+                StorePersistentData(PERSISTENT_LYCEUM, data);
                 if (data == DONE)
                 {
-                    HandleGameObject(GetGuidData(DATA_GOLEM_DOOR_N), true);
-                    HandleGameObject(GetGuidData(DATA_GOLEM_DOOR_S), true);
-                    if (Creature* magmus = instance->GetCreature(MagmusGUID))
-                        magmus->AI()->Talk(0);
-                    ReplaceMoiraIfSaved(); // Need to place the correct final boss, but we need her to be spawned first.
+                    HandleGameObject(DATA_GOLEM_DOOR_N, true);
+                    HandleGameObject(DATA_GOLEM_DOOR_S, true);
+                    if (Creature* magmus = GetCreature(DATA_MAGMUS))
+                        magmus->AI()->Talk(SAY_MAGMUS_WARNING);
+
+                    // The final boss is only placed now because she has to be spawned first
+                    ReplaceMoiraIfSaved();
                 }
                 break;
             case TYPE_IRON_HALL:
-                encounter[5] = data;
+                StorePersistentData(PERSISTENT_IRON_HALL, data);
                 switch (data)
                 {
-                case NOT_STARTED:
-                case IN_PROGRESS:
-                    for (int i = 0; i < 6; i++)
-                        if (Creature* ironhand = instance->GetCreature(IronhandGUID[i]))
-                            ironhand->AI()->SetData(0, data == IN_PROGRESS);
-                    break;
-                case DONE:
-                    HandleGameObject(GetGuidData(DATA_THRONE_DOOR), true);
-                    break;
-                default:
-                    break;
+                    case NOT_STARTED:
+                    case IN_PROGRESS:
+                        for (ObjectGuid const& ironhandGUID : IronhandGUIDs)
+                        {
+                            if (Creature* ironhand = instance->GetCreature(ironhandGUID))
+                                ironhand->AI()->SetData(DATA_IRONHAND_FLAMES, data == IN_PROGRESS);
+                        }
+                        break;
+                    case DONE:
+                        HandleGameObject(DATA_THRONE_DOOR, true);
+                        break;
+                    default:
+                        break;
                 }
                 break;
             case DATA_OPEN_COFFER_DOORS:
-                OpenedCoofers += 1;
-                // the coffer doors reset on every map load while the vault state persists: reopening
+                ++OpenedCoffers;
+                // The coffer doors reset on every map load while the vault state persists: reopening
                 // them after the event has started must not restart it or summon a second Doomgrip
-                if (OpenedCoofers == 12 && GetData(TYPE_VAULT) == NOT_STARTED)
+                if (OpenedCoffers == RELIC_COFFER_COUNT && GetData(TYPE_VAULT) == NOT_STARTED)
                 {
                     SetData(TYPE_VAULT, IN_PROGRESS);
 
-                    // awaken the Warbringer Constructs guarding the vault
                     for (ObjectGuid const& warderGUID : VaultWarderGUIDs)
                     {
                         if (Creature* warder = instance->GetCreature(warderGUID))
@@ -655,99 +596,71 @@ struct instance_blackrock_depths : public InstanceScript
                         }
                     }
 
-                    // spawns at the room entrance, not amidst the constructs (position from cmangos)
-                    Position pos = {821.905f, -338.382f, -50.134f, 3.78736f};
-                    if (TempSummon* summon = instance->SummonCreature(NPC_WATCHMAN_DOOMGRIP, pos))
+                    // Spawns at the room entrance, not amidst the constructs
+                    if (TempSummon* summon = instance->SummonCreature(NPC_WATCHMAN_DOOMGRIP, DoomgripSpawnPosition))
                         summon->SetTempSummonType(TEMPSUMMON_MANUAL_DESPAWN);
                 }
                 break;
             case DATA_GOLEM_LORD_ARGELMACH_INIT:
             {
-                if (Creature* argelmach = instance->GetCreature(ArgelmachGUID))
-                {
-                    GuidList adds = ArgelmachAdds;
-                    for (GuidList::const_iterator itr = adds.begin(); itr != adds.end();)
-                    {
-                        if (Creature* argelmachAdd = instance->GetCreature(*itr))
-                        {
-                            if (argelmachAdd->GetEntry() == NPC_WRATH_HAMMER_CONSTRUCT)
-                            {
-                                argelmachAdd->RemoveAurasDueToSpell(SPELL_STONED);
-                                argelmachAdd->AI()->AttackStart(argelmach->GetVictim());
-                                itr = adds.erase(itr);
-                            }
-                            else if (argelmachAdd->GetEntry() == NPC_RAGEREAVER_GOLEM)
-                            {
-                                if (argelmachAdd->IsWithinDist2d(argelmach, 10.f))
-                                {
-                                    argelmachAdd->RemoveAurasDueToSpell(SPELL_STONED);
-                                    argelmachAdd->AI()->AttackStart(argelmach->GetVictim());
-                                    itr = adds.erase(itr);
-                                }
-                                else
-                                    ++itr;
-                            }
-                            else
-                            {
-                                ++itr;
-                            }
-                        }
-                        else
-                        {
-                            ++itr;
-                        }
-                    }
+                Creature* argelmach = GetCreature(DATA_ARGELMACH);
+                if (!argelmach)
+                    break;
 
-                    if (!adds.empty())
+                GuidList adds = ArgelmachAdds;
+                for (GuidList::const_iterator itr = adds.begin(); itr != adds.end();)
+                {
+                    Creature* argelmachAdd = instance->GetCreature(*itr);
+                    if (argelmachAdd && (argelmachAdd->GetEntry() == NPC_WRATH_HAMMER_CONSTRUCT ||
+                                         (argelmachAdd->GetEntry() == NPC_RAGEREAVER_GOLEM && argelmachAdd->IsWithinDist2d(argelmach, DISTANCE_ARGELMACH_ADDS))))
                     {
-                        argelmach->SetReactState(REACT_PASSIVE);
-                        argelmach->SetTarget();
-                        argelmach->AI()->SetData(DATA_GOLEM_LORD_ARGELMACH_INIT, IN_PROGRESS);
+                        argelmachAdd->RemoveAurasDueToSpell(SPELL_STONED);
+                        argelmachAdd->AI()->AttackStart(argelmach->GetVictim());
+                        itr = adds.erase(itr);
                     }
                     else
                     {
-                        argelmach->AI()->SetData(DATA_GOLEM_LORD_ARGELMACH_INIT, DONE);
+                        ++itr;
                     }
+                }
+
+                if (!adds.empty())
+                {
+                    argelmach->SetReactState(REACT_PASSIVE);
+                    argelmach->SetTarget();
+                    argelmach->AI()->SetData(DATA_GOLEM_LORD_ARGELMACH_INIT, IN_PROGRESS);
+                }
+                else
+                {
+                    argelmach->AI()->SetData(DATA_GOLEM_LORD_ARGELMACH_INIT, DONE);
                 }
                 break;
             }
             case DATA_GOLEM_LORD_ARGELMACH_ADDS:
             {
-                if (Creature* argelmach = instance->GetCreature(ArgelmachGUID))
-                {
-                    argelmach->HandleEmoteCommand(EMOTE_ONESHOT_SHOUT);
-                    argelmach->m_Events.AddEventAtOffset(new RestoreAttack(argelmach), 3s);
+                Creature* argelmach = GetCreature(DATA_ARGELMACH);
+                if (!argelmach)
+                    break;
 
-                    for (ObjectGuid const& argelmachAddGUID : ArgelmachAdds)
-                        if (Creature* argelmachAdd = instance->GetCreature(argelmachAddGUID))
-                            if (!argelmachAdd->IsInCombat())
-                            {
-                                argelmachAdd->RemoveAurasDueToSpell(SPELL_STONED);
-                                argelmachAdd->AI()->AttackStart(argelmach->GetVictim());
-                            }
+                argelmach->HandleEmoteCommand(EMOTE_ONESHOT_SHOUT);
+                argelmach->m_Events.AddEventAtOffset(new RestoreAttack(argelmach), 3s);
+
+                for (ObjectGuid const& argelmachAddGUID : ArgelmachAdds)
+                {
+                    Creature* argelmachAdd = instance->GetCreature(argelmachAddGUID);
+                    if (argelmachAdd && !argelmachAdd->IsInCombat())
+                    {
+                        argelmachAdd->RemoveAurasDueToSpell(SPELL_STONED);
+                        argelmachAdd->AI()->AttackStart(argelmach->GetVictim());
+                    }
                 }
                 break;
             }
             case DATA_PHALANX_ACTIVATED:
-                PhalanxActivationState = data;
+                StorePersistentData(PERSISTENT_PHALANX_ACTIVATED, data);
                 break;
             default:
                 break;
-        }
-
-        if (data == DONE || GhostKillCount >= 7)
-        {
-            OUT_SAVE_INST_DATA;
-
-            std::ostringstream saveStream;
-            saveStream << encounter[0] << ' ' << encounter[1] << ' ' << encounter[2] << ' '
-                       << encounter[3] << ' ' << encounter[4] << ' ' << encounter[5] << ' ' << GhostKillCount << ' '
-                       << PhalanxActivationState << ' ' << LovePotionEventState;
-
-            str_data = saveStream.str();
-
-            SaveToDB();
-            OUT_SAVE_INST_DATA_COMPLETE;
         }
     }
 
@@ -756,31 +669,37 @@ struct instance_blackrock_depths : public InstanceScript
         switch (type)
         {
             case TYPE_RING_OF_LAW:
-                return encounter[0];
+                return GetPersistentData(PERSISTENT_RING_OF_LAW);
             case TYPE_VAULT:
-                return encounter[1];
+                return GetPersistentData(PERSISTENT_VAULT);
             case TYPE_BAR:
-                if (encounter[2] == IN_PROGRESS && BarAleCount == 3)
+            {
+                uint32 const barState = GetPersistentData(PERSISTENT_BAR);
+                if (barState == IN_PROGRESS && BarAleCount == BAR_ALE_COUNT)
                     return SPECIAL;
-                else
-                    return encounter[2];
+
+                return barState;
+            }
             case TYPE_TOMB_OF_SEVEN:
-                return encounter[3];
+                return GetPersistentData(PERSISTENT_TOMB_OF_SEVEN);
             case TYPE_LYCEUM:
-                return encounter[4];
+                return GetPersistentData(PERSISTENT_LYCEUM);
             case TYPE_IRON_HALL:
-                return encounter[5];
+                return GetPersistentData(PERSISTENT_IRON_HALL);
             case DATA_TIME_RING_FAIL:
-                return timeRingFail;
+                return TimeRingFail;
             case DATA_ARENA_MOBS:
-                return arenaMobsToSpawn;
+                return ArenaMobsToSpawn;
             case DATA_ARENA_BOSS:
-                return arenaBossToSpawn;
+                return ArenaBossToSpawn;
             case DATA_PHALANX_ACTIVATED:
-                return PhalanxActivationState;
+                return GetPersistentData(PERSISTENT_PHALANX_ACTIVATED);
             case DATA_LOVE_POTION_EVENT:
-                return LovePotionEventState;
+                return GetPersistentData(PERSISTENT_LOVE_POTION_EVENT);
+            default:
+                break;
         }
+
         return 0;
     }
 
@@ -828,176 +747,156 @@ struct instance_blackrock_depths : public InstanceScript
 
     ObjectGuid GetGuidData(uint32 data) const override
     {
-        switch (data)
+        if (data == DATA_MOIRA)
+            return MoiraGUID;
+
+        return InstanceScript::GetGuidData(data);
+    }
+
+    void Load(char const* data) override
+    {
+        if (data && std::isdigit(static_cast<unsigned char>(*data)))
+            LoadLegacySaveData(data);
+        else
+            InstanceScript::Load(data);
+
+        // Events interrupted by an unload restart from scratch
+        for (uint32 slot = 0; slot < MAX_PERSISTENT_DATA; ++slot)
+            if (GetPersistentData(slot) != DONE)
+                StorePersistentData(slot, NOT_STARTED);
+
+        if (GetPersistentData(PERSISTENT_TOMB_OF_SEVEN) == DONE)
+            GhostKillCount = TOMB_BOSS_COUNT;
+    }
+
+    // Saves without the "BRD" header predate the persistent data slots: the six event states in slot
+    // order, the ghost kill count, then the optional Phalanx and Love Potion states
+    void LoadLegacySaveData(char const* data)
+    {
+        std::istringstream loadStream(data);
+        for (uint32 slot = PERSISTENT_RING_OF_LAW; slot <= PERSISTENT_IRON_HALL; ++slot)
         {
-            case DATA_EMPEROR:
-                return EmperorGUID;
-            case DATA_PHALANX:
-                return PhalanxGUID;
-            case DATA_MOIRA:
-                return MoiraGUID;
-            case DATA_COREN:
-                return CorenGUID;
-            case DATA_ARENA1:
-                return GoArena1GUID;
-            case DATA_ARENA2:
-                return GoArena2GUID;
-            case DATA_ARENA3:
-                return GoArena3GUID;
-            case DATA_ARENA4:
-                return GoArena4GUID;
-            case DATA_GO_BAR_KEG:
-                return GoBarKegGUID;
-            case DATA_GO_BAR_KEG_TRAP:
-                return GoBarKegTrapGUID;
-            case DATA_GO_BAR_DOOR:
-                return GoBarDoorGUID;
-            case DATA_SF_BRAZIER_N:
-                return GoSFNGUID;
-            case DATA_SF_BRAZIER_S:
-                return GoSFSGUID;
-            case DATA_THRONE_DOOR:
-                return GoThroneGUID;
-            case DATA_GOLEM_DOOR_N:
-                return GoGolemNGUID;
-            case DATA_GOLEM_DOOR_S:
-                return GoGolemSGUID;
-            case DATA_GO_CHALICE:
-                return GoSpectralChaliceGUID;
-            case DATA_MAGMUS:
+            uint32 state = NOT_STARTED;
+            loadStream >> state;
+            StorePersistentData(slot, state);
+        }
+
+        uint32 ghostKillCount = 0;
+        if (loadStream >> ghostKillCount && ghostKillCount >= TOMB_BOSS_COUNT)
+            StorePersistentData(PERSISTENT_TOMB_OF_SEVEN, DONE);
+
+        uint32 phalanxState = NOT_STARTED;
+        if (loadStream >> phalanxState)
+            StorePersistentData(PERSISTENT_PHALANX_ACTIVATED, phalanxState);
+
+        uint32 lovePotionState = NOT_STARTED;
+        if (loadStream >> lovePotionState)
+            StorePersistentData(PERSISTENT_LOVE_POTION_EVENT, lovePotionState);
+    }
+
+    void ScheduleTombOfSeven()
+    {
+        scheduler.Schedule(1s, GROUP_TOMB_OF_SEVEN, [this](TaskContext context)
+        {
+            ReleaseNextTombBoss();
+            context.Repeat(30s);
+        });
+
+        // The event resets once the released bosses have stayed out of combat for 15 seconds
+        scheduler.Schedule(1s, GROUP_TOMB_OF_SEVEN, [this](TaskContext context)
+        {
+            if (!IsTombOfSevenIdle())
             {
-                return MagmusGUID;
+                context.CancelGroup(GROUP_TOMB_RESET);
             }
-        }
-
-        return ObjectGuid::Empty;
-    }
-
-    std::string GetSaveData() override
-    {
-        return str_data;
-    }
-
-    void Load(char const* in) override
-    {
-        if (!in)
-        {
-            OUT_LOAD_INST_DATA_FAIL;
-            return;
-        }
-
-        OUT_LOAD_INST_DATA(in);
-
-        std::istringstream loadStream(in);
-        loadStream >> encounter[0] >> encounter[1] >> encounter[2] >> encounter[3]
-                   >> encounter[4] >> encounter[5] >> GhostKillCount;
-        if (!(loadStream >> PhalanxActivationState) || PhalanxActivationState != DONE)
-            PhalanxActivationState = NOT_STARTED;
-        if (!(loadStream >> LovePotionEventState) || LovePotionEventState != DONE)
-            LovePotionEventState = NOT_STARTED;
-
-        for (uint8 i = 0; i < MAX_ENCOUNTER; ++i)
-            if (encounter[i] == IN_PROGRESS)
-                encounter[i] = NOT_STARTED;
-        if (GhostKillCount > 0 && GhostKillCount < 7)
-            GhostKillCount = 0;//reset tomb of seven event
-        if (GhostKillCount >= 7)
-            GhostKillCount = 7;
-
-        OUT_LOAD_INST_DATA_COMPLETE;
-    }
-
-    void TombOfSevenEvent()
-    {
-        if (GhostKillCount < 7 && TombEventCounter < 7 && TombBossGUIDs[TombEventCounter])
-        {
-            if (Creature* boss = instance->GetCreature(TombBossGUIDs[TombEventCounter]))
+            else if (!scheduler.IsGroupScheduled(GROUP_TOMB_RESET))
             {
-                ++TombEventCounter;
-                boss->SetFaction(FACTION_DARK_IRON_DWARVES);
-                boss->SetImmuneToPC(false);
-
-                // find suitable target here.
-                Player* target = boss->SelectNearestPlayer(130);
-                if (target && boss->CanCreatureAttack(target, true))
+                context.Schedule(15s, GROUP_TOMB_RESET, [this](TaskContext resetContext)
                 {
-                    boss->AI()->AttackStart(target);
-                    boss->AI()->DoZoneInCombat();
-                    tombResetTimer = TIMER_TOMB_RESET;
-                }
+                    if (!IsTombOfSevenIdle())
+                        return;
+
+                    resetContext.CancelGroup(GROUP_TOMB_OF_SEVEN);
+                    TombOfSevenReset();
+                });
             }
+
+            context.Repeat();
+        });
+    }
+
+    void ReleaseNextTombBoss()
+    {
+        if (TombEventCounter >= TOMB_BOSS_COUNT)
+            return;
+
+        Creature* boss = GetCreature(TombBossData[TombEventCounter]);
+        if (!boss)
+            return;
+
+        ++TombEventCounter;
+        boss->SetFaction(FACTION_DARK_IRON_DWARVES);
+        boss->SetImmuneToPC(false);
+
+        Player* target = boss->SelectNearestPlayer(DISTANCE_TOMB_AGGRO);
+        if (target && boss->CanCreatureAttack(target, true))
+        {
+            boss->AI()->AttackStart(target);
+            boss->AI()->DoZoneInCombat();
         }
+    }
+
+    // True when at least one released boss is alive and none of them is in combat
+    bool IsTombOfSevenIdle()
+    {
+        bool anyBossAlive = false;
+        for (uint32 i = 0; i < TombEventCounter; ++i)
+        {
+            Creature* boss = GetCreature(TombBossData[i]);
+            if (!boss || !boss->IsAlive())
+                continue;
+
+            if (boss->IsInCombat())
+                return false;
+
+            anyBossAlive = true;
+        }
+
+        return anyBossAlive;
     }
 
     void TombOfSevenReset()
     {
-        HandleGameObject(GoTombExitGUID, false);// close exit door
-        HandleGameObject(GoTombEnterGUID, true);// open entrance door
-        for (uint8 i = 0; i < 7; ++i)
-            if (Creature* boss = instance->GetCreature(TombBossGUIDs[i]))
+        HandleGameObject(DATA_TOMB_EXIT, false);
+        HandleGameObject(DATA_TOMB_ENTER, true);
+        for (uint32 bossData : TombBossData)
+        {
+            Creature* boss = GetCreature(bossData);
+            if (!boss)
+                continue;
+
+            if (!boss->IsAlive())
             {
-                if (!boss->IsAlive())
-                {
-                    //do not call EnterEvadeMode(), it will create infinit loops
-                    boss->Respawn();
-                    boss->RemoveAllAuras();
-                    boss->GetThreatMgr().ClearAllThreat();
-                    boss->CombatStop(true);
-                    boss->LoadCreaturesAddon(true);
-                    boss->GetMotionMaster()->MoveTargetedHome();
-                    boss->SetLootRecipient(nullptr);
-                }
-                boss->SetFaction(FACTION_FRIENDLY);
-                boss->SetImmuneToPC(true); // think this is useless
-                if (i == 6) // doomrel needs explicit reset
-                    boss->AI()->Reset();
+                // EnterEvadeMode() would loop back into this reset
+                boss->Respawn();
+                boss->RemoveAllAuras();
+                boss->GetThreatMgr().ClearAllThreat();
+                boss->CombatStop(true);
+                boss->LoadCreaturesAddon(true);
+                boss->GetMotionMaster()->MoveTargetedHome();
+                boss->SetLootRecipient(nullptr);
             }
+
+            boss->SetFaction(FACTION_FRIENDLY);
+            boss->SetImmuneToPC(true);
+            // Doomrel holds the event gossip, which only his Reset() restores
+            if (boss->GetEntry() == NPC_DOOMREL)
+                boss->AI()->Reset();
+        }
 
         GhostKillCount = 0;
         TombEventCounter = 0;
-        TombTimer = TIMER_TOMB_START;
         SetData(TYPE_TOMB_OF_SEVEN, NOT_STARTED);
-    }
-
-    bool CheckTombReset(uint32 diff)
-    {
-        bool anyBossAlive = false; // status of the bosses up until the current one
-        for (uint8 i = 0; i < TombEventCounter; i++)
-        {
-            Creature* boss = instance->GetCreature(TombBossGUIDs[i]);
-            if (boss)
-            {
-                anyBossAlive |= boss->IsAlive();
-                if (boss->IsAlive() && boss->IsInCombat())
-                {
-                    tombResetTimer = TIMER_TOMB_RESET;
-                    return false;  // any boss in combat means we shouldn't reset.
-                }
-            }
-        }
-        if (!anyBossAlive) // no boss alive, put reset timer back up
-            tombResetTimer = TIMER_TOMB_RESET;
-        tombResetTimer -= diff;
-        return tombResetTimer < diff;
-    }
-
-    void Update(uint32 diff) override
-    {
-        if ((GetData(TYPE_TOMB_OF_SEVEN) == IN_PROGRESS) && GhostKillCount < 7)
-        {
-            if (TombTimer <= diff)
-            {
-                TombTimer = TIMER_TOMBOFTHESEVEN;
-                TombOfSevenEvent();
-            }
-            else
-            {
-                TombTimer -= diff;
-            }
-
-            if (CheckTombReset(diff))
-                TombOfSevenReset();
-        }
     }
 };
 

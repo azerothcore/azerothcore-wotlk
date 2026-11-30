@@ -830,6 +830,9 @@ void Battleground::EndBattleground(PvPTeamId winnerTeamId)
     SetStatus(STATUS_WAIT_LEAVE);
     SetWinner(winnerTeamId);
 
+    if (GetBgTypeID() == BATTLEGROUND_RB && sWorld->getIntConfig(CONFIG_BATTLEGROUND_RANDOM_CHECK_MAP_MIN_PLAYERS) == RANDOM_BG_CHECK_MAP_MIN_PLAYERS_DEMAND)
+        sBattlegroundMgr->RecordRandomBGDemand(GetBracketId(), std::min(GetPeakPlayersCountByTeam(TEAM_ALLIANCE), GetPeakPlayersCountByTeam(TEAM_HORDE)));
+
     if (winnerTeamId == PVP_TEAM_ALLIANCE)
     {
         if (isBattleground())
