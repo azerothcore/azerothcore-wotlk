@@ -217,8 +217,7 @@ struct npc_dark_fiend : public ScriptedAI
 
             if (target)
             {
-                // Adding threat to an existing entry re-picks the victim only at the next threat update (up to 1 s).
-                // Clear the zone-in entries so the target is the victim at once, and skip redirects (Misdirection).
+                // Clear zone-in threat so the target is the victim now; ignore modifiers and redirects.
                 me->GetThreatMgr().ClearAllThreat();
                 me->GetThreatMgr().AddThreat(target, 100000.0f, nullptr, true, true);
                 AttackStart(target);
