@@ -1,3 +1,4 @@
+-- DB update 2026_11_29_05 -> 2026_11_30_00
 -- koKR locale rows for texts with a BroadcastTextId: the core reads the broadcast text locale instead, so these are never used
 DELETE `ctl` FROM `creature_text_locale` `ctl`
 INNER JOIN `creature_text` `ct` ON `ct`.`CreatureID` = `ctl`.`CreatureID` AND `ct`.`GroupID` = `ctl`.`GroupID` AND `ct`.`ID` = `ctl`.`ID`
