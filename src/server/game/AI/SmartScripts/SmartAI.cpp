@@ -923,6 +923,9 @@ void SmartAI::JustEngagedWith(Unit* enemy)
 
 void SmartAI::JustDied(Unit* killer)
 {
+    // Restored from the charm AI on death; no uncharm handling left to run
+    mIsCharmed = false;
+
     GetScript()->ProcessEventsFor(SMART_EVENT_DEATH, killer);
     if (HasEscortState(SMART_ESCORT_ESCORTING))
         EndPath(true);
@@ -1147,8 +1150,9 @@ void SmartAI::OnCharmed(bool apply)
 
     GetScript()->ProcessEventsFor(SMART_EVENT_CHARMED, nullptr, 0, 0, charmed);
 
-    // Scripts without WHILE_CHARMED events hand control to PetAI/PossessedAI while charmed
-    if (charmed && !GetScript()->HasAnyEventWithFlag(SMART_EVENT_FLAG_WHILE_CHARMED))
+    // Scripts without WHILE_CHARMED events hand control to PetAI/PossessedAI while charmed.
+    // Vehicles keep SmartAI: the uncharm on passenger exit would otherwise skip their PASSENGER_REMOVED events.
+    if (charmed && !me->IsVehicle() && !GetScript()->HasAnyEventWithFlag(SMART_EVENT_FLAG_WHILE_CHARMED))
         CreatureAI::OnCharmed(apply);
 }
 

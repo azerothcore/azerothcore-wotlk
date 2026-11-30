@@ -1971,6 +1971,15 @@ void Creature::setDeathState(DeathState state, bool despawn)
 
     if (state == DeathState::JustDied)
     {
+        // The charm ended with the death. Restore the creature's own AI now: the pending switch only runs
+        // while alive, so JustDied would reach the charm AI and Respawn would skip Reset with the AI disabled.
+        if (NeedChangeAI && !IsCharmed() && !m_AI_locked)
+        {
+            UpdateCharmAI();
+            NeedChangeAI = false;
+            IsAIEnabled = true;
+        }
+
         m_corpseRemoveTime = GameTime::GetGameTime().count() + m_corpseDelay;
         uint32 dynamicRespawnDelay = GetMap()->ApplyDynamicModeRespawnScaling(this, m_respawnDelay);
         m_respawnTime = GameTime::GetGameTime().count() + dynamicRespawnDelay + m_corpseDelay;
