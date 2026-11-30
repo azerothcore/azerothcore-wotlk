@@ -12,8 +12,8 @@ import (
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
 
-// A killing blow dealt with Victory Rush (34428) must grant Victorious (32216) again, since the
-// kill yields experience like any other. The script removes Victorious on cast, then the kill
+// A killing blow dealt with Victory Rush (34428) on a non-grey target must grant Victorious (32216)
+// again, like any other such kill. The script removes Victorious on cast, then the kill
 // re-applies it; a Victorious charge dropped on the same Victory Rush hit takes the fresh aura away.
 //
 // Drive: a level 80 warrior kills a level 80 primer mob with `.damage` to gain Victorious, brings
