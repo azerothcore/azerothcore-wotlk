@@ -162,24 +162,20 @@ public:
                 Talk(textCounter++, GetPlayerForEscort());
         }
 
-        void Update(const uint32 diff)
+        void UpdateEscortAI(uint32 /*diff*/) override
         {
-            npc_escortAI::UpdateAI(diff);
-
             if (!UpdateVictim())
                 return;
 
-            if (me->isAttackReady(BASE_ATTACK))
+            if (me->IsWithinMeleeRange(me->GetVictim()))
             {
-                if (!me->IsWithinDist(me->GetVictim(), ATTACK_DISTANCE))
-                    DoCastVictim(SPELL_SHOOT, true);
-                else
-                {
-                    me->SetSheath(SHEATH_STATE_MELEE);
-                    me->AttackerStateUpdate(me->GetVictim());
-                }
-
-                me->resetAttackTimer();
+                me->SetSheath(SHEATH_STATE_MELEE);
+                DoMeleeAttackIfReady();
+            }
+            else if (me->isAttackReady())
+            {
+                me->SetSheath(SHEATH_STATE_RANGED);
+                DoCastVictim(SPELL_SHOOT);
             }
         }
     };
