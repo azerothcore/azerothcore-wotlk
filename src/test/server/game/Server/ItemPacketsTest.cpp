@@ -22,12 +22,11 @@
 
 namespace
 {
-
 struct DestroyItemFields
 {
-    uint8 Bag;
-    uint8 Slot;
-    uint32 Count;
+    uint8 Bag = 0;
+    uint8 Slot = 0;
+    uint32 Count = 0;
 };
 
 // CMSG_DESTROYITEM as the 3.3.5a client sends it: uint8 bag, uint8 slot, uint32 count.
@@ -39,7 +38,13 @@ DestroyItemFields ReadDestroyItem(uint8 bag, uint8 slot, uint32 count)
     WorldPackets::Item::DestroyItem packet(std::move(data));
     packet.Read();
     EXPECT_EQ(packet.GetRawPacket()->rpos(), packet.GetRawPacket()->size());
-    return { packet.Bag, packet.Slot, packet.Count };
+
+    DestroyItemFields fields;
+    fields.Bag = packet.Bag;
+    fields.Slot = packet.Slot;
+    fields.Count = packet.Count;
+    return fields;
+}
 }
 
 TEST(ItemPacketsTest, DestroyItemReadsBagAndSlot)
@@ -61,6 +66,4 @@ TEST(ItemPacketsTest, DestroyItemCountAbove255IsNotTruncated)
     EXPECT_EQ(ReadDestroyItem(255, 23, 256).Count, 256u);
     EXPECT_EQ(ReadDestroyItem(255, 23, 300).Count, 300u);
     EXPECT_EQ(ReadDestroyItem(255, 23, 1000).Count, 1000u);
-}
-
 }
