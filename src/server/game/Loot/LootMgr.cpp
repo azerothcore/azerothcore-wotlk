@@ -21,6 +21,7 @@
 #include "Group.h"
 #include "ItemEnchantmentMgr.h"
 #include "Log.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -532,7 +533,10 @@ void Loot::AddItem(LootStoreItem const& item)
         // free for all items are counted in FillFFALoot(),
         // non-ffa conditionals are counted in FillNonQuestNonFFAConditionalLoot()
         if (!item.needs_quest && item.conditions.empty() && !proto->HasFlag(ITEM_FLAG_MULTI_DROP))
+        {
             ++unlootedCount;
+            lootItems.back().is_counted = true;
+        }
     }
 }
 
@@ -680,11 +684,7 @@ QuestItemList* Loot::FillQuestLoot(Player* player)
         {
             item.AddAllowedLooter(player);
 
-            if (item.freeforall)
-            {
-                ++unlootedCount;
-            }
-            else if (!item.is_counted)
+            if (item.freeforall || !item.is_counted)
             {
                 ++unlootedCount;
                 item.is_counted = true;
@@ -740,6 +740,15 @@ QuestItemList* Loot::FillNonQuestNonFFAConditionalLoot(Player* player)
 
 //===================================================
 
+void Loot::NotifyRollItemRemoved(uint8 lootIndex, LootItem const& item)
+{
+    NotifyItemRemoved(lootIndex);
+
+    // A player can become eligible after generation and win an item that was never counted.
+    if (loot_type != LOOT_CORPSE || item.is_counted)
+        --unlootedCount;
+}
+
 void Loot::NotifyItemRemoved(uint8 lootIndex)
 {
     // notify all players that are looting this that the item was removed
@@ -754,6 +763,21 @@ void Loot::NotifyItemRemoved(uint8 lootIndex)
         else
             PlayersLooting.erase(i);
     }
+}
+
+void Loot::CloseLootSessions(WorldObject const& source)
+{
+    for (ObjectGuid const& guid : PlayersLooting)
+    {
+        Player* player = ObjectAccessor::GetPlayer(source, guid);
+        if (player && player->GetLootGUID() == source.GetGUID())
+        {
+            player->SetLootGUID(ObjectGuid::Empty);
+            player->SendLootRelease(source.GetGUID());
+            player->RemoveUnitFlag(UNIT_FLAG_LOOTING);
+        }
+    }
+    PlayersLooting.clear();
 }
 
 void Loot::NotifyMoneyRemoved()
