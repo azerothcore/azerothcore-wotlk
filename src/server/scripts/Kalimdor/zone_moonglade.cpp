@@ -261,6 +261,12 @@ public:
         npc_clintar_spiritAI(Creature* creature) : npc_escortAI(creature)
         {
             PlayerGUID.Clear();
+
+            // npc_escortAI never clears script-added waypoints, so add them once per AI
+            for (uint8 i = 0; i < 41; ++i)
+            {
+                AddWaypoint(i, Clintar_spirit_WP[i][0], Clintar_spirit_WP[i][1], Clintar_spirit_WP[i][2], (uint32)Clintar_spirit_WP[i][4]);
+            }
         }
 
         uint8 Step;
@@ -285,6 +291,14 @@ public:
                 // The idle spirit must not draw aggro before the escort starts
                 me->SetImmuneToNPC(true);
             }
+        }
+
+        // Legacy respawn mode keeps this AI and its unit flags, so drop the last escort's player and restore NOT_SELECTABLE
+        void JustRespawned() override
+        {
+            PlayerGUID.Clear();
+            me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+            npc_escortAI::JustRespawned();
         }
 
         void SetGUID(ObjectGuid const& guid, int32 type) override
@@ -330,11 +344,6 @@ public:
         {
             if (player->GetQuestStatus(QUEST_NO_MERE_DREAM) != QUEST_STATUS_INCOMPLETE)
                 return;
-
-            for (uint8 i = 0; i < 41; ++i)
-            {
-                AddWaypoint(i, Clintar_spirit_WP[i][0], Clintar_spirit_WP[i][1], Clintar_spirit_WP[i][2], (uint32)Clintar_spirit_WP[i][4]);
-            }
 
             if (CreatureTemplate const* spiritTemplate = sObjectMgr->GetCreatureTemplate(NPC_CLINTAR_SPIRIT))
             {
