@@ -1876,7 +1876,7 @@ public:
             events.RescheduleEvent(EVENT_SPELL_BLIND, 10s, 15s);
             events.RescheduleEvent(EVENT_SPELL_CLOAK, 10s);
             events.RescheduleEvent(EVENT_SPELL_BLADE_FLURRY, 20s, 40s);
-            //events.RescheduleEvent(EVENT_SPELL_SHADOWSTEP, 15s, 25s);
+            events.RescheduleEvent(EVENT_SPELL_SHADOWSTEP, 15s, 25s);
             events.RescheduleEvent(EVENT_SPELL_HEMORRHAGE, 3s, 5s);
             events.RescheduleEvent(EVENT_SPELL_EVISCERATE, 20s, 25s);
         }
