@@ -5025,8 +5025,10 @@ void Spell::SendSpellGo()
         castFlags |= CAST_FLAG_RUNE_LIST;                    // rune cooldowns list
     }
 
-    // only a player has runes to list; the client reads the list whenever the flag is set
-    if (unitCaster && unitCaster->IsPlayer() && m_spellInfo->HasEffect(SPELL_EFFECT_ACTIVATE_RUNE))
+    // only a death knight has runes to list; the client reads the list whenever the flag is set
+    if (unitCaster && unitCaster->IsPlayer()
+        && unitCaster->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY)
+        && m_spellInfo->HasEffect(SPELL_EFFECT_ACTIVATE_RUNE))
         castFlags |= CAST_FLAG_RUNE_LIST;                    // rune cooldowns list
 
     if (m_targets.HasTraj())
