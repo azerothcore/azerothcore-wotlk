@@ -144,7 +144,6 @@ go test -tags=e2e ./local/... -count=1 -v -timeout 30m -parallel 1
 | smoke | login / pad tele / relog / world alive | P0 | covered (`TestSmoke_*`) | — |
 | combat/charm | apply/cancel aura | P1 | covered; Yogg MC logout `blocked-harness` (no charm/MC drive) | #25506 |
 | combat/death | die → ghost → release → reclaim; a player raised by a Death Knight's Raise Ally who releases spirit loses the Raise Ally aura and the ghoul despawns | P1 | covered (`TestAC_2605_RaiseAllyReleaseSpiritRemovesGhoul`) | #2605 |
-| combat/environment | lava damage reports its absorbed and resisted parts each in its own SMSG_ENVIRONMENTAL_DAMAGE_LOG field: with 130 fire resistance at level 80 every tick resists 10%-40% and nothing is absorbed, and with Power Word: Shield up the shield absorbs the rest | P2 | covered (`TestEnvironmentalDamage_LavaLogsAbsorbedAndResisted`) | — |
 | combat/pets | summon / GUID / attack / dismiss | P1 | covered; dungeon Raise Dead `blocked-harness` (ready-check / instance summon) | #27081 |
 | combat/pets | a rogue bleeding a Soul Linked warlock leaves PvP combat and restealths while the ticks transfer to a passive Succubus; a Defensive Succubus attacks the rogue on a transferred tick and keeps it in combat | P1 | covered (`TestAC_28396_SoulLinkBleedLetsRogueRestealth`, `TestAC_28396_SoulLinkBleedDefensivePet`) | #28396 |
 | combat/threat | engage / taunt switch / kill clears combat | P1 | covered | — |
