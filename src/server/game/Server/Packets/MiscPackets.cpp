@@ -164,7 +164,8 @@ void WorldPackets::Misc::Complain::Read()
 
 WorldPacket const* WorldPackets::Misc::ComplainResult::Write()
 {
-    _worldPacket << Unk;
+    _worldPacket << Status;
+    _worldPacket << Result;
 
     return &_worldPacket;
 }
