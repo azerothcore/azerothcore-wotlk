@@ -17,6 +17,7 @@
 
 #include "Common.h"
 #include "Item.h"
+#include "ItemPackets.h"
 #include "ItemRecovery.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -29,8 +30,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cmath>
-
-#include "ItemPackets.h"
 
 void WorldSession::HandleSplitItemOpcode(WorldPackets::Item::SplitItem& packet)
 {

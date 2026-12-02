@@ -130,7 +130,8 @@ namespace WorldPackets
             WorldPacket const* Write() override;
 
             ObjectGuid Item;
-            uint8 Subcode = 2; // 0 shows the text, 1 shows it untranslated and starts a Delay translation, anything else closes it
+            // 0 shows the text, 1 shows it untranslated and starts a Delay translation, anything else closes it
+            uint8 Subcode = 2;
             uint32 Delay = 0;  // milliseconds, sent only with Subcode 1
         };
 
