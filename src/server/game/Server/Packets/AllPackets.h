@@ -33,6 +33,7 @@
 #include "PetPackets.h"
 #include "QueryPackets.h"
 #include "QuestPackets.h"
+#include "SpellPackets.h"
 #include "TotemPackets.h"
 #include "WorldStatePackets.h"
 
