@@ -1,5 +1,7 @@
--- Clintar Dreamwalker's Spirit: drop UNIT_FLAG_PVP, which flagged players whose Grasp of the Emerald Dream hit it
-UPDATE `creature_template` SET `unit_flags` = `unit_flags` & ~0x00001000 WHERE `entry` = 22916;
+-- Grasp of the Emerald Dream: hitting the PvP flagged spirit (faction 250 assists players) must not PvP flag the player
+DELETE FROM `spell_custom_attr` WHERE `spell_id` = 39601;
+INSERT INTO `spell_custom_attr` (`spell_id`, `attributes`) VALUES
+(39601, 128);
 
 -- The idle spirit must stay invisible until the escort morphs it
 UPDATE `creature_template_model` SET `Probability` = 0 WHERE `CreatureID` = 22916 AND `Idx` = 0;

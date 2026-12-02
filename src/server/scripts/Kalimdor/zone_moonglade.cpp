@@ -262,11 +262,9 @@ public:
         {
             PlayerGUID.Clear();
 
-            // npc_escortAI never clears script-added waypoints, so add them once per AI
+            // Start() keeps script-added waypoints, so add them once per AI
             for (uint8 i = 0; i < 41; ++i)
-            {
                 AddWaypoint(i, Clintar_spirit_WP[i][0], Clintar_spirit_WP[i][1], Clintar_spirit_WP[i][2], (uint32)Clintar_spirit_WP[i][4]);
-            }
         }
 
         uint8 Step;
@@ -352,7 +350,6 @@ public:
             }
 
             me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
-            me->SetImmuneToNPC(false);
             PlayerGUID = player->GetGUID();
             me->SetWalk(true);
             Start(true, PlayerGUID);
