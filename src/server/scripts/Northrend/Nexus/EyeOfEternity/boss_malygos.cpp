@@ -471,9 +471,10 @@ struct boss_malygos : public BossAI
             me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_CUSTOM_SPELL_01);
             me->HandleEmoteCommand(EMOTE_STATE_CUSTOM_SPELL_01);
 
-            me->CastSpell(me, SPELL_VORTEX_1, true);
+            // Not fully triggered: the client hides triggered casts from the combat log
+            me->CastSpell(me, SPELL_VORTEX_1, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
             me->CastSpell(me, SPELL_VORTEX_VISUAL, true);
-            me->CastSpell(me, SPELL_VORTEX_DUMMY, true);
+            me->CastSpell(me, SPELL_VORTEX_DUMMY, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
             break;
         }
         case EVENT_VORTEX_LAND_0:
@@ -672,7 +673,7 @@ struct boss_malygos : public BossAI
             if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 200.0f, false))
             {
                 me->SetFacingToObject(target);
-                me->CastSpell(target, SPELL_STATIC_FIELD_MAIN, true);
+                me->CastSpell(target, SPELL_STATIC_FIELD_MAIN, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
             }
             events.Repeat(12s);
             break;

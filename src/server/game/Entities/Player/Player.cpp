@@ -2537,6 +2537,18 @@ void Player::GiveLevel(uint8 level)
     InitTaxiNodesForLevel();
     InitGlyphsForLevel();
 
+    // Per-level amounts are only computed on apply, so passives (e.g. Magic Absorption) would keep the old level's value
+    for (auto const& [spellId, aura] : GetOwnedAuras())
+    {
+        if (!aura->IsPassive() || aura->GetCasterGUID() != GetGUID())
+            continue;
+
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect* effect = aura->GetEffect(i))
+                if (aura->GetSpellInfo()->Effects[i].RealPointsPerLevel != 0.0f)
+                    effect->RecalculateAmount(this);
+    }
+
     UpdateAllStats();
 
     if (sWorld->getBoolConfig(CONFIG_ALWAYS_MAXSKILL)) // Max weapon skill when leveling up
@@ -4395,6 +4407,8 @@ void Player::DeleteOldRecoveryItems(uint32 keepDays)
 */
 void Player::BuildPlayerRepop()
 {
+    RemoveGhoul();
+
     WorldPacket data(SMSG_PRE_RESURRECT, GetPackGUID().size());
     data << GetPackGUID();
     SendDirectMessage(&data);
@@ -4441,10 +4455,25 @@ void Player::BuildPlayerRepop()
     sScriptMgr->OnPlayerReleasedGhost(this);
 }
 
+static constexpr uint32 SPELL_DK_RAISE_ALLY = 46619;
+
+bool Player::IsGhouled() const
+{
+    return HasAura(SPELL_DK_RAISE_ALLY);
+}
+
+// The Raise Ally aura script despawns the possessed ghoul when the aura goes away
+void Player::RemoveGhoul()
+{
+    RemoveAurasDueToSpell(SPELL_DK_RAISE_ALLY);
+}
+
 void Player::ResurrectPlayer(float restore_percent, bool applySickness)
 {
     if (!sScriptMgr->OnPlayerCanResurrect(this))
         return;
+
+    RemoveGhoul();
 
     WorldPacket data(SMSG_DEATH_RELEASE_LOC, 4 * 4);        // remove spirit healer position
     data << uint32(-1);
@@ -12780,6 +12809,8 @@ uint32 Player::GetBaseWeaponSkillValue(WeaponAttackType attType) const
 
 void Player::ResurectUsingRequestData()
 {
+    RemoveGhoul();
+
     /// Teleport before resurrecting by player, otherwise the player might get attacked from creatures near his corpse
     TeleportTo(m_resurrectMap, m_resurrectX, m_resurrectY, m_resurrectZ, GetOrientation());
 

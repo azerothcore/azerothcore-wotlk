@@ -925,6 +925,11 @@ bool BattlegroundMgr::IsBGWeekend(BattlegroundTypeId bgTypeId)
     return IsHolidayActive(BGTypeToWeekendHolidayId(bgTypeId));
 }
 
+void BattlegroundMgr::RecordRandomBGDemand(BattlegroundBracketId bracketId, uint32 peakPlayersPerTeam)
+{
+    _randomBGDemand[bracketId] = { peakPlayersPerTeam, GameTime::GetGameTime() };
+}
+
 BattlegroundTypeId BattlegroundMgr::GetRandomBG(BattlegroundTypeId bgTypeId, PvPDifficultyEntry const* bracketEntry, uint32 playersPerTeam)
 {
     if (BattlegroundTemplate const* bgTemplate = GetBattlegroundTemplateByTypeId(bgTypeId))
@@ -946,6 +951,10 @@ BattlegroundTypeId BattlegroundMgr::GetRandomBG(BattlegroundTypeId bgTypeId, PvP
 
         if (playersPerTeam)
             candidates = FilterRandomBGCandidates(candidates, bracketEntry, playersPerTeam, bgTemplate->MaxPlayersPerTeam);
+
+        // Empty when every map's template MinLvl is above this bracket, e.g. after a template edit while it is queued
+        if (candidates.empty())
+            return BATTLEGROUND_TYPE_NONE;
 
         std::vector<double> weights;
         weights.reserve(candidates.size());

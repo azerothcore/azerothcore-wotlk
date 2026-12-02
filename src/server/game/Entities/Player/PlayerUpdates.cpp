@@ -358,9 +358,9 @@ void Player::Update(uint32 p_time)
             _pendingBindTimer -= p_time;
     }
 
-    // not auto-free ghost from body in instances
+    // not auto-free ghost from body in instances or while controlling a Raise Ally ghoul
     if (m_deathTimer > 0 && !GetMap()->Instanceable() &&
-        !HasPreventResurectionAura())
+        !HasPreventResurectionAura() && !IsGhouled())
     {
         if (p_time >= m_deathTimer)
         {
