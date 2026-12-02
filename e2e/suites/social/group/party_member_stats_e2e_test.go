@@ -3,8 +3,8 @@
 // SMSG_PARTY_MEMBER_STATS: a member out of range gets each changed aura slot as
 // uint32 spell + uint8 flags. The 3.3.5a client keeps those flags for party and
 // raid frames: 0x80 makes the aura harmful (UnitDebuff, dispel highlights),
-// 0x10 cancelable, 0x08 cast by the member. They must be the aura's own flags,
-// the same byte SMSG_AURA_UPDATE and SMSG_PARTY_MEMBER_STATS_FULL carry.
+// 0x10 cancelable, 0x08 cast by the member. They must be the aura's own flags
+// (same as SMSG_PARTY_MEMBER_STATS_FULL, and SMSG_AURA_UPDATE minus AFLAG_DURATION).
 package group_test
 
 import (
