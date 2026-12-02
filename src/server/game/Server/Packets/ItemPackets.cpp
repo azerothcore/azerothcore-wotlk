@@ -65,6 +65,23 @@ void WorldPackets::Item::ReadItem::Read()
     _worldPacket >> Slot;
 }
 
+WorldPacket const* WorldPackets::Item::ReadItemResultOK::Write()
+{
+    _worldPacket << Item;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::Item::ReadItemResultFailed::Write()
+{
+    _worldPacket << Item;
+    _worldPacket << Subcode;
+    if (Subcode == 1)
+        _worldPacket << Delay;
+
+    return &_worldPacket;
+}
+
 void WorldPackets::Item::SellItem::Read()
 {
     _worldPacket >> VendorGuid;
