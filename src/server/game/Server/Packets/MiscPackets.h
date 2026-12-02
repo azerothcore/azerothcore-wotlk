@@ -28,6 +28,12 @@ namespace WorldPackets
 {
     namespace Misc
     {
+        enum ComplainResultType : uint8
+        {
+            COMPLAIN_RESULT_CHAT     = 0x00,
+            COMPLAIN_RESULT_CALENDAR = 0x0C
+        };
+
         class AC_GAME_API Weather final : public ServerPacket
         {
         public:
@@ -230,11 +236,13 @@ namespace WorldPackets
         class ComplainResult final : public ServerPacket
         {
         public:
-            ComplainResult() : ServerPacket(SMSG_COMPLAIN_RESULT, 1) {}
+            ComplainResult() : ServerPacket(SMSG_COMPLAIN_RESULT, 1 + 1) {}
 
             WorldPacket const* Write() override;
 
-            uint8 Unk = 0;
+            uint8 Status = 0; // 1 turns the client's complaint system off
+            // COMPLAIN_RESULT_CALENDAR is shown in the calendar and clears its pending action
+            uint8 Result = COMPLAIN_RESULT_CHAT;
         };
 
         class PlayTimeWarning final : public ServerPacket
