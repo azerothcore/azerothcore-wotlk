@@ -241,7 +241,8 @@ namespace WorldPackets
             WorldPacket const* Write() override;
 
             uint8 Status = 0; // 1 turns the client's complaint system off
-            uint8 Result = COMPLAIN_RESULT_CHAT; // COMPLAIN_RESULT_CALENDAR is shown in the calendar and clears its pending action
+            // COMPLAIN_RESULT_CALENDAR is shown in the calendar and clears its pending action
+            uint8 Result = COMPLAIN_RESULT_CHAT;
         };
 
         class PlayTimeWarning final : public ServerPacket

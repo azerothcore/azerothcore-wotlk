@@ -25,7 +25,6 @@ SMSG_CALENDAR_EVENT_INVITE_STATUS_ALERT [ uint64(eventId), uint32(eventTime), ui
 
 ----- TODO -----
 
-Finish complains' handling - what to do with received complains and how to respond?
 Find out what to do with all "not used yet" opcodes
 Correct errors sending (event/invite not found, invites exceeded, event already passed, permissions etc.)
 Fix locked events to be displayed properly and response time shouldn't be shown for people that haven't respond yet
@@ -48,6 +47,7 @@ Copied events should probably have a new owner
 #include "Opcodes.h"
 #include "Player.h"
 #include "SocialMgr.h"
+#include "StringFormat.h"
 #include "WorldSession.h"
 #include <utf8.h>
 
@@ -772,7 +772,7 @@ void WorldSession::HandleCalendarComplain(WorldPackets::Calendar::CalendarCompla
         stmt->SetData(3, 0);
         stmt->SetData(4, 0);
         stmt->SetData(5, 0);
-        stmt->SetData(6, "EventId: " + std::to_string(packet.EventId) + ", InviteId: " + std::to_string(packet.InviteId));
+        stmt->SetData(6, Acore::StringFormat("EventId: {}, InviteId: {}", packet.EventId, packet.InviteId));
         stmt->SetData(7, GameTime::GetGameTime().count());
 
         CharacterDatabase.Execute(stmt);
