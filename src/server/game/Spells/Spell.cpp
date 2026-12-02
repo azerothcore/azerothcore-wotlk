@@ -3107,7 +3107,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
         // Needs to be called after dealing damage/healing to not remove breaking on damage auras
         DoTriggersOnSpellHit(spellHitTarget, mask);
 
-        // if target is fallged for pvp also flag caster if a player
+        // if target is flagged for pvp and in combat or player-controlled, also flag caster if a player
         // xinef: do not flag spells with aura bind sight (no special attribute)
         if (enablePvP && effectUnit != m_caster && effectUnit->GetOwnerGUID() != m_caster->GetGUID() &&
             unitCaster && unitCaster->IsPlayer() && !m_spellInfo->HasAttribute(SPELL_ATTR0_CU_NO_PVP_FLAG))
