@@ -445,6 +445,18 @@ Ra.Port = 3443
 Ra.MinLevel = 3
 
 #
+#    Ra.AllowedIPs
+#        Description: Comma-separated list of client IP addresses and CIDR ranges allowed to connect
+#                     to the remote console. Other clients are disconnected before authentication.
+#                     IPv4-mapped IPv6 clients and entries (::ffff:a.b.c.d) count as their IPv4 address,
+#                     so IPv4 clients only match IPv4 entries (in either form), never ranges like ::/0.
+#                     If any entry is invalid, an error is logged and every connection is refused.
+#        Example:     "127.0.0.1, 192.168.0.0/24, fe80::/10"
+#        Default:     "" - (No IP restriction, every client may connect)
+
+Ra.AllowedIPs = ""
+
+#
 #    SOAP.Enable
 #        Description: Enable soap service
 #        Default:     0 - (Disabled)
@@ -465,6 +477,18 @@ SOAP.IP = "127.0.0.1"
 #        Default:     7878
 
 SOAP.Port = 7878
+
+#
+#    SOAP.AllowedIPs
+#        Description: Comma-separated list of client IP addresses and CIDR ranges allowed to connect
+#                     to the SOAP service. Other clients are disconnected before authentication.
+#                     The SOAP service only accepts IPv4 clients, so only IPv4 entries can match, written
+#                     either as a.b.c.d or in IPv4-mapped form (::ffff:a.b.c.d).
+#                     If any entry is invalid, an error is logged and every connection is refused.
+#        Example:     "127.0.0.1, 192.168.0.0/24"
+#        Default:     "" - (No IP restriction, every client may connect)
+
+SOAP.AllowedIPs = ""
 
 #
 ###################################################################################################
@@ -2779,11 +2803,22 @@ ItemDelete.Method = 0
 
 #
 #    ItemDelete.Vendor
-#        Description: Saving items into database when the player sells items to vendor
+#        Description: Saving items into database when the player sells items to vendor.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality and ItemDelete.ItemLevel also apply.
 #        Default:     0 (disabled)
 #                     1 (enabled)
 
 ItemDelete.Vendor = 0
+
+#
+#    ItemDelete.Disenchant
+#        Description: Saving items into database when the player disenchants them, along with
+#                     the materials looted from them.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality and ItemDelete.ItemLevel also apply.
+#        Default:     0 (disabled)
+#                     1 (enabled)
+
+ItemDelete.Disenchant = 0
 
 #
 #    ItemDelete.Quality
@@ -3010,7 +3045,7 @@ CreatureLeashRadius = 30
 #
 #    CreatureFamilyAssistanceRadius
 #        Description: Distance for creatures calling for assistance from other creatures without
-#                     moving.
+#                     moving, centre to centre.
 #        Default:     10 - (Enabled)
 #                     0  - (Disabled)
 
@@ -3067,8 +3102,9 @@ Corpse.Decay.WORLDBOSS = 3600
 
 #
 #    Rate.Corpse.Decay.Looted
-#        Description: Multiplier for Corpse.Decay.* to configure how long creature corpses stay
-#                     after they have been looted.
+#        Description: Multiplier for the time a creature corpse has left (see Corpse.Decay.*) once
+#                     it has been looted, or when it dies with nothing to loot.
+#                     From 0 to 1: 1 keeps the full time, 0 removes the corpse at once.
 #         Default:    0.5
 
 Rate.Corpse.Decay.Looted = 0.5
@@ -3315,14 +3351,6 @@ Group.RandomRollMaximum = 1000000
 
 ###################################################################################################
 # INSTANCE
-#
-#    Instance.GMSummonPlayer
-#        Description: Allow GM to summon players or only other GM accounts inside instances.
-#        Default:     0 - (Disabled, Only GM accounts can be summoned by GM)
-#                     1 - (Enabled, GM and Player accounts can be summoned by GM)
-
-Instance.GMSummonPlayer = 0
-
 #
 #    Instance.IgnoreLevel
 #        Description: Ignore level requirement when entering instances.
@@ -4030,6 +4058,25 @@ Battleground.Override.LowLevels.MinPlayers.SA = 0
 Battleground.Override.LowLevels.MinPlayers.IC = 0
 
 #
+#    Battleground.Random.CheckMapMinPlayers
+#        Description: When a Random Battleground match starts with fewer players per team than the
+#                     Random Battleground MaxPlayersPerTeam, skip maps whose minimum players per team
+#                     (battleground_template.MinPlayersPerTeam, or Battleground.Override.LowLevels.MinPlayers
+#                     below max level) is higher than the team size checked.
+#                     A team size reaching the Random Battleground MaxPlayersPerTeam allows any map.
+#                     If no map fits, any map can be picked.
+#                     Values above 2 are rejected and fall back to the default.
+#        Range:       0-2
+#        Default:     0 - (Disabled)
+#                     1 - (Check the smaller team of the starting match)
+#                     2 - (Check the larger of the smaller team of the starting match and the
+#                          recent demand: the smaller of the two teams' peak player counts in the
+#                          most recently finished Random Battleground of the same level bracket,
+#                          if it finished within the last 30 minutes)
+
+Battleground.Random.CheckMapMinPlayers = 0
+
+#
 #    Battleground.Warsong.Flags
 #        Description: Set the number of flags required for a team to win in Warsong battleground
 #        Default:     3 (Blizzlike)
@@ -4414,10 +4461,12 @@ Chat.MuteTimeFirstLogin = 120
 #
 #    Channel.RestrictedLfg
 #        Description: Restrict LookupForGroup channel to characters registered in the LFG tool.
-#        Default:     1 - (Enabled, Allow join to channel only if registered in LFG)
-#                     0 - (Disabled, Allow join to channel in any time)
+#        Default:     0 - (Disabled, Allow join to channel in any time)
+#                     1 - (Enabled, Allow join to channel only if registered in LFG)
+#        Note:        The client expect the LFG channel to be always available in capital cities.
+#                     If this option is enabled, players will receive a Lua error when visiting a capital city.
 
-Channel.RestrictedLfg = 1
+Channel.RestrictedLfg = 0
 
 #
 #    Channel.SilentlyGMJoin
