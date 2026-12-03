@@ -1,7 +1,5 @@
 -- Solakar Flamewreath (10264): restore the missing spawn yell.
-DELETE FROM `creature_text`
-WHERE `CreatureID` = 10264 AND `GroupID` = 0 AND `ID` = 0;
-
+DELETE FROM `creature_text` WHERE `CreatureID` = 10264 AND `GroupID` = 0 AND `ID` = 0;
 INSERT INTO `creature_text`
     (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`,
      `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`)
