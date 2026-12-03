@@ -696,14 +696,15 @@ void MotionMaster::MoveJump(float x, float y, float z, float speedXY, float spee
 /**
  * @brief Makes the unit travel a closed, cyclic path around (x, y, z).
  *
- * The path starts at the unit's bearing from the centre. Flight state decides whether z pins to
- * the argument or follows the terrain, raised by the unit's hover height, and which speed is
- * used; forcedMovement overrides the walk/run choice, and FORCED_MOVEMENT_FLY flies a unit that
- * is not fly-flagged.
+ * The unit's position is the leg into the cycle, dropped after the first lap; the circle starts
+ * one step past the unit's bearing from the centre and closes at that bearing. Flight state
+ * decides whether z pins to the argument or follows the terrain, raised by the unit's hover
+ * height, and which speed is used; forcedMovement overrides the walk/run choice, and
+ * FORCED_MOVEMENT_FLY flies a unit that is not fly-flagged.
  *
- * @param stepCount Number of points the path is built from, must be at least 2: a lower count
- *                  yields an empty or single-point path, which Launch() refuses, leaving the unit
- *                  idle with neither spline nor movement generator.
+ * @param stepCount Number of points the circle is built from, must be at least 2: a lower count
+ *                  leaves no circle to cycle through, and a cyclic spline entered from a
+ *                  two-point path would read past its end. The unit is then left idle.
  * @param speed     Fixed velocity; 0.0f keeps the speed the movement flags select.
  */
 void MotionMaster::MoveCirclePath(float x, float y, float z, float radius, bool clockwise, uint8 stepCount,
@@ -722,13 +723,14 @@ void MotionMaster::MoveCirclePath(float x, float y, float z, float radius, bool 
 
     float step = 2 * float(M_PI) / stepCount * (clockwise ? -1.0f : 1.0f);
     Position const pos = { x, y, z, 0.0f };
-    float angle = pos.GetAngle(_owner->GetPositionX(), _owner->GetPositionY());
+    // The client drops a first circle point that lies on the unit (within 1/36 yd) and would loop one
+    // point less than the server: start one step past the unit's bearing, the last point lands on it.
+    float angle = pos.GetAngle(_owner->GetPositionX(), _owner->GetPositionY()) + step;
 
     Movement::MoveSplineInit init(_owner);
 
     // add the owner's current position as starting point as it gets removed after entering the cycle
-    if (flying)
-        init.Path().push_back(G3D::Vector3(_owner->GetPositionX(), _owner->GetPositionY(), _owner->GetPositionZ()));
+    init.Path().push_back(G3D::Vector3(_owner->GetPositionX(), _owner->GetPositionY(), _owner->GetPositionZ()));
 
     for (uint8 i = 0; i < stepCount; angle += step, ++i)
     {
