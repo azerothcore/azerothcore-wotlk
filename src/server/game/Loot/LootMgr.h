@@ -270,11 +270,15 @@ public:
     bool addConditionItem(Condition* cond);
     [[nodiscard]] bool isReference(uint32 id) const;
 
-    // Collects every item id this template can produce, including grouped entries and referenced
-    // templates. No chance rolls: answers "what can this ever drop", not "what drops this time".
+    // Appends every item id this template can produce to itemIds without clearing it. Covers
+    // ungrouped and grouped entries and referenced templates, recursively; cycles are skipped.
+    // Items gated by conditions, loot mode or quests are included. No chance rolls: answers
+    // "what can this ever drop", not "what drops this time".
     void CollectItemIds(std::set<uint32>& itemIds) const;
 
 private:
+    static void CollectItemIdsFromList(LootStoreItemList const& list, std::set<uint32>& itemIds,
+                                       std::set<LootTemplate const*>& visited);
     void CollectItemIds(std::set<uint32>& itemIds, std::set<LootTemplate const*>& visited) const;
 
     LootStoreItemList Entries;                          // not grouped only

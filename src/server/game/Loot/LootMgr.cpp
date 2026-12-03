@@ -1561,7 +1561,19 @@ void LootTemplate::CollectItemIds(std::set<uint32>& itemIds, std::set<LootTempla
     if (!visited.insert(this).second)
         return;
 
-    for (LootStoreItem* item : Entries)
+    CollectItemIdsFromList(Entries, itemIds, visited);
+
+    for (LootGroup* group : Groups)
+    {
+        if (group)
+            group->CollectItemIds(itemIds, visited);
+    }
+}
+
+void LootTemplate::CollectItemIdsFromList(LootStoreItemList const& list, std::set<uint32>& itemIds,
+                                          std::set<LootTemplate const*>& visited)
+{
+    for (LootStoreItem* item : list)
     {
         if (item->reference)
         {
@@ -1571,33 +1583,13 @@ void LootTemplate::CollectItemIds(std::set<uint32>& itemIds, std::set<LootTempla
         else if (item->itemid)
             itemIds.insert(item->itemid);
     }
-
-    for (LootGroup* group : Groups)
-    {
-        if (group)
-            group->CollectItemIds(itemIds, visited);
-    }
 }
 
 void LootTemplate::LootGroup::CollectItemIds(std::set<uint32>& itemIds,
                                              std::set<LootTemplate const*>& visited) const
 {
-    auto collect = [&](LootStoreItemList const& list)
-    {
-        for (LootStoreItem* item : list)
-        {
-            if (item->reference)
-            {
-                if (LootTemplate const* referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference)))
-                    referenced->CollectItemIds(itemIds, visited);
-            }
-            else if (item->itemid)
-                itemIds.insert(item->itemid);
-        }
-    };
-
-    collect(ExplicitlyChanced);
-    collect(EqualChanced);
+    LootTemplate::CollectItemIdsFromList(ExplicitlyChanced, itemIds, visited);
+    LootTemplate::CollectItemIdsFromList(EqualChanced, itemIds, visited);
 }
 
 void LootTemplate::CopyConditions(ConditionList conditions)

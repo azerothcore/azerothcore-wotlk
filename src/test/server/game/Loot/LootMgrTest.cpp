@@ -78,6 +78,29 @@ TEST_F(LootTemplateCollectItemIdsTest, CollectsEveryItemOnce)
     EXPECT_EQ(itemIds, (std::set<uint32>{100, 200, 300, 400}));
 }
 
+TEST_F(LootTemplateCollectItemIdsTest, AppendsWithoutClearing)
+{
+    LootTemplate loot;
+    loot.AddEntry(new LootStoreItem(100, 0, 100.0f, false, 1, 0, 1, 1));
+
+    std::set<uint32> itemIds{42};
+    loot.CollectItemIds(itemIds);
+
+    EXPECT_EQ(itemIds, (std::set<uint32>{42, 100}));
+}
+
+TEST_F(LootTemplateCollectItemIdsTest, CollectsGatedEntries)
+{
+    LootTemplate loot;
+    loot.AddEntry(new LootStoreItem(700, 0, 100.0f, true, 2, 0, 1, 1));   // quest drop, loot mode 2
+    loot.AddEntry(new LootStoreItem(800, 0, 100.0f, false, 4, 1, 1, 1));  // group, loot mode 4
+
+    std::set<uint32> itemIds;
+    loot.CollectItemIds(itemIds);
+
+    EXPECT_EQ(itemIds, (std::set<uint32>{700, 800}));
+}
+
 TEST_F(LootTemplateCollectItemIdsTest, EmptyTemplate)
 {
     LootTemplate loot;
