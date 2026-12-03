@@ -3,16 +3,11 @@ UPDATE `creature_template` SET `ScriptName` = 'npc_jeevee_dire_maul' WHERE `entr
 UPDATE `creature_template` SET `ScriptName` = 'npc_warlock_mount_ritual', `flags_extra` = `flags_extra` | 128 WHERE `entry` = 14501;
 UPDATE `gameobject_template` SET `ScriptName` = 'go_dreadsteed_ritual_object' WHERE `entry` IN (179672, 179673, 179674);
 
--- Bell and Wheel buff players, the Candle burns the demons
-UPDATE `gameobject_template_addon` SET `faction` = 35 WHERE `entry` IN (179672, 179674);
-UPDATE `gameobject_template_addon` SET `faction` = 1375 WHERE `entry` = 179673;
-
-DELETE FROM `spell_script_names` WHERE `spell_id` IN (23061, 23136, 23152, 23226);
+DELETE FROM `spell_script_names` WHERE `spell_id` IN (23061, 23136, 23152);
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (23061, 'spell_dire_maul_fix_ritual_node'),
 (23136, 'spell_dire_maul_release_jeevee'),
-(23152, 'spell_dire_maul_summon_xorothian_dreadsteed'),
-(23226, 'spell_dire_maul_ritual_candle_aura');
+(23152, 'spell_dire_maul_summon_xorothian_dreadsteed');
 
 -- Replaced by the scripts above
 DELETE FROM `event_scripts` WHERE `id` IN (8420, 8428);
@@ -40,28 +35,6 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 UPDATE `gameobject` SET `position_x` = -46.7888, `position_y` = 822.351, `position_z` = -29.5358, `orientation` = 5.427974, `rotation2` = -0.414693, `rotation3` = 0.909961 WHERE `id` = 179672 AND `guid` = 99786;
 UPDATE `gameobject` SET `position_x` = -43.4643, `position_y` = 800.206, `position_z` = -29.5358, `orientation` = 0.698132, `rotation2` = 0.34202, `rotation3` = 0.939693 WHERE `id` = 179673 AND `guid` = 99785;
 UPDATE `gameobject` SET `position_x` = -26.4932, `position_y` = 814.841, `position_z` = -29.5358, `orientation` = 0.59341, `rotation2` = 0.292371, `rotation3` = 0.956305 WHERE `id` = 179674 AND `guid` = 99787;
-
--- Portals ringing the arena, the demon waves walk in from them
-DELETE FROM `gameobject` WHERE `id` = 179681 AND `guid` BETWEEN 99686 AND 99703;
-INSERT INTO `gameobject` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `position_x`, `position_y`, `position_z`, `orientation`, `rotation0`, `rotation1`, `rotation2`, `rotation3`, `spawntimesecs`, `animprogress`, `state`, `ScriptName`, `VerifiedBuild`, `Comment`) VALUES
-(99686, 179681, 429, 0, 0, 1, 1, -82.9582, 866.112, -28.6244, 5.410521, 0, 0, 0.422618117, -0.906307854, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99687, 179681, 429, 0, 0, 1, 1, -15.0206, 878.409, -28.5044, 4.363325, 0, 0, 0.819151508, -0.573577202, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99688, 179681, 429, 0, 0, 1, 1, -97.5622, 848.091, -28.6988, 5.759587, 0, 0, 0.258818819, -0.965925887, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99689, 179681, 429, 0, 0, 1, 1, -98.1468, 778.083, -28.3443, 0.541051, 0, 0, 0.267237861, 0.963630596, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99690, 179681, 429, 0, 0, 1, 1, -105.782, 826.821, -28.5458, 6.0912, 0, 0, 0.0958452993, -0.995396242, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99691, 179681, 429, 0, 0, 1, 1, 20.9339, 848.326, -28.517, 3.665195, 0, 0, 0.965925364, -0.25882077, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99692, 179681, 429, 0, 0, 1, 1, -14.4863, 747.953, -28.8277, 1.91986, 0, 0, 0.81915142, 0.573577328, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99693, 179681, 429, 0, 0, 1, 1, 5.8428, 865.497, -28.7417, 3.996805, 0, 0, 0.909961061, -0.414693704, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99694, 179681, 429, 0, 0, 1, 1, -62.4677, 878.058, -28.8368, 5.078905, 0, 0, 0.566407524, -0.824125304, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99695, 179681, 429, 0, 0, 1, 1, 29.2777, 824.413, -28.4003, 3.298685, 0, 0, 0.996916835, -0.078465433, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99696, 179681, 429, 0, 0, 1, 1, -37.7177, 743.281, -28.7158, 1.5708, 0, 0, 0.70710808, 0.707105483, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99697, 179681, 429, 0, 0, 1, 1, -61.2501, 747.296, -28.4663, 1.23918, 0, 0, 0.580701422, 0.814116613, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99698, 179681, 429, 0, 0, 1, 1, 21.162, 778.232, -28.4788, 2.60054, 0, 0, 0.963630375, 0.267238658, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99699, 179681, 429, 0, 0, 1, 1, 29.5943, 801.049, -28.4482, 2.96704, 0, 0, 0.996193838, 0.0871655694, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99700, 179681, 429, 0, 0, 1, 1, 5.62079, 759.756, -28.3198, 2.25147, 0, 0, 0.902584265, 0.430513234, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99701, 179681, 429, 0, 0, 1, 1, -106.235, 800.934, -28.6321, 0.174532, 0, 0, 0.0871552819, 0.996194738, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99702, 179681, 429, 0, 0, 1, 1, -39.7076, 882.205, -28.8242, 4.747295, 0, 0, 0.694658574, -0.719339604, -900, 0, 1, '', 0, 'Dreadsteed Portal'),
-(99703, 179681, 429, 0, 0, 1, 1, -82.6964, 759.662, -28.6398, 0.890117, 0, 0, 0.430510682, 0.902585482, -900, 0, 1, '', 0, 'Dreadsteed Portal');
 
 DELETE FROM `creature_summon_groups` WHERE `summonerId` = 14501 AND `summonerType` = 0;
 INSERT INTO `creature_summon_groups` (`summonerId`, `summonerType`, `groupId`, `entry`, `position_x`, `position_y`, `position_z`, `orientation`, `summonType`, `summonTime`, `Comment`) VALUES

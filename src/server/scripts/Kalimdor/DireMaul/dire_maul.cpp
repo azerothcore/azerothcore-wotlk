@@ -97,12 +97,6 @@ static void DespawnRitualObjects(WorldObject* searcher, std::vector<uint32> cons
         DespawnRitualObject(go);
 }
 
-// The ring portals stand above the floor; the one on the circle floor opens for the Xorothian Dreadsteed only
-static bool IsFloorPortal(GameObject const* portal)
-{
-    return portal->GetPositionZ() <= -29.0f;
-}
-
 struct npc_jeevee_dire_maul : public ScriptedAI
 {
     npc_jeevee_dire_maul(Creature* creature) : ScriptedAI(creature) { }
@@ -212,14 +206,6 @@ struct npc_warlock_mount_ritual : public ScriptedAI
         {
             if (GameObject* circle = me->FindNearestGameObject(GO_WARLOCK_RITUAL_CIRCLE, 10.0f))
                 SpawnRitualObject(circle, 900);
-
-            std::list<GameObject*> portals;
-            me->GetGameObjectListWithEntryInGrid(portals, GO_DREADSTEED_PORTAL, 100.0f);
-            for (GameObject* portal : portals)
-            {
-                if (!IsFloorPortal(portal))
-                    SpawnRitualObject(portal, 380);
-            }
         }).Schedule(49s, [this](TaskContext context)
         {
             SummonWave();
@@ -348,8 +334,7 @@ private:
             jeevee->DespawnOrUnsummon();
 
         DespawnRitualObjects(me, { GO_WARLOCK_RITUAL_CIRCLE, GO_MOUNT_QUEST_SYMBOL_1, GO_MOUNT_QUEST_SYMBOL_2,
-            GO_MOUNT_QUEST_SYMBOL_3, GO_WHEEL_OF_THE_BLACK_MARCH, GO_DOOMSDAY_CANDLE, GO_BELL_OF_DETHMOORA,
-            GO_DREADSTEED_PORTAL });
+            GO_MOUNT_QUEST_SYMBOL_3, GO_WHEEL_OF_THE_BLACK_MARCH, GO_DOOMSDAY_CANDLE, GO_BELL_OF_DETHMOORA });
 
         if (InstanceScript* instance = me->GetInstanceScript())
             instance->SetData(TYPE_DREADSTEED, FAIL);
@@ -491,16 +476,9 @@ class spell_dire_maul_summon_xorothian_dreadsteed : public SpellScript
 
         Unit* caster = GetCaster();
         InstanceScript* instance = caster->GetInstanceScript();
-        if (!instance)
+        GameObject* portal = caster->FindNearestGameObject(GO_DREADSTEED_PORTAL, 100.0f);
+        if (!instance || !portal)
             return;
-
-        std::list<GameObject*> portals;
-        caster->GetGameObjectListWithEntryInGrid(portals, GO_DREADSTEED_PORTAL, 100.0f);
-        auto itr = std::find_if(portals.begin(), portals.end(), IsFloorPortal);
-        if (itr == portals.end())
-            return;
-
-        GameObject* portal = *itr;
 
         instance->SetData(TYPE_DREADSTEED, DONE);
         SpawnRitualObject(portal, 15);
@@ -544,31 +522,6 @@ class spell_dire_maul_fix_ritual_node : public SpellScript
     }
 };
 
-// 23226 - Ritual Candle Aura
-class spell_dire_maul_ritual_candle_aura : public SpellScript
-{
-    PrepareSpellScript(spell_dire_maul_ritual_candle_aura);
-
-    void FilterTargets(std::list<WorldObject*>& targets)
-    {
-        // The candle only burns the demons attacking the circle, never the players or the ritual controller
-        targets.remove_if([](WorldObject const* target)
-        {
-            Unit const* unit = target->ToUnit();
-            if (!unit || unit->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
-                return true;
-
-            Creature const* creature = unit->ToCreature();
-            return creature && creature->IsTrigger();
-        });
-    }
-
-    void Register() override
-    {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_dire_maul_ritual_candle_aura::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
-    }
-};
-
 void AddSC_dire_maul()
 {
     RegisterDireMaulCreatureAI(npc_jeevee_dire_maul);
@@ -577,5 +530,4 @@ void AddSC_dire_maul()
     RegisterSpellScript(spell_dire_maul_release_jeevee);
     RegisterSpellScript(spell_dire_maul_summon_xorothian_dreadsteed);
     RegisterSpellScript(spell_dire_maul_fix_ritual_node);
-    RegisterSpellScript(spell_dire_maul_ritual_candle_aura);
 }
