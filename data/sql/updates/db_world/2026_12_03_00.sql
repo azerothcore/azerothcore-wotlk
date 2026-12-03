@@ -1,3 +1,4 @@
+-- DB update 2026_12_02_00 -> 2026_12_03_00
 -- Again Into the Great Ossuary (Shaman): moved from Lord Grayson Shadowbreaker to Sagorne Creststrider
 DELETE FROM `creature_queststarter` WHERE `quest` = 7669 AND `id` IN (928, 13417);
 INSERT INTO `creature_queststarter` (`id`, `quest`) VALUES
