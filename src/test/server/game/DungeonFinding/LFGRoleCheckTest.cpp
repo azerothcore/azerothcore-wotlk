@@ -16,6 +16,7 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "GameTime.h"
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -34,7 +35,8 @@ struct SentPacket
     std::vector<uint8> Data;
 };
 
-// Collects the role check messages the server sends while Capturing is set (the test sessions have no socket).
+// Collects the role check, join result and party update messages the server sends while Capturing is set (the test
+// sessions have no socket).
 class RoleCheckPacketCapture : public ServerScript
 {
 public:
@@ -43,7 +45,8 @@ public:
     void OnPacketSent(WorldSession* /*session*/, WorldPacket const& packet) override
     {
         if (!Capturing
-            || (packet.GetOpcode() != SMSG_LFG_ROLE_CHECK_UPDATE && packet.GetOpcode() != SMSG_LFG_ROLE_CHOSEN))
+            || (packet.GetOpcode() != SMSG_LFG_ROLE_CHECK_UPDATE && packet.GetOpcode() != SMSG_LFG_ROLE_CHOSEN
+                && packet.GetOpcode() != SMSG_LFG_JOIN_RESULT && packet.GetOpcode() != SMSG_LFG_UPDATE_PARTY))
             return;
 
         SentPacket sent;
@@ -208,4 +211,42 @@ TEST_F(LFGRoleCheckTest, FirstUpdateEndingTheRoleCheckSendsTheRoleChosen)
     EXPECT_EQ(SentWithOpcode(SMSG_LFG_ROLE_CHOSEN).size(), 1u);
 
     sLFGMgr->LeaveLfg(GroupGuid);
+}
+
+// A role check nobody answers fails LFG_TIME_ROLECHECK seconds (45) after it begins: every member gets the missing role
+// update and the role check failed party update (which takes the party out of the queue in the client), the leader the
+// join result, and the role check is gone
+TEST_F(LFGRoleCheckTest, UnansweredRoleCheckFailsAfter45Seconds)
+{
+    time_t now = GameTime::GetGameTime().count();
+    sLFGMgr->BeginRoleCheck(GroupGuid, Leader->GetGUID(), lfg::PLAYER_ROLE_LEADER | lfg::PLAYER_ROLE_DAMAGE, Members,
+        Dungeons, 0);
+
+    RoleCheckPacketCapture::Sent.clear();
+    sLFGMgr->RemoveObsoleteRoleChecks(now + 44);
+    EXPECT_TRUE(RoleCheckPacketCapture::Sent.empty());
+
+    sLFGMgr->RemoveObsoleteRoleChecks(now + 45);
+
+    std::vector<SentPacket> updates = SentWithOpcode(SMSG_LFG_ROLE_CHECK_UPDATE);
+    ASSERT_EQ(updates.size(), 3u);
+    for (SentPacket const& update : updates)
+    {
+        ASSERT_GE(update.Data.size(), 5u);
+        EXPECT_EQ(RoleCheckState(update), uint32(lfg::LFG_ROLECHECK_MISSING_ROLE));
+        EXPECT_EQ(RoleCheckBeginning(update), 0);
+    }
+    EXPECT_EQ(SentWithOpcode(SMSG_LFG_JOIN_RESULT).size(), 1u);
+
+    std::vector<SentPacket> partyUpdates = SentWithOpcode(SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(partyUpdates.size(), 3u);
+    for (SentPacket const& partyUpdate : partyUpdates)
+    {
+        ASSERT_FALSE(partyUpdate.Data.empty());
+        EXPECT_EQ(partyUpdate.Data[0], uint8(lfg::LFG_UPDATETYPE_ROLECHECK_FAILED)); // uint8 update type
+    }
+
+    RoleCheckPacketCapture::Sent.clear();
+    sLFGMgr->RemoveObsoleteRoleChecks(now + 46);
+    EXPECT_TRUE(RoleCheckPacketCapture::Sent.empty());
 }

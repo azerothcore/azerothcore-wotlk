@@ -362,27 +362,7 @@ namespace lfg
         {
             time_t currTime = GameTime::GetGameTime().count();
 
-            // Remove obsolete role checks
-            for (LfgRoleCheckContainer::iterator it = RoleChecksStore.begin(); it != RoleChecksStore.end();)
-            {
-                LfgRoleCheckContainer::iterator itRoleCheck = it++;
-                LfgRoleCheck& roleCheck = itRoleCheck->second;
-                if (currTime < roleCheck.cancelTime)
-                    continue;
-                roleCheck.state = LFG_ROLECHECK_MISSING_ROLE;
-
-                for (LfgRolesMap::const_iterator itRoles = roleCheck.roles.begin(); itRoles != roleCheck.roles.end(); ++itRoles)
-                {
-                    ObjectGuid guid = itRoles->first;
-                    RestoreState(guid, "Remove Obsolete RoleCheck");
-                    SendLfgRoleCheckUpdate(guid, roleCheck, false);
-                    if (guid == roleCheck.leader)
-                        SendLfgJoinResult(guid, LfgJoinResultData(LFG_JOIN_FAILED, LFG_ROLECHECK_MISSING_ROLE));
-                }
-
-                RestoreState(itRoleCheck->first, "Remove Obsolete RoleCheck");
-                RoleChecksStore.erase(itRoleCheck);
-            }
+            RemoveObsoleteRoleChecks(currTime);
 
             // Remove obsolete proposals
             for (LfgProposalContainer::iterator it = ProposalsStore.begin(); it != ProposalsStore.end();)
@@ -1483,6 +1463,38 @@ namespace lfg
                     SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
                 }
             }
+        }
+    }
+
+    /**
+       Fails the role checks still unanswered at the given time: like any other failed role check, every member gets the
+       missing role update and the role check failed party update, and the leader the join result
+
+       @param[in]     currTime Current time, in seconds (GameTime::GetGameTime)
+    */
+    void LFGMgr::RemoveObsoleteRoleChecks(time_t currTime)
+    {
+        for (LfgRoleCheckContainer::iterator it = RoleChecksStore.begin(); it != RoleChecksStore.end();)
+        {
+            LfgRoleCheckContainer::iterator itRoleCheck = it++;
+            LfgRoleCheck& roleCheck = itRoleCheck->second;
+            if (currTime < roleCheck.cancelTime)
+                continue;
+
+            roleCheck.state = LFG_ROLECHECK_MISSING_ROLE;
+
+            for (auto const& [guid, roles] : roleCheck.roles)
+            {
+                RestoreState(guid, "Remove Obsolete RoleCheck");
+                SendLfgRoleCheckUpdate(guid, roleCheck, false);
+                if (guid == roleCheck.leader)
+                    SendLfgJoinResult(guid, LfgJoinResultData(LFG_JOIN_FAILED, LFG_ROLECHECK_MISSING_ROLE));
+
+                SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_ROLECHECK_FAILED));
+            }
+
+            RestoreState(itRoleCheck->first, "Remove Obsolete RoleCheck");
+            RoleChecksStore.erase(itRoleCheck);
         }
     }
 
