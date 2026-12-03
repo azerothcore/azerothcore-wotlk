@@ -146,6 +146,22 @@ namespace WorldPackets
             ObjectGuid Roller;
         };
 
+        class WorldTeleport final : public ClientPacket
+        {
+        public:
+            WorldTeleport(WorldPacket&& packet) : ClientPacket(CMSG_WORLD_TELEPORT, std::move(packet)) { }
+
+            void Read() override;
+
+            uint32 Time = 0;          // client time in milliseconds
+            uint32 MapID = 0;
+            ObjectGuid TransportGuid; // the client's worldport command always sends 0
+            float PositionX = 0.0f;
+            float PositionY = 0.0f;
+            float PositionZ = 0.0f;
+            float Orientation = 0.0f; // radians
+        };
+
         class StartMirrorTimer final : public ServerPacket
         {
         public:
