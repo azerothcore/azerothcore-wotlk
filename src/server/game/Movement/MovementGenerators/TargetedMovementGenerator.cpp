@@ -107,7 +107,11 @@ bool ChaseMovementGenerator<T>::IsFlyingTargetOutOfReach(T* owner, float x, floa
     if (owner->CanFly() || owner->IsControlledByPlayer() || !target->IsFlying() || !target->IsCharmedOwnedByPlayerOrPlayer())
         return false;
 
-    float const reach = _range ? _range->MaxRange + GetChaseRange(owner, target) : owner->GetMeleeRange(target);
+    // A chaser with a chase range still swings in melee, and ChaseRange(0) is shorter than melee range.
+    float reach = owner->GetMeleeRange(target);
+    if (_range)
+        reach = std::max(reach, _range->MaxRange + GetChaseRange(owner, target));
+
     return target->GetExactDistSq(x, y, z) > G3D::square(reach);
 }
 
@@ -425,6 +429,10 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 
             DispatchSplineToPosition(owner, x, y, z, walk, shortenPath, maxTarget, forceDest, true);
         }
+        // A flying target that lands in reach is reachable again; nothing above re-evaluates it when no move is needed.
+        else if (cOwner && cOwner->GetCannotReachTarget() == target->GetGUID() && target->isInAccessiblePlaceFor(cOwner)
+            && !IsFlyingTargetOutOfReach(owner, owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ()))
+            cOwner->SetCannotReachTarget();
     }
 
     return true;
