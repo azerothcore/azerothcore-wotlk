@@ -153,6 +153,7 @@ namespace WorldPackets
         class MinimapPingClient;
         class RandomRollClient;
         class Complain;
+        class WorldTeleport;
     }
 
     namespace Pet
@@ -1064,7 +1065,7 @@ public:                                                 // opcodes handlers
     void HandleReportPvPAFK(WorldPacket& recvData);
 
     void HandleWardenDataOpcode(WorldPacket& recvData);
-    void HandleWorldTeleportOpcode(WorldPacket& recvData);
+    void HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport& packet);
     void HandleMinimapPingOpcode(WorldPackets::Misc::MinimapPingClient& packet);
     void HandleRandomRollOpcode(WorldPackets::Misc::RandomRollClient& packet);
     void HandleFarSightOpcode(WorldPacket& recvData);
