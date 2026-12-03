@@ -275,10 +275,10 @@ TEST_F(MonsterMoveCyclicPathTest, FlyingCycleSendsTheCircleWithEnterCycle)
         ExpectSamePoint(move.nodes[i], circle[i], i);
 }
 
-// MotionMaster::MoveCirclePath on a unit standing on its circle (Kil'jaeden's shield orbs). The circle starts one step
-// past the unit's bearing and closes on it: a first node on the unit would be dropped by the client, which would then
-// loop one point less than the server.
-TEST_F(MonsterMoveCyclicPathTest, CirclePathStartsOneStepPastTheUnit)
+// MotionMaster::MoveCirclePath on a unit standing on its circle (Kil'jaeden's shield orbs). A first node on the unit
+// would be dropped by the client, which would then loop one point less than the server, so the circle starts 0.1 yard
+// past the unit's bearing. Every lap keeps the first lap's duration, so the leg into the cycle has to stay that short.
+TEST_F(MonsterMoveCyclicPathTest, CirclePathStartsJustPastTheUnit)
 {
     _creature->GetMotionMaster()->MoveCirclePath(Center.x, Center.y, Start.z, Radius, false, StepCount,
         FORCED_MOVEMENT_FLY);
@@ -293,13 +293,15 @@ TEST_F(MonsterMoveCyclicPathTest, CirclePathStartsOneStepPastTheUnit)
     ExpectSamePoint(move.start, Start, 0);
 
     ASSERT_EQ(move.nodes.size(), StepCount);
+    float const lead = 0.1f / Radius;
     for (uint32 i = 0; i < StepCount; ++i)
     {
-        float angle = 2 * float(M_PI) / StepCount * (i + 1);
+        float angle = lead + 2 * float(M_PI) / StepCount * i;
         G3D::Vector3 const expected(Center.x + Radius * std::cos(angle), Center.y + Radius * std::sin(angle), Start.z);
         ExpectNearPoint(move.nodes[i], expected, i);
     }
     EXPECT_GE((move.nodes.front() - move.start).squaredLength(), ClientNodeToleranceSq);
+    EXPECT_LT((move.nodes.front() - move.start).length(), 0.11f);
 }
 
 TEST_F(MonsterMoveCyclicPathTest, CirclePathServerLoopMatchesClientLoopAfterFirstLap)
