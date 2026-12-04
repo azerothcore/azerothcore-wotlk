@@ -66,7 +66,7 @@ namespace
     Position const InvalidEnd(100000.0f, 445.73f, 84.0f, 1.5f);
     // A passenger's offset on its vehicle
     Position const SeatOffset(0.5f, -0.25f, 2.0f, 0.0f);
-    // A seat offset that puts a passenger at SplineEnd off the map
+    // An implausible seat offset: added to SplineEnd, it fails the map sanity bound
     Position const InvalidSeatOffset(100000.0f, 0.0f, 0.0f, 0.0f);
     ObjectGuid const VehicleGuid = ObjectGuid::Create<HighGuid::Vehicle>(34812, 9303);
 
@@ -246,7 +246,7 @@ TEST_F(MoveSplineDoneRelayTest, InvalidPositionRelaysNothing)
     EXPECT_TRUE(MoveRootRelayCapture::Sent.empty());
 }
 
-// A seat offset that puts the passenger off the map is not relayed either
+// A passenger whose seat offset fails the map sanity bound is not relayed either
 TEST_F(MoveSplineDoneRelayTest, InvalidSeatOffsetRelaysNothing)
 {
     LaunchTransportChangeSpline();
