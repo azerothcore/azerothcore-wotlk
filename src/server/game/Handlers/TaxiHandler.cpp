@@ -268,24 +268,18 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
 
     // The relay passes the client's movement info on: drop an invalid position and use server time,
     // as ProcessMovementInfo does
-    bool validPosition = movementInfo.pos.IsPositionValid();
-    if (validPosition && movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
-    {
-        Position const& offset = movementInfo.transport.pos;
-        validPosition = Acore::IsValidMapCoord(movementInfo.pos.GetPositionX() + offset.GetPositionX(),
-            movementInfo.pos.GetPositionY() + offset.GetPositionY(),
-            movementInfo.pos.GetPositionZ() + offset.GetPositionZ(),
-            movementInfo.pos.GetOrientation() + offset.GetOrientation());
-    }
-
-    if (!validPosition)
-    {
-        sScriptMgr->AnticheatUpdateMovementInfo(_player, movementInfo);
+    if (!VerifyMovementPosition(movementInfo, _player))
         return;
-    }
 
     SynchronizeMovement(movementInfo);
-    WorldPacket data(_player->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) ? MSG_MOVE_ROOT : MSG_MOVE_UNROOT, recvData.size());
+
+    // HandleMoveRootAck relays nothing while the transport change is pending, so send the root state here. A player's
+    // movement flags never carry MOVEMENTFLAG_ROOT: read the unit state, as SetControlled does before it unroots.
+    bool rooted = mover->IsImmobilizedState();
+    if (rooted) // a rooted unit doesn't move: no moving flags with the root, as in Unit::SendMoveRoot
+        movementInfo.RemoveMovementFlag(MOVEMENTFLAG_MASK_MOVING | MOVEMENTFLAG_MASK_MOVING_FLY);
+
+    WorldPacket data(rooted ? MSG_MOVE_ROOT : MSG_MOVE_UNROOT, recvData.size());
     WriteMovementInfo(&data, &movementInfo);
     mover->SendMessageToSet(&data, _player);
 }

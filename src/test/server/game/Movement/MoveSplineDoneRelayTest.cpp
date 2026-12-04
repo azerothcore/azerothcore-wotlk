@@ -64,8 +64,11 @@ namespace
     Position const SplineEnd(-1374.33f, 445.73f, 84.0f, 1.5f);
     // Off the map: Position::IsPositionValid() fails
     Position const InvalidEnd(100000.0f, 445.73f, 84.0f, 1.5f);
+    // A passenger's offset on its vehicle
+    Position const SeatOffset(0.5f, -0.25f, 2.0f, 0.0f);
     // A seat offset that puts a passenger at SplineEnd off the map
     Position const InvalidSeatOffset(100000.0f, 0.0f, 0.0f, 0.0f);
+    ObjectGuid const VehicleGuid = ObjectGuid::Create<HighGuid::Vehicle>(34812, 9303);
 
     class MoveSplineDoneRelayTest : public IntegrationTestFixture
     {
@@ -76,6 +79,8 @@ namespace
             MoveRootRelayCapture::EnsureRegistered();
 
             Mover = CreateTestPlayer(9301, "Splinemover");
+            // A logged-in player's client moves it: roots go to that client, not into the server's movement flags
+            Mover->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
             Observer = CreateTestPlayer(9302, "Splineobserver");
             Mover->Relocate(-1372.0f, 445.73f, 84.0f, 0.0f);
             Observer->Relocate(-1370.0f, 445.73f, 84.0f, 0.0f);
@@ -97,28 +102,39 @@ namespace
 
         // Boarding or leaving a vehicle: a spline the client has to report done, after which the server tells the
         // players around about the mover's root state
-        void LaunchTransportChangeSpline()
+        void LaunchTransportChangeSpline(bool boarding = false)
         {
+            // Vehicle::AddPassenger roots the passenger before its boarding spline
+            if (boarding)
+                Mover->SetControlled(true, UNIT_STATE_ROOT);
+
             Movement::MoveSplineInit init(Mover);
             init.MoveTo(SplineEnd.GetPositionX(), SplineEnd.GetPositionY(), SplineEnd.GetPositionZ(), false, true);
-            init.SetTransportExit();
+            if (boarding)
+                init.SetTransportEnter();
+            else
+                init.SetTransportExit();
             init.Launch();
             Mover->SetExpectingChangeTransport(true);
         }
 
         // CMSG_MOVE_SPLINE_DONE as the client sends it: packed mover guid, movement info, spline id. A passenger
         // (seatOffset given) adds the vehicle and its seat offset to the movement info.
-        void SendSplineDone(uint32 splineId, Position const& end = SplineEnd, Position const* seatOffset = nullptr)
+        void SendSplineDone(uint32 splineId, Position const& end = SplineEnd, Position const* seatOffset = nullptr,
+            uint32 movementFlags = 0)
         {
+            if (seatOffset)
+                movementFlags |= MOVEMENTFLAG_ONTRANSPORT;
+
             WorldPacket packet(CMSG_MOVE_SPLINE_DONE, 64);
             packet << Mover->GetPackGUID();
-            packet << uint32(seatOffset ? MOVEMENTFLAG_ONTRANSPORT : 0); // movement flags
+            packet << movementFlags;
             packet << uint16(0);                                    // movement flags 2
             packet << uint32(1234);                                 // client time
             packet << end.GetPositionX() << end.GetPositionY() << end.GetPositionZ() << end.GetOrientation();
             if (seatOffset)
             {
-                packet << ObjectGuid::Create<HighGuid::Vehicle>(34812, 9303).WriteAsPacked();
+                packet << VehicleGuid.WriteAsPacked();
                 packet << seatOffset->GetPositionX() << seatOffset->GetPositionY() << seatOffset->GetPositionZ()
                     << seatOffset->GetOrientation();
                 packet << uint32(0);                                // transport time
@@ -132,8 +148,9 @@ namespace
             _sendTimeAfter = getMSTime();
         }
 
-        // MSG_MOVE_ROOT / MSG_MOVE_UNROOT starts with the packed guid of the unit it is about, then its movement info
-        void ExpectRelayAboutMover(Opcodes opcode)
+        // MSG_MOVE_ROOT / MSG_MOVE_UNROOT starts with the packed guid of the unit it is about, then its movement info.
+        // A passenger's (seatOffset given) carries its vehicle and seat offset.
+        void ExpectRelayAboutMover(Opcodes opcode, Position const* seatOffset = nullptr)
         {
             ASSERT_EQ(MoveRootRelayCapture::Sent.size(), 1u);
             SentRelay relay = MoveRootRelayCapture::Sent.front();
@@ -143,7 +160,7 @@ namespace
             uint64 guid = 0;
             relay.Packet.readPackGUID(guid);
             EXPECT_EQ(ObjectGuid(guid), Mover->GetGUID());
-            EXPECT_EQ(relay.Packet.read<uint32>(), 0u);             // movement flags
+            EXPECT_EQ(relay.Packet.read<uint32>(), uint32(seatOffset ? MOVEMENTFLAG_ONTRANSPORT : 0)); // movement flags
             EXPECT_EQ(relay.Packet.read<uint16>(), 0u);             // movement flags 2
             // Server time, not the client's: the test session has no time sync, so the handler falls back to now
             uint32 time = relay.Packet.read<uint32>();
@@ -153,6 +170,18 @@ namespace
             EXPECT_FLOAT_EQ(relay.Packet.read<float>(), SplineEnd.GetPositionY());
             EXPECT_FLOAT_EQ(relay.Packet.read<float>(), SplineEnd.GetPositionZ());
             EXPECT_FLOAT_EQ(relay.Packet.read<float>(), SplineEnd.GetOrientation());
+            if (seatOffset)
+            {
+                uint64 transportGuid = 0;
+                relay.Packet.readPackGUID(transportGuid);
+                EXPECT_EQ(ObjectGuid(transportGuid), VehicleGuid);
+                EXPECT_FLOAT_EQ(relay.Packet.read<float>(), seatOffset->GetPositionX());
+                EXPECT_FLOAT_EQ(relay.Packet.read<float>(), seatOffset->GetPositionY());
+                EXPECT_FLOAT_EQ(relay.Packet.read<float>(), seatOffset->GetPositionZ());
+                EXPECT_FLOAT_EQ(relay.Packet.read<float>(), seatOffset->GetOrientation());
+                EXPECT_EQ(relay.Packet.read<uint32>(), 0u);         // transport time
+                EXPECT_EQ(relay.Packet.read<int8>(), 0);            // seat
+            }
             EXPECT_EQ(relay.Packet.read<uint32>(), 0u);             // fall time
             EXPECT_EQ(relay.Packet.rpos(), relay.Packet.size());
         }
@@ -176,14 +205,25 @@ TEST_F(MoveSplineDoneRelayTest, UnrootRelayNamesTheMover)
     ExpectRelayAboutMover(MSG_MOVE_UNROOT);
 }
 
-TEST_F(MoveSplineDoneRelayTest, RootRelayNamesTheMover)
+// A boarding passenger is rooted: the observer gets the root with the passenger's seat
+TEST_F(MoveSplineDoneRelayTest, PassengerRootRelayNamesTheMover)
 {
-    LaunchTransportChangeSpline();
-    Mover->AddUnitMovementFlag(MOVEMENTFLAG_ROOT);
-    SendSplineDone(Mover->movespline->GetId());
+    LaunchTransportChangeSpline(true);
+    ASSERT_TRUE(Mover->HasUnitState(UNIT_STATE_ROOT));
+    ASSERT_FALSE(Mover->HasUnitMovementFlag(MOVEMENTFLAG_ROOT));
+    SendSplineDone(Mover->movespline->GetId(), SplineEnd, &SeatOffset);
 
     EXPECT_FALSE(Mover->IsExpectingChangeTransport());
-    ExpectRelayAboutMover(MSG_MOVE_ROOT);
+    ExpectRelayAboutMover(MSG_MOVE_ROOT, &SeatOffset);
+}
+
+// A rooted unit doesn't move: the root relay carries no moving flags
+TEST_F(MoveSplineDoneRelayTest, RootRelayDropsMovingFlags)
+{
+    LaunchTransportChangeSpline(true);
+    SendSplineDone(Mover->movespline->GetId(), SplineEnd, &SeatOffset, MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_STRAFE_LEFT);
+
+    ExpectRelayAboutMover(MSG_MOVE_ROOT, &SeatOffset);
 }
 
 // A spline done for another spline is not the transport change: nothing is relayed
