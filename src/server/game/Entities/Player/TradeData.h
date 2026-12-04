@@ -36,7 +36,7 @@ class AC_GAME_API TradeData
 {
 public:                                                 // constructors
     TradeData(Player* player, Player* trader) :
-        _player(player),  _trader(trader), _accepted(false), m_acceptProccess(false), _money(0), m_spell(0) { }
+        _player(player),  _trader(trader), _accepted(false), m_acceptProccess(false), _money(0), m_spell(0), _clientStateIndex(1) { }
 
     [[nodiscard]] Player* GetTrader() const { return _trader; }
     [[nodiscard]] TradeData* GetTraderData() const;
@@ -61,6 +61,10 @@ public:                                                 // constructors
     [[nodiscard]] bool IsInAcceptProcess() const { return m_acceptProccess; }
     void SetInAcceptProcess(bool state) { m_acceptProccess = state; }
 
+    // Mirrors the client's update sequence: 1 when the window opens, +1 for every change the player sends.
+    [[nodiscard]] uint32 GetClientStateIndex() const { return _clientStateIndex; }
+    void UpdateClientStateIndex() { ++_clientStateIndex; }
+
 private:                                                // internal functions
     void Update(bool for_trader = true);
 
@@ -77,6 +81,8 @@ private:                                                // fields
     ObjectGuid m_spellCastItem;                         // applied spell casted by item use
 
     ObjectGuid m_items[TRADE_SLOT_COUNT];               // traded itmes from m_player side including non-traded slot
+
+    uint32     _clientStateIndex;                      // m_player changes (item set/cleared, gold set) since open, plus 1
 };
 
 #endif

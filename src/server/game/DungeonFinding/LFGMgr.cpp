@@ -17,8 +17,8 @@
 
 #include "LFGMgr.h"
 #include "BattlegroundMgr.h"
-#include "Chat.h"
 #include "CharacterCache.h"
+#include "Chat.h"
 #include "Common.h"
 #include "DBCStores.h"
 #include "DisableMgr.h"
@@ -362,27 +362,7 @@ namespace lfg
         {
             time_t currTime = GameTime::GetGameTime().count();
 
-            // Remove obsolete role checks
-            for (LfgRoleCheckContainer::iterator it = RoleChecksStore.begin(); it != RoleChecksStore.end();)
-            {
-                LfgRoleCheckContainer::iterator itRoleCheck = it++;
-                LfgRoleCheck& roleCheck = itRoleCheck->second;
-                if (currTime < roleCheck.cancelTime)
-                    continue;
-                roleCheck.state = LFG_ROLECHECK_MISSING_ROLE;
-
-                for (LfgRolesMap::const_iterator itRoles = roleCheck.roles.begin(); itRoles != roleCheck.roles.end(); ++itRoles)
-                {
-                    ObjectGuid guid = itRoles->first;
-                    RestoreState(guid, "Remove Obsolete RoleCheck");
-                    SendLfgRoleCheckUpdate(guid, roleCheck);
-                    if (guid == roleCheck.leader)
-                        SendLfgJoinResult(guid, LfgJoinResultData(LFG_JOIN_FAILED, LFG_ROLECHECK_MISSING_ROLE));
-                }
-
-                RestoreState(itRoleCheck->first, "Remove Obsolete RoleCheck");
-                RoleChecksStore.erase(itRoleCheck);
-            }
+            RemoveObsoleteRoleChecks(currTime);
 
             // Remove obsolete proposals
             for (LfgProposalContainer::iterator it = ProposalsStore.begin(); it != ProposalsStore.end();)
@@ -831,15 +811,7 @@ namespace lfg
 
         if (grp)                                               // Begin rolecheck
         {
-            // Create new rolecheck
-            LfgRoleCheck& roleCheck = RoleChecksStore[gguid];
-            roleCheck.roles.clear(); // pussywizard: NEW rolecheck, not old one with trash data >_>
-            roleCheck.cancelTime = time_t(GameTime::GetGameTime().count()) + LFG_TIME_ROLECHECK;
-            roleCheck.state = LFG_ROLECHECK_INITIALITING;
-            roleCheck.leader = guid;
-            roleCheck.dungeons = dungeons;
-            roleCheck.rDungeonId = rDungeonId;
-
+            LfgDungeonSet roleCheckDungeons = dungeons;
             if (rDungeonId)
             {
                 dungeons.clear();
@@ -858,11 +830,9 @@ namespace lfg
                     SetState(pguid, LFG_STATE_ROLECHECK);
                     if (!isContinue)
                         SetSelectedDungeons(pguid, dungeons);
-                    roleCheck.roles[pguid] = 0;
                 }
             }
-            // Update leader role
-            UpdateRoleCheck(gguid, guid, roles);
+            BeginRoleCheck(gguid, guid, roles, players, roleCheckDungeons, rDungeonId);
         }
         else                                                   // Add player to queue
         {
@@ -1497,6 +1467,65 @@ namespace lfg
     }
 
     /**
+       Fails the role checks still unanswered at the given time: like any other failed role check, every member gets the
+       missing role update and the role check failed party update, and the leader the join result
+
+       @param[in]     currTime Current time, in seconds (GameTime::GetGameTime)
+    */
+    void LFGMgr::RemoveObsoleteRoleChecks(time_t currTime)
+    {
+        for (LfgRoleCheckContainer::iterator it = RoleChecksStore.begin(); it != RoleChecksStore.end();)
+        {
+            LfgRoleCheckContainer::iterator itRoleCheck = it++;
+            LfgRoleCheck& roleCheck = itRoleCheck->second;
+            if (currTime < roleCheck.cancelTime)
+                continue;
+
+            roleCheck.state = LFG_ROLECHECK_MISSING_ROLE;
+
+            for (auto const& [guid, roles] : roleCheck.roles)
+            {
+                RestoreState(guid, "Remove Obsolete RoleCheck");
+                SendLfgRoleCheckUpdate(guid, roleCheck, false);
+                if (guid == roleCheck.leader)
+                    SendLfgJoinResult(guid, LfgJoinResultData(LFG_JOIN_FAILED, LFG_ROLECHECK_MISSING_ROLE));
+
+                SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_ROLECHECK_FAILED));
+            }
+
+            RestoreState(itRoleCheck->first, "Remove Obsolete RoleCheck");
+            RoleChecksStore.erase(itRoleCheck);
+        }
+    }
+
+    /**
+       Begin the role check of a group joining the queue: no member has picked a role yet, then the leader's roles make
+       its first update.
+
+       @param[in]     gguid Group guid
+       @param[in]     leader Group leader guid
+       @param[in]     roles Leader selected roles
+       @param[in]     members Online group members, the leader included
+       @param[in]     dungeons Dungeons the group joins (expanded random dungeons)
+       @param[in]     rDungeonId Random dungeon id, 0 if none
+    */
+    void LFGMgr::BeginRoleCheck(ObjectGuid gguid, ObjectGuid leader, uint8 roles, LfgGuidSet const& members,
+        LfgDungeonSet const& dungeons, uint32 rDungeonId)
+    {
+        LfgRoleCheck& roleCheck = RoleChecksStore[gguid];
+        roleCheck.roles.clear(); // pussywizard: NEW rolecheck, not old one with trash data >_>
+        roleCheck.cancelTime = time_t(GameTime::GetGameTime().count()) + LFG_TIME_ROLECHECK;
+        roleCheck.state = LFG_ROLECHECK_DEFAULT;               // UpdateRoleCheck begins it with the leader's roles
+        roleCheck.leader = leader;
+        roleCheck.dungeons = dungeons;
+        roleCheck.rDungeonId = rDungeonId;
+        for (ObjectGuid const& member : members)
+            roleCheck.roles[member] = PLAYER_ROLE_NONE;
+
+        UpdateRoleCheck(gguid, leader, roles);
+    }
+
+    /**
        Update the Role check info with the player selected role.
 
        @param[in]     grp Group guid to update rolecheck
@@ -1513,7 +1542,8 @@ namespace lfg
             return;
 
         LfgRoleCheck& roleCheck = itRoleCheck->second;
-        bool sendRoleChosen = roleCheck.state != LFG_ROLECHECK_DEFAULT && guid;
+        // The first update, from BeginRoleCheck, carries the leader's roles
+        bool firstUpdate = roleCheck.state == LFG_ROLECHECK_DEFAULT;
 
         if (!guid)
             roleCheck.state = LFG_ROLECHECK_ABORTED;
@@ -1522,6 +1552,7 @@ namespace lfg
         else
         {
             roleCheck.roles[guid] = roles;
+            roleCheck.state = LFG_ROLECHECK_INITIALITING;
 
             // Check if all players have selected a role
             LfgRolesMap::const_iterator itRoles = roleCheck.roles.begin();
@@ -1540,6 +1571,11 @@ namespace lfg
         else
             dungeons = roleCheck.dungeons;
 
+        // The client announces the role check (chat line and sound) and shows the roles picked so far for every update
+        // flagged as its beginning: flag only the first one, and send no role chosen for the pick that update shows
+        bool beginning = firstUpdate && roleCheck.state == LFG_ROLECHECK_INITIALITING;
+        bool sendRoleChosen = guid && !beginning;
+
         LfgJoinResultData joinData = LfgJoinResultData(LFG_JOIN_FAILED, roleCheck.state);
         for (LfgRolesMap::const_iterator it = roleCheck.roles.begin(); it != roleCheck.roles.end(); ++it)
         {
@@ -1548,7 +1584,7 @@ namespace lfg
             if (sendRoleChosen)
                 SendLfgRoleChosen(pguid, guid, roles);
 
-            SendLfgRoleCheckUpdate(pguid, roleCheck);
+            SendLfgRoleCheckUpdate(pguid, roleCheck, beginning);
             switch (roleCheck.state)
             {
                 case LFG_ROLECHECK_INITIALITING:
@@ -2786,10 +2822,10 @@ namespace lfg
             player->GetSession()->SendLfgRoleChosen(pguid, roles);
     }
 
-    void LFGMgr::SendLfgRoleCheckUpdate(ObjectGuid guid, LfgRoleCheck const& roleCheck)
+    void LFGMgr::SendLfgRoleCheckUpdate(ObjectGuid guid, LfgRoleCheck const& roleCheck, bool beginning)
     {
         if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
-            player->GetSession()->SendLfgRoleCheckUpdate(roleCheck);
+            player->GetSession()->SendLfgRoleCheckUpdate(roleCheck, beginning);
     }
 
     void LFGMgr::SendLfgUpdatePlayer(ObjectGuid guid, LfgUpdateData const& data)
