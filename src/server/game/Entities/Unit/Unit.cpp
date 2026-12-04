@@ -13961,7 +13961,8 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
             // must be after setDeathState which resets dynamic flags
             if (!creature->loot.isLooted())
             {
-                creature->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+                if (!creature->IsKilledUnderPossessedAI())
+                    creature->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
             }
             else
             {
