@@ -15,14 +15,15 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "Cell.h"
 #include "CreatureScript.h"
-#include "GridNotifiers.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
 #include "SpellInfo.h"
+#include "SpellScript.h"
+#include "SpellScriptLoader.h"
 
 /*######
 ## npc_bunthen_plainswind
@@ -226,14 +227,22 @@ float const Clintar_spirit_WP[41][5] =
 };
 
 Position const AspectRavenSummon    = {7472.96f, -3074.18f, 427.566f, 0.0f};
-//Position const ClintarSpiritSummon  = {7459.2275f, -3122.5632f, 438.9842f, 0.8594f};
 
 enum ClintarSpirit
 {
+    QUEST_NO_MERE_DREAM                 = 10965,
+    NPC_CLINTAR_SPIRIT                  = 22901,
     ASPECT_RAVEN                        = 22915,
+    SPELL_GRASP_OF_THE_EMERALD_DREAM    = 39601,
 
-    // Texts for JustEngagedWith, the event and the end of the event are missing
-    CLINTAR_SPIRIT_SAY_START            = 0,
+    CLINTAR_SPIRIT_SAY_END              = 0,
+    CLINTAR_SPIRIT_SAY_START            = 1,
+    CLINTAR_SPIRIT_SAY_AGGRO            = 2,
+    CLINTAR_SPIRIT_SAY_RELIC_1          = 3,
+    CLINTAR_SPIRIT_SAY_RELIC_2          = 4,
+    CLINTAR_SPIRIT_SAY_RELIC_3          = 5,
+
+    DATA_ESCORT_PLAYER                  = 1
 };
 
 class npc_clintar_spirit : public CreatureScript
@@ -252,6 +261,10 @@ public:
         npc_clintar_spiritAI(Creature* creature) : npc_escortAI(creature)
         {
             PlayerGUID.Clear();
+
+            // Start() keeps script-added waypoints, so add them once per AI
+            for (uint8 i = 0; i < 41; ++i)
+                AddWaypoint(i, Clintar_spirit_WP[i][0], Clintar_spirit_WP[i][1], Clintar_spirit_WP[i][2], (uint32)Clintar_spirit_WP[i][4]);
         }
 
         uint8 Step;
@@ -273,29 +286,31 @@ public:
                 PlayerGUID.Clear();
                 checkPlayerTimer = 1000;
                 EventOnWait = false;
+                // The idle spirit must not draw aggro before the escort starts
+                me->SetImmuneToNPC(true);
             }
         }
 
-        void IsSummonedBy(WorldObject* /*summoner*/) override
+        // Legacy respawn mode keeps this AI and its unit flags, so drop the last escort's player and restore NOT_SELECTABLE
+        void JustRespawned() override
         {
-            std::list<Player*> playerOnQuestList;
-            Acore::AnyPlayerInObjectRangeCheck checker(me, 5.0f);
-            Acore::PlayerListSearcher<Acore::AnyPlayerInObjectRangeCheck> searcher(me, playerOnQuestList, checker);
-            Cell::VisitObjects(me, searcher, 5.0f);
-            for (std::list<Player*>::const_iterator itr = playerOnQuestList.begin(); itr != playerOnQuestList.end(); ++itr)
-            {
-                // Check if found player target has active quest
-                if (Player* player = (*itr))
-                {
-                    if (player->GetQuestStatus(10965) == QUEST_STATUS_INCOMPLETE)
-                    {
-                        StartEvent(player);
-                        break;
-                    }
-                }
-                else
-                    break;
-            }
+            PlayerGUID.Clear();
+            me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+            npc_escortAI::JustRespawned();
+        }
+
+        void SetGUID(ObjectGuid const& guid, int32 type) override
+        {
+            if (type != DATA_ESCORT_PLAYER || PlayerGUID)
+                return;
+
+            if (Player* player = ObjectAccessor::GetPlayer(*me, guid))
+                StartEvent(player);
+        }
+
+        void JustEngagedWith(Unit* /*who*/) override
+        {
+            Talk(CLINTAR_SPIRIT_SAY_AGGRO);
         }
 
         void JustDied(Unit* /*killer*/) override
@@ -304,9 +319,9 @@ public:
                 return;
 
             Player* player = ObjectAccessor::GetPlayer(*me, PlayerGUID);
-            if (player && player->GetQuestStatus(10965) == QUEST_STATUS_INCOMPLETE)
+            if (player && player->GetQuestStatus(QUEST_NO_MERE_DREAM) == QUEST_STATUS_INCOMPLETE)
             {
-                player->FailQuest(10965);
+                player->FailQuest(QUEST_NO_MERE_DREAM);
                 PlayerGUID.Clear();
                 Reset();
             }
@@ -325,17 +340,19 @@ public:
 
         void StartEvent(Player* player)
         {
-            if (player && player->GetQuestStatus(10965) == QUEST_STATUS_INCOMPLETE)
+            if (player->GetQuestStatus(QUEST_NO_MERE_DREAM) != QUEST_STATUS_INCOMPLETE)
+                return;
+
+            if (CreatureTemplate const* spiritTemplate = sObjectMgr->GetCreatureTemplate(NPC_CLINTAR_SPIRIT))
             {
-                for (uint8 i = 0; i < 41; ++i)
-                {
-                    AddWaypoint(i, Clintar_spirit_WP[i][0], Clintar_spirit_WP[i][1], Clintar_spirit_WP[i][2], (uint32)Clintar_spirit_WP[i][4]);
-                }
-                PlayerGUID = player->GetGUID();
-                me->SetWalk(true);
-                Start(true, PlayerGUID);
+                CreatureModel const* model = ObjectMgr::ChooseDisplayId(spiritTemplate);
+                me->SetDisplayId(model->CreatureDisplayID, model->DisplayScale);
             }
-            return;
+
+            me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+            PlayerGUID = player->GetGUID();
+            me->SetWalk(true);
+            Start(true, PlayerGUID);
         }
 
         void UpdateAI(uint32 diff) override
@@ -343,10 +360,7 @@ public:
             npc_escortAI::UpdateAI(diff);
 
             if (!PlayerGUID)
-            {
-                me->setDeathState(DeathState::JustDied);
                 return;
-            }
 
             if (!me->IsInCombat() && !EventOnWait)
             {
@@ -363,9 +377,9 @@ public:
             if (EventOnWait && EventTimer <= diff)
             {
                 Player* player = ObjectAccessor::GetPlayer(*me, PlayerGUID);
-                if (!player || player->GetQuestStatus(10965) == QUEST_STATUS_NONE)
+                if (!player || player->GetQuestStatus(QUEST_NO_MERE_DREAM) == QUEST_STATUS_NONE)
                 {
-                    me->setDeathState(DeathState::JustDied);
+                    me->DespawnOrUnsummon();
                     return;
                 }
 
@@ -394,7 +408,7 @@ public:
                                 break;
                             case 1:
                                 me->SetUInt32Value(UNIT_NPC_EMOTESTATE, 0);
-                                // Needs text
+                                Talk(CLINTAR_SPIRIT_SAY_RELIC_1, player);
                                 EventOnWait = false;
                                 break;
                         }
@@ -417,7 +431,7 @@ public:
                         switch (Step)
                         {
                             case 0:
-                                // Needs text
+                                Talk(CLINTAR_SPIRIT_SAY_RELIC_2);
                                 EventTimer = 15000;
                                 Step = 1;
                                 break;
@@ -461,7 +475,7 @@ public:
                         switch (Step)
                         {
                             case 0:
-                                // Needs text
+                                Talk(CLINTAR_SPIRIT_SAY_RELIC_3);
                                 EventTimer = 4000;
                                 Step = 1;
                                 break;
@@ -475,8 +489,8 @@ public:
                         {
                             case 0:
                                 me->SetUInt32Value(UNIT_NPC_EMOTESTATE, 2);
-                                // Needs text
-                                player->CompleteQuest(10965);
+                                Talk(CLINTAR_SPIRIT_SAY_END, player);
+                                player->CompleteQuest(QUEST_NO_MERE_DREAM);
                                 EventTimer = 1500;
                                 Step = 1;
                                 break;
@@ -489,7 +503,7 @@ public:
                                 player->TalkedToCreature(me->GetEntry(), me->GetGUID());
                                 PlayerGUID.Clear();
                                 Reset();
-                                me->setDeathState(DeathState::JustDied);
+                                me->DespawnOrUnsummon();
                                 break;
                         }
                         break;
@@ -510,6 +524,33 @@ public:
             EventOnWait = true;
         }
     };
+};
+
+// 39601 - Grasp of the Emerald Dream
+class spell_grasp_of_the_emerald_dream : public SpellScript
+{
+    PrepareSpellScript(spell_grasp_of_the_emerald_dream);
+
+    // The aura this spell leaves on the player keeps a re-accepted quest from starting another escort
+    SpellCastResult CheckCast()
+    {
+        if (GetCaster()->HasAura(SPELL_GRASP_OF_THE_EMERALD_DREAM))
+            return SPELL_FAILED_DONT_REPORT;
+
+        return SPELL_CAST_OK;
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        if (Creature* spirit = GetHitCreature())
+            spirit->AI()->SetGUID(GetCaster()->GetGUID(), DATA_ESCORT_PLAYER);
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_grasp_of_the_emerald_dream::CheckCast);
+        OnEffectHitTarget += SpellEffectFn(spell_grasp_of_the_emerald_dream::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
 };
 
 /*####
@@ -664,6 +705,7 @@ void AddSC_moonglade()
     new npc_bunthen_plainswind();
     new npc_silva_filnaveth();
     new npc_clintar_spirit();
+    RegisterSpellScript(spell_grasp_of_the_emerald_dream);
     new npc_omen();
     new npc_giant_spotlight();
 }
