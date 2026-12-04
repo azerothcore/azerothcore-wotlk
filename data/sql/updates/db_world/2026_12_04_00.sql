@@ -1,3 +1,4 @@
+-- DB update 2026_12_03_02 -> 2026_12_04_00
 --
 -- Random property group 462 (cloth chest/robe, item level 34-36) carries twelve
 -- properties from earlier tiers on top of its own 24. They are the only rows in
