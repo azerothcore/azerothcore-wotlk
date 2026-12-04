@@ -206,9 +206,14 @@ public:
             if (instance)
                 instance->SetData(DATA_SVALA_SORROWGRAVE, DONE);
 
+            me->SetAnimTier(AnimTier::Ground);
+
             // the core leaves a rooted corpse in the air, so land hers
-            me->SetControlled(false, UNIT_STATE_ROOT);
-            me->GetMotionMaster()->MoveFall(0, true);
+            if (me->HasUnitState(UNIT_STATE_ROOT))
+            {
+                me->SetControlled(false, UNIT_STATE_ROOT);
+                me->GetMotionMaster()->MoveFall(0, true);
+            }
         }
 
         void KilledUnit(Unit* victim) override
@@ -252,6 +257,7 @@ public:
                     {
                         me->CastSpell(me, SPELL_SVALA_TRANSFORMING1, true);
                         me->UpdateEntry(NPC_SVALA_SORROWGRAVE);
+                        me->SetDisableGravity(true);
                         me->SetCorpseDelay(sWorld->getIntConfig(CONFIG_CORPSE_DECAY_ELITE));
                         me->SetImmuneToAll(true);
                         if (Creature* Arthas = ObjectAccessor::GetCreature(*me, ArthasGUID))
