@@ -203,13 +203,14 @@ void WorldSession::HandleActivateTaxiExpressOpcode(WorldPacket& recvData)
 
 void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
 {
-    ObjectGuid guid;           // used only for proper packet read
-    MovementInfo movementInfo; // used only for proper packet read
+    ObjectGuid guid;           // mover
+    MovementInfo movementInfo; // relayed to the players around once the transport change is done
     uint32 movementCounter;    // spline counter
 
     Unit* mover = _player->m_mover;
 
     recvData >> guid.ReadAsPacked();
+    movementInfo.guid = guid;
     ReadMovementInfo(recvData, &movementInfo);
     recvData >> movementCounter;
 
@@ -264,6 +265,26 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
         return;
 
     _player->SetExpectingChangeTransport(false);
+
+    // The relay passes the client's movement info on: drop an invalid position and use server time,
+    // as ProcessMovementInfo does
+    bool validPosition = movementInfo.pos.IsPositionValid();
+    if (validPosition && movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
+    {
+        Position const& offset = movementInfo.transport.pos;
+        validPosition = Acore::IsValidMapCoord(movementInfo.pos.GetPositionX() + offset.GetPositionX(),
+            movementInfo.pos.GetPositionY() + offset.GetPositionY(),
+            movementInfo.pos.GetPositionZ() + offset.GetPositionZ(),
+            movementInfo.pos.GetOrientation() + offset.GetOrientation());
+    }
+
+    if (!validPosition)
+    {
+        sScriptMgr->AnticheatUpdateMovementInfo(_player, movementInfo);
+        return;
+    }
+
+    SynchronizeMovement(movementInfo);
     WorldPacket data(_player->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) ? MSG_MOVE_ROOT : MSG_MOVE_UNROOT, recvData.size());
     WriteMovementInfo(&data, &movementInfo);
     mover->SendMessageToSet(&data, _player);
