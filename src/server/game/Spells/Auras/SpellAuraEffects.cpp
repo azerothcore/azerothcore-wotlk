@@ -3167,7 +3167,9 @@ void AuraEffect::HandleAuraModDisarm(AuraApplication const* aurApp, uint8 mode, 
     if (apply)
         target->SetFlag(field, flag);
 
-    if (target->IsCreature() && target->ToCreature()->HasWeapon(attType))
+    // equipment id too: a weapon removed mid-disarm must still lose the halving
+    if (target->IsCreature() &&
+        (target->ToCreature()->HasWeapon(attType) || target->ToCreature()->GetCurrentEquipmentId()))
         target->UpdateDamagePhysical(attType);
 }
 
