@@ -2724,6 +2724,10 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
     PrepareScriptHitHandlers();
     CallScriptBeforeHitHandlers(missInfo);
 
+    // Buffing/healing npcs flagged for pvp only flags you if they are in combat.
+    // Decided before the hit: a target killed by this spell is no longer in combat.
+    bool const enablePvP = effectUnit->IsPvP() && (effectUnit->IsInCombat() || effectUnit->IsCharmedOwnedByPlayerOrPlayer());
+
     //Spells with this flag cannot trigger if effect is casted on self
     bool canEffectTrigger = !m_spellInfo->HasAttribute(SPELL_ATTR3_SUPPRESS_CASTER_PROCS) && unitTarget->CanProc() && (CanExecuteTriggersOnHit(mask) || missInfo == SPELL_MISS_IMMUNE2);
     bool reflectedSpell = missInfo == SPELL_MISS_REFLECT;
@@ -3101,9 +3105,9 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
         // Needs to be called after dealing damage/healing to not remove breaking on damage auras
         DoTriggersOnSpellHit(spellHitTarget, mask);
 
-        // if target is fallged for pvp also flag caster if a player
+        // if target is flagged for pvp and in combat or player-controlled, also flag caster if a player
         // xinef: do not flag spells with aura bind sight (no special attribute)
-        if (effectUnit->IsPvP() && effectUnit != m_caster && effectUnit->GetOwnerGUID() != m_caster->GetGUID() &&
+        if (enablePvP && effectUnit != m_caster && effectUnit->GetOwnerGUID() != m_caster->GetGUID() &&
             unitCaster && unitCaster->IsPlayer() && !m_spellInfo->HasAttribute(SPELL_ATTR0_CU_NO_PVP_FLAG))
         {
             unitCaster->ToPlayer()->UpdatePvP(true);
