@@ -67,9 +67,8 @@ namespace Movement
                 break;
         }
 
-        // The Enter_Cycle flag is set when the spline is launched: a flying cycle is entered through its first vertex,
-        // which the client drops after the first cycle. It is deliberately never set for a ground cycle, where the
-        // client teleports the unit between the last and first point instead of moving it smoothly.
+        // The Enter_Cycle flag is set when the spline is launched: a cycle is entered through its first vertex,
+        // which the client drops after the first cycle.
         data << uint32(splineflags & uint32(~MoveSplineFlag::Mask_No_Monster_Move));
 
         if (splineflags.animation)
@@ -122,23 +121,13 @@ namespace Movement
         data.append<Vector3>(&spline.getPoint(2), count);
     }
 
-    void WriteCatmullRomCyclicPath(Spline<int32> const& spline, ByteBuffer& data, bool flying)
+    void WriteCatmullRomCyclicPath(Spline<int32> const& spline, ByteBuffer& data)
     {
-        if (flying)
-        {
-            // The first vertex is the leg into the cycle: it is sent as the packet's start position and dropped
-            // after the first cycle, so it is not part of the spline points.
-            uint32 count = spline.getPointCount() - 4;
-            data << count;
-            data.append<Vector3>(&spline.getPoint(2), count);
-        }
-        else
-        {
-            uint32 count = spline.getPointCount() - 3;
-            data << uint32(count + 1);
-            data.append<Vector3>(&spline.getPoint(2), count);
-            data << Vector3::zero(); //Xinef: fake point
-        }
+        // The first vertex is the leg into the cycle: it is sent as the packet's start position and dropped
+        // after the first cycle, so it is not part of the spline points. The client closes the loop itself.
+        uint32 count = spline.getPointCount() - 4;
+        data << count;
+        data.append<Vector3>(&spline.getPoint(2), count);
     }
 
     void PacketBuilder::WriteMonsterMove(MoveSpline const& move_spline, ByteBuffer& data)
@@ -150,7 +139,7 @@ namespace Movement
         if (splineflags & MoveSplineFlag::Mask_CatmullRom)
         {
             if (splineflags.cyclic)
-                WriteCatmullRomCyclicPath(spline, data, splineflags & MoveSplineFlag::Flying);
+                WriteCatmullRomCyclicPath(spline, data);
             else
                 WriteCatmullRomPath(spline, data);
         }

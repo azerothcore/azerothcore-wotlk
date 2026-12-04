@@ -17,6 +17,7 @@
 
 #include "Common.h"
 #include "Item.h"
+#include "ItemPackets.h"
 #include "ItemRecovery.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -29,8 +30,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cmath>
-
-#include "ItemPackets.h"
 
 void WorldSession::HandleSplitItemOpcode(WorldPackets::Item::SplitItem& packet)
 {
@@ -555,22 +554,22 @@ void WorldSession::HandleReadItem(WorldPackets::Item::ReadItem& packet)
 
     if (pItem && pItem->GetTemplate()->PageText)
     {
-        WorldPacket data;
-
         InventoryResult msg = _player->CanUseItem(pItem);
         if (msg == EQUIP_ERR_OK)
         {
-            data.Initialize (SMSG_READ_ITEM_OK, 8);
             LOG_DEBUG("network.opcode", "STORAGE: Item page sent");
+            WorldPackets::Item::ReadItemResultOK readItemResultOK;
+            readItemResultOK.Item = pItem->GetGUID();
+            SendPacket(readItemResultOK.Write());
         }
         else
         {
-            data.Initialize(SMSG_READ_ITEM_FAILED, 8);
             LOG_DEBUG("network.opcode", "STORAGE: Unable to read item");
             _player->SendEquipError(msg, pItem, nullptr);
+            WorldPackets::Item::ReadItemResultFailed readItemResultFailed;
+            readItemResultFailed.Item = pItem->GetGUID();
+            SendPacket(readItemResultFailed.Write());
         }
-        data << pItem->GetGUID();
-        SendPacket(&data);
     }
     else
         _player->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, nullptr, nullptr);

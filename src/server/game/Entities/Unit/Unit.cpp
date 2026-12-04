@@ -46,6 +46,7 @@
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "MovementGenerator.h"
+#include "MovementPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvP.h"
@@ -66,8 +67,8 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "Totem.h"
-#include "TotemAI.h"
 #include "Transport.h"
+#include "UnitReactionUtils.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateFields.h"
 #include "Util.h"
@@ -649,6 +650,13 @@ void Unit::Update(uint32 p_time)
     ModifyAuraState(AURA_STATE_HEALTH_ABOVE_75_PERCENT, IsAlive() ? HealthAbovePct(75) : false);
 
     UpdateSplineMovement(p_time);
+
+    if (_flightSplineSyncDue)
+    {
+        _flightSplineSyncDue = false;
+        SendFlightSplineSyncUpdate();
+    }
+
     GetMotionMaster()->UpdateMotion(p_time);
 
     InvalidateValuesUpdateCache();
@@ -707,6 +715,33 @@ public:
 private:
     Unit* _unit;
 };
+
+void Unit::Heartbeat()
+{
+    WorldObject::Heartbeat();
+
+    // Sent in Update() after the spline moves on: the client takes the progress as the server's progress
+    // when it reads the packet, so it must not be a tick old.
+    _flightSplineSyncDue = true;
+}
+
+/**
+ * @brief Tells the unit's viewers how far through its cycle a unit on a cyclic spline is.
+ *
+ * The client compares this with its own progress and stretches or shortens its next lap to match
+ * (CMovementShared::ComputeSplineDurationModifier), so a lap that started late on the client, or a
+ * client that drifted, comes back in line with the server.
+ */
+void Unit::SendFlightSplineSyncUpdate()
+{
+    if (!movespline->isCyclic() || movespline->Finalized())
+        return;
+
+    WorldPackets::Movement::FlightSplineSync flightSplineSync;
+    flightSplineSync.Guid = GetGUID();
+    flightSplineSync.SplineDist = float(movespline->timePassed()) / movespline->Duration();
+    SendMessageToSet(flightSplineSync.Write(), true);
+}
 
 void Unit::UpdateSplineMovement(uint32 t_diff)
 {
@@ -3387,7 +3422,7 @@ SpellMissInfo Unit::MeleeSpellHitResult(Unit* victim, SpellInfo const* spellInfo
 
     // Check damage class instead of attack type to correctly handle judgements
     // - they are meele, but can't be dodged/parried/deflected because of ranged dmg class
-    if (spellInfo->DmgClass == SPELL_DAMAGE_CLASS_RANGED)
+    if (spellInfo->DmgClass == SPELL_DAMAGE_CLASS_RANGED || spellInfo->IsWandAutoAttack())
         attType = RANGED_ATTACK;
 
     int32 attackerWeaponSkill;
@@ -7090,8 +7125,22 @@ ReputationRank Unit::GetFactionReactionTo(FactionTemplateEntry const* factionTem
                 {
                     // CvP case - check reputation, don't allow state higher than neutral when at war
                     ReputationRank repRank = targetPlayerOwner->GetReputationMgr().GetRank(factionEntry);
-                    if (targetPlayerOwner->GetReputationMgr().IsAtWar(factionEntry))
+                    bool const isAtWar = targetPlayerOwner->GetReputationMgr().IsAtWar(factionEntry);
+                    if (isAtWar)
                         repRank = std::min(REP_NEUTRAL, repRank);
+
+                    // A player in a control seat replaces the vehicle's live faction.
+                    // Use its saved pre-charm faction only for explicitly friendly reactions,
+                    // while keeping reputation authoritative for hostile and at-war drivers.
+                    if (Acore::UnitReactionUtils::ShouldCheckOriginalVehicleFaction(isAtWar, repRank,
+                            target->IsVehicle(), target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED),
+                            target->GetCharmerGUID().IsPlayer()))
+                        if (FactionTemplateEntry const* originalTargetFactionTemplateEntry =
+                                sFactionTemplateStore.LookupEntry(target->GetOldFactionId()))
+                            if (GetFactionReactionTo(factionTemplateEntry, originalTargetFactionTemplateEntry)
+                                    == REP_FRIENDLY)
+                                return REP_FRIENDLY;
+
                     return repRank;
                 }
             }
@@ -7720,7 +7769,25 @@ void Unit::SetMinion(Minion* minion, bool apply)
             SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(minion->GetUInt32Value(UNIT_CREATED_BY_SPELL));
 
             if (spellInfo && spellInfo->IsCooldownStartedOnEvent())
+            {
                 GetSpellHistory()->StartCooldown(spellInfo, 0, nullptr, true);
+
+                // The client also locks the owner's on-event spells of that category (Raise Dead for its ghouls).
+                // Holding them last links the category to them, so the minion's removal sends their cooldown event.
+                SpellCategoryStore::const_iterator categoryItr = sSpellsByCategoryStore.find(spellInfo->GetCategory());
+                if (categoryItr != sSpellsByCategoryStore.end())
+                {
+                    for (auto const& [itemBased, categorySpellId] : categoryItr->second)
+                    {
+                        if (itemBased || categorySpellId == spellInfo->Id || !ToPlayer()->HasSpell(categorySpellId))
+                            continue;
+
+                        SpellInfo const* categorySpellInfo = sSpellMgr->GetSpellInfo(categorySpellId);
+                        if (categorySpellInfo && categorySpellInfo->IsCooldownStartedOnEvent() && categorySpellInfo->SpellFamilyName == spellInfo->SpellFamilyName)
+                            GetSpellHistory()->StartCooldown(categorySpellInfo, 0, nullptr, true);
+                    }
+                }
+            }
         }
     }
     else
@@ -7985,43 +8052,6 @@ bool RedirectSpellEvent::Execute(uint64 /*e_time*/, uint32 /*p_time*/)
     }
 
     return true;
-}
-
-Unit* Unit::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spellInfo)
-{
-    if (!spellInfo->CanBeRedirectedBySpellMagnet())
-        return victim;
-
-    Unit::AuraEffectList const& magnetAuras = victim->GetAuraEffectsByType(SPELL_AURA_SPELL_MAGNET);
-    for (Unit::AuraEffectList::const_iterator itr = magnetAuras.begin(); itr != magnetAuras.end(); ++itr)
-    {
-        if (Unit* magnet = (*itr)->GetBase()->GetUnitOwner())
-            if (spellInfo->CheckExplicitTarget(this, magnet) == SPELL_CAST_OK
-                    //&& spellInfo->CheckTarget(this, magnet, false) == SPELL_CAST_OK
-                    && _IsValidAttackTarget(magnet, spellInfo)
-                    /*&& IsWithinLOSInMap(magnet)*/)
-            {
-                // Xinef: We should choose minimum between flight time and queue time as in reflect, however we dont know flight time at this point, use arbitrary small number
-                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), *itr), magnet->m_Events.CalculateQueueTime(100));
-
-                if (magnet->IsTotem())
-                {
-                    uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
-                    if (spellInfo->Speed > 0.0f)
-                    {
-                        float dist = GetDistance(magnet->GetPositionX(), magnet->GetPositionY(), magnet->GetPositionZ());
-                        if (dist < 5.0f)
-                            dist = 5.0f;
-                        queueTime = magnet->m_Events.CalculateTime((uint64)std::floor(dist / spellInfo->Speed * 1000.0f));
-                    }
-
-                    magnet->m_Events.AddEvent(new KillMagnetEvent(*magnet), queueTime);
-                }
-
-                return magnet;
-            }
-    }
-    return victim;
 }
 
 Unit* Unit::GetMeleeHitRedirectTarget(Unit* victim, SpellInfo const* spellInfo)
@@ -12471,9 +12501,7 @@ void createProcFlags(SpellInfo const* spellInfo, WeaponAttackType attackType, bo
                 }
                 break;
             default:
-                if (spellInfo->EquippedItemClass == ITEM_CLASS_WEAPON &&
-                        spellInfo->EquippedItemSubClassMask & (1 << ITEM_SUBCLASS_WEAPON_WAND)
-                        && spellInfo->HasAttribute(SPELL_ATTR2_AUTO_REPEAT)) // Wands auto attack
+                if (spellInfo->IsWandAutoAttack())
                 {
                     procAttacker = PROC_FLAG_DONE_RANGED_AUTO_ATTACK;
                     procVictim   = PROC_FLAG_TAKEN_RANGED_AUTO_ATTACK;
@@ -13931,7 +13959,8 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
             // must be after setDeathState which resets dynamic flags
             if (!creature->loot.isLooted())
             {
-                creature->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+                if (!creature->IsKilledUnderPossessedAI())
+                    creature->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
             }
             else
             {

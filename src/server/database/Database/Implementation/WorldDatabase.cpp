@@ -114,6 +114,11 @@ void WorldDatabaseConnection::DoPrepareStatements()
     PrepareStatement(WORLD_SEL_REQ_XP, "SELECT Experience FROM player_xp_for_level WHERE Level = ?", CONNECTION_SYNCH);
     PrepareStatement(WORLD_UPD_VERSION, "UPDATE version SET core_version = ?, core_revision = ?", CONNECTION_ASYNC);
     PrepareStatement(WORLD_DEL_SPAWNGROUP_MEMBER, "DELETE FROM spawn_group WHERE spawnType = ? AND spawnId = ?", CONNECTION_ASYNC);
+    PrepareStatement(WORLD_UPD_BATTLEGROUND_TEMPLATE_MIN_PLAYERS, "UPDATE battleground_template SET MinPlayersPerTeam = ? WHERE ID = ?", CONNECTION_SYNCH);
+    PrepareStatement(WORLD_UPD_BATTLEGROUND_TEMPLATE_MAX_PLAYERS, "UPDATE battleground_template SET MaxPlayersPerTeam = ? WHERE ID = ?", CONNECTION_SYNCH);
+    PrepareStatement(WORLD_UPD_BATTLEGROUND_TEMPLATE_MIN_LEVEL, "UPDATE battleground_template SET MinLvl = ? WHERE ID = ?", CONNECTION_SYNCH);
+    PrepareStatement(WORLD_UPD_BATTLEGROUND_TEMPLATE_MAX_LEVEL, "UPDATE battleground_template SET MaxLvl = ? WHERE ID = ?", CONNECTION_SYNCH);
+    PrepareStatement(WORLD_UPD_BATTLEGROUND_TEMPLATE_WEIGHT, "UPDATE battleground_template SET Weight = ? WHERE ID = ?", CONNECTION_SYNCH);
 }
 
 WorldDatabaseConnection::WorldDatabaseConnection(MySQLConnectionInfo& connInfo) : MySQLConnection(connInfo)

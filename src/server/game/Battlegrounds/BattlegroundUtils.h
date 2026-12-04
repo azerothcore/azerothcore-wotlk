@@ -2,6 +2,7 @@
 #define BATTLEGROUNDUTILS_H
 
 #include "Battleground.h"
+#include "Duration.h"
 #include <vector>
 
 struct BattlegroundTemplate;
@@ -22,5 +23,23 @@ uint32 GetRandomBGMinPlayersPerTeam(BattlegroundTemplate const* bgTemplate, PvPD
 // or when none of them fits with a non-zero weight, so a match always gets a map.
 std::vector<BattlegroundTemplate const*> FilterRandomBGCandidates(std::vector<BattlegroundTemplate const*> const& candidates,
     PvPDifficultyEntry const* bracketEntry, uint32 playersPerTeam, uint32 maxPlayersPerTeam);
+
+enum RandomBGCheckMapMinPlayersMode : uint32
+{
+    RANDOM_BG_CHECK_MAP_MIN_PLAYERS_OFF         = 0,
+    RANDOM_BG_CHECK_MAP_MIN_PLAYERS_MATCH_SIZE  = 1,
+    RANDOM_BG_CHECK_MAP_MIN_PLAYERS_DEMAND      = 2
+};
+
+// Smaller of the two teams' peak player counts in the most recently finished Random BG of a bracket.
+struct RandomBGDemand
+{
+    uint32 PeakPlayersPerTeam = 0;
+    Seconds RecordedAt = 0s;
+};
+
+// Team size to filter Random BG maps with: the larger of the matched team size and a recent demand
+// recorded within demandWindow.
+uint32 GetRandomBGDemandPlayersPerTeam(uint32 matchedPlayersPerTeam, RandomBGDemand const& demand, Seconds now, Seconds demandWindow);
 
 #endif  // BATTLEGROUNDUTILS_H

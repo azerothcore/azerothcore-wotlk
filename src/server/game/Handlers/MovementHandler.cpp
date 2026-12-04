@@ -528,17 +528,30 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
     }
 }
 
+bool WorldSession::VerifyMovementPosition(MovementInfo const& movementInfo, Player* plrMover) const
+{
+    bool valid = movementInfo.pos.IsPositionValid();
+    if (valid && movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
+    {
+        // pos is the world position and transport.pos the offset on the transport (the seat offset on a vehicle): a
+        // sanity bound keeps their sum on the map
+        Position const& offset = movementInfo.transport.pos;
+        valid = Acore::IsValidMapCoord(movementInfo.pos.GetPositionX() + offset.GetPositionX(),
+            movementInfo.pos.GetPositionY() + offset.GetPositionY(),
+            movementInfo.pos.GetPositionZ() + offset.GetPositionZ(),
+            movementInfo.pos.GetOrientation() + offset.GetOrientation());
+    }
+
+    if (!valid && plrMover)
+        sScriptMgr->AnticheatUpdateMovementInfo(plrMover, movementInfo);
+
+    return valid;
+}
+
 bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* plrMover, Unit* mover, Opcodes opcode) const
 {
-    if (!movementInfo.pos.IsPositionValid())
-    {
-        if (plrMover)
-        {
-            sScriptMgr->AnticheatUpdateMovementInfo(plrMover, movementInfo);
-        }
-
+    if (!VerifyMovementPosition(movementInfo, plrMover))
         return false;
-    }
 
     if (!mover->movespline->Finalized())
     {
@@ -588,17 +601,6 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
                 sScriptMgr->AnticheatUpdateMovementInfo(plrMover, movementInfo);
                 //LOG_INFO("anticheat", "MovementHandler:: 2 We were teleported, skip packets that were broadcast before teleport");
             }
-            return false;
-        }
-
-        if (!Acore::IsValidMapCoord(movementInfo.pos.GetPositionX() + movementInfo.transport.pos.GetPositionX(), movementInfo.pos.GetPositionY() + movementInfo.transport.pos.GetPositionY(),
-            movementInfo.pos.GetPositionZ() + movementInfo.transport.pos.GetPositionZ(), movementInfo.pos.GetOrientation() + movementInfo.transport.pos.GetOrientation()))
-        {
-            if (plrMover)
-            {
-                sScriptMgr->AnticheatUpdateMovementInfo(plrMover, movementInfo);
-            }
-
             return false;
         }
     }

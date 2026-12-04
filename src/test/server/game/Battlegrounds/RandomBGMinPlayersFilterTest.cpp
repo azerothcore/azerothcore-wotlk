@@ -159,3 +159,41 @@ TEST_F(RandomBGMinPlayersFilterTest, PerMapLowLevelsOverrideIgnored)
     std::vector<BattlegroundTemplate const*> expected = { &WarsongGulch, &ArathiBasin };
     EXPECT_EQ(FilterRandomBGCandidates(AllCandidates(), &bracket, 4, RandomBGMaxPlayersPerTeam), expected);
 }
+
+TEST_F(RandomBGMinPlayersFilterTest, RecentDemandRaisesMatchedTeamSize)
+{
+    PvPDifficultyEntry bracket = MakeBracket(71, 80);
+    RandomBGDemand demand{ 9, 1000s };
+
+    uint32 playersPerTeam = GetRandomBGDemandPlayersPerTeam(4, demand, 1500s, 1800s);
+    EXPECT_EQ(playersPerTeam, 9u);
+
+    std::vector<BattlegroundTemplate const*> expected = { &WarsongGulch, &ArathiBasin, &StrandOfTheAncients };
+    EXPECT_EQ(FilterRandomBGCandidates(AllCandidates(), &bracket, playersPerTeam, RandomBGMaxPlayersPerTeam), expected);
+}
+
+TEST_F(RandomBGMinPlayersFilterTest, RecentDemandNeverLowersMatchedTeamSize)
+{
+    RandomBGDemand demand{ 4, 1000s };
+
+    EXPECT_EQ(GetRandomBGDemandPlayersPerTeam(6, demand, 1500s, 1800s), 6u);
+    EXPECT_EQ(GetRandomBGDemandPlayersPerTeam(6, RandomBGDemand{}, 1500s, 1800s), 6u);
+}
+
+TEST_F(RandomBGMinPlayersFilterTest, ExpiredDemandIsIgnored)
+{
+    RandomBGDemand demand{ 9, 1000s };
+
+    EXPECT_EQ(GetRandomBGDemandPlayersPerTeam(4, demand, 2800s, 1800s), 9u);
+    EXPECT_EQ(GetRandomBGDemandPlayersPerTeam(4, demand, 2801s, 1800s), 4u);
+}
+
+// A recent full match lets the next one start in any map, as a full match would.
+TEST_F(RandomBGMinPlayersFilterTest, FullRecentDemandKeepsEveryMap)
+{
+    PvPDifficultyEntry bracket = MakeBracket(71, 80);
+    RandomBGDemand demand{ 10, 1000s };
+
+    uint32 playersPerTeam = GetRandomBGDemandPlayersPerTeam(4, demand, 1500s, 1800s);
+    EXPECT_EQ(FilterRandomBGCandidates(AllCandidates(), &bracket, playersPerTeam, RandomBGMaxPlayersPerTeam), AllCandidates());
+}
