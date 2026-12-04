@@ -1012,6 +1012,7 @@ bool Pet::CreateBaseAtCreature(Creature* creature)
     }
 
     SetDisplayId(creature->GetDisplayId());
+    SetNativeDisplayId(creature->GetNativeDisplayId());
 
     UpdatePositionData();
 
