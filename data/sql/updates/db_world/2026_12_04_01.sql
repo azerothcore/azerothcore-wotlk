@@ -1,3 +1,4 @@
+-- DB update 2026_12_04_00 -> 2026_12_04_01
 -- The idle spirit must stay invisible until the escort morphs it
 UPDATE `creature_template_model` SET `Probability` = 0 WHERE `CreatureID` = 22916 AND `Idx` = 0;
 
