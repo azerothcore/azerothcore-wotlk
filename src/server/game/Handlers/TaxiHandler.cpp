@@ -273,8 +273,9 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
 
     SynchronizeMovement(movementInfo);
 
-    // HandleMoveRootAck relays nothing while the transport change is pending, so send the root state here. A player's
-    // movement flags never carry MOVEMENTFLAG_ROOT: read the unit state, as SetControlled does before it unroots.
+    // HandleMoveRootAck relays nothing while the transport change is pending, so send the root state here. The
+    // movement flags of a player its own client moves never carry MOVEMENTFLAG_ROOT: read the unit state, as SetRooted
+    // does before it unroots.
     bool rooted = mover->IsImmobilizedState();
     if (rooted) // a rooted unit doesn't move: no moving flags with the root, as in Unit::SendMoveRoot
         movementInfo.RemoveMovementFlag(MOVEMENTFLAG_MASK_MOVING | MOVEMENTFLAG_MASK_MOVING_FLY);

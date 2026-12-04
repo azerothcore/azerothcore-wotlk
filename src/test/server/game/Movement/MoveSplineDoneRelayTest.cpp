@@ -246,7 +246,7 @@ TEST_F(MoveSplineDoneRelayTest, InvalidPositionRelaysNothing)
     EXPECT_TRUE(MoveRootRelayCapture::Sent.empty());
 }
 
-// A passenger's position is its own plus the seat offset: an offset that puts it off the map is not relayed either
+// A seat offset that puts the passenger off the map is not relayed either
 TEST_F(MoveSplineDoneRelayTest, InvalidSeatOffsetRelaysNothing)
 {
     LaunchTransportChangeSpline();

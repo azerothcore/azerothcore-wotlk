@@ -533,7 +533,7 @@ bool WorldSession::VerifyMovementPosition(MovementInfo const& movementInfo, Play
     bool valid = movementInfo.pos.IsPositionValid();
     if (valid && movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
     {
-        // A passenger's position is its own plus its offset on the transport
+        // pos is the world position and transport.pos the seat offset: a sanity bound keeps their sum on the map
         Position const& offset = movementInfo.transport.pos;
         valid = Acore::IsValidMapCoord(movementInfo.pos.GetPositionX() + offset.GetPositionX(),
             movementInfo.pos.GetPositionY() + offset.GetPositionY(),
