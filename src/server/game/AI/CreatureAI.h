@@ -214,6 +214,8 @@ public:
 
     virtual void OwnerCommandedPet(CommandStates /*command*/, Unit* /*target*/) { }
 
+    virtual void OwnerChangedPetReactState(ReactStates /*state*/) { }
+
     // Default handler for owner combat interactions — makes controlled creatures auto-engage
     void OnOwnerCombatInteraction(Unit* target);
 

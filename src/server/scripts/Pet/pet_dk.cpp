@@ -52,6 +52,23 @@ enum DeathKnightSpells
     SPELL_GARGOYLE_STRIKE           = 51963,
 };
 
+static void FollowOwner(Creature* creature)
+{
+    creature->AttackStop();
+    if (Unit* owner = creature->GetOwner())
+        creature->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, creature->GetFollowAngle());
+}
+
+static void HoldPosition(Creature* creature)
+{
+    if (creature->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) != NULL_MOTION_TYPE)
+        return;
+
+    creature->StopMovingOnCurrentPos();
+    creature->GetMotionMaster()->Clear(false);
+    creature->GetMotionMaster()->MoveIdle();
+}
+
 struct npc_pet_dk_ebon_gargoyle : ScriptedAI
 {
     npc_pet_dk_ebon_gargoyle(Creature* creature) : ScriptedAI(creature)
@@ -59,7 +76,7 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
         _despawnTimer = 36000; // 30 secs + 4 fly out + 2 initial attack timer
         _despawning = false;
         _initialSelection = true;
-        _followCommand = false;
+        _command = COMMAND_ATTACK;
         _targetGUID.Clear();
     }
 
@@ -83,6 +100,9 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
             return;
 
         me->ClearUnitState(UNIT_STATE_EVADE);
+
+        if (_command == COMMAND_STAY)
+            return;
 
         if (Unit* owner = me->GetOwner())
         {
@@ -131,7 +151,9 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
             {
                 me->CombatStop(true);
                 me->GetMotionMaster()->Clear(false);
-                me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, 0.0f);
+                if (_command != COMMAND_STAY)
+                    me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, 0.0f);
+
                 RemoveTargetAura();
             }
         }
@@ -139,13 +161,16 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
 
     void AttackStart(Unit* who) override
     {
-        if (_followCommand)
+        if (_command == COMMAND_FOLLOW)
             return;
 
         RemoveTargetAura();
         _targetGUID = who->GetGUID();
         me->AddAura(SPELL_DK_SUMMON_GARGOYLE_1, who);
-        ScriptedAI::AttackStartCaster(who, 40);
+        if (_command == COMMAND_STAY)
+            me->Attack(who, false);
+        else
+            ScriptedAI::AttackStartCaster(who, 40);
     }
 
     void OwnerCommandedPet(CommandStates command, Unit* target) override
@@ -153,19 +178,23 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
         if (_despawning)
             return;
 
-        if (command == COMMAND_FOLLOW)
+        if (command == COMMAND_STAY)
         {
-            _followCommand = true;
+            _command = COMMAND_STAY;
+            HoldPosition(me);
+        }
+        else if (command == COMMAND_FOLLOW)
+        {
+            _command = COMMAND_FOLLOW;
             RemoveTargetAura();
             me->InterruptNonMeleeSpells(false);
-            me->AttackStop();
-            if (Unit* owner = me->GetOwner())
-                me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, me->GetFollowAngle());
+            FollowOwner(me);
         }
-        else if (command == COMMAND_ATTACK && target && target != me->GetVictim())
+        else if (command == COMMAND_ATTACK && target && me->IsValidAttackTarget(target))
         {
-            _followCommand = false;
-            SetGazeOn(target);
+            _command = COMMAND_ATTACK;
+            if (target != me->GetVictim())
+                SetGazeOn(target);
         }
     }
 
@@ -232,7 +261,7 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
         if (_despawnTimer > 4000)
         {
             _despawnTimer -= diff;
-            if (_followCommand)
+            if (_command == COMMAND_FOLLOW)
                 return;
 
             _decisionTimer -= diff;
@@ -267,11 +296,14 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
                 {
                     if (me->HasSilenceAura() || me->GetSpellHistory()->IsSchoolLocked(SPELL_SCHOOL_MASK_NATURE))
                     {
-                        me->GetMotionMaster()->MoveChase(me->GetVictim());
+                        if (_command != COMMAND_STAY)
+                            me->GetMotionMaster()->MoveChase(me->GetVictim());
                     }
                     else
                     {
-                        me->GetMotionMaster()->MoveChase(me->GetVictim(), 40);
+                        if (_command != COMMAND_STAY)
+                            me->GetMotionMaster()->MoveChase(me->GetVictim(), 40);
+
                         DoCastVictim(SPELL_GARGOYLE_STRIKE);
                     }
                 }
@@ -297,7 +329,7 @@ private:
     int32 _decisionTimer;
     bool _despawning;
     bool _initialSelection;
-    bool _followCommand;
+    CommandStates _command;
 };
 
 struct npc_pet_dk_ghoul : public CombatAI
@@ -379,10 +411,26 @@ struct npc_pet_dk_army_of_the_dead : public AggressorAI
 
     void AttackStart(Unit* who) override
     {
-        if (_followCommand)
+        if (_command == COMMAND_FOLLOW)
             return;
 
+        if (_command == COMMAND_STAY)
+        {
+            if (me->IsWithinMeleeRange(who))
+                me->Attack(who, true);
+
+            return;
+        }
+
         AggressorAI::AttackStart(who);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        AggressorAI::EnterEvadeMode(why);
+
+        if (_command == COMMAND_STAY)
+            HoldPosition(me);
     }
 
     // Owner started attacking a target — engage immediately.
@@ -407,24 +455,49 @@ struct npc_pet_dk_army_of_the_dead : public AggressorAI
 
     void OwnerCommandedPet(CommandStates command, Unit* target) override
     {
-        if (command == COMMAND_FOLLOW)
+        if (command == COMMAND_STAY)
         {
-            _followCommand = true;
-            me->AttackStop();
-            if (Unit* owner = me->GetOwner())
-                me->GetMotionMaster()->MoveFollow(owner, PET_FOLLOW_DIST, me->GetFollowAngle());
+            _command = COMMAND_STAY;
+            HoldPosition(me);
+        }
+        else if (command == COMMAND_FOLLOW)
+        {
+            _command = COMMAND_FOLLOW;
+            FollowOwner(me);
         }
         else if (command == COMMAND_ATTACK && target && me->IsValidAttackTarget(target))
         {
-            _followCommand = false;
+            if (_command == COMMAND_ATTACK && target == me->GetVictim())
+                return;
+
+            _command = COMMAND_ATTACK;
+            me->AttackStop();
             AttackStart(target);
         }
     }
 
+    void OwnerChangedPetReactState(ReactStates state) override
+    {
+        me->SetReactState(state);
+        if (state == REACT_PASSIVE)
+            me->AttackStop();
+    }
+
     void UpdateAI(uint32 /*diff*/) override
     {
-        if (_followCommand)
+        if (_command == COMMAND_FOLLOW)
             return;
+
+        if (me->HasReactState(REACT_PASSIVE))
+        {
+            Unit* victim = me->GetVictim();
+            if (victim && me->IsValidAttackTarget(victim))
+                DoMeleeAttackIfReady();
+            else if (_command != COMMAND_STAY && !me->HasUnitState(UNIT_STATE_FOLLOW))
+                FollowOwner(me);
+
+            return;
+        }
 
         if (!UpdateVictim())
         {
@@ -445,7 +518,7 @@ struct npc_pet_dk_army_of_the_dead : public AggressorAI
     }
 
 private:
-    bool _followCommand = false;
+    CommandStates _command = COMMAND_ATTACK;
 };
 
 struct npc_pet_dk_dancing_rune_weapon : public NullCreatureAI
