@@ -107,8 +107,7 @@ uint32 GetItemEnchantMod(int32 entry)
     }
 
     //we could get here only if sum of all enchantment chances is lower than 100%
-    // Reroll over what the group adds up to. Dividing an int by an int landed the roll on
-    // whole percents only, which gave rows of equal chance unequal odds.
+    // Reroll over what the group adds up to.
     dRoll = rand_chance() * fCount / 100.0;
     fCount = 0;
 
