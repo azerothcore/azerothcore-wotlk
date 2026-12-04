@@ -3167,7 +3167,7 @@ void AuraEffect::HandleAuraModDisarm(AuraApplication const* aurApp, uint8 mode, 
     if (apply)
         target->SetFlag(field, flag);
 
-    // every creature: a weapon removed mid-disarm must still lose the halving
+    // unarmed creatures too: one that loses its weapon mid-disarm would keep half damage
     if (target->IsCreature())
         target->UpdateDamagePhysical(attType);
 }
