@@ -2129,7 +2129,7 @@ bool SmartAIMgr::IsTextValid(SmartScriptHolder const& e, uint32 id)
 
     uint32 entry = 0;
 
-    // TEXT_OVER too: the speaker comes from the target; textOver.creatureEntry is only who finished talking
+    // textOver.creatureEntry is who finished talking, not the speaker: validate like any other event
     switch (e.GetTargetType())
     {
         case SMART_TARGET_CREATURE_DISTANCE:
