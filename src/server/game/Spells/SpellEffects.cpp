@@ -2822,8 +2822,9 @@ void Spell::EffectDispel(SpellEffIndex effIndex)
     for (DispelChargesList::iterator itr = success_list.begin(); itr != success_list.end(); ++itr)
     {
         // Send dispelled spell info
+        AuraApplication const* aurApp = itr->first->GetApplicationOfTarget(unitTarget->GetGUID());
         dataSuccess << uint32(itr->first->GetId());              // Spell Id
-        dataSuccess << uint8(0);                        // 0 - dispelled !=0 cleansed
+        dataSuccess << uint8(aurApp && !aurApp->IsPositive());   // 0 - buff dispelled, 1 - debuff cleansed
         unitTarget->RemoveAurasDueToSpellByDispel(itr->first->GetId(), m_spellInfo->Id, itr->first->GetCasterGUID(), unitCaster, itr->second);
     }
     unitCaster->SendMessageToSet(&dataSuccess, true);
