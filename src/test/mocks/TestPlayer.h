@@ -43,6 +43,8 @@ public:
     {
         Object::_Create(guidLow, uint32(0), HighGuid::Player);
     }
+
+    void SetSocialForTest(PlayerSocial* social) { m_social = social; }
 };
 
 #endif //AZEROTHCORE_TEST_PLAYER_H
