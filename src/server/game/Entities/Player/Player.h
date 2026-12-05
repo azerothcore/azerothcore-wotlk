@@ -3053,6 +3053,9 @@ private:
     uint32 _pendingFlightChangeCounter;
     Optional<bool> _pendingCanFlyResync = { };
     uint32 _mapChangeOrderCounter;
+
+    // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
+    int32 _suppressZoneChannelChangesTimer;
 };
 
 void AddItemsSetItem(Player* player, Item* item);

@@ -425,6 +425,18 @@ void Player::Update(uint32 p_time)
         m_delayed_unit_relocation_timer = 0;
         RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
     }
+
+    // On a flight path, local channels only change once the player has stayed in the same zone for 3 seconds
+    if (_suppressZoneChannelChangesTimer > 0)
+    {
+        _suppressZoneChannelChangesTimer -= p_time;
+        if (_suppressZoneChannelChangesTimer <= 0)
+        {
+            _suppressZoneChannelChangesTimer = 0;
+            UpdateLocalChannels(GetZoneId());
+        }
+    }
+
     sScriptMgr->OnPlayerAfterUpdate(this, p_time);
 }
 
@@ -1374,7 +1386,10 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
 
     // recent client version not send leave/join channel packets for built-in
     // local channels
-    UpdateLocalChannels(newZone);
+    if (IsInFlight())
+        _suppressZoneChannelChangesTimer = 3 * IN_MILLISECONDS;
+    else
+        UpdateLocalChannels(newZone);
 
     UpdateZoneDependentAuras(newZone);
 }
