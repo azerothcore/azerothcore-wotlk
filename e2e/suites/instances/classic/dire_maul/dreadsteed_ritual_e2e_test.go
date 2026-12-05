@@ -68,8 +68,6 @@ func TestAC_9880_DreadsteedRitualStarts(t *testing.T) {
 		Level:  60,
 	})
 	bot.TeleportPad(t, e2eharness.PackagePad(t))
-	// GM mode keeps Immolthar off the bot on arrival; CombatReady drops it once he is dead.
-	bot.GM(t, ".gm on")
 	jarBag, jarSlot := bot.AddItemWait(t, itemJeeveesJar, 1)
 	glyphBag, glyphSlot := bot.AddItemWait(t, itemXorothianGlyphs, 1)
 	// The item guids are read from the character DB, which a logout always writes.
@@ -77,6 +75,7 @@ func TestAC_9880_DreadsteedRitualStarts(t *testing.T) {
 	jar := ritualItem{guid: itemGUID(t, bot, itemJeeveesJar), bag: jarBag, slot: jarSlot}
 	glyphs := ritualItem{guid: itemGUID(t, bot, itemXorothianGlyphs), bag: glyphBag, slot: glyphSlot}
 
+	// NewSolo leaves the bot in GM mode, which keeps Immolthar off it on arrival; CombatReady drops it once he is dead.
 	bot.Teleport(t, circleCenter[0], circleCenter[1]-6, circleCenter[2], direMaulMap)
 	immolthar := bot.WaitUnit(t, npcImmolthar, 20*time.Second)
 	bot.DamageKill(t, []uint64{immolthar}, 10_000_000, 10*time.Second)
