@@ -4,7 +4,8 @@ INSERT INTO `gossip_menu` (`MenuID`, `TextID`) VALUES
 (10318, 14324);
 
 -- Argent Squire, Argent Gruntling: remove UNIT_NPC_FLAG_VENDOR
-UPDATE `creature_template` SET `npcflag` = `npcflag` & ~128 WHERE `entry` IN (33238, 33239);
+UPDATE `creature_template` SET `npcflag` = `npcflag` & ~128, `VerifiedBuild` = 50664 WHERE `entry` = 33238;
+UPDATE `creature_template` SET `npcflag` = `npcflag` & ~128, `VerifiedBuild` = 52237 WHERE `entry` = 33239;
 
 DELETE FROM `spell_script_names` WHERE `spell_id` IN (62727, 62728, 63438, 63439, 63440, 63441, 63442, 63443, 63444, 63445, 63446, 63448, 63449, 63450, 63451, 63452, 63453, 63454, 63455, 63456, 64880);
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
