@@ -1327,6 +1327,10 @@ public:
         if (itr == _questLocaleStore.end()) return nullptr;
         return &itr->second;
     }
+
+    // For unit testing - allows populating quest locales without database
+    void AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title);
+    void RemoveQuestLocaleForTest(uint32 entry);
     [[nodiscard]] GossipMenuItemsLocale const* GetGossipMenuItemsLocale(uint32 entry) const
     {
         GossipMenuItemsLocaleContainer::const_iterator itr = _gossipMenuItemsLocaleStore.find(entry);
