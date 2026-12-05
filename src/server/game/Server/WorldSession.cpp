@@ -294,7 +294,7 @@ void WorldSession::SendAreaTriggerMessage(std::string_view str)
         uint32 length = line.size() + 1;
         WorldPacket data(SMSG_AREA_TRIGGER_MESSAGE, 4 + length);
         data << length;
-        data << line.data();
+        data << line;
         SendPacket(&data);
     }
 }
