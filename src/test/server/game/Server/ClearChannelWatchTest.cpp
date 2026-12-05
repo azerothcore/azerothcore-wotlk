@@ -90,7 +90,7 @@ TEST_F(ClearChannelWatchTest, EmptyBodyClearsTheWatch)
 
     channel.JoinChannel(Other, "");
     channel.LeaveChannel(Other, true);
-    ASSERT_EQ(UserListCapture::Sent, (std::vector<uint16>{ SMSG_USERLIST_ADD, SMSG_USERLIST_REMOVE }));
+    EXPECT_EQ(UserListCapture::Sent, (std::vector<uint16>{ SMSG_USERLIST_ADD, SMSG_USERLIST_REMOVE }));
     UserListCapture::Sent.clear();
 
     WorldPacket clear(CMSG_CLEAR_CHANNEL_WATCH, 0);
