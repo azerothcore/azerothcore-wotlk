@@ -1269,7 +1269,7 @@ struct boss_headless_horseman : public ScriptedAI
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 30.f, true, false))
                     {
                         me->CastSpell(target, SPELL_HORSEMAN_CONFLAGRATION, false);
-                        target->CastSpell(target, SPELL_HORSEMAN_CONFLAGRATION_SOUND, true);
+                        DoCastSelf(SPELL_HORSEMAN_CONFLAGRATION_SOUND, true);
                         Talk(TALK_CONFLAGRATION);
                     }
 
