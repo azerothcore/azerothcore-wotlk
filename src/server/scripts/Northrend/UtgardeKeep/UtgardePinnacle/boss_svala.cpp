@@ -91,6 +91,8 @@ const Position RitualChannelerLoc[3] =
     {291.39f, -350.89f, 90.54f, 0.0f}
 };
 
+const Position AscendPos = {296.614f, -346.2484f, 95.62769f, 0.0f};
+
 /*######
 ## Boss Svala
 ######*/
@@ -147,7 +149,7 @@ public:
                 me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                 me->SetImmuneToAll(false);
                 me->SetHover(true);
-                me->SetDisableGravity(true);
+                me->SetDisableGravity(false);
             }
         }
 
@@ -203,6 +205,15 @@ public:
             Talk(SAY_DEATH);
             if (instance)
                 instance->SetData(DATA_SVALA_SORROWGRAVE, DONE);
+
+            me->SetAnimTier(AnimTier::Ground);
+
+            // the core leaves a rooted corpse in the air, so land hers
+            if (me->HasUnitState(UNIT_STATE_ROOT))
+            {
+                me->SetControlled(false, UNIT_STATE_ROOT);
+                me->GetMotionMaster()->MoveFall(0, true);
+            }
         }
 
         void KilledUnit(Unit* victim) override
@@ -239,25 +250,15 @@ public:
                     break;
                 case EVENT_SVALA_TALK3:
                     me->SetDisableGravity(true);
-                    me->SetFloatValue(UNIT_FIELD_HOVERHEIGHT, 6.0f);
-                    me->SetHover(true);
-                    me->AddUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
-                    events2.ScheduleEvent(30, 1s);
+                    me->GetMotionMaster()->MoveTakeoff(0, AscendPos, me->GetSpeed(MOVE_WALK));
                     events2.ScheduleEvent(EVENT_SVALA_TALK4, 9s);
                     break;
-                case 30:
-                    {
-                        WorldPacket data(SMSG_SPLINE_MOVE_SET_HOVER, 9);
-                        data << me->GetPackGUID();
-                        me->SendMessageToSet(&data, false);
-                        break;
-                    }
                 case EVENT_SVALA_TALK4:
                     {
                         me->CastSpell(me, SPELL_SVALA_TRANSFORMING1, true);
                         me->UpdateEntry(NPC_SVALA_SORROWGRAVE);
+                        me->SetDisableGravity(true);
                         me->SetCorpseDelay(sWorld->getIntConfig(CONFIG_CORPSE_DECAY_ELITE));
-                        me->SetFloatValue(UNIT_FIELD_HOVERHEIGHT, 6.0f);
                         me->SetImmuneToAll(true);
                         if (Creature* Arthas = ObjectAccessor::GetCreature(*me, ArthasGUID))
                             Arthas->InterruptNonMeleeSpells(false);
@@ -290,11 +291,11 @@ public:
                     break;
                 case EVENT_SVALA_TALK8:
                     me->SetDisableGravity(false);
+                    me->SetHover(true);
                     me->GetMotionMaster()->MoveFall(0, true);
                     events2.ScheduleEvent(EVENT_SVALA_TALK9, 2s);
                     break;
                 case EVENT_SVALA_TALK9:
-                    me->SetFloatValue(UNIT_FIELD_HOVERHEIGHT, 3.0f);
                     me->SetImmuneToAll(false);
                     me->LoadEquipment(1, true);
                     me->setActive(false);
@@ -380,7 +381,7 @@ public:
                     me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                     me->SetControlled(false, UNIT_STATE_ROOT);
                     me->SetDisableGravity(false);
-                    me->SetFloatValue(UNIT_FIELD_HOVERHEIGHT, 3.0f);
+                    me->GetMotionMaster()->MoveFall(0, true);
 
                     AttackStart(me->GetVictim());
                     me->GetMotionMaster()->MoveChase(me->GetVictim());
