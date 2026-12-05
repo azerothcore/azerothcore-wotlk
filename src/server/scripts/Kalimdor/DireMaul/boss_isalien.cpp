@@ -52,14 +52,7 @@ struct boss_isalien : public BossAI
     void Reset() override
     {
         _Reset();
-        _scheduler.CancelAll();
-        summons.DespawnAll();
         _phase = PHASE_NONE;
-
-        _scheduler.SetValidator([this]
-            {
-                return !me->HasUnitState(UNIT_STATE_CASTING);
-            });
     }
 
     void DamageTaken(Unit* /*attacker*/, uint32& /*damage*/, DamageEffectType /*type*/, SpellSchoolMask /*school*/) override
@@ -67,7 +60,7 @@ struct boss_isalien : public BossAI
         if (_phase != PHASE_REGROWTH && me->HealthBelowPct(80.f))
         {
             _phase = PHASE_REGROWTH;
-            _scheduler.Schedule(25s, 30s, [this](TaskContext context)
+            scheduler.Schedule(25s, 30s, [this](TaskContext context)
                 {
                     Position randomPos = me->GetRandomPoint(me->GetPosition(), 15.f);
                     me->GetMotionMaster()->MovePoint(POINT_RANDOM, randomPos);
@@ -82,6 +75,7 @@ struct boss_isalien : public BossAI
         }
     }
 
+    // Skips BossAI's zone-in so Empyreans keep proximity aggro
     void JustSummoned(Creature* summon) override
     {
         summons.Summon(summon);
@@ -90,7 +84,7 @@ struct boss_isalien : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         _JustEngagedWith(who);
-        _scheduler.Schedule(4s, 5s, [this](TaskContext context)
+        scheduler.Schedule(4s, 5s, [this](TaskContext context)
             {
                 DoCastRandomTarget(SPELL_NET);
                 context.Repeat(12s, 15s);
@@ -111,27 +105,13 @@ struct boss_isalien : public BossAI
             });
     }
 
-    void UpdateAI(uint32 diff) override
-    {
-        if (!UpdateVictim())
-        {
-            return;
-        }
-
-        _scheduler.Update(diff, [this]
-            {
-                DoMeleeAttackIfReady();
-            });
-    }
-
     void JustDied(Unit* /*killer*/) override
     {
         _JustDied();
         Talk(SAY_DEATH);
     }
 
-protected:
-    TaskScheduler _scheduler;
+private:
     uint8 _phase;
 };
 
