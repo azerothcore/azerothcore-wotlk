@@ -56,27 +56,28 @@ protected:
         GoInfo.entry = 3737;
         GoInfo.type = GAMEOBJECT_TYPE_GOOBER;
         std::fill(std::begin(GoInfo.raw.data), std::end(GoInfo.raw.data), 0u);
-        GoInfo.goober.customAnim = 1;
     }
 
     GameObjectTemplate GoInfo{};
 };
 }
 
-// The client plays GO_ANIM_STATE_CUSTOM0 + index for an index below 4 and ignores anything else; retail sends 0
-// when a goober with customAnim is used, whatever the spawn's animprogress.
-TEST_F(GooberCustomAnimTest, UseSendsCustomAnimZero)
+// customAnim 1-4 names the model's Custom0-Custom3 animation; the client plays GO_ANIM_STATE_CUSTOM0 + index for an
+// index below 4 and ignores anything else. Retail sends 0 for customAnim 1, whatever the spawn's animprogress.
+TEST_F(GooberCustomAnimTest, UseSendsCustomAnimIndex)
 {
     TestCreature* user = CreateTestCreature(1, 1, TEST_FACTION_HOSTILE_TO_ALL);
 
-    for (uint8 animProgress : { 100, 255, 0 })
+    struct Case { uint32 customAnim; uint8 animProgress; uint32 expectedAnim; };
+    for (Case const& c : { Case{ 1, 100, 0 }, Case{ 1, 255, 0 }, Case{ 1, 0, 0 }, Case{ 2, 100, 1 }, Case{ 4, 100, 3 } })
     {
+        GoInfo.goober.customAnim = c.customAnim;
         TestGoober goober;
-        goober.Init(1, &GoInfo, animProgress);
+        goober.Init(1, &GoInfo, c.animProgress);
 
         goober.Use(user);
 
-        ASSERT_EQ(goober.Sent.size(), 1u) << "animprogress " << uint32(animProgress);
+        ASSERT_EQ(goober.Sent.size(), 1u) << "customAnim " << c.customAnim << " animprogress " << uint32(c.animProgress);
         WorldPacket& packet = goober.Sent[0];
         EXPECT_EQ(packet.GetOpcode(), SMSG_GAMEOBJECT_CUSTOM_ANIM);
         ASSERT_EQ(packet.size(), 12u);
@@ -85,6 +86,6 @@ TEST_F(GooberCustomAnimTest, UseSendsCustomAnimZero)
         uint32 anim = 0;
         packet >> guid >> anim;
         EXPECT_EQ(guid, goober.GetGUID());
-        EXPECT_EQ(anim, 0u) << "animprogress " << uint32(animProgress);
+        EXPECT_EQ(anim, c.expectedAnim) << "customAnim " << c.customAnim << " animprogress " << uint32(c.animProgress);
     }
 }

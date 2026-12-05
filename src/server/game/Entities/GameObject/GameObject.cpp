@@ -1833,9 +1833,9 @@ void GameObject::Use(Unit* user)
                 }
 
                 // this appear to be ok, however others exist in addition to this that should have custom (ex: 190510, 188692, 187389)
-                // customAnim is a flag: the client plays index 0 as the model's Custom0 animation
+                // customAnim 1-4 is the model's Custom0-Custom3 animation (0: none): send its index
                 if (info->goober.customAnim)
-                    SendCustomAnim(0);
+                    SendCustomAnim(info->goober.customAnim - 1);
 
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + info->GetAutoCloseTime();
 
