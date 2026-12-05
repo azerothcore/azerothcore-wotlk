@@ -2065,16 +2065,19 @@ class spell_dk_presence : public AuraScript
 class RaiseDeadCheck
 {
 public:
-    explicit RaiseDeadCheck(Player const* caster) : _caster(caster) { }
+    explicit RaiseDeadCheck(Player const* caster, Spell const* spell) : _caster(caster), _spell(spell) { }
 
     bool operator()(WorldObject* obj) const
     {
         if (Unit* target = obj->ToUnit())
         {
+            // The core runs CheckEffectTarget (line of sight) after this hook; a corpse it drops there would leave the
+            // spell with no target, so no ghoul would rise and nothing would end Raise Dead's cooldown hold.
             if (!target->IsAlive()
                     && _caster->isHonorOrXPTarget(target)
                     && target->GetCreatureType() == CREATURE_TYPE_HUMANOID
-                    && target->GetDisplayId() == target->GetNativeDisplayId())
+                    && target->GetDisplayId() == target->GetNativeDisplayId()
+                    && _spell->CheckEffectTarget(target, EFFECT_1))
                 return false;
         }
 
@@ -2083,6 +2086,7 @@ public:
 
 private:
     Player const* _caster;
+    Spell const* _spell;
 };
 
 // 46584 - Raise Dead
@@ -2141,7 +2145,7 @@ class spell_dk_raise_dead : public SpellScript
 
     void CheckTargets(std::list<WorldObject*>& targets)
     {
-        targets.remove_if(RaiseDeadCheck(GetCaster()->ToPlayer()));
+        targets.remove_if(RaiseDeadCheck(GetCaster()->ToPlayer(), GetSpell()));
 
         if (targets.empty())
         {
