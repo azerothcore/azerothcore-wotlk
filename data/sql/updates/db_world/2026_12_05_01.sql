@@ -1,3 +1,4 @@
+-- DB update 2026_12_05_00 -> 2026_12_05_01
 -- Dire Maul: Warlock Dreadsteed ritual (quest 7631)
 UPDATE `creature_template` SET `ScriptName` = 'npc_jeevee_dire_maul' WHERE `entry` = 14500;
 UPDATE `creature_template` SET `ScriptName` = 'npc_warlock_mount_ritual', `flags_extra` = `flags_extra` | 128 WHERE `entry` = 14501;
