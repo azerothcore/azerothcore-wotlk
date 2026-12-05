@@ -1,3 +1,4 @@
+-- DB update 2026_12_05_02 -> 2026_12_05_03
 --
 -- Master Poisoner - increase crit chance: raises crit taken from every attacker, exclusive with Heart of the Crusader and Totem of Wrath
 UPDATE `spell_dbc` SET `EffectAura_1` = 197 WHERE `ID` = 45176;
