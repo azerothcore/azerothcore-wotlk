@@ -15,9 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "TC9Sidecar.h"
 #include "WorldSocket.h"
 #include "AccountMgr.h"
+#include "AddonMgr.h"
 #include "Config.h"
 #include "CryptoHash.h"
 #include "CryptoRandom.h"
@@ -26,17 +26,18 @@
 #include "IPLocation.h"
 #include "Opcodes.h"
 #include "PacketLog.h"
+#include "RBAC.h"
 #include "Random.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
+#include "ServerPktHeader.h"
+#include "TC9Sidecar.h"
 #include "World.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
-#include "RBAC.h"
-#include "zlib.h"
+#include <list>
 #include <memory>
-
-#include "ServerPktHeader.h"
+#include <zlib.h>
 
 using boost::asio::ip::tcp;
 
@@ -690,7 +691,21 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
             DelayedCloseSocket();
             return;
         }
+    }
 
+    std::list<AddonInfo> addons;
+    if (!AddonMgr::ParseAddonsInfo(authSession->AddonInfo, addons))
+    {
+        SendAuthResponseError(AUTH_REJECT);
+        LOG_ERROR("network",
+            "WorldSocket::HandleAuthSession: Rejecting account {} ('{}') from {} due to invalid addon info.",
+            account.Id, authSession->Account, address);
+        DelayedCloseSocket();
+        return;
+    }
+
+    if (!sToCloud9Sidecar->ClusterModeEnabled())
+    {
         LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, address);
 
         // Update the last_ip in the database as it was successful for login
@@ -710,7 +725,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
     _worldSession = new WorldSession(account.Id, std::move(authSession->Account), account.Flags, shared_from_this(), account.Security,
         account.Expansion, account.MuteTime, account.Locale, account.Recruiter, account.IsRectuiter, account.Security ? true : false, account.TotalTime);
 
-    _worldSession->ReadAddonsInfo(authSession->AddonInfo);
+    _worldSession->ApplyAddonsInfo(std::move(addons));
 
     // Initialize Warden system only if it is enabled by config
     if (!sToCloud9Sidecar->ClusterModeEnabled() && wardenActive)
