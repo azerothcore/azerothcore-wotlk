@@ -1,3 +1,4 @@
+-- DB update 2026_12_04_01 -> 2026_12_05_00
 --
 DELETE FROM `disables` WHERE `sourceType` = 7 AND `entry` IN (178364, 178365, 178925, 178927, 178940, 178943, 178955, 179044, 179064, 179286, 179287, 179424, 179425, 179435, 179436, 179446, 180418, 184380, 184381, 184382, 191311, 195131, 195439);
 INSERT INTO `disables` (`sourceType`, `entry`, `flags`, `params_0`, `params_1`, `comment`) VALUES
