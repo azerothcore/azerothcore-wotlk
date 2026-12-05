@@ -121,6 +121,7 @@ public:
             } while (loot->NextRow());
         }
 
+        bool listed = false;
         do
         {
             Field* fields    = disposedItems->Fetch();
@@ -130,6 +131,11 @@ public:
             uint8 source     = fields[3].Get<uint8>();
             uint32 money     = fields[4].Get<uint32>();
 
+            // ItemRecovery::Restore refuses these rows
+            if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemId); proto && proto->IsTemporary())
+                continue;
+
+            listed = true;
             std::string itemName = GetItemName(handler, itemId);
 
             switch (source)
@@ -157,6 +163,12 @@ public:
                     break;
             }
         } while (disposedItems->NextRow());
+
+        if (!listed)
+        {
+            handler->SendErrorMessage(LANG_ITEM_RESTORE_LIST_EMPTY);
+            return false;
+        }
 
         return true;
     }

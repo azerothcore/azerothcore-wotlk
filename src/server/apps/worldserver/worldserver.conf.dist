@@ -2796,6 +2796,8 @@ Pet.RankMod.Health = 1
 #
 #    ItemDelete.Method
 #        Description: Item deletion behavior.
+#                     Items with a duration (item_template.duration > 0) are never saved: a restored
+#                     copy would come back with a fresh duration.
 #        Default:     0 - (Completely remove item from the database)
 #                     1 - (Save Item to database)
 
@@ -2804,7 +2806,8 @@ ItemDelete.Method = 0
 #
 #    ItemDelete.Vendor
 #        Description: Saving items into database when the player sells items to vendor.
-#                     Requires ItemDelete.Method = 1. ItemDelete.Quality and ItemDelete.ItemLevel also apply.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality, ItemDelete.ItemLevel and the duration
+#                     rule above also apply.
 #        Default:     0 (disabled)
 #                     1 (enabled)
 
@@ -2814,7 +2817,8 @@ ItemDelete.Vendor = 0
 #    ItemDelete.Disenchant
 #        Description: Saving items into database when the player disenchants them, along with
 #                     the materials looted from them.
-#                     Requires ItemDelete.Method = 1. ItemDelete.Quality and ItemDelete.ItemLevel also apply.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality, ItemDelete.ItemLevel and the duration
+#                     rule above also apply.
 #        Default:     0 (disabled)
 #                     1 (enabled)
 

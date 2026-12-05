@@ -5148,6 +5148,7 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
 
             bool stealCharge = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
             // Cast duration to unsigned to prevent permanent aura's such as Righteous Fury being permanently added to caster
+            // The stolen copy's max duration is this remaining time too, so its client timer starts full
             uint32 dur = std::min(2u * MINUTE * IN_MILLISECONDS, uint32(aura->GetDuration()));
 
             // Stolen copies are cast by the stealer, so this also finds its own cast of the spell. Only add a stack or
@@ -5170,16 +5171,15 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
 
                     oldAura->ModStackAmount(1);
 
-                    // The stack change recalculated amounts and max duration with the stealer as caster, keep the
-                    // original caster's ones like a newly stolen copy does
+                    // The stack change recalculated amounts with the stealer as caster, keep the original caster's ones
+                    // like a newly stolen copy does
                     bool const stacked = oldAura->GetStackAmount() > oldStackAmount;
                     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
                         if (AuraEffect* aurEff = oldAura->GetEffect(i))
                             aurEff->ChangeAmount(oldAmount[i] + (stacked ? damage[i] : 0));
-
-                    oldAura->SetMaxDuration(aura->GetMaxDuration());
                 }
 
+                oldAura->SetMaxDuration(int32(dur));
                 oldAura->SetDuration(int32(dur));
             }
             else
@@ -5205,10 +5205,9 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
                                 caster->GetSingleCastAuras().push_back(aura);
                             }
                         }
-                        // FIXME: using aura->GetMaxDuration() maybe not blizzlike but it fixes stealing of spells like Innervate
                         // Keep the original caster's amounts: recalculating them with the stealer as caster would apply
                         // the stealer's spell mods and bonuses (e.g. Magic Attunement on a stolen Dampen Magic)
-                        newAura->SetLoadedState(aura->GetMaxDuration(), int32(dur),
+                        newAura->SetLoadedState(int32(dur), int32(dur),
                             stealCharge ? 1 : aura->GetCharges(), 1, 0, &damage[0]);
 
                         // Reset periodic timers so stolen HoTs tick properly
