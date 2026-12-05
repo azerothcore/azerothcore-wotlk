@@ -64,8 +64,9 @@ namespace WorldPackets
 
             void Read() override;
 
+            ObjectGuid InviterGuid;
             uint64 EventId = 0;
-            ObjectGuid ComplainGuid;
+            uint64 InviteId = 0;
         };
     }
 }

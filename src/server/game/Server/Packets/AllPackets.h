@@ -29,6 +29,7 @@
 #include "ItemPackets.h"
 #include "LFGPackets.h"
 #include "MiscPackets.h"
+#include "MovementPackets.h"
 #include "NPCPackets.h"
 #include "PetPackets.h"
 #include "QueryPackets.h"

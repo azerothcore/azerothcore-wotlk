@@ -19,11 +19,12 @@
 #define _ACSOAP_H
 
 #include "Define.h"
+#include "IpAllowList.h"
 #include <future>
 #include <memory>
 
 void process_message(struct soap* soap_message);
-void ACSoapThread(std::string const& host, uint16 port);
+void ACSoapThread(std::string const& host, uint16 port, Acore::Net::IpAllowList const& allowList);
 
 class SOAPCommand
 {
