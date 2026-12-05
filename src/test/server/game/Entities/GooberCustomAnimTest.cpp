@@ -69,7 +69,8 @@ TEST_F(GooberCustomAnimTest, UseSendsCustomAnimIndex)
     TestCreature* user = CreateTestCreature(1, 1, TEST_FACTION_HOSTILE_TO_ALL);
 
     struct Case { uint32 customAnim; uint8 animProgress; uint32 expectedAnim; };
-    for (Case const& c : { Case{ 1, 100, 0 }, Case{ 1, 255, 0 }, Case{ 1, 0, 0 }, Case{ 2, 100, 1 }, Case{ 4, 100, 3 } })
+    Case const cases[] = { { 1, 100, 0 }, { 1, 255, 0 }, { 1, 0, 0 }, { 2, 100, 1 }, { 4, 100, 3 } };
+    for (Case const& c : cases)
     {
         GoInfo.goober.customAnim = c.customAnim;
         TestGoober goober;
@@ -77,7 +78,8 @@ TEST_F(GooberCustomAnimTest, UseSendsCustomAnimIndex)
 
         goober.Use(user);
 
-        ASSERT_EQ(goober.Sent.size(), 1u) << "customAnim " << c.customAnim << " animprogress " << uint32(c.animProgress);
+        ASSERT_EQ(goober.Sent.size(), 1u)
+            << "customAnim " << c.customAnim << " animprogress " << uint32(c.animProgress);
         WorldPacket& packet = goober.Sent[0];
         EXPECT_EQ(packet.GetOpcode(), SMSG_GAMEOBJECT_CUSTOM_ANIM);
         ASSERT_EQ(packet.size(), 12u);
