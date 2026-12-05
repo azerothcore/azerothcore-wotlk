@@ -6,11 +6,13 @@ package dire_maul_test
 import (
 	"bytes"
 	"encoding/binary"
+	"io"
 	"testing"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 
+	"github.com/azerothcore/AzerothGhost/client"
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
@@ -18,11 +20,10 @@ import (
 const (
 	direMaulMap = uint32(429)
 
-	questDreadsteedOfXoroth = uint32(7631)
-	itemJeeveesJar          = uint32(18663)
-	itemXorothianGlyphs     = uint32(18670)
-	spellReleaseJeevee      = uint32(23136)
-	spellSummonDreadsteed   = uint32(23152)
+	itemJeeveesJar        = uint32(18663)
+	itemXorothianGlyphs   = uint32(18670)
+	spellReleaseJeevee    = uint32(23136)
+	spellSummonDreadsteed = uint32(23152)
 
 	npcImmolthar     = uint32(11496)
 	npcJeevee        = uint32(14500)
@@ -67,7 +68,8 @@ func TestAC_9880_DreadsteedRitualStarts(t *testing.T) {
 		Level:  60,
 	})
 	bot.TeleportPad(t, e2eharness.PackagePad(t))
-	bot.AddQuest(t, questDreadsteedOfXoroth)
+	// GM mode keeps Immolthar off the bot on arrival; CombatReady drops it once he is dead.
+	bot.GM(t, ".gm on")
 	jarBag, jarSlot := bot.AddItemWait(t, itemJeeveesJar, 1)
 	glyphBag, glyphSlot := bot.AddItemWait(t, itemXorothianGlyphs, 1)
 	// The item guids are read from the character DB, which a logout always writes.
@@ -128,16 +130,29 @@ func useItem(t *testing.T, bot *e2eharness.ScenarioBot, item ritualItem, spellID
 		reason  uint8
 	}
 	results := make(chan result, 1)
-	cancel := bot.World.AddSpellCastResultHook(func(id uint32, success bool, reason uint8) {
-		if id != spellID {
-			return
-		}
+	send := func(r result) {
 		select {
-		case results <- result{success, reason}:
+		case results <- r:
 		default:
 		}
+	}
+	// Failures only: the harness reports a success from SMSG_SPELL_GO's caster guid, which for an
+	// item cast is the item, so an item cast that lands never reaches this hook.
+	cancelFail := bot.World.AddSpellCastResultHook(func(id uint32, success bool, reason uint8) {
+		if id == spellID && !success {
+			send(result{false, reason})
+		}
 	})
-	defer cancel()
+	defer cancelFail()
+	cancelGo := bot.World.AddPacketHook(func(opcode uint16, data []byte) {
+		if opcode != client.SmsgSpellGo {
+			return
+		}
+		if caster, unit, id, ok := spellGoCaster(data); ok && caster == item.guid && unit == bot.World.CharGUID() && id == spellID {
+			send(result{true, 0})
+		}
+	})
+	defer cancelGo()
 
 	buf := new(bytes.Buffer)
 	buf.Write([]byte{item.bag, item.slot, 1})
@@ -158,6 +173,44 @@ func useItem(t *testing.T, bot *e2eharness.ScenarioBot, item ritualItem, spellID
 		e2eharness.HarnessFailf(t, "no cast result for spell %d within 10s", spellID)
 		return 0, false
 	}
+}
+
+// spellGoCaster reads the caster (the item for an item cast), the casting unit and the spell id of an SMSG_SPELL_GO.
+func spellGoCaster(data []byte) (caster, unit uint64, spellID uint32, ok bool) {
+	r := bytes.NewReader(data)
+	var err error
+	if caster, err = readPackedGUID(r); err != nil {
+		return
+	}
+	if unit, err = readPackedGUID(r); err != nil {
+		return
+	}
+	if _, err = r.ReadByte(); err != nil { // cast count
+		return
+	}
+	if err = binary.Read(r, binary.LittleEndian, &spellID); err != nil {
+		return
+	}
+	return caster, unit, spellID, true
+}
+
+func readPackedGUID(r io.ByteReader) (uint64, error) {
+	mask, err := r.ReadByte()
+	if err != nil {
+		return 0, err
+	}
+	var guid uint64
+	for bit := 0; bit < 8; bit++ {
+		if mask&(1<<uint(bit)) == 0 {
+			continue
+		}
+		b, err := r.ReadByte()
+		if err != nil {
+			return 0, err
+		}
+		guid |= uint64(b) << (8 * uint(bit))
+	}
+	return guid, nil
 }
 
 // waitLitObject waits for J'eevee to spawn and light a ritual object, failing if she leaves the circle meanwhile.
