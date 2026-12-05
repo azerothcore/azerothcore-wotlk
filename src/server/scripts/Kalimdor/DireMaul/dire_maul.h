@@ -24,6 +24,7 @@
 
 constexpr auto DMScriptName = "instance_dire_maul";
 
+// TYPE_* values are the instance's persistent data slots; their order is the save format
 enum DataTypes
 {
     TYPE_EAST_WING_PROGRESS         = 0,
@@ -32,9 +33,8 @@ enum DataTypes
     TYPE_NORTH_WING_PROGRESS        = 3,
     TYPE_NORTH_WING_BOSSES          = 4,
     TYPE_DREADSTEED                 = 5,
-    DATA_ISALIEN                    = 32,
-
-    ALL_PYLONS_OFF                  = 0x1F
+    DATA_IMMOLTHAR                  = 6,
+    DATA_ISALIEN                    = 32
 };
 
 enum GoIds
