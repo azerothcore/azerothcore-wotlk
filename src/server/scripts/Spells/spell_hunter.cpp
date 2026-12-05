@@ -686,7 +686,7 @@ class spell_hun_readiness : public SpellScript
 
         caster->GetSpellHistory()->ResetCooldowns([](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
             return spellInfo
                 && spellInfo->SpellFamilyName == SPELLFAMILY_HUNTER
                 && spellInfo->Id != SPELL_HUNTER_READINESS
