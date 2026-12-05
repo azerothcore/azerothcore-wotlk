@@ -18,8 +18,13 @@
 #ifndef LFGPackets_h__
 #define LFGPackets_h__
 
+#include "LFG.h"
 #include "Packet.h"
 #include "PacketUtilities.h"
+
+// The lock blocks of SMSG_LFG_PLAYER_INFO, SMSG_LFG_PARTY_INFO and SMSG_LFG_JOIN_RESULT
+void BuildPlayerLockDungeonBlock(ByteBuffer& data, lfg::LfgLockMap const& lock);
+void BuildPartyLockDungeonBlock(ByteBuffer& data, lfg::LfgLockPartyMap const& lockMap);
 
 namespace WorldPackets::LFG
 {
@@ -44,6 +49,18 @@ namespace WorldPackets::LFG
         LFGLeave(WorldPacket&& packet) : ClientPacket(CMSG_LFG_LEAVE, std::move(packet)) { }
 
         void Read() override { };
+    };
+
+    class LFGJoinResult final : public ServerPacket
+    {
+    public:
+        LFGJoinResult() : ServerPacket(SMSG_LFG_JOIN_RESULT, 4 + 4 + 1) { }
+
+        WorldPacket const* Write() override;
+
+        uint32 Result = 0;
+        uint32 State = 0;
+        lfg::LfgLockPartyMap LockMap;
     };
 }
 
