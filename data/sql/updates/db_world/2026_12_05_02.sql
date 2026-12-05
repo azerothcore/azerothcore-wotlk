@@ -1,3 +1,4 @@
+-- DB update 2026_12_05_01 -> 2026_12_05_02
 -- Argent Squire greeting
 DELETE FROM `gossip_menu` WHERE `MenuID` = 10318 AND `TextID` = 14324;
 INSERT INTO `gossip_menu` (`MenuID`, `TextID`) VALUES
