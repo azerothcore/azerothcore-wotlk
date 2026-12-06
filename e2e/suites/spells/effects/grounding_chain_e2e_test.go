@@ -19,13 +19,14 @@ import (
 const (
 	spellChainLightningR8 uint32 = 49271
 	smsgSpellGo           uint16 = 0x0132
+	spellMissReflect      uint8  = 11
 )
 
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/21627
 //
 // Chain Lightning redirected into Grounding Totem must be consumed by the totem: no jump to
 // the grounded shaman or to anyone else around the totem. A second cast once the totem is
-// gone must still chain, so the first cast's single hit can only come from the redirect.
+// gone must still chain, so the first cast's single target can only come from the redirect.
 func TestAC_21627_GroundingTotemConsumesChainLightning(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
 		Tags:     []string{"short", "spells", "issue", "multi_bot"},
@@ -73,61 +74,51 @@ func TestAC_21627_GroundingTotemConsumesChainLightning(t *testing.T) {
 	caster.WaitUnitGUID(t, bystander.GUID, 10*time.Second)
 	caster.WaitUnitGUID(t, totem, 10*time.Second)
 
-	deadline := time.Now().Add(5 * time.Second)
-	for !grounder.HasAura(e2eharness.SpellGroundingTotemEffect) {
-		if time.Now().After(deadline) {
-			e2eharness.Preconditionf(t, "grounder never got Grounding Totem Effect %d", e2eharness.SpellGroundingTotemEffect)
-		}
-		time.Sleep(40 * time.Millisecond)
-	}
+	e2eharness.WaitAura(t, grounder.World, e2eharness.SpellGroundingTotemEffect, 5*time.Second)
 
 	grounded := castChainLightning(t, caster, grounder.GUID)
-	t.Logf("grounded Chain Lightning hits: %#x (totem=0x%X grounder=0x%X bystander=0x%X)",
+	t.Logf("grounded Chain Lightning targets: %#x (totem=0x%X grounder=0x%X bystander=0x%X)",
 		grounded, totem, grounder.GUID, bystander.GUID)
 	if !slices.Contains(grounded, totem) {
-		e2eharness.Preconditionf(t, "Chain Lightning was not redirected to the totem (hits %#x)", grounded)
+		e2eharness.Preconditionf(t, "Chain Lightning was not redirected to the totem (targets %#x)", grounded)
 	}
 	if len(grounded) != 1 {
-		e2eharness.ConfirmedBugf(t, 21627, "grounded Chain Lightning jumped on from the totem: hits %#x", grounded)
+		e2eharness.ConfirmedBugf(t, 21627, "grounded Chain Lightning jumped on from the totem: targets %#x", grounded)
 	}
 
-	deadline = time.Now().Add(5 * time.Second)
-	for grounder.HasAura(e2eharness.SpellGroundingTotemEffect) {
-		if time.Now().After(deadline) {
-			e2eharness.Preconditionf(t, "Grounding Totem Effect still up after the totem took a spell")
-		}
-		time.Sleep(40 * time.Millisecond)
+	if !grounder.TryWaitAuraGone(t, e2eharness.SpellGroundingTotemEffect, 5*time.Second) {
+		e2eharness.Preconditionf(t, "Grounding Totem Effect still up after the totem took a spell")
 	}
 
 	free := castChainLightning(t, caster, grounder.GUID)
-	t.Logf("ungrounded Chain Lightning hits: %#x", free)
+	t.Logf("ungrounded Chain Lightning targets: %#x", free)
 	// Players of an earlier run still logging out may take the jumps instead of the bystander.
 	if !slices.Contains(free, grounder.GUID) || len(free) < 2 {
-		e2eharness.Assertf(t, "Chain Lightning without Grounding Totem did not chain: hits %#x", free)
+		e2eharness.Assertf(t, "Chain Lightning without Grounding Totem did not chain: targets %#x", free)
 	}
 
 	t.Logf("PASS AC#21627 Grounding Totem took the whole Chain Lightning, which chains again once the totem is gone")
 }
 
-// castChainLightning casts Chain Lightning at target and returns the hit targets of the
-// caster's SMSG_SPELL_GO for it.
+// castChainLightning casts Chain Lightning at target and returns every target of the
+// caster's SMSG_SPELL_GO for it, hit or missed: a resist must not pose as a missing jump.
 func castChainLightning(t *testing.T, caster *e2eharness.ScenarioBot, target uint64) []uint64 {
 	t.Helper()
 	var (
-		mu   sync.Mutex
-		hits []uint64
-		seen = make(chan struct{}, 1)
+		mu      sync.Mutex
+		targets []uint64
+		seen    = make(chan struct{}, 1)
 	)
 	cancel := caster.World.AddPacketHook(func(opcode uint16, data []byte) {
 		if opcode != smsgSpellGo {
 			return
 		}
-		got, ok := parseSpellGoHits(data, caster.GUID, spellChainLightningR8)
+		got, ok := parseSpellGoTargets(data, caster.GUID, spellChainLightningR8)
 		if !ok {
 			return
 		}
 		mu.Lock()
-		hits = got
+		targets = got
 		mu.Unlock()
 		select {
 		case seen <- struct{}{}:
@@ -151,13 +142,14 @@ func castChainLightning(t *testing.T, caster *e2eharness.ScenarioBot, target uin
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	return hits
+	return targets
 }
 
-// parseSpellGoHits reads the hit target list of an SMSG_SPELL_GO cast by caster:
-// packed caster, packed caster unit, castCount u8, spellId u32, castFlags u32, time u32,
-// hitCount u8, then one raw u64 per hit.
-func parseSpellGoHits(data []byte, caster uint64, spellID uint32) ([]uint64, bool) {
+// parseSpellGoTargets reads the hit and miss target lists of an SMSG_SPELL_GO cast by
+// caster: packed caster, packed caster unit, castCount u8, spellId u32, castFlags u32,
+// time u32, hitCount u8 and a raw u64 per hit, then missCount u8 and per miss a raw u64,
+// the miss condition u8 and, for SPELL_MISS_REFLECT, the reflect result u8.
+func parseSpellGoTargets(data []byte, caster uint64, spellID uint32) ([]uint64, bool) {
 	r := bytes.NewReader(data)
 	if guid, err := readPackedGUID(r); err != nil || guid != caster {
 		return nil, false
@@ -175,9 +167,28 @@ func parseSpellGoHits(data []byte, caster uint64, spellID uint32) ([]uint64, boo
 	if err := binary.Read(r, binary.LittleEndian, &head); err != nil || head.SpellID != spellID {
 		return nil, false
 	}
-	hits := make([]uint64, head.HitCount)
-	if err := binary.Read(r, binary.LittleEndian, hits); err != nil {
+	targets := make([]uint64, head.HitCount)
+	if err := binary.Read(r, binary.LittleEndian, targets); err != nil {
 		return nil, false
 	}
-	return hits, true
+	missCount, err := r.ReadByte()
+	if err != nil {
+		return nil, false
+	}
+	for range missCount {
+		var miss struct {
+			GUID      uint64
+			Condition uint8
+		}
+		if err := binary.Read(r, binary.LittleEndian, &miss); err != nil {
+			return nil, false
+		}
+		if miss.Condition == spellMissReflect {
+			if _, err := r.ReadByte(); err != nil {
+				return nil, false
+			}
+		}
+		targets = append(targets, miss.GUID)
+	}
+	return targets, true
 }
