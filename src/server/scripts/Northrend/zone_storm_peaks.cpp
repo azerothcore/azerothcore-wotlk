@@ -138,7 +138,14 @@ public:
             spellTimer = 0;
             hpTimer = 0;
             charging = false;
+            me->SetReactState(REACT_AGGRESSIVE);
             me->SetControlled(false, UNIT_STATE_STUNNED);
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            me->SetControlled(false, UNIT_STATE_STUNNED);
+            ScriptedAI::EnterEvadeMode(why);
         }
 
         void MovementInform(uint32 type, uint32  /*pointId*/) override
@@ -165,10 +172,10 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (charging)
+            if (!UpdateVictim())
                 return;
 
-            if (!UpdateVictim())
+            if (charging)
                 return;
 
             spellTimer += diff;
@@ -186,6 +193,7 @@ public:
                     me->RemoveAllAuras();
                     me->CastSpell(me, SPELL_SHATTERED_EYES, true);
                     me->ApplySpellImmune(SPELL_SHATTERED_EYES, IMMUNITY_MECHANIC, MECHANIC_STUN, false);
+                    me->SetReactState(REACT_PASSIVE);
                     me->GetMotionMaster()->MoveCharge(8548, -1956, 1467.8f);
                     charging = true;
                 }
