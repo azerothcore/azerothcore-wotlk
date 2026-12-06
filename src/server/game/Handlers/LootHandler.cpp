@@ -525,6 +525,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
     }
 
     Loot* loot = nullptr;
+    WorldObject* lootSource = nullptr;
 
     if (GetPlayer()->GetLootGUID().IsCreatureOrVehicle())
     {
@@ -533,6 +534,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
             return;
 
         loot = &creature->loot;
+        lootSource = creature;
     }
     else if (GetPlayer()->GetLootGUID().IsGameObject())
     {
@@ -541,10 +543,17 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
             return;
 
         loot = &pGO->loot;
+        lootSource = pGO;
     }
 
     if (!loot)
         return;
+
+    if (!group->IsMasterLootCandidate(target, lootSource))
+    {
+        _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
+        return;
+    }
 
     QuestItem* qitem = nullptr;
     QuestItem* ffaitem = nullptr;

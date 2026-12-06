@@ -421,3 +421,66 @@ TEST_F(MasterLootGiveTest, GivesFollowLootRulesQuestItemWhenMasterLooterIsNotAll
     EXPECT_TRUE(Corpse->loot.quest_items[0].is_looted);
     EXPECT_TRUE(MasterLootPacketCapture::Errors.empty());
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, RefusesOutOfRangeMemberInOpenWorld)
+{
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true, false);
+
+    SendMasterGive(0, FarMember->GetGUID());
+
+    EXPECT_EQ(FarMember->GetItemCount(TEST_LOOT_ITEM_ID), 0u);
+    EXPECT_FALSE(item.is_looted);
+    ASSERT_EQ(MasterLootPacketCapture::Errors.size(), 1u);
+    EXPECT_EQ(MasterLootPacketCapture::Errors[0].Error, LOOT_ERROR_MASTER_OTHER);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, RefusesDungeonMemberNotInAllowedLooters)
+{
+    GetTestMap()->SetIsDungeon(true);
+    Corpse->AddAllowedLooter(Master->GetGUID());
+    Corpse->AddAllowedLooter(Member->GetGUID());
+    FarMember->Relocate(5.0f, 0.0f, 0.0f, 0.0f);
+
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true, false);
+
+    SendMasterGive(0, FarMember->GetGUID());
+
+    EXPECT_EQ(FarMember->GetItemCount(TEST_LOOT_ITEM_ID), 0u);
+    EXPECT_FALSE(item.is_looted);
+    ASSERT_EQ(MasterLootPacketCapture::Errors.size(), 1u);
+    EXPECT_EQ(MasterLootPacketCapture::Errors[0].Error, LOOT_ERROR_MASTER_OTHER);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, AllowsDungeonMemberInAllowedLooters)
+{
+    GetTestMap()->SetIsDungeon(true);
+    Corpse->AddAllowedLooter(Master->GetGUID());
+    Corpse->AddAllowedLooter(Member->GetGUID());
+
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true, false);
+
+    SendMasterGive(0, Member->GetGUID());
+
+    EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 1u);
+    EXPECT_TRUE(item.is_looted);
+    EXPECT_TRUE(MasterLootPacketCapture::Errors.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, RefusesMemberWithPendingBind)
+{
+    GetTestMap()->SetIsDungeon(true);
+    Member->SetPendingBind(1, 60000);
+
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true, false);
+
+    SendMasterGive(0, Member->GetGUID());
+
+    EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 0u);
+    EXPECT_FALSE(item.is_looted);
+    ASSERT_EQ(MasterLootPacketCapture::Errors.size(), 1u);
+    EXPECT_EQ(MasterLootPacketCapture::Errors[0].Error, LOOT_ERROR_MASTER_OTHER);
+}
