@@ -590,6 +590,7 @@ public:
 
     // Spell
     void HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets);
+    void HandleEmbeddedMovement(WorldPacket& recvPacket);
 
     // Pet
     void SendPetNameQuery(ObjectGuid guid, uint32 petnumber);
