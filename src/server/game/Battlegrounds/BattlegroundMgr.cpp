@@ -29,6 +29,7 @@
 #include "BattlegroundRL.h"
 #include "BattlegroundRV.h"
 #include "BattlegroundSA.h"
+#include "BattlegroundUtils.h"
 #include "BattlegroundWS.h"
 #include "Chat.h"
 #include "Common.h"
@@ -153,7 +154,7 @@ void BattlegroundMgr::Update(uint32 diff)
     {
         m_NextPeriodicQueueUpdateTime = 5 * IN_MILLISECONDS;
 
-        LOG_TRACE("bg.arena", "BattlegroundMgr: UPDATING ARENA QUEUES");
+        LOG_TRACE("bg.arena", "BattlegroundMgr: UPDATING ARENA AND BATTLEGROUND QUEUES");
 
         // for rated arenas
         for (uint32 qtype = BATTLEGROUND_QUEUE_2v2; qtype < MAX_BATTLEGROUND_QUEUE_TYPES; ++qtype)
@@ -161,6 +162,19 @@ void BattlegroundMgr::Update(uint32 diff)
             for (uint32 bracket = BG_BRACKET_ID_FIRST; bracket < MAX_BATTLEGROUND_BRACKETS; ++bracket)
             {
                 m_BattlegroundQueues[qtype].BattlegroundQueueUpdate(m_NextPeriodicQueueUpdateTime, BATTLEGROUND_AA, BattlegroundBracketId(bracket), BattlegroundMgr::BGArenaType(BattlegroundQueueTypeId(qtype)), true, 0);
+            }
+        }
+
+        // for battlegrounds: a premade group whose PremadeGroupWaitForMatch has expired only moves to the normal queue
+        // when its queue is updated, so without this pass it waits for the next join, leave or battleground end
+        for (uint32 qtype = BATTLEGROUND_QUEUE_AV; qtype <= BATTLEGROUND_QUEUE_RB; ++qtype)
+        {
+            BattlegroundTypeId const bgTypeId = BattlegroundMgr::BGTemplateId(BattlegroundQueueTypeId(qtype));
+
+            for (uint32 bracket = BG_BRACKET_ID_FIRST; bracket < MAX_BATTLEGROUND_BRACKETS; ++bracket)
+            {
+                m_BattlegroundQueues[qtype].BattlegroundQueueUpdate(m_NextPeriodicQueueUpdateTime, bgTypeId,
+                    BattlegroundBracketId(bracket), ARENA_TYPE_NONE, false, 0);
             }
         }
 
@@ -376,9 +390,9 @@ uint32 BattlegroundMgr::CreateClientVisibleInstanceId(BattlegroundTypeId bgTypeI
 }
 
 // create a new battleground that will really be used to play
-Battleground* BattlegroundMgr::CreateNewBattleground(BattlegroundTypeId originalBgTypeId, PvPDifficultyEntry const* bracketEntry, uint8 arenaType, bool isRated)
+Battleground* BattlegroundMgr::CreateNewBattleground(BattlegroundTypeId originalBgTypeId, PvPDifficultyEntry const* bracketEntry, uint8 arenaType, bool isRated, uint32 playersPerTeam)
 {
-    BattlegroundTypeId bgTypeId = GetRandomBG(originalBgTypeId, bracketEntry->minLevel);
+    BattlegroundTypeId bgTypeId = GetRandomBG(originalBgTypeId, bracketEntry, playersPerTeam);
 
     if (originalBgTypeId == BATTLEGROUND_AA)
         originalBgTypeId = bgTypeId;
@@ -911,14 +925,17 @@ bool BattlegroundMgr::IsBGWeekend(BattlegroundTypeId bgTypeId)
     return IsHolidayActive(BGTypeToWeekendHolidayId(bgTypeId));
 }
 
-BattlegroundTypeId BattlegroundMgr::GetRandomBG(BattlegroundTypeId bgTypeId, uint32 minLevel)
+void BattlegroundMgr::RecordRandomBGDemand(BattlegroundBracketId bracketId, uint32 peakPlayersPerTeam)
+{
+    _randomBGDemand[bracketId] = { peakPlayersPerTeam, GameTime::GetGameTime() };
+}
+
+BattlegroundTypeId BattlegroundMgr::GetRandomBG(BattlegroundTypeId bgTypeId, PvPDifficultyEntry const* bracketEntry, uint32 playersPerTeam)
 {
     if (BattlegroundTemplate const* bgTemplate = GetBattlegroundTemplateByTypeId(bgTypeId))
     {
-        std::vector<BattlegroundTypeId> ids;
-        ids.reserve(16);
-        std::vector<double> weights;
-        weights.reserve(16);
+        std::vector<BattlegroundTemplate const*> candidates;
+        candidates.reserve(16);
 
         for (int32 mapId : bgTemplate->BattlemasterEntry->mapid)
         {
@@ -927,15 +944,24 @@ BattlegroundTypeId BattlegroundMgr::GetRandomBG(BattlegroundTypeId bgTypeId, uin
 
             if (BattlegroundTemplate const* bg = GetBattlegroundTemplateByMapId(mapId))
             {
-                if (bg->MinLevel <= minLevel)
-                {
-                    ids.push_back(bg->Id);
-                    weights.push_back(bg->Weight);
-                }
+                if (bg->MinLevel <= bracketEntry->minLevel)
+                    candidates.push_back(bg);
             }
         }
 
-        return *Acore::Containers::SelectRandomWeightedContainerElement(ids, weights);
+        if (playersPerTeam)
+            candidates = FilterRandomBGCandidates(candidates, bracketEntry, playersPerTeam, bgTemplate->MaxPlayersPerTeam);
+
+        // Empty when every map's template MinLvl is above this bracket, e.g. after a template edit while it is queued
+        if (candidates.empty())
+            return BATTLEGROUND_TYPE_NONE;
+
+        std::vector<double> weights;
+        weights.reserve(candidates.size());
+        for (BattlegroundTemplate const* bg : candidates)
+            weights.push_back(bg->Weight);
+
+        return (*Acore::Containers::SelectRandomWeightedContainerElement(candidates, weights))->Id;
     }
 
     return BATTLEGROUND_TYPE_NONE;

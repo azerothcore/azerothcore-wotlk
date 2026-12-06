@@ -165,8 +165,17 @@ void WorldSession::HandleMoveWorldportAck()
             if (Battleground* bg = _player->GetBattleground(true))
                 if (_player->IsInvitedForBattlegroundInstance(bg->GetInstanceID()))
                 {
+                    BattlegroundTypeId bgTypeId = bg->GetBgTypeID();
+                    BattlegroundQueueTypeId queueTypeId = BattlegroundMgr::BGQueueTypeId(bgTypeId, bg->GetArenaType());
                     bg->DecreaseInvitedCount(_player->GetBgTeamId());
-                    _player->RemoveBattlegroundQueueId(BattlegroundMgr::BGQueueTypeId(bg->GetBgTypeID(), bg->GetArenaType()));
+                    _player->RemoveBattlegroundQueueId(queueTypeId);
+
+                    if (bg->HasFreeSlots())
+                    {
+                        bg->AddToBGFreeSlotQueue();
+                        if (bg->isBattleground())
+                            sBattlegroundMgr->ScheduleQueueUpdate(0, 0, queueTypeId, bgTypeId, bg->GetBracketId());
+                    }
                 }
 
             _player->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, PLAYER_MAX_BATTLEGROUND_QUEUES, false, false, TEAM_NEUTRAL);
@@ -528,17 +537,30 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
     }
 }
 
+bool WorldSession::VerifyMovementPosition(MovementInfo const& movementInfo, Player* plrMover) const
+{
+    bool valid = movementInfo.pos.IsPositionValid();
+    if (valid && movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
+    {
+        // pos is the world position and transport.pos the offset on the transport (the seat offset on a vehicle): a
+        // sanity bound keeps their sum on the map
+        Position const& offset = movementInfo.transport.pos;
+        valid = Acore::IsValidMapCoord(movementInfo.pos.GetPositionX() + offset.GetPositionX(),
+            movementInfo.pos.GetPositionY() + offset.GetPositionY(),
+            movementInfo.pos.GetPositionZ() + offset.GetPositionZ(),
+            movementInfo.pos.GetOrientation() + offset.GetOrientation());
+    }
+
+    if (!valid && plrMover)
+        sScriptMgr->AnticheatUpdateMovementInfo(plrMover, movementInfo);
+
+    return valid;
+}
+
 bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* plrMover, Unit* mover, Opcodes opcode) const
 {
-    if (!movementInfo.pos.IsPositionValid())
-    {
-        if (plrMover)
-        {
-            sScriptMgr->AnticheatUpdateMovementInfo(plrMover, movementInfo);
-        }
-
+    if (!VerifyMovementPosition(movementInfo, plrMover))
         return false;
-    }
 
     if (!mover->movespline->Finalized())
     {
@@ -588,17 +610,6 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
                 sScriptMgr->AnticheatUpdateMovementInfo(plrMover, movementInfo);
                 //LOG_INFO("anticheat", "MovementHandler:: 2 We were teleported, skip packets that were broadcast before teleport");
             }
-            return false;
-        }
-
-        if (!Acore::IsValidMapCoord(movementInfo.pos.GetPositionX() + movementInfo.transport.pos.GetPositionX(), movementInfo.pos.GetPositionY() + movementInfo.transport.pos.GetPositionY(),
-            movementInfo.pos.GetPositionZ() + movementInfo.transport.pos.GetPositionZ(), movementInfo.pos.GetOrientation() + movementInfo.transport.pos.GetOrientation()))
-        {
-            if (plrMover)
-            {
-                sScriptMgr->AnticheatUpdateMovementInfo(plrMover, movementInfo);
-            }
-
             return false;
         }
     }
@@ -669,7 +680,7 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
 
     HandleMoverRelocation(movementInfo, mover);
 
-    if (plrMover && opcode != CMSG_MOVE_KNOCK_BACK_ACK)
+    if (plrMover)
         plrMover->UpdateFallInformationIfNeed(movementInfo, opcode);
 
     return true;

@@ -30,6 +30,7 @@ enum Caravan
     EVENT_RESUME_PATH                   = 1,
     EVENT_WAIT_FOR_ASSIST               = 2,
     EVENT_RESTART_ESCORT                = 3,
+    EVENT_REGROUP                       = 4,
 
     NPC_CORK_GIZELTON                   = 11625,
     NPC_RIGGER_GIZELTON                 = 11626,
@@ -218,6 +219,16 @@ public:
             else if (creature->GetGUID() == summons[2])
                 summons[2].Clear();
         }
+        void SummonedCreatureEvade(Creature* summon) override
+        {
+            ObjectGuid guid = summon->GetGUID();
+
+            if (guid != summons[0] && guid != summons[1] && guid != summons[2])
+                return;
+
+            events.CancelEvent(EVENT_REGROUP);
+            events.ScheduleEvent(EVENT_REGROUP, 2s);
+        }
 
         void SummonsFollow()
         {
@@ -402,6 +413,32 @@ public:
                         Start(true, ObjectGuid::Empty, 0, false, false, true);
                     }
                     break;
+                case EVENT_REGROUP:
+                {
+                    if (!IsEscorted())
+                        break;
+
+                    bool waitingForCombat = false;
+
+                    for (uint8 i = 0; i < MAX_CARAVAN_SUMMONS; ++i)
+                    {
+                        if (Creature* summon = ObjectAccessor::GetCreature(*me, summons[i]))
+                        {
+                            if (summon->IsInCombat())
+                            {
+                                waitingForCombat = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (waitingForCombat)
+                        events.ScheduleEvent(EVENT_REGROUP, 1s);
+                    else
+                        SummonsFollow();
+
+                    break;
+                }
             }
 
             if (!UpdateVictim())

@@ -104,7 +104,7 @@ struct npc_medivh_bm : public ScriptedAI
         {
             summon->DespawnOrUnsummon(25s);
             summon->CastSpell(summon, RAND(SPELL_BANISH_PURPLE, SPELL_BANISH_GREEN), true);
-            summon->GetMotionMaster()->MoveSplinePath(&_airArray);
+            summon->GetMotionMaster()->MoveSplinePath(&_airArray, FORCED_MOVEMENT_FLY);
         }
         else if (summon->GetEntry() == NPC_DP_EMITTER_STALKER)
         {

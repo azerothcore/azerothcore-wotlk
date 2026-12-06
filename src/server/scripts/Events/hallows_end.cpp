@@ -353,6 +353,26 @@ class spell_hallows_end_base_fire : public AuraScript
     }
 };
 
+// 42380 - Conflagration
+class spell_hallows_end_conflagration : public AuraScript
+{
+    PrepareAuraScript(spell_hallows_end_conflagration);
+
+    // Effect 0's value is a percentage of the target's maximum health, rounded down.
+    // Damage-taken modifiers still apply to each tick.
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* owner = GetUnitOwner())
+            amount = owner->CountPctFromMaxHealth(GetSpellInfo()->Effects[EFFECT_0].CalcValue());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hallows_end_conflagration::CalculateAmount,
+            EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
 struct npc_costumed_orphan_matron : public ScriptedAI
 {
     npc_costumed_orphan_matron(Creature* c) : ScriptedAI(c) {}
@@ -1246,10 +1266,10 @@ struct boss_headless_horseman : public ScriptedAI
                 }
             case EVENT_HORSEMAN_CONFLAGRATION:
                 {
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 30.f, true, false))
                     {
                         me->CastSpell(target, SPELL_HORSEMAN_CONFLAGRATION, false);
-                        target->CastSpell(target, SPELL_HORSEMAN_CONFLAGRATION_SOUND, true);
+                        DoCastSelf(SPELL_HORSEMAN_CONFLAGRATION_SOUND, true);
                         Talk(TALK_CONFLAGRATION);
                     }
 
@@ -1510,6 +1530,7 @@ void AddSC_event_hallows_end_scripts()
     RegisterSpellScriptWithArgs(spell_hallows_end_put_costume, "spell_hallows_end_ninja_costume", SPELL_NINJA_COSTUME_MALE, SPELL_NINJA_COSTUME_FEMALE);
     RegisterSpellScript(spell_hallows_end_base_fire);
     RegisterSpellScript(spell_hallows_end_bucket_lands);
+    RegisterSpellScript(spell_hallows_end_conflagration);
 
     // Quests
     RegisterCreatureAI(npc_hallows_end_train_fire);

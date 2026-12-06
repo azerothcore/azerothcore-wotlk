@@ -333,15 +333,8 @@ void WorldSession::HandleSetChannelWatch(WorldPacket& recvPacket)
             channel->AddWatching(GetPlayer());
 }
 
-void WorldSession::HandleClearChannelWatch(WorldPacket& recvPacket)
+void WorldSession::HandleClearChannelWatch(WorldPacket& /*recvPacket*/)
 {
-    std::string channelName;
-    recvPacket >> channelName;
-
-    if (channelName.empty())
-        return;
-
-    if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
-        if (Channel* channel = cMgr->GetChannel(channelName, nullptr, false))
-            channel->RemoveWatching(GetPlayer());
+    // The client sends no channel name: clear the watch in every channel the player is in
+    GetPlayer()->ClearChannelWatch();
 }
