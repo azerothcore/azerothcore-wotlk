@@ -684,6 +684,12 @@ void WorldSession::HandleResurrectResponseOpcode(WorldPacket& recv_data)
     if (!GetPlayer()->isResurrectRequestedBy(guid))
         return;
 
+    if (GetPlayer()->HasResurrectRequestTimer() && !GetPlayer()->InArena() && GetPlayer()->HasCorpseReclaimDelay())
+    {
+        GetPlayer()->clearResurrectRequestData();
+        return;
+    }
+
     GetPlayer()->ResurectUsingRequestData();
 }
 

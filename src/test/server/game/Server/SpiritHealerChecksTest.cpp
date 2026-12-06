@@ -417,3 +417,64 @@ TEST_F(SpiritHealerChecksTest, BattlegroundProcessResurrectSkipsLivingAndOutOfRa
     EXPECT_EQ(ResurrectTracker::ResurrectedPlayers[0], Actor->GetGUID());
 }
 
+// Resurrect response corpse-reclaim delay checks
+
+TEST_F(SpiritHealerChecksTest, ResurrectResponseRejectsEarlyAcceptDuringCorpseDelay)
+{
+    MakeUnreleasedDead();
+    GameTime::UpdateGameTimers();
+    Actor->SendCorpseReclaimDelay(30 * IN_MILLISECONDS);
+
+    ObjectGuid casterGuid = ObjectGuid::Create<HighGuid::Player>(9999);
+    Actor->setResurrectRequestData(casterGuid, 0, 100.0f, 100.0f, 0.0f, 500, 500);
+
+    SendResurrectResponse(Actor, casterGuid, 1);
+
+    EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
+    EXPECT_FALSE(Actor->IsBeingTeleported());
+    EXPECT_FALSE(Actor->isResurrectRequested());
+}
+
+TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsAcceptWhenDelayIsZero)
+{
+    MakeUnreleasedDead();
+    GameTime::UpdateGameTimers();
+    Actor->SendCorpseReclaimDelay(0);
+
+    ObjectGuid casterGuid = ObjectGuid::Create<HighGuid::Player>(9999);
+    Actor->setResurrectRequestData(casterGuid, 0, 100.0f, 100.0f, 0.0f, 500, 500);
+
+    SendResurrectResponse(Actor, casterGuid, 1);
+
+    EXPECT_TRUE(Actor->IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
+}
+
+TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsNoTimerSpellDuringCorpseDelay)
+{
+    MakeUnreleasedDead();
+    GameTime::UpdateGameTimers();
+    Actor->SendCorpseReclaimDelay(30 * IN_MILLISECONDS);
+
+    ObjectGuid casterGuid = ObjectGuid::Create<HighGuid::Player>(9999);
+    Actor->setResurrectRequestData(casterGuid, 0, 100.0f, 100.0f, 0.0f, 500, 500, false);
+
+    SendResurrectResponse(Actor, casterGuid, 1);
+
+    EXPECT_TRUE(Actor->IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
+}
+
+TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsAcceptInArenaDuringCorpseDelay)
+{
+    JoinBg(true);
+    MakeUnreleasedDead();
+    GameTime::UpdateGameTimers();
+    Actor->SendCorpseReclaimDelay(30 * IN_MILLISECONDS);
+
+    ObjectGuid casterGuid = ObjectGuid::Create<HighGuid::Player>(9999);
+    Actor->setResurrectRequestData(casterGuid, 0, 100.0f, 100.0f, 0.0f, 500, 500, true);
+
+    SendResurrectResponse(Actor, casterGuid, 1);
+
+    EXPECT_TRUE(Actor->IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
+}
+
