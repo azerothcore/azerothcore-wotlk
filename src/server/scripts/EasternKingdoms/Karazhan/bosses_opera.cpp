@@ -256,12 +256,10 @@ struct boss_dorothee : public ScriptedAI
             _startIntro = true;
         }
 
+        if (UpdateVictim())
+            DoMeleeAttackIfReady();
+
         _scheduler.Update(diff);
-
-        if (!UpdateVictim())
-            return;
-
-        DoMeleeAttackIfReady();
     }
 private:
     TaskScheduler _scheduler;
