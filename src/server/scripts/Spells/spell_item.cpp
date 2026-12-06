@@ -4683,7 +4683,7 @@ using spell_item_toc25_caster_trinket_normal = spell_item_trinket_stack<SPELL_TO
 using spell_item_toc25_caster_trinket_heroic = spell_item_trinket_stack<SPELL_TOC25_CASTER_TRINKET_HEROIC_STACK, SPELL_TOC25_CASTER_TRINKET_HEROIC_TRIGGER>;
 
 // Applying a HoT heals nothing yet, so its hit is a no damage/heal event. Let only that one through, from a
-// spell with a mana cost, so buffs, drinks, crafting and item casts such as bandages still can't proc it.
+// spell with a power cost, so buffs, drinks, crafting and item casts such as bandages still can't proc it.
 static bool IsDamageHealOrHoTCast(ProcEventInfo& eventInfo)
 {
     if (!(eventInfo.GetSpellTypeMask() & PROC_SPELL_TYPE_NO_DMG_HEAL))
@@ -4693,8 +4693,11 @@ static bool IsDamageHealOrHoTCast(ProcEventInfo& eventInfo)
     return spellInfo && spellInfo->HasAura(SPELL_AURA_PERIODIC_HEAL) && (spellInfo->ManaCost > 0 || spellInfo->ManaCostPercentage > 0);
 }
 
+// 49622 - Bonus Mana Regen (Je'Tze's Bell)
 // 60490 - Embrace of the Spider
 // 60519 - Spark of Life
+// 64738 - Show of Faith
+// 65002 - Bonus Mana Regen (Sif's Remembrance)
 class spell_item_proc_on_hot_cast : public AuraScript
 {
     PrepareAuraScript(spell_item_proc_on_hot_cast);
