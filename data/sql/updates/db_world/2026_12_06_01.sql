@@ -1,3 +1,4 @@
+-- DB update 2026_12_06_00 -> 2026_12_06_01
 -- Ulduar: Mechanostriker 54-A templates, movement, pilot, and SmartAI
 UPDATE `creature_template` SET `AIName` = 'SmartAI', `VerifiedBuild` = 49822 WHERE `entry` = 34161;
 UPDATE `creature_template` SET `VerifiedBuild` = 48120 WHERE `entry` = 34162;
