@@ -122,6 +122,11 @@ void PlayerSocial::SetFriendNote(ObjectGuid const& friendGuid, std::string note)
     m_playerSocialMap[friendGuid].Note = note;
 }
 
+void PlayerSocial::SetSocialEntryForTest(ObjectGuid const& friendGuid, uint8 flags, std::string const& note)
+{
+    m_playerSocialMap[friendGuid] = FriendInfo(flags, note);
+}
+
 void PlayerSocial::SendSocialList(Player* player, uint32 flags)
 {
     if (!player)
@@ -220,16 +225,19 @@ void SocialMgr::GetFriendInfo(Player* player, ObjectGuid const& friendGUID, Frie
     friendInfo.Level = 0;
     friendInfo.Class = 0;
 
+    if (PlayerSocial const* social = player->GetSocial())
+    {
+        auto const& itr = social->m_playerSocialMap.find(friendGUID);
+        if (itr != social->m_playerSocialMap.end())
+            friendInfo.Note = itr->second.Note;
+    }
+
     Player* pFriend = ObjectAccessor::FindConnectedPlayer(friendGUID);
     if (!pFriend || pFriend->GetSession()->IsGMAccount())
         return;
 
     TeamId teamId = player->GetTeamId();
     AccountTypes gmLevelInWhoList = AccountTypes(sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST));
-
-    auto const& itr = player->GetSocial()->m_playerSocialMap.find(friendGUID);
-    if (itr != player->GetSocial()->m_playerSocialMap.end())
-        friendInfo.Note = itr->second.Note;
 
     // PLAYER see his team only and PLAYER can't see MODERATOR, GAME MASTER, ADMINISTRATOR characters
     // MODERATOR, GAME MASTER, ADMINISTRATOR can see all

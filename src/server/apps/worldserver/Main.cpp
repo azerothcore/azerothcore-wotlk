@@ -114,6 +114,7 @@ bool StartDB();
 void StopDB();
 bool LoadRealmInfo(Acore::Asio::IoContext& ioContext);
 AsyncAcceptor* StartRaSocketAcceptor(Acore::Asio::IoContext& ioContext);
+Acore::Net::IpAllowList LoadIpAllowList(std::string const& option);
 void ShutdownCLIThread(std::thread* cliThread);
 void WorldUpdateLoop();
 variables_map GetConsoleArguments(int argc, char** argv, fs::path& configFile, [[maybe_unused]] std::string& cfg_service);
@@ -340,7 +341,7 @@ int main(int argc, char** argv)
     std::shared_ptr<std::thread> soapThread;
     if (sConfigMgr->GetOption<bool>("SOAP.Enabled", false))
     {
-        soapThread.reset(new std::thread(ACSoapThread, sConfigMgr->GetOption<std::string>("SOAP.IP", "127.0.0.1"), uint16(sConfigMgr->GetOption<int32>("SOAP.Port", 7878))),
+        soapThread.reset(new std::thread(ACSoapThread, sConfigMgr->GetOption<std::string>("SOAP.IP", "127.0.0.1"), uint16(sConfigMgr->GetOption<int32>("SOAP.Port", 7878)), LoadIpAllowList("SOAP.AllowedIPs")),
             [](std::thread* thr)
         {
             thr->join();
@@ -685,8 +686,19 @@ AsyncAcceptor* StartRaSocketAcceptor(Acore::Asio::IoContext& ioContext)
         return nullptr;
     }
 
+    RASession::SetAllowList(LoadIpAllowList("Ra.AllowedIPs"));
     acceptor->AsyncAccept<RASession>();
     return acceptor;
+}
+
+Acore::Net::IpAllowList LoadIpAllowList(std::string const& option)
+{
+    Acore::Net::IpAllowList allowList;
+    std::string invalidEntry;
+    if (!allowList.Load(sConfigMgr->GetOption<std::string>(option, ""), invalidEntry))
+        LOG_ERROR("server.worldserver", "{} has an invalid entry '{}', every connection will be refused", option, invalidEntry);
+
+    return allowList;
 }
 
 bool LoadRealmInfo(Acore::Asio::IoContext& ioContext)

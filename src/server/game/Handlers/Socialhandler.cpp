@@ -16,12 +16,13 @@
  */
 
 #include "AccountMgr.h"
+#include "CharacterCache.h"
 #include "Language.h"
-#include "RBAC.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "Realm.h"
 #include "SocialMgr.h"
 #include "World.h"
@@ -43,16 +44,16 @@ void WorldSession::HandleAddFriendOpcode(WorldPacket& recv_data)
     recv_data >> friendName;
     recv_data >> friendNote;
 
-    if (!normalizePlayerName(friendName))
-        return;
-
-    ObjectGuid friendGuid = sCharacterCache->GetCharacterGuidByName(friendName);
-    if (!friendGuid)
-        return;
-
-    CharacterCacheEntry const* playerData = sCharacterCache->GetCharacterCacheByGuid(friendGuid);
+    CharacterCacheEntry const* playerData = normalizePlayerName(friendName)
+        ? sCharacterCache->GetCharacterCacheByName(friendName)
+        : nullptr;
     if (!playerData)
+    {
+        sSocialMgr->SendFriendStatus(GetPlayer(), FRIEND_NOT_FOUND, ObjectGuid::Empty, false);
         return;
+    }
+
+    ObjectGuid friendGuid = playerData->Guid;
 
     uint32 friendAccountId = playerData->AccountId;
     TeamId teamId = Player::TeamIdForRace(playerData->Race);
@@ -107,14 +108,18 @@ void WorldSession::HandleAddIgnoreOpcode(WorldPacket& recv_data)
 
     recv_data >> ignoreName;
 
-    if (!normalizePlayerName(ignoreName))
-        return;
+    ObjectGuid ignoreGuid;
+    if (normalizePlayerName(ignoreName))
+    {
+        LOG_DEBUG("network", "WORLD: {} asked to Ignore: '{}'", GetPlayer()->GetName(), ignoreName);
+        ignoreGuid = sCharacterCache->GetCharacterGuidByName(ignoreName);
+    }
 
-    LOG_DEBUG("network", "WORLD: {} asked to Ignore: '{}'", GetPlayer()->GetName(), ignoreName);
-
-    ObjectGuid ignoreGuid = sCharacterCache->GetCharacterGuidByName(ignoreName);
     if (!ignoreGuid)
+    {
+        sSocialMgr->SendFriendStatus(GetPlayer(), FRIEND_IGNORE_NOT_FOUND, ObjectGuid::Empty, false);
         return;
+    }
 
     FriendsResult ignoreResult;
 

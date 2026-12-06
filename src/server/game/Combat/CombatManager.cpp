@@ -95,7 +95,11 @@ void CombatReference::EndCombat()
             secondAI->JustExitedCombat();
 
     // ...and finally clean up the reference object
-    delete this;
+    // CombatReference has no virtual destructor, so a PvP ref must be deleted as its real type
+    if (_isPvP)
+        delete static_cast<PvPCombatReference*>(this);
+    else
+        delete this;
 }
 
 void CombatReference::Refresh()
