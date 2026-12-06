@@ -5,6 +5,7 @@ package aura_test
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -40,6 +41,7 @@ const (
 	rsNpcHostileDummy       = uint32(30888) // QA Test Dummy 80 Hostile Low Damage
 	rsItemEbonBladeSword    = uint32(38632)
 	rsSlotMainHand          = uint8(15)
+	rsSpellBonusDodge       = uint32(8273) // +35% dodge, permanent
 	rsSkillDefense          = uint32(95)
 	rsSkillTwoHandedSwords  = uint32(172)
 	// UNIT_FIELD_AURASTATE (OBJECT_END + 0x37); AURA_STATE_DEFENSE (1) is bit 0.
@@ -124,6 +126,26 @@ func (l *rsLog) waitRuneStrike(from int, timeout time.Duration) int {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+// waitProc waits for spell between the Rune Strike at idx and the next swing. A strike's procs arrive in the
+// same server update, so once one is in, the others are too.
+func (l *rsLog) waitProc(idx int, spell uint32, timeout time.Duration) {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		if _, _, procs := l.strike(idx); procs[spell] {
+			return
+		}
+	}
+}
+
+// waitTargetSwing waits for the target's first swing at the player, so it stands in melee range.
+func (l *rsLog) waitTargetSwing(timeout time.Duration) bool {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if len(l.swingsTaken()) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // strike returns whether the Rune Strike at idx hit the target, its miss reason if not, and the spells cast
@@ -220,11 +242,18 @@ func watchRuneStrikeProcs(t *testing.T, bot *e2eharness.ScenarioBot, target uint
 	return l
 }
 
-// waitDefenseState waits for a dodge or parry to set AURA_STATE_DEFENSE on the player.
-func waitDefenseState(bot *e2eharness.ScenarioBot, timeout time.Duration) bool {
+// waitDefenseState waits for a dodge or parry to set AURA_STATE_DEFENSE on the player. A player can't dodge or
+// parry an attack from behind, so it keeps facing the attacker, which may shift around it.
+func waitDefenseState(t *testing.T, bot *e2eharness.ScenarioBot, attacker uint64, timeout time.Duration) bool {
+	t.Helper()
+	var faced time.Time
 	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if o := bot.World.GetObject(bot.GUID); o != nil && o.Value(rsUnitFieldAuraState)&rsAuraStateDefense != 0 {
 			return true
+		}
+		if time.Since(faced) > time.Second {
+			bot.Face(t, attacker)
+			faced = time.Now()
 		}
 	}
 	return false
@@ -249,9 +278,12 @@ func TestAC_28700_RuneStrikeProcsNecrosisAndBloodCakedBlade(t *testing.T) {
 		dk.Learn(t, spell)
 	}
 	// A fresh level 80 has defense and sword skill 1: the dummy is almost never dodged or parried, and Rune
-	// Strike misses it often.
+	// Strike misses it often. Even at 400, a minute of swings can pass without one, hence the dodge buff.
 	dk.SetSkill(t, rsSkillDefense, 400, 400)
 	dk.SetSkill(t, rsSkillTwoHandedSwords, 400, 400)
+	// Passive and hidden from the client, so applied without waiting to see it.
+	_ = dk.World.SetTarget(dk.GUID)
+	dk.GM(t, fmt.Sprintf(".aura %d", rsSpellBonusDodge))
 	dk.EquipEntry(t, rsItemEbonBladeSword, 1)
 	dk.WaitEquippedSlot(t, rsItemEbonBladeSword, rsSlotMainHand, 10*time.Second)
 	mob := dk.Spawn(t, rsNpcHostileDummy, 15*time.Second)
@@ -266,17 +298,23 @@ func TestAC_28700_RuneStrikeProcsNecrosisAndBloodCakedBlade(t *testing.T) {
 	dk.Engage(t, mob, 15*time.Second)
 	_ = dk.World.AttackStop()
 	dk.WaitUnitTarget(t, mob, dk.GUID, 15*time.Second)
-	time.Sleep(2 * time.Second)
+	if !log.waitTargetSwing(15 * time.Second) {
+		e2eharness.Preconditionf(t, "dummy 0x%X never swung at the player", mob)
+	}
 
 	strikes, bloodCaked := 0, false
 	for window := 0; strikes < rsMaxStrikes && !bloodCaked; window++ {
 		if window >= rsMaxDefenseWindows {
 			e2eharness.Preconditionf(t, "only %d Rune Strike hits from %d dodges and parries", strikes, window)
 		}
-		dk.Face(t, mob)
-		if !waitDefenseState(dk, time.Minute) {
+		if !waitDefenseState(t, dk, mob, time.Minute) {
+			x, y, _, _ := dk.Pos()
+			var mx, my float32
+			if o := dk.World.GetObject(mob); o != nil {
+				mx, my = o.PosX, o.PosY
+			}
 			e2eharness.Preconditionf(t, "no dodge or parry against dummy 0x%X within a minute (swings at the player by "+
-				"VictimState: %v)", mob, log.swingsTaken())
+				"VictimState: %v; player at %.1f,%.1f, dummy cached at %.1f,%.1f)", mob, log.swingsTaken(), x, y, mx, my)
 		}
 		from := log.mark()
 		_ = dk.World.SetTarget(mob)
@@ -290,7 +328,7 @@ func TestAC_28700_RuneStrikeProcsNecrosisAndBloodCakedBlade(t *testing.T) {
 			t.Logf("dodge or parry %d: Rune Strike never went off", window+1)
 			continue
 		}
-		time.Sleep(500 * time.Millisecond)
+		log.waitProc(idx, rsSpellNecrosisDamage, 500*time.Millisecond)
 		hit, miss, procs := log.strike(idx)
 		if !hit {
 			t.Logf("dodge or parry %d: Rune Strike missed dummy 0x%X (SpellMissInfo %d)", window+1, mob, miss)
