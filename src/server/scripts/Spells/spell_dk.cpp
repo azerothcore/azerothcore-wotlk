@@ -2759,11 +2759,13 @@ class spell_dk_rime : public AuraScript
         if (!player)
             return;
 
-        // Reset cooldown of Howling Blast (all ranks)
+        // Reset cooldown of Howling Blast (all ranks). The clear is sent even with no cooldown to reset:
+        // it is what makes the client redraw a rune-recharge sweep that Freezing Fog has made obsolete.
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SPELL_DK_HOWLING_BLAST_R1);
         while (spellInfo)
         {
-            player->GetSpellHistory()->ResetCooldown(spellInfo->Id, true);
+            player->GetSpellHistory()->ResetCooldown(spellInfo->Id);
+            player->SendClearCooldown(spellInfo->Id, player);
             spellInfo = spellInfo->GetNextRankSpell();
         }
     }
