@@ -255,9 +255,13 @@ struct boss_dorothee : public ScriptedAI
             DoActions(instance);
             _startIntro = true;
         }
-        DoMeleeAttackIfReady();
 
         _scheduler.Update(diff);
+
+        if (!UpdateVictim())
+            return;
+
+        DoMeleeAttackIfReady();
     }
 private:
     TaskScheduler _scheduler;
