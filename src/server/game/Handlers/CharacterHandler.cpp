@@ -393,6 +393,12 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt)
     .WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
     {
+        if (PlayerLoading() || GetPlayer())
+        {
+            SendCharCreate(CHAR_CREATE_ERROR);
+            return;
+        }
+
         if (result)
         {
             SendCharCreate(CHAR_CREATE_NAME_IN_USE);
@@ -405,6 +411,12 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     })
     .WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
     {
+        if (PlayerLoading() || GetPlayer())
+        {
+            SendCharCreate(CHAR_CREATE_ERROR);
+            return;
+        }
+
         uint64 acctCharCount = 0;
         if (result)
         {
@@ -424,6 +436,12 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     })
     .WithChainingPreparedCallback([this, createInfo](QueryCallback& queryCallback, PreparedQueryResult result)
     {
+        if (PlayerLoading() || GetPlayer())
+        {
+            SendCharCreate(CHAR_CREATE_ERROR);
+            return;
+        }
+
         if (result)
         {
             Field* fields = result->Fetch();
@@ -441,6 +459,12 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
         std::function<void(PreparedQueryResult)> finalizeCharacterCreation = [this, createInfo](PreparedQueryResult result)
         {
+            if (PlayerLoading() || GetPlayer())
+            {
+                SendCharCreate(CHAR_CREATE_ERROR);
+                return;
+            }
+
             if (!sScriptMgr->CanAccountCreateCharacter(GetAccountId(), createInfo->Race, createInfo->Class))
             {
                 SendCharCreate(CHAR_CREATE_DISABLED);
@@ -1428,6 +1452,15 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
         return;
     }
 
+    ObjectGuid::LowType const requestedGuidLow = renameInfo->Guid.GetCounter();
+    if (PlayerLoading() || GetPlayer() ||
+        ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(requestedGuidLow)) ||
+        sWorldSessionMgr->FindOfflineSessionForCharacterGUID(requestedGuidLow))
+    {
+        SendCharRename(CHAR_CREATE_ERROR, renameInfo.get());
+        return;
+    }
+
     Field* fields = result->Fetch();
 
     ObjectGuid::LowType guidLow = fields[0].Get<uint32>();
@@ -1441,13 +1474,6 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
     }
 
     atLoginFlags &= ~AT_LOGIN_RENAME;
-
-    // pussywizard:
-    if (ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(guidLow)) || sWorldSessionMgr->FindOfflineSessionForCharacterGUID(guidLow))
-    {
-        SendCharRename(CHAR_CREATE_ERROR, renameInfo.get());
-        return;
-    }
 
     // Update name and at_login flag in the db
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_NAME_AT_LOGIN);
@@ -1720,6 +1746,13 @@ void WorldSession::HandleCharCustomize(WorldPacket& recvData)
 void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomizeInfo> customizeInfo, PreparedQueryResult result)
 {
     if (!result)
+    {
+        SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
+        return;
+    }
+
+    if (PlayerLoading() || GetPlayer() || ObjectAccessor::FindConnectedPlayer(customizeInfo->Guid) ||
+        sWorldSessionMgr->FindOfflineSessionForCharacterGUID(customizeInfo->Guid.GetCounter()))
     {
         SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
         return;
@@ -2041,6 +2074,12 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     }
 
     ObjectGuid::LowType lowGuid = factionChangeInfo->Guid.GetCounter();
+    if (PlayerLoading() || GetPlayer() || ObjectAccessor::FindConnectedPlayer(factionChangeInfo->Guid) ||
+        sWorldSessionMgr->FindOfflineSessionForCharacterGUID(lowGuid))
+    {
+        SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
+        return;
+    }
 
     // get the players old (at this moment current) race
     CharacterCacheEntry const* playerData = sCharacterCache->GetCharacterCacheByGuid(factionChangeInfo->Guid);
