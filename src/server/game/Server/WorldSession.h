@@ -34,6 +34,8 @@
 #include "QueryHolder.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include <atomic>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <utility>
@@ -562,6 +564,10 @@ public:
     bool DisallowHyperlinksAndMaybeKick(std::string_view str);
 
     void QueuePacket(WorldPacket* new_packet);
+    [[nodiscard]] std::size_t GetRecvQueueCount() const { return _recvQueueCount.load(std::memory_order_relaxed); }
+    [[nodiscard]] std::size_t GetRecvQueueBytes() const { return _recvQueueBytes.load(std::memory_order_relaxed); }
+    [[nodiscard]] bool IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBytes,
+                                           std::size_t incomingBytes) const;
     bool Update(uint32 diff, PacketFilter& updater);
 
     /// Handle the authentication waiting queue (to be completed)
@@ -1330,6 +1336,8 @@ private:
     uint32 recruiterId;
     bool isRecruiter;
     LockedQueue<WorldPacket*> _recvQueue;
+    std::atomic<std::size_t> _recvQueueCount{0};
+    std::atomic<std::size_t> _recvQueueBytes{0};
     uint32 m_currentVendorEntry;
     ObjectGuid m_currentBankerGUID;
     uint32 _offlineTime;

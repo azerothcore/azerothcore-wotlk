@@ -25,7 +25,9 @@
 #include "Util.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <atomic>
 #include <boost/asio/ip/tcp.hpp>
+#include <cstddef>
 
 using boost::asio::ip::tcp;
 
@@ -72,6 +74,10 @@ class AC_GAME_API WorldSocket final : public Socket<WorldSocket>
     typedef Socket<WorldSocket> BaseSocket;
 
 public:
+    static constexpr uint32 DEFAULT_MAX_RECV_QUEUE_PACKETS = 2000;
+    static constexpr std::size_t DEFAULT_MAX_RECV_QUEUE_BYTES = 1024 * 1024;
+    static constexpr std::size_t DEFAULT_MAX_SEND_QUEUE_BYTES = BaseSocket::DEFAULT_MAX_WRITE_QUEUE_BYTES;
+
     WorldSocket(IoContextTcpSocket&& socket);
     ~WorldSocket();
 
@@ -84,6 +90,15 @@ public:
     void SendPacket(WorldPacket const& packet);
 
     void SetSendBufferSize(std::size_t sendBufferSize) { _sendBufferSize = sendBufferSize; }
+    void SetMaxRecvQueuePackets(uint32 maxRecvQueuePackets) { _maxRecvQueuePackets = maxRecvQueuePackets; }
+    void SetMaxRecvQueueBytes(std::size_t maxRecvQueueBytes) { _maxRecvQueueBytes = maxRecvQueueBytes; }
+    void SetMaxSendQueueBytes(std::size_t maxSendQueueBytes)
+    {
+        _maxSendQueueBytes = maxSendQueueBytes;
+        SetMaxWriteQueueBytes(maxSendQueueBytes);
+    }
+
+    [[nodiscard]] std::size_t GetBufferQueueBytes() const { return _bufferQueueBytes.load(std::memory_order_relaxed); }
 
     bool IsLoggingPackets() const { return _loggingPackets; }
     void SetPacketLogging(bool state) { _loggingPackets = state; }
@@ -132,7 +147,12 @@ private:
     MessageBuffer _headerBuffer;
     MessageBuffer _packetBuffer;
     MPSCQueue<EncryptableAndCompressiblePacket, &EncryptableAndCompressiblePacket::SocketQueueLink> _bufferQueue;
+    std::atomic<std::size_t> _bufferQueueBytes{0};
     std::size_t _sendBufferSize;
+    uint32 _maxRecvQueuePackets;
+    std::size_t _maxRecvQueueBytes;
+    std::size_t _maxSendQueueBytes;
+    std::atomic<bool> _sendQueueLimitLogged{false};
 
     QueryCallbackProcessor _queryProcessor;
     std::string _ipCountry;

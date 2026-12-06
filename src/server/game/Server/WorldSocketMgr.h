@@ -24,6 +24,7 @@
 #define __WORLDSOCKETMGR_H
 
 #include "SocketMgr.h"
+#include <cstddef>
 
 class WorldSocket;
 
@@ -44,6 +45,9 @@ public:
     void OnSocketOpen(IoContextTcpSocket&& sock, uint32 threadIndex) override;
 
     std::size_t GetApplicationSendBufferSize() const { return _socketApplicationSendBufferSize; }
+    [[nodiscard]] uint32 GetMaxRecvQueuePackets() const { return _maxRecvQueuePackets; }
+    [[nodiscard]] std::size_t GetMaxRecvQueueBytes() const { return _maxRecvQueueBytes; }
+    [[nodiscard]] std::size_t GetMaxSendQueueBytes() const { return _maxSendQueueBytes; }
 
 protected:
     WorldSocketMgr();
@@ -58,6 +62,9 @@ protected:
 private:
     int32 _socketSystemSendBufferSize;
     int32 _socketApplicationSendBufferSize;
+    uint32 _maxRecvQueuePackets;
+    std::size_t _maxRecvQueueBytes;
+    std::size_t _maxSendQueueBytes;
     bool _tcpNoDelay;
 };
 
