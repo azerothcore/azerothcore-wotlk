@@ -245,16 +245,15 @@ void WorldSession::HandleSpiritHealerActivateOpcode(WorldPacket& recvData)
 
     recvData >> guid;
 
+    if (!GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return;
+
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_SPIRITHEALER);
     if (!unit)
     {
         LOG_DEBUG("network", "WORLD: HandleSpiritHealerActivateOpcode - Unit ({}) not found or you can not interact with him.", guid.ToString());
         return;
     }
-
-    // remove fake death
-    if (GetPlayer()->HasUnitState(UNIT_STATE_DIED))
-        GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
 
     SendSpiritResurrect();
 }

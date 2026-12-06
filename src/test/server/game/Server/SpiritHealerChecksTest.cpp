@@ -478,3 +478,37 @@ TEST_F(SpiritHealerChecksTest, ResurrectResponseAllowsAcceptInArenaDuringCorpseD
     EXPECT_TRUE(Actor->IsBeingTeleported() || !ResurrectTracker::ResurrectedPlayers.empty());
 }
 
+// Spirit healer activation ghost checks
+
+TEST_F(SpiritHealerChecksTest, SpiritHealerActivateRejectsLivingPlayer)
+{
+    TestSpiritNpc* healer = SpawnNpc(9820, TEST_SPIRIT_HEALER_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITHEALER, 102.0f, 100.0f);
+
+    SendSpiritHealerActivate(Actor, healer->GetGUID());
+
+    EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
+}
+
+TEST_F(SpiritHealerChecksTest, SpiritHealerActivateRejectsUnreleasedCorpse)
+{
+    MakeUnreleasedDead();
+    TestSpiritNpc* healer = SpawnNpc(9821, TEST_SPIRIT_HEALER_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITHEALER, 102.0f, 100.0f);
+
+    SendSpiritHealerActivate(Actor, healer->GetGUID());
+
+    EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
+}
+
+TEST_F(SpiritHealerChecksTest, SpiritHealerActivateAcceptsGhost)
+{
+    MakeGhost();
+    TestSpiritNpc* healer = SpawnNpc(9822, TEST_SPIRIT_HEALER_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITHEALER, 102.0f, 100.0f);
+
+    SendSpiritHealerActivate(Actor, healer->GetGUID());
+
+    ASSERT_EQ(ResurrectTracker::ResurrectedPlayers.size(), 1u);
+    EXPECT_EQ(ResurrectTracker::ResurrectedPlayers[0], Actor->GetGUID());
+}
