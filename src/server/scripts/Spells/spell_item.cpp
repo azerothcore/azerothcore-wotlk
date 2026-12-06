@@ -4696,7 +4696,6 @@ static bool IsDamageHealOrHoTCast(ProcEventInfo& eventInfo)
 // 49622 - Bonus Mana Regen (Je'Tze's Bell)
 // 60490 - Embrace of the Spider
 // 60519 - Spark of Life
-// 60524 - Majestic Dragon Figurine
 // 64738 - Show of Faith
 // 65002 - Bonus Mana Regen (Sif's Remembrance)
 class spell_item_proc_on_hot_cast : public AuraScript
