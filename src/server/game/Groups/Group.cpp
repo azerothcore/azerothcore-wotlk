@@ -17,6 +17,8 @@
 
 #include "Group.h"
 #include "AreaDefines.h"
+#include "ArenaTeam.h"
+#include "ArenaTeamMgr.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "Config.h"
@@ -40,8 +42,6 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
-#include "ArenaTeam.h"
-#include "ArenaTeamMgr.h"
 
 Roll::Roll(ObjectGuid _guid, LootItem const& li, bool _lootedInRaid) : itemGUID(_guid), itemid(li.itemid),
     itemRandomPropId(li.randomPropertyId), itemRandomSuffix(li.randomSuffix), itemCount(li.count), lootedInRaid(_lootedInRaid),
@@ -1468,6 +1468,17 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
     }
 }
 
+bool Group::IsMasterLootCandidate(Player const* player, WorldObject const* lootSource) const
+{
+    if (!player || !lootSource || !player->IsInWorld() || player->GetGroup() != this)
+        return false;
+
+    if (player->IsAtLootRewardDistance(lootSource))
+        return true;
+
+    return !lootSource->GetAllowedLooters().empty() && lootSource->HasAllowedLooter(player->GetGUID());
+}
+
 void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
 {
     LOG_DEBUG("network", "Group::MasterLoot (SMSG_LOOT_MASTER_LIST, 330)");
@@ -1489,23 +1500,11 @@ void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
     }
 
     std::vector<Player*> looters;
-    bool hasAllowedLooters = !pLootedObject->GetAllowedLooters().empty();
     for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
     {
         Player* looter = itr->GetSource();
-        if (!looter->IsInWorld())
-        {
-            continue;
-        }
-
-        bool canLoot = looter->IsAtLootRewardDistance(pLootedObject);
-        if (!canLoot && hasAllowedLooters)
-            canLoot = pLootedObject->HasAllowedLooter(looter->GetGUID());
-
-        if (canLoot)
-        {
+        if (IsMasterLootCandidate(looter, pLootedObject))
             looters.push_back(looter);
-        }
     }
 
     WorldPacket data(SMSG_LOOT_MASTER_LIST, 1 + looters.size() * (1 + 8));
