@@ -588,6 +588,8 @@ public:
     void RecalculateDelayMomentForDst();
     bool IsNeedSendToClient(bool go) const;
 
+    uint64 CalculateBatchingDelay() const;
+
     CurrentSpellTypes GetCurrentContainer() const;
 
     WorldObject* GetCaster() const { return m_caster; }
