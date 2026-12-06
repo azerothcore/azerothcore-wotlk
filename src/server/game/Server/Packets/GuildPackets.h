@@ -147,7 +147,7 @@ namespace WorldPackets
 
             void Read() override;
 
-            String<128, Strings::NoHyperlinks> MotdText;
+            String<128 * 4, Strings::Utf8Length<128>, Strings::NoHyperlinks> MotdText;
         };
 
         class GuildCommandResult final : public ServerPacket
@@ -278,7 +278,7 @@ namespace WorldPackets
             uint32 Flags = 0;
             uint32 TabFlags[GUILD_BANK_MAX_TABS];
             uint32 TabWithdrawItemLimit[GUILD_BANK_MAX_TABS];
-            String<15, Strings::NoHyperlinks> RankName;
+            String<15 * 4, Strings::Utf8Length<15>, Strings::NoHyperlinks> RankName;
         };
 
         class GuildAddRank final : public ClientPacket
@@ -288,7 +288,7 @@ namespace WorldPackets
 
             void Read() override;
 
-            String<15, Strings::NoHyperlinks> Name;
+            String<15 * 4, Strings::Utf8Length<15>, Strings::NoHyperlinks> Name;
         };
 
         class GuildDeleteRank final : public ClientPacket
@@ -306,7 +306,7 @@ namespace WorldPackets
 
             void Read() override;
 
-            String<500, Strings::NoHyperlinks> InfoText;
+            String<500 * 4, Strings::Utf8Length<500>, Strings::NoHyperlinks> InfoText;
         };
 
         class GuildSetMemberNote final : public ClientPacket
@@ -317,7 +317,7 @@ namespace WorldPackets
             void Read() override;
 
             std::string NoteeName;
-            String<31, Strings::NoHyperlinks> Note;
+            String<31 * 4, Strings::Utf8Length<31>, Strings::NoHyperlinks> Note;
         };
 
         class GuildDelete final : public ClientPacket
@@ -397,7 +397,7 @@ namespace WorldPackets
 
             ObjectGuid Banker;
             uint8 BankTab = 0;
-            String<16, Strings::NoHyperlinks> Name;
+            String<15 * 4, Strings::Utf8Length<15>, Strings::NoHyperlinks> Name;
             String<100> Icon;
         };
 
@@ -582,7 +582,7 @@ namespace WorldPackets
             void Read() override;
 
             uint8 Tab = 0;
-            String<500, Strings::NoHyperlinks> TabText;
+            String<500 * 4, Strings::Utf8Length<500>, Strings::NoHyperlinks> TabText;
         };
 
         class GuildSetGuildMaster final : public ClientPacket

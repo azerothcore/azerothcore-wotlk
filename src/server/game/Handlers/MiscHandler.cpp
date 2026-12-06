@@ -17,12 +17,12 @@
 
 #include "AccountMgr.h"
 #include "BattlefieldMgr.h"
-#include "RBAC.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
 #include "Common.h"
+#include "Corpse.h"
 #include "DBCEnums.h"
 #include "DatabaseEnv.h"
 #include "GameObjectAI.h"
@@ -44,6 +44,7 @@
 #include "OutdoorPvP.h"
 #include "Pet.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "Spell.h"
@@ -53,8 +54,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <zlib.h>
-
-#include "Corpse.h"
 
 void WorldSession::HandleRepopRequestOpcode(WorldPacket& recv_data)
 {
@@ -1745,10 +1744,5 @@ void WorldSession::HandleUpdateMissileTrajectory(WorldPacket& recvPacket)
     spell->m_targets.SetSpeed(speed);
 
     if (moveStop)
-    {
-        uint32 opcode;
-        recvPacket >> opcode;
-        recvPacket.SetOpcode(opcode);
-        HandleMovementOpcodes(recvPacket);
-    }
+        HandleEmbeddedMovement(recvPacket);
 }

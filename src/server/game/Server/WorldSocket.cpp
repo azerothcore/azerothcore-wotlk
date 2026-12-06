@@ -15,9 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "TC9Sidecar.h"
 #include "WorldSocket.h"
 #include "AccountMgr.h"
+#include "AddonMgr.h"
 #include "Config.h"
 #include "CryptoHash.h"
 #include "CryptoRandom.h"
@@ -26,19 +26,25 @@
 #include "IPLocation.h"
 #include "Opcodes.h"
 #include "PacketLog.h"
+#include "RBAC.h"
 #include "Random.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
+#include "ServerPktHeader.h"
+#include "TC9Sidecar.h"
 #include "World.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
-#include "RBAC.h"
-#include "zlib.h"
+#include <list>
 #include <memory>
-
-#include "ServerPktHeader.h"
+#include <zlib.h>
 
 using boost::asio::ip::tcp;
+
+namespace
+{
+    constexpr std::size_t MIN_SERVER_PACKET_HEADER_SIZE = 4;
+}
 
 void compressBuff(void* dst, uint32* dst_size, void* src, int src_size)
 {
@@ -119,7 +125,9 @@ void EncryptableAndCompressiblePacket::CompressIfNeeded()
 }
 
 WorldSocket::WorldSocket(IoContextTcpSocket&& socket)
-    : Socket(std::move(socket)), _OverSpeedPings(0), _worldSession(nullptr), _authed(false), _sendBufferSize(4096), _loggingPackets(false)
+    : Socket(std::move(socket)), _OverSpeedPings(0), _worldSession(nullptr), _authed(false), _sendBufferSize(4096),
+      _maxRecvQueuePackets(DEFAULT_MAX_RECV_QUEUE_PACKETS), _maxRecvQueueBytes(DEFAULT_MAX_RECV_QUEUE_BYTES),
+      _maxSendQueueBytes(DEFAULT_MAX_SEND_QUEUE_BYTES), _loggingPackets(false)
 {
     Acore::Crypto::GetRandomBytes(_authSeed);
     _headerBuffer.Resize(sizeof(ClientPktHeader));
@@ -165,6 +173,9 @@ void WorldSocket::CheckIpCallback(PreparedQueryResult result)
 
 bool WorldSocket::Update()
 {
+    if (IsClosed())
+        return false;
+
     EncryptableAndCompressiblePacket* queued;
     if (_bufferQueue.Dequeue(queued))
     {
@@ -173,6 +184,7 @@ bool WorldSocket::Update()
         std::size_t currentPacketSize;
         do
         {
+            _bufferQueueBytes.fetch_sub(queued->size() + MIN_SERVER_PACKET_HEADER_SIZE, std::memory_order_relaxed);
             queued->CompressIfNeeded();
             ServerPktHeader header(queued->size() + 2, queued->GetOpcode());
             if (queued->NeedsEncryption())
@@ -180,9 +192,15 @@ bool WorldSocket::Update()
 
             currentPacketSize = queued->size() + header.getHeaderLength();
 
-            if (buffer.GetRemainingSpace() < currentPacketSize)
+            if (buffer.GetRemainingSpace() < currentPacketSize && buffer.GetActiveSize() > 0)
             {
                 QueuePacket(std::move(buffer));
+                if (IsClosed())
+                {
+                    delete queued;
+                    return false;
+                }
+
                 buffer.Resize(_sendBufferSize);
             }
 
@@ -210,7 +228,11 @@ bool WorldSocket::Update()
         } while (_bufferQueue.Dequeue(queued));
 
         if (buffer.GetActiveSize() > 0)
+        {
             QueuePacket(std::move(buffer));
+            if (IsClosed())
+                return false;
+        }
     }
 
     if (!BaseSocket::Update())
@@ -483,6 +505,18 @@ WorldSocket::ReadDataHandlerResult WorldSocket::ReadDataHandler()
         return ReadDataHandlerResult::Error;
     }
 
+    if (_worldSession->IsRecvQueueExceeded(_maxRecvQueuePackets, _maxRecvQueueBytes, packetToQueue->size()))
+    {
+        LOG_ERROR("network",
+            "WorldSocket::ReadDataHandler: closing connection {} ({}) because receive queue exceeded limit "
+            "(packets: {}/{}, bytes: {}+{}/{})",
+            GetRemoteIpAddress().to_string(), _worldSession->GetPlayerInfo(),
+            _worldSession->GetRecvQueueCount(), _maxRecvQueuePackets,
+            _worldSession->GetRecvQueueBytes(), packetToQueue->size(), _maxRecvQueueBytes);
+        delete packetToQueue;
+        return ReadDataHandlerResult::Error;
+    }
+
     // Our Idle timer will reset on any non PING opcodes on login screen, allowing us to catch people idling.
     if (packetToQueue->GetOpcode() != CMSG_WARDEN_DATA)
     {
@@ -518,6 +552,30 @@ void WorldSocket::SendPacket(WorldPacket const& packet)
 {
     if (!IsOpen())
         return;
+
+    // Increment before enqueueing so Update() never subtracts before the packet is accounted for.
+    std::size_t const packetBytes = packet.size() + MIN_SERVER_PACKET_HEADER_SIZE;
+    if (_maxSendQueueBytes > 0)
+    {
+        std::size_t const prevBufferBytes = _bufferQueueBytes.fetch_add(packetBytes, std::memory_order_relaxed);
+        std::size_t const writeQueueBytes = GetWriteQueueBytes();
+        if (prevBufferBytes > _maxSendQueueBytes || writeQueueBytes > _maxSendQueueBytes - prevBufferBytes ||
+            packetBytes > _maxSendQueueBytes - prevBufferBytes - writeQueueBytes)
+        {
+            _bufferQueueBytes.fetch_sub(packetBytes, std::memory_order_relaxed);
+            if (!_sendQueueLimitLogged.exchange(true, std::memory_order_relaxed))
+                LOG_ERROR("network",
+                    "WorldSocket::SendPacket: closing connection {} because send queue exceeded limit "
+                    "({} + {} + {} > {} bytes)",
+                    GetRemoteIpAddress().to_string(), prevBufferBytes, writeQueueBytes, packetBytes,
+                    _maxSendQueueBytes);
+
+            CloseSocket();
+            return;
+        }
+    }
+    else
+        _bufferQueueBytes.fetch_add(packetBytes, std::memory_order_relaxed);
 
     if (sPacketLog->CanLogPacket() && IsLoggingPackets())
         sPacketLog->LogPacket(packet, SERVER_TO_CLIENT, GetRemoteIpAddress(), GetRemotePort());
@@ -659,17 +717,6 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
             }
         }
 
-        //! Negative mutetime indicates amount of minutes to be muted effective on next login - which is now.
-        if (account.MuteTime < 0)
-        {
-            account.MuteTime = GameTime::GetGameTime().count() + std::llabs(account.MuteTime);
-
-            auto* stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_MUTE_TIME_LOGIN);
-            stmt->SetData(0, account.MuteTime);
-            stmt->SetData(1, account.Id);
-            LoginDatabase.Execute(stmt);
-        }
-
         if (account.IsBanned)
         {
             SendAuthResponseError(AUTH_BANNED);
@@ -690,7 +737,21 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
             DelayedCloseSocket();
             return;
         }
+    }
 
+    std::list<AddonInfo> addons;
+    if (!AddonMgr::ParseAddonsInfo(authSession->AddonInfo, addons))
+    {
+        SendAuthResponseError(AUTH_REJECT);
+        LOG_ERROR("network",
+            "WorldSocket::HandleAuthSession: Rejecting account {} ('{}') from {} due to invalid addon info.",
+            account.Id, authSession->Account, address);
+        DelayedCloseSocket();
+        return;
+    }
+
+    if (!sToCloud9Sidecar->ClusterModeEnabled())
+    {
         LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, address);
 
         // Update the last_ip in the database as it was successful for login
@@ -698,6 +759,17 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         stmt->SetData(0, address);
         stmt->SetData(1, authSession->Account);
         LoginDatabase.Execute(stmt);
+
+        //! Negative mutetime indicates amount of seconds to be muted effective on next login - which is now.
+        if (account.MuteTime < 0)
+        {
+            account.MuteTime = GameTime::GetGameTime().count() + std::llabs(account.MuteTime);
+
+            auto* stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_MUTE_TIME_LOGIN);
+            stmt->SetData(0, account.MuteTime);
+            stmt->SetData(1, account.Id);
+            LoginDatabase.Execute(stmt);
+        }
     }
 
     // At this point, we can safely hook a successful login
@@ -710,7 +782,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
     _worldSession = new WorldSession(account.Id, std::move(authSession->Account), account.Flags, shared_from_this(), account.Security,
         account.Expansion, account.MuteTime, account.Locale, account.Recruiter, account.IsRectuiter, account.Security ? true : false, account.TotalTime);
 
-    _worldSession->ReadAddonsInfo(authSession->AddonInfo);
+    _worldSession->ApplyAddonsInfo(std::move(addons));
 
     // Initialize Warden system only if it is enabled by config
     if (!sToCloud9Sidecar->ClusterModeEnabled() && wardenActive)
