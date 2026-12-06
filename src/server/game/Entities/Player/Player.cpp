@@ -3693,7 +3693,7 @@ void Player::RemoveArenaSpellCooldowns(bool removeActivePetCooldowns)
     SpellHistory::Clock::time_point const longCooldownEnd = GameTime::GetSystemTime() + 10min;
     GetSpellHistory()->ResetCooldowns([longCooldownEnd](SpellHistory::CooldownStorageType::iterator itr) -> bool
     {
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
         if (!spellInfo)
             return false;
 
@@ -11704,7 +11704,8 @@ void Player::ApplyEquipCooldown(Item* pItem)
             continue;
 
         GetSpellHistory()->AddCooldown(spellData.SpellId, pItem->GetEntry(), 30s);
-        GetSpellHistory()->AnnounceToSpectators(spellData.SpellId, 30 * IN_MILLISECONDS);
+        GetSpellHistory()->AnnounceToSpectators(SpellHistory::SpellCooldownKey{ spellData.SpellId, 0 },
+            30 * IN_MILLISECONDS);
 
         WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
         data << pItem->GetGUID();
@@ -11726,6 +11727,35 @@ void Player::ApplyEquipCooldown(Item* pItem)
         for (uint8 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
             if (enchantment->type[effect] == ITEM_ENCHANTMENT_TYPE_EQUIP_SPELL && enchantment->spellid[effect])
                 applyProcCooldown(enchantment->spellid[effect]);
+
+        // use-spell enchantments are not listed in the item template spell list either
+        for (uint8 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
+        {
+            if (enchantment->type[effect] != ITEM_ENCHANTMENT_TYPE_USE_SPELL || !enchantment->spellid[effect])
+                continue;
+
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchantment->spellid[effect]);
+            if (!spellInfo)
+                continue;
+
+            // same floor as an item template on-use spell: no cooldown for an insignificant spell cooldown
+            if (spellInfo->RecoveryTime <= 3000 && spellInfo->CategoryRecoveryTime <= 3000)
+                continue;
+
+            // never shorten a longer cooldown this item entry already has
+            if (GetSpellHistory()->HasCooldown(spellInfo->Id, pItem->GetEntry())
+                && GetSpellHistory()->GetRemainingCooldown(spellInfo, pItem->GetEntry()) > 30 * IN_MILLISECONDS)
+                continue;
+
+            GetSpellHistory()->AddCooldown(spellInfo->Id, pItem->GetEntry(), 30s, true);
+            GetSpellHistory()->AnnounceToSpectators(SpellHistory::SpellCooldownKey{ spellInfo->Id, pItem->GetEntry() },
+                30 * IN_MILLISECONDS);
+
+            WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
+            data << pItem->GetGUID();
+            data << uint32(spellInfo->Id);
+            SendDirectMessage(&data);
+        }
     }
 }
 
