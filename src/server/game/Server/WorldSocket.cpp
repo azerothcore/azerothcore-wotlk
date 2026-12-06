@@ -703,7 +703,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         stmt->SetData(1, authSession->Account);
         LoginDatabase.Execute(stmt);
 
-        //! Negative mutetime indicates amount of minutes to be muted effective on next login - which is now.
+        //! Negative mutetime indicates amount of seconds to be muted effective on next login - which is now.
         if (account.MuteTime < 0)
         {
             account.MuteTime = GameTime::GetGameTime().count() + std::llabs(account.MuteTime);
