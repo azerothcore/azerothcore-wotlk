@@ -53,8 +53,8 @@
 #include "GridNotifiersImpl.h"
 #include "GroupMgr.h"
 #include "GuildMgr.h"
-#include "InstanceSaveMgr.h"
 #include "IPLocation.h"
+#include "InstanceSaveMgr.h"
 #include "ItemEnchantmentMgr.h"
 #include "LFGMgr.h"
 #include "Language.h"
@@ -81,8 +81,8 @@
 #include "SkillExtraItems.h"
 #include "SmartAI.h"
 #include "SpellMgr.h"
-#include "TaskScheduler.h"
 #include "TC9Sidecar.h"
+#include "TaskScheduler.h"
 #include "TicketMgr.h"
 #include "Transport.h"
 #include "TransportMgr.h"
@@ -194,11 +194,7 @@ void World::LoadConfigSettings(bool reload)
 
     _worldConfig.Initialize(reload);
 
-    for (uint8 i = 0; i < MAX_MOVE_TYPE; ++i)
-        playerBaseMoveSpeed[i] = baseMoveSpeed[i] * getRate(RATE_MOVESPEED_PLAYER);
-
-    for (uint8 i = 0; i < MAX_MOVE_TYPE; ++i)
-        baseMoveSpeed[i] *= getRate(RATE_MOVESPEED_NPC);
+    ApplyMoveSpeedRates(getRate(RATE_MOVESPEED_NPC), getRate(RATE_MOVESPEED_PLAYER));
 
     if (reload)
     {
@@ -1071,7 +1067,12 @@ void World::SetInitialWorldSettings()
 
     if (sConfigMgr->isDryRun())
     {
+        // exit() below skips the ordered teardown in main() (mapManagementHandle):
+        // OutdoorPvP holds raw Map pointers and must go before the maps
+        sBattlegroundMgr->DeleteAllBattlegrounds();
+        sOutdoorPvPMgr->Die();
         sMapMgr->UnloadAll();
+        sScriptMgr->OnAfterUnloadAllMaps();
 
         if (uint32 failed = DBUpdaterUtil::GetFailedUpdateCount())
         {
@@ -1100,7 +1101,7 @@ void World::DetectDBCLang()
     uint8 default_locale = TOTAL_LOCALES;
     for (uint8 i = default_locale - 1; i < TOTAL_LOCALES; --i) // -1 will be 255 due to uint8
     {
-        if (race->name[i][0] != '\0')                     // check by race names
+        if (IsLocaleRegistered(LocaleConstant(i)) && race->name[i][0] != '\0') // check by race names
         {
             default_locale = i;
             _availableDbcLocaleMask |= (1 << i);
@@ -1253,6 +1254,8 @@ void World::Update(uint32 diff)
         METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update maps"));
         sMapMgr->Update(diff);
     }
+
+    sGroupMgr->ProcessPendingEndRolls();
 
     if (getBoolConfig(CONFIG_AUTOBROADCAST))
     {

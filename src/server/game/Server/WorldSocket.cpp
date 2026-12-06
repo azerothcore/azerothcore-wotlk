@@ -15,9 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "TC9Sidecar.h"
 #include "WorldSocket.h"
 #include "AccountMgr.h"
+#include "AddonMgr.h"
 #include "Config.h"
 #include "CryptoHash.h"
 #include "CryptoRandom.h"
@@ -26,17 +26,18 @@
 #include "IPLocation.h"
 #include "Opcodes.h"
 #include "PacketLog.h"
+#include "RBAC.h"
 #include "Random.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
+#include "ServerPktHeader.h"
+#include "TC9Sidecar.h"
 #include "World.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
-#include "RBAC.h"
-#include "zlib.h"
+#include <list>
 #include <memory>
-
-#include "ServerPktHeader.h"
+#include <zlib.h>
 
 using boost::asio::ip::tcp;
 
@@ -383,7 +384,7 @@ struct AccountInfo
         Expansion = fields[5].Get<uint8>();
         Flags = fields[6].Get<uint32>();
         MuteTime = fields[7].Get<int64>();
-        Locale = LocaleConstant(fields[8].Get<uint8>());
+        Locale = GetLocaleByName(fields[8].Get<std::string>());
         Recruiter = fields[9].Get<uint32>();
         OS = fields[10].Get<std::string>();
         TotalTime = fields[11].Get<uint32>();
@@ -394,9 +395,6 @@ struct AccountInfo
         uint32 world_expansion = sWorld->getIntConfig(CONFIG_EXPANSION);
         if (Expansion > world_expansion)
             Expansion = world_expansion;
-
-        if (Locale >= TOTAL_LOCALES)
-            Locale = LOCALE_enUS;
     }
 };
 
@@ -662,17 +660,6 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
             }
         }
 
-        //! Negative mutetime indicates amount of minutes to be muted effective on next login - which is now.
-        if (account.MuteTime < 0)
-        {
-            account.MuteTime = GameTime::GetGameTime().count() + std::llabs(account.MuteTime);
-
-            auto* stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_MUTE_TIME_LOGIN);
-            stmt->SetData(0, account.MuteTime);
-            stmt->SetData(1, account.Id);
-            LoginDatabase.Execute(stmt);
-        }
-
         if (account.IsBanned)
         {
             SendAuthResponseError(AUTH_BANNED);
@@ -693,7 +680,21 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
             DelayedCloseSocket();
             return;
         }
+    }
 
+    std::list<AddonInfo> addons;
+    if (!AddonMgr::ParseAddonsInfo(authSession->AddonInfo, addons))
+    {
+        SendAuthResponseError(AUTH_REJECT);
+        LOG_ERROR("network",
+            "WorldSocket::HandleAuthSession: Rejecting account {} ('{}') from {} due to invalid addon info.",
+            account.Id, authSession->Account, address);
+        DelayedCloseSocket();
+        return;
+    }
+
+    if (!sToCloud9Sidecar->ClusterModeEnabled())
+    {
         LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, address);
 
         // Update the last_ip in the database as it was successful for login
@@ -701,6 +702,17 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         stmt->SetData(0, address);
         stmt->SetData(1, authSession->Account);
         LoginDatabase.Execute(stmt);
+
+        //! Negative mutetime indicates amount of seconds to be muted effective on next login - which is now.
+        if (account.MuteTime < 0)
+        {
+            account.MuteTime = GameTime::GetGameTime().count() + std::llabs(account.MuteTime);
+
+            auto* stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_MUTE_TIME_LOGIN);
+            stmt->SetData(0, account.MuteTime);
+            stmt->SetData(1, account.Id);
+            LoginDatabase.Execute(stmt);
+        }
     }
 
     // At this point, we can safely hook a successful login
@@ -713,7 +725,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
     _worldSession = new WorldSession(account.Id, std::move(authSession->Account), account.Flags, shared_from_this(), account.Security,
         account.Expansion, account.MuteTime, account.Locale, account.Recruiter, account.IsRectuiter, account.Security ? true : false, account.TotalTime);
 
-    _worldSession->ReadAddonsInfo(authSession->AddonInfo);
+    _worldSession->ApplyAddonsInfo(std::move(addons));
 
     // Initialize Warden system only if it is enabled by config
     if (!sToCloud9Sidecar->ClusterModeEnabled() && wardenActive)

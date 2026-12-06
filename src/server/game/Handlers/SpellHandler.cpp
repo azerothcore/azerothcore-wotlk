@@ -32,6 +32,19 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+void WorldSession::HandleEmbeddedMovement(WorldPacket& recvPacket)
+{
+    uint32 opcode = recvPacket.read<uint32>();
+    if (opcode != MSG_MOVE_STOP)
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    recvPacket.SetOpcode(MSG_MOVE_STOP);
+    HandleMovementOpcodes(recvPacket);
+}
+
 void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets)
 {
     // some spell cast packet including more data (for projectiles?)
@@ -48,10 +61,7 @@ void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlag
         uint8 hasMovementData;
         recvPacket >> hasMovementData;
         if (hasMovementData)
-        {
-            recvPacket.SetOpcode(recvPacket.read<uint32>());
-            HandleMovementOpcodes(recvPacket);
-        }
+            HandleEmbeddedMovement(recvPacket);
     }
 }
 
@@ -107,8 +117,8 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
     }
 
     // try queue spell if it can't be executed right now
-    if (!_player->CanExecutePendingSpellCastRequest(spellInfo))
-        if (_player->CanRequestSpellCast(spellInfo))
+    if (!_player->CanExecutePendingSpellCastRequest(spellInfo, pItem->GetEntry()))
+        if (_player->CanRequestSpellCast(spellInfo, pItem->GetEntry()))
         {
             WorldPacket packetCopy(recvPacket); // Copy the packet
             packetCopy.rpos(0); // Reset read position to the start of the buffer.
@@ -116,7 +126,9 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
                 spellId,
                 spellInfo->GetCategory(),
                 std::move(packetCopy), // Move ownership of copied packet
-                true // itemCast
+                true, // itemCast
+                false,
+                pItem->GetEntry()
             );
             return;
         }
@@ -335,6 +347,10 @@ void WorldSession::HandleGameObjectUseOpcode(WorldPacket& recvData)
 
     if (GameObject* obj = GetPlayer()->GetMap()->GetGameObject(guid))
     {
+        // despawned objects cannot be used (they are still visible and clickable for gamemasters)
+        if (!obj->isSpawned())
+            return;
+
         if (!obj->IsWithinDistInMap(GetPlayer(), obj->GetInteractionDistance()))
             return;
 
@@ -360,6 +376,10 @@ void WorldSession::HandleGameobjectReportUse(WorldPacket& recvPacket)
 
     GameObject* go = GetPlayer()->GetMap()->GetGameObject(guid);
     if (!go)
+        return;
+
+    // despawned objects cannot be used (they are still visible and clickable for gamemasters)
+    if (!go->isSpawned())
         return;
 
     // Prevent use of GameObject if it is not selectable. Fixes hack.
