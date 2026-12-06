@@ -573,6 +573,13 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
             newChar->SetAtLoginFlag(AT_LOGIN_FIRST);              // First login
 
+            // Recheck CharCount before Player is saved
+            if (createInfo->CharCount >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
+            {
+                SendCharCreate(CHAR_CREATE_SERVER_LIMIT);
+                return;
+            }
+
             CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
             LoginDatabaseTransaction trans = LoginDatabase.BeginTransaction();
 
