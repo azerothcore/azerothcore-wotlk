@@ -1550,7 +1550,9 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
 
             // Sync the transport offset with the teleport destination, otherwise the
             // transport repositions us from the stale offset on the next tick.
-            if (m_transport)
+            // Not when the transport itself teleports: it has not moved yet, so the offset
+            // we already have is the right one (MotionTransport::TeleportTransport).
+            if (m_transport && !(options & TELE_TO_TRANSPORT_TELEPORT))
             {
                 float offsetX = x;
                 float offsetY = y;
