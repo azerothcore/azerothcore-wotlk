@@ -173,16 +173,17 @@ void WorldSession::HandleGossipHelloOpcode(WorldPacket& recvData)
         unit->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE)
         unit->SetHomePosition(unit->GetPosition());
 
-    // If spiritguide, no need for gossip menu, just put player into resurrect queue
+    // If spiritguide in a battleground, no need for gossip menu, just put player into resurrect queue
     if (unit->IsSpiritGuide())
     {
-        if (!_player->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !unit->IsFriendlyTo(_player))
-            return;
-
         if (Battleground* bg = _player->GetBattleground())
         {
-            bg->AddPlayerToResurrectQueue(unit->GetGUID(), _player->GetGUID());
-            sBattlegroundMgr->SendAreaSpiritHealerQueryOpcode(_player, bg, unit->GetGUID());
+            if (_player->HasPlayerFlag(PLAYER_FLAGS_GHOST) && unit->IsFriendlyTo(_player))
+            {
+                bg->AddPlayerToResurrectQueue(unit->GetGUID(), _player->GetGUID());
+                sBattlegroundMgr->SendAreaSpiritHealerQueryOpcode(_player, bg, unit->GetGUID());
+            }
+
             return;
         }
     }

@@ -19,7 +19,9 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "Corpse.h"
+#include "CreatureAI.h"
 #include "GameTime.h"
+#include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
@@ -89,6 +91,18 @@ public:
     }
 };
 
+class GossipHelloSpyAI : public CreatureAI
+{
+public:
+    GossipHelloSpyAI(Creature* creature, bool& called) : CreatureAI(creature), _called(called) { }
+
+    void UpdateAI(uint32 /*diff*/) override { }
+    void sGossipHello(Player* /*player*/) override { _called = true; }
+
+private:
+    bool& _called;
+};
+
 class TestSpiritNpc : public TestCreature
 {
 public:
@@ -130,6 +144,9 @@ class SpiritHealerChecksTest : public IntegrationTestFixture
 protected:
     static void SetUpTestSuite()
     {
+        if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+            (new IdleMovementFactory())->RegisterSelf();
+
         ScriptRegistry<AllBattlegroundScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
         ResurrectTracker::EnsureRegistered();
 
@@ -194,6 +211,7 @@ protected:
         if (Bg)
         {
             sBattlegroundMgr->RemoveBattleground(Bg->GetBgTypeID(), TEST_BG_INSTANCE_ID);
+            Bg->SetBgMap(nullptr);
             delete Bg;
             Bg = nullptr;
         }
@@ -382,10 +400,25 @@ TEST_F(SpiritHealerChecksTest, GossipHelloSpiritGuideRejectsLivingPlayer)
     JoinBg();
     TestSpiritNpc* guide = SpawnNpc(9816, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
         UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_SPIRITGUIDE, 102.0f, 100.0f);
+    bool gossipCalled = false;
+    guide->AIM_Initialize(new GossipHelloSpyAI(guide, gossipCalled));
 
     SendGossipHello(Actor, guide->GetGUID());
 
     EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 0u);
+    EXPECT_FALSE(gossipCalled);
+}
+
+TEST_F(SpiritHealerChecksTest, GossipHelloSpiritGuideOutsideBattlegroundReachesGossip)
+{
+    TestSpiritNpc* guide = SpawnNpc(9819, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_SPIRITGUIDE, 102.0f, 100.0f);
+    bool gossipCalled = false;
+    guide->AIM_Initialize(new GossipHelloSpyAI(guide, gossipCalled));
+
+    SendGossipHello(Actor, guide->GetGUID());
+
+    EXPECT_TRUE(gossipCalled);
 }
 
 TEST_F(SpiritHealerChecksTest, BattlegroundProcessResurrectSkipsLivingAndOutOfRangePlayers)
