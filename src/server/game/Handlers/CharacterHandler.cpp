@@ -17,7 +17,6 @@
 
 #include "AccountMgr.h"
 #include "AreaDefines.h"
-#include "RBAC.h"
 #include "ArenaTeamMgr.h"
 #include "AuctionHouseMgr.h"
 #include "Battleground.h"
@@ -45,6 +44,7 @@
 #include "Player.h"
 #include "PlayerDump.h"
 #include "QueryHolder.h"
+#include "RBAC.h"
 #include "RaceMgr.h"
 #include "Realm.h"
 #include "ReputationMgr.h"
@@ -267,6 +267,13 @@ void WorldSession::HandleCharEnumOpcode(WorldPacket& /*recvData*/)
 
 void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharCreate(CHAR_CREATE_ERROR);
+        return;
+    }
+
     std::shared_ptr<CharacterCreateInfo> createInfo = std::make_shared<CharacterCreateInfo>();
 
     recvData >> createInfo->Name
@@ -617,6 +624,13 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
 void WorldSession::HandleCharDeleteOpcode(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharDelete(CHAR_DELETE_FAILED);
+        return;
+    }
+
     ObjectGuid guid;
     recvData >> guid;
 
@@ -1363,6 +1377,13 @@ void WorldSession::HandleShowingCloakOpcode(WorldPackets::Character::ShowingCloa
 
 void WorldSession::HandleCharRenameOpcode(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharRename(CHAR_CREATE_ERROR, nullptr);
+        return;
+    }
+
     std::shared_ptr<CharacterRenameInfo> renameInfo = std::make_shared<CharacterRenameInfo>();
 
     recvData >> renameInfo->Guid
@@ -1454,6 +1475,13 @@ void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
     // pussywizard:
     if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
         return;
+
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_ERROR, ObjectGuid::Empty);
+        return;
+    }
 
     ObjectGuid guid;
     recvData >> guid;
@@ -1642,6 +1670,13 @@ void WorldSession::HandleRemoveGlyph(WorldPacket& recvData)
 
 void WorldSession::HandleCharCustomize(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharCustomize(CHAR_CREATE_ERROR, nullptr);
+        return;
+    }
+
     std::shared_ptr<CharacterCustomizeInfo> customizeInfo = std::make_shared<CharacterCustomizeInfo>();
 
     recvData >> customizeInfo->Guid;
@@ -1950,6 +1985,13 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
 
 void WorldSession::HandleCharFactionOrRaceChange(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharFactionChange(CHAR_CREATE_ERROR, nullptr);
+        return;
+    }
+
     std::shared_ptr<CharacterFactionChangeInfo> factionChangeInfo = std::make_shared<CharacterFactionChangeInfo>();
 
     recvData >> factionChangeInfo->Guid;
@@ -2633,9 +2675,12 @@ void WorldSession::SendCharLoginFailed(LoginFailureReason reason)
 
 void WorldSession::SendCharRename(ResponseCodes result, CharacterRenameInfo const* renameInfo)
 {
-    WorldPacket data(SMSG_CHAR_RENAME, 1 + 8 + renameInfo->Name.size() + 1);
+    size_t const size = (result == RESPONSE_SUCCESS && renameInfo)
+        ? 1 + 8 + renameInfo->Name.size() + 1
+        : 1;
+    WorldPacket data(SMSG_CHAR_RENAME, size);
     data << uint8(result);
-    if (result == RESPONSE_SUCCESS)
+    if (result == RESPONSE_SUCCESS && renameInfo)
     {
         data << renameInfo->Guid;
         data << renameInfo->Name;
@@ -2645,9 +2690,12 @@ void WorldSession::SendCharRename(ResponseCodes result, CharacterRenameInfo cons
 
 void WorldSession::SendCharFactionChange(ResponseCodes result, CharacterFactionChangeInfo const* factionChangeInfo)
 {
-    WorldPacket data(SMSG_CHAR_FACTION_CHANGE, 1 + 8 + factionChangeInfo->Name.size() + 1 + 7);
+    size_t const size = (result == RESPONSE_SUCCESS && factionChangeInfo)
+        ? 1 + 8 + factionChangeInfo->Name.size() + 1 + 7
+        : 1;
+    WorldPacket data(SMSG_CHAR_FACTION_CHANGE, size);
     data << uint8(result);
-    if (result == RESPONSE_SUCCESS)
+    if (result == RESPONSE_SUCCESS && factionChangeInfo)
     {
         data << factionChangeInfo->Guid;
         data << factionChangeInfo->Name;
@@ -2664,9 +2712,12 @@ void WorldSession::SendCharFactionChange(ResponseCodes result, CharacterFactionC
 
 void WorldSession::SendCharCustomize(ResponseCodes result, CharacterCustomizeInfo const* customizeInfo)
 {
-    WorldPacket data(SMSG_CHAR_CUSTOMIZE, 1 + 8 + customizeInfo->Name.size() + 1 + 6);
+    size_t const size = (result == RESPONSE_SUCCESS && customizeInfo)
+        ? 1 + 8 + customizeInfo->Name.size() + 1 + 6
+        : 1;
+    WorldPacket data(SMSG_CHAR_CUSTOMIZE, size);
     data << uint8(result);
-    if (result == RESPONSE_SUCCESS)
+    if (result == RESPONSE_SUCCESS && customizeInfo)
     {
         data << customizeInfo->Guid;
         data << customizeInfo->Name;
