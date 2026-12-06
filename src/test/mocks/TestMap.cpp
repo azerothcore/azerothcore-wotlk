@@ -20,6 +20,7 @@
 #include "ScriptDefines/AllSpellScript.h"
 #include "ScriptDefines/CommandScript.h"
 #include "ScriptDefines/GlobalScript.h"
+#include "ScriptDefines/GroupScript.h"
 #include "ScriptDefines/LootScript.h"
 #include "ScriptDefines/MailScript.h"
 #include "ScriptDefines/MiscScript.h"
@@ -67,6 +68,7 @@ TestMap::~TestMap()
     ScriptRegistry<AllSpellScript>::InitEnabledHooksIfNeeded(ALLSPELLHOOK_END);
     ScriptRegistry<CommandSC>::InitEnabledHooksIfNeeded(ALLCOMMANDHOOK_END);
     ScriptRegistry<GlobalScript>::InitEnabledHooksIfNeeded(GLOBALHOOK_END);
+    ScriptRegistry<GroupScript>::InitEnabledHooksIfNeeded(GROUPHOOK_END);
     ScriptRegistry<LootScript>::InitEnabledHooksIfNeeded(LOOTHOOK_END);
     ScriptRegistry<MailScript>::InitEnabledHooksIfNeeded(MAILHOOK_END);
     ScriptRegistry<MiscScript>::InitEnabledHooksIfNeeded(MISCHOOK_END);

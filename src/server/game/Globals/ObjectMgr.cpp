@@ -5404,10 +5404,11 @@ void ObjectMgr::LoadQuests()
 
         if (qinfo->RequiredSkillPoints)
         {
-            if (qinfo->RequiredSkillPoints > sWorld->GetConfigMaxSkillValue())
+            uint32 const maxSkillPoints = GetMaxQuestRequiredSkillPoints();
+            if (qinfo->RequiredSkillPoints > maxSkillPoints)
             {
                 LOG_ERROR("sql.sql", "Quest {} has `RequiredSkillPoints` = {} but max possible skill is {}, quest can't be done.",
-                                 qinfo->GetQuestId(), qinfo->RequiredSkillPoints, sWorld->GetConfigMaxSkillValue());
+                                 qinfo->GetQuestId(), qinfo->RequiredSkillPoints, maxSkillPoints);
                 // no changes, quest can't be done for this requirement
             }
         }
@@ -7604,25 +7605,31 @@ void ObjectMgr::SetHighestGuids()
 {
     // Refuse to start once the next guid would already trip ObjectGuidGenerator's overflow check. At the cap,
     // MAX(guid) + 1 wraps to 0 and the cleanup below deletes every item relation.
-    auto setNextGuid = [](ObjectGuidGeneratorBase& generator, HighGuid high, char const* table)
+    auto setNextGuid = [](ObjectGuidGeneratorBase& generator, HighGuid high, char const* query)
     {
-        QueryResult result = CharacterDatabase.Query("SELECT MAX(guid) FROM {}", table);
+        QueryResult result = CharacterDatabase.Query(query);
         if (!result)
             return;
 
         uint32 maxGuid = (*result)[0].Get<uint32>();
         if (maxGuid >= ObjectGuid::GetMaxCounter(high) - 2)
         {
-            LOG_FATAL("server.loading", "{} guid space is exhausted (MAX(guid) in `{}` is {}). Renumber the guids before starting the server.",
-                ObjectGuid::GetTypeName(high), table, maxGuid);
+            LOG_FATAL("server.loading",
+                "{} guid space is exhausted (highest reserved guid is {}). Renumber the guids before starting the server.",
+                ObjectGuid::GetTypeName(high), maxGuid);
             exit(1);
         }
 
         generator.Set(maxGuid + 1);
     };
 
-    setNextGuid(GetGuidSequenceGenerator<HighGuid::Player>(), HighGuid::Player, "characters");
-    setNextGuid(GetGuidSequenceGenerator<HighGuid::Item>(), HighGuid::Item, "item_instance");
+    // Deleted characters retain Realm First! achievements; reserve their GUIDs too.
+    setNextGuid(GetGuidSequenceGenerator<HighGuid::Player>(), HighGuid::Player,
+        "SELECT GREATEST("
+        "COALESCE((SELECT MAX(guid) FROM characters), 0), "
+        "COALESCE((SELECT MAX(guid) FROM character_achievement), 0))");
+    setNextGuid(GetGuidSequenceGenerator<HighGuid::Item>(), HighGuid::Item,
+        "SELECT MAX(guid) FROM item_instance");
 
     // Cleanup other tables from not existed guids ( >= _hiItemGuid)
     CharacterDatabase.Execute("DELETE FROM character_inventory WHERE item >= '{}'", GetGuidSequenceGenerator<HighGuid::Item>().GetNextAfterMaxUsed());     // One-time query
@@ -9359,6 +9366,13 @@ uint8 ObjectMgr::CheckPlayerName(std::string_view name, bool create)
         return CHAR_NAME_PROFANE;
 
     return CHAR_NAME_SUCCESS;
+}
+
+uint32 ObjectMgr::GetMaxQuestRequiredSkillPoints()
+{
+    // 450 is the 3.3.5a client maximum; a lower MaxPlayerLevel only delays reaching it
+    static constexpr uint32 MAX_WOTLK_SKILL_VALUE = 450;
+    return std::max<uint32>(MAX_WOTLK_SKILL_VALUE, sWorld->GetConfigMaxSkillValue());
 }
 
 bool ObjectMgr::IsValidCharterName(std::string_view name)

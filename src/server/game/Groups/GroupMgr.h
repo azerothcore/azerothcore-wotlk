@@ -19,6 +19,8 @@
 #define _GROUPMGR_H
 
 #include "Group.h"
+#include <mutex>
+#include <vector>
 
 class GroupMgr
 {
@@ -41,11 +43,22 @@ public:
     void AddGroup(Group* group);
     void RemoveGroup(Group* group);
 
+    void QueueEndRoll(ObjectGuid::LowType groupLowGuid, ObjectGuid lootSourceGuid);
+    void ProcessPendingEndRolls();
+
 protected:
+    struct PendingEndRoll
+    {
+        ObjectGuid::LowType GroupLowGuid;
+        ObjectGuid LootSourceGuid;
+    };
+
     typedef std::vector<bool> GroupIds;
     GroupIds            _groupIds;
     ObjectGuid::LowType _nextGroupId;
     GroupContainer      GroupStore;
+    std::mutex          _pendingEndRollsLock;
+    std::vector<PendingEndRoll> _pendingEndRolls;
 };
 
 #define sGroupMgr GroupMgr::instance()

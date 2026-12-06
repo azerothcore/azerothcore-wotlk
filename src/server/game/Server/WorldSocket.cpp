@@ -660,17 +660,6 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
             }
         }
 
-        //! Negative mutetime indicates amount of minutes to be muted effective on next login - which is now.
-        if (account.MuteTime < 0)
-        {
-            account.MuteTime = GameTime::GetGameTime().count() + std::llabs(account.MuteTime);
-
-            auto* stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_MUTE_TIME_LOGIN);
-            stmt->SetData(0, account.MuteTime);
-            stmt->SetData(1, account.Id);
-            LoginDatabase.Execute(stmt);
-        }
-
         if (account.IsBanned)
         {
             SendAuthResponseError(AUTH_BANNED);
@@ -713,6 +702,17 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         stmt->SetData(0, address);
         stmt->SetData(1, authSession->Account);
         LoginDatabase.Execute(stmt);
+
+        //! Negative mutetime indicates amount of seconds to be muted effective on next login - which is now.
+        if (account.MuteTime < 0)
+        {
+            account.MuteTime = GameTime::GetGameTime().count() + std::llabs(account.MuteTime);
+
+            auto* stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_MUTE_TIME_LOGIN);
+            stmt->SetData(0, account.MuteTime);
+            stmt->SetData(1, account.Id);
+            LoginDatabase.Execute(stmt);
+        }
     }
 
     // At this point, we can safely hook a successful login

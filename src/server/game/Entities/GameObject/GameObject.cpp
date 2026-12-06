@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "AccountMgr.h"
 #include "BattlegroundAV.h"
 #include "CellImpl.h"
@@ -872,9 +873,7 @@ void GameObject::Update(uint32 diff)
                         {
                             if (m_groupLootTimer <= diff)
                             {
-                                Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID);
-                                if (group)
-                                    group->EndRoll(&loot);
+                                sGroupMgr->QueueEndRoll(lootingGroupLowGUID, GetGUID());
                                 m_groupLootTimer = 0;
                                 lootingGroupLowGUID = 0;
                             }
