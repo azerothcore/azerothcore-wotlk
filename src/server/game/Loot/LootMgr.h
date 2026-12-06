@@ -391,7 +391,9 @@ struct Loot
     // Inserts the item into the loot (called by LootTemplate processors)
     void AddItem(LootStoreItem const& item);
 
-    LootItem* LootItemInSlot(uint32 lootslot, Player* player, QuestItem** qitem = nullptr, QuestItem** ffaitem = nullptr, QuestItem** conditem = nullptr);
+    LootItem* LootItemInSlot(uint32 lootslot, Player* player, QuestItem** qitem = nullptr,
+                             QuestItem** ffaitem = nullptr, QuestItem** conditem = nullptr,
+                             bool checkAllowed = true);
     uint32 GetMaxSlotInLootFor(Player* player) const;
     [[nodiscard]] bool hasItemForAll() const;
     bool hasItemFor(Player* player) const;

@@ -20,14 +20,12 @@
 #include "Group.h"
 #include "PassiveAI.h"
 #include "Player.h"
-#include "RaceMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
-#include <unordered_map>
 
 /*
  * Ordered alphabetically using scriptname.
@@ -118,6 +116,51 @@ enum eArgentPony
     ACHIEVEMENT_PONY_UP             = 3736,
 
     GOSSIP_ACTION_MAILBOX           = 1001,
+    GOSSIP_ACTION_PENNANT           = 1002,
+
+    GOSSIP_MENU_ARGENT_SQUIRE       = 10318,
+    GOSSIP_MENU_ARGENT_GRUNTLING    = 10317,
+    GOSSIP_OPTION_BANK              = 0,
+    GOSSIP_OPTION_TRADE             = 1,
+    GOSSIP_OPTION_MAILBOX           = 2,
+    GOSSIP_OPTION_FIRST_PENNANT     = 3,
+    MAX_ARGENT_PONY_PENNANTS        = 5,
+
+    DATA_ARGENT_PONY_STATE          = 0,
+
+    // Cast by the pony on itself; its script effect makes the owner cast the pennant on the pony
+    SPELL_PENNANT_HELPER_DARNASSUS      = 63449,
+    SPELL_PENNANT_HELPER_EXODAR         = 63450,
+    SPELL_PENNANT_HELPER_GNOMEREGAN     = 63452,
+    SPELL_PENNANT_HELPER_IRONFORGE      = 63453,
+    SPELL_PENNANT_HELPER_STORMWIND      = 62728,
+    SPELL_PENNANT_HELPER_SENJIN         = 63448,
+    SPELL_PENNANT_HELPER_UNDERCITY      = 63451,
+    SPELL_PENNANT_HELPER_ORGRIMMAR      = 63454,
+    SPELL_PENNANT_HELPER_SILVERMOON     = 63455,
+    SPELL_PENNANT_HELPER_THUNDER_BLUFF  = 63456,
+
+    SPELL_PENNANT_DARNASSUS             = 63443,
+    SPELL_PENNANT_EXODAR                = 63439,
+    SPELL_PENNANT_GNOMEREGAN            = 63442,
+    SPELL_PENNANT_IRONFORGE             = 63440,
+    SPELL_PENNANT_STORMWIND             = 62727,
+    SPELL_PENNANT_SENJIN                = 63446,
+    SPELL_PENNANT_UNDERCITY             = 63441,
+    SPELL_PENNANT_ORGRIMMAR             = 63444,
+    SPELL_PENNANT_SILVERMOON            = 63438,
+    SPELL_PENNANT_THUNDER_BLUFF         = 63445,
+
+    ACHIEVEMENT_CHAMPION_DARNASSUS      = 2777,
+    ACHIEVEMENT_CHAMPION_EXODAR         = 2778,
+    ACHIEVEMENT_CHAMPION_GNOMEREGAN     = 2779,
+    ACHIEVEMENT_CHAMPION_IRONFORGE      = 2780,
+    ACHIEVEMENT_CHAMPION_STORMWIND      = 2781,
+    ACHIEVEMENT_CHAMPION_ORGRIMMAR      = 2783,
+    ACHIEVEMENT_CHAMPION_SENJIN         = 2784,
+    ACHIEVEMENT_CHAMPION_SILVERMOON     = 2785,
+    ACHIEVEMENT_CHAMPION_THUNDER_BLUFF  = 2786,
+    ACHIEVEMENT_CHAMPION_UNDERCITY      = 2787,
 
     NPC_ARGENT_SQUIRE               = 33238,
     NPC_ARGENT_GRUNTLING            = 33239,
@@ -129,24 +172,30 @@ static uint32 argentPonyService[2][3] =
     {ARGENT_PONY_STATE_BANK, ARGENT_PONY_STATE_MAILBOX, ARGENT_PONY_STATE_VENDOR}
 };
 
-struct argentPonyBanner
+struct ArgentPonyPennant
 {
     uint32 achievement;
-    uint32 spell;
-    char const* text;
+    uint32 helperSpell;
+    uint32 pennantSpell;
 };
 
-static std::unordered_map<uint8, argentPonyBanner> argentBanners = {
-    {RACE_HUMAN,         {2781, 62594, "Stormwind Champion's Pennant"}},
-    {RACE_ORC,           {2783, 63433, "Orgrimmar Champion's Pennant"}},
-    {RACE_DWARF,         {2780, 63427, "Ironforge Champion's Pennant"}},
-    {RACE_NIGHTELF,      {2777, 63406, "Darnassus Champion's Pennant"}},
-    {RACE_UNDEAD_PLAYER, {2787, 63430, "Forsaken Champion's Pennant"}},
-    {RACE_TAUREN,        {2786, 63436, "Thunder Bluff Champion's Pennant"}},
-    {RACE_GNOME,         {2779, 63396, "Gnomeregan Champion's Pennant"}},
-    {RACE_TROLL,         {2784, 63399, "Darkspear Champion's Pennant"}},
-    {RACE_BLOODELF,      {2785, 63403, "Silvermoon Champion's Pennant"}},
-    {RACE_DRAENEI,       {2778, 63423, "Exodar Champion's Pennant"}}
+// Per team, in the order of gossip options 3 to 7 of the team's menu
+static ArgentPonyPennant const argentPonyPennants[2][MAX_ARGENT_PONY_PENNANTS] =
+{
+    {
+        { ACHIEVEMENT_CHAMPION_DARNASSUS,     SPELL_PENNANT_HELPER_DARNASSUS,     SPELL_PENNANT_DARNASSUS     },
+        { ACHIEVEMENT_CHAMPION_EXODAR,        SPELL_PENNANT_HELPER_EXODAR,        SPELL_PENNANT_EXODAR        },
+        { ACHIEVEMENT_CHAMPION_GNOMEREGAN,    SPELL_PENNANT_HELPER_GNOMEREGAN,    SPELL_PENNANT_GNOMEREGAN    },
+        { ACHIEVEMENT_CHAMPION_IRONFORGE,     SPELL_PENNANT_HELPER_IRONFORGE,     SPELL_PENNANT_IRONFORGE     },
+        { ACHIEVEMENT_CHAMPION_STORMWIND,     SPELL_PENNANT_HELPER_STORMWIND,     SPELL_PENNANT_STORMWIND     }
+    },
+    {
+        { ACHIEVEMENT_CHAMPION_SENJIN,        SPELL_PENNANT_HELPER_SENJIN,        SPELL_PENNANT_SENJIN        },
+        { ACHIEVEMENT_CHAMPION_UNDERCITY,     SPELL_PENNANT_HELPER_UNDERCITY,     SPELL_PENNANT_UNDERCITY     },
+        { ACHIEVEMENT_CHAMPION_ORGRIMMAR,     SPELL_PENNANT_HELPER_ORGRIMMAR,     SPELL_PENNANT_ORGRIMMAR     },
+        { ACHIEVEMENT_CHAMPION_SILVERMOON,    SPELL_PENNANT_HELPER_SILVERMOON,    SPELL_PENNANT_SILVERMOON    },
+        { ACHIEVEMENT_CHAMPION_THUNDER_BLUFF, SPELL_PENNANT_HELPER_THUNDER_BLUFF, SPELL_PENNANT_THUNDER_BLUFF }
+    }
 };
 
 struct npc_pet_gen_argent_pony_bridle : public ScriptedAI
@@ -157,6 +206,7 @@ struct npc_pet_gen_argent_pony_bridle : public ScriptedAI
         _init = false;
         _mountTimer = 4000;
         _lastAura = 0;
+        _pennantMask = 0;
     }
 
     void EnterEvadeMode(EvadeReason /*why*/) override
@@ -214,13 +264,10 @@ struct npc_pet_gen_argent_pony_bridle : public ScriptedAI
                         }
                     }
 
-                    // Generate Banners
-                    uint32 mask = player->GetTeamId(true) ? sRaceMgr->GetHordeRaceMask() : sRaceMgr->GetAllianceRaceMask();
-                    for (auto const& [raceId, banner] : argentBanners)
-                    {
-                        if ((mask & (1 << (raceId - 1))) && player->HasAchieved(banner.achievement))
-                            _banners[raceId] = true;
-                    }
+                    TeamId team = player->GetTeamId(true);
+                    for (uint8 i = 0; i < MAX_ARGENT_PONY_PENNANTS; ++i)
+                        if (player->HasAchieved(argentPonyPennants[team][i].achievement))
+                            _pennantMask |= 1 << i;
                 }
 
         if (duration && aura)
@@ -250,11 +297,10 @@ struct npc_pet_gen_argent_pony_bridle : public ScriptedAI
 
     uint32 GetData(uint32 param) const override
     {
-        if (param == 0)
+        if (param == DATA_ARGENT_PONY_STATE)
             return _state;
 
-        auto itr = _banners.find(param);
-        return (itr != _banners.end() && itr->second) ? 1 : 0;
+        return 0;
     }
 
     void DoAction(int32 param) override
@@ -270,83 +316,152 @@ struct npc_pet_gen_argent_pony_bridle : public ScriptedAI
         _state = param;
     }
 
-    bool OnGossipHello(Player* player, Creature* creature)
+    // The core has already sent the creature's database gossip menu; replace it
+    void sGossipHello(Player* player) override
     {
-        if (player->GetGUID() != creature->GetOwnerGUID())
-            return true;
+        ClearGossipMenuFor(player);
 
-        if (!creature->HasAura(player->GetTeamId(true) ? SPELL_AURA_TIRED_G : SPELL_AURA_TIRED_S))
+        if (player->GetGUID() != me->GetOwnerGUID())
         {
-            uint8 _state = creature->AI()->GetData(0 /*GET_DATA_STATE*/);
-            if (_state == ARGENT_PONY_STATE_ENCH || _state == ARGENT_PONY_STATE_VENDOR)
-                AddGossipItemFor(player, GOSSIP_ICON_VENDOR, "Visit a trader.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
-            if (_state == ARGENT_PONY_STATE_ENCH || _state == ARGENT_PONY_STATE_BANK)
-                AddGossipItemFor(player, GOSSIP_ICON_INTERACT_1, "Visit a bank.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_BANK);
-            if (_state == ARGENT_PONY_STATE_ENCH || _state == ARGENT_PONY_STATE_MAILBOX)
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, "Visit a mailbox.", GOSSIP_SENDER_MAIN, GOSSIP_ACTION_MAILBOX);
+            CloseGossipMenuFor(player);
+            return;
         }
 
-        for (auto const& [raceId, banner] : argentBanners)
+        TeamId team = player->GetTeamId(true);
+        uint32 menuId = team == TEAM_ALLIANCE ? GOSSIP_MENU_ARGENT_SQUIRE : GOSSIP_MENU_ARGENT_GRUNTLING;
+
+        if (!me->HasAura(team == TEAM_HORDE ? SPELL_AURA_TIRED_G : SPELL_AURA_TIRED_S))
         {
-            if (creature->AI()->GetData(raceId) == uint32(true))
-                AddGossipItemFor(player, GOSSIP_ICON_CHAT, banner.text, GOSSIP_SENDER_MAIN, banner.spell);
+            uint8 state = GetData(DATA_ARGENT_PONY_STATE);
+            if (state == ARGENT_PONY_STATE_ENCH || state == ARGENT_PONY_STATE_BANK)
+                AddGossipItemFor(player, menuId, GOSSIP_OPTION_BANK, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_BANK);
+
+            if (state == ARGENT_PONY_STATE_ENCH || state == ARGENT_PONY_STATE_VENDOR)
+                AddGossipItemFor(player, menuId, GOSSIP_OPTION_TRADE, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_TRADE);
+
+            if (state == ARGENT_PONY_STATE_ENCH || state == ARGENT_PONY_STATE_MAILBOX)
+                AddGossipItemFor(player, menuId, GOSSIP_OPTION_MAILBOX, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_MAILBOX);
         }
 
-        SendGossipMenuFor(player, player->GetGossipTextId(creature), creature->GetGUID());
-        return true;
+        for (uint8 i = 0; i < MAX_ARGENT_PONY_PENNANTS; ++i)
+            if (_pennantMask & (1 << i))
+                AddGossipItemFor(player, menuId, GOSSIP_OPTION_FIRST_PENNANT + i, GOSSIP_SENDER_MAIN, GOSSIP_ACTION_PENNANT + i);
+
+        SendGossipMenuFor(player, player->GetGossipTextId(me), me->GetGUID());
     }
 
-    bool OnGossipSelect(Player* player, Creature* creature, uint32 /*uiSender*/, uint32 action)
+    void sGossipSelect(Player* player, uint32 /*menuId*/, uint32 gossipListId) override
     {
+        uint32 action = player->PlayerTalkClass->GetGossipOptionAction(gossipListId);
+        // The core handles the selected option after this hook; leave it nothing to handle
+        ClearGossipMenuFor(player);
         CloseGossipMenuFor(player);
         uint32 spellId = 0;
         switch (action)
         {
             case GOSSIP_ACTION_TRADE:
-                creature->ReplaceAllNpcFlags(UNIT_NPC_FLAG_VENDOR);
-                player->GetSession()->SendListInventory(creature->GetGUID());
+                me->ReplaceAllNpcFlags(UNIT_NPC_FLAG_VENDOR);
+                player->GetSession()->SendListInventory(me->GetGUID());
                 spellId = player->GetTeamId(true) ? SPELL_AURA_SHOP_G : SPELL_AURA_SHOP_S;
-                creature->AI()->DoAction(ARGENT_PONY_STATE_VENDOR);
+                DoAction(ARGENT_PONY_STATE_VENDOR);
                 break;
             case GOSSIP_ACTION_BANK:
-                creature->ReplaceAllNpcFlags(UNIT_NPC_FLAG_BANKER);
+                me->ReplaceAllNpcFlags(UNIT_NPC_FLAG_BANKER);
                 player->GetSession()->SendShowBank(player->GetGUID());
                 spellId = player->GetTeamId(true) ? SPELL_AURA_BANK_G : SPELL_AURA_BANK_S;
-                creature->AI()->DoAction(ARGENT_PONY_STATE_BANK);
+                DoAction(ARGENT_PONY_STATE_BANK);
                 break;
             case GOSSIP_ACTION_MAILBOX:
                 {
-                    creature->ReplaceAllNpcFlags(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_MAILBOX);
-                    player->GetSession()->SendShowMailBox(creature->GetGUID());
+                    me->ReplaceAllNpcFlags(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_MAILBOX);
+                    player->GetSession()->SendShowMailBox(me->GetGUID());
                     spellId = player->GetTeamId(true) ? SPELL_AURA_POSTMAN_G : SPELL_AURA_POSTMAN_S;
-                    creature->AI()->DoAction(ARGENT_PONY_STATE_MAILBOX);
+                    DoAction(ARGENT_PONY_STATE_MAILBOX);
                     break;
                 }
             default:
-                if (action > 60000)
+                if (action >= GOSSIP_ACTION_PENNANT && action < GOSSIP_ACTION_PENNANT + MAX_ARGENT_PONY_PENNANTS)
                 {
-                    creature->AI()->DoAction(action);
-                    creature->CastSpell(creature, action, true);
+                    ArgentPonyPennant const& pennant = argentPonyPennants[player->GetTeamId(true)][action - GOSSIP_ACTION_PENNANT];
+                    DoAction(pennant.pennantSpell);
+                    DoCastSelf(pennant.helperSpell, true);
                 }
-                return true;
+                return;
         }
 
-        if (spellId && !creature->HasAura(spellId))
+        if (spellId && !me->HasAura(spellId))
         {
-            creature->CastSpell(creature, spellId, true);
+            DoCastSelf(spellId, true);
             player->GetSpellHistory()->AddCooldown(spellId, 0, 3min);
             player->GetSpellHistory()->AddCooldown(player->GetTeamId(true) ? SPELL_AURA_TIRED_G : SPELL_AURA_TIRED_S, 0, 3min + 4h);
-            creature->DespawnOrUnsummon(180s);
+            me->DespawnOrUnsummon(180s);
         }
-        return true;
     }
 
 private:
     bool _init;
     uint8 _state;
     int32 _mountTimer;
-    std::unordered_map<uint8, bool> _banners;
+    uint8 _pennantMask;
     uint32 _lastAura;
+};
+
+// 62728, 63448 - 63456 - Champion's Pennant
+class spell_pet_gen_argent_pony_pennant_helper : public SpellScript
+{
+    PrepareSpellScript(spell_pet_gen_argent_pony_pennant_helper);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        for (auto const& teamPennants : argentPonyPennants)
+            for (ArgentPonyPennant const& pennant : teamPennants)
+                if (!ValidateSpellInfo({ pennant.pennantSpell }))
+                    return false;
+
+        return true;
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Unit* pony = GetCaster();
+        Unit* owner = pony->GetCharmerOrOwner();
+        if (!owner)
+            return;
+
+        for (auto const& teamPennants : argentPonyPennants)
+            for (ArgentPonyPennant const& pennant : teamPennants)
+                if (pennant.helperSpell == GetSpellInfo()->Id)
+                {
+                    owner->CastSpell(pony, pennant.pennantSpell, true);
+                    return;
+                }
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_pet_gen_argent_pony_pennant_helper::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 62727, 63438 - 63446 - Champion's Pennant
+// 64880 - [DND] Squire Shut Off
+class spell_pet_gen_argent_pony_select_own_pony : public SpellScript
+{
+    PrepareSpellScript(spell_pet_gen_argent_pony_select_own_pony);
+
+    void SelectTarget(std::list<WorldObject*>& targets)
+    {
+        targets.clear();
+
+        if (Creature* pony = ObjectAccessor::GetCreature(*GetCaster(), GetCaster()->GetCritterGUID()))
+            if (pony->GetEntry() == NPC_ARGENT_SQUIRE || pony->GetEntry() == NPC_ARGENT_GRUNTLING)
+                targets.push_back(pony);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pet_gen_argent_pony_select_own_pony::SelectTarget, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
 };
 
 enum eTargetFollowingBomb
@@ -834,6 +949,8 @@ void AddSC_generic_pet_scripts()
 {
     RegisterCreatureAI(npc_pet_gen_soul_trader_beacon);
     RegisterCreatureAI(npc_pet_gen_argent_pony_bridle);
+    RegisterSpellScript(spell_pet_gen_argent_pony_pennant_helper);
+    RegisterSpellScript(spell_pet_gen_argent_pony_select_own_pony);
     RegisterCreatureAI(npc_pet_gen_target_following_bomb);
     RegisterCreatureAI(npc_pet_gen_gnomish_flame_turret);
     RegisterCreatureAI(npc_pet_gen_valkyr_guardian);

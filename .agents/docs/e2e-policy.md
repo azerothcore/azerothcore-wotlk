@@ -64,6 +64,7 @@ Fixture: `NewSolo` / `NewScenario` (`BotSpec` / `ByRole` if roles differ). Prefe
 Name: `TestArea_Behaviour` or `TestAC_<issue>_<Short>`. Comment the issue/PR URL.
 
 Flow: fixture → place → setup (GM ok) → `CombatReady` if pull → drive → assert.
+Bots start as GMs, and server target searches (traps) skip GMs: `.gm off` + `FlushWorld` before a drive that needs the server to pick the bot.
 
 Place: `Teleport` / `TeleportPad` / `TeleNamed` / `GoCreatureID`. Melee: `GoCreatureID` after named tele. Tele clears object cache — re-`WaitUnit`.
 

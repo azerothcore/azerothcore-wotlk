@@ -934,6 +934,9 @@ void WorldSession::HandlePetAbandon(WorldPackets::Pet::PetAbandon& packet)
     {
         if (pet->IsPet())
         {
+            if (pet->GetOwnerGUID() != _player->GetGUID())
+                return;
+
             if (pet->GetGUID() == _player->GetPetGUID())
             {
                 uint32 feelty = pet->GetPower(POWER_HAPPINESS);

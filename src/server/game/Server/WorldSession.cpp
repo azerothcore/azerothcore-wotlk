@@ -19,11 +19,10 @@
     \ingroup u2w
 */
 
-#include "TC9Sidecar.h"
 #include "WorldSession.h"
 #include "AccountMgr.h"
-#include "BattlegroundMgr.h"
 #include "BanMgr.h"
+#include "BattlegroundMgr.h"
 #include "CharacterPackets.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
@@ -44,12 +43,13 @@
 #include "PacketUtilities.h"
 #include "Pet.h"
 #include "Player.h"
-#include "Realm.h"
 #include "QueryHolder.h"
+#include "Realm.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
-#include "Transport.h"
+#include "TC9Sidecar.h"
 #include "Tokenize.h"
+#include "Transport.h"
 #include "Vehicle.h"
 #include "WardenWin.h"
 #include "World.h"
@@ -57,7 +57,6 @@
 #include "WorldPacket.h"
 #include "WorldSocket.h"
 #include "WorldState.h"
-#include <zlib.h>
 
 namespace
 {
@@ -1250,158 +1249,57 @@ void WorldSession::WriteMovementInfo(WorldPacket* data, MovementInfo* mi)
 
 void WorldSession::ReadAddonsInfo(ByteBuffer& data)
 {
-    if (data.rpos() + 4 > data.size())
-        return;
-
-    uint32 size;
-    data >> size;
-
-    if (!size)
-        return;
-
-    if (size > 0xFFFFF)
+    std::list<AddonInfo> addons;
+    if (!AddonMgr::ParseAddonsInfo(data, addons))
     {
-        LOG_ERROR("network", "WorldSession::ReadAddonsInfo addon info too big, size {}", size);
+        LOG_ERROR("network", "WorldSession::ReadAddonsInfo: invalid addon info for account {}", GetAccountId());
         return;
     }
 
-    uLongf uSize = size;
+    ApplyAddonsInfo(std::move(addons));
+}
 
-    uint32 pos = data.rpos();
+void WorldSession::ApplyAddonsInfo(std::list<AddonInfo>&& addons)
+{
+    m_addonsList.clear();
 
-    ByteBuffer addonInfo;
-    addonInfo.resize(size);
-
-    if (uncompress(addonInfo.contents(), &uSize, data.contents() + pos, data.size() - pos) == Z_OK)
+    for (AddonInfo& addon : addons)
     {
-        try
+        if (m_addonsList.size() >= AddonMgr::MaxAddonsCount)
         {
-            uint32 addonsCount;
-            addonInfo >> addonsCount;                         // addons count
+            LOG_ERROR("network", "WorldSession::ApplyAddonsInfo: addon list size exceeds limit ({}) for account {}",
+                AddonMgr::MaxAddonsCount, GetAccountId());
+            break;
+        }
 
-            for (uint32 i = 0; i < addonsCount; ++i)
+        SavedAddon const* savedAddon = AddonMgr::GetAddonInfo(addon.Name);
+        if (savedAddon)
+        {
+            if (addon.CRC != savedAddon->CRC)
             {
-                std::string addonName;
-                uint8 enabled;
-                uint32 crc, unk1;
-
-                // check next addon data format correctness
-                if (addonInfo.rpos() + 1 > addonInfo.size())
-                    return;
-
-                addonInfo >> addonName;
-
-                addonInfo >> enabled >> crc >> unk1;
-
-                LOG_DEBUG("network", "ADDON: Name: {}, Enabled: 0x{:x}, CRC: 0x{:x}, Unknown2: 0x{:x}", addonName, enabled, crc, unk1);
-
-                AddonInfo addon(addonName, enabled, crc, 2, true);
-
-                SavedAddon const* savedAddon = AddonMgr::GetAddonInfo(addonName);
-                if (savedAddon)
-                {
-                    bool match = true;
-
-                    if (addon.CRC != savedAddon->CRC)
-                        match = false;
-
-                    if (!match)
-                        LOG_DEBUG("network", "ADDON: {} was known, but didn't match known CRC (0x{:x})!", addon.Name, savedAddon->CRC);
-                    else
-                        LOG_DEBUG("network", "ADDON: {} was known, CRC is correct (0x{:x})", addon.Name, savedAddon->CRC);
-                }
-                else
-                {
-                    AddonMgr::SaveAddon(addon);
-
-                    LOG_DEBUG("network", "ADDON: {} (0x{:x}) was not known, saving...", addon.Name, addon.CRC);
-                }
-
-                /// @todo: Find out when to not use CRC/pubkey, and other possible states.
-                m_addonsList.push_back(addon);
+                LOG_DEBUG("network", "ADDON: {} was known, but didn't match known CRC (0x{:x})!",
+                    addon.Name, savedAddon->CRC);
             }
-
-            uint32 currentTime;
-            addonInfo >> currentTime;
-            LOG_DEBUG("network", "ADDON: CurrentTime: {}", currentTime);
-
-            if (addonInfo.rpos() != addonInfo.size())
-                LOG_DEBUG("network", "packet under-read!");
+            else
+                LOG_DEBUG("network", "ADDON: {} was known, CRC is correct (0x{:x})", addon.Name, savedAddon->CRC);
         }
-        catch (ByteBufferException const& e)
+        else
         {
-            LOG_ERROR("network", "Addon packet read error! {}", e.what());
+            AddonMgr::SaveAddon(addon);
+
+            LOG_DEBUG("network", "ADDON: {} (0x{:x}) was not known, saving...", addon.Name, addon.CRC);
         }
+
+        /// @todo: Find out when to not use CRC/pubkey, and other possible states.
+        m_addonsList.push_back(std::move(addon));
     }
-    else
-        LOG_ERROR("network", "Addon packet uncompress error!");
 }
 
 void WorldSession::SendAddonsInfo()
 {
-    uint8 addonPublicKey[256] =
-    {
-        0xC3, 0x5B, 0x50, 0x84, 0xB9, 0x3E, 0x32, 0x42, 0x8C, 0xD0, 0xC7, 0x48, 0xFA, 0x0E, 0x5D, 0x54,
-        0x5A, 0xA3, 0x0E, 0x14, 0xBA, 0x9E, 0x0D, 0xB9, 0x5D, 0x8B, 0xEE, 0xB6, 0x84, 0x93, 0x45, 0x75,
-        0xFF, 0x31, 0xFE, 0x2F, 0x64, 0x3F, 0x3D, 0x6D, 0x07, 0xD9, 0x44, 0x9B, 0x40, 0x85, 0x59, 0x34,
-        0x4E, 0x10, 0xE1, 0xE7, 0x43, 0x69, 0xEF, 0x7C, 0x16, 0xFC, 0xB4, 0xED, 0x1B, 0x95, 0x28, 0xA8,
-        0x23, 0x76, 0x51, 0x31, 0x57, 0x30, 0x2B, 0x79, 0x08, 0x50, 0x10, 0x1C, 0x4A, 0x1A, 0x2C, 0xC8,
-        0x8B, 0x8F, 0x05, 0x2D, 0x22, 0x3D, 0xDB, 0x5A, 0x24, 0x7A, 0x0F, 0x13, 0x50, 0x37, 0x8F, 0x5A,
-        0xCC, 0x9E, 0x04, 0x44, 0x0E, 0x87, 0x01, 0xD4, 0xA3, 0x15, 0x94, 0x16, 0x34, 0xC6, 0xC2, 0xC3,
-        0xFB, 0x49, 0xFE, 0xE1, 0xF9, 0xDA, 0x8C, 0x50, 0x3C, 0xBE, 0x2C, 0xBB, 0x57, 0xED, 0x46, 0xB9,
-        0xAD, 0x8B, 0xC6, 0xDF, 0x0E, 0xD6, 0x0F, 0xBE, 0x80, 0xB3, 0x8B, 0x1E, 0x77, 0xCF, 0xAD, 0x22,
-        0xCF, 0xB7, 0x4B, 0xCF, 0xFB, 0xF0, 0x6B, 0x11, 0x45, 0x2D, 0x7A, 0x81, 0x18, 0xF2, 0x92, 0x7E,
-        0x98, 0x56, 0x5D, 0x5E, 0x69, 0x72, 0x0A, 0x0D, 0x03, 0x0A, 0x85, 0xA2, 0x85, 0x9C, 0xCB, 0xFB,
-        0x56, 0x6E, 0x8F, 0x44, 0xBB, 0x8F, 0x02, 0x22, 0x68, 0x63, 0x97, 0xBC, 0x85, 0xBA, 0xA8, 0xF7,
-        0xB5, 0x40, 0x68, 0x3C, 0x77, 0x86, 0x6F, 0x4B, 0xD7, 0x88, 0xCA, 0x8A, 0xD7, 0xCE, 0x36, 0xF0,
-        0x45, 0x6E, 0xD5, 0x64, 0x79, 0x0F, 0x17, 0xFC, 0x64, 0xDD, 0x10, 0x6F, 0xF3, 0xF5, 0xE0, 0xA6,
-        0xC3, 0xFB, 0x1B, 0x8C, 0x29, 0xEF, 0x8E, 0xE5, 0x34, 0xCB, 0xD1, 0x2A, 0xCE, 0x79, 0xC3, 0x9A,
-        0x0D, 0x36, 0xEA, 0x01, 0xE0, 0xAA, 0x91, 0x20, 0x54, 0xF0, 0x72, 0xD8, 0x1E, 0xC7, 0x89, 0xD2
-    };
-
     WorldPacket data(SMSG_ADDON_INFO, 4);
-
-    for (AddonsList::iterator itr = m_addonsList.begin(); itr != m_addonsList.end(); ++itr)
-    {
-        data << uint8(itr->State);
-
-        uint8 crcpub = itr->UsePublicKeyOrCRC;
-        data << uint8(crcpub);
-        if (crcpub)
-        {
-            uint8 usepk = (itr->CRC != STANDARD_ADDON_CRC); // If addon is Standard addon CRC
-            data << uint8(usepk);
-            if (usepk)                                      // if CRC is wrong, add public key (client need it)
-            {
-                LOG_DEBUG("network", "ADDON: CRC (0x{:x}) for addon {} is wrong (does not match expected 0x{:x}), sending pubkey", itr->CRC, itr->Name, STANDARD_ADDON_CRC);
-                data.append(addonPublicKey, sizeof(addonPublicKey));
-            }
-
-            data << uint32(0);                              /// @todo: Find out the meaning of this.
-        }
-
-        uint8 unk3 = 0;                                     // 0 is sent here
-        data << uint8(unk3);
-        if (unk3)
-        {
-            // String, length 256 (null terminated)
-            data << uint8(0);
-        }
-    }
-
+    AddonMgr::WriteAddonsInfo(data, m_addonsList);
     m_addonsList.clear();
-
-    AddonMgr::BannedAddonList const* bannedAddons = AddonMgr::GetBannedAddons();
-    data << uint32(bannedAddons->size());
-    for (AddonMgr::BannedAddonList::const_iterator itr = bannedAddons->begin(); itr != bannedAddons->end(); ++itr)
-    {
-        data << uint32(itr->Id);
-        data.append(itr->NameMD5);
-        data.append(itr->VersionMD5);
-        data << uint32(itr->Timestamp);
-        data << uint32(1);  // IsBanned
-    }
-
     SendPacket(&data);
 }
 

@@ -32,6 +32,19 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+void WorldSession::HandleEmbeddedMovement(WorldPacket& recvPacket)
+{
+    uint32 opcode = recvPacket.read<uint32>();
+    if (opcode != MSG_MOVE_STOP)
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    recvPacket.SetOpcode(MSG_MOVE_STOP);
+    HandleMovementOpcodes(recvPacket);
+}
+
 void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets)
 {
     // some spell cast packet including more data (for projectiles?)
@@ -48,10 +61,7 @@ void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlag
         uint8 hasMovementData;
         recvPacket >> hasMovementData;
         if (hasMovementData)
-        {
-            recvPacket.SetOpcode(recvPacket.read<uint32>());
-            HandleMovementOpcodes(recvPacket);
-        }
+            HandleEmbeddedMovement(recvPacket);
     }
 }
 

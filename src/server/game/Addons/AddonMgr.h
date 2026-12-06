@@ -20,8 +20,11 @@
 
 #include "Define.h"
 #include <array>
+#include <cstddef>
 #include <list>
 #include <string>
+
+class ByteBuffer;
 
 struct AddonInfo
 {
@@ -58,9 +61,16 @@ struct BannedAddon
 
 namespace AddonMgr
 {
+    constexpr uint32 MaxAddonsCount = 512;
+    constexpr std::size_t MaxAddonNameLength = 120;
+    constexpr uint32 MaxAddonsUncompressedSize = 0xFFFFF;
+
     void LoadFromDB();
     void SaveAddon(AddonInfo const& addon);
     SavedAddon const* GetAddonInfo(std::string const& name);
+
+    AC_GAME_API bool ParseAddonsInfo(ByteBuffer& data, std::list<AddonInfo>& addons);
+    AC_GAME_API void WriteAddonsInfo(ByteBuffer& data, std::list<AddonInfo> const& addons);
 
     typedef std::list<BannedAddon> BannedAddonList;
     BannedAddonList const* GetBannedAddons();

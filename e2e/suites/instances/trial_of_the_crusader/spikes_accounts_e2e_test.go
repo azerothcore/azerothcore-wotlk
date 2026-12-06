@@ -36,7 +36,7 @@ func newSpikeBots(t *testing.T) []*e2eharness.ScenarioBot {
 		// Registered before permissions/login, after DB Close callbacks. Session
 		// and summon callbacks registered later run first (t.Cleanup is LIFO).
 		t.Cleanup(func() {
-			if err := cleanupSpikeAccount(authDB, charDB, accountID, username); err != nil {
+			if err := cleanupSpikeAccount(authDB, charDB, accountID, username, t.Logf); err != nil {
 				t.Errorf("harness: cleanup account %s (id %d): %v", username, accountID, err)
 			} else {
 				t.Logf("removed test account %s (id %d)", username, accountID)
@@ -60,7 +60,7 @@ func newSpikeBots(t *testing.T) []*e2eharness.ScenarioBot {
 	return bots
 }
 
-func cleanupSpikeAccount(authDB, charDB *sql.DB, accountID int64, username string) (cleanupErr error) {
+func cleanupSpikeAccount(authDB, charDB *sql.DB, accountID int64, username string, logf func(string, ...any)) (cleanupErr error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	var actual string
@@ -95,7 +95,7 @@ func cleanupSpikeAccount(authDB, charDB *sql.DB, accountID int64, username strin
 		return err
 	}
 	if count != 0 {
-		if err := deleteSpikeCharacters(ctx, username); err != nil {
+		if err := deleteSpikeCharacters(ctx, username, logf); err != nil {
 			return err
 		}
 		if err := waitSpikeDB(ctx, charDB, `SELECT COUNT(*) FROM characters WHERE account = ?`, accountID); err != nil {
@@ -155,14 +155,10 @@ func waitSpikeDB(ctx context.Context, db *sql.DB, query string, accountID int64)
 
 // Delete through the character-selection protocol, not ad-hoc character SQL:
 // the server owns inventory, spells, pets, groups and its in-memory caches.
-func deleteSpikeCharacters(ctx context.Context, username string) error {
-	auth := client.NewAuthClient(username, e2eharness.DefaultPassword)
-	realms, err := auth.Authenticate(e2eharness.AuthAddr)
+func deleteSpikeCharacters(ctx context.Context, username string, logf func(string, ...any)) error {
+	auth, realms, err := authenticateSpikeCleanup(ctx, username, logf)
 	if err != nil {
-		return fmt.Errorf("cleanup auth: %w", err)
-	}
-	if len(realms) == 0 {
-		return fmt.Errorf("cleanup auth returned no realms")
+		return err
 	}
 	w := client.NewWorldClient(username, auth.SessionKey(), func(string, ...interface{}) {})
 	defer w.Close()
@@ -215,4 +211,28 @@ func deleteSpikeCharacters(ctx context.Context, username string) error {
 		}
 	}
 	return nil
+}
+
+// A logon proof read can time out under load; the harness's own login retries the same way
+// (AzerothGhost e2eharness/session.go).
+func authenticateSpikeCleanup(ctx context.Context, username string, logf func(string, ...any)) (*client.AuthClient, []client.RealmInfo, error) {
+	var errs []error
+	for attempt := 1; attempt <= 3; attempt++ {
+		auth := client.NewAuthClient(username, e2eharness.DefaultPassword)
+		realms, err := auth.Authenticate(e2eharness.AuthAddr)
+		if err == nil && len(realms) > 0 {
+			return auth, realms, nil
+		}
+		if err == nil {
+			err = errors.New("no realms")
+		}
+		logf("%s cleanup auth attempt %d failed: %v", username, attempt, err)
+		errs = append(errs, fmt.Errorf("attempt %d: %w", attempt, err))
+		select {
+		case <-ctx.Done():
+			return nil, nil, fmt.Errorf("cleanup auth: %w", errors.Join(append(errs, ctx.Err())...))
+		case <-time.After(time.Duration(attempt) * 300 * time.Millisecond):
+		}
+	}
+	return nil, nil, fmt.Errorf("cleanup auth: %w", errors.Join(errs...))
 }
