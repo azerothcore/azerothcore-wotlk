@@ -1,6 +1,6 @@
 -- Ulduar: Mechanostriker 54-A templates, movement, pilot, and SmartAI
-UPDATE `creature_template` SET `unit_flags` = 0, `AIName` = 'SmartAI', `ScriptName` = '', `VerifiedBuild` = 49822 WHERE `entry` = 34161;
-UPDATE `creature_template` SET `unit_flags` = 0, `ScriptName` = '', `VerifiedBuild` = 48120 WHERE `entry` = 34162;
+UPDATE `creature_template` SET `AIName` = 'SmartAI', `VerifiedBuild` = 49822 WHERE `entry` = 34161;
+UPDATE `creature_template` SET `VerifiedBuild` = 48120 WHERE `entry` = 34162;
 
 DELETE FROM `creature_template_movement` WHERE `CreatureId` IN (34161, 34162);
 INSERT INTO `creature_template_movement` (`CreatureId`, `Ground`, `Swim`, `Flight`, `Rooted`, `Chase`, `Random`, `InteractionPauseTimer`) VALUES
@@ -14,8 +14,7 @@ INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `b
 
 DELETE FROM `vehicle_template_accessory` WHERE `entry` IN (34161, 34162);
 INSERT INTO `vehicle_template_accessory` (`entry`, `accessory_entry`, `seat_id`, `minion`, `description`, `summontype`, `summontimer`) VALUES
-(34161, 33216, 0, 1, 'Mechanostriker 54-A - Mechagnome Pilot', 6, 30000),
-(34162, 33216, 0, 1, 'Mechanostriker 54-A (1) - Mechagnome Pilot', 6, 30000);
+(34161, 33216, 0, 1, 'Mechanostriker 54-A - Mechagnome Pilot', 6, 30000);
 
 -- Four sniffed packs, map 603 as summoner, leader first in each group
 DELETE FROM `creature_summon_groups` WHERE `summonerId` = 603 AND `summonerType` = 2 AND `groupId` BETWEEN 8 AND 11;
@@ -78,7 +77,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (341615, 9, -318.4682, -110.9799, 431.0258, NULL, 0, 1, 1),
 (341615, 10, -296.6186, -117.9092, 431.0258, NULL, 0, 1, 1);
 
-DELETE FROM `areatrigger_scripts` WHERE `entry` IN (5416, 5417, 5428, 5442);
+DELETE FROM `areatrigger_scripts` WHERE `entry` IN (5428, 5442);
 INSERT INTO `areatrigger_scripts` (`entry`, `ScriptName`) VALUES
 (5428, 'at_ulduar_mechanostriker_spawn'),
 (5442, 'at_ulduar_mechanostriker_spawn');
