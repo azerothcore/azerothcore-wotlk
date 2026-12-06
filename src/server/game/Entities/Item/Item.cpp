@@ -20,6 +20,7 @@
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "ItemEnchantmentMgr.h"
+#include "LootItemStorage.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -394,6 +395,10 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
                     trans->Append(stmt);
                 }
 
+                if (ItemTemplate const* proto = GetTemplate())
+                    if (proto->HasFlag(ITEM_FLAG_HAS_LOOT))
+                        sLootItemStorage->RemoveStoredLoot(GetGUID(), trans);
+
                 if (!isInTransaction)
                     CharacterDatabase.CommitTransaction(trans);
 
@@ -715,6 +720,11 @@ void Item::SetState(ItemUpdateState state, Player* forplayer)
             RemoveFromUpdateQueueOf(forplayer);
             forplayer->DeleteRefundReference(GetGUID());
         }
+
+        if (ItemTemplate const* proto = GetTemplate())
+            if (proto->HasFlag(ITEM_FLAG_HAS_LOOT) && sLootItemStorage->HasStoredLoot(GetGUID()))
+                sLootItemStorage->RemoveStoredLoot(GetGUID());
+
         delete this;
         return;
     }

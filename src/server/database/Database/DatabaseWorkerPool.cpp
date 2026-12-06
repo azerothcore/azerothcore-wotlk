@@ -473,6 +473,20 @@ std::size_t DatabaseWorkerPool<T>::QueueSize() const
 }
 
 template <class T>
+void DatabaseWorkerPool<T>::InitPreparedStatementSizesForTest(std::size_t count, uint8 paramCapacity)
+{
+    _preparedStatementSize.assign(count, paramCapacity);
+}
+
+template <class T>
+SQLOperation* DatabaseWorkerPool<T>::PopQueuedOperationForTest()
+{
+    SQLOperation* op = nullptr;
+    _queue->Pop(op);
+    return op;
+}
+
+template <class T>
 T* DatabaseWorkerPool<T>::GetFreeConnection()
 {
 #ifdef ACORE_DEBUG

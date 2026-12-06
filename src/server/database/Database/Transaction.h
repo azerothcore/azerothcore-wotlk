@@ -49,6 +49,7 @@ public:
     }
 
     [[nodiscard]] std::size_t GetSize() const { return m_queries.size(); }
+    [[nodiscard]] std::vector<SQLElementData> const& GetQueriesForTest() const { return m_queries; }
 
 protected:
     void AppendPreparedStatement(PreparedStatementBase* statement);
@@ -83,6 +84,8 @@ class AC_DATABASE_API TransactionTask : public SQLOperation
 public:
     TransactionTask(std::shared_ptr<TransactionBase> trans) : m_trans(std::move(trans)) { }
     ~TransactionTask() override = default;
+
+    [[nodiscard]] TransactionBase const* GetTransactionForTest() const { return m_trans.get(); }
 
 protected:
     bool Execute() override;
