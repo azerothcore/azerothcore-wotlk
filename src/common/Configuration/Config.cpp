@@ -710,9 +710,7 @@ std::string const ConfigMgr::GetConfigPath()
     std::lock_guard<std::mutex> lock(_configLock);
 
 #if AC_PLATFORM == AC_PLATFORM_WINDOWS
-    std::error_code ec;
-    auto const& executablePath = boost::dll::program_location(ec);
-    return !ec ? (executablePath.parent_path() / "configs/").generic_string() : "configs/";
+    return (boost::dll::program_location().parent_path() / "configs/").generic_string();
 #else
     return std::string(_CONF_DIR) + "/";
 #endif
