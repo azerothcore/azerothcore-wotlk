@@ -4409,6 +4409,7 @@ void Player::DeleteOldRecoveryItems(uint32 keepDays)
 void Player::BuildPlayerRepop()
 {
     RemoveGhoul();
+    SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
 
     WorldPacket data(SMSG_PRE_RESURRECT, GetPackGUID().size());
     data << GetPackGUID();
