@@ -293,3 +293,127 @@ TEST_F(SpiritHealerChecksTest, BuildPlayerRepopClearsSelfResSpell)
     }
 }
 
+// Area spirit healer queue and resurrect checks
+
+TEST_F(SpiritHealerChecksTest, AreaSpiritHealerQueueRejectsLivingPlayer)
+{
+    JoinBg();
+    TestSpiritNpc* guide = SpawnNpc(9810, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITGUIDE, 102.0f, 100.0f);
+
+    SendAreaSpiritHealerQueue(Actor, guide->GetGUID());
+
+    EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 0u);
+}
+
+TEST_F(SpiritHealerChecksTest, AreaSpiritHealerQueueRejectsUnreleasedCorpse)
+{
+    JoinBg();
+    MakeUnreleasedDead();
+    TestSpiritNpc* guide = SpawnNpc(9811, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITGUIDE, 102.0f, 100.0f);
+
+    SendAreaSpiritHealerQueue(Actor, guide->GetGUID());
+
+    EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 0u);
+}
+
+TEST_F(SpiritHealerChecksTest, AreaSpiritHealerQueueRejectsSpiritHealerNpc)
+{
+    JoinBg();
+    MakeGhost();
+    TestSpiritNpc* healer = SpawnNpc(9812, TEST_SPIRIT_HEALER_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITHEALER, 102.0f, 100.0f);
+
+    SendAreaSpiritHealerQueue(Actor, healer->GetGUID());
+
+    EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 0u);
+}
+
+TEST_F(SpiritHealerChecksTest, AreaSpiritHealerQueueRejectsHostileSpiritGuide)
+{
+    JoinBg();
+    MakeGhost();
+    TestSpiritNpc* guide = SpawnNpc(9813, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_ALL,
+        UNIT_NPC_FLAG_SPIRITGUIDE, 102.0f, 100.0f);
+
+    SendAreaSpiritHealerQueue(Actor, guide->GetGUID());
+
+    EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 0u);
+}
+
+TEST_F(SpiritHealerChecksTest, AreaSpiritHealerQueueRejectsOutOfRangeSpiritGuide)
+{
+    JoinBg();
+    MakeGhost();
+    TestSpiritNpc* guide = SpawnNpc(9814, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITGUIDE, 130.0f, 100.0f);
+
+    SendAreaSpiritHealerQueue(Actor, guide->GetGUID());
+
+    EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 0u);
+}
+
+TEST_F(SpiritHealerChecksTest, AreaSpiritHealerQueueAcceptsGhostInRangeAndDeduplicates)
+{
+    JoinBg();
+    MakeGhost();
+    TestSpiritNpc* guideA = SpawnNpc(9815, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITGUIDE, 115.0f, 100.0f);
+    TestSpiritNpc* guideB = SpawnNpc(9818, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITGUIDE, 110.0f, 100.0f);
+
+    SendAreaSpiritHealerQueue(Actor, guideA->GetGUID());
+    SendAreaSpiritHealerQueue(Actor, guideA->GetGUID());
+
+    EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 1u);
+    EXPECT_EQ(Bg->CountInGuideQueue(guideA->GetGUID(), Actor->GetGUID()), 1u);
+
+    // Switching to another spirit guide moves the player from guideA to guideB.
+    SendAreaSpiritHealerQueue(Actor, guideB->GetGUID());
+
+    EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 1u);
+    EXPECT_EQ(Bg->CountInGuideQueue(guideA->GetGUID(), Actor->GetGUID()), 0u);
+    EXPECT_EQ(Bg->CountInGuideQueue(guideB->GetGUID(), Actor->GetGUID()), 1u);
+}
+
+TEST_F(SpiritHealerChecksTest, GossipHelloSpiritGuideRejectsLivingPlayer)
+{
+    JoinBg();
+    TestSpiritNpc* guide = SpawnNpc(9816, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_SPIRITGUIDE, 102.0f, 100.0f);
+
+    SendGossipHello(Actor, guide->GetGUID());
+
+    EXPECT_EQ(Bg->CountInReviveQueue(Actor->GetGUID()), 0u);
+}
+
+TEST_F(SpiritHealerChecksTest, BattlegroundProcessResurrectSkipsLivingAndOutOfRangePlayers)
+{
+    JoinBg();
+    TestSpiritNpc* guide = SpawnNpc(9817, TEST_SPIRIT_GUIDE_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS,
+        UNIT_NPC_FLAG_SPIRITGUIDE, 102.0f, 100.0f);
+
+    // Living player somehow queued is skipped.
+    Bg->AddPlayerToResurrectQueue(guide->GetGUID(), Actor->GetGUID());
+    Bg->CallProcessResurrect(30 * IN_MILLISECONDS);
+    Bg->CallProcessResurrect(600);
+    EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
+
+    // Ghost that walked out of range before tick is skipped.
+    MakeGhost();
+    Actor->Relocate(140.0f, 100.0f, 0.0f, 0.0f);
+    Bg->AddPlayerToResurrectQueue(guide->GetGUID(), Actor->GetGUID());
+    Bg->CallProcessResurrect(30 * IN_MILLISECONDS);
+    Bg->CallProcessResurrect(600);
+    EXPECT_TRUE(ResurrectTracker::ResurrectedPlayers.empty());
+
+    // Ghost within range is resurrected.
+    Actor->Relocate(110.0f, 100.0f, 0.0f, 0.0f);
+    Bg->AddPlayerToResurrectQueue(guide->GetGUID(), Actor->GetGUID());
+    Bg->CallProcessResurrect(30 * IN_MILLISECONDS);
+    Bg->CallProcessResurrect(600);
+    ASSERT_EQ(ResurrectTracker::ResurrectedPlayers.size(), 1u);
+    EXPECT_EQ(ResurrectTracker::ResurrectedPlayers[0], Actor->GetGUID());
+}
+

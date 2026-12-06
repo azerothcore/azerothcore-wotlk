@@ -16,8 +16,8 @@
  */
 
 #include "Battleground.h"
-#include "ConditionMgr.h"
 #include "BattlegroundMgr.h"
+#include "ConditionMgr.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
 #include "GameGraveyard.h"
@@ -176,8 +176,10 @@ void WorldSession::HandleGossipHelloOpcode(WorldPacket& recvData)
     // If spiritguide, no need for gossip menu, just put player into resurrect queue
     if (unit->IsSpiritGuide())
     {
-        Battleground* bg = _player->GetBattleground();
-        if (bg)
+        if (!_player->HasPlayerFlag(PLAYER_FLAGS_GHOST) || !unit->IsFriendlyTo(_player))
+            return;
+
+        if (Battleground* bg = _player->GetBattleground())
         {
             bg->AddPlayerToResurrectQueue(unit->GetGUID(), _player->GetGUID());
             sBattlegroundMgr->SendAreaSpiritHealerQueryOpcode(_player, bg, unit->GetGUID());
