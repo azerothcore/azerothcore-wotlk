@@ -17,7 +17,6 @@
 
 #include "AccountMgr.h"
 #include "AreaDefines.h"
-#include "RBAC.h"
 #include "ArenaTeamMgr.h"
 #include "AuctionHouseMgr.h"
 #include "Battleground.h"
@@ -45,6 +44,7 @@
 #include "Player.h"
 #include "PlayerDump.h"
 #include "QueryHolder.h"
+#include "RBAC.h"
 #include "RaceMgr.h"
 #include "Realm.h"
 #include "ReputationMgr.h"
@@ -267,6 +267,13 @@ void WorldSession::HandleCharEnumOpcode(WorldPacket& /*recvData*/)
 
 void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharCreate(CHAR_CREATE_ERROR);
+        return;
+    }
+
     std::shared_ptr<CharacterCreateInfo> createInfo = std::make_shared<CharacterCreateInfo>();
 
     recvData >> createInfo->Name
@@ -386,6 +393,12 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt)
     .WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
     {
+        if (PlayerLoading() || GetPlayer())
+        {
+            SendCharCreate(CHAR_CREATE_ERROR);
+            return;
+        }
+
         if (result)
         {
             SendCharCreate(CHAR_CREATE_NAME_IN_USE);
@@ -398,6 +411,12 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     })
     .WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
     {
+        if (PlayerLoading() || GetPlayer())
+        {
+            SendCharCreate(CHAR_CREATE_ERROR);
+            return;
+        }
+
         uint64 acctCharCount = 0;
         if (result)
         {
@@ -417,6 +436,12 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     })
     .WithChainingPreparedCallback([this, createInfo](QueryCallback& queryCallback, PreparedQueryResult result)
     {
+        if (PlayerLoading() || GetPlayer())
+        {
+            SendCharCreate(CHAR_CREATE_ERROR);
+            return;
+        }
+
         if (result)
         {
             Field* fields = result->Fetch();
@@ -434,6 +459,12 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
         std::function<void(PreparedQueryResult)> finalizeCharacterCreation = [this, createInfo](PreparedQueryResult result)
         {
+            if (PlayerLoading() || GetPlayer())
+            {
+                SendCharCreate(CHAR_CREATE_ERROR);
+                return;
+            }
+
             if (!sScriptMgr->CanAccountCreateCharacter(GetAccountId(), createInfo->Race, createInfo->Class))
             {
                 SendCharCreate(CHAR_CREATE_DISABLED);
@@ -617,6 +648,13 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
 void WorldSession::HandleCharDeleteOpcode(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharDelete(CHAR_DELETE_FAILED);
+        return;
+    }
+
     ObjectGuid guid;
     recvData >> guid;
 
@@ -627,6 +665,7 @@ void WorldSession::HandleCharDeleteOpcode(WorldPacket& recvData)
     if (ObjectAccessor::FindConnectedPlayer(guid) || sWorldSessionMgr->FindOfflineSessionForCharacterGUID(guid.GetCounter()))
     {
         sScriptMgr->OnPlayerFailedDelete(guid, initAccountId);
+        SendCharDelete(CHAR_DELETE_FAILED);
         return;
     }
 
@@ -661,6 +700,7 @@ void WorldSession::HandleCharDeleteOpcode(WorldPacket& recvData)
     if (accountId != initAccountId)
     {
         sScriptMgr->OnPlayerFailedDelete(guid, initAccountId);
+        SendCharDelete(CHAR_DELETE_FAILED);
         return;
     }
 
@@ -1363,6 +1403,13 @@ void WorldSession::HandleShowingCloakOpcode(WorldPackets::Character::ShowingCloa
 
 void WorldSession::HandleCharRenameOpcode(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharRename(CHAR_CREATE_ERROR, nullptr);
+        return;
+    }
+
     std::shared_ptr<CharacterRenameInfo> renameInfo = std::make_shared<CharacterRenameInfo>();
 
     recvData >> renameInfo->Guid
@@ -1405,6 +1452,15 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
         return;
     }
 
+    ObjectGuid::LowType const requestedGuidLow = renameInfo->Guid.GetCounter();
+    if (PlayerLoading() || GetPlayer() ||
+        ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(requestedGuidLow)) ||
+        sWorldSessionMgr->FindOfflineSessionForCharacterGUID(requestedGuidLow))
+    {
+        SendCharRename(CHAR_CREATE_ERROR, renameInfo.get());
+        return;
+    }
+
     Field* fields = result->Fetch();
 
     ObjectGuid::LowType guidLow = fields[0].Get<uint32>();
@@ -1418,13 +1474,6 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
     }
 
     atLoginFlags &= ~AT_LOGIN_RENAME;
-
-    // pussywizard:
-    if (ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(guidLow)) || sWorldSessionMgr->FindOfflineSessionForCharacterGUID(guidLow))
-    {
-        SendCharRename(CHAR_CREATE_ERROR, renameInfo.get());
-        return;
-    }
 
     // Update name and at_login flag in the db
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_NAME_AT_LOGIN);
@@ -1454,6 +1503,13 @@ void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
     // pussywizard:
     if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
         return;
+
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_ERROR, ObjectGuid::Empty);
+        return;
+    }
 
     ObjectGuid guid;
     recvData >> guid;
@@ -1642,6 +1698,13 @@ void WorldSession::HandleRemoveGlyph(WorldPacket& recvData)
 
 void WorldSession::HandleCharCustomize(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharCustomize(CHAR_CREATE_ERROR, nullptr);
+        return;
+    }
+
     std::shared_ptr<CharacterCustomizeInfo> customizeInfo = std::make_shared<CharacterCustomizeInfo>();
 
     recvData >> customizeInfo->Guid;
@@ -1683,6 +1746,13 @@ void WorldSession::HandleCharCustomize(WorldPacket& recvData)
 void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomizeInfo> customizeInfo, PreparedQueryResult result)
 {
     if (!result)
+    {
+        SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
+        return;
+    }
+
+    if (PlayerLoading() || GetPlayer() || ObjectAccessor::FindConnectedPlayer(customizeInfo->Guid) ||
+        sWorldSessionMgr->FindOfflineSessionForCharacterGUID(customizeInfo->Guid.GetCounter()))
     {
         SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
         return;
@@ -1950,6 +2020,13 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
 
 void WorldSession::HandleCharFactionOrRaceChange(WorldPacket& recvData)
 {
+    if (PlayerLoading() || GetPlayer())
+    {
+        recvData.rfinish();
+        SendCharFactionChange(CHAR_CREATE_ERROR, nullptr);
+        return;
+    }
+
     std::shared_ptr<CharacterFactionChangeInfo> factionChangeInfo = std::make_shared<CharacterFactionChangeInfo>();
 
     recvData >> factionChangeInfo->Guid;
@@ -1997,6 +2074,12 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     }
 
     ObjectGuid::LowType lowGuid = factionChangeInfo->Guid.GetCounter();
+    if (PlayerLoading() || GetPlayer() || ObjectAccessor::FindConnectedPlayer(factionChangeInfo->Guid) ||
+        sWorldSessionMgr->FindOfflineSessionForCharacterGUID(lowGuid))
+    {
+        SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
+        return;
+    }
 
     // get the players old (at this moment current) race
     CharacterCacheEntry const* playerData = sCharacterCache->GetCharacterCacheByGuid(factionChangeInfo->Guid);
@@ -2633,9 +2716,12 @@ void WorldSession::SendCharLoginFailed(LoginFailureReason reason)
 
 void WorldSession::SendCharRename(ResponseCodes result, CharacterRenameInfo const* renameInfo)
 {
-    WorldPacket data(SMSG_CHAR_RENAME, 1 + 8 + renameInfo->Name.size() + 1);
+    size_t const size = (result == RESPONSE_SUCCESS && renameInfo)
+        ? 1 + 8 + renameInfo->Name.size() + 1
+        : 1;
+    WorldPacket data(SMSG_CHAR_RENAME, size);
     data << uint8(result);
-    if (result == RESPONSE_SUCCESS)
+    if (result == RESPONSE_SUCCESS && renameInfo)
     {
         data << renameInfo->Guid;
         data << renameInfo->Name;
@@ -2645,9 +2731,12 @@ void WorldSession::SendCharRename(ResponseCodes result, CharacterRenameInfo cons
 
 void WorldSession::SendCharFactionChange(ResponseCodes result, CharacterFactionChangeInfo const* factionChangeInfo)
 {
-    WorldPacket data(SMSG_CHAR_FACTION_CHANGE, 1 + 8 + factionChangeInfo->Name.size() + 1 + 7);
+    size_t const size = (result == RESPONSE_SUCCESS && factionChangeInfo)
+        ? 1 + 8 + factionChangeInfo->Name.size() + 1 + 7
+        : 1;
+    WorldPacket data(SMSG_CHAR_FACTION_CHANGE, size);
     data << uint8(result);
-    if (result == RESPONSE_SUCCESS)
+    if (result == RESPONSE_SUCCESS && factionChangeInfo)
     {
         data << factionChangeInfo->Guid;
         data << factionChangeInfo->Name;
@@ -2664,9 +2753,12 @@ void WorldSession::SendCharFactionChange(ResponseCodes result, CharacterFactionC
 
 void WorldSession::SendCharCustomize(ResponseCodes result, CharacterCustomizeInfo const* customizeInfo)
 {
-    WorldPacket data(SMSG_CHAR_CUSTOMIZE, 1 + 8 + customizeInfo->Name.size() + 1 + 6);
+    size_t const size = (result == RESPONSE_SUCCESS && customizeInfo)
+        ? 1 + 8 + customizeInfo->Name.size() + 1 + 6
+        : 1;
+    WorldPacket data(SMSG_CHAR_CUSTOMIZE, size);
     data << uint8(result);
-    if (result == RESPONSE_SUCCESS)
+    if (result == RESPONSE_SUCCESS && customizeInfo)
     {
         data << customizeInfo->Guid;
         data << customizeInfo->Name;
