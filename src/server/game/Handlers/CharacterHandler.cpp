@@ -641,6 +641,7 @@ void WorldSession::HandleCharDeleteOpcode(WorldPacket& recvData)
     if (ObjectAccessor::FindConnectedPlayer(guid) || sWorldSessionMgr->FindOfflineSessionForCharacterGUID(guid.GetCounter()))
     {
         sScriptMgr->OnPlayerFailedDelete(guid, initAccountId);
+        SendCharDelete(CHAR_DELETE_FAILED);
         return;
     }
 
@@ -675,6 +676,7 @@ void WorldSession::HandleCharDeleteOpcode(WorldPacket& recvData)
     if (accountId != initAccountId)
     {
         sScriptMgr->OnPlayerFailedDelete(guid, initAccountId);
+        SendCharDelete(CHAR_DELETE_FAILED);
         return;
     }
 
