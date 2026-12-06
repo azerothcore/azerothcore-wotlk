@@ -445,6 +445,18 @@ Ra.Port = 3443
 Ra.MinLevel = 3
 
 #
+#    Ra.AllowedIPs
+#        Description: Comma-separated list of client IP addresses and CIDR ranges allowed to connect
+#                     to the remote console. Other clients are disconnected before authentication.
+#                     IPv4-mapped IPv6 clients and entries (::ffff:a.b.c.d) count as their IPv4 address,
+#                     so IPv4 clients only match IPv4 entries (in either form), never ranges like ::/0.
+#                     If any entry is invalid, an error is logged and every connection is refused.
+#        Example:     "127.0.0.1, 192.168.0.0/24, fe80::/10"
+#        Default:     "" - (No IP restriction, every client may connect)
+
+Ra.AllowedIPs = ""
+
+#
 #    SOAP.Enable
 #        Description: Enable soap service
 #        Default:     0 - (Disabled)
@@ -465,6 +477,18 @@ SOAP.IP = "127.0.0.1"
 #        Default:     7878
 
 SOAP.Port = 7878
+
+#
+#    SOAP.AllowedIPs
+#        Description: Comma-separated list of client IP addresses and CIDR ranges allowed to connect
+#                     to the SOAP service. Other clients are disconnected before authentication.
+#                     The SOAP service only accepts IPv4 clients, so only IPv4 entries can match, written
+#                     either as a.b.c.d or in IPv4-mapped form (::ffff:a.b.c.d).
+#                     If any entry is invalid, an error is logged and every connection is refused.
+#        Example:     "127.0.0.1, 192.168.0.0/24"
+#        Default:     "" - (No IP restriction, every client may connect)
+
+SOAP.AllowedIPs = ""
 
 #
 ###################################################################################################
@@ -2772,6 +2796,8 @@ Pet.RankMod.Health = 1
 #
 #    ItemDelete.Method
 #        Description: Item deletion behavior.
+#                     Items with a duration (item_template.duration > 0) are never saved: a restored
+#                     copy would come back with a fresh duration.
 #        Default:     0 - (Completely remove item from the database)
 #                     1 - (Save Item to database)
 
@@ -2779,11 +2805,24 @@ ItemDelete.Method = 0
 
 #
 #    ItemDelete.Vendor
-#        Description: Saving items into database when the player sells items to vendor
+#        Description: Saving items into database when the player sells items to vendor.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality, ItemDelete.ItemLevel and the duration
+#                     rule above also apply.
 #        Default:     0 (disabled)
 #                     1 (enabled)
 
 ItemDelete.Vendor = 0
+
+#
+#    ItemDelete.Disenchant
+#        Description: Saving items into database when the player disenchants them, along with
+#                     the materials looted from them.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality, ItemDelete.ItemLevel and the duration
+#                     rule above also apply.
+#        Default:     0 (disabled)
+#                     1 (enabled)
+
+ItemDelete.Disenchant = 0
 
 #
 #    ItemDelete.Quality
@@ -3316,14 +3355,6 @@ Group.RandomRollMaximum = 1000000
 
 ###################################################################################################
 # INSTANCE
-#
-#    Instance.GMSummonPlayer
-#        Description: Allow GM to summon players or only other GM accounts inside instances.
-#        Default:     0 - (Disabled, Only GM accounts can be summoned by GM)
-#                     1 - (Enabled, GM and Player accounts can be summoned by GM)
-
-Instance.GMSummonPlayer = 0
-
 #
 #    Instance.IgnoreLevel
 #        Description: Ignore level requirement when entering instances.
@@ -3919,6 +3950,23 @@ Battleground.TrackDeserters.Enable = 0
 Battleground.InvitationType = 0
 
 #
+#    Battleground.WaitForPendingInvites
+#        Description: Do not open another instance of a battleground for a level bracket while
+#                     an instance of that bracket that has not started yet (preparation phase)
+#                     still has unanswered invites. Waiting players fill the slots that declines,
+#                     expired invites and logouts reopen. A further instance opens only once every
+#                     such invite is answered (an invite lasts up to 60 seconds, and rounds chain
+#                     while declines keep reopening slots) or the battle starts, and enough
+#                     uninvited players remain. With Battleground.PrepTime below 60 the battle can
+#                     start while first invites are still unanswered, which ends the wait early.
+#                     Arenas are not affected.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled, a second instance opens as soon as enough uninvited
+#                         players are queued, even while invites are still unanswered)
+
+Battleground.WaitForPendingInvites = 1
+
+#
 #    Battleground.ReportAFK.Timer
 #        Description: After a few minutes that battle started you can report the player.
 #        Default:     4
@@ -4029,6 +4077,25 @@ Battleground.Override.LowLevels.MinPlayers.AB = 0
 Battleground.Override.LowLevels.MinPlayers.EY = 0
 Battleground.Override.LowLevels.MinPlayers.SA = 0
 Battleground.Override.LowLevels.MinPlayers.IC = 0
+
+#
+#    Battleground.Random.CheckMapMinPlayers
+#        Description: When a Random Battleground match starts with fewer players per team than the
+#                     Random Battleground MaxPlayersPerTeam, skip maps whose minimum players per team
+#                     (battleground_template.MinPlayersPerTeam, or Battleground.Override.LowLevels.MinPlayers
+#                     below max level) is higher than the team size checked.
+#                     A team size reaching the Random Battleground MaxPlayersPerTeam allows any map.
+#                     If no map fits, any map can be picked.
+#                     Values above 2 are rejected and fall back to the default.
+#        Range:       0-2
+#        Default:     0 - (Disabled)
+#                     1 - (Check the smaller team of the starting match)
+#                     2 - (Check the larger of the smaller team of the starting match and the
+#                          recent demand: the smaller of the two teams' peak player counts in the
+#                          most recently finished Random Battleground of the same level bracket,
+#                          if it finished within the last 30 minutes)
+
+Battleground.Random.CheckMapMinPlayers = 0
 
 #
 #    Battleground.Warsong.Flags
@@ -4415,10 +4482,12 @@ Chat.MuteTimeFirstLogin = 120
 #
 #    Channel.RestrictedLfg
 #        Description: Restrict LookupForGroup channel to characters registered in the LFG tool.
-#        Default:     1 - (Enabled, Allow join to channel only if registered in LFG)
-#                     0 - (Disabled, Allow join to channel in any time)
+#        Default:     0 - (Disabled, Allow join to channel in any time)
+#                     1 - (Enabled, Allow join to channel only if registered in LFG)
+#        Note:        The client expect the LFG channel to be always available in capital cities.
+#                     If this option is enabled, players will receive a Lua error when visiting a capital city.
 
-Channel.RestrictedLfg = 1
+Channel.RestrictedLfg = 0
 
 #
 #    Channel.SilentlyGMJoin
@@ -4705,6 +4774,20 @@ Rate.Auction.Cut     = 1
 
 ###################################################################################################
 # PLAYER DUMP
+#
+#    PlayerDump.Dir
+#        Description: Directory in which player dump files are written by .pdump write
+#                     and read by .pdump load.
+#                     Relative paths are resolved from the worldserver working directory.
+#                     A trailing directory separator is optional. The directory is created
+#                     on write if it does not exist.
+#        Examples:    "pdumps"                 - (relative to worldserver working directory)
+#                     "/srv/acore/pdumps/"     - (unix absolute path)
+#                     "C:\AzerothCore\pdumps\" - (windows absolute path)
+#        Default:     "" - (Worldserver working directory)
+
+PlayerDump.Dir = ""
+
 #
 #    PlayerDump.DisallowPaths
 #        Description: Disallow using paths in PlayerDump output files

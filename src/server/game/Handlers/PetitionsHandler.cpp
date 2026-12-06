@@ -549,7 +549,6 @@ void WorldSession::HandlePetitionDeclineOpcode(WorldPacket& recvData)
     LOG_DEBUG("network", "Received opcode MSG_PETITION_DECLINE");  // ok
 
     ObjectGuid petitionguid;
-    ObjectGuid ownerguid;
     recvData >> petitionguid;                              // petition guid
     LOG_DEBUG("network", "Petition {} declined by {}", petitionguid.ToString(), _player->GetGUID().ToString());
 
@@ -557,7 +556,7 @@ void WorldSession::HandlePetitionDeclineOpcode(WorldPacket& recvData)
     if (!petition)
         return;
 
-    if (Player* owner = ObjectAccessor::FindConnectedPlayer(ownerguid))                 // petition owner online
+    if (Player* owner = ObjectAccessor::FindConnectedPlayer(petition->ownerGuid)) // petition owner online
     {
         WorldPacket data(MSG_PETITION_DECLINE, 8);
         data << _player->GetGUID();

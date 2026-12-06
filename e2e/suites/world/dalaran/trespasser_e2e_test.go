@@ -148,6 +148,9 @@ func petInsideOwnerOutside(t *testing.T) {
 	e2eharness.MustGM(t, bot.World, ".gm on")
 	e2eharness.TeleportGo(t, bot.World, 5740.3, 739.6, 641.9, dalaranMap)
 	time.Sleep(3 * time.Second)
+	// The far teleport resummons the pet with a low guid from Northrend's own counter, so the
+	// guid read before it only matches when both maps' pet counters happen to agree.
+	pet = bot.WaitPlayerPet(t, 10*time.Second)
 	stay := client.MakePetActionButton(client.PetCommandStay, client.PetActCommand)
 	if err := bot.World.PetAction(pet, stay, 0); err != nil {
 		e2eharness.HarnessFailf(t, "pet stay: %v", err)

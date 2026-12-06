@@ -19,8 +19,8 @@
 #include "ArenaSpectator.h"
 #include "BattlefieldMgr.h"
 #include "Battleground.h"
-#include "CharmInfo.h"
 #include "CellImpl.h"
+#include "CharmInfo.h"
 #include "Common.h"
 #include "ConditionMgr.h"
 #include "DisableMgr.h"
@@ -41,6 +41,7 @@
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
@@ -51,8 +52,8 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldPacket.h"
-#include <cmath>
 #include <G3D/g3dmath.h>
+#include <cmath>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -674,7 +675,7 @@ Spell::Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags trigge
     m_spellState = SPELL_STATE_NULL;
     _triggeredCastFlags = triggerFlags;
     if (info->HasAttribute(SPELL_ATTR4_ALLOW_CAST_WHILE_CASTING))
-        _triggeredCastFlags = TriggerCastFlags(uint32(_triggeredCastFlags) | TRIGGERED_IGNORE_CAST_IN_PROGRESS | TRIGGERED_CAST_DIRECTLY);
+        _triggeredCastFlags = TriggerCastFlags(uint32(_triggeredCastFlags) | TRIGGERED_IGNORE_CAST_IN_PROGRESS);
 
     m_CastItem = nullptr;
 
@@ -2333,9 +2334,7 @@ void Spell::prepareDataForTriggerSystem(AuraEffect const* /*triggeredByAura*/)
             }
             break;
         default:
-            if (m_spellInfo->EquippedItemClass == ITEM_CLASS_WEAPON &&
-                    m_spellInfo->EquippedItemSubClassMask & (1 << ITEM_SUBCLASS_WEAPON_WAND)
-                    && m_spellInfo->HasAttribute(SPELL_ATTR2_AUTO_REPEAT)) // Wands auto attack
+            if (m_spellInfo->IsWandAutoAttack())
             {
                 m_procAttacker = PROC_FLAG_DONE_RANGED_AUTO_ATTACK;
                 m_procVictim   = PROC_FLAG_TAKEN_RANGED_AUTO_ATTACK;
@@ -2392,6 +2391,31 @@ void Spell::CleanupTargetList()
     m_delayTrajectory = 0;
 }
 
+int32 Spell::GetUnitTargetCountForEffect(SpellEffIndex effect) const
+{
+    return static_cast<int32>(std::count_if(m_UniqueTargetInfo.begin(), m_UniqueTargetInfo.end(), [effect](TargetInfo const& targetInfo)
+    {
+        return targetInfo.missCondition == SPELL_MISS_NONE && targetInfo.effectMask & (1 << effect);
+    }));
+}
+
+int32 Spell::GetUnitTargetIndexForEffect(ObjectGuid const& target, SpellEffIndex effect) const
+{
+    int32 index = 0;
+    for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+    {
+        if (targetInfo.missCondition == SPELL_MISS_NONE && targetInfo.effectMask & (1 << effect))
+        {
+            if (targetInfo.targetGUID == target)
+                return index;
+
+            ++index;
+        }
+    }
+
+    return -1;
+}
+
 void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*= true*/, bool implicit /*= true*/)
 {
     Unit* unitCaster = m_caster->ToUnit();
@@ -2405,7 +2429,8 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
 
     if (checkIfValid)
     {
-        SpellCastResult res = m_spellInfo->CheckTarget(m_caster, target, implicit);
+        SpellCastResult res = m_spellInfo->CheckTarget(m_caster, target, implicit,
+            m_triggeredByAuraSpell ? m_originalCaster : nullptr);
         if (res != SPELL_CAST_OK)
             return;
     }
@@ -2698,6 +2723,10 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
     PrepareScriptHitHandlers();
     CallScriptBeforeHitHandlers(missInfo);
+
+    // Buffing/healing npcs flagged for pvp only flags you if they are in combat.
+    // Decided before the hit: a target killed by this spell is no longer in combat.
+    bool const enablePvP = effectUnit->IsPvP() && (effectUnit->IsInCombat() || effectUnit->IsCharmedOwnedByPlayerOrPlayer());
 
     //Spells with this flag cannot trigger if effect is casted on self
     bool canEffectTrigger = !m_spellInfo->HasAttribute(SPELL_ATTR3_SUPPRESS_CASTER_PROCS) && unitTarget->CanProc() && (CanExecuteTriggersOnHit(mask) || missInfo == SPELL_MISS_IMMUNE2);
@@ -3076,9 +3105,9 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
         // Needs to be called after dealing damage/healing to not remove breaking on damage auras
         DoTriggersOnSpellHit(spellHitTarget, mask);
 
-        // if target is fallged for pvp also flag caster if a player
+        // if target is flagged for pvp and in combat or player-controlled, also flag caster if a player
         // xinef: do not flag spells with aura bind sight (no special attribute)
-        if (effectUnit->IsPvP() && effectUnit != m_caster && effectUnit->GetOwnerGUID() != m_caster->GetGUID() &&
+        if (enablePvP && effectUnit != m_caster && effectUnit->GetOwnerGUID() != m_caster->GetGUID() &&
             unitCaster && unitCaster->IsPlayer() && !m_spellInfo->HasAttribute(SPELL_ATTR0_CU_NO_PVP_FLAG))
         {
             unitCaster->ToPlayer()->UpdatePvP(true);
@@ -3326,7 +3355,7 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
                 // xinef: apply relic cooldown, imo best place to add this
                 if (m_CastItem && m_CastItem->GetTemplate()->InventoryType == INVTYPE_RELIC && m_triggeredByAuraSpell)
                     if (unitCaster)
-                        unitCaster->AddSpellCooldown(SPELL_RELIC_COOLDOWN, m_CastItem->GetEntry(), duration);
+                        unitCaster->GetSpellHistory()->AddCooldown(SPELL_RELIC_COOLDOWN, m_CastItem->GetEntry(), std::chrono::milliseconds(duration));
 
                 m_spellAura->SetTriggeredByAuraSpellInfo(m_triggeredByAuraSpell.spellInfo);
                 m_spellAura->_RegisterForTargets();
@@ -3582,7 +3611,7 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
     }
 
     // Fill aura scaling information
-    if (sScriptMgr->CanScalingEverything(this) || (unitCaster && unitCaster->IsTotem()) || (unitCaster && unitCaster->IsControlledByPlayer() && !m_spellInfo->IsPassive() && m_spellInfo->SpellLevel && !m_spellInfo->IsChanneled() && !HasTriggeredCastFlag(TRIGGERED_IGNORE_AURA_SCALING)))
+    if (sScriptMgr->CanScalingEverything(this) || (unitCaster && unitCaster->IsTotem()) || (unitCaster && unitCaster->IsControlledByPlayer() && !m_spellInfo->IsPassive() && m_spellInfo->SpellLevel && !m_spellInfo->IsChanneled() && !HasTriggeredCastFlag(TRIGGERED_IGNORE_AURA_SCALING) && !m_spellInfo->HasAttribute(SPELL_ATTR2_ALLOW_LOW_LEVEL_BUFF)))
     {
         for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
         {
@@ -3652,7 +3681,8 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
     if (HasTriggeredCastFlag(TRIGGERED_IGNORE_COMBO_POINTS) || m_CastItem)
         m_needComboPoints = false;
 
-    SpellCastResult result = CheckCast(true);
+    uint32 param1 = 0, param2 = 0;
+    SpellCastResult result = CheckCast(true, &param1, &param2);
     if (result != SPELL_CAST_OK && !IsAutoRepeat())          //always cast autorepeat dummy for triggering
     {
         // Periodic auras should be interrupted when aura triggers a spell which can't be cast
@@ -3668,7 +3698,7 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
         // Allows to cast melee attack spell if result is SPELL_FAILED_OUT_OF_RANGE
         if (!IsNextMeleeSwingSpell() || result != SPELL_FAILED_OUT_OF_RANGE)
         {
-            SendCastResult(result);
+            SendCastResult(result, &param1, &param2);
 
             finish(false);
             return result;
@@ -3772,9 +3802,16 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
         cast(true);
     else
     {
+        //item: first cast may destroy item and second cast causes crash
+        // xinef: removed !m_spellInfo->StartRecoveryTime
+        // second los check failed in events
+        // xinef: removed itemguid check, currently there is no such item in database
+        bool willCastDirectly = !m_casttime && /*!m_castItemGUID &&*/ GetCurrentContainer() == CURRENT_GENERIC_SPELL;
+
         // stealth must be removed at cast starting (at show channel bar)
         // skip triggered spell (item equip spell casting and other not explicit character casts/item uses)
-        if (unitCaster && !HasTriggeredCastFlag(TRIGGERED_IGNORE_AURA_INTERRUPT_FLAGS) && m_spellInfo->IsBreakingStealth())
+        // and spells cast alongside a cast in progress
+        if (unitCaster && !HasTriggeredCastFlag(TRIGGERED_IGNORE_AURA_INTERRUPT_FLAGS) && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CAST_IN_PROGRESS) && m_spellInfo->IsBreakingStealth())
         {
             // Farsight spells exception
             uint32 exceptSpellId = 0;
@@ -3787,7 +3824,9 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
             unitCaster->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_SPELL_ATTACK, exceptSpellId, m_spellInfo->Id == 75);
         }
 
-        if (unitCaster)
+        // An instant spell ignoring the cast in progress must not take that cast's container,
+        // SetCurrentCastedSpell would interrupt it
+        if (unitCaster && (!willCastDirectly || !HasTriggeredCastFlag(TRIGGERED_IGNORE_CAST_IN_PROGRESS)))
             unitCaster->SetCurrentCastedSpell(this);
         SendSpellStart();
 
@@ -3810,11 +3849,7 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
             }
         }
 
-        //item: first cast may destroy item and second cast causes crash
-        // xinef: removed !m_spellInfo->StartRecoveryTime
-        // second los check failed in events
-        // xinef: removed itemguid check, currently there is no such item in database
-        if (!m_casttime && /*!m_castItemGUID &&*/ GetCurrentContainer() == CURRENT_GENERIC_SPELL)
+        if (willCastDirectly)
             cast(true);
 
         if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_GCD))
@@ -3860,7 +3895,7 @@ void Spell::cancel(bool bySelf)
                             unit->RemoveOwnedAura(m_spellInfo->Id, m_originalCasterGUID, 0, AURA_REMOVE_BY_CANCEL);
 
                 if (unitCaster && unitCaster->IsPlayer() && m_spellInfo->IsCooldownStartedOnEvent())
-                    unitCaster->ToPlayer()->RemoveSpellCooldown(m_spellInfo->Id, true);
+                    unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
 
                 SendChannelUpdate(0);
                 SendInterrupted(SPELL_FAILED_INTERRUPTED);
@@ -3898,7 +3933,7 @@ void Spell::cancel(bool bySelf)
             {
                 unitCaster->RemoveGameObject(gameObject, true);
                 if (gameObject->GetGoType() == GAMEOBJECT_TYPE_SUMMONING_RITUAL && unitCaster->IsPlayer())
-                    unitCaster->ToPlayer()->RemoveSpellCooldown(m_spellInfo->Id, true);
+                    unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
             }
         }
     }
@@ -3988,10 +4023,11 @@ void Spell::_cast(bool skipCheck)
     // skip check if done already (for instant cast spells for example)
     if (!skipCheck)
     {
-        SpellCastResult castResult = CheckCast(false);
+        uint32 param1 = 0, param2 = 0;
+        SpellCastResult castResult = CheckCast(false, &param1, &param2);
         if (castResult != SPELL_CAST_OK)
         {
-            SendCastResult(castResult);
+            SendCastResult(castResult, &param1, &param2);
             SendInterrupted(0);
 
             finish(false);
@@ -4108,9 +4144,9 @@ void Spell::_cast(bool skipCheck)
 
     // CAST -> HIT -> FINISH ordering: fire CAST before handle_immediate so an aura
     // applied during HIT (e.g. Arcane Potency from Clearcasting) isn't consumed by
-    // the same cast. Triggered spells skip this so periodic ticks (Blizzard etc.)
-    // don't burn cast-charge buffs.
-    if (m_originalCaster && !IsTriggered())
+    // the same cast. Triggered spells are filtered per aura in Aura::GetProcEffectMask
+    // (e.g. Blizzard ticks don't consume Arcane Potency).
+    if (m_originalCaster)
     {
         uint32 procAttacker = m_procAttacker;
         if (!procAttacker)
@@ -4224,7 +4260,7 @@ void Spell::_cast(bool skipCheck)
 
     if (unitCaster && unitCaster->IsPlayer())
         if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN))
-            unitCaster->ToPlayer()->RemoveSpellCooldown(m_spellInfo->Id, true);
+            unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
 
     sScriptMgr->OnSpellCast(this, unitCaster, m_spellInfo, skipCheck);
 
@@ -4449,7 +4485,7 @@ void Spell::_handle_finish_phase()
                     // Xinef: Properly clear infinite cooldowns in some cases
                     if (ihit->targetGUID == unitCaster->GetGUID() && ihit->missCondition != SPELL_MISS_NONE)
                         if (unitCaster->IsPlayer() && m_spellInfo->IsCooldownStartedOnEvent())
-                            unitCaster->ToPlayer()->SendCooldownEvent(m_spellInfo);
+                            unitCaster->ToPlayer()->GetSpellHistory()->SendCooldownEvent(m_spellInfo);
                 }
     }
 
@@ -4505,8 +4541,8 @@ void Spell::SendSpellCooldown()
     {
         if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD))
         {
-            // xinef: this should be added here
-            //unitCaster->AddSpellCooldown(m_spellInfo->Id, 0, 0);
+            if (unitCaster->GetCharmInfo())
+                unitCaster->GetSpellHistory()->HandleCooldowns(m_spellInfo, m_CastItem, this);
 
             // xinef: this adds cooldowns to vehicle spells which misses them client-side (when we overwrote dbc info in eg.)
             if (m_spellInfo->RequireCooldownInfo())
@@ -4523,25 +4559,7 @@ void Spell::SendSpellCooldown()
         return;
     }
 
-    Player* _player = unitCaster->ToPlayer();
-
-    // mana/health/etc potions, disabled by client (until combat out as declarate)
-    if (m_CastItem && (m_CastItem->IsPotion() || m_spellInfo->IsCooldownStartedOnEvent()))
-    {
-        // need in some way provided data for Spell::finish SendCooldownEvent
-        _player->SetLastPotionId(m_CastItem->GetEntry());
-        return;
-    }
-
-    // have infinity cooldown but set at aura apply
-    // do not set cooldown for triggered spells (needed by reincarnation)
-    if (m_spellInfo->IsCooldownStartedOnEvent()
-        || m_spellInfo->IsPassive()
-        || (HasTriggeredCastFlag(TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD) && !m_CastItem)
-        || HasTriggeredCastFlag(TRIGGERED_IGNORE_EFFECTS))
-        return;
-
-    _player->AddSpellAndCategoryCooldowns(m_spellInfo, m_CastItem ? m_CastItem->GetEntry() : 0, this);
+    unitCaster->GetSpellHistory()->HandleCooldowns(m_spellInfo, m_CastItem, this);
 }
 
 void Spell::update(uint32 difftime)
@@ -4671,7 +4689,7 @@ void Spell::finish(bool ok)
     if (ok)
     {
         if (unitCaster->IsPlayer() && m_spellInfo->IsChanneled() && m_spellInfo->IsCooldownStartedOnEvent())
-            unitCaster->ToPlayer()->RemoveSpellCooldown(m_spellInfo->Id, true);
+            unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
     }
     else
     {
@@ -4682,7 +4700,7 @@ void Spell::finish(bool ok)
 
             // Xinef: Reset cooldown event in case of fail cast
             if (m_spellInfo->IsCooldownStartedOnEvent())
-                unitCaster->ToPlayer()->SendCooldownEvent(m_spellInfo, 0, 0, false);
+                unitCaster->ToPlayer()->GetSpellHistory()->SendCooldownEvent(m_spellInfo, 0, nullptr, false);
         }
 
         return;
@@ -4723,7 +4741,8 @@ void Spell::finish(bool ok)
         unitCaster->AttackStop();
 }
 
-void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result, SpellCustomErrors customError)
+void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo const* spellInfo, uint8 castCount,
+    SpellCastResult result, SpellCustomErrors customError, uint32* param1 /*= nullptr*/, uint32* param2 /*= nullptr*/)
 {
     data << uint8(castCount);                               // single cast or multi 2.3 (0/1)
     data << uint32(spellInfo->Id);
@@ -4813,8 +4832,8 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
             data << uint32(spellInfo->EquippedItemSubClassMask);
             break;
         case SPELL_FAILED_NEED_MORE_ITEMS:
-            data << uint32(0); // Item entry
-            data << uint32(0); // Count
+            data << uint32(param1 ? *param1 : 0); // Item entry
+            data << uint32(param2 ? *param2 : 0); // Count
             break;
         case SPELL_FAILED_MIN_SKILL:
             data << uint32(0); // SkillLine.dbc Id
@@ -4828,18 +4847,20 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
     }
 }
 
-void Spell::SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result, SpellCustomErrors customError /*= SPELL_CUSTOM_ERROR_NONE*/)
+void Spell::SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result,
+    SpellCustomErrors customError /*= SPELL_CUSTOM_ERROR_NONE*/, uint32* param1 /*= nullptr*/,
+    uint32* param2 /*= nullptr*/)
 {
     if (result == SPELL_CAST_OK)
         return;
 
     WorldPacket data(SMSG_CAST_FAILED, 1 + 4 + 1);
-    WriteCastResultInfo(data, caster, spellInfo, castCount, result, customError);
+    WriteCastResultInfo(data, caster, spellInfo, castCount, result, customError, param1, param2);
 
     caster->SendDirectMessage(&data);
 }
 
-void Spell::SendCastResult(SpellCastResult result)
+void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/, uint32* param2 /*= nullptr*/)
 {
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)
@@ -4858,7 +4879,7 @@ void Spell::SendCastResult(SpellCastResult result)
     if (HasTriggeredCastFlag(TRIGGERED_DONT_REPORT_CAST_ERROR) && result != SPELL_FAILED_BM_OR_INVISGOD)
         result = SPELL_FAILED_DONT_REPORT;
 
-    SendCastResult(unitCaster->ToPlayer(), m_spellInfo, m_cast_count, result, m_customError);
+    SendCastResult(unitCaster->ToPlayer(), m_spellInfo, m_cast_count, result, m_customError, param1, param2);
 }
 
 void Spell::SendPetCastResult(SpellCastResult result)
@@ -5011,7 +5032,10 @@ void Spell::SendSpellGo()
         castFlags |= CAST_FLAG_RUNE_LIST;                    // rune cooldowns list
     }
 
-    if (m_spellInfo->HasEffect(SPELL_EFFECT_ACTIVATE_RUNE))
+    // only a death knight has runes to list; the client reads the list whenever the flag is set
+    if (unitCaster && unitCaster->IsPlayer()
+        && unitCaster->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY)
+        && m_spellInfo->HasEffect(SPELL_EFFECT_ACTIVATE_RUNE))
         castFlags |= CAST_FLAG_RUNE_LIST;                    // rune cooldowns list
 
     if (m_targets.HasTraj())
@@ -5054,8 +5078,6 @@ void Spell::SendSpellGo()
 
     if (castFlags & CAST_FLAG_RUNE_LIST)                   // rune cooldowns list
     {
-        //TODO: There is a crash caused by a spell with CAST_FLAG_RUNE_LIST casted by a creature
-        //The creature is the mover of a player, so HandleCastSpellOpcode uses it as the caster
         if (Player* player = unitCaster ? unitCaster->ToPlayer() : nullptr)
         {
             uint8 runeMaskInitial = m_runesState;
@@ -5420,17 +5442,14 @@ void Spell::SendResurrectRequest(Player* target)
                                ? ""
                                : unitCaster->GetNameForLocaleIdx(target->GetSession()->GetSessionDbLocaleIndex()));
 
-    WorldPacket data(SMSG_RESURRECT_REQUEST, (8 + 4 + sentName.size() + 1 + 1 + 1 + 4));
+    WorldPacket data(SMSG_RESURRECT_REQUEST, (8 + 4 + sentName.size() + 1 + 1 + 1));
     data << unitCaster->GetGUID();
     data << uint32(sentName.size() + 1);
 
-    data << sentName;
-    data << uint8(0); // null terminator
-
-    data << uint8(unitCaster->IsPlayer() ? 0 : 1); // "you'll be afflicted with resurrection sickness"
+    data << sentName; // with its null terminator, counted in the length above
+    data << uint8(unitCaster->IsSpiritHealer()); // "you'll be afflicted with resurrection sickness"
     // override delay sent with SMSG_CORPSE_RECLAIM_DELAY, set instant resurrection for spells with this attribute
-    if (m_spellInfo->HasAttribute(SPELL_ATTR3_NO_RES_TIMER))
-        data << uint32(0);
+    data << uint8(!m_spellInfo->HasAttribute(SPELL_ATTR3_NO_RES_TIMER));
     target->SendDirectMessage(&data);
 }
 
@@ -5870,7 +5889,7 @@ void Spell::HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGOT
     }
 }
 
-SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*param2*/)
+SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
 {
     Unit* unitCaster = m_caster->ToUnit();
     // check death state
@@ -5898,7 +5917,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
             if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURASTATE) && unitCaster->ToPlayer()->HasPlayerFlag(PLAYER_ALLOW_ONLY_ABILITY) && !IsNextMeleeSwingSpell())
                 return SPELL_FAILED_SPELL_IN_PROGRESS;
 
-            if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD) && unitCaster->ToPlayer()->HasSpellCooldown(m_spellInfo->Id))
+            if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD) && !unitCaster->GetSpellHistory()->IsReady(m_spellInfo, m_CastItem ? m_CastItem->GetEntry() : 0))
             {
                 if (m_triggeredByAuraSpell)
                     return SPELL_FAILED_DONT_REPORT;
@@ -5910,7 +5929,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
             if (unitCaster->ToPlayer()->GetLastPotionId() && m_CastItem && (m_CastItem->IsPotion() || m_spellInfo->IsCooldownStartedOnEvent()))
                 return SPELL_FAILED_NOT_READY;
         }
-        else if (!IsTriggered() && unitCaster && unitCaster->IsCreature() && unitCaster->ToCreature()->IsSpellProhibited(m_spellInfo->GetSchoolMask()))
+        else if (!IsTriggered() && unitCaster && unitCaster->IsCreature() && m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE
+                 && unitCaster->GetSpellHistory()->IsSchoolLocked(m_spellInfo->GetSchoolMask()))
             return SPELL_FAILED_NOT_READY;
     }
 
@@ -6108,7 +6128,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
 
     if (Unit* target = m_targets.GetUnitTarget())
     {
-        SpellCastResult castResult = m_spellInfo->CheckTarget(m_caster, target, false);
+        SpellCastResult castResult = m_spellInfo->CheckTarget(m_caster, target, false,
+            m_triggeredByAuraSpell ? m_originalCaster : nullptr);
         if (castResult != SPELL_CAST_OK)
             return castResult;
 
@@ -6121,6 +6142,10 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
             // Target must be facing you
             if (m_spellInfo->HasAttribute(SPELL_ATTR0_CU_REQ_TARGET_FACING_CASTER) && !target->HasInArc(static_cast<float>(M_PI), unitCaster))
                 return SPELL_FAILED_NOT_INFRONT;
+
+            // A unit riding a player sits on their back (Gormok's Snobold Vassals), out of reach of their targeted harmful spells
+            if (unitCaster && unitCaster->IsPlayer() && target->GetVehicleBase() == unitCaster && !m_spellInfo->IsPositive())
+                return SPELL_FAILED_BAD_TARGETS;
 
             // Ignore LOS for gameobject casts: one has no collision height, so the ray would start on its floor
             // position, which the floor under a player standing on it can block. CheckEffectTarget still checks
@@ -6238,7 +6263,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
         if (castResult != SPELL_CAST_OK)
             return castResult;
 
-        castResult = CheckItems();
+        castResult = CheckItems(param1, param2);
         if (castResult != SPELL_CAST_OK)
             return castResult;
     }
@@ -7087,7 +7112,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* /*param1*/, uint32* /*para
 
     // xinef: check relic cooldown
     if (m_CastItem && m_CastItem->GetTemplate()->InventoryType == INVTYPE_RELIC && m_triggeredByAuraSpell)
-        if (unitCaster && unitCaster->HasSpellCooldown(SPELL_RELIC_COOLDOWN) && !unitCaster->HasSpellItemCooldown(SPELL_RELIC_COOLDOWN, m_CastItem->GetEntry()))
+        if (unitCaster && unitCaster->GetSpellHistory()->HasCooldown(SPELL_RELIC_COOLDOWN) && !unitCaster->GetSpellHistory()->HasItemCooldown(SPELL_RELIC_COOLDOWN, m_CastItem->GetEntry()))
             return SPELL_FAILED_NOT_READY;
 
     // all ok
@@ -7120,12 +7145,12 @@ SpellCastResult Spell::CheckPetCast(Unit* target)
 
     // cooldown
     if (Creature const* creatureCaster = unitCaster->ToCreature())
-        if (creatureCaster->HasSpellCooldown(m_spellInfo->Id))
+        if (creatureCaster->GetSpellHistory()->HasCooldown(m_spellInfo->Id))
             return SPELL_FAILED_NOT_READY;
 
     // Check if spell is affected by GCD
     if (m_spellInfo->StartRecoveryCategory > 0)
-        if (unitCaster->GetCharmInfo() && unitCaster->GetCharmInfo()->GetGlobalCooldownMgr().HasGlobalCooldown(m_spellInfo))
+        if (unitCaster->GetCharmInfo() && unitCaster->GetSpellHistory()->HasGlobalCooldown(m_spellInfo))
             return SPELL_FAILED_NOT_READY;
 
     return CheckCast(true);
@@ -7294,6 +7319,11 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
 bool Spell::CanAutoCast(Unit* target)
 {
     ObjectGuid targetguid = target->GetGUID();
+    bool const dealsDirectDamage = m_spellInfo->HasEffect(SPELL_EFFECT_SCHOOL_DAMAGE) ||
+        m_spellInfo->HasEffect(SPELL_EFFECT_WEAPON_DAMAGE) ||
+        m_spellInfo->HasEffect(SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL) ||
+        m_spellInfo->HasEffect(SPELL_EFFECT_NORMALIZED_WEAPON_DMG) ||
+        m_spellInfo->HasEffect(SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
 
     for (SpellEffectInfo const& spellEffectInfo : m_spellInfo->GetEffects())
     {
@@ -7305,7 +7335,19 @@ bool Spell::CanAutoCast(Unit* target)
         for (Unit::AuraEffectList::const_iterator auraIt = auras.begin(); auraIt != auras.end(); ++auraIt)
         {
             if (GetSpellInfo()->Id == (*auraIt)->GetSpellInfo()->Id)
+            {
+                // Direct-damage attacks (e.g. Acid Spit, Sting, Monstrous Bite) deal primary damage
+                // on each hit and should not be prevented from autocasting by their own debuff.
+                if (dealsDirectDamage)
+                    continue;
+
+                // Stacking auras should continue to be cast until maximum stacks are reached
+                if (GetSpellInfo()->StackAmount > 1 &&
+                    (*auraIt)->GetBase()->GetStackAmount() < GetSpellInfo()->StackAmount)
+                    continue;
+
                 return false;
+            }
 
             switch (sSpellMgr->CheckSpellGroupStackRules(GetSpellInfo(), (*auraIt)->GetSpellInfo()))
             {
@@ -7315,12 +7357,63 @@ bool Spell::CanAutoCast(Unit* target)
                     if (GetCaster() == (*auraIt)->GetCaster())
                         return false;
                     break;
-                case SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT: // this one has further checks, but i don't think they're necessary for autocast logic
+                case SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT:
                 case SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST:
-                    if (abs(spellEffectInfo.BasePoints) <= abs((*auraIt)->GetAmount()))
+                    // A stronger aura must not prevent the spell's direct damage.
+                    if (!dealsDirectDamage && abs(spellEffectInfo.BasePoints) <= abs((*auraIt)->GetAmount()))
                         return false;
                     break;
                 case SPELL_GROUP_STACK_RULE_DEFAULT:
+                default:
+                    break;
+            }
+        }
+    }
+
+    // Special autocast conditions for pet abilities
+    if (Unit* unitCaster = m_caster->ToUnit())
+    {
+        if (unitCaster->IsPet() || unitCaster->HasUnitTypeMask(UNIT_MASK_MINION))
+        {
+            uint32 const firstRankSpellId = m_spellInfo->GetFirstRankSpell()->Id;
+            switch (firstRankSpellId)
+            {
+                case 26064: // Shell Shield (Turtle) - only at or below 50% health
+                case 53426: // Lick Your Wounds - only at or below 50% health
+                    if (unitCaster->GetHealthPct() > 50.0f)
+                        return false;
+                    break;
+                case 50318: // Serenity Dust (Moth) - only at or below 75% health
+                    if (unitCaster->GetHealthPct() > 75.0f)
+                        return false;
+                    break;
+                case 53480: // Roar of Sacrifice - target must be in combat and at or below 30% health
+                    if (!target->IsInCombat() || target->GetHealthPct() > 30.0f)
+                        return false;
+                    break;
+                case 53517: // Roar of Recovery - target must have mana and be at or below 20% mana
+                    if (target->getPowerType() != POWER_MANA || target->GetPowerPct(POWER_MANA) > 20.0f)
+                        return false;
+                    break;
+                case 1742:
+                    // Cower - redesigned in 3.3.0+ to a defensive CD with 50% speed penalty; does not autocast
+                    return false;
+                case 23145: // Dive
+                case 23146: // Dive (Rank 1 alternative)
+                case 61684: // Dash
+                {
+                    // Only autocast to chase target if outside melee range
+                    Unit const* chaseTarget = unitCaster->GetVictim();
+                    if (!chaseTarget)
+                        chaseTarget = unitCaster->getAttackerForHelper();
+                    if (!chaseTarget)
+                        if (Unit const* owner = unitCaster->GetCharmerOrOwner())
+                            chaseTarget = owner->getAttackerForHelper();
+
+                    if (!chaseTarget || unitCaster->IsWithinMeleeRange(chaseTarget))
+                        return false;
+                    break;
+                }
                 default:
                     break;
             }
@@ -7333,7 +7426,8 @@ bool Spell::CanAutoCast(Unit* target)
     {
         SelectSpellTargets();
         //check if among target units, our WANTED target is as well (->only self cast spells return false)
-        for (std::list<TargetInfo>::iterator ihit = m_UniqueTargetInfo.begin(); ihit != m_UniqueTargetInfo.end(); ++ihit)
+        for (std::list<TargetInfo>::iterator ihit = m_UniqueTargetInfo.begin();
+             ihit != m_UniqueTargetInfo.end(); ++ihit)
             if (ihit->targetGUID == targetguid)
                 return true;
     }
@@ -9249,12 +9343,10 @@ bool Spell::HasGlobalCooldown() const
         return false;
 
     // Only player or controlled units have global cooldown
-    if (unitCaster->GetCharmInfo())
-        return unitCaster->GetCharmInfo()->GetGlobalCooldownMgr().HasGlobalCooldown(m_spellInfo);
-    else if (unitCaster->IsPlayer())
-        return unitCaster->ToPlayer()->GetGlobalCooldownMgr().HasGlobalCooldown(m_spellInfo);
-    else
+    if (!unitCaster->GetCharmInfo() && !unitCaster->IsPlayer())
         return false;
+
+    return unitCaster->GetSpellHistory()->HasGlobalCooldown(m_spellInfo);
 }
 
 void Spell::TriggerGlobalCooldown()
@@ -9300,10 +9392,8 @@ void Spell::TriggerGlobalCooldown()
     }
 
     // Only players or controlled units have global cooldown
-    if (unitCaster->GetCharmInfo())
-        unitCaster->GetCharmInfo()->GetGlobalCooldownMgr().AddGlobalCooldown(m_spellInfo, gcd);
-    else if (unitCaster->IsPlayer())
-        unitCaster->ToPlayer()->GetGlobalCooldownMgr().AddGlobalCooldown(m_spellInfo, gcd);
+    if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
+        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd);
 }
 
 void Spell::CancelGlobalCooldown()
@@ -9320,10 +9410,8 @@ void Spell::CancelGlobalCooldown()
         return;
 
     // Only players or controlled units have global cooldown
-    if (unitCaster->GetCharmInfo())
-        unitCaster->GetCharmInfo()->GetGlobalCooldownMgr().CancelGlobalCooldown(m_spellInfo);
-    else if (unitCaster->IsPlayer())
-        unitCaster->ToPlayer()->GetGlobalCooldownMgr().CancelGlobalCooldown(m_spellInfo);
+    if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
+        unitCaster->GetSpellHistory()->CancelGlobalCooldown(m_spellInfo);
 }
 
 void Spell::OnSpellLaunch()

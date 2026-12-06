@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "AccountMgr.h"
 #include "BattlegroundAV.h"
 #include "CellImpl.h"
@@ -77,6 +78,18 @@ namespace
         float _range;
         Acore::WorldObjectSpellTargetCheck _spellCheck;
     };
+
+    // A ritual result that puts a gameobject at its caster's spot belongs on the ritual object itself: the spell
+    // places it at "the caster", and the right caster is the ritual object, not its owner.
+    bool IsCastByRitualObject(SpellInfo const* spellInfo)
+    {
+        for (SpellEffectInfo const& spellEffectInfo : spellInfo->GetEffects())
+            if (spellEffectInfo.IsEffect(SPELL_EFFECT_TRANS_DOOR)
+                && spellEffectInfo.TargetA.GetTarget() == TARGET_DEST_CASTER)
+                return true;
+
+        return false;
+    }
 }
 
 bool QuaternionData::IsUnit() const
@@ -657,7 +670,12 @@ void GameObject::Update(uint32 diff)
                                 SetLootState(GO_READY);
 
                             ClearRitualList();
-                            spellCaster->CastSpell(spellCaster, spellId, true);
+
+                            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+                            if (spellInfo && IsCastByRitualObject(spellInfo))
+                                CastSpell(nullptr, spellInfo, CastSpellExtraArgs(spellCaster->GetGUID()));
+                            else
+                                spellCaster->CastSpell(spellCaster, spellId, true);
                             return;
                         }
                     case GAMEOBJECT_TYPE_CHEST:
@@ -855,9 +873,7 @@ void GameObject::Update(uint32 diff)
                         {
                             if (m_groupLootTimer <= diff)
                             {
-                                Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID);
-                                if (group)
-                                    group->EndRoll(&loot);
+                                sGroupMgr->QueueEndRoll(lootingGroupLowGUID, GetGUID());
                                 m_groupLootTimer = 0;
                                 lootingGroupLowGUID = 0;
                             }
@@ -1111,8 +1127,9 @@ void GameObject::GetFishLoot(Loot* fishLoot, Player* lootOwner, bool junk /*= fa
     {
         fishLoot->FillLoot(fillZone, LootTemplates_Fishing, lootOwner, true, true, lootMode);
 
-        // If the loot is filled and the loot is eligible, then we break out of the loop.
-        if (!fishLoot->empty() && !fishLoot->isLooted())
+        // unlootedCount includes the quest items lootOwner can loot, which empty() ignores:
+        // stop at the first table with lootable loot, so later tables don't top it up.
+        if (!fishLoot->isLooted())
             break;
     }
 }
@@ -1815,8 +1832,9 @@ void GameObject::Use(Unit* user)
                 }
 
                 // this appear to be ok, however others exist in addition to this that should have custom (ex: 190510, 188692, 187389)
+                // customAnim 1-4 is the model's Custom0-Custom3 animation (0: none): send its index
                 if (info->goober.customAnim)
-                    SendCustomAnim(GetGoAnimProgress());
+                    SendCustomAnim(info->goober.customAnim - 1);
 
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + info->GetAutoCloseTime();
 

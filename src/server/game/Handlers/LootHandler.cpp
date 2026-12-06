@@ -19,6 +19,7 @@
 #include "Creature.h"
 #include "GameObject.h"
 #include "Group.h"
+#include "ItemRecovery.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
 #include "Object.h"
@@ -27,6 +28,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -297,6 +299,16 @@ void WorldSession::HandleLootOpcode(WorldPacket& recvData)
     if (!player->IsAlive() || !guid.IsCreatureOrVehicle())
         return;
 
+    if (player->HasUnitFlag(UNIT_FLAG_STUNNED))
+    {
+        player->SendLootError(guid, LOOT_ERROR_STUNNED);
+        return;
+    }
+
+    if (player->IsCharmed() || player->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) ||
+        player->m_mover != player || player->Unit::IsFalling())
+        return;
+
     if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
     {
         player->SendLootError(guid, LOOT_ERROR_PLAY_TIME_EXCEEDED);
@@ -431,6 +443,17 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
         }
         else if (pItem->loot.isLooted() || !proto->HasFlag(ITEM_FLAG_HAS_LOOT))
         {
+            if (loot->loot_type == LOOT_DISENCHANTING && sWorld->getBoolConfig(CONFIG_ITEMDELETE_DISENCHANT))
+            {
+                // Materials left in the loot window vanish with the item, so only looted ones are owed back
+                RecoveryItemLoot looted;
+                for (LootItem const& lootItem : loot->items)
+                    if (lootItem.is_looted)
+                        looted.emplace_back(lootItem.itemid, lootItem.count);
+
+                ItemRecovery::Save(pItem, pItem->GetCount(), RECOVERY_ITEM_SOURCE_DISENCHANTED, 0, looted);
+            }
+
             player->DestroyItem(pItem->GetBagSlot(), pItem->GetSlot(), true);
             return;
         }
@@ -482,7 +505,8 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
 
     recvData >> lootguid >> slotid >> target_playerguid;
 
-    if (!_player->GetGroup() || _player->GetGroup()->GetMasterLooterGuid() != _player->GetGUID() || _player->GetGroup()->GetLootMethod() != MASTER_LOOT)
+    Group* group = _player->GetGroup();
+    if (!group || group->GetMasterLooterGuid() != _player->GetGUID() || group->GetLootMethod() != MASTER_LOOT)
     {
         _player->SendLootError(lootguid, LOOT_ERROR_DIDNT_KILL);
         return;
@@ -511,6 +535,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
     }
 
     Loot* loot = nullptr;
+    WorldObject* lootSource = nullptr;
 
     if (GetPlayer()->GetLootGUID().IsCreatureOrVehicle())
     {
@@ -519,6 +544,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
             return;
 
         loot = &creature->loot;
+        lootSource = creature;
     }
     else if (GetPlayer()->GetLootGUID().IsGameObject())
     {
@@ -527,23 +553,44 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
             return;
 
         loot = &pGO->loot;
+        lootSource = pGO;
     }
 
     if (!loot)
         return;
 
-    if (slotid >= loot->items.size() + loot->quest_items.size())
+    if (!group->IsMasterLootCandidate(target, lootSource))
     {
-        LOG_DEBUG("loot", "MasterLootItem: Player {} might be using a hack! (slot {}, size {})", GetPlayer()->GetName(), slotid, (unsigned long)loot->items.size());
+        _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
         return;
     }
 
-    LootItem& item = slotid >= loot->items.size() ? loot->quest_items[slotid - loot->items.size()] : loot->items[slotid];
+    QuestItem* qitem = nullptr;
+    QuestItem* ffaitem = nullptr;
+    QuestItem* conditem = nullptr;
+    LootItem* item = loot->LootItemInSlot(slotid, _player, &qitem, &ffaitem, &conditem, false);
+    if (!item || item->is_looted || item->freeforall || item->rollWinnerGUID ||
+        (!qitem && !conditem && !item->is_blocked))
+    {
+        _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
+        return;
+    }
+
+    uint32 const rollSlot = qitem ? uint32(loot->items.size() + qitem->index) : slotid;
+    for (Roll const* roll : group->GetRolls())
+    {
+        if (roll->isValid() && roll->getTarget() == loot && roll->itemSlot == rollSlot)
+        {
+            _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
+            return;
+        }
+    }
 
     ItemPosCountVec dest;
-    InventoryResult msg = target->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item.itemid, item.count);
-    if (!item.AllowedForPlayer(target, loot->sourceWorldObjectGUID))
+    InventoryResult msg = target->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);
+    if (!item->AllowedForPlayer(target, loot->sourceWorldObjectGUID))
         msg = EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
+
     if (msg != EQUIP_ERR_OK)
     {
         if (msg == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS)
@@ -557,17 +604,30 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
     }
 
     // list of players allowed to receive this item in trade
-    AllowedLooterSet looters = item.GetAllowedLooters();
+    AllowedLooterSet looters = item->GetAllowedLooters();
 
     // not move item from loot to target inventory
-    Item* newitem = target->StoreNewItem(dest, item.itemid, true, item.randomPropertyId, looters);
-    target->SendNewItem(newitem, uint32(item.count), false, false, true);
-    target->UpdateLootAchievements(&item, loot);
+    Item* newitem = target->StoreNewItem(dest, item->itemid, true, item->randomPropertyId, looters);
+    target->SendNewItem(newitem, uint32(item->count), false, false, true);
+    target->UpdateLootAchievements(item, loot);
 
     // mark as looted
-    item.count = 0;
-    item.is_looted = true;
+    item->count = 0;
+    item->is_looted = true;
 
-    loot->NotifyItemRemoved(slotid);
-    --loot->unlootedCount;
+    if (qitem)
+    {
+        qitem->is_looted = true;
+        loot->NotifyQuestItemRemoved(qitem->index);
+    }
+    else
+    {
+        if (conditem)
+            conditem->is_looted = true;
+
+        loot->NotifyItemRemoved(slotid);
+    }
+
+    if (loot->unlootedCount > 0)
+        --loot->unlootedCount;
 }

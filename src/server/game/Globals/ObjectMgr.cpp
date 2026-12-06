@@ -33,6 +33,7 @@
 #include "GossipDef.h"
 #include "GroupMgr.h"
 #include "GuildMgr.h"
+#include "ItemEnchantmentMgr.h"
 #include "LFGMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -54,9 +55,6 @@
 #include "World.h"
 #include <boost/algorithm/string.hpp>
 #include <numeric>
-#include <unordered_set>
-
-#include "ItemEnchantmentMgr.h"
 
 ScriptMapMap sSpellScripts;
 ScriptMapMap sEventScripts;
@@ -3890,6 +3888,12 @@ void ObjectMgr::LoadItemTemplates()
         ++count;
     } while (result->NextRow());
 
+    // built from the store so templates without an item.dbc entry, which skip the checks above, are included
+    for (auto const& [entry, itemTemplate] : _itemTemplateStore)
+        for (_Spell const& spell : itemTemplate.Spells)
+            if (spell.SpellTrigger == ITEM_SPELLTRIGGER_ON_NO_DELAY_USE && spell.SpellId > 0)
+                _itemObtainSpells.insert(spell.SpellId);
+
     // pussywizard:
     {
         uint32 max = 0;
@@ -5400,10 +5404,11 @@ void ObjectMgr::LoadQuests()
 
         if (qinfo->RequiredSkillPoints)
         {
-            if (qinfo->RequiredSkillPoints > sWorld->GetConfigMaxSkillValue())
+            uint32 const maxSkillPoints = GetMaxQuestRequiredSkillPoints();
+            if (qinfo->RequiredSkillPoints > maxSkillPoints)
             {
                 LOG_ERROR("sql.sql", "Quest {} has `RequiredSkillPoints` = {} but max possible skill is {}, quest can't be done.",
-                                 qinfo->GetQuestId(), qinfo->RequiredSkillPoints, sWorld->GetConfigMaxSkillValue());
+                                 qinfo->GetQuestId(), qinfo->RequiredSkillPoints, maxSkillPoints);
                 // no changes, quest can't be done for this requirement
             }
         }
@@ -5936,6 +5941,19 @@ void ObjectMgr::LoadQuestLocales()
     } while (result->NextRow());
 
     LOG_INFO("server.loading", ">> Loaded {} Quest Locale Strings in {} ms", (uint32)_questLocaleStore.size(), GetMSTimeDiffToNow(oldMSTime));
+}
+
+void ObjectMgr::AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title)
+{
+    if (locale == LOCALE_enUS || static_cast<uint32>(locale) >= TOTAL_LOCALES || title.empty())
+        return;
+
+    AddLocaleString(std::move(title), locale, _questLocaleStore[entry].Title);
+}
+
+void ObjectMgr::RemoveQuestLocaleForTest(uint32 entry)
+{
+    _questLocaleStore.erase(entry);
 }
 
 void ObjectMgr::LoadScripts(ScriptsType type)
@@ -7587,25 +7605,31 @@ void ObjectMgr::SetHighestGuids()
 {
     // Refuse to start once the next guid would already trip ObjectGuidGenerator's overflow check. At the cap,
     // MAX(guid) + 1 wraps to 0 and the cleanup below deletes every item relation.
-    auto setNextGuid = [](ObjectGuidGeneratorBase& generator, HighGuid high, char const* table)
+    auto setNextGuid = [](ObjectGuidGeneratorBase& generator, HighGuid high, char const* query)
     {
-        QueryResult result = CharacterDatabase.Query("SELECT MAX(guid) FROM {}", table);
+        QueryResult result = CharacterDatabase.Query(query);
         if (!result)
             return;
 
         uint32 maxGuid = (*result)[0].Get<uint32>();
         if (maxGuid >= ObjectGuid::GetMaxCounter(high) - 2)
         {
-            LOG_FATAL("server.loading", "{} guid space is exhausted (MAX(guid) in `{}` is {}). Renumber the guids before starting the server.",
-                ObjectGuid::GetTypeName(high), table, maxGuid);
+            LOG_FATAL("server.loading",
+                "{} guid space is exhausted (highest reserved guid is {}). Renumber the guids before starting the server.",
+                ObjectGuid::GetTypeName(high), maxGuid);
             exit(1);
         }
 
         generator.Set(maxGuid + 1);
     };
 
-    setNextGuid(GetGuidSequenceGenerator<HighGuid::Player>(), HighGuid::Player, "characters");
-    setNextGuid(GetGuidSequenceGenerator<HighGuid::Item>(), HighGuid::Item, "item_instance");
+    // Deleted characters retain Realm First! achievements; reserve their GUIDs too.
+    setNextGuid(GetGuidSequenceGenerator<HighGuid::Player>(), HighGuid::Player,
+        "SELECT GREATEST("
+        "COALESCE((SELECT MAX(guid) FROM characters), 0), "
+        "COALESCE((SELECT MAX(guid) FROM character_achievement), 0))");
+    setNextGuid(GetGuidSequenceGenerator<HighGuid::Item>(), HighGuid::Item,
+        "SELECT MAX(guid) FROM item_instance");
 
     // Cleanup other tables from not existed guids ( >= _hiItemGuid)
     CharacterDatabase.Execute("DELETE FROM character_inventory WHERE item >= '{}'", GetGuidSequenceGenerator<HighGuid::Item>().GetNextAfterMaxUsed());     // One-time query
@@ -9344,6 +9368,13 @@ uint8 ObjectMgr::CheckPlayerName(std::string_view name, bool create)
     return CHAR_NAME_SUCCESS;
 }
 
+uint32 ObjectMgr::GetMaxQuestRequiredSkillPoints()
+{
+    // 450 is the 3.3.5a client maximum; a lower MaxPlayerLevel only delays reaching it
+    static constexpr uint32 MAX_WOTLK_SKILL_VALUE = 450;
+    return std::max<uint32>(MAX_WOTLK_SKILL_VALUE, sWorld->GetConfigMaxSkillValue());
+}
+
 bool ObjectMgr::IsValidCharterName(std::string_view name)
 {
     std::wstring wname;
@@ -9583,40 +9614,11 @@ bool ObjectMgr::LoadAcoreStrings()
 
     _acoreStringStore.clear(); // for reload case
 
-    // A locale registered by a module keeps its texts either in its own locale_<code> column or in
-    // `acore_string_locale`, so only the module columns that exist are queried
-    std::unordered_set<std::string> localeColumns;
-    if (QueryResult columns = WorldDatabase.Query("SELECT COLUMN_NAME FROM information_schema.COLUMNS "
-        "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'acore_string' AND COLUMN_NAME LIKE 'locale\\_%'"))
-    {
-        do
-        {
-            localeColumns.insert(columns->Fetch()[0].Get<std::string>());
-        } while (columns->NextRow());
-    }
-
-    // content_default holds enUS
-    std::string sql = "SELECT entry, content_default";
-    std::vector<LocaleConstant> columnLocales; // locale of fields[2 + k]
-    for (uint8 i = LOCALE_koKR; i < TOTAL_LOCALES; ++i)
-    {
-        if (!IsLocaleRegistered(LocaleConstant(i)))
-            continue;
-
-        if (i > LOCALE_ruRU && !localeColumns.contains(std::string("locale_") + localeNames[i]))
-            continue;
-
-        sql += ", locale_";
-        sql += localeNames[i];
-        columnLocales.push_back(LocaleConstant(i));
-    }
-    sql += " FROM acore_string";
-
-    QueryResult result = WorldDatabase.Query(sql);
+    //                                               0      1
+    QueryResult result = WorldDatabase.Query("SELECT entry, content_default FROM acore_string");
     if (!result)
     {
-        LOG_WARN("server.loading", ">> Loaded 0 acore strings. DB table `acore_string` is empty "
-            "or a locale column is missing; queried: {}", sql);
+        LOG_WARN("server.loading", ">> Loaded 0 acore strings. DB table `acore_string` is empty.");
         LOG_INFO("server.loading", " ");
         return false;
     }
@@ -9631,12 +9633,11 @@ bool ObjectMgr::LoadAcoreStrings()
 
         data.Content.resize(DEFAULT_LOCALE + 1);
 
+        // content_default holds enUS
         AddLocaleString(fields[1].Get<std::string>(), DEFAULT_LOCALE, data.Content);
-        for (std::size_t k = 0; k < columnLocales.size(); ++k)
-            AddLocaleString(fields[2 + k].Get<std::string>(), columnLocales[k], data.Content);
     } while (result->NextRow());
 
-    // Texts in the locales that have no column in `acore_string`, such as the ones registered by modules
+    // Texts in all other locales, including the ones registered by modules
     //                                     0      1       2
     result = WorldDatabase.Query("SELECT entry, locale, content FROM acore_string_locale");
     if (result)
