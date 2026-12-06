@@ -138,16 +138,6 @@ func (l *rsLog) waitProc(idx int, spell uint32, timeout time.Duration) {
 	}
 }
 
-// waitTargetSwing waits for the target's first swing at the player, so it stands in melee range.
-func (l *rsLog) waitTargetSwing(timeout time.Duration) bool {
-	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if len(l.swingsTaken()) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
 // strike returns whether the Rune Strike at idx hit the target, its miss reason if not, and the spells cast
 // before the next swing.
 func (l *rsLog) strike(idx int) (hit bool, miss uint8, procs map[uint32]bool) {
@@ -298,9 +288,6 @@ func TestAC_28700_RuneStrikeProcsNecrosisAndBloodCakedBlade(t *testing.T) {
 	dk.Engage(t, mob, 15*time.Second)
 	_ = dk.World.AttackStop()
 	dk.WaitUnitTarget(t, mob, dk.GUID, 15*time.Second)
-	if !log.waitTargetSwing(15 * time.Second) {
-		e2eharness.Preconditionf(t, "dummy 0x%X never swung at the player", mob)
-	}
 
 	strikes, bloodCaked := 0, false
 	for window := 0; strikes < rsMaxStrikes && !bloodCaked; window++ {
