@@ -3755,6 +3755,18 @@ uint32 Player::resetTalentsCost() const
 
 bool Player::resetTalents(bool noResetCost)
 {
+    // xinef: check if we have enough money
+    uint32 resetCost = 0;
+    if (!noResetCost && !sWorld->getBoolConfig(CONFIG_NO_RESET_TALENT_COST))
+    {
+        resetCost = resetTalentsCost();
+        if (!HasEnoughMoney(resetCost))
+        {
+            SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, 0, 0, 0);
+            return false;
+        }
+    }
+
     sScriptMgr->OnPlayerTalentsReset(this, noResetCost);
 
     // xinef: remove at login flag upon talents reset
@@ -3767,19 +3779,8 @@ bool Player::resetTalents(bool noResetCost)
     // xinef: no talent points are used, return
     if (m_usedTalentCount == 0)
         return false;
-    m_usedTalentCount = 0;
 
-    // xinef: check if we have enough money
-    uint32 resetCost = 0;
-    if (!noResetCost && !sWorld->getBoolConfig(CONFIG_NO_RESET_TALENT_COST))
-    {
-        resetCost = resetTalentsCost();
-        if (!HasEnoughMoney(resetCost))
-        {
-            SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, 0, 0, 0);
-            return false;
-        }
-    }
+    m_usedTalentCount = 0;
 
     RemovePet(nullptr, PET_SAVE_NOT_IN_SLOT, true);
 
@@ -10681,6 +10682,11 @@ void Player::InitDisplayIds()
     }
 }
 
+static bool IsRefundableVendorItem(ItemTemplate const* proto, VendorItem const* vendorItem)
+{
+    return proto->HasFlag(ITEM_FLAG_ITEM_PURCHASE_RECORD) && vendorItem->ExtendedCost && proto->GetMaxStackSize() == 1;
+}
+
 inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 count, uint8 bag, uint8 slot, int32 price, ItemTemplate const* pProto, Creature* pVendor, VendorItem const* crItem, bool bStore)
 {
     ItemPosCountVec vDest;
@@ -10730,7 +10736,7 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
         if (!bStore)
             AutoUnequipOffhandIfNeed();
 
-        if (pProto->HasFlag(ITEM_FLAG_ITEM_PURCHASE_RECORD) && crItem->ExtendedCost && pProto->GetMaxStackSize() == 1)
+        if (IsRefundableVendorItem(pProto, crItem))
         {
             it->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_REFUNDABLE);
             it->SetRefundRecipient(GetGUID().GetCounter());
@@ -10815,6 +10821,13 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     VendorItem const* crItem = vItems->GetItem(vendorslot);
     // store diff item (cheating)
     if (!crItem || crItem->item != item)
+    {
+        SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
+        return false;
+    }
+
+    // Refundable one-per-slot items must be bought one at a time because StoreNewItem only returns the last copy.
+    if (IsRefundableVendorItem(pProto, crItem) && uint64(pProto->BuyCount) * count > 1)
     {
         SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
         return false;
@@ -13537,7 +13550,7 @@ void Player::AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore cons
     }
 }
 
-LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg)
+LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
     QuestItem* qitem = nullptr;
     QuestItem* ffaitem = nullptr;
@@ -13628,7 +13641,19 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
 
         // LootItem is being removed (looted) from the container, delete it from the DB.
         if (loot->containerGUID)
-            sLootItemStorage->RemoveStoredLootItem(loot->containerGUID, item->itemid, item->count, loot, item->itemIndex);
+        {
+            bool const isInTransaction = static_cast<bool>(trans);
+            if (!isInTransaction)
+                trans = CharacterDatabase.BeginTransaction();
+
+            sLootItemStorage->RemoveStoredLootItem(loot->containerGUID, item->itemid, item->count, loot, item->itemIndex, trans);
+
+            if (!isInTransaction && trans->GetSize() > 0)
+            {
+                SaveInventoryAndGoldToDB(trans);
+                CharacterDatabase.CommitTransaction(trans);
+            }
+        }
 
         sScriptMgr->OnPlayerLootItem(this, newitem, item->count, this->GetLootGUID());
     }

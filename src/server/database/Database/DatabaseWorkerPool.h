@@ -215,6 +215,12 @@ public:
 
     [[nodiscard]] std::size_t QueueSize() const;
 
+    //! Test-only: initializes prepared statement parameter capacities without opening a DB connection.
+    void InitPreparedStatementSizesForTest(std::size_t count, uint8 paramCapacity = 32);
+
+    //! Test-only: pops and returns the next queued operation (caller owns and must delete it), or nullptr if empty.
+    [[nodiscard]] SQLOperation* PopQueuedOperationForTest();
+
 private:
     uint32 OpenConnections(InternalIndex type, uint8 numConnections);
 

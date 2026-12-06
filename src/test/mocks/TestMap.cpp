@@ -21,6 +21,8 @@
 #include "ScriptDefines/CommandScript.h"
 #include "ScriptDefines/GlobalScript.h"
 #include "ScriptDefines/GroupScript.h"
+#include "ScriptDefines/LootScript.h"
+#include "ScriptDefines/MailScript.h"
 #include "ScriptDefines/MiscScript.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
@@ -64,13 +66,15 @@ TestMap::~TestMap()
     ScriptRegistry<AchievementScript>::InitEnabledHooksIfNeeded(ACHIEVEMENTHOOK_END);
     ScriptRegistry<AllMapScript>::InitEnabledHooksIfNeeded(ALLMAPHOOK_END);
     ScriptRegistry<AllSpellScript>::InitEnabledHooksIfNeeded(ALLSPELLHOOK_END);
+    ScriptRegistry<CommandSC>::InitEnabledHooksIfNeeded(ALLCOMMANDHOOK_END);
     ScriptRegistry<GlobalScript>::InitEnabledHooksIfNeeded(GLOBALHOOK_END);
     ScriptRegistry<GroupScript>::InitEnabledHooksIfNeeded(GROUPHOOK_END);
+    ScriptRegistry<LootScript>::InitEnabledHooksIfNeeded(LOOTHOOK_END);
+    ScriptRegistry<MailScript>::InitEnabledHooksIfNeeded(MAILHOOK_END);
     ScriptRegistry<MiscScript>::InitEnabledHooksIfNeeded(MISCHOOK_END);
     ScriptRegistry<PlayerScript>::InitEnabledHooksIfNeeded(PLAYERHOOK_END);
-    ScriptRegistry<UnitScript>::InitEnabledHooksIfNeeded(UNITHOOK_END);
-    ScriptRegistry<WorldObjectScript>::InitEnabledHooksIfNeeded(WORLDOBJECTHOOK_END);
-    ScriptRegistry<CommandSC>::InitEnabledHooksIfNeeded(ALLCOMMANDHOOK_END);
     ScriptRegistry<ServerScript>::InitEnabledHooksIfNeeded(SERVERHOOK_END);
     ScriptRegistry<SessionScript>::InitEnabledHooksIfNeeded(SESSIONHOOK_END);
+    ScriptRegistry<UnitScript>::InitEnabledHooksIfNeeded(UNITHOOK_END);
+    ScriptRegistry<WorldObjectScript>::InitEnabledHooksIfNeeded(WORLDOBJECTHOOK_END);
 }
