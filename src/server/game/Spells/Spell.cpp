@@ -5094,13 +5094,13 @@ void Spell::SendSpellGo()
         data << uint8(0);
     }
 
-    m_caster->SendMessageToSet(&data, true);
-
-    // the client skips the rune list for runes it still has a timer on, the resync overwrites them all
+    // the client skips the rune list for runes it still has a timer on, so fix every timer before SPELL_GO marks runes ready
     if (castFlags & CAST_FLAG_RUNE_LIST)
         if (Player* player = unitCaster ? unitCaster->ToPlayer() : nullptr)
             if (player->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY))
                 player->ResyncRunes(MAX_RUNES);
+
+    m_caster->SendMessageToSet(&data, true);
 }
 
 void Spell::WriteAmmoToPacket(WorldPacket* data)
