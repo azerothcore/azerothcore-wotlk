@@ -749,9 +749,7 @@ void Creature::Update(uint32 diff)
             {
                 if (m_groupLootTimer <= diff)
                 {
-                    Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID);
-                    if (group)
-                        group->EndRoll(&loot);
+                    sGroupMgr->QueueEndRoll(lootingGroupLowGUID, GetGUID());
                     m_groupLootTimer = 0;
                     lootingGroupLowGUID = 0;
                 }

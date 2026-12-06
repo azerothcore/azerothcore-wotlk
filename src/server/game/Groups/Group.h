@@ -319,6 +319,7 @@ public:
     void CountTheRoll(Rolls::iterator roll);
     bool CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choise);
     void EndRoll(Loot* loot);
+    void EndRoll(ObjectGuid lootSourceGuid);
     void RemovePlayerFromRolls(ObjectGuid guid);
 
     // Snapshot of the active rolls, roll is deleted after a roll finishes. Do not cache the pointers across ticks.
@@ -361,6 +362,7 @@ protected:
 
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);
+    void FinishRollOnTimeout(Rolls::iterator itr);
 
     MemberSlotList      m_memberSlots;
     GroupRefMgr     m_memberMgr;

@@ -1574,6 +1574,25 @@ bool Group::CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choice)
     return true;
 }
 
+void Group::FinishRollOnTimeout(Rolls::iterator itr)
+{
+    Roll* roll = *itr;
+    if (roll->isValid())
+    {
+        for (auto& [playerGuid, vote] : roll->playerVote)
+        {
+            if (vote != NOT_EMITED_YET)
+                continue;
+
+            vote = PASS;
+            ++roll->totalPass;
+            SendLootRoll(roll->itemGUID, playerGuid, 128, ROLL_PASS, *roll);
+        }
+    }
+
+    CountTheRoll(itr);
+}
+
 //called when roll timer expires
 void Group::EndRoll(Loot* pLoot)
 {
@@ -1581,18 +1600,22 @@ void Group::EndRoll(Loot* pLoot)
     {
         if ((*itr)->getLoot() == pLoot)
         {
-            Roll* roll = *itr;
-            for (auto& [playerGuid, vote] : roll->playerVote)
-            {
-                if (vote != NOT_EMITED_YET)
-                    continue;
+            FinishRollOnTimeout(itr);
+            itr = RollId.begin();
+        }
+        else
+            ++itr;
+    }
+}
 
-                vote = PASS;
-                ++roll->totalPass;
-                SendLootRoll(roll->itemGUID, playerGuid, 128, ROLL_PASS, *roll);
-            }
-
-            CountTheRoll(itr);
+void Group::EndRoll(ObjectGuid lootSourceGuid)
+{
+    for (Rolls::iterator itr = RollId.begin(); itr != RollId.end();)
+    {
+        Loot* loot = (*itr)->getLoot();
+        if (!loot || loot->sourceWorldObjectGUID == lootSourceGuid)
+        {
+            FinishRollOnTimeout(itr);
             itr = RollId.begin();
         }
         else
