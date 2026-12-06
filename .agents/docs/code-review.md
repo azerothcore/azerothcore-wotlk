@@ -53,8 +53,7 @@ every changed line, not as background reading.
   save format) is a finding, naming the other PR, the collision and which PR should keep the shared change.
 - Check earlier attempts too: closed, merged or reverted PRs for the same issue or code (`gh pr list --state all
   --search <issue>`, `git log --grep=<issue>`, `git log -S'<key line>' -- <file>`). Repeating a reverted or
-  rejected change without addressing why it was reverted or rejected is a finding; the description names the
-  earlier PR and what differs.
+  rejected change without addressing why is a finding; the description names the earlier PR and what differs.
 
 ## Existing PR discussion
 
