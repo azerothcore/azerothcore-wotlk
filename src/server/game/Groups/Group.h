@@ -25,6 +25,7 @@
 #include "QueryResult.h"
 #include "SharedDefines.h"
 #include <functional>
+#include <unordered_set>
 
 class Battlefield;
 class Battleground;
@@ -156,6 +157,10 @@ public:
     Loot* getLoot();
     void targetObjectBuildLink();
 
+    void DisallowNeed(ObjectGuid playerGuid) { _disallowedNeedPlayers.insert(playerGuid); }
+    [[nodiscard]] bool CanPlayerNeed(ObjectGuid playerGuid) const { return !_disallowedNeedPlayers.contains(playerGuid); }
+    [[nodiscard]] bool IsVoteAllowed(ObjectGuid playerGuid, uint8 choice) const;
+
     ObjectGuid itemGUID;
     uint32 itemid;
     int32  itemRandomPropId;
@@ -170,6 +175,9 @@ public:
     uint8 totalPass;
     uint8 itemSlot;
     uint8 rollVoteMask;
+
+private:
+    std::unordered_set<ObjectGuid> _disallowedNeedPlayers;
 };
 
 /** request member stats checken **/
