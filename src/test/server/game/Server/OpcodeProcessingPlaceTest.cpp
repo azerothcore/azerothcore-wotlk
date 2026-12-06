@@ -58,3 +58,27 @@ TEST_F(OpcodeProcessingPlaceTest, ChannelListAndMemberCountAreThreadUnsafe)
         EXPECT_EQ(handler->ProcessingPlace, PROCESS_THREADUNSAFE) << handler->Name;
     }
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(OpcodeProcessingPlaceTest, PetitionOpcodesAreThreadUnsafe)
+{
+    constexpr std::array<Opcodes, 9> opcodes =
+    {
+        CMSG_PETITION_SHOWLIST,
+        CMSG_PETITION_BUY,
+        CMSG_PETITION_SHOW_SIGNATURES,
+        CMSG_PETITION_SIGN,
+        MSG_PETITION_DECLINE,
+        CMSG_OFFER_PETITION,
+        CMSG_TURN_IN_PETITION,
+        CMSG_PETITION_QUERY,
+        MSG_PETITION_RENAME
+    };
+
+    for (Opcodes opcode : opcodes)
+    {
+        ClientOpcodeHandler const* handler = (*Table)[opcode];
+        ASSERT_NE(handler, nullptr) << "Missing handler for opcode " << uint16(opcode);
+        EXPECT_EQ(handler->ProcessingPlace, PROCESS_THREADUNSAFE) << handler->Name;
+    }
+}
