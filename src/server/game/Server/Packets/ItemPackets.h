@@ -95,10 +95,7 @@ namespace WorldPackets
 
             uint8 Bag = 0;
             uint8 Slot = 0;
-            uint8 Count = 0;
-            uint8 Data1 = 0;
-            uint8 Data2 = 0;
-            uint8 Data3 = 0;
+            uint32 Count = 0; // 0 = the whole stack
         };
 
         class ReadItem final : public ClientPacket
@@ -110,6 +107,29 @@ namespace WorldPackets
 
             uint8 Bag = 0;
             uint8 Slot = 0;
+        };
+
+        class ReadItemResultOK final : public ServerPacket
+        {
+        public:
+            ReadItemResultOK() : ServerPacket(SMSG_READ_ITEM_OK, 8) {}
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Item;
+        };
+
+        class ReadItemResultFailed final : public ServerPacket
+        {
+        public:
+            ReadItemResultFailed() : ServerPacket(SMSG_READ_ITEM_FAILED, 8 + 1 + 4) {}
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Item;
+            // 0 shows the text, 1 shows it untranslated and starts a Delay translation, anything else closes it
+            uint8 Subcode = 2;
+            uint32 Delay = 0;  // milliseconds, sent only with Subcode 1
         };
 
         class SellItem final : public ClientPacket

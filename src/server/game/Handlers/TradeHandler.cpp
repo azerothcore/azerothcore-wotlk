@@ -78,8 +78,8 @@ void WorldSession::SendUpdateTrade(bool trader_data /*= true*/)
     WorldPacket data(SMSG_TRADE_STATUS_EXTENDED, 1 + 4 + 4 + 4 + 4 + 4 + 7 * (1 + 4 + 4 + 4 + 4 + 8 + 4 + 4 + 4 + 4 + 8 + 4 + 4 + 4 + 4 + 4 + 4));
     data << uint8(trader_data);                             // 1 means traders data, 0 means own
     data << uint32(0);                                      // CGTradeInfo::m_tradeID
-    data << uint32(TRADE_SLOT_COUNT);                       // trade slots count/number?, = next field in most cases
-    data << uint32(TRADE_SLOT_COUNT);                       // trade slots count/number?, = prev field in most cases
+    data << uint32(view_trade->GetClientStateIndex());      // CGTradeInfo::m_updateSeq; the client drops an update of its own side below it
+    data << uint32(TRADE_SLOT_COUNT);                       // CGTradeInfo::m_acceptSeq, echoed back in CMSG_ACCEPT_TRADE
     data << uint32(view_trade->GetMoney());                 // trader gold
     data << uint32(view_trade->GetSpell());                 // spell casted on lowest slot item
 
@@ -864,6 +864,7 @@ void WorldSession::HandleSetTradeGoldOpcode(WorldPacket& recvPacket)
     if (!my_trade)
         return;
 
+    my_trade->UpdateClientStateIndex();
     my_trade->SetMoney(gold);
 }
 
@@ -881,6 +882,8 @@ void WorldSession::HandleSetTradeItemOpcode(WorldPacket& recvPacket)
     TradeData* my_trade = _player->GetTradeData();
     if (!my_trade)
         return;
+
+    my_trade->UpdateClientStateIndex();
 
     TradeStatusInfo info;
     // invalid slot number
@@ -940,6 +943,8 @@ void WorldSession::HandleClearTradeItemOpcode(WorldPacket& recvPacket)
     TradeData* my_trade = _player->m_trade;
     if (!my_trade)
         return;
+
+    my_trade->UpdateClientStateIndex();
 
     // invalid slot number
     if (tradeSlot >= TRADE_SLOT_COUNT)

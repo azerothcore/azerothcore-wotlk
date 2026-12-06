@@ -58,9 +58,9 @@ public:
             Talk(SAY_SPAWN);
         }
 
-        void JustEngagedWith(Unit* /*who*/) override
+        void JustEngagedWith(Unit* who) override
         {
-            _JustEngagedWith();
+            _JustEngagedWith(who);
             Talk(SAY_AGGRO);
             events.RescheduleEvent(EVENT_SPELL_CONSTRICTING_CHAINS, 15s);
             events.RescheduleEvent(EVENT_SPELL_DISEASE_EXPULSION, 4s);
