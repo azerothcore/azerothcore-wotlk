@@ -7287,10 +7287,6 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
                                     if (m_spellInfo->Id == 1044)
                                         mask |= (1ULL << MECHANIC_SAPPED) | (1ULL << MECHANIC_FEAR);
 
-                                    // Glyphed Pain Suppression can be used while seduced (charm-mechanic stun)
-                                    if (m_spellInfo->Id == 33206)
-                                        mask |= 1ULL << MECHANIC_CHARM;
-
                                     if (!usableInStun || !(auraInfo->GetAllEffectsMechanicMask() & mask))
                                         return SPELL_FAILED_STUNNED;
                                     break;
