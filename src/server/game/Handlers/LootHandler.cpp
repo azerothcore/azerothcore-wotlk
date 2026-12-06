@@ -299,6 +299,16 @@ void WorldSession::HandleLootOpcode(WorldPacket& recvData)
     if (!player->IsAlive() || !guid.IsCreatureOrVehicle())
         return;
 
+    if (player->HasUnitFlag(UNIT_FLAG_STUNNED))
+    {
+        player->SendLootError(guid, LOOT_ERROR_STUNNED);
+        return;
+    }
+
+    if (player->IsCharmed() || player->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) ||
+        player->m_mover != player || player->Unit::IsFalling())
+        return;
+
     if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
     {
         player->SendLootError(guid, LOOT_ERROR_PLAY_TIME_EXCEEDED);
