@@ -345,6 +345,9 @@ void WorldSession::HandleGameObjectUseOpcode(WorldPacket& recvData)
 
     LOG_DEBUG("network", "WORLD: Recvd CMSG_GAMEOBJ_USE Message [{}]", guid.ToString());
 
+    if (!GetPlayer()->CanUseGameObjectNow())
+        return;
+
     if (GameObject* obj = GetPlayer()->GetMap()->GetGameObject(guid))
     {
         // despawned objects cannot be used (they are still visible and clickable for gamemasters)
