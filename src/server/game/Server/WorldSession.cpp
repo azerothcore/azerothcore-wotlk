@@ -187,7 +187,11 @@ WorldSession::~WorldSession()
     ///- empty incoming packet queue
     WorldPacket* packet = nullptr;
     while (_recvQueue.next(packet))
+    {
+        _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
+        _recvQueueBytes.fetch_sub(packet->size(), std::memory_order_relaxed);
         delete packet;
+    }
 
     if (!_headless)
         LoginDatabase.Execute("UPDATE account SET online = 0 WHERE id = {};", GetAccountId());     // One-time query
@@ -359,7 +363,25 @@ void WorldSession::SendPacket(WorldPacket const* packet)
 /// Add an incoming packet to the queue
 void WorldSession::QueuePacket(WorldPacket* new_packet)
 {
+    // Increment counters before enqueueing so consumers never observe an item before it is counted.
+    _recvQueueCount.fetch_add(1, std::memory_order_relaxed);
+    _recvQueueBytes.fetch_add(new_packet->size(), std::memory_order_relaxed);
     _recvQueue.add(new_packet);
+}
+
+bool WorldSession::IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBytes, std::size_t incomingBytes) const
+{
+    if (maxPackets > 0 && _recvQueueCount.load(std::memory_order_relaxed) >= maxPackets)
+        return true;
+
+    if (maxBytes > 0)
+    {
+        std::size_t const queuedBytes = _recvQueueBytes.load(std::memory_order_relaxed);
+        if (queuedBytes > maxBytes || incomingBytes > maxBytes - queuedBytes)
+            return true;
+    }
+
+    return false;
 }
 
 /// Logging helper for unexpected opcodes
@@ -413,6 +435,9 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
 
     while (m_Socket && _recvQueue.next(packet, updater))
     {
+        _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
+        _recvQueueBytes.fetch_sub(packet->size(), std::memory_order_relaxed);
+
         OpcodeClient opcode = static_cast<OpcodeClient>(packet->GetOpcode());
         ClientOpcodeHandler const* opHandle = opcodeTable[opcode];
 
@@ -567,7 +592,16 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             break;
     }
 
-    _recvQueue.readd(requeuePackets.begin(), requeuePackets.end());
+    if (!requeuePackets.empty())
+    {
+        std::size_t requeueBytes = 0;
+        for (WorldPacket const* requeued : requeuePackets)
+            requeueBytes += requeued->size();
+
+        _recvQueueCount.fetch_add(requeuePackets.size(), std::memory_order_relaxed);
+        _recvQueueBytes.fetch_add(requeueBytes, std::memory_order_relaxed);
+        _recvQueue.readd(requeuePackets.begin(), requeuePackets.end());
+    }
 
     METRIC_VALUE("processed_packets", processedPackets);
     METRIC_VALUE("addon_messages", _addonMessageReceiveCount.load());
@@ -1569,6 +1603,8 @@ std::unique_ptr<WorldPacket> WorldSession::NextQueuedPacket()
     if (!_recvQueue.next(packet))
         return nullptr;
 
+    _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
+    _recvQueueBytes.fetch_sub(packet->size(), std::memory_order_relaxed);
     return std::unique_ptr<WorldPacket>(packet);
 }
 

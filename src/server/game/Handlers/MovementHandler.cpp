@@ -514,7 +514,7 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
 
         if (movementInfo.pos.GetPositionZ() < plrMover->GetMap()->GetMinHeight(movementInfo.pos.GetPositionX(), movementInfo.pos.GetPositionY()))
         {
-            if (!plrMover->GetBattleground() || !plrMover->GetBattleground()->HandlePlayerUnderMap(_player))
+            if (!plrMover->GetBattleground() || !plrMover->GetBattleground()->HandlePlayerUnderMap(plrMover))
             {
                 if (plrMover->IsAlive())
                 {
@@ -523,7 +523,7 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
                         return;
 
                     plrMover->SetPlayerFlag(PLAYER_FLAGS_IS_OUT_OF_BOUNDS);
-                    plrMover->EnvironmentalDamage(DAMAGE_FALL_TO_VOID, GetPlayer()->GetMaxHealth());
+                    plrMover->EnvironmentalDamage(DAMAGE_FALL_TO_VOID, plrMover->GetMaxHealth());
                     // player can be alive if GM
                     if (plrMover->IsAlive())
                         plrMover->KillPlayer();
@@ -561,6 +561,18 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
 {
     if (!VerifyMovementPosition(movementInfo, plrMover))
         return false;
+
+    // Ignore out-of-map positions sent while controlling another player.
+    if (Player const* controlledPlayer = mover->ToPlayer(); controlledPlayer && controlledPlayer != _player)
+    {
+        Map const* map = controlledPlayer->FindMap();
+        if (!map)
+            return false;
+
+        if (movementInfo.pos.GetPositionZ() < map->GetMinHeight(movementInfo.pos.GetPositionX(),
+                                                                movementInfo.pos.GetPositionY()))
+            return false;
+    }
 
     if (!mover->movespline->Finalized())
     {
