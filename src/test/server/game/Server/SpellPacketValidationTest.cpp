@@ -901,3 +901,45 @@ TEST_F(SpellPacketValidationTest, PetCancelAuraEnforcesCancelRules)
     Caster->GetSession()->HandlePetCancelAuraOpcode(togglePkt);
     EXPECT_FALSE(pet->HasAura(TEST_PET_TOGGLE_SPELL_ID));
 }
+
+// CMSG_CAST_SPELL refuses unknown TARGET_FLAG_GAMEOBJECT_ITEM spells not granted by GetSpellForLock.
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, CastSpellRefusesUnknownGameObjectItemSpell)
+{
+    SpellTestGameObject* postbox = SpawnChestWithLock(9780, 176350, TEST_LOCK_KEY_AND_SKILL_ZERO);
+    CastSpellValidationTracker::Arm(Caster);
+
+    WorldPacket packet = BuildCastSpellOnGoPacket(TEST_GO_ITEM_LOCK_SPELL_ID, postbox->GetGUID());
+    Caster->GetSession()->HandleCastSpellOpcode(packet);
+
+    EXPECT_TRUE(CastSpellValidationTracker::ValidatedSpells.empty());
+}
+
+// CMSG_CAST_SPELL still allows known open-lock spells (herbalism, mining, Opening, etc.).
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, CastSpellAllowsKnownGameObjectItemSpell)
+{
+    Caster->LearnActiveSpellForTest(TEST_GO_ITEM_LOCK_SPELL_ID);
+    SpellTestGameObject* chest = SpawnChestWithLock(9781, 176351, TEST_LOCK_KEY_AND_SKILL_ZERO);
+    CastSpellValidationTracker::Arm(Caster);
+
+    WorldPacket packet = BuildCastSpellOnGoPacket(TEST_GO_ITEM_LOCK_SPELL_ID, chest->GetGUID());
+    Caster->GetSession()->HandleCastSpellOpcode(packet);
+
+    ASSERT_EQ(CastSpellValidationTracker::ValidatedSpells.size(), 1u);
+    EXPECT_EQ(CastSpellValidationTracker::ValidatedSpells[0], TEST_GO_ITEM_LOCK_SPELL_ID);
+}
+
+// CMSG_CAST_SPELL still allows unknown spells permitted by GameObject::GetSpellForLock (LOCK_KEY_SPELL).
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, CastSpellAllowsLockKeySpellViaGetSpellForLock)
+{
+    SpellTestGameObject* go = SpawnChestWithLock(9782, 176352, TEST_LOCK_SPELL_KEY_ONLY);
+    CastSpellValidationTracker::Arm(Caster);
+
+    WorldPacket packet = BuildCastSpellOnGoPacket(TEST_LOCK_KEY_SPELL_ID, go->GetGUID());
+    Caster->GetSession()->HandleCastSpellOpcode(packet);
+
+    ASSERT_EQ(CastSpellValidationTracker::ValidatedSpells.size(), 1u);
+    EXPECT_EQ(CastSpellValidationTracker::ValidatedSpells[0], TEST_LOCK_KEY_SPELL_ID);
+}
