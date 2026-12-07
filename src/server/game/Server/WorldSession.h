@@ -50,6 +50,7 @@ class Pet;
 class Player;
 class Quest;
 class SpellCastTargets;
+class SpellInfo;
 class Unit;
 class Warden;
 class WorldPacket;
@@ -595,7 +596,7 @@ public:
     void SendPetitionQueryOpcode(ObjectGuid petitionguid);
 
     // Spell
-    void HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets);
+    void HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets, SpellInfo const* spellInfo = nullptr);
     void HandleEmbeddedMovement(WorldPacket& recvPacket);
 
     // Pet

@@ -3133,6 +3133,15 @@ SpellCooldownOverride SpellMgr::GetSpellCooldownOverride(uint32 spellId) const
     return range->second;
 }
 
+void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
+{
+    if (spellId >= mSpellInfoMap.size())
+        mSpellInfoMap.resize(spellId + 1, nullptr);
+
+    delete mSpellInfoMap[spellId];
+    mSpellInfoMap[spellId] = spellInfo;
+}
+
 void SpellMgr::UnloadSpellInfoStore()
 {
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)

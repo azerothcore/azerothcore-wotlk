@@ -31,6 +31,25 @@
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <cmath>
+
+namespace
+{
+bool HasTrajectoryTarget(SpellInfo const* spellInfo)
+{
+    if (!spellInfo)
+        return false;
+
+    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+    {
+        if (effect.IsEffect() &&
+            (effect.TargetA.GetTarget() == TARGET_DEST_TRAJ || effect.TargetB.GetTarget() == TARGET_DEST_TRAJ))
+            return true;
+    }
+
+    return false;
+}
+}
 
 void WorldSession::HandleEmbeddedMovement(WorldPacket& recvPacket)
 {
@@ -45,7 +64,7 @@ void WorldSession::HandleEmbeddedMovement(WorldPacket& recvPacket)
     HandleMovementOpcodes(recvPacket);
 }
 
-void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets)
+void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets, SpellInfo const* spellInfo)
 {
     // some spell cast packet including more data (for projectiles?)
     if (castFlags & 0x02)
@@ -55,8 +74,11 @@ void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlag
         recvPacket >> elevation;
         recvPacket >> speed;
 
-        targets.SetElevation(elevation);
-        targets.SetSpeed(speed);
+        if (HasTrajectoryTarget(spellInfo) && std::isfinite(elevation) && std::isfinite(speed) && speed > 0.0f)
+        {
+            targets.SetElevation(elevation);
+            targets.SetSpeed(speed);
+        }
 
         uint8 hasMovementData;
         recvPacket >> hasMovementData;
@@ -201,9 +223,19 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
         }
     }
 
+    SpellInfo const* itemSpellInfo = nullptr;
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    {
+        if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE && proto->Spells[i].SpellId == spellId)
+        {
+            itemSpellInfo = spellInfo;
+            break;
+        }
+    }
+
     SpellCastTargets targets;
     targets.Read(recvPacket, pUser);
-    HandleClientCastFlags(recvPacket, castFlags, targets);
+    HandleClientCastFlags(recvPacket, castFlags, targets, itemSpellInfo);
 
     // Note: If script stop casting it must send appropriate data to client to prevent stuck item in gray state.
     if (!sScriptMgr->OnItemUse(pUser, pItem, targets))
@@ -464,7 +496,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
     // client provided targets
     SpellCastTargets targets;
     targets.Read(recvPacket, mover);
-    HandleClientCastFlags(recvPacket, castFlags, targets);
+    HandleClientCastFlags(recvPacket, castFlags, targets, spellInfo);
 
     // not have spell in spellbook
     if (mover->IsPlayer())

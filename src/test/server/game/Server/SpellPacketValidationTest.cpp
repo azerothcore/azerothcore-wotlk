@@ -1,0 +1,686 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "CharmInfo.h"
+#include "GameObject.h"
+#include "ObjectAccessor.h"
+#include "Opcodes.h"
+#include "Pet.h"
+#include "ScriptDefines/MiscScript.h"
+#include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
+#include "Spell.h"
+#include "SpellAuras.h"
+#include "SpellMgr.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
+#include "gtest/gtest.h"
+#include <memory>
+#include <vector>
+
+namespace
+{
+constexpr uint32 TEST_RANGE_30YD_ID = 995;
+constexpr uint32 TEST_DISPLAY_ID = 90025;
+constexpr uint32 TEST_MODEL_ID = 90025;
+
+constexpr uint32 TEST_GROUND_AOE_SPELL_ID = 99501;
+constexpr uint32 TEST_TRAJ_SPELL_ID = 99502;
+constexpr uint32 TEST_VICTIM_SPELL_ID = 99503;
+constexpr uint32 TEST_PET_DEBUFF_SPELL_ID = 99504;
+constexpr uint32 TEST_PET_NO_CANCEL_SPELL_ID = 99505;
+constexpr uint32 TEST_PET_PASSIVE_SPELL_ID = 99506;
+constexpr uint32 TEST_PET_TOGGLE_SPELL_ID = 99507;
+constexpr uint32 TEST_GO_ITEM_LOCK_SPELL_ID = 99508;
+constexpr uint32 TEST_LOCK_KEY_SPELL_ID = 99509;
+constexpr uint32 TEST_TRAJ_TARGETB_SPELL_ID = 99510;
+
+constexpr uint32 TEST_LOCK_KEY_AND_SKILL_ZERO = 99501;
+constexpr uint32 TEST_LOCK_SPELL_KEY_ONLY = 99502;
+
+struct CapturedSessionPacket
+{
+    WorldSession* Session;
+    WorldPacket Packet;
+};
+
+class SpellPacketCapture : public ServerScript
+{
+public:
+    SpellPacketCapture() : ServerScript("SpellPacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (!Capturing)
+            return;
+
+        Sent.push_back({ session, packet });
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new SpellPacketCapture();
+    }
+
+    static void Reset(bool capturing)
+    {
+        Sent.clear();
+        Capturing = capturing;
+    }
+
+    inline static SpellPacketCapture* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<CapturedSessionPacket> Sent;
+};
+
+class CastSpellValidationTracker : public MiscScript
+{
+public:
+    CastSpellValidationTracker() : MiscScript("CastSpellValidationTracker", { MISCHOOK_VALIDATE_SPELL_AT_CAST_SPELL }) { }
+
+    void ValidateSpellAtCastSpell(Player* player, uint32& /*oldSpellId*/, uint32& spellId,
+        uint8& /*castCount*/, uint8& /*castFlags*/) override
+    {
+        if (!Tracking || player != TrackedPlayer)
+            return;
+
+        ValidatedSpells.push_back(spellId);
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new CastSpellValidationTracker();
+    }
+
+    static void Arm(Player* player)
+    {
+        ValidatedSpells.clear();
+        TrackedPlayer = player;
+        Tracking = true;
+    }
+
+    static void Disarm()
+    {
+        Tracking = false;
+        TrackedPlayer = nullptr;
+        ValidatedSpells.clear();
+    }
+
+    inline static CastSpellValidationTracker* Instance = nullptr;
+    inline static bool Tracking = false;
+    inline static Player* TrackedPlayer = nullptr;
+    inline static std::vector<uint32> ValidatedSpells;
+};
+
+class SpellTestPlayer : public TestPlayer
+{
+public:
+    using TestPlayer::SendMessageToSet;
+    using TestPlayer::TestPlayer;
+
+    void SendMessageToSet(WorldPacket const* data, bool /*self*/) const override
+    {
+        _broadcasts.push_back(*data);
+    }
+
+    void SendMessageToSet(WorldPacket const* data, Player const* /*skipped_rcvr*/) const override
+    {
+        _broadcasts.push_back(*data);
+    }
+
+    void SetCurrentSpellForTest(CurrentSpellTypes type, Spell* spell)
+    {
+        m_currentSpells[type] = spell;
+    }
+
+    void LearnActiveSpellForTest(uint32 spellId)
+    {
+        PlayerSpell* ps = new PlayerSpell();
+        ps->State = PLAYERSPELL_UNCHANGED;
+        ps->Active = true;
+        ps->specMask = static_cast<uint8>(1u << GetActiveSpec());
+        GetSpellMap()[spellId] = ps;
+    }
+
+    void ClearBroadcasts() { _broadcasts.clear(); }
+    std::vector<WorldPacket> const& Broadcasts() const { return _broadcasts; }
+
+private:
+    mutable std::vector<WorldPacket> _broadcasts;
+};
+
+class SpellTestPet : public Pet
+{
+public:
+    explicit SpellTestPet(Player* owner) : Pet(owner, HUNTER_PET) { }
+
+    void UpdateObjectVisibility(bool /*forced*/ = true, bool /*fromUpdate*/ = false) override { }
+    void AddToWorld() override { Object::AddToWorld(); }
+    void RemoveFromWorld() override { Object::RemoveFromWorld(); }
+    void CleanupsBeforeDelete(bool /*finalCleanup*/ = true) override { }
+
+    void ForceInitValues(ObjectGuid::LowType guidLow, CreatureTemplate const* tmpl)
+    {
+        Object::_Create(guidLow, 0, HighGuid::Pet);
+        m_objectType |= TYPEMASK_UNIT;
+        m_objectTypeId = TYPEID_UNIT;
+        m_creatureInfo = tmpl;
+        SetMaxHealth(10000);
+        SetHealth(10000);
+        SetPhaseMask(1, false);
+        GetCharmInfo()->SetPetNumber(guidLow, false);
+    }
+};
+
+class SpellTestGameObject : public GameObject
+{
+public:
+    void Init(ObjectGuid::LowType guidLow, GameObjectTemplate const* goInfo, Map* map)
+    {
+        Object::_Create(guidLow, goInfo->entry, HighGuid::GameObject);
+        m_goInfo = goInfo;
+        SetMap(map);
+        Relocate(1.0f, 0.0f, 0.0f, 0.0f);
+        SetPhaseMask(1, false);
+        SetGoType(GameobjectTypes(goInfo->type));
+        SetGoState(GO_STATE_READY);
+        SetSpawnedByDefault(true);
+        m_respawnTime = 0;
+        m_respawnDelayTime = 0;
+        Object::AddToWorld();
+    }
+
+    void Cleanup()
+    {
+        if (IsInWorld())
+            Object::RemoveFromWorld();
+
+        m_goInfo = nullptr;
+        ResetMap();
+    }
+};
+
+SpellEntry* MakeBaseSpellEntry(uint32 id)
+{
+    auto* entry = new SpellEntry{};
+    entry->Id = id;
+    entry->EquippedItemClass = -1;
+    entry->SchoolMask = SPELL_SCHOOL_MASK_NORMAL;
+    for (auto& name : entry->SpellName)
+        name = "";
+    for (auto& rank : entry->Rank)
+        rank = "";
+    return entry;
+}
+
+class SpellPacketValidationTest : public IntegrationTestFixture
+{
+protected:
+    static void SetUpTestSuite()
+    {
+        auto* modelData = new CreatureModelDataEntry{};
+        modelData->Id = TEST_MODEL_ID;
+        modelData->Scale = 1.0f;
+        modelData->CollisionWidth = 1.0f;
+        modelData->CollisionHeight = 2.0f;
+        sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, modelData);
+
+        auto* displayInfo = new CreatureDisplayInfoEntry{};
+        displayInfo->Displayid = TEST_DISPLAY_ID;
+        displayInfo->ModelId = TEST_MODEL_ID;
+        displayInfo->scale = 1.0f;
+        sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, displayInfo);
+
+        auto* range30 = new SpellRangeEntry{};
+        range30->ID = TEST_RANGE_30YD_ID;
+        range30->RangeMax[0] = 30.0f;
+        range30->RangeMax[1] = 30.0f;
+        sSpellRangeStore.SetEntry(TEST_RANGE_30YD_ID, range30);
+
+        auto registerSpell = [](SpellEntry* entry) -> SpellInfo*
+        {
+            sSpellStore.SetEntry(entry->Id, entry);
+            auto* info = new SpellInfo(entry);
+            sSpellMgr->SetSpellInfoForTest(entry->Id, info);
+            return info;
+        };
+
+        // Ground-targeted 30 yd AoE spell (not TARGET_DEST_TRAJ), like Flamestrike.
+        SpellEntry* groundAoe = MakeBaseSpellEntry(TEST_GROUND_AOE_SPELL_ID);
+        groundAoe->RangeIndex = TEST_RANGE_30YD_ID;
+        groundAoe->Targets = TARGET_FLAG_DEST_LOCATION;
+        groundAoe->Effect[0] = SPELL_EFFECT_SCHOOL_DAMAGE;
+        groundAoe->EffectImplicitTargetA[0] = TARGET_UNIT_DEST_AREA_ENEMY;
+        SpellInfo* groundAoeInfo = registerSpell(groundAoe);
+        groundAoeInfo->ExplicitTargetMask = TARGET_FLAG_DEST_LOCATION;
+
+        // Trajectory missile spell (TARGET_DEST_TRAJ).
+        SpellEntry* trajSpell = MakeBaseSpellEntry(TEST_TRAJ_SPELL_ID);
+        trajSpell->RangeIndex = TEST_RANGE_30YD_ID;
+        trajSpell->Targets = TARGET_FLAG_DEST_LOCATION;
+        trajSpell->Speed = 20.0f;
+        trajSpell->Effect[0] = SPELL_EFFECT_TRIGGER_MISSILE;
+        trajSpell->EffectImplicitTargetA[0] = TARGET_DEST_TRAJ;
+        registerSpell(trajSpell);
+
+        // Trajectory missile spell (TARGET_DEST_TRAJ on TargetB).
+        SpellEntry* trajSpellB = MakeBaseSpellEntry(TEST_TRAJ_TARGETB_SPELL_ID);
+        trajSpellB->RangeIndex = TEST_RANGE_30YD_ID;
+        trajSpellB->Targets = TARGET_FLAG_DEST_LOCATION;
+        trajSpellB->Effect[0] = SPELL_EFFECT_TRIGGER_MISSILE;
+        trajSpellB->EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
+        trajSpellB->EffectImplicitTargetB[0] = TARGET_DEST_TRAJ;
+        registerSpell(trajSpellB);
+
+        // Self-buff spell known by a charmed player victim.
+        SpellEntry* victimSpell = MakeBaseSpellEntry(TEST_VICTIM_SPELL_ID);
+        victimSpell->Effect[0] = SPELL_EFFECT_APPLY_AURA;
+        victimSpell->EffectApplyAuraName[0] = SPELL_AURA_DUMMY;
+        victimSpell->EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
+        registerSpell(victimSpell);
+
+        // Pet negative debuff (e.g. Polymorph-style).
+        SpellEntry* petDebuff = MakeBaseSpellEntry(TEST_PET_DEBUFF_SPELL_ID);
+        petDebuff->Effect[0] = SPELL_EFFECT_APPLY_AURA;
+        petDebuff->EffectApplyAuraName[0] = SPELL_AURA_DUMMY;
+        petDebuff->EffectImplicitTargetA[0] = TARGET_UNIT_TARGET_ENEMY;
+        SpellInfo* petDebuffInfo = registerSpell(petDebuff);
+        // Mark debuff spell as negative (normally computed by LoadSpellInfoCustomAttributes).
+        petDebuffInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE_EFF0;
+
+        // Pet positive aura that cannot be manually cancelled.
+        SpellEntry* petNoCancel = MakeBaseSpellEntry(TEST_PET_NO_CANCEL_SPELL_ID);
+        petNoCancel->Attributes = SPELL_ATTR0_NO_AURA_CANCEL;
+        petNoCancel->Effect[0] = SPELL_EFFECT_APPLY_AURA;
+        petNoCancel->EffectApplyAuraName[0] = SPELL_AURA_DUMMY;
+        petNoCancel->EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
+        registerSpell(petNoCancel);
+
+        // Pet passive aura.
+        SpellEntry* petPassive = MakeBaseSpellEntry(TEST_PET_PASSIVE_SPELL_ID);
+        petPassive->Attributes = SPELL_ATTR0_PASSIVE;
+        petPassive->Effect[0] = SPELL_EFFECT_APPLY_AURA;
+        petPassive->EffectApplyAuraName[0] = SPELL_AURA_DUMMY;
+        petPassive->EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
+        registerSpell(petPassive);
+
+        // Pet positive cancelable toggle aura (e.g. cat Prowl).
+        SpellEntry* petToggle = MakeBaseSpellEntry(TEST_PET_TOGGLE_SPELL_ID);
+        petToggle->Effect[0] = SPELL_EFFECT_APPLY_AURA;
+        petToggle->EffectApplyAuraName[0] = SPELL_AURA_MOD_STEALTH;
+        petToggle->EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
+        registerSpell(petToggle);
+
+        // Open-lock spell with TARGET_FLAG_GAMEOBJECT_ITEM.
+        SpellEntry* goItemLock = MakeBaseSpellEntry(TEST_GO_ITEM_LOCK_SPELL_ID);
+        goItemLock->Targets = TARGET_FLAG_GAMEOBJECT_ITEM;
+        goItemLock->Effect[0] = SPELL_EFFECT_OPEN_LOCK;
+        goItemLock->EffectImplicitTargetA[0] = TARGET_GAMEOBJECT_TARGET;
+        registerSpell(goItemLock);
+
+        // Special LOCK_KEY_SPELL open-lock spell.
+        SpellEntry* lockKeySpell = MakeBaseSpellEntry(TEST_LOCK_KEY_SPELL_ID);
+        lockKeySpell->Targets = TARGET_FLAG_GAMEOBJECT_ITEM;
+        lockKeySpell->Effect[0] = SPELL_EFFECT_OPEN_LOCK;
+        lockKeySpell->EffectImplicitTargetA[0] = TARGET_GAMEOBJECT_TARGET;
+        registerSpell(lockKeySpell);
+
+        auto* lockKeyAndZero = new LockEntry{};
+        lockKeyAndZero->ID = TEST_LOCK_KEY_AND_SKILL_ZERO;
+        lockKeyAndZero->Type[0] = LOCK_KEY_ITEM;
+        lockKeyAndZero->Index[0] = 13304;
+        lockKeyAndZero->Type[1] = LOCK_KEY_SKILL;
+        lockKeyAndZero->Index[1] = 0;
+        sLockStore.SetEntry(TEST_LOCK_KEY_AND_SKILL_ZERO, lockKeyAndZero);
+
+        auto* lockSpellOnly = new LockEntry{};
+        lockSpellOnly->ID = TEST_LOCK_SPELL_KEY_ONLY;
+        lockSpellOnly->Type[0] = LOCK_KEY_SPELL;
+        lockSpellOnly->Index[0] = TEST_LOCK_KEY_SPELL_ID;
+        sLockStore.SetEntry(TEST_LOCK_SPELL_KEY_ONLY, lockSpellOnly);
+    }
+
+    static void TearDownTestSuite()
+    {
+        uint32 const spellIds[] = {
+            TEST_GROUND_AOE_SPELL_ID, TEST_TRAJ_SPELL_ID, TEST_TRAJ_TARGETB_SPELL_ID, TEST_VICTIM_SPELL_ID,
+            TEST_PET_DEBUFF_SPELL_ID, TEST_PET_NO_CANCEL_SPELL_ID, TEST_PET_PASSIVE_SPELL_ID,
+            TEST_PET_TOGGLE_SPELL_ID, TEST_GO_ITEM_LOCK_SPELL_ID, TEST_LOCK_KEY_SPELL_ID
+        };
+        for (uint32 id : spellIds)
+        {
+            sSpellMgr->SetSpellInfoForTest(id, nullptr);
+            sSpellStore.SetEntry(id, nullptr);
+        }
+
+        sSpellRangeStore.SetEntry(TEST_RANGE_30YD_ID, nullptr);
+        sLockStore.SetEntry(TEST_LOCK_KEY_AND_SKILL_ZERO, nullptr);
+        sLockStore.SetEntry(TEST_LOCK_SPELL_KEY_ONLY, nullptr);
+        sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, nullptr);
+        sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, nullptr);
+    }
+
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        SpellPacketCapture::EnsureRegistered();
+        CastSpellValidationTracker::EnsureRegistered();
+
+        Caster = CreateSpellPlayer(9701, "Caster");
+        Other = CreateSpellPlayer(9702, "Other");
+        Caster->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+        Other->Relocate(5.0f, 0.0f, 0.0f, 0.0f);
+
+        SpellPacketCapture::Reset(true);
+    }
+
+    void TearDown() override
+    {
+        SpellPacketCapture::Reset(false);
+        CastSpellValidationTracker::Disarm();
+
+        for (SpellTestGameObject* go : _spawnedGOs)
+        {
+            GetTestMap()->GetObjectsStore().Remove<GameObject>(go->GetGUID());
+            go->Cleanup();
+            delete go;
+        }
+        _spawnedGOs.clear();
+
+        for (GameObjectTemplate* tmpl : _goTemplates)
+            delete tmpl;
+        _goTemplates.clear();
+
+        if (HunterPet)
+        {
+            HunterPet->RemoveAllAuras();
+            if (HunterPet->GetOwnerGUID() == Caster->GetGUID())
+                Caster->SetMinion(HunterPet, false);
+
+            GetTestMap()->GetObjectsStore().Remove<Creature>(HunterPet->GetGUID());
+            if (HunterPet->IsInWorld())
+                HunterPet->RemoveFromWorld();
+
+            delete HunterPet;
+            HunterPet = nullptr;
+        }
+
+        delete _petTemplate;
+        _petTemplate = nullptr;
+
+        if (Caster)
+            Caster->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, nullptr);
+
+        if (Other)
+        {
+            Other->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, nullptr);
+            if (Caster && Caster->GetCharmGUID() == Other->GetGUID())
+            {
+                Caster->SetGuidValue(UNIT_FIELD_CHARM, ObjectGuid::Empty);
+                Other->SetCharmerGUID(ObjectGuid::Empty);
+            }
+        }
+
+        _activeSpell.reset();
+
+        for (SpellTestPlayer* player : _spellPlayers)
+        {
+            ObjectAccessor::RemoveObject(static_cast<Player*>(player));
+            if (player->IsInWorld())
+                player->RemoveFromWorld();
+        }
+        _spellPlayers.clear();
+
+        IntegrationTestFixture::TearDown();
+    }
+
+    SpellTestPlayer* CreateSpellPlayer(ObjectGuid::LowType guidLow, std::string const& name)
+    {
+        auto* session = new WorldSession(guidLow, std::string(name), 0, nullptr, SEC_PLAYER,
+            EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
+        session->InitRBACDataForTest();
+
+        auto* player = new SpellTestPlayer(session);
+        player->ForceInitValues(guidLow);
+        player->SetUInt32Value(UNIT_FIELD_DISPLAYID, TEST_DISPLAY_ID);
+        player->SetUInt32Value(UNIT_FIELD_NATIVEDISPLAYID, TEST_DISPLAY_ID);
+        session->SetPlayer(player);
+        player->SetSession(session);
+        player->SetMap(GetTestMap());
+        player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+        player->SetPhaseMask(1, false);
+        player->SetMaxHealth(10000);
+        player->SetHealth(10000);
+        player->AddToWorld();
+        ObjectAccessor::AddObject(static_cast<Player*>(player));
+        _spellPlayers.push_back(player);
+        return player;
+    }
+
+    SpellTestPet* AttachHunterPet()
+    {
+        _petTemplate = new CreatureTemplate();
+        _petTemplate->Entry = 0;
+        _petTemplate->family = CREATURE_FAMILY_CAT;
+
+        HunterPet = new SpellTestPet(Caster);
+        HunterPet->ForceInitValues(9750, _petTemplate);
+        HunterPet->SetMap(GetTestMap());
+        GetTestMap()->GetObjectsStore().Insert<Creature>(HunterPet->GetGUID(), HunterPet);
+        HunterPet->AddToWorld();
+        Caster->SetMinion(HunterPet, true);
+        return HunterPet;
+    }
+
+    SpellTestGameObject* SpawnChestWithLock(ObjectGuid::LowType guidLow, uint32 entry, uint32 lockId)
+    {
+        auto* tmpl = new GameObjectTemplate{};
+        tmpl->entry = entry;
+        tmpl->type = GAMEOBJECT_TYPE_CHEST;
+        tmpl->chest.lockId = lockId;
+        _goTemplates.push_back(tmpl);
+
+        auto* go = new SpellTestGameObject();
+        go->Init(guidLow, tmpl, GetTestMap());
+        GetTestMap()->GetObjectsStore().Insert<GameObject>(go->GetGUID(), go);
+        _spawnedGOs.push_back(go);
+        return go;
+    }
+
+    Spell* InstallCurrentSpell(uint32 spellId, bool withTraj)
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+        _activeSpell = std::make_unique<Spell>(Caster, spellInfo, TRIGGERED_NONE);
+        _activeSpell->m_targets.SetSrc(0.0f, 0.0f, 0.0f);
+        _activeSpell->m_targets.SetDst(40.0f, 0.0f, 0.0f, 0.0f);
+        if (withTraj)
+        {
+            _activeSpell->m_targets.SetElevation(0.4f);
+            _activeSpell->m_targets.SetSpeed(20.0f);
+        }
+
+        Caster->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, _activeSpell.get());
+        return _activeSpell.get();
+    }
+
+    static WorldPacket BuildProjectilePosPacket(ObjectGuid casterGuid, uint32 spellId, uint8 castCount,
+        float x, float y, float z)
+    {
+        WorldPacket packet(CMSG_UPDATE_PROJECTILE_POSITION, 32);
+        packet << casterGuid << spellId << castCount << x << y << z;
+        return packet;
+    }
+
+    static WorldPacket BuildMissileTrajPacket(ObjectGuid casterGuid, uint32 spellId, float elevation, float speed,
+        Position const& src, Position const& dst)
+    {
+        WorldPacket packet(CMSG_UPDATE_MISSILE_TRAJECTORY, 64);
+        packet << casterGuid << spellId << elevation << speed;
+        packet << src.GetPositionX() << src.GetPositionY() << src.GetPositionZ();
+        packet << dst.GetPositionX() << dst.GetPositionY() << dst.GetPositionZ();
+        packet << uint8(0); // moveStop = 0
+        return packet;
+    }
+
+    static WorldPacket BuildPetCancelAuraPacket(ObjectGuid petGuid, uint32 spellId)
+    {
+        WorldPacket packet(CMSG_PET_CANCEL_AURA, 12);
+        packet << petGuid << spellId;
+        return packet;
+    }
+
+    static WorldPacket BuildCastSpellOnGoPacket(uint32 spellId, ObjectGuid goGuid)
+    {
+        WorldPacket packet(CMSG_CAST_SPELL, 32);
+        packet << uint8(1); // castCount
+        packet << spellId;
+        packet << uint8(0); // castFlags
+        packet << uint32(TARGET_FLAG_GAMEOBJECT);
+        packet << goGuid.WriteAsPacked();
+        return packet;
+    }
+
+    static WorldPacket BuildPetCastSelfPacket(ObjectGuid petGuid, uint32 spellId)
+    {
+        WorldPacket packet(CMSG_PET_CAST_SPELL, 32);
+        packet << petGuid;
+        packet << uint8(1); // castCount
+        packet << spellId;
+        packet << uint8(0); // castFlags
+        packet << uint32(TARGET_FLAG_NONE);
+        return packet;
+    }
+
+    static int FindCastFailedReason(WorldSession* session, uint32 spellId)
+    {
+        for (CapturedSessionPacket const& cap : SpellPacketCapture::Sent)
+        {
+            if (cap.Session != session || cap.Packet.GetOpcode() != SMSG_CAST_FAILED)
+                continue;
+
+            WorldPacket copy(cap.Packet);
+            uint8 castCount = 0;
+            uint32 sid = 0;
+            uint8 result = 0;
+            copy >> castCount >> sid >> result;
+            if (sid == spellId)
+                return static_cast<int>(result);
+        }
+
+        return -1;
+    }
+
+    SpellTestPlayer* Caster = nullptr;
+    SpellTestPlayer* Other = nullptr;
+    SpellTestPet* HunterPet = nullptr;
+
+private:
+    CreatureTemplate* _petTemplate = nullptr;
+    std::unique_ptr<Spell> _activeSpell;
+    std::vector<SpellTestPlayer*> _spellPlayers;
+    std::vector<GameObjectTemplate*> _goTemplates;
+    std::vector<SpellTestGameObject*> _spawnedGOs;
+};
+}
+
+// HandleClientCastFlags stores elevation and speed only for TARGET_DEST_TRAJ spells with speed > 0.
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, ClientCastFlagsHonoursOnlyTrajectorySpellsWithPositiveSpeed)
+{
+    auto buildFlags = [](float elevation, float speed)
+    {
+        WorldPacket pkt(CMSG_CAST_SPELL, 16);
+        pkt << elevation << speed << uint8(0);
+        return pkt;
+    };
+
+    // Non-trajectory spell: packet consumed, trajectory ignored.
+    {
+        WorldPacket pkt = buildFlags(0.4f, 25.0f);
+        SpellCastTargets targets;
+        Caster->GetSession()->HandleClientCastFlags(pkt, 0x02, targets, sSpellMgr->GetSpellInfo(TEST_GROUND_AOE_SPELL_ID));
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+        EXPECT_FALSE(targets.HasTraj());
+        EXPECT_FLOAT_EQ(targets.GetElevation(), 0.0f);
+        EXPECT_FLOAT_EQ(targets.GetSpeed(), 0.0f);
+    }
+
+    // TARGET_DEST_TRAJ on TargetA with positive speed: stored.
+    {
+        WorldPacket pkt = buildFlags(0.4f, 25.0f);
+        SpellCastTargets targets;
+        Caster->GetSession()->HandleClientCastFlags(pkt, 0x02, targets, sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID));
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+        EXPECT_TRUE(targets.HasTraj());
+        EXPECT_FLOAT_EQ(targets.GetElevation(), 0.4f);
+        EXPECT_FLOAT_EQ(targets.GetSpeed(), 25.0f);
+    }
+
+    // TARGET_DEST_TRAJ on TargetB with positive speed: stored.
+    {
+        WorldPacket pkt = buildFlags(0.25f, 18.0f);
+        SpellCastTargets targets;
+        Caster->GetSession()->HandleClientCastFlags(pkt, 0x02, targets, sSpellMgr->GetSpellInfo(TEST_TRAJ_TARGETB_SPELL_ID));
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+        EXPECT_TRUE(targets.HasTraj());
+        EXPECT_FLOAT_EQ(targets.GetElevation(), 0.25f);
+        EXPECT_FLOAT_EQ(targets.GetSpeed(), 18.0f);
+    }
+
+    // TARGET_DEST_TRAJ with zero or negative speed: ignored.
+    {
+        WorldPacket pktZero = buildFlags(0.4f, 0.0f);
+        SpellCastTargets targetsZero;
+        Caster->GetSession()->HandleClientCastFlags(pktZero, 0x02, targetsZero, sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID));
+        EXPECT_FALSE(targetsZero.HasTraj());
+        EXPECT_FLOAT_EQ(targetsZero.GetElevation(), 0.0f);
+
+        WorldPacket pktNeg = buildFlags(0.4f, -10.0f);
+        SpellCastTargets targetsNeg;
+        Caster->GetSession()->HandleClientCastFlags(pktNeg, 0x02, targetsNeg, sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID));
+        EXPECT_FALSE(targetsNeg.HasTraj());
+        EXPECT_FLOAT_EQ(targetsNeg.GetElevation(), 0.0f);
+    }
+}
+
+// Cast flag 0x02 on a non-trajectory spell must not skip the destination range check.
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, CastSpellIgnoresTrajectoryFlagForNonTrajSpell)
+{
+    Caster->LearnActiveSpellForTest(TEST_GROUND_AOE_SPELL_ID);
+
+    WorldPacket packet(CMSG_CAST_SPELL, 48);
+    packet << uint8(1);                        // castCount
+    packet << TEST_GROUND_AOE_SPELL_ID;
+    packet << uint8(0x02);                     // castFlags (trajectory)
+    packet << uint32(TARGET_FLAG_DEST_LOCATION);
+    packet << uint8(0);                        // empty packed transport GUID
+    packet << float(80.0f) << float(0.0f) << float(0.0f); // 80 yd > 30 yd max range
+    packet << float(0.3f);                     // elevation
+    packet << float(20.0f);                    // speed
+    packet << uint8(0);                        // hasMovementData
+
+    Caster->GetSession()->HandleCastSpellOpcode(packet);
+
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(FindCastFailedReason(Caster->GetSession(), TEST_GROUND_AOE_SPELL_ID),
+        static_cast<int>(SPELL_FAILED_OUT_OF_RANGE));
+}
