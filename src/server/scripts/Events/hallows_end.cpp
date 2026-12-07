@@ -1451,6 +1451,16 @@ struct boss_headless_horseman_pumpkin : public ScriptedAI
     }
 };
 
+// The Headless Horseman can only be summoned through the Dungeon Finder
+static bool CanSeeHorsemanSummoner(Player const* player)
+{
+    if (player->IsGameMaster())
+        return true;
+
+    Group const* group = player->GetGroup();
+    return group && sLFGMgr->GetDungeon(group->GetGUID()) == lfg::LFG_DUNGEON_HEADLESS_HORSEMAN;
+}
+
 class go_loosely_turned_soil : public GameObjectScript
 {
 public:
@@ -1473,13 +1483,7 @@ public:
 
         bool CanBeSeen(Player const* player) override
         {
-            if (player->IsGameMaster())
-            {
-                return true;
-            }
-
-            Group const* group = player->GetGroup();
-            return group && sLFGMgr->GetDungeon(group->GetGUID()) == lfg::LFG_DUNGEON_HEADLESS_HORSEMAN;
+            return CanSeeHorsemanSummoner(player);
         }
     };
 
@@ -1513,6 +1517,21 @@ public:
         }
 
         return true;
+    }
+
+    struct go_pumpkin_shrineAI : public GameObjectAI
+    {
+        go_pumpkin_shrineAI(GameObject* gameObject) : GameObjectAI(gameObject) { }
+
+        bool CanBeSeen(Player const* player) override
+        {
+            return CanSeeHorsemanSummoner(player);
+        }
+    };
+
+    GameObjectAI* GetAI(GameObject* go) const override
+    {
+        return new go_pumpkin_shrineAI(go);
     }
 };
 
