@@ -142,6 +142,9 @@ void TradeData::SetAccepted(bool state, bool forTrader /*= false*/)
 
 void TradeData::RecordSentSlot(TradeSlots slot, Item const* item)
 {
+    if (slot < 0 || slot >= TRADE_SLOT_COUNT)
+        return;
+
     _sentSlots[slot] = item ? SentSlot{ item->GetEntry(), item->GetCount() } : SentSlot{};
 }
 
@@ -159,9 +162,29 @@ bool TradeData::HasSentOfferChanged() const
     return false;
 }
 
-void TradeData::ClearMissingItems()
+bool TradeData::ClearMissingItems()
 {
+    bool anyCleared = false;
+    bool traderSpellCleared = false;
     for (uint8 i = 0; i < TRADE_SLOT_COUNT; ++i)
+    {
         if (m_items[i] && !GetItem(TradeSlots(i)))
+        {
             m_items[i].Clear();
+            anyCleared = true;
+            if (i == TRADE_SLOT_NONTRADED)
+            {
+                if (TradeData* traderData = GetTraderData(); traderData && traderData->GetSpell())
+                {
+                    traderData->ClearSpell();
+                    traderSpellCleared = true;
+                }
+            }
+        }
+    }
+
+    if (anyCleared && m_spell)
+        ClearSpell();
+
+    return traderSpellCleared;
 }

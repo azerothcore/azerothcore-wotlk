@@ -267,14 +267,15 @@ protected:
         TradePacketCapture::Clear();
     }
 
-    ItemTemplate _templateA{};
-    ItemTemplate _templateB{};
-    size_t _oldTemplateSize = 0;
-
     TestPlayer* PlayerA = nullptr;
     TestPlayer* PlayerB = nullptr;
     PlayerSocial* SocialA = nullptr;
     PlayerSocial* SocialB = nullptr;
+
+private:
+    ItemTemplate _templateA{};
+    ItemTemplate _templateB{};
+    size_t _oldTemplateSize = 0;
 };
 }
 
@@ -472,4 +473,78 @@ TEST_F(TradeAcceptChecksTest, BeginTradeIgnoredFromInitiatorAndWhenWindowAlready
     SendBeginTrade(PlayerA);
     EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
     EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, TradeOfferAndAcceptIgnoredBeforeWindowOpens)
+{
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(itemA, nullptr);
+    PlayerA->SetMoney(10000);
+
+    SendInitiateTrade(PlayerA, PlayerB);
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    TradePacketCapture::Clear();
+
+    // Offer mutations and accept/unaccept before target opens the window must be ignored.
+    SendSetTradeItem(PlayerA, 0, itemA);
+    SendSetTradeGold(PlayerA, 500);
+    WorldPacket clearPkt(CMSG_CLEAR_TRADE_ITEM, 1);
+    clearPkt << uint8(0);
+    PlayerA->GetSession()->HandleClearTradeItemOpcode(clearPkt);
+    SendAcceptTrade(PlayerA, 1);
+    WorldPacket unacceptPkt(CMSG_UNACCEPT_TRADE, 0);
+    PlayerA->GetSession()->HandleUnacceptTradeOpcode(unacceptPkt);
+
+    EXPECT_EQ(PlayerA->GetTradeData()->GetClientStateIndex(), 1u);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetServerStateIndex(), 1u);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetMoney(), 0u);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetItem(TradeSlots(0)), nullptr);
+    EXPECT_FALSE(PlayerA->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+    EXPECT_TRUE(TradePacketCapture::Updates.empty());
+
+    // Once target opens the window, sequences start cleanly at 1.
+    SendBeginTrade(PlayerB);
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 1);
+    EXPECT_TRUE(PlayerA->GetTradeData()->IsAccepted());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, NonTradedItemVanishClearsPartnerEnchantSpell)
+{
+    Item* itemB = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(itemB, nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerB, TRADE_SLOT_NONTRADED, itemB);
+    PlayerA->GetTradeData()->SetSpell(7418);
+    ASSERT_EQ(PlayerA->GetTradeData()->GetSpell(), 7418u);
+
+    // Non-traded item disappears out of band.
+    PlayerB->DestroyItem(itemB->GetBagSlot(), itemB->GetSlot(), true);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 2);
+
+    EXPECT_EQ(PlayerA->GetTradeData()->GetSpell(), 0u);
+    EXPECT_EQ(PlayerB->GetTradeData()->GetItem(TRADE_SLOT_NONTRADED), nullptr);
+
+    TradeUpdateEvent const* partnerSpellUpdate = TradePacketCapture::LastUpdate(PlayerB->GetSession(), 1);
+    ASSERT_NE(partnerSpellUpdate, nullptr);
+    EXPECT_EQ(partnerSpellUpdate->Spell, 0u);
+    EXPECT_EQ(partnerSpellUpdate->AcceptSeq, 3u);
+
+    TradeUpdateEvent const* ownSpellUpdate = TradePacketCapture::LastUpdate(PlayerA->GetSession(), 0);
+    ASSERT_NE(ownSpellUpdate, nullptr);
+    EXPECT_EQ(ownSpellUpdate->Spell, 0u);
+
+    // Out-of-bounds slot passed to RecordSentSlot must be ignored safely.
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_B, 1);
+    ASSERT_NE(itemA, nullptr);
+    PlayerB->GetTradeData()->RecordSentSlot(TRADE_SLOT_INVALID, itemA);
+    PlayerB->GetTradeData()->RecordSentSlot(TRADE_SLOT_COUNT, itemA);
+    EXPECT_FALSE(PlayerB->GetTradeData()->HasSentOfferChanged());
 }

@@ -244,7 +244,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
     recvPacket >> stateIndex;
 
     TradeData* my_trade = _player->m_trade;
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
 
     Player* trader = my_trade->GetTrader();
@@ -267,9 +267,14 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         my_trade->SetAccepted(false);
         his_trade->SetAccepted(false);
 
+        if (myOfferChanged && my_trade->ClearMissingItems())
+            hisOfferChanged = true;
+
+        if (hisOfferChanged && his_trade->ClearMissingItems())
+            myOfferChanged = true;
+
         if (myOfferChanged)
         {
-            my_trade->ClearMissingItems();
             my_trade->UpdateServerStateIndex();
             trader->GetSession()->SendUpdateTrade(true);
             SendUpdateTrade(false);
@@ -277,7 +282,6 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
 
         if (hisOfferChanged)
         {
-            his_trade->ClearMissingItems();
             his_trade->UpdateServerStateIndex();
             SendUpdateTrade(true);
             trader->GetSession()->SendUpdateTrade(false);
@@ -723,7 +727,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
 void WorldSession::HandleUnacceptTradeOpcode(WorldPacket& /*recvPacket*/)
 {
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
 
     my_trade->SetAccepted(false, true);
@@ -911,7 +915,7 @@ void WorldSession::HandleSetTradeGoldOpcode(WorldPacket& recvPacket)
     recvPacket >> gold;
 
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
 
     my_trade->UpdateClientStateIndex();
@@ -930,7 +934,7 @@ void WorldSession::HandleSetTradeItemOpcode(WorldPacket& recvPacket)
     recvPacket >> slot;
 
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
 
     my_trade->UpdateClientStateIndex();
@@ -991,7 +995,7 @@ void WorldSession::HandleClearTradeItemOpcode(WorldPacket& recvPacket)
     recvPacket >> tradeSlot;
 
     TradeData* my_trade = _player->m_trade;
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
 
     my_trade->UpdateClientStateIndex();

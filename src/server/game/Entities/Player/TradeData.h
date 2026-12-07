@@ -78,10 +78,11 @@ public:                                                 // constructors
 
     void RecordSentSlot(TradeSlots slot, Item const* item);
     [[nodiscard]] bool HasSentOfferChanged() const;
-    void ClearMissingItems();
+    bool ClearMissingItems();
 
 private:                                                // internal functions
     void Update(bool for_trader = true);
+    void ClearSpell() { m_spell = 0; m_spellCastItem.Clear(); }
 
 private:                                                // fields
     struct SentSlot
@@ -107,7 +108,7 @@ private:                                                // fields
     SentSlot   _sentSlots[TRADE_SLOT_COUNT] = {};      // entry and stack count last sent to the partner per slot
 
     uint32     _clientStateIndex;                      // m_player changes (item set/cleared, gold set) since open, plus 1
-    uint32     _serverStateIndex;                      // version of _player's offer echoed back by the partner in CMSG_ACCEPT_TRADE
+    uint32     _serverStateIndex;                      // offer version echoed back in CMSG_ACCEPT_TRADE
 };
 
 #endif
