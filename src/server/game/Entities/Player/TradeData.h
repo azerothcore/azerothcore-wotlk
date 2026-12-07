@@ -19,9 +19,9 @@
 #define __TRADE_DATA_H__
 
 #include "Define.h"
+#include "ObjectGuid.h"
 
 class Item;
-class ObjectGuid;
 class Player;
 
 enum TradeSlots
@@ -36,7 +36,8 @@ class AC_GAME_API TradeData
 {
 public:                                                 // constructors
     TradeData(Player* player, Player* trader) :
-        _player(player),  _trader(trader), _accepted(false), m_acceptProccess(false), _money(0), m_spell(0), _clientStateIndex(1) { }
+        _player(player), _trader(trader), _accepted(false), m_acceptProccess(false),
+        _money(0), m_spell(0), _clientStateIndex(1), _serverStateIndex(1) { }
 
     [[nodiscard]] Player* GetTrader() const { return _trader; }
     [[nodiscard]] TradeData* GetTraderData() const;
@@ -65,6 +66,10 @@ public:                                                 // constructors
     [[nodiscard]] uint32 GetClientStateIndex() const { return _clientStateIndex; }
     void UpdateClientStateIndex() { ++_clientStateIndex; }
 
+    // Monotonic version of this side's offer: 1 when the window opens, +1 on every offer change sent to the partner.
+    [[nodiscard]] uint32 GetServerStateIndex() const { return _serverStateIndex; }
+    void UpdateServerStateIndex() { ++_serverStateIndex; }
+
 private:                                                // internal functions
     void Update(bool for_trader = true);
 
@@ -83,6 +88,7 @@ private:                                                // fields
     ObjectGuid m_items[TRADE_SLOT_COUNT];               // traded itmes from m_player side including non-traded slot
 
     uint32     _clientStateIndex;                      // m_player changes (item set/cleared, gold set) since open, plus 1
+    uint32     _serverStateIndex;                      // version of _player's offer echoed back by the partner in CMSG_ACCEPT_TRADE
 };
 
 #endif

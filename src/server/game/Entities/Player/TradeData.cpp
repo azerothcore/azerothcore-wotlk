@@ -15,6 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "TradeData.h"
+#include "Item.h"
 #include "Player.h"
 #include "WorldSession.h"
 
@@ -63,6 +65,7 @@ void TradeData::SetItem(TradeSlots slot, Item* item)
     SetAccepted(false);
     GetTraderData()->SetAccepted(false);
 
+    ++_serverStateIndex;
     Update();
 
     // need remove possible trader spell applied to changed item
@@ -86,6 +89,7 @@ void TradeData::SetSpell(uint32 spell_id, Item* castItem /*= nullptr*/)
     SetAccepted(false);
     GetTraderData()->SetAccepted(false);
 
+    ++_serverStateIndex;
     Update(true);                                           // send spell info to item owner
     Update(false);                                          // send spell info to caster self
 }
@@ -109,6 +113,7 @@ void TradeData::SetMoney(uint32 money)
     SetAccepted(false);
     GetTraderData()->SetAccepted(false);
 
+    ++_serverStateIndex;
     Update(true);
 }
 

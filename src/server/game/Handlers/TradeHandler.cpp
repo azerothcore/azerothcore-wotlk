@@ -79,7 +79,7 @@ void WorldSession::SendUpdateTrade(bool trader_data /*= true*/)
     data << uint8(trader_data);                             // 1 means traders data, 0 means own
     data << uint32(0);                                      // CGTradeInfo::m_tradeID
     data << uint32(view_trade->GetClientStateIndex());      // CGTradeInfo::m_updateSeq; the client drops an update of its own side below it
-    data << uint32(TRADE_SLOT_COUNT);                       // CGTradeInfo::m_acceptSeq, echoed back in CMSG_ACCEPT_TRADE
+    data << uint32(view_trade->GetServerStateIndex());      // partner offer version echoed back in CMSG_ACCEPT_TRADE
     data << uint32(view_trade->GetMoney());                 // trader gold
     data << uint32(view_trade->GetSpell());                 // spell casted on lowest slot item
 
@@ -234,8 +234,11 @@ static void clearAcceptTradeMode(Item * *myItems, Item * *hisItems)
     }
 }
 
-void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
+void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
 {
+    uint32 stateIndex = 0;
+    recvPacket >> stateIndex;
+
     TradeData* my_trade = _player->m_trade;
     if (!my_trade)
         return;
@@ -245,6 +248,13 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
     TradeData* his_trade = trader->m_trade;
     if (!his_trade)
         return;
+
+    // The partner changed their offer after this client last received an update.
+    if (stateIndex != his_trade->GetServerStateIndex())
+    {
+        my_trade->SetAccepted(false);
+        return;
+    }
 
     Item* myItems[TRADE_SLOT_TRADED_COUNT]  = { };
     Item* hisItems[TRADE_SLOT_TRADED_COUNT] = { };
