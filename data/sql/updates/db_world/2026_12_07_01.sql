@@ -1,3 +1,4 @@
+-- DB update 2026_12_07_00 -> 2026_12_07_01
 -- Torloth the Magnificent (22076): Battle of the Crimson Watch (10781) dialogue
 DELETE FROM `creature_text` WHERE `CreatureID` = 22076 AND `GroupID` IN (0, 1, 2);
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
