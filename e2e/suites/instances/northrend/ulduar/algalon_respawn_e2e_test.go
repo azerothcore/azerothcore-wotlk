@@ -303,9 +303,11 @@ func useKeyOnGameObject(t *testing.T, bot *e2eharness.ScenarioBot, bag, slot uin
 		if opcode != client.SmsgSpellGo {
 			return
 		}
-		select {
-		case done <- struct{}{}:
-		default:
+		if caster, unit, id, ok := spellGoCaster(data); ok && caster == itemGUID && unit == bot.World.CharGUID() && id == spellID {
+			select {
+			case done <- struct{}{}:
+			default:
+			}
 		}
 	})
 	defer cancel()
@@ -326,4 +328,14 @@ func useKeyOnGameObject(t *testing.T, bot *e2eharness.ScenarioBot, bag, slot uin
 	case <-time.After(10 * time.Second):
 		e2eharness.Preconditionf(t, "no SMSG_SPELL_GO within 10s for key spell %d on 0x%X", spellID, targetGUID)
 	}
+}
+
+func spellGoCaster(data []byte) (caster, unit uint64, spellID uint32, ok bool) {
+	caster, off := readPackedGUID(data, 0)
+	unit, off = readPackedGUID(data, off)
+	if off+5 > len(data) { // 1 byte cast count + 4 byte spell ID
+		return 0, 0, 0, false
+	}
+	spellID = binary.LittleEndian.Uint32(data[off+1 : off+5])
+	return caster, unit, spellID, true
 }

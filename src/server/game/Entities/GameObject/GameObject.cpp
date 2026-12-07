@@ -105,9 +105,13 @@ namespace
                 continue;
 
             if (SpellEntry const* spellEntry = sSpellStore.LookupEntry(itemSpell.SpellId))
+            {
                 for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+                {
                     if (spellEntry->Effect[eff] == SPELL_EFFECT_OPEN_LOCK)
                         return true;
+                }
+            }
         }
 
         return false;
@@ -1693,8 +1697,9 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
             if (!ownerPlayer)
                 return false;
 
-            bool isFreeForAll = ownerPlayer->IsFFAPvP() && !ownerPlayer->IsInSameGroupWith(player);
-            bool isDueling = ownerPlayer->duel && ownerPlayer->duel->Opponent == player && ownerPlayer->duel->State == DUEL_STATE_IN_PROGRESS;
+            bool isFreeForAll = ownerPlayer->IsFFAPvP() && !ownerPlayer->IsInSameRaidWith(player);
+            bool isDueling = ownerPlayer->duel && ownerPlayer->duel->Opponent == player
+                             && ownerPlayer->duel->State == DUEL_STATE_IN_PROGRESS;
             if (!ownerPlayer->IsPvP() && !isDueling && !isFreeForAll)
                 return false;
         }
