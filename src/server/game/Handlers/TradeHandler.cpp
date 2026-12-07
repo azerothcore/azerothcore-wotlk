@@ -87,7 +87,11 @@ void WorldSession::SendUpdateTrade(bool trader_data /*= true*/)
     {
         data << uint8(i);                                  // trade slot number, if not specified, then end of packet
 
-        if (Item* item = view_trade->GetItem(TradeSlots(i)))
+        Item* item = view_trade->GetItem(TradeSlots(i));
+        if (trader_data)
+            view_trade->RecordSentSlot(TradeSlots(i), item);
+
+        if (item)
         {
             data << uint32(item->GetTemplate()->ItemId);       // entry
             data << uint32(item->GetTemplate()->DisplayInfoID);// display id
@@ -253,6 +257,32 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
     if (stateIndex != his_trade->GetServerStateIndex())
     {
         my_trade->SetAccepted(false);
+        return;
+    }
+
+    bool myOfferChanged = my_trade->HasSentOfferChanged();
+    bool hisOfferChanged = his_trade->HasSentOfferChanged();
+    if (myOfferChanged || hisOfferChanged)
+    {
+        my_trade->SetAccepted(false);
+        his_trade->SetAccepted(false);
+
+        if (myOfferChanged)
+        {
+            my_trade->ClearMissingItems();
+            my_trade->UpdateServerStateIndex();
+            trader->GetSession()->SendUpdateTrade(true);
+            SendUpdateTrade(false);
+        }
+
+        if (hisOfferChanged)
+        {
+            his_trade->ClearMissingItems();
+            his_trade->UpdateServerStateIndex();
+            SendUpdateTrade(true);
+            trader->GetSession()->SendUpdateTrade(false);
+        }
+
         return;
     }
 

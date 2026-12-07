@@ -70,10 +70,20 @@ public:                                                 // constructors
     [[nodiscard]] uint32 GetServerStateIndex() const { return _serverStateIndex; }
     void UpdateServerStateIndex() { ++_serverStateIndex; }
 
+    void RecordSentSlot(TradeSlots slot, Item const* item);
+    [[nodiscard]] bool HasSentOfferChanged() const;
+    void ClearMissingItems();
+
 private:                                                // internal functions
     void Update(bool for_trader = true);
 
 private:                                                // fields
+    struct SentSlot
+    {
+        uint32 Entry = 0;
+        uint32 Count = 0;
+    };
+
     Player*    _player;                                // Player who own of this TradeData
     Player*    _trader;                                // Player who trade with m_player
 
@@ -86,6 +96,7 @@ private:                                                // fields
     ObjectGuid m_spellCastItem;                         // applied spell casted by item use
 
     ObjectGuid m_items[TRADE_SLOT_COUNT];               // traded itmes from m_player side including non-traded slot
+    SentSlot   _sentSlots[TRADE_SLOT_COUNT] = {};      // entry and stack count last sent to the partner per slot
 
     uint32     _clientStateIndex;                      // m_player changes (item set/cleared, gold set) since open, plus 1
     uint32     _serverStateIndex;                      // version of _player's offer echoed back by the partner in CMSG_ACCEPT_TRADE

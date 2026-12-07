@@ -139,3 +139,29 @@ void TradeData::SetAccepted(bool state, bool forTrader /*= false*/)
             _player->GetSession()->SendTradeStatus(info);
     }
 }
+
+void TradeData::RecordSentSlot(TradeSlots slot, Item const* item)
+{
+    _sentSlots[slot] = item ? SentSlot{ item->GetEntry(), item->GetCount() } : SentSlot{};
+}
+
+bool TradeData::HasSentOfferChanged() const
+{
+    for (uint8 i = 0; i < TRADE_SLOT_COUNT; ++i)
+    {
+        Item const* item = GetItem(TradeSlots(i));
+        uint32 entry = item ? item->GetEntry() : 0;
+        uint32 count = item ? item->GetCount() : 0;
+        if (_sentSlots[i].Entry != entry || _sentSlots[i].Count != count)
+            return true;
+    }
+
+    return false;
+}
+
+void TradeData::ClearMissingItems()
+{
+    for (uint8 i = 0; i < TRADE_SLOT_COUNT; ++i)
+        if (m_items[i] && !GetItem(TradeSlots(i)))
+            m_items[i].Clear();
+}

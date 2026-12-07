@@ -348,3 +348,87 @@ TEST_F(TradeAcceptChecksTest, StaleAcceptDoesNotCompleteWhenPartnerAlreadyAccept
     EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_COMPLETE));
     EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_COMPLETE));
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, OfferShrinkResetsAcceptanceAndResendsUpdatedCount)
+{
+    Item* stackB = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_A, 20);
+    ASSERT_NE(stackB, nullptr);
+    PlayerA->SetMoney(100000);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerB, 0, stackB);
+    SendSetTradeGold(PlayerA, 100000);
+
+    TradeUpdateEvent const* initialUpd = TradePacketCapture::LastUpdate(PlayerA->GetSession(), 1);
+    ASSERT_NE(initialUpd, nullptr);
+    EXPECT_EQ(initialUpd->Slot0Entry, TEST_TRADE_ITEM_ENTRY_A);
+    EXPECT_EQ(initialUpd->Slot0Count, 20u);
+    EXPECT_EQ(initialUpd->AcceptSeq, 2u);
+
+    // Buyer A accepts the 20-stack offer.
+    SendAcceptTrade(PlayerA, initialUpd->AcceptSeq);
+    ASSERT_TRUE(PlayerA->GetTradeData()->IsAccepted());
+
+    // Seller B's stack shrinks out of band (e.g. consumed or partially destroyed) to 5.
+    uint32 removeCount = 15;
+    PlayerB->DestroyItemCount(stackB, removeCount, true);
+    ASSERT_EQ(stackB->GetCount(), 5u);
+
+    // Seller B now accepts with A's current sequence (2): must detect mismatch, reset both accepts, and resend 5.
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerB, 2);
+
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    EXPECT_FALSE(PlayerA->GetTradeData()->IsAccepted());
+    EXPECT_FALSE(PlayerB->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_COMPLETE));
+
+    TradeUpdateEvent const* refreshedUpd = TradePacketCapture::LastUpdate(PlayerA->GetSession(), 1);
+    ASSERT_NE(refreshedUpd, nullptr);
+    EXPECT_EQ(refreshedUpd->Slot0Entry, TEST_TRADE_ITEM_ENTRY_A);
+    EXPECT_EQ(refreshedUpd->Slot0Count, 5u);
+    EXPECT_EQ(refreshedUpd->AcceptSeq, 3u);
+
+    // Buyer A re-accepting with the refreshed sequence succeeds.
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, refreshedUpd->AcceptSeq);
+    EXPECT_TRUE(PlayerA->GetTradeData()->IsAccepted());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, OfferVanishResetsAcceptanceAndClearsSlot)
+{
+    Item* stackB = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_A, 5);
+    ASSERT_NE(stackB, nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerB, 0, stackB);
+
+    // Seller B's offered item is completely removed before A accepts.
+    PlayerB->DestroyItem(stackB->GetBagSlot(), stackB->GetSlot(), true);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 2);
+
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    EXPECT_FALSE(PlayerA->GetTradeData()->IsAccepted());
+    EXPECT_FALSE(PlayerB->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+
+    TradeUpdateEvent const* refreshedForA = TradePacketCapture::LastUpdate(PlayerA->GetSession(), 1);
+    ASSERT_NE(refreshedForA, nullptr);
+    EXPECT_EQ(refreshedForA->Slot0Entry, 0u);
+    EXPECT_EQ(refreshedForA->Slot0Count, 0u);
+    EXPECT_EQ(refreshedForA->AcceptSeq, 3u);
+
+    TradeUpdateEvent const* refreshedForB = TradePacketCapture::LastUpdate(PlayerB->GetSession(), 0);
+    ASSERT_NE(refreshedForB, nullptr);
+    EXPECT_EQ(refreshedForB->Slot0Entry, 0u);
+    EXPECT_EQ(refreshedForB->Slot0Count, 0u);
+}
