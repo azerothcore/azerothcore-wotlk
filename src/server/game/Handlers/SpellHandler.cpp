@@ -81,9 +81,6 @@ bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float e
     if (distFromSeg2dSq > MAX_PROJECTILE_OFFSET * MAX_PROJECTILE_OFFSET)
         return false;
 
-    if (srcPos.GetExactDist(x, y, z) > srcPos.GetExactDist(&dstPos) + MAX_PROJECTILE_OFFSET)
-        return false;
-
     float expectedZ = srcPos.GetPositionZ();
     if (segLenSq > 0.0f)
     {

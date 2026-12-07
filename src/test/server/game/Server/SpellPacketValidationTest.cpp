@@ -65,6 +65,12 @@ class SpellPacketCapture : public ServerScript
 public:
     SpellPacketCapture() : ServerScript("SpellPacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
 
+    ~SpellPacketCapture() override
+    {
+        if (Instance == this)
+            Instance = nullptr;
+    }
+
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
         if (!Capturing)
@@ -94,6 +100,12 @@ class CastSpellValidationTracker : public MiscScript
 {
 public:
     CastSpellValidationTracker() : MiscScript("CastSpellValidationTracker", { MISCHOOK_VALIDATE_SPELL_AT_CAST_SPELL }) { }
+
+    ~CastSpellValidationTracker() override
+    {
+        if (Instance == this)
+            Instance = nullptr;
+    }
 
     void ValidateSpellAtCastSpell(Player* player, uint32& /*oldSpellId*/, uint32& spellId,
         uint8& /*castCount*/, uint8& /*castFlags*/) override
@@ -784,6 +796,24 @@ TEST_F(SpellPacketValidationTest, ProjectilePositionAcceptsOwnOnSegmentPointOnce
     Caster->GetSession()->HandleUpdateProjectilePosition(second);
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 20.0f);
     EXPECT_EQ(Caster->Broadcasts().size(), 1u);
+}
+
+// CMSG_UPDATE_PROJECTILE_POSITION accepts a mid-arc collision on a steep parabolic trajectory
+// whose 3D distance from the launch point exceeds the ground destination distance.
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, ProjectilePositionAcceptsSteepArcCollision)
+{
+    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_DELAYED);
+    spell->m_targets.SetElevation(1.4f);
+    Caster->ClearBroadcasts();
+
+    WorldPacket steep = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 8, 20.0f, 0.0f, 57.98f);
+    Caster->GetSession()->HandleUpdateProjectilePosition(steep);
+
+    EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 20.0f);
+    EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionZ(), 57.98f);
+    ASSERT_EQ(Caster->Broadcasts().size(), 1u);
+    EXPECT_EQ(Caster->Broadcasts()[0].GetOpcode(), SMSG_SET_PROJECTILE_POSITION);
 }
 
 // CMSG_UPDATE_MISSILE_TRAJECTORY rejects updates for another player's spell.
