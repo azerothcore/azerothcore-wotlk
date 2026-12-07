@@ -363,3 +363,37 @@ TEST_F(ChatGroupRulesTest, BattlegroundPartyChatPrefersOriginalGroup)
     EXPECT_EQ(ChatPacketCapture::ForSession(Member->GetSession(), SMSG_MESSAGECHAT).size(), 1u);
     EXPECT_TRUE(ChatPacketCapture::ForSession(Assistant->GetSession(), SMSG_MESSAGECHAT).empty());
 }
+
+TEST_F(ChatGroupRulesTest, AfkInCombatAndLaterEmptyClearDoesNotEnableAfk)
+{
+    Leader->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    ASSERT_TRUE(Leader->IsInCombat());
+
+    WorldPacket setAfk = MakeClientChatPacket(CHAT_MSG_AFK, LANG_UNIVERSAL, "Away from Keyboard");
+    Leader->GetSession()->HandleMessagechatOpcode(setAfk);
+
+    EXPECT_FALSE(Leader->isAFK());
+    EXPECT_EQ(ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_NOTIFICATION).size(), 1u);
+
+    Leader->RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+    ChatPacketCapture::Packets.clear();
+
+    WorldPacket clearAfk = MakeClientChatPacket(CHAT_MSG_AFK, LANG_UNIVERSAL, "");
+    Leader->GetSession()->HandleMessagechatOpcode(clearAfk);
+
+    EXPECT_FALSE(Leader->isAFK());
+}
+
+TEST_F(ChatGroupRulesTest, AlreadyAfkPlayerCanClearAfkInCombat)
+{
+    WorldPacket setAfk = MakeClientChatPacket(CHAT_MSG_AFK, LANG_UNIVERSAL, "BRB");
+    Leader->GetSession()->HandleMessagechatOpcode(setAfk);
+    ASSERT_TRUE(Leader->isAFK());
+    EXPECT_EQ(Leader->autoReplyMsg, "BRB");
+
+    Leader->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    WorldPacket clearAfk = MakeClientChatPacket(CHAT_MSG_AFK, LANG_UNIVERSAL, "");
+    Leader->GetSession()->HandleMessagechatOpcode(clearAfk);
+
+    EXPECT_FALSE(Leader->isAFK());
+}

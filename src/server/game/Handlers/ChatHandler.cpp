@@ -614,28 +614,40 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
             break;
         case CHAT_MSG_AFK:
             {
-                if (!sender->IsInCombat())
+                if (sender->isAFK())                           // Already AFK
                 {
-                    if (sender->isAFK())                       // Already AFK
+                    if (msg.empty())
+                        sender->ToggleAFK();                   // Remove AFK
+                    else if (!sender->IsInCombat())
+                        sender->autoReplyMsg = msg;            // Update message
+                    else
                     {
-                        if (msg.empty())
-                            sender->ToggleAFK();               // Remove AFK
-                        else
-                            sender->autoReplyMsg = msg;        // Update message
+                        ChatHandler(this).SendNotification(LANG_YOU_IN_COMBAT);
+                        break;
                     }
-                    else                                        // New AFK mode
-                    {
-                        sender->autoReplyMsg = msg.empty() ? GetAcoreString(LANG_PLAYER_AFK_DEFAULT) : msg;
-
-                        if (sender->isDND())
-                            sender->ToggleDND();
-
-                        sender->ToggleAFK();
-                    }
-
-                    if (!sScriptMgr->OnPlayerCanUseChat(sender, type, lang, msg))
-                        return;
                 }
+                else                                           // New AFK mode
+                {
+                    if (msg.empty())
+                        break;
+
+                    if (sender->IsInCombat())
+                    {
+                        ChatHandler(this).SendNotification(LANG_YOU_IN_COMBAT);
+                        break;
+                    }
+
+                    sender->autoReplyMsg = msg;
+
+                    if (sender->isDND())
+                        sender->ToggleDND();
+
+                    sender->ToggleAFK();
+                }
+
+                if (!sScriptMgr->OnPlayerCanUseChat(sender, type, lang, msg))
+                    return;
+
                 break;
             }
         case CHAT_MSG_DND:
