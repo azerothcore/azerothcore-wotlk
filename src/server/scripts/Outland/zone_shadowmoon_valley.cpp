@@ -695,6 +695,14 @@ public:
 #define EVENT_AREA_RADIUS 65 //65yds
 #define EVENT_COOLDOWN 30000 //in ms. appear after event completed or failed (should be = Adds despawn time)
 
+enum BattleOfTheCrimsonWatch
+{
+    // Torloth the Magnificent
+    SAY_TORLOTH_KNEEL                   = 0,
+    SAY_TORLOTH_ANSWER                  = 1,
+    SAY_TORLOTH_ATTACK                  = 2
+};
+
 struct TorlothCinematic
 {
     uint32 creature, Timer;
@@ -831,9 +839,16 @@ public:
             {
                 case 0:
                     me->SetUInt32Value(UNIT_FIELD_BYTES_1, 8);
+                    Talk(SAY_TORLOTH_KNEEL);
+                    break;
+                case 2:
+                    Talk(SAY_TORLOTH_ANSWER);
                     break;
                 case 3:
                     me->RemoveFlag(UNIT_FIELD_BYTES_1, 8);
+                    break;
+                case 4:
+                    Talk(SAY_TORLOTH_ATTACK);
                     break;
                 case 5:
                     if (Player* AggroTarget = ObjectAccessor::GetPlayer(*me, AggroTargetGUID))
