@@ -848,10 +848,7 @@ public:
                     {
                         me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                         me->ClearUnitState(UNIT_STATE_ROOT);
-
-                        float x, y, z;
-                        AggroTarget->GetPosition(x, y, z);
-                        me->GetMotionMaster()->MovePoint(0, x, y, z);
+                        AttackStart(AggroTarget);
                     }
                     break;
             }
@@ -880,6 +877,10 @@ public:
                 SpellTimer3 = SpawnCast[8].Timer1;
                 Timers = true;
             }
+
+            // Without a victim neither melee nor the victim-targeted casts below can fire
+            if (Timers && !UpdateVictim())
+                return;
 
             if (Timers)
             {
