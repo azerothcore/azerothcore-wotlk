@@ -809,7 +809,7 @@ public:
 
         void Reset() override
         {
-            // after an evade he fights on as a normal mob: the intro and its Illidan/player links don't come back
+            // after the intro, an evade leaves him a normal mob: no intro replay, Illidan/player links stay set
             if (IntroDone)
                 return;
 
