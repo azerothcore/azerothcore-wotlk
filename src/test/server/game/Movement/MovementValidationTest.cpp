@@ -790,3 +790,50 @@ TEST_F(MovementValidationTest, StaleRootCounterAndPreRootFallLandDoNotBlockLates
 
     PlayerA->SetControlled(false, UNIT_STATE_ROOT);
 }
+
+// Move-flag-change ack mover GUID check and ordering
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RejectsMoveFlagChangeAckForOtherGuid)
+{
+    PlayerA->m_movementInfo.flags = MOVEMENTFLAG_WALKING;
+
+    WorldPacket spoofed = BuildFlagChangeAckPacket(CMSG_MOVE_HOVER_ACK, PlayerB->GetGUID(), 5, NearbyPos,
+        MOVEMENTFLAG_HOVER, 1);
+    PlayerA->GetSession()->HandleMoveFlagChangeOpcode(spoofed);
+
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_EQ(PlayerA->m_movementInfo.flags, MOVEMENTFLAG_WALKING);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, MoveFlagChangeAckDoesNotMutateFlagsOnStaleCounter)
+{
+    PlayerA->GetSession()->IncrementOrderCounter();
+    PlayerA->SetMapChangeOrderCounter();
+    PlayerA->m_movementInfo.flags = MOVEMENTFLAG_WALKING;
+
+    WorldPacket stale = BuildFlagChangeAckPacket(CMSG_MOVE_WATER_WALK_ACK, PlayerA->GetGUID(), 0, NearbyPos, 0, 0);
+    PlayerA->GetSession()->HandleMoveFlagChangeOpcode(stale);
+
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_EQ(PlayerA->m_movementInfo.flags, MOVEMENTFLAG_WALKING);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AcceptsMoveFlagChangeAckForOwnMover)
+{
+    WorldPacket valid = BuildFlagChangeAckPacket(CMSG_MOVE_WATER_WALK_ACK, PlayerA->GetGUID(), 1, NearbyPos, 0, 1);
+    PlayerA->GetSession()->HandleMoveFlagChangeOpcode(valid);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_WATER_WALK);
+
+    WorldPacket relayed = PlayerA->SentPackets()[0];
+    ObjectGuid relayedGuid;
+    relayed >> relayedGuid.ReadAsPacked();
+    EXPECT_EQ(relayedGuid, PlayerA->GetGUID());
+}
