@@ -1051,6 +1051,30 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     if (!caster->HasSpell(spellId) || spellInfo->IsPassive())
         return;
 
+    if (caster->IsPlayer())
+    {
+        CharmInfo const* charmInfo = caster->GetCharmInfo();
+        bool foundOnBar = false;
+        if (charmInfo)
+        {
+            for (uint8 i = ACTION_BAR_INDEX_START; i < ACTION_BAR_INDEX_END; ++i)
+            {
+                UnitActionBarEntry const* entry = charmInfo->GetActionBarEntry(i);
+                if (entry && entry->IsActionBarForSpell() && entry->GetAction() == spellId)
+                {
+                    foundOnBar = true;
+                    break;
+                }
+            }
+        }
+
+        if (!foundOnBar)
+        {
+            recvPacket.rfinish();
+            return;
+        }
+    }
+
     SpellCastTargets targets;
     targets.Read(recvPacket, caster);
     HandleClientCastFlags(recvPacket, castFlags, targets, spellInfo);

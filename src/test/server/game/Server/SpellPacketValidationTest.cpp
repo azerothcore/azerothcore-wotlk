@@ -838,3 +838,37 @@ TEST_F(SpellPacketValidationTest, MissileTrajectoryAcceptsOwnTrajectorySpell)
     EXPECT_FLOAT_EQ(spell->m_targets.GetSrcPos()->GetPositionX(), 1.0f);
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 35.0f);
 }
+
+// CMSG_PET_CAST_SPELL refuses spells not on a charmed player's charm action bar.
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, PetCastRejectsCharmedPlayerSpellNotOnCharmBar)
+{
+    Other->LearnActiveSpellForTest(TEST_VICTIM_SPELL_ID);
+    Caster->SetGuidValue(UNIT_FIELD_CHARM, Other->GetGUID());
+    Other->SetCharmerGUID(Caster->GetGUID());
+    Other->InitCharmInfo()->InitCharmCreateSpells();
+
+    WorldPacket packet = BuildPetCastSelfPacket(Other->GetGUID(), TEST_VICTIM_SPELL_ID);
+    Caster->GetSession()->HandlePetCastSpellOpcode(packet);
+
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_FALSE(Other->HasAura(TEST_VICTIM_SPELL_ID));
+}
+
+// CMSG_PET_CAST_SPELL allows a spell explicitly placed on a charmed player's charm action bar.
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, PetCastAllowsCharmedPlayerSpellOnCharmBar)
+{
+    Other->LearnActiveSpellForTest(TEST_VICTIM_SPELL_ID);
+    Caster->SetGuidValue(UNIT_FIELD_CHARM, Other->GetGUID());
+    Other->SetCharmerGUID(Caster->GetGUID());
+    CharmInfo* charmInfo = Other->InitCharmInfo();
+    charmInfo->InitCharmCreateSpells();
+    charmInfo->SetActionBar(ACTION_BAR_INDEX_PET_SPELL_START, TEST_VICTIM_SPELL_ID, ACT_PASSIVE);
+
+    WorldPacket packet = BuildPetCastSelfPacket(Other->GetGUID(), TEST_VICTIM_SPELL_ID);
+    Caster->GetSession()->HandlePetCastSpellOpcode(packet);
+
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_TRUE(Other->HasAura(TEST_VICTIM_SPELL_ID));
+}
