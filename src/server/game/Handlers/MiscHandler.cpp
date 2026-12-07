@@ -126,9 +126,10 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     else if (guid.IsGameObject())
     {
         go = _player->GetMap()->GetGameObject(guid);
-        if (!go)
+        if (!go || !go->isSpawned() || !_player->CanUseGameObjectNow() || !go->IsWithinDistInMap(_player))
         {
-            LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - GameObject ({}) not found.", guid.ToString());
+            LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - GameObject ({}) not found or you can't interact with it.", guid.ToString());
+            _player->PlayerTalkClass->SendCloseGossip();
             return;
         }
     }
