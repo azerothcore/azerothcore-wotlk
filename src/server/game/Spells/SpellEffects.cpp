@@ -3827,7 +3827,18 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
     }
 
     bool const isPhysical = (m_spellSchoolMask & SPELL_SCHOOL_MASK_NORMAL);
-    if (isPhysical && (fixed_bonus || spell_bonus))
+    // Non-physical spells skip the weapon TOTAL_PCT, which also holds physical %-done auras,
+    // so they take only its off-hand part: the 50% penalty and off-hand damage auras
+    float nonPhysicalOffHandPct = 1.0f;
+    if (!isPhysical && m_attackType == OFF_ATTACK)
+    {
+        nonPhysicalOffHandPct = 0.5f * unitCaster->GetTotalAuraMultiplier(SPELL_AURA_MOD_OFFHAND_DAMAGE_PCT, [unitCaster](AuraEffect const* aurEff)
+        {
+            return unitCaster->CheckAttackFitToAuraRequirement(OFF_ATTACK, aurEff);
+        });
+    }
+
+    if (fixed_bonus || spell_bonus)
     {
         UnitMods unitMod;
         switch (m_attackType)
@@ -3846,7 +3857,7 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
             unitMod = UNIT_MOD_DAMAGE_RANGED;
             break;
         }
-        float weapon_total_pct = unitCaster->GetPctModifierValue(unitMod, TOTAL_PCT);
+        float weapon_total_pct = isPhysical ? unitCaster->GetPctModifierValue(unitMod, TOTAL_PCT) : nonPhysicalOffHandPct;
         fixed_bonus = int32(fixed_bonus * weapon_total_pct);
         spell_bonus = int32(spell_bonus * weapon_total_pct);
     }
@@ -3862,6 +3873,8 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
     {
         weaponDamage = unitCaster->CalculateDamage(m_attackType, normalized, isPhysical);
     }
+
+    weaponDamage = int32(weaponDamage * nonPhysicalOffHandPct);
 
     // Sequence is important
     for (int j = 0; j < MAX_SPELL_EFFECTS; ++j)
