@@ -21,6 +21,7 @@
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptMgr.h"
 #include "Transport.h"
+#include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -36,11 +37,13 @@ namespace
     constexpr uint32 TEST_ZEPPELIN_DISPLAY_ID = 90101;
     constexpr uint32 TEST_GUNSHIP_DISPLAY_ID = 90102;
     constexpr uint32 TEST_ZEROBOX_DISPLAY_ID = 90103;
+    constexpr uint32 TEST_VEHICLE_ID = 90104;
+    constexpr uint32 TEST_SEAT_ID = 90105;
 
     Position const StartPos(10.0f, 20.0f, 30.0f, 1.0f);
     Position const NearbyPos(20.0f, 20.0f, 30.0f, 1.0f);
     Position const FarPos(2000.0f, 2000.0f, 30.0f, 1.0f);
-    Position const GunshipEdgePos(160.0f, 20.0f, 30.0f, 1.0f);
+    Position const GunshipEdgePos(190.0f, 20.0f, 30.0f, 1.0f);
 
     class CapturePlayer : public TestPlayer
     {
@@ -140,10 +143,22 @@ namespace
             auto* zeroDisplay = new GameObjectDisplayInfoEntry{};
             zeroDisplay->Displayid = TEST_ZEROBOX_DISPLAY_ID;
             sGameObjectDisplayInfoStore.SetEntry(TEST_ZEROBOX_DISPLAY_ID, zeroDisplay);
+
+            auto* seat = new VehicleSeatEntry{};
+            seat->m_ID = TEST_SEAT_ID;
+            seat->m_flags = VEHICLE_SEAT_FLAG_CAN_ENTER_OR_EXIT;
+            sVehicleSeatStore.SetEntry(TEST_SEAT_ID, seat);
+
+            auto* vehicle = new VehicleEntry{};
+            vehicle->m_ID = TEST_VEHICLE_ID;
+            vehicle->m_seatID[0] = TEST_SEAT_ID;
+            sVehicleStore.SetEntry(TEST_VEHICLE_ID, vehicle);
         }
 
         static void TearDownTestSuite()
         {
+            sVehicleStore.SetEntry(TEST_VEHICLE_ID, nullptr);
+            sVehicleSeatStore.SetEntry(TEST_SEAT_ID, nullptr);
             sGameObjectDisplayInfoStore.SetEntry(TEST_ZEROBOX_DISPLAY_ID, nullptr);
             sGameObjectDisplayInfoStore.SetEntry(TEST_GUNSHIP_DISPLAY_ID, nullptr);
             sGameObjectDisplayInfoStore.SetEntry(TEST_ZEPPELIN_DISPLAY_ID, nullptr);
@@ -328,7 +343,7 @@ TEST_F(MovementValidationTest, AcceptsBoardingNearbyTransportAndLargeGunship)
     EXPECT_EQ(PlayerA->GetTransport(), nearZeppelin);
     EXPECT_TRUE(PlayerA->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
 
-    // Large gunship at edge of its deck (~150 yd from origin)
+    // Large gunship beyond the 150 yd fallback threshold (180 yd from origin, within ~228.7 yd display range)
     TestTransport* gunship = SpawnTestTransport(50003, TEST_GUNSHIP_DISPLAY_ID, GunshipEdgePos);
     PlayerB->Relocate(StartPos);
 
@@ -398,6 +413,67 @@ TEST_F(MovementValidationTest, RejectsSwitchingToFarTransport)
     EXPECT_EQ(PlayerA->GetTransport(), nullptr);
     EXPECT_FALSE(PlayerA->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
     EXPECT_TRUE(PlayerA->m_movementInfo.transport.guid.IsEmpty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RejectedTransportSwitchOnVehicleClearsOnTransportWithEmptyGuid)
+{
+    ASSERT_TRUE(PlayerB->CreateVehicleKit(TEST_VEHICLE_ID, 0));
+    PlayerA->EnterVehicleBeforeCreate(PlayerB->GetVehicleKit(), 0);
+
+    TestTransport* nearZeppelin = SpawnTestTransport(50009, TEST_ZEPPELIN_DISPLAY_ID, NearbyPos);
+    TestTransport* farZeppelin = SpawnTestTransport(50010, TEST_ZEPPELIN_DISPLAY_ID, FarPos);
+
+    // Rejected boarding of a far transport while on a vehicle with no prior world transport
+    MovementInfo farBoardMi = MakeMovementInfo(PlayerA->GetGUID(), StartPos, MOVEMENTFLAG_ONTRANSPORT);
+    farBoardMi.transport.guid = farZeppelin->GetGUID();
+    farBoardMi.transport.pos.Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    farBoardMi.transport.time = 0;
+    farBoardMi.transport.seat = -1;
+
+    WorldPacket farBoardPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, farBoardMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(farBoardPacket);
+
+    EXPECT_EQ(PlayerA->GetTransport(), nullptr);
+    EXPECT_FALSE(PlayerA->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_TRUE(PlayerA->m_movementInfo.transport.guid.IsEmpty());
+
+    PlayerA->SetTransport(nearZeppelin);
+    nearZeppelin->AddPassenger(PlayerA);
+
+    // Rejected switch to a far transport clears transport GUID and must not leave ONTRANSPORT set
+    MovementInfo farMi = MakeMovementInfo(PlayerA->GetGUID(), StartPos, MOVEMENTFLAG_ONTRANSPORT);
+    farMi.transport.guid = farZeppelin->GetGUID();
+    farMi.transport.pos.Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    farMi.transport.time = 0;
+    farMi.transport.seat = -1;
+
+    WorldPacket farPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, farMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(farPacket);
+
+    EXPECT_EQ(PlayerA->GetTransport(), nullptr);
+    EXPECT_FALSE(PlayerA->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_TRUE(PlayerA->m_movementInfo.transport.guid.IsEmpty());
+
+    // Switching off a world transport while reporting the vehicle's own GUID keeps ONTRANSPORT and vehicle GUID
+    PlayerA->SetTransport(nearZeppelin);
+    nearZeppelin->AddPassenger(PlayerA);
+
+    MovementInfo vehMi = MakeMovementInfo(PlayerA->GetGUID(), StartPos, MOVEMENTFLAG_ONTRANSPORT);
+    vehMi.transport.guid = PlayerB->GetGUID();
+    vehMi.transport.pos.Relocate(0.0f, 0.0f, 1.0f, 0.0f);
+    vehMi.transport.time = 0;
+    vehMi.transport.seat = 0;
+
+    WorldPacket vehPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, vehMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(vehPacket);
+
+    EXPECT_EQ(PlayerA->GetTransport(), nullptr);
+    EXPECT_TRUE(PlayerA->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_EQ(PlayerA->m_movementInfo.transport.guid, PlayerB->GetGUID());
+
+    PlayerA->_ExitVehicle();
+    PlayerB->RemoveVehicleKit();
 }
 
 // cppcheck-suppress syntaxError
@@ -632,7 +708,10 @@ TEST_F(MovementValidationTest, RootedOnMovingTransportAllowsTransportMotionRejec
     PlayerA->ClearSentPackets();
 
     // Transport moved 30 yd in world space, player's local transport offset unchanged -> allowed
-    Position const movedWorldPos(40.0f, 20.0f, 30.0f, 2.0f);
+    Position const movedTransportPos(40.0f, 20.0f, 30.0f, 0.0f);
+    zeppelin->Relocate(movedTransportPos);
+
+    Position const movedWorldPos(42.0f, 20.0f, 31.0f, 2.0f);
     MovementInfo rideMi = MakeMovementInfo(PlayerA->GetGUID(), movedWorldPos, MOVEMENTFLAG_ONTRANSPORT);
     rideMi.transport.guid = zeppelin->GetGUID();
     rideMi.transport.pos.Relocate(2.0f, 0.0f, 1.0f, 2.0f);
@@ -642,6 +721,27 @@ TEST_F(MovementValidationTest, RootedOnMovingTransportAllowsTransportMotionRejec
     WorldPacket ridePacket = BuildMovePacket(MSG_MOVE_SET_FACING, PlayerA, rideMi);
     PlayerA->GetSession()->HandleMovementOpcodes(ridePacket);
     ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), 42.0f);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), 20.0f);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionZ(), 31.0f);
+    PlayerA->ClearSentPackets();
+
+    // Spoofed world position with unchanged transport offset stays derived from the transport transform
+    MovementInfo spoofWorldMi = rideMi;
+    spoofWorldMi.pos.Relocate(200.0f, 200.0f, 30.0f, 2.5f);
+    spoofWorldMi.transport.pos.Relocate(2.0f, 0.0f, 1.0f, 2.5f);
+    WorldPacket spoofWorldPacket = BuildMovePacket(MSG_MOVE_SET_FACING, PlayerA, spoofWorldMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(spoofWorldPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), 42.0f);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), 20.0f);
+    PlayerA->ClearSentPackets();
+
+    // Small-step creep across the deck within 0.5 yd tolerance does not drift local offset
+    MovementInfo deckCreepMi = rideMi;
+    deckCreepMi.transport.pos.Relocate(2.4f, 0.0f, 1.0f, 2.2f);
+    WorldPacket deckCreepPacket = BuildMovePacket(MSG_MOVE_SET_FACING, PlayerA, deckCreepMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(deckCreepPacket);
+    EXPECT_FLOAT_EQ(PlayerA->m_movementInfo.transport.pos.GetPositionX(), 2.0f);
     PlayerA->ClearSentPackets();
 
     // Walking 10 yd across the deck while rooted -> rejected
@@ -649,6 +749,106 @@ TEST_F(MovementValidationTest, RootedOnMovingTransportAllowsTransportMotionRejec
     deckWalkMi.transport.pos.Relocate(12.0f, 0.0f, 1.0f, 2.0f);
     WorldPacket deckWalkPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, deckWalkMi);
     PlayerA->GetSession()->HandleMovementOpcodes(deckWalkPacket);
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RootedSmallStepCreepDoesNotMovePlayer)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+
+    WorldPacket rootAck = BuildRootAckPacket(CMSG_FORCE_MOVE_ROOT_ACK, PlayerA->GetGUID(), 1, StartPos,
+        MOVEMENTFLAG_ROOT);
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+    PlayerA->ClearSentPackets();
+
+    // Repeated 0.4 yd facing steps stay clamped to the rooted horizontal position
+    for (int i = 1; i <= 5; ++i)
+    {
+        Position const stepPos(StartPos.GetPositionX() + 0.4f * static_cast<float>(i),
+            StartPos.GetPositionY(), StartPos.GetPositionZ(), 1.0f + 0.1f * static_cast<float>(i));
+        MovementInfo stepMi = MakeMovementInfo(PlayerA->GetGUID(), stepPos, 0);
+        WorldPacket stepPacket = BuildMovePacket(MSG_MOVE_SET_FACING, PlayerA, stepMi);
+        PlayerA->GetSession()->HandleMovementOpcodes(stepPacket);
+    }
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
+    // Only the first step (0.4 yd <= 0.5 yd) was accepted; steps 2..5 (> 0.5 yd from locked pos) were dropped
+    EXPECT_EQ(PlayerA->SentPackets().size(), 1u);
+
+    // Boarding a nearby transport while rooted derives transport.pos from server position (cannot inject huge offset)
+    PlayerA->ClearSentPackets();
+    TestTransport* nearZeppelin = SpawnTestTransport(50011, TEST_ZEPPELIN_DISPLAY_ID,
+        Position(20.0f, 20.0f, 30.0f, 0.0f));
+    MovementInfo boardMi = MakeMovementInfo(PlayerA->GetGUID(), StartPos, MOVEMENTFLAG_ONTRANSPORT);
+    boardMi.transport.guid = nearZeppelin->GetGUID();
+    boardMi.transport.pos.Relocate(500.0f, 500.0f, 100.0f, 1.0f);
+    boardMi.transport.time = 0;
+    boardMi.transport.seat = -1;
+
+    WorldPacket boardPacket = BuildMovePacket(MSG_MOVE_SET_FACING, PlayerA, boardMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(boardPacket);
+
+    EXPECT_EQ(PlayerA->GetTransport(), nearZeppelin);
+    EXPECT_FLOAT_EQ(PlayerA->m_movementInfo.transport.pos.GetPositionX(), -10.0f);
+    EXPECT_FLOAT_EQ(PlayerA->m_movementInfo.transport.pos.GetPositionY(), 0.0f);
+    EXPECT_FLOAT_EQ(PlayerA->m_movementInfo.transport.pos.GetPositionZ(), 0.0f);
+
+    // Next facing packet stays at StartPos instead of jumping to transport + (500, 500)
+    MovementInfo nextMi = boardMi;
+    nextMi.transport.pos.Relocate(-10.0f, 0.0f, 0.0f, 2.0f);
+    WorldPacket nextPacket = BuildMovePacket(MSG_MOVE_SET_FACING, PlayerA, nextMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(nextPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, DelayedMidJumpRootAckStillArmsLandingGrace)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+
+    // Delayed matching airborne root ACK (> 1000 ms, > 0.5 yd ahead) is still accepted and arms landing grace
+    Position const midAirPos(13.0f, 20.0f, 32.0f, 1.0f);
+    WorldPacket rootAck(CMSG_FORCE_MOVE_ROOT_ACK, 96);
+    rootAck << PlayerA->GetGUID().WriteAsPacked();
+    rootAck << uint32(1);
+    rootAck << uint32(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT);
+    rootAck << uint16(0);
+    rootAck << uint32(2100);
+    rootAck << midAirPos.GetPositionX() << midAirPos.GetPositionY() << midAirPos.GetPositionZ()
+            << midAirPos.GetOrientation();
+    rootAck << uint32(200); // fallTime
+    rootAck << float(-7.0f) << float(0.0f) << float(1.0f) << float(7.0f); // jump data
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), midAirPos.GetPositionX());
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_ROOT);
+    PlayerA->ClearSentPackets();
+
+    // Landing 4 yd further ahead is accepted and activates enforcement
+    Position const landPos(17.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo landMi = MakeMovementInfo(PlayerA->GetGUID(), landPos, 0);
+    WorldPacket landPacket = BuildMovePacket(MSG_MOVE_FALL_LAND, PlayerA, landMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(landPacket);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), landPos.GetPositionX());
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    PlayerA->ClearSentPackets();
+
+    // Walking after landing is rejected
+    MovementInfo walkMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos, 0);
+    WorldPacket walkPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, walkMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(walkPacket);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), landPos.GetPositionX());
     EXPECT_TRUE(PlayerA->SentPackets().empty());
 
     PlayerA->SetControlled(false, UNIT_STATE_ROOT);

@@ -514,13 +514,11 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
             }
 
             if (!foundNewTransport)
-            {
                 mover->SetTransport(nullptr);
-                movementInfo.transport.Reset();
-            }
         }
 
-        if (!mover->GetTransport() && !mover->GetVehicle())
+        Unit const* vehicleBase = mover->GetVehicleBase();
+        if (!mover->GetTransport() && (!vehicleBase || movementInfo.transport.guid != vehicleBase->GetGUID()))
         {
             movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
             movementInfo.transport.Reset();
@@ -679,7 +677,8 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
         if (mover->IsRooted() && (!movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING)))
             return false;
 
-    if (Player const* playerMover = mover->ToPlayer(); playerMover && playerMover->IsRootEnforced())
+    if (Player const* playerMover = mover->ToPlayer();
+        opcode != CMSG_FORCE_MOVE_ROOT_ACK && playerMover && playerMover->IsRootEnforced())
     {
         if (movementInfo.HasMovementFlag(ROOT_FORBIDDEN_MOVEMENT_FLAGS))
             return false;
@@ -721,6 +720,39 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
             movementInfo.transport.guid = mover->m_movementInfo.transport.guid;
             movementInfo.transport.pos.Relocate(mover->m_movementInfo.transport.pos.GetPositionX(), mover->m_movementInfo.transport.pos.GetPositionY(), mover->m_movementInfo.transport.pos.GetPositionZ());
             movementInfo.transport.seat = mover->m_movementInfo.transport.seat;
+        }
+    }
+    else if (opcode != CMSG_FORCE_MOVE_ROOT_ACK && plrMover && plrMover->IsRootEnforced() && !mover->GetVehicle())
+    {
+        if (Transport const* transport = mover->GetTransport();
+            transport && movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT) &&
+            movementInfo.transport.guid == transport->GetGUID())
+        {
+            movementInfo.transport.pos.Relocate(mover->m_movementInfo.transport.pos.GetPositionX(),
+                mover->m_movementInfo.transport.pos.GetPositionY());
+
+            float x, y, z, o;
+            movementInfo.transport.pos.GetPosition(x, y, z, o);
+            transport->CalculatePassengerPosition(x, y, z, &o);
+            if (Acore::IsValidMapCoord(x, y, z))
+                movementInfo.pos.Relocate(x, y, z, o);
+            else
+                movementInfo.pos.Relocate(mover->GetPositionX(), mover->GetPositionY());
+        }
+        else
+        {
+            movementInfo.pos.Relocate(mover->GetPositionX(), mover->GetPositionY());
+
+            if (movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
+            {
+                if (Transport const* targetTransport = mover->GetMap()->GetTransport(movementInfo.transport.guid))
+                {
+                    float x, y, z;
+                    movementInfo.pos.GetPosition(x, y, z);
+                    targetTransport->CalculatePassengerOffset(x, y, z);
+                    movementInfo.transport.pos.Relocate(x, y, z);
+                }
+            }
         }
     }
 

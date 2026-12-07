@@ -12890,7 +12890,9 @@ void Player::OnMoveRootAcked(bool pendingLanding)
 
     if (pendingLanding)
     {
-        _rootLandingGraceStartTime = getMSTime();
+        if (!_rootLandingGraceStartTime)
+            _rootLandingGraceStartTime = _rootAppliedTime ? *_rootAppliedTime : getMSTime();
+
         _rootAcked = false;
     }
     else
