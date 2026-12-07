@@ -2130,8 +2130,11 @@ public:
     bool isHonorOrXPTarget(Unit* victim) const;
 
     bool GetsRecruitAFriendBonus(bool forXP);
-    uint8 GetGrantableLevels() { return m_grantableLevels; }
+    [[nodiscard]] uint8 GetGrantableLevels() const { return m_grantableLevels; }
     void SetGrantableLevels(uint8 val) { m_grantableLevels = val; }
+    [[nodiscard]] ReferAFriendError GetLevelGrantError(Player const* target) const;
+    void SetPendingLevelGrant(ObjectGuid granterGuid, Milliseconds duration = Minutes(1));
+    bool ConsumePendingLevelGrant(ObjectGuid granterGuid);
 
     ReputationMgr&       GetReputationMgr()       { return *m_reputationMgr; }
     [[nodiscard]] ReputationMgr const& GetReputationMgr() const { return *m_reputationMgr; }
@@ -3045,6 +3048,9 @@ private:
     WorldLocation _corpseLocation;
     bool _resurrectUseTimer = false;
     TimePoint _corpseReclaimAllowedTime = TimePoint::min();
+
+    ObjectGuid _pendingLevelGrantGranter;
+    TimePoint _pendingLevelGrantExpireTime = TimePoint::min();
 
     Optional<float> _farSightDistance = { };
 
