@@ -371,3 +371,74 @@ TEST_F(GameObjectDirectUseTest, FishingHoleInternalUseStillWorks)
 
     EXPECT_EQ(count, 1u);
 }
+
+TEST_F(GameObjectDirectUseTest, UnlockedTrapDirectUseIsRefused)
+{
+    TestGameObject* buff = SpawnObject(GAMEOBJECT_TYPE_TRAP);
+    EXPECT_EQ(SendDirectUse(User, buff), 0u);
+}
+
+TEST_F(GameObjectDirectUseTest, NonHostileLockedTrapDirectUseIsRefused)
+{
+    TestGameObject* trap = SpawnObject(GAMEOBJECT_TYPE_TRAP, TEST_LOCK_EMPTY);
+    EXPECT_EQ(SendDirectUse(User, trap), 0u);
+}
+
+TEST_F(GameObjectDirectUseTest, HostileTrapWithEmptyLockIsAllowed)
+{
+    TestGameObject* trap = SpawnObject(GAMEOBJECT_TYPE_TRAP, TEST_LOCK_EMPTY, TEST_FACTION_HOSTILE_TO_ALL);
+    EXPECT_EQ(SendDirectUse(User, trap), 1u);
+}
+
+TEST_F(GameObjectDirectUseTest, HostileTrapWithKeyLockRequiresKey)
+{
+    TestGameObject* trap = SpawnObject(GAMEOBJECT_TYPE_TRAP, TEST_LOCK_KEY_ONLY, TEST_FACTION_HOSTILE_TO_ALL);
+    EXPECT_EQ(SendDirectUse(User, trap), 0u);
+
+    GiveKeyItem(User);
+    EXPECT_EQ(SendDirectUse(User, trap), 1u);
+}
+
+TEST_F(GameObjectDirectUseTest, HostileTrapWithSkillLockIsRefused)
+{
+    TestGameObject* trap = SpawnObject(GAMEOBJECT_TYPE_TRAP, TEST_LOCK_SKILL_ONLY, TEST_FACTION_HOSTILE_TO_ALL);
+    EXPECT_EQ(SendDirectUse(User, trap), 0u);
+}
+
+TEST_F(GameObjectDirectUseTest, TrapInternalUseStillWorks)
+{
+    TestGameObject* buff = SpawnObject(GAMEOBJECT_TYPE_TRAP);
+    DirectUseCaptureScript::Arm(buff);
+    buff->Use(User);
+    uint32 count = DirectUseCaptureScript::UseCount;
+    DirectUseCaptureScript::Disarm();
+
+    EXPECT_EQ(count, 1u);
+}
+
+TEST_F(GameObjectDirectUseTest, NonUsableGameObjectTypesAreRefused)
+{
+    GameobjectTypes const refusedTypes[] =
+    {
+        GAMEOBJECT_TYPE_GENERIC,
+        GAMEOBJECT_TYPE_SPELL_FOCUS,
+        GAMEOBJECT_TYPE_TRANSPORT,
+        GAMEOBJECT_TYPE_MAP_OBJECT,
+        GAMEOBJECT_TYPE_MO_TRANSPORT,
+        GAMEOBJECT_TYPE_DUEL_ARBITER,
+        GAMEOBJECT_TYPE_DO_NOT_USE,
+        GAMEOBJECT_TYPE_GUARDPOST,
+        GAMEOBJECT_TYPE_DO_NOT_USE_2,
+        GAMEOBJECT_TYPE_CAPTURE_POINT,
+        GAMEOBJECT_TYPE_AURA_GENERATOR,
+        GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY,
+        GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING,
+        GAMEOBJECT_TYPE_TRAPDOOR
+    };
+
+    for (GameobjectTypes type : refusedTypes)
+    {
+        TestGameObject* go = SpawnObject(type);
+        EXPECT_EQ(SendDirectUse(User, go), 0u) << "GameObject type " << uint32(type);
+    }
+}

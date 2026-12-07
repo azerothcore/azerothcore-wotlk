@@ -1629,14 +1629,38 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
             return false;
     }
 
-    if (GetGoType() == GAMEOBJECT_TYPE_FISHINGHOLE)
-        return false;
+    switch (GetGoType())
+    {
+        case GAMEOBJECT_TYPE_GENERIC:
+        case GAMEOBJECT_TYPE_SPELL_FOCUS:
+        case GAMEOBJECT_TYPE_TRANSPORT:
+        case GAMEOBJECT_TYPE_MAP_OBJECT:
+        case GAMEOBJECT_TYPE_MO_TRANSPORT:
+        case GAMEOBJECT_TYPE_DUEL_ARBITER:
+        case GAMEOBJECT_TYPE_DO_NOT_USE:
+        case GAMEOBJECT_TYPE_GUARDPOST:
+        case GAMEOBJECT_TYPE_FISHINGHOLE:
+        case GAMEOBJECT_TYPE_DO_NOT_USE_2:
+        case GAMEOBJECT_TYPE_CAPTURE_POINT:
+        case GAMEOBJECT_TYPE_AURA_GENERATOR:
+        case GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY:
+        case GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING:
+        case GAMEOBJECT_TYPE_TRAPDOOR:
+            return false;
+        default:
+            break;
+    }
 
     LockEntry const* lock = nullptr;
     if (uint32 lockId = GetGOInfo()->GetLockId())
         lock = sLockStore.LookupEntry(lockId);
 
-    if (GetGoType() != GAMEOBJECT_TYPE_TRAP && IsHostileTo(player))
+    if (GetGoType() == GAMEOBJECT_TYPE_TRAP)
+    {
+        if (!lock || !IsHostileTo(player))
+            return false;
+    }
+    else if (IsHostileTo(player))
         return false;
 
     if (lock)
