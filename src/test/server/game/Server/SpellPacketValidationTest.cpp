@@ -505,7 +505,7 @@ protected:
         return go;
     }
 
-    Spell* InstallCurrentSpell(uint32 spellId, bool withTraj)
+    Spell* InstallCurrentSpell(uint32 spellId, bool withTraj, uint32 state = SPELL_STATE_DELAYED)
     {
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
         _activeSpell = std::make_unique<Spell>(Caster, spellInfo, TRIGGERED_NONE);
@@ -517,6 +517,7 @@ protected:
             _activeSpell->m_targets.SetSpeed(20.0f);
         }
 
+        _activeSpell->setState(state);
         Caster->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, _activeSpell.get());
         return _activeSpell.get();
     }
@@ -753,28 +754,43 @@ TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsOffSegmentPoint)
     EXPECT_TRUE(Caster->Broadcasts().empty());
 }
 
-// CMSG_UPDATE_PROJECTILE_POSITION accepts a valid collision point along the caster's trajectory.
+// CMSG_UPDATE_PROJECTILE_POSITION accepts a valid collision point along the caster's trajectory,
+// only while delayed, and at most once per spell.
 // cppcheck-suppress syntaxError
-TEST_F(SpellPacketValidationTest, ProjectilePositionAcceptsOwnOnSegmentPoint)
+TEST_F(SpellPacketValidationTest, ProjectilePositionAcceptsOwnOnSegmentPointOnceWhileDelayed)
 {
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true);
+    Spell* prepSpell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_PREPARING);
     Caster->ClearBroadcasts();
 
-    WorldPacket packet = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 7, 20.0f, 1.0f, 5.0f);
-    Caster->GetSession()->HandleUpdateProjectilePosition(packet);
+    WorldPacket prepPkt = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 7, 20.0f, 1.0f, 5.0f);
+    Caster->GetSession()->HandleUpdateProjectilePosition(prepPkt);
+    EXPECT_FLOAT_EQ(prepSpell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
+    EXPECT_TRUE(Caster->Broadcasts().empty());
+
+    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_DELAYED);
+    Caster->ClearBroadcasts();
+
+    WorldPacket first = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 7, 20.0f, 1.0f, 5.0f);
+    Caster->GetSession()->HandleUpdateProjectilePosition(first);
 
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 20.0f);
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionY(), 1.0f);
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionZ(), 5.0f);
     ASSERT_EQ(Caster->Broadcasts().size(), 1u);
     EXPECT_EQ(Caster->Broadcasts()[0].GetOpcode(), SMSG_SET_PROJECTILE_POSITION);
+
+    // A second update attempting to walk the destination outward must be ignored.
+    WorldPacket second = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 7, 24.0f, 1.0f, 5.0f);
+    Caster->GetSession()->HandleUpdateProjectilePosition(second);
+    EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 20.0f);
+    EXPECT_EQ(Caster->Broadcasts().size(), 1u);
 }
 
 // CMSG_UPDATE_MISSILE_TRAJECTORY rejects updates for another player's spell.
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsOtherPlayersSpell)
 {
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true);
+    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_PREPARING);
 
     WorldPacket packet = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.7f, 35.0f,
         Position(1.0f, 2.0f, 3.0f), Position(50.0f, 60.0f, 0.0f));
@@ -789,7 +805,7 @@ TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsOtherPlayersSpell)
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsNonTrajectorySpell)
 {
-    Spell* spell = InstallCurrentSpell(TEST_GROUND_AOE_SPELL_ID, false);
+    Spell* spell = InstallCurrentSpell(TEST_GROUND_AOE_SPELL_ID, false, SPELL_STATE_PREPARING);
 
     WorldPacket packet = BuildMissileTrajPacket(Caster->GetGUID(), TEST_GROUND_AOE_SPELL_ID, 0.7f, 35.0f,
         Position(1.0f, 2.0f, 3.0f), Position(50.0f, 60.0f, 0.0f));
@@ -804,7 +820,7 @@ TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsNonTrajectorySpell)
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsInvalidCoordsOrNonPositiveSpeed)
 {
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true);
+    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_PREPARING);
 
     WorldPacket zeroSpeed = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.5f, 0.0f,
         Position(1.0f, 0.0f, 0.0f), Position(30.0f, 0.0f, 0.0f));
@@ -822,11 +838,34 @@ TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsInvalidCoordsOrNonPosi
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
 }
 
+// CMSG_UPDATE_MISSILE_TRAJECTORY rejects post-launch updates and out-of-range source or target positions.
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsDelayedStateAndOutOfRangeCoords)
+{
+    Spell* delayedSpell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_DELAYED);
+    WorldPacket delayedPkt = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.6f, 28.0f,
+        Position(1.0f, 2.0f, 3.0f), Position(35.0f, 4.0f, 0.0f));
+    Caster->GetSession()->HandleUpdateMissileTrajectory(delayedPkt);
+    EXPECT_EQ(delayedPkt.rpos(), delayedPkt.size());
+    EXPECT_FLOAT_EQ(delayedSpell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
+
+    Spell* prepSpell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_PREPARING);
+    WorldPacket farSrc = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.6f, 28.0f,
+        Position(50.0f, 0.0f, 0.0f), Position(35.0f, 4.0f, 0.0f));
+    Caster->GetSession()->HandleUpdateMissileTrajectory(farSrc);
+    EXPECT_FLOAT_EQ(prepSpell->m_targets.GetSrcPos()->GetPositionX(), 0.0f);
+
+    WorldPacket farDst = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.6f, 28.0f,
+        Position(1.0f, 0.0f, 0.0f), Position(500.0f, 0.0f, 0.0f));
+    Caster->GetSession()->HandleUpdateMissileTrajectory(farDst);
+    EXPECT_FLOAT_EQ(prepSpell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
+}
+
 // CMSG_UPDATE_MISSILE_TRAJECTORY accepts valid updates for the caster's own trajectory spell.
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, MissileTrajectoryAcceptsOwnTrajectorySpell)
 {
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true);
+    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_PREPARING);
 
     WorldPacket packet = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.6f, 28.0f,
         Position(1.0f, 2.0f, 3.0f), Position(35.0f, 4.0f, 0.0f));

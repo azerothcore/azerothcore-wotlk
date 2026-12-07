@@ -957,13 +957,18 @@ void WorldSession::HandleUpdateProjectilePosition(WorldPacket& recvPacket)
         return;
 
     Spell* spell = caster->FindCurrentSpellBySpellId(spellId);
-    if (!spell || !spell->m_targets.HasDst() || !spell->m_targets.HasTraj())
+    if (!spell || spell->getState() != SPELL_STATE_DELAYED || !spell->m_targets.HasDst() || !spell->m_targets.HasTraj())
+        return;
+
+    if (spell->HasUpdatedProjectilePosition())
         return;
 
     Position const& srcPos = spell->m_targets.HasSrc() ? *spell->m_targets.GetSrcPos() : caster->GetPosition();
     Position const& dstPos = *spell->m_targets.GetDstPos();
     if (!IsPointOnTrajectory(srcPos, dstPos, x, y, z))
         return;
+
+    spell->MarkProjectilePositionUpdated();
 
     Position pos = dstPos;
     pos.Relocate(x, y, z);

@@ -20,13 +20,12 @@
 
 // For static or at-server-startup loaded spell data
 
-#include "Log.h"
 #include "IteratorPair.h"
+#include "Log.h"
 #include "SharedDefines.h"
 #include "Unit.h"
-
-#include <vector>
 #include <bitset>
+#include <vector>
 
 class SpellInfo;
 class Player;

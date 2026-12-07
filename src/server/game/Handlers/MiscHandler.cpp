@@ -1747,9 +1747,19 @@ void WorldSession::HandleUpdateMissileTrajectory(WorldPacket& recvPacket)
         return;
     }
 
+    constexpr float MAX_TRAJECTORY_LAUNCH_OFFSET = 15.0f;
+    constexpr float MAX_TRAJECTORY_TARGET_RANGE = 300.0f;
+
     Spell* spell = caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-    if (!spell || spell->m_spellInfo->Id != spellId || !spell->m_targets.HasDst() || !spell->m_targets.HasSrc() ||
-        !spell->m_targets.HasTraj())
+    if (!spell || spell->getState() != SPELL_STATE_PREPARING || spell->m_spellInfo->Id != spellId ||
+        !spell->m_targets.HasDst() || !spell->m_targets.HasSrc() || !spell->m_targets.HasTraj())
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    if (!caster->IsWithinDist3d(curX, curY, curZ, MAX_TRAJECTORY_LAUNCH_OFFSET) ||
+        !caster->IsWithinDist3d(targetX, targetY, targetZ, MAX_TRAJECTORY_TARGET_RANGE))
     {
         recvPacket.rfinish();
         return;

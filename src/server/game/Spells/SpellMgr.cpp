@@ -16,12 +16,12 @@
  */
 
 #include "SpellMgr.h"
-#include "Log.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundIC.h"
 #include "Chat.h"
 #include "DBCStores.h"
 #include "InstanceScript.h"
+#include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RaceMgr.h"
@@ -32,7 +32,6 @@
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
-
 #include <algorithm>
 
 bool IsPrimaryProfessionSkill(uint32 skill)
