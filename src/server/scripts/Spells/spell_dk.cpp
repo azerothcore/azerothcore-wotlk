@@ -2065,16 +2065,19 @@ class spell_dk_presence : public AuraScript
 class RaiseDeadCheck
 {
 public:
-    explicit RaiseDeadCheck(Player const* caster) : _caster(caster) { }
+    explicit RaiseDeadCheck(Player const* caster, Spell const* spell) : _caster(caster), _spell(spell) { }
 
     bool operator()(WorldObject* obj) const
     {
         if (Unit* target = obj->ToUnit())
         {
+            // The core runs CheckEffectTarget (line of sight) after this hook; a corpse it drops there would leave the
+            // spell with no target, so no ghoul would rise and nothing would end Raise Dead's cooldown hold.
             if (!target->IsAlive()
                     && _caster->isHonorOrXPTarget(target)
                     && target->GetCreatureType() == CREATURE_TYPE_HUMANOID
-                    && target->GetDisplayId() == target->GetNativeDisplayId())
+                    && target->GetDisplayId() == target->GetNativeDisplayId()
+                    && _spell->CheckEffectTarget(target, EFFECT_1))
                 return false;
         }
 
@@ -2083,6 +2086,7 @@ public:
 
 private:
     Player const* _caster;
+    Spell const* _spell;
 };
 
 // 46584 - Raise Dead
@@ -2141,7 +2145,7 @@ class spell_dk_raise_dead : public SpellScript
 
     void CheckTargets(std::list<WorldObject*>& targets)
     {
-        targets.remove_if(RaiseDeadCheck(GetCaster()->ToPlayer()));
+        targets.remove_if(RaiseDeadCheck(GetCaster()->ToPlayer(), GetSpell()));
 
         if (targets.empty())
         {
@@ -2755,11 +2759,13 @@ class spell_dk_rime : public AuraScript
         if (!player)
             return;
 
-        // Reset cooldown of Howling Blast (all ranks)
+        // Reset cooldown of Howling Blast (all ranks). The clear is sent even with no cooldown to reset:
+        // it is what makes the client redraw a rune-recharge sweep that Freezing Fog has made obsolete.
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SPELL_DK_HOWLING_BLAST_R1);
         while (spellInfo)
         {
-            player->GetSpellHistory()->ResetCooldown(spellInfo->Id, true);
+            player->GetSpellHistory()->ResetCooldown(spellInfo->Id);
+            player->SendClearCooldown(spellInfo->Id, player);
             spellInfo = spellInfo->GetNextRankSpell();
         }
     }
@@ -2767,7 +2773,9 @@ class spell_dk_rime : public AuraScript
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_dk_rime::CheckProc);
-        OnEffectProc += AuraEffectProcFn(spell_dk_rime::HandleProc, EFFECT_1, SPELL_AURA_PROC_TRIGGER_SPELL);
+        // After Freezing Fog is applied: the client redraws Howling Blast's cooldown on the reset, and only
+        // shows it ready once the free-cost modifier is already there.
+        AfterEffectProc += AuraEffectProcFn(spell_dk_rime::HandleProc, EFFECT_1, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 

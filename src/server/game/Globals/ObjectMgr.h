@@ -1327,6 +1327,10 @@ public:
         if (itr == _questLocaleStore.end()) return nullptr;
         return &itr->second;
     }
+
+    // For unit testing - allows populating quest locales without database
+    void AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title);
+    void RemoveQuestLocaleForTest(uint32 entry);
     [[nodiscard]] GossipMenuItemsLocale const* GetGossipMenuItemsLocale(uint32 entry) const
     {
         GossipMenuItemsLocaleContainer::const_iterator itr = _gossipMenuItemsLocaleStore.find(entry);
@@ -1430,6 +1434,9 @@ public:
     static PetNameInvalidReason CheckPetName(std::string_view name);
     static bool IsValidCharterName(std::string_view name);
     static bool IsValidChannelName(std::string const& name);
+
+    // highest quest RequiredSkillPoints that is valid data, independent of a lowered MaxPlayerLevel
+    static uint32 GetMaxQuestRequiredSkillPoints();
 
     static bool CheckDeclinedNames(std::wstring w_ownname, DeclinedName const& names);
 

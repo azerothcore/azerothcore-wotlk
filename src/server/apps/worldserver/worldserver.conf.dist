@@ -381,6 +381,38 @@ Network.OutKBuff = -1
 Network.OutUBuff = 4096
 
 #
+#    Network.MaxRecvQueuePackets
+#        Description: Maximum number of incoming packets queued per session waiting to be
+#                     processed by the world update. Connections exceeding this limit are closed.
+#                     Invalid (negative or non-numeric) values fall back to the default.
+#        Default:     2000
+#                     0 - (Disabled, disables the receive queue packet limit)
+
+Network.MaxRecvQueuePackets = 2000
+
+#
+#    Network.MaxRecvQueueBytes
+#        Description: Maximum total payload size (in bytes) of incoming packets queued per
+#                     session waiting to be processed by the world update. Connections exceeding
+#                     this limit are closed. Invalid (negative or non-numeric) values fall back
+#                     to the default.
+#        Default:     1048576 - (1 MiB)
+#                     0       - (Disabled, disables the receive queue byte limit)
+
+Network.MaxRecvQueueBytes = 1048576
+
+#
+#    Network.MaxSendQueueBytes
+#        Description: Maximum total size (in bytes) of outgoing packets queued per connection
+#                     across the pending packet queue and socket write queue. Connections
+#                     exceeding this limit are closed. Invalid (negative or non-numeric) values
+#                     fall back to the default.
+#        Default:     16777216 - (16 MiB)
+#                     0        - (Disabled, disables the send queue limit)
+
+Network.MaxSendQueueBytes = 16777216
+
+#
 #    Network.TcpNoDelay:
 #        Description: TCP Nagle algorithm setting.
 #         Default:    0 - (Enabled, Less traffic, More latency)
@@ -3948,6 +3980,23 @@ Battleground.TrackDeserters.Enable = 0
 #                     2 - (Experimental, Try to have even teams)
 
 Battleground.InvitationType = 0
+
+#
+#    Battleground.WaitForPendingInvites
+#        Description: Do not open another instance of a battleground for a level bracket while
+#                     an instance of that bracket that has not started yet (preparation phase)
+#                     still has unanswered invites. Waiting players fill the slots that declines,
+#                     expired invites and logouts reopen. A further instance opens only once every
+#                     such invite is answered (an invite lasts up to 60 seconds, and rounds chain
+#                     while declines keep reopening slots) or the battle starts, and enough
+#                     uninvited players remain. With Battleground.PrepTime below 60 the battle can
+#                     start while first invites are still unanswered, which ends the wait early.
+#                     Arenas are not affected.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled, a second instance opens as soon as enough uninvited
+#                         players are queued, even while invites are still unanswered)
+
+Battleground.WaitForPendingInvites = 1
 
 #
 #    Battleground.ReportAFK.Timer

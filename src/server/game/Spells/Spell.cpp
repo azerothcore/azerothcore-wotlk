@@ -1929,6 +1929,10 @@ void Spell::SelectImplicitTargetObjectTargets(SpellEffIndex effIndex, SpellImpli
 
 void Spell::SelectImplicitChainTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, WorldObject* target, uint32 effMask)
 {
+    // A redirected spell (e.g. Chain Lightning into Grounding Totem) is consumed by the magnet and does not jump on.
+    if (m_spellFlags & SPELL_FLAG_REDIRECTED)
+        return;
+
     uint32 maxTargets = m_spellInfo->Effects[effIndex].ChainTarget;
     if (Player* modOwner = m_caster->GetSpellModOwner())
         modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_JUMP_TARGETS, maxTargets, this);
@@ -5116,6 +5120,12 @@ void Spell::SendSpellGo()
         data << uint8(0);
     }
 
+    // the client skips the rune list for runes it still has a timer on, so fix every timer before SPELL_GO marks runes ready
+    if (castFlags & CAST_FLAG_RUNE_LIST)
+        if (Player* player = unitCaster ? unitCaster->ToPlayer() : nullptr)
+            if (player->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY))
+                player->ResyncRunes(MAX_RUNES);
+
     m_caster->SendMessageToSet(&data, true);
 }
 
@@ -7216,6 +7226,11 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
                 // Hand of Freedom, can be used while sapped and while under fear-mechanic stuns (e.g. Intimidating Shout primary target)
                 if (m_spellInfo->Id == 1044)
                     mask |= (1ULL << MECHANIC_SAPPED) | (1ULL << MECHANIC_FEAR);
+
+                // Glyphed Pain Suppression can be used while seduced (charm-mechanic stun)
+                if (m_spellInfo->Id == 33206)
+                    mask |= 1ULL << MECHANIC_CHARM;
+
                 Unit::AuraEffectList const& stunAuras = unitCaster->GetAuraEffectsByType(SPELL_AURA_MOD_STUN);
                 for (Unit::AuraEffectList::const_iterator i = stunAuras.begin(); i != stunAuras.end(); ++i)
                 {
