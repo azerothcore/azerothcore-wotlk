@@ -421,7 +421,9 @@ TEST_F(AddonStoreTest, ConcurrentSaveAndLookupAreThreadSafe)
             {
                 std::string const name = "Shared_" + std::to_string((iter + r) % sharedNames);
                 if (SavedAddon const* saved = AddonMgr::GetAddonInfo(name))
+                {
                     EXPECT_EQ(saved->Name, name);
+                }
 
                 ++iter;
             }
