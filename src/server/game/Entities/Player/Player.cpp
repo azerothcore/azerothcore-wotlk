@@ -2172,8 +2172,20 @@ Creature* Player::GetNPCIfCanInteractWith(ObjectGuid const& guid, uint32 npcflag
     return creature;
 }
 
+bool Player::CanUseGameObjectNow() const
+{
+    return IsAlive()
+        && !IsSpectator()
+        && !IsCharmed()
+        && !HasUnitState(UNIT_STATE_CONTROLLED)
+        && !IsInFlight();
+}
+
 GameObject* Player::GetGameObjectIfCanInteractWith(ObjectGuid const& guid, GameobjectTypes type) const
 {
+    if (!IsInWorld() || !CanUseGameObjectNow())
+        return nullptr;
+
     if (GameObject* go = GetMap()->GetGameObject(guid))
     {
         if (go->GetGoType() == type)
