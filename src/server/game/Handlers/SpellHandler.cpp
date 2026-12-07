@@ -53,6 +53,13 @@ bool HasTrajectoryTarget(SpellInfo const* spellInfo)
     return false;
 }
 
+bool CanCancelAura(SpellInfo const* spellInfo)
+{
+    return !spellInfo->HasAttribute(SPELL_ATTR0_NO_AURA_CANCEL) &&
+        spellInfo->IsPositive() &&
+        !spellInfo->IsPassive();
+}
+
 bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float x, float y, float z)
 {
     float const dx = dstPos.GetPositionX() - srcPos.GetPositionX();
@@ -672,7 +679,7 @@ void WorldSession::HandleCancelAuraOpcode(WorldPacket& recvPacket)
     // non channeled case:
     // don't allow remove non positive spells
     // don't allow cancelling passive auras (some of them are visible)
-    if (!spellInfo->IsPositive() || spellInfo->IsPassive())
+    if (!CanCancelAura(spellInfo))
     {
         return;
     }
@@ -715,6 +722,9 @@ void WorldSession::HandlePetCancelAuraOpcode(WorldPacket& recvPacket)
         pet->SendPetActionFeedback(FEEDBACK_PET_DEAD);
         return;
     }
+
+    if (!CanCancelAura(spellInfo))
+        return;
 
     pet->RemoveOwnedAura(spellId, ObjectGuid::Empty, 0, AURA_REMOVE_BY_CANCEL);
 }

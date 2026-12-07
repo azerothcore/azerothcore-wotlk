@@ -872,3 +872,32 @@ TEST_F(SpellPacketValidationTest, PetCastAllowsCharmedPlayerSpellOnCharmBar)
     EXPECT_EQ(packet.rpos(), packet.size());
     EXPECT_TRUE(Other->HasAura(TEST_VICTIM_SPELL_ID));
 }
+
+// CMSG_PET_CANCEL_AURA refuses negative debuffs, non-cancelable auras and passive auras,
+// while still cancelling positive toggle auras.
+// cppcheck-suppress syntaxError
+TEST_F(SpellPacketValidationTest, PetCancelAuraEnforcesCancelRules)
+{
+    SpellTestPet* pet = AttachHunterPet();
+
+    ASSERT_NE(pet->AddAura(sSpellMgr->GetSpellInfo(TEST_PET_DEBUFF_SPELL_ID), MAX_EFFECT_MASK, pet), nullptr);
+    ASSERT_NE(pet->AddAura(sSpellMgr->GetSpellInfo(TEST_PET_NO_CANCEL_SPELL_ID), MAX_EFFECT_MASK, pet), nullptr);
+    ASSERT_NE(pet->AddAura(sSpellMgr->GetSpellInfo(TEST_PET_PASSIVE_SPELL_ID), MAX_EFFECT_MASK, pet), nullptr);
+    ASSERT_NE(pet->AddAura(sSpellMgr->GetSpellInfo(TEST_PET_TOGGLE_SPELL_ID), MAX_EFFECT_MASK, pet), nullptr);
+
+    WorldPacket debuffPkt = BuildPetCancelAuraPacket(pet->GetGUID(), TEST_PET_DEBUFF_SPELL_ID);
+    Caster->GetSession()->HandlePetCancelAuraOpcode(debuffPkt);
+    EXPECT_TRUE(pet->HasAura(TEST_PET_DEBUFF_SPELL_ID));
+
+    WorldPacket noCancelPkt = BuildPetCancelAuraPacket(pet->GetGUID(), TEST_PET_NO_CANCEL_SPELL_ID);
+    Caster->GetSession()->HandlePetCancelAuraOpcode(noCancelPkt);
+    EXPECT_TRUE(pet->HasAura(TEST_PET_NO_CANCEL_SPELL_ID));
+
+    WorldPacket passivePkt = BuildPetCancelAuraPacket(pet->GetGUID(), TEST_PET_PASSIVE_SPELL_ID);
+    Caster->GetSession()->HandlePetCancelAuraOpcode(passivePkt);
+    EXPECT_TRUE(pet->HasAura(TEST_PET_PASSIVE_SPELL_ID));
+
+    WorldPacket togglePkt = BuildPetCancelAuraPacket(pet->GetGUID(), TEST_PET_TOGGLE_SPELL_ID);
+    Caster->GetSession()->HandlePetCancelAuraOpcode(togglePkt);
+    EXPECT_FALSE(pet->HasAura(TEST_PET_TOGGLE_SPELL_ID));
+}
