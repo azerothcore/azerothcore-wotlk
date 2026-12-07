@@ -17,6 +17,7 @@
 #include "GameObject.h"
 #include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/AllGameObjectScript.h"
@@ -30,12 +31,15 @@
 namespace
 {
 constexpr uint32 TEST_KEY_ITEM_ID = 900401;
+constexpr uint32 TEST_SPELL_KEY_ITEM_ID = 900402;
+constexpr uint32 TEST_OPEN_LOCK_SPELL_ID = 90410;
 
 constexpr uint32 TEST_LOCK_KEY_AND_SKILL = 90401;
 constexpr uint32 TEST_LOCK_SKILL_ONLY = 90402;
 constexpr uint32 TEST_LOCK_SPELL_ONLY = 90403;
 constexpr uint32 TEST_LOCK_EMPTY = 90404;
 constexpr uint32 TEST_LOCK_KEY_ONLY = 90405;
+constexpr uint32 TEST_LOCK_SPELL_KEY = 90406;
 
 class DirectUseCaptureScript : public AllGameObjectScript
 {
@@ -100,6 +104,8 @@ public:
         if (IsInWorld())
             Object::RemoveFromWorld();
     }
+
+    void SetLootRecipientForTest(ObjectGuid guid) { m_lootRecipient = guid; }
 };
 
 LockEntry* MakeLockEntry(uint32 id)
@@ -128,22 +134,35 @@ protected:
         _keyItemTemplate.AllowableClass = -1;
         _keyItemTemplate.AllowableRace = -1;
 
+        _spellKeyItemTemplate = _keyItemTemplate;
+        _spellKeyItemTemplate.ItemId = TEST_SPELL_KEY_ITEM_ID;
+        _spellKeyItemTemplate.Spells[0].SpellId = TEST_OPEN_LOCK_SPELL_ID;
+        _spellKeyItemTemplate.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
+
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_KEY_ITEM_ID)
-            templates->resize(TEST_KEY_ITEM_ID + 1);
+        if (templates->size() <= TEST_SPELL_KEY_ITEM_ID)
+            templates->resize(TEST_SPELL_KEY_ITEM_ID + 1);
 
         (*templates)[TEST_KEY_ITEM_ID] = &_keyItemTemplate;
+        (*templates)[TEST_SPELL_KEY_ITEM_ID] = &_spellKeyItemTemplate;
 
         User = CreateTestPlayer(9501, "GoUser");
         User->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         User->SetPhaseMask(1, false);
         User->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+        ObjectAccessor::AddObject<Player>(User);
     }
 
     void TearDown() override
     {
         DirectUseCaptureScript::Disarm();
+
+        for (TestPlayer* extra : _registeredPlayers)
+            ObjectAccessor::RemoveObject<Player>(extra);
+        _registeredPlayers.clear();
+
+        ObjectAccessor::RemoveObject<Player>(User);
 
         for (TestGameObject* go : _spawnedObjects)
         {
@@ -161,6 +180,7 @@ protected:
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         (*templates)[TEST_KEY_ITEM_ID] = nullptr;
+        (*templates)[TEST_SPELL_KEY_ITEM_ID] = nullptr;
         templates->resize(_oldTemplateSize);
     }
 
@@ -225,11 +245,22 @@ protected:
         return count;
     }
 
-    void GiveKeyItem(TestPlayer* player)
+    void GiveKeyItem(TestPlayer* player, uint32 itemId = TEST_KEY_ITEM_ID)
     {
         ItemPosCountVec dest;
-        ASSERT_EQ(player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, TEST_KEY_ITEM_ID, 1), EQUIP_ERR_OK);
-        ASSERT_NE(player->StoreNewItem(dest, TEST_KEY_ITEM_ID, true), nullptr);
+        ASSERT_EQ(player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemId, 1), EQUIP_ERR_OK);
+        ASSERT_NE(player->StoreNewItem(dest, itemId, true), nullptr);
+    }
+
+    TestPlayer* CreateRegisteredPlayer(ObjectGuid::LowType guidLow, std::string const& name, uint32 faction)
+    {
+        TestPlayer* p = CreateTestPlayer(guidLow, name);
+        p->SetFaction(faction);
+        p->SetPhaseMask(1, false);
+        p->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+        ObjectAccessor::AddObject<Player>(p);
+        _registeredPlayers.push_back(p);
+        return p;
     }
 
     TestPlayer* User = nullptr;
@@ -240,7 +271,13 @@ private:
         static bool initialized = false;
         if (initialized)
             return;
+
         initialized = true;
+
+        auto* openLockSpell = new SpellEntry{};
+        openLockSpell->Id = TEST_OPEN_LOCK_SPELL_ID;
+        openLockSpell->Effect[0] = SPELL_EFFECT_OPEN_LOCK;
+        sSpellStore.SetEntry(TEST_OPEN_LOCK_SPELL_ID, openLockSpell);
 
         LockEntry* keyAndSkill = MakeLockEntry(TEST_LOCK_KEY_AND_SKILL);
         keyAndSkill->Type[0] = LOCK_KEY_ITEM;
@@ -267,10 +304,17 @@ private:
         keyOnly->Type[0] = LOCK_KEY_ITEM;
         keyOnly->Index[0] = TEST_KEY_ITEM_ID;
         sLockStore.SetEntry(TEST_LOCK_KEY_ONLY, keyOnly);
+
+        LockEntry* spellKey = MakeLockEntry(TEST_LOCK_SPELL_KEY);
+        spellKey->Type[0] = LOCK_KEY_ITEM;
+        spellKey->Index[0] = TEST_SPELL_KEY_ITEM_ID;
+        sLockStore.SetEntry(TEST_LOCK_SPELL_KEY, spellKey);
     }
 
     ItemTemplate _keyItemTemplate{};
+    ItemTemplate _spellKeyItemTemplate{};
     std::size_t _oldTemplateSize = 0;
+    std::vector<TestPlayer*> _registeredPlayers;
     std::vector<GameObjectTemplate*> _ownedTemplates;
     std::vector<TestGameObject*> _spawnedObjects;
 };
@@ -441,4 +485,47 @@ TEST_F(GameObjectDirectUseTest, NonUsableGameObjectTypesAreRefused)
         TestGameObject* go = SpawnObject(type);
         EXPECT_EQ(SendDirectUse(User, go), 0u) << "GameObject type " << uint32(type);
     }
+}
+
+TEST_F(GameObjectDirectUseTest, KeyItemWithOpenLockSpellRefusesDirectUse)
+{
+    GiveKeyItem(User, TEST_SPELL_KEY_ITEM_ID);
+    TestGameObject* door = SpawnObject(GAMEOBJECT_TYPE_DOOR, TEST_LOCK_SPELL_KEY, 0, GO_FLAG_LOCKED);
+    EXPECT_EQ(SendDirectUse(User, door), 0u);
+}
+
+TEST_F(GameObjectDirectUseTest, OwnedFactionZeroObjectUsesOwnerReaction)
+{
+    TestPlayer* enemyOwner = CreateRegisteredPlayer(9504, "EnemyOwner", TEST_FACTION_HOSTILE_TO_ALL);
+
+    TestGameObject* enemyFeast = SpawnObject(GAMEOBJECT_TYPE_SPELLCASTER, 0, 0);
+    enemyFeast->SetOwnerGUID(enemyOwner->GetGUID());
+    EXPECT_EQ(SendDirectUse(User, enemyFeast), 0u);
+
+    TestGameObject* ownFeast = SpawnObject(GAMEOBJECT_TYPE_SPELLCASTER, 0, 0);
+    ownFeast->SetOwnerGUID(User->GetGUID());
+    EXPECT_EQ(SendDirectUse(User, ownFeast), 1u);
+}
+
+TEST_F(GameObjectDirectUseTest, PlayerOwnedLockedTrapRequiresPvPOrDuel)
+{
+    TestPlayer* enemyOwner = CreateRegisteredPlayer(9505, "TrapOwner", TEST_FACTION_HOSTILE_TO_ALL);
+    TestGameObject* trap = SpawnObject(GAMEOBJECT_TYPE_TRAP, TEST_LOCK_EMPTY, 0);
+    trap->SetOwnerGUID(enemyOwner->GetGUID());
+
+    EXPECT_EQ(SendDirectUse(User, trap), 0u);
+
+    enemyOwner->SetPvP(true);
+    EXPECT_EQ(SendDirectUse(User, trap), 1u);
+}
+
+TEST_F(GameObjectDirectUseTest, GroupLootChestRefusedForNonRecipient)
+{
+    TestPlayer* recipient = CreateRegisteredPlayer(9506, "ChestOwner", TEST_FACTION_HOSTILE_TO_MONSTERS);
+    TestGameObject* chest = SpawnObject(GAMEOBJECT_TYPE_CHEST);
+    const_cast<GameObjectTemplate*>(chest->GetGOInfo())->chest.groupLootRules = 1;
+    chest->SetLootRecipientForTest(recipient->GetGUID());
+
+    EXPECT_EQ(SendDirectUse(User, chest), 0u);
+    EXPECT_EQ(SendDirectUse(recipient, chest), 1u);
 }

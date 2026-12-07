@@ -90,6 +90,28 @@ namespace
 
         return false;
     }
+
+    // Keys with an on-use OpenLock spell are cast through CMSG_USE_ITEM by the client, never CMSG_GAMEOBJ_USE.
+    bool HasOpenLockUseSpell(uint32 itemId)
+    {
+        ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(itemId);
+        if (!itemTemplate)
+            return false;
+
+        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        {
+            _Spell const& itemSpell = itemTemplate->Spells[i];
+            if (itemSpell.SpellId <= 0 || itemSpell.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+                continue;
+
+            if (SpellEntry const* spellEntry = sSpellStore.LookupEntry(itemSpell.SpellId))
+                for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+                    if (spellEntry->Effect[eff] == SPELL_EFFECT_OPEN_LOCK)
+                        return true;
+        }
+
+        return false;
+    }
 }
 
 bool QuaternionData::IsUnit() const
@@ -1608,6 +1630,9 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
     if (HasGameObjectFlag(GO_FLAG_IN_USE) || HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
         return false;
 
+    if (GetGoType() == GAMEOBJECT_TYPE_CHEST && GetGOInfo()->chest.groupLootRules && !IsLootAllowedFor(player))
+        return false;
+
     if (HasGameObjectFlag(GO_FLAG_INTERACT_COND))
     {
         bool activated = false;
@@ -1655,12 +1680,26 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
     if (uint32 lockId = GetGOInfo()->GetLockId())
         lock = sLockStore.LookupEntry(lockId);
 
+    Unit* owner = GetOwner();
+    bool isHostile = owner ? owner->IsHostileTo(player) : IsHostileTo(player);
     if (GetGoType() == GAMEOBJECT_TYPE_TRAP)
     {
-        if (!lock || !IsHostileTo(player))
+        if (!lock || !isHostile)
             return false;
+
+        if (GetOwnerGUID().IsPlayer())
+        {
+            Player* ownerPlayer = owner ? owner->ToPlayer() : nullptr;
+            if (!ownerPlayer)
+                return false;
+
+            bool isFreeForAll = ownerPlayer->IsFFAPvP() && !ownerPlayer->IsInSameGroupWith(player);
+            bool isDueling = ownerPlayer->duel && ownerPlayer->duel->Opponent == player && ownerPlayer->duel->State == DUEL_STATE_IN_PROGRESS;
+            if (!ownerPlayer->IsPvP() && !isDueling && !isFreeForAll)
+                return false;
+        }
     }
-    else if (IsHostileTo(player))
+    else if (isHostile)
         return false;
 
     if (lock)
@@ -1673,7 +1712,7 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
 
             hasLockCase = true;
             if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] && player->HasItemCount(lock->Index[i], 1))
-                return true;
+                return !HasOpenLockUseSpell(lock->Index[i]);
         }
 
         if (hasLockCase)
