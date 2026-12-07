@@ -11537,6 +11537,7 @@ void Player::SendInitialPacketsAfterAddToMap()
         setCompoundState << GetPackGUID();
         setCompoundState << uint32(counter);
         GetSession()->IncrementOrderCounter();
+        OnMoveRootSent(true, counter);
     }
 
     if (HasAuraType(SPELL_AURA_FEATHER_FALL))
@@ -12854,6 +12855,80 @@ void Player::ResurectUsingRequestData()
     SetPower(POWER_ENERGY, GetMaxPower(POWER_ENERGY));
 
     SpawnCorpseBones();
+}
+
+void Player::OnMoveRootSent(bool apply, Optional<uint32> counter)
+{
+    if (apply)
+    {
+        _pendingUnrootCounter.reset();
+        if (counter)
+        {
+            _pendingRootCounter = counter;
+            if (!_rootAppliedTime)
+            {
+                _rootAppliedTime = getMSTime();
+                _rootAcked = false;
+            }
+        }
+    }
+    else
+    {
+        _rootAppliedTime.reset();
+        _rootLandingGraceStartTime.reset();
+        _rootAcked = false;
+        _pendingRootCounter.reset();
+        _pendingUnrootCounter = counter;
+    }
+}
+
+void Player::OnMoveRootAcked(bool pendingLanding)
+{
+    _pendingRootCounter.reset();
+    if (!IsImmobilizedState())
+        return;
+
+    if (pendingLanding)
+    {
+        _rootLandingGraceStartTime = getMSTime();
+        _rootAcked = false;
+    }
+    else
+        _rootAcked = true;
+}
+
+void Player::OnKnockbackSent()
+{
+    if (IsImmobilizedState())
+    {
+        _rootLandingGraceStartTime = getMSTime();
+        _rootAcked = false;
+    }
+}
+
+void Player::OnMoveLanding()
+{
+    if (!_rootLandingGraceStartTime)
+        return;
+
+    _rootLandingGraceStartTime.reset();
+    if (IsImmobilizedState() && !_pendingRootCounter)
+        _rootAcked = true;
+}
+
+bool Player::IsRootEnforced() const
+{
+    if (!IsImmobilizedState())
+        return false;
+
+    uint32 const now = getMSTime();
+    if (_rootLandingGraceStartTime && getMSTimeDiff(*_rootLandingGraceStartTime, now) < ROOT_LANDING_GRACE_MS)
+        return false;
+
+    if (_rootAcked)
+        return true;
+
+    return _rootAppliedTime && getMSTimeDiff(*_rootAppliedTime, now) >= ROOT_ACK_GRACE_MS;
 }
 
 void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= false*/)

@@ -47,6 +47,9 @@ namespace
 {
     constexpr float TRANSPORT_BOARD_DEFAULT_RADIUS = 100.0f;
     constexpr float TRANSPORT_BOARD_TOLERANCE = 50.0f;
+    constexpr float ROOT_MOVE_TOLERANCE = 0.5f;
+    constexpr uint32 ROOT_FORBIDDEN_MOVEMENT_FLAGS = MOVEMENTFLAG_MASK_MOVING &
+        ~(MOVEMENTFLAG_PITCH_UP | MOVEMENTFLAG_PITCH_DOWN | MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
 
     bool IsWithinTransportBoardingRange(Position const& moverPos, Transport const* transport)
     {
@@ -432,6 +435,14 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
         return;
     }
 
+    // Drop own movement while the server has revoked client control
+    if (plrMover == _player &&
+        (_player->IsCharmed() || _player->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED)))
+    {
+        recvData.rfinish();                     // prevent warnings spam
+        return;
+    }
+
     MovementInfo movementInfo;
     movementInfo.guid = guid;
     ReadMovementInfo(recvData, &movementInfo);
@@ -668,6 +679,30 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
         if (mover->IsRooted() && (!movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING)))
             return false;
 
+    if (Player const* playerMover = mover->ToPlayer(); playerMover && playerMover->IsRootEnforced())
+    {
+        if (movementInfo.HasMovementFlag(ROOT_FORBIDDEN_MOVEMENT_FLAGS))
+            return false;
+
+        if (!mover->GetVehicle())
+        {
+            if (Transport const* transport = mover->GetTransport())
+            {
+                if (movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT) &&
+                    movementInfo.transport.guid == transport->GetGUID())
+                {
+                    if (movementInfo.transport.pos.GetExactDist2d(&mover->m_movementInfo.transport.pos) >
+                        ROOT_MOVE_TOLERANCE)
+                        return false;
+                }
+                else if (movementInfo.pos.GetExactDist2d(mover) > ROOT_MOVE_TOLERANCE)
+                    return false;
+            }
+            else if (movementInfo.pos.GetExactDist2d(mover) > ROOT_MOVE_TOLERANCE)
+                return false;
+        }
+    }
+
     return true;
 }
 
@@ -730,7 +765,12 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
     HandleMoverRelocation(movementInfo, mover);
 
     if (plrMover)
+    {
+        if (opcode == MSG_MOVE_FALL_LAND || opcode == MSG_MOVE_START_SWIM)
+            plrMover->OnMoveLanding();
+
         plrMover->UpdateFallInformationIfNeed(movementInfo, opcode);
+    }
 
     return true;
 }
@@ -1069,23 +1109,38 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
 
     Unit* mover = _player->m_mover;
 
-    if (mover->GetGUID() != guid)
+    if (!mover || mover->GetGUID() != guid)
         return;
+
+    Player* plrMover = mover->ToPlayer();
 
     if (opcode == CMSG_FORCE_MOVE_UNROOT_ACK) // unroot case
     {
-        if (!mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT))
-            return;
+        if (plrMover)
+        {
+            if (plrMover->IsImmobilizedState() || !plrMover->MatchesPendingUnroot(counter))
+                return;
+        }
+        else
+        {
+            if (!mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT))
+                return;
 
-        // Legit unroots clear the state first, so a still immobilized mover was never sent one.
-        // This ack bypasses VerifyMovementInfo()'s root check, so accepting it clears
-        // MOVEMENTFLAG_ROOT permanently. Creatures only: ResurrectPlayer() unroots packet-only.
-        if (mover->IsCreature() && mover->IsImmobilizedState())
-            return;
+            // Legit unroots clear the state first, so a still immobilized mover was never sent one.
+            // This ack bypasses VerifyMovementInfo()'s root check, so accepting it clears
+            // MOVEMENTFLAG_ROOT permanently.
+            if (mover->IsCreature() && mover->IsImmobilizedState())
+                return;
+        }
     }
     else // root case
     {
-        if (mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT))
+        if (plrMover)
+        {
+            if (!plrMover->MatchesPendingRoot(counter))
+                return;
+        }
+        else if (mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT))
             return;
     }
 
@@ -1093,8 +1148,16 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
-    if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
+    if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
         return;
+
+    if (plrMover)
+    {
+        if (opcode == CMSG_FORCE_MOVE_UNROOT_ACK)
+            plrMover->ClearPendingUnroot();
+        else
+            plrMover->OnMoveRootAcked(movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT));
+    }
 
     if (_player->IsExpectingChangeTransport())
         return;

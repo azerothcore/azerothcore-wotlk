@@ -439,3 +439,354 @@ TEST_F(MovementValidationTest, StripsDisableGravityUnlessServerEnabled)
 
     EXPECT_FALSE(PlayerA->IsLevitating());
 }
+
+// Charm/fear/confuse and root/stun movement enforcement
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, DropsOwnMovementWhileCharmedAllowsController)
+{
+    PlayerA->SetGuidValue(UNIT_FIELD_CHARMEDBY, PlayerB->GetGUID());
+    PlayerA->AddUnitState(UNIT_STATE_CHARMED);
+    PlayerB->SetMover(PlayerA);
+
+    MovementInfo victimMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos);
+    WorldPacket victimPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, victimMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(victimPacket);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    // Controller moving the charmed victim still works
+    MovementInfo ctrlMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos);
+    WorldPacket ctrlPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerB, ctrlMi);
+    PlayerB->GetSession()->HandleMovementOpcodes(ctrlPacket);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+
+    PlayerA->ClearUnitState(UNIT_STATE_CHARMED);
+    PlayerA->SetGuidValue(UNIT_FIELD_CHARMEDBY, ObjectGuid::Empty);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, DropsOwnMovementWhileFearedOrConfused)
+{
+    PlayerA->AddUnitState(UNIT_STATE_FLEEING);
+    MovementInfo mi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos);
+    WorldPacket fearPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, mi);
+    PlayerA->GetSession()->HandleMovementOpcodes(fearPacket);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    PlayerA->ClearUnitState(UNIT_STATE_FLEEING);
+    PlayerA->AddUnitState(UNIT_STATE_CONFUSED);
+    WorldPacket confusePacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, mi);
+    PlayerA->GetSession()->HandleMovementOpcodes(confusePacket);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    // After CC ends, movement works again
+    PlayerA->ClearUnitState(UNIT_STATE_CONFUSED);
+    WorldPacket normalPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, mi);
+    PlayerA->GetSession()->HandleMovementOpcodes(normalPacket);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, EnforcesRootAfterAckAllowsFacingPitchAndVerticalFall)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+
+    // Client acks root at its stopping position (with MOVEMENTFLAG_ROOT, which ReadMovementInfo strips)
+    Position const stopPos(11.0f, 20.0f, 30.0f, 1.0f);
+    WorldPacket rootAck = BuildRootAckPacket(CMSG_FORCE_MOVE_ROOT_ACK, PlayerA->GetGUID(), 1, stopPos,
+        MOVEMENTFLAG_ROOT);
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+
+    EXPECT_FALSE(PlayerA->IsRooted());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), stopPos.GetPositionX());
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_ROOT);
+    PlayerA->ClearSentPackets();
+
+    // Forward movement rejected
+    MovementInfo fwdMi = MakeMovementInfo(PlayerA->GetGUID(), stopPos, MOVEMENTFLAG_FORWARD);
+    WorldPacket fwdPacket = BuildMovePacket(MSG_MOVE_START_FORWARD, PlayerA, fwdMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(fwdPacket);
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    // Position jump rejected
+    MovementInfo jumpMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos, 0);
+    WorldPacket jumpPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, jumpMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(jumpPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), stopPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    // Facing change allowed
+    Position const turnedPos(11.0f, 20.0f, 30.0f, 2.5f);
+    MovementInfo faceMi = MakeMovementInfo(PlayerA->GetGUID(), turnedPos, 0);
+    WorldPacket facePacket = BuildMovePacket(MSG_MOVE_SET_FACING, PlayerA, faceMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(facePacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetOrientation(), 2.5f);
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    PlayerA->ClearSentPackets();
+
+    // Pitch change allowed
+    MovementInfo pitchMi = MakeMovementInfo(PlayerA->GetGUID(), turnedPos, MOVEMENTFLAG_PITCH_UP);
+    WorldPacket pitchPacket = BuildMovePacket(MSG_MOVE_START_PITCH_UP, PlayerA, pitchMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(pitchPacket);
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    PlayerA->ClearSentPackets();
+
+    // Vertical fall allowed
+    Position const fallPos(11.0f, 20.0f, 20.0f, 2.5f);
+    MovementInfo fallMi = MakeMovementInfo(PlayerA->GetGUID(), fallPos, MOVEMENTFLAG_FALLING);
+    WorldPacket fallPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, fallMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(fallPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionZ(), 20.0f);
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    PlayerA->ClearSentPackets();
+
+    // Forged unroot ack while still rooted is ignored
+    WorldPacket forgedUnroot = BuildRootAckPacket(CMSG_FORCE_MOVE_UNROOT_ACK, PlayerA->GetGUID(), 2, fallPos);
+    PlayerA->GetSession()->HandleMoveRootAck(forgedUnroot);
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    // Unroot restores movement and relays MSG_MOVE_UNROOT
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+    uint32 const unrootCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+    WorldPacket unrootAck = BuildRootAckPacket(CMSG_FORCE_MOVE_UNROOT_ACK, PlayerA->GetGUID(), unrootCounter, fallPos);
+    PlayerA->GetSession()->HandleMoveRootAck(unrootAck);
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_UNROOT);
+    PlayerA->ClearSentPackets();
+
+    MovementInfo afterMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos, 0);
+    WorldPacket afterPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, afterMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(afterPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, EnforcesStunAndGracePeriodWithoutAck)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_STUNNED);
+
+    WorldPacket rootAck = BuildRootAckPacket(CMSG_FORCE_MOVE_ROOT_ACK, PlayerA->GetGUID(), 1, StartPos);
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+    PlayerA->ClearSentPackets();
+
+    MovementInfo moveMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos, 0);
+    WorldPacket movePacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, moveMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(movePacket);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    PlayerA->SetControlled(false, UNIT_STATE_STUNNED);
+
+    // Without acking, enforcement still starts after the grace period
+    PlayerB->SetControlled(true, UNIT_STATE_ROOT);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1100));
+
+    MovementInfo noAckMi = MakeMovementInfo(PlayerB->GetGUID(), NearbyPos, 0);
+    WorldPacket noAckPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerB, noAckMi);
+    PlayerB->GetSession()->HandleMovementOpcodes(noAckPacket);
+
+    EXPECT_FLOAT_EQ(PlayerB->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_TRUE(PlayerB->SentPackets().empty());
+
+    PlayerB->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RootedOnMovingTransportAllowsTransportMotionRejectsDeckWalk)
+{
+    TestTransport* zeppelin = SpawnTestTransport(50007, TEST_ZEPPELIN_DISPLAY_ID, StartPos);
+    PlayerA->SetTransport(zeppelin);
+    zeppelin->AddPassenger(PlayerA);
+    PlayerA->m_movementInfo.flags = MOVEMENTFLAG_ONTRANSPORT;
+    PlayerA->m_movementInfo.transport.guid = zeppelin->GetGUID();
+    PlayerA->m_movementInfo.transport.pos.Relocate(2.0f, 0.0f, 1.0f, 0.0f);
+
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+
+    WorldPacket rootAck(CMSG_FORCE_MOVE_ROOT_ACK, 96);
+    rootAck << PlayerA->GetGUID().WriteAsPacked();
+    rootAck << uint32(1);
+    rootAck << uint32(MOVEMENTFLAG_ONTRANSPORT);
+    rootAck << uint16(0);
+    rootAck << uint32(1000);
+    rootAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ()
+            << StartPos.GetOrientation();
+    rootAck << zeppelin->GetGUID().WriteAsPacked();
+    rootAck << float(2.0f) << float(0.0f) << float(1.0f) << float(0.0f);
+    rootAck << uint32(0);
+    rootAck << int8(-1);
+    rootAck << uint32(0); // fallTime
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+    PlayerA->ClearSentPackets();
+
+    // Transport moved 30 yd in world space, player's local transport offset unchanged -> allowed
+    Position const movedWorldPos(40.0f, 20.0f, 30.0f, 2.0f);
+    MovementInfo rideMi = MakeMovementInfo(PlayerA->GetGUID(), movedWorldPos, MOVEMENTFLAG_ONTRANSPORT);
+    rideMi.transport.guid = zeppelin->GetGUID();
+    rideMi.transport.pos.Relocate(2.0f, 0.0f, 1.0f, 2.0f);
+    rideMi.transport.time = 0;
+    rideMi.transport.seat = -1;
+
+    WorldPacket ridePacket = BuildMovePacket(MSG_MOVE_SET_FACING, PlayerA, rideMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(ridePacket);
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    PlayerA->ClearSentPackets();
+
+    // Walking 10 yd across the deck while rooted -> rejected
+    MovementInfo deckWalkMi = rideMi;
+    deckWalkMi.transport.pos.Relocate(12.0f, 0.0f, 1.0f, 2.0f);
+    WorldPacket deckWalkPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, deckWalkMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(deckWalkPacket);
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RootedMidJumpAllowsLandingAndEnforcesAfterward)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+
+    // Mid-jump root ack carries FALLING | PENDING_ROOT
+    WorldPacket rootAck(CMSG_FORCE_MOVE_ROOT_ACK, 96);
+    rootAck << PlayerA->GetGUID().WriteAsPacked();
+    rootAck << uint32(1);
+    rootAck << uint32(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT);
+    rootAck << uint16(0);
+    rootAck << uint32(1000);
+    rootAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ()
+            << StartPos.GetOrientation();
+    rootAck << uint32(100); // fallTime
+    rootAck << float(-7.0f) << float(0.0f) << float(1.0f) << float(7.0f); // jump data
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+    PlayerA->ClearSentPackets();
+
+    // Landing 5 yd horizontally ahead is accepted and activates enforcement
+    Position const landPos(15.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo landMi = MakeMovementInfo(PlayerA->GetGUID(), landPos, 0);
+    WorldPacket landPacket = BuildMovePacket(MSG_MOVE_FALL_LAND, PlayerA, landMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(landPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), landPos.GetPositionX());
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    PlayerA->ClearSentPackets();
+
+    // Subsequent horizontal movement while still rooted is rejected
+    MovementInfo walkMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos, 0);
+    WorldPacket walkPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, walkMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(walkPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), landPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, KnockbackWhileRootedAllowsArcAndReenforcesOnLand)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+    WorldPacket rootAck = BuildRootAckPacket(CMSG_FORCE_MOVE_ROOT_ACK, PlayerA->GetGUID(), 1, StartPos,
+        MOVEMENTFLAG_ROOT);
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+    PlayerA->ClearSentPackets();
+
+    // Server sends knockback while rooted
+    PlayerA->KnockbackFrom(StartPos.GetPositionX() - 5.0f, StartPos.GetPositionY(), 15.0f, 10.0f);
+
+    // Client sends CMSG_MOVE_KNOCK_BACK_ACK with FORWARD | FALLING | PENDING_ROOT
+    WorldPacket kbAck(CMSG_MOVE_KNOCK_BACK_ACK, 96);
+    kbAck << PlayerA->GetGUID().WriteAsPacked();
+    kbAck << uint32(PlayerA->GetSession()->GetOrderCounter() - 1);
+    kbAck << uint32(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT);
+    kbAck << uint16(0);
+    kbAck << uint32(1000);
+    kbAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ()
+          << StartPos.GetOrientation();
+    kbAck << uint32(0); // fallTime
+    kbAck << float(-10.0f) << float(0.0f) << float(1.0f) << float(15.0f);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(kbAck);
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_KNOCK_BACK);
+    PlayerA->ClearSentPackets();
+
+    // Landing at knockback destination is accepted and re-enforces root
+    Position const kbLandPos(25.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo landMi = MakeMovementInfo(PlayerA->GetGUID(), kbLandPos, 0);
+    WorldPacket landPacket = BuildMovePacket(MSG_MOVE_FALL_LAND, PlayerA, landMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(landPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), kbLandPos.GetPositionX());
+    PlayerA->ClearSentPackets();
+
+    // Walking further after landing while still rooted is rejected
+    Position const walkPos(35.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo walkMi = MakeMovementInfo(PlayerA->GetGUID(), walkPos, 0);
+    WorldPacket walkPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, walkMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(walkPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), kbLandPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RejectsUnsolicitedRootAckForUnrootedPlayer)
+{
+    WorldPacket unsolicited = BuildRootAckPacket(CMSG_FORCE_MOVE_ROOT_ACK, PlayerA->GetGUID(), 1, NearbyPos);
+    PlayerA->GetSession()->HandleMoveRootAck(unsolicited);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, StaleRootCounterAndPreRootFallLandDoNotBlockLatestRootAck)
+{
+    // Rapid root -> unroot -> root: stale counter from first root must be ignored
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+    uint32 const firstRootCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+    uint32 const latestRootCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+
+    // Pre-root in-flight MSG_MOVE_FALL_LAND must not prematurely arm enforcement
+    MovementInfo inFlightLandMi = MakeMovementInfo(PlayerA->GetGUID(), StartPos, 0);
+    WorldPacket inFlightLand = BuildMovePacket(MSG_MOVE_FALL_LAND, PlayerA, inFlightLandMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(inFlightLand);
+    PlayerA->ClearSentPackets();
+
+    // Stale counter ack is ignored
+    WorldPacket staleAck = BuildRootAckPacket(CMSG_FORCE_MOVE_ROOT_ACK, PlayerA->GetGUID(), firstRootCounter,
+        StartPos, MOVEMENTFLAG_ROOT);
+    PlayerA->GetSession()->HandleMoveRootAck(staleAck);
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    // Latest counter ack at stopping position (>0.5 yd ahead) is accepted and enforces root
+    Position const stopPos(13.0f, 20.0f, 30.0f, 1.0f);
+    WorldPacket latestAck = BuildRootAckPacket(CMSG_FORCE_MOVE_ROOT_ACK, PlayerA->GetGUID(), latestRootCounter,
+        stopPos, MOVEMENTFLAG_ROOT);
+    PlayerA->GetSession()->HandleMoveRootAck(latestAck);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), stopPos.GetPositionX());
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_ROOT);
+    PlayerA->ClearSentPackets();
+
+    // Subsequent movement is rejected
+    MovementInfo walkMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos, 0);
+    WorldPacket walkPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, walkMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(walkPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), stopPos.GetPositionX());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
