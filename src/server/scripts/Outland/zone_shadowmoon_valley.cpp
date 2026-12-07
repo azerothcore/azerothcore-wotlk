@@ -695,6 +695,14 @@ public:
 #define EVENT_AREA_RADIUS 65 //65yds
 #define EVENT_COOLDOWN 30000 //in ms. appear after event completed or failed (should be = Adds despawn time)
 
+enum BattleOfTheCrimsonWatch
+{
+    // Torloth the Magnificent
+    SAY_TORLOTH_KNEEL                   = 0,
+    SAY_TORLOTH_ANSWER                  = 1,
+    SAY_TORLOTH_ATTACK                  = 2
+};
+
 struct TorlothCinematic
 {
     uint32 creature, Timer;
@@ -797,9 +805,14 @@ public:
         ObjectGuid AggroTargetGUID;
 
         bool Timers;
+        bool IntroDone = false;
 
         void Reset() override
         {
+            // after the intro, an evade leaves him a normal mob: no intro replay, Illidan/player links stay set
+            if (IntroDone)
+                return;
+
             AnimationTimer = 4000;
             AnimationCount = 0;
             LordIllidanGUID.Clear();
@@ -831,9 +844,16 @@ public:
             {
                 case 0:
                     me->SetUInt32Value(UNIT_FIELD_BYTES_1, 8);
+                    Talk(SAY_TORLOTH_KNEEL);
+                    break;
+                case 2:
+                    Talk(SAY_TORLOTH_ANSWER);
                     break;
                 case 3:
                     me->RemoveFlag(UNIT_FIELD_BYTES_1, 8);
+                    break;
+                case 4:
+                    Talk(SAY_TORLOTH_ATTACK);
                     break;
                 case 5:
                     if (Player* AggroTarget = ObjectAccessor::GetPlayer(*me, AggroTargetGUID))
@@ -848,10 +868,8 @@ public:
                     {
                         me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                         me->ClearUnitState(UNIT_STATE_ROOT);
-
-                        float x, y, z;
-                        AggroTarget->GetPosition(x, y, z);
-                        me->GetMotionMaster()->MovePoint(0, x, y, z);
+                        IntroDone = true;
+                        AttackStart(AggroTarget);
                     }
                     break;
             }
@@ -880,6 +898,10 @@ public:
                 SpellTimer3 = SpawnCast[8].Timer1;
                 Timers = true;
             }
+
+            // still rooted and unattackable until step 6; without a victim neither melee nor the casts can fire
+            if (!IntroDone || !UpdateVictim())
+                return;
 
             if (Timers)
             {
