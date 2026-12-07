@@ -225,6 +225,7 @@ public:
     void RemoveGameObjectFlag(GameObjectFlags flags) { RemoveFlag(GAMEOBJECT_FLAGS, flags); }
     void ReplaceAllGameObjectFlags(GameObjectFlags flags) { SetUInt32Value(GAMEOBJECT_FLAGS, flags); }
 
+    [[nodiscard]] bool CanBeUsedDirectlyBy(Player* player) const;
     void Use(Unit* user);
 
     [[nodiscard]] LootState getLootState() const { return m_lootState; }
