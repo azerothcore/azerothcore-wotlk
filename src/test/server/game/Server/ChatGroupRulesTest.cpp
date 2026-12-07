@@ -310,3 +310,56 @@ TEST_F(ChatGroupRulesTest, WhisperToDndPlayerSendsChatMsgDnd)
 
     EXPECT_TRUE(foundDnd);
 }
+
+TEST_F(ChatGroupRulesTest, BattlegroundPartyChatReachesOwnSubgroupOnly)
+{
+    TestGroup bgRaid(GROUPTYPE_BGRAID, Leader, true);
+    bgRaid.AddTestMember(Leader, 0);
+    bgRaid.AddTestMember(Assistant, 0);
+    bgRaid.AddTestMember(Member, 1);
+
+    WorldPacket partyPkt = MakeClientChatPacket(CHAT_MSG_PARTY, LANG_ZOMBIE, "Subgroup 0 hello");
+    Assistant->GetSession()->HandleMessagechatOpcode(partyPkt);
+
+    auto const leaderMsgs = ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT);
+    ASSERT_EQ(leaderMsgs.size(), 1u);
+    DecodedChat const decoded = DecodeGenericChatPacket(leaderMsgs[0]);
+    EXPECT_EQ(decoded.ChatType, uint8(CHAT_MSG_PARTY));
+    EXPECT_EQ(decoded.SenderGuid, Assistant->GetGUID());
+    EXPECT_EQ(decoded.Text, "Subgroup 0 hello");
+    EXPECT_EQ(ChatPacketCapture::ForSession(Assistant->GetSession(), SMSG_MESSAGECHAT).size(), 1u);
+    EXPECT_TRUE(ChatPacketCapture::ForSession(Member->GetSession(), SMSG_MESSAGECHAT).empty());
+
+    ChatPacketCapture::Packets.clear();
+    WorldPacket leaderPartyPkt = MakeClientChatPacket(CHAT_MSG_PARTY_LEADER, LANG_ZOMBIE, "Leader subgroup call");
+    Leader->GetSession()->HandleMessagechatOpcode(leaderPartyPkt);
+
+    auto const assistMsgs = ChatPacketCapture::ForSession(Assistant->GetSession(), SMSG_MESSAGECHAT);
+    ASSERT_EQ(assistMsgs.size(), 1u);
+    EXPECT_EQ(DecodeGenericChatPacket(assistMsgs[0]).ChatType, uint8(CHAT_MSG_PARTY_LEADER));
+    EXPECT_TRUE(ChatPacketCapture::ForSession(Member->GetSession(), SMSG_MESSAGECHAT).empty());
+
+    ChatPacketCapture::Packets.clear();
+    WorldPacket forgedLeader = MakeClientChatPacket(CHAT_MSG_PARTY_LEADER, LANG_ZOMBIE, "Not leader");
+    Assistant->GetSession()->HandleMessagechatOpcode(forgedLeader);
+
+    EXPECT_TRUE(ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT).empty());
+}
+
+TEST_F(ChatGroupRulesTest, BattlegroundPartyChatPrefersOriginalGroup)
+{
+    TestGroup premade(GROUPTYPE_NORMAL, Leader, false);
+    premade.AddTestMember(Leader, 0, 0, true);
+    premade.AddTestMember(Member, 0, 0, true);
+
+    TestGroup bgRaid(GROUPTYPE_BGRAID, Leader, true);
+    bgRaid.AddTestMember(Leader, 0);
+    bgRaid.AddTestMember(Assistant, 0);
+    bgRaid.AddTestMember(Member, 1);
+
+    WorldPacket partyPkt = MakeClientChatPacket(CHAT_MSG_PARTY, LANG_ZOMBIE, "Premade only");
+    Leader->GetSession()->HandleMessagechatOpcode(partyPkt);
+
+    EXPECT_EQ(ChatPacketCapture::ForSession(Member->GetSession(), SMSG_MESSAGECHAT).size(), 1u);
+    EXPECT_TRUE(ChatPacketCapture::ForSession(Assistant->GetSession(), SMSG_MESSAGECHAT).empty());
+}

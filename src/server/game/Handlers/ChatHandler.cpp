@@ -451,12 +451,11 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         case CHAT_MSG_PARTY:
         case CHAT_MSG_PARTY_LEADER:
             {
-                // if player is in battleground, he cannot say to battleground members by /p
                 Group* group = GetPlayer()->GetOriginalGroup();
                 if (!group)
                 {
                     group = sender->GetGroup();
-                    if (!group || group->isBGGroup())
+                    if (!group)
                         return;
                 }
 
