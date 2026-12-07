@@ -1600,6 +1600,62 @@ void GameObject::SwitchDoorOrButton(bool activate, bool alternative /* = false *
         SetGoState(GO_STATE_READY);
 }
 
+bool GameObject::CanBeUsedDirectlyBy(Player* player) const
+{
+    if (!player || !GetGOInfo())
+        return false;
+
+    if (HasGameObjectFlag(GO_FLAG_IN_USE) || HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+        return false;
+
+    if (HasGameObjectFlag(GO_FLAG_INTERACT_COND))
+    {
+        bool activated = false;
+        switch (GetGoType())
+        {
+            case GAMEOBJECT_TYPE_QUESTGIVER:
+                activated = ActivateToQuest(player);
+                break;
+            case GAMEOBJECT_TYPE_CHEST:
+            case GAMEOBJECT_TYPE_GOOBER:
+                activated = ActivateToQuest(player) ||
+                            (player->IsGameMaster() && player->GetSession() && player->GetSession()->IsGMAccount());
+                break;
+            default:
+                break;
+        }
+
+        if (!activated)
+            return false;
+    }
+
+    LockEntry const* lock = nullptr;
+    if (uint32 lockId = GetGOInfo()->GetLockId())
+        lock = sLockStore.LookupEntry(lockId);
+
+    if (GetGoType() != GAMEOBJECT_TYPE_TRAP && IsHostileTo(player))
+        return false;
+
+    if (lock)
+    {
+        bool hasLockCase = false;
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (!lock->Type[i])
+                continue;
+
+            hasLockCase = true;
+            if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] && player->HasItemCount(lock->Index[i], 1))
+                return true;
+        }
+
+        if (hasLockCase)
+            return false;
+    }
+
+    return true;
+}
+
 void GameObject::Use(Unit* user)
 {
     // Xinef: we cannot use go with not selectable flags

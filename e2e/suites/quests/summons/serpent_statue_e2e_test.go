@@ -16,6 +16,7 @@ import (
 const (
 	serpentStatue     uint32 = 177673 // GO, type BUTTON, Ranazjar Isle
 	serpentStatueGUID        = 12609  // its single gameobject.guid spawn
+	gemOfTheSerpent   uint32 = 15766  // key item required by lock 1299
 	nagaBeam          uint32 = 177705 // GO summoned by the statue, cosmetic
 	lordKragaru       uint32 = 12369  // drops Book of the Ancients (15803)
 
@@ -57,6 +58,7 @@ func TestQuest6027_SerpentStatueSummonsKragaru(t *testing.T) {
 	})
 
 	bot := e2eharness.NewSolo(t, e2eharness.ScenarioOpts{Prefix: "Serp"})
+	bot.AddItem(t, gemOfTheSerpent, 1)
 	e2eharness.TeleportGo(t, bot.World, statueX, statueY+6, statueZ, kalimdor)
 
 	statue := bot.WaitGameObject(t, serpentStatue, 15*time.Second)
