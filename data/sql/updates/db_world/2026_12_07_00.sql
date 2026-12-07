@@ -1,3 +1,4 @@
+-- DB update 2026_12_06_02 -> 2026_12_07_00
 -- On-cast healing trinkets: also proc from casting a HoT
 UPDATE `spell_proc` SET `SpellTypeMask` = 7 WHERE `SpellId` IN (49622, 60490, 60519, 64738, 65002);
 UPDATE `spell_proc` SET `SpellTypeMask` = 6 WHERE `SpellId` = 60510;
