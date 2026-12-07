@@ -285,8 +285,9 @@ func TestAC_28700_RuneStrikeProcsNecrosisAndBloodCakedBlade(t *testing.T) {
 	dk.Teleport(t, x+5, y, z, mapID)
 	dk.WaitUnitGUID(t, mob, 15*time.Second)
 	dk.FlushWorld(t)
-	dk.Engage(t, mob, 15*time.Second)
-	_ = dk.World.AttackStop()
+	// The dummy may already have aggroed the player out of GM mode. Engage would start with .combatstop, which
+	// drops the player from its threat list and sends it evading, so threat is added with .damage instead.
+	dk.Damage(t, mob, 1)
 	dk.WaitUnitTarget(t, mob, dk.GUID, 15*time.Second)
 
 	strikes, bloodCaked := 0, false
