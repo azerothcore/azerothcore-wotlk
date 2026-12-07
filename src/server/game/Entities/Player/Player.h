@@ -1884,6 +1884,7 @@ public:
     std::unique_ptr<DuelInfo> duel;
     void UpdateDuelFlag(time_t currTime);
     void CheckDuelDistance(time_t currTime);
+    void EndDuelCombat();
     void DuelComplete(DuelCompleteType type);
     void SendDuelCountdown(uint32 counter);
 
