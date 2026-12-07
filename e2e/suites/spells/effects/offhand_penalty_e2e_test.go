@@ -148,7 +148,7 @@ func frostStrikeRatio(t *testing.T, dk *e2eharness.ScenarioBot, dummy uint64, lo
 // Oracle: SMSG_SPELLNONMELEEDAMAGELOG, damage + absorb + resist per hit. Both hands share the weapon, attack
 // power and Frost modifiers, and the off-hand spell's flat bonus is half the main hand's, so the off-hand
 // average is 0.5 of the main-hand one, and 0.625 with Nerves of Cold Steel. Without the penalty the off-hand
-// keeps the full weapon part and lands above 80% of the main hand.
+// keeps the full weapon part and lands around 77% of the main hand.
 // Expected: passes on a fixed core; an unfixed one fails with AC#22565 CONFIRMED BUG.
 //
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/22565
