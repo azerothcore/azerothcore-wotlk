@@ -132,9 +132,12 @@ public:
     bool GossipHello(Player* /*player*/, bool reportUse) override
     {
         if (reportUse)
+        {
             ++ReportUseCount;
+            return true;
+        }
 
-        return true;
+        return ConsumeDirectUse;
     }
 
     bool GossipSelect(Player* /*player*/, uint32 /*sender*/, uint32 /*action*/) override
@@ -143,6 +146,7 @@ public:
         return true;
     }
 
+    bool ConsumeDirectUse = true;
     uint32 ReportUseCount = 0;
     uint32 GossipSelectCount = 0;
 };
@@ -205,6 +209,7 @@ public:
         SetGoState(GO_STATE_READY);
         SetUInt32Value(GAMEOBJECT_FACTION, faction);
         SetSpawnedByDefault(true);
+        m_lootState = GO_READY;
         m_respawnTime = 0;
         m_respawnDelayTime = 0;
         LastUsedScriptID = GetScriptId();
@@ -324,7 +329,7 @@ protected:
         return player;
     }
 
-    ValidationTestGameObject* SpawnObject(GameobjectTypes type, uint32 lockId = 0, uint32 faction = 0, uint32 flags = 0)
+    ValidationTestGameObject* SpawnObject(GameobjectTypes type, uint32 lockId = 0, uint32 faction = 0, uint32 flags = 0, uint32 autoCloseTime = 0)
     {
         uint32 entry = 900700 + uint32(_ownedTemplateEntries.size());
         auto* goTemplates = const_cast<GameObjectTemplateContainer*>(sObjectMgr->GetGameObjectTemplates());
@@ -339,9 +344,11 @@ protected:
         {
             case GAMEOBJECT_TYPE_DOOR:
                 tmpl.door.lockId = lockId;
+                tmpl.door.autoCloseTime = autoCloseTime;
                 break;
             case GAMEOBJECT_TYPE_BUTTON:
                 tmpl.button.lockId = lockId;
+                tmpl.button.autoCloseTime = autoCloseTime;
                 break;
             case GAMEOBJECT_TYPE_QUESTGIVER:
                 tmpl.questgiver.lockId = lockId;
@@ -354,6 +361,7 @@ protected:
                 break;
             case GAMEOBJECT_TYPE_GOOBER:
                 tmpl.goober.lockId = lockId;
+                tmpl.goober.autoCloseTime = autoCloseTime;
                 break;
             case GAMEOBJECT_TYPE_FLAGSTAND:
                 tmpl.flagstand.lockId = lockId;
@@ -658,16 +666,45 @@ TEST_F(GameObjectUseValidationTest, ReportUseRefusesUnlockedOrNonHostileTrapAndA
     EXPECT_EQ(SendReportUse(User, hostileLockedTrap), 1u);
 }
 
-TEST_F(GameObjectUseValidationTest, ReportUseRefusesHostileInUseAndUnactivatedInteractCond)
+TEST_F(GameObjectUseValidationTest, ReportUseRefusesHostileNotSelectableAndUnactivatedInteractCond)
 {
     ValidationTestGameObject* hostileDoor = SpawnObject(GAMEOBJECT_TYPE_DOOR, 0, TEST_FACTION_HOSTILE_TO_ALL);
     EXPECT_EQ(SendReportUse(User, hostileDoor), 0u);
 
-    ValidationTestGameObject* inUseButton = SpawnObject(GAMEOBJECT_TYPE_BUTTON, 0, 0, GO_FLAG_IN_USE);
-    EXPECT_EQ(SendReportUse(User, inUseButton), 0u);
+    ValidationTestGameObject* notSelectableButton = SpawnObject(GAMEOBJECT_TYPE_BUTTON, 0, 0, GO_FLAG_NOT_SELECTABLE);
+    EXPECT_EQ(SendReportUse(User, notSelectableButton), 0u);
 
     ValidationTestGameObject* interactCondGoober = SpawnObject(GAMEOBJECT_TYPE_GOOBER, 0, 0, GO_FLAG_INTERACT_COND);
     EXPECT_EQ(SendReportUse(User, interactCondGoober), 0u);
+}
+
+TEST_F(GameObjectUseValidationTest, ReportUseAllowedAfterDirectUseSetsInUse)
+{
+    ValidationTestGameObject* goober = SpawnObject(GAMEOBJECT_TYPE_GOOBER, 0, 0, 0, 8000);
+    auto* gooberAI = dynamic_cast<ValidationGameObjectAI*>(goober->AI());
+    ASSERT_NE(gooberAI, nullptr);
+    gooberAI->ConsumeDirectUse = false;
+
+    WorldPacket useGoober(CMSG_GAMEOBJ_USE, 8);
+    useGoober << goober->GetGUID();
+    User->GetSession()->HandleGameObjectUseOpcode(useGoober);
+
+    EXPECT_TRUE(goober->HasGameObjectFlag(GO_FLAG_IN_USE));
+    EXPECT_EQ(SendDirectUse(User, goober), 0u);
+    EXPECT_EQ(SendReportUse(User, goober), 1u);
+
+    ValidationTestGameObject* button = SpawnObject(GAMEOBJECT_TYPE_BUTTON, 0, 0, 0, 3000);
+    auto* buttonAI = dynamic_cast<ValidationGameObjectAI*>(button->AI());
+    ASSERT_NE(buttonAI, nullptr);
+    buttonAI->ConsumeDirectUse = false;
+
+    WorldPacket useButton(CMSG_GAMEOBJ_USE, 8);
+    useButton << button->GetGUID();
+    User->GetSession()->HandleGameObjectUseOpcode(useButton);
+
+    EXPECT_TRUE(button->HasGameObjectFlag(GO_FLAG_IN_USE));
+    EXPECT_EQ(SendDirectUse(User, button), 0u);
+    EXPECT_EQ(SendReportUse(User, button), 1u);
 }
 
 TEST_F(GameObjectUseValidationTest, ReportUseAllowsPlainLockWithoutLockedFlag)

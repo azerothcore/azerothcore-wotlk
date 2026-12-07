@@ -131,7 +131,7 @@ namespace
         if (!go || !player || !go->GetGOInfo())
             return false;
 
-        if (go->HasGameObjectFlag(GO_FLAG_IN_USE) || go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+        if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
             return false;
 
         if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules && !go->IsLootAllowedFor(player))
@@ -1751,6 +1751,9 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
     if (!CanInteractWithGameObject(this, player, lock))
         return false;
 
+    if (HasGameObjectFlag(GO_FLAG_IN_USE))
+        return false;
+
     if (lock)
     {
         bool hasLockCase = false;
@@ -1771,6 +1774,8 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
     return true;
 }
 
+// CMSG_GAMEOBJ_USE arrives just before CMSG_GAMEOBJ_REPORT_USE in the same click and can set GO_FLAG_IN_USE
+// (doors, buttons, auto-close goobers), so GO_FLAG_IN_USE is checked only on direct use.
 bool GameObject::CanBeReportedUsedBy(Player* player) const
 {
     LockEntry const* lock = nullptr;
