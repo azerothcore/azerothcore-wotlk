@@ -732,8 +732,11 @@ void WorldSession::HandleUnacceptTradeOpcode(WorldPacket& /*recvPacket*/)
 void WorldSession::HandleBeginTradeOpcode(WorldPacket& /*recvPacket*/)
 {
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade)
+    if (!my_trade || my_trade->IsInitiator() || my_trade->IsWindowOpen())
         return;
+
+    my_trade->SetWindowOpen();
+    my_trade->GetTraderData()->SetWindowOpen();
 
     TradeStatusInfo info;
     info.Status = TRADE_STATUS_OPEN_WINDOW;
@@ -879,12 +882,19 @@ void WorldSession::HandleInitiateTradeOpcode(WorldPacket& recvPacket)
         return;
     }
 
+    if (pOther->GetSocial() && pOther->GetSocial()->HasIgnore(_player->GetGUID()))
+    {
+        info.Status = TRADE_STATUS_IGNORE_YOU;
+        SendTradeStatus(info);
+        return;
+    }
+
     if (!sScriptMgr->OnPlayerCanInitTrade(_player, pOther))
         return;
 
     // OK start trade
-    _player->m_trade = new TradeData(_player, pOther);
-    pOther->m_trade = new TradeData(pOther, _player);
+    _player->m_trade = new TradeData(_player, pOther, true);
+    pOther->m_trade = new TradeData(pOther, _player, false);
 
     // WorldPacket data(SMSG_TRADE_STATUS, 12);
     // data << uint32(TRADE_STATUS_BEGIN_TRADE);

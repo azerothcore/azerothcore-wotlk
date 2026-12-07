@@ -432,3 +432,44 @@ TEST_F(TradeAcceptChecksTest, OfferVanishResetsAcceptanceAndClearsSlot)
     EXPECT_EQ(refreshedForB->Slot0Entry, 0u);
     EXPECT_EQ(refreshedForB->Slot0Count, 0u);
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, InitiateTradeRefusedWhenTargetIgnoresInitiator)
+{
+    SocialB->SetSocialEntryForTest(PlayerA->GetGUID(), SOCIAL_FLAG_IGNORED, "");
+
+    SendInitiateTrade(PlayerA, PlayerB);
+
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_IGNORE_YOU));
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_BEGIN_TRADE), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, BeginTradeIgnoredFromInitiatorAndWhenWindowAlreadyOpen)
+{
+    SendInitiateTrade(PlayerA, PlayerB);
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BEGIN_TRADE));
+
+    // Initiator A sending CMSG_BEGIN_TRADE must not open the window.
+    TradePacketCapture::Clear();
+    SendBeginTrade(PlayerA);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+
+    // Target B sending CMSG_BEGIN_TRADE opens the window once for both sides.
+    TradePacketCapture::Clear();
+    SendBeginTrade(PlayerB);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_OPEN_WINDOW), 1u);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_OPEN_WINDOW), 1u);
+
+    // A second CMSG_BEGIN_TRADE from either side once open must be ignored.
+    TradePacketCapture::Clear();
+    SendBeginTrade(PlayerB);
+    SendBeginTrade(PlayerA);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+}

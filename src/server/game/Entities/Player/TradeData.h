@@ -35,9 +35,10 @@ enum TradeSlots
 class AC_GAME_API TradeData
 {
 public:                                                 // constructors
-    TradeData(Player* player, Player* trader) :
+    TradeData(Player* player, Player* trader, bool isInitiator = false) :
         _player(player), _trader(trader), _accepted(false), m_acceptProccess(false),
-        _money(0), m_spell(0), _clientStateIndex(1), _serverStateIndex(1) { }
+        _isInitiator(isInitiator), _windowOpen(false), _money(0), m_spell(0),
+        _clientStateIndex(1), _serverStateIndex(1) { }
 
     [[nodiscard]] Player* GetTrader() const { return _trader; }
     [[nodiscard]] TradeData* GetTraderData() const;
@@ -61,6 +62,11 @@ public:                                                 // constructors
 
     [[nodiscard]] bool IsInAcceptProcess() const { return m_acceptProccess; }
     void SetInAcceptProcess(bool state) { m_acceptProccess = state; }
+
+    [[nodiscard]] bool IsInitiator() const { return _isInitiator; }
+
+    [[nodiscard]] bool IsWindowOpen() const { return _windowOpen; }
+    void SetWindowOpen() { _windowOpen = true; }
 
     // Mirrors the client's update sequence: 1 when the window opens, +1 for every change the player sends.
     [[nodiscard]] uint32 GetClientStateIndex() const { return _clientStateIndex; }
@@ -89,6 +95,8 @@ private:                                                // fields
 
     bool       _accepted;                              // m_player press accept for trade list
     bool       m_acceptProccess;                        // one from player/trader press accept and this processed
+    bool       _isInitiator;                           // true for the side that sent CMSG_INITIATE_TRADE
+    bool       _windowOpen;                            // true once TRADE_STATUS_OPEN_WINDOW has been sent
 
     uint32     _money;                                 // m_player place money to trade
 
