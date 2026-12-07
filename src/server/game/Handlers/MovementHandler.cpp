@@ -22,6 +22,7 @@
 #include "CellImpl.h"
 #include "Chat.h"
 #include "Corpse.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "InstanceSaveMgr.h"
 #include "Log.h"
@@ -41,6 +42,34 @@
 #include "WorldSession.h"
 
 #define MOVEMENT_PACKET_TIME_DELAY 0
+
+namespace
+{
+    constexpr float TRANSPORT_BOARD_DEFAULT_RADIUS = 100.0f;
+    constexpr float TRANSPORT_BOARD_TOLERANCE = 50.0f;
+
+    bool IsWithinTransportBoardingRange(Position const& moverPos, Transport const* transport)
+    {
+        float radius = TRANSPORT_BOARD_DEFAULT_RADIUS;
+        if (GameObjectTemplate const* goInfo = transport->GetGOInfo())
+        {
+            if (GameObjectDisplayInfoEntry const* displayInfo =
+                sGameObjectDisplayInfoStore.LookupEntry(goInfo->displayId))
+            {
+                if (displayInfo->minX != displayInfo->maxX || displayInfo->minY != displayInfo->maxY ||
+                    displayInfo->minZ != displayInfo->maxZ)
+                {
+                    float const rx = std::max(std::fabs(displayInfo->minX), std::fabs(displayInfo->maxX));
+                    float const ry = std::max(std::fabs(displayInfo->minY), std::fabs(displayInfo->maxY));
+                    float const rz = std::max(std::fabs(displayInfo->minZ), std::fabs(displayInfo->maxZ));
+                    radius = std::sqrt(rx * rx + ry * ry + rz * rz) * transport->GetObjectScale();
+                }
+            }
+        }
+
+        return transport->GetExactDist(&moverPos) <= radius + TRANSPORT_BOARD_TOLERANCE;
+    }
+}
 
 void WorldSession::HandleMoveWorldportAckOpcode(WorldPacket& /*recvData*/)
 {
@@ -440,18 +469,22 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
 {
     SynchronizeMovement(movementInfo);
 
-    mover->UpdatePosition(movementInfo.pos);
-    mover->m_movementInfo = movementInfo;
+    Position const oldPos = mover->GetPosition();
 
-    if (mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
+    mover->UpdatePosition(movementInfo.pos);
+
+    if (movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
     {
         // if we boarded a transport, add us to it (generalized for both players and creatures)
         if (!mover->GetTransport())
         {
             if (Transport* transport = mover->GetMap()->GetTransport(movementInfo.transport.guid))
             {
-                mover->SetTransport(transport);
-                transport->AddPassenger(mover);
+                if (IsWithinTransportBoardingRange(oldPos, transport))
+                {
+                    mover->SetTransport(transport);
+                    transport->AddPassenger(mover);
+                }
             }
         }
         else if (mover->GetTransport()->GetGUID() != movementInfo.transport.guid)
@@ -461,9 +494,12 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
             mover->GetTransport()->RemovePassenger(mover);
             if (Transport* transport = mover->GetMap()->GetTransport(movementInfo.transport.guid))
             {
-                foundNewTransport = true;
-                mover->SetTransport(transport);
-                transport->AddPassenger(mover);
+                if (IsWithinTransportBoardingRange(oldPos, transport))
+                {
+                    foundNewTransport = true;
+                    mover->SetTransport(transport);
+                    transport->AddPassenger(mover);
+                }
             }
 
             if (!foundNewTransport)
@@ -475,9 +511,8 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
 
         if (!mover->GetTransport() && !mover->GetVehicle())
         {
-            GameObject* go = mover->GetMap()->GetGameObject(movementInfo.transport.guid);
-            if (!go || go->GetGoType() != GAMEOBJECT_TYPE_TRANSPORT)
-                movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+            movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+            movementInfo.transport.Reset();
         }
     }
     else
@@ -493,6 +528,8 @@ void WorldSession::HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover
             movementInfo.transport.Reset();
         }
     }
+
+    mover->m_movementInfo = movementInfo;
 
     // Some vehicles allow the passenger to turn by himself
     if (Vehicle* vehicle = mover->GetVehicle())
