@@ -1139,8 +1139,11 @@ void Player::setDeathState(DeathState s, bool /*despawn = false*/)
         SetUInt32Value(PLAYER_SELF_RES_SPELL, ressSpellId);
 
     if (IsAlive() && !cur)
+    {
         //clear aura case after resurrection by another way (spells will be applied before next death)
         SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
+        _corpseReclaimAllowedTime = TimePoint::min();
+    }
 }
 
 void Player::SetRestState(uint32 triggerId)
@@ -4409,6 +4412,7 @@ void Player::DeleteOldRecoveryItems(uint32 keepDays)
 void Player::BuildPlayerRepop()
 {
     RemoveGhoul();
+    SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
 
     WorldPacket data(SMSG_PRE_RESURRECT, GetPackGUID().size());
     data << GetPackGUID();
@@ -12998,8 +13002,17 @@ int32 Player::CalculateCorpseReclaimDelay(bool load)
     return delay * IN_MILLISECONDS;
 }
 
+bool Player::HasCorpseReclaimDelay() const
+{
+    return GameTime::Now() < _corpseReclaimAllowedTime;
+}
+
 void Player::SendCorpseReclaimDelay(uint32 delay)
 {
+    // The client truncates remaining delay to whole seconds when enabling Accept.
+    uint32 const enforcedDelay = delay > IN_MILLISECONDS ? delay - IN_MILLISECONDS : 0;
+    _corpseReclaimAllowedTime = GameTime::Now() + Milliseconds(enforcedDelay);
+
     WorldPacket data(SMSG_CORPSE_RECLAIM_DELAY, 4);
     data << uint32(delay);
     SendDirectMessage(&data);

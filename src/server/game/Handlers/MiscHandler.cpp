@@ -684,6 +684,12 @@ void WorldSession::HandleResurrectResponseOpcode(WorldPacket& recv_data)
     if (!GetPlayer()->isResurrectRequestedBy(guid))
         return;
 
+    if (GetPlayer()->HasResurrectRequestTimer() && !GetPlayer()->InArena() && GetPlayer()->HasCorpseReclaimDelay())
+    {
+        GetPlayer()->clearResurrectRequestData();
+        return;
+    }
+
     GetPlayer()->ResurectUsingRequestData();
 }
 
@@ -1651,19 +1657,21 @@ void WorldSession::HandleAreaSpiritHealerQueueOpcode(WorldPacket& recv_data)
 {
     LOG_DEBUG("network", "WORLD: CMSG_AREA_SPIRIT_HEALER_QUEUE");
 
-    Battleground* bg = _player->GetBattleground();
-
     ObjectGuid guid;
     recv_data >> guid;
+
+    if (!_player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return;
 
     Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
     if (!unit)
         return;
 
-    if (!unit->IsSpiritService())                            // it's not spirit service
+    if (!unit->IsSpiritGuide() || !unit->IsFriendlyTo(_player) ||
+        !unit->IsWithinDistInMap(_player, AREA_SPIRIT_HEALER_RANGE))
         return;
 
-    if (bg)
+    if (Battleground* bg = _player->GetBattleground())
         bg->AddPlayerToResurrectQueue(guid, _player->GetGUID());
 
     if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(_player->GetZoneId()))
