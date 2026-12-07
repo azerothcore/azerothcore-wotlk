@@ -336,7 +336,7 @@ public:
 
     void StartLeaderOfflineTimer();
     void StopLeaderOfflineTimer();
-    void SelectNewPartyOrRaidLeader();
+    bool SelectNewPartyOrRaidLeader();
 
     // FG: evil hacks
     void BroadcastGroupUpdate(void);
