@@ -747,8 +747,8 @@ TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsOffSegmentPoint)
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
     EXPECT_TRUE(Caster->Broadcasts().empty());
 
-    // Far above the segment (200 yd up).
-    WorldPacket highZ = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 1, 20.0f, 0.0f, 200.0f);
+    // Far above the parabolic arc directly above the launch point (inside 3D sphere, off the arc).
+    WorldPacket highZ = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 1, 0.0f, 0.0f, 35.0f);
     Caster->GetSession()->HandleUpdateProjectilePosition(highZ);
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionZ(), 0.0f);
     EXPECT_TRUE(Caster->Broadcasts().empty());
@@ -838,16 +838,16 @@ TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsInvalidCoordsOrNonPosi
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
 }
 
-// CMSG_UPDATE_MISSILE_TRAJECTORY rejects post-launch updates and out-of-range source or target positions.
+// CMSG_UPDATE_MISSILE_TRAJECTORY rejects invalid states, repeated updates, and out-of-range positions.
 // cppcheck-suppress syntaxError
-TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsDelayedStateAndOutOfRangeCoords)
+TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsInvalidStateRepeatAndOutOfRangeCoords)
 {
-    Spell* delayedSpell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_DELAYED);
-    WorldPacket delayedPkt = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.6f, 28.0f,
+    Spell* finishedSpell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_FINISHED);
+    WorldPacket finishedPkt = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.6f, 28.0f,
         Position(1.0f, 2.0f, 3.0f), Position(35.0f, 4.0f, 0.0f));
-    Caster->GetSession()->HandleUpdateMissileTrajectory(delayedPkt);
-    EXPECT_EQ(delayedPkt.rpos(), delayedPkt.size());
-    EXPECT_FLOAT_EQ(delayedSpell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
+    Caster->GetSession()->HandleUpdateMissileTrajectory(finishedPkt);
+    EXPECT_EQ(finishedPkt.rpos(), finishedPkt.size());
+    EXPECT_FLOAT_EQ(finishedSpell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
 
     Spell* prepSpell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_PREPARING);
     WorldPacket farSrc = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.6f, 28.0f,
@@ -859,6 +859,19 @@ TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsDelayedStateAndOutOfRa
         Position(1.0f, 0.0f, 0.0f), Position(500.0f, 0.0f, 0.0f));
     Caster->GetSession()->HandleUpdateMissileTrajectory(farDst);
     EXPECT_FLOAT_EQ(prepSpell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
+
+    // A delayed trajectory spell accepts one final update, then rejects any second update.
+    Spell* delayedSpell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_DELAYED);
+    WorldPacket firstDelayed = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.6f, 28.0f,
+        Position(1.0f, 2.0f, 3.0f), Position(35.0f, 4.0f, 0.0f));
+    Caster->GetSession()->HandleUpdateMissileTrajectory(firstDelayed);
+    EXPECT_FLOAT_EQ(delayedSpell->m_targets.GetDstPos()->GetPositionX(), 35.0f);
+
+    WorldPacket secondDelayed = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.5f, 25.0f,
+        Position(1.0f, 2.0f, 3.0f), Position(60.0f, 0.0f, 0.0f));
+    Caster->GetSession()->HandleUpdateMissileTrajectory(secondDelayed);
+    EXPECT_EQ(secondDelayed.rpos(), secondDelayed.size());
+    EXPECT_FLOAT_EQ(delayedSpell->m_targets.GetDstPos()->GetPositionX(), 35.0f);
 }
 
 // CMSG_UPDATE_MISSILE_TRAJECTORY accepts valid updates for the caster's own trajectory spell.

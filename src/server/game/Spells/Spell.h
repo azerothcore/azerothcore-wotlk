@@ -497,6 +497,8 @@ public:
     void setState(uint32 state) { m_spellState = state; }
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
     void MarkProjectilePositionUpdated() { _projectilePositionUpdated = true; }
+    bool HasUpdatedMissileTrajectory() const { return _missileTrajectoryUpdated; }
+    void MarkMissileTrajectoryUpdated() { _missileTrajectoryUpdated = true; }
 
     void DoCreateItem(uint8 effIndex, uint32 itemId);
     void WriteSpellGoTargets(WorldPacket* data);
@@ -809,6 +811,7 @@ public:
     TriggerCastFlags _triggeredCastFlags;
     bool _fromPreDeathAura{false};
     bool _projectilePositionUpdated{false};
+    bool _missileTrajectoryUpdated{false};
 
     // if need this can be replaced by Aura copy
     // we can't store original aura link to prevent access to deleted auras

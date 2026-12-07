@@ -37,6 +37,7 @@
 namespace
 {
 constexpr float MAX_PROJECTILE_OFFSET = 5.0f;
+constexpr float MAX_PROJECTILE_Z_OFFSET = 10.0f;
 
 bool HasTrajectoryTarget(SpellInfo const* spellInfo)
 {
@@ -60,17 +61,18 @@ bool CanCancelAura(SpellInfo const* spellInfo)
         !spellInfo->IsPassive();
 }
 
-bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float x, float y, float z)
+bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float elevation, float x, float y, float z)
 {
     float const dx = dstPos.GetPositionX() - srcPos.GetPositionX();
     float const dy = dstPos.GetPositionY() - srcPos.GetPositionY();
     float const segLenSq = dx * dx + dy * dy;
 
+    float t = 0.0f;
     float projX = srcPos.GetPositionX();
     float projY = srcPos.GetPositionY();
     if (segLenSq > 0.0f)
     {
-        float const t = std::clamp(((x - srcPos.GetPositionX()) * dx + (y - srcPos.GetPositionY()) * dy) / segLenSq, 0.0f, 1.0f);
+        t = std::clamp(((x - srcPos.GetPositionX()) * dx + (y - srcPos.GetPositionY()) * dy) / segLenSq, 0.0f, 1.0f);
         projX += t * dx;
         projY += t * dy;
     }
@@ -79,7 +81,25 @@ bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float x
     if (distFromSeg2dSq > MAX_PROJECTILE_OFFSET * MAX_PROJECTILE_OFFSET)
         return false;
 
-    return srcPos.GetExactDist(x, y, z) <= srcPos.GetExactDist(&dstPos) + MAX_PROJECTILE_OFFSET;
+    if (srcPos.GetExactDist(x, y, z) > srcPos.GetExactDist(&dstPos) + MAX_PROJECTILE_OFFSET)
+        return false;
+
+    float expectedZ = srcPos.GetPositionZ();
+    if (segLenSq > 0.0f)
+    {
+        float const dist2d = std::sqrt(segLenSq);
+        float const distAlong = t * dist2d;
+        float const dz = dstPos.GetPositionZ() - srcPos.GetPositionZ();
+        float const tanElev = std::tan(elevation);
+        float const b = std::isfinite(tanElev) ? std::clamp(tanElev, -100000.0f, 100000.0f) : 0.0f;
+        float const a = (dz - dist2d * b) / segLenSq;
+        if (a <= 0.0f)
+            expectedZ += distAlong * (a * distAlong + b);
+        else
+            expectedZ += t * dz;
+    }
+
+    return std::fabs(z - expectedZ) <= MAX_PROJECTILE_Z_OFFSET;
 }
 }
 
@@ -965,7 +985,7 @@ void WorldSession::HandleUpdateProjectilePosition(WorldPacket& recvPacket)
 
     Position const& srcPos = spell->m_targets.HasSrc() ? *spell->m_targets.GetSrcPos() : caster->GetPosition();
     Position const& dstPos = *spell->m_targets.GetDstPos();
-    if (!IsPointOnTrajectory(srcPos, dstPos, x, y, z))
+    if (!IsPointOnTrajectory(srcPos, dstPos, spell->m_targets.GetElevation(), x, y, z))
         return;
 
     spell->MarkProjectilePositionUpdated();
