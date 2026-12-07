@@ -852,7 +852,8 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         {
             group->SendUpdate();
             group->ResetMaxEnchantingLevel();
-            if (group->GetLeaderGUID() == _player->GetGUID())
+            // In cluster mode the group service owns leadership; this node's copy must not change it
+            if (!sToCloud9Sidecar->ClusterModeEnabled() && group->GetLeaderGUID() == _player->GetGUID())
                 group->StartLeaderOfflineTimer();
 
             if (_player->GetMap()->IsDungeon() || _player->GetMap()->IsRaidOrHeroicDungeon())
