@@ -354,3 +354,20 @@ TEST_F(GameObjectDirectUseTest, InteractCondDoorRefusedEvenForGM)
     TestGameObject* door = SpawnObject(GAMEOBJECT_TYPE_DOOR, 0, 0, GO_FLAG_INTERACT_COND);
     EXPECT_EQ(SendDirectUse(gm, door), 0u);
 }
+
+TEST_F(GameObjectDirectUseTest, FishingHoleDirectUseIsRefused)
+{
+    TestGameObject* pool = SpawnObject(GAMEOBJECT_TYPE_FISHINGHOLE);
+    EXPECT_EQ(SendDirectUse(User, pool), 0u);
+}
+
+TEST_F(GameObjectDirectUseTest, FishingHoleInternalUseStillWorks)
+{
+    TestGameObject* pool = SpawnObject(GAMEOBJECT_TYPE_FISHINGHOLE);
+    DirectUseCaptureScript::Arm(pool);
+    pool->Use(User);
+    uint32 count = DirectUseCaptureScript::UseCount;
+    DirectUseCaptureScript::Disarm();
+
+    EXPECT_EQ(count, 1u);
+}

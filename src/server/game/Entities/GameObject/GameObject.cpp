@@ -1629,6 +1629,9 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
             return false;
     }
 
+    if (GetGoType() == GAMEOBJECT_TYPE_FISHINGHOLE)
+        return false;
+
     LockEntry const* lock = nullptr;
     if (uint32 lockId = GetGOInfo()->GetLockId())
         lock = sLockStore.LookupEntry(lockId);
