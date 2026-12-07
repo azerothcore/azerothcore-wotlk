@@ -220,13 +220,12 @@ class spell_hun_generic_scaling : public AuraScript
             if (AuraEffect* wildHuntEff = GetUnitOwner()->GetDummyAuraEffect(SPELLFAMILY_PET, 3748, EFFECT_1))
                 AddPct(modifier, wildHuntEff->GetAmount());
 
-            float ownerAP = owner->GetTotalAttackPowerValue(RANGED_ATTACK);
+            amount = CalculatePct(std::max<int32>(0, owner->GetTotalAttackPowerValue(RANGED_ATTACK)), modifier);
 
             // Xinef: Hunter vs. Wild
             if (AuraEffect* HvWEff = owner->GetAuraEffect(SPELL_AURA_MOD_ATTACK_POWER_OF_STAT_PERCENT, SPELLFAMILY_HUNTER, 3647, EFFECT_0))
-                ownerAP += CalculatePct(owner->GetStat(STAT_STAMINA), HvWEff->GetAmount());
+                amount += int32(CalculatePct(owner->GetStat(STAT_STAMINA), HvWEff->GetAmount()));
 
-            amount = CalculatePct(std::max<int32>(0, ownerAP), modifier);
             if (owner->HasAura(SPELL_HUNTER_PET_LEGGINGS_OF_BEAST_MASTERY))
             {
                 amount += 70;
