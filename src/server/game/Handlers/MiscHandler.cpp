@@ -53,6 +53,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <cmath>
 #include <zlib.h>
 
 void WorldSession::HandleRepopRequestOpcode(WorldPacket& recv_data)
@@ -1732,9 +1733,23 @@ void WorldSession::HandleUpdateMissileTrajectory(WorldPacket& recvPacket)
     recvPacket >> targetX >> targetY >> targetZ;
     recvPacket >> moveStop;
 
+    if (!std::isfinite(elevation) || !std::isfinite(speed) || speed <= 0.0f ||
+        !Acore::IsValidMapCoord(curX, curY, curZ) || !Acore::IsValidMapCoord(targetX, targetY, targetZ))
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
     Unit* caster = ObjectAccessor::GetUnit(*_player, guid);
-    Spell* spell = caster ? caster->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
-    if (!spell || spell->m_spellInfo->Id != spellId || !spell->m_targets.HasDst() || !spell->m_targets.HasSrc())
+    if (!caster || (caster != _player->m_mover && caster->GetCharmerOrOwnerOrOwnGUID() != _player->GetGUID()))
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    Spell* spell = caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (!spell || spell->m_spellInfo->Id != spellId || !spell->m_targets.HasDst() || !spell->m_targets.HasSrc() ||
+        !spell->m_targets.HasTraj())
     {
         recvPacket.rfinish();
         return;

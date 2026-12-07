@@ -31,10 +31,13 @@
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <cmath>
 
 namespace
 {
+constexpr float MAX_PROJECTILE_OFFSET = 5.0f;
+
 bool HasTrajectoryTarget(SpellInfo const* spellInfo)
 {
     if (!spellInfo)
@@ -48,6 +51,28 @@ bool HasTrajectoryTarget(SpellInfo const* spellInfo)
     }
 
     return false;
+}
+
+bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float x, float y, float z)
+{
+    float const dx = dstPos.GetPositionX() - srcPos.GetPositionX();
+    float const dy = dstPos.GetPositionY() - srcPos.GetPositionY();
+    float const segLenSq = dx * dx + dy * dy;
+
+    float projX = srcPos.GetPositionX();
+    float projY = srcPos.GetPositionY();
+    if (segLenSq > 0.0f)
+    {
+        float const t = std::clamp(((x - srcPos.GetPositionX()) * dx + (y - srcPos.GetPositionY()) * dy) / segLenSq, 0.0f, 1.0f);
+        projX += t * dx;
+        projY += t * dy;
+    }
+
+    float const distFromSeg2dSq = (x - projX) * (x - projX) + (y - projY) * (y - projY);
+    if (distFromSeg2dSq > MAX_PROJECTILE_OFFSET * MAX_PROJECTILE_OFFSET)
+        return false;
+
+    return srcPos.GetExactDist(x, y, z) <= srcPos.GetExactDist(&dstPos) + MAX_PROJECTILE_OFFSET;
 }
 }
 
@@ -905,15 +930,23 @@ void WorldSession::HandleUpdateProjectilePosition(WorldPacket& recvPacket)
     recvPacket >> y;
     recvPacket >> z;
 
+    if (!Acore::IsValidMapCoord(x, y, z))
+        return;
+
     Unit* caster = ObjectAccessor::GetUnit(*_player, casterGuid);
-    if (!caster)
+    if (!caster || (caster != _player->m_mover && caster->GetCharmerOrOwnerOrOwnGUID() != _player->GetGUID()))
         return;
 
     Spell* spell = caster->FindCurrentSpellBySpellId(spellId);
-    if (!spell || !spell->m_targets.HasDst())
+    if (!spell || !spell->m_targets.HasDst() || !spell->m_targets.HasTraj())
         return;
 
-    Position pos = *spell->m_targets.GetDstPos();
+    Position const& srcPos = spell->m_targets.HasSrc() ? *spell->m_targets.GetSrcPos() : caster->GetPosition();
+    Position const& dstPos = *spell->m_targets.GetDstPos();
+    if (!IsPointOnTrajectory(srcPos, dstPos, x, y, z))
+        return;
+
+    Position pos = dstPos;
     pos.Relocate(x, y, z);
     spell->m_targets.ModDst(pos);
 
