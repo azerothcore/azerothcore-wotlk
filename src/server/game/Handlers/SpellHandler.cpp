@@ -275,7 +275,7 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
     SpellInfo const* itemSpellInfo = nullptr;
     for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
     {
-        if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE && proto->Spells[i].SpellId == spellId)
+        if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE && proto->Spells[i].SpellId > 0 && static_cast<uint32>(proto->Spells[i].SpellId) == spellId)
         {
             itemSpellInfo = spellInfo;
             break;
