@@ -20,6 +20,7 @@
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "ItemEnchantmentMgr.h"
+#include "LootItemStorage.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -394,6 +395,10 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
                     trans->Append(stmt);
                 }
 
+                if (ItemTemplate const* proto = GetTemplate())
+                    if (proto->HasFlag(ITEM_FLAG_HAS_LOOT))
+                        sLootItemStorage->RemoveStoredLoot(GetGUID(), trans);
+
                 if (!isInTransaction)
                     CharacterDatabase.CommitTransaction(trans);
 
@@ -715,6 +720,11 @@ void Item::SetState(ItemUpdateState state, Player* forplayer)
             RemoveFromUpdateQueueOf(forplayer);
             forplayer->DeleteRefundReference(GetGUID());
         }
+
+        if (ItemTemplate const* proto = GetTemplate())
+            if (proto->HasFlag(ITEM_FLAG_HAS_LOOT) && sLootItemStorage->HasStoredLoot(GetGUID()))
+                sLootItemStorage->RemoveStoredLoot(GetGUID());
+
         delete this;
         return;
     }
@@ -1172,10 +1182,15 @@ void Item::BuildUpdate(UpdateDataMapType& data_map)
     ClearUpdateMask(false);
 }
 
-void Item::AddToObjectUpdate()
+bool Item::AddToObjectUpdate()
 {
     if (Player* owner = GetOwner())
+    {
         owner->GetMap()->AddUpdateObject(this);
+        return true;
+    }
+
+    return false;
 }
 
 void Item::RemoveFromObjectUpdate()
@@ -1204,12 +1219,13 @@ void Item::SaveRefundDataToDB()
 
 void Item::DeleteRefundDataFromDB(CharacterDatabaseTransaction* trans)
 {
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_REFUND_INSTANCE);
+    stmt->SetData(0, GetGUID().GetCounter());
+
     if (trans)
-    {
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_REFUND_INSTANCE);
-        stmt->SetData(0, GetGUID().GetCounter());
         (*trans)->Append(stmt);
-    }
+    else
+        CharacterDatabase.Execute(stmt);
 }
 
 void Item::SetNotRefundable(Player* owner, bool changestate /*=true*/, CharacterDatabaseTransaction* trans /*=nullptr*/)

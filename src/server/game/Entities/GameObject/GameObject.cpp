@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "AccountMgr.h"
 #include "BattlegroundAV.h"
 #include "CellImpl.h"
@@ -86,6 +87,32 @@ namespace
             if (spellEffectInfo.IsEffect(SPELL_EFFECT_TRANS_DOOR)
                 && spellEffectInfo.TargetA.GetTarget() == TARGET_DEST_CASTER)
                 return true;
+
+        return false;
+    }
+
+    // Keys with an on-use OpenLock spell are cast through CMSG_USE_ITEM by the client, never CMSG_GAMEOBJ_USE.
+    bool HasOpenLockUseSpell(uint32 itemId)
+    {
+        ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(itemId);
+        if (!itemTemplate)
+            return false;
+
+        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        {
+            _Spell const& itemSpell = itemTemplate->Spells[i];
+            if (itemSpell.SpellId <= 0 || itemSpell.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+                continue;
+
+            if (SpellEntry const* spellEntry = sSpellStore.LookupEntry(itemSpell.SpellId))
+            {
+                for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+                {
+                    if (spellEntry->Effect[eff] == SPELL_EFFECT_OPEN_LOCK)
+                        return true;
+                }
+            }
+        }
 
         return false;
     }
@@ -872,9 +899,7 @@ void GameObject::Update(uint32 diff)
                         {
                             if (m_groupLootTimer <= diff)
                             {
-                                Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID);
-                                if (group)
-                                    group->EndRoll(&loot);
+                                sGroupMgr->QueueEndRoll(lootingGroupLowGUID, GetGUID());
                                 m_groupLootTimer = 0;
                                 lootingGroupLowGUID = 0;
                             }
@@ -1128,8 +1153,9 @@ void GameObject::GetFishLoot(Loot* fishLoot, Player* lootOwner, bool junk /*= fa
     {
         fishLoot->FillLoot(fillZone, LootTemplates_Fishing, lootOwner, true, true, lootMode);
 
-        // If the loot is filled and the loot is eligible, then we break out of the loop.
-        if (!fishLoot->empty() && !fishLoot->isLooted())
+        // unlootedCount includes the quest items lootOwner can loot, which empty() ignores:
+        // stop at the first table with lootable loot, so later tables don't top it up.
+        if (!fishLoot->isLooted())
             break;
     }
 }
@@ -1600,6 +1626,107 @@ void GameObject::SwitchDoorOrButton(bool activate, bool alternative /* = false *
         SetGoState(GO_STATE_READY);
 }
 
+bool GameObject::CanBeUsedDirectlyBy(Player* player) const
+{
+    if (!player || !GetGOInfo())
+        return false;
+
+    if (HasGameObjectFlag(GO_FLAG_IN_USE) || HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+        return false;
+
+    if (GetGoType() == GAMEOBJECT_TYPE_CHEST && GetGOInfo()->chest.groupLootRules && !IsLootAllowedFor(player))
+        return false;
+
+    if (HasGameObjectFlag(GO_FLAG_INTERACT_COND))
+    {
+        bool activated = false;
+        switch (GetGoType())
+        {
+            case GAMEOBJECT_TYPE_QUESTGIVER:
+                activated = ActivateToQuest(player);
+                break;
+            case GAMEOBJECT_TYPE_CHEST:
+            case GAMEOBJECT_TYPE_GOOBER:
+                activated = ActivateToQuest(player) ||
+                            (player->IsGameMaster() && player->GetSession() && player->GetSession()->IsGMAccount());
+                break;
+            default:
+                break;
+        }
+
+        if (!activated)
+            return false;
+    }
+
+    switch (GetGoType())
+    {
+        case GAMEOBJECT_TYPE_GENERIC:
+        case GAMEOBJECT_TYPE_SPELL_FOCUS:
+        case GAMEOBJECT_TYPE_TRANSPORT:
+        case GAMEOBJECT_TYPE_MAP_OBJECT:
+        case GAMEOBJECT_TYPE_MO_TRANSPORT:
+        case GAMEOBJECT_TYPE_DUEL_ARBITER:
+        case GAMEOBJECT_TYPE_DO_NOT_USE:
+        case GAMEOBJECT_TYPE_GUARDPOST:
+        case GAMEOBJECT_TYPE_FISHINGHOLE:
+        case GAMEOBJECT_TYPE_DO_NOT_USE_2:
+        case GAMEOBJECT_TYPE_CAPTURE_POINT:
+        case GAMEOBJECT_TYPE_AURA_GENERATOR:
+        case GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY:
+        case GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING:
+        case GAMEOBJECT_TYPE_TRAPDOOR:
+            return false;
+        default:
+            break;
+    }
+
+    LockEntry const* lock = nullptr;
+    if (uint32 lockId = GetGOInfo()->GetLockId())
+        lock = sLockStore.LookupEntry(lockId);
+
+    Unit* owner = GetOwner();
+    bool isHostile = owner ? owner->IsHostileTo(player) : IsHostileTo(player);
+    if (GetGoType() == GAMEOBJECT_TYPE_TRAP)
+    {
+        if (!lock || !isHostile)
+            return false;
+
+        if (GetOwnerGUID().IsPlayer())
+        {
+            Player* ownerPlayer = owner ? owner->ToPlayer() : nullptr;
+            if (!ownerPlayer)
+                return false;
+
+            bool isFreeForAll = ownerPlayer->IsFFAPvP() && !ownerPlayer->IsInSameRaidWith(player);
+            bool isDueling = ownerPlayer->duel && ownerPlayer->duel->Opponent == player
+                             && ownerPlayer->duel->State == DUEL_STATE_IN_PROGRESS;
+            if (!ownerPlayer->IsPvP() && !isDueling && !isFreeForAll)
+                return false;
+        }
+    }
+    else if (isHostile)
+        return false;
+
+    if (lock)
+    {
+        bool hasLockCase = false;
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (!lock->Type[i])
+                continue;
+
+            hasLockCase = true;
+            if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] && player->HasItemCount(lock->Index[i], 1))
+                return !HasOpenLockUseSpell(lock->Index[i]);
+        }
+
+        if (hasLockCase)
+            return false;
+    }
+
+    return true;
+}
+
 void GameObject::Use(Unit* user)
 {
     // Xinef: we cannot use go with not selectable flags
@@ -1832,8 +1959,9 @@ void GameObject::Use(Unit* user)
                 }
 
                 // this appear to be ok, however others exist in addition to this that should have custom (ex: 190510, 188692, 187389)
+                // customAnim 1-4 is the model's Custom0-Custom3 animation (0: none): send its index
                 if (info->goober.customAnim)
-                    SendCustomAnim(GetGoAnimProgress());
+                    SendCustomAnim(info->goober.customAnim - 1);
 
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + info->GetAutoCloseTime();
 

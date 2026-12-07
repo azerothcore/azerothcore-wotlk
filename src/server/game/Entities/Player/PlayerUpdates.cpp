@@ -33,6 +33,7 @@
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "UpdateFieldFlags.h"
 #include "Vehicle.h"
@@ -357,9 +358,9 @@ void Player::Update(uint32 p_time)
             _pendingBindTimer -= p_time;
     }
 
-    // not auto-free ghost from body in instances
+    // not auto-free ghost from body in instances or while controlling a Raise Ally ghoul
     if (m_deathTimer > 0 && !GetMap()->Instanceable() &&
-        !HasPreventResurectionAura())
+        !HasPreventResurectionAura() && !IsGhouled())
     {
         if (p_time >= m_deathTimer)
         {
@@ -424,6 +425,18 @@ void Player::Update(uint32 p_time)
         m_delayed_unit_relocation_timer = 0;
         RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
     }
+
+    // On a flight path, local channels only change once the player has stayed in the same zone for 3 seconds
+    if (_suppressZoneChannelChangesTimer > 0)
+    {
+        _suppressZoneChannelChangesTimer -= p_time;
+        if (_suppressZoneChannelChangesTimer <= 0)
+        {
+            _suppressZoneChannelChangesTimer = 0;
+            UpdateLocalChannels(GetZoneId());
+        }
+    }
+
     sScriptMgr->OnPlayerAfterUpdate(this, p_time);
 }
 
@@ -1172,6 +1185,8 @@ void Player::UpdateSkillsToMaxSkillsForLevel()
             SetUInt32Value(valueIndex, MAKE_SKILL_VALUE(max, max));
             if (itr->second.uState != SKILL_NEW)
                 itr->second.uState = SKILL_CHANGED;
+
+            UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_REACH_SKILL_LEVEL, pskill);
         }
         if (pskill == SKILL_DEFENSE)
             UpdateDefenseBonusesMod();
@@ -1371,7 +1386,10 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
 
     // recent client version not send leave/join channel packets for built-in
     // local channels
-    UpdateLocalChannels(newZone);
+    if (IsInFlight())
+        _suppressZoneChannelChangesTimer = 3 * IN_MILLISECONDS;
+    else
+        UpdateLocalChannels(newZone);
 
     UpdateZoneDependentAuras(newZone);
 }
@@ -1596,7 +1614,7 @@ void Player::UpdatePotionCooldown(Spell* spell)
                     proto->Spells[idx].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
                     if (SpellInfo const* spellInfo =
                             sSpellMgr->GetSpellInfo(proto->Spells[idx].SpellId))
-                        SendCooldownEvent(spellInfo, GetLastPotionId());
+                        GetSpellHistory()->SendCooldownEvent(spellInfo, GetLastPotionId());
     }
     // from spell cases (m_lastPotionId set in Spell::SendSpellCooldown)
     else
@@ -1604,7 +1622,7 @@ void Player::UpdatePotionCooldown(Spell* spell)
         if (spell->IsIgnoringCooldowns())
             return;
 
-        SendCooldownEvent(spell->m_spellInfo, m_lastPotionId, spell);
+        GetSpellHistory()->SendCooldownEvent(spell->m_spellInfo, m_lastPotionId, spell);
     }
 
     SetLastPotionId(0);
@@ -2087,15 +2105,15 @@ void Player::UpdateCharmedAI()
                 if (urand(0, 1))
                 {
                     if (m_charmAISpells[SPELL_T_STUN] &&
-                        !HasSpellCooldown(m_charmAISpells[SPELL_T_STUN]))
+                        !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_T_STUN]))
                         CastSpell(target, m_charmAISpells[SPELL_T_STUN], false);
                     else if (m_charmAISpells[SPELL_ROOT_OR_FEAR] &&
-                             !HasSpellCooldown(
+                             !GetSpellHistory()->HasCooldown(
                                  m_charmAISpells[SPELL_ROOT_OR_FEAR]))
                         CastSpell(target, m_charmAISpells[SPELL_ROOT_OR_FEAR],
                                   false);
                     else if (m_charmAISpells[SPELL_IMMUNITY] &&
-                             !HasSpellCooldown(m_charmAISpells[SPELL_IMMUNITY]))
+                             !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_IMMUNITY]))
                         CastSpell(this, m_charmAISpells[SPELL_IMMUNITY], true);
                 }
                 else
@@ -2104,7 +2122,7 @@ void Player::UpdateCharmedAI()
                     {
                     case 0:
                         if (m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd] &&
-                            !HasSpellCooldown(
+                            !GetSpellHistory()->HasCooldown(
                                 m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd]))
                             CastSpell(
                                 target,
@@ -2113,7 +2131,7 @@ void Player::UpdateCharmedAI()
                         break;
                     case 1:
                         if (m_charmAISpells[SPELL_DOT_DAMAGE] &&
-                            !HasSpellCooldown(
+                            !GetSpellHistory()->HasCooldown(
                                 m_charmAISpells[SPELL_DOT_DAMAGE]))
                             CastSpell(target, m_charmAISpells[SPELL_DOT_DAMAGE],
                                       false);
@@ -2127,7 +2145,7 @@ void Player::UpdateCharmedAI()
                 {
                 case 0:
                     if (m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd] &&
-                        !HasSpellCooldown(
+                        !GetSpellHistory()->HasCooldown(
                             m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd]))
                         CastSpell(target,
                                   m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd],
@@ -2135,7 +2153,7 @@ void Player::UpdateCharmedAI()
                     break;
                 case 1:
                     if (m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd] &&
-                        !HasSpellCooldown(
+                        !GetSpellHistory()->HasCooldown(
                             m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd]))
                         CastSpell(target,
                                   m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd],
@@ -2143,7 +2161,7 @@ void Player::UpdateCharmedAI()
                     break;
                 case 2:
                     if (m_charmAISpells[SPELL_DOT_DAMAGE] &&
-                        !HasSpellCooldown(m_charmAISpells[SPELL_DOT_DAMAGE]))
+                        !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_DOT_DAMAGE]))
                         CastSpell(target, m_charmAISpells[SPELL_DOT_DAMAGE],
                                   false);
                     break;
@@ -2156,10 +2174,10 @@ void Player::UpdateCharmedAI()
             {
                 GetMotionMaster()->MoveChase(target, 2.0f);
                 if (m_charmAISpells[SPELL_T_CHARGE] &&
-                    !HasSpellCooldown(m_charmAISpells[SPELL_T_CHARGE]))
+                    !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_T_CHARGE]))
                     CastSpell(target, m_charmAISpells[SPELL_T_CHARGE], false);
                 else if (m_charmAISpells[SPELL_FAST_RUN] &&
-                         !HasSpellCooldown(m_charmAISpells[SPELL_FAST_RUN]))
+                         !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_FAST_RUN]))
                     CastSpell(this, m_charmAISpells[SPELL_FAST_RUN], false);
             }
 
@@ -2170,7 +2188,7 @@ void Player::UpdateCharmedAI()
             {
             case 0:
                 if (m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd] &&
-                    !HasSpellCooldown(
+                    !GetSpellHistory()->HasCooldown(
                         m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd]))
                     CastSpell(target,
                               m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd],
@@ -2178,14 +2196,14 @@ void Player::UpdateCharmedAI()
                 break;
             case 1:
                 if (m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd] &&
-                    !HasSpellCooldown(
+                    !GetSpellHistory()->HasCooldown(
                         m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd]))
                     CastSpell(target, m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd],
                               false);
                 break;
             case 2:
                 if (m_charmAISpells[SPELL_DOT_DAMAGE] &&
-                    !HasSpellCooldown(m_charmAISpells[SPELL_DOT_DAMAGE]))
+                    !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_DOT_DAMAGE]))
                     CastSpell(target, m_charmAISpells[SPELL_DOT_DAMAGE], false);
                 break;
             }
@@ -2373,12 +2391,12 @@ uint32 Player::GetSpellQueueWindow() const
     return sWorld->getIntConfig(CONFIG_SPELL_QUEUE_WINDOW);
 }
 
-bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo)
+bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
 {
-    if (GetGlobalCooldownMgr().HasGlobalCooldown(spellInfo))
+    if (GetSpellHistory()->HasGlobalCooldown(spellInfo))
         return false;
 
-    if (GetSpellCooldownDelay(spellInfo->Id) > GetSpellQueueWindow())
+    if (GetSpellHistory()->GetRemainingCooldown(spellInfo, itemEntry) > GetSpellQueueWindow())
         return false;
 
     for (CurrentSpellTypes spellSlot : {CURRENT_MELEE_SPELL, CURRENT_GENERIC_SPELL})
@@ -2399,7 +2417,7 @@ PendingSpellCastRequest const* Player::GetCastRequest(uint32 category) const
     return nullptr;
 }
 
-bool Player::CanRequestSpellCast(SpellInfo const* spellInfo)
+bool Player::CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
 {
     if (!sWorld->getBoolConfig(CONFIG_SPELL_QUEUE_ENABLED))
         return false;
@@ -2408,10 +2426,10 @@ bool Player::CanRequestSpellCast(SpellInfo const* spellInfo)
     if (GetCastRequest(spellInfo->GetCategory()))
         return false;
 
-    if (GetGlobalCooldownMgr().GetGlobalCooldown(spellInfo) > GetSpellQueueWindow())
+    if (GetSpellHistory()->GetRemainingGlobalCooldown(spellInfo) > GetSpellQueueWindow())
         return false;
 
-    if (GetSpellCooldownDelay(spellInfo->Id) > GetSpellQueueWindow())
+    if (GetSpellHistory()->GetRemainingCooldown(spellInfo, itemEntry) > GetSpellQueueWindow())
         return false;
 
     // If there is an existing cast that will last longer than the allowable
@@ -2450,7 +2468,7 @@ void Player::ProcessSpellQueue()
             SpellQueue.clear();
             break;
         }
-        if (CanExecutePendingSpellCastRequest(spellInfo))
+        if (CanExecutePendingSpellCastRequest(spellInfo, request.ItemEntry))
         {
             ExecuteOrCancelSpellCastRequest(&request);
 

@@ -900,8 +900,8 @@ func TestAC_27539_AlgalonBigBangStasis(t *testing.T) {
 
 		goPlanetarium10 = uint32(194628)
 		goPlanetarium25 = uint32(194752)
-		itemKey10       = uint32(45797)
-		itemKey25       = uint32(45798)
+		itemKey25       = uint32(45798) // opens both 10-man (lock 579) and 25-man (lock 1831) via spell 3366
+		spellOpening    = uint32(3366)
 
 		spellPhasePunch = uint32(64412)
 		// The 5th Phase Punch stack: SPELL_AURA_PHASE, misc 16, the same phase a black hole
@@ -949,6 +949,9 @@ func TestAC_27539_AlgalonBigBangStasis(t *testing.T) {
 	})
 	tank := e2eharness.ByRole(t, bots, "tank")
 	spare := e2eharness.ByRole(t, bots, "spare")
+	keyBag, keySlot := tank.AddItemWait(t, itemKey25, 1)
+	tank.Relog(t)
+	keyGUID := findItemGUID(t, tank, itemKey25)
 
 	// Stay GM through the raid enter (.go xyz onto 603 is ignored after .gm off).
 	for _, b := range bots {
@@ -958,11 +961,6 @@ func TestAC_27539_AlgalonBigBangStasis(t *testing.T) {
 		}
 	}
 
-	// The console is a locked goober with one key entry per raid size, and which one spawned
-	// depends on the difficulty this instance came up at. Carry both.
-	tank.AddItem(t, itemKey10, 1)
-	tank.AddItem(t, itemKey25, 1)
-
 	console := e2eharness.TryNearbyGameObjectByEntry(t, tank.World, goPlanetarium10, 15*time.Second)
 	if console == 0 {
 		console = e2eharness.TryNearbyGameObjectByEntry(t, tank.World, goPlanetarium25, 15*time.Second)
@@ -970,7 +968,7 @@ func TestAC_27539_AlgalonBigBangStasis(t *testing.T) {
 	if console == 0 {
 		e2eharness.Preconditionf(t, "no Celestial Planetarium Access console (%d/%d) at the pad", goPlanetarium10, goPlanetarium25)
 	}
-	tank.GameObjectUse(t, console)
+	useKeyOnGameObject(t, tank, keyBag, keySlot, keyGUID, spellOpening, console)
 
 	// Brann walks the intro from the console end of the room; wait it out on the platform
 	// Algalon lands on. Instance grids are always loaded, so the roleplay runs regardless.
