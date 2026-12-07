@@ -258,3 +258,55 @@ TEST_F(ChatGroupRulesTest, PartyRaidWarningSendsNotInParty)
     ASSERT_EQ(notInParty.size(), 1u);
     EXPECT_EQ(DecodeNotInPartyPacket(notInParty[0]), uint32(CHAT_MSG_RAID_WARNING));
 }
+
+TEST_F(ChatGroupRulesTest, WhisperToAfkPlayerSendsChatMsgAfk)
+{
+    Assistant->ToggleAFK();
+    Assistant->autoReplyMsg = "Gone fishing";
+
+    Leader->Whisper("Hello", LANG_UNIVERSAL, Assistant);
+
+    auto const replies = ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT);
+    bool foundAfk = false;
+    for (auto const& pkt : replies)
+    {
+        DecodedChat const decoded = DecodeGenericChatPacket(pkt);
+        EXPECT_NE(decoded.ChatType, uint8(CHAT_MSG_SYSTEM));
+        if (decoded.ChatType == uint8(CHAT_MSG_AFK))
+        {
+            foundAfk = true;
+            EXPECT_EQ(decoded.Language, int32(LANG_UNIVERSAL));
+            EXPECT_EQ(decoded.SenderGuid, Assistant->GetGUID());
+            EXPECT_EQ(decoded.TargetGuid, Leader->GetGUID());
+            EXPECT_EQ(decoded.Text, "Gone fishing");
+        }
+    }
+
+    EXPECT_TRUE(foundAfk);
+}
+
+TEST_F(ChatGroupRulesTest, WhisperToDndPlayerSendsChatMsgDnd)
+{
+    Assistant->ToggleDND();
+    Assistant->autoReplyMsg = "In raid";
+
+    Leader->Whisper("Hello", LANG_UNIVERSAL, Assistant);
+
+    auto const replies = ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT);
+    bool foundDnd = false;
+    for (auto const& pkt : replies)
+    {
+        DecodedChat const decoded = DecodeGenericChatPacket(pkt);
+        EXPECT_NE(decoded.ChatType, uint8(CHAT_MSG_SYSTEM));
+        if (decoded.ChatType == uint8(CHAT_MSG_DND))
+        {
+            foundDnd = true;
+            EXPECT_EQ(decoded.Language, int32(LANG_UNIVERSAL));
+            EXPECT_EQ(decoded.SenderGuid, Assistant->GetGUID());
+            EXPECT_EQ(decoded.TargetGuid, Leader->GetGUID());
+            EXPECT_EQ(decoded.Text, "In raid");
+        }
+    }
+
+    EXPECT_TRUE(foundDnd);
+}
