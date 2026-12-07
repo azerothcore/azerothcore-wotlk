@@ -805,9 +805,14 @@ public:
         ObjectGuid AggroTargetGUID;
 
         bool Timers;
+        bool IntroDone = false;
 
         void Reset() override
         {
+            // after an evade he fights on as a normal mob: the intro and its Illidan/player links don't come back
+            if (IntroDone)
+                return;
+
             AnimationTimer = 4000;
             AnimationCount = 0;
             LordIllidanGUID.Clear();
@@ -863,6 +868,7 @@ public:
                     {
                         me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                         me->ClearUnitState(UNIT_STATE_ROOT);
+                        IntroDone = true;
                         AttackStart(AggroTarget);
                     }
                     break;
@@ -893,8 +899,8 @@ public:
                 Timers = true;
             }
 
-            // Without a victim neither melee nor the victim-targeted casts below can fire
-            if (Timers && !UpdateVictim())
+            // still rooted and unattackable until step 6; without a victim neither melee nor the casts can fire
+            if (!IntroDone || !UpdateVictim())
                 return;
 
             if (Timers)
