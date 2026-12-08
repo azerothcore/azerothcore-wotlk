@@ -18,6 +18,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -415,10 +416,10 @@ class spell_mage_glyph_of_eternal_water : public AuraScript
     {
         PrepareAuraScript(spell_mage_combustion_proc);
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_MAGE_COMBUSTION });
-    }
+        bool Validate(SpellInfo const* /*spellInfo*/) override
+        {
+            return ValidateSpellInfo({ SPELL_MAGE_COMBUSTION });
+        }
 
         void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
         {
@@ -427,7 +428,8 @@ class spell_mage_glyph_of_eternal_water : public AuraScript
 
         void Register() override
         {
-            AfterEffectRemove += AuraEffectRemoveFn(spell_mage_combustion_proc::OnRemove, EFFECT_0, SPELL_AURA_ADD_FLAT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
+            AfterEffectRemove += AuraEffectRemoveFn(spell_mage_combustion_proc::OnRemove, EFFECT_0,
+                SPELL_AURA_ADD_FLAT_MODIFIER, AURA_EFFECT_HANDLE_REAL);
         }
     };
 
@@ -493,22 +495,13 @@ class spell_mage_cold_snap : public SpellScript
 
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
-        Player* caster = GetCaster()->ToPlayer();
         // immediately finishes the cooldown on Frost spells
-
-        PlayerSpellMap const& spellMap = caster->GetSpellMap();
-        for (PlayerSpellMap::const_iterator itr = spellMap.begin(); itr != spellMap.end(); ++itr)
+        GetCaster()->GetSpellHistory()->ResetCooldowns([](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->AssertSpellInfo(itr->first);
-            if (spellInfo->SpellFamilyName == SPELLFAMILY_MAGE && (spellInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_FROST) && spellInfo->Id != SPELL_MAGE_COLD_SNAP && spellInfo->GetRecoveryTime() > 0)
-            {
-                SpellCooldowns::iterator citr = caster->GetSpellCooldownMap().find(spellInfo->Id);
-                if (citr != caster->GetSpellCooldownMap().end() && citr->second.needSendToClient)
-                    caster->RemoveSpellCooldown(spellInfo->Id, true);
-                else
-                    caster->RemoveSpellCooldown(spellInfo->Id, false);
-            }
-        }
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            return spellInfo && spellInfo->SpellFamilyName == SPELLFAMILY_MAGE && (spellInfo->GetSchoolMask() & SPELL_SCHOOL_MASK_FROST) &&
+                spellInfo->Id != SPELL_MAGE_COLD_SNAP && spellInfo->GetRecoveryTime() > 0;
+        }, true);
     }
 
     void Register() override
@@ -749,7 +742,8 @@ class spell_mage_ignite : public AuraScript
         int32 amount = int32(CalculatePct(eventInfo.GetDamageInfo()->GetDamage(), pct) / igniteDot->GetMaxTicks());
 
         // Xinef: implement ignite bug
-        eventInfo.GetProcTarget()->CastDelayedSpellWithPeriodicAmount(eventInfo.GetActor(), SPELL_MAGE_IGNITE, SPELL_AURA_PERIODIC_DAMAGE, amount);
+        eventInfo.GetProcTarget()->CastDelayedSpellWithPeriodicAmount(eventInfo.GetActor(), SPELL_MAGE_IGNITE,
+            SPELL_AURA_PERIODIC_DAMAGE, amount, EFFECT_0, TRIGGERED_DONT_ENTER_COMBAT);
         //GetTarget()->CastCustomSpell(SPELL_MAGE_IGNITE, SPELLVALUE_BASE_POINT0, amount, eventInfo.GetProcTarget(), true, nullptr, aurEff);
     }
 
@@ -779,7 +773,8 @@ class spell_mage_living_bomb : public AuraScript
             return;
 
         if (Unit* caster = GetCaster())
-            caster->CastSpell(GetTarget(), uint32(aurEff->GetAmount()), true, nullptr, aurEff);
+            caster->CastSpell(GetTarget(), uint32(aurEff->GetAmount()),
+                TriggerCastFlags(TRIGGERED_FULL_MASK | TRIGGERED_DONT_ENTER_COMBAT), nullptr, aurEff);
     }
 
     void Register() override
@@ -946,10 +941,12 @@ class spell_mage_summon_water_elemental : public SpellScript
         if (Creature* pet = ObjectAccessor::GetCreature(*caster, caster->GetPetGUID()))
             if (pet->GetCharmInfo() && caster->ToPlayer())
             {
-                pet->m_CreatureSpellCooldowns.clear();
+                pet->GetSpellHistory()->ResetAllCooldowns();
                 SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(31707);
                 pet->GetCharmInfo()->ToggleCreatureAutocast(spellInfo, true);
                 pet->GetCharmInfo()->SetSpellAutocast(spellInfo, true);
+                // the forced state above is the default the elemental always arrives with; a remembered off wins
+                ApplySavedPetAutocast(caster->ToPlayer(), pet);
                 caster->ToPlayer()->CharmSpellInitialize();
             }
     }
@@ -972,23 +969,10 @@ class spell_mage_fingers_of_frost : public AuraScript
 
     void PrepareProc(ProcEventInfo& eventInfo)
     {
+        // A channel start (e.g. Blizzard) must not consume a charge; its triggered ticks do.
         if (Spell const* spell = eventInfo.GetProcSpell())
-        {
-            bool isTriggered = spell->IsTriggered();
-            bool isCastPhase = (eventInfo.GetSpellPhaseMask() & PROC_SPELL_PHASE_CAST) != 0;
-            bool isChanneled = spell->GetSpellInfo()->IsChanneled();
-            bool prevent = false;
-
-            if (isTriggered)
-                prevent = false;
-            else if (isChanneled)
-                prevent = true;
-            else if (!isCastPhase)
-                prevent = true;
-
-            if (prevent)
+            if (!spell->IsTriggered() && spell->GetSpellInfo()->IsChanneled())
                 PreventDefaultAction();
-        }
     }
 
     void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
@@ -1056,21 +1040,22 @@ class spell_mage_combustion : public AuraScript
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        // Do not take charges, add a stack of crit buff
-        if (!(eventInfo.GetHitMask() & PROC_HIT_CRITICAL))
+        // Every hit adds a stack of the crit buff. The cast is deferred: this hook runs from
+        // Aura::GetProcEffectMask while the proc engine iterates the actor's aura map, and the
+        // insert could invalidate the live iterator (aura containers are flat_multimaps).
+        // HasAura drops the stack if Combustion ended in the meantime, e.g. on the crit that
+        // took the last charge.
+        Unit* actor = eventInfo.GetActor();
+        ObjectGuid actorGuid = actor->GetGUID();
+        actor->m_Events.AddEventAtOffset([actorGuid]()
         {
-            // Applying the stack mutates the actor's aura map while the proc engine iterates
-            // it (this hook runs from Aura::GetProcEffectMask); defer it so the insert can't
-            // invalidate the live iterator (aura containers are flat_multimaps).
-            Unit* actor = eventInfo.GetActor();
-            actor->m_Events.AddEventAtOffset([actor]()
-            {
-                actor->CastSpell(static_cast<Unit*>(nullptr), SPELL_MAGE_COMBUSTION_PROC, true);
-            }, 1ms);
-            return false;
-        }
+            if (Player* actor = ObjectAccessor::FindPlayer(actorGuid))
+                if (actor->HasAura(SPELL_MAGE_COMBUSTION))
+                    actor->CastSpell(static_cast<Unit*>(nullptr), SPELL_MAGE_COMBUSTION_PROC, true);
+        }, 1ms);
 
-        return true;
+        // Only crits take a charge
+        return (eventInfo.GetHitMask() & PROC_HIT_CRITICAL) != 0;
     }
 
     void Register() override
@@ -1135,7 +1120,7 @@ class spell_mage_gen_extra_effects : public AuraScript
     bool CheckProc(ProcEventInfo& eventInfo)
     {
         Unit* caster = eventInfo.GetActor();
-        // T8 4P bonus: prevent double proc on Arcane Missiles
+        // prevent double proc on Arcane Missiles
         if (GetSpellInfo()->Id == SPELL_MAGE_HOT_STREAK_PROC && caster->HasAura(SPELL_MAGE_T8_4P_BONUS))
         {
             SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
@@ -1143,6 +1128,12 @@ class spell_mage_gen_extra_effects : public AuraScript
                 (spellInfo->SpellFamilyFlags[0] & 0x00000800)) // Arcane Missiles
                 return false;
         }
+
+        // T8 4P bonus: chance to not consume the proc
+        if (AuraEffect const* aurEff = caster->GetAuraEffect(SPELL_MAGE_T8_4P_BONUS, EFFECT_0))
+            if (roll_chance_i(aurEff->GetAmount()))
+                return false;
+
         return true;
     }
 
@@ -1194,7 +1185,7 @@ class spell_mage_glyph_of_ice_block : public AuraScript
             if (spellInfo->SpellFamilyName == SPELLFAMILY_MAGE &&
                 (spellInfo->SpellFamilyFlags[0] & 0x00000040))
             {
-                player->RemoveSpellCooldown(spellInfo->Id, true);
+                player->GetSpellHistory()->ResetCooldown(spellInfo->Id, true);
             }
         }
     }

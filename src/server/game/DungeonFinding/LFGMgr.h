@@ -18,8 +18,6 @@
 #ifndef _LFGMGR_H
 #define _LFGMGR_H
 
-#include <utility>
-
 #include "ByteBuffer.h"
 #include "DBCStructure.h"
 #include "Field.h"
@@ -28,6 +26,7 @@
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
 #include "Map.h"
+#include <utility>
 
 class Group;
 class Player;
@@ -46,9 +45,10 @@ namespace lfg
 
     enum LFGMgrEnum
     {
-        LFG_TIME_ROLECHECK                           = 45 * IN_MILLISECONDS,
+        LFG_TIME_ROLECHECK                           = 45,
         LFG_TIME_BOOT                                = 120,
         LFG_TIME_PROPOSAL                            = 40,
+        LFG_TIME_DECLINE_COOLDOWN                    = 150,
         LFG_QUEUEUPDATE_INTERVAL                     = 8 * IN_MILLISECONDS,
         LFG_SPELL_DUNGEON_COOLDOWN                   = 71328,
         LFG_SPELL_DUNGEON_DESERTER                   = 71041,
@@ -152,6 +152,25 @@ namespace lfg
         LFG_DUNGEON_CROWN_CHEMICAL_CO   = 288
     };
 
+    [[nodiscard]] constexpr bool ShouldApplyDungeonCooldown(bool selectedRandomDungeon, bool testing,
+        bool hasDungeonCooldown)
+    {
+        return selectedRandomDungeon && !testing && !hasDungeonCooldown;
+    }
+
+    [[nodiscard]] constexpr bool IsDungeonQueueBlockedByCooldown(uint32 randomDungeonId,
+        bool hasDungeonCooldown, bool hasDeclineCooldown)
+    {
+        return hasDeclineCooldown || (randomDungeonId && hasDungeonCooldown);
+    }
+
+    [[nodiscard]] constexpr bool ShouldApplyDungeonDeserter(bool isVoteKick, bool dungeonFinished,
+        bool hasDungeonCooldown, uint8 remainingPlayers, bool castDeserter)
+    {
+        return !isVoteKick && !dungeonFinished && hasDungeonCooldown &&
+            remainingPlayers >= LFG_GROUP_KICK_VOTES_NEEDED && castDeserter;
+    }
+
     struct RBEntryInfo
     {
         RBEntryInfo() = default;
@@ -195,7 +214,7 @@ namespace lfg
         uint32 _agility;
         uint32 _health;
         uint32 _mana;
-        uint32 _defenseSkill;
+        uint32 _defenseRating;
         // --
         uint32 _dodgeRating;
         uint32 _blockRating;
@@ -208,22 +227,22 @@ namespace lfg
                        uint8 _online, uint8 _level, uint8 _class, uint8 _race, float _avgItemLevel,
                        uint8 (&_talents)[3], uint32 _area, uint32 _armor, uint32 _spellDamage, uint32 _spellHeal,
                        uint32 _critRatingMelee, uint32 _critRatingRanged, uint32 _critRatingSpell, float _mp5, float _mp5combat,
-                       uint32 _attackPower, uint32 _agility, uint32 _health, uint32 _mana, uint32 _defenseSkill,
+                       uint32 _attackPower, uint32 _agility, uint32 _health, uint32 _mana, uint32 _defenseRating,
                        uint32 _dodgeRating, uint32 _blockRating, uint32 _parryRating, uint32 _hasteRating, uint32 _expertiseRating)
             : guid(guid), comment(std::move(comment)), isGroupLeader(isGroupLeader), groupGuid(groupGuid), roles(roles), encounterMask(encounterMask), instanceGuid(instanceGuid),
               _online(_online), _level(_level), _class(_class), _race(_race), _avgItemLevel(_avgItemLevel),
               _talents0(_talents[0]), _talents1(_talents[1]), _talents2(_talents[2]), _area(_area), _armor(_armor), _spellDamage(_spellDamage), _spellHeal(_spellHeal),
               _critRatingMelee(_critRatingMelee), _critRatingRanged(_critRatingRanged), _critRatingSpell(_critRatingSpell), _mp5(_mp5), _mp5combat(_mp5combat),
-              _attackPower(_attackPower), _agility(_agility), _health(_health), _mana(_mana), _defenseSkill(_defenseSkill),
+              _attackPower(_attackPower), _agility(_agility), _health(_health), _mana(_mana), _defenseRating(_defenseRating),
               _dodgeRating(_dodgeRating), _blockRating(_blockRating), _parryRating(_parryRating), _hasteRating(_hasteRating), _expertiseRating(_expertiseRating)
         {}
         [[nodiscard]] bool PlayerSameAs(RBInternalInfo const& i) const
         {
             return isGroupLeader == i.isGroupLeader && groupGuid == i.groupGuid && roles == i.roles && (isGroupLeader || (comment == i.comment && encounterMask == i.encounterMask && instanceGuid == i.instanceGuid))
-                   && _online == i._online && _level == i._level && _class == i._class && _race == i._race && std::fabs(_avgItemLevel - i._avgItemLevel) < 0.01f
+                   && _level == i._level && _class == i._class && _race == i._race && std::fabs(_avgItemLevel - i._avgItemLevel) < 0.01f
                    && _talents0 == i._talents0 && _talents1 == i._talents1 && _talents2 == i._talents2 && _area == i._area && _armor == i._armor && _spellDamage == i._spellDamage && _spellHeal == i._spellHeal
                    && _critRatingMelee == i._critRatingMelee && _critRatingRanged == i._critRatingRanged && _critRatingSpell == i._critRatingSpell && std::fabs(_mp5 - i._mp5) < 0.01f && std::fabs(_mp5combat - i._mp5combat) < 0.01f
-                   && _attackPower == i._attackPower && _agility == i._agility && _health == i._health && _mana == i._mana && _defenseSkill == i._defenseSkill
+                   && _attackPower == i._attackPower && _agility == i._agility && _health == i._health && _mana == i._mana && _defenseRating == i._defenseRating
                    && _dodgeRating == i._dodgeRating && _blockRating == i._blockRating && _parryRating == i._parryRating && _hasteRating == i._hasteRating && _expertiseRating == i._expertiseRating;
         }
         void CopyStats(RBInternalInfo const& i)
@@ -245,7 +264,7 @@ namespace lfg
             _agility = i._agility;
             _health = i._health;
             _mana = i._mana;
-            _defenseSkill = i._defenseSkill;
+            _defenseRating = i._defenseRating;
             _dodgeRating = i._dodgeRating;
             _blockRating = i._blockRating;
             _parryRating = i._parryRating;
@@ -419,6 +438,8 @@ namespace lfg
 
     class LFGMgr
     {
+        friend class LFGQueueJoinTest;
+
     private:
         LFGMgr();
         ~LFGMgr();
@@ -540,6 +561,11 @@ namespace lfg
         void UpdateBoot(ObjectGuid guid, bool accept);
         /// Updates proposal to join dungeon with player answer
         void UpdateProposal(uint32 proposalId, ObjectGuid guid, bool accept);
+        /// Begins the role check of a group joining the queue, with the leader's roles
+        void BeginRoleCheck(ObjectGuid gguid, ObjectGuid leader, uint8 roles, LfgGuidSet const& members,
+            LfgDungeonSet const& dungeons, uint32 rDungeonId);
+        /// Fails the role checks still unanswered at currTime (seconds, like GameTime::GetGameTime)
+        void RemoveObsoleteRoleChecks(time_t currTime);
         /// Updates the role check with player answer
         void UpdateRoleCheck(ObjectGuid gguid, ObjectGuid guid = ObjectGuid::Empty, uint8 roles = PLAYER_ROLE_NONE);
         /// Sets player lfg roles
@@ -589,6 +615,7 @@ namespace lfg
         [[nodiscard]] bool IsTesting() const { return m_Testing; }
 
         void SetDungeon(ObjectGuid guid, uint32 dungeon);
+        LFGDungeonData const* GetLFGDungeon(uint32 id);
 
     private:
         TeamId GetTeam(ObjectGuid guid);
@@ -601,7 +628,6 @@ namespace lfg
         void SetCanOverrideRBState(ObjectGuid guid, bool val);
         void GetCompatibleDungeons(LfgDungeonSet& dungeons, LfgGuidSet const& players, LfgLockPartyMap& lockMap, uint32 randomDungeonId = 0);
         void _SaveToDB(ObjectGuid guid);
-        LFGDungeonData const* GetLFGDungeon(uint32 id);
 
         // Proposals
         void RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdateType type);
@@ -615,7 +641,7 @@ namespace lfg
         void SendLfgBootProposalUpdate(ObjectGuid guid, LfgPlayerBoot const& boot);
         void SendLfgJoinResult(ObjectGuid guid, LfgJoinResultData const& data);
         void SendLfgRoleChosen(ObjectGuid guid, ObjectGuid pguid, uint8 roles);
-        void SendLfgRoleCheckUpdate(ObjectGuid guid, LfgRoleCheck const& roleCheck);
+        void SendLfgRoleCheckUpdate(ObjectGuid guid, LfgRoleCheck const& roleCheck, bool beginning);
         void SendLfgUpdateParty(ObjectGuid guid, LfgUpdateData const& data);
         void SendLfgUpdatePlayer(ObjectGuid guid, LfgUpdateData const& data);
         void SendLfgUpdateProposal(ObjectGuid guid, LfgProposal const& proposal);
@@ -631,8 +657,8 @@ namespace lfg
         ByteBuffer _rbBufferDeleted;
         ByteBuffer _rbBufferGroups;
         ByteBuffer _rbBufferPlayers;
-        GuidSet _rbDeletedGroups;
-        GuidSet _rbDeletedGroupsToErase;
+        GuidSet _rbPrevGroups;
+        GuidSet _rbDroppedGroups;
         RBInternalInfoMap _rbCopy;
 
         LfgQueueContainer QueuesStore;                     ///< Queues

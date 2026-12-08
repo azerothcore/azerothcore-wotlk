@@ -19,7 +19,15 @@
 #define SPELLDEFINES_H
 
 #include "Define.h"
+#include "ObjectGuid.h"
+#include <memory>
 #include <vector>
+
+class AuraEffect;
+class Item;
+struct Position;
+class SpellCastTargets;
+class WorldObject;
 
 enum SpellInterruptFlags
 {
@@ -148,9 +156,13 @@ enum TriggerCastFlags
     TRIGGERED_DISALLOW_PROC_EVENTS                  = 0x00020000,   //! Disallows proc events from triggered spell (default)
     TRIGGERED_DONT_REPORT_CAST_ERROR                = 0x00040000,   //! Will return SPELL_FAILED_DONT_REPORT in CheckCast functions
     TRIGGERED_FULL_MASK                             = 0x0007FFFF,   //! Used when doing CastSpell with triggered == true
+    TRIGGERED_IS_TRIGGERED_MASK                     = TRIGGERED_FULL_MASK
+                                                        & ~(TRIGGERED_IGNORE_POWER_AND_REAGENT_COST | TRIGGERED_IGNORE_CAST_IN_PROGRESS
+                                                            | TRIGGERED_IGNORE_SHAPESHIFT | TRIGGERED_DONT_REPORT_CAST_ERROR), //! Will be recognized by Spell::IsTriggered as triggered
     TRIGGERED_IGNORE_EQUIPPED_ITEM_REQUIREMENT      = 0x00080000,   //! Will ignore equipped item requirements
     TRIGGERED_NO_PERIODIC_RESET                     = 0x00100000,   //! Periodic aura tick wont be reset on override
     TRIGGERED_IGNORE_EFFECTS                        = 0x00200000,   //! Ignore spell effects - used for ritual portals
+    TRIGGERED_DONT_ENTER_COMBAT                     = 0x00400000,   //! Skips hostile-target combat calls on launch/hit
     TRIGGERED_FULL_DEBUG_MASK                       = 0xFFFFFFFF
 };
 
@@ -170,15 +182,63 @@ public:
     }
 };
 
-struct SpellImmune
+// AzerothCore note: TC keeps SpellCastTargets in SpellDefines.h, so its
+// CastSpellTargetArg can hold an Optional<SpellCastTargets> by value.
+// In AC, SpellCastTargets lives in Spell.h and depends on WorldLocation,
+// so we hold it via std::unique_ptr (forward-declaration friendly) and
+// define all special members out-of-line in Spell.cpp where the type is
+// complete. A null Targets pointer signals an error/empty state, matching
+// TC's empty-optional semantics.
+//
+// AzerothCore note: AC has no AreaTrigger entity (DBC structs only). Any
+// TC backport that constructs spells via AreaTrigger::CastSpell must be
+// translated manually.
+struct AC_GAME_API CastSpellTargetArg
 {
-    SpellImmune() : spellId(0), type(IMMUNITY_EFFECT), blockType(SPELL_BLOCK_TYPE_ALL) { }
+    CastSpellTargetArg();
+    CastSpellTargetArg(std::nullptr_t);
+    CastSpellTargetArg(WorldObject* target);
+    CastSpellTargetArg(Item* itemTarget);
+    CastSpellTargetArg(Position const& dest);
+    CastSpellTargetArg(SpellCastTargets&& targets);
+    CastSpellTargetArg(CastSpellTargetArg&&) noexcept;
+    CastSpellTargetArg& operator=(CastSpellTargetArg&&) noexcept;
+    ~CastSpellTargetArg();
 
-    uint32 spellId;
-    uint32 type;
-    uint32 blockType;
+    std::unique_ptr<SpellCastTargets> Targets;
 };
 
-typedef std::vector<SpellImmune> SpellImmuneList;
+struct AC_GAME_API CastSpellExtraArgs
+{
+    CastSpellExtraArgs() = default;
+    CastSpellExtraArgs(bool triggered)
+        : TriggerFlags(triggered ? TRIGGERED_FULL_MASK : TRIGGERED_NONE) {}
+    CastSpellExtraArgs(TriggerCastFlags trigger) : TriggerFlags(trigger) {}
+    CastSpellExtraArgs(Item* item)
+        : TriggerFlags(TRIGGERED_FULL_MASK), CastItem(item) {}
+    CastSpellExtraArgs(AuraEffect const* eff)
+        : TriggerFlags(TRIGGERED_FULL_MASK), TriggeringAura(eff) {}
+    CastSpellExtraArgs(ObjectGuid const& origCaster)
+        : TriggerFlags(TRIGGERED_FULL_MASK), OriginalCaster(origCaster) {}
+    CastSpellExtraArgs(AuraEffect const* eff, ObjectGuid const& origCaster)
+        : TriggerFlags(TRIGGERED_FULL_MASK), TriggeringAura(eff), OriginalCaster(origCaster) {}
+    CastSpellExtraArgs(SpellValueMod mod, int32 val)
+    {
+        SpellValueOverrides.AddSpellMod(mod, val);
+    }
+
+    CastSpellExtraArgs& SetTriggerFlags(TriggerCastFlags flag) { TriggerFlags = flag; return *this; }
+    CastSpellExtraArgs& SetCastItem(Item* item) { CastItem = item; return *this; }
+    CastSpellExtraArgs& SetTriggeringAura(AuraEffect const* eff) { TriggeringAura = eff; return *this; }
+    CastSpellExtraArgs& SetOriginalCaster(ObjectGuid const& guid) { OriginalCaster = guid; return *this; }
+    CastSpellExtraArgs& AddSpellMod(SpellValueMod mod, int32 val) { SpellValueOverrides.AddSpellMod(mod, val); return *this; }
+    CastSpellExtraArgs& AddSpellBP0(int32 val) { return AddSpellMod(SPELLVALUE_BASE_POINT0, val); }
+
+    TriggerCastFlags  TriggerFlags   = TRIGGERED_NONE;
+    Item*             CastItem       = nullptr;
+    AuraEffect const* TriggeringAura = nullptr;
+    ObjectGuid        OriginalCaster = ObjectGuid::Empty;
+    CustomSpellValues SpellValueOverrides;
+};
 
 #endif // SPELLDEFINES_H

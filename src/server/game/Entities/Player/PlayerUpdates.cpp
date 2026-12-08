@@ -33,6 +33,7 @@
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "UpdateFieldFlags.h"
 #include "Vehicle.h"
@@ -61,11 +62,10 @@ void Player::Update(uint32 p_time)
     if (m_nextMailDelivereTime && m_nextMailDelivereTime <= GameTime::GetGameTime().count())
     {
         SendNewMail();
-        ++unReadMails;
 
-        // It will be recalculate at mailbox open (for unReadMails important
-        // non-0 until mailbox open, it also will be recalculated)
-        m_nextMailDelivereTime = time_t(0);
+        // Recount from the mailbox instead of clearing the timer: any mail that is still
+        // undelivered keeps its own delivery time and gets announced when it arrives
+        UpdateNextMailTimeAndUnreads();
     }
 
     // Update cinematic camera (if needed)
@@ -168,6 +168,10 @@ void Player::Update(uint32 p_time)
             // orientation can be stale; never fail swing range or facing against the vehicle
             // carrying them (e.g. Yogg-Saron's Constrictor Tentacle grab).
             bool const victimIsVehicleBase = GetVehicleBase() == victim;
+            // A unit riding this player sits on their back (Gormok's Snobold Vassals), so it is never in front of them
+            bool const victimRidesMe = victim->GetVehicleBase() == this;
+
+            bool mainHandSwung = false;
 
             if (isAttackReady(BASE_ATTACK))
             {
@@ -181,7 +185,7 @@ void Player::Update(uint32 p_time)
                     }
                 }
                 // 120 degrees of radiant range, if player is not in boundary radius
-                else if (!victimIsVehicleBase && !IsWithinBoundaryRadius(victim) && !HasInArc(2 * float(M_PI) / 3, victim))
+                else if (victimRidesMe || (!victimIsVehicleBase && !IsWithinBoundaryRadius(victim) && !HasInArc(2 * float(M_PI) / 3, victim)))
                 {
                     setAttackTimer(BASE_ATTACK, 100);
                     if (m_swingErrorMsg != 2) // send single time (client auto repeat)
@@ -194,34 +198,26 @@ void Player::Update(uint32 p_time)
                 {
                     m_swingErrorMsg = 0; // reset swing error state
 
-                    // prevent base and off attack in same time, delay attack at
-                    // 0.2 sec
-                    if (HasOffhandWeaponForAttack())
-                        if (getAttackTimer(OFF_ATTACK) < ATTACK_DISPLAY_DELAY)
-                            setAttackTimer(OFF_ATTACK, ATTACK_DISPLAY_DELAY);
-
                     // do attack
                     AttackerStateUpdate(victim, BASE_ATTACK);
                     resetAttackTimer(BASE_ATTACK);
 
                     // Blizzlike: Reset ranged swing timer when performing melee attack
                     resetAttackTimer(RANGED_ATTACK);
+
+                    mainHandSwung = true;
                 }
             }
 
-            if (HasOffhandWeaponForAttack() && isAttackReady(OFF_ATTACK))
+            // The client draws one swing animation per frame, so let the main hand swing alone
+            if (HasOffhandWeaponForAttack() && isAttackReady(OFF_ATTACK) && !mainHandSwung)
             {
                 if (!victimIsVehicleBase && !IsWithinMeleeRange(victim))
                     setAttackTimer(OFF_ATTACK, 100);
-                else if (!victimIsVehicleBase && !IsWithinBoundaryRadius(victim) && !HasInArc(2 * float(M_PI) / 3, victim))
+                else if (victimRidesMe || (!victimIsVehicleBase && !IsWithinBoundaryRadius(victim) && !HasInArc(2 * float(M_PI) / 3, victim)))
                     setAttackTimer(BASE_ATTACK, 100);
                 else
                 {
-                    // prevent base and off attack in same time, delay attack at
-                    // 0.2 sec
-                    if (getAttackTimer(BASE_ATTACK) < ATTACK_DISPLAY_DELAY)
-                        setAttackTimer(BASE_ATTACK, ATTACK_DISPLAY_DELAY);
-
                     // do attack
                     AttackerStateUpdate(victim, OFF_ATTACK);
                     resetAttackTimer(OFF_ATTACK);
@@ -362,9 +358,9 @@ void Player::Update(uint32 p_time)
             _pendingBindTimer -= p_time;
     }
 
-    // not auto-free ghost from body in instances
+    // not auto-free ghost from body in instances or while controlling a Raise Ally ghoul
     if (m_deathTimer > 0 && !GetMap()->Instanceable() &&
-        !HasPreventResurectionAura())
+        !HasPreventResurectionAura() && !IsGhouled())
     {
         if (p_time >= m_deathTimer)
         {
@@ -429,6 +425,19 @@ void Player::Update(uint32 p_time)
         m_delayed_unit_relocation_timer = 0;
         RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
     }
+
+    // On a flight path, local channels only change once the player has stayed in the same zone for 3 seconds
+    if (_suppressZoneChannelChangesTimer > 0)
+    {
+        _suppressZoneChannelChangesTimer -= p_time;
+        if (_suppressZoneChannelChangesTimer <= 0)
+        {
+            _suppressZoneChannelChangesTimer = 0;
+            UpdateLocalChannels(GetZoneId());
+        }
+    }
+
+    sScriptMgr->OnPlayerAfterUpdate(this, p_time);
 }
 
 void Player::UpdateMirrorTimers()
@@ -764,6 +773,28 @@ inline int SkillGainChance(uint32 SkillValue, uint32 GrayLevel,
     return sWorld->getIntConfig(CONFIG_SKILL_CHANCE_ORANGE) * 10;
 }
 
+inline int32 CraftSkillGainChance(uint32 skillValue, uint32 grayLevel, uint32 yellowLevel)
+{
+    int32 orangeChance = sWorld->getIntConfig(CONFIG_SKILL_CHANCE_ORANGE) * 10;
+    int32 grayChance = sWorld->getIntConfig(CONFIG_SKILL_CHANCE_GREY) * 10;
+
+    // Invalid or equal thresholds cannot be interpolated. Preserve the
+    // previous orange/gray boundary behavior for malformed DBC entries.
+    if (grayLevel <= yellowLevel)
+        return skillValue < grayLevel ? orangeChance : grayChance;
+
+    if (skillValue <= yellowLevel)
+        return orangeChance;
+    if (skillValue >= grayLevel)
+        return grayChance;
+
+    // Crafting skill-up chance falls linearly from orange at the yellow
+    // threshold to gray at the gray threshold. The green threshold is the
+    // midpoint of that range and therefore has a 50% chance by default.
+    return grayChance + int32(int64(grayLevel - skillValue) * (orangeChance - grayChance) /
+        (grayLevel - yellowLevel));
+}
+
 bool Player::UpdateGatherSkill(uint32 SkillId, uint32 SkillValue,
                                uint32 RedLevel, uint32 Multiplicator)
 {
@@ -855,12 +886,9 @@ bool Player::UpdateCraftSkill(uint32 spellid)
 
             return UpdateSkillPro(
                 _spell_idx->second->SkillLine,
-                SkillGainChance(SkillValue,
-                                _spell_idx->second->TrivialSkillLineRankHigh,
-                                (_spell_idx->second->TrivialSkillLineRankHigh +
-                                 _spell_idx->second->TrivialSkillLineRankLow) /
-                                    2,
-                                _spell_idx->second->TrivialSkillLineRankLow),
+                CraftSkillGainChance(SkillValue,
+                                     _spell_idx->second->TrivialSkillLineRankHigh,
+                                     _spell_idx->second->TrivialSkillLineRankLow),
                 craft_skill_gain);
         }
     }
@@ -988,7 +1016,7 @@ bool Player::UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step)
     return false;
 }
 
-void Player::UpdateWeaponSkill(Unit* victim, WeaponAttackType attType, Item* item /*= nullptr*/)
+void Player::UpdateWeaponSkill(Unit* victim, WeaponAttackType attType, ObjectGuid itemGuid /*= ObjectGuid::Empty*/)
 {
     if (IsInFeralForm())
         return; // always maximized SKILL_FERAL_COMBAT in fact
@@ -1002,9 +1030,22 @@ void Player::UpdateWeaponSkill(Unit* victim, WeaponAttackType attType, Item* ite
     uint32 weapon_skill_gain = sWorld->getIntConfig(CONFIG_SKILL_GAIN_WEAPON);
 
     Item* tmpitem = GetWeaponForAttack(attType, true);
-    if (item && item != tmpitem && !item->IsBroken())
+
+    // The weapon used for the cast was recorded by GUID in Spell::CheckItems(), before the spell's damage,
+    // kill processing and script hooks ran. Any of those may have destroyed the item since, so it must be
+    // looked up again here rather than trusted through a pointer taken at cast time.
+    if (itemGuid && (!tmpitem || tmpitem->GetGUID() != itemGuid))
     {
-        tmpitem = item;
+        if (Item* item = GetItemByGuid(itemGuid))
+        {
+            if (!item->IsBroken())
+                tmpitem = item;
+        }
+        else
+            LOG_ERROR("entities.player",
+                "Player::UpdateWeaponSkill: weapon {} used for the cast is no longer in the inventory of player {} "
+                "(attack type {}); updating the skill of the currently equipped weapon instead",
+                itemGuid.ToString(), GetGUID().ToString(), uint32(attType));
     }
 
     if (!tmpitem && attType == BASE_ATTACK)
@@ -1032,7 +1073,8 @@ void Player::UpdateWeaponSkill(Unit* victim, WeaponAttackType attType, Item* ite
     UpdateAllCritPercentages();
 }
 
-void Player::UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool defence, Item* item /*= nullptr*/)
+void Player::UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool defence,
+    ObjectGuid itemGuid /*= ObjectGuid::Empty*/)
 {
     uint8  playerLevel = GetLevel();
     uint16 currentSkillValue = defence ? GetBaseDefenseSkillValue() : GetBaseWeaponSkillValue(attType);
@@ -1081,7 +1123,7 @@ void Player::UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool def
         }
         else
         {
-            UpdateWeaponSkill(victim, attType, item);
+            UpdateWeaponSkill(victim, attType, itemGuid);
         }
     }
 }
@@ -1157,6 +1199,8 @@ void Player::UpdateSkillsToMaxSkillsForLevel()
             SetUInt32Value(valueIndex, MAKE_SKILL_VALUE(max, max));
             if (itr->second.uState != SKILL_NEW)
                 itr->second.uState = SKILL_CHANGED;
+
+            UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_REACH_SKILL_LEVEL, pskill);
         }
         if (pskill == SKILL_DEFENSE)
             UpdateDefenseBonusesMod();
@@ -1297,7 +1341,8 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
         return;
 
     if (sWorld->getBoolConfig(CONFIG_WEATHER))
-        GetMap()->GetOrGenerateZoneDefaultWeather(newZone);
+        if (!GetMap()->GetOrGenerateZoneDefaultWeather(newZone))
+            Weather::SendFineWeatherUpdateToPlayer(this);
 
     GetMap()->SendZoneDynamicInfo(newZone, this);
 
@@ -1355,7 +1400,10 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
 
     // recent client version not send leave/join channel packets for built-in
     // local channels
-    UpdateLocalChannels(newZone);
+    if (IsInFlight())
+        _suppressZoneChannelChangesTimer = 3 * IN_MILLISECONDS;
+    else
+        UpdateLocalChannels(newZone);
 
     UpdateZoneDependentAuras(newZone);
 }
@@ -1580,7 +1628,7 @@ void Player::UpdatePotionCooldown(Spell* spell)
                     proto->Spells[idx].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
                     if (SpellInfo const* spellInfo =
                             sSpellMgr->GetSpellInfo(proto->Spells[idx].SpellId))
-                        SendCooldownEvent(spellInfo, GetLastPotionId());
+                        GetSpellHistory()->SendCooldownEvent(spellInfo, GetLastPotionId());
     }
     // from spell cases (m_lastPotionId set in Spell::SendSpellCooldown)
     else
@@ -1588,7 +1636,7 @@ void Player::UpdatePotionCooldown(Spell* spell)
         if (spell->IsIgnoringCooldowns())
             return;
 
-        SendCooldownEvent(spell->m_spellInfo, m_lastPotionId, spell);
+        GetSpellHistory()->SendCooldownEvent(spell->m_spellInfo, m_lastPotionId, spell);
     }
 
     SetLastPotionId(0);
@@ -2031,7 +2079,16 @@ void Player::UpdateCharmedAI()
 
     if (!target || !IsValidAttackTarget(target))
     {
-        target = SelectNearbyTarget(nullptr, GetMap()->IsDungeon() ? 100.f : 30.f);
+        float const targetSearchDistance = GetMap()->IsDungeon() ? 100.f : 30.f;
+
+        // NPC mind controls should turn a player against their group before
+        // considering unrelated nearby units.
+        if (charmer->IsCreature())
+            target = SelectCharmedAIGroupTarget(targetSearchDistance);
+
+        if (!target)
+            target = SelectNearbyTarget(nullptr, targetSearchDistance);
+
         if (!target)
         {
             if (!HasUnitState(UNIT_STATE_FOLLOW))
@@ -2062,15 +2119,15 @@ void Player::UpdateCharmedAI()
                 if (urand(0, 1))
                 {
                     if (m_charmAISpells[SPELL_T_STUN] &&
-                        !HasSpellCooldown(m_charmAISpells[SPELL_T_STUN]))
+                        !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_T_STUN]))
                         CastSpell(target, m_charmAISpells[SPELL_T_STUN], false);
                     else if (m_charmAISpells[SPELL_ROOT_OR_FEAR] &&
-                             !HasSpellCooldown(
+                             !GetSpellHistory()->HasCooldown(
                                  m_charmAISpells[SPELL_ROOT_OR_FEAR]))
                         CastSpell(target, m_charmAISpells[SPELL_ROOT_OR_FEAR],
                                   false);
                     else if (m_charmAISpells[SPELL_IMMUNITY] &&
-                             !HasSpellCooldown(m_charmAISpells[SPELL_IMMUNITY]))
+                             !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_IMMUNITY]))
                         CastSpell(this, m_charmAISpells[SPELL_IMMUNITY], true);
                 }
                 else
@@ -2079,7 +2136,7 @@ void Player::UpdateCharmedAI()
                     {
                     case 0:
                         if (m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd] &&
-                            !HasSpellCooldown(
+                            !GetSpellHistory()->HasCooldown(
                                 m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd]))
                             CastSpell(
                                 target,
@@ -2088,7 +2145,7 @@ void Player::UpdateCharmedAI()
                         break;
                     case 1:
                         if (m_charmAISpells[SPELL_DOT_DAMAGE] &&
-                            !HasSpellCooldown(
+                            !GetSpellHistory()->HasCooldown(
                                 m_charmAISpells[SPELL_DOT_DAMAGE]))
                             CastSpell(target, m_charmAISpells[SPELL_DOT_DAMAGE],
                                       false);
@@ -2102,7 +2159,7 @@ void Player::UpdateCharmedAI()
                 {
                 case 0:
                     if (m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd] &&
-                        !HasSpellCooldown(
+                        !GetSpellHistory()->HasCooldown(
                             m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd]))
                         CastSpell(target,
                                   m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd],
@@ -2110,7 +2167,7 @@ void Player::UpdateCharmedAI()
                     break;
                 case 1:
                     if (m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd] &&
-                        !HasSpellCooldown(
+                        !GetSpellHistory()->HasCooldown(
                             m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd]))
                         CastSpell(target,
                                   m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd],
@@ -2118,7 +2175,7 @@ void Player::UpdateCharmedAI()
                     break;
                 case 2:
                     if (m_charmAISpells[SPELL_DOT_DAMAGE] &&
-                        !HasSpellCooldown(m_charmAISpells[SPELL_DOT_DAMAGE]))
+                        !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_DOT_DAMAGE]))
                         CastSpell(target, m_charmAISpells[SPELL_DOT_DAMAGE],
                                   false);
                     break;
@@ -2131,10 +2188,10 @@ void Player::UpdateCharmedAI()
             {
                 GetMotionMaster()->MoveChase(target, 2.0f);
                 if (m_charmAISpells[SPELL_T_CHARGE] &&
-                    !HasSpellCooldown(m_charmAISpells[SPELL_T_CHARGE]))
+                    !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_T_CHARGE]))
                     CastSpell(target, m_charmAISpells[SPELL_T_CHARGE], false);
                 else if (m_charmAISpells[SPELL_FAST_RUN] &&
-                         !HasSpellCooldown(m_charmAISpells[SPELL_FAST_RUN]))
+                         !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_FAST_RUN]))
                     CastSpell(this, m_charmAISpells[SPELL_FAST_RUN], false);
             }
 
@@ -2145,7 +2202,7 @@ void Player::UpdateCharmedAI()
             {
             case 0:
                 if (m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd] &&
-                    !HasSpellCooldown(
+                    !GetSpellHistory()->HasCooldown(
                         m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd]))
                     CastSpell(target,
                               m_charmAISpells[SPELL_INSTANT_DAMAGE + rnd],
@@ -2153,19 +2210,45 @@ void Player::UpdateCharmedAI()
                 break;
             case 1:
                 if (m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd] &&
-                    !HasSpellCooldown(
+                    !GetSpellHistory()->HasCooldown(
                         m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd]))
                     CastSpell(target, m_charmAISpells[SPELL_HIGH_DAMAGE1 + rnd],
                               false);
                 break;
             case 2:
                 if (m_charmAISpells[SPELL_DOT_DAMAGE] &&
-                    !HasSpellCooldown(m_charmAISpells[SPELL_DOT_DAMAGE]))
+                    !GetSpellHistory()->HasCooldown(m_charmAISpells[SPELL_DOT_DAMAGE]))
                     CastSpell(target, m_charmAISpells[SPELL_DOT_DAMAGE], false);
                 break;
             }
         }
     }
+}
+
+Unit* Player::SelectCharmedAIGroupTarget(float distance) const
+{
+    Group const* group = GetGroup();
+    if (!group)
+        return nullptr;
+
+    Player* target = nullptr;
+    for (GroupReference const* itr = group->GetFirstMember(); itr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (!member || member == this || !member->IsInWorld())
+            continue;
+
+        if (!IsWithinDistInMap(member, distance) || !IsWithinLOSInMap(member))
+            continue;
+
+        if ((!IsHostileTo(member) && !member->IsHostileTo(this)) || !IsValidAttackTarget(member))
+            continue;
+
+        if (!target || GetDistanceOrder(member, target))
+            target = member;
+    }
+
+    return target;
 }
 
 void Player::UpdateLootAchievements(LootItem* item, Loot* loot)
@@ -2190,9 +2273,19 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type,
 void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,
                                          uint16              opcode)
 {
+    // A knockback restarts the client fall timer but keeps the fall start, so the timer no longer bounds the fall
+    if (opcode == CMSG_MOVE_KNOCK_BACK_ACK)
+    {
+        m_lastFallFromClient = false;
+        return;
+    }
+
     if (m_lastFallTime >= minfo.fallTime ||
         m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND)
+    {
         SetFallInformation(minfo.fallTime, minfo.pos.GetPositionZ());
+        m_lastFallFromClient = true;
+    }
 }
 
 void Player::UpdateSpecCount(uint8 count)
@@ -2312,12 +2405,12 @@ uint32 Player::GetSpellQueueWindow() const
     return sWorld->getIntConfig(CONFIG_SPELL_QUEUE_WINDOW);
 }
 
-bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo)
+bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
 {
-    if (GetGlobalCooldownMgr().HasGlobalCooldown(spellInfo))
+    if (GetSpellHistory()->HasGlobalCooldown(spellInfo))
         return false;
 
-    if (GetSpellCooldownDelay(spellInfo->Id) > GetSpellQueueWindow())
+    if (GetSpellHistory()->GetRemainingCooldown(spellInfo, itemEntry) > GetSpellQueueWindow())
         return false;
 
     for (CurrentSpellTypes spellSlot : {CURRENT_MELEE_SPELL, CURRENT_GENERIC_SPELL})
@@ -2338,7 +2431,7 @@ PendingSpellCastRequest const* Player::GetCastRequest(uint32 category) const
     return nullptr;
 }
 
-bool Player::CanRequestSpellCast(SpellInfo const* spellInfo)
+bool Player::CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
 {
     if (!sWorld->getBoolConfig(CONFIG_SPELL_QUEUE_ENABLED))
         return false;
@@ -2347,10 +2440,10 @@ bool Player::CanRequestSpellCast(SpellInfo const* spellInfo)
     if (GetCastRequest(spellInfo->GetCategory()))
         return false;
 
-    if (GetGlobalCooldownMgr().GetGlobalCooldown(spellInfo) > GetSpellQueueWindow())
+    if (GetSpellHistory()->GetRemainingGlobalCooldown(spellInfo) > GetSpellQueueWindow())
         return false;
 
-    if (GetSpellCooldownDelay(spellInfo->Id) > GetSpellQueueWindow())
+    if (GetSpellHistory()->GetRemainingCooldown(spellInfo, itemEntry) > GetSpellQueueWindow())
         return false;
 
     // If there is an existing cast that will last longer than the allowable
@@ -2389,7 +2482,7 @@ void Player::ProcessSpellQueue()
             SpellQueue.clear();
             break;
         }
-        if (CanExecutePendingSpellCastRequest(spellInfo))
+        if (CanExecutePendingSpellCastRequest(spellInfo, request.ItemEntry))
         {
             ExecuteOrCancelSpellCastRequest(&request);
 
@@ -2411,7 +2504,7 @@ void Player::ProcessSpellQueue()
 // important changes, so a crash loses at most a few seconds of them
 void Player::UpdateAdditionalSaves(uint32 p_time)
 {
-    if (!m_additionalSaveTimer || GetSession()->isLogingOut())
+    if (!m_additionalSaveTimer || GetSession()->IsLoggingOut())
         return;
 
     if (m_additionalSaveTimer > p_time)

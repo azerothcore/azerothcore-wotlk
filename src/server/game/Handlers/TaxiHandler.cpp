@@ -36,7 +36,8 @@ void WorldSession::SendTaxiStatus(ObjectGuid guid)
 {
     Player* const player = GetPlayer();
     Creature* unit = ObjectAccessor::GetCreature(*player, guid);
-    if (!unit || unit->IsHostileTo(player) || !unit->HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
+    // reaction must be checked both ways: the Dark Portal flight masters are neutral toward opposite-faction players, while players are hostile toward them
+    if (!unit || unit->GetReactionTo(player) <= REP_UNFRIENDLY || player->IsHostileTo(unit) || !unit->HasNpcFlag(UNIT_NPC_FLAG_FLIGHTMASTER))
     {
         LOG_DEBUG("network", "WorldSession::SendTaxiStatus - Unit ({}) not found.", guid.ToString());
         return;
@@ -202,13 +203,14 @@ void WorldSession::HandleActivateTaxiExpressOpcode(WorldPacket& recvData)
 
 void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
 {
-    ObjectGuid guid;           // used only for proper packet read
-    MovementInfo movementInfo; // used only for proper packet read
+    ObjectGuid guid;           // mover
+    MovementInfo movementInfo; // relayed to the players around once the transport change is done
     uint32 movementCounter;    // spline counter
 
     Unit* mover = _player->m_mover;
 
     recvData >> guid.ReadAsPacked();
+    movementInfo.guid = guid;
     ReadMovementInfo(recvData, &movementInfo);
     recvData >> movementCounter;
 
@@ -263,7 +265,22 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
         return;
 
     _player->SetExpectingChangeTransport(false);
-    WorldPacket data(_player->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) ? MSG_MOVE_ROOT : MSG_MOVE_UNROOT, recvData.size());
+
+    // The relay passes the client's movement info on: drop an invalid position and use server time,
+    // as ProcessMovementInfo does
+    if (!VerifyMovementPosition(movementInfo, _player))
+        return;
+
+    SynchronizeMovement(movementInfo);
+
+    // HandleMoveRootAck relays nothing while the transport change is pending, so send the root state here. The
+    // movement flags of a player its own client moves never carry MOVEMENTFLAG_ROOT: read the unit state, as SetRooted
+    // does before it unroots.
+    bool rooted = mover->IsImmobilizedState();
+    if (rooted) // a rooted unit doesn't move: no moving flags with the root, as in Unit::SendMoveRoot
+        movementInfo.RemoveMovementFlag(MOVEMENTFLAG_MASK_MOVING | MOVEMENTFLAG_MASK_MOVING_FLY);
+
+    WorldPacket data(rooted ? MSG_MOVE_ROOT : MSG_MOVE_UNROOT, recvData.size());
     WriteMovementInfo(&data, &movementInfo);
     mover->SendMessageToSet(&data, _player);
 }

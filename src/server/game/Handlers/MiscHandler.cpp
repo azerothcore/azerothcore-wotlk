@@ -17,12 +17,12 @@
 
 #include "AccountMgr.h"
 #include "BattlefieldMgr.h"
-#include "RBAC.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
 #include "Common.h"
+#include "Corpse.h"
 #include "DBCEnums.h"
 #include "DatabaseEnv.h"
 #include "GameObjectAI.h"
@@ -44,6 +44,7 @@
 #include "OutdoorPvP.h"
 #include "Pet.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "Spell.h"
@@ -53,8 +54,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <zlib.h>
-
-#include "Corpse.h"
 
 void WorldSession::HandleRepopRequestOpcode(WorldPacket& recv_data)
 {
@@ -127,9 +126,10 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     else if (guid.IsGameObject())
     {
         go = _player->GetMap()->GetGameObject(guid);
-        if (!go)
+        if (!go || !go->isSpawned() || !_player->CanUseGameObjectNow() || !go->IsWithinDistInMap(_player))
         {
-            LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - GameObject ({}) not found.", guid.ToString());
+            LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - GameObject ({}) not found or you can't interact with it.", guid.ToString());
+            _player->PlayerTalkClass->SendCloseGossip();
             return;
         }
     }
@@ -685,6 +685,12 @@ void WorldSession::HandleResurrectResponseOpcode(WorldPacket& recv_data)
     if (!GetPlayer()->isResurrectRequestedBy(guid))
         return;
 
+    if (GetPlayer()->HasResurrectRequestTimer() && !GetPlayer()->InArena() && GetPlayer()->HasCorpseReclaimDelay())
+    {
+        GetPlayer()->clearResurrectRequestData();
+        return;
+    }
+
     GetPlayer()->ResurectUsingRequestData();
 }
 
@@ -1048,32 +1054,20 @@ void WorldSession::HandleInspectHonorStatsOpcode(WorldPacket& recv_data)
     SendPacket(&data);
 }
 
-void WorldSession::HandleWorldTeleportOpcode(WorldPacket& recv_data)
+void WorldSession::HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport& packet)
 {
-    uint32 time;
-    uint32 mapid;
-    float PositionX;
-    float PositionY;
-    float PositionZ;
-    float Orientation;
-
-    recv_data >> time;                                      // time in m.sec.
-    recv_data >> mapid;
-    recv_data >> PositionX;
-    recv_data >> PositionY;
-    recv_data >> PositionZ;
-    recv_data >> Orientation;                               // o (3.141593 = 180 degrees)
-
     if (GetPlayer()->IsInFlight())
     {
         LOG_DEBUG("network", "Player '{}' ({}) in flight, ignore worldport command.", GetPlayer()->GetName(), GetPlayer()->GetGUID().ToString());
         return;
     }
 
-    LOG_DEBUG("network", "CMSG_WORLD_TELEPORT: Player = {}, Time = {}, map = {}, x = {}, y = {}, z = {}, o = {}", GetPlayer()->GetName(), time, mapid, PositionX, PositionY, PositionZ, Orientation);
+    LOG_DEBUG("network", "CMSG_WORLD_TELEPORT: Player = {}, Time = {}, map = {}, x = {}, y = {}, z = {}, o = {}",
+        GetPlayer()->GetName(), packet.Time, packet.MapID,
+        packet.PositionX, packet.PositionY, packet.PositionZ, packet.Orientation);
 
     if (HasPermission(rbac::RBAC_PERM_OPCODE_WORLD_TELEPORT))
-        GetPlayer()->TeleportTo(mapid, PositionX, PositionY, PositionZ, Orientation);
+        GetPlayer()->TeleportTo(packet.MapID, packet.PositionX, packet.PositionY, packet.PositionZ, packet.Orientation);
     else
         ChatHandler(this).SendNotification(LANG_PERMISSION_DENIED);
 }
@@ -1510,6 +1504,13 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
         return;
     }
 
+    Unit* mover = _player->m_mover;
+    if (!mover || !mover->IsInWorld() || mover->IsDuringRemoveFromWorld() || guid != mover->GetGUID())
+    {
+        recv_data.rfinish(); // prevent warnings spam
+        return;
+    }
+
     recv_data >> counter;
 
     MovementInfo movementInfo;
@@ -1519,22 +1520,19 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
     if (opcode != CMSG_MOVE_GRAVITY_DISABLE_ACK && opcode != CMSG_MOVE_GRAVITY_ENABLE_ACK)
         recv_data >> isApplied;
 
-    sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
-
-    Unit* mover = _player->m_mover;
-    Player* plrMover = mover->ToPlayer();
-
-    mover->m_movementInfo.flags = movementInfo.GetMovementFlags();
-
     // old map - async processing, ignore
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
+
+    Player* plrMover = mover->ToPlayer();
 
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recv_data))
     {
         recv_data.rfinish();                     // prevent warnings spam
         return;
     }
+
+    sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
 
     if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
         _player->SetPendingFlightChange(false);
@@ -1664,19 +1662,21 @@ void WorldSession::HandleAreaSpiritHealerQueueOpcode(WorldPacket& recv_data)
 {
     LOG_DEBUG("network", "WORLD: CMSG_AREA_SPIRIT_HEALER_QUEUE");
 
-    Battleground* bg = _player->GetBattleground();
-
     ObjectGuid guid;
     recv_data >> guid;
+
+    if (!_player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return;
 
     Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
     if (!unit)
         return;
 
-    if (!unit->IsSpiritService())                            // it's not spirit service
+    if (!unit->IsSpiritGuide() || !unit->IsFriendlyTo(_player) ||
+        !unit->IsWithinDistInMap(_player, AREA_SPIRIT_HEALER_RANGE))
         return;
 
-    if (bg)
+    if (Battleground* bg = _player->GetBattleground())
         bg->AddPlayerToResurrectQueue(guid, _player->GetGUID());
 
     if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(_player->GetZoneId()))
@@ -1757,10 +1757,5 @@ void WorldSession::HandleUpdateMissileTrajectory(WorldPacket& recvPacket)
     spell->m_targets.SetSpeed(speed);
 
     if (moveStop)
-    {
-        uint32 opcode;
-        recvPacket >> opcode;
-        recvPacket.SetOpcode(opcode);
-        HandleMovementOpcodes(recvPacket);
-    }
+        HandleEmbeddedMovement(recvPacket);
 }

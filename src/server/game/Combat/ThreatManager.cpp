@@ -149,6 +149,24 @@ void ThreatReference::UpdateTauntState(TauntState state)
     else
         HeapNotifyIncreased();
 
+    // a taunting victim is never suppressed; re-check suppression when the taunt starts or ends
+    // after the swap, state holds the previous taunt state
+    bool const wasTaunting = state >= TAUNT_STATE_TAUNT;
+    if (wasTaunting != IsTaunting())
+    {
+        bool const shouldBeSuppressed = ShouldBeSuppressed();
+        if (IsSuppressed() && !shouldBeSuppressed)
+        {
+            _online = ONLINE_STATE_ONLINE;
+            HeapNotifyIncreased();
+        }
+        else if (IsOnline() && shouldBeSuppressed)
+        {
+            _online = ONLINE_STATE_SUPPRESSED;
+            HeapNotifyDecreased();
+        }
+    }
+
     _mgr._needClientUpdate = true;
 }
 
@@ -214,7 +232,8 @@ void ThreatReference::HeapNotifyDecreased()
 }
 
 ThreatManager::ThreatManager(Unit* owner) : _owner(owner), _ownerCanHaveThreatList(false), _needClientUpdate(false), _updateTimer(THREAT_UPDATE_INTERVAL),
-    _sortedThreatList(std::make_unique<Heap>()), _currentVictimRef(nullptr), _fixateRef(nullptr)
+    _victimUpdatePending(false), _sortedThreatList(std::make_unique<Heap>()), _currentVictimRef(nullptr),
+    _fixateRef(nullptr)
 {
     for (int8 i = 0; i < MAX_SPELL_SCHOOL; ++i)
         _singleSchoolModifiers[i] = 1.0f;
@@ -242,7 +261,12 @@ void ThreatManager::Update(uint32 tdiff)
         _updateTimer = THREAT_UPDATE_INTERVAL;
     }
     else
+    {
         _updateTimer -= tdiff;
+        // a threat change since the last update put someone past the current victim: switch now, not on the timer
+        if (_victimUpdatePending)
+            UpdateVictimIfChanged();
+    }
 }
 
 Unit* ThreatManager::GetCurrentVictim()
@@ -400,6 +424,15 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
             return;
     }
 
+    // while riding a vehicle, all threat goes to the vehicle, not the pilot
+    if (Unit* vehicle = target->GetVehicleBase())
+    {
+        AddThreat(vehicle, amount, spell, ignoreModifiers, ignoreRedirects);
+        if (target->HasUnitTypeMask(UNIT_MASK_ACCESSORY)) // accessories are fully treated as components of the parent and cannot have threat
+            return;
+        amount = 0.0f;
+    }
+
     // if we cannot actually have a threat list, we instead just set combat state and avoid creating threat refs altogether
     if (!CanHaveThreatList())
     {
@@ -417,6 +450,14 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
     // apply threat modifiers to the amount
     if (!ignoreModifiers)
         amount = CalculateModifiedThreat(amount, target, spell);
+
+    // the owner's AI sees the threat once, before any of it is redirected; the redirected shares are not reported again
+    if (!ignoreRedirects)
+    {
+        if (Creature* creatureOwner = _owner->ToCreature())
+            if (creatureOwner->IsAIEnabled)
+                creatureOwner->AI()->CalculateThreat(target, amount, spell);
+    }
 
     // if we're increasing threat, send some/all of it to redirection targets instead if applicable
     if (!ignoreRedirects && amount > 0.0f)
@@ -468,6 +509,7 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
         if (ref->IsOnline())
             ref->AddThreat(amount);
 
+        FlagVictimUpdateIfOvertaken();
         return;
     }
 
@@ -484,14 +526,20 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
     if (!_currentVictimRef)
         UpdateVictim();
     else
+    {
+        FlagVictimUpdateIfOvertaken();
         ProcessAIUpdates();
+    }
 }
 
 void ThreatManager::ScaleThreat(Unit* target, float factor)
 {
     auto it = _myThreatListEntries.find(target->GetGUID());
-    if (it != _myThreatListEntries.end())
-        it->second->ScaleThreat(std::max<float>(factor, 0.0f));
+    if (it == _myThreatListEntries.end())
+        return;
+
+    it->second->ScaleThreat(std::max<float>(factor, 0.0f));
+    FlagVictimUpdateIfOvertaken();
 }
 
 void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target)
@@ -511,7 +559,14 @@ void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target)
             highest = a;
     }
 
-    AddThreat(target, highest->GetThreat() - GetThreat(target, true), nullptr, true, true);
+    float const threatDiff = highest->GetThreat() - GetThreat(target, true);
+    AddThreat(target, threatDiff, nullptr, true, true);
+
+    // a suppressed reference ignores AddThreat, but a taunt still matches the highest threat
+    if (threatDiff > 0.0f && !target->GetVehicleBase())
+        if (ThreatReference* ref = Acore::Containers::MapGetValuePtr(_myThreatListEntries, target->GetGUID()))
+            if (ref->IsSuppressed())
+                ref->AddThreat(threatDiff);
 }
 
 void ThreatManager::TauntUpdate()
@@ -611,10 +666,47 @@ void ThreatManager::UpdateVictim()
     bool const newHighest = newVictim && (newVictim != _currentVictimRef);
 
     _currentVictimRef = newVictim;
+    _victimUpdatePending = false;
     if (newHighest || _needClientUpdate)
     {
         SendThreatListToClients(newHighest);
         _needClientUpdate = false;
+    }
+
+    ProcessAIUpdates();
+}
+
+// runs on every threat change, so it only compares against the top of the list and leaves the reselect to Update():
+// a script's reset-then-set (or a loop over the whole list) is then seen as one change, like the timer tick sees it
+void ThreatManager::FlagVictimUpdateIfOvertaken()
+{
+    if (_victimUpdatePending || !_currentVictimRef || _sortedThreatList->empty())
+        return;
+
+    // a fixated target always wins; taunt updates the victim itself
+    if (_fixateRef && _fixateRef->IsAvailable())
+        return;
+
+    // nothing can take over unless the top of the list beats the current victim by the 110% melee margin
+    ThreatReference const* highest = _sortedThreatList->top();
+    if (highest != _currentVictimRef && CompareReferencesLT(_currentVictimRef, highest, 1.1f))
+        _victimUpdatePending = true;
+}
+
+// UpdateVictim() for a flagged threat change: only a new victim is sent to the clients, the timer tick sends the rest
+void ThreatManager::UpdateVictimIfChanged()
+{
+    _victimUpdatePending = false;
+
+    ThreatReference const* const newVictim = ReselectVictim();
+    if (newVictim != _currentVictimRef)
+    {
+        _currentVictimRef = newVictim;
+        if (newVictim)
+        {
+            SendThreatListToClients(true);
+            _needClientUpdate = false;
+        }
     }
 
     ProcessAIUpdates();
@@ -783,7 +875,11 @@ void ThreatManager::ForwardThreatForAssistingMe(Unit* assistant, float baseAmoun
 void ThreatManager::ResetAllMyThreatOnOthers()
 {
     for (auto const& pair : _threatenedByMe)
+    {
         pair.second->ScaleThreat(0.0f);
+        // the creature drops us on its next update, not on its 1s timer (Feign Death, Vanish)
+        pair.second->_mgr._victimUpdatePending = true;
+    }
 }
 
 void ThreatManager::RemoveMeFromThreatLists()

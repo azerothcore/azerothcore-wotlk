@@ -406,7 +406,11 @@ public:
 
         if (CreatureData const* data = creature->GetCreatureData())
             creature->SetPosition(data->posX, data->posY, data->posZ, data->orientation);
-        creature->DespawnOrUnsummon();
+        // Force the respawn timer: creatures already dead (captains speared by Svalna) keep the
+        // m_respawnTime their long corpse delay set, which ForcedDespawn recomputes only when forced.
+        // Under the default dynamic respawn mode RemoveCorpse keeps that stale time (it only ever
+        // pushes it further out), so without the timer they would not come back for a full day.
+        creature->DespawnOrUnsummon(0ms, 2s);
 
         creature->SetCorpseDelay(corpseDelay);
         creature->SetRespawnDelay(respawnDelay);
@@ -808,10 +812,11 @@ public:
                 me->setActive(true);
                 me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                 me->SetImmuneToAll(true);
-                if (Creature* svalna = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_SISTER_SVALNA)))
+                if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
                     svalna->AI()->DoAction(ACTION_START_GAUNTLET);
+
                 for (uint32 i = 0; i < 4; ++i)
-                    if (Creature* crusader = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_CAPTAIN_ARNATH + i)))
+                    if (Creature* crusader = _instance->GetCreature(DATA_CAPTAIN_ARNATH + i))
                         crusader->AI()->DoAction(ACTION_START_GAUNTLET);
 
                 Talk(SAY_CROK_INTRO_1);
@@ -844,7 +849,7 @@ public:
                     {
                         _handledWP4 = true;
                         Talk(SAY_CROK_FINAL_WP);
-                        if (Creature* svalna = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_SISTER_SVALNA)))
+                        if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
                             svalna->AI()->DoAction(ACTION_RESURRECT_CAPTAINS);
                     }
                 }
@@ -876,7 +881,7 @@ public:
                     {
                         _handledWP4 = true;
                         Talk(SAY_CROK_FINAL_WP);
-                        if (Creature* svalna = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_SISTER_SVALNA)))
+                        if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
                             svalna->AI()->DoAction(ACTION_RESURRECT_CAPTAINS);
                     }
                     break;
@@ -896,13 +901,15 @@ public:
                     break;
                 case 1:
                     minY = 2550.0f;
-                    if (Creature* svalna = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_SISTER_SVALNA)))
+                    if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
                         svalna->AI()->DoAction(ACTION_KILL_CAPTAIN);
+
                     break;
                 case 2:
                     minY = 2515.0f;
-                    if (Creature* svalna = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_SISTER_SVALNA)))
+                    if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
                         svalna->AI()->DoAction(ACTION_KILL_CAPTAIN);
+
                     break;
                 case 4:
                     minY = 2475.0f;
@@ -991,8 +998,9 @@ public:
             switch (_events.ExecuteEvent())
             {
                 case EVENT_ARNATH_INTRO_2:
-                    if (Creature* arnath = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_CAPTAIN_ARNATH)))
+                    if (Creature* arnath = _instance->GetCreature(DATA_CAPTAIN_ARNATH))
                         arnath->AI()->Talk(SAY_ARNATH_INTRO_2);
+
                     break;
                 case EVENT_CROK_INTRO_3:
                     Talk(SAY_CROK_INTRO_3);
@@ -1091,12 +1099,12 @@ public:
             _JustDied();
             Talk(SAY_SVALNA_DEATH);
 
-            if (Creature* crok = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CROK_SCOURGEBANE))) // _isEventDone = true, setActive(false)
+            if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE)) // _isEventDone = true, setActive(false)
                 crok->AI()->DoAction(ACTION_RESET_EVENT);
 
             Milliseconds delay = 6s;
             for (uint32 i = 0; i < 4; ++i)
-                if (Creature* crusader = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CAPTAIN_ARNATH + i)))
+                if (Creature* crusader = instance->GetCreature(DATA_CAPTAIN_ARNATH + i))
                     if (crusader->IsAlive())
                     {
                         if (crusader->GetEntry() == crusader->GetCreatureData()->id)
@@ -1109,11 +1117,11 @@ public:
                     }
         }
 
-        void JustEngagedWith(Unit* /*attacker*/) override
+        void JustEngagedWith(Unit* who) override
         {
-            _JustEngagedWith();
+            _JustEngagedWith(who);
             me->LowerPlayerDamageReq(me->GetMaxHealth());
-            if (Creature* crok = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CROK_SCOURGEBANE)))
+            if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE))
             {
                 crok->AI()->Talk(SAY_CROK_COMBAT_SVALNA);
                 crok->AI()->AttackStart(me);
@@ -1312,7 +1320,7 @@ public:
     {
         if (action == ACTION_START_GAUNTLET)
         {
-            if (Creature* crok = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CROK_SCOURGEBANE)))
+            if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE))
             {
                 FollowAngle = me->GetAngle(crok) + me->GetOrientation();
                 FollowDist = me->GetDistance2d(crok);
@@ -1339,8 +1347,12 @@ public:
             return;
 
         me->GetMotionMaster()->Clear(false);
-        if (Creature* crok = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_CROK_SCOURGEBANE)))
+        if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE))
+        {
+            // MoveFollow never clears the evade state _EnterEvadeMode sets, unlike MoveTargetedHome
+            me->ClearUnitState(UNIT_STATE_EVADE);
             me->GetMotionMaster()->MoveFollow(crok, FollowDist, FollowAngle, MOTION_SLOT_IDLE);
+        }
         else
             me->GetMotionMaster()->MoveTargetedHome();
 
@@ -2721,14 +2733,21 @@ class spell_icc_sprit_alarm : public SpellScript
                 return;
         }
 
-        if (GameObject* trap = GetCaster()->FindNearestGameObject(trapId, 5.0f))
+        // the alarms are ownerless trap gameobjects casting on their own
+        WorldObject* caster = GetCaster();
+        if (!caster)
+            caster = GetGObjCaster();
+        if (!caster)
+            return;
+
+        if (GameObject* trap = caster->FindNearestGameObject(trapId, 5.0f))
         {
             trap->SetRespawnTime(trap->GetGOInfo()->GetAutoCloseTime() / IN_MILLISECONDS);
         }
 
         std::list<Creature*> wards;
-        GetCaster()->GetCreatureListWithEntryInGrid(wards, NPC_DEATHBOUND_WARD, 150.0f);
-        wards.sort(Acore::ObjectDistanceOrderPred(GetCaster()));
+        caster->GetCreatureListWithEntryInGrid(wards, NPC_DEATHBOUND_WARD, 150.0f);
+        wards.sort(Acore::ObjectDistanceOrderPred(caster));
         for (std::list<Creature*>::iterator itr = wards.begin(); itr != wards.end(); ++itr)
         {
             if ((*itr)->IsAlive() && (*itr)->HasAura(SPELL_STONEFORM))
@@ -2754,7 +2773,15 @@ class spell_icc_geist_alarm : public SpellScript
     void HandleEvent(SpellEffIndex effIndex)
     {
         PreventHitDefaultEffect(effIndex);
-        if (InstanceScript* instance = GetCaster()->GetInstanceScript())
+
+        // the alarms are ownerless trap gameobjects casting on their own
+        WorldObject* caster = GetCaster();
+        if (!caster)
+            caster = GetGObjCaster();
+        if (!caster)
+            return;
+
+        if (InstanceScript* instance = caster->GetInstanceScript())
         {
             Position p = {4356.77f, 2971.90f, 360.52f, M_PI / 2};
             if (Creature* l = instance->instance->SummonCreature(NPC_VENGEFUL_FLESHREAPER, p))
@@ -3022,7 +3049,7 @@ public:
     {
         if (InstanceScript* instance = player->GetInstanceScript())
             if (instance->GetBossState(DATA_SISTER_SVALNA) != DONE)
-                if (Creature* crok = ObjectAccessor::GetCreature(*player, instance->GetGuidData(DATA_CROK_SCOURGEBANE)))
+                if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE))
                 {
                     if (!crok->IsAlive())
                     {
@@ -3034,6 +3061,7 @@ public:
                     else
                         crok->AI()->DoAction(ACTION_START_GAUNTLET);
                 }
+
         return true;
     }
 };
@@ -3690,7 +3718,7 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
         {
             me->SetCanFly(false);
             me->SetDisableGravity(false);
-            me->RemoveByteFlag(UNIT_FIELD_BYTES_1, 3, UNIT_BYTE1_FLAG_ALWAYS_STAND | UNIT_BYTE1_FLAG_HOVER);
+            me->SetAnimTier(AnimTier::Ground);
             me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
         }
     }
@@ -3722,6 +3750,7 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
         bool hordeSide = action == HORDE_AREATRIGGER || action == HORDE_AREATRIGGER + 1;
         Position landingPosition = hordeSide ? posHordeMove : posAllianceMove;
 
+        me->SetAnimTier(AnimTier::Fly);
         me->GetMotionMaster()->MovePoint(1, landingPosition);
         me->SetHomePosition(landingPosition);
 
@@ -3730,11 +3759,11 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
 
     void MovementInform(uint32 type, uint32 id) override
     {
-        if (type == EFFECT_MOTION_TYPE && id == 1)
+        if (type == POINT_MOTION_TYPE && id == 1)
         {
             me->SetCanFly(false);
             me->SetDisableGravity(false);
-            me->RemoveByteFlag(UNIT_FIELD_BYTES_1, 3, UNIT_BYTE1_FLAG_ALWAYS_STAND | UNIT_BYTE1_FLAG_HOVER);
+            me->SetAnimTier(AnimTier::Ground);
             _canResetFlyingEffects = false;
         }
     }
@@ -3746,7 +3775,7 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
         {
             me->SetCanFly(false);
             me->SetDisableGravity(false);
-            me->RemoveByteFlag(UNIT_FIELD_BYTES_1, 3, UNIT_BYTE1_FLAG_ALWAYS_STAND | UNIT_BYTE1_FLAG_HOVER);
+            me->SetAnimTier(AnimTier::Ground);
         }
     }
 
@@ -4349,8 +4378,9 @@ public:
     {
         if (InstanceScript* instance = player->GetInstanceScript())
             if (instance->GetBossState(DATA_SINDRAGOSA_GAUNTLET) == NOT_STARTED)
-                if (Creature* gauntlet = ObjectAccessor::GetCreature(*player, instance->GetGuidData(NPC_SINDRAGOSA_GAUNTLET)))
+                if (Creature* gauntlet = instance->GetCreature(DATA_SINDRAGOSA_GAUNTLET_NPC))
                     gauntlet->AI()->DoAction(ACTION_START_GAUNTLET);
+
         return true;
     }
 };
@@ -4364,8 +4394,9 @@ public:
     {
         if (InstanceScript* instance = player->GetInstanceScript())
             if (instance->GetData(DATA_PUTRICIDE_TRAP_STATE) == NOT_STARTED)
-                if (Creature* trap = ObjectAccessor::GetCreature(*player, instance->GetGuidData(NPC_PUTRICADES_TRAP)))
+                if (Creature* trap = instance->GetCreature(DATA_PUTRICIDE_TRAP))
                     trap->AI()->DoAction(ACTION_START_GAUNTLET);
+
         return true;
     }
 };

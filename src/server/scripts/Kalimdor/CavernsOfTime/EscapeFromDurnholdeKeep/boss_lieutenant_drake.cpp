@@ -51,9 +51,9 @@ struct boss_lieutenant_drake : public BossAI
         me->GetMotionMaster()->MoveWaypoint(pathId, false);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         Talk(SAY_AGGRO);
         scheduler.Schedule(4s, [this](TaskContext context)
         {
@@ -65,7 +65,7 @@ struct boss_lieutenant_drake : public BossAI
             {
                 Talk(SAY_SHOUT);
             }
-            DoCastSelf(SPELL_FRIGHTENING_SHOUT);
+            DoCastVictim(SPELL_FRIGHTENING_SHOUT);
             context.Repeat(25s);
         }).Schedule(9s, [this](TaskContext context)
         {

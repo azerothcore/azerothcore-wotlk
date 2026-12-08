@@ -208,6 +208,7 @@ public:
     void RemoveCreatureSummon(ObjectGuid const& guid);
 
     SmartAIEventList const& GetEvents() const { return mEvents; }
+    bool HasAnyEventWithFlag(uint32 flag) const { return _allEventFlags & flag; }
 
 private:
     void IncPhase(uint32 p);
@@ -242,6 +243,8 @@ private:
     bool mUseTextTimer;
     uint32 mCurrentPriority;
     bool mEventSortingRequired;
+
+    uint32 _allEventFlags;
 
     // Xinef: misc
     bool _allowPhaseReset;

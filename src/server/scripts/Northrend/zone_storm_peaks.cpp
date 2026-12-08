@@ -205,12 +205,14 @@ public:
 enum eTimeLost
 {
     NPC_TIME_LOST_PROTO_DRAKE = 32491,
-    NPC_VYRAGOSA = 32630,
+    NPC_VYRAGOSA              = 32630,
 
-    SPELL_TIME_SHIFT = 61084,
-    SPELL_TIME_LAPSE = 51020,
-    SPELL_FROST_BREATH = 47425,
-    SPELL_FROST_CLEAVE = 51857,
+    SPELL_TIME_SHIFT          = 61084,
+    SPELL_TIME_LAPSE          = 51020,
+    SPELL_FROST_BREATH        = 47425,
+    SPELL_FROST_CLEAVE        = 51857,
+
+    ACTION_TLPD_REVEAL        = 1
 };
 
 class npc_time_lost_proto_drake : public CreatureScript
@@ -227,18 +229,33 @@ public:
             scheduler.CancelAll();
         }
 
-        void InitializeAI() override
+        void JustRespawned() override
         {
-            ScriptedAI::InitializeAI();
+            Reset();
             me->SetAnimTier(AnimTier::Fly);
             me->setActive(true);
-            me->SetVisible(false);
-            me->SetImmuneToAll(true);
+            ArmHiddenState();
+        }
 
-            me->m_Events.AddEventAtOffset([&] {
+        void DoAction(int32 action) override
+        {
+            if (action == ACTION_TLPD_REVEAL)
+            {
                 me->SetVisible(true);
                 me->SetImmuneToAll(false);
-            }, Hours(urand(6, 22)));
+                me->GetMotionMaster()->MoveWaypoint(me->GetWaypointPath(), true);
+            }
+        }
+
+        void ArmHiddenState()
+        {
+            me->SetVisible(false);
+            me->SetImmuneToAll(true);
+            me->GetMotionMaster()->MoveIdle();
+
+            me->m_Events.AddEventAtOffset([&] {
+                DoAction(ACTION_TLPD_REVEAL);
+            }, Seconds(urand(0, 60 * 60 * 16)));
         }
 
         void JustEngagedWith(Unit* who) override
@@ -1378,6 +1395,42 @@ class spell_q13048_time_period : public SpellScript
     }
 };
 
+// Quest The Warm-Up (12996)
+// Right-clicking a target while driving sends the pet attack command, which sets the victim through
+// AttackStart. VehicleAI has no melee, so deliver the swings here.
+struct npc_warbear_matriarch : public VehicleAI
+{
+    explicit npc_warbear_matriarch(Creature* creature) : VehicleAI(creature) { }
+
+    void AttackStart(Unit* victim) override
+    {
+        // no MoveChase, movement stays with the driver
+        if (victim)
+            me->Attack(victim, true);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        VehicleAI::UpdateAI(diff);
+
+        Unit* victim = me->GetVictim();
+        if (!victim)
+            return;
+
+        if (!me->GetCharmer() || !me->IsValidAttackTarget(victim))
+        {
+            me->AttackStop();
+            return;
+        }
+
+        // driven vehicles don't auto-face, so gate swings like player melee does
+        if (!me->IsWithinBoundaryRadius(victim) && !me->HasInArc(2 * float(M_PI) / 3, victim))
+            return;
+
+        DoMeleeAttackIfReady();
+    }
+};
+
 void AddSC_storm_peaks()
 {
     RegisterCreatureAI(npc_frosthound);
@@ -1407,4 +1460,5 @@ void AddSC_storm_peaks()
     RegisterSpellScript(spell_q13010_jokkum_summon);
     RegisterSpellScript(spell_riding_jokkum);
     RegisterSpellScript(spell_q13048_time_period);
+    RegisterCreatureAI(npc_warbear_matriarch);
 }
