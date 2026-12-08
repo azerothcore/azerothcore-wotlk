@@ -570,12 +570,38 @@ void WorldSession::HandleCalendarEventInvite(WorldPacket& recvData)
 
     recvData >> eventId >> inviteId >> name >> isPreInvite >> isGuildEvent;
 
-    if (Player* player = ObjectAccessor::FindPlayerByName(name.c_str(), false))
+    CalendarEvent* calendarEvent = nullptr;
+    if (!isPreInvite)
+    {
+        calendarEvent = sCalendarMgr->GetEvent(eventId);
+        if (!calendarEvent)
+        {
+            sCalendarMgr->SendCalendarCommandResult(playerGuid, CALENDAR_ERROR_EVENT_INVALID);
+            return;
+        }
+
+        if (!sCalendarMgr->CanEditEvent(*calendarEvent, _player) || calendarEvent->IsGuildAnnouncement())
+        {
+            sCalendarMgr->SendCalendarCommandResult(playerGuid, CALENDAR_ERROR_PERMISSIONS);
+            return;
+        }
+
+        if (sCalendarMgr->GetEventInvites(eventId).size() >= CALENDAR_MAX_INVITES)
+        {
+            sCalendarMgr->SendCalendarCommandResult(playerGuid, CALENDAR_ERROR_INVITES_EXCEEDED);
+            return;
+        }
+    }
+
+    bool isIgnoring = false;
+    Player* player = ObjectAccessor::FindPlayerByName(name.c_str(), false);
+    if (player)
     {
         // Invitee is online
         inviteeGuid = player->GetGUID();
         inviteeTeamId = player->GetTeamId();
         inviteeGuildId = player->GetGuildId();
+        isIgnoring = player->GetSocial() && player->GetSocial()->HasIgnore(playerGuid);
     }
     else
     {
@@ -603,34 +629,43 @@ void WorldSession::HandleCalendarEventInvite(WorldPacket& recvData)
         return;
     }
 
-    // xinef: sync query
-    if (QueryResult result = CharacterDatabase.Query("SELECT flags FROM character_social WHERE guid = {} AND friend = {}", inviteeGuid.GetCounter(), playerGuid.GetCounter()))
+    if (!player)
     {
-        Field* fields = result->Fetch();
-        if (fields[0].Get<uint8>() & SOCIAL_FLAG_IGNORED)
+        // xinef: sync query
+        if (QueryResult result = CharacterDatabase.Query("SELECT flags FROM character_social WHERE guid = {} AND friend = {}", inviteeGuid.GetCounter(), playerGuid.GetCounter()))
         {
-            sCalendarMgr->SendCalendarCommandResult(playerGuid, CALENDAR_ERROR_IGNORING_YOU_S, name.c_str());
-            return;
+            Field* fields = result->Fetch();
+            if (fields[0].Get<uint8>() & SOCIAL_FLAG_IGNORED)
+                isIgnoring = true;
         }
+    }
+
+    if (isIgnoring)
+    {
+        sCalendarMgr->SendCalendarCommandResult(playerGuid, CALENDAR_ERROR_IGNORING_YOU_S, name.c_str());
+        return;
     }
 
     if (!isPreInvite)
     {
-        if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
+        if (sCalendarMgr->GetEventInviteForPlayer(eventId, inviteeGuid))
         {
-            if (calendarEvent->IsGuildEvent() && calendarEvent->GetGuildId() == inviteeGuildId)
-            {
-                // we can't invite guild members to guild events
-                sCalendarMgr->SendCalendarCommandResult(playerGuid, CALENDAR_ERROR_NO_GUILD_INVITES);
-                return;
-            }
-
-            // 946684800 is 01/01/2000 00:00:00 - default response time
-            CalendarInvite* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), eventId, inviteeGuid, playerGuid, 946684800, CALENDAR_STATUS_INVITED, CALENDAR_RANK_PLAYER, "");
-            sCalendarMgr->AddInvite(calendarEvent, invite);
+            sCalendarMgr->SendCalendarCommandResult(
+                playerGuid, CALENDAR_ERROR_ALREADY_INVITED_TO_EVENT_S, name.c_str());
+            return;
         }
-        else
-            sCalendarMgr->SendCalendarCommandResult(playerGuid, CALENDAR_ERROR_EVENT_INVALID);
+
+        if (calendarEvent->IsGuildEvent() && calendarEvent->GetGuildId() &&
+            calendarEvent->GetGuildId() == inviteeGuildId)
+        {
+            // we can't invite guild members to guild events
+            sCalendarMgr->SendCalendarCommandResult(playerGuid, CALENDAR_ERROR_NO_GUILD_INVITES);
+            return;
+        }
+
+        // 946684800 is 01/01/2000 00:00:00 - default response time
+        CalendarInvite* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), eventId, inviteeGuid, playerGuid, 946684800, CALENDAR_STATUS_INVITED, CALENDAR_RANK_PLAYER, "");
+        sCalendarMgr->AddInvite(calendarEvent, invite);
     }
     else
     {
