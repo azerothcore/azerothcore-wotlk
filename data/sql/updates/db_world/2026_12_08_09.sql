@@ -1,3 +1,4 @@
+-- DB update 2026_12_08_08 -> 2026_12_08_09
 --
 -- Bloodmyst Isle: remove the 38 unpooled legacy Tin / Silver Vein spawns (VerifiedBuild 0, phaseMask 255).
 -- 2021_03_16_00 added them to pool 11646 "Mineral Veins - Bloodmyst Isle"; 2021_12_06_03 deleted that pool,
