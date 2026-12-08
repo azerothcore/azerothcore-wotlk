@@ -2035,7 +2035,7 @@ CharactersPerAccount = 50
 #
 #    CharactersPerRealm
 #        Description: Limit number of characters per account on this realm.
-#        Note:        Client cannot display more than 10 characters without being modified.
+#        Note:        Values above 10 need a client that can list more than 10 characters.
 #        Range:       1-255
 #        Default:     10 - (Client limitation)
 

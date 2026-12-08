@@ -420,7 +420,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         if (result)
         {
             Field* fields = result->Fetch();
-            createInfo->CharCount = uint8(fields[0].Get<uint64>()); // SQL's COUNT() returns uint64 but it will always be less than uint8.Max
+            createInfo->CharCount = uint32(fields[0].Get<uint64>());
 
             if (createInfo->CharCount >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
             {
@@ -573,13 +573,6 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
             newChar->SetAtLoginFlag(AT_LOGIN_FIRST);              // First login
 
-            // Recheck CharCount before Player is saved
-            if (createInfo->CharCount >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
-            {
-                SendCharCreate(CHAR_CREATE_SERVER_LIMIT);
-                return;
-            }
-
             CharacterDatabaseTransaction characterTransaction = CharacterDatabase.BeginTransaction();
             LoginDatabaseTransaction trans = LoginDatabase.BeginTransaction();
 
@@ -588,7 +581,8 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
             createInfo->CharCount++;
 
             LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_REP_REALM_CHARACTERS);
-            stmt->SetData(0, createInfo->CharCount);
+            // realmcharacters.numchars is TINYINT UNSIGNED
+            stmt->SetData(0, uint8(std::min<uint32>(createInfo->CharCount, 255)));
             stmt->SetData(1, GetAccountId());
             stmt->SetData(2, realm.Id.Realm);
             trans->Append(stmt);
@@ -617,7 +611,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_CREATE_INFO);
         stmt->SetData(0, GetAccountId());
-        stmt->SetData(1, (skipCinematics == 1 || createInfo->Class == CLASS_DEATH_KNIGHT) ? 10 : 1);
+        stmt->SetData(1, (skipCinematics == 1 || createInfo->Class == CLASS_DEATH_KNIGHT) ? sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM) : 1);
         queryCallback.WithPreparedCallback(std::move(finalizeCharacterCreation)).SetNextQuery(CharacterDatabase.AsyncQuery(stmt));
     }));
 }
