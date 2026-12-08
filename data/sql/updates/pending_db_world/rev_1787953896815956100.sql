@@ -71,9 +71,9 @@ UPDATE `creature` SET `position_x`=3852.050049, `position_y`=665.716980, `positi
 -- once, not a timer each conscript keeps for itself: all 94 volleys in the sniff have every one
 -- of their casts on a single timestamp - span 0.000s, 37 of them with 8 casters and 9 with all 9
 -- - landing 15-16s apart. npc_heated_battle_captain casts it on every living formation member
--- instead, so the per-conscript row only gets in the way. The script keeps the out of combat
--- gate this row carried: the ghouls a volley drops join the fight the line is already in, so
--- summoning through combat only feeds the wave the line is trying to clear.
+-- instead, so the per-conscript row only gets in the way. The volley stops while the captain is
+-- in combat, so it does not feed a wave the line is already clearing. Only the captain's combat
+-- state gates it: a conscript pulled on its own keeps summoning.
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0) AND (`entryorguid` IN (27564, 27749));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (27564, 0, 0, 0, 9, 0, 100, 0, 0, 0, 2300, 3900, 5, 30, 11, 15620, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Alliance Conscript - Within 5-30 Range - Cast \'Shoot\''),
@@ -401,7 +401,7 @@ UPDATE `creature` SET `position_x`=3703.879883, `position_y`=699.020996, `positi
 UPDATE `creature` SET `position_x`=3701.000000, `position_y`=697.627014, `position_z`=89.976601, `orientation`=0.463364, `wander_distance`=0.00, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `guid`=112220 AND `id`=27564;
 UPDATE `creature` SET `position_x`=3700.659912, `position_y`=699.822021, `position_z`=89.878098, `orientation`=6.056540, `wander_distance`=0.00, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `guid`=112219 AND `id`=27564;
 
-DELETE FROM `creature_addon` WHERE `guid` IN (@CGUID+9,112198,112199,112196,112209,112197,112211,112208,106514,112220,112219,112243,112244,112245,112246);
+DELETE FROM `creature_addon` WHERE `guid` IN (@CGUID+9,112198,112199,112196,112209,112197,112211,112208,112243,112244,112245,112246);
 INSERT INTO `creature_addon` (`guid`,`bytes2`,`emote`) VALUES
 (@CGUID+9, 2, 376),
 (112198, 2, 376),

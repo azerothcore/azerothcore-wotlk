@@ -1176,8 +1176,8 @@ private:
         dragon->GetMotionMaster()->MoveWaypoint(pathId, false);
     }
 
-    // Armed from Reset and dropped again the moment the captain is pulled in, so a volley only
-    // lands between fights - its ghouls would otherwise join the one already running.
+    // Armed from Reset and cancelled when the captain is pulled in. Only the captain's combat
+    // state gates it: a conscript fighting on its own still summons.
     void ScheduleGhoulSummons()
     {
         scheduler.CancelGroup(GROUP_GHOUL);
