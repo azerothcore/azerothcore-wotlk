@@ -26,12 +26,13 @@
  *        SpellMgr::LoadSpellInfoCustomAttributes.
  *
  * A spell is binary, all-or-nothing instead of partially resisted, when it has an effect with a value that
- * shares its implicit targets with one of its damage effects. A spell without damage effects is binary as
- * soon as one effect has a value, which is the polymorph, fear and root case.
+ * shares both of its implicit targets, TargetA and TargetB, with one of its damage effects. A spell without
+ * damage effects is binary as soon as one effect has a value, which is the polymorph, fear and root case.
  *
  * An effect has a value when CalcValue() is non-zero, or when the spell is an interrupt or breaks stealth
  * and does not have NO_IMMUNITIES. Dummy, script, heal, force-cast, knockback and trigger effects never make
- * a spell binary, and neither do SPELL_ATTR3_ALWAYS_HIT or SPELL_ATTR0_CU_IGNORE_BINARY.
+ * a spell binary. SPELL_ATTR3_ALWAYS_HIT, SPELL_ATTR0_CU_IGNORE_BINARY and the mage Frostbolt and warlock
+ * Haunt/Drain Soul family rules win before anything else.
  */
 
 class BinarySpellDetectionTest : public ::testing::Test
@@ -172,6 +173,24 @@ TEST_F(BinarySpellDetectionTest, DamageAndSlowOnDifferentTarget_NotBinary)
     EXPECT_FALSE(IsBinarySpell(*spell));
 }
 
+// A damage effect and a slow on the same TargetA but a different TargetB are not a binary pair
+TEST_F(BinarySpellDetectionTest, SameTargetADifferentTargetB_NotBinary)
+{
+    auto spell = SpellInfoBuilder()
+        .WithEffect(0, SPELL_EFFECT_SCHOOL_DAMAGE)
+        .WithEffectBasePoints(0, 0)
+        .WithEffectDieSides(0, 1)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY, TARGET_UNIT_CASTER)
+        .WithEffect(1, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_DECREASE_SPEED)
+        .WithEffectBasePoints(1, 0)
+        .WithEffectDieSides(1, 1)
+        .WithEffectImplicitTargets(1, TARGET_UNIT_TARGET_ENEMY, TARGET_UNIT_TARGET_ALLY)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_FROST)
+        .BuildUnique();
+
+    EXPECT_FALSE(IsBinarySpell(*spell));
+}
+
 // A knockback is not resistable, so it must not turn an otherwise plain nuke binary
 TEST_F(BinarySpellDetectionTest, DamageAndKnockBack_NotBinary)
 {
@@ -217,6 +236,94 @@ TEST_F(BinarySpellDetectionTest, TriggerSpellEffectOnly_NotBinary)
         .WithEffectDieSides(0, 1)
         .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY)
         .WithSchoolMask(SPELL_SCHOOL_MASK_FROST)
+        .BuildUnique();
+
+    EXPECT_FALSE(IsBinarySpell(*spell));
+}
+
+// A force cast that carries a value is not a resistable effect on its own
+TEST_F(BinarySpellDetectionTest, ForceCastWithValue_NotBinary)
+{
+    auto spell = SpellInfoBuilder()
+        .WithEffect(0, SPELL_EFFECT_FORCE_CAST_WITH_VALUE)
+        .WithEffectBasePoints(0, 10)
+        .WithEffectDieSides(0, 1)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_FROST)
+        .BuildUnique();
+
+    EXPECT_FALSE(IsBinarySpell(*spell));
+}
+
+// SPELL_EFFECT_FORCE_CAST_2 is ignored the same way as the other force cast effects
+TEST_F(BinarySpellDetectionTest, ForceCast2_NotBinary)
+{
+    auto spell = SpellInfoBuilder()
+        .WithEffect(0, SPELL_EFFECT_FORCE_CAST_2)
+        .WithEffectBasePoints(0, 10)
+        .WithEffectDieSides(0, 1)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_FROST)
+        .BuildUnique();
+
+    EXPECT_FALSE(IsBinarySpell(*spell));
+}
+
+// Frostbolt stays non-binary, the mage family rule wins over the damage and slow pair
+TEST_F(BinarySpellDetectionTest, MageFrostboltFamily_NotBinary)
+{
+    auto spell = SpellInfoBuilder()
+        .WithSpellFamilyName(SPELLFAMILY_MAGE)
+        .WithSpellFamilyFlags(0x20)
+        .WithEffect(0, SPELL_EFFECT_SCHOOL_DAMAGE)
+        .WithEffectBasePoints(0, 0)
+        .WithEffectDieSides(0, 1)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY)
+        .WithEffect(1, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_DECREASE_SPEED)
+        .WithEffectBasePoints(1, 0)
+        .WithEffectDieSides(1, 1)
+        .WithEffectImplicitTargets(1, TARGET_UNIT_TARGET_ENEMY)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_FROST)
+        .BuildUnique();
+
+    EXPECT_FALSE(IsBinarySpell(*spell));
+}
+
+// Haunt stays non-binary, the warlock family rule wins over the damage and slow pair
+TEST_F(BinarySpellDetectionTest, WarlockHauntFamily_NotBinary)
+{
+    auto spell = SpellInfoBuilder()
+        .WithSpellFamilyName(SPELLFAMILY_WARLOCK)
+        .WithSpellFamilyFlags(0, 0x40000)
+        .WithEffect(0, SPELL_EFFECT_SCHOOL_DAMAGE)
+        .WithEffectBasePoints(0, 0)
+        .WithEffectDieSides(0, 1)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY)
+        .WithEffect(1, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_DECREASE_SPEED)
+        .WithEffectBasePoints(1, 0)
+        .WithEffectDieSides(1, 1)
+        .WithEffectImplicitTargets(1, TARGET_UNIT_TARGET_ENEMY)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_SHADOW)
+        .BuildUnique();
+
+    EXPECT_FALSE(IsBinarySpell(*spell));
+}
+
+// Drain Soul stays non-binary, the warlock family rule wins over the damage and slow pair
+TEST_F(BinarySpellDetectionTest, WarlockDrainSoulFamily_NotBinary)
+{
+    auto spell = SpellInfoBuilder()
+        .WithSpellFamilyName(SPELLFAMILY_WARLOCK)
+        .WithSpellFamilyFlags(0x4000)
+        .WithEffect(0, SPELL_EFFECT_SCHOOL_DAMAGE)
+        .WithEffectBasePoints(0, 0)
+        .WithEffectDieSides(0, 1)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY)
+        .WithEffect(1, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_DECREASE_SPEED)
+        .WithEffectBasePoints(1, 0)
+        .WithEffectDieSides(1, 1)
+        .WithEffectImplicitTargets(1, TARGET_UNIT_TARGET_ENEMY)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_SHADOW)
         .BuildUnique();
 
     EXPECT_FALSE(IsBinarySpell(*spell));

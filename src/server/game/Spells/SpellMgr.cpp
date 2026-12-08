@@ -110,6 +110,8 @@ namespace
             case SPELL_EFFECT_SCRIPT_EFFECT:
             case SPELL_EFFECT_HEAL:
             case SPELL_EFFECT_FORCE_CAST:
+            case SPELL_EFFECT_FORCE_CAST_WITH_VALUE:
+            case SPELL_EFFECT_FORCE_CAST_2:
             case SPELL_EFFECT_KNOCK_BACK:
             case SPELL_EFFECT_KNOCK_BACK_DEST:
             case SPELL_EFFECT_TRIGGER_SPELL:
@@ -129,12 +131,20 @@ namespace
  *
  * A spell is binary when it has an effect with a value that shares its implicit targets with one of its damage
  * effects, and also when it has no damage effects at all and one effect has a value (polymorph, fear, root).
- * SPELL_ATTR3_ALWAYS_HIT and SPELL_ATTR0_CU_IGNORE_BINARY are checked first. This is the first pass only, the
- * PERIODIC_TRIGGER_SPELL check in SpellMgr::LoadSpellInfoCustomAttributes can still clear the flag afterwards.
+ * SPELL_ATTR3_ALWAYS_HIT, SPELL_ATTR0_CU_IGNORE_BINARY and the Frostbolt / Haunt / Drain Soul family rules are
+ * checked first. This is the first pass only, the PERIODIC_TRIGGER_SPELL check in
+ * SpellMgr::LoadSpellInfoCustomAttributes can still clear the flag afterwards.
  */
 bool IsBinarySpell(SpellInfo const& spellInfo)
 {
     if (spellInfo.HasAttribute(SPELL_ATTR3_ALWAYS_HIT) || spellInfo.HasAttribute(SPELL_ATTR0_CU_IGNORE_BINARY))
+        return false;
+
+    if (spellInfo.SpellFamilyName == SPELLFAMILY_MAGE && (spellInfo.SpellFamilyFlags[0] & 0x20))
+        return false;
+
+    if (spellInfo.SpellFamilyName == SPELLFAMILY_WARLOCK &&
+        ((spellInfo.SpellFamilyFlags[1] & 0x40000) || (spellInfo.SpellFamilyFlags[0] & 0x4000)))
         return false;
 
     bool hasDamageEffect = false;
@@ -3562,7 +3572,6 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
             }
         }
 
-        // Xinef: spells ignoring hit result should not be binary
         if (IsBinarySpell(*spellInfo))
             spellInfo->AttributesCu |= SPELL_ATTR0_CU_BINARY_SPELL;
 
