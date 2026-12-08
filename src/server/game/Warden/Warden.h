@@ -32,7 +32,8 @@ enum WardenOpcodes
     WARDEN_CMSG_CHEAT_CHECKS_RESULT             = 2,
     WARDEN_CMSG_MEM_CHECKS_RESULT               = 3,        // only sent if MEM_CHECK bytes doesn't match
     WARDEN_CMSG_HASH_RESULT                     = 4,
-    WARDEN_CMSG_MODULE_FAILED                   = 5,        // this is sent when client failed to load uploaded module due to cache fail
+    // Not sent by the built-in module; a corrupt download is reported as WARDEN_CMSG_MODULE_MISSING
+    WARDEN_CMSG_MODULE_FAILED                   = 5,
 
     // Server->Client
     WARDEN_SMSG_MODULE_USE                      = 0,
