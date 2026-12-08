@@ -9756,6 +9756,19 @@ std::string ObjectMgr::GetAcoreString(uint32 entry, LocaleConstant locale) const
     return msg;
 }
 
+void ObjectMgr::AddAcoreStringForTest(uint32 entry, LocaleConstant locale, std::string content)
+{
+    if (static_cast<uint32>(locale) >= TOTAL_LOCALES || content.empty())
+        return;
+
+    AddLocaleString(std::move(content), locale, _acoreStringStore[entry].Content);
+}
+
+void ObjectMgr::RemoveAcoreStringForTest(uint32 entry)
+{
+    _acoreStringStore.erase(entry);
+}
+
 void ObjectMgr::LoadFishingBaseSkillLevel()
 {
     uint32 oldMSTime = getMSTime();

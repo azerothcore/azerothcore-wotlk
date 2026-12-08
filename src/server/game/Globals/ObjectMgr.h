@@ -1410,6 +1410,8 @@ public:
     }
     [[nodiscard]] std::string GetAcoreString(uint32 entry, LocaleConstant locale) const;
     [[nodiscard]] std::string GetAcoreStringForDBCLocale(uint32 entry) const { return GetAcoreString(entry, DBCLocaleIndex); }
+    void AddAcoreStringForTest(uint32 entry, LocaleConstant locale, std::string content);
+    void RemoveAcoreStringForTest(uint32 entry);
     [[nodiscard]] LocaleConstant GetDBCLocaleIndex() const { return DBCLocaleIndex; }
     void SetDBCLocaleIndex(LocaleConstant locale) { DBCLocaleIndex = locale; }
 

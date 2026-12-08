@@ -17,9 +17,12 @@
 
 #include "Channel.h"
 #include "ChannelMgr.h"
+#include "CharacterCache.h"
 #include "DBCStores.h"
 #include "IntegrationTestFixture.h"
+#include "Language.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
@@ -200,6 +203,7 @@ protected:
 
         if (PlayerA)
         {
+            sCharacterCache->DeleteCharacterCacheEntry(PlayerA->GetGUID(), PlayerA->GetName());
             PlayerA->CleanupChannels();
             ObjectAccessor::RemoveObject<Player>(PlayerA);
             if (PlayerA->IsInWorld())
@@ -214,6 +218,8 @@ protected:
                 PlayerFr->RemoveFromWorld();
         }
 
+        sObjectMgr->RemoveAcoreStringForTest(LANG_CHANNEL_OWNER_NOBODY);
+        sObjectMgr->RemoveAcoreStringForTest(LANG_CHANNEL_OWNER_NOT_FOUND);
         sChatChannelsStore.SetEntry(TEST_CHANNEL_GENERAL, nullptr);
         sChatChannelsStore.SetEntry(TEST_CHANNEL_TRADE, nullptr);
         sChatChannelsStore.SetEntry(TEST_CHANNEL_LOCAL_DEFENSE, nullptr);
@@ -547,4 +553,64 @@ TEST_F(BuiltInChannelTest, JoinChannelRefusalsSendInvalidNameOrNotInArea)
     PlayerA->SetZoneIdForTest(TEST_ZONE_STORMWIND);
     PlayerA->UpdateLocalChannels(TEST_ZONE_STORMWIND);
     EXPECT_TRUE(BuiltInChannelNotifyCapture::Events.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BuiltInChannelTest, SendWhoOwnerUsesLocalizedAcoreStrings)
+{
+    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
+    ASSERT_NE(cMgr, nullptr);
+
+    sObjectMgr->AddAcoreStringForTest(LANG_CHANNEL_OWNER_NOBODY, LOCALE_enUS, "Nobody");
+    sObjectMgr->AddAcoreStringForTest(LANG_CHANNEL_OWNER_NOBODY, LOCALE_frFR, "Personne");
+    sObjectMgr->AddAcoreStringForTest(LANG_CHANNEL_OWNER_NOT_FOUND, LOCALE_enUS, "Unknown");
+    sObjectMgr->AddAcoreStringForTest(LANG_CHANNEL_OWNER_NOT_FOUND, LOCALE_frFR, "Inconnu");
+
+    // Constant built-in channel (no owner): uses LANG_CHANNEL_OWNER_NOBODY in requester's locale
+    WorldPacket joinGeneralEn = MakeJoinPacket(TEST_CHANNEL_GENERAL, 1, "General - Elwynn Forest");
+    PlayerA->GetSession()->HandleJoinChannel(joinGeneralEn);
+    WorldPacket joinGeneralFr = MakeJoinPacket(TEST_CHANNEL_GENERAL, 1, "General - Elwynn Forest");
+    PlayerFr->GetSession()->HandleJoinChannel(joinGeneralFr);
+
+    Channel* general = cMgr->GetChannel("General - Elwynn Forest", PlayerA, false);
+    ASSERT_NE(general, nullptr);
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    general->SendWhoOwner(PlayerA->GetGUID());
+    general->SendWhoOwner(PlayerFr->GetGUID());
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 2u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_CHANNEL_OWNER_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Extra, "Nobody");
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[1].Type, CHAT_CHANNEL_OWNER_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[1].Extra, "Personne");
+
+    // Custom channel whose owner GUID is missing from CharacterCache: uses LANG_CHANNEL_OWNER_NOT_FOUND
+    WorldPacket joinCustomEn = MakeJoinPacket(0, 0, "dtownerlocale");
+    PlayerA->GetSession()->HandleJoinChannel(joinCustomEn);
+    WorldPacket joinCustomFr = MakeJoinPacket(0, 0, "dtownerlocale");
+    PlayerFr->GetSession()->HandleJoinChannel(joinCustomFr);
+
+    Channel* custom = cMgr->GetChannel("dtownerlocale", PlayerA, false);
+    ASSERT_NE(custom, nullptr);
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    custom->SendWhoOwner(PlayerA->GetGUID());
+    custom->SendWhoOwner(PlayerFr->GetGUID());
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 2u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_CHANNEL_OWNER_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Extra, "Unknown");
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[1].Type, CHAT_CHANNEL_OWNER_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[1].Extra, "Inconnu");
+
+    // Custom channel whose owner GUID is present in CharacterCache: sends owner's name
+    sCharacterCache->AddCharacterCacheEntry(PlayerA->GetGUID(), 1, PlayerA->GetName(), 0, RACE_HUMAN, CLASS_PRIEST, 1);
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    custom->SendWhoOwner(PlayerFr->GetGUID());
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_CHANNEL_OWNER_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Extra, PlayerA->GetName());
 }

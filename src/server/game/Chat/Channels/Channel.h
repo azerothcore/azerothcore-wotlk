@@ -236,7 +236,7 @@ private:
     void MakeOwnerChanged(WorldPacket* data, ObjectGuid guid);                  //? 0x08
     void MakePlayerNotFound(WorldPacket* data, std::string const& name);        //+ 0x09
     void MakeNotOwner(WorldPacket* data);                                       //? 0x0A
-    void MakeChannelOwner(WorldPacket* data);                                   //? 0x0B
+    void MakeChannelOwner(WorldPacket* data, WorldSession const* session);      //? 0x0B
     void MakeModeChange(WorldPacket* data, ObjectGuid guid, uint8 oldflags);    //+ 0x0C
     void MakeAnnouncementsOn(WorldPacket* data, ObjectGuid guid);               //+ 0x0D
     void MakeAnnouncementsOff(WorldPacket* data, ObjectGuid guid);              //+ 0x0E
