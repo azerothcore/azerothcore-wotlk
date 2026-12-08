@@ -168,6 +168,8 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
 /// WorldSession destructor
 WorldSession::~WorldSession()
 {
+    FlushRejectedPacketLogs(true);
+
     if (!_headless)
         LoginDatabase.Execute("UPDATE account SET totaltime = {} WHERE id = {}", GetTotalTime(), GetAccountId());
 
@@ -384,9 +386,83 @@ bool WorldSession::IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBy
     return false;
 }
 
+WorldSession::RejectedPacketLogLimiter::Result WorldSession::RejectedPacketLogLimiter::Record(TimePoint now)
+{
+    Result res;
+    if (!_windowStart)
+    {
+        _windowStart = now;
+        _loggedInWindow = 1;
+        res.ShouldLogDetail = true;
+        return res;
+    }
+
+    if (now >= *_windowStart && (now - *_windowStart) >= WINDOW)
+    {
+        res.SuppressedToSummarize = _suppressedInWindow;
+        _windowStart = now;
+        _loggedInWindow = 1;
+        _suppressedInWindow = 0;
+        res.ShouldLogDetail = true;
+        return res;
+    }
+
+    if (_loggedInWindow < MAX_LOGS_PER_WINDOW)
+    {
+        ++_loggedInWindow;
+        res.ShouldLogDetail = true;
+        return res;
+    }
+
+    ++_suppressedInWindow;
+    return res;
+}
+
+uint32 WorldSession::RejectedPacketLogLimiter::FlushIfElapsed(TimePoint now)
+{
+    if (!_windowStart || now < *_windowStart || (now - *_windowStart) < WINDOW)
+        return 0;
+
+    uint32 const suppressed = _suppressedInWindow;
+    _windowStart.reset();
+    _loggedInWindow = 0;
+    _suppressedInWindow = 0;
+    return suppressed;
+}
+
+uint32 WorldSession::RejectedPacketLogLimiter::FlushAll()
+{
+    uint32 const suppressed = _suppressedInWindow;
+    _windowStart.reset();
+    _loggedInWindow = 0;
+    _suppressedInWindow = 0;
+    return suppressed;
+}
+
+bool WorldSession::ShouldLogRejectedPacket()
+{
+    RejectedPacketLogLimiter::Result const result = _rejectedPacketLogLimiter.Record(GameTime::Now());
+    if (result.SuppressedToSummarize > 0)
+        LOG_ERROR("network", "Suppressed {} rejected-packet error logs for {}", result.SuppressedToSummarize, GetPlayerInfo());
+
+    return result.ShouldLogDetail;
+}
+
+void WorldSession::FlushRejectedPacketLogs(bool force)
+{
+    uint32 const suppressed = force
+        ? _rejectedPacketLogLimiter.FlushAll()
+        : _rejectedPacketLogLimiter.FlushIfElapsed(GameTime::Now());
+    if (suppressed > 0)
+        LOG_ERROR("network", "Suppressed {} rejected-packet error logs for {}", suppressed, GetPlayerInfo());
+}
+
 /// Logging helper for unexpected opcodes
 void WorldSession::LogUnexpectedOpcode(WorldPacket* packet, char const* status, char const* reason)
 {
+    if (!ShouldLogRejectedPacket())
+        return;
+
     LOG_ERROR("network.opcode", "Received unexpected opcode {} Status: {} Reason: {} from {}",
         GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), status, reason, GetPlayerInfo());
 }
@@ -534,8 +610,10 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                     LogUnprocessedTail(packet);
                     break;
                 case STATUS_NEVER:
-                    LOG_ERROR("network.opcode", "Received not allowed opcode {} from {}",
-                        GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), GetPlayerInfo());
+                    if (ShouldLogRejectedPacket())
+                        LOG_ERROR("network.opcode", "Received not allowed opcode {} from {}",
+                            GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), GetPlayerInfo());
+
                     break;
                 case STATUS_UNHANDLED:
                     LOG_DEBUG("network.opcode", "Received not handled opcode {} from {}",
@@ -545,8 +623,9 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             }
             catch (WorldPackets::InvalidHyperlinkException const& ihe)
             {
-                LOG_ERROR("network", "{} sent {} with an invalid link:\n{}", GetPlayerInfo(),
-                    GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), ihe.GetInvalidValue());
+                if (ShouldLogRejectedPacket())
+                    LOG_ERROR("network", "{} sent {} with an invalid link:\n{}", GetPlayerInfo(),
+                        GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), ihe.GetInvalidValue());
 
                 if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
                 {
@@ -555,8 +634,9 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             }
             catch (WorldPackets::IllegalHyperlinkException const& ihe)
             {
-                LOG_ERROR("network", "{} sent {} which illegally contained a hyperlink:\n{}", GetPlayerInfo(),
-                    GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), ihe.GetInvalidValue());
+                if (ShouldLogRejectedPacket())
+                    LOG_ERROR("network", "{} sent {} which illegally contained a hyperlink:\n{}", GetPlayerInfo(),
+                        GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), ihe.GetInvalidValue());
 
                 if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
                 {
@@ -565,16 +645,20 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             }
             catch (WorldPackets::PacketArrayMaxCapacityException const& pamce)
             {
-                LOG_ERROR("network", "PacketArrayMaxCapacityException: {} while parsing {} from {}.",
-                    pamce.what(), GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), GetPlayerInfo());
+                if (ShouldLogRejectedPacket())
+                    LOG_ERROR("network", "PacketArrayMaxCapacityException: {} while parsing {} from {}.",
+                        pamce.what(), GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), GetPlayerInfo());
             }
             catch (ByteBufferException const&)
             {
-                LOG_ERROR("network", "WorldSession::Update ByteBufferException occured while parsing a packet (opcode: {}) from client {}, accountid={}. Skipped packet.", packet->GetOpcode(), GetRemoteAddress(), GetAccountId());
-                if (sLog->ShouldLog("network", LogLevel::LOG_LEVEL_DEBUG))
+                if (ShouldLogRejectedPacket())
                 {
-                    LOG_DEBUG("network", "Dumping error causing packet:");
-                    packet->hexlike();
+                    LOG_ERROR("network", "WorldSession::Update ByteBufferException occured while parsing a packet (opcode: {}) from client {}, accountid={}. Skipped packet.", packet->GetOpcode(), GetRemoteAddress(), GetAccountId());
+                    if (sLog->ShouldLog("network", LogLevel::LOG_LEVEL_DEBUG))
+                    {
+                        LOG_DEBUG("network", "Dumping error causing packet:");
+                        packet->hexlike();
+                    }
                 }
             }
         }
@@ -629,6 +713,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
     //logout procedure should happen only in World::UpdateSessions() method!!!
     if (updater.ProcessUnsafe())
     {
+        FlushRejectedPacketLogs(false);
         sScriptMgr->OnSessionUpdate(this, diff);
 
         if (m_Socket && m_Socket->IsOpen() && _warden)
@@ -651,6 +736,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
 
         if (!m_Socket)
         {
+            FlushRejectedPacketLogs(true);
             return false;                                       //Will remove this session from the world session map
         }
     }
@@ -662,6 +748,7 @@ bool WorldSession::HandleSocketClosed()
 {
     if (m_Socket && !m_Socket->IsOpen() && !IsKicked() && GetPlayer() && !PlayerLogout() && GetPlayer()->m_taxi.empty() && GetPlayer()->IsInWorld() && !World::IsStopped())
     {
+        FlushRejectedPacketLogs(true);
         m_Socket = nullptr;
         GetPlayer()->TradeCancel(false);
         return true;

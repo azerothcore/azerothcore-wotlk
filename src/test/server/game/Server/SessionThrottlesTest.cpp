@@ -273,3 +273,80 @@ TEST_F(SessionThrottlesTest, ComplainHandlersAlwaysSendResultWhenInsertSkipped)
     ASSERT_EQ(SessionThrottlePacketCapture::Replies[2].Data.size(), 2u);
     EXPECT_EQ(SessionThrottlePacketCapture::Replies[2].Data[1], WorldPackets::Misc::COMPLAIN_RESULT_CALENDAR);
 }
+
+// Rejected-packet error log limiter allows the burst budget per minute, suppresses the rest, and reports the summary.
+// cppcheck-suppress syntaxError
+TEST(RejectedPacketLogLimiterTest, AllowsBurstSuppressesAndSummarizesAcrossWindows)
+{
+    WorldSession::RejectedPacketLogLimiter limiter;
+    TimePoint const t0 = GameTime::Now();
+
+    for (uint32 i = 0; i < WorldSession::RejectedPacketLogLimiter::MAX_LOGS_PER_WINDOW; ++i)
+    {
+        WorldSession::RejectedPacketLogLimiter::Result const res = limiter.Record(t0 + Milliseconds(i));
+        EXPECT_TRUE(res.ShouldLogDetail);
+        EXPECT_EQ(res.SuppressedToSummarize, 0u);
+    }
+
+    for (uint32 i = 0; i < 995; ++i)
+    {
+        WorldSession::RejectedPacketLogLimiter::Result const res = limiter.Record(t0 + 1s);
+        EXPECT_FALSE(res.ShouldLogDetail);
+        EXPECT_EQ(res.SuppressedToSummarize, 0u);
+    }
+
+    // Before the window elapses, FlushIfElapsed returns 0.
+    EXPECT_EQ(limiter.FlushIfElapsed(t0 + WorldSession::RejectedPacketLogLimiter::WINDOW - 1ms), 0u);
+
+    // First event in the next window reports the suppressed count and starts a fresh budget.
+    TimePoint const t1 = t0 + WorldSession::RejectedPacketLogLimiter::WINDOW;
+    WorldSession::RejectedPacketLogLimiter::Result const rolled = limiter.Record(t1);
+    EXPECT_TRUE(rolled.ShouldLogDetail);
+    EXPECT_EQ(rolled.SuppressedToSummarize, 995u);
+
+    for (uint32 i = 1; i < WorldSession::RejectedPacketLogLimiter::MAX_LOGS_PER_WINDOW; ++i)
+    {
+        WorldSession::RejectedPacketLogLimiter::Result const res = limiter.Record(t1 + 1s);
+        EXPECT_TRUE(res.ShouldLogDetail);
+        EXPECT_EQ(res.SuppressedToSummarize, 0u);
+    }
+
+    WorldSession::RejectedPacketLogLimiter::Result const over = limiter.Record(t1 + 2s);
+    EXPECT_FALSE(over.ShouldLogDetail);
+    EXPECT_EQ(over.SuppressedToSummarize, 0u);
+}
+
+// FlushIfElapsed emits the summary once a window expires without new packets; FlushAll flushes immediately on close.
+// cppcheck-suppress syntaxError
+TEST(RejectedPacketLogLimiterTest, FlushIfElapsedAndFlushAllEmitPendingSummary)
+{
+    WorldSession::RejectedPacketLogLimiter limiter;
+    TimePoint const t0 = GameTime::Now();
+
+    // No events -> nothing to flush.
+    EXPECT_EQ(limiter.FlushIfElapsed(t0 + WorldSession::RejectedPacketLogLimiter::WINDOW), 0u);
+    EXPECT_EQ(limiter.FlushAll(), 0u);
+
+    // Within budget -> nothing suppressed.
+    for (uint32 i = 0; i < WorldSession::RejectedPacketLogLimiter::MAX_LOGS_PER_WINDOW; ++i)
+        limiter.Record(t0);
+
+    EXPECT_EQ(limiter.FlushIfElapsed(t0 + WorldSession::RejectedPacketLogLimiter::WINDOW), 0u);
+
+    // Exceed budget -> FlushIfElapsed emits suppressed count once window ends and resets state.
+    TimePoint const t1 = t0 + 120s;
+    for (uint32 i = 0; i < WorldSession::RejectedPacketLogLimiter::MAX_LOGS_PER_WINDOW + 10; ++i)
+        limiter.Record(t1);
+
+    EXPECT_EQ(limiter.FlushIfElapsed(t1 + WorldSession::RejectedPacketLogLimiter::WINDOW - 1s), 0u);
+    EXPECT_EQ(limiter.FlushIfElapsed(t1 + WorldSession::RejectedPacketLogLimiter::WINDOW), 10u);
+    EXPECT_EQ(limiter.FlushIfElapsed(t1 + WorldSession::RejectedPacketLogLimiter::WINDOW + 60s), 0u);
+
+    // Exceed budget again -> FlushAll emits immediately (session destructor path) and resets state.
+    TimePoint const t2 = t1 + 200s;
+    for (uint32 i = 0; i < WorldSession::RejectedPacketLogLimiter::MAX_LOGS_PER_WINDOW + 7; ++i)
+        limiter.Record(t2);
+
+    EXPECT_EQ(limiter.FlushAll(), 7u);
+    EXPECT_EQ(limiter.FlushAll(), 0u);
+}

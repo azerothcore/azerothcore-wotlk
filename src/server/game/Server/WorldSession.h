@@ -613,6 +613,28 @@ public:
     static constexpr std::size_t MAX_COMPLAINT_DESCRIPTION_LENGTH = 512;
     static constexpr std::size_t MAX_SESSION_COMPLAINTS = 100;
 
+    class RejectedPacketLogLimiter
+    {
+    public:
+        static constexpr Seconds WINDOW = 60s;
+        static constexpr uint32 MAX_LOGS_PER_WINDOW = 5;
+
+        struct Result
+        {
+            bool ShouldLogDetail = false;
+            uint32 SuppressedToSummarize = 0;
+        };
+
+        Result Record(TimePoint now);
+        uint32 FlushIfElapsed(TimePoint now);
+        uint32 FlushAll();
+
+    private:
+        Optional<TimePoint> _windowStart;
+        uint32 _loggedInWindow = 0;
+        uint32 _suppressedInWindow = 0;
+    };
+
     // Account Data
     AccountData* GetAccountData(AccountDataType type) { return &m_accountData[type]; }
     void SetAccountData(AccountDataType type, time_t tm, std::string const& data);
@@ -1301,6 +1323,8 @@ private:
     // logging helper
     void LogUnexpectedOpcode(WorldPacket* packet, char const* status, char const* reason);
     void LogUnprocessedTail(WorldPacket* packet);
+    bool ShouldLogRejectedPacket();
+    void FlushRejectedPacketLogs(bool force);
 
     // EnumData helpers
     bool IsLegitCharacterForAccount(ObjectGuid guid)
@@ -1346,6 +1370,7 @@ private:
     AccountData m_accountData[NUM_ACCOUNT_DATA_TYPES];
     std::array<Optional<TimePoint>, NUM_ACCOUNT_DATA_TYPES> _lastAccountDataUploadTime;
     std::set<std::pair<uint8, ObjectGuid>> _reportedComplaints;
+    RejectedPacketLogLimiter _rejectedPacketLogLimiter;
     uint32 m_Tutorials[MAX_ACCOUNT_TUTORIAL_VALUES];
     bool   m_TutorialsChanged;
     AddonsList m_addonsList;
