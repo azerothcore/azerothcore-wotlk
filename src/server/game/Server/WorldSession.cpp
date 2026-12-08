@@ -598,7 +598,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                     }
                     break;
                 case STATUS_AUTHED:
-                    if (m_inQueue) // prevent cheating
+                    if (m_inQueue && packet->GetOpcode() != CMSG_WARDEN_DATA) // prevent cheating
                         break;
 
                     // some auth opcodes can be recieved before STATUS_LOGGEDIN_OR_RECENTLY_LOGGOUT opcodes
