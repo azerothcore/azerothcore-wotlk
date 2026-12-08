@@ -1,3 +1,4 @@
+-- DB update 2026_12_08_13 -> 2026_12_08_14
 --
 UPDATE `creature_text` SET `Text` = 'The Iron Watcher loses its footing under the furious blow.', `BroadcastTextId` = 30970 WHERE `CreatureID` = 30142 AND `GroupID` = 1 AND `ID` = 0;
 
