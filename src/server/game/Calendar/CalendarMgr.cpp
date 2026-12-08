@@ -388,6 +388,16 @@ CalendarInvite* CalendarMgr::GetInvite(uint64 inviteId) const
     return nullptr;
 }
 
+CalendarInvite* CalendarMgr::GetEventInvite(uint64 eventId, uint64 inviteId) const
+{
+    if (auto itr = _invites.find(eventId); itr != _invites.end())
+        for (CalendarInvite* invite : itr->second)
+            if (invite->GetInviteId() == inviteId && invite->GetEventId() == eventId)
+                return invite;
+
+    return nullptr;
+}
+
 void CalendarMgr::FreeEventId(uint64 id)
 {
     if (id == _maxEventId)

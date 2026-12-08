@@ -303,6 +303,7 @@ public:
     CalendarEventStore GetGuildEvents(uint32 guildId);
 
     CalendarInvite* GetInvite(uint64 inviteId) const;
+    CalendarInvite* GetEventInvite(uint64 eventId, uint64 inviteId) const;
     CalendarEventInviteStore const& GetInvites() const { return _invites; }
     CalendarInviteStore const& GetEventInvites(uint64 eventId);
     CalendarInviteStore GetPlayerInvites(ObjectGuid guid);
