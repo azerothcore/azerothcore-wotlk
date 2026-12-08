@@ -2085,6 +2085,8 @@ public:
 
     void JoinedChannel(Channel* c);
     void LeftChannel(Channel* c);
+    void SetBuiltInChannelJoined(uint32 channelId, bool joined);
+    [[nodiscard]] bool HasBuiltInChannelJoined(uint32 channelId) const;
     void CleanupChannels();
     void ClearChannelWatch();
     void UpdateLFGChannel();
@@ -3094,6 +3096,7 @@ private:
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;
+    uint32 _builtInChannelMask = 0;
 };
 
 void AddItemsSetItem(Player* player, Item* item);

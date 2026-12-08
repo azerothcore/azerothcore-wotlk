@@ -25,12 +25,12 @@
 void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
 {
     uint32 channelId;
-    uint8 unknown1, unknown2;
+    uint8 silent, hasVoice;
     std::string channelName, password;
 
-    recvPacket >> channelId >> unknown1 >> unknown2 >> channelName >> password;
+    recvPacket >> channelId >> silent >> hasVoice >> channelName >> password;
 
-    LOG_DEBUG("chat.system", "CMSG_JOIN_CHANNEL {} Channel: {}, unk1: {}, unk2: {}, channel: {}, password: {}", GetPlayerInfo(), channelId, unknown1, unknown2, channelName, password);
+    LOG_DEBUG("chat.system", "CMSG_JOIN_CHANNEL {} Channel: {}, silent: {}, hasVoice: {}, channel: {}, password: {}", GetPlayerInfo(), channelId, silent, hasVoice, channelName, password);
     if (channelId)
     {
         ChatChannelsEntry const* channel = sChatChannelsStore.LookupEntry(channelId);
@@ -39,7 +39,14 @@ void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
 
         AreaTableEntry const* zone = sAreaTableStore.LookupEntry(GetPlayer()->GetZoneId());
         if (!zone || !GetPlayer()->CanJoinConstantChannelInZone(channel, zone))
+        {
+            bool const lfgRestricted = (channel->flags & CHANNEL_DBC_FLAG_LFG) &&
+                sWorld->getBoolConfig(CONFIG_RESTRICTED_LFG_CHANNEL) && !GetPlayer()->IsUsingLfg();
+            if (silent && !lfgRestricted)
+                GetPlayer()->SetBuiltInChannelJoined(channelId, true);
+
             return;
+        }
 
         auto const locale = GetSessionDbcLocale();
         char const* pattern = channel->pattern[locale];
@@ -82,12 +89,16 @@ void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
 
 void WorldSession::HandleLeaveChannel(WorldPacket& recvPacket)
 {
-    uint32 unk;
+    uint32 channelId;
     std::string channelName;
-    recvPacket >> unk >> channelName;
+    recvPacket >> channelId >> channelName;
 
-    LOG_DEBUG("chat.system", "CMSG_LEAVE_CHANNEL {} Channel: {}, unk1: {}",
-                   GetPlayerInfo(), channelName, unk);
+    LOG_DEBUG("chat.system", "CMSG_LEAVE_CHANNEL {} Channel: {}, id: {}",
+                   GetPlayerInfo(), channelName, channelId);
+
+    if (channelId)
+        GetPlayer()->SetBuiltInChannelJoined(channelId, false);
+
     if (channelName.empty())
         return;
 
@@ -95,6 +106,9 @@ void WorldSession::HandleLeaveChannel(WorldPacket& recvPacket)
     {
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
         {
+            if (channel->GetChannelId())
+                GetPlayer()->SetBuiltInChannelJoined(channel->GetChannelId(), false);
+
             channel->LeaveChannel(GetPlayer(), true);
             cMgr->LeftChannel(channelName);
         }

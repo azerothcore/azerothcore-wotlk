@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Channel.h"
 #include "AccountMgr.h"
 #include "ChannelMgr.h"
 #include "CharacterCache.h"
@@ -171,13 +172,13 @@ void Channel::JoinChannel(Player* player, std::string const& pass)
     ObjectGuid guid = player->GetGUID();
     if (IsOn(guid))
     {
-        // Do not send error message for built-in channels
+        WorldPacket data;
         if (!IsConstant())
-        {
-            WorldPacket data;
             MakePlayerAlreadyMember(&data, guid);
-            SendToOne(&data, guid);
-        }
+        else
+            MakeYouJoined(&data);
+
+        SendToOne(&data, guid);
         return;
     }
 
@@ -258,7 +259,7 @@ void Channel::JoinChannel(Player* player, std::string const& pass)
     }
 }
 
-void Channel::LeaveChannel(Player* player, bool send)
+void Channel::LeaveChannel(Player* player, bool send, bool suspend)
 {
     ObjectGuid guid = player->GetGUID();
     if (!IsOn(guid))
@@ -275,7 +276,7 @@ void Channel::LeaveChannel(Player* player, bool send)
     if (send)
     {
         WorldPacket data;
-        MakeYouLeft(&data);
+        MakeYouLeft(&data, suspend);
         SendToOne(&data, guid);
         player->LeftChannel(this);
         data.clear();
@@ -987,11 +988,11 @@ void Channel::MakeYouJoined(WorldPacket* data)
     *data << uint32(0);
 }
 
-void Channel::MakeYouLeft(WorldPacket* data)
+void Channel::MakeYouLeft(WorldPacket* data, bool suspend)
 {
     MakeNotifyPacket(data, CHAT_YOU_LEFT_NOTICE);
     *data << uint32(GetChannelId());
-    *data << uint8(IsConstant());
+    *data << uint8(suspend);
 }
 
 void Channel::MakeWrongPassword(WorldPacket* data)
