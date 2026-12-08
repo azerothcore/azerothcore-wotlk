@@ -97,6 +97,22 @@ WorldPacket MakeJoinChannelPacket(uint32 channelId, std::string const& name, std
     return pkt;
 }
 
+WorldPacket MakeLeaveChannelPacket(uint32 channelId, std::string const& name)
+{
+    WorldPacket pkt(CMSG_LEAVE_CHANNEL, 4 + name.size() + 1);
+    pkt << channelId;
+    pkt << name;
+    return pkt;
+}
+
+WorldPacket MakeChannelPasswordPacket(std::string const& name, std::string const& password)
+{
+    WorldPacket pkt(CMSG_CHANNEL_PASSWORD, name.size() + 1 + password.size() + 1);
+    pkt << name;
+    pkt << password;
+    return pkt;
+}
+
 ChatChannelsEntry* MakeChatChannelEntry(uint32 id, uint32 flags, char const* patternEn, char const* patternFr = nullptr)
 {
     auto* entry = new ChatChannelsEntry();
@@ -290,6 +306,7 @@ TEST_F(ChannelJoinChecksTest, GetJoinChannelRejectsMismatchedChannelId)
     ASSERT_NE(custom, nullptr);
     EXPECT_EQ(cMgr->GetJoinChannel("dtunitmismatch", TEST_CHANNEL_GENERAL), nullptr);
     EXPECT_EQ(cMgr->GetJoinChannel("dtunitmismatch", 0), custom);
+    cMgr->LeftChannel("dtunitmismatch");
 }
 
 // cppcheck-suppress syntaxError
@@ -364,4 +381,102 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelBuiltInUsesServerBuiltName)
     Channel* lfg = cMgr->GetChannel("LookingForGroup", PlayerB, false);
     ASSERT_NE(lfg, nullptr);
     EXPECT_EQ(lfg->GetNumPlayers(), 1u);
+
+    WorldPacket joinCustomDash = MakeJoinChannelPacket(0, "my-guild-chat");
+    PlayerB->GetSession()->HandleJoinChannel(joinCustomDash);
+    Channel* customDash = cMgr->GetChannel("my-guild-chat", PlayerB, false);
+    ASSERT_NE(customDash, nullptr);
+    EXPECT_EQ(customDash->GetChannelId(), 0u);
+    EXPECT_EQ(customDash->GetNumPlayers(), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ChannelJoinChecksTest, EmptyCustomChannelFreedOnLeave)
+{
+    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
+    ASSERT_NE(cMgr, nullptr);
+
+    WorldPacket joinA = MakeJoinChannelPacket(0, "dtunitfree1");
+    PlayerA->GetSession()->HandleJoinChannel(joinA);
+    ASSERT_NE(cMgr->GetChannel("dtunitfree1", PlayerA, false), nullptr);
+
+    WorldPacket passPkt = MakeChannelPasswordPacket("dtunitfree1", "secret");
+    PlayerA->GetSession()->HandleChannelPassword(passPkt);
+    EXPECT_EQ(cMgr->GetChannel("dtunitfree1", PlayerA, false)->GetPassword(), "secret");
+
+    WorldPacket leaveA = MakeLeaveChannelPacket(0, "dtunitfree1");
+    PlayerA->GetSession()->HandleLeaveChannel(leaveA);
+    EXPECT_EQ(cMgr->GetChannel("dtunitfree1", PlayerA, false), nullptr);
+
+    ChannelNotifyCapture::Events.clear();
+    WorldPacket joinB = MakeJoinChannelPacket(0, "dtunitfree1");
+    PlayerB->GetSession()->HandleJoinChannel(joinB);
+
+    Channel* recreated = cMgr->GetChannel("dtunitfree1", PlayerB, false);
+    ASSERT_NE(recreated, nullptr);
+    EXPECT_TRUE(recreated->GetPassword().empty());
+    EXPECT_EQ(recreated->GetNumPlayers(), 1u);
+
+    ASSERT_FALSE(ChannelNotifyCapture::Events.empty());
+    EXPECT_EQ(ChannelNotifyCapture::Events.front().Type, CHAT_YOU_JOINED_NOTICE);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ChannelJoinChecksTest, EmptyCustomChannelFreedOnCleanupChannels)
+{
+    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
+    ASSERT_NE(cMgr, nullptr);
+
+    WorldPacket joinA = MakeJoinChannelPacket(0, "dtunitfree2");
+    PlayerA->GetSession()->HandleJoinChannel(joinA);
+    ASSERT_NE(cMgr->GetChannel("dtunitfree2", PlayerA, false), nullptr);
+
+    PlayerA->CleanupChannels();
+    EXPECT_EQ(cMgr->GetChannel("dtunitfree2", PlayerA, false), nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ChannelJoinChecksTest, CustomChannelKeptWhileMembersRemain)
+{
+    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
+    ASSERT_NE(cMgr, nullptr);
+
+    WorldPacket joinA = MakeJoinChannelPacket(0, "dtunitkeep");
+    PlayerA->GetSession()->HandleJoinChannel(joinA);
+    WorldPacket joinB = MakeJoinChannelPacket(0, "dtunitkeep");
+    PlayerB->GetSession()->HandleJoinChannel(joinB);
+
+    WorldPacket passPkt = MakeChannelPasswordPacket("dtunitkeep", "keeppass");
+    PlayerA->GetSession()->HandleChannelPassword(passPkt);
+
+    WorldPacket leaveA = MakeLeaveChannelPacket(0, "dtunitkeep");
+    PlayerA->GetSession()->HandleLeaveChannel(leaveA);
+
+    Channel* stillThere = cMgr->GetChannel("dtunitkeep", PlayerB, false);
+    ASSERT_NE(stillThere, nullptr);
+    EXPECT_EQ(stillThere->GetNumPlayers(), 1u);
+    EXPECT_EQ(stillThere->GetPassword(), "keeppass");
+
+    WorldPacket leaveB = MakeLeaveChannelPacket(0, "dtunitkeep");
+    PlayerB->GetSession()->HandleLeaveChannel(leaveB);
+    EXPECT_EQ(cMgr->GetChannel("dtunitkeep", PlayerB, false), nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ChannelJoinChecksTest, BuiltInChannelNotFreedWhenEmpty)
+{
+    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
+    ASSERT_NE(cMgr, nullptr);
+
+    WorldPacket joinGeneral = MakeJoinChannelPacket(TEST_CHANNEL_GENERAL, "General - Elwynn Forest");
+    PlayerB->GetSession()->HandleJoinChannel(joinGeneral);
+    ASSERT_NE(cMgr->GetChannel("General - Elwynn Forest", PlayerB, false), nullptr);
+
+    WorldPacket leaveGeneral = MakeLeaveChannelPacket(TEST_CHANNEL_GENERAL, "General - Elwynn Forest");
+    PlayerB->GetSession()->HandleLeaveChannel(leaveGeneral);
+
+    Channel* general = cMgr->GetChannel("General - Elwynn Forest", PlayerB, false);
+    ASSERT_NE(general, nullptr);
+    EXPECT_EQ(general->GetNumPlayers(), 0u);
+    EXPECT_TRUE(general->IsConstant());
 }

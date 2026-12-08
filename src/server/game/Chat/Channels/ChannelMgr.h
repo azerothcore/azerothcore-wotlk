@@ -41,6 +41,7 @@ public:
 
     Channel* GetJoinChannel(std::string const& name, uint32 channel_id);
     Channel* GetChannel(std::string const& name, Player* p, bool pkt = true);
+    void LeftChannel(std::string const& name);
     [[nodiscard]] ChannelMap const& GetChannels() const { return channels; }
     static bool MatchesBuiltInChannelPattern(std::string_view name, std::string_view pattern);
     static bool IsBuiltInChannelName(std::string_view name);

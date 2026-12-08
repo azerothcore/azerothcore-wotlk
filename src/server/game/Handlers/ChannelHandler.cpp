@@ -92,8 +92,13 @@ void WorldSession::HandleLeaveChannel(WorldPacket& recvPacket)
         return;
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
+    {
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
+        {
             channel->LeaveChannel(GetPlayer(), true);
+            cMgr->LeftChannel(channelName);
+        }
+    }
 }
 
 void WorldSession::HandleChannelList(WorldPacket& recvPacket)
@@ -237,8 +242,13 @@ void WorldSession::HandleChannelKick(WorldPacket& recvPacket)
         return;
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
+    {
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
+        {
             channel->Kick(GetPlayer(), targetName);
+            cMgr->LeftChannel(channelName);
+        }
+    }
 }
 
 void WorldSession::HandleChannelBan(WorldPacket& recvPacket)
@@ -252,8 +262,13 @@ void WorldSession::HandleChannelBan(WorldPacket& recvPacket)
         return;
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
+    {
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
+        {
             channel->Ban(GetPlayer(), targetName);
+            cMgr->LeftChannel(channelName);
+        }
+    }
 }
 
 void WorldSession::HandleChannelUnban(WorldPacket& recvPacket)

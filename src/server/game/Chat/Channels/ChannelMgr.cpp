@@ -223,6 +223,26 @@ Channel* ChannelMgr::GetChannel(std::string const& name, Player* player, bool pk
     return i->second;
 }
 
+void ChannelMgr::LeftChannel(std::string const& name)
+{
+    std::wstring wname;
+    if (!Utf8toWStr(name, wname))
+        return;
+
+    wstrToLower(wname);
+
+    ChannelMap::iterator i = channels.find(wname);
+    if (i == channels.end())
+        return;
+
+    Channel* channel = i->second;
+    if (channel->GetNumPlayers() == 0 && !channel->IsConstant() && channel->GetChannelDBId() == 0)
+    {
+        channels.erase(i);
+        delete channel;
+    }
+}
+
 uint32 ChannelMgr::_channelIdMax = 0;
 ChannelMgr::ChannelRightsMap ChannelMgr::channels_rights;
 ChannelRights ChannelMgr::channelRightsEmpty;
