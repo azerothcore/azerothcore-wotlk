@@ -99,12 +99,13 @@ void ChaseMovementGenerator<T>::DistanceYourself(T* owner, float distance)
 }
 
 // A creature that cannot fly can run under a flying player but never hit it from there.
+// Players only: a ridden flying vehicle (Oculus drakes) must stay attackable by ground chasers.
 // A falling target (knockback, knockup, jump) is not flying and comes back into reach.
 template<class T>
 bool ChaseMovementGenerator<T>::IsFlyingTargetOutOfReach(T* owner, float x, float y, float z) const
 {
     Unit* target = GetTarget();
-    if (owner->CanFly() || owner->IsControlledByPlayer() || !target->IsFlying() || !target->IsCharmedOwnedByPlayerOrPlayer())
+    if (owner->CanFly() || owner->IsControlledByPlayer() || !target->IsFlying() || !target->IsPlayer())
         return false;
 
     // A chaser with a chase range still swings in melee, and ChaseRange(0) is shorter than melee range.
