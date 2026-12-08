@@ -31,6 +31,74 @@
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
+#include <cmath>
+
+namespace
+{
+constexpr float MAX_PROJECTILE_OFFSET = 5.0f;
+constexpr float MAX_PROJECTILE_Z_OFFSET = 10.0f;
+
+bool HasTrajectoryTarget(SpellInfo const* spellInfo)
+{
+    if (!spellInfo)
+        return false;
+
+    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+    {
+        if (effect.IsEffect() &&
+            (effect.TargetA.GetTarget() == TARGET_DEST_TRAJ || effect.TargetB.GetTarget() == TARGET_DEST_TRAJ))
+            return true;
+    }
+
+    return false;
+}
+
+bool CanCancelAura(SpellInfo const* spellInfo)
+{
+    return !spellInfo->HasAttribute(SPELL_ATTR0_NO_AURA_CANCEL) &&
+        spellInfo->IsPositive() &&
+        !spellInfo->IsPassive();
+}
+
+bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float elevation, float x, float y, float z)
+{
+    float const dx = dstPos.GetPositionX() - srcPos.GetPositionX();
+    float const dy = dstPos.GetPositionY() - srcPos.GetPositionY();
+    float const segLenSq = dx * dx + dy * dy;
+
+    float t = 0.0f;
+    float projX = srcPos.GetPositionX();
+    float projY = srcPos.GetPositionY();
+    if (segLenSq > 0.0f)
+    {
+        t = std::clamp(((x - srcPos.GetPositionX()) * dx + (y - srcPos.GetPositionY()) * dy) / segLenSq, 0.0f, 1.0f);
+        projX += t * dx;
+        projY += t * dy;
+    }
+
+    float const distFromSeg2dSq = (x - projX) * (x - projX) + (y - projY) * (y - projY);
+    if (distFromSeg2dSq > MAX_PROJECTILE_OFFSET * MAX_PROJECTILE_OFFSET)
+        return false;
+
+    float expectedZ = srcPos.GetPositionZ();
+    if (segLenSq > 0.0f)
+    {
+        float const dist2d = std::sqrt(segLenSq);
+        float const distAlong = t * dist2d;
+        float const dz = dstPos.GetPositionZ() - srcPos.GetPositionZ();
+        float const tanElev = std::tan(elevation);
+        float const b = std::isfinite(tanElev) ? std::clamp(tanElev, -100000.0f, 100000.0f) : 0.0f;
+        float const a = (dz - dist2d * b) / segLenSq;
+        if (a <= 0.0f)
+            expectedZ += distAlong * (a * distAlong + b);
+        else
+            expectedZ += t * dz;
+    }
+
+    return std::fabs(z - expectedZ) <= MAX_PROJECTILE_Z_OFFSET;
+}
+}
 
 void WorldSession::HandleEmbeddedMovement(WorldPacket& recvPacket)
 {
@@ -45,7 +113,7 @@ void WorldSession::HandleEmbeddedMovement(WorldPacket& recvPacket)
     HandleMovementOpcodes(recvPacket);
 }
 
-void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets)
+void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets, SpellInfo const* spellInfo)
 {
     // some spell cast packet including more data (for projectiles?)
     if (castFlags & 0x02)
@@ -55,8 +123,11 @@ void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlag
         recvPacket >> elevation;
         recvPacket >> speed;
 
-        targets.SetElevation(elevation);
-        targets.SetSpeed(speed);
+        if (HasTrajectoryTarget(spellInfo) && SpellCastTargets::IsValidTrajectory(elevation, speed))
+        {
+            targets.SetElevation(elevation);
+            targets.SetSpeed(speed);
+        }
 
         uint8 hasMovementData;
         recvPacket >> hasMovementData;
@@ -201,9 +272,19 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
         }
     }
 
+    SpellInfo const* itemSpellInfo = nullptr;
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    {
+        if (proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE && proto->Spells[i].SpellId > 0 && static_cast<uint32>(proto->Spells[i].SpellId) == spellId)
+        {
+            itemSpellInfo = spellInfo;
+            break;
+        }
+    }
+
     SpellCastTargets targets;
     targets.Read(recvPacket, pUser);
-    HandleClientCastFlags(recvPacket, castFlags, targets);
+    HandleClientCastFlags(recvPacket, castFlags, targets, itemSpellInfo);
 
     // Note: If script stop casting it must send appropriate data to client to prevent stuck item in gray state.
     if (!sScriptMgr->OnItemUse(pUser, pItem, targets))
@@ -469,13 +550,13 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
     // client provided targets
     SpellCastTargets targets;
     targets.Read(recvPacket, mover);
-    HandleClientCastFlags(recvPacket, castFlags, targets);
+    HandleClientCastFlags(recvPacket, castFlags, targets, spellInfo);
 
     // not have spell in spellbook
     if (mover->IsPlayer())
     {
         // not have spell in spellbook or spell passive and not casted by client
-        if (!(spellInfo->Targets & TARGET_FLAG_GAMEOBJECT_ITEM) && (!mover->ToPlayer()->HasActiveSpell(spellId) || spellInfo->IsPassive()))
+        if (!mover->ToPlayer()->HasActiveSpell(spellId) || spellInfo->IsPassive())
         {
             bool allow = false;
 
@@ -511,11 +592,20 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
                 if (seat->m_flags & VEHICLE_SEAT_FLAG_CAN_ATTACK || spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_OPEN_LOCK /*allow looting from vehicle, but only if player has required spell (all necessary opening spells are in playercreateinfo_spell)*/)
                     if ((mover->IsCreature() && !mover->ToCreature()->HasSpell(spellId)) || spellInfo->IsPassive()) // the creature can't cast that spell, check player instead
                     {
-                        if (!(spellInfo->Targets & TARGET_FLAG_GAMEOBJECT_ITEM) && (!_player->HasActiveSpell (spellId) || spellInfo->IsPassive()))
+                        if (!_player->HasActiveSpell(spellId) || spellInfo->IsPassive())
                         {
-                            //cheater? kick? ban?
-                            recvPacket.rfinish(); // prevent spam at ignore packet
-                            return;
+                            bool allow = false;
+
+                            if (GameObject* go = targets.GetGOTarget())
+                                if (go->GetSpellForLock(_player) == spellInfo)
+                                    allow = true;
+
+                            if (!allow)
+                            {
+                                //cheater? kick? ban?
+                                recvPacket.rfinish(); // prevent spam at ignore packet
+                                return;
+                            }
                         }
 
                         // at this point, player is a valid caster
@@ -620,7 +710,7 @@ void WorldSession::HandleCancelAuraOpcode(WorldPacket& recvPacket)
     // non channeled case:
     // don't allow remove non positive spells
     // don't allow cancelling passive auras (some of them are visible)
-    if (!spellInfo->IsPositive() || spellInfo->IsPassive())
+    if (!CanCancelAura(spellInfo))
     {
         return;
     }
@@ -663,6 +753,9 @@ void WorldSession::HandlePetCancelAuraOpcode(WorldPacket& recvPacket)
         pet->SendPetActionFeedback(FEEDBACK_PET_DEAD);
         return;
     }
+
+    if (!CanCancelAura(spellInfo))
+        return;
 
     pet->RemoveOwnedAura(spellId, ObjectGuid::Empty, 0, AURA_REMOVE_BY_CANCEL);
 }
@@ -878,15 +971,28 @@ void WorldSession::HandleUpdateProjectilePosition(WorldPacket& recvPacket)
     recvPacket >> y;
     recvPacket >> z;
 
+    if (!Acore::IsValidMapCoord(x, y, z))
+        return;
+
     Unit* caster = ObjectAccessor::GetUnit(*_player, casterGuid);
-    if (!caster)
+    if (!caster || (caster != _player->m_mover && caster->GetCharmerOrOwnerOrOwnGUID() != _player->GetGUID()))
         return;
 
     Spell* spell = caster->FindCurrentSpellBySpellId(spellId);
-    if (!spell || !spell->m_targets.HasDst())
+    if (!spell || spell->getState() != SPELL_STATE_DELAYED || !spell->m_targets.HasDst() || !spell->m_targets.HasTraj())
         return;
 
-    Position pos = *spell->m_targets.GetDstPos();
+    if (spell->HasUpdatedProjectilePosition())
+        return;
+
+    Position const& srcPos = spell->m_targets.HasSrc() ? *spell->m_targets.GetSrcPos() : caster->GetPosition();
+    Position const& dstPos = *spell->m_targets.GetDstPos();
+    if (!IsPointOnTrajectory(srcPos, dstPos, spell->m_targets.GetElevation(), x, y, z))
+        return;
+
+    spell->MarkProjectilePositionUpdated();
+
+    Position pos = dstPos;
     pos.Relocate(x, y, z);
     spell->m_targets.ModDst(pos);
 

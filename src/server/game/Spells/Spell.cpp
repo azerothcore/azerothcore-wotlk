@@ -567,6 +567,23 @@ class SpellEvent : public BasicEvent
         Spell* m_Spell;
 };
 
+bool SpellCastTargets::IsValidTrajectory(float elevation, float speed)
+{
+    if (!std::isfinite(elevation) || !std::isfinite(speed))
+        return false;
+
+    constexpr float MIN_TRAJECTORY_SPEED = 1.0f;
+    constexpr float MAX_TRAJECTORY_SPEED = 500.0f;
+    constexpr float MIN_TRAJECTORY_SPEED_XY = 0.1f;
+
+    if (static_cast<double>(std::fabs(elevation)) >= M_PI / 2.0 ||
+        speed < MIN_TRAJECTORY_SPEED || speed > MAX_TRAJECTORY_SPEED)
+        return false;
+
+    float const speedXY = speed * std::cos(elevation);
+    return std::isfinite(speedXY) && speedXY >= MIN_TRAJECTORY_SPEED_XY;
+}
+
 void SpellCastTargets::OutDebug() const
 {
     if (!m_targetMask)

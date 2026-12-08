@@ -783,6 +783,9 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
             uint32 spell_id = UNIT_ACTION_BUTTON_ACTION(data[i]);
             uint8 act_state = UNIT_ACTION_BUTTON_TYPE(data[i]);
 
+            if (pet->IsPlayer() && act_state != ACT_COMMAND && act_state != ACT_REACTION && spell_id)
+                continue;
+
             //if it's act for spell (en/disable/cast) and there is a spell given (0 = remove spell) which pet doesn't know, don't add
             if (!((act_state == ACT_ENABLED || act_state == ACT_DISABLED || act_state == ACT_PASSIVE) && spell_id && !pet->HasSpell(spell_id)))
             {
@@ -1051,9 +1054,33 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     if (!caster->HasSpell(spellId) || spellInfo->IsPassive())
         return;
 
+    if (caster->IsPlayer())
+    {
+        CharmInfo const* charmInfo = caster->GetCharmInfo();
+        bool foundOnBar = false;
+        if (charmInfo)
+        {
+            for (uint8 i = ACTION_BAR_INDEX_START; i < ACTION_BAR_INDEX_END; ++i)
+            {
+                UnitActionBarEntry const* entry = charmInfo->GetActionBarEntry(i);
+                if (entry && entry->IsActionBarForSpell() && entry->GetAction() == spellId)
+                {
+                    foundOnBar = true;
+                    break;
+                }
+            }
+        }
+
+        if (!foundOnBar)
+        {
+            recvPacket.rfinish();
+            return;
+        }
+    }
+
     SpellCastTargets targets;
     targets.Read(recvPacket, caster);
-    HandleClientCastFlags(recvPacket, castFlags, targets);
+    HandleClientCastFlags(recvPacket, castFlags, targets, spellInfo);
 
     bool SetFollow = caster->HasUnitState(UNIT_STATE_FOLLOW);
     caster->ClearUnitState(UNIT_STATE_FOLLOW);
