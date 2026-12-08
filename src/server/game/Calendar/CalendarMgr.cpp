@@ -336,6 +336,19 @@ CalendarEvent* CalendarMgr::GetEvent(uint64 eventId, CalendarEventStore::iterato
     return nullptr;
 }
 
+bool CalendarMgr::HasGuildEventRight(uint32 guildId, Player const* player) const
+{
+    if (!player || !guildId || player->GetGuildId() != guildId)
+        return false;
+
+    if (Guild const* guild = sGuildMgr->GetGuildById(guildId))
+        if (Guild::Member const* member = guild->GetMember(player->GetGUID()))
+            return member->IsRank(GR_GUILDMASTER) ||
+                (guild->GetRankRights(member->GetRankId()) & GR_RIGHT_CREATE_GUILD_EVENT) != 0;
+
+    return false;
+}
+
 bool CalendarMgr::CanEditEvent(CalendarEvent const& calendarEvent, Player const* player) const
 {
     if (!player)
@@ -348,11 +361,8 @@ bool CalendarMgr::CanEditEvent(CalendarEvent const& calendarEvent, Player const*
         if (!guildId || player->GetGuildId() != guildId)
             return false;
 
-        if (Guild const* guild = sGuildMgr->GetGuildById(guildId))
-            if (Guild::Member const* member = guild->GetMember(guid))
-                if (member->IsRank(GR_GUILDMASTER) ||
-                    (guild->GetRankRights(member->GetRankId()) & GR_RIGHT_CREATE_GUILD_EVENT))
-                    return true;
+        if (HasGuildEventRight(guildId, player))
+            return true;
 
         if (calendarEvent.IsGuildAnnouncement())
             return false;

@@ -265,13 +265,21 @@ void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
         return;
     }
 
-    // If the event is a guild event, check if the player is in a guild
+    // If the event is a guild event, check if the player is in a guild and has the right
     if (CalendarEvent::IsGuildEvent(flags) || CalendarEvent::IsGuildAnnouncement(flags))
     {
-        if (!_player->GetGuildId())
+        uint32 guildId = _player->GetGuildId();
+        if (!guildId)
         {
             recvData.rfinish();
             sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_GUILD_PLAYER_NOT_IN_GUILD);
+            return;
+        }
+
+        if (!sCalendarMgr->HasGuildEventRight(guildId, _player))
+        {
+            recvData.rfinish();
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
             return;
         }
     }
@@ -474,9 +482,15 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
         // Ensure that the player has access to the event
         if (oldEvent->IsGuildEvent() || oldEvent->IsGuildAnnouncement())
         {
-            if (oldEvent->GetGuildId() != _player->GetGuildId())
+            if (!oldEvent->GetGuildId() || oldEvent->GetGuildId() != _player->GetGuildId())
             {
                 sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
+                return;
+            }
+
+            if (!sCalendarMgr->HasGuildEventRight(oldEvent->GetGuildId(), _player))
+            {
+                sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
                 return;
             }
         }

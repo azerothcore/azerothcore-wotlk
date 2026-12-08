@@ -296,6 +296,7 @@ public:
     void LoadFromDB();
 
     CalendarEvent* GetEvent(uint64 eventId, CalendarEventStore::iterator* it = nullptr);
+    bool HasGuildEventRight(uint32 guildId, Player const* player) const;
     bool CanEditEvent(CalendarEvent const& calendarEvent, Player const* player) const;
     CalendarEventStore const& GetEvents() const { return _events; }
     CalendarEventStore GetEventsCreatedBy(ObjectGuid guid, bool includeGuildEvents = false);
