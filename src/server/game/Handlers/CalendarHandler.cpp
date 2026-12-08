@@ -706,9 +706,22 @@ void WorldSession::HandleCalendarEventRemoveInvite(WorldPacket& recvData)
 
     if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
     {
-        if (calendarEvent->GetCreatorGUID() == invitee)
+        CalendarInvite* invite = sCalendarMgr->GetEventInvite(eventId, inviteId);
+        if (!invite)
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_NO_INVITE);
+            return;
+        }
+
+        if (calendarEvent->GetCreatorGUID() == invite->GetInviteeGUID() || invite->GetRank() == CALENDAR_RANK_OWNER)
         {
             sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_DELETE_CREATOR_FAILED);
+            return;
+        }
+
+        if (invite->GetInviteeGUID() != guid && !sCalendarMgr->CanEditEvent(*calendarEvent, _player))
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
             return;
         }
 
