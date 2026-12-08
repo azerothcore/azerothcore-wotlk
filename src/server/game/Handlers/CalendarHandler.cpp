@@ -222,7 +222,8 @@ void WorldSession::HandleCalendarArenaTeam(WorldPackets::Calendar::ArenaTeam& pa
     LOG_DEBUG("network", "CMSG_CALENDAR_ARENA_TEAM [{}]", _player->GetGUID().ToString());
 
     if (ArenaTeam* team = sArenaTeamMgr->GetArenaTeamById(packet.ArenaTeamId))
-        team->MassInviteToEvent(this);
+        if (team->IsMember(_player->GetGUID()))
+            team->MassInviteToEvent(this);
 }
 
 bool validUtf8String(WorldPacket& recvData, std::string& s, std::string action, ObjectGuid playerGUID)
