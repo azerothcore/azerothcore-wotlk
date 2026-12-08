@@ -1152,7 +1152,9 @@ void WorldSession::HandleComplainOpcode(WorldPackets::Misc::Complain& packet)
     // Complaint Received message
     SendPacket(WorldPackets::Misc::ComplainResult().Write());
 
-    if (sWorld->getBoolConfig(CONFIG_LOGSPAMREPORTS))
+    if (sWorld->getBoolConfig(CONFIG_LOGSPAMREPORTS)
+        && packet.SpamType <= 1
+        && TryRecordComplaint(packet.SpamType, packet.SpammerGuid))
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_SPAM_REPORT);
 
@@ -1162,7 +1164,7 @@ void WorldSession::HandleComplainOpcode(WorldPackets::Misc::Complain& packet)
         stmt->SetData(3, packet.MailIdOrMessageType);
         stmt->SetData(4, packet.ChannelId);
         stmt->SetData(5, packet.SecondsSinceMessage);
-        stmt->SetData(6, packet.Description);
+        stmt->SetData(6, TruncateComplaintDescription(packet.Description));
         stmt->SetData(7, GameTime::GetGameTime().count());
 
         CharacterDatabase.Execute(stmt);

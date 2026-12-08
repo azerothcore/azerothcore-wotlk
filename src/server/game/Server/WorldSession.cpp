@@ -1068,6 +1068,34 @@ void WorldSession::RecordAccountDataUpload(AccountDataType type, TimePoint now)
     _lastAccountDataUploadTime[type] = now;
 }
 
+bool WorldSession::TryRecordComplaint(uint8 spamType, ObjectGuid spammerGuid)
+{
+    if (!spammerGuid)
+        return false;
+
+    if (_player && spammerGuid == _player->GetGUID())
+        return false;
+
+    if (_reportedComplaints.size() >= MAX_SESSION_COMPLAINTS)
+        return false;
+
+    return _reportedComplaints.emplace(spamType, spammerGuid).second;
+}
+
+std::string WorldSession::TruncateComplaintDescription(std::string description)
+{
+    if (description.size() <= MAX_COMPLAINT_DESCRIPTION_LENGTH)
+        return description;
+
+    std::size_t cut = MAX_COMPLAINT_DESCRIPTION_LENGTH;
+    // Back up past UTF-8 continuation bytes so multi-byte characters are not split.
+    while (cut > 0 && (static_cast<uint8>(description[cut]) & 0xC0) == 0x80)
+        --cut;
+
+    description.resize(cut);
+    return description;
+}
+
 void WorldSession::SetAccountData(AccountDataType type, time_t tm, std::string const& data)
 {
     if (static_cast<uint32>(type) >= NUM_ACCOUNT_DATA_TYPES)

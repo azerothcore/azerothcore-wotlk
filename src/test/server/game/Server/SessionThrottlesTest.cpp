@@ -16,7 +16,10 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "CalendarPackets.h"
 #include "GameTime.h"
+#include "MiscPackets.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
@@ -47,7 +50,7 @@ public:
             return;
 
         uint16 const opcode = packet.GetOpcode();
-        if (opcode != SMSG_UPDATE_ACCOUNT_DATA_COMPLETE)
+        if (opcode != SMSG_UPDATE_ACCOUNT_DATA_COMPLETE && opcode != SMSG_COMPLAIN_RESULT)
             return;
 
         CapturedReply cap;
@@ -174,4 +177,99 @@ TEST_F(SessionThrottlesTest, SetAccountDataSkipsUnchangedValues)
     Session->SetAccountData(GLOBAL_CONFIG_CACHE, 12345, "SET foo \"1\"\n");
     EXPECT_EQ(adata->Time, 12345);
     EXPECT_EQ(adata->Data, "SET foo \"1\"\n");
+}
+
+// Complaint deduplication keys on (spamType, spammerGuid), rejects self/empty guids, and caps per-session count.
+// cppcheck-suppress syntaxError
+TEST_F(SessionThrottlesTest, TryRecordComplaintDeduplicatesRejectsSelfAndCapsSession)
+{
+    ObjectGuid const spammerB(HighGuid::Player, 200u);
+    ObjectGuid const spammerC(HighGuid::Player, 300u);
+
+    EXPECT_FALSE(Session->TryRecordComplaint(1, ObjectGuid::Empty));
+    EXPECT_FALSE(Session->TryRecordComplaint(1, Reporter->GetGUID()));
+    EXPECT_FALSE(Session->TryRecordComplaint(2, Reporter->GetGUID()));
+
+    // First chat complaint for B is recorded; duplicate is skipped.
+    EXPECT_TRUE(Session->TryRecordComplaint(1, spammerB));
+    EXPECT_FALSE(Session->TryRecordComplaint(1, spammerB));
+
+    // Different complaint types (mail=0, calendar=2) for B and a third player C are still recorded.
+    EXPECT_TRUE(Session->TryRecordComplaint(0, spammerB));
+    EXPECT_FALSE(Session->TryRecordComplaint(0, spammerB));
+    EXPECT_TRUE(Session->TryRecordComplaint(2, spammerB));
+    EXPECT_FALSE(Session->TryRecordComplaint(2, spammerB));
+    EXPECT_TRUE(Session->TryRecordComplaint(1, spammerC));
+
+    // Fill up to the per-session cap (4 entries already stored above).
+    for (uint32 i = 4; i < WorldSession::MAX_SESSION_COMPLAINTS; ++i)
+        EXPECT_TRUE(Session->TryRecordComplaint(1, ObjectGuid(HighGuid::Player, 1000u + i)));
+
+    EXPECT_FALSE(Session->TryRecordComplaint(1, ObjectGuid(HighGuid::Player, 9999u)));
+}
+
+// Complaint description truncation caps stored length and preserves UTF-8 character boundaries.
+// cppcheck-suppress syntaxError
+TEST_F(SessionThrottlesTest, TruncateComplaintDescriptionRespectsCapAndUtf8)
+{
+    std::string const shortText = "spam message";
+    EXPECT_EQ(WorldSession::TruncateComplaintDescription(shortText), shortText);
+
+    std::string const longAscii(5000, 'a');
+    std::string const cutAscii = WorldSession::TruncateComplaintDescription(longAscii);
+    EXPECT_EQ(cutAscii.size(), WorldSession::MAX_COMPLAINT_DESCRIPTION_LENGTH);
+
+    // 3-byte UTF-8 sequence (U+20AC, E2 82 AC) straddling byte 512: bytes 510, 511, 512.
+    std::string straddling(WorldSession::MAX_COMPLAINT_DESCRIPTION_LENGTH - 2, 'x');
+    straddling += "\xE2\x82\xAC";
+    straddling += "tail";
+    std::string const cutStraddling = WorldSession::TruncateComplaintDescription(straddling);
+    EXPECT_EQ(cutStraddling.size(), WorldSession::MAX_COMPLAINT_DESCRIPTION_LENGTH - 2);
+
+    // 3-byte UTF-8 sequence ending cleanly at byte 512: bytes 509, 510, 511.
+    std::string exactFit(WorldSession::MAX_COMPLAINT_DESCRIPTION_LENGTH - 3, 'y');
+    exactFit += "\xE2\x82\xAC";
+    exactFit += "tail";
+    std::string const cutExact = WorldSession::TruncateComplaintDescription(exactFit);
+    EXPECT_EQ(cutExact.size(), WorldSession::MAX_COMPLAINT_DESCRIPTION_LENGTH);
+    EXPECT_EQ(cutExact.substr(cutExact.size() - 3), "\xE2\x82\xAC");
+}
+
+// Both complaint handlers always send SMSG_COMPLAIN_RESULT even when the DB insert is skipped.
+// cppcheck-suppress syntaxError
+TEST_F(SessionThrottlesTest, ComplainHandlersAlwaysSendResultWhenInsertSkipped)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_LOGSPAMREPORTS)).WillByDefault(Return(true));
+
+    // Self-report on CMSG_COMPLAIN: skipped DB insert, still sends chat/mail result (0).
+    WorldPacket chatPkt(CMSG_COMPLAIN, 32);
+    chatPkt << uint8(1) << Reporter->GetGUID() << uint32(0) << uint32(0) << uint32(0) << uint32(0) << "self";
+    WorldPackets::Misc::Complain complain(std::move(chatPkt));
+    complain.Read();
+    Session->HandleComplainOpcode(complain);
+
+    // Unknown SpamType on CMSG_COMPLAIN: skipped DB insert, still sends result.
+    WorldPacket invalidTypePkt(CMSG_COMPLAIN, 9);
+    invalidTypePkt << uint8(99) << ObjectGuid(HighGuid::Player, 400u);
+    WorldPackets::Misc::Complain invalidComplain(std::move(invalidTypePkt));
+    invalidComplain.Read();
+    Session->HandleComplainOpcode(invalidComplain);
+
+    // Self-report on CMSG_CALENDAR_COMPLAIN: skipped DB insert, still sends calendar result (0x0C).
+    WorldPacket calPkt(CMSG_CALENDAR_COMPLAIN, 24);
+    calPkt << Reporter->GetGUID() << uint64(10) << uint64(20);
+    WorldPackets::Calendar::CalendarComplain calComplain(std::move(calPkt));
+    calComplain.Read();
+    Session->HandleCalendarComplain(calComplain);
+
+    ASSERT_EQ(SessionThrottlePacketCapture::Replies.size(), 3u);
+    EXPECT_EQ(SessionThrottlePacketCapture::Replies[0].Opcode, SMSG_COMPLAIN_RESULT);
+    ASSERT_EQ(SessionThrottlePacketCapture::Replies[0].Data.size(), 2u);
+    EXPECT_EQ(SessionThrottlePacketCapture::Replies[0].Data[1], WorldPackets::Misc::COMPLAIN_RESULT_CHAT);
+
+    EXPECT_EQ(SessionThrottlePacketCapture::Replies[1].Opcode, SMSG_COMPLAIN_RESULT);
+
+    EXPECT_EQ(SessionThrottlePacketCapture::Replies[2].Opcode, SMSG_COMPLAIN_RESULT);
+    ASSERT_EQ(SessionThrottlePacketCapture::Replies[2].Data.size(), 2u);
+    EXPECT_EQ(SessionThrottlePacketCapture::Replies[2].Data[1], WorldPackets::Misc::COMPLAIN_RESULT_CALENDAR);
 }

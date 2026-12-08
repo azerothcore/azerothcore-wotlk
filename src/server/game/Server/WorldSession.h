@@ -40,6 +40,7 @@
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <set>
 #include <utility>
 
 class Creature;
@@ -609,6 +610,8 @@ public:
     bool CheckStableMaster(ObjectGuid guid);
 
     static constexpr Seconds ACCOUNT_DATA_UPLOAD_INTERVAL = 5s;
+    static constexpr std::size_t MAX_COMPLAINT_DESCRIPTION_LENGTH = 512;
+    static constexpr std::size_t MAX_SESSION_COMPLAINTS = 100;
 
     // Account Data
     AccountData* GetAccountData(AccountDataType type) { return &m_accountData[type]; }
@@ -617,6 +620,10 @@ public:
     void LoadAccountData(PreparedQueryResult result, uint32 mask);
     [[nodiscard]] bool IsAccountDataUploadThrottled(AccountDataType type, TimePoint now) const;
     void RecordAccountDataUpload(AccountDataType type, TimePoint now);
+
+    // Spam reports
+    bool TryRecordComplaint(uint8 spamType, ObjectGuid spammerGuid);
+    [[nodiscard]] static std::string TruncateComplaintDescription(std::string description);
 
     void LoadTutorialsData(PreparedQueryResult result);
     void SendTutorialsData();
@@ -1338,6 +1345,7 @@ private:
     std::atomic<uint32> m_latency;
     AccountData m_accountData[NUM_ACCOUNT_DATA_TYPES];
     std::array<Optional<TimePoint>, NUM_ACCOUNT_DATA_TYPES> _lastAccountDataUploadTime;
+    std::set<std::pair<uint8, ObjectGuid>> _reportedComplaints;
     uint32 m_Tutorials[MAX_ACCOUNT_TUTORIAL_VALUES];
     bool   m_TutorialsChanged;
     AddonsList m_addonsList;
