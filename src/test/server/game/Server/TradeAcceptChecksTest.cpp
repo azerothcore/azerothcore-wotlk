@@ -395,8 +395,9 @@ TEST_F(TradeAcceptChecksTest, OfferShrinkResetsAcceptanceAndResendsUpdatedCount)
     EXPECT_EQ(refreshedUpd->AcceptSeq, 3u);
 
     // Buyer A re-accepting with the refreshed sequence succeeds.
+    uint32 refreshedSeq = refreshedUpd->AcceptSeq;
     TradePacketCapture::Clear();
-    SendAcceptTrade(PlayerA, refreshedUpd->AcceptSeq);
+    SendAcceptTrade(PlayerA, refreshedSeq);
     EXPECT_TRUE(PlayerA->GetTradeData()->IsAccepted());
 }
 
