@@ -27,12 +27,12 @@
 #include "Log.h"
 #include "RealmList.h"
 #include "SecretMgr.h"
-#include "StringConvert.h"
 #include "TOTP.h"
 #include "Util.h"
 #include <algorithm>
 #include <boost/lexical_cast.hpp>
 #include <cctype>
+#include <string_view>
 
 using boost::asio::ip::tcp;
 
@@ -252,6 +252,18 @@ SocketReadCallbackResult AuthSession::ReadHandler()
             {
                 CloseSocket();
                 return SocketReadCallbackResult::Stop;
+            }
+        }
+        else if (cmd == AUTH_LOGON_PROOF)
+        {
+            sAuthLogonProof_C const* logonProof = reinterpret_cast<sAuthLogonProof_C const*>(packet.GetReadPointer());
+            if (logonProof->securityFlags & 0x04)
+            {
+                if (packet.GetActiveSize() < size + sizeof(uint8))
+                    break;
+
+                uint8 tokenSize = *(packet.GetReadPointer() + size);
+                size += uint16(sizeof(tokenSize)) + tokenSize;
             }
         }
 
@@ -486,12 +498,11 @@ bool AuthSession::HandleLogonProof()
         bool sentToken = (logonProof->securityFlags & 0x04);
         if (sentToken && _totpSecret)
         {
-            uint8 size = *(GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C));
-            std::string token(reinterpret_cast<char*>(GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C) + sizeof(size)), size);
-            GetReadBuffer().ReadCompleted(sizeof(size) + size);
+            uint8 const* tokenData = GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C);
+            uint8 size = *tokenData;
+            std::string_view token(reinterpret_cast<char const*>(tokenData + sizeof(size)), size);
 
-            uint32 incomingToken = *Acore::StringTo<uint32>(token);
-            tokenSuccess = Acore::Crypto::TOTP::ValidateToken(*_totpSecret, incomingToken);
+            tokenSuccess = Acore::Crypto::TOTP::ValidateToken(*_totpSecret, token);
             memset(_totpSecret->data(), 0, _totpSecret->size());
         }
         else if (!sentToken && !_totpSecret)
