@@ -3157,7 +3157,13 @@ void AuraEffect::HandleAuraModDisarm(AuraApplication const* aurApp, uint8 mode, 
             {
                 player->_ApplyWeaponDamage(slot, pItem->GetTemplate(), nullptr, !apply);
                 if (!apply) // apply case already handled on item dependent aura removal (if any)
+                {
                     player->UpdateWeaponDependentAuras(attackType);
+                    // A weapon swapped in while disarmed had its expertise computed without it.
+                    // Ghost Wolf hides the weapon from expertise, so recomputing there would drop its bonus
+                    if (!player->IsInFeralForm())
+                        player->UpdateExpertise(attackType);
+                }
             }
         }
     }
