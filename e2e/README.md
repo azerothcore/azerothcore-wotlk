@@ -10,8 +10,8 @@ Authoring rules for the existing suite live in the harness:
 
 | Doc | Audience |
 |-----|----------|
-| [LLM_GUIDE.md](https://github.com/azerothcore/AzerothGhost/blob/v1.0.8/e2e/LLM_GUIDE.md) | Compact MUST/NEVER + APIs |
-| [EXAMPLES.md](https://github.com/azerothcore/AzerothGhost/blob/v1.0.8/e2e/EXAMPLES.md) | Full recipes and skeletons |
+| [LLM_GUIDE.md](https://github.com/azerothcore/AzerothGhost/blob/4d481dd/e2e/LLM_GUIDE.md) | Compact MUST/NEVER + APIs |
+| [EXAMPLES.md](https://github.com/azerothcore/AzerothGhost/blob/4d481dd/e2e/EXAMPLES.md) | Full recipes and skeletons |
 | `.agents/docs/e2e-policy.md` | Do not add e2e unless asked; suite conventions |
 
 ---
@@ -42,7 +42,7 @@ cp go.work.example go.work   # gitignored; edit the replace path
 # replace github.com/azerothcore/AzerothGhost => /path/to/AzerothGhost
 ```
 
-`e2e/go.mod` pins `github.com/azerothcore/AzerothGhost v1.0.8` (see `go.sum`).
+`e2e/go.mod` pins `github.com/azerothcore/AzerothGhost` at `4d481dd` (see `go.sum`).
 `go test` / `go mod download` fetch that module.
 
 ---
@@ -373,6 +373,11 @@ Full API surface: harness `LLM_GUIDE.md` / `EXAMPLES.md`.
 | `SOFT-PASS disabled` fatal | SoftPass without opt-in | Use real severity helpers, or `E2E_ALLOW_SOFT_PASS=1` locally only |
 | `precondition:` spam | Stack/DB/env mismatch | Check `E2E_*`, world up, DSN DB names |
 | Intermittent pass without code change | Sleeps / races | Replace sleeps with waiters; fix Arm→Send→Wait |
+| Trap / single-target spell hits something other than the dummy on a shared pad | An earlier test's bots stay in world 60s (`DisconnectToleranceInterval`): the harness closes sockets without logging out | Log out hostile or PvP-flagged bots in `t.Cleanup` (`.combatstop`, `SendLogout`, `WaitForLogout`) |
+| `.combatstop` / `.save` hit the wrong character | Both act on the selected player | `SetTarget` own GUID first |
+| On-hit proc rarely rolls | `.character level` keeps the creation weapon skill: misses, dodges | `.maxskill`; count hits from `SMSG_SPELL_GO` |
+| Looted / assigned item count stays `0 -> 0` | `.save` commits async; CharDB can lag >10s | Oracle on the bot's own `SMSG_ITEM_PUSH_RESULT` (`ArmAllWaiters` → act → `WaitItemPush`) |
+| Mob in combat but never targets the bot after `Engage` | `Engage` starts with `.combatstop`, dropping a mob that already aggroed after `.gm off` | Add threat with `Damage` |
 
 A test that fails intermittently on a **correct** core is a test/harness bug until proven otherwise. Do not hide flakes with longer sleeps or SoftPass.
 
