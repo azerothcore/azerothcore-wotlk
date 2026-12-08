@@ -646,8 +646,13 @@ uint64 SpellHistory::CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemI
 
 void SpellHistory::LinkCategoryCooldown(CooldownEntry& entry)
 {
-    if (entry.CategoryId)
-        _categoryCooldowns[CategoryKey(entry.CategoryId, entry.SpellId, entry.ItemId)] = &entry;
+    if (!entry.CategoryId)
+        return;
+
+    uint64 categoryKey = CategoryKey(entry.CategoryId, entry.SpellId, entry.ItemId);
+    auto categoryItr = _categoryCooldowns.find(categoryKey);
+    if (categoryItr == _categoryCooldowns.end() || categoryItr->second->CategoryEnd < entry.CategoryEnd)
+        _categoryCooldowns[categoryKey] = &entry;
 }
 
 void SpellHistory::UnlinkCategoryCooldown(CooldownEntry const& entry)
@@ -655,19 +660,45 @@ void SpellHistory::UnlinkCategoryCooldown(CooldownEntry const& entry)
     if (!entry.CategoryId)
         return;
 
-    // Another spell may hold the category by now
-    auto categoryItr = _categoryCooldowns.find(CategoryKey(entry.CategoryId, entry.SpellId, entry.ItemId));
-    if (categoryItr != _categoryCooldowns.end() && categoryItr->second == &entry)
-        _categoryCooldowns.erase(categoryItr);
+    uint64 categoryKey = CategoryKey(entry.CategoryId, entry.SpellId, entry.ItemId);
+    auto categoryItr = _categoryCooldowns.find(categoryKey);
+    if (categoryItr == _categoryCooldowns.end() || categoryItr->second != &entry)
+        return;
+
+    _categoryCooldowns.erase(categoryItr);
+
+    CooldownEntry* latestEntry = nullptr;
+    for (auto& cooldown : _spellCooldowns)
+    {
+        CooldownEntry& candidate = cooldown.second;
+        if (&candidate == &entry || !candidate.CategoryId ||
+            CategoryKey(candidate.CategoryId, candidate.SpellId, candidate.ItemId) != categoryKey)
+            continue;
+
+        if (!latestEntry || latestEntry->CategoryEnd < candidate.CategoryEnd)
+            latestEntry = &candidate;
+    }
+
+    if (latestEntry)
+        _categoryCooldowns[categoryKey] = latestEntry;
 }
 
 SpellHistory::CooldownEntry const* SpellHistory::FindSpellCooldown(uint32 spellId, uint32 itemId) const
 {
-    auto itr = _spellCooldowns.find(SpellCooldownKey{ spellId, itemId });
-    if (itr == _spellCooldowns.end())
-        itr = _spellCooldowns.find(SpellCooldownKey{ spellId, 0 });
+    auto itemItr = _spellCooldowns.find(SpellCooldownKey{ spellId, itemId });
+    auto spellItr = _spellCooldowns.find(SpellCooldownKey{ spellId, 0 });
 
-    return itr != _spellCooldowns.end() ? &itr->second : nullptr;
+    if (itemId && spellItr != _spellCooldowns.end() && IsPerItemCooldownRow(spellId, itemId)
+        && spellItr->second.ItemId && spellItr->second.ItemId != itemId)
+        spellItr = _spellCooldowns.end();
+
+    if (itemItr != _spellCooldowns.end() && spellItr != _spellCooldowns.end())
+        return itemItr->second.CooldownEnd >= spellItr->second.CooldownEnd ? &itemItr->second : &spellItr->second;
+
+    if (itemItr != _spellCooldowns.end())
+        return &itemItr->second;
+
+    return spellItr != _spellCooldowns.end() ? &spellItr->second : nullptr;
 }
 
 bool SpellHistory::HasCooldown(uint32 spellId, uint32 itemId /*= 0*/, bool ignoreCategoryCooldown /*= false*/) const
