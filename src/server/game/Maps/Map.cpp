@@ -131,7 +131,8 @@ void Map::InitializePartitions()
     _partitionLayout->Initialize(gridsPerPartition);
 
     if (_partitionLayout->IsEnabled())
-        LOG_INFO("maps", "Map {}: partition layout enabled with {} partitions", GetId(), _partitionLayout->GetPartitionCount());
+        LOG_INFO("server.loading", "Map {}: partition layout enabled with {} partitions",
+            GetId(), _partitionLayout->GetPartitionCount());
     else
         _partitionLayout.reset();
 }

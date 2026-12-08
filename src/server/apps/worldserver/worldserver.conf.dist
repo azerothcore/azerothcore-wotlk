@@ -1401,13 +1401,17 @@ MapUpdate.Threads = 1
 #                     partition. Entity updates stay single-threaded, so gameplay,
 #                     movement and combat behave exactly as before.
 #                     Instances and battlegrounds are never partitioned.
-#                     An invalid GridsPerPartition value falls back to disabled.
+#                     Both options apply when continent maps are created, so a
+#                     server restart is required after changing them. Changing
+#                     them via reload prints an error and keeps the previous value.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 #        Range:       GridsPerPartition: 8, 16 or 32
 #        Default:     16 - (4x4 partitions per continent with 16)
 #
-#                     Rejected values fall back to the default.
+#                     Rejected values fall back to the default. A rejected
+#                     GridsPerPartition falls back to 16, it does not disable
+#                     the layout on its own.
 
 MapPartition.Enable = 0
 MapPartition.GridsPerPartition = 16
