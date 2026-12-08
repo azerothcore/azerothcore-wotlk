@@ -265,19 +265,19 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         case CHAT_MSG_RAID_WARNING:
         case CHAT_MSG_BATTLEGROUND:
         case CHAT_MSG_BATTLEGROUND_LEADER:
-            msg = recvData.ReadCString(lang != LANG_ADDON);
+            msg = recvData.ReadCString(false);
             break;
         case CHAT_MSG_WHISPER:
             recvData >> to;
-            msg = recvData.ReadCString(lang != LANG_ADDON);
+            msg = recvData.ReadCString(false);
             break;
         case CHAT_MSG_CHANNEL:
             recvData >> channel;
-            msg = recvData.ReadCString(lang != LANG_ADDON);
+            msg = recvData.ReadCString(false);
             break;
         case CHAT_MSG_AFK:
         case CHAT_MSG_DND:
-            msg = recvData.ReadCString(lang != LANG_ADDON);
+            msg = recvData.ReadCString(false);
             ignoreChecks = true;
             break;
     }
@@ -291,6 +291,11 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
     // pussywizard:
     if (msg.length() > 255 || (lang != LANG_ADDON && msg.find("|0") != std::string::npos))
         return;
+
+    // The client truncates outgoing chat text at 255 bytes without checking UTF-8 boundaries,
+    // which can leave an incomplete trailing sequence; trim that tail and reject any other invalid UTF-8.
+    if (lang != LANG_ADDON && !ChatHandler::TrimTrailingIncompleteUtf8(msg))
+        throw ByteBufferInvalidValueException("string", msg.c_str());
 
     if (!ignoreChecks)
     {
