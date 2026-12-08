@@ -49,6 +49,10 @@ public:
 
     static char* LineFromMessage(char*& pos) { char* start = strtok(pos, "\n"); pos = nullptr; return start; }
 
+    // Trims an incomplete trailing UTF-8 sequence (1-3 bytes) if the preceding text is valid UTF-8.
+    // Returns false without modifying str if str contains any other invalid UTF-8.
+    static bool TrimTrailingIncompleteUtf8(std::string& str);
+
     void SendNotification(std::string_view str);
     template<typename... Args>
     void SendNotification(uint32 strId, Args&&... args)
