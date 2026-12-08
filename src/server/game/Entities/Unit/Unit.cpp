@@ -15736,6 +15736,11 @@ bool Unit::IsFalling() const
         (!movespline->Finalized() && movespline->Initialized() && movespline->isFalling());
 }
 
+bool Unit::IsOnParabolicSpline() const
+{
+    return !movespline->Finalized() && movespline->Initialized() && movespline->isParabolic();
+}
+
 /**
  * @brief this method checks the current flag of a unit
  *
