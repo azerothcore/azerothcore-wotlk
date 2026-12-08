@@ -527,6 +527,7 @@ public:
 
     /// Session in auth.queue currently
     void SetInQueue(bool state) { m_inQueue = state; }
+    bool IsInQueue() const { return m_inQueue; }
 
     // Playtime limit
     Seconds GetCreateTime() const { return _createTime; }

@@ -77,6 +77,8 @@ void Warden::RequestModule()
 {
     LOG_DEBUG("warden", "Request module");
 
+    _clientResponseTimer = 0;
+
     // Create packet structure
     WardenModuleUse request{};
     request.Command = WARDEN_SMSG_MODULE_USE;
@@ -99,6 +101,19 @@ void Warden::Update(uint32 const diff)
 {
     if (!_initialized)
     {
+        if (_session->IsInQueue())
+            return;
+
+        uint32 const maxClientResponseDelay = sWorld->getIntConfig(CONFIG_WARDEN_CLIENT_RESPONSE_DELAY);
+        if (maxClientResponseDelay > 0)
+        {
+            uint64 const maxDelayMs = uint64(maxClientResponseDelay) * IN_MILLISECONDS;
+            if (uint64(_clientResponseTimer) + diff > maxDelayMs)
+                _session->KickPlayer("Warden: handshake timeout");
+            else
+                _clientResponseTimer += diff;
+        }
+
         return;
     }
 

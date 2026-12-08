@@ -180,6 +180,7 @@ void WardenMac::HandleHashResult(ByteBuffer& buff)
     _outputCrypto.Init(_outputKey);
 
     _initialized = true;
+    _clientResponseTimer = 0;
 }
 
 void WardenMac::RequestChecks()
