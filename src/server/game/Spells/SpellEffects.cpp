@@ -273,7 +273,9 @@ void Spell::EffectResurrectNew(SpellEffIndex effIndex)
     uint32 health = damage;
     uint32 mana = m_spellInfo->Effects[effIndex].MiscValue;
     ExecuteLogEffectResurrect(effIndex, target);
-    target->setResurrectRequestData(unitCaster->GetGUID(), unitCaster->GetMapId(), unitCaster->GetPositionX(), unitCaster->GetPositionY(), unitCaster->GetPositionZ(), health, mana);
+    target->setResurrectRequestData(unitCaster->GetGUID(), unitCaster->GetMapId(), unitCaster->GetPositionX(),
+        unitCaster->GetPositionY(), unitCaster->GetPositionZ(), health, mana,
+        !m_spellInfo->HasAttribute(SPELL_ATTR3_NO_RES_TIMER));
     SendResurrectRequest(target);
 }
 
@@ -2516,24 +2518,67 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
             break;
     }
 
+    auto summonWild = [&]()
+    {
+        float radius = m_spellInfo->Effects[effIndex].CalcRadius();
+
+        TempSummonType summonType = (duration <= 0) ? TEMPSUMMON_DEAD_DESPAWN : TEMPSUMMON_TIMED_DESPAWN;
+
+        WorldObject* summoner = caster;
+        if (Unit* unitSummoner = summoner->ToUnit())
+            if (unitSummoner->IsPet())
+                if (Unit* owner = unitSummoner->GetOwner())
+                    summoner = owner;
+
+        for (uint32 count = 0; count < numSummons; ++count)
+        {
+            Position pos;
+            if (count == 0)
+                pos = *destTarget;
+            else
+                // randomize position for multiple summons
+                pos = caster->GetRandomPoint(*destTarget, radius);
+
+            summon = summoner->SummonCreature(entry, pos, summonType, duration, 0, nullptr, personalSpawn);
+            if (!summon)
+                continue;
+
+            summon->SetTempSummonType(summonType);
+
+            if (properties->Category == SUMMON_CATEGORY_ALLY)
+            {
+                summon->SetOwnerGUID(summoner->GetGUID());
+                summon->SetFaction(summoner->GetFaction());
+            }
+
+            ExecuteLogEffectSummonObject(effIndex, summon);
+        }
+    };
+
     switch (properties->Category)
     {
         case SUMMON_CATEGORY_WILD:
         case SUMMON_CATEGORY_ALLY:
         case SUMMON_CATEGORY_UNK:
-            if (properties->Flags & 512)
+        {
+            bool const guardian = (properties->Flags & 512) || properties->Type == SUMMON_TYPE_PET ||
+                properties->Type == SUMMON_TYPE_GUARDIAN || properties->Type == SUMMON_TYPE_GUARDIAN2 ||
+                properties->Type == SUMMON_TYPE_MINION;
+            if (guardian)
             {
+                // A guardian needs a unit to follow, which a gameobject without an owner, such as a Land Mine, lacks
+                if (!unitCaster && m_caster->IsGameObject())
+                {
+                    summonWild();
+                    return;
+                }
+
                 SummonGuardian(effIndex, entry, properties, numSummons, personalSpawn);
                 break;
             }
+
             switch (properties->Type)
             {
-                case SUMMON_TYPE_PET:
-                case SUMMON_TYPE_GUARDIAN:
-                case SUMMON_TYPE_GUARDIAN2:
-                case SUMMON_TYPE_MINION:
-                    SummonGuardian(effIndex, entry, properties, numSummons, personalSpawn);
-                    break;
                 // Summons a vehicle, but doesn't force anyone to enter it (see SUMMON_CATEGORY_VEHICLE)
                 case SUMMON_TYPE_VEHICLE:
                 case SUMMON_TYPE_VEHICLE2:
@@ -2600,44 +2645,11 @@ void Spell::EffectSummonType(SpellEffIndex effIndex)
                         break;
                     }
                 default:
-                    {
-                        float radius = m_spellInfo->Effects[effIndex].CalcRadius();
-
-                        TempSummonType summonType = (duration <= 0) ? TEMPSUMMON_DEAD_DESPAWN : TEMPSUMMON_TIMED_DESPAWN;
-
-                        WorldObject* summoner = caster;
-                        if (Unit* unitSummoner = summoner->ToUnit())
-                            if (unitSummoner->IsPet())
-                                if (Unit* owner = unitSummoner->GetOwner())
-                                    summoner = owner;
-
-                        for (uint32 count = 0; count < numSummons; ++count)
-                        {
-                            Position pos;
-                            if (count == 0)
-                                pos = *destTarget;
-                            else
-                                // randomize position for multiple summons
-                                pos = caster->GetRandomPoint(*destTarget, radius);
-
-                            summon = summoner->SummonCreature(entry, pos, summonType, duration, 0, nullptr, personalSpawn);
-                            if (!summon)
-                                continue;
-
-                            summon->SetTempSummonType(summonType);
-
-                            if (properties->Category == SUMMON_CATEGORY_ALLY)
-                            {
-                                summon->SetOwnerGUID(summoner->GetGUID());
-                                summon->SetFaction(summoner->GetFaction());
-                            }
-
-                            ExecuteLogEffectSummonObject(effIndex, summon);
-                        }
-                        return;
-                    }
+                    summonWild();
+                    return;
             }//switch
             break;
+        }
         case SUMMON_CATEGORY_PET:
             // Xinef: SummonGuardian function can summon a few npcs of same type, remove old summons with same entry here
             if (m_originalCaster)
@@ -3815,7 +3827,18 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
     }
 
     bool const isPhysical = (m_spellSchoolMask & SPELL_SCHOOL_MASK_NORMAL);
-    if (isPhysical && (fixed_bonus || spell_bonus))
+    // Non-physical spells skip the weapon TOTAL_PCT, which also holds physical %-done auras,
+    // so they take only its off-hand part: the 50% penalty and off-hand damage auras
+    float nonPhysicalOffHandPct = 1.0f;
+    if (!isPhysical && m_attackType == OFF_ATTACK)
+    {
+        nonPhysicalOffHandPct = 0.5f * unitCaster->GetTotalAuraMultiplier(SPELL_AURA_MOD_OFFHAND_DAMAGE_PCT, [unitCaster](AuraEffect const* aurEff)
+        {
+            return unitCaster->CheckAttackFitToAuraRequirement(OFF_ATTACK, aurEff);
+        });
+    }
+
+    if (fixed_bonus || spell_bonus)
     {
         UnitMods unitMod;
         switch (m_attackType)
@@ -3834,7 +3857,7 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
             unitMod = UNIT_MOD_DAMAGE_RANGED;
             break;
         }
-        float weapon_total_pct = unitCaster->GetPctModifierValue(unitMod, TOTAL_PCT);
+        float weapon_total_pct = isPhysical ? unitCaster->GetPctModifierValue(unitMod, TOTAL_PCT) : nonPhysicalOffHandPct;
         fixed_bonus = int32(fixed_bonus * weapon_total_pct);
         spell_bonus = int32(spell_bonus * weapon_total_pct);
     }
@@ -3850,6 +3873,8 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
     {
         weaponDamage = unitCaster->CalculateDamage(m_attackType, normalized, isPhysical);
     }
+
+    weaponDamage = int32(weaponDamage * nonPhysicalOffHandPct);
 
     // Sequence is important
     for (int j = 0; j < MAX_SPELL_EFFECTS; ++j)
@@ -4243,8 +4268,7 @@ void Spell::EffectSanctuary(SpellEffIndex /*effIndex*/)
     else
     {
         // in dungeons (or for nonplayers), reset this unit on all enemies' threat lists
-        for (auto const& pair : unitTarget->GetThreatMgr().GetThreatenedByMeList())
-            pair.second->ScaleThreat(0.0f);
+        unitTarget->GetThreatMgr().ResetAllMyThreatOnOthers();
     }
 
     UnitList targets;
@@ -4901,7 +4925,9 @@ void Spell::EffectResurrect(SpellEffIndex effIndex)
 
     ExecuteLogEffectResurrect(effIndex, target);
 
-    target->setResurrectRequestData(unitCaster->GetGUID(), unitCaster->GetMapId(), unitCaster->GetPositionX(), unitCaster->GetPositionY(), unitCaster->GetPositionZ(), health, mana);
+    target->setResurrectRequestData(unitCaster->GetGUID(), unitCaster->GetMapId(), unitCaster->GetPositionX(),
+        unitCaster->GetPositionY(), unitCaster->GetPositionZ(), health, mana,
+        !m_spellInfo->HasAttribute(SPELL_ATTR3_NO_RES_TIMER));
     SendResurrectRequest(target);
 }
 
@@ -6169,8 +6195,6 @@ void Spell::EffectActivateRune(SpellEffIndex effIndex)
         }
     }
 
-    // is needed to push through to the client that the rune is active
-    //player->ResyncRunes(MAX_RUNES);
     unitCaster->CastSpell(unitCaster, 47804, true);
 }
 

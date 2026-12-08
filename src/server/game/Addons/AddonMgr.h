@@ -64,10 +64,13 @@ namespace AddonMgr
     constexpr uint32 MaxAddonsCount = 512;
     constexpr std::size_t MaxAddonNameLength = 120;
     constexpr uint32 MaxAddonsUncompressedSize = 0xFFFFF;
+    constexpr std::size_t MaxKnownAddons = 10000;
 
     void LoadFromDB();
-    void SaveAddon(AddonInfo const& addon);
-    SavedAddon const* GetAddonInfo(std::string const& name);
+    AC_GAME_API void SaveAddon(AddonInfo const& addon);
+    // Returned pointer remains valid until LoadFromDB() or shutdown.
+    AC_GAME_API SavedAddon const* GetAddonInfo(std::string const& name);
+    AC_GAME_API void ClearKnownAddonsForTest();
 
     AC_GAME_API bool ParseAddonsInfo(ByteBuffer& data, std::list<AddonInfo>& addons);
     AC_GAME_API void WriteAddonsInfo(ByteBuffer& data, std::list<AddonInfo> const& addons);

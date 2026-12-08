@@ -41,6 +41,21 @@ bool WorldPackets::Strings::Utf8::Validate(std::string const& value)
     return true;
 }
 
+bool WorldPackets::Strings::ValidateUtf8Length(std::string const& value, std::size_t maxCharacters)
+{
+    try
+    {
+        if (static_cast<std::size_t>(utf8::distance(value.begin(), value.end())) > maxCharacters)
+            throw InvalidStringValueException(value);
+    }
+    catch (utf8::exception const&)
+    {
+        throw InvalidUtf8ValueException(value);
+    }
+
+    return true;
+}
+
 bool WorldPackets::Strings::Hyperlinks::Validate(std::string const& value)
 {
     if (!Acore::Hyperlinks::CheckAllLinks(value))

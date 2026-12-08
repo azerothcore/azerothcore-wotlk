@@ -495,7 +495,8 @@ void Player::UpdateAttackPowerAndDamage(bool ranged)
     //add dynamic flat mods
     if (ranged)
     {
-        if ((getClassMask() & CLASSMASK_WAND_USERS) == 0)
+        if (!IsClass(CLASS_MAGE, CLASS_CONTEXT_STATS) && !IsClass(CLASS_PRIEST, CLASS_CONTEXT_STATS)
+            && !IsClass(CLASS_WARLOCK, CLASS_CONTEXT_STATS))
         {
             AuraEffectList const& mRAPbyStat = GetAuraEffectsByType(SPELL_AURA_MOD_RANGED_ATTACK_POWER_OF_STAT_PERCENT);
             for (AuraEffectList::const_iterator i = mRAPbyStat.begin(); i != mRAPbyStat.end(); ++i)
@@ -999,6 +1000,12 @@ void Player::UpdateRuneRegen(RuneType rune)
 
     float regen = float(1 * IN_MILLISECONDS) / float(cooldown);
     SetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(rune), regen);
+
+    // the client times death runes by this rate, the server by their base rune: slowest so the client is never early
+    SetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(RUNE_DEATH), std::min({
+        GetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(RUNE_BLOOD)),
+        GetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(RUNE_UNHOLY)),
+        GetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(RUNE_FROST)) }));
 }
 
 void Player::_ApplyAllStatBonuses()

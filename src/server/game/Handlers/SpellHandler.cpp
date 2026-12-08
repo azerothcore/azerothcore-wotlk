@@ -345,6 +345,9 @@ void WorldSession::HandleGameObjectUseOpcode(WorldPacket& recvData)
 
     LOG_DEBUG("network", "WORLD: Recvd CMSG_GAMEOBJ_USE Message [{}]", guid.ToString());
 
+    if (!GetPlayer()->CanUseGameObjectNow())
+        return;
+
     if (GameObject* obj = GetPlayer()->GetMap()->GetGameObject(guid))
     {
         // despawned objects cannot be used (they are still visible and clickable for gamemasters)
@@ -358,6 +361,9 @@ void WorldSession::HandleGameObjectUseOpcode(WorldPacket& recvData)
         if (GetPlayer()->m_mover != GetPlayer())
             if (!(GetPlayer()->IsOnVehicle(GetPlayer()->m_mover) || GetPlayer()->IsMounted()) && !obj->GetGOInfo()->IsUsableMounted())
                 return;
+
+        if (!obj->CanBeUsedDirectlyBy(GetPlayer()))
+            return;
 
         obj->Use(GetPlayer());
     }
@@ -374,6 +380,9 @@ void WorldSession::HandleGameobjectReportUse(WorldPacket& recvPacket)
     if (_player->m_mover != _player)
         return;
 
+    if (!_player->CanUseGameObjectNow())
+        return;
+
     GameObject* go = GetPlayer()->GetMap()->GetGameObject(guid);
     if (!go)
         return;
@@ -382,11 +391,10 @@ void WorldSession::HandleGameobjectReportUse(WorldPacket& recvPacket)
     if (!go->isSpawned())
         return;
 
-    // Prevent use of GameObject if it is not selectable. Fixes hack.
-    if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+    if (!go->IsWithinDistInMap(_player, INTERACTION_DISTANCE))
         return;
 
-    if (!go->IsWithinDistInMap(_player, INTERACTION_DISTANCE))
+    if (!go->CanBeReportedUsedBy(_player))
         return;
 
     if (go->AI()->GossipHello(_player, true))
@@ -727,6 +735,9 @@ void WorldSession::HandleTotemDestroyed(WorldPackets::Totem::TotemDestroyed& tot
 void WorldSession::HandleSelfResOpcode(WorldPacket& /*recvData*/)
 {
     LOG_DEBUG("network", "WORLD: CMSG_SELF_RES");                  // empty opcode
+
+    if (_player->IsAlive() || _player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return;
 
     if (SpellInfo const* spell = sSpellMgr->GetSpellInfo(_player->GetUInt32Value(PLAYER_SELF_RES_SPELL)))
     {

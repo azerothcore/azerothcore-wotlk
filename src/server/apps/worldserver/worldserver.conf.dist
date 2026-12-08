@@ -381,6 +381,38 @@ Network.OutKBuff = -1
 Network.OutUBuff = 4096
 
 #
+#    Network.MaxRecvQueuePackets
+#        Description: Maximum number of incoming packets queued per session waiting to be
+#                     processed by the world update. Connections exceeding this limit are closed.
+#                     Invalid (negative or non-numeric) values fall back to the default.
+#        Default:     2000
+#                     0 - (Disabled, disables the receive queue packet limit)
+
+Network.MaxRecvQueuePackets = 2000
+
+#
+#    Network.MaxRecvQueueBytes
+#        Description: Maximum total payload size (in bytes) of incoming packets queued per
+#                     session waiting to be processed by the world update. Connections exceeding
+#                     this limit are closed. Invalid (negative or non-numeric) values fall back
+#                     to the default.
+#        Default:     1048576 - (1 MiB)
+#                     0       - (Disabled, disables the receive queue byte limit)
+
+Network.MaxRecvQueueBytes = 1048576
+
+#
+#    Network.MaxSendQueueBytes
+#        Description: Maximum total size (in bytes) of outgoing packets queued per connection
+#                     across the pending packet queue and socket write queue. Connections
+#                     exceeding this limit are closed. Invalid (negative or non-numeric) values
+#                     fall back to the default.
+#        Default:     16777216 - (16 MiB)
+#                     0        - (Disabled, disables the send queue limit)
+
+Network.MaxSendQueueBytes = 16777216
+
+#
 #    Network.TcpNoDelay:
 #        Description: TCP Nagle algorithm setting.
 #         Default:    0 - (Enabled, Less traffic, More latency)

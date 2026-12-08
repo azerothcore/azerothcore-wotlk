@@ -17,6 +17,7 @@
 
 #include "Corpse.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
 #include "GameObject.h"
 #include "Group.h"
 #include "ItemRecovery.h"
@@ -106,7 +107,8 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     sScriptMgr->OnPlayerAfterCreatureLoot(player);
 
     InventoryResult msg;
-    LootItem* lootItem = player->StoreLootItem(lootSlot, loot, msg);
+    CharacterDatabaseTransaction trans = lguid.IsItem() ? CharacterDatabase.BeginTransaction() : nullptr;
+    LootItem* lootItem = player->StoreLootItem(lootSlot, loot, msg, trans);
     if (msg != EQUIP_ERR_OK && lguid.IsItem() && loot->loot_type != LOOT_CORPSE)
     {
         lootItem->is_looted = true;
@@ -119,6 +121,12 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     // If player is removing the last LootItem, delete the empty container.
     if (loot->isLooted() && lguid.IsItem())
         DoLootRelease(lguid);
+
+    if (trans && trans->GetSize() > 0)
+    {
+        player->SaveInventoryAndGoldToDB(trans);
+        CharacterDatabase.CommitTransaction(trans);
+    }
 }
 
 void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
@@ -278,10 +286,21 @@ void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
 
         // Delete the money loot record from the DB
         if (loot->containerGUID)
-            sLootItemStorage->RemoveStoredLootMoney(loot->containerGUID, loot);
+        {
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+            sLootItemStorage->RemoveStoredLootMoney(loot->containerGUID, loot, trans);
 
-        // Delete container if empty
-        if (loot->isLooted() && guid.IsItem())
+            // Delete container if empty
+            if (loot->isLooted() && guid.IsItem())
+                DoLootRelease(guid);
+
+            if (trans->GetSize() > 0)
+            {
+                player->SaveInventoryAndGoldToDB(trans);
+                CharacterDatabase.CommitTransaction(trans);
+            }
+        }
+        else if (loot->isLooted() && guid.IsItem())
             DoLootRelease(guid);
     }
 }
