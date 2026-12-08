@@ -30,6 +30,7 @@
 #include "LFGMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
+#include "MapPartition.h"
 #include "Metric.h"
 #include "MiscPackets.h"
 #include "Object.h"
@@ -45,6 +46,7 @@
 #include "VMapMgr2.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
+#include "World.h"
 
 #define MAP_INVALID_ZONE        0xFFFFFFFF
 
@@ -79,6 +81,8 @@ Map::Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent) :
     //lets initialize visibility distance for map
     Map::InitVisibilityDistance();
 
+    InitializePartitions();
+
     _weatherUpdateTimer.SetInterval(1 * IN_MILLISECONDS);
     _corpseUpdateTimer.SetInterval(20 * MINUTE * IN_MILLISECONDS);
 
@@ -108,6 +112,52 @@ void Map::InitVisibilityDistance()
         case MAP_SCOTT_TEST: // (box map)
             m_VisibleDistance = 200.0f;
             break;
+    }
+}
+
+void Map::InitializePartitions()
+{
+    // Instances and battlegrounds already run on their own map thread,
+    // so partitioning would only add overhead without helping continents.
+    if (Instanceable() || IsBattlegroundOrArena())
+        return;
+
+    if (!sWorld->getBoolConfig(CONFIG_MAP_PARTITION_ENABLE))
+        return;
+
+    uint32 gridsPerPartition = sWorld->getIntConfig(CONFIG_MAP_PARTITION_GRIDS);
+
+    _partitionLayout = std::make_unique<MapPartitionLayout>();
+    _partitionLayout->Initialize(gridsPerPartition);
+
+    if (_partitionLayout->IsEnabled())
+        LOG_INFO("maps", "Map {}: partition layout enabled with {} partitions", GetId(), _partitionLayout->GetPartitionCount());
+    else
+        _partitionLayout.reset();
+}
+
+uint32 Map::GetPartitionForPosition(float x, float y) const
+{
+    if (!_partitionLayout)
+        return 0;
+
+    GridCoord grid = Acore::ComputeGridCoord(x, y);
+    return _partitionLayout->GetPartitionForGrid(grid.x_coord, grid.y_coord);
+}
+
+void Map::UpdatePartitionStats()
+{
+    if (!_partitionLayout)
+        return;
+
+    _partitionLayout->ResetCounts();
+
+    for (WorldObject* obj : _updatableObjectList)
+    {
+        if (!obj || !obj->IsInWorld())
+            continue;
+
+        _partitionLayout->AddEntityToPartition(GetPartitionForPosition(obj->GetPositionX(), obj->GetPositionY()));
     }
 }
 
@@ -531,6 +581,8 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     UpdateExpiredCorpses(t_diff);
 
     sScriptMgr->OnMapUpdate(this, t_diff);
+
+    UpdatePartitionStats();
 
     METRIC_VALUE("map_creatures", uint64(GetObjectsStore().Size<Creature>()),
         METRIC_TAG("map_id", std::to_string(GetId())),

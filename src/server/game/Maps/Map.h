@@ -70,6 +70,7 @@ class PathGenerator;
 class WorldSession;
 class SpawnedPoolData;
 class Vehicle;
+class MapPartitionLayout;
 
 enum WeatherState : uint32;
 
@@ -547,6 +548,10 @@ public:
 
     size_t GetUpdatableObjectsCount() const { return _updatableObjectList.size(); }
 
+    void InitializePartitions();
+    [[nodiscard]] uint32 GetPartitionForPosition(float x, float y) const;
+    void UpdatePartitionStats();
+
     virtual std::string GetDebugInfo() const;
 
     uint32 GetCreatedGridsCount();
@@ -711,6 +716,7 @@ private:
     PendingAddUpdatableObjectList _pendingAddUpdatableObjectList;
     IntervalTimer _updatableObjectListRecheckTimer;
     ZoneWideVisibleWorldObjectsMap _zoneWideVisibleWorldObjectsMap;
+    std::unique_ptr<MapPartitionLayout> _partitionLayout;
 
     TimeTrackerSmall _redirectKickTimer;
     TimeTrackerSmall _lastAnnounceRedirectKickTimer;
