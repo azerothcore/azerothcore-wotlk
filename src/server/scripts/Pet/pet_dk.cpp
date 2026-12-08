@@ -399,6 +399,11 @@ struct npc_pet_dk_army_of_the_dead : public AggressorAI
 {
     npc_pet_dk_army_of_the_dead(Creature* creature) : AggressorAI(creature) { }
 
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        me->SetReactState(REACT_DEFENSIVE);
+    }
+
     // Restrict MoveInLineOfSight aggro to targets already fighting our owner,
     // so ghouls don't pull extra packs on their own.
     bool CanAIAttack(Unit const* target) const override
