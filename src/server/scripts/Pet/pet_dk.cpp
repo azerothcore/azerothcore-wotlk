@@ -87,6 +87,8 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
             me->SetCanFly(false);
             me->SetDisableGravity(false);
         }
+        else if (type == FOLLOW_MOTION_TYPE && _command == COMMAND_FOLLOW && point == me->GetOwnerGUID().GetCounter())
+            _command = COMMAND_ATTACK;
     }
 
     void JustExitedCombat() override
@@ -190,7 +192,7 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
             me->InterruptNonMeleeSpells(false);
             FollowOwner(me);
         }
-        else if (command == COMMAND_ATTACK && target && me->IsValidAttackTarget(target))
+        else if (command == COMMAND_ATTACK)
         {
             _command = COMMAND_ATTACK;
             if (target != me->GetVictim())
@@ -433,6 +435,12 @@ struct npc_pet_dk_army_of_the_dead : public AggressorAI
             HoldPosition(me);
     }
 
+    void MovementInform(uint32 type, uint32 point) override
+    {
+        if (type == FOLLOW_MOTION_TYPE && _command == COMMAND_FOLLOW && point == me->GetOwnerGUID().GetCounter())
+            _command = COMMAND_ATTACK;
+    }
+
     // Owner started attacking a target — engage immediately.
     // We bypass OnOwnerCombatInteraction because CanStartAttack -> CanAIAttack
     // may reject the target before combat refs are established.
@@ -465,7 +473,7 @@ struct npc_pet_dk_army_of_the_dead : public AggressorAI
             _command = COMMAND_FOLLOW;
             FollowOwner(me);
         }
-        else if (command == COMMAND_ATTACK && target && me->IsValidAttackTarget(target))
+        else if (command == COMMAND_ATTACK)
         {
             if (_command == COMMAND_ATTACK && target == me->GetVictim())
                 return;

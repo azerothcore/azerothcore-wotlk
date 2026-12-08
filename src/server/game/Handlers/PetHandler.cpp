@@ -134,10 +134,10 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
             if (!creature->IsInWorld() || creature->GetMap() != _player->GetMap() || !creature->IsAIEnabled)
                 continue;
 
-            if (forwardCommand)
-                creature->AI()->OwnerCommandedPet(CommandStates(spellId), target);
-            else
+            if (forwardReaction)
                 creature->AI()->OwnerChangedPetReactState(ReactStates(spellId));
+            else if (spellId != COMMAND_ATTACK || (target && _player->IsValidAttackTarget(target) && creature->CanCreatureAttack(target)))
+                creature->AI()->OwnerCommandedPet(CommandStates(spellId), target);
         }
     }
 }
