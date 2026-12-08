@@ -387,7 +387,7 @@ protected:
     uint8 OutfitId = 0;
 
     /// Server side data
-    uint8 CharCount = 0;
+    uint32 CharCount = 0;
 };
 
 struct CharacterRenameInfo
