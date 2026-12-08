@@ -1,3 +1,4 @@
+-- DB update 2026_12_08_10 -> 2026_12_08_11
 -- Zapped Giants: update template to the Zapped entry without changing the level
 
 DELETE FROM `smart_scripts` WHERE `source_type` = 0 AND `entryorguid` IN (5357, 5358, 5359, 5360, 5361);
