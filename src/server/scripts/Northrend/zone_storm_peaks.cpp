@@ -118,6 +118,7 @@ enum eIronWatcher
     SPELL_STORM_HAMMER              = 56448,
     SPELL_SHATTERED_EYES            = 57290,
     SPELL_STORM_HAMMER_DUMMY        = 60930,
+    SPELL_WARMING_UP                = 56489,
 };
 
 class npc_iron_watcher : public CreatureScript
@@ -138,8 +139,14 @@ public:
             spellTimer = 0;
             hpTimer = 0;
             charging = false;
+            _hammerHits = 0;
             me->SetReactState(REACT_AGGRESSIVE);
             me->SetControlled(false, UNIT_STATE_STUNNED);
+        }
+
+        void JustEngagedWith(Unit* /*who*/) override
+        {
+            Talk(2);
         }
 
         void EnterEvadeMode(EvadeReason why) override
@@ -167,6 +174,8 @@ public:
                     me->DespawnOrUnsummon(8s);
                     me->GetMotionMaster()->MoveJump(8721.94f, -1955, 963, 70.0f, 30.0f);
                 }
+                else if (++_hammerHits % 2 == 0)
+                    DoCastSelf(SPELL_WARMING_UP, true);
             }
         }
 
@@ -202,6 +211,9 @@ public:
 
             DoMeleeAttackIfReady();
         }
+
+    private:
+        uint8 _hammerHits;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
