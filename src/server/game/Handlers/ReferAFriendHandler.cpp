@@ -15,7 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "ObjectMgr.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "WorldSession.h"
@@ -28,26 +28,8 @@ void WorldSession::HandleGrantLevel(WorldPacket& recvData)
     recvData >> guid.ReadAsPacked();
 
     Player* target = ObjectAccessor::GetPlayer(*_player, guid);
-
-    // check cheating
-    uint8 levels = _player->GetGrantableLevels();
-    uint8 error = 0;
-    if (!target)
-        error = ERR_REFER_A_FRIEND_NO_TARGET;
-    else if (levels == 0)
-        error = ERR_REFER_A_FRIEND_INSUFFICIENT_GRANTABLE_LEVELS;
-    else if (GetRecruiterId() != target->GetSession()->GetAccountId())
-        error = ERR_REFER_A_FRIEND_NOT_REFERRED_BY;
-    else if (target->GetTeamId() != _player->GetTeamId())
-        error = ERR_REFER_A_FRIEND_DIFFERENT_FACTION;
-    else if (target->GetLevel() >= _player->GetLevel())
-        error = ERR_REFER_A_FRIEND_TARGET_TOO_HIGH;
-    else if (target->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_RECRUIT_A_FRIEND_BONUS_PLAYER_LEVEL))
-        error = ERR_REFER_A_FRIEND_GRANT_LEVEL_MAX_I;
-    else if (target->GetGroup() != _player->GetGroup())
-        error = ERR_REFER_A_FRIEND_NOT_IN_GROUP;
-
-    if (error)
+    ReferAFriendError error = _player->GetLevelGrantError(target);
+    if (error != ERR_REFER_A_FRIEND_NONE)
     {
         WorldPacket data(SMSG_REFER_A_FRIEND_FAILURE, 24);
         data << uint32(error);
@@ -57,6 +39,8 @@ void WorldSession::HandleGrantLevel(WorldPacket& recvData)
         SendPacket(&data);
         return;
     }
+
+    target->SetPendingLevelGrant(_player->GetGUID());
 
     WorldPacket data2(SMSG_PROPOSE_LEVEL_GRANT, 8);
     data2 << _player->GetPackGUID();
@@ -70,17 +54,13 @@ void WorldSession::HandleAcceptGrantLevel(WorldPacket& recvData)
     ObjectGuid guid;
     recvData >> guid.ReadAsPacked();
 
+    if (!_player->ConsumePendingLevelGrant(guid))
+        return;
+
     Player* other = ObjectAccessor::GetPlayer(*_player, guid);
-    if (!other)
+    if (!other || other->GetLevelGrantError(_player) != ERR_REFER_A_FRIEND_NONE)
         return;
 
-    if (GetAccountId() != other->GetSession()->GetRecruiterId())
-        return;
-
-    if (other->GetGrantableLevels())
-        other->SetGrantableLevels(other->GetGrantableLevels() - 1);
-    else
-        return;
-
+    other->SetGrantableLevels(other->GetGrantableLevels() - 1);
     _player->GiveLevel(_player->GetLevel() + 1);
 }

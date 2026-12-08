@@ -20,6 +20,7 @@
 #include "Creature.h"
 #include "GameGraveyard.h"
 #include "GameTime.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "Util.h"
@@ -68,6 +69,9 @@ void BattlegroundEY::PostUpdateImpl(uint32 diff)
                         AddPoints(TEAM_ALLIANCE, BG_EY_TickPoints[_ownedPointsCount[TEAM_ALLIANCE] - 1]);
                     if (_ownedPointsCount[TEAM_HORDE] > 0)
                         AddPoints(TEAM_HORDE, BG_EY_TickPoints[_ownedPointsCount[TEAM_HORDE] - 1]);
+                    CheckVictory();
+                    if (GetStatus() != STATUS_IN_PROGRESS)
+                        return;
                     _bgEvents.ScheduleEvent(BG_EY_EVENT_ADD_POINTS, BG_EY_FPOINTS_TICK_TIME - (GameTime::GetGameTimeMS() % BG_EY_FPOINTS_TICK_TIME));
                     break;
                 case BG_EY_EVENT_FLAG_ON_GROUND:
@@ -121,8 +125,19 @@ void BattlegroundEY::AddPoints(TeamId teamId, uint32 points)
         RewardHonorToTeam(GetBonusHonorFromKill(1), teamId);
 
     UpdateWorldState(teamId == TEAM_ALLIANCE ? WORLD_STATE_BATTLEGROUND_EY_ALLIANCE_RESOURCES : WORLD_STATE_BATTLEGROUND_EY_HORDE_RESOURCES, std::min<uint32>(m_TeamScores[teamId], _configurableMaxTeamScore));
-    if (m_TeamScores[teamId] >= static_cast<int32>(_configurableMaxTeamScore))
-        EndBattleground(teamId);
+}
+
+void BattlegroundEY::CheckVictory()
+{
+    if (GetStatus() != STATUS_IN_PROGRESS)
+        return;
+
+    bool const allianceWon = GetTeamScore(TEAM_ALLIANCE) >= _configurableMaxTeamScore;
+    bool const hordeWon = GetTeamScore(TEAM_HORDE) >= _configurableMaxTeamScore;
+    if (allianceWon && hordeWon)
+        EndBattleground(TEAM_NEUTRAL);
+    else if (allianceWon || hordeWon)
+        EndBattleground(allianceWon ? TEAM_ALLIANCE : TEAM_HORDE);
 }
 
 void BattlegroundEY::UpdatePointsState()
@@ -133,6 +148,7 @@ void BattlegroundEY::UpdatePointsState()
         pointsVec.push_back(GetBGObject(BG_EY_OBJECT_TOWER_CAP_FEL_REAVER + point));
         _capturePointInfo[point]._playersCount[TEAM_ALLIANCE] = 0;
         _capturePointInfo[point]._playersCount[TEAM_HORDE] = 0;
+        _capturePointInfo[point]._playerGuid.Clear();
     }
 
     BattlegroundPlayerMap const& bgPlayerMap = GetPlayers();
@@ -147,7 +163,7 @@ void BattlegroundEY::UpdatePointsState()
                     itr->second->SendUpdateWorldState(WORLD_STATE_BATTLEGROUND_EY_PROGRESS_BAR_PERCENT_GREY, BG_EY_PROGRESS_BAR_PERCENT_GREY);
                     itr->second->SendUpdateWorldState(WORLD_STATE_BATTLEGROUND_EY_PROGRESS_BAR_STATUS, _capturePointInfo[point]._barStatus);
                     ++_capturePointInfo[point]._playersCount[itr->second->GetTeamId()];
-                    _capturePointInfo[point].player = itr->second;
+                    _capturePointInfo[point]._playerGuid = itr->second->GetGUID();
 
                     // Xinef: ugly hax... area trigger is no longer called by client...
                     if (pointObject->GetEntry() == BG_OBJECT_FR_TOWER_CAP_EY_ENTRY && itr->second->GetDistance2d(2043.96f, 1729.68f) < 3.0f)
@@ -169,10 +185,10 @@ void BattlegroundEY::UpdatePointsState()
         if (pointOwnerTeamId != _capturePointInfo[point]._ownerTeamId)
         {
             if (_capturePointInfo[point].IsUncontrolled())
-                EventTeamCapturedPoint(_capturePointInfo[point].player, pointOwnerTeamId, point);
+                EventTeamCapturedPoint(ObjectAccessor::FindPlayer(_capturePointInfo[point]._playerGuid), pointOwnerTeamId, point);
 
             if (pointOwnerTeamId == TEAM_NEUTRAL && _capturePointInfo[point].IsUnderControl())
-                EventTeamLostPoint(_capturePointInfo[point].player, point);
+                EventTeamLostPoint(ObjectAccessor::FindPlayer(_capturePointInfo[point]._playerGuid), point);
         }
     }
 }
@@ -556,6 +572,7 @@ void BattlegroundEY::EventPlayerCapturedFlag(Player* player, uint32 BgObjectType
     UpdatePlayerScore(player, SCORE_FLAG_CAPTURES, 1);
     if (_ownedPointsCount[player->GetTeamId()] > 0)
         AddPoints(player->GetTeamId(), BG_EY_FlagPoints[_ownedPointsCount[player->GetTeamId()] - 1]);
+    CheckVictory();
 }
 
 bool BattlegroundEY::UpdatePlayerScore(Player* player, uint32 type, uint32 value, bool doAddHonor)

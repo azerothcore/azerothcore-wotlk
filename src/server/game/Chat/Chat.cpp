@@ -116,7 +116,7 @@ void ChatHandler::SendNotification(std::string_view str)
     for (std::string_view line : lines)
     {
         WorldPacket data(SMSG_NOTIFICATION, line.size() + 1);
-        data << line.data();
+        data << line;
         m_session->SendPacket(&data);
     }
 }

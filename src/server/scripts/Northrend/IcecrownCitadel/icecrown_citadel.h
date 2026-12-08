@@ -136,9 +136,11 @@ enum DataTypes
     DATA_ORGRIMS_HAMMER             = 42,
     DATA_SAURFANG_CAMP              = 43,
     DATA_SAURFANG_OUTRO_ZEPPELIN    = 44,
-    DATA_SAURFANG_OUTRO_PORTAL      = 45,
+    DATA_SAURFANG_DOOR              = 45,
+    DATA_SAURFANG_TELEPORT          = 46,
+    DATA_SINDRAGOSA_GAUNTLET_NPC    = 47,
+    DATA_PUTRICIDE_TRAP             = 48,
 
-    // pussywizard:
     DATA_BUFF_AVAILABLE             = 251,
     DATA_WEEKLY_QUEST_ID            = 252,
     // NONE                         = 253,
@@ -148,6 +150,15 @@ enum DataTypes
     DATA_SINDRAGOSA_INTRO           = 257,
 
     DATA_BPC_TRASH_DIED             = 300,
+};
+
+enum FrostwingData
+{
+    DATA_MYSTIC_BUFFET_STACK        = 0,
+    DATA_FROSTWYRM_OWNER            = 1,
+    DATA_WHELP_MARKER               = 2,
+    DATA_LINKED_GAMEOBJECT          = 3,
+    DATA_TRAPPED_PLAYER             = 4,
 };
 
 enum PersistentData
@@ -253,6 +264,7 @@ enum CreaturesIds
     NPC_SE_HIGH_OVERLORD_SAURFANG               = 37187,
     NPC_SE_KOR_KRON_REAVER                      = 37920,
     NPC_SE_SKYBREAKER_MARINE                    = 37830,
+    NPC_SE_STORMWIND_PORTAL                     = 37880,
     // Victory camp raised on Deathbringer's Rise once Saurfang is defeated
     NPC_CAMP_ALLIANCE_MASON                     = 37902,
     NPC_CAMP_SHELY_STEELBOWELS                  = 37903,    // Alliance blacksmith
@@ -388,6 +400,8 @@ enum CreaturesIds
     // Generic
     NPC_INVISIBLE_STALKER                       = 30298,
     NPC_SPIRE_FROSTWYRM                         = 37230,
+    NPC_SPIRE_GARGOYLE                          = 37544,
+    NPC_SPIRE_MINION                            = 37545,
     NPC_VENGEFUL_FLESHREAPER                    = 37038,
 };
 
@@ -446,11 +460,9 @@ enum GameObjectsIds
     GO_SAURFANG_CAMP_TELEPORTER_A           = 201858,
     GO_SAURFANG_CAMP_TELEPORTER_H           = 201880,
     GO_SAURFANG_CAMP_BANNER_A               = 201869,
-    GO_SAURFANG_CAMP_ANVIL_A                = 23303,    // the Alliance camp uses its own anvil
+    GO_SAURFANG_CAMP_ANVIL_A                = 1684,     // the Alliance camp uses its own anvil
     // Zeppelin is a MO_TRANSPORT (taxi path 1834) created through TransportMgr, like the gunships.
-    // The portal is a SPELLCASTER, spawned non-selectable so players cannot click its spell.
     GO_SAURFANG_OUTRO_ZEPPELIN              = 201834,
-    GO_SAURFANG_OUTRO_PORTAL                = 193207,
 
     // Professor Putricide
     GO_ORANGE_PLAGUE_MONSTER_ENTRANCE       = 201371,

@@ -2090,7 +2090,6 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_SET_SCALE:
         case SMART_ACTION_SUMMON_RADIAL:
         case SMART_ACTION_PLAY_SPELL_VISUAL:
-        case SMART_ACTION_FOLLOW_GROUP:
         case SMART_ACTION_SET_ORIENTATION_TARGET:
         case SMART_ACTION_WAYPOINT_START:
         case SMART_ACTION_WAYPOINT_DATA_RANDOM:
@@ -2102,6 +2101,15 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
         case SMART_ACTION_SUMMON_GAMEOBJECT_GROUP:
         case SMART_ACTION_SPAWN_SPAWNGROUP:
         case SMART_ACTION_DESPAWN_SPAWNGROUP:
+            break;
+        case SMART_ACTION_FOLLOW_GROUP:
+            if (e.action.followGroup.followState &&
+                (e.action.followGroup.followType < FOLLOW_TYPE_CIRCLE || e.action.followGroup.followType >= FOLLOW_TYPE_MAX))
+            {
+                LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses invalid follow type {}, skipped.",
+                    e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), e.action.followGroup.followType);
+                return false;
+            }
             break;
         default:
             LOG_ERROR("sql.sql", "SmartAIMgr: Not handled action_type({}), event_type({}), Entry {} SourceType {} Event {}, skipped.", e.GetActionType(), e.GetEventType(), e.entryOrGuid, e.GetScriptType(), e.event_id);
@@ -2121,35 +2129,29 @@ bool SmartAIMgr::IsTextValid(SmartScriptHolder const& e, uint32 id)
 
     uint32 entry = 0;
 
-    if (e.GetEventType() == SMART_EVENT_TEXT_OVER)
+    // textOver.creatureEntry is who finished talking, not the speaker: validate like any other event
+    switch (e.GetTargetType())
     {
-        entry = e.event.textOver.creatureEntry;
-    }
-    else
-    {
-        switch (e.GetTargetType())
-        {
-            case SMART_TARGET_CREATURE_DISTANCE:
-            case SMART_TARGET_CREATURE_RANGE:
-            case SMART_TARGET_CLOSEST_CREATURE:
-                return true; // ignore
-            default:
-                if (e.entryOrGuid < 0)
+        case SMART_TARGET_CREATURE_DISTANCE:
+        case SMART_TARGET_CREATURE_RANGE:
+        case SMART_TARGET_CLOSEST_CREATURE:
+            return true; // ignore
+        default:
+            if (e.entryOrGuid < 0)
+            {
+                ObjectGuid::LowType guid = ObjectGuid::LowType(-e.entryOrGuid);
+                CreatureData const* data = sObjectMgr->GetCreatureData(guid);
+                if (!data)
                 {
-                    ObjectGuid::LowType guid = ObjectGuid::LowType(-e.entryOrGuid);
-                    CreatureData const* data = sObjectMgr->GetCreatureData(guid);
-                    if (!data)
-                    {
-                        LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} using non-existent Creature guid {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), guid);
-                        return false;
-                    }
-                    else
-                        entry = data->id;
+                    LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} using non-existent Creature guid {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), guid);
+                    return false;
                 }
                 else
-                    entry = uint32(e.entryOrGuid);
-                break;
-        }
+                    entry = data->id;
+            }
+            else
+                entry = uint32(e.entryOrGuid);
+            break;
     }
 
     if (!entry || !sCreatureTextMgr->TextExist(entry, uint8(id)))

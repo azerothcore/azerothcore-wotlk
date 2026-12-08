@@ -315,15 +315,9 @@ const Position Middle = {2134.68f, -263.13f, 419.44f, M_PI * 1.5f};
 
 struct boss_thorim : public BossAI
 {
-    boss_thorim(Creature* creature) : BossAI(creature, BOSS_THORIM)
-    {
-        _encounterFinished = !me->IsAlive();
-        if (_encounterFinished)
-            instance->SetBossState(BOSS_THORIM, DONE);
-    }
+    boss_thorim(Creature* creature) : BossAI(creature, BOSS_THORIM) { }
 
     bool _isArenaEmpty;
-    bool _encounterFinished;
     bool _spawnCommoners;
     bool _hardMode;
     bool _isHitAllowed;
@@ -413,7 +407,7 @@ struct boss_thorim : public BossAI
     void JustExitedCombat() override
     {
         EngagementOver();
-        if (_encounterFinished)
+        if (instance->GetBossState(BOSS_THORIM) == DONE)
             return;
         EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
     }
@@ -426,7 +420,7 @@ struct boss_thorim : public BossAI
 
     void Reset() override
     {
-        if (!_encounterFinished)
+        if (instance->GetBossState(BOSS_THORIM) != DONE)
             _Reset();
 
         _trashCounter = 0;
@@ -510,7 +504,7 @@ struct boss_thorim : public BossAI
 
     void JustEngagedWith(Unit*) override
     {
-        if (!_encounterFinished)
+        if (instance->GetBossState(BOSS_THORIM) != DONE)
             instance->SetBossState(BOSS_THORIM, IN_PROGRESS);
         me->setActive(true);
         DisableThorim(true);
@@ -557,9 +551,10 @@ struct boss_thorim : public BossAI
         if (me->IsAlive() && damage >= me->GetHealth())
         {
             damage = 0;
-            if (!_encounterFinished)
+            if (instance->GetBossState(BOSS_THORIM) != DONE)
             {
-                _encounterFinished = true;
+                // Must precede CombatStop: it runs JustExitedCombat, whose DONE check keeps the outro from evading
+                instance->SetBossState(BOSS_THORIM, DONE);
                 me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                 me->SetFaction(FACTION_FRIENDLY);
                 me->SetHealth(me->GetMaxHealth());
@@ -591,7 +586,6 @@ struct boss_thorim : public BossAI
 
                 // Defeat credit
                 me->CastSpell(me, 64985, true); // credit
-                instance->SetBossState(BOSS_THORIM, DONE);
             }
         }
     }
@@ -626,7 +620,7 @@ struct boss_thorim : public BossAI
         else if (spellInfo->Id == SPELL_TELEPORT)
         {
             me->DespawnOrUnsummon();
-            instance->SetData(EVENT_KEEPER_TELEPORTED, DONE);
+            instance->SetData(DATA_KEEPER_TELEPORTED, DONE);
         }
     }
 
@@ -648,7 +642,7 @@ struct boss_thorim : public BossAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (!_encounterFinished && !UpdateVictim())
+        if (instance->GetBossState(BOSS_THORIM) != DONE && !UpdateVictim())
             return;
 
         events.Update(diff);
@@ -784,8 +778,6 @@ struct boss_thorim : public BossAI
                 {
                     Talk(SAY_END_NORMAL_3);
                 }
-                // Defeat credit
-                instance->SetBossState(BOSS_THORIM, DONE);
                 events.ScheduleEvent(EVENT_THORIM_OUTRO4, 14s, 0, 3);
                 break;
             case EVENT_THORIM_OUTRO4:
@@ -793,7 +785,7 @@ struct boss_thorim : public BossAI
                 break;
         }
 
-        if (!_encounterFinished)
+        if (instance->GetBossState(BOSS_THORIM) != DONE)
             DoMeleeAttackIfReady();
     }
 };
@@ -1387,9 +1379,12 @@ struct boss_thorim_runic_colossus : public ScriptedAI
         void JustEngagedWith(Unit*) override
         {
             events.CancelEvent(EVENT_RC_RUNIC_SMASH);
-            events.ScheduleEvent(EVENT_RC_RUNIC_BARRIER, 10s);
-            events.ScheduleEvent(EVENT_RC_SMASH, 18s);
-            events.ScheduleEvent(EVENT_RC_CHARGE, 15s);
+            events.ScheduleEvent(EVENT_RC_SMASH, 12s, 35s);
+            events.ScheduleEvent(EVENT_RC_CHARGE, 10s, 30s);
+            if (Is25ManRaid())
+                events.ScheduleEvent(EVENT_RC_RUNIC_BARRIER, 10s, 24s);
+            else
+                events.ScheduleEvent(EVENT_RC_RUNIC_BARRIER, 6s, 15s);
 
             me->InterruptNonMeleeSpells(false);
             _checkTarget = true;
@@ -1427,23 +1422,23 @@ struct boss_thorim_runic_colossus : public ScriptedAI
             {
                 case EVENT_RC_RUNIC_SMASH:
                     if (urand(0, 1))
-                        me->CastSpell(me, SPELL_RUNIC_SMASH_LEFT, false);
+                        DoCastSelf(SPELL_RUNIC_SMASH_LEFT, false);
                     else
-                        me->CastSpell(me, SPELL_RUNIC_SMASH_RIGHT, false);
-                    events.Repeat(11s);
+                        DoCastSelf(SPELL_RUNIC_SMASH_RIGHT, false);
+                    events.Repeat(8s);
                     break;
                 case EVENT_RC_RUNIC_BARRIER:
-                    me->CastSpell(me, SPELL_RUNIC_BARRIER, false);
+                    DoCastSelf(SPELL_RUNIC_BARRIER, false);
                     Talk(SAY_COLOSSUS_RUNIC_BARRIER);
-                    events.Repeat(20s);
+                    events.Repeat(45s);
                     break;
                 case EVENT_RC_SMASH:
-                    me->CastSpell(me->GetVictim(), SPELL_SMASH, false);
-                    events.Repeat(10s);
+                    DoCast(me->GetVictim(), SPELL_SMASH, false);
+                    events.Repeat(15s, 22s);
                     break;
                 case EVENT_RC_CHARGE:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
-                        me->CastSpell(target, SPELL_CHARGE, false);
+                        DoCast(target, SPELL_COLOSSUS_CHARGE, false);
                     events.Repeat(15s);
                     break;
             }

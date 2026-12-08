@@ -23,6 +23,7 @@
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <cstddef>
 #include <memory>
 #include <queue>
 #include <type_traits>
@@ -67,6 +68,8 @@ template<class T>
 class Socket : public std::enable_shared_from_this<T>
 {
 public:
+    static constexpr std::size_t DEFAULT_MAX_WRITE_QUEUE_BYTES = 16 * 1024 * 1024;
+
     explicit Socket(IoContextTcpSocket&& socket) : _socket(std::move(socket)), _remoteAddress(_socket.remote_endpoint().address()),
         _remotePort(_socket.remote_endpoint().port()), _readBuffer(), _state(SocketState::Open), _isWritingAsync(false),
         _proxyHeaderReadingState(PROXY_HEADER_READING_STATE_NOT_STARTED)
@@ -158,7 +161,23 @@ public:
 
     void QueuePacket(MessageBuffer&& buffer)
     {
+        if (IsClosed())
+            return;
+
+        std::size_t const activeSize = buffer.GetActiveSize();
+        std::size_t const queuedBytes = _writeQueueBytes.load(std::memory_order_relaxed);
+        if (_maxWriteQueueBytes > 0 &&
+            (queuedBytes > _maxWriteQueueBytes || activeSize > _maxWriteQueueBytes - queuedBytes))
+        {
+            LOG_ERROR("network",
+                "Socket::QueuePacket: closing connection {} because write queue exceeded limit ({} + {} > {} bytes)",
+                GetRemoteIpAddress().to_string(), queuedBytes, activeSize, _maxWriteQueueBytes);
+            CloseSocket();
+            return;
+        }
+
         _writeQueue.push(std::move(buffer));
+        _writeQueueBytes.fetch_add(activeSize, std::memory_order_relaxed);
 
 #ifdef AC_SOCKET_USE_IOCP
         AsyncProcessQueue();
@@ -168,6 +187,10 @@ public:
     [[nodiscard]] ProxyHeaderReadingState GetProxyHeaderReadingState() const { return _proxyHeaderReadingState; }
 
     [[nodiscard]] bool IsOpen() const { return _state.load() == SocketState::Open; }
+    [[nodiscard]] bool IsClosed() const { return _state.load() == SocketState::Closed; }
+
+    [[nodiscard]] std::size_t GetWriteQueueBytes() const { return _writeQueueBytes.load(std::memory_order_relaxed); }
+    void SetMaxWriteQueueBytes(std::size_t maxWriteQueueBytes) { _maxWriteQueueBytes = maxWriteQueueBytes; }
 
     void CloseSocket()
     {
@@ -366,6 +389,7 @@ private:
         {
             _isWritingAsync = false;
             _writeQueue.front().ReadCompleted(transferedBytes);
+            _writeQueueBytes.fetch_sub(transferedBytes, std::memory_order_relaxed);
 
             if (!_writeQueue.front().GetActiveSize())
                 _writeQueue.pop();
@@ -384,7 +408,8 @@ private:
     void WriteHandlerWrapper(boost::system::error_code /*error*/, std::size_t /*transferedBytes*/)
     {
         _isWritingAsync = false;
-        HandleQueue();
+        if (!IsClosed())
+            HandleQueue();
     }
 
     bool HandleQueue()
@@ -406,6 +431,7 @@ private:
                 return AsyncProcessQueue();
             }
 
+            _writeQueueBytes.fetch_sub(bytesToSend, std::memory_order_relaxed);
             _writeQueue.pop();
 
             if (_state.load() == SocketState::Closing && _writeQueue.empty())
@@ -417,6 +443,7 @@ private:
         }
         else if (bytesSent == 0)
         {
+            _writeQueueBytes.fetch_sub(bytesToSend, std::memory_order_relaxed);
             _writeQueue.pop();
 
             if (_state.load() == SocketState::Closing && _writeQueue.empty())
@@ -429,9 +456,11 @@ private:
         else if (bytesSent < bytesToSend) // now n > 0
         {
             queuedMessage.ReadCompleted(bytesSent);
+            _writeQueueBytes.fetch_sub(bytesSent, std::memory_order_relaxed);
             return AsyncProcessQueue();
         }
 
+        _writeQueueBytes.fetch_sub(bytesToSend, std::memory_order_relaxed);
         _writeQueue.pop();
 
         if (_state.load() == SocketState::Closing && _writeQueue.empty())
@@ -450,6 +479,8 @@ private:
 
     MessageBuffer _readBuffer;
     std::queue<MessageBuffer> _writeQueue;
+    std::atomic<std::size_t> _writeQueueBytes{0};
+    std::size_t _maxWriteQueueBytes{DEFAULT_MAX_WRITE_QUEUE_BYTES};
 
     std::atomic<SocketState> _state;
 

@@ -24,6 +24,7 @@ class TestPlayer : public Player
 {
 public:
     using Player::Player;
+    using Unit::_UpdateAutoRepeatSpell;
 
     void UpdateObjectVisibility(bool /*forced*/ = true, bool /*fromUpdate*/ = false) override { }
 
@@ -33,10 +34,17 @@ public:
     void SaveToDB(bool /*create*/, bool /*logout*/) { }
     void SaveToDB(CharacterDatabaseTransaction /*trans*/, bool /*create*/, bool /*logout*/) { }
 
+    Unit* TestSelectCharmedAIGroupTarget(float distance) const
+    {
+        return SelectCharmedAIGroupTarget(distance);
+    }
+
     void ForceInitValues(ObjectGuid::LowType guidLow = 1)
     {
         Object::_Create(guidLow, uint32(0), HighGuid::Player);
     }
+
+    void SetSocialForTest(PlayerSocial* social) { m_social = social; }
 };
 
 #endif //AZEROTHCORE_TEST_PLAYER_H

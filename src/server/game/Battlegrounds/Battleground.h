@@ -165,6 +165,9 @@ enum BattlegroundTimeIntervals
 #define BERSERKING_BUFF_RESPAWN_TIME (sWorld->getIntConfig(CONFIG_BATTLEGROUND_BERSERKING_BUFF_RESPAWN))
 #define SPEED_BUFF_RESPAWN_TIME (sWorld->getIntConfig(CONFIG_BATTLEGROUND_SPEED_BUFF_RESPAWN))
 
+// Client accepts an area spirit guide within 20 yd and keeps it selected out to 110% (22 yd).
+constexpr float AREA_SPIRIT_HEALER_RANGE = 22.0f;
+
 enum BattlegroundStartTimeIntervals
 {
     BG_START_DELAY_2M               = 120000,               // ms (2 minutes)
@@ -205,6 +208,7 @@ struct BattlegroundObjectInfo
 
 enum ArenaType : uint8
 {
+    ARENA_TYPE_NONE                 = 0,
     ARENA_TYPE_2v2                  = 2,
     ARENA_TYPE_3v3                  = 3,
     ARENA_TYPE_5v5                  = 5
@@ -491,13 +495,17 @@ public:
     virtual bool UpdatePlayerScore(Player* player, uint32 type, uint32 value, bool doAddHonor = true);
 
     [[nodiscard]] uint32 GetPlayersCountByTeam(TeamId teamId) const { return m_PlayersCount[teamId]; }
+    [[nodiscard]] uint32 GetPeakPlayersCountByTeam(TeamId teamId) const { return _peakPlayersCount[teamId]; }
     [[nodiscard]] uint32 GetAlivePlayersCountByTeam(TeamId teamId) const;   // used in arenas to correctly handle death in spirit of redemption / last stand etc. (killer = killed) cases
     void UpdatePlayersCountByTeam(TeamId teamId, bool remove)
     {
         if (remove)
             --m_PlayersCount[teamId];
         else
+        {
             ++m_PlayersCount[teamId];
+            _peakPlayersCount[teamId] = std::max(_peakPlayersCount[teamId], m_PlayersCount[teamId]);
+        }
     }
 
     virtual void CheckWinConditions() { }
@@ -723,6 +731,7 @@ private:
 
     // Players count by team
     uint32 m_PlayersCount[PVP_TEAMS_COUNT];
+    std::array<uint32, PVP_TEAMS_COUNT> _peakPlayersCount{};
 
     // Arena team ids by team
     uint32 m_ArenaTeamIds[PVP_TEAMS_COUNT];

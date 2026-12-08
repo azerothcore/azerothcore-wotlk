@@ -56,10 +56,29 @@ namespace WorldPackets
 
     namespace Strings
     {
+        bool ValidateUtf8Length(std::string const& value, std::size_t maxCharacters);
+
         struct RawBytes { static bool Validate(std::string const& /*value*/) { return true; } };
         template<std::size_t MaxBytesWithoutNullTerminator>
-        struct ByteSize { static bool Validate(std::string const& value) { return value.size() <= MaxBytesWithoutNullTerminator; } };
+        struct ByteSize
+        {
+            static bool Validate(std::string const& value)
+            {
+                if (value.size() > MaxBytesWithoutNullTerminator)
+                    throw InvalidStringValueException(value);
+
+                return true;
+            }
+        };
         struct Utf8 { static bool Validate(std::string const& value); };
+        template<std::size_t MaxCharacters>
+        struct Utf8Length
+        {
+            static bool Validate(std::string const& value)
+            {
+                return ValidateUtf8Length(value, MaxCharacters);
+            }
+        };
         struct Hyperlinks { static bool Validate(std::string const& value); };
         struct NoHyperlinks { static bool Validate(std::string const& value); };
     }
