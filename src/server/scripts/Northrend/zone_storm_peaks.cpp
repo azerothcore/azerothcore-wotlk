@@ -175,7 +175,12 @@ public:
                     me->GetMotionMaster()->MoveJump(8721.94f, -1955, 963, 70.0f, 30.0f);
                 }
                 else if (++_hammerHits % 2 == 0)
+                {
                     DoCastSelf(SPELL_WARMING_UP, true);
+                    Talk(3);
+                }
+                else if (_hammerHits > 1)
+                    Talk(4);
             }
         }
 
