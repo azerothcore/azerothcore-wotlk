@@ -17,8 +17,8 @@
 
 #include "LootMgr.h"
 #include "Containers.h"
-#include "DisableMgr.h"
 #include "Creature.h"
+#include "DisableMgr.h"
 #include "GameObject.h"
 #include "Group.h"
 #include "ItemEnchantmentMgr.h"

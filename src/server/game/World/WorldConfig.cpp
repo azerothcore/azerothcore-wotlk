@@ -15,8 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "Player.h"
 #include "WorldConfig.h"
+#include "Player.h"
 #include <cmath>
 
 void WorldConfig::BuildConfigCache()

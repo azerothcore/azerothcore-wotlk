@@ -2993,8 +2993,9 @@ Rate.Drop.Item.GroupAmount = 1
 #                     drops and how large they stack, so it is worth checking any quest gathering
 #                     objective at the rate you intend to run. It is usually in the tens, but on
 #                     a pickpocket target whose items do not stack it can be single digits.
-#        Default:     1 - (Disabled, blizzlike amounts)
+#                     Zero, negative and non-finite values are rejected and fall back to the default.
 #        Range:       a finite value > 0
+#        Default:     1 - (Disabled, blizzlike amounts)
 
 Rate.Mining.DropAmount        = 1
 Rate.Herbalism.DropAmount     = 1
