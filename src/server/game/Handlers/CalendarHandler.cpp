@@ -197,10 +197,14 @@ void WorldSession::HandleCalendarGetEvent(WorldPackets::Calendar::GetEvent& pack
 {
     LOG_DEBUG("network", "CMSG_CALENDAR_GET_EVENT. Player [{}] Event [{}]", _player->GetGUID().ToString(), packet.EventId);
 
-    if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(packet.EventId))
-        sCalendarMgr->SendCalendarEvent(_player->GetGUID(), *calendarEvent, CALENDAR_SENDTYPE_GET);
-    else
+    CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(packet.EventId);
+    if (!calendarEvent || !sCalendarMgr->CanViewEvent(*calendarEvent, _player))
+    {
         sCalendarMgr->SendCalendarCommandResult(_player->GetGUID(), CALENDAR_ERROR_EVENT_INVALID);
+        return;
+    }
+
+    sCalendarMgr->SendCalendarEvent(_player->GetGUID(), *calendarEvent, CALENDAR_SENDTYPE_GET);
 }
 
 void WorldSession::HandleCalendarGuildFilter(WorldPackets::Calendar::GuildFilter& packet)
@@ -651,21 +655,47 @@ void WorldSession::HandleCalendarEventSignup(WorldPacket& recvData)
     recvData >> eventId >> tentative;
     LOG_DEBUG("network", "CMSG_CALENDAR_EVENT_SIGNUP [{}] EventId [{}] Tentative {}", guid.ToString(), eventId, tentative);
 
-    if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
+    CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId);
+    if (!calendarEvent || !sCalendarMgr->CanViewEvent(*calendarEvent, _player))
     {
-        if (calendarEvent->IsGuildEvent() && calendarEvent->GetGuildId() != _player->GetGuildId())
-        {
-            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_GUILD_PLAYER_NOT_IN_GUILD);
-            return;
-        }
-
-        CalendarInviteStatus status = tentative ? CALENDAR_STATUS_TENTATIVE : CALENDAR_STATUS_SIGNED_UP;
-        CalendarInvite* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), eventId, guid, guid, GameTime::GetGameTime().count(), status, CALENDAR_RANK_PLAYER, "");
-        sCalendarMgr->AddInvite(calendarEvent, invite);
-        sCalendarMgr->SendCalendarClearPendingAction(guid);
-    }
-    else
         sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
+        return;
+    }
+
+    if (!calendarEvent->IsGuildEvent() || calendarEvent->IsGuildAnnouncement())
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INVALID_SIGNUP);
+        return;
+    }
+
+    if (!calendarEvent->GetGuildId() || calendarEvent->GetGuildId() != _player->GetGuildId())
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_GUILD_PLAYER_NOT_IN_GUILD);
+        return;
+    }
+
+    if (calendarEvent->GetFlags() & CALENDAR_FLAG_INVITES_LOCKED)
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_LOCKED);
+        return;
+    }
+
+    if (sCalendarMgr->GetEventInviteForPlayer(eventId, guid))
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INVALID_SIGNUP);
+        return;
+    }
+
+    if (sCalendarMgr->GetEventInvites(eventId).size() >= CALENDAR_MAX_INVITES)
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INVITES_EXCEEDED);
+        return;
+    }
+
+    CalendarInviteStatus status = tentative ? CALENDAR_STATUS_TENTATIVE : CALENDAR_STATUS_SIGNED_UP;
+    CalendarInvite* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), eventId, guid, guid, GameTime::GetGameTime().count(), status, CALENDAR_RANK_PLAYER, "");
+    sCalendarMgr->AddInvite(calendarEvent, invite);
+    sCalendarMgr->SendCalendarClearPendingAction(guid);
 }
 
 void WorldSession::HandleCalendarEventRsvp(WorldPacket& recvData)

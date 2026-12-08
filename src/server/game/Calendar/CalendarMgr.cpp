@@ -387,6 +387,29 @@ bool CalendarMgr::CanEditEvent(CalendarEvent const& calendarEvent, Player const*
     return false;
 }
 
+bool CalendarMgr::CanViewEvent(CalendarEvent const& calendarEvent, Player const* player) const
+{
+    if (!player)
+        return false;
+
+    ObjectGuid guid = player->GetGUID();
+    if (calendarEvent.IsGuildAnnouncement())
+        return calendarEvent.GetGuildId() && player->GetGuildId() == calendarEvent.GetGuildId();
+
+    if (calendarEvent.IsGuildEvent())
+    {
+        if (calendarEvent.GetGuildId() && player->GetGuildId() == calendarEvent.GetGuildId())
+            return true;
+
+        return GetEventInviteForPlayer(calendarEvent.GetEventId(), guid) != nullptr;
+    }
+
+    if (calendarEvent.GetCreatorGUID() == guid)
+        return true;
+
+    return GetEventInviteForPlayer(calendarEvent.GetEventId(), guid) != nullptr;
+}
+
 CalendarInvite* CalendarMgr::GetInvite(uint64 inviteId) const
 {
     for (CalendarEventInviteStore::const_iterator itr = _invites.begin(); itr != _invites.end(); ++itr)
@@ -403,6 +426,16 @@ CalendarInvite* CalendarMgr::GetEventInvite(uint64 eventId, uint64 inviteId) con
     if (auto itr = _invites.find(eventId); itr != _invites.end())
         for (CalendarInvite* invite : itr->second)
             if (invite->GetInviteId() == inviteId && invite->GetEventId() == eventId)
+                return invite;
+
+    return nullptr;
+}
+
+CalendarInvite* CalendarMgr::GetEventInviteForPlayer(uint64 eventId, ObjectGuid inviteeGuid) const
+{
+    if (auto itr = _invites.find(eventId); itr != _invites.end())
+        for (CalendarInvite* invite : itr->second)
+            if (invite->GetInviteeGUID() == inviteeGuid)
                 return invite;
 
     return nullptr;
