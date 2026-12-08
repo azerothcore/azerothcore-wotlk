@@ -57,7 +57,7 @@ public:
 
         static ChatCommandTable characterCheckCommandTable =
         {
-            { "bank",          HandleCharacterCheckBankCommand,          rbac::RBAC_PERM_COMMAND_CHARACTER_CHECK_BANK,       Console::Yes },
+            { "bank",          HandleCharacterCheckBankCommand,          rbac::RBAC_PERM_COMMAND_CHARACTER_CHECK_BANK,       Console::No  },
             { "bag",           HandleCharacterCheckBagCommand,           rbac::RBAC_PERM_COMMAND_CHARACTER_CHECK_BAG,        Console::Yes },
             { "profession",    HandleCharacterCheckProfessionCommand,    rbac::RBAC_PERM_COMMAND_CHARACTER_CHECK_PROFESSION, Console::Yes }
         };
@@ -223,7 +223,7 @@ public:
 
         // check character count
         uint32 charcount = AccountMgr::GetCharactersCount(delInfo.accountId);
-        if (charcount >= 10)
+        if (charcount >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
         {
             handler->PSendSysMessage(LANG_CHARACTER_DELETED_SKIP_FULL, delInfo.name, delInfo.lowGuid, delInfo.accountId);
             return;
@@ -1073,7 +1073,7 @@ public:
 
         if (uint32 accountId = AccountMgr::GetId(accountName))
         {
-            if (AccountMgr::GetCharactersCount(accountId) >= 10)
+            if (AccountMgr::GetCharactersCount(accountId) >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
             {
                 handler->SendErrorMessage(LANG_ACCOUNT_CHARACTER_LIST_FULL, accountName, accountId);
                 return true;

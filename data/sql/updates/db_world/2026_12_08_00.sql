@@ -1,0 +1,2 @@
+-- DB update 2026_12_07_02 -> 2026_12_08_00
+UPDATE `command` SET `help` = 'Syntax: .wp show $option\nOptions:\non $pathid (or selected creature with loaded path) - Show path\nfirst $pathid (or selected creature with loaded path) - Show first waypoint\nlast $pathid (or selected creature with loaded path) - Show last waypoint\noff - Hide path (all waypoints in current map)\ninfo $selected_waypoint - Show info for selected waypoint.' WHERE `name` = 'wp show';

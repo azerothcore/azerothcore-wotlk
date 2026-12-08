@@ -17,6 +17,7 @@
 
 #include "CalendarMgr.h"
 #include "GameTime.h"
+#include "Guild.h"
 #include "GuildMgr.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -335,6 +336,47 @@ CalendarEvent* CalendarMgr::GetEvent(uint64 eventId, CalendarEventStore::iterato
     return nullptr;
 }
 
+bool CalendarMgr::CanEditEvent(CalendarEvent const& calendarEvent, Player const* player) const
+{
+    if (!player)
+        return false;
+
+    ObjectGuid guid = player->GetGUID();
+    if (calendarEvent.IsGuildAnnouncement() || calendarEvent.IsGuildEvent())
+    {
+        uint32 guildId = calendarEvent.GetGuildId();
+        if (!guildId || player->GetGuildId() != guildId)
+            return false;
+
+        if (Guild const* guild = sGuildMgr->GetGuildById(guildId))
+            if (Guild::Member const* member = guild->GetMember(guid))
+                if (member->IsRank(GR_GUILDMASTER) ||
+                    (guild->GetRankRights(member->GetRankId()) & GR_RIGHT_CREATE_GUILD_EVENT))
+                    return true;
+
+        if (calendarEvent.IsGuildAnnouncement())
+            return false;
+    }
+
+    if (calendarEvent.GetCreatorGUID() == guid)
+        return true;
+
+    if (auto itr = _invites.find(calendarEvent.GetEventId()); itr != _invites.end())
+    {
+        for (CalendarInvite const* invite : itr->second)
+        {
+            if (invite->GetInviteeGUID() == guid)
+            {
+                CalendarModerationRank rank = invite->GetRank();
+                if (rank == CALENDAR_RANK_MODERATOR || rank == CALENDAR_RANK_OWNER)
+                    return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 CalendarInvite* CalendarMgr::GetInvite(uint64 inviteId) const
 {
     for (CalendarEventInviteStore::const_iterator itr = _invites.begin(); itr != _invites.end(); ++itr)
@@ -343,6 +385,16 @@ CalendarInvite* CalendarMgr::GetInvite(uint64 inviteId) const
                 return *itr2;
 
     LOG_DEBUG("entities.unit", "CalendarMgr::GetInvite: [{}] not found!", inviteId);
+    return nullptr;
+}
+
+CalendarInvite* CalendarMgr::GetEventInvite(uint64 eventId, uint64 inviteId) const
+{
+    if (auto itr = _invites.find(eventId); itr != _invites.end())
+        for (CalendarInvite* invite : itr->second)
+            if (invite->GetInviteId() == inviteId && invite->GetEventId() == eventId)
+                return invite;
+
     return nullptr;
 }
 

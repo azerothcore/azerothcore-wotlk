@@ -81,6 +81,7 @@ SmartScript::SmartScript()
     isProcessingTimedActionList = false;
     mCurrentPriority = 0;
     mEventSortingRequired = false;
+    _allEventFlags = 0;
     _allowPhaseReset = true;
 }
 
@@ -4161,6 +4162,14 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
                     {
                         if (Creature* creature = me->GetMap()->GetCreature(guid))
                         {
+                            // check alive state - 1 alive, 2 dead, 0 both
+                            if (uint32 state = e.target.summonedCreatures.livingState)
+                            {
+                                if (creature->IsAlive() && state == 2)
+                                    continue;
+                                if (!creature->IsAlive() && state == 1)
+                                    continue;
+                            }
                             targets.push_back(creature);
                         }
                     }
@@ -5382,15 +5391,14 @@ void SmartScript::FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger c
 
         if ((*i).event.event_flags & SMART_EVENT_FLAG_DIFFICULTY_ALL)//if has instance flag add only if in it
         {
-            if (obj && obj->GetMap()->IsDungeon())
-            {
-                if ((1 << (obj->GetMap()->GetSpawnMode() + 1)) & (*i).event.event_flags)
-                {
-                    mEvents.push_back((*i));
-                }
-            }
-            continue;
+            if (!(obj && obj->GetMap()->IsDungeon()))
+                continue;
+
+            if (!((1 << (obj->GetMap()->GetSpawnMode() + 1)) & (*i).event.event_flags))
+                continue;
         }
+
+        _allEventFlags |= (*i).event.event_flags;
         mEvents.push_back((*i));//NOTE: 'world(0)' events still get processed in ANY instance mode
     }
 }

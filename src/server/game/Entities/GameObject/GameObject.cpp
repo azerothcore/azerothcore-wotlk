@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "AccountMgr.h"
 #include "BattlegroundAV.h"
 #include "CellImpl.h"
@@ -31,6 +32,7 @@
 #include "PoolMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "SpellMgr.h"
 #include "Transport.h"
 #include "UpdateFieldFlags.h"
@@ -38,6 +40,202 @@
 #include <G3D/Box.h>
 #include <G3D/CoordinateFrame.h>
 #include <G3D/Quat.h>
+
+namespace
+{
+    // The nearest of a summoned trap's targets: those its spell may hit, in line of sight from the trap at its
+    // owner's height, so the trap is never triggered through a wall. Distance is 3D, so a unit on the floor
+    // above or below is not standing on the trap.
+    class TrapTargetCheck
+    {
+    public:
+        TrapTargetCheck(GameObject* trap, Unit const* owner, SpellInfo const* trapSpell,
+            SpellTargetCheckTypes checkType, float range)
+            : _trap(trap), _owner(owner), _range(range), _spellCheck(trap, trap, trapSpell, checkType, nullptr) { }
+
+        bool operator()(WorldObject* target)
+        {
+            float dist = _trap->GetDistance(target);
+            if (dist >= _range)
+                return false;
+
+            // Before the ray: most units in range are ones the spell can't hit.
+            if (!_spellCheck(target))
+                return false;
+
+            LineOfSightChecks losChecks = LineOfSightChecks(LINEOFSIGHT_ALL_CHECKS & ~LINEOFSIGHT_CHECK_GOBJECT_M2);
+            float height = _owner->GetCollisionHeight();
+            if (!_trap->IsWithinLOSInMap(target, VMAP::ModelIgnoreFlags::Nothing, losChecks, height))
+                return false;
+
+            _range = dist;
+            return true;
+        }
+
+    private:
+        GameObject const* _trap;
+        Unit const* _owner;
+        float _range;
+        Acore::WorldObjectSpellTargetCheck _spellCheck;
+    };
+
+    // A ritual result that puts a gameobject at its caster's spot belongs on the ritual object itself: the spell
+    // places it at "the caster", and the right caster is the ritual object, not its owner.
+    bool IsCastByRitualObject(SpellInfo const* spellInfo)
+    {
+        for (SpellEffectInfo const& spellEffectInfo : spellInfo->GetEffects())
+            if (spellEffectInfo.IsEffect(SPELL_EFFECT_TRANS_DOOR)
+                && spellEffectInfo.TargetA.GetTarget() == TARGET_DEST_CASTER)
+                return true;
+
+        return false;
+    }
+
+    bool HasOpenLockEffect(SpellEntry const* spellEntry)
+    {
+        if (!spellEntry)
+            return false;
+
+        for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+        {
+            if (spellEntry->Effect[eff] == SPELL_EFFECT_OPEN_LOCK)
+                return true;
+        }
+
+        return false;
+    }
+
+    // Keys with an on-use OpenLock spell are cast through CMSG_USE_ITEM by the client, never CMSG_GAMEOBJ_USE.
+    bool HasOpenLockUseSpell(uint32 itemId)
+    {
+        ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(itemId);
+        if (!itemTemplate)
+            return false;
+
+        for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        {
+            _Spell const& itemSpell = itemTemplate->Spells[i];
+            if (itemSpell.SpellId <= 0 || itemSpell.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+                continue;
+
+            if (HasOpenLockEffect(sSpellStore.LookupEntry(itemSpell.SpellId)))
+                return true;
+        }
+
+        return false;
+    }
+
+    bool CanInteractWithGameObject(GameObject const* go, Player* player, LockEntry const*& lock)
+    {
+        lock = nullptr;
+        if (!go || !player || !go->GetGOInfo())
+            return false;
+
+        if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+            return false;
+
+        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules && !go->IsLootAllowedFor(player))
+            return false;
+
+        if (go->HasGameObjectFlag(GO_FLAG_INTERACT_COND))
+        {
+            bool activated = false;
+            switch (go->GetGoType())
+            {
+                case GAMEOBJECT_TYPE_QUESTGIVER:
+                    activated = go->ActivateToQuest(player);
+                    break;
+                case GAMEOBJECT_TYPE_CHEST:
+                case GAMEOBJECT_TYPE_GOOBER:
+                    activated = go->ActivateToQuest(player) ||
+                                (player->IsGameMaster() && player->GetSession() && player->GetSession()->IsGMAccount());
+                    break;
+                default:
+                    break;
+            }
+
+            if (!activated)
+                return false;
+        }
+
+        switch (go->GetGoType())
+        {
+            case GAMEOBJECT_TYPE_GENERIC:
+            case GAMEOBJECT_TYPE_SPELL_FOCUS:
+            case GAMEOBJECT_TYPE_TRANSPORT:
+            case GAMEOBJECT_TYPE_MAP_OBJECT:
+            case GAMEOBJECT_TYPE_MO_TRANSPORT:
+            case GAMEOBJECT_TYPE_DUEL_ARBITER:
+            case GAMEOBJECT_TYPE_DO_NOT_USE:
+            case GAMEOBJECT_TYPE_GUARDPOST:
+            case GAMEOBJECT_TYPE_FISHINGHOLE:
+            case GAMEOBJECT_TYPE_DO_NOT_USE_2:
+            case GAMEOBJECT_TYPE_CAPTURE_POINT:
+            case GAMEOBJECT_TYPE_AURA_GENERATOR:
+            case GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY:
+            case GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING:
+            case GAMEOBJECT_TYPE_TRAPDOOR:
+                return false;
+            default:
+                break;
+        }
+
+        if (uint32 lockId = go->GetGOInfo()->GetLockId())
+            lock = sLockStore.LookupEntry(lockId);
+
+        Unit* owner = go->GetOwner();
+        bool isHostile = owner ? owner->IsHostileTo(player) : go->IsHostileTo(player);
+        if (go->GetGoType() == GAMEOBJECT_TYPE_TRAP)
+        {
+            if (!lock || !isHostile)
+                return false;
+
+            if (go->GetOwnerGUID().IsPlayer())
+            {
+                Player* ownerPlayer = owner ? owner->ToPlayer() : nullptr;
+                if (!ownerPlayer)
+                    return false;
+
+                bool isFreeForAll = ownerPlayer->IsFFAPvP() && !ownerPlayer->IsInSameRaidWith(player);
+                bool isDueling = ownerPlayer->duel && ownerPlayer->duel->Opponent == player
+                                 && ownerPlayer->duel->State == DUEL_STATE_IN_PROGRESS;
+                if (!ownerPlayer->IsPvP() && !isDueling && !isFreeForAll)
+                    return false;
+            }
+        }
+        else if (isHostile)
+            return false;
+
+        return true;
+    }
+
+    bool CanOpenLockSkill(Player const* player, uint32 lockType, uint32 requiredSkill)
+    {
+        SkillType skillId = SkillByLockType(LockType(lockType));
+        if (skillId != SKILL_NONE)
+            return player->HasSkill(skillId) && player->GetSkillValue(skillId) >= requiredSkill;
+
+        for (auto const& [spellId, playerSpell] : player->GetSpellMap())
+        {
+            if (playerSpell->State == PLAYERSPELL_REMOVED)
+                continue;
+
+            SpellEntry const* spell = sSpellStore.LookupEntry(spellId);
+            if (!spell)
+                continue;
+
+            for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+            {
+                if (spell->Effect[eff] == SPELL_EFFECT_OPEN_LOCK &&
+                    uint32(spell->EffectMiscValue[eff]) == lockType &&
+                    (!requiredSkill || spell->EffectBasePoints[eff] + 1 >= int32(requiredSkill)))
+                    return true;
+            }
+        }
+
+        return false;
+    }
+}
 
 bool QuaternionData::IsUnit() const
 {
@@ -393,6 +591,41 @@ bool GameObject::Create(ObjectGuid::LowType guidlow, uint32 name_id, Map* map, u
                 m_invisibility.AddFlag(INVISIBILITY_TRAP);
                 m_invisibility.AddValue(INVISIBILITY_TRAP, 300);
             }
+
+            m_goValue.Trap.TargetSearcherCheckType = TARGET_CHECK_ENEMY;
+            if (SpellInfo const* trapSpell = sSpellMgr->GetSpellInfo(goinfo->trap.spellId))
+            {
+                // positive spells may require enemy targets
+                if (trapSpell->IsPositive())
+                {
+                    bool targetsAlly = false;
+                    bool targetsEnemy = false;
+                    auto isAllyTarget = [](SpellImplicitTargetInfo const& targetInfo)
+                    {
+                        return targetInfo.GetObjectType() == TARGET_OBJECT_TYPE_UNIT &&
+                            targetInfo.GetCheckType() == TARGET_CHECK_ALLY;
+                    };
+                    auto isEnemyTarget = [](SpellImplicitTargetInfo const& targetInfo)
+                    {
+                        return targetInfo.GetObjectType() == TARGET_OBJECT_TYPE_UNIT &&
+                            targetInfo.GetCheckType() == TARGET_CHECK_ENEMY;
+                    };
+                    for (SpellEffectInfo const& spellEffectInfo : trapSpell->Effects)
+                    {
+                        if (!spellEffectInfo.IsEffect())
+                            continue;
+
+                        targetsAlly = targetsAlly || isAllyTarget(spellEffectInfo.TargetA) ||
+                            isAllyTarget(spellEffectInfo.TargetB);
+                        targetsEnemy = targetsEnemy || isEnemyTarget(spellEffectInfo.TargetA) ||
+                            isEnemyTarget(spellEffectInfo.TargetB);
+                    }
+
+                    if (targetsAlly)
+                        m_goValue.Trap.TargetSearcherCheckType = targetsEnemy ? TARGET_CHECK_DEFAULT
+                            : TARGET_CHECK_ALLY;
+                }
+            }
             break;
         default:
             SetGoAnimProgress(animprogress);
@@ -491,8 +724,10 @@ void GameObject::Update(uint32 diff)
                             // Bombs
                             if (goInfo->trap.type == 2)
                                 m_cooldownTime = GameTime::GetGameTimeMS().count() + 10 * IN_MILLISECONDS; // Hardcoded tooltip value
-                            else if (GetOwner())
-                                m_cooldownTime = GameTime::GetGameTimeMS().count() + goInfo->trap.startDelay * IN_MILLISECONDS;
+                            else if (Unit* owner = GetOwner())
+                                if (owner->IsInCombat())
+                                    m_cooldownTime = GameTime::GetGameTimeMS().count() +
+                                        goInfo->trap.startDelay * IN_MILLISECONDS;
 
                             m_lootState = GO_READY;
                             break;
@@ -580,7 +815,12 @@ void GameObject::Update(uint32 diff)
                                 SetLootState(GO_READY);
 
                             ClearRitualList();
-                            spellCaster->CastSpell(spellCaster, spellId, true);
+
+                            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+                            if (spellInfo && IsCastByRitualObject(spellInfo))
+                                CastSpell(nullptr, spellInfo, CastSpellExtraArgs(spellCaster->GetGUID()));
+                            else
+                                spellCaster->CastSpell(spellCaster, spellId, true);
                             return;
                         }
                     case GAMEOBJECT_TYPE_CHEST:
@@ -707,13 +947,26 @@ void GameObject::Update(uint32 diff)
                         Unit* owner = GetOwner();
                         Unit* target = nullptr;                            // pointer to appropriate target if found any
 
-                        // Note: this hack with search required until GO casting not implemented
-                        // search unfriendly creature
-                        if (owner && goInfo->trap.autoCloseTime != -1) // hunter trap
+                        if (owner)
                         {
-                            Acore::NearestAttackableNoTotemUnitInObjectRangeCheck checker(this, owner, radius);
-                            Acore::UnitSearcher<Acore::NearestAttackableNoTotemUnitInObjectRangeCheck> searcher(this, target, checker);
-                            Cell::VisitObjects(this, searcher, radius);
+                            // summoned traps: search targets fit to trap spell data
+                            if (SpellInfo const* trapSpell = sSpellMgr->GetSpellInfo(goInfo->trap.spellId))
+                            {
+                                WorldObject* worldObjectTarget = nullptr;
+                                TrapTargetCheck checker(this, owner, trapSpell,
+                                    SpellTargetCheckTypes(m_goValue.Trap.TargetSearcherCheckType), radius);
+                                Acore::WorldObjectLastSearcher<TrapTargetCheck> searcher(this, worldObjectTarget,
+                                    checker, GRID_MAP_TYPE_MASK_CREATURE | GRID_MAP_TYPE_MASK_PLAYER);
+                                Cell::VisitObjects(this, searcher, radius);
+                                target = worldObjectTarget ? worldObjectTarget->ToUnit() : nullptr;
+                            }
+                            else
+                            {
+                                using AttackableCheck = Acore::NearestAttackableNoTotemUnitInObjectRangeCheck;
+                                AttackableCheck checker(this, owner, radius);
+                                Acore::UnitSearcher<AttackableCheck> searcher(this, target, checker);
+                                Cell::VisitObjects(this, searcher, radius);
+                            }
                         }
                         else                                        // environmental trap
                         {
@@ -765,9 +1018,7 @@ void GameObject::Update(uint32 diff)
                         {
                             if (m_groupLootTimer <= diff)
                             {
-                                Group* group = sGroupMgr->GetGroupByGUID(lootingGroupLowGUID);
-                                if (group)
-                                    group->EndRoll(&loot);
+                                sGroupMgr->QueueEndRoll(lootingGroupLowGUID, GetGUID());
                                 m_groupLootTimer = 0;
                                 lootingGroupLowGUID = 0;
                             }
@@ -791,13 +1042,21 @@ void GameObject::Update(uint32 diff)
                         if (goInfo->trap.type == 2)
                         {
                             if (goInfo->trap.spellId)
-                                CastSpell(nullptr, goInfo->trap.spellId);  // FIXME: null target won't work for target type 1
+                            {
+                                CastSpellExtraArgs args;
+                                args.SetOriginalCaster(GetOwnerGUID());
+                                CastSpell(nullptr, goInfo->trap.spellId, args); // FIXME: null target won't work for target type 1
+                            }
                             SetLootState(GO_JUST_DEACTIVATED);
                         }
                         else if (Unit* target = ObjectAccessor::GetUnit(*this, _lootStateUnitGUID))
                         {
                             if (goInfo->trap.spellId)
-                                CastSpell(target, goInfo->trap.spellId);
+                            {
+                                CastSpellExtraArgs args;
+                                args.SetOriginalCaster(GetOwnerGUID());
+                                CastSpell(target, goInfo->trap.spellId, args);
+                            }
 
                             m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown : uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
@@ -1013,8 +1272,9 @@ void GameObject::GetFishLoot(Loot* fishLoot, Player* lootOwner, bool junk /*= fa
     {
         fishLoot->FillLoot(fillZone, LootTemplates_Fishing, lootOwner, true, true, lootMode);
 
-        // If the loot is filled and the loot is eligible, then we break out of the loop.
-        if (!fishLoot->empty() && !fishLoot->isLooted())
+        // unlootedCount includes the quest items lootOwner can loot, which empty() ignores:
+        // stop at the first table with lootable loot, so later tables don't top it up.
+        if (!fishLoot->isLooted())
             break;
     }
 }
@@ -1416,6 +1676,15 @@ GameObject* GameObject::LookupFishingHoleAround(float range)
     return ok;
 }
 
+void GameObject::CastSpell(Unit* target, uint32 spellId)
+{
+    // unlike WorldObject::CastSpell(WorldObject*), a null Unit* here means "no unit target"
+    if (target)
+        WorldObject::CastSpell(target, spellId);
+    else
+        WorldObject::CastSpell(nullptr, spellId);
+}
+
 void GameObject::ResetDoorOrButton()
 {
     if (m_lootState == GO_READY || m_lootState == GO_JUST_DEACTIVATED)
@@ -1474,6 +1743,69 @@ void GameObject::SwitchDoorOrButton(bool activate, bool alternative /* = false *
         SetGoState(alternative ? GO_STATE_ACTIVE_ALTERNATIVE : GO_STATE_ACTIVE);
     else                                                    //if open -> close
         SetGoState(GO_STATE_READY);
+}
+
+bool GameObject::CanBeUsedDirectlyBy(Player* player) const
+{
+    LockEntry const* lock = nullptr;
+    if (!CanInteractWithGameObject(this, player, lock))
+        return false;
+
+    if (HasGameObjectFlag(GO_FLAG_IN_USE))
+        return false;
+
+    if (lock)
+    {
+        bool hasLockCase = false;
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (!lock->Type[i])
+                continue;
+
+            hasLockCase = true;
+            if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] && player->HasItemCount(lock->Index[i], 1))
+                return !HasOpenLockUseSpell(lock->Index[i]);
+        }
+
+        if (hasLockCase)
+            return false;
+    }
+
+    return true;
+}
+
+// CMSG_GAMEOBJ_USE arrives just before CMSG_GAMEOBJ_REPORT_USE in the same click and can set GO_FLAG_IN_USE
+// (doors, buttons, auto-close goobers), so GO_FLAG_IN_USE is checked only on direct use.
+bool GameObject::CanBeReportedUsedBy(Player* player) const
+{
+    LockEntry const* lock = nullptr;
+    if (!CanInteractWithGameObject(this, player, lock))
+        return false;
+
+    if (lock && HasGameObjectFlag(GO_FLAG_LOCKED))
+    {
+        bool hasLockCase = false;
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (!lock->Type[i])
+                continue;
+
+            hasLockCase = true;
+            if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] && player->HasItemCount(lock->Index[i], 1))
+                return true;
+
+            if (lock->Type[i] == LOCK_KEY_SPELL && lock->Index[i] && HasOpenLockEffect(sSpellStore.LookupEntry(lock->Index[i])))
+                return true;
+
+            if (lock->Type[i] == LOCK_KEY_SKILL && CanOpenLockSkill(player, lock->Index[i], lock->Skill[i]))
+                return true;
+        }
+
+        if (hasLockCase)
+            return false;
+    }
+
+    return true;
 }
 
 void GameObject::Use(Unit* user)
@@ -1538,7 +1870,11 @@ void GameObject::Use(Unit* user)
             {
                 GameObjectTemplate const* goInfo = GetGOInfo();
                 if (goInfo->trap.spellId)
-                    CastSpell(user, goInfo->trap.spellId);
+                {
+                    CastSpellExtraArgs args;
+                    args.SetOriginalCaster(GetOwnerGUID());
+                    CastSpell(user, goInfo->trap.spellId, args);
+                }
 
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown :  uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
@@ -1704,8 +2040,9 @@ void GameObject::Use(Unit* user)
                 }
 
                 // this appear to be ok, however others exist in addition to this that should have custom (ex: 190510, 188692, 187389)
+                // customAnim 1-4 is the model's Custom0-Custom3 animation (0: none): send its index
                 if (info->goober.customAnim)
-                    SendCustomAnim(GetGoAnimProgress());
+                    SendCustomAnim(info->goober.customAnim - 1);
 
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + info->GetAutoCloseTime();
 
@@ -2096,71 +2433,6 @@ void GameObject::Use(Unit* user)
         CastSpell(user, spellId);
 }
 
-void GameObject::CastSpell(Unit* target, uint32 spellId)
-{
-    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
-    if (!spellInfo)
-        return;
-
-    bool self = true;
-    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
-    {
-        if (spellInfo->Effects[i].TargetA.GetReferenceType() != TARGET_REFERENCE_TYPE_CASTER || spellInfo->Effects[i].TargetB.GetTarget())
-        {
-            self = false;
-            break;
-        }
-    }
-
-    if (self && target && target->GetGUID() != GetGUID())
-    {
-        target->CastSpell(target, spellInfo, true);
-        return;
-    }
-
-    //summon world trigger
-    Creature* trigger = SummonTrigger(GetPositionX(), GetPositionY(), GetPositionZ(), 0, spellInfo->CalcCastTime() + 2000, true);
-    if (!trigger)
-        return;
-
-    if (Unit* owner = GetOwner())
-    {
-        trigger->SetLevel(owner->GetLevel(), false);
-        trigger->SetFaction(owner->GetFaction());
-        // needed for GO casts for proper target validation checks
-        trigger->SetOwnerGUID(owner->GetGUID());
-        // xinef: fixes some duel bugs with traps]
-        if (owner->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
-            trigger->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
-        if (owner->IsFFAPvP())
-        {
-            if (!trigger->HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
-            {
-                sScriptMgr->OnFfaPvpStateUpdate(trigger, true);
-                trigger->SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
-            }
-
-        }
-        // xinef: Remove Immunity flags
-        trigger->SetImmuneToNPC(false);
-        // xinef: set proper orientation, fixes cast against stealthed targets
-        if (target)
-            trigger->SetInFront(target);
-        trigger->CastSpell(target ? target : trigger, spellInfo, true, 0, 0, owner->GetGUID());
-    }
-    else
-    {
-        // xinef: set faction of gameobject, if no faction - assume hostile
-        trigger->SetFaction(GetTemplateAddon() && GetTemplateAddon()->faction ? GetTemplateAddon()->faction : 14);
-        // Set owner guid for target if no owner availble - needed by trigger auras
-        // - trigger gets despawned and there's no caster avalible (see AuraEffect::TriggerSpell())
-        // xinef: set proper orientation, fixes cast against stealthed targets
-        if (target)
-            trigger->SetInFront(target);
-        trigger->CastSpell(target ? target : trigger, spellInfo, true, 0, 0, target ? target->GetGUID() : ObjectGuid::Empty);
-    }
-}
-
 void GameObject::SendCustomAnim(uint32 anim)
 {
     WorldPacket data(SMSG_GAMEOBJECT_CUSTOM_ANIM, 8 + 4);
@@ -2176,22 +2448,16 @@ bool GameObject::IsInRange2d(float x, float y, float radius) const
         return IsWithinDist2d(x, y, radius);
 
     float sinA = std::sin(GetOrientation());
-    float cosA = cos(GetOrientation());
+    float cosA = std::cos(GetOrientation());
     float dx = x - GetPositionX();
     float dy = y - GetPositionY();
-    float dist = std::sqrt(dx * dx + dy * dy);
-    //! Check if the distance between the 2 objects is 0, can happen if both objects are on the same position.
-    //! The code below this check wont crash if dist is 0 because 0/0 in float operations is valid, and returns infinite
-    if (G3D::fuzzyEq(dist, 0.0f))
-        return true;
+
+    float localX = dx * cosA + dy * sinA;
+    float localY = dy * cosA - dx * sinA;
 
     float scale = GetObjectScale();
-    float sinB = dx / dist;
-    float cosB = dy / dist;
-    dx = dist * (cosA * cosB + sinA * sinB);
-    dy = dist * (cosA * sinB - sinA * cosB);
-    return dx < (info->maxX * scale) + radius && dx >(info->minX * scale) - radius
-        && dy < (info->maxY * scale) + radius && dy >(info->minY * scale) - radius;
+    return localX < (info->maxX * scale) + radius && localX > (info->minX * scale) - radius
+        && localY < (info->maxY * scale) + radius && localY > (info->minY * scale) - radius;
 }
 
 bool GameObject::IsInRange3d(float x, float y, float z, float radius) const
@@ -2201,23 +2467,17 @@ bool GameObject::IsInRange3d(float x, float y, float z, float radius) const
         return IsWithinDist3d(x, y, z, radius);
 
     float sinA = std::sin(GetOrientation());
-    float cosA = cos(GetOrientation());
+    float cosA = std::cos(GetOrientation());
     float dx = x - GetPositionX();
     float dy = y - GetPositionY();
     float dz = z - GetPositionZ();
-    float dist = std::sqrt(dx * dx + dy * dy);
-    //! Check if the distance between the 2 objects is 0, can happen if both objects are on the same position.
-    //! The code below this check wont crash if dist is 0 because 0/0 in float operations is valid, and returns infinite
-    if (G3D::fuzzyEq(dist, 0.0f))
-        return true;
+
+    float localX = dx * cosA + dy * sinA;
+    float localY = dy * cosA - dx * sinA;
 
     float scale = GetObjectScale();
-    float sinB = dx / dist;
-    float cosB = dy / dist;
-    dx = dist * (cosA * cosB + sinA * sinB);
-    dy = dist * (cosA * sinB - sinA * cosB);
-    return dx < (info->maxX * scale) + radius && dx > (info->minX * scale) - radius
-           && dy < (info->maxY * scale) + radius && dy > (info->minY * scale) - radius
+    return localX < (info->maxX * scale) + radius && localX > (info->minX * scale) - radius
+           && localY < (info->maxY * scale) + radius && localY > (info->minY * scale) - radius
            && dz < (info->maxZ * scale) + radius && dz > (info->minZ * scale) - radius;
 }
 
@@ -3106,6 +3366,43 @@ SpellInfo const* GameObject::GetSpellForLock(Player const* player) const
     }
 
     return nullptr;
+}
+
+uint32 GameObject::GetGatheringLockType() const
+{
+    // Three fishing holes carry no lock at all, so the type is what identifies them. Every other
+    // hole resolves through its lock below; answering here keeps all of them consistent.
+    if (GetGoType() == GAMEOBJECT_TYPE_FISHINGHOLE)
+        return LOCKTYPE_FISHING;
+
+    uint32 lockId = GetGOInfo()->GetLockId();
+    if (!lockId)
+        return 0;
+
+    LockEntry const* lock = sLockStore.LookupEntry(lockId);
+    if (!lock)
+        return 0;
+
+    // A lock can require several skills at once and the gathering one is not always listed first:
+    // Sanguine Hibiscus wants kneeling then herbalism, Chunk of Saronite wants tinkering then
+    // mining. Returning on the first skill entry would miss both, so every case is checked.
+    for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+    {
+        if (lock->Type[i] != LOCK_KEY_SKILL)
+            continue;
+
+        switch (lock->Index[i])
+        {
+            case LOCKTYPE_MINING:
+            case LOCKTYPE_HERBALISM:
+            case LOCKTYPE_FISHING:
+                return lock->Index[i];
+            default:
+                break;
+        }
+    }
+
+    return 0;
 }
 
 void GameObject::AddToSkillupList(ObjectGuid const& playerGuid)

@@ -41,6 +41,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <unordered_set>
 
 class Item;
 struct DungeonProgressionRequirements;
@@ -692,6 +693,14 @@ SkillRangeType GetSkillRangeType(SkillRaceClassInfoEntry const* rcEntry);
 
 bool normalizePlayerName(std::string& name);
 
+// Walks every (race, class) pair a playercreateinfo_* row selects through its raceMask/classMask.
+// A zero mask means "every value in range". Callers that cannot accept that must reject the row
+// themselves: playercreateinfo allocates the PlayerInfo entries, so a zero mask there would conjure
+// combinations the game does not have, such as a human shaman, and its loader refuses one.
+// Bits beyond maxRaces or MAX_CLASSES are ignored rather than indexed.
+void ForEachRaceClass(uint32 raceMask, uint32 classMask, uint8 maxRaces,
+    std::function<void(uint8 raceId, uint8 classId)> const& fn);
+
 struct LanguageDesc
 {
     Language lang_id;
@@ -785,6 +794,7 @@ public:
     ItemTemplate const* GetItemTemplate(uint32 entry);
     [[nodiscard]] ItemTemplateContainer const* GetItemTemplateStore() const { return &_itemTemplateStore; }
     [[nodiscard]] std::vector<ItemTemplate*> const* GetItemTemplateStoreFast() const { return &_itemTemplateStoreFast; }
+    [[nodiscard]] bool IsItemObtainSpell(uint32 spellId) const { return _itemObtainSpells.contains(spellId); }
 
     uint32 GetModelForTotem(SummonSlot totemSlot, Races race) const;
 
@@ -1325,6 +1335,10 @@ public:
         if (itr == _questLocaleStore.end()) return nullptr;
         return &itr->second;
     }
+
+    // For unit testing - allows populating quest locales without database
+    void AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title);
+    void RemoveQuestLocaleForTest(uint32 entry);
     [[nodiscard]] GossipMenuItemsLocale const* GetGossipMenuItemsLocale(uint32 entry) const
     {
         GossipMenuItemsLocaleContainer::const_iterator itr = _gossipMenuItemsLocaleStore.find(entry);
@@ -1428,6 +1442,9 @@ public:
     static PetNameInvalidReason CheckPetName(std::string_view name);
     static bool IsValidCharterName(std::string_view name);
     static bool IsValidChannelName(std::string const& name);
+
+    // highest quest RequiredSkillPoints that is valid data, independent of a lowered MaxPlayerLevel
+    static uint32 GetMaxQuestRequiredSkillPoints();
 
     static bool CheckDeclinedNames(std::wstring w_ownname, DeclinedName const& names);
 
@@ -1683,6 +1700,7 @@ private:
     BroadcastTextContainer _broadcastTextStore;
     ItemTemplateContainer _itemTemplateStore;
     std::vector<ItemTemplate*> _itemTemplateStoreFast; // pussywizard
+    std::unordered_set<uint32> _itemObtainSpells; // spells any item template casts on obtain
     ItemLocaleContainer _itemLocaleStore;
     ItemSetNameLocaleContainer _itemSetNameLocaleStore;
     QuestLocaleContainer _questLocaleStore;

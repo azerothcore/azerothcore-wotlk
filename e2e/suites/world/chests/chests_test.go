@@ -120,6 +120,22 @@ func closeChest(t *testing.T, bot *e2eharness.ScenarioBot, guid uint64) {
 	}
 }
 
+// waitOwnItemPush waits for the SMSG_ITEM_PUSH_RESULT of bot itself receiving entry and returns
+// how many it received. The push is the oracle rather than CharDB: `.save` commits asynchronously
+// and was seen landing over 10s late. Pushes for group mates are skipped.
+func waitOwnItemPush(bot *e2eharness.ScenarioBot, entry uint32, timeout time.Duration) (uint32, bool) {
+	deadline := time.Now().Add(timeout)
+	for {
+		r, err := bot.WaitItemPush(time.Until(deadline))
+		if err != nil {
+			return 0, false
+		}
+		if r.PlayerGUID == bot.GUID && r.Entry == entry {
+			return r.Count, true
+		}
+	}
+}
+
 func waitChestGone(t *testing.T, bot *e2eharness.ScenarioBot, guid uint64) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
@@ -319,11 +335,11 @@ func TestAC_24692_ShallowGraveLifecycle(t *testing.T) {
 				// A different player can still collect everything left by full bags.
 				loot := openChest(t, mate, guid, 6247)
 				for _, item := range loot.items {
-					count := mate.InventoryCount(t, item.ItemID)
+					mate.ArmAllWaiters()
 					mate.LootTakeItem(t, item.Index)
-					mate.FlushWorld(t)
-					if got := mate.InventoryCount(t, item.ItemID); got != count+int(item.Quantity) {
-						e2eharness.Assertf(t, "grave %d item %d was not credited: %d -> %d", entry, item.ItemID, count, got)
+					if got, ok := waitOwnItemPush(mate, item.ItemID, 10*time.Second); !ok || got != item.Quantity {
+						e2eharness.Assertf(t, "grave %d item %d x%d was not credited (pushed %v, count %d)",
+							entry, item.ItemID, item.Quantity, ok, got)
 					}
 				}
 				if loot.gold != 0 {

@@ -613,7 +613,7 @@ public:
                     me->RemoveAurasDueToSpell(SPELL_TEAR_GAS_PERIODIC_TRIGGER);
                     DoCastAOE(SPELL_TEAR_GAS_CANCEL);
                     if (_phase == 3)
-                        summons.DespawnIf(AbominationDespawner(me));
+                        summons.RemoveIf(AbominationDespawner(me));
                     instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_GAS_VARIABLE);
                     instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_OOZE_VARIABLE);
                     break;
@@ -762,7 +762,7 @@ public:
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
         if (InstanceScript* instance = me->GetInstanceScript())
-            if (Creature* professor = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_PROFESSOR_PUTRICIDE)))
+            if (Creature* professor = instance->GetCreature(DATA_PROFESSOR_PUTRICIDE))
             {
                 if (!professor->IsInCombat())
                     me->DespawnOrUnsummon(1ms);
@@ -863,16 +863,12 @@ public:
     {
         npc_gas_cloudAI(Creature* creature) : npc_putricide_oozeAI(creature, SPELL_EXPUNGED_GAS)
         {
-            _newTargetSelectTimer = 0;
         }
 
         void CastMainSpell() override
         {
             me->CastCustomSpell(SPELL_GASEOUS_BLOAT, SPELLVALUE_AURA_STACK, 10, me, false);
         }
-
-    private:
-        uint32 _newTargetSelectTimer;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
@@ -1055,21 +1051,41 @@ class spell_putricide_gaseous_bloat_aura : public AuraScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_GASEOUS_BLOAT });
+        return ValidateSpellInfo({ SPELL_GASEOUS_BLOAT, SPELL_EXPUNGED_GAS });
     }
 
     void HandleExtraEffect(AuraEffect const* /*aurEff*/)
     {
-        Unit* target = GetTarget();
-        target->RemoveAuraFromStack(GetSpellInfo()->Id, GetCasterGUID());
-        /*if (!target->HasAura(GetId()))
-            if (Unit* caster = GetCaster())
-                caster->CastCustomSpell(SPELL_GASEOUS_BLOAT, SPELLVALUE_AURA_STACK, 10, caster, false);*/
+        // every tick burns one stack, so the debuff decays over 10 ticks if the cloud never reaches its target
+        GetTarget()->RemoveAuraFromStack(GetSpellInfo()->Id, GetCasterGUID());
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        // only the Gas Cloud that channelled this Gaseous Bloat detonates on contact
+        return eventInfo.GetActor() && eventInfo.GetActor()->GetGUID() == GetCasterGUID();
+    }
+
+    void HandleProc(ProcEventInfo& eventInfo)
+    {
+        // the raid eats the whole remaining DoT, not just one tick: the periodic amount is already
+        // perStack * remaining stacks and carries the difficulty scaling, so the sum of what is left
+        // is amount * (stacks + 1) / 2. Both reads have to happen before the bloat is removed.
+        AuraEffect const* bloat = GetEffect(EFFECT_0);
+        uint8 const stacks = GetStackAmount();
+        int32 const damage = bloat ? bloat->GetAmount() * (stacks + 1) / 2 : 0;
+
+        // the bloat is consumed by the detonation, just like the Volatile Ooze's adhesive
+        GetTarget()->RemoveAurasDueToSpell(GetId(), GetCasterGUID(), 0, AURA_REMOVE_BY_ENEMY_SPELL);
+
+        eventInfo.GetActor()->CastCustomSpell(SPELL_EXPUNGED_GAS, SPELLVALUE_BASE_POINT0, damage, nullptr, true);
     }
 
     void Register() override
     {
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_putricide_gaseous_bloat_aura::HandleExtraEffect, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        DoCheckProc += AuraCheckProcFn(spell_putricide_gaseous_bloat_aura::CheckProc);
+        OnProc += AuraProcFn(spell_putricide_gaseous_bloat_aura::HandleProc);
     }
 };
 
@@ -1241,7 +1257,7 @@ class spell_putricide_unbound_plague : public SpellScript
 
         if (!GetHitUnit()->HasAura(plagueId))
         {
-            if (Creature* professor = ObjectAccessor::GetCreature(*GetCaster(), instance->GetGuidData(DATA_PROFESSOR_PUTRICIDE)))
+            if (Creature* professor = instance->GetCreature(DATA_PROFESSOR_PUTRICIDE))
             {
                 if (Aura* oldPlague = GetCaster()->GetAura(plagueId, professor->GetGUID()))
                 {
@@ -1337,7 +1353,7 @@ class spell_putricide_mutation_init : public SpellScript
         if (!instance)
             return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
 
-        Creature* professor = ObjectAccessor::GetCreature(*GetExplTargetUnit(), instance->GetGuidData(DATA_PROFESSOR_PUTRICIDE));
+        Creature* professor = instance->GetCreature(DATA_PROFESSOR_PUTRICIDE);
         if (!professor)
             return SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW;
 
@@ -1425,7 +1441,7 @@ class spell_putricide_mutated_transformation : public SpellScript
         if (!instance)
             return;
 
-        Creature* putricide = ObjectAccessor::GetCreature(*caster, instance->GetGuidData(DATA_PROFESSOR_PUTRICIDE));
+        Creature* putricide = instance->GetCreature(DATA_PROFESSOR_PUTRICIDE);
         if (!putricide)
             return;
 
@@ -1530,14 +1546,14 @@ class spell_putricide_eat_ooze : public SpellScript
 
         if (Aura* grow = target->GetAura(uint32(GetEffectValue())))
         {
-            if (grow->GetStackAmount() <= 4)
+            if (grow->GetStackAmount() <= 3)
             {
                 target->RemoveAurasDueToSpell(SPELL_GROW_STACKER);
                 target->RemoveAura(grow);
                 target->DespawnOrUnsummon(1ms);
             }
             else
-                grow->ModStackAmount(-4);
+                grow->ModStackAmount(-3);
         }
     }
 

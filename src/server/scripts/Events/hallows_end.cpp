@@ -353,6 +353,26 @@ class spell_hallows_end_base_fire : public AuraScript
     }
 };
 
+// 42380 - Conflagration
+class spell_hallows_end_conflagration : public AuraScript
+{
+    PrepareAuraScript(spell_hallows_end_conflagration);
+
+    // Effect 0's value is a percentage of the target's maximum health, rounded down.
+    // Damage-taken modifiers still apply to each tick.
+    void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* owner = GetUnitOwner())
+            amount = owner->CountPctFromMaxHealth(GetSpellInfo()->Effects[EFFECT_0].CalcValue());
+    }
+
+    void Register() override
+    {
+        DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_hallows_end_conflagration::CalculateAmount,
+            EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+    }
+};
+
 struct npc_costumed_orphan_matron : public ScriptedAI
 {
     npc_costumed_orphan_matron(Creature* c) : ScriptedAI(c) {}
@@ -1246,10 +1266,10 @@ struct boss_headless_horseman : public ScriptedAI
                 }
             case EVENT_HORSEMAN_CONFLAGRATION:
                 {
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 30.f, true, false))
                     {
                         me->CastSpell(target, SPELL_HORSEMAN_CONFLAGRATION, false);
-                        target->CastSpell(target, SPELL_HORSEMAN_CONFLAGRATION_SOUND, true);
+                        DoCastSelf(SPELL_HORSEMAN_CONFLAGRATION_SOUND, true);
                         Talk(TALK_CONFLAGRATION);
                     }
 
@@ -1431,6 +1451,16 @@ struct boss_headless_horseman_pumpkin : public ScriptedAI
     }
 };
 
+// The Headless Horseman can only be summoned through the Dungeon Finder
+static bool CanSeeHorsemanSummoner(Player const* player)
+{
+    if (player->IsGameMaster())
+        return true;
+
+    Group const* group = player->GetGroup();
+    return group && sLFGMgr->GetDungeon(group->GetGUID()) == lfg::LFG_DUNGEON_HEADLESS_HORSEMAN;
+}
+
 class go_loosely_turned_soil : public GameObjectScript
 {
 public:
@@ -1453,13 +1483,7 @@ public:
 
         bool CanBeSeen(Player const* player) override
         {
-            if (player->IsGameMaster())
-            {
-                return true;
-            }
-
-            Group const* group = player->GetGroup();
-            return group && sLFGMgr->GetDungeon(group->GetGUID()) == lfg::LFG_DUNGEON_HEADLESS_HORSEMAN;
+            return CanSeeHorsemanSummoner(player);
         }
     };
 
@@ -1494,6 +1518,21 @@ public:
 
         return true;
     }
+
+    struct go_pumpkin_shrineAI : public GameObjectAI
+    {
+        go_pumpkin_shrineAI(GameObject* gameObject) : GameObjectAI(gameObject) { }
+
+        bool CanBeSeen(Player const* player) override
+        {
+            return CanSeeHorsemanSummoner(player);
+        }
+    };
+
+    GameObjectAI* GetAI(GameObject* go) const override
+    {
+        return new go_pumpkin_shrineAI(go);
+    }
 };
 
 void AddSC_event_hallows_end_scripts()
@@ -1510,6 +1549,7 @@ void AddSC_event_hallows_end_scripts()
     RegisterSpellScriptWithArgs(spell_hallows_end_put_costume, "spell_hallows_end_ninja_costume", SPELL_NINJA_COSTUME_MALE, SPELL_NINJA_COSTUME_FEMALE);
     RegisterSpellScript(spell_hallows_end_base_fire);
     RegisterSpellScript(spell_hallows_end_bucket_lands);
+    RegisterSpellScript(spell_hallows_end_conflagration);
 
     // Quests
     RegisterCreatureAI(npc_hallows_end_train_fire);
