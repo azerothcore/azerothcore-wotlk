@@ -82,6 +82,9 @@ enum Yells
     EMOTE_TRAMPLE_FAIL      = 2,
 };
 
+// X and Z are the midpoints of the sniffed seat offset ranges (X -1.22 to -1.31, Z 2.82 to 3.32)
+Position const SnoboldSeatOffset = { -1.265f, 0.0f, 3.07f };
+
 class npc_snobold_vassal : public CreatureScript
 {
 public:
@@ -308,6 +311,30 @@ public:
             DoMeleeAttackIfReady();
         }
 
+        // ExitVehicle() would move the corpse to the carrier's position, so exit at the seat's position and fall there
+        void FallOffCarrier(Unit* carrier)
+        {
+            Position seatPos = carrier->GetPosition();
+            seatPos.RelocateOffset(SnoboldSeatOffset);
+
+            // With a wall or the floor in the way, fall from above the carrier instead
+            bool isInLoS = me->GetMap()->isInLineOfSight(carrier->GetPositionX(), carrier->GetPositionY(),
+                carrier->GetPositionZ() + carrier->GetCollisionHeight(), seatPos.GetPositionX(), seatPos.GetPositionY(),
+                seatPos.GetPositionZ(), me->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            float floorZ = me->GetMapHeight(seatPos.GetPositionX(), seatPos.GetPositionY(), seatPos.GetPositionZ());
+            if (!isInLoS || seatPos.GetPositionZ() < floorZ)
+                seatPos.Relocate(carrier->GetPositionX(), carrier->GetPositionY());
+
+            // Already at the exit point, so the exit spline has no distance to travel
+            me->UpdatePosition(seatPos, true);
+            me->_ExitVehicle(&seatPos);
+            // Only after the exit above: removing the ride aura first would exit at the carrier's position
+            carrier->RemoveAurasByType(SPELL_AURA_CONTROL_VEHICLE, me->GetGUID());
+            // The unfinished exit spline would turn the corpse to face 0 when the fall starts
+            me->DisableSpline();
+            me->GetMotionMaster()->MoveFall();
+        }
+
         void JustDied(Unit* /*pKiller*/) override
         {
             if (Unit* t = ObjectAccessor::GetUnit(*me, TargetGUID))
@@ -315,7 +342,11 @@ public:
                     t->RemoveAurasDueToSpell(SPELL_SNOBOLLED);
 
             // Dead passengers aren't unseated, so the corpse would ride the carrier and keep its seat taken
-            me->ExitVehicle();
+            Unit* carrier = me->GetVehicleBase();
+            if (carrier && carrier->IsPlayer())
+                FallOffCarrier(carrier);
+            else
+                me->ExitVehicle();
         }
 
         void DoAction(int32 param) override
