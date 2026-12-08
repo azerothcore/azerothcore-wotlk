@@ -121,8 +121,9 @@ TEST_F(SessionThrottlesTest, RapidAccountDataUploadsForSameTypeAreThrottled)
     first << uint32(PER_CHARACTER_CONFIG_CACHE) << uint32(100) << uint32(0);
     charSelectSession->HandleUpdateAccountData(first);
 
+    // Send decompressedSize = 0 with trailing bytes so an unthrottled handler would both reply and leave unread tail.
     WorldPacket second(CMSG_UPDATE_ACCOUNT_DATA, 16);
-    second << uint32(PER_CHARACTER_CONFIG_CACHE) << uint32(101) << uint32(4) << uint32(0x12345678);
+    second << uint32(PER_CHARACTER_CONFIG_CACHE) << uint32(101) << uint32(0) << uint32(0x12345678);
     charSelectSession->HandleUpdateAccountData(second);
 
     ASSERT_EQ(SessionThrottlePacketCapture::Replies.size(), 1u);
@@ -187,12 +188,16 @@ TEST_F(SessionThrottlesTest, TryRecordComplaintDeduplicatesRejectsSelfAndCapsSes
     ObjectGuid const spammerC(HighGuid::Player, 300u);
 
     EXPECT_FALSE(Session->TryRecordComplaint(1, ObjectGuid::Empty));
+    EXPECT_FALSE(Session->TryRecordComplaint(1, ObjectGuid(HighGuid::Unit, 123u, 200u)));
+    EXPECT_FALSE(Session->TryRecordComplaint(1, ObjectGuid(uint64(1) << 32)));
     EXPECT_FALSE(Session->TryRecordComplaint(1, Reporter->GetGUID()));
+    EXPECT_FALSE(Session->TryRecordComplaint(1, ObjectGuid((uint64(1) << 32) | Reporter->GetGUID().GetCounter())));
     EXPECT_FALSE(Session->TryRecordComplaint(2, Reporter->GetGUID()));
 
-    // First chat complaint for B is recorded; duplicate is skipped.
+    // First chat complaint for B is recorded; duplicate (even with modified upper bits) is skipped.
     EXPECT_TRUE(Session->TryRecordComplaint(1, spammerB));
     EXPECT_FALSE(Session->TryRecordComplaint(1, spammerB));
+    EXPECT_FALSE(Session->TryRecordComplaint(1, ObjectGuid((uint64(1) << 32) | spammerB.GetCounter())));
 
     // Different complaint types (mail=0, calendar=2) for B and a third player C are still recorded.
     EXPECT_TRUE(Session->TryRecordComplaint(0, spammerB));

@@ -773,7 +773,7 @@ void WorldSession::HandleCalendarComplain(WorldPackets::Calendar::CalendarCompla
         stmt->SetData(3, 0);
         stmt->SetData(4, 0);
         stmt->SetData(5, 0);
-        stmt->SetData(6, TruncateComplaintDescription(Acore::StringFormat("EventId: {}, InviteId: {}", packet.EventId, packet.InviteId)));
+        stmt->SetData(6, Acore::StringFormat("EventId: {}, InviteId: {}", packet.EventId, packet.InviteId));
         stmt->SetData(7, GameTime::GetGameTime().count());
 
         CharacterDatabase.Execute(stmt);

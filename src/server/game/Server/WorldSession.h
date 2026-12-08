@@ -1369,7 +1369,7 @@ private:
     std::atomic<uint32> m_latency;
     AccountData m_accountData[NUM_ACCOUNT_DATA_TYPES];
     std::array<Optional<TimePoint>, NUM_ACCOUNT_DATA_TYPES> _lastAccountDataUploadTime;
-    std::set<std::pair<uint8, ObjectGuid>> _reportedComplaints;
+    std::set<std::pair<uint8, ObjectGuid::LowType>> _reportedComplaints;
     RejectedPacketLogLimiter _rejectedPacketLogLimiter;
     uint32 m_Tutorials[MAX_ACCOUNT_TUTORIAL_VALUES];
     bool   m_TutorialsChanged;

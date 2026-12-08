@@ -443,7 +443,8 @@ bool WorldSession::ShouldLogRejectedPacket()
 {
     RejectedPacketLogLimiter::Result const result = _rejectedPacketLogLimiter.Record(GameTime::Now());
     if (result.SuppressedToSummarize > 0)
-        LOG_ERROR("network", "Suppressed {} rejected-packet error logs for {}", result.SuppressedToSummarize, GetPlayerInfo());
+        LOG_ERROR("network", "Suppressed {} rejected-packet error logs for {}",
+            result.SuppressedToSummarize, GetPlayerInfo());
 
     return result.ShouldLogDetail;
 }
@@ -1018,8 +1019,9 @@ bool WorldSession::ValidateHyperlinksAndMaybeKick(std::string_view str)
     if (Acore::Hyperlinks::CheckAllLinks(str))
         return true;
 
-    LOG_ERROR("network", "Player {} {} sent a message with an invalid link:\n{}", GetPlayer()->GetName(),
-        GetPlayer()->GetGUID().ToString(), str);
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network", "Player {} {} sent a message with an invalid link:\n{}", GetPlayer()->GetName(),
+            GetPlayer()->GetGUID().ToString(), str);
 
     if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
         KickPlayer("WorldSession::ValidateHyperlinksAndMaybeKick Invalid chat link");
@@ -1032,8 +1034,9 @@ bool WorldSession::DisallowHyperlinksAndMaybeKick(std::string_view str)
     if (str.find('|') == std::string_view::npos)
         return true;
 
-    LOG_ERROR("network", "Player {} {} sent a message which illegally contained a hyperlink:\n{}", GetPlayer()->GetName(),
-        GetPlayer()->GetGUID().ToString(), str);
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network", "Player {} {} sent a message which illegally contained a hyperlink:\n{}",
+            GetPlayer()->GetName(), GetPlayer()->GetGUID().ToString(), str);
 
     if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
         KickPlayer("WorldSession::DisallowHyperlinksAndMaybeKick Illegal chat link");
@@ -1062,26 +1065,30 @@ std::string const* WorldSession::GetModuleString(std::string module, uint32 id) 
 
 void WorldSession::Handle_NULL(WorldPacket& null)
 {
-    LOG_ERROR("network.opcode", "Received unhandled opcode {} from {}",
-        GetOpcodeNameForLogging(static_cast<OpcodeClient>(null.GetOpcode())), GetPlayerInfo());
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network.opcode", "Received unhandled opcode {} from {}",
+            GetOpcodeNameForLogging(static_cast<OpcodeClient>(null.GetOpcode())), GetPlayerInfo());
 }
 
 void WorldSession::Handle_EarlyProccess(WorldPacket& recvPacket)
 {
-    LOG_ERROR("network.opcode", "Received opcode {} that must be processed in WorldSocket::ReadDataHandler from {}",
-        GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())), GetPlayerInfo());
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network.opcode", "Received opcode {} that must be processed in WorldSocket::ReadDataHandler from {}",
+            GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())), GetPlayerInfo());
 }
 
 void WorldSession::Handle_ServerSide(WorldPacket& recvPacket)
 {
-    LOG_ERROR("network.opcode", "Received server-side opcode {} from {}",
-        GetOpcodeNameForLogging(static_cast<OpcodeServer>(recvPacket.GetOpcode())), GetPlayerInfo());
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network.opcode", "Received server-side opcode {} from {}",
+            GetOpcodeNameForLogging(static_cast<OpcodeServer>(recvPacket.GetOpcode())), GetPlayerInfo());
 }
 
 void WorldSession::Handle_Deprecated(WorldPacket& recvPacket)
 {
-    LOG_ERROR("network.opcode", "Received deprecated opcode {} from {}",
-        GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())), GetPlayerInfo());
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network.opcode", "Received deprecated opcode {} from {}",
+            GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())), GetPlayerInfo());
 }
 
 void WorldSession::SendAuthWaitQueue(uint32 position)
@@ -1157,16 +1164,17 @@ void WorldSession::RecordAccountDataUpload(AccountDataType type, TimePoint now)
 
 bool WorldSession::TryRecordComplaint(uint8 spamType, ObjectGuid spammerGuid)
 {
-    if (!spammerGuid)
+    if (!spammerGuid.IsPlayer() || !spammerGuid.GetCounter())
         return false;
 
-    if (_player && spammerGuid == _player->GetGUID())
+    ObjectGuid::LowType const lowGuid = spammerGuid.GetCounter();
+    if (_player && lowGuid == _player->GetGUID().GetCounter())
         return false;
 
     if (_reportedComplaints.size() >= MAX_SESSION_COMPLAINTS)
         return false;
 
-    return _reportedComplaints.emplace(spamType, spammerGuid).second;
+    return _reportedComplaints.emplace(spamType, lowGuid).second;
 }
 
 std::string WorldSession::TruncateComplaintDescription(std::string description)
@@ -1190,6 +1198,7 @@ void WorldSession::SetAccountData(AccountDataType type, time_t tm, std::string c
 
     if (m_accountData[type].Time == tm && m_accountData[type].Data == data)
         return;
+
     uint32 id = 0;
     CharacterDatabaseStatements index;
     if ((1 << type) & GLOBAL_CACHE_MASK)
