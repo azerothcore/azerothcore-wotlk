@@ -640,7 +640,7 @@ public:
 
         void UpdateAI(uint32 diff) override
         {
-            if (!me->IsInCombat())
+            if (!UpdateVictim())
                 return;
 
             checkTimer += diff;
@@ -658,7 +658,7 @@ public:
                 }
             }
 
-            ScriptedAI::UpdateAI(diff);
+            DoMeleeAttackIfReady();
         }
     };
 
