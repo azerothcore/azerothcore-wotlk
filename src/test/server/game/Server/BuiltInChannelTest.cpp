@@ -447,3 +447,104 @@ TEST_F(BuiltInChannelTest, RestrictedLfgDoesNotSpamOnCityEntry)
     PlayerA->UpdateLocalChannels(TEST_ZONE_STORMWIND);
     EXPECT_TRUE(BuiltInChannelNotifyCapture::Events.empty());
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(BuiltInChannelTest, JoinChannelAccepts110And127ByteNames)
+{
+    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
+    ASSERT_NE(cMgr, nullptr);
+
+    std::string const name110(110, 'a');
+    std::string const name127(127, 'b');
+
+    WorldPacket join110 = MakeJoinPacket(0, 0, name110);
+    PlayerA->GetSession()->HandleJoinChannel(join110);
+
+    Channel* ch110 = cMgr->GetChannel(name110, PlayerA, false);
+    ASSERT_NE(ch110, nullptr);
+    EXPECT_EQ(ch110->GetNumPlayers(), 1u);
+    ASSERT_FALSE(BuiltInChannelNotifyCapture::Events.empty());
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_YOU_JOINED_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, name110);
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    WorldPacket join127 = MakeJoinPacket(0, 0, name127);
+    PlayerA->GetSession()->HandleJoinChannel(join127);
+
+    Channel* ch127 = cMgr->GetChannel(name127, PlayerA, false);
+    ASSERT_NE(ch127, nullptr);
+    EXPECT_EQ(ch127->GetNumPlayers(), 1u);
+    ASSERT_FALSE(BuiltInChannelNotifyCapture::Events.empty());
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_YOU_JOINED_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, name127);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BuiltInChannelTest, JoinChannelRefusalsSendInvalidNameOrNotInArea)
+{
+    std::string const name128(128, 'c');
+    WorldPacket join128 = MakeJoinPacket(0, 0, name128);
+    PlayerA->GetSession()->HandleJoinChannel(join128);
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, name128.substr(0, 127));
+
+    // 64 x 2-byte UTF-8 chars (128 bytes) truncates cleanly to 63 complete chars (126 bytes)
+    BuiltInChannelNotifyCapture::Events.clear();
+    std::string utf8Name128;
+    for (int i = 0; i < 64; ++i)
+        utf8Name128 += "\xD0\xB6";
+
+    WorldPacket joinUtf8 = MakeJoinPacket(0, 0, utf8Name128);
+    PlayerA->GetSession()->HandleJoinChannel(joinUtf8);
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, utf8Name128.substr(0, 126));
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    WorldPacket joinDigit = MakeJoinPacket(0, 0, "1badchan");
+    PlayerA->GetSession()->HandleJoinChannel(joinDigit);
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, "1badchan");
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    WorldPacket joinEmpty = MakeJoinPacket(0, 0, "");
+    PlayerA->GetSession()->HandleJoinChannel(joinEmpty);
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, "");
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    WorldPacket joinLink = MakeJoinPacket(0, 0, "|Hitem:6948:0:0:0:0:0:0:0:0|h[Hearthstone]|h");
+    PlayerA->GetSession()->HandleJoinChannel(joinLink);
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE);
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    WorldPacket joinUnknownId = MakeJoinPacket(999, 0, "UnknownBuiltIn");
+    PlayerA->GetSession()->HandleJoinChannel(joinUnknownId);
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, "UnknownBuiltIn");
+
+    // Manual /join Trade outside city sends CHAT_NOT_IN_AREA_NOTICE and does not subscribe Trade
+    BuiltInChannelNotifyCapture::Events.clear();
+    WorldPacket manualTrade = MakeJoinPacket(TEST_CHANNEL_TRADE, 0, "Trade - Elwynn Forest");
+    PlayerA->GetSession()->HandleJoinChannel(manualTrade);
+
+    ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].Type, CHAT_NOT_IN_AREA_NOTICE);
+    EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChannelName, "Trade - Elwynn Forest");
+
+    BuiltInChannelNotifyCapture::Events.clear();
+    PlayerA->SetZoneIdForTest(TEST_ZONE_STORMWIND);
+    PlayerA->UpdateLocalChannels(TEST_ZONE_STORMWIND);
+    EXPECT_TRUE(BuiltInChannelNotifyCapture::Events.empty());
+}
