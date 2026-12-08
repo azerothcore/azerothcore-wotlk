@@ -667,24 +667,32 @@ void WorldSession::HandleCalendarEventRsvp(WorldPacket& recvData)
 
     if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
     {
-        // i think we still should be able to remove self from locked events
-        if (status != CALENDAR_STATUS_REMOVED && calendarEvent->GetFlags() & CALENDAR_FLAG_INVITES_LOCKED)
+        CalendarInvite* invite = sCalendarMgr->GetEventInvite(eventId, inviteId);
+        if (!invite || invite->GetInviteeGUID() != guid)
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_NO_INVITE);
+            return;
+        }
+
+        if (status != CALENDAR_STATUS_ACCEPTED && status != CALENDAR_STATUS_DECLINED &&
+            status != CALENDAR_STATUS_TENTATIVE)
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
+            return;
+        }
+
+        if (calendarEvent->GetFlags() & CALENDAR_FLAG_INVITES_LOCKED)
         {
             sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_LOCKED);
             return;
         }
 
-        if (CalendarInvite* invite = sCalendarMgr->GetInvite(inviteId))
-        {
-            invite->SetStatus(CalendarInviteStatus(status));
-            invite->SetStatusTime(GameTime::GetGameTime().count());
+        invite->SetStatus(CalendarInviteStatus(status));
+        invite->SetStatusTime(GameTime::GetGameTime().count());
 
-            sCalendarMgr->UpdateInvite(invite);
-            sCalendarMgr->SendCalendarEventStatus(*calendarEvent, *invite);
-            sCalendarMgr->SendCalendarClearPendingAction(guid);
-        }
-        else
-            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_NO_INVITE); // correct?
+        sCalendarMgr->UpdateInvite(invite);
+        sCalendarMgr->SendCalendarEventStatus(*calendarEvent, *invite);
+        sCalendarMgr->SendCalendarClearPendingAction(guid);
     }
     else
         sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
