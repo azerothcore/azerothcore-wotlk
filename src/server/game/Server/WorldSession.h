@@ -30,10 +30,12 @@
 #include "DatabaseEnv.h"
 #include "Duration.h"
 #include "GossipDef.h"
+#include "Optional.h"
 #include "Packet.h"
 #include "QueryHolder.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <map>
@@ -606,11 +608,15 @@ public:
     void SendStableResult(uint8 guid);
     bool CheckStableMaster(ObjectGuid guid);
 
+    static constexpr Seconds ACCOUNT_DATA_UPLOAD_INTERVAL = 5s;
+
     // Account Data
     AccountData* GetAccountData(AccountDataType type) { return &m_accountData[type]; }
     void SetAccountData(AccountDataType type, time_t tm, std::string const& data);
     void SendAccountDataTimes(uint32 mask);
     void LoadAccountData(PreparedQueryResult result, uint32 mask);
+    [[nodiscard]] bool IsAccountDataUploadThrottled(AccountDataType type, TimePoint now) const;
+    void RecordAccountDataUpload(AccountDataType type, TimePoint now);
 
     void LoadTutorialsData(PreparedQueryResult result);
     void SendTutorialsData();
@@ -1331,6 +1337,7 @@ private:
     LocaleConstant m_sessionDbLocaleIndex;
     std::atomic<uint32> m_latency;
     AccountData m_accountData[NUM_ACCOUNT_DATA_TYPES];
+    std::array<Optional<TimePoint>, NUM_ACCOUNT_DATA_TYPES> _lastAccountDataUploadTime;
     uint32 m_Tutorials[MAX_ACCOUNT_TUTORIAL_VALUES];
     bool   m_TutorialsChanged;
     AddonsList m_addonsList;

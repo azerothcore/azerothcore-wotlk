@@ -1019,7 +1019,10 @@ void WorldSession::LoadAccountData(PreparedQueryResult result, uint32 mask)
 {
     for (uint32 i = 0; i < NUM_ACCOUNT_DATA_TYPES; ++i)
         if (mask & (1 << i))
+        {
             m_accountData[i] = AccountData();
+            _lastAccountDataUploadTime[i].reset();
+        }
 
     if (!result)
         return;
@@ -1045,8 +1048,33 @@ void WorldSession::LoadAccountData(PreparedQueryResult result, uint32 mask)
     } while (result->NextRow());
 }
 
+bool WorldSession::IsAccountDataUploadThrottled(AccountDataType type, TimePoint now) const
+{
+    if (static_cast<uint32>(type) >= NUM_ACCOUNT_DATA_TYPES)
+        return true;
+
+    Optional<TimePoint> const& last = _lastAccountDataUploadTime[type];
+    if (!last)
+        return false;
+
+    return (now - *last) < ACCOUNT_DATA_UPLOAD_INTERVAL;
+}
+
+void WorldSession::RecordAccountDataUpload(AccountDataType type, TimePoint now)
+{
+    if (static_cast<uint32>(type) >= NUM_ACCOUNT_DATA_TYPES)
+        return;
+
+    _lastAccountDataUploadTime[type] = now;
+}
+
 void WorldSession::SetAccountData(AccountDataType type, time_t tm, std::string const& data)
 {
+    if (static_cast<uint32>(type) >= NUM_ACCOUNT_DATA_TYPES)
+        return;
+
+    if (m_accountData[type].Time == tm && m_accountData[type].Data == data)
+        return;
     uint32 id = 0;
     CharacterDatabaseStatements index;
     if ((1 << type) & GLOBAL_CACHE_MASK)
