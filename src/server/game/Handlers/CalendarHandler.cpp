@@ -427,7 +427,20 @@ void WorldSession::HandleCalendarRemoveEvent(WorldPacket& recvData)
     recvData >> eventId;
     recvData.rfinish(); // Skip flags & invite ID, we don't use them
 
-    sCalendarMgr->RemoveEvent(eventId, guid);
+    CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId);
+    if (!calendarEvent)
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
+        return;
+    }
+
+    if (!sCalendarMgr->CanEditEvent(*calendarEvent, _player))
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
+        return;
+    }
+
+    sCalendarMgr->RemoveEvent(calendarEvent, guid);
 }
 
 void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
