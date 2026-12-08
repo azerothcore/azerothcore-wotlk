@@ -823,9 +823,18 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     if (type >= NUM_ACCOUNT_DATA_TYPES)
         return;
 
+    AccountDataType const dataType = AccountDataType(type);
+    TimePoint const now = GameTime::Now();
+    if (IsAccountDataUploadThrottled(dataType, now))
+    {
+        recv_data.rfinish();
+        return;
+    }
+
     if (decompressedSize == 0)                               // erase
     {
-        SetAccountData(AccountDataType(type), 0, "");
+        RecordAccountDataUpload(dataType, now);
+        SetAccountData(dataType, 0, "");
 
         WorldPacket data(SMSG_UPDATE_ACCOUNT_DATA_COMPLETE, 4 + 4);
         data << uint32(type);
@@ -838,7 +847,9 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     if (decompressedSize > 0xFFFF)
     {
         recv_data.rfinish();                   // unnneded warning spam in this case
-        LOG_ERROR("network.opcode", "UAD: Account data packet too big, size {}", decompressedSize);
+        if (ShouldLogRejectedPacket())
+            LOG_ERROR("network.opcode", "UAD: Account data packet too big, size {}", decompressedSize);
+
         return;
     }
 
@@ -849,7 +860,9 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     if (uncompress(dest.contents(), &realSize, recv_data.contents() + recv_data.rpos(), recv_data.size() - recv_data.rpos()) != Z_OK)
     {
         recv_data.rfinish();                   // unnneded warning spam in this case
-        LOG_ERROR("network.opcode", "UAD: Failed to decompress account data");
+        if (ShouldLogRejectedPacket())
+            LOG_ERROR("network.opcode", "UAD: Failed to decompress account data");
+
         return;
     }
 
@@ -858,7 +871,8 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     std::string adata;
     dest >> adata;
 
-    SetAccountData(AccountDataType(type), timestamp, adata);
+    RecordAccountDataUpload(dataType, now);
+    SetAccountData(dataType, timestamp, adata);
 
     WorldPacket data(SMSG_UPDATE_ACCOUNT_DATA_COMPLETE, 4 + 4);
     data << uint32(type);
@@ -1142,7 +1156,9 @@ void WorldSession::HandleComplainOpcode(WorldPackets::Misc::Complain& packet)
     // Complaint Received message
     SendPacket(WorldPackets::Misc::ComplainResult().Write());
 
-    if (sWorld->getBoolConfig(CONFIG_LOGSPAMREPORTS))
+    if (sWorld->getBoolConfig(CONFIG_LOGSPAMREPORTS)
+        && packet.SpamType <= 1
+        && TryRecordComplaint(packet.SpamType, packet.SpammerGuid))
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_SPAM_REPORT);
 
@@ -1152,7 +1168,7 @@ void WorldSession::HandleComplainOpcode(WorldPackets::Misc::Complain& packet)
         stmt->SetData(3, packet.MailIdOrMessageType);
         stmt->SetData(4, packet.ChannelId);
         stmt->SetData(5, packet.SecondsSinceMessage);
-        stmt->SetData(6, packet.Description);
+        stmt->SetData(6, TruncateComplaintDescription(packet.Description));
         stmt->SetData(7, GameTime::GetGameTime().count());
 
         CharacterDatabase.Execute(stmt);
