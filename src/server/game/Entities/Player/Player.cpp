@@ -31,6 +31,7 @@
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
 #include "Channel.h"
+#include "ChannelMgr.h"
 #include "CharacterCache.h"
 #include "CharacterDatabaseCleaner.h"
 #include "CharmInfo.h"
@@ -5055,11 +5056,15 @@ void Player::LeftChannel(Channel* c)
 
 void Player::CleanupChannels()
 {
+    ChannelMgr* cMgr = ChannelMgr::forTeam(GetTeamId());
     while (!m_channels.empty())
     {
         Channel* ch = *m_channels.begin();
         m_channels.erase(m_channels.begin());               // remove from player's channel list
-        ch->LeaveChannel(this, false);                     // not send to client, not remove from player's channel list
+        std::string const name = ch->GetName();
+        ch->LeaveChannel(this, false);                      // not send to client, not remove from player's channel list
+        if (cMgr)
+            cMgr->LeftChannel(name);
     }
 }
 
