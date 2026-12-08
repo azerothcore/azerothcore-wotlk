@@ -119,6 +119,12 @@ enum eIronWatcher
     SPELL_SHATTERED_EYES            = 57290,
     SPELL_STORM_HAMMER_DUMMY        = 60930,
     SPELL_WARMING_UP                = 56489,
+
+    TALK_EMOTE_REELS                = 0,
+    TALK_EMOTE_LOSES_FOOTING        = 1,
+    TALK_EMOTE_AGGRO                = 2,
+    TALK_EMOTE_PACE_QUICKENS        = 3,
+    TALK_EMOTE_ROARS                = 4,
 };
 
 class npc_iron_watcher : public CreatureScript
@@ -146,7 +152,7 @@ public:
 
         void JustEngagedWith(Unit* /*who*/) override
         {
-            Talk(2);
+            Talk(TALK_EMOTE_AGGRO);
         }
 
         void EnterEvadeMode(EvadeReason why) override
@@ -169,7 +175,7 @@ public:
                 if (charging)
                 {
                     me->RemoveAllAurasExceptType(SPELL_AURA_MECHANIC_IMMUNITY);
-                    Talk(1);
+                    Talk(TALK_EMOTE_LOSES_FOOTING);
                     caster->ToPlayer()->KilledMonsterCredit(me->GetEntry());
                     me->DespawnOrUnsummon(8s);
                     me->GetMotionMaster()->MoveJump(8721.94f, -1955, 963, 70.0f, 30.0f);
@@ -177,10 +183,10 @@ public:
                 else if (++_hammerHits % 2 == 0)
                 {
                     DoCastSelf(SPELL_WARMING_UP, true);
-                    Talk(3);
+                    Talk(TALK_EMOTE_PACE_QUICKENS);
                 }
                 else if (_hammerHits > 1)
-                    Talk(4);
+                    Talk(TALK_EMOTE_ROARS);
             }
         }
 
@@ -203,7 +209,7 @@ public:
             {
                 if (me->HealthBelowPct(40))
                 {
-                    Talk(0);
+                    Talk(TALK_EMOTE_REELS);
                     me->RemoveAllAuras();
                     me->CastSpell(me, SPELL_SHATTERED_EYES, true);
                     me->ApplySpellImmune(SPELL_SHATTERED_EYES, IMMUNITY_MECHANIC, MECHANIC_STUN, false);
