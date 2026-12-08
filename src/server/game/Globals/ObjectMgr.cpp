@@ -1437,17 +1437,27 @@ GameObjectAddon const* ObjectMgr::GetGameObjectAddon(ObjectGuid::LowType lowguid
 void ObjectMgr::SetGameObjectAddonScale(ObjectGuid::LowType lowguid, float scale)
 {
     auto [itr, inserted] = _gameObjectAddonStore.try_emplace(lowguid);
+    GameObjectAddon& addon = itr->second;
     if (inserted)
     {
-        itr->second.invisibilityType = INVISIBILITY_GENERAL;
-        itr->second.InvisibilityValue = 0;
+        addon.invisibilityType = INVISIBILITY_GENERAL;
+        addon.InvisibilityValue = 0;
+
+        // StaticTransport::Create prefers the addon's parent rotation over the spawn rotation once a row exists
+        GameObjectData const* data = GetGameObjectData(lowguid);
+        if (data && IsGameObjectStaticTransport(data->id))
+            addon.ParentRotation = QuaternionData(data->rotation.x, data->rotation.y, data->rotation.z, data->rotation.w);
     }
 
-    itr->second.Scale = scale;
+    addon.Scale = scale;
 
     WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_GAMEOBJECT_ADDON_SCALE);
     stmt->SetData(0, lowguid);
-    stmt->SetData(1, scale);
+    stmt->SetData(1, addon.ParentRotation.x);
+    stmt->SetData(2, addon.ParentRotation.y);
+    stmt->SetData(3, addon.ParentRotation.z);
+    stmt->SetData(4, addon.ParentRotation.w);
+    stmt->SetData(5, scale);
     WorldDatabase.Execute(stmt);
 }
 

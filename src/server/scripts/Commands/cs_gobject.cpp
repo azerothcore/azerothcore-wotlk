@@ -520,6 +520,13 @@ public:
         Map* map = object->GetMap();
         sObjectMgr->SetGameObjectAddonScale(guidLow, scale);
 
+        // The pool manager and the transport own these respawns; a direct reload would duplicate or detach the object
+        if (sPoolMgr->IsPartOfAPool<GameObject>(guidLow) || object->GetTransport())
+        {
+            handler->PSendSysMessage(LANG_COMMAND_SCALEOBJ_NEXT_SPAWN, uint32(guidLow), scale);
+            return true;
+        }
+
         // Respawn with a new guid so the client applies the new size and the collision model is rebuilt
         uint32 const entry = object->GetEntry();
         object->Delete();
