@@ -1,3 +1,4 @@
+-- DB update 2026_12_08_02 -> 2026_12_08_03
 -- Sartharion 10-man (28860) paid one Emblem of Triumph whatever the number of drakes left alive.
 -- The script adds loot mode 2, 4 and 8 for the first, second and third drake still up, but only
 -- the 25-man loot (31311) links those modes to the per-drake emblem reference (34349).
