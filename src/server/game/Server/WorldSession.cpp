@@ -456,6 +456,8 @@ void WorldSession::FlushRejectedPacketLogs(bool force)
         : _rejectedPacketLogLimiter.FlushIfElapsed(GameTime::Now());
     if (suppressed > 0)
         LOG_ERROR("network", "Suppressed {} rejected-packet error logs for {}", suppressed, GetPlayerInfo());
+
+    AntiDOS.FlushLogs(force);
 }
 
 /// Logging helper for unexpected opcodes
@@ -1562,14 +1564,31 @@ WorldSession::DosProtection::Policy WorldSession::DosProtection::EvaluateOpcode(
     if (++packetCounter.amountCounter <= maxPacketCounterAllowed)
         return WorldSession::DosProtection::Policy::Process;
 
-    if (WorldSession::DosProtection::Policy(policy->Policy) != WorldSession::DosProtection::Policy::BlockingThrottle)
+    Policy const dosPolicy = Policy(policy->Policy);
+    bool shouldLog = dosPolicy != Policy::BlockingThrottle;
+    if (shouldLog && dosPolicy != Policy::Kick && dosPolicy != Policy::Ban)
+    {
+        if (sLog->ShouldLog("network", LogLevel::LOG_LEVEL_WARN))
+        {
+            RejectedPacketLogLimiter::Result const logResult = _logLimiter.Record(GameTime::Now());
+            if (logResult.SuppressedToSummarize > 0)
+                LOG_WARN("network", "AntiDOS: Suppressed {} flood log messages for {}",
+                    logResult.SuppressedToSummarize, Session->GetPlayerInfo());
+
+            shouldLog = logResult.ShouldLogDetail;
+        }
+        else
+            shouldLog = false;
+    }
+
+    if (shouldLog)
     {
         LOG_WARN("network", "AntiDOS: Account {}, IP: {}, Ping: {}, Character: {}, flooding packet (opc: {} (0x{:X}), count: {})",
             Session->GetAccountId(), Session->GetRemoteAddress(), Session->GetLatency(), Session->GetPlayerName(),
             opcodeTable[static_cast<OpcodeClient>(p.GetOpcode())]->Name, p.GetOpcode(), packetCounter.amountCounter);
     }
 
-    switch (WorldSession::DosProtection::Policy(policy->Policy))
+    switch (dosPolicy)
     {
         case WorldSession::DosProtection::Policy::Kick:
         {
@@ -1599,14 +1618,27 @@ WorldSession::DosProtection::Policy WorldSession::DosProtection::EvaluateOpcode(
         }
         case WorldSession::DosProtection::Policy::DropPacket:
         {
-            LOG_INFO("network", "AntiDOS: Opcode packet {} from player {} will be dropped.", p.GetOpcode(), Session->GetPlayerName());
+            if (shouldLog)
+                LOG_INFO("network", "AntiDOS: Opcode packet {} from player {} will be dropped.",
+                    p.GetOpcode(), Session->GetPlayerName());
+
             break;
         }
         default: // invalid policy
             break;
     }
 
-    return WorldSession::DosProtection::Policy(policy->Policy);
+    return dosPolicy;
+}
+
+void WorldSession::DosProtection::FlushLogs(bool force) const
+{
+    uint32 const suppressed = force
+        ? _logLimiter.FlushAll()
+        : _logLimiter.FlushIfElapsed(GameTime::Now());
+    if (suppressed > 0)
+        LOG_WARN("network", "AntiDOS: Suppressed {} flood log messages for {}",
+            suppressed, Session->GetPlayerInfo());
 }
 
 WorldSession::DosProtection::DosProtection(WorldSession* s) :

@@ -1303,12 +1303,14 @@ protected:
 
         DosProtection(WorldSession* s);
         Policy EvaluateOpcode(WorldPacket const& p, time_t const time) const;
+        void FlushLogs(bool force) const;
     protected:
         WorldSession* Session;
     private:
         typedef std::unordered_map<uint16, PacketCounter> PacketThrottlingMap;
         // mark this member as "mutable" so it can be modified even in const functions
         mutable PacketThrottlingMap _PacketThrottlingMap;
+        mutable RejectedPacketLogLimiter _logLimiter;
 
         DosProtection(DosProtection const& right) = delete;
         DosProtection& operator=(DosProtection const& right) = delete;
