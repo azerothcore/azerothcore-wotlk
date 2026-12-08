@@ -122,6 +122,7 @@ public:
 
     void SendModuleToClient();
     void RequestModule();
+    void HandlePacket(ByteBuffer& recvData);
     void Update(uint32 const diff);
     void DecryptData(uint8* buffer, uint32 length);
     void EncryptData(uint8* buffer, uint32 length);
@@ -135,6 +136,15 @@ public:
     WardenPayloadMgr* GetPayloadMgr();
 
 private:
+    enum class HandshakeState : uint8
+    {
+        WaitingModuleReply,
+        TransferringModule,
+        WaitingHashResult,
+        Ready,
+        Failed
+    };
+
     WorldSession* _session;
     WardenPayloadMgr _payloadMgr;
     uint8 _inputKey[16];
@@ -150,6 +160,7 @@ private:
     bool _interrupted;
     bool _checkInProgress;
     uint32 _interruptCounter = 0;
+    HandshakeState _handshakeState = HandshakeState::WaitingModuleReply;
 };
 
 #endif
