@@ -254,6 +254,18 @@ SocketReadCallbackResult AuthSession::ReadHandler()
                 return SocketReadCallbackResult::Stop;
             }
         }
+        else if (cmd == AUTH_LOGON_PROOF)
+        {
+            sAuthLogonProof_C const* logonProof = reinterpret_cast<sAuthLogonProof_C const*>(packet.GetReadPointer());
+            if (logonProof->securityFlags & 0x04)
+            {
+                if (packet.GetActiveSize() < size + sizeof(uint8))
+                    break;
+
+                uint8 tokenSize = *(packet.GetReadPointer() + size);
+                size += uint16(sizeof(tokenSize)) + tokenSize;
+            }
+        }
 
         if (packet.GetActiveSize() < size)
             break;
@@ -488,7 +500,6 @@ bool AuthSession::HandleLogonProof()
         {
             uint8 size = *(GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C));
             std::string token(reinterpret_cast<char*>(GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C) + sizeof(size)), size);
-            GetReadBuffer().ReadCompleted(sizeof(size) + size);
 
             uint32 incomingToken = *Acore::StringTo<uint32>(token);
             tokenSuccess = Acore::Crypto::TOTP::ValidateToken(*_totpSecret, incomingToken);
