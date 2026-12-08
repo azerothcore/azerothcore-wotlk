@@ -1,3 +1,4 @@
+-- DB update 2026_12_08_04 -> 2026_12_08_05
 -- Refurbished Shredder (27496): vehicle spells and Self Destruct script
 DELETE FROM `creature_template_spell` WHERE `CreatureID` = 27496;
 INSERT INTO `creature_template_spell` (`CreatureID`, `Index`, `Spell`) VALUES

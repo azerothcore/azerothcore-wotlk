@@ -1,3 +1,4 @@
+-- DB update 2026_12_08_03 -> 2026_12_08_04
 --
 -- Issue #3113: playercreateinfo_* did not use a bitmask for races and classes.
 --
