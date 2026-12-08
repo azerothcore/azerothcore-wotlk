@@ -1,5 +1,5 @@
 {
-    "name":  "azerothcore-wotlk",
-    "version":  "17.0.0-dev",
-    "license":  "GPL2"
+  "name": "azerothcore-wotlk",
+  "version": "17.0.0-dev.0",
+  "license": "GPL2"
 }

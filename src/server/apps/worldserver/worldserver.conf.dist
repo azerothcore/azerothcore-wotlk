@@ -381,6 +381,38 @@ Network.OutKBuff = -1
 Network.OutUBuff = 4096
 
 #
+#    Network.MaxRecvQueuePackets
+#        Description: Maximum number of incoming packets queued per session waiting to be
+#                     processed by the world update. Connections exceeding this limit are closed.
+#                     Invalid (negative or non-numeric) values fall back to the default.
+#        Default:     2000
+#                     0 - (Disabled, disables the receive queue packet limit)
+
+Network.MaxRecvQueuePackets = 2000
+
+#
+#    Network.MaxRecvQueueBytes
+#        Description: Maximum total payload size (in bytes) of incoming packets queued per
+#                     session waiting to be processed by the world update. Connections exceeding
+#                     this limit are closed. Invalid (negative or non-numeric) values fall back
+#                     to the default.
+#        Default:     1048576 - (1 MiB)
+#                     0       - (Disabled, disables the receive queue byte limit)
+
+Network.MaxRecvQueueBytes = 1048576
+
+#
+#    Network.MaxSendQueueBytes
+#        Description: Maximum total size (in bytes) of outgoing packets queued per connection
+#                     across the pending packet queue and socket write queue. Connections
+#                     exceeding this limit are closed. Invalid (negative or non-numeric) values
+#                     fall back to the default.
+#        Default:     16777216 - (16 MiB)
+#                     0        - (Disabled, disables the send queue limit)
+
+Network.MaxSendQueueBytes = 16777216
+
+#
 #    Network.TcpNoDelay:
 #        Description: TCP Nagle algorithm setting.
 #         Default:    0 - (Enabled, Less traffic, More latency)
@@ -445,6 +477,18 @@ Ra.Port = 3443
 Ra.MinLevel = 3
 
 #
+#    Ra.AllowedIPs
+#        Description: Comma-separated list of client IP addresses and CIDR ranges allowed to connect
+#                     to the remote console. Other clients are disconnected before authentication.
+#                     IPv4-mapped IPv6 clients and entries (::ffff:a.b.c.d) count as their IPv4 address,
+#                     so IPv4 clients only match IPv4 entries (in either form), never ranges like ::/0.
+#                     If any entry is invalid, an error is logged and every connection is refused.
+#        Example:     "127.0.0.1, 192.168.0.0/24, fe80::/10"
+#        Default:     "" - (No IP restriction, every client may connect)
+
+Ra.AllowedIPs = ""
+
+#
 #    SOAP.Enable
 #        Description: Enable soap service
 #        Default:     0 - (Disabled)
@@ -465,6 +509,18 @@ SOAP.IP = "127.0.0.1"
 #        Default:     7878
 
 SOAP.Port = 7878
+
+#
+#    SOAP.AllowedIPs
+#        Description: Comma-separated list of client IP addresses and CIDR ranges allowed to connect
+#                     to the SOAP service. Other clients are disconnected before authentication.
+#                     The SOAP service only accepts IPv4 clients, so only IPv4 entries can match, written
+#                     either as a.b.c.d or in IPv4-mapped form (::ffff:a.b.c.d).
+#                     If any entry is invalid, an error is logged and every connection is refused.
+#        Example:     "127.0.0.1, 192.168.0.0/24"
+#        Default:     "" - (No IP restriction, every client may connect)
+
+SOAP.AllowedIPs = ""
 
 #
 ###################################################################################################
@@ -1027,21 +1083,26 @@ MaxOverspeedPings = 2
 
 #
 #    DisconnectToleranceInterval
-#        Description: Allows to skip queue after being disconnected for a given number of seconds.
-#        Default:     0
+#        Description: Allows skipping a potential login queue after being disconnected for a given number of seconds.
+#                     The interval also keeps the session alive and holds the character in world for the period after
+#                     an unwanted disconnection, for seamless reconnection.
+#                     Minimum value is 20 seconds. Any lower values will fall back to the default value.
+#        Default:     60 - (1 minute)
 
-DisconnectToleranceInterval = 0
+DisconnectToleranceInterval = 60
 
 #
 #    EnableLoginAfterDC
 #        Description: After not logging out properly (clicking Logout and waiting 20 seconds),
-#                     characters stay in game world for a full minute, even if the client connection was closed.
+#                     characters stay in game world for DisconnectToleranceInterval seconds, even if the
+#                     client connection was closed.
 #                     Such behaviour prevents for example exploiting boss encounters by alt+f4
 #                     and skipping crucial boss abilities, or escaping opponents in PvP.
 #                     This setting is used to allow/disallow players to log back into characters that are left in world.
 #        Default:     1 - (by clicking "Enter World" player will log back into a character that is already in world)
-#                     0 - (by clicking "Enter World" player will get an error message when trying to log into a character
-#                         that is left in world, and has to wait a minute for the character to be removed from world)
+#                     0 - (by clicking "Enter World" player will get an error message when trying to log into a
+#                         character that is left in world, and has to wait out DisconnectToleranceInterval for the
+#                         character to be removed from world)
 
 EnableLoginAfterDC = 1
 
@@ -2030,7 +2091,8 @@ CharactersPerAccount = 50
 #
 #    CharactersPerRealm
 #        Description: Limit number of characters per account on this realm.
-#        Range:       1-10
+#        Note:        Values above 10 need a client that can list more than 10 characters.
+#        Range:       1-255
 #        Default:     10 - (Client limitation)
 
 CharactersPerRealm = 10
@@ -2038,7 +2100,7 @@ CharactersPerRealm = 10
 #
 #    HeroicCharactersPerRealm
 #        Description: Limit number of heroic class characters per account on this realm.
-#        Range:       1-10
+#        Range:       1-255
 #        Default:     1
 
 HeroicCharactersPerRealm = 1
@@ -2767,6 +2829,8 @@ Pet.RankMod.Health = 1
 #
 #    ItemDelete.Method
 #        Description: Item deletion behavior.
+#                     Items with a duration (item_template.duration > 0) are never saved: a restored
+#                     copy would come back with a fresh duration.
 #        Default:     0 - (Completely remove item from the database)
 #                     1 - (Save Item to database)
 
@@ -2774,11 +2838,24 @@ ItemDelete.Method = 0
 
 #
 #    ItemDelete.Vendor
-#        Description: Saving items into database when the player sells items to vendor
+#        Description: Saving items into database when the player sells items to vendor.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality, ItemDelete.ItemLevel and the duration
+#                     rule above also apply.
 #        Default:     0 (disabled)
 #                     1 (enabled)
 
 ItemDelete.Vendor = 0
+
+#
+#    ItemDelete.Disenchant
+#        Description: Saving items into database when the player disenchants them, along with
+#                     the materials looted from them.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality, ItemDelete.ItemLevel and the duration
+#                     rule above also apply.
+#        Default:     0 (disabled)
+#                     1 (enabled)
+
+ItemDelete.Disenchant = 0
 
 #
 #    ItemDelete.Quality
@@ -2868,6 +2945,67 @@ Rate.Drop.Item.ReferencedAmount = 1
 #        Default:     1
 
 Rate.Drop.Item.GroupAmount = 1
+
+#
+#    Rate.Mining.DropAmount
+#    Rate.Herbalism.DropAmount
+#    Rate.Skinning.DropAmount
+#    Rate.Fishing.DropAmount
+#    Rate.Milling.DropAmount
+#    Rate.Prospecting.DropAmount
+#    Rate.Disenchanting.DropAmount
+#    Rate.Pickpocketing.DropAmount
+#        Description: Multiplier for how many items a profession action yields, per source.
+#                     Scales the stack size an item drops in, the same way raising mincount
+#                     and maxcount in the matching *_loot_template would. Unlike
+#                     Rate.Drop.Item.*, which decide whether an item drops at all, these
+#                     decide how much of it you get once it has dropped.
+#                     Example: Rate.Fishing.DropAmount = 3 catches three fish per cast.
+#                     Each rate follows the skill the loot actually requires, not the table it
+#                     comes from. Mining and Herbalism apply only to nodes and corpses requiring
+#                     that skill, so an ordinary chest is unaffected even though it shares the
+#                     same loot table, and a corpse that is mined or herbed rather than skinned
+#                     follows its own rate instead of Skinning's. Corpses looted with engineering
+#                     - mechanicals, and gas clouds emptied with a mote extractor - are left
+#                     blizzlike, since engineering has no rate here.
+#                     What decides whether a row scales is the row's own quest flag, not what the
+#                     object is for. Rows flagged as quest drops - the ones that only appear for a
+#                     player on the quest - are never scaled, since an objective's count is fixed.
+#                     An unflagged row scales even when it holds a Quest-class item and even on an
+#                     object that exists only for a quest, so a high Fishing rate multiplies
+#                     Speckled Tastyfish and shortens the Stranglethorn Fishing Extravaganza, and a
+#                     high Herbalism rate makes a Sanguine Hibiscus pick yield several at once.
+#                     Fishing covers open-water casts, fishing pools, and the junk caught when a
+#                     cast outside a pool fails.
+#                     Fractional values work by chance, since an item count is a whole number:
+#                     1.25 gives the extra item one time in four, so the average over many
+#                     gathers is 1.25 times blizzlike. Whole values are exact, so 2 is always
+#                     precisely double.
+#                     Values below 1 thin stacks but never remove an item that already
+#                     passed its drop roll, so a stack of one stays at one and a value below 1
+#                     has no effect on loot that only ever drops one. How much that matters
+#                     varies by profession: fishing is almost entirely single-catch, while
+#                     milling and prospecting roll several pigments or gems and thin as you
+#                     would expect.
+#                     A loot window holds at most 18 stacks, so very large values are capped by
+#                     that limit - and a node whose scaled rows fill all 18 stops granting quest
+#                     loot from the same node, since a quest row is never scaled and so has no
+#                     slot left to occupy. Where that starts depends on how many rows the node
+#                     drops and how large they stack, so it is worth checking any quest gathering
+#                     objective at the rate you intend to run. It is usually in the tens, but on
+#                     a pickpocket target whose items do not stack it can be single digits.
+#                     Zero, negative and non-finite values are rejected and fall back to the default.
+#        Range:       a finite value > 0
+#        Default:     1 - (Disabled, blizzlike amounts)
+
+Rate.Mining.DropAmount        = 1
+Rate.Herbalism.DropAmount     = 1
+Rate.Skinning.DropAmount      = 1
+Rate.Fishing.DropAmount       = 1
+Rate.Milling.DropAmount       = 1
+Rate.Prospecting.DropAmount   = 1
+Rate.Disenchanting.DropAmount = 1
+Rate.Pickpocketing.DropAmount = 1
 
 #
 #    LootNeedBeforeGreedILvlRestriction
@@ -3005,7 +3143,7 @@ CreatureLeashRadius = 30
 #
 #    CreatureFamilyAssistanceRadius
 #        Description: Distance for creatures calling for assistance from other creatures without
-#                     moving.
+#                     moving, centre to centre.
 #        Default:     10 - (Enabled)
 #                     0  - (Disabled)
 
@@ -3062,8 +3200,9 @@ Corpse.Decay.WORLDBOSS = 3600
 
 #
 #    Rate.Corpse.Decay.Looted
-#        Description: Multiplier for Corpse.Decay.* to configure how long creature corpses stay
-#                     after they have been looted.
+#        Description: Multiplier for the time a creature corpse has left (see Corpse.Decay.*) once
+#                     it has been looted, or when it dies with nothing to loot.
+#                     From 0 to 1: 1 keeps the full time, 0 removes the corpse at once.
 #         Default:    0.5
 
 Rate.Corpse.Decay.Looted = 0.5
@@ -3310,14 +3449,6 @@ Group.RandomRollMaximum = 1000000
 
 ###################################################################################################
 # INSTANCE
-#
-#    Instance.GMSummonPlayer
-#        Description: Allow GM to summon players or only other GM accounts inside instances.
-#        Default:     0 - (Disabled, Only GM accounts can be summoned by GM)
-#                     1 - (Enabled, GM and Player accounts can be summoned by GM)
-
-Instance.GMSummonPlayer = 0
-
 #
 #    Instance.IgnoreLevel
 #        Description: Ignore level requirement when entering instances.
@@ -3913,6 +4044,23 @@ Battleground.TrackDeserters.Enable = 0
 Battleground.InvitationType = 0
 
 #
+#    Battleground.WaitForPendingInvites
+#        Description: Do not open another instance of a battleground for a level bracket while
+#                     an instance of that bracket that has not started yet (preparation phase)
+#                     still has unanswered invites. Waiting players fill the slots that declines,
+#                     expired invites and logouts reopen. A further instance opens only once every
+#                     such invite is answered (an invite lasts up to 60 seconds, and rounds chain
+#                     while declines keep reopening slots) or the battle starts, and enough
+#                     uninvited players remain. With Battleground.PrepTime below 60 the battle can
+#                     start while first invites are still unanswered, which ends the wait early.
+#                     Arenas are not affected.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled, a second instance opens as soon as enough uninvited
+#                         players are queued, even while invites are still unanswered)
+
+Battleground.WaitForPendingInvites = 1
+
+#
 #    Battleground.ReportAFK.Timer
 #        Description: After a few minutes that battle started you can report the player.
 #        Default:     4
@@ -4023,6 +4171,25 @@ Battleground.Override.LowLevels.MinPlayers.AB = 0
 Battleground.Override.LowLevels.MinPlayers.EY = 0
 Battleground.Override.LowLevels.MinPlayers.SA = 0
 Battleground.Override.LowLevels.MinPlayers.IC = 0
+
+#
+#    Battleground.Random.CheckMapMinPlayers
+#        Description: When a Random Battleground match starts with fewer players per team than the
+#                     Random Battleground MaxPlayersPerTeam, skip maps whose minimum players per team
+#                     (battleground_template.MinPlayersPerTeam, or Battleground.Override.LowLevels.MinPlayers
+#                     below max level) is higher than the team size checked.
+#                     A team size reaching the Random Battleground MaxPlayersPerTeam allows any map.
+#                     If no map fits, any map can be picked.
+#                     Values above 2 are rejected and fall back to the default.
+#        Range:       0-2
+#        Default:     0 - (Disabled)
+#                     1 - (Check the smaller team of the starting match)
+#                     2 - (Check the larger of the smaller team of the starting match and the
+#                          recent demand: the smaller of the two teams' peak player counts in the
+#                          most recently finished Random Battleground of the same level bracket,
+#                          if it finished within the last 30 minutes)
+
+Battleground.Random.CheckMapMinPlayers = 0
 
 #
 #    Battleground.Warsong.Flags
@@ -4409,10 +4576,12 @@ Chat.MuteTimeFirstLogin = 120
 #
 #    Channel.RestrictedLfg
 #        Description: Restrict LookupForGroup channel to characters registered in the LFG tool.
-#        Default:     1 - (Enabled, Allow join to channel only if registered in LFG)
-#                     0 - (Disabled, Allow join to channel in any time)
+#        Default:     0 - (Disabled, Allow join to channel in any time)
+#                     1 - (Enabled, Allow join to channel only if registered in LFG)
+#        Note:        The client expect the LFG channel to be always available in capital cities.
+#                     If this option is enabled, players will receive a Lua error when visiting a capital city.
 
-Channel.RestrictedLfg = 1
+Channel.RestrictedLfg = 0
 
 #
 #    Channel.SilentlyGMJoin
@@ -4699,6 +4868,20 @@ Rate.Auction.Cut     = 1
 
 ###################################################################################################
 # PLAYER DUMP
+#
+#    PlayerDump.Dir
+#        Description: Directory in which player dump files are written by .pdump write
+#                     and read by .pdump load.
+#                     Relative paths are resolved from the worldserver working directory.
+#                     A trailing directory separator is optional. The directory is created
+#                     on write if it does not exist.
+#        Examples:    "pdumps"                 - (relative to worldserver working directory)
+#                     "/srv/acore/pdumps/"     - (unix absolute path)
+#                     "C:\AzerothCore\pdumps\" - (windows absolute path)
+#        Default:     "" - (Worldserver working directory)
+
+PlayerDump.Dir = ""
+
 #
 #    PlayerDump.DisallowPaths
 #        Description: Disallow using paths in PlayerDump output files

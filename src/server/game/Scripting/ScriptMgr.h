@@ -329,6 +329,7 @@ public: /* PlayerScript */
     void OnPlayerDuelStart(Player* player1, Player* player2);
     void OnPlayerDuelEnd(Player* winner, Player* loser, DuelCompleteType type);
     void OnPlayerBeforeSendChatMessage(Player* player, uint32& type, uint32& lang, std::string& msg);
+    bool OnPlayerCanSpeakUnlearnedLanguage(Player* player, uint32 type, uint32 lang);
     void OnPlayerEmote(Player* player, uint32 emote);
     void OnPlayerTextEmote(Player* player, uint32 textEmote, uint32 emoteNum, ObjectGuid guid);
     void OnPlayerSpellCast(Player* player, Spell* spell, bool skipCheck);
@@ -485,6 +486,7 @@ public: /* PlayerScript */
     void OnPlayerBeforeReceiveSpellListFromTrainer(Player* player, Creature* trainer, WorldPackets::NPC::TrainerList& trainerList);
     void OnPlayerGetTrainerSpellState(Player const* player, uint32 trainerId, uint32 spellId, Trainer::SpellState& state);
     void OnPlayerAfterTrainSpell(Player* player, Creature* trainer, uint32 spellId);
+    void OnPlayerGetQuestMinLevel(Player const* player, Quest const* quest, uint32& minLevel);
 
     // Anti cheat
     void AnticheatSetCanFlybyServer(Player* player, bool apply);
@@ -549,6 +551,7 @@ public: /* GlobalScript */
     void OnLoadSpellCustomAttr(SpellInfo* spell);
     bool OnAllowedForPlayerLootCheck(Player const* player, ObjectGuid source);
     bool OnAllowedToLootContainerCheck(Player const* player, ObjectGuid source);
+    bool CanLootOtherFactionItem(Player const* player, ItemTemplate const* proto, ObjectGuid source);
     void OnInstanceIdRemoved(uint32 instanceId);
     void OnBeforeSetBossState(uint32 id, EncounterState newState, EncounterState oldState, Map* instance);
     void AfterInstanceGameObjectCreate(Map* instance, GameObject* go);
@@ -894,6 +897,20 @@ public:
                 sScriptMgr->IncreaseScriptCount();
             }
         }
+    }
+
+    // Deletes every script. Hooks still fire after this (the static destructors of
+    // GroupMgr and AuctionHouseMgr run after ScriptMgr::Unload()), so each hook list
+    // is emptied but kept: CALL_ENABLED_HOOKS indexes EnabledHooks by hook type.
+    static void Unload()
+    {
+        for (auto const& [scriptID, script] : ScriptPointerList)
+            delete script;
+
+        ScriptPointerList.clear();
+
+        for (auto& hookScripts : EnabledHooks)
+            hookScripts.clear();
     }
 
     // Gets a script by its ID (assigned by ObjectMgr).

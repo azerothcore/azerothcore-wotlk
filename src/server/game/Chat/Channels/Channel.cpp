@@ -73,15 +73,17 @@ Channel::Channel(std::string const& name, uint32 channelId, uint32 channelDBId, 
         if (_channelRights.flags & CHANNEL_RIGHT_DONT_PRESERVE)
             return;
 
-        _IsSaved = true;
-
         // Xinef: loading
         if (channelDBId > 0)
+        {
+            _IsSaved = true;
             return;
+        }
 
         // If storing custom channels in the db is enabled either load or save the channel
         if (sWorld->getBoolConfig(CONFIG_PRESERVE_CUSTOM_CHANNELS))
         {
+            _IsSaved = true;
             _channelDBId = ++ChannelMgr::_channelIdMax;
 
             CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHANNEL);
@@ -102,7 +104,7 @@ bool Channel::IsBanned(ObjectGuid guid) const
 
 void Channel::UpdateChannelInDB() const
 {
-    if (_IsSaved)
+    if (_IsSaved && _channelDBId)
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHANNEL);
         stmt->SetData(0, _announce);
@@ -116,6 +118,9 @@ void Channel::UpdateChannelInDB() const
 
 void Channel::UpdateChannelUseageInDB() const
 {
+    if (!_channelDBId)
+        return;
+
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHANNEL_USAGE);
     stmt->SetData(0, _channelDBId);
     CharacterDatabase.Execute(stmt);
@@ -123,6 +128,9 @@ void Channel::UpdateChannelUseageInDB() const
 
 void Channel::AddChannelBanToDB(ObjectGuid guid, uint32 time) const
 {
+    if (!_channelDBId)
+        return;
+
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHANNEL_BAN);
     stmt->SetData(0, _channelDBId);
     stmt->SetData(1, guid.GetCounter());
@@ -132,6 +140,9 @@ void Channel::AddChannelBanToDB(ObjectGuid guid, uint32 time) const
 
 void Channel::RemoveChannelBanFromDB(ObjectGuid guid) const
 {
+    if (!_channelDBId)
+        return;
+
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHANNEL_BAN);
     stmt->SetData(0, _channelDBId);
     stmt->SetData(1, guid.GetCounter());

@@ -34,6 +34,8 @@
 #include "QueryHolder.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include <atomic>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <utility>
@@ -48,6 +50,7 @@ class Pet;
 class Player;
 class Quest;
 class SpellCastTargets;
+class SpellInfo;
 class Unit;
 class Warden;
 class WorldPacket;
@@ -153,6 +156,7 @@ namespace WorldPackets
         class MinimapPingClient;
         class RandomRollClient;
         class Complain;
+        class WorldTeleport;
     }
 
     namespace Pet
@@ -383,7 +387,7 @@ protected:
     uint8 OutfitId = 0;
 
     /// Server side data
-    uint8 CharCount = 0;
+    uint32 CharCount = 0;
 };
 
 struct CharacterRenameInfo
@@ -453,12 +457,14 @@ public:
     bool PlayerLogoutWithSave() const { return m_playerLogout && m_playerSave; }
 
     void ReadAddonsInfo(ByteBuffer& data);
+    void ApplyAddonsInfo(std::list<AddonInfo>&& addons);
     void SendAddonsInfo();
 
     void ReadMovementInfo(WorldPacket& data, MovementInfo* mi);
     void WriteMovementInfo(WorldPacket* data, MovementInfo* mi);
     void SynchronizeMovement(MovementInfo& movementInfo);
     void HandleMoverRelocation(MovementInfo& movementInfo, Unit* mover);
+    bool VerifyMovementPosition(MovementInfo const& movementInfo, Player* plrMover) const;
     bool VerifyMovementInfo(MovementInfo const& movementInfo, Player* plrMover, Unit* mover, Opcodes opcode) const;
     bool ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData);
 
@@ -559,6 +565,10 @@ public:
     bool DisallowHyperlinksAndMaybeKick(std::string_view str);
 
     void QueuePacket(WorldPacket* new_packet);
+    [[nodiscard]] std::size_t GetRecvQueueCount() const { return _recvQueueCount.load(std::memory_order_relaxed); }
+    [[nodiscard]] std::size_t GetRecvQueueBytes() const { return _recvQueueBytes.load(std::memory_order_relaxed); }
+    [[nodiscard]] bool IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBytes,
+                                           std::size_t incomingBytes) const;
     bool Update(uint32 diff, PacketFilter& updater);
 
     /// Handle the authentication waiting queue (to be completed)
@@ -586,7 +596,8 @@ public:
     void SendPetitionQueryOpcode(ObjectGuid petitionguid);
 
     // Spell
-    void HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets);
+    void HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlags, SpellCastTargets& targets, SpellInfo const* spellInfo = nullptr);
+    void HandleEmbeddedMovement(WorldPacket& recvPacket);
 
     // Pet
     void SendPetNameQuery(ObjectGuid guid, uint32 petnumber);
@@ -615,7 +626,7 @@ public:
     }
     //auction
     void SendAuctionHello(ObjectGuid guid, Creature* unit);
-    void SendAuctionCommandResult(uint32 auctionId, uint32 Action, uint32 ErrorCode, uint32 bidError = 0);
+    void SendAuctionCommandResult(AuctionEntry const* auction, uint32 action, uint32 errorCode, uint32 bagResult = 0);
     void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff, uint32 item_template);
     void SendAuctionOwnerNotification(AuctionEntry* auction);
 
@@ -645,6 +656,7 @@ public:
     // Locales
     LocaleConstant GetSessionDbcLocale() const { return m_sessionDbcLocale; }
     LocaleConstant GetSessionDbLocaleIndex() const { return m_sessionDbLocaleIndex; }
+    void SetSessionDbLocaleIndex(LocaleConstant locale);
     std::string GetAcoreString(uint32 entry) const;
     std::string const* GetModuleString(std::string module, uint32 id) const;
 
@@ -1063,7 +1075,7 @@ public:                                                 // opcodes handlers
     void HandleReportPvPAFK(WorldPacket& recvData);
 
     void HandleWardenDataOpcode(WorldPacket& recvData);
-    void HandleWorldTeleportOpcode(WorldPacket& recvData);
+    void HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport& packet);
     void HandleMinimapPingOpcode(WorldPackets::Misc::MinimapPingClient& packet);
     void HandleRandomRollOpcode(WorldPackets::Misc::RandomRollClient& packet);
     void HandleFarSightOpcode(WorldPacket& recvData);
@@ -1106,7 +1118,7 @@ public:                                                 // opcodes handlers
     void SendLfgUpdatePlayer(lfg::LfgUpdateData const& updateData);
     void SendLfgUpdateParty(lfg::LfgUpdateData const& updateData);
     void SendLfgRoleChosen(ObjectGuid guid, uint8 roles);
-    void SendLfgRoleCheckUpdate(lfg::LfgRoleCheck const& pRoleCheck);
+    void SendLfgRoleCheckUpdate(lfg::LfgRoleCheck const& pRoleCheck, bool beginning);
     void SendLfgLfrList(bool update);
     void SendLfgJoinResult(lfg::LfgJoinResultData const& joinData);
     void SendLfgQueueStatus(lfg::LfgQueueStatusData const& queueData);
@@ -1273,8 +1285,6 @@ private:
 
     bool CanUseBank(ObjectGuid bankerGUID = ObjectGuid::Empty) const;
 
-    bool recoveryItem(Item* pItem);
-
     // logging helper
     void LogUnexpectedOpcode(WorldPacket* packet, char const* status, char const* reason);
     void LogUnprocessedTail(WorldPacket* packet);
@@ -1327,6 +1337,8 @@ private:
     uint32 recruiterId;
     bool isRecruiter;
     LockedQueue<WorldPacket*> _recvQueue;
+    std::atomic<std::size_t> _recvQueueCount{0};
+    std::atomic<std::size_t> _recvQueueBytes{0};
     uint32 m_currentVendorEntry;
     ObjectGuid m_currentBankerGUID;
     uint32 _offlineTime;

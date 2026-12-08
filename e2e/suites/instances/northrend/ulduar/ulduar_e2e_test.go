@@ -900,8 +900,8 @@ func TestAC_27539_AlgalonBigBangStasis(t *testing.T) {
 
 		goPlanetarium10 = uint32(194628)
 		goPlanetarium25 = uint32(194752)
-		itemKey10       = uint32(45797)
-		itemKey25       = uint32(45798)
+		itemKey25       = uint32(45798) // opens both 10-man (lock 579) and 25-man (lock 1831) via spell 3366
+		spellOpening    = uint32(3366)
 
 		spellPhasePunch = uint32(64412)
 		// The 5th Phase Punch stack: SPELL_AURA_PHASE, misc 16, the same phase a black hole
@@ -949,6 +949,9 @@ func TestAC_27539_AlgalonBigBangStasis(t *testing.T) {
 	})
 	tank := e2eharness.ByRole(t, bots, "tank")
 	spare := e2eharness.ByRole(t, bots, "spare")
+	keyBag, keySlot := tank.AddItemWait(t, itemKey25, 1)
+	tank.Relog(t)
+	keyGUID := findItemGUID(t, tank, itemKey25)
 
 	// Stay GM through the raid enter (.go xyz onto 603 is ignored after .gm off).
 	for _, b := range bots {
@@ -958,11 +961,6 @@ func TestAC_27539_AlgalonBigBangStasis(t *testing.T) {
 		}
 	}
 
-	// The console is a locked goober with one key entry per raid size, and which one spawned
-	// depends on the difficulty this instance came up at. Carry both.
-	tank.AddItem(t, itemKey10, 1)
-	tank.AddItem(t, itemKey25, 1)
-
 	console := e2eharness.TryNearbyGameObjectByEntry(t, tank.World, goPlanetarium10, 15*time.Second)
 	if console == 0 {
 		console = e2eharness.TryNearbyGameObjectByEntry(t, tank.World, goPlanetarium25, 15*time.Second)
@@ -970,7 +968,7 @@ func TestAC_27539_AlgalonBigBangStasis(t *testing.T) {
 	if console == 0 {
 		e2eharness.Preconditionf(t, "no Celestial Planetarium Access console (%d/%d) at the pad", goPlanetarium10, goPlanetarium25)
 	}
-	tank.GameObjectUse(t, console)
+	useKeyOnGameObject(t, tank, keyBag, keySlot, keyGUID, spellOpening, console)
 
 	// Brann walks the intro from the console end of the room; wait it out on the platform
 	// Algalon lands on. Instance grids are always loaded, so the roleplay runs regardless.
@@ -1134,8 +1132,8 @@ func TestUlduar_FreyaWardLasherOutlivesSummonDuration(t *testing.T) {
 
 		addSearchRange = float32(100)
 
-		// npc_freya_ward resets its cast timer to 25s and casts at 29s, so the first lasher lands
-		// ~4s after the ward spawns. One extra 29s cycle covers a ward that missed that window.
+		// npc_freya_ward casts its first wave 1.6s after it spawns, so the first Writhing Lasher
+		// lands ~5.3s in once the missile flight is added, five per beam per wave.
 		firstLasherWindow = 40 * time.Second
 
 		// 62947 carries SpellDuration 1 (10s). A lasher still in the cache this long after it
@@ -1170,8 +1168,8 @@ func TestUlduar_FreyaWardLasherOutlivesSummonDuration(t *testing.T) {
 	appeared := time.Now()
 	t.Logf("Writhing Lasher 0x%X summoned by ward 0x%X", lasher, ward)
 
-	// Pin the GUID: the ward keeps summoning every 29s, so "some lasher is in the cache" would
-	// still be true on an unfixed core and would hide the despawn.
+	// Pin the GUID: the ward keeps summoning five fresh lashers every 32.4s, so "some lasher is
+	// in the cache" would still be true on an unfixed core and would hide the despawn.
 	deadline := appeared.Add(outliveWindow)
 	for time.Now().Before(deadline) {
 		if bot.World.GetObject(lasher) == nil {
@@ -1189,7 +1187,7 @@ func TestUlduar_FreyaWardLasherOutlivesSummonDuration(t *testing.T) {
 
 	// A MANUAL_DESPAWN summon has nothing of its own to remove it, and deleting the ward does not
 	// take its adds with it, so they have to be killed here. The ward dies first: while it lives it
-	// summons another pair every 29s, and a sweep taken before that would race the next cycle.
+	// summons another wave every 32.4s, and a sweep taken before that would race the next cycle.
 	bot.DamageKill(t, []uint64{ward}, 10_000_000, 30*time.Second)
 	var adds []uint64
 	for _, add := range bot.UnitsByEntry(addSearchRange, npcWrithingLasher, npcWardOfLife) {

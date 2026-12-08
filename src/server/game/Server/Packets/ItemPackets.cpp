@@ -57,15 +57,29 @@ void WorldPackets::Item::DestroyItem::Read()
     _worldPacket >> Bag;
     _worldPacket >> Slot;
     _worldPacket >> Count;
-    _worldPacket >> Data1;
-    _worldPacket >> Data2;
-    _worldPacket >> Data3;
 }
 
 void WorldPackets::Item::ReadItem::Read()
 {
     _worldPacket >> Bag;
     _worldPacket >> Slot;
+}
+
+WorldPacket const* WorldPackets::Item::ReadItemResultOK::Write()
+{
+    _worldPacket << Item;
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::Item::ReadItemResultFailed::Write()
+{
+    _worldPacket << Item;
+    _worldPacket << Subcode;
+    if (Subcode == 1)
+        _worldPacket << Delay;
+
+    return &_worldPacket;
 }
 
 void WorldPackets::Item::SellItem::Read()

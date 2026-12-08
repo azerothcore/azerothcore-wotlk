@@ -23,7 +23,7 @@
 #include <chrono>
 #include <memory>
 
-void ACSoapThread(std::string const& host, uint16 port)
+void ACSoapThread(std::string const& host, uint16 port, Acore::Net::IpAllowList const& allowList)
 {
     struct soap soap;
     soap_init(&soap);
@@ -53,7 +53,15 @@ void ACSoapThread(std::string const& host, uint16 port)
         if (!soap_valid_socket(soap_accept(&soap)))
             continue;   // ran into an accept timeout
 
-        LOG_DEBUG("network.soap", "ACSoap: accepted connection from IP={}.{}.{}.{}", (int)(soap.ip >> 24) & 0xFF, (int)(soap.ip >> 16) & 0xFF, (int)(soap.ip >> 8) & 0xFF, (int)soap.ip & 0xFF);
+        boost::asio::ip::address_v4 const remoteAddress(soap.ip);
+        if (!allowList.IsAllowed(remoteAddress))
+        {
+            LOG_INFO("network.soap", "ACSoap: refused connection from IP={}: not in SOAP.AllowedIPs", remoteAddress.to_string());
+            soap_closesock(&soap);
+            continue;
+        }
+
+        LOG_DEBUG("network.soap", "ACSoap: accepted connection from IP={}", remoteAddress.to_string());
         struct soap* thread_soap = soap_copy(&soap);// make a safe copy
 
         process_message(thread_soap);

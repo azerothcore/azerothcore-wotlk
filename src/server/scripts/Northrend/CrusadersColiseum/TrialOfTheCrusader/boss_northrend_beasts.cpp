@@ -67,11 +67,6 @@ enum GormokData
     DATA_SNOBOLD_CARRIER,
 };
 
-enum GormokNPCs
-{
-    NPC_SNOBOLD_VASSAL                  = 34800,
-};
-
 enum Yells
 {
     // Gormok
@@ -86,6 +81,9 @@ enum Yells
     EMOTE_TRAMPLE_CRASH     = 1,
     EMOTE_TRAMPLE_FAIL      = 2,
 };
+
+// X and Z are the midpoints of the sniffed seat offset ranges (X -1.22 to -1.31, Z 2.82 to 3.32)
+Position const SnoboldSeatOffset = { -1.265f, 0.0f, 3.07f };
 
 class npc_snobold_vassal : public CreatureScript
 {
@@ -117,17 +115,6 @@ public:
             events.ScheduleEvent(EVENT_SPELL_FIRE_BOMB, 10s, 30s);
         }
 
-        void JustEngagedWith(Unit*  /*who*/) override
-        {
-            if (Dismounted)
-                return;
-
-            events.Reset();
-            events.ScheduleEvent(EVENT_SPELL_SNOBOLLED, 1500ms);
-            events.ScheduleEvent(EVENT_SPELL_BATTER, 5s);
-            events.ScheduleEvent(EVENT_SPELL_HEAD_CRACK, 25s);
-        }
-
         void AttackStart(Unit* who) override
         {
             if (!Dismounted && who->GetGUID() != TargetGUID)
@@ -145,6 +132,12 @@ public:
             TargetGUID = guid;
             if (Player* carrier = ObjectAccessor::GetPlayer(*me, guid))
                 AttackStart(carrier);
+
+            // Started on every latch: a Snobold that reboarded Gormok is still engaged, so JustEngagedWith won't fire again
+            events.Reset();
+            events.ScheduleEvent(EVENT_SPELL_SNOBOLLED, 1100ms);
+            events.ScheduleEvent(EVENT_SPELL_HEAD_CRACK, 2700ms);
+            events.ScheduleEvent(EVENT_SPELL_BATTER, 1100ms);
         }
 
         void EnterEvadeMode(EvadeReason why) override
@@ -175,7 +168,7 @@ public:
 
         Creature* GetGormok() const
         {
-            return pInstance ? ObjectAccessor::GetCreature(*me, pInstance->GetGuidData(TYPE_GORMOK)) : nullptr;
+            return pInstance ? ObjectAccessor::GetCreature(*me, pInstance->GetGuidData(DATA_GORMOK)) : nullptr;
         }
 
         // Prefers players away from Gormok's melee, falling back to anyone when they are all on him
@@ -293,9 +286,14 @@ public:
 
                     break;
                 case EVENT_SPELL_BATTER:
-                    if (t->IsPlayer())
+                    // Batter is an interrupt, only used once the carrier starts a cast
+                    if (t->IsPlayer() && t->IsNonMeleeSpellCast(false, false, true))
+                    {
                         me->CastSpell(t, SPELL_BATTER);
-                    events.Repeat(6s, 8s);
+                        events.Repeat(8s);
+                    }
+                    else
+                        events.Repeat(250ms);
                     break;
                 case EVENT_SPELL_FIRE_BOMB:
                     if (Dismounted || !t->IsPlayer())
@@ -313,11 +311,42 @@ public:
             DoMeleeAttackIfReady();
         }
 
+        // ExitVehicle() would move the corpse to the carrier's position, so exit at the seat's position and fall there
+        void FallOffCarrier(Unit* carrier)
+        {
+            Position seatPos = carrier->GetPosition();
+            seatPos.RelocateOffset(SnoboldSeatOffset);
+
+            // With a wall or the floor in the way, fall from above the carrier instead
+            bool isInLoS = me->GetMap()->isInLineOfSight(carrier->GetPositionX(), carrier->GetPositionY(),
+                carrier->GetPositionZ() + carrier->GetCollisionHeight(), seatPos.GetPositionX(), seatPos.GetPositionY(),
+                seatPos.GetPositionZ(), me->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+            float floorZ = me->GetMapHeight(seatPos.GetPositionX(), seatPos.GetPositionY(), seatPos.GetPositionZ());
+            if (!isInLoS || seatPos.GetPositionZ() < floorZ)
+                seatPos.Relocate(carrier->GetPositionX(), carrier->GetPositionY());
+
+            // Already at the exit point, so the exit spline has no distance to travel
+            me->UpdatePosition(seatPos, true);
+            me->_ExitVehicle(&seatPos);
+            // Only after the exit above: removing the ride aura first would exit at the carrier's position
+            carrier->RemoveAurasByType(SPELL_AURA_CONTROL_VEHICLE, me->GetGUID());
+            // The unfinished exit spline would turn the corpse to face 0 when the fall starts
+            me->DisableSpline();
+            me->GetMotionMaster()->MoveFall();
+        }
+
         void JustDied(Unit* /*pKiller*/) override
         {
             if (Unit* t = ObjectAccessor::GetUnit(*me, TargetGUID))
                 if (t->IsAlive())
                     t->RemoveAurasDueToSpell(SPELL_SNOBOLLED);
+
+            // Dead passengers aren't unseated, so the corpse would ride the carrier and keep its seat taken
+            Unit* carrier = me->GetVehicleBase();
+            if (carrier && carrier->IsPlayer())
+                FallOffCarrier(carrier);
+            else
+                me->ExitVehicle();
         }
 
         void DoAction(int32 param) override
@@ -380,15 +409,9 @@ public:
         {
             me->setActive(true);
             events.Reset();
-            events.RescheduleEvent(EVENT_SPELL_IMPALE, 9s, 10s);
-            events.RescheduleEvent(EVENT_SPELL_STAGGERING_STOMP, 15s);
-            events.RescheduleEvent(EVENT_PICK_SNOBOLD_TARGET, 16s, 24s);
-
-            // refresh snobold position
-            if (Vehicle* vk = me->GetVehicleKit())
-                for( uint8 i = 0; i < 4; ++i )
-                    if (Unit* snobold = vk->GetPassenger(i))
-                        snobold->SendMovementFlagUpdate();
+            events.RescheduleEvent(EVENT_SPELL_IMPALE, 11s);
+            events.RescheduleEvent(EVENT_SPELL_STAGGERING_STOMP, 16s);
+            events.RescheduleEvent(EVENT_PICK_SNOBOLD_TARGET, 21s);
         }
 
         void JustReachedHome() override
@@ -417,14 +440,14 @@ public:
                     {
                         if (Unit* victim = me->GetVictim())
                             me->CastSpell(victim, SPELL_IMPALE, false);
-                        events.Repeat(9s, 10s);
+                        events.Repeat(11s);
                     }
                     else
                         events.Repeat(2500ms);
                     break;
                 case EVENT_SPELL_STAGGERING_STOMP:
                     me->CastSpell((Unit*)nullptr, SPELL_STAGGERING_STOMP, false);
-                    events.Repeat(20s, 25s);
+                    events.Repeat(21s);
                     break;
                 case EVENT_PICK_SNOBOLD_TARGET:
                     if (Vehicle* vk = me->GetVehicleKit())
@@ -453,7 +476,7 @@ public:
 
                                 break;
                             }
-                    events.Repeat(16s, 24s);
+                    events.Repeat(21s);
                     break;
             }
 
@@ -525,8 +548,10 @@ public:
         {
             switch (param)
             {
-                case -1:
+                case ACTION_DESPAWN_SUMMONS:
                     summons.DespawnAll();
+                    break;
+                default:
                     break;
             }
         }
@@ -589,7 +614,6 @@ enum JormungarSpells
     SPELL_BURNING_BITE                  = 66879,
 
     SUMMON_SLIME_POOL                   = 66883,
-    SPELL_SLIME_POOL_EFFECT             = 66882,
     SPELL_SWEEP_0                       = 66794,
     SPELL_SWEEP_1                       = 67646,
 
@@ -613,7 +637,6 @@ enum Model
 
 enum JormungarNPCs
 {
-    NPC_SLIME_POOL                      = 35176,
     NPC_MOBILE_BURROW_TARGET            = 35226,
 };
 
@@ -636,6 +659,12 @@ enum JormungarEvents
     EVENT_SPELL_BITE,
     EVENT_SPELL_SPEW,
     EVENT_SPELL_SLIME_POOL,
+};
+
+enum JormungarActions
+{
+    ACTION_PARTNER_SUBMERGED = 1,
+    ACTION_PARTNER_DIED,
 };
 
 struct boss_jormungarAI : public ScriptedAI
@@ -664,19 +693,17 @@ struct boss_jormungarAI : public ScriptedAI
     {
         switch (param)
         {
-            case -1:
+            case ACTION_PARTNER_SUBMERGED:
                 if (!Submerged)
                     events.RescheduleEvent(EVENT_SUBMERGE, 1500ms);
                 break;
-            case -2:
-                if (Submerged)
-                    bIsStationary = true; // it will come out mobile soon
-                else if (me->GetDisplayId() == _MODEL_STATIONARY )
-                    events.RescheduleEvent(EVENT_SUBMERGE, 2400ms);
-                else
-                    events.CancelEvent(EVENT_SUBMERGE);
-                me->CastSpell(me, SPELL_ENRAGE, true);
-                Talk(EMOTE_ENRAGE);
+            case ACTION_PARTNER_DIED:
+                // Scheduler, not events: submerging and emerging reset the EventMap
+                scheduler.Schedule(2200ms, [this](TaskContext /*context*/)
+                {
+                    DoCastSelf(SPELL_ENRAGE, true);
+                    Talk(EMOTE_ENRAGE);
+                });
                 break;
         }
     }
@@ -687,18 +714,20 @@ struct boss_jormungarAI : public ScriptedAI
         if (me->GetDisplayId() == _MODEL_STATIONARY )
         {
             me->SetAttackTime(BASE_ATTACK, 1500);
-            events.RescheduleEvent(EVENT_SPELL_SPRAY, (me->GetEntry() == NPC_ACIDMAW ? 20s : 15s));
-            events.RescheduleEvent(EVENT_SPELL_SWEEP, 15s, 30s);
+            if (me->GetEntry() == NPC_ACIDMAW)
+                events.RescheduleEvent(EVENT_SPELL_SPRAY, 8s, 10s);
+            else
+                events.RescheduleEvent(EVENT_SPELL_SPRAY, 19s, 21s);
+            events.RescheduleEvent(EVENT_SPELL_SWEEP, 16s, 18s);
         }
         else
         {
             me->SetAttackTime(BASE_ATTACK, 2000);
-            events.RescheduleEvent(EVENT_SPELL_BITE, (me->GetEntry() == NPC_ACIDMAW ? 20s : 15s));
-            events.RescheduleEvent(EVENT_SPELL_SPEW, 15s, 30s);
-            events.RescheduleEvent(EVENT_SPELL_SLIME_POOL, 15s);
+            events.RescheduleEvent(EVENT_SPELL_BITE, 6s);
+            events.RescheduleEvent(EVENT_SPELL_SPEW, 11s);
+            events.RescheduleEvent(EVENT_SPELL_SLIME_POOL, 15s, 16s);
         }
-        if (!me->HasAura(SPELL_ENRAGE))
-            events.RescheduleEvent(EVENT_SUBMERGE, 45s, 50s);
+        events.RescheduleEvent(EVENT_SUBMERGE, 45s, 50s);
     }
 
     void IsSummonedBy(WorldObject* /*summoner*/) override
@@ -745,6 +774,7 @@ struct boss_jormungarAI : public ScriptedAI
         if (!UpdateVictim())
             return;
 
+        scheduler.Update(diff);
         events.Update(diff);
 
         if (me->HasUnitState(UNIT_STATE_CASTING))
@@ -773,7 +803,7 @@ struct boss_jormungarAI : public ScriptedAI
                     // second one submerge 1.5sec after the first one, used also for synchronizing
                     if (pInstance)
                         if (Creature* c = ObjectAccessor::GetCreature(*me, pInstance->GetGuidData(_TYPE_OTHER)))
-                            c->AI()->DoAction(-1);
+                            c->AI()->DoAction(ACTION_PARTNER_SUBMERGED);
 
                     events.Reset();
                     events.RescheduleEvent(EVENT_SUBMERGED, bIsStationary ? 2s : 750ms);
@@ -817,25 +847,27 @@ struct boss_jormungarAI : public ScriptedAI
             case EVENT_SPELL_SPRAY:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true, false))
                     me->CastSpell(target, _SPELL_SPRAY, false);
-                events.Repeat(20s);
+                if (me->GetEntry() == NPC_ACIDMAW)
+                    events.Repeat(17s, 18s);
+                else
+                    events.Repeat(22s, 23s);
                 break;
             case EVENT_SPELL_SWEEP:
                 me->CastSpell((Unit*)nullptr, SPELL_SWEEP_0, false);
-                events.Repeat(15s, 30s);
+                events.Repeat(17s, 18s);
                 break;
             case EVENT_SPELL_BITE:
                 if (Unit* victim = me->GetVictim())
                     me->CastSpell(victim, _SPELL_BITE, false);
-                events.Repeat(20s);
+                events.Repeat(16s);
                 break;
             case EVENT_SPELL_SPEW:
                 me->CastSpell(me->GetVictim(), _SPELL_SPEW, false);
-                events.Repeat(15s, 30s);
+                events.Repeat(22s);
                 break;
             case EVENT_SPELL_SLIME_POOL:
-                if (Creature* c = me->SummonCreature(NPC_SLIME_POOL, *me, TEMPSUMMON_TIMED_DESPAWN, 30000))
-                    c->CastSpell(c, SPELL_SLIME_POOL_EFFECT, true);
-                events.Repeat(30s);
+                DoCastSelf(SUMMON_SLIME_POOL);
+                events.Repeat(13s);
                 break;
         }
 
@@ -854,7 +886,7 @@ struct boss_jormungarAI : public ScriptedAI
         {
             if (Creature* c = pInstance->instance->GetCreature(pInstance->GetGuidData(_TYPE_OTHER)))
                 if (c->IsAlive())
-                    c->AI()->DoAction(-2);
+                    c->AI()->DoAction(ACTION_PARTNER_DIED);
             pInstance->SetData(TYPE_JORMUNGAR, DONE);
         }
     }
@@ -862,6 +894,7 @@ struct boss_jormungarAI : public ScriptedAI
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
         events.Reset();
+        scheduler.CancelAll();
         me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
         if (pInstance)
             pInstance->SetData(TYPE_FAILED, 1);
@@ -883,7 +916,7 @@ public:
             _SPELL_SPRAY = SPELL_PARALYTIC_SPRAY;
             _MODEL_STATIONARY = MODEL_ACIDMAW_STATIONARY;
             _MODEL_MOBILE = MODEL_ACIDMAW_MOBILE;
-            _TYPE_OTHER = TYPE_DREADSCALE;
+            _TYPE_OTHER = DATA_DREADSCALE;
             me->SetCombatMovement(false);
         }
     };
@@ -909,7 +942,7 @@ public:
             _SPELL_SPRAY = SPELL_BURNING_SPRAY;
             _MODEL_STATIONARY = MODEL_DREADSCALE_STATIONARY;
             _MODEL_MOBILE = MODEL_DREADSCALE_MOBILE;
-            _TYPE_OTHER = TYPE_ACIDMAW;
+            _TYPE_OTHER = DATA_ACIDMAW;
         }
     };
 
@@ -981,7 +1014,7 @@ enum IcehowlSpells
 {
     SPELL_FEROCIOUS_BUTT                = 66770,
     SPELL_WHIRL                         = 67345,
-    SPELL_ARCTIC_BREATH                 = 66689,
+    SPELL_ARCTIC_BREATH                 = 66688,
 
     SPELL_MASSIVE_CRASH                 = 66683,
     SPELL_ROAR                          = 66736,
@@ -1035,8 +1068,6 @@ public:
             pInstance = pCreature->GetInstanceScript();
             me->AddUnitMovementFlag(MOVEMENTFLAG_WALKING);
             me->SetReactState(REACT_PASSIVE);
-            if (IsHeroic())
-                me->ApplySpellImmune(0, IMMUNITY_EFFECT, SPELL_EFFECT_DISPEL, true);
             me->ApplySpellImmune(0, IMMUNITY_STATE, SPELL_AURA_MOD_DECREASE_SPEED, true);
             me->ApplySpellImmune(0, IMMUNITY_STATE, SPELL_AURA_MOD_SPEED_NOT_STACK, true);
             me->ApplySpellImmune(0, IMMUNITY_STATE, SPELL_AURA_MOD_SPEED_ALWAYS, true);
@@ -1060,9 +1091,9 @@ public:
         {
             me->setActive(true);
             events.Reset();
-            events.ScheduleEvent(EVENT_SPELL_FEROCIOUS_BUTT, 15s, 30s);
-            events.RescheduleEvent(EVENT_SPELL_WHIRL, 10s, 12s);
-            events.RescheduleEvent(EVENT_SPELL_ARCTIC_BREATH, 14s);
+            events.ScheduleEvent(EVENT_SPELL_FEROCIOUS_BUTT, 8500ms, 9s);
+            events.RescheduleEvent(EVENT_SPELL_WHIRL, 16s);
+            events.RescheduleEvent(EVENT_SPELL_ARCTIC_BREATH, 17s, 20s);
             events.RescheduleEvent(EVENT_JUMP_MIDDLE, 35s);
         }
 
@@ -1092,10 +1123,6 @@ public:
             else if (id == EVENT_CHARGE)
             {
                 events.Reset();
-                events.RescheduleEvent(EVENT_SPELL_FEROCIOUS_BUTT, 5s, 15s);
-                events.RescheduleEvent(EVENT_SPELL_WHIRL, 2s, 5s);
-                events.RescheduleEvent(EVENT_SPELL_ARCTIC_BREATH, 5s, 8s);
-                events.RescheduleEvent(EVENT_JUMP_MIDDLE, 30s, 50s);
 
                 float angle = me->GetAngle(&Locs[LOC_CENTER]);
                 angle = angle >= M_PI ? angle - M_PI : angle + M_PI;
@@ -1108,10 +1135,18 @@ public:
                     me->CastSpell(me, SPELL_STAGGERED_DAZE, true);
                     me->CastSpell((Unit*)nullptr, SPELL_TRAMPLE, true);
                     Talk(EMOTE_TRAMPLE_CRASH);
-                    events.DelayEvents(15s);
+                    // Abilities resume as the 15s Staggered Daze fades
+                    events.RescheduleEvent(EVENT_SPELL_FEROCIOUS_BUTT, 21s, 23s);
+                    events.RescheduleEvent(EVENT_SPELL_WHIRL, 15s, 16s);
+                    events.RescheduleEvent(EVENT_SPELL_ARCTIC_BREATH, 15s, 16s);
+                    events.RescheduleEvent(EVENT_JUMP_MIDDLE, 44s, 47s);
                 }
                 else
                 {
+                    events.RescheduleEvent(EVENT_SPELL_FEROCIOUS_BUTT, 5s, 15s);
+                    events.RescheduleEvent(EVENT_SPELL_WHIRL, 2s, 5s);
+                    events.RescheduleEvent(EVENT_SPELL_ARCTIC_BREATH, 5s, 8s);
+                    events.RescheduleEvent(EVENT_JUMP_MIDDLE, 30s, 50s);
                     Talk(EMOTE_TRAMPLE_FAIL);
                     me->CastSpell(me, SPELL_FROTHING_RAGE, true);
                 }
@@ -1137,15 +1172,15 @@ public:
                 case EVENT_SPELL_FEROCIOUS_BUTT:
                     if (Unit* victim = me->GetVictim())
                         me->CastSpell(victim, SPELL_FEROCIOUS_BUTT, false);
-                    events.Repeat(15s, 30s);
+                    events.Repeat(14s, 17s);
                     break;
                 case EVENT_SPELL_WHIRL:
                     me->CastSpell((Unit*)nullptr, SPELL_WHIRL, false);
-                    events.Repeat(15s, 20s);
+                    events.Repeat(16s);
                     break;
                 case EVENT_SPELL_ARCTIC_BREATH:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 90.0f, true))
-                        me->CastSpell(target, SPELL_ARCTIC_BREATH, false);
+                        DoCast(target, SPELL_ARCTIC_BREATH);
                     events.Repeat(20s, 30s);
                     break;
                 case EVENT_JUMP_MIDDLE:
@@ -1264,6 +1299,28 @@ public:
     };
 };
 
+// 66688 - Arctic Breath
+class spell_icehowl_arctic_breath : public SpellScript
+{
+    PrepareSpellScript(spell_icehowl_arctic_breath);
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ static_cast<uint32>(spellInfo->Effects[EFFECT_0].CalcValue()) });
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        if (Unit* target = GetHitUnit())
+            GetCaster()->CastSpell(target, static_cast<uint32>(GetEffectValue()), true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_icehowl_arctic_breath::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 // 66733 - Jump Back
 class spell_icehowl_jump_back : public SpellScript
 {
@@ -1325,6 +1382,7 @@ void AddSC_boss_northrend_beasts()
     RegisterSpellScript(spell_jormungars_paralytic_toxin_aura);
 
     new boss_icehowl();
+    RegisterSpellScript(spell_icehowl_arctic_breath);
     RegisterSpellScript(spell_icehowl_jump_back);
     RegisterSpellScript(spell_icehowl_massive_crash);
 }

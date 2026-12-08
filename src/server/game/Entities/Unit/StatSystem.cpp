@@ -495,7 +495,8 @@ void Player::UpdateAttackPowerAndDamage(bool ranged)
     //add dynamic flat mods
     if (ranged)
     {
-        if ((getClassMask() & CLASSMASK_WAND_USERS) == 0)
+        if (!IsClass(CLASS_MAGE, CLASS_CONTEXT_STATS) && !IsClass(CLASS_PRIEST, CLASS_CONTEXT_STATS)
+            && !IsClass(CLASS_WARLOCK, CLASS_CONTEXT_STATS))
         {
             AuraEffectList const& mRAPbyStat = GetAuraEffectsByType(SPELL_AURA_MOD_RANGED_ATTACK_POWER_OF_STAT_PERCENT);
             for (AuraEffectList::const_iterator i = mRAPbyStat.begin(); i != mRAPbyStat.end(); ++i)
@@ -999,6 +1000,12 @@ void Player::UpdateRuneRegen(RuneType rune)
 
     float regen = float(1 * IN_MILLISECONDS) / float(cooldown);
     SetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(rune), regen);
+
+    // the client times death runes by this rate, the server by their base rune: slowest so the client is never early
+    SetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(RUNE_DEATH), std::min({
+        GetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(RUNE_BLOOD)),
+        GetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(RUNE_UNHOLY)),
+        GetFloatValue(PLAYER_RUNE_REGEN_1 + uint8(RUNE_FROST)) }));
 }
 
 void Player::_ApplyAllStatBonuses()
@@ -1153,13 +1160,6 @@ void Creature::CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, 
     float weaponMinDamage = GetWeaponDamageRange(attType, MINDAMAGE);
     float weaponMaxDamage = GetWeaponDamageRange(attType, MAXDAMAGE);
 
-    // Disarm for creatures
-    if (HasWeapon(attType) && !HasWeaponForAttack(attType))
-    {
-        minDamage *= 0.5f;
-        maxDamage *= 0.5f;
-    }
-
     float attackPower      = GetTotalAttackPowerValue(attType);
     float attackSpeedMulti = GetAPMultiplier(attType, normalized);
     float baseValue        = GetFlatModifierValue(unitMod, BASE_VALUE) + (attackPower / 14.0f) * variance;
@@ -1170,6 +1170,13 @@ void Creature::CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, 
 
     minDamage = ((weaponMinDamage + baseValue) * dmgMultiplier * basePct + totalValue) * totalPct;
     maxDamage = ((weaponMaxDamage + baseValue) * dmgMultiplier * basePct + totalValue) * totalPct;
+
+    // Disarm for creatures
+    if (HasWeapon(attType) && !HasWeaponForAttack(attType))
+    {
+        minDamage *= 0.5f;
+        maxDamage *= 0.5f;
+    }
 
     // pussywizard: crashfix (casting negative to uint => min > max => assertion in urand)
     if (minDamage < 0.0f || minDamage > 1000000000.0f)
