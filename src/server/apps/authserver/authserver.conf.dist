@@ -449,4 +449,14 @@ Logger.root=4,Console Auth
 Network.UseSocketActivation = 0
 
 #
+#    Network.PreAuthTimeout
+#        Description: Maximum time (in seconds) an unauthenticated auth connection may remain open
+#                     before being closed. Must leave enough time for users to enter a security
+#                     token. Invalid (negative or non-numeric) values fall back to the default.
+#        Default:     60
+#                     0 - (Disabled, disables the pre-authentication timeout)
+
+Network.PreAuthTimeout = 60
+
+#
 ###################################################################################################

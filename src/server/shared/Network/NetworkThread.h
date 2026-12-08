@@ -23,9 +23,9 @@
 #include "IoContext.h"
 #include "Log.h"
 #include "Socket.h"
+#include <atomic>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
-#include <atomic>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -148,7 +148,18 @@ protected:
 
             const auto proxyHeaderReadingState = sock->GetProxyHeaderReadingState();
             if (proxyHeaderReadingState == PROXY_HEADER_READING_STATE_STARTED)
+            {
+                if (sock->IsPreAuthTimedOut())
+                {
+                    sock->CloseSocket();
+                    sock->Cancel();
+                    newSocketsToRemoveIndexes.emplace_back(index);
+                    SocketRemoved(sock);
+                    --_connections;
+                }
+
                 continue;
+            }
 
             switch (proxyHeaderReadingState) {
                 case PROXY_HEADER_READING_STATE_NOT_STARTED:

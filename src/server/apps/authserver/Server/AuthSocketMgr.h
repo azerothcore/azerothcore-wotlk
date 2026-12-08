@@ -21,6 +21,8 @@
 #include "AuthSession.h"
 #include "Config.h"
 #include "SocketMgr.h"
+#include <chrono>
+#include <memory>
 
 class AuthSocketMgr : public SocketMgr<AuthSession>
 {
@@ -35,11 +37,28 @@ public:
 
     bool StartNetwork(Acore::Asio::IoContext& ioContext, std::string const& bindIp, uint16 port, int threadCount = 1) override
     {
+        _preAuthTimeout = sConfigMgr->GetOption<uint32>("Network.PreAuthTimeout",
+            AuthSession::DEFAULT_PRE_AUTH_TIMEOUT);
+
         if (!BaseSocketMgr::StartNetwork(ioContext, bindIp, port, threadCount))
             return false;
 
         _acceptor->AsyncAcceptWithCallback<&AuthSocketMgr::OnSocketAccept>();
         return true;
+    }
+
+    void OnSocketOpen(IoContextTcpSocket&& sock, uint32 threadIndex) override
+    {
+        try
+        {
+            std::shared_ptr<AuthSession> newSocket = std::make_shared<AuthSession>(std::move(sock));
+            newSocket->SetPreAuthTimeout(std::chrono::seconds(_preAuthTimeout));
+            _threads[threadIndex].AddSocket(newSocket);
+        }
+        catch (boost::system::system_error const& err)
+        {
+            LOG_WARN("network", "Failed to retrieve client's remote address {}", err.what());
+        }
     }
 
 protected:
@@ -58,6 +77,9 @@ protected:
     {
         Instance().OnSocketOpen(std::move(sock), threadIndex);
     }
+
+private:
+    uint32 _preAuthTimeout = AuthSession::DEFAULT_PRE_AUTH_TIMEOUT;
 };
 
 #define sAuthSocketMgr AuthSocketMgr::Instance()

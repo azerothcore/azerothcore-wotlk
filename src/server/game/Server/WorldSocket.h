@@ -77,6 +77,7 @@ public:
     static constexpr uint32 DEFAULT_MAX_RECV_QUEUE_PACKETS = 2000;
     static constexpr std::size_t DEFAULT_MAX_RECV_QUEUE_BYTES = 1024 * 1024;
     static constexpr std::size_t DEFAULT_MAX_SEND_QUEUE_BYTES = BaseSocket::DEFAULT_MAX_WRITE_QUEUE_BYTES;
+    static constexpr uint32 DEFAULT_PRE_AUTH_TIMEOUT = 30;
 
     WorldSocket(IoContextTcpSocket&& socket);
     ~WorldSocket();
