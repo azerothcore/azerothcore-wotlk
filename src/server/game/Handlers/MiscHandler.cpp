@@ -1504,6 +1504,13 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
         return;
     }
 
+    Unit* mover = _player->m_mover;
+    if (!mover || !mover->IsInWorld() || mover->IsDuringRemoveFromWorld() || guid != mover->GetGUID())
+    {
+        recv_data.rfinish(); // prevent warnings spam
+        return;
+    }
+
     recv_data >> counter;
 
     MovementInfo movementInfo;
@@ -1513,22 +1520,19 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
     if (opcode != CMSG_MOVE_GRAVITY_DISABLE_ACK && opcode != CMSG_MOVE_GRAVITY_ENABLE_ACK)
         recv_data >> isApplied;
 
-    sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
-
-    Unit* mover = _player->m_mover;
-    Player* plrMover = mover->ToPlayer();
-
-    mover->m_movementInfo.flags = movementInfo.GetMovementFlags();
-
     // old map - async processing, ignore
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
+
+    Player* plrMover = mover->ToPlayer();
 
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recv_data))
     {
         recv_data.rfinish();                     // prevent warnings spam
         return;
     }
+
+    sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
 
     if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
         _player->SetPendingFlightChange(false);

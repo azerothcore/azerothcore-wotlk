@@ -2675,6 +2675,17 @@ public:
     void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
 
+    static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
+    static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
+    void OnMoveRootSent(bool apply, Optional<uint32> counter);
+    void OnMoveRootAcked(bool pendingLanding);
+    void OnKnockbackSent();
+    void OnMoveLanding();
+    [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
+    [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
+    void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
+    [[nodiscard]] bool IsRootEnforced() const;
+
     /*********************************************************/
     /***               SPELL QUEUE SYSTEM                  ***/
     /*********************************************************/
@@ -3066,6 +3077,11 @@ private:
     uint32 _pendingFlightChangeCounter;
     Optional<bool> _pendingCanFlyResync = { };
     uint32 _mapChangeOrderCounter;
+    Optional<uint32> _rootAppliedTime;
+    Optional<uint32> _rootLandingGraceStartTime;
+    Optional<uint32> _pendingRootCounter;
+    Optional<uint32> _pendingUnrootCounter;
+    bool _rootAcked = false;
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;

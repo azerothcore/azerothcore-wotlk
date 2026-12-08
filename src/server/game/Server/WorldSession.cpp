@@ -1194,6 +1194,11 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_HOVER) && !GetPlayer()->HasHoverAura(),
         MOVEMENTFLAG_HOVER);
 
+    //! Cannot disable gravity unless set by the server
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY) &&
+        (!GetPlayer()->m_mover || !GetPlayer()->m_mover->IsGravityDisabled()),
+        MOVEMENTFLAG_DISABLE_GRAVITY);
+
     //! Cannot ascend and descend at the same time
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_ASCENDING) && mi->HasMovementFlag(MOVEMENTFLAG_DESCENDING),
         MOVEMENTFLAG_ASCENDING | MOVEMENTFLAG_DESCENDING);
