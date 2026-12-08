@@ -31,6 +31,8 @@
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -444,10 +446,14 @@ protected:
         if (Other)
         {
             Other->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, nullptr);
-            if (Caster && Caster->GetCharmGUID() == Other->GetGUID())
+            if (Caster)
             {
-                Caster->SetGuidValue(UNIT_FIELD_CHARM, ObjectGuid::Empty);
-                Other->SetCharmerGUID(ObjectGuid::Empty);
+                Caster->m_Controlled.erase(Other);
+                if (Caster->GetCharmGUID() == Other->GetGUID())
+                {
+                    Caster->SetGuidValue(UNIT_FIELD_CHARM, ObjectGuid::Empty);
+                    Other->SetCharmerGUID(ObjectGuid::Empty);
+                }
             }
         }
 
@@ -582,6 +588,23 @@ protected:
         return packet;
     }
 
+    static WorldPacket BuildPetSetActionPacket(ObjectGuid petGuid, uint32 position, uint32 action, ActiveStates state)
+    {
+        WorldPacket packet(CMSG_PET_SET_ACTION, 16);
+        packet << petGuid << position << MAKE_UNIT_ACTION_BUTTON(action, state);
+        return packet;
+    }
+
+    static WorldPacket BuildPetSwapActionPacket(ObjectGuid petGuid, uint32 pos0, uint32 action0, ActiveStates state0,
+        uint32 pos1, uint32 action1, ActiveStates state1)
+    {
+        WorldPacket packet(CMSG_PET_SET_ACTION, 24);
+        packet << petGuid
+               << pos0 << MAKE_UNIT_ACTION_BUTTON(action0, state0)
+               << pos1 << MAKE_UNIT_ACTION_BUTTON(action1, state1);
+        return packet;
+    }
+
     static int FindCastFailedReason(WorldSession* session, uint32 spellId)
     {
         for (CapturedSessionPacket const& cap : SpellPacketCapture::Sent)
@@ -614,7 +637,7 @@ private:
 };
 }
 
-// HandleClientCastFlags stores elevation and speed only for TARGET_DEST_TRAJ spells with speed > 0.
+// HandleClientCastFlags stores elevation and speed only for TARGET_DEST_TRAJ spells with valid trajectory parameters.
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, ClientCastFlagsHonoursOnlyTrajectorySpellsWithPositiveSpeed)
 {
@@ -636,7 +659,7 @@ TEST_F(SpellPacketValidationTest, ClientCastFlagsHonoursOnlyTrajectorySpellsWith
         EXPECT_FLOAT_EQ(targets.GetSpeed(), 0.0f);
     }
 
-    // TARGET_DEST_TRAJ on TargetA with positive speed: stored.
+    // TARGET_DEST_TRAJ on TargetA with valid trajectory parameters: stored.
     {
         WorldPacket pkt = buildFlags(0.4f, 25.0f);
         SpellCastTargets targets;
@@ -647,7 +670,7 @@ TEST_F(SpellPacketValidationTest, ClientCastFlagsHonoursOnlyTrajectorySpellsWith
         EXPECT_FLOAT_EQ(targets.GetSpeed(), 25.0f);
     }
 
-    // TARGET_DEST_TRAJ on TargetB with positive speed: stored.
+    // TARGET_DEST_TRAJ on TargetB with valid trajectory parameters: stored.
     {
         WorldPacket pkt = buildFlags(0.25f, 18.0f);
         SpellCastTargets targets;
@@ -658,19 +681,50 @@ TEST_F(SpellPacketValidationTest, ClientCastFlagsHonoursOnlyTrajectorySpellsWith
         EXPECT_FLOAT_EQ(targets.GetSpeed(), 18.0f);
     }
 
-    // TARGET_DEST_TRAJ with zero or negative speed: ignored.
+    // TARGET_DEST_TRAJ with out-of-range elevation or speed: ignored.
     {
-        WorldPacket pktZero = buildFlags(0.4f, 0.0f);
-        SpellCastTargets targetsZero;
-        Caster->GetSession()->HandleClientCastFlags(pktZero, 0x02, targetsZero, sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID));
-        EXPECT_FALSE(targetsZero.HasTraj());
-        EXPECT_FLOAT_EQ(targetsZero.GetElevation(), 0.0f);
+        float const halfPi = static_cast<float>(M_PI / 2.0);
+        float const justUnderHalfPi = std::nextafter(halfPi, 0.0f);
+        float const nanVal = std::numeric_limits<float>::quiet_NaN();
+        float const infVal = std::numeric_limits<float>::infinity();
 
-        WorldPacket pktNeg = buildFlags(0.4f, -10.0f);
-        SpellCastTargets targetsNeg;
-        Caster->GetSession()->HandleClientCastFlags(pktNeg, 0x02, targetsNeg, sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID));
-        EXPECT_FALSE(targetsNeg.HasTraj());
-        EXPECT_FLOAT_EQ(targetsNeg.GetElevation(), 0.0f);
+        std::pair<float, float> const invalidCases[] = {
+            { 0.4f, 0.0f },
+            { 0.4f, -10.0f },
+            { 0.4f, 1e-30f },
+            { 0.4f, 0.5f },
+            { 0.4f, 1e30f },
+            { halfPi, 25.0f },
+            { -halfPi, 25.0f },
+            { 2.0f, 25.0f },
+            { justUnderHalfPi, 65.0f }
+        };
+
+        for (auto const& [elev, spd] : invalidCases)
+        {
+            WorldPacket pkt = buildFlags(elev, spd);
+            SpellCastTargets targets;
+            Caster->GetSession()->HandleClientCastFlags(pkt, 0x02, targets,
+                sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID));
+            EXPECT_EQ(pkt.rpos(), pkt.size());
+            EXPECT_FALSE(targets.HasTraj());
+            EXPECT_FLOAT_EQ(targets.GetElevation(), 0.0f);
+            EXPECT_FLOAT_EQ(targets.GetSpeed(), 0.0f);
+        }
+
+        EXPECT_FALSE(SpellCastTargets::IsValidTrajectory(nanVal, 25.0f));
+        EXPECT_FALSE(SpellCastTargets::IsValidTrajectory(0.4f, infVal));
+    }
+
+    // Steep valid elevation within (-pi/2, pi/2) with sufficient horizontal speed: stored.
+    {
+        WorldPacket pkt = buildFlags(1.48f, 45.0f);
+        SpellCastTargets targets;
+        Caster->GetSession()->HandleClientCastFlags(pkt, 0x02, targets, sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID));
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+        EXPECT_TRUE(targets.HasTraj());
+        EXPECT_FLOAT_EQ(targets.GetElevation(), 1.48f);
+        EXPECT_FLOAT_EQ(targets.GetSpeed(), 45.0f);
     }
 }
 
@@ -846,21 +900,37 @@ TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsNonTrajectorySpell)
     EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
 }
 
-// CMSG_UPDATE_MISSILE_TRAJECTORY rejects invalid coordinates and non-positive speed.
+// CMSG_UPDATE_MISSILE_TRAJECTORY rejects invalid coordinates, elevation, and speed.
 // cppcheck-suppress syntaxError
-TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsInvalidCoordsOrNonPositiveSpeed)
+TEST_F(SpellPacketValidationTest, MissileTrajectoryRejectsInvalidCoordsOrTrajectoryParams)
 {
     Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_PREPARING);
 
-    WorldPacket zeroSpeed = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.5f, 0.0f,
-        Position(1.0f, 0.0f, 0.0f), Position(30.0f, 0.0f, 0.0f));
-    Caster->GetSession()->HandleUpdateMissileTrajectory(zeroSpeed);
-    EXPECT_FLOAT_EQ(spell->m_targets.GetSpeed(), 20.0f);
+    float const halfPi = static_cast<float>(M_PI / 2.0);
+    float const justUnderHalfPi = std::nextafter(halfPi, 0.0f);
 
-    WorldPacket negSpeed = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.5f, -5.0f,
-        Position(1.0f, 0.0f, 0.0f), Position(30.0f, 0.0f, 0.0f));
-    Caster->GetSession()->HandleUpdateMissileTrajectory(negSpeed);
-    EXPECT_FLOAT_EQ(spell->m_targets.GetSpeed(), 20.0f);
+    std::pair<float, float> const invalidParams[] = {
+        { 0.5f, 0.0f },
+        { 0.5f, -5.0f },
+        { 0.5f, 1e-30f },
+        { 0.5f, 0.5f },
+        { 0.5f, 1e30f },
+        { halfPi, 25.0f },
+        { -halfPi, 25.0f },
+        { 2.0f, 25.0f },
+        { justUnderHalfPi, 65.0f }
+    };
+
+    for (auto const& [elev, spd] : invalidParams)
+    {
+        WorldPacket pkt = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, elev, spd,
+            Position(1.0f, 0.0f, 0.0f), Position(30.0f, 0.0f, 0.0f));
+        Caster->GetSession()->HandleUpdateMissileTrajectory(pkt);
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+        EXPECT_FLOAT_EQ(spell->m_targets.GetElevation(), 0.4f);
+        EXPECT_FLOAT_EQ(spell->m_targets.GetSpeed(), 20.0f);
+        EXPECT_FALSE(spell->HasUpdatedMissileTrajectory());
+    }
 
     WorldPacket hugeDst = BuildMissileTrajPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 0.5f, 25.0f,
         Position(1.0f, 0.0f, 0.0f), Position(1e20f, 0.0f, 0.0f));
@@ -937,22 +1007,47 @@ TEST_F(SpellPacketValidationTest, PetCastRejectsCharmedPlayerSpellNotOnCharmBar)
     EXPECT_FALSE(Other->HasAura(TEST_VICTIM_SPELL_ID));
 }
 
-// CMSG_PET_CAST_SPELL allows a spell explicitly placed on a charmed player's charm action bar.
+// CMSG_PET_SET_ACTION refuses adding spells to a charmed player's action bar while still
+// allowing command buttons to be rearranged.
 // cppcheck-suppress syntaxError
-TEST_F(SpellPacketValidationTest, PetCastAllowsCharmedPlayerSpellOnCharmBar)
+TEST_F(SpellPacketValidationTest, PetSetActionRefusesCharmedPlayerSpell)
 {
     Other->LearnActiveSpellForTest(TEST_VICTIM_SPELL_ID);
     Caster->SetGuidValue(UNIT_FIELD_CHARM, Other->GetGUID());
     Other->SetCharmerGUID(Caster->GetGUID());
+    Caster->m_Controlled.insert(Other);
     CharmInfo* charmInfo = Other->InitCharmInfo();
     charmInfo->InitCharmCreateSpells();
-    charmInfo->SetActionBar(ACTION_BAR_INDEX_PET_SPELL_START, TEST_VICTIM_SPELL_ID, ACT_PASSIVE);
 
-    WorldPacket packet = BuildPetCastSelfPacket(Other->GetGUID(), TEST_VICTIM_SPELL_ID);
-    Caster->GetSession()->HandlePetCastSpellOpcode(packet);
+    for (ActiveStates state : { ACT_PASSIVE, ACT_DISABLED, ACT_ENABLED })
+    {
+        WorldPacket setPkt = BuildPetSetActionPacket(Other->GetGUID(), ACTION_BAR_INDEX_PET_SPELL_START,
+            TEST_VICTIM_SPELL_ID, state);
+        Caster->GetSession()->HandlePetSetAction(setPkt);
 
-    EXPECT_EQ(packet.rpos(), packet.size());
-    EXPECT_TRUE(Other->HasAura(TEST_VICTIM_SPELL_ID));
+        UnitActionBarEntry const* entry = charmInfo->GetActionBarEntry(ACTION_BAR_INDEX_PET_SPELL_START);
+        ASSERT_NE(entry, nullptr);
+        EXPECT_EQ(entry->GetAction(), 0u);
+    }
+
+    WorldPacket castPkt = BuildPetCastSelfPacket(Other->GetGUID(), TEST_VICTIM_SPELL_ID);
+    Caster->GetSession()->HandlePetCastSpellOpcode(castPkt);
+    EXPECT_EQ(castPkt.rpos(), castPkt.size());
+    EXPECT_FALSE(Other->HasAura(TEST_VICTIM_SPELL_ID));
+
+    // Rearranging a command button onto an empty slot on the charmed player's bar still works.
+    WorldPacket swapPkt = BuildPetSwapActionPacket(Other->GetGUID(),
+        ACTION_BAR_INDEX_PET_SPELL_START, COMMAND_ATTACK, ACT_COMMAND,
+        ACTION_BAR_INDEX_START, 0, ACT_PASSIVE);
+    Caster->GetSession()->HandlePetSetAction(swapPkt);
+
+    UnitActionBarEntry const* movedEntry = charmInfo->GetActionBarEntry(ACTION_BAR_INDEX_PET_SPELL_START);
+    UnitActionBarEntry const* clearedEntry = charmInfo->GetActionBarEntry(ACTION_BAR_INDEX_START);
+    ASSERT_NE(movedEntry, nullptr);
+    ASSERT_NE(clearedEntry, nullptr);
+    EXPECT_EQ(movedEntry->GetType(), ACT_COMMAND);
+    EXPECT_EQ(movedEntry->GetAction(), static_cast<uint32>(COMMAND_ATTACK));
+    EXPECT_EQ(clearedEntry->GetAction(), 0u);
 }
 
 // CMSG_PET_CANCEL_AURA refuses negative debuffs, non-cancelable auras and passive auras,

@@ -185,6 +185,7 @@ public:
     float GetDist2d() const { return m_src._position.GetExactDist2d(&m_dst._position); }
     float GetSpeedXY() const { return m_speed * cos(m_elevation); }
     float GetSpeedZ() const { return m_speed * std::sin(m_elevation); }
+    static bool IsValidTrajectory(float elevation, float speed);
 
     void Update(WorldObject* caster);
     void OutDebug() const;

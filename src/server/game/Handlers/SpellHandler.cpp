@@ -123,7 +123,7 @@ void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlag
         recvPacket >> elevation;
         recvPacket >> speed;
 
-        if (HasTrajectoryTarget(spellInfo) && std::isfinite(elevation) && std::isfinite(speed) && speed > 0.0f)
+        if (HasTrajectoryTarget(spellInfo) && SpellCastTargets::IsValidTrajectory(elevation, speed))
         {
             targets.SetElevation(elevation);
             targets.SetSpeed(speed);
