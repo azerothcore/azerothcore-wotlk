@@ -27,12 +27,12 @@
 #include "Log.h"
 #include "RealmList.h"
 #include "SecretMgr.h"
-#include "StringConvert.h"
 #include "TOTP.h"
 #include "Util.h"
 #include <algorithm>
 #include <boost/lexical_cast.hpp>
 #include <cctype>
+#include <string_view>
 
 using boost::asio::ip::tcp;
 
@@ -498,11 +498,11 @@ bool AuthSession::HandleLogonProof()
         bool sentToken = (logonProof->securityFlags & 0x04);
         if (sentToken && _totpSecret)
         {
-            uint8 size = *(GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C));
-            std::string token(reinterpret_cast<char*>(GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C) + sizeof(size)), size);
+            uint8 const* tokenData = GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C);
+            uint8 size = *tokenData;
+            std::string_view token(reinterpret_cast<char const*>(tokenData + sizeof(size)), size);
 
-            uint32 incomingToken = *Acore::StringTo<uint32>(token);
-            tokenSuccess = Acore::Crypto::TOTP::ValidateToken(*_totpSecret, incomingToken);
+            tokenSuccess = Acore::Crypto::TOTP::ValidateToken(*_totpSecret, token);
             memset(_totpSecret->data(), 0, _totpSecret->size());
         }
         else if (!sentToken && !_totpSecret)
