@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <boost/lexical_cast.hpp>
 #include <cctype>
+#include <chrono>
 #include <string_view>
 
 using boost::asio::ip::tcp;
@@ -166,7 +167,10 @@ void AccountInfo::LoadResult(Field* fields)
 }
 
 AuthSession::AuthSession(IoContextTcpSocket&& socket) :
-    Socket(std::move(socket)), _status(STATUS_CHALLENGE), _build(0), _expversion(0) { }
+    Socket(std::move(socket)), _status(STATUS_CHALLENGE), _build(0), _expversion(0)
+{
+    SetPreAuthTimeout(std::chrono::seconds(DEFAULT_PRE_AUTH_TIMEOUT));
+}
 
 void AuthSession::Start()
 {
@@ -185,6 +189,16 @@ bool AuthSession::Update()
         return false;
 
     _queryProcessor.ProcessReadyCallbacks();
+
+    if (!IsAuthed() && IsPreAuthTimedOut())
+    {
+        LOG_DEBUG("server.authserver",
+            "AuthSession::Update: closing unauthenticated connection {}:{} after pre-auth timeout.",
+            GetRemoteIpAddress().to_string(), GetRemotePort());
+        CloseSocket();
+        Cancel();
+        return false;
+    }
 
     return true;
 }
@@ -212,6 +226,7 @@ void AuthSession::CheckIpCallback(PreparedQueryResult result)
             pkt << uint8(WOW_FAIL_BANNED);
             SendPacket(pkt);
             LOG_DEBUG("session", "[AuthSession::CheckIpCallback] Banned ip '{}:{}' tries to login!", GetRemoteIpAddress().to_string(), GetRemotePort());
+            DelayedCloseSocket();
             return;
         }
     }
@@ -229,9 +244,8 @@ SocketReadCallbackResult AuthSession::ReadHandler()
         auto itr = Handlers.find(cmd);
         if (itr == Handlers.end())
         {
-            // well we dont handle this, lets just ignore it
-            packet.Reset();
-            break;
+            CloseSocket();
+            return SocketReadCallbackResult::Stop;
         }
 
         if (_status != itr->second.status)
