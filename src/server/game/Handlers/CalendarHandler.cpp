@@ -402,6 +402,12 @@ void WorldSession::HandleCalendarUpdateEvent(WorldPacket& recvData)
 
     if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
     {
+        if (!sCalendarMgr->CanEditEvent(*calendarEvent, _player))
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
+            return;
+        }
+
         oldEventTime = calendarEvent->GetEventTime();
 
         calendarEvent->SetType(CalendarEventType(type));
@@ -427,7 +433,20 @@ void WorldSession::HandleCalendarRemoveEvent(WorldPacket& recvData)
     recvData >> eventId;
     recvData.rfinish(); // Skip flags & invite ID, we don't use them
 
-    sCalendarMgr->RemoveEvent(eventId, guid);
+    CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId);
+    if (!calendarEvent)
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
+        return;
+    }
+
+    if (!sCalendarMgr->CanEditEvent(*calendarEvent, _player))
+    {
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
+        return;
+    }
+
+    sCalendarMgr->RemoveEvent(calendarEvent, guid);
 }
 
 void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
@@ -648,24 +667,32 @@ void WorldSession::HandleCalendarEventRsvp(WorldPacket& recvData)
 
     if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
     {
-        // i think we still should be able to remove self from locked events
-        if (status != CALENDAR_STATUS_REMOVED && calendarEvent->GetFlags() & CALENDAR_FLAG_INVITES_LOCKED)
+        CalendarInvite* invite = sCalendarMgr->GetEventInvite(eventId, inviteId);
+        if (!invite || invite->GetInviteeGUID() != guid)
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_NO_INVITE);
+            return;
+        }
+
+        if (status != CALENDAR_STATUS_ACCEPTED && status != CALENDAR_STATUS_DECLINED &&
+            status != CALENDAR_STATUS_TENTATIVE)
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
+            return;
+        }
+
+        if (calendarEvent->GetFlags() & CALENDAR_FLAG_INVITES_LOCKED)
         {
             sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_LOCKED);
             return;
         }
 
-        if (CalendarInvite* invite = sCalendarMgr->GetInvite(inviteId))
-        {
-            invite->SetStatus(CalendarInviteStatus(status));
-            invite->SetStatusTime(GameTime::GetGameTime().count());
+        invite->SetStatus(CalendarInviteStatus(status));
+        invite->SetStatusTime(GameTime::GetGameTime().count());
 
-            sCalendarMgr->UpdateInvite(invite);
-            sCalendarMgr->SendCalendarEventStatus(*calendarEvent, *invite);
-            sCalendarMgr->SendCalendarClearPendingAction(guid);
-        }
-        else
-            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_NO_INVITE); // correct?
+        sCalendarMgr->UpdateInvite(invite);
+        sCalendarMgr->SendCalendarEventStatus(*calendarEvent, *invite);
+        sCalendarMgr->SendCalendarClearPendingAction(guid);
     }
     else
         sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
@@ -687,9 +714,22 @@ void WorldSession::HandleCalendarEventRemoveInvite(WorldPacket& recvData)
 
     if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
     {
-        if (calendarEvent->GetCreatorGUID() == invitee)
+        CalendarInvite* invite = sCalendarMgr->GetEventInvite(eventId, inviteId);
+        if (!invite)
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_NO_INVITE);
+            return;
+        }
+
+        if (calendarEvent->GetCreatorGUID() == invite->GetInviteeGUID() || invite->GetRank() == CALENDAR_RANK_OWNER)
         {
             sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_DELETE_CREATOR_FAILED);
+            return;
+        }
+
+        if (invite->GetInviteeGUID() != guid && !sCalendarMgr->CanEditEvent(*calendarEvent, _player))
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
             return;
         }
 
@@ -706,7 +746,7 @@ void WorldSession::HandleCalendarEventStatus(WorldPacket& recvData)
     uint64 eventId;
     uint64 inviteId;
     uint64 ownerInviteId; // isn't it sender's inviteId?
-    uint8 status;
+    uint32 status;
 
     recvData >> invitee.ReadAsPacked();
     recvData >> eventId >> inviteId >> ownerInviteId >> status;
@@ -715,9 +755,29 @@ void WorldSession::HandleCalendarEventStatus(WorldPacket& recvData)
 
     if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
     {
-        if (CalendarInvite* invite = sCalendarMgr->GetInvite(inviteId))
+        if (!sCalendarMgr->CanEditEvent(*calendarEvent, _player))
         {
-            invite->SetStatus((CalendarInviteStatus)status);
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
+            return;
+        }
+
+        if (CalendarInvite* invite = sCalendarMgr->GetEventInvite(eventId, inviteId))
+        {
+            switch (status)
+            {
+                case CALENDAR_STATUS_ACCEPTED:
+                case CALENDAR_STATUS_DECLINED:
+                case CALENDAR_STATUS_CONFIRMED:
+                case CALENDAR_STATUS_OUT:
+                case CALENDAR_STATUS_STANDBY:
+                case CALENDAR_STATUS_TENTATIVE:
+                    break;
+                default:
+                    sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
+                    return;
+            }
+
+            invite->SetStatus(CalendarInviteStatus(status));
             invite->SetStatusTime(GameTime::GetGameTime().count());
 
             sCalendarMgr->UpdateInvite(invite);
@@ -738,17 +798,36 @@ void WorldSession::HandleCalendarEventModeratorStatus(WorldPacket& recvData)
     uint64 eventId;
     uint64 inviteId;
     uint64 ownerInviteId; // isn't it sender's inviteId?
-    uint8 rank;
+    uint32 rank;
 
-    recvData>> invitee.ReadAsPacked();
-    recvData >> eventId >>  inviteId >> ownerInviteId >> rank;
+    recvData >> invitee.ReadAsPacked();
+    recvData >> eventId >> inviteId >> ownerInviteId >> rank;
     LOG_DEBUG("network", "CMSG_CALENDAR_EVENT_MODERATOR_STATUS [{}] EventId [{}] ownerInviteId [{}], Invitee ([{}] id: [{}], rank {}",
         guid.ToString(), eventId, ownerInviteId, invitee.ToString(), inviteId, rank);
 
     if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent(eventId))
     {
-        if (CalendarInvite* invite = sCalendarMgr->GetInvite(inviteId))
+        if (!sCalendarMgr->CanEditEvent(*calendarEvent, _player))
         {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
+            return;
+        }
+
+        if (CalendarInvite* invite = sCalendarMgr->GetEventInvite(eventId, inviteId))
+        {
+            if (calendarEvent->GetCreatorGUID() == invite->GetInviteeGUID() || invite->GetRank() == CALENDAR_RANK_OWNER)
+            {
+                sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_PERMISSIONS);
+                return;
+            }
+
+            if (rank != CALENDAR_RANK_PLAYER && rank != CALENDAR_RANK_MODERATOR)
+            {
+                CalendarError err = rank == CALENDAR_RANK_OWNER ? CALENDAR_ERROR_PERMISSIONS : CALENDAR_ERROR_INTERNAL;
+                sCalendarMgr->SendCalendarCommandResult(guid, err);
+                return;
+            }
+
             invite->SetRank(CalendarModerationRank(rank));
             sCalendarMgr->UpdateInvite(invite);
             sCalendarMgr->SendCalendarEventModeratorStatusAlert(*calendarEvent, *invite);
