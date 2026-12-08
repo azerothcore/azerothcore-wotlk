@@ -22,6 +22,7 @@
 #include "World.h"
 #include <map>
 #include <string>
+#include <string_view>
 
 #define MAX_CHANNEL_PASS_STR 31
 
@@ -41,6 +42,8 @@ public:
     Channel* GetJoinChannel(std::string const& name, uint32 channel_id);
     Channel* GetChannel(std::string const& name, Player* p, bool pkt = true);
     [[nodiscard]] ChannelMap const& GetChannels() const { return channels; }
+    static bool MatchesBuiltInChannelPattern(std::string_view name, std::string_view pattern);
+    static bool IsBuiltInChannelName(std::string_view name);
     static void LoadChannels();
 
     static void LoadChannelRights();
