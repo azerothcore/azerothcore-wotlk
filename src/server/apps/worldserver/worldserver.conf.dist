@@ -4721,8 +4721,10 @@ AllowTwoSide.Interaction.RacialLanguages = 1
 #        Description: Tell the player, with a system message naming the language, when a message
 #                     they sent in a language other than Common or Orcish was turned into the
 #                     universal language because AllowTwoSide.Interaction.RacialLanguages is
-#                     disabled. Only sent for the chat types that option applies to. Has no effect
-#                     while AllowTwoSide.Interaction.RacialLanguages is enabled.
+#                     disabled. Only sent for the chat types that option applies to. Languages
+#                     without a language skill (Zombie, Gnomish and Goblin binary) are replaced
+#                     without a warning. Has no effect while
+#                     AllowTwoSide.Interaction.RacialLanguages is enabled.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 
