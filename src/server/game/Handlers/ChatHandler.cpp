@@ -184,6 +184,7 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         return;
     }
 
+    bool racialLangReplaced = false;
     if (lang == LANG_ADDON)
     {
         // LANG_ADDON is only valid for the following message types
@@ -216,48 +217,51 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
             lang = LANG_UNIVERSAL;
         else
         {
-            // two side interaction: the faction languages (Common / Orcish) become universal, racial languages
-            // (Taurahe, Darnassian, Gutterspeak, ...) are kept as chosen unless RacialLanguages is disabled
+            // two side interaction: the faction languages (Common / Orcish) become universal, any other language
+            // (Taurahe, Darnassian, Gutterspeak, ...) is kept as chosen unless RacialLanguages is disabled
             bool twoSide = sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHAT);
-            if (!twoSide)
+            switch (type)
             {
-                switch (type)
+                case CHAT_MSG_PARTY:
+                case CHAT_MSG_PARTY_LEADER:
+                case CHAT_MSG_RAID:
+                case CHAT_MSG_RAID_LEADER:
+                case CHAT_MSG_RAID_WARNING:
+                    // allow two side chat at group channel if two side group allowed
+                    twoSide = twoSide || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
+                    break;
+                case CHAT_MSG_GUILD:
+                case CHAT_MSG_OFFICER:
+                    // guild chat is always delivered in the universal language, there is no language to keep
+                    if (twoSide || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD))
+                        lang = LANG_UNIVERSAL;
+
+                    break;
+                case CHAT_MSG_CHANNEL:
+                    // allow two side chat at chat channels if two side channel allowed, see Channel::Say
+                    twoSide = twoSide || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHANNEL);
+                    break;
+                default:
+                    break;
+            }
+
+            if (twoSide && lang != LANG_UNIVERSAL)
+            {
+                bool factionLang = lang == LANG_COMMON || lang == LANG_ORCISH;
+                if (factionLang || !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES))
                 {
-                    case CHAT_MSG_PARTY:
-                    case CHAT_MSG_PARTY_LEADER:
-                    case CHAT_MSG_RAID:
-                    case CHAT_MSG_RAID_LEADER:
-                    case CHAT_MSG_RAID_WARNING:
-                        // allow two side chat at group channel if two side group allowed
-                        twoSide = sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
-                        break;
-                    case CHAT_MSG_GUILD:
-                    case CHAT_MSG_OFFICER:
-                        // allow two side chat at guild channel if two side guild allowed
-                        twoSide = sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD);
-                        break;
-                    default:
-                        break;
+                    racialLangReplaced = !factionLang;
+                    lang = LANG_UNIVERSAL;
                 }
             }
 
-            if (twoSide && (lang == LANG_COMMON || lang == LANG_ORCISH))
-                lang = LANG_UNIVERSAL;
-            else if (twoSide && lang != LANG_UNIVERSAL &&
-                !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES))
-            {
-                if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES_WARNING))
-                    if (LanguageDesc const* langDesc = GetLanguageDescByID(lang))
-                        if (SkillLineEntry const* skill = sSkillLineStore.LookupEntry(langDesc->skill_id))
-                            ChatHandler(this).PSendSysMessage(LANG_RACIAL_LANGUAGE_UNIVERSAL,
-                                skill->name[GetSessionDbcLocale()]);
-
-                lang = LANG_UNIVERSAL;
-            }
             // Overwritten by SPELL_AURA_MOD_LANGUAGE auras (Affects only Say and Yell)
             Unit::AuraEffectList const& ModLangAuras = sender->GetAuraEffectsByType(SPELL_AURA_MOD_LANGUAGE);
             if (!ModLangAuras.empty() && (type == CHAT_MSG_SAY || type == CHAT_MSG_YELL))
+            {
                 lang = ModLangAuras.front()->GetMiscValue();
+                racialLangReplaced = false;
+            }
         }
 
         if (type != CHAT_MSG_AFK && type != CHAT_MSG_DND)
@@ -383,6 +387,17 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
 
     sScriptMgr->OnPlayerBeforeSendChatMessage(_player, type, lang, msg);
 
+    // called where a message that carries its language is delivered: tells the sender that the language they
+    // chose was replaced by the universal one (langDesc still describes the chosen language)
+    auto warnRacialLangReplaced = [&]()
+    {
+        if (!racialLangReplaced || !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES_WARNING))
+            return;
+
+        if (SkillLineEntry const* skill = sSkillLineStore.LookupEntry(langDesc->skill_id))
+            ChatHandler(this).PSendSysMessage(LANG_RACIAL_LANGUAGE_UNIVERSAL, skill->name[GetSessionDbcLocale()]);
+    };
+
     switch (type)
     {
         case CHAT_MSG_SAY:
@@ -398,6 +413,9 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                     ChatHandler(this).SendNotification(LANG_SAY_REQ, sWorld->getIntConfig(CONFIG_CHAT_SAY_LEVEL_REQ));
                     return;
                 }
+
+                if (type != CHAT_MSG_EMOTE)
+                    warnRacialLangReplaced();
 
                 if (type == CHAT_MSG_SAY)
                     sender->Say(msg, Language(lang));
@@ -486,6 +504,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
+                warnRacialLangReplaced();
+
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, ChatMsg(type), Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false, group->GetMemberGroup(GetPlayer()->GetGUID()));
@@ -533,6 +553,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
+                warnRacialLangReplaced();
+
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
@@ -551,6 +573,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
 
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
+
+                warnRacialLangReplaced();
 
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_LEADER, Language(lang), sender, nullptr, msg);
@@ -574,6 +598,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
+                warnRacialLangReplaced();
+
                 // In battleground, raid warning is sent only to players in battleground
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_WARNING, Language(lang), sender, nullptr, msg);
@@ -590,6 +616,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
+                warnRacialLangReplaced();
+
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_BATTLEGROUND, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
@@ -604,6 +632,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
 
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
+
+                warnRacialLangReplaced();
 
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_BATTLEGROUND_LEADER, Language(lang), sender, nullptr, msg);
@@ -627,6 +657,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                     {
                         if (!sScriptMgr->OnPlayerCanUseChat(sender, type, lang, msg, chn))
                             return;
+
+                        warnRacialLangReplaced();
 
                         chn->Say(sender->GetGUID(), msg.c_str(), lang);
                     }
