@@ -55,6 +55,8 @@ public:
     void KickAll();
     void KickAllLess(AccountTypes sec);
     void AddSession(WorldSession* session);
+    void AddSessionForTest(WorldSession* session);
+    void RemoveSessionForTest(uint32 accountId);
 
     void AddQueuedPlayer(WorldSession* session);
     bool RemoveQueuedPlayer(WorldSession* session);

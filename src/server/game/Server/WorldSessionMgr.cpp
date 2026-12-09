@@ -15,15 +15,15 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "WorldSessionMgr.h"
 #include "Chat.h"
 #include "ChatPackets.h"
-#include "RBAC.h"
 #include "GameTime.h"
 #include "Metric.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "World.h"
 #include "WorldSession.h"
-#include "WorldSessionMgr.h"
 
 WorldSessionMgr* WorldSessionMgr::Instance()
 {
@@ -258,6 +258,17 @@ void WorldSessionMgr::KickAllLess(AccountTypes sec)
 void WorldSessionMgr::AddSession(WorldSession* session)
 {
     _addSessQueue.add(session);
+}
+
+void WorldSessionMgr::AddSessionForTest(WorldSession* session)
+{
+    if (session)
+        _sessions[session->GetAccountId()] = session;
+}
+
+void WorldSessionMgr::RemoveSessionForTest(uint32 accountId)
+{
+    _sessions.erase(accountId);
 }
 
 void WorldSessionMgr::AddQueuedPlayer(WorldSession* session)
