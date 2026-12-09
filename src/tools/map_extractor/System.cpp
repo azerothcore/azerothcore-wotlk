@@ -17,13 +17,22 @@
 
 #define _CRT_SECURE_NO_DEPRECATE
 
+#include "StringFormat.h"
+#include "adt.h"
+#include "dbcfile.h"
+#include "mpq_libmpq04.h"
+#include "wdt.h"
+#include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <deque>
+#include <fcntl.h>
 #include <filesystem>
+#include <limits>
 #include <set>
 #include <unordered_map>
-#include <cstring>
+#include <vector>
 
 #ifdef _WIN32
 #include "direct.h"
@@ -31,15 +40,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
-
-#include "dbcfile.h"
-#include "mpq_libmpq04.h"
-#include "StringFormat.h"
-
-#include "adt.h"
-#include "wdt.h"
-
-#include <fcntl.h>
 
 #if defined( __GNUC__ )
 #define _open   open
@@ -317,7 +317,7 @@ void ReadLiquidTypeTableDBC()
 
 // Map file format data
 static char const* MAP_MAGIC         = "MAPS";
-static uint32 const MAP_VERSION_MAGIC = 9;
+static uint32 const MAP_VERSION_MAGIC = 10;
 static char const* MAP_AREA_MAGIC    = "AREA";
 static char const* MAP_HEIGHT_MAGIC  = "MHGT";
 static char const* MAP_LIQUID_MAGIC  = "MLIQ";
@@ -335,6 +335,8 @@ struct map_fileheader
     uint32 liquidMapSize;
     uint32 holesOffset;
     uint32 holesSize;
+    uint32 impassableOffset;
+    uint32 impassableSize;
 };
 
 #define MAP_AREA_NO_AREA      0x0001
@@ -367,20 +369,51 @@ struct map_heightHeader
 
 #define MAP_LIQUID_TYPE_DARK_WATER  0x10
 
-#define MAP_LIQUID_NO_TYPE    0x0001
-#define MAP_LIQUID_NO_HEIGHT  0x0002
+#define MAP_LIQUID_LAYER_FLAT_HEIGHT 0x01
 
 struct map_liquidHeader
 {
     uint32 fourcc;
-    uint8 flags;
-    uint8 liquidFlags;
-    uint16 liquidType;
+    uint16 chunkCount;
+    uint16 reserved;
+};
+static_assert(sizeof(map_liquidHeader) == 8, "Unexpected map_liquidHeader size");
+
+struct map_liquidChunkHeader
+{
+    uint64 deepMask;
+    uint64 fishableMask;
+    uint16 chunkIndex;
+    uint16 layerCount;
+    uint32 reserved;
+};
+static_assert(sizeof(map_liquidChunkHeader) == 24, "Unexpected map_liquidChunkHeader size");
+
+struct map_liquidLayerHeader
+{
+    uint64 existsMask;
+    uint16 liquidEntry;
+    uint8  liquidFlags;
+    uint8  flags;
     uint8  offsetX;
     uint8  offsetY;
     uint8  width;
     uint8  height;
-    float  liquidLevel;
+};
+static_assert(sizeof(map_liquidLayerHeader) == 16, "Unexpected map_liquidLayerHeader size");
+
+struct ExtractedLiquidLayer
+{
+    map_liquidLayerHeader header{};
+    float flatHeight{ 0.0f };
+    std::vector<float> heights;
+};
+
+struct ExtractedLiquidChunk
+{
+    uint64 deepMask{ 0 };
+    uint64 fishableMask{ 0 };
+    std::vector<ExtractedLiquidLayer> layers;
 };
 
 float selectUInt8StepStore(float maxDiff)
@@ -402,16 +435,12 @@ uint16 uint16_V9[ADT_GRID_SIZE + 1][ADT_GRID_SIZE + 1];
 uint8  uint8_V8[ADT_GRID_SIZE][ADT_GRID_SIZE];
 uint8  uint8_V9[ADT_GRID_SIZE + 1][ADT_GRID_SIZE + 1];
 
-uint16 liquid_entry[ADT_CELLS_PER_GRID][ADT_CELLS_PER_GRID];
-uint8 liquid_flags[ADT_CELLS_PER_GRID][ADT_CELLS_PER_GRID];
-bool  liquid_show[ADT_GRID_SIZE][ADT_GRID_SIZE];
-float liquid_height[ADT_GRID_SIZE + 1][ADT_GRID_SIZE + 1];
 uint16 holes[ADT_CELLS_PER_GRID][ADT_CELLS_PER_GRID];
 
 int16 flight_box_max[3][3];
 int16 flight_box_min[3][3];
 
-bool ConvertADT(std::string const& inputPath, std::string const& outputPath, int /*cell_y*/, int /*cell_x*/, uint32 build)
+bool ConvertADT(std::string const& inputPath, std::string const& outputPath, uint32 mapId, int /*cell_y*/, int /*cell_x*/, uint32 build)
 {
     ADT_file adt;
 
@@ -425,14 +454,14 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, int
         return false;
     }
 
-    memset(liquid_show, 0, sizeof(liquid_show));
-    memset(liquid_flags, 0, sizeof(liquid_flags));
-    memset(liquid_entry, 0, sizeof(liquid_entry));
-
     memset(holes, 0, sizeof(holes));
 
+    std::array<ExtractedLiquidChunk, ADT_CELLS_PER_GRID * ADT_CELLS_PER_GRID> liquidChunks;
+    std::array<uint64, 4> impassable{};
+    bool hasImpassable = false;
+
     // Prepare map header
-    map_fileheader map;
+    map_fileheader map{};
     map.mapMagic = *reinterpret_cast<uint32 const*>(MAP_MAGIC);
     map.versionMagic = MAP_VERSION_MAGIC;
     map.buildMagic = build;
@@ -663,6 +692,52 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, int
             map.heightMapSize += sizeof(V9) + sizeof(V8);
     }
 
+    auto packLayer = [](ExtractedLiquidLayer& layer, uint16 entry, uint8 liqFlag,
+                        uint8 ox, uint8 oy, uint8 w, uint8 h, uint64 existsMask,
+                        std::vector<float>&& verts)
+    {
+        layer.header.existsMask = existsMask;
+        layer.header.liquidEntry = entry;
+        layer.header.liquidFlags = liqFlag;
+        layer.header.flags = 0;
+        layer.header.offsetX = ox;
+        layer.header.offsetY = oy;
+        layer.header.width = w;
+        layer.header.height = h;
+
+        float minH = std::numeric_limits<float>::max();
+        float maxH = -std::numeric_limits<float>::max();
+        uint32 const stride = static_cast<uint32>(w) + 1;
+        for (uint32 ry = 0; ry < h; ++ry)
+        {
+            for (uint32 rx = 0; rx < w; ++rx)
+            {
+                if (((existsMask >> (ry * w + rx)) & 1uLL) == 0)
+                    continue;
+
+                uint32 const idx = ry * stride + rx;
+                float const corners[4] = { verts[idx], verts[idx + 1], verts[idx + stride], verts[idx + stride + 1] };
+                for (float c : corners)
+                {
+                    if (c < minH)
+                        minH = c;
+
+                    if (c > maxH)
+                        maxH = c;
+                }
+            }
+        }
+
+        if (maxH == minH || (CONF_allow_float_to_int && (maxH - minH) < CONF_flat_liquid_delta_limit))
+        {
+            layer.header.flags |= MAP_LIQUID_LAYER_FLAT_HEIGHT;
+            layer.flatHeight = minH;
+            layer.heights.clear();
+        }
+        else
+            layer.heights = std::move(verts);
+    };
+
     // Get from MCLQ chunk (old)
     for (int i = 0; i < ADT_CELLS_PER_GRID; i++)
     {
@@ -673,59 +748,67 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, int
                 continue;
 
             adt_MCLQ* liquid = cell->getMCLQ();
-            int count = 0;
             if (!liquid || cell->sizeMCLQ <= 8)
                 continue;
 
-            for (int y = 0; y < ADT_CELL_SIZE; y++)
+            uint8 const* payload = reinterpret_cast<uint8 const*>(liquid) + 8;
+            uint32 const payloadSize = cell->sizeMCLQ - 8;
+            uint32 payloadOffset = 0;
+            uint32 const chunkIdx = static_cast<uint32>(i * ADT_CELLS_PER_GRID + j);
+            ExtractedLiquidChunk& chunk = liquidChunks[chunkIdx];
+
+            // Loop all 4 legacy liquid flags: river (1<<2), ocean (1<<3), magma (1<<4), slime (1<<5)
+            for (uint32 liqIdx = 0; liqIdx < 4; ++liqIdx)
             {
-                int cy = i * ADT_CELL_SIZE + y;
-                for (int x = 0; x < ADT_CELL_SIZE; x++)
+                if ((cell->flags & (1u << (2 + liqIdx))) == 0)
+                    continue;
+
+                if (payloadOffset + sizeof(adt_MCLQ_block) > payloadSize)
+                    break;
+
+                auto const* blk = reinterpret_cast<adt_MCLQ_block const*>(payload + payloadOffset);
+                payloadOffset += sizeof(adt_MCLQ_block);
+
+                uint64 existsMask = 0;
+                for (uint32 y = 0; y < ADT_CELL_SIZE; ++y)
                 {
-                    int cx = j * ADT_CELL_SIZE + x;
-                    if (liquid->flags[y][x] != 0x0F)
+                    for (uint32 x = 0; x < ADT_CELL_SIZE; ++x)
                     {
-                        liquid_show[cy][cx] = true;
-                        if (liquid->flags[y][x] & (1 << 7))
-                            liquid_flags[i][j] |= MAP_LIQUID_TYPE_DARK_WATER;
-                        ++count;
+                        uint8 const tileFlag = blk->flags[y][x];
+                        uint8 const low = tileFlag & 0x0F;
+                        if (low != 0x0F && (((low ^ liqIdx) & 3u) == 0))
+                        {
+                            uint64 const bit = uint64(1) << (y * ADT_CELL_SIZE + x);
+                            existsMask |= bit;
+                            if (tileFlag & (1u << 7))
+                                chunk.deepMask |= bit;
+
+                            if (tileFlag & (1u << 6))
+                                chunk.fishableMask |= bit;
+                        }
                     }
                 }
-            }
 
-            uint32 c_flag = cell->flags;
-            if (c_flag & (1 << 2))
-            {
-                liquid_entry[i][j] = 1;
-                liquid_flags[i][j] |= MAP_LIQUID_TYPE_WATER;            // water
-            }
-            if (c_flag & (1 << 3))
-            {
-                liquid_entry[i][j] = 2;
-                liquid_flags[i][j] |= MAP_LIQUID_TYPE_OCEAN;            // ocean
-            }
-            if (c_flag & (1 << 4))
-            {
-                liquid_entry[i][j] = 3;
-                liquid_flags[i][j] |= MAP_LIQUID_TYPE_MAGMA;            // magma/slime
-            }
+                if (!existsMask)
+                    continue;
 
-            if (!count && liquid_flags[i][j])
-                fprintf(stderr, "Wrong liquid detect in MCLQ chunk");
+                // On Map 530 (Outland), legacy MCLQ magma (index 2) maps to Green Lava (15)
+                uint16 const entry = (mapId == 530 && liqIdx == 2) ? 15 : static_cast<uint16>(liqIdx + 1);
+                uint8 const liqFlag = static_cast<uint8>(1u << liqIdx);
 
-            for (int y = 0; y <= ADT_CELL_SIZE; y++)
-            {
-                int cy = i * ADT_CELL_SIZE + y;
-                for (int x = 0; x <= ADT_CELL_SIZE; x++)
-                {
-                    int cx = j * ADT_CELL_SIZE + x;
-                    liquid_height[cy][cx] = liquid->liquid[y][x].height;
-                }
+                std::vector<float> verts((ADT_CELL_SIZE + 1) * (ADT_CELL_SIZE + 1));
+                for (uint32 y = 0; y <= ADT_CELL_SIZE; ++y)
+                    for (uint32 x = 0; x <= ADT_CELL_SIZE; ++x)
+                        verts[y * (ADT_CELL_SIZE + 1) + x] = blk->liquid[y][x].height;
+
+                ExtractedLiquidLayer layer;
+                packLayer(layer, entry, liqFlag, 0, 0, ADT_CELL_SIZE, ADT_CELL_SIZE, existsMask, std::move(verts));
+                chunk.layers.push_back(std::move(layer));
             }
         }
     }
 
-    // Get liquid map for grid (in WOTLK used MH2O chunk)
+    // Get liquid map for grid (in WotLK used MH2O chunk)
     adt_MH2O* h2o = adt.a_grid->getMH2O();
     if (h2o)
     {
@@ -733,149 +816,93 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, int
         {
             for (int32 j = 0; j < ADT_CELLS_PER_GRID; j++)
             {
-                adt_liquid_instance const* h = h2o->GetLiquidInstance(i,j);
-                if (!h)
+                uint32 const layerCount = h2o->GetLiquidInstanceCount(i, j);
+                if (!layerCount)
                     continue;
 
-                adt_liquid_attributes attrs = h2o->GetLiquidAttributes(i, j);
+                uint32 const chunkIdx = static_cast<uint32>(i * ADT_CELLS_PER_GRID + j);
+                ExtractedLiquidChunk& chunk = liquidChunks[chunkIdx];
+                adt_liquid_attributes const attrs = h2o->GetLiquidAttributes(i, j);
+                chunk.deepMask |= attrs.Deep;
+                chunk.fishableMask |= attrs.Fishable;
 
-                int32 count = 0;
-                uint64 existsMask = h2o->GetLiquidExistsBitmap(h);
-                for (int32 y = 0; y < h->GetHeight(); y++)
+                for (uint32 layerIdx = 0; layerIdx < layerCount; ++layerIdx)
                 {
-                    int32 cy = i * ADT_CELL_SIZE + y + h->GetOffsetY();
-                    for (int32 x = 0; x < h->GetWidth(); x++)
+                    adt_liquid_instance const* h = h2o->GetLiquidInstance(i, j, layerIdx);
+                    if (!h)
+                        continue;
+
+                    uint8 const ox = h->GetOffsetX();
+                    uint8 const oy = h->GetOffsetY();
+                    uint8 const w = h->GetWidth();
+                    uint8 const ht = h->GetHeight();
+                    if (!w || !ht || ox + w > ADT_CELL_SIZE || oy + ht > ADT_CELL_SIZE)
+                        continue;
+
+                    uint64 const existsMask = h2o->GetLiquidExistsBitmap(h);
+                    if (!existsMask)
+                        continue;
+
+                    uint8 liqFlag = 0;
+                    switch (LiquidTypes.at(h->LiquidType).SoundBank)
                     {
-                        int32 cx = j * ADT_CELL_SIZE + x + h->GetOffsetX();
-                        if (existsMask & 1)
-                        {
-                            liquid_show[cy][cx] = true;
-                            ++count;
-                        }
-                        existsMask >>= 1;
+                        case LIQUID_TYPE_WATER: liqFlag = MAP_LIQUID_TYPE_WATER; break;
+                        case LIQUID_TYPE_OCEAN: liqFlag = MAP_LIQUID_TYPE_OCEAN; break;
+                        case LIQUID_TYPE_MAGMA: liqFlag = MAP_LIQUID_TYPE_MAGMA; break;
+                        case LIQUID_TYPE_SLIME: liqFlag = MAP_LIQUID_TYPE_SLIME; break;
+                        default:
+                            printf("\nCan't find Liquid type %u for map %s\nchunk %d,%d\n", h->LiquidType, inputPath.c_str(), i, j);
+                            break;
                     }
-                }
 
-                liquid_entry[i][j] = h->LiquidType;
-                switch (LiquidTypes.at(h->LiquidType).SoundBank)
-                {
-                    case LIQUID_TYPE_WATER: liquid_flags[i][j] |= MAP_LIQUID_TYPE_WATER; break;
-                    case LIQUID_TYPE_OCEAN: liquid_flags[i][j] |= MAP_LIQUID_TYPE_OCEAN; if (attrs.Deep) liquid_flags[i][j] |= MAP_LIQUID_TYPE_DARK_WATER; break;
-                    case LIQUID_TYPE_MAGMA: liquid_flags[i][j] |= MAP_LIQUID_TYPE_MAGMA; break;
-                    case LIQUID_TYPE_SLIME: liquid_flags[i][j] |= MAP_LIQUID_TYPE_SLIME; break;
-                    default:
-                        printf("\nCan't find Liquid type %u for map %s\nchunk %d,%d\n", h->LiquidType, inputPath.c_str(), i, j);
-                        break;
-                }
+                    uint32 const vertCount = (static_cast<uint32>(w) + 1) * (static_cast<uint32>(ht) + 1);
+                    std::vector<float> verts(vertCount);
+                    for (uint32 pos = 0; pos < vertCount; ++pos)
+                        verts[pos] = h2o->GetLiquidHeight(h, static_cast<int32>(pos));
 
-                if (!count && liquid_flags[i][j])
-                    printf("Wrong liquid detect in MH2O chunk");
-
-                int32 pos = 0;
-                for (int32 y = 0; y <= h->GetHeight(); y++)
-                {
-                    int cy = i * ADT_CELL_SIZE + y + h->GetOffsetY();
-                    for (int32 x = 0; x <= h->GetWidth(); x++)
-                    {
-                        int32 cx = j * ADT_CELL_SIZE + x + h->GetOffsetX();
-                        liquid_height[cy][cx] = h2o->GetLiquidHeight(h, pos);
-
-                        pos++;
-                    }
+                    ExtractedLiquidLayer layer;
+                    packLayer(layer, h->LiquidType, liqFlag, ox, oy, w, ht, existsMask, std::move(verts));
+                    chunk.layers.push_back(std::move(layer));
                 }
             }
         }
     }
+
     //============================================
-    // Pack liquid data
+    // Pack liquid data (v10 per-chunk multi-layer)
     //============================================
-    uint16 firstLiquidType = liquid_entry[0][0];
-    uint8 firstLiquidFlag = liquid_flags[0][0];
-    bool fullType = false;
-    for (int y = 0; y < ADT_CELLS_PER_GRID; y++)
+    uint16 nonEmptyLiquidChunks = 0;
+    uint32 liquidBytes = sizeof(map_liquidHeader);
+    for (uint32 idx = 0; idx < liquidChunks.size(); ++idx)
     {
-        for (int x = 0; x < ADT_CELLS_PER_GRID; x++)
+        if (liquidChunks[idx].layers.empty())
+            continue;
+
+        ++nonEmptyLiquidChunks;
+        liquidBytes += sizeof(map_liquidChunkHeader);
+        for (ExtractedLiquidLayer const& layer : liquidChunks[idx].layers)
         {
-            if (liquid_entry[y][x] != firstLiquidType || liquid_flags[y][x] != firstLiquidFlag)
-            {
-                fullType = true;
-                y = ADT_CELLS_PER_GRID;
-                break;
-            }
+            liquidBytes += sizeof(map_liquidLayerHeader);
+            if (layer.header.flags & MAP_LIQUID_LAYER_FLAT_HEIGHT)
+                liquidBytes += sizeof(float);
+            else
+                liquidBytes += static_cast<uint32>(layer.heights.size() * sizeof(float));
         }
     }
 
-    map_liquidHeader liquidHeader;
-
-    // no water data (if all grid have 0 liquid type)
-    if (firstLiquidFlag == 0 && !fullType)
+    map_liquidHeader liquidHeader{};
+    if (nonEmptyLiquidChunks == 0)
     {
-        // No liquid data
         map.liquidMapOffset = 0;
-        map.liquidMapSize   = 0;
+        map.liquidMapSize = 0;
     }
     else
     {
-        int minX = 255, minY = 255;
-        int maxX = 0, maxY = 0;
-        maxHeight = -20000;
-        minHeight = 20000;
-        for (int y = 0; y < ADT_GRID_SIZE; y++)
-        {
-            for (int x = 0; x < ADT_GRID_SIZE; x++)
-            {
-                if (liquid_show[y][x])
-                {
-                    if (minX > x) minX = x;
-                    if (maxX < x) maxX = x;
-                    if (minY > y) minY = y;
-                    if (maxY < y) maxY = y;
-                    float h = liquid_height[y][x];
-                    if (maxHeight < h) maxHeight = h;
-                    if (minHeight > h) minHeight = h;
-                }
-                else
-                {
-                    liquid_height[y][x] = CONF_use_minHeight;
-
-                    if (minHeight > CONF_use_minHeight)
-                    {
-                        minHeight = CONF_use_minHeight;
-                    }
-                }
-            }
-        }
         map.liquidMapOffset = map.heightMapOffset + map.heightMapSize;
-        map.liquidMapSize = sizeof(map_liquidHeader);
-        liquidHeader.fourcc = *(uint32 const*)MAP_LIQUID_MAGIC;
-        liquidHeader.flags = 0;
-        liquidHeader.liquidType = 0;
-        liquidHeader.offsetX = minX;
-        liquidHeader.offsetY = minY;
-        liquidHeader.width   = maxX - minX + 1 + 1;
-        liquidHeader.height  = maxY - minY + 1 + 1;
-        liquidHeader.liquidLevel = minHeight;
-
-        if (maxHeight == minHeight)
-            liquidHeader.flags |= MAP_LIQUID_NO_HEIGHT;
-
-        // Not need store if flat surface
-        if (CONF_allow_float_to_int && (maxHeight - minHeight) < CONF_flat_liquid_delta_limit)
-            liquidHeader.flags |= MAP_LIQUID_NO_HEIGHT;
-
-        if (!fullType)
-            liquidHeader.flags |= MAP_LIQUID_NO_TYPE;
-
-        if (liquidHeader.flags & MAP_LIQUID_NO_TYPE)
-        {
-            liquidHeader.liquidFlags = firstLiquidFlag;
-            liquidHeader.liquidType = firstLiquidType;
-        }
-        else
-            map.liquidMapSize += sizeof(liquid_entry) + sizeof(liquid_flags);
-
-        if (!(liquidHeader.flags & MAP_LIQUID_NO_HEIGHT))
-            map.liquidMapSize += sizeof(float) * liquidHeader.width * liquidHeader.height;
+        map.liquidMapSize = liquidBytes;
+        liquidHeader.fourcc = *reinterpret_cast<uint32 const*>(MAP_LIQUID_MAGIC);
+        liquidHeader.chunkCount = nonEmptyLiquidChunks;
+        liquidHeader.reserved = 0;
     }
 
     bool hasHoles = false;
@@ -887,25 +914,42 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, int
             adt_MCNK* cell = cells->getMCNK(i, j);
             if (!cell)
                 continue;
+
             holes[i][j] = cell->holes;
             if (!hasHoles && cell->holes != 0)
                 hasHoles = true;
+
+            if (cell->flags & 0x2)
+            {
+                uint32 const idx = static_cast<uint32>(i * ADT_CELLS_PER_GRID + j);
+                impassable[idx >> 6] |= (uint64(1) << (idx & 63));
+                hasImpassable = true;
+            }
         }
     }
 
+    uint32 nextOffset = map.liquidMapOffset ? (map.liquidMapOffset + map.liquidMapSize) : (map.heightMapOffset + map.heightMapSize);
     if (hasHoles)
     {
-        if (map.liquidMapOffset)
-            map.holesOffset = map.liquidMapOffset + map.liquidMapSize;
-        else
-            map.holesOffset = map.heightMapOffset + map.heightMapSize;
-
+        map.holesOffset = nextOffset;
         map.holesSize = sizeof(holes);
+        nextOffset += map.holesSize;
     }
     else
     {
         map.holesOffset = 0;
         map.holesSize = 0;
+    }
+
+    if (hasImpassable)
+    {
+        map.impassableOffset = nextOffset;
+        map.impassableSize = sizeof(impassable);
+    }
+    else
+    {
+        map.impassableOffset = 0;
+        map.impassableSize = 0;
     }
 
     // Ok all data prepared - store it
@@ -952,21 +996,38 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, int
     if (map.liquidMapOffset)
     {
         fwrite(&liquidHeader, sizeof(liquidHeader), 1, output);
-        if (!(liquidHeader.flags & MAP_LIQUID_NO_TYPE))
+        for (uint32 idx = 0; idx < liquidChunks.size(); ++idx)
         {
-            fwrite(liquid_entry, sizeof(liquid_entry), 1, output);
-            fwrite(liquid_flags, sizeof(liquid_flags), 1, output);
-        }
-        if (!(liquidHeader.flags & MAP_LIQUID_NO_HEIGHT))
-        {
-            for (int y = 0; y < liquidHeader.height; y++)
-                fwrite(&liquid_height[y + liquidHeader.offsetY][liquidHeader.offsetX], sizeof(float), liquidHeader.width, output);
+            ExtractedLiquidChunk const& chunk = liquidChunks[idx];
+            if (chunk.layers.empty())
+                continue;
+
+            map_liquidChunkHeader chunkHeader{};
+            chunkHeader.deepMask = chunk.deepMask;
+            chunkHeader.fishableMask = chunk.fishableMask;
+            chunkHeader.chunkIndex = static_cast<uint16>(idx);
+            chunkHeader.layerCount = static_cast<uint16>(chunk.layers.size());
+            chunkHeader.reserved = 0;
+            fwrite(&chunkHeader, sizeof(chunkHeader), 1, output);
+
+            for (ExtractedLiquidLayer const& layer : chunk.layers)
+            {
+                fwrite(&layer.header, sizeof(layer.header), 1, output);
+                if (layer.header.flags & MAP_LIQUID_LAYER_FLAT_HEIGHT)
+                    fwrite(&layer.flatHeight, sizeof(float), 1, output);
+                else
+                    fwrite(layer.heights.data(), sizeof(float), layer.heights.size(), output);
+            }
         }
     }
 
     // store hole data
     if (hasHoles)
         fwrite(holes, map.holesSize, 1, output);
+
+    // store impassable chunk bitmask
+    if (hasImpassable)
+        fwrite(impassable.data(), map.impassableSize, 1, output);
 
     fclose(output);
 
@@ -1010,7 +1071,7 @@ void ExtractMapsFromMpq(uint32 build)
                     continue;
                 mpqFileName = Acore::StringFormat(R"(World\Maps\{}\{}_{}_{}.adt)", map_ids[z].name, map_ids[z].name, x, y);
                 outputFileName = Acore::StringFormat("{}/maps/{:03}{:02}{:02}.map", output_path, map_ids[z].id, y, x);
-                ConvertADT(mpqFileName, outputFileName, y, x, build);
+                ConvertADT(mpqFileName, outputFileName, map_ids[z].id, y, x, build);
             }
             // draw progress bar
             printf("Processing........................%d%%\r", (100 * (y + 1)) / WDT_MAP_SIZE);

@@ -19,6 +19,7 @@
 #define ADT_H
 
 #include "loadlib.h"
+#include <cstring>
 
 #define TILESIZE (533.33333f)
 #define CHUNKSIZE ((TILESIZE) / 16.0f)
@@ -86,6 +87,16 @@ public:
     uint8 data[84];
     bool  prepareLoadedData();
 };
+
+struct adt_MCLQ_block
+{
+    float height1;
+    float height2;
+    adt_MCLQ::liquid_data liquid[ADT_CELL_SIZE + 1][ADT_CELL_SIZE + 1];
+    uint8 flags[ADT_CELL_SIZE][ADT_CELL_SIZE];
+    uint8 data[84];
+};
+static_assert(sizeof(adt_MCLQ_block) == 804, "Unexpected adt_MCLQ_block size");
 
 //
 // Adt file cell chunk
@@ -231,10 +242,16 @@ public:
 
     bool   prepareLoadedData();
 
-    adt_liquid_instance const* GetLiquidInstance(int32 x, int32 y) const
+    uint32 GetLiquidInstanceCount(int32 x, int32 y) const
     {
-        if (liquid[x][y].used && liquid[x][y].OffsetInstances)
-            return (adt_liquid_instance *)((uint8*)this + 8 + liquid[x][y].OffsetInstances);
+        return liquid[x][y].OffsetInstances ? liquid[x][y].used : 0;
+    }
+
+    adt_liquid_instance const* GetLiquidInstance(int32 x, int32 y, uint32 layer = 0) const
+    {
+        if (layer < liquid[x][y].used && liquid[x][y].OffsetInstances)
+            return reinterpret_cast<adt_liquid_instance const*>(reinterpret_cast<uint8 const*>(this) + 8 + liquid[x][y].OffsetInstances) + layer;
+
         return nullptr;
     }
 
@@ -315,10 +332,18 @@ public:
 
     uint64 GetLiquidExistsBitmap(adt_liquid_instance const* h) const
     {
-        if (h->OffsetExistsBitmap)
-            return *((uint64 *)((uint8*)this + 8 + h->OffsetExistsBitmap));
-        else
-            return 0xFFFFFFFFFFFFFFFFuLL;
+        uint32 const tileCount = static_cast<uint32>(h->GetWidth()) * static_cast<uint32>(h->GetHeight());
+        if (!tileCount || tileCount > 64)
+            return 0;
+
+        uint64 const fullMask = (tileCount == 64) ? 0xFFFFFFFFFFFFFFFFuLL : ((1uLL << tileCount) - 1uLL);
+        if (!h->OffsetExistsBitmap)
+            return fullMask;
+
+        uint32 const byteCount = (tileCount + 7) / 8;
+        uint64 mask = 0;
+        std::memcpy(&mask, reinterpret_cast<uint8 const*>(this) + 8 + h->OffsetExistsBitmap, byteCount);
+        return mask & fullMask;
     }
 };
 

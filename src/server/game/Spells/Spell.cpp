@@ -1583,6 +1583,14 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                             prevZ = tstZ;
                         }
 
+                        if (map->IsImpassable(tstX, tstY))
+                        {
+                            destx = prevX;
+                            desty = prevY;
+                            destz = prevZ;
+                            break;
+                        }
+
                         float const prevGround = ground;
                         tstZ = map->GetHeight(phasemask, tstX, tstY, prevZ + maxtravelDistZ, true);
                         ground = tstZ;
@@ -1748,6 +1756,22 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         // move back a bit
                         destx = destx - (0.6 * cos(pos.GetOrientation()));
                         desty = desty - (0.6 * sin(pos.GetOrientation()));
+                    }
+
+                    float const segLen = std::hypot(destx - pos.GetPositionX(), desty - pos.GetPositionY());
+                    uint32 const segSteps = std::max<uint32>(1, static_cast<uint32>(std::ceil(segLen / 2.0f)));
+                    float const stepDx = (destx - pos.GetPositionX()) / static_cast<float>(segSteps);
+                    float const stepDy = (desty - pos.GetPositionY()) / static_cast<float>(segSteps);
+                    for (uint32 s = 1; s <= segSteps; ++s)
+                    {
+                        float const sx = pos.GetPositionX() + static_cast<float>(s) * stepDx;
+                        float const sy = pos.GetPositionY() + static_cast<float>(s) * stepDy;
+                        if (map->IsImpassable(sx, sy))
+                        {
+                            destx = pos.GetPositionX() + static_cast<float>(s - 1) * stepDx;
+                            desty = pos.GetPositionY() + static_cast<float>(s - 1) * stepDy;
+                            break;
+                        }
                     }
 
                     lastpos.Relocate(destx, desty, z, pos.GetOrientation());

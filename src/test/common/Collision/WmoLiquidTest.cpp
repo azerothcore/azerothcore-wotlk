@@ -16,6 +16,7 @@
  */
 
 #include "WorldModel.h"
+
 #include "VMapDefinitions.h"
 #include "gtest/gtest.h"
 

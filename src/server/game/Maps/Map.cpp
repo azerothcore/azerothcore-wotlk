@@ -1247,6 +1247,14 @@ float Map::GetMaxHeight(float x, float y) const
     return MAX_HEIGHT;
 }
 
+bool Map::IsImpassable(float x, float y) const
+{
+    if (GridTerrainData const* grid = const_cast<Map*>(this)->GetGridTerrainData(x, y))
+        return grid->isImpassable(x, y);
+
+    return false;
+}
+
 static inline bool IsInWMOInterior(uint32 mogpFlags)
 {
     return (mogpFlags & 0x2000) != 0;
@@ -1353,16 +1361,21 @@ LiquidData const Map::GetLiquidData(uint32 phaseMask, float x, float y, float z,
     LiquidData liquidData;
     liquidData.Status = LIQUID_MAP_NO_WATER;
 
+    GridTerrainData* gmap = const_cast<Map*>(this)->GetGridTerrainData(x, y);
+    float const gridMapHeight = gmap ? gmap->getHeight(x, y) : INVALID_HEIGHT;
+
     VMAP::AreaAndLiquidData vmapData;
     VMAP::AreaAndLiquidData dynData;
     VMAP::AreaAndLiquidData* wmoData = nullptr;
     _mapCollisionData.GetStaticTree().GetAreaAndLiquidData(x, y, z, ReqLiquidType, vmapData);
     _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, ReqLiquidType, dynData);
 
-    if (vmapData.floorZ > VMAP_INVALID_HEIGHT && G3D::fuzzyGe(z, vmapData.floorZ - GROUND_HEIGHT_TOLERANCE))
+    if (vmapData.floorZ > VMAP_INVALID_HEIGHT && G3D::fuzzyGe(z, vmapData.floorZ - GROUND_HEIGHT_TOLERANCE) &&
+        (G3D::fuzzyLt(z, gridMapHeight - GROUND_HEIGHT_TOLERANCE) || vmapData.floorZ > gridMapHeight))
         wmoData = &vmapData;
 
     if (dynData.floorZ > VMAP_INVALID_HEIGHT && G3D::fuzzyGe(z, dynData.floorZ - GROUND_HEIGHT_TOLERANCE) &&
+        (G3D::fuzzyLt(z, gridMapHeight - GROUND_HEIGHT_TOLERANCE) || dynData.floorZ > gridMapHeight) &&
         (!wmoData || dynData.floorZ > wmoData->floorZ))
         wmoData = &dynData;
 
@@ -1376,7 +1389,7 @@ LiquidData const Map::GetLiquidData(uint32 phaseMask, float x, float y, float z,
         {
             LOG_DEBUG("maps", "GetLiquidStatus(): vmap liquid level: {} ground: {} type: {}", wmoData->liquidInfo->level, wmoData->floorZ, wmoData->liquidInfo->type);
             // Check water level and ground level
-            if (wmoData->liquidInfo->level > wmoData->floorZ && G3D::fuzzyGe(z, wmoData->floorZ - GROUND_HEIGHT_TOLERANCE))
+            if (wmoData->liquidInfo->level > wmoData->floorZ)
             {
                 uint32 liquidFlagType = 0;
                 if (LiquidTypeEntry const* liq = sLiquidTypeStore.LookupEntry(wmoData->liquidInfo->type))
@@ -1406,6 +1419,7 @@ LiquidData const Map::GetLiquidData(uint32 phaseMask, float x, float y, float z,
                 liquidData.DepthLevel = wmoData->floorZ;
                 liquidData.Entry = wmoData->liquidInfo->type;
                 liquidData.Flags = 1 << liquidFlagType;
+                liquidData.IsFishable = true;
 
                 float delta = wmoData->liquidInfo->level - z;
 
@@ -1422,24 +1436,14 @@ LiquidData const Map::GetLiquidData(uint32 phaseMask, float x, float y, float z,
         }
     }
 
-    if (useGridLiquid)
+    if (useGridLiquid && gmap)
     {
-        if (GridTerrainData* gmap = const_cast<Map*>(this)->GetGridTerrainData(x, y))
-        {
-            LiquidData const& map_data = gmap->GetLiquidData(x, y, z, collisionHeight, ReqLiquidType);
-            // Do not overwrite higher WMO liquid with lower terrain liquid
-            if (map_data.Status != LIQUID_MAP_NO_WATER &&
-                (!wmoData || map_data.Level > wmoData->floorZ) &&
-                (liquidData.Status == LIQUID_MAP_NO_WATER || map_data.Level > liquidData.Level))
-            {
-                uint32 liquidEntry = map_data.Entry;
-                if (GetId() == MAP_OUTLAND && liquidEntry == 3)
-                    liquidEntry = 15;
-
-                liquidData = map_data;
-                liquidData.Entry = liquidEntry;
-            }
-        }
+        LiquidData const& map_data = gmap->GetLiquidData(x, y, z, collisionHeight, ReqLiquidType);
+        // Do not overwrite higher WMO liquid with lower terrain liquid
+        if (map_data.Status != LIQUID_MAP_NO_WATER &&
+            (!wmoData || map_data.Level > wmoData->floorZ) &&
+            (liquidData.Status == LIQUID_MAP_NO_WATER || map_data.Level > liquidData.Level))
+            liquidData = map_data;
     }
 
     return liquidData;
@@ -1553,6 +1557,7 @@ void Map::GetFullTerrainStatusForPosition(uint32 phaseMask, float x, float y, fl
         data.liquidInfo.DepthLevel = wmoData->floorZ;
         data.liquidInfo.Entry = liquidType;
         data.liquidInfo.Flags = 1 << liquidFlagType;
+        data.liquidInfo.IsFishable = true;
 
         // Get position delta
         float delta = wmoData->liquidInfo->level - z;
@@ -1574,14 +1579,7 @@ void Map::GetFullTerrainStatusForPosition(uint32 phaseMask, float x, float y, fl
         if (gridLiquidData.Status != LIQUID_MAP_NO_WATER &&
             (!wmoData || gridLiquidData.Level > wmoData->floorZ) &&
             (data.liquidInfo.Status == LIQUID_MAP_NO_WATER || gridLiquidData.Level > data.liquidInfo.Level))
-        {
-            uint32 liquidEntry = gridLiquidData.Entry;
-            if (GetId() == MAP_OUTLAND && liquidEntry == 3)
-                liquidEntry = 15;
-
             data.liquidInfo = gridLiquidData;
-            data.liquidInfo.Entry = liquidEntry;
-        }
     }
 }
 
@@ -3575,6 +3573,9 @@ bool Map::CheckCollisionAndGetValidCoords(WorldObject const* source, float start
             return false;
         }
     }
+
+    if (IsImpassable(destX, destY))
+        return false;
 
     return !failOnCollision || !collided;
 }

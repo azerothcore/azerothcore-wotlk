@@ -24,13 +24,9 @@
 #include "TestCreature.h"
 #include "TestMap.h"
 #include "VMapDefinitions.h"
-#include "VMapFactory.h"
-#include "VMapMgr2.h"
 #include "WorldModel.h"
-#include "WorldModelStore.h"
 #include "gtest/gtest.h"
 #include <array>
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -44,6 +40,7 @@ namespace
     constexpr uint32 TEST_GO_DISPLAY_OUTLAND_OCEAN = 900103;
     constexpr uint32 TEST_CREATURE_DISPLAY_ID = 900104;
     constexpr uint32 TEST_CREATURE_MODEL_ID = 900104;
+    constexpr uint32 TEST_GO_DISPLAY_UNDERGROUND_INTERIOR = 900105;
 
     class StaticOwner final : public GameObjectModelOwnerBase
     {
@@ -105,7 +102,8 @@ namespace
         uint32 liquidType,
         uint32 mogpFlags,
         uint32 groupId,
-        uint32 rootId)
+        uint32 rootId,
+        bool hasLiquid = true)
     {
         G3D::AABox const bound(G3D::Vector3(-10.0f, -10.0f, -2.0f), G3D::Vector3(10.0f, 10.0f, 20.0f));
         VMAP::GroupModel group(mogpFlags, groupId, bound);
@@ -123,9 +121,12 @@ namespace
         tris.emplace_back(1, 2, 4);
         group.setMeshData(verts, tris);
 
-        auto* liquid = new VMAP::WmoLiquid(0, 0, G3D::Vector3(-10.0f, -10.0f, liquidZLocal), liquidType);
-        liquid->GetHeightStorage()[0] = liquidZLocal;
-        group.setLiquidData(liquid);
+        if (hasLiquid)
+        {
+            auto* liquid = new VMAP::WmoLiquid(0, 0, G3D::Vector3(-10.0f, -10.0f, liquidZLocal), liquidType);
+            liquid->GetHeightStorage()[0] = liquidZLocal;
+            group.setLiquidData(liquid);
+        }
 
         std::vector<VMAP::GroupModel> groups;
         groups.push_back(group);
@@ -136,12 +137,14 @@ namespace
         ASSERT_TRUE(model.writeFile(path.string()));
     }
 
-    void WriteFlatLiquidMapV9(
+    void WriteFlatLiquidMapV10(
         std::filesystem::path const& path,
         float terrainHeight,
         uint16 liquidEntry,
         uint8 liquidFlags,
-        float liquidLevel)
+        float liquidLevel,
+        uint64 deepMask = 0,
+        std::array<uint64, 4> const* impassable = nullptr)
     {
         map_fileheader header{};
         header.mapMagic = MapMagic.asUInt;
@@ -161,21 +164,21 @@ namespace
 
         map_liquidHeader liquidHeader{};
         liquidHeader.fourcc = MapLiquidMagic.asUInt;
-        liquidHeader.flags = MAP_LIQUID_NO_TYPE | MAP_LIQUID_NO_HEIGHT;
-        liquidHeader.liquidFlags = liquidFlags;
-        liquidHeader.liquidType = liquidEntry;
-        liquidHeader.offsetX = 0;
-        liquidHeader.offsetY = 0;
-        liquidHeader.width = 129;
-        liquidHeader.height = 129;
-        liquidHeader.liquidLevel = liquidLevel;
+        liquidHeader.chunkCount = 256;
+        liquidHeader.reserved = 0;
 
         header.areaMapOffset = sizeof(map_fileheader);
         header.areaMapSize = sizeof(map_areaHeader);
         header.heightMapOffset = header.areaMapOffset + header.areaMapSize;
         header.heightMapSize = sizeof(map_heightHeader);
         header.liquidMapOffset = header.heightMapOffset + header.heightMapSize;
-        header.liquidMapSize = sizeof(map_liquidHeader);
+        header.liquidMapSize = sizeof(map_liquidHeader) + 256 * (sizeof(map_liquidChunkHeader) + sizeof(map_liquidLayerHeader) + sizeof(float));
+
+        if (impassable)
+        {
+            header.impassableOffset = header.liquidMapOffset + header.liquidMapSize;
+            header.impassableSize = static_cast<uint32>(sizeof(*impassable));
+        }
 
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
         ASSERT_TRUE(out.is_open());
@@ -183,6 +186,32 @@ namespace
         out.write(reinterpret_cast<char const*>(&areaHeader), sizeof(areaHeader));
         out.write(reinterpret_cast<char const*>(&heightHeader), sizeof(heightHeader));
         out.write(reinterpret_cast<char const*>(&liquidHeader), sizeof(liquidHeader));
+
+        for (uint16 idx = 0; idx < 256; ++idx)
+        {
+            map_liquidChunkHeader ch{};
+            ch.deepMask = deepMask;
+            ch.fishableMask = 0xFFFFFFFFFFFFFFFFuLL;
+            ch.chunkIndex = idx;
+            ch.layerCount = 1;
+            ch.reserved = 0;
+            out.write(reinterpret_cast<char const*>(&ch), sizeof(ch));
+
+            map_liquidLayerHeader lh{};
+            lh.existsMask = 0xFFFFFFFFFFFFFFFFuLL;
+            lh.liquidEntry = liquidEntry;
+            lh.liquidFlags = liquidFlags;
+            lh.flags = MAP_LIQUID_LAYER_FLAT_HEIGHT;
+            lh.offsetX = 0;
+            lh.offsetY = 0;
+            lh.width = 8;
+            lh.height = 8;
+            out.write(reinterpret_cast<char const*>(&lh), sizeof(lh));
+            out.write(reinterpret_cast<char const*>(&liquidLevel), sizeof(float));
+        }
+
+        if (impassable)
+            out.write(reinterpret_cast<char const*>(impassable->data()), sizeof(*impassable));
     }
 
     void AppendModelEntry(std::ofstream& out, uint32 displayId, std::string const& name)
@@ -233,6 +262,8 @@ protected:
         WriteSyntheticWmoFile(TempRoot / "vmaps" / "test_pool.vmo", 0.0f, 5.0f, 1, 0x08, 701, 801);
         WriteSyntheticWmoFile(TempRoot / "vmaps" / "test_underfloor.vmo", 0.0f, -5.0f, 1, 0x08, 702, 802);
         WriteSyntheticWmoFile(TempRoot / "vmaps" / "test_outland_ocean.vmo", 0.0f, 5.0f, 2, 0x08, 703, 803);
+        WriteSyntheticWmoFile(
+            TempRoot / "vmaps" / "test_underground_interior.vmo", 0.0f, 0.0f, 0, 0x2000, 704, 804, false);
 
         std::ofstream listFile(TempRoot / "vmaps" / VMAP::GAMEOBJECT_MODELS, std::ios::binary | std::ios::trunc);
         ASSERT_TRUE(listFile.is_open());
@@ -240,6 +271,7 @@ protected:
         AppendModelEntry(listFile, TEST_GO_DISPLAY_POOL, "test_pool");
         AppendModelEntry(listFile, TEST_GO_DISPLAY_UNDERFLOOR, "test_underfloor");
         AppendModelEntry(listFile, TEST_GO_DISPLAY_OUTLAND_OCEAN, "test_outland_ocean");
+        AppendModelEntry(listFile, TEST_GO_DISPLAY_UNDERGROUND_INTERIOR, "test_underground_interior");
         listFile.close();
 
         LoadGameObjectModelList(TempRoot.string() + "/");
@@ -327,7 +359,7 @@ TEST_F(MapTerrainTest, GetLiquidDataUnderFloorGuardAndHigherWmoPrecedence)
     // 2. Dynamic WMO with liquid at 15.0 (floorZ=10.0) over terrain liquid at 12.0 (terrain ground=8.0):
     //    GetLiquidData must find dynamic WMO liquid AND not let lower terrain liquid (12.0) overwrite it.
     std::filesystem::path const mapPath = TempRoot / "lower_terrain_liq.map";
-    WriteFlatLiquidMapV9(mapPath, 8.0f, 2, MAP_LIQUID_TYPE_OCEAN, 12.0f);
+    WriteFlatLiquidMapV10(mapPath, 8.0f, 2, MAP_LIQUID_TYPE_OCEAN, 12.0f);
     auto terrain = std::make_shared<GridTerrainData>();
     ASSERT_EQ(terrain->Load(mapPath.string()), TerrainMapDataReadResult::Success);
     map.AttachTerrain(wx, wy, terrain);
@@ -392,7 +424,7 @@ TEST_F(MapTerrainTest, PathGeneratorGetNavTerrainBitmasks)
 
     // 1. OCEAN | DARK_WATER (0x12) -> NAV_WATER
     std::filesystem::path const deepOceanPath = TempRoot / "deep_ocean.map";
-    WriteFlatLiquidMapV9(deepOceanPath, 0.0f, 2, MAP_LIQUID_TYPE_OCEAN | MAP_LIQUID_TYPE_DARK_WATER, 15.0f);
+    WriteFlatLiquidMapV10(deepOceanPath, 0.0f, 2, MAP_LIQUID_TYPE_OCEAN, 15.0f, 0xFFFFFFFFFFFFFFFFuLL);
     auto deepOcean = std::make_shared<GridTerrainData>();
     ASSERT_EQ(deepOcean->Load(deepOceanPath.string()), TerrainMapDataReadResult::Success);
     map.AttachTerrain(wx, wy, deepOcean);
@@ -400,7 +432,7 @@ TEST_F(MapTerrainTest, PathGeneratorGetNavTerrainBitmasks)
 
     // 2. SLIME -> NAV_SLIME
     std::filesystem::path const slimePath = TempRoot / "slime.map";
-    WriteFlatLiquidMapV9(slimePath, 0.0f, 4, MAP_LIQUID_TYPE_SLIME, 15.0f);
+    WriteFlatLiquidMapV10(slimePath, 0.0f, 4, MAP_LIQUID_TYPE_SLIME, 15.0f);
     auto slime = std::make_shared<GridTerrainData>();
     ASSERT_EQ(slime->Load(slimePath.string()), TerrainMapDataReadResult::Success);
     map.AttachTerrain(wx, wy, slime);
@@ -408,9 +440,65 @@ TEST_F(MapTerrainTest, PathGeneratorGetNavTerrainBitmasks)
 
     // 3. MAGMA -> NAV_MAGMA
     std::filesystem::path const magmaPath = TempRoot / "magma.map";
-    WriteFlatLiquidMapV9(magmaPath, 0.0f, 3, MAP_LIQUID_TYPE_MAGMA, 15.0f);
+    WriteFlatLiquidMapV10(magmaPath, 0.0f, 3, MAP_LIQUID_TYPE_MAGMA, 15.0f);
     auto magma = std::make_shared<GridTerrainData>();
     ASSERT_EQ(magma->Load(magmaPath.string()), TerrainMapDataReadResult::Success);
     map.AttachTerrain(wx, wy, magma);
     EXPECT_EQ(CallGetNavTerrain(path, wx, wy, 10.0f), NAV_MAGMA);
+}
+
+TEST_F(MapTerrainTest, MapIsImpassableReflectsChunkBitmask)
+{
+    TerrainTestMap map;
+    float const wx = 200.0f;
+    float const wy = 200.0f;
+    int const lx = static_cast<int>(std::floor(16.0f * (32.0f - wx / SIZE_OF_GRIDS))) & 15;
+    int const ly = static_cast<int>(std::floor(16.0f * (32.0f - wy / SIZE_OF_GRIDS))) & 15;
+    uint32 const idx = static_cast<uint32>(lx * 16 + ly);
+
+    std::array<uint64, 4> impassable{};
+    impassable[idx >> 6] |= (1uLL << (idx & 63));
+
+    std::filesystem::path const impPath = TempRoot / "impassable.map";
+    WriteFlatLiquidMapV10(impPath, 10.0f, 1, MAP_LIQUID_TYPE_WATER, 0.0f, 0, &impassable);
+    auto terrain = std::make_shared<GridTerrainData>();
+    ASSERT_EQ(terrain->Load(impPath.string()), TerrainMapDataReadResult::Success);
+    map.AttachTerrain(wx, wy, terrain);
+
+    EXPECT_TRUE(map.IsImpassable(wx, wy));
+    EXPECT_FALSE(map.IsImpassable(wx + 40.0f, wy));
+}
+
+TEST_F(MapTerrainTest, GetLiquidDataIgnoresUndergroundWmoBelowTerrain)
+{
+    TerrainTestMap map;
+    float const wx = 200.0f;
+    float const wy = 200.0f;
+
+    // Terrain floor at z=20 with water surface at z=25.
+    std::filesystem::path const waterPath = TempRoot / "above_underground_wmo.map";
+    WriteFlatLiquidMapV10(waterPath, 20.0f, 1, MAP_LIQUID_TYPE_WATER, 25.0f);
+    auto terrain = std::make_shared<GridTerrainData>();
+    ASSERT_EQ(terrain->Load(waterPath.string()), TerrainMapDataReadResult::Success);
+    map.AttachTerrain(wx, wy, terrain);
+
+    // Dry underground WMO interior (mogpFlags 0x2000) placed at z=10 (floor z=10 < terrain z=20)
+    // with world bounds [8, 30] and mesh [10, 28] enclosing the query at z=22.
+    std::unique_ptr<GameObjectModel> undergroundWmo(GameObjectModel::Create(
+        std::make_unique<StaticOwner>(TEST_GO_DISPLAY_UNDERGROUND_INTERIOR, G3D::Vector3(wx, wy, 10.0f)),
+        TempRoot.string() + "/"));
+    ASSERT_NE(undergroundWmo, nullptr);
+    map.InsertDynamicModel(*undergroundWmo);
+
+    LiquidData const inWater = map.GetLiquidData(1, wx, wy, 22.0f, 2.0f, {});
+    EXPECT_EQ(inWater.Status, LIQUID_MAP_UNDER_WATER);
+    EXPECT_EQ(inWater.Entry, 1u);
+    EXPECT_FLOAT_EQ(inWater.Level, 25.0f);
+
+    // Filtered-out liquid query returns NO_WATER with IsFishable == false.
+    LiquidData const noLiquid = map.GetLiquidData(1, wx, wy, 22.0f, 2.0f, MAP_LIQUID_TYPE_MAGMA);
+    EXPECT_EQ(noLiquid.Status, LIQUID_MAP_NO_WATER);
+    EXPECT_FALSE(noLiquid.IsFishable);
+
+    map.RemoveDynamicModel(*undergroundWmo);
 }

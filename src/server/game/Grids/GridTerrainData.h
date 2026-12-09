@@ -53,7 +53,7 @@ union u_map_magic
 };
 
 const u_map_magic MapMagic        = { {'M', 'A', 'P', 'S'} };
-const uint32 MapVersionMagic      = 9;
+const uint32 MapVersionMagic      = 10;
 const u_map_magic MapAreaMagic    = { {'A', 'R', 'E', 'A'} };
 const u_map_magic MapHeightMagic  = { {'M', 'H', 'G', 'T'} };
 const u_map_magic MapLiquidMagic  = { {'M', 'L', 'I', 'Q'} };
@@ -71,6 +71,8 @@ struct map_fileheader
     uint32 liquidMapSize;
     uint32 holesOffset;
     uint32 holesSize;
+    uint32 impassableOffset;
+    uint32 impassableSize;
 };
 
 #define MAP_AREA_NO_AREA      0x0001
@@ -95,21 +97,38 @@ struct map_heightHeader
     float  gridMaxHeight;
 };
 
-#define MAP_LIQUID_NO_TYPE    0x0001
-#define MAP_LIQUID_NO_HEIGHT  0x0002
+#define MAP_LIQUID_LAYER_FLAT_HEIGHT 0x01
 
 struct map_liquidHeader
 {
     uint32 fourcc;
-    uint8 flags;
-    uint8 liquidFlags;
-    uint16 liquidType;
+    uint16 chunkCount;
+    uint16 reserved;
+};
+static_assert(sizeof(map_liquidHeader) == 8, "Unexpected map_liquidHeader size");
+
+struct map_liquidChunkHeader
+{
+    uint64 deepMask;
+    uint64 fishableMask;
+    uint16 chunkIndex;
+    uint16 layerCount;
+    uint32 reserved;
+};
+static_assert(sizeof(map_liquidChunkHeader) == 24, "Unexpected map_liquidChunkHeader size");
+
+struct map_liquidLayerHeader
+{
+    uint64 existsMask;
+    uint16 liquidEntry;
+    uint8  liquidFlags;
+    uint8  flags;
     uint8  offsetX;
     uint8  offsetY;
     uint8  width;
     uint8  height;
-    float  liquidLevel;
 };
+static_assert(sizeof(map_liquidLayerHeader) == 16, "Unexpected map_liquidLayerHeader size");
 
 // ******************************************
 // Loaded map data structures
@@ -167,22 +186,29 @@ struct LoadedHeightData
     std::unique_ptr<FlightBounds> flightBounds;
 };
 
+struct LoadedLiquidLayer
+{
+    uint64 existsMask{ 0 };
+    float  liquidLevel{ INVALID_HEIGHT };
+    uint16 liquidEntry{ 0 };
+    uint8  liquidFlags{ 0 };
+    uint8  offsetX{ 0 };
+    uint8  offsetY{ 0 };
+    uint8  width{ 0 };
+    uint8  height{ 0 };
+    std::vector<float> heights;
+};
+
+struct LoadedLiquidChunk
+{
+    uint64 deepMask{ 0 };
+    uint64 fishableMask{ 0 };
+    std::vector<LoadedLiquidLayer> layers;
+};
+
 struct LoadedLiquidData
 {
-    typedef std::array<uint16, 16 * 16> LiquidEntryType;
-    typedef std::array<uint8, 16 * 16> LiquidFlagsType;
-    typedef std::vector<float> LiquidMapType;
-
-    uint16 liquidGlobalEntry;
-    uint8 liquidGlobalFlags;
-    uint8 liquidOffX;
-    uint8 liquidOffY;
-    uint8 liquidWidth;
-    uint8 liquidHeight;
-    float liquidLevel;
-    std::unique_ptr<LiquidEntryType> liquidEntry;
-    std::unique_ptr<LiquidFlagsType> liquidFlags;
-    std::unique_ptr<LiquidMapType> liquidMap;
+    std::array<std::unique_ptr<LoadedLiquidChunk>, 16 * 16> chunks;
 };
 
 struct LoadedHoleData
@@ -210,6 +236,7 @@ struct LiquidData
     float  Level{ INVALID_HEIGHT };
     float  DepthLevel{ INVALID_HEIGHT };
     LiquidStatus Status{ LIQUID_MAP_NO_WATER };
+    bool   IsFishable{ false };
 };
 
 enum class TerrainMapDataReadResult
@@ -221,7 +248,8 @@ enum class TerrainMapDataReadResult
     InvalidAreaData,
     InvalidHeightData,
     InvalidLiquidData,
-    InvalidHoleData
+    InvalidHoleData,
+    InvalidImpassableData
 };
 
 class GridTerrainData
@@ -230,11 +258,13 @@ class GridTerrainData
     bool LoadHeightData(std::ifstream& fileStream, uint32 const offset);
     bool LoadLiquidData(std::ifstream& fileStream, uint32 const offset);
     bool LoadHolesData(std::ifstream& fileStream, uint32 const offset);
+    bool LoadImpassableData(std::ifstream& fileStream, uint32 const offset);
 
     std::unique_ptr<LoadedAreaData> _loadedAreaData;
     std::unique_ptr<LoadedHeightData> _loadedHeightData;
     std::unique_ptr<LoadedLiquidData> _loadedLiquidData;
     std::unique_ptr<LoadedHoleData> _loadedHoleData;
+    std::unique_ptr<std::array<uint64, 4>> _loadedImpassableData;
 
     bool isHole(int row, int col) const;
     float getFlightBoundsHeight(float x, float y, std::array<int16, 9> const& heights) const;
@@ -258,6 +288,7 @@ public:
     float getMaxHeight(float x, float y) const;
     float getLiquidLevel(float x, float y) const;
     LiquidData const GetLiquidData(float x, float y, float z, float collisionHeight, Optional<uint8> ReqLiquidType) const;
+    bool isImpassable(float x, float y) const;
 };
 
 #endif
