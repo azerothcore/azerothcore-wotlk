@@ -26,6 +26,19 @@
 #include "ScriptMgr.h"
 #include "Util.h"
 #include "WorldSession.h"
+#include <utf8.h>
+
+namespace
+{
+    // utf8length() clears an invalid UTF-8 string and reports it as empty, so validate first.
+    AccountOpResult ValidateAccountString(std::string& str, std::size_t maxLength, AccountOpResult tooLongResult)
+    {
+        if (!utf8::is_valid(str.begin(), str.end()))
+            return AOR_INVALID_UTF8;
+
+        return utf8length(str) > maxLength ? tooLongResult : AOR_OK;
+    }
+}
 
 AccountMgr::AccountMgr() { }
 
@@ -42,14 +55,17 @@ AccountMgr* AccountMgr::instance()
 
 AccountOpResult AccountMgr::CreateAccount(std::string username, std::string password, std::string email /*= ""*/)
 {
-    if (utf8length(username) > MAX_ACCOUNT_STR)
-        return AOR_NAME_TOO_LONG;                           // username's too long
+    AccountOpResult checkResult = ValidateAccountString(username, MAX_ACCOUNT_STR, AOR_NAME_TOO_LONG);
+    if (checkResult != AOR_OK)
+        return checkResult;
 
-    if (utf8length(password) > MAX_PASS_STR)
-        return AOR_PASS_TOO_LONG;                           // password's too long
+    checkResult = ValidateAccountString(password, MAX_PASS_STR, AOR_PASS_TOO_LONG);
+    if (checkResult != AOR_OK)
+        return checkResult;
 
-    if (utf8length(email) > MAX_EMAIL_STR)
-        return AOR_EMAIL_TOO_LONG;                          // email is too long
+    checkResult = ValidateAccountString(email, MAX_EMAIL_STR, AOR_EMAIL_TOO_LONG);
+    if (checkResult != AOR_OK)
+        return checkResult;
 
     Utf8ToUpperOnlyLatin(username);
     Utf8ToUpperOnlyLatin(password);
@@ -87,10 +103,11 @@ AccountOpResult AccountMgr::ChangeEmail(uint32 accountId, std::string newEmail)
         return AOR_NAME_NOT_EXIST;                          // account doesn't exist
     }
 
-    if (utf8length(newEmail) > MAX_EMAIL_STR)
+    AccountOpResult checkResult = ValidateAccountString(newEmail, MAX_EMAIL_STR, AOR_EMAIL_TOO_LONG);
+    if (checkResult != AOR_OK)
     {
         sScriptMgr->OnFailedEmailChange(accountId);
-        return AOR_EMAIL_TOO_LONG;                           // email's too long
+        return checkResult;
     }
 
     Utf8ToUpperOnlyLatin(newEmail);
@@ -190,11 +207,13 @@ AccountOpResult AccountMgr::ChangeUsername(uint32 accountId, std::string newUser
     if (!result)
         return AOR_NAME_NOT_EXIST;
 
-    if (utf8length(newUsername) > MAX_ACCOUNT_STR)
-        return AOR_NAME_TOO_LONG;
+    AccountOpResult checkResult = ValidateAccountString(newUsername, MAX_ACCOUNT_STR, AOR_NAME_TOO_LONG);
+    if (checkResult != AOR_OK)
+        return checkResult;
 
-    if (utf8length(newPassword) > MAX_PASS_STR)
-        return AOR_PASS_TOO_LONG;                           // password's too long
+    checkResult = ValidateAccountString(newPassword, MAX_PASS_STR, AOR_PASS_TOO_LONG);
+    if (checkResult != AOR_OK)
+        return checkResult;
 
     Utf8ToUpperOnlyLatin(newUsername);
     Utf8ToUpperOnlyLatin(newPassword);
@@ -224,10 +243,11 @@ AccountOpResult AccountMgr::ChangePassword(uint32 accountId, std::string newPass
         return AOR_NAME_NOT_EXIST;                          // account doesn't exist
     }
 
-    if (utf8length(newPassword) > MAX_PASS_STR)
+    AccountOpResult checkResult = ValidateAccountString(newPassword, MAX_PASS_STR, AOR_PASS_TOO_LONG);
+    if (checkResult != AOR_OK)
     {
         sScriptMgr->OnFailedEmailChange(accountId);
-        return AOR_PASS_TOO_LONG;                           // password's too long
+        return checkResult;
     }
 
     Utf8ToUpperOnlyLatin(username);
@@ -295,7 +315,8 @@ bool AccountMgr::CheckPassword(uint32 accountId, std::string password)
     if (!GetName(accountId, username))
         return false;
 
-    if (utf8length(password) > MAX_PASS_STR)
+    AccountOpResult checkResult = ValidateAccountString(password, MAX_PASS_STR, AOR_PASS_TOO_LONG);
+    if (checkResult != AOR_OK)
         return false;
 
     Utf8ToUpperOnlyLatin(username);
