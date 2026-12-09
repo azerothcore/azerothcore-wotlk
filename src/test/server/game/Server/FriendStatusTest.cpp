@@ -16,6 +16,8 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "CharacterCache.h"
+#include "DatabaseEnv.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
@@ -24,6 +26,7 @@
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -34,6 +37,18 @@ struct CapturedPacket
     WorldPacket Packet;
 };
 
+size_t DrainQueuedCharacterOperations()
+{
+    size_t count = 0;
+    while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
+    {
+        ++count;
+        delete op;
+    }
+
+    return count;
+}
+
 class FriendStatusCapture : public ServerScript
 {
 public:
@@ -41,7 +56,7 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
-        if (!Capturing || packet.GetOpcode() != SMSG_FRIEND_STATUS)
+        if (!Capturing || (packet.GetOpcode() != SMSG_FRIEND_STATUS && packet.GetOpcode() != SMSG_CONTACT_LIST))
             return;
 
         Sent.push_back(CapturedPacket{ session, packet });
@@ -66,6 +81,9 @@ protected:
         IntegrationTestFixture::SetUp();
         FriendStatusCapture::EnsureRegistered();
 
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
+        DrainQueuedCharacterOperations();
+
         Viewer = CreateTestPlayer(9251, "FriendViewer");
         ViewerSocial = sSocialMgr->LoadFromDB(nullptr, Viewer->GetGUID());
         Viewer->SetSocialForTest(ViewerSocial);
@@ -79,14 +97,80 @@ protected:
         FriendStatusCapture::Capturing = false;
         FriendStatusCapture::Sent.clear();
 
+        for (TestPlayer* player : _addedPlayers)
+            ObjectAccessor::RemoveObject<Player>(player);
+        _addedPlayers.clear();
+
+        for (TestPlayer* player : _socialPlayers)
+        {
+            player->SetSocialForTest(nullptr);
+            sSocialMgr->RemovePlayerSocial(player->GetGUID());
+            if (player->IsInWorld())
+                player->RemoveFromWorld();
+        }
+        _socialPlayers.clear();
+
+        for (auto const& [guid, name] : _cachedChars)
+            sCharacterCache->DeleteCharacterCacheEntry(guid, name);
+        _cachedChars.clear();
+
         Viewer->SetSocialForTest(nullptr);
         sSocialMgr->RemovePlayerSocial(Viewer->GetGUID());
+
+        DrainQueuedCharacterOperations();
 
         IntegrationTestFixture::TearDown();
     }
 
+    TestPlayer* CreateSocialTestPlayer(ObjectGuid::LowType guidLow, std::string const& name,
+                                       uint32 accountId, uint32 recruiterId, bool isRecruiter,
+                                       AccountTypes security = SEC_PLAYER)
+    {
+        auto* session = new WorldSession(accountId, std::string(name), 0, nullptr, security,
+            EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, recruiterId, isRecruiter, false, 0);
+        session->InitRBACDataForTest();
+
+        auto* player = new TestPlayer(session);
+        player->ForceInitValues(guidLow);
+        session->SetPlayer(player);
+        player->SetSession(session);
+        player->SetMap(GetTestMap());
+        player->setTeamId(TEAM_ALLIANCE);
+        player->AddToWorld();
+
+        PlayerSocial* social = sSocialMgr->LoadFromDB(nullptr, player->GetGUID());
+        player->SetSocialForTest(social);
+        _socialPlayers.push_back(player);
+
+        ObjectAccessor::AddObject<Player>(player);
+        _addedPlayers.push_back(player);
+
+        return player;
+    }
+
+    void RegisterCharacterCache(ObjectGuid const& guid, uint32 accountId, std::string const& name, uint8 race)
+    {
+        sCharacterCache->AddCharacterCacheEntry(guid, accountId, name, GENDER_MALE, race, CLASS_PRIEST, 80);
+        _cachedChars.emplace_back(guid, name);
+    }
+
+    static std::vector<CapturedPacket> FindPackets(WorldSession* session, uint16 opcode)
+    {
+        std::vector<CapturedPacket> matches;
+        for (CapturedPacket const& entry : FriendStatusCapture::Sent)
+            if (entry.Session == session && entry.Packet.GetOpcode() == opcode)
+                matches.push_back(entry);
+
+        return matches;
+    }
+
     TestPlayer* Viewer = nullptr;
     PlayerSocial* ViewerSocial = nullptr;
+
+private:
+    std::vector<TestPlayer*> _addedPlayers;
+    std::vector<TestPlayer*> _socialPlayers;
+    std::vector<std::pair<ObjectGuid, std::string>> _cachedChars;
 };
 }
 
@@ -230,3 +314,40 @@ TEST_F(FriendStatusTest, AddIgnoreInvalidNameSendsNotFound)
     EXPECT_EQ(guid, ObjectGuid::Empty);
     EXPECT_EQ(response.rpos(), response.size());
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, AddFriendAlreadyFriendPreservesNote)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_ALLOW_GM_FRIEND)).WillByDefault(Return(true));
+    Viewer->setTeamId(TEAM_ALLIANCE);
+
+    ObjectGuid const friendGuid = ObjectGuid::Create<HighGuid::Player>(9260);
+    RegisterCharacterCache(friendGuid, 9260, "Alreadyfriend", RACE_HUMAN);
+    ViewerSocial->SetSocialEntryForTest(friendGuid, SOCIAL_FLAG_FRIEND, "keep");
+
+    DrainQueuedCharacterOperations();
+
+    WorldPacket recv(CMSG_ADD_FRIEND, 32);
+    recv << std::string("Alreadyfriend") << std::string("");
+
+    Viewer->GetSession()->HandleAddFriendOpcode(recv);
+
+    auto const statusPackets = FindPackets(Viewer->GetSession(), SMSG_FRIEND_STATUS);
+    ASSERT_EQ(statusPackets.size(), 1u);
+
+    WorldPacket response(statusPackets[0].Packet);
+    uint8 status = 0;
+    ObjectGuid guid;
+    response >> status >> guid;
+
+    EXPECT_EQ(status, uint8(FRIEND_ALREADY));
+    EXPECT_EQ(guid, friendGuid);
+    EXPECT_EQ(response.rpos(), response.size());
+
+    EXPECT_EQ(DrainQueuedCharacterOperations(), 0u);
+
+    FriendInfo fi;
+    sSocialMgr->GetFriendInfo(Viewer, friendGuid, fi);
+    EXPECT_EQ(fi.Note, "keep");
+}
+
