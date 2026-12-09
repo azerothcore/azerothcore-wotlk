@@ -557,6 +557,8 @@ private:
     void DemolisherStartState(bool start);
     /// Checks if a player can interact with the given object
     bool CanInteractWithObject(uint32 objectId);
+    /// Checks if the attackers already captured the graveyard of the given banner
+    bool IsGraveyardFlagCaptured(uint32 objectId) const;
     /// Updates interaction flags of specific objects
     void UpdateObjectInteractionFlags(uint32 objectId);
     void UpdateObjectInteractionFlags();

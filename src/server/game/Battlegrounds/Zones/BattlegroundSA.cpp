@@ -876,10 +876,26 @@ void BattlegroundSA::UpdateObjectInteractionFlags(uint32 objectId)
 {
     if (GameObject* go = GetBGObject(objectId))
     {
-        if (CanInteractWithObject(objectId))
+        if (CanInteractWithObject(objectId) && !IsGraveyardFlagCaptured(objectId))
             go->RemoveGameObjectFlag(GO_FLAG_NOT_SELECTABLE | GO_FLAG_INTERACT_COND | GO_FLAG_IN_USE);
         else
             go->SetGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
+    }
+}
+
+bool BattlegroundSA::IsGraveyardFlagCaptured(uint32 objectId) const
+{
+    // Graveyards can't be recaptured by the defenders once the attackers have taken them
+    switch (objectId)
+    {
+        case BG_SA_LEFT_FLAG:
+            return GraveyardStatus[BG_SA_LEFT_CAPTURABLE_GY] == Attackers;
+        case BG_SA_RIGHT_FLAG:
+            return GraveyardStatus[BG_SA_RIGHT_CAPTURABLE_GY] == Attackers;
+        case BG_SA_CENTRAL_FLAG:
+            return GraveyardStatus[BG_SA_CENTRAL_CAPTURABLE_GY] == Attackers;
+        default:
+            return false;
     }
 }
 
@@ -1047,6 +1063,9 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
             ABORT();
             break;
     }
+
+    // The new banner is spawned from its template, make sure the defenders can't interact with it
+    UpdateObjectInteractionFlags(flag);
 }
 
 void BattlegroundSA::EventPlayerUsedGO(Player* Source, GameObject* object)
