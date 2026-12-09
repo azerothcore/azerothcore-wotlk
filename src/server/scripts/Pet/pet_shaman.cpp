@@ -40,6 +40,26 @@ enum ShamanEvents
     EVENT_SHAMAN_FIREBLAST      = 2
 };
 
+enum ShamanTotems
+{
+    NPC_EARTH_ELEMENTAL_TOTEM   = 15430,
+    NPC_FIRE_ELEMENTAL_TOTEM    = 15439
+};
+
+static void FollowElementalTotem(Creature* elemental, SummonSlot slot, uint32 totemEntry)
+{
+    Unit* owner = elemental->GetOwner();
+    if (!owner || !elemental->IsAlive())
+        return;
+
+    Creature* totem = ObjectAccessor::GetCreature(*elemental, owner->m_SummonSlot[slot]);
+    if (!totem || totem->GetEntry() != totemEntry)
+        return;
+
+    elemental->GetMotionMaster()->Clear(false);
+    elemental->GetMotionMaster()->MoveFollow(totem, PET_FOLLOW_DIST, elemental->GetFollowAngle(), MOTION_SLOT_ACTIVE);
+}
+
 struct npc_pet_shaman_earth_elemental : public ScriptedAI
 {
     npc_pet_shaman_earth_elemental(Creature* creature) : ScriptedAI(creature), _initAttack(true) { }
@@ -52,6 +72,12 @@ struct npc_pet_shaman_earth_elemental : public ScriptedAI
 
     void InitializeAI() override { }
 
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        ScriptedAI::EnterEvadeMode(why);
+        FollowElementalTotem(me, SUMMON_SLOT_TOTEM_EARTH, NPC_EARTH_ELEMENTAL_TOTEM);
+    }
+
     void UpdateAI(uint32 diff) override
     {
         if (_initAttack)
@@ -61,6 +87,8 @@ struct npc_pet_shaman_earth_elemental : public ScriptedAI
                     if (Unit* target = owner->GetSelectedUnit())
                         if (me->CanCreatureAttack(target))
                             AttackStart(target);
+            if (!me->GetVictim())
+                FollowElementalTotem(me, SUMMON_SLOT_TOTEM_EARTH, NPC_EARTH_ELEMENTAL_TOTEM);
             _initAttack = false;
         }
 
@@ -96,6 +124,12 @@ struct npc_pet_shaman_fire_elemental : public ScriptedAI
         _events.ScheduleEvent(EVENT_SHAMAN_FIREBLAST, 5s, 20s);
     }
 
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        ScriptedAI::EnterEvadeMode(why);
+        FollowElementalTotem(me, SUMMON_SLOT_TOTEM_FIRE, NPC_FIRE_ELEMENTAL_TOTEM);
+    }
+
     void UpdateAI(uint32 diff) override
     {
         if (_initAttack)
@@ -105,6 +139,8 @@ struct npc_pet_shaman_fire_elemental : public ScriptedAI
                     if (Unit* target = owner->GetSelectedUnit())
                         if (me->CanCreatureAttack(target))
                             AttackStart(target);
+            if (!me->GetVictim())
+                FollowElementalTotem(me, SUMMON_SLOT_TOTEM_FIRE, NPC_FIRE_ELEMENTAL_TOTEM);
             _initAttack = false;
         }
 
