@@ -111,6 +111,9 @@ struct npc_pet_shaman_fire_elemental : public ScriptedAI
         if (!UpdateVictim())
             return;
 
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
         _events.Update(diff);
         while (uint32 eventId = _events.ExecuteEvent())
         {
