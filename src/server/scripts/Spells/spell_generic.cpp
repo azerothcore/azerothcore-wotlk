@@ -5545,6 +5545,12 @@ class spell_pet_intellect_spirit_resilience_scaling : public AuraScript
     }
 };
 
+enum HeroicPresence
+{
+    SPELL_HEROIC_PRESENCE        = 6562,
+    SPELL_HEROIC_PRESENCE_CASTER = 28878
+};
+
 // 67561 - Serverside - Pet Scaling - Master Spell 06 - Spell Hit, Expertise, Spell Penetration
 class spell_pet_spellhit_expertise_spellpen_scaling : public AuraScript
 {
@@ -5570,7 +5576,10 @@ class spell_pet_spellhit_expertise_spellpen_scaling : public AuraScript
     void CalculateExpertiseAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
         if (Player* modOwner = GetScalingOwner())
-            amount = CalculatePercent(modOwner->m_modMeleeHitChance, 8.0f, 26.0f);
+        {
+            int32 heroicPresence = modOwner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE, [](AuraEffect const* aurEff) { return aurEff->GetId() == SPELL_HEROIC_PRESENCE || aurEff->GetId() == SPELL_HEROIC_PRESENCE_CASTER; });
+            amount = CalculatePercent(modOwner->m_modMeleeHitChance - heroicPresence, 8.0f, 26.0f);
+        }
     }
 
     void CalculateSpellPenAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
