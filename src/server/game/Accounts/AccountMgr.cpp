@@ -253,7 +253,7 @@ AccountOpResult AccountMgr::ChangePassword(uint32 accountId, std::string newPass
     AccountOpResult checkResult = ValidateAccountString(newPassword, MAX_PASS_STR, AOR_PASS_TOO_LONG);
     if (checkResult != AOR_OK)
     {
-        sScriptMgr->OnFailedEmailChange(accountId);
+        sScriptMgr->OnFailedPasswordChange(accountId);
         return checkResult;
     }
 
