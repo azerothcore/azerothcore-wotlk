@@ -21,6 +21,7 @@
 #include "Chat.h"
 #include "ChatPackets.h"
 #include "Common.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "GridNotifiersImpl.h"
 #include "Group.h"
@@ -240,9 +241,19 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 }
             }
 
-            if (twoSide && (lang == LANG_COMMON || lang == LANG_ORCISH ||
-                !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES)))
+            if (twoSide && (lang == LANG_COMMON || lang == LANG_ORCISH))
                 lang = LANG_UNIVERSAL;
+            else if (twoSide && lang != LANG_UNIVERSAL &&
+                !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES))
+            {
+                if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES_WARNING))
+                    if (LanguageDesc const* langDesc = GetLanguageDescByID(lang))
+                        if (SkillLineEntry const* skill = sSkillLineStore.LookupEntry(langDesc->skill_id))
+                            ChatHandler(this).PSendSysMessage(LANG_RACIAL_LANGUAGE_UNIVERSAL,
+                                skill->name[GetSessionDbcLocale()]);
+
+                lang = LANG_UNIVERSAL;
+            }
             // Overwritten by SPELL_AURA_MOD_LANGUAGE auras (Affects only Say and Yell)
             Unit::AuraEffectList const& ModLangAuras = sender->GetAuraEffectsByType(SPELL_AURA_MOD_LANGUAGE);
             if (!ModLangAuras.empty() && (type == CHAT_MSG_SAY || type == CHAT_MSG_YELL))

@@ -4711,6 +4711,16 @@ AllowTwoSide.Interaction.Chat = 0
 AllowTwoSide.Interaction.RacialLanguages = 1
 
 #
+#    AllowTwoSide.Interaction.RacialLanguages.Warning
+#        Description: Tell the player in chat when a racial language they spoke was turned into the
+#                     universal language because AllowTwoSide.Interaction.RacialLanguages is disabled.
+#                     Has no effect while AllowTwoSide.Interaction.RacialLanguages is enabled.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+AllowTwoSide.Interaction.RacialLanguages.Warning = 0
+
+#
 #    AllowTwoSide.Interaction.Channel
 #        Description: Allow channel chat between factions.
 #        Default:     0 - (Disabled)
