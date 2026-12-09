@@ -15168,6 +15168,11 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         GetMotionMaster()->MoveKnockbackFrom(x, y, speedXY, speedZ);
     else
     {
+        // VerifyMovementInfo drops this knockback's ack while a server jump/pull spline runs: stop that spline so
+        // the later displacement wins
+        if (GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_CONTROLLED) == EFFECT_MOTION_TYPE)
+            StopMoving();
+
         float vcos, vsin;
         GetSinCos(x, y, vsin, vcos);
 
@@ -15261,29 +15266,15 @@ bool Unit::IsAttackSpeedOverridenShapeShift() const
 void Unit::JumpTo(float speedXY, float speedZ, bool forward)
 {
     float angle = forward ? 0 : M_PI;
-    // A creature a player drives (vehicle, possession) is moved by that client: a server jump spline on it can leave
-    // it under the map, so let KnockbackFrom hand the jump to the client, away from a point behind it
-    if (IsCreature() && IsClientControlled())
-    {
-        float orientation = angle + GetOrientation();
-        KnockbackFrom(GetPositionX() - std::cos(orientation), GetPositionY() - std::sin(orientation), speedXY, speedZ);
-    }
-    else if (IsCreature())
+    // A server-controlled creature jumps on a MoveJumpTo spline, which can leave a unit a client moves under the map.
+    // Every other unit (players, creatures a player drives) leaps through KnockbackFrom, which sends the leap to a
+    // client as a knockback or, when the client has no control (fear, confusion), runs it server side
+    if (IsCreature() && !IsClientControlled())
         GetMotionMaster()->MoveJumpTo(angle, speedXY, speedZ);
     else
     {
-        float vcos = cos(angle + GetOrientation());
-        float vsin = std::sin(angle + GetOrientation());
-
-        WorldPacket data(SMSG_MOVE_KNOCK_BACK, (8 + 4 + 4 + 4 + 4 + 4));
-        data << GetPackGUID();
-        data << uint32(0);                                      // Sequence
-        data << float(vcos);                                    // x direction
-        data << float(vsin);                                    // y direction
-        data << float(speedXY);                                 // Horizontal speed
-        data << float(-speedZ);                                 // Z Movement speed (vertical)
-
-        ToPlayer()->SendDirectMessage(&data);
+        float orientation = angle + GetOrientation();
+        KnockbackFrom(GetPositionX() - std::cos(orientation), GetPositionY() - std::sin(orientation), speedXY, speedZ);
     }
 }
 

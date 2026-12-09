@@ -2248,12 +2248,13 @@ void Guild::MassInviteToEvent(WorldSession* session, uint32 minLevel, uint32 max
             return;
         }
 
-        uint32 level = sCharacterCache->GetCharacterLevelByGuid(member.GetGUID());
+        Player* player = member.FindPlayer();
+        uint8 level = player ? player->GetLevel() : sCharacterCache->GetCharacterLevelByGuid(member.GetGUID());
 
         if (member.GetGUID() != session->GetPlayer()->GetGUID() && level >= minLevel && level <= maxLevel && member.IsRankNotLower(minRank))
         {
             data.appendPackGUID(member.GetGUID().GetRawValue());
-            data << uint8(0); // unk
+            data << uint8(level);
             ++count;
         }
     }

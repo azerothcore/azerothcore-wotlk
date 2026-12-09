@@ -30,14 +30,17 @@
 #include "DatabaseEnv.h"
 #include "Duration.h"
 #include "GossipDef.h"
+#include "Optional.h"
 #include "Packet.h"
 #include "QueryHolder.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <map>
 #include <memory>
+#include <set>
 #include <utility>
 
 class Creature;
@@ -527,6 +530,7 @@ public:
 
     /// Session in auth.queue currently
     void SetInQueue(bool state) { m_inQueue = state; }
+    bool IsInQueue() const { return m_inQueue; }
 
     // Playtime limit
     Seconds GetCreateTime() const { return _createTime; }
@@ -606,11 +610,43 @@ public:
     void SendStableResult(uint8 guid);
     bool CheckStableMaster(ObjectGuid guid);
 
+    static constexpr Seconds ACCOUNT_DATA_UPLOAD_INTERVAL = 5s;
+    static constexpr std::size_t MAX_COMPLAINT_DESCRIPTION_LENGTH = 512;
+    static constexpr std::size_t MAX_SESSION_COMPLAINTS = 100;
+
+    class RejectedPacketLogLimiter
+    {
+    public:
+        static constexpr Seconds WINDOW = 60s;
+        static constexpr uint32 MAX_LOGS_PER_WINDOW = 5;
+
+        struct Result
+        {
+            bool ShouldLogDetail = false;
+            uint32 SuppressedToSummarize = 0;
+        };
+
+        Result Record(TimePoint now);
+        uint32 FlushIfElapsed(TimePoint now);
+        uint32 FlushAll();
+
+    private:
+        Optional<TimePoint> _windowStart;
+        uint32 _loggedInWindow = 0;
+        uint32 _suppressedInWindow = 0;
+    };
+
     // Account Data
     AccountData* GetAccountData(AccountDataType type) { return &m_accountData[type]; }
     void SetAccountData(AccountDataType type, time_t tm, std::string const& data);
     void SendAccountDataTimes(uint32 mask);
     void LoadAccountData(PreparedQueryResult result, uint32 mask);
+    [[nodiscard]] bool IsAccountDataUploadThrottled(AccountDataType type, TimePoint now) const;
+    void RecordAccountDataUpload(AccountDataType type, TimePoint now);
+
+    // Spam reports
+    bool TryRecordComplaint(uint8 spamType, ObjectGuid spammerGuid);
+    [[nodiscard]] static std::string TruncateComplaintDescription(std::string description);
 
     void LoadTutorialsData(PreparedQueryResult result);
     void SendTutorialsData();
@@ -1268,12 +1304,14 @@ protected:
 
         DosProtection(WorldSession* s);
         Policy EvaluateOpcode(WorldPacket const& p, time_t const time) const;
+        void FlushLogs(bool force) const;
     protected:
         WorldSession* Session;
     private:
         typedef std::unordered_map<uint16, PacketCounter> PacketThrottlingMap;
         // mark this member as "mutable" so it can be modified even in const functions
         mutable PacketThrottlingMap _PacketThrottlingMap;
+        mutable RejectedPacketLogLimiter _logLimiter;
 
         DosProtection(DosProtection const& right) = delete;
         DosProtection& operator=(DosProtection const& right) = delete;
@@ -1288,6 +1326,8 @@ private:
     // logging helper
     void LogUnexpectedOpcode(WorldPacket* packet, char const* status, char const* reason);
     void LogUnprocessedTail(WorldPacket* packet);
+    bool ShouldLogRejectedPacket();
+    void FlushRejectedPacketLogs(bool force);
 
     // EnumData helpers
     bool IsLegitCharacterForAccount(ObjectGuid guid)
@@ -1331,6 +1371,9 @@ private:
     LocaleConstant m_sessionDbLocaleIndex;
     std::atomic<uint32> m_latency;
     AccountData m_accountData[NUM_ACCOUNT_DATA_TYPES];
+    std::array<Optional<TimePoint>, NUM_ACCOUNT_DATA_TYPES> _lastAccountDataUploadTime;
+    std::set<std::pair<uint8, ObjectGuid::LowType>> _reportedComplaints;
+    RejectedPacketLogLimiter _rejectedPacketLogLimiter;
     uint32 m_Tutorials[MAX_ACCOUNT_TUTORIAL_VALUES];
     bool   m_TutorialsChanged;
     AddonsList m_addonsList;

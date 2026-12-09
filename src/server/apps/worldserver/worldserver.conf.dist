@@ -413,6 +413,16 @@ Network.MaxRecvQueueBytes = 1048576
 Network.MaxSendQueueBytes = 16777216
 
 #
+#    Network.PreAuthTimeout
+#        Description: Maximum time (in seconds) an unauthenticated world connection may remain open
+#                     before being closed. Invalid (negative or non-numeric) values fall back to the
+#                     default.
+#        Default:     30
+#                     0 - (Disabled, disables the pre-authentication timeout)
+
+Network.PreAuthTimeout = 30
+
+#
 #    Network.TcpNoDelay:
 #        Description: TCP Nagle algorithm setting.
 #         Default:    0 - (Enabled, Less traffic, More latency)
