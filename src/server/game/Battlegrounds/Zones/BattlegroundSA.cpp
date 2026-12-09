@@ -1042,6 +1042,10 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
                     else
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_SOUTH);
                 });
+
+            // Since patch 3.1.0, taking the South Graveyard also takes the East and West ones
+            CaptureGraveyard(BG_SA_LEFT_CAPTURABLE_GY, Source);
+            CaptureGraveyard(BG_SA_RIGHT_CAPTURABLE_GY, Source);
             break;
         default:
             ABORT();
