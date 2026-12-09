@@ -20,6 +20,7 @@
 
 #include "Packet.h"
 #include "Player.h"
+#include <vector>
 
 namespace WorldPackets
 {
@@ -37,6 +38,25 @@ namespace WorldPackets
             uint32 Amount = 0;
             uint32 Resisted = 0;
             uint32 Absorbed = 0;
+        };
+
+        struct BrokenAura
+        {
+            uint32 SpellId = 0;
+            bool IsHarmful = false; // 0 = buff, 1 = debuff
+        };
+
+        class SpellBreakLog final : public ServerPacket
+        {
+        public:
+            SpellBreakLog() : ServerPacket(SMSG_SPELLBREAKLOG, 9 + 9 + 4 + 1 + 4 + 5) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Victim;
+            ObjectGuid Caster;
+            uint32 BreakingSpellId = 0;
+            std::vector<BrokenAura> Auras;
         };
     }
 }
