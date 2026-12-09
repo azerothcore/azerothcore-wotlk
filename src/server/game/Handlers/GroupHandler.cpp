@@ -311,7 +311,7 @@ void WorldSession::HandleGroupAcceptOpcode(WorldPacket& recvData)
         // This can happen if the leader is zoning. To be removed once delayed actions for zoning are implemented
         if (!leader || leader->IsSpectator())
         {
-            group->RemoveAllInvites();
+            group->RemoveAllInvites(true);
             return;
         }
 
@@ -416,7 +416,7 @@ void WorldSession::HandleGroupUninviteGuidOpcode(WorldPacket& recvData)
 
     if (Player* player = grp->GetInvited(guid))
     {
-        player->UninviteFromGroup();
+        player->UninviteFromGroup(true);
         return;
     }
 
@@ -461,7 +461,7 @@ void WorldSession::HandleGroupUninviteOpcode(WorldPacket& recvData)
 
     if (Player* player = grp->GetInvited(membername))
     {
-        player->UninviteFromGroup();
+        player->UninviteFromGroup(true);
         return;
     }
 

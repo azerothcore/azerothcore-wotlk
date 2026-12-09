@@ -43,6 +43,16 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+namespace
+{
+void SendGroupCancel(Player* player, std::string const& leaderName)
+{
+    WorldPacket data(SMSG_GROUP_CANCEL, leaderName.size() + 1);
+    data << leaderName;
+    player->SendDirectMessage(&data);
+}
+}
+
 Roll::Roll(ObjectGuid _guid, LootItem const& li, bool _lootedInRaid) : itemGUID(_guid), itemid(li.itemid),
     itemRandomPropId(li.randomPropertyId), itemRandomSuffix(li.randomSuffix), itemCount(li.count), lootedInRaid(_lootedInRaid),
     totalPlayersRolling(0), totalNeed(0), totalGreed(0), totalPass(0), itemSlot(0),
@@ -414,23 +424,35 @@ bool Group::AddLeaderInvite(Player* player)
     return true;
 }
 
-void Group::RemoveInvite(Player* player)
+void Group::RemoveInvite(Player* player, bool sendCancel /* = false */)
 {
     if (!player)
         return;
 
     m_invitees.erase(player);
 
-    // Clear pending invite from current group, Keep an invite from another group.
+    // Clear pending invite from current group, keep an invite from another group.
     if (player->GetGroupInvite() == this)
+    {
         player->SetGroupInvite(nullptr);
+
+        if (sendCancel && player->GetGUID() != m_leaderGuid)
+            SendGroupCancel(player, m_leaderName);
+    }
 }
 
-void Group::RemoveAllInvites()
+void Group::RemoveAllInvites(bool sendCancel /* = false */)
 {
     for (Player* invitee : m_invitees)
+    {
         if (invitee && invitee->GetGroupInvite() == this)
+        {
             invitee->SetGroupInvite(nullptr);
+
+            if (sendCancel && invitee->GetGUID() != m_leaderGuid)
+                SendGroupCancel(invitee, m_leaderName);
+        }
+    }
 
     m_invitees.clear();
 }
@@ -495,7 +517,12 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
 
     // The inviting group keeps a raw Player* that would dangle once the player logs out
     if (Group* invitingGroup = player->GetGroupInvite())
-        invitingGroup->RemoveInvite(player);
+    {
+        if (invitingGroup != this && !invitingGroup->IsCreated())
+            player->UninviteFromGroup(true);
+        else
+            invitingGroup->RemoveInvite(player, true);
+    }
 
     if (player->GetGroup())
     {
@@ -927,7 +954,7 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
     RollId.clear();
     m_memberSlots.clear();
 
-    RemoveAllInvites();
+    RemoveAllInvites(true);
 
     if (!isBGGroup() && !isBFGroup())
     {
