@@ -32,6 +32,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
+#include "SocialMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -1306,6 +1307,7 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
     if (!newZone)
         return;
 
+    uint32 const oldZone = m_zoneUpdateId;
     if (m_zoneUpdateId != newZone || force)
     {
         sOutdoorPvPMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
@@ -1332,6 +1334,9 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
 
     m_zoneUpdateId    = newZone;
     m_zoneUpdateTimer = ZONE_UPDATE_INTERVAL;
+
+    if (oldZone != uint32(-1) && oldZone != newZone)
+        sSocialMgr->SendFriendStatus(this, FRIEND_AREA_CHANGED, GetGUID(), true);
 
     // zone changed, so area changed as well, update it
     UpdateArea(newArea);

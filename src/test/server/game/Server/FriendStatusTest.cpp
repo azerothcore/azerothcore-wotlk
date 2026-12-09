@@ -491,3 +491,144 @@ TEST_F(FriendStatusTest, BroadcastFriendOnlineSetsRafPerRecipient)
     }
 }
 
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, ToggleAfkAndDndBroadcastFlagsChangedWithPerRecipientRaf)
+{
+    TestPlayer* recruiter = CreateSocialTestPlayer(9269, "FlagRecruiter", 1009, 0, true);
+    TestPlayer* recruit = CreateSocialTestPlayer(9270, "FlagRecruit", 1010, 1009, false);
+    TestPlayer* other = CreateSocialTestPlayer(9271, "FlagOther", 1011, 0, false);
+
+    recruiter->GetSocial()->SetSocialEntryForTest(recruit->GetGUID(), SOCIAL_FLAG_FRIEND, "");
+    other->GetSocial()->SetSocialEntryForTest(recruit->GetGUID(), SOCIAL_FLAG_FRIEND, "");
+
+    FriendStatusCapture::Sent.clear();
+    recruit->ToggleAFK();
+
+    {
+        auto const recruiterPkts = FindPackets(recruiter->GetSession(), SMSG_FRIEND_STATUS);
+        auto const otherPkts = FindPackets(other->GetSession(), SMSG_FRIEND_STATUS);
+        ASSERT_EQ(recruiterPkts.size(), 1u);
+        ASSERT_EQ(otherPkts.size(), 1u);
+
+        WorldPacket pktR(recruiterPkts[0].Packet);
+        uint8 result = 0;
+        ObjectGuid guid;
+        uint8 flags = 0;
+        pktR >> result >> guid >> flags;
+        EXPECT_EQ(result, uint8(FRIEND_FLAGS_CHANGED));
+        EXPECT_EQ(guid, recruit->GetGUID());
+        EXPECT_EQ(flags, uint8(FRIEND_STATUS_AFK | FRIEND_STATUS_RAF));
+        EXPECT_EQ(pktR.rpos(), pktR.size());
+
+        WorldPacket pktO(otherPkts[0].Packet);
+        pktO >> result >> guid >> flags;
+        EXPECT_EQ(result, uint8(FRIEND_FLAGS_CHANGED));
+        EXPECT_EQ(guid, recruit->GetGUID());
+        EXPECT_EQ(flags, uint8(FRIEND_STATUS_AFK));
+        EXPECT_EQ(pktO.rpos(), pktO.size());
+    }
+
+    FriendStatusCapture::Sent.clear();
+    recruit->ToggleAFK();
+    recruit->ToggleDND();
+
+    {
+        auto const recruiterPkts = FindPackets(recruiter->GetSession(), SMSG_FRIEND_STATUS);
+        auto const otherPkts = FindPackets(other->GetSession(), SMSG_FRIEND_STATUS);
+        ASSERT_EQ(recruiterPkts.size(), 2u);
+        ASSERT_EQ(otherPkts.size(), 2u);
+
+        WorldPacket pktClear(recruiterPkts[0].Packet);
+        uint8 result = 0;
+        ObjectGuid guid;
+        uint8 flags = 0;
+        pktClear >> result >> guid >> flags;
+        EXPECT_EQ(result, uint8(FRIEND_FLAGS_CHANGED));
+        EXPECT_EQ(flags, uint8(FRIEND_STATUS_ONLINE | FRIEND_STATUS_RAF));
+
+        WorldPacket pktDnd(otherPkts[1].Packet);
+        pktDnd >> result >> guid >> flags;
+        EXPECT_EQ(result, uint8(FRIEND_FLAGS_CHANGED));
+        EXPECT_EQ(flags, uint8(FRIEND_STATUS_DND));
+        EXPECT_EQ(pktDnd.rpos(), pktDnd.size());
+    }
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, UpdateZoneBroadcastsAreaChangedOnlyOnZoneChange)
+{
+    TestPlayer* lister = CreateSocialTestPlayer(9272, "ZoneLister", 1012, 0, false);
+    TestPlayer* mover = CreateSocialTestPlayer(9273, "ZoneMover", 1013, 0, false);
+
+    lister->GetSocial()->SetSocialEntryForTest(mover->GetGUID(), SOCIAL_FLAG_FRIEND, "");
+
+    // Initial login zone load (m_zoneUpdateId was uint32(-1)): must not broadcast AREA_CHANGED
+    FriendStatusCapture::Sent.clear();
+    mover->SetZoneAndAreaForTest(12, 12);
+    mover->UpdateZone(12, 12);
+    EXPECT_TRUE(FindPackets(lister->GetSession(), SMSG_FRIEND_STATUS).empty());
+
+    // Sub-area change inside the same zone: must not broadcast AREA_CHANGED
+    mover->SetZoneAndAreaForTest(12, 87);
+    mover->UpdateZone(12, 87);
+    EXPECT_TRUE(FindPackets(lister->GetSession(), SMSG_FRIEND_STATUS).empty());
+
+    // Actual zone change: must broadcast FRIEND_AREA_CHANGED with the new zone id
+    mover->SetZoneAndAreaForTest(1519, 1519);
+    mover->UpdateZone(1519, 1519);
+
+    auto const pkts = FindPackets(lister->GetSession(), SMSG_FRIEND_STATUS);
+    ASSERT_EQ(pkts.size(), 1u);
+
+    WorldPacket pkt(pkts[0].Packet);
+    uint8 result = 0;
+    ObjectGuid guid;
+    uint32 area = 0;
+    pkt >> result >> guid >> area;
+
+    EXPECT_EQ(result, uint8(FRIEND_AREA_CHANGED));
+    EXPECT_EQ(guid, mover->GetGUID());
+    EXPECT_EQ(area, 1519u);
+    EXPECT_EQ(pkt.rpos(), pkt.size());
+
+    // Removing the lister's social data stops further broadcasts
+    sSocialMgr->RemovePlayerSocial(lister->GetGUID());
+    lister->SetSocialForTest(nullptr);
+    FriendStatusCapture::Sent.clear();
+    mover->SetZoneAndAreaForTest(1537, 1537);
+    mover->UpdateZone(1537, 1537);
+    EXPECT_TRUE(FindPackets(lister->GetSession(), SMSG_FRIEND_STATUS).empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, AddAndRemoveFriendUpdateBroadcastIndexAndSkipGMAccount)
+{
+    TestPlayer* lister = CreateSocialTestPlayer(9274, "IdxLister", 1014, 0, false);
+    TestPlayer* friendPlayer = CreateSocialTestPlayer(9275, "IdxFriend", 1015, 0, false);
+    TestPlayer* gmFriend = CreateSocialTestPlayer(9276, "IdxGm", 1016, 0, false, SEC_GAMEMASTER);
+
+    ASSERT_TRUE(lister->GetSocial()->AddToSocialList(friendPlayer->GetGUID(), SOCIAL_FLAG_FRIEND));
+    ASSERT_TRUE(lister->GetSocial()->AddToSocialList(gmFriend->GetGUID(), SOCIAL_FLAG_FRIEND));
+    DrainQueuedCharacterOperations();
+
+    // Online normal friend broadcasts via index populated by AddToSocialList
+    FriendStatusCapture::Sent.clear();
+    friendPlayer->ToggleAFK();
+    EXPECT_EQ(FindPackets(lister->GetSession(), SMSG_FRIEND_STATUS).size(), 1u);
+
+    // Unfriending removes the lister from the broadcast index
+    lister->GetSocial()->RemoveFromSocialList(friendPlayer->GetGUID(), SOCIAL_FLAG_FRIEND);
+    DrainQueuedCharacterOperations();
+    FriendStatusCapture::Sent.clear();
+    friendPlayer->ToggleAFK();
+    EXPECT_TRUE(FindPackets(lister->GetSession(), SMSG_FRIEND_STATUS).empty());
+
+    // GM account shown offline by GetFriendInfo does not broadcast flag/area changes
+    FriendStatusCapture::Sent.clear();
+    gmFriend->ToggleAFK();
+    gmFriend->SetZoneAndAreaForTest(12, 12);
+    gmFriend->UpdateZone(12, 12);
+    gmFriend->SetZoneAndAreaForTest(1519, 1519);
+    gmFriend->UpdateZone(1519, 1519);
+    EXPECT_TRUE(FindPackets(lister->GetSession(), SMSG_FRIEND_STATUS).empty());
+}
