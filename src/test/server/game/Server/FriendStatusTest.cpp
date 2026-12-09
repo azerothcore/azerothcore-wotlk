@@ -351,3 +351,143 @@ TEST_F(FriendStatusTest, AddFriendAlreadyFriendPreservesNote)
     EXPECT_EQ(fi.Note, "keep");
 }
 
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, RafFlagSetForOnlineLinkedAccountsOnly)
+{
+    TestPlayer* recruiter = CreateSocialTestPlayer(9261, "RafRecruiter", 1001, 0, true);
+    TestPlayer* recruit = CreateSocialTestPlayer(9262, "RafRecruit", 1002, 1001, false);
+    TestPlayer* other = CreateSocialTestPlayer(9263, "NonRafFriend", 1003, 0, false);
+
+    FriendInfo fi;
+    sSocialMgr->GetFriendInfo(recruiter, recruit->GetGUID(), fi);
+    EXPECT_EQ(uint8(fi.Status), uint8(FRIEND_STATUS_ONLINE | FRIEND_STATUS_RAF));
+
+    sSocialMgr->GetFriendInfo(recruit, recruiter->GetGUID(), fi);
+    EXPECT_EQ(uint8(fi.Status), uint8(FRIEND_STATUS_ONLINE | FRIEND_STATUS_RAF));
+
+    sSocialMgr->GetFriendInfo(other, recruit->GetGUID(), fi);
+    EXPECT_EQ(uint8(fi.Status), uint8(FRIEND_STATUS_ONLINE));
+
+    // RAF bit stays set when the friend is AFK or DND
+    recruit->ToggleAFK();
+    sSocialMgr->GetFriendInfo(recruiter, recruit->GetGUID(), fi);
+    EXPECT_EQ(uint8(fi.Status), uint8(FRIEND_STATUS_AFK | FRIEND_STATUS_RAF));
+
+    recruit->ToggleAFK();
+    recruit->ToggleDND();
+    sSocialMgr->GetFriendInfo(recruiter, recruit->GetGUID(), fi);
+    EXPECT_EQ(uint8(fi.Status), uint8(FRIEND_STATUS_DND | FRIEND_STATUS_RAF));
+
+    // Offline RAF friend must stay FRIEND_STATUS_OFFLINE (0), never 0x08
+    ObjectAccessor::RemoveObject<Player>(recruit);
+    sSocialMgr->GetFriendInfo(recruiter, recruit->GetGUID(), fi);
+    EXPECT_EQ(uint8(fi.Status), uint8(FRIEND_STATUS_OFFLINE));
+    ObjectAccessor::AddObject<Player>(recruit);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, ContactListIncludesRafFlagWhenOnlineAndZeroWhenOffline)
+{
+    TestPlayer* recruiter = CreateSocialTestPlayer(9264, "ListRecruiter", 1004, 0, true);
+    TestPlayer* recruit = CreateSocialTestPlayer(9265, "ListRecruit", 1005, 1004, false);
+    recruiter->GetSocial()->SetSocialEntryForTest(recruit->GetGUID(), SOCIAL_FLAG_FRIEND, "raf");
+
+    FriendStatusCapture::Sent.clear();
+    recruiter->GetSocial()->SendSocialList(recruiter, SOCIAL_FLAG_FRIEND);
+
+    auto const onlineLists = FindPackets(recruiter->GetSession(), SMSG_CONTACT_LIST);
+    ASSERT_EQ(onlineLists.size(), 1u);
+
+    {
+        WorldPacket pkt(onlineLists[0].Packet);
+        uint32 flags = 0;
+        uint32 count = 0;
+        ObjectGuid guid;
+        uint32 contactFlags = 0;
+        std::string note;
+        uint8 status = 0;
+        uint32 area = 0;
+        uint32 level = 0;
+        uint32 cls = 0;
+        pkt >> flags >> count >> guid >> contactFlags >> note >> status >> area >> level >> cls;
+
+        EXPECT_EQ(count, 1u);
+        EXPECT_EQ(guid, recruit->GetGUID());
+        EXPECT_EQ(status, uint8(FRIEND_STATUS_ONLINE | FRIEND_STATUS_RAF));
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+    }
+
+    ObjectAccessor::RemoveObject<Player>(recruit);
+    FriendStatusCapture::Sent.clear();
+    recruiter->GetSocial()->SendSocialList(recruiter, SOCIAL_FLAG_FRIEND);
+    ObjectAccessor::AddObject<Player>(recruit);
+
+    auto const offlineLists = FindPackets(recruiter->GetSession(), SMSG_CONTACT_LIST);
+    ASSERT_EQ(offlineLists.size(), 1u);
+
+    {
+        WorldPacket pkt(offlineLists[0].Packet);
+        uint32 flags = 0;
+        uint32 count = 0;
+        ObjectGuid guid;
+        uint32 contactFlags = 0;
+        std::string note;
+        uint8 status = 0;
+        pkt >> flags >> count >> guid >> contactFlags >> note >> status;
+
+        EXPECT_EQ(count, 1u);
+        EXPECT_EQ(guid, recruit->GetGUID());
+        EXPECT_EQ(status, uint8(FRIEND_STATUS_OFFLINE));
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+    }
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, BroadcastFriendOnlineSetsRafPerRecipient)
+{
+    TestPlayer* recruiter = CreateSocialTestPlayer(9266, "OnlRecruiter", 1006, 0, true);
+    TestPlayer* recruit = CreateSocialTestPlayer(9267, "OnlRecruit", 1007, 1006, false);
+    TestPlayer* other = CreateSocialTestPlayer(9268, "OnlOther", 1008, 0, false);
+
+    recruiter->GetSocial()->SetSocialEntryForTest(recruit->GetGUID(), SOCIAL_FLAG_FRIEND, "");
+    other->GetSocial()->SetSocialEntryForTest(recruit->GetGUID(), SOCIAL_FLAG_FRIEND, "");
+
+    FriendStatusCapture::Sent.clear();
+    sSocialMgr->SendFriendStatus(recruit, FRIEND_ONLINE, recruit->GetGUID(), true);
+
+    auto const recruiterPkts = FindPackets(recruiter->GetSession(), SMSG_FRIEND_STATUS);
+    auto const otherPkts = FindPackets(other->GetSession(), SMSG_FRIEND_STATUS);
+    ASSERT_EQ(recruiterPkts.size(), 1u);
+    ASSERT_EQ(otherPkts.size(), 1u);
+
+    {
+        WorldPacket pkt(recruiterPkts[0].Packet);
+        uint8 result = 0;
+        ObjectGuid guid;
+        uint8 status = 0;
+        uint32 area = 0;
+        uint32 level = 0;
+        uint32 cls = 0;
+        pkt >> result >> guid >> status >> area >> level >> cls;
+        EXPECT_EQ(result, uint8(FRIEND_ONLINE));
+        EXPECT_EQ(guid, recruit->GetGUID());
+        EXPECT_EQ(status, uint8(FRIEND_STATUS_ONLINE | FRIEND_STATUS_RAF));
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+    }
+
+    {
+        WorldPacket pkt(otherPkts[0].Packet);
+        uint8 result = 0;
+        ObjectGuid guid;
+        uint8 status = 0;
+        uint32 area = 0;
+        uint32 level = 0;
+        uint32 cls = 0;
+        pkt >> result >> guid >> status >> area >> level >> cls;
+        EXPECT_EQ(result, uint8(FRIEND_ONLINE));
+        EXPECT_EQ(guid, recruit->GetGUID());
+        EXPECT_EQ(status, uint8(FRIEND_STATUS_ONLINE));
+        EXPECT_EQ(pkt.rpos(), pkt.size());
+    }
+}
+

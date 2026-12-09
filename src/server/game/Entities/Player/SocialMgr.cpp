@@ -18,12 +18,58 @@
 #include "SocialMgr.h"
 #include "AccountMgr.h"
 #include "DatabaseEnv.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Optional.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "Util.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+
+namespace
+{
+bool AreAccountsRafLinked(WorldSession const* first, WorldSession const* second)
+{
+    uint32 const firstAccountId = first->GetAccountId();
+    uint32 const secondAccountId = second->GetAccountId();
+    uint32 const firstRecruiterId = first->GetRecruiterId();
+    uint32 const secondRecruiterId = second->GetRecruiterId();
+    return (secondRecruiterId && secondRecruiterId == firstAccountId) ||
+           (firstRecruiterId && firstRecruiterId == secondAccountId);
+}
+
+WorldPacket BuildFriendStatusPacket(FriendsResult result, ObjectGuid const& friendGuid, FriendInfo const& fi)
+{
+    WorldPacket data(SMSG_FRIEND_STATUS, 9);
+    data << uint8(result);
+    data << friendGuid;
+    switch (result)
+    {
+        case FRIEND_ADDED_OFFLINE:
+        case FRIEND_ADDED_ONLINE:
+            data << fi.Note;
+            break;
+        default:
+            break;
+    }
+
+    switch (result)
+    {
+        case FRIEND_ADDED_ONLINE:
+        case FRIEND_ONLINE:
+            data << uint8(fi.Status);
+            data << uint32(fi.Area);
+            data << uint32(fi.Level);
+            data << uint32(fi.Class);
+            break;
+        default:
+            break;
+    }
+
+    return data;
+}
+}
 
 PlayerSocial::PlayerSocial(): m_playerGUID() { }
 
@@ -255,6 +301,10 @@ void SocialMgr::GetFriendInfo(Player* player, ObjectGuid const& friendGUID, Frie
             friendInfo.Status = FRIEND_STATUS_AFK;
         if (pFriend->isDND())
             friendInfo.Status = FRIEND_STATUS_DND;
+
+        if (AreAccountsRafLinked(player->GetSession(), pFriend->GetSession()))
+            friendInfo.Status = FriendStatus(uint32(friendInfo.Status) | FRIEND_STATUS_RAF);
+
         friendInfo.Area = pFriend->GetZoneId();
         friendInfo.Level = pFriend->GetLevel();
         friendInfo.Class = pFriend->getClass();
@@ -270,37 +320,62 @@ void SocialMgr::MakeFriendStatusPacket(FriendsResult result, ObjectGuid const& g
 
 void SocialMgr::SendFriendStatus(Player* player, FriendsResult result, ObjectGuid const& friendGuid, bool broadcast)
 {
+    if (!player)
+        return;
+
     FriendInfo fi;
     GetFriendInfo(player, friendGuid, fi);
 
-    WorldPacket data(SMSG_FRIEND_STATUS, 9);
-    data << uint8(result);
-    data << friendGuid;
-    switch (result)
-    {
-        case FRIEND_ADDED_OFFLINE:
-        case FRIEND_ADDED_ONLINE:
-            data << fi.Note;
-            break;
-        default:
-            break;
-    }
-
-    switch (result)
-    {
-        case FRIEND_ADDED_ONLINE:
-        case FRIEND_ONLINE:
-            data << uint8(fi.Status);
-            data << uint32(fi.Area);
-            data << uint32(fi.Level);
-            data << uint32(fi.Class);
-            break;
-        default:
-            break;
-    }
+    WorldPacket data = BuildFriendStatusPacket(result, friendGuid, fi);
 
     if (broadcast)
+    {
+        if (result == FRIEND_ONLINE && fi.Status != FRIEND_STATUS_OFFLINE)
+        {
+            TeamId const teamId = player->GetTeamId();
+            AccountTypes const gmLevelInWhoList = AccountTypes(sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST));
+            Optional<WorldPacket> rafPacket;
+
+            for (auto const& itr : m_socialMap)
+            {
+                auto const& itr2 = itr.second.m_playerSocialMap.find(player->GetGUID());
+                if (itr2 != itr.second.m_playerSocialMap.end() && (itr2->second.Flags & SOCIAL_FLAG_FRIEND))
+                {
+                    Player* pFriend = ObjectAccessor::FindPlayer(itr.first);
+                    if (!pFriend)
+                        continue;
+
+                    WorldSession* session = pFriend->GetSession();
+                    if (!session->HasPermission(rbac::RBAC_PERM_WHO_SEE_ALL_SEC_LEVELS) &&
+                        player->GetSession()->GetSecurity() > gmLevelInWhoList)
+                        continue;
+
+                    if (pFriend->GetTeamId() != teamId && !session->HasPermission(rbac::RBAC_PERM_TWO_SIDE_WHO_LIST))
+                        continue;
+
+                    if (!player->IsVisibleGloballyFor(pFriend))
+                        continue;
+
+                    if (AreAccountsRafLinked(session, player->GetSession()))
+                    {
+                        if (!rafPacket)
+                        {
+                            FriendInfo rafInfo = fi;
+                            rafInfo.Status = FriendStatus(uint32(rafInfo.Status) | FRIEND_STATUS_RAF);
+                            rafPacket = BuildFriendStatusPacket(result, friendGuid, rafInfo);
+                        }
+
+                        pFriend->SendDirectMessage(&*rafPacket);
+                    }
+                    else
+                        pFriend->SendDirectMessage(&data);
+                }
+            }
+            return;
+        }
+
         BroadcastToFriendListers(player, &data);
+    }
     else
         player->SendDirectMessage(&data);
 }
