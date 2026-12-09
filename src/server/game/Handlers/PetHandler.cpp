@@ -107,6 +107,9 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
     {
         //If a pet is dismissed, m_Controlled will change
         std::vector<Unit*> controlled;
+        std::vector<Creature*> otherControlled;
+        bool forwardCommand = flag == ACT_COMMAND && (spellId == COMMAND_STAY || spellId == COMMAND_FOLLOW || (spellId == COMMAND_ATTACK && !_player->HasPacifyAura()));
+        bool forwardReaction = flag == ACT_REACTION && spellId <= REACT_AGGRESSIVE;
         for (Unit::ControlSet::iterator itr = GetPlayer()->m_Controlled.begin(); itr != GetPlayer()->m_Controlled.end(); ++itr)
         {
             // xinef: allow to dissmis dead pets
@@ -117,11 +120,25 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
             {
                 (*itr)->InterruptNonMeleeSpells(false);
             }
+            else if ((forwardCommand || forwardReaction) && (*itr)->IsCreature() && (*itr)->IsAlive())
+                otherControlled.push_back((*itr)->ToCreature());
         }
 
         for (Unit* pet : controlled)
             if (pet && pet->IsInWorld() && pet->GetMap() == _player->GetMap())
                 HandlePetActionHelper(pet, guid1, spellId, flag, guid2);
+
+        Unit* target = ObjectAccessor::GetUnit(*_player, guid2);
+        for (Creature* creature : otherControlled)
+        {
+            if (!creature->IsInWorld() || creature->GetMap() != _player->GetMap() || !creature->IsAIEnabled)
+                continue;
+
+            if (forwardReaction)
+                creature->AI()->OwnerChangedPetReactState(ReactStates(spellId));
+            else if (spellId != COMMAND_ATTACK || (target && _player->IsValidAttackTarget(target) && creature->CanCreatureAttack(target)))
+                creature->AI()->OwnerCommandedPet(CommandStates(spellId), target);
+        }
     }
 }
 
