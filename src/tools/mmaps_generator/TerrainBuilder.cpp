@@ -21,11 +21,13 @@
 #include "MapTree.h"
 #include "ModelInstance.h"
 #include "PathCommon.h"
-#include "VMapMgr2.h"
-#include <vector>
-#include <map>
-
 #include "StringFormat.h"
+#include "VMapMgr2.h"
+#include <algorithm>
+#include <array>
+#include <map>
+#include <memory>
+#include <vector>
 
 // ******************************************
 // Map file format defines
@@ -43,6 +45,8 @@ struct map_fileheader
     uint32 liquidMapSize;
     uint32 holesOffset;
     uint32 holesSize;
+    uint32 impassableOffset;
+    uint32 impassableSize;
 };
 
 #define MAP_HEIGHT_NO_HEIGHT  0x0001
@@ -57,21 +61,38 @@ struct map_heightHeader
     float  gridMaxHeight;
 };
 
-#define MAP_LIQUID_NO_TYPE    0x0001
-#define MAP_LIQUID_NO_HEIGHT  0x0002
+#define MAP_LIQUID_LAYER_FLAT_HEIGHT 0x01
 
 struct map_liquidHeader
 {
     uint32 fourcc;
-    uint8 flags;
-    uint8 liquidFlags;
-    uint16 liquidType;
+    uint16 chunkCount;
+    uint16 reserved;
+};
+static_assert(sizeof(map_liquidHeader) == 8, "Unexpected map_liquidHeader size");
+
+struct map_liquidChunkHeader
+{
+    uint64 deepMask;
+    uint64 fishableMask;
+    uint16 chunkIndex;
+    uint16 layerCount;
+    uint32 reserved;
+};
+static_assert(sizeof(map_liquidChunkHeader) == 24, "Unexpected map_liquidChunkHeader size");
+
+struct map_liquidLayerHeader
+{
+    uint64 existsMask;
+    uint16 liquidEntry;
+    uint8  liquidFlags;
+    uint8  flags;
     uint8  offsetX;
     uint8  offsetY;
     uint8  width;
     uint8  height;
-    float  liquidLevel;
 };
+static_assert(sizeof(map_liquidLayerHeader) == 16, "Unexpected map_liquidLayerHeader size");
 
 #define MAP_LIQUID_TYPE_NO_WATER    0x00
 #define MAP_LIQUID_TYPE_WATER       0x01
@@ -80,11 +101,27 @@ struct map_liquidHeader
 #define MAP_LIQUID_TYPE_SLIME       0x08
 #define MAP_LIQUID_TYPE_DARK_WATER  0x10
 
+namespace
+{
+    struct MMapLiquidLayer
+    {
+        map_liquidLayerHeader header{};
+        float flatHeight{ 0.0f };
+        std::vector<float> heights;
+    };
+
+    struct MMapLiquidChunk
+    {
+        uint64 deepMask{ 0 };
+        std::vector<MMapLiquidLayer> layers;
+    };
+}
+
 namespace MMAP
 {
     static char const* const MAP_FILE_NAME_FORMAT  = "{}/{:03}{:02}{:02}.map";
 
-    uint32 const MAP_VERSION_MAGIC = 9;
+    uint32 const MAP_VERSION_MAGIC = 10;
 
     TerrainBuilder::TerrainBuilder(std::string const& dataDirPath, bool skipLiquid) :
                 m_skipLiquid (skipLiquid),
@@ -162,14 +199,17 @@ namespace MMAP
             return false;
         }
 
-        map_heightHeader hheader;
+        map_heightHeader hheader{};
         fseek(mapFile, fheader.heightMapOffset, SEEK_SET);
 
         bool haveTerrain = false;
+        bool isFlatTerrain = false;
         bool haveLiquid = false;
         if (fread(&hheader, sizeof(map_heightHeader), 1, mapFile) == 1)
         {
-            haveTerrain = !(hheader.flags & MAP_HEIGHT_NO_HEIGHT);
+            isFlatTerrain = (hheader.flags & MAP_HEIGHT_NO_HEIGHT) != 0;
+            // Include walkable flat terrain while skipping deep-ocean -500 floor tiles
+            haveTerrain = !isFlatTerrain || hheader.gridHeight > INVALID_MAP_LIQ_HEIGHT;
             haveLiquid = fheader.liquidMapOffset && !m_skipLiquid;
         }
 
@@ -180,15 +220,52 @@ namespace MMAP
             return false;
         }
 
-        // data used later
+        // hole data
         uint16 holes[16][16];
         memset(holes, 0, sizeof(holes));
-        uint16 liquid_entry[16][16];
-        memset(liquid_entry, 0, sizeof(liquid_entry));
-        uint8 liquid_flags[16][16];
-        memset(liquid_flags, 0, sizeof(liquid_flags));
-        G3D::Array<int> ltriangles;
+        if (fheader.holesSize != 0)
+        {
+            fseek(mapFile, fheader.holesOffset, SEEK_SET);
+            if (fread(holes, sizeof(holes), 1, mapFile) != 1)
+                printf("TerrainBuilder::loadMap: Failed to read holes data expected 1, read 0\n");
+        }
+
+        if (isFlatTerrain && haveTerrain && fheader.holesSize != 0)
+        {
+            bool allHoles = true;
+            for (int r = 0; r < 16 && allHoles; ++r)
+                for (int c = 0; c < 16; ++c)
+                    if (holes[r][c] != 0xFFFF)
+                    {
+                        allHoles = false;
+                        break;
+                    }
+
+            if (allHoles)
+                haveTerrain = false;
+        }
+
+        // impassable chunk bitmask
+        std::array<uint64, 4> impassable{};
+        bool hasImpassable = false;
+        if (fheader.impassableSize == sizeof(impassable))
+        {
+            fseek(mapFile, fheader.impassableOffset, SEEK_SET);
+            if (fread(impassable.data(), sizeof(impassable), 1, mapFile) == 1)
+                hasImpassable = true;
+            else
+                printf("TerrainBuilder::loadMap: Failed to read impassable data expected 1, read 0\n");
+        }
+
+        if (!haveTerrain && !haveLiquid)
+        {
+            fclose(mapFile);
+            return false;
+        }
+
         G3D::Array<int> ttriangles;
+        float const xoffset = (float(tileX) - 32) * GRID_SIZE;
+        float const yoffset = (float(tileY) - 32) * GRID_SIZE;
 
         // terrain data
         if (haveTerrain)
@@ -197,7 +274,13 @@ namespace MMAP
             float V9[V9_SIZE_SQ], V8[V8_SIZE_SQ];
             int expected = V9_SIZE_SQ + V8_SIZE_SQ;
 
-            if (hheader.flags & MAP_HEIGHT_AS_INT8)
+            fseek(mapFile, fheader.heightMapOffset + sizeof(map_heightHeader), SEEK_SET);
+            if (isFlatTerrain)
+            {
+                std::fill_n(V9, V9_SIZE_SQ, hheader.gridHeight);
+                std::fill_n(V8, V8_SIZE_SQ, hheader.gridHeight);
+            }
+            else if (hheader.flags & MAP_HEIGHT_AS_INT8)
             {
                 uint8 v9[V9_SIZE_SQ];
                 uint8 v8[V8_SIZE_SQ];
@@ -242,19 +325,7 @@ namespace MMAP
                     printf("TerrainBuilder::loadMap: Failed to read some data expected %d, read %d\n", expected, count);
             }
 
-            // hole data
-            if (fheader.holesSize != 0)
-            {
-                memset(holes, 0, fheader.holesSize);
-                fseek(mapFile, fheader.holesOffset, SEEK_SET);
-                if (fread(holes, fheader.holesSize, 1, mapFile) != 1)
-                    printf("TerrainBuilder::loadMap: Failed to read some data expected 1, read 0\n");
-            }
-
             int count = meshData.solidVerts.size() / 3;
-            float xoffset = (float(tileX) - 32) * GRID_SIZE;
-            float yoffset = (float(tileY) - 32) * GRID_SIZE;
-
             float coord[3];
 
             for (int i = 0; i < V9_SIZE_SQ; ++i)
@@ -286,266 +357,215 @@ namespace MMAP
                 }
         }
 
-        // liquid data
+        // liquid data (v10 per-chunk multi-layer)
+        std::array<std::unique_ptr<MMapLiquidChunk>, 16 * 16> liquidChunks;
         if (haveLiquid)
         {
-            map_liquidHeader lheader;
+            map_liquidHeader lheader{};
             fseek(mapFile, fheader.liquidMapOffset, SEEK_SET);
-            if (fread(&lheader, sizeof(map_liquidHeader), 1, mapFile) != 1)
-                printf("TerrainBuilder::loadMap: Failed to read some data expected 1, read 0\n");
-
-            float* liquid_map = nullptr;
-
-            if (!(lheader.flags & MAP_LIQUID_NO_TYPE))
+            if (fread(&lheader, sizeof(map_liquidHeader), 1, mapFile) != 1 || lheader.chunkCount > 16 * 16)
             {
-                if (fread(liquid_entry, sizeof(liquid_entry), 1, mapFile) != 1)
-                    printf("TerrainBuilder::loadMap: Failed to read some data expected 1, read 0\n");
-                if (fread(liquid_flags, sizeof(liquid_flags), 1, mapFile) != 1)
-                    printf("TerrainBuilder::loadMap: Failed to read some data expected 1, read 0\n");
+                printf("TerrainBuilder::loadMap: Failed to read liquid header\n");
+                haveLiquid = false;
             }
             else
             {
-                std::fill_n(&liquid_entry[0][0], 16 * 16, lheader.liquidType);
-                std::fill_n(&liquid_flags[0][0], 16 * 16, lheader.liquidFlags);
-            }
-
-            if (!(lheader.flags & MAP_LIQUID_NO_HEIGHT))
-            {
-                uint32 toRead = lheader.width * lheader.height;
-                liquid_map = new float [toRead];
-                if (fread(liquid_map, sizeof(float), toRead, mapFile) != toRead)
+                for (uint16 c = 0; c < lheader.chunkCount; ++c)
                 {
-                    printf("TerrainBuilder::loadMap: Failed to read some data expected 1, read 0\n");
-                    delete[] liquid_map;
-                    liquid_map = nullptr;
-                }
-            }
-
-            int count = meshData.liquidVerts.size() / 3;
-            float xoffset = (float(tileX)-32)*GRID_SIZE;
-            float yoffset = (float(tileY)-32)*GRID_SIZE;
-
-            float coord[3];
-            int row, col;
-
-            // generate coordinates
-            if (!(lheader.flags & MAP_LIQUID_NO_HEIGHT))
-            {
-                int j = 0;
-                for (int i = 0; i < V9_SIZE_SQ; ++i)
-                {
-                    row = i / V9_SIZE;
-                    col = i % V9_SIZE;
-
-                    if (row < lheader.offsetY || row >= lheader.offsetY + lheader.height ||
-                        col < lheader.offsetX || col >= lheader.offsetX + lheader.width)
+                    map_liquidChunkHeader cheader{};
+                    if (fread(&cheader, sizeof(cheader), 1, mapFile) != 1 || cheader.chunkIndex >= 16 * 16)
                     {
-                        // dummy vert using invalid height
-                        meshData.liquidVerts.append((xoffset+col*GRID_PART_SIZE)*-1, INVALID_MAP_LIQ_HEIGHT, (yoffset+row*GRID_PART_SIZE)*-1);
-                        continue;
+                        printf("TerrainBuilder::loadMap: Failed to read liquid chunk header\n");
+                        haveLiquid = false;
+                        break;
                     }
 
-                    getLiquidCoord(i, j, xoffset, yoffset, coord, liquid_map);
-                    meshData.liquidVerts.append(coord[0]);
-                    meshData.liquidVerts.append(coord[2]);
-                    meshData.liquidVerts.append(coord[1]);
-                    j++;
-                }
-            }
-            else
-            {
-                for (int i = 0; i < V9_SIZE_SQ; ++i)
-                {
-                    row = i / V9_SIZE;
-                    col = i % V9_SIZE;
-                    meshData.liquidVerts.append((xoffset+col*GRID_PART_SIZE)*-1, lheader.liquidLevel, (yoffset+row*GRID_PART_SIZE)*-1);
-                }
-            }
+                    auto chunk = std::make_unique<MMapLiquidChunk>();
+                    chunk->deepMask = cheader.deepMask;
+                    chunk->layers.reserve(cheader.layerCount);
 
-            delete[] liquid_map;
+                    for (uint16 l = 0; l < cheader.layerCount; ++l)
+                    {
+                        MMapLiquidLayer layer;
+                        if (fread(&layer.header, sizeof(layer.header), 1, mapFile) != 1 ||
+                            layer.header.width == 0 || layer.header.height == 0 ||
+                            layer.header.offsetX + layer.header.width > 8 ||
+                            layer.header.offsetY + layer.header.height > 8)
+                        {
+                            printf("TerrainBuilder::loadMap: Failed to read liquid layer header\n");
+                            haveLiquid = false;
+                            break;
+                        }
 
-            int indices[] = { 0, 0, 0 };
-            int loopStart = 0, loopEnd = 0, loopInc = 0, triInc = BOTTOM-TOP;
-            getLoopVars(portion, loopStart, loopEnd, loopInc);
+                        if (layer.header.flags & MAP_LIQUID_LAYER_FLAT_HEIGHT)
+                        {
+                            if (fread(&layer.flatHeight, sizeof(float), 1, mapFile) != 1)
+                            {
+                                haveLiquid = false;
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            uint32 const vertCount = (static_cast<uint32>(layer.header.width) + 1) * (static_cast<uint32>(layer.header.height) + 1);
+                            layer.heights.resize(vertCount);
+                            if (fread(layer.heights.data(), sizeof(float), vertCount, mapFile) != vertCount)
+                            {
+                                haveLiquid = false;
+                                break;
+                            }
+                        }
 
-            // generate triangles
-            for (int i = loopStart; i < loopEnd; i += loopInc)
-            {
-                for (int j = TOP; j <= BOTTOM; j += triInc)
-                {
-                    getHeightTriangle(i, Spot(j), indices, true);
-                    ltriangles.append(indices[2] + count);
-                    ltriangles.append(indices[1] + count);
-                    ltriangles.append(indices[0] + count);
+                        chunk->layers.push_back(std::move(layer));
+                    }
+
+                    if (!haveLiquid)
+                        break;
+
+                    liquidChunks[cheader.chunkIndex] = std::move(chunk);
                 }
             }
         }
 
         fclose(mapFile);
 
-        // now that we have gathered the data, we can figure out which parts to keep:
-        // liquid above ground, ground above liquid
-        int loopStart = 0, loopEnd = 0, loopInc = 0, tTriCount = 4;
-        bool useTerrain, useLiquid;
-
-        float* lverts = meshData.liquidVerts.getCArray();
-        int* ltris = ltriangles.getCArray();
-
-        float* tverts = meshData.solidVerts.getCArray();
-        int* ttris = ttriangles.getCArray();
-
-        if ((ltriangles.size() + ttriangles.size()) == 0)
+        if (!haveTerrain && !haveLiquid)
             return false;
 
-        // make a copy of liquid vertices
-        // used to pad right-bottom frame due to lost vertex data at extraction
-        float* lverts_copy = nullptr;
-        if (meshData.liquidVerts.size())
-        {
-            lverts_copy = new float[meshData.liquidVerts.size()];
-            memcpy(lverts_copy, lverts, sizeof(float)*meshData.liquidVerts.size());
-        }
+        int loopStart = 0, loopEnd = 0, loopInc = 0;
+        float const* tverts = meshData.solidVerts.getCArray();
+        int const* ttris = ttriangles.getCArray();
+        bool const hasTerrainTris = ttriangles.size() > 0;
 
         getLoopVars(portion, loopStart, loopEnd, loopInc);
-        for (int i = loopStart; i < loopEnd; i += loopInc)
+        for (int square = loopStart; square < loopEnd; square += loopInc)
         {
-            for (int j = 0; j < 2; ++j)
+            int const row = square / V8_SIZE;
+            int const col = square % V8_SIZE;
+            int const cellRow = row / 8;
+            int const cellCol = col / 8;
+            uint32 const chunkIdx = static_cast<uint32>(cellRow * 16 + cellCol);
+
+            bool const impassableChunk = hasImpassable && ((impassable[chunkIdx >> 6] & (uint64(1) << (chunkIdx & 63))) != 0);
+            if (impassableChunk)
             {
-                // default is true, will change to false if needed
-                useTerrain = true;
-                useLiquid = true;
-                uint8 liquidType = MAP_LIQUID_TYPE_NO_WATER;
-                // FIXME: "warning: the address of ‘liquid_type’ will always evaluate as ‘true’"
+                if (hasTerrainTris)
+                    ttris += 12;
 
-                // if there is no liquid, don't use liquid
-                if (!meshData.liquidVerts.size() || !ltriangles.size())
-                {
-                    useLiquid = false;
-                }
-                else
-                {
-                    liquidType = getLiquidType(i, liquid_flags);
-                    switch (liquidType)
-                    {
-                        default:
-                            useLiquid = false;
-                            break;
-                        case MAP_LIQUID_TYPE_WATER:
-                        case MAP_LIQUID_TYPE_OCEAN:
-                            // merge different types of water
-                            liquidType = NAV_WATER;
-                            break;
-                        case MAP_LIQUID_TYPE_MAGMA:
-                            liquidType = NAV_MAGMA;
-                            break;
-                        case MAP_LIQUID_TYPE_SLIME:
-                            liquidType = NAV_SLIME;
-                            break;
-                        case MAP_LIQUID_TYPE_DARK_WATER:
-                            // players should not be here, so logically neither should creatures
-                            useTerrain = false;
-                            useLiquid = false;
-                            break;
-                    }
-                }
-
-                // if there is no terrain, don't use terrain
-                if (!ttriangles.size())
-                    useTerrain = false;
-
-                // while extracting ADT data we are losing right-bottom vertices
-                // this code adds fair approximation of lost data
-                if (useLiquid)
-                {
-                    float quadHeight = 0;
-                    uint32 validCount = 0;
-                    for (uint32 idx = 0; idx < 3; idx++)
-                    {
-                        float h = lverts_copy[ltris[idx] * 3 + 1];
-                        if (h != INVALID_MAP_LIQ_HEIGHT && h < INVALID_MAP_LIQ_HEIGHT_MAX)
-                        {
-                            quadHeight += h;
-                            validCount++;
-                        }
-                    }
-
-                    // update vertex height data
-                    if (validCount > 0 && validCount < 3)
-                    {
-                        quadHeight /= validCount;
-                        for (uint32 idx = 0; idx < 3; idx++)
-                        {
-                            float h = lverts[ltris[idx] * 3 + 1];
-                            if (h == INVALID_MAP_LIQ_HEIGHT || h > INVALID_MAP_LIQ_HEIGHT_MAX)
-                                lverts[ltris[idx] * 3 + 1] = quadHeight;
-                        }
-                    }
-
-                    // no valid vertexes - don't use this poly at all
-                    if (validCount == 0)
-                        useLiquid = false;
-                }
-
-                // if there is a hole here, don't use the terrain
-                if (useTerrain && fheader.holesSize != 0)
-                    useTerrain = !isHole(i, holes);
-
-                // we use only one terrain kind per quad - pick higher one
-                if (useTerrain && useLiquid)
-                {
-                    float minLLevel = INVALID_MAP_LIQ_HEIGHT_MAX;
-                    float maxLLevel = INVALID_MAP_LIQ_HEIGHT;
-                    for (uint32 x = 0; x < 3; x++)
-                    {
-                        float h = lverts[ltris[x] * 3 + 1];
-                        if (minLLevel > h)
-                            minLLevel = h;
-
-                        if (maxLLevel < h)
-                            maxLLevel = h;
-                    }
-
-                    float maxTLevel = INVALID_MAP_LIQ_HEIGHT;
-                    float minTLevel = INVALID_MAP_LIQ_HEIGHT_MAX;
-                    for (uint32 x = 0; x < 6; x++)
-                    {
-                        float h = tverts[ttris[x] * 3 + 1];
-                        if (maxTLevel < h)
-                            maxTLevel = h;
-
-                        if (minTLevel > h)
-                            minTLevel = h;
-                    }
-
-                    // terrain under the liquid?
-                    if (minLLevel > maxTLevel)
-                        useTerrain = false;
-
-                    //liquid under the terrain?
-                    if (minTLevel > maxLLevel)
-                        useLiquid = false;
-                }
-
-                // store the result
-                if (useLiquid)
-                {
-                    meshData.liquidType.append(liquidType);
-                    for (int k = 0; k < 3; ++k)
-                        meshData.liquidTris.append(ltris[k]);
-                }
-
-                if (useTerrain)
-                    for (int k = 0; k < 3 * tTriCount / 2; ++k)
-                        meshData.solidTris.append(ttris[k]);
-
-                // advance to next set of triangles
-                ltris += 3;
-                ttris += 3 * tTriCount / 2;
+                continue;
             }
-        }
 
-        if (lverts_copy)
-            delete [] lverts_copy;
+            bool const hasValidTerrain = hasTerrainTris && (fheader.holesSize == 0 || !isHole(square, holes));
+            bool useTerrain = hasValidTerrain;
+            float maxTLevel = INVALID_MAP_LIQ_HEIGHT;
+            float minTLevel = INVALID_MAP_LIQ_HEIGHT_MAX;
+            if (hasValidTerrain)
+            {
+                for (uint32 k = 0; k < 12; ++k)
+                {
+                    float const h = tverts[ttris[k] * 3 + 1];
+                    if (h > maxTLevel)
+                        maxTLevel = h;
+
+                    if (h < minTLevel)
+                        minTLevel = h;
+                }
+            }
+
+            if (haveLiquid)
+            {
+                if (MMapLiquidChunk const* chunk = liquidChunks[chunkIdx].get())
+                {
+                    uint32 const tileRow = static_cast<uint32>(row & 7);
+                    uint32 const tileCol = static_cast<uint32>(col & 7);
+                    uint64 const tileBit = uint64(1) << (tileRow * 8 + tileCol);
+                    bool const isDeepTile = (chunk->deepMask & tileBit) != 0;
+
+                    for (MMapLiquidLayer const& layer : chunk->layers)
+                    {
+                        if (tileCol < layer.header.offsetX || tileCol >= static_cast<uint32>(layer.header.offsetX) + layer.header.width ||
+                            tileRow < layer.header.offsetY || tileRow >= static_cast<uint32>(layer.header.offsetY) + layer.header.height)
+                            continue;
+
+                        uint32 const rx = tileCol - layer.header.offsetX;
+                        uint32 const ry = tileRow - layer.header.offsetY;
+                        if (((layer.header.existsMask >> (ry * layer.header.width + rx)) & 1uLL) == 0)
+                            continue;
+
+                        uint8 navType = 0;
+                        if (layer.header.liquidFlags & (MAP_LIQUID_TYPE_WATER | MAP_LIQUID_TYPE_OCEAN))
+                            navType = NAV_WATER;
+                        else if (layer.header.liquidFlags & MAP_LIQUID_TYPE_MAGMA)
+                            navType = NAV_MAGMA;
+                        else if (layer.header.liquidFlags & MAP_LIQUID_TYPE_SLIME)
+                            navType = NAV_SLIME;
+                        else
+                            continue;
+
+                        float h00, h01, h10, h11;
+                        if (layer.heights.empty())
+                            h00 = h01 = h10 = h11 = layer.flatHeight;
+                        else
+                        {
+                            uint32 const stride = static_cast<uint32>(layer.header.width) + 1;
+                            uint32 const idx = ry * stride + rx;
+                            h00 = layer.heights[idx];
+                            h01 = layer.heights[idx + 1];
+                            h10 = layer.heights[idx + stride];
+                            h11 = layer.heights[idx + stride + 1];
+                        }
+
+                        float const minLLevel = std::min({ h00, h01, h10, h11 });
+                        float const maxLLevel = std::max({ h00, h01, h10, h11 });
+
+                        if (hasValidTerrain)
+                        {
+                            // Liquid completely under terrain (never suppresses coastal land/islands above sea level)
+                            if (minTLevel > maxLLevel)
+                                continue;
+
+                            // Terrain completely submerged under liquid
+                            if (minLLevel > maxTLevel)
+                                useTerrain = false;
+                        }
+
+                        // Players should not enter deep fatigue ocean tiles, so omit water navmesh on them
+                        // (submerged seabed was already suppressed above).
+                        if (isDeepTile && (layer.header.liquidFlags & MAP_LIQUID_TYPE_OCEAN) != 0)
+                            continue;
+
+                        float const x0 = (xoffset + static_cast<float>(col) * GRID_PART_SIZE) * -1.f;
+                        float const x1 = (xoffset + static_cast<float>(col + 1) * GRID_PART_SIZE) * -1.f;
+                        float const z0 = (yoffset + static_cast<float>(row) * GRID_PART_SIZE) * -1.f;
+                        float const z1 = (yoffset + static_cast<float>(row + 1) * GRID_PART_SIZE) * -1.f;
+
+                        int const base = meshData.liquidVerts.size() / 3;
+                        meshData.liquidVerts.append(x0, h00, z0); // base + 0: (row, col)
+                        meshData.liquidVerts.append(x1, h01, z0); // base + 1: (row, col + 1)
+                        meshData.liquidVerts.append(x0, h10, z1); // base + 2: (row + 1, col)
+                        meshData.liquidVerts.append(x1, h11, z1); // base + 3: (row + 1, col + 1)
+
+                        // Two triangles with upward (+Y) normal in Recast space
+                        meshData.liquidType.append(navType);
+                        meshData.liquidTris.append(base + 3);
+                        meshData.liquidTris.append(base + 1);
+                        meshData.liquidTris.append(base + 0);
+
+                        meshData.liquidType.append(navType);
+                        meshData.liquidTris.append(base + 2);
+                        meshData.liquidTris.append(base + 3);
+                        meshData.liquidTris.append(base + 0);
+                    }
+                }
+            }
+
+            if (useTerrain)
+                for (int k = 0; k < 12; ++k)
+                    meshData.solidTris.append(ttris[k]);
+
+            if (hasTerrainTris)
+                ttris += 12;
+        }
 
         return meshData.solidTris.size() || meshData.liquidTris.size();
     }
@@ -634,16 +654,6 @@ namespace MMAP
         */
     }
 
-    /**************************************************************************/
-    void TerrainBuilder::getLiquidCoord(int index, int index2, float xOffset, float yOffset, float* coord, float* v)
-    {
-        // wow coords: x, y, height
-        // coord is mirroed about the horizontal axes
-        coord[0] = (xOffset + index % (V9_SIZE) * GRID_PART_SIZE) * -1.f;
-        coord[1] = (yOffset + (int)(index / (V9_SIZE)) * GRID_PART_SIZE) * -1.f;
-        coord[2] = v[index2];
-    }
-
     static uint16 holetab_h[4] = {0x1111, 0x2222, 0x4444, 0x8888};
     static uint16 holetab_v[4] = {0x000F, 0x00F0, 0x0F00, 0xF000};
 
@@ -660,17 +670,6 @@ namespace MMAP
         uint16 hole = holes[cellRow][cellCol];
 
         return (hole & holetab_h[holeCol] & holetab_v[holeRow]) != 0;
-    }
-
-    /**************************************************************************/
-    uint8 TerrainBuilder::getLiquidType(int square, const uint8 liquid_type[16][16])
-    {
-        int row = square / 128;
-        int col = square % 128;
-        int cellRow = row / 8;     // 8 squares per cell
-        int cellCol = col / 8;
-
-        return liquid_type[cellRow][cellCol];
     }
 
     /**************************************************************************/
