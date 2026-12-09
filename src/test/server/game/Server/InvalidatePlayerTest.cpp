@@ -120,7 +120,10 @@ protected:
         InvalidatePlayerCapture::Packets.clear();
 
         if (CharacterCacheEntry const* entry = sCharacterCache->GetCharacterCacheByGuid(TargetGuid))
-            sCharacterCache->DeleteCharacterCacheEntry(TargetGuid, entry->Name);
+        {
+            std::string const name = entry->Name;
+            sCharacterCache->DeleteCharacterCacheEntry(TargetGuid, name);
+        }
 
         sWorldSessionMgr->RemoveSessionForTest(ViewerA->GetSession()->GetAccountId());
         sWorldSessionMgr->RemoveSessionForTest(ViewerB->GetSession()->GetAccountId());

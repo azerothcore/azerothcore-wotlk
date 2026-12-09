@@ -76,9 +76,14 @@ public:
 
 std::string DecodeGroupCancelName(CapturedGroupCancel const& pkt)
 {
+    EXPECT_FALSE(pkt.Body.empty());
+    if (pkt.Body.empty())
+        return std::string();
+
+    EXPECT_EQ(pkt.Body.back(), 0u);
+
     ByteBuffer buf(pkt.Body.size());
-    if (!pkt.Body.empty())
-        buf.append(pkt.Body.data(), pkt.Body.size());
+    buf.append(pkt.Body.data(), pkt.Body.size());
 
     std::string name;
     buf >> name;
