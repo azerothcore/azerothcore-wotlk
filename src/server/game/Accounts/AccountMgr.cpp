@@ -30,13 +30,20 @@
 
 namespace
 {
-    // utf8length() clears an invalid UTF-8 string and reports it as empty, so validate first.
-    AccountOpResult ValidateAccountString(std::string& str, std::size_t maxLength, AccountOpResult tooLongResult)
+    // Not utf8length(): it clears an invalid UTF-8 string and reports it as empty instead of rejecting it.
+    AccountOpResult ValidateAccountString(std::string const& str, std::size_t maxLength, AccountOpResult tooLongResult)
     {
-        if (!utf8::is_valid(str.begin(), str.end()))
+        try
+        {
+            if (static_cast<std::size_t>(utf8::distance(str.begin(), str.end())) > maxLength)
+                return tooLongResult;
+        }
+        catch (utf8::exception const&)
+        {
             return AOR_INVALID_UTF8;
+        }
 
-        return utf8length(str) > maxLength ? tooLongResult : AOR_OK;
+        return AOR_OK;
     }
 }
 
