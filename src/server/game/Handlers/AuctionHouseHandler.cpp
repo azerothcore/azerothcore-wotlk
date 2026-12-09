@@ -502,15 +502,21 @@ void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
     }
 
     // cheating
-    if (price <= auction->bid || price < auction->startbid || price > MAX_MONEY_AMOUNT)
+    if (price < auction->startbid || price > MAX_MONEY_AMOUNT)
         return;
+
+    // the client checks these two too, but its auction list can be out of date
+    if (price <= auction->bid)
+    {
+        SendAuctionCommandResult(auction, AUCTION_PLACE_BID, ERR_AUCTION_HIGHER_BID);
+        return;
+    }
 
     // price too low for next bid if not buyout
     if ((price < auction->buyout || auction->buyout == 0) &&
             price < auction->bid + AuctionEntry::CalculateAuctionOutBid(auction->bid))
     {
-        // the client checks this too, but its auction list can be out of date
-        SendAuctionCommandResult(auction, AUCTION_PLACE_BID, ERR_AUCTION_HIGHER_BID);
+        SendAuctionCommandResult(auction, AUCTION_PLACE_BID, ERR_AUCTION_BID_INCREMENT);
         return;
     }
 
