@@ -881,51 +881,6 @@ void Spell::EffectTriggerSpell(SpellEffIndex effIndex)
                         unitCaster->CastSpell(unitTarget, spell->Id, true);
                     return;
                 }
-            // Cloak of Shadows
-            case 35729:
-                {
-                    if (!unitCaster)
-                        return;
-
-                    uint32 dispelMask = SpellInfo::GetDispelMask(DISPEL_ALL);
-                    Unit::AuraApplicationMap& Auras = unitTarget->GetAppliedAuras();
-                    for (Unit::AuraApplicationMap::iterator iter = Auras.begin(); iter != Auras.end();)
-                    {
-                        // remove all harmful spells on you...
-                        SpellInfo const* spell = iter->second->GetBase()->GetSpellInfo();
-
-                        // Pounce Bleed shouldn't be removed by Cloak of Shadows.
-                        if (spell->GetAllEffectsMechanicMask() & (1ULL << MECHANIC_BLEED))
-                            return;
-
-                        bool dmgClassNone = false;
-                        if (spell->DmgClass == SPELL_DAMAGE_CLASS_NONE && spell->SpellFamilyName == SPELLFAMILY_GENERIC)
-                            for (uint8 i = EFFECT_0; i < MAX_SPELL_EFFECTS; ++i)
-                            {
-                                if ((iter->second->GetEffectMask() & (1 << i)) &&
-                                        spell->Effects[i].ApplyAuraName != SPELL_AURA_PERIODIC_DAMAGE &&
-                                        spell->Effects[i].ApplyAuraName != SPELL_AURA_PERIODIC_TRIGGER_SPELL &&
-                                        spell->Effects[i].ApplyAuraName != SPELL_AURA_DUMMY)
-                                {
-                                    dmgClassNone = false;
-                                    break;
-                                }
-                                dmgClassNone = true;
-                            }
-
-                        if ((spell->DmgClass == SPELL_DAMAGE_CLASS_MAGIC || (spell->GetDispelMask() & dispelMask) || dmgClassNone) &&
-                                // ignore positive and passive auras
-                                !iter->second->IsPositive() && !iter->second->GetBase()->IsPassive() &&
-                                // Xinef: Ignore NPC spells having INVULNERABILITY attribute
-                                (!spell->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES) || spell->SpellFamilyName != SPELLFAMILY_GENERIC))
-                        {
-                            unitCaster->RemoveAura(iter);
-                        }
-                        else
-                            ++iter;
-                    }
-                    return;
-                }
         }
     }
 
