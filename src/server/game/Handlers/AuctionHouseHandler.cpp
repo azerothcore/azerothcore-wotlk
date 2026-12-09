@@ -230,11 +230,25 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
         if (itemEntry == 0)
             itemEntry = item->GetTemplate()->ItemId;
 
-        if (sAuctionMgr->GetAItem(item->GetGUID()) || !item->CanBeTraded() || item->IsNotEmptyBag() ||
-                item->GetTemplate()->HasFlag(ITEM_FLAG_CONJURED) || item->GetUInt32Value(ITEM_FIELD_DURATION) ||
-                item->GetCount() < count[i] || itemEntry != item->GetTemplate()->ItemId)
+        if (sAuctionMgr->GetAItem(item->GetGUID()) || itemEntry != item->GetTemplate()->ItemId)
         {
             SendAuctionCommandResult(nullptr, AUCTION_SELL_ITEM, ERR_AUCTION_DATABASE_ERROR);
+            return;
+        }
+
+        // the client checks these too: tell it why with an inventory error it can show
+        InventoryResult bagResult = EQUIP_ERR_OK;
+        if (item->IsNotEmptyBag()) // before CanBeTraded, which refuses non-empty bags too
+            bagResult = EQUIP_ERR_CAN_ONLY_DO_WITH_EMPTY_BAGS;
+        else if (!item->CanBeTraded() || item->GetTemplate()->HasFlag(ITEM_FLAG_CONJURED) ||
+                 item->GetUInt32Value(ITEM_FIELD_DURATION))
+            bagResult = EQUIP_ERR_CANNOT_TRADE_THAT;
+        else if (item->GetCount() < count[i])
+            bagResult = EQUIP_ERR_TRIED_TO_SPLIT_MORE_THAN_COUNT;
+
+        if (bagResult != EQUIP_ERR_OK)
+        {
+            SendAuctionCommandResult(nullptr, AUCTION_SELL_ITEM, ERR_AUCTION_INVENTORY, bagResult);
             return;
         }
 

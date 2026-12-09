@@ -434,3 +434,32 @@ TEST_F(AuctionHandlerResultsTest, HighBidderRaiseWithoutTheDifferenceGetsNotEnou
     EXPECT_EQ(packet.rpos(), packet.size());
     EXPECT_EQ(Actor->GetMoney(), 500u);
 }
+
+// A soulbound item: ERR_AUCTION_INVENTORY with the inventory error the client shows ("You can't trade a soulbound
+// item."), not "Internal auction error.".
+TEST_F(AuctionHandlerResultsTest, SellSoulboundItemGetsCannotTradeThat)
+{
+    Item* item = AddItemToBackpack(1);
+    ASSERT_NE(item, nullptr);
+    item->SetBinding(true);
+
+    SendSellItem(item, 1);
+
+    WorldPacket& packet = Result(0, AUCTION_SELL_ITEM, ERR_AUCTION_INVENTORY);
+    EXPECT_EQ(packet.read<uint32>(), uint32(EQUIP_ERR_CANNOT_TRADE_THAT));
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(Actor->GetItemByGuid(item->GetGUID()), item);
+}
+
+TEST_F(AuctionHandlerResultsTest, SellMoreThanTheStackGetsTriedToSplitMoreThanCount)
+{
+    Item* item = AddItemToBackpack(5);
+    ASSERT_NE(item, nullptr);
+
+    SendSellItem(item, 10);
+
+    WorldPacket& packet = Result(0, AUCTION_SELL_ITEM, ERR_AUCTION_INVENTORY);
+    EXPECT_EQ(packet.read<uint32>(), uint32(EQUIP_ERR_TRIED_TO_SPLIT_MORE_THAN_COUNT));
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(item->GetCount(), 5u);
+}
