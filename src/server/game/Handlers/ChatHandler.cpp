@@ -387,8 +387,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
 
     sScriptMgr->OnPlayerBeforeSendChatMessage(_player, type, lang, msg);
 
-    // called where a message that carries its language is delivered: tells the sender that the language they
-    // chose was replaced by the universal one (langDesc still describes the chosen language)
+    // called right after a message that carries its language is delivered, so it shows below the message: tells
+    // the sender that the language they chose was replaced by the universal one (langDesc still describes it)
     auto warnRacialLangReplaced = [&]()
     {
         if (!racialLangReplaced || !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES_WARNING))
@@ -414,15 +414,15 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                     return;
                 }
 
-                if (type != CHAT_MSG_EMOTE)
-                    warnRacialLangReplaced();
-
                 if (type == CHAT_MSG_SAY)
                     sender->Say(msg, Language(lang));
                 else if (type == CHAT_MSG_EMOTE)
                     sender->TextEmote(msg);
                 else if (type == CHAT_MSG_YELL)
                     sender->Yell(msg, Language(lang));
+
+                if (type != CHAT_MSG_EMOTE)
+                    warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_WHISPER:
@@ -504,11 +504,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
-                warnRacialLangReplaced();
-
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, ChatMsg(type), Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false, group->GetMemberGroup(GetPlayer()->GetGUID()));
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_GUILD:
@@ -553,11 +552,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
-                warnRacialLangReplaced();
-
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_RAID_LEADER:
@@ -574,11 +572,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
-                warnRacialLangReplaced();
-
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_LEADER, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_RAID_WARNING:
@@ -598,12 +595,11 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
-                warnRacialLangReplaced();
-
                 // In battleground, raid warning is sent only to players in battleground
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_WARNING, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_BATTLEGROUND:
@@ -616,11 +612,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
-                warnRacialLangReplaced();
-
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_BATTLEGROUND, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_BATTLEGROUND_LEADER:
@@ -633,11 +628,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
-                warnRacialLangReplaced();
-
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_BATTLEGROUND_LEADER, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
+                warnRacialLangReplaced();
             }
             break;
         case CHAT_MSG_CHANNEL:
@@ -658,9 +652,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                         if (!sScriptMgr->OnPlayerCanUseChat(sender, type, lang, msg, chn))
                             return;
 
-                        warnRacialLangReplaced();
-
                         chn->Say(sender->GetGUID(), msg.c_str(), lang);
+                        warnRacialLangReplaced();
                     }
                 }
             }
