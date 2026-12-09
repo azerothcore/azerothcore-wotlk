@@ -1129,8 +1129,11 @@ void GameObject::Update(uint32 diff)
 
                 SetLootState(GO_READY);
 
+                // Single-use traps (trap.type 1) play their despawn animation too, e.g. eggs hatching open
+                bool const isSingleUseTrap = GetGoType() == GAMEOBJECT_TYPE_TRAP && GetGOInfo()->trap.type == 1;
+
                 //burning flags in some battlegrounds, if you find better condition, just add it
-                if (GetGOInfo()->IsDespawnAtAction() || GetGoAnimProgress() > 0)
+                if (GetGOInfo()->IsDespawnAtAction() || GetGoAnimProgress() > 0 || isSingleUseTrap)
                 {
                     SendObjectDeSpawnAnim(GetGUID());
                     //reset flags
