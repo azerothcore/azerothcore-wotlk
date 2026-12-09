@@ -1,10 +1,11 @@
+#include "GridTerrainData.h"
 #include "DBCStores.h"
 #include "GridDefines.h"
-#include "GridTerrainData.h"
 #include "Log.h"
 #include "MapDefines.h"
-#include <filesystem>
+#include <G3D/Plane.h>
 #include <G3D/Ray.h>
+#include <filesystem>
 
 uint16 const holetab_h[4] = { 0x1111, 0x2222, 0x4444, 0x8888 };
 uint16 const holetab_v[4] = { 0x000F, 0x00F0, 0x0F00, 0xF000 };
@@ -120,44 +121,10 @@ bool GridTerrainData::LoadHeightData(std::ifstream& fileStream, uint32 const off
 
     if (header.flags & MAP_HEIGHT_HAS_FLIGHT_BOUNDS)
     {
-        std::array<int16, 9> maxHeights;
-        std::array<int16, 9> minHeights;
-        if (!fileStream.read(reinterpret_cast<char*>(maxHeights.data()), sizeof(maxHeights)) ||
-            !fileStream.read(reinterpret_cast<char*>(minHeights.data()), sizeof(minHeights)))
+        _loadedHeightData->flightBounds = std::make_unique<LoadedHeightData::FlightBounds>();
+        if (!fileStream.read(reinterpret_cast<char*>(_loadedHeightData->flightBounds->maxHeights.data()), sizeof(_loadedHeightData->flightBounds->maxHeights)) ||
+            !fileStream.read(reinterpret_cast<char*>(_loadedHeightData->flightBounds->minHeights.data()), sizeof(_loadedHeightData->flightBounds->minHeights)))
             return false;
-
-        static uint32 constexpr indices[8][3] =
-        {
-            { 3, 0, 4 },
-            { 0, 1, 4 },
-            { 1, 2, 4 },
-            { 2, 5, 4 },
-            { 5, 8, 4 },
-            { 8, 7, 4 },
-            { 7, 6, 4 },
-            { 6, 3, 4 }
-        };
-
-        static float constexpr boundGridCoords[9][2] =
-        {
-            { 0.0f, 0.0f },
-            { 0.0f, -266.66666f },
-            { 0.0f, -533.33331f },
-            { -266.66666f, 0.0f },
-            { -266.66666f, -266.66666f },
-            { -266.66666f, -533.33331f },
-            { -533.33331f, 0.0f },
-            { -533.33331f, -266.66666f },
-            { -533.33331f, -533.33331f }
-        };
-
-        _loadedHeightData->minHeightPlanes = std::make_unique<LoadedHeightData::HeightPlanesType>();
-        for (uint32 quarterIndex = 0; quarterIndex < _loadedHeightData->minHeightPlanes->size(); ++quarterIndex)
-            _loadedHeightData->minHeightPlanes->at(quarterIndex) = G3D::Plane(
-                G3D::Vector3(boundGridCoords[indices[quarterIndex][0]][0], boundGridCoords[indices[quarterIndex][0]][1], minHeights[indices[quarterIndex][0]]),
-                G3D::Vector3(boundGridCoords[indices[quarterIndex][1]][0], boundGridCoords[indices[quarterIndex][1]][1], minHeights[indices[quarterIndex][1]]),
-                G3D::Vector3(boundGridCoords[indices[quarterIndex][2]][0], boundGridCoords[indices[quarterIndex][2]][1], minHeights[indices[quarterIndex][2]])
-            );
     }
 
     return true;
@@ -226,10 +193,22 @@ uint16 GridTerrainData::getArea(float x, float y) const
     return _loadedAreaData->areaMap->at(lx * 16 + ly);
 }
 
-float GridTerrainData::getHeightFromFlat(float /*x*/, float /*y*/) const
+float GridTerrainData::getHeightFromFlat(float x, float y) const
 {
     if (!_loadedHeightData)
         return INVALID_HEIGHT;
+
+    if (_loadedHoleData)
+    {
+        x = MAP_RESOLUTION * (32 - x / SIZE_OF_GRIDS);
+        y = MAP_RESOLUTION * (32 - y / SIZE_OF_GRIDS);
+
+        int x_int = (int)x & (MAP_RESOLUTION - 1);
+        int y_int = (int)y & (MAP_RESOLUTION - 1);
+
+        if (isHole(x_int, y_int))
+            return INVALID_HEIGHT;
+    }
 
     return _loadedHeightData->gridHeight;
 }
@@ -474,10 +453,32 @@ bool GridTerrainData::isHole(int row, int col) const
     return (hole & holetab_h[holeCol] & holetab_v[holeRow]) != 0;
 }
 
-float GridTerrainData::getMinHeight(float x, float y) const
+float GridTerrainData::getFlightBoundsHeight(float x, float y, std::array<int16, 9> const& heights) const
 {
-    if (!_loadedHeightData || !_loadedHeightData->minHeightPlanes)
-        return MIN_HEIGHT;
+    static uint32 constexpr indices[8][3] =
+    {
+        { 3, 0, 4 },
+        { 0, 1, 4 },
+        { 1, 2, 4 },
+        { 2, 5, 4 },
+        { 5, 8, 4 },
+        { 8, 7, 4 },
+        { 7, 6, 4 },
+        { 6, 3, 4 }
+    };
+
+    static float constexpr boundGridCoords[9][2] =
+    {
+        { 0.0f, 0.0f },
+        { 0.0f, -266.66666f },
+        { 0.0f, -533.33331f },
+        { -266.66666f, 0.0f },
+        { -266.66666f, -266.66666f },
+        { -266.66666f, -533.33331f },
+        { -533.33331f, 0.0f },
+        { -533.33331f, -266.66666f },
+        { -533.33331f, -533.33331f }
+    };
 
     GridCoord gridCoord = Acore::ComputeGridCoordSimple(x, y);
 
@@ -500,8 +501,33 @@ float GridTerrainData::getMinHeight(float x, float y) const
     else
         quarterIndex = gx > gy;
 
-    G3D::Ray ray = G3D::Ray::fromOriginAndDirection(G3D::Vector3(gx, gy, 0.0f), G3D::Vector3::unitZ());
-    return ray.intersection(_loadedHeightData->minHeightPlanes->at(quarterIndex)).z;
+    uint32 const i0 = indices[quarterIndex][0];
+    uint32 const i1 = indices[quarterIndex][1];
+    uint32 const i2 = indices[quarterIndex][2];
+    G3D::Plane const plane(
+        G3D::Vector3(boundGridCoords[i0][0], boundGridCoords[i0][1], heights[i0]),
+        G3D::Vector3(boundGridCoords[i1][0], boundGridCoords[i1][1], heights[i1]),
+        G3D::Vector3(boundGridCoords[i2][0], boundGridCoords[i2][1], heights[i2])
+    );
+
+    G3D::Ray const ray = G3D::Ray::fromOriginAndDirection(G3D::Vector3(gx, gy, 0.0f), G3D::Vector3::unitZ());
+    return ray.intersection(plane).z;
+}
+
+float GridTerrainData::getMinHeight(float x, float y) const
+{
+    if (!_loadedHeightData || !_loadedHeightData->flightBounds)
+        return MIN_HEIGHT;
+
+    return getFlightBoundsHeight(x, y, _loadedHeightData->flightBounds->minHeights);
+}
+
+float GridTerrainData::getMaxHeight(float x, float y) const
+{
+    if (!_loadedHeightData || !_loadedHeightData->flightBounds)
+        return MAX_HEIGHT;
+
+    return getFlightBoundsHeight(x, y, _loadedHeightData->flightBounds->maxHeights);
 }
 
 float GridTerrainData::getLiquidLevel(float x, float y) const

@@ -19,9 +19,11 @@
 #define GRID_TERRAIN_DATA_H
 
 #include "Common.h"
+#include "Optional.h"
+#include <array>
 #include <fstream>
-#include <G3D/Plane.h>
 #include <memory>
+#include <vector>
 
 #define MAX_HEIGHT            100000.0f                     // can be use for find ground height at surface
 #define INVALID_HEIGHT       -100000.0f                     // for check, must be equal to VMAP_INVALID_HEIGHT, real value for unknown height is VMAP_INVALID_HEIGHT_VALUE
@@ -123,7 +125,11 @@ struct LoadedAreaData
 
 struct LoadedHeightData
 {
-    typedef std::array<G3D::Plane, 8> HeightPlanesType;
+    struct FlightBounds
+    {
+        std::array<int16, 9> maxHeights;
+        std::array<int16, 9> minHeights;
+    };
 
     struct Uint16HeightData
     {
@@ -158,7 +164,7 @@ struct LoadedHeightData
     std::unique_ptr<Uint16HeightData> uint16HeightData;
     std::unique_ptr<Uint8HeightData> uint8HeightData;
     std::unique_ptr<FloatHeightData> floatHeightData;
-    std::unique_ptr<HeightPlanesType> minHeightPlanes;
+    std::unique_ptr<FlightBounds> flightBounds;
 };
 
 struct LoadedLiquidData
@@ -231,6 +237,7 @@ class GridTerrainData
     std::unique_ptr<LoadedHoleData> _loadedHoleData;
 
     bool isHole(int row, int col) const;
+    float getFlightBoundsHeight(float x, float y, std::array<int16, 9> const& heights) const;
 
     // Get height functions and pointers
     typedef float (GridTerrainData::* GetHeightPtr) (float x, float y) const;
@@ -248,6 +255,7 @@ public:
     uint16 getArea(float x, float y) const;
     inline float getHeight(float x, float y) const { return (this->*_gridGetHeight)(x, y); }
     float getMinHeight(float x, float y) const;
+    float getMaxHeight(float x, float y) const;
     float getLiquidLevel(float x, float y) const;
     LiquidData const GetLiquidData(float x, float y, float z, float collisionHeight, Optional<uint8> ReqLiquidType) const;
 };
