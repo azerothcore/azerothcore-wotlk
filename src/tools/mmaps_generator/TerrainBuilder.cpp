@@ -248,13 +248,26 @@ namespace MMAP
         // impassable chunk bitmask
         std::array<uint64, 4> impassable{};
         bool hasImpassable = false;
-        if (fheader.impassableSize == sizeof(impassable))
+        if (fheader.impassableSize != 0 || fheader.impassableOffset != 0)
         {
+            if (fheader.impassableSize != sizeof(impassable) ||
+                fheader.impassableOffset < sizeof(map_fileheader))
+            {
+                printf("TerrainBuilder::loadMap: Invalid impassable section offset=%u size=%u\n",
+                    fheader.impassableOffset, fheader.impassableSize);
+                fclose(mapFile);
+                return false;
+            }
+
             fseek(mapFile, fheader.impassableOffset, SEEK_SET);
-            if (fread(impassable.data(), sizeof(impassable), 1, mapFile) == 1)
-                hasImpassable = true;
-            else
+            if (fread(impassable.data(), sizeof(impassable), 1, mapFile) != 1)
+            {
                 printf("TerrainBuilder::loadMap: Failed to read impassable data expected 1, read 0\n");
+                fclose(mapFile);
+                return false;
+            }
+
+            hasImpassable = true;
         }
 
         if (!haveTerrain && !haveLiquid)

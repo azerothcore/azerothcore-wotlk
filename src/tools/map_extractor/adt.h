@@ -250,7 +250,10 @@ public:
     adt_liquid_instance const* GetLiquidInstance(int32 x, int32 y, uint32 layer = 0) const
     {
         if (layer < liquid[x][y].used && liquid[x][y].OffsetInstances)
-            return reinterpret_cast<adt_liquid_instance const*>(reinterpret_cast<uint8 const*>(this) + 8 + liquid[x][y].OffsetInstances) + layer;
+        {
+            uint8 const* base = reinterpret_cast<uint8 const*>(this) + 8 + liquid[x][y].OffsetInstances;
+            return reinterpret_cast<adt_liquid_instance const*>(base) + layer;
+        }
 
         return nullptr;
     }

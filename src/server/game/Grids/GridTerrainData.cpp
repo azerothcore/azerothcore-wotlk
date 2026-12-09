@@ -45,17 +45,23 @@ TerrainMapDataReadResult GridTerrainData::Load(std::string const& mapFileName)
         return TerrainMapDataReadResult::InvalidHeightData;
 
     // Load liquid data
-    if (header.liquidMapOffset && !LoadLiquidData(fileStream, header.liquidMapOffset))
-        return TerrainMapDataReadResult::InvalidLiquidData;
+    if (header.liquidMapOffset || header.liquidMapSize)
+    {
+        if (header.liquidMapOffset < sizeof(map_fileheader) ||
+            !LoadLiquidData(fileStream, header.liquidMapOffset, header.liquidMapSize))
+            return TerrainMapDataReadResult::InvalidLiquidData;
+    }
 
     // Load hole data
     if (header.holesSize && !LoadHolesData(fileStream, header.holesOffset))
         return TerrainMapDataReadResult::InvalidHoleData;
 
     // Load impassable chunk bitmask
-    if (header.impassableSize)
+    if (header.impassableSize || header.impassableOffset)
     {
-        if (header.impassableSize != sizeof(std::array<uint64, 4>) || !LoadImpassableData(fileStream, header.impassableOffset))
+        if (header.impassableSize != sizeof(std::array<uint64, 4>) ||
+            header.impassableOffset < sizeof(map_fileheader) ||
+            !LoadImpassableData(fileStream, header.impassableOffset))
             return TerrainMapDataReadResult::InvalidImpassableData;
     }
 
@@ -129,21 +135,29 @@ bool GridTerrainData::LoadHeightData(std::ifstream& fileStream, uint32 const off
     if (header.flags & MAP_HEIGHT_HAS_FLIGHT_BOUNDS)
     {
         _loadedHeightData->flightBounds = std::make_unique<LoadedHeightData::FlightBounds>();
-        if (!fileStream.read(reinterpret_cast<char*>(_loadedHeightData->flightBounds->maxHeights.data()), sizeof(_loadedHeightData->flightBounds->maxHeights)) ||
-            !fileStream.read(reinterpret_cast<char*>(_loadedHeightData->flightBounds->minHeights.data()), sizeof(_loadedHeightData->flightBounds->minHeights)))
+        auto& maxH = _loadedHeightData->flightBounds->maxHeights;
+        auto& minH = _loadedHeightData->flightBounds->minHeights;
+        if (!fileStream.read(reinterpret_cast<char*>(maxH.data()), sizeof(maxH)) ||
+            !fileStream.read(reinterpret_cast<char*>(minH.data()), sizeof(minH)))
             return false;
     }
 
     return true;
 }
 
-bool GridTerrainData::LoadLiquidData(std::ifstream& fileStream, uint32 const offset)
+bool GridTerrainData::LoadLiquidData(std::ifstream& fileStream, uint32 const offset, uint32 const size)
 {
+    uint32 remaining = size;
+    if (remaining < sizeof(map_liquidHeader))
+        return false;
+
     fileStream.seekg(offset);
 
     map_liquidHeader header{};
     if (!fileStream.read(reinterpret_cast<char*>(&header), sizeof(header)) || header.fourcc != MapLiquidMagic.asUInt)
         return false;
+
+    remaining -= sizeof(map_liquidHeader);
 
     if (header.chunkCount > 16 * 16)
         return false;
@@ -152,9 +166,14 @@ bool GridTerrainData::LoadLiquidData(std::ifstream& fileStream, uint32 const off
 
     for (uint16 c = 0; c < header.chunkCount; ++c)
     {
+        if (remaining < sizeof(map_liquidChunkHeader))
+            return false;
+
         map_liquidChunkHeader chunkHeader{};
         if (!fileStream.read(reinterpret_cast<char*>(&chunkHeader), sizeof(chunkHeader)))
             return false;
+
+        remaining -= sizeof(map_liquidChunkHeader);
 
         if (chunkHeader.chunkIndex >= 16 * 16 || chunkHeader.layerCount == 0)
             return false;
@@ -166,9 +185,14 @@ bool GridTerrainData::LoadLiquidData(std::ifstream& fileStream, uint32 const off
 
         for (uint16 l = 0; l < chunkHeader.layerCount; ++l)
         {
+            if (remaining < sizeof(map_liquidLayerHeader))
+                return false;
+
             map_liquidLayerHeader layerHeader{};
             if (!fileStream.read(reinterpret_cast<char*>(&layerHeader), sizeof(layerHeader)))
                 return false;
+
+            remaining -= sizeof(map_liquidLayerHeader);
 
             if (layerHeader.width == 0 || layerHeader.height == 0 ||
                 layerHeader.offsetX + layerHeader.width > 8 ||
@@ -186,15 +210,27 @@ bool GridTerrainData::LoadLiquidData(std::ifstream& fileStream, uint32 const off
 
             if (layerHeader.flags & MAP_LIQUID_LAYER_FLAT_HEIGHT)
             {
+                if (remaining < sizeof(float))
+                    return false;
+
                 if (!fileStream.read(reinterpret_cast<char*>(&layer.liquidLevel), sizeof(float)))
                     return false;
+
+                remaining -= sizeof(float);
             }
             else
             {
-                uint32 const vertCount = (static_cast<uint32>(layerHeader.width) + 1) * (static_cast<uint32>(layerHeader.height) + 1);
-                layer.heights.resize(vertCount);
-                if (!fileStream.read(reinterpret_cast<char*>(layer.heights.data()), vertCount * sizeof(float)))
+                uint32 const vertCount = (static_cast<uint32>(layerHeader.width) + 1) *
+                    (static_cast<uint32>(layerHeader.height) + 1);
+                uint32 const payloadBytes = vertCount * sizeof(float);
+                if (remaining < payloadBytes)
                     return false;
+
+                layer.heights.resize(vertCount);
+                if (!fileStream.read(reinterpret_cast<char*>(layer.heights.data()), payloadBytes))
+                    return false;
+
+                remaining -= payloadBytes;
             }
 
             chunk->layers.push_back(std::move(layer));

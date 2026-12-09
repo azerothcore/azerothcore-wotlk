@@ -256,7 +256,7 @@ class GridTerrainData
 {
     bool LoadAreaData(std::ifstream& fileStream, uint32 const offset);
     bool LoadHeightData(std::ifstream& fileStream, uint32 const offset);
-    bool LoadLiquidData(std::ifstream& fileStream, uint32 const offset);
+    bool LoadLiquidData(std::ifstream& fileStream, uint32 const offset, uint32 const size);
     bool LoadHolesData(std::ifstream& fileStream, uint32 const offset);
     bool LoadImpassableData(std::ifstream& fileStream, uint32 const offset);
 

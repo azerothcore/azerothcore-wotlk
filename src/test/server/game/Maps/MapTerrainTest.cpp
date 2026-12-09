@@ -172,7 +172,8 @@ namespace
         header.heightMapOffset = header.areaMapOffset + header.areaMapSize;
         header.heightMapSize = sizeof(map_heightHeader);
         header.liquidMapOffset = header.heightMapOffset + header.heightMapSize;
-        header.liquidMapSize = sizeof(map_liquidHeader) + 256 * (sizeof(map_liquidChunkHeader) + sizeof(map_liquidLayerHeader) + sizeof(float));
+        header.liquidMapSize = sizeof(map_liquidHeader) +
+            256 * (sizeof(map_liquidChunkHeader) + sizeof(map_liquidLayerHeader) + sizeof(float));
 
         if (impassable)
         {
@@ -501,4 +502,32 @@ TEST_F(MapTerrainTest, GetLiquidDataIgnoresUndergroundWmoBelowTerrain)
     EXPECT_FALSE(noLiquid.IsFishable);
 
     map.RemoveDynamicModel(*undergroundWmo);
+}
+
+TEST_F(MapTerrainTest, GetLiquidDataKeepsWmoLiquidAtEqualTerrainHeight)
+{
+    TerrainTestMap map;
+    float const wx = 200.0f;
+    float const wy = 200.0f;
+
+    // Dry terrain at z=10 (terrain liquid below ground); WMO pool also has floor at z=10 and water at z=15.
+    std::filesystem::path const dryPath = TempRoot / "equal_height_terrain.map";
+    WriteFlatLiquidMapV10(dryPath, 10.0f, 1, MAP_LIQUID_TYPE_WATER, -50.0f);
+    auto terrain = std::make_shared<GridTerrainData>();
+    ASSERT_EQ(terrain->Load(dryPath.string()), TerrainMapDataReadResult::Success);
+    map.AttachTerrain(wx, wy, terrain);
+
+    std::unique_ptr<GameObjectModel> flushPool(GameObjectModel::Create(
+        std::make_unique<StaticOwner>(TEST_GO_DISPLAY_POOL, G3D::Vector3(wx, wy, 10.0f)),
+        TempRoot.string() + "/"));
+    ASSERT_NE(flushPool, nullptr);
+    map.InsertDynamicModel(*flushPool);
+
+    LiquidData const ld = map.GetLiquidData(1, wx, wy, 12.0f, 2.0f, {});
+    EXPECT_EQ(ld.Status, LIQUID_MAP_UNDER_WATER);
+    EXPECT_EQ(ld.Entry, 1u);
+    EXPECT_FLOAT_EQ(ld.Level, 15.0f);
+    EXPECT_TRUE(ld.IsFishable);
+
+    map.RemoveDynamicModel(*flushPool);
 }

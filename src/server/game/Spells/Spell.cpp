@@ -1587,7 +1587,8 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                         {
                             destx = prevX;
                             desty = prevY;
-                            destz = prevZ;
+                            if (j < 2)
+                                destz = pos.GetPositionZ();
                             break;
                         }
 

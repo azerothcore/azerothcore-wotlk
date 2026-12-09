@@ -440,7 +440,8 @@ uint16 holes[ADT_CELLS_PER_GRID][ADT_CELLS_PER_GRID];
 int16 flight_box_max[3][3];
 int16 flight_box_min[3][3];
 
-bool ConvertADT(std::string const& inputPath, std::string const& outputPath, uint32 mapId, int /*cell_y*/, int /*cell_x*/, uint32 build)
+bool ConvertADT(std::string const& inputPath, std::string const& outputPath, uint32 mapId,
+    int /*cell_y*/, int /*cell_x*/, uint32 build)
 {
     ADT_file adt;
 
@@ -851,7 +852,8 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, uin
                         case LIQUID_TYPE_MAGMA: liqFlag = MAP_LIQUID_TYPE_MAGMA; break;
                         case LIQUID_TYPE_SLIME: liqFlag = MAP_LIQUID_TYPE_SLIME; break;
                         default:
-                            printf("\nCan't find Liquid type %u for map %s\nchunk %d,%d\n", h->LiquidType, inputPath.c_str(), i, j);
+                            printf("\nCan't find Liquid type %u for map %s\nchunk %d,%d\n",
+                                h->LiquidType, inputPath.c_str(), i, j);
                             break;
                     }
 
@@ -928,7 +930,9 @@ bool ConvertADT(std::string const& inputPath, std::string const& outputPath, uin
         }
     }
 
-    uint32 nextOffset = map.liquidMapOffset ? (map.liquidMapOffset + map.liquidMapSize) : (map.heightMapOffset + map.heightMapSize);
+    uint32 nextOffset = map.liquidMapOffset
+        ? (map.liquidMapOffset + map.liquidMapSize)
+        : (map.heightMapOffset + map.heightMapSize);
     if (hasHoles)
     {
         map.holesOffset = nextOffset;

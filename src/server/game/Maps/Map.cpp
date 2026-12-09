@@ -1260,7 +1260,8 @@ static inline bool IsInWMOInterior(uint32 mogpFlags)
     return (mogpFlags & 0x2000) != 0;
 }
 
-bool Map::GetAreaInfo(uint32 phaseMask, float x, float y, float z, uint32& flags, int32& adtId, int32& rootId, int32& groupId, float* floorZ) const
+bool Map::GetAreaInfo(uint32 phaseMask, float x, float y, float z, uint32& flags,
+    int32& adtId, int32& rootId, int32& groupId, float* floorZ) const
 {
     float check_z = z;
     VMAP::AreaAndLiquidData vdata;
@@ -1371,11 +1372,11 @@ LiquidData const Map::GetLiquidData(uint32 phaseMask, float x, float y, float z,
     _mapCollisionData.GetDynamicTree().GetAreaAndLiquidData(x, y, z, phaseMask, ReqLiquidType, dynData);
 
     if (vmapData.floorZ > VMAP_INVALID_HEIGHT && G3D::fuzzyGe(z, vmapData.floorZ - GROUND_HEIGHT_TOLERANCE) &&
-        (G3D::fuzzyLt(z, gridMapHeight - GROUND_HEIGHT_TOLERANCE) || vmapData.floorZ > gridMapHeight))
+        (G3D::fuzzyLt(z, gridMapHeight - GROUND_HEIGHT_TOLERANCE) || vmapData.floorZ >= gridMapHeight))
         wmoData = &vmapData;
 
     if (dynData.floorZ > VMAP_INVALID_HEIGHT && G3D::fuzzyGe(z, dynData.floorZ - GROUND_HEIGHT_TOLERANCE) &&
-        (G3D::fuzzyLt(z, gridMapHeight - GROUND_HEIGHT_TOLERANCE) || dynData.floorZ > gridMapHeight) &&
+        (G3D::fuzzyLt(z, gridMapHeight - GROUND_HEIGHT_TOLERANCE) || dynData.floorZ >= gridMapHeight) &&
         (!wmoData || dynData.floorZ > wmoData->floorZ))
         wmoData = &dynData;
 
@@ -1387,7 +1388,8 @@ LiquidData const Map::GetLiquidData(uint32 phaseMask, float x, float y, float z,
 
         if (wmoData->liquidInfo)
         {
-            LOG_DEBUG("maps", "GetLiquidStatus(): vmap liquid level: {} ground: {} type: {}", wmoData->liquidInfo->level, wmoData->floorZ, wmoData->liquidInfo->type);
+            LOG_DEBUG("maps", "GetLiquidStatus(): vmap liquid level: {} ground: {} type: {}",
+                wmoData->liquidInfo->level, wmoData->floorZ, wmoData->liquidInfo->type);
             // Check water level and ground level
             if (wmoData->liquidInfo->level > wmoData->floorZ)
             {

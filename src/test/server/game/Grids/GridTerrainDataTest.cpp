@@ -169,7 +169,11 @@ namespace
                     if (layer.Header.flags & MAP_LIQUID_LAYER_FLAT_HEIGHT)
                         out.write(reinterpret_cast<char const*>(&layer.FlatHeight), sizeof(float));
                     else
-                        out.write(reinterpret_cast<char const*>(layer.Heights.data()), layer.Heights.size() * sizeof(float));
+                    {
+                        out.write(
+                            reinterpret_cast<char const*>(layer.Heights.data()),
+                            layer.Heights.size() * sizeof(float));
+                    }
                 }
             }
         }
@@ -181,7 +185,8 @@ namespace
             out.write(reinterpret_cast<char const*>(impassable->data()), sizeof(*impassable));
     }
 
-    SyntheticLiquidLayer MakeFlatLayer(uint16 entry, uint8 liqFlag, uint8 ox, uint8 oy, uint8 w, uint8 h, uint64 existsMask, float level)
+    SyntheticLiquidLayer MakeFlatLayer(uint16 entry, uint8 liqFlag, uint8 ox, uint8 oy,
+        uint8 w, uint8 h, uint64 existsMask, float level)
     {
         SyntheticLiquidLayer layer;
         layer.Header.existsMask = existsMask;
@@ -286,8 +291,10 @@ TEST(GridTerrainDataTest, FlightBoundsMaxAndMinAcrossAllEightTriangles)
         float const wx = SIZE_OF_GRIDS + gx;
         float const wy = SIZE_OF_GRIDS + gy;
 
-        float const expectedMax = (static_cast<float>(maxH[i0]) + static_cast<float>(maxH[i1]) + static_cast<float>(maxH[i2])) / 3.0f;
-        float const expectedMin = (static_cast<float>(minH[i0]) + static_cast<float>(minH[i1]) + static_cast<float>(minH[i2])) / 3.0f;
+        float const expectedMax = (static_cast<float>(maxH[i0]) + static_cast<float>(maxH[i1]) +
+            static_cast<float>(maxH[i2])) / 3.0f;
+        float const expectedMin = (static_cast<float>(minH[i0]) + static_cast<float>(minH[i1]) +
+            static_cast<float>(minH[i2])) / 3.0f;
 
         EXPECT_NEAR(terrain.getMaxHeight(wx, wy), expectedMax, 1e-2f) << "tri=" << tri;
         EXPECT_NEAR(terrain.getMinHeight(wx, wy), expectedMin, 1e-2f) << "tri=" << tri;
@@ -500,4 +507,44 @@ TEST(GridTerrainDataTest, V10ImpassableChunkBitmask)
 
     ChunkTileToWorld(12, 4, 1.0f, 7.0f, wx, wy);
     EXPECT_FALSE(terrain.isImpassable(wx, wy));
+}
+
+TEST(GridTerrainDataTest, RejectsMalformedImpassableAndTruncatedLiquidSize)
+{
+    // Nonempty impassable section with offset 0 must be rejected.
+    TempMapFile badImp("ac_test_bad_impassable_off0.map");
+    WriteSyntheticMapV10(badImp.Path, 10.0f, nullptr);
+    {
+        std::fstream fs(badImp.Path, std::ios::binary | std::ios::in | std::ios::out);
+        ASSERT_TRUE(fs.is_open());
+        map_fileheader hdr{};
+        fs.read(reinterpret_cast<char*>(&hdr), sizeof(hdr));
+        hdr.impassableOffset = 0;
+        hdr.impassableSize = sizeof(std::array<uint64, 4>);
+        fs.seekp(0);
+        fs.write(reinterpret_cast<char const*>(&hdr), sizeof(hdr));
+    }
+    GridTerrainData tBadImp;
+    EXPECT_EQ(tBadImp.Load(badImp.Path.string()), TerrainMapDataReadResult::InvalidImpassableData);
+
+    // Liquid section whose declared liquidMapSize is smaller than its encoded chunks/layers must fail.
+    TempMapFile badLiq("ac_test_truncated_liquid_size.map");
+    std::vector<SyntheticLiquidChunk> chunks;
+    SyntheticLiquidChunk c;
+    c.ChunkIndex = 0;
+    c.Layers.push_back(MakeFlatLayer(1, MAP_LIQUID_TYPE_WATER, 0, 0, 8, 8, 0xFFFFFFFFFFFFFFFFuLL, 20.0f));
+    chunks.push_back(c);
+    std::array<uint16, 16 * 16> holes{};
+    WriteSyntheticMapV10(badLiq.Path, 10.0f, &holes, &chunks);
+    {
+        std::fstream fs(badLiq.Path, std::ios::binary | std::ios::in | std::ios::out);
+        ASSERT_TRUE(fs.is_open());
+        map_fileheader hdr{};
+        fs.read(reinterpret_cast<char*>(&hdr), sizeof(hdr));
+        hdr.liquidMapSize = sizeof(map_liquidHeader) + sizeof(map_liquidChunkHeader);
+        fs.seekp(0);
+        fs.write(reinterpret_cast<char const*>(&hdr), sizeof(hdr));
+    }
+    GridTerrainData tBadLiq;
+    EXPECT_EQ(tBadLiq.Load(badLiq.Path.string()), TerrainMapDataReadResult::InvalidLiquidData);
 }
