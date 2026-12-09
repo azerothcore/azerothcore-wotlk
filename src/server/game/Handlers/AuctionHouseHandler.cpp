@@ -671,8 +671,11 @@ void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
         if (auction->bidder)                        // If we have a bidder, we have to send him the money he paid
         {
             uint32 auctionCut = auction->GetAuctionCut();
-            if (!player->HasEnoughMoney(auctionCut))          //player doesn't have enough money, maybe message needed
+            if (!player->HasEnoughMoney(auctionCut))
+            {
+                SendAuctionCommandResult(auction, AUCTION_CANCEL, ERR_AUCTION_NOT_ENOUGHT_MONEY);
                 return;
+            }
             //some auctionBidderNotification would be needed, but don't know that parts..
             sAuctionMgr->SendAuctionCancelledToBidderMail(auction, trans);
             player->ModifyMoney(-int32(auctionCut));

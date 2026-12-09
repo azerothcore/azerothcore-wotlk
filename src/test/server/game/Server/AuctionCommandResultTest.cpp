@@ -463,3 +463,18 @@ TEST_F(AuctionHandlerResultsTest, SellMoreThanTheStackGetsTriedToSplitMoreThanCo
     EXPECT_EQ(packet.rpos(), packet.size());
     EXPECT_EQ(item->GetCount(), 5u);
 }
+
+// The client lets the owner cancel with 5% of the bid; the server charges the house cut (15% at a neutral house).
+// Short of the cut, the owner gets "You don't have enough money." and the auction stays listed.
+TEST_F(AuctionHandlerResultsTest, CancelWithoutTheCutGetsNotEnoughMoney)
+{
+    ListAuction(Actor->GetGUID(), 10000, ObjectGuid::Create<HighGuid::Player>(9603));
+    Actor->SetMoney(1000);
+
+    SendRemoveItem();
+
+    WorldPacket& packet = Result(TEST_AUCTION_ID, AUCTION_CANCEL, ERR_AUCTION_NOT_ENOUGHT_MONEY);
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_NE(House()->GetAuction(TEST_AUCTION_ID), nullptr);
+    EXPECT_EQ(Actor->GetMoney(), 1000u);
+}
