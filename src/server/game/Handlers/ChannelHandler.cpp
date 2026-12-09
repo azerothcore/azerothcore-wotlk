@@ -16,11 +16,11 @@
  */
 
 #include "ChannelMgr.h"
+#include "Language.h"
 #include "ObjectMgr.h"                                      // for normalizePlayerName
 #include "Player.h"
-#include "Language.h"
-#include "TC9Sidecar.h"
 #include <cctype>
+#include <cstring>
 
 void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
 {
@@ -41,28 +41,35 @@ void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
         if (!zone || !GetPlayer()->CanJoinConstantChannelInZone(channel, zone))
             return;
 
-        // Cluster mode rebuilds the localized channel name so nodes agree on it;
-        // stock servers keep the client-supplied name.
-        if (sToCloud9Sidecar->ClusterModeEnabled())
-        {
-            auto const locale = GetSessionDbcLocale();
-            std::string const& zoneName = zone->area_name[locale];
-            std::string const cityName = sObjectMgr->GetAcoreStringForDBCLocale(LANG_CHANNEL_CITY);
-            char const* nameExt = (channel->flags & CHANNEL_DBC_FLAG_CITY_ONLY) ? cityName.c_str() : zoneName.c_str();
+        auto const locale = GetSessionDbcLocale();
+        char const* pattern = channel->pattern[locale];
+        if (!pattern || !*pattern)
+            return;
 
-            std::array<char, 128> buffer{};
-            if (char const* pattern = channel->pattern[locale])
-            {
-                std::snprintf(buffer.data(), buffer.size(), pattern, nameExt);
-                channelName = buffer.data();
-            }
+        if (char const* placeholder = std::strstr(pattern, "%s"))
+        {
+            std::string const nameExt = (channel->flags & CHANNEL_DBC_FLAG_CITY_ONLY)
+                ? sObjectMgr->GetAcoreStringForDBCLocale(LANG_CHANNEL_CITY)
+                : zone->area_name[locale];
+            if (nameExt.empty())
+                return;
+
+            channelName.assign(pattern, placeholder);
+            channelName += nameExt;
+            channelName += placeholder + 2;
         }
+        else
+            channelName = pattern;
+
+        password.clear();
     }
+    else if (ChannelMgr::IsBuiltInChannelName(channelName))
+        return;
 
     if (channelName.empty())
         return;
 
-    if (isdigit(channelName[0]))
+    if (std::isdigit(static_cast<unsigned char>(channelName[0])))
         return;
 
     if (channelName.size() >= 100 || !DisallowHyperlinksAndMaybeKick(channelName))
@@ -85,8 +92,13 @@ void WorldSession::HandleLeaveChannel(WorldPacket& recvPacket)
         return;
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
+    {
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
+        {
             channel->LeaveChannel(GetPlayer(), true);
+            cMgr->LeftChannel(channelName);
+        }
+    }
 }
 
 void WorldSession::HandleChannelList(WorldPacket& recvPacket)
@@ -230,8 +242,13 @@ void WorldSession::HandleChannelKick(WorldPacket& recvPacket)
         return;
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
+    {
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
+        {
             channel->Kick(GetPlayer(), targetName);
+            cMgr->LeftChannel(channelName);
+        }
+    }
 }
 
 void WorldSession::HandleChannelBan(WorldPacket& recvPacket)
@@ -245,8 +262,13 @@ void WorldSession::HandleChannelBan(WorldPacket& recvPacket)
         return;
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
+    {
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
+        {
             channel->Ban(GetPlayer(), targetName);
+            cMgr->LeftChannel(channelName);
+        }
+    }
 }
 
 void WorldSession::HandleChannelUnban(WorldPacket& recvPacket)

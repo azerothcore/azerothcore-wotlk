@@ -165,6 +165,9 @@ namespace
             _spell = std::make_unique<Spell>(Caster, _spellInfo.get(), TRIGGERED_NONE);
             _spell->m_targets.SetSrc(10.0f, 20.0f, 30.0f);
             _spell->m_targets.SetDst(14.0f, 24.0f, 30.0f, 0.0f);
+            _spell->m_targets.SetElevation(0.5f);
+            _spell->m_targets.SetSpeed(20.0f);
+            _spell->setState(SPELL_STATE_PREPARING);
             Caster->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, _spell.get());
         }
 

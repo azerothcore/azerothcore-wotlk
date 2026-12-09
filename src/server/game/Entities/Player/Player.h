@@ -808,7 +808,8 @@ enum TeleportToOptions
     TELE_TO_SPELL               = 0x10,
     TELE_TO_NOT_LEAVE_VEHICLE   = 0x20,
     TELE_TO_WITH_PET            = 0x40,
-    TELE_TO_NOT_LEAVE_TAXI      = 0x80
+    TELE_TO_NOT_LEAVE_TAXI      = 0x80,
+    TELE_TO_TRANSPORT_TELEPORT  = 0x100 // the transport itself teleports (same map): the passenger offsets are already right
 };
 
 /// Type of environmental damages
@@ -1135,6 +1136,7 @@ public:
 
     bool CanInteractWithQuestGiver(Object* questGiver);
     Creature* GetNPCIfCanInteractWith(ObjectGuid const& guid, uint32 npcflagmask);
+    [[nodiscard]] bool CanUseGameObjectNow() const;
     [[nodiscard]] GameObject* GetGameObjectIfCanInteractWith(ObjectGuid const& guid, GameobjectTypes type) const;
 
     void ToggleAFK();
@@ -1149,7 +1151,7 @@ public:
     PlayerSocial* GetSocial() { return m_social; }
 
     PlayerTaxi m_taxi;
-    void InitTaxiNodesForLevel() { m_taxi.InitTaxiNodesForLevel(getRace(), getClass(), GetLevel()); }
+    void InitTaxiNodesForLevel();
     bool ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc = nullptr, uint32 spellid = 1);
     bool ActivateTaxiPathTo(uint32 taxi_path_id, uint32 spellid = 1);
     void CleanupAfterTaxiFlight();
@@ -1328,8 +1330,13 @@ public:
     Item* EquipItem(uint16 pos, Item* pItem, bool update);
     void AutoUnequipOffhandIfNeed(bool force = false);
     bool StoreNewItemInBestSlots(uint32 item_id, uint32 item_count);
-    void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false);
-    void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false) { AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast); }
+    void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false,
+        WorldObject* lootSource = nullptr);
+    void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false,
+        WorldObject* lootSource = nullptr)
+    {
+        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource);
+    }
     LootItem* StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg, CharacterDatabaseTransaction trans = nullptr);
     void UpdateLootAchievements(LootItem* item, Loot* loot);
     void UpdateTitansGrip();
@@ -1462,6 +1469,7 @@ public:
     void FailQuestsOnDeath();
     bool SatisfyQuestSkill(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestLevel(Quest const* qInfo, bool msg) const;
+    [[nodiscard]] uint32 GetQuestMinLevel(Quest const* quest) const;
     bool SatisfyQuestLog(bool msg);
     bool SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestClass(Quest const* qInfo, bool msg) const;
@@ -1884,6 +1892,7 @@ public:
     std::unique_ptr<DuelInfo> duel;
     void UpdateDuelFlag(time_t currTime);
     void CheckDuelDistance(time_t currTime);
+    void EndDuelCombat();
     void DuelComplete(DuelCompleteType type);
     void SendDuelCountdown(uint32 counter);
 
@@ -2082,8 +2091,9 @@ public:
     void UpdateLocalChannels(uint32 newZone);
 
     void UpdateDefense();
-    void UpdateWeaponSkill(Unit* victim, WeaponAttackType attType, Item* item = nullptr);
-    void UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool defence, Item* item = nullptr);
+    void UpdateWeaponSkill(Unit* victim, WeaponAttackType attType, ObjectGuid itemGuid = ObjectGuid::Empty);
+    void UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool defence,
+        ObjectGuid itemGuid = ObjectGuid::Empty);
 
     void SetSkill(uint16 id, uint16 step, uint16 currVal, uint16 maxVal);
     [[nodiscard]] uint16 GetMaxSkillValue(uint32 skill) const;        // max + perm. bonus + temp bonus
@@ -2130,8 +2140,11 @@ public:
     bool isHonorOrXPTarget(Unit* victim) const;
 
     bool GetsRecruitAFriendBonus(bool forXP);
-    uint8 GetGrantableLevels() { return m_grantableLevels; }
+    [[nodiscard]] uint8 GetGrantableLevels() const { return m_grantableLevels; }
     void SetGrantableLevels(uint8 val) { m_grantableLevels = val; }
+    [[nodiscard]] ReferAFriendError GetLevelGrantError(Player const* target) const;
+    void SetPendingLevelGrant(ObjectGuid granterGuid, Milliseconds duration = Minutes(1));
+    bool ConsumePendingLevelGrant(ObjectGuid granterGuid);
 
     ReputationMgr&       GetReputationMgr()       { return *m_reputationMgr; }
     [[nodiscard]] ReputationMgr const& GetReputationMgr() const { return *m_reputationMgr; }
@@ -2439,6 +2452,7 @@ public:
     void ResummonPetTemporaryUnSummonedIfAny();
     [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const { return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() || IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported(); }
     bool CanResummonPet(uint32 spellid);
+    void TeleportControllableGuardiansToSelf();
 
     void SendCinematicStart(uint32 CinematicSequenceId) const;
     void SendMovieStart(uint32 MovieId);
@@ -2669,6 +2683,17 @@ public:
 
     void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
+
+    static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
+    static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
+    void OnMoveRootSent(bool apply, Optional<uint32> counter);
+    void OnMoveRootAcked(bool pendingLanding);
+    void OnKnockbackSent();
+    void OnMoveLanding();
+    [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
+    [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
+    void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
+    [[nodiscard]] bool IsRootEnforced() const;
 
     /*********************************************************/
     /***               SPELL QUEUE SYSTEM                  ***/
@@ -3046,6 +3071,9 @@ private:
     bool _resurrectUseTimer = false;
     TimePoint _corpseReclaimAllowedTime = TimePoint::min();
 
+    ObjectGuid _pendingLevelGrantGranter;
+    TimePoint _pendingLevelGrantExpireTime = TimePoint::min();
+
     Optional<float> _farSightDistance = { };
 
     bool _wasOutdoor;
@@ -3058,6 +3086,11 @@ private:
     uint32 _pendingFlightChangeCounter;
     Optional<bool> _pendingCanFlyResync = { };
     uint32 _mapChangeOrderCounter;
+    Optional<uint32> _rootAppliedTime;
+    Optional<uint32> _rootLandingGraceStartTime;
+    Optional<uint32> _pendingRootCounter;
+    Optional<uint32> _pendingUnrootCounter;
+    bool _rootAcked = false;
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;

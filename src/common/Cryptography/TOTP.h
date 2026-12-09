@@ -20,6 +20,7 @@
 
 #include "Define.h"
 #include <ctime>
+#include <string_view>
 #include <vector>
 
 namespace Acore::Crypto
@@ -31,6 +32,7 @@ namespace Acore::Crypto
 
         static uint32 GenerateToken(Secret const& key, time_t timestamp);
         static bool ValidateToken(Secret const& key, uint32 token);
+        static bool ValidateToken(Secret const& key, std::string_view token);
     };
 }
 

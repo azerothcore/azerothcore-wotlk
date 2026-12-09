@@ -230,10 +230,19 @@ void WardenWin::RequestHash()
 
 void WardenWin::HandleHashResult(ByteBuffer& buff)
 {
+    if (buff.size() < 1 + Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES)
+    {
+        buff.rpos(buff.wpos());
+        LOG_DEBUG("warden", "Request hash reply: invalid size ({})", buff.size());
+        ApplyPenalty(0, "Request hash reply: invalid size");
+        return;
+    }
+
     buff.rpos(buff.wpos());
 
     // Verify key using constant-time comparison
-    if (CRYPTO_memcmp(buff.contents() + 1, Module.ClientKeySeedHash, Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES) != 0)
+    if (CRYPTO_memcmp(buff.contents() + 1, Module.ClientKeySeedHash,
+        Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES) != 0)
     {
         LOG_DEBUG("warden", "Request hash reply: failed");
         ApplyPenalty(0, "Request hash reply: failed");
@@ -250,6 +259,7 @@ void WardenWin::HandleHashResult(ByteBuffer& buff)
     _outputCrypto.Init(_outputKey);
 
     _initialized = true;
+    _clientResponseTimer = 0;
 }
 
 /**
@@ -584,7 +594,17 @@ void WardenWin::HandleData(ByteBuffer& buff)
 {
     LOG_DEBUG("warden", "Handle data");
 
-    _dataSent = false;
+    bool const wasInterrupted = _interrupted;
+    if (wasInterrupted)
+    {
+        LOG_DEBUG("warden", "Warden was interrupted by ForceChecks, ignoring results.");
+
+        _interruptCounter--;
+        if (_interruptCounter == 0)
+            _interrupted = false;
+    }
+
+    _dataSent = wasInterrupted;
     _clientResponseTimer = 0;
 
     uint16 Length;
@@ -596,7 +616,7 @@ void WardenWin::HandleData(ByteBuffer& buff)
     {
         buff.rfinish();
 
-        if (!_interrupted)
+        if (!wasInterrupted)
         {
             ApplyPenalty(0, "Failed size checks in HandleData");
         }
@@ -609,7 +629,7 @@ void WardenWin::HandleData(ByteBuffer& buff)
         buff.rpos(buff.wpos());
         LOG_DEBUG("warden", "CHECKSUM FAIL");
 
-        if (!_interrupted)
+        if (!wasInterrupted)
         {
             ApplyPenalty(0, "Failed checksum in HandleData");
         }
@@ -768,21 +788,9 @@ void WardenWin::HandleData(ByteBuffer& buff)
         }
     }
 
-    if (checkFailed > 0 && !_interrupted)
+    if (checkFailed > 0 && !wasInterrupted)
     {
         ApplyPenalty(checkFailed, "");
-    }
-
-    if (_interrupted)
-    {
-        LOG_DEBUG("warden", "Warden was interrupted by ForceChecks, ignoring results.");
-
-        _interruptCounter--;
-
-        if (_interruptCounter == 0)
-        {
-            _interrupted = false;
-        }
     }
 
     // Set hold off timer, minimum timer should at least be 1 second

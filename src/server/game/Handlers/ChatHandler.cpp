@@ -17,7 +17,6 @@
 
 #include "AccountMgr.h"
 #include "CellImpl.h"
-#include "RBAC.h"
 #include "ChannelMgr.h"
 #include "Chat.h"
 #include "ChatPackets.h"
@@ -33,6 +32,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "SpellAuraEffects.h"
@@ -265,19 +265,19 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         case CHAT_MSG_RAID_WARNING:
         case CHAT_MSG_BATTLEGROUND:
         case CHAT_MSG_BATTLEGROUND_LEADER:
-            msg = recvData.ReadCString(lang != LANG_ADDON);
+            msg = recvData.ReadCString(false);
             break;
         case CHAT_MSG_WHISPER:
             recvData >> to;
-            msg = recvData.ReadCString(lang != LANG_ADDON);
+            msg = recvData.ReadCString(false);
             break;
         case CHAT_MSG_CHANNEL:
             recvData >> channel;
-            msg = recvData.ReadCString(lang != LANG_ADDON);
+            msg = recvData.ReadCString(false);
             break;
         case CHAT_MSG_AFK:
         case CHAT_MSG_DND:
-            msg = recvData.ReadCString(lang != LANG_ADDON);
+            msg = recvData.ReadCString(false);
             ignoreChecks = true;
             break;
     }
@@ -291,6 +291,11 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
     // pussywizard:
     if (msg.length() > 255 || (lang != LANG_ADDON && msg.find("|0") != std::string::npos))
         return;
+
+    // The client truncates outgoing chat text at 255 bytes without checking UTF-8 boundaries,
+    // which can leave an incomplete trailing sequence; trim that tail and reject any other invalid UTF-8.
+    if (lang != LANG_ADDON && !ChatHandler::TrimTrailingIncompleteUtf8(msg))
+        throw ByteBufferInvalidValueException("string", msg.c_str());
 
     if (!ignoreChecks)
     {
@@ -540,13 +545,21 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
         case CHAT_MSG_RAID_WARNING:
             {
                 Group* group = GetPlayer()->GetGroup();
-                if (!group || !group->isRaidGroup() || !(group->IsLeader(GetPlayer()->GetGUID()) || group->IsAssistant(GetPlayer()->GetGUID())) || group->isBGGroup())
+                if (!group || !group->isRaidGroup())
+                {
+                    WorldPacket data(SMSG_CHAT_NOT_IN_PARTY, 4);
+                    data << uint32(CHAT_MSG_RAID_WARNING);
+                    SendPacket(&data);
+                    return;
+                }
+
+                if (!(group->IsLeader(GetPlayer()->GetGUID()) || group->IsAssistant(GetPlayer()->GetGUID())))
                     return;
 
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;
 
-                // In battleground, raid warning is sent only to players in battleground - code is ok
+                // In battleground, raid warning is sent only to players in battleground
                 WorldPacket data;
                 ChatHandler::BuildChatPacket(data, CHAT_MSG_RAID_WARNING, Language(lang), sender, nullptr, msg);
                 group->BroadcastPacket(&data, false);
@@ -607,28 +620,40 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
             break;
         case CHAT_MSG_AFK:
             {
-                if (!sender->IsInCombat())
+                if (sender->isAFK())                           // Already AFK
                 {
-                    if (sender->isAFK())                       // Already AFK
+                    if (msg.empty())
+                        sender->ToggleAFK();                   // Remove AFK
+                    else if (!sender->IsInCombat())
+                        sender->autoReplyMsg = msg;            // Update message
+                    else
                     {
-                        if (msg.empty())
-                            sender->ToggleAFK();               // Remove AFK
-                        else
-                            sender->autoReplyMsg = msg;        // Update message
+                        ChatHandler(this).SendNotification(LANG_YOU_IN_COMBAT);
+                        break;
                     }
-                    else                                        // New AFK mode
-                    {
-                        sender->autoReplyMsg = msg.empty() ? GetAcoreString(LANG_PLAYER_AFK_DEFAULT) : msg;
-
-                        if (sender->isDND())
-                            sender->ToggleDND();
-
-                        sender->ToggleAFK();
-                    }
-
-                    if (!sScriptMgr->OnPlayerCanUseChat(sender, type, lang, msg))
-                        return;
                 }
+                else                                           // New AFK mode
+                {
+                    if (msg.empty())
+                        break;
+
+                    if (sender->IsInCombat())
+                    {
+                        ChatHandler(this).SendNotification(LANG_YOU_IN_COMBAT);
+                        break;
+                    }
+
+                    sender->autoReplyMsg = msg;
+
+                    if (sender->isDND())
+                        sender->ToggleDND();
+
+                    sender->ToggleAFK();
+                }
+
+                if (!sScriptMgr->OnPlayerCanUseChat(sender, type, lang, msg))
+                    return;
+
                 break;
             }
         case CHAT_MSG_DND:

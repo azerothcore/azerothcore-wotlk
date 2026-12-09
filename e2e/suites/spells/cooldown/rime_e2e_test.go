@@ -26,22 +26,35 @@ const (
 	itemEbonBladeSword    = uint32(38632) // death knight starting two-hander, for Obliterate
 	slotMainHand          = uint8(15)
 
-	// 15% per Obliterate, less misses and dodges: 40 casts without a proc is ~4e-3.
-	rimeMaxObliterates = 40
+	// Rime rolls 15% only on an Obliterate that hits: 57 hits without a proc is 0.85^57 ~ 1e-4.
+	rimeObliterateHits = 57
+	// With max weapon skill the level-83 dummy avoids at most ~29% (8% miss, 6.5% dodge, 14% parry),
+	// so 120 casts average 86 hits and fall short of 57 only beyond 5 standard deviations.
+	rimeMaxObliterateCasts = 120
 	// Obliterates that fit inside Howling Blast's 8s cooldown, one per global cooldown.
 	rimeObliteratesPerCooldown = 4
-	// Proc chances per cycle are ~43%: 16 cycles without one is ~1e-4.
-	rimeMaxCooldownCycles = 16
+	// At >= 10.7% per cast (15% of >= 71% hits), a cycle procs >= 36%: 20 cycles without one is ~1e-4.
+	rimeMaxCooldownCycles = 20
 	howlingBlastCooldown  = 8 * time.Second
 )
 
 var howlingBlastRanks = map[uint32]bool{49184: true, 51409: true, 51410: true, 51411: true}
 
-// rimeEvent is a Howling Blast cooldown clear, or a cost modifier update with its new total.
+type rimeEventKind uint8
+
+const (
+	rimeHowlingClear rimeEventKind = iota
+	rimeCostModifier
+	rimeObliterate
+)
+
+// rimeEvent is a Howling Blast cooldown clear, a cost modifier update with its new total, or an
+// Obliterate SMSG_SPELL_GO with whether it hit.
 type rimeEvent struct {
-	clear bool
+	kind  rimeEventKind
 	spell uint32
 	cost  int32
+	hit   bool
 }
 
 type rimeLog struct {
@@ -60,12 +73,18 @@ func watchRimePackets(t *testing.T, bot *e2eharness.ScenarioBot) *rimeLog {
 			if !howlingBlastRanks[spell] || binary.LittleEndian.Uint64(data[4:12]) != bot.GUID {
 				return
 			}
-			ev = rimeEvent{clear: true, spell: spell}
+			ev = rimeEvent{kind: rimeHowlingClear, spell: spell}
 		case opcode == opSetPctSpellModifier && len(data) >= 6:
 			if data[1] != spellModCost {
 				return
 			}
-			ev = rimeEvent{cost: int32(binary.LittleEndian.Uint32(data[2:6]))}
+			ev = rimeEvent{kind: rimeCostModifier, cost: int32(binary.LittleEndian.Uint32(data[2:6]))}
+		case opcode == client.SmsgSpellGo:
+			caster, spell, hits, ok := spellGoHitCount(data)
+			if !ok || caster != bot.GUID || spell != spellObliterate {
+				return
+			}
+			ev = rimeEvent{kind: rimeObliterate, spell: spell, hit: hits > 0}
 		default:
 			return
 		}
@@ -104,20 +123,61 @@ func (l *rimeLog) waitFor(from int, timeout time.Duration, match func(rimeEvent)
 	return idx
 }
 
-func isFogApplied(ev rimeEvent) bool   { return !ev.clear && ev.cost < 0 }
-func isFogRemoved(ev rimeEvent) bool   { return !ev.clear && ev.cost == 0 }
-func isHowlingClear(ev rimeEvent) bool { return ev.clear }
+func isFogApplied(ev rimeEvent) bool   { return ev.kind == rimeCostModifier && ev.cost < 0 }
+func isFogRemoved(ev rimeEvent) bool   { return ev.kind == rimeCostModifier && ev.cost == 0 }
+func isHowlingClear(ev rimeEvent) bool { return ev.kind == rimeHowlingClear }
+func isObliterateHit(ev rimeEvent) bool {
+	return ev.kind == rimeObliterate && ev.hit
+}
+
+// spellGoHitCount reads an SMSG_SPELL_GO's caster, spell and number of targets hit.
+func spellGoHitCount(data []byte) (caster uint64, spell uint32, hits int, ok bool) {
+	off := 0
+	for range 2 { // cast item or caster, then caster
+		if caster, off, ok = readPackedGUID(data, off); !ok {
+			return 0, 0, 0, false
+		}
+	}
+	off++ // cast count
+	if off+13 > len(data) {
+		return 0, 0, 0, false
+	}
+	spell = binary.LittleEndian.Uint32(data[off:])
+	off += 12 // spell id, cast flags, timestamp
+	return caster, spell, int(data[off]), true
+}
+
+func readPackedGUID(data []byte, off int) (uint64, int, bool) {
+	if off >= len(data) {
+		return 0, off, false
+	}
+	mask := data[off]
+	off++
+	var guid uint64
+	for bit := range 8 {
+		if mask&(1<<bit) == 0 {
+			continue
+		}
+		if off >= len(data) {
+			return 0, off, false
+		}
+		guid |= uint64(data[off]) << (8 * bit)
+		off++
+	}
+	return guid, off, true
+}
 
 // obliterateOnce casts Obliterate at the dummy and waits out the global cooldown for a Rime proc.
-// It returns the index of Freezing Fog's cost modifier, or -1 without a proc.
-func obliterateOnce(t *testing.T, bot *e2eharness.ScenarioBot, log *rimeLog, dummy uint64) int {
+// It returns the index of Freezing Fog's cost modifier, or -1 without a proc, and whether Obliterate hit.
+func obliterateOnce(t *testing.T, bot *e2eharness.ScenarioBot, log *rimeLog, dummy uint64) (int, bool) {
 	t.Helper()
 	from := log.mark()
 	res := bot.Cast(t, spellObliterate, dummy, 5*time.Second)
 	if !res.Success && res.FailReason != failNotReady {
 		e2eharness.Preconditionf(t, "Obliterate at dummy 0x%X failed: %s", dummy, e2eharness.SpellFailReasonName(res.FailReason))
 	}
-	return log.waitFor(from, gcdWait, isFogApplied)
+	fog := log.waitFor(from, gcdWait, isFogApplied)
+	return fog, log.find(from, isObliterateHit) >= 0
 }
 
 // assertClearAfterFog checks that a Howling Blast cooldown clear arrived after Freezing Fog's cost
@@ -159,6 +219,11 @@ func TestCooldown_RimeClearsHowlingBlastAfterFreezingFog(t *testing.T) {
 		Level:         80,
 		LearnAllClass: true,
 	})
+	// A death knight raised to 80 by GM keeps its level-55 weapon skill of 270; against the level-83
+	// dummy's 415 defense that caps Obliterate's miss chance at 60%.
+	_ = bot.World.SetTarget(bot.GUID)
+	bot.FlushWorld(t)
+	bot.GM(t, ".maxskill")
 	bot.TeleportPad(t, e2eharness.PackagePad(t))
 	for _, spell := range []uint32{spellObliterate, spellHowlingBlast, spellRime} {
 		bot.Learn(t, spell)
@@ -174,13 +239,20 @@ func TestCooldown_RimeClearsHowlingBlastAfterFreezingFog(t *testing.T) {
 
 	t.Run("HowlingBlastReady", func(t *testing.T) {
 		from := log.mark()
-		for range rimeMaxObliterates {
-			if fog := obliterateOnce(t, bot, log, dummy); fog >= 0 {
+		hits, casts := 0, 0
+		for hits < rimeObliterateHits && casts < rimeMaxObliterateCasts {
+			fog, hit := obliterateOnce(t, bot, log, dummy)
+			casts++
+			if hit {
+				hits++
+			}
+			if fog >= 0 {
+				t.Logf("Rime proc after %d Obliterates, %d of them hits", casts, hits)
 				assertClearAfterFog(t, log, from, fog, "with Howling Blast ready")
 				return
 			}
 		}
-		e2eharness.Preconditionf(t, "no Rime proc from %d Obliterates", rimeMaxObliterates)
+		e2eharness.Preconditionf(t, "no Rime proc from %d Obliterates, %d of them hits", casts, hits)
 	})
 
 	if bot.HasAura(spellFreezingFog) {
@@ -198,7 +270,7 @@ func TestCooldown_RimeClearsHowlingBlastAfterFreezingFog(t *testing.T) {
 			from := log.mark()
 			time.Sleep(gcdWait)
 			for range rimeObliteratesPerCooldown {
-				fog := obliterateOnce(t, bot, log, dummy)
+				fog, _ := obliterateOnce(t, bot, log, dummy)
 				if fog < 0 {
 					continue
 				}

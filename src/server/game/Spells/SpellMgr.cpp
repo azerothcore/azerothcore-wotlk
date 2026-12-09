@@ -16,12 +16,12 @@
  */
 
 #include "SpellMgr.h"
-#include "Log.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundIC.h"
 #include "Chat.h"
 #include "DBCStores.h"
 #include "InstanceScript.h"
+#include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RaceMgr.h"
@@ -32,7 +32,6 @@
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
-
 #include <algorithm>
 
 bool IsPrimaryProfessionSkill(uint32 skill)
@@ -3131,6 +3130,15 @@ SpellCooldownOverride SpellMgr::GetSpellCooldownOverride(uint32 spellId) const
 {
     auto range = mSpellCooldownOverrideMap.find(spellId);
     return range->second;
+}
+
+void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
+{
+    if (spellId >= mSpellInfoMap.size())
+        mSpellInfoMap.resize(spellId + 1, nullptr);
+
+    delete mSpellInfoMap[spellId];
+    mSpellInfoMap[spellId] = spellInfo;
 }
 
 void SpellMgr::UnloadSpellInfoStore()

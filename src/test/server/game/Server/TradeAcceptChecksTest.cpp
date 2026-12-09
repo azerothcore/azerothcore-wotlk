@@ -1,0 +1,551 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "IntegrationTestFixture.h"
+#include "Item.h"
+#include "ItemTemplate.h"
+#include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "Opcodes.h"
+#include "ScriptDefines/ServerScript.h"
+#include "SocialMgr.h"
+#include "TradeData.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+#include <vector>
+
+namespace
+{
+constexpr uint32 TEST_TRADE_ITEM_ENTRY_A = 900401;
+constexpr uint32 TEST_TRADE_ITEM_ENTRY_B = 900402;
+
+struct TradeStatusEvent
+{
+    WorldSession* Session;
+    uint32 Status;
+};
+
+struct TradeUpdateEvent
+{
+    WorldSession* Session;
+    uint8 Trader;
+    uint32 TradeId;
+    uint32 UpdateSeq;
+    uint32 AcceptSeq;
+    uint32 Money;
+    uint32 Spell;
+    uint32 Slot0Entry;
+    uint32 Slot0Count;
+};
+
+class TradePacketCapture : public ServerScript
+{
+public:
+    TradePacketCapture() : ServerScript("TradePacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (!Capturing)
+            return;
+
+        if (packet.GetOpcode() == SMSG_TRADE_STATUS)
+        {
+            WorldPacket copy(packet);
+            uint32 status = 0;
+            copy >> status;
+            Statuses.push_back(TradeStatusEvent{ session, status });
+        }
+        else if (packet.GetOpcode() == SMSG_TRADE_STATUS_EXTENDED)
+        {
+            WorldPacket copy(packet);
+            TradeUpdateEvent ev{};
+            ev.Session = session;
+            copy >> ev.Trader >> ev.TradeId >> ev.UpdateSeq >> ev.AcceptSeq >> ev.Money >> ev.Spell;
+            uint8 slot = 0;
+            uint32 displayId = 0;
+            copy >> slot >> ev.Slot0Entry >> displayId >> ev.Slot0Count;
+            Updates.push_back(ev);
+        }
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new TradePacketCapture();
+    }
+
+    static void Clear()
+    {
+        Statuses.clear();
+        Updates.clear();
+    }
+
+    static bool HasStatus(WorldSession const* session, uint32 status)
+    {
+        for (auto const& ev : Statuses)
+            if (ev.Session == session && ev.Status == status)
+                return true;
+
+        return false;
+    }
+
+    static uint32 CountStatus(WorldSession const* session, uint32 status)
+    {
+        uint32 count = 0;
+        for (auto const& ev : Statuses)
+            if (ev.Session == session && ev.Status == status)
+                ++count;
+
+        return count;
+    }
+
+    static TradeUpdateEvent const* LastUpdate(WorldSession const* session, uint8 trader)
+    {
+        for (auto it = Updates.rbegin(); it != Updates.rend(); ++it)
+            if (it->Session == session && it->Trader == trader)
+                return &(*it);
+
+        return nullptr;
+    }
+
+    inline static TradePacketCapture* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<TradeStatusEvent> Statuses;
+    inline static std::vector<TradeUpdateEvent> Updates;
+};
+
+ItemTemplate MakeTradeItemTemplate(uint32 entry, int32 stackable)
+{
+    ItemTemplate tmpl{};
+    tmpl.ItemId = entry;
+    tmpl.Class = ITEM_CLASS_TRADE_GOODS;
+    tmpl.SubClass = 0;
+    tmpl.InventoryType = INVTYPE_NON_EQUIP;
+    tmpl.Quality = ITEM_QUALITY_NORMAL;
+    tmpl.Stackable = stackable;
+    tmpl.AllowableClass = -1;
+    tmpl.AllowableRace = -1;
+    return tmpl;
+}
+
+class TradeAcceptChecksTest : public IntegrationTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        TradePacketCapture::EnsureRegistered();
+
+        _templateA = MakeTradeItemTemplate(TEST_TRADE_ITEM_ENTRY_A, 20);
+        _templateB = MakeTradeItemTemplate(TEST_TRADE_ITEM_ENTRY_B, 20);
+
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        _oldTemplateSize = templates->size();
+        if (templates->size() <= TEST_TRADE_ITEM_ENTRY_B)
+            templates->resize(TEST_TRADE_ITEM_ENTRY_B + 1);
+
+        (*templates)[TEST_TRADE_ITEM_ENTRY_A] = &_templateA;
+        (*templates)[TEST_TRADE_ITEM_ENTRY_B] = &_templateB;
+
+        PlayerA = CreateTestPlayer(9501, "TradePlayerA");
+        PlayerB = CreateTestPlayer(9502, "TradePlayerB");
+        ConfigurePlayer(PlayerA, "TradePlayerA");
+        ConfigurePlayer(PlayerB, "TradePlayerB");
+
+        SocialA = sSocialMgr->LoadFromDB(nullptr, PlayerA->GetGUID());
+        SocialB = sSocialMgr->LoadFromDB(nullptr, PlayerB->GetGUID());
+        PlayerA->SetSocialForTest(SocialA);
+        PlayerB->SetSocialForTest(SocialB);
+
+        TradePacketCapture::Clear();
+        TradePacketCapture::Capturing = true;
+    }
+
+    void TearDown() override
+    {
+        TradePacketCapture::Capturing = false;
+        TradePacketCapture::Clear();
+
+        if (PlayerA && PlayerA->GetTradeData())
+            PlayerA->TradeCancel(false);
+
+        if (PlayerA)
+        {
+            PlayerA->SetSocialForTest(nullptr);
+            sSocialMgr->RemovePlayerSocial(PlayerA->GetGUID());
+            ObjectAccessor::RemoveObject<Player>(PlayerA);
+        }
+
+        if (PlayerB)
+        {
+            PlayerB->SetSocialForTest(nullptr);
+            sSocialMgr->RemovePlayerSocial(PlayerB->GetGUID());
+            ObjectAccessor::RemoveObject<Player>(PlayerB);
+        }
+
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        (*templates)[TEST_TRADE_ITEM_ENTRY_A] = nullptr;
+        (*templates)[TEST_TRADE_ITEM_ENTRY_B] = nullptr;
+        templates->resize(_oldTemplateSize);
+
+        IntegrationTestFixture::TearDown();
+    }
+
+    void ConfigurePlayer(TestPlayer* player, std::string const& name)
+    {
+        player->SetName(name);
+        player->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_HUMAN);
+        player->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_WARRIOR);
+        player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+        player->setTeamId(TEAM_ALLIANCE);
+        player->SetLevel(20);
+        player->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+        ObjectAccessor::AddObject<Player>(player);
+    }
+
+    Item* AddItemToBackpack(TestPlayer* player, uint32 entry, uint32 count)
+    {
+        ItemPosCountVec dest;
+        if (player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, count) != EQUIP_ERR_OK)
+            return nullptr;
+
+        return player->StoreNewItem(dest, entry, true);
+    }
+
+    void SendInitiateTrade(TestPlayer* from, TestPlayer* to)
+    {
+        WorldPacket pkt(CMSG_INITIATE_TRADE, 8);
+        pkt << to->GetGUID();
+        from->GetSession()->HandleInitiateTradeOpcode(pkt);
+    }
+
+    void SendBeginTrade(TestPlayer* player)
+    {
+        WorldPacket pkt(CMSG_BEGIN_TRADE, 0);
+        player->GetSession()->HandleBeginTradeOpcode(pkt);
+    }
+
+    void SendSetTradeItem(TestPlayer* player, uint8 tradeSlot, Item* item)
+    {
+        WorldPacket pkt(CMSG_SET_TRADE_ITEM, 3);
+        pkt << tradeSlot << item->GetBagSlot() << item->GetSlot();
+        player->GetSession()->HandleSetTradeItemOpcode(pkt);
+    }
+
+    void SendSetTradeGold(TestPlayer* player, uint32 copper)
+    {
+        WorldPacket pkt(CMSG_SET_TRADE_GOLD, 4);
+        pkt << copper;
+        player->GetSession()->HandleSetTradeGoldOpcode(pkt);
+    }
+
+    void SendAcceptTrade(TestPlayer* player, uint32 acceptSeq)
+    {
+        WorldPacket pkt(CMSG_ACCEPT_TRADE, 4);
+        pkt << acceptSeq;
+        player->GetSession()->HandleAcceptTradeOpcode(pkt);
+    }
+
+    void OpenTrade(TestPlayer* initiator, TestPlayer* target)
+    {
+        SendInitiateTrade(initiator, target);
+        SendBeginTrade(target);
+        TradePacketCapture::Clear();
+    }
+
+    TestPlayer* PlayerA = nullptr;
+    TestPlayer* PlayerB = nullptr;
+    PlayerSocial* SocialA = nullptr;
+    PlayerSocial* SocialB = nullptr;
+
+private:
+    ItemTemplate _templateA{};
+    ItemTemplate _templateB{};
+    size_t _oldTemplateSize = 0;
+};
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, AcceptSequenceTracksChangesAndRejectsStaleAccept)
+{
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(itemA, nullptr);
+    PlayerA->SetMoney(10000);
+
+    OpenTrade(PlayerA, PlayerB);
+
+    // Initial empty offer has accept sequence 1; the old hardcoded constant 7 must be rejected.
+    SendAcceptTrade(PlayerB, TRADE_SLOT_COUNT);
+    EXPECT_FALSE(PlayerB->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_ACCEPT));
+
+    TradePacketCapture::Clear();
+    SendSetTradeItem(PlayerA, 0, itemA);
+
+    TradeUpdateEvent const* upd1 = TradePacketCapture::LastUpdate(PlayerB->GetSession(), 1);
+    ASSERT_NE(upd1, nullptr);
+    EXPECT_EQ(upd1->AcceptSeq, 2u);
+
+    TradePacketCapture::Clear();
+    SendSetTradeGold(PlayerA, 500);
+
+    TradeUpdateEvent const* upd2 = TradePacketCapture::LastUpdate(PlayerB->GetSession(), 1);
+    ASSERT_NE(upd2, nullptr);
+    EXPECT_EQ(upd2->AcceptSeq, 3u);
+
+    // Stale accept carrying the previous sequence (2) must be rejected.
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerB, 2);
+    EXPECT_FALSE(PlayerB->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_ACCEPT));
+
+    // Current sequence (3) is accepted.
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerB, 3);
+    EXPECT_TRUE(PlayerB->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_ACCEPT));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, StaleAcceptDoesNotCompleteWhenPartnerAlreadyAccepted)
+{
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    Item* itemB = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_B, 1);
+    ASSERT_NE(itemA, nullptr);
+    ASSERT_NE(itemB, nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, itemA);
+    SendSetTradeItem(PlayerA, 0, itemB);
+
+    // Partner A accepts B's unchanged empty offer (acceptSeq 1).
+    SendAcceptTrade(PlayerA, 1);
+    ASSERT_TRUE(PlayerA->GetTradeData()->IsAccepted());
+
+    // B's in-flight accept for itemA's sequence (2) arrives after A swapped to itemB (sequence 3).
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerB, 2);
+
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    EXPECT_FALSE(PlayerB->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_COMPLETE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_COMPLETE));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, OfferShrinkResetsAcceptanceAndResendsUpdatedCount)
+{
+    Item* stackB = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_A, 20);
+    ASSERT_NE(stackB, nullptr);
+    PlayerA->SetMoney(100000);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerB, 0, stackB);
+    SendSetTradeGold(PlayerA, 100000);
+
+    TradeUpdateEvent const* initialUpd = TradePacketCapture::LastUpdate(PlayerA->GetSession(), 1);
+    ASSERT_NE(initialUpd, nullptr);
+    EXPECT_EQ(initialUpd->Slot0Entry, TEST_TRADE_ITEM_ENTRY_A);
+    EXPECT_EQ(initialUpd->Slot0Count, 20u);
+    EXPECT_EQ(initialUpd->AcceptSeq, 2u);
+
+    // Buyer A accepts the 20-stack offer.
+    SendAcceptTrade(PlayerA, initialUpd->AcceptSeq);
+    ASSERT_TRUE(PlayerA->GetTradeData()->IsAccepted());
+
+    // Seller B's stack shrinks out of band (e.g. consumed or partially destroyed) to 5.
+    uint32 removeCount = 15;
+    PlayerB->DestroyItemCount(stackB, removeCount, true);
+    ASSERT_EQ(stackB->GetCount(), 5u);
+
+    // Seller B now accepts with A's current sequence (2): must detect mismatch, reset both accepts, and resend 5.
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerB, 2);
+
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    EXPECT_FALSE(PlayerA->GetTradeData()->IsAccepted());
+    EXPECT_FALSE(PlayerB->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_COMPLETE));
+
+    TradeUpdateEvent const* refreshedUpd = TradePacketCapture::LastUpdate(PlayerA->GetSession(), 1);
+    ASSERT_NE(refreshedUpd, nullptr);
+    EXPECT_EQ(refreshedUpd->Slot0Entry, TEST_TRADE_ITEM_ENTRY_A);
+    EXPECT_EQ(refreshedUpd->Slot0Count, 5u);
+    EXPECT_EQ(refreshedUpd->AcceptSeq, 3u);
+
+    // Buyer A re-accepting with the refreshed sequence succeeds.
+    uint32 refreshedSeq = refreshedUpd->AcceptSeq;
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, refreshedSeq);
+    EXPECT_TRUE(PlayerA->GetTradeData()->IsAccepted());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, OfferVanishResetsAcceptanceAndClearsSlot)
+{
+    Item* stackB = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_A, 5);
+    ASSERT_NE(stackB, nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerB, 0, stackB);
+
+    // Seller B's offered item is completely removed before A accepts.
+    PlayerB->DestroyItem(stackB->GetBagSlot(), stackB->GetSlot(), true);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 2);
+
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    EXPECT_FALSE(PlayerA->GetTradeData()->IsAccepted());
+    EXPECT_FALSE(PlayerB->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+
+    TradeUpdateEvent const* refreshedForA = TradePacketCapture::LastUpdate(PlayerA->GetSession(), 1);
+    ASSERT_NE(refreshedForA, nullptr);
+    EXPECT_EQ(refreshedForA->Slot0Entry, 0u);
+    EXPECT_EQ(refreshedForA->Slot0Count, 0u);
+    EXPECT_EQ(refreshedForA->AcceptSeq, 3u);
+
+    TradeUpdateEvent const* refreshedForB = TradePacketCapture::LastUpdate(PlayerB->GetSession(), 0);
+    ASSERT_NE(refreshedForB, nullptr);
+    EXPECT_EQ(refreshedForB->Slot0Entry, 0u);
+    EXPECT_EQ(refreshedForB->Slot0Count, 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, InitiateTradeRefusedWhenTargetIgnoresInitiator)
+{
+    SocialB->SetSocialEntryForTest(PlayerA->GetGUID(), SOCIAL_FLAG_IGNORED, "");
+
+    SendInitiateTrade(PlayerA, PlayerB);
+
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_IGNORE_YOU));
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_BEGIN_TRADE), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, BeginTradeIgnoredFromInitiatorAndWhenWindowAlreadyOpen)
+{
+    SendInitiateTrade(PlayerA, PlayerB);
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BEGIN_TRADE));
+
+    // Initiator A sending CMSG_BEGIN_TRADE must not open the window.
+    TradePacketCapture::Clear();
+    SendBeginTrade(PlayerA);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+
+    // Target B sending CMSG_BEGIN_TRADE opens the window once for both sides.
+    TradePacketCapture::Clear();
+    SendBeginTrade(PlayerB);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_OPEN_WINDOW), 1u);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_OPEN_WINDOW), 1u);
+
+    // A second CMSG_BEGIN_TRADE from either side once open must be ignored.
+    TradePacketCapture::Clear();
+    SendBeginTrade(PlayerB);
+    SendBeginTrade(PlayerA);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+    EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_OPEN_WINDOW), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, TradeOfferAndAcceptIgnoredBeforeWindowOpens)
+{
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(itemA, nullptr);
+    PlayerA->SetMoney(10000);
+
+    SendInitiateTrade(PlayerA, PlayerB);
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    TradePacketCapture::Clear();
+
+    // Offer mutations and accept/unaccept before target opens the window must be ignored.
+    SendSetTradeItem(PlayerA, 0, itemA);
+    SendSetTradeGold(PlayerA, 500);
+    WorldPacket clearPkt(CMSG_CLEAR_TRADE_ITEM, 1);
+    clearPkt << uint8(0);
+    PlayerA->GetSession()->HandleClearTradeItemOpcode(clearPkt);
+    SendAcceptTrade(PlayerA, 1);
+    WorldPacket unacceptPkt(CMSG_UNACCEPT_TRADE, 0);
+    PlayerA->GetSession()->HandleUnacceptTradeOpcode(unacceptPkt);
+
+    EXPECT_EQ(PlayerA->GetTradeData()->GetClientStateIndex(), 1u);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetServerStateIndex(), 1u);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetMoney(), 0u);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetItem(TradeSlots(0)), nullptr);
+    EXPECT_FALSE(PlayerA->GetTradeData()->IsAccepted());
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+    EXPECT_TRUE(TradePacketCapture::Updates.empty());
+
+    // Once target opens the window, sequences start cleanly at 1.
+    SendBeginTrade(PlayerB);
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 1);
+    EXPECT_TRUE(PlayerA->GetTradeData()->IsAccepted());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, NonTradedItemVanishClearsPartnerEnchantSpell)
+{
+    Item* itemB = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(itemB, nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerB, TRADE_SLOT_NONTRADED, itemB);
+    PlayerA->GetTradeData()->SetSpell(7418);
+    ASSERT_EQ(PlayerA->GetTradeData()->GetSpell(), 7418u);
+
+    // Non-traded item disappears out of band.
+    PlayerB->DestroyItem(itemB->GetBagSlot(), itemB->GetSlot(), true);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 2);
+
+    EXPECT_EQ(PlayerA->GetTradeData()->GetSpell(), 0u);
+    EXPECT_EQ(PlayerB->GetTradeData()->GetItem(TRADE_SLOT_NONTRADED), nullptr);
+
+    TradeUpdateEvent const* partnerSpellUpdate = TradePacketCapture::LastUpdate(PlayerB->GetSession(), 1);
+    ASSERT_NE(partnerSpellUpdate, nullptr);
+    EXPECT_EQ(partnerSpellUpdate->Spell, 0u);
+    EXPECT_EQ(partnerSpellUpdate->AcceptSeq, 3u);
+
+    TradeUpdateEvent const* ownSpellUpdate = TradePacketCapture::LastUpdate(PlayerA->GetSession(), 0);
+    ASSERT_NE(ownSpellUpdate, nullptr);
+    EXPECT_EQ(ownSpellUpdate->Spell, 0u);
+
+    // Out-of-bounds slot passed to RecordSentSlot must be ignored safely.
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_B, 1);
+    ASSERT_NE(itemA, nullptr);
+    PlayerB->GetTradeData()->RecordSentSlot(TRADE_SLOT_INVALID, itemA);
+    PlayerB->GetTradeData()->RecordSentSlot(TRADE_SLOT_COUNT, itemA);
+    EXPECT_FALSE(PlayerB->GetTradeData()->HasSentOfferChanged());
+}

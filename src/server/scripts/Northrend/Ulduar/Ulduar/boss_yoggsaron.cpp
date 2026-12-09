@@ -1097,7 +1097,20 @@ struct boss_yoggsaron_guardian_of_ys : public ScriptedAI
     {
         scheduler.CancelAll();
         _dying = false;
-        me->SetInCombatWithZone();
+        me->SetReactState(REACT_PASSIVE);
+
+        // Plain scheduler task: a unique timed event would stay latched after an evade and never re-arm
+        scheduler.Schedule(1s, [this](TaskContext /*context*/)
+        {
+            me->SetReactState(REACT_AGGRESSIVE);
+            me->SetInCombatWithZone();
+            if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
+            {
+                // Zone combat gives every player equal threat; lead with the random pick so it keeps the guardian
+                me->AddThreat(target, 1.0f);
+                AttackStart(target);
+            }
+        });
 
         ScheduleTimedEvent(8s, [this]
         {

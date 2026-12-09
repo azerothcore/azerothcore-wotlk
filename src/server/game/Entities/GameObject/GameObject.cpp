@@ -91,6 +91,20 @@ namespace
         return false;
     }
 
+    bool HasOpenLockEffect(SpellEntry const* spellEntry)
+    {
+        if (!spellEntry)
+            return false;
+
+        for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+        {
+            if (spellEntry->Effect[eff] == SPELL_EFFECT_OPEN_LOCK)
+                return true;
+        }
+
+        return false;
+    }
+
     // Keys with an on-use OpenLock spell are cast through CMSG_USE_ITEM by the client, never CMSG_GAMEOBJ_USE.
     bool HasOpenLockUseSpell(uint32 itemId)
     {
@@ -104,13 +118,118 @@ namespace
             if (itemSpell.SpellId <= 0 || itemSpell.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
                 continue;
 
-            if (SpellEntry const* spellEntry = sSpellStore.LookupEntry(itemSpell.SpellId))
+            if (HasOpenLockEffect(sSpellStore.LookupEntry(itemSpell.SpellId)))
+                return true;
+        }
+
+        return false;
+    }
+
+    bool CanInteractWithGameObject(GameObject const* go, Player* player, LockEntry const*& lock)
+    {
+        lock = nullptr;
+        if (!go || !player || !go->GetGOInfo())
+            return false;
+
+        if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+            return false;
+
+        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules && !go->IsLootAllowedFor(player))
+            return false;
+
+        if (go->HasGameObjectFlag(GO_FLAG_INTERACT_COND))
+        {
+            bool activated = false;
+            switch (go->GetGoType())
             {
-                for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
-                {
-                    if (spellEntry->Effect[eff] == SPELL_EFFECT_OPEN_LOCK)
-                        return true;
-                }
+                case GAMEOBJECT_TYPE_QUESTGIVER:
+                    activated = go->ActivateToQuest(player);
+                    break;
+                case GAMEOBJECT_TYPE_CHEST:
+                case GAMEOBJECT_TYPE_GOOBER:
+                    activated = go->ActivateToQuest(player) ||
+                                (player->IsGameMaster() && player->GetSession() && player->GetSession()->IsGMAccount());
+                    break;
+                default:
+                    break;
+            }
+
+            if (!activated)
+                return false;
+        }
+
+        switch (go->GetGoType())
+        {
+            case GAMEOBJECT_TYPE_GENERIC:
+            case GAMEOBJECT_TYPE_SPELL_FOCUS:
+            case GAMEOBJECT_TYPE_TRANSPORT:
+            case GAMEOBJECT_TYPE_MAP_OBJECT:
+            case GAMEOBJECT_TYPE_MO_TRANSPORT:
+            case GAMEOBJECT_TYPE_DUEL_ARBITER:
+            case GAMEOBJECT_TYPE_DO_NOT_USE:
+            case GAMEOBJECT_TYPE_GUARDPOST:
+            case GAMEOBJECT_TYPE_FISHINGHOLE:
+            case GAMEOBJECT_TYPE_DO_NOT_USE_2:
+            case GAMEOBJECT_TYPE_CAPTURE_POINT:
+            case GAMEOBJECT_TYPE_AURA_GENERATOR:
+            case GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY:
+            case GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING:
+            case GAMEOBJECT_TYPE_TRAPDOOR:
+                return false;
+            default:
+                break;
+        }
+
+        if (uint32 lockId = go->GetGOInfo()->GetLockId())
+            lock = sLockStore.LookupEntry(lockId);
+
+        Unit* owner = go->GetOwner();
+        bool isHostile = owner ? owner->IsHostileTo(player) : go->IsHostileTo(player);
+        if (go->GetGoType() == GAMEOBJECT_TYPE_TRAP)
+        {
+            if (!lock || !isHostile)
+                return false;
+
+            if (go->GetOwnerGUID().IsPlayer())
+            {
+                Player* ownerPlayer = owner ? owner->ToPlayer() : nullptr;
+                if (!ownerPlayer)
+                    return false;
+
+                bool isFreeForAll = ownerPlayer->IsFFAPvP() && !ownerPlayer->IsInSameRaidWith(player);
+                bool isDueling = ownerPlayer->duel && ownerPlayer->duel->Opponent == player
+                                 && ownerPlayer->duel->State == DUEL_STATE_IN_PROGRESS;
+                if (!ownerPlayer->IsPvP() && !isDueling && !isFreeForAll)
+                    return false;
+            }
+        }
+        else if (isHostile)
+            return false;
+
+        return true;
+    }
+
+    bool CanOpenLockSkill(Player const* player, uint32 lockType, uint32 requiredSkill)
+    {
+        SkillType skillId = SkillByLockType(LockType(lockType));
+        if (skillId != SKILL_NONE)
+            return player->HasSkill(skillId) && player->GetSkillValue(skillId) >= requiredSkill;
+
+        for (auto const& [spellId, playerSpell] : player->GetSpellMap())
+        {
+            if (playerSpell->State == PLAYERSPELL_REMOVED)
+                continue;
+
+            SpellEntry const* spell = sSpellStore.LookupEntry(spellId);
+            if (!spell)
+                continue;
+
+            for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+            {
+                if (spell->Effect[eff] == SPELL_EFFECT_OPEN_LOCK &&
+                    uint32(spell->EffectMiscValue[eff]) == lockType &&
+                    (!requiredSkill || spell->EffectBasePoints[eff] + 1 >= int32(requiredSkill)))
+                    return true;
             }
         }
 
@@ -1628,83 +1747,11 @@ void GameObject::SwitchDoorOrButton(bool activate, bool alternative /* = false *
 
 bool GameObject::CanBeUsedDirectlyBy(Player* player) const
 {
-    if (!player || !GetGOInfo())
-        return false;
-
-    if (HasGameObjectFlag(GO_FLAG_IN_USE) || HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
-        return false;
-
-    if (GetGoType() == GAMEOBJECT_TYPE_CHEST && GetGOInfo()->chest.groupLootRules && !IsLootAllowedFor(player))
-        return false;
-
-    if (HasGameObjectFlag(GO_FLAG_INTERACT_COND))
-    {
-        bool activated = false;
-        switch (GetGoType())
-        {
-            case GAMEOBJECT_TYPE_QUESTGIVER:
-                activated = ActivateToQuest(player);
-                break;
-            case GAMEOBJECT_TYPE_CHEST:
-            case GAMEOBJECT_TYPE_GOOBER:
-                activated = ActivateToQuest(player) ||
-                            (player->IsGameMaster() && player->GetSession() && player->GetSession()->IsGMAccount());
-                break;
-            default:
-                break;
-        }
-
-        if (!activated)
-            return false;
-    }
-
-    switch (GetGoType())
-    {
-        case GAMEOBJECT_TYPE_GENERIC:
-        case GAMEOBJECT_TYPE_SPELL_FOCUS:
-        case GAMEOBJECT_TYPE_TRANSPORT:
-        case GAMEOBJECT_TYPE_MAP_OBJECT:
-        case GAMEOBJECT_TYPE_MO_TRANSPORT:
-        case GAMEOBJECT_TYPE_DUEL_ARBITER:
-        case GAMEOBJECT_TYPE_DO_NOT_USE:
-        case GAMEOBJECT_TYPE_GUARDPOST:
-        case GAMEOBJECT_TYPE_FISHINGHOLE:
-        case GAMEOBJECT_TYPE_DO_NOT_USE_2:
-        case GAMEOBJECT_TYPE_CAPTURE_POINT:
-        case GAMEOBJECT_TYPE_AURA_GENERATOR:
-        case GAMEOBJECT_TYPE_DUNGEON_DIFFICULTY:
-        case GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING:
-        case GAMEOBJECT_TYPE_TRAPDOOR:
-            return false;
-        default:
-            break;
-    }
-
     LockEntry const* lock = nullptr;
-    if (uint32 lockId = GetGOInfo()->GetLockId())
-        lock = sLockStore.LookupEntry(lockId);
+    if (!CanInteractWithGameObject(this, player, lock))
+        return false;
 
-    Unit* owner = GetOwner();
-    bool isHostile = owner ? owner->IsHostileTo(player) : IsHostileTo(player);
-    if (GetGoType() == GAMEOBJECT_TYPE_TRAP)
-    {
-        if (!lock || !isHostile)
-            return false;
-
-        if (GetOwnerGUID().IsPlayer())
-        {
-            Player* ownerPlayer = owner ? owner->ToPlayer() : nullptr;
-            if (!ownerPlayer)
-                return false;
-
-            bool isFreeForAll = ownerPlayer->IsFFAPvP() && !ownerPlayer->IsInSameRaidWith(player);
-            bool isDueling = ownerPlayer->duel && ownerPlayer->duel->Opponent == player
-                             && ownerPlayer->duel->State == DUEL_STATE_IN_PROGRESS;
-            if (!ownerPlayer->IsPvP() && !isDueling && !isFreeForAll)
-                return false;
-        }
-    }
-    else if (isHostile)
+    if (HasGameObjectFlag(GO_FLAG_IN_USE))
         return false;
 
     if (lock)
@@ -1718,6 +1765,40 @@ bool GameObject::CanBeUsedDirectlyBy(Player* player) const
             hasLockCase = true;
             if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] && player->HasItemCount(lock->Index[i], 1))
                 return !HasOpenLockUseSpell(lock->Index[i]);
+        }
+
+        if (hasLockCase)
+            return false;
+    }
+
+    return true;
+}
+
+// CMSG_GAMEOBJ_USE arrives just before CMSG_GAMEOBJ_REPORT_USE in the same click and can set GO_FLAG_IN_USE
+// (doors, buttons, auto-close goobers), so GO_FLAG_IN_USE is checked only on direct use.
+bool GameObject::CanBeReportedUsedBy(Player* player) const
+{
+    LockEntry const* lock = nullptr;
+    if (!CanInteractWithGameObject(this, player, lock))
+        return false;
+
+    if (lock && HasGameObjectFlag(GO_FLAG_LOCKED))
+    {
+        bool hasLockCase = false;
+        for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (!lock->Type[i])
+                continue;
+
+            hasLockCase = true;
+            if (lock->Type[i] == LOCK_KEY_ITEM && lock->Index[i] && player->HasItemCount(lock->Index[i], 1))
+                return true;
+
+            if (lock->Type[i] == LOCK_KEY_SPELL && lock->Index[i] && HasOpenLockEffect(sSpellStore.LookupEntry(lock->Index[i])))
+                return true;
+
+            if (lock->Type[i] == LOCK_KEY_SKILL && CanOpenLockSkill(player, lock->Index[i], lock->Skill[i]))
+                return true;
         }
 
         if (hasLockCase)
@@ -2367,22 +2448,16 @@ bool GameObject::IsInRange2d(float x, float y, float radius) const
         return IsWithinDist2d(x, y, radius);
 
     float sinA = std::sin(GetOrientation());
-    float cosA = cos(GetOrientation());
+    float cosA = std::cos(GetOrientation());
     float dx = x - GetPositionX();
     float dy = y - GetPositionY();
-    float dist = std::sqrt(dx * dx + dy * dy);
-    //! Check if the distance between the 2 objects is 0, can happen if both objects are on the same position.
-    //! The code below this check wont crash if dist is 0 because 0/0 in float operations is valid, and returns infinite
-    if (G3D::fuzzyEq(dist, 0.0f))
-        return true;
+
+    float localX = dx * cosA + dy * sinA;
+    float localY = dy * cosA - dx * sinA;
 
     float scale = GetObjectScale();
-    float sinB = dx / dist;
-    float cosB = dy / dist;
-    dx = dist * (cosA * cosB + sinA * sinB);
-    dy = dist * (cosA * sinB - sinA * cosB);
-    return dx < (info->maxX * scale) + radius && dx >(info->minX * scale) - radius
-        && dy < (info->maxY * scale) + radius && dy >(info->minY * scale) - radius;
+    return localX < (info->maxX * scale) + radius && localX > (info->minX * scale) - radius
+        && localY < (info->maxY * scale) + radius && localY > (info->minY * scale) - radius;
 }
 
 bool GameObject::IsInRange3d(float x, float y, float z, float radius) const
@@ -2392,23 +2467,17 @@ bool GameObject::IsInRange3d(float x, float y, float z, float radius) const
         return IsWithinDist3d(x, y, z, radius);
 
     float sinA = std::sin(GetOrientation());
-    float cosA = cos(GetOrientation());
+    float cosA = std::cos(GetOrientation());
     float dx = x - GetPositionX();
     float dy = y - GetPositionY();
     float dz = z - GetPositionZ();
-    float dist = std::sqrt(dx * dx + dy * dy);
-    //! Check if the distance between the 2 objects is 0, can happen if both objects are on the same position.
-    //! The code below this check wont crash if dist is 0 because 0/0 in float operations is valid, and returns infinite
-    if (G3D::fuzzyEq(dist, 0.0f))
-        return true;
+
+    float localX = dx * cosA + dy * sinA;
+    float localY = dy * cosA - dx * sinA;
 
     float scale = GetObjectScale();
-    float sinB = dx / dist;
-    float cosB = dy / dist;
-    dx = dist * (cosA * cosB + sinA * sinB);
-    dy = dist * (cosA * sinB - sinA * cosB);
-    return dx < (info->maxX * scale) + radius && dx > (info->minX * scale) - radius
-           && dy < (info->maxY * scale) + radius && dy > (info->minY * scale) - radius
+    return localX < (info->maxX * scale) + radius && localX > (info->minX * scale) - radius
+           && localY < (info->maxY * scale) + radius && localY > (info->minY * scale) - radius
            && dz < (info->maxZ * scale) + radius && dz > (info->minZ * scale) - radius;
 }
 
@@ -3297,6 +3366,43 @@ SpellInfo const* GameObject::GetSpellForLock(Player const* player) const
     }
 
     return nullptr;
+}
+
+uint32 GameObject::GetGatheringLockType() const
+{
+    // Three fishing holes carry no lock at all, so the type is what identifies them. Every other
+    // hole resolves through its lock below; answering here keeps all of them consistent.
+    if (GetGoType() == GAMEOBJECT_TYPE_FISHINGHOLE)
+        return LOCKTYPE_FISHING;
+
+    uint32 lockId = GetGOInfo()->GetLockId();
+    if (!lockId)
+        return 0;
+
+    LockEntry const* lock = sLockStore.LookupEntry(lockId);
+    if (!lock)
+        return 0;
+
+    // A lock can require several skills at once and the gathering one is not always listed first:
+    // Sanguine Hibiscus wants kneeling then herbalism, Chunk of Saronite wants tinkering then
+    // mining. Returning on the first skill entry would miss both, so every case is checked.
+    for (uint8 i = 0; i < MAX_LOCK_CASE; ++i)
+    {
+        if (lock->Type[i] != LOCK_KEY_SKILL)
+            continue;
+
+        switch (lock->Index[i])
+        {
+            case LOCKTYPE_MINING:
+            case LOCKTYPE_HERBALISM:
+            case LOCKTYPE_FISHING:
+                return lock->Index[i];
+            default:
+                break;
+        }
+    }
+
+    return 0;
 }
 
 void GameObject::AddToSkillupList(ObjectGuid const& playerGuid)

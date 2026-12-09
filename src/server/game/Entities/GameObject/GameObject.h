@@ -226,6 +226,7 @@ public:
     void ReplaceAllGameObjectFlags(GameObjectFlags flags) { SetUInt32Value(GAMEOBJECT_FLAGS, flags); }
 
     [[nodiscard]] bool CanBeUsedDirectlyBy(Player* player) const;
+    [[nodiscard]] bool CanBeReportedUsedBy(Player* player) const;
     void Use(Unit* user);
 
     [[nodiscard]] LootState getLootState() const { return m_lootState; }
@@ -364,6 +365,11 @@ public:
     using WorldObject::IsWithinDistInMap;
 
     [[nodiscard]] SpellInfo const* GetSpellForLock(Player const* player) const;
+
+    // Returns the LockType of the gathering profession that opens this object - LOCKTYPE_MINING
+    // for an ore vein, LOCKTYPE_HERBALISM for a herb, LOCKTYPE_FISHING for a pool - or 0 when no
+    // gathering profession does.
+    [[nodiscard]] uint32 GetGatheringLockType() const;
 
     static std::unordered_map<int, goEventFlag> gameObjectToEventFlag; // Gameobject -> event flag
 
