@@ -5555,21 +5555,27 @@ class spell_pet_spellhit_expertise_spellpen_scaling : public AuraScript
         return (hitChance / cap) * maxChance;
     }
 
+    Player* GetScalingOwner() const
+    {
+        Unit* caster = GetCaster();
+        return caster ? caster->GetSpellModOwner() : nullptr;
+    }
+
     void CalculateSpellHitAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        if (Player* modOwner = GetUnitOwner()->GetSpellModOwner())
+        if (Player* modOwner = GetScalingOwner())
             amount = CalculatePercent(modOwner->m_modMeleeHitChance, 8.0f, 17.0f);
     }
 
     void CalculateExpertiseAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        if (Player* modOwner = GetUnitOwner()->GetSpellModOwner())
+        if (Player* modOwner = GetScalingOwner())
             amount = CalculatePercent(modOwner->m_modMeleeHitChance, 8.0f, 26.0f);
     }
 
     void CalculateSpellPenAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        if (Player* modOwner = GetUnitOwner()->GetSpellModOwner())
+        if (Player* modOwner = GetScalingOwner())
             amount = modOwner->GetTotalAuraModifierByMiscMask(SPELL_AURA_MOD_TARGET_RESISTANCE, SPELL_SCHOOL_MASK_SPELL);
     }
 

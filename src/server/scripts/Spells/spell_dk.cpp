@@ -222,8 +222,8 @@ class spell_dk_raise_ally : public SpellScript
                         if (aur->GetEffect(0))
                             aur->GetEffect(0)->SetAmount(-aurEff->GetSpellInfo()->Effects[EFFECT_2].CalcValue());
 
-                // Hit / Expertise scalling, warlock / hunter pets have this by default
-                ghoul->AddAura(SPELL_HUNTER_PET_SCALING_04, ghoul);
+                GetCaster()->AddAura(SPELL_DK_PET_SCALING_03, ghoul);
+                GetCaster()->AddAura(SPELL_PET_SCALING_MASTER_06, ghoul);
 
                 // DK Ghoul haste refresh
                 float val = (GetCaster()->m_modAttackSpeedPct[BASE_ATTACK] - 1.0f) * 100.0f;
@@ -859,8 +859,9 @@ class spell_dk_pet_scaling : public AuraScript
 
     void CalculateHitAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        if (Unit* owner = GetUnitOwner()->GetOwner())
-            amount = static_cast<int32>(owner->m_modMeleeHitChance);
+        if (Unit* caster = GetCaster())
+            if (Player* owner = caster->GetSpellModOwner())
+                amount = static_cast<int32>(owner->m_modMeleeHitChance);
     }
 
     void HandleEffectApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
