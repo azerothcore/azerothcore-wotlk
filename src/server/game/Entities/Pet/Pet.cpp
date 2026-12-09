@@ -1451,9 +1451,9 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
         {
             AddAura(SPELL_DK_PET_SCALING_01, this);
             AddAura(SPELL_DK_PET_SCALING_02, this);
-            AddAura(SPELL_DK_PET_SCALING_03, this);
         }
 
+        AddAura(SPELL_DK_PET_SCALING_03, this);
         AddAura(SPELL_PET_SCALING_MASTER_03, this);
         AddAura(SPELL_PET_SCALING_MASTER_06, this);
     }
