@@ -215,8 +215,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
             lang = LANG_UNIVERSAL;
         else
         {
-            // two side interaction: only the faction languages (Common / Orcish) become universal,
-            // racial languages (Taurahe, Darnassian, Gutterspeak, ...) are kept as chosen
+            // two side interaction: the faction languages (Common / Orcish) become universal, racial languages
+            // (Taurahe, Darnassian, Gutterspeak, ...) are kept as chosen unless RacialLanguages is disabled
             bool twoSide = sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHAT);
             if (!twoSide)
             {
@@ -240,7 +240,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 }
             }
 
-            if (twoSide && (lang == LANG_COMMON || lang == LANG_ORCISH))
+            if (twoSide && (lang == LANG_COMMON || lang == LANG_ORCISH ||
+                !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES)))
                 lang = LANG_UNIVERSAL;
             // Overwritten by SPELL_AURA_MOD_LANGUAGE auras (Affects only Say and Yell)
             Unit::AuraEffectList const& ModLangAuras = sender->GetAuraEffectsByType(SPELL_AURA_MOD_LANGUAGE);
