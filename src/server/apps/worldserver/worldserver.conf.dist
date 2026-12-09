@@ -1187,9 +1187,10 @@ ShowBanInWorld = 0
 #
 #    MaxWhoListReturns
 #        Description: Set the max number of players returned in the /who list and interface.
-#        Default:     49 - (stable)
+#                     The client displays at most 50 entries.
+#        Default:     50
 
-MaxWhoListReturns = 49
+MaxWhoListReturns = 50
 
 #
 #    PreventAFKLogout

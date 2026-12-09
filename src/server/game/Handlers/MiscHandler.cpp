@@ -421,8 +421,7 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
                 continue;
         }
 
-        // 49 is maximum player count sent to client - can be overridden
-        // through config, but is unstable
+        // The client displays at most 50 players
         if ((matchCount++) >= sWorld->getIntConfig(CONFIG_MAX_WHO_LIST_RETURN))
         {
             continue;

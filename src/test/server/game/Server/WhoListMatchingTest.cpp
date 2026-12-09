@@ -21,6 +21,7 @@
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WhoListCacheMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -192,7 +193,8 @@ protected:
         ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_MAX_WHO_LIST_RETURN)).WillByDefault(Return(50));
         ON_CALL(*GetWorldMock(), GetAvailableDbcLocale(_)).WillByDefault([](LocaleConstant locale) { return locale; });
 
-        sAreaTableStore.SetEntry(TEST_ZONE_ELWYNN, MakeAreaEntry(TEST_ZONE_ELWYNN, "Elwynn Forest", "For\xC3\xAAt d'Elwynn"));
+        sAreaTableStore.SetEntry(TEST_ZONE_ELWYNN,
+            MakeAreaEntry(TEST_ZONE_ELWYNN, "Elwynn Forest", "For\xC3\xAAt d'Elwynn"));
         sAreaTableStore.SetEntry(TEST_ZONE_DALARAN, MakeAreaEntry(TEST_ZONE_DALARAN, "Dalaran", "Dalaran"));
 
         sChrRacesStore.SetEntry(RACE_HUMAN, MakeRaceEntry(RACE_HUMAN, "Human", "Humain"));
@@ -276,6 +278,7 @@ protected:
         return result;
     }
 
+private:
     std::vector<WhoTestPlayer*> _whoPlayers;
 };
 }
@@ -337,7 +340,8 @@ TEST_F(WhoListMatchingTest, MultipleFreeTextWordsRequireAllToMatch)
 // cppcheck-suppress syntaxError
 TEST_F(WhoListMatchingTest, UsesSessionDbcLocaleForRaceClassAndZone)
 {
-    WhoTestPlayer* requester = AddWhoPlayer(9831, "Seeker", RACE_HUMAN, CLASS_PRIEST, TEST_ZONE_DALARAN, 80, LOCALE_frFR);
+    WhoTestPlayer* requester = AddWhoPlayer(
+        9831, "Seeker", RACE_HUMAN, CLASS_PRIEST, TEST_ZONE_DALARAN, 80, LOCALE_frFR);
     AddWhoPlayer(9832, "Borin", RACE_DWARF, CLASS_WARRIOR, TEST_ZONE_ELWYNN);
     AddWhoPlayer(9833, "Aurelia", RACE_HUMAN, CLASS_MAGE, TEST_ZONE_DALARAN);
     AddWhoPlayer(9834, "Thrain", RACE_DWARF, CLASS_MAGE, TEST_ZONE_ELWYNN);
@@ -365,4 +369,26 @@ TEST_F(WhoListMatchingTest, EmptyWordListReturnsAllVisiblePlayers)
     EXPECT_EQ(response.DisplayCount, 2u);
     EXPECT_EQ(response.MatchCount, 2u);
     EXPECT_EQ(SortedNames(response), (std::vector<std::string>{ "Aurelia", "Seeker" }));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(WhoListMatchingTest, DefaultMaxWhoListReturnsIs50AndCapsDisplayedRows)
+{
+    WorldConfig config;
+    config.Initialize(false);
+    uint32 defaultLimit = config.GetConfigValue<uint32>(CONFIG_MAX_WHO_LIST_RETURN);
+    EXPECT_EQ(defaultLimit, 50u);
+
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_MAX_WHO_LIST_RETURN)).WillByDefault(Return(defaultLimit));
+
+    WhoTestPlayer* requester = AddWhoPlayer(9900, "Seeker", RACE_HUMAN, CLASS_PRIEST, TEST_ZONE_ELWYNN);
+    for (uint32 i = 1; i <= 50; ++i)
+        AddWhoPlayer(9900 + i, "Player" + std::to_string(i), RACE_HUMAN, CLASS_WARRIOR, TEST_ZONE_ELWYNN);
+
+    sWhoListCacheMgr->Update();
+
+    WhoPacketResponse response = QueryWho(requester, {});
+    EXPECT_EQ(response.DisplayCount, 50u);
+    EXPECT_EQ(response.Entries.size(), 50u);
+    EXPECT_EQ(response.MatchCount, 51u);
 }
