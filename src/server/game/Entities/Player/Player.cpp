@@ -5049,11 +5049,33 @@ bool Player::CanJoinConstantChannelInZone(ChatChannelsEntry const* channel, Area
 void Player::JoinedChannel(Channel* c)
 {
     m_channels.push_back(c);
+    if (c->GetChannelId())
+        SetBuiltInChannelJoined(c->GetChannelId(), true);
 }
 
 void Player::LeftChannel(Channel* c)
 {
     m_channels.remove(c);
+}
+
+void Player::SetBuiltInChannelJoined(uint32 channelId, bool joined)
+{
+    if (!channelId || channelId > 32)
+        return;
+
+    uint32 const bit = 1u << (channelId - 1);
+    if (joined)
+        _builtInChannelMask |= bit;
+    else
+        _builtInChannelMask &= ~bit;
+}
+
+bool Player::HasBuiltInChannelJoined(uint32 channelId) const
+{
+    if (!channelId || channelId > 32)
+        return false;
+
+    return (_builtInChannelMask & (1u << (channelId - 1))) != 0;
 }
 
 void Player::CleanupChannels()
