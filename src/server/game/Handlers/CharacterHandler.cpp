@@ -1789,7 +1789,8 @@ void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomiz
         return;
     }
 
-    ResponseCodes res = static_cast<ResponseCodes>(ObjectMgr::CheckPlayerName(customizeInfo->Name, true, GetSessionDbLocaleIndex()));
+    ResponseCodes res = static_cast<ResponseCodes>(
+        ObjectMgr::CheckPlayerName(customizeInfo->Name, true, GetSessionDbLocaleIndex()));
     if (res != CHAR_NAME_SUCCESS)
     {
         if (res != CHAR_NAME_RESERVED || !HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME))
@@ -2204,7 +2205,8 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
         return;
     }
 
-    ResponseCodes res = static_cast<ResponseCodes>(ObjectMgr::CheckPlayerName(factionChangeInfo->Name, true, GetSessionDbLocaleIndex()));
+    ResponseCodes res = static_cast<ResponseCodes>(
+        ObjectMgr::CheckPlayerName(factionChangeInfo->Name, true, GetSessionDbLocaleIndex()));
     if (res != CHAR_NAME_SUCCESS)
     {
         if (res != CHAR_NAME_RESERVED || !HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME))

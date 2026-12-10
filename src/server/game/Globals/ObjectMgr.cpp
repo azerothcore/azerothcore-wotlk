@@ -9130,7 +9130,9 @@ bool ObjectMgr::NameValidationRegexContainer::AddPattern(char const* pattern, in
         return false;
     }
 
-    std::size_t const bucket = language == -1 ? static_cast<std::size_t>(TOTAL_LOCALES) : static_cast<std::size_t>(language);
+    std::size_t const bucket = language == -1
+        ? static_cast<std::size_t>(TOTAL_LOCALES)
+        : static_cast<std::size_t>(language);
 
     try
     {
