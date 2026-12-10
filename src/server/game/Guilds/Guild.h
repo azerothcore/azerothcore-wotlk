@@ -719,7 +719,7 @@ public:
     void HandleRemoveRank(WorldSession* session, uint8 rankId);
     void HandleRemoveLowestRank(WorldSession* session);
     void HandleMemberDepositMoney(WorldSession* session, uint32 amount);
-    bool HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair = false);
+    bool HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair = false, bool sendResult = true);
     void HandleMemberLogout(WorldSession* session);
     void HandleDisband(WorldSession* session);
 

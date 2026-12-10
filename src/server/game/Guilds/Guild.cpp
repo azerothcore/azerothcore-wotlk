@@ -1749,13 +1749,10 @@ void Guild::HandleMemberDepositMoney(WorldSession* session, uint32 amount)
             session->GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), session->GetRemoteAddress(), GetId(), GetName(), amount, GetMemberCount(), GetTotalBankMoney(), GetLeaderGUID().GetCounter(), player->GetLevel(), 3);
 }
 
-bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair)
+bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair, bool sendResult)
 {
     //clamp amount to MAX_MONEY_AMOUNT, Players can't hold more than that anyway
     amount = std::min(amount, uint32(MAX_MONEY_AMOUNT));
-
-    if (m_bankMoney < amount)                               // Not enough money in bank
-        return false;
 
     Player* player = session->GetPlayer();
 
@@ -1763,14 +1760,27 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
     if (!member)
         return false;
 
-    if (uint32(_GetMemberRemainingMoney(*member)) < amount)   // Check if we have enough slot/money today
-        return false;
-
     if (member->GetRankId() != GR_GUILDMASTER)
     {
         uint32 const requiredRight = repair ? GR_RIGHT_WITHDRAW_REPAIR : GR_RIGHT_WITHDRAW_GOLD;
         if (!(_GetRankRights(member->GetRankId()) & requiredRight))
             return false;
+    }
+
+    GuildCommandType const command = repair ? GUILD_COMMAND_REPAIR : GUILD_COMMAND_MOVE_ITEM;
+
+    if (m_bankMoney < amount)                               // Not enough money in bank
+    {
+        if (sendResult)
+            SendCommandResult(session, command, ERR_GUILD_NOT_ENOUGH_MONEY);
+        return false;
+    }
+
+    if (uint32(_GetMemberRemainingMoney(*member)) < amount)   // Check if we have enough slot/money today
+    {
+        if (sendResult)
+            SendCommandResult(session, command, ERR_GUILD_WITHDRAW_LIMIT);
+        return false;
     }
 
     // Call script after validation and before money transfer.
