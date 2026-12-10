@@ -189,7 +189,8 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
         _player->ApplyEnchantment(pDstItem, false);
     }
 
-    InventoryResult msg = _player->CanEquipItem(NULL_SLOT, dest, pSrcItem, !pSrcItem->IsBag());
+    uint32 limitCategory = 0;
+    InventoryResult msg = _player->CanEquipItem(NULL_SLOT, dest, pSrcItem, !pSrcItem->IsBag(), true, &limitCategory);
     if (msg != EQUIP_ERR_OK)
     {
         // Restore enchantments
@@ -198,7 +199,7 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
             _player->ApplyEnchantment(pDstItem, true);
         }
 
-        _player->SendEquipError(msg, pSrcItem, nullptr);
+        _player->SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
         return;
     }
 
@@ -226,6 +227,7 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
         // check dest->src move possibility
         ItemPosCountVec sSrc;
         uint16 eSrc = 0;
+        limitCategory = 0;
         if (_player->IsInventoryPos(src))
         {
             msg = _player->CanStoreItem(packet.SourceBag, packet.SourceSlot, sSrc, pDstItem, true);
@@ -244,14 +246,14 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
         }
         else if (_player->IsEquipmentPos(src))
         {
-            msg = _player->CanEquipItem(packet.SourceSlot, eSrc, pDstItem, true);
+            msg = _player->CanEquipItem(packet.SourceSlot, eSrc, pDstItem, true, true, &limitCategory);
             if (msg == EQUIP_ERR_OK)
                 msg = _player->CanUnequipItem(eSrc, true);
         }
 
         if (msg != EQUIP_ERR_OK)
         {
-            _player->SendEquipError(msg, pDstItem, pSrcItem);
+            _player->SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory);
             return;
         }
 
@@ -1351,7 +1353,8 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
 
                 if (limit_newcount > 0 && uint32(limit_newcount) > limitEntry->maxCount)
                 {
-                    _player->SendEquipError(EQUIP_ERR_ITEM_UNIQUE_EQUIPPABLE_SOCKETED, itemTarget, nullptr);
+                    _player->SendEquipError(EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED,
+                        itemTarget, nullptr, 0, iGemProto->ItemLimitCategory);
                     return;
                 }
             }
@@ -1360,9 +1363,12 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
         // for equipped item check all equipment for duplicate equipped gems
         if (itemTarget->IsEquipped())
         {
-            if (InventoryResult res = _player->CanEquipUniqueItem(Gems[i], slot, std::max(limit_newcount, 0)))
+            uint32 limitCategory = 0;
+            InventoryResult res = _player->CanEquipUniqueItem(
+                Gems[i], slot, std::max(limit_newcount, 0), &limitCategory);
+            if (res != EQUIP_ERR_OK)
             {
-                _player->SendEquipError(res, itemTarget, nullptr);
+                _player->SendEquipError(res, itemTarget, nullptr, 0, limitCategory);
                 return;
             }
         }

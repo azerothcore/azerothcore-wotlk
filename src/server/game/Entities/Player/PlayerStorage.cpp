@@ -1876,8 +1876,12 @@ InventoryResult Player::CanEquipNewItem(uint8 slot, uint16& dest, uint32 item, b
     return EQUIP_ERR_ITEM_NOT_FOUND;
 }
 
-InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading) const
+InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading,
+    uint32* itemLimitCategory) const
 {
+    if (itemLimitCategory)
+        *itemLimitCategory = 0;
+
     dest = 0;
     if (pItem)
     {
@@ -1983,7 +1987,7 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
             if (ignore == uint8(NULL_SLOT) || pItem != GetItemByPos(INVENTORY_SLOT_BAG_0, ignore))
                 ignore = eslot;
 
-            InventoryResult res2 = CanEquipUniqueItem(pItem, swap ? ignore : uint8(NULL_SLOT));
+            InventoryResult res2 = CanEquipUniqueItem(pItem, swap ? ignore : uint8(NULL_SLOT), 1, itemLimitCategory);
             if (res2 != EQUIP_ERR_OK)
                 return res2;
 
@@ -3616,12 +3620,13 @@ void Player::SplitItem(uint16 src, uint16 dst, uint32 count)
         pSrcItem->SetCount(pSrcItem->GetCount() - count);
 
         uint16 dest;
-        InventoryResult msg = CanEquipItem(dstslot, dest, pNewItem, false);
+        uint32 limitCategory = 0;
+        InventoryResult msg = CanEquipItem(dstslot, dest, pNewItem, false, true, &limitCategory);
         if (msg != EQUIP_ERR_OK)
         {
             delete pNewItem;
             pSrcItem->SetCount(pSrcItem->GetCount() + count);
-            SendEquipError(msg, pSrcItem, nullptr);
+            SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
             return;
         }
 
@@ -3765,10 +3770,11 @@ void Player::SwapItem(uint16 src, uint16 dst)
         else if (IsEquipmentPos(dst))
         {
             uint16 dest;
-            InventoryResult msg = CanEquipItem(dstslot, dest, pSrcItem, false);
+            uint32 limitCategory = 0;
+            InventoryResult msg = CanEquipItem(dstslot, dest, pSrcItem, false, true, &limitCategory);
             if (msg != EQUIP_ERR_OK)
             {
-                SendEquipError(msg, pSrcItem, nullptr);
+                SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
                 return;
             }
 
@@ -3846,13 +3852,14 @@ void Player::SwapItem(uint16 src, uint16 dst)
     // check src->dest move possibility
     ItemPosCountVec sDest;
     uint16 eDest = 0;
+    uint32 limitCategory = 0;
     if (IsInventoryPos(dst))
         msg = CanStoreItem(dstbag, dstslot, sDest, pSrcItem, true);
     else if (IsBankPos(dst))
         msg = CanBankItem(dstbag, dstslot, sDest, pSrcItem, true);
     else if (IsEquipmentPos(dst))
     {
-        msg = CanEquipItem(dstslot, eDest, pSrcItem, true);
+        msg = CanEquipItem(dstslot, eDest, pSrcItem, true, true, &limitCategory);
         if (msg == EQUIP_ERR_OK)
             msg = CanUnequipItem(eDest, true);
     }
@@ -3866,20 +3873,21 @@ void Player::SwapItem(uint16 src, uint16 dst)
             ApplyEnchantment(pDstItem, true);
         }
 
-        SendEquipError(msg, pSrcItem, pDstItem);
+        SendEquipError(msg, pSrcItem, pDstItem, 0, limitCategory);
         return;
     }
 
     // check dest->src move possibility
     ItemPosCountVec sDest2;
     uint16 eDest2 = 0;
+    limitCategory = 0;
     if (IsInventoryPos(src))
         msg = CanStoreItem(srcbag, srcslot, sDest2, pDstItem, true);
     else if (IsBankPos(src))
         msg = CanBankItem(srcbag, srcslot, sDest2, pDstItem, true);
     else if (IsEquipmentPos(src))
     {
-        msg = CanEquipItem(srcslot, eDest2, pDstItem, true);
+        msg = CanEquipItem(srcslot, eDest2, pDstItem, true, true, &limitCategory);
         if (msg == EQUIP_ERR_OK)
             msg = CanUnequipItem(eDest2, true);
     }
@@ -3893,7 +3901,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
             ApplyEnchantment(pDstItem, true);
         }
 
-        SendEquipError(msg, pDstItem, pSrcItem);
+        SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory);
         return;
     }
 
@@ -4124,8 +4132,40 @@ void Player::RemoveItemFromBuyBackSlot(uint32 slot, bool del)
     }
 }
 
-void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint32 itemid)
+void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint32 itemid, uint32 itemLimitCategory)
 {
+    uint32 limitCategory = 0;
+    switch (msg)
+    {
+        case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED:
+        case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED:
+        case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED:
+        {
+            limitCategory = itemLimitCategory;
+            if (!limitCategory && pItem)
+                if (ItemTemplate const* proto = pItem->GetTemplate())
+                    limitCategory = proto->ItemLimitCategory;
+
+            if (!limitCategory && itemid)
+                if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid))
+                    limitCategory = proto->ItemLimitCategory;
+
+            if (!limitCategory || !sItemLimitCategoryStore.LookupEntry(limitCategory))
+            {
+                LOG_ERROR("entities.player.items",
+                    "Player::SendEquipError: InventoryResult {} requires a valid ItemLimitCategory "
+                    "(category {}, item {}, itemid {})",
+                    uint32(msg), limitCategory, pItem ? pItem->GetEntry() : 0, itemid);
+                msg = (msg == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED)
+                    ? EQUIP_ERR_CANT_CARRY_MORE_OF_THIS
+                    : EQUIP_ERR_ITEM_CANT_BE_EQUIPPED;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+
     LOG_DEBUG("network", "WORLD: Sent SMSG_INVENTORY_CHANGE_FAILURE ({})", msg);
     WorldPacket data(SMSG_INVENTORY_CHANGE_FAILURE, (msg == EQUIP_ERR_CANT_EQUIP_LEVEL_I ? 22 : 18));
     data << uint8(msg);
@@ -4156,8 +4196,7 @@ void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint
             case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED:
             case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED:
             {
-                ItemTemplate const* proto = pItem ? pItem->GetTemplate() : sObjectMgr->GetItemTemplate(itemid);
-                data << uint32(proto ? proto->ItemLimitCategory : 0);
+                data << uint32(limitCategory);
                 break;
             }
             default:
