@@ -4939,11 +4939,17 @@ uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool 
             }
 
             uint32 dmultiplier = dcost->multiplier[ItemSubClassToDurabilityMultiplierId(ditemProto->Class, ditemProto->SubClass)];
-            uint32 costs = uint32(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
 
-            costs = uint32(costs * discountMod * sWorld->getRate(RATE_REPAIRCOST));
+            // Same rounding as the price the client shows: the cost is rounded to float, then half away from zero
+            // with a minimum of 1, then the discounted cost (in float) to the nearest copper, ties to even
+            float const baseCost = float(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
+            uint32 costs = std::max(uint32(double(baseCost) + 0.5), 1u);
+            costs = uint32(std::lrint(float(costs) * discountMod));
 
-            if (costs == 0)                                   //fix for ITEM_QUALITY_ARTIFACT
+            // Rate.RepairCost is not known to the client
+            costs = uint32(costs * sWorld->getRate(RATE_REPAIRCOST));
+
+            if (costs == 0)                                   // a Rate.RepairCost below 1
                 costs = 1;
 
             if (guildBank)

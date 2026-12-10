@@ -260,6 +260,43 @@ protected:
 };
 } // namespace
 
+// 2 points x 335 x 1.25 = 837.5: the client shows 838 (half away from zero).
+TEST_F(PlayerDurabilityRepairTest, RepairCostRoundsHalfAwayFromZero)
+{
+    Item* chest = AddDamagedChest(2);
+    ASSERT_NE(chest, nullptr);
+
+    EXPECT_EQ(Tester->DurabilityRepair(chest->GetPos(), true, 1.0f, false), 0u);
+    EXPECT_EQ(Tester->GetMoney(), 100000u - 838u);
+    EXPECT_EQ(chest->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
+}
+
+// The discounted price is rounded to the nearest copper: 419 x 0.95 = 398.05 -> 398, 838 x 0.8 = 670.4 -> 670.
+TEST_F(PlayerDurabilityRepairTest, DiscountedRepairCostRoundsToNearest)
+{
+    Item* friendlyChest = AddDamagedChest(1);
+    Item* exaltedChest = AddDamagedChest(2);
+    ASSERT_NE(friendlyChest, nullptr);
+    ASSERT_NE(exaltedChest, nullptr);
+
+    Tester->DurabilityRepair(friendlyChest->GetPos(), true, 1.0f - 0.05f, false);
+    EXPECT_EQ(Tester->GetMoney(), 100000u - 398u);
+
+    Tester->DurabilityRepair(exaltedChest->GetPos(), true, 1.0f - 0.05f * 4, false);
+    EXPECT_EQ(Tester->GetMoney(), 100000u - 398u - 670u);
+}
+
+// Rate.RepairCost scales the price the client shows: 838 x 2.
+TEST_F(PlayerDurabilityRepairTest, RepairCostRateAppliesToClientPrice)
+{
+    ON_CALL(*GetWorldMock(), getRate(RATE_REPAIRCOST)).WillByDefault(Return(2.0f));
+    Item* chest = AddDamagedChest(2);
+    ASSERT_NE(chest, nullptr);
+
+    Tester->DurabilityRepair(chest->GetPos(), true, 1.0f, false);
+    EXPECT_EQ(Tester->GetMoney(), 100000u - 1676u);
+}
+
 // A guild repair-all the bank cannot pay for gets one "not enough money" reply, not one per item.
 TEST_F(PlayerDurabilityRepairTest, GuildRepairAllReportsNotEnoughMoneyOnce)
 {
