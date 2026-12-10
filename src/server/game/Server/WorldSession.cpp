@@ -386,6 +386,33 @@ bool WorldSession::IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBy
     return false;
 }
 
+bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
+{
+    if (!_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar())
+        return false;
+
+    // The client sends each cache query once and waits for the answer until logout,
+    // so these must be answered after the worldport ack instead of being dropped.
+    switch (opcode)
+    {
+        case CMSG_NAME_QUERY:
+        case CMSG_PET_NAME_QUERY:
+        case CMSG_ITEM_QUERY_SINGLE:
+        case CMSG_ITEM_NAME_QUERY:
+        case CMSG_ITEM_TEXT_QUERY:
+        case CMSG_PAGE_TEXT_QUERY:
+        case CMSG_QUEST_QUERY:
+        case CMSG_GAMEOBJECT_QUERY:
+        case CMSG_CREATURE_QUERY:
+        case CMSG_NPC_TEXT_QUERY:
+        case CMSG_PETITION_QUERY:
+        case CMSG_ARENA_TEAM_QUERY:
+            return true;
+        default:
+            return false;
+    }
+}
+
 WorldSession::RejectedPacketLogLimiter::Result WorldSession::RejectedPacketLogLimiter::Record(TimePoint now)
 {
     Result res;
@@ -522,6 +549,13 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
 
         METRIC_DETAILED_TIMER("worldsession_update_opcode_time", METRIC_TAG("opcode", opHandle->Name));
         LOG_DEBUG("network", "message id {} ({}) under READ", opcode, opHandle->Name);
+
+        // Kept until the worldport ack before AntiDOS sees it, so a query waiting for several updates is counted once
+        if (ShouldRequeueDuringFarTeleport(opcode))
+        {
+            requeuePackets.push_back(packet);
+            continue;
+        }
 
         WorldSession::DosProtection::Policy const evaluationPolicy = AntiDOS.EvaluateOpcode(*packet, currentTime);
         switch (evaluationPolicy)

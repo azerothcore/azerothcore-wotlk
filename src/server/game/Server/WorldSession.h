@@ -573,6 +573,7 @@ public:
     [[nodiscard]] std::size_t GetRecvQueueBytes() const { return _recvQueueBytes.load(std::memory_order_relaxed); }
     [[nodiscard]] bool IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBytes,
                                            std::size_t incomingBytes) const;
+    [[nodiscard]] bool ShouldRequeueDuringFarTeleport(uint16 opcode) const;
     bool Update(uint32 diff, PacketFilter& updater);
 
     /// Handle the authentication waiting queue (to be completed)
