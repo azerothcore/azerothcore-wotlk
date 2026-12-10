@@ -73,6 +73,7 @@ enum SpellData
     NPC_BURST_TARGET                                = 34211,
 
     SPELL_SPINNING_UP                               = 63414,
+    SPELL_LASER_BARRAGE_ROOT                        = 66490,
 
     // PHASE 3:
     SPELL_PLASMA_BALL_P1                            = 63689,
@@ -980,7 +981,6 @@ struct npc_ulduar_leviathan_mkii : public ScriptedAI
         me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
         me->SetReactState(REACT_AGGRESSIVE);
         me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
-        me->DisableRotate(false); // a wipe can cut a phase 4 Laser Barrage short
 
         _events.Reset();
     }
@@ -1100,7 +1100,14 @@ struct npc_ulduar_leviathan_mkii : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (!UpdateVictim())
+        // Sniffed: the barrage root drops the MK II's target until it wears off. Picking a victim
+        // would turn the rooted MK II on the server only, and the phase 4 beam is drawn relative to it.
+        if (me->HasAura(SPELL_LASER_BARRAGE_ROOT))
+        {
+            if (me->GetVictim())
+                me->AttackStop();
+        }
+        else if (!UpdateVictim())
             return;
 
         _events.Update(diff);
@@ -1370,10 +1377,6 @@ struct npc_ulduar_vx001 : public ScriptedAI
                     me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                     me->InterruptNonMeleeSpells(false);
                     me->RemoveAllAurasExceptType(SPELL_AURA_CONTROL_VEHICLE);
-                    // an interrupted Spinning Up never applies the barrage aura that would free the MK II
-                    if (Unit* vehicle = me->GetVehicleBase())
-                        vehicle->DisableRotate(false);
-
                     me->CastSpell(me, SPELL_SELF_REPAIR, false);
                     if (Creature* c = GetMimiron())
                     {
@@ -1463,14 +1466,11 @@ struct npc_ulduar_vx001 : public ScriptedAI
                 if (Creature* dbTarget = instance->GetCreature(DATA_MIMIRON_DB_TARGET))
                     me->SetTarget(dbTarget->GetGUID());
 
-                // Phase 4: the beam is sent relative to the MK II, so the client must agree on its facing.
-                // Push the current facing (SetInFront may have turned it silently) and keep it from turning
-                // until the barrage ends; Spinning Up roots it, and root plus DisableRotate stops SetInFront.
+                // Phase 4 sends the beam relative to the MK II, so the client needs the facing its victim
+                // left it with: SetInFront turns it on the server only
                 if (Unit* vehicle = me->GetVehicleBase())
-                {
                     vehicle->SetFacingTo(vehicle->GetOrientation());
-                    vehicle->DisableRotate(true);
-                }
+
                 FaceBarrageArc(me);
                 // untargeted: conditions send EFFECT_0 to the DB Target (channel object, barrage
                 // chain) and EFFECT_1 to the MK II (self-cast 66490 root+pacify for the barrage)
@@ -2232,11 +2232,7 @@ class spell_mimiron_p3wx2_laser_barrage_aura : public AuraScript
     void HandleEffectRemove(AuraEffect const*   /*aurEff*/, AuraEffectHandleModes   /*mode*/)
     {
         if (Unit* caster = GetCaster())
-        {
             caster->SetTarget(ObjectGuid::Empty);
-            if (Unit* vehicle = caster->GetVehicleBase())
-                vehicle->DisableRotate(false);
-        }
     }
 
     void Register() override
