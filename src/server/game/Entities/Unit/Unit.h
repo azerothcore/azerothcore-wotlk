@@ -1222,6 +1222,9 @@ public:
     [[nodiscard]] SpellSchools GetSpellSchoolByAuraGroup(UnitMods unitMod) const;
 
     float GetTotalAttackPowerValue(WeaponAttackType attType, Unit* pVictim = nullptr) const;
+    [[nodiscard]] float GetAttackPowerModPos(bool ranged = false) const { return _attackPowerModPos[ranged ? 1 : 0]; }
+    [[nodiscard]] float GetAttackPowerModNeg(bool ranged = false) const { return _attackPowerModNeg[ranged ? 1 : 0]; }
+    void SetAttackPowerMods(bool ranged, float pos, float neg);
     [[nodiscard]] float GetWeaponDamageRange(WeaponAttackType attType, WeaponDamageRange type, uint8 damageIndex = 0) const;
     void SetBaseWeaponDamage(WeaponAttackType attType, WeaponDamageRange damageRange, float value, uint8 damageIndex = 0) { m_weaponDamage[attType][damageRange][damageIndex] = value; }
 
@@ -2285,6 +2288,9 @@ private:
 
     typedef std::unordered_map<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>  ValuesUpdateCache;
     ValuesUpdateCache _valuesUpdateCache;
+
+    float _attackPowerModPos[2]{}; // 0 = melee, 1 = ranged
+    float _attackPowerModNeg[2]{}; // 0 = melee, 1 = ranged
 };
 
 namespace Acore

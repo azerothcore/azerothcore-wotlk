@@ -11735,6 +11735,15 @@ bool Unit::HandleStatFlatModifier(UnitMods unitMod, UnitModifierFlatType modifie
         case BASE_VALUE:
         case TOTAL_VALUE:
             m_auraFlatModifiersGroup[unitMod][modifierType] += apply ? amount : -amount;
+            if (modifierType == TOTAL_VALUE &&
+                (unitMod == UNIT_MOD_ATTACK_POWER || unitMod == UNIT_MOD_ATTACK_POWER_RANGED))
+            {
+                uint8 idx = unitMod == UNIT_MOD_ATTACK_POWER_RANGED ? 1 : 0;
+                if (amount > 0.0f)
+                    _attackPowerModPos[idx] += apply ? amount : -amount;
+                else
+                    _attackPowerModNeg[idx] += apply ? amount : -amount;
+            }
             break;
         default:
             break;
@@ -11771,6 +11780,22 @@ void Unit::ApplyStatPctModifier(UnitMods unitMod, UnitModifierPctType modifierTy
 
 void Unit::SetStatFlatModifier(UnitMods unitMod, UnitModifierFlatType modifierType, float val)
 {
+    if (modifierType == TOTAL_VALUE && (unitMod == UNIT_MOD_ATTACK_POWER || unitMod == UNIT_MOD_ATTACK_POWER_RANGED))
+    {
+        uint8 idx = unitMod == UNIT_MOD_ATTACK_POWER_RANGED ? 1 : 0;
+        float const pos = val > 0.0f ? val : 0.0f;
+        float const neg = val < 0.0f ? val : 0.0f;
+        if (m_auraFlatModifiersGroup[unitMod][modifierType] == val &&
+            _attackPowerModPos[idx] == pos && _attackPowerModNeg[idx] == neg)
+            return;
+
+        m_auraFlatModifiersGroup[unitMod][modifierType] = val;
+        _attackPowerModPos[idx] = pos;
+        _attackPowerModNeg[idx] = neg;
+        UpdateUnitMod(unitMod);
+        return;
+    }
+
     if (m_auraFlatModifiersGroup[unitMod][modifierType] == val)
         return;
 
@@ -12069,26 +12094,41 @@ Powers Unit::GetPowerTypeByAuraGroup(UnitMods unitMod) const
     }
 }
 
+void Unit::SetAttackPowerMods(bool ranged, float pos, float neg)
+{
+    uint16 const indexMod = ranged ? UNIT_FIELD_RANGED_ATTACK_POWER_MODS : UNIT_FIELD_ATTACK_POWER_MODS;
+    constexpr float minVal = static_cast<float>(std::numeric_limits<int16>::min());
+    constexpr float maxVal = static_cast<float>(std::numeric_limits<int16>::max());
+    SetInt16Value(indexMod, 0, static_cast<int16>(std::clamp(pos, minVal, maxVal)));
+    SetInt16Value(indexMod, 1, static_cast<int16>(std::clamp(neg, minVal, maxVal)));
+}
+
 float Unit::GetTotalAttackPowerValue(WeaponAttackType attType, Unit* victim) const
 {
     if (attType == RANGED_ATTACK)
     {
-        int32 ap = GetInt32Value(UNIT_FIELD_RANGED_ATTACK_POWER) + GetInt32Value(UNIT_FIELD_RANGED_ATTACK_POWER_MODS);
+        int32 ap = GetInt32Value(UNIT_FIELD_RANGED_ATTACK_POWER)
+            + static_cast<int16>(GetUInt16Value(UNIT_FIELD_RANGED_ATTACK_POWER_MODS, 0))
+            + static_cast<int16>(GetUInt16Value(UNIT_FIELD_RANGED_ATTACK_POWER_MODS, 1));
         if (victim)
             ap += victim->GetTotalAuraModifier(SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS);
 
         if (ap < 0)
             return 0.0f;
+
         return ap * (1.0f + GetFloatValue(UNIT_FIELD_RANGED_ATTACK_POWER_MULTIPLIER));
     }
     else
     {
-        int32 ap = GetInt32Value(UNIT_FIELD_ATTACK_POWER) + GetInt32Value(UNIT_FIELD_ATTACK_POWER_MODS);
+        int32 ap = GetInt32Value(UNIT_FIELD_ATTACK_POWER)
+            + static_cast<int16>(GetUInt16Value(UNIT_FIELD_ATTACK_POWER_MODS, 0))
+            + static_cast<int16>(GetUInt16Value(UNIT_FIELD_ATTACK_POWER_MODS, 1));
         if (victim)
             ap += victim->GetTotalAuraModifier(SPELL_AURA_MELEE_ATTACK_POWER_ATTACKER_BONUS);
 
         if (ap < 0)
             return 0.0f;
+
         return ap * (1.0f + GetFloatValue(UNIT_FIELD_ATTACK_POWER_MULTIPLIER));
     }
 }

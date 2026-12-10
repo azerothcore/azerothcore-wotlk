@@ -5035,8 +5035,10 @@ void AuraEffect::HandleModDamageDone(AuraApplication const* aurApp, uint8 mode, 
     if (target->IsPlayer())
     {
         uint16 baseField = GetAmount() >= 0 ? PLAYER_FIELD_MOD_DAMAGE_DONE_POS : PLAYER_FIELD_MOD_DAMAGE_DONE_NEG;
+        bool const includeMagic = GetSpellInfo()->EquippedItemClass == -1 &&
+            GetSpellInfo()->EquippedItemInventoryTypeMask == 0;
         for (uint16 i = 0; i < MAX_SPELL_SCHOOL; ++i)
-            if (GetMiscValue() & (1 << i))
+            if ((i == SPELL_SCHOOL_NORMAL || includeMagic) && (GetMiscValue() & (1 << i)))
                 target->ApplyModInt32Value(baseField + i, GetAmount(), apply);
 
         if (Guardian* pet = target->ToPlayer()->GetGuardianPet())
