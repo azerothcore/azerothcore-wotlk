@@ -16,16 +16,23 @@
  */
 
 #include "IntegrationTestFixture.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <array>
 #include <string>
 #include <vector>
 
 namespace
 {
+constexpr uint32 TEST_EQSET_TRINKET_ENTRY = 900501;
+constexpr uint32 TEST_EQSET_HEAD_ENTRY    = 900502;
+
 struct EquipmentSetSavedEvent
 {
     uint32 Index;
@@ -79,6 +86,20 @@ public:
                 LastList.push_back(entry);
             }
         }
+        else if (opcode == SMSG_EQUIPMENT_SET_USE_RESULT)
+        {
+            WorldPacket copy(packet);
+            uint8 result = 0;
+            copy >> result;
+            UseResults.push_back(result);
+        }
+        else if (opcode == SMSG_INVENTORY_CHANGE_FAILURE)
+        {
+            WorldPacket copy(packet);
+            uint8 code = 0;
+            copy >> code;
+            EquipErrors.push_back(code);
+        }
     }
 
     static void EnsureRegistered()
@@ -91,13 +112,33 @@ public:
     {
         SavedEvents.clear();
         LastList.clear();
+        UseResults.clear();
+        EquipErrors.clear();
     }
 
     inline static EquipmentSetPacketCapture* Instance = nullptr;
     inline static WorldSession* Session = nullptr;
     inline static std::vector<EquipmentSetSavedEvent> SavedEvents;
     inline static std::vector<EquipmentSetListEntry> LastList;
+    inline static std::vector<uint8> UseResults;
+    inline static std::vector<uint8> EquipErrors;
 };
+
+ItemTemplate MakeArmorTemplate(uint32 entry, uint32 subClass, uint32 inventoryType, uint32 requiredLevel)
+{
+    ItemTemplate tmpl{};
+    tmpl.ItemId = entry;
+    tmpl.Class = ITEM_CLASS_ARMOR;
+    tmpl.SubClass = subClass;
+    tmpl.InventoryType = inventoryType;
+    tmpl.Quality = ITEM_QUALITY_RARE;
+    tmpl.Stackable = 1;
+    tmpl.RequiredLevel = requiredLevel;
+    tmpl.AllowableClass = -1;
+    tmpl.AllowableRace = -1;
+    tmpl.Bonding = NO_BIND;
+    return tmpl;
+}
 
 WorldPacket BuildEquipmentSetSavePacket(uint64 setGuid, uint32 index, std::string const& name, std::string const& icon)
 {
@@ -112,6 +153,27 @@ WorldPacket BuildEquipmentSetSavePacket(uint64 setGuid, uint32 index, std::strin
     return pkt;
 }
 
+WorldPacket BuildEquipmentSetUsePacket(std::array<ObjectGuid, EQUIPMENT_SLOT_END> const& slotGuids)
+{
+    WorldPacket pkt(CMSG_EQUIPMENT_SET_USE);
+    for (uint32 slot = 0; slot < EQUIPMENT_SLOT_END; ++slot)
+    {
+        pkt.appendPackGUID(slotGuids[slot].GetRawValue());
+        pkt << uint8(0) << uint8(0);
+    }
+
+    return pkt;
+}
+
+std::array<ObjectGuid, EQUIPMENT_SLOT_END> MakeIgnoredSlots()
+{
+    std::array<ObjectGuid, EQUIPMENT_SLOT_END> slots{};
+    for (auto& guid : slots)
+        guid = ObjectGuid(uint64(1));
+
+    return slots;
+}
+
 class EquipmentSetHandlersTest : public IntegrationTestFixture
 {
 protected:
@@ -119,6 +181,17 @@ protected:
     {
         IntegrationTestFixture::SetUp();
         EquipmentSetPacketCapture::EnsureRegistered();
+
+        TrinketTemplate = MakeArmorTemplate(TEST_EQSET_TRINKET_ENTRY, ITEM_SUBCLASS_ARMOR_MISC, INVTYPE_TRINKET, 80);
+        HeadTemplate = MakeArmorTemplate(TEST_EQSET_HEAD_ENTRY, ITEM_SUBCLASS_ARMOR_MISC, INVTYPE_HEAD, 1);
+
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        OldTemplateSize = templates->size();
+        if (templates->size() <= TEST_EQSET_HEAD_ENTRY)
+            templates->resize(TEST_EQSET_HEAD_ENTRY + 1);
+
+        (*templates)[TEST_EQSET_TRINKET_ENTRY] = &TrinketTemplate;
+        (*templates)[TEST_EQSET_HEAD_ENTRY] = &HeadTemplate;
 
         Tester = CreateTestPlayer(9601, "EqSetTester");
         Tester->SetName("EqSetTester");
@@ -142,10 +215,27 @@ protected:
         if (Tester)
             ObjectAccessor::RemoveObject<Player>(Tester);
 
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        (*templates)[TEST_EQSET_TRINKET_ENTRY] = nullptr;
+        (*templates)[TEST_EQSET_HEAD_ENTRY] = nullptr;
+        templates->resize(OldTemplateSize);
+
         IntegrationTestFixture::TearDown();
     }
 
+    Item* AddItemToBackpack(uint32 entry)
+    {
+        ItemPosCountVec dest;
+        if (Tester->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, entry, 1) != EQUIP_ERR_OK)
+            return nullptr;
+
+        return Tester->StoreNewItem(dest, entry, true);
+    }
+
     TestPlayer* Tester = nullptr;
+    ItemTemplate TrinketTemplate{};
+    ItemTemplate HeadTemplate{};
+    std::size_t OldTemplateSize = 0;
 };
 }
 
@@ -210,4 +300,141 @@ TEST_F(EquipmentSetHandlersTest, RenameToLongUtf8NameUpdatesExistingSet)
     Tester->SendEquipmentSetList();
     ASSERT_EQ(EquipmentSetPacketCapture::LastList.size(), 1u);
     EXPECT_EQ(EquipmentSetPacketCapture::LastList[0].Name, cyrillic10);
+}
+
+// Using a set with an item whose level requirement is not met must send a non-zero, non-4 result.
+// cppcheck-suppress syntaxError
+TEST_F(EquipmentSetHandlersTest, UseReportsFailureWhenItemRequiresHigherLevel)
+{
+    Item* trinket = AddItemToBackpack(TEST_EQSET_TRINKET_ENTRY);
+    ASSERT_NE(trinket, nullptr);
+
+    Tester->SetLevel(70);
+
+    auto slots = MakeIgnoredSlots();
+    slots[EQUIPMENT_SLOT_TRINKET1] = trinket->GetGUID();
+    WorldPacket usePkt = BuildEquipmentSetUsePacket(slots);
+    Tester->GetSession()->HandleEquipmentSetUse(usePkt);
+
+    ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 0u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 4u);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1), nullptr);
+    ASSERT_FALSE(EquipmentSetPacketCapture::EquipErrors.empty());
+    EXPECT_EQ(EquipmentSetPacketCapture::EquipErrors.back(), uint8(EQUIP_ERR_CANT_EQUIP_LEVEL_I));
+}
+
+// When SwapItem fails after CanEquipItem(NULL_SLOT) passes (wrong target slot), result must be non-zero, non-4.
+// cppcheck-suppress syntaxError
+TEST_F(EquipmentSetHandlersTest, UseReportsFailureWhenSwapItemFails)
+{
+    Item* helm = AddItemToBackpack(TEST_EQSET_HEAD_ENTRY);
+    ASSERT_NE(helm, nullptr);
+
+    auto slots = MakeIgnoredSlots();
+    slots[EQUIPMENT_SLOT_CHEST] = helm->GetGUID();
+    WorldPacket usePkt = BuildEquipmentSetUsePacket(slots);
+    Tester->GetSession()->HandleEquipmentSetUse(usePkt);
+
+    ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 0u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 4u);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_CHEST), nullptr);
+}
+
+// Skipping a non-weapon slot in combat when it does not already match must report failure.
+// cppcheck-suppress syntaxError
+TEST_F(EquipmentSetHandlersTest, UseReportsFailureWhenSkippedInCombat)
+{
+    Item* helm = AddItemToBackpack(TEST_EQSET_HEAD_ENTRY);
+    ASSERT_NE(helm, nullptr);
+
+    Tester->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+
+    auto slots = MakeIgnoredSlots();
+    slots[EQUIPMENT_SLOT_HEAD] = helm->GetGUID();
+    WorldPacket usePkt = BuildEquipmentSetUsePacket(slots);
+    Tester->GetSession()->HandleEquipmentSetUse(usePkt);
+
+    ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 0u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 4u);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_HEAD), nullptr);
+}
+
+// Failing CanUnequipItem when trying to clear an equipped slot must report failure.
+// cppcheck-suppress syntaxError
+TEST_F(EquipmentSetHandlersTest, UseReportsFailureWhenCanUnequipFails)
+{
+    Item* helm = AddItemToBackpack(TEST_EQSET_HEAD_ENTRY);
+    ASSERT_NE(helm, nullptr);
+
+    auto equipSlots = MakeIgnoredSlots();
+    equipSlots[EQUIPMENT_SLOT_HEAD] = helm->GetGUID();
+    WorldPacket equipPkt = BuildEquipmentSetUsePacket(equipSlots);
+    Tester->GetSession()->HandleEquipmentSetUse(equipPkt);
+    ASSERT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_HEAD), helm);
+    EquipmentSetPacketCapture::Clear();
+
+    helm->m_lootGenerated = true;
+
+    auto unequipSlots = MakeIgnoredSlots();
+    unequipSlots[EQUIPMENT_SLOT_HEAD] = ObjectGuid::Empty;
+    WorldPacket unequipPkt = BuildEquipmentSetUsePacket(unequipSlots);
+    Tester->GetSession()->HandleEquipmentSetUse(unequipPkt);
+
+    ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 0u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 4u);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_HEAD), helm);
+}
+
+// Requesting a non-existent item GUID must report failure without unequipping the current item.
+// cppcheck-suppress syntaxError
+TEST_F(EquipmentSetHandlersTest, UseReportsFailureWhenRequestedItemMissing)
+{
+    Item* helm = AddItemToBackpack(TEST_EQSET_HEAD_ENTRY);
+    ASSERT_NE(helm, nullptr);
+
+    auto equipSlots = MakeIgnoredSlots();
+    equipSlots[EQUIPMENT_SLOT_HEAD] = helm->GetGUID();
+    WorldPacket equipPkt = BuildEquipmentSetUsePacket(equipSlots);
+    Tester->GetSession()->HandleEquipmentSetUse(equipPkt);
+    ASSERT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_HEAD), helm);
+    EquipmentSetPacketCapture::Clear();
+
+    auto missingSlots = MakeIgnoredSlots();
+    missingSlots[EQUIPMENT_SLOT_HEAD] = ObjectGuid::Create<HighGuid::Item>(999999);
+    WorldPacket missingPkt = BuildEquipmentSetUsePacket(missingSlots);
+    Tester->GetSession()->HandleEquipmentSetUse(missingPkt);
+
+    ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 0u);
+    EXPECT_NE(EquipmentSetPacketCapture::UseResults[0], 4u);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_HEAD), helm);
+}
+
+// A complete swap (and re-using a set whose item is already equipped) must report result 0.
+// cppcheck-suppress syntaxError
+TEST_F(EquipmentSetHandlersTest, UseReportsSuccessWhenSwapCompletes)
+{
+    Item* trinket = AddItemToBackpack(TEST_EQSET_TRINKET_ENTRY);
+    ASSERT_NE(trinket, nullptr);
+
+    auto slots = MakeIgnoredSlots();
+    slots[EQUIPMENT_SLOT_TRINKET1] = trinket->GetGUID();
+    WorldPacket usePkt = BuildEquipmentSetUsePacket(slots);
+    Tester->GetSession()->HandleEquipmentSetUse(usePkt);
+
+    ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
+    EXPECT_EQ(EquipmentSetPacketCapture::UseResults[0], 0u);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1), trinket);
+
+    EquipmentSetPacketCapture::Clear();
+    WorldPacket reusePkt = BuildEquipmentSetUsePacket(slots);
+    Tester->GetSession()->HandleEquipmentSetUse(reusePkt);
+
+    ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
+    EXPECT_EQ(EquipmentSetPacketCapture::UseResults[0], 0u);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1), trinket);
 }
