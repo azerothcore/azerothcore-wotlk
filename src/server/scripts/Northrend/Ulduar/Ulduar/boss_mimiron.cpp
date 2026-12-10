@@ -1103,10 +1103,7 @@ struct npc_ulduar_leviathan_mkii : public ScriptedAI
         // Sniffed: the barrage root drops the MK II's target until it wears off. Picking a victim
         // would turn the rooted MK II on the server only, and the phase 4 beam is drawn relative to it.
         if (me->HasAura(SPELL_LASER_BARRAGE_ROOT))
-        {
-            if (me->GetVictim())
-                me->AttackStop();
-        }
+            me->AttackStop();
         else if (!UpdateVictim())
             return;
 
@@ -1466,10 +1463,14 @@ struct npc_ulduar_vx001 : public ScriptedAI
                 if (Creature* dbTarget = instance->GetCreature(DATA_MIMIRON_DB_TARGET))
                     me->SetTarget(dbTarget->GetGUID());
 
-                // Phase 4 sends the beam relative to the MK II, so the client needs the facing its victim
-                // left it with: SetInFront turns it on the server only
                 if (Unit* vehicle = me->GetVehicleBase())
+                {
+                    // Phase 4 sends the beam relative to the MK II, so the client needs the facing its victim
+                    // left it with: SetInFront turns it on the server only
                     vehicle->SetFacingTo(vehicle->GetOrientation());
+                    vehicle->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_CUSTOM_SPELL_01);
+                    vehicle->HandleEmoteCommand(EMOTE_STATE_CUSTOM_SPELL_01);
+                }
 
                 FaceBarrageArc(me);
                 // untargeted: conditions send EFFECT_0 to the DB Target (channel object, barrage
@@ -1484,11 +1485,6 @@ struct npc_ulduar_vx001 : public ScriptedAI
                         context.Repeat();
                     }
                 });
-                if (Unit* vehicle = me->GetVehicleBase())
-                {
-                    vehicle->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_CUSTOM_SPELL_01);
-                    vehicle->HandleEmoteCommand(EMOTE_STATE_CUSTOM_SPELL_01);
-                }
                 _events.RescheduleEvent((_phase == 2 ? EVENT_SPELL_RAPID_BURST : EVENT_HAND_PULSE), 14s + 500ms);
                 break;
             case EVENT_FLAME_SUPPRESSION_10:

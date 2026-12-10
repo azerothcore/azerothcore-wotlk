@@ -23,8 +23,6 @@ const (
 	mimironAssaultBotEntry = uint32(34057)
 	mimironSpinningUp      = uint32(63414)
 
-	unitFlagNotSelectable = uint32(0x02000000)
-
 	splineFlagParabolic  = uint32(0x00000800)
 	splineFlagFlying     = uint32(0x00002000)
 	splineFlagCatmullrom = uint32(0x00040000)
@@ -387,7 +385,7 @@ func TestUlduar_MimironPhase4BarrageBeamFollowsDBTarget(t *testing.T) {
 	rec.setVX(vx)
 	// VX-001 arrives during the transition unselectable and ignores damage until phase 2 starts.
 	deadline := time.Now().Add(90 * time.Second)
-	for unitFlags(bot, vx)&unitFlagNotSelectable != 0 || !bot.UnitInCombat(vx) {
+	for unitFlags(bot, vx)&client.UnitFlagNotSelectable != 0 || !bot.UnitInCombat(vx) {
 		if time.Now().After(deadline) {
 			e2eharness.Preconditionf(t, "VX-001 0x%X never became selectable in combat (flags 0x%X)", vx, unitFlags(bot, vx))
 		}
