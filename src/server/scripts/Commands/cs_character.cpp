@@ -352,7 +352,10 @@ public:
                 return false;
             }
 
-            ResponseCodes res = ResponseCodes(ObjectMgr::CheckPlayerName(newName, true));
+            Player* connectedTarget = player->GetConnectedPlayer();
+            LocaleConstant locale = connectedTarget ? connectedTarget->GetSession()->GetSessionDbLocaleIndex() :
+                (handler->GetSession() ? handler->GetSession()->GetSessionDbLocaleIndex() : sWorld->GetDefaultDbcLocale());
+            ResponseCodes res = ResponseCodes(ObjectMgr::CheckPlayerName(newName, true, locale));
             if (res != CHAR_NAME_SUCCESS)
             {
                 switch (res)
@@ -800,7 +803,8 @@ public:
                 return false;
             }
 
-            if (ObjectMgr::CheckPlayerName(name, true) != CHAR_NAME_SUCCESS)
+            LocaleConstant locale = handler->GetSession() ? handler->GetSession()->GetSessionDbLocaleIndex() : sWorld->GetDefaultDbcLocale();
+            if (ObjectMgr::CheckPlayerName(name, true, locale) != CHAR_NAME_SUCCESS)
             {
                 handler->SendErrorMessage(LANG_INVALID_CHARACTER_NAME);
                 return false;

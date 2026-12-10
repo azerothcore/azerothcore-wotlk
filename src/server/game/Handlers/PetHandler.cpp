@@ -879,7 +879,7 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
         return;
     }
 
-    PetNameInvalidReason res = ObjectMgr::CheckPetName(name);
+    PetNameInvalidReason res = ObjectMgr::CheckPetName(name, GetSessionDbLocaleIndex());
     if (res != PET_NAME_SUCCESS)
     {
         SendPetNameInvalid(res, name, nullptr);

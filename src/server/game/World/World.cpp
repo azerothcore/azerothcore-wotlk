@@ -760,11 +760,11 @@ void World::SetInitialWorldSettings()
 
     LOG_INFO("server.loading", "Loading Reserved Names...");
     sObjectMgr->LoadReservedPlayerNamesDB();
-    sObjectMgr->LoadReservedPlayerNamesDBC(); // Needs to be after LoadReservedPlayerNamesDB()
+    sObjectMgr->LoadReservedPlayerNamesDBC();
 
     LOG_INFO("server.loading", "Loading Profanity Names...");
     sObjectMgr->LoadProfanityNamesFromDB();
-    sObjectMgr->LoadProfanityNamesFromDBC(); // Needs to be after LoadProfanityNamesFromDB()
+    sObjectMgr->LoadProfanityNamesFromDBC();
 
     LOG_INFO("server.loading", "Loading Chat Filter...");
     sObjectMgr->LoadChatFilter();

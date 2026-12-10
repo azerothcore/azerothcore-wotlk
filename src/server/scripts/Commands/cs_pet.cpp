@@ -18,7 +18,6 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "DatabaseEnv.h"
-#include <algorithm>
 #include "GameTime.h"
 #include "Group.h"
 #include "Language.h"
@@ -29,6 +28,7 @@
 #include "RBAC.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include <algorithm>
 
 using namespace Acore::ChatCommands;
 
@@ -232,7 +232,10 @@ public:
 
     static bool HandlePetRenameCommand(ChatHandler* handler, PlayerIdentifier owner, uint32 petNumber, std::string newName)
     {
-        if (ObjectMgr::CheckPetName(newName) != PET_NAME_SUCCESS)
+        Player* connectedOwner = owner.GetConnectedPlayer();
+        LocaleConstant locale = connectedOwner ? connectedOwner->GetSession()->GetSessionDbLocaleIndex() :
+            (handler->GetSession() ? handler->GetSession()->GetSessionDbLocaleIndex() : TOTAL_LOCALES);
+        if (ObjectMgr::CheckPetName(newName, locale) != PET_NAME_SUCCESS)
         {
             handler->SendErrorMessage(LANG_PET_RENAME_INVALID, newName);
             return false;
