@@ -230,11 +230,25 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
         if (itemEntry == 0)
             itemEntry = item->GetTemplate()->ItemId;
 
-        if (sAuctionMgr->GetAItem(item->GetGUID()) || !item->CanBeTraded() || item->IsNotEmptyBag() ||
-                item->GetTemplate()->HasFlag(ITEM_FLAG_CONJURED) || item->GetUInt32Value(ITEM_FIELD_DURATION) ||
-                item->GetCount() < count[i] || itemEntry != item->GetTemplate()->ItemId)
+        if (sAuctionMgr->GetAItem(item->GetGUID()) || itemEntry != item->GetTemplate()->ItemId)
         {
             SendAuctionCommandResult(nullptr, AUCTION_SELL_ITEM, ERR_AUCTION_DATABASE_ERROR);
+            return;
+        }
+
+        // the client checks these too: tell it why with an inventory error it can show
+        InventoryResult bagResult = EQUIP_ERR_OK;
+        if (item->IsNotEmptyBag()) // before CanBeTraded, which refuses non-empty bags too
+            bagResult = EQUIP_ERR_CAN_ONLY_DO_WITH_EMPTY_BAGS;
+        else if (!item->CanBeTraded() || item->GetTemplate()->HasFlag(ITEM_FLAG_CONJURED) ||
+                 item->GetUInt32Value(ITEM_FIELD_DURATION))
+            bagResult = EQUIP_ERR_CANNOT_TRADE_THAT;
+        else if (item->GetCount() < count[i])
+            bagResult = EQUIP_ERR_TRIED_TO_SPLIT_MORE_THAN_COUNT;
+
+        if (bagResult != EQUIP_ERR_OK)
+        {
+            SendAuctionCommandResult(nullptr, AUCTION_SELL_ITEM, ERR_AUCTION_INVENTORY, bagResult);
             return;
         }
 
@@ -502,15 +516,21 @@ void WorldSession::HandleAuctionPlaceBid(WorldPacket& recvData)
     }
 
     // cheating
-    if (price <= auction->bid || price < auction->startbid || price > MAX_MONEY_AMOUNT)
+    if (price < auction->startbid || price > MAX_MONEY_AMOUNT)
         return;
+
+    // the client checks these two too, but its auction list can be out of date
+    if (price <= auction->bid)
+    {
+        SendAuctionCommandResult(auction, AUCTION_PLACE_BID, ERR_AUCTION_HIGHER_BID);
+        return;
+    }
 
     // price too low for next bid if not buyout
     if ((price < auction->buyout || auction->buyout == 0) &&
             price < auction->bid + AuctionEntry::CalculateAuctionOutBid(auction->bid))
     {
-        // the client checks this too, but its auction list can be out of date
-        SendAuctionCommandResult(auction, AUCTION_PLACE_BID, ERR_AUCTION_HIGHER_BID);
+        SendAuctionCommandResult(auction, AUCTION_PLACE_BID, ERR_AUCTION_BID_INCREMENT);
         return;
     }
 
@@ -651,8 +671,11 @@ void WorldSession::HandleAuctionRemoveItem(WorldPacket& recvData)
         if (auction->bidder)                        // If we have a bidder, we have to send him the money he paid
         {
             uint32 auctionCut = auction->GetAuctionCut();
-            if (!player->HasEnoughMoney(auctionCut))          //player doesn't have enough money, maybe message needed
+            if (!player->HasEnoughMoney(auctionCut))
+            {
+                SendAuctionCommandResult(auction, AUCTION_CANCEL, ERR_AUCTION_NOT_ENOUGHT_MONEY);
                 return;
+            }
             //some auctionBidderNotification would be needed, but don't know that parts..
             sAuctionMgr->SendAuctionCancelledToBidderMail(auction, trans);
             player->ModifyMoney(-int32(auctionCut));
