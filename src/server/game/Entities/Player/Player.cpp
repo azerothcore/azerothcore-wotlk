@@ -1372,6 +1372,7 @@ bool Player::IsClass(Classes unitClass, ClassContext context) const
 void Player::ToggleAFK()
 {
     ToggleFlag(PLAYER_FLAGS, PLAYER_FLAGS_AFK);
+    sSocialMgr->SendFriendStatus(this, FRIEND_FLAGS_CHANGED, GetGUID(), true);
 
     // afk player not allowed in battleground
     if (!GetSession()->HasPermission(rbac::RBAC_PERM_CAN_AFK_ON_BATTLEGROUND) && isAFK() && InBattleground() && !InArena())
@@ -1381,6 +1382,7 @@ void Player::ToggleAFK()
 void Player::ToggleDND()
 {
     ToggleFlag(PLAYER_FLAGS, PLAYER_FLAGS_DND);
+    sSocialMgr->SendFriendStatus(this, FRIEND_FLAGS_CHANGED, GetGUID(), true);
 }
 
 uint8 Player::GetChatTag() const

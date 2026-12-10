@@ -45,6 +45,13 @@ public:
     }
 
     void SetSocialForTest(PlayerSocial* social) { m_social = social; }
+
+    void SetZoneAndAreaForTest(uint32 zoneId, uint32 areaId)
+    {
+        _zoneId = zoneId;
+        _areaId = areaId;
+        _updatePositionData = false;
+    }
 };
 
 #endif //AZEROTHCORE_TEST_PLAYER_H
