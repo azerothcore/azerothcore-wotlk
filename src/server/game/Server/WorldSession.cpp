@@ -413,6 +413,15 @@ bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
     }
 }
 
+bool WorldSession::IsFarTeleportTimedOut(time_t now, uint32 timeout) const
+{
+    // a delayed teleport keeps the player in world until the end of its update
+    if (!timeout || !_player || !_player->IsBeingTeleportedFar() || _player->HasDelayedTeleport())
+        return false;
+
+    return now - _player->GetSemaphoreTeleportFar() >= time_t(timeout);
+}
+
 WorldSession::RejectedPacketLogLimiter::Result WorldSession::RejectedPacketLogLimiter::Record(TimePoint now)
 {
     Result res;
@@ -756,6 +765,16 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
         if (m_Socket && m_Socket->IsOpen() && _warden)
         {
             _warden->Update(diff);
+        }
+
+        // The old map stays linked to the player until the worldport ack. A client still loading
+        // handles the new map's packets once its load is done, as it would after its own ack.
+        uint32 const farTeleportTimeout = sWorld->getIntConfig(CONFIG_FAR_TELEPORT_TIMEOUT);
+        if (m_Socket && IsFarTeleportTimedOut(currentTime, farTeleportTimeout))
+        {
+            LOG_INFO("network", "{} did not acknowledge a far teleport within {} seconds, finishing it",
+                GetPlayerInfo(), farTeleportTimeout);
+            HandleMoveWorldportAck();
         }
 
         if (ShouldLogOut(currentTime) && !m_playerLoading)

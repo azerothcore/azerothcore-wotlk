@@ -574,6 +574,7 @@ public:
     [[nodiscard]] bool IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBytes,
                                            std::size_t incomingBytes) const;
     [[nodiscard]] bool ShouldRequeueDuringFarTeleport(uint16 opcode) const;
+    [[nodiscard]] bool IsFarTeleportTimedOut(time_t now, uint32 timeout) const;
     bool Update(uint32 diff, PacketFilter& updater);
 
     /// Handle the authentication waiting queue (to be completed)

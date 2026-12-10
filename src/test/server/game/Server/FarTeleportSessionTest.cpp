@@ -95,3 +95,30 @@ TEST_F(FarTeleportSessionTest, NoPlayerNeverRequeues)
 
     EXPECT_FALSE(session.ShouldRequeueDuringFarTeleport(CMSG_NAME_QUERY));
 }
+
+TEST_F(FarTeleportSessionTest, FarTeleportTimesOutAtTheLimit)
+{
+    WorldSession* session = CreateFarTeleportingPlayer()->GetSession();
+
+    EXPECT_FALSE(session->IsFarTeleportTimedOut(TELEPORT_START, 60));
+    EXPECT_FALSE(session->IsFarTeleportTimedOut(TELEPORT_START + 59, 60));
+    EXPECT_TRUE(session->IsFarTeleportTimedOut(TELEPORT_START + 60, 60));
+    EXPECT_TRUE(session->IsFarTeleportTimedOut(TELEPORT_START + 3600, 60));
+
+    // 0 disables the limit
+    EXPECT_FALSE(session->IsFarTeleportTimedOut(TELEPORT_START + 3600, 0));
+}
+
+TEST_F(FarTeleportSessionTest, NoTimeoutWithoutPendingTransfer)
+{
+    TestPlayer* player = CreateFarTeleportingPlayer();
+    WorldSession* session = player->GetSession();
+
+    // acknowledged
+    player->SetSemaphoreTeleportFar(0);
+    EXPECT_FALSE(session->IsFarTeleportTimedOut(TELEPORT_START + 3600, 60));
+
+    WorldSession noPlayer(2, "noplayer", 0, nullptr, SEC_PLAYER, EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0,
+        false, false, 0);
+    EXPECT_FALSE(noPlayer.IsFarTeleportTimedOut(TELEPORT_START + 3600, 60));
+}
