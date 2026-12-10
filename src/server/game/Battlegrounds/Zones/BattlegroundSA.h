@@ -579,6 +579,9 @@ private:
      * \param Source : Player who capture gy
      */
     void CaptureGraveyard(BG_SA_Graveyards i, Player* Source);
+    /// Moves the ghosts queued at a graveyard whose owner CaptureGraveyard already changed, then respawns its
+    /// flag, spirit guide and NPCs and announces the capture
+    void ApplyGraveyardCapture(BG_SA_Graveyards i, Player* Source);
     /// Switch on/off timer worldstate
     void ToggleTimer();
 
