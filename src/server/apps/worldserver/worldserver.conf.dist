@@ -4701,6 +4701,36 @@ AllowTwoSide.Interaction.Calendar = 0
 AllowTwoSide.Interaction.Chat = 0
 
 #
+#    AllowTwoSide.Interaction.RacialLanguages
+#        Description: Keep the language a player chose when AllowTwoSide.Interaction.Chat, .Group or
+#                     .Channel turns chat into the universal language. Only Common and Orcish become
+#                     universal, so both factions still understand them. Every other language
+#                     (Taurahe, Darnassian, Gutterspeak, Draconic, ...) stays readable only by
+#                     players who know it.
+#                     Applies to say, yell, party, raid, raid warning and channel chat (and to
+#                     battleground chat with AllowTwoSide.Interaction.Chat). Guild, officer and
+#                     whisper chat are always universal and emotes have no language, whatever
+#                     this option is set to.
+#        Default:     1 - (Enabled, only Common and Orcish become universal)
+#                     0 - (Disabled, every language becomes universal)
+
+AllowTwoSide.Interaction.RacialLanguages = 1
+
+#
+#    AllowTwoSide.Interaction.RacialLanguages.Warning
+#        Description: Tell the player, with a system message naming the language, when a message
+#                     they sent in a language other than Common or Orcish was turned into the
+#                     universal language because AllowTwoSide.Interaction.RacialLanguages is
+#                     disabled. Only sent for the chat types that option applies to. Languages
+#                     without a language skill (Zombie, Gnomish and Goblin binary) are replaced
+#                     without a warning. Has no effect while
+#                     AllowTwoSide.Interaction.RacialLanguages is enabled.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+AllowTwoSide.Interaction.RacialLanguages.Warning = 0
+
+#
 #    AllowTwoSide.Interaction.Channel
 #        Description: Allow channel chat between factions.
 #        Default:     0 - (Disabled)

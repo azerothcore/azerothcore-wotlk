@@ -783,7 +783,10 @@ void Channel::Say(ObjectGuid guid, std::string const& what, uint32 lang)
     if (what.empty())
         return;
 
-    if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHANNEL))
+    // same rule as WorldSession::HandleMessagechatOpcode: only Common / Orcish always become universal
+    if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHANNEL) &&
+        (lang == LANG_COMMON || lang == LANG_ORCISH ||
+         !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_RACIAL_LANGUAGES)))
         lang = LANG_UNIVERSAL;
 
     if (!IsOn(guid))
