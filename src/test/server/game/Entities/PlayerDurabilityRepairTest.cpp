@@ -27,7 +27,9 @@
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
+// After game headers: IntegrationTestFixture.h pulls in using namespace testing (clashes with Field).
 #include "IntegrationTestFixture.h"
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -143,11 +145,17 @@ std::vector<std::vector<uint32>> DrainQueuedStatements()
     return batches;
 }
 
+std::size_t CountStatement(std::vector<uint32> const& batch, uint32 index)
+{
+    return std::count(batch.begin(), batch.end(), index);
+}
+
 void EnsureDurabilityDBC()
 {
     static bool initialized = false;
     if (initialized)
         return;
+
     initialized = true;
 
     // HandleMemberWithdrawMoney calls the guild hooks
@@ -155,7 +163,8 @@ void EnsureDurabilityDBC()
 
     auto* cost = new DurabilityCostsEntry{};
     cost->Itemlvl = TEST_REPAIR_ITEM_LEVEL;
-    cost->multiplier[ItemSubClassToDurabilityMultiplierId(ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_PLATE)] = TEST_REPAIR_PLATE_COST;
+    uint8 const plateColumn = ItemSubClassToDurabilityMultiplierId(ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_PLATE);
+    cost->multiplier[plateColumn] = TEST_REPAIR_PLATE_COST;
     sDurabilityCostsStore.SetEntry(TEST_REPAIR_ITEM_LEVEL, cost);
 
     uint32 const qualityId = (ITEM_QUALITY_RARE + 1) * 2;
@@ -246,7 +255,8 @@ protected:
         auto* guild = new RepairTestGuild(bankMoney);
         guild->AddRankForTest(GR_GUILDMASTER, "Guild Master", GR_RIGHT_ALL, GUILD_WITHDRAW_MONEY_UNLIMITED);
         guild->AddRankForTest(GR_OFFICER, "Repair", GR_RIGHT_EMPTY | GR_RIGHT_WITHDRAW_REPAIR, repairPerDay);
-        guild->AddMemberForTest(Tester->GetGUID(), repairPerDay == GUILD_WITHDRAW_MONEY_UNLIMITED ? GR_GUILDMASTER : GR_OFFICER);
+        uint8 const rank = repairPerDay == GUILD_WITHDRAW_MONEY_UNLIMITED ? GR_GUILDMASTER : GR_OFFICER;
+        guild->AddMemberForTest(Tester->GetGUID(), rank);
         sGuildMgr->AddGuild(guild);
         Tester->SetUInt32Value(PLAYER_GUILDID, TEST_REPAIR_GUILD_ID);
         GuildObj = guild;
@@ -271,19 +281,25 @@ TEST_F(PlayerDurabilityRepairTest, RepairCostRoundsHalfAwayFromZero)
     EXPECT_EQ(chest->GetUInt32Value(ITEM_FIELD_DURABILITY), TEST_REPAIR_MAX_DURABILITY);
 }
 
-// The discounted price is rounded to the nearest copper: 419 x 0.95 = 398.05 -> 398, 838 x 0.8 = 670.4 -> 670.
+// The discounted price is rounded to the nearest copper:
+// 419 x 0.95 = 398.05 -> 398, 1256 x 0.8 = 1004.8 -> 1005, 1675 x 0.85 = 1423.75 -> 1424.
 TEST_F(PlayerDurabilityRepairTest, DiscountedRepairCostRoundsToNearest)
 {
     Item* friendlyChest = AddDamagedChest(1);
-    Item* exaltedChest = AddDamagedChest(2);
+    Item* exaltedChest = AddDamagedChest(3);
+    Item* reveredChest = AddDamagedChest(4);
     ASSERT_NE(friendlyChest, nullptr);
     ASSERT_NE(exaltedChest, nullptr);
+    ASSERT_NE(reveredChest, nullptr);
 
     Tester->DurabilityRepair(friendlyChest->GetPos(), true, 1.0f - 0.05f, false);
     EXPECT_EQ(Tester->GetMoney(), 100000u - 398u);
 
     Tester->DurabilityRepair(exaltedChest->GetPos(), true, 1.0f - 0.05f * 4, false);
-    EXPECT_EQ(Tester->GetMoney(), 100000u - 398u - 670u);
+    EXPECT_EQ(Tester->GetMoney(), 100000u - 398u - 1005u);
+
+    Tester->DurabilityRepair(reveredChest->GetPos(), true, 1.0f - 0.05f * 3, false);
+    EXPECT_EQ(Tester->GetMoney(), 100000u - 398u - 1005u - 1424u);
 }
 
 // Rate.RepairCost scales the price the client shows: 838 x 2.
@@ -336,4 +352,53 @@ TEST_F(PlayerDurabilityRepairTest, GuildRepairAllReportsWithdrawLimitOnce)
     ASSERT_EQ(RepairGuildResultCapture::Sent.size(), 1u);
     EXPECT_EQ(RepairGuildResultCapture::Sent[0].Command, int32(GUILD_COMMAND_REPAIR));
     EXPECT_EQ(RepairGuildResultCapture::Sent[0].Error, int32(ERR_GUILD_WITHDRAW_LIMIT));
+}
+
+// The guild bank debit and the repaired items are written in the same transaction.
+TEST_F(PlayerDurabilityRepairTest, GuildRepairAllSavesBankDebitWithRepairedItems)
+{
+    RepairTestGuild* guild = CreateGuild(100000, GUILD_WITHDRAW_MONEY_UNLIMITED);
+    ASSERT_NE(AddDamagedChest(4), nullptr);
+    ASSERT_NE(AddDamagedChest(8), nullptr);
+    DrainQueuedStatements();
+
+    EXPECT_EQ(Tester->DurabilityRepairAll(true, 1.0f, true), 1675u + 3350u);
+    EXPECT_EQ(guild->GetTotalBankMoney(), 100000u - 1675u - 3350u);
+
+    std::vector<std::vector<uint32>> batches = DrainQueuedStatements();
+    std::size_t bankBatches = 0;
+    for (std::vector<uint32> const& batch : batches)
+    {
+        if (!CountStatement(batch, CHAR_UPD_GUILD_BANK_MONEY))
+            continue;
+
+        ++bankBatches;
+        EXPECT_EQ(CountStatement(batch, CHAR_UPD_ITEM_INSTANCE), 2u);
+    }
+
+    EXPECT_EQ(bankBatches, 1u);
+}
+
+TEST_F(PlayerDurabilityRepairTest, GuildRepairOneItemSavesBankDebitWithRepairedItem)
+{
+    RepairTestGuild* guild = CreateGuild(100000, GUILD_WITHDRAW_MONEY_UNLIMITED);
+    Item* chest = AddDamagedChest(4);
+    ASSERT_NE(chest, nullptr);
+    DrainQueuedStatements();
+
+    EXPECT_EQ(Tester->DurabilityRepair(chest->GetPos(), true, 1.0f, true), 1675u);
+    EXPECT_EQ(guild->GetTotalBankMoney(), 100000u - 1675u);
+
+    std::vector<std::vector<uint32>> batches = DrainQueuedStatements();
+    std::size_t bankBatches = 0;
+    for (std::vector<uint32> const& batch : batches)
+    {
+        if (!CountStatement(batch, CHAR_UPD_GUILD_BANK_MONEY))
+            continue;
+
+        ++bankBatches;
+        EXPECT_EQ(CountStatement(batch, CHAR_UPD_ITEM_INSTANCE), 1u);
+    }
+
+    EXPECT_EQ(bankBatches, 1u);
 }

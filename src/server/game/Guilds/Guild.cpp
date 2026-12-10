@@ -1749,7 +1749,8 @@ void Guild::HandleMemberDepositMoney(WorldSession* session, uint32 amount)
             session->GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), session->GetRemoteAddress(), GetId(), GetName(), amount, GetMemberCount(), GetTotalBankMoney(), GetLeaderGUID().GetCounter(), player->GetLevel(), 3);
 }
 
-bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair, bool sendResult)
+bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair,
+    bool sendResult, CharacterDatabaseTransaction trans)
 {
     //clamp amount to MAX_MONEY_AMOUNT, Players can't hold more than that anyway
     amount = std::min(amount, uint32(MAX_MONEY_AMOUNT));
@@ -1773,6 +1774,7 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
     {
         if (sendResult)
             SendCommandResult(session, command, ERR_GUILD_NOT_ENOUGH_MONEY);
+
         return false;
     }
 
@@ -1780,13 +1782,17 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
     {
         if (sendResult)
             SendCommandResult(session, command, ERR_GUILD_WITHDRAW_LIMIT);
+
         return false;
     }
 
     // Call script after validation and before money transfer.
     sScriptMgr->OnGuildMemberWitdrawMoney(this, player, amount, repair);
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    // a caller's transaction is committed by the caller, e.g. a repair with the repaired items
+    bool const ownTransaction = !trans;
+    if (ownTransaction)
+        trans = CharacterDatabase.BeginTransaction();
 
     if (!_ModifyBankMoney(trans, amount, false))
         return false;
@@ -1807,7 +1813,9 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
 
     // Log guild bank event
     _LogBankEvent(trans, repair ? GUILD_BANK_LOG_REPAIR_MONEY : GUILD_BANK_LOG_WITHDRAW_MONEY, uint8(0), player->GetGUID(), amount);
-    CharacterDatabase.CommitTransaction(trans);
+
+    if (ownTransaction)
+        CharacterDatabase.CommitTransaction(trans);
 
     if (session->HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
     {
