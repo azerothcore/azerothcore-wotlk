@@ -65,6 +65,7 @@ public:
 // quest_template columns the Quest constructor reads
 constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
 constexpr uint32 SHARED_QUEST_ID = 99048;
+constexpr uint32 DAILY_QUEST_ID = 99049;
 
 class TestQuest : public Quest
 {
@@ -136,8 +137,9 @@ protected:
         IntegrationTestFixture::SetUp();
         QuestStatusResultsCapture::EnsureRegistered();
 
-        // The Quest constructor reads world config: build it once the world mock is in place
+        // The Quest constructor reads world config: build them once the world mock is in place
         SharedQuest = std::make_unique<TestQuest>(SHARED_QUEST_ID, QUEST_FLAGS_SHARABLE, 0);
+        DailyQuest = std::make_unique<TestQuest>(DAILY_QUEST_ID, QUEST_FLAGS_DAILY, QUEST_SPECIAL_FLAGS_REPEATABLE);
         sObjectMgr->AddQuestTemplateForTest(SharedQuest.get());
 
         QuestStatusResultsCapture::Sent.clear();
@@ -150,12 +152,78 @@ protected:
         QuestStatusResultsCapture::Sent.clear();
         sObjectMgr->RemoveQuestTemplateForTest(SHARED_QUEST_ID);
         SharedQuest.reset();
+        DailyQuest.reset();
 
         IntegrationTestFixture::TearDown();
     }
 
     std::unique_ptr<TestQuest> SharedQuest; // non-repeatable, sharable
+    std::unique_ptr<TestQuest> DailyQuest;
 };
+}
+
+// The client shows reason 7 as "You have completed that quest."
+TEST_F(QuestStatusResultsTest, RewardedQuestSendsAlreadyDone)
+{
+    TestPlayer* player = CreateTestPlayer(9481, "QuestRewarded");
+    player->SetRewardedQuest(SHARED_QUEST_ID);
+    ASSERT_EQ(player->GetQuestStatus(SHARED_QUEST_ID), QUEST_STATUS_REWARDED);
+
+    EXPECT_FALSE(player->SatisfyQuestStatus(SharedQuest.get(), true));
+
+    EXPECT_EQ(InvalidReasonsSentTo(player), std::vector<uint32>{ INVALIDREASON_QUEST_ALREADY_DONE });
+}
+
+TEST_F(QuestStatusResultsTest, QuestInLogSendsAlreadyOn)
+{
+    TestPlayer* player = CreateTestPlayer(9482, "QuestInLog");
+    PutQuestInLog(player, SHARED_QUEST_ID);
+
+    EXPECT_FALSE(player->SatisfyQuestStatus(SharedQuest.get(), true));
+
+    EXPECT_EQ(InvalidReasonsSentTo(player), std::vector<uint32>{ INVALIDREASON_QUEST_ALREADY_ON });
+}
+
+TEST_F(QuestStatusResultsTest, RewardedQuestWithoutMsgSendsNothing)
+{
+    TestPlayer* player = CreateTestPlayer(9483, "QuestSilent");
+    player->SetRewardedQuest(SHARED_QUEST_ID);
+
+    EXPECT_FALSE(player->SatisfyQuestStatus(SharedQuest.get(), false));
+
+    EXPECT_TRUE(QuestStatusResultsCapture::Sent.empty());
+}
+
+// The client shows reason 29 as "You have completed that daily quest today."
+TEST_F(QuestStatusResultsTest, DailyDoneTodaySendsCompletedToday)
+{
+    TestPlayer* player = CreateTestPlayer(9484, "DailyDone");
+    player->SetUInt32Value(PLAYER_FIELD_DAILY_QUESTS_1, DAILY_QUEST_ID);
+
+    EXPECT_FALSE(player->SatisfyQuestDay(DailyQuest.get(), true));
+
+    EXPECT_EQ(InvalidReasonsSentTo(player), std::vector<uint32>{ INVALIDREASON_DAILY_QUEST_COMPLETED_TODAY });
+}
+
+TEST_F(QuestStatusResultsTest, DailyDoneTodayWithoutMsgSendsNothing)
+{
+    TestPlayer* player = CreateTestPlayer(9485, "DailySilent");
+    player->SetUInt32Value(PLAYER_FIELD_DAILY_QUESTS_1, DAILY_QUEST_ID);
+
+    EXPECT_FALSE(player->SatisfyQuestDay(DailyQuest.get(), false));
+
+    EXPECT_TRUE(QuestStatusResultsCapture::Sent.empty());
+}
+
+TEST_F(QuestStatusResultsTest, DailyLimitReachedStillSendsQuestsRemaining)
+{
+    TestPlayer* player = CreateTestPlayer(9486, "DailyFull");
+    for (uint32 i = 0; i < PLAYER_MAX_DAILY_QUESTS; ++i)
+        player->SetUInt32Value(PLAYER_FIELD_DAILY_QUESTS_1 + i, DAILY_QUEST_ID + 1 + i);
+
+    EXPECT_FALSE(player->SatisfyQuestDay(DailyQuest.get(), true));
+
+    EXPECT_EQ(InvalidReasonsSentTo(player), std::vector<uint32>{ INVALIDREASON_DAILY_QUESTS_REMAINING });
 }
 
 // The client shows push result 7 as "<name> has completed that quest" and 6 as "<name> is already on that quest"
