@@ -1468,7 +1468,7 @@ struct npc_ulduar_vx001 : public ScriptedAI
                     // Phase 4 sends the beam relative to the MK II, so the client needs the facing its victim
                     // left it with: SetInFront turns it on the server only
                     vehicle->SetFacingTo(vehicle->GetOrientation());
-                    vehicle->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_CUSTOM_SPELL_01);
+                    vehicle->SetEmoteState(EMOTE_STATE_CUSTOM_SPELL_01);
                     vehicle->HandleEmoteCommand(EMOTE_STATE_CUSTOM_SPELL_01);
                 }
 
