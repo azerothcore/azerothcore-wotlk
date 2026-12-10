@@ -45,11 +45,11 @@ static constexpr uint8 GetCheckPacketBaseSize(uint8 type)
 {
     switch (type)
     {
-    case DRIVER_CHECK:
+    case DRIVER_CHECK: return (4 + Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES + 1);
     case MPQ_CHECK: return 1;
     case LUA_EVAL_CHECK: return 1 + sizeof(_luaEvalPrefix) - 1 + sizeof(_luaEvalMidfix) - 1 + 4 + sizeof(_luaEvalPostfix) - 1;
-    case PAGE_CHECK_A: return (4 + 1);
-    case PAGE_CHECK_B: return (4 + 1);
+    case PAGE_CHECK_A:
+    case PAGE_CHECK_B: return (4 + Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES + 4 + 1);
     case MODULE_CHECK: return (4 + Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES);
     case MEM_CHECK: return (1 + 4 + 1);
     default: return 0;
@@ -75,16 +75,10 @@ static uint16 GetCheckPacketSize(WardenCheck const* check)
         size = size + GetCheckPacketBaseSize(check->Type);  // 1 byte check type
     }
 
-    if (!check->Str.empty())
-    {
-        size += (static_cast<uint16>(check->Str.length()) + 1); // 1 byte string length
-    }
+    // These also send their string: 1 byte length and the text
+    if (check->Type == MPQ_CHECK || check->Type == LUA_EVAL_CHECK || check->Type == DRIVER_CHECK)
+        size += (static_cast<uint16>(check->Str.length()) + 1);
 
-    BigNumber tempNumber = check->Data;
-    if (!tempNumber.GetNumBytes())
-    {
-        size += tempNumber.GetNumBytes();
-    }
     return size;
 }
 
