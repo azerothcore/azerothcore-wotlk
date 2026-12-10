@@ -1948,7 +1948,8 @@ public:
     void EnterVehicleUnattackable(Unit* base, int8 seatId = -1);
     // Seats a passenger before it enters a map, so its create block already carries the seat.
     void EnterVehicleBeforeCreate(Vehicle* vehicle, int8 seatId);
-    void ExitVehicle(Position const* exitPosition = nullptr);
+    // voluntary: the passenger asked to leave (CMSG_REQUEST_VEHICLE_EXIT, CMSG_DISMISS_CONTROLLED_VEHICLE)
+    void ExitVehicle(Position const* exitPosition = nullptr, bool voluntary = false);
     void ChangeSeat(int8 seatId, bool next = true);
 
     // Should only be called by AuraEffect::HandleAuraControlVehicle(AuraApplication const* auraApp, uint8 mode, bool apply) const;
@@ -2271,6 +2272,7 @@ private:
     uint32 _oldFactionId;           ///< faction before charm
     bool _isWalkingBeforeCharm;     ///< Are we walking before we were charmed?
     bool _isCombatDisallowed;
+    bool _vehicleExitVoluntary{false}; // set by ExitVehicle while the CONTROL_VEHICLE aura removal runs _ExitVehicle
 
     uint32 _lastExtraAttackSpell;
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;

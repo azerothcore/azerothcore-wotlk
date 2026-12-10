@@ -130,6 +130,10 @@ namespace Movement
         /* Exits transport. Disabled by default
          */
         void SetTransportExit();
+        /* Marks a vehicle exit as asked for by the passenger: the client plays the seat's voluntary exit
+         * animations instead of the forced ones. Disabled by default
+         */
+        void SetVehicleExitVoluntary(bool enable);
         /* Inverses unit model orientation. Disabled by default
          */
         void SetOrientationInversed();
@@ -163,6 +167,7 @@ namespace Movement
     inline void MoveSplineInit::SetOrientationInversed() { args.flags.orientationInversed = true;}
     inline void MoveSplineInit::SetTransportEnter() { args.flags.EnableTransportEnter(); }
     inline void MoveSplineInit::SetTransportExit() { args.flags.EnableTransportExit(); }
+    inline void MoveSplineInit::SetVehicleExitVoluntary(bool enable) { args.VehicleExitVoluntary = enable; }
     inline void MoveSplineInit::SetOrientationFixed(bool enable) { args.flags.orientationFixed = enable; }
 
     inline void MoveSplineInit::MovebyPath(PointsArray const& controls, int32 path_offset)
