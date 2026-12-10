@@ -219,7 +219,8 @@ bool normalizePlayerName(std::string& name)
         return false;
 
     wstrToLower(tmp);
-    if (!tmp.empty())
+    // Keep leading sharp s (ß) unchanged; the client does not uppercase it to U+1E9E
+    if (!tmp.empty() && tmp[0] != 0x00DF)
         tmp[0] = wcharToUpper(tmp[0]);
 
     if (!WStrToUtf8(tmp, name))

@@ -190,3 +190,32 @@ TEST_F(NameValidationTest, InvalidDbcPatternsAreSkippedSafely)
         ObjectMgr::CheckPlayerName("Devin", true, static_cast<LocaleConstant>(TOTAL_LOCALES + 1)),
         CHAR_NAME_SUCCESS);
 }
+
+TEST_F(NameValidationTest, CharsetAcceptsDiaeresisYAndCjkCompatibility)
+{
+    EXPECT_TRUE(isExtendedLatinCharacter(0x00FF));
+    EXPECT_TRUE(isEastAsianCharacter(0xF900));
+    EXPECT_TRUE(isEastAsianCharacter(0xFAFF));
+
+    // "Zoÿa" (U+00FF = 0xC3 0xBF)
+    std::string zoya = "zo\xC3\xBF""a";
+    ASSERT_TRUE(normalizePlayerName(zoya));
+    EXPECT_EQ(zoya, "Zo\xC3\xBF""a");
+    EXPECT_EQ(ObjectMgr::CheckPlayerName(zoya, true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+
+    // U+F900 U+F901 (0xEF 0xA4 0x80, 0xEF 0xA4 0x81)
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("\xEF\xA4\x80\xEF\xA4\x81", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+}
+
+TEST_F(NameValidationTest, NormalizePlayerNameKeepsLeadingSharpS)
+{
+    // "ßeta" (U+00DF = 0xC3 0x9F) must remain lowercase sharp s, not become U+1E9E
+    std::string name = "\xC3\x9F""ETA";
+    ASSERT_TRUE(normalizePlayerName(name));
+    EXPECT_EQ(name, "\xC3\x9F""eta");
+    EXPECT_EQ(ObjectMgr::CheckPlayerName(name, true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+
+    // Pre-existing names stored with U+1E9E (ẞ) are rejected at login so they trigger AT_LOGIN_RENAME
+    EXPECT_FALSE(isExtendedLatinCharacter(0x1E9E));
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("\xE1\xBA\x9E""eta", false, LOCALE_enUS), CHAR_NAME_MIXED_LANGUAGES);
+}
