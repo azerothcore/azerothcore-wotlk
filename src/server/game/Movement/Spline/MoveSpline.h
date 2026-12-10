@@ -68,6 +68,8 @@ namespace Movement
         int32           effect_start_time;
         int32           point_Idx;
         int32           point_Idx_offset;
+        // A vehicle exit the passenger asked for: the client plays the seat's voluntary exit animations
+        bool            VehicleExitVoluntary;
 
         void init_spline(MoveSplineInitArgs const& args);
 
