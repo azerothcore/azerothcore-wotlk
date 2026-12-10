@@ -712,6 +712,7 @@ enum RBACPermissions
     RBAC_PERM_COMMAND_BG_TEMPLATE_LIST                       = 947,
     RBAC_PERM_COMMAND_BG_TEMPLATE_SHOW                       = 948,
     RBAC_PERM_COMMAND_BG_TEMPLATE_SET                        = 949,
+    RBAC_PERM_COMMAND_GOBJECT_SET_SCALE                      = 950,
     // custom permissions 1000+
     RBAC_PERM_MAX
 };

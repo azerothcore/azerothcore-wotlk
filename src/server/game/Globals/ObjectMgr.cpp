@@ -1363,8 +1363,8 @@ void ObjectMgr::LoadGameObjectAddons()
 {
     uint32 oldMSTime = getMSTime();
 
-    //                                               0     1                 2                 3                 4                 5                 6
-    QueryResult result = WorldDatabase.Query("SELECT guid, parent_rotation0, parent_rotation1, parent_rotation2, parent_rotation3, invisibilityType, invisibilityValue FROM gameobject_addon");
+    //                                               0     1                 2                 3                 4                 5                 6                  7
+    QueryResult result = WorldDatabase.Query("SELECT guid, parent_rotation0, parent_rotation1, parent_rotation2, parent_rotation3, invisibilityType, invisibilityValue, scale FROM gameobject_addon");
 
     if (!result)
     {
@@ -1391,6 +1391,7 @@ void ObjectMgr::LoadGameObjectAddons()
         gameObjectAddon.ParentRotation = QuaternionData(fields[1].Get<float>(), fields[2].Get<float>(), fields[3].Get<float>(), fields[4].Get<float>());
         gameObjectAddon.invisibilityType = InvisibilityType(fields[5].Get<uint8>());
         gameObjectAddon.InvisibilityValue = fields[6].Get<uint32>();
+        gameObjectAddon.Scale = fields[7].Get<float>();
 
         if (gameObjectAddon.invisibilityType >= TOTAL_INVISIBILITY_TYPES)
         {
@@ -1411,6 +1412,12 @@ void ObjectMgr::LoadGameObjectAddons()
             gameObjectAddon.ParentRotation = QuaternionData();
         }
 
+        if (gameObjectAddon.Scale < 0.0f)
+        {
+            LOG_ERROR("sql.sql", "GameObject (GUID: {}) has negative scale in `gameobject_addon`, set to 0 (template size)", guid);
+            gameObjectAddon.Scale = 0.0f;
+        }
+
         ++count;
     } while (result->NextRow());
 
@@ -1425,6 +1432,33 @@ GameObjectAddon const* ObjectMgr::GetGameObjectAddon(ObjectGuid::LowType lowguid
         return &(itr->second);
 
     return nullptr;
+}
+
+void ObjectMgr::SetGameObjectAddonScale(ObjectGuid::LowType lowguid, float scale)
+{
+    auto [itr, inserted] = _gameObjectAddonStore.try_emplace(lowguid);
+    GameObjectAddon& addon = itr->second;
+    if (inserted)
+    {
+        addon.invisibilityType = INVISIBILITY_GENERAL;
+        addon.InvisibilityValue = 0;
+
+        // StaticTransport::Create prefers the addon's parent rotation over the spawn rotation once a row exists
+        GameObjectData const* data = GetGameObjectData(lowguid);
+        if (data && IsGameObjectStaticTransport(data->id))
+            addon.ParentRotation = QuaternionData(data->rotation.x, data->rotation.y, data->rotation.z, data->rotation.w);
+    }
+
+    addon.Scale = scale;
+
+    WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_GAMEOBJECT_ADDON_SCALE);
+    stmt->SetData(0, lowguid);
+    stmt->SetData(1, addon.ParentRotation.x);
+    stmt->SetData(2, addon.ParentRotation.y);
+    stmt->SetData(3, addon.ParentRotation.z);
+    stmt->SetData(4, addon.ParentRotation.w);
+    stmt->SetData(5, scale);
+    WorldDatabase.Execute(stmt);
 }
 
 CreatureAddon const* ObjectMgr::GetCreatureAddon(ObjectGuid::LowType lowguid)
