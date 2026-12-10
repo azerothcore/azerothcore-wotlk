@@ -895,10 +895,14 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
 
         if (!redirecting)
         {
-            if (Group *group = _player->GetGroupInvite())
-                sWorld->getBoolConfig(CONFIG_LEAVE_GROUP_ON_LOGOUT)
-                    ? _player->UninviteFromGroup()  // Can disband group.
-                    : group->RemoveInvite(_player); // Just removes invite.
+            if (Group* group = _player->GetGroupInvite())
+            {
+                if ((!group->IsCreated() && group->GetLeaderGUID() == _player->GetGUID()) ||
+                    sWorld->getBoolConfig(CONFIG_LEAVE_GROUP_ON_LOGOUT))
+                    _player->UninviteFromGroup();  // Can disband group.
+                else
+                    group->RemoveInvite(_player); // Just removes invite.
+            }
 
             // remove player from the group if he is:
             // a) in group; b) not in raid group; c) logging out normally (not being kicked or disconnected) d) LeaveGroupOnLogout is enabled
