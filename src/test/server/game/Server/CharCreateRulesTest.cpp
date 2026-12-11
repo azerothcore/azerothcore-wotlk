@@ -38,6 +38,17 @@ struct CapturedCharPacket
     std::vector<uint8> Body;
 };
 
+struct TestFactionChangeInfo : public CharacterFactionChangeInfo
+{
+    TestFactionChangeInfo(ObjectGuid guid, std::string name, uint8 race, bool factionChange)
+    {
+        Guid = guid;
+        Name = std::move(name);
+        Race = race;
+        FactionChange = factionChange;
+    }
+};
+
 class CharCreatePacketCapture : public ServerScript
 {
 public:
@@ -49,7 +60,7 @@ public:
             return;
 
         uint16 opcode = packet.GetOpcode();
-        if (opcode == SMSG_CHAR_CREATE)
+        if (opcode == SMSG_CHAR_CREATE || opcode == SMSG_CHAR_FACTION_CHANGE)
         {
             std::vector<uint8> body;
             if (!packet.empty())
@@ -136,6 +147,10 @@ protected:
 
         // The unit test world has no DBC data: add the races and classes these tests use
         SetRace(RACE_HUMAN, 7, EXPANSION_CLASSIC);
+        SetRace(RACE_DWARF, 7, EXPANSION_CLASSIC);
+        SetRace(RACE_ORC, 1, EXPANSION_CLASSIC);
+        SetRace(RACE_DRAENEI, 7, EXPANSION_THE_BURNING_CRUSADE);
+        SetClass(CLASS_WARRIOR);
         SetClass(CLASS_PRIEST);
 
         CharCreatePacketCapture::Session = nullptr;
@@ -275,6 +290,70 @@ TEST_F(CharCreateRulesTest, CreateAcceptedAgainOnceTheFirstHasAnswered)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, RaceChangeRefusesRaceOfLaterExpansion)
+{
+    WorldSession* session = MakeCharSelectSession(303, EXPANSION_CLASSIC);
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9701);
+    AddCacheEntry(guid, 303, "Racechanger", RACE_HUMAN);
+
+    auto info = std::make_shared<TestFactionChangeInfo>(guid, "Racechanger", RACE_DRAENEI, false);
+    session->HandleCharFactionOrRaceChangeCallback(info, MakeEmptySentinelResult());
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_RESTRICTED_RACECLASS));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, RaceChangeAllowsRaceOfAccountExpansion)
+{
+    WorldSession* session = MakeCharSelectSession(304, EXPANSION_THE_BURNING_CRUSADE);
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9702);
+    AddCacheEntry(guid, 304, "Racechangerb", RACE_HUMAN);
+
+    auto info = std::make_shared<TestFactionChangeInfo>(guid, "Racechangerb", RACE_DRAENEI, false);
+    session->HandleCharFactionOrRaceChangeCallback(info, MakeEmptySentinelResult());
+
+    // Passes the expansion rule; the unit test world has no race/class data, so it stops there
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, FactionChangeRefusesTeamClosedToNewCharacters)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHARACTER_CREATING_DISABLED))
+        .WillByDefault(Return(1u << TEAM_HORDE));
+
+    WorldSession* session = MakeCharSelectSession(305);
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9703);
+    AddCacheEntry(guid, 305, "Sidechanger", RACE_HUMAN);
+
+    auto info = std::make_shared<TestFactionChangeInfo>(guid, "Sidechanger", RACE_ORC, true);
+    session->HandleCharFactionOrRaceChangeCallback(info, MakeEmptySentinelResult());
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_DISABLED));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, RaceChangeInsideClosedTeamAllowed)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHARACTER_CREATING_DISABLED))
+        .WillByDefault(Return(1u << TEAM_ALLIANCE));
+
+    WorldSession* session = MakeCharSelectSession(306);
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9704);
+    AddCacheEntry(guid, 306, "Sidekeeper", RACE_HUMAN);
+
+    // A race change keeps the team, so closing the team to new characters doesn't apply
+    auto info = std::make_shared<TestFactionChangeInfo>(guid, "Sidekeeper", RACE_DWARF, false);
+    session->HandleCharFactionOrRaceChangeCallback(info, MakeEmptySentinelResult());
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(CharCreateRulesTest, CharacterNameReservedOnce)
 {
     ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9705);
@@ -315,4 +394,27 @@ TEST_F(CharCreateRulesTest, CreateRefusesNameHeldByAnotherCreation)
     EXPECT_EQ(LastResponse(SMSG_CHAR_CREATE), uint8(CHAR_CREATE_NAME_IN_USE));
 
     sCharacterCache->ReleaseCharacterName("Takenhero");
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, FactionChangeRefusedWhileCreateIsPending)
+{
+    WorldSession* session = MakeCharSelectSession(309);
+
+    WorldPacket create = MakeCreatePacket("Firsthero");
+    session->HandleCharCreateOpcode(create);
+    EXPECT_TRUE(CharCreatePacketCapture::Sent.empty());
+
+    // The creation counts the account's teams; a faction change must not slip in before it is saved
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9706);
+    WorldPacket change(CMSG_CHAR_FACTION_CHANGE, 32);
+    change << guid << std::string("Sidechanger") << uint8(0) << uint8(0) << uint8(0)
+           << uint8(0) << uint8(0) << uint8(0) << uint8(RACE_ORC);
+    session->HandleCharFactionOrRaceChange(change);
+
+    EXPECT_EQ(change.rpos(), change.size());
+    EXPECT_FALSE(session->IsKicked());
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
+    EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 1u);
 }

@@ -2047,7 +2047,8 @@ StrictPetNames = 0
 
 #
 #    CharacterCreating.Disabled
-#        Description: Disable character creation for players based on faction.
+#        Description: Disable character creation for players based on faction. A faction change
+#                     into a disabled faction is refused too.
 #        Default:     0 - (Enabled, All factions are allowed)
 #                     1 - (Disabled, Alliance)
 #                     2 - (Disabled, Horde)
@@ -4679,7 +4680,9 @@ ChatFilter.Emote   = 0
 # FACTION INTERACTION
 #
 #    AllowTwoSide.Accounts
-#        Description: Allow creating characters of both factions on the same account.
+#        Description: Allow creating characters of both factions on the same account. Only
+#                     checked on PvP realms (GameType 1, 8 or 16), where 0 also refuses a faction
+#                     change that would leave the account with characters of both factions.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled)
 

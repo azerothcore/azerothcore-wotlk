@@ -65,15 +65,16 @@
 
 namespace
 {
-    // Shared by the steps of one character creation; the last one to go releases the name it reserved
-    class CharacterCreateLock
+    // Shared by the steps of one character creation or race/faction change; the last one to go releases the name
+    // it reserved
+    class CharacterChangeLock
     {
     public:
-        CharacterCreateLock() = default;
-        CharacterCreateLock(CharacterCreateLock const&) = delete;
-        CharacterCreateLock& operator=(CharacterCreateLock const&) = delete;
+        CharacterChangeLock() = default;
+        CharacterChangeLock(CharacterChangeLock const&) = delete;
+        CharacterChangeLock& operator=(CharacterChangeLock const&) = delete;
 
-        ~CharacterCreateLock()
+        ~CharacterChangeLock()
         {
             if (!_reservedName.empty())
                 sCharacterCache->ReleaseCharacterName(_reservedName);
@@ -91,6 +92,12 @@ namespace
     private:
         std::string _reservedName;
     };
+
+    bool AllowsBothTeams(WorldSession* session)
+    {
+        return !sWorld->IsPvPRealm() || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_ACCOUNTS) ||
+               session->HasPermission(rbac::RBAC_PERM_TWO_SIDE_CHARACTER_CREATION);
+    }
 }
 
 LoginQueryHolder::LoginQueryHolder(uint32 accountId, ObjectGuid guid)
@@ -297,8 +304,8 @@ void WorldSession::HandleCharEnumOpcode(WorldPacket& /*recvData*/)
 
 void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 {
-    // One creation at a time: each one counts the characters already saved
-    if (PlayerLoading() || GetPlayer() || !_charCreateLock.expired())
+    // One creation or race/faction change at a time: each one reads the characters already saved
+    if (PlayerLoading() || GetPlayer() || !_charChangeLock.expired())
     {
         recvData.rfinish();
         SendCharCreate(CHAR_CREATE_ERROR);
@@ -419,8 +426,8 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     }
 
     // Every step below holds createLock, so the creation runs until the last one is gone
-    std::shared_ptr<CharacterCreateLock> createLock = std::make_shared<CharacterCreateLock>();
-    _charCreateLock = createLock;
+    std::shared_ptr<CharacterChangeLock> createLock = std::make_shared<CharacterChangeLock>();
+    _charChangeLock = createLock;
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHECK_NAME);
     stmt->SetData(0, createInfo->Name);
@@ -469,7 +476,8 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         stmt->SetData(0, GetAccountId());
         queryCallback.SetNextQuery(CharacterDatabase.AsyncQuery(stmt));
     })
-    .WithChainingPreparedCallback([this, createInfo, createLock](QueryCallback& queryCallback, PreparedQueryResult result)
+    .WithChainingPreparedCallback([this, createInfo, createLock](
+        QueryCallback& queryCallback, PreparedQueryResult result)
     {
         if (PlayerLoading() || GetPlayer())
         {
@@ -489,7 +497,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
             }
         }
 
-        bool allowTwoSideAccounts = !sWorld->IsPvPRealm() || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_ACCOUNTS) || HasPermission(rbac::RBAC_PERM_TWO_SIDE_CHARACTER_CREATION);
+        bool allowTwoSideAccounts = AllowsBothTeams(this);
         uint32 skipCinematics = sWorld->getIntConfig(CONFIG_SKIP_CINEMATICS);
 
         std::function<void(PreparedQueryResult)> finalizeCharacterCreation = [this, createInfo, createLock](PreparedQueryResult result)
@@ -509,7 +517,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
             uint32 heroicReqLevel = sWorld->getIntConfig(CONFIG_CHARACTER_CREATING_MIN_LEVEL_FOR_HEROIC_CHARACTER);
             bool const deathKnightFlagAlreadySet = HasAccountFlag(ACCOUNT_FLAG_DEATH_KNIGHT_OK); // Account flag is superior to level requirement.
             bool hasHeroicReqLevel = (heroicReqLevel == 0) || deathKnightFlagAlreadySet;
-            bool allowTwoSideAccounts = !sWorld->IsPvPRealm() || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_ACCOUNTS) || HasPermission(rbac::RBAC_PERM_TWO_SIDE_CHARACTER_CREATION);
+            bool allowTwoSideAccounts = AllowsBothTeams(this);
             uint32 skipCinematics = sWorld->getIntConfig(CONFIG_SKIP_CINEMATICS);
             bool checkDeathKnightReqs = !HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_DEATH_KNIGHT) && createInfo->Class == CLASS_DEATH_KNIGHT;
 
@@ -609,7 +617,8 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
                 }
             }
 
-            // Check name uniqueness in the same step as saving to database, and keep the name until the character is cached
+            // Check name uniqueness in the same step as saving to database, and keep the name until the character
+            // is cached
             if (!createLock->ReserveName(createInfo->Name))
             {
                 SendCharCreate(CHAR_CREATE_NAME_IN_USE);
@@ -2075,7 +2084,7 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
 
 void WorldSession::HandleCharFactionOrRaceChange(WorldPacket& recvData)
 {
-    if (PlayerLoading() || GetPlayer())
+    if (PlayerLoading() || GetPlayer() || !_charChangeLock.expired())
     {
         recvData.rfinish();
         SendCharFactionChange(CHAR_CREATE_ERROR, nullptr);
@@ -2113,11 +2122,61 @@ void WorldSession::HandleCharFactionOrRaceChange(WorldPacket& recvData)
 
     factionChangeInfo->FactionChange = (recvData.GetOpcode() == CMSG_CHAR_FACTION_CHANGE);
 
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_RACE_OR_FACTION_CHANGE_INFOS);
-    stmt->SetData(0, factionChangeInfo->Guid.GetCounter());
+    // Held until the change is queued for writing: a creation started after it reads the account's characters only
+    // once the character database's queue (in order with the default single worker) has written the change
+    std::shared_ptr<CharacterChangeLock> changeLock = std::make_shared<CharacterChangeLock>();
+    _charChangeLock = changeLock;
+
+    ObjectGuid::LowType lowGuid = factionChangeInfo->Guid.GetCounter();
+    auto queryChangeInfo = [lowGuid]()
+    {
+        CharacterDatabasePreparedStatement* stmt =
+            CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_RACE_OR_FACTION_CHANGE_INFOS);
+        stmt->SetData(0, lowGuid);
+        return CharacterDatabase.AsyncQuery(stmt);
+    };
+
+    auto changeCallback = [this, factionChangeInfo, changeLock](PreparedQueryResult result)
+    {
+        HandleCharFactionOrRaceChangeCallback(factionChangeInfo, std::move(result));
+    };
+
+    if (!factionChangeInfo->FactionChange || AllowsBothTeams(this))
+    {
+        _queryProcessor.AddCallback(queryChangeInfo().WithPreparedCallback(std::move(changeCallback)));
+        return;
+    }
+
+    // As at creation, the account must not end up with characters in both teams
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_CREATE_INFO);
+    stmt->SetData(0, GetAccountId());
+    stmt->SetData(1, sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM));
 
     _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt)
-        .WithPreparedCallback(std::bind(&WorldSession::HandleCharFactionOrRaceChangeCallback, this, factionChangeInfo, std::placeholders::_1)));
+        .WithChainingPreparedCallback([this, factionChangeInfo, queryChangeInfo, changeLock](
+            QueryCallback& queryCallback, PreparedQueryResult result)
+        {
+            TeamId newTeam = Player::TeamIdForRace(factionChangeInfo->Race);
+            uint32 charactersOutsideNewTeam = 0;
+            if (result)
+            {
+                do
+                {
+                    if (Player::TeamIdForRace(result->Fetch()[1].Get<uint8>()) != newTeam)
+                        ++charactersOutsideNewTeam;
+                } while (result->NextRow());
+            }
+
+            // The changed character is still one of them
+            if (charactersOutsideNewTeam > 1)
+            {
+                SendCharFactionChange(CHAR_CREATE_PVP_TEAMS_VIOLATION, factionChangeInfo.get());
+                return;
+            }
+
+            queryCallback.SetNextQuery(queryChangeInfo());
+        })
+        .WithPreparedCallback(std::move(changeCallback)));
 }
 
 void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<CharacterFactionChangeInfo> factionChangeInfo, PreparedQueryResult result)
@@ -2147,6 +2206,26 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     uint8 oldRace = playerData->Race;
     uint8 playerClass = playerData->Class;
     uint8 level = playerData->Level;
+
+    // The creation rules apply to the new race
+    if (ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(factionChangeInfo->Race))
+    {
+        if (raceEntry->expansion > Expansion())
+        {
+            SendCharFactionChange(CHAR_CREATE_RESTRICTED_RACECLASS, factionChangeInfo.get());
+            return;
+        }
+
+        // Only a faction change adds a character to a team
+        uint32 disabledTeamMask = sWorld->getIntConfig(CONFIG_CHARACTER_CREATING_DISABLED);
+        TeamId newTeamId = Player::TeamIdForRace(factionChangeInfo->Race);
+        if (factionChangeInfo->FactionChange && (disabledTeamMask & (1 << newTeamId)) &&
+            !HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_TEAMMASK))
+        {
+            SendCharFactionChange(CHAR_CREATE_DISABLED, factionChangeInfo.get());
+            return;
+        }
+    }
 
     if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass))
     {
