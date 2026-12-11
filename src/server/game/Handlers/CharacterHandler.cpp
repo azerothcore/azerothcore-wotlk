@@ -63,6 +63,36 @@
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 
+namespace
+{
+    // Shared by the steps of one character creation; the last one to go releases the name it reserved
+    class CharacterCreateLock
+    {
+    public:
+        CharacterCreateLock() = default;
+        CharacterCreateLock(CharacterCreateLock const&) = delete;
+        CharacterCreateLock& operator=(CharacterCreateLock const&) = delete;
+
+        ~CharacterCreateLock()
+        {
+            if (!_reservedName.empty())
+                sCharacterCache->ReleaseCharacterName(_reservedName);
+        }
+
+        bool ReserveName(std::string const& name)
+        {
+            if (!sCharacterCache->ReserveCharacterName(name))
+                return false;
+
+            _reservedName = name;
+            return true;
+        }
+
+    private:
+        std::string _reservedName;
+    };
+}
+
 LoginQueryHolder::LoginQueryHolder(uint32 accountId, ObjectGuid guid)
     : _accountId(accountId), _guid(guid) { }
 
@@ -267,7 +297,8 @@ void WorldSession::HandleCharEnumOpcode(WorldPacket& /*recvData*/)
 
 void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 {
-    if (PlayerLoading() || GetPlayer())
+    // One creation at a time: each one counts the characters already saved
+    if (PlayerLoading() || GetPlayer() || !_charCreateLock.expired())
     {
         recvData.rfinish();
         SendCharCreate(CHAR_CREATE_ERROR);
@@ -387,11 +418,15 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         return;
     }
 
+    // Every step below holds createLock, so the creation runs until the last one is gone
+    std::shared_ptr<CharacterCreateLock> createLock = std::make_shared<CharacterCreateLock>();
+    _charCreateLock = createLock;
+
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHECK_NAME);
     stmt->SetData(0, createInfo->Name);
 
     _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt)
-    .WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
+    .WithChainingPreparedCallback([this, createLock](QueryCallback& queryCallback, PreparedQueryResult result)
     {
         if (PlayerLoading() || GetPlayer())
         {
@@ -409,7 +444,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         stmt->SetData(0, GetAccountId());
         queryCallback.SetNextQuery(LoginDatabase.AsyncQuery(stmt));
     })
-    .WithChainingPreparedCallback([this](QueryCallback& queryCallback, PreparedQueryResult result)
+    .WithChainingPreparedCallback([this, createLock](QueryCallback& queryCallback, PreparedQueryResult result)
     {
         if (PlayerLoading() || GetPlayer())
         {
@@ -434,7 +469,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         stmt->SetData(0, GetAccountId());
         queryCallback.SetNextQuery(CharacterDatabase.AsyncQuery(stmt));
     })
-    .WithChainingPreparedCallback([this, createInfo](QueryCallback& queryCallback, PreparedQueryResult result)
+    .WithChainingPreparedCallback([this, createInfo, createLock](QueryCallback& queryCallback, PreparedQueryResult result)
     {
         if (PlayerLoading() || GetPlayer())
         {
@@ -457,7 +492,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         bool allowTwoSideAccounts = !sWorld->IsPvPRealm() || sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_ACCOUNTS) || HasPermission(rbac::RBAC_PERM_TWO_SIDE_CHARACTER_CREATION);
         uint32 skipCinematics = sWorld->getIntConfig(CONFIG_SKIP_CINEMATICS);
 
-        std::function<void(PreparedQueryResult)> finalizeCharacterCreation = [this, createInfo](PreparedQueryResult result)
+        std::function<void(PreparedQueryResult)> finalizeCharacterCreation = [this, createInfo, createLock](PreparedQueryResult result)
         {
             if (PlayerLoading() || GetPlayer())
             {
@@ -574,8 +609,8 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
                 }
             }
 
-            // Check name uniqueness in the same step as saving to database
-            if (sCharacterCache->GetCharacterGuidByName(createInfo->Name))
+            // Check name uniqueness in the same step as saving to database, and keep the name until the character is cached
+            if (!createLock->ReserveName(createInfo->Name))
             {
                 SendCharCreate(CHAR_CREATE_NAME_IN_USE);
                 return;
@@ -620,7 +655,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
             LoginDatabase.CommitTransaction(trans);
 
-            AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(characterTransaction)).AfterComplete([this, newChar = std::move(newChar)](bool success)
+            AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(characterTransaction)).AfterComplete([this, newChar = std::move(newChar), createLock](bool success)
             {
                 if (success)
                 {

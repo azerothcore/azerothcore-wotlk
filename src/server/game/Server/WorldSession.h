@@ -1286,6 +1286,9 @@ private:
     AsyncCallbackProcessor<TransactionCallback> _transactionCallbacks;
     AsyncCallbackProcessor<SQLQueryHolderCallback> _queryHolderProcessor;
 
+    // Held by the steps of a running character creation: it expires when the last one is gone
+    std::weak_ptr<void> _charCreateLock;
+
     friend class World;
 protected:
     class DosProtection

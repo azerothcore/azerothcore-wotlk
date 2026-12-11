@@ -1,0 +1,318 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+ * FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "CharacterCache.h"
+#include "DBCStores.h"
+#include "DatabaseEnv.h"
+#include "Opcodes.h"
+#include "QueryResult.h"
+#include "ScriptDefines/AccountScript.h"
+#include "ScriptDefines/ServerScript.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+struct CapturedCharPacket
+{
+    uint16 Opcode;
+    std::vector<uint8> Body;
+};
+
+class CharCreatePacketCapture : public ServerScript
+{
+public:
+    CharCreatePacketCapture() : ServerScript("CharCreatePacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (session != Session)
+            return;
+
+        uint16 opcode = packet.GetOpcode();
+        if (opcode == SMSG_CHAR_CREATE)
+        {
+            std::vector<uint8> body;
+            if (!packet.empty())
+                body.assign(packet.contents(), packet.contents() + packet.size());
+
+            Sent.push_back({ opcode, std::move(body) });
+        }
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new CharCreatePacketCapture();
+    }
+
+    inline static CharCreatePacketCapture* Instance = nullptr;
+    inline static WorldSession* Session = nullptr;
+    inline static std::vector<CapturedCharPacket> Sent;
+};
+
+// Registered without hooks: it only sets up the account hook list the last creation step reads
+class CharCreateAccountScript : public AccountScript
+{
+public:
+    CharCreateAccountScript() : AccountScript("CharCreateAccountScript") { }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new CharCreateAccountScript();
+    }
+
+    inline static CharCreateAccountScript* Instance = nullptr;
+};
+
+template <class T>
+size_t DrainQueuedOperations(DatabaseWorkerPool<T>& db)
+{
+    size_t count = 0;
+    while (SQLOperation* op = db.PopQueuedOperationForTest())
+    {
+        ++count;
+        delete op;
+    }
+
+    return count;
+}
+
+// Answers the oldest queued query of db with result, as a worker would; returns its statement index.
+template <class T>
+uint32 AnswerQueuedQuery(DatabaseWorkerPool<T>& db, PreparedQueryResult result)
+{
+    std::unique_ptr<SQLOperation> op(db.PopQueuedOperationForTest());
+    auto* task = dynamic_cast<PreparedStatementTask*>(op.get());
+    if (!task)
+        return 0xFFFFFFFF;
+
+    task->SetResultForTest(std::move(result));
+    return task->GetStatementForTest()->GetIndex();
+}
+
+WorldPacket MakeCreatePacket(std::string const& name)
+{
+    WorldPacket packet(CMSG_CHAR_CREATE, 32);
+    packet << name;
+    packet << uint8(RACE_HUMAN) << uint8(CLASS_PRIEST) << uint8(GENDER_MALE);
+    packet << uint8(0) << uint8(0) << uint8(0) << uint8(0) << uint8(0) << uint8(0);
+    return packet;
+}
+
+class CharCreateRulesTest : public IntegrationTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        CharCreatePacketCapture::EnsureRegistered();
+        CharCreateAccountScript::EnsureRegistered();
+
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
+        LoginDatabase.InitPreparedStatementSizesForTest(MAX_LOGINDATABASE_STATEMENTS, 32);
+        DrainQueuedOperations(CharacterDatabase);
+        DrainQueuedOperations(LoginDatabase);
+
+        // The unit test world has no DBC data: add the races and classes these tests use
+        SetRace(RACE_HUMAN, 7, EXPANSION_CLASSIC);
+        SetClass(CLASS_PRIEST);
+
+        CharCreatePacketCapture::Session = nullptr;
+        CharCreatePacketCapture::Sent.clear();
+    }
+
+    void TearDown() override
+    {
+        for (uint32 race : _addedRaces)
+            sChrRacesStore.SetEntry(race, nullptr);
+
+        _addedRaces.clear();
+
+        for (uint32 playerClass : _addedClasses)
+            sChrClassesStore.SetEntry(playerClass, nullptr);
+
+        _addedClasses.clear();
+
+        CharCreatePacketCapture::Session = nullptr;
+        CharCreatePacketCapture::Sent.clear();
+
+        DrainQueuedOperations(CharacterDatabase);
+        DrainQueuedOperations(LoginDatabase);
+
+        for (auto const& [guid, name] : _cachedEntries)
+            sCharacterCache->DeleteCharacterCacheEntry(guid, name);
+
+        _cachedEntries.clear();
+
+        IntegrationTestFixture::TearDown();
+    }
+
+    // Character-select session (no player); leaked like the fixture's sessions.
+    WorldSession* MakeCharSelectSession(uint32 accountId, uint8 expansion = EXPANSION_WRATH_OF_THE_LICH_KING)
+    {
+        WorldSession* session = new WorldSession(accountId, "CharCreateAcct", 0, nullptr, SEC_PLAYER,
+            expansion, 0, LOCALE_enUS, 0, false, false, 0);
+        session->InitRBACDataForTest();
+        CharCreatePacketCapture::Session = session;
+        return session;
+    }
+
+    void AddCacheEntry(ObjectGuid guid, uint32 accountId, std::string const& name, uint8 race)
+    {
+        sCharacterCache->AddCharacterCacheEntry(guid, accountId, name, GENDER_MALE, race, CLASS_WARRIOR, 80);
+        _cachedEntries.emplace_back(guid, name);
+    }
+
+    static PreparedQueryResult MakeEmptySentinelResult()
+    {
+        // Non-null PreparedQueryResult with 0 rows; Fetch() asserts if reached.
+        return std::make_shared<PreparedResultSet>(nullptr, nullptr, 0, 0);
+    }
+
+    static uint8 LastResponse(uint16 opcode)
+    {
+        if (CharCreatePacketCapture::Sent.empty() || CharCreatePacketCapture::Sent.back().Opcode != opcode ||
+            CharCreatePacketCapture::Sent.back().Body.empty())
+            return 0xFF;
+
+        return CharCreatePacketCapture::Sent.back().Body[0];
+    }
+
+private:
+    void SetRace(uint8 race, uint32 teamId, uint32 expansion)
+    {
+        if (sChrRacesStore.LookupEntry(race))
+            return;
+
+        // The store owns its rows: SetEntry(race, nullptr) in TearDown frees it
+        auto* entry = new ChrRacesEntry{};
+        entry->RaceID = race;
+        entry->TeamID = teamId;
+        entry->expansion = expansion;
+        sChrRacesStore.SetEntry(race, entry);
+        _addedRaces.push_back(race);
+    }
+
+    void SetClass(uint8 playerClass)
+    {
+        if (sChrClassesStore.LookupEntry(playerClass))
+            return;
+
+        auto* entry = new ChrClassesEntry{};
+        entry->ClassID = playerClass;
+        sChrClassesStore.SetEntry(playerClass, entry);
+        _addedClasses.push_back(playerClass);
+    }
+
+    std::vector<std::pair<ObjectGuid, std::string>> _cachedEntries;
+    std::vector<uint32> _addedRaces;
+    std::vector<uint32> _addedClasses;
+};
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, SecondCreateRefusedWhileFirstIsPending)
+{
+    WorldSession* session = MakeCharSelectSession(301);
+
+    WorldPacket first = MakeCreatePacket("Firsthero");
+    session->HandleCharCreateOpcode(first);
+
+    // The first creation waits for its name check
+    EXPECT_TRUE(CharCreatePacketCapture::Sent.empty());
+
+    WorldPacket second = MakeCreatePacket("Secondhero");
+    session->HandleCharCreateOpcode(second);
+
+    EXPECT_EQ(second.rpos(), second.size());
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_CREATE), uint8(CHAR_CREATE_ERROR));
+
+    // Only the first creation reached the database
+    EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, CreateAcceptedAgainOnceTheFirstHasAnswered)
+{
+    WorldSession* session = MakeCharSelectSession(302);
+
+    WorldPacket first = MakeCreatePacket("Firsthero");
+    session->HandleCharCreateOpcode(first);
+
+    // The name is taken: the first creation ends with its answer
+    EXPECT_EQ(AnswerQueuedQuery(CharacterDatabase, MakeEmptySentinelResult()), uint32(CHAR_SEL_CHECK_NAME));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_CREATE), uint8(CHAR_CREATE_NAME_IN_USE));
+
+    WorldPacket second = MakeCreatePacket("Secondhero");
+    session->HandleCharCreateOpcode(second);
+
+    EXPECT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, CharacterNameReservedOnce)
+{
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9705);
+    AddCacheEntry(guid, 307, "Cachedhero", RACE_HUMAN);
+
+    EXPECT_FALSE(sCharacterCache->ReserveCharacterName("Cachedhero"));
+
+    ASSERT_TRUE(sCharacterCache->ReserveCharacterName("Pendinghero"));
+    EXPECT_FALSE(sCharacterCache->ReserveCharacterName("Pendinghero"));
+
+    sCharacterCache->ReleaseCharacterName("Pendinghero");
+    EXPECT_TRUE(sCharacterCache->ReserveCharacterName("Pendinghero"));
+    sCharacterCache->ReleaseCharacterName("Pendinghero");
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, CreateRefusesNameHeldByAnotherCreation)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHARACTERS_PER_ACCOUNT)).WillByDefault(Return(50u));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHARACTERS_PER_REALM)).WillByDefault(Return(10u));
+
+    // Another session's creation holds the name until its character is saved
+    ASSERT_TRUE(sCharacterCache->ReserveCharacterName("Takenhero"));
+
+    WorldSession* session = MakeCharSelectSession(308);
+    WorldPacket packet = MakeCreatePacket("Takenhero");
+    session->HandleCharCreateOpcode(packet);
+
+    // Neither in the database nor at the limits yet
+    EXPECT_EQ(AnswerQueuedQuery(CharacterDatabase, nullptr), uint32(CHAR_SEL_CHECK_NAME));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+    EXPECT_EQ(AnswerQueuedQuery(LoginDatabase, nullptr), uint32(LOGIN_SEL_SUM_REALM_CHARACTERS));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+    EXPECT_EQ(AnswerQueuedQuery(CharacterDatabase, nullptr), uint32(CHAR_SEL_SUM_CHARS));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_CREATE), uint8(CHAR_CREATE_NAME_IN_USE));
+
+    sCharacterCache->ReleaseCharacterName("Takenhero");
+}
