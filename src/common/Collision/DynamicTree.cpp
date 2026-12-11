@@ -214,14 +214,12 @@ bool DynamicMapTree::GetObjectHitPos(const uint32 phasemask, G3D::Vector3 const&
 {
     bool result = false;
     float maxDist = (endPos - startPos).magnitude();
-    if (!std::isfinite(maxDist))
+    if (maxDist == std::numeric_limits<float>::max() || !std::isfinite(maxDist))
     {
         resultHit = endPos;
         return false;
     }
 
-    // valid map coords should *never ever* produce float overflow, but this would produce NaNs too
-    ASSERT(maxDist < std::numeric_limits<float>::max());
     // prevent NaN values which can cause BIH intersection to enter infinite loop
     if (maxDist < 1e-10f)
     {

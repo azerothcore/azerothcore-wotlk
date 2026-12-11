@@ -157,14 +157,12 @@ namespace VMAP
     {
         bool result = false;
         float maxDist = (pPos2 - pPos1).magnitude();
-        if (!std::isfinite(maxDist))
+        if (maxDist == std::numeric_limits<float>::max() || !std::isfinite(maxDist))
         {
             pResultHitPos = pPos2;
             return false;
         }
 
-        // valid map coords should *never ever* produce float overflow, but this would produce NaNs too
-        ASSERT(maxDist < std::numeric_limits<float>::max());
         // prevent NaN values which can cause BIH intersection to enter infinite loop
         if (maxDist < 1e-10f)
         {
@@ -206,9 +204,6 @@ namespace VMAP
 
     float StaticMapTree::getHeight(Vector3 const& pPos, float maxSearchDist) const
     {
-        if (!pPos.isFinite())
-            return G3D::finf();
-
         float height = G3D::finf();
         Vector3 dir = Vector3(0, 0, -1);
         G3D::Ray ray(pPos, dir);   // direction with length of 1
