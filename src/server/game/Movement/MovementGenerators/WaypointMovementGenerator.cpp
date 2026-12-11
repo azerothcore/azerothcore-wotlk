@@ -145,7 +145,10 @@ void WaypointMovementGenerator<Creature>::ProcessWaypointArrival(Creature* creat
 
     bool pathEnded = (i_currentNode == i_path->Nodes.size() - 1) && !_repeating && !_done;
     if (pathEnded)
+    {
         _done = true;
+        creature->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
+    }
 
     UpdateHomePosition(creature, waypoint);
 
@@ -238,7 +241,11 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
 
         bool hasDelayInSegment = false;
         uint32 segmentNodes = 0;
-        for (uint32 i = 0; i < i_path->Nodes.size(); ++i)
+
+        // A non-repeating path ends at its last node; only a repeating one wraps around to the first
+        uint32 const nodeCount = _repeating ? i_path->Nodes.size() : i_path->Nodes.size() - i_currentNode;
+
+        for (uint32 i = 0; i < nodeCount; ++i)
         {
             uint32 idx = (i_currentNode + i) % i_path->Nodes.size();
             WaypointNode const& node = i_path->Nodes.at(idx);
@@ -444,6 +451,7 @@ bool WaypointMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 di
                 uint32 const endPathId = i_path->Id;
                 _done = true;
                 _smoothSplineLaunched = false;
+                creature->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
                 creature->UpdateCurrentWaypointInfo(0, 0);
                 if (CreatureAI* AI = creature->AI())
                     AI->PathEndReached(endPathId);
