@@ -803,13 +803,15 @@ void SpellHistory::GetCooldownDurations(SpellInfo const* spellInfo, uint32 itemI
         }
     }
 
-    // if no cooldown found above then base at DBC data
-    if (tmpCooldown < 0 && tmpCategoryCooldown < 0)
-    {
+    // like the client, take each value the item leaves unset from the spell
+    if (tmpCooldown < 0)
         tmpCooldown = spellInfo->RecoveryTime;
+
+    if (!tmpCategoryId)
         tmpCategoryId = spellInfo->GetCategory();
+
+    if (tmpCategoryCooldown < 0)
         tmpCategoryCooldown = spellInfo->CategoryRecoveryTime;
-    }
 
     if (cooldown)
         *cooldown = tmpCooldown;
