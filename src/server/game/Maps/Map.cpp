@@ -1191,6 +1191,16 @@ Transport* Map::GetTransportForPos(uint32 phase, float x, float y, float z, Worl
 
 float Map::GetHeight(float x, float y, float z, bool checkVMap /*= true*/, float maxSearchDist /*= DEFAULT_HEIGHT_SEARCH*/) const
 {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+    {
+        // Logged once: an object stuck at a NaN position would otherwise flood the log every update
+        static std::atomic<bool> logged = false;
+        if (!logged.exchange(true))
+            LOG_ERROR("maps", "Map::GetHeight: non-finite coordinates X: {} Y: {} Z: {} on map {}", x, y, z, GetId());
+
+        return VMAP_INVALID_HEIGHT_VALUE;
+    }
+
     // find raw .map surface under Z coordinates
     float mapHeight = VMAP_INVALID_HEIGHT_VALUE;
     float gridHeight = GetGridHeight(x, y);
