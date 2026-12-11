@@ -201,3 +201,21 @@ TEST_F(ItemQueryCooldownTest, ItemValuesAsStoredWhenItemSetsACooldown)
     EXPECT_EQ(q.CategoryId, 0u);
     EXPECT_EQ(q.CategoryCooldown, 180000);
 }
+
+// Only the on-use spell keeps the item's category; the client takes no cooldown from other item spells
+TEST_F(ItemQueryCooldownTest, EquipSpellSendsSpellCategoryWhenBothCooldownsUnset)
+{
+    SetSpell(1500, 11, 2000);
+    SetItem(-1, 1141, -1);
+    _item.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_EQUIP;
+
+    QueryCooldowns q = Query();
+    ASSERT_TRUE(q.Found);
+    EXPECT_EQ(q.Cooldown, 1500);
+    EXPECT_EQ(q.CategoryId, 11u);
+    EXPECT_EQ(q.CategoryCooldown, 2000);
+
+    uint32 categoryId = 0;
+    SpellHistory::GetCooldownDurations(_spell, TEST_ITEM_ID, nullptr, &categoryId, nullptr);
+    EXPECT_EQ(categoryId, q.CategoryId);
+}

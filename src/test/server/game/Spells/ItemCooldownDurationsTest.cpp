@@ -74,6 +74,11 @@ protected:
         _item.Spells[0].SpellCategoryCooldown = categoryCooldown;
     }
 
+    void SetTrigger(ItemSpelltriggerType trigger)
+    {
+        _item.Spells[0].SpellTrigger = trigger;
+    }
+
     Durations Get(uint32 itemId = TEST_ITEM_ID) const
     {
         Durations d;
@@ -175,6 +180,32 @@ TEST_F(ItemCooldownDurationsTest, SpellCastWithoutItemUsesSpellValues)
 
     Durations d = Get(0);
     EXPECT_EQ(d.Cooldown, 1000);
+    EXPECT_EQ(d.CategoryId, 11u);
+    EXPECT_EQ(d.CategoryCooldown, 2000);
+}
+
+// Serenity: chance-on-hit proc, item (0, 0, -1), spell category 0 with an 8 s category cooldown. The client takes
+// item values from the spell only for the on-use spell, so the proc keeps the item's values: no cooldown
+TEST_F(ItemCooldownDurationsTest, ProcSpellKeepsItemValues)
+{
+    SetSpell(0, 0, 8000);
+    SetItem(0, 0, -1);
+    SetTrigger(ITEM_SPELLTRIGGER_CHANCE_ON_HIT);
+
+    Durations d = Get();
+    EXPECT_EQ(d.Cooldown, 0);
+    EXPECT_EQ(d.CategoryId, 0u);
+    EXPECT_EQ(d.CategoryCooldown, -1);
+}
+
+TEST_F(ItemCooldownDurationsTest, ProcSpellUsesSpellValuesWhenBothCooldownsUnset)
+{
+    SetSpell(1500, 11, 2000);
+    SetItem(-1, 1141, -1);
+    SetTrigger(ITEM_SPELLTRIGGER_ON_EQUIP);
+
+    Durations d = Get();
+    EXPECT_EQ(d.Cooldown, 1500);
     EXPECT_EQ(d.CategoryId, 11u);
     EXPECT_EQ(d.CategoryCooldown, 2000);
 }
