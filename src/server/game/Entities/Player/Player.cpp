@@ -13230,7 +13230,8 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
     if (!target->IsCreature())
         return;
 
-    if (allowMove && target->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE))
+    // A seat riding on another vehicle was rooted when it boarded, while no client controlled it yet
+    if (allowMove && (target->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || target->GetVehicle()))
     {
         target->ClearUnitState(UNIT_STATE_ROOT);
         target->SetControlled(true, UNIT_STATE_ROOT);
