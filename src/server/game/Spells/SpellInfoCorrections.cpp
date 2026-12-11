@@ -437,6 +437,21 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].SpellClassMask = flag96(0x00000040, 0x00000000, 0x00000000);
     });
 
+    // Hurricane
+    ApplySpellFix({ 16914, 17401, 17402, 27012, 48467 }, [](SpellInfo* spellInfo)
+    {
+        // SpellFamilyFlags[2] & 0x00400000 in SPELLFAMILY_DRUID is unused (3.3.5a), claimed for Glyph of Hurricane
+        spellInfo->SpellFamilyFlags[2] |= 0x00400000;
+    });
+
+    // Glyph of Hurricane
+    ApplySpellFix({ 54831 }, [](SpellInfo* spellInfo)
+    {
+        // The damage spells Hurricane triggers share its family flags and deal damage at effect 0,
+        // so the -20 SPELLMOD_EFFECT1 meant for the channel's slow was taken off each tick
+        spellInfo->Effects[EFFECT_0].SpellClassMask = flag96(0x00000000, 0x00000000, 0x00400000);
+    });
+
     // Idol of the Flourishing Life
     ApplySpellFix({ 64949 }, [](SpellInfo* spellInfo)
     {
