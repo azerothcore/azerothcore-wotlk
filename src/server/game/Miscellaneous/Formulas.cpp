@@ -26,7 +26,7 @@
 
 uint32 Acore::XP::BaseGain(uint8 pl_level, uint8 mob_level, ContentLevels content)
 {
-    uint32 baseGain;
+    float baseGain;
     uint32 nBaseExp;
 
     switch (content)
@@ -46,13 +46,15 @@ uint32 Acore::XP::BaseGain(uint8 pl_level, uint8 mob_level, ContentLevels conten
         break;
     }
 
+    nBaseExp = (pl_level * 5 + nBaseExp);
+
     if (mob_level >= pl_level)
     {
         uint8 nLevelDiff = mob_level - pl_level;
         if (nLevelDiff > 4)
             nLevelDiff = 4;
 
-        baseGain = ((pl_level * 5 + nBaseExp) * (20 + nLevelDiff) / 10 + 1) / 2;
+        baseGain = nBaseExp * (1 + 0.05f * nLevelDiff);
     }
     else
     {
@@ -60,14 +62,14 @@ uint32 Acore::XP::BaseGain(uint8 pl_level, uint8 mob_level, ContentLevels conten
         if (mob_level > gray_level)
         {
             uint8 ZD = GetZeroDifference(pl_level);
-            baseGain = (pl_level * 5 + nBaseExp) * (ZD + mob_level - pl_level) / ZD;
+            baseGain = nBaseExp * (1 - ((pl_level - mob_level) / float(ZD)));
         }
         else
             baseGain = 0;
     }
 
     //sScriptMgr->OnBaseGainCalculation(baseGain, pl_level, mob_level, content); // pussywizard: optimization
-    return baseGain;
+    return uint32(std::lrint(baseGain));
 }
 
 uint32 Acore::XP::Gain(Player* player, Unit* unit, bool isBattleGround /*= false*/)
