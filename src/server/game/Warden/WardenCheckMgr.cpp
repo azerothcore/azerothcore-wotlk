@@ -208,6 +208,24 @@ void WardenCheckMgr::LoadWardenOverrides()
     LOG_INFO("server.loading", " ");
 }
 
+void WardenCheckMgr::AddCheckForTest(WardenCheck const& check, WardenCheckTypes pool)
+{
+    if (CheckStore.size() <= check.CheckId)
+        CheckStore.resize(check.CheckId + 1);
+
+    CheckStore[check.CheckId] = check;
+    CheckIdPool[pool].push_back(check.CheckId);
+}
+
+void WardenCheckMgr::ClearChecksForTest()
+{
+    CheckStore.clear();
+    CheckResultStore.clear();
+
+    for (std::vector<uint16>& pool : CheckIdPool)
+        pool.clear();
+}
+
 WardenCheck const* WardenCheckMgr::GetWardenDataById(uint16 Id)
 {
     if (Id < CheckStore.size())

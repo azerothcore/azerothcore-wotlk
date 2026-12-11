@@ -41,15 +41,20 @@ static constexpr char _luaEvalPostfix[] = ",'GUILD')end";
 
 static_assert((sizeof(_luaEvalPrefix)-1 + sizeof(_luaEvalMidfix)-1 + sizeof(_luaEvalPostfix)-1 + WARDEN_MAX_LUA_CHECK_LENGTH) == 255);
 
+// Opcode, string table end, timing check and xor byte
+static constexpr uint32 CheckRequestBaseSize = 4;
+// warden packets are truncated to 512 bytes clientside
+static constexpr uint32 MaxCheckRequestSize = 500;
+
 static constexpr uint8 GetCheckPacketBaseSize(uint8 type)
 {
     switch (type)
     {
-    case DRIVER_CHECK:
+    case DRIVER_CHECK: return (4 + Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES + 1);
     case MPQ_CHECK: return 1;
     case LUA_EVAL_CHECK: return 1 + sizeof(_luaEvalPrefix) - 1 + sizeof(_luaEvalMidfix) - 1 + 4 + sizeof(_luaEvalPostfix) - 1;
-    case PAGE_CHECK_A: return (4 + 1);
-    case PAGE_CHECK_B: return (4 + 1);
+    case PAGE_CHECK_A:
+    case PAGE_CHECK_B: return (4 + Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES + 4 + 1);
     case MODULE_CHECK: return (4 + Acore::Crypto::Constants::SHA1_DIGEST_LENGTH_BYTES);
     case MEM_CHECK: return (1 + 4 + 1);
     default: return 0;
@@ -75,16 +80,10 @@ static uint16 GetCheckPacketSize(WardenCheck const* check)
         size = size + GetCheckPacketBaseSize(check->Type);  // 1 byte check type
     }
 
-    if (!check->Str.empty())
-    {
-        size += (static_cast<uint16>(check->Str.length()) + 1); // 1 byte string length
-    }
+    // These also send their string: 1 byte length and the text
+    if (check->Type == MPQ_CHECK || check->Type == LUA_EVAL_CHECK || check->Type == DRIVER_CHECK)
+        size += (static_cast<uint16>(check->Str.length()) + 1);
 
-    BigNumber tempNumber = check->Data;
-    if (!tempNumber.GetNumBytes())
-    {
-        size += tempNumber.GetNumBytes();
-    }
     return size;
 }
 
@@ -370,6 +369,7 @@ void WardenWin::RequestChecks()
     else
     {
         bool hasLuaChecks = false;
+        uint32 pendingSize = CheckRequestBaseSize;
         for (uint16 const checkId : _PendingChecks)
         {
             WardenCheck const* check = sWardenCheckMgr->GetWardenDataById(checkId);
@@ -385,10 +385,11 @@ void WardenWin::RequestChecks()
                 hasLuaChecks = true;
             }
 
+            pendingSize += GetCheckPacketSize(check);
             _CurrentChecks.push_back(checkId);
         }
 
-        // Always include lua checks
+        // Add Lua checks only in the room the pending checks leave, so they never defer a pending check again
         if (!hasLuaChecks)
         {
             for (uint32 i = 0; i < sWorld->getIntConfig(GetMaxWardenChecksForType(WARDEN_CHECK_LUA_TYPE)); ++i)
@@ -399,9 +400,14 @@ void WardenWin::RequestChecks()
                     break;
                 }
 
-                // Get check id from the end and remove it from todo
+                // Get check id from the end and remove it from todo, unless it is left for the next request
                 uint16 const id = _ChecksTodo[WARDEN_CHECK_LUA_TYPE].back();
+                uint16 const luaSize = GetCheckPacketSize(sWardenCheckMgr->GetWardenDataById(id));
+                if (pendingSize + luaSize > MaxCheckRequestSize)
+                    break;
+
                 _ChecksTodo[WARDEN_CHECK_LUA_TYPE].pop_back();
+                pendingSize += luaSize;
 
                 // Lua checks must be always in front
                 _CurrentChecks.push_front(id);
@@ -411,7 +417,7 @@ void WardenWin::RequestChecks()
 
     // Filter too high checks queue
     // Filtered checks will get passed in next checks
-    uint16 expectedSize = 4;
+    uint32 expectedSize = CheckRequestBaseSize;
     _PendingChecks.clear();
     Acore::Containers::EraseIf(_CurrentChecks,
         [this, &expectedSize](uint16 id)
@@ -431,7 +437,7 @@ void WardenWin::RequestChecks()
             }
 
             uint16 const thisSize = GetCheckPacketSize(check);
-            if ((expectedSize + thisSize) > 500) // warden packets are truncated to 512 bytes clientside
+            if ((expectedSize + thisSize) > MaxCheckRequestSize)
             {
                 _PendingChecks.push_back(id);
                 return true;

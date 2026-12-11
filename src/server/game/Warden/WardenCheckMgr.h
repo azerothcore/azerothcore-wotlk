@@ -81,6 +81,9 @@ public:
     void LoadWardenChecks();
     void LoadWardenOverrides();
 
+    void AddCheckForTest(WardenCheck const& check, WardenCheckTypes pool);
+    void ClearChecksForTest();
+
 private:
     std::vector<WardenCheck> CheckStore;
     std::map<uint32, WardenCheckResult> CheckResultStore;
