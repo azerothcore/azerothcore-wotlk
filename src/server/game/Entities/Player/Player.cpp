@@ -4689,10 +4689,7 @@ Corpse* Player::CreateCorpse()
         flags |= CORPSE_FLAG_HIDE_CLOAK;
 
     // Xinef: Player can loop corpses while in BG or in WG
-    if (InBattleground() && !InArena())
-        flags |= CORPSE_FLAG_LOOTABLE;
-    Battlefield* Bf = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-    if (Bf && Bf->IsWarTime())
+    if ((InBattleground() && !InArena()) || InBattlefield())
         flags |= CORPSE_FLAG_LOOTABLE;
 
     corpse->SetUInt32Value(CORPSE_FIELD_FLAGS, flags);
