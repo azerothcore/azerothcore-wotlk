@@ -42,6 +42,7 @@
 #include <memory>
 #include <set>
 #include <utility>
+#include <vector>
 
 class Creature;
 class GameObject;
@@ -1330,6 +1331,8 @@ private:
     void LogUnprocessedTail(WorldPacket* packet);
     bool ShouldLogRejectedPacket();
     void FlushRejectedPacketLogs(bool force);
+    void FlushDeferredFarTeleportPackets();
+    void DrainDeferredFarTeleportPackets();
 
     // EnumData helpers
     bool IsLegitCharacterForAccount(ObjectGuid guid)
@@ -1384,6 +1387,7 @@ private:
     LockedQueue<WorldPacket*> _recvQueue;
     std::atomic<std::size_t> _recvQueueCount{0};
     std::atomic<std::size_t> _recvQueueBytes{0};
+    std::vector<WorldPacket*> _farTeleportDeferredPackets;
     uint32 m_currentVendorEntry;
     ObjectGuid m_currentBankerGUID;
     uint32 _offlineTime;
