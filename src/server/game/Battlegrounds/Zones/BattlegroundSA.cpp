@@ -876,10 +876,26 @@ void BattlegroundSA::UpdateObjectInteractionFlags(uint32 objectId)
 {
     if (GameObject* go = GetBGObject(objectId))
     {
-        if (CanInteractWithObject(objectId))
+        if (CanInteractWithObject(objectId) && !IsGraveyardFlagCaptured(objectId))
             go->RemoveGameObjectFlag(GO_FLAG_NOT_SELECTABLE | GO_FLAG_INTERACT_COND | GO_FLAG_IN_USE);
         else
             go->SetGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
+    }
+}
+
+bool BattlegroundSA::IsGraveyardFlagCaptured(uint32 objectId) const
+{
+    // Graveyards can't be recaptured by the defenders once the attackers have taken them
+    switch (objectId)
+    {
+        case BG_SA_LEFT_FLAG:
+            return GraveyardStatus[BG_SA_LEFT_CAPTURABLE_GY] == Attackers;
+        case BG_SA_RIGHT_FLAG:
+            return GraveyardStatus[BG_SA_RIGHT_CAPTURABLE_GY] == Attackers;
+        case BG_SA_CENTRAL_FLAG:
+            return GraveyardStatus[BG_SA_CENTRAL_CAPTURABLE_GY] == Attackers;
+        default:
+            return false;
     }
 }
 
@@ -919,7 +935,24 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
     if (GraveyardStatus[i] == Attackers || Source->GetTeamId() != Attackers)
         return;
 
-    GraveyardStatus[i] = Source->GetTeamId();
+    std::vector<BG_SA_Graveyards> captured = { i };
+
+    // Since patch 3.1.0, taking the South Graveyard also takes the East and West ones
+    if (i == BG_SA_CENTRAL_CAPTURABLE_GY)
+        for (BG_SA_Graveyards side : { BG_SA_LEFT_CAPTURABLE_GY, BG_SA_RIGHT_CAPTURABLE_GY })
+            if (GraveyardStatus[side] != Attackers)
+                captured.push_back(side);
+
+    // Change every owner first, so the ghosts moved below never land on a graveyard that is about to be lost
+    for (BG_SA_Graveyards gy : captured)
+        GraveyardStatus[gy] = Source->GetTeamId();
+
+    for (BG_SA_Graveyards gy : captured)
+        ApplyGraveyardCapture(gy, Source);
+}
+
+void BattlegroundSA::ApplyGraveyardCapture(BG_SA_Graveyards i, Player* Source)
+{
     // Those who are waiting to resurrect at this node are taken to the closest own node's graveyard
     GuidVector& ghost_list = m_ReviveQueue[BgCreatures[static_cast<uint16>(BG_SA_MAXNPC) + i]];
     if (!ghost_list.empty())
@@ -947,7 +980,8 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
     GraveyardStruct const* sg = sGraveyard->GetGraveyard(BG_SA_GYEntries[i]);
     if (!sg)
     {
-        LOG_ERROR("bg.battleground", "BattlegroundSA::CaptureGraveyard: non-existant GY entry: {}", BG_SA_GYEntries[i]);
+        LOG_ERROR("bg.battleground", "BattlegroundSA::ApplyGraveyardCapture: non-existant GY entry: {}",
+                  BG_SA_GYEntries[i]);
         return;
     }
 
@@ -986,7 +1020,7 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
             UpdateWorldState(WORLD_STATE_BATTLEGROUND_SA_LEFT_GY_HORDE, (GraveyardStatus[i] == TEAM_ALLIANCE ? 0 : 1));
             GetBgMap()->DoForAllPlayers([&](Player* player)
                 {
-                    if (player->GetTeamId() == TEAM_ALLIANCE)
+                    if (Source->GetTeamId() == TEAM_ALLIANCE)
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_WEST);
                     else
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_H_GY_WEST);
@@ -1020,7 +1054,7 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
             UpdateWorldState(WORLD_STATE_BATTLEGROUND_SA_RIGHT_GY_HORDE, (GraveyardStatus[i] == TEAM_ALLIANCE ? 0 : 1));
             GetBgMap()->DoForAllPlayers([&](Player* player)
                 {
-                    if (player->GetTeamId() == TEAM_ALLIANCE)
+                    if (Source->GetTeamId() == TEAM_ALLIANCE)
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_EAST);
                     else
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_H_GY_EAST);
@@ -1037,16 +1071,19 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
             UpdateWorldState(WORLD_STATE_BATTLEGROUND_SA_CENTER_GY_HORDE, (GraveyardStatus[i] == TEAM_ALLIANCE ? 0 : 1));
             GetBgMap()->DoForAllPlayers([&](Player* player)
                 {
-                    if (player->GetTeamId() == TEAM_ALLIANCE)
+                    if (Source->GetTeamId() == TEAM_ALLIANCE)
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_SOUTH);
                     else
-                        ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_SOUTH);
+                        ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_H_GY_SOUTH);
                 });
             break;
         default:
             ABORT();
             break;
     }
+
+    // The new banner is spawned from its template, make sure the defenders can't interact with it
+    UpdateObjectInteractionFlags(flag);
 }
 
 void BattlegroundSA::EventPlayerUsedGO(Player* Source, GameObject* object)
@@ -1055,16 +1092,10 @@ void BattlegroundSA::EventPlayerUsedGO(Player* Source, GameObject* object)
     {
         if (Source->GetTeamId() == Attackers)
         {
-            GetBgMap()->DoForAllPlayers([&](Player* player)
-                {
-                    if (player->GetTeamId() == Attackers)
-                    {
-                        if (player->GetTeamId() == TEAM_ALLIANCE)
-                            ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_ALLIANCE_CAPTURED_RELIC);
-                        else
-                            ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_HORDE_CAPTURED_RELIC);
-                    }
-                });
+            if (Attackers == TEAM_ALLIANCE)
+                SendBroadcastText(BG_SA_TEXT_ALLIANCE_CAPTURED_TITAN_PORTAL, CHAT_MSG_BG_SYSTEM_ALLIANCE);
+            else
+                SendBroadcastText(BG_SA_TEXT_HORDE_CAPTURED_TITAN_PORTAL, CHAT_MSG_BG_SYSTEM_HORDE);
 
             if (Status == BG_SA_ROUND_ONE)
             {

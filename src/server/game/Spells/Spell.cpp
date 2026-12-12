@@ -567,6 +567,23 @@ class SpellEvent : public BasicEvent
         Spell* m_Spell;
 };
 
+bool SpellCastTargets::IsValidTrajectory(float elevation, float speed)
+{
+    if (!std::isfinite(elevation) || !std::isfinite(speed))
+        return false;
+
+    constexpr float MIN_TRAJECTORY_SPEED = 1.0f;
+    constexpr float MAX_TRAJECTORY_SPEED = 500.0f;
+    constexpr float MIN_TRAJECTORY_SPEED_XY = 0.1f;
+
+    if (static_cast<double>(std::fabs(elevation)) >= M_PI / 2.0 ||
+        speed < MIN_TRAJECTORY_SPEED || speed > MAX_TRAJECTORY_SPEED)
+        return false;
+
+    float const speedXY = speed * std::cos(elevation);
+    return std::isfinite(speedXY) && speedXY >= MIN_TRAJECTORY_SPEED_XY;
+}
+
 void SpellCastTargets::OutDebug() const
 {
     if (!m_targetMask)
@@ -653,9 +670,12 @@ Spell::Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags trigge
     {
         // wand case
         if (m_attackType == RANGED_ATTACK)
-            if ((playerCaster->getClassMask() & CLASSMASK_WAND_USERS) != 0)
+            if (playerCaster->IsClass(CLASS_PRIEST, CLASS_CONTEXT_WAND_SCHOOL)
+                || playerCaster->IsClass(CLASS_MAGE, CLASS_CONTEXT_WAND_SCHOOL)
+                || playerCaster->IsClass(CLASS_WARLOCK, CLASS_CONTEXT_WAND_SCHOOL))
                 if (Item* pItem = playerCaster->GetWeaponForAttack(RANGED_ATTACK))
-                    m_spellSchoolMask = SpellSchoolMask(1 << pItem->GetTemplate()->Damage[0].DamageType);
+                    if (pItem->GetTemplate()->SubClass == ITEM_SUBCLASS_WEAPON_WAND)
+                        m_spellSchoolMask = SpellSchoolMask(1 << pItem->GetTemplate()->Damage[0].DamageType);
     }
 
     if (originalCasterGUID)
@@ -731,7 +751,7 @@ Spell::Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags trigge
     // xinef:
     _spellTargetsSelected = false;
 
-    m_weaponItem = nullptr;
+    m_weaponItemGUID.Clear();
 }
 
 Spell::~Spell()
@@ -1563,6 +1583,7 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                             prevZ = tstZ;
                         }
 
+                        float const prevGround = ground;
                         tstZ = map->GetHeight(phasemask, tstX, tstY, prevZ + maxtravelDistZ, true);
                         ground = tstZ;
 
@@ -1574,15 +1595,18 @@ void Spell::SelectImplicitCasterDestTargets(SpellEffIndex effIndex, SpellImplici
                                 {
                                     beforewaterz = prevZ;
                                 }
-                                tstZ = beforewaterz;
+                                // Keep the water entry height, but never below the bottom: in shallow water the
+                                // floor can rise above it and the caster would end up under the ground.
+                                tstZ = std::max(beforewaterz, ground);
                                 srange = sqrt((tstY - prevY) * (tstY - prevY) + (tstX - prevX) * (tstX - prevX));
                                 //LOG_ERROR("spells", "(start was from land) step in water , number of cycle = {} , distance of step = {}, total path = {}, Z = {}", j, srange, totalpath, tstZ);
                             }
                         }
                         else if (map->IsInWater(phasemask, tstX, tstY, tstZ, collisionHeight))
                         {
-                            prevZ = pos.GetPositionZ();
-                            tstZ = pos.GetPositionZ();
+                            // Swim at the starting height, but never below the bottom (shallow water).
+                            prevZ = std::max(pos.GetPositionZ(), prevGround);
+                            tstZ = std::max(pos.GetPositionZ(), ground);
                             srange = sqrt((tstY - prevY) * (tstY - prevY) + (tstX - prevX) * (tstX - prevX));
 
                             inwater = true;
@@ -1929,6 +1953,10 @@ void Spell::SelectImplicitTargetObjectTargets(SpellEffIndex effIndex, SpellImpli
 
 void Spell::SelectImplicitChainTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, WorldObject* target, uint32 effMask)
 {
+    // A redirected spell (e.g. Chain Lightning into Grounding Totem) is consumed by the magnet and does not jump on.
+    if (m_spellFlags & SPELL_FLAG_REDIRECTED)
+        return;
+
     uint32 maxTargets = m_spellInfo->Effects[effIndex].ChainTarget;
     if (Player* modOwner = m_caster->GetSpellModOwner())
         modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_JUMP_TARGETS, maxTargets, this);
@@ -2197,9 +2225,12 @@ void Spell::SearchAreaTargets(std::list<WorldObject*>& targets, float range, Pos
     uint32 containerTypeMask = GetSearcherTypeMask(objectType, condList);
     if (!containerTypeMask)
         return;
+
+    float const extraSearchRadius = range > 0.0f ? SPELL_SEARCHER_COMPENSATION : 0.0f;
     Acore::WorldObjectSpellAreaTargetCheck check(range, position, m_caster, referer, m_spellInfo, selectionType, condList, searchReason, referenceType);
     Acore::WorldObjectListSearcher<Acore::WorldObjectSpellAreaTargetCheck> searcher(m_caster, targets, check, containerTypeMask);
-    SearchTargets<Acore::WorldObjectListSearcher<Acore::WorldObjectSpellAreaTargetCheck> > (searcher, containerTypeMask, m_caster, position, range);
+    SearchTargets<Acore::WorldObjectListSearcher<Acore::WorldObjectSpellAreaTargetCheck>>(
+        searcher, containerTypeMask, m_caster, position, range + extraSearchRadius);
 }
 
 void Spell::SearchChainTargets(std::list<WorldObject*>& targets, uint32 chainTargets, WorldObject* target, SpellTargetObjectTypes objectType, SpellTargetCheckTypes selectType, SpellTargetSelectionCategories  /*selectCategory*/, ConditionList* condList, bool isChainHeal)
@@ -5116,6 +5147,12 @@ void Spell::SendSpellGo()
         data << uint8(0);
     }
 
+    // the client skips the rune list for runes it still has a timer on, so fix every timer before SPELL_GO marks runes ready
+    if (castFlags & CAST_FLAG_RUNE_LIST)
+        if (Player* player = unitCaster ? unitCaster->ToPlayer() : nullptr)
+            if (player->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY))
+                player->ResyncRunes(MAX_RUNES);
+
     m_caster->SendMessageToSet(&data, true);
 }
 
@@ -7216,6 +7253,11 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
                 // Hand of Freedom, can be used while sapped and while under fear-mechanic stuns (e.g. Intimidating Shout primary target)
                 if (m_spellInfo->Id == 1044)
                     mask |= (1ULL << MECHANIC_SAPPED) | (1ULL << MECHANIC_FEAR);
+
+                // Glyphed Pain Suppression can be used while seduced (charm-mechanic stun)
+                if (m_spellInfo->Id == 33206)
+                    mask |= 1ULL << MECHANIC_CHARM;
+
                 Unit::AuraEffectList const& stunAuras = unitCaster->GetAuraEffectsByType(SPELL_AURA_MOD_STUN);
                 for (Unit::AuraEffectList::const_iterator i = stunAuras.begin(); i != stunAuras.end(); ++i)
                 {
@@ -8177,7 +8219,8 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
                 return SPELL_FAILED_EQUIPPED_ITEM_CLASS_OFFHAND;
         }
 
-        m_weaponItem = unitCaster->ToPlayer()->GetWeaponForAttack(m_attackType, true);
+        Item* weaponItem = unitCaster->ToPlayer()->GetWeaponForAttack(m_attackType, true);
+        m_weaponItemGUID = weaponItem ? weaponItem->GetGUID() : ObjectGuid::Empty;
     }
 
     return SPELL_CAST_OK;

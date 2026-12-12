@@ -773,10 +773,8 @@ class spell_item_essence_of_life : public AuraScript
     bool CheckProc(ProcEventInfo& eventInfo)
     {
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        if (!spellInfo || !spellInfo->HasEffect(SPELL_EFFECT_HEAL))
-        {
+        if (!spellInfo || (!spellInfo->HasEffect(SPELL_EFFECT_HEAL) && !spellInfo->HasAura(SPELL_AURA_PERIODIC_HEAL)))
             return false;
-        }
 
         return spellInfo->ManaCost > 0 || spellInfo->ManaCostPercentage > 0 || (spellInfo->SpellFamilyName == SPELLFAMILY_PALADIN && spellInfo->SpellIconID == 156);
     }
@@ -4684,6 +4682,37 @@ using spell_item_thunder_capacitor = spell_item_trinket_stack<SPELL_THUNDER_CAPA
 using spell_item_toc25_caster_trinket_normal = spell_item_trinket_stack<SPELL_TOC25_CASTER_TRINKET_NORMAL_STACK, SPELL_TOC25_CASTER_TRINKET_NORMAL_TRIGGER>;
 using spell_item_toc25_caster_trinket_heroic = spell_item_trinket_stack<SPELL_TOC25_CASTER_TRINKET_HEROIC_STACK, SPELL_TOC25_CASTER_TRINKET_HEROIC_TRIGGER>;
 
+// Applying a HoT heals nothing yet, so its hit is a no damage/heal event. Let only that one through, from a
+// spell with a power cost, so buffs, drinks, crafting and item casts such as bandages still can't proc it.
+static bool IsDamageHealOrHoTCast(ProcEventInfo& eventInfo)
+{
+    if (!(eventInfo.GetSpellTypeMask() & PROC_SPELL_TYPE_NO_DMG_HEAL))
+        return true;
+
+    SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+    return spellInfo && spellInfo->HasAura(SPELL_AURA_PERIODIC_HEAL) && (spellInfo->ManaCost > 0 || spellInfo->ManaCostPercentage > 0);
+}
+
+// 49622 - Bonus Mana Regen (Je'Tze's Bell)
+// 60490 - Embrace of the Spider
+// 60519 - Spark of Life
+// 64738 - Show of Faith
+// 65002 - Bonus Mana Regen (Sif's Remembrance)
+class spell_item_proc_on_hot_cast : public AuraScript
+{
+    PrepareAuraScript(spell_item_proc_on_hot_cast);
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return IsDamageHealOrHoTCast(eventInfo);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_item_proc_on_hot_cast::CheckProc);
+    }
+};
+
 // 60510 - Soul Preserver
 class spell_item_soul_preserver : public AuraScript
 {
@@ -4697,6 +4726,11 @@ class spell_item_soul_preserver : public AuraScript
             SPELL_SOUL_PRESERVER_PRIEST,
             SPELL_SOUL_PRESERVER_SHAMAN
         });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return IsDamageHealOrHoTCast(eventInfo);
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
@@ -4726,6 +4760,7 @@ class spell_item_soul_preserver : public AuraScript
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_item_soul_preserver::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_item_soul_preserver::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
@@ -6294,6 +6329,7 @@ void AddSC_item_spell_scripts()
     RegisterSpellScriptWithArgs(spell_item_thunder_capacitor, "spell_item_thunder_capacitor");
     RegisterSpellScriptWithArgs(spell_item_toc25_caster_trinket_normal, "spell_item_toc25_caster_trinket_normal");
     RegisterSpellScriptWithArgs(spell_item_toc25_caster_trinket_heroic, "spell_item_toc25_caster_trinket_heroic");
+    RegisterSpellScript(spell_item_proc_on_hot_cast);
     RegisterSpellScript(spell_item_soul_preserver);
     RegisterSpellScript(spell_item_charm_witch_doctor);
     RegisterSpellScript(spell_item_lifegiving_gem);

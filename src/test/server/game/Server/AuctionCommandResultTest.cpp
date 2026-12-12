@@ -15,13 +15,21 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "AuctionHouseMgr.h"
+#include "DBCStores.h"
 #include "Item.h"
+#include "ItemTemplate.h"
+#include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "ScriptDefines/AuctionHouseScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <vector>
@@ -63,6 +71,20 @@ AuctionEntry MakeAuction(uint32 id, uint32 bid, ObjectGuid bidder)
     auction.bid = bid;
     auction.bidder = bidder;
     return auction;
+}
+
+// The one packet sent, its three leading fields checked.
+WorldPacket& Result(uint32 auctionId, uint32 action, uint32 errorCode)
+{
+    EXPECT_EQ(AuctionResultCapture::Sent.size(), 1u);
+    if (AuctionResultCapture::Sent.empty())
+        AuctionResultCapture::Sent.emplace_back(SMSG_AUCTION_COMMAND_RESULT, 0);
+
+    WorldPacket& packet = AuctionResultCapture::Sent.front();
+    EXPECT_EQ(packet.read<uint32>(), auctionId);
+    EXPECT_EQ(packet.read<uint32>(), action);
+    EXPECT_EQ(packet.read<uint32>(), errorCode);
+    return packet;
 }
 
 class AuctionCommandResultTest : public ::testing::Test
@@ -107,23 +129,160 @@ protected:
         session = nullptr;
     }
 
-    // The one packet sent, its three leading fields checked.
-    WorldPacket& Result(uint32 auctionId, uint32 action, uint32 errorCode)
-    {
-        EXPECT_EQ(AuctionResultCapture::Sent.size(), 1u);
-        if (AuctionResultCapture::Sent.empty())
-            AuctionResultCapture::Sent.emplace_back(SMSG_AUCTION_COMMAND_RESULT, 0);
-
-        WorldPacket& packet = AuctionResultCapture::Sent.front();
-        EXPECT_EQ(packet.read<uint32>(), auctionId);
-        EXPECT_EQ(packet.read<uint32>(), action);
-        EXPECT_EQ(packet.read<uint32>(), errorCode);
-        return packet;
-    }
-
     IWorld* originalWorld = nullptr;
     NiceMock<WorldMock>* worldMock = nullptr;
     WorldSession* session = nullptr;
+};
+
+constexpr uint32 TEST_AUCTION_ITEM_ENTRY = 900501;
+constexpr uint32 TEST_AUCTION_ID = 900601;
+constexpr uint32 TEST_NEUTRAL_HOUSE_ID = 7;
+
+class AuctionHandlerResultsTest : public IntegrationTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        ScriptRegistry<AuctionHouseScript>::InitEnabledHooksIfNeeded(AUCTIONHOUSEHOOK_END);
+        AuctionResultCapture::EnsureRegistered();
+
+        _itemTemplate.ItemId = TEST_AUCTION_ITEM_ENTRY;
+        _itemTemplate.Class = ITEM_CLASS_TRADE_GOODS;
+        _itemTemplate.InventoryType = INVTYPE_NON_EQUIP;
+        _itemTemplate.Quality = ITEM_QUALITY_NORMAL;
+        _itemTemplate.Stackable = 20;
+        _itemTemplate.AllowableClass = -1;
+        _itemTemplate.AllowableRace = -1;
+
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        _oldTemplateSize = templates->size();
+        if (templates->size() <= TEST_AUCTION_ITEM_ENTRY)
+            templates->resize(TEST_AUCTION_ITEM_ENTRY + 1);
+
+        (*templates)[TEST_AUCTION_ITEM_ENTRY] = &_itemTemplate;
+
+        // The test factions belong to no team: their auctioneers use the neutral house (cut 15%).
+        _houseEntry.houseId = TEST_NEUTRAL_HOUSE_ID;
+        _houseEntry.depositPercent = 25;
+        _houseEntry.cutPercent = 15;
+        sAuctionHouseStore.SetEntry(TEST_NEUTRAL_HOUSE_ID, &_houseEntry);
+
+        Actor = CreateTestPlayer(9601, "AuctionActor");
+        Actor->SetName("AuctionActor");
+        Actor->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_HUMAN);
+        Actor->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_WARRIOR);
+        Actor->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+        Actor->setTeamId(TEAM_ALLIANCE);
+        Actor->SetLevel(80);
+        Actor->SetMaxHealth(1000);
+        Actor->SetHealth(1000);
+        Actor->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+        ObjectAccessor::AddObject<Player>(Actor);
+
+        Auctioneer = CreateTestCreature(9701, 8669, TEST_FACTION_HOSTILE_TO_MONSTERS);
+        Auctioneer->ReplaceAllNpcFlags(UNIT_NPC_FLAG_AUCTIONEER);
+        Auctioneer->Relocate(1.0f, 0.0f, 0.0f, 0.0f);
+        GetTestMap()->GetObjectsStore().Insert<Creature>(Auctioneer->GetGUID(), Auctioneer);
+
+        AuctionResultCapture::Session = Actor->GetSession();
+        AuctionResultCapture::Sent.clear();
+    }
+
+    void TearDown() override
+    {
+        AuctionResultCapture::Session = nullptr;
+        AuctionResultCapture::Sent.clear();
+
+        if (AuctionEntry* auction = House()->GetAuction(TEST_AUCTION_ID))
+            House()->RemoveAuction(auction);
+
+        for (Item* item : _auctionItems)
+        {
+            sAuctionMgr->RemoveAItem(item->GetGUID());
+            delete item;
+        }
+        _auctionItems.clear();
+
+        GetTestMap()->GetObjectsStore().Remove<Creature>(Auctioneer->GetGUID());
+        ObjectAccessor::RemoveObject<Player>(Actor);
+
+        sAuctionHouseStore.SetEntry(TEST_NEUTRAL_HOUSE_ID, nullptr);
+
+        auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+        (*templates)[TEST_AUCTION_ITEM_ENTRY] = nullptr;
+        templates->resize(_oldTemplateSize);
+
+        IntegrationTestFixture::TearDown();
+    }
+
+    AuctionHouseObject* House() { return sAuctionMgr->GetAuctionsMap(TEST_FACTION_HOSTILE_TO_MONSTERS); }
+
+    // An auction listed at the neutral house, start bid 10000 copper, no buyout.
+    AuctionEntry* ListAuction(ObjectGuid owner, uint32 bid, ObjectGuid bidder)
+    {
+        Item* item = Item::CreateItem(TEST_AUCTION_ITEM_ENTRY, 1, nullptr);
+        sAuctionMgr->AddAItem(item);
+        _auctionItems.push_back(item);
+
+        auto* auction = new AuctionEntry();
+        auction->Id = TEST_AUCTION_ID;
+        auction->houseId = AuctionHouseId::Neutral;
+        auction->item_guid = item->GetGUID();
+        auction->item_template = TEST_AUCTION_ITEM_ENTRY;
+        auction->itemCount = 1;
+        auction->owner = owner;
+        auction->startbid = 10000;
+        auction->bid = bid;
+        auction->buyout = 0;
+        auction->expire_time = 0;
+        auction->bidder = bidder;
+        auction->deposit = 0;
+        auction->auctionHouseEntry = &_houseEntry;
+        House()->AddAuction(auction);
+        return auction;
+    }
+
+    Item* AddItemToBackpack(uint32 count)
+    {
+        ItemPosCountVec dest;
+        if (Actor->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, TEST_AUCTION_ITEM_ENTRY, count) != EQUIP_ERR_OK)
+            return nullptr;
+
+        return Actor->StoreNewItem(dest, TEST_AUCTION_ITEM_ENTRY, true);
+    }
+
+    void SendPlaceBid(uint32 price)
+    {
+        WorldPacket pkt(CMSG_AUCTION_PLACE_BID, 8 + 4 + 4);
+        pkt << Auctioneer->GetGUID() << uint32(TEST_AUCTION_ID) << price;
+        Actor->GetSession()->HandleAuctionPlaceBid(pkt);
+    }
+
+    void SendRemoveItem()
+    {
+        WorldPacket pkt(CMSG_AUCTION_REMOVE_ITEM, 8 + 4);
+        pkt << Auctioneer->GetGUID() << uint32(TEST_AUCTION_ID);
+        Actor->GetSession()->HandleAuctionRemoveItem(pkt);
+    }
+
+    // One stack, start bid 10000 copper, no buyout, 12 hours.
+    void SendSellItem(Item* item, uint32 count)
+    {
+        WorldPacket pkt(CMSG_AUCTION_SELL_ITEM, 8 + 4 + 8 + 4 + 4 + 4 + 4);
+        pkt << Auctioneer->GetGUID() << uint32(1) << item->GetGUID() << count;
+        pkt << uint32(10000) << uint32(0) << uint32(12 * 60);
+        Actor->GetSession()->HandleAuctionSellItem(pkt);
+    }
+
+    TestPlayer* Actor = nullptr;
+    TestCreature* Auctioneer = nullptr;
+
+private:
+    ItemTemplate _itemTemplate{};
+    AuctionHouseEntry _houseEntry{};
+    size_t _oldTemplateSize = 0;
+    std::vector<Item*> _auctionItems;
 };
 }
 
@@ -201,4 +360,121 @@ TEST_F(AuctionCommandResultTest, HigherBidCarriesBidderBidAndMinIncrement)
     EXPECT_EQ(packet.read<uint32>(), 20000u);
     EXPECT_EQ(packet.read<uint32>(), 1000u);
     EXPECT_EQ(packet.rpos(), packet.size());
+}
+
+// Someone else outbid the auction since the client's last search: the client only knows the old bid, so it offers
+// old bid + increment. The reply carries the new bidder, bid and increment, which the client copies into its row.
+TEST_F(AuctionHandlerResultsTest, BidAtOrBelowCurrentBidGetsHigherBid)
+{
+    ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(9602);
+    ObjectGuid const bidder = ObjectGuid::Create<HighGuid::Player>(9603);
+    ListAuction(owner, 20000, bidder);
+    Actor->SetMoney(100000);
+
+    SendPlaceBid(15000);
+
+    WorldPacket& packet = Result(TEST_AUCTION_ID, AUCTION_PLACE_BID, ERR_AUCTION_HIGHER_BID);
+    EXPECT_EQ(packet.read<uint64>(), bidder.GetRawValue());
+    EXPECT_EQ(packet.read<uint32>(), 20000u);
+    EXPECT_EQ(packet.read<uint32>(), 1000u);
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(House()->GetAuction(TEST_AUCTION_ID)->bidder, bidder);
+    EXPECT_EQ(Actor->GetMoney(), 100000u);
+}
+
+TEST_F(AuctionHandlerResultsTest, BidEqualToCurrentBidGetsHigherBid)
+{
+    ObjectGuid const bidder = ObjectGuid::Create<HighGuid::Player>(9603);
+    ListAuction(ObjectGuid::Create<HighGuid::Player>(9602), 20000, bidder);
+    Actor->SetMoney(100000);
+
+    SendPlaceBid(20000);
+
+    WorldPacket& packet = Result(TEST_AUCTION_ID, AUCTION_PLACE_BID, ERR_AUCTION_HIGHER_BID);
+    EXPECT_EQ(packet.read<uint64>(), bidder.GetRawValue());
+    EXPECT_EQ(packet.read<uint32>(), 20000u);
+    EXPECT_EQ(packet.read<uint32>(), 1000u);
+    EXPECT_EQ(packet.rpos(), packet.size());
+}
+
+// Above the current bid but below bid + 5%: the client's own check shows "Your bid increment is too small" for this.
+TEST_F(AuctionHandlerResultsTest, BidBelowIncrementGetsBidIncrement)
+{
+    ObjectGuid const bidder = ObjectGuid::Create<HighGuid::Player>(9603);
+    ListAuction(ObjectGuid::Create<HighGuid::Player>(9602), 20000, bidder);
+    Actor->SetMoney(100000);
+
+    SendPlaceBid(20500);
+
+    WorldPacket& packet = Result(TEST_AUCTION_ID, AUCTION_PLACE_BID, ERR_AUCTION_BID_INCREMENT);
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(House()->GetAuction(TEST_AUCTION_ID)->bid, 20000u);
+}
+
+// Below the start bid only a crafted packet gets here (the start bid never changes): no reply.
+TEST_F(AuctionHandlerResultsTest, BidBelowStartBidIsIgnored)
+{
+    ListAuction(ObjectGuid::Create<HighGuid::Player>(9602), 0, ObjectGuid::Empty);
+    Actor->SetMoney(100000);
+
+    SendPlaceBid(9000);
+
+    EXPECT_TRUE(AuctionResultCapture::Sent.empty());
+}
+
+// The high bidder raising their own bid pays only the difference, and so is only refused below the difference.
+TEST_F(AuctionHandlerResultsTest, HighBidderRaiseWithoutTheDifferenceGetsNotEnoughMoney)
+{
+    ListAuction(ObjectGuid::Create<HighGuid::Player>(9602), 20000, Actor->GetGUID());
+    Actor->SetMoney(500);
+
+    SendPlaceBid(21000);
+
+    WorldPacket& packet = Result(TEST_AUCTION_ID, AUCTION_PLACE_BID, ERR_AUCTION_NOT_ENOUGHT_MONEY);
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(Actor->GetMoney(), 500u);
+}
+
+// A soulbound item: ERR_AUCTION_INVENTORY with the inventory error the client shows ("You can't trade a soulbound
+// item."), not "Internal auction error.".
+TEST_F(AuctionHandlerResultsTest, SellSoulboundItemGetsCannotTradeThat)
+{
+    Item* item = AddItemToBackpack(1);
+    ASSERT_NE(item, nullptr);
+    item->SetBinding(true);
+
+    SendSellItem(item, 1);
+
+    WorldPacket& packet = Result(0, AUCTION_SELL_ITEM, ERR_AUCTION_INVENTORY);
+    EXPECT_EQ(packet.read<uint32>(), uint32(EQUIP_ERR_CANNOT_TRADE_THAT));
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(Actor->GetItemByGuid(item->GetGUID()), item);
+}
+
+TEST_F(AuctionHandlerResultsTest, SellMoreThanTheStackGetsTriedToSplitMoreThanCount)
+{
+    Item* item = AddItemToBackpack(5);
+    ASSERT_NE(item, nullptr);
+
+    SendSellItem(item, 10);
+
+    WorldPacket& packet = Result(0, AUCTION_SELL_ITEM, ERR_AUCTION_INVENTORY);
+    EXPECT_EQ(packet.read<uint32>(), uint32(EQUIP_ERR_TRIED_TO_SPLIT_MORE_THAN_COUNT));
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_EQ(item->GetCount(), 5u);
+}
+
+// The client lets the owner cancel with 5% of the bid; the server charges the house cut (15% at a neutral house).
+// Short of the cut, the owner gets "You don't have enough money." and the auction stays listed.
+TEST_F(AuctionHandlerResultsTest, CancelWithoutTheCutGetsNotEnoughMoney)
+{
+    ListAuction(Actor->GetGUID(), 10000, ObjectGuid::Create<HighGuid::Player>(9603));
+    Actor->SetMoney(1000);
+
+    SendRemoveItem();
+
+    WorldPacket& packet = Result(TEST_AUCTION_ID, AUCTION_CANCEL, ERR_AUCTION_NOT_ENOUGHT_MONEY);
+    EXPECT_EQ(packet.rpos(), packet.size());
+    EXPECT_NE(House()->GetAuction(TEST_AUCTION_ID), nullptr);
+    EXPECT_EQ(Actor->GetMoney(), 1000u);
 }

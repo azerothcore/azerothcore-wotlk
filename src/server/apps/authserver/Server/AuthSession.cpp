@@ -27,12 +27,13 @@
 #include "Log.h"
 #include "RealmList.h"
 #include "SecretMgr.h"
-#include "StringConvert.h"
 #include "TOTP.h"
 #include "Util.h"
 #include <algorithm>
 #include <boost/lexical_cast.hpp>
 #include <cctype>
+#include <chrono>
+#include <string_view>
 
 using boost::asio::ip::tcp;
 
@@ -166,7 +167,10 @@ void AccountInfo::LoadResult(Field* fields)
 }
 
 AuthSession::AuthSession(IoContextTcpSocket&& socket) :
-    Socket(std::move(socket)), _status(STATUS_CHALLENGE), _build(0), _expversion(0) { }
+    Socket(std::move(socket)), _status(STATUS_CHALLENGE), _build(0), _expversion(0)
+{
+    SetPreAuthTimeout(std::chrono::seconds(DEFAULT_PRE_AUTH_TIMEOUT));
+}
 
 void AuthSession::Start()
 {
@@ -185,6 +189,16 @@ bool AuthSession::Update()
         return false;
 
     _queryProcessor.ProcessReadyCallbacks();
+
+    if (!IsAuthed() && IsPreAuthTimedOut())
+    {
+        LOG_DEBUG("server.authserver",
+            "AuthSession::Update: closing unauthenticated connection {}:{} after pre-auth timeout.",
+            GetRemoteIpAddress().to_string(), GetRemotePort());
+        CloseSocket();
+        Cancel();
+        return false;
+    }
 
     return true;
 }
@@ -212,6 +226,7 @@ void AuthSession::CheckIpCallback(PreparedQueryResult result)
             pkt << uint8(WOW_FAIL_BANNED);
             SendPacket(pkt);
             LOG_DEBUG("session", "[AuthSession::CheckIpCallback] Banned ip '{}:{}' tries to login!", GetRemoteIpAddress().to_string(), GetRemotePort());
+            DelayedCloseSocket();
             return;
         }
     }
@@ -229,9 +244,8 @@ SocketReadCallbackResult AuthSession::ReadHandler()
         auto itr = Handlers.find(cmd);
         if (itr == Handlers.end())
         {
-            // well we dont handle this, lets just ignore it
-            packet.Reset();
-            break;
+            CloseSocket();
+            return SocketReadCallbackResult::Stop;
         }
 
         if (_status != itr->second.status)
@@ -252,6 +266,18 @@ SocketReadCallbackResult AuthSession::ReadHandler()
             {
                 CloseSocket();
                 return SocketReadCallbackResult::Stop;
+            }
+        }
+        else if (cmd == AUTH_LOGON_PROOF)
+        {
+            sAuthLogonProof_C const* logonProof = reinterpret_cast<sAuthLogonProof_C const*>(packet.GetReadPointer());
+            if (logonProof->securityFlags & 0x04)
+            {
+                if (packet.GetActiveSize() < size + sizeof(uint8))
+                    break;
+
+                uint8 tokenSize = *(packet.GetReadPointer() + size);
+                size += uint16(sizeof(tokenSize)) + tokenSize;
             }
         }
 
@@ -486,12 +512,11 @@ bool AuthSession::HandleLogonProof()
         bool sentToken = (logonProof->securityFlags & 0x04);
         if (sentToken && _totpSecret)
         {
-            uint8 size = *(GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C));
-            std::string token(reinterpret_cast<char*>(GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C) + sizeof(size)), size);
-            GetReadBuffer().ReadCompleted(sizeof(size) + size);
+            uint8 const* tokenData = GetReadBuffer().GetReadPointer() + sizeof(sAuthLogonProof_C);
+            uint8 size = *tokenData;
+            std::string_view token(reinterpret_cast<char const*>(tokenData + sizeof(size)), size);
 
-            uint32 incomingToken = *Acore::StringTo<uint32>(token);
-            tokenSuccess = Acore::Crypto::TOTP::ValidateToken(*_totpSecret, incomingToken);
+            tokenSuccess = Acore::Crypto::TOTP::ValidateToken(*_totpSecret, token);
             memset(_totpSecret->data(), 0, _totpSecret->size());
         }
         else if (!sentToken && !_totpSecret)

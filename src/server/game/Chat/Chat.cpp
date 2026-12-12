@@ -33,6 +33,79 @@
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include <boost/algorithm/string/replace.hpp>
+#include <utf8.h>
+
+bool ChatHandler::TrimTrailingIncompleteUtf8(std::string& str)
+{
+    auto const invalidIt = utf8::find_invalid(str.begin(), str.end());
+    if (invalidIt == str.end())
+        return true;
+
+    std::size_t const remaining = static_cast<std::size_t>(std::distance(invalidIt, str.end()));
+    if (remaining > 3)
+        return false;
+
+    uint8 const lead = static_cast<uint8>(*invalidIt);
+    auto const isContinuation = [](uint8 b)
+    {
+        return (b & 0xC0) == 0x80;
+    };
+
+    if (lead >= 0xC2 && lead <= 0xDF)
+    {
+        if (remaining != 1)
+            return false;
+    }
+    else if (lead >= 0xE0 && lead <= 0xEF)
+    {
+        if (remaining > 2)
+            return false;
+
+        if (remaining == 2)
+        {
+            uint8 const b1 = static_cast<uint8>(*(invalidIt + 1));
+            if (lead == 0xE0)
+            {
+                if (b1 < 0xA0 || b1 > 0xBF)
+                    return false;
+            }
+            else if (lead == 0xED)
+            {
+                if (b1 < 0x80 || b1 > 0x9F)
+                    return false;
+            }
+            else if (!isContinuation(b1))
+                return false;
+        }
+    }
+    else if (lead >= 0xF0 && lead <= 0xF4)
+    {
+        if (remaining >= 2)
+        {
+            uint8 const b1 = static_cast<uint8>(*(invalidIt + 1));
+            if (lead == 0xF0)
+            {
+                if (b1 < 0x90 || b1 > 0xBF)
+                    return false;
+            }
+            else if (lead == 0xF4)
+            {
+                if (b1 < 0x80 || b1 > 0x8F)
+                    return false;
+            }
+            else if (!isContinuation(b1))
+                return false;
+        }
+
+        if (remaining == 3 && !isContinuation(static_cast<uint8>(*(invalidIt + 2))))
+            return false;
+    }
+    else
+        return false;
+
+    str.erase(invalidIt, str.end());
+    return true;
+}
 
 Player* ChatHandler::GetPlayer() const
 {
