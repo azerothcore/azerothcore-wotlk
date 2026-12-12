@@ -8,7 +8,7 @@
    written ``DELETE FROM `t` `` / ``INSERT INTO `t` (columns)`` on one line, never `REPLACE INTO`; spawn `DELETE` and
    `UPDATE` (`creature`, `gameobject`) target that table alone (no join, comma list or schema qualifier) and filter on
    both `id` and `guid` with `=`/`IN`/`BETWEEN`, never `OR`; back-to-back statements differing only in the row are
-   merged (`IN`, multi-row `INSERT`); no absolute value in an `UPDATE` of a flag column; no `USE`; no double
+   merged (`IN`, multi-row `INSERT`); no absolute value in an `UPDATE` of a template flag column; no `USE`; no double
    semicolons, multiple blank lines or trailing whitespace; tables are InnoDB, `utf8mb4`, `utf8mb4_unicode_ci`,
    without `BOOL`, `MEDIUMINT` or integer widths. Every check: `apps/codestyle/README.md`.
 

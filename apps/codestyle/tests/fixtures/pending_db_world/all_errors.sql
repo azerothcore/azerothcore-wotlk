@@ -117,6 +117,9 @@ DELETE FROM `smart_scripts` WHERE `entryorguid` = 9004;
 -- [Compact queries check] warning only: second half of the pair kept apart
 UPDATE `quest_template_addon` SET `MaxLevel` = 60 WHERE `ID` = 9005;
 
+-- [Bitwise mask check] warning only: a spawn flag at 0 inherits the template, so | would lose the template bits
+UPDATE `creature` SET `unit_flags` = `unit_flags` | 256 WHERE `guid` = 9002 AND `id` = 9002;
+
 -- [Bitwise mask check] warning only: a proc mask is usually written as a whole
 UPDATE `spell_proc` SET `SpellPhaseMask` = 2 WHERE `SpellId` = 9001;
 

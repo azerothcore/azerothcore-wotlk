@@ -100,6 +100,7 @@ EXPECTED_WARNINGS = [
     "Multiple UPDATE statements for table `quest_template_addon` with the same SET clause can be consolidated "
     "using an IN clause, as long as",
     "Absolute value assigned to mask column `SpellPhaseMask` of `spell_proc`",
+    "`unit_flags` of `creature` overrides the template",
     "Column(s) unit_flags of `creature_template` are being changed, these values are sniffed",
     "UPDATE changes AIName, ScriptName in `creature_template`",
     "Column(s) Text, NextPageID, VerifiedBuild of `page_text` are being inserted",
@@ -246,6 +247,21 @@ class AllErrorsTest(unittest.TestCase):
         self.assertEqual(missing.returncode, 1, missing.stdout)
         self.assertIn("[FATAL]   Path not found", missing.stdout)
         self.assertIn("1 fatal, 0 error(s)", missing.stdout)
+
+    def test_spawn_flags_take_an_absolute_value(self) -> None:
+        # A spawn flag at 0 inherits the template, so the full value is the correct way to write
+        # one: it must never fail, and it gets the same reminder as the bitwise form
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "spawn_flags.sql")
+            with open(path, "w", encoding = "utf-8", newline = "\n") as file:
+                file.write("UPDATE `creature` SET `unit_flags` = 33536 WHERE `guid` = 1 AND `id` = 2;\n")
+                file.write("UPDATE `creature` SET `npcflag` = 0 WHERE `guid` = 1 AND `id` = 2;\n")
+            result = run_script(path)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("❌", result.stdout)
+        self.assertIn("❗ `unit_flags` of `creature` overrides the template", result.stdout)
+        # 0 hands the field back to the template: no reminder needed
+        self.assertNotIn("`npcflag` of `creature` overrides the template", result.stdout)
 
     def test_scattered_statements_only_warn(self) -> None:
         self.assertIn("Found 2 statements in a row", self.dry.stdout)

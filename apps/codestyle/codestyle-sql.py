@@ -113,7 +113,6 @@ COMPACT_WARNING_TABLES = ["smart_scripts", "conditions"]
 # Resetting a field to 0 is allowed.
 BITWISE_COLUMNS = {
     "broadcast_text": ["Flags"],
-    "creature": ["dynamicflags", "npcflag", "unit_flags"],
     "creature_template": ["dynamicflags", "flags_extra", "npcflag", "type_flags", "unit_flags", "unit_flags2"],
     "game_event_npcflag": ["npcflag"],
     "gameobject_template_addon": ["flags"],
@@ -121,6 +120,14 @@ BITWISE_COLUMNS = {
     "item_template": ["Flags", "flagsCustom", "FlagsExtra"],
     "quest_template": ["Flags"],
     "quest_template_addon": ["SpecialFlags"]
+}
+
+# Flag columns of a spawn override the template: 0 means "use the template's value", any other
+# value replaces it as a whole. So the absolute value is the correct way to write one, and
+# `x` = `x` | N on a spawn still at 0 would store N alone and lose every template bit. Any
+# write to them only warns, as a reminder to start from the template's value.
+SPAWN_FLAG_COLUMNS = {
+    "creature": ["dynamicflags", "npcflag", "unit_flags"]
 }
 
 # Mask columns that are usually written as a whole (a proc definition, a spawn or phase mask,
@@ -1334,6 +1341,7 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
     whole_field_writes = {}  # (table, column) -> line numbers, for the columns that only warn
+    spawn_flag_writes = {}   # (table, column) -> line numbers
 
     for first_line, last_line, head, statement in split_statements(sql_lines):
         match = UPDATE_STATEMENT.match(statement)
@@ -1343,9 +1351,15 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
         for column, value in set_assignments(match.group(2)):
             is_flag = bool(listed_columns(BITWISE_COLUMNS, table, [column]))
             is_mask = bool(listed_columns(BITWISE_WARNING_COLUMNS, table, [column]))
-            if not is_flag and not is_mask:
+            is_spawn_flag = bool(listed_columns(SPAWN_FLAG_COLUMNS, table, [column]))
+            if not is_flag and not is_mask and not is_spawn_flag:
                 continue
             mark_applicable("Bitwise mask check")
+            if is_spawn_flag:
+                # 0 hands the field back to the template, everything else gets the reminder
+                if value != "0":
+                    spawn_flag_writes.setdefault((table, column), []).append(first_line)
+                continue
             # A plain number other than 0 replaces every bit of the field
             if not re.fullmatch(r"(?:\d+|0x[0-9a-fA-F]+)", value) or int(value, 0) == 0:
                 continue
@@ -1363,6 +1377,12 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
         warnings_list.append(
             f"Absolute value assigned to mask column `{column}` of `{table}`. Use | and & ~ when only some of its "
             f"bits change. {file_path} at {format_lines(line_numbers)}")
+
+    for (table, column), line_numbers in spawn_flag_writes.items():
+        warnings_list.append(
+            f"`{column}` of `{table}` overrides the template: at 0 the spawn uses the template's value. Assign the "
+            f"full value, the template's bits plus your change. `{column}` | N on a spawn still at 0 keeps only N. "
+            f"{file_path} at {format_lines(line_numbers)}")
 
     if check_failed:
         fail_check("Bitwise mask check")

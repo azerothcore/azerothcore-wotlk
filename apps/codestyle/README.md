@@ -73,8 +73,10 @@ What each check fails on:
   Warns on `UNSIGNED` with `FLOAT`, `DOUBLE` or `DECIMAL`.
 - **USE statement**: `USE <database>`, since the database name is configurable.
 - **Bitwise mask**: an `UPDATE` assigning a number other than 0 to a flag column (`BITWISE_COLUMNS`: `unit_flags`,
-  `npcflag`, `flags_extra`, ...) instead of `` `x` = `x` | N `` or `` `x` = `x` & ~N ``. Only warns for masks usually
-  written whole (`BITWISE_WARNING_COLUMNS`: `spell_proc`, `phaseMask`, `spawnMask`, ...).
+  `npcflag`, `flags_extra`, ... of the template tables) instead of `` `x` = `x` | N `` or `` `x` = `x` & ~N ``. Only
+  warns for masks usually written whole (`BITWISE_WARNING_COLUMNS`: `spell_proc`, `phaseMask`, `spawnMask`, ...). Any
+  write other than 0 to a flag of a `creature` spawn (`SPAWN_FLAG_COLUMNS`) only warns too: at 0 the spawn uses the
+  template's value, so the full value is the correct way to write one and `| N` would lose the template's bits.
 - **Compact queries**: back-to-back statements that differ only in the row they name: `DELETE ... WHERE x = N`,
   single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`. Only warns when they are spread over the
   file, and always only warns for `smart_scripts` and `conditions`.
