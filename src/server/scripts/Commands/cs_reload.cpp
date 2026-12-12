@@ -820,7 +820,7 @@ public:
     {
         LOG_INFO("server.loading", "Reloading Reserved Names!");
         sObjectMgr->LoadReservedPlayerNamesDB();
-        sObjectMgr->LoadReservedPlayerNamesDBC(); // Needed because we clear the store in LoadReservedPlayerNamesDB()
+        sObjectMgr->LoadReservedPlayerNamesDBC();
         handler->SendGlobalGMSysMessage("Reserved Names reloaded.");
         return true;
     }
@@ -829,7 +829,7 @@ public:
     {
         LOG_INFO("server.loading", "Reloading Profanity Names!");
         sObjectMgr->LoadProfanityNamesFromDB();
-        sObjectMgr->LoadProfanityNamesFromDBC(); // Needed because we clear the store in LoadProfanityNamesFromDB()
+        sObjectMgr->LoadProfanityNamesFromDBC();
         handler->SendGlobalGMSysMessage("Profanity Names reloaded.");
         return true;
     }

@@ -360,7 +360,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
     }
 
     // check name limitations
-    uint8 res = ObjectMgr::CheckPlayerName(createInfo->Name, true);
+    uint8 res = ObjectMgr::CheckPlayerName(createInfo->Name, true, GetSessionDbLocaleIndex());
     if (res != CHAR_NAME_SUCCESS)
     {
         if (res != CHAR_NAME_RESERVED || !HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME))
@@ -1423,7 +1423,7 @@ void WorldSession::HandleCharRenameOpcode(WorldPacket& recvData)
         return;
     }
 
-    uint8 res = ObjectMgr::CheckPlayerName(renameInfo->Name, true);
+    uint8 res = ObjectMgr::CheckPlayerName(renameInfo->Name, true, GetSessionDbLocaleIndex());
     if (res != CHAR_NAME_SUCCESS)
     {
         if (res != CHAR_NAME_RESERVED || !HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME))
@@ -1789,7 +1789,8 @@ void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomiz
         return;
     }
 
-    ResponseCodes res = static_cast<ResponseCodes>(ObjectMgr::CheckPlayerName(customizeInfo->Name, true));
+    ResponseCodes res = static_cast<ResponseCodes>(
+        ObjectMgr::CheckPlayerName(customizeInfo->Name, true, GetSessionDbLocaleIndex()));
     if (res != CHAR_NAME_SUCCESS)
     {
         if (res != CHAR_NAME_RESERVED || !HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME))
@@ -2223,7 +2224,8 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
         return;
     }
 
-    ResponseCodes res = static_cast<ResponseCodes>(ObjectMgr::CheckPlayerName(factionChangeInfo->Name, true));
+    ResponseCodes res = static_cast<ResponseCodes>(
+        ObjectMgr::CheckPlayerName(factionChangeInfo->Name, true, GetSessionDbLocaleIndex()));
     if (res != CHAR_NAME_SUCCESS)
     {
         if (res != CHAR_NAME_RESERVED || !HasPermission(rbac::RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_RESERVEDNAME))

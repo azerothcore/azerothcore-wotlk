@@ -1,0 +1,221 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "DBCStores.h"
+#include "ObjectMgr.h"
+#include "Util.h"
+#include "WorldMock.h"
+#include "gtest/gtest.h"
+
+namespace
+{
+    class NameValidationTest : public ::testing::Test
+    {
+    protected:
+        void SetUp() override
+        {
+            _previousWorld = std::move(sWorld);
+            _worldMock = new ::testing::NiceMock<WorldMock>();
+            sWorld.reset(_worldMock);
+
+            ON_CALL(*_worldMock, getIntConfig(CONFIG_MIN_PLAYER_NAME)).WillByDefault(::testing::Return(2));
+            ON_CALL(*_worldMock, getIntConfig(CONFIG_MIN_PET_NAME)).WillByDefault(::testing::Return(2));
+            ON_CALL(*_worldMock, getIntConfig(CONFIG_MIN_CHARTER_NAME)).WillByDefault(::testing::Return(2));
+            ON_CALL(*_worldMock, getIntConfig(CONFIG_STRICT_PLAYER_NAMES)).WillByDefault(::testing::Return(0));
+            ON_CALL(*_worldMock, getIntConfig(CONFIG_STRICT_PET_NAMES)).WillByDefault(::testing::Return(0));
+            ON_CALL(*_worldMock, getIntConfig(CONFIG_STRICT_CHARTER_NAMES)).WillByDefault(::testing::Return(0));
+            ON_CALL(*_worldMock, getBoolConfig(CONFIG_STRICT_NAMES_RESERVED)).WillByDefault(::testing::Return(true));
+            ON_CALL(*_worldMock, getBoolConfig(CONFIG_STRICT_NAMES_PROFANITY)).WillByDefault(::testing::Return(true));
+            ON_CALL(*_worldMock, GetDefaultDbcLocale()).WillByDefault(::testing::Return(LOCALE_enUS));
+        }
+
+        void TearDown() override
+        {
+            for (uint32 id : _reservedIds)
+                sNamesReservedStore.SetEntry(id, nullptr);
+
+            for (uint32 id : _profanityIds)
+                sNamesProfanityStore.SetEntry(id, nullptr);
+
+            ON_CALL(*_worldMock, getBoolConfig(CONFIG_STRICT_NAMES_RESERVED)).WillByDefault(::testing::Return(false));
+            ON_CALL(*_worldMock, getBoolConfig(CONFIG_STRICT_NAMES_PROFANITY)).WillByDefault(::testing::Return(false));
+            sObjectMgr->LoadReservedPlayerNamesDBC();
+            sObjectMgr->LoadProfanityNamesFromDBC();
+
+            sWorld = std::move(_previousWorld);
+        }
+
+        void AddReservedDbc(uint32 id, char const* pattern, int32 language)
+        {
+            auto* entry = new NamesReservedEntry();
+            entry->Pattern = pattern;
+            entry->Language = language;
+            sNamesReservedStore.SetEntry(id, entry);
+            _reservedIds.push_back(id);
+        }
+
+        void AddProfanityDbc(uint32 id, char const* pattern, int32 language)
+        {
+            auto* entry = new NamesProfanityEntry();
+            entry->Pattern = pattern;
+            entry->Language = language;
+            sNamesProfanityStore.SetEntry(id, entry);
+            _profanityIds.push_back(id);
+        }
+
+        std::unique_ptr<IWorld> _previousWorld;
+        ::testing::NiceMock<WorldMock>* _worldMock = nullptr;
+        std::vector<uint32> _reservedIds;
+        std::vector<uint32> _profanityIds;
+    };
+}
+
+TEST_F(NameValidationTest, PerLocaleReservedAndProfanityFilters)
+{
+    AddReservedDbc(1, "\\<devin\\>", LOCALE_frFR);
+    AddReservedDbc(2, "\\<garde\\>", LOCALE_frFR);
+    AddReservedDbc(3, "\\<CON\\>", -1);
+    AddProfanityDbc(1, "blanc", LOCALE_frFR);
+    AddProfanityDbc(2, "\\<Homo\\>", -1);
+    sObjectMgr->LoadReservedPlayerNamesDBC();
+    sObjectMgr->LoadProfanityNamesFromDBC();
+
+    // enUS accepts frFR-only names
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Devin", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Garde", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Blanc", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+    EXPECT_EQ(ObjectMgr::CheckPetName("Garde", LOCALE_enUS), PET_NAME_SUCCESS);
+    EXPECT_TRUE(ObjectMgr::IsValidCharterName("Garde", LOCALE_enUS));
+
+    // frFR rejects frFR-only names (including substring profanity match)
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Devin", true, LOCALE_frFR), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Garde", true, LOCALE_frFR), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Blanc", true, LOCALE_frFR), CHAR_NAME_PROFANE);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Leblanc", true, LOCALE_frFR), CHAR_NAME_PROFANE);
+    EXPECT_EQ(ObjectMgr::CheckPetName("Garde", LOCALE_frFR), PET_NAME_RESERVED);
+    EXPECT_FALSE(ObjectMgr::IsValidCharterName("The Devin", LOCALE_frFR));
+
+    // Language -1 entries apply to every locale
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Con", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Con", true, LOCALE_frFR), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Homo", true, LOCALE_enUS), CHAR_NAME_PROFANE);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Homo", true, LOCALE_ruRU), CHAR_NAME_PROFANE);
+}
+
+TEST_F(NameValidationTest, WordBoundariesRegexAndCaseFolding)
+{
+    AddReservedDbc(1, "\\<Tybress\\>", LOCALE_enUS);
+    AddReservedDbc(2, "\\<callist[aeo]\\>", LOCALE_enUS);
+    AddReservedDbc(3, "\\<ju+das", LOCALE_enUS);
+    AddReservedDbc(4, "gm\\>", LOCALE_enUS);
+    AddReservedDbc(5, "\\<devin\\>", LOCALE_frFR);
+    AddReservedDbc(6,
+        "\\<\xD0\x9D\xD0\xB5\xD0\xB8\xD0\xB7\xD0\xB2\xD0\xB5\xD1\x81\xD1\x82\xD0\xBD\xD0\xBE\\>",
+        LOCALE_ruRU);
+    AddProfanityDbc(1, "\\<eichelk\xC3\xA4se\\>", LOCALE_enUS);
+    sObjectMgr->LoadReservedPlayerNamesDBC();
+    sObjectMgr->LoadProfanityNamesFromDBC();
+
+    // Mixed-case pattern and character class
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Tybress", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Callisto", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Callista", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Callistu", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+
+    // Prefix-only word boundary (\<) and suffix-only word boundary (\>)
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Juudas", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Judasman", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Ajudas", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Foogm", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Gman", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+
+    // Non-ASCII letters do not create false word boundaries (Deviné != Devin)
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Devinus", true, LOCALE_frFR), CHAR_NAME_SUCCESS);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Devin\xC3\xA9", true, LOCALE_frFR), CHAR_NAME_SUCCESS);
+
+    // Non-ASCII case-insensitive match ("EICHELKÄSE" matches "\<eichelkäse\>")
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("EICHELK\xC3\x84SE", true, LOCALE_enUS), CHAR_NAME_PROFANE);
+
+    // Cyrillic word boundaries ("Неизвестно" matches, "Неизвестност" does not)
+    EXPECT_EQ(
+        ObjectMgr::CheckPlayerName(
+            "\xD0\x9D\xD0\xB5\xD0\xB8\xD0\xB7\xD0\xB2\xD0\xB5\xD1\x81\xD1\x82\xD0\xBD\xD0\xBE",
+            true, LOCALE_ruRU),
+        CHAR_NAME_RESERVED);
+    EXPECT_EQ(
+        ObjectMgr::CheckPlayerName(
+            "\xD0\x9D\xD0\xB5\xD0\xB8\xD0\xB7\xD0\xB2\xD0\xB5\xD1\x81\xD1\x82\xD0\xBD\xD0\xBE\xD1\x81\xD1\x82",
+            true, LOCALE_ruRU),
+        CHAR_NAME_SUCCESS);
+}
+
+TEST_F(NameValidationTest, LoginCheckSkipsDbcRegexFilters)
+{
+    AddReservedDbc(1, "\\<devin\\>", LOCALE_frFR);
+    AddProfanityDbc(1, "blanc", LOCALE_frFR);
+    sObjectMgr->LoadReservedPlayerNamesDBC();
+    sObjectMgr->LoadProfanityNamesFromDBC();
+
+    // Existing characters logging in (create == false) are not forced to rename by DBC filters
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Devin", false, LOCALE_frFR), CHAR_NAME_SUCCESS);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Leblanc", false, LOCALE_frFR), CHAR_NAME_SUCCESS);
+}
+
+TEST_F(NameValidationTest, InvalidDbcPatternsAreSkippedSafely)
+{
+    AddReservedDbc(1, "[unclosed", LOCALE_enUS);
+    AddReservedDbc(2, "\\<devin\\>", 99);
+    AddReservedDbc(3, "\\<arthas\\>", LOCALE_enUS);
+    sObjectMgr->LoadReservedPlayerNamesDBC();
+
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Devin", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+    // Out-of-range locale values fall back safely to the default locale
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, TOTAL_LOCALES), CHAR_NAME_RESERVED);
+    EXPECT_EQ(
+        ObjectMgr::CheckPlayerName("Devin", true, static_cast<LocaleConstant>(TOTAL_LOCALES + 1)),
+        CHAR_NAME_SUCCESS);
+}
+
+TEST_F(NameValidationTest, CharsetAcceptsDiaeresisYAndCjkCompatibility)
+{
+    EXPECT_TRUE(isExtendedLatinCharacter(0x00FF));
+    EXPECT_TRUE(isEastAsianCharacter(0xF900));
+    EXPECT_TRUE(isEastAsianCharacter(0xFAFF));
+
+    // "Zoÿa" (U+00FF = 0xC3 0xBF)
+    std::string zoya = "zo\xC3\xBF""a";
+    ASSERT_TRUE(normalizePlayerName(zoya));
+    EXPECT_EQ(zoya, "Zo\xC3\xBF""a");
+    EXPECT_EQ(ObjectMgr::CheckPlayerName(zoya, true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+
+    // U+F900 U+F901 (0xEF 0xA4 0x80, 0xEF 0xA4 0x81)
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("\xEF\xA4\x80\xEF\xA4\x81", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+}
+
+TEST_F(NameValidationTest, NormalizePlayerNameKeepsLeadingSharpS)
+{
+    // "ßeta" (U+00DF = 0xC3 0x9F) must remain lowercase sharp s, not become U+1E9E
+    std::string name = "\xC3\x9F""ETA";
+    ASSERT_TRUE(normalizePlayerName(name));
+    EXPECT_EQ(name, "\xC3\x9F""eta");
+    EXPECT_EQ(ObjectMgr::CheckPlayerName(name, true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+
+    // Pre-existing names stored with U+1E9E (ẞ) are rejected at login so they trigger AT_LOGIN_RENAME
+    EXPECT_FALSE(isExtendedLatinCharacter(0x1E9E));
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("\xE1\xBA\x9E""eta", false, LOCALE_enUS), CHAR_NAME_MIXED_LANGUAGES);
+}

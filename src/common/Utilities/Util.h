@@ -127,15 +127,11 @@ inline bool isExtendedLatinCharacter(wchar_t wchar)
     {
         return true;
     }
-    if (wchar >= 0x00F8 && wchar <= 0x00FE)                  // LATIN SMALL LETTER O WITH STROKE - LATIN SMALL LETTER THORN
+    if (wchar >= 0x00F8 && wchar <= 0x00FF)                  // LATIN SMALL LETTER O WITH STROKE - LATIN SMALL LETTER Y WITH DIAERESIS
     {
         return true;
     }
     if (wchar >= 0x0100 && wchar <= 0x012F)                  // LATIN CAPITAL LETTER A WITH MACRON - LATIN SMALL LETTER I WITH OGONEK
-    {
-        return true;
-    }
-    if (wchar == 0x1E9E)                                     // LATIN CAPITAL LETTER SHARP S
     {
         return true;
     }
@@ -182,6 +178,10 @@ inline bool isEastAsianCharacter(wchar_t wchar)
         return true;
     }
     if (wchar >= 0xAC00 && wchar <= 0xD7A3)                  // Hangul Syllables
+    {
+        return true;
+    }
+    if (wchar >= 0xF900 && wchar <= 0xFAFF)                  // CJK Compatibility Ideographs
     {
         return true;
     }
