@@ -1,3 +1,4 @@
+-- DB update 2026_12_10_01 -> 2026_12_12_00
 -- The Black Knight's Fall (13664): The Black Knight (33785) is attackable right after being summoned
 -- and can be killed before his on-foot phase starts. He also evaded in phase 2 once he went 16 s without
 -- taking damage, because his leash home position was still Squire Cavin's summon spot, out of leash range.
