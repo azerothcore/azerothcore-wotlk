@@ -3002,6 +3002,11 @@ private:
     Item* _StoreItem(uint16 pos, Item* pItem, uint32 count, bool clone, bool update);
     Item* _LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint32 timeDiff, Field* fields);
 
+    // trans: holds a guild-paid repair's bank debit until the caller saves it with the repaired items
+    // guildRefused: set once a guild bank withdrawal was refused, so a repair-all reports it once
+    uint32 _DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank,
+        CharacterDatabaseTransaction trans, bool& guildRefused);
+
     CinematicMgr _cinematicMgr;
 
     typedef GuidSet RefundableItemsSet;

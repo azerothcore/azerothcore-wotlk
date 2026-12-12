@@ -4880,21 +4880,49 @@ void Player::DurabilityPointLossForEquipSlot(EquipmentSlots slot)
 
 uint32 Player::DurabilityRepairAll(bool cost, float discountMod, bool guildBank)
 {
+    // a guild-paid repair saves the guild bank debit and the repaired items together
+    CharacterDatabaseTransaction trans = guildBank ? CharacterDatabase.BeginTransaction() : nullptr;
+    bool guildRefused = false;
+
     uint32 TotalCost = 0;
     // equipped, backpack, bags itself
     for (uint8 i = EQUIPMENT_SLOT_START; i < INVENTORY_SLOT_ITEM_END; i++)
-        TotalCost += DurabilityRepair(((INVENTORY_SLOT_BAG_0 << 8) | i), cost, discountMod, guildBank);
+        TotalCost += _DurabilityRepair(
+            ((INVENTORY_SLOT_BAG_0 << 8) | i), cost, discountMod, guildBank, trans, guildRefused);
 
     // bank, buyback and keys not repaired
 
     // items in inventory bags
     for (uint8 j = INVENTORY_SLOT_BAG_START; j < INVENTORY_SLOT_BAG_END; j++)
         for (uint8 i = 0; i < MAX_BAG_SIZE; i++)
-            TotalCost += DurabilityRepair(((j << 8) | i), cost, discountMod, guildBank);
+            TotalCost += _DurabilityRepair(((j << 8) | i), cost, discountMod, guildBank, trans, guildRefused);
+
+    if (trans && TotalCost)
+    {
+        SaveInventoryAndGoldToDB(trans);
+        CharacterDatabase.CommitTransaction(trans);
+    }
+
     return TotalCost;
 }
 
 uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank)
+{
+    CharacterDatabaseTransaction trans = guildBank ? CharacterDatabase.BeginTransaction() : nullptr;
+    bool guildRefused = false;
+    uint32 TotalCost = _DurabilityRepair(pos, cost, discountMod, guildBank, trans, guildRefused);
+
+    if (trans && TotalCost)
+    {
+        SaveInventoryAndGoldToDB(trans);
+        CharacterDatabase.CommitTransaction(trans);
+    }
+
+    return TotalCost;
+}
+
+uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank,
+    CharacterDatabaseTransaction trans, bool& guildRefused)
 {
     Item* item = GetItemByPos(pos);
 
@@ -4931,11 +4959,17 @@ uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool g
             }
 
             uint32 dmultiplier = dcost->multiplier[ItemSubClassToDurabilityMultiplierId(ditemProto->Class, ditemProto->SubClass)];
-            uint32 costs = uint32(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
 
-            costs = uint32(costs * discountMod * sWorld->getRate(RATE_REPAIRCOST));
+            // Same rounding as the price the client shows: the cost is rounded to float, then half away from zero
+            // with a minimum of 1, then the discounted cost (in float) to the nearest copper, ties to even
+            float const baseCost = float(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
+            uint32 costs = std::max(uint32(double(baseCost) + 0.5), 1u);
+            costs = uint32(std::lrint(float(costs) * discountMod));
 
-            if (costs == 0)                                   //fix for ITEM_QUALITY_ARTIFACT
+            // Rate.RepairCost is not known to the client
+            costs = uint32(costs * sWorld->getRate(RATE_REPAIRCOST));
+
+            if (costs == 0)                                   // a Rate.RepairCost below 1
                 costs = 1;
 
             if (guildBank)
@@ -4950,8 +4984,12 @@ uint32 Player::DurabilityRepair(uint16 pos, bool cost, float discountMod, bool g
                 if (!guild)
                     return TotalCost;
 
-                if (!guild->HandleMemberWithdrawMoney(GetSession(), costs, true))
+                // the client gets one refusal for a repair-all, not one per item
+                if (!guild->HandleMemberWithdrawMoney(GetSession(), costs, true, !guildRefused, trans))
+                {
+                    guildRefused = true;
                     return TotalCost;
+                }
 
                 TotalCost = costs;
             }
