@@ -294,8 +294,9 @@ SNIFFED_COLUMNS = {
 # Server-side columns that decide which script drives an entry
 SCRIPT_COLUMNS = ["AIName", "ScriptName"]
 
-# Something that kept a file or a check from being looked at. It fails the run like an error,
-# but it is not a codestyle finding, so it is counted and labelled apart.
+# Something that kept a file or a check from being looked at, or a file that can't go in as it
+# is whatever it holds. It fails the run like an error, but it is not a codestyle finding, so it
+# is counted and labelled apart.
 def print_fatal(message: str) -> None:
     global current_error_category, fatal_count
 
@@ -834,6 +835,10 @@ def sanitize_sql_line(text: str, in_block_comment: bool, string_quote: str, lite
                     closing += 2
                     continue
                 if text[closing] == string_quote:
+                    # A doubled quote is a quote inside the string, not its end
+                    if text.startswith(string_quote, closing + 1):
+                        closing += 2
+                        continue
                     break
                 closing += 1
             if literals is not None:
@@ -1713,27 +1718,46 @@ def schema_files() -> dict:
             files[database] += [(path, False) for path in update_files]
     return files
 
-# An ALTER TABLE kept in a string, the way an update runs it only where it is still needed:
-# SET @sql = IF(..., 'ALTER TABLE ...', 'SELECT 1'); PREPARE stmt FROM @sql; EXECUTE stmt;
-PREPARED_ALTER = re.compile(r"'(\s*ALTER\s+TABLE\b(?:[^'\\]|\\.|'')*)'", re.IGNORECASE)
+SET_VARIABLE = re.compile(r"SET\s+@\w+\s*:?=", re.IGNORECASE)
 
 # A whole file without its comments and with every string emptied, the lines kept apart. A
 # commented-out ALTER TABLE or a word in a COMMENT '...' text must not change the schema.
-# An ALTER TABLE that is the text of a string, for a prepared statement, is added as a
-# statement of its own: it does change the schema.
+#
+# One kind of string does change it: the ALTER TABLE an update keeps in a variable to run it
+# only where it is still needed,
+#   SET @sql = IF(..., 'ALTER TABLE ...', 'SELECT 1'); PREPARE stmt FROM @sql; EXECUTE stmt;
+# Such a string is added as a statement of its own, right after the SET that holds it, so the
+# statements keep their order. Only a string of a SET @variable counts, and only a whole one:
+# a text in an INSERT that starts with ALTER TABLE is data, and one built with CONCAT is not read.
 def sanitized_sql(content: str, prepared: bool = True) -> str:
     kept = []
+    literals = []
     in_block_comment = False
     string_quote = ''
+    statement_open = False
+    statement_is_set = False
+    statement_literals = 0  # where the strings of the statement in progress start
     for line in content.split("\n"):
-        text, in_block_comment, string_quote = sanitize_sql_line(line.strip(), in_block_comment, string_quote)
+        strings_before = len(literals)
+        text, in_block_comment, string_quote = sanitize_sql_line(
+            line.strip(), in_block_comment, string_quote, literals if prepared else None)
         kept.append(text)
-    if prepared and "ALTER" in content.upper():
-        visible = re.sub(r"/\*.*?\*/", " ", content, flags = re.DOTALL)
-        visible = "\n".join(line for line in visible.split("\n") if not line.lstrip().startswith(("--", "#")))
-        for match in PREPARED_ALTER.finditer(visible):
-            statement = match.group(1).replace("''", "'").replace("\\'", "'")
-            kept.append(sanitized_sql(statement, prepared = False) + ";")
+        if not prepared:
+            continue
+        parts = text.split(';')
+        for index, part in enumerate(parts):
+            if part.strip() and not statement_open:
+                statement_open = True
+                statement_is_set = SET_VARIABLE.match(part.strip()) is not None
+                statement_literals = strings_before
+            if index < len(parts) - 1 and statement_open:  # a ";" ends the statement here
+                if statement_is_set:
+                    for literal in literals[statement_literals:]:
+                        if re.match(r"\s*ALTER\s+TABLE\b", literal, re.IGNORECASE):
+                            statement = literal.replace("''", "'").replace('""', '"').replace("\\'", "'")
+                            kept.append(sanitized_sql(statement, prepared = False) + ";")
+                statement_open = False
+                statement_literals = len(literals)
     return "\n".join(kept)
 
 # The column types of every table, read from the SQL of the repository: the base files, then
@@ -2068,7 +2092,8 @@ def main() -> None:
     if arguments.schema_dir:
         global schema_root
         schema_root = os.path.abspath(arguments.schema_dir)
-        if not any(paths for paths in schema_files().values()):
+        # Files alone are not enough: a folder of updates without one table definition
+        if not load_schema():
             wrong_schema_dir = arguments.schema_dir
 
     # A character the console can't encode, in a path for example, must not end the run

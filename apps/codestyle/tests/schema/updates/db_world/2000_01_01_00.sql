@@ -16,5 +16,18 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- The same in a comment must not reach the schema:
+-- The same in a comment must not reach the schema, on a line of its own or after a statement:
 -- SET @sql = 'ALTER TABLE `prep_fixture` MODIFY `val` TINYINT UNSIGNED NOT NULL DEFAULT 0';
+SET @unused = 1; -- SET @sql = 'ALTER TABLE `prep_fixture` MODIFY `val` TINYINT UNSIGNED NOT NULL DEFAULT 0';
+
+-- A text that starts with ALTER TABLE is data when it is not the string of a SET @variable
+DELETE FROM `prep_fixture_notes` WHERE `id` = 1;
+INSERT INTO `prep_fixture_notes` (`id`, `note`) VALUES
+(1, 'ALTER TABLE `prep_fixture` MODIFY `added` INT UNSIGNED NOT NULL DEFAULT 0');
+
+-- A later statement wins over an earlier prepared one: `ordered` ends as SMALLINT
+SET @sql = "ALTER TABLE `prep_fixture` ADD COLUMN `ordered` INT UNSIGNED NOT NULL DEFAULT 0";
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+ALTER TABLE `prep_fixture` MODIFY `ordered` SMALLINT UNSIGNED NOT NULL DEFAULT 0;

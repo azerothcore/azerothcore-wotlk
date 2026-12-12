@@ -635,6 +635,57 @@ class RegressionTest(unittest.TestCase):
         result = self.check(b"UPDATE `prep_fixture` SET `added` = 256 WHERE `id` = 2;\n")
         self.assertIn("Value 256 does not fit `added` of `prep_fixture` (TINYINT UNSIGNED", result.stdout)
 
+    def test_prepared_alter_table_is_only_the_string_of_a_set(self) -> None:
+        # tests/schema: the ALTER after a statement's "--" and the one that is a text in an INSERT change
+        # nothing. `ordered` is added as INT by a prepared ALTER in double quotes, then made SMALLINT by a
+        # plain one below it, and the later statement wins.
+        result = self.check(
+            b"UPDATE `prep_fixture` SET `val` = 300 WHERE `id` = 1;\n"
+            b"UPDATE `prep_fixture` SET `ordered` = 65535 WHERE `id` = 2;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Value range check: Passed", result.stdout)
+        result = self.check(
+            b"UPDATE `prep_fixture` SET `added` = 256 WHERE `id` = 1;\n"
+            b"UPDATE `prep_fixture` SET `ordered` = 70000 WHERE `id` = 2;\n")
+        self.assertIn("Value 256 does not fit `added` of `prep_fixture` (TINYINT UNSIGNED", result.stdout)
+        self.assertIn("Value 70000 does not fit `ordered` of `prep_fixture` (SMALLINT UNSIGNED", result.stdout)
+
+    def test_schema_dir_with_files_but_no_table_is_fatal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            os.makedirs(os.path.join(directory, "schema", "updates", "db_world"))
+            with open(os.path.join(directory, "schema", "updates", "db_world", "2000_01_01_00.sql"), "wb") as file:
+                file.write(b"UPDATE `game_tele` SET `name` = 'x' WHERE `id` = 1;\n")
+            path = os.path.join(directory, "case.sql")
+            with open(path, "wb") as file:
+                file.write(b"UPDATE `creature` SET `phaseMask` = 4294967296 WHERE `guid` = 1 AND `id` = 2;\n")
+            environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
+            result = subprocess.run(
+                [sys.executable, SCRIPT, "--no-emoji", "--schema-dir", os.path.join(directory, "schema"), path],
+                cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+                encoding = "utf-8")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("[FATAL]   No table definitions found in --schema-dir", result.stdout)
+
+    def test_delete_by_alias_through_a_join_using_keeps_the_template_tables(self) -> None:
+        result = self.check(
+            b"DELETE `ct` FROM `npc_vendor` `t1` JOIN `creature_template` `ct` USING (`entry`) "
+            b"WHERE `ct`.`entry` = 1;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Entries from creature_template should not be deleted", result.stdout)
+
+    def test_updates_with_texts_sharing_a_line_are_not_compared(self) -> None:
+        result = self.check(
+            b"UPDATE `game_tele` SET `name` = 'uno' WHERE `id` = 1; "
+            b"UPDATE `game_tele` SET `name` = 'dos' WHERE `id` = 2;\n")
+        self.assertNotIn("consolidated", result.stdout)
+
+    def test_doubled_quote_stays_inside_its_string(self) -> None:
+        # 'it''s; DELETE ...' is one text: the ";" and the DELETE in it are no SQL
+        result = self.check(
+            b"UPDATE `game_tele` SET `name` = 'it''s; DELETE FROM `creature_template`' WHERE `id` = 1;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("should not be deleted", result.stdout)
+
     def test_qualified_delete_opens_its_table_for_the_insert(self) -> None:
         result = self.check(
             b"DELETE FROM `acore_world`.`game_tele` WHERE `id` = 1;\n"
