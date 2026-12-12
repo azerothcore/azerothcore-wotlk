@@ -1,0 +1,42 @@
+name: Codestyle Tests
+on:
+  pull_request:
+    types:
+      - opened
+      - reopened
+      - synchronize
+      - ready_for_review
+    paths:
+      - apps/codestyle/**
+      - .github/workflows/codestyle-tests.yml
+
+concurrency:
+  # New commits on a PR cancel the still-running tests on the old commit.
+  # github.ref is refs/pull/<N>/merge, so the group is stable per PR.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    name: Codestyle script tests
+    if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The pull request is checked out as a merge commit: its first parent is the
+          # base branch, which is all the last step needs to list the changed files
+          fetch-depth: 2
+      - name: Setup python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+      - name: Run the codestyle script tests
+        run: python -m unittest discover -s apps/codestyle/tests -v
+      - name: Warn when the SQL script changed without its tests
+        run: |
+          changed=$(git diff --name-only HEAD^1 HEAD)
+          if echo "$changed" | grep -qx 'apps/codestyle/codestyle-sql.py' \
+            && ! echo "$changed" | grep -q '^apps/codestyle/tests/'; then
+            echo "::warning file=apps/codestyle/codestyle-sql.py::codestyle-sql.py changed but apps/codestyle/tests did not. A new or changed check needs a block in all_errors.sql and its message in test_codestyle_sql.py."
+          fi
