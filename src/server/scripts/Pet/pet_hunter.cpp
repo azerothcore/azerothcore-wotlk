@@ -166,7 +166,8 @@ class spell_pet_snake_trap_random_aggro : public SpellScript
         Creature* snake = GetCaster()->ToCreature();
         targets.remove_if([snake](WorldObject* target)
         {
-            return !snake->CanSeeOrDetect(target) || !snake->CanCreatureAttack(target->ToUnit());
+            Unit* unit = target->ToUnit();
+            return unit->HasBreakableByDamageCrowdControlAura(snake) || !snake->CanCreatureAttack(unit);
         });
 
         Acore::Containers::RandomResize(targets, 1);
