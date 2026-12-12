@@ -1,3 +1,4 @@
+-- DB update 2026_12_12_01 -> 2026_12_12_02
 -- The Rescue (498): Drull and Tog'thar say their lines when freed (ported from TrinityCore de592697c1)
 
 -- Locked ball and chain

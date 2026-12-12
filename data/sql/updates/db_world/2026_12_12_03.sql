@@ -1,3 +1,4 @@
+-- DB update 2026_12_12_02 -> 2026_12_12_03
 --
 DELETE FROM `waypoints` WHERE `entry` = 3984;
 
