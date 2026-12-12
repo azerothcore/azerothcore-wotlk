@@ -207,6 +207,8 @@ void WorldConfig::BuildConfigCache()
 
     SetConfigValue<uint32>(CONFIG_SOCKET_TIMEOUTTIME, "SocketTimeOutTime", 900000);
     SetConfigValue<uint32>(CONFIG_SOCKET_TIMEOUTTIME_ACTIVE, "SocketTimeOutTimeActive", 60000);
+    SetConfigValue<uint32>(CONFIG_FAR_TELEPORT_TIMEOUT, "FarTeleportTimeout", 60, ConfigValueCache::Reloadable::Yes,
+        [](uint32 const& value) { return value == 0 || value >= 30; }, "== 0 || >= 30");
 
     SetConfigValue<float>(CONFIG_GROUP_XP_DISTANCE, "MaxGroupXPDistance", 74.0f);
     SetConfigValue<float>(CONFIG_MAX_RECRUIT_A_FRIEND_DISTANCE, "MaxRecruitAFriendBonusDistance", 100.0f);

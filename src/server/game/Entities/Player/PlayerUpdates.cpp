@@ -416,6 +416,7 @@ void Player::Update(uint32 p_time)
     if (HasDelayedTeleport() /* && IsAlive()*/)
     {
         SetHasDelayedTeleport(false);
+        SetSemaphoreTeleportFar(0);
         TeleportTo(teleportStore_dest, teleportStore_options);
     }
 

@@ -187,6 +187,8 @@ WorldSession::~WorldSession()
     delete _RBACData;
 
     ///- empty incoming packet queue
+    DrainDeferredFarTeleportPackets();
+
     WorldPacket* packet = nullptr;
     while (_recvQueue.next(packet))
     {
@@ -386,6 +388,73 @@ bool WorldSession::IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBy
     return false;
 }
 
+bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
+{
+    if (!_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar())
+        return false;
+
+    // The client sends each cache query once and waits for the answer until logout,
+    // so these must be answered after the worldport ack instead of being dropped.
+    switch (opcode)
+    {
+        case CMSG_NAME_QUERY:
+        case CMSG_PET_NAME_QUERY:
+        case CMSG_ITEM_QUERY_SINGLE:
+        case CMSG_ITEM_NAME_QUERY:
+        case CMSG_ITEM_TEXT_QUERY:
+        case CMSG_PAGE_TEXT_QUERY:
+        case CMSG_QUEST_QUERY:
+        case CMSG_GAMEOBJECT_QUERY:
+        case CMSG_CREATURE_QUERY:
+        case CMSG_NPC_TEXT_QUERY:
+        case CMSG_PETITION_QUERY:
+        case CMSG_ARENA_TEAM_QUERY:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool WorldSession::IsFarTeleportTimedOut(time_t now, uint32 timeout) const
+{
+    // A real transfer removes the player from the old map; a delayed or aborted one leaves them in world
+    if (!timeout || !_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar()
+        || _player->HasDelayedTeleport())
+        return false;
+
+    return now - _player->GetSemaphoreTeleportFar() >= time_t(timeout);
+}
+
+void WorldSession::DrainDeferredFarTeleportPackets()
+{
+    for (WorldPacket* deferred : _farTeleportDeferredPackets)
+    {
+        _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
+        _recvQueueBytes.fetch_sub(deferred->size(), std::memory_order_relaxed);
+        delete deferred;
+    }
+
+    _farTeleportDeferredPackets.clear();
+}
+
+void WorldSession::FlushDeferredFarTeleportPackets()
+{
+    if (_farTeleportDeferredPackets.empty())
+        return;
+
+    if (_player && !_player->IsInWorld() && _player->IsBeingTeleportedFar())
+        return;
+
+    if (_player && _player->IsInWorld())
+    {
+        // Packets stayed counted in _recvQueueCount / _recvQueueBytes while deferred
+        _recvQueue.readd(_farTeleportDeferredPackets.begin(), _farTeleportDeferredPackets.end());
+        _farTeleportDeferredPackets.clear();
+    }
+    else
+        DrainDeferredFarTeleportPackets();
+}
+
 WorldSession::RejectedPacketLogLimiter::Result WorldSession::RejectedPacketLogLimiter::Record(TimePoint now)
 {
     Result res;
@@ -512,16 +581,29 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
 
     constexpr uint32 MAX_PROCESSED_PACKETS_IN_SAME_WORLDSESSION_UPDATE = 150;
 
+    FlushDeferredFarTeleportPackets();
+
     while (m_Socket && _recvQueue.next(packet, updater))
     {
-        _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
-        _recvQueueBytes.fetch_sub(packet->size(), std::memory_order_relaxed);
-
+        std::size_t const packetSize = packet->size();
         OpcodeClient opcode = static_cast<OpcodeClient>(packet->GetOpcode());
         ClientOpcodeHandler const* opHandle = opcodeTable[opcode];
 
         METRIC_DETAILED_TIMER("worldsession_update_opcode_time", METRIC_TAG("opcode", opHandle->Name));
         LOG_DEBUG("network", "message id {} ({}) under READ", opcode, opHandle->Name);
+
+        // Kept until the worldport ack before AntiDOS sees it, so a query waiting for several updates is counted once.
+        // Stays counted in _recvQueueCount / _recvQueueBytes until processed or discarded.
+        if (ShouldRequeueDuringFarTeleport(opcode))
+        {
+            _farTeleportDeferredPackets.push_back(packet);
+
+            processedPackets++;
+            if (processedPackets > MAX_PROCESSED_PACKETS_IN_SAME_WORLDSESSION_UPDATE)
+                break;
+
+            continue;
+        }
 
         WorldSession::DosProtection::Policy const evaluationPolicy = AntiDOS.EvaluateOpcode(*packet, currentTime);
         switch (evaluationPolicy)
@@ -537,6 +619,12 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                 break;
             default:
                 break;
+        }
+
+        if (deletePacket)
+        {
+            _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
+            _recvQueueBytes.fetch_sub(packetSize, std::memory_order_relaxed);
         }
 
         if (evaluationPolicy == WorldSession::DosProtection::Policy::Process
@@ -671,6 +759,8 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
 
         deletePacket = true;
 
+        FlushDeferredFarTeleportPackets();
+
         processedPackets++;
 
         //process only a max amout of packets in 1 Update() call.
@@ -680,15 +770,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
     }
 
     if (!requeuePackets.empty())
-    {
-        std::size_t requeueBytes = 0;
-        for (WorldPacket const* requeued : requeuePackets)
-            requeueBytes += requeued->size();
-
-        _recvQueueCount.fetch_add(requeuePackets.size(), std::memory_order_relaxed);
-        _recvQueueBytes.fetch_add(requeueBytes, std::memory_order_relaxed);
         _recvQueue.readd(requeuePackets.begin(), requeuePackets.end());
-    }
 
     METRIC_VALUE("processed_packets", processedPackets);
     METRIC_VALUE("addon_messages", _addonMessageReceiveCount.load());
@@ -724,9 +806,21 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             _warden->Update(diff);
         }
 
+        // The old map stays linked to the player until the worldport ack. A client still loading
+        // handles the new map's packets once its load is done, as it would after its own ack.
+        uint32 const farTeleportTimeout = sWorld->getIntConfig(CONFIG_FAR_TELEPORT_TIMEOUT);
+        if (m_Socket && IsFarTeleportTimedOut(currentTime, farTeleportTimeout))
+        {
+            LOG_INFO("network", "{} did not acknowledge a far teleport within {} seconds, finishing it",
+                GetPlayerInfo(), farTeleportTimeout);
+            HandleMoveWorldportAck();
+            FlushDeferredFarTeleportPackets();
+        }
+
         if (ShouldLogOut(currentTime) && !m_playerLoading)
         {
             LogoutPlayer(true);
+            FlushDeferredFarTeleportPackets();
         }
 
         if (m_Socket && !m_Socket->IsOpen())
