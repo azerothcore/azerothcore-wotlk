@@ -142,8 +142,8 @@ static bool ShouldMailRollWonItem(Group const* group, Roll const* roll, Inventor
 Group::Group() : m_leaderName(""), m_groupType(GROUPTYPE_NORMAL),
     m_dungeonDifficulty(DUNGEON_DIFFICULTY_NORMAL), m_raidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL),
     m_bfGroup(nullptr), m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
-    m_subGroupsCounts(nullptr), m_counter(0), m_maxEnchantingLevel(0), _difficultyChangePreventionTime(0),
-    _difficultyChangePreventionType(DIFFICULTY_PREVENTION_CHANGE_NONE)
+    m_subGroupsCounts(nullptr), m_counter(0), m_maxEnchantingLevel(0), LeaderOffline(false),
+    _difficultyChangePreventionTime(0), _difficultyChangePreventionType(DIFFICULTY_PREVENTION_CHANGE_NONE)
 {
     sScriptMgr->OnConstructGroup(this);
 }
@@ -179,6 +179,75 @@ Group::~Group()
 
     // Sub group counters clean up
     delete[] m_subGroupsCounts;
+}
+
+void Group::Update(uint32 diff)
+{
+    if (!LeaderOffline || (m_groupType != GROUPTYPE_NORMAL && m_groupType != GROUPTYPE_RAID))
+        return;
+
+    LeaderOfflineTimer.Update(diff);
+    if (LeaderOfflineTimer.Passed())
+    {
+        // ChangeLeader() stops the timer on success; with nobody online, keep the handover pending and retry
+        if (!SelectNewPartyOrRaidLeader())
+            LeaderOfflineTimer.Reset(10 * IN_MILLISECONDS);
+    }
+}
+
+bool Group::SelectNewPartyOrRaidLeader()
+{
+    Player* newLeader = nullptr;
+
+    // Attempt to give leadership to an assistant first
+    if (m_groupType == GROUPTYPE_RAID)
+    {
+        for (MemberSlot const& memberSlot : m_memberSlots)
+        {
+            if (memberSlot.guid != m_leaderGuid && (memberSlot.flags & MEMBER_FLAG_ASSISTANT))
+            {
+                if (Player* player = ObjectAccessor::FindConnectedPlayer(memberSlot.guid))
+                {
+                    newLeader = player;
+                    break;
+                }
+            }
+        }
+    }
+
+    // If there aren't assistants in raid, or if the group is not a raid, pick the first available member
+    if (!newLeader)
+    {
+        for (MemberSlot const& memberSlot : m_memberSlots)
+        {
+            if (memberSlot.guid == m_leaderGuid)
+                continue;
+
+            if (Player* player = ObjectAccessor::FindConnectedPlayer(memberSlot.guid))
+            {
+                newLeader = player;
+                break;
+            }
+        }
+    }
+
+    if (!newLeader)
+        return false;
+
+    ChangeLeader(newLeader->GetGUID());
+    SendUpdate();
+    return m_leaderGuid == newLeader->GetGUID();
+}
+
+void Group::StartLeaderOfflineTimer()
+{
+    LeaderOffline = true;
+    LeaderOfflineTimer.Reset(2 * MINUTE * IN_MILLISECONDS);
+}
+
+void Group::StopLeaderOfflineTimer()
+{
+    LeaderOffline = false;
 }
 
 bool Group::Create(Player* leader)
@@ -869,6 +938,7 @@ void Group::ChangeLeader(ObjectGuid newLeaderGuid)
         oldLeader->RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
 
     newLeader->SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+    StopLeaderOfflineTimer();
     ObjectGuid const oldLeaderGuid = m_leaderGuid;
     m_leaderGuid = newLeader->GetGUID();
     m_leaderName = newLeader->GetName();

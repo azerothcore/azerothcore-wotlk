@@ -43,6 +43,8 @@ public:
     void AddGroup(Group* group);
     void RemoveGroup(Group* group);
 
+    void Update(uint32 diff);
+
     void QueueEndRoll(ObjectGuid::LowType groupLowGuid, ObjectGuid lootSourceGuid);
     void ProcessPendingEndRolls();
 

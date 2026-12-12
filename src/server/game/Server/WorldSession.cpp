@@ -1036,10 +1036,16 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         _player->CleanupChannels();
 
         //! Send update to group and reset stored max enchanting level
-        if (_player->GetGroup())
+        if (Group* group = _player->GetGroup())
         {
-            _player->GetGroup()->SendUpdate();
-            _player->GetGroup()->ResetMaxEnchantingLevel();
+            group->SendUpdate();
+            group->ResetMaxEnchantingLevel();
+            // In Wintergrasp GetGroup() is the battlefield raid; the player's own group is the original one
+            Group* ownGroup = _player->GetOriginalGroup() ? _player->GetOriginalGroup() : group;
+
+            // In cluster mode the group service owns leadership; this node's copy must not change it
+            if (!sToCloud9Sidecar->ClusterModeEnabled() && ownGroup->GetLeaderGUID() == _player->GetGUID())
+                ownGroup->StartLeaderOfflineTimer();
 
             if (_player->GetMap()->IsDungeon() || _player->GetMap()->IsRaidOrHeroicDungeon())
             {
