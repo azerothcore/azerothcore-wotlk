@@ -6,7 +6,7 @@ upstream sniff evidence, cited in the PR; no evidence → fix the behaviour else
 or ask. How to judge and stamp a change: "Sniffed template columns" in `templates.md`, `../retail-evidence.md`,
 `VerifiedBuild` in `../sql-guidelines.md`.
 
-The linter warns on every write to the columns of the first three sections (`SNIFFED_COLUMNS` in
+The linter warns on every write to the columns of the first four sections (`SNIFFED_COLUMNS` in
 `apps/codestyle/codestyle-sql.py`): change that list and this doc together.
 
 ## Query responses: never change at runtime
@@ -22,7 +22,6 @@ Sent once per entry and cached by the client, the same for every player. Immutab
   `flagsCustom`.
 - `quest_template`: every column. `quest_poi`, `quest_poi_points`.
 - `page_text` `Text`, `NextPageID`; `npc_text` texts, `lang*`, `Probability*`, `em*`.
-- `*_locale` tables: the same responses sniffed on a client in that language.
 
 ## Object updates: runtime state
 
@@ -49,7 +48,15 @@ Only present when the sniffer talked to, traded with or quested at the NPC.
   `gossip_menu_option` `OptionIcon`, `OptionText`, `BoxCoded`, `BoxMoney`, `BoxText`; `points_of_interest`.
 - `npc_vendor` `item`, `slot`, `maxcount`, `ExtendedCost`; `npc_trainer`, `trainer`, `trainer_spell`.
 - Quest dialogs: `quest_details`, `quest_offer_reward`, `quest_request_items`, `quest_greeting`.
-- `creature_template_spell` `Spell`, `spell_target_position`, `playercreateinfo` position.
+
+## Other packets
+
+No NPC interaction involved, each needs its own situation.
+
+- `playercreateinfo` position: the character list entry of a character flagged as first login (created, never
+  logged in).
+- `creature_template_spell` `Spell`: the action bar sent when the sniffer controls the creature (pet, charm, vehicle).
+- `spell_target_position`: the destination of a spell cast the sniffer saw.
 
 ## Derived by the parser: not sent as such
 
@@ -64,6 +71,15 @@ WPP builds these from other packets or from the DB it is connected to. Check eac
 - Spawn `zoneId`, `areaId`, `phaseMask`, `spawnMask`: the sniffing player's zone, area, phase and difficulty when the
   object appeared. `equipment_id`: an index WPP assigns.
 - `*_queststarter`, `*_questender`, `vehicle_template_accessory`, `npc_spellclick_spells`, `waypoint_data` positions.
+
+## Not held back for a sniff
+
+- A row with `VerifiedBuild` 0 is not backed by a sniff: improving it needs a source, not a sniff. A row with a
+  build number is sniffed data: the rules above apply, and replacing it follows `VerifiedBuild` in
+  `../sql-guidelines.md`.
+- `*_locale` tables: sniffed translations are not expected to arrive, so Wowhead and hand translations are accepted,
+  and so is a reasonable improvement by a native speaker of a row with `VerifiedBuild` 0. The linter does not warn on
+  them.
 
 ## Not sniffed
 
