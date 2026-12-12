@@ -1061,7 +1061,13 @@ void GameObject::Update(uint32 diff)
                             m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown : uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
                             if (goInfo->trap.type == 1)
+                            {
                                 SetLootState(GO_JUST_DEACTIVATED);
+                                // Single-use traps play their despawn animation when fired, e.g. eggs hatching open.
+                                // Owned and spell traps get it from Delete()
+                                if (!GetOwnerGUID() && !GetSpellId())
+                                    SendObjectDeSpawnAnim(GetGUID());
+                            }
                             else if (!goInfo->trap.type)
                                 SetLootState(GO_READY);
 
@@ -1879,7 +1885,12 @@ void GameObject::Use(Unit* user)
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown :  uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
                 if (goInfo->trap.type == 1)         // Deactivate after trigger
+                {
                     SetLootState(GO_JUST_DEACTIVATED);
+                    // Owned and spell traps get the despawn animation from Delete()
+                    if (!GetOwnerGUID() && !GetSpellId())
+                        SendObjectDeSpawnAnim(GetGUID());
+                }
 
                 return;
             }
