@@ -35,6 +35,8 @@ TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.normpath(os.path.join(TESTS_DIR, "..", "..", ".."))
 SCRIPT = os.path.join("apps", "codestyle", "codestyle-sql.py")
 FIXTURES = os.path.join("apps", "codestyle", "tests", "fixtures")
+# The table definitions of the tests, so they do not depend on the real ones in data/sql
+SCHEMA = os.path.join("apps", "codestyle", "tests", "schema")
 ALL_ERRORS = os.path.join(FIXTURES, "pending_db_world", "all_errors.sql")
 CLEAN = os.path.join(FIXTURES, "pending_db_world", "clean.sql")
 
@@ -90,6 +92,9 @@ EXPECTED_ERRORS = [
     "MEDIUMINT type is not allowed",
     "USE statement found",
     "IF EXISTS / IF NOT EXISTS inside ALTER TABLE is MariaDB syntax",
+    "ALTER TABLE IF EXISTS is MariaDB syntax",
+    "CREATE INDEX IF NOT EXISTS is MariaDB syntax",
+    "DROP INDEX IF EXISTS is MariaDB syntax",
     "CREATE OR REPLACE TABLE / DATABASE is MariaDB syntax",
     "RETURNING is MariaDB syntax",
     "Absolute value 33554432 assigned to flag column `unit_flags`",
@@ -119,7 +124,7 @@ def run_script(*arguments: str) -> subprocess.CompletedProcess:
     # No colours, also when the tests themselves run in a GitHub Actions workflow
     environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
     return subprocess.run(
-        [sys.executable, SCRIPT, *arguments],
+        [sys.executable, SCRIPT, "--schema-dir", SCHEMA, *arguments],
         cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
         encoding = "utf-8")
 
@@ -215,7 +220,7 @@ class AllErrorsTest(unittest.TestCase):
         # A console that can only show ASCII: the labels switch by themselves and nothing crashes
         environment = dict(os.environ, PYTHONIOENCODING = "ascii", NO_COLOR = "1")
         result = subprocess.run(
-            [sys.executable, SCRIPT, "--dry-run", FIXTURES],
+            [sys.executable, SCRIPT, "--schema-dir", SCHEMA, "--dry-run", FIXTURES],
             cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
             encoding = "ascii")
         self.assertEqual(result.returncode, 0, result.stdout)
@@ -229,7 +234,7 @@ class AllErrorsTest(unittest.TestCase):
                 environment.pop(name, None)
             environment.update(variables)
             return subprocess.run(
-                [sys.executable, SCRIPT, "--dry-run", "--no-emoji", *arguments, FIXTURES],
+                [sys.executable, SCRIPT, "--schema-dir", SCHEMA, "--dry-run", "--no-emoji", *arguments, FIXTURES],
                 cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
                 encoding = "utf-8").stdout
         # The tests read the output through a pipe, which never gets colours by itself
@@ -283,7 +288,8 @@ class AllErrorsTest(unittest.TestCase):
     def test_runs_from_any_directory(self) -> None:
         environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
         result = subprocess.run(
-            [sys.executable, os.path.join(REPO_ROOT, SCRIPT), "--dry-run", os.path.join(REPO_ROOT, FIXTURES)],
+            [sys.executable, os.path.join(REPO_ROOT, SCRIPT), "--schema-dir", os.path.join(REPO_ROOT, SCHEMA),
+             "--dry-run", os.path.join(REPO_ROOT, FIXTURES)],
             cwd = self.temporary.name, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
             encoding = "utf-8")
         self.assertEqual(result.returncode, 0, result.stdout)
@@ -510,6 +516,65 @@ class RegressionTest(unittest.TestCase):
                              "D:/repo/data/sql/base/a.sql")
             self.assertIn("a.sql", module.relative_path_parts(os.path.join("data", "sql", "base", "a.sql")))
             self.assertEqual(module.protected_directory(os.path.join("x", "data", "sql", "base", "a.sql")), "base")
+
+    def test_same_text_twice_is_mergeable(self) -> None:
+        result = self.check(
+            b"UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` = 1;\n"
+            b"UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` = 2;\n"
+            b"UPDATE `creature_template` SET `AIName` = 'NullAI' WHERE `entry` = 3;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Found 2 statements in a row", result.stdout)
+        self.assertIn("at lines 1 and 2", result.stdout)
+
+    def test_join_using_a_template_table_is_no_delete_from_it(self) -> None:
+        result = self.check(
+            b"DELETE `gt` FROM `game_tele` `gt` JOIN `creature_template` USING (`entry`) WHERE `gt`.`id` = 1;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("should not be deleted", result.stdout)
+
+    def test_qualified_delete_and_truncate_keep_the_template_tables(self) -> None:
+        result = self.check(
+            b"DELETE FROM `acore_world`.`creature_template` WHERE `entry` = 1;\n"
+            b"TRUNCATE TABLE `quest_template`;\n"
+            b"TRUNCATE TABLE `game_tele`;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Entries from creature_template should not be deleted", result.stdout)
+        self.assertIn("Entries from quest_template should not be deleted", result.stdout)
+        self.assertEqual(result.stdout.count("should not be deleted"), 2, result.stdout)
+
+    def test_returning_inside_a_call_is_not_mariadb_syntax(self) -> None:
+        result = self.check(
+            b"DELETE FROM `game_tele` WHERE `id` = JSON_VALUE(`name`, '$.id' RETURNING UNSIGNED);\n")
+        self.assertNotIn("MariaDB syntax", result.stdout)
+
+    def test_client_text_only_looks_at_strings_other_clients_show(self) -> None:
+        clean = (
+            "/* a box \u2500 in a block comment */\n"
+            "UPDATE `game_tele` SET `name` = 'x' WHERE `id` = 1; -- and \u2500 after a statement\n"
+            "UPDATE `item_template_locale` SET `Description` = '\u6212\u6307\u2500\u8303' "
+            "WHERE `ID` = 1 AND `locale` = 'zhTW';\n"
+            "UPDATE `acore_string` SET `locale_koKR` = '\u00a6 \uc628\ub77c\uc778' WHERE `entry` = 1;\n")
+        result = self.check(clean.encode("utf-8"))
+        self.assertNotIn("may not show in every client language", result.stdout)
+        result = self.check("UPDATE `acore_string` SET `content_default` = '\u00a6 Online' WHERE `entry` = 1;\n"
+                            .encode("utf-8"))
+        self.assertIn("Character(s) \u00a6 may not show in every client language", result.stdout)
+
+    def test_schema_is_read_without_comments_and_strings(self) -> None:
+        # tests/schema: `signed_value` is INT with the word unsigned in its COMMENT, and an ALTER that
+        # would change it is commented out. `small_value` comes from a real ALTER, `dropped_value` is gone.
+        result = self.check(
+            b"UPDATE `codestyle_schema_fixture` SET `signed_value` = -1 WHERE `id` = 1;\n"
+            b"UPDATE `codestyle_schema_fixture` SET `small_value` = 10 WHERE `id` = 2;\n"
+            b"UPDATE `codestyle_schema_fixture` SET `dropped_value` = -5 WHERE `id` = 3;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Value range check: Passed", result.stdout)
+        result = self.check(
+            b"UPDATE `codestyle_schema_fixture` SET `small_value` = 300 WHERE `id` = 1;\n"
+            b"UPDATE `codestyle_schema_fixture` SET `small_value` = 11 WHERE `id` = 2;\n")
+        self.assertIn("Value 300 breaks the CHECK constraint on `small_value`", result.stdout)
+        self.assertIn("Value 11 breaks the CHECK constraint on `small_value` of `codestyle_schema_fixture` (at most "
+                      "10)", result.stdout)
 
     def test_value_has_to_fit_the_column_type(self) -> None:
         result = self.check(

@@ -6,7 +6,7 @@ documents the SQL one. The rules it enforces are the [SQL standards](https://www
 ## Running it
 
 ```
-python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [PATH ...]
+python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [--schema-dir DIR] [PATH ...]
 ```
 
 - No `PATH`: checks every file in `data/sql/updates/pending_db_*`, and fails the directory check for files changed in
@@ -16,6 +16,8 @@ python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [PA
 - `--dry-run`: same report, but the exit code is always 0 and git is never fetched.
 - `--no-emoji`: marks the lines with text labels instead of symbols (see below).
 - `--no-color`: never colours the report.
+- `--schema-dir DIR`: reads the table definitions for the value range check from `DIR` instead of `data/sql`. `DIR` has
+  the same layout (`base/db_*`, `updates/db_*`). The tests use it with a small schema of their own.
 - It runs from any directory, needs Python 3.10+ and no extra packages.
 - Paths in the report always use forward slashes, on Windows too.
 
@@ -64,8 +66,9 @@ What each check fails on:
   - A plain `DELETE FROM` or an `INSERT INTO` / `INSERT IGNORE INTO` not written on one line, with single spaces and
     the table in backticks. Other forms of `DELETE`, such as a multi-table one, are left alone.
   - An `INSERT` without its column list.
-  - A `DELETE` on `creature_template`, `gameobject_template`, `item_template` or `quest_template`, in any form
-    (`DELETE QUICK FROM`, `` DELETE `a` FROM `t` `a` ``, `DELETE FROM ... USING`).
+  - A `DELETE` or `TRUNCATE` on `creature_template`, `gameobject_template`, `item_template` or `quest_template`. The
+    `DELETE` forms it knows: plain, with a database name, with a modifier (`DELETE QUICK FROM`), with an alias
+    (`` DELETE `a` FROM `t` `a` ``) and `DELETE FROM ... USING`.
   - A `DELETE` or `UPDATE` on `creature` or `gameobject` that joins, uses `OR`, or doesn't filter on both `id` and
     `guid`.
 - **Missing semicolon**: a statement without its `;`, a missing comma between two value rows.
@@ -89,42 +92,42 @@ What each check fails on:
   `creature` spawn (`SPAWN_FLAG_COLUMNS`) only warns too: at 0 the spawn uses the template's value, so the full value is
   the correct way to write one and `| N` would lose the template's bits.
 - **Compact queries**: statements on consecutive lines that differ only in the row they name: `DELETE ... WHERE x = N`,
-  single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET` (never when the `SET` holds a text: the
-  script does not read string contents, so it can't tell two texts apart). Only warns when a comment, a blank line or
-  another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
-- **Value range**: a whole number written into an integer column by an `UPDATE` or an `INSERT` with a column list
-  that does not fit the type of the column, for example 4294967296 in `creature.phaseMask` (`INT UNSIGNED`) or -1 in
-  an unsigned column, or a number that breaks a `CHECK` constraint of the table, for example 5 in
-  `creature_template_model.Idx` (`Idx` <= 3). MySQL rejects such a statement, so the update can't be imported. The
-  types and constraints are read from `data/sql/base` and the `ALTER TABLE`s in `data/sql/updates`, and kept in the
-  temporary directory between runs. A table name used in more than one database is not checked, and neither is a
-  constraint that is more than limits on single columns.
+  single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`, texts included (`'uno'` and `'dos'` are not
+  the same; an `UPDATE` with a text that runs over several lines is not compared). Only warns when a comment, a blank
+  line or another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
+- **Value range**: a whole number written into an integer column by an `UPDATE` or an `INSERT` with a column list that
+  does not fit the type of the column, for example 4294967296 in `creature.phaseMask` (`INT UNSIGNED`) or -1 in an
+  unsigned column, or a number that breaks a `CHECK` constraint of the table, for example 5 in
+  `creature_template_model.Idx` (`Idx` <= 3). MySQL rejects such a statement, so the update can't be imported. The types
+  and constraints are read on every run from `data/sql/base` and the `ALTER TABLE`s in `data/sql/updates` (or from
+  `--schema-dir`), comments and string contents left out; nothing is stored. A table name used in more than one database
+  is not checked, and neither is a constraint that is more than limits on single columns. A finding in a multi-row
+  `INSERT` names the line the statement starts on.
 - **Sniffed data**: never fails. Warns when an `UPDATE` or `INSERT` writes a sniffed column (`SNIFFED_COLUMNS`), and
   when an `UPDATE` changes `AIName` or `ScriptName`. No warning for the `*_locale` tables, nor for an `UPDATE` limited
   to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`).
 
-- **Client text**: never fails. Warns about the broken bar `¦` and box-drawing or block characters (`│`, `├`, `─`,
-  ...) in a statement. They are not in the font of every client language, which is why #25917 replaced them with
-  ASCII in the `.pinfo` output.
+- **Client text**: never fails. Warns about the broken bar `¦` and box-drawing or block characters (`│`, `├`, `─`, ...)
+  in a string. They are not in the font of every client language, which is why #25917 replaced them with ASCII in the
+  `.pinfo` output. Comments are not looked at, and neither is a string written in Chinese, Japanese or Korean: only the
+  client of that language shows it, and its own texts use these characters.
 
-The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `BITWISE_WARNING_COLUMNS`,
-`SNIFFED_COLUMNS`) are at the top of the script. `SNIFFED_COLUMNS` mirrors `.agents/docs/systems/sniffed-fields.md`:
-change both together.
-
-When a finding is intended, say so in the pull request and ask a maintainer: there is no inline switch to silence
-a check.
-
-## Tests
+The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `SPAWN_FLAG_COLUMNS`,
+`BITWISE_WARNING_COLUMNS`, `SNIFFED_COLUMNS`, `SCRIPT_COLUMNS`, `MARIADB_ONLY_SYNTAX`) are at the top of the script or
+above their check. `SNIFFED_COLUMNS` mirrors `.agents/docs/systems/sniffed-fields.md`: change both together.
 
 ```
 python -m unittest discover -s apps/codestyle/tests -v
 python apps/codestyle/codestyle-sql.py --dry-run apps/codestyle/tests/fixtures
 ```
 
-`tests/fixtures/pending_db_world/all_errors.sql` provokes every finding, `clean.sql` passes without one, and the two
-files under `tests/fixtures/data/sql` stand in for a change in `data/sql/base` and `data/sql/archive`. The tests
-assert that a single run reports all of them, that a dry run exits 0 and that the clean file passes. A new check
-needs a block in `all_errors.sql` and its message in `tests/test_codestyle_sql.py`. CI runs the tests on every pull
-request that touches `apps/codestyle` (`.github/workflows/codestyle-tests.yml`) and leaves a warning, without failing,
-when `codestyle-sql.py` changed but the tests folder did not. The fixtures hold whitespace
-mistakes on purpose: `tests/fixtures/.editorconfig` keeps editors from repairing them.
+`tests/fixtures/pending_db_world/all_errors.sql` holds one block per finding a saved file can provoke, `clean.sql`
+passes without one, and the two files under `tests/fixtures/data/sql` stand in for a change in `data/sql/base` and
+`data/sql/archive`. The tests assert that a single run reports all of them, that a dry run exits 0 and that the clean
+file passes. What a saved fixture can't hold (a missing final newline, a file that is not UTF-8) and the cases found in
+review are small files the tests write themselves. `tests/schema` holds the table definitions the tests give to
+`--schema-dir`, so a change to the real tables does not break them. A new check needs a block in `all_errors.sql` and
+its message in `tests/test_codestyle_sql.py`. CI runs the tests on every pull request that touches `apps/codestyle`
+(`.github/workflows/codestyle-tests.yml`) and leaves a warning, without failing, when `codestyle-sql.py` changed but the
+tests folder did not. The fixtures hold whitespace mistakes on purpose: `tests/fixtures/.editorconfig` keeps editors
+from repairing them.

@@ -9,15 +9,16 @@
    spawn `DELETE` and `UPDATE` (`creature`, `gameobject`) target that table alone (no join, comma list or schema
    qualifier) and filter on both `id` and `guid` with `=`/`IN`/`BETWEEN`, never `OR`; statements on consecutive lines
    differing only in the row are merged (`IN`, multi-row `INSERT`); no absolute value in an `UPDATE` of a template
-   flag column; no `USE`; no double semicolons, multiple blank lines or trailing whitespace; tables are InnoDB,
-   `utf8mb4`, `utf8mb4_unicode_ci`, without `BOOL`, `MEDIUMINT` or integer widths. Every check:
-   `apps/codestyle/README.md`.
+   flag column; no `USE`; no MariaDB-only syntax (`IF [NOT] EXISTS` in `ALTER TABLE`, `RETURNING`, ...); numbers fit
+   the type and the `CHECK` constraints of their column; no double semicolons, multiple blank lines or trailing
+   whitespace; tables are InnoDB, `utf8mb4`, `utf8mb4_unicode_ci`, without `BOOL`, `MEDIUMINT` or integer widths.
+   Every check: `apps/codestyle/README.md`.
 
 Run the linter before claiming a change is done: `python apps/codestyle/codestyle-sql.py` (compares to origin/master),
 or `python apps/codestyle/codestyle-sql.py --dry-run <file>` for one file. Fix its errors; its warnings (sniffed
-columns, `AIName`/`ScriptName`, statements that could be merged) are reviewed, not silenced: answer each in the PR.
-When a local world DB is available, also import the file into it: CI's worldserver dry-run fails on a file the updater
-can't apply.
+columns, `AIName`/`ScriptName`, statements that could be merged, `¦` and box-drawing characters in a text) are reviewed,
+not silenced: answer each in the PR. When a local world DB is available, also import the file into it: CI's worldserver
+dry-run fails on a file the updater can't apply.
 
 ## Not linted
 

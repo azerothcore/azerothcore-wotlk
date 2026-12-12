@@ -93,6 +93,9 @@ CREATE TABLE `reserved_name` (
 -- [MySQL compatibility check] syntax only MariaDB accepts
 ALTER TABLE `codestyle_fixture` ADD COLUMN IF NOT EXISTS `extra` INT NOT NULL DEFAULT 0;
 ALTER TABLE `codestyle_fixture` DROP COLUMN IF EXISTS `extra`;
+ALTER TABLE IF EXISTS `codestyle_fixture` ADD COLUMN `more` INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS `idx_label` ON `codestyle_fixture` (`label`);
+DROP INDEX IF EXISTS `idx_label` ON `codestyle_fixture`;
 CREATE OR REPLACE TABLE `codestyle_fixture_copy` (
   `id` INT NOT NULL
 ) ENGINE=InnoDB;

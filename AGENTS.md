@@ -15,8 +15,8 @@ AzerothCore is a C++ MMORPG server emulator for World of Warcraft 3.3.5a (WotLK)
 - Planning docs go in `.agents/plans/<task-slug>/` (gitignored), named `<task-slug>.<TYPE>.md` (`PLAN`, `REQUIREMENTS`,
   `ANALYSIS`, …).
 - **Never change a sniffed column without sniff evidence** (`unit_flags`, `faction`, `gameobject_template.Data*`, spawn
-  positions, …; the list is `.agents/docs/systems/sniffed-fields.md`). Without own or upstream sniff evidence to cite,
-  fix the behaviour elsewhere or ask.
+  positions, …). Which columns: `.agents/docs/systems/sniffed-fields.md`. What counts as evidence and what to do
+  instead: "Sniffed template columns" in `.agents/docs/systems/templates.md`.
 - **Credit upstream authors.** Code, a mechanism, or data mirrored from another core (TrinityCore, cMaNGOS, …) is
   committed with `--author` naming the original commit's author (extra sources as `Co-authored-by`), even when rewritten
   against AC or confirmed by own sniffs; find them in the upstream file's commit history.

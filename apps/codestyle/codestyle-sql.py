@@ -2,7 +2,7 @@
 
 Usage, from any directory:
 
-    python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [PATH ...]
+    python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [--schema-dir DIR] [PATH ...]
 
 Without PATH the files in data/sql/updates/pending_db_* are checked, and files changed in
 data/sql/base or data/sql/archive (compared to origin/master) fail the directory check.
@@ -157,7 +157,7 @@ BITWISE_WARNING_COLUMNS = {
 # Columns whose value the server sends to the client in a packet, so a sniff shows it: the fields
 # WowPacketParser reads for 3.3.5a / 3.4.x, limited to columns that exist in the AzerothCore world
 # database. Changing one needs sniff evidence. Left out on purpose:
-# - primary keys;
+# - the columns that only say which row it is (entry, guid, ID, ...);
 # - what the parser fills with a placeholder or a default (guid, creature_text GroupID and ID,
 #   spawntimesecs, wander_distance, MovementType, ...);
 # - what the parser derives instead of reading: broadcast text ids (looked up from the text), the
@@ -427,11 +427,13 @@ def delete_targets(statement: str, tables: list) -> list:
     if not match:
         return []
     before, after = match.group(1), match.group(2)
+    # DELETE FROM `a` USING `t` `a`: the targets come after FROM. A USING (`column`) of a join,
+    # in a statement that names its targets before FROM, is something else.
     using = re.match(r"(.*?)\bUSING\b(.*)", after, re.IGNORECASE | re.DOTALL)
-    if using:
+    if using and not before.strip():
         before, after = using.group(1), using.group(2)
     if not before.strip():
-        named = re.match(r"\s*`?(\w+)`?", after)
+        named = re.match(r"\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", after)
         return [named.group(1)] if named and named.group(1) in tables else []
     targets = set(re.findall(r"\w+", re.sub(r"\.\s*\*", "", before)))
     found = []
@@ -683,6 +685,13 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
         is_delete = re.match(r"DELETE\b", head, re.IGNORECASE) is not None
         is_insert = re.match(r"INSERT\b", head, re.IGNORECASE) is not None
 
+        truncated = re.match(r"TRUNCATE\s+(?:TABLE\s+)?(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", statement, re.IGNORECASE)
+        if truncated and truncated.group(1) in NOT_DELETE_TABLES:
+            print_error_with_spacing(
+                f"Entries from {truncated.group(1)} should not be deleted! {file_path} at line "
+                f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
+            check_failed = True
+
         if re.match(r"REPLACE\b", head, re.IGNORECASE):
             print_error_with_spacing(
                 f"REPLACE INTO statement found in {file_path} at line {first_line}\nUse DELETE + "
@@ -696,6 +705,10 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
             delete_table = None
             if match:
                 delete_table = match.group(1)
+                # DELETE FROM `database`.`table`: the table is the second name
+                qualified = re.match(r"DELETE FROM `[^`]+`\s*\.\s*`?(\w+)`?", statement, re.IGNORECASE)
+                if qualified:
+                    delete_table = qualified.group(1)
                 # DELETE FROM `alias` USING `table` `alias`: the name after FROM is not the table
                 if delete_table in NOT_DELETE_TABLES or delete_targets(statement, NOT_DELETE_TABLES):
                     delete_table = (delete_targets(statement, NOT_DELETE_TABLES) or [delete_table])[0]
@@ -774,7 +787,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
 # Returns the text plus the states carried to the next line: whether a block comment is still
 # open, and the quote of a string literal that continues past the end of this line (help text
 # written over several lines), which would otherwise read as SQL.
-def sanitize_sql_line(text: str, in_block_comment: bool, string_quote: str) -> tuple:
+def sanitize_sql_line(text: str, in_block_comment: bool, string_quote: str, literals: list = None) -> tuple:
     kept = []
     index = 0
     while index < len(text):
@@ -794,6 +807,8 @@ def sanitize_sql_line(text: str, in_block_comment: bool, string_quote: str) -> t
                 if text[closing] == string_quote:
                     break
                 closing += 1
+            if literals is not None:
+                literals.append(text[index:closing])  # the text of the string, or the part on this line
             if closing >= len(text):
                 return ''.join(kept).strip(), False, string_quote
             index = closing + 1
@@ -1178,7 +1193,7 @@ def backtick_check(file: io, file_path: str) -> None:
                 if word.upper() in {"SELECT", "FROM", "JOIN", "WHERE", "GROUP", "BY", "ORDER",
                                     "DELETE", "UPDATE", "INSERT", "INTO", "SET", "VALUES", "AND",
                                     "IN", "OR", "REPLACE", "NOT", "BETWEEN",
-                                    "DISTINCT", "HAVING", "LIMIT", "OFFSET", "AS", "ON", "INNER", "USING",
+                                    "DISTINCT", "HAVING", "LIMIT", "OFFSET", "AS", "ON", "INNER", "USING", "RETURNING",
                                     "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL",
                                     "EXISTS", "LIKE", "IS", "NULL", "UNION", "ALL", "ASC", "DESC",
                                     "CASE", "WHEN", "THEN", "ELSE", "END", "CREATE", "TABLE",
@@ -1373,6 +1388,14 @@ MARIADB_ONLY_SYNTAX = [
     (r"(?:DELETE|INSERT|REPLACE)\b", r"\bRETURNING\b", "RETURNING"),
 ]
 
+# The statement without anything written in parentheses
+def outside_parentheses(text: str) -> str:
+    previous = None
+    while previous != text:
+        previous = text
+        text = re.sub(r"\([^()]*\)", " ", text)
+    return text
+
 def mysql_compatibility_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
@@ -1383,7 +1406,9 @@ def mysql_compatibility_check(file: io, file_path: str) -> None:
         if re.match(r"(?:ALTER|CREATE|DROP)\b", text, re.IGNORECASE):
             mark_applicable("MySQL compatibility check")
         for start, pattern, name in MARIADB_ONLY_SYNTAX:
-            if re.match(start, text, re.IGNORECASE) and re.search(pattern, text, re.IGNORECASE):
+            # RETURNING inside a call, JSON_VALUE(... RETURNING type), is MySQL's own
+            subject = outside_parentheses(text) if name == "RETURNING" else text
+            if re.match(start, text, re.IGNORECASE) and re.search(pattern, subject, re.IGNORECASE):
                 mark_applicable("MySQL compatibility check")
                 print_error_with_spacing(
                     f"{name} is MariaDB syntax, MySQL rejects it. AzerothCore only supports MySQL: write it in "
@@ -1488,10 +1513,6 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
     if check_failed:
         fail_check("Bitwise mask check")
 
-# Statements that differ only in the row they name can be merged: DELETE and UPDATE with IN,
-# INSERT with several rows. Statements written back to back, on consecutive lines, are an error.
-# The same pattern kept apart by a comment, a blank line or another statement only warns:
-# blocks per creature or quest, each with its own note, are easier to review.
 # True for 0 however it is written: 0, 00, 0x0, 0x00. MySQL reads 0768 as 768, so the base is
 # told apart by hand and not by int(value, 0).
 def is_zero(value: str) -> bool:
@@ -1499,6 +1520,22 @@ def is_zero(value: str) -> bool:
         return False
     return int(value, 16 if value.lower().startswith("0x") else 10) == 0
 
+# The texts in the SET clause of an UPDATE, in order, read from the raw line. None when they
+# can't be told for sure: the statement runs over several lines or shares its line.
+def set_clause_texts(lines: list, sql_lines: list, first_line: int, last_line: int, set_clause: str):
+    count = set_clause.count("''")
+    if not count:
+        return ()
+    if first_line != last_line or sql_lines[first_line - 1].count(';') != 1:
+        return None
+    literals = []
+    sanitize_sql_line(lines[first_line - 1].strip(), False, '', literals)
+    return tuple(literals[:count])
+
+# Statements that differ only in the row they name can be merged: DELETE and UPDATE with IN,
+# INSERT with several rows. Statements written back to back, on consecutive lines, are an error.
+# The same pattern kept apart by a comment, a blank line or another statement only warns:
+# blocks per creature or quest, each with its own note, are easier to review.
 def compact_queries_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
@@ -1523,10 +1560,13 @@ def compact_queries_check(file: io, file_path: str) -> None:
             match = UPDATE_STATEMENT.match(statement)
             if match and match.group(3):
                 filter_match = SIMPLE_FILTER.match(match.group(3).strip())
-                # The content of strings is gone by now: two SET clauses holding a text can't be
-                # told apart, so they are never called the same
-                if filter_match and "'" not in match.group(2):
-                    key = ("UPDATE", match.group(1), match.group(2).strip() + " WHERE " + filter_match.group(1))
+                if filter_match:
+                    set_clause = match.group(2).strip()
+                    # The content of strings is gone by now, so the texts of the SET clause are read
+                    # from the line itself: 'uno' and 'dos' are not the same SET
+                    texts = set_clause_texts(lines, sql_lines, first_line, last_line, set_clause)
+                    if texts is not None:
+                        key = ("UPDATE", match.group(1), set_clause + " WHERE " + filter_match.group(1), texts)
 
         if key:
             mark_applicable("Compact queries check")
@@ -1545,7 +1585,7 @@ def compact_queries_check(file: io, file_path: str) -> None:
         "INSERT": "with the same columns can be consolidated into a multi-row INSERT",
         "UPDATE": "with the same SET clause can be consolidated using an IN clause"
     }
-    for (kind, table, detail), runs in patterns.items():
+    for (kind, table, *detail), runs in patterns.items():
         message = f"Multiple {kind} statements for table `{table}` {advice[kind]}"
         all_lines = [line for run in runs for line in run]
         if len(all_lines) < 2:
@@ -1622,57 +1662,44 @@ def integer_columns(body: str) -> dict:
     return columns
 
 DDL_HINT = re.compile(rb"\b(?:ALTER|CREATE|DROP|RENAME)\s+TABLE\b", re.IGNORECASE)
-# A base file is a dump: the table definition first, then all of its rows. Its head is enough.
+# A base file is a dump: the table definition first, then all of its rows, which are not needed
 BASE_FILE_HEAD = 256 * 1024
+BASE_FILE_ROWS = re.compile(rb"\n(?:LOCK TABLES|INSERT INTO)\b")
+# Where the table definitions are read from, --schema-dir changes it
+schema_root = os.path.join(base_dir, "data", "sql")
 
 # The SQL files the schema is read from, per database: the base files, then the merged and the
 # pending updates in file name order
 def schema_files() -> dict:
-    sql_root = os.path.join(base_dir, "data", "sql")
     files = {}
     for database in ("db_auth", "db_characters", "db_world"):
-        files[database] = sorted(glob.glob(os.path.join(sql_root, "base", database, "*.sql")))
+        files[database] = sorted(glob.glob(os.path.join(schema_root, "base", database, "*.sql")))
         for folder in (os.path.join("updates", database), os.path.join("updates", "pending_" + database)):
-            files[database] += sorted(glob.glob(os.path.join(sql_root, folder, "*.sql")))
+            files[database] += sorted(glob.glob(os.path.join(schema_root, folder, "*.sql")))
     return files
 
-# Reading the schema takes a few seconds, so it is kept in the temporary directory. The key
-# changes when a file is added to or removed from one of the folders, or a pending file is edited.
-def schema_cache_path(files: dict) -> str:
-    import hashlib
-    import tempfile
-    key = hashlib.sha256()
-    for database, paths in files.items():
-        key.update(f"{database}:{len(paths)}:{paths[-1] if paths else ''}".encode("utf-8"))
-        for path in paths:
-            if os.sep + "pending_" in path:
-                status = os.stat(path)
-                key.update(f"{path}:{status.st_mtime_ns}:{status.st_size}".encode("utf-8"))
-    with open(os.path.abspath(__file__), "rb") as script:
-        key.update(script.read())
-    return os.path.join(tempfile.gettempdir(), f"acore-codestyle-schema-{key.hexdigest()[:16]}.json")
+# A whole file without its comments and with every string emptied, the lines kept apart. A
+# commented-out ALTER TABLE or a word in a COMMENT '...' text must not change the schema.
+def sanitized_sql(content: str) -> str:
+    kept = []
+    in_block_comment = False
+    string_quote = ''
+    for line in content.split("\n"):
+        text, in_block_comment, string_quote = sanitize_sql_line(line.strip(), in_block_comment, string_quote)
+        kept.append(text)
+    return "\n".join(kept)
 
 # The column types of every table, read from the SQL of the repository: the base files, then
 # the updates, which add, change, rename and drop columns. Returns table -> {column: [type,
 # unsigned]}, names in lower case. A table name used in more than one database is left out,
-# the script can't tell which one a statement means.
+# the script can't tell which one a statement means. Read once per run, when a check needs it.
 def load_schema() -> dict:
     global schema_cache
     if schema_cache is not None:
         return schema_cache
 
-    import json
-    files = schema_files()
-    cache_path = schema_cache_path(files)
-    try:
-        with open(cache_path, "r", encoding = "utf-8") as cache:
-            schema_cache = json.load(cache)
-            return schema_cache
-    except (OSError, ValueError):
-        pass
-
     databases = {}
-    for database, paths in files.items():
+    for database, paths in schema_files().items():
         tables = databases.setdefault(database, {})
         for path in paths:
             is_base_file = os.sep + "base" + os.sep in path
@@ -1681,10 +1708,14 @@ def load_schema() -> dict:
                     raw = file.read(BASE_FILE_HEAD) if is_base_file else file.read()
             except OSError:
                 continue
-            # Most updates only hold data: skip them before paying for the decoding
+            # Most updates only hold data: skip them before paying for the reading
             if not DDL_HINT.search(raw):
                 continue
-            content = raw.decode("utf-8-sig", errors = "replace")
+            if is_base_file:
+                rows = BASE_FILE_ROWS.search(raw)
+                if rows:
+                    raw = raw[:rows.start()]
+            content = sanitized_sql(raw.decode("utf-8-sig", errors = "replace"))
             for match in re.finditer(r"DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?`(\w+)`", content, re.IGNORECASE):
                 tables.pop(match.group(1).lower(), None)
             for match in re.finditer(
@@ -1696,8 +1727,7 @@ def load_schema() -> dict:
                     tables[match.group(2).lower()] = tables.pop(match.group(1).lower())
             for match in re.finditer(r"ALTER\s+TABLE\s+`(\w+)`(.*?);", content, re.IGNORECASE | re.DOTALL):
                 columns = tables.setdefault(match.group(1).lower(), {})
-                body = re.sub(r"--[^\n]*", "", match.group(2))
-                for clause in split_top_level(body):
+                for clause in split_top_level(match.group(2)):
                     change = re.match(
                         r"(ADD|MODIFY|CHANGE)\s+(?:COLUMN\s+)?(?:`(\w+)`\s+(?=`))?" + COLUMN_DEFINITION.pattern,
                         clause, re.IGNORECASE | re.DOTALL)
@@ -1732,12 +1762,6 @@ def load_schema() -> dict:
     for table, count in seen.items():
         if count > 1:
             del schema_cache[table]
-
-    try:
-        with open(cache_path, "w", encoding = "utf-8") as cache:
-            json.dump(schema_cache, cache)
-    except OSError:
-        pass  # no cache then, the schema is read again next time
     return schema_cache
 
 # A whole number written into an integer column has to fit its type, and a number written into
@@ -1863,22 +1887,32 @@ def sniffable_data_check(file: io, file_path: str) -> None:
 # out of the .pinfo output for that reason (#25917).
 CLIENT_UNSAFE_CHARACTERS = re.compile("[\u00a6\u2500-\u259f]")
 
-# Warn about text that may not show in every client language
+# Text written in Chinese, Japanese or Korean is only shown by the client of that language
+CJK_TEXT = re.compile("[\u1100-\u11ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
+
+# Warn about text that may not show in every client language. Only the strings are looked at,
+# not the comments, and not a string in Chinese, Japanese or Korean: those clients have the
+# characters, their own texts use them.
 def client_text_check(file: io, file_path: str) -> None:
     file.seek(0)  # Reset file pointer to the beginning
     found = []       # the characters, in order of appearance
     line_numbers = []
+    in_block_comment = False
+    string_quote = ''
     for line_number, line in enumerate(file, start = 1):
-        if line.strip().startswith(("--", "#")):
-            continue
-        if "'" in line or '"' in line:
+        literals = []
+        _, in_block_comment, string_quote = sanitize_sql_line(
+            line.strip(), in_block_comment, string_quote, literals)
+        for text in literals:
             mark_applicable("Client text check")
-        characters = CLIENT_UNSAFE_CHARACTERS.findall(line)
-        if characters:
-            line_numbers.append(line_number)
-            found.extend(character for character in characters if character not in found)
+            if CJK_TEXT.search(text):
+                continue
+            characters = CLIENT_UNSAFE_CHARACTERS.findall(text)
+            if characters:
+                if line_number not in line_numbers:
+                    line_numbers.append(line_number)
+                found.extend(character for character in characters if character not in found)
     if found:
-        mark_applicable("Client text check")
         warn_check(
             "Client text check",
             f"Character(s) {' '.join(found)} may not show in every client language. Use plain ASCII instead, "
@@ -1927,7 +1961,13 @@ def main() -> None:
     parser.add_argument("--no-emoji", action = "store_true",
                         help = "print [FATAL], [ERROR], [WARNING], [PASS], [SKIP] and [INFO] instead of the symbols")
     parser.add_argument("--no-color", action = "store_true", help = "never colour the report")
+    parser.add_argument("--schema-dir", metavar = "DIR",
+                        help = "read the table definitions for the value range check from DIR instead of data/sql "
+                               "(same layout: base/db_*, updates/db_*)")
     arguments = parser.parse_args()
+    if arguments.schema_dir:
+        global schema_root
+        schema_root = os.path.abspath(arguments.schema_dir)
 
     # A character the console can't encode, in a path for example, must not end the run
     for stream in (sys.stdout, sys.stderr):
