@@ -105,9 +105,10 @@ What each check fails on:
   unsigned column, or a number that breaks a `CHECK` constraint of the table, for example 5 in
   `creature_template_model.Idx` (`Idx` <= 3). MySQL rejects such a statement, so the update can't be imported. The types
   and constraints are read on every run from `data/sql/base` and the `ALTER TABLE`s in `data/sql/updates` (or from
-  `--schema-dir`), comments and string contents left out; nothing is stored. A table name used in more than one database
-  is not checked, and neither is a constraint that is more than limits on single columns. A finding in a multi-row
-  `INSERT` names the line the statement starts on.
+  `--schema-dir`), comments and string contents left out, except an `ALTER TABLE` that is the text of a string for a
+  prepared statement; nothing is stored. A table name used in more than one database is not checked, and neither is a
+  constraint that is more than limits on single columns. A finding in a multi-row `INSERT` names the line the statement
+  starts on.
 - **Sniffed data**: never fails. Warns when an `UPDATE` or `INSERT` writes a sniffed column (`SNIFFED_COLUMNS`), and
   when an `UPDATE` changes `AIName` or `ScriptName`. No warning for the `*_locale` tables, nor for an `UPDATE` limited
   to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`).

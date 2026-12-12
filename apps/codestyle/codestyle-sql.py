@@ -434,7 +434,9 @@ def delete_targets(statement: str, tables: list) -> list:
     before, after = match.group(1), match.group(2)
     # DELETE FROM `a` USING `t` `a`: the targets come after FROM. A USING (`column`) of a join,
     # in a statement that names its targets before FROM, is something else.
-    using = re.match(r"(.*?)\bUSING\b(.*)", after, re.IGNORECASE | re.DOTALL)
+    # The same goes for a USING deeper in the statement, in a subquery of the WHERE: the
+    # DELETE's own USING follows its list of names directly.
+    using = re.match(r"([\s`\w.,*]+?)\bUSING\b(.*)", after, re.IGNORECASE | re.DOTALL)
     if using and not before.strip():
         before, after = using.group(1), using.group(2)
     if not before.strip():
@@ -1711,15 +1713,27 @@ def schema_files() -> dict:
             files[database] += [(path, False) for path in update_files]
     return files
 
+# An ALTER TABLE kept in a string, the way an update runs it only where it is still needed:
+# SET @sql = IF(..., 'ALTER TABLE ...', 'SELECT 1'); PREPARE stmt FROM @sql; EXECUTE stmt;
+PREPARED_ALTER = re.compile(r"'(\s*ALTER\s+TABLE\b(?:[^'\\]|\\.|'')*)'", re.IGNORECASE)
+
 # A whole file without its comments and with every string emptied, the lines kept apart. A
 # commented-out ALTER TABLE or a word in a COMMENT '...' text must not change the schema.
-def sanitized_sql(content: str) -> str:
+# An ALTER TABLE that is the text of a string, for a prepared statement, is added as a
+# statement of its own: it does change the schema.
+def sanitized_sql(content: str, prepared: bool = True) -> str:
     kept = []
     in_block_comment = False
     string_quote = ''
     for line in content.split("\n"):
         text, in_block_comment, string_quote = sanitize_sql_line(line.strip(), in_block_comment, string_quote)
         kept.append(text)
+    if prepared and "ALTER" in content.upper():
+        visible = re.sub(r"/\*.*?\*/", " ", content, flags = re.DOTALL)
+        visible = "\n".join(line for line in visible.split("\n") if not line.lstrip().startswith(("--", "#")))
+        for match in PREPARED_ALTER.finditer(visible):
+            statement = match.group(1).replace("''", "'").replace("\\'", "'")
+            kept.append(sanitized_sql(statement, prepared = False) + ";")
     return "\n".join(kept)
 
 # The column types of every table, read from the SQL of the repository: the base files, then

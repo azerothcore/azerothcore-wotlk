@@ -538,11 +538,13 @@ class RegressionTest(unittest.TestCase):
         result = self.check(
             b"DELETE FROM `acore_world`.`creature_template` WHERE `entry` = 1;\n"
             b"TRUNCATE TABLE `quest_template`;\n"
+            b"TRUNCATE `item_template`;\n"
             b"TRUNCATE TABLE `game_tele`;\n")
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("Entries from creature_template should not be deleted", result.stdout)
         self.assertIn("Entries from quest_template should not be deleted", result.stdout)
-        self.assertEqual(result.stdout.count("should not be deleted"), 2, result.stdout)
+        self.assertIn("Entries from item_template should not be deleted", result.stdout)
+        self.assertEqual(result.stdout.count("should not be deleted"), 3, result.stdout)
 
     def test_returning_inside_a_call_is_not_mariadb_syntax(self) -> None:
         result = self.check(
@@ -582,6 +584,57 @@ class RegressionTest(unittest.TestCase):
         self.assertIn("Character(s) \u00a6 \u2588 \u2551 may not show in every client language", result.stdout)
         self.assertIn("at lines 1, 6 and 10", result.stdout)
 
+    def test_using_in_a_subquery_is_not_the_using_of_the_delete(self) -> None:
+        result = self.check(
+            b"DELETE FROM `game_tele` WHERE `id` IN (SELECT `ct`.`entry` FROM `npc_vendor` `v` JOIN `npc_trainer` "
+            b"USING (`entry`) JOIN `creature_template` `ct` ON `ct`.`entry` = `v`.`entry`);\n"
+            b"INSERT INTO `game_tele` (`id`, `name`) VALUES\n(1, 'x');\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("should not be deleted", result.stdout)
+        self.assertNotIn("DELETE keyword", result.stdout)
+        self.assertNotIn("block of DELETEs", result.stdout)
+
+    def test_returning_needs_no_backticks(self) -> None:
+        result = self.check(b"DELETE FROM `game_tele` WHERE `id` IN (9009) RETURNING `id`;\n")
+        self.assertIn("RETURNING is MariaDB syntax", result.stdout)
+        self.assertNotIn("Missing backticks", result.stdout)
+
+    def test_hex_numbers_have_to_fit_too(self) -> None:
+        result = self.check(
+            b"UPDATE `creature` SET `phaseMask` = 0x100000000 WHERE `guid` = 1 AND `id` = 2;\n"
+            b"UPDATE `creature` SET `phaseMask` = 0xFFFFFFFF WHERE `guid` = 2 AND `id` = 2;\n")
+        self.assertIn("Value 0x100000000 does not fit `phaseMask` of `creature`", result.stdout)
+        self.assertEqual(result.stdout.count("does not fit"), 1, result.stdout)
+
+    def test_hash_comment_between_rows_keeps_the_insert_whole(self) -> None:
+        result = self.check(
+            b"DELETE FROM `game_tele` WHERE `id` IN (1, 2);\n"
+            b"INSERT INTO `game_tele` (`id`, `name`) VALUES\n"
+            b"(1, 'x'),\n"
+            b"# the second one\n"
+            b"(2, 'y');\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("Missing semicolon in", result.stdout)
+        self.assertNotIn("Missing comma in", result.stdout)
+
+    def test_update_with_a_text_over_several_lines_is_not_compared(self) -> None:
+        # Only the first line of each would be read, where the two look the same
+        result = self.check(
+            b"UPDATE `game_tele` SET `name` = 'same',\n    `map` = 'uno' WHERE `id` = 1;\n"
+            b"UPDATE `game_tele` SET `name` = 'same',\n    `map` = 'dos' WHERE `id` = 2;\n")
+        self.assertNotIn("consolidated", result.stdout)
+
+    def test_prepared_alter_table_reaches_the_schema(self) -> None:
+        # tests/schema: `val` is SMALLINT in the base file and widened to INT by an ALTER TABLE that is
+        # the text of a string, which also adds `added`. The same statement in a comment changes nothing.
+        result = self.check(
+            b"UPDATE `prep_fixture` SET `val` = 70000 WHERE `id` = 1;\n"
+            b"UPDATE `prep_fixture` SET `added` = 255 WHERE `id` = 2;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Value range check: Passed", result.stdout)
+        result = self.check(b"UPDATE `prep_fixture` SET `added` = 256 WHERE `id` = 2;\n")
+        self.assertIn("Value 256 does not fit `added` of `prep_fixture` (TINYINT UNSIGNED", result.stdout)
+
     def test_qualified_delete_opens_its_table_for_the_insert(self) -> None:
         result = self.check(
             b"DELETE FROM `acore_world`.`game_tele` WHERE `id` = 1;\n"
@@ -617,6 +670,7 @@ class RegressionTest(unittest.TestCase):
                      "CREATE TABLE `range_fixture` (\n  `v` tinyint unsigned NOT NULL\n) ENGINE=InnoDB;\n"
                      "INSERT INTO `range_fixture` VALUES (1);\n"),
                     ("updates", "2000_01_01_00.sql",
+                     "-- rows first, the change of the table after them\n"
                      "INSERT INTO `range_fixture` (`v`) VALUES (2);\n"
                      "ALTER TABLE `range_fixture` MODIFY `v` int unsigned NOT NULL;\n")):
                 os.makedirs(os.path.join(schema, folder, "db_world"))

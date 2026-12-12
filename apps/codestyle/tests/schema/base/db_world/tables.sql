@@ -54,6 +54,13 @@ CREATE TABLE `game_event` (
   PRIMARY KEY (`eventEntry`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- Only for the tests: widened by an ALTER TABLE in a prepared statement, in the update
+CREATE TABLE `prep_fixture` (
+  `id` int unsigned NOT NULL,
+  `val` smallint unsigned NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 -- Only for the tests: the comment text holds a word the type does not have
 CREATE TABLE `codestyle_schema_fixture` (
   `id` int unsigned NOT NULL,
