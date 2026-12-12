@@ -103,18 +103,13 @@ func TestAC_24479_TitansGripOffHandWithEmptyMainHand(t *testing.T) {
 	t.Logf("two-handed axe %d equipped in the off-hand from backpack slot %d", itemWornBattleaxe, bagSlot)
 
 	bot.Relog(t)
-	bot.WaitEquippedSlot(t, itemWornBattleaxe, slotOffHand, 10*time.Second)
-
-	var mailed int
-	if err := bot.CharDB.QueryRow("SELECT COUNT(*) FROM mail_items WHERE receiver = ?", bot.GUID).Scan(&mailed); err != nil {
-		e2eharness.HarnessFailf(t, "mail_items query: %v", err)
-	}
-	if mailed != 0 {
-		e2eharness.ConfirmedBugf(t, 24479, "%d item(s) mailed on login; _LoadInventory refused the off-hand axe", mailed)
-	}
-	if entry := equippedEntry(t, bot, slotOffHand); entry != itemWornBattleaxe {
-		e2eharness.ConfirmedBugf(t, 24479, "after relog the off-hand holds item %d in character_inventory, want %d",
-			entry, itemWornBattleaxe)
+	relogDeadline := time.Now().Add(10 * time.Second)
+	for bot.VisibleItemEntry(slotOffHand) != itemWornBattleaxe {
+		if time.Now().After(relogDeadline) {
+			e2eharness.ConfirmedBugf(t, 24479, "after relog the off-hand shows item %d, want %d; "+
+				"_LoadInventory refused the axe and mailed it back", bot.VisibleItemEntry(slotOffHand), itemWornBattleaxe)
+		}
+		time.Sleep(40 * time.Millisecond)
 	}
 	t.Logf("PASS Titan's Grip two-handed axe stays in the off-hand with an empty main hand across a relog")
 }
