@@ -801,9 +801,7 @@ GraveyardStruct const* BattlegroundSA::GetClosestGraveyard(Player* player)
 {
     GraveyardStruct const* closest = nullptr;
     float mindist = 999999.0f;
-    float x, y;
-
-    player->GetPosition(x, y);
+    float const x = player->GetPositionX();
 
     for (uint8 i = BG_SA_BEACH_GY; i < BG_SA_MAX_GY; i++)
     {
@@ -820,7 +818,7 @@ GraveyardStruct const* BattlegroundSA::GetClosestGraveyard(Player* player)
             continue;
         }
 
-        float dist = std::sqrt(pow(ret->x - x, 2) * pow(ret->y - y, 2));
+        float dist = player->GetExactDist2d(ret->x, ret->y);
         if (dist < mindist)
         {
             mindist = dist;
