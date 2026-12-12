@@ -2,7 +2,7 @@
 
 Usage, from any directory:
 
-    python apps/codestyle/codestyle-sql.py [--dry-run] [PATH ...]
+    python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [PATH ...]
 
 Without PATH the files in data/sql/updates/pending_db_* are checked, and files changed in
 data/sql/base or data/sql/archive (compared to origin/master) fail the directory check.
@@ -10,6 +10,9 @@ With PATH only those files, or the files below those directories, are checked.
 
 Every file runs through every check and every finding is printed: nothing stops at the
 first error. --dry-run prints the same report but always exits 0 and never fetches from git.
+--no-emoji marks the lines with [FATAL], [ERROR], [WARNING], [PASS], [SKIP] and [INFO] instead of
+symbols, which also happens by itself when the console can't show the symbols. On a console
+and in a GitHub Actions log the lines are coloured unless --no-color or NO_COLOR is given.
 
 Full description of every check: apps/codestyle/README.md
 """
@@ -28,6 +31,47 @@ base_dir = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file_
 pattern = os.path.join(base_dir, 'data/sql/updates/pending_db_*')
 src_directory = glob.glob(pattern)
 
+# What marks a line of the report: a symbol, or a text label when the console can't show
+# symbols or --no-emoji is given.
+# - fatal: something could not be checked at all (unreadable file, missing path, no git)
+# - error: a codestyle finding. Fatal and error both fail the run, a warning never does.
+# The text labels are padded so the messages line up. Fatal and error take the colours of the
+# server console (red and light red), the others those of the aowow command line (yellow,
+# green, grey, cyan).
+SYMBOLS = {"fatal": "⛔", "error": "❌", "warning": "❗", "passed": "✅", "skipped": "➖", "info": ""}
+TEXT_LABELS = {"fatal": "[FATAL]  ", "error": "[ERROR]  ", "warning": "[WARNING]", "passed": "[PASS]   ",
+               "skipped": "[SKIP]   ", "info": "[INFO]   "}
+ANSI_COLORS = {"fatal": "31", "error": "91", "warning": "33", "passed": "32", "skipped": "90", "info": "36"}
+labels = SYMBOLS
+use_color = False
+
+# Paths of the files being judged, as they are printed, so they can be picked out of a message
+known_paths = set()
+
+# Make the place of a finding stand out: the path and the "at line N" that follows it, in cyan.
+# Bold is no use here, a Windows console shows it like the normal text.
+def highlight_location(text: str) -> str:
+    for path in sorted(known_paths, key = len, reverse = True):
+        location = re.escape(path) + r"(?: at lines? \d+(?:, \d+)*(?: and \d+(?: more)?)?)?"
+        text, count = re.subn(location, lambda match: f"\x1b[36m{match.group(0)}\x1b[39m", text)
+        if count:
+            break
+    return text
+
+# A line of the report with its label. On a console that takes colours only the label carries
+# the colour of its level, the message stays in the normal text colour so it is easy to read,
+# with the location in cyan and the lines after the first one (hints) in grey.
+def labelled(kind: str, text: str) -> str:
+    if not use_color:
+        return f"{labels[kind]} {text}" if labels[kind] else text  # no symbol for plain information
+    first, newline, rest = text.partition("\n")
+    line = highlight_location(first)
+    if labels[kind]:
+        line = f"\x1b[{ANSI_COLORS[kind]}m{labels[kind]}\x1b[0m {line}"
+    if rest:
+        line += f"\n\x1b[90m{rest}\x1b[0m"
+    return line
+
 PASSED = "Passed"
 FAILED = "Failed"
 SKIPPED = "Skipped"
@@ -36,6 +80,7 @@ WARNED = "Warnings"
 # Global variables
 error_handler = False
 error_count = 0
+fatal_count = 0
 current_error_category = None
 warnings_list = []
 # Mandatory checks start as Passed. Optional checks start as Skipped and only turn into
@@ -107,14 +152,17 @@ BITWISE_WARNING_COLUMNS = {
 #   spawntimesecs, wander_distance, MovementType, ...);
 # - what the parser derives instead of reading: broadcast text ids (looked up from the text), the
 #   emote and sound of a creature_text (separate packets matched by time), gossip option type and
-#   action, and the zone, area, phase and spawn mask of a spawn (the sniffing player's own state).
+#   action, and the zone, area, phase and spawn mask of a spawn (the sniffing player's own state);
+# - the *_locale tables: sniffed translations are not expected to arrive, so they are filled
+#   from other sources and not held back for a sniff.
+# A row whose VerifiedBuild is 0 is not backed by a sniff either, so an UPDATE that only touches
+# such rows (`VerifiedBuild` = 0 in its WHERE) gets no warning.
 # Keep in sync with .agents/docs/systems/sniffed-fields.md
 SNIFFED_COLUMNS = {
     "broadcast_text": [
         "LanguageID", "MaleText", "FemaleText", "EmoteID1", "EmoteID2", "EmoteID3", "EmoteDelay1", "EmoteDelay2",
         "EmoteDelay3", "SoundEntriesId", "EmotesID", "Flags", "VerifiedBuild"
     ],
-    "broadcast_text_locale": ["MaleText", "FemaleText", "VerifiedBuild"],
     "creature": [
         "id", "map", "position_x", "position_y", "position_z", "orientation", "npcflag", "unit_flags", "dynamicflags",
         "VerifiedBuild", "CreateObject"
@@ -130,7 +178,6 @@ SNIFFED_COLUMNS = {
         "HealthModifier", "ManaModifier", "RacialLeader", "movementId", "VerifiedBuild"
     ],
     "creature_template_addon": ["mount", "bytes1", "bytes2", "emote", "auras"],
-    "creature_template_locale": ["Name", "Title", "VerifiedBuild"],
     "creature_template_model": ["CreatureDisplayID", "DisplayScale", "Probability", "VerifiedBuild"],
     "creature_template_spell": ["Spell", "VerifiedBuild"],
     "creature_text": ["Text", "Type", "Language"],
@@ -146,7 +193,6 @@ SNIFFED_COLUMNS = {
         "Data15", "Data16", "Data17", "Data18", "Data19", "Data20", "Data21", "Data22", "Data23", "VerifiedBuild"
     ],
     "gameobject_template_addon": ["faction", "flags"],
-    "gameobject_template_locale": ["name", "castBarCaption", "VerifiedBuild"],
     "gossip_menu_option": ["OptionIcon", "OptionText", "BoxCoded", "BoxMoney", "BoxText", "VerifiedBuild"],
     "item_template": [
         "class", "subclass", "SoundOverrideSubclass", "name", "displayid", "Quality", "Flags", "FlagsExtra",
@@ -171,7 +217,6 @@ SNIFFED_COLUMNS = {
         "socketContent_3", "socketBonus", "GemProperties", "RequiredDisenchantSkill", "ArmorDamageModifier",
         "duration", "ItemLimitCategory", "HolidayId", "VerifiedBuild"
     ],
-    "item_template_locale": ["Name", "Description", "VerifiedBuild"],
     "npc_text": [
         "text0_0", "text0_1", "lang0", "Probability0", "em0_0", "em0_1", "em0_2", "em0_3", "em0_4", "em0_5",
         "text1_0", "text1_1", "lang1", "Probability1", "em1_0", "em1_1", "em1_2", "em1_3", "em1_4", "em1_5",
@@ -186,7 +231,6 @@ SNIFFED_COLUMNS = {
     "npc_trainer": ["MoneyCost", "ReqSkillLine", "ReqSkillRank", "ReqLevel"],
     "npc_vendor": ["slot", "maxcount", "ExtendedCost", "VerifiedBuild"],
     "page_text": ["Text", "NextPageID", "VerifiedBuild"],
-    "page_text_locale": ["Text", "VerifiedBuild"],
     "playercreateinfo": ["map", "zone", "position_x", "position_y", "position_z", "orientation"],
     "points_of_interest": ["PositionX", "PositionY", "Icon", "Flags", "Importance", "Name"],
     "quest_details": [
@@ -194,16 +238,13 @@ SNIFFED_COLUMNS = {
         "VerifiedBuild"
     ],
     "quest_greeting": ["GreetEmoteType", "GreetEmoteDelay", "Greeting", "VerifiedBuild"],
-    "quest_greeting_locale": ["Greeting", "VerifiedBuild"],
     "quest_offer_reward": [
         "Emote1", "Emote2", "Emote3", "Emote4", "EmoteDelay1", "EmoteDelay2", "EmoteDelay3", "EmoteDelay4",
         "RewardText", "VerifiedBuild"
     ],
-    "quest_offer_reward_locale": ["RewardText", "VerifiedBuild"],
     "quest_poi": ["ObjectiveIndex", "MapID", "WorldMapAreaId", "Floor", "Priority", "Flags", "VerifiedBuild"],
     "quest_poi_points": ["X", "Y", "VerifiedBuild"],
     "quest_request_items": ["EmoteOnComplete", "EmoteOnIncomplete", "CompletionText", "VerifiedBuild"],
-    "quest_request_items_locale": ["CompletionText", "VerifiedBuild"],
     "quest_template": [
         "QuestType", "QuestLevel", "MinLevel", "QuestSortID", "QuestInfoID", "SuggestedGroupNum",
         "RequiredFactionId1", "RequiredFactionId2", "RequiredFactionValue1", "RequiredFactionValue2",
@@ -227,10 +268,6 @@ SNIFFED_COLUMNS = {
         "RequiredItemCount4", "RequiredItemCount5", "RequiredItemCount6", "Unknown0", "ObjectiveText1",
         "ObjectiveText2", "ObjectiveText3", "ObjectiveText4", "VerifiedBuild"
     ],
-    "quest_template_locale": [
-        "Title", "Details", "Objectives", "EndText", "CompletedText", "ObjectiveText1", "ObjectiveText2",
-        "ObjectiveText3", "ObjectiveText4", "VerifiedBuild"
-    ],
     "spell_target_position": ["MapID", "PositionX", "PositionY", "PositionZ", "VerifiedBuild"],
     "trainer": ["Type", "Greeting", "VerifiedBuild"],
     "trainer_spell": [
@@ -242,6 +279,18 @@ SNIFFED_COLUMNS = {
 # Server-side columns that decide which script drives an entry
 SCRIPT_COLUMNS = ["AIName", "ScriptName"]
 
+# Something that kept a file or a check from being looked at. It fails the run like an error,
+# but it is not a codestyle finding, so it is counted and labelled apart.
+def print_fatal(message: str) -> None:
+    global current_error_category, fatal_count
+
+    if current_error_category is not None and current_error_category != "fatal":
+        print()
+
+    print(labelled("fatal", message))
+    current_error_category = "fatal"
+    fatal_count += 1
+
 def print_error_with_spacing(error_message: str, category: str) -> None:
     global current_error_category, error_count
 
@@ -249,7 +298,7 @@ def print_error_with_spacing(error_message: str, category: str) -> None:
     if current_error_category is not None and current_error_category != category:
         print()
 
-    print(error_message)
+    print(labelled("error", error_message))
     current_error_category = category
     error_count += 1
 
@@ -298,7 +347,7 @@ def collect_files_from_paths(paths: list) -> list:
         elif os.path.isfile(path):
             all_files.append(path)
         else:
-            print_error_with_spacing(f"❌ Path not found: {path}", "path")
+            print_fatal(f"Path not found: {display_path(path)}")
             fail_check("SQL codestyle check")
     return all_files
 
@@ -339,10 +388,17 @@ def in_base_or_archive(file_path: str) -> bool:
     parts = relative_path_parts(file_path)
     return "base" in parts or "archive" in parts
 
+# A path as it is printed: always with forward slashes, so a finding reads the same on Windows
+# and on Linux and can be pasted into a git command
+def display_path(path: str) -> str:
+    return path.replace(os.sep, '/')
+
 # Run every check on one file. A file that can't be read is reported and the run goes on.
-def check_file(file_path: str) -> None:
+def check_file(path: str) -> None:
+    file_path = display_path(path)
+    known_paths.add(file_path)
     try:
-        with open(file_path, 'r', encoding='utf-8') as file:
+        with open(path, 'r', encoding='utf-8') as file:
             multiple_blank_lines_check(file, file_path)
             trailing_whitespace_check(file, file_path)
             newline_check(file, file_path)
@@ -357,10 +413,10 @@ def check_file(file_path: str) -> None:
             compact_queries_check(file, file_path)
             sniffable_data_check(file, file_path)
     except UnicodeDecodeError:
-        print_error_with_spacing(f"❌ Could not decode file {file_path} (it must be UTF-8)", "decode")
+        print_fatal(f"Could not decode file {file_path} (it must be UTF-8)")
         fail_check("SQL codestyle check")
     except OSError as error:
-        print_error_with_spacing(f"❌ Could not read file {file_path}: {error}", "decode")
+        print_fatal(f"Could not read file {file_path}: {error}")
         fail_check("SQL codestyle check")
 
 # Main function to parse all the files of the project
@@ -371,7 +427,7 @@ def parsing_file(files: list, explicit_paths: bool, dry_run: bool) -> None:
     print("https://www.azerothcore.org/wiki/sql-standards")
     print(" ")
     if dry_run:
-        print("Dry run: every finding is reported, the exit code stays 0.")
+        print(labelled("info", "Dry run: every finding is reported, the exit code stays 0."))
         print(" ")
 
     # Iterate over all files in data/sql/updates/pending_db_*, or over the given paths
@@ -386,7 +442,7 @@ def parsing_file(files: list, explicit_paths: bool, dry_run: bool) -> None:
         # The given files are judged by where they lie, there is nothing to compare against
         for file_path in files:
             if in_base_or_archive(file_path):
-                directory_check(None, file_path)
+                directory_check(None, display_path(file_path))
     else:
         # Make sure we only check changed or added files when we work with base/archive paths
         try:
@@ -395,41 +451,42 @@ def parsing_file(files: list, explicit_paths: bool, dry_run: bool) -> None:
             changed_files = []
             if dry_run:
                 results["Directory check"] = SKIPPED
-                warnings_list.append(f"❗ Directory check skipped, git could not compare to origin/master: {error}")
+                warnings_list.append(f"Directory check skipped, git could not compare to origin/master: {error}")
             else:
-                print_error_with_spacing(f"❌ Could not compare to origin/master: {error}", "directory")
+                print_fatal(f"Could not compare to origin/master: {error}")
                 fail_check("Directory check")
         # Iterate over all file paths, which git reports relative to the repository root. Only
         # data/sql/base and data/sql/archive count: a "base" directory elsewhere is no SQL base.
         for file_path in changed_files:
             if file_path.startswith(("data/sql/base/", "data/sql/archive/")):
-                directory_check(None, os.path.relpath(os.path.join(base_dir, file_path)))
+                directory_check(None, display_path(os.path.relpath(os.path.join(base_dir, file_path))))
 
     # Warnings never fail the run, they are listed after the errors
     if warnings_list:
         print()
         for warning in warnings_list:
-            print(warning)
+            print(labelled("warning", warning))
 
     # Output the results
     print("\n ")
-    icons = {PASSED: "✅", FAILED: "❌", SKIPPED: "➖", WARNED: "❗"}
+    kinds = {PASSED: "passed", FAILED: "error", SKIPPED: "skipped", WARNED: "warning"}
     for check, result in results.items():
         suffix = " (nothing to check)" if result == SKIPPED else ""
-        print(f"{icons[result]} {check}: {result}{suffix}")
+        print(labelled(kinds[result], f"{check}: {result}{suffix}"))
     print(" ")
-    print(f"{checked_files} file(s) checked, {error_count} error(s), {len(warnings_list)} warning(s)")
+    print(labelled("info", f"{checked_files} file(s) checked, {fatal_count} fatal, {error_count} error(s), "
+                           f"{len(warnings_list)} warning(s)"))
     print(" ")
     print("Please read the SQL Standards for AzerothCore:")
     print("https://www.azerothcore.org/wiki/sql-standards")
     if error_handler:
-        print("\n❌ Please fix the codestyle issues above.")
+        print("\n" + labelled("error", "Please fix the codestyle issues above."))
         if dry_run:
-            print("Dry run: exiting with 0 anyway.")
+            print(labelled("info", "Dry run: exiting with 0 anyway."))
         else:
             sys.exit(1)
     else:
-        print("\n✅ Everything looks good")
+        print("\n" + labelled("passed", "Everything looks good"))
 
 # Codestyle patterns checking for multiple blank lines
 def multiple_blank_lines_check(file: io, file_path: str) -> None:
@@ -442,13 +499,13 @@ def multiple_blank_lines_check(file: io, file_path: str) -> None:
             consecutive_blank_lines += 1
             if consecutive_blank_lines > 1:
                 print_error_with_spacing(
-                    f"❌ Multiple blank lines found in {file_path} at line {line_number - 1}", "blank_lines")
+                    f"Multiple blank lines found in {file_path} at line {line_number - 1}", "blank_lines")
                 check_failed = True
         else:
             consecutive_blank_lines = 0
     # Additional check for the end of the file
     if consecutive_blank_lines >= 1:
-        print_error_with_spacing(f"❌ Multiple blank lines found at the end of: {file_path}", "blank_lines")
+        print_error_with_spacing(f"Multiple blank lines found at the end of: {file_path}", "blank_lines")
         check_failed = True
     # Handle the script error and update the result output
     if check_failed:
@@ -463,7 +520,7 @@ def trailing_whitespace_check(file: io, file_path: str) -> None:
         content = line.rstrip('\n')
         # A whitespace-only line is a blank line, which the blank lines check judges
         if content.strip() and content != content.rstrip():
-            print_error_with_spacing(f"❌ Trailing whitespace found: {file_path} at line {line_number}", "whitespace")
+            print_error_with_spacing(f"Trailing whitespace found: {file_path} at line {line_number}", "whitespace")
             check_failed = True
     if check_failed:
         fail_check("Trailing whitespace check")
@@ -475,7 +532,7 @@ def newline_check(file: io, file_path: str) -> None:
 
     if lines and not lines[-1].endswith('\n'):
         print_error_with_spacing(
-            f"❌ The last line is not a newline (in case of false-positives, check your LF or CRLF). "
+            f"The last line is not a newline (in case of false-positives, check your LF or CRLF). "
             f"Please add a newline: {file_path}", "newline")
         fail_check("Newline check")
 
@@ -488,23 +545,23 @@ def sql_check(file: io, file_path: str) -> None:
     for line_number, line in enumerate(file, start = 1):
         if [match for match in ['broadcast_text'] if match in line]:
             print_error_with_spacing(
-                f"❌ DON'T EDIT broadcast_text TABLE UNLESS YOU KNOW WHAT YOU ARE DOING!\nThis error "
+                f"DON'T EDIT broadcast_text TABLE UNLESS YOU KNOW WHAT YOU ARE DOING!\nThis error "
                 f"can safely be ignored if the changes are approved to be sniffed: {file_path} at "
                 f"line {line_number}", "sql_codestyle")
             check_failed = True
         if "EntryOrGuid" in line:
             print_error_with_spacing(
-                f"❌ Please use entryorguid syntax instead of EntryOrGuid in {file_path} at line "
+                f"Please use entryorguid syntax instead of EntryOrGuid in {file_path} at line "
                 f"{line_number}\nWe recommend to use keira to have the right syntax in auto-query "
                 f"generation", "sql_codestyle")
             check_failed = True
         if [match for match in [';;'] if match in line]:
             print_error_with_spacing(
-                f"❌ Double semicolon (;;) found in {file_path} at line {line_number}", "sql_codestyle")
+                f"Double semicolon (;;) found in {file_path} at line {line_number}", "sql_codestyle")
             check_failed = True
         if re.match(r"\t", line):
             print_error_with_spacing(
-                f"❌ Tab found! Replace it to 4 spaces: {file_path} at line {line_number}", "sql_codestyle")
+                f"Tab found! Replace it to 4 spaces: {file_path} at line {line_number}", "sql_codestyle")
             check_failed = True
 
     # Handle the script error and update the result output
@@ -568,7 +625,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
 
         if re.match(r"REPLACE\b", head, re.IGNORECASE):
             print_error_with_spacing(
-                f"❌ REPLACE INTO statement found in {file_path} at line {first_line}\nUse DELETE + "
+                f"REPLACE INTO statement found in {file_path} at line {first_line}\nUse DELETE + "
                 f"INSERT or UPDATE instead.", "insert_delete")
             check_failed = True
 
@@ -576,7 +633,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
             match = EXACT_DELETE.match(head)
             if not match:
                 print_error_with_spacing(
-                    f"❌ Invalid DELETE syntax, expected DELETE FROM `table` on one line, with "
+                    f"Invalid DELETE syntax, expected DELETE FROM `table` on one line, with "
                     f"exactly one space between DELETE and FROM and the table in backticks. "
                     f"{file_path} at line {first_line}\nIf this error is intended, please notify a "
                     f"maintainer", "insert_delete")
@@ -588,7 +645,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 delete_table = match.group(1)
                 if delete_table in NOT_DELETE_TABLES:
                     print_error_with_spacing(
-                        f"❌ Entries from {delete_table} should not be deleted! {file_path} at line "
+                        f"Entries from {delete_table} should not be deleted! {file_path} at line "
                         f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
                     check_failed = True
             if delete_table:
@@ -598,7 +655,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
             match = EXACT_INSERT.match(head)
             if not match:
                 print_error_with_spacing(
-                    f"❌ Invalid INSERT syntax, expected INSERT INTO `table` on one line, with "
+                    f"Invalid INSERT syntax, expected INSERT INTO `table` on one line, with "
                     f"exactly one space between INSERT and INTO and the table in backticks. "
                     f"{file_path} at line {first_line}\nIf this error is intended, please notify a "
                     f"maintainer", "insert_delete")
@@ -610,18 +667,18 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 # Without its column list an INSERT breaks, or shifts its values, once the table changes
                 if not re.match(r"INSERT INTO `[^`]+`\s*\(", statement, re.IGNORECASE):
                     print_error_with_spacing(
-                        f"❌ INSERT without a column list, name every column it fills: "
+                        f"INSERT without a column list, name every column it fills: "
                         f"INSERT INTO `{table}` (`a`, `b`) VALUES ... {file_path} at line {first_line}",
                         "insert_delete")
                     check_failed = True
             if table and table != previous_delete_table:
                 if table in deleted_tables:
                     print_error_with_spacing(
-                        f"❌ The DELETE for `{table}` must be the statement directly above its "
+                        f"The DELETE for `{table}` must be the statement directly above its "
                         f"INSERT. {file_path} at line {first_line}", "insert_delete")
                 else:
                     print_error_with_spacing(
-                        f"❌ No DELETE keyword found before the INSERT in {file_path} at line "
+                        f"No DELETE keyword found before the INSERT in {file_path} at line "
                         f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
                 check_failed = True
             elif table:
@@ -795,7 +852,7 @@ def spawn_filter_check(file: io, file_path: str) -> bool:
         # A disjunction needs real boolean parsing to judge, so it is refused rather than guessed at
         if re.search(r"\bOR\b", clause, re.IGNORECASE):
             print_error_with_spacing(
-                f"❌ {statement_name} must not use OR. Use IN, or split it into one statement per spawn. "
+                f"{statement_name} must not use OR. Use IN, or split it into one statement per spawn. "
                 f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer",
                 "insert_delete")
             return True
@@ -804,7 +861,7 @@ def spawn_filter_check(file: io, file_path: str) -> bool:
             return False
         columns = " and ".join(f"`{column}`" for column in missing)
         print_error_with_spacing(
-            f"❌ {statement_name} must filter on both `id` and `guid` (missing: {columns}). "
+            f"{statement_name} must filter on both `id` and `guid` (missing: {columns}). "
             f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer",
             "insert_delete")
         return True
@@ -814,7 +871,7 @@ def spawn_filter_check(file: io, file_path: str) -> bool:
     # refused rather than guessed at.
     def report_indirect_target(targets: str, line_number: int, table: str) -> bool:
         print_error_with_spacing(
-            f"❌ A statement touching `{table}` must name it as its only target. Joins, comma-separated targets "
+            f"A statement touching `{table}` must name it as its only target. Joins, comma-separated targets "
             f"and schema qualifiers are not supported. {file_path} at line {line_number}\n"
             f"If this error is intended, please notify a maintainer", "insert_delete")
         return True
@@ -897,7 +954,7 @@ def semicolon_check(file: io, file_path: str) -> None:
 
     def report_missing_semicolon(line_number: int) -> None:
         nonlocal check_failed
-        print_error_with_spacing(f"❌ Missing semicolon in {file_path} at line {line_number}", "semicolon")
+        print_error_with_spacing(f"Missing semicolon in {file_path} at line {line_number}", "semicolon")
         check_failed = True
 
     for line_number, line in enumerate(lines, start=1):
@@ -982,7 +1039,7 @@ def semicolon_check(file: io, file_path: str) -> None:
                 if next_line and next_line.startswith('('):
                     # Expect comma if another row follows
                     if not stripped_line.endswith(','):
-                        print_error_with_spacing(f"❌ Missing comma in {file_path} at line {line_number}", "semicolon")
+                        print_error_with_spacing(f"Missing comma in {file_path} at line {line_number}", "semicolon")
                         check_failed = True
                 else:
                     # Expect semicolon if this is the final row
@@ -1062,13 +1119,14 @@ def backtick_check(file: io, file_path: str) -> None:
                 # Make sure the word is enclosed in backticks
                 if not re.search(rf'`{re.escape(word)}`', content):
                     print_error_with_spacing(
-                        f"❌ Missing backticks around ({word}). {file_path} at line {line_number}", "backtick")
+                        f"Missing backticks around ({word}). {file_path} at line {line_number}", "backtick")
                     check_failed = True
 
     if check_failed:
         fail_check("Backtick check")
 
 def directory_check(file: io, file_path: str) -> None:
+    known_paths.add(file_path)
     check_failed = False
 
     # Normalize path and split into parts
@@ -1077,14 +1135,14 @@ def directory_check(file: io, file_path: str) -> None:
     # Fail if '/base/' is part of the path
     if "base" in path_parts:
         print_error_with_spacing(
-            f"❗ {file_path} is changed/added in the base directory.\nIf this is intended, please notify "
+            f"{file_path} is changed/added in the base directory.\nIf this is intended, please notify "
             f"a maintainer.", "directory")
         check_failed = True
 
     # Fail if '/archive/' is part of the path
     if "archive" in path_parts:
         print_error_with_spacing(
-            f"❗ {file_path} is changed/added in the archive directory.\nIf this is intended, please "
+            f"{file_path} is changed/added in the archive directory.\nIf this is intended, please "
             f"notify a maintainer.", "directory")
         check_failed = True
 
@@ -1135,7 +1193,7 @@ def non_innodb_engine_check(file: io, file_path: str) -> None:
             engine = match.group(1).lower()
             if engine != "innodb":
                 print_error_with_spacing(
-                    f"❌ Non-InnoDB engine found: '{engine}' in {file_path} at line {line_number}", "engine")
+                    f"Non-InnoDB engine found: '{engine}' in {file_path} at line {line_number}", "engine")
                 check_failed = True
 
         match = row_format_pattern.search(options)
@@ -1144,7 +1202,7 @@ def non_innodb_engine_check(file: io, file_path: str) -> None:
             row_format = match.group(1).lower()
             if row_format != "default":
                 print_error_with_spacing(
-                    f"❌ Non-DEFAULT ROW_FORMAT found: '{row_format}' in {file_path} at line {line_number}", "engine")
+                    f"Non-DEFAULT ROW_FORMAT found: '{row_format}' in {file_path} at line {line_number}", "engine")
                 check_failed = True
 
         match = charset_pattern.search(options)
@@ -1153,7 +1211,7 @@ def non_innodb_engine_check(file: io, file_path: str) -> None:
             charset = match.group(1).lower()
             if charset != "utf8mb4":
                 print_error_with_spacing(
-                    f"❌ Non-utf8mb4 CHARSET found: '{charset}' in {file_path} at line {line_number}", "engine")
+                    f"Non-utf8mb4 CHARSET found: '{charset}' in {file_path} at line {line_number}", "engine")
                 check_failed = True
 
         match = collate_pattern.search(options)
@@ -1163,7 +1221,7 @@ def non_innodb_engine_check(file: io, file_path: str) -> None:
             if table_name in NAME_COLLATION_TABLES and column_name == "name":
                 if collate != "utf8mb4_bin":
                     print_error_with_spacing(
-                        f"❌ A character name column has to use COLLATE utf8mb4_bin, the one exception to "
+                        f"A character name column has to use COLLATE utf8mb4_bin, the one exception to "
                         f"utf8mb4_unicode_ci, so the name stays accent-sensitive. Found '{collate}' for "
                         f"column '{column_name}' in table '{table_name}' in {file_path} at line "
                         f"{line_number}", "engine")
@@ -1171,7 +1229,7 @@ def non_innodb_engine_check(file: io, file_path: str) -> None:
             elif collate != "utf8mb4_unicode_ci":
                 where = f" for column '{column_name}'" if column_name else ""
                 print_error_with_spacing(
-                    f"❌ Non-utf8mb4_unicode_ci COLLATE found: '{collate}'{where} in {file_path} at line "
+                    f"Non-utf8mb4_unicode_ci COLLATE found: '{collate}'{where} in {file_path} at line "
                     f"{line_number}", "engine")
                 check_failed = True
 
@@ -1194,22 +1252,22 @@ def column_type_check(file: io, file_path: str) -> None:
         match = int_width_pattern.search(text)
         if match:
             print_error_with_spacing(
-                f"❌ Do not specify a display width for {match.group(1).upper()} columns, it is "
+                f"Do not specify a display width for {match.group(1).upper()} columns, it is "
                 f"deprecated. Found in {file_path} at line {line_number}", "column_type")
             check_failed = True
         if re.search(r'\b(bool|boolean)\b', text, re.IGNORECASE):
             print_error_with_spacing(
-                f"❌ BOOL type is not allowed (use TINYINT instead). Found in {file_path} at line "
+                f"BOOL type is not allowed (use TINYINT instead). Found in {file_path} at line "
                 f"{line_number}", "column_type")
             check_failed = True
         if re.search(r'\bmediumint\b', text, re.IGNORECASE):
             print_error_with_spacing(
-                f"❌ MEDIUMINT type is not allowed (use INT instead). Found in {file_path} at line "
+                f"MEDIUMINT type is not allowed (use INT instead). Found in {file_path} at line "
                 f"{line_number}", "column_type")
             check_failed = True
         if re.search(r'\b(float|double|decimal)\b[^,]*\bunsigned\b', text, re.IGNORECASE):
             warnings_list.append(
-                f"❗ UNSIGNED is deprecated for FLOAT, DOUBLE and DECIMAL. Use a CHECK (column >= 0) constraint if "
+                f"UNSIGNED is deprecated for FLOAT, DOUBLE and DECIMAL. Use a CHECK (column >= 0) constraint if "
                 f"needed. Found in {file_path} at line {line_number}")
 
     if check_failed:
@@ -1224,7 +1282,7 @@ def use_statement_check(file: io, file_path: str) -> None:
         if re.match(r'USE\s+\S', text, re.IGNORECASE):
             mark_applicable("USE statement check")
             print_error_with_spacing(
-                f"❌ USE statement found in {file_path} at line {line_number}\nDatabase names should "
+                f"USE statement found in {file_path} at line {line_number}\nDatabase names should "
                 f"not be specified in SQL queries.", "use_statement")
             check_failed = True
 
@@ -1293,7 +1351,7 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
                 continue
             if is_flag:
                 print_error_with_spacing(
-                    f"❌ Absolute value {value} assigned to flag column `{column}` of `{table}`. Set bits "
+                    f"Absolute value {value} assigned to flag column `{column}` of `{table}`. Set bits "
                     f"with `{column}` = `{column}` | N and clear them with `{column}` = `{column}` & ~N. "
                     f"{file_path} at line {first_line}\nIf this error is intended, please notify a "
                     f"maintainer", "bitwise")
@@ -1303,7 +1361,7 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
 
     for (table, column), line_numbers in whole_field_writes.items():
         warnings_list.append(
-            f"❗ Absolute value assigned to mask column `{column}` of `{table}`. Use | and & ~ when only some of its "
+            f"Absolute value assigned to mask column `{column}` of `{table}`. Use | and & ~ when only some of its "
             f"bits change. {file_path} at {format_lines(line_numbers)}")
 
     if check_failed:
@@ -1360,12 +1418,12 @@ def compact_queries_check(file: io, file_path: str) -> None:
         back_to_back = [run for run in runs if len(run) >= 2]
         if table in COMPACT_WARNING_TABLES or not back_to_back:
             warnings_list.append(
-                f"❗ {message}, as long as the file stays readable: keep unrelated entries apart. Found "
+                f"{message}, as long as the file stays readable: keep unrelated entries apart. Found "
                 f"{len(all_lines)} statements in {file_path} at {format_lines(all_lines)}")
             continue
         for run in back_to_back:
             print_error_with_spacing(
-                f"❌ {message}. Found {len(run)} statements in a row in {file_path} at {format_lines(run)}", "compact")
+                f"{message}. Found {len(run)} statements in a row in {file_path} at {format_lines(run)}", "compact")
             check_failed = True
 
     if check_failed:
@@ -1391,7 +1449,9 @@ def sniffable_data_check(file: io, file_path: str) -> None:
             table = match.group(1)
             columns = [column for column, value in set_assignments(match.group(2))]
             sniffed = listed_columns(SNIFFED_COLUMNS, table, columns)
-            if sniffed:
+            # Rows stamped with VerifiedBuild 0 hold no sniffed data to protect
+            only_unverified = re.search(r"`?VerifiedBuild`?\s*=\s*0\b", match.group(3) or "", re.IGNORECASE)
+            if sniffed and not only_unverified:
                 remember(sniffed_writes, (table, "changed"), sniffed, first_line)
             scripts = [column for column in columns if column.lower() in script_columns]
             if scripts:
@@ -1411,13 +1471,46 @@ def sniffable_data_check(file: io, file_path: str) -> None:
     for (table, action), (columns, line_numbers) in sniffed_writes.items():
         shown = ', '.join(columns[:8]) + (f" and {len(columns) - 8} more" if len(columns) > 8 else "")
         warn_check("Sniffed data check",
-                   f"❗ Column(s) {shown} of `{table}` are being {action}, these values are sniffed. Make sure the "
+                   f"Column(s) {shown} of `{table}` are being {action}, these values are sniffed. Make sure the "
                    f"change is backed by a sniff. {file_path} at {format_lines(line_numbers)}")
     for table, (columns, line_numbers) in script_writes.items():
         warn_check("Sniffed data check",
-                   f"❗ UPDATE changes {', '.join(columns)} in `{table}`. Check that the entry doesn't already have "
+                   f"UPDATE changes {', '.join(columns)} in `{table}`. Check that the entry doesn't already have "
                    f"one defined, otherwise you may be overwriting or duplicating an existing AI/script. {file_path} "
                    f"at {format_lines(line_numbers)}")
+
+def console_can_print(text: str) -> bool:
+    try:
+        text.encode(sys.stdout.encoding or "ascii")
+    except (UnicodeEncodeError, LookupError):
+        return False
+    return True
+
+# Colours only go to a real console, never into a file or a pipe. NO_COLOR turns them off and
+# FORCE_COLOR turns them on, as in most command-line tools (https://no-color.org).
+def console_takes_colors() -> bool:
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("FORCE_COLOR"):
+        return True
+    # The log viewer of GitHub Actions shows colour codes, but a workflow step has no console
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        return True
+    if not sys.stdout.isatty():
+        return False
+    if os.name != "nt":
+        return True
+    # A Windows console only reads the colour codes once virtual terminal processing is on
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.GetStdHandle(-11)  # STD_OUTPUT_HANDLE
+        mode = ctypes.c_uint32()
+        if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+            return False
+        return bool(kernel32.SetConsoleMode(handle, mode.value | 0x0004))  # VIRTUAL_TERMINAL_PROCESSING
+    except (AttributeError, OSError):
+        return False
 
 def main() -> None:
     parser = argparse.ArgumentParser(
@@ -1426,12 +1519,22 @@ def main() -> None:
                         help = "files or directories to check instead of data/sql/updates/pending_db_*")
     parser.add_argument("--dry-run", action = "store_true",
                         help = "report every finding but always exit 0, and never fetch from git")
+    parser.add_argument("--no-emoji", action = "store_true",
+                        help = "print [FATAL], [ERROR], [WARNING], [PASS], [SKIP] and [INFO] instead of the symbols")
+    parser.add_argument("--no-color", action = "store_true", help = "never colour the report")
     arguments = parser.parse_args()
 
-    # The report holds symbols a legacy Windows console code page can't encode
+    # A character the console can't encode, in a path for example, must not end the run
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding = "utf-8", errors = "replace")
+            stream.reconfigure(errors = "replace")
+
+    # Text labels when asked for, or when the console can't show the symbols (a Windows code
+    # page, output redirected to a file that is not UTF-8)
+    global labels, use_color
+    if arguments.no_emoji or not console_can_print("".join(SYMBOLS.values())):
+        labels = TEXT_LABELS
+    use_color = not arguments.no_color and console_takes_colors()
 
     if arguments.paths:
         files = collect_files_from_paths(arguments.paths)

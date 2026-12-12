@@ -6,7 +6,7 @@ documents the SQL one. The rules it enforces are the [SQL standards](https://www
 ## Running it
 
 ```
-python apps/codestyle/codestyle-sql.py [--dry-run] [PATH ...]
+python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [PATH ...]
 ```
 
 - No `PATH`: checks every file in `data/sql/updates/pending_db_*`, and fails the directory check for files changed in
@@ -14,12 +14,33 @@ python apps/codestyle/codestyle-sql.py [--dry-run] [PATH ...]
   CI runs (`.github/workflows/sql-codestyle.yml`).
 - `PATH`: checks only those files, or the `.sql` files below those directories. Nothing is fetched.
 - `--dry-run`: same report, but the exit code is always 0 and git is never fetched.
+- `--no-emoji`: marks the lines with text labels instead of symbols (see below).
+- `--no-color`: never colours the report.
 - It runs from any directory, needs Python 3.10+ and no extra packages.
+- Paths in the report always use forward slashes, on Windows too.
 
 Every file goes through every check and every finding is printed: the script never stops at the first error, not
-even for a file it can't read. Errors (❌) fail the run with exit code 1. Warnings (❗) are listed after the errors
-and never fail it. The summary gives each check one status: Passed, Failed, Warnings, or Skipped when no file held
-anything the check applies to.
+even for a file it can't read. Fatals (⛔) and errors (❌) fail the run with exit code 1. Warnings (❗) are listed
+after the errors and never fail it. The summary gives each check one status: Passed, Failed, Warnings, or Skipped
+when no file held anything the check applies to.
+
+| Symbol | Text label | Colour | Meaning |
+| --- | --- | --- | --- |
+| ⛔ | `[FATAL]` | red | Something could not be checked (unreadable file, missing path, no git). Fails the run. |
+| ❌ | `[ERROR]` | light red | A codestyle finding that fails the run, or a check that failed. |
+| ❗ | `[WARNING]` | yellow | A finding that never fails the run, or a check that only warned. |
+| ✅ | `[PASS]` | green | A check that passed. |
+| ➖ | `[SKIP]` | grey | A check that had nothing to look at. |
+| | `[INFO]` | cyan | Information about the run, such as the totals. |
+
+The text labels are used with `--no-emoji`, and by themselves when the console can't show the symbols, for example
+a Windows code page or output redirected to a file that is not UTF-8. Fatal and error use the colours of the server
+console (red and light red), the others those of the aowow command line.
+
+Colours are used on a console and in a GitHub Actions log, never in a file or a pipe. Only the label or symbol takes
+the colour of its level. The message stays in the normal text colour, with the file and line in cyan and any hint on
+the following lines in grey. `--no-color` or the
+`NO_COLOR` environment variable turns the colours off, `FORCE_COLOR` turns them on anywhere.
 
 Comments and the content of string literals are ignored by every check except the blank lines, whitespace, newline
 and SQL codestyle checks, so a keyword or a `;` inside a text value is not read as SQL.
@@ -58,7 +79,8 @@ What each check fails on:
   single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`. Only warns when they are spread over the
   file, and always only warns for `smart_scripts` and `conditions`.
 - **Sniffed data**: never fails. Warns when an `UPDATE` or `INSERT` writes a sniffed column (`SNIFFED_COLUMNS`), and
-  when an `UPDATE` changes `AIName` or `ScriptName`.
+  when an `UPDATE` changes `AIName` or `ScriptName`. No warning for the `*_locale` tables, nor for an `UPDATE` limited
+  to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`).
 
 The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `BITWISE_WARNING_COLUMNS`,
 `SNIFFED_COLUMNS`) are at the top of the script. `SNIFFED_COLUMNS` mirrors `.agents/docs/systems/sniffed-fields.md`:
@@ -76,5 +98,7 @@ python apps/codestyle/codestyle-sql.py --dry-run apps/codestyle/tests/fixtures
 
 `tests/fixtures/pending_db_world/all_errors.sql` provokes every finding, `clean.sql` passes without one. The tests
 assert that a single run reports all of them, that a dry run exits 0 and that the clean file passes. A new check
-needs a block in `all_errors.sql` and its message in `tests/test_codestyle_sql.py`. The fixtures hold whitespace
+needs a block in `all_errors.sql` and its message in `tests/test_codestyle_sql.py`. CI runs the tests on every pull
+request that touches `apps/codestyle` (`.github/workflows/codestyle-tests.yml`) and leaves a warning, without failing,
+when `codestyle-sql.py` changed but the tests folder did not. The fixtures hold whitespace
 mistakes on purpose: `tests/fixtures/.editorconfig` keeps editors from repairing them.

@@ -106,7 +106,8 @@ EXPECTED_WARNINGS = [
 ]
 
 def run_script(*arguments: str) -> subprocess.CompletedProcess:
-    environment = dict(os.environ, PYTHONIOENCODING = "utf-8")
+    # No colours, also when the tests themselves run in a GitHub Actions workflow
+    environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
     return subprocess.run(
         [sys.executable, SCRIPT, *arguments],
         cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
@@ -142,7 +143,7 @@ class AllErrorsTest(unittest.TestCase):
 
     def test_both_runs_report_the_same_findings(self) -> None:
         def findings(output: str) -> list:
-            return [line for line in output.splitlines() if line.startswith(("❌", "❗"))]
+            return [line for line in output.splitlines() if line.startswith(("⛔", "❌", "❗"))]
         self.assertEqual(findings(self.dry.stdout), findings(self.strict.stdout))
 
     def test_every_error_is_reported_in_one_run(self) -> None:
@@ -168,12 +169,90 @@ class AllErrorsTest(unittest.TestCase):
                 number for number, line in enumerate(file, start = 1) if "it must not be read as SQL" in line)
         self.assertNotIn(f"all_errors.sql at line {text_row}\n", self.dry.stdout)
 
+    def test_paths_are_printed_with_forward_slashes(self) -> None:
+        # On Windows the files below the given directory come back with backslashes
+        findings = [line for line in self.dry.stdout.splitlines() if "fixtures" in line]
+        self.assertTrue(findings)
+        for line in findings:
+            with self.subTest(line = line[:60]):
+                self.assertNotIn("\\", line)
+
+    def test_icons_match_the_outcome(self) -> None:
+        # A finding that fails the run is printed with the error icon, one that doesn't with the
+        # warning icon. Every warning comes after the last error.
+        self.assertIn("❌ apps/codestyle/tests/fixtures/base/db_world/changed_in_base.sql", self.dry.stdout)
+        self.assertIn("❌ apps/codestyle/tests/fixtures/archive/db_world/changed_in_archive.sql", self.dry.stdout)
+        findings = self.dry.stdout.split("❌ Multiple blank lines check:")[0]
+        self.assertLess(findings.rindex("\n❌ "), findings.index("\n❗ "))
+
+    def test_no_emoji_prints_text_labels(self) -> None:
+        result = run_script("--dry-run", "--no-emoji", *self.paths)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        for symbol in "❌❗✅➖":
+            self.assertNotIn(symbol, result.stdout)
+        self.assertIn("[ERROR]   Missing comma in", result.stdout)
+        self.assertIn("[WARNING] UNSIGNED is deprecated", result.stdout)
+        self.assertIn("[ERROR]   Backtick check: Failed", result.stdout)
+        self.assertIn("[WARNING] Sniffed data check: Warnings", result.stdout)
+        self.assertIn("[INFO]    Dry run: exiting with 0 anyway.", result.stdout)
+        clean = run_script("--no-emoji", CLEAN)
+        self.assertIn("[PASS]    Backtick check: Passed", clean.stdout)
+        self.assertIn("[SKIP]    USE statement check: Skipped", clean.stdout)
+        self.assertIn("[PASS]    Everything looks good", clean.stdout)
+
+    def test_console_without_symbols_gets_text_labels(self) -> None:
+        # A console that can only show ASCII: the labels switch by themselves and nothing crashes
+        environment = dict(os.environ, PYTHONIOENCODING = "ascii", NO_COLOR = "1")
+        result = subprocess.run(
+            [sys.executable, SCRIPT, "--dry-run", FIXTURES],
+            cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+            encoding = "ascii")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("[ERROR]   Missing comma in", result.stdout)
+        self.assertIn("[WARNING] Sniffed data check: Warnings", result.stdout)
+
+    def test_colors_only_when_asked_or_on_a_console(self) -> None:
+        def run_with(variables: dict, *arguments: str) -> str:
+            environment = dict(os.environ, PYTHONIOENCODING = "utf-8")
+            for name in ("NO_COLOR", "FORCE_COLOR", "GITHUB_ACTIONS"):
+                environment.pop(name, None)
+            environment.update(variables)
+            return subprocess.run(
+                [sys.executable, SCRIPT, "--dry-run", "--no-emoji", *arguments, FIXTURES],
+                cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+                encoding = "utf-8").stdout
+        # The tests read the output through a pipe, which never gets colours by itself
+        self.assertNotIn("\x1b[", run_with({}))
+        forced = run_with({"FORCE_COLOR": "1"})
+        errors_file = "apps/codestyle/tests/fixtures/pending_db_world/all_errors.sql"
+        # Only the label carries the colour of its level, the location is cyan, a hint is grey
+        self.assertIn(f"\x1b[91m[ERROR]  \x1b[0m Missing comma in \x1b[36m{errors_file} at line 71\x1b[39m\n", forced)
+        self.assertIn(f"\x1b[36m{errors_file} at lines 101 and 102\x1b[39m", forced)
+        self.assertIn("\x1b[90mIf this error is intended, please notify a maintainer\x1b[0m", forced)
+        self.assertIn("\x1b[33m[WARNING]\x1b[0m UNSIGNED is deprecated", forced)
+        self.assertIn("\x1b[32m[PASS]   \x1b[0m Newline check: Passed\n", forced)
+        self.assertIn("\x1b[36m[INFO]   \x1b[0m ", forced)
+        self.assertIn("\x1b[31m[FATAL]  \x1b[0m Path not found", run_with({"FORCE_COLOR": "1"}, "missing.sql"))
+        self.assertIn("\x1b[91m[ERROR]  \x1b[0m ", run_with({"GITHUB_ACTIONS": "true"}))
+        self.assertNotIn("\x1b[", run_with({"FORCE_COLOR": "1"}, "--no-color"))
+        self.assertNotIn("\x1b[", run_with({"FORCE_COLOR": "1", "NO_COLOR": "1"}))
+
+    def test_what_could_not_be_checked_is_fatal(self) -> None:
+        # The undecodable file and a missing path are no codestyle findings: they are fatal, counted
+        # apart, and still fail the run
+        self.assertIn("⛔ Could not decode file", self.dry.stdout)
+        self.assertIn("1 fatal, ", self.dry.stdout)
+        missing = run_script("--no-emoji", os.path.join(FIXTURES, "does_not_exist.sql"))
+        self.assertEqual(missing.returncode, 1, missing.stdout)
+        self.assertIn("[FATAL]   Path not found", missing.stdout)
+        self.assertIn("1 fatal, 0 error(s)", missing.stdout)
+
     def test_scattered_statements_only_warn(self) -> None:
         self.assertIn("Found 2 statements in a row", self.dry.stdout)
         self.assertNotIn("Found 3 statements in a row", self.dry.stdout)
 
     def test_runs_from_any_directory(self) -> None:
-        environment = dict(os.environ, PYTHONIOENCODING = "utf-8")
+        environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
         result = subprocess.run(
             [sys.executable, os.path.join(REPO_ROOT, SCRIPT), "--dry-run", os.path.join(REPO_ROOT, FIXTURES)],
             cwd = self.temporary.name, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
