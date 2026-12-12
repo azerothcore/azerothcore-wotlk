@@ -568,10 +568,6 @@ int32 AuraEffect::CalculateAmount(Unit* caster)
                 if (GetBase()->GetType() == UNIT_AURA_TYPE)
                     amount = caster->SpellHealingBonusDone(GetBase()->GetUnitOwner(), GetSpellInfo(), amount, DOT, GetEffIndex(), GetPctMods(), 1);
                 break;
-            case SPELL_AURA_DAMAGE_SHIELD:
-                if (GetBase()->GetType() == UNIT_AURA_TYPE)
-                    amount = caster->SpellDamageBonusDone(GetBase()->GetUnitOwner(), GetSpellInfo(), amount, SPELL_DIRECT_DAMAGE, 0.0f, 1);
-                break;
             default:
                 break;
         }
