@@ -1002,7 +1002,7 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
             UpdateWorldState(WORLD_STATE_BATTLEGROUND_SA_LEFT_GY_HORDE, (GraveyardStatus[i] == TEAM_ALLIANCE ? 0 : 1));
             GetBgMap()->DoForAllPlayers([&](Player* player)
                 {
-                    if (player->GetTeamId() == TEAM_ALLIANCE)
+                    if (Source->GetTeamId() == TEAM_ALLIANCE)
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_WEST);
                     else
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_H_GY_WEST);
@@ -1036,7 +1036,7 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
             UpdateWorldState(WORLD_STATE_BATTLEGROUND_SA_RIGHT_GY_HORDE, (GraveyardStatus[i] == TEAM_ALLIANCE ? 0 : 1));
             GetBgMap()->DoForAllPlayers([&](Player* player)
                 {
-                    if (player->GetTeamId() == TEAM_ALLIANCE)
+                    if (Source->GetTeamId() == TEAM_ALLIANCE)
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_EAST);
                     else
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_H_GY_EAST);
@@ -1053,10 +1053,10 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
             UpdateWorldState(WORLD_STATE_BATTLEGROUND_SA_CENTER_GY_HORDE, (GraveyardStatus[i] == TEAM_ALLIANCE ? 0 : 1));
             GetBgMap()->DoForAllPlayers([&](Player* player)
                 {
-                    if (player->GetTeamId() == TEAM_ALLIANCE)
+                    if (Source->GetTeamId() == TEAM_ALLIANCE)
                         ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_SOUTH);
                     else
-                        ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_A_GY_SOUTH);
+                        ChatHandler(player->GetSession()).PSendSysMessage(LANG_BG_SA_H_GY_SOUTH);
                 });
             break;
         default:
