@@ -315,7 +315,7 @@ def fail_check(check: str) -> None:
     error_handler = True
     results[check] = FAILED
 
-# A check that only warns: it never fails the run
+# A warning of a check. It never fails the run: the check shows Warnings unless it also failed.
 def warn_check(check: str, warning: str) -> None:
     warnings_list.append(warning)
     if results[check] != FAILED:
@@ -391,9 +391,17 @@ def relative_path_parts(file_path: str) -> list:
         relative = absolute
     return os.path.normpath(relative).split(os.sep)
 
-def in_base_or_archive(file_path: str) -> bool:
+# "base" or "archive" when the path runs through data/sql/base or data/sql/archive, else None.
+# Only that sequence counts: a folder merely called base or archive is like any other.
+def protected_directory(file_path: str):
     parts = relative_path_parts(file_path)
-    return "base" in parts or "archive" in parts
+    for index in range(len(parts) - 2):
+        if parts[index] == "data" and parts[index + 1] == "sql" and parts[index + 2] in ("base", "archive"):
+            return parts[index + 2]
+    return None
+
+def in_base_or_archive(file_path: str) -> bool:
+    return protected_directory(file_path) is not None
 
 # A path as it is printed: always with forward slashes, so a finding reads the same on Windows
 # and on Linux and can be pasted into a git command
@@ -405,7 +413,8 @@ def check_file(path: str) -> None:
     file_path = display_path(path)
     known_paths.add(file_path)
     try:
-        with open(path, 'r', encoding='utf-8') as file:
+        # utf-8-sig drops a byte order mark, which would otherwise hide the first statement
+        with open(path, 'r', encoding='utf-8-sig') as file:
             multiple_blank_lines_check(file, file_path)
             trailing_whitespace_check(file, file_path)
             newline_check(file, file_path)
@@ -466,7 +475,12 @@ def parsing_file(files: list, explicit_paths: bool, dry_run: bool) -> None:
         # data/sql/base and data/sql/archive count: a "base" directory elsewhere is no SQL base.
         for file_path in changed_files:
             if file_path.startswith(("data/sql/base/", "data/sql/archive/")):
-                directory_check(None, display_path(os.path.relpath(os.path.join(base_dir, file_path))))
+                absolute = os.path.join(base_dir, file_path)
+                try:
+                    shown = os.path.relpath(absolute)
+                except ValueError:  # the working directory is on another drive (Windows)
+                    shown = absolute
+                directory_check(None, display_path(shown))
 
     # Warnings never fail the run, they are listed after the errors
     if warnings_list:
@@ -525,8 +539,7 @@ def trailing_whitespace_check(file: io, file_path: str) -> None:
     # Parse all the file
     for line_number, line in enumerate(file, start = 1):
         content = line.rstrip('\n')
-        # A whitespace-only line is a blank line, which the blank lines check judges
-        if content.strip() and content != content.rstrip():
+        if content != content.rstrip():
             print_error_with_spacing(f"Trailing whitespace found: {file_path} at line {line_number}", "whitespace")
             check_failed = True
     if check_failed:
@@ -615,20 +628,24 @@ def split_statements(sql_lines: list) -> list:
     return statements
 
 EXACT_DELETE = re.compile(r"DELETE FROM `([^`]+)`", re.IGNORECASE)
-EXACT_INSERT = re.compile(r"INSERT INTO `([^`]+)`", re.IGNORECASE)
+EXACT_INSERT = re.compile(r"INSERT (?:IGNORE )?INTO `([^`]+)`", re.IGNORECASE)
 
 def insert_delete_safety_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
 
-    # Table the statement right above made safe to INSERT into: its DELETE, or a further INSERT
-    # of a batch that DELETE already covers. And every table that had a DELETE so far, to tell
-    # "no DELETE at all" from "DELETE in the wrong place".
-    previous_delete_table = None
+    # Tables made safe to INSERT into by the block of DELETEs right above. The block may hold
+    # DELETEs for dependent tables too, and it stays open through the INSERTs that follow it:
+    # a batch split over several INSERTs shares one DELETE. Any other statement closes it.
+    # deleted_tables holds every table that had a DELETE so far, to tell "no DELETE at all"
+    # from "DELETE in the wrong place".
+    block_tables = set()
+    previous_was_delete = False
     deleted_tables = set()
 
     for first_line, last_line, head, statement in split_statements(sql_lines):
-        delete_table = None
+        is_delete = re.match(r"DELETE\b", head, re.IGNORECASE) is not None
+        is_insert = re.match(r"INSERT\b", head, re.IGNORECASE) is not None
 
         if re.match(r"REPLACE\b", head, re.IGNORECASE):
             print_error_with_spacing(
@@ -636,9 +653,20 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 f"INSERT or UPDATE instead.", "insert_delete")
             check_failed = True
 
-        elif re.match(r"DELETE\b", head, re.IGNORECASE):
+        elif is_delete:
+            if not previous_was_delete:
+                block_tables = set()  # a DELETE after anything else starts a new block
             match = EXACT_DELETE.match(head)
-            if not match:
+            delete_table = None
+            if match:
+                delete_table = match.group(1)
+                if delete_table in NOT_DELETE_TABLES:
+                    print_error_with_spacing(
+                        f"Entries from {delete_table} should not be deleted! {file_path} at line "
+                        f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
+                    check_failed = True
+            elif re.match(r"DELETE\s+FROM\b", statement, re.IGNORECASE):
+                # The plain form, written with other spacing, over two lines or without backticks
                 print_error_with_spacing(
                     f"Invalid DELETE syntax, expected DELETE FROM `table` on one line, with "
                     f"exactly one space between DELETE and FROM and the table in backticks. "
@@ -648,17 +676,13 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 # Still remember the table, so the INSERT below is not reported a second time
                 loose = re.match(r"DELETE\s+FROM\s+`?(\w+)`?", statement, re.IGNORECASE)
                 delete_table = loose.group(1) if loose else None
-            else:
-                delete_table = match.group(1)
-                if delete_table in NOT_DELETE_TABLES:
-                    print_error_with_spacing(
-                        f"Entries from {delete_table} should not be deleted! {file_path} at line "
-                        f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
-                    check_failed = True
+            # Anything else is another form of DELETE (multi-table, with modifiers): valid SQL
+            # that names its targets before FROM, so it opens no table for an INSERT
             if delete_table:
+                block_tables.add(delete_table)
                 deleted_tables.add(delete_table)
 
-        elif re.match(r"INSERT\b", head, re.IGNORECASE):
+        elif is_insert:
             match = EXACT_INSERT.match(head)
             if not match:
                 print_error_with_spacing(
@@ -672,26 +696,27 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
             else:
                 table = match.group(1)
                 # Without its column list an INSERT breaks, or shifts its values, once the table changes
-                if not re.match(r"INSERT INTO `[^`]+`\s*\(", statement, re.IGNORECASE):
+                if not re.match(r"INSERT (?:IGNORE )?INTO `[^`]+`\s*\(", statement, re.IGNORECASE):
                     print_error_with_spacing(
                         f"INSERT without a column list, name every column it fills: "
                         f"INSERT INTO `{table}` (`a`, `b`) VALUES ... {file_path} at line {first_line}",
                         "insert_delete")
                     check_failed = True
-            if table and table != previous_delete_table:
+            if table and table not in block_tables:
                 if table in deleted_tables:
                     print_error_with_spacing(
-                        f"The DELETE for `{table}` must be the statement directly above its "
+                        f"The DELETE for `{table}` must be in the block of DELETEs directly above its "
                         f"INSERT. {file_path} at line {first_line}", "insert_delete")
                 else:
                     print_error_with_spacing(
                         f"No DELETE keyword found before the INSERT in {file_path} at line "
                         f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
                 check_failed = True
-            elif table:
-                delete_table = table  # a batch split over several INSERTs shares the one DELETE
 
-        previous_delete_table = delete_table
+        else:
+            block_tables = set()  # any other statement closes the block
+
+        previous_was_delete = is_delete
 
     if spawn_filter_check(file, file_path):
         check_failed = True
@@ -1136,28 +1161,19 @@ def directory_check(file: io, file_path: str) -> None:
     known_paths.add(file_path)
     check_failed = False
 
-    # Normalize path and split into parts
-    path_parts = relative_path_parts(file_path)  # handles / and \
-
-    # Fail if '/base/' is part of the path
-    if "base" in path_parts:
+    directory = protected_directory(file_path)
+    if directory:
         print_error_with_spacing(
-            f"{file_path} is changed/added in the base directory.\nIf this is intended, please notify "
+            f"{file_path} is changed/added in the {directory} directory.\nIf this is intended, please notify "
             f"a maintainer.", "directory")
-        check_failed = True
-
-    # Fail if '/archive/' is part of the path
-    if "archive" in path_parts:
-        print_error_with_spacing(
-            f"{file_path} is changed/added in the archive directory.\nIf this is intended, please "
-            f"notify a maintainer.", "directory")
         check_failed = True
 
     if check_failed:
         fail_check("Directory check")
 
 BACKTICKED_NAME = re.compile(r"`[^`]*`")
-TABLE_DEFINITION = re.compile(r"(?:CREATE|ALTER)\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?", re.IGNORECASE)
+TABLE_DEFINITION = re.compile(
+    r"(?:CREATE\s+(?:TEMPORARY\s+)?|ALTER\s+)TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?", re.IGNORECASE)
 
 # Tables holding a character name, the one place where the collation differs: utf8mb4_bin keeps
 # the name accent-sensitive
@@ -1273,7 +1289,8 @@ def column_type_check(file: io, file_path: str) -> None:
                 f"{line_number}", "column_type")
             check_failed = True
         if re.search(r'\b(float|double|decimal)\b[^,]*\bunsigned\b', text, re.IGNORECASE):
-            warnings_list.append(
+            warn_check(
+                "Column type check",
                 f"UNSIGNED is deprecated for FLOAT, DOUBLE and DECIMAL. Use a CHECK (column >= 0) constraint if "
                 f"needed. Found in {file_path} at line {line_number}")
 
@@ -1299,7 +1316,7 @@ def use_statement_check(file: io, file_path: str) -> None:
 UPDATE_STATEMENT = re.compile(r"UPDATE\s+`?(\w+)`?\s+SET\s+(.*?)(?:\s+WHERE\b(.*))?$", re.IGNORECASE | re.DOTALL)
 # The column list is optional here so a statement written without one is still recognised
 INSERT_STATEMENT = re.compile(
-    r"INSERT\s+INTO\s+`?(\w+)`?\s*(?:\(([^)]*)\))?\s*VALUES?\s*(.*)$", re.IGNORECASE | re.DOTALL)
+    r"INSERT\s+(?:IGNORE\s+)?INTO\s+`?(\w+)`?\s*(?:\(([^)]*)\))?\s*VALUES?\s*(.*)$", re.IGNORECASE | re.DOTALL)
 SIMPLE_DELETE = re.compile(r"DELETE\s+FROM\s+`?(\w+)`?\s+WHERE\s+`?(\w+)`?\s*=\s*(-?\d+|@\w+)$", re.IGNORECASE)
 SIMPLE_FILTER = re.compile(r"`?(\w+)`?\s*=\s*(-?\d+|@\w+)$")
 
@@ -1361,7 +1378,10 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
                     spawn_flag_writes.setdefault((table, column), []).append(first_line)
                 continue
             # A plain number other than 0 replaces every bit of the field
-            if not re.fullmatch(r"(?:\d+|0x[0-9a-fA-F]+)", value) or int(value, 0) == 0:
+            if not re.fullmatch(r"(?:\d+|0x[0-9a-fA-F]+)", value):
+                continue
+            # MySQL reads 0768 as 768, so the base is told apart by hand and not by int(value, 0)
+            if int(value, 16 if value.lower().startswith("0x") else 10) == 0:
                 continue
             if is_flag:
                 print_error_with_spacing(
@@ -1374,12 +1394,14 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
                 whole_field_writes.setdefault((table, column), []).append(first_line)
 
     for (table, column), line_numbers in whole_field_writes.items():
-        warnings_list.append(
+        warn_check(
+            "Bitwise mask check",
             f"Absolute value assigned to mask column `{column}` of `{table}`. Use | and & ~ when only some of its "
             f"bits change. {file_path} at {format_lines(line_numbers)}")
 
     for (table, column), line_numbers in spawn_flag_writes.items():
-        warnings_list.append(
+        warn_check(
+            "Bitwise mask check",
             f"`{column}` of `{table}` overrides the template: at 0 the spawn uses the template's value. Assign the "
             f"full value, the template's bits plus your change. `{column}` | N on a spawn still at 0 keeps only N. "
             f"{file_path} at {format_lines(line_numbers)}")
@@ -1388,14 +1410,16 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
         fail_check("Bitwise mask check")
 
 # Statements that differ only in the row they name can be merged: DELETE and UPDATE with IN,
-# INSERT with several rows. Statements written back to back are an error. The same pattern
-# spread over the file only warns: blocks kept apart per creature or quest are easier to review.
+# INSERT with several rows. Statements written back to back, on consecutive lines, are an error.
+# The same pattern kept apart by a comment, a blank line or another statement only warns:
+# blocks per creature or quest, each with its own note, are easier to review.
 def compact_queries_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
 
     patterns = {}  # pattern key -> list of runs, a run being the lines of back-to-back statements
     previous_key = None
+    previous_last_line = 0
 
     for first_line, last_line, head, statement in split_statements(sql_lines):
         statement = re.sub(r"\s+", " ", statement)
@@ -1419,11 +1443,14 @@ def compact_queries_check(file: io, file_path: str) -> None:
         if key:
             mark_applicable("Compact queries check")
             runs = patterns.setdefault(key, [])
-            if key == previous_key:
+            # Back to back means on the very next line. A comment or a blank line in between
+            # keeps the two apart on purpose, one block per creature or quest with its own note.
+            if key == previous_key and first_line <= previous_last_line + 1:
                 runs[-1].append(first_line)
             else:
                 runs.append([first_line])
         previous_key = key
+        previous_last_line = last_line
 
     advice = {
         "DELETE": "can be consolidated using an IN clause",
@@ -1437,7 +1464,8 @@ def compact_queries_check(file: io, file_path: str) -> None:
             continue
         back_to_back = [run for run in runs if len(run) >= 2]
         if table in COMPACT_WARNING_TABLES or not back_to_back:
-            warnings_list.append(
+            warn_check(
+                "Compact queries check",
                 f"{message}, as long as the file stays readable: keep unrelated entries apart. Found "
                 f"{len(all_lines)} statements in {file_path} at {format_lines(all_lines)}")
             continue

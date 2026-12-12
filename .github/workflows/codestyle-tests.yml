@@ -34,9 +34,14 @@ jobs:
       - name: Run the codestyle script tests
         run: python -m unittest discover -s apps/codestyle/tests -v
       - name: Warn when the SQL script changed without its tests
+        env:
+          MESSAGE: >-
+            codestyle-sql.py changed but apps/codestyle/tests did not.
+            A new or changed check needs a block in all_errors.sql
+            and its message in test_codestyle_sql.py.
         run: |
           changed=$(git diff --name-only HEAD^1 HEAD)
           if echo "$changed" | grep -qx 'apps/codestyle/codestyle-sql.py' \
             && ! echo "$changed" | grep -q '^apps/codestyle/tests/'; then
-            echo "::warning file=apps/codestyle/codestyle-sql.py::codestyle-sql.py changed but apps/codestyle/tests did not. A new or changed check needs a block in all_errors.sql and its message in test_codestyle_sql.py."
+            echo "::warning file=apps/codestyle/codestyle-sql.py::$MESSAGE"
           fi

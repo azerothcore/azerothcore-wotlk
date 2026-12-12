@@ -1,13 +1,12 @@
 # Sniffed fields
 
-Columns holding a value the retail server sent to the client in a packet, so a parsed sniff shows it: the fields
-WowPacketParser (WPP) reads for 3.3.5a/3.4.x, limited to columns in the AC world DB. Never change one without own or
-upstream sniff evidence, cited in the PR; no evidence → fix the behaviour elsewhere (SAI, conditions, `*_addon`, core)
-or ask. How to judge and stamp a change: "Sniffed template columns" in `templates.md`, `../retail-evidence.md`,
-`VerifiedBuild` in `../sql-guidelines.md`.
+The list behind the sniffed-column rule in `AGENTS.md`: columns holding a value the retail server sent to the client
+in a packet, so a parsed sniff shows it. They are the fields WowPacketParser (WPP) reads for 3.3.5a/3.4.x, limited to
+columns in the AC world DB. How to judge and stamp a change: "Sniffed template columns" in `templates.md`,
+`../retail-evidence.md`, `VerifiedBuild` in `../sql-guidelines.md`.
 
-The linter warns on every write to the columns of the first four sections (`SNIFFED_COLUMNS` in
-`apps/codestyle/codestyle-sql.py`): change that list and this doc together.
+The linter warns on writes to the columns of the first four sections, primary keys and all-key tables left out
+(`SNIFFED_COLUMNS` in `apps/codestyle/codestyle-sql.py`): change that list and this doc together.
 
 ## Query responses: never change at runtime
 

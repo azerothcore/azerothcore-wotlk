@@ -29,9 +29,9 @@ REPLACE INTO `command` (`name`, `security`, `help`) VALUES ('fixture replace', 0
 -- [INSERT, UPDATE & DELETE safety usage check] INSERT without any DELETE
 INSERT INTO `command` (`name`, `security`, `help`) VALUES ('fixture insert', 0, 'Syntax: none');
 
--- [INSERT, UPDATE & DELETE safety usage check] the DELETE is not directly above its INSERT
+-- [INSERT, UPDATE & DELETE safety usage check] another statement between the DELETE and its INSERT
 DELETE FROM `game_tele` WHERE `id` = 9001;
-DELETE FROM `areatrigger_tavern` WHERE `id` = 9001;
+SET @BETWEEN := 1;
 INSERT INTO `game_tele` (`id`, `position_x`, `position_y`, `position_z`, `orientation`, `map`, `name`) VALUES
 (9001, 0, 0, 0, 0, 0, 'fixture');
 
@@ -109,6 +109,12 @@ UPDATE `quest_template_addon` SET `MaxLevel` = 80 WHERE `ID` = 9002;
 
 -- [Compact queries check] warning only: the same UPDATE twice, but kept apart (the second one follows below)
 UPDATE `quest_template_addon` SET `MaxLevel` = 60 WHERE `ID` = 9004;
+
+-- [Compact queries check] warning only: the same UPDATE twice, each under its own comment
+-- first quest
+UPDATE `quest_template_addon` SET `RequiredSkillPoints` = 1 WHERE `ID` = 9006;
+-- second quest
+UPDATE `quest_template_addon` SET `RequiredSkillPoints` = 1 WHERE `ID` = 9007;
 
 -- [Compact queries check] warning only: SmartAI and conditions are often kept apart on purpose
 DELETE FROM `smart_scripts` WHERE `entryorguid` = 9003;

@@ -65,7 +65,7 @@ EXPECTED_ERRORS = [
     "DON'T EDIT broadcast_text TABLE",
     "REPLACE INTO statement found",
     "No DELETE keyword found before the INSERT",
-    "The DELETE for `game_tele` must be the statement directly above its INSERT",
+    "The DELETE for `game_tele` must be in the block of DELETEs directly above its INSERT",
     "Invalid DELETE syntax",
     "Invalid INSERT syntax",
     "INSERT without a column list",
@@ -181,8 +181,9 @@ class AllErrorsTest(unittest.TestCase):
     def test_icons_match_the_outcome(self) -> None:
         # A finding that fails the run is printed with the error icon, one that doesn't with the
         # warning icon. Every warning comes after the last error.
-        self.assertIn("❌ apps/codestyle/tests/fixtures/base/db_world/changed_in_base.sql", self.dry.stdout)
-        self.assertIn("❌ apps/codestyle/tests/fixtures/archive/db_world/changed_in_archive.sql", self.dry.stdout)
+        fixtures = "apps/codestyle/tests/fixtures/data/sql"
+        self.assertIn(f"❌ {fixtures}/base/db_world/changed_in_base.sql", self.dry.stdout)
+        self.assertIn(f"❌ {fixtures}/archive/db_world/changed_in_archive.sql", self.dry.stdout)
         findings = self.dry.stdout.split("❌ Multiple blank lines check:")[0]
         self.assertLess(findings.rindex("\n❌ "), findings.index("\n❗ "))
 
@@ -288,7 +289,7 @@ class CleanFileTest(unittest.TestCase):
         self.assertIn("Everything looks good", result.stdout)
 
     def test_default_run_ignores_the_fixtures(self) -> None:
-        # The fixtures lie in directories called base and archive, which are not data/sql/base
+        # The fixtures mirror data/sql/base and data/sql/archive, but they are not the repository's own
         result = run_script("--dry-run")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("tests/fixtures", result.stdout.replace(os.sep, "/"))
@@ -297,6 +298,92 @@ class CleanFileTest(unittest.TestCase):
         result = run_script(os.path.join(FIXTURES, "does_not_exist.sql"))
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("Path not found", result.stdout)
+
+class RegressionTest(unittest.TestCase):
+    """One small file per case: what has to pass, warn or fail, and never crash."""
+
+    def check(self, content: bytes, name: str = "case.sql", folder: str = "") -> subprocess.CompletedProcess:
+        with tempfile.TemporaryDirectory() as directory:
+            target = os.path.join(directory, folder)
+            os.makedirs(target, exist_ok = True)
+            path = os.path.join(target, name)
+            with open(path, "wb") as file:
+                file.write(content)
+            return run_script(path)
+
+    def assert_clean(self, result: subprocess.CompletedProcess) -> None:
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("❌", result.stdout)
+        self.assertNotIn("⛔", result.stdout)
+        self.assertNotIn("Traceback", result.stdout)
+
+    def test_statements_kept_apart_by_a_comment_only_warn(self) -> None:
+        result = self.check(
+            b"-- first\nDELETE FROM `game_tele` WHERE `id` = 1;\n"
+            b"-- second\nDELETE FROM `game_tele` WHERE `id` = 2;\n")
+        self.assert_clean(result)
+        self.assertIn("❗ Multiple DELETE statements for table `game_tele`", result.stdout)
+        self.assertIn("❗ Compact queries check: Warnings", result.stdout)
+
+    def test_statements_kept_apart_by_a_blank_line_only_warn(self) -> None:
+        result = self.check(
+            b"DELETE FROM `game_tele` WHERE `id` = 1;\n\nDELETE FROM `game_tele` WHERE `id` = 2;\n")
+        self.assert_clean(result)
+        self.assertIn("❗ Multiple DELETE statements for table `game_tele`", result.stdout)
+
+    def test_multi_table_delete_is_accepted(self) -> None:
+        self.assert_clean(self.check(
+            b"DELETE `a` FROM `game_tele` `a` JOIN `game_event` `b` ON `a`.`id` = `b`.`eventEntry` "
+            b"WHERE `a`.`id` = 1;\n"))
+
+    def test_insert_ignore_is_accepted_after_its_delete(self) -> None:
+        self.assert_clean(self.check(
+            b"DELETE FROM `command` WHERE `name` = 'x';\n"
+            b"INSERT IGNORE INTO `command` (`name`, `security`, `help`) VALUES ('x', 0, 'y');\n"))
+
+    def test_insert_ignore_still_needs_a_delete(self) -> None:
+        result = self.check(b"INSERT IGNORE INTO `command` (`name`, `security`, `help`) VALUES ('x', 0, 'y');\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("No DELETE keyword found before the INSERT", result.stdout)
+
+    def test_delete_of_a_dependent_table_may_sit_in_the_block(self) -> None:
+        self.assert_clean(self.check(
+            b"DELETE FROM `creature_text` WHERE `CreatureID` = 1 AND `GroupID` = 0;\n"
+            b"DELETE FROM `creature_text_locale` WHERE `CreatureID` = 1 AND `GroupID` = 0;\n"
+            b"INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `comment`) VALUES\n(1, 0, 0, 'x');\n"))
+
+    def test_whitespace_only_line_is_trailing_whitespace(self) -> None:
+        result = self.check(b"SET @A := 1;\n   \nSET @B := 2;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Trailing whitespace found", result.stdout)
+
+    def test_number_with_a_leading_zero_does_not_crash(self) -> None:
+        result = self.check(b"UPDATE `creature_template` SET `flags_extra` = 0768 WHERE `entry` = 1;\n")
+        self.assertNotIn("Traceback", result.stdout)
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Absolute value 0768 assigned to flag column `flags_extra`", result.stdout)
+
+    def test_byte_order_mark_is_ignored(self) -> None:
+        self.assert_clean(self.check(
+            b"\xef\xbb\xbfDELETE FROM `command` WHERE `name` = 'x';\n"
+            b"INSERT INTO `command` (`name`, `security`, `help`) VALUES ('x', 0, 'y');\n"))
+
+    def test_temporary_table_is_a_table_definition(self) -> None:
+        result = self.check(b"CREATE TEMPORARY TABLE `t` (\n  `id` INT(11) NOT NULL\n) ENGINE=MyISAM;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Non-InnoDB engine found", result.stdout)
+        self.assertIn("Do not specify a display width for INT columns", result.stdout)
+
+    def test_folder_called_base_is_linted_like_any_other(self) -> None:
+        result = self.check(b"SET @A := 1;;\n", folder = "base")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Double semicolon (;;) found", result.stdout)
+        self.assertNotIn("is changed/added in the base directory", result.stdout)
+
+    def test_check_that_only_warned_shows_warnings(self) -> None:
+        result = self.check(b"UPDATE `spell_proc` SET `SpellPhaseMask` = 2 WHERE `SpellId` = 1;\n")
+        self.assert_clean(result)
+        self.assertIn("❗ Bitwise mask check: Warnings", result.stdout)
 
 if __name__ == "__main__":
     unittest.main()

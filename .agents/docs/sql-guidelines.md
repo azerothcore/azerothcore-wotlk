@@ -4,13 +4,14 @@
 
 1. `cd data/sql/updates/pending_db_world/` (or `pending_db_auth` / `pending_db_characters`).
 2. `./create_sql.sh` generates an empty `rev_<timestamp>.sql` to write into.
-3. Conventions (linted): every `INSERT` has the `DELETE` for its table as the statement directly above (idempotency),
-   written ``DELETE FROM `t` `` / ``INSERT INTO `t` (columns)`` on one line, never `REPLACE INTO`; spawn `DELETE` and
-   `UPDATE` (`creature`, `gameobject`) target that table alone (no join, comma list or schema qualifier) and filter on
-   both `id` and `guid` with `=`/`IN`/`BETWEEN`, never `OR`; back-to-back statements differing only in the row are
-   merged (`IN`, multi-row `INSERT`); no absolute value in an `UPDATE` of a template flag column; no `USE`; no double
-   semicolons, multiple blank lines or trailing whitespace; tables are InnoDB, `utf8mb4`, `utf8mb4_unicode_ci`,
-   without `BOOL`, `MEDIUMINT` or integer widths. Every check: `apps/codestyle/README.md`.
+3. Conventions (linted): every `INSERT` has the `DELETE` for its table in the block of `DELETE`s directly above
+   (idempotency), written ``DELETE FROM `t` `` / ``INSERT INTO `t` (columns)`` on one line, never `REPLACE INTO`;
+   spawn `DELETE` and `UPDATE` (`creature`, `gameobject`) target that table alone (no join, comma list or schema
+   qualifier) and filter on both `id` and `guid` with `=`/`IN`/`BETWEEN`, never `OR`; statements on consecutive lines
+   differing only in the row are merged (`IN`, multi-row `INSERT`); no absolute value in an `UPDATE` of a template
+   flag column; no `USE`; no double semicolons, multiple blank lines or trailing whitespace; tables are InnoDB,
+   `utf8mb4`, `utf8mb4_unicode_ci`, without `BOOL`, `MEDIUMINT` or integer widths. Every check:
+   `apps/codestyle/README.md`.
 
 Run the linter before claiming a change is done: `python apps/codestyle/codestyle-sql.py` (compares to origin/master),
 or `python apps/codestyle/codestyle-sql.py --dry-run <file>` for one file. Fix its errors; its warnings (sniffed
@@ -23,8 +24,8 @@ can't apply.
 - Never `UPDATE` a primary-key column onto a key some DBs may already
   hold (hand hotfixes, rows copied from TrinityCore): the duplicate key aborts the import and worldserver won't start.
   `DELETE` both the old and the target key, then `INSERT`.
-- `INSERT` in Keira3 output format: explicit backticked column list (all columns for `smart_scripts`), `VALUES` ending
-  that line, one row per line.
+- `INSERT` in Keira3 output format: all columns for `smart_scripts`, `VALUES` ending that line, one row per line (the
+  column list itself is linted).
 - Column names per the current schema: base files can be stale, so check later `ALTER`s in `data/sql/updates/` (e.g.
   `creature.id` is `id1` in base; there is no `Entry`). An `UPDATE` meant for one row names every primary-key column
   (e.g. `spell_target_position`: `ID` and `EffectIndex`). Watch for a trailing comma in `IN (...)`.
@@ -36,7 +37,8 @@ can't apply.
 - Deleting, moving or renumbering rows also fixes their dependents in the same update: SmartEvent `conditions`;
   `creature_text_locale` rows of moved or removed `creature_text` groups; `waypoint_data` paths no longer referenced
   from SQL or C++.
-- Flag columns (`flags_extra`, `unit_flags`, `unit_flags2`, `npcflag`, `dynamicflags`, …): set bits with `x` = `x` | N,
+- Flag columns (`flags_extra`, `unit_flags`, `unit_flags2`, `npcflag`, `dynamicflags`, …; the linter only catches an
+  absolute value in an `UPDATE` of a template table): set bits with `x` = `x` | N,
   clear with `x` = `x` & ~N, keeping the row's other bits, sniffed values included. Assign an absolute value only when
   the whole field is the intended data, e.g. a deliberate template reset such as `npcflag` = 0. A `creature` spawn's
   `npcflag`, `unit_flags` or `dynamicflags` of 0 means the template's value: compute a spawn edit from that effective

@@ -21,8 +21,8 @@ python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [PA
 
 Every file goes through every check and every finding is printed: the script never stops at the first error, not
 even for a file it can't read. Fatals (⛔) and errors (❌) fail the run with exit code 1. Warnings (❗) are listed
-after the errors and never fail it. The summary gives each check one status: Passed, Failed, Warnings, or Skipped
-when no file held anything the check applies to.
+after the errors and never fail it. The summary gives each check one status: Failed, Warnings when it
+only warned, Passed, or Skipped when no file held anything the check applies to.
 
 | Symbol | Text label | Colour | Meaning |
 | --- | --- | --- | --- |
@@ -42,23 +42,26 @@ the colour of its level. The message stays in the normal text colour, with the f
 the following lines in grey. `--no-color` or the
 `NO_COLOR` environment variable turns the colours off, `FORCE_COLOR` turns them on anywhere.
 
-Comments and the content of string literals are ignored by every check except the blank lines, whitespace, newline
-and SQL codestyle checks, so a keyword or a `;` inside a text value is not read as SQL.
+Most checks read the statements without their comments and with every string literal emptied, also one that runs
+over several lines, so a keyword or a `;` inside a text value is not read as SQL. The blank lines, whitespace,
+newline and SQL codestyle checks read the raw lines. The backtick check has its own, simpler handling: it drops
+comments and the quoted text of each line by itself.
 
 ## Checks
 
 What each check fails on:
 
 - **Multiple blank lines**: two blank lines in a row, or a blank line at the end of the file.
-- **Trailing whitespace**: spaces or tabs at the end of a line.
+- **Trailing whitespace**: spaces or tabs at the end of a line, also on a line that holds nothing else.
 - **Newline**: a last line without a newline.
 - **SQL codestyle**: any mention of `broadcast_text`, `EntryOrGuid` instead of `entryorguid`, `;;`, a line starting
   with a tab, a file that is not UTF-8.
 - **INSERT, UPDATE & DELETE safety usage**:
   - `REPLACE INTO`.
-  - An `INSERT` whose `DELETE` for the same table is not the statement directly above it. A batch split over several
-    `INSERT`s shares one `DELETE`.
-  - Anything but ``DELETE FROM `table` `` and ``INSERT INTO `table` `` on one line with single spaces.
+  - An `INSERT` whose table has no `DELETE` in the block of `DELETE`s directly above it. That block may also delete
+    from dependent tables, and a batch split over several `INSERT`s shares it. Any other statement in between ends it.
+  - A plain `DELETE FROM` or an `INSERT INTO` / `INSERT IGNORE INTO` not written on one line, with single spaces and
+    the table in backticks. Other forms of `DELETE`, such as a multi-table one, are left alone.
   - An `INSERT` without its column list.
   - A `DELETE` on `creature_template`, `gameobject_template`, `item_template` or `quest_template`.
   - A `DELETE` or `UPDATE` on `creature` or `gameobject` that joins, uses `OR`, or doesn't filter on both `id` and
@@ -77,9 +80,9 @@ What each check fails on:
   warns for masks usually written whole (`BITWISE_WARNING_COLUMNS`: `spell_proc`, `phaseMask`, `spawnMask`, ...). Any
   write other than 0 to a flag of a `creature` spawn (`SPAWN_FLAG_COLUMNS`) only warns too: at 0 the spawn uses the
   template's value, so the full value is the correct way to write one and `| N` would lose the template's bits.
-- **Compact queries**: back-to-back statements that differ only in the row they name: `DELETE ... WHERE x = N`,
-  single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`. Only warns when they are spread over the
-  file, and always only warns for `smart_scripts` and `conditions`.
+- **Compact queries**: statements on consecutive lines that differ only in the row they name: `DELETE ... WHERE
+  x = N`, single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`. Only warns when a comment, a blank
+  line or another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
 - **Sniffed data**: never fails. Warns when an `UPDATE` or `INSERT` writes a sniffed column (`SNIFFED_COLUMNS`), and
   when an `UPDATE` changes `AIName` or `ScriptName`. No warning for the `*_locale` tables, nor for an `UPDATE` limited
   to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`).
@@ -98,7 +101,8 @@ python -m unittest discover -s apps/codestyle/tests -v
 python apps/codestyle/codestyle-sql.py --dry-run apps/codestyle/tests/fixtures
 ```
 
-`tests/fixtures/pending_db_world/all_errors.sql` provokes every finding, `clean.sql` passes without one. The tests
+`tests/fixtures/pending_db_world/all_errors.sql` provokes every finding, `clean.sql` passes without one, and the two
+files under `tests/fixtures/data/sql` stand in for a change in `data/sql/base` and `data/sql/archive`. The tests
 assert that a single run reports all of them, that a dry run exits 0 and that the clean file passes. A new check
 needs a block in `all_errors.sql` and its message in `tests/test_codestyle_sql.py`. CI runs the tests on every pull
 request that touches `apps/codestyle` (`.github/workflows/codestyle-tests.yml`) and leaves a warning, without failing,
