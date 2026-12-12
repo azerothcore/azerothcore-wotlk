@@ -1197,16 +1197,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->SpellLevel = 0;
     });
 
-    ApplySpellFix({
-        20230,  // Retaliation
-        871,    // Shield Wall
-        1719    // Recklessness
-        }, [](SpellInfo* spellInfo)
-    {
-        // Strange shared cooldown
-        spellInfo->AttributesEx6 |= SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS;
-    });
-
     // Vigilance
     ApplySpellFix({ 50720 }, [](SpellInfo* spellInfo)
     {
@@ -5320,12 +5310,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->RecoveryTime = 10 * IN_MILLISECONDS;
                 }
                 break;
-        }
-
-        // Recklessness/Shield Wall/Retaliation
-        if (spellInfo->CategoryEntry == sSpellCategoryStore.LookupEntry(132) && spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR)
-        {
-            spellInfo->AttributesEx6 |= SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS;
         }
     }
 

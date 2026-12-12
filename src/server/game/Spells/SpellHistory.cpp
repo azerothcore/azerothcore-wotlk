@@ -783,6 +783,7 @@ void SpellHistory::GetCooldownDurations(SpellInfo const* spellInfo, uint32 itemI
     int32 tmpCooldown = -1;
     uint32 tmpCategoryId = 0;
     int32 tmpCategoryCooldown = -1;
+    bool onUse = false;
 
     // some special item spells without correct cooldown in SpellInfo
     // cooldown information stored in item prototype
@@ -797,14 +798,28 @@ void SpellHistory::GetCooldownDurations(SpellInfo const* spellInfo, uint32 itemI
                     tmpCooldown = proto->Spells[idx].SpellCooldown;
                     tmpCategoryId = proto->Spells[idx].SpellCategory;
                     tmpCategoryCooldown = proto->Spells[idx].SpellCategoryCooldown;
+                    onUse = proto->Spells[idx].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE;
                     break;
                 }
             }
         }
     }
 
-    // if no cooldown found above then base at DBC data
-    if (tmpCooldown < 0 && tmpCategoryCooldown < 0)
+    // like the client, an on-use spell takes each value the item leaves unset from the spell
+    if (onUse)
+    {
+        if (tmpCooldown < 0)
+            tmpCooldown = spellInfo->RecoveryTime;
+
+        if (!tmpCategoryId)
+            tmpCategoryId = spellInfo->GetCategory();
+
+        if (tmpCategoryCooldown < 0)
+            tmpCategoryCooldown = spellInfo->CategoryRecoveryTime;
+    }
+    // other item spells (procs, equip spells) and spells cast without an item use the spell's values unless the item
+    // sets a cooldown
+    else if (tmpCooldown < 0 && tmpCategoryCooldown < 0)
     {
         tmpCooldown = spellInfo->RecoveryTime;
         tmpCategoryId = spellInfo->GetCategory();
