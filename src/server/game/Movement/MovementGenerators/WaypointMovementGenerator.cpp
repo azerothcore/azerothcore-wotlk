@@ -224,6 +224,9 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
     if (!creature->IsAlive())
         return;
 
+    // Only the catmullrom branch below tracks node passages on the spline
+    _smoothSplineLaunched = false;
+
     // Step two: node selection is done, build spline data
     creature->AddUnitState(UNIT_STATE_ROAMING_MOVE);
     WaypointNode const& waypoint = i_path->Nodes.at(i_currentNode);
@@ -410,6 +413,10 @@ bool WaypointMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 di
 
             creature->UpdateWaypointID(wpId);
             creature->UpdateCurrentWaypointInfo(wpId, wpPathId);
+
+            // The last node of a non-repeating path ends the walk: count the creature as stopped for its hooks
+            if (!_repeating && i_currentNode == i_path->Nodes.size() - 1)
+                creature->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
 
             if (passedWp.EventId && urand(0, 99) < passedWp.EventChance)
             {
