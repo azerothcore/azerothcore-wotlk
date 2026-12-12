@@ -1092,12 +1092,10 @@ void BattlegroundSA::EventPlayerUsedGO(Player* Source, GameObject* object)
     {
         if (Source->GetTeamId() == Attackers)
         {
-            uint32 const relicText = Attackers == TEAM_ALLIANCE ? LANG_BG_SA_ALLIANCE_CAPTURED_RELIC
-                                                                : LANG_BG_SA_HORDE_CAPTURED_RELIC;
-            GetBgMap()->DoForAllPlayers([&](Player* player)
-                {
-                    ChatHandler(player->GetSession()).PSendSysMessage(relicText);
-                });
+            if (Attackers == TEAM_ALLIANCE)
+                SendBroadcastText(BG_SA_TEXT_ALLIANCE_CAPTURED_TITAN_PORTAL, CHAT_MSG_BG_SYSTEM_ALLIANCE);
+            else
+                SendBroadcastText(BG_SA_TEXT_HORDE_CAPTURED_TITAN_PORTAL, CHAT_MSG_BG_SYSTEM_HORDE);
 
             if (Status == BG_SA_ROUND_ONE)
             {
