@@ -383,7 +383,7 @@ class spell_sha_fire_elemental_scaling : public AuraScript
         if (m_scriptSpellId != 35665 && m_scriptSpellId != 65225)
             DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_sha_fire_elemental_scaling::CalculateResistanceAmount, EFFECT_ALL, SPELL_AURA_MOD_RESISTANCE);
 
-        if (m_scriptSpellId == 35666 || m_scriptSpellId == 65226)
+        if (m_scriptSpellId == 65226)
             DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_sha_fire_elemental_scaling::CalculateStatAmount, EFFECT_ALL, SPELL_AURA_MOD_STAT);
 
         if (m_scriptSpellId == 35665 || m_scriptSpellId == 65225)

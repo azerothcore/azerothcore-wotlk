@@ -28,8 +28,7 @@ enum ShamanSpells
 {
     SPELL_SHAMAN_ANGEREDEARTH   = 36213,
     SPELL_SHAMAN_FIREBLAST      = 57984,
-    SPELL_SHAMAN_FIRENOVA       = 12470,
-    SPELL_SHAMAN_FIRESHIELD     = 13377
+    SPELL_SHAMAN_FIRENOVA       = 12470
 };
 
 enum ShamanEvents
@@ -38,9 +37,28 @@ enum ShamanEvents
     EVENT_SHAMAN_ANGEREDEARTH   = 1,
     // Fire Elemental
     EVENT_SHAMAN_FIRENOVA       = 1,
-    EVENT_SHAMAN_FIRESHIELD     = 2,
-    EVENT_SHAMAN_FIREBLAST      = 3
+    EVENT_SHAMAN_FIREBLAST      = 2
 };
+
+enum ShamanTotems
+{
+    NPC_EARTH_ELEMENTAL_TOTEM   = 15430,
+    NPC_FIRE_ELEMENTAL_TOTEM    = 15439
+};
+
+static void FollowElementalTotem(Creature* elemental, SummonSlot slot, uint32 totemEntry)
+{
+    Unit* owner = elemental->GetOwner();
+    if (!owner || !elemental->IsAlive())
+        return;
+
+    Creature* totem = ObjectAccessor::GetCreature(*elemental, owner->m_SummonSlot[slot]);
+    if (!totem || totem->GetEntry() != totemEntry)
+        return;
+
+    elemental->GetMotionMaster()->Clear(false);
+    elemental->GetMotionMaster()->MoveFollow(totem, PET_FOLLOW_DIST, elemental->GetFollowAngle(), MOTION_SLOT_ACTIVE);
+}
 
 struct npc_pet_shaman_earth_elemental : public ScriptedAI
 {
@@ -54,6 +72,12 @@ struct npc_pet_shaman_earth_elemental : public ScriptedAI
 
     void InitializeAI() override { }
 
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        ScriptedAI::EnterEvadeMode(why);
+        FollowElementalTotem(me, SUMMON_SLOT_TOTEM_EARTH, NPC_EARTH_ELEMENTAL_TOTEM);
+    }
+
     void UpdateAI(uint32 diff) override
     {
         if (_initAttack)
@@ -63,6 +87,8 @@ struct npc_pet_shaman_earth_elemental : public ScriptedAI
                     if (Unit* target = owner->GetSelectedUnit())
                         if (me->CanCreatureAttack(target))
                             AttackStart(target);
+            if (!me->GetVictim())
+                FollowElementalTotem(me, SUMMON_SLOT_TOTEM_EARTH, NPC_EARTH_ELEMENTAL_TOTEM);
             _initAttack = false;
         }
 
@@ -96,10 +122,12 @@ struct npc_pet_shaman_fire_elemental : public ScriptedAI
         _events.Reset();
         _events.ScheduleEvent(EVENT_SHAMAN_FIRENOVA, 5s, 20s);
         _events.ScheduleEvent(EVENT_SHAMAN_FIREBLAST, 5s, 20s);
-        //_events.ScheduleEvent(EVENT_SHAMAN_FIRESHIELD, 0ms);
+    }
 
-        me->RemoveAurasDueToSpell(SPELL_SHAMAN_FIRESHIELD);
-        me->CastSpell(me, SPELL_SHAMAN_FIRESHIELD, true);
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        ScriptedAI::EnterEvadeMode(why);
+        FollowElementalTotem(me, SUMMON_SLOT_TOTEM_FIRE, NPC_FIRE_ELEMENTAL_TOTEM);
     }
 
     void UpdateAI(uint32 diff) override
@@ -111,10 +139,15 @@ struct npc_pet_shaman_fire_elemental : public ScriptedAI
                     if (Unit* target = owner->GetSelectedUnit())
                         if (me->CanCreatureAttack(target))
                             AttackStart(target);
+            if (!me->GetVictim())
+                FollowElementalTotem(me, SUMMON_SLOT_TOTEM_FIRE, NPC_FIRE_ELEMENTAL_TOTEM);
             _initAttack = false;
         }
 
         if (!UpdateVictim())
+            return;
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
             return;
 
         _events.Update(diff);
