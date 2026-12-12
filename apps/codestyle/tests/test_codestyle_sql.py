@@ -550,17 +550,89 @@ class RegressionTest(unittest.TestCase):
         self.assertNotIn("MariaDB syntax", result.stdout)
 
     def test_client_text_only_looks_at_strings_other_clients_show(self) -> None:
+        # Comments, and texts in a column or a row of a Korean or Chinese client
         clean = (
             "/* a box \u2500 in a block comment */\n"
             "UPDATE `game_tele` SET `name` = 'x' WHERE `id` = 1; -- and \u2500 after a statement\n"
             "UPDATE `item_template_locale` SET `Description` = '\u6212\u6307\u2500\u8303' "
             "WHERE `ID` = 1 AND `locale` = 'zhTW';\n"
-            "UPDATE `acore_string` SET `locale_koKR` = '\u00a6 \uc628\ub77c\uc778' WHERE `entry` = 1;\n")
+            "UPDATE `acore_string` SET `locale_koKR` = '\u00a6 \uc628\ub77c\uc778' WHERE `entry` = 1;\n"
+            "DELETE FROM `page_text_locale` WHERE `ID` = 9;\n"
+            "INSERT INTO `page_text_locale` (`ID`, `locale`, `Text`) VALUES\n"
+            "(9, 'koKR', '\u2500 \ud14d\uc2a4\ud2b8'),\n"
+            "(9, 'esES', 'texto');\n")
         result = self.check(clean.encode("utf-8"))
         self.assertNotIn("may not show in every client language", result.stdout)
-        result = self.check("UPDATE `acore_string` SET `content_default` = '\u00a6 Online' WHERE `entry` = 1;\n"
-                            .encode("utf-8"))
-        self.assertIn("Character(s) \u00a6 may not show in every client language", result.stdout)
+
+    def test_client_text_goes_by_the_column_not_by_the_language_of_the_text(self) -> None:
+        # Korean text in content_default is shown by every client; so is the esES row and the frFR column
+        shown = (
+            "UPDATE `acore_string` SET `content_default` = '\u00a6 \uc628\ub77c\uc778', "
+            "`locale_koKR` = '\u2502 \uc628\ub77c\uc778' WHERE `entry` = 1;\n"
+            "\n"
+            "DELETE FROM `page_text_locale` WHERE `ID` = 9;\n"
+            "INSERT INTO `page_text_locale` (`ID`, `locale`, `Text`) VALUES\n"
+            "(9, 'koKR', '\u2500 \ud14d\uc2a4\ud2b8'),\n"
+            "(9, 'esES', '\u2588 texto');\n"
+            "\n"
+            "DELETE FROM `acore_string` WHERE `entry` = 5;\n"
+            "INSERT INTO `acore_string` (`entry`, `content_default`, `locale_koKR`, `locale_frFR`) VALUES\n"
+            "(5, 'plain', '\u251c \uc628\ub77c\uc778', '\u2551 fr');\n")
+        result = self.check(shown.encode("utf-8"))
+        self.assertIn("Character(s) \u00a6 \u2588 \u2551 may not show in every client language", result.stdout)
+        self.assertIn("at lines 1, 6 and 10", result.stdout)
+
+    def test_qualified_delete_opens_its_table_for_the_insert(self) -> None:
+        result = self.check(
+            b"DELETE FROM `acore_world`.`game_tele` WHERE `id` = 1;\n"
+            b"INSERT INTO `acore_world`.`game_tele` (`id`, `name`) VALUES\n(1, 'x');\n"
+            b"\n"
+            b"DELETE FROM `acore_world`.`game_event` WHERE `eventEntry` = 1;\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(1, 'x');\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("No DELETE keyword found", result.stdout)
+        self.assertNotIn("without a column list", result.stdout)
+
+    def test_schema_dir_without_table_definitions_is_fatal(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "case.sql")
+            with open(path, "wb") as file:
+                file.write(b"UPDATE `creature` SET `phaseMask` = 4294967296 WHERE `guid` = 1 AND `id` = 2;\n")
+            environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
+            result = subprocess.run(
+                [sys.executable, SCRIPT, "--no-emoji", "--schema-dir", os.path.join(directory, "nothing"), path],
+                cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+                encoding = "utf-8")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("[FATAL]   No table definitions found in --schema-dir", result.stdout)
+        self.assertIn("Value range check: Failed", result.stdout)
+
+    def test_schema_below_a_folder_called_base_reads_its_updates_whole(self) -> None:
+        # The update holds an INSERT before the ALTER TABLE that widens the column. Only a base file,
+        # a dump, is cut at its rows; which one a file is depends on its own folder, not on one above.
+        with tempfile.TemporaryDirectory() as directory:
+            schema = os.path.join(directory, "base", "schema")
+            for folder, name, content in (
+                    ("base", "t.sql",
+                     "CREATE TABLE `range_fixture` (\n  `v` tinyint unsigned NOT NULL\n) ENGINE=InnoDB;\n"
+                     "INSERT INTO `range_fixture` VALUES (1);\n"),
+                    ("updates", "2000_01_01_00.sql",
+                     "INSERT INTO `range_fixture` (`v`) VALUES (2);\n"
+                     "ALTER TABLE `range_fixture` MODIFY `v` int unsigned NOT NULL;\n")):
+                os.makedirs(os.path.join(schema, folder, "db_world"))
+                with open(os.path.join(schema, folder, "db_world", name), "wb") as file:
+                    file.write(content.encode("utf-8"))
+            path = os.path.join(directory, "case.sql")
+            with open(path, "wb") as file:
+                file.write(b"UPDATE `range_fixture` SET `v` = 300 WHERE `v` = 1;\n"
+                           b"UPDATE `range_fixture` SET `v` = -1 WHERE `v` = 2;\n")
+            environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
+            result = subprocess.run(
+                [sys.executable, SCRIPT, "--schema-dir", schema, path],
+                cwd = REPO_ROOT, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+                encoding = "utf-8")
+        self.assertNotIn("Value 300 does not fit", result.stdout)
+        self.assertIn("Value -1 does not fit `v` of `range_fixture` (INT UNSIGNED", result.stdout)
 
     def test_schema_is_read_without_comments_and_strings(self) -> None:
         # tests/schema: `signed_value` is INT with the word unsigned in its COMMENT, and an ALTER that

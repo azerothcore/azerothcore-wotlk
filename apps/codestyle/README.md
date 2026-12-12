@@ -17,18 +17,20 @@ python apps/codestyle/codestyle-sql.py [--dry-run] [--no-emoji] [--no-color] [--
 - `--no-emoji`: marks the lines with text labels instead of symbols (see below).
 - `--no-color`: never colours the report.
 - `--schema-dir DIR`: reads the table definitions for the value range check from `DIR` instead of `data/sql`. `DIR` has
-  the same layout (`base/db_*`, `updates/db_*`). The tests use it with a small schema of their own.
+  the same layout (`base/db_*`, `updates/db_*`), and a folder without table definitions is fatal. The tests use it
+  with a small schema of their own.
 - It runs from any directory, needs Python 3.10+ and no extra packages.
 - Paths in the report always use forward slashes, on Windows too.
 
 Every file goes through every check and every finding is printed: the script never stops at the first error, not
-even for a file it can't read. Fatals (⛔) and errors (❌) fail the run with exit code 1. Warnings (❗) are listed
-after the errors and never fail it. The summary gives each check one status: Failed, Warnings when it
-only warned, Passed, or Skipped when no file held anything the check applies to.
+even for a file it can't read. Fatals (⛔) and errors (❌) fail the run with exit code 1. A fatal is what could not
+be checked at all, or a file that can't go in as it is whatever it holds. Warnings (❗) are listed after the errors
+and never fail it. The summary gives each check one status: Failed, Warnings when it only warned, Passed, or Skipped
+when no file held anything the check applies to.
 
 | Symbol | Text label | Colour | Meaning |
 | --- | --- | --- | --- |
-| ⛔ | `[FATAL]` | red | Something could not be checked (unreadable file, missing path, no git). Fails the run. |
+| ⛔ | `[FATAL]` | red | Could not be checked (unreadable file, missing path, no git, no schema), or a date-named file. |
 | ❌ | `[ERROR]` | light red | A codestyle finding that fails the run, or a check that failed. |
 | ❗ | `[WARNING]` | yellow | A finding that never fails the run, or a check that only warned. |
 | ✅ | `[PASS]` | green | A check that passed. |
@@ -112,16 +114,23 @@ What each check fails on:
 
 - **Client text**: never fails. Warns about the broken bar `¦` and box-drawing or block characters (`│`, `├`, `─`, ...)
   in a string. They are not in the font of every client language, which is why #25917 replaced them with ASCII in the
-  `.pinfo` output. Comments are not looked at, and neither is a string written in Chinese, Japanese or Korean: only the
-  client of that language shows it, and its own texts use these characters.
+  `.pinfo` output. Comments are not looked at. Neither is a string only a Korean or Chinese client shows, whose own
+  texts use these characters: one written to a column of that language (`locale_koKR`, `locale_zhCN`, `locale_zhTW`), or
+  in a row or an `UPDATE` that names such a locale (`'koKR'` in a `*_locale` table). The same text in `content_default`
+  is shown by every client and warns.
 
 The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `SPAWN_FLAG_COLUMNS`,
 `BITWISE_WARNING_COLUMNS`, `SNIFFED_COLUMNS`, `SCRIPT_COLUMNS`, `MARIADB_ONLY_SYNTAX`) are at the top of the script or
 above their check. `SNIFFED_COLUMNS` mirrors `.agents/docs/systems/sniffed-fields.md`: change both together.
 
+When a finding is intended, say so in the pull request and ask a maintainer: there is no inline switch to silence
+a check.
+
+## Tests
+
 ```
 python -m unittest discover -s apps/codestyle/tests -v
-python apps/codestyle/codestyle-sql.py --dry-run apps/codestyle/tests/fixtures
+python apps/codestyle/codestyle-sql.py --dry-run --schema-dir apps/codestyle/tests/schema apps/codestyle/tests/fixtures
 ```
 
 `tests/fixtures/pending_db_world/all_errors.sql` holds one block per finding a saved file can provoke, `clean.sql`

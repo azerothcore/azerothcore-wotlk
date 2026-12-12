@@ -33,7 +33,8 @@ src_directory = glob.glob(pattern)
 
 # What marks a line of the report: a symbol, or a text label when the console can't show
 # symbols or --no-emoji is given.
-# - fatal: something could not be checked at all (unreadable file, missing path, no git)
+# - fatal: something could not be checked at all (unreadable file, missing path, no git), or a
+#   file must not go in as it is whatever it holds (a pending file named like a merged update)
 # - error: a codestyle finding. Fatal and error both fail the run, a warning never does.
 # The text labels are padded so the messages line up. Fatal and error take the colours of the
 # server console (red and light red), the others those of the aowow command line (yellow,
@@ -772,8 +773,13 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 table = loose.group(1) if loose else None
             else:
                 table = match.group(1)
+                # INSERT INTO `database`.`table`: the table is the second name, as for DELETE
+                qualified = re.match(
+                    r"INSERT (?:IGNORE )?INTO `[^`]+`\s*\.\s*`?(\w+)`?", statement, re.IGNORECASE)
+                if qualified:
+                    table = qualified.group(1)
                 # Without its column list an INSERT breaks, or shifts its values, once the table changes
-                if not re.match(r"INSERT (?:IGNORE )?INTO `[^`]+`\s*\(", statement, re.IGNORECASE):
+                if not re.match(r"INSERT (?:IGNORE )?INTO `[^`]+`(?:\s*\.\s*`?\w+`?)?\s*\(", statement, re.IGNORECASE):
                     print_error_with_spacing(
                         f"INSERT without a column list, name every column it fills: "
                         f"INSERT INTO `{table}` (`a`, `b`) VALUES ... {file_path} at line {first_line}",
@@ -810,6 +816,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
 def sanitize_sql_line(text: str, in_block_comment: bool, string_quote: str, literals: list = None) -> tuple:
     kept = []
     index = 0
+    continued = bool(string_quote)  # the line starts inside a string opened on a line above
     while index < len(text):
         if in_block_comment:
             closing = text.find('*/', index)
@@ -828,7 +835,12 @@ def sanitize_sql_line(text: str, in_block_comment: bool, string_quote: str, lite
                     break
                 closing += 1
             if literals is not None:
-                literals.append(text[index:closing])  # the text of the string, or the part on this line
+                # One entry per string: the part on this line is added to what the lines above held
+                if continued and literals:
+                    literals[-1] += "\n" + text[index:closing]
+                else:
+                    literals.append(text[index:closing])
+            continued = False
             if closing >= len(text):
                 return ''.join(kept).strip(), False, string_quote
             index = closing + 1
@@ -1687,14 +1699,16 @@ BASE_FILE_ROWS = re.compile(rb"\n(?:LOCK TABLES|INSERT INTO)\b")
 # Where the table definitions are read from, --schema-dir changes it
 schema_root = os.path.join(base_dir, "data", "sql")
 
-# The SQL files the schema is read from, per database: the base files, then the merged and the
-# pending updates in file name order
+# The SQL files the schema is read from, per database, as (path, is a base file): the base
+# files, then the merged and the pending updates in file name order
 def schema_files() -> dict:
     files = {}
     for database in ("db_auth", "db_characters", "db_world"):
-        files[database] = sorted(glob.glob(os.path.join(schema_root, "base", database, "*.sql")))
+        base_files = sorted(glob.glob(os.path.join(schema_root, "base", database, "*.sql")))
+        files[database] = [(path, True) for path in base_files]
         for folder in (os.path.join("updates", database), os.path.join("updates", "pending_" + database)):
-            files[database] += sorted(glob.glob(os.path.join(schema_root, folder, "*.sql")))
+            update_files = sorted(glob.glob(os.path.join(schema_root, folder, "*.sql")))
+            files[database] += [(path, False) for path in update_files]
     return files
 
 # A whole file without its comments and with every string emptied, the lines kept apart. A
@@ -1720,8 +1734,7 @@ def load_schema() -> dict:
     databases = {}
     for database, paths in schema_files().items():
         tables = databases.setdefault(database, {})
-        for path in paths:
-            is_base_file = os.sep + "base" + os.sep in path
+        for path, is_base_file in paths:
             try:
                 with open(path, "rb") as file:
                     raw = file.read(BASE_FILE_HEAD) if is_base_file else file.read()
@@ -1906,25 +1919,78 @@ def sniffable_data_check(file: io, file_path: str) -> None:
 # out of the .pinfo output for that reason (#25917).
 CLIENT_UNSAFE_CHARACTERS = re.compile("[\u00a6\u2500-\u259f]")
 
-# Text written in Chinese, Japanese or Korean is only shown by the client of that language
-CJK_TEXT = re.compile("[\u1100-\u11ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
+# The client languages whose own texts use these characters. A text is only shown by one of
+# them when it sits in a column or a row of that language.
+CJK_LOCALES = ("koKR", "zhCN", "zhTW")
+CJK_LOCALE_COLUMN = re.compile(r"\w*_(?:koKR|zhCN|zhTW)", re.IGNORECASE)
+
+# For each string of a statement, in order: True when only a Korean or Chinese client shows it.
+# That is a string written to a column of that language (acore_string.locale_koKR), or any
+# string of a row or an UPDATE that names such a locale ('koKR' in a *_locale table).
+# When the strings can't be matched to their columns, none is exempt.
+def cjk_only_strings(statement: str, literals: list) -> list:
+    exempt = [False] * len(literals)
+    if statement.count("''") != len(literals):
+        return exempt
+
+    def mark(values: list, columns: list, offset: int) -> None:
+        position = offset
+        spans = []
+        for column, value in zip(columns, values):
+            count = value.count("''")
+            spans.append((column, position, position + count))
+            position += count
+        row_locale = any(text in CJK_LOCALES for text in literals[offset:position])
+        for column, start, end in spans:
+            if row_locale or CJK_LOCALE_COLUMN.fullmatch(column):
+                exempt[start:end] = [True] * (end - start)
+
+    match = UPDATE_STATEMENT.match(statement)
+    if match:
+        assignments = set_assignments(match.group(2))
+        if sum(value.count("''") for column, value in assignments) != match.group(2).count("''"):
+            return exempt
+        names_locale = any(text in CJK_LOCALES for text in literals)
+        mark([value for column, value in assignments], [column for column, value in assignments], 0)
+        if names_locale:
+            exempt[:match.group(2).count("''")] = [True] * match.group(2).count("''")
+        return exempt
+
+    match = INSERT_STATEMENT.match(statement)
+    if match and match.group(2) and "''" not in statement[:match.start(3)]:
+        columns = [column.strip().strip('`') for column in match.group(2).split(',')]
+        offset = 0
+        for row in split_top_level(match.group(3)):
+            if row.startswith('(') and row.endswith(')'):
+                values = split_top_level(row[1:-1])
+                if len(values) == len(columns):
+                    mark(values, columns, offset)
+            offset += row.count("''")
+    return exempt
 
 # Warn about text that may not show in every client language. Only the strings are looked at,
-# not the comments, and not a string in Chinese, Japanese or Korean: those clients have the
-# characters, their own texts use them.
+# not the comments, and not a string only a Korean or Chinese client shows.
 def client_text_check(file: io, file_path: str) -> None:
-    file.seek(0)  # Reset file pointer to the beginning
+    lines, sql_lines = read_sql_lines(file)
     found = []       # the characters, in order of appearance
     line_numbers = []
-    in_block_comment = False
-    string_quote = ''
-    for line_number, line in enumerate(file, start = 1):
+    previous_last_line = 0
+    for first_line, last_line, head, statement in split_statements(sql_lines):
         literals = []
-        _, in_block_comment, string_quote = sanitize_sql_line(
-            line.strip(), in_block_comment, string_quote, literals)
-        for text in literals:
+        literal_lines = []
+        in_block_comment = False
+        string_quote = ''
+        for line_number in range(first_line, last_line + 1):
+            _, in_block_comment, string_quote = sanitize_sql_line(
+                lines[line_number - 1].strip(), in_block_comment, string_quote, literals)
+            literal_lines.extend([line_number] * (len(literals) - len(literal_lines)))
+        # A line shared with the statement before holds the strings of both: no exemption then
+        shares_line = first_line <= previous_last_line
+        previous_last_line = last_line
+        exempt = [False] * len(literals) if shares_line else cjk_only_strings(statement, literals)
+        for text, line_number, skipped in zip(literals, literal_lines, exempt):
             mark_applicable("Client text check")
-            if CJK_TEXT.search(text):
+            if skipped:
                 continue
             characters = CLIENT_UNSAFE_CHARACTERS.findall(text)
             if characters:
@@ -1984,9 +2050,12 @@ def main() -> None:
                         help = "read the table definitions for the value range check from DIR instead of data/sql "
                                "(same layout: base/db_*, updates/db_*)")
     arguments = parser.parse_args()
+    wrong_schema_dir = None
     if arguments.schema_dir:
         global schema_root
         schema_root = os.path.abspath(arguments.schema_dir)
+        if not any(paths for paths in schema_files().values()):
+            wrong_schema_dir = arguments.schema_dir
 
     # A character the console can't encode, in a path for example, must not end the run
     for stream in (sys.stdout, sys.stderr):
@@ -1999,6 +2068,12 @@ def main() -> None:
     if arguments.no_emoji or not console_can_print("".join(SYMBOLS.values())):
         labels = TEXT_LABELS
     use_color = not arguments.no_color and console_takes_colors()
+
+    if wrong_schema_dir:
+        # Without table definitions the value range check would skip everything and pass
+        print_fatal(f"No table definitions found in --schema-dir {display_path(wrong_schema_dir)}: it needs the "
+                    f"layout of data/sql, base/db_*/*.sql and updates/db_*/*.sql")
+        fail_check("Value range check")
 
     if arguments.paths:
         files = collect_files_from_paths(arguments.paths)
