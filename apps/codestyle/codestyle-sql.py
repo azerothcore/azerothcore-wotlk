@@ -104,6 +104,9 @@ results = {
     "Sniffed data check": SKIPPED,
     "Client text check": SKIPPED
 }
+# The sentence that ends a finding a maintainer may wave through
+NOTIFY_MAINTAINER = "\nIf this error is intended, please notify a maintainer"
+
 # Tables whose rows must never be removed
 NOT_DELETE_TABLES = ["creature_template", "gameobject_template", "item_template", "quest_template"]
 
@@ -678,6 +681,13 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
     previous_was_delete = False
     deleted_tables = set()
 
+    def report_protected_table(table: str, line_number: int) -> None:
+        nonlocal check_failed
+        print_error_with_spacing(
+            f"Entries from {table} should not be deleted! {file_path} at line {line_number}{NOTIFY_MAINTAINER}",
+            "insert_delete")
+        check_failed = True
+
     for first_line, last_line, head, statement in split_statements(sql_lines):
         # SET @variable changes no data, so it may sit anywhere in the block
         if re.match(r"SET\s+@", head, re.IGNORECASE):
@@ -687,10 +697,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
 
         truncated = re.match(r"TRUNCATE\s+(?:TABLE\s+)?(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", statement, re.IGNORECASE)
         if truncated and truncated.group(1) in NOT_DELETE_TABLES:
-            print_error_with_spacing(
-                f"Entries from {truncated.group(1)} should not be deleted! {file_path} at line "
-                f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
-            check_failed = True
+            report_protected_table(truncated.group(1), first_line)
 
         if re.match(r"REPLACE\b", head, re.IGNORECASE):
             print_error_with_spacing(
@@ -712,17 +719,13 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 # DELETE FROM `alias` USING `table` `alias`: the name after FROM is not the table
                 if delete_table in NOT_DELETE_TABLES or delete_targets(statement, NOT_DELETE_TABLES):
                     delete_table = (delete_targets(statement, NOT_DELETE_TABLES) or [delete_table])[0]
-                    print_error_with_spacing(
-                        f"Entries from {delete_table} should not be deleted! {file_path} at line "
-                        f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
-                    check_failed = True
+                    report_protected_table(delete_table, first_line)
             elif re.match(r"DELETE\s+FROM\b", statement, re.IGNORECASE):
                 # The plain form, written with other spacing, over two lines or without backticks
                 print_error_with_spacing(
                     f"Invalid DELETE syntax, expected DELETE FROM `table` on one line, with "
                     f"exactly one space between DELETE and FROM and the table in backticks. "
-                    f"{file_path} at line {first_line}\nIf this error is intended, please notify a "
-                    f"maintainer", "insert_delete")
+                    f"{file_path} at line {first_line}{NOTIFY_MAINTAINER}", "insert_delete")
                 check_failed = True
                 # Still remember the table, so the INSERT below is not reported a second time
                 loose = re.match(r"DELETE\s+FROM\s+`?(\w+)`?", statement, re.IGNORECASE)
@@ -731,10 +734,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
             # that names its targets before FROM, so it opens no table for an INSERT
             else:
                 for protected_table in delete_targets(statement, NOT_DELETE_TABLES):
-                    print_error_with_spacing(
-                        f"Entries from {protected_table} should not be deleted! {file_path} at line "
-                        f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
-                    check_failed = True
+                    report_protected_table(protected_table, first_line)
             if delete_table:
                 block_tables.add(delete_table)
                 deleted_tables.add(delete_table)
@@ -745,8 +745,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 print_error_with_spacing(
                     f"Invalid INSERT syntax, expected INSERT INTO `table` on one line, with "
                     f"exactly one space between INSERT and INTO and the table in backticks. "
-                    f"{file_path} at line {first_line}\nIf this error is intended, please notify a "
-                    f"maintainer", "insert_delete")
+                    f"{file_path} at line {first_line}{NOTIFY_MAINTAINER}", "insert_delete")
                 check_failed = True
                 loose = re.match(r"INSERT\s+(?:IGNORE\s+)?INTO\s+`?(\w+)`?", statement, re.IGNORECASE)
                 table = loose.group(1) if loose else None
@@ -767,7 +766,7 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 else:
                     print_error_with_spacing(
                         f"No DELETE keyword found before the INSERT in {file_path} at line "
-                        f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
+                        f"{first_line}{NOTIFY_MAINTAINER}", "insert_delete")
                 check_failed = True
 
         else:
@@ -945,7 +944,7 @@ def spawn_filter_check(file: io, file_path: str) -> bool:
         if re.search(r"\bOR\b", clause, re.IGNORECASE):
             print_error_with_spacing(
                 f"{statement_name} must not use OR. Use IN, or split it into one statement per spawn. "
-                f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer",
+                f"{file_path} at line {line_number}{NOTIFY_MAINTAINER}",
                 "insert_delete")
             return True
         missing = [column for column in ("id", "guid") if not has_column_filter(clause, column)]
@@ -954,7 +953,7 @@ def spawn_filter_check(file: io, file_path: str) -> bool:
         columns = " and ".join(f"`{column}`" for column in missing)
         print_error_with_spacing(
             f"{statement_name} must filter on both `id` and `guid` (missing: {columns}). "
-            f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer",
+            f"{file_path} at line {line_number}{NOTIFY_MAINTAINER}",
             "insert_delete")
         return True
 
@@ -964,8 +963,8 @@ def spawn_filter_check(file: io, file_path: str) -> bool:
     def report_indirect_target(targets: str, line_number: int, table: str) -> bool:
         print_error_with_spacing(
             f"A statement touching `{table}` must name it as its only target. Joins, comma-separated targets "
-            f"and schema qualifiers are not supported. {file_path} at line {line_number}\n"
-            f"If this error is intended, please notify a maintainer", "insert_delete")
+            f"and schema qualifiers are not supported. {file_path} at line {line_number}{NOTIFY_MAINTAINER}",
+            "insert_delete")
         return True
 
     # Judged once the whole statement is accumulated, since DELETE, FROM and the table name can
@@ -1491,8 +1490,7 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
                 print_error_with_spacing(
                     f"Absolute value {value} assigned to flag column `{column}` of `{table}`. Set bits "
                     f"with `{column}` = `{column}` | N and clear them with `{column}` = `{column}` & ~N. "
-                    f"{file_path} at line {first_line}\nIf this error is intended, please notify a "
-                    f"maintainer", "bitwise")
+                    f"{file_path} at line {first_line}{NOTIFY_MAINTAINER}", "bitwise")
                 check_failed = True
             else:
                 whole_field_writes.setdefault((table, column), []).append(first_line)
@@ -1789,7 +1787,7 @@ def value_range_check(file: io, file_path: str) -> None:
                     allowed = f"at least {low:g}" if high is None else f"at most {high:g}"
                 print_error_with_spacing(
                     f"Value {value} breaks the CHECK constraint on `{column}` of `{table}` ({allowed}). "
-                    f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer",
+                    f"{file_path} at line {line_number}{NOTIFY_MAINTAINER}",
                     "value_range")
                 return True
 
@@ -1804,7 +1802,7 @@ def value_range_check(file: io, file_path: str) -> None:
         shown_type = column_type[0].upper() + (" UNSIGNED" if column_type[1] else "")
         print_error_with_spacing(
             f"Value {value} does not fit `{column}` of `{table}` ({shown_type}: {lowest} to {highest}). "
-            f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer",
+            f"{file_path} at line {line_number}{NOTIFY_MAINTAINER}",
             "value_range")
         return True
 
