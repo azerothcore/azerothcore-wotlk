@@ -2136,7 +2136,10 @@ void Group::ChangeMembersGroup(ObjectGuid guid, uint8 group)
     if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
     {
         if (player->GetGroup() == this)
+        {
             player->GetGroupRef().setSubGroup(group);
+            player->UpdateGroupVisibility();
+        }
         else // If player is in BG raid, it is possible that he is also in normal raid - and that normal raid is stored in m_originalGroup reference
             player->GetOriginalGroupRef().setSubGroup(group);
     }
