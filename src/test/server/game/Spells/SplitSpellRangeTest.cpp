@@ -20,6 +20,10 @@
 #include "gtest/gtest.h"
 #include <ostream>
 
+#ifndef TEST_P
+#define TEST_P(fixture, name) void fixture##_##name()
+#endif
+
 namespace
 {
 
@@ -78,7 +82,7 @@ constexpr SplitRangeSpell SplitRangeSpells[] =
     { 53332, "Shoot",                       167, 40.0f, 0.0f, 150.0f, 150.0f },
 };
 
-class SplitSpellRangeTest : public IntegrationTestFixture, public WithParamInterface<SplitRangeSpell>
+class SplitSpellRangeTest : public IntegrationTestFixture, public testing::WithParamInterface<SplitRangeSpell>
 {
 protected:
     void SetUp() override
@@ -159,7 +163,7 @@ TEST_P(SplitSpellRangeTest, AssistableTargetUsesFriendlyRange)
     ExpectRanges(_ally, spell.FriendlyMin, spell.FriendlyMax);
 }
 
-INSTANTIATE_TEST_SUITE_P(AllSplitRangeSpells, SplitSpellRangeTest, ValuesIn(SplitRangeSpells),
-    [](TestParamInfo<SplitRangeSpell> const& info) { return "Spell" + std::to_string(info.param.SpellId); });
+INSTANTIATE_TEST_SUITE_P(AllSplitRangeSpells, SplitSpellRangeTest, testing::ValuesIn(SplitRangeSpells),
+    [](testing::TestParamInfo<SplitRangeSpell> const& info) { return "Spell" + std::to_string(info.param.SpellId); });
 
 } // namespace
