@@ -278,13 +278,14 @@ func TestAC_28700_RuneStrikeProcsNecrosisAndBloodCakedBlade(t *testing.T) {
 	dk.WaitEquippedSlot(t, rsItemEbonBladeSword, rsSlotMainHand, 10*time.Second)
 	mob := dk.Spawn(t, rsNpcHostileDummy, 15*time.Second)
 	log := watchRuneStrikeProcs(t, dk, mob)
-	dk.CombatReadyFull(t)
 	// The dummy spawns on the player, at no defined angle to its facing; a player can't dodge or parry an attack
-	// from behind. Stepping away makes it walk up, so the player can face it.
+	// from behind. Stepping away makes it walk up, so the player can face it. The step is taken in GM mode: a
+	// same-map teleport stops combat, so one after the dummy aggroed would send it evading, and an evading
+	// dummy ignores the .damage below.
 	x, y, z, mapID := dk.Pos()
 	dk.Teleport(t, x+5, y, z, mapID)
 	dk.WaitUnitGUID(t, mob, 15*time.Second)
-	dk.FlushWorld(t)
+	dk.CombatReadyFull(t)
 	// The dummy may already have aggroed the player out of GM mode. Engage would start with .combatstop, which
 	// drops the player from its threat list and sends it evading, so threat is added with .damage instead.
 	dk.Damage(t, mob, 1)
