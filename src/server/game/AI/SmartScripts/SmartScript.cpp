@@ -781,7 +781,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
                                 true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                         }
-                        else if (result != SPELL_FAILED_NOT_READY)
+                        // SPELL_FAILED_MOVING (mid-air) keeps the current combat-movement and range settings
+                        else if (result != SPELL_FAILED_NOT_READY && result != SPELL_FAILED_MOVING)
                         {
                             CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
                             CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(false, 0.f);
@@ -2846,7 +2847,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                                 CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
                                     true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                             }
-                            else if (result != SPELL_FAILED_NOT_READY)
+                            // SPELL_FAILED_MOVING (mid-air) keeps the current combat-movement and range settings
+                            else if (result != SPELL_FAILED_NOT_READY && result != SPELL_FAILED_MOVING)
                             {
                                 CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
                                 CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(false, 0.f);
