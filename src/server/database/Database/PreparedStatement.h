@@ -175,6 +175,7 @@ public:
     bool Execute() override;
     PreparedQueryResultFuture GetFuture() { return m_result->get_future(); }
     [[nodiscard]] PreparedStatementBase const* GetStatementForTest() const { return m_stmt; }
+    void SetResultForTest(PreparedQueryResult result) { m_result->set_value(std::move(result)); }
 
 protected:
     PreparedStatementBase* m_stmt;
