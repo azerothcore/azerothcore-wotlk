@@ -6,6 +6,21 @@ INSERT INTO `command` (`name`, `security`, `help`) VALUES
 ('fixture one', 0, 'Syntax: .fixture one; it DELETEs nothing -- really'),
 ('fixture two', 0, 'Syntax: .fixture two');
 
+-- A block of DELETEs, one of them for a dependent table, and a variable set inside the block
+DELETE FROM `game_event` WHERE `eventEntry` = 9001;
+DELETE FROM `game_event_pool` WHERE `eventEntry` = 9001;
+SET @DESCRIPTION := 'fixture';
+INSERT INTO `game_event` (`eventEntry`, `description`) VALUES
+(9001, @DESCRIPTION);
+
+-- INSERT IGNORE still has its DELETE above
+DELETE FROM `game_tele` WHERE `id` = 9001;
+INSERT IGNORE INTO `game_tele` (`id`, `position_x`, `position_y`, `position_z`, `orientation`, `map`, `name`) VALUES
+(9001, 0, 0, 0, 0, 0, 'fixture');
+
+-- A multi-table DELETE names its target before FROM
+DELETE `gt` FROM `game_tele` `gt` JOIN `game_event` `ge` ON `gt`.`id` = `ge`.`eventEntry` WHERE `gt`.`id` = 9002;
+
 -- Set one bit and keep the others
 UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 2 WHERE `entry` = @ENTRY;
 

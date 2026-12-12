@@ -59,7 +59,8 @@ What each check fails on:
 - **INSERT, UPDATE & DELETE safety usage**:
   - `REPLACE INTO`.
   - An `INSERT` whose table has no `DELETE` in the block of `DELETE`s directly above it. That block may also delete
-    from dependent tables, and a batch split over several `INSERT`s shares it. Any other statement in between ends it.
+    from dependent tables, and a batch split over several `INSERT`s shares it. A `SET @variable` may sit in it, any
+    other statement ends it.
   - A plain `DELETE FROM` or an `INSERT INTO` / `INSERT IGNORE INTO` not written on one line, with single spaces and
     the table in backticks. Other forms of `DELETE`, such as a multi-table one, are left alone.
   - An `INSERT` without its column list.

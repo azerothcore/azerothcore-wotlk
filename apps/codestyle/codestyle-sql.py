@@ -636,7 +636,8 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
 
     # Tables made safe to INSERT into by the block of DELETEs right above. The block may hold
     # DELETEs for dependent tables too, and it stays open through the INSERTs that follow it:
-    # a batch split over several INSERTs shares one DELETE. Any other statement closes it.
+    # a batch split over several INSERTs shares one DELETE. Setting a variable leaves the block
+    # as it is, any other statement closes it.
     # deleted_tables holds every table that had a DELETE so far, to tell "no DELETE at all"
     # from "DELETE in the wrong place".
     block_tables = set()
@@ -644,6 +645,9 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
     deleted_tables = set()
 
     for first_line, last_line, head, statement in split_statements(sql_lines):
+        # SET @variable changes no data, so it may sit anywhere in the block
+        if re.match(r"SET\s+@", head, re.IGNORECASE):
+            continue
         is_delete = re.match(r"DELETE\b", head, re.IGNORECASE) is not None
         is_insert = re.match(r"INSERT\b", head, re.IGNORECASE) is not None
 

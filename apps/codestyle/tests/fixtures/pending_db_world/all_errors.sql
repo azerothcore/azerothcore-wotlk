@@ -31,7 +31,7 @@ INSERT INTO `command` (`name`, `security`, `help`) VALUES ('fixture insert', 0, 
 
 -- [INSERT, UPDATE & DELETE safety usage check] another statement between the DELETE and its INSERT
 DELETE FROM `game_tele` WHERE `id` = 9001;
-SET @BETWEEN := 1;
+UPDATE `quest_template_addon` SET `MaxLevel` = 79 WHERE `ID` = 9008;
 INSERT INTO `game_tele` (`id`, `position_x`, `position_y`, `position_z`, `orientation`, `map`, `name`) VALUES
 (9001, 0, 0, 0, 0, 0, 'fixture');
 

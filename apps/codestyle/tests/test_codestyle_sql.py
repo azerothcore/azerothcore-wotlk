@@ -352,6 +352,19 @@ class RegressionTest(unittest.TestCase):
             b"DELETE FROM `creature_text_locale` WHERE `CreatureID` = 1 AND `GroupID` = 0;\n"
             b"INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `comment`) VALUES\n(1, 0, 0, 'x');\n"))
 
+    def test_variable_may_be_set_inside_the_delete_block(self) -> None:
+        self.assert_clean(self.check(
+            b"DELETE FROM `command` WHERE `name` = 'x';\nSET @HELP := 'y';\n"
+            b"INSERT INTO `command` (`name`, `security`, `help`) VALUES ('x', 0, @HELP);\n"))
+
+    def test_other_statement_closes_the_delete_block(self) -> None:
+        result = self.check(
+            b"DELETE FROM `command` WHERE `name` = 'x';\n"
+            b"UPDATE `game_tele` SET `name` = 'y' WHERE `id` = 1;\n"
+            b"INSERT INTO `command` (`name`, `security`, `help`) VALUES ('x', 0, 'y');\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("must be in the block of DELETEs directly above its INSERT", result.stdout)
+
     def test_whitespace_only_line_is_trailing_whitespace(self) -> None:
         result = self.check(b"SET @A := 1;\n   \nSET @B := 2;\n")
         self.assertEqual(result.returncode, 1, result.stdout)
