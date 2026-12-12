@@ -4542,6 +4542,9 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
     if (GetSession()->IsARecruiter() || (GetSession()->GetRecruiterId() != 0))
         SetDynamicFlag(UNIT_DYNFLAG_REFER_A_FRIEND);
 
+    // Remove skinnable flag if still present (when resurrecting via Soulstone in battlegrounds or battlefield)
+    RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
+
     setDeathState(DeathState::Alive);
     SendMoveRoot(false);
     SetWaterWalking(false);
