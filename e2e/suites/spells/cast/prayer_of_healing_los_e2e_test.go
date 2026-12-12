@@ -165,20 +165,9 @@ func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
 		b.FlushWorld(t)
 	}
 
-	// The glyph procs from the effective heal, so every member starts at half health.
+	// Hurt members, so the heal and the glyph HoT land on players who need them, as in a fight.
 	for _, b := range []*e2eharness.ScenarioBot{target, hidden} {
-		self := b.World.CharGUID()
-		_ = b.World.SetTarget(self)
-		_, maxHP := b.UnitHP(self)
-		b.GM(t, fmt.Sprintf(".damage %d", maxHP/2))
-		// The health update reaches the client after the command's reply.
-		deadline := time.Now().Add(3 * time.Second)
-		for hp, _ := b.UnitHP(self); hp == 0 || hp >= maxHP; hp, _ = b.UnitHP(self) {
-			if time.Now().After(deadline) {
-				e2eharness.Preconditionf(t, "%s health %d/%d after .damage, cannot take a heal", b.Name, hp, maxHP)
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		b.DamageToFraction(t, b.World.CharGUID(), 0.5, 0)
 	}
 
 	// `.learn` and `.aura` act on the selection, still the hidden member from `.debug los`.
