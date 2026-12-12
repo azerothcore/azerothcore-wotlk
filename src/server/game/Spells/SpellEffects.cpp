@@ -5254,8 +5254,7 @@ void Spell::EffectKnockBack(SpellEffIndex effIndex)
     {
         // Preserve spells awaiting their batch without changing other spell interruptions.
         Spell const* pendingSpell = unitTarget->GetCurrentSpell(CURRENT_GENERIC_SPELL);
-        bool const pendingBatch = pendingSpell && pendingSpell->getState() == SPELL_STATE_DELAYED &&
-            pendingSpell->GetSpellInfo()->Speed == 0.0f;
+        bool const pendingBatch = pendingSpell && pendingSpell->IsBatched();
 
         unitTarget->InterruptNonMeleeSpells(!pendingBatch);
     }

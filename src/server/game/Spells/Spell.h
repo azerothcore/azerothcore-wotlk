@@ -496,6 +496,7 @@ public:
     void DelayedChannel();
     uint32 getState() const { return m_spellState; }
     void setState(uint32 state) { m_spellState = state; }
+    bool IsBatched() const { return getState() == SPELL_STATE_DELAYED && m_spellInfo->Speed == 0.0f; }
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
     void MarkProjectilePositionUpdated() { _projectilePositionUpdated = true; }
     bool HasUpdatedMissileTrajectory() const { return _missileTrajectoryUpdated; }
@@ -593,8 +594,6 @@ public:
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
     bool IsNeedSendToClient(bool go) const;
-
-    uint64 CalculateBatchingDelay() const;
 
     CurrentSpellTypes GetCurrentContainer() const;
 
@@ -760,6 +759,7 @@ public:
     void DoAllEffectOnTarget(ItemTargetInfo* target);
     bool UpdateChanneledTargetList();
     bool IsValidDeadOrAliveTarget(Unit const* target) const;
+    uint64 CalculateBatchingDelay() const;
     void HandleLaunchPhase();
     void DoAllEffectOnLaunchTarget(TargetInfo& targetInfo, float* multiplier);
 

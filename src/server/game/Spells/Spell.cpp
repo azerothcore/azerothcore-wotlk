@@ -2815,12 +2815,11 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
         return;                                             // No missinfo in that case
 
     // Absorb instant hostile spells on application within brief window after Sanctuary
-    if ((getState() != SPELL_STATE_DELAYED || m_spellInfo->Speed == 0.0f) && !m_spellInfo->IsPositive() &&
-            effectUnit->m_lastSanctuaryTime)
+    bool const batched = IsBatched();
+    if ((getState() != SPELL_STATE_DELAYED || batched) && !m_spellInfo->IsPositive() && effectUnit->m_lastSanctuaryTime)
     {
         // a batched spell resolves a window late, so only a Sanctuary from the same batch absorbs it
-        uint32 const grace = getState() == SPELL_STATE_DELAYED ?
-            sWorld->getIntConfig(CONFIG_SPELL_BATCHING_WINDOW) : 400;
+        uint32 const grace = batched ? sWorld->getIntConfig(CONFIG_SPELL_BATCHING_WINDOW) : 400;
 
         if (GameTime::GetGameTimeMS().count() <= effectUnit->m_lastSanctuaryTime + grace)
             return;                                         // No missinfo in that case
@@ -4309,18 +4308,11 @@ void Spell::_cast(bool skipCheck)
             m_triggeredByAuraSpell.effectIndex, this, nullptr, nullptr, PROC_SPELL_PHASE_CAST);
     }
 
-    // Spell batching: the cast is already complete here, so defer only the resolution
+    // Batched spells have no travel time. Schedule the entire spell at the
+    // batch boundary so all targets resolve in the first delayed pass.
     uint64 const batchDelay = CalculateBatchingDelay();
     if (batchDelay)
-    {
         m_delayMoment = batchDelay;
-
-        // leave the caster's own entry at 0, as AddUnitTarget() does for a projectile; it still
-        // resolves in the first delayed pass, together with the victims
-        for (TargetInfo& targetInfo : m_UniqueTargetInfo)
-            if (targetInfo.targetGUID != m_caster->GetGUID())
-                targetInfo.timeDelay = batchDelay;
-    }
 
     // Okay, everything is prepared. Now we need to distinguish between immediate and evented delayed spells
     if (batchDelay || (m_spellInfo->Speed > 0.0f && !m_spellInfo->IsChanneled())/* xinef: we dont need this || m_spellInfo->Id == 14157*/)
