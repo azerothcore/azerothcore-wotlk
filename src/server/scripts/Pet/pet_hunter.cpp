@@ -40,6 +40,11 @@ enum HunterSpells
     SPELL_HUNTER_PET_SCALING            = 62915
 };
 
+enum HunterPetPoints
+{
+    POINT_SNAKE_TRAP = 1
+};
+
 enum PetSpellsMisc
 {
     SPELL_PET_GUARD_DOG_HAPPINESS   = 54445,
@@ -79,6 +84,12 @@ struct npc_pet_hunter_snake_trap : public ScriptedAI
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
         DoCastSelf(SPELL_HUNTER_RANDOM_AGGRO, true);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == POINT_MOTION_TYPE && id == POINT_SNAKE_TRAP)
+            me->GetMotionMaster()->MoveRandom(5.0f);
     }
 
     // Redefined for random target selection:
@@ -127,7 +138,13 @@ struct npc_pet_hunter_snake_trap : public ScriptedAI
         }
 
         if (!UpdateVictim())
+        {
+            // Guardians follow their owner when idle; snakes guard the trap instead.
+            if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                me->GetMotionMaster()->MovePoint(POINT_SNAKE_TRAP, me->GetHomePosition());
+
             return;
+        }
 
         // Viper
         if (_isViper)
