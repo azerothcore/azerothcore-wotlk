@@ -2833,10 +2833,11 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     if (attType != BASE_ATTACK && attType != OFF_ATTACK)
         return;                                             // ignore ranged case
 
-    // A creature that keeps swinging while standing still is still fighting: refresh its own leash timer.
-    // Swings landed while chasing do not count, so a faster creature cannot chase a slowed target forever.
+    // A creature swinging at a victim while both stand still is still fighting: refresh its own leash timer.
+    // Swings landed during a chase do not count, so a faster creature cannot chase its victim forever. The spline
+    // alone does not tell: it is also finalized while the chaser waits for the player's next movement packet.
     if (Creature* creature = ToCreature())
-        if (!creature->GetCharmerOrOwnerGUID().IsPlayer() && creature->movespline->Finalized())
+        if (!creature->GetCharmerOrOwnerGUID().IsPlayer() && creature->movespline->Finalized() && !victim->isMoving())
             creature->UpdateLeashExtensionTime();
 
     // Let the pet know we've started attacking someting. Handles melee attacks only

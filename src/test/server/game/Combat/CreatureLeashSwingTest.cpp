@@ -112,6 +112,17 @@ TEST_F(CreatureLeashSwingTest, SwingWhileChasingDoesNotRefreshLeash)
     EXPECT_EQ(_attacker->GetLastLeashExtensionTime(), Now() - OldLeashAge);
 }
 
+TEST_F(CreatureLeashSwingTest, SwingAtMovingVictimDoesNotRefreshLeash)
+{
+    _victim->AddUnitMovementFlag(MOVEMENTFLAG_FORWARD);
+    ASSERT_TRUE(_attacker->movespline->Finalized());
+
+    _attacker->AttackerStateUpdate(_victim);
+
+    ASSERT_TRUE(_victim->IsInCombatWith(_attacker));
+    EXPECT_EQ(_attacker->GetLastLeashExtensionTime(), Now() - OldLeashAge);
+}
+
 TEST_F(CreatureLeashSwingTest, RangedAttackDoesNotRefreshAttackerLeash)
 {
     _attacker->AttackerStateUpdate(_victim, RANGED_ATTACK);
