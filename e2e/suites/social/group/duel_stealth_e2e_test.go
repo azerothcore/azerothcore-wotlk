@@ -56,7 +56,8 @@ func startDuel(t *testing.T, challenger, target *e2eharness.ScenarioBot) uint64 
 	})
 	defer cancelReq()
 
-	challenger.Face(t, target.GUID)
+	// No Face: Duel needs no facing, and turning toward a stale cached position would undo the
+	// observers' explicit facing.
 	if res := challenger.Cast(t, spellDuel, target.GUID, 5*time.Second); !res.Success {
 		e2eharness.Preconditionf(t, "Duel cast failed: reason=%d (%s)", res.FailReason, e2eharness.SpellFailReasonName(res.FailReason))
 	}
@@ -106,7 +107,10 @@ func sendGUID(t *testing.T, b *e2eharness.ScenarioBot, opcode uint16, guid uint6
 //   - once the rogue leaves the party, neither member sees it, again with nobody moving.
 //
 // Sight is read from each observer's object cache, which drops a unit the server stops
-// showing (SMSG_DESTROY_OBJECT or an out-of-range update).
+// showing (SMSG_DESTROY_OBJECT or an out-of-range update). Needs Visibility.GroupMode 0 or 1
+// (the default): with 2, the three same-faction bots stay group-visible after the rogue leaves.
+//
+// Green on a fixed core; AC#27701 CONFIRMED BUG at the duel step on an unfixed one.
 func TestAC_27701_DuelOpponentLosesGroupStealthSight(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{Tags: []string{"med", "social", "multi_bot", "issue", "serial"}, Runtime: "med", Issue: 27701, Category: "social/group"})
 
@@ -161,6 +165,9 @@ func TestAC_27701_DuelOpponentLosesGroupStealthSight(t *testing.T) {
 	near()
 	arbiter := startDuel(t, opponent, rogue)
 	far(6)
+	if !rogue.HasAura(spellStealth) {
+		e2eharness.Preconditionf(t, "rogue lost Stealth before the duel check")
+	}
 	if !waitSeen(opponent, rogue.GUID, false, 5*time.Second) {
 		e2eharness.ConfirmedBugf(t, 27701, "duel opponent still sees the stealthed rogue at %d yards through group visibility", stealthFarYards)
 	}
