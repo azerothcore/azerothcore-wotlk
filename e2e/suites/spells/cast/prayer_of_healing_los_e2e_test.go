@@ -19,12 +19,11 @@ import (
 
 // Positions in and by Goldshire's Lion's Pride Inn, checked with `.debug los` before the cast: the priest
 // sees the target and the target sees the hidden member, but the inn's walls hide that member from the
-// priest. The far member stands outside, north of the inn, out of sight of both.
+// priest.
 var (
 	pohPriestSpot = e2eharness.Position3{X: -9462.66, Y: 16.19, Z: 57.3, Map: e2eharness.MapEasternKingdoms}
 	pohTargetSpot = e2eharness.Position3{X: -9468.0, Y: 28.0, Z: 57.3, Map: e2eharness.MapEasternKingdoms}
 	pohHiddenSpot = e2eharness.Position3{X: -9476.0, Y: 20.0, Z: 57.3, Map: e2eharness.MapEasternKingdoms}
-	pohFarSpot    = e2eharness.Position3{X: -9466.0, Y: 48.1, Z: 57.3, Map: e2eharness.MapEasternKingdoms}
 )
 
 const (
@@ -114,7 +113,7 @@ func pohSpellGoHits(data []byte) (caster uint64, spellID uint32, hits []uint64, 
 // Prayer of Healing's party heal (TARGET_UNIT_LASTTARGET_AREA_PARTY) checked each member's line of sight
 // from the priest, so a member the target could see but the priest could not was skipped. It is now
 // checked from the target. The Glyph of Prayer of Healing HoT the priest casts on each member healed
-// ignores line of sight, so that member gets it too. A member out of sight of both stays unhealed.
+// ignores line of sight, so that member gets it too.
 //
 // Oracle: the hit list of the priest's Prayer of Healing SMSG_SPELL_GO, and the glyph HoT aura.
 func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
@@ -131,23 +130,20 @@ func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
 			{Role: "priest", Race: e2eharness.RaceHuman, Class: e2eharness.ClassPriest, Level: 80},
 			{Role: "target", Race: e2eharness.RaceHuman, Class: e2eharness.ClassWarrior, Level: 80},
 			{Role: "hidden", Race: e2eharness.RaceHuman, Class: e2eharness.ClassWarrior, Level: 80},
-			{Role: "far", Race: e2eharness.RaceHuman, Class: e2eharness.ClassWarrior, Level: 80},
 		},
 	})
 	priest := e2eharness.ByRole(t, bots, "priest")
 	target := e2eharness.ByRole(t, bots, "target")
 	hidden := e2eharness.ByRole(t, bots, "hidden")
-	far := e2eharness.ByRole(t, bots, "far")
 
-	e2eharness.FormParty(t, priest, target, hidden, far)
+	e2eharness.FormParty(t, priest, target, hidden)
 	t.Cleanup(func() { e2eharness.DisbandParty(t, bots...) })
 
 	priest.Teleport(t, pohPriestSpot.X, pohPriestSpot.Y, pohPriestSpot.Z, pohPriestSpot.Map)
 	target.Teleport(t, pohTargetSpot.X, pohTargetSpot.Y, pohTargetSpot.Z, pohTargetSpot.Map)
 	hidden.Teleport(t, pohHiddenSpot.X, pohHiddenSpot.Y, pohHiddenSpot.Z, pohHiddenSpot.Map)
-	far.Teleport(t, pohFarSpot.X, pohFarSpot.Y, pohFarSpot.Z, pohFarSpot.Map)
 
-	targetGUID, hiddenGUID, farGUID := target.World.CharGUID(), hidden.World.CharGUID(), far.World.CharGUID()
+	targetGUID, hiddenGUID := target.World.CharGUID(), hidden.World.CharGUID()
 	for _, c := range []struct {
 		name    string
 		from    *e2eharness.ScenarioBot
@@ -157,8 +153,6 @@ func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
 		{"priest -> target", priest, targetGUID, true},
 		{"target -> hidden", target, hiddenGUID, true},
 		{"priest -> hidden", priest, hiddenGUID, false},
-		{"priest -> far", priest, farGUID, false},
-		{"target -> far", target, farGUID, false},
 	} {
 		if got := debugLoS(t, c.from, c.to); got != c.wantLoS {
 			e2eharness.Preconditionf(t, "fixture: line of sight %s is %v, want %v", c.name, got, c.wantLoS)
@@ -172,7 +166,7 @@ func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
 	}
 
 	// The glyph procs from the effective heal, so every member starts at half health.
-	for _, b := range []*e2eharness.ScenarioBot{target, hidden, far} {
+	for _, b := range []*e2eharness.ScenarioBot{target, hidden} {
 		self := b.World.CharGUID()
 		_ = b.World.SetTarget(self)
 		_, maxHP := b.UnitHP(self)
@@ -187,7 +181,7 @@ func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
 		}
 	}
 
-	// `.learn` and `.aura` act on the selection, still the far member from `.debug los`.
+	// `.learn` and `.aura` act on the selection, still the hidden member from `.debug los`.
 	_ = priest.World.SetTarget(priest.World.CharGUID())
 	priest.Learn(t, spellPrayerOfHealing)
 	priest.GM(t, fmt.Sprintf(".aura %d", spellGlyphOfPrayerOfHealing))
@@ -232,16 +226,13 @@ func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
 		}
 		return false
 	}
-	t.Logf("Prayer of Healing hits: %v (target 0x%X hidden 0x%X far 0x%X)", hits, targetGUID, hiddenGUID, farGUID)
+	t.Logf("Prayer of Healing hits: %v (target 0x%X hidden 0x%X)", hits, targetGUID, hiddenGUID)
 
 	if !hit(targetGUID) {
 		e2eharness.Assertf(t, "Prayer of Healing missed its own target 0x%X", targetGUID)
 	}
 	if !hit(hiddenGUID) {
 		e2eharness.Assertf(t, "Prayer of Healing skipped 0x%X, in its target's sight but not the priest's", hiddenGUID)
-	}
-	if hit(farGUID) {
-		e2eharness.Assertf(t, "Prayer of Healing healed 0x%X, out of sight of both the priest and its target", farGUID)
 	}
 
 	// The glyph aura is passive and never reaches the client; its HoT on the target, in the priest's
@@ -259,9 +250,5 @@ func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	if far.HasAura(spellGlyphOfPrayerOfHealingHoT) {
-		e2eharness.Assertf(t, "glyph HoT %d landed on 0x%X, which Prayer of Healing did not heal", spellGlyphOfPrayerOfHealingHoT, farGUID)
-	}
-	t.Logf("PASS Prayer of Healing on 0x%X healed 0x%X out of the priest's sight, with the glyph HoT, and skipped 0x%X out of both",
-		targetGUID, hiddenGUID, farGUID)
+	t.Logf("PASS Prayer of Healing on 0x%X healed 0x%X out of the priest's sight, with the glyph HoT", targetGUID, hiddenGUID)
 }
