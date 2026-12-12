@@ -6761,6 +6761,7 @@ void Player::DuelComplete(DuelCompleteType type)
         return;
 
     Player* opponent      = duel->Opponent;
+    bool wasActive        = duel->State != DUEL_STATE_CHALLENGED;
     duel->State           = DUEL_STATE_COMPLETED;
     opponent->duel->State = DUEL_STATE_COMPLETED;
 
@@ -6893,6 +6894,13 @@ void Player::DuelComplete(DuelCompleteType type)
 
     opponent->duel.reset(nullptr);
     duel.reset(nullptr);
+
+    // Duelists regain group visibility of each other's stealth and invisibility
+    if (wasActive)
+    {
+        UpdateObjectVisibility();
+        opponent->UpdateObjectVisibility();
+    }
 }
 
 //---------------------------------------------------------//
@@ -11662,7 +11670,17 @@ void Player::SetGroup(Group* group, int8 subgroup)
         m_group.setSubGroup((uint8)subgroup);
     }
 
-    UpdateObjectVisibility(false);
+    UpdateGroupVisibility();
+}
+
+void Player::UpdateGroupVisibility()
+{
+    UpdateObjectVisibility();
+
+    // Group members see each other's pets and summons through stealth and invisibility
+    for (Unit* controlled : m_Controlled)
+        if (controlled->IsInWorld())
+            controlled->UpdateObjectVisibility();
 }
 
 void Player::SendInitialPacketsBeforeAddToMap()

@@ -47,6 +47,10 @@ void WorldSession::HandleDuelAcceptedOpcode(WorldPacket& recvPacket)
 
     player->SendDuelCountdown(3000);
     target->SendDuelCountdown(3000);
+
+    // Duelists lose group visibility of each other's stealth and invisibility
+    player->UpdateObjectVisibility();
+    target->UpdateObjectVisibility();
 }
 
 void WorldSession::HandleDuelCancelledOpcode(WorldPacket& recvPacket)
