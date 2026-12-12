@@ -8,6 +8,7 @@ on:
       - ready_for_review
     paths:
       - data/**
+      - apps/codestyle/codestyle-sql.py
       - "!README.md"
       - "!docs/**"
 
