@@ -2224,7 +2224,7 @@ void Unit::DealDamageShieldDamage(Unit* victim)
             continue;
         }
 
-        uint32 damage = uint32(std::max(0, (*dmgShieldItr)->GetAmount())); // xinef: done calculated at amount calculation
+        uint32 damage = uint32(std::max(0, (*dmgShieldItr)->GetAmount()));
 
         if (Unit* caster = (*dmgShieldItr)->GetCaster())
         {
