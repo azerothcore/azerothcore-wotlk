@@ -407,6 +407,13 @@ void SpellHistory::StartCooldown(SpellInfo const* spellInfo, uint32 itemId, Spel
 
 void SpellHistory::SendCooldownEvent(SpellInfo const* spellInfo, uint32 itemId /*= 0*/, Spell* spell /*= nullptr*/, bool startCooldown /*= true*/)
 {
+    // .cheat cooldown resets cooldowns at cast, but cooldowns started on event (e.g. aura removal) only start here
+    if (startCooldown && _owner->IsPlayer() && _owner->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN))
+    {
+        ResetCooldown(spellInfo->Id, true);
+        return;
+    }
+
     // Send activate cooldown timer (possible 0) at client side
     if (Player* player = GetPlayerOwner())
     {
