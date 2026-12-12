@@ -935,7 +935,24 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
     if (GraveyardStatus[i] == Attackers || Source->GetTeamId() != Attackers)
         return;
 
-    GraveyardStatus[i] = Source->GetTeamId();
+    std::vector<BG_SA_Graveyards> captured = { i };
+
+    // Since patch 3.1.0, taking the South Graveyard also takes the East and West ones
+    if (i == BG_SA_CENTRAL_CAPTURABLE_GY)
+        for (BG_SA_Graveyards side : { BG_SA_LEFT_CAPTURABLE_GY, BG_SA_RIGHT_CAPTURABLE_GY })
+            if (GraveyardStatus[side] != Attackers)
+                captured.push_back(side);
+
+    // Change every owner first, so the ghosts moved below never land on a graveyard that is about to be lost
+    for (BG_SA_Graveyards gy : captured)
+        GraveyardStatus[gy] = Source->GetTeamId();
+
+    for (BG_SA_Graveyards gy : captured)
+        ApplyGraveyardCapture(gy, Source);
+}
+
+void BattlegroundSA::ApplyGraveyardCapture(BG_SA_Graveyards i, Player* Source)
+{
     // Those who are waiting to resurrect at this node are taken to the closest own node's graveyard
     GuidVector& ghost_list = m_ReviveQueue[BgCreatures[static_cast<uint16>(BG_SA_MAXNPC) + i]];
     if (!ghost_list.empty())
@@ -963,7 +980,8 @@ void BattlegroundSA::CaptureGraveyard(BG_SA_Graveyards i, Player* Source)
     GraveyardStruct const* sg = sGraveyard->GetGraveyard(BG_SA_GYEntries[i]);
     if (!sg)
     {
-        LOG_ERROR("bg.battleground", "BattlegroundSA::CaptureGraveyard: non-existant GY entry: {}", BG_SA_GYEntries[i]);
+        LOG_ERROR("bg.battleground", "BattlegroundSA::ApplyGraveyardCapture: non-existant GY entry: {}",
+                  BG_SA_GYEntries[i]);
         return;
     }
 
