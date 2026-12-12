@@ -6433,7 +6433,10 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
 
                 time_t quest_time = time_t(fields[3].Get<uint32>());
 
-                if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && !GetQuestRewardStatus(quest_id))
+                // FailQuest returns early for failed quests, so a failed one tracked here would never be untracked
+                // and would block every other timed quest (SatisfyQuestTimed).
+                if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && !GetQuestRewardStatus(quest_id)
+                    && questStatusData.Status != QUEST_STATUS_FAILED)
                 {
                     AddTimedQuest(quest_id);
 
