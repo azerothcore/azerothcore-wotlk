@@ -139,6 +139,13 @@ mmapsConfig:
           "32,30": # Dark portal
             walkableSlopeAngle: 45 # https://github.com/chromiecraft/chromiecraft/issues/8404#issuecomment-3476012660
 
+      "603": # Ulduar
+        tilesOverrides:
+          "30,31": # XT-002 Deconstructor room
+            walkableHeight: 12 # https://github.com/chromiecraft/chromiecraft/issues/10298
+          "30,32": # XT-002 Deconstructor room
+            walkableHeight: 12 # https://github.com/chromiecraft/chromiecraft/issues/10298
+
   # debugOutput generates debug files in the `meshes` directory for use with RecastDemo.
   # This is useful for inspecting and debugging mmap generation visually.
   #
