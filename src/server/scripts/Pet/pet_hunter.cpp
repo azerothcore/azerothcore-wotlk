@@ -80,7 +80,7 @@ struct npc_pet_hunter_snake_trap : public ScriptedAI
                 me->CastSpell(me, SPELL_HUNTER_PET_SCALING, true);
     }
 
-    // The owner may be out of combat (e.g. trap triggered by a passive target), so the snakes pick their own victim.
+    // Snakes pick their own victim, which need not be one their owner is fighting.
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
         DoCastSelf(SPELL_HUNTER_RANDOM_AGGRO, true);
