@@ -89,6 +89,13 @@ What each check fails on:
 - **Compact queries**: statements on consecutive lines that differ only in the row they name: `DELETE ... WHERE
   x = N`, single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`. Only warns when a comment, a blank
   line or another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
+- **Value range**: a whole number written into an integer column by an `UPDATE` or an `INSERT` with a column list
+  that does not fit the type of the column, for example 4294967296 in `creature.phaseMask` (`INT UNSIGNED`) or -1 in
+  an unsigned column, or a number that breaks a `CHECK` constraint of the table, for example 5 in
+  `creature_template_model.Idx` (`Idx` <= 3). MySQL rejects such a statement, so the update can't be imported. The
+  types and constraints are read from `data/sql/base` and the `ALTER TABLE`s in `data/sql/updates`, and kept in the
+  temporary directory between runs. A table name used in more than one database is not checked, and neither is a
+  constraint that is more than limits on single columns.
 - **Sniffed data**: never fails. Warns when an `UPDATE` or `INSERT` writes a sniffed column (`SNIFFED_COLUMNS`), and
   when an `UPDATE` changes `AIName` or `ScriptName`. No warning for the `*_locale` tables, nor for an `UPDATE` limited
   to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`).

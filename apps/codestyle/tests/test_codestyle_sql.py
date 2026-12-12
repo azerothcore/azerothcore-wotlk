@@ -53,6 +53,7 @@ ALL_CHECKS = [
     "MySQL compatibility check",
     "Bitwise mask check",
     "Compact queries check",
+    "Value range check",
 ]
 
 # One fragment per finding the fixtures have to provoke
@@ -95,6 +96,8 @@ EXPECTED_ERRORS = [
     "Multiple DELETE statements for table `game_graveyard`",
     "Multiple INSERT statements for table `game_graveyard`",
     "Multiple UPDATE statements for table `quest_template_addon`",
+    "Value 4294967296 does not fit `phaseMask` of `creature` (INT UNSIGNED: 0 to 4294967295)",
+    "Value 5 breaks the CHECK constraint on `Idx` of `creature_template_model` (at most 3)",
     "is changed/added in the base directory",
     "is changed/added in the archive directory",
 ]
@@ -401,6 +404,33 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("Double semicolon (;;) found", result.stdout)
         self.assertNotIn("is changed/added in the base directory", result.stdout)
+
+    def test_value_has_to_fit_the_column_type(self) -> None:
+        result = self.check(
+            b"UPDATE `creature` SET `spawntimesecs` = -1 WHERE `guid` = 1 AND `id` = 2;\n"
+            b"UPDATE `creature` SET `spawntimesecs` = 4294967295 WHERE `guid` = 1 AND `id` = 2;\n"
+            b"DELETE FROM `game_event` WHERE `eventEntry` IN (255, 256);\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(256, 'a'),\n(255, 'b');\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Value -1 does not fit `spawntimesecs` of `creature` (INT UNSIGNED", result.stdout)
+        self.assertIn("Value 256 does not fit `eventEntry` of `game_event` (TINYINT UNSIGNED", result.stdout)
+        self.assertEqual(result.stdout.count("does not fit"), 2, result.stdout)
+
+    def test_value_has_to_keep_to_the_check_constraints(self) -> None:
+        result = self.check(
+            b"UPDATE `creature_sparring` SET `SparringPCT` = 100.5 WHERE `GUID` = 1;\n"
+            b"UPDATE `creature_sparring` SET `SparringPCT` = 100 WHERE `GUID` = 2;\n"
+            b"UPDATE `creature_template_spell` SET `Index` = 8 WHERE `CreatureID` = 1;\n"
+            b"UPDATE `creature_formations` SET `dist` = -1 WHERE `memberGUID` = 1;\n"
+            b"UPDATE `creature_formations` SET `dist` = 0.5 WHERE `memberGUID` = 2;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Value 100.5 breaks the CHECK constraint on `SparringPCT` of `creature_sparring` (0 to 100)",
+                      result.stdout)
+        self.assertIn("Value 8 breaks the CHECK constraint on `Index` of `creature_template_spell` (0 to 7)",
+                      result.stdout)
+        self.assertIn("Value -1 breaks the CHECK constraint on `dist` of `creature_formations` (at least 0)",
+                      result.stdout)
+        self.assertEqual(result.stdout.count("breaks the CHECK"), 3, result.stdout)
 
     def test_check_that_only_warned_shows_warnings(self) -> None:
         result = self.check(b"UPDATE `spell_proc` SET `SpellPhaseMask` = 2 WHERE `SpellId` = 1;\n")

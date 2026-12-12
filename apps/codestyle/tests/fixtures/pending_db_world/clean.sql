@@ -7,11 +7,11 @@ INSERT INTO `command` (`name`, `security`, `help`) VALUES
 ('fixture two', 0, 'Syntax: .fixture two');
 
 -- A block of DELETEs, one of them for a dependent table, and a variable set inside the block
-DELETE FROM `game_event` WHERE `eventEntry` = 9001;
-DELETE FROM `game_event_pool` WHERE `eventEntry` = 9001;
+DELETE FROM `game_event` WHERE `eventEntry` = 201;
+DELETE FROM `game_event_pool` WHERE `eventEntry` = 201;
 SET @DESCRIPTION := 'fixture';
 INSERT INTO `game_event` (`eventEntry`, `description`) VALUES
-(9001, @DESCRIPTION);
+(201, @DESCRIPTION);
 
 -- INSERT IGNORE still has its DELETE above
 DELETE FROM `game_tele` WHERE `id` = 9001;

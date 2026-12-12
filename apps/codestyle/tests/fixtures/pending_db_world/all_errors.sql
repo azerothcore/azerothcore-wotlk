@@ -137,6 +137,12 @@ UPDATE `creature` SET `unit_flags` = `unit_flags` | 256 WHERE `guid` = 9002 AND 
 -- [Bitwise mask check] warning only: a proc mask is usually written as a whole
 UPDATE `spell_proc` SET `SpellPhaseMask` = 2 WHERE `SpellId` = 9001;
 
+-- [Value range check] a number that does not fit the type of its column (INT UNSIGNED here)
+UPDATE `creature` SET `phaseMask` = 4294967296 WHERE `guid` = 9003 AND `id` = 9003;
+
+-- [Value range check] a number that breaks a CHECK constraint of the table (`Idx` <= 3 here)
+UPDATE `creature_template_model` SET `Idx` = 5 WHERE `CreatureID` = 9003;
+
 -- [Client text check] warning: a symbol that is not in the font of every client language
 UPDATE `acore_string` SET `content_default` = '¦ Fixture: {}' WHERE `entry` = 9001;
 

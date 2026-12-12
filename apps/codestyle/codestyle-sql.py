@@ -100,6 +100,7 @@ results = {
     "MySQL compatibility check": SKIPPED,
     "Bitwise mask check": SKIPPED,
     "Compact queries check": SKIPPED,
+    "Value range check": SKIPPED,
     "Sniffed data check": SKIPPED,
     "Client text check": SKIPPED
 }
@@ -430,6 +431,7 @@ def check_file(path: str) -> None:
             mysql_compatibility_check(file, file_path)
             bitwise_mask_check(file, file_path)
             compact_queries_check(file, file_path)
+            value_range_check(file, file_path)
             sniffable_data_check(file, file_path)
             client_text_check(file, file_path)
     except UnicodeDecodeError:
@@ -1519,6 +1521,249 @@ def compact_queries_check(file: io, file_path: str) -> None:
 
     if check_failed:
         fail_check("Compact queries check")
+
+INTEGER_BITS = {"tinyint": 8, "smallint": 16, "mediumint": 24, "int": 32, "integer": 32, "bigint": 64}
+COLUMN_DEFINITION = re.compile(r"`(\w+)`\s+(\w+)(?:\s*\([^)]*\))?([^,]*)", re.IGNORECASE)
+schema_cache = None
+
+CHECK_CLAUSE = re.compile(r"\bCHECK\s*(\(.*\))", re.IGNORECASE | re.DOTALL)
+CHECK_NUMBER = r"(-?\d+(?:\.\d+)?)"
+CHECK_TERM = re.compile(
+    r"`(\w+)`\s*(?:between\s+" + CHECK_NUMBER + r"\s+and\s+" + CHECK_NUMBER + r"|(>=|<=|=)\s*" + CHECK_NUMBER + ")",
+    re.IGNORECASE)
+
+# The limits a CHECK constraint puts on single columns: column -> [lowest, highest], None for
+# no limit. Understands `column` >= / <= / = number and BETWEEN, joined by AND. Anything else
+# (OR, two columns compared, a function) gives no limits at all rather than a guess.
+def check_limits(expression: str) -> dict:
+    expression = expression.replace("(", " ").replace(")", " ")
+    leftover = re.sub(r"\band\b", " ", CHECK_TERM.sub(" ", expression), flags = re.IGNORECASE)
+    if leftover.strip():
+        return {}
+    limits = {}
+    for column, low, high, operator, number in CHECK_TERM.findall(expression):
+        limit = limits.setdefault(column.lower(), [None, None])
+        if not operator:
+            low, high = float(low), float(high)
+        else:
+            low = float(number) if operator in (">=", "=") else None
+            high = float(number) if operator in ("<=", "=") else None
+        if low is not None:
+            limit[0] = low if limit[0] is None else max(limit[0], low)
+        if high is not None:
+            limit[1] = high if limit[1] is None else min(limit[1], high)
+    return limits
+
+# Store the limits of a CHECK constraint with the columns they are about
+def apply_check(columns: dict, clause: str) -> None:
+    match = CHECK_CLAUSE.search(clause)
+    if not match:
+        return
+    for column, limit in check_limits(match.group(1).rstrip().rstrip(",")).items():
+        if column in columns:
+            columns[column] = columns[column][:2] + limit
+
+# The columns of one CREATE TABLE body: column -> [type, unsigned], followed by the lowest
+# and highest value when a CHECK constraint of the table limits the column
+def integer_columns(body: str) -> dict:
+    columns = {}
+    constraints = []
+    for line in body.split("\n"):
+        match = re.match(r"\s*" + COLUMN_DEFINITION.pattern, line, re.IGNORECASE)
+        if match:
+            columns[match.group(1).lower()] = [match.group(2).lower(), "unsigned" in match.group(3).lower()]
+        elif re.match(r"\s*(?:CONSTRAINT\s+`\w+`\s+)?CHECK\b", line, re.IGNORECASE):
+            constraints.append(line)
+    for line in constraints:
+        apply_check(columns, line)
+    return columns
+
+DDL_HINT = re.compile(rb"\b(?:ALTER|CREATE|DROP|RENAME)\s+TABLE\b", re.IGNORECASE)
+# A base file is a dump: the table definition first, then all of its rows. Its head is enough.
+BASE_FILE_HEAD = 256 * 1024
+
+# The SQL files the schema is read from, per database: the base files, then the merged and the
+# pending updates in file name order
+def schema_files() -> dict:
+    sql_root = os.path.join(base_dir, "data", "sql")
+    files = {}
+    for database in ("db_auth", "db_characters", "db_world"):
+        files[database] = sorted(glob.glob(os.path.join(sql_root, "base", database, "*.sql")))
+        for folder in (os.path.join("updates", database), os.path.join("updates", "pending_" + database)):
+            files[database] += sorted(glob.glob(os.path.join(sql_root, folder, "*.sql")))
+    return files
+
+# Reading the schema takes a few seconds, so it is kept in the temporary directory. The key
+# changes when a file is added to or removed from one of the folders, or a pending file is edited.
+def schema_cache_path(files: dict) -> str:
+    import hashlib
+    import tempfile
+    key = hashlib.sha256()
+    for database, paths in files.items():
+        key.update(f"{database}:{len(paths)}:{paths[-1] if paths else ''}".encode("utf-8"))
+        for path in paths:
+            if os.sep + "pending_" in path:
+                status = os.stat(path)
+                key.update(f"{path}:{status.st_mtime_ns}:{status.st_size}".encode("utf-8"))
+    with open(os.path.abspath(__file__), "rb") as script:
+        key.update(script.read())
+    return os.path.join(tempfile.gettempdir(), f"acore-codestyle-schema-{key.hexdigest()[:16]}.json")
+
+# The column types of every table, read from the SQL of the repository: the base files, then
+# the updates, which add, change, rename and drop columns. Returns table -> {column: [type,
+# unsigned]}, names in lower case. A table name used in more than one database is left out,
+# the script can't tell which one a statement means.
+def load_schema() -> dict:
+    global schema_cache
+    if schema_cache is not None:
+        return schema_cache
+
+    import json
+    files = schema_files()
+    cache_path = schema_cache_path(files)
+    try:
+        with open(cache_path, "r", encoding = "utf-8") as cache:
+            schema_cache = json.load(cache)
+            return schema_cache
+    except (OSError, ValueError):
+        pass
+
+    databases = {}
+    for database, paths in files.items():
+        tables = databases.setdefault(database, {})
+        for path in paths:
+            is_base_file = os.sep + "base" + os.sep in path
+            try:
+                with open(path, "rb") as file:
+                    raw = file.read(BASE_FILE_HEAD) if is_base_file else file.read()
+            except OSError:
+                continue
+            # Most updates only hold data: skip them before paying for the decoding
+            if not DDL_HINT.search(raw):
+                continue
+            content = raw.decode("utf-8-sig", errors = "replace")
+            for match in re.finditer(r"DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?`(\w+)`", content, re.IGNORECASE):
+                tables.pop(match.group(1).lower(), None)
+            for match in re.finditer(
+                    r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`(\w+)`\s*\((.*?)\n\)", content,
+                    re.IGNORECASE | re.DOTALL):
+                tables[match.group(1).lower()] = integer_columns(match.group(2))
+            for match in re.finditer(r"RENAME\s+TABLE\s+`(\w+)`\s+TO\s+`(\w+)`", content, re.IGNORECASE):
+                if match.group(1).lower() in tables:
+                    tables[match.group(2).lower()] = tables.pop(match.group(1).lower())
+            for match in re.finditer(r"ALTER\s+TABLE\s+`(\w+)`(.*?);", content, re.IGNORECASE | re.DOTALL):
+                columns = tables.setdefault(match.group(1).lower(), {})
+                body = re.sub(r"--[^\n]*", "", match.group(2))
+                for clause in split_top_level(body):
+                    change = re.match(
+                        r"(ADD|MODIFY|CHANGE)\s+(?:COLUMN\s+)?(?:`(\w+)`\s+(?=`))?" + COLUMN_DEFINITION.pattern,
+                        clause, re.IGNORECASE | re.DOTALL)
+                    if change:
+                        if change.group(2):
+                            columns.pop(change.group(2).lower(), None)  # CHANGE `old` `new` ...
+                        columns[change.group(3).lower()] = [
+                            change.group(4).lower(), "unsigned" in change.group(5).lower()]
+                        continue
+                    if re.match(r"ADD\s+(?:CONSTRAINT\s+(?:`\w+`\s+)?)?CHECK\b", clause, re.IGNORECASE):
+                        apply_check(columns, clause)
+                        continue
+                    if re.match(r"DROP\s+(?:CHECK|CONSTRAINT)\b", clause, re.IGNORECASE):
+                        # The schema does not keep constraint names: forget every limit of the table
+                        for column in columns:
+                            columns[column] = columns[column][:2]
+                        continue
+                    change = re.match(r"DROP\s+(?:COLUMN\s+)?`(\w+)`", clause, re.IGNORECASE)
+                    if change:
+                        columns.pop(change.group(1).lower(), None)
+                        continue
+                    change = re.match(r"RENAME\s+COLUMN\s+`(\w+)`\s+TO\s+`(\w+)`", clause, re.IGNORECASE)
+                    if change and change.group(1).lower() in columns:
+                        columns[change.group(2).lower()] = columns.pop(change.group(1).lower())
+
+    schema_cache = {}
+    seen = {}
+    for database, tables in databases.items():
+        for table, columns in tables.items():
+            seen[table] = seen.get(table, 0) + 1
+            schema_cache[table] = columns
+    for table, count in seen.items():
+        if count > 1:
+            del schema_cache[table]
+
+    try:
+        with open(cache_path, "w", encoding = "utf-8") as cache:
+            json.dump(schema_cache, cache)
+    except OSError:
+        pass  # no cache then, the schema is read again next time
+    return schema_cache
+
+# A whole number written into an integer column has to fit its type, and a number written into
+# a column with a CHECK constraint has to keep to it: MySQL rejects the statement otherwise, and
+# the update can't be imported. The types and constraints come from the SQL of the repository.
+def value_range_check(file: io, file_path: str) -> None:
+    check_failed = False
+    lines, sql_lines = read_sql_lines(file)
+
+    def judge(table: str, column: str, value: str, line_number: int) -> bool:
+        if not re.fullmatch(r"-?\d+(?:\.\d+)?|0x[0-9a-fA-F]+", value):
+            return False
+        column_type = load_schema().get(table.lower(), {}).get(column.lower())
+        if not column_type:
+            return False
+
+        if len(column_type) == 4:
+            mark_applicable("Value range check")
+            low, high = column_type[2], column_type[3]
+            number = float(int(value, 16)) if value.lower().startswith("0x") else float(value)
+            if (low is not None and number < low) or (high is not None and number > high):
+                if low is not None and high is not None:
+                    allowed = f"{low:g} to {high:g}"
+                else:
+                    allowed = f"at least {low:g}" if high is None else f"at most {high:g}"
+                print_error_with_spacing(
+                    f"Value {value} breaks the CHECK constraint on `{column}` of `{table}` ({allowed}). "
+                    f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer",
+                    "value_range")
+                return True
+
+        if column_type[0] not in INTEGER_BITS or "." in value:
+            return False
+        mark_applicable("Value range check")
+        bits = INTEGER_BITS[column_type[0]]
+        lowest, highest = (0, 2 ** bits - 1) if column_type[1] else (-2 ** (bits - 1), 2 ** (bits - 1) - 1)
+        number = int(value, 16) if value.lower().startswith("0x") else int(value, 10)
+        if lowest <= number <= highest:
+            return False
+        shown_type = column_type[0].upper() + (" UNSIGNED" if column_type[1] else "")
+        print_error_with_spacing(
+            f"Value {value} does not fit `{column}` of `{table}` ({shown_type}: {lowest} to {highest}). "
+            f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer",
+            "value_range")
+        return True
+
+    for first_line, last_line, head, statement in split_statements(sql_lines):
+        match = UPDATE_STATEMENT.match(statement)
+        if match:
+            for column, value in set_assignments(match.group(2)):
+                if judge(match.group(1), column, value, first_line):
+                    check_failed = True
+            continue
+
+        match = INSERT_STATEMENT.match(statement)
+        if match and match.group(2):
+            columns = [column.strip().strip('`') for column in match.group(2).split(',')]
+            for row in split_top_level(match.group(3)):
+                if not (row.startswith('(') and row.endswith(')')):
+                    continue
+                values = split_top_level(row[1:-1])
+                if len(values) != len(columns):
+                    continue  # not a plain row of values
+                for column, value in zip(columns, values):
+                    if judge(match.group(1), column, value, first_line):
+                        check_failed = True
+
+    if check_failed:
+        fail_check("Value range check")
 
 # Warn when a statement writes a column whose retail value comes from a sniff, or changes which
 # script drives an entry. Warnings never fail the run: a reviewer decides with the evidence.
