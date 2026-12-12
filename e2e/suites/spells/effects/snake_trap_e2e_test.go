@@ -38,7 +38,7 @@ func snakeTrapBots(t *testing.T, prefix string) (hunter, observer *e2eharness.Sc
 	bots := e2eharness.NewScenario(t, e2eharness.ScenarioOpts{
 		Prefix: prefix,
 		Bots: []e2eharness.BotSpec{
-			{Role: "hunter", Race: e2eharness.RaceDwarf, Class: e2eharness.ClassHunter, Level: 80, LearnAllClass: true},
+			{Role: "hunter", Race: e2eharness.RaceDwarf, Class: e2eharness.ClassHunter, Level: 80},
 			{Role: "observer", Race: e2eharness.RaceDwarf, Level: 80},
 		},
 	})
@@ -68,8 +68,7 @@ func hunterSnakes(observer, hunter *e2eharness.ScenarioBot) map[uint64]struct{} 
 		if o.Entry != creatureViper && o.Entry != creatureVenomousSnake {
 			continue
 		}
-		summoner := uint64(o.Value(client.UnitFieldSummonedBy)) | uint64(o.Value(client.UnitFieldSummonedBy+1))<<32
-		if summoner == owner {
+		if o.GUIDField(client.UnitFieldSummonedBy) == owner {
 			snakes[o.GUID] = struct{}{}
 		}
 	}
@@ -85,7 +84,7 @@ func hunterSnakes(observer, hunter *e2eharness.ScenarioBot) map[uint64]struct{} 
 //
 // Oracle: snakes summoned next to a training dummy while the hunter is out of combat start a
 // melee attack (SMSG_ATTACKSTART) on the dummy.
-func TestSnakeTrap_RandomAggroAttacksNearbyEnemy(t *testing.T) {
+func TestAC_25268_SnakesAttackNearbyEnemy(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
 		Tags:     []string{"med", "spells", "issue", "multi_bot"},
 		Runtime:  "med",
@@ -144,8 +143,8 @@ func TestSnakeTrap_RandomAggroAttacksNearbyEnemy(t *testing.T) {
 
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/16365
 //
-// Guardians that have nothing to attack follow their owner, so idle snakes trailed the
-// hunter. They now walk back to where they were summoned and wander within 5 yards of it.
+// Idle snakes walk back to where they were summoned and wander within 5 yards of it instead
+// of following their owner, as other guardians do.
 //
 // Oracle: snakes summoned with nothing to attack stay within snakeTrapStayRadius of the
 // summon point while the hunter stands snakeTrapWalkAway yards from it, watched by an
@@ -181,12 +180,15 @@ func TestAC_16365_IdleSnakesStayAtTrap(t *testing.T) {
 		e2eharness.Preconditionf(t, "hunter only moved %.1f yards from the summon point", d)
 	}
 
-	// Snakes last 15s; following the hunter takes them out of range well within that.
+	// Snakes last 15s, so they are all still up when the window ends.
+	seen := 0
 	for deadline := time.Now().Add(8 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
+		seen = 0
 		for _, o := range observer.NearbyUnits(100) {
 			if _, ok := snakes[o.GUID]; !ok || !o.IsAlive() {
 				continue
 			}
+			seen++
 			sx, sy, _ := o.InterpolatedPosition()
 			if d := float32(math.Hypot(float64(sx-x), float64(sy-y))); d > snakeTrapStayRadius {
 				e2eharness.Assertf(t, "snake 0x%X is %.1f yards from its summon point (max %.0f), hunter %.1f yards away",
@@ -194,5 +196,8 @@ func TestAC_16365_IdleSnakesStayAtTrap(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("PASS %d snakes stayed within %.0f yards of their summon point for 8s", len(snakes), snakeTrapStayRadius)
+	if seen == 0 {
+		e2eharness.Assertf(t, "none of the hunter's %d snakes was in sight at the end of the 8s window", len(snakes))
+	}
+	t.Logf("PASS %d of %d snakes still within %.0f yards of their summon point after 8s", seen, len(snakes), snakeTrapStayRadius)
 }
