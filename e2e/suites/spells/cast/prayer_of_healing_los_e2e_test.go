@@ -117,11 +117,12 @@ func pohSpellGoHits(data []byte) (caster uint64, spellID uint32, hits []uint64, 
 // ignores line of sight, so that member gets it too. A member out of sight of both stays unhealed.
 //
 // Oracle: the hit list of the priest's Prayer of Healing SMSG_SPELL_GO, and the glyph HoT aura.
-func TestSpells_PrayerOfHealingLoSFromTarget(t *testing.T) {
+func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
-		Tags:     []string{"short", "spells"},
+		Tags:     []string{"short", "spells", "cast", "issue"},
 		Runtime:  "short",
 		Category: "spells/cast",
+		Issue:    21976,
 	})
 
 	bots := e2eharness.NewScenario(t, e2eharness.ScenarioOpts{
