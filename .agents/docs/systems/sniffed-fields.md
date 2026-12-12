@@ -5,8 +5,9 @@ in a packet, so a parsed sniff shows it. They are the fields WowPacketParser (WP
 columns in the AC world DB. How to judge and stamp a change: "Sniffed template columns" in `templates.md`,
 `../retail-evidence.md`, `VerifiedBuild` in `../sql-guidelines.md`.
 
-The linter warns on writes to the columns of the first four sections, primary keys and all-key tables left out
-(`SNIFFED_COLUMNS` in `apps/codestyle/codestyle-sql.py`): change that list and this doc together.
+The linter warns on writes to the columns of the first four sections (`SNIFFED_COLUMNS` in
+`apps/codestyle/codestyle-sql.py`): change that list and this doc together. Left out there are the columns that only
+say which row it is (`entry`, `guid`, `ID`, `item` of `npc_vendor`, ...) and the tables made of nothing else.
 
 ## Query responses: never change at runtime
 

@@ -42,10 +42,10 @@ the colour of its level. The message stays in the normal text colour, with the f
 the following lines in grey. `--no-color` or the
 `NO_COLOR` environment variable turns the colours off, `FORCE_COLOR` turns them on anywhere.
 
-Most checks read the statements without their comments and with every string literal emptied, also one that runs
-over several lines, so a keyword or a `;` inside a text value is not read as SQL. The blank lines, whitespace,
-newline and SQL codestyle checks read the raw lines. The backtick check has its own, simpler handling: it drops
-comments and the quoted text of each line by itself.
+Most checks read the statements without their comments (`--`, `#` and `/* */`) and with every string literal emptied,
+also one that runs over several lines, so a keyword or a `;` inside a text value is not read as SQL. The blank lines,
+whitespace, newline and SQL codestyle checks read the raw lines. The backtick check has its own, simpler handling: it
+drops comments and the quoted text of each line by itself.
 
 ## Checks
 
@@ -64,7 +64,8 @@ What each check fails on:
   - A plain `DELETE FROM` or an `INSERT INTO` / `INSERT IGNORE INTO` not written on one line, with single spaces and
     the table in backticks. Other forms of `DELETE`, such as a multi-table one, are left alone.
   - An `INSERT` without its column list.
-  - A `DELETE` on `creature_template`, `gameobject_template`, `item_template` or `quest_template`.
+  - A `DELETE` on `creature_template`, `gameobject_template`, `item_template` or `quest_template`, in any form
+    (`DELETE QUICK FROM`, `` DELETE `a` FROM `t` `a` ``, `DELETE FROM ... USING`).
   - A `DELETE` or `UPDATE` on `creature` or `gameobject` that joins, uses `OR`, or doesn't filter on both `id` and
     `guid`.
 - **Missing semicolon**: a statement without its `;`, a missing comma between two value rows.
@@ -82,13 +83,15 @@ What each check fails on:
   INDEX IF EXISTS`, `CREATE OR REPLACE TABLE` / `DATABASE`, and `RETURNING` on `DELETE`, `INSERT` or `REPLACE`. The
   list is `MARIADB_ONLY_SYNTAX`, it is not complete.
 - **Bitwise mask**: an `UPDATE` assigning a number other than 0 to a flag column (`BITWISE_COLUMNS`: `unit_flags`,
-  `npcflag`, `flags_extra`, ... of the template tables) instead of `` `x` = `x` | N `` or `` `x` = `x` & ~N ``. Only
-  warns for masks usually written whole (`BITWISE_WARNING_COLUMNS`: `spell_proc`, `phaseMask`, `spawnMask`, ...). Any
-  write other than 0 to a flag of a `creature` spawn (`SPAWN_FLAG_COLUMNS`) only warns too: at 0 the spawn uses the
-  template's value, so the full value is the correct way to write one and `| N` would lose the template's bits.
-- **Compact queries**: statements on consecutive lines that differ only in the row they name: `DELETE ... WHERE
-  x = N`, single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`. Only warns when a comment, a blank
-  line or another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
+  `npcflag`, `flags_extra`, ... of the template tables) instead of `` `x` = `x` | N `` or `` `x` = `x` & ~N ``. Numbers
+  can be decimal or hex: `0x80` is read like `128`, `0x00` like `0`. Only warns for masks usually written whole
+  (`BITWISE_WARNING_COLUMNS`: `spell_proc`, `phaseMask`, `spawnMask`, ...). Any write other than 0 to a flag of a
+  `creature` spawn (`SPAWN_FLAG_COLUMNS`) only warns too: at 0 the spawn uses the template's value, so the full value is
+  the correct way to write one and `| N` would lose the template's bits.
+- **Compact queries**: statements on consecutive lines that differ only in the row they name: `DELETE ... WHERE x = N`,
+  single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET` (never when the `SET` holds a text: the
+  script does not read string contents, so it can't tell two texts apart). Only warns when a comment, a blank line or
+  another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
 - **Value range**: a whole number written into an integer column by an `UPDATE` or an `INSERT` with a column list
   that does not fit the type of the column, for example 4294967296 in `creature.phaseMask` (`INT UNSIGNED`) or -1 in
   an unsigned column, or a number that breaks a `CHECK` constraint of the table, for example 5 in

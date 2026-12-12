@@ -411,6 +411,36 @@ def in_base_or_archive(file_path: str) -> bool:
 def display_path(path: str) -> str:
     return path.replace(os.sep, '/')
 
+# A path relative to the working directory, or the path itself when there is no such thing:
+# on Windows the working directory can be on another drive than the file
+def from_working_directory(path: str) -> str:
+    try:
+        return os.path.relpath(path)
+    except ValueError:
+        return path
+
+# The tables out of `tables` a DELETE in one of the less common forms removes rows from:
+# DELETE QUICK FROM `t`, DELETE `a` FROM `t` `a` JOIN ..., DELETE FROM `a` USING `t` `a` ...
+def delete_targets(statement: str, tables: list) -> list:
+    match = re.match(
+        r"DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(.*?)\bFROM\b(.*)", statement, re.IGNORECASE | re.DOTALL)
+    if not match:
+        return []
+    before, after = match.group(1), match.group(2)
+    using = re.match(r"(.*?)\bUSING\b(.*)", after, re.IGNORECASE | re.DOTALL)
+    if using:
+        before, after = using.group(1), using.group(2)
+    if not before.strip():
+        named = re.match(r"\s*`?(\w+)`?", after)
+        return [named.group(1)] if named and named.group(1) in tables else []
+    targets = set(re.findall(r"\w+", re.sub(r"\.\s*\*", "", before)))
+    found = []
+    for table in tables:
+        aliases = re.findall(r"(?<![\w`])`?" + table + r"`?(?:\s+(?:AS\s+)?`?(\w+)`?)?", after, re.IGNORECASE)
+        if table in targets and aliases or any(alias in targets for alias in aliases):
+            found.append(table)
+    return found
+
 # Run every check on one file. A file that can't be read is reported and the run goes on.
 def check_file(path: str) -> None:
     file_path = display_path(path)
@@ -481,11 +511,7 @@ def parsing_file(files: list, explicit_paths: bool, dry_run: bool) -> None:
         # data/sql/base and data/sql/archive count: a "base" directory elsewhere is no SQL base.
         for file_path in changed_files:
             if file_path.startswith(("data/sql/base/", "data/sql/archive/")):
-                absolute = os.path.join(base_dir, file_path)
-                try:
-                    shown = os.path.relpath(absolute)
-                except ValueError:  # the working directory is on another drive (Windows)
-                    shown = absolute
+                shown = from_working_directory(os.path.join(base_dir, file_path))
                 directory_check(None, display_path(shown))
 
     # Warnings never fail the run, they are listed after the errors
@@ -670,7 +696,9 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
             delete_table = None
             if match:
                 delete_table = match.group(1)
-                if delete_table in NOT_DELETE_TABLES:
+                # DELETE FROM `alias` USING `table` `alias`: the name after FROM is not the table
+                if delete_table in NOT_DELETE_TABLES or delete_targets(statement, NOT_DELETE_TABLES):
+                    delete_table = (delete_targets(statement, NOT_DELETE_TABLES) or [delete_table])[0]
                     print_error_with_spacing(
                         f"Entries from {delete_table} should not be deleted! {file_path} at line "
                         f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
@@ -688,6 +716,12 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 delete_table = loose.group(1) if loose else None
             # Anything else is another form of DELETE (multi-table, with modifiers): valid SQL
             # that names its targets before FROM, so it opens no table for an INSERT
+            else:
+                for protected_table in delete_targets(statement, NOT_DELETE_TABLES):
+                    print_error_with_spacing(
+                        f"Entries from {protected_table} should not be deleted! {file_path} at line "
+                        f"{first_line}\nIf this error is intended, please notify a maintainer", "insert_delete")
+                    check_failed = True
             if delete_table:
                 block_tables.add(delete_table)
                 deleted_tables.add(delete_table)
@@ -769,7 +803,8 @@ def sanitize_sql_line(text: str, in_block_comment: bool, string_quote: str) -> t
             in_block_comment = True
             index += 2
             continue
-        if text.startswith('--', index):
+        # MySQL takes both -- and # as a comment up to the end of the line
+        if text.startswith('--', index) or text[index] == '#':
             break
         if text[index] in "'\"":
             string_quote = text[index]
@@ -990,7 +1025,7 @@ def semicolon_check(file: io, file_path: str) -> None:
         """ Get the next non-blank, non-comment line starting from `start` """
         for idx in range(start, total_lines):
             next_line = lines[idx].strip()
-            if next_line and not next_line.startswith('--') and not next_line.startswith('/*'):
+            if next_line and not next_line.startswith(('--', '#', '/*')):
                 return next_line
         return None
 
@@ -1007,7 +1042,7 @@ def semicolon_check(file: io, file_path: str) -> None:
             stripped_line, in_block_comment, string_quote)
 
         # Skip single-line comments
-        if stripped_line.startswith('--'):
+        if stripped_line.startswith(('--', '#')):
             continue
 
         # Skip empty lines (unless inside values block)
@@ -1125,13 +1160,13 @@ def backtick_check(file: io, file_path: str) -> None:
 
     for line_number, line in enumerate(file, start=1):
         # Ignore comments
-        if line.strip().startswith('--'):
+        if line.strip().startswith(('--', '#')):
             continue
 
         # Sanitize single- and doublequotes to prevent false positives
         sanitized_line = quote_pattern.sub('', line)
         # Strip inline comments (safe to do after removing quoted strings)
-        sanitized_line = re.sub(r'--.*$', '', sanitized_line)
+        sanitized_line = re.sub(r'(?:--|#).*$', '', sanitized_line)
         matches = pattern.findall(sanitized_line)
 
         for clause, content in matches:
@@ -1143,7 +1178,7 @@ def backtick_check(file: io, file_path: str) -> None:
                 if word.upper() in {"SELECT", "FROM", "JOIN", "WHERE", "GROUP", "BY", "ORDER",
                                     "DELETE", "UPDATE", "INSERT", "INTO", "SET", "VALUES", "AND",
                                     "IN", "OR", "REPLACE", "NOT", "BETWEEN",
-                                    "DISTINCT", "HAVING", "LIMIT", "OFFSET", "AS", "ON", "INNER",
+                                    "DISTINCT", "HAVING", "LIMIT", "OFFSET", "AS", "ON", "INNER", "USING",
                                     "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL",
                                     "EXISTS", "LIKE", "IS", "NULL", "UNION", "ALL", "ASC", "DESC",
                                     "CASE", "WHEN", "THEN", "ELSE", "END", "CREATE", "TABLE",
@@ -1419,14 +1454,13 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
             mark_applicable("Bitwise mask check")
             if is_spawn_flag:
                 # 0 hands the field back to the template, everything else gets the reminder
-                if value != "0":
+                if not is_zero(value):
                     spawn_flag_writes.setdefault((table, column), []).append(first_line)
                 continue
             # A plain number other than 0 replaces every bit of the field
             if not re.fullmatch(r"(?:\d+|0x[0-9a-fA-F]+)", value):
                 continue
-            # MySQL reads 0768 as 768, so the base is told apart by hand and not by int(value, 0)
-            if int(value, 16 if value.lower().startswith("0x") else 10) == 0:
+            if is_zero(value):
                 continue
             if is_flag:
                 print_error_with_spacing(
@@ -1458,6 +1492,13 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
 # INSERT with several rows. Statements written back to back, on consecutive lines, are an error.
 # The same pattern kept apart by a comment, a blank line or another statement only warns:
 # blocks per creature or quest, each with its own note, are easier to review.
+# True for 0 however it is written: 0, 00, 0x0, 0x00. MySQL reads 0768 as 768, so the base is
+# told apart by hand and not by int(value, 0).
+def is_zero(value: str) -> bool:
+    if not re.fullmatch(r"(?:\d+|0x[0-9a-fA-F]+)", value):
+        return False
+    return int(value, 16 if value.lower().startswith("0x") else 10) == 0
+
 def compact_queries_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
@@ -1482,7 +1523,9 @@ def compact_queries_check(file: io, file_path: str) -> None:
             match = UPDATE_STATEMENT.match(statement)
             if match and match.group(3):
                 filter_match = SIMPLE_FILTER.match(match.group(3).strip())
-                if filter_match:
+                # The content of strings is gone by now: two SET clauses holding a text can't be
+                # told apart, so they are never called the same
+                if filter_match and "'" not in match.group(2):
                     key = ("UPDATE", match.group(1), match.group(2).strip() + " WHERE " + filter_match.group(1))
 
         if key:
@@ -1826,7 +1869,7 @@ def client_text_check(file: io, file_path: str) -> None:
     found = []       # the characters, in order of appearance
     line_numbers = []
     for line_number, line in enumerate(file, start = 1):
-        if line.strip().startswith("--"):
+        if line.strip().startswith(("--", "#")):
             continue
         if "'" in line or '"' in line:
             mark_applicable("Client text check")

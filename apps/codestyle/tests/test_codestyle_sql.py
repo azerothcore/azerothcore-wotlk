@@ -300,11 +300,49 @@ class CleanFileTest(unittest.TestCase):
         self.assertNotIn("❗", result.stdout)
         self.assertIn("Everything looks good", result.stdout)
 
-    def test_default_run_ignores_the_fixtures(self) -> None:
-        # The fixtures mirror data/sql/base and data/sql/archive, but they are not the repository's own
-        result = run_script("--dry-run")
-        self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertNotIn("tests/fixtures", result.stdout.replace(os.sep, "/"))
+    def test_default_run_only_reports_the_real_base_and_archive(self) -> None:
+        # A repository of its own with a copy of the script: a changed file in data/sql/base has to be
+        # reported, the fixtures that mirror that layout below apps/codestyle/tests must not be
+        changed = ["data/sql/base/db_world/real.sql", "data/sql/archive/db_world/9.x/real.sql",
+                   "apps/codestyle/tests/fixtures/data/sql/base/db_world/fixture.sql", "base/other.sql"]
+        with tempfile.TemporaryDirectory() as repository:
+            def git(*arguments: str) -> None:
+                subprocess.run(
+                    ["git", "-c", "user.name=test", "-c", "user.email=test@localhost", "-c", "commit.gpgsign=false",
+                     *arguments], cwd = repository, check = True, stdout = subprocess.DEVNULL,
+                    stderr = subprocess.DEVNULL)
+
+            def write(path: str, content: str) -> None:
+                target = os.path.join(repository, *path.split("/"))
+                os.makedirs(os.path.dirname(target), exist_ok = True)
+                with open(target, "w", encoding = "utf-8", newline = "\n") as file:
+                    file.write(content)
+
+            with open(SCRIPT, "r", encoding = "utf-8") as file:
+                write("apps/codestyle/codestyle-sql.py", file.read())
+            for path in changed:
+                write(path, "-- as it is on master\n")
+            write("data/sql/base/db_world/untouched.sql", "-- as it is on master\n")
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-q", "-m", "master")
+            git("update-ref", "refs/remotes/origin/master", "HEAD")
+            for path in changed:
+                write(path, "-- changed on the branch\n")
+
+            environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
+            result = subprocess.run(
+                [sys.executable, os.path.join(repository, "apps", "codestyle", "codestyle-sql.py"), "--dry-run"],
+                cwd = repository, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+                text = True, encoding = "utf-8")
+
+        output = result.stdout.replace(os.sep, "/")
+        self.assertIn("data/sql/base/db_world/real.sql is changed/added in the base directory", output)
+        self.assertIn("data/sql/archive/db_world/9.x/real.sql is changed/added in the archive directory", output)
+        self.assertNotIn("tests/fixtures", output)
+        self.assertNotIn("other.sql", output)
+        self.assertNotIn("untouched.sql", output)
+        self.assertIn("Directory check: Failed", output)
 
     def test_missing_path_is_an_error(self) -> None:
         result = run_script(os.path.join(FIXTURES, "does_not_exist.sql"))
@@ -404,6 +442,74 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("Double semicolon (;;) found", result.stdout)
         self.assertNotIn("is changed/added in the base directory", result.stdout)
+
+    def test_update_with_a_text_is_not_called_mergeable(self) -> None:
+        # The texts differ, so there is nothing to merge. Numbers that are the same still are.
+        result = self.check(
+            b"UPDATE `creature_text` SET `Text` = 'uno' WHERE `CreatureID` = 1;\n"
+            b"UPDATE `creature_text` SET `Text` = 'dos' WHERE `CreatureID` = 2;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("consolidated", result.stdout)
+        result = self.check(
+            b"UPDATE `creature_text` SET `Sound` = 5 WHERE `CreatureID` = 1;\n"
+            b"UPDATE `creature_text` SET `Sound` = 5 WHERE `CreatureID` = 2;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("consolidated", result.stdout)
+
+    def test_hash_starts_a_comment(self) -> None:
+        # The apostrophe of the comment must not open a string that hides the rest of the file
+        result = self.check(
+            b"# don't run twice\n"
+            b"USE `acore_world`;\n"
+            b"INSERT INTO `game_tele` (`id`, `name`) VALUES\n(1, 'x'); # delete from nothing\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("USE statement found", result.stdout)
+        self.assertIn("No DELETE keyword found before the INSERT", result.stdout)
+        self.assertNotIn("Missing backticks", result.stdout)
+
+    def test_every_form_of_delete_keeps_the_template_tables(self) -> None:
+        result = self.check(
+            b"DELETE `ct` FROM `creature_template` `ct` WHERE `ct`.`entry` = 1;\n"
+            b"DELETE QUICK FROM `gameobject_template` WHERE `entry` = 2;\n"
+            b"DELETE FROM `qt` USING `quest_template` AS `qt` WHERE `qt`.`ID` = 3;\n"
+            b"DELETE LOW_PRIORITY `item_template`.* FROM `item_template` WHERE `entry` = 4;\n"
+            b"DELETE `gt` FROM `game_tele` `gt` JOIN `creature_template` `ct` ON `gt`.`id` = `ct`.`entry` "
+            b"WHERE `gt`.`id` = 5;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        for table in ("creature_template", "gameobject_template", "quest_template", "item_template"):
+            self.assertEqual(result.stdout.count(f"Entries from {table} should not be deleted"), 1, result.stdout)
+        self.assertNotIn("at line 5", result.stdout)
+        self.assertNotIn("Missing backticks", result.stdout)
+
+    def test_zero_is_zero_in_hex_too(self) -> None:
+        result = self.check(
+            b"UPDATE `creature` SET `npcflag` = 0x0 WHERE `guid` = 1 AND `id` = 2;\n"
+            b"UPDATE `creature_template` SET `unit_flags` = 0x00 WHERE `entry` = 1;\n"
+            b"UPDATE `creature_template` SET `npcflag` = `npcflag` | 0x80 WHERE `entry` = 3;\n"
+            b"UPDATE `creature_template` SET `npcflag` = `npcflag` & ~0x80 WHERE `entry` = 4;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("overrides the template", result.stdout)
+        self.assertNotIn("Absolute value", result.stdout)
+        result = self.check(b"UPDATE `creature_template` SET `npcflag` = 0x80 WHERE `entry` = 2;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Absolute value 0x80 assigned to flag column `npcflag`", result.stdout)
+
+    def test_path_on_another_drive_is_printed_as_it_is(self) -> None:
+        # os.path.relpath raises ValueError on Windows when the two paths are on different drives
+        import importlib.util
+        from unittest import mock
+        spec = importlib.util.spec_from_file_location("codestyle_sql", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        write_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ beside the script
+        try:
+            spec.loader.exec_module(module)
+        finally:
+            sys.dont_write_bytecode = write_bytecode
+        with mock.patch("os.path.relpath", side_effect = ValueError("path is on mount 'D:', start on mount 'C:'")):
+            self.assertEqual(module.from_working_directory("D:/repo/data/sql/base/a.sql"),
+                             "D:/repo/data/sql/base/a.sql")
+            self.assertIn("a.sql", module.relative_path_parts(os.path.join("data", "sql", "base", "a.sql")))
+            self.assertEqual(module.protected_directory(os.path.join("x", "data", "sql", "base", "a.sql")), "base")
 
     def test_value_has_to_fit_the_column_type(self) -> None:
         result = self.check(
