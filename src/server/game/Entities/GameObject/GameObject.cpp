@@ -1061,7 +1061,13 @@ void GameObject::Update(uint32 diff)
                             m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown : uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
                             if (goInfo->trap.type == 1)
+                            {
                                 SetLootState(GO_JUST_DEACTIVATED);
+                                // Single-use traps play their despawn animation when fired, e.g. eggs hatching open.
+                                // Owned and spell traps get it from Delete()
+                                if (!GetOwnerGUID() && !GetSpellId())
+                                    SendObjectDeSpawnAnim(GetGUID());
+                            }
                             else if (!goInfo->trap.type)
                                 SetLootState(GO_READY);
 
@@ -1129,11 +1135,8 @@ void GameObject::Update(uint32 diff)
 
                 SetLootState(GO_READY);
 
-                // Single-use traps (trap.type 1) play their despawn animation too, e.g. eggs hatching open
-                bool const isSingleUseTrap = GetGoType() == GAMEOBJECT_TYPE_TRAP && GetGOInfo()->trap.type == 1;
-
                 //burning flags in some battlegrounds, if you find better condition, just add it
-                if (GetGOInfo()->IsDespawnAtAction() || GetGoAnimProgress() > 0 || isSingleUseTrap)
+                if (GetGOInfo()->IsDespawnAtAction() || GetGoAnimProgress() > 0)
                 {
                     SendObjectDeSpawnAnim(GetGUID());
                     //reset flags
@@ -1882,7 +1885,12 @@ void GameObject::Use(Unit* user)
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown :  uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
                 if (goInfo->trap.type == 1)         // Deactivate after trigger
+                {
                     SetLootState(GO_JUST_DEACTIVATED);
+                    // Owned and spell traps get the despawn animation from Delete()
+                    if (!GetOwnerGUID() && !GetSpellId())
+                        SendObjectDeSpawnAnim(GetGUID());
+                }
 
                 return;
             }
