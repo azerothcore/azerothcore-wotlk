@@ -214,8 +214,12 @@ bool DynamicMapTree::GetObjectHitPos(const uint32 phasemask, G3D::Vector3 const&
 {
     bool result = false;
     float maxDist = (endPos - startPos).magnitude();
-    // valid map coords should *never ever* produce float overflow, but this would produce NaNs too
-    ASSERT(maxDist < std::numeric_limits<float>::max());
+    if (maxDist == std::numeric_limits<float>::max() || !std::isfinite(maxDist))
+    {
+        resultHit = endPos;
+        return false;
+    }
+
     // prevent NaN values which can cause BIH intersection to enter infinite loop
     if (maxDist < 1e-10f)
     {
@@ -259,6 +263,8 @@ bool DynamicMapTree::isInLineOfSight(float x1, float y1, float z1, float x2, flo
     G3D::Vector3 v1(x1, y1, z1), v2(x2, y2, z2);
 
     float maxDist = (v2 - v1).magnitude();
+    if (!std::isfinite(maxDist))
+        return false;
 
     if (!G3D::fuzzyGt(maxDist, 0))
     {
@@ -275,6 +281,9 @@ bool DynamicMapTree::isInLineOfSight(float x1, float y1, float z1, float x2, flo
 float DynamicMapTree::getHeight(float x, float y, float z, float maxSearchDist, uint32 phasemask) const
 {
     G3D::Vector3 v(x, y, z);
+    if (!v.isFinite())
+        return -G3D::finf();
+
     G3D::Ray r(v, G3D::Vector3(0, 0, -1));
     DynamicTreeIntersectionCallback callback(phasemask, VMAP::ModelIgnoreFlags::Nothing);
     impl->intersectZAllignedRay(r, callback, maxSearchDist);
