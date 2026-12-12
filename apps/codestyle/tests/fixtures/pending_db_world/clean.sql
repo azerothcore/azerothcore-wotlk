@@ -35,6 +35,13 @@ DELETE FROM `page_text_locale` WHERE `ID` = 9001 AND `locale` = 'deDE';
 INSERT INTO `page_text_locale` (`ID`, `locale`, `Text`, `VerifiedBuild`) VALUES
 (9001, 'deDE', 'fixture', 0);
 
+-- IF EXISTS and IF NOT EXISTS on a whole table are MySQL syntax
+CREATE TABLE IF NOT EXISTS `codestyle_fixture_other` (
+  `id` INT UNSIGNED NOT NULL,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+ALTER TABLE `codestyle_fixture_other` ADD COLUMN `amount` INT NOT NULL DEFAULT 0;
+
 DROP TABLE IF EXISTS `codestyle_fixture`;
 CREATE TABLE `codestyle_fixture` (
   `id` INT UNSIGNED NOT NULL,

@@ -90,6 +90,14 @@ CREATE TABLE `reserved_name` (
   PRIMARY KEY (`name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- [MySQL compatibility check] syntax only MariaDB accepts
+ALTER TABLE `codestyle_fixture` ADD COLUMN IF NOT EXISTS `extra` INT NOT NULL DEFAULT 0;
+ALTER TABLE `codestyle_fixture` DROP COLUMN IF EXISTS `extra`;
+CREATE OR REPLACE TABLE `codestyle_fixture_copy` (
+  `id` INT NOT NULL
+) ENGINE=InnoDB;
+DELETE FROM `game_graveyard` WHERE `ID` IN (9009) RETURNING `ID`;
+
 -- [USE statement check] the database name is configurable
 USE `acore_world`;
 
@@ -128,6 +136,9 @@ UPDATE `creature` SET `unit_flags` = `unit_flags` | 256 WHERE `guid` = 9002 AND 
 
 -- [Bitwise mask check] warning only: a proc mask is usually written as a whole
 UPDATE `spell_proc` SET `SpellPhaseMask` = 2 WHERE `SpellId` = 9001;
+
+-- [Client text check] warning: a symbol that is not in the font of every client language
+UPDATE `acore_string` SET `content_default` = '¦ Fixture: {}' WHERE `entry` = 9001;
 
 -- [Sniffed data check] warning: the UPDATE changes which script drives the entry
 UPDATE `creature_template` SET `AIName` = 'SmartAI', `ScriptName` = '' WHERE `entry` = 9003;

@@ -76,6 +76,11 @@ What each check fails on:
 - **Column type**, in `CREATE TABLE` / `ALTER TABLE`: an integer display width (`INT(11)`), `BOOL`, `MEDIUMINT`.
   Warns on `UNSIGNED` with `FLOAT`, `DOUBLE` or `DECIMAL`.
 - **USE statement**: `USE <database>`, since the database name is configurable.
+- **MySQL compatibility**: syntax MariaDB accepts and MySQL rejects. AzerothCore only supports MySQL (8.0 and later),
+  so a file tried on MariaDB can break the import. Caught: `IF EXISTS` / `IF NOT EXISTS` inside `ALTER TABLE` (`ADD
+  COLUMN IF NOT EXISTS`, `DROP COLUMN IF EXISTS`, ...), `ALTER TABLE IF EXISTS`, `CREATE INDEX IF NOT EXISTS`, `DROP
+  INDEX IF EXISTS`, `CREATE OR REPLACE TABLE` / `DATABASE`, and `RETURNING` on `DELETE`, `INSERT` or `REPLACE`. The
+  list is `MARIADB_ONLY_SYNTAX`, it is not complete.
 - **Bitwise mask**: an `UPDATE` assigning a number other than 0 to a flag column (`BITWISE_COLUMNS`: `unit_flags`,
   `npcflag`, `flags_extra`, ... of the template tables) instead of `` `x` = `x` | N `` or `` `x` = `x` & ~N ``. Only
   warns for masks usually written whole (`BITWISE_WARNING_COLUMNS`: `spell_proc`, `phaseMask`, `spawnMask`, ...). Any
@@ -87,6 +92,10 @@ What each check fails on:
 - **Sniffed data**: never fails. Warns when an `UPDATE` or `INSERT` writes a sniffed column (`SNIFFED_COLUMNS`), and
   when an `UPDATE` changes `AIName` or `ScriptName`. No warning for the `*_locale` tables, nor for an `UPDATE` limited
   to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`).
+
+- **Client text**: never fails. Warns about the broken bar `¦` and box-drawing or block characters (`│`, `├`, `─`,
+  ...) in a statement. They are not in the font of every client language, which is why #25917 replaced them with
+  ASCII in the `.pinfo` output.
 
 The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `BITWISE_WARNING_COLUMNS`,
 `SNIFFED_COLUMNS`) are at the top of the script. `SNIFFED_COLUMNS` mirrors `.agents/docs/systems/sniffed-fields.md`:

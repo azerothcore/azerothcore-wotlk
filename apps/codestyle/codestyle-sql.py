@@ -97,9 +97,11 @@ results = {
     "Table engine check": SKIPPED,
     "Column type check": SKIPPED,
     "USE statement check": SKIPPED,
+    "MySQL compatibility check": SKIPPED,
     "Bitwise mask check": SKIPPED,
     "Compact queries check": SKIPPED,
-    "Sniffed data check": SKIPPED
+    "Sniffed data check": SKIPPED,
+    "Client text check": SKIPPED
 }
 # Tables whose rows must never be removed
 NOT_DELETE_TABLES = ["creature_template", "gameobject_template", "item_template", "quest_template"]
@@ -425,9 +427,11 @@ def check_file(path: str) -> None:
             non_innodb_engine_check(file, file_path)
             column_type_check(file, file_path)
             use_statement_check(file, file_path)
+            mysql_compatibility_check(file, file_path)
             bitwise_mask_check(file, file_path)
             compact_queries_check(file, file_path)
             sniffable_data_check(file, file_path)
+            client_text_check(file, file_path)
     except UnicodeDecodeError:
         print_fatal(f"Could not decode file {file_path} (it must be UTF-8)")
         fail_check("SQL codestyle check")
@@ -1317,6 +1321,41 @@ def use_statement_check(file: io, file_path: str) -> None:
     if check_failed:
         fail_check("USE statement check")
 
+# Syntax MariaDB accepts and MySQL rejects with a syntax error. AzerothCore only supports MySQL
+# (8.0 and later), so a file written and tried on MariaDB must not carry any of it.
+# Each entry: (what the statement starts with, what to look for in it, how to name it).
+MARIADB_ONLY_SYNTAX = [
+    (r"ALTER\b", r"\bALTER\s+(?:ONLINE\s+)?(?:IGNORE\s+)?TABLE\s+IF\s+EXISTS\b", "ALTER TABLE IF EXISTS"),
+    (r"ALTER\b", r"\b(?:ADD|DROP|CHANGE|MODIFY|RENAME)\b[^,]*?\bIF\s+(?:NOT\s+)?EXISTS\b",
+     "IF EXISTS / IF NOT EXISTS inside ALTER TABLE"),
+    (r"CREATE\b", r"\bCREATE\s+(?:UNIQUE\s+|FULLTEXT\s+|SPATIAL\s+)?INDEX\s+IF\s+NOT\s+EXISTS\b",
+     "CREATE INDEX IF NOT EXISTS"),
+    (r"DROP\b", r"\bDROP\s+INDEX\s+IF\s+EXISTS\b", "DROP INDEX IF EXISTS"),
+    (r"CREATE\b", r"\bCREATE\s+OR\s+REPLACE\s+(?:TEMPORARY\s+)?(?:TABLE|DATABASE|SCHEMA)\b",
+     "CREATE OR REPLACE TABLE / DATABASE"),
+    (r"(?:DELETE|INSERT|REPLACE)\b", r"\bRETURNING\b", "RETURNING"),
+]
+
+def mysql_compatibility_check(file: io, file_path: str) -> None:
+    check_failed = False
+    lines, sql_lines = read_sql_lines(file)
+
+    for first_line, last_line, head, statement in split_statements(sql_lines):
+        # Names are dropped so a column called `returning` is not read as the keyword
+        text = BACKTICKED_NAME.sub("``", statement)
+        if re.match(r"(?:ALTER|CREATE|DROP)\b", text, re.IGNORECASE):
+            mark_applicable("MySQL compatibility check")
+        for start, pattern, name in MARIADB_ONLY_SYNTAX:
+            if re.match(start, text, re.IGNORECASE) and re.search(pattern, text, re.IGNORECASE):
+                mark_applicable("MySQL compatibility check")
+                print_error_with_spacing(
+                    f"{name} is MariaDB syntax, MySQL rejects it. AzerothCore only supports MySQL: write it in "
+                    f"a form MySQL 8.0 accepts. {file_path} at line {first_line}", "mysql_compatibility")
+                check_failed = True
+
+    if check_failed:
+        fail_check("MySQL compatibility check")
+
 UPDATE_STATEMENT = re.compile(r"UPDATE\s+`?(\w+)`?\s+SET\s+(.*?)(?:\s+WHERE\b(.*))?$", re.IGNORECASE | re.DOTALL)
 # The column list is optional here so a statement written without one is still recognised
 INSERT_STATEMENT = re.compile(
@@ -1530,6 +1569,32 @@ def sniffable_data_check(file: io, file_path: str) -> None:
                    f"UPDATE changes {', '.join(columns)} in `{table}`. Check that the entry doesn't already have "
                    f"one defined, otherwise you may be overwriting or duplicating an existing AI/script. {file_path} "
                    f"at {format_lines(line_numbers)}")
+
+# Symbols that are not in the font of every client language, so a player sees a missing-glyph
+# box in their place: the broken bar and the box-drawing and block characters. They were taken
+# out of the .pinfo output for that reason (#25917).
+CLIENT_UNSAFE_CHARACTERS = re.compile("[\u00a6\u2500-\u259f]")
+
+# Warn about text that may not show in every client language
+def client_text_check(file: io, file_path: str) -> None:
+    file.seek(0)  # Reset file pointer to the beginning
+    found = []       # the characters, in order of appearance
+    line_numbers = []
+    for line_number, line in enumerate(file, start = 1):
+        if line.strip().startswith("--"):
+            continue
+        if "'" in line or '"' in line:
+            mark_applicable("Client text check")
+        characters = CLIENT_UNSAFE_CHARACTERS.findall(line)
+        if characters:
+            line_numbers.append(line_number)
+            found.extend(character for character in characters if character not in found)
+    if found:
+        mark_applicable("Client text check")
+        warn_check(
+            "Client text check",
+            f"Character(s) {' '.join(found)} may not show in every client language. Use plain ASCII instead, "
+            f"such as | and -. {file_path} at {format_lines(line_numbers)}")
 
 def console_can_print(text: str) -> bool:
     try:

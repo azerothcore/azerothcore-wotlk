@@ -25,6 +25,7 @@ The fixtures provoke every finding of the script. The tests run it over them and
 each finding is reported in a single run, that a dry run exits 0, and that a clean file passes.
 """
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -49,6 +50,7 @@ ALL_CHECKS = [
     "Table engine check",
     "Column type check",
     "USE statement check",
+    "MySQL compatibility check",
     "Bitwise mask check",
     "Compact queries check",
 ]
@@ -86,6 +88,9 @@ EXPECTED_ERRORS = [
     "BOOL type is not allowed",
     "MEDIUMINT type is not allowed",
     "USE statement found",
+    "IF EXISTS / IF NOT EXISTS inside ALTER TABLE is MariaDB syntax",
+    "CREATE OR REPLACE TABLE / DATABASE is MariaDB syntax",
+    "RETURNING is MariaDB syntax",
     "Absolute value 33554432 assigned to flag column `unit_flags`",
     "Multiple DELETE statements for table `game_graveyard`",
     "Multiple INSERT statements for table `game_graveyard`",
@@ -101,6 +106,7 @@ EXPECTED_WARNINGS = [
     "using an IN clause, as long as",
     "Absolute value assigned to mask column `SpellPhaseMask` of `spell_proc`",
     "`unit_flags` of `creature` overrides the template",
+    "Character(s) ¦ may not show in every client language",
     "Column(s) unit_flags of `creature_template` are being changed, these values are sniffed",
     "UPDATE changes AIName, ScriptName in `creature_template`",
     "Column(s) Text, NextPageID, VerifiedBuild of `page_text` are being inserted",
@@ -228,8 +234,11 @@ class AllErrorsTest(unittest.TestCase):
         forced = run_with({"FORCE_COLOR": "1"})
         errors_file = "apps/codestyle/tests/fixtures/pending_db_world/all_errors.sql"
         # Only the label carries the colour of its level, the location is cyan, a hint is grey
-        self.assertIn(f"\x1b[91m[ERROR]  \x1b[0m Missing comma in \x1b[36m{errors_file} at line 71\x1b[39m\n", forced)
-        self.assertIn(f"\x1b[36m{errors_file} at lines 101 and 102\x1b[39m", forced)
+        # Line numbers are matched loosely, they move whenever a block is added to the fixture
+        location = re.escape(errors_file)
+        self.assertRegex(
+            forced, rf"\x1b\[91m\[ERROR\]  \x1b\[0m Missing comma in \x1b\[36m{location} at line \d+\x1b\[39m\n")
+        self.assertRegex(forced, rf"\x1b\[36m{location} at lines \d+ and \d+\x1b\[39m")
         self.assertIn("\x1b[90mIf this error is intended, please notify a maintainer\x1b[0m", forced)
         self.assertIn("\x1b[33m[WARNING]\x1b[0m UNSIGNED is deprecated", forced)
         self.assertIn("\x1b[32m[PASS]   \x1b[0m Newline check: Passed\n", forced)
