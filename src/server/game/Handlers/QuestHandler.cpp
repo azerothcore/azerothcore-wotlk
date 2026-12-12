@@ -544,15 +544,15 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
                 if (!player || player == _player || !player->IsInMap(_player))         // skip self
                     continue;
 
-                if (!player->SatisfyQuestStatus(quest, false))
+                if (player->GetQuestStatus(packet.QuestId) == QUEST_STATUS_REWARDED)
                 {
-                    _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_HAVE_QUEST);
+                    _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_FINISH_QUEST);
                     continue;
                 }
 
-                if (player->GetQuestStatus(packet.QuestId) == QUEST_STATUS_COMPLETE)
+                if (!player->SatisfyQuestStatus(quest, false))
                 {
-                    _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_FINISH_QUEST);
+                    _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_HAVE_QUEST);
                     continue;
                 }
 
