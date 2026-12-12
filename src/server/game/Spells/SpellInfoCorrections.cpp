@@ -4357,6 +4357,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx |= SPELL_ATTR1_NO_REFLECTION;
     });
 
+    // Rocket Blast (Antipersonnel Cannon), damage triggered by 49872's missile
+    // AoE ground impact - cannot be reflected (Spell Reflection only works on single-target spells)
+    ApplySpellFix({ 51673 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx |= SPELL_ATTR1_NO_REFLECTION;
+    });
+
     // Turn the Tables
     ApplySpellFix({ 51627, 51628, 51629 }, [](SpellInfo* spellInfo)
     {
