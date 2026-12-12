@@ -407,12 +407,25 @@ void SpellHistory::StartCooldown(SpellInfo const* spellInfo, uint32 itemId, Spel
 
 void SpellHistory::SendCooldownEvent(SpellInfo const* spellInfo, uint32 itemId /*= 0*/, Spell* spell /*= nullptr*/, bool startCooldown /*= true*/)
 {
-    // .cheat cooldown resets cooldowns at cast, but cooldowns started on event (e.g. aura removal) only start here
-    if (startCooldown && _owner->IsPlayer() && _owner->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN))
+    // .cheat cooldown resets cooldowns at cast, but cooldowns started on event (e.g. aura removal) only start here.
+    // The event still goes out to release the client's hold, then the clear cancels the timer it starts.
+    bool const cheatCooldown = startCooldown && _owner->IsPlayer() && _owner->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN);
+    auto startOrClearCooldown = [&](SpellInfo const* cooldownSpellInfo)
     {
-        ResetCooldown(spellInfo->Id, true);
-        return;
-    }
+        if (!cheatCooldown)
+        {
+            if (startCooldown)
+                StartCooldown(cooldownSpellInfo, itemId, spell);
+
+            return;
+        }
+
+        ResetCooldown(cooldownSpellInfo->Id);
+
+        // Potions keep no entry while held, so the clear is sent regardless
+        if (Player* playerOwner = GetPlayerOwner())
+            playerOwner->SendClearCooldown(cooldownSpellInfo->Id, _owner);
+    };
 
     // Send activate cooldown timer (possible 0) at client side
     if (Player* player = GetPlayerOwner())
@@ -426,8 +439,7 @@ void SpellHistory::SendCooldownEvent(SpellInfo const* spellInfo, uint32 itemId /
             data << _owner->GetGUID();
             player->SendDirectMessage(&data);
 
-            if (startCooldown)
-                StartCooldown(sSpellMgr->AssertSpellInfo(categorySpellId), itemId, spell);
+            startOrClearCooldown(sSpellMgr->AssertSpellInfo(categorySpellId));
         }
 
         WorldPacket data(SMSG_COOLDOWN_EVENT, 4 + 8);
@@ -437,8 +449,7 @@ void SpellHistory::SendCooldownEvent(SpellInfo const* spellInfo, uint32 itemId /
     }
 
     // start cooldowns at server side, if any
-    if (startCooldown)
-        StartCooldown(spellInfo, itemId, spell);
+    startOrClearCooldown(spellInfo);
 }
 
 void SpellHistory::AddCooldown(uint32 spellId, uint32 itemId, Clock::time_point cooldownEnd, uint32 categoryId, Clock::time_point categoryEnd, bool onHold /*= false*/)
