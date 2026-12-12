@@ -426,7 +426,8 @@ struct npc_pet_dk_army_of_the_dead : public CombatAI
         // Leap fails inside its 5 yard minimum range, so keep retrying while the ghoul is in melee.
         scheduler.Schedule(0s, [this](TaskContext context)
         {
-            if (DoCastVictim(SPELL_GHOUL_LEAP) == SPELL_CAST_OK)
+            // A ghoul on Stay only fights what reaches it, so it must not leap off its position.
+            if (_command != COMMAND_STAY && DoCastVictim(SPELL_GHOUL_LEAP) == SPELL_CAST_OK)
                 context.Repeat(20s);
             else
                 context.Repeat(1s);
