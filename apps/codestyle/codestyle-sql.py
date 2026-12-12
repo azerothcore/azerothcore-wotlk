@@ -94,6 +94,7 @@ results = {
     "Missing semicolon check": PASSED,
     "Backtick check": PASSED,
     "Directory check": PASSED,
+    "File name check": PASSED,
     "Table engine check": SKIPPED,
     "Column type check": SKIPPED,
     "USE statement check": SKIPPED,
@@ -446,6 +447,25 @@ def delete_targets(statement: str, tables: list) -> list:
             found.append(table)
     return found
 
+# The name a merged update has in data/sql/updates/db_*: 2026_12_12_00.sql
+MERGED_UPDATE_NAME = re.compile(r"\d{4}_\d{2}_\d{2}_\d{2,}\.sql", re.IGNORECASE)
+
+# A pending update is named rev_<timestamp>.sql by create_sql.sh. The date name is given by the
+# bot that moves the file to data/sql/updates/db_* once the pull request is merged: a file that
+# already carries one can collide with the name the bot hands out that day.
+def file_name_check(path: str) -> None:
+    folder = os.path.basename(os.path.dirname(os.path.abspath(path)))
+    name = os.path.basename(path)
+    if not folder.startswith("pending_db_") or not MERGED_UPDATE_NAME.fullmatch(name):
+        return
+    file_path = display_path(path)
+    known_paths.add(file_path)
+    print_fatal(
+        f"{file_path} is named like a merged update. That name is only given by the bot, when the pull request "
+        f"is merged.\nCreate the file with {display_path(os.path.join(os.path.dirname(path), 'create_sql.sh'))}, "
+        f"which names it rev_<timestamp>.sql, and move your SQL into it.")
+    fail_check("File name check")
+
 # Run every check on one file. A file that can't be read is reported and the run goes on.
 def check_file(path: str) -> None:
     file_path = display_path(path)
@@ -492,6 +512,7 @@ def parsing_file(files: list, explicit_paths: bool, dry_run: bool) -> None:
     for file_path in files:
         if in_base_or_archive(file_path):
             continue
+        file_name_check(file_path)
         check_file(file_path)
         checked_files += 1
 

@@ -74,6 +74,9 @@ What each check fails on:
 - **Missing semicolon**: a statement without its `;`, a missing comma between two value rows.
 - **Backtick**: a table or column name without backticks.
 - **Directory**: a file added or changed in `data/sql/base` or `data/sql/archive`.
+- **File name** (fatal): a file in a `pending_db_*` folder named like a merged update, `2026_12_12_00.sql`. Only the
+  bot gives that name, when it moves the file to `data/sql/updates/db_*` after the merge. A pending file is created
+  with the `create_sql.sh` of its folder, which names it `rev_<timestamp>.sql`.
 - **Table engine**, in `CREATE TABLE` / `ALTER TABLE`: an engine other than InnoDB, a `ROW_FORMAT` other than
   `DEFAULT`, a charset other than `utf8mb4`, a collation other than `utf8mb4_unicode_ci`. The `name` column of
   `characters`, `profanity_name` and `reserved_name` must use `utf8mb4_bin`.

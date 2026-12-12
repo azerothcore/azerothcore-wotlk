@@ -3,7 +3,8 @@
 ## Adding SQL updates
 
 1. `cd data/sql/updates/pending_db_world/` (or `pending_db_auth` / `pending_db_characters`).
-2. `./create_sql.sh` generates an empty `rev_<timestamp>.sql` to write into.
+2. `./create_sql.sh` generates an empty `rev_<timestamp>.sql` to write into. Never name a pending file by date
+   (`2026_12_12_00.sql`): the bot gives that name on merge, and the linter refuses it.
 3. Conventions (linted): every `INSERT` has the `DELETE` for its table in the block of `DELETE`s directly above
    (idempotency), written ``DELETE FROM `t` `` / ``INSERT INTO `t` (columns)`` on one line, never `REPLACE INTO`;
    spawn `DELETE` and `UPDATE` (`creature`, `gameobject`) target that table alone (no join, comma list or schema

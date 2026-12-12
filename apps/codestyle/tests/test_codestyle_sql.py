@@ -49,6 +49,7 @@ ALL_CHECKS = [
     "Missing semicolon check",
     "Backtick check",
     "Directory check",
+    "File name check",
     "Table engine check",
     "Column type check",
     "USE statement check",
@@ -260,7 +261,8 @@ class AllErrorsTest(unittest.TestCase):
         # The undecodable file and a missing path are no codestyle findings: they are fatal, counted
         # apart, and still fail the run
         self.assertIn("⛔ Could not decode file", self.dry.stdout)
-        self.assertIn("1 fatal, ", self.dry.stdout)
+        self.assertIn("2026_01_01_00.sql is named like a merged update", self.dry.stdout)
+        self.assertIn("2 fatal, ", self.dry.stdout)
         missing = run_script("--no-emoji", os.path.join(FIXTURES, "does_not_exist.sql"))
         self.assertEqual(missing.returncode, 1, missing.stdout)
         self.assertIn("[FATAL]   Path not found", missing.stdout)
@@ -575,6 +577,20 @@ class RegressionTest(unittest.TestCase):
         self.assertIn("Value 300 breaks the CHECK constraint on `small_value`", result.stdout)
         self.assertIn("Value 11 breaks the CHECK constraint on `small_value` of `codestyle_schema_fixture` (at most "
                       "10)", result.stdout)
+
+    def test_pending_file_must_not_carry_the_name_of_a_merged_update(self) -> None:
+        statement = b"UPDATE `game_tele` SET `name` = 'x' WHERE `id` = 1;\n"
+        result = self.check(statement, name = "2026_12_12_00.sql", folder = "pending_db_world")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("2026_12_12_00.sql is named like a merged update", result.stdout)
+        self.assertIn("pending_db_world/create_sql.sh, which names it rev_<timestamp>.sql", result.stdout)
+        self.assertIn("File name check: Failed", result.stdout)
+        self.assertIn("1 fatal, 0 error(s)", result.stdout)
+        # The name create_sql.sh gives, and the date name where the bot puts it
+        for name, folder in (("rev_1796727212354337700.sql", "pending_db_world"), ("2026_12_12_00.sql", "db_world")):
+            result = self.check(statement, name = name, folder = folder)
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertIn("File name check: Passed", result.stdout)
 
     def test_value_has_to_fit_the_column_type(self) -> None:
         result = self.check(
