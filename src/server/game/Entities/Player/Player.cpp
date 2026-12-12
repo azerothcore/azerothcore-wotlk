@@ -13515,6 +13515,8 @@ void Player::SetBattlegroundOrBattlefieldRaid(Group* group, int8 subgroup)
     m_group.unlink();
     m_group.link(group, this);
     m_group.setSubGroup((uint8)subgroup);
+
+    UpdateGroupVisibility();
 }
 
 void Player::RemoveFromBattlegroundOrBattlefieldRaid()
@@ -13527,6 +13529,8 @@ void Player::RemoveFromBattlegroundOrBattlefieldRaid()
         m_group.setSubGroup(GetOriginalSubGroup());
     }
     SetOriginalGroup(nullptr);
+
+    UpdateGroupVisibility();
 }
 
 void Player::SetOriginalGroup(Group* group, int8 subgroup)
