@@ -65,8 +65,13 @@ func TestAC_24479_TitansGripOffHandWithEmptyMainHand(t *testing.T) {
 			e2eharness.HarnessFailf(t, "CMSG_DESTROYITEM slot %d: %v", slot, err)
 		}
 		bot.FlushWorld(t)
-		if entry := equippedEntry(t, bot, slot); entry != 0 {
-			e2eharness.Preconditionf(t, "equipment slot %d still holds item %d after CMSG_DESTROYITEM", slot, entry)
+		// .save only queues the character transaction, so poll until the delete is committed.
+		destroyDeadline := time.Now().Add(5 * time.Second)
+		for entry := equippedEntry(t, bot, slot); entry != 0; entry = equippedEntry(t, bot, slot) {
+			if time.Now().After(destroyDeadline) {
+				e2eharness.Preconditionf(t, "equipment slot %d still holds item %d after CMSG_DESTROYITEM", slot, entry)
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 	}
 
