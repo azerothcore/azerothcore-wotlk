@@ -602,16 +602,12 @@ void AchievementMgr::SaveToDB(CharacterDatabaseTransaction trans)
             stmt->SetData(1, iter->first);
             trans->Append(stmt);
 
-            // pussywizard: insert only for (counter != 0) is very important! this is how criteria of completed achievements gets deleted from db (by setting counter to 0); if conflicted during merge - contact me
-            if (iter->second.counter)
-            {
-                stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACHIEVEMENT_PROGRESS);
-                stmt->SetData(0, GetPlayer()->GetGUID().GetCounter());
-                stmt->SetData(1, iter->first);
-                stmt->SetData(2, iter->second.counter);
-                stmt->SetData(3, uint32(iter->second.date));
-                trans->Append(stmt);
-            }
+            stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACHIEVEMENT_PROGRESS);
+            stmt->SetData(0, GetPlayer()->GetGUID().GetCounter());
+            stmt->SetData(1, iter->first);
+            stmt->SetData(2, iter->second.counter);
+            stmt->SetData(3, uint32(iter->second.date));
+            trans->Append(stmt);
 
             iter->second.changed = false;
 
@@ -2309,29 +2305,6 @@ void AchievementMgr::CompletedAchievement(AchievementEntry const* achievement)
     ca.changed = true;
 
     sScriptMgr->OnPlayerAchievementComplete(GetPlayer(), achievement);
-
-    // pussywizard: set all progress counters to 0, so progress will be deleted from db during save
-    {
-        bool allRefsCompleted = true;
-        uint32 achiCheckId = achievement->refAchievement ? achievement->refAchievement : achievement->ID;
-
-        if (AchievementEntryList const* achRefList = sAchievementMgr->GetAchievementByReferencedId(achiCheckId))
-            for (AchievementEntryList::const_iterator itr = achRefList->begin(); itr != achRefList->end(); ++itr)
-                if (!IsCompletedAchievement(*itr))
-                {
-                    allRefsCompleted = false;
-                    break;
-                }
-
-        if (allRefsCompleted)
-            if (AchievementCriteriaEntryList const* cList = sAchievementMgr->GetAchievementCriteriaByAchievement(achiCheckId))
-                for (AchievementCriteriaEntryList::const_iterator itr = cList->begin(); itr != cList->end(); ++itr)
-                    if (CriteriaProgress* progress = GetCriteriaProgress(*itr))
-                    {
-                        progress->changed = true;
-                        progress->counter = 0;
-                    }
-    }
 
     _player->AdditionalSavingAddMask(ADDITIONAL_SAVING_ACHIEVEMENTS);
 
