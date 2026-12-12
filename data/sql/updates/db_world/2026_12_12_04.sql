@@ -1,3 +1,4 @@
+-- DB update 2026_12_12_03 -> 2026_12_12_04
 -- Chicken: replace npc_chicken_cluck with SmartAI
 UPDATE `creature_template` SET `AIName` = 'SmartAI', `ScriptName` = '' WHERE `entry` = 620;
 
