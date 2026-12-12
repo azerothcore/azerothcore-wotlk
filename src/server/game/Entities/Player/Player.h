@@ -2988,8 +2988,6 @@ protected:
 
     bool CanAlwaysSee(WorldObject const* obj) const override;
 
-    bool IsAlwaysDetectableFor(WorldObject const* seer) const override;
-
     uint8 m_grantableLevels;
 
     bool m_needZoneUpdate;
