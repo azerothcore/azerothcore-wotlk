@@ -19,6 +19,7 @@
 #define ACORE_CONFUSEDGENERATOR_H
 
 #include "MovementGenerator.h"
+#include "ObjectGuid.h"
 #include "Timer.h"
 
 #define MAX_CONF_WAYPOINTS 24 //! Allows a twelve second confusion if i_nextMove always is the absolute minimum timer.
@@ -27,7 +28,7 @@ template<class T>
 class ConfusedMovementGenerator : public MovementGeneratorMedium< T, ConfusedMovementGenerator<T> >
 {
 public:
-    explicit ConfusedMovementGenerator() : i_nextMoveTime(1), _onTransport(false) {}
+    explicit ConfusedMovementGenerator() : i_nextMoveTime(1) {}
 
     void DoInitialize(T*);
     void DoFinalize(T*);
@@ -40,6 +41,6 @@ private:
     TimeTracker i_nextMoveTime;
     float i_waypoints[MAX_CONF_WAYPOINTS + 1][3];
     uint32 i_nextMove;
-    bool _onTransport; // waypoints are stored as transport offsets
+    ObjectGuid _transportGUID; // when set, the waypoints are offsets on this transport
 };
 #endif

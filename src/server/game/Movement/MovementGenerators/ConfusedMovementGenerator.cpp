@@ -85,10 +85,10 @@ void ConfusedMovementGenerator<T>::DoInitialize(T* unit)
 
     // A transport keeps moving while the unit is confused: store the waypoints relative to it, so they move along
     // with the deck instead of staying behind in the world.
-    _onTransport = false;
+    _transportGUID.Clear();
     if (Transport* transport = unit->GetTransport())
     {
-        _onTransport = true;
+        _transportGUID = transport->GetGUID();
         for (uint8 idx = 0; idx < MAX_CONF_WAYPOINTS + 1; ++idx)
             transport->CalculatePassengerOffset(i_waypoints[idx][0], i_waypoints[idx][1], i_waypoints[idx][2]);
     }
@@ -148,8 +148,9 @@ bool ConfusedMovementGenerator<T>::DoUpdate(T* unit, uint32 diff)
         i_nextMoveTime.Update(diff);
         if (i_nextMoveTime.Passed())
         {
-            // The unit got on or off a transport since the waypoints were built: build them again
-            if (_onTransport != (unit->GetTransport() != nullptr))
+            // The unit got on, off or onto another transport since the waypoints were built: build them again
+            Transport const* transport = unit->GetTransport();
+            if (_transportGUID != (transport ? transport->GetGUID() : ObjectGuid::Empty))
             {
                 DoInitialize(unit);
                 return true;
@@ -163,7 +164,7 @@ bool ConfusedMovementGenerator<T>::DoUpdate(T* unit, uint32 diff)
             float y = i_waypoints[i_nextMove][1];
             float z = i_waypoints[i_nextMove][2];
             Movement::MoveSplineInit init(unit);
-            if (_onTransport)
+            if (_transportGUID)
             {
                 // Transports are not part of the navmesh: a path built there ends at the height of whatever lies
                 // below (e.g. the sea under a ship), dropping the unit through the deck. The waypoints were checked
