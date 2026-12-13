@@ -21,30 +21,74 @@
 #include "Player.h"
 #include <cctype>
 #include <cstring>
+#include <string_view>
+
+namespace
+{
+constexpr std::size_t MAX_CHANNEL_NAME_BYTES = 127;
+
+void SendChannelNotify(WorldSession* session, uint8 notifyType, std::string_view channelName)
+{
+    std::size_t len = channelName.size();
+    if (len > MAX_CHANNEL_NAME_BYTES)
+    {
+        len = MAX_CHANNEL_NAME_BYTES;
+        if ((static_cast<unsigned char>(channelName[len]) & 0xC0) == 0x80)
+        {
+            while (len > 0 && (static_cast<unsigned char>(channelName[len - 1]) & 0xC0) == 0x80)
+                --len;
+
+            if (len > 0)
+                --len;
+        }
+    }
+
+    std::string name(channelName.substr(0, len));
+    WorldPacket data(SMSG_CHANNEL_NOTIFY, 1 + name.size() + 1);
+    data << uint8(notifyType);
+    data << name;
+    session->SendPacket(&data);
+}
+}
 
 void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
 {
     uint32 channelId;
-    uint8 unknown1, unknown2;
+    uint8 silent, hasVoice;
     std::string channelName, password;
 
-    recvPacket >> channelId >> unknown1 >> unknown2 >> channelName >> password;
+    recvPacket >> channelId >> silent >> hasVoice >> channelName >> password;
 
-    LOG_DEBUG("chat.system", "CMSG_JOIN_CHANNEL {} Channel: {}, unk1: {}, unk2: {}, channel: {}, password: {}", GetPlayerInfo(), channelId, unknown1, unknown2, channelName, password);
+    LOG_DEBUG("chat.system", "CMSG_JOIN_CHANNEL {} Channel: {}, silent: {}, hasVoice: {}, channel: {}, password: {}", GetPlayerInfo(), channelId, silent, hasVoice, channelName, password);
     if (channelId)
     {
         ChatChannelsEntry const* channel = sChatChannelsStore.LookupEntry(channelId);
         if (!channel)
+        {
+            SendChannelNotify(this, CHAT_INVALID_NAME_NOTICE, channelName);
             return;
+        }
 
         AreaTableEntry const* zone = sAreaTableStore.LookupEntry(GetPlayer()->GetZoneId());
         if (!zone || !GetPlayer()->CanJoinConstantChannelInZone(channel, zone))
+        {
+            bool const lfgRestricted = (channel->flags & CHANNEL_DBC_FLAG_LFG) &&
+                sWorld->getBoolConfig(CONFIG_RESTRICTED_LFG_CHANNEL) && !GetPlayer()->IsUsingLfg();
+            if (silent && !lfgRestricted)
+                GetPlayer()->SetBuiltInChannelJoined(channelId, true);
+            else if (!silent)
+                SendChannelNotify(this, CHAT_NOT_IN_AREA_NOTICE, channelName);
+
             return;
+        }
 
         auto const locale = GetSessionDbcLocale();
         char const* pattern = channel->pattern[locale];
         if (!pattern || !*pattern)
+        {
+            SendChannelNotify(this, CHAT_INVALID_NAME_NOTICE, channelName);
             return;
+        }
 
         if (char const* placeholder = std::strstr(pattern, "%s"))
         {
@@ -52,7 +96,10 @@ void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
                 ? sObjectMgr->GetAcoreStringForDBCLocale(LANG_CHANNEL_CITY)
                 : zone->area_name[locale];
             if (nameExt.empty())
+            {
+                SendChannelNotify(this, CHAT_INVALID_NAME_NOTICE, channelName);
                 return;
+            }
 
             channelName.assign(pattern, placeholder);
             channelName += nameExt;
@@ -64,30 +111,39 @@ void WorldSession::HandleJoinChannel(WorldPacket& recvPacket)
         password.clear();
     }
     else if (ChannelMgr::IsBuiltInChannelName(channelName))
+    {
+        SendChannelNotify(this, CHAT_INVALID_NAME_NOTICE, channelName);
         return;
+    }
 
-    if (channelName.empty())
+    if (channelName.empty() || std::isdigit(static_cast<unsigned char>(channelName[0])) ||
+        channelName.size() > MAX_CHANNEL_NAME_BYTES || !DisallowHyperlinksAndMaybeKick(channelName))
+    {
+        SendChannelNotify(this, CHAT_INVALID_NAME_NOTICE, channelName);
         return;
-
-    if (std::isdigit(static_cast<unsigned char>(channelName[0])))
-        return;
-
-    if (channelName.size() >= 100 || !DisallowHyperlinksAndMaybeKick(channelName))
-        return;
+    }
 
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
+    {
         if (Channel* channel = cMgr->GetJoinChannel(channelName, channelId))
             channel->JoinChannel(GetPlayer(), password);
+        else
+            SendChannelNotify(this, CHAT_INVALID_NAME_NOTICE, channelName);
+    }
 }
 
 void WorldSession::HandleLeaveChannel(WorldPacket& recvPacket)
 {
-    uint32 unk;
+    uint32 channelId;
     std::string channelName;
-    recvPacket >> unk >> channelName;
+    recvPacket >> channelId >> channelName;
 
-    LOG_DEBUG("chat.system", "CMSG_LEAVE_CHANNEL {} Channel: {}, unk1: {}",
-                   GetPlayerInfo(), channelName, unk);
+    LOG_DEBUG("chat.system", "CMSG_LEAVE_CHANNEL {} Channel: {}, id: {}",
+                   GetPlayerInfo(), channelName, channelId);
+
+    if (channelId)
+        GetPlayer()->SetBuiltInChannelJoined(channelId, false);
+
     if (channelName.empty())
         return;
 
@@ -95,6 +151,9 @@ void WorldSession::HandleLeaveChannel(WorldPacket& recvPacket)
     {
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
         {
+            if (channel->GetChannelId())
+                GetPlayer()->SetBuiltInChannelJoined(channel->GetChannelId(), false);
+
             channel->LeaveChannel(GetPlayer(), true);
             cMgr->LeftChannel(channelName);
         }

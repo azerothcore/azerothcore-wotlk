@@ -28,6 +28,7 @@
 #include "Chat.h"
 #include "ChatPackets.h"
 #include "ChatTextBuilder.h"
+#include "CombatLogPackets.h"
 #include "CombatPackets.h"
 #include "Common.h"
 #include "ConditionMgr.h"
@@ -78,6 +79,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 // Speeds at Rate.MoveSpeed.NPC/Player = 1
 static constexpr std::array<float, MAX_MOVE_TYPE> DefaultMoveSpeed =
@@ -1098,10 +1100,11 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
                 attacker->DealDamageShieldDamage(victim);
 
             if (!spellProto->HasAttribute(SPELL_ATTR4_DAMAGE_DOESNT_BREAK_AURAS))
-                victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, spellProto->Id);
+                victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, spellProto->Id, false,
+                                                      attacker, spellProto->Id);
         }
         else
-            victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, 0);
+            victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, 0, false, attacker, 0);
 
         // interrupt spells with SPELL_INTERRUPT_FLAG_ABORT_ON_DMG on absorbed damage (no dots)
         if (!damage && damagetype != DOT && cleanDamage && cleanDamage->absorbed_damage)
@@ -1316,7 +1319,10 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         victim->ModifyHealth(- (int32)damage);
 
         if (damagetype == DIRECT_DAMAGE || damagetype == SPELL_DIRECT_DAMAGE)
-            victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_DIRECT_DAMAGE, spellProto ? spellProto->Id : 0);
+        {
+            uint32 const spellId = spellProto ? spellProto->Id : 0;
+            victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_DIRECT_DAMAGE, spellId, false, attacker, spellId);
+        }
 
         if (!victim->IsPlayer())
         {
@@ -2218,7 +2224,7 @@ void Unit::DealDamageShieldDamage(Unit* victim)
             continue;
         }
 
-        uint32 damage = uint32(std::max(0, (*dmgShieldItr)->GetAmount())); // xinef: done calculated at amount calculation
+        uint32 damage = uint32(std::max(0, (*dmgShieldItr)->GetAmount()));
 
         if (Unit* caster = (*dmgShieldItr)->GetCaster())
         {
@@ -2832,6 +2838,13 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
 
     if (attType != BASE_ATTACK && attType != OFF_ATTACK)
         return;                                             // ignore ranged case
+
+    // A creature swinging at a victim while both stand still is still fighting: refresh its own leash timer.
+    // Swings landed during a chase do not count, so a faster creature cannot chase its victim forever. The spline
+    // alone does not tell: it is also finalized while the chaser waits for the player's next movement packet.
+    if (Creature* creature = ToCreature())
+        if (!creature->GetCharmerOrOwnerGUID().IsPlayer() && creature->movespline->Finalized() && !victim->isMoving())
+            creature->UpdateLeashExtensionTime();
 
     // Let the pet know we've started attacking someting. Handles melee attacks only
     // Spells such as auto-shot and others handled in WorldSession::HandleCastSpellOpcode
@@ -5313,24 +5326,59 @@ void Unit::RemoveNotOwnSingleTargetAuras()
     }
 }
 
-void Unit::RemoveAurasWithInterruptFlags(uint32 flag, uint32 except, bool isAutoshot /*= false*/)
+namespace
+{
+void SendSpellBreakLogPacket(Unit const* victim, ObjectGuid casterGuid, uint32 breakingSpellId,
+                             std::vector<WorldPackets::CombatLog::BrokenAura>&& auras)
+{
+    WorldPackets::CombatLog::SpellBreakLog packet;
+    packet.Victim = victim->GetGUID();
+    packet.Caster = casterGuid;
+    packet.BreakingSpellId = breakingSpellId;
+    packet.Auras = std::move(auras);
+    victim->SendMessageToSet(packet.Write(), true);
+}
+}
+
+void Unit::SendSpellBreakLog(ObjectGuid casterGuid, uint32 breakingSpellId, uint32 auraSpellId, bool isHarmful) const
+{
+    std::vector<WorldPackets::CombatLog::BrokenAura> auras;
+    auras.push_back({ auraSpellId, isHarmful });
+    SendSpellBreakLogPacket(this, casterGuid, breakingSpellId, std::move(auras));
+}
+
+void Unit::RemoveAurasWithInterruptFlags(uint32 flag, uint32 except, bool isAutoshot /*= false*/,
+                                         Unit const* breaker /*= nullptr*/, uint32 breakingSpellId /*= 0*/)
 {
     if (!(m_interruptMask & flag))
         return;
 
+    bool const logBreak = (flag & (AURA_INTERRUPT_FLAG_TAKE_DAMAGE | AURA_INTERRUPT_FLAG_DIRECT_DAMAGE)) != 0;
+    ObjectGuid const breakerGuid = breaker ? breaker->GetGUID() : ObjectGuid::Empty;
+    std::vector<WorldPackets::CombatLog::BrokenAura> brokenAuras;
+
     // interrupt auras
     for (AuraApplicationList::iterator iter = m_interruptableAuras.begin(); iter != m_interruptableAuras.end();)
     {
-        Aura* aura = (*iter)->GetBase();
+        AuraApplication const* aurApp = *iter;
+        Aura* aura = aurApp->GetBase();
         ++iter;
         if ((aura->GetSpellInfo()->AuraInterruptFlags & flag) && (!except || aura->GetId() != except))
         {
-            uint32 removedAuras = m_removedAurasCount;
+            uint32 const auraSpellId = aura->GetId();
+            bool const isHarmful = !aurApp->IsPositive();
+            uint32 const removedAuras = m_removedAurasCount;
             RemoveAura(aura);
+            if (logBreak && m_removedAurasCount > removedAuras)
+                brokenAuras.push_back({ auraSpellId, isHarmful });
+
             if (m_removedAurasCount > removedAuras + 1)
                 iter = m_interruptableAuras.begin();
         }
     }
+
+    if (!brokenAuras.empty())
+        SendSpellBreakLogPacket(this, breakerGuid, breakingSpellId, std::move(brokenAuras));
 
     // interrupt channeled spell
     if (Spell* spell = m_currentSpells[CURRENT_CHANNELED_SPELL])
@@ -10937,6 +10985,12 @@ int32 Unit::ModifyPower(Powers power, int32 dVal, bool withPowerUpdate /*= true*
     return gain;
 }
 
+// Group visibility must not reveal a stealthed or invisible duelist, or their units, to the opponent.
+static bool IsDuelingWith(Player const* player, Player const* opponent)
+{
+    return player->duel && player->duel->State != DUEL_STATE_CHALLENGED && player->duel->Opponent == opponent;
+}
+
 bool Unit::IsAlwaysVisibleFor(WorldObject const* seer) const
 {
     if (WorldObject::IsAlwaysVisibleFor(seer))
@@ -10951,7 +11005,11 @@ bool Unit::IsAlwaysVisibleFor(WorldObject const* seer) const
         if (Unit* owner =  GetOwner())
             if (Player* ownerPlayer = owner->ToPlayer())
                 if (ownerPlayer->IsGroupVisibleFor(seerPlayer))
-                    return true;
+                {
+                    bool hidden = m_stealth.GetFlags() || m_invisibility.GetFlags();
+                    if (!hidden || !IsDuelingWith(ownerPlayer, seerPlayer))
+                        return true;
+                }
 
     return false;
 }
@@ -10967,7 +11025,7 @@ bool Unit::IsAlwaysDetectableFor(WorldObject const* seer) const
     if (Player* ownerPlayer = GetSpellModOwner())
         if (Player const* seerPlayer = seer->ToPlayer())
         {
-            if (ownerPlayer->IsGroupVisibleFor(seerPlayer))
+            if (ownerPlayer->IsGroupVisibleFor(seerPlayer) && !IsDuelingWith(ownerPlayer, seerPlayer))
                 return true;
         }
 
@@ -11634,7 +11692,7 @@ float Unit::GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const* spell
         return spellInfo->GetMaxRange(true);
     }
 
-    return spellInfo->GetMaxRange(!IsHostileTo(target));
+    return spellInfo->GetMaxRange(IsValidAssistTarget(target));
 }
 
 float Unit::GetSpellMinRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const
@@ -11649,7 +11707,7 @@ float Unit::GetSpellMinRangeForTarget(Unit const* target, SpellInfo const* spell
         return spellInfo->GetMinRange();
     }
 
-    return spellInfo->GetMinRange(!IsHostileTo(target));
+    return spellInfo->GetMinRange(target && IsValidAssistTarget(target));
 }
 
 void Unit::SetAnimTier(AnimTier animTier)
@@ -11694,6 +11752,15 @@ bool Unit::HandleStatFlatModifier(UnitMods unitMod, UnitModifierFlatType modifie
         case BASE_VALUE:
         case TOTAL_VALUE:
             m_auraFlatModifiersGroup[unitMod][modifierType] += apply ? amount : -amount;
+            if (modifierType == TOTAL_VALUE &&
+                (unitMod == UNIT_MOD_ATTACK_POWER || unitMod == UNIT_MOD_ATTACK_POWER_RANGED))
+            {
+                uint8 idx = unitMod == UNIT_MOD_ATTACK_POWER_RANGED ? 1 : 0;
+                if (amount > 0.0f)
+                    _attackPowerModPos[idx] += apply ? amount : -amount;
+                else
+                    _attackPowerModNeg[idx] += apply ? amount : -amount;
+            }
             break;
         default:
             break;
@@ -11730,6 +11797,22 @@ void Unit::ApplyStatPctModifier(UnitMods unitMod, UnitModifierPctType modifierTy
 
 void Unit::SetStatFlatModifier(UnitMods unitMod, UnitModifierFlatType modifierType, float val)
 {
+    if (modifierType == TOTAL_VALUE && (unitMod == UNIT_MOD_ATTACK_POWER || unitMod == UNIT_MOD_ATTACK_POWER_RANGED))
+    {
+        uint8 idx = unitMod == UNIT_MOD_ATTACK_POWER_RANGED ? 1 : 0;
+        float const pos = val > 0.0f ? val : 0.0f;
+        float const neg = val < 0.0f ? val : 0.0f;
+        if (m_auraFlatModifiersGroup[unitMod][modifierType] == val &&
+            _attackPowerModPos[idx] == pos && _attackPowerModNeg[idx] == neg)
+            return;
+
+        m_auraFlatModifiersGroup[unitMod][modifierType] = val;
+        _attackPowerModPos[idx] = pos;
+        _attackPowerModNeg[idx] = neg;
+        UpdateUnitMod(unitMod);
+        return;
+    }
+
     if (m_auraFlatModifiersGroup[unitMod][modifierType] == val)
         return;
 
@@ -12028,26 +12111,41 @@ Powers Unit::GetPowerTypeByAuraGroup(UnitMods unitMod) const
     }
 }
 
+void Unit::SetAttackPowerMods(bool ranged, float pos, float neg)
+{
+    uint16 const indexMod = ranged ? UNIT_FIELD_RANGED_ATTACK_POWER_MODS : UNIT_FIELD_ATTACK_POWER_MODS;
+    constexpr float minVal = static_cast<float>(std::numeric_limits<int16>::min());
+    constexpr float maxVal = static_cast<float>(std::numeric_limits<int16>::max());
+    SetInt16Value(indexMod, 0, static_cast<int16>(std::clamp(pos, minVal, maxVal)));
+    SetInt16Value(indexMod, 1, static_cast<int16>(std::clamp(neg, minVal, maxVal)));
+}
+
 float Unit::GetTotalAttackPowerValue(WeaponAttackType attType, Unit* victim) const
 {
     if (attType == RANGED_ATTACK)
     {
-        int32 ap = GetInt32Value(UNIT_FIELD_RANGED_ATTACK_POWER) + GetInt32Value(UNIT_FIELD_RANGED_ATTACK_POWER_MODS);
+        int32 ap = GetInt32Value(UNIT_FIELD_RANGED_ATTACK_POWER)
+            + static_cast<int16>(GetUInt16Value(UNIT_FIELD_RANGED_ATTACK_POWER_MODS, 0))
+            + static_cast<int16>(GetUInt16Value(UNIT_FIELD_RANGED_ATTACK_POWER_MODS, 1));
         if (victim)
             ap += victim->GetTotalAuraModifier(SPELL_AURA_RANGED_ATTACK_POWER_ATTACKER_BONUS);
 
         if (ap < 0)
             return 0.0f;
+
         return ap * (1.0f + GetFloatValue(UNIT_FIELD_RANGED_ATTACK_POWER_MULTIPLIER));
     }
     else
     {
-        int32 ap = GetInt32Value(UNIT_FIELD_ATTACK_POWER) + GetInt32Value(UNIT_FIELD_ATTACK_POWER_MODS);
+        int32 ap = GetInt32Value(UNIT_FIELD_ATTACK_POWER)
+            + static_cast<int16>(GetUInt16Value(UNIT_FIELD_ATTACK_POWER_MODS, 0))
+            + static_cast<int16>(GetUInt16Value(UNIT_FIELD_ATTACK_POWER_MODS, 1));
         if (victim)
             ap += victim->GetTotalAuraModifier(SPELL_AURA_MELEE_ATTACK_POWER_ATTACKER_BONUS);
 
         if (ap < 0)
             return 0.0f;
+
         return ap * (1.0f + GetFloatValue(UNIT_FIELD_ATTACK_POWER_MULTIPLIER));
     }
 }
@@ -15479,13 +15577,16 @@ void Unit::ChangeSeat(int8 seatId, bool next)
         ABORT();
 }
 
-void Unit::ExitVehicle(Position const* /*exitPosition*/)
+void Unit::ExitVehicle(Position const* /*exitPosition*/, bool voluntary)
 {
     //! This function can be called at upper level code to initialize an exit from the passenger's side.
     if (!m_vehicle)
         return;
 
+    // The SPELL_AURA_CONTROL_VEHICLE unapply handler below calls _ExitVehicle, which launches the exit spline
+    _vehicleExitVoluntary = voluntary;
     GetVehicleBase()->RemoveAurasByType(SPELL_AURA_CONTROL_VEHICLE, GetGUID());
+    _vehicleExitVoluntary = false;
     if (Player* player = ToPlayer())
     {
         player->SetCanTeleport(true);
@@ -15606,6 +15707,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ());
         init.SetFacing(vehicleBase->GetOrientation());
         init.SetTransportExit();
+        init.SetVehicleExitVoluntary(_vehicleExitVoluntary);
         init.Launch();
     }
     else
@@ -15615,6 +15717,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         init.MoveTo(pos.GetPositionX() + 8 * cos(o), pos.GetPositionY() + 8 * std::sin(o), pos.GetPositionZ() + 16.0f);
         init.SetFacing(GetOrientation());
         init.SetTransportExit();
+        init.SetVehicleExitVoluntary(_vehicleExitVoluntary);
         init.Launch();
         DisableSpline();
         KnockbackFrom(pos.GetPositionX(), pos.GetPositionY(), 10.0f, 20.0f);

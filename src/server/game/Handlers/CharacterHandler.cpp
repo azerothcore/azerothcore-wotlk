@@ -980,6 +980,8 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     {
         group->SendUpdate();
         group->ResetMaxEnchantingLevel();
+        if (group->GetLeaderGUID() == pCurrChar->GetGUID())
+            group->StopLeaderOfflineTimer();
     }
 
     // pussywizard: send instance welcome message as when entering the instance through a portal
@@ -1291,7 +1293,11 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     }
 
     if (Group* group = pCurrChar->GetGroup())
+    {
         group->SendUpdate();
+        if (group->GetLeaderGUID() == pCurrChar->GetGUID())
+            group->StopLeaderOfflineTimer();
+    }
 
     // pussywizard: send instance welcome message as when entering the instance through a portal
     if (MapDifficulty const* mapDiff = GetMapDifficultyData(pCurrChar->GetMap()->GetId(), pCurrChar->GetMap()->GetDifficulty()))
@@ -1860,7 +1866,7 @@ void WorldSession::HandleEquipmentSetSave(WorldPacket& recvData)
     std::string name;
     recvData >> name;
 
-    if (name.length() > 16) // Client limitation
+    if (utf8length(name) > 31) // Client limitation
     {
         LOG_ERROR("entities.player.cheat", "Character GUID {} tried to create equipment set {} with too long a name!", _player->GetGUID().ToString(), setGuid);
         return;
@@ -1947,14 +1953,31 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
             continue;
 
         // Only equip weapons in combat
-        if (_player->IsInCombat() && i != EQUIPMENT_SLOT_MAINHAND && i != EQUIPMENT_SLOT_OFFHAND && i != EQUIPMENT_SLOT_RANGED)
+        if (_player->IsInCombat() && i != EQUIPMENT_SLOT_MAINHAND && i != EQUIPMENT_SLOT_OFFHAND &&
+            i != EQUIPMENT_SLOT_RANGED)
+        {
+            Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
+            if ((uItem ? uItem->GetGUID() : ObjectGuid::Empty) != itemGuid)
+                errorId = 1;
+
             continue;
+        }
 
         Item* item = nullptr;
         if (itemGuid)
+        {
             item = _player->GetItemByGuid(itemGuid);
+            if (!item)
+            {
+                errorId = 1;
+                continue;
+            }
+        }
 
         uint16 dstpos = i | (INVENTORY_SLOT_BAG_0 << 8);
+
+        if (item && item->GetPos() == dstpos)
+            continue;
 
         InventoryResult msg;
         Item* uItem = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
@@ -1966,6 +1989,7 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
                 if (msg != EQUIP_ERR_OK)
                 {
                     _player->SendEquipError(msg, uItem, nullptr);
+                    errorId = 1;
                     continue;
                 }
             }
@@ -1996,9 +2020,6 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
 
         if (item)
         {
-            if (item->GetPos() == dstpos)
-                continue;
-
             if (!item->IsEquipped())
             {
                 uint16 _candidatePos;
@@ -2007,16 +2028,20 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
                 if (msg != EQUIP_ERR_OK)
                 {
                     _player->SendEquipError(msg, item, nullptr, 0, limitCategory);
+                    errorId = 1;
                     continue;
                 }
             }
 
             _player->SwapItem(item->GetPos(), dstpos);
+            Item* equipped = _player->GetItemByPos(INVENTORY_SLOT_BAG_0, i);
+            if (!equipped || equipped->GetGUID() != itemGuid)
+                errorId = 1;
         }
     }
 
     WorldPacket data(SMSG_EQUIPMENT_SET_USE_RESULT, 1);
-    data << uint8(errorId);                                       // 4 - equipment swap failed - inventory is full
+    data << uint8(errorId); // 0 - ok, 4 - inventory full, other non-zero - swap failed
     SendPacket(&data);
 }
 

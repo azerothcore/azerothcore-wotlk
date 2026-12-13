@@ -43,6 +43,16 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+namespace
+{
+void SendGroupCancel(Player* player, std::string const& leaderName)
+{
+    WorldPacket data(SMSG_GROUP_CANCEL, leaderName.size() + 1);
+    data << leaderName;
+    player->SendDirectMessage(&data);
+}
+}
+
 Roll::Roll(ObjectGuid _guid, LootItem const& li, bool _lootedInRaid) : itemGUID(_guid), itemid(li.itemid),
     itemRandomPropId(li.randomPropertyId), itemRandomSuffix(li.randomSuffix), itemCount(li.count), lootedInRaid(_lootedInRaid),
     totalPlayersRolling(0), totalNeed(0), totalGreed(0), totalPass(0), itemSlot(0),
@@ -132,8 +142,8 @@ static bool ShouldMailRollWonItem(Group const* group, Roll const* roll, Inventor
 Group::Group() : m_leaderName(""), m_groupType(GROUPTYPE_NORMAL),
     m_dungeonDifficulty(DUNGEON_DIFFICULTY_NORMAL), m_raidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL),
     m_bfGroup(nullptr), m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
-    m_subGroupsCounts(nullptr), m_counter(0), m_maxEnchantingLevel(0), _difficultyChangePreventionTime(0),
-    _difficultyChangePreventionType(DIFFICULTY_PREVENTION_CHANGE_NONE)
+    m_subGroupsCounts(nullptr), m_counter(0), m_maxEnchantingLevel(0), LeaderOffline(false),
+    _difficultyChangePreventionTime(0), _difficultyChangePreventionType(DIFFICULTY_PREVENTION_CHANGE_NONE)
 {
     sScriptMgr->OnConstructGroup(this);
 }
@@ -169,6 +179,75 @@ Group::~Group()
 
     // Sub group counters clean up
     delete[] m_subGroupsCounts;
+}
+
+void Group::Update(uint32 diff)
+{
+    if (!LeaderOffline || (m_groupType != GROUPTYPE_NORMAL && m_groupType != GROUPTYPE_RAID))
+        return;
+
+    LeaderOfflineTimer.Update(diff);
+    if (LeaderOfflineTimer.Passed())
+    {
+        // ChangeLeader() stops the timer on success; with nobody online, keep the handover pending and retry
+        if (!SelectNewPartyOrRaidLeader())
+            LeaderOfflineTimer.Reset(10 * IN_MILLISECONDS);
+    }
+}
+
+bool Group::SelectNewPartyOrRaidLeader()
+{
+    Player* newLeader = nullptr;
+
+    // Attempt to give leadership to an assistant first
+    if (m_groupType == GROUPTYPE_RAID)
+    {
+        for (MemberSlot const& memberSlot : m_memberSlots)
+        {
+            if (memberSlot.guid != m_leaderGuid && (memberSlot.flags & MEMBER_FLAG_ASSISTANT))
+            {
+                if (Player* player = ObjectAccessor::FindConnectedPlayer(memberSlot.guid))
+                {
+                    newLeader = player;
+                    break;
+                }
+            }
+        }
+    }
+
+    // If there aren't assistants in raid, or if the group is not a raid, pick the first available member
+    if (!newLeader)
+    {
+        for (MemberSlot const& memberSlot : m_memberSlots)
+        {
+            if (memberSlot.guid == m_leaderGuid)
+                continue;
+
+            if (Player* player = ObjectAccessor::FindConnectedPlayer(memberSlot.guid))
+            {
+                newLeader = player;
+                break;
+            }
+        }
+    }
+
+    if (!newLeader)
+        return false;
+
+    ChangeLeader(newLeader->GetGUID());
+    SendUpdate();
+    return m_leaderGuid == newLeader->GetGUID();
+}
+
+void Group::StartLeaderOfflineTimer()
+{
+    LeaderOffline = true;
+    LeaderOfflineTimer.Reset(2 * MINUTE * IN_MILLISECONDS);
+}
+
+void Group::StopLeaderOfflineTimer()
+{
+    LeaderOffline = false;
 }
 
 bool Group::Create(Player* leader)
@@ -414,23 +493,35 @@ bool Group::AddLeaderInvite(Player* player)
     return true;
 }
 
-void Group::RemoveInvite(Player* player)
+void Group::RemoveInvite(Player* player, bool sendCancel /* = false */)
 {
     if (!player)
         return;
 
     m_invitees.erase(player);
 
-    // Clear pending invite from current group, Keep an invite from another group.
+    // Clear pending invite from current group, keep an invite from another group.
     if (player->GetGroupInvite() == this)
+    {
         player->SetGroupInvite(nullptr);
+
+        if (sendCancel && player->GetGUID() != m_leaderGuid)
+            SendGroupCancel(player, m_leaderName);
+    }
 }
 
-void Group::RemoveAllInvites()
+void Group::RemoveAllInvites(bool sendCancel /* = false */)
 {
     for (Player* invitee : m_invitees)
+    {
         if (invitee && invitee->GetGroupInvite() == this)
+        {
             invitee->SetGroupInvite(nullptr);
+
+            if (sendCancel && invitee->GetGUID() != m_leaderGuid)
+                SendGroupCancel(invitee, m_leaderName);
+        }
+    }
 
     m_invitees.clear();
 }
@@ -495,7 +586,12 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
 
     // The inviting group keeps a raw Player* that would dangle once the player logs out
     if (Group* invitingGroup = player->GetGroupInvite())
-        invitingGroup->RemoveInvite(player);
+    {
+        if (invitingGroup != this && !invitingGroup->IsCreated())
+            player->UninviteFromGroup(true);
+        else
+            invitingGroup->RemoveInvite(player, true);
+    }
 
     if (player->GetGroup())
     {
@@ -842,6 +938,7 @@ void Group::ChangeLeader(ObjectGuid newLeaderGuid)
         oldLeader->RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
 
     newLeader->SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+    StopLeaderOfflineTimer();
     ObjectGuid const oldLeaderGuid = m_leaderGuid;
     m_leaderGuid = newLeader->GetGUID();
     m_leaderName = newLeader->GetName();
@@ -927,7 +1024,7 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
     RollId.clear();
     m_memberSlots.clear();
 
-    RemoveAllInvites();
+    RemoveAllInvites(true);
 
     if (!isBGGroup() && !isBFGroup())
     {
@@ -2109,7 +2206,10 @@ void Group::ChangeMembersGroup(ObjectGuid guid, uint8 group)
     if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
     {
         if (player->GetGroup() == this)
+        {
             player->GetGroupRef().setSubGroup(group);
+            player->UpdateGroupVisibility();
+        }
         else // If player is in BG raid, it is possible that he is also in normal raid - and that normal raid is stored in m_originalGroup reference
             player->GetOriginalGroupRef().setSubGroup(group);
     }

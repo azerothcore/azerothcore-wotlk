@@ -8468,6 +8468,12 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
     if (m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT) || (target->IsCreature() && target->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE) && (m_spellInfo->Effects[eff].TargetA.GetCheckType() == TARGET_CHECK_ENTRY || m_spellInfo->Effects[eff].TargetB.GetCheckType() == TARGET_CHECK_ENTRY)))
         return true;
 
+    // Members of a party or raid class area around the spell target (Prayer of Healing, Greater Blessings) need no
+    // line of sight. Only the spell target does, which CheckCast checks.
+    for (SpellImplicitTargetInfo const& targetInfo : { m_spellInfo->Effects[eff].TargetA, m_spellInfo->Effects[eff].TargetB })
+        if (targetInfo.GetTarget() == TARGET_UNIT_LASTTARGET_AREA_PARTY || targetInfo.GetTarget() == TARGET_UNIT_TARGET_AREA_RAID_CLASS)
+            return true;
+
      // if spell is triggered, need to check for LOS disable on the aura triggering it and inherit that behaviour
     if (IsTriggered() && m_triggeredByAuraSpell && (m_triggeredByAuraSpell.spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT) ||
         sDisableMgr->IsDisabledFor(DISABLE_TYPE_SPELL, m_triggeredByAuraSpell.spellInfo->Id, nullptr, SPELL_DISABLE_LOS)))

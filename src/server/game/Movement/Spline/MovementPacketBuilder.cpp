@@ -44,7 +44,7 @@ namespace Movement
     {
         MoveSplineFlag splineflags = move_spline.splineflags;
 
-        data << uint8(0);                                       // sets/unsets MOVEMENTFLAG2_UNK7 (0x40)
+        data << uint8(move_spline.VehicleExitVoluntary);        // sets/unsets MOVEMENTFLAG2_UNK7 (0x40): voluntary vehicle exit
         data << move_spline.spline.getPoint(move_spline.spline.first());
         data << move_spline.GetId();
 
