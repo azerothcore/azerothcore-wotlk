@@ -769,6 +769,110 @@ class RegressionTest(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout)
             self.assertIn("File name check: Passed", result.stdout)
 
+    def test_very_long_number_does_not_end_the_run(self) -> None:
+        # Python refuses to convert a number of several thousand digits
+        result = self.check(
+            b"UPDATE `creature_template` SET `npcflag` = " + b"0" * 5000 + b" WHERE `entry` = 1;\n"
+            b"UPDATE `creature` SET `phaseMask` = 0x" + b"F" * 400 + b" WHERE `guid` = 1 AND `id` = 2;\n"
+            b"UPDATE `creature` SET `phaseMask` = " + b"9" * 5000 + b" WHERE `guid` = 2 AND `id` = 2;\n")
+        self.assertNotIn("Traceback", result.stdout)
+        self.assertNotIn("assigned to flag column `npcflag`", result.stdout)
+        self.assertEqual(result.stdout.count("does not fit `phaseMask` of `creature`"), 2, result.stdout)
+        self.assertIn("Value 0xFFFFFFFFFFFFFFFFFF... (402 characters) does not fit", result.stdout)
+
+    def test_schema_statements_count_in_their_order(self) -> None:
+        # tests/schema: `n` is narrowed to TINYINT UNSIGNED before the table is renamed; `pct` gets a
+        # second CHECK and is modified afterwards; `big` has a limit a float can't hold exactly
+        result = self.check(
+            b"UPDATE `order_fixture_renamed` SET `n` = 255 WHERE `id` = 1;\n"
+            b"UPDATE `order_fixture_renamed` SET `pct` = 50 WHERE `id` = 2;\n"
+            b"UPDATE `order_fixture_renamed` SET `big` = 9007199254740992 WHERE `id` = 3;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Value range check: Passed", result.stdout)
+        result = self.check(
+            b"UPDATE `order_fixture_renamed` SET `n` = 300 WHERE `id` = 1;\n"
+            b"UPDATE `order_fixture_renamed` SET `pct` = 75 WHERE `id` = 2;\n"
+            b"UPDATE `order_fixture_renamed` SET `pct` = -1 WHERE `id` = 3;\n"
+            b"UPDATE `order_fixture_renamed` SET `big` = 9007199254740993 WHERE `id` = 4;\n")
+        self.assertIn("Value 300 does not fit `n` of `order_fixture_renamed` (TINYINT UNSIGNED", result.stdout)
+        self.assertIn("Value 75 breaks the CHECK constraint on `pct` of `order_fixture_renamed` (0 to 50)",
+                      result.stdout)
+        self.assertIn("Value -1 breaks the CHECK constraint on `pct`", result.stdout)
+        self.assertIn("Value 9007199254740993 breaks the CHECK constraint on `big` of `order_fixture_renamed` "
+                      "(at most 9007199254740992)", result.stdout)
+
+    def test_alias_in_a_subquery_is_not_the_alias_of_the_delete(self) -> None:
+        result = self.check(
+            b"DELETE `gt` FROM `game_tele` `gt` WHERE EXISTS "
+            b"(SELECT 1 FROM `creature_template` `gt` WHERE `gt`.`entry` = 1);\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("should not be deleted", result.stdout)
+
+    def test_name_collation_exception_holds_on_one_line(self) -> None:
+        result = self.check(
+            b"ALTER TABLE `characters` MODIFY COLUMN `name` VARCHAR(12) COLLATE utf8mb4_bin NOT NULL;\n"
+            b"CREATE TABLE `reserved_name` (`name` varchar(12) COLLATE utf8mb4_bin NOT NULL) ENGINE=InnoDB "
+            b"DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("COLLATE", result.stdout)
+        result = self.check(
+            b"CREATE TABLE `reserved_name` (`name` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL, "
+            b"`note` varchar(12) COLLATE utf8mb4_bin NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 "
+            b"COLLATE=utf8mb4_general_ci;\n")
+        self.assertIn("A character name column has to use COLLATE utf8mb4_bin", result.stdout)
+        self.assertIn("Non-utf8mb4_unicode_ci COLLATE found: 'utf8mb4_bin' for column 'note'", result.stdout)
+        self.assertIn("Non-utf8mb4_unicode_ci COLLATE found: 'utf8mb4_general_ci' in", result.stdout)
+
+    def test_update_that_computes_only_merges_over_different_rows(self) -> None:
+        # Run twice on one row, `x` = `x` + 1 adds 2; merged with IN it would add 1
+        apart = (
+            b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 1;\n"
+            b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 1;\n"
+            b"\n"
+            b"UPDATE `game_event` SET `occurence` = `occurence` + 1 WHERE `eventEntry` = @A;\n"
+            b"UPDATE `game_event` SET `occurence` = `occurence` + 1 WHERE `eventEntry` = @B;\n"
+            b"\n"
+            b"UPDATE `game_graveyard` SET `Map` = `Map` + 1 WHERE `Map` = 1;\n"
+            b"UPDATE `game_graveyard` SET `Map` = `Map` + 1 WHERE `Map` = 2;\n")
+        result = self.check(apart)
+        self.assertEqual(result.returncode, 0, result.stdout)
+        result = self.check(
+            b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 1;\n"
+            b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 2;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("consolidated using an IN clause. Found 2 statements in a row", result.stdout)
+
+    def test_insert_and_insert_ignore_do_not_merge(self) -> None:
+        result = self.check(
+            b"DELETE FROM `game_tele` WHERE `id` IN (1, 2);\n"
+            b"INSERT INTO `game_tele` (`id`, `name`) VALUES (1, 'a');\n"
+            b"INSERT IGNORE INTO `game_tele` (`id`, `name`) VALUES (2, 'b');\n")
+        self.assertNotIn("consolidated", result.stdout)
+
+    def test_use_is_found_after_another_statement_on_its_line(self) -> None:
+        result = self.check(b"SELECT 1; USE `world`;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("USE statement found", result.stdout)
+
+    def test_verified_build_zero_has_to_hold_for_every_row(self) -> None:
+        for where in (b"`VerifiedBuild` = 0 OR `ID` = 1", b"NOT `VerifiedBuild` = 0", b"`VerifiedBuild` != 0"):
+            result = self.check(b"UPDATE `page_text` SET `Text` = 'changed' WHERE " + where + b";\n")
+            self.assertIn("Column(s) Text of `page_text` are being changed", result.stdout, where)
+        for where in (b"`ID` = 1 AND `VerifiedBuild` = 0",
+                      b"`ID` = 1 AND (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0)"):
+            result = self.check(b"UPDATE `page_text` SET `Text` = 'changed' WHERE " + where + b";\n")
+            self.assertNotIn("are being changed", result.stdout, where)
+
+    def test_locale_code_only_counts_in_the_locale_column(self) -> None:
+        shown = (
+            "UPDATE `game_tele` SET `name` = '\u2502' WHERE `name` = 'zhCN';\n"
+            "UPDATE `page_text_locale` SET `Text` = '\u2500' WHERE `locale` = 'koKR' OR `ID` = 1;\n"
+            "DELETE FROM `game_tele` WHERE `id` = 9;\n"
+            "INSERT INTO `game_tele` (`id`, `name`, `note`) VALUES\n(9, 'koKR', '\u2588');\n")
+        result = self.check(shown.encode("utf-8"))
+        self.assertIn("Character(s) \u2502 \u2500 \u2588 may not show in every client language", result.stdout)
+        self.assertIn("at lines 1, 2 and 5", result.stdout)
+
     def test_value_has_to_fit_the_column_type(self) -> None:
         result = self.check(
             b"UPDATE `creature` SET `spawntimesecs` = -1 WHERE `guid` = 1 AND `id` = 2;\n"

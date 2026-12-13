@@ -68,3 +68,14 @@ CREATE TABLE `codestyle_schema_fixture` (
   `dropped_value` int unsigned NOT NULL DEFAULT '0',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Only for the tests: changed, renamed and constrained by the update, in that order
+CREATE TABLE `order_fixture` (
+  `id` int unsigned NOT NULL,
+  `n` int NOT NULL DEFAULT '0',
+  `pct` float NOT NULL DEFAULT '0',
+  `big` bigint NOT NULL DEFAULT '0',
+  PRIMARY KEY (`id`),
+  CONSTRAINT `order_fixture_chk_1` CHECK ((`pct` >= 0)),
+  CONSTRAINT `order_fixture_chk_2` CHECK ((`big` <= 9007199254740992))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

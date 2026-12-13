@@ -439,6 +439,9 @@ def delete_targets(statement: str, tables: list) -> list:
     using = re.match(r"([\s`\w.,*]+?)\bUSING\b(.*)", after, re.IGNORECASE | re.DOTALL)
     if using and not before.strip():
         before, after = using.group(1), using.group(2)
+    # The tables the DELETE itself names: nothing in parentheses (a subquery has names and
+    # aliases of its own) and nothing from WHERE on
+    after = re.split(r"\bWHERE\b", outside_parentheses(after), maxsplit = 1, flags = re.IGNORECASE)[0]
     if not before.strip():
         named = re.match(r"\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", after)
         return [named.group(1)] if named and named.group(1) in tables else []
@@ -1292,6 +1295,33 @@ def table_definition_lines(sql_lines: list) -> list:
     return definition_lines
 
 # Engine, row format, charset and collation of a table definition
+# The pieces of a line of a table definition, each with the column it defines or None: one
+# piece for a line of its own, several when a whole CREATE or ALTER TABLE stands on one line.
+#   CREATE TABLE `t` (`name` varchar(12) COLLATE utf8mb4_bin) ENGINE=InnoDB COLLATE=utf8mb4_unicode_ci
+# gives the column `name` and, without a column, the options of the table.
+def definition_clauses(text: str) -> list:
+    prefix = re.match(
+        r"(?:CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`?\w+`?\s*\(?|ALTER\s+TABLE\s+`?\w+`?)\s*",
+        text, re.IGNORECASE)
+    rest = text[prefix.end():] if prefix else text
+    pieces = []
+    for clause in split_top_level(rest):
+        # A ")" that closes the column list of a CREATE TABLE: the table options follow it
+        depth = 0
+        for index, character in enumerate(clause):
+            depth += (character == '(') - (character == ')')
+            if depth < 0:
+                pieces += [clause[:index], clause[index + 1:]]
+                break
+        else:
+            pieces.append(clause)
+    clauses = []
+    for piece in pieces:
+        column = re.match(
+            r"\s*(?:(?:ADD|MODIFY|CHANGE)\s+(?:COLUMN\s+)?(?:`\w+`\s+(?=`))?)?`(\w+)`", piece, re.IGNORECASE)
+        clauses.append((column.group(1).lower() if column else None, piece))
+    return clauses
+
 def non_innodb_engine_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
@@ -1302,9 +1332,6 @@ def non_innodb_engine_check(file: io, file_path: str) -> None:
     collate_pattern = re.compile(r'\bCOLLATE\s*=?\s*([a-zA-Z0-9_]+)', re.IGNORECASE)
 
     for line_number, text, table_name in table_definition_lines(sql_lines):
-        # A leading backticked name is the column this line defines
-        column_match = re.match(r"(?:(?:ADD|MODIFY|CHANGE)\s+(?:COLUMN\s+)?(?:`\w+`\s+)?)?`(\w+)`", text, re.IGNORECASE)
-        column_name = column_match.group(1).lower() if column_match else None
         # Names are dropped so a column called `engine` or `collate` is not read as an option
         options = BACKTICKED_NAME.sub("``", text)
 
@@ -1335,8 +1362,10 @@ def non_innodb_engine_check(file: io, file_path: str) -> None:
                     f"Non-utf8mb4 CHARSET found: '{charset}' in {file_path} at line {line_number}", "engine")
                 check_failed = True
 
-        match = collate_pattern.search(options)
-        if match:
+        for column_name, clause in definition_clauses(text):
+            match = collate_pattern.search(BACKTICKED_NAME.sub("``", clause))
+            if not match:
+                continue
             mark_applicable("Table engine check")
             collate = match.group(1).lower()
             if table_name in NAME_COLLATION_TABLES and column_name == "name":
@@ -1400,8 +1429,8 @@ def use_statement_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
 
-    for line_number, text in enumerate(sql_lines, start=1):
-        if re.match(r'USE\s+\S', text, re.IGNORECASE):
+    for line_number, last_line, head, statement in split_statements(sql_lines):
+        if re.match(r'USE\s+\S', statement, re.IGNORECASE):
             mark_applicable("USE statement check")
             print_error_with_spacing(
                 f"USE statement found in {file_path} at line {line_number}\nDatabase names should "
@@ -1461,6 +1490,8 @@ UPDATE_STATEMENT = re.compile(r"UPDATE\s+`?(\w+)`?\s+SET\s+(.*?)(?:\s+WHERE\b(.*
 INSERT_STATEMENT = re.compile(
     r"INSERT\s+(?:IGNORE\s+)?INTO\s+`?(\w+)`?\s*(?:\(([^)]*)\))?\s*VALUES?\s*(.*)$", re.IGNORECASE | re.DOTALL)
 SIMPLE_DELETE = re.compile(r"DELETE\s+FROM\s+`?(\w+)`?\s+WHERE\s+`?(\w+)`?\s*=\s*(-?\d+|@\w+)$", re.IGNORECASE)
+# A value an UPDATE can assign that does not depend on the row: a number, a string, NULL, a variable
+PLAIN_VALUE = re.compile(r"-?\d+(?:\.\d+)?|0x[0-9a-fA-F]+|''|NULL|TRUE|FALSE|@\w+", re.IGNORECASE)
 SIMPLE_FILTER = re.compile(r"`?(\w+)`?\s*=\s*(-?\d+|@\w+)$")
 
 # Split on the commas that are not nested in parentheses
@@ -1553,9 +1584,20 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
 # True for 0 however it is written: 0, 00, 0x0, 0x00. MySQL reads 0768 as 768, so the base is
 # told apart by hand and not by int(value, 0).
 def is_zero(value: str) -> bool:
-    if not re.fullmatch(r"(?:\d+|0x[0-9a-fA-F]+)", value):
-        return False
-    return int(value, 16 if value.lower().startswith("0x") else 10) == 0
+    return re.fullmatch(r"(?:0+|0x0+)", value, re.IGNORECASE) is not None
+
+# The value of a whole number written in decimal or hex. A number with more digits than any
+# column can hold is not converted, Python refuses very long ones: it comes back as a value
+# beyond every range, with its sign.
+def whole_number(value: str) -> int:
+    negative = value.startswith("-")
+    digits = value.lstrip("-")
+    base = 10
+    if digits.lower().startswith("0x"):
+        digits, base = digits[2:], 16
+    digits = digits.lstrip("0") or "0"
+    number = int(digits, base) if len(digits) <= 40 else 10 ** 60
+    return -number if negative else number
 
 # The texts in the SET clause of an UPDATE, in order, read from the raw line. None when they
 # can't be told for sure: the statement runs over several lines or shares its line.
@@ -1578,12 +1620,14 @@ def compact_queries_check(file: io, file_path: str) -> None:
     lines, sql_lines = read_sql_lines(file)
 
     patterns = {}  # pattern key -> list of runs, a run being the lines of back-to-back statements
+    run_rows = set()  # the rows named by the run in progress, see `row` below
     previous_key = None
     previous_last_line = 0
 
     for first_line, last_line, head, statement in split_statements(sql_lines):
         statement = re.sub(r"\s+", " ", statement)
         key = None
+        row = None  # for an UPDATE that computes from the row: the row it names, None otherwise
 
         match = SIMPLE_DELETE.match(statement)
         if match:
@@ -1592,7 +1636,9 @@ def compact_queries_check(file: io, file_path: str) -> None:
             match = INSERT_STATEMENT.match(statement)
             # Only a single-row INSERT can be merged into the one next to it
             if match and len(split_top_level(match.group(3))) == 1:
-                key = ("INSERT", match.group(1), re.sub(r"\s+", "", match.group(2) or ""))
+                # INSERT and INSERT IGNORE treat a duplicate key differently: they don't merge
+                ignore = re.match(r"INSERT\s+IGNORE\b", statement, re.IGNORECASE) is not None
+                key = ("INSERT", match.group(1), re.sub(r"\s+", "", match.group(2) or ""), ignore)
         if not key:
             match = UPDATE_STATEMENT.match(statement)
             if match and match.group(3):
@@ -1602,18 +1648,28 @@ def compact_queries_check(file: io, file_path: str) -> None:
                     # The content of strings is gone by now, so the texts of the SET clause are read
                     # from the line itself: 'uno' and 'dos' are not the same SET
                     texts = set_clause_texts(lines, sql_lines, first_line, last_line, set_clause)
-                    if texts is not None:
+                    assignments = set_assignments(set_clause)
+                    # `x` = `x` + 1 gives another result when it runs twice on a row. Merged with IN
+                    # it runs once, so such UPDATEs only merge when they name different rows.
+                    computed = any(not PLAIN_VALUE.fullmatch(value) for column, value in assignments)
+                    changes_filter = filter_match.group(1).lower() in [column.lower() for column, value in assignments]
+                    if texts is not None and not (computed and changes_filter):
                         key = ("UPDATE", match.group(1), set_clause + " WHERE " + filter_match.group(1), texts)
+                        if computed:
+                            row = filter_match.group(2)
 
         if key:
             mark_applicable("Compact queries check")
             runs = patterns.setdefault(key, [])
             # Back to back means on the very next line. A comment or a blank line in between
             # keeps the two apart on purpose, one block per creature or quest with its own note.
-            if key == previous_key and first_line <= previous_last_line + 1:
+            same_row = row is not None and (row.startswith("@") or row in run_rows)
+            if key == previous_key and first_line <= previous_last_line + 1 and not same_row:
                 runs[-1].append(first_line)
             else:
                 runs.append([first_line])
+                run_rows = set()
+            run_rows.add(row)
         previous_key = key
         previous_last_line = last_line
 
@@ -1652,6 +1708,10 @@ CHECK_TERM = re.compile(
     r"`(\w+)`\s*(?:between\s+" + CHECK_NUMBER + r"\s+and\s+" + CHECK_NUMBER + r"|(>=|<=|=)\s*" + CHECK_NUMBER + ")",
     re.IGNORECASE)
 
+# A number of a CHECK constraint, a whole one kept exact
+def check_number(text: str):
+    return float(text) if "." in text else int(text)
+
 # The limits a CHECK constraint puts on single columns: column -> [lowest, highest], None for
 # no limit. Understands `column` >= / <= / = number and BETWEEN, joined by AND. Anything else
 # (OR, two columns compared, a function) gives no limits at all rather than a guess.
@@ -1664,10 +1724,10 @@ def check_limits(expression: str) -> dict:
     for column, low, high, operator, number in CHECK_TERM.findall(expression):
         limit = limits.setdefault(column.lower(), [None, None])
         if not operator:
-            low, high = float(low), float(high)
+            low, high = check_number(low), check_number(high)
         else:
-            low = float(number) if operator in (">=", "=") else None
-            high = float(number) if operator in ("<=", "=") else None
+            low = check_number(number) if operator in (">=", "=") else None
+            high = check_number(number) if operator in ("<=", "=") else None
         if low is not None:
             limit[0] = low if limit[0] is None else max(limit[0], low)
         if high is not None:
@@ -1681,7 +1741,13 @@ def apply_check(columns: dict, clause: str) -> None:
         return
     for column, limit in check_limits(match.group(1).rstrip().rstrip(",")).items():
         if column in columns:
-            columns[column] = columns[column][:2] + limit
+            # Every CHECK of a column has to hold: the new limits narrow the ones already there
+            low, high = (columns[column][2:4] if len(columns[column]) == 4 else [None, None])
+            if limit[0] is not None:
+                low = limit[0] if low is None else max(low, limit[0])
+            if limit[1] is not None:
+                high = limit[1] if high is None else min(high, limit[1])
+            columns[column] = columns[column][:2] + [low, high]
 
 # The columns of one CREATE TABLE body: column -> [type, unsigned], followed by the lowest
 # and highest value when a CHECK constraint of the table limits the column
@@ -1759,6 +1825,67 @@ def sanitized_sql(content: str, prepared: bool = True) -> str:
                 statement_literals = len(literals)
     return "\n".join(kept)
 
+# Apply one statement of a schema file to the tables read so far. Anything but CREATE, DROP,
+# RENAME and ALTER TABLE changes nothing.
+def apply_schema_statement(tables: dict, statement: str) -> None:
+    match = re.match(r"DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(.*)", statement, re.IGNORECASE | re.DOTALL)
+    if match:
+        for name in re.findall(r"`(\w+)`", match.group(1)):
+            tables.pop(name.lower(), None)
+        return
+
+    match = re.match(
+        r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`(\w+)`\s*\((.*)\)", statement, re.IGNORECASE | re.DOTALL)
+    if match:
+        tables[match.group(1).lower()] = integer_columns(match.group(2))
+        return
+
+    match = re.match(r"RENAME\s+TABLE\s+(.*)", statement, re.IGNORECASE | re.DOTALL)
+    if match:
+        for old, new in re.findall(r"`(\w+)`\s+TO\s+`(\w+)`", match.group(1), re.IGNORECASE):
+            if old.lower() in tables:
+                tables[new.lower()] = tables.pop(old.lower())
+        return
+
+    match = re.match(r"ALTER\s+TABLE\s+`(\w+)`(.*)", statement, re.IGNORECASE | re.DOTALL)
+    if not match:
+        return
+    table = match.group(1).lower()
+    columns = tables.setdefault(table, {})
+    for clause in split_top_level(match.group(2)):
+        change = re.match(
+            r"(ADD|MODIFY|CHANGE)\s+(?:COLUMN\s+)?(?:`(\w+)`\s+(?=`))?" + COLUMN_DEFINITION.pattern,
+            clause, re.IGNORECASE | re.DOTALL)
+        if change:
+            # MODIFY and CHANGE keep the CHECK constraints of the column, so its limits stay
+            previous = columns.get((change.group(2) or change.group(3)).lower(), [])
+            limits = previous[2:4] if change.group(1).upper() != "ADD" else []
+            if change.group(2):
+                columns.pop(change.group(2).lower(), None)  # CHANGE `old` `new` ...
+            columns[change.group(3).lower()] = [
+                change.group(4).lower(), "unsigned" in change.group(5).lower()] + limits
+            continue
+        if re.match(r"ADD\s+(?:CONSTRAINT\s+(?:`\w+`\s+)?)?CHECK\b", clause, re.IGNORECASE):
+            apply_check(columns, clause)
+            continue
+        if re.match(r"DROP\s+(?:CHECK|CONSTRAINT)\b", clause, re.IGNORECASE):
+            # The schema does not keep constraint names: forget every limit of the table
+            for column in columns:
+                columns[column] = columns[column][:2]
+            continue
+        change = re.match(r"DROP\s+(?:COLUMN\s+)?`(\w+)`", clause, re.IGNORECASE)
+        if change:
+            columns.pop(change.group(1).lower(), None)
+            continue
+        change = re.match(r"RENAME\s+COLUMN\s+`(\w+)`\s+TO\s+`(\w+)`", clause, re.IGNORECASE)
+        if change and change.group(1).lower() in columns:
+            columns[change.group(2).lower()] = columns.pop(change.group(1).lower())
+            continue
+        change = re.match(r"RENAME\s+(?:TO\s+|AS\s+)?`(\w+)`$", clause.strip(), re.IGNORECASE)
+        if change:
+            tables[change.group(1).lower()] = tables.pop(table)
+            table = change.group(1).lower()
+
 # The column types of every table, read from the SQL of the repository: the base files, then
 # the updates, which add, change, rename and drop columns. Returns table -> {column: [type,
 # unsigned]}, names in lower case. A table name used in more than one database is left out,
@@ -1785,42 +1912,10 @@ def load_schema() -> dict:
                 if rows:
                     raw = raw[:rows.start()]
             content = sanitized_sql(raw.decode("utf-8-sig", errors = "replace"))
-            for match in re.finditer(r"DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?`(\w+)`", content, re.IGNORECASE):
-                tables.pop(match.group(1).lower(), None)
-            for match in re.finditer(
-                    r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?`(\w+)`\s*\((.*?)\n\)", content,
-                    re.IGNORECASE | re.DOTALL):
-                tables[match.group(1).lower()] = integer_columns(match.group(2))
-            for match in re.finditer(r"RENAME\s+TABLE\s+`(\w+)`\s+TO\s+`(\w+)`", content, re.IGNORECASE):
-                if match.group(1).lower() in tables:
-                    tables[match.group(2).lower()] = tables.pop(match.group(1).lower())
-            for match in re.finditer(r"ALTER\s+TABLE\s+`(\w+)`(.*?);", content, re.IGNORECASE | re.DOTALL):
-                columns = tables.setdefault(match.group(1).lower(), {})
-                for clause in split_top_level(match.group(2)):
-                    change = re.match(
-                        r"(ADD|MODIFY|CHANGE)\s+(?:COLUMN\s+)?(?:`(\w+)`\s+(?=`))?" + COLUMN_DEFINITION.pattern,
-                        clause, re.IGNORECASE | re.DOTALL)
-                    if change:
-                        if change.group(2):
-                            columns.pop(change.group(2).lower(), None)  # CHANGE `old` `new` ...
-                        columns[change.group(3).lower()] = [
-                            change.group(4).lower(), "unsigned" in change.group(5).lower()]
-                        continue
-                    if re.match(r"ADD\s+(?:CONSTRAINT\s+(?:`\w+`\s+)?)?CHECK\b", clause, re.IGNORECASE):
-                        apply_check(columns, clause)
-                        continue
-                    if re.match(r"DROP\s+(?:CHECK|CONSTRAINT)\b", clause, re.IGNORECASE):
-                        # The schema does not keep constraint names: forget every limit of the table
-                        for column in columns:
-                            columns[column] = columns[column][:2]
-                        continue
-                    change = re.match(r"DROP\s+(?:COLUMN\s+)?`(\w+)`", clause, re.IGNORECASE)
-                    if change:
-                        columns.pop(change.group(1).lower(), None)
-                        continue
-                    change = re.match(r"RENAME\s+COLUMN\s+`(\w+)`\s+TO\s+`(\w+)`", clause, re.IGNORECASE)
-                    if change and change.group(1).lower() in columns:
-                        columns[change.group(2).lower()] = columns.pop(change.group(1).lower())
+            # One statement after the other, as the server runs them: a table renamed after its
+            # column changed keeps the change
+            for statement in content.split(";"):
+                apply_schema_statement(tables, statement.strip())
 
     schema_cache = {}
     seen = {}
@@ -1846,18 +1941,20 @@ def value_range_check(file: io, file_path: str) -> None:
         column_type = load_schema().get(table.lower(), {}).get(column.lower())
         if not column_type:
             return False
+        shown_value = value if len(value) <= 40 else f"{value[:20]}... ({len(value)} characters)"
 
         if len(column_type) == 4:
             mark_applicable("Value range check")
             low, high = column_type[2], column_type[3]
-            number = float(int(value, 16)) if value.lower().startswith("0x") else float(value)
+            # A whole number is compared as it is: as a float it would lose its last digits
+            number = float(value) if "." in value else whole_number(value)
             if (low is not None and number < low) or (high is not None and number > high):
                 if low is not None and high is not None:
-                    allowed = f"{low:g} to {high:g}"
+                    allowed = f"{low} to {high}"
                 else:
-                    allowed = f"at least {low:g}" if high is None else f"at most {high:g}"
+                    allowed = f"at least {low}" if high is None else f"at most {high}"
                 print_error_with_spacing(
-                    f"Value {value} breaks the CHECK constraint on `{column}` of `{table}` ({allowed}). "
+                    f"Value {shown_value} breaks the CHECK constraint on `{column}` of `{table}` ({allowed}). "
                     f"{file_path} at line {line_number}{NOTIFY_MAINTAINER}",
                     "value_range")
                 return True
@@ -1867,12 +1964,12 @@ def value_range_check(file: io, file_path: str) -> None:
         mark_applicable("Value range check")
         bits = INTEGER_BITS[column_type[0]]
         lowest, highest = (0, 2 ** bits - 1) if column_type[1] else (-2 ** (bits - 1), 2 ** (bits - 1) - 1)
-        number = int(value, 16) if value.lower().startswith("0x") else int(value, 10)
+        number = whole_number(value)
         if lowest <= number <= highest:
             return False
         shown_type = column_type[0].upper() + (" UNSIGNED" if column_type[1] else "")
         print_error_with_spacing(
-            f"Value {value} does not fit `{column}` of `{table}` ({shown_type}: {lowest} to {highest}). "
+            f"Value {shown_value} does not fit `{column}` of `{table}` ({shown_type}: {lowest} to {highest}). "
             f"{file_path} at line {line_number}{NOTIFY_MAINTAINER}",
             "value_range")
         return True
@@ -1901,6 +1998,20 @@ def value_range_check(file: io, file_path: str) -> None:
     if check_failed:
         fail_check("Value range check")
 
+UNVERIFIED_OR_NULL = re.compile(
+    r"\(\s*`?VerifiedBuild`?\s+IS\s+NULL\s+OR\s+`?VerifiedBuild`?\s*=\s*0\s*\)"
+    r"|\(\s*`?VerifiedBuild`?\s*=\s*0\s+OR\s+`?VerifiedBuild`?\s+IS\s+NULL\s*\)", re.IGNORECASE)
+
+# True when the WHERE clause limits every row it selects by the condition: the condition is
+# there, not negated, and no OR offers another way in
+def filters_on(where: str, condition: str) -> bool:
+    if re.search(r"\bOR\b|\|\|", where, re.IGNORECASE):
+        return False
+    match = re.search(condition, where, re.IGNORECASE)
+    if not match:
+        return False
+    return re.search(r"\bNOT\s*\(?\s*$", where[:match.start()], re.IGNORECASE) is None
+
 # Warn when a statement writes a column whose retail value comes from a sniff, or changes which
 # script drives an entry. Warnings never fail the run: a reviewer decides with the evidence.
 def sniffable_data_check(file: io, file_path: str) -> None:
@@ -1922,7 +2033,9 @@ def sniffable_data_check(file: io, file_path: str) -> None:
             columns = [column for column, value in set_assignments(match.group(2))]
             sniffed = listed_columns(SNIFFED_COLUMNS, table, columns)
             # Rows stamped with VerifiedBuild 0 hold no sniffed data to protect
-            only_unverified = re.search(r"`?VerifiedBuild`?\s*=\s*0\b", match.group(3) or "", re.IGNORECASE)
+            # NULL is unverified too: (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0) is one condition
+            where = UNVERIFIED_OR_NULL.sub("`VerifiedBuild` = 0", match.group(3) or "")
+            only_unverified = filters_on(where, r"`?VerifiedBuild`?\s*=\s*0\b")
             if sniffed and not only_unverified:
                 remember(sniffed_writes, (table, "changed"), sniffed, first_line)
             scripts = [column for column in columns if column.lower() in script_columns]
@@ -1977,7 +2090,10 @@ def cjk_only_strings(statement: str, literals: list) -> list:
             count = value.count("''")
             spans.append((column, position, position + count))
             position += count
-        row_locale = any(text in CJK_LOCALES for text in literals[offset:position])
+        # The row is one of such a client when its `locale` column says so
+        row_locale = any(
+            column.lower() == "locale" and any(text in CJK_LOCALES for text in literals[start:end])
+            for column, start, end in spans)
         for column, start, end in spans:
             if row_locale or CJK_LOCALE_COLUMN.fullmatch(column):
                 exempt[start:end] = [True] * (end - start)
@@ -1987,10 +2103,14 @@ def cjk_only_strings(statement: str, literals: list) -> list:
         assignments = set_assignments(match.group(2))
         if sum(value.count("''") for column, value in assignments) != match.group(2).count("''"):
             return exempt
-        names_locale = any(text in CJK_LOCALES for text in literals)
         mark([value for column, value in assignments], [column for column, value in assignments], 0)
-        if names_locale:
-            exempt[:match.group(2).count("''")] = [True] * match.group(2).count("''")
+        # An UPDATE limited to the rows of such a client: `locale` = 'koKR' in its WHERE
+        where = match.group(3) or ""
+        strings_in_set = match.group(2).count("''")
+        for condition in re.finditer(r"`?locale`?\s*=\s*''", where, re.IGNORECASE):
+            position = strings_in_set + where[:condition.start()].count("''")
+            if literals[position] in CJK_LOCALES and filters_on(where, r"`?locale`?\s*=\s*''"):
+                exempt[:strings_in_set] = [True] * strings_in_set
         return exempt
 
     match = INSERT_STATEMENT.match(statement)

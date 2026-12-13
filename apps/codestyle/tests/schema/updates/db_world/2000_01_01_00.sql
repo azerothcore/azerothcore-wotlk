@@ -31,3 +31,10 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 ALTER TABLE `prep_fixture` MODIFY `ordered` SMALLINT UNSIGNED NOT NULL DEFAULT 0;
+
+-- Statements count in the order they stand: the column is narrowed, then the table renamed.
+-- A second CHECK narrows the first, and a MODIFY of the column keeps both.
+ALTER TABLE `order_fixture` MODIFY `n` TINYINT UNSIGNED NOT NULL DEFAULT 0;
+RENAME TABLE `order_fixture` TO `order_fixture_renamed`;
+ALTER TABLE `order_fixture_renamed` ADD CONSTRAINT `order_fixture_chk_3` CHECK (`pct` <= 50);
+ALTER TABLE `order_fixture_renamed` MODIFY `pct` FLOAT NOT NULL DEFAULT 1;

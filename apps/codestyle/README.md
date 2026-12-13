@@ -98,27 +98,31 @@ What each check fails on:
   the correct way to write one and `| N` would lose the template's bits.
 - **Compact queries**: statements on consecutive lines that differ only in the row they name: `DELETE ... WHERE x = N`,
   single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`, texts included (`'uno'` and `'dos'` are not
-  the same; an `UPDATE` with a text that runs over several lines is not compared). Only warns when a comment, a blank
-  line or another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
+  the same; an `UPDATE` with a text that runs over several lines is not compared). `INSERT` and `INSERT IGNORE` are not
+  merged with each other. An `UPDATE` that computes from the row (`` `x` = `x` + 1 ``) only counts over different rows
+  named by a number, and never when it changes the column it filters on: merged, it would run once where it ran twice.
+  Only warns when a comment, a blank line or another statement keeps them apart, and always only warns for
+  `smart_scripts` and `conditions`.
 - **Value range**: a whole number written into an integer column by an `UPDATE` or an `INSERT` with a column list that
   does not fit the type of the column, for example 4294967296 in `creature.phaseMask` (`INT UNSIGNED`) or -1 in an
   unsigned column, or a number that breaks a `CHECK` constraint of the table, for example 5 in
   `creature_template_model.Idx` (`Idx` <= 3). MySQL rejects such a statement, so the update can't be imported. The types
   and constraints are read on every run from `data/sql/base` and the `ALTER TABLE`s in `data/sql/updates` (or from
   `--schema-dir`), comments and string contents left out, except an `ALTER TABLE` kept whole in the string of a `SET
-  @variable` for a prepared statement (one built with `CONCAT` is not read); nothing is stored. A table name used in
-  more than one database is not checked, and neither is a constraint that is more than limits on single columns. A
-  finding in a multi-row `INSERT` names the line the statement starts on.
+  @variable` for a prepared statement (one built with `CONCAT` is not read); nothing is stored. The statements of an
+  update count in the order they stand, and every `CHECK` of a column has to hold, also after a `MODIFY` of the column.
+  A table name used in more than one database is not checked, and neither is a constraint that is more than limits on
+  single columns. A finding in a multi-row `INSERT` names the line the statement starts on.
 - **Sniffed data**: never fails. Warns when an `UPDATE` or `INSERT` writes a sniffed column (`SNIFFED_COLUMNS`), and
   when an `UPDATE` changes `AIName` or `ScriptName`. No warning for the `*_locale` tables, nor for an `UPDATE` limited
-  to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`).
-
+  to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`, not negated and without an `OR` that lets
+  other rows in).
 - **Client text**: never fails. Warns about the broken bar `¦` and box-drawing or block characters (`│`, `├`, `─`, ...)
   in a string. They are not in the font of every client language, which is why #25917 replaced them with ASCII in the
   `.pinfo` output. Comments are not looked at. Neither is a string only a Korean or Chinese client shows, whose own
   texts use these characters: one written to a column of that language (`locale_koKR`, `locale_zhCN`, `locale_zhTW`), or
-  in a row or an `UPDATE` that names such a locale (`'koKR'` in a `*_locale` table). The same text in `content_default`
-  is shown by every client and warns.
+  in a row or an `UPDATE` whose `locale` column names such a locale (`` `locale` = 'koKR' ``). The same text in
+  `content_default` is shown by every client and warns.
 
 The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `SPAWN_FLAG_COLUMNS`,
 `BITWISE_WARNING_COLUMNS`, `SNIFFED_COLUMNS`, `SCRIPT_COLUMNS`, `MARIADB_ONLY_SYNTAX`) are at the top of the script or
