@@ -508,6 +508,7 @@ public:
 
     /// For unit testing - initializes RBAC data without database access
     void InitRBACDataForTest();
+    void AddLegitCharacterForTest(ObjectGuid guid) { _legitCharacters.insert(guid); }
     uint32 GetAccountId() const { return _accountId; }
     Player* GetPlayer() const { return _player; }
     std::string const& GetPlayerName() const;

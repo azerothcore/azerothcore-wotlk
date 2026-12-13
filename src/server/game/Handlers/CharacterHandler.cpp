@@ -62,6 +62,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include <limits>
 
 namespace
 {
@@ -76,9 +77,13 @@ namespace
 
         ~CharacterChangeLock()
         {
-            if (!_reservedName.empty())
+            // A session gone before its commit completed never caches the character the commit may still save:
+            // keep its name reserved
+            if (!_reservedName.empty() && !_commitPending)
                 sCharacterCache->ReleaseCharacterName(_reservedName);
         }
+
+        void SetCommitPending(bool pending) { _commitPending = pending; }
 
         bool ReserveName(std::string const& name)
         {
@@ -91,6 +96,7 @@ namespace
 
     private:
         std::string _reservedName;
+        bool _commitPending = false;
     };
 
     bool AllowsBothTeams(WorldSession* session)
@@ -500,7 +506,8 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         bool allowTwoSideAccounts = AllowsBothTeams(this);
         uint32 skipCinematics = sWorld->getIntConfig(CONFIG_SKIP_CINEMATICS);
 
-        std::function<void(PreparedQueryResult)> finalizeCharacterCreation = [this, createInfo, createLock](PreparedQueryResult result)
+        std::function<void(PreparedQueryResult)> finalizeCharacterCreation =
+            [this, createInfo, createLock](PreparedQueryResult result)
         {
             if (PlayerLoading() || GetPlayer())
             {
@@ -664,8 +671,11 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
             LoginDatabase.CommitTransaction(trans);
 
-            AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(characterTransaction)).AfterComplete([this, newChar = std::move(newChar), createLock](bool success)
+            createLock->SetCommitPending(true);
+            AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(characterTransaction)).AfterComplete(
+                [this, newChar = std::move(newChar), createLock](bool success)
             {
+                createLock->SetCommitPending(false);
                 if (success)
                 {
                     LOG_INFO("entities.player.character", "Account: {} (IP: {}) Create Character: {} {}", GetAccountId(), GetRemoteAddress(), newChar->GetName(), newChar->GetGUID().ToString());
@@ -2122,8 +2132,8 @@ void WorldSession::HandleCharFactionOrRaceChange(WorldPacket& recvData)
 
     factionChangeInfo->FactionChange = (recvData.GetOpcode() == CMSG_CHAR_FACTION_CHANGE);
 
-    // Held until the change is queued for writing: a creation started after it reads the account's characters only
-    // once the character database's queue (in order with the default single worker) has written the change
+    // Held until the change is written: a creation started after it reads the account's characters only once the
+    // change is saved
     std::shared_ptr<CharacterChangeLock> changeLock = std::make_shared<CharacterChangeLock>();
     _charChangeLock = changeLock;
 
@@ -2150,22 +2160,27 @@ void WorldSession::HandleCharFactionOrRaceChange(WorldPacket& recvData)
     // As at creation, the account must not end up with characters in both teams
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_CREATE_INFO);
     stmt->SetData(0, GetAccountId());
-    stmt->SetData(1, sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM));
+    // Every character of the account, also past a lowered CharactersPerRealm
+    stmt->SetData(1, std::numeric_limits<uint32>::max());
 
     _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt)
         .WithChainingPreparedCallback([this, factionChangeInfo, queryChangeInfo, changeLock](
             QueryCallback& queryCallback, PreparedQueryResult result)
         {
+            // The changed character is on the account, so no row means the query failed
+            if (!result)
+            {
+                SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
+                return;
+            }
+
             TeamId newTeam = Player::TeamIdForRace(factionChangeInfo->Race);
             uint32 charactersOutsideNewTeam = 0;
-            if (result)
+            do
             {
-                do
-                {
-                    if (Player::TeamIdForRace(result->Fetch()[1].Get<uint8>()) != newTeam)
-                        ++charactersOutsideNewTeam;
-                } while (result->NextRow());
-            }
+                if (Player::TeamIdForRace(result->Fetch()[1].Get<uint8>()) != newTeam)
+                    ++charactersOutsideNewTeam;
+            } while (result->NextRow());
 
             // The changed character is still one of them
             if (charactersOutsideNewTeam > 1)
@@ -2820,7 +2835,9 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     stmt->SetData(1, lowGuid);
     trans->Append(stmt);
 
-    CharacterDatabase.CommitTransaction(trans);
+    // Keep the change lock until the change is written, whatever the number of character database workers
+    AddTransactionCallback(CharacterDatabase.AsyncCommitTransaction(trans))
+        .AfterComplete([changeLock = _charChangeLock.lock()](bool /*success*/) { });
 
     LOG_DEBUG("entities.player", "{} (IP: {}) changed race from {} to {}", GetPlayerInfo(), GetRemoteAddress(), oldRace, factionChangeInfo->Race);
 

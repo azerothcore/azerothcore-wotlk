@@ -25,9 +25,11 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 namespace
@@ -417,4 +419,55 @@ TEST_F(CharCreateRulesTest, FactionChangeRefusedWhileCreateIsPending)
     ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
     EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
     EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, FactionChangeTeamCheckReadsEveryCharacter)
+{
+    ON_CALL(*GetWorldMock(), IsPvPRealm()).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_ALLOW_TWO_SIDE_ACCOUNTS)).WillByDefault(Return(false));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHARACTERS_PER_REALM)).WillByDefault(Return(1u));
+
+    WorldSession* session = MakeCharSelectSession(310);
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9707);
+    AddCacheEntry(guid, 310, "Sidechanger0", RACE_HUMAN);
+    session->AddLegitCharacterForTest(guid);
+    WorldPacket change(CMSG_CHAR_FACTION_CHANGE, 32);
+    change << guid << std::string("Sidechanger") << uint8(0) << uint8(0) << uint8(0)
+           << uint8(0) << uint8(0) << uint8(0) << uint8(RACE_ORC);
+    session->HandleCharFactionOrRaceChange(change);
+
+    // A lowered CharactersPerRealm must not hide characters from the team check
+    std::unique_ptr<SQLOperation> op(CharacterDatabase.PopQueuedOperationForTest());
+    auto* task = dynamic_cast<PreparedStatementTask*>(op.get());
+    ASSERT_NE(task, nullptr);
+    EXPECT_EQ(task->GetStatementForTest()->GetIndex(), uint32(CHAR_SEL_CHAR_CREATE_INFO));
+    auto const& parameters = task->GetStatementForTest()->GetParameters();
+    ASSERT_GE(parameters.size(), 2u);
+    EXPECT_EQ(std::get<uint32>(parameters[1].data), std::numeric_limits<uint32>::max());
+    task->SetResultForTest(nullptr);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, FactionChangeRefusedWhenTeamQueryFails)
+{
+    ON_CALL(*GetWorldMock(), IsPvPRealm()).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_ALLOW_TWO_SIDE_ACCOUNTS)).WillByDefault(Return(false));
+
+    WorldSession* session = MakeCharSelectSession(311);
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9708);
+    AddCacheEntry(guid, 311, "Sidechanger1", RACE_HUMAN);
+    session->AddLegitCharacterForTest(guid);
+    WorldPacket change(CMSG_CHAR_FACTION_CHANGE, 32);
+    change << guid << std::string("Sidechanger") << uint8(0) << uint8(0) << uint8(0)
+           << uint8(0) << uint8(0) << uint8(0) << uint8(RACE_ORC);
+    session->HandleCharFactionOrRaceChange(change);
+
+    // The changed character is on the account: no row means the query failed
+    EXPECT_EQ(AnswerQueuedQuery(CharacterDatabase, nullptr), uint32(CHAR_SEL_CHAR_CREATE_INFO));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
+    EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 0u);
 }
