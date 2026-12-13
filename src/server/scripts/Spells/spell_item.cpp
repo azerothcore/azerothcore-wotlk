@@ -17,6 +17,7 @@
 
 #include "AreaDefines.h"
 #include "Battleground.h"
+#include "BattlegroundSA.h"
 #include "DBCStores.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -268,24 +269,29 @@ class spell_item_massive_seaforium_charge : public SpellScript
 
     void HandleItemRemove(SpellEffIndex /*effIndex*/)
     {
-        // The effect targets a destination (TARGET_DEST_CASTER), so there is no hit unit: take the charge from the caster.
+        // The effect targets a destination (TARGET_DEST_CASTER), so there is no hit unit:
+        // take the charge from the caster.
         if (Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr)
             caster->DestroyItemCount(ITEM_MASSIVE_SEAFORIUM_CHARGE, 1, true);
     }
 
-    // The dropped bomb spawns with its template faction, which only one team can use: give it the caster's faction,
-    // as Strand of the Ancients does for the bomb stacks it spawns for the attackers.
+    // The dropped bomb spawns with its template faction, which only one team can use. Give it the faction of the
+    // caster's battleground team, as Strand of the Ancients does for the bomb stacks it spawns for the attackers.
     void HandleDroppedBombFaction()
     {
-        Unit* caster = GetCaster();
+        Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
         if (!caster)
+            return;
+
+        Battleground* bg = caster->GetBattleground();
+        if (!bg || bg->GetBgTypeID() != BATTLEGROUND_SA)
             return;
 
         std::list<GameObject*> bombs;
         caster->GetGameObjectListWithEntryInGrid(bombs, GO_SEAFORIUM_BOMB, 1.0f);
         for (GameObject* bomb : bombs)
             if (bomb->GetSpellId() == GetSpellInfo()->Id)
-                bomb->SetUInt32Value(GAMEOBJECT_FACTION, caster->GetFaction());
+                bomb->SetUInt32Value(GAMEOBJECT_FACTION, BG_SA_Factions[caster->GetTeamId()]);
     }
 
     void Register() override
