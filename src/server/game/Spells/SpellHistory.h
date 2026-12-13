@@ -127,7 +127,7 @@ public:
     // Global cooldown
     [[nodiscard]] bool HasGlobalCooldown(SpellInfo const* spellInfo) const;
     [[nodiscard]] uint32 GetRemainingGlobalCooldown(SpellInfo const* spellInfo) const;
-    void AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration, Optional<Clock::time_point> queuedTime = {});
+    void AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration, Optional<Clock::time_point> earliestStart = {});
     void CancelGlobalCooldown(SpellInfo const* spellInfo);
 
     static void GetCooldownDurations(SpellInfo const* spellInfo, uint32 itemId, int32* cooldown, uint32* categoryId, int32* categoryCooldown);

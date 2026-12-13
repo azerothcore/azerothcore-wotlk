@@ -2714,7 +2714,7 @@ public:
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry = 0);
     void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
     bool CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry = 0);
-    [[nodiscard]] Optional<SystemTimePoint> GetExecutingCastRequestQueuedTime() const { return _executingCastRequestQueuedTime; }
+    [[nodiscard]] Optional<SystemTimePoint> GetQueuedCastEarliestGcdStart() const;
 
 protected:
     Unit* SelectCharmedAIGroupTarget(float distance) const;
