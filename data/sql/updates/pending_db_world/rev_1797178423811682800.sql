@@ -747,7 +747,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 -- each Cannoneer then emotes and its cannon fires (custom anim 0). East battery (Officer 99207): the same cadence,
 -- silent, for its left, right or both cannons. Timings: 9.1.5.42010 (two sniffs) and 12.0.1.66044; positions and
 -- the Officers' facings: WotLK Classic 3.4.x.
-DELETE FROM `creature_text` WHERE (`CreatureID` = 23844 AND `GroupID` BETWEEN 1 AND 10) OR `CreatureID` = 23770;
+DELETE FROM `creature_text` WHERE (`CreatureID` = 23844 AND `GroupID` IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)) OR `CreatureID` = 23770;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (23844, 1, 0, 'Mr. Ely!', 12, 7, 100, 5, 0, 0, 22455, 0, 'Westguard Officer'),
 (23844, 2, 0, 'Where are my recovered cannonballs?', 12, 7, 100, 6, 0, 0, 22456, 0, 'Westguard Officer'),
@@ -899,8 +899,9 @@ UPDATE `gameobject` SET `position_x`=1331.8473, `position_y`=-3448.5557, `positi
 UPDATE `gameobject` SET `position_x`=1335.9479, `position_y`=-3458.2119, `position_z`=175.4592, `orientation`=4.302239, `rotation0`=0, `rotation1`=0, `rotation2`=-0.8362856, `rotation3`=0.5482941, `VerifiedBuild`=54261 WHERE `id`=186449 AND `guid`=57955; -- Cannon
 
 -- Westguard Lumberjack 23836: 14 Lumberjacks, one per tree (AC had 12; two stood at the road pile, where no
--- Lumberjack goes in WotLK Classic). Twelve chop, then carry the wood to their spot at one of three piles and
--- walk back; the two nearest the road never leave their tree (105 sightings). Cycle, WotLK Classic 3.4.x (63
+-- Lumberjack goes in WotLK Classic). Twelve chop, then carry the wood to a fixed spot at one of three piles
+-- (five spots are shared by two Lumberjacks, as sniffed) and walk back; the two nearest the road never leave
+-- their tree (105 sightings). Cycle, WotLK Classic 3.4.x (63
 -- sniffs in the ingest, 3 parses for the timings): at the tree the axe comes out and chopping (emote 234)
 -- starts 3.3 s later; after 92-160 s chopping stops, the axe goes away and the Lumberjack turns into the
 -- wood-carrying model (aura 43675 "Wood Transform" = display 89 of entry 23838; AC's spell row has no
