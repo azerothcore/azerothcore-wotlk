@@ -46,7 +46,8 @@ Only present when the sniffer talked to, traded with or quested at the NPC.
 - `creature_text` (`SMSG_MESSAGECHAT`): `Text`, `Type`, `Language`. Nothing else in the row is in that packet.
 - Gossip (`SMSG_GOSSIP_MESSAGE`): `creature_template.gossip_menu_id`, `gossip_menu` `MenuID`, `TextID`,
   `gossip_menu_option` `OptionIcon`, `OptionText`, `BoxCoded`, `BoxMoney`, `BoxText`; `points_of_interest`.
-- `npc_vendor` `item`, `slot`, `maxcount`, `ExtendedCost`; `npc_trainer`, `trainer`, `trainer_spell`.
+- `npc_vendor` `item`, `slot`, `maxcount`, `ExtendedCost`; `trainer`, `trainer_spell` (`npc_trainer` is a leftover
+  table the core no longer reads).
 - Quest dialogs: `quest_details`, `quest_offer_reward`, `quest_request_items`, `quest_greeting`.
 
 ## Other packets
@@ -54,7 +55,7 @@ Only present when the sniffer talked to, traded with or quested at the NPC.
 No NPC interaction involved, each needs its own situation.
 
 - `playercreateinfo` position: the character list entry of a character flagged as first login (created, never
-  logged in).
+  logged in). It has no facing: WPP writes `orientation` as 0.
 - `creature_template_spell` `Spell`: the action bar sent when the sniffer controls the creature (pet, charm, vehicle).
 - `spell_target_position`: the destination of a spell cast the sniffer saw.
 
@@ -63,7 +64,8 @@ No NPC interaction involved, each needs its own situation.
 WPP builds these from other packets or from the DB it is connected to. Check each against the parsed sniff itself.
 
 - Broadcast text ids (`creature_text.BroadcastTextId`, `gossip_menu_option` `*BroadcastTextID`,
-  `npc_text.BroadcastTextID*`): looked up by matching the sniffed text against `broadcast_text`.
+  `npc_text.BroadcastTextID*`): looked up by matching the sniffed text against `broadcast_text`. Exception: a 3.4.x
+  text query response sends the `npc_text` ids and probabilities themselves, and no texts.
 - `creature_text` `Emote` and `Sound`: an `SMSG_EMOTE` or `SMSG_PLAY_SOUND` from that creature within a second of the
   text (the emote usually comes ~200 ms earlier), so the pairing is a guess.
 - `gossip_menu_option` `OptionType`, `OptionNpcFlag` (guessed from the NPC's flags), `ActionMenuID`, `ActionPoiID`
@@ -86,8 +88,10 @@ WPP builds these from other packets or from the DB it is connected to. Check eac
 - Parser placeholders, never evidence: `guid`, `spawntimesecs`, `wander_distance`, `MovementType`, `currentwaypoint`,
   `curhealth`, `curmana`, `path_id`, `creature_text` `GroupID`, `ID`, `Probability`, `Duration`, `TextRange`, `comment`.
 - Server-side: `AIName`, `ScriptName`, `flags_extra`, `exp`, `dmgschool`, damage, armor and experience modifiers,
-  variances, `speed_swim`, `speed_flight`, `detection_range`, loot ids, gold, `RegenHealth`, `CreatureImmunitiesId`,
+  variances, `item_template.spellppmRate_*`, `detection_range`, loot ids, gold, `RegenHealth`, `CreatureImmunitiesId`,
   `difficulty_entry_*`, `npc_vendor.incrtime`, and whole tables such as `quest_template_addon`,
   `creature_template_movement`, `creature_movement_override`, `*_loot_template`, `smart_scripts`, `conditions`.
+- `creature_template` `speed_swim`, `speed_flight`: object updates carry every movement speed, but as the runtime
+  value; WPP writes only `speed_walk` and `speed_run`. Convert and check for active effects before using one.
 - `broadcast_text`: client data (DBC/DB2) of later expansions, no 3.3.5 packet carries it. It stays in the linter
   list because its rows are still retail data.

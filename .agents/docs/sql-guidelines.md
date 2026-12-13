@@ -83,7 +83,7 @@ dry-run fails on a file the updater can't apply.
   (53, 60, 69, 103, 113, 204, 207, 232, 233, `RANDOM_MOVE`) → `systems/movement.md`
 - `UPDATE` or `INSERT` on `creature`, `gameobject`, `creature_template*`, `gameobject_template*`, `*_addon`,
   `*_questitem`, `creature_equip_template`, `creature_model_info`, `creature_text`, `broadcast_text`, `item_template`,
-  `quest_*`, `gossip_menu*`, `npc_text`, `npc_vendor`, `npc_trainer`, `trainer*`, `page_text`, `points_of_interest`,
+  `quest_*`, `gossip_menu*`, `npc_text`, `npc_vendor`, `trainer*`, `page_text`, `points_of_interest`,
   `playercreateinfo`, `spell_target_position`, `*_locale` →
   `systems/sniffed-fields.md`
 - `spell_script_names` → `systems/spells.md`
