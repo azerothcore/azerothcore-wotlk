@@ -22,6 +22,7 @@
 #include "CellImpl.h"
 #include "CharmInfo.h"
 #include "Common.h"
+#include "CreatureAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
@@ -5805,6 +5806,21 @@ void AuraEffect::HandleAuraModFaction(AuraApplication const* aurApp, uint8 mode,
         target->RestoreFaction();
         if (target->IsPlayer())
             target->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+
+        // End fights the restored faction made friendly (sparring creatures); creatures left without an enemy evade
+        if (target->IsAlive() && target->IsInCombat())
+        {
+            std::vector<ObjectGuid> fighters = { target->GetGUID() };
+            for (auto const& pair : target->GetCombatManager().GetPvECombatRefs())
+                fighters.push_back(pair.first);
+
+            target->StopAttackingInvalidTarget();
+            target->GetCombatManager().RevalidateCombat();
+            for (ObjectGuid const& guid : fighters)
+                if (Creature* creature = ObjectAccessor::GetCreature(*target, guid))
+                    if (creature->IsAIEnabled && creature->IsAlive() && !creature->IsInCombat())
+                        creature->AI()->EnterEvadeMode(CreatureAI::EVADE_REASON_NO_HOSTILES);
+        }
     }
 }
 
