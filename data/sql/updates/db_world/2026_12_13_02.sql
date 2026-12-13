@@ -1,3 +1,4 @@
+-- DB update 2026_12_13_01 -> 2026_12_13_02
 -- Replace the SCRIPT_COMMAND_CAST_SPELL waypoint scripts 1038, 1077, 1079 and 1136 with SmartAI.
 -- The old scripts logged "no target unit found" errors when the target creature was dead or out of range.
 DELETE FROM `waypoint_scripts` WHERE `id` IN (1038, 1077, 1079, 1136);
