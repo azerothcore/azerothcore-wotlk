@@ -806,11 +806,11 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
                     player->GetSession()->SendPacket(&data);
                 }
 
-                // Removed from their original group while in a battleground or battlefield raid: the player is still
-                // in that raid, so send it instead of an empty list, which would clear the raid on the client
-                Group* raid = (!isBGGroup() && !isBFGroup()) ? player->GetGroup() : nullptr;
-                if (raid)
-                    raid->SendUpdateToPlayer(player->GetGUID());
+                // The player may still be in a group: the battleground or battlefield raid when removed from the
+                // original group, or the original group when removed from the raid. Send it instead of an empty
+                // list, which would clear that group on the client
+                if (Group* group = player->GetGroup())
+                    group->SendUpdateToPlayer(player->GetGUID());
                 else
                 {
                     // Do we really need to send this opcode?
