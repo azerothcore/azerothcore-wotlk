@@ -1782,6 +1782,20 @@ void AuraEffect::HandleModStealthDetect(AuraApplication const* aurApp, uint8 mod
     target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer());
 }
 
+namespace
+{
+    // Creatures react on the delayed AI notify, so a cast sent right behind a stealth break
+    // (Flight Form out of Prowl, Stealth out of Shadowmeld) is handled before they aggro
+    void UpdateVisibilityOnStealthLoss(Unit* target)
+    {
+        if (!target->IsInWorld())
+            return;
+
+        target->WorldObject::UpdateObjectVisibility();
+        target->AddToNotify(NOTIFY_AI_RELOCATION);
+    }
+}
+
 void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, bool apply) const
 {
     if (!(mode & AURA_EFFECT_HANDLE_CHANGE_AMOUNT_SEND_FOR_CLIENT_MASK))
@@ -1829,16 +1843,12 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
 
     bool const forced = target->IsPlayer() || target->GetOwnerGUID().IsPlayer() || target->GetMap()->Instanceable();
     if (apply || !forced)
-        target->UpdateObjectVisibility(forced, true);
-    else if (target->IsInWorld())
     {
-        // Creatures react on the delayed AI notify, so a cast sent right behind the stealth break
-        // (Flight Form out of Prowl, Stealth out of Shadowmeld) is handled before they aggro
-        target->WorldObject::UpdateObjectVisibility();
-        target->AddToNotify(NOTIFY_AI_RELOCATION);
+        target->UpdateObjectVisibility(forced, true);
+        target->bRequestForcedVisibilityUpdate = false;
     }
-
-    target->bRequestForcedVisibilityUpdate = false;
+    else
+        UpdateVisibilityOnStealthLoss(target);
 }
 
 void AuraEffect::HandleModStealthLevel(AuraApplication const* aurApp, uint8 mode, bool apply) const
@@ -1854,8 +1864,11 @@ void AuraEffect::HandleModStealthLevel(AuraApplication const* aurApp, uint8 mode
     else
         target->m_stealth.AddValue(type, -GetAmount());
 
-    // call functions which may have additional effects after chainging state of unit
-    target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer());
+    bool const forced = target->IsPlayer() || target->GetOwnerGUID().IsPlayer();
+    if (apply || !forced)
+        target->UpdateObjectVisibility(forced);
+    else
+        UpdateVisibilityOnStealthLoss(target);
 }
 
 void AuraEffect::HandleDetectAmore(AuraApplication const* aurApp, uint8 mode, bool apply) const
