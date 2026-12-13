@@ -13742,7 +13742,8 @@ bool Player::CanCaptureTowerPoint() const
            );
 }
 
-uint32 Player::GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 newfacialhair, BarberShopStyleEntry const* newSkin)
+uint32 Player::GetBarberShopCost(BarberShopStyleEntry const* newHairStyle, uint8 newHairColor,
+                                 BarberShopStyleEntry const* newFacialHair, BarberShopStyleEntry const* newSkin) const
 {
     uint8 level = GetLevel();
 
@@ -13754,7 +13755,8 @@ uint32 Player::GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 n
     uint8 facialhair = GetByteValue(PLAYER_BYTES_2, 0);
     uint8 skincolor = GetByteValue(PLAYER_BYTES, 0);
 
-    if ((hairstyle == newhairstyle) && (haircolor == newhaircolor) && (facialhair == newfacialhair) && (!newSkin || (newSkin->hair_id == skincolor)))
+    if ((hairstyle == newHairStyle->hair_id) && (haircolor == newHairColor) && (facialhair == newFacialHair->hair_id) &&
+        (!newSkin || (newSkin->hair_id == skincolor)))
         return 0;
 
     GtBarberShopCostBaseEntry const* bsc = sGtBarberShopCostBaseStore.LookupEntry(level - 1);
@@ -13762,21 +13764,47 @@ uint32 Player::GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 n
     if (!bsc)                                                // shouldn't happen
         return 0xFFFFFFFF;
 
-    float cost = 0;
+    // The client rounds the base cost, then each part on its own, to the nearest copper (half to even)
+    float const baseCost = std::nearbyint(bsc->cost);
+    auto partCost = [baseCost](float costModifier) { return uint32(std::nearbyint(baseCost * costModifier)); };
 
-    if (hairstyle != newhairstyle)
-        cost += bsc->cost;                                  // full price
+    uint32 cost = 0;
 
-    if ((haircolor != newhaircolor) && (hairstyle == newhairstyle))
-        cost += bsc->cost * 0.5f;                           // +1/2 of price
+    if (hairstyle != newHairStyle->hair_id)
+        cost += partCost(newHairStyle->costModifier);
+    else if (haircolor != newHairColor)
+        cost += partCost(0.5f);                             // colour only: half price
 
-    if (facialhair != newfacialhair)
-        cost += bsc->cost * 0.75f;                          // +3/4 of price
+    if (facialhair != newFacialHair->hair_id)
+        cost += partCost(newFacialHair->costModifier);
 
     if (newSkin && skincolor != newSkin->hair_id)
-        cost += bsc->cost * 0.75f;                          // +5/6 of price
+        cost += partCost(newSkin->costModifier);
 
-    return uint32(cost);
+    return cost;
+}
+
+uint32 Player::GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 newfacialhair,
+                                 BarberShopStyleEntry const* newSkin) const
+{
+    BarberShopStyleEntry const* newHairStyle = nullptr;
+    BarberShopStyleEntry const* newFacialHair = nullptr;
+
+    for (BarberShopStyleEntry const* style : sBarberShopStyleStore)
+    {
+        if (style->race != getRace() || style->gender != getGender())
+            continue;
+
+        if (style->type == 0 && style->hair_id == newhairstyle)
+            newHairStyle = style;
+        else if (style->type == 2 && style->hair_id == newfacialhair)
+            newFacialHair = style;
+    }
+
+    if (!newHairStyle || !newFacialHair)
+        return 0xFFFFFFFF;
+
+    return GetBarberShopCost(newHairStyle, newhaircolor, newFacialHair, newSkin);
 }
 
 void Player::InitGlyphsForLevel()
