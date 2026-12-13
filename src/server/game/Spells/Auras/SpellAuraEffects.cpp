@@ -1827,7 +1827,17 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
         target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_IMMUNE_OR_LOST_SELECTION);
     }
 
-    target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer() || target->GetMap()->Instanceable(), true);
+    bool const forced = target->IsPlayer() || target->GetOwnerGUID().IsPlayer() || target->GetMap()->Instanceable();
+    if (apply || !forced)
+        target->UpdateObjectVisibility(forced, true);
+    else if (target->IsInWorld())
+    {
+        // Creatures react on the delayed AI notify, so a cast sent right behind the stealth break
+        // (Flight Form out of Prowl, Stealth out of Shadowmeld) is handled before they aggro
+        target->WorldObject::UpdateObjectVisibility();
+        target->AddToNotify(NOTIFY_AI_RELOCATION);
+    }
+
     target->bRequestForcedVisibilityUpdate = false;
 }
 
