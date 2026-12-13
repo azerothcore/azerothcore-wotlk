@@ -111,12 +111,12 @@ func pohSpellGoHits(data []byte) (caster uint64, spellID uint32, hits []uint64, 
 // https://github.com/azerothcore/azerothcore-wotlk/pull/28816
 // https://github.com/azerothcore/azerothcore-wotlk/issues/21976
 // Prayer of Healing's party heal (TARGET_UNIT_LASTTARGET_AREA_PARTY) checked each member's line of sight
-// from the priest, so a member the target could see but the priest could not was skipped. It is now
-// checked from the target. The Glyph of Prayer of Healing HoT the priest casts on each member healed
-// ignores line of sight, so that member gets it too.
+// from the priest, so a member the target could see but the priest could not was skipped. Only the
+// target needs line of sight now. The Glyph of Prayer of Healing HoT the priest casts on each member
+// healed ignores line of sight, so that member gets it too.
 //
 // Oracle: the hit list of the priest's Prayer of Healing SMSG_SPELL_GO, and the glyph HoT aura.
-func TestAC_21976_PrayerOfHealingLoSFromTarget(t *testing.T) {
+func TestAC_21976_PrayerOfHealingPartyIgnoresLoS(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
 		Tags:     []string{"short", "spells", "cast", "issue"},
 		Runtime:  "short",
