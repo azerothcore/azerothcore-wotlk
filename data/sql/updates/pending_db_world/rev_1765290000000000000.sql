@@ -7,7 +7,7 @@ UPDATE `waypoint_data` SET `action` = 0 WHERE `id` = 1147810 AND `point` IN (3, 
 -- Invis Legion Hold Caster used a single static waypoint as a 3 second timer; use ON_UPDATE instead.
 DELETE FROM `waypoint_data` WHERE `id` IN (748780, 748790, 748800, 748810);
 UPDATE `creature_addon` SET `path_id` = 0 WHERE `guid` IN (74878, 74879, 74880, 74881);
-UPDATE `creature` SET `MovementType` = 0 WHERE `guid` IN (74878, 74879, 74880, 74881) AND `id1` = 21403;
+UPDATE `creature` SET `MovementType` = 0 WHERE `guid` IN (74878, 74879, 74880, 74881) AND `id` = 21403;
 
 UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` IN (28706, 29640, 21403);
 
