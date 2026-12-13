@@ -134,8 +134,10 @@ namespace lfg
             player->RemoveAurasDueToSpell(LFG_SPELL_LUCK_OF_THE_DRAW);
 
             // Xinef: Destroy group if only one player is left
+            // A battleground or battlefield raid is not the dungeon group: the player may have just joined it on
+            // their own after leaving the dungeon, with the dungeon group kept as the original group
             if (Group* group = player->GetGroup())
-                if (group->GetMembersCount() <= 1u)
+                if (!group->isBGGroup() && !group->isBFGroup() && group->GetMembersCount() <= 1u)
                     group->Disband();
         }
     }
