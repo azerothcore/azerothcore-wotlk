@@ -38,6 +38,7 @@
 enum MassiveSeaforiumCharge
 {
     ITEM_MASSIVE_SEAFORIUM_CHARGE = 39213,
+    GO_SEAFORIUM_BOMB             = 190753,
 };
 
 enum AlchemistStone
@@ -265,18 +266,32 @@ class spell_item_massive_seaforium_charge : public SpellScript
 {
     PrepareSpellScript(spell_item_massive_seaforium_charge);
 
-    void HandleItemRemove(SpellEffIndex  /*effIndex*/)
+    void HandleItemRemove(SpellEffIndex /*effIndex*/)
     {
-        if (!GetHitUnit() || !GetHitUnit()->ToPlayer())
+        // The effect targets a destination (TARGET_DEST_CASTER), so there is no hit unit: take the charge from the caster.
+        if (Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr)
+            caster->DestroyItemCount(ITEM_MASSIVE_SEAFORIUM_CHARGE, 1, true);
+    }
+
+    // The dropped bomb spawns with its template faction, which only one team can use: give it the caster's faction,
+    // as Strand of the Ancients does for the bomb stacks it spawns for the attackers.
+    void HandleDroppedBombFaction()
+    {
+        Unit* caster = GetCaster();
+        if (!caster)
             return;
 
-        Player* target = GetHitUnit()->ToPlayer();
-        target->DestroyItemCount(ITEM_MASSIVE_SEAFORIUM_CHARGE, 1, true);
+        std::list<GameObject*> bombs;
+        caster->GetGameObjectListWithEntryInGrid(bombs, GO_SEAFORIUM_BOMB, 1.0f);
+        for (GameObject* bomb : bombs)
+            if (bomb->GetSpellId() == GetSpellInfo()->Id)
+                bomb->SetUInt32Value(GAMEOBJECT_FACTION, caster->GetFaction());
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_item_massive_seaforium_charge::HandleItemRemove, EFFECT_0, SPELL_EFFECT_SUMMON_OBJECT_WILD);
+        OnEffectHit += SpellEffectFn(spell_item_massive_seaforium_charge::HandleItemRemove, EFFECT_0, SPELL_EFFECT_SUMMON_OBJECT_WILD);
+        AfterCast += SpellCastFn(spell_item_massive_seaforium_charge::HandleDroppedBombFaction);
     }
 };
 
