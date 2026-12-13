@@ -1785,7 +1785,9 @@ void AuraEffect::HandleModStealthDetect(AuraApplication const* aurApp, uint8 mod
 namespace
 {
     // Creatures react on the delayed AI notify, so a cast sent right behind a stealth break
-    // (Flight Form out of Prowl, Stealth out of Shadowmeld) is handled before they aggro
+    // (Flight Form out of Prowl, Stealth out of Shadowmeld) is handled before they aggro.
+    // Players only: a creature's delayed AI notify doesn't check players, and players' notifies skip a creature
+    // that has one pending.
     void UpdateVisibilityOnStealthLoss(Unit* target)
     {
         if (!target->IsInWorld())
@@ -1841,14 +1843,13 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
         target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_IMMUNE_OR_LOST_SELECTION);
     }
 
-    bool const forced = target->IsPlayer() || target->GetOwnerGUID().IsPlayer() || target->GetMap()->Instanceable();
-    if (apply || !forced)
+    if (!apply && target->IsPlayer())
+        UpdateVisibilityOnStealthLoss(target);
+    else
     {
-        target->UpdateObjectVisibility(forced, true);
+        target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer() || target->GetMap()->Instanceable(), true);
         target->bRequestForcedVisibilityUpdate = false;
     }
-    else
-        UpdateVisibilityOnStealthLoss(target);
 }
 
 void AuraEffect::HandleModStealthLevel(AuraApplication const* aurApp, uint8 mode, bool apply) const
@@ -1864,11 +1865,10 @@ void AuraEffect::HandleModStealthLevel(AuraApplication const* aurApp, uint8 mode
     else
         target->m_stealth.AddValue(type, -GetAmount());
 
-    bool const forced = target->IsPlayer() || target->GetOwnerGUID().IsPlayer();
-    if (apply || !forced)
-        target->UpdateObjectVisibility(forced);
-    else
+    if (!apply && target->IsPlayer())
         UpdateVisibilityOnStealthLoss(target);
+    else
+        target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer());
 }
 
 void AuraEffect::HandleDetectAmore(AuraApplication const* aurApp, uint8 mode, bool apply) const
