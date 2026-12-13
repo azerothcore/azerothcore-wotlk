@@ -9580,8 +9580,11 @@ bool ObjectMgr::IsValidCharterName(std::string_view name, LocaleConstant locale)
     if (wname.size() < minName)
         return false;
 
-    // Check Reserved Name
-    if (sObjectMgr->IsReservedName(name, locale))
+    // The client checks guild and arena team names against the profanity filters only, not NamesReserved.dbc,
+    // so only the reserved names from the DB apply here
+    std::wstring lowerName = wname;
+    wstrToLower(lowerName);
+    if (sObjectMgr->IsReservedNameDB(lowerName))
         return false;
 
     // Check Profanity Name

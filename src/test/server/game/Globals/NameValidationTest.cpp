@@ -107,7 +107,7 @@ TEST_F(NameValidationTest, PerLocaleReservedAndProfanityFilters)
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Blanc", true, LOCALE_frFR), CHAR_NAME_PROFANE);
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Leblanc", true, LOCALE_frFR), CHAR_NAME_PROFANE);
     EXPECT_EQ(ObjectMgr::CheckPetName("Garde", LOCALE_frFR), PET_NAME_RESERVED);
-    EXPECT_FALSE(ObjectMgr::IsValidCharterName("The Devin", LOCALE_frFR));
+    EXPECT_FALSE(ObjectMgr::IsValidCharterName("Le Blanc", LOCALE_frFR));
 
     // Language -1 entries apply to every locale
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Con", true, LOCALE_enUS), CHAR_NAME_RESERVED);
@@ -161,6 +161,25 @@ TEST_F(NameValidationTest, WordBoundariesRegexAndCaseFolding)
             "\xD0\x9D\xD0\xB5\xD0\xB8\xD0\xB7\xD0\xB2\xD0\xB5\xD1\x81\xD1\x82\xD0\xBD\xD0\xBE\xD1\x81\xD1\x82",
             true, LOCALE_ruRU),
         CHAR_NAME_SUCCESS);
+}
+
+TEST_F(NameValidationTest, CharterNamesSkipReservedDbcFilters)
+{
+    AddReservedDbc(1, "\\<the\\>", LOCALE_enUS);
+    AddReservedDbc(2, "\\<raid\\>", -1);
+    AddReservedDbc(3, "\\<knight", LOCALE_enUS);
+    AddProfanityDbc(1, "\\<homo\\>", -1);
+    sObjectMgr->LoadReservedPlayerNamesDBC();
+    sObjectMgr->LoadProfanityNamesFromDBC();
+
+    // Guild and arena team names only go through the profanity filters
+    EXPECT_TRUE(ObjectMgr::IsValidCharterName("The Last Stand", LOCALE_enUS));
+    EXPECT_TRUE(ObjectMgr::IsValidCharterName("Raid or Die", LOCALE_enUS));
+    EXPECT_TRUE(ObjectMgr::IsValidCharterName("Knights of Ni", LOCALE_enUS));
+    EXPECT_FALSE(ObjectMgr::IsValidCharterName("Homo Sapiens", LOCALE_enUS));
+
+    // Player names still use the reserved filters
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Raid", true, LOCALE_enUS), CHAR_NAME_RESERVED);
 }
 
 TEST_F(NameValidationTest, LoginCheckSkipsDbcRegexFilters)
