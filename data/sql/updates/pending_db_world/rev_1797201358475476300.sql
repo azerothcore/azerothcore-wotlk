@@ -262,6 +262,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23564, 0, 8, 0, 0, 0, 100, 0, 7100, 12200, 14500, 22300, 0, 0, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Plagued Dragonflayer Tribesman - In Combat - Cast \'Cleave\''),
 (23564, 0, 9, 0, 0, 0, 100, 0, 4800, 14600, 17400, 24300, 0, 0, 11, 32736, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Plagued Dragonflayer Tribesman - In Combat - Cast \'Mortal Strike\''),
 (23564, 0, 10, 0, 1, 0, 100, 0, 30800, 74400, 30800, 74400, 0, 0, 11, 43327, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Plagued Dragonflayer Tribesman - Out of Combat - Cast \'Vomit\''),
+(23564, 0, 11, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 91, 7, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Plagued Dragonflayer Tribesman - On Aggro - Remove Flag Standstate Dead'),
 (24198, 0, 0, 0, 25, 0, 100, 512, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Plagued Dragonflayer Rune-Caster - On Reset - Set Event Phase 1'),
 (24198, 0, 1, 2, 8, 1, 100, 512, 43381, 0, 0, 0, 0, 0, 33, 24281, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Plagued Dragonflayer Rune-Caster - On Spellhit \'Plague Spray\' - Quest Credit \'Plagued Dragonflayer Spray Credit\' (Phase 1)'),
 (24198, 0, 2, 3, 61, 1, 100, 512, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 21, 40, 0, 0, 0, 0, 0, 0, 0, 'Plagued Dragonflayer Rune-Caster - On Link - Start Attacking Closest Player'),
