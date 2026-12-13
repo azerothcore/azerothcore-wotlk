@@ -602,12 +602,16 @@ void AchievementMgr::SaveToDB(CharacterDatabaseTransaction trans)
             stmt->SetData(1, iter->first);
             trans->Append(stmt);
 
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACHIEVEMENT_PROGRESS);
-            stmt->SetData(0, GetPlayer()->GetGUID().GetCounter());
-            stmt->SetData(1, iter->first);
-            stmt->SetData(2, iter->second.counter);
-            stmt->SetData(3, uint32(iter->second.date));
-            trans->Append(stmt);
+            // insert only for (counter != 0) is very important! daily streak resets and timed criterias rely on counter = 0 rows not appearing in DB
+            if (iter->second.counter)
+            {
+                stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_CHAR_ACHIEVEMENT_PROGRESS);
+                stmt->SetData(0, GetPlayer()->GetGUID().GetCounter());
+                stmt->SetData(1, iter->first);
+                stmt->SetData(2, iter->second.counter);
+                stmt->SetData(3, uint32(iter->second.date));
+                trans->Append(stmt);
+            }
 
             iter->second.changed = false;
 
@@ -1843,7 +1847,7 @@ bool AchievementMgr::IsCompletedCriteria(AchievementCriteriaEntry const* achieve
         }
     }
 
-    // pussywizard: progress will be deleted after getting the achievement (optimization)
+    // characters may have no progress for achievements completed before progress was kept
     // finished achievement should indicate criteria completed, since not finding progress would start some timed achievements and probably other things
     if (HasAchieved(achievement->ID))
     {
