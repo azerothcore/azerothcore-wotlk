@@ -255,7 +255,9 @@ struct boss_dorothee : public ScriptedAI
             DoActions(instance);
             _startIntro = true;
         }
-        DoMeleeAttackIfReady();
+
+        if (UpdateVictim())
+            DoMeleeAttackIfReady();
 
         _scheduler.Update(diff);
     }

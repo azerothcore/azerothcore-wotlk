@@ -201,10 +201,14 @@ uint8 Player::FindEquipSlot(ItemTemplate const* proto, uint32 slot, bool swap) c
         case INVTYPE_2HWEAPON:
             slots[0] = EQUIPMENT_SLOT_MAINHAND;
             if (CanDualWield() && CanTitanGrip() && proto->SubClass != ITEM_SUBCLASS_WEAPON_POLEARM && proto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF && proto->SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE)
-                if (Item* mhWeapon = GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
-                    if (ItemTemplate const* mhWeaponProto = mhWeapon->GetTemplate())
-                        if (mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_POLEARM && mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF && mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE)
-                            slots[1] = EQUIPMENT_SLOT_OFFHAND;
+            {
+                // An empty main hand still takes a Titan's Grip 2H in the off-hand
+                Item* mhWeapon = GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+                ItemTemplate const* mhWeaponProto = mhWeapon ? mhWeapon->GetTemplate() : nullptr;
+                if (!mhWeaponProto || (mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_POLEARM && mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF && mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE))
+                    slots[1] = EQUIPMENT_SLOT_OFFHAND;
+            }
+
             break;
         case INVTYPE_TABARD:
             slots[0] = EQUIPMENT_SLOT_TABARD;
@@ -3204,11 +3208,6 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
         }
         else if (Bag* pBag = GetBagByPos(bag))
             pBag->RemoveItem(slot, update);
-
-        // Xinef: item is removed, remove loot from storage if any
-        if (ItemTemplate const* proto = pItem->GetTemplate())
-            if (proto->HasFlag(ITEM_FLAG_HAS_LOOT))
-                sLootItemStorage->RemoveStoredLoot(pItem->GetGUID());
 
         if (IsInWorld() && update)
         {
@@ -6438,7 +6437,10 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
 
                 time_t quest_time = time_t(fields[3].Get<uint32>());
 
-                if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && !GetQuestRewardStatus(quest_id))
+                // FailQuest returns early for failed quests, so a failed one tracked here would never be untracked
+                // and would block every other timed quest (SatisfyQuestTimed).
+                if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && !GetQuestRewardStatus(quest_id)
+                    && questStatusData.Status != QUEST_STATUS_FAILED)
                 {
                     AddTimedQuest(quest_id);
 
@@ -7457,7 +7459,8 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
         {
             // Xinef: item is removed, remove loot from storage if any
             if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-                sLootItemStorage->RemoveStoredLoot(item->GetGUID());
+                sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
+
             continue;
         }
 
@@ -7472,7 +7475,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 
         // Xinef: item is removed, remove loot from storage if any
         if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-            sLootItemStorage->RemoveStoredLoot(item->GetGUID());
+            sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
     }
 
     // Updated played time for refundable items. We don't do this in Player::Update because there's simply no need for it,

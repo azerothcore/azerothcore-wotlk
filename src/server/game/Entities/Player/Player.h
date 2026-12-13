@@ -809,7 +809,8 @@ enum TeleportToOptions
     TELE_TO_SPELL               = 0x10,
     TELE_TO_NOT_LEAVE_VEHICLE   = 0x20,
     TELE_TO_WITH_PET            = 0x40,
-    TELE_TO_NOT_LEAVE_TAXI      = 0x80
+    TELE_TO_NOT_LEAVE_TAXI      = 0x80,
+    TELE_TO_TRANSPORT_TELEPORT  = 0x100 // the transport itself teleports (same map): the passenger offsets are already right
 };
 
 /// Type of environmental damages
@@ -830,7 +831,7 @@ enum PlayerChatTag
     CHAT_TAG_AFK        = 0x01,
     CHAT_TAG_DND        = 0x02,
     CHAT_TAG_GM         = 0x04,
-    CHAT_TAG_COM        = 0x08, // Commentator tag. Do not exist in clean client
+    CHAT_TAG_COM        = 0x08, // Unused; the client treats bit 0x08 as restricted and drops non-friend whispers
     CHAT_TAG_DEV        = 0x10,
 };
 
@@ -1138,6 +1139,7 @@ public:
 
     bool CanInteractWithQuestGiver(Object* questGiver);
     Creature* GetNPCIfCanInteractWith(ObjectGuid const& guid, uint32 npcflagmask);
+    [[nodiscard]] bool CanUseGameObjectNow() const;
     [[nodiscard]] GameObject* GetGameObjectIfCanInteractWith(ObjectGuid const& guid, GameobjectTypes type) const;
 
     void ToggleAFK();
@@ -1152,7 +1154,7 @@ public:
     PlayerSocial* GetSocial() { return m_social; }
 
     PlayerTaxi m_taxi;
-    void InitTaxiNodesForLevel() { m_taxi.InitTaxiNodesForLevel(getRace(), getClass(), GetLevel()); }
+    void InitTaxiNodesForLevel();
     bool ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc = nullptr, uint32 spellid = 1);
     bool ActivateTaxiPathTo(uint32 taxi_path_id, uint32 spellid = 1);
     void CleanupAfterTaxiFlight();
@@ -1331,9 +1333,14 @@ public:
     Item* EquipItem(uint16 pos, Item* pItem, bool update);
     void AutoUnequipOffhandIfNeed(bool force = false);
     bool StoreNewItemInBestSlots(uint32 item_id, uint32 item_count);
-    void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false);
-    void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false) { AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast); }
-    LootItem* StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg);
+    void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false,
+        WorldObject* lootSource = nullptr);
+    void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false,
+        WorldObject* lootSource = nullptr)
+    {
+        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource);
+    }
+    LootItem* StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg, CharacterDatabaseTransaction trans = nullptr);
     void UpdateLootAchievements(LootItem* item, Loot* loot);
     void UpdateTitansGrip();
 
@@ -1465,6 +1472,7 @@ public:
     void FailQuestsOnDeath();
     bool SatisfyQuestSkill(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestLevel(Quest const* qInfo, bool msg) const;
+    [[nodiscard]] uint32 GetQuestMinLevel(Quest const* quest) const;
     bool SatisfyQuestLog(bool msg);
     bool SatisfyQuestPreviousQuest(Quest const* qInfo, bool msg) const;
     bool SatisfyQuestClass(Quest const* qInfo, bool msg) const;
@@ -1819,7 +1827,7 @@ public:
     void UpdatePotionCooldown(Spell* spell = nullptr);
     void AtExitCombat() override;
 
-    void setResurrectRequestData(ObjectGuid guid, uint32 mapId, float X, float Y, float Z, uint32 health, uint32 mana)
+    void setResurrectRequestData(ObjectGuid guid, uint32 mapId, float X, float Y, float Z, uint32 health, uint32 mana, bool useTimer = true)
     {
         m_resurrectGUID = guid;
         m_resurrectMap = mapId;
@@ -1828,10 +1836,13 @@ public:
         m_resurrectZ = Z;
         m_resurrectHealth = health;
         m_resurrectMana = mana;
+        _resurrectUseTimer = useTimer;
     }
-    void clearResurrectRequestData() { setResurrectRequestData(ObjectGuid::Empty, 0, 0.0f, 0.0f, 0.0f, 0, 0); }
+    void clearResurrectRequestData() { setResurrectRequestData(ObjectGuid::Empty, 0, 0.0f, 0.0f, 0.0f, 0, 0, false); }
     [[nodiscard]] bool isResurrectRequestedBy(ObjectGuid guid) const { return m_resurrectGUID && m_resurrectGUID == guid; }
     [[nodiscard]] bool isResurrectRequested() const { return m_resurrectGUID; }
+    [[nodiscard]] bool HasResurrectRequestTimer() const { return _resurrectUseTimer; }
+    [[nodiscard]] bool HasCorpseReclaimDelay() const;
     void ResurectUsingRequestData();
 
     [[nodiscard]] uint8 getCinematic() const
@@ -1884,13 +1895,14 @@ public:
     std::unique_ptr<DuelInfo> duel;
     void UpdateDuelFlag(time_t currTime);
     void CheckDuelDistance(time_t currTime);
+    void EndDuelCombat();
     void DuelComplete(DuelCompleteType type);
     void SendDuelCountdown(uint32 counter);
 
     bool IsGroupVisibleFor(Player const* p) const;
     bool IsInSameGroupWith(Player const* p) const;
     bool IsInSameRaidWith(Player const* p) const { return p == this || (GetGroup() != nullptr && GetGroup() == p->GetGroup()); }
-    void UninviteFromGroup();
+    void UninviteFromGroup(bool sendCancel = false);
     static void RemoveFromGroup(Group* group, ObjectGuid guid, RemoveMethod method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, char const* reason = nullptr);
     void RemoveFromGroup(RemoveMethod method = GROUP_REMOVEMETHOD_DEFAULT) { RemoveFromGroup(GetGroup(), GetGUID(), method); }
     void SendUpdateToOutOfRangeGroupMembers();
@@ -2076,14 +2088,17 @@ public:
 
     void JoinedChannel(Channel* c);
     void LeftChannel(Channel* c);
+    void SetBuiltInChannelJoined(uint32 channelId, bool joined);
+    [[nodiscard]] bool HasBuiltInChannelJoined(uint32 channelId) const;
     void CleanupChannels();
     void ClearChannelWatch();
     void UpdateLFGChannel();
     void UpdateLocalChannels(uint32 newZone);
 
     void UpdateDefense();
-    void UpdateWeaponSkill(Unit* victim, WeaponAttackType attType, Item* item = nullptr);
-    void UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool defence, Item* item = nullptr);
+    void UpdateWeaponSkill(Unit* victim, WeaponAttackType attType, ObjectGuid itemGuid = ObjectGuid::Empty);
+    void UpdateCombatSkills(Unit* victim, WeaponAttackType attType, bool defence,
+        ObjectGuid itemGuid = ObjectGuid::Empty);
 
     void SetSkill(uint16 id, uint16 step, uint16 currVal, uint16 maxVal);
     [[nodiscard]] uint16 GetMaxSkillValue(uint32 skill) const;        // max + perm. bonus + temp bonus
@@ -2130,8 +2145,11 @@ public:
     bool isHonorOrXPTarget(Unit* victim) const;
 
     bool GetsRecruitAFriendBonus(bool forXP);
-    uint8 GetGrantableLevels() { return m_grantableLevels; }
+    [[nodiscard]] uint8 GetGrantableLevels() const { return m_grantableLevels; }
     void SetGrantableLevels(uint8 val) { m_grantableLevels = val; }
+    [[nodiscard]] ReferAFriendError GetLevelGrantError(Player const* target) const;
+    void SetPendingLevelGrant(ObjectGuid granterGuid, Milliseconds duration = Minutes(1));
+    bool ConsumePendingLevelGrant(ObjectGuid granterGuid);
 
     ReputationMgr&       GetReputationMgr()       { return *m_reputationMgr; }
     [[nodiscard]] ReputationMgr const& GetReputationMgr() const { return *m_reputationMgr; }
@@ -2439,6 +2457,7 @@ public:
     void ResummonPetTemporaryUnSummonedIfAny();
     [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const { return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() || IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported(); }
     bool CanResummonPet(uint32 spellid);
+    void TeleportControllableGuardiansToSelf();
 
     void SendCinematicStart(uint32 CinematicSequenceId) const;
     void SendMovieStart(uint32 MovieId);
@@ -2492,6 +2511,7 @@ public:
     [[nodiscard]] Group const* GetGroup() const { return (Group const*)m_group.getTarget(); }
     GroupReference& GetGroupRef() { return m_group; }
     void SetGroup(Group* group, int8 subgroup = -1);
+    void UpdateGroupVisibility();
     [[nodiscard]] uint8 GetSubGroup() const { return m_group.getSubGroup(); }
     [[nodiscard]] uint32 GetGroupUpdateFlag() const { return m_groupUpdateMask; }
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
@@ -2669,6 +2689,17 @@ public:
 
     void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
+
+    static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
+    static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
+    void OnMoveRootSent(bool apply, Optional<uint32> counter);
+    void OnMoveRootAcked(bool pendingLanding);
+    void OnKnockbackSent();
+    void OnMoveLanding();
+    [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
+    [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
+    void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
+    [[nodiscard]] bool IsRootEnforced() const;
 
     /*********************************************************/
     /***               SPELL QUEUE SYSTEM                  ***/
@@ -2962,8 +2993,6 @@ protected:
 
     bool CanAlwaysSee(WorldObject const* obj) const override;
 
-    bool IsAlwaysDetectableFor(WorldObject const* seer) const override;
-
     uint8 m_grantableLevels;
 
     bool m_needZoneUpdate;
@@ -2975,6 +3004,11 @@ private:
     InventoryResult CanStoreItem_InInventorySlots(uint8 slot_begin, uint8 slot_end, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool merge, Item* pSrcItem, uint8 skip_bag, uint8 skip_slot) const;
     Item* _StoreItem(uint16 pos, Item* pItem, uint32 count, bool clone, bool update);
     Item* _LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint32 timeDiff, Field* fields);
+
+    // trans: holds a guild-paid repair's bank debit until the caller saves it with the repaired items
+    // guildRefused: set once a guild bank withdrawal was refused, so a repair-all reports it once
+    uint32 _DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank,
+        CharacterDatabaseTransaction trans, bool& guildRefused);
 
     CinematicMgr _cinematicMgr;
 
@@ -3044,6 +3078,11 @@ private:
     uint32 m_flightSpellActivated;
 
     WorldLocation _corpseLocation;
+    bool _resurrectUseTimer = false;
+    TimePoint _corpseReclaimAllowedTime = TimePoint::min();
+
+    ObjectGuid _pendingLevelGrantGranter;
+    TimePoint _pendingLevelGrantExpireTime = TimePoint::min();
 
     Optional<float> _farSightDistance = { };
 
@@ -3058,9 +3097,15 @@ private:
     Optional<bool> _pendingCanFlyResync = { };
     Optional<SystemTimePoint> _executingCastRequestQueuedTime = { };
     uint32 _mapChangeOrderCounter;
+    Optional<uint32> _rootAppliedTime;
+    Optional<uint32> _rootLandingGraceStartTime;
+    Optional<uint32> _pendingRootCounter;
+    Optional<uint32> _pendingUnrootCounter;
+    bool _rootAcked = false;
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;
+    uint32 _builtInChannelMask = 0;
 };
 
 void AddItemsSetItem(Player* player, Item* item);
