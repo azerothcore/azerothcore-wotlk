@@ -1,3 +1,4 @@
+-- DB update 2026_12_13_00 -> 2026_12_13_01
 --
 DELETE FROM `gossip_menu` WHERE `MenuID` = 3481 AND `TextID` = 4233;
 INSERT INTO `gossip_menu` (`MenuID`, `TextID`) VALUES
