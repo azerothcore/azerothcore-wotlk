@@ -115,6 +115,7 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 		// Gouge is cast 13s in and stuns for 6s; a non-GM mage would draw Moroes while the warrior is stunned.
 		gougeDeadline = 20 * time.Second
 		gougeStun     = 7 * time.Second
+		gougeAuraShow = 1500 * time.Millisecond
 		// Vanish is scheduled 30s after the pull.
 		vanishDeadline = 40 * time.Second
 		// The Garrote teleport that removes Vanish runs 5-7s after it.
@@ -170,17 +171,21 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 		shots    []wandShot
 		vanishAt time.Time
 		gougeAt  time.Time
+		gougeHit bool
 		seen     []sighting
 	)
 	cancelGougeHook := tank.World.AddPacketHook(func(opcode uint16, data []byte) {
 		if opcode != client.SmsgSpellGo {
 			return
 		}
-		// Sent whether Gouge lands or is dodged or parried.
-		if caster, spellID, _, ok := spellGoHits(data); ok && caster == moroes && spellID == spellMoroesGouge {
+		// Sent whether Gouge lands or is dodged or parried; only a landed one lists the warrior as hit.
+		if caster, spellID, hits, ok := spellGoHits(data); ok && caster == moroes && spellID == spellMoroesGouge {
 			mu.Lock()
 			if gougeAt.IsZero() {
 				gougeAt = time.Now()
+				for _, h := range hits {
+					gougeHit = gougeHit || h == tank.GUID
+				}
 			}
 			mu.Unlock()
 		}
@@ -274,10 +279,18 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 	if gouged.IsZero() {
 		e2eharness.Preconditionf(t, "Moroes cast no Gouge within %v of the pull", gougeDeadline)
 	}
-	// The aura update follows the SPELL_GO; flush so a landed Gouge is in the aura list.
-	tank.FlushWorld(t)
-	if tank.HasAura(spellMoroesGouge) && !tank.TryWaitAuraGone(t, spellMoroesGouge, gougeStun) {
-		e2eharness.Preconditionf(t, "warrior still Gouged %v after the cast", time.Since(gouged))
+	mu.Lock()
+	landed := gougeHit
+	mu.Unlock()
+	t.Logf("Moroes cast Gouge %v after the pull, landed=%v", gouged.Sub(pull).Round(time.Millisecond), landed)
+	if landed {
+		// The aura reaches the client on the warrior's next update, after the SPELL_GO.
+		for shown := time.Now().Add(gougeAuraShow); !tank.HasAura(spellMoroesGouge) && time.Now().Before(shown); {
+			time.Sleep(sampleEvery)
+		}
+		if !tank.TryWaitAuraGone(t, spellMoroesGouge, gougeStun) {
+			e2eharness.Preconditionf(t, "warrior still Gouged %v after the cast", time.Since(gouged))
+		}
 	}
 	wand.CombatReady(t)
 	wand.Face(t, moroes)
