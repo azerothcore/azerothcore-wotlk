@@ -1,3 +1,4 @@
+-- DB update 2026_12_13_02 -> 2026_12_13_03
 -- Westguard surroundings (Howling Fjord) rebuilt from sniffs: Winterskorn Hunters and their Worgs, the lone Worgs,
 -- Duskwing Eagles, the Westguard cannon batteries (Westguard Officer, Cannoneer Ely, Westguard Cannoneers and their
 -- cannons) and the Westguard Lumberjacks with their wood piles.
