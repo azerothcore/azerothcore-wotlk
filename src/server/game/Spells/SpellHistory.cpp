@@ -719,9 +719,21 @@ uint32 SpellHistory::GetRemainingGlobalCooldown(SpellInfo const* spellInfo) cons
     return uint32(std::chrono::duration_cast<std::chrono::milliseconds>(itr->second - now).count());
 }
 
-void SpellHistory::AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration)
+void SpellHistory::AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration, Optional<Clock::time_point> queuedTime /*= {}*/)
 {
-    _globalCooldowns[spellInfo->StartRecoveryCategory] = GameTime::GetSystemTime() + std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(duration));
+    Clock::time_point start = GameTime::GetSystemTime();
+
+    // A queued cast that waited on the previous GCD starts its own where that one ended, not at the later update that
+    // picked it up. The client starts its GCD when it sends the cast and never learns of that delay, so it would add
+    // up over back-to-back queued casts until one lands outside the queue window and fails.
+    if (queuedTime)
+    {
+        auto itr = _globalCooldowns.find(spellInfo->StartRecoveryCategory);
+        if (itr != _globalCooldowns.end() && itr->second >= *queuedTime && itr->second < start)
+            start = itr->second;
+    }
+
+    _globalCooldowns[spellInfo->StartRecoveryCategory] = start + std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(duration));
 }
 
 void SpellHistory::CancelGlobalCooldown(SpellInfo const* spellInfo)

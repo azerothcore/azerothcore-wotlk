@@ -2449,10 +2449,13 @@ void Player::ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* request, b
 
     if (WorldSession* session = GetSession())
     {
+        _executingCastRequestQueuedTime = request->QueuedTime;
         if (request->isItem)
             session->HandleUseItemOpcode(request->requestPacket);
         else
             session->HandleCastSpellOpcode(request->requestPacket);
+
+        _executingCastRequestQueuedTime.reset();
     }
 }
 

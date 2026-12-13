@@ -9391,9 +9391,13 @@ void Spell::TriggerGlobalCooldown()
             gcd = MAX_GCD;
     }
 
+    Optional<SystemTimePoint> queuedTime;
+    if (Player* player = unitCaster->ToPlayer(); player && !IsTriggered())
+        queuedTime = player->GetExecutingCastRequestQueuedTime();
+
     // Only players or controlled units have global cooldown
     if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
-        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd);
+        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, queuedTime);
 }
 
 void Spell::CancelGlobalCooldown()
