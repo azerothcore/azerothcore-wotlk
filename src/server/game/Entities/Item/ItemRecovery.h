@@ -55,11 +55,14 @@ struct RecoveryItem
 
 namespace ItemRecovery
 {
-    // Returns false when the item is filtered out by the ItemDelete.* settings.
+    // Returns false when the item is filtered out by the ItemDelete.* settings or is temporary: a restored item
+    // would come back with a fresh duration.
     bool Save(Item const* item, uint32 count, RecoveryItemSource source, uint32 money = 0, RecoveryItemLoot const& loot = { });
     [[nodiscard]] std::optional<RecoveryItem> Load(uint32 recoveryId);
 
     // Mails the item as it was recorded and deletes the recovery row. owner may be null when offline.
+    // Returns false, mailing nothing, when the template is missing or temporary, the id was already restored, or
+    // the item cannot be created.
     bool Restore(RecoveryItem const& recovery, Player* owner);
     void DeleteFromDB(CharacterDatabaseTransaction trans, uint32 recoveryId);
 

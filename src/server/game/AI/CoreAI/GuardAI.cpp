@@ -35,30 +35,6 @@ void GuardAI::Reset()
     ScriptedAI::Reset();
 }
 
-void GuardAI::EnterEvadeMode(EvadeReason /*why*/)
-{
-    if (!me->IsAlive())
-    {
-        me->GetMotionMaster()->MoveIdle();
-        me->CombatStop(true);
-        me->GetThreatMgr().ClearAllThreat();
-        EngagementOver();
-        return;
-    }
-
-    LOG_DEBUG("entities.unit", "Guard entry: {} enters evade mode.", me->GetEntry());
-
-    me->RemoveAllAuras();
-    me->GetThreatMgr().ClearAllThreat();
-    me->CombatStop(true);
-
-    EngagementOver();
-
-    // Remove ChaseMovementGenerator from MotionMaster stack list, and add HomeMovementGenerator instead
-    if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == CHASE_MOTION_TYPE)
-        me->GetMotionMaster()->MoveTargetedHome();
-}
-
 void GuardAI::JustDied(Unit* killer)
 {
     if (!killer)

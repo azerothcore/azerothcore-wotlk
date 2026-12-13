@@ -16,6 +16,27 @@
  */
 
 #include "LFGPackets.h"
+#include "LFGMgr.h"
+
+void BuildPlayerLockDungeonBlock(ByteBuffer& data, lfg::LfgLockMap const& lock)
+{
+    data << uint32(lock.size());                           // Size of lock dungeons
+    for (lfg::LfgLockMap::const_iterator it = lock.begin(); it != lock.end(); ++it)
+    {
+        data << uint32(it->first);                         // Dungeon entry (id + type)
+        data << uint32(it->second);                        // Lock status
+    }
+}
+
+void BuildPartyLockDungeonBlock(ByteBuffer& data, lfg::LfgLockPartyMap const& lockMap)
+{
+    data << uint8(lockMap.size());
+    for (lfg::LfgLockPartyMap::const_iterator it = lockMap.begin(); it != lockMap.end(); ++it)
+    {
+        data << it->first;                                 // Player guid
+        BuildPlayerLockDungeonBlock(data, it->second);
+    }
+}
 
 void WorldPackets::LFG::LFGJoin::Read()
 {
@@ -31,4 +52,16 @@ void WorldPackets::LFG::LFGJoin::Read()
         _worldPacket >> needs;
 
     _worldPacket >> Comment;
+}
+
+WorldPacket const* WorldPackets::LFG::LFGJoinResult::Write()
+{
+    _worldPacket << uint32(Result);
+    _worldPacket << uint32(State);
+
+    // The client reads the party lock block only after LFG_JOIN_PARTY_NOT_MEET_REQS, then even with no member locks
+    if (Result == lfg::LFG_JOIN_PARTY_NOT_MEET_REQS)
+        BuildPartyLockDungeonBlock(_worldPacket, LockMap);
+
+    return &_worldPacket;
 }

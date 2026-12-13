@@ -1197,16 +1197,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->SpellLevel = 0;
     });
 
-    ApplySpellFix({
-        20230,  // Retaliation
-        871,    // Shield Wall
-        1719    // Recklessness
-        }, [](SpellInfo* spellInfo)
-    {
-        // Strange shared cooldown
-        spellInfo->AttributesEx6 |= SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS;
-    });
-
     // Vigilance
     ApplySpellFix({ 50720 }, [](SpellInfo* spellInfo)
     {
@@ -1610,6 +1600,12 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 39095 }, [](SpellInfo* spellInfo)
     {
         spellInfo->MaxAffectedTargets = 1;
+    });
+
+    // Prince Malchezaar - Summon Axes
+    ApplySpellFix({ 30891 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0].MiscValueB = 64;
     });
 
     // Energy Feedback
@@ -2319,12 +2315,6 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 66532, 66963, 66964, 66965 }, [](SpellInfo* spellInfo)
     {
         spellInfo->InterruptFlags |= SPELL_INTERRUPT_FLAG_INTERRUPT;
-    });
-
-    // tempfix, make Nether Power not stealable
-    ApplySpellFix({ 66228, 67106, 67107, 67108 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->AttributesEx4 |= SPELL_ATTR4_CANNOT_BE_STOLEN;
     });
 
     // Trial of the Crusader, Faction Champions, Druid - Tranquality
@@ -5320,12 +5310,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->RecoveryTime = 10 * IN_MILLISECONDS;
                 }
                 break;
-        }
-
-        // Recklessness/Shield Wall/Retaliation
-        if (spellInfo->CategoryEntry == sSpellCategoryStore.LookupEntry(132) && spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR)
-        {
-            spellInfo->AttributesEx6 |= SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS;
         }
     }
 

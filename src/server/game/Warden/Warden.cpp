@@ -51,6 +51,8 @@ void Warden::SendModuleToClient()
 {
     LOG_DEBUG("warden", "Send module to client");
 
+    _handshakeState = HandshakeState::TransferringModule;
+
     // Create packet structure
     WardenModuleTransfer packet;
 
@@ -77,6 +79,9 @@ void Warden::RequestModule()
 {
     LOG_DEBUG("warden", "Request module");
 
+    _handshakeState = HandshakeState::WaitingModuleReply;
+    _clientResponseTimer = 0;
+
     // Create packet structure
     WardenModuleUse request{};
     request.Command = WARDEN_SMSG_MODULE_USE;
@@ -99,6 +104,19 @@ void Warden::Update(uint32 const diff)
 {
     if (!_initialized)
     {
+        if (_session->IsInQueue())
+            return;
+
+        uint32 const maxClientResponseDelay = sWorld->getIntConfig(CONFIG_WARDEN_CLIENT_RESPONSE_DELAY);
+        if (maxClientResponseDelay > 0)
+        {
+            uint64 const maxDelayMs = uint64(maxClientResponseDelay) * IN_MILLISECONDS;
+            if (uint64(_clientResponseTimer) + diff > maxDelayMs)
+                _session->KickPlayer("Warden: handshake timeout");
+            else
+                _clientResponseTimer += diff;
+        }
+
         return;
     }
 
@@ -317,12 +335,9 @@ WardenPayloadMgr* Warden::GetPayloadMgr()
     return &_payloadMgr;
 }
 
-void WorldSession::HandleWardenDataOpcode(WorldPacket& recvData)
+void Warden::HandlePacket(ByteBuffer& recvData)
 {
-    if (!_warden || recvData.empty())
-        return;
-
-    _warden->DecryptData(recvData.contents(), recvData.size());
+    DecryptData(recvData.contents(), recvData.size());
     uint8 opcode;
     recvData >> opcode;
     LOG_DEBUG("warden", "Got packet, opcode {:02X}, size {}", opcode, uint32(recvData.size()));
@@ -331,26 +346,76 @@ void WorldSession::HandleWardenDataOpcode(WorldPacket& recvData)
     switch (opcode)
     {
         case WARDEN_CMSG_MODULE_MISSING:
-            _warden->SendModuleToClient();
+            if (_handshakeState != HandshakeState::WaitingModuleReply)
+            {
+                LOG_DEBUG("warden", "Ignoring unexpected WARDEN_CMSG_MODULE_MISSING in state {}",
+                    uint8(_handshakeState));
+                recvData.rfinish();
+                break;
+            }
+
+            SendModuleToClient();
             break;
         case WARDEN_CMSG_MODULE_OK:
-            _warden->RequestHash();
+            if (_handshakeState != HandshakeState::WaitingModuleReply
+                && _handshakeState != HandshakeState::TransferringModule)
+            {
+                LOG_DEBUG("warden", "Ignoring unexpected WARDEN_CMSG_MODULE_OK in state {}", uint8(_handshakeState));
+                recvData.rfinish();
+                break;
+            }
+
+            _handshakeState = HandshakeState::WaitingHashResult;
+            RequestHash();
             break;
         case WARDEN_CMSG_CHEAT_CHECKS_RESULT:
-            _warden->HandleData(recvData);
+            if (_handshakeState != HandshakeState::Ready || !_dataSent)
+            {
+                LOG_DEBUG("warden", "Ignoring unexpected WARDEN_CMSG_CHEAT_CHECKS_RESULT in state {} (dataSent: {})",
+                    uint8(_handshakeState), _dataSent);
+                recvData.rfinish();
+                break;
+            }
+
+            HandleData(recvData);
             break;
         case WARDEN_CMSG_MEM_CHECKS_RESULT:
             LOG_DEBUG("warden", "NYI WARDEN_CMSG_MEM_CHECKS_RESULT received!");
+            recvData.rfinish();
             break;
         case WARDEN_CMSG_HASH_RESULT:
-            _warden->HandleHashResult(recvData);
-            _warden->InitializeModule();
+            if (_handshakeState != HandshakeState::WaitingHashResult)
+            {
+                LOG_DEBUG("warden", "Ignoring unexpected WARDEN_CMSG_HASH_RESULT in state {}", uint8(_handshakeState));
+                recvData.rfinish();
+                break;
+            }
+
+            HandleHashResult(recvData);
+            if (_initialized)
+            {
+                _handshakeState = HandshakeState::Ready;
+                InitializeModule();
+            }
+            else
+                _handshakeState = HandshakeState::Failed;
+
             break;
         case WARDEN_CMSG_MODULE_FAILED:
             LOG_DEBUG("warden", "NYI WARDEN_CMSG_MODULE_FAILED received!");
+            recvData.rfinish();
             break;
         default:
             LOG_DEBUG("warden", "Got unknown warden opcode {:02X} of size {}.", opcode, uint32(recvData.size() - 1));
+            recvData.rfinish();
             break;
     }
+}
+
+void WorldSession::HandleWardenDataOpcode(WorldPacket& recvData)
+{
+    if (!_warden || recvData.empty())
+        return;
+
+    _warden->HandlePacket(recvData);
 }

@@ -63,8 +63,7 @@ void WorldSession::HandleDuelCancelledOpcode(WorldPacket& recvPacket)
     // player surrendered in a duel using /forfeit
     if (GetPlayer()->duel->State == DUEL_STATE_IN_PROGRESS)
     {
-        GetPlayer()->CombatStopWithPets(true);
-        GetPlayer()->duel->Opponent->CombatStopWithPets(true);
+        GetPlayer()->EndDuelCombat();
 
         GetPlayer()->CastSpell(GetPlayer(), 7267, true);    // beg
         GetPlayer()->DuelComplete(DUEL_WON);

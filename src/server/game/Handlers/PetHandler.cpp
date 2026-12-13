@@ -15,8 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "Common.h"
 #include "CharmInfo.h"
+#include "Common.h"
 #include "CreatureAI.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
@@ -29,6 +29,7 @@
 #include "PetPackets.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Util.h"
@@ -106,6 +107,9 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
     {
         //If a pet is dismissed, m_Controlled will change
         std::vector<Unit*> controlled;
+        std::vector<Creature*> otherControlled;
+        bool forwardCommand = flag == ACT_COMMAND && (spellId == COMMAND_STAY || spellId == COMMAND_FOLLOW || (spellId == COMMAND_ATTACK && !_player->HasPacifyAura()));
+        bool forwardReaction = flag == ACT_REACTION && spellId <= REACT_AGGRESSIVE;
         for (Unit::ControlSet::iterator itr = GetPlayer()->m_Controlled.begin(); itr != GetPlayer()->m_Controlled.end(); ++itr)
         {
             // xinef: allow to dissmis dead pets
@@ -116,11 +120,25 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
             {
                 (*itr)->InterruptNonMeleeSpells(false);
             }
+            else if ((forwardCommand || forwardReaction) && (*itr)->IsCreature() && (*itr)->IsAlive())
+                otherControlled.push_back((*itr)->ToCreature());
         }
 
         for (Unit* pet : controlled)
             if (pet && pet->IsInWorld() && pet->GetMap() == _player->GetMap())
                 HandlePetActionHelper(pet, guid1, spellId, flag, guid2);
+
+        Unit* target = ObjectAccessor::GetUnit(*_player, guid2);
+        for (Creature* creature : otherControlled)
+        {
+            if (!creature->IsInWorld() || creature->GetMap() != _player->GetMap() || !creature->IsAIEnabled)
+                continue;
+
+            if (forwardReaction)
+                creature->AI()->OwnerChangedPetReactState(ReactStates(spellId));
+            else if (spellId != COMMAND_ATTACK || (target && _player->IsValidAttackTarget(target) && creature->CanCreatureAttack(target)))
+                creature->AI()->OwnerCommandedPet(CommandStates(spellId), target);
+        }
     }
 }
 
@@ -397,11 +415,6 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
 
                 if (result == SPELL_CAST_OK)
                 {
-                    if (!spellInfo->IsCooldownStartedOnEvent())
-                    {
-                        pet->ToCreature()->AddSpellCooldown(spellId, 0, 0);
-                    }
-
                     unit_target = spell->m_targets.GetUnitTarget();
 
                     //10% chance to play special pet attack talk, else growl
@@ -469,9 +482,8 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     else
                         spell->SendPetCastResult(SPELL_FAILED_DONT_REPORT);
 
-                    if (!pet->HasSpellCooldown(spellId))
-                        if (pet->ToPet())
-                            pet->ToPet()->RemoveSpellCooldown(spellId, true);
+                    if (!pet->GetSpellHistory()->HasCooldown(spellId) && pet->ToPet())
+                        GetPlayer()->SendClearCooldown(spellId, pet);
 
                     spell->finish(false);
                     delete spell;
@@ -591,7 +603,7 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                             spell->SendPetCastResult(result);
                     }
 
-                    if (!pet->ToCreature()->HasSpellCooldown(spellId))
+                    if (!pet->ToCreature()->GetSpellHistory()->HasCooldown(spellId))
                         GetPlayer()->SendClearCooldown(spellId, pet);
 
                     spell->finish(false);
@@ -788,6 +800,9 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
             uint32 spell_id = UNIT_ACTION_BUTTON_ACTION(data[i]);
             uint8 act_state = UNIT_ACTION_BUTTON_TYPE(data[i]);
 
+            if (pet->IsPlayer() && act_state != ACT_COMMAND && act_state != ACT_REACTION && spell_id)
+                continue;
+
             //if it's act for spell (en/disable/cast) and there is a spell given (0 = remove spell) which pet doesn't know, don't add
             if (!((act_state == ACT_ENABLED || act_state == ACT_DISABLED || act_state == ACT_PASSIVE) && spell_id && !pet->HasSpell(spell_id)))
             {
@@ -939,6 +954,9 @@ void WorldSession::HandlePetAbandon(WorldPackets::Pet::PetAbandon& packet)
     {
         if (pet->IsPet())
         {
+            if (pet->GetOwnerGUID() != _player->GetGUID())
+                return;
+
             if (pet->GetGUID() == _player->GetPetGUID())
             {
                 uint32 feelty = pet->GetPower(POWER_HAPPINESS);
@@ -982,6 +1000,7 @@ void WorldSession::HandlePetSpellAutocastOpcode(WorldPackets::Pet::PetSpellAutoc
         petsSet = _player->m_Controlled;
 
     // Xinef: loop all pets with same entry (fixes partial state change for feral spirits)
+    bool savedAutocast = false;
     for (Unit* pet : petsSet)
     {
         if (checkPet->GetEntry() == packet.PetGUID.GetEntry() && pet->GetEntry() != packet.PetGUID.GetEntry())
@@ -1005,7 +1024,15 @@ void WorldSession::HandlePetSpellAutocastOpcode(WorldPackets::Pet::PetSpellAutoc
             charmInfo->ToggleCreatureAutocast(spellInfo, packet.AutocastEnabled);
 
         charmInfo->SetSpellAutocast(spellInfo, packet.AutocastEnabled);
+
+        if (SummonSavesPetAutocast(pet))
+            savedAutocast = true;
     }
+
+    // one row covers the whole group, as every pet in petsSet shares checkPet's entry
+    if (savedAutocast)
+        _player->GetPetAutocastPreferences().Set(_player->GetGUID().GetCounter(), checkPet->GetEntry(), spellInfo->Id,
+                                                 packet.AutocastEnabled);
 }
 
 void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
@@ -1044,9 +1071,33 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     if (!caster->HasSpell(spellId) || spellInfo->IsPassive())
         return;
 
+    if (caster->IsPlayer())
+    {
+        CharmInfo const* charmInfo = caster->GetCharmInfo();
+        bool foundOnBar = false;
+        if (charmInfo)
+        {
+            for (uint8 i = ACTION_BAR_INDEX_START; i < ACTION_BAR_INDEX_END; ++i)
+            {
+                UnitActionBarEntry const* entry = charmInfo->GetActionBarEntry(i);
+                if (entry && entry->IsActionBarForSpell() && entry->GetAction() == spellId)
+                {
+                    foundOnBar = true;
+                    break;
+                }
+            }
+        }
+
+        if (!foundOnBar)
+        {
+            recvPacket.rfinish();
+            return;
+        }
+    }
+
     SpellCastTargets targets;
     targets.Read(recvPacket, caster);
-    HandleClientCastFlags(recvPacket, castFlags, targets);
+    HandleClientCastFlags(recvPacket, castFlags, targets, spellInfo);
 
     bool SetFollow = caster->HasUnitState(UNIT_STATE_FOLLOW);
     caster->ClearUnitState(UNIT_STATE_FOLLOW);
@@ -1067,7 +1118,6 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     {
         if (Creature* creature = caster->ToCreature())
         {
-            creature->AddSpellCooldown(spellId, 0, 0);
             if (Pet* pet = creature->ToPet())
             {
                 // 10% chance to play special pet attack talk, else growl
@@ -1088,12 +1138,12 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
 
         if (caster->IsPlayer())
         {
-            if (!caster->ToPlayer()->HasSpellCooldown(spellId))
+            if (!caster->ToPlayer()->GetSpellHistory()->HasCooldown(spellId))
                 GetPlayer()->SendClearCooldown(spellId, caster);
         }
         else
         {
-            if (!caster->ToCreature()->HasSpellCooldown(spellId))
+            if (!caster->ToCreature()->GetSpellHistory()->HasCooldown(spellId))
                 GetPlayer()->SendClearCooldown(spellId, caster);
 
             // reset specific flags in case of spell fail. AI will reset other flags

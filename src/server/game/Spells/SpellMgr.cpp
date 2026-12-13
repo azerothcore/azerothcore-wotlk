@@ -16,12 +16,12 @@
  */
 
 #include "SpellMgr.h"
-#include "Log.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundIC.h"
 #include "Chat.h"
 #include "DBCStores.h"
 #include "InstanceScript.h"
+#include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RaceMgr.h"
@@ -32,7 +32,6 @@
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
-
 #include <algorithm>
 
 bool IsPrimaryProfessionSkill(uint32 skill)
@@ -3133,6 +3132,15 @@ SpellCooldownOverride SpellMgr::GetSpellCooldownOverride(uint32 spellId) const
     return range->second;
 }
 
+void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
+{
+    if (spellId >= mSpellInfoMap.size())
+        mSpellInfoMap.resize(spellId + 1, nullptr);
+
+    delete mSpellInfoMap[spellId];
+    mSpellInfoMap[spellId] = spellInfo;
+}
+
 void SpellMgr::UnloadSpellInfoStore()
 {
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)
@@ -3313,6 +3321,10 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
 
         for (uint8 j = 0; j < MAX_SPELL_EFFECTS; ++j)
         {
+            // all bleed effects and spells ignore armor
+            if (spellInfo->GetEffectMechanicMask(j) & (1ULL << MECHANIC_BLEED))
+                spellInfo->AttributesCu |= SPELL_ATTR0_CU_IGNORE_ARMOR;
+
             switch (spellInfo->Effects[j].ApplyAuraName)
             {
                 case SPELL_AURA_MOD_INVISIBILITY:
@@ -3320,11 +3332,12 @@ void SpellMgr::LoadSpellInfoCustomAttributes()
                     switch (spellInfo->Id)
                     {
                         // Exceptions
+                        case 37411: // Skettis Corrupted Ghosts (Time-Lost Skettis, seen with Elixir of Shadows)
+                        case 43062: // Alpha Worg: Garwal's Invisibility
                         case 44801: // Spectral Invisibility (Kalecgos, SWP)
+                        case 45614: // Shroud of the Scourge (Blending In, Temple City of En'kilah)
                         case 46021: // Spectral Realm (SWP)
                         case 52951: // Chapel Invisibility (DK starting zone)
-                        case 43062: // Alpha Worg: Garwal's Invisibility
-                        case 45614: // Shroud of the Scourge (Blending In, Temple City of En'kilah)
                             break;
                         default:
                             spellInfo->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_CAST;

@@ -174,6 +174,7 @@ public:
 
     bool Execute() override;
     PreparedQueryResultFuture GetFuture() { return m_result->get_future(); }
+    [[nodiscard]] PreparedStatementBase const* GetStatementForTest() const { return m_stmt; }
 
 protected:
     PreparedStatementBase* m_stmt;

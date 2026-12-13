@@ -21,6 +21,13 @@ This PR proposes changes to:
    - Tools/models used:
 - [ ] I have read and understood the [AC guidelines for AI Agentic Engineering](https://www.azerothcore.org/wiki/agentic-engineering)
 
+### Updating your branch
+
+> [!NOTE]
+> Please don't merge `master` into your branch (or click "Update branch") unless there are conflicts, CI is failing because of something already fixed on `master`, or a maintainer asks for it.
+>
+> Every update reruns the full CI and slows down the queue for everyone. Pull requests are squash-merged, so being behind `master` is fine.
+
 ## Issues Addressed:
 <!-- If your fix has a relating issue, link it below -->
 - Closes 
