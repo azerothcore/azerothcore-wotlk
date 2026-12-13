@@ -1483,7 +1483,8 @@ INSERT INTO `creature_formations` (`leaderGUID`, `memberGUID`, `dist`, `angle`, 
 -- Set Data carries the caller as invoker (Do Action does not). Both stop, face each other and roar, and attack
 -- 1.2 s later (the aggro Charge fires then). The aura ends the fight after 30 s: the factions turn friendly and both
 -- evade. A hit from anything but a Stag ends the spar for that Stag at once (Retail: aura gone as the player's hit
--- lands); it then fights on against the player.
+-- lands); it then fights on against the player, and tells its partner to drop its aura too. A Stag whose aura is
+-- gone before the 1.2 s attack (hit during the wind-up) skips it. The spar list overrides a running roar list.
 -- Sparring Stags damage each other, so a Stag a player finishes off could fail the player damage requirement
 UPDATE `creature_template` SET `AIName`='SmartAI', `flags_extra`=`flags_extra`|2097152 WHERE `entry`=23691;
 DELETE FROM `smart_scripts` WHERE (`source_type`=0 AND `entryorguid`=23691);
@@ -1498,13 +1499,17 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23691, 0, 7, 8, 38, 0, 100, 0, 1, 3, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 3 - Store Targetlist'),
 (23691, 0, 8, 9, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 44527, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 3 - Cast \'Hate Monster (Spar Buddy) (30 sec)\''),
 (23691, 0, 9, 10, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 4, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 3 - Set Data 1 4 (Spar Accepted)'),
-(23691, 0, 10, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2369103, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 3 - Run Script (Spar)'),
+(23691, 0, 10, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2369103, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 3 - Run Script (Spar)'),
 (23691, 0, 11, 12, 38, 0, 100, 0, 1, 4, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 4 - Store Targetlist'),
 (23691, 0, 12, 13, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 44526, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 4 - Cast \'Hate Monster (Spar) (30 sec)\''),
-(23691, 0, 13, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2369102, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 4 - Run Script (Spar)'),
+(23691, 0, 13, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2369102, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 4 - Run Script (Spar)'),
 (23691, 0, 14, 15, 32, 1, 100, 0, 1, 100000, 0, 0, 0, 0, 28, 44526, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Damaged - Remove Aura \'Hate Monster (Spar) (30 sec)\''),
 (23691, 0, 15, 16, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 28, 44527, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Damaged - Remove Aura \'Hate Monster (Spar Buddy) (30 sec)\''),
-(23691, 0, 16, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Damaged - Set Event Phase 0');
+(23691, 0, 16, 17, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Damaged - Set Event Phase 0'),
+(23691, 0, 17, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 5, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Damaged - Set Data 1 5 (Spar Broken)'),
+(23691, 0, 18, 19, 38, 1, 100, 0, 1, 5, 0, 0, 0, 0, 28, 44526, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 5 - Remove Aura \'Hate Monster (Spar) (30 sec)\''),
+(23691, 0, 19, 20, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 28, 44527, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 5 - Remove Aura \'Hate Monster (Spar Buddy) (30 sec)\''),
+(23691, 0, 20, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - On Data Set 1 5 - Set Event Phase 0');
 DELETE FROM `smart_scripts` WHERE (`source_type`=9 AND `entryorguid` IN (2369100, 2369101, 2369102, 2369103));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2369100, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 2400, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - Actionlist - Pause Movement'),
@@ -1540,6 +1545,12 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (22, 12, 23691, 0, 0, 1, 1, 44527, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 11: has no aura \'Hate Monster (Spar Buddy) (30 sec)\''),
 (22, 6, 23691, 0, 0, 35, 0, 1, 40, 4, 0, 0, 0, '', 'Shoveltusk Stag - Event 5: caller within 40 yd'),
 (22, 15, 23691, 0, 0, 31, 0, 3, 23691, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 14: attacker is not a Shoveltusk Stag');
+
+-- Spar wind-up: a Stag whose spar was broken before the attack (its aura gone) does not turn on its partner
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceEntry` IN (2369102, 2369103) AND `SourceId`=9;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(22, 5, 2369102, 9, 0, 1, 1, 44526, 0, 0, 0, 0, 0, '', 'Shoveltusk Stag - Actionlist 2369102 action 4: has aura \'Hate Monster (Spar) (30 sec)\''),
+(22, 5, 2369103, 9, 0, 1, 1, 44527, 0, 0, 0, 0, 0, '', 'Shoveltusk Stag - Actionlist 2369103 action 4: has aura \'Hate Monster (Spar Buddy) (30 sec)\'');
 
 -- Hate Monster (Spar) / (Spar Buddy): Retail keeps the aura the full 30 s while the two Stags hit each other, but
 -- AC would use its single charge on the first blow (proc 30023 on damage taken; AC's 30023 is an unrelated
