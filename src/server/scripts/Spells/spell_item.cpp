@@ -283,8 +283,9 @@ class spell_item_massive_seaforium_charge : public SpellScript
         if (!caster)
             return;
 
+        // ToBattlegroundSA() also matches a Strand of the Ancients started from the random battleground queue
         Battleground* bg = caster->GetBattleground();
-        if (!bg || bg->GetBgTypeID() != BATTLEGROUND_SA)
+        if (!bg || !bg->ToBattlegroundSA())
             return;
 
         std::list<GameObject*> bombs;
