@@ -26,6 +26,7 @@
 #include "DBCStores.h"
 #include "DatabaseEnvFwd.h"
 #include "EnumFlag.h"
+#include "GameTime.h"
 #include "GroupReference.h"
 #include "InstanceSaveMgr.h"
 #include "Item.h"
@@ -1069,9 +1070,11 @@ struct PendingSpellCastRequest
     bool isItem = false;
     bool cancelInProgress = false;
     uint32 ItemEntry = 0;
+    SystemTimePoint QueuedTime;
 
     PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false, bool cancel = false, uint32 itemEntry = 0)
-        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item) , cancelInProgress(cancel), ItemEntry(itemEntry) {}
+        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item) , cancelInProgress(cancel), ItemEntry(itemEntry),
+          QueuedTime(GameTime::GetSystemTime()) {}
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -2711,6 +2714,7 @@ public:
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry = 0);
     void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
     bool CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry = 0);
+    [[nodiscard]] Optional<SystemTimePoint> GetQueuedCastEarliestGcdStart() const;
 
 protected:
     Unit* SelectCharmedAIGroupTarget(float distance) const;
@@ -3091,6 +3095,7 @@ private:
     bool _expectingChangeTransport;
     uint32 _pendingFlightChangeCounter;
     Optional<bool> _pendingCanFlyResync = { };
+    Optional<SystemTimePoint> _executingCastRequestQueuedTime = { };
     uint32 _mapChangeOrderCounter;
     Optional<uint32> _rootAppliedTime;
     Optional<uint32> _rootLandingGraceStartTime;

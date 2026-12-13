@@ -2421,6 +2421,15 @@ uint32 Player::GetSpellQueueWindow() const
     return sWorld->getIntConfig(CONFIG_SPELL_QUEUE_WINDOW);
 }
 
+Optional<SystemTimePoint> Player::GetQueuedCastEarliestGcdStart() const
+{
+    if (!_executingCastRequestQueuedTime)
+        return {};
+
+    // Bounded by the queue window too, so a replay after a long world update still gets most of its GCD
+    return std::max(*_executingCastRequestQueuedTime, GameTime::GetSystemTime() - Milliseconds(GetSpellQueueWindow()));
+}
+
 bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
 {
     if (GetSpellHistory()->HasGlobalCooldown(spellInfo))
@@ -2479,10 +2488,13 @@ void Player::ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* request, b
 
     if (WorldSession* session = GetSession())
     {
+        _executingCastRequestQueuedTime = request->QueuedTime;
         if (request->isItem)
             session->HandleUseItemOpcode(request->requestPacket);
         else
             session->HandleCastSpellOpcode(request->requestPacket);
+
+        _executingCastRequestQueuedTime.reset();
     }
 }
 
