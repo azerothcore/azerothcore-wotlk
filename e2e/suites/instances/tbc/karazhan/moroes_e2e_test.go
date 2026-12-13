@@ -80,6 +80,11 @@ type wandShot struct {
 	travel time.Duration
 }
 
+// sighting brackets one object cache read that found Moroes.
+type sighting struct {
+	from, to time.Time
+}
+
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/28835
 //
 // Moroes' Vanish (29448) stealths him and makes him invisible, but has no Sanctuary effect, so a
@@ -107,8 +112,9 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 		wandX, wandY, wandZ = float32(-10982.7), float32(-1903.0), float32(78.9)
 
 		trashRange = float32(70)
-		// Gouge lands 13s in and lasts 6s; a non-GM mage would draw Moroes while the warrior is stunned.
-		shootAfterPull = 21 * time.Second
+		// Gouge is cast 13s in and stuns for 6s; a non-GM mage would draw Moroes while the warrior is stunned.
+		gougeDeadline = 20 * time.Second
+		gougeStun     = 7 * time.Second
 		// Vanish is scheduled 30s after the pull.
 		vanishDeadline = 40 * time.Second
 		// The Garrote teleport that removes Vanish runs 5-7s after it.
@@ -163,8 +169,34 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 		mu       sync.Mutex
 		shots    []wandShot
 		vanishAt time.Time
-		seen     []time.Time // samples with Moroes in the mage's object cache
+		gougeAt  time.Time
+		seen     []sighting
 	)
+	cancelGougeHook := tank.World.AddPacketHook(func(opcode uint16, data []byte) {
+		if opcode != client.SmsgSpellGo {
+			return
+		}
+		// Sent whether Gouge lands or is dodged or parried.
+		if caster, spellID, _, ok := spellGoHits(data); ok && caster == moroes && spellID == spellMoroesGouge {
+			mu.Lock()
+			if gougeAt.IsZero() {
+				gougeAt = time.Now()
+			}
+			mu.Unlock()
+		}
+	})
+	defer cancelGougeHook()
+	waitStamp := func(stamp *time.Time, deadline time.Time) time.Time {
+		for {
+			mu.Lock()
+			at := *stamp
+			mu.Unlock()
+			if !at.IsZero() || time.Now().After(deadline) {
+				return at
+			}
+			time.Sleep(sampleEvery)
+		}
+	}
 	cancelHook := wand.World.AddPacketHook(func(opcode uint16, data []byte) {
 		if opcode != client.SmsgSpellGo {
 			return
@@ -211,10 +243,14 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 			select {
 			case <-stop:
 				return
-			case now := <-ticker.C:
-				if wand.World.GetObject(moroes) != nil {
+			case <-ticker.C:
+				// A delayed tick carries a stale time, so stamp the read itself.
+				from := time.Now()
+				present := wand.World.GetObject(moroes) != nil
+				to := time.Now()
+				if present {
 					mu.Lock()
-					seen = append(seen, now)
+					seen = append(seen, sighting{from: from, to: to})
 					mu.Unlock()
 				}
 			}
@@ -234,27 +270,20 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 		tank.DamageKill(t, guests, 0, 20*time.Second)
 	}
 
-	// Moroes' timers run from the pull, so this waits on his script's own clock.
-	time.Sleep(time.Until(pull.Add(shootAfterPull)))
-	if tank.HasAura(spellMoroesGouge) && !tank.TryWaitAuraGone(t, spellMoroesGouge, 6*time.Second) {
-		e2eharness.Preconditionf(t, "warrior still Gouged at %v into the fight", time.Since(pull))
+	gouged := waitStamp(&gougeAt, pull.Add(gougeDeadline))
+	if gouged.IsZero() {
+		e2eharness.Preconditionf(t, "Moroes cast no Gouge within %v of the pull", gougeDeadline)
+	}
+	// The aura update follows the SPELL_GO; flush so a landed Gouge is in the aura list.
+	tank.FlushWorld(t)
+	if tank.HasAura(spellMoroesGouge) && !tank.TryWaitAuraGone(t, spellMoroesGouge, gougeStun) {
+		e2eharness.Preconditionf(t, "warrior still Gouged %v after the cast", time.Since(gouged))
 	}
 	wand.CombatReady(t)
 	wand.Face(t, moroes)
 	wand.CastMust(t, spellShootWand, moroes, 5*time.Second)
 
-	for time.Since(pull) < vanishDeadline {
-		mu.Lock()
-		done := !vanishAt.IsZero()
-		mu.Unlock()
-		if done {
-			break
-		}
-		time.Sleep(sampleEvery)
-	}
-	mu.Lock()
-	vanished := vanishAt
-	mu.Unlock()
+	vanished := waitStamp(&vanishAt, pull.Add(vanishDeadline))
 	if vanished.IsZero() {
 		e2eharness.Preconditionf(t, "Moroes cast no Vanish within %v of the pull", vanishDeadline)
 	}
@@ -272,9 +301,9 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 		}
 	}
 	var reappeared time.Time
-	for _, at := range seen {
-		if at.After(vanished.Add(hiddenFrom)) && at.Before(vanished.Add(hiddenUntil)) {
-			reappeared = at
+	for _, s := range seen {
+		if s.from.After(vanished.Add(hiddenFrom)) && s.to.Before(vanished.Add(hiddenUntil)) {
+			reappeared = s.from
 			break
 		}
 	}
