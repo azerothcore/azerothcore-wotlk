@@ -1528,21 +1528,15 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2369103, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 53, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - Actionlist - Play Emote 53'),
 (2369103, 9, 4, 0, 0, 0, 100, 0, 1200, 1200, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Shoveltusk Stag - Actionlist - Start Attacking Stored Target');
 
--- Spar handshake: only a Stag that is free (out of combat, not sparring) answers
+-- Spar handshake: only a Stag that is free (out of combat, not evading, not sparring) answers
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceEntry`=23691 AND `SourceId`=0;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (22, 6, 23691, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 5: not in combat'),
 (22, 6, 23691, 0, 0, 1, 1, 44526, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 5: has no aura \'Hate Monster (Spar) (30 sec)\''),
 (22, 6, 23691, 0, 0, 1, 1, 44527, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 5: has no aura \'Hate Monster (Spar Buddy) (30 sec)\''),
-(22, 7, 23691, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 6: not in combat'),
+(22, 6, 23691, 0, 0, 21, 1, 4194304, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 5: not evading'),
 (22, 7, 23691, 0, 0, 1, 1, 44526, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 6: has no aura \'Hate Monster (Spar) (30 sec)\''),
 (22, 7, 23691, 0, 0, 1, 1, 44527, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 6: has no aura \'Hate Monster (Spar Buddy) (30 sec)\''),
-(22, 8, 23691, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 7: not in combat'),
-(22, 8, 23691, 0, 0, 1, 1, 44526, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 7: has no aura \'Hate Monster (Spar) (30 sec)\''),
-(22, 8, 23691, 0, 0, 1, 1, 44527, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 7: has no aura \'Hate Monster (Spar Buddy) (30 sec)\''),
-(22, 12, 23691, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 11: not in combat'),
-(22, 12, 23691, 0, 0, 1, 1, 44526, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 11: has no aura \'Hate Monster (Spar) (30 sec)\''),
-(22, 12, 23691, 0, 0, 1, 1, 44527, 0, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 11: has no aura \'Hate Monster (Spar Buddy) (30 sec)\''),
 (22, 15, 23691, 0, 0, 31, 0, 3, 23691, 0, 1, 0, 0, '', 'Shoveltusk Stag - Event 14: attacker is not a Shoveltusk Stag');
 
 -- Spar wind-up: a Stag whose spar was broken before the attack (its aura gone) does not turn on its partner

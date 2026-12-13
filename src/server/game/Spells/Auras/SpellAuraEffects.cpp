@@ -22,7 +22,6 @@
 #include "CellImpl.h"
 #include "CharmInfo.h"
 #include "Common.h"
-#include "CreatureAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
@@ -5807,24 +5806,12 @@ void AuraEffect::HandleAuraModFaction(AuraApplication const* aurApp, uint8 mode,
         if (target->IsPlayer())
             target->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
 
-        // End fights the restored faction made friendly (sparring creatures); creatures left without an enemy evade
+        // End fights the restored faction made friendly (sparring creatures), as RemoveCharmedBy does; a creature
+        // left without an enemy evades on its next AI update
         if (target->IsAlive() && target->IsInCombat())
         {
-            std::vector<ObjectGuid> fighters;
-            for (auto const& pair : target->GetCombatManager().GetPvECombatRefs())
-                fighters.push_back(pair.first);
-
             target->StopAttackingInvalidTarget();
             target->GetCombatManager().RevalidateCombat();
-            if (Creature* creature = target->ToCreature())
-                if (creature->IsAIEnabled && !creature->IsInCombat())
-                    creature->AI()->EnterEvadeMode(CreatureAI::EVADE_REASON_NO_HOSTILES);
-
-            // The evades can despawn or free units, so resolve the others again
-            for (ObjectGuid const& guid : fighters)
-                if (Creature* creature = ObjectAccessor::GetCreature(*target, guid))
-                    if (creature->IsAIEnabled && creature->IsAlive() && !creature->IsInCombat())
-                        creature->AI()->EnterEvadeMode(CreatureAI::EVADE_REASON_NO_HOSTILES);
         }
     }
 }
