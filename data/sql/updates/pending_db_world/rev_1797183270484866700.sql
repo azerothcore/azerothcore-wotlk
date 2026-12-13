@@ -21,8 +21,10 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 
 -- Proto-Drake 23689: 108151's path began at its spawn lead-in and lacked the loop node 1032.82, -3799.84 (43 sniffs).
 -- 108155's path matches no sniff; it now flies the one loop AC lacked (41 sniffs). Both spawn at their CO2 points.
+-- The other four loops (108150, 108152, 108156, 108158) already match the sniffs.
 UPDATE `creature` SET `position_x`=1034.97, `position_y`=-3811.57, `position_z`=224.33, `orientation`=5.678, `VerifiedBuild`=46902, `CreateObject`=2 WHERE `id`=23689 AND `guid`=108151; -- Proto-Drake (was 999.618, -3766.79, 223.646)
 UPDATE `creature` SET `position_x`=1200.32, `position_y`=-3669.94, `position_z`=202.38, `orientation`=4.7004, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=23689 AND `guid`=108155; -- Proto-Drake (was 1171.85, -3640.36, 215.809)
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=23689 AND `guid` IN (108150, 108152, 108156, 108158); -- Proto-Drake (was 0, 0)
 DELETE FROM `waypoint_data` WHERE `id` IN (1081510, 1081550);
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
 (1081510, 1, 1066.64, -3833.47, 223.646, NULL, 0, 0, 1, 1, 0, 100, 0),
@@ -89,8 +91,10 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (52466, 23688, 571, 0, 0, 1, 1, 0, 1142.08, -3876.39, 150.951, 4.38926, 300, 10, 0, 7984, 0, 1, 0, 0, 0, '', 52237, 1, NULL), -- Proto-Whelp, by the south Ancient
 (52467, 23688, 571, 0, 0, 1, 1, 0, 1155.28, -3617.07, 160.296, 6.20662, 300, 10, 0, 7984, 0, 1, 0, 0, 0, '', 49345, 1, NULL); -- Proto-Whelp, by the north-east Ancient
 
--- Proto-Drake Egg 23777: all 54 AC eggs sit on sniffed spots; these 11 northern spots were missing (18-34 WotLK Classic
--- sniffs each, plus 3-5 Retail).
+-- Proto-Drake Egg 23777: all 54 AC eggs sit on sniffed spots (19-39 WotLK Classic sniffs each, CO2 seen at 26); these
+-- 11 northern spots were missing (18-34 WotLK Classic sniffs each, plus 3-5 Retail).
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=23777 AND `guid` IN (117534, 117537, 117539, 117540, 117541, 117545, 117547, 117550, 117551, 117552, 117556, 117558, 117559, 117561, 117565, 117566, 117567, 117568, 117569, 117570, 117571, 117574, 117576, 117577, 117584, 117586); -- Proto-Drake Egg (was 0, 0)
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=23777 AND `guid` IN (117528, 117530, 117531, 117532, 117533, 117536, 117542, 117543, 117544, 117546, 117548, 117553, 117554, 117555, 117557, 117562, 117563, 117564, 117572, 117573, 117575, 117578, 117579, 117580, 117581, 117582, 117583, 117585); -- Proto-Drake Egg (was 0, 0)
 DELETE FROM `creature` WHERE `id`=23777 AND `guid` IN (48405, 48406, 48407, 48408, 48409, 48410, 48411, 48412, 48413, 48414, 48415);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (48405, 23777, 571, 0, 0, 1, 1, 0, 1140.61, -3645.05, 155.768, 3.49066, 300, 0, 0, 6986, 0, 0, 0, 0, 0, '', 54261, 2, NULL), -- Proto-Drake Egg
@@ -115,7 +119,7 @@ DELETE FROM `creature_template_addon` WHERE `entry` = 23870;
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (23870, 0, 0, 0, 0, 0, 0, '42470');
 UPDATE `creature` SET `position_x`=1125.9, `position_y`=-3890.07, `position_z`=149.602, `orientation`=5.6518, `wander_distance`=10, `MovementType`=1, `VerifiedBuild`=50664, `CreateObject`=1 WHERE `id`=23870 AND `guid`=101802; -- Ember Clutch Ancient (was 1130.14, -3890.18, 149.393, no wander)
-UPDATE `creature` SET `wander_distance`=10, `MovementType`=1 WHERE `id`=23870 AND `guid`=101803; -- Ember Clutch Ancient (was no wander)
+UPDATE `creature` SET `wander_distance`=10, `MovementType`=1, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=23870 AND `guid`=101803; -- Ember Clutch Ancient (was no wander, 0, 0)
 DELETE FROM `creature` WHERE `id`=23870 AND `guid` IN (48417);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (48417, 23870, 571, 0, 0, 1, 1, 0, 1156.73, -3608.18, 160.844, 1.06199, 300, 10, 0, 42540, 3561, 1, 0, 0, 0, '', 50664, 1, NULL); -- Ember Clutch Ancient, north-east
@@ -128,13 +132,14 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23870, 0, 4, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 82, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ember Clutch Ancient - On Evade - Add Npc Flags Gossip & Questgiver');
 
 -- Dragonflayer Handler 23871: most Handlers shuttle between a work spot and a rest spot (1,155 walk segments, 40
--- sniffs). At the work spot they face a fixed way, start emote state 69 1.6 s after stopping, stop it after
--- 94-174 s in all (80% window, n=71) and leave 3.2 s later. Each rest stop lasts that spot's median (45-79 s).
--- 101945 walks a five-node route, 101948 a three-node one; 101947 and 101952 keep their non-stop patrols.
+-- sniffs). At the work spot they face a fixed way, start emote state 69 1.6 s after stopping, stop it 3.2 s before
+-- leaving and leave 94-174 s after arriving (80% window, n=71). Each rest stop lasts that spot's median (45-79 s).
+-- 101945 walks a five-node route, 101948 a three-node one; 101947 and 101952 keep their non-stop patrols. The work
+-- routine runs from guid scripts on the 12 working Handlers; flags_extra 0x08000000 keeps the entry's combat rows.
 -- 101958 doubled the 101952 patrol (never two walkers at once) and now works the free 997.11, -3836.46 spot;
 -- 48416 works the other spot AC lacked. Combat: Net 6533 (first 8.5-14.8 s), Cleave 15496 (first 9.3-16.2 s,
 -- then 16-18 s); the Net repeat (~28 s) rests on one cast.
-UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry`=23871;
+UPDATE `creature_template` SET `AIName`='SmartAI', `flags_extra`=`flags_extra`|0x08000000 WHERE `entry`=23871;
 UPDATE `creature` SET `position_x`=975.588, `position_y`=-3968.33, `position_z`=163.468, `orientation`=3.05433, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=23871 AND `guid`=101945; -- Dragonflayer Handler (was 975.511, -3966.15, 164.46)
 UPDATE `creature` SET `position_x`=956.211, `position_y`=-3958.29, `position_z`=166.617, `orientation`=5.44543, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=23871 AND `guid`=101946; -- Dragonflayer Handler (was 927.9, -3969.9)
 UPDATE `creature` SET `position_x`=940.882, `position_y`=-3877.79, `position_z`=172.727, `orientation`=3.00197, `wander_distance`=0, `MovementType`=2, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=23871 AND `guid`=101948; -- Dragonflayer Handler (was wander 5)
@@ -193,15 +198,22 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1019610, 2, 1099.35, -3867.65, 155.17, NULL, 0, 58000, 0, 0, 0, 100, 0),
 (484160, 1, 1014.29, -3855.31, 168.559, 4.41568, 0, 1600, 0, 0, 0, 100, 0),
 (484160, 2, 1014.78, -3815.58, 167.868, NULL, 0, 61000, 0, 0, 0, 100, 0);
-DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (23871, -101947, -101952)) OR (`source_type` = 9 AND `entryorguid` IN (2387100));
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (23871, -48416, -101945, -101946, -101948, -101949, -101950, -101951, -101956, -101958, -101959, -101960, -101961)) OR (`source_type` = 9 AND `entryorguid` IN (2387100));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(23871, 0, 0, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
-(23871, 0, 1, 0, 0, 0, 100, 0, 8500, 14800, 25000, 30000, 0, 0, 11, 6533, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - In Combat - Cast \'Net\''),
-(23871, 0, 2, 0, 0, 0, 100, 0, 9300, 16200, 16000, 18000, 0, 0, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - In Combat - Cast \'Cleave\''),
-(-101947, 0, 0, 0, 0, 0, 100, 0, 8500, 14800, 25000, 30000, 0, 0, 11, 6533, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - In Combat - Cast \'Net\''),
-(-101947, 0, 1, 0, 0, 0, 100, 0, 9300, 16200, 16000, 18000, 0, 0, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - In Combat - Cast \'Cleave\''),
-(-101952, 0, 0, 0, 0, 0, 100, 0, 8500, 14800, 25000, 30000, 0, 0, 11, 6533, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - In Combat - Cast \'Net\''),
-(-101952, 0, 1, 0, 0, 0, 100, 0, 9300, 16200, 16000, 18000, 0, 0, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - In Combat - Cast \'Cleave\''),
+(23871, 0, 0, 0, 0, 0, 100, 0, 8500, 14800, 25000, 30000, 0, 0, 11, 6533, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - In Combat - Cast \'Net\''),
+(23871, 0, 1, 0, 0, 0, 100, 0, 9300, 16200, 16000, 18000, 0, 0, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - In Combat - Cast \'Cleave\''),
+(-48416, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101945, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101946, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101948, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101949, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101950, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101951, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101956, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101958, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101959, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101960, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
+(-101961, 0, 1000, 0, 108, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2387100, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - On Point 1 of Path Any Reached - Run Script'),
 (2387100, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - Actionlist - Pause Movement'),
 (2387100, 9, 1, 0, 0, 0, 100, 0, 1600, 1600, 0, 0, 0, 0, 17, 69, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - Actionlist - Set Emote State 69'),
 (2387100, 9, 2, 0, 0, 0, 100, 0, 89000, 169000, 0, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dragonflayer Handler - Actionlist - Set Emote State 0'),
