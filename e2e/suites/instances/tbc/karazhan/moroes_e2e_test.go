@@ -87,10 +87,11 @@ type wandShot struct {
 // and immune to players until his Garrote teleport 5-7s later.
 //
 // Drive: a warrior holds Moroes after the trash and his guests are cleared. A mage 25 yards away
-// starts a 500ms wand after Gouge's window, so Moroes stays on the warrior and a bolt is always
-// flying when he vanishes at 30s into the fight.
-// Oracle: a wand bolt that hit Moroes is still in flight at his Vanish SMSG_SPELL_GO, and Moroes
-// then stays out of the mage's object cache until the earliest Garrote teleport.
+// leaves GM mode only after Gouge's window, so Moroes' combat pulse cannot hand her the fight while
+// the warrior is stunned, then fires a 500ms wand so a bolt is always flying when he vanishes at 30s.
+// Precondition: a wand bolt that hit Moroes is still in flight at his Vanish SMSG_SPELL_GO.
+// Oracle: Moroes stays out of the mage's object cache until the earliest Garrote teleport.
+// Green on a fixed core; AC#28835 CONFIRMED BUG on an unfixed one.
 func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
 		Tags:     []string{"med", "instances", "multi_bot", "issue"},
@@ -106,7 +107,7 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 		wandX, wandY, wandZ = float32(-10982.7), float32(-1903.0), float32(78.9)
 
 		trashRange = float32(70)
-		// Gouge lands 13s in and lasts 6s; starting later keeps Moroes on the warrior.
+		// Gouge lands 13s in and lasts 6s; a non-GM mage would draw Moroes while the warrior is stunned.
 		shootAfterPull = 21 * time.Second
 		// Vanish is scheduled 30s after the pull.
 		vanishDeadline = 40 * time.Second
@@ -232,14 +233,14 @@ func TestAC_28835_MoroesVanishSurvivesInFlightProjectile(t *testing.T) {
 	if guests := e2eharness.LivingByEntries(tank.World, 60, moroesGuests...); len(guests) > 0 {
 		tank.DamageKill(t, guests, 0, 20*time.Second)
 	}
-	wand.CombatReady(t)
-	wand.Face(t, moroes)
 
 	// Moroes' timers run from the pull, so this waits on his script's own clock.
 	time.Sleep(time.Until(pull.Add(shootAfterPull)))
 	if tank.HasAura(spellMoroesGouge) && !tank.TryWaitAuraGone(t, spellMoroesGouge, 6*time.Second) {
 		e2eharness.Preconditionf(t, "warrior still Gouged at %v into the fight", time.Since(pull))
 	}
+	wand.CombatReady(t)
+	wand.Face(t, moroes)
 	wand.CastMust(t, spellShootWand, moroes, 5*time.Second)
 
 	for time.Since(pull) < vanishDeadline {
