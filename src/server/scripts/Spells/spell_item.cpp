@@ -297,7 +297,8 @@ class spell_item_massive_seaforium_charge : public SpellScript
 
     void Register() override
     {
-        OnEffectHit += SpellEffectFn(spell_item_massive_seaforium_charge::HandleItemRemove, EFFECT_0, SPELL_EFFECT_SUMMON_OBJECT_WILD);
+        OnEffectHit += SpellEffectFn(spell_item_massive_seaforium_charge::HandleItemRemove, EFFECT_0,
+                                     SPELL_EFFECT_SUMMON_OBJECT_WILD);
         AfterCast += SpellCastFn(spell_item_massive_seaforium_charge::HandleDroppedBombFaction);
     }
 };
