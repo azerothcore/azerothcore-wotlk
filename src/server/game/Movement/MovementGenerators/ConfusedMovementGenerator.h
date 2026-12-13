@@ -27,7 +27,7 @@ template<class T>
 class ConfusedMovementGenerator : public MovementGeneratorMedium< T, ConfusedMovementGenerator<T> >
 {
 public:
-    explicit ConfusedMovementGenerator() : i_nextMoveTime(1) {}
+    explicit ConfusedMovementGenerator() : i_nextMoveTime(1), _onTransport(false) {}
 
     void DoInitialize(T*);
     void DoFinalize(T*);
@@ -40,5 +40,6 @@ private:
     TimeTracker i_nextMoveTime;
     float i_waypoints[MAX_CONF_WAYPOINTS + 1][3];
     uint32 i_nextMove;
+    bool _onTransport; // waypoints are stored as transport offsets
 };
 #endif

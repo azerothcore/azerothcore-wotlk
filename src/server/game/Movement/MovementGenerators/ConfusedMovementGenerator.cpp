@@ -20,6 +20,7 @@
 #include "MapMgr.h"
 #include "MoveSplineInit.h"
 #include "Player.h"
+#include "Transport.h"
 
 template<class T>
 void ConfusedMovementGenerator<T>::DoInitialize(T* unit)
@@ -82,6 +83,16 @@ void ConfusedMovementGenerator<T>::DoInitialize(T* unit)
         i_waypoints[idx][2] = new_z;
     }
 
+    // A transport keeps moving while the unit is confused: store the waypoints relative to it, so they move along
+    // with the deck instead of staying behind in the world.
+    _onTransport = false;
+    if (Transport* transport = unit->GetTransport())
+    {
+        _onTransport = true;
+        for (uint8 idx = 0; idx < MAX_CONF_WAYPOINTS + 1; ++idx)
+            transport->CalculatePassengerOffset(i_waypoints[idx][0], i_waypoints[idx][1], i_waypoints[idx][2]);
+    }
+
     // Xinef: Call movement immediately to broadcast movement packet
     // Xinef: Initial timer is set to 1 so update with 1
     i_nextMove = urand(1, MAX_CONF_WAYPOINTS);
@@ -137,6 +148,13 @@ bool ConfusedMovementGenerator<T>::DoUpdate(T* unit, uint32 diff)
         i_nextMoveTime.Update(diff);
         if (i_nextMoveTime.Passed())
         {
+            // The unit got on or off a transport since the waypoints were built: build them again
+            if (_onTransport != (unit->GetTransport() != nullptr))
+            {
+                DoInitialize(unit);
+                return true;
+            }
+
             // start moving
             unit->AddUnitState(UNIT_STATE_CONFUSED_MOVE);
 
@@ -145,7 +163,17 @@ bool ConfusedMovementGenerator<T>::DoUpdate(T* unit, uint32 diff)
             float y = i_waypoints[i_nextMove][1];
             float z = i_waypoints[i_nextMove][2];
             Movement::MoveSplineInit init(unit);
-            init.MoveTo(x, y, z, true);
+            if (_onTransport)
+            {
+                // Transports are not part of the navmesh: a path built there ends at the height of whatever lies
+                // below (e.g. the sea under a ship), dropping the unit through the deck. The waypoints were checked
+                // against the map height and line of sight and are already transport offsets: move straight to them.
+                init.DisableTransportPathTransformations();
+                init.MoveTo(x, y, z, false);
+            }
+            else
+                init.MoveTo(x, y, z, true);
+
             init.SetWalk(true);
             init.Launch();
         }
