@@ -14,10 +14,10 @@ DELETE FROM `waypoint_data` WHERE `id` IN (975190, 975300);
 -- Plagued Dragonflayer Handler 24199: 8 spots in 20-33 sniffs, static. 108079 sat on no sniffed spot; it moves to
 -- one AC lacked, and 2 are new.
 UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24199 AND `guid` IN (108057, 108069, 108076, 108080, 108081); -- Plagued Dragonflayer Handler (was 0, 0)
-UPDATE `creature` SET `position_x`=857.1927, `position_y`=-4493.549, `position_z`=147.83797, `orientation`=2.391101121902466, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24199 AND `guid`=108079; -- Plagued Dragonflayer Handler (was 875.469, -4438.86, 140.546, 0, 0)
+UPDATE `creature` SET `position_x`=857.1927, `position_y`=-4493.549, `position_z`=147.83797, `orientation`=2.391101121902466, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24199 AND `guid`=108079; -- Plagued Dragonflayer Handler (was 875.469, -4438.86, 140.546, 4.16246, 0, 0)
 
 -- Forsaken Plaguebringer 23760: the Retail 12.0.1.66044 respawns give the spawn points of every wanderer (age
--- 1-2 s at create; that WPP build stamped them CO1). 115569's point is also a Retail 9.2.0.42010 CO2. Four
+-- 1-2 s at create; that WPP build stamped them CO1). 115569's point is also a Retail 9.1.5.42010 CO2. Four
 -- south-west spawns are new (also seen as CO1 in 10-14 WotLK sniffs). Wander 8: 80th percentile of the per-guid
 -- radius is 8.6 yd (500 WotLK guids). The east end has no CO2 for any Plaguebringer: 115568 stays as it is.
 UPDATE `creature` SET `VerifiedBuild`=66044, `CreateObject`=2 WHERE `id`=23760 AND `guid` IN (115562, 115572, 115580, 115581); -- Forsaken Plaguebringer (was 0, 0)
@@ -114,14 +114,16 @@ INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `e
 (108076, 0, 0, 8, 1, 0, 0, '21862'), -- Plagued Dragonflayer Handler (kneel)
 (108057, 0, 0, 8, 1, 0, 0, '21862'); -- Plagued Dragonflayer Handler (kneel)
 
--- Plagued Dragonflayer Rune-Caster 24198: five spawns, one per route, never two on a route at once (no guid seen
--- on two routes; 25-33 sniffs each). One static (862,-4444, 25 sniffs) and four walkers going back and forth on the
--- nodes of their 1-point walk moves (0 s at mid nodes, ~1 s turn at the ends). The path AC had for 108040 is a
--- hand-made 55-node copy of the middle route, cut short at both ends. 108042 takes the west route from its
--- WotLK 3.4.0.49345 CO2 point (age 0, stamped CO1); 108041 (never seen where AC has it) takes the static spot; the
--- two north-east routes get new spawns.
+-- Plagued Dragonflayer Rune-Caster 24198: five spawns, one per route, never two on a route at once (no guid seen on two
+-- routes; 25-33 sniffs each). One static (862,-4444, 25 sniffs) and four walkers going back and forth on the nodes of
+-- their 1-point walk moves (no stop at mid nodes, ~1 s at the ends: delay 1000). The path AC had for 108040 is a
+-- hand-made 55-node copy of the middle route, cut short at both ends; 108040 moves 0.4 yd onto its route node. 108042
+-- takes the west route from its WotLK Classic 3.4.1.49345 CO2 point (age 0, stamped CO1); 108041 (never seen where AC
+-- has it) takes the static spot; the two north-east routes get new spawns.
 UPDATE `creature` SET `position_x`=862.189, `position_y`=-4444.26, `position_z`=141.967, `orientation`=0.942478, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24198 AND `guid`=108041; -- Plagued Dragonflayer Rune-Caster (was 882.611, -4432.8, 139.828, 3.9671, 0, 0)
 UPDATE `creature` SET `position_x`=816.266, `position_y`=-4399.29, `position_z`=149.549, `orientation`=2.62681, `MovementType`=2, `VerifiedBuild`=49345, `CreateObject`=2 WHERE `id`=24198 AND `guid`=108042; -- Plagued Dragonflayer Rune-Caster (was 812.773, -4386.62, 151.819, 1.95912, 0, 0, 0)
+
+UPDATE `creature` SET `position_x`=955.803, `position_y`=-4457.84, `position_z`=152.493, `orientation`=4.375469, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24198 AND `guid`=108040; -- Plagued Dragonflayer Rune-Caster (was 956.149, -4457.6, 152.558, 4.19837, 0, 0)
 
 DELETE FROM `creature` WHERE `guid` IN (52518, 52519) AND `id`=24198;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
@@ -139,25 +141,25 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1080400, 1, 950.069, -4474.21, 152.585, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080400, 2, 943.795, -4486.82, 155.459, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080400, 3, 936.442, -4499.7, 157.899, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1080400, 4, 930.493, -4517.18, 158.369, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1080400, 4, 930.493, -4517.18, 158.369, NULL, 0, 1000, 0, 0, 0, 100, 0),
 (1080400, 5, 936.442, -4499.7, 157.899, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080400, 6, 943.795, -4486.82, 155.459, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080400, 7, 950.069, -4474.21, 152.585, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080400, 8, 955.803, -4457.84, 152.493, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080400, 9, 966.048, -4443.14, 152.239, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1080400, 10, 974.725, -4427.77, 152.163, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1080400, 10, 974.725, -4427.77, 152.163, NULL, 0, 1000, 0, 0, 0, 100, 0),
 (1080400, 11, 966.048, -4443.14, 152.239, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080400, 12, 955.803, -4457.84, 152.493, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080420, 1, 811.631, -4396.66, 150.949, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080420, 2, 803.579, -4381.38, 154.812, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080420, 3, 795.282, -4365.41, 160.902, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080420, 4, 796.324, -4343.33, 168.188, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1080420, 5, 805.912, -4325.95, 172.179, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1080420, 5, 805.912, -4325.95, 172.179, NULL, 0, 1000, 0, 0, 0, 100, 0),
 (1080420, 6, 796.324, -4343.33, 168.188, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080420, 7, 795.282, -4365.41, 160.902, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080420, 8, 803.579, -4381.38, 154.812, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1080420, 9, 811.631, -4396.66, 150.949, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1080420, 10, 818.564, -4400.58, 149.041, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1080420, 10, 818.564, -4400.58, 149.041, NULL, 0, 1000, 0, 0, 0, 100, 0),
 (525180, 1, 921.21, -4390.37, 140.43, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525180, 2, 940.824, -4386.27, 142.587, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525180, 3, 951.949, -4379.48, 144.492, NULL, 0, 0, 0, 0, 0, 100, 0),
@@ -166,7 +168,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (525180, 6, 999.326, -4388.2, 150.657, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525180, 7, 1013.13, -4388.03, 152.933, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525180, 8, 1026.32, -4388.82, 155.356, NULL, 0, 0, 0, 0, 0, 100, 0),
-(525180, 9, 1037.38, -4394.91, 159.542, NULL, 0, 0, 0, 0, 0, 100, 0),
+(525180, 9, 1037.38, -4394.91, 159.542, NULL, 0, 1000, 0, 0, 0, 100, 0),
 (525180, 10, 1026.32, -4388.82, 155.356, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525180, 11, 1013.13, -4388.03, 152.933, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525180, 12, 999.326, -4388.2, 150.657, NULL, 0, 0, 0, 0, 0, 100, 0),
@@ -175,7 +177,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (525180, 15, 951.949, -4379.48, 144.492, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525180, 16, 940.824, -4386.27, 142.587, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525180, 17, 921.21, -4390.37, 140.43, NULL, 0, 0, 0, 0, 0, 100, 0),
-(525180, 18, 898.071, -4409.23, 138.943, NULL, 0, 0, 0, 0, 0, 100, 0),
+(525180, 18, 898.071, -4409.23, 138.943, NULL, 0, 1000, 0, 0, 0, 100, 0),
 (525190, 1, 1039.13, -4432.57, 168.378, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525190, 2, 1025.15, -4443.9, 168.401, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525190, 3, 1015.84, -4454.01, 167.417, NULL, 0, 0, 0, 0, 0, 100, 0),
@@ -185,7 +187,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (525190, 7, 968.406, -4492.45, 160.457, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525190, 8, 954.057, -4484.27, 154.694, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525190, 9, 944.049, -4468.6, 151.723, NULL, 0, 0, 0, 0, 0, 100, 0),
-(525190, 10, 925.727, -4473.03, 147.423, NULL, 0, 0, 0, 0, 0, 100, 0),
+(525190, 10, 925.727, -4473.03, 147.423, NULL, 0, 1000, 0, 0, 0, 100, 0),
 (525190, 11, 944.049, -4468.6, 151.723, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525190, 12, 954.057, -4484.27, 154.694, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525190, 13, 968.406, -4492.45, 160.457, NULL, 0, 0, 0, 0, 0, 100, 0),
@@ -195,12 +197,13 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (525190, 17, 1015.84, -4454.01, 167.417, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525190, 18, 1025.15, -4443.9, 168.401, NULL, 0, 0, 0, 0, 0, 100, 0),
 (525190, 19, 1039.13, -4432.57, 168.378, NULL, 0, 0, 0, 0, 0, 100, 0),
-(525190, 20, 1050.32, -4429.71, 168.431, NULL, 0, 0, 0, 0, 0, 100, 0);
+(525190, 20, 1050.32, -4429.71, 168.431, NULL, 0, 1000, 0, 0, 0, 100, 0);
 
 -- Plagued Proto-Dragon 23680: two dragons, each flying its own loop (creation splines: 106 on AC's 19-node loop,
 -- which matches to the point, and 97 on a 15-node loop AC lacked; 33-34 sniffs each, never two on one loop). The
 -- spline layout repeats its first points at the end, so the loop is the first 15. No CO2: the new one spawns on its
--- last node and flies to the first, as 107626 does.
+-- last node and flies to the first, as 107626 does. smoothTransition 1, as on 107626's loop.
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=23680 AND `guid`=107626; -- Plagued Proto-Dragon (was 0, 0)
 DELETE FROM `creature` WHERE `guid`=52497 AND `id`=23680;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (52497, 23680, 571, 0, 0, 1, 1, 0, 974.081, -4460.74, 176.829, 0.282568, 300, 0, 0, 8982, 0, 2, 0, 0, 0, '', 54261, 1, NULL); -- Plagued Proto-Dragon
@@ -211,21 +214,21 @@ INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `e
 
 DELETE FROM `waypoint_data` WHERE `id`=524970;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(524970, 1, 1013.64, -4449.25, 179.495, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 2, 1041.18, -4412.63, 183.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 3, 1038.19, -4402.21, 183.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 4, 1022.6, -4388.08, 183.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 5, 993.795, -4390.82, 183.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 6, 970.817, -4414.12, 183.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 7, 965.207, -4437.41, 183.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 8, 951.151, -4476.98, 183.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 9, 927.36, -4489.01, 183.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 10, 897.295, -4490.89, 176.023, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 11, 870.373, -4470.64, 159.912, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 12, 865.372, -4445.25, 158.718, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 13, 900.453, -4437.89, 162.523, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 14, 944.301, -4457.84, 162.523, NULL, 0, 0, 0, 1, 0, 100, 0),
-(524970, 15, 974.081, -4460.74, 176.829, NULL, 0, 0, 0, 1, 0, 100, 0);
+(524970, 1, 1013.64, -4449.25, 179.495, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 2, 1041.18, -4412.63, 183.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 3, 1038.19, -4402.21, 183.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 4, 1022.6, -4388.08, 183.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 5, 993.795, -4390.82, 183.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 6, 970.817, -4414.12, 183.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 7, 965.207, -4437.41, 183.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 8, 951.151, -4476.98, 183.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 9, 927.36, -4489.01, 183.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 10, 897.295, -4490.89, 176.023, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 11, 870.373, -4470.64, 159.912, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 12, 865.372, -4445.25, 158.718, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 13, 900.453, -4437.89, 162.523, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 14, 944.301, -4457.84, 162.523, NULL, 0, 0, 1, 1, 0, 100, 0),
+(524970, 15, 974.081, -4460.74, 176.829, NULL, 0, 0, 1, 1, 0, 100, 0);
 
 -- Snake 2914: one snake in each of three spots per sniff (33-38 sniffs; never elsewhere in the village). Centre:
 -- median of the per-sniff median destinations. Wander 15: 80th percentile of the per-guid robust radius is 15.4-17 yd.
