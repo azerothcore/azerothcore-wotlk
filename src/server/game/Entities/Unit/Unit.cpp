@@ -5183,7 +5183,8 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
             else
             {
                 // single target state must be removed before aura creation to preserve existing single target aura
-                if (aura->IsSingleTarget())
+                bool const singleTarget = aura->IsSingleTarget();
+                if (singleTarget)
                     aura->UnregisterSingleTarget();
 
                 // Xinef: if stealer has same aura
@@ -5193,16 +5194,8 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
                     {
                         // created aura must not be single target aura,, so stealer won't loose it on recast
                         if (newAura->IsSingleTarget())
-                        {
                             newAura->UnregisterSingleTarget();
-                            // bring back single target aura status to the old aura, but only while its caster
-                            // is still reachable - Unit::_AddAura keeps the flag and the registration together
-                            if (caster)
-                            {
-                                aura->SetIsSingleTarget(true);
-                                caster->GetSingleCastAuras().push_back(aura);
-                            }
-                        }
+
                         // Keep the original caster's amounts: recalculating them with the stealer as caster would apply
                         // the stealer's spell mods and bonuses (e.g. Magic Attunement on a stolen Dampen Magic)
                         newAura->SetLoadedState(int32(dur), int32(dur),
@@ -5216,6 +5209,15 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
 
                         newAura->ApplyForTargets();
                     }
+
+                // Bring back the old aura's single target status even when no copy was made, else its caster could
+                // cast it on a second target. Only while the caster is reachable: Unit::_AddAura keeps flag and
+                // registration together
+                if (singleTarget && caster)
+                {
+                    aura->SetIsSingleTarget(true);
+                    caster->GetSingleCastAuras().push_back(aura);
+                }
             }
 
             if (stealCharge)
