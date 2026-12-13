@@ -110,6 +110,12 @@ void GroupMgr::QueueEndRoll(ObjectGuid::LowType groupLowGuid, ObjectGuid lootSou
     _pendingEndRolls.push_back({ groupLowGuid, lootSourceGuid });
 }
 
+void GroupMgr::Update(uint32 diff)
+{
+    for (auto const& [guid, group] : GroupStore)
+        group->Update(diff);
+}
+
 void GroupMgr::ProcessPendingEndRolls()
 {
     std::vector<PendingEndRoll> pending;

@@ -921,6 +921,45 @@ class spell_q5206_test_fetid_skull : public SpellScript
     }
 };
 
+// 13910 - Force Create Elemental Totem
+enum Quest4005Data
+{
+    QUEST_AQUEMENTAS             = 4005,
+    SPELL_CREATE_ELEMENTAL_TOTEM = 13909,
+    ITEM_SILVERY_CLAWS           = 11172,
+    ITEM_IRONTREE_HEART          = 11173,
+    ITEM_SILVER_TOTEM            = 11522
+};
+
+class spell_q4005_force_create_elemental_totem : public AuraScript
+{
+    PrepareAuraScript(spell_q4005_force_create_elemental_totem);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CREATE_ELEMENTAL_TOTEM });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Player* player = GetTarget()->ToPlayer();
+        if (!player || player->GetQuestStatus(QUEST_AQUEMENTAS) != QUEST_STATUS_INCOMPLETE)
+            return;
+
+        if (player->HasItemCount(ITEM_SILVER_TOTEM, 1, true))
+            return;
+
+        if (player->HasItemCount(ITEM_SILVERY_CLAWS, 11) && player->HasItemCount(ITEM_IRONTREE_HEART, 1))
+            player->CastSpell(player, SPELL_CREATE_ELEMENTAL_TOTEM, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_q4005_force_create_elemental_totem::HandleApply, EFFECT_0,
+            SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // http://www.wowhead.com/quest=6124 Curing the Sick (A)
 // http://www.wowhead.com/quest=6129 Curing the Sick (H)
 // 19512 Apply Salve
@@ -2619,6 +2658,7 @@ void AddSC_quest_spell_scripts()
     RegisterSpellScript(spell_q1846_bending_shinbone);
     RegisterSpellScript(spell_q2203_thaumaturgy_channel);
     RegisterSpellScript(spell_q5206_test_fetid_skull);
+    RegisterSpellScript(spell_q4005_force_create_elemental_totem);
     RegisterSpellScript(spell_q6124_6129_apply_salve);
     RegisterSpellScript(spell_q11396_11399_force_shield_arcane_purple_x3);
     RegisterSpellScript(spell_q11396_11399_scourging_crystal_controller);
