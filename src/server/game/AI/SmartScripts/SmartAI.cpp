@@ -778,7 +778,7 @@ void SmartAI::EnterEvadeMode(EvadeReason why)
     else if (mFollowGuid)
     {
         if (Unit* target = ObjectAccessor::GetUnit(*me, mFollowGuid))
-            me->GetMotionMaster()->MoveFollow(target, mFollowDist, mFollowAngle);
+            MoveToFollowTarget(target);
         me->ClearUnitState(UNIT_STATE_EVADE);
 
         // xinef: do not forget to reset scripts as we wont call reached home
@@ -1317,7 +1317,17 @@ void SmartAI::SetFollow(Unit* target, float dist, float angle, uint32 credit, ui
     mFollowArrivedEntry = end;
     mFollowArrivedAlive = !aliveState; // negate - 0 is alive
     mFollowCreditType = creditType;
-    me->GetMotionMaster()->MoveFollow(target, mFollowDist, mFollowAngle);
+    MoveToFollowTarget(target);
+}
+
+void SmartAI::MoveToFollowTarget(Unit* target)
+{
+    // A creature leader is followed like a formation leader: keep its pace and catch up when behind.
+    // Formation distances don't count the follower's own size, so add it to keep the follow distance.
+    if (target->IsCreature())
+        me->GetMotionMaster()->MoveFormation(target, mFollowDist + me->GetCombatReach(), mFollowAngle, 0, 0, MOTION_SLOT_ACTIVE);
+    else
+        me->GetMotionMaster()->MoveFollow(target, mFollowDist, mFollowAngle);
 }
 
 void SmartAI::StopFollow(bool complete)

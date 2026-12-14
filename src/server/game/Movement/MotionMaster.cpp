@@ -468,7 +468,7 @@ void MotionMaster::MoveFollow(Unit* target, float dist, float angle, MovementSlo
     }
 }
 
-void MotionMaster::MoveFormation(Unit* leader, float dist, float angle, uint32 point1, uint32 point2)
+void MotionMaster::MoveFormation(Unit* leader, float dist, float angle, uint32 point1, uint32 point2, MovementSlot slot)
 {
     if (!leader || leader == _owner || _owner->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE))
         return;
@@ -476,7 +476,7 @@ void MotionMaster::MoveFormation(Unit* leader, float dist, float angle, uint32 p
     if (!_owner->IsCreature())
         return;
 
-    Mutate(new FormationMovementGenerator(leader, dist, angle, point1, point2), MOTION_SLOT_IDLE);
+    Mutate(new FormationMovementGenerator(leader, dist, angle, point1, point2), slot);
 }
 
 /**
