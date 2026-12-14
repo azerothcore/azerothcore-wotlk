@@ -6026,6 +6026,22 @@ void ObjectMgr::RemoveQuestLocaleForTest(uint32 entry)
     _questLocaleStore.erase(entry);
 }
 
+void ObjectMgr::AddQuestTemplateForTest(Quest* quest)
+{
+    uint32 questId = quest->GetQuestId();
+    _questTemplates[questId] = quest;
+    if (_questTemplatesFast.size() <= questId)
+        _questTemplatesFast.resize(questId + 1, nullptr);
+    _questTemplatesFast[questId] = quest;
+}
+
+void ObjectMgr::RemoveQuestTemplateForTest(uint32 questId)
+{
+    _questTemplates.erase(questId);
+    if (questId < _questTemplatesFast.size())
+        _questTemplatesFast[questId] = nullptr;
+}
+
 void ObjectMgr::LoadScripts(ScriptsType type)
 {
     uint32 oldMSTime = getMSTime();

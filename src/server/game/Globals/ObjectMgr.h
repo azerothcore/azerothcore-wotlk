@@ -1339,6 +1339,9 @@ public:
     // For unit testing - allows populating quest locales without database
     void AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title);
     void RemoveQuestLocaleForTest(uint32 entry);
+    // For unit testing - the caller owns the quest and removes it before freeing it
+    void AddQuestTemplateForTest(Quest* quest);
+    void RemoveQuestTemplateForTest(uint32 questId);
     [[nodiscard]] GossipMenuItemsLocale const* GetGossipMenuItemsLocale(uint32 entry) const
     {
         GossipMenuItemsLocaleContainer::const_iterator itr = _gossipMenuItemsLocaleStore.find(entry);

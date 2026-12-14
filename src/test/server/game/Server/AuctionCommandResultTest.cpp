@@ -163,10 +163,12 @@ protected:
         (*templates)[TEST_AUCTION_ITEM_ENTRY] = &_itemTemplate;
 
         // The test factions belong to no team: their auctioneers use the neutral house (cut 15%).
-        _houseEntry.houseId = TEST_NEUTRAL_HOUSE_ID;
-        _houseEntry.depositPercent = 25;
-        _houseEntry.cutPercent = 15;
-        sAuctionHouseStore.SetEntry(TEST_NEUTRAL_HOUSE_ID, &_houseEntry);
+        // The store owns the entry and deletes it in TearDown, so it cannot point at a fixture member.
+        _houseEntry = new AuctionHouseEntry{};
+        _houseEntry->houseId = TEST_NEUTRAL_HOUSE_ID;
+        _houseEntry->depositPercent = 25;
+        _houseEntry->cutPercent = 15;
+        sAuctionHouseStore.SetEntry(TEST_NEUTRAL_HOUSE_ID, _houseEntry);
 
         Actor = CreateTestPlayer(9601, "AuctionActor");
         Actor->SetName("AuctionActor");
@@ -208,6 +210,7 @@ protected:
         ObjectAccessor::RemoveObject<Player>(Actor);
 
         sAuctionHouseStore.SetEntry(TEST_NEUTRAL_HOUSE_ID, nullptr);
+        _houseEntry = nullptr;
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         (*templates)[TEST_AUCTION_ITEM_ENTRY] = nullptr;
@@ -238,7 +241,7 @@ protected:
         auction->expire_time = 0;
         auction->bidder = bidder;
         auction->deposit = 0;
-        auction->auctionHouseEntry = &_houseEntry;
+        auction->auctionHouseEntry = _houseEntry;
         House()->AddAuction(auction);
         return auction;
     }
@@ -280,7 +283,7 @@ protected:
 
 private:
     ItemTemplate _itemTemplate{};
-    AuctionHouseEntry _houseEntry{};
+    AuctionHouseEntry* _houseEntry = nullptr;
     size_t _oldTemplateSize = 0;
     std::vector<Item*> _auctionItems;
 };

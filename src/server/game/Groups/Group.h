@@ -24,6 +24,7 @@
 #include "LootMgr.h"
 #include "QueryResult.h"
 #include "SharedDefines.h"
+#include "Timer.h"
 #include <functional>
 #include <unordered_set>
 
@@ -207,6 +208,8 @@ public:
     Group();
     ~Group();
 
+    void Update(uint32 diff);
+
     // group manipulation methods
     bool   Create(Player* leader);
     bool   LoadGroupFromDB(Field* field);
@@ -331,6 +334,10 @@ public:
 
     void LinkMember(GroupReference* pRef);
 
+    void StartLeaderOfflineTimer();
+    void StopLeaderOfflineTimer();
+    bool SelectNewPartyOrRaidLeader();
+
     // FG: evil hacks
     void BroadcastGroupUpdate(void);
 
@@ -386,6 +393,8 @@ protected:
     uint32              m_counter;                      // used only in SMSG_GROUP_LIST
     uint32              m_maxEnchantingLevel;
     uint8               m_lfgGroupFlags;
+    bool                LeaderOffline;
+    TimeTrackerSmall    LeaderOfflineTimer;
 
     // Xinef: change difficulty prevention
     uint32 _difficultyChangePreventionTime;

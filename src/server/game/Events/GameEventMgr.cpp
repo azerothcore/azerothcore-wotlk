@@ -148,7 +148,7 @@ bool GameEventMgr::StartEvent(uint16 eventId, bool overwrite)
         {
             _gameEvent[eventId].Start = GameTime::GetGameTime().count();
             if (data.End <= data.Start)
-                data.End = data.Start + data.Length;
+                data.End = data.Start + data.Length * MINUTE;
         }
 
         if (IsActiveEvent(eventId))
@@ -206,7 +206,7 @@ void GameEventMgr::StopEvent(uint16 eventId, bool overwrite)
     {
         data.Start = GameTime::GetGameTime().count() - data.Length * MINUTE;
         if (data.End <= data.Start)
-            data.End = data.Start + data.Length;
+            data.End = data.Start + data.Length * MINUTE;
     }
     else if (serverwide_evt)
     {

@@ -35,8 +35,14 @@ enum HunterSpells
     SPELL_HUNTER_CRIPPLING_POISON       = 30981, // Viper
     SPELL_HUNTER_DEADLY_POISON_PASSIVE  = 34657, // Venomous Snake
     SPELL_HUNTER_MIND_NUMBING_POISON    = 25810, // Viper
+    SPELL_HUNTER_RANDOM_AGGRO           = 34701,
     SPELL_HUNTER_GLYPH_OF_SNAKE_TRAP    = 56849,
     SPELL_HUNTER_PET_SCALING            = 62915
+};
+
+enum HunterPetPoints
+{
+    POINT_SNAKE_TRAP = 1
 };
 
 enum PetSpellsMisc
@@ -72,6 +78,18 @@ struct npc_pet_hunter_snake_trap : public ScriptedAI
         if (Unit* owner = me->GetOwner())
             if (owner->GetAuraEffectDummy(SPELL_HUNTER_GLYPH_OF_SNAKE_TRAP))
                 me->CastSpell(me, SPELL_HUNTER_PET_SCALING, true);
+    }
+
+    // Snakes pick their own victim, which need not be one their owner is fighting.
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        DoCastSelf(SPELL_HUNTER_RANDOM_AGGRO, true);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == POINT_MOTION_TYPE && id == POINT_SNAKE_TRAP)
+            me->GetMotionMaster()->MoveRandom(5.0f);
     }
 
     // Redefined for random target selection:
@@ -120,7 +138,13 @@ struct npc_pet_hunter_snake_trap : public ScriptedAI
         }
 
         if (!UpdateVictim())
+        {
+            // Guardians follow their owner when idle; snakes guard the trap instead.
+            if (me->GetMotionMaster()->GetCurrentMovementGeneratorType() == FOLLOW_MOTION_TYPE)
+                me->GetMotionMaster()->MovePoint(POINT_SNAKE_TRAP, me->GetHomePosition());
+
             return;
+        }
 
         // Viper
         if (_isViper)
@@ -142,6 +166,43 @@ struct npc_pet_hunter_snake_trap : public ScriptedAI
 private:
     bool _isViper;
     uint32 _spellTimer;
+};
+
+// 34701 - Random Aggro
+class spell_pet_snake_trap_random_aggro : public SpellScript
+{
+    PrepareSpellScript(spell_pet_snake_trap_random_aggro);
+
+    bool Load() override
+    {
+        return GetCaster()->IsCreature();
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Creature* snake = GetCaster()->ToCreature();
+        targets.remove_if([snake](WorldObject* target)
+        {
+            Unit* unit = target->ToUnit();
+            return unit->HasBreakableByDamageCrowdControlAura(snake) || !snake->CanCreatureAttack(unit);
+        });
+
+        Acore::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Creature* snake = GetCaster()->ToCreature();
+        Unit* target = GetHitUnit();
+        snake->EngageWithTarget(target);
+        snake->AI()->AttackStart(target);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_pet_snake_trap_random_aggro::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_pet_snake_trap_random_aggro::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
 };
 
 // -53178 - Guard Dog
@@ -268,6 +329,7 @@ class spell_pet_culling_the_herd : public AuraScript
 void AddSC_hunter_pet_scripts()
 {
     RegisterCreatureAI(npc_pet_hunter_snake_trap);
+    RegisterSpellScript(spell_pet_snake_trap_random_aggro);
     RegisterSpellScript(spell_pet_guard_dog);
     RegisterSpellScript(spell_pet_silverback);
     RegisterSpellScript(spell_pet_culling_the_herd);

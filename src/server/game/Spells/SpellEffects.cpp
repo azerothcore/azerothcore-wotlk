@@ -3450,11 +3450,6 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     // pet should have full health
     pet->SetHealth(pet->GetMaxHealth());
 
-    // generate new name for summon pet
-    std::string new_name = sObjectMgr->GeneratePetName(petentry);
-    if (!new_name.empty())
-        pet->SetName(new_name);
-
     // ExecuteLogEffectSummonObject(effectInfo->EffectIndex, pet);
 }
 
