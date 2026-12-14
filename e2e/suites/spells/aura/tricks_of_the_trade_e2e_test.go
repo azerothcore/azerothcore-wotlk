@@ -73,6 +73,8 @@ func TestAC_26432_SapKeepsTricksOfTheTrade(t *testing.T) {
 	e2eharness.MustGMTeleport(t, rogue.World, fmt.Sprintf(".go xyz %.2f %.2f", x-2, y))
 
 	rogue.CombatReadyFull(t)
+	// Lifts the global cooldown and Stealth's cooldown, so a missed Sap can be retried at once.
+	rogue.GM(t, ".cheat cooldown on")
 	// Spells reject a game master target with BAD_TARGETS.
 	mate.CombatReady(t)
 
@@ -85,18 +87,17 @@ func TestAC_26432_SapKeepsTricksOfTheTrade(t *testing.T) {
 	rogue.Face(t, dummy)
 	sapped := false
 	for attempt := 1; attempt <= totAttackAttempts && !sapped; attempt++ {
-		// A missed Sap puts the dummy in combat and may break Stealth; reset both.
+		// A missed Sap puts the dummy in combat and may break Stealth.
 		rogue.GM(t, ".combatstop")
-		rogue.GM(t, ".cooldown")
 		rogue.FlushWorld(t)
 		if !rogue.HasAura(totSpellStealth) {
-			castPastGCD(t, rogue, totSpellStealth, 0)
+			rogue.CastMust(t, totSpellStealth, 0, 10*time.Second)
 			if !waitForSelfAura(rogue, totSpellStealth, 5*time.Second) {
 				e2eharness.Preconditionf(t, "Stealth %d never applied (auras=%v)", totSpellStealth,
 					rogue.World.SelfAuras())
 			}
 		}
-		castPastGCD(t, rogue, totSpellSap, dummy)
+		rogue.CastMust(t, totSpellSap, dummy, 10*time.Second)
 		sapped = waitForUnitAura(rogue, dummy, totSpellSap, 3*time.Second)
 		t.Logf("Sap attempt %d: landed=%v", attempt, sapped)
 	}
@@ -112,7 +113,7 @@ func TestAC_26432_SapKeepsTricksOfTheTrade(t *testing.T) {
 	t.Logf("Tricks of the Trade %d kept after Sap on dummy 0x%X", totSpellTricks, dummy)
 
 	for attempt := 1; attempt <= totAttackAttempts && !rogue.HasAura(totSpellTricksTimer); attempt++ {
-		castPastGCD(t, rogue, totSpellSinisterStrike, dummy)
+		rogue.CastMust(t, totSpellSinisterStrike, dummy, 10*time.Second)
 		waitForSelfAura(rogue, totSpellTricksTimer, 3*time.Second)
 		t.Logf("Sinister Strike attempt %d: timer=%v", attempt, rogue.HasAura(totSpellTricksTimer))
 	}
@@ -128,25 +129,4 @@ func TestAC_26432_SapKeepsTricksOfTheTrade(t *testing.T) {
 			totSpellTricksDmgBoost, mate.World.SelfAuras())
 	}
 	t.Logf("PASS Sap kept Tricks of the Trade; Sinister Strike consumed it and buffed the mate")
-}
-
-// castPastGCD retries a cast refused with NOT_READY while the previous cast's global cooldown runs.
-func castPastGCD(t *testing.T, bot *e2eharness.ScenarioBot, spellID uint32, target uint64) {
-	t.Helper()
-	if res, ok := bot.CastRetries(t, spellID, target, 8, 10*time.Second); !ok {
-		e2eharness.Preconditionf(t, "spell %d on 0x%X failed: %s", spellID, target,
-			e2eharness.SpellFailReasonName(res.FailReason))
-	}
-}
-
-// waitForUnitAura is a soft UnitHasAura poll, so a missed Sap can be retried.
-func waitForUnitAura(bot *e2eharness.ScenarioBot, guid uint64, spellID uint32, timeout time.Duration) bool {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if bot.UnitHasAura(guid, spellID) {
-			return true
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return false
 }
