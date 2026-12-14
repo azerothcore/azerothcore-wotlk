@@ -3,31 +3,22 @@
 ## Adding SQL updates
 
 1. `cd data/sql/updates/pending_db_world/` (or `pending_db_auth` / `pending_db_characters`).
-2. `./create_sql.sh` generates an empty `rev_<timestamp>.sql` to write into. Never name a pending file by date
-   (`2026_12_12_00.sql`): the bot gives that name on merge, and the linter refuses it.
-3. Conventions (linted): every `INSERT` has the `DELETE` for its table in the block of `DELETE`s directly above
-   (idempotency), written ``DELETE FROM `t` `` / ``INSERT INTO `t` (columns)`` on one line, never `REPLACE INTO`;
-   spawn `DELETE` and `UPDATE` (`creature`, `gameobject`) target that table alone (no join, comma list or schema
-   qualifier) and filter on both `id` and `guid` with `=`/`IN`/`BETWEEN`, never `OR`; statements on consecutive lines
-   differing only in the row are merged (`IN`, multi-row `INSERT`); no absolute value in an `UPDATE` of a template
-   flag column; no `USE`; no MariaDB-only syntax (`IF [NOT] EXISTS` in `ALTER TABLE`, `RETURNING`, ...); numbers fit
-   the type and the `CHECK` constraints of their column; no double semicolons, multiple blank lines or trailing
-   whitespace; tables are InnoDB, `utf8mb4`, `utf8mb4_unicode_ci`, without `BOOL`, `MEDIUMINT` or integer widths.
-   Every check: `apps/codestyle/README.md`.
+2. `./create_sql.sh` generates an empty `rev_<timestamp>.sql` to write into.
+3. Conventions (linted): every `INSERT` preceded by a matching `DELETE` (idempotency); spawn `DELETE` and `UPDATE`
+   (`creature`, `gameobject`) target that table alone (no join, comma list or schema qualifier) and filter on both `id`
+   and `guid` with `=`/`IN`/`BETWEEN`, never `OR`; no double semicolons; no multiple blank lines; InnoDB engine.
 
-Run the linter before claiming a change is done: `python apps/codestyle/codestyle-sql.py` (compares to origin/master),
-or `python apps/codestyle/codestyle-sql.py --dry-run <file>` for one file. Fix its errors; its warnings (sniffed
-columns, `AIName`/`ScriptName`, statements that could be merged, `¦` and box-drawing characters in a text) are reviewed,
-not silenced: answer each in the PR. When a local world DB is available, also import the file into it: CI's worldserver
-dry-run fails on a file the updater can't apply.
+Run the linter before claiming a change is done: `python apps/codestyle/codestyle-sql.py` (compares to origin/master).
+When a local world DB is available, also import the file into it: CI's worldserver dry-run fails on a file the updater
+can't apply.
 
 ## Not linted
 
-- Never `UPDATE` a primary-key column onto a key some DBs may already
+- Never `REPLACE INTO`; write `DELETE` + `INSERT`. Never `UPDATE` a primary-key column onto a key some DBs may already
   hold (hand hotfixes, rows copied from TrinityCore): the duplicate key aborts the import and worldserver won't start.
   `DELETE` both the old and the target key, then `INSERT`.
-- `INSERT` in Keira3 output format: all columns for `smart_scripts`, `VALUES` ending that line, one row per line (the
-  column list itself is linted).
+- `INSERT` in Keira3 output format: explicit backticked column list (all columns for `smart_scripts`), `VALUES` ending
+  that line, one row per line.
 - Column names per the current schema: base files can be stale, so check later `ALTER`s in `data/sql/updates/` (e.g.
   `creature.id` is `id1` in base; there is no `Entry`). An `UPDATE` meant for one row names every primary-key column
   (e.g. `spell_target_position`: `ID` and `EffectIndex`). Watch for a trailing comma in `IN (...)`.
@@ -39,8 +30,7 @@ dry-run fails on a file the updater can't apply.
 - Deleting, moving or renumbering rows also fixes their dependents in the same update: SmartEvent `conditions`;
   `creature_text_locale` rows of moved or removed `creature_text` groups; `waypoint_data` paths no longer referenced
   from SQL or C++.
-- Flag columns (`flags_extra`, `unit_flags`, `unit_flags2`, `npcflag`, `dynamicflags`, …; the linter only catches an
-  absolute value in an `UPDATE` of a template table): set bits with `x` = `x` | N,
+- Flag columns (`flags_extra`, `unit_flags`, `unit_flags2`, `npcflag`, `dynamicflags`, …): set bits with `x` = `x` | N,
   clear with `x` = `x` & ~N, keeping the row's other bits, sniffed values included. Assign an absolute value only when
   the whole field is the intended data, e.g. a deliberate template reset such as `npcflag` = 0. A `creature` spawn's
   `npcflag`, `unit_flags` or `dynamicflags` of 0 means the template's value: compute a spawn edit from that effective
@@ -81,11 +71,6 @@ dry-run fails on a file the updater can't apply.
   `creature`/`creature_addon`/`creature_template_addon`/`creature_template`, `creature_template_movement`,
   `creature_movement_override`, `creature_template.speed_*`, or SAI movement and root/fly/hover actions
   (53, 60, 69, 103, 113, 204, 207, 232, 233, `RANDOM_MOVE`) → `systems/movement.md`
-- `UPDATE` or `INSERT` on `creature`, `gameobject`, `creature_template*`, `gameobject_template*`, `*_addon`,
-  `*_questitem`, `creature_equip_template`, `creature_model_info`, `creature_text`, `broadcast_text`, `item_template`,
-  `quest_*`, `gossip_menu*`, `npc_text`, `npc_vendor`, `trainer*`, `page_text`, `points_of_interest`,
-  `playercreateinfo`, `spell_target_position`, `*_locale` →
-  `systems/sniffed-fields.md`
 - `spell_script_names` → `systems/spells.md`
 - `waypoint_data` → `systems/waypoints.md`
 - Porting rows from TrinityCore/cMaNGOS/tbc-db, or deleting `smart_scripts`/clearing `AIName` for a C++ script →

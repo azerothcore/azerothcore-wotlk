@@ -172,7 +172,6 @@ BITWISE_WARNING_COLUMNS = {
 #   from other sources and not held back for a sniff.
 # A row whose VerifiedBuild is 0 is not backed by a sniff either, so an UPDATE that only touches
 # such rows (`VerifiedBuild` = 0 in its WHERE) gets no warning.
-# Keep in sync with .agents/docs/systems/sniffed-fields.md
 SNIFFED_COLUMNS = {
     "broadcast_text": [
         "LanguageID", "MaleText", "FemaleText", "EmoteID1", "EmoteID2", "EmoteID3", "EmoteDelay1", "EmoteDelay2",

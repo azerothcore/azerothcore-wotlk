@@ -126,7 +126,7 @@ What each check fails on:
 
 The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `SPAWN_FLAG_COLUMNS`,
 `BITWISE_WARNING_COLUMNS`, `SNIFFED_COLUMNS`, `SCRIPT_COLUMNS`, `MARIADB_ONLY_SYNTAX`) are at the top of the script or
-above their check. `SNIFFED_COLUMNS` mirrors `.agents/docs/systems/sniffed-fields.md`: change both together.
+above their check.
 
 When a finding is intended, say so in the pull request and ask a maintainer: there is no inline switch to silence
 a check.
@@ -144,7 +144,5 @@ passes without one, and the two files under `tests/fixtures/data/sql` stand in f
 file passes. What a saved fixture can't hold (a missing final newline, a file that is not UTF-8) and the cases found in
 review are small files the tests write themselves. `tests/schema` holds the table definitions the tests give to
 `--schema-dir`, so a change to the real tables does not break them. A new check needs a block in `all_errors.sql` and
-its message in `tests/test_codestyle_sql.py`. CI runs the tests on every pull request that touches `apps/codestyle`
-(`.github/workflows/codestyle-tests.yml`) and leaves a warning, without failing, when `codestyle-sql.py` changed but the
-tests folder did not. The fixtures hold whitespace mistakes on purpose: `tests/fixtures/.editorconfig` keeps editors
-from repairing them.
+its message in `tests/test_codestyle_sql.py`. The fixtures hold whitespace mistakes on purpose:
+`tests/fixtures/.editorconfig` keeps editors from repairing them.
