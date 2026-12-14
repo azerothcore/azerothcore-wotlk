@@ -67,6 +67,9 @@ public:
     virtual void SpellHit(Unit* /*unit*/, SpellInfo const* /*spellInfo*/) {}
     virtual bool CanBeSeen(Player const* /*seer*/) { return true; }
 
+    // Called when a pausing static transport (elevator) arrives at either end of its path and parks there
+    virtual void JustReachedStopPoint() {}
+
     // Called when the gameobject summon successfully other creature
     virtual void JustSummoned(Creature* /*summon*/) {}
     virtual void SummonedCreatureDespawn(Creature* /*summon*/) {}

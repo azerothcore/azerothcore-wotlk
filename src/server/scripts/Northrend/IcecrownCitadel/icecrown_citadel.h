@@ -558,6 +558,9 @@ enum AchievementCriteriaIds
 
 enum SharedActions
 {
+    // Lady Deathwhisper Elevator
+    ACTION_START_DEATHWHISPER_ELEVATOR  = -2022200,
+
     // Icecrown Gunship Battle
     ACTION_ENEMY_GUNSHIP_TALK   = -369390,
     ACTION_EXIT_SHIP            = -369391,
