@@ -26,7 +26,7 @@
 
 FormationMovementGenerator::FormationMovementGenerator(Unit* leader, float range, float angle, uint32 point1, uint32 point2)
     : AbstractFollower(leader), _range(range), _angle(angle), _point1(point1), _point2(point2), _lastLeaderSplineID(0),
-    _hasPredictedDestination(false), _isMoving(false), _nextMoveTimer(0)
+    _hasPredictedDestination(false), _isMoving(false), _interrupted(false), _nextMoveTimer(0)
 {
 }
 
@@ -59,6 +59,10 @@ bool FormationMovementGenerator::DoUpdate(Creature* owner, uint32 diff)
 
     if (owner->HasUnitState(UNIT_STATE_NOT_MOVE) || owner->IsMovementPreventedByCasting())
     {
+        // A move cut short must resume once the owner can move, even toward a leader that hasn't moved since.
+        if (_isMoving)
+            _interrupted = true;
+
         owner->StopMoving();
         _nextMoveTimer.Reset(0);
         _hasPredictedDestination = false;
@@ -103,7 +107,7 @@ bool FormationMovementGenerator::DoUpdate(Creature* owner, uint32 diff)
     {
         _nextMoveTimer.Reset(FORMATION_MOVEMENT_INTERVAL);
 
-        if (_lastLeaderPosition != target->GetPosition())
+        if (_interrupted || _lastLeaderPosition != target->GetPosition())
         {
             LaunchMovement(owner, target);
             return true;
@@ -176,6 +180,7 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
 
     _lastLeaderPosition.Relocate(target->GetPosition());
     _isMoving = true;
+    _interrupted = false;
     owner->AddUnitState(UNIT_STATE_FOLLOW_MOVE);
 }
 

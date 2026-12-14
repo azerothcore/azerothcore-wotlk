@@ -52,6 +52,7 @@ private:
     uint32 _lastLeaderSplineID;
     bool _hasPredictedDestination;
     bool _isMoving;
+    bool _interrupted;
 
     Position _lastLeaderPosition;
     TimeTracker _nextMoveTimer;
