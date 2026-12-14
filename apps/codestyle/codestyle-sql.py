@@ -440,7 +440,8 @@ def delete_targets(statement: str, tables: list) -> list:
         before, after = using.group(1), using.group(2)
     # The tables the DELETE itself names: no subquery, which has names and aliases of its own,
     # and nothing from WHERE on. A join written in parentheses still counts.
-    after = re.split(r"\bWHERE\b", without_subqueries(after), maxsplit = 1, flags = re.IGNORECASE)[0]
+    after = strip_subqueries(after).replace("(", " ").replace(")", " ")
+    after = re.split(r"\bWHERE\b", after, maxsplit = 1, flags = re.IGNORECASE)[0]
     if not before.strip():
         named = re.match(r"\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", after)
         return [named.group(1)] if named and named.group(1) in tables else []
@@ -1423,6 +1424,9 @@ def column_type_check(file: io, file_path: str) -> None:
     if check_failed:
         fail_check("Column type check")
 
+# USE `database`, but not the index hint USE INDEX (...) / USE KEY (...) of a query
+USE_STATEMENT = re.compile(r"USE\s+(?!(?:INDEX|KEY)\b)\S", re.IGNORECASE)
+
 # The database name is configurable, so a file must not select one
 def use_statement_check(file: io, file_path: str) -> None:
     check_failed = False
@@ -1431,9 +1435,8 @@ def use_statement_check(file: io, file_path: str) -> None:
     # At the start of a statement, and at the start of a line: a statement left without its
     # ";" would otherwise hide the USE that follows it
     found = [line_number for line_number, last_line, head, statement in split_statements(sql_lines)
-             if re.match(r'USE\s+\S', statement, re.IGNORECASE)]
-    found += [line_number for line_number, text in enumerate(sql_lines, start = 1)
-              if re.match(r'USE\s+\S', text, re.IGNORECASE)]
+             if USE_STATEMENT.match(statement)]
+    found += [line_number for line_number, text in enumerate(sql_lines, start = 1) if USE_STATEMENT.match(text)]
     for line_number in sorted(set(found)):
         mark_applicable("USE statement check")
         print_error_with_spacing(
@@ -1458,17 +1461,6 @@ MARIADB_ONLY_SYNTAX = [
      "CREATE OR REPLACE TABLE / DATABASE"),
     (r"(?:DELETE|INSERT|REPLACE)\b", r"\bRETURNING\b", "RETURNING"),
 ]
-
-# The statement without its subqueries. Other parentheses are opened up: what they hold stays.
-def without_subqueries(text: str) -> str:
-    previous = None
-    while previous != text:
-        previous = text
-        text = re.sub(
-            r"\(([^()]*)\)",
-            lambda group: " " if re.match(r"\s*SELECT\b", group.group(1), re.IGNORECASE) else f" {group.group(1)} ",
-            text, count = 1)
-    return text
 
 # The statement without anything written in parentheses
 def outside_parentheses(text: str) -> str:
@@ -1606,7 +1598,9 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
             f"Written: {', '.join(values)}. {file_path} at {format_lines(line_numbers)}")
 
     for (table, column), (values, line_numbers) in hex_writes.items():
-        decimal = ", ".join(f"{shortened(value)} is {shortened(str(whole_number(value)))}" for value in values)
+        # A value too long for any column is shown as it is: it has no decimal form worth printing
+        decimal = ", ".join(
+            f"{value} is {int(value, 16)}" if len(value) <= 40 else shortened(value) for value in values)
         warn_check(
             "Bitwise mask check",
             f"Hex value written to `{column}` of `{table}`. It is valid, but consider the decimal value, which is "
@@ -1708,8 +1702,13 @@ def compact_queries_check(file: io, file_path: str) -> None:
                                 if key == previous_base and row in run_rows:
                                     stretches[key] = stretches.get(key, 0) + 1
                                     run_rows = set()
+                                elif key != previous_base and key in stretches:
+                                    # Another statement came in between: what follows is a stretch of
+                                    # its own, the order of the statements must not change
+                                    stretches[key] += 1
                                 if key != previous_base:
                                     run_rows = set()
+                                stretches.setdefault(key, 0)
                                 previous_base = key
                                 run_rows.add(row)
                                 key = key + (stretches.get(key, 0),)
@@ -2062,19 +2061,22 @@ UNVERIFIED_OR_NULL = re.compile(
 # when an OR or XOR at the top level offers another way in. What a part says inside (a NOT,
 # a subquery, an OR in parentheses) is left to whoever reads the part.
 def required_conditions(where: str, offset: int = 0) -> list:
-    if re.search(r"\bX?OR\b|\|\|", outside_parentheses(where), re.IGNORECASE):
-        return []
     parts = []
     depth = 0
     start = 0
-    for token in re.finditer(r"\(|\)|\bAND\b", where, re.IGNORECASE):
+    for token in re.finditer(r"\(|\)|\bAND\b|&&|\bORDER\s+BY\b|\bLIMIT\b", where, re.IGNORECASE):
         if token.group() == "(":
             depth += 1
         elif token.group() == ")":
             depth -= 1
-        elif depth == 0:
+        elif depth == 0 and token.group().upper() in ("AND", "&&"):
             parts.append((start, where[start:token.start()]))
             start = token.end()
+        elif depth == 0:
+            where = where[:token.start()]  # ORDER BY and LIMIT end the conditions
+            break
+    if re.search(r"\bX?OR\b|\|\|", outside_parentheses(where), re.IGNORECASE):
+        return []
     parts.append((start, where[start:]))
     conditions = []
     for start, text in parts:
@@ -2115,7 +2117,7 @@ def sniffable_data_check(file: io, file_path: str) -> None:
             # Rows stamped with VerifiedBuild 0 hold no sniffed data to protect
             # NULL is unverified too: (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0) is one condition
             where = UNVERIFIED_OR_NULL.sub("`VerifiedBuild` = 0", "(" + (match.group(3) or "") + ")")
-            only_unverified = filters_on(where, r"`?VerifiedBuild`?\s*=\s*0")
+            only_unverified = filters_on(where, r"(?:`?\w+`?\s*\.\s*)?`?VerifiedBuild`?\s*=\s*0")
             if sniffed and not only_unverified:
                 remember(sniffed_writes, (table, "changed"), sniffed, first_line)
             scripts = [column for column in columns if column.lower() in script_columns]
@@ -2154,6 +2156,10 @@ CLIENT_UNSAFE_CHARACTERS = re.compile("[\u00a6\u2500-\u259f]")
 CJK_LOCALES = ("koKR", "zhCN", "zhTW")
 CJK_LOCALE_COLUMN = re.compile(r"\w*_(?:koKR|zhCN|zhTW)", re.IGNORECASE)
 
+# `locale` = 'koKR' or `locale` IN ('zhCN', 'zhTW'), as the sanitized statement shows them
+LOCALE_CONDITION = re.compile(
+    r"(?:`?\w+`?\s*\.\s*)?`?locale`?\s*(?:=\s*''|IN\s*\(\s*''(?:\s*,\s*'')*\s*\))", re.IGNORECASE)
+
 # For each string of a statement, in order: True when only a Korean or Chinese client shows it.
 # That is a string written to a column of that language (acore_string.locale_koKR), or any
 # string of a row whose `locale` column names such a locale, or of an UPDATE whose WHERE limits
@@ -2189,7 +2195,7 @@ def cjk_only_strings(statement: str, literals: list) -> list:
         where = match.group(3) or ""
         strings_in_set = match.group(2).count("''")
         for position, condition in required_conditions(where):
-            if not re.fullmatch(r"`?locale`?\s*(?:=\s*''|IN\s*\(\s*''(?:\s*,\s*'')*\s*\))", condition, re.IGNORECASE):
+            if not LOCALE_CONDITION.fullmatch(condition):
                 continue
             first = strings_in_set + where[:position].count("''")
             locales = literals[first:first + condition.count("''")]

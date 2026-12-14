@@ -874,6 +874,20 @@ class RegressionTest(unittest.TestCase):
             b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = " + row + b";\n" for row in (b"1", b"1", b"2")))
         self.assertIn("Found 2 statements in a row", result.stdout)
         self.assertIn("at lines 2 and 3", result.stdout)
+        # Another statement in between ends the stretch too: the same row again, or a variable
+        for second in (b"1", b"@A"):
+            result = self.check(
+                b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 1;\n"
+                b"SET @X := 3;\n"
+                b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = " + second + b";\n")
+            self.assertNotIn("consolidated", result.stdout, second)
+        # Different rows kept apart by a comment are still worth a hint
+        result = self.check(
+            b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 1;\n"
+            b"-- another one\n"
+            b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 2;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("consolidated using an IN clause, as long as the file stays readable", result.stdout)
         result = self.check(
             b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 1;\n"
             b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 2;\n")
@@ -900,6 +914,29 @@ class RegressionTest(unittest.TestCase):
         result = self.check(b"USE `world`;\n")
         self.assertEqual(result.stdout.count("USE statement found"), 1, result.stdout)
 
+    def test_index_hint_is_no_use_statement(self) -> None:
+        result = self.check(
+            b"DELETE FROM `game_tele` WHERE `id` IN (SELECT `entry` FROM `creature_template`\n"
+            b"USE INDEX (`PRIMARY`) WHERE `entry` = 1);\n"
+            b"DELETE FROM `game_event` WHERE `eventEntry` IN (SELECT `entry` FROM `creature_template`\n"
+            b"USE KEY (`PRIMARY`) WHERE `entry` = 2);\n")
+        self.assertNotIn("USE statement found", result.stdout)
+
+    def test_cte_in_a_delete_is_no_template_delete(self) -> None:
+        result = self.check(
+            b"DELETE `gt` FROM `game_tele` `gt` JOIN (WITH `c` AS (SELECT `entry` FROM `creature_template`) "
+            b"SELECT `entry` FROM `c`) `x` ON `x`.`entry` = `gt`.`id` WHERE `gt`.`id` = 1;\n"
+            b"DELETE `gt` FROM `game_event` `gt` JOIN (WITH `c` AS (SELECT 1) "
+            b"SELECT `gt`.`entry` FROM `creature_template` `gt`) `x` ON `x`.`entry` = `gt`.`eventEntry` "
+            b"WHERE `gt`.`eventEntry` = 1;\n")
+        self.assertNotIn("should not be deleted", result.stdout)
+
+    def test_hex_value_too_long_to_convert_is_shown_as_it_is(self) -> None:
+        result = self.check(
+            b"UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x" + b"F" * 60 + b" WHERE `entry` = 1;\n")
+        self.assertIn("in the database: 0xFFFFFFFFFFFFFFFFFF... (62 characters). ", result.stdout)
+        self.assertNotIn(" is 1000000", result.stdout)
+
     def test_template_delete_through_a_join_in_parentheses(self) -> None:
         result = self.check(
             b"DELETE `ct` FROM (`creature_template` `ct` JOIN `npc_vendor` `v` ON `v`.`entry` = `ct`.`entry`) "
@@ -923,6 +960,8 @@ class RegressionTest(unittest.TestCase):
             result = self.check(b"UPDATE `page_text` SET `Text` = 'changed' WHERE " + where + b";\n")
             self.assertIn("Column(s) Text of `page_text` are being changed", result.stdout, where)
         for where in (b"`ID` = 1 AND `VerifiedBuild` = 0", b"(`VerifiedBuild` = 0) AND `ID` BETWEEN 1 AND 5",
+                      b"`ID` = 1 && `VerifiedBuild` = 0", b"`page_text`.`VerifiedBuild` = 0",
+                      b"`VerifiedBuild` = 0 ORDER BY `ID` LIMIT 5", b"`ID` > 1 AND `VerifiedBuild` = 0 LIMIT 5",
                       b"`ID` = 1 AND (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0)",
                       b"`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0"):
             result = self.check(b"UPDATE `page_text` SET `Text` = 'changed' WHERE " + where + b";\n")

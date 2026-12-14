@@ -84,7 +84,8 @@ What each check fails on:
   `characters`, `profanity_name` and `reserved_name` must use `utf8mb4_bin`.
 - **Column type**, in `CREATE TABLE` / `ALTER TABLE`: an integer display width (`INT(11)`), `BOOL`, `MEDIUMINT`.
   Warns on `UNSIGNED` with `FLOAT`, `DOUBLE` or `DECIMAL`.
-- **USE statement**: `USE <database>`, since the database name is configurable.
+- **USE statement**: `USE <database>`, since the database name is configurable. The index hint `USE INDEX (...)` of a
+  query is not meant.
 - **MySQL compatibility**: syntax MariaDB accepts and MySQL rejects. AzerothCore only supports MySQL (8.0 and later),
   so a file tried on MariaDB can break the import. Caught: `IF EXISTS` / `IF NOT EXISTS` inside `ALTER TABLE` (`ADD
   COLUMN IF NOT EXISTS`, `DROP COLUMN IF EXISTS`, ...), `ALTER TABLE IF EXISTS`, `CREATE INDEX IF NOT EXISTS`, `DROP
@@ -102,9 +103,10 @@ What each check fails on:
   single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`, texts included (`'uno'` and `'dos'` are not
   the same; an `UPDATE` with a text that runs over several lines is not compared). `INSERT` and `INSERT IGNORE` are not
   merged with each other. An `UPDATE` that computes from the row (`` `x` = `x` + 1 ``) only counts over different rows
-  named by a number (a row named by a variable merges with nothing, a row named again starts over), and never when it
-  changes the column it filters on: merged, it would run once where it ran twice. Only warns when a comment, a blank
-  line or another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
+  named by a number (a row named by a variable merges with nothing; a row named again, or another statement in between,
+  starts over), and never when it changes the column it filters on: merged, it would run once where it ran twice. Only
+  warns when a comment, a blank line or another statement keeps them apart, and always only warns for `smart_scripts`
+  and `conditions`.
 - **Value range**: a whole number written into an integer column by an `UPDATE` or an `INSERT` with a column list that
   does not fit the type of the column, for example 4294967296 in `creature.phaseMask` (`INT UNSIGNED`) or -1 in an
   unsigned column, or a number that breaks a `CHECK` constraint of the table, for example 5 in
