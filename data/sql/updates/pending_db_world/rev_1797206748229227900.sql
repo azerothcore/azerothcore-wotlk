@@ -4,8 +4,8 @@
 -- Kamagua Turtle Rider 29966: two stand on the Kamagua pier; one rides out and back through the village
 -- (16 nodes, ~1 s turn at each end, one rider at a time; 137 WotLK Classic 3.4.x sniffs).
 UPDATE `creature` SET `position_x`=712.87, `position_y`=-2904.63, `position_z`=8.55, `orientation`=3.5053, `wander_distance`=0, `MovementType`=2, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=29966 AND `guid`=97656; -- Kamagua Turtle Rider (was 695, -2917, wander 5)
-UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=29966 AND `guid`=97658; -- Kamagua Turtle Rider (was 767, -2969, wander 0)
-UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=29966 AND `guid`=97659; -- Kamagua Turtle Rider (was 788, -2964, wander 0)
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=29966 AND `guid`=97658; -- Kamagua Turtle Rider (was 767, -2969, wander 0)
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=29966 AND `guid`=97659; -- Kamagua Turtle Rider (was 788, -2964, wander 0)
 
 -- Northsea Slaver 104868 walks the rope bridge end to end (~1 s turn at each end) instead of wandering on it.
 UPDATE `creature` SET `position_x`=408.14, `position_y`=-3148.5, `position_z`=64.69, `orientation`=4.9661, `wander_distance`=0, `MovementType`=2, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24676 AND `guid`=104868; -- Northsea Slaver (was 422, -3211, wander 5)
@@ -15,16 +15,15 @@ UPDATE `creature` SET `position_x`=408.14, `position_y`=-3148.5, `position_z`=64
 -- (leader at the edge, the others ~5 and ~9 yd behind), enter the building at ~57-60 s, walk around in it and
 -- despawn ~75 s after spawning. Each walker has its own sniffed track (WotLK Classic 3.4.x, ~190 walks); the
 -- leader's sparse nodes are filled in with the points the others steer through, so no leg cuts the slope or
--- the doorway. The four wanderers AC had in the building do not exist.
-UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24754 AND `guid`=112717; -- Refugee (was 783, -2985, wander 0)
+-- the doorway. The three wanderers AC had in the building and the one on the slope do not exist.
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24754 AND `guid`=112717; -- Refugee (was 783, -2985, wander 0)
 UPDATE `creature` SET `position_x`=779.644, `position_y`=-2992.75, `position_z`=19.3409, `orientation`=1.0123, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24754 AND `guid`=112718; -- Refugee (was 781, -2978, wander 5)
 UPDATE `creature` SET `position_x`=779.234, `position_y`=-3002.29, `position_z`=22.2942, `orientation`=1.1345, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24754 AND `guid`=112721; -- Refugee (was 773, -2962, wander 5)
-UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24754 AND `guid`=112688; -- Refugee (was 703, -2929, wander 0)
-UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24754 AND `guid`=112689; -- Refugee (was 697, -2936, wander 0)
-UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24754 AND `guid`=112690; -- Refugee (was 736, -2923, wander 0)
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24754 AND `guid`=112688; -- Refugee (was 703, -2929, wander 0)
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24754 AND `guid`=112689; -- Refugee (was 697, -2936, wander 0)
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24754 AND `guid`=112690; -- Refugee (was 736, -2923, wander 0)
 DELETE FROM `creature` WHERE `id`=24754 AND `guid` IN (112714, 112715, 112716, 112722);
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry`=24754;
-DELETE FROM `creature_formations` WHERE `memberGUID` IN (112717, 112718, 112721);
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (-112717, -112718, -112721));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-112717, 0, 0, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1127170, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Respawn - Start Path 1127170'),
@@ -406,9 +405,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 -- (Anchor Here New and Bloody Explosion Breath at +1.6 s, Bloody Explosion Breath every 3.2 s) and walks back.
 -- Evade is off for that stay, as AC would otherwise evade on the tick after the kill, and the Worg is Defensive so
 -- passing critters (same faction as the Shoveltusks) do not pull it off the kill. It then turns Aggressive again,
--- evades in place and wanders back to its spawn area. Maim Flesh: first 1.6-11.3 s, then every 6.4-13 s. Walk and run speed are
--- the sniffed values.
-UPDATE `creature_template` SET `speed_walk`=1, `speed_run`=1.14286 WHERE `entry`=24677;
+-- evades in place and wanders back to its spawn area. Maim Flesh: first 1.6-11.3 s, then every 6.4-13 s.
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 24677);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24677, 0, 0, 0, 0, 0, 100, 0, 1600, 11300, 6400, 13000, 0, 0, 11, 50075, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - In Combat - Cast \'Maim Flesh\''),
@@ -420,7 +417,9 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24677, 0, 6, 7, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Set Home Position'),
 (24677, 0, 7, 8, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 17000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Pause Movement 17 s'),
 (24677, 0, 8, 9, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2467700, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Run Script'),
-(24677, 0, 9, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Set Reactstate Defensive');
+(24677, 0, 9, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Set Reactstate Defensive'),
+(24677, 0, 10, 11, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Respawn - Set Reactstate Aggressive'),
+(24677, 0, 11, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 117, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Enable Evade');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` = 2467700);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
