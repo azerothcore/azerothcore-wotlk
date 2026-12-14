@@ -138,8 +138,12 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
         // past the turn. Transport splines hold transport-local points, so those keep the leader's position.
         if (!leaderSpline.onTransport)
         {
+            // A cyclic spline wraps into its next lap, as the leader does; any other stops at its end.
             int32 const duration = leaderSpline.Duration();
-            int32 const predictedTime = std::min(leaderSpline.timePassed() + FORMATION_PREDICTION_TIME, duration);
+            int32 const lookahead = leaderSpline.timePassed() + FORMATION_PREDICTION_TIME;
+            int32 predictedTime = std::min(lookahead, duration);
+            if (leaderSpline.isCyclic() && duration > 0)
+                predictedTime = lookahead % duration;
             float const progress = duration > 0 ? float(predictedTime) / float(duration) : 1.0f;
 
             G3D::Vector3 predicted;
