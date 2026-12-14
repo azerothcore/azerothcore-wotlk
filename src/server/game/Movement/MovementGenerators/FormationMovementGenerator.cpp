@@ -151,7 +151,7 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
         // The formation offset turns with the leader's heading there; the call adds the leader's orientation.
         target->MovePositionToFirstCollision(dest, _range, _angle + heading - target->GetOrientation());
 
-        // Arrive when the leader does, at half to one and a half times its speed.
+        // Pace each move to take the prediction time, at half to one and a half times the leader's speed.
         velocity = leaderSpline.Velocity();
         float const travelDist = velocity * FORMATION_PREDICTION_TIME / IN_MILLISECONDS;
         if (travelDist > 0.0f)
