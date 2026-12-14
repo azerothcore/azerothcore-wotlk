@@ -26,6 +26,7 @@
 #include "DBCStores.h"
 #include "DatabaseEnvFwd.h"
 #include "EnumFlag.h"
+#include "GameTime.h"
 #include "GroupReference.h"
 #include "InstanceSaveMgr.h"
 #include "Item.h"
@@ -1069,9 +1070,11 @@ struct PendingSpellCastRequest
     bool isItem = false;
     bool cancelInProgress = false;
     uint32 ItemEntry = 0;
+    SystemTimePoint QueuedTime;
 
     PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false, bool cancel = false, uint32 itemEntry = 0)
-        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item) , cancelInProgress(cancel), ItemEntry(itemEntry) {}
+        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item) , cancelInProgress(cancel), ItemEntry(itemEntry),
+          QueuedTime(GameTime::GetSystemTime()) {}
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -1899,7 +1902,7 @@ public:
     bool IsGroupVisibleFor(Player const* p) const;
     bool IsInSameGroupWith(Player const* p) const;
     bool IsInSameRaidWith(Player const* p) const { return p == this || (GetGroup() != nullptr && GetGroup() == p->GetGroup()); }
-    void UninviteFromGroup();
+    void UninviteFromGroup(bool sendCancel = false);
     static void RemoveFromGroup(Group* group, ObjectGuid guid, RemoveMethod method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, char const* reason = nullptr);
     void RemoveFromGroup(RemoveMethod method = GROUP_REMOVEMETHOD_DEFAULT) { RemoveFromGroup(GetGroup(), GetGUID(), method); }
     void SendUpdateToOutOfRangeGroupMembers();
@@ -2085,6 +2088,8 @@ public:
 
     void JoinedChannel(Channel* c);
     void LeftChannel(Channel* c);
+    void SetBuiltInChannelJoined(uint32 channelId, bool joined);
+    [[nodiscard]] bool HasBuiltInChannelJoined(uint32 channelId) const;
     void CleanupChannels();
     void ClearChannelWatch();
     void UpdateLFGChannel();
@@ -2506,6 +2511,7 @@ public:
     [[nodiscard]] Group const* GetGroup() const { return (Group const*)m_group.getTarget(); }
     GroupReference& GetGroupRef() { return m_group; }
     void SetGroup(Group* group, int8 subgroup = -1);
+    void UpdateGroupVisibility();
     [[nodiscard]] uint8 GetSubGroup() const { return m_group.getSubGroup(); }
     [[nodiscard]] uint32 GetGroupUpdateFlag() const { return m_groupUpdateMask; }
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
@@ -2708,6 +2714,7 @@ public:
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry = 0);
     void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
     bool CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry = 0);
+    [[nodiscard]] Optional<SystemTimePoint> GetQueuedCastEarliestGcdStart() const;
 
 protected:
     Unit* SelectCharmedAIGroupTarget(float distance) const;
@@ -2986,8 +2993,6 @@ protected:
 
     bool CanAlwaysSee(WorldObject const* obj) const override;
 
-    bool IsAlwaysDetectableFor(WorldObject const* seer) const override;
-
     uint8 m_grantableLevels;
 
     bool m_needZoneUpdate;
@@ -2999,6 +3004,11 @@ private:
     InventoryResult CanStoreItem_InInventorySlots(uint8 slot_begin, uint8 slot_end, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool merge, Item* pSrcItem, uint8 skip_bag, uint8 skip_slot) const;
     Item* _StoreItem(uint16 pos, Item* pItem, uint32 count, bool clone, bool update);
     Item* _LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint32 timeDiff, Field* fields);
+
+    // trans: holds a guild-paid repair's bank debit until the caller saves it with the repaired items
+    // guildRefused: set once a guild bank withdrawal was refused, so a repair-all reports it once
+    uint32 _DurabilityRepair(uint16 pos, bool cost, float discountMod, bool guildBank,
+        CharacterDatabaseTransaction trans, bool& guildRefused);
 
     CinematicMgr _cinematicMgr;
 
@@ -3085,6 +3095,7 @@ private:
     bool _expectingChangeTransport;
     uint32 _pendingFlightChangeCounter;
     Optional<bool> _pendingCanFlyResync = { };
+    Optional<SystemTimePoint> _executingCastRequestQueuedTime = { };
     uint32 _mapChangeOrderCounter;
     Optional<uint32> _rootAppliedTime;
     Optional<uint32> _rootLandingGraceStartTime;
@@ -3094,6 +3105,7 @@ private:
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;
+    uint32 _builtInChannelMask = 0;
 };
 
 void AddItemsSetItem(Player* player, Item* item);

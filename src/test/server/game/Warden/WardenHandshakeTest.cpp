@@ -26,6 +26,7 @@
 #include "ScriptDefines/SessionScript.h"
 #include "ScriptMgr.h"
 #include "SessionKeyGenerator.h"
+#include "StringFormat.h"
 #include "Warden.h"
 #include "WardenCheckMgr.h"
 #include "WorldMock.h"
@@ -34,6 +35,7 @@
 #include "WorldSocket.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <array>
 #include <boost/asio/ip/address_v4.hpp>
 #include <boost/asio/ip/tcp.hpp>
@@ -614,4 +616,148 @@ TEST_F(WardenHandshakeTest, InterruptedForceChecksReplyKeepsDataSentAndClearsAft
     warden->Update(30000);
     EXPECT_FALSE(Session->IsKicked());
     EXPECT_EQ(WardenPacketCapture::Sent.size(), 1u);
+}
+
+namespace
+{
+// Registers checks in sWardenCheckMgr for one test and removes them afterwards.
+class WardenTestChecks
+{
+public:
+    WardenTestChecks() = default;
+    ~WardenTestChecks() { sWardenCheckMgr->ClearChecksForTest(); }
+
+    WardenTestChecks(WardenTestChecks const&) = delete;
+    WardenTestChecks& operator=(WardenTestChecks const&) = delete;
+
+    static void Add(uint16 id, uint8 type, std::string const& str)
+    {
+        WardenCheck check{};
+        check.Type = type;
+        check.CheckId = id;
+        check.Data.SetHexStr("BDFEE5DCDD37FC5B2A1B3E42FBE5F7997CFED35E86062EB6");
+        check.Address = 28920;
+        check.Length = 23;
+        check.Str = str;
+
+        WardenCheckTypes pool = WARDEN_CHECK_OTHER_TYPE;
+        if (type == LUA_EVAL_CHECK)
+        {
+            std::string const idStr = Acore::StringFormat("{:04}", id);
+            std::copy(idStr.begin(), idStr.end(), check.IdStr.begin());
+            pool = WARDEN_CHECK_LUA_TYPE;
+        }
+
+        sWardenCheckMgr->AddCheckForTest(check, pool);
+    }
+};
+
+// Sends one WARDEN_SMSG_CHEAT_CHECKS_REQUEST and returns it decrypted (empty when nothing or more was sent).
+std::vector<uint8> RequestChecksAndDecrypt(Warden* warden, WardenClientCrypto& crypto)
+{
+    std::vector<uint8> request;
+    WardenPacketCapture::Sent.clear();
+    warden->RequestChecks();
+    if (WardenPacketCapture::Sent.size() == 1)
+        request = crypto.DecryptServerPayload(WardenPacketCapture::Sent[0].second);
+
+    return request;
+}
+
+// Reads the check types of a decrypted check request holding only Lua, PAGE_CHECK_A/B and DRIVER_CHECK entries, in
+// order. False when the request holds anything else or does not end where its last check does.
+bool ReadCheckTypes(std::vector<uint8> const& request, std::vector<uint8>& types)
+{
+    types.clear();
+    if (request.size() < 4 || request[0] != WARDEN_SMSG_CHEAT_CHECKS_REQUEST)
+        return false;
+
+    std::size_t pos = 1;
+    while (pos < request.size() && request[pos] != 0)
+        pos += 1 + request[pos];
+
+    uint8 const xorByte = request.back();
+    ++pos;
+    if (pos >= request.size() || uint8(request[pos] ^ xorByte) != TIMING_CHECK)
+        return false;
+
+    ++pos;
+    while (pos < request.size() - 1)
+    {
+        uint8 const type = request[pos] ^ xorByte;
+        if (type == LUA_EVAL_CHECK)
+            pos += 1 + 1;
+        else if (type == PAGE_CHECK_A || type == PAGE_CHECK_B)
+            pos += 1 + 24 + 4 + 1;
+        else if (type == DRIVER_CHECK)
+            pos += 1 + 24 + 1;
+        else
+            return false;
+
+        types.push_back(type);
+    }
+
+    return pos == request.size() - 1;
+}
+}
+
+TEST_F(WardenHandshakeTest, CheatChecksRequestStaysWithinClientReadLimit)
+{
+    // One cycle of 18 page checks (30 bytes each) and 6 driver checks (26 bytes plus an 11-byte name) is 766 bytes;
+    // the client's module reads at most 512.
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_NUM_OTHER_CHECKS)).WillByDefault(Return(24));
+    WardenTestChecks checks;
+    for (uint16 id = 1; id <= 24; ++id)
+    {
+        if (id <= 9)
+            checks.Add(id, PAGE_CHECK_A, "");
+        else if (id <= 18)
+            checks.Add(id, PAGE_CHECK_B, "");
+        else
+            checks.Add(id, DRIVER_CHECK, "WPESPY.DLL");
+    }
+
+    CompleteWarmCacheHandshake();
+    Warden* warden = Session->GetWarden();
+
+    // The checks that don't fit are sent with the next request.
+    std::size_t sentChecks = 0;
+    for (uint8 i = 0; i < 2; ++i)
+    {
+        std::vector<uint8> const request = RequestChecksAndDecrypt(warden, *Crypto);
+        EXPECT_LE(request.size(), 512u);
+
+        std::vector<uint8> types;
+        ASSERT_TRUE(ReadCheckTypes(request, types));
+        sentChecks += types.size();
+    }
+
+    EXPECT_EQ(sentChecks, 24u);
+}
+
+TEST_F(WardenHandshakeTest, PendingCheckIsNotDeferredAgainByNewLuaChecks)
+{
+    // Two 150-character Lua checks take 484 bytes, so a page check (30 bytes) never fits next to both of them.
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_NUM_LUA_CHECKS)).WillByDefault(Return(2));
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_NUM_OTHER_CHECKS)).WillByDefault(Return(1));
+    WardenTestChecks checks;
+    checks.Add(1, LUA_EVAL_CHECK, std::string(150, 'a'));
+    checks.Add(2, LUA_EVAL_CHECK, std::string(150, 'b'));
+    checks.Add(3, PAGE_CHECK_A, "");
+
+    CompleteWarmCacheHandshake();
+    Warden* warden = Session->GetWarden();
+
+    // The first request has both Lua checks and leaves the page check for the next one.
+    std::vector<uint8> types;
+    std::vector<uint8> request = RequestChecksAndDecrypt(warden, *Crypto);
+    EXPECT_LE(request.size(), 512u);
+    ASSERT_TRUE(ReadCheckTypes(request, types));
+    EXPECT_EQ(types, std::vector<uint8>({ LUA_EVAL_CHECK, LUA_EVAL_CHECK }));
+
+    // The next request sends the page check, with only the Lua check that still fits.
+    request = RequestChecksAndDecrypt(warden, *Crypto);
+    EXPECT_LE(request.size(), 512u);
+    ASSERT_TRUE(ReadCheckTypes(request, types));
+    EXPECT_EQ(types, std::vector<uint8>({ LUA_EVAL_CHECK, PAGE_CHECK_A }));
 }

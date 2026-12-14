@@ -592,7 +592,11 @@ void Pet::SavePetToDB(PetSaveMode mode)
 
         if (owner->GetPetStable()->CurrentPet && owner->GetPetStable()->CurrentPet->PetNumber == m_charmInfo->GetPetNumber())
         {
-            FillPetInfo(&owner->GetPetStable()->CurrentPet.value());
+            PetStable::PetInfo& petInfo = owner->GetPetStable()->CurrentPet.value();
+            FillPetInfo(&petInfo);
+            // RemoveAllAuras above can lower max health and mana, clamping both; the next summon reads this cache
+            petInfo.Health = curhealth;
+            petInfo.Mana = curmana;
         }
 
         stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_PET);
