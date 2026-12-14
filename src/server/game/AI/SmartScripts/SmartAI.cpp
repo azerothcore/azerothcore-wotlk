@@ -1324,7 +1324,8 @@ void SmartAI::MoveToFollowTarget(Unit* target)
 {
     // A creature the server moves is followed like a formation leader: keep its pace and catch up when behind.
     // Formation distances don't count the follower's own size, so add it to keep the follow distance.
-    // A player, or a creature a player drives or charms, moves without splines: follow it at the follower's own speed.
+    // A player, or a creature a player drives, possesses or charms, is followed at the follower's own speed:
+    // players and the creatures they drive or possess move without server splines.
     if (target->IsCreature() && !target->GetCharmerGUID().IsPlayer())
         me->GetMotionMaster()->MoveFormation(target, mFollowDist + me->GetCombatReach(), mFollowAngle, 0, 0,
             MOTION_SLOT_ACTIVE);
