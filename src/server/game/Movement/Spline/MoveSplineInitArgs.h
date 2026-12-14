@@ -59,6 +59,7 @@ namespace Movement
         float initialOrientation{0.f};
         bool HasVelocity{false};
         bool TransformForTransport{true};
+        bool VehicleExitVoluntary{false};
         bool walk;
 
         /** Returns true to show that the arguments were configured correctly and MoveSpline initialization will succeed. */

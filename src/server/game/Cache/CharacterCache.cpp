@@ -20,9 +20,12 @@
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "MailMgr.h"
+#include "Opcodes.h"
 #include "Player.h"
 #include "Timer.h"
 #include "World.h"
+#include "WorldPacket.h"
+#include "WorldSessionMgr.h"
 #include <algorithm>
 #include <limits>
 #include <unordered_map>
@@ -151,12 +154,13 @@ void CharacterCache::UpdateCharacterData(ObjectGuid const& guid, std::string con
         itr->second.Race = *race;
     }
 
-    //WorldPackets::Misc::InvalidatePlayer packet(guid);
-    //sWorld->SendGlobalMessage(packet.Write());
-
     // Correct name -> pointer storage
     _characterCacheByNameStore.erase(oldName);
     _characterCacheByNameStore[name] = &itr->second;
+
+    WorldPacket data(SMSG_INVALIDATE_PLAYER, 8);
+    data << guid;
+    sWorldSessionMgr->SendGlobalMessage(&data);
 }
 
 void CharacterCache::UpdateCharacterLevel(ObjectGuid const& guid, uint8 level)

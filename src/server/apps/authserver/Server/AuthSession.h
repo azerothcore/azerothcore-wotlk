@@ -66,6 +66,8 @@ class AuthSession final : public Socket<AuthSession>
     typedef Socket<AuthSession> AuthSocket;
 
 public:
+    static constexpr uint32 DEFAULT_PRE_AUTH_TIMEOUT = 60;
+
     static std::unordered_map<uint8, AuthHandler> InitHandlers();
 
     AuthSession(IoContextTcpSocket&& socket);
@@ -91,6 +93,8 @@ private:
     void RealmListCallback(PreparedQueryResult result);
 
     bool VerifyVersion(uint8 const* a, int32 aLength, Acore::Crypto::SHA1::Digest const& versionProof, bool isReconnect);
+
+    [[nodiscard]] bool IsAuthed() const { return _status == STATUS_AUTHED || _status == STATUS_WAITING_FOR_REALM_LIST; }
 
     Optional<Acore::Crypto::SRP6> _srp6;
     SessionKey _sessionKey = {};

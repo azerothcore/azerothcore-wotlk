@@ -381,6 +381,48 @@ Network.OutKBuff = -1
 Network.OutUBuff = 4096
 
 #
+#    Network.MaxRecvQueuePackets
+#        Description: Maximum number of incoming packets queued per session waiting to be
+#                     processed by the world update. Connections exceeding this limit are closed.
+#                     Invalid (negative or non-numeric) values fall back to the default.
+#        Default:     2000
+#                     0 - (Disabled, disables the receive queue packet limit)
+
+Network.MaxRecvQueuePackets = 2000
+
+#
+#    Network.MaxRecvQueueBytes
+#        Description: Maximum total payload size (in bytes) of incoming packets queued per
+#                     session waiting to be processed by the world update. Connections exceeding
+#                     this limit are closed. Invalid (negative or non-numeric) values fall back
+#                     to the default.
+#        Default:     1048576 - (1 MiB)
+#                     0       - (Disabled, disables the receive queue byte limit)
+
+Network.MaxRecvQueueBytes = 1048576
+
+#
+#    Network.MaxSendQueueBytes
+#        Description: Maximum total size (in bytes) of outgoing packets queued per connection
+#                     across the pending packet queue and socket write queue. Connections
+#                     exceeding this limit are closed. Invalid (negative or non-numeric) values
+#                     fall back to the default.
+#        Default:     16777216 - (16 MiB)
+#                     0        - (Disabled, disables the send queue limit)
+
+Network.MaxSendQueueBytes = 16777216
+
+#
+#    Network.PreAuthTimeout
+#        Description: Maximum time (in seconds) an unauthenticated world connection may remain open
+#                     before being closed. Invalid (negative or non-numeric) values fall back to the
+#                     default.
+#        Default:     30
+#                     0 - (Disabled, disables the pre-authentication timeout)
+
+Network.PreAuthTimeout = 30
+
+#
 #    Network.TcpNoDelay:
 #        Description: TCP Nagle algorithm setting.
 #         Default:    0 - (Enabled, Less traffic, More latency)
@@ -1041,6 +1083,19 @@ SocketTimeOutTime = 900000
 SocketTimeOutTimeActive = 60000
 
 #
+#    FarTeleportTimeout
+#        Description: Time (in seconds) a client has to finish loading the new map after a teleport
+#                     to another map (MSG_MOVE_WORLDPORT_ACK). For a connected client that has not done
+#                     so by then, the server finishes the teleport as if the client had answered.
+#                     Until then the character stays linked to the map it left, so that instance
+#                     cannot unload or be reset.
+#        Range:       0 or 30-4294967295. Values from 1 to 29 are rejected and the default is used.
+#        Default:     60 - (1 minute)
+#                     0  - (Disabled, wait for the client indefinitely)
+
+FarTeleportTimeout = 60
+
+#
 #    MaxOverspeedPings
 #        Description: Maximum overspeed ping count before character is disconnected.
 #        Default:     2  - (Enabled, Minimum value)
@@ -1145,9 +1200,10 @@ ShowBanInWorld = 0
 #
 #    MaxWhoListReturns
 #        Description: Set the max number of players returned in the /who list and interface.
-#        Default:     49 - (stable)
+#                     The client displays at most 50 entries.
+#        Default:     50
 
-MaxWhoListReturns = 49
+MaxWhoListReturns = 50
 
 #
 #    PreventAFKLogout
@@ -2059,7 +2115,8 @@ CharactersPerAccount = 50
 #
 #    CharactersPerRealm
 #        Description: Limit number of characters per account on this realm.
-#        Range:       1-10
+#        Note:        Values above 10 need a client that can list more than 10 characters.
+#        Range:       1-255
 #        Default:     10 - (Client limitation)
 
 CharactersPerRealm = 10
@@ -2067,7 +2124,7 @@ CharactersPerRealm = 10
 #
 #    HeroicCharactersPerRealm
 #        Description: Limit number of heroic class characters per account on this realm.
-#        Range:       1-10
+#        Range:       1-255
 #        Default:     1
 
 HeroicCharactersPerRealm = 1
@@ -2912,6 +2969,67 @@ Rate.Drop.Item.ReferencedAmount = 1
 #        Default:     1
 
 Rate.Drop.Item.GroupAmount = 1
+
+#
+#    Rate.Mining.DropAmount
+#    Rate.Herbalism.DropAmount
+#    Rate.Skinning.DropAmount
+#    Rate.Fishing.DropAmount
+#    Rate.Milling.DropAmount
+#    Rate.Prospecting.DropAmount
+#    Rate.Disenchanting.DropAmount
+#    Rate.Pickpocketing.DropAmount
+#        Description: Multiplier for how many items a profession action yields, per source.
+#                     Scales the stack size an item drops in, the same way raising mincount
+#                     and maxcount in the matching *_loot_template would. Unlike
+#                     Rate.Drop.Item.*, which decide whether an item drops at all, these
+#                     decide how much of it you get once it has dropped.
+#                     Example: Rate.Fishing.DropAmount = 3 catches three fish per cast.
+#                     Each rate follows the skill the loot actually requires, not the table it
+#                     comes from. Mining and Herbalism apply only to nodes and corpses requiring
+#                     that skill, so an ordinary chest is unaffected even though it shares the
+#                     same loot table, and a corpse that is mined or herbed rather than skinned
+#                     follows its own rate instead of Skinning's. Corpses looted with engineering
+#                     - mechanicals, and gas clouds emptied with a mote extractor - are left
+#                     blizzlike, since engineering has no rate here.
+#                     What decides whether a row scales is the row's own quest flag, not what the
+#                     object is for. Rows flagged as quest drops - the ones that only appear for a
+#                     player on the quest - are never scaled, since an objective's count is fixed.
+#                     An unflagged row scales even when it holds a Quest-class item and even on an
+#                     object that exists only for a quest, so a high Fishing rate multiplies
+#                     Speckled Tastyfish and shortens the Stranglethorn Fishing Extravaganza, and a
+#                     high Herbalism rate makes a Sanguine Hibiscus pick yield several at once.
+#                     Fishing covers open-water casts, fishing pools, and the junk caught when a
+#                     cast outside a pool fails.
+#                     Fractional values work by chance, since an item count is a whole number:
+#                     1.25 gives the extra item one time in four, so the average over many
+#                     gathers is 1.25 times blizzlike. Whole values are exact, so 2 is always
+#                     precisely double.
+#                     Values below 1 thin stacks but never remove an item that already
+#                     passed its drop roll, so a stack of one stays at one and a value below 1
+#                     has no effect on loot that only ever drops one. How much that matters
+#                     varies by profession: fishing is almost entirely single-catch, while
+#                     milling and prospecting roll several pigments or gems and thin as you
+#                     would expect.
+#                     A loot window holds at most 18 stacks, so very large values are capped by
+#                     that limit - and a node whose scaled rows fill all 18 stops granting quest
+#                     loot from the same node, since a quest row is never scaled and so has no
+#                     slot left to occupy. Where that starts depends on how many rows the node
+#                     drops and how large they stack, so it is worth checking any quest gathering
+#                     objective at the rate you intend to run. It is usually in the tens, but on
+#                     a pickpocket target whose items do not stack it can be single digits.
+#                     Zero, negative and non-finite values are rejected and fall back to the default.
+#        Range:       a finite value > 0
+#        Default:     1 - (Disabled, blizzlike amounts)
+
+Rate.Mining.DropAmount        = 1
+Rate.Herbalism.DropAmount     = 1
+Rate.Skinning.DropAmount      = 1
+Rate.Fishing.DropAmount       = 1
+Rate.Milling.DropAmount       = 1
+Rate.Prospecting.DropAmount   = 1
+Rate.Disenchanting.DropAmount = 1
+Rate.Pickpocketing.DropAmount = 1
 
 #
 #    LootNeedBeforeGreedILvlRestriction
@@ -3948,6 +4066,23 @@ Battleground.TrackDeserters.Enable = 0
 #                     2 - (Experimental, Try to have even teams)
 
 Battleground.InvitationType = 0
+
+#
+#    Battleground.WaitForPendingInvites
+#        Description: Do not open another instance of a battleground for a level bracket while
+#                     an instance of that bracket that has not started yet (preparation phase)
+#                     still has unanswered invites. Waiting players fill the slots that declines,
+#                     expired invites and logouts reopen. A further instance opens only once every
+#                     such invite is answered (an invite lasts up to 60 seconds, and rounds chain
+#                     while declines keep reopening slots) or the battle starts, and enough
+#                     uninvited players remain. With Battleground.PrepTime below 60 the battle can
+#                     start while first invites are still unanswered, which ends the wait early.
+#                     Arenas are not affected.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled, a second instance opens as soon as enough uninvited
+#                         players are queued, even while invites are still unanswered)
+
+Battleground.WaitForPendingInvites = 1
 
 #
 #    Battleground.ReportAFK.Timer

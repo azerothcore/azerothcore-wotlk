@@ -165,6 +165,9 @@ enum BattlegroundTimeIntervals
 #define BERSERKING_BUFF_RESPAWN_TIME (sWorld->getIntConfig(CONFIG_BATTLEGROUND_BERSERKING_BUFF_RESPAWN))
 #define SPEED_BUFF_RESPAWN_TIME (sWorld->getIntConfig(CONFIG_BATTLEGROUND_SPEED_BUFF_RESPAWN))
 
+// Client accepts an area spirit guide within 20 yd and keeps it selected out to 110% (22 yd).
+constexpr float AREA_SPIRIT_HEALER_RANGE = 22.0f;
+
 enum BattlegroundStartTimeIntervals
 {
     BG_START_DELAY_2M               = 120000,               // ms (2 minutes)

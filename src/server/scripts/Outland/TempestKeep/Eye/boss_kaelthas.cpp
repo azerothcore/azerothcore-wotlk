@@ -708,6 +708,13 @@ struct boss_kaelthas : public BossAI
     {
         return me->GetHomePosition().GetExactDist2d(me) > 165.0f || !SelectTargetFromPlayerList(165.0f);
     }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        DoCastAOE(SPELL_REMOVE_ENCHANTED_WEAPONS, true);
+        BossAI::EnterEvadeMode(why);
+    }
+
     void JustDied(Unit* killer) override
     {
         BossAI::JustDied(killer);

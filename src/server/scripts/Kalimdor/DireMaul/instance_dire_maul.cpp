@@ -20,6 +20,23 @@
 #include "InstanceScript.h"
 #include "dire_maul.h"
 
+enum Misc
+{
+    // Immol'thar SmartAI data id
+    DATA_PYLONS_OFF                 = 1,
+
+    MAX_PERSISTENT_DATA             = TYPE_DREADSTEED + 1,
+    ALL_PYLONS_OFF                  = 0x1F,
+    NORTH_WING_GUARD_COUNT          = 5,
+    LOOT_MODE_GORDOK_TRIBUTE_ALL    = 0x3F
+};
+
+ObjectData const creatureData[] =
+{
+    { NPC_IMMOL_THAR, DATA_IMMOLTHAR },
+    { 0,              0              }
+};
+
 class instance_dire_maul : public InstanceMapScript
 {
 public:
@@ -32,39 +49,30 @@ public:
         void Initialize() override
         {
             SetHeaders(DataHeader);
-            _eastWingProgress = 0;
-            _westWingProgress = 0;
-            _pylonsState = 0;
-            _northWingProgress = 0;
-            _northWingBosses = 0;
-            HighborneSummoners.clear();
+            SetPersistentDataCount(MAX_PERSISTENT_DATA);
+            LoadObjectData(creatureData, nullptr);
         }
 
         void OnCreatureCreate(Creature* creature) override
         {
+            InstanceScript::OnCreatureCreate(creature);
+
             switch (creature->GetEntry())
             {
                 case NPC_IMMOL_THAR:
-                    _immoltharGUID = creature->GetGUID();
-                    if (_pylonsState == ALL_PYLONS_OFF)
-                    {
+                    if (GetPersistentData(TYPE_PYLONS_STATE) == ALL_PYLONS_OFF)
                         creature->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                    }
                     else
-                    {
                         creature->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                    }
+
                     break;
                 case NPC_HIGHBORNE_SUMMONER:
-                    if (_pylonsState == ALL_PYLONS_OFF)
-                    {
+                    if (GetPersistentData(TYPE_PYLONS_STATE) == ALL_PYLONS_OFF)
                         creature->DespawnOrUnsummon(5s);
-                    }
                     else
-                    {
                         creature->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                    }
-                    HighborneSummoners.push_back(creature->GetGUID());
+
+                    _highborneSummoners.push_back(creature->GetGUID());
                     break;
             }
         }
@@ -74,18 +82,14 @@ public:
             switch (gameobject->GetEntry())
             {
                 case GO_DIRE_MAUL_FORCE_FIELD:
-                    if (_pylonsState == ALL_PYLONS_OFF)
+                    if (GetPersistentData(TYPE_PYLONS_STATE) == ALL_PYLONS_OFF)
                         gameobject->SetGoState(GO_STATE_ACTIVE);
+
                     break;
                 case GO_GORDOK_TRIBUTE:
-                    {
-                        uint32 fullLootMode = 0x3F;
-                        for (uint32 i = 0; i < _northWingBosses; ++i)
-                            fullLootMode >>= 1;
-
-                        gameobject->SetLootMode(fullLootMode);
-                        break;
-                    }
+                    // Each north wing guard killed removes one bonus loot group, down to the base loot
+                    gameobject->SetLootMode(LOOT_MODE_GORDOK_TRIBUTE_ALL >> std::min<uint32>(GetPersistentData(TYPE_NORTH_WING_BOSSES), NORTH_WING_GUARD_COUNT));
+                    break;
             }
         }
 
@@ -94,82 +98,54 @@ public:
             switch (type)
             {
                 case TYPE_EAST_WING_PROGRESS:
-                    _eastWingProgress = data;
-                    break;
                 case TYPE_WEST_WING_PROGRESS:
-                    _westWingProgress = data;
-                    break;
                 case TYPE_NORTH_WING_PROGRESS:
-                    _northWingProgress = data;
+                case TYPE_DREADSTEED:
+                    StorePersistentData(type, data);
                     break;
                 case TYPE_NORTH_WING_BOSSES:
-                    _northWingBosses |= (1 << _northWingBosses);
+                    StorePersistentData(type, GetPersistentData(type) + 1);
                     break;
                 case TYPE_PYLONS_STATE:
-                    if (_pylonsState & data)
+                {
+                    if (GetPersistentData(type) & data)
                         return;
-                    _pylonsState |= data;
-                    if (_pylonsState == ALL_PYLONS_OFF) // all five active, 31
+
+                    uint32 const pylonsState = GetPersistentData(type) | data;
+                    StorePersistentData(type, pylonsState);
+                    if (pylonsState == ALL_PYLONS_OFF)
                     {
-                        if (Creature* immol = instance->GetCreature(_immoltharGUID))
+                        if (Creature* immol = GetCreature(DATA_IMMOLTHAR))
                         {
                             immol->setActive(true);
-                            immol->GetAI()->SetData(1, 1);
+                            immol->GetAI()->SetData(DATA_PYLONS_OFF, 1);
                             immol->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                         }
-                        for (auto const& guid : HighborneSummoners)
-                        {
+
+                        for (ObjectGuid const& guid : _highborneSummoners)
                             if (Creature* summoner = instance->GetCreature(guid))
-                            {
                                 summoner->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                            }
-                        }
                     }
                     break;
+                }
             }
-
-            SaveToDB();
         }
 
         uint32 GetData(uint32 type) const override
         {
-            if (type == TYPE_EAST_WING_PROGRESS)
-                return _eastWingProgress;
-            else if (type == TYPE_WEST_WING_PROGRESS)
-                return _westWingProgress;
-            else if (type == TYPE_NORTH_WING_PROGRESS)
-                return _northWingProgress;
-
-            return 0;
+            return GetPersistentData(type);
         }
 
-        void ReadSaveDataMore(std::istringstream& data) override
+        void ReadSaveDataMore(std::istringstream& /*data*/) override
         {
-            data >> _eastWingProgress;
-            data >> _westWingProgress;
-            data >> _pylonsState;
-            data >> _northWingProgress;
-            data >> _northWingBosses;
-        }
-
-        void WriteSaveDataMore(std::ostringstream& data) override
-        {
-            data << _eastWingProgress << ' '
-                << _westWingProgress << ' '
-                << _pylonsState << ' '
-                << _northWingProgress << ' '
-                << _northWingBosses;
+            // A ritual still running or failed when the instance unloaded can be started again
+            uint32 const dreadsteedState = GetPersistentData(TYPE_DREADSTEED);
+            if (dreadsteedState != SPECIAL && dreadsteedState != DONE)
+                StorePersistentData(TYPE_DREADSTEED, NOT_STARTED);
         }
 
     private:
-        uint32 _eastWingProgress;
-        uint32 _westWingProgress;
-        uint32 _pylonsState;
-        uint32 _northWingProgress;
-        uint32 _northWingBosses;
-
-        ObjectGuid _immoltharGUID;
-        std::vector<ObjectGuid> HighborneSummoners;
+        std::vector<ObjectGuid> _highborneSummoners;
     };
 
     InstanceScript* GetInstanceScript(InstanceMap* map) const override
