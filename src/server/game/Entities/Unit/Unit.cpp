@@ -2079,7 +2079,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
 
 }
 
-void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss, bool itemCombatSpells /*= true*/)
+void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
 {
     Unit* victim = damageInfo->target;
 
@@ -2192,7 +2192,7 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss, bool
                 CastSpell(victim, 1604, true);
     }
 
-    if (IsPlayer() && itemCombatSpells)
+    if (IsPlayer())
     {
         DamageInfo dmgInfo(*damageInfo);
         ToPlayer()->CastItemCombatSpell(victim, damageInfo->attackType, damageInfo->procVictim, dmgInfo.GetHitMask());
@@ -2814,19 +2814,21 @@ void Unit::CalcHealAbsorb(HealInfo& healInfo)
 class BatchedMeleeHitEvent : public BasicEvent
 {
 public:
-    BatchedMeleeHitEvent(Unit& owner, ObjectGuid victimGuid, CalcDamageInfo const& damageInfo, uint32 swingTime)
-        : _owner(owner), _victimGuid(victimGuid), _damageInfo(damageInfo), _swingTime(swingTime) { }
+    BatchedMeleeHitEvent(Unit& owner, ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim,
+        uint32 swingTime) : _owner(owner), _victimGuid(victimGuid), _attType(attType), _sittingVictim(sittingVictim),
+        _swingTime(swingTime) { }
 
     bool Execute(uint64 /*e_time*/, uint32 /*p_time*/) override
     {
-        _owner.ResolveBatchedMeleeHit(_victimGuid, _damageInfo, _swingTime);
+        _owner.ResolveBatchedMeleeHit(_victimGuid, _attType, _sittingVictim, _swingTime);
         return true;
     }
 
 private:
     Unit& _owner;
     ObjectGuid _victimGuid;
-    CalcDamageInfo _damageInfo;
+    WeaponAttackType _attType;
+    bool _sittingVictim;
     uint32 _swingTime;
 };
 
@@ -2913,83 +2915,56 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     {
         // attack can be redirected to another target
         victim = GetMeleeHitRedirectTarget(victim);
-        CalcDamageInfo damageInfo;
-        CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim);
 
-        // Send log damage message to client
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
-        {
-            Unit::DealDamageMods(victim, damageInfo.damages[i].damage, &damageInfo.damages[i].absorb);
-        }
-
-        // Related to sparring system. Allow attack animations even if there are no damages
-        if (victim->CanSparringWith(damageInfo.attacker))
-            damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
-
-        // a player's swing is shown and procs weapon enchants now; its damage and other procs wait for the batch
+        // a player's swing resolves on the next batch boundary: hit roll, absorbs, the swing shown and its procs
         if (IsPlayer() && SpellBatching::IsEnabled())
         {
-            SendAttackStateUpdate(&damageInfo);
-
-            // extra attacks from a weapon proc (Thrash Blade) go to this swing's victim
-            _lastDamagedTargetGuid = victim->GetGUID();
-
-            DamageInfo dmgInfo(damageInfo);
-            ToPlayer()->CastItemCombatSpell(victim, damageInfo.attackType, damageInfo.procVictim, dmgInfo.GetHitMask());
-
-            m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victim->GetGUID(), damageInfo,
+            m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victim->GetGUID(), attType, sittingVictim,
                 GameTime::GetGameTimeMS().count()), m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
             return;
         }
 
-        ResolveMeleeHit(damageInfo);
+        ResolveMeleeHit(victim, attType, sittingVictim);
     }
 }
 
-void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, CalcDamageInfo damageInfo, uint32 swingTime)
+void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint32 swingTime)
 {
     Unit* victim = ObjectAccessor::GetUnit(*this, victimGuid);
-    if (!victim || !IsAlive())
+    if (!victim || !IsAlive() || !victim->IsAlive())
         return;
 
-    // the victim's state can change between the swing and the boundary (death, immunity, duel end, evade)
+    // the victim's state can change between the swing and the boundary (duel end, evade)
     if (!IsValidAttackTarget(victim))
         return;
-
-    // immunity gained since the swing, by the rule of CalculateMeleeDamage: the whole swing is lost when its first
-    // part is immune and the second is immune too or has no damage, otherwise only the immune part
-    bool immune[MAX_ITEM_PROTO_DAMAGES];
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
-        immune[i] = victim->IsImmunedToDamageOrSchool(SpellSchoolMask(damageInfo.damages[i].damageSchoolMask));
-
-    auto const& secondPart = damageInfo.damages[1];
-    if (immune[0] && (immune[1] || !(secondPart.damage || secondPart.absorb || secondPart.resist)))
-        return;
-
-    for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
-        if (immune[i])
-            damageInfo.damages[i].damage = damageInfo.damages[i].absorb = damageInfo.damages[i].resist = 0;
 
     // Sanctuary (Vanish) in the swing's batch or after it absorbs the swing, as it does a spell
     if (SpellBatching::IsAbsorbedBySanctuary(swingTime, victim->m_lastSanctuaryTime))
         return;
 
-    damageInfo.attacker = this;
-    damageInfo.target = victim;
-    ResolveMeleeHit(damageInfo, true);
+    ResolveMeleeHit(victim, attType, sittingVictim);
 }
 
-void Unit::ResolveMeleeHit(CalcDamageInfo& damageInfo, bool batched /*= false*/)
+void Unit::ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim)
 {
-    Unit* victim = damageInfo.target;
+    CalcDamageInfo damageInfo;
+    CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim);
 
-    // a batched swing was shown and procced weapon enchants at the swing already
-    if (!batched)
-        SendAttackStateUpdate(&damageInfo);
+    // Send log damage message to client
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+    {
+        Unit::DealDamageMods(victim, damageInfo.damages[i].damage, &damageInfo.damages[i].absorb);
+    }
+
+    // Related to sparring system. Allow attack animations even if there are no damages
+    if (victim->CanSparringWith(damageInfo.attacker))
+        damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
+
+    SendAttackStateUpdate(&damageInfo);
 
     _lastDamagedTargetGuid = victim->GetGUID();
 
-    DealMeleeDamage(&damageInfo, true, !batched);
+    DealMeleeDamage(&damageInfo, true);
 
     DamageInfo dmgInfo(damageInfo);
     Unit::ProcSkillsAndAuras(damageInfo.attacker, damageInfo.target, damageInfo.procAttacker, damageInfo.procVictim, dmgInfo.GetHitMask(), dmgInfo.GetDamage(),
