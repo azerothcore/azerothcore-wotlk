@@ -37,8 +37,9 @@ every changed line, not as background reading.
 - Never take a claim as fact, the PR description's or a comment's. Verify game-data claims
   (spell/creature/quest ids, mechanics) against the world DB, DBC data or cited sources; verify "fixed
   in the latest push" against the current diff.
-- Every ticked SOURCE box links its evidence (sniff, video, live research, public source) for each claimed
-  blizzlike value or behavior; whoever changes that value next needs its origin.
+- Every ticked SOURCE box names its evidence for each claimed blizzlike value or behavior; whoever changes
+  that value next needs its origin. Video, live research and public sources get a link. Sniffs are named by
+  client build only (e.g. `3.4.3.54261`), never by file name or link: the files carry sensitive data.
 - Never attach or paste a raw parsed sniff dump, or a large excerpt, into a description, comment or
   report: it carries the sniffer's character, account and realm identifiers. Quote only the values the
   change relies on (coordinates, spell ids, a CreateObject or waypoint row).
