@@ -254,7 +254,7 @@ public:
         {
             if (type == ACTION_CHARGE)
             {
-                if (_chargeTarget.first == guid && _chargeTarget.second > 0.f)
+                if (_chargeTarget.first == guid && _chargeTarget.second)
                 {
                     if (Unit* target = ObjectAccessor::GetUnit(*me, _chargeTarget.first))
                     {
@@ -282,20 +282,25 @@ public:
             }
         }
 
-        void CalculateThreat(Unit* hatedUnit, float& threat, SpellInfo const* threatSpell) override
+        void SpellHit(Unit* caster, SpellInfo const* /*spellInfo*/) override
         {
-            if (_chargeTarget.first == hatedUnit->GetGUID())
-            {
-                // Do not count DOTs/HOTs: the tick of an aura cast earlier is not an action,
-                // unless the player is channeling
-                if (hatedUnit->IsCausingPeriodicTick() && !hatedUnit->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
-                    return;
+            // A spell of the watched player landing on him; heals and buffs on others never reach him
+            if (caster && caster->GetGUID() == _chargeTarget.first)
+                _chargeTarget.second = true;
+        }
 
-                if (!(threatSpell && (threatSpell->HasAura(SPELL_AURA_DAMAGE_SHIELD) || threatSpell->HasAttribute(SPELL_ATTR0_CU_NO_INITIAL_THREAT))))
-                {
-                    _chargeTarget.second += threat;
-                }
-            }
+        void DamageTaken(Unit* attacker, uint32& damage, DamageEffectType damagetype,
+            SpellSchoolMask damageSchoolMask) override
+        {
+            BossAI::DamageTaken(attacker, damage, damagetype, damageSchoolMask);
+
+            if (!attacker || !damage || attacker->GetGUID() != _chargeTarget.first)
+                return;
+
+            // Melee swings and a channel aimed at him; DoT ticks and damage shields are not actions
+            bool channelTick = damagetype == DOT && attacker->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT) == me->GetGUID();
+            if (damagetype == DIRECT_DAMAGE || channelTick)
+                _chargeTarget.second = true;
         }
 
         void DamageDealt(Unit* doneTo, uint32& damage, DamageEffectType /*damagetype*/, SpellSchoolMask /*damageSchoolMask*/) override
@@ -439,7 +444,7 @@ public:
                         {
                             DoCast(player, SPELL_WATCH);
                             Talk(SAY_WATCH, player);
-                            _chargeTarget = std::make_pair(player->GetGUID(), 0.f);
+                            _chargeTarget = std::make_pair(player->GetGUID(), false);
                         }
                         events.ScheduleEvent(EVENT_WATCH_PLAYER, 12s, 24s);
                         break;
@@ -501,7 +506,7 @@ public:
         uint8 killCount;
         ObjectGuid reviveGUID;
         bool _useExecute;
-        std::pair<ObjectGuid, float> _chargeTarget;
+        std::pair<ObjectGuid, bool> _chargeTarget;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
