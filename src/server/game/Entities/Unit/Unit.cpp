@@ -2931,6 +2931,9 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         {
             SendAttackStateUpdate(&damageInfo);
 
+            // extra attacks from a weapon proc (Thrash Blade) go to this swing's victim
+            _lastDamagedTargetGuid = victim->GetGUID();
+
             DamageInfo dmgInfo(damageInfo);
             ToPlayer()->CastItemCombatSpell(victim, damageInfo.attackType, damageInfo.procVictim, dmgInfo.GetHitMask());
 
@@ -2950,9 +2953,22 @@ void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, CalcDamageInfo damageIn
         return;
 
     // the victim's state can change between the swing and the boundary (death, immunity, duel end, evade)
-    if (!IsValidAttackTarget(victim) ||
-        victim->IsImmunedToDamage(SpellSchoolMask(damageInfo.damages[0].damageSchoolMask)))
+    if (!IsValidAttackTarget(victim))
         return;
+
+    // immunity gained since the swing, by the rule of CalculateMeleeDamage: the whole swing is lost when its first
+    // part is immune and the second is immune too or has no damage, otherwise only the immune part
+    bool immune[MAX_ITEM_PROTO_DAMAGES];
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+        immune[i] = victim->IsImmunedToDamageOrSchool(SpellSchoolMask(damageInfo.damages[i].damageSchoolMask));
+
+    auto const& secondPart = damageInfo.damages[1];
+    if (immune[0] && (immune[1] || !(secondPart.damage || secondPart.absorb || secondPart.resist)))
+        return;
+
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+        if (immune[i])
+            damageInfo.damages[i].damage = damageInfo.damages[i].absorb = damageInfo.damages[i].resist = 0;
 
     // Sanctuary (Vanish) in the swing's batch or after it absorbs the swing, as it does a spell
     if (SpellBatching::IsAbsorbedBySanctuary(swingTime, victim->m_lastSanctuaryTime))

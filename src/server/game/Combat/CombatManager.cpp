@@ -140,9 +140,9 @@ namespace
     uint64 GetBatchedPvPCombatEnd(Unit const* unit, uint64 now, uint32 window)
     {
         Player const* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
-        uint32 const regenTimerCount = player ? player->GetRegenTimerCount() : 0;
+        uint64 const nextRegenTick = player ? player->GetNextRegenTick() : 0;
         return SpellBatching::GetPvPCombatEnd(now, window, PvPCombatReference::PVP_COMBAT_TIMEOUT,
-            player ? &regenTimerCount : nullptr);
+            player ? &nextRegenTick : nullptr);
     }
 }
 

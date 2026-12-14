@@ -1386,8 +1386,16 @@ private:
     uint32 recruiterId;
     bool isRecruiter;
     LockedQueue<WorldPacket*> _recvQueue;
-    // equipment changes held until their spell batch boundary (game time ms), see ProcessBatchedEquipmentChanges
-    std::deque<std::pair<uint64, WorldPacket>> _batchedEquipmentChanges;
+    // equipment changes held until their spell batch boundary, and the item actions sent behind them;
+    // see ProcessBatchedEquipmentChanges
+    struct BatchedEquipmentChange
+    {
+        uint64 ResolveTime; // game time (ms)
+        ObjectGuid Player;  // the character that sent it
+        WorldPacket Packet;
+    };
+    std::deque<BatchedEquipmentChange> _batchedEquipmentChanges;
+    void HoldForBatch(WorldPacket const& packet, uint32 delay);
     void ProcessBatchedEquipmentChanges();
     std::atomic<std::size_t> _recvQueueCount{0};
     std::atomic<std::size_t> _recvQueueBytes{0};

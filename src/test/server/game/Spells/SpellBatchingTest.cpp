@@ -236,6 +236,14 @@ TEST(SpellBatchingTest, OverrideFlags)
     EXPECT_TRUE(SpellBatching::IsBatchedHit(AuraSpell(SPELL_AURA_MOD_STUN).get(), context));
     context.TargetIsPlayerControlled = false;
     EXPECT_FALSE(SpellBatching::IsBatchedHit(AuraSpell(SPELL_AURA_MOD_STUN).get(), context));
+
+    // also for a triggered direct-damage spell, which batches without an override
+    auto direct = DamageSpell();
+    direct->AttributesCu |= SPELL_ATTR0_CU_DIRECT_DAMAGE;
+    context.Triggered = true;
+    EXPECT_FALSE(SpellBatching::IsBatchedHit(direct.get(), context));
+    context.TargetIsPlayerControlled = true;
+    EXPECT_TRUE(SpellBatching::IsBatchedHit(direct.get(), context));
 }
 
 TEST(SpellBatchingTest, PvPCombatEndsOnTheRegenTickAfterFiveSeconds)
@@ -246,17 +254,36 @@ TEST(SpellBatchingTest, PvPCombatEndsOnTheRegenTickAfterFiveSeconds)
         { { 400, 6400 }, { 800, 6800 }, { 1200, 5200 }, { 1600, 5600 }, { 2000, 6000 } };
     for (auto const& [untilTick, length] : lengths)
     {
-        uint32 const regenTimerCount = 2000 - untilTick;
-        EXPECT_EQ(SpellBatching::GetPvPCombatEnd(now, 400, 5000, &regenTimerCount) - now, length)
+        uint64 const nextRegenTick = now + untilTick;
+        EXPECT_EQ(SpellBatching::GetPvPCombatEnd(now, 400, 5000, &nextRegenTick) - now, length)
             << "tick in " << untilTick;
     }
 
     // a refresh processed after a boundary belongs to that boundary's batch (800 here, not 1200)
-    uint32 const regenTimerCount = 2000 - 1000;
-    EXPECT_EQ(SpellBatching::GetPvPCombatEnd(1000, 400, 5000, &regenTimerCount), 6000u);
+    uint64 nextRegenTick = 2000;
+    EXPECT_EQ(SpellBatching::GetPvPCombatEnd(1000, 400, 5000, &nextRegenTick), 6000u);
+
+    // a tick that is already past (regen stopped while dead) still gives a tick of the same phase
+    nextRegenTick = 200;
+    EXPECT_EQ(SpellBatching::GetPvPCombatEnd(10000, 400, 5000, &nextRegenTick), 16400u);
 
     // no regen tick (a creature): the batch + 5 s
     EXPECT_EQ(SpellBatching::GetPvPCombatEnd(1000, 400, 5000, nullptr), 5800u);
+}
+
+TEST(SpellBatchingTest, PvPCombatEndIsABatchBoundaryForAnyWindow)
+{
+    // 2 s is not a multiple of 300 ms: ticks at 5000, 7000, 9000; the first past 8000 is seen on boundary 9000
+    uint64 const nextRegenTick = 5000;
+    EXPECT_EQ(SpellBatching::GetPvPCombatEnd(3000, 300, 5000, &nextRegenTick), 9000u);
+
+    for (uint64 tick = 3000; tick < 5000; tick += 50)
+    {
+        uint64 const end = SpellBatching::GetPvPCombatEnd(3000, 300, 5000, &tick);
+        EXPECT_EQ(end % 300, 0u) << "tick " << tick;
+        EXPECT_GT(end, 8000u) << "tick " << tick;
+        EXPECT_LE(end, 8000u + 2000u + 300u) << "tick " << tick;
+    }
 }
 
 TEST(SpellBatchingTest, SanctuaryAbsorbsHitsLaunchedInItsBatchOrBefore)

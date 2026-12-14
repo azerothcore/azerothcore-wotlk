@@ -76,11 +76,11 @@ namespace SpellBatching
     AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint32 lastSanctuaryTime);
     AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint32 lastSanctuaryTime, uint32 window);
 
-    // Game time (ms) a unit's PvP combat refreshed at now ends: on its 2 s regen tick (regenTimerCount: ms since the
-    // last one), the first one more than timeout after the batch the refresh belongs to. Ticks fall on batch
-    // boundaries, so with 400 ms batches and a 5 s timeout combat lasts 5.2 to 6.8 s. Without a regen tick: that
+    // Game time (ms) a unit's PvP combat refreshed at now ends: on its 2 s regen tick (nextRegenTick: game time of
+    // the next one), the first one more than timeout after the batch the refresh belongs to, seen on its batch
+    // boundary. With 400 ms batches and a 5 s timeout combat lasts 5.2 to 6.8 s. Without a regen tick: that
     // batch + timeout.
-    AC_GAME_API uint64 GetPvPCombatEnd(uint64 now, uint32 window, uint32 timeout, uint32 const* regenTimerCount);
+    AC_GAME_API uint64 GetPvPCombatEnd(uint64 now, uint32 window, uint32 timeout, uint64 const* nextRegenTick);
 
     // Whether this spell's hit on one target waits for the next batch.
     AC_GAME_API bool IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext const& context);

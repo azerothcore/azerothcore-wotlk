@@ -165,21 +165,27 @@ namespace
     }
 }
 
-uint64 SpellBatching::GetPvPCombatEnd(uint64 now, uint32 window, uint32 timeout, uint32 const* regenTimerCount)
+uint64 SpellBatching::GetPvPCombatEnd(uint64 now, uint32 window, uint32 timeout, uint64 const* nextRegenTick)
 {
     constexpr uint64 REGEN_TICK = 2 * IN_MILLISECONDS;
 
     // a batched hit runs in the first update after its boundary: that boundary is the batch it belongs to
     uint64 const end = now / window * window + timeout;
-    if (!regenTimerCount)
+    if (!nextRegenTick)
         return end;
 
-    uint64 tick = now + REGEN_TICK - std::min<uint64>(*regenTimerCount, REGEN_TICK);
-    tick = (tick + window - 1) / window * window;
-    if (tick <= end)
-        tick += ((end - tick) / REGEN_TICK + 1) * REGEN_TICK;
+    auto const boundaryOf = [window](uint64 time) { return (time + window - 1) / window * window; };
 
-    return tick;
+    // skip the ticks that are too early (also a stale tick: regen stops while dead), then take the first one whose
+    // boundary is past the end
+    uint64 tick = *nextRegenTick;
+    if (tick < end)
+        tick += (end - tick) / REGEN_TICK * REGEN_TICK;
+
+    while (boundaryOf(tick) <= end)
+        tick += REGEN_TICK;
+
+    return boundaryOf(tick);
 }
 
 bool SpellBatching::IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext const& context)
@@ -207,6 +213,10 @@ bool SpellBatching::IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext c
 
     if (context.Flags & SPELL_BATCHING_FLAG_ALWAYS)
         return true;
+
+    // an override wins over the triggered-spell rules below
+    if ((context.Flags & SPELL_BATCHING_FLAG_NEVER_VS_CREATURE) && !context.TargetIsPlayerControlled)
+        return false;
 
     if (context.Triggered)
     {

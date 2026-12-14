@@ -2364,8 +2364,9 @@ void SpellMgr::LoadSpellBatching()
                 _spellBatchingParents[effect.TriggerSpell] = spellInfo->Id;
     }
 
+    // all-rank rows (negative ids) first, so a row for a single rank overrides them
     //                                                 0        1
-    QueryResult result = WorldDatabase.Query("SELECT SpellId, Flags FROM spell_batching");
+    QueryResult result = WorldDatabase.Query("SELECT SpellId, Flags FROM spell_batching ORDER BY SpellId");
     if (!result)
     {
         LOG_WARN("server.loading", ">> Loaded 0 spell batching overrides. DB table `spell_batching` is empty.");
@@ -2378,13 +2379,12 @@ void SpellMgr::LoadSpellBatching()
     {
         Field* fields = result->Fetch();
 
-        int32 spellId = fields[0].Get<int32>();
+        int32 const rowId = fields[0].Get<int32>();
         uint8 flags = fields[1].Get<uint8>();
 
         // a negative id applies to every rank, as in `spell_proc`
-        bool allRanks = spellId < 0;
-        if (allRanks)
-            spellId = -spellId;
+        bool const allRanks = rowId < 0;
+        uint32 const spellId = uint32(std::abs(int64(rowId)));
 
         SpellInfo const* spellInfo = GetSpellInfo(spellId);
         if (!spellInfo)
@@ -2393,10 +2393,9 @@ void SpellMgr::LoadSpellBatching()
             continue;
         }
 
-        if (allRanks && spellInfo->GetFirstRankSpell()->Id != uint32(spellId))
+        if (allRanks && spellInfo->GetFirstRankSpell()->Id != spellId)
         {
-            LOG_ERROR("sql.sql", "Spell {} listed in `spell_batching` is not first rank of spell.",
-                fields[0].Get<int32>());
+            LOG_ERROR("sql.sql", "Spell {} listed in `spell_batching` is not first rank of spell.", rowId);
             continue;
         }
 

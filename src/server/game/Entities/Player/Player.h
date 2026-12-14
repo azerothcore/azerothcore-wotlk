@@ -1629,8 +1629,9 @@ public:
     void RegenerateAll();
     void Regenerate(Powers power);
     void RegenerateHealth();
-    void setRegenTimerCount(uint32 time) {m_regenTimerCount = time;}
-    [[nodiscard]] uint32 GetRegenTimerCount() const { return m_regenTimerCount; }
+    void setRegenTimerCount(uint32 time) { m_regenTimerCount = time; m_regenTimerCountTime = GameTime::GetGameTimeMS().count(); }
+    // game time (ms) of the next 2 s regen tick
+    [[nodiscard]] uint64 GetNextRegenTick() const { return m_regenTimerCountTime + 2000 - std::min<uint32>(m_regenTimerCount, 2000); }
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
 
     [[nodiscard]] uint32 GetMoney() const { return GetUInt32Value(PLAYER_FIELD_COINAGE); }
@@ -2735,6 +2736,7 @@ protected:
 
     uint32 m_AreaID;
     uint32 m_regenTimerCount;
+    uint64 m_regenTimerCountTime; // game time of the last m_regenTimerCount update
     uint32 m_foodEmoteTimerCount;
     float m_powerFraction[MAX_POWERS];
     uint32 m_contestedPvPTimer;
