@@ -1749,21 +1749,16 @@ void Guild::HandleMemberDepositMoney(WorldSession* session, uint32 amount)
             session->GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), session->GetRemoteAddress(), GetId(), GetName(), amount, GetMemberCount(), GetTotalBankMoney(), GetLeaderGUID().GetCounter(), player->GetLevel(), 3);
 }
 
-bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair)
+bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair,
+    bool sendResult, CharacterDatabaseTransaction trans)
 {
     //clamp amount to MAX_MONEY_AMOUNT, Players can't hold more than that anyway
     amount = std::min(amount, uint32(MAX_MONEY_AMOUNT));
-
-    if (m_bankMoney < amount)                               // Not enough money in bank
-        return false;
 
     Player* player = session->GetPlayer();
 
     Member* member = GetMember(player->GetGUID());
     if (!member)
-        return false;
-
-    if (uint32(_GetMemberRemainingMoney(*member)) < amount)   // Check if we have enough slot/money today
         return false;
 
     if (member->GetRankId() != GR_GUILDMASTER)
@@ -1773,10 +1768,31 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
             return false;
     }
 
+    GuildCommandType const command = repair ? GUILD_COMMAND_REPAIR : GUILD_COMMAND_MOVE_ITEM;
+
+    if (m_bankMoney < amount)                               // Not enough money in bank
+    {
+        if (sendResult)
+            SendCommandResult(session, command, ERR_GUILD_NOT_ENOUGH_MONEY);
+
+        return false;
+    }
+
+    if (uint32(_GetMemberRemainingMoney(*member)) < amount)   // Check if we have enough slot/money today
+    {
+        if (sendResult)
+            SendCommandResult(session, command, ERR_GUILD_WITHDRAW_LIMIT);
+
+        return false;
+    }
+
     // Call script after validation and before money transfer.
     sScriptMgr->OnGuildMemberWitdrawMoney(this, player, amount, repair);
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    // a caller's transaction is committed by the caller, e.g. a repair with the repaired items
+    bool const ownTransaction = !trans;
+    if (ownTransaction)
+        trans = CharacterDatabase.BeginTransaction();
 
     if (!_ModifyBankMoney(trans, amount, false))
         return false;
@@ -1797,7 +1813,9 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
 
     // Log guild bank event
     _LogBankEvent(trans, repair ? GUILD_BANK_LOG_REPAIR_MONEY : GUILD_BANK_LOG_WITHDRAW_MONEY, uint8(0), player->GetGUID(), amount);
-    CharacterDatabase.CommitTransaction(trans);
+
+    if (ownTransaction)
+        CharacterDatabase.CommitTransaction(trans);
 
     if (session->HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
     {

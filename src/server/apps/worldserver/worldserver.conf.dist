@@ -1083,6 +1083,19 @@ SocketTimeOutTime = 900000
 SocketTimeOutTimeActive = 60000
 
 #
+#    FarTeleportTimeout
+#        Description: Time (in seconds) a client has to finish loading the new map after a teleport
+#                     to another map (MSG_MOVE_WORLDPORT_ACK). For a connected client that has not done
+#                     so by then, the server finishes the teleport as if the client had answered.
+#                     Until then the character stays linked to the map it left, so that instance
+#                     cannot unload or be reset.
+#        Range:       0 or 30-4294967295. Values from 1 to 29 are rejected and the default is used.
+#        Default:     60 - (1 minute)
+#                     0  - (Disabled, wait for the client indefinitely)
+
+FarTeleportTimeout = 60
+
+#
 #    MaxOverspeedPings
 #        Description: Maximum overspeed ping count before character is disconnected.
 #        Default:     2  - (Enabled, Minimum value)
