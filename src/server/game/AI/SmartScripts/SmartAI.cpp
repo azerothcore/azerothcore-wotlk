@@ -1325,7 +1325,8 @@ void SmartAI::MoveToFollowTarget(Unit* target)
     // A creature leader is followed like a formation leader: keep its pace and catch up when behind.
     // Formation distances don't count the follower's own size, so add it to keep the follow distance.
     if (target->IsCreature())
-        me->GetMotionMaster()->MoveFormation(target, mFollowDist + me->GetCombatReach(), mFollowAngle, 0, 0, MOTION_SLOT_ACTIVE);
+        me->GetMotionMaster()->MoveFormation(target, mFollowDist + me->GetCombatReach(), mFollowAngle, 0, 0,
+            MOTION_SLOT_ACTIVE);
     else
         me->GetMotionMaster()->MoveFollow(target, mFollowDist, mFollowAngle);
 }
