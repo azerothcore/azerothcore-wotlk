@@ -113,7 +113,9 @@ EXPECTED_WARNINGS = [
     "Multiple DELETE statements for table `smart_scripts`",
     "Multiple UPDATE statements for table `quest_template_addon` with the same SET clause can be consolidated "
     "using an IN clause, as long as",
-    "Absolute value assigned to mask column `SpellPhaseMask` of `spell_proc`",
+    "Absolute value 2 assigned to mask column `SpellPhaseMask` of `spell_proc`",
+    "Hex value written to `flags_extra` of `creature_template`. It is valid, but consider the decimal value, "
+    "which is how the column reads in the database: 0x2000 is 8192.",
     "`unit_flags` of `creature` overrides the template",
     "Character(s) ¦ may not show in every client language",
     "Column(s) unit_flags of `creature_template` are being changed, these values are sniffed",
@@ -489,6 +491,30 @@ class RegressionTest(unittest.TestCase):
         self.assertNotIn("at line 5", result.stdout)
         self.assertNotIn("Missing backticks", result.stdout)
 
+    def test_hex_value_is_valid_and_gets_the_decimal_one_suggested(self) -> None:
+        # 0x2000 and 8192 are the same value and both pass. Hex only gets a suggestion, with both forms.
+        result = self.check(
+            b"UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x2000 WHERE `entry` IN (33259, 34257);\n"
+            b"UPDATE `creature_template` SET `flags_extra` = `flags_extra` & ~0x80 WHERE `entry` = 1;\n"
+            b"UPDATE `creature_template` SET `unit_flags` = `unit_flags` | 8192 WHERE `entry` = 2;\n"
+            b"UPDATE `creature_template` SET `unit_flags2` = 0x0 WHERE `entry` = 3;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn("Hex value written to `flags_extra` of `creature_template`", result.stdout)
+        self.assertIn("0x2000 is 8192, 0x80 is 128.", result.stdout)
+        self.assertIn("at lines 1 and 2", result.stdout)
+        self.assertEqual(result.stdout.count("Hex value written"), 1, result.stdout)
+
+    def test_bitwise_findings_name_the_value(self) -> None:
+        result = self.check(
+            b"UPDATE `creature_template` SET `npcflag` = 0x80 WHERE `entry` = 1;\n"
+            b"UPDATE `creature` SET `phaseMask` = 6 WHERE `guid` = 1 AND `id` = 2;\n"
+            b"UPDATE `creature` SET `unit_flags` = 768 WHERE `guid` = 1 AND `id` = 2;\n")
+        self.assertIn("Absolute value 0x80 assigned to flag column `npcflag`", result.stdout)
+        self.assertIn("Hex value written to `npcflag` of `creature_template`", result.stdout)
+        self.assertIn("0x80 is 128.", result.stdout)
+        self.assertIn("Absolute value 6 assigned to mask column `phaseMask` of `creature`", result.stdout)
+        self.assertIn("keeps only N. Written: 768.", result.stdout)
+
     def test_zero_is_zero_in_hex_too(self) -> None:
         result = self.check(
             b"UPDATE `creature` SET `npcflag` = 0x0 WHERE `guid` = 1 AND `id` = 2;\n"
@@ -836,6 +862,18 @@ class RegressionTest(unittest.TestCase):
             b"UPDATE `game_graveyard` SET `Map` = `Map` + 1 WHERE `Map` = 2;\n")
         result = self.check(apart)
         self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("consolidated", result.stdout)
+        # In either order, a variable row merges with nothing
+        for rows in ((b"@A", b"5"), (b"5", b"@A"), (b"@A", b"@A")):
+            result = self.check(b"".join(
+                b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = " + row + b";\n" for row in rows))
+            self.assertEqual(result.returncode, 0, result.stdout)
+            self.assertNotIn("consolidated", result.stdout, rows)
+        # A row named again starts over: 1 | 1, 2 can merge its last two, 1, 2 | 1 its first two
+        result = self.check(b"".join(
+            b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = " + row + b";\n" for row in (b"1", b"1", b"2")))
+        self.assertIn("Found 2 statements in a row", result.stdout)
+        self.assertIn("at lines 2 and 3", result.stdout)
         result = self.check(
             b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 1;\n"
             b"UPDATE `game_tele` SET `map` = `map` + 1 WHERE `id` = 2;\n")
@@ -854,12 +892,39 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("USE statement found", result.stdout)
 
+    def test_use_is_found_after_a_statement_without_semicolon(self) -> None:
+        result = self.check(b"SELECT 1\nUSE `world`;\n")
+        self.assertIn("USE statement found", result.stdout)
+        self.assertIn("at line 2", result.stdout)
+        # Once, also when it is both the start of a statement and of a line
+        result = self.check(b"USE `world`;\n")
+        self.assertEqual(result.stdout.count("USE statement found"), 1, result.stdout)
+
+    def test_template_delete_through_a_join_in_parentheses(self) -> None:
+        result = self.check(
+            b"DELETE `ct` FROM (`creature_template` `ct` JOIN `npc_vendor` `v` ON `v`.`entry` = `ct`.`entry`) "
+            b"WHERE `v`.`item` = 1;\n")
+        self.assertIn("Entries from creature_template should not be deleted", result.stdout)
+
+    def test_long_value_is_cut_in_the_bitwise_message(self) -> None:
+        result = self.check(b"UPDATE `creature_template` SET `npcflag` = " + b"7" * 5000 + b" WHERE `entry` = 1;\n")
+        self.assertIn("Absolute value 77777777777777777777... (5000 characters) assigned to flag column", result.stdout)
+
     def test_verified_build_zero_has_to_hold_for_every_row(self) -> None:
-        for where in (b"`VerifiedBuild` = 0 OR `ID` = 1", b"NOT `VerifiedBuild` = 0", b"`VerifiedBuild` != 0"):
+        for where in (b"`VerifiedBuild` = 0 OR `ID` = 1", b"NOT `VerifiedBuild` = 0", b"`VerifiedBuild` != 0",
+                      b"`VerifiedBuild` = 0 || `ID` = 1", b"`VerifiedBuild` = 0 XOR `ID` = 1",
+                      b"!(`VerifiedBuild` = 0)", b"NOT (`ID` = 1 AND `VerifiedBuild` = 0)",
+                      b"`ID` IN (SELECT `ID` FROM `page_text` WHERE `VerifiedBuild` = 0)",
+                      b"`ID` = 1 AND (`VerifiedBuild` = 0 OR `ID` = 2)",
+                      # AND binds first: these read (`VerifiedBuild` = 0 AND `ID` = 1) OR `ID` = 2
+                      b"`VerifiedBuild` = 0 AND `ID` = 1 OR `ID` = 2",
+                      b"`VerifiedBuild` = 0 AND `ID` = 1 || `ID` = 2",
+                      b"`VerifiedBuild` = 0 AND `ID` = 1 XOR `ID` = 2"):
             result = self.check(b"UPDATE `page_text` SET `Text` = 'changed' WHERE " + where + b";\n")
             self.assertIn("Column(s) Text of `page_text` are being changed", result.stdout, where)
-        for where in (b"`ID` = 1 AND `VerifiedBuild` = 0",
-                      b"`ID` = 1 AND (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0)"):
+        for where in (b"`ID` = 1 AND `VerifiedBuild` = 0", b"(`VerifiedBuild` = 0) AND `ID` BETWEEN 1 AND 5",
+                      b"`ID` = 1 AND (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0)",
+                      b"`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0"):
             result = self.check(b"UPDATE `page_text` SET `Text` = 'changed' WHERE " + where + b";\n")
             self.assertNotIn("are being changed", result.stdout, where)
 
@@ -872,6 +937,15 @@ class RegressionTest(unittest.TestCase):
         result = self.check(shown.encode("utf-8"))
         self.assertIn("Character(s) \u2502 \u2500 \u2588 may not show in every client language", result.stdout)
         self.assertIn("at lines 1, 2 and 5", result.stdout)
+        # A list of such locales limits the UPDATE to their rows too, a list with another one does not
+        result = self.check(
+            "UPDATE `page_text_locale` SET `Text` = '\u2500' WHERE `ID` = 1 AND `locale` IN ('zhCN', 'zhTW');\n"
+            .encode("utf-8"))
+        self.assertNotIn("may not show in every client language", result.stdout)
+        result = self.check(
+            "UPDATE `page_text_locale` SET `Text` = '\u2500' WHERE `ID` = 1 AND `locale` IN ('zhCN', 'deDE');\n"
+            .encode("utf-8"))
+        self.assertIn("may not show in every client language", result.stdout)
 
     def test_value_has_to_fit_the_column_type(self) -> None:
         result = self.check(

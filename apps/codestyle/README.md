@@ -92,7 +92,9 @@ What each check fails on:
   list is `MARIADB_ONLY_SYNTAX`, it is not complete.
 - **Bitwise mask**: an `UPDATE` assigning a number other than 0 to a flag column (`BITWISE_COLUMNS`: `unit_flags`,
   `npcflag`, `flags_extra`, ... of the template tables) instead of `` `x` = `x` | N `` or `` `x` = `x` & ~N ``. Numbers
-  can be decimal or hex: `0x80` is read like `128`, `0x00` like `0`. Only warns for masks usually written whole
+  can be decimal or hex: `0x80` is read like `128`, `0x00` like `0`. A hex value is valid but gets a warning that
+  suggests the decimal one, with both shown (`0x2000 is 8192`), since decimal is how the column reads in the database.
+  Every finding of this check names the value written. Only warns for masks usually written whole
   (`BITWISE_WARNING_COLUMNS`: `spell_proc`, `phaseMask`, `spawnMask`, ...). Any write other than 0 to a flag of a
   `creature` spawn (`SPAWN_FLAG_COLUMNS`) only warns too: at 0 the spawn uses the template's value, so the full value is
   the correct way to write one and `| N` would lose the template's bits.
@@ -100,9 +102,9 @@ What each check fails on:
   single-row `INSERT`s with the same columns, `UPDATE`s with the same `SET`, texts included (`'uno'` and `'dos'` are not
   the same; an `UPDATE` with a text that runs over several lines is not compared). `INSERT` and `INSERT IGNORE` are not
   merged with each other. An `UPDATE` that computes from the row (`` `x` = `x` + 1 ``) only counts over different rows
-  named by a number, and never when it changes the column it filters on: merged, it would run once where it ran twice.
-  Only warns when a comment, a blank line or another statement keeps them apart, and always only warns for
-  `smart_scripts` and `conditions`.
+  named by a number (a row named by a variable merges with nothing, a row named again starts over), and never when it
+  changes the column it filters on: merged, it would run once where it ran twice. Only warns when a comment, a blank
+  line or another statement keeps them apart, and always only warns for `smart_scripts` and `conditions`.
 - **Value range**: a whole number written into an integer column by an `UPDATE` or an `INSERT` with a column list that
   does not fit the type of the column, for example 4294967296 in `creature.phaseMask` (`INT UNSIGNED`) or -1 in an
   unsigned column, or a number that breaks a `CHECK` constraint of the table, for example 5 in
@@ -115,14 +117,14 @@ What each check fails on:
   single columns. A finding in a multi-row `INSERT` names the line the statement starts on.
 - **Sniffed data**: never fails. Warns when an `UPDATE` or `INSERT` writes a sniffed column (`SNIFFED_COLUMNS`), and
   when an `UPDATE` changes `AIName` or `ScriptName`. No warning for the `*_locale` tables, nor for an `UPDATE` limited
-  to rows that are not sniff-backed (`` `VerifiedBuild` = 0 `` in its `WHERE`, not negated and without an `OR` that lets
-  other rows in).
+  to rows that are not sniff-backed (`` `VerifiedBuild` = 0 ``, alone or with `IS NULL`, as one of the conditions its
+  `WHERE` joins with `AND`: not negated, not inside a subquery, and without an `OR` that lets other rows in).
 - **Client text**: never fails. Warns about the broken bar `¦` and box-drawing or block characters (`│`, `├`, `─`, ...)
   in a string. They are not in the font of every client language, which is why #25917 replaced them with ASCII in the
   `.pinfo` output. Comments are not looked at. Neither is a string only a Korean or Chinese client shows, whose own
   texts use these characters: one written to a column of that language (`locale_koKR`, `locale_zhCN`, `locale_zhTW`), or
-  in a row or an `UPDATE` whose `locale` column names such a locale (`` `locale` = 'koKR' ``). The same text in
-  `content_default` is shown by every client and warns.
+  in a row or an `UPDATE` whose `locale` column names such a locale (`` `locale` = 'koKR' `` or an `IN` list of such
+  locales). The same text in `content_default` is shown by every client and warns.
 
 The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `SPAWN_FLAG_COLUMNS`,
 `BITWISE_WARNING_COLUMNS`, `SNIFFED_COLUMNS`, `SCRIPT_COLUMNS`, `MARIADB_ONLY_SYNTAX`) are at the top of the script or

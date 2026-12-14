@@ -438,9 +438,9 @@ def delete_targets(statement: str, tables: list) -> list:
     using = re.match(r"([\s`\w.,*]+?)\bUSING\b(.*)", after, re.IGNORECASE | re.DOTALL)
     if using and not before.strip():
         before, after = using.group(1), using.group(2)
-    # The tables the DELETE itself names: nothing in parentheses (a subquery has names and
-    # aliases of its own) and nothing from WHERE on
-    after = re.split(r"\bWHERE\b", outside_parentheses(after), maxsplit = 1, flags = re.IGNORECASE)[0]
+    # The tables the DELETE itself names: no subquery, which has names and aliases of its own,
+    # and nothing from WHERE on. A join written in parentheses still counts.
+    after = re.split(r"\bWHERE\b", without_subqueries(after), maxsplit = 1, flags = re.IGNORECASE)[0]
     if not before.strip():
         named = re.match(r"\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", after)
         return [named.group(1)] if named and named.group(1) in tables else []
@@ -1293,7 +1293,6 @@ def table_definition_lines(sql_lines: list) -> list:
                 definition_lines.append((line_number, sql_lines[line_number - 1], match.group(1).lower()))
     return definition_lines
 
-# Engine, row format, charset and collation of a table definition
 # The pieces of a line of a table definition, each with the column it defines or None: one
 # piece for a line of its own, several when a whole CREATE or ALTER TABLE stands on one line.
 #   CREATE TABLE `t` (`name` varchar(12) COLLATE utf8mb4_bin) ENGINE=InnoDB COLLATE=utf8mb4_unicode_ci
@@ -1321,6 +1320,7 @@ def definition_clauses(text: str) -> list:
         clauses.append((column.group(1).lower() if column else None, piece))
     return clauses
 
+# Engine, row format, charset and collation of a table definition
 def non_innodb_engine_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
@@ -1428,13 +1428,18 @@ def use_statement_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
 
-    for line_number, last_line, head, statement in split_statements(sql_lines):
-        if re.match(r'USE\s+\S', statement, re.IGNORECASE):
-            mark_applicable("USE statement check")
-            print_error_with_spacing(
-                f"USE statement found in {file_path} at line {line_number}\nDatabase names should "
-                f"not be specified in SQL queries.", "use_statement")
-            check_failed = True
+    # At the start of a statement, and at the start of a line: a statement left without its
+    # ";" would otherwise hide the USE that follows it
+    found = [line_number for line_number, last_line, head, statement in split_statements(sql_lines)
+             if re.match(r'USE\s+\S', statement, re.IGNORECASE)]
+    found += [line_number for line_number, text in enumerate(sql_lines, start = 1)
+              if re.match(r'USE\s+\S', text, re.IGNORECASE)]
+    for line_number in sorted(set(found)):
+        mark_applicable("USE statement check")
+        print_error_with_spacing(
+            f"USE statement found in {file_path} at line {line_number}\nDatabase names should "
+            f"not be specified in SQL queries.", "use_statement")
+        check_failed = True
 
     if check_failed:
         fail_check("USE statement check")
@@ -1453,6 +1458,17 @@ MARIADB_ONLY_SYNTAX = [
      "CREATE OR REPLACE TABLE / DATABASE"),
     (r"(?:DELETE|INSERT|REPLACE)\b", r"\bRETURNING\b", "RETURNING"),
 ]
+
+# The statement without its subqueries. Other parentheses are opened up: what they hold stays.
+def without_subqueries(text: str) -> str:
+    previous = None
+    while previous != text:
+        previous = text
+        text = re.sub(
+            r"\(([^()]*)\)",
+            lambda group: " " if re.match(r"\s*SELECT\b", group.group(1), re.IGNORECASE) else f" {group.group(1)} ",
+            text, count = 1)
+    return text
 
 # The statement without anything written in parentheses
 def outside_parentheses(text: str) -> str:
@@ -1530,8 +1546,16 @@ def listed_columns(table_columns: dict, table: str, columns: list) -> list:
 def bitwise_mask_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
-    whole_field_writes = {}  # (table, column) -> line numbers, for the columns that only warn
-    spawn_flag_writes = {}   # (table, column) -> line numbers
+    # (table, column) -> (values, line numbers)
+    whole_field_writes = {}  # for the columns that only warn
+    spawn_flag_writes = {}
+    hex_writes = {}
+
+    def remember(writes: dict, table: str, column: str, values: list, line_number: int) -> None:
+        seen, line_numbers = writes.setdefault((table, column), ([], []))
+        seen.extend(value for value in values if value not in seen)
+        if line_number not in line_numbers:
+            line_numbers.append(line_number)
 
     for first_line, last_line, head, statement in split_statements(sql_lines):
         match = UPDATE_STATEMENT.match(statement)
@@ -1545,10 +1569,14 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
             if not is_flag and not is_mask and not is_spawn_flag:
                 continue
             mark_applicable("Bitwise mask check")
+            # 0x2000 is valid and counts like 8192. The decimal form is the one to prefer.
+            hex_values = [number for number in re.findall(r"\b0x[0-9a-fA-F]+\b", value) if not is_zero(number)]
+            if hex_values:
+                remember(hex_writes, table, column, hex_values, first_line)
             if is_spawn_flag:
                 # 0 hands the field back to the template, everything else gets the reminder
                 if not is_zero(value):
-                    spawn_flag_writes.setdefault((table, column), []).append(first_line)
+                    remember(spawn_flag_writes, table, column, [shortened(value)], first_line)
                 continue
             # A plain number other than 0 replaces every bit of the field
             if not re.fullmatch(r"(?:\d+|0x[0-9a-fA-F]+)", value):
@@ -1557,25 +1585,32 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
                 continue
             if is_flag:
                 print_error_with_spacing(
-                    f"Absolute value {value} assigned to flag column `{column}` of `{table}`. Set bits "
+                    f"Absolute value {shortened(value)} assigned to flag column `{column}` of `{table}`. Set bits "
                     f"with `{column}` = `{column}` | N and clear them with `{column}` = `{column}` & ~N. "
                     f"{file_path} at line {first_line}{NOTIFY_MAINTAINER}", "bitwise")
                 check_failed = True
             else:
-                whole_field_writes.setdefault((table, column), []).append(first_line)
+                remember(whole_field_writes, table, column, [shortened(value)], first_line)
 
-    for (table, column), line_numbers in whole_field_writes.items():
+    for (table, column), (values, line_numbers) in whole_field_writes.items():
         warn_check(
             "Bitwise mask check",
-            f"Absolute value assigned to mask column `{column}` of `{table}`. Use | and & ~ when only some of its "
-            f"bits change. {file_path} at {format_lines(line_numbers)}")
+            f"Absolute value {', '.join(values)} assigned to mask column `{column}` of `{table}`. Use | and & ~ "
+            f"when only some of its bits change. {file_path} at {format_lines(line_numbers)}")
 
-    for (table, column), line_numbers in spawn_flag_writes.items():
+    for (table, column), (values, line_numbers) in spawn_flag_writes.items():
         warn_check(
             "Bitwise mask check",
             f"`{column}` of `{table}` overrides the template: at 0 the spawn uses the template's value. Assign the "
             f"full value, the template's bits plus your change. `{column}` | N on a spawn still at 0 keeps only N. "
-            f"{file_path} at {format_lines(line_numbers)}")
+            f"Written: {', '.join(values)}. {file_path} at {format_lines(line_numbers)}")
+
+    for (table, column), (values, line_numbers) in hex_writes.items():
+        decimal = ", ".join(f"{shortened(value)} is {shortened(str(whole_number(value)))}" for value in values)
+        warn_check(
+            "Bitwise mask check",
+            f"Hex value written to `{column}` of `{table}`. It is valid, but consider the decimal value, which is "
+            f"how the column reads in the database: {decimal}. {file_path} at {format_lines(line_numbers)}")
 
     if check_failed:
         fail_check("Bitwise mask check")
@@ -1584,6 +1619,10 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
 # told apart by hand and not by int(value, 0).
 def is_zero(value: str) -> bool:
     return re.fullmatch(r"(?:0+|0x0+)", value, re.IGNORECASE) is not None
+
+# A value as a message shows it: a very long one is cut, a finding must stay readable
+def shortened(value: str) -> str:
+    return value if len(value) <= 40 else f"{value[:20]}... ({len(value)} characters)"
 
 # The value of a whole number written in decimal or hex. A number with more digits than any
 # column can hold is not converted, Python refuses very long ones: it comes back as a value
@@ -1619,7 +1658,9 @@ def compact_queries_check(file: io, file_path: str) -> None:
     lines, sql_lines = read_sql_lines(file)
 
     patterns = {}  # pattern key -> list of runs, a run being the lines of back-to-back statements
-    run_rows = set()  # the rows named by the run in progress, see `row` below
+    run_rows = set()      # for UPDATEs that compute from the row: the rows of the stretch in progress,
+    previous_base = None  # the pattern of that stretch,
+    stretches = {}        # and how many stretches each pattern had so far
     previous_key = None
     previous_last_line = 0
 
@@ -1655,20 +1696,35 @@ def compact_queries_check(file: io, file_path: str) -> None:
                     if texts is not None and not (computed and changes_filter):
                         key = ("UPDATE", match.group(1), set_clause + " WHERE " + filter_match.group(1), texts)
                         if computed:
+                            # Only a stretch of such UPDATEs on different rows, each named by a number,
+                            # can merge. A variable may name any row, so it merges with nothing; a row
+                            # named again starts a new stretch.
                             row = filter_match.group(2)
+                            if row.startswith("@"):
+                                stretches[key] = stretches.get(key, 0) + 1
+                                key = None
+                                previous_base = None
+                            else:
+                                if key == previous_base and row in run_rows:
+                                    stretches[key] = stretches.get(key, 0) + 1
+                                    run_rows = set()
+                                if key != previous_base:
+                                    run_rows = set()
+                                previous_base = key
+                                run_rows.add(row)
+                                key = key + (stretches.get(key, 0),)
 
         if key:
             mark_applicable("Compact queries check")
             runs = patterns.setdefault(key, [])
             # Back to back means on the very next line. A comment or a blank line in between
             # keeps the two apart on purpose, one block per creature or quest with its own note.
-            same_row = row is not None and (row.startswith("@") or row in run_rows)
-            if key == previous_key and first_line <= previous_last_line + 1 and not same_row:
+            if key == previous_key and first_line <= previous_last_line + 1:
                 runs[-1].append(first_line)
             else:
                 runs.append([first_line])
-                run_rows = set()
-            run_rows.add(row)
+        if row is None:
+            previous_base = None  # any other statement ends the stretch
         previous_key = key
         previous_last_line = last_line
 
@@ -1940,7 +1996,7 @@ def value_range_check(file: io, file_path: str) -> None:
         column_type = load_schema().get(table.lower(), {}).get(column.lower())
         if not column_type:
             return False
-        shown_value = value if len(value) <= 40 else f"{value[:20]}... ({len(value)} characters)"
+        shown_value = shortened(value)
 
         if len(column_type) == 4:
             mark_applicable("Value range check")
@@ -2001,15 +2057,40 @@ UNVERIFIED_OR_NULL = re.compile(
     r"\(\s*`?VerifiedBuild`?\s+IS\s+NULL\s+OR\s+`?VerifiedBuild`?\s*=\s*0\s*\)"
     r"|\(\s*`?VerifiedBuild`?\s*=\s*0\s+OR\s+`?VerifiedBuild`?\s+IS\s+NULL\s*\)", re.IGNORECASE)
 
-# True when the WHERE clause limits every row it selects by the condition: the condition is
-# there, not negated, and no OR offers another way in
+# The conditions every selected row has to meet: the parts of a WHERE clause joined by AND at
+# its top level, each with the position it starts at and without parentheses around it. None
+# when an OR or XOR at the top level offers another way in. What a part says inside (a NOT,
+# a subquery, an OR in parentheses) is left to whoever reads the part.
+def required_conditions(where: str, offset: int = 0) -> list:
+    if re.search(r"\bX?OR\b|\|\|", outside_parentheses(where), re.IGNORECASE):
+        return []
+    parts = []
+    depth = 0
+    start = 0
+    for token in re.finditer(r"\(|\)|\bAND\b", where, re.IGNORECASE):
+        if token.group() == "(":
+            depth += 1
+        elif token.group() == ")":
+            depth -= 1
+        elif depth == 0:
+            parts.append((start, where[start:token.start()]))
+            start = token.end()
+    parts.append((start, where[start:]))
+    conditions = []
+    for start, text in parts:
+        position = offset + start + len(text) - len(text.lstrip())
+        text = text.strip()
+        if text.startswith("(") and text.endswith(")") and not outside_parentheses(text).strip():
+            # (a AND b) holds for every row too: its parts count like the others
+            conditions += required_conditions(text[1:-1], position + 1)
+        else:
+            conditions.append((position, text))
+    return conditions
+
+# True when the WHERE clause limits every row it selects by the condition: it is one of the
+# conditions joined by AND, as it stands, not negated and not part of something larger
 def filters_on(where: str, condition: str) -> bool:
-    if re.search(r"\bOR\b|\|\|", where, re.IGNORECASE):
-        return False
-    match = re.search(condition, where, re.IGNORECASE)
-    if not match:
-        return False
-    return re.search(r"\bNOT\s*\(?\s*$", where[:match.start()], re.IGNORECASE) is None
+    return any(re.fullmatch(condition, text, re.IGNORECASE) for position, text in required_conditions(where))
 
 # Warn when a statement writes a column whose retail value comes from a sniff, or changes which
 # script drives an entry. Warnings never fail the run: a reviewer decides with the evidence.
@@ -2033,8 +2114,8 @@ def sniffable_data_check(file: io, file_path: str) -> None:
             sniffed = listed_columns(SNIFFED_COLUMNS, table, columns)
             # Rows stamped with VerifiedBuild 0 hold no sniffed data to protect
             # NULL is unverified too: (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0) is one condition
-            where = UNVERIFIED_OR_NULL.sub("`VerifiedBuild` = 0", match.group(3) or "")
-            only_unverified = filters_on(where, r"`?VerifiedBuild`?\s*=\s*0\b")
+            where = UNVERIFIED_OR_NULL.sub("`VerifiedBuild` = 0", "(" + (match.group(3) or "") + ")")
+            only_unverified = filters_on(where, r"`?VerifiedBuild`?\s*=\s*0")
             if sniffed and not only_unverified:
                 remember(sniffed_writes, (table, "changed"), sniffed, first_line)
             scripts = [column for column in columns if column.lower() in script_columns]
@@ -2075,7 +2156,8 @@ CJK_LOCALE_COLUMN = re.compile(r"\w*_(?:koKR|zhCN|zhTW)", re.IGNORECASE)
 
 # For each string of a statement, in order: True when only a Korean or Chinese client shows it.
 # That is a string written to a column of that language (acore_string.locale_koKR), or any
-# string of a row or an UPDATE that names such a locale ('koKR' in a *_locale table).
+# string of a row whose `locale` column names such a locale, or of an UPDATE whose WHERE limits
+# it to such rows (`locale` = 'koKR', `locale` IN ('zhCN', 'zhTW')).
 # When the strings can't be matched to their columns, none is exempt.
 def cjk_only_strings(statement: str, literals: list) -> list:
     exempt = [False] * len(literals)
@@ -2106,9 +2188,12 @@ def cjk_only_strings(statement: str, literals: list) -> list:
         # An UPDATE limited to the rows of such a client: `locale` = 'koKR' in its WHERE
         where = match.group(3) or ""
         strings_in_set = match.group(2).count("''")
-        for condition in re.finditer(r"`?locale`?\s*=\s*''", where, re.IGNORECASE):
-            position = strings_in_set + where[:condition.start()].count("''")
-            if literals[position] in CJK_LOCALES and filters_on(where, r"`?locale`?\s*=\s*''"):
+        for position, condition in required_conditions(where):
+            if not re.fullmatch(r"`?locale`?\s*(?:=\s*''|IN\s*\(\s*''(?:\s*,\s*'')*\s*\))", condition, re.IGNORECASE):
+                continue
+            first = strings_in_set + where[:position].count("''")
+            locales = literals[first:first + condition.count("''")]
+            if locales and all(locale in CJK_LOCALES for locale in locales):
                 exempt[:strings_in_set] = [True] * strings_in_set
         return exempt
 

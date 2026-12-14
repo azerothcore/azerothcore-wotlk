@@ -146,6 +146,9 @@ UPDATE `creature` SET `phaseMask` = 4294967296 WHERE `guid` = 9003 AND `id` = 90
 -- [Value range check] a number that breaks a CHECK constraint of the table (`Idx` <= 3 here)
 UPDATE `creature_template_model` SET `Idx` = 5 WHERE `CreatureID` = 9003;
 
+-- [Bitwise mask check] warning: a hex value is valid, the decimal one is easier to compare with the database
+UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x2000 WHERE `entry` = 9010;
+
 -- [Client text check] warning: a symbol that is not in the font of every client language
 UPDATE `acore_string` SET `content_default` = '¦ Fixture: {}' WHERE `entry` = 9001;
 
