@@ -75,7 +75,7 @@ KillRewarder::KillRewarder(Player* killer, Unit* victim, bool isBattleGround) :
     if (victim->IsPlayer())
         _isPvP = true;
         // or if its owned by player and its not a vehicle
-    else if (victim->GetCharmerOrOwnerGUID().IsPlayer())
+    else if (victim->IsCharmedOwnedByPlayerOrPlayer())
         _isPvP = !victim->IsVehicle();
 
     _InitGroupData();
