@@ -55,8 +55,8 @@ public:
     void DoFinalize(T*);
     void DoReset(T*);
     bool DoUpdate(T*, const uint32);
-    bool GetResetPosition(float& x, float& y, float& z);
-    MovementGeneratorType GetMovementGeneratorType() { return RANDOM_MOTION_TYPE; }
+    bool GetResetPosition(float& x, float& y, float& z) override;
+    MovementGeneratorType GetMovementGeneratorType() override { return RANDOM_MOTION_TYPE; }
 
     void Pause(uint32 timer = 0) override;
     void Resume(uint32 overrideTimer = 0) override;
