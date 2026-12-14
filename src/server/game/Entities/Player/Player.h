@@ -1630,6 +1630,7 @@ public:
     void Regenerate(Powers power);
     void RegenerateHealth();
     void setRegenTimerCount(uint32 time) {m_regenTimerCount = time;}
+    [[nodiscard]] uint32 GetRegenTimerCount() const { return m_regenTimerCount; }
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
 
     [[nodiscard]] uint32 GetMoney() const { return GetUInt32Value(PLAYER_FIELD_COINAGE); }

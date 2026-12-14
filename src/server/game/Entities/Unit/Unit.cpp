@@ -63,6 +63,7 @@
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -2078,7 +2079,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
 
 }
 
-void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
+void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss, bool itemCombatSpells /*= true*/)
 {
     Unit* victim = damageInfo->target;
 
@@ -2191,7 +2192,7 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
                 CastSpell(victim, 1604, true);
     }
 
-    if (IsPlayer())
+    if (IsPlayer() && itemCombatSpells)
     {
         DamageInfo dmgInfo(*damageInfo);
         ToPlayer()->CastItemCombatSpell(victim, damageInfo->attackType, damageInfo->procVictim, dmgInfo.GetHitMask());
@@ -2810,6 +2811,25 @@ void Unit::CalcHealAbsorb(HealInfo& healInfo)
         healInfo.AbsorbHeal(absorbAmount);
 }
 
+class BatchedMeleeHitEvent : public BasicEvent
+{
+public:
+    BatchedMeleeHitEvent(Unit& owner, ObjectGuid victimGuid, CalcDamageInfo const& damageInfo, uint32 swingTime)
+        : _owner(owner), _victimGuid(victimGuid), _damageInfo(damageInfo), _swingTime(swingTime) { }
+
+    bool Execute(uint64 /*e_time*/, uint32 /*p_time*/) override
+    {
+        _owner.ResolveBatchedMeleeHit(_victimGuid, _damageInfo, _swingTime);
+        return true;
+    }
+
+private:
+    Unit& _owner;
+    ObjectGuid _victimGuid;
+    CalcDamageInfo _damageInfo;
+    uint32 _swingTime;
+};
+
 void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_ATTACK*/, bool extra /*= false*/, bool ignoreCasting /*= false*/)
 {
     if (HasUnitFlag(UNIT_FLAG_PACIFIED))
@@ -2906,24 +2926,65 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         if (victim->CanSparringWith(damageInfo.attacker))
             damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
 
+        // a player's swing is shown and procs weapon enchants now; its damage and other procs wait for the batch
+        if (IsPlayer() && SpellBatching::IsEnabled())
+        {
+            SendAttackStateUpdate(&damageInfo);
+
+            DamageInfo dmgInfo(damageInfo);
+            ToPlayer()->CastItemCombatSpell(victim, damageInfo.attackType, damageInfo.procVictim, dmgInfo.GetHitMask());
+
+            m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victim->GetGUID(), damageInfo,
+                GameTime::GetGameTimeMS().count()), m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
+            return;
+        }
+
+        ResolveMeleeHit(damageInfo);
+    }
+}
+
+void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, CalcDamageInfo damageInfo, uint32 swingTime)
+{
+    Unit* victim = ObjectAccessor::GetUnit(*this, victimGuid);
+    if (!victim || !IsAlive())
+        return;
+
+    // the victim's state can change between the swing and the boundary (death, immunity, duel end, evade)
+    if (!IsValidAttackTarget(victim) ||
+        victim->IsImmunedToDamage(SpellSchoolMask(damageInfo.damages[0].damageSchoolMask)))
+        return;
+
+    // Sanctuary (Vanish) in the swing's batch or after it absorbs the swing, as it does a spell
+    if (SpellBatching::IsAbsorbedBySanctuary(swingTime, victim->m_lastSanctuaryTime))
+        return;
+
+    damageInfo.attacker = this;
+    damageInfo.target = victim;
+    ResolveMeleeHit(damageInfo, true);
+}
+
+void Unit::ResolveMeleeHit(CalcDamageInfo& damageInfo, bool batched /*= false*/)
+{
+    Unit* victim = damageInfo.target;
+
+    // a batched swing was shown and procced weapon enchants at the swing already
+    if (!batched)
         SendAttackStateUpdate(&damageInfo);
 
-        _lastDamagedTargetGuid = victim->GetGUID();
+    _lastDamagedTargetGuid = victim->GetGUID();
 
-        DealMeleeDamage(&damageInfo, true);
+    DealMeleeDamage(&damageInfo, true, !batched);
 
-        DamageInfo dmgInfo(damageInfo);
-        Unit::ProcSkillsAndAuras(damageInfo.attacker, damageInfo.target, damageInfo.procAttacker, damageInfo.procVictim, dmgInfo.GetHitMask(), dmgInfo.GetDamage(),
-            damageInfo.attackType, nullptr, nullptr, -1, nullptr, &dmgInfo);
+    DamageInfo dmgInfo(damageInfo);
+    Unit::ProcSkillsAndAuras(damageInfo.attacker, damageInfo.target, damageInfo.procAttacker, damageInfo.procVictim, dmgInfo.GetHitMask(), dmgInfo.GetDamage(),
+        damageInfo.attackType, nullptr, nullptr, -1, nullptr, &dmgInfo);
 
-        if (IsPlayer())
-            LOG_DEBUG("entities.unit", "AttackerStateUpdate: (Player) {} attacked {} for {} dmg, absorbed {}, blocked {}, resisted {}.",
-                                 GetGUID().ToString(), victim->GetGUID().ToString(), dmgInfo.GetDamage(), dmgInfo.GetAbsorb(), dmgInfo.GetBlock(), dmgInfo.GetResist());
-        else
-            LOG_DEBUG("entities.unit", "AttackerStateUpdate: (NPC) {} attacked {} for {} dmg, absorbed {}, blocked {}, resisted {}.",
-                                 GetGUID().ToString(), victim->GetGUID().ToString(), dmgInfo.GetDamage(), dmgInfo.GetAbsorb(), dmgInfo.GetBlock(), dmgInfo.GetResist());
-
-    }
+    if (IsPlayer())
+        LOG_DEBUG("entities.unit", "AttackerStateUpdate: (Player) {} attacked {} for {} dmg, absorbed {}, blocked {}, resisted {}.",
+                             GetGUID().ToString(), victim->GetGUID().ToString(), dmgInfo.GetDamage(), dmgInfo.GetAbsorb(), dmgInfo.GetBlock(), dmgInfo.GetResist());
+    else
+        LOG_DEBUG("entities.unit", "AttackerStateUpdate: (NPC) {} attacked {} for {} dmg, absorbed {}, blocked {}, resisted {}.",
+                             GetGUID().ToString(), victim->GetGUID().ToString(), dmgInfo.GetDamage(), dmgInfo.GetAbsorb(), dmgInfo.GetBlock(), dmgInfo.GetResist());
 }
 
 bool Unit::GetMeleeAttackPoint(Unit* attacker, Position& pos)
@@ -16165,13 +16226,13 @@ void Unit::CastDelayedSpellWithPeriodicAmount(Unit* caster, uint32 spellId, Aura
     TriggerCastFlags triggerFlags =
         TriggerCastFlags((TRIGGERED_FULL_MASK & ~TRIGGERED_NO_PERIODIC_RESET) | extraTriggerFlags);
 
-    // xinef: delay only for casting on different unit
-    if (this == caster || !sWorld->getBoolConfig(CONFIG_MUNCHING_BLIZZLIKE))
+    // munching: the DoT lands on the next batch, so procs of one batch overwrite each other; only on a different unit
+    if (this == caster || !SpellBatching::IsEnabled())
         caster->CastCustomSpell(spellId, SPELLVALUE_BASE_POINT0, addAmount, this, triggerFlags, nullptr, aurEff,
             caster->GetGUID());
     else
         caster->m_Events.AddEvent(new AuraMunchingQueue(*caster, GetGUID(), addAmount, spellId, aurEff, auraType,
-            triggerFlags), caster->m_Events.CalculateQueueTime(400));
+            triggerFlags), SpellBatching::CalculateBatchEventTime(caster->m_Events));
 }
 
 void Unit::SendClearTarget()

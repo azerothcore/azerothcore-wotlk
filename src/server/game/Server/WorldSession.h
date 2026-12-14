@@ -38,6 +38,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <deque>
 #include <map>
 #include <memory>
 #include <set>
@@ -1385,6 +1386,9 @@ private:
     uint32 recruiterId;
     bool isRecruiter;
     LockedQueue<WorldPacket*> _recvQueue;
+    // equipment changes held until their spell batch boundary (game time ms), see ProcessBatchedEquipmentChanges
+    std::deque<std::pair<uint64, WorldPacket>> _batchedEquipmentChanges;
+    void ProcessBatchedEquipmentChanges();
     std::atomic<std::size_t> _recvQueueCount{0};
     std::atomic<std::size_t> _recvQueueBytes{0};
     std::vector<WorldPacket*> _farTeleportDeferredPackets;

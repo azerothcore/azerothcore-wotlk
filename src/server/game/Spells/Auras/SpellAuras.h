@@ -22,6 +22,7 @@
 #include "Unit.h"
 
 class Unit;
+class Spell;
 class SpellInfo;
 struct SpellModifier;
 struct ProcTriggerSpell;
@@ -205,7 +206,7 @@ public:
     uint8 GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const;
     float CalcProcChance(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
     void TriggerProcOnEvent(uint8 procEffectMask, AuraApplication* aurApp, ProcEventInfo& eventInfo);
-    void ConsumeProcCharges(SpellProcEntry const* procEntry);
+    void ConsumeProcCharges(SpellProcEntry const* procEntry, Spell const* procSpell = nullptr);
 
     // AuraScript
     void LoadScripts();
@@ -253,6 +254,9 @@ public:
 
 private:
     void _DeleteRemovedApplications();
+    bool DelaysChargeDrop(SpellProcEntry const* procEntry) const;
+    void SetPendingDropTime(Spell const* consumingSpell);
+    void DropPendingCharges();
 
 protected:
     SpellInfo const* const m_spellInfo;
@@ -283,6 +287,11 @@ protected:
 
 private:
     Unit::AuraApplicationList m_removedApplications;
+
+    // charges and stacks used in the current batch, dropped on its boundary (PROC_ATTR_DELAYED_CHARGE_DROP)
+    uint8 _pendingChargeDrops{0};
+    uint8 _pendingStackDrops{0};
+    uint64 _pendingDropTime{0};
 
     SpellInfo const* m_triggeredByAuraSpellInfo;
 };

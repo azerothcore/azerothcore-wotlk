@@ -51,6 +51,7 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
@@ -3920,7 +3921,8 @@ void Spell::EffectHealMaxHealth(SpellEffIndex /*effIndex*/)
 
 void Spell::EffectInterruptCast(SpellEffIndex effIndex)
 {
-    if (effectHandleMode != SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
+    // a batched interrupt lands with the rest of its batch, not at the cast
+    if (effectHandleMode != (_batched ? SPELL_EFFECT_HANDLE_HIT_TARGET : SPELL_EFFECT_HANDLE_LAUNCH_TARGET))
         return;
 
     if (!unitTarget || !unitTarget->IsAlive())
@@ -5245,8 +5247,9 @@ void Spell::EffectKnockBack(SpellEffIndex effIndex)
         return;
 
     // Instantly interrupt non melee spells being casted
+    // with batching, spells already cast (batched or in flight) are not taken back
     if (unitTarget->IsNonMeleeSpellCast(true))
-        unitTarget->InterruptNonMeleeSpells(true);
+        unitTarget->InterruptNonMeleeSpells(!SpellBatching::IsEnabled());
 
     float ratio = 0.1f;
     float speedxy = float(m_spellInfo->Effects[effIndex].MiscValue) * ratio;

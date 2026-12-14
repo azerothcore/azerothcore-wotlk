@@ -41,6 +41,7 @@
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -992,6 +993,73 @@ void Spell::RecalculateDelayMomentForDst()
 {
     m_delayMoment = CalculateDelayMomentForDst();
     m_caster->m_Events.ModifyEventTime(_spellEvent, Milliseconds(GetDelayStart() + m_delayMoment));
+}
+
+void Spell::PrepareBatchDelay()
+{
+    if (!SpellBatching::IsEnabled() || m_spellInfo->Speed > 0.0f)
+        return;
+
+    Unit const* unitCaster = m_caster->ToUnit();
+
+    SpellBatchContext context;
+    context.CasterIsPlayerControlled = unitCaster && unitCaster->IsCharmedOwnedByPlayerOrPlayer();
+    context.CasterIsTotem = unitCaster && unitCaster->IsTotem();
+    context.Triggered = IsTriggered() || m_triggeredByAuraSpell.spellInfo;
+    context.TriggeredByAura = m_triggeredByAuraSpell.spellInfo != nullptr;
+    context.TriggeredByInstantProcAura = context.TriggeredByAura &&
+        m_triggeredByAuraSpell.spellInfo->HasAttribute(SPELL_ATTR3_INSTANT_TARGET_PROCS);
+    context.HasDestination = m_targets.HasDst();
+    context.AutoRepeat = IsAutoRepeat();
+    context.Flags = sSpellMgr->GetSpellBatchingFlags(m_spellInfo->Id);
+    context.Parent = sSpellMgr->GetSpellBatchingParent(m_spellInfo->Id);
+    if (context.Parent)
+        context.ParentFlags = sSpellMgr->GetSpellBatchingFlags(context.Parent->Id);
+
+    uint32 delay = 0;
+    for (TargetInfo& targetInfo : m_UniqueTargetInfo)
+    {
+        // the reflect is already scheduled for now; a late hit would come after its own reflection
+        if (targetInfo.missCondition == SPELL_MISS_REFLECT)
+            continue;
+
+        Unit const* target = ObjectAccessor::GetUnit(*m_caster, targetInfo.targetGUID);
+        if (!target)
+            continue;
+
+        context.TargetIsCaster = target == m_caster;
+        context.TargetIsPlayerControlled = target->IsCharmedOwnedByPlayerOrPlayer();
+        if (!SpellBatching::IsBatchedHit(m_spellInfo, context))
+            continue;
+
+        if (!delay)
+            delay = SpellBatching::GetDelayToNextBatch();
+
+        targetInfo.timeDelay = delay;
+    }
+
+    if (!delay)
+        return;
+
+    // targets left at 0 (the caster, a reflect) resolve together with the batched ones, as with projectiles
+    m_delayMoment = delay;
+    _batched = true;
+    _batchCastTime = uint64(GameTime::GetGameTimeMS().count());
+    _batchResolveTime = _batchCastTime + delay;
+}
+
+void Spell::AlignBatchDelay()
+{
+    // the delay starts on the spell event's next run, which can be a tick after the cast:
+    // count from now so the hits still land on the boundary picked at cast time
+    uint64 const now = uint64(GameTime::GetGameTimeMS().count());
+    uint64 const delay = _batchResolveTime > now ? _batchResolveTime - now : 1;
+
+    for (TargetInfo& targetInfo : m_UniqueTargetInfo)
+        if (targetInfo.timeDelay)
+            targetInfo.timeDelay = delay;
+
+    m_delayMoment = delay;
 }
 
 void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32& processedEffectMask)
@@ -2719,16 +2787,25 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
     if (effectUnit->IsAlive() != target->alive)
         return;
 
-    // Absorb delayed projectiles launched before Sanctuary (e.g. Vanish dodging a Frostbolt in flight)
-    if (getState() == SPELL_STATE_DELAYED && !m_spellInfo->IsPositive() &&
-            (GameTime::GetGameTimeMS().count() - target->timeDelay) <= effectUnit->m_lastSanctuaryTime)
-        return;                                             // No missinfo in that case
+    // Sanctuary (Vanish) absorbs hostile hits launched in its batch or before it (e.g. a Frostbolt in flight)
+    if (!m_spellInfo->IsPositive())
+    {
+        uint64 const now = GameTime::GetGameTimeMS().count();
+        // a batched spell counts from its cast: its delay starts on the spell event's first run, up to a tick later
+        uint64 launchTime = getState() == SPELL_STATE_DELAYED ? now - target->timeDelay : now;
+        if (_batched)
+            launchTime = _batchCastTime;
 
-    // Absorb instant hostile spells on application within brief window after Sanctuary
-    if (getState() != SPELL_STATE_DELAYED && !m_spellInfo->IsPositive() &&
-            effectUnit->m_lastSanctuaryTime &&
-            GameTime::GetGameTimeMS().count() <= (effectUnit->m_lastSanctuaryTime + 400))
-        return;                                             // No missinfo in that case
+        if (SpellBatching::IsAbsorbedBySanctuary(launchTime, effectUnit->m_lastSanctuaryTime))
+        {
+            // a crowd control absorbed this way still breaks stealth (not Sap)
+            if (_batched && m_spellInfo->HasAttribute(SPELL_ATTR0_CU_AURA_CC) &&
+                m_spellInfo->Mechanic != MECHANIC_SAPPED)
+                effectUnit->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+
+            return;                                         // No missinfo in that case
+        }
+    }
 
     // Get original caster (if exist) and calculate damage/healing from him data
     // (can be nullptr for GameObject casts with no owner - unit-dependent handling is skipped then)
@@ -3155,7 +3232,8 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
         return SPELL_MISS_EVADE;
 
     // For delayed spells immunity may be applied between missile launch and hit - check immunity for that case
-    if (m_spellInfo->Speed && ((m_damage > 0 && unit->IsImmunedToDamage(unitCaster, m_spellInfo)) || unit->IsImmunedToSpell(m_spellInfo, this)))
+    if (HasDelayedHit() && ((m_damage > 0 && unit->IsImmunedToDamage(unitCaster, m_spellInfo)) ||
+        unit->IsImmunedToSpell(m_spellInfo, this)))
     {
         return SPELL_MISS_IMMUNE;
     }
@@ -3205,7 +3283,7 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
     {
         // Recheck  UNIT_FLAG_NON_ATTACKABLE for delayed spells
         // Xinef: Also check evade state
-        if (m_spellInfo->Speed > 0.0f)
+        if (HasDelayedHit())
         {
             if (unit->IsCreature() && unit->ToCreature()->IsInEvadeMode())
                 return SPELL_MISS_EVADE;
@@ -3222,7 +3300,7 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
         {
             // for delayed spells ignore negative spells (after duel end) for friendly targets
             /// @todo: this cause soul transfer bugged
-            if (!IsTriggered() && m_spellInfo->Speed > 0.0f && unit->IsPlayer() && !m_spellInfo->IsPositive())
+            if (!IsTriggered() && HasDelayedHit() && unit->IsPlayer() && !m_spellInfo->IsPositive())
                 return SPELL_MISS_EVADE;
 
             // assisting case, healing and resurrection
@@ -4158,6 +4236,9 @@ void Spell::_cast(bool skipCheck)
 
     PrepareScriptHitHandlers();
 
+    // decided before the launch phase: a batched spell's launch-time effects (interrupts) wait for the hit
+    PrepareBatchDelay();
+
     HandleLaunchPhase();
 
     // we must send smsg_spell_go packet before m_castItem delete in TakeCastItem()...
@@ -4216,7 +4297,8 @@ void Spell::_cast(bool skipCheck)
     }
 
     // Okay, everything is prepared. Now we need to distinguish between immediate and evented delayed spells
-    if ((m_spellInfo->Speed > 0.0f && !m_spellInfo->IsChanneled())/* xinef: we dont need this || m_spellInfo->Id == 14157*/)
+    if ((m_spellInfo->Speed > 0.0f && !m_spellInfo->IsChanneled()) ||
+        _batched/* xinef: we dont need this || m_spellInfo->Id == 14157*/)
     {
         // Remove used for cast item if need (it can be already nullptr after TakeReagents call
         // in case delayed spell remove item at cast delay start
@@ -8710,6 +8792,9 @@ bool SpellEvent::Execute(uint64 e_time, uint32 p_time)
                 {
                     // delaying had just started, record the moment
                     m_Spell->SetDelayStart(e_time);
+                    if (m_Spell->IsBatched())
+                        m_Spell->AlignBatchDelay();
+
                     // re-plan the event for the delay moment
                     m_Spell->GetCaster()->m_Events.AddEvent(this, e_time + m_Spell->GetDelayMoment(), false);
                     return false;                               // event not complete

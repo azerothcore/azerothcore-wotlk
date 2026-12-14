@@ -47,6 +47,7 @@
 #include "Realm.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
+#include "SpellBatching.h"
 #include "TC9Sidecar.h"
 #include "Tokenize.h"
 #include "Transport.h"
@@ -551,6 +552,43 @@ void WorldSession::LogUnprocessedTail(WorldPacket* packet)
     packet->print_storage();
 }
 
+// equipment changes held by WorldSession::Update, handled on their batch boundary
+void WorldSession::ProcessBatchedEquipmentChanges()
+{
+    if (_batchedEquipmentChanges.empty())
+        return;
+
+    // logged out: nothing left to equip
+    if (!_player)
+    {
+        _batchedEquipmentChanges.clear();
+        return;
+    }
+
+    // a map change: they apply once the player is back in the world
+    if (!_player->IsInWorld())
+        return;
+
+    uint64 const now = GameTime::GetGameTimeMS().count();
+    while (!_batchedEquipmentChanges.empty() && _batchedEquipmentChanges.front().first <= now)
+    {
+        WorldPacket& packet = _batchedEquipmentChanges.front().second;
+        try
+        {
+            opcodeTable[static_cast<OpcodeClient>(packet.GetOpcode())]->Call(this, packet);
+            LogUnprocessedTail(&packet);
+        }
+        catch (ByteBufferException const&)
+        {
+            if (ShouldLogRejectedPacket())
+                LOG_ERROR("network", "ByteBufferException in held equipment packet (opcode {}) from {}, skipped.",
+                    packet.GetOpcode(), GetPlayerInfo());
+        }
+
+        _batchedEquipmentChanges.pop_front();
+    }
+}
+
 /// Update the WorldSession (triggered by World update)
 bool WorldSession::Update(uint32 diff, PacketFilter& updater)
 {
@@ -561,7 +599,10 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
         m_Socket->CloseSocket();
 
     if (updater.ProcessUnsafe())
+    {
         UpdateTimeOutTime(diff);
+        ProcessBatchedEquipmentChanges();
+    }
 
     ///- Retrieve packets from the receive queue and call the appropriate handlers
     /// not process packets if socket already closed
@@ -653,8 +694,17 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                         if (!sScriptMgr->CanPacketReceive(this, *packet))
                             break;
 
-                        opHandle->Call(this, *packet);
-                        LogUnprocessedTail(packet);
+                        // with spell batching, weapon swaps and other equipment changes apply on the batch boundary
+                        uint32 const delay = SpellBatching::GetDelayToNextBatch();
+                        if (delay && (opcode == CMSG_SWAP_INV_ITEM || opcode == CMSG_AUTOEQUIP_ITEM ||
+                                      opcode == CMSG_AUTOEQUIP_ITEM_SLOT || opcode == CMSG_EQUIPMENT_SET_USE))
+                            _batchedEquipmentChanges.emplace_back(uint64(GameTime::GetGameTimeMS().count()) + delay,
+                                *packet);
+                        else
+                        {
+                            opHandle->Call(this, *packet);
+                            LogUnprocessedTail(packet);
+                        }
                     }
 
                     // lag can cause STATUS_LOGGEDIN opcodes to arrive after the player started a transfer

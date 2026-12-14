@@ -562,8 +562,6 @@ void WorldConfig::BuildConfigCache()
 
     SetConfigValue<bool>(CONFIG_ALLOWS_RANK_MOD_FOR_PET_HEALTH, "Pet.RankMod.Health", true);
 
-    SetConfigValue<bool>(CONFIG_MUNCHING_BLIZZLIKE, "MunchingBlizzlike.Enabled", true);
-
     SetConfigValue<bool>(CONFIG_ENABLE_DAZE, "Daze.Enabled", true);
 
     SetConfigValue<bool>(CONFIG_ENABLE_INFINITEAMMO, "InfiniteAmmo.Enabled", false);
@@ -731,6 +729,11 @@ void WorldConfig::BuildConfigCache()
     // SpellQueue
     SetConfigValue<bool>(CONFIG_SPELL_QUEUE_ENABLED, "SpellQueue.Enabled", true);
     SetConfigValue<uint32>(CONFIG_SPELL_QUEUE_WINDOW, "SpellQueue.Window", 400);
+
+    // SpellBatching
+    SetConfigValue<bool>(CONFIG_SPELL_BATCHING_ENABLED, "SpellBatching.Enabled", true);
+    SetConfigValue<uint32>(CONFIG_SPELL_BATCHING_WINDOW, "SpellBatching.Window", 400, ConfigValueCache::Reloadable::Yes,
+        [](uint32 const& value) { return value <= 1000; }, "<= 1000");
 
     // World State
     SetConfigValue<uint32>(CONFIG_SUNSREACH_COUNTER_MAX, "Sunsreach.CounterMax", 10000);

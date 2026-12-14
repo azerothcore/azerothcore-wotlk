@@ -498,6 +498,9 @@ void World::SetInitialWorldSettings()
     LOG_INFO("server.loading", "Loading Spell Proc Conditions and Data...");
     sSpellMgr->LoadSpellProcs();
 
+    LOG_INFO("server.loading", "Loading Spell Batching Overrides...");
+    sSpellMgr->LoadSpellBatching();
+
     LOG_INFO("server.loading", "Loading Spell Bonus Data...");
     sSpellMgr->LoadSpellBonuses();
 

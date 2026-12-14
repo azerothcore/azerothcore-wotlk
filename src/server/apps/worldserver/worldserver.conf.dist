@@ -2373,6 +2373,40 @@ SpellQueue.Enabled = 1
 SpellQueue.Window = 400
 
 #
+#    SpellBatching.Enabled
+#        Description: Resolve actions on a shared batch boundary, like the original servers did. A cast
+#                     still completes at once (cast bar, cost, cooldown); its effects wait for the next
+#                     boundary. A spell waits when it does damage, heals, dispels, crowd controls or
+#                     applies an aura to another unit and is cast by a player or a pet (procs that deal
+#                     direct damage and creature drains too); it then waits as a whole, its effects on
+#                     the caster and on other targets included. A spell that only affects its caster,
+#                     has travel time, is channeled, ground-targeted, a charge or leap, or is cast by a
+#                     creature resolves at once. `spell_batching` overrides single spells. Player melee
+#                     damage (the swing is shown at once) and equipment changes also wait. While
+#                     enabled: Sanctuary (Vanish) absorbs hostile hits launched before it (still in
+#                     flight or waiting for their batch) or in its own batch, and a batched crowd
+#                     control it absorbs breaks stealth; a knockback does not cancel
+#                     spells already cast; PvP combat ends on the player's 2 second regen tick after 5
+#                     seconds (5.2 to 6.8 seconds); DoT munching (Ignite, Deep Wounds) and spell magnet
+#                     charges use the batch boundary; used charges marked in spell_proc (attribute 0x200,
+#                     e.g. Fingers of Frost, Divine Favor) drop on it, so casts of the same batch still
+#                     get them. Disabled: Sanctuary absorbs hits launched at or before it (in flight),
+#                     and DoTs such as Ignite and Deep Wounds do not munch.
+#        Default:     1 - (Enabled, Blizzlike)
+#                     0 - (Disabled)
+
+SpellBatching.Enabled = 1
+
+#
+#    SpellBatching.Window
+#        Description: Batch window in milliseconds. 0 disables batching. A value above 1000 is
+#                     rejected and the default is used.
+#        Range:       0 - 1000
+#        Default:     400 - (400ms)
+
+SpellBatching.Window = 400
+
+#
 ###################################################################################################
 
 ###################################################################################################
@@ -4985,13 +5019,6 @@ Calculate.Gameoject.Zone.Area.Data = 0
 #        Default:     71 - (Blizzlike)
 
 DailyRBGArenaPoints.MinLevel = 71
-
-#
-#    MunchingBlizzlike.Enabled
-#        Description: Enable the Blizzlike implementation of munching with e.g. Warrior's Rend or Mage's Ignite
-#        Default:     1 - (Blizzlike)
-
-MunchingBlizzlike.Enabled = 1
 
 #
 #    Daze.Enabled

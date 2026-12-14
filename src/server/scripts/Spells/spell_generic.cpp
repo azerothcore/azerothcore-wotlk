@@ -30,6 +30,7 @@
 #include "ReputationMgr.h"
 #include "SkillDiscovery.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -864,11 +865,11 @@ class spell_gen_proc_not_self : public AuraScript
             {
                 ObjectGuid targetGUID = target->GetGUID();
                 uint32 spellID = aurEff->GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell;
-                caster->m_Events.AddEventAtOffset([caster, targetGUID, spellID]()
+                caster->m_Events.AddEvent([caster, targetGUID, spellID]()
                 {
                     if (Unit *target = ObjectAccessor::GetUnit(*caster, targetGUID))
                         caster->CastSpell(target, spellID, true);
-                }, 100ms);
+                }, Milliseconds(SpellBatching::CalculateBatchEventTime(caster->m_Events)));
             }
     }
 

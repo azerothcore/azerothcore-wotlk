@@ -279,6 +279,8 @@ enum ProcAttributes
     PROC_ATTR_USE_STACKS_FOR_CHARGES    = 0x0000010, // consuming proc drops a stack from proccing aura instead of charge
     PROC_ATTR_REDUCE_PROC_60            = 0x0000080, // aura should have a reduced chance to proc if level of proc actor > 60
     PROC_ATTR_CANT_PROC_FROM_ITEM_CAST  = 0x0000100, // do not allow aura proc if proc is caused by a spell casted by item
+    PROC_ATTR_DELAYED_CHARGE_DROP       = 0x0000200, // with spell batching, a used charge or stack drops on the next
+                                                     // batch boundary, so casts in the same batch still get it
 };
 
 struct SpellProcEntry
@@ -712,6 +714,11 @@ public:
     [[nodiscard]] SpellProcEntry const* GetSpellProcEntry(uint32 spellId) const;
     bool CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
 
+    // Spell batching table, SpellBatchingFlags
+    [[nodiscard]] uint8 GetSpellBatchingFlags(uint32 spellId) const;
+    // the class spell whose trigger effect casts this one, nullptr if none
+    [[nodiscard]] SpellInfo const* GetSpellBatchingParent(uint32 spellId) const;
+
     // Spell bonus data table
     [[nodiscard]] SpellBonusEntry const* GetSpellBonusData(uint32 spellId) const;
 
@@ -793,6 +800,7 @@ public:
     void LoadSpellGroups();
     void LoadSpellGroupStackRules();
     void LoadSpellProcs();
+    void LoadSpellBatching();
     void LoadSpellBonuses();
     void LoadSpellThreats();
     void LoadSpellMixology();
@@ -829,6 +837,8 @@ private:
     SameEffectStackMap         mSpellSameEffectStack;
     SameEffectStackSharedMiscMap mSpellSameEffectSharedMisc;
     SpellProcMap               mSpellProcMap;
+    std::unordered_map<uint32, uint8> _spellBatchingFlags;
+    std::unordered_map<uint32, uint32> _spellBatchingParents;
     CreatureImmunitiesMap      mCreatureImmunities;
     SpellBonusMap              mSpellBonusMap;
     SpellThreatMap             mSpellThreatMap;

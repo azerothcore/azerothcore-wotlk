@@ -986,6 +986,8 @@ public:
     [[nodiscard]] ObjectGuid const& GetLastDamagedTargetGuid() const { return _lastDamagedTargetGuid; }
 
     void AttackerStateUpdate (Unit* victim, WeaponAttackType attType = BASE_ATTACK, bool extra = false, bool ignoreCasting = false);
+    // a player's swing rolled at swing time and applied on the next batch boundary (see SpellBatching.h)
+    void ResolveBatchedMeleeHit(ObjectGuid victimGuid, CalcDamageInfo damageInfo, uint32 swingTime);
 
     // Weapons systems
     [[nodiscard]] bool haveOffhandWeapon() const;
@@ -1247,7 +1249,8 @@ public:
         DamageEffectType damagetype = DIRECT_DAMAGE, SpellSchoolMask damageSchoolMask = SPELL_SCHOOL_MASK_NORMAL,
         SpellInfo const* spellProto = nullptr, bool durabilityLoss = true, bool allowGM = false,
         Spell const* spell = nullptr, bool skipCombat = false, bool isPeriodicTransfer = false);
-    void DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss);
+    // itemCombatSpells false: the caller cast the weapon procs already (a batched swing casts them at the swing)
+    void DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss, bool itemCombatSpells = true);
     void DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss, Spell const* spell = nullptr);
     void DealDamageShieldDamage(Unit* victim);
     static void DealDamageMods(Unit const* victim, uint32& damage, uint32* absorb);
@@ -2237,6 +2240,8 @@ protected:
     bool _instantCast;
 
 private:
+    void ResolveMeleeHit(CalcDamageInfo& damageInfo, bool batched = false);
+
     // Legacy proc handlers removed - all procs now use AuraScripts and spell_proc table
     bool HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura);
     bool HandleAuraRaidProcFromCharge(AuraEffect* triggeredByAura);
