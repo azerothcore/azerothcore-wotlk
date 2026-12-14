@@ -1600,7 +1600,8 @@ def bitwise_mask_check(file: io, file_path: str) -> None:
     for (table, column), (values, line_numbers) in hex_writes.items():
         # A value too long for any column is shown as it is: it has no decimal form worth printing
         decimal = ", ".join(
-            f"{value} is {int(value, 16)}" if len(value) <= 40 else shortened(value) for value in values)
+            f"{shortened(value)} is {int(value, 16)}" if len(value[2:].lstrip("0")) <= 38 else shortened(value)
+            for value in values)
         warn_check(
             "Bitwise mask check",
             f"Hex value written to `{column}` of `{table}`. It is valid, but consider the decimal value, which is "
@@ -2052,9 +2053,16 @@ def value_range_check(file: io, file_path: str) -> None:
     if check_failed:
         fail_check("Value range check")
 
+# `VerifiedBuild` IS NULL OR `VerifiedBuild` = 0, in either order, with OR or ||, with or without
+# the table name. It stands for "not verified" as a whole, so it only counts where it is a
+# condition of its own: between the start, a "(", AND or && and the end, a ")", AND, &&,
+# ORDER BY or LIMIT.
+VERIFIED_BUILD = r"(?:`?\w+`?\s*\.\s*)?`?VerifiedBuild`?"
 UNVERIFIED_OR_NULL = re.compile(
-    r"\(\s*`?VerifiedBuild`?\s+IS\s+NULL\s+OR\s+`?VerifiedBuild`?\s*=\s*0\s*\)"
-    r"|\(\s*`?VerifiedBuild`?\s*=\s*0\s+OR\s+`?VerifiedBuild`?\s+IS\s+NULL\s*\)", re.IGNORECASE)
+    r"(^|\(|\bAND\b|&&)(\s*)(?:"
+    + VERIFIED_BUILD + r"\s+IS\s+NULL\s*(?:\bOR\b|\|\|)\s*" + VERIFIED_BUILD + r"\s*=\s*0|"
+    + VERIFIED_BUILD + r"\s*=\s*0\s*(?:\bOR\b|\|\|)\s*" + VERIFIED_BUILD + r"\s+IS\s+NULL"
+    r")(?=\s*(?:\)|$|\bAND\b|&&|\bORDER\s+BY\b|\bLIMIT\b))", re.IGNORECASE)
 
 # The conditions every selected row has to meet: the parts of a WHERE clause joined by AND at
 # its top level, each with the position it starts at and without parentheses around it. None
@@ -2064,7 +2072,8 @@ def required_conditions(where: str, offset: int = 0) -> list:
     parts = []
     depth = 0
     start = 0
-    for token in re.finditer(r"\(|\)|\bAND\b|&&|\bORDER\s+BY\b|\bLIMIT\b", where, re.IGNORECASE):
+    # A backticked `limit` or `order` is a column, not the keyword
+    for token in re.finditer(r"\(|\)|\bAND\b|&&|(?<!`)\bORDER\s+BY\b|(?<!`)\bLIMIT\b(?!`)", where, re.IGNORECASE):
         if token.group() == "(":
             depth += 1
         elif token.group() == ")":
@@ -2116,8 +2125,8 @@ def sniffable_data_check(file: io, file_path: str) -> None:
             sniffed = listed_columns(SNIFFED_COLUMNS, table, columns)
             # Rows stamped with VerifiedBuild 0 hold no sniffed data to protect
             # NULL is unverified too: (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0) is one condition
-            where = UNVERIFIED_OR_NULL.sub("`VerifiedBuild` = 0", "(" + (match.group(3) or "") + ")")
-            only_unverified = filters_on(where, r"(?:`?\w+`?\s*\.\s*)?`?VerifiedBuild`?\s*=\s*0")
+            where = UNVERIFIED_OR_NULL.sub(r"\1\2`VerifiedBuild` = 0", (match.group(3) or "").strip())
+            only_unverified = filters_on(where, VERIFIED_BUILD + r"\s*=\s*0")
             if sniffed and not only_unverified:
                 remember(sniffed_writes, (table, "changed"), sniffed, first_line)
             scripts = [column for column in columns if column.lower() in script_columns]

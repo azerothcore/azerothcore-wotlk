@@ -921,6 +921,9 @@ class RegressionTest(unittest.TestCase):
             b"DELETE FROM `game_event` WHERE `eventEntry` IN (SELECT `entry` FROM `creature_template`\n"
             b"USE KEY (`PRIMARY`) WHERE `entry` = 2);\n")
         self.assertNotIn("USE statement found", result.stdout)
+        # A database whose name starts like the hint is still a database
+        result = self.check(b"USE indexes;\nUSE keys;\n")
+        self.assertEqual(result.stdout.count("USE statement found"), 2, result.stdout)
 
     def test_cte_in_a_delete_is_no_template_delete(self) -> None:
         result = self.check(
@@ -936,6 +939,11 @@ class RegressionTest(unittest.TestCase):
             b"UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x" + b"F" * 60 + b" WHERE `entry` = 1;\n")
         self.assertIn("in the database: 0xFFFFFFFFFFFFFFFFFF... (62 characters). ", result.stdout)
         self.assertNotIn(" is 1000000", result.stdout)
+        # Leading zeros do not make a value too long
+        result = self.check(
+            b"UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x" + b"0" * 50
+            + b"1 WHERE `entry` = 1;\n")
+        self.assertIn("0x000000000000000000... (53 characters) is 1. ", result.stdout)
 
     def test_template_delete_through_a_join_in_parentheses(self) -> None:
         result = self.check(
@@ -956,14 +964,24 @@ class RegressionTest(unittest.TestCase):
                       # AND binds first: these read (`VerifiedBuild` = 0 AND `ID` = 1) OR `ID` = 2
                       b"`VerifiedBuild` = 0 AND `ID` = 1 OR `ID` = 2",
                       b"`VerifiedBuild` = 0 AND `ID` = 1 || `ID` = 2",
-                      b"`VerifiedBuild` = 0 AND `ID` = 1 XOR `ID` = 2"):
+                      b"`VerifiedBuild` = 0 AND `ID` = 1 XOR `ID` = 2",
+                      # Not a condition of its own: the OR reaches further
+                      b"`ID` = 1 OR `VerifiedBuild` IS NULL OR `VerifiedBuild` = 0",
+                      b"`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0 OR `ID` = 1",
+                      b"`VerifiedBuild` = 0 AND `limit` = 5 OR `ID` = 1"):
             result = self.check(b"UPDATE `page_text` SET `Text` = 'changed' WHERE " + where + b";\n")
             self.assertIn("Column(s) Text of `page_text` are being changed", result.stdout, where)
         for where in (b"`ID` = 1 AND `VerifiedBuild` = 0", b"(`VerifiedBuild` = 0) AND `ID` BETWEEN 1 AND 5",
                       b"`ID` = 1 && `VerifiedBuild` = 0", b"`page_text`.`VerifiedBuild` = 0",
                       b"`VerifiedBuild` = 0 ORDER BY `ID` LIMIT 5", b"`ID` > 1 AND `VerifiedBuild` = 0 LIMIT 5",
                       b"`ID` = 1 AND (`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0)",
-                      b"`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0"):
+                      b"`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0",
+                      b"`VerifiedBuild` IS NULL OR `VerifiedBuild` = 0 LIMIT 5",
+                      b"`VerifiedBuild` = 0 || `VerifiedBuild` IS NULL ORDER BY `ID`",
+                      b"`VerifiedBuild` IS NULL || `VerifiedBuild` = 0",
+                      b"`ID` = 1 && (`page_text`.`VerifiedBuild` IS NULL OR `page_text`.`VerifiedBuild` = 0)",
+                      # `limit` and `order` are columns here, not the end of the conditions
+                      b"`limit` = 5 AND `VerifiedBuild` = 0", b"`order` = 5 AND `VerifiedBuild` = 0"):
             result = self.check(b"UPDATE `page_text` SET `Text` = 'changed' WHERE " + where + b";\n")
             self.assertNotIn("are being changed", result.stdout, where)
 
@@ -985,6 +1003,11 @@ class RegressionTest(unittest.TestCase):
             "UPDATE `page_text_locale` SET `Text` = '\u2500' WHERE `ID` = 1 AND `locale` IN ('zhCN', 'deDE');\n"
             .encode("utf-8"))
         self.assertIn("may not show in every client language", result.stdout)
+        # Written with the table name it is the same condition
+        result = self.check(
+            "UPDATE `page_text_locale` SET `Text` = '\u2500' WHERE `page_text_locale`.`locale` = 'koKR';\n"
+            .encode("utf-8"))
+        self.assertNotIn("may not show in every client language", result.stdout)
 
     def test_value_has_to_fit_the_column_type(self) -> None:
         result = self.check(
