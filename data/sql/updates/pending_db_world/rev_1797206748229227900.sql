@@ -12,10 +12,11 @@ UPDATE `creature` SET `position_x`=408.14, `position_y`=-3148.5, `position_z`=64
 
 -- Refugee 24754: three stand inside the shore building. A file of three spawns together on the hill (CO2 every
 -- 135-167 s) and walks down into that building: all three start at once, stop ~13.7 s at the top of the slope
--- (leader at the edge, the others ~5 and ~9 yd behind), enter the building at ~57-60 s, walk around in it and
--- despawn ~75 s after spawning. Each walker has its own sniffed track (WotLK Classic 3.4.x, ~190 walks); the
--- leader's sparse nodes are filled in with the points the others steer through, so no leg cuts the slope or
--- the doorway. The three wanderers AC had in the building and the one on the slope do not exist.
+-- (leader at the edge, the others ~5 and ~9 yd behind), enter the building at ~57-60 s and walk around in it.
+-- When the leader's walk ends (~78 s) it despawns all three, so they respawn together. Each walker has its own
+-- sniffed track (WotLK Classic 3.4.x, ~190 walks); the leader's sparse nodes are filled in with the points the
+-- others steer through, so no leg cuts the slope or the doorway. The three wanderers AC had in the building and
+-- the one on the slope do not exist.
 UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24754 AND `guid`=112717; -- Refugee (was 783, -2985, wander 0)
 UPDATE `creature` SET `position_x`=779.644, `position_y`=-2992.75, `position_z`=19.3409, `orientation`=1.0123, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24754 AND `guid`=112718; -- Refugee (was 781, -2978, wander 5)
 UPDATE `creature` SET `position_x`=779.234, `position_y`=-3002.29, `position_z`=22.2942, `orientation`=1.1345, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24754 AND `guid`=112721; -- Refugee (was 773, -2962, wander 5)
@@ -27,11 +28,11 @@ UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry`=24754;
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (-112717, -112718, -112721));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-112717, 0, 0, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1127170, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Respawn - Start Path 1127170'),
-(-112717, 0, 1, 0, 109, 0, 100, 0, 0, 1127170, 0, 0, 0, 0, 41, 1000, 73, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Path 1127170 Finished - Despawn In 1000 ms (Respawn 73 s)'),
+(-112717, 0, 1, 2, 109, 0, 100, 0, 0, 1127170, 0, 0, 0, 0, 41, 1000, 73, 0, 0, 0, 0, 10, 112718, 24754, 0, 0, 0, 0, 0, 0, 'Refugee - On Path 1127170 Finished - Despawn Refugee 112718 In 1000 ms (Respawn 73 s)'),
+(-112717, 0, 2, 3, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 1000, 73, 0, 0, 0, 0, 10, 112721, 24754, 0, 0, 0, 0, 0, 0, 'Refugee - On Link - Despawn Refugee 112721 In 1000 ms (Respawn 73 s)'),
+(-112717, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 1000, 73, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Link - Despawn Self In 1000 ms (Respawn 73 s)'),
 (-112718, 0, 0, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1127180, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Respawn - Start Path 1127180'),
-(-112718, 0, 1, 0, 109, 0, 100, 0, 0, 1127180, 0, 0, 0, 0, 41, 6000, 73, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Path 1127180 Finished - Despawn In 6000 ms (Respawn 73 s)'),
-(-112721, 0, 0, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1127210, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Respawn - Start Path 1127210'),
-(-112721, 0, 1, 0, 109, 0, 100, 0, 0, 1127210, 0, 0, 0, 0, 41, 3000, 73, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Path 1127210 Finished - Despawn In 3000 ms (Respawn 73 s)');
+(-112721, 0, 0, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1127210, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Refugee - On Respawn - Start Path 1127210');
 
 -- Frostwing Chimaera 24673: AC had all 33 wandering. Sniffs (12.0.x, 9.1.5 and 3.4.x) show 11 flying a closed
 -- loop (~5 yd/s; the creation spline every sighting carries), 6 patrolling out and back at walk speed
@@ -410,16 +411,15 @@ DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 24677);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24677, 0, 0, 0, 0, 0, 100, 0, 1600, 11300, 6400, 13000, 0, 0, 11, 50075, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - In Combat - Cast \'Maim Flesh\''),
 (24677, 0, 1, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Aggro - Set Event Phase 1 (Island Shoveltusk)'),
-(24677, 0, 2, 3, 0, 1, 100, 0, 1600, 9700, 30300, 34700, 0, 0, 11, 44367, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - In Combat - Cast \'Predator Pursuit Dummy\' (Phase 1)'),
-(24677, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 122, 2000, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Victim Flees For 2 s'),
+(24677, 0, 2, 0, 0, 1, 100, 0, 1600, 9700, 30300, 34700, 0, 0, 11, 44367, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - In Combat - Cast \'Predator Pursuit Dummy\' (Phase 1)'),
+(24677, 0, 3, 0, 31, 0, 100, 0, 44367, 0, 0, 0, 0, 0, 122, 2000, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Target Spellhit \'Predator Pursuit Dummy\' - Target Flees For 2 s'),
 (24677, 0, 4, 0, 0, 1, 100, 0, 6500, 21100, 6500, 21100, 0, 0, 11, 44313, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - In Combat - Cast \'Ravaging Bite\' (Phase 1)'),
 (24677, 0, 5, 6, 5, 0, 100, 0, 0, 0, 0, 24681, 0, 0, 117, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Killed Island Shoveltusk - Disable Evade'),
 (24677, 0, 6, 7, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Set Home Position'),
 (24677, 0, 7, 8, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 17000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Pause Movement 17 s'),
 (24677, 0, 8, 9, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2467700, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Run Script'),
 (24677, 0, 9, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Set Reactstate Defensive'),
-(24677, 0, 10, 11, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Respawn - Set Reactstate Aggressive'),
-(24677, 0, 11, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 117, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Link - Enable Evade');
+(24677, 0, 10, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 117, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Spearfang Worg - On Respawn - Enable Evade');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` = 2467700);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -441,11 +441,15 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24681, 0, 0, 0, 0, 0, 100, 0, 1600, 9600, 30800, 37600, 0, 0, 11, 32019, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Island Shoveltusk - In Combat - Cast \'Gore\'');
 
 -- The hunt spells and the Worg's Predator Dummy aura (Shoveltusks near a Worg run 50% faster, as sniffed) only
--- hit Island Shoveltusks; the hunt only runs when the Worg's fight started on one.
+-- hit Island Shoveltusks; the hunt only runs when the Worg's fight started on one. Dreadsaber 28001 carries the
+-- same aura and hunts Longneck Grazers 28129, so its pulse keeps working on them.
 DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13 AND `SourceEntry` IN (44313, 44365, 44367)) OR (`SourceTypeOrReferenceId` = 22 AND `SourceGroup` = 2 AND `SourceEntry` = 24677 AND `SourceId` = 0);
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 1, 44313, 0, 0, 31, 0, 3, 24681, 0, 0, 0, 0, '', 'Ravaging Bite - Target Island Shoveltusk'),
+(13, 1, 44365, 0, 0, 31, 1, 3, 24677, 0, 0, 0, 0, '', 'Howling Fjord - Quest - Predator Dummy - LAB - Caster Spearfang Worg'),
 (13, 1, 44365, 0, 0, 31, 0, 3, 24681, 0, 0, 0, 0, '', 'Howling Fjord - Quest - Predator Dummy - LAB - Target Island Shoveltusk'),
+(13, 1, 44365, 0, 1, 31, 1, 3, 28001, 0, 0, 0, 0, '', 'Howling Fjord - Quest - Predator Dummy - LAB - Or Caster Dreadsaber'),
+(13, 1, 44365, 0, 1, 31, 0, 3, 28129, 0, 0, 0, 0, '', 'Howling Fjord - Quest - Predator Dummy - LAB - Target Longneck Grazer'),
 (13, 1, 44367, 0, 0, 31, 0, 3, 24681, 0, 0, 0, 0, '', 'Predator Pursuit Dummy - Target Island Shoveltusk'),
 (22, 2, 24677, 0, 0, 31, 0, 3, 24681, 0, 0, 0, 0, '', 'Spearfang Worg - Set Event Phase 1 only if aggroed on Island Shoveltusk');
 
