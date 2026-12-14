@@ -550,9 +550,6 @@ class spell_marrowgar_coldflame_damage : public AuraScript
         if (target->HasAura(SPELL_IMPALED))
             return false;
 
-        if (target->GetExactDist2d(GetOwner()) > GetSpellInfo()->Effects[EFFECT_0].CalcRadius())
-            return false;
-
         // Overlapping Coldflame patches must not stack their damage on one target
         if (Aura* aura = target->GetAura(GetId()))
             if (aura->GetOwner() != GetOwner())
