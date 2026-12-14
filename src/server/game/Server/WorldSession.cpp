@@ -561,11 +561,13 @@ namespace
             opcode == CMSG_EQUIPMENT_SET_USE;
     }
 
-    // item actions by bag and slot: while equipment changes are held, they wait behind them to keep their order
-    bool IsItemSlotOpcode(uint16 opcode)
+    // item actions by bag and slot, and spell casts (a cast started first refuses the swap): while equipment changes
+    // are held, they wait behind them to keep their order
+    bool IsHeldBehindEquipmentOpcode(uint16 opcode)
     {
         switch (opcode)
         {
+            case CMSG_CAST_SPELL:
             case CMSG_DESTROYITEM:
             case CMSG_SWAP_ITEM:
             case CMSG_SPLIT_ITEM:
@@ -590,8 +592,9 @@ void WorldSession::HoldForBatch(WorldPacket const& packet, uint32 delay)
     _recvQueueBytes.fetch_add(packet.size(), std::memory_order_relaxed);
 }
 
-// equipment changes held by WorldSession::Update, handled on their batch boundary
-void WorldSession::ProcessBatchedEquipmentChanges()
+// equipment changes held by WorldSession::Update, handled on their batch boundary in the order they arrived; a cast
+// waits for the map update, as it would unheld
+void WorldSession::ProcessBatchedEquipmentChanges(PacketFilter& updater)
 {
     uint64 const now = GameTime::GetGameTimeMS().count();
     while (!_batchedEquipmentChanges.empty())
@@ -602,7 +605,7 @@ void WorldSession::ProcessBatchedEquipmentChanges()
         if (_player && change.Player == _player->GetGUID())
         {
             // a map change: they apply once the player is back in the world
-            if (!_player->IsInWorld() || change.ResolveTime > now)
+            if (!_player->IsInWorld() || change.ResolveTime > now || !updater.Process(&change.Packet))
                 return;
 
             try
@@ -634,10 +637,9 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
         m_Socket->CloseSocket();
 
     if (updater.ProcessUnsafe())
-    {
         UpdateTimeOutTime(diff);
-        ProcessBatchedEquipmentChanges();
-    }
+
+    ProcessBatchedEquipmentChanges(updater);
 
     ///- Retrieve packets from the receive queue and call the appropriate handlers
     /// not process packets if socket already closed
@@ -732,7 +734,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                         // with spell batching, weapon swaps and other equipment changes apply on the batch boundary
                         uint32 const delay = SpellBatching::GetDelayToNextBatch();
                         if (delay && (IsBatchedEquipmentOpcode(opcode) ||
-                                      (!_batchedEquipmentChanges.empty() && IsItemSlotOpcode(opcode))))
+                                      (!_batchedEquipmentChanges.empty() && IsHeldBehindEquipmentOpcode(opcode))))
                             HoldForBatch(*packet, delay);
                         else
                         {

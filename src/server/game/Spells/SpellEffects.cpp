@@ -51,7 +51,6 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
-#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
@@ -5246,10 +5245,9 @@ void Spell::EffectKnockBack(SpellEffIndex effIndex)
     if (unitTarget->HasUnitState(UNIT_STATE_ROOT))
         return;
 
-    // Instantly interrupt non melee spells being casted
-    // with batching, spells already cast (batched or in flight) are not taken back
+    // Instantly interrupt non melee spells being casted; a batched spell already cast still lands
     if (unitTarget->IsNonMeleeSpellCast(true))
-        unitTarget->InterruptNonMeleeSpells(!SpellBatching::IsEnabled());
+        unitTarget->InterruptNonMeleeSpells(true, 0, true, false, false);
 
     float ratio = 0.1f;
     float speedxy = float(m_spellInfo->Effects[effIndex].MiscValue) * ratio;

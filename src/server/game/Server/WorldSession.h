@@ -1396,7 +1396,7 @@ private:
     };
     std::deque<BatchedEquipmentChange> _batchedEquipmentChanges;
     void HoldForBatch(WorldPacket const& packet, uint32 delay);
-    void ProcessBatchedEquipmentChanges();
+    void ProcessBatchedEquipmentChanges(PacketFilter& updater);
     std::atomic<std::size_t> _recvQueueCount{0};
     std::atomic<std::size_t> _recvQueueBytes{0};
     std::vector<WorldPacket*> _farTeleportDeferredPackets;
