@@ -282,9 +282,16 @@ public:
             }
         }
 
+        void SpellHitTarget(Unit* target, SpellInfo const* spellInfo) override
+        {
+            // Retail counts only what lands once the gaze has landed, not during its cast
+            if (spellInfo->Id == SPELL_WATCH)
+                _chargeTarget = std::make_pair(target->GetGUID(), false);
+        }
+
         void SpellHit(Unit* caster, SpellInfo const* /*spellInfo*/) override
         {
-            // A spell of the watched player landing on him; heals and buffs on others never reach him
+            // Any spell of the watched player that hits him, a tick that casts a new spell included
             if (caster && caster->GetGUID() == _chargeTarget.first)
                 _chargeTarget.second = true;
         }
@@ -297,7 +304,7 @@ public:
             if (!attacker || !damage || attacker->GetGUID() != _chargeTarget.first)
                 return;
 
-            // Melee swings and a channel aimed at him; DoT ticks and damage shields are not actions
+            // Melee swings and a channel aimed at him; DoT ticks and SPELL_AURA_DAMAGE_SHIELD damage are not actions
             bool channelTick = damagetype == DOT && attacker->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT) == me->GetGUID();
             if (damagetype == DIRECT_DAMAGE || channelTick)
                 _chargeTarget.second = true;
@@ -442,9 +449,9 @@ public:
                     case EVENT_WATCH_PLAYER:
                         if (Unit* player = SelectTarget(SelectTargetMethod::Random, 0, 100, true))
                         {
+                            _chargeTarget = std::make_pair(ObjectGuid::Empty, false);
                             DoCast(player, SPELL_WATCH);
                             Talk(SAY_WATCH, player);
-                            _chargeTarget = std::make_pair(player->GetGUID(), false);
                         }
                         events.ScheduleEvent(EVENT_WATCH_PLAYER, 12s, 24s);
                         break;
