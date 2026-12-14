@@ -547,15 +547,7 @@ class spell_marrowgar_coldflame_damage : public AuraScript
 
     bool CanBeAppliedOn(Unit* target)
     {
-        if (target->HasAura(SPELL_IMPALED))
-            return false;
-
-        // Overlapping Coldflame patches must not stack their damage on one target
-        if (Aura* aura = target->GetAura(GetId()))
-            if (aura->GetOwner() != GetOwner())
-                return false;
-
-        return true;
+        return !target->HasAura(SPELL_IMPALED);
     }
 
     void Register() override
