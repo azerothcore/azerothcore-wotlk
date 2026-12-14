@@ -14,9 +14,6 @@ SET @TRAILING := 1;
 -- [SQL codestyle check] tab at the start of a line
 	SET @TAB := 1;
 
--- [SQL codestyle check] double semicolon
-SET @DOUBLE := 1;;
-
 -- [SQL codestyle check] wrong spelling of entryorguid
 DELETE FROM `smart_scripts` WHERE `EntryOrGuid` = 9001 AND `source_type` = 0;
 

@@ -145,8 +145,9 @@ python apps/codestyle/codestyle-sql.py --dry-run --schema-dir apps/codestyle/tes
 `tests/fixtures/pending_db_world/all_errors.sql` holds one block per finding a saved file can provoke, `clean.sql`
 passes without one, and the two files under `tests/fixtures/data/sql` stand in for a change in `data/sql/base` and
 `data/sql/archive`. The tests assert that a single run reports all of them, that a dry run exits 0 and that the clean
-file passes. What a saved fixture can't hold (a missing final newline, a file that is not UTF-8) and the cases found in
-review are small files the tests write themselves. `tests/schema` holds the table definitions the tests give to
-`--schema-dir`, so a change to the real tables does not break them. A new check needs a block in `all_errors.sql` and
-its message in `tests/test_codestyle_sql.py`. The fixtures hold whitespace mistakes on purpose:
-`tests/fixtures/.editorconfig` keeps editors from repairing them.
+file passes. What a saved fixture can't hold (a missing final newline, a file that is not UTF-8), a double semicolon,
+which code quality services would report as a defect of the repository, and the cases found in review are small files
+the tests write themselves. `tests/schema` holds the table definitions the tests give to `--schema-dir`, so a change to
+the real tables does not break them. A new check needs a block in `all_errors.sql` and its message in
+`tests/test_codestyle_sql.py`. The fixtures hold whitespace mistakes on purpose: `tests/fixtures/.editorconfig` keeps
+editors from repairing them.

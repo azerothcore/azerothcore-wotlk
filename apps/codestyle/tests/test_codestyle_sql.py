@@ -66,7 +66,6 @@ EXPECTED_ERRORS = [
     "Multiple blank lines found in",
     "Trailing whitespace found",
     "Tab found!",
-    "Double semicolon (;;) found",
     "Please use entryorguid syntax instead of EntryOrGuid",
     "DON'T EDIT broadcast_text TABLE",
     "REPLACE INTO statement found",
@@ -314,6 +313,7 @@ class CleanFileTest(unittest.TestCase):
         # A repository of its own with a copy of the script: a changed file in data/sql/base has to be
         # reported, the fixtures that mirror that layout below apps/codestyle/tests must not be
         changed = ["data/sql/base/db_world/real.sql", "data/sql/archive/db_world/9.x/real.sql",
+                   "data/sql/base/db_world/caf\u00e9.sql",
                    "apps/codestyle/tests/fixtures/data/sql/base/db_world/fixture.sql", "base/other.sql"]
         with tempfile.TemporaryDirectory() as repository:
             def git(*arguments: str) -> None:
@@ -348,6 +348,8 @@ class CleanFileTest(unittest.TestCase):
 
         output = result.stdout.replace(os.sep, "/")
         self.assertIn("data/sql/base/db_world/real.sql is changed/added in the base directory", output)
+        # git quotes and escapes such a path unless it is asked not to
+        self.assertIn("data/sql/base/db_world/caf\u00e9.sql is changed/added in the base directory", output)
         self.assertIn("data/sql/archive/db_world/9.x/real.sql is changed/added in the archive directory", output)
         self.assertNotIn("tests/fixtures", output)
         self.assertNotIn("other.sql", output)
@@ -1008,6 +1010,13 @@ class RegressionTest(unittest.TestCase):
             "UPDATE `page_text_locale` SET `Text` = '\u2500' WHERE `page_text_locale`.`locale` = 'koKR';\n"
             .encode("utf-8"))
         self.assertNotIn("may not show in every client language", result.stdout)
+
+    def test_double_semicolon_is_reported(self) -> None:
+        # Not in the fixtures: code quality services flag the saved line as a defect of the repository
+        result = self.check(b"SET @DOUBLE := 1;;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Double semicolon (;;) found", result.stdout)
+        self.assertIn("at line 1", result.stdout)
 
     def test_value_has_to_fit_the_column_type(self) -> None:
         result = self.check(

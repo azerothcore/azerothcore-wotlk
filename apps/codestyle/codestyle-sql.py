@@ -370,7 +370,9 @@ def get_changed_files(fetch: bool = True) -> list:
     if fetch:
         subprocess.run(["git", "fetch", "origin", "master"], check=True, cwd=base_dir)
     result = subprocess.run(
-        ["git", "diff", "--name-status", "origin/master"],
+        # -z: paths as they are, each field ended by NUL. Without it git quotes and escapes a
+        # path with a character outside ASCII, and such a path would not be recognised below.
+        ["git", "diff", "--name-status", "-z", "origin/master"],
         cwd=base_dir,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -378,12 +380,15 @@ def get_changed_files(fetch: bool = True) -> list:
         check=True,
     )
     changed_files = []
-    for line in result.stdout.strip().splitlines():
-        if not line:
-            continue
-        status, path = line.split(maxsplit=1)
+    fields = result.stdout.split("\0")
+    index = 0
+    while index + 1 < len(fields):
+        status = fields[index]
+        # A rename or a copy (R100, C75) is followed by two paths, the old and the new one
+        paths = 2 if status[:1] in ("R", "C") else 1
         if status in ("A", "M"):
-            changed_files.append(path)
+            changed_files.append(fields[index + 1])
+        index += 1 + paths
     return changed_files
 
 # Path components of a file, relative to the repository when it lies inside it, so a
