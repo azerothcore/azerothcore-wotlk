@@ -1327,8 +1327,7 @@ void SmartAI::MoveToFollowTarget(Unit* target)
     // A player, or a creature a player drives, possesses or charms, is followed at the follower's own speed:
     // players and the creatures they drive or possess move without server splines.
     if (target->IsCreature() && !target->GetCharmerGUID().IsPlayer())
-        me->GetMotionMaster()->MoveFormation(target, mFollowDist + me->GetCombatReach(), mFollowAngle, 0, 0,
-            MOTION_SLOT_ACTIVE);
+        me->GetMotionMaster()->MoveFormation(target, mFollowDist + me->GetCombatReach(), mFollowAngle, 0, 0, MOTION_SLOT_ACTIVE);
     else
         me->GetMotionMaster()->MoveFollow(target, mFollowDist, mFollowAngle, MOTION_SLOT_ACTIVE, true, false);
 }
