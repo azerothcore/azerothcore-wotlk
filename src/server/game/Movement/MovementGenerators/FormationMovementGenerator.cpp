@@ -21,6 +21,8 @@
 #include "CreatureGroups.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include <algorithm>
+#include <cmath>
 
 FormationMovementGenerator::FormationMovementGenerator(Unit* leader, float range, float angle, uint32 point1, uint32 point2)
     : AbstractFollower(leader), _range(range), _angle(angle), _point1(point1), _point2(point2), _lastLeaderSplineID(0),
@@ -120,36 +122,46 @@ bool FormationMovementGenerator::DoUpdate(Creature* owner, uint32 diff)
 
 void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
 {
-    float relativeAngle = 0.0f;
-
-    if (!target->movespline->Finalized())
-    {
-        G3D::Vector3 const leaderDestination = target->movespline->CurrentDestination();
-        relativeAngle = target->GetRelativeAngle(leaderDestination.x, leaderDestination.y);
-    }
-
     Position dest = target->GetPosition();
     float velocity = 0.0f;
 
     if (!target->movespline->Finalized())
     {
-        // Pick up leader's spline velocity
-        velocity = target->movespline->Velocity();
+        Movement::MoveSpline const& leaderSpline = *target->movespline;
+        float heading = target->GetOrientation();
 
-        // Calculate travel distance to get a 1650ms result
-        float travelDist = velocity * 1.65f;
-        target->MovePositionToFirstCollision(dest, travelDist, relativeAngle);
-        target->MovePositionToFirstCollision(dest, _range, _angle + relativeAngle);
+        // Aim at where the leader will be along its own spline, so a turning leader doesn't send the follower
+        // past the turn. Transport splines hold transport-local points, so those keep the leader's position.
+        if (!leaderSpline.onTransport)
+        {
+            int32 const duration = leaderSpline.Duration();
+            int32 const predictedTime = std::min(leaderSpline.timePassed() + FORMATION_PREDICTION_TIME, duration);
+            float const progress = duration > 0 ? float(predictedTime) / float(duration) : 1.0f;
 
-        float distance = owner->GetExactDist(dest);
-        float velocityMod = std::min<float>(distance / travelDist, 1.5f);
+            G3D::Vector3 predicted;
+            G3D::Vector3 direction;
+            leaderSpline._Spline().evaluate_percent(progress, predicted);
+            leaderSpline._Spline().evaluate_derivative(progress, direction);
+            dest.Relocate(predicted.x, predicted.y, predicted.z);
 
-        velocity *= velocityMod;
+            if (direction.x != 0.0f || direction.y != 0.0f)
+                heading = std::atan2(direction.y, direction.x);
+        }
+
+        // The formation offset turns with the leader's heading there; the call adds the leader's orientation.
+        target->MovePositionToFirstCollision(dest, _range, _angle + heading - target->GetOrientation());
+
+        // Arrive when the leader does, at half to one and a half times its speed.
+        velocity = leaderSpline.Velocity();
+        float const travelDist = velocity * FORMATION_PREDICTION_TIME / IN_MILLISECONDS;
+        if (travelDist > 0.0f)
+            velocity *= std::clamp(owner->GetExactDist(dest) / travelDist, 0.5f, 1.5f);
+
         _hasPredictedDestination = true;
     }
     else
     {
-        target->MovePositionToFirstCollision(dest, _range, _angle + relativeAngle);
+        target->MovePositionToFirstCollision(dest, _range, _angle);
         _hasPredictedDestination = false;
     }
 

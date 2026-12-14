@@ -41,7 +41,9 @@ private:
     void MovementInform(Creature* owner);
     void LaunchMovement(Creature* owner, Unit* target);
 
-    static constexpr uint32 FORMATION_MOVEMENT_INTERVAL = 1200;
+    static constexpr uint32 FORMATION_MOVEMENT_INTERVAL = 1600;
+    // How far ahead along the leader's spline the follower aims, and the time it paces each move to arrive in
+    static constexpr int32 FORMATION_PREDICTION_TIME = 2050;
 
     float const _range;
     float _angle;
