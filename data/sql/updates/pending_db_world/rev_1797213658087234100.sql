@@ -38,7 +38,8 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (142820, 25026, 594, 0, 0, 1, 1, 1, 19.711, 2.975, 1.479, 1.484, 120, 0, 0, 1, 0, 0, 0, 0, 0, '', 50664, 1, NULL), -- Mutinous Sea Dog, stands (was 24.9, 4.1, 1.4)
 (142821, 25026, 594, 0, 0, 1, 1, 1, 10.186, -3.972, 1.479, 4.73, 120, 0, 0, 1, 0, 0, 0, 0, 0, '', 50664, 2, NULL), -- Mutinous Sea Dog, stands (was 14.4, -6.4, 1.4)
 (142822, 24911, 594, 0, 0, 1, 1, 1, 4.153, -6.148, 8.81, 5.044, 120, 0, 0, 1, 0, 0, 0, 0, 0, '', 50664, 1, NULL); -- Cursed Sea Dog, eats (was Mutinous Sea Dog 5.5, -5.3, 1.4)
--- Every Sea Dog holds its weapon out (sheath state 1 on every create, 3.4.0-3.4.3 and Cata): AC sheathed them.
+-- Every Sea Dog holds its weapon out (sheath state 1 on every create, 3.4.0-3.4.3 and Cata): AC sheathed the
+-- Cursed Sea Dogs.
 -- Cursed Sea Dog rows keep the large visibility range of the template addon they override.
 UPDATE `creature_template_addon` SET `bytes2`=1 WHERE `entry`=24911;
 DELETE FROM `creature_addon` WHERE `guid` IN (52520, 52522, 52524, 52526, 52528, 142801, 142803, 142806, 142819);
@@ -82,7 +83,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 -- Cursed Sea Dog SAI by guid: only the 9 shooters shoot (every 2.4-4 s, 80% of 336 gaps), and they yell only
 -- when Sorlof falls (all nine at once, with a cheer, then cheers ~2-3.5 s and 3.2 s later: 3.4.0, 3.4.1 and 3.4.2
 -- captures). AC yelled after every shot, hit or not. The 6 eaters eat every 4.8-6.5 s.
-UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (24911, 25026);
+UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry`=25026;
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (24911, -142800, -142802, -142805, -142807, -142808, -142809, -142810, -142811, -142812, -52521, -52523, -52525, -52527, -142804, -142822));
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` = 2491100);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -110,7 +111,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-52527, 0, 0, 0, 1, 0, 100, 0, 0, 4800, 4800, 6500, 0, 0, 5, 92, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Cursed Sea Dog - Out of Combat - Play Emote \'OneShotEatNoSheathe\''),
 (-142804, 0, 0, 0, 1, 0, 100, 0, 0, 4800, 4800, 6500, 0, 0, 5, 92, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Cursed Sea Dog - Out of Combat - Play Emote \'OneShotEatNoSheathe\''),
 (-142822, 0, 0, 0, 1, 0, 100, 0, 0, 4800, 4800, 6500, 0, 0, 5, 92, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Cursed Sea Dog - Out of Combat - Play Emote \'OneShotEatNoSheathe\''),
-(2491100, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Cursed Sea Dog - Actionlist - Say Line 0'),
+(2491100, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Cursed Sea Dog - Actionlist - Say Line 0'),
 (2491100, 9, 1, 0, 0, 0, 100, 0, 2000, 3500, 0, 0, 0, 0, 5, 4, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Cursed Sea Dog - Actionlist - Play Emote \'OneShotCheer\''),
 (2491100, 9, 2, 0, 0, 0, 100, 0, 3200, 3200, 0, 0, 0, 0, 5, 4, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Cursed Sea Dog - Actionlist - Play Emote \'OneShotCheer\'');
 
@@ -175,7 +176,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- A player's Big Gun Assault (45013, which hits the gun) also starts a broadside: the three lower-deck cannons fire
 -- Cannon Assault at Sorlof fore to aft, 0.4-0.7 s after the shot and then ~1.5 s apart, at most once per ~10 s (the
 -- shots 8.9 s after a broadside did not start one, the shot 11.1 s after did; 3.4.0, 3.4.1 and 3.4.2 captures).
--- Retail fires them from the gun's event 16500, which AC does not handle.
+-- Retail fires them from the gun's event 16500, which AC does not handle. Like the gun's own shot, the broadside
+-- needs Sorlof within 200 yd of the gun.
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 24992);
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` = 2499200);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -185,10 +187,14 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2499200, 9, 0, 0, 0, 0, 100, 0, 400, 700, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 10, 52532, 24913, 0, 0, 0, 0, 0, 0, 'The Big Gun - Actionlist - Do Action 1 on Fore Cannon'),
 (2499200, 9, 1, 0, 0, 0, 100, 0, 1450, 1750, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 10, 52533, 24913, 0, 0, 0, 0, 0, 0, 'The Big Gun - Actionlist - Do Action 1 on Middle Cannon'),
 (2499200, 9, 2, 0, 0, 0, 100, 0, 1100, 1650, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 10, 52534, 24913, 0, 0, 0, 0, 0, 0, 'The Big Gun - Actionlist - Do Action 1 on Aft Cannon');
+DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 22) AND (`SourceGroup` = 3) AND (`SourceEntry` = 24992) AND (`SourceId` = 0);
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(22, 3, 24992, 0, 0, 29, 1, 24914, 200, 0, 0, 0, 0, '', 'The Big Gun - Broadside only with Sorlof within 200 yd');
 
 -- Cursed Sea Dog yells: one row per line, each with the cheer the 3.4.2 capture shows at the yell. The four rows
--- with the eating emote are dropped.
+-- with the eating emote are dropped. Their locale rows go: every line has a BroadcastTextId, which supplies them.
 DELETE FROM `creature_text` WHERE `CreatureID` = 24911;
+DELETE FROM `creature_text_locale` WHERE `CreatureID` = 24911;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (24911, 0, 0, 'Yo-ho-ho, and a bottle of gnomish spirits!', 14, 0, 100, 4, 0, 0, 24044, 0, 'Cursed Sea Dog'),
 (24911, 0, 1, 'Thar she blows!', 14, 0, 100, 4, 0, 0, 24045, 0, 'Cursed Sea Dog'),
@@ -209,11 +215,11 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 -- outlasts AC's leash timer (~16 s without damage), so he evades and despawns before he gets there; retail varies
 -- the leash per entry, AC cannot yet.
 UPDATE `creature` SET `position_x`=-30.323, `position_y`=-3441.139, `position_z`=4.729, `orientation`=1.676, `VerifiedBuild`=53622, `CreateObject`=2 WHERE `id`=24742 AND `guid`=111683; -- "Mad" Jonah Sterling (was -31.7, -3443.2)
-UPDATE `creature` SET `position_x`=-49.743, `position_y`=-3393.537, `position_z`=-8.1, `orientation`=3.7, `spawntimesecs`=60, `VerifiedBuild`=53622, `CreateObject`=2 WHERE `id`=24547 AND `guid`=117725; -- Hozzer (was -73.8, -3435.6, respawn 300)
+UPDATE `creature` SET `position_x`=-49.743, `position_y`=-3393.537, `position_z`=-8.1, `orientation`=3.7, `VerifiedBuild`=53622, `CreateObject`=2 WHERE `id`=24547 AND `guid`=117725; -- Hozzer (was -73.8, -3435.6)
 UPDATE `creature_template` SET `AIName`='SmartAI', `unit_flags`=`unit_flags`|256 WHERE `entry`=24547;
 DELETE FROM `creature_addon` WHERE `guid` = 117725;
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
-(117725, 0, 0, 3, 0, 0, 0, NULL);
+(117725, 0, 0, 3, 1, 0, 0, NULL);
 DELETE FROM `waypoints` WHERE `entry` = 24742;
 DELETE FROM `waypoint_data` WHERE `id` = 1177250;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
@@ -224,6 +230,7 @@ DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13) AND (`SourceEntr
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 1, 44458, 0, 0, 31, 0, 3, 24742, 0, 0, 0, 0, '', 'Hozzer Feeds - Target "Mad" Jonah Sterling');
 DELETE FROM `creature_text` WHERE `CreatureID` IN (24742, 24547);
+DELETE FROM `creature_text_locale` WHERE `CreatureID` IN (24742, 24547);
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (24742, 0, 0, 'Yarrrrrrr!  Ye\'ll never get me spyglass, bilgesucker!', 14, 0, 100, 0, 0, 0, 23705, 0, '"Mad" Jonah Sterling'),
 (24742, 1, 0, 'Is this how you repay your master, you fleabag?  Arrrrrgghh!!', 14, 0, 100, 0, 0, 0, 23851, 0, '"Mad" Jonah Sterling to Hozzer'),
@@ -264,7 +271,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2454701, 9, 5, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Start Attacking Stored Target');
 
 -- Juniper 24956 wanders within ~5 yd of the middle of her pen (bursts of short moves, then a 6-12 s rest; 23
--- WotLK Classic sniffs) instead of walking a 12-node path centred 7 yd east of it.
+-- WotLK Classic sniffs) instead of walking a 12-node path; AC's spawn point sat ~7 yd east of the pen's middle.
 UPDATE `creature` SET `position_x`=108.854, `position_y`=-3704.166, `position_z`=1.148, `orientation`=1.571, `wander_distance`=5, `MovementType`=1, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24956 AND `guid`=203125; -- Juniper (was 115.7, -3702.1, path)
 DELETE FROM `creature_addon` WHERE `guid` = 203125;
 DELETE FROM `waypoint_data` WHERE `id` = 2031250;
@@ -306,16 +313,16 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 UPDATE `creature` SET `wander_distance`=2.5, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=1933 AND `guid` IN (108910, 108911, 108912, 108913); -- Sheep (was wander 5)
 
 -- Drunken Northsea Pirate 24642: three of the ten sit in every capture (stand state 6); one of those sat 2 yd from
--- its AC row and was set to wander. None of them moves.
+-- its AC row and was set to wander. None of them moves. Weapons stay out (sheath state 1), as with no addon.
 UPDATE `creature` SET `position_x`=-116.977, `position_y`=-3537.176, `position_z`=3.511, `orientation`=3.438, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24642 AND `guid`=102104; -- Drunken Northsea Pirate (was -119, -3537.5, 3.7, wander)
 UPDATE `creature` SET `position_x`=-105.965, `position_y`=-3615.558, `position_z`=1.215, `orientation`=2.958, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24642 AND `guid`=102077; -- Drunken Northsea Pirate (was -106.8, -3614.7, 1.3)
 UPDATE `creature` SET `position_x`=-139.043, `position_y`=-3613.601, `position_z`=1.122, `orientation`=6.266, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24642 AND `guid`=102076; -- Drunken Northsea Pirate (was -137.8, -3613.9, 1.3)
 UPDATE `creature` SET `position_x`=-120.465, `position_y`=-3596.661, `position_z`=2.699, `orientation`=4.049, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24642 AND `guid`=102103; -- Drunken Northsea Pirate (was -120.5, -3596.7, 2.9)
 DELETE FROM `creature_addon` WHERE `guid` IN (102104, 102077, 102076);
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
-(102104, 0, 0, 6, 0, 0, 0, NULL),
-(102077, 0, 0, 6, 0, 0, 0, NULL),
-(102076, 0, 0, 6, 0, 0, 0, NULL);
+(102104, 0, 0, 6, 1, 0, 0, NULL),
+(102077, 0, 0, 6, 1, 0, 0, NULL),
+(102076, 0, 0, 6, 1, 0, 0, NULL);
 
 -- Paths: the Seasoned Buccaneer patrols, Annie Bonn paces, Big Roy swims the sniffed loop. Scoodles' AC path already
 -- is the sniffed loop; Scoodles and Big Roy only move to their CO2 points.
@@ -325,8 +332,8 @@ UPDATE `creature` SET `position_x`=-50.87, `position_y`=-3269.06, `position_z`=-
 UPDATE `creature` SET `position_x`=-358.734, `position_y`=-3745.39, `position_z`=-4.69, `orientation`=0.1794, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24899 AND `guid`=102219; -- "Scoodles" (was -360.5, -3641)
 DELETE FROM `creature_addon` WHERE `guid` IN (108258, 111428);
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
-(108258, 1082580, 0, 0, 0, 0, 0, NULL),
-(111428, 1114280, 0, 0, 0, 0, 0, NULL);
+(108258, 1082580, 0, 0, 1, 0, 0, NULL),
+(111428, 1114280, 0, 0, 1, 0, 0, NULL);
 DELETE FROM `waypoint_data` WHERE `id` IN (1082580, 1114280, 2034960);
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
 (1082580, 1, -234.18, -3573.89, 13.351, NULL, 0, 0, 0, 0, 0, 100, 0),
@@ -344,10 +351,10 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (2034960, 6, -69.856, -3276.637, -3.395, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2034960, 7, -31.814, -3275.342, -3.395, NULL, 0, 0, 0, 0, 0, 100, 0);
 
--- Zeh'gehn 24525 dances (emote state 10) in 20 of 21 creates (3.4.0, 3.4.1, 3.4.2).
+-- Zeh'gehn 24525 dances (emote state 10) in 20 of 21 creates (3.4.0, 3.4.1, 3.4.2), weapon out (sheath state 1).
 DELETE FROM `creature_addon` WHERE `guid` = 115139;
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
-(115139, 0, 0, 0, 0, 10, 0, NULL);
+(115139, 0, 0, 0, 1, 10, 0, NULL);
 UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24525 AND `guid`=115139; -- Zeh'gehn
 
 -- Sister Mercy Cannon 24913: unselectable in every capture (AC: flags 0, a hostile target on deck). On the gun's
@@ -411,7 +418,7 @@ UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24628 A
 UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24629 AND `guid`=100751; -- Gautter
 
 -- Drunken Northsea Pirate 24642: every pirate plays one gesture exactly every 11.3-11.4 s (1,375 gaps in the 3.4.0,
--- 3.4.1 and 3.4.2 captures): Question, Laugh and Shot about equally (447, 444, 411) and Talk about half as often (205).
+-- 3.4.1 and 3.4.2 captures): Question, Laugh and Shout about equally (447, 444, 411) and Talk about half as often (205).
 -- Every line heard (43) came with the Talk gesture. AC said a line every 45-90 s and repeated each line once per
 -- emote; group 0 is now one row per line, with Talk. Groups 1 and 2 (the Swabbin' Soap reactions) are unchanged.
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 24642);
@@ -422,10 +429,11 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2464201, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 6, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Drunken Northsea Pirate - Actionlist - Play Emote \'OneShotQuestion\''),
 (2464202, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 153, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Drunken Northsea Pirate - Actionlist - Play Emote \'OneShotLaughNoSheathe\''),
 (2464203, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 153, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Drunken Northsea Pirate - Actionlist - Play Emote \'OneShotLaughNoSheathe\''),
-(2464204, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 22, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Drunken Northsea Pirate - Actionlist - Play Emote \'OneShotShot\''),
-(2464205, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 22, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Drunken Northsea Pirate - Actionlist - Play Emote \'OneShotShot\''),
+(2464204, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 22, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Drunken Northsea Pirate - Actionlist - Play Emote \'OneShotShout\''),
+(2464205, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 22, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Drunken Northsea Pirate - Actionlist - Play Emote \'OneShotShout\''),
 (2464206, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Drunken Northsea Pirate - Actionlist - Say Line 0');
 DELETE FROM `creature_text` WHERE `CreatureID` = 24642 AND `GroupID` = 0;
+DELETE FROM `creature_text_locale` WHERE `CreatureID` = 24642 AND `GroupID` = 0;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (24642, 0, 0, 'Whatcha lookin\' at, ye bilge rat?  Har, har.... just kiddin\' with ye, mate!', 12, 0, 100, 1, 0, 0, 23656, 0, 'Drunken Northsea Pirate'),
 (24642, 0, 1, 'Nothin\' finer than enjoying a fine beverage and the company of some fine buckos... hic!', 12, 0, 100, 1, 0, 0, 23657, 0, 'Drunken Northsea Pirate'),
