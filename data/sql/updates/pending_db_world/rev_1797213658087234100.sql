@@ -206,8 +206,9 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 -- At 25% Jonah turns immune, runs to the edge of his platform, yells and jumps down beside his sleeping bear. Hozzer
 -- (immune while asleep) wakes, runs to him and feeds on him ~1 s after arriving; Jonah despawns 1.6 s later.
 -- Retail puts Hozzer in combat at the feed and has him target Jonah's attacker 0.7-3.2 s later; AC adds threat
--- then, as an attack alone is not combat. The two respawn together (both CO2 within a second in 6 captures): Jonah
--- brings Hozzer back with him. AC's jump used no position, and the feed was cast by the player.
+-- then, as an attack alone is not combat. Retail respawns the two together (both CO2 within a second in 6
+-- captures); AC cannot tie them on a continent (linked_respawn needs an instanceable map), so Hozzer respawns after
+-- 60 s to be back before Jonah. AC's jump used no position, and the feed was cast by the player.
 -- Jonah stays in combat, passive, until he despawns, as in retail (his combat flag never drops). Not in the
 -- captures: Jonah cannot drop below 25% (one big hit used to skip the whole event) or evade once the run starts,
 -- and despawns 30 s after his jump if Hozzer never fed on him; Hozzer despawns if he evades. Hozzer's home moves to
@@ -215,8 +216,8 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 -- outlasts AC's leash timer (~16 s without damage), so he evades and despawns before he gets there; retail varies
 -- the leash per entry, AC cannot yet.
 UPDATE `creature` SET `position_x`=-30.323, `position_y`=-3441.139, `position_z`=4.729, `orientation`=1.676, `VerifiedBuild`=53622, `CreateObject`=2 WHERE `id`=24742 AND `guid`=111683; -- "Mad" Jonah Sterling (was -31.7, -3443.2)
-UPDATE `creature` SET `position_x`=-49.743, `position_y`=-3393.537, `position_z`=-8.1, `orientation`=3.7, `VerifiedBuild`=53622, `CreateObject`=2 WHERE `id`=24547 AND `guid`=117725; -- Hozzer (was -73.8, -3435.6)
-UPDATE `creature_template` SET `AIName`='SmartAI', `unit_flags`=`unit_flags`|256 WHERE `entry`=24547;
+UPDATE `creature` SET `position_x`=-49.743, `position_y`=-3393.537, `position_z`=-8.1, `orientation`=3.7, `spawntimesecs`=60, `VerifiedBuild`=53622, `CreateObject`=2 WHERE `id`=24547 AND `guid`=117725; -- Hozzer (was -73.8, -3435.6, respawn 300)
+UPDATE `creature_template` SET `AIName`='SmartAI', `unit_flags`=`unit_flags`|256, `VerifiedBuild`=53622 WHERE `entry`=24547;
 DELETE FROM `creature_addon` WHERE `guid` = 117725;
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (117725, 0, 0, 3, 1, 0, 0, NULL);
@@ -247,7 +248,6 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24742, 0, 6, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 42, 0, 25, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - On Reset - Set Invincibility HP 25%'),
 (24742, 0, 7, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - On Link - Set Event Phase 1'),
 (24742, 0, 8, 0, 60, 1, 100, 0, 30000, 30000, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - On Update (Phase 1) - Despawn If Hozzer Never Fed'),
-(24742, 0, 9, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 117725, 24547, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - On Respawn - Respawn Hozzer'),
 (2474200, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 18, 256, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Set Flag Immune To Players'),
 (2474200, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Store Victim'),
 (2474200, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 100, 1, 0, 0, 0, 0, 0, 19, 24547, 100, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Send Stored Victim to Hozzer'),
@@ -359,7 +359,7 @@ UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24525 A
 
 -- Sister Mercy Cannon 24913: unselectable in every capture (AC: flags 0, a hostile target on deck). On the gun's
 -- signal it fires Cannon Assault, which picks Sorlof by condition like the gun's own 45008.
-UPDATE `creature_template` SET `AIName`='SmartAI', `unit_flags`=33555200 WHERE `entry`=24913;
+UPDATE `creature_template` SET `AIName`='SmartAI', `unit_flags`=33555200, `VerifiedBuild`=50664 WHERE `entry`=24913;
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 24913);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24913, 0, 0, 0, 72, 0, 100, 0, 1, 0, 0, 0, 0, 0, 11, 44939, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sister Mercy Cannon - On Action 1 Done - Cast \'Cannon Assault\'');
@@ -418,9 +418,9 @@ UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24628 A
 UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24629 AND `guid`=100751; -- Gautter
 
 -- Drunken Northsea Pirate 24642: every pirate plays one gesture exactly every 11.3-11.4 s (1,375 gaps in the 3.4.0,
--- 3.4.1 and 3.4.2 captures): Question, Laugh and Shout about equally (447, 444, 411) and Talk about half as often (205).
--- Every line heard (43) came with the Talk gesture. AC said a line every 45-90 s and repeated each line once per
--- emote; group 0 is now one row per line, with Talk. Groups 1 and 2 (the Swabbin' Soap reactions) are unchanged.
+-- 3.4.1 and 3.4.2 captures): Question, Laugh and Shout about equally (447, 444, 411) and Talk about half as often
+-- (205). Every line heard (43) came with the Talk gesture. AC said a line every 45-90 s and repeated each line once
+-- per emote; group 0 is now one row per line, with Talk. Groups 1 and 2 (the Swabbin' Soap reactions) are unchanged.
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 24642);
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` IN (2464200, 2464201, 2464202, 2464203, 2464204, 2464205, 2464206));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
