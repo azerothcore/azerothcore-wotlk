@@ -390,6 +390,7 @@ void World::SetInitialWorldSettings()
                         "{}). They are not loaded, so height, water and zone checks will not work correctly. "
                         "Re-extract your maps with the tools built from this core.",
                         _dataPath, area.MapId, grid.x_coord, grid.y_coord);
+
                 mapWarningShown = true;
             }
             else if (mapResult != TerrainMapDataReadResult::Success)
@@ -433,7 +434,10 @@ void World::SetInitialWorldSettings()
     LOG_INFO("server.loading", "Loading Acore Strings...");
     if (!sObjectMgr->LoadAcoreStrings())
     {
-        Acore::WaitBeforeErrorExit();                       // Error message displayed in function already
+        // The function only logs a warning, because it is also used by the reload command
+        LOG_FATAL("server.loading", "The `acore_string` table of the world database is empty. "
+            "The server can't start without it, re-import the world database.");
+        Acore::WaitBeforeErrorExit();
         exit(1);
     }
 

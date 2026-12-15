@@ -176,7 +176,7 @@ int main(int argc, char** argv)
 
     // Start the listening port (acceptor) for auth connections
     int32 port = sConfigMgr->GetOption<int32>("RealmServerPort", 3724);
-    if (port < 0 || port > 0xFFFF)
+    if (port <= 0 || port > 0xFFFF)
     {
         LOG_FATAL("server.authserver", "RealmServerPort {} is out of the allowed range (1-65535). "
             "Check the RealmServerPort setting in authserver.conf.", port);

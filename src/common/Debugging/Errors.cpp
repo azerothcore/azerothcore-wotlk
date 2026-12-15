@@ -118,7 +118,7 @@ void Acore::Fatal(std::string_view file, uint32 line, std::string_view function,
     std::string formattedMessage = MakeMessage("FATAL ERROR", file, line, function, message, fmtMessage);
     fmt::print(stderr, "{}", formattedMessage);
     fflush(stderr);
-    std::this_thread::sleep_for(Seconds(ACORE_ERROR_EXIT_DELAY));
+    std::this_thread::sleep_for(Seconds(Acore::ERROR_EXIT_DELAY_SECONDS));
     Crash(formattedMessage.c_str());
 }
 
@@ -127,7 +127,7 @@ void Acore::Error(std::string_view file, uint32 line, std::string_view function,
     std::string formattedMessage = MakeMessage("ERROR", file, line, function, message);
     fmt::print(stderr, "{}", formattedMessage);
     fflush(stderr);
-    std::this_thread::sleep_for(Seconds(ACORE_ERROR_EXIT_DELAY));
+    std::this_thread::sleep_for(Seconds(Acore::ERROR_EXIT_DELAY_SECONDS));
     Crash(formattedMessage.c_str());
 }
 
@@ -142,7 +142,7 @@ void Acore::Abort(std::string_view file, uint32 line, std::string_view function,
     std::string formattedMessage = MakeAbortMessage(file, line, function, fmtMessage);
     fmt::print(stderr, "{}", formattedMessage);
     fflush(stderr);
-    std::this_thread::sleep_for(Seconds(ACORE_ERROR_EXIT_DELAY));
+    std::this_thread::sleep_for(Seconds(Acore::ERROR_EXIT_DELAY_SECONDS));
     Crash(formattedMessage.c_str());
 }
 
@@ -168,9 +168,9 @@ void Acore::WaitBeforeErrorExit()
     std::signal(SIGBREAK, SIG_DFL);
 
     fmt::print(stderr, "\nThe server will close in {} seconds. Press Ctrl+C to close it now.\n",
-        ACORE_ERROR_EXIT_DELAY);
+        Acore::ERROR_EXIT_DELAY_SECONDS);
     fflush(stderr);
-    std::this_thread::sleep_for(Seconds(ACORE_ERROR_EXIT_DELAY));
+    std::this_thread::sleep_for(Seconds(Acore::ERROR_EXIT_DELAY_SECONDS));
 #endif
 }
 

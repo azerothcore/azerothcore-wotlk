@@ -20,14 +20,14 @@
 
 #include "StringFormat.h"
 
-// Seconds to wait before exiting on ABORT, Fatal/Error and fatal DB errors, and (Windows only) on startup errors.
-#ifndef ACORE_ERROR_EXIT_DELAY
-#define ACORE_ERROR_EXIT_DELAY 10
-#endif
-
 namespace Acore
 {
-    // Windows only: keeps a double-clicked console open for ACORE_ERROR_EXIT_DELAY seconds so the error can be read.
+    // Seconds to wait before exiting on ABORT, Fatal/Error and fatal DB errors, and (Windows only) on startup errors.
+    constexpr uint32 ERROR_EXIT_DELAY_SECONDS = 10;
+
+    // Windows only: keeps a double-clicked console open for ERROR_EXIT_DELAY_SECONDS so the error can be read.
+    // Call it only right before exiting: it restores the default Ctrl+C and Ctrl+Break handling, which removes the
+    // handlers that shut the server down gracefully.
     AC_COMMON_API void WaitBeforeErrorExit();
 
     // Default function

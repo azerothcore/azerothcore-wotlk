@@ -485,7 +485,8 @@ bool StartDB()
     realm.Id.Realm = sConfigMgr->GetOption<uint32>("RealmID", 1);
     if (!realm.Id.Realm)
     {
-        LOG_ERROR("server.worldserver", "Realm ID not defined in configuration file");
+        LOG_FATAL("server.worldserver", "RealmID must not be 0. "
+            "Check the RealmID setting in worldserver.conf.");
         return false;
     }
     else if (realm.Id.Realm > 255)
@@ -495,7 +496,8 @@ bool StartDB()
          * with a size of uint8 we can "only" store up to 255 realms
          * anything further the client will behave anormaly
         */
-        LOG_ERROR("server.worldserver", "Realm ID must range from 1 to 255");
+        LOG_FATAL("server.worldserver", "RealmID {} is out of the allowed range (1-255). "
+            "Check the RealmID setting in worldserver.conf.", realm.Id.Realm);
         return false;
     }
 
