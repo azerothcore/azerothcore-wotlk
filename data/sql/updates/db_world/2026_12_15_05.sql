@@ -1,3 +1,4 @@
+-- DB update 2026_12_15_04 -> 2026_12_15_05
 -- Ossirian the Unscarred: one Qiraji token per kill (hilts 40%, rings 10%) and one item from each of two lists.
 -- Token chances and item lists from cMaNGOS classic-db. 21457 Bracers of Brutality is kept in the first list so it
 -- keeps a loot source (no cMaNGOS drop).
