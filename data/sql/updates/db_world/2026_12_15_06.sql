@@ -1,3 +1,4 @@
+-- DB update 2026_12_15_05 -> 2026_12_15_06
 --
 DELETE FROM `creature_text` WHERE `CreatureID` IN (7439, 10738) AND `GroupID` = 0;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
