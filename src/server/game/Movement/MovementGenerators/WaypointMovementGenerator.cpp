@@ -145,7 +145,10 @@ void WaypointMovementGenerator<Creature>::ProcessWaypointArrival(Creature* creat
 
     bool pathEnded = (i_currentNode == i_path->Nodes.size() - 1) && !_repeating && !_done;
     if (pathEnded)
+    {
         _done = true;
+        creature->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
+    }
 
     UpdateHomePosition(creature, waypoint);
 
@@ -221,6 +224,9 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
     if (!creature->IsAlive())
         return;
 
+    // Only the catmullrom branch below tracks node passages on the spline
+    _smoothSplineLaunched = false;
+
     // Step two: node selection is done, build spline data
     creature->AddUnitState(UNIT_STATE_ROAMING_MOVE);
     WaypointNode const& waypoint = i_path->Nodes.at(i_currentNode);
@@ -238,11 +244,17 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
 
         bool hasDelayInSegment = false;
         uint32 segmentNodes = 0;
-        for (uint32 i = 0; i < i_path->Nodes.size(); ++i)
+
+        // A non-repeating path ends at its last node; only a repeating one wraps around to the first
+        uint32 const nodeCount = _repeating ? i_path->Nodes.size() : i_path->Nodes.size() - i_currentNode;
+
+        for (uint32 i = 0; i < nodeCount; ++i)
         {
             uint32 idx = (i_currentNode + i) % i_path->Nodes.size();
             WaypointNode const& node = i_path->Nodes.at(idx);
-            init.Path().push_back(G3D::Vector3(node.X, node.Y, node.Z));
+            float newZ = node.Z;
+            creature->UpdateAllowedPositionZ(node.X, node.Y, newZ);
+            init.Path().push_back(G3D::Vector3(node.X, node.Y, newZ));
             segmentNodes++;
 
             // Stop the segment at a waypoint with a delay
@@ -260,7 +272,9 @@ void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool rel
             {
                 uint32 idx = (i_currentNode + i) % i_path->Nodes.size();
                 WaypointNode const& node = i_path->Nodes.at(idx);
-                init.Path().push_back(G3D::Vector3(node.X, node.Y, node.Z));
+                float newZ = node.Z;
+                creature->UpdateAllowedPositionZ(node.X, node.Y, newZ);
+                init.Path().push_back(G3D::Vector3(node.X, node.Y, newZ));
             }
         }
 
@@ -400,6 +414,10 @@ bool WaypointMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 di
             creature->UpdateWaypointID(wpId);
             creature->UpdateCurrentWaypointInfo(wpId, wpPathId);
 
+            // The last node of a non-repeating path ends the walk: count the creature as stopped for its hooks
+            if (!_repeating && i_currentNode == i_path->Nodes.size() - 1)
+                creature->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
+
             if (passedWp.EventId && urand(0, 99) < passedWp.EventChance)
             {
                 creature->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
@@ -440,6 +458,7 @@ bool WaypointMovementGenerator<Creature>::DoUpdate(Creature* creature, uint32 di
                 uint32 const endPathId = i_path->Id;
                 _done = true;
                 _smoothSplineLaunched = false;
+                creature->ClearUnitState(UNIT_STATE_ROAMING_MOVE);
                 creature->UpdateCurrentWaypointInfo(0, 0);
                 if (CreatureAI* AI = creature->AI())
                     AI->PathEndReached(endPathId);
@@ -506,6 +525,10 @@ bool WaypointMovementGenerator<Creature>::GetResetPosition(float& x, float& y, f
 {
     // prevent a crash at empty waypoint path.
     if (!i_path || i_path->Nodes.empty())
+        return false;
+
+    // A finished non-repeating path no longer owns the creature's reset position.
+    if (_done)
         return false;
 
     ASSERT(i_currentNode < i_path->Nodes.size(), "WaypointMovementGenerator::GetResetPos: tried to reference a node id ({}) which is not included in path ({})", i_currentNode, i_path->Id);
@@ -678,8 +701,6 @@ void FlightPathMovementGenerator::DoFinalize(Player* player)
     player->RemovePlayerFlag(PLAYER_FLAGS_TAXI_BENCHMARK);
 }
 
-#define PLAYER_FLIGHT_SPEED 32.0f
-
 void FlightPathMovementGenerator::DoReset(Player* player)
 {
     uint32 end = GetPathAtMapEnd();
@@ -707,7 +728,7 @@ void FlightPathMovementGenerator::DoReset(Player* player)
     }
     init.SetFirstPointId(GetCurrentNode());
     init.SetFly();
-    init.SetVelocity(PLAYER_FLIGHT_SPEED);
+    init.SetVelocity(sWorld->getFloatConfig(CONFIG_TAXI_FLIGHT_SPEED));
     init.Launch();
 }
 

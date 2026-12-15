@@ -94,9 +94,20 @@ public:
     bool IsAnyCreatureInCombat() const;
 
     template <typename T>
-    void DespawnIf(T const& predicate)
+    void RemoveIf(T const& predicate)
     {
         storage_.remove_if(predicate);
+    }
+
+    /// Despawns every summon matching the predicate.
+    template <typename T>
+    void DespawnMatching(T predicate)
+    {
+        StorageType copy = storage_;
+        for (ObjectGuid guid : copy)
+            if (predicate(guid))
+                if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+                    summon->DespawnOrUnsummon();
     }
 
     void DoAction(int32 info, uint16 max = 0)
@@ -244,7 +255,7 @@ struct ScriptedAI : public CreatureAI
      * Hodir is in room until his Y position is below the Door position:
      * IsInRoom(doorPosition, AXIS_Y, false);
      */
-    bool IsInRoom(const Position* pos, Axis axis, bool above)
+    bool IsInRoom(Position const* pos, Axis axis, bool above)
     {
         if (!pos)
         {
@@ -389,7 +400,7 @@ struct ScriptedAI : public CreatureAI
     bool Is25ManRaid() const { return _difficulty & RAID_DIFFICULTY_MASK_25MAN; }
 
     template<class T> inline
-    const T& DUNGEON_MODE(const T& normal5, const T& heroic10) const
+    T const& DUNGEON_MODE(T const& normal5, T const& heroic10) const
     {
         switch (_difficulty)
         {
@@ -405,7 +416,7 @@ struct ScriptedAI : public CreatureAI
     }
 
     template<class T> inline
-    const T& RAID_MODE(const T& normal10, const T& normal25) const
+    T const& RAID_MODE(T const& normal10, T const& normal25) const
     {
         switch (_difficulty)
         {
@@ -421,7 +432,7 @@ struct ScriptedAI : public CreatureAI
     }
 
     template<class T> inline
-    const T& RAID_MODE(const T& normal10, const T& normal25, const T& heroic10, const T& heroic25) const
+    T const& RAID_MODE(T const& normal10, T const& normal25, T const& heroic10, T const& heroic25) const
     {
         switch (_difficulty)
         {
@@ -522,14 +533,14 @@ public:
     virtual void ScheduleTasks() { }
 
     void Reset() override { _Reset(); }
-    void JustEngagedWith(Unit* /*who*/) override { _JustEngagedWith(); }
+    void JustEngagedWith(Unit* who) override { _JustEngagedWith(who); }
     void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override { _EnterEvadeMode(why); }
     void JustDied(Unit* /*killer*/) override { _JustDied(); }
     void JustReachedHome() override { _JustReachedHome(); }
 
 protected:
     void _Reset();
-    void _JustEngagedWith();
+    void _JustEngagedWith(Unit* who);
     void _JustDied();
     void _JustReachedHome() { me->setActive(false); }
     void _EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER);

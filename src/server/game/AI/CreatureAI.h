@@ -158,7 +158,7 @@ public:
 
     virtual void SummonedCreatureEvade(Creature* /*summon*/) {}
 
-    // Called when hit by a spell
+    // Called when hit by a spell. caster is null for a spell cast by a GameObject without an owner.
     virtual void SpellHit(Unit* /*caster*/, SpellInfo const* /*spell*/) {}
 
     // Called when spell hits a target
@@ -211,6 +211,10 @@ public:
 
     // Called when owner attacks something
     virtual void OwnerAttacked(Unit* target) { OnOwnerCombatInteraction(target); }
+
+    virtual void OwnerCommandedPet(CommandStates /*command*/, Unit* /*target*/) { }
+
+    virtual void OwnerChangedPetReactState(ReactStates /*state*/) { }
 
     // Default handler for owner combat interactions — makes controlled creatures auto-engage
     void OnOwnerCombatInteraction(Unit* target);

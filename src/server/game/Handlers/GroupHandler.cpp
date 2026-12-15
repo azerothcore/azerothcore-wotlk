@@ -50,7 +50,7 @@ class Aura;
     -FIX sending PartyMemberStats
 */
 
-void WorldSession::SendPartyResult(PartyOperation operation, const std::string& member, PartyResult res, uint32 val /* = 0 */)
+void WorldSession::SendPartyResult(PartyOperation operation, std::string const& member, PartyResult res, uint32 val /* = 0 */)
 {
     WorldPacket data(SMSG_PARTY_COMMAND_RESULT, 4 + member.size() + 1 + 4 + 4);
     data << uint32(operation);
@@ -311,7 +311,7 @@ void WorldSession::HandleGroupAcceptOpcode(WorldPacket& recvData)
         // This can happen if the leader is zoning. To be removed once delayed actions for zoning are implemented
         if (!leader || leader->IsSpectator())
         {
-            group->RemoveAllInvites();
+            group->RemoveAllInvites(true);
             return;
         }
 
@@ -416,7 +416,7 @@ void WorldSession::HandleGroupUninviteGuidOpcode(WorldPacket& recvData)
 
     if (Player* player = grp->GetInvited(guid))
     {
-        player->UninviteFromGroup();
+        player->UninviteFromGroup(true);
         return;
     }
 
@@ -461,7 +461,7 @@ void WorldSession::HandleGroupUninviteOpcode(WorldPacket& recvData)
 
     if (Player* player = grp->GetInvited(membername))
     {
-        player->UninviteFromGroup();
+        player->UninviteFromGroup(true);
         return;
     }
 
@@ -555,11 +555,21 @@ void WorldSession::HandleLootRoll(WorldPacket& recvData)
     recvData >> itemSlot;
     recvData >> rollType;              // 0: pass, 1: need, 2: greed
 
+    if (rollType >= MAX_ROLL_TYPE)
+        return;
+
     Group* group = GetPlayer()->GetGroup();
     if (!group)
         return;
 
-    group->CountRollVote(GetPlayer()->GetGUID(), guid, rollType);
+    if (GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+    {
+        SendPlayTimeWarning(PTF_UNHEALTHY_TIME, 0);
+        rollType = ROLL_PASS;
+    }
+
+    if (!group->CountRollVote(GetPlayer()->GetGUID(), guid, rollType))
+        return;
 
     switch (rollType)
     {
@@ -894,7 +904,7 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
             {
                 AuraApplication const* aurApp = player->GetVisibleAura(i);
                 *data << uint32(aurApp ? aurApp->GetBase()->GetId() : 0);
-                *data << uint8(1);
+                *data << uint8(aurApp ? aurApp->GetFlags() : 0);
             }
         }
     }

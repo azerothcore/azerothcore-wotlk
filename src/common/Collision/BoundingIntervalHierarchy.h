@@ -78,7 +78,7 @@ private:
 public:
     BIH() { init_empty(); }
     template< class BoundsFunc, class PrimArray >
-    void build(const PrimArray& primitives, BoundsFunc& GetBounds, uint32 leafSize = 3, bool printStats = false)
+    void build(PrimArray const& primitives, BoundsFunc& GetBounds, uint32 leafSize = 3, bool printStats = false)
     {
         if (primitives.size() == 0)
         {
@@ -120,12 +120,16 @@ public:
     G3D::AABox const& bound() const { return bounds; }
 
     template<typename RayCallback>
-    void intersectRay(const G3D::Ray& r, RayCallback& intersectCallback, float& maxDist, bool stopAtFirstHit) const
+    void intersectRay(G3D::Ray const& r, RayCallback& intersectCallback, float& maxDist, bool stopAtFirstHit) const
     {
         float intervalMin = -1.f;
         float intervalMax = -1.f;
         G3D::Vector3 org = r.origin();
         G3D::Vector3 dir = r.direction();
+        // NaN makes every interval comparison false and the traversal would never terminate
+        if (!org.isFinite() || !dir.isFinite())
+            return;
+
         G3D::Vector3 invDir;
         for (int i = 0; i < 3; ++i)
         {
@@ -221,6 +225,9 @@ public:
                         }
                         // ray passes through both nodes
                         // push back node
+                        if (stackPos >= MAX_STACK_SIZE)
+                            return;
+
                         stack[stackPos].node = back;
                         stack[stackPos].tnear = (tb >= intervalMin) ? tb : intervalMin;
                         stack[stackPos].tfar = intervalMax;
@@ -283,7 +290,7 @@ public:
     }
 
     template<typename IsectCallback>
-    void intersectPoint(const G3D::Vector3& p, IsectCallback& intersectCallback) const
+    void intersectPoint(G3D::Vector3 const& p, IsectCallback& intersectCallback) const
     {
         if (!bounds.contains(p))
         {
@@ -329,6 +336,9 @@ public:
                         }
                         // point is in both nodes
                         // push back right node
+                        if (stackPos >= MAX_STACK_SIZE)
+                            return;
+
                         stack[stackPos].node = right;
                         stackPos++;
                         continue;

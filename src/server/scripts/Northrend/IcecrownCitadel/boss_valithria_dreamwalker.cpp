@@ -22,11 +22,11 @@
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
 #include "ObjectMgr.h"
+#include "PassiveAI.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
 #include "SpellScriptLoader.h"
 #include "icecrown_citadel.h"
-#include "PassiveAI.h"
 
 enum Texts
 {
@@ -139,23 +139,20 @@ enum Events
 
 enum Actions
 {
-    ACTION_ENTER_COMBAT = 1,
-    MISSED_PORTALS      = 2,
-    ACTION_DEATH        = 3,
+    ACTION_ENTER_COMBAT    = 1,
+    MISSED_PORTALS         = 2,
+    ACTION_DEATH           = 3,
+    ACTION_SETUP_ARCHMAGES = 4,
+};
+
+enum SummonGroups
+{
+    SUMMON_GROUP_ALL = 1,
+    SUMMON_GROUP_10  = 2,
+    SUMMON_GROUP_25  = 3,
 };
 
 Position const ValithriaSpawnPos = {4210.813f, 2484.443f, 364.9558f, 0.01745329f};
-
-class RisenArchmageCheck
-{
-public:
-    // look for all permanently spawned Risen Archmages that are not yet in combat
-    bool operator()(Creature* creature)
-    {
-        return creature->IsAlive() && creature->GetEntry() == NPC_RISEN_ARCHMAGE &&
-               creature->GetSpawnId() && !creature->IsInCombat();
-    }
-};
 
 struct ManaVoidSelector
 {
@@ -249,12 +246,8 @@ public:
                 creature->DespawnOrUnsummon();
                 return;
             case NPC_RISEN_ARCHMAGE:
-                if (!creature->GetSpawnId())
-                {
-                    creature->DespawnOrUnsummon();
-                    return;
-                }
-                break;
+                creature->DespawnOrUnsummon();
+                return;
             default:
                 return;
         }
@@ -345,7 +338,7 @@ public:
                 me->CastSpell(me, SPELL_ACHIEVEMENT_CHECK, true);
                 me->CastSpell((Unit*)nullptr, SPELL_DREAMWALKERS_RAGE, false);
                 _events.ScheduleEvent(EVENT_DREAM_SLIP, 3500ms);
-                if (Creature* lichKing = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_LICH_KING)))
+                if (Creature* lichKing = _instance->GetCreature(DATA_VALITHRIA_LICH_KING))
                     lichKing->AI()->EnterEvadeMode();
             }
             else if (!_over75PercentTalkDone && me->HealthAbovePctHealed(75, heal))
@@ -378,7 +371,7 @@ public:
                         _justDied = true;
                         Talk(SAY_VALITHRIA_DEATH);
                         _instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
-                        if (Creature* trigger = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_TRIGGER)))
+                        if (Creature* trigger = _instance->GetCreature(DATA_VALITHRIA_TRIGGER))
                             trigger->AI()->DoAction(ACTION_DEATH);
                     }
                 }
@@ -395,10 +388,12 @@ public:
                 me->SetDisplayId(11686);
                 me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
                 me->DespawnOrUnsummon(4s);
-                if (Creature* trigger = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_TRIGGER)))
+                if (Creature* trigger = _instance->GetCreature(DATA_VALITHRIA_TRIGGER))
                     Unit::Kill(me, trigger);
-                if (Creature* lichKing = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_LICH_KING)))
+
+                if (Creature* lichKing = _instance->GetCreature(DATA_VALITHRIA_LICH_KING))
                     lichKing->CastSpell(lichKing, SPELL_SPAWN_CHEST, false);
+
                 _instance->SetData(DATA_WEEKLY_QUEST_ID, 0); // show hidden npc if necessary
             }
         }
@@ -498,6 +493,16 @@ public:
         {
             _Reset();
             me->SetReactState(REACT_PASSIVE);
+            summons.DespawnAll();
+
+            me->SummonCreatureGroup(SUMMON_GROUP_ALL);
+            if (Is25ManRaid())
+                me->SummonCreatureGroup(SUMMON_GROUP_25);
+            else
+                me->SummonCreatureGroup(SUMMON_GROUP_10);
+
+            EntryCheckPredicate pred(NPC_RISEN_ARCHMAGE);
+            summons.DoAction(ACTION_SETUP_ARCHMAGES, pred);
         }
 
         void JustEnteredCombat(Unit* target) override
@@ -517,17 +522,14 @@ public:
             me->setActive(true);
             DoZoneInCombat();
             instance->SetBossState(DATA_VALITHRIA_DREAMWALKER, IN_PROGRESS);
-            if (Creature* valithria = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_VALITHRIA_DREAMWALKER)))
+            if (Creature* valithria = instance->GetCreature(DATA_VALITHRIA_DREAMWALKER))
                 valithria->AI()->DoAction(ACTION_ENTER_COMBAT);
-            if (Creature* lichKing = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_VALITHRIA_LICH_KING)))
+
+            if (Creature* lichKing = instance->GetCreature(DATA_VALITHRIA_LICH_KING))
                 lichKing->AI()->DoAction(ACTION_ENTER_COMBAT);
 
-            std::list<Creature*> archmages;
-            RisenArchmageCheck check;
-            Acore::CreatureListSearcher<RisenArchmageCheck> searcher(me, archmages, check);
-            Cell::VisitObjects(me, searcher, 100.0f);
-            for (std::list<Creature*>::iterator itr = archmages.begin(); itr != archmages.end(); ++itr)
-                (*itr)->AI()->DoAction(ACTION_ENTER_COMBAT);
+            EntryCheckPredicate pred(NPC_RISEN_ARCHMAGE);
+            summons.DoAction(ACTION_ENTER_COMBAT, pred);
         }
 
         void MoveInLineOfSight(Unit* /*who*/) override {}
@@ -551,7 +553,7 @@ public:
             {
                 instance->SetBossState(DATA_VALITHRIA_DREAMWALKER, NOT_STARTED);
                 me->m_Events.AddEventAtOffset(new ValithriaDespawner(me), 5s);
-                if (Creature* lichKing = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_VALITHRIA_LICH_KING)))
+                if (Creature* lichKing = instance->GetCreature(DATA_VALITHRIA_LICH_KING))
                     lichKing->AI()->EnterEvadeMode();
             }
         }
@@ -675,7 +677,6 @@ public:
             _events.ScheduleEvent(EVENT_FROSTBOLT_VOLLEY, 5s, 15s);
             _events.ScheduleEvent(EVENT_MANA_VOID, 20s, 25s);
             _events.ScheduleEvent(EVENT_COLUMN_OF_FROST, 10s, 20s);
-            _isInitialArchmage = me->GetSpawnId() != 0;
         }
 
         void JustEnteredCombat(Unit* who) override
@@ -689,10 +690,10 @@ public:
 
             if (_isInitialArchmage)
             {
-                if (Creature* lichKing = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_LICH_KING)))
+                if (Creature* lichKing = _instance->GetCreature(DATA_VALITHRIA_LICH_KING))
                     DoZoneInCombat(lichKing);
 
-                if (Creature* trigger = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_TRIGGER)))
+                if (Creature* trigger = _instance->GetCreature(DATA_VALITHRIA_TRIGGER))
                     DoZoneInCombat(trigger);
             }
         }
@@ -701,6 +702,8 @@ public:
         {
             if (action == ACTION_ENTER_COMBAT)
                 DoZoneInCombat();
+            else if (action == ACTION_SETUP_ARCHMAGES)
+                _isInitialArchmage = true;
         }
 
         void JustSummoned(Creature* summon) override
@@ -938,7 +941,7 @@ public:
 
         void IsSummonedBy(WorldObject* /*summoner*/) override
         {
-            if (Creature* valithria = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_DREAMWALKER)))
+            if (Creature* valithria = _instance->GetCreature(DATA_VALITHRIA_DREAMWALKER))
                 AttackStart(valithria);
         }
 
@@ -948,7 +951,7 @@ public:
                 return;
 
             if (!me->GetVictim())
-                if (Creature* valithria = ObjectAccessor::GetCreature(*me, _instance->GetGuidData(DATA_VALITHRIA_DREAMWALKER)))
+                if (Creature* valithria = _instance->GetCreature(DATA_VALITHRIA_DREAMWALKER))
                     if (valithria->IsAlive())
                         AttackStart(valithria);
 
@@ -1191,17 +1194,31 @@ class spell_dreamwalker_decay_periodic_timer_aura : public AuraScript
 
     bool Load() override
     {
-        _decayRate = GetId() != SPELL_TIMER_BLAZING_SKELETON ? 1000 : 5000;
+        switch (GetId())
+        {
+            case SPELL_TIMER_BLAZING_SKELETON:
+                _decayRate = 5000;
+                break;
+            case SPELL_TIMER_GLUTTONOUS_ABOMINATION:
+                _decayRate = 3000;
+                break;
+            case SPELL_TIMER_SUPPRESSER:
+                _decayRate = 2000;
+                break;
+            default:
+                _decayRate = 1000;
+                break;
+        }
         return true;
     }
 
+    // engine adds the fixed amplitude back every tick, so work out each interval from the tick number
+    // first two intervals are full length, decay starts from the third
     void DecayPeriodicTimer(AuraEffect* aurEff)
     {
-        int32 timer = aurEff->GetPeriodicTimer();
-        if (timer <= 5000)
-            return;
-
-        aurEff->SetPeriodicTimer(timer - _decayRate);
+        int32 amplitude = aurEff->GetAmplitude();
+        int32 interval = std::max<int32>(5000, amplitude - int32(aurEff->GetTickNumber() - 1) * _decayRate);
+        aurEff->SetPeriodicTimer(aurEff->GetPeriodicTimer() - (amplitude - interval));
     }
 
     void Register() override

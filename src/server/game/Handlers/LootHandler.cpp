@@ -17,8 +17,10 @@
 
 #include "Corpse.h"
 #include "Creature.h"
+#include "DatabaseEnv.h"
 #include "GameObject.h"
 #include "Group.h"
+#include "ItemRecovery.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
 #include "Object.h"
@@ -27,6 +29,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -39,6 +42,14 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     uint8 lootSlot = 0;
 
     recvData >> lootSlot;
+
+    // full CAIS restriction blocks item pickup from every loot source (GO/gather/item/corpse),
+    // not just the creature-corpse window guarded in HandleLootOpcode
+    if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+    {
+        player->SendLootError(lguid, LOOT_ERROR_PLAY_TIME_EXCEEDED);
+        return;
+    }
 
     if (lguid.IsGameObject())
     {
@@ -96,7 +107,8 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     sScriptMgr->OnPlayerAfterCreatureLoot(player);
 
     InventoryResult msg;
-    LootItem* lootItem = player->StoreLootItem(lootSlot, loot, msg);
+    CharacterDatabaseTransaction trans = lguid.IsItem() ? CharacterDatabase.BeginTransaction() : nullptr;
+    LootItem* lootItem = player->StoreLootItem(lootSlot, loot, msg, trans);
     if (msg != EQUIP_ERR_OK && lguid.IsItem() && loot->loot_type != LOOT_CORPSE)
     {
         lootItem->is_looted = true;
@@ -109,6 +121,12 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     // If player is removing the last LootItem, delete the empty container.
     if (loot->isLooted() && lguid.IsItem())
         DoLootRelease(lguid);
+
+    if (trans && trans->GetSize() > 0)
+    {
+        player->SaveInventoryAndGoldToDB(trans);
+        CharacterDatabase.CommitTransaction(trans);
+    }
 }
 
 void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
@@ -179,6 +197,15 @@ void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
 
     if (loot)
     {
+        // the money is zeroed and dropped from storage below no matter who is paid, so a fully
+        // restricted looter would destroy it rather than receive it. Bail before that teardown;
+        // reachable for windows not opened through HandleLootOpcode, e.g. chests and lockboxes.
+        if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+        {
+            player->SendLootError(guid, LOOT_ERROR_PLAY_TIME_EXCEEDED);
+            return;
+        }
+
         sScriptMgr->OnPlayerBeforeLootMoney(player, loot);
         loot->NotifyMoneyRemoved();
         if (shareMoney && player->GetGroup())      //item, pickpocket and players can be looted only single player
@@ -200,37 +227,80 @@ void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
 
             for (std::vector<Player*>::const_iterator i = playersNear.begin(); i != playersNear.end(); ++i)
             {
-                (*i)->ModifyMoney(goldPerPlayer);
-                (*i)->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, goldPerPlayer);
+                uint32 finalGold = goldPerPlayer;
+
+                if ((*i)->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+                    continue;
+
+                if ((*i)->HasPlayerFlag(PLAYER_FLAGS_PARTIAL_PLAY_TIME))
+                {
+                    finalGold /= 2;
+
+                    // a halved share that rounds down to nothing is not worth announcing
+                    if (!finalGold)
+                        continue;
+                }
+
+                (*i)->ModifyMoney(finalGold);
+                (*i)->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, finalGold);
 
                 WorldPacket data(SMSG_LOOT_MONEY_NOTIFY, 4 + 1);
-                data << uint32(goldPerPlayer);
+                data << uint32(finalGold);
                 data << uint8(playersNear.size() > 1 ? 0 : 1);     // Controls the text displayed in chat. 0 is "Your share is..." and 1 is "You loot..."
                 (*i)->SendDirectMessage(&data);
             }
         }
         else
         {
-            sScriptMgr->OnPlayerAfterCreatureLootMoney(player);
-            player->ModifyMoney(loot->gold);
-            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, loot->gold);
+            uint32 finalGold = loot->gold;
+            bool award = true; // full restriction already returned above
 
-            WorldPacket data(SMSG_LOOT_MONEY_NOTIFY, 4 + 1);
-            data << uint32(loot->gold);
-            data << uint8(1);   // "You loot..."
-            SendPacket(&data);
+            if (player->HasPlayerFlag(PLAYER_FLAGS_PARTIAL_PLAY_TIME))
+            {
+                finalGold /= 2;
+
+                // a halved amount that rounds down to nothing is not worth announcing
+                award = finalGold != 0;
+            }
+
+            // fire the hook regardless of the CAIS reduction, matching OnLootMoney below
+            sScriptMgr->OnPlayerAfterCreatureLootMoney(player);
+
+            if (award)
+            {
+                player->ModifyMoney(finalGold);
+                player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, finalGold);
+
+                WorldPacket data(SMSG_LOOT_MONEY_NOTIFY, 4 + 1);
+                data << uint32(finalGold);
+                data << uint8(1);   // "You loot..."
+                SendPacket(&data);
+            }
         }
 
+        // reports the amount that dropped, not the CAIS-reduced amount actually awarded;
+        // a script that grants money from this hook bypasses the play time restriction
         sScriptMgr->OnLootMoney(player, loot->gold);
 
         loot->gold = 0;
 
         // Delete the money loot record from the DB
         if (loot->containerGUID)
-            sLootItemStorage->RemoveStoredLootMoney(loot->containerGUID, loot);
+        {
+            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+            sLootItemStorage->RemoveStoredLootMoney(loot->containerGUID, loot, trans);
 
-        // Delete container if empty
-        if (loot->isLooted() && guid.IsItem())
+            // Delete container if empty
+            if (loot->isLooted() && guid.IsItem())
+                DoLootRelease(guid);
+
+            if (trans->GetSize() > 0)
+            {
+                player->SaveInventoryAndGoldToDB(trans);
+                CharacterDatabase.CommitTransaction(trans);
+            }
+        }
+        else if (loot->isLooted() && guid.IsItem())
             DoLootRelease(guid);
     }
 }
@@ -242,15 +312,33 @@ void WorldSession::HandleLootOpcode(WorldPacket& recvData)
     ObjectGuid guid;
     recvData >> guid;
 
+    Player* player = GetPlayer();
+
     // Check possible cheat
-    if (!GetPlayer()->IsAlive() || !guid.IsCreatureOrVehicle())
+    if (!player->IsAlive() || !guid.IsCreatureOrVehicle())
         return;
 
-    // interrupt cast
-    if (GetPlayer()->IsNonMeleeSpellCast(false))
-        GetPlayer()->InterruptNonMeleeSpells(false);
+    if (player->HasUnitFlag(UNIT_FLAG_STUNNED))
+    {
+        player->SendLootError(guid, LOOT_ERROR_STUNNED);
+        return;
+    }
 
-    GetPlayer()->SendLoot(guid, LOOT_CORPSE);
+    if (player->IsCharmed() || player->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) ||
+        player->m_mover != player || player->Unit::IsFalling())
+        return;
+
+    if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+    {
+        player->SendLootError(guid, LOOT_ERROR_PLAY_TIME_EXCEEDED);
+        return;
+    }
+
+    // interrupt cast
+    if (player->IsNonMeleeSpellCast(false))
+        player->InterruptNonMeleeSpells(false);
+
+    player->SendLoot(guid, LOOT_CORPSE);
 }
 
 void WorldSession::HandleLootReleaseOpcode(WorldPacket& recvData)
@@ -374,6 +462,17 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
         }
         else if (pItem->loot.isLooted() || !proto->HasFlag(ITEM_FLAG_HAS_LOOT))
         {
+            if (loot->loot_type == LOOT_DISENCHANTING && sWorld->getBoolConfig(CONFIG_ITEMDELETE_DISENCHANT))
+            {
+                // Materials left in the loot window vanish with the item, so only looted ones are owed back
+                RecoveryItemLoot looted;
+                for (LootItem const& lootItem : loot->items)
+                    if (lootItem.is_looted)
+                        looted.emplace_back(lootItem.itemid, lootItem.count);
+
+                ItemRecovery::Save(pItem, pItem->GetCount(), RECOVERY_ITEM_SOURCE_DISENCHANTED, 0, looted);
+            }
+
             player->DestroyItem(pItem->GetBagSlot(), pItem->GetSlot(), true);
             return;
         }
@@ -425,7 +524,8 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
 
     recvData >> lootguid >> slotid >> target_playerguid;
 
-    if (!_player->GetGroup() || _player->GetGroup()->GetMasterLooterGuid() != _player->GetGUID() || _player->GetGroup()->GetLootMethod() != MASTER_LOOT)
+    Group* group = _player->GetGroup();
+    if (!group || group->GetMasterLooterGuid() != _player->GetGUID() || group->GetLootMethod() != MASTER_LOOT)
     {
         _player->SendLootError(lootguid, LOOT_ERROR_DIDNT_KILL);
         return;
@@ -446,7 +546,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
         return;
     }
 
-    if (!_player->IsInRaidWith(target))
+    if (!_player->IsInRaidWith(target) || target->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
     {
         _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
         //LOG_DEBUG("network", "MasterLootItem: Player {} tried to give an item to ineligible player {} !", GetPlayer()->GetName(), target->GetName());
@@ -454,6 +554,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
     }
 
     Loot* loot = nullptr;
+    WorldObject* lootSource = nullptr;
 
     if (GetPlayer()->GetLootGUID().IsCreatureOrVehicle())
     {
@@ -462,6 +563,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
             return;
 
         loot = &creature->loot;
+        lootSource = creature;
     }
     else if (GetPlayer()->GetLootGUID().IsGameObject())
     {
@@ -470,23 +572,44 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
             return;
 
         loot = &pGO->loot;
+        lootSource = pGO;
     }
 
     if (!loot)
         return;
 
-    if (slotid >= loot->items.size() + loot->quest_items.size())
+    if (!group->IsMasterLootCandidate(target, lootSource))
     {
-        LOG_DEBUG("loot", "MasterLootItem: Player {} might be using a hack! (slot {}, size {})", GetPlayer()->GetName(), slotid, (unsigned long)loot->items.size());
+        _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
         return;
     }
 
-    LootItem& item = slotid >= loot->items.size() ? loot->quest_items[slotid - loot->items.size()] : loot->items[slotid];
+    QuestItem* qitem = nullptr;
+    QuestItem* ffaitem = nullptr;
+    QuestItem* conditem = nullptr;
+    LootItem* item = loot->LootItemInSlot(slotid, _player, &qitem, &ffaitem, &conditem, false);
+    if (!item || item->is_looted || item->freeforall || item->rollWinnerGUID ||
+        (!qitem && !conditem && !item->is_blocked))
+    {
+        _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
+        return;
+    }
+
+    uint32 const rollSlot = qitem ? uint32(loot->items.size() + qitem->index) : slotid;
+    for (Roll const* roll : group->GetRolls())
+    {
+        if (roll->isValid() && roll->getTarget() == loot && roll->itemSlot == rollSlot)
+        {
+            _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
+            return;
+        }
+    }
 
     ItemPosCountVec dest;
-    InventoryResult msg = target->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item.itemid, item.count);
-    if (!item.AllowedForPlayer(target, loot->sourceWorldObjectGUID))
+    InventoryResult msg = target->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);
+    if (!item->AllowedForPlayer(target, loot->sourceWorldObjectGUID))
         msg = EQUIP_ERR_YOU_CAN_NEVER_USE_THAT_ITEM;
+
     if (msg != EQUIP_ERR_OK)
     {
         if (msg == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS)
@@ -500,17 +623,30 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
     }
 
     // list of players allowed to receive this item in trade
-    AllowedLooterSet looters = item.GetAllowedLooters();
+    AllowedLooterSet looters = item->GetAllowedLooters();
 
     // not move item from loot to target inventory
-    Item* newitem = target->StoreNewItem(dest, item.itemid, true, item.randomPropertyId, looters);
-    target->SendNewItem(newitem, uint32(item.count), false, false, true);
-    target->UpdateLootAchievements(&item, loot);
+    Item* newitem = target->StoreNewItem(dest, item->itemid, true, item->randomPropertyId, looters);
+    target->SendNewItem(newitem, uint32(item->count), false, false, true);
+    target->UpdateLootAchievements(item, loot);
 
     // mark as looted
-    item.count = 0;
-    item.is_looted = true;
+    item->count = 0;
+    item->is_looted = true;
 
-    loot->NotifyItemRemoved(slotid);
-    --loot->unlootedCount;
+    if (qitem)
+    {
+        qitem->is_looted = true;
+        loot->NotifyQuestItemRemoved(qitem->index);
+    }
+    else
+    {
+        if (conditem)
+            conditem->is_looted = true;
+
+        loot->NotifyItemRemoved(slotid);
+    }
+
+    if (loot->unlootedCount > 0)
+        --loot->unlootedCount;
 }

@@ -27,8 +27,8 @@ namespace Movement
     {
         Location()  = default;
         Location(float x, float y, float z, float o) : Vector3(x, y, z), orientation(o) {}
-        Location(const Vector3& v) : Vector3(v) {}
-        Location(const Vector3& v, float o) : Vector3(v), orientation(o) {}
+        Location(Vector3 const& v) : Vector3(v) {}
+        Location(Vector3 const& v, float o) : Vector3(v), orientation(o) {}
 
         float orientation{0};
     };
@@ -68,11 +68,13 @@ namespace Movement
         int32           effect_start_time;
         int32           point_Idx;
         int32           point_Idx_offset;
+        // A vehicle exit the passenger asked for: the client plays the seat's voluntary exit animations
+        bool            VehicleExitVoluntary;
 
-        void init_spline(const MoveSplineInitArgs& args);
+        void init_spline(MoveSplineInitArgs const& args);
 
     protected:
-        [[nodiscard]] const MySpline::ControlArray& getPath() const { return spline.getPoints(); }
+        [[nodiscard]] MySpline::ControlArray const& getPath() const { return spline.getPoints(); }
         void computeParabolicElevation(float& el) const;
         void computeFallElevation(float& el) const;
 
@@ -91,7 +93,7 @@ namespace Movement
         void _Interrupt() { splineflags.done = true; }
 
     public:
-        void Initialize(const MoveSplineInitArgs&);
+        void Initialize(MoveSplineInitArgs const&);
         [[nodiscard]] bool Initialized() const { return !spline.empty(); }
 
         MoveSpline();
@@ -118,6 +120,7 @@ namespace Movement
         [[nodiscard]] bool Finalized() const { return splineflags.done; }
         [[nodiscard]] bool isCyclic() const { return splineflags.cyclic; }
         [[nodiscard]] bool isFalling() const { return splineflags.falling; }
+        [[nodiscard]] bool isParabolic() const { return splineflags.parabolic; }
         [[nodiscard]] bool isBoarding() const { return splineflags.transportEnter || splineflags.transportExit; }
         [[nodiscard]] Vector3 FinalDestination() const { return Initialized() ? spline.getPoint(spline.last()) : Vector3(); }
         [[nodiscard]] Vector3 CurrentDestination() const { return Initialized() ? spline.getPoint(point_Idx + 1) : Vector3(); }

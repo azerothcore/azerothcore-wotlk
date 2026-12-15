@@ -22,15 +22,16 @@
 #include "World.h"
 #include <map>
 #include <string>
+#include <string_view>
 
 #define MAX_CHANNEL_PASS_STR 31
 
 class ChannelMgr
 {
+public:
     typedef std::unordered_map<std::wstring, Channel*> ChannelMap;
     typedef std::map<std::string, ChannelRights> ChannelRightsMap;
 
-public:
     ChannelMgr(TeamId teamId) : _teamId(teamId)
     { }
 
@@ -40,11 +41,15 @@ public:
 
     Channel* GetJoinChannel(std::string const& name, uint32 channel_id);
     Channel* GetChannel(std::string const& name, Player* p, bool pkt = true);
+    void LeftChannel(std::string const& name);
+    [[nodiscard]] ChannelMap const& GetChannels() const { return channels; }
+    static bool MatchesBuiltInChannelPattern(std::string_view name, std::string_view pattern);
+    static bool IsBuiltInChannelName(std::string_view name);
     static void LoadChannels();
 
     static void LoadChannelRights();
-    static const ChannelRights& GetChannelRightsFor(const std::string& name);
-    static void SetChannelRightsFor(const std::string& name, const uint32& flags, const uint32& speakDelay, const std::string& joinmessage, const std::string& speakmessage, const std::set<uint32>& moderators);
+    static ChannelRights const& GetChannelRightsFor(std::string const& name);
+    static void SetChannelRightsFor(std::string const& name, uint32 const& flags, uint32 const& speakDelay, std::string const& joinmessage, std::string const& speakmessage, std::set<uint32> const& moderators);
     static uint32 _channelIdMax;
 
 private:

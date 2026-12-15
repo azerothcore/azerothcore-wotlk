@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameTime.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -142,6 +143,8 @@ struct boss_moroes : public BossAI
             _vanished = true;
             Talk(SAY_SPECIAL);
             DoCastSelf(SPELL_VANISH);
+            // Vanish has no Sanctuary effect; without this, projectiles already in flight land and break the stealth
+            me->m_lastSanctuaryTime = GameTime::GetGameTimeMS().count();
             me->SetImmuneToAll(true, true);
             me->SetReactState(REACT_PASSIVE);
             scheduler.Schedule(5s, 7s, [this](TaskContext)

@@ -25,7 +25,7 @@ results = {
     "Multiple blank lines check": "Passed",
     "Trailing whitespace check": "Passed",
     "SQL codestyle check": "Passed",
-    "INSERT & DELETE safety usage check": "Passed",
+    "INSERT, UPDATE & DELETE safety usage check": "Passed",
     "Missing semicolon check": "Passed",
     "Backtick check": "Passed",
     "Directory check": "Passed",
@@ -205,32 +205,58 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                     f"❌ Entries from {table_name} should not be deleted! {file_path} at line {line_number}\nIf this error is intended, please notify a maintainer")
                 check_failed = True
 
+    if spawn_filter_check(file, file_path):
+        check_failed = True
+
     # Handle the script error and update the result output
     if check_failed:
         error_handler = True
-        results["INSERT & DELETE safety usage check"] = "Failed"
+        results["INSERT, UPDATE & DELETE safety usage check"] = "Failed"
 
-# Strip a trailing "-- ..." line comment while ignoring any "--" that appears
-# inside a single- or double-quoted string literal (e.g. descriptions).
-def strip_inline_comment(text: str) -> str:
-    in_single_quote = False
-    in_double_quote = False
+# Reduce a line to the SQL it holds: block comments, inline comments and quoted literals are
+# dropped, with a string literal replaced by '' so a ";" inside one is not a terminator.
+# Returns the text plus the states carried to the next line: whether a block comment is still
+# open, and the quote of a string literal that continues past the end of this line (help text
+# written over several lines), which would otherwise read as SQL.
+def sanitize_sql_line(text: str, in_block_comment: bool, string_quote: str) -> tuple:
+    kept = []
     index = 0
     while index < len(text):
-        char = text[index]
-        # Skip backslash-escaped characters inside string literals (e.g. \')
-        if char == '\\' and (in_single_quote or in_double_quote):
+        if in_block_comment:
+            closing = text.find('*/', index)
+            if closing == -1:
+                return ''.join(kept).strip(), True, ''
+            in_block_comment = False
+            index = closing + 2
+            continue
+        if string_quote:
+            closing = index
+            while closing < len(text):
+                if text[closing] == '\\':
+                    closing += 2
+                    continue
+                if text[closing] == string_quote:
+                    break
+                closing += 1
+            if closing >= len(text):
+                return ''.join(kept).strip(), False, string_quote
+            index = closing + 1
+            string_quote = ''
+            continue
+        if text.startswith('/*', index):
+            in_block_comment = True
             index += 2
             continue
-        if char == "'" and not in_double_quote:
-            in_single_quote = not in_single_quote
-        elif char == '"' and not in_single_quote:
-            in_double_quote = not in_double_quote
-        elif (char == '-' and index + 1 < len(text) and text[index + 1] == '-'
-              and not in_single_quote and not in_double_quote):
-            return text[:index].strip()
+        if text.startswith('--', index):
+            break
+        if text[index] in "'\"":
+            string_quote = text[index]
+            index += 1
+            kept.append("''")
+            continue
+        kept.append(text[index])
         index += 1
-    return text.strip()
+    return ''.join(kept).strip(), in_block_comment, ''
 
 # Count how many parentheses are still open on a line, ignoring any that appear
 # inside string literals. A positive result means a value tuple continues on the
@@ -239,6 +265,181 @@ def open_paren_balance(text: str) -> int:
     without_strings = re.sub(r"'(?:\\.|[^'])*'", "", text)
     without_strings = re.sub(r'"(?:\\.|[^"])*"', "", without_strings)
     return without_strings.count('(') - without_strings.count(')')
+
+SPAWN_STATEMENT_START = re.compile(r"\b(?:DELETE|UPDATE)\b", re.IGNORECASE)
+# Statements that must end with a semicolon. A line beginning with one of these while
+# another statement is still open means the previous one was left unterminated.
+STATEMENT_START_KEYWORDS = ("SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE")
+STATEMENT_START_PATTERN = re.compile(r"^(SELECT|INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
+SPAWN_TABLE = r"(?:`(creature|gameobject)`|\b(creature|gameobject)\b)"
+# The target list, captured whole rather than matched table-first, so a spawn table named second
+# in a join or a comma list is seen too. Anchored and requiring FROM/SET, which keeps the
+# `ON DELETE CASCADE` and `ON UPDATE CURRENT_TIMESTAMP` of a DDL statement out.
+SPAWN_DELETE_TARGETS = re.compile(
+    r"^\s*DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(.*?)\bFROM\s+(.*?)(?:\bWHERE\b|$)",
+    re.IGNORECASE | re.DOTALL)
+SPAWN_UPDATE_TARGETS = re.compile(
+    r"^\s*UPDATE\s+(?:(?:LOW_PRIORITY|IGNORE)\s+)*(.*?)\bSET\b", re.IGNORECASE | re.DOTALL)
+# One table, optionally aliased. Anything else is a join, a comma list or a schema qualifier.
+PLAIN_SPAWN_TARGET = re.compile(rf"^\s*{SPAWN_TABLE}(?:\s+(?:AS\s+)?`?\w+`?)?\s*$", re.IGNORECASE)
+# Only these bound a statement to known rows: `guid` > 0 or `id` != 5 match without limiting.
+SPAWN_FILTER_OPERATORS = r"(?:=|\bIN\b|\bBETWEEN\b)"
+
+# The column token has to be bounded on both sides, otherwise `guid` would satisfy the `id`
+# requirement and `id1`/`id2`/`id3` (the pre-rename creature columns) would pass as `id`.
+def has_column_filter(statement: str, column: str) -> bool:
+    pattern = rf"(?:`{column}`|(?<![\w@`]){column}(?![\w`]))\s*{SPAWN_FILTER_OPERATORS}"
+    return re.search(pattern, statement, re.IGNORECASE) is not None
+
+SPAWN_TABLE_MENTION = re.compile(SPAWN_TABLE, re.IGNORECASE)
+SUBQUERY_START = re.compile(r"\(\s*(?:SELECT|WITH)\b", re.IGNORECASE)
+
+# A subquery bounds its own rows, not the ones the statement touches, so its predicates must not be
+# read as filters. Parentheses that merely group a predicate are kept, those are part of the filter.
+def strip_subqueries(text: str) -> str:
+    while True:
+        match = SUBQUERY_START.search(text)
+        if not match:
+            return text
+        depth = 0
+        for index in range(match.start(), len(text)):
+            if text[index] == '(':
+                depth += 1
+            elif text[index] == ')':
+                depth -= 1
+                if depth == 0:
+                    text = text[:match.start()] + " " + text[index + 1:]
+                    break
+        else:
+            return text  # unbalanced, so leave it whole rather than judge half a statement
+
+# Only the WHERE clause decides which rows are hit, so the `SET id` = ... of an UPDATE must not
+# count as a filter. Returns "" when there is no WHERE at all, which then reads as unfiltered.
+def where_clause(statement: str) -> str:
+    # A backticked `where` column would otherwise split the statement mid-SET
+    parts = re.split(r"(?<!`)\bWHERE\b(?!`)", strip_subqueries(statement), maxsplit = 1, flags = re.IGNORECASE)
+    return parts[1] if len(parts) > 1 else ""
+
+# Walk the line left to right dropping quoted literals and both comment styles, so a "--", a "/*"
+# or a ";" inside a string is not taken for a comment or a statement terminator. Returns the
+# sanitised text plus whether a block comment is left open for the following lines.
+def strip_sql_noise(text: str, in_block_comment: bool) -> tuple:
+    sanitized = []
+    index = 0
+    while index < len(text):
+        if in_block_comment:
+            closing = text.find('*/', index)
+            if closing == -1:
+                break
+            in_block_comment = False
+            index = closing + 2
+            sanitized.append(' ')
+            continue
+        if text.startswith('/*', index):
+            in_block_comment = True
+            index += 2
+            continue
+        if text.startswith('--', index) or text[index] == '#':
+            break
+        if text[index] in "'\"":
+            quote = text[index]
+            index += 1
+            while index < len(text):
+                if text[index] == '\\':
+                    index += 2
+                    continue
+                if text[index] == quote:
+                    index += 1
+                    break
+                index += 1
+            sanitized.append("''")
+            continue
+        sanitized.append(text[index])
+        index += 1
+    return ''.join(sanitized).strip(), in_block_comment
+
+# Spawns in `creature` and `gameobject` must be matched by both `id` and `guid`: a guid-only
+# statement hits whatever spawn owns that guid today, an id-only one hits every spawn of that entry
+# in the world. Returns whether a violation was found; the caller owns the result state.
+def spawn_filter_check(file: io, file_path: str) -> bool:
+    file.seek(0)  # Reset file pointer to the beginning
+    check_failed = False
+    in_block_comment = False
+    statement = ""
+    statement_line = 0
+
+    def report(clause: str, line_number: int, statement_name: str) -> bool:
+        # A disjunction needs real boolean parsing to judge, so it is refused rather than guessed at
+        if re.search(r"\bOR\b", clause, re.IGNORECASE):
+            print(f"❌ {statement_name} must not use OR. Use IN, or split it into one statement per "
+                  f"spawn. {file_path} at line {line_number}\n"
+                  f"If this error is intended, please notify a maintainer")
+            return True
+        missing = [column for column in ("id", "guid") if not has_column_filter(clause, column)]
+        if not missing:
+            return False
+        columns = " and ".join(f"`{column}`" for column in missing)
+        print(f"❌ {statement_name} must filter on both `id` and `guid` (missing: {columns}). "
+              f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer")
+        return True
+
+    # Which rows a join or a comma list touches cannot be judged without resolving aliases, and a
+    # schema qualifier is wrong anyway since the database name is configurable, so the form is
+    # refused rather than guessed at.
+    def report_indirect_target(targets: str, line_number: int, table: str) -> bool:
+        print(f"❌ A statement touching `{table}` must name it as its only target. Joins, "
+              f"comma-separated targets and schema qualifiers are not supported. "
+              f"{file_path} at line {line_number}\nIf this error is intended, please notify a maintainer")
+        return True
+
+    # Judged once the whole statement is accumulated, since DELETE, FROM and the table name can
+    # each sit on their own line
+    def report_when_spawn_statement(text: str, line_number: int) -> bool:
+        statement = strip_subqueries(text)
+        for pattern, keyword in ((SPAWN_DELETE_TARGETS, "DELETE FROM"), (SPAWN_UPDATE_TARGETS, "UPDATE")):
+            match = pattern.match(statement)
+            if not match:
+                continue
+            # A multi-table DELETE names its targets before FROM, so both halves have to be plain
+            targets = " ".join(group for group in match.groups() if group).strip()
+            table = SPAWN_TABLE_MENTION.search(targets)
+            if not table:
+                return False
+            name = table.group(1) or table.group(2)
+            if not PLAIN_SPAWN_TARGET.match(targets):
+                return report_indirect_target(targets, line_number, name)
+            return report(where_clause(statement), line_number, f"{keyword} `{name}`")
+        return False
+
+    for line_number, line in enumerate(file, start = 1):
+        text, in_block_comment = strip_sql_noise(line.strip(), in_block_comment)
+        if not text:
+            continue
+
+        remainder = text
+        while remainder:
+            if statement:
+                segment, terminator, rest = remainder.partition(';')
+                statement += " " + segment
+            else:
+                match = SPAWN_STATEMENT_START.search(remainder)
+                if not match:
+                    break
+                statement_line = line_number
+                segment, terminator, rest = remainder[match.start():].partition(';')
+                statement = segment
+            if not terminator:
+                break
+            if report_when_spawn_statement(statement, statement_line):
+                check_failed = True
+            statement = ""
+            remainder = rest.strip()
+
+    # An unterminated statement is reported by semicolon_check, but still judge it here
+    if statement and report_when_spawn_statement(statement, statement_line):
+        check_failed = True
+
+    return check_failed
 
 def semicolon_check(file: io, file_path: str) -> None:
     global error_handler, results
@@ -249,9 +450,17 @@ def semicolon_check(file: io, file_path: str) -> None:
     query_open = False
     in_block_comment = False
     inside_values_block = False
+    # Set while a string literal stays open past the end of a line
+    string_quote = ''
 
     lines = file.readlines()
     total_lines = len(lines)
+
+    # Leading keyword of the statement being read, when its first line identifies it,
+    # and the last line that held SQL (comments and blank lines excluded).
+    statement_keyword = None
+    last_statement_line = 0
+    last_statement_text = ''
 
     def get_next_non_blank_line(start):
         """ Get the next non-blank, non-comment line starting from `start` """
@@ -261,40 +470,56 @@ def semicolon_check(file: io, file_path: str) -> None:
                 return next_line
         return None
 
+    def report_missing_semicolon(line_number: int) -> None:
+        nonlocal check_failed
+        print(f"❌ Missing semicolon in {file_path} at line {line_number}")
+        check_failed = True
+
     for line_number, line in enumerate(lines, start=1):
         stripped_line = line.strip()
+
+        # Reduce the line to SQL: comments gone, string literals replaced by ''
+        stripped_line, in_block_comment, string_quote = sanitize_sql_line(
+            stripped_line, in_block_comment, string_quote)
 
         # Skip single-line comments
         if stripped_line.startswith('--'):
             continue
 
-        # Handle block comments
-        if in_block_comment:
-            if '*/' in stripped_line:
-                in_block_comment = False
-                stripped_line = stripped_line.split('*/', 1)[1].strip()
-            else:
-                continue
-        else:
-            if '/*' in stripped_line:
-                query_open = False  # Reset query state at start of block comment
-                in_block_comment = True
-                stripped_line = stripped_line.split('/*', 1)[0].strip()
-
         # Skip empty lines (unless inside values block)
         if not stripped_line and not inside_values_block:
             continue
 
-        # Remove inline comments after SQL (ignoring "--" inside string literals)
-        stripped_line = strip_inline_comment(stripped_line)
+        # Keep the line of the statement the reader is already inside, for messages
+        previous_sql_line = last_statement_line
+        previous_sql_text = last_statement_text
+        last_statement_line = line_number
+        last_statement_text = stripped_line.upper()
 
-        if stripped_line.upper().startswith("SET") and not stripped_line.endswith(";"):
-            print(f"❌ Missing semicolon in {file_path} at line {line_number}")
-            check_failed = True
+        # A `SET` statement ends with a semicolon. Inside an already open statement this
+        # line is the SET clause of an UPDATE, which the statement's own terminator covers.
+        if not query_open and stripped_line.upper().startswith("SET") and not stripped_line.endswith(";"):
+            report_missing_semicolon(line_number)
 
         # Detect query start
-        if not query_open and any(keyword in stripped_line.upper() for keyword in ["SELECT", "INSERT", "UPDATE", "DELETE", "REPLACE"]):
-            query_open = True
+        start_match = STATEMENT_START_PATTERN.match(stripped_line)
+        if not query_open:
+            if any(keyword in stripped_line.upper() for keyword in STATEMENT_START_KEYWORDS):
+                query_open = True
+                statement_keyword = start_match.group(1).upper() if start_match else None
+        elif start_match:
+            # A statement starting while another is still open means the previous one
+            # was never terminated: MySQL reads "DELETE ...\nUPDATE ...;" as a single
+            # statement and rejects it, which is how a broken update reaches the DB.
+            keyword = start_match.group(1).upper()
+            # A SELECT that carries on the open statement rather than starting a new one:
+            # INSERT ... SELECT, REPLACE ... SELECT, and a UNION branch
+            continues_statement = keyword == "SELECT" and (
+                statement_keyword in ("INSERT", "REPLACE")
+                or previous_sql_text.endswith(("UNION", "UNION ALL")))
+            if not continues_statement:
+                report_missing_semicolon(previous_sql_line)
+                statement_keyword = keyword
 
         # Detect start of a VALUES block
         upper_line = stripped_line.upper()
@@ -313,12 +538,13 @@ def semicolon_check(file: io, file_path: str) -> None:
             elif tail.endswith(';'):
                 # Complete single-line insert
                 query_open = False
+                statement_keyword = None
             else:
                 # Inline insert whose value tuple(s) are complete on this same line
                 # but the statement is not terminated with a semicolon
-                print(f"❌ Missing semicolon in {file_path} at line {line_number}")
-                check_failed = True
+                report_missing_semicolon(line_number)
                 query_open = False
+                statement_keyword = None
 
         if inside_values_block:
             if not stripped_line:
@@ -336,21 +562,25 @@ def semicolon_check(file: io, file_path: str) -> None:
                 else:
                     # Expect semicolon if this is the final row
                     if not stripped_line.endswith(';'):
-                        print(f"❌ Missing semicolon in {file_path} at line {line_number}")
-                        check_failed = True
+                        report_missing_semicolon(line_number)
                         inside_values_block = False
                         query_open = False
+                        statement_keyword = None
                     else:
                         inside_values_block = False  # Close block if semicolon was found
+                        query_open = False  # The last row terminated the statement too
+                        statement_keyword = None
 
         elif query_open and not inside_values_block:
             # Normal query handling (outside multi-row VALUES block)
-            if line_number == total_lines and not stripped_line.endswith(';'):
-                print(f"❌ Missing semicolon in {file_path} at the last line {line_number}")
-                check_failed = True
+            if stripped_line.endswith(';'):
                 query_open = False
-            elif stripped_line.endswith(';'):
-                query_open = False
+                statement_keyword = None
+
+    # A statement still open once the file ends was never terminated, whether its
+    # last line is the file's last line or is followed by blank lines or comments
+    if query_open or inside_values_block:
+        report_missing_semicolon(last_statement_line)
 
     if check_failed:
         error_handler = True

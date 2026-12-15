@@ -57,7 +57,7 @@ struct boss_ghazan : public BossAI
         });
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
         scheduler.Schedule(3s, [this](TaskContext context)
         {
@@ -73,7 +73,7 @@ struct boss_ghazan : public BossAI
             context.Repeat(7s, 9s);
         });
 
-        _JustEngagedWith();
+        _JustEngagedWith(who);
     }
 
     void DoAction(int32 type) override
@@ -134,7 +134,7 @@ class at_underbog_ghazan : public OnlyOnceAreaTriggerScript
 public:
     at_underbog_ghazan() : OnlyOnceAreaTriggerScript("at_underbog_ghazan") {}
 
-    bool _OnTrigger(Player* player, const AreaTrigger* /*at*/) override
+    bool _OnTrigger(Player* player, AreaTrigger const* /*at*/) override
     {
         if (InstanceScript* instance = player->GetInstanceScript())
         {

@@ -871,6 +871,39 @@ class spell_shredder_delivery : public SpellScript
     }
 };
 
+enum RefurbishedShredder
+{
+    SPELL_SELF_DESTRUCT_EFFECT = 49033
+};
+
+// 49025 - Self Destruct
+class spell_refurbished_shredder_self_destruct_aura : public AuraScript
+{
+    PrepareAuraScript(spell_refurbished_shredder_self_destruct_aura);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SELF_DESTRUCT_EFFECT });
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* shredder = GetTarget();
+        if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE || !shredder->IsCreature())
+            return;
+
+        // Explode while the rider still controls the shredder, so the blast uses the rider's faction
+        shredder->CastSpell(shredder, SPELL_SELF_DESTRUCT_EFFECT, true);
+        shredder->KillSelf();
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_refurbished_shredder_self_destruct_aura::HandleRemove,
+            EFFECT_1, SPELL_AURA_MOD_STUN, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 enum InfectedWorgenBite
 {
     SPELL_INFECTED_WORGEN_BITE = 53094,
@@ -1064,6 +1097,26 @@ class spell_frog_kiss : public SpellScript
     }
 };
 
+class spell_q12058_the_runic_prophecies : public SpellScript
+{
+    PrepareSpellScript(spell_q12058_the_runic_prophecies);
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetHitPlayer();
+
+        if (!player)
+            return;
+
+        player->Unit::Say(GetSpellInfo()->Effects[EFFECT_0].CalcValue());
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_q12058_the_runic_prophecies::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 void AddSC_grizzly_hills()
 {
     new npc_emily();
@@ -1074,6 +1127,7 @@ void AddSC_grizzly_hills()
     new npc_venture_co_straggler();
     new npc_lake_frog();
     RegisterSpellScript(spell_shredder_delivery);
+    RegisterSpellScript(spell_refurbished_shredder_self_destruct_aura);
     RegisterSpellScript(spell_infected_worgen_bite_aura);
     RegisterSpellScript(spell_z_check_aura);
     RegisterSpellScript(spell_warhead_detonate);
@@ -1082,4 +1136,5 @@ void AddSC_grizzly_hills()
     RegisterSpellScript(spell_q12227_outhouse_groans);
     RegisterSpellScript(spell_q12227_camera_shake);
     RegisterSpellScript(spell_frog_kiss);
+    RegisterSpellScript(spell_q12058_the_runic_prophecies);
 }

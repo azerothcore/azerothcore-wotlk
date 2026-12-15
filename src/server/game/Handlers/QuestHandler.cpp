@@ -283,6 +283,10 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
         {
             _player->RewardQuest(quest, reward, object);
 
+            if (Battleground* bg = _player->GetBattleground())
+                if (bg->GetBgTypeID(true) == BATTLEGROUND_AV)
+                    bg->ToBattlegroundAV()->HandleQuestComplete(questId, _player);
+
             // Special dialog status update (client does not query this)
             if (!quest->GetQuestMethod())
             {
@@ -501,10 +505,6 @@ void WorldSession::HandleQuestgiverCompleteQuest(WorldPacket& recvData)
             return;
         }
 
-        if (Battleground* bg = _player->GetBattleground())
-            if (bg->GetBgTypeID(true) == BATTLEGROUND_AV)
-                bg->ToBattlegroundAV()->HandleQuestComplete(questId, _player);
-
         if (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE)
         {
             if (quest->IsRepeatable())
@@ -544,15 +544,15 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
                 if (!player || player == _player || !player->IsInMap(_player))         // skip self
                     continue;
 
-                if (!player->SatisfyQuestStatus(quest, false))
+                if (player->GetQuestStatus(packet.QuestId) == QUEST_STATUS_REWARDED)
                 {
-                    _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_HAVE_QUEST);
+                    _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_FINISH_QUEST);
                     continue;
                 }
 
-                if (player->GetQuestStatus(packet.QuestId) == QUEST_STATUS_COMPLETE)
+                if (!player->SatisfyQuestStatus(quest, false))
                 {
-                    _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_FINISH_QUEST);
+                    _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_HAVE_QUEST);
                     continue;
                 }
 
@@ -629,7 +629,7 @@ void WorldSession::HandleQueryQuestsCompleted(WorldPacket& /*recvData*/)
     WorldPacket data(SMSG_QUERY_QUESTS_COMPLETED_RESPONSE, 4 + 4 * rew_count);
     data << uint32(rew_count);
 
-    const RewardedQuestSet& rewQuests = _player->getRewardedQuests();
+    RewardedQuestSet const& rewQuests = _player->getRewardedQuests();
     for (RewardedQuestSet::const_iterator itr = rewQuests.begin(); itr != rewQuests.end(); ++itr)
         data << uint32(*itr);
 

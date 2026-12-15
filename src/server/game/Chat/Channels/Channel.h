@@ -119,7 +119,7 @@ class ChannelRights
 {
 public:
     ChannelRights()  = default;
-    ChannelRights(const uint32& f, const uint32& d, std::string  jm, std::string  sm, std::set<uint32>  ml) : flags(f), speakDelay(d), joinMessage(std::move(jm)), speakMessage(std::move(sm)), moderators(std::move(ml)) {}
+    ChannelRights(uint32 const& f, uint32 const& d, std::string  jm, std::string  sm, std::set<uint32>  ml) : flags(f), speakDelay(d), joinMessage(std::move(jm)), speakMessage(std::move(sm)), moderators(std::move(ml)) {}
     uint32 flags{0};
     uint32 speakDelay{0};
     std::string joinMessage;
@@ -189,7 +189,7 @@ public:
     [[nodiscard]] bool HasFlag(uint8 flag) const { return _flags & flag; }
 
     void JoinChannel(Player* player, std::string const& pass);
-    void LeaveChannel(Player* player, bool send = true);
+    void LeaveChannel(Player* player, bool send = true, bool suspend = false);
     void KickOrBan(Player const* player, std::string const& badname, bool ban);
     void Kick(Player const* player, std::string const& badname) { KickOrBan(player, badname, false); }
     void Ban(Player const* player, std::string const& badname) { KickOrBan(player, badname, true); }
@@ -228,7 +228,7 @@ private:
     void MakeJoined(WorldPacket* data, ObjectGuid guid);                        //+ 0x00
     void MakeLeft(WorldPacket* data, ObjectGuid guid);                          //+ 0x01
     void MakeYouJoined(WorldPacket* data);                                      //+ 0x02
-    void MakeYouLeft(WorldPacket* data);                                        //+ 0x03
+    void MakeYouLeft(WorldPacket* data, bool suspend = false);                  //+ 0x03
     void MakeWrongPassword(WorldPacket* data);                                  //? 0x04
     void MakeNotMember(WorldPacket* data);                                      //? 0x05
     void MakeNotModerator(WorldPacket* data);                                   //? 0x06
@@ -236,7 +236,7 @@ private:
     void MakeOwnerChanged(WorldPacket* data, ObjectGuid guid);                  //? 0x08
     void MakePlayerNotFound(WorldPacket* data, std::string const& name);        //+ 0x09
     void MakeNotOwner(WorldPacket* data);                                       //? 0x0A
-    void MakeChannelOwner(WorldPacket* data);                                   //? 0x0B
+    void MakeChannelOwner(WorldPacket* data, WorldSession const* session);      //? 0x0B
     void MakeModeChange(WorldPacket* data, ObjectGuid guid, uint8 oldflags);    //+ 0x0C
     void MakeAnnouncementsOn(WorldPacket* data, ObjectGuid guid);               //+ 0x0D
     void MakeAnnouncementsOff(WorldPacket* data, ObjectGuid guid);              //+ 0x0E

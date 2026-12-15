@@ -71,6 +71,7 @@ enum Spells
     SPELL_INCITE_TERROR                     = 73070,
     SPELL_BLOODBOLT_WHIRL                   = 71772,
     SPELL_ANNIHILATE                        = 71322,
+    SPELL_CLEAR_ALL_STATUS_AILMENTS         = 70939,
 };
 
 enum Shadowmourne
@@ -224,8 +225,11 @@ public:
             me->setActive(true);
             DoZoneInCombat();
             Talk(SAY_AGGRO);
+
             if (instance->GetBossState(DATA_BLOOD_QUEEN_LANA_THEL) != DONE)
                 instance->SetBossState(DATA_BLOOD_QUEEN_LANA_THEL, IN_PROGRESS);
+
+            DoCastSelf(SPELL_CLEAR_ALL_STATUS_AILMENTS, true);
             _creditBloodQuickening = instance->GetData(DATA_BLOOD_QUICKENING_STATE) == IN_PROGRESS;
         }
 
@@ -245,7 +249,7 @@ public:
                 Map::PlayerList const& pl = me->GetMap()->GetPlayers();
                 for (Map::PlayerList::const_iterator itr = pl.begin(); itr != pl.end(); ++itr)
                     if (Player* p = itr->GetSource())
-                        p->KilledMonsterCredit(RAID_MODE(NPC_INFILTRATOR_MINCHAR_BQ, NPC_BLOOD_QUICKENING_CREDIT_25));
+                        p->KilledMonsterCredit(Is25ManRaid() ? NPC_BLOOD_QUICKENING_CREDIT_25 : NPC_INFILTRATOR_MINCHAR_BQ);
                 if (Creature* minchar = me->FindNearestCreature(NPC_INFILTRATOR_MINCHAR_BQ, 200.0f))
                 {
                     minchar->SetUInt32Value(UNIT_NPC_EMOTESTATE, 0);
@@ -359,7 +363,7 @@ public:
                     if (me->GetVictim())
                     {
                         std::list<Player*> myList;
-                        const Map::PlayerList& pl = me->GetMap()->GetPlayers();
+                        Map::PlayerList const& pl = me->GetMap()->GetPlayers();
                         for (Map::PlayerList::const_iterator itr = pl.begin(); itr != pl.end(); ++itr)
                             if (Player* p = itr->GetSource())
                                 if (p->IsAlive() && p != me->GetVictim() && !p->IsGameMaster() && !p->HasAura(SPELL_UNCONTROLLABLE_FRENZY))
@@ -429,7 +433,7 @@ public:
                     if (!me->HasReactState(REACT_PASSIVE))
                     {
                         std::list<Player*> myList;
-                        const Map::PlayerList& pl = me->GetMap()->GetPlayers();
+                        Map::PlayerList const& pl = me->GetMap()->GetPlayers();
                         for (Map::PlayerList::const_iterator itr = pl.begin(); itr != pl.end(); ++itr)
                             if (Player* p = itr->GetSource())
                                 if (p->IsAlive() && p != me->GetVictim() && p->GetGUID() != _offtankGUID && !p->IsGameMaster() && p->GetDistance(me) < 100.0f && !p->HasAura(SPELL_UNCONTROLLABLE_FRENZY))
@@ -452,7 +456,7 @@ public:
                     if (!me->HasReactState(REACT_PASSIVE))
                     {
                         std::list<Player*> myList;
-                        const Map::PlayerList& pl = me->GetMap()->GetPlayers();
+                        Map::PlayerList const& pl = me->GetMap()->GetPlayers();
                         for (Map::PlayerList::const_iterator itr = pl.begin(); itr != pl.end(); ++itr)
                             if (Player* p = itr->GetSource())
                                 if (p->IsAlive() && p != me->GetVictim() && p->GetGUID() != _offtankGUID && !p->IsGameMaster() && !p->HasAura(SPELL_PACT_OF_THE_DARKFALLEN) && !p->HasAura(SPELL_UNCONTROLLABLE_FRENZY))
@@ -476,7 +480,7 @@ public:
                     if (!me->HasReactState(REACT_PASSIVE))
                     {
                         std::list<Player*> myList;
-                        const Map::PlayerList& pl = me->GetMap()->GetPlayers();
+                        Map::PlayerList const& pl = me->GetMap()->GetPlayers();
                         for (Map::PlayerList::const_iterator itr = pl.begin(); itr != pl.end(); ++itr)
                             if (Player* p = itr->GetSource())
                                 if (p->IsAlive() && p != me->GetVictim() && p->GetGUID() != _offtankGUID && !p->IsGameMaster() && !p->HasAura(SPELL_PACT_OF_THE_DARKFALLEN) && !p->HasAura(SPELL_UNCONTROLLABLE_FRENZY))
@@ -555,7 +559,7 @@ public:
 
         void EnterEvadeMode(EvadeReason why) override
         {
-            const Map::PlayerList& pl = me->GetMap()->GetPlayers();
+            Map::PlayerList const& pl = me->GetMap()->GetPlayers();
             for (Map::PlayerList::const_iterator itr = pl.begin(); itr != pl.end(); ++itr)
                 if (Player* p = itr->GetSource())
                     if (p->IsAlive() && p->HasAura(SPELL_UNCONTROLLABLE_FRENZY))
@@ -730,7 +734,7 @@ class spell_blood_queen_frenzied_bloodthirst_aura : public AuraScript
     void OnApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         if (InstanceScript* instance = GetTarget()->GetInstanceScript())
-            if (Creature* bloodQueen = ObjectAccessor::GetCreature(*GetTarget(), instance->GetGuidData(DATA_BLOOD_QUEEN_LANA_THEL)))
+            if (Creature* bloodQueen = instance->GetCreature(DATA_BLOOD_QUEEN_LANA_THEL))
                 bloodQueen->AI()->Talk(EMOTE_BLOODTHIRST, GetTarget());
     }
 
@@ -739,7 +743,7 @@ class spell_blood_queen_frenzied_bloodthirst_aura : public AuraScript
         Unit* target = GetTarget();
         if (GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_EXPIRE)
             if (InstanceScript* instance = target->GetInstanceScript())
-                if (Creature* bloodQueen = ObjectAccessor::GetCreature(*target, instance->GetGuidData(DATA_BLOOD_QUEEN_LANA_THEL)))
+                if (Creature* bloodQueen = instance->GetCreature(DATA_BLOOD_QUEEN_LANA_THEL))
                     if (bloodQueen->IsAlive() && bloodQueen->IsInCombat())
                     {
                         // this needs to be done BEFORE charm aura or we hit an assert in Unit::SetCharmedBy
@@ -847,7 +851,7 @@ class spell_blood_queen_vampiric_bite : public SpellScript
         }
 
         if (InstanceScript* instance = GetCaster()->GetInstanceScript())
-            if (Creature* bloodQueen = ObjectAccessor::GetCreature(*GetCaster(), instance->GetGuidData(DATA_BLOOD_QUEEN_LANA_THEL)))
+            if (Creature* bloodQueen = instance->GetCreature(DATA_BLOOD_QUEEN_LANA_THEL))
                 bloodQueen->AI()->SetGUID(GetHitUnit()->GetGUID(), GUID_VAMPIRE);
     }
 
@@ -903,7 +907,7 @@ class spell_blood_queen_presence_of_the_darkfallen : public SpellScript
 class achievement_once_bitten_twice_shy : public AchievementCriteriaScript
 {
 public:
-    achievement_once_bitten_twice_shy(const char* name, uint8 spawnMode, bool wasVampire) : AchievementCriteriaScript(name), _spawnMode(spawnMode), _wasVampire(wasVampire) { }
+    achievement_once_bitten_twice_shy(char const* name, uint8 spawnMode, bool wasVampire) : AchievementCriteriaScript(name), _spawnMode(spawnMode), _wasVampire(wasVampire) { }
 
     bool OnCheck(Player* source, Unit* target, uint32 /*criteria_id*/) override
     {

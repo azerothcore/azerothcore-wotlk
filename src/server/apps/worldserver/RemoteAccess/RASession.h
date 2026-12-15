@@ -18,6 +18,7 @@
 #ifndef __RASESSION_H__
 #define __RASESSION_H__
 
+#include "IpAllowList.h"
 #include "Socket.h"
 #include <boost/asio/streambuf.hpp>
 #include <future>
@@ -32,14 +33,16 @@ public:
 
     void Start();
 
+    static void SetAllowList(Acore::Net::IpAllowList allowList) { _allowList = std::move(allowList); }
+
     const std::string GetRemoteIpAddress() const { return _socket.remote_endpoint().address().to_string(); }
     unsigned short GetRemotePort() const { return _socket.remote_endpoint().port(); }
 
 private:
     int Send(std::string_view data);
     std::string ReadString();
-    bool CheckAccessLevel(const std::string& user);
-    bool CheckPassword(const std::string& user, const std::string& pass);
+    bool CheckAccessLevel(std::string const& user);
+    bool CheckPassword(std::string const& user, std::string const& pass);
     bool ProcessCommand(std::string& command);
 
     static void CommandPrint(void* callbackArg, std::string_view text);
@@ -49,6 +52,8 @@ private:
     boost::asio::streambuf _readBuffer;
     boost::asio::streambuf _writeBuffer;
     std::promise<void>* _commandExecuting;
+
+    static Acore::Net::IpAllowList _allowList;
 };
 
 #endif

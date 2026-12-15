@@ -20,6 +20,7 @@
 #include "GridNotifiers.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -639,6 +640,12 @@ class spell_dru_lifebloom : public AuraScript
 {
     PrepareAuraScript(spell_dru_lifebloom);
 
+    enum Spells
+    {
+        SPELL_DRUID_AURA_OF_DESPAIR_1 = 62692,
+        SPELL_DRUID_AURA_OF_DESPAIR_2 = 64848
+    };
+
     bool Validate(SpellInfo const* /*spell*/) override
     {
         return ValidateSpellInfo({ SPELL_DRUID_LIFEBLOOM_FINAL_HEAL, SPELL_DRUID_LIFEBLOOM_ENERGIZE });
@@ -659,8 +666,12 @@ class spell_dru_lifebloom : public AuraScript
         {
             healAmount = caster->SpellHealingBonusDone(GetTarget(), finalHeal, healAmount, HEAL, aurEff->GetEffIndex(), 0.0f, stack);
             healAmount = GetTarget()->SpellHealingBonusTaken(caster, finalHeal, healAmount, HEAL, stack);
+
             // restore mana
-            int32 returnmana = (GetSpellInfo()->ManaCostPercentage * caster->GetCreateMana() / 100) * stack / 2;
+            int32 returnmana = GetSpellInfo()->ManaCostPercentage * caster->GetCreateMana() * stack / 100 / 2;
+            if (caster->HasAnyAuras(SPELL_DRUID_AURA_OF_DESPAIR_1, SPELL_DRUID_AURA_OF_DESPAIR_2))
+                returnmana /= 2;
+
             caster->CastCustomSpell(caster, SPELL_DRUID_LIFEBLOOM_ENERGIZE, &returnmana, nullptr, nullptr, true, nullptr, aurEff, GetCasterGUID());
         }
         GetTarget()->CastCustomSpell(GetTarget(), SPELL_DRUID_LIFEBLOOM_FINAL_HEAL, &healAmount, nullptr, nullptr, true, nullptr, aurEff, GetCasterGUID());
@@ -683,6 +694,9 @@ class spell_dru_lifebloom : public AuraScript
 
                     // mana amount
                     int32 mana = CalculatePct(caster->GetCreateMana(), GetSpellInfo()->ManaCostPercentage) * dispelInfo->GetRemovedCharges() / 2;
+                    if (caster->HasAnyAuras(SPELL_DRUID_AURA_OF_DESPAIR_1, SPELL_DRUID_AURA_OF_DESPAIR_2))
+                        mana /= 2;
+
                     caster->CastCustomSpell(caster, SPELL_DRUID_LIFEBLOOM_ENERGIZE, &mana, nullptr, nullptr, true, nullptr, nullptr, GetCasterGUID());
                 }
                 target->CastCustomSpell(target, SPELL_DRUID_LIFEBLOOM_FINAL_HEAL, &healAmount, nullptr, nullptr, true, nullptr, nullptr, GetCasterGUID());
@@ -1243,7 +1257,7 @@ class spell_dru_berserk : public SpellScript
 
             // reset dire bear maul cd
             for (auto& i : DireMaul)
-                caster->ToPlayer()->RemoveSpellCooldown(i, true);
+                caster->ToPlayer()->GetSpellHistory()->ResetCooldown(i, true);
         }
     }
 
@@ -1416,14 +1430,14 @@ class spell_dru_leader_of_the_pack : public AuraScript
             return;
 
         // 6 second internal cooldown
-        if (target->IsPlayer() && target->ToPlayer()->HasSpellCooldown(SPELL_DRUID_LEADER_OF_THE_PACK_HEAL))
+        if (target->IsPlayer() && target->ToPlayer()->GetSpellHistory()->HasCooldown(SPELL_DRUID_LEADER_OF_THE_PACK_HEAL))
             return;
 
         int32 bp = target->CountPctFromMaxHealth(healAmount);
         target->CastCustomSpell(SPELL_DRUID_LEADER_OF_THE_PACK_HEAL, SPELLVALUE_BASE_POINT0, bp, target, true, nullptr, aurEff);
 
         if (target->IsPlayer())
-            target->ToPlayer()->AddSpellCooldown(SPELL_DRUID_LEADER_OF_THE_PACK_HEAL, 0, 6 * IN_MILLISECONDS);
+            target->ToPlayer()->GetSpellHistory()->AddCooldown(SPELL_DRUID_LEADER_OF_THE_PACK_HEAL, 0, 6s);
 
         // Improved Leader of the Pack - mana regen (only for self-cast aura)
         if (aurEff->GetCasterGUID() == target->GetGUID())

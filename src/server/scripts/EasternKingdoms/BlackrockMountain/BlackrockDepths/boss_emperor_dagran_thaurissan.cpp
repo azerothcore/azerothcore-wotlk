@@ -32,8 +32,6 @@ enum Spells
     SPELL_AVATAROFFLAME         = 15636
 };
 
-#define DATA_PERCENT_DEAD_SENATORS 0
-
 struct boss_emperor_dagran_thaurissan : public BossAI
 {
     uint32 hasYelled       = 0;

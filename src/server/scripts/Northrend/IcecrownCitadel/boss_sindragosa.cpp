@@ -21,12 +21,12 @@
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
+#include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
 #include "SpellScriptLoader.h"
 #include "icecrown_citadel.h"
-#include "PassiveAI.h"
-#include "SpellAuraEffects.h"
 
 enum Texts
 {
@@ -141,15 +141,6 @@ enum Events
 
     // event groups
     EVENT_GROUP_LAND_PHASE          = 1,
-};
-
-enum FrostwingData
-{
-    DATA_MYSTIC_BUFFET_STACK    = 0,
-    DATA_FROSTWYRM_OWNER        = 1,
-    DATA_WHELP_MARKER           = 2,
-    DATA_LINKED_GAMEOBJECT      = 3,
-    DATA_TRAPPED_PLAYER         = 4,
 };
 
 enum MovementPoints
@@ -361,6 +352,12 @@ public:
             BossAI::EnterEvadeMode(why);
         }
 
+        void JustReachedHome() override
+        {
+            BossAI::JustReachedHome();
+            me->SetAnimTier(AnimTier::Ground);
+        }
+
         void KilledUnit(Unit* victim) override
         {
             if (victim->IsPlayer())
@@ -381,6 +378,7 @@ public:
 
                 me->setActive(true);
                 me->SetDisableGravity(true);
+                me->SetAnimTier(AnimTier::Fly);
                 me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                 me->SetSpeed(MOVE_RUN, 4.28571f);
                 float moveTime = me->GetExactDist(&SindragosaFlyInPos) / (me->GetSpeed(MOVE_RUN) * 0.001f);
@@ -582,6 +580,7 @@ public:
                     me->GetMotionMaster()->MoveIdle();
                     me->StopMoving();
                     me->SetDisableGravity(true);
+                    me->SetAnimTier(AnimTier::Fly);
                     me->GetMotionMaster()->MoveTakeoff(POINT_TAKEOFF, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 20.0f, 10.0f);
                     events.CancelEventGroup(EVENT_GROUP_LAND_PHASE);
                     events.ScheduleEvent(EVENT_AIR_PHASE, 110s);
@@ -1208,6 +1207,7 @@ public:
             if (!_summoned)
             {
                 me->SetDisableGravity(true);
+                me->SetAnimTier(AnimTier::Fly);
             }
         }
 
@@ -1217,6 +1217,7 @@ public:
             if (_summoned)
             {
                 me->SetDisableGravity(false);
+                me->SetAnimTier(AnimTier::Ground);
             }
         }
 
@@ -1339,6 +1340,7 @@ public:
             if (!_summoned)
             {
                 me->SetDisableGravity(true);
+                me->SetAnimTier(AnimTier::Fly);
             }
         }
 
@@ -1348,6 +1350,7 @@ public:
             if (_summoned)
             {
                 me->SetDisableGravity(false);
+                me->SetAnimTier(AnimTier::Ground);
             }
         }
 
@@ -1443,6 +1446,7 @@ public:
 
                         me->AttackStop();
                         me->SetDisableGravity(true);
+                        me->SetAnimTier(AnimTier::Fly);
                         float floorZ = me->GetMapHeight(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
                         float destZ;
                         if (floorZ > 190.0f) destZ = floorZ + 25.0f;
@@ -1526,16 +1530,16 @@ public:
         if (InstanceScript* instance = player->GetInstanceScript())
         {
             if (!instance->GetData(DATA_SPINESTALKER))
-                if (Creature* spinestalker = ObjectAccessor::GetCreature(*player, instance->GetGuidData(DATA_SPINESTALKER)))
+                if (Creature* spinestalker = instance->GetCreature(DATA_SPINESTALKER))
                     spinestalker->AI()->DoAction(ACTION_START_FROSTWYRM);
 
             if (!instance->GetData(DATA_RIMEFANG))
-                if (Creature* rimefang = ObjectAccessor::GetCreature(*player, instance->GetGuidData(DATA_RIMEFANG)))
+                if (Creature* rimefang = instance->GetCreature(DATA_RIMEFANG))
                     rimefang->AI()->DoAction(ACTION_START_FROSTWYRM);
 
             if (!instance->GetData(DATA_SINDRAGOSA_FROSTWYRMS) && instance->GetBossState(DATA_SINDRAGOSA) != IN_PROGRESS)
             {
-                if (Creature* sindragosa = ObjectAccessor::GetCreature(*player, instance->GetGuidData(DATA_SINDRAGOSA)))
+                if (Creature* sindragosa = instance->GetCreature(DATA_SINDRAGOSA))
                     sindragosa->AI()->DoAction(ACTION_START_FROSTWYRM);
             }
         }

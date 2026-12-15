@@ -24,7 +24,9 @@
 #include "LootMgr.h"
 #include "QueryResult.h"
 #include "SharedDefines.h"
+#include "Timer.h"
 #include <functional>
+#include <unordered_set>
 
 class Battlefield;
 class Battleground;
@@ -37,6 +39,7 @@ class Unit;
 class WorldObject;
 class WorldPacket;
 class WorldSession;
+class ToCloud9GroupHooks;
 
 struct MapEntry;
 
@@ -128,11 +131,11 @@ enum lfgGroupFlags
     GROUP_LFG_FLAG_IS_HEROIC                = 0x004
 };
 
-enum MailItemOnFullInventory
+enum MailItemOnFullInventoryFlags
 {
-    MAIL_ITEM_ON_FULL_INVENTORY_DISABLED    = 0,
-    MAIL_ITEM_ON_FULL_INVENTORY_LFG_ONLY    = 1,
-    MAIL_ITEM_ON_FULL_INVENTORY_EVERYWHERE  = 2,
+    MAIL_ITEM_ON_FULL_INVENTORY_FLAG_LFG        = 0x1,
+    MAIL_ITEM_ON_FULL_INVENTORY_FLAG_ALL_GROUPS = 0x2,
+    MAIL_ITEM_ON_FULL_INVENTORY_FLAG_RAID       = 0x4,
 };
 
 enum DifficultyPreventionChangeType
@@ -149,17 +152,22 @@ static const uint8 GroupUpdateLength[GROUP_UPDATE_FLAGS_COUNT] = { 0, 2, 2, 2, 1
 class Roll : public LootValidatorRef
 {
 public:
-    Roll(ObjectGuid _guid, LootItem const& li);
+    Roll(ObjectGuid _guid, LootItem const& li, bool _lootedInRaid);
     ~Roll();
     void setLoot(Loot* pLoot);
     Loot* getLoot();
     void targetObjectBuildLink();
 
+    void DisallowNeed(ObjectGuid playerGuid) { _disallowedNeedPlayers.insert(playerGuid); }
+    [[nodiscard]] bool CanPlayerNeed(ObjectGuid playerGuid) const { return !_disallowedNeedPlayers.contains(playerGuid); }
+    [[nodiscard]] bool IsVoteAllowed(ObjectGuid playerGuid, uint8 choice) const;
+
     ObjectGuid itemGUID;
     uint32 itemid;
     int32  itemRandomPropId;
     uint32 itemRandomSuffix;
-    uint8 itemCount;
+    uint32 itemCount;
+    bool lootedInRaid;
     typedef std::map<ObjectGuid, RollVote> PlayerVote;
     PlayerVote playerVote;                              //vote position correspond with player position (in group)
     uint8 totalPlayersRolling;
@@ -168,12 +176,16 @@ public:
     uint8 totalPass;
     uint8 itemSlot;
     uint8 rollVoteMask;
+
+private:
+    std::unordered_set<ObjectGuid> _disallowedNeedPlayers;
 };
 
 /** request member stats checken **/
 /** todo: uninvite people that not accepted invite **/
 class Group
 {
+    friend class ToCloud9GroupHooks;
 public:
     struct MemberSlot
     {
@@ -196,16 +208,18 @@ public:
     Group();
     ~Group();
 
+    void Update(uint32 diff);
+
     // group manipulation methods
     bool   Create(Player* leader);
     bool   LoadGroupFromDB(Field* field);
     void   LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles);
     bool   AddInvite(Player* player);
-    void   RemoveInvite(Player* player);
-    void   RemoveAllInvites();
+    void   RemoveInvite(Player* player, bool sendCancel = false);
+    void   RemoveAllInvites(bool sendCancel = false);
     bool   AddLeaderInvite(Player* player);
     bool   AddMember(Player* player, uint8 roles = 0);
-    bool   RemoveMember(ObjectGuid guid, const RemoveMethod& method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, const char* reason = nullptr);
+    bool   RemoveMember(ObjectGuid guid, RemoveMethod const& method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, char const* reason = nullptr);
     void   ChangeLeader(ObjectGuid guid);
     void   SetLootMethod(LootMethod method);
     void   SetLooterGuid(ObjectGuid guid);
@@ -226,7 +240,7 @@ public:
     ObjectGuid GetLeaderGUID() const;
     Player* GetLeader();
     ObjectGuid GetGUID() const;
-    const char* GetLeaderName() const;
+    char const* GetLeaderName() const;
     LootMethod GetLootMethod() const;
     ObjectGuid GetLooterGuid() const;
     ObjectGuid GetMasterLooterGuid() const;
@@ -235,11 +249,11 @@ public:
     // member manipulation methods
     bool IsMember(ObjectGuid guid) const;
     bool IsLeader(ObjectGuid guid) const;
-    ObjectGuid GetMemberGUID(const std::string& name);
+    ObjectGuid GetMemberGUID(std::string const& name);
     bool IsAssistant(ObjectGuid guid) const;
 
     Player* GetInvited(ObjectGuid guid) const;
-    Player* GetInvited(const std::string& name) const;
+    Player* GetInvited(std::string const& name) const;
 
     bool SameSubGroup(ObjectGuid guid1, ObjectGuid guid2) const;
     bool SameSubGroup(ObjectGuid guid1, MemberSlot const* slot2) const;
@@ -268,6 +282,7 @@ public:
     void SetTargetIcon(uint8 id, ObjectGuid whoGuid, ObjectGuid targetGuid);
     void SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags flag);
     void RemoveUniqueGroupMemberFlag(GroupMemberFlags flag);
+    [[nodiscard]] ObjectGuid GetTargetIcon(uint8 id) const { return id < TARGETICONCOUNT ? m_targetIcons[id] : ObjectGuid::Empty; }
 
     Difficulty GetDifficulty(bool isRaid) const;
     Difficulty GetDungeonDifficulty() const;
@@ -293,26 +308,35 @@ public:
     /*********************************************************/
 
     bool isRollLootActive() const;
-    void SendLootStartRoll(uint32 CountDown, uint32 mapid, const Roll& r);
+    void SendLootStartRoll(uint32 CountDown, uint32 mapid, Roll const& r);
     void SendLootStartRollToPlayer(uint32 countDown, uint32 mapId, Player* p, bool canNeed, Roll const& r);
     void SendPendingRollsToPlayer(Player* player, Map* map);
-    void SendLootRoll(ObjectGuid SourceGuid, ObjectGuid TargetGuid, uint8 RollNumber, uint8 RollType, const Roll& r, bool autoPass = false);
-    void SendLootRollWon(ObjectGuid SourceGuid, ObjectGuid TargetGuid, uint8 RollNumber, uint8 RollType, const Roll& r);
+    void SendLootRoll(ObjectGuid SourceGuid, ObjectGuid TargetGuid, uint8 RollNumber, uint8 RollType, Roll const& r, bool autoPass = false);
+    void SendLootRollWon(ObjectGuid SourceGuid, ObjectGuid TargetGuid, uint8 RollNumber, uint8 RollType, Roll const& r);
     void SendLootAllPassed(Roll const& roll);
     void SendLooter(Creature* creature, Player* pLooter);
     void GroupLoot(Loot* loot, WorldObject* pLootedObject);
     void NeedBeforeGreed(Loot* loot, WorldObject* pLootedObject);
     void MasterLoot(Loot* loot, WorldObject* pLootedObject);
+    [[nodiscard]] bool IsMasterLootCandidate(Player const* player, WorldObject const* lootSource) const;
     Rolls::iterator GetRoll(ObjectGuid Guid);
     void CountTheRoll(Rolls::iterator roll);
     bool CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choise);
     void EndRoll(Loot* loot);
+    void EndRoll(ObjectGuid lootSourceGuid);
     void RemovePlayerFromRolls(ObjectGuid guid);
+
+    // Snapshot of the active rolls, roll is deleted after a roll finishes. Do not cache the pointers across ticks.
+    [[nodiscard]] std::vector<Roll const*> GetRolls() const { return { RollId.begin(), RollId.end() }; }
 
     // related to disenchant rolls
     void ResetMaxEnchantingLevel();
 
     void LinkMember(GroupReference* pRef);
+
+    void StartLeaderOfflineTimer();
+    void StopLeaderOfflineTimer();
+    bool SelectNewPartyOrRaidLeader();
 
     // FG: evil hacks
     void BroadcastGroupUpdate(void);
@@ -344,6 +368,10 @@ protected:
     void SubGroupCounterDecrease(uint8 subgroup);
     void ToggleGroupMemberFlag(member_witerator slot, uint8 flag, bool apply);
 
+    void AddMemberWithGuid(ObjectGuid guid);
+    void ForcedDisband(bool hideDestroy = false);
+    void FinishRollOnTimeout(Rolls::iterator itr);
+
     MemberSlotList      m_memberSlots;
     GroupRefMgr     m_memberMgr;
     InvitesList         m_invitees;
@@ -365,6 +393,8 @@ protected:
     uint32              m_counter;                      // used only in SMSG_GROUP_LIST
     uint32              m_maxEnchantingLevel;
     uint8               m_lfgGroupFlags;
+    bool                LeaderOffline;
+    TimeTrackerSmall    LeaderOfflineTimer;
 
     // Xinef: change difficulty prevention
     uint32 _difficultyChangePreventionTime;

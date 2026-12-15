@@ -36,14 +36,17 @@
 #include "Pet.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "Realm.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
+#include "TC9Sidecar.h"
 #include "Transport.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
+#include <algorithm>
 
 namespace Acore
 {
@@ -277,6 +280,12 @@ void Battleground::Update(uint32 diff)
         if (!GetInvitedCount(TEAM_HORDE) && !GetInvitedCount(TEAM_ALLIANCE))
         {
             m_SetDeleteThis = true;
+
+            // Only needed for the sidecar notify inside SetStatus; queue and
+            // spectator code read the status within this manager pass, so do
+            // not change it on non-cluster servers.
+            if (sToCloud9Sidecar->ClusterModeEnabled())
+                SetStatus(STATUS_WAIT_LEAVE);
         }
 
         return;
@@ -368,33 +377,47 @@ inline void Battleground::_ProcessResurrect(uint32 diff)
     {
         if (GetReviveQueueSize())
         {
-            for (std::map<ObjectGuid, GuidVector>::iterator itr = m_ReviveQueue.begin(); itr != m_ReviveQueue.end(); ++itr)
+            std::map<ObjectGuid, GuidVector> reviveQueue;
+            reviveQueue.swap(m_ReviveQueue);
+
+            for (auto const& [guideGuid, queue] : reviveQueue)
             {
                 Creature* sh = nullptr;
-                for (ObjectGuid const& guid : itr->second)
+                bool castVisual = false;
+                for (ObjectGuid const& guid : queue)
                 {
                     Player* player = ObjectAccessor::FindPlayer(guid);
-                    if (!player)
+                    if (!player || !player->IsInWorld())
                         continue;
 
-                    if (!sh && player->IsInWorld())
+                    if (!player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
                     {
-                        sh = player->GetMap()->GetCreature(itr->first);
-                        // only for visual effect
-                        if (sh)
-                            // Spirit Heal, effect 117
-                            sh->CastSpell(sh, SPELL_SPIRIT_HEAL, true);
+                        player->RemoveAurasDueToSpell(SPELL_WAITING_FOR_RESURRECT);
+                        continue;
+                    }
+
+                    if (!sh)
+                        sh = player->GetMap()->GetCreature(guideGuid);
+
+                    if (!sh || !sh->IsWithinDistInMap(player, AREA_SPIRIT_HEALER_RANGE))
+                    {
+                        player->RemoveAurasDueToSpell(SPELL_WAITING_FOR_RESURRECT);
+                        continue;
+                    }
+
+                    if (!castVisual)
+                    {
+                        // only for visual effect - Spirit Heal, effect 117
+                        sh->CastSpell(sh, SPELL_SPIRIT_HEAL, true);
+                        castVisual = true;
                     }
 
                     // Resurrection visual
                     player->CastSpell(player, SPELL_RESURRECTION_VISUAL, true);
                     m_ResurrectQueue.push_back(guid);
                 }
-
-                itr->second.clear();
             }
 
-            m_ReviveQueue.clear();
             m_LastResurrectTime = 0;
         }
         else
@@ -408,6 +431,13 @@ inline void Battleground::_ProcessResurrect(uint32 diff)
             Player* player = ObjectAccessor::FindPlayer(guid);
             if (!player)
                 continue;
+
+            if (!player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+            {
+                player->RemoveAurasDueToSpell(SPELL_WAITING_FOR_RESURRECT);
+                continue;
+            }
+
             player->ResurrectPlayer(1.0f);
             player->CastSpell(player, 6962, true);
             player->CastSpell(player, SPELL_SPIRIT_HEAL_MANA, true);
@@ -593,21 +623,19 @@ inline void Battleground::_ProcessJoin(uint32 diff)
 
                     player->RemoveAurasDueToSpell(SPELL_ARENA_PREPARATION);
                     player->ResetAllPowers();
-                    // remove auras with duration lower than 30s
-                    Unit::AuraApplicationMap& auraMap = player->GetAppliedAuras();
-                    for (Unit::AuraApplicationMap::iterator iter = auraMap.begin(); iter != auraMap.end();)
+                    // remove auras with duration lower than 30s, from the pet too
+                    auto isShortBuff = [](AuraApplication const* aurApp)
                     {
-                        AuraApplication* aurApp = iter->second;
-                        Aura* aura = aurApp->GetBase();
-                        if (!aura->IsPermanent()
-                                && aura->GetDuration() <= 30 * IN_MILLISECONDS
-                                && aurApp->IsPositive()
-                                // && (!aura->GetSpellInfo()->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES)) Xinef: condition, ALL buffs should be removed
-                                && (!aura->HasEffectType(SPELL_AURA_MOD_INVISIBILITY)))
-                            player->RemoveAura(iter);
-                        else
-                            ++iter;
-                    }
+                        Aura const* aura = aurApp->GetBase();
+                        return !aura->IsPermanent()
+                            && aura->GetDuration() <= 30 * IN_MILLISECONDS
+                            && aurApp->IsPositive()
+                            && !aura->HasEffectType(SPELL_AURA_MOD_INVISIBILITY);
+                    };
+
+                    player->RemoveAppliedAuras(isShortBuff);
+                    if (Pet* pet = player->GetPet())
+                        pet->RemoveAppliedAuras(isShortBuff);
 
                     player->UpdateObjectVisibility(true);
                 }
@@ -821,6 +849,9 @@ void Battleground::EndBattleground(PvPTeamId winnerTeamId)
     RemoveFromBGFreeSlotQueue();
     SetStatus(STATUS_WAIT_LEAVE);
     SetWinner(winnerTeamId);
+
+    if (GetBgTypeID() == BATTLEGROUND_RB && sWorld->getIntConfig(CONFIG_BATTLEGROUND_RANDOM_CHECK_MAP_MIN_PLAYERS) == RANDOM_BG_CHECK_MAP_MIN_PLAYERS_DEMAND)
+        sBattlegroundMgr->RecordRandomBGDemand(GetBracketId(), std::min(GetPeakPlayersCountByTeam(TEAM_ALLIANCE), GetPeakPlayersCountByTeam(TEAM_HORDE)));
 
     if (winnerTeamId == PVP_TEAM_ALLIANCE)
     {
@@ -1071,6 +1102,11 @@ void Battleground::RemovePlayerAtLeave(Player* player)
     // if the player was a match participant
     if (participant)
     {
+        if (sToCloud9Sidecar->ClusterModeEnabled())
+            sToCloud9Sidecar->OnPlayerLeftBattleground(player->GetGUID().GetCounter(),
+                                                       player->GetGUID().GetRealmID(),
+                                                       GetInstanceID());
+
         player->ClearAfkReports();
 
         WorldPacket data;
@@ -1403,6 +1439,21 @@ bool Battleground::UpdatePlayerScore(Player* player, uint32 type, uint32 value, 
 
 void Battleground::AddPlayerToResurrectQueue(ObjectGuid npc_guid, ObjectGuid player_guid)
 {
+    if (std::find(m_ResurrectQueue.begin(), m_ResurrectQueue.end(), player_guid) != m_ResurrectQueue.end())
+        return;
+
+    for (auto& [guideGuid, queue] : m_ReviveQueue)
+    {
+        auto it = std::find(queue.begin(), queue.end(), player_guid);
+        if (it == queue.end())
+            continue;
+
+        if (guideGuid == npc_guid)
+            return;
+
+        queue.erase(it);
+    }
+
     m_ReviveQueue[npc_guid].push_back(player_guid);
 
     Player* player = ObjectAccessor::FindPlayer(player_guid);
@@ -1434,7 +1485,7 @@ void Battleground::RelocateDeadPlayers(ObjectGuid queueIndex)
         for (ObjectGuid const& guid : ghostList)
         {
             Player* player = ObjectAccessor::FindPlayer(guid);
-            if (!player)
+            if (!player || !player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
                 continue;
 
             if (!closestGrave)
@@ -1888,4 +1939,12 @@ void Battleground::RewardXPAtKill(Player* killer, Player* victim)
 uint8 Battleground::GetUniqueBracketId() const
 {
     return GetMaxLevel() / 10;
+}
+
+void Battleground::SetStatus(BattlegroundStatus Status)
+{
+    m_Status = Status;
+
+    if (sToCloud9Sidecar->ClusterModeEnabled() && GetInstanceID() != 0)
+        sToCloud9Sidecar->OnBattlegroundStatusChanged(GetInstanceID(), Status);
 }
