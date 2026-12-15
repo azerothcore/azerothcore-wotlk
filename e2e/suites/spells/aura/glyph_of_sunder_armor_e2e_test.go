@@ -3,12 +3,16 @@
 package aura_test
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql"
 
+	"github.com/azerothcore/AzerothGhost/client"
 	"github.com/azerothcore/AzerothGhost/e2e/e2eharness"
 	"github.com/azerothcore/azerothcore-wotlk/e2e/internal/meta"
 )
@@ -21,7 +25,9 @@ import (
 //
 // Drive: a level 80 warrior with a dagger and the glyph aura stands behind one training dummy, with a second dummy
 // 2.5 yd to its side, and casts Sunder Armor at the first until one cast lands on both.
-// Oracle: the 58567 stacks each dummy gained from that single cast: one each when fixed, two each with the bug.
+// Oracle: the targets of each cast's 7386 SMSG_SPELL_GO, hit or missed, hold only the main dummy (with the bug they
+// also hold the side one), and the cast that lands on both adds one 58567 stack to each: two each with the bug. The
+// target list catches the bug even when one of the two 7386 hits misses, which leaves one stack on each dummy.
 
 const (
 	glyphSunderSpellSunder = uint32(7386)
@@ -32,8 +38,68 @@ const (
 	glyphSunderDummyMain = uint32(31144) // Grandmaster's Training Dummy, L80
 	glyphSunderDummySide = uint32(32667) // Master's Training Dummy, L70
 	// Sunder Armor or its jump is dodged, parried or missed now and then; each cast is judged on its own.
-	glyphSunderMaxCasts = 4
+	glyphSunderMaxCasts    = 4
+	glyphSunderMissReflect = uint8(11)
 )
+
+// watchSunderTargets returns a channel that receives the hit and miss targets of each of the warrior's Sunder Armor
+// SMSG_SPELL_GO packets: packed caster item/caster, packed caster, castCount u8, spellId u32, castFlags u32, time u32,
+// hitCount u8 and a u64 per hit, then missCount u8 and per miss a u64, the miss condition u8 and, for a reflect, the
+// reflect result u8.
+func watchSunderTargets(t *testing.T, bot *e2eharness.ScenarioBot) <-chan []uint64 {
+	t.Helper()
+	casts := make(chan []uint64, glyphSunderMaxCasts)
+	cancel := bot.World.AddPacketHook(func(opcode uint16, data []byte) {
+		if opcode != client.SmsgSpellGo {
+			return
+		}
+		r := bytes.NewReader(data)
+		if _, ok := readPackedGUID(r); !ok {
+			return
+		}
+		caster, ok := readPackedGUID(r)
+		var head struct {
+			CastCount uint8
+			SpellID   uint32
+			CastFlags uint32
+			Time      uint32
+			HitCount  uint8
+		}
+		if !ok || caster != bot.GUID || binary.Read(r, binary.LittleEndian, &head) != nil ||
+			head.SpellID != glyphSunderSpellSunder {
+			return
+		}
+		targets := make([]uint64, head.HitCount)
+		if binary.Read(r, binary.LittleEndian, targets) != nil {
+			return
+		}
+		missCount, err := r.ReadByte()
+		if err != nil {
+			return
+		}
+		for range missCount {
+			var miss struct {
+				GUID      uint64
+				Condition uint8
+			}
+			if binary.Read(r, binary.LittleEndian, &miss) != nil {
+				return
+			}
+			if miss.Condition == glyphSunderMissReflect {
+				if _, err := r.ReadByte(); err != nil {
+					return
+				}
+			}
+			targets = append(targets, miss.GUID)
+		}
+		select {
+		case casts <- targets:
+		default:
+		}
+	})
+	t.Cleanup(cancel)
+	return casts
+}
 
 func TestAC_25766_GlyphOfSunderArmorOneStackPerTarget(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
@@ -80,6 +146,7 @@ func TestAC_25766_GlyphOfSunderArmorOneStackPerTarget(t *testing.T) {
 	warrior.CheatPower(t)
 	warrior.GM(t, ".cheat cooldown on")
 	warrior.FlushWorld(t)
+	sunderCasts := watchSunderTargets(t, warrior)
 
 	for range glyphSunderMaxCasts {
 		mainBefore := warrior.UnitAuraStacks(mainDummy, glyphSunderSpellDebuff)
@@ -88,6 +155,17 @@ func TestAC_25766_GlyphOfSunderArmorOneStackPerTarget(t *testing.T) {
 		if !res.Success {
 			e2eharness.Preconditionf(t, "Sunder Armor at dummy 0x%X failed: %s", mainDummy,
 				e2eharness.SpellFailReasonName(res.FailReason))
+		}
+		var targets []uint64
+		select {
+		case targets = <-sunderCasts:
+		case <-time.After(5 * time.Second):
+			e2eharness.HarnessFailf(t, "no SMSG_SPELL_GO for Sunder Armor")
+		}
+		t.Logf("Sunder Armor SMSG_SPELL_GO targets: %#x", targets)
+		if slices.Contains(targets, sideDummy) {
+			e2eharness.ConfirmedBugf(t, 25766, "the Sunder Armor cast jumped to the side dummy 0x%X: targets %#x",
+				sideDummy, targets)
 		}
 		// Every stack of one cast lands in the same server update, so the first change plus a short settle shows it.
 		for deadline := time.Now().Add(1500 * time.Millisecond); time.Now().Before(deadline); {
