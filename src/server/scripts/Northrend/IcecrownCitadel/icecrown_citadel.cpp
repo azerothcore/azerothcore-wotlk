@@ -34,6 +34,7 @@
 #include "SmartAI.h"
 #include "SpellAuraEffects.h"
 #include "SpellScriptLoader.h"
+#include "Transport.h"
 
 enum Texts
 {
@@ -2520,6 +2521,48 @@ private:
     ObjectGuid _triggerGuid;
 };
 
+// 202220 - Lady Deathwhisper Elevator
+struct go_lady_deathwhisper_elevator : public GameObjectAI
+{
+    go_lady_deathwhisper_elevator(GameObject* go) : GameObjectAI(go) {}
+
+    void DoAction(int32 action) override
+    {
+        if (action != ACTION_START_DEATHWHISPER_ELEVATOR)
+            return;
+
+        _scheduler.CancelAll();
+        _scheduler.Schedule(5s, [this](TaskContext /*context*/)
+        {
+            ReverseDirection();
+        });
+    }
+
+    void JustReachedStopPoint() override
+    {
+        // Retail reverses every 20 seconds, so each stop lasts what the leg just ridden leaves of that
+        StaticTransport const* transport = me->ToStaticTransport();
+        uint32 const legTime = me->GetGoState() == GO_STATE_ACTIVE ? transport->GetPauseTime() : transport->GetPeriod() - transport->GetPauseTime();
+        _scheduler.Schedule(20s - Milliseconds(legTime), [this](TaskContext /*context*/)
+        {
+            ReverseDirection();
+        });
+    }
+
+    void ReverseDirection()
+    {
+        me->SetGoState(me->GetGoState() == GO_STATE_READY ? GO_STATE_ACTIVE : GO_STATE_READY);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
+};
+
 // 70227 - Empowered Blood
 class spell_icc_empowered_blood : public AuraScript
 {
@@ -4449,6 +4492,7 @@ void AddSC_icecrown_citadel()
     RegisterIcecrownCitadelCreatureAI(npc_darkfallen_advisor);
     RegisterIcecrownCitadelCreatureAI(npc_darkfallen_tactician);
     RegisterGameObjectAI(go_empowering_blood_orb);
+    RegisterGameObjectAI(go_lady_deathwhisper_elevator);
     RegisterSpellScript(spell_icc_empowered_blood);
     RegisterSpellScript(spell_icc_empowered_blood_3);
     RegisterSpellScript(spell_icc_siphon_essence);

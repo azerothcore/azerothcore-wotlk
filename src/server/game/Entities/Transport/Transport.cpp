@@ -1017,6 +1017,10 @@ void StaticTransport::Update(uint32 diff)
     }
 
     RelocateToProgress(GetPathProgress());
+
+    // The parked checks above return early, so landing on the stop here means it was reached this tick
+    if (GetPauseTime() && AI() && GetPathProgress() == (GetGoState() == GO_STATE_READY ? 0 : GetPauseTime()))
+        AI()->JustReachedStopPoint();
 }
 
 void StaticTransport::RelocateToProgress(uint32 progress)
