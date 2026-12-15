@@ -17,6 +17,7 @@
 
 #include "AreaDefines.h"
 #include "Containers.h"
+#include "GameObjectAI.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Map.h"
