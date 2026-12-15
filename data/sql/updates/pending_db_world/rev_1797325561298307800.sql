@@ -1,0 +1,4 @@
+--
+DELETE FROM `spell_script_names` WHERE `spell_id` = 7386 AND `ScriptName` = 'spell_warr_sunder_armor';
+INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
+(7386, 'spell_warr_sunder_armor');
