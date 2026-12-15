@@ -5772,7 +5772,6 @@ bool Player::isAllowedToLoot(Creature const* creature)
 
     switch (thisGroup->GetLootMethod())
     {
-        case MASTER_LOOT:
         case FREE_FOR_ALL:
             return true;
         case ROUND_ROBIN:
@@ -5784,8 +5783,9 @@ bool Player::isAllowedToLoot(Creature const* creature)
             return loot->hasItemFor(this);
         case GROUP_LOOT:
         case NEED_BEFORE_GREED:
+        case MASTER_LOOT:
             // may only loot if the player is the loot roundrobin player
-            // or item over threshold (so roll(s) can be launched)
+            // or item over threshold (so roll(s) can be launched or the master looter can hand it out)
             // or if there are free/quest/conditional item for the player
             if (!loot->roundRobinPlayer || loot->roundRobinPlayer == GetGUID())
                 return true;
