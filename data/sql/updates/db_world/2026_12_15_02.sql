@@ -1,3 +1,4 @@
+-- DB update 2026_12_15_01 -> 2026_12_15_02
 -- Northrend tier tokens (T7-T10) drop Vanquisher : Protector : Conqueror at 4:3:3, matching the 4/3/3 class split.
 -- Wowhead WotLK Classic drop statistics show Vanquisher about 1.29x as often as each other family.
 -- Vanquisher rows get an explicit chance; the zero-chance Protector/Conqueror rows share the rest equally.
