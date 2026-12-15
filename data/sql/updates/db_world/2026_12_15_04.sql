@@ -1,3 +1,4 @@
+-- DB update 2026_12_15_03 -> 2026_12_15_04
 -- Monstrous Kaliri (23051): remove potions, food, Mana Thistle, Golden Draenite and two recipes
 -- (as TrinityCore fa2f42b596), keep the Giant Kaliri Wing quest row, add Brilliant Feather and
 -- Savage Talon (Wowhead WotLK Classic rates) plus World Loot Level 70
