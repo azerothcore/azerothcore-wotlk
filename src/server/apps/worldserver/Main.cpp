@@ -30,6 +30,7 @@
 #include "Config.h"
 #include "DatabaseEnv.h"
 #include "DatabaseLoader.h"
+#include "Errors.h"
 #include "GitRevision.h"
 #include "IoContext.h"
 #include "MapMgr.h"
@@ -185,7 +186,10 @@ int main(int argc, char** argv)
     sConfigMgr->Configure(configFile.generic_string(), {argv, argv + argc}, CONFIG_FILE_LIST);
 
     if (!sConfigMgr->LoadAppConfigs())
+    {
+        Acore::WaitBeforeErrorExit();
         return 1;
+    }
 
     std::shared_ptr<Acore::Asio::IoContext> ioContext = std::make_shared<Acore::Asio::IoContext>();
 
@@ -212,7 +216,10 @@ int main(int argc, char** argv)
     // Cluster.Enabled is known from config here. Fail before DB/network if the
     // loaded libsidecar is the stub or does not match the headers we built with.
     if (!sToCloud9Sidecar->CheckLibsidecarAbi())
+    {
+        Acore::WaitBeforeErrorExit();
         return 1;
+    }
 
     OpenSSLCrypto::threadsSetup();
 
@@ -231,7 +238,11 @@ int main(int argc, char** argv)
             LOG_ERROR("server", "Daemon PID: {}\n", pid); // outError for red color in console
         else
         {
-            LOG_ERROR("server", "Cannot create PID file {} (possible error: permission)\n", pidFile);
+            // The IoContext threads are not running yet, an async message would never be printed
+            sLog->SetSynchronous();
+            LOG_FATAL("server", "Cannot create PID file '{}' (possible error: permission). "
+                "Check the PidFile setting in worldserver.conf.", pidFile);
+            Acore::WaitBeforeErrorExit();
             return 1;
         }
     }
@@ -256,7 +267,11 @@ int main(int argc, char** argv)
 
     if (numThreads <= 0)
     {
-        LOG_ERROR("server.worldserver", "The number of threads is 0 or less.");
+        // The IoContext threads are not running yet, an async message would never be printed
+        sLog->SetSynchronous();
+        LOG_FATAL("server.worldserver", "ThreadPool must be greater than 0. "
+            "Check the ThreadPool setting in worldserver.conf.");
+        Acore::WaitBeforeErrorExit();
         return 1;
     }
 
@@ -285,7 +300,10 @@ int main(int argc, char** argv)
 
     // Start the databases
     if (!StartDB())
+    {
+        Acore::WaitBeforeErrorExit();
         return 1;
+    }
 
     std::shared_ptr<void> dbHandle(nullptr, [](void*) { StopDB(); });
 
@@ -357,15 +375,20 @@ int main(int argc, char** argv)
 
     if (networkThreads <= 0)
     {
-        LOG_ERROR("server.worldserver", "Network.Threads must be greater than 0");
+        LOG_FATAL("server.worldserver", "Network.Threads must be greater than 0. "
+            "Check the Network.Threads setting in worldserver.conf.");
         World::StopNow(ERROR_EXIT_CODE);
+        Acore::WaitBeforeErrorExit();
         return 1;
     }
 
     if (!sWorldSocketMgr.StartWorldNetwork(*ioContext, worldListener, worldPort, networkThreads))
     {
-        LOG_ERROR("server.worldserver", "Failed to initialize network");
+        LOG_FATAL("server.worldserver", "Failed to initialize network on {}:{}. Make sure no other process is using "
+            "this port and check the BindIP and WorldServerPort settings in worldserver.conf.",
+            worldListener, worldPort);
         World::StopNow(ERROR_EXIT_CODE);
+        Acore::WaitBeforeErrorExit();
         return 1;
     }
 

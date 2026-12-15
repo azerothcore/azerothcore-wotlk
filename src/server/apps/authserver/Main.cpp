@@ -30,6 +30,7 @@
 #include "DBUpdater.h"
 #include "DatabaseEnv.h"
 #include "DatabaseLoader.h"
+#include "Errors.h"
 #include "GitRevision.h"
 #include "IPLocation.h"
 #include "IoContext.h"
@@ -84,7 +85,10 @@ int main(int argc, char** argv)
     sConfigMgr->Configure(configFile.generic_string(), std::vector<std::string>(argv, argv + argc));
 
     if (!sConfigMgr->LoadAppConfigs())
+    {
+        Acore::WaitBeforeErrorExit();
         return 1;
+    }
 
     // Init logging
     sLog->RegisterAppender<AppenderDB>();
@@ -114,14 +118,19 @@ int main(int argc, char** argv)
             LOG_INFO("server.authserver", "Daemon PID: {}\n", pid); // outError for red color in console
         else
         {
-            LOG_ERROR("server.authserver", "Cannot create PID file {} (possible error: permission)\n", pidFile);
+            LOG_FATAL("server.authserver", "Cannot create PID file '{}' (possible error: permission). "
+                "Check the PidFile setting in authserver.conf.", pidFile);
+            Acore::WaitBeforeErrorExit();
             return 1;
         }
     }
 
     // Initialize the database connection
     if (!StartDB())
+    {
+        Acore::WaitBeforeErrorExit();
         return 1;
+    }
 
     sSecretMgr->Initialize();
 
@@ -143,11 +152,12 @@ int main(int argc, char** argv)
 
     if (sRealmList->GetRealms().empty())
     {
-        LOG_ERROR("server.authserver", "No valid realms specified. Possible reasons:");
-        LOG_ERROR("server.authserver", "- the realmlist table of the auth database is empty");
-        LOG_ERROR("server.authserver", "- every realm has flag 3 (REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE), which the realm list "
-            "query excludes. Reset it with: UPDATE realmlist SET flag = 0 WHERE id = <realm id>;");
-        LOG_ERROR("server.authserver", "- no realm address could be resolved, see the resolver errors logged above");
+        LOG_FATAL("server.authserver", "No valid realms specified. Possible reasons:");
+        LOG_FATAL("server.authserver", "- the realmlist table of the auth database is empty");
+        LOG_FATAL("server.authserver", "- every realm has flag 3 (REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE), "
+            "which the realm list query excludes. Reset it with: UPDATE realmlist SET flag = 0 WHERE id = <realm id>;");
+        LOG_FATAL("server.authserver", "- no realm address could be resolved, see the resolver errors logged above");
+        Acore::WaitBeforeErrorExit();
         return 1;
     }
 
@@ -168,7 +178,9 @@ int main(int argc, char** argv)
     int32 port = sConfigMgr->GetOption<int32>("RealmServerPort", 3724);
     if (port < 0 || port > 0xFFFF)
     {
-        LOG_ERROR("server.authserver", "Specified port out of allowed range (1-65535)");
+        LOG_FATAL("server.authserver", "RealmServerPort {} is out of the allowed range (1-65535). "
+            "Check the RealmServerPort setting in authserver.conf.", port);
+        Acore::WaitBeforeErrorExit();
         return 1;
     }
 
@@ -176,7 +188,9 @@ int main(int argc, char** argv)
 
     if (!sAuthSocketMgr.StartNetwork(*ioContext, bindIp, port))
     {
-        LOG_ERROR("server.authserver", "Failed to initialize network");
+        LOG_FATAL("server.authserver", "Failed to initialize network on {}:{}. Make sure no other process is using "
+            "this port and check the BindIP and RealmServerPort settings in authserver.conf.", bindIp, port);
+        Acore::WaitBeforeErrorExit();
         return 1;
     }
 

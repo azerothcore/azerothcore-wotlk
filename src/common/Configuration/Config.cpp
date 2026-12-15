@@ -101,7 +101,7 @@ namespace
 
         if (IsAppConfig(filename))
         {
-            fmt::print("{}\n", message);
+            fmt::print(stderr, "{}\n", message);
         }
         else
         {
@@ -129,7 +129,7 @@ namespace
             case ConfigSeverity::Error:
             {
                 if (IsAppConfig(filename))
-                    fmt::print("{}\n", message);
+                    fmt::print(stderr, "{}\n", message);
 
                 LOG_ERROR("server.loading", message);
                 return;
@@ -137,7 +137,7 @@ namespace
             case ConfigSeverity::Fatal:
             {
                 if (IsAppConfig(filename))
-                    fmt::print("{}\n", message);
+                    fmt::print(stderr, "{}\n", message);
 
                 LOG_FATAL("server.loading", message);
                 ABORT(message);

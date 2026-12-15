@@ -17,6 +17,7 @@
 
 #include "Errors.h"
 #include "Duration.h"
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <thread>
@@ -117,7 +118,7 @@ void Acore::Fatal(std::string_view file, uint32 line, std::string_view function,
     std::string formattedMessage = MakeMessage("FATAL ERROR", file, line, function, message, fmtMessage);
     fmt::print(stderr, "{}", formattedMessage);
     fflush(stderr);
-    std::this_thread::sleep_for(10s);
+    std::this_thread::sleep_for(Seconds(ACORE_ERROR_EXIT_DELAY));
     Crash(formattedMessage.c_str());
 }
 
@@ -126,7 +127,7 @@ void Acore::Error(std::string_view file, uint32 line, std::string_view function,
     std::string formattedMessage = MakeMessage("ERROR", file, line, function, message);
     fmt::print(stderr, "{}", formattedMessage);
     fflush(stderr);
-    std::this_thread::sleep_for(10s);
+    std::this_thread::sleep_for(Seconds(ACORE_ERROR_EXIT_DELAY));
     Crash(formattedMessage.c_str());
 }
 
@@ -141,7 +142,7 @@ void Acore::Abort(std::string_view file, uint32 line, std::string_view function,
     std::string formattedMessage = MakeAbortMessage(file, line, function, fmtMessage);
     fmt::print(stderr, "{}", formattedMessage);
     fflush(stderr);
-    std::this_thread::sleep_for(10s);
+    std::this_thread::sleep_for(Seconds(ACORE_ERROR_EXIT_DELAY));
     Crash(formattedMessage.c_str());
 }
 
@@ -152,6 +153,25 @@ void Acore::AbortHandler(int sigval)
     fmt::print(stderr, "{}", formattedMessage);
     fflush(stderr);
     Crash(formattedMessage.c_str());
+}
+
+void Acore::WaitBeforeErrorExit()
+{
+#if AC_PLATFORM == AC_PLATFORM_WINDOWS
+    // Started from an existing terminal (cmd, PowerShell, ...): the output stays visible after exit.
+    DWORD processList[2];
+    if (GetConsoleProcessList(processList, 2) != 1)
+        return;
+
+    // Signal handlers installed by the server would swallow Ctrl+C while sleeping, restore the defaults.
+    std::signal(SIGINT, SIG_DFL);
+    std::signal(SIGBREAK, SIG_DFL);
+
+    fmt::print(stderr, "\nThe server will close in {} seconds. Press Ctrl+C to close it now.\n",
+        ACORE_ERROR_EXIT_DELAY);
+    fflush(stderr);
+    std::this_thread::sleep_for(Seconds(ACORE_ERROR_EXIT_DELAY));
+#endif
 }
 
 std::string GetDebugInfo()

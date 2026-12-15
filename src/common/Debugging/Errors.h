@@ -20,8 +20,16 @@
 
 #include "StringFormat.h"
 
+// Seconds to wait before exiting on ABORT, Fatal/Error and fatal DB errors, and (Windows only) on startup errors.
+#ifndef ACORE_ERROR_EXIT_DELAY
+#define ACORE_ERROR_EXIT_DELAY 10
+#endif
+
 namespace Acore
 {
+    // Windows only: keeps a double-clicked console open for ACORE_ERROR_EXIT_DELAY seconds so the error can be read.
+    AC_COMMON_API void WaitBeforeErrorExit();
+
     // Default function
     [[noreturn]] AC_COMMON_API void Assert(std::string_view file, uint32 line, std::string_view function, std::string_view debugInfo, std::string_view message, std::string_view fmtMessage = {});
     [[noreturn]] AC_COMMON_API void Fatal(std::string_view file, uint32 line, std::string_view function, std::string_view message, std::string_view fmtMessage = {});

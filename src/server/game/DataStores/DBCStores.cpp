@@ -640,7 +640,9 @@ void LoadDBCStores(std::string const& dataPath)
     // error checks
     if (bad_dbc_files.size() >= DBCFileCount)
     {
-        LOG_ERROR("dbc", "Incorrect DataDir value in worldserver.conf or ALL required *.dbc files ({}) not found by path: {}dbc", DBCFileCount, dataPath);
+        LOG_FATAL("dbc", "None of the {} required DBC files were found in '{}dbc/'. Extract them with the tools built "
+            "from this core, or check the DataDir setting in worldserver.conf.", DBCFileCount, dataPath);
+        Acore::WaitBeforeErrorExit();
         exit(1);
     }
     else if (!bad_dbc_files.empty())
@@ -649,7 +651,10 @@ void LoadDBCStores(std::string const& dataPath)
         for (StoreProblemList::iterator i = bad_dbc_files.begin(); i != bad_dbc_files.end(); ++i)
             str += *i + "\n";
 
-        LOG_ERROR("dbc", "Some required *.dbc files ({} from {}) not found or not compatible:\n{}", (uint32)bad_dbc_files.size(), DBCFileCount, str);
+        LOG_FATAL("dbc", "{} of the {} required DBC files in '{}dbc/' are missing or not compatible. "
+            "Re-extract them with the tools built from this core:\n{}",
+            (uint32)bad_dbc_files.size(), DBCFileCount, dataPath, str);
+        Acore::WaitBeforeErrorExit();
         exit(1);
     }
 
@@ -662,7 +667,9 @@ void LoadDBCStores(std::string const& dataPath)
             !sMapStore.LookupEntry(724)                ||       // last map added in 3.3.5a
             !sSpellStore.LookupEntry(80864)            )        // last client known item added in 3.3.5a
     {
-        LOG_ERROR("dbc", "You have _outdated_ DBC data. Please extract correct versions from current using client.");
+        LOG_FATAL("dbc", "The DBC files in '{}dbc/' are outdated. Re-extract them from a 3.3.5a (12340) client "
+            "with the tools built from this core.", dataPath);
+        Acore::WaitBeforeErrorExit();
         exit(1);
     }
 
