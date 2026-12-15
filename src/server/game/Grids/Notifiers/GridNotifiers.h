@@ -1581,6 +1581,10 @@ namespace Acore
             if (i_assister && player != i_assister && player->duel)
                 return false;
 
+            // can't assist opposite faction group member flagged for PvP in the open world
+            if (i_assister && i_assister->IsCrossFactionPvPAssistBlocked(u))
+                return false;
+
             if (u->IsAlive() && !i_obj->IsHostileTo(u) && i_obj->IsWithinDistInMap(u, i_range) && u->GetMaxHealth() - u->GetHealth() >= i_hp)
             {
                 i_hp = u->GetMaxHealth() - u->GetHealth();

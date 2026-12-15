@@ -8189,14 +8189,12 @@ Unit* Unit::GetNextRandomRaidMemberOrPet(float radius)
                 continue;
 
             // IsHostileTo check duel and controlled by enemy
-            if (Target != this && Target->IsAlive() && !IsHostileTo(Target)
-                && !IsCrossFactionPvPAssistBlocked(Target))
+            if (Target != this && Target->IsAlive() && !IsHostileTo(Target))
                 nearMembers.push_back(Target);
 
             // Push player's pet to vector
             if (Unit* pet = Target->GetGuardianPet())
-                if (pet != this && pet->IsAlive() && IsWithinDistInMap(pet, radius) && !IsHostileTo(pet)
-                    && !IsCrossFactionPvPAssistBlocked(pet))
+                if (pet != this && pet->IsAlive() && IsWithinDistInMap(pet, radius) && !IsHostileTo(pet))
                     nearMembers.push_back(pet);
         }
 
@@ -13756,14 +13754,12 @@ bool Unit::HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura)
                                 continue;
 
                             // IsHostileTo check duel and controlled by enemy
-                            if (Target != this && Target->IsAlive() && !IsHostileTo(Target)
-                                && !IsCrossFactionPvPAssistBlocked(Target))
+                            if (Target != this && Target->IsAlive() && !IsHostileTo(Target))
                                 nearMembers.push_back(Target);
 
                             // Push player's pet to vector
                             if (Unit* pet = Target->GetGuardianPet())
-                                if (pet != this && pet->IsAlive() && IsWithinDistInMap(pet, radius) && !IsHostileTo(pet)
-                                    && !IsCrossFactionPvPAssistBlocked(pet))
+                                if (pet != this && pet->IsAlive() && IsWithinDistInMap(pet, radius) && !IsHostileTo(pet))
                                     nearMembers.push_back(pet);
                         }
                 }
