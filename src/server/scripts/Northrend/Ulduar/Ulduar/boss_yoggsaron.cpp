@@ -16,6 +16,7 @@
  */
 
 #include "AchievementCriteriaScript.h"
+#include "Containers.h"
 #include "CreatureAI.h"
 #include "CreatureScript.h"
 #include "Object.h"
@@ -29,6 +30,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "ulduar.h"
+#include <unordered_map>
 
 enum YoggSpells
 {
@@ -961,7 +963,7 @@ struct boss_yoggsaron_sara : public ScriptedAI
                 events.Repeat(Milliseconds(uint32((30000 + urand(0, 10000))* _summonSpeed)));
                 break;
             case EVENT_SARA_P2_BRAIN_LINK:
-                me->CastCustomSpell(SPELL_BRAIN_LINK, SPELLVALUE_MAX_TARGETS, 1, me, false);
+                DoCastSelf(SPELL_BRAIN_LINK);
                 events.Repeat(30s);
                 break;
             case EVENT_SARA_P2_OPEN_PORTALS:
@@ -2464,20 +2466,37 @@ class spell_yogg_saron_diminish_power_aura : public AuraScript
 };
 
 // 63802 - Brain Link
+// Pairs the two targets of a Brain Link cast until their aura applications consume the mapping.
+static std::unordered_map<ObjectGuid, ObjectGuid> BrainLinkPartners;
+
 class spell_yogg_saron_brain_link : public SpellScript
 {
     PrepareSpellScript(spell_yogg_saron_brain_link);
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        std::list<WorldObject*> templayerList;
-        for (std::list<WorldObject*>::iterator itr = targets.begin(); itr != targets.end(); ++itr)
-            if ((*itr)->GetPositionZ() > 300.0f)
-                templayerList.push_back(*itr);
+        std::list<WorldObject*> filteredTargets;
+        for (WorldObject* target : targets)
+        {
+            Unit* unit = target->ToUnit();
+            if (!unit || unit->GetPositionZ() <= 300.0f || unit->HasAura(SPELL_BRAIN_LINK))
+                continue;
 
-        targets.clear();
-        for (std::list<WorldObject*>::iterator itr = templayerList.begin(); itr != templayerList.end(); ++itr)
-            targets.push_back(*itr);
+            filteredTargets.push_back(target);
+        }
+
+        targets.swap(filteredTargets);
+        if (targets.size() > 2)
+            Acore::Containers::RandomResize(targets, 2);
+
+        if (targets.size() != 2)
+            return;
+
+        auto itr = targets.begin();
+        ObjectGuid first = (*itr++)->GetGUID();
+        ObjectGuid second = (*itr)->GetGUID();
+        BrainLinkPartners[first] = second;
+        BrainLinkPartners[second] = first;
     }
 
     void Register() override
@@ -2498,25 +2517,23 @@ class spell_yogg_saron_brain_link_aura : public AuraScript
     void HandleOnEffectApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         PreventDefaultAction();
-        Player* target = nullptr;
-        Map::PlayerList const& playerList = GetUnitOwner()->GetMap()->GetPlayers();
-        uint8 _offset = urand(0, playerList.getSize() - 1);
-        uint8 _counter = 0;
-        for(Map::PlayerList::const_iterator itr = playerList.begin(); itr != playerList.end(); ++itr, ++_counter)
+        Unit* owner = GetUnitOwner();
+        auto itr = BrainLinkPartners.find(owner->GetGUID());
+        if (itr == BrainLinkPartners.end())
         {
-            if (itr->GetSource() == GetUnitOwner() || GetUnitOwner()->GetDistance(itr->GetSource()) > 50.0f || !itr->GetSource()->IsAlive() || itr->GetSource()->IsGameMaster())
-                continue;
-
-            if (_counter <= _offset || !target)
-                target = itr->GetSource();
-            else
-                break;
+            SetDuration(0);
+            return;
         }
 
-        if (!target)
+        _targetGUID = itr->second;
+        BrainLinkPartners.erase(itr);
+
+        Unit* target = ObjectAccessor::GetUnit(*owner, _targetGUID);
+        if (!target || !target->IsAlive())
+        {
+            _targetGUID = ObjectGuid::Empty;
             SetDuration(0);
-        else
-            _targetGUID = target->GetGUID();
+        }
     }
 
     void OnPeriodic(AuraEffect const*  /*aurEff*/)
@@ -2536,10 +2553,7 @@ class spell_yogg_saron_brain_link_aura : public AuraScript
         }
 
         if (owner->GetDistance(_target) > 20.0f)
-        {
             owner->CastSpell(_target, SPELL_BRAIN_LINK_DAMAGE, true);
-            owner->CastSpell(owner, SPELL_BRAIN_LINK_DAMAGE, true);
-        }
         else
             owner->CastSpell(_target, SPELL_BRAIN_LINK_OK, true);
     }
