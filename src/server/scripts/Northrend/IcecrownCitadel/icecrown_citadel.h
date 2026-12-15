@@ -558,9 +558,6 @@ enum AchievementCriteriaIds
 
 enum SharedActions
 {
-    // Lady Deathwhisper Elevator
-    ACTION_START_DEATHWHISPER_ELEVATOR  = -2022200,
-
     // Icecrown Gunship Battle
     ACTION_ENEMY_GUNSHIP_TALK   = -369390,
     ACTION_EXIT_SHIP            = -369391,
@@ -588,6 +585,9 @@ enum SharedActions
     // The Lich King
     ACTION_RESTORE_LIGHT        = -72262,
     ACTION_FROSTMOURNE_INTRO    = -36823,
+
+    // Lady Deathwhisper Elevator
+    ACTION_START_DEATHWHISPER_ELEVATOR,
 };
 
 enum WeekliesICC
