@@ -53,6 +53,8 @@ MaxPingTime = 30
 #
 #    RealmServerPort
 #        Description: TCP port to reach the auth server.
+#                     The authserver doesn't start if the value is out of range.
+#        Range:       1-65535
 #        Default:     3724
 
 RealmServerPort = 3724
