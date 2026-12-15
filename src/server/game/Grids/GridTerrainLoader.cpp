@@ -1,10 +1,27 @@
 #include "GridTerrainLoader.h"
+#include "GridTerrainData.h"
 #include "IVMapMgr.h"
-#include "Map.h"
 #include "MMapMgr.h"
+#include "Map.h"
 #include "ScriptMgr.h"
+#include "VMapDefinitions.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
+#include <atomic>
+
+namespace
+{
+    // Usually every map is outdated: report the first one, not each grid that gets loaded
+    void LogOutdatedMap(std::string const& message)
+    {
+        static std::atomic<bool> outdatedMapReported = false;
+        if (!outdatedMapReported.exchange(true))
+            LOG_ERROR("maps", "{} Re-extract your maps with the tools built from this core. "
+                "Other outdated maps are only logged at debug level.", message);
+        else
+            LOG_DEBUG("maps", "{}", message);
+    }
+}
 
 void GridTerrainLoader::LoadTerrain()
 {
@@ -39,7 +56,8 @@ void GridTerrainLoader::LoadMap()
     else
     {
         if (loadResult == TerrainMapDataReadResult::InvalidMagic)
-            LOG_ERROR("maps", "Map file '{}' is from an incompatible clientversion. Please recreate using the mapextractor.", mapFileName);
+            LogOutdatedMap(Acore::StringFormat("Map file '{}' is outdated or corrupt (v{} is expected).",
+                mapFileName, MapVersionMagic));
         else
             LOG_DEBUG("maps", "Error (result: {}) loading map file: {}", uint32(loadResult), mapFileName);
     }
@@ -91,31 +109,37 @@ void GridTerrainLoader::LoadMMap()
     }
 }
 
-bool GridTerrainLoader::ExistMap(uint32 mapid, int gx, int gy)
+TerrainMapDataReadResult GridTerrainLoader::CheckMap(uint32 mapid, int gx, int gy)
 {
     std::string const mapFileName = Acore::StringFormat("{}maps/{:03}{:02}{:02}.map", sWorld->GetDataPath(), mapid, gx, gy);
     std::ifstream fileStream(mapFileName, std::ios::binary);
     if (fileStream.fail())
     {
         LOG_DEBUG("maps", "Map file '{}': error opening file", mapFileName);
-        return false;
+        return TerrainMapDataReadResult::NotFound;
     }
 
     map_fileheader header;
     if (!fileStream.read(reinterpret_cast<char*>(&header), sizeof(header)))
     {
         LOG_DEBUG("maps", "Map file '{}': unable to read header", mapFileName);
-        return false;
+        return TerrainMapDataReadResult::ReadError;
     }
 
     if (header.mapMagic != MapMagic.asUInt || header.versionMagic != MapVersionMagic)
     {
-        LOG_ERROR("maps", "Map file '{}' is from an incompatible map version ({:.4u} v{}), {:.4s} v{} is expected. Please pull your source, recompile tools and recreate maps using the updated mapextractor, then replace your old map files with new files.",
-            mapFileName, 4, header.mapMagic, header.versionMagic, 4, MapMagic.asChar, MapVersionMagic);
-        return false;
+        LogOutdatedMap(Acore::StringFormat("Map file '{}' has the wrong format ({} v{}), {} v{} is expected.",
+            mapFileName, std::string_view(reinterpret_cast<char const*>(&header.mapMagic), sizeof(header.mapMagic)),
+            header.versionMagic, std::string_view(MapMagic.asChar, sizeof(MapMagic.asChar)), MapVersionMagic));
+        return TerrainMapDataReadResult::InvalidMagic;
     }
 
-    return true;
+    return TerrainMapDataReadResult::Success;
+}
+
+bool GridTerrainLoader::ExistMap(uint32 mapid, int gx, int gy)
+{
+    return CheckMap(mapid, gx, gy) == TerrainMapDataReadResult::Success;
 }
 
 bool GridTerrainLoader::ExistVMap(uint32 mapid, int gx, int gy)
@@ -135,8 +159,9 @@ bool GridTerrainLoader::ExistVMap(uint32 mapid, int gx, int gy)
                 LOG_DEBUG("maps", "Please place VMAP files (*.vmtree and *.vmtile) in the vmap directory ({}), or correct the DataDir setting in your worldserver.conf file.", (sWorld->GetDataPath() + "vmaps/"));
                 return false;
             case VMAP::LoadResult::VersionMismatch:
-                LOG_ERROR("maps", "VMap file '{}' couldn't be loaded", (sWorld->GetDataPath() + "vmaps/" + name));
-                LOG_ERROR("maps", "This is because the version of the VMap file and the version of this module are different, please re-extract the maps with the tools compiled with this module.");
+                LOG_ERROR("maps", "VMap file '{}' has the wrong version ({} is expected). "
+                    "Re-extract your VMaps with the tools built from this core.",
+                    (sWorld->GetDataPath() + "vmaps/" + name), VMAP::VMAP_MAGIC);
                 return false;
             }
         }

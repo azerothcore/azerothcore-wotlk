@@ -21,6 +21,7 @@
 #include "GridDefines.h"
 
 class Map;
+enum class TerrainMapDataReadResult;
 
 class GridTerrainLoader
 {
@@ -30,6 +31,8 @@ public:
 
     void LoadTerrain();
 
+    // Checks the header of a .map file: Success, NotFound, ReadError or InvalidMagic (outdated)
+    static TerrainMapDataReadResult CheckMap(uint32 mapid, int gx, int gy);
     static bool ExistMap(uint32 mapid, int gx, int gy);
     static bool ExistVMap(uint32 mapid, int gx, int gy);
 
