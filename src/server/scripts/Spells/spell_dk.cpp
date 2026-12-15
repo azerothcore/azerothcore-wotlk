@@ -1422,6 +1422,9 @@ class spell_dk_death_coil : public SpellScript
 
             if (target->IsFriendlyTo(caster) && target->GetCreatureType() != CREATURE_TYPE_UNDEAD)
                 return SPELL_FAILED_BAD_TARGETS;
+
+            if (caster->IsFriendlyTo(target) && caster->IsCrossFactionPvPAssistBlocked(target))
+                return SPELL_FAILED_BAD_TARGETS;
         }
         else
             return SPELL_FAILED_BAD_TARGETS;

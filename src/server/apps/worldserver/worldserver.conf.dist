@@ -4732,13 +4732,16 @@ AllowTwoSide.Interaction.Group = 0
 
 #
 #    AllowTwoSide.Interaction.PvP
-#        Description: Allow cross-faction group members to assist each other (heals, buffs,
-#                     party/raid auras) in the open world while the assisted member is flagged
-#                     for PvP. Requires AllowTwoSide.Interaction.Group = 1.
-#                     When disabled, only the assistance is blocked: group members still can't
-#                     attack each other. Instances, battlegrounds and arenas are not affected.
-#                     Servers that already allow cross-faction groups need to set this to 1 to
-#                     keep assistance in world PvP working as it did before this option existed.
+#        Description: Allow members of a cross-faction group (AllowTwoSide.Interaction.Group) to
+#                     assist an opposite-faction member who is flagged for PvP in the open world.
+#                     When disabled, heals, buffs, friendly dispels and party/raid auras are
+#                     blocked, pets and totems of both players included. Resurrection and heals or
+#                     buffs cast before the member was flagged are not affected, and group members
+#                     still can't attack each other.
+#                     The PvP flag alone counts, the member doesn't need to be in combat. On PvP
+#                     realms this covers everyone in contested zones, questing included.
+#                     Instances, battlegrounds and arenas are never affected.
+#                     Servers that want the old behaviour back need to set this to 1.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 
