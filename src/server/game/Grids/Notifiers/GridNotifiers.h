@@ -1052,7 +1052,8 @@ namespace Acore
             else if (!_refUnit->IsInPartyWith(u))
                 return false;
 
-            return !_refUnit->IsHostileTo(u) && u->IsAlive() && _source->IsWithinDistInMap(u, _range);
+            return !_refUnit->IsHostileTo(u) && u->IsAlive() && _source->IsWithinDistInMap(u, _range)
+                && !_refUnit->IsCrossFactionPvPAssistBlocked(u);
         }
 
     private:

@@ -4732,13 +4732,13 @@ AllowTwoSide.Interaction.Group = 0
 
 #
 #    AllowTwoSide.Interaction.PvP
-#        Description: Requires AllowTwoSide.Interaction.Group = 1.
-#                     When enabled, cross-faction party members can heal or assist each other
-#                     even while the target is flagged for PvP in the open world.
-#                     When disabled (default), cross-faction party members cannot cast
-#                     beneficial spells on an opposite-faction party member who is PvP-flagged
-#                     in the open world. This restriction does not apply inside instances,
-#                     dungeons, raids, battlegrounds, or arenas.
+#        Description: Allow cross-faction group members to assist each other (heals, buffs,
+#                     party/raid auras) in the open world while the assisted member is flagged
+#                     for PvP. Requires AllowTwoSide.Interaction.Group = 1.
+#                     When disabled, only the assistance is blocked: group members still can't
+#                     attack each other. Instances, battlegrounds and arenas are not affected.
+#                     Servers that already allow cross-faction groups need to set this to 1 to
+#                     keep assistance in world PvP working as it did before this option existed.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)
 

@@ -7051,21 +7051,7 @@ ReputationRank Unit::GetReactionTo(Unit const* target, bool checkOriginalFaction
 
                 // same group - checks dependant only on our faction - skip FFA_PVP for example
                 if (selfPlayerOwner->IsInRaidWith(targetPlayerOwner))
-                {
-                    if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_PVP))
-                        return REP_FRIENDLY; // allow cross-faction party members to heal or assist each other
-
-                    // disallow assisting a PvP-flagged opposite-faction player (or their pet/guardian) in the open world
-                    Map const* map = selfPlayerOwner->GetMap();
-                    bool const isCrossFactionWorldPvpAssistDisallowed = static_cast<Unit const*>(targetPlayerOwner)->IsPvP()
-                        && selfPlayerOwner->GetTeamId() != targetPlayerOwner->GetTeamId()
-                        && map && map->IsWorldMap();
-
-                    if (!isCrossFactionWorldPvpAssistDisallowed)
-                        return REP_FRIENDLY; // return true to allow config option AllowTwoSide.Interaction.Group to work
-
-                    // otherwise fall through to the faction-based reaction below (hostile for opposite factions)
-                }
+                    return REP_FRIENDLY; // return true to allow config option AllowTwoSide.Interaction.Group to work
                 // however client seems to allow mixed group parties, because in 13850 client it works like:
                 // return GetFactionReactionTo(GetFactionTemplateEntry(), target);
             }
@@ -8203,12 +8189,14 @@ Unit* Unit::GetNextRandomRaidMemberOrPet(float radius)
                 continue;
 
             // IsHostileTo check duel and controlled by enemy
-            if (Target != this && Target->IsAlive() && !IsHostileTo(Target))
+            if (Target != this && Target->IsAlive() && !IsHostileTo(Target)
+                && !IsCrossFactionPvPAssistBlocked(Target))
                 nearMembers.push_back(Target);
 
             // Push player's pet to vector
             if (Unit* pet = Target->GetGuardianPet())
-                if (pet != this && pet->IsAlive() && IsWithinDistInMap(pet, radius) && !IsHostileTo(pet))
+                if (pet != this && pet->IsAlive() && IsWithinDistInMap(pet, radius) && !IsHostileTo(pet)
+                    && !IsCrossFactionPvPAssistBlocked(pet))
                     nearMembers.push_back(pet);
         }
 
@@ -10676,6 +10664,21 @@ bool Unit::IsAreaEffectPvPBlocked(Unit const* target, SpellInfo const* bySpell) 
     return !IsPvP();
 }
 
+bool Unit::IsCrossFactionPvPAssistBlocked(Unit const* target) const
+{
+    if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_PVP))
+        return false;
+
+    Player const* selfPlayerOwner = GetAffectingPlayer();
+    Player const* targetPlayerOwner = target->GetAffectingPlayer();
+    if (!selfPlayerOwner || !targetPlayerOwner || selfPlayerOwner->GetTeamId() == targetPlayerOwner->GetTeamId())
+        return false;
+
+    // Player::IsPvP() hides the Unit version and is non-const, use the flag check the attack/assist checks use
+    return targetPlayerOwner->Unit::IsPvP() && GetMap()->IsWorldMap()
+        && selfPlayerOwner->IsInRaidWith(targetPlayerOwner);
+}
+
 // function based on function Unit::CanAttack from 13850 client
 bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, WorldObject const* obj) const
 {
@@ -10884,6 +10887,11 @@ bool Unit::_IsValidAssistTarget(Unit const* target, SpellInfo const* bySpell) co
                         && targetPlayerOwner->duel)
                     return false;
             }
+
+            // group members always react friendly, so this can't be left to the reaction check above
+            if (IsCrossFactionPvPAssistBlocked(target))
+                return false;
+
             // can't assist player in ffa_pvp zone from outside
             if (target->IsFFAPvP() && !IsFFAPvP())
                 return false;
@@ -13748,12 +13756,14 @@ bool Unit::HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura)
                                 continue;
 
                             // IsHostileTo check duel and controlled by enemy
-                            if (Target != this && Target->IsAlive() && !IsHostileTo(Target))
+                            if (Target != this && Target->IsAlive() && !IsHostileTo(Target)
+                                && !IsCrossFactionPvPAssistBlocked(Target))
                                 nearMembers.push_back(Target);
 
                             // Push player's pet to vector
                             if (Unit* pet = Target->GetGuardianPet())
-                                if (pet != this && pet->IsAlive() && IsWithinDistInMap(pet, radius) && !IsHostileTo(pet))
+                                if (pet != this && pet->IsAlive() && IsWithinDistInMap(pet, radius) && !IsHostileTo(pet)
+                                    && !IsCrossFactionPvPAssistBlocked(pet))
                                     nearMembers.push_back(pet);
                         }
                 }
