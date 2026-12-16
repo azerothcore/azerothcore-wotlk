@@ -19,6 +19,7 @@
 #include "GroupMgr.h"
 #include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
+#include "LFGMgr.h"
 #include "LootMgr.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
@@ -40,6 +41,7 @@ struct TimeoutPacketEvent
     uint16 Opcode;
     ObjectGuid TargetGuid;
     uint8 RollType;
+    uint32 CountDown = 0;
 };
 
 class TimeoutPacketCapture : public ServerScript
@@ -66,7 +68,7 @@ public:
             uint8 rollType = 0;
             uint8 autoPass = 0;
             copy >> sourceGuid >> slot >> targetGuid >> itemId >> suffix >> propId >> rollNumber >> rollType >> autoPass;
-            Events.push_back({ opcode, targetGuid, rollType });
+            Events.push_back({ opcode, targetGuid, rollType, 0 });
         }
         else if (opcode == SMSG_LOOT_ROLL_WON)
         {
@@ -80,11 +82,26 @@ public:
             uint8 rollNumber = 0;
             uint8 rollType = 0;
             copy >> sourceGuid >> slot >> itemId >> suffix >> propId >> winnerGuid >> rollNumber >> rollType;
-            Events.push_back({ opcode, winnerGuid, rollType });
+            Events.push_back({ opcode, winnerGuid, rollType, 0 });
         }
         else if (opcode == SMSG_LOOT_ALL_PASSED)
         {
-            Events.push_back({ opcode, ObjectGuid::Empty, 0 });
+            Events.push_back({ opcode, ObjectGuid::Empty, 0, 0 });
+        }
+        else if (opcode == SMSG_LOOT_START_ROLL)
+        {
+            WorldPacket copy(packet);
+            ObjectGuid itemGuid;
+            uint32 mapId = 0;
+            uint32 slot = 0;
+            uint32 itemId = 0;
+            uint32 suffix = 0;
+            uint32 propId = 0;
+            uint32 count = 0;
+            uint32 countDown = 0;
+            uint8 voteMask = 0;
+            copy >> itemGuid >> mapId >> slot >> itemId >> suffix >> propId >> count >> countDown >> voteMask;
+            Events.push_back({ opcode, ObjectGuid::Empty, 0, countDown });
         }
     }
 
@@ -159,6 +176,19 @@ public:
         RollId.push_back(roll);
         return roll;
     }
+
+    void SetGroupTypeForTest(GroupType type) { m_groupType = type; }
+
+    void AddMemberForTest(Player* member)
+    {
+        m_memberSlots.push_back({ member->GetGUID(), member->GetName(), 0, 0, 0 });
+        member->SetGroup(this, 0);
+    }
+
+    void AddOfflineMemberForTest(ObjectGuid guid, std::string const& name)
+    {
+        m_memberSlots.push_back({ guid, name, 0, 0, 0 });
+    }
 };
 
 ItemTemplate MakeTimeoutTestItemTemplate(uint32 entry)
@@ -223,9 +253,18 @@ protected:
 
         if (_group)
         {
+            sLFGMgr->RemoveGroupData(_group->GetGUID());
             sGroupMgr->RemoveGroup(_group.get());
             _group.reset();
         }
+
+        for (TestPlayer* player : _extraPlayers)
+        {
+            player->SetGroup(nullptr);
+            ObjectAccessor::RemoveObject(static_cast<Player*>(player));
+        }
+
+        _extraPlayers.clear();
 
         if (_playerA)
         {
@@ -257,11 +296,28 @@ protected:
         return count;
     }
 
+    // Turns the group into a 4-member LFG group (A, B, online C, offline D) and returns D's GUID.
+    ObjectGuid MakeLfgGroupOfFour()
+    {
+        ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_LFG_MAX_KICK_COUNT)).WillByDefault(Return(2));
+        _group->SetGroupTypeForTest(GroupType(GROUPTYPE_LFG | GROUPTYPE_LFG_RESTRICTED));
+
+        TestPlayer* playerC = CreateTestPlayer(902003, "TimeoutC");
+        ObjectAccessor::AddObject(static_cast<Player*>(playerC));
+        _extraPlayers.push_back(playerC);
+        _group->AddMemberForTest(playerC);
+
+        ObjectGuid const offlineGuid = ObjectGuid::Create<HighGuid::Player>(902004);
+        _group->AddOfflineMemberForTest(offlineGuid, "TimeoutD");
+        return offlineGuid;
+    }
+
     ItemTemplate _itemTemplate{};
     ItemTemplate* _prevTemplate = nullptr;
     std::size_t _oldTemplateSize = 0;
     TestPlayer* _playerA = nullptr;
     TestPlayer* _playerB = nullptr;
+    std::vector<TestPlayer*> _extraPlayers;
     std::unique_ptr<TimeoutTestGroup> _group;
 };
 } // namespace
@@ -396,4 +452,190 @@ TEST_F(LootRollTimeoutDeferralTest, EndRollBySourceOnlySettlesMatchingLootSource
 
     ASSERT_EQ(_group->GetRolls().size(), 1u);
     EXPECT_EQ(_group->GetRolls()[0]->itemGUID, rollBGuid);
+}
+
+TEST_F(LootRollTimeoutDeferralTest, TimedOutRollSettlesOnGroupUpdateWithoutSourceUpdate)
+{
+    Loot loot;
+    ObjectGuid const corpseGuid = ObjectGuid::Create<HighGuid::Unit>(903007, 903007);
+    PopulateLootItem(loot, corpseGuid);
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(906007);
+    _group->AddRollForTest(rollGuid, &loot, 0,
+                           { { _playerA->GetGUID(), NEED },
+                             { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    TimeoutPacketCapture::Reset(_playerA->GetSession());
+
+    // The corpse is never updated (no player nearby), so only the group tick can end the roll.
+    _group->Update(LOOT_ROLL_TIMEOUT);
+
+    EXPECT_TRUE(_group->GetRolls().empty());
+    ASSERT_EQ(CountCapturedOpcode(SMSG_LOOT_ROLL_WON), 1u);
+
+    ObjectGuid winnerGuid;
+    bool sawTimeoutPassForB = false;
+    for (TimeoutPacketEvent const& ev : TimeoutPacketCapture::Events)
+    {
+        if (ev.Opcode == SMSG_LOOT_ROLL_WON)
+            winnerGuid = ev.TargetGuid;
+        else if (ev.Opcode == SMSG_LOOT_ROLL && ev.TargetGuid == _playerB->GetGUID() && ev.RollType == ROLL_PASS)
+            sawTimeoutPassForB = true;
+    }
+
+    EXPECT_EQ(winnerGuid, _playerA->GetGUID());
+    EXPECT_TRUE(sawTimeoutPassForB);
+}
+
+TEST_F(LootRollTimeoutDeferralTest, LootlessRollRemovedOnNextGroupUpdateWithoutPassBroadcast)
+{
+    Loot loot;
+    ObjectGuid const corpseGuid = ObjectGuid::Create<HighGuid::Unit>(903008, 903008);
+    PopulateLootItem(loot, corpseGuid);
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(906008);
+    _group->AddRollForTest(rollGuid, &loot, 0,
+                           { { _playerA->GetGUID(), NOT_EMITED_YET },
+                             { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    TimeoutPacketCapture::Reset(_playerA->GetSession());
+
+    loot.clear();
+    _group->Update(1);
+
+    EXPECT_TRUE(_group->GetRolls().empty());
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ROLL), 0u);
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ALL_PASSED), 0u);
+}
+
+TEST_F(LootRollTimeoutDeferralTest, RollStaysOpenUntilTimeout)
+{
+    Loot loot;
+    ObjectGuid const corpseGuid = ObjectGuid::Create<HighGuid::Unit>(903009, 903009);
+    PopulateLootItem(loot, corpseGuid);
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(906009);
+    _group->AddRollForTest(rollGuid, &loot, 0,
+                           { { _playerA->GetGUID(), NEED },
+                             { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    TimeoutPacketCapture::Reset(_playerA->GetSession());
+
+    _group->Update(LOOT_ROLL_TIMEOUT - 1);
+
+    EXPECT_EQ(_group->GetRolls().size(), 1u);
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ROLL_WON), 0u);
+
+    _group->Update(1);
+
+    EXPECT_TRUE(_group->GetRolls().empty());
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ROLL_WON), 1u);
+}
+
+TEST_F(LootRollTimeoutDeferralTest, TimedOutRollSettlesInEveryGroupType)
+{
+    GroupType const groupTypes[] = { GROUPTYPE_NORMAL, GROUPTYPE_RAID,
+                                     GroupType(GROUPTYPE_LFG | GROUPTYPE_LFG_RESTRICTED) };
+    ObjectGuid::LowType rollLowGuid = 906010;
+
+    for (GroupType groupType : groupTypes)
+    {
+        SCOPED_TRACE(uint32(groupType));
+        _group->SetGroupTypeForTest(groupType);
+
+        Loot loot;
+        ObjectGuid const corpseGuid = ObjectGuid::Create<HighGuid::Unit>(903010, 903010);
+        PopulateLootItem(loot, corpseGuid);
+
+        _group->AddRollForTest(ObjectGuid::Create<HighGuid::Item>(rollLowGuid++), &loot, 0,
+                               { { _playerA->GetGUID(), NEED },
+                                 { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+        _group->Update(LOOT_ROLL_TIMEOUT);
+
+        EXPECT_TRUE(_group->GetRolls().empty());
+    }
+}
+
+TEST_F(LootRollTimeoutDeferralTest, PendingRollResendSendsRollTimeLeft)
+{
+    Loot loot;
+    ObjectGuid const corpseGuid = ObjectGuid::Create<HighGuid::Unit>(903011, 903011);
+    PopulateLootItem(loot, corpseGuid);
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(906013);
+    _group->AddRollForTest(rollGuid, &loot, 0,
+                           { { _playerA->GetGUID(), NEED },
+                             { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    _group->Update(20 * IN_MILLISECONDS);
+
+    TimeoutPacketCapture::Reset(_playerB->GetSession());
+    _group->SendPendingRollsToPlayer(_playerB, GetTestMap());
+
+    ASSERT_EQ(CountCapturedOpcode(SMSG_LOOT_START_ROLL), 1u);
+
+    uint32 countDown = 0;
+    for (TimeoutPacketEvent const& ev : TimeoutPacketCapture::Events)
+        if (ev.Opcode == SMSG_LOOT_START_ROLL)
+            countDown = ev.CountDown;
+
+    EXPECT_EQ(countDown, LOOT_ROLL_TIMEOUT - 20 * IN_MILLISECONDS);
+}
+
+TEST_F(LootRollTimeoutDeferralTest, LfgKickRefusedForOnlineTargetOnlyDuringLiveRoll)
+{
+    ObjectGuid const offlineGuid = MakeLfgGroupOfFour();
+
+    Loot loot;
+    ObjectGuid const corpseGuid = ObjectGuid::Create<HighGuid::Unit>(903012, 903012);
+    PopulateLootItem(loot, corpseGuid);
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(906014);
+    _group->AddRollForTest(rollGuid, &loot, 0,
+                           { { _playerA->GetGUID(), NEED },
+                             { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    _group->Update(LOOT_ROLL_TIMEOUT / 2);
+
+    ASSERT_EQ(_group->GetRolls().size(), 1u);
+    EXPECT_EQ(_playerA->CanUninviteFromGroup(_playerB->GetGUID()), ERR_PARTY_LFG_BOOT_LOOT_ROLLS);
+    EXPECT_EQ(_playerA->CanUninviteFromGroup(offlineGuid), ERR_PARTY_RESULT_OK);
+}
+
+TEST_F(LootRollTimeoutDeferralTest, LfgKickAllowedAfterRollTimesOut)
+{
+    MakeLfgGroupOfFour();
+
+    Loot loot;
+    ObjectGuid const corpseGuid = ObjectGuid::Create<HighGuid::Unit>(903013, 903013);
+    PopulateLootItem(loot, corpseGuid);
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(906015);
+    _group->AddRollForTest(rollGuid, &loot, 0,
+                           { { _playerA->GetGUID(), NEED },
+                             { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    _group->Update(LOOT_ROLL_TIMEOUT);
+
+    EXPECT_EQ(_playerA->CanUninviteFromGroup(_playerB->GetGUID()), ERR_PARTY_RESULT_OK);
+}
+
+TEST_F(LootRollTimeoutDeferralTest, LfgKickAllowedOnceRollLootIsGone)
+{
+    MakeLfgGroupOfFour();
+
+    Loot loot;
+    ObjectGuid const corpseGuid = ObjectGuid::Create<HighGuid::Unit>(903014, 903014);
+    PopulateLootItem(loot, corpseGuid);
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(906016);
+    _group->AddRollForTest(rollGuid, &loot, 0,
+                           { { _playerA->GetGUID(), NEED },
+                             { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    loot.clear();
+    _group->Update(1);
+
+    EXPECT_EQ(_playerA->CanUninviteFromGroup(_playerB->GetGUID()), ERR_PARTY_RESULT_OK);
 }
