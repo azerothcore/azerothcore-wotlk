@@ -99,6 +99,7 @@ enum RazorscaleEvents
     EVENT_FLAME_BREATH,
     EVENT_FIREBOLT,
     EVENT_FUSE_ARMOR,
+    EVENT_FLAME_BUFFET,
     EVENT_RESUME_CHASE,
 
     EVENT_START_COMBAT,
@@ -341,6 +342,8 @@ struct boss_razorscale : public BossAI
         events.CancelEvent(EVENT_FIREBALL_AIR);
         events.ScheduleEvent(EVENT_FIREBOLT, 3s, 0, PHASE_PERMA_GROUND);
         events.ScheduleEvent(EVENT_FUSE_ARMOR, 15s, 0, PHASE_PERMA_GROUND);
+        // First cast ~12.5s after the 1.5s Wing Buffet ends, then every 10s
+        events.ScheduleEvent(EVENT_FLAME_BUFFET, 14s, 0, PHASE_PERMA_GROUND);
         events.ScheduleEvent(EVENT_FLAME_BREATH_GROUNDED, 21s, 0, PHASE_PERMA_GROUND);
         events.ScheduleEvent(EVENT_DEVOURING_FLAME, 22s, 0, PHASE_PERMA_GROUND);
     }
@@ -649,6 +652,10 @@ struct boss_razorscale : public BossAI
                         if (!victim->HasAura(SPELL_FUSED_ARMOR))
                             DoCast(victim, SPELL_FUSE_ARMOR);
                     events.Repeat(12s);
+                    break;
+                case EVENT_FLAME_BUFFET:
+                    DoCastSelf(SPELL_FLAME_BUFFET);
+                    events.Repeat(10s);
                     break;
                 case EVENT_RESUME_CHASE:
                     me->SetCombatMovement(true);
