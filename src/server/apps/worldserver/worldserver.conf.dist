@@ -3649,7 +3649,8 @@ LFG.MaxKickCount = 2
 #                     Only players with the Dungeon Cooldown aura (71328) are protected. The elapsed time is the
 #                     aura's full duration (15 minutes) minus its time left. The Dungeon Finder gives the aura when
 #                     a group forms for a random or seasonal dungeon (not with .debug lfg on), and for 150 seconds
-#                     to players who decline or leave a dungeon proposal, who then count as 12.5 minutes elapsed.
+#                     to players who decline or leave a dungeon proposal without a longer aura, who then count as
+#                     12.5 minutes elapsed.
 #        Range:       0-900 (seconds). Higher values are rejected and the default is used.
 #        Default:     900 secs (15 minutes)
 #                     0 - Disabled
