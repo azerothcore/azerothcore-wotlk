@@ -155,7 +155,8 @@ void BattlegroundWS::RespawnFlagAfterDrop(TeamId teamId)
 
     UpdateFlagState(teamId, BG_WS_FLAG_STATE_ON_BASE);
     SpawnBGObject(teamId == TEAM_ALLIANCE ? BG_WS_OBJECT_A_FLAG : BG_WS_OBJECT_H_FLAG, RESPAWN_IMMEDIATELY);
-    SendBroadcastText(BG_WS_TEXT_FLAGS_PLACED, CHAT_MSG_BG_SYSTEM_NEUTRAL);
+    SendBroadcastText(teamId == TEAM_ALLIANCE ? BG_WS_TEXT_ALLIANCE_FLAG_PLACED : BG_WS_TEXT_HORDE_FLAG_PLACED,
+        CHAT_MSG_BG_SYSTEM_NEUTRAL);
     PlaySoundToAll(BG_WS_SOUND_FLAGS_RESPAWNED);
 
     if (GameObject* flag = GetBgMap()->GetGameObject(GetDroppedFlagGUID(teamId)))
