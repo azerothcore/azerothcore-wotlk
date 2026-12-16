@@ -3646,6 +3646,7 @@ LFG.MaxKickCount = 2
 #
 #    LFG.KickPreventionTimer
 #        Description: Specify for how long players are prevented from being kicked after just joining LFG groups
+#        Range:       0-900 (seconds). Higher values are rejected and the default is used.
 #        Default:     900 secs (15 minutes)
 #                     0 - Disabled
 
