@@ -19,6 +19,7 @@
 #include "Containers.h"
 #include "CreatureAI.h"
 #include "CreatureScript.h"
+#include "DataMap.h"
 #include "Object.h"
 #include "PassiveAI.h"
 #include "Player.h"
@@ -30,8 +31,6 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "ulduar.h"
-#include <mutex>
-#include <unordered_map>
 
 enum YoggSpells
 {
@@ -2467,10 +2466,14 @@ class spell_yogg_saron_diminish_power_aura : public AuraScript
 };
 
 // 63802 - Brain Link
-// Pairs the two targets of a Brain Link cast until their aura applications consume the mapping.
-// Map updates can run concurrently on several threads, so the shared pairing map needs a lock.
-static std::mutex BrainLinkPartnersMutex;
-static std::unordered_map<ObjectGuid, ObjectGuid> BrainLinkPartners;
+struct BrainLinkTargets : public DataMap::Base
+{
+    ObjectGuid first;
+    ObjectGuid second;
+};
+
+// Stores the two targets selected for a Brain Link cast on the caster.
+static char const* const BrainLinkTargetsKey = "spell_yogg_saron_brain_link";
 
 class spell_yogg_saron_brain_link : public SpellScript
 {
@@ -2478,6 +2481,14 @@ class spell_yogg_saron_brain_link : public SpellScript
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
+        Unit* caster = GetCaster();
+        if (!caster)
+            return;
+
+        BrainLinkTargets* brainLinkTargets = caster->CustomData.GetDefault<BrainLinkTargets>(BrainLinkTargetsKey);
+        brainLinkTargets->first.Clear();
+        brainLinkTargets->second.Clear();
+
         std::list<WorldObject*> filteredTargets;
         for (WorldObject* target : targets)
         {
@@ -2496,13 +2507,8 @@ class spell_yogg_saron_brain_link : public SpellScript
             return;
 
         auto itr = targets.begin();
-        ObjectGuid first = (*itr++)->GetGUID();
-        ObjectGuid second = (*itr)->GetGUID();
-        {
-            std::lock_guard<std::mutex> lock(BrainLinkPartnersMutex);
-            BrainLinkPartners[first] = second;
-            BrainLinkPartners[second] = first;
-        }
+        brainLinkTargets->first = (*itr++)->GetGUID();
+        brainLinkTargets->second = (*itr)->GetGUID();
     }
 
     void Register() override
@@ -2524,17 +2530,20 @@ class spell_yogg_saron_brain_link_aura : public AuraScript
     {
         PreventDefaultAction();
         Unit* owner = GetUnitOwner();
+        Unit* caster = GetCaster();
+        BrainLinkTargets* brainLinkTargets = caster ? caster->CustomData.Get<BrainLinkTargets>(BrainLinkTargetsKey) : nullptr;
+
+        if (!brainLinkTargets)
         {
-            std::lock_guard<std::mutex> lock(BrainLinkPartnersMutex);
-            auto itr = BrainLinkPartners.find(owner->GetGUID());
-            if (itr != BrainLinkPartners.end())
-            {
-                _targetGUID = itr->second;
-                BrainLinkPartners.erase(itr);
-            }
+            SetDuration(0);
+            return;
         }
 
-        if (_targetGUID.IsEmpty())
+        if (brainLinkTargets->first == owner->GetGUID())
+            _targetGUID = brainLinkTargets->second;
+        else if (brainLinkTargets->second == owner->GetGUID())
+            _targetGUID = brainLinkTargets->first;
+        else
         {
             SetDuration(0);
             return;
