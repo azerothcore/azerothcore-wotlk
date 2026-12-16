@@ -317,7 +317,9 @@ func TestAC_28700_RuneStrikeProcsNecrosisAndBloodCakedBlade(t *testing.T) {
 			t.Logf("dodge or parry %d: Rune Strike never went off", window+1)
 			continue
 		}
-		log.waitProc(idx, rsSpellNecrosisDamage, 500*time.Millisecond)
+		// With spell batching (SpellBatching.Window, 400 ms by default) Rune Strike hits on the next batch boundary
+		// and Necrosis, a triggered direct-damage spell, on the one after it.
+		log.waitProc(idx, rsSpellNecrosisDamage, 1200*time.Millisecond)
 		hit, miss, procs := log.strike(idx)
 		if !hit {
 			t.Logf("dodge or parry %d: Rune Strike missed dummy 0x%X (SpellMissInfo %d)", window+1, mob, miss)
