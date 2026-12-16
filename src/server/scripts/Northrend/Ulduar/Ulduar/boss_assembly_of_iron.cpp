@@ -20,6 +20,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "ulduar.h"
@@ -445,7 +446,7 @@ struct boss_runemaster_molgeim : public ScriptedAI
         {
             case 1:
                 events.RescheduleEvent(EVENT_SHIELD_OF_RUNES, 20s);
-                events.RescheduleEvent(EVENT_RUNE_OF_POWER, 30s);
+                events.RescheduleEvent(EVENT_RUNE_OF_POWER, 16s, 18s);
                 break;
             case 2:
                 events.RescheduleEvent(EVENT_RUNE_OF_DEATH, 35s);
@@ -507,8 +508,8 @@ struct boss_runemaster_molgeim : public ScriptedAI
                     if (!target || !target->IsAlive())
                         target = me;
 
-                    me->CastSpell(target, SPELL_RUNE_OF_POWER, true);
-                    events.Repeat(1min);
+                    DoCast(target, SPELL_RUNE_OF_POWER);
+                    events.Repeat(32s, 40s);
                     break;
                 }
             case EVENT_SHIELD_OF_RUNES:

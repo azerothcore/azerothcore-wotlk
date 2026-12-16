@@ -23,10 +23,10 @@
 #include <memory>
 #include <set>
 #include <string>
+#include <string_view>
 
 class Player;
 
-#define MAX_CHANNEL_NAME_STR 100
 #define MAX_CHANNEL_PASS_STR 31
 
 class ChannelMgr
@@ -59,6 +59,13 @@ public:
 
     // one above the highest id in the channels table, skipped rows included
     uint64 GetNextChannelGuid() { return ++_channelIdMax; }
+
+    // frees a custom channel nobody is on any more, unless it is saved in the database
+    void LeftChannel(TeamId team, std::string const& name);
+
+    static bool MatchesBuiltInChannelPattern(std::string_view name, std::string_view pattern);
+    // whether name is a built-in channel's name in any locale (e.g. "Trade - City")
+    static bool IsBuiltInChannelName(std::string_view name);
 
     static void SendNotOnPacket(Player* player, std::string const& channelName);
 

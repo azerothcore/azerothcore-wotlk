@@ -24,6 +24,8 @@
 #include "WorldPacket.h"
 #include <unordered_map>
 
+class Player;
+
 enum CalendarMailAnswers
 {
     // else
@@ -294,12 +296,17 @@ public:
     void LoadFromDB();
 
     CalendarEvent* GetEvent(uint64 eventId, CalendarEventStore::iterator* it = nullptr);
+    bool HasGuildEventRight(uint32 guildId, Player const* player) const;
+    bool CanEditEvent(CalendarEvent const& calendarEvent, Player const* player) const;
+    bool CanViewEvent(CalendarEvent const& calendarEvent, Player const* player) const;
     CalendarEventStore const& GetEvents() const { return _events; }
     CalendarEventStore GetEventsCreatedBy(ObjectGuid guid, bool includeGuildEvents = false);
     CalendarEventStore GetPlayerEvents(ObjectGuid guid);
     CalendarEventStore GetGuildEvents(uint32 guildId);
 
     CalendarInvite* GetInvite(uint64 inviteId) const;
+    CalendarInvite* GetEventInvite(uint64 eventId, uint64 inviteId) const;
+    CalendarInvite* GetEventInviteForPlayer(uint64 eventId, ObjectGuid inviteeGuid) const;
     CalendarEventInviteStore const& GetInvites() const { return _invites; }
     CalendarInviteStore const& GetEventInvites(uint64 eventId);
     CalendarInviteStore GetPlayerInvites(ObjectGuid guid);

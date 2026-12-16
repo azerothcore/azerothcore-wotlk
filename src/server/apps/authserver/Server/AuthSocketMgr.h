@@ -21,6 +21,16 @@
 #include "AuthSession.h"
 #include "Config.h"
 #include "SocketMgr.h"
+#include <chrono>
+#include <memory>
+
+// no data members: SocketMgr deletes the threads as NetworkThread<AuthSession>[]
+class AuthSocketThread : public NetworkThread<AuthSession>
+{
+protected:
+    // runs under AddSocket's lock, before the network thread can see the socket
+    void SocketAdded(std::shared_ptr<AuthSession> const& sock) override;
+};
 
 class AuthSocketMgr : public SocketMgr<AuthSession>
 {
@@ -35,6 +45,9 @@ public:
 
     bool StartNetwork(Acore::Asio::IoContext& ioContext, std::string const& bindIp, uint16 port, int threadCount = 1) override
     {
+        _preAuthTimeout = sConfigMgr->GetOption<uint32>("Network.PreAuthTimeout",
+            AuthSession::DEFAULT_PRE_AUTH_TIMEOUT);
+
         if (!BaseSocketMgr::StartNetwork(ioContext, bindIp, port, threadCount))
             return false;
 
@@ -42,10 +55,12 @@ public:
         return true;
     }
 
+    [[nodiscard]] uint32 GetPreAuthTimeout() const { return _preAuthTimeout; }
+
 protected:
     NetworkThread<AuthSession>* CreateThreads() const override
     {
-        NetworkThread<AuthSession>* threads = new NetworkThread<AuthSession>[1];
+        NetworkThread<AuthSession>* threads = new AuthSocketThread[1];
 
         bool proxyProtocolEnabled = sConfigMgr->GetOption<bool>("EnableProxyProtocol", false, true);
         if (proxyProtocolEnabled)
@@ -58,8 +73,16 @@ protected:
     {
         Instance().OnSocketOpen(std::move(sock), threadIndex);
     }
+
+private:
+    uint32 _preAuthTimeout = AuthSession::DEFAULT_PRE_AUTH_TIMEOUT;
 };
 
 #define sAuthSocketMgr AuthSocketMgr::Instance()
+
+inline void AuthSocketThread::SocketAdded(std::shared_ptr<AuthSession> const& sock)
+{
+    sock->SetPreAuthTimeout(std::chrono::seconds(sAuthSocketMgr.GetPreAuthTimeout()));
+}
 
 #endif // AuthSocketMgr_h__

@@ -44,10 +44,14 @@ void Player::UpdateSpeakTime(ChatFloodThrottle::Index index)
          case ChatFloodThrottle::REGULAR:
              limit = sWorld->getIntConfig(CONFIG_CHATFLOOD_MESSAGE_COUNT);
              delay = sWorld->getIntConfig(CONFIG_CHATFLOOD_MESSAGE_DELAY);
-             [[fallthrough]];
+             break;
          default:
              return;
     }
+
+    if (!limit)
+        return;
+
     time_t current = GameTime::GetGameTime().count();
     if (m_chatFloodData[index].Time > current)
     {

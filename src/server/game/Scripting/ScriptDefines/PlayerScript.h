@@ -71,6 +71,7 @@ enum PlayerHook
     PLAYERHOOK_ON_DUEL_START,
     PLAYERHOOK_ON_DUEL_END,
     PLAYERHOOK_ON_BEFORE_SEND_CHAT_MESSAGE,
+    PLAYERHOOK_CAN_SPEAK_UNLEARNED_LANGUAGE,
     PLAYERHOOK_ON_EMOTE,
     PLAYERHOOK_ON_TEXT_EMOTE,
     PLAYERHOOK_ON_SPELL_CAST,
@@ -235,6 +236,7 @@ enum PlayerHook
     PLAYERHOOK_ON_BEFORE_RECEIVE_SPELL_LIST_FROM_TRAINER,
     PLAYERHOOK_ON_GET_TRAINER_SPELL_STATE,
     PLAYERHOOK_ON_AFTER_TRAIN_SPELL,
+    PLAYERHOOK_ON_GET_QUEST_MIN_LEVEL,
     PLAYERHOOK_END
 };
 
@@ -339,6 +341,10 @@ public:
 
     // The following methods are called when a player sends a chat message.
     virtual void OnPlayerBeforeSendChatMessage(Player* /*player*/, uint32& /*type*/, uint32& /*lang*/, std::string& /*msg*/) { }
+
+    // Called when a player sends a chat message in a language they have not learned.
+    // Return true to let them speak it, e.g. a language a script shows their client as known.
+    [[nodiscard]] virtual bool OnPlayerCanSpeakUnlearnedLanguage(Player* /*player*/, uint32 /*type*/, uint32 /*lang*/) { return false; }
 
     // Both of the below are called on emote opcodes.
     virtual void OnPlayerEmote(Player* /*player*/, uint32 /*emote*/) { }
@@ -966,6 +972,18 @@ public:
      * @param spellId The id of the trainer spell that was bought
      */
     virtual void OnPlayerAfterTrainSpell(Player* /*player*/, Creature* /*trainer*/, uint32 /*spellId*/) {}
+
+    /**
+     * @brief This hook is called when the minimum level of a quest is checked for a player, and can change it.
+     *
+     * It is used both when the player takes the quest (Player::SatisfyQuestLevel) and when a quest giver decides
+     * whether to offer it (Player::CanSeeStartQuest).
+     *
+     * @param player Contains information about the Player
+     * @param quest Contains information about the Quest
+     * @param minLevel The quest's minimum level (Quest::GetMinLevel), to raise or lower for this player
+     */
+    virtual void OnPlayerGetQuestMinLevel(Player const* /*player*/, Quest const* /*quest*/, uint32& /*minLevel*/) {}
 };
 
 #endif

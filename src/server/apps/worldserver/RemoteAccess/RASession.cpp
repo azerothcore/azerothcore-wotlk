@@ -32,8 +32,16 @@
 
 using boost::asio::ip::tcp;
 
+Acore::Net::IpAllowList RASession::_allowList;
+
 void RASession::Start()
 {
+    if (!_allowList.IsAllowed(_socket.remote_endpoint().address()))
+    {
+        LOG_INFO("commands.ra", "Refused RA connection from IP {}: not in Ra.AllowedIPs", GetRemoteIpAddress());
+        return;
+    }
+
     // wait 1 second for active connections to send negotiation request
     for (int counter = 0; counter < 10 && _socket.available() == 0; counter++)
         std::this_thread::sleep_for(100ms);

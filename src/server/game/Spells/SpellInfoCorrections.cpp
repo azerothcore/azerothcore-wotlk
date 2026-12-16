@@ -437,6 +437,21 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].SpellClassMask = flag96(0x00000040, 0x00000000, 0x00000000);
     });
 
+    // Hurricane
+    ApplySpellFix({ 16914, 17401, 17402, 27012, 48467 }, [](SpellInfo* spellInfo)
+    {
+        // SpellFamilyFlags[2] & 0x00400000 in SPELLFAMILY_DRUID is unused (3.3.5a), claimed for Glyph of Hurricane
+        spellInfo->SpellFamilyFlags[2] |= 0x00400000;
+    });
+
+    // Glyph of Hurricane
+    ApplySpellFix({ 54831 }, [](SpellInfo* spellInfo)
+    {
+        // The damage spells Hurricane triggers share its family flags and deal damage at effect 0,
+        // so the -20 SPELLMOD_EFFECT1 meant for the channel's slow was taken off each tick
+        spellInfo->Effects[EFFECT_0].SpellClassMask = flag96(0x00000000, 0x00000000, 0x00400000);
+    });
+
     // Idol of the Flourishing Life
     ApplySpellFix({ 64949 }, [](SpellInfo* spellInfo)
     {
@@ -542,6 +557,22 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->Effects[EFFECT_0].SpellClassMask[0] = 0;
         spellInfo->Effects[EFFECT_0].SpellClassMask[2] = 0x8000000;
+    });
+
+    // Retribution Aura - damage shield hits cannot miss
+    ApplySpellFix({
+        7294,   // Retribution Aura (Rank 1)
+        10298,  // Retribution Aura (Rank 2)
+        10299,  // Retribution Aura (Rank 3)
+        10300,  // Retribution Aura (Rank 4)
+        10301,  // Retribution Aura (Rank 5)
+        27150,  // Retribution Aura (Rank 6)
+        54043,  // Retribution Aura (Rank 7)
+        8990,   // Retribution Aura (NPC)
+        13008   // Retribution Aura (NPC)
+        }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx7 |= SPELL_ATTR7_NO_ATTACK_MISS;
     });
 
     // Seal of Light trigger
@@ -1181,16 +1212,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->SpellLevel = 0;
     });
 
-    ApplySpellFix({
-        20230,  // Retaliation
-        871,    // Shield Wall
-        1719    // Recklessness
-        }, [](SpellInfo* spellInfo)
-    {
-        // Strange shared cooldown
-        spellInfo->AttributesEx6 |= SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS;
-    });
-
     // Vigilance
     ApplySpellFix({ 50720 }, [](SpellInfo* spellInfo)
     {
@@ -1394,14 +1415,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS); // SPELL_EFFECT_SCHOOL_DAMAGE
     });
 
-    // WintergraspDemolisher - Spell Ram -  EffectRadiusIndex
-    ApplySpellFix({ 54107 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS); // SPELL_EFFECT_KNOCK_BACK
-        spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS); // SPELL_EFFECT_SCHOOL_DAMAGE
-        spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS); // SPELL_EFFECT_WEAPON_DAMAGE
-    });
-
     // WintergraspSiegeEngine - Spell Ram - EffectRadiusIndex
     ApplySpellFix({ 51678 }, [](SpellInfo* spellInfo)
     {
@@ -1594,6 +1607,12 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 39095 }, [](SpellInfo* spellInfo)
     {
         spellInfo->MaxAffectedTargets = 1;
+    });
+
+    // Prince Malchezaar - Summon Axes
+    ApplySpellFix({ 30891 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0].MiscValueB = 64;
     });
 
     // Energy Feedback
@@ -2305,12 +2324,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->InterruptFlags |= SPELL_INTERRUPT_FLAG_INTERRUPT;
     });
 
-    // tempfix, make Nether Power not stealable
-    ApplySpellFix({ 66228, 67106, 67107, 67108 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->AttributesEx4 |= SPELL_ATTR4_CANNOT_BE_STOLEN;
-    });
-
     // Trial of the Crusader, Faction Champions, Druid - Tranquality
     ApplySpellFix({ 66086, 67974, 67975, 67976 }, [](SpellInfo* spellInfo)
     {
@@ -2347,6 +2360,13 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->Effects[EFFECT_0].BasePoints = 10;
         spellInfo->Effects[EFFECT_0].DieSides = 0;
+    });
+
+    // Trial of the Crusader, Twin Valkyr, Clear Val'kyr Essence
+    ApplySpellFix({ 67547 }, [](SpellInfo* spellInfo)
+    {
+        // Light and Dark Essence persist through death, so dead players must be cleared too
+        spellInfo->AttributesEx2 |= SPELL_ATTR2_ALLOW_DEAD_TARGET;
     });
 
     // Trial of the Crusader, Twin Valkyr, Touch of Light/Darkness, Light/Dark Surge
@@ -2494,13 +2514,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->ExcludeTargetAuraSpell = 67178;
     });
 
-    // Trial of the Crusader, Twin Valkyr, Twin's Pact
-    ApplySpellFix({ 65875, 67303, 67304, 67305, 65876, 67306, 67307, 67308 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->Effects[EFFECT_1].Effect = 0;
-        spellInfo->Effects[EFFECT_2].Effect = 0;
-    });
-
     // Trial of the Crusader, Anub'arak, Emerge
     ApplySpellFix({ 65982 }, [](SpellInfo* spellInfo)
     {
@@ -2525,14 +2538,6 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_PERIODIC_DUMMY;
         //spellInfo->EffectTriggerSpell[0] = 0;
-    });
-
-    // Trial of the Crusader, Anub'arak, Summon Scarab
-    ApplySpellFix({ 66339 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(35);
-        spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(25);
-        spellInfo->Effects[EFFECT_0].TargetB = SpellImplicitTargetInfo();
     });
 
     // Trial of the Crusader, Anub'arak, Achievements: The Traitor King
@@ -4359,6 +4364,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx |= SPELL_ATTR1_NO_REFLECTION;
     });
 
+    // Rocket Blast (Antipersonnel Cannon), damage triggered by 49872's missile
+    // AoE ground impact - cannot be reflected (Spell Reflection only works on single-target spells)
+    ApplySpellFix({ 51673 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx |= SPELL_ATTR1_NO_REFLECTION;
+    });
+
     // Turn the Tables
     ApplySpellFix({ 51627, 51628, 51629 }, [](SpellInfo* spellInfo)
     {
@@ -4731,13 +4743,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx3 |= SPELL_ATTR3_SUPPRESS_CASTER_PROCS;
     });
 
-    // Conjure Refreshment Table (Rank 1, Rank 2)
-    ApplySpellFix({ 43985, 58661 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_DEST_CASTER_FRONT);
-        spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_5_YARDS);
-    });
-
     ApplySpellFix({
         698, // Ritual of Summoning (portal for clicking)
         61993 // Ritual of Summoning (summons the closet)
@@ -4874,21 +4879,6 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->CastTimeEntry = sSpellCastTimesStore.LookupEntry(1); // 0s
         spellInfo->InterruptFlags &= ~SPELL_INTERRUPT_UNK;
-    });
-
-    // Life Tap
-    ApplySpellFix({ 1454 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->Effects[EFFECT_0].RealPointsPerLevel = 0.0f;
-    });
-
-    // Life Tap
-    ApplySpellFix({ 1455, 1456, 11687, 11688, 11689, 27222, 57946 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->Effects[EFFECT_0].RealPointsPerLevel = 0.0f;
-        spellInfo->MaxLevel = 16;
-        spellInfo->BaseLevel = 6;
-        spellInfo->SpellLevel = 6;
     });
 
     // Explosive Sheep
@@ -5253,6 +5243,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
     });
 
+    // Oil of Immolation
+    ApplySpellFix({ 11350 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->SpellFamilyName = SPELLFAMILY_POTION;
+        spellInfo->CategoryEntry = sSpellCategoryStore.LookupEntry(79);
+    });
+
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)
     {
         SpellInfo* spellInfo = mSpellInfoMap[i];
@@ -5327,12 +5324,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->RecoveryTime = 10 * IN_MILLISECONDS;
                 }
                 break;
-        }
-
-        // Recklessness/Shield Wall/Retaliation
-        if (spellInfo->CategoryEntry == sSpellCategoryStore.LookupEntry(132) && spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR)
-        {
-            spellInfo->AttributesEx6 |= SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS;
         }
     }
 

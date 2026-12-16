@@ -377,9 +377,9 @@ void Channel::RemoveVoiceChatMember(ObjectGuid guid)
     {
         ResetVoiceUserIds();
 
-        // custom channels are never deleted, their voice session would keep its voice
-        // channel id for good: give it back. Voice stays on, the session is created
-        // again when a member with voice enabled is added
+        // a custom channel lives on while it has players or is saved, and its voice
+        // session would keep its voice channel id meanwhile: give it back. Voice stays on,
+        // the session is created again when a member with voice enabled is added
         if (GetVoiceType() == VoiceChatChannelType::Custom && !_voiceDeleting)
             sVoiceChatMgr->QueueEmptyCustomVoiceSession(GetVoiceId());
     }

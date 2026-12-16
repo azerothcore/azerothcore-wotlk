@@ -173,25 +173,25 @@ void Player::SendPreparedQuest(ObjectGuid guid)
             }
             else
             {
-                qe = gossiptext->Options[0].Emotes[0];
+                GossipTextOption const& option = gossiptext->Options[0];
+                qe = option.Emotes[0];
 
-                if (!gossiptext->Options[0].Text_0.empty())
+                LocaleConstant locale = GetSession()->GetSessionDbLocaleIndex();
+
+                if (BroadcastText const* bct = sObjectMgr->GetBroadcastText(option.BroadcastTextID))
                 {
-                    title = gossiptext->Options[0].Text_0;
+                    title = bct->GetText(locale, GENDER_MALE, true);
 
-                    int loc_idx = GetSession()->GetSessionDbLocaleIndex();
-                    if (loc_idx >= 0)
-                        if (NpcTextLocale const* npcTextLocale = sObjectMgr->GetNpcTextLocale(textid))
-                            ObjectMgr::GetLocaleString(npcTextLocale->Text_0[0], loc_idx, title);
+                    if (title.empty())
+                        title = bct->GetText(locale, GENDER_FEMALE, true);
                 }
                 else
                 {
-                    title = gossiptext->Options[0].Text_1;
+                    bool const useMaleText = !option.Text_0.empty();
+                    title = useMaleText ? option.Text_0 : option.Text_1;
 
-                    int loc_idx = GetSession()->GetSessionDbLocaleIndex();
-                    if (loc_idx >= 0)
-                        if (NpcTextLocale const* npcTextLocale = sObjectMgr->GetNpcTextLocale(textid))
-                            ObjectMgr::GetLocaleString(npcTextLocale->Text_1[0], loc_idx, title);
+                    if (NpcTextLocale const* npcTextLocale = sObjectMgr->GetNpcTextLocale(textid))
+                        ObjectMgr::GetLocaleString(useMaleText ? npcTextLocale->Text_0[0] : npcTextLocale->Text_1[0], locale, title);
                 }
             }
         }
@@ -243,7 +243,7 @@ bool Player::CanSeeStartQuest(Quest const* quest)
         SatisfyQuestPrevChain(quest, false) && SatisfyQuestBreadcrumb(quest, false) && SatisfyQuestDay(quest, false) && SatisfyQuestWeek(quest, false) &&
         SatisfyQuestMonth(quest, false) && SatisfyQuestSeasonal(quest, false))
     {
-        return GetLevel() + sWorld->getIntConfig(CONFIG_QUEST_HIGH_LEVEL_HIDE_DIFF) >= quest->GetMinLevel();
+        return GetLevel() + sWorld->getIntConfig(CONFIG_QUEST_HIGH_LEVEL_HIDE_DIFF) >= GetQuestMinLevel(quest);
     }
 
     return false;
@@ -1005,9 +1005,16 @@ bool Player::SatisfyQuestSkill(Quest const* qInfo, bool msg) const
     return true;
 }
 
+uint32 Player::GetQuestMinLevel(Quest const* quest) const
+{
+    uint32 minLevel = quest->GetMinLevel();
+    sScriptMgr->OnPlayerGetQuestMinLevel(this, quest, minLevel);
+    return minLevel;
+}
+
 bool Player::SatisfyQuestLevel(Quest const* qInfo, bool msg) const
 {
-    if (GetLevel() < qInfo->GetMinLevel())
+    if (GetLevel() < GetQuestMinLevel(qInfo))
     {
         if (msg)
             SendCanTakeQuestResponse(INVALIDREASON_QUEST_FAILED_LOW_LEVEL);
@@ -1187,10 +1194,12 @@ bool Player::SatisfyQuestReputation(Quest const* qInfo, bool msg) const
 
 bool Player::SatisfyQuestStatus(Quest const* qInfo, bool msg) const
 {
-    if (GetQuestStatus(qInfo->GetQuestId()) != QUEST_STATUS_NONE)
+    QuestStatus status = GetQuestStatus(qInfo->GetQuestId());
+    if (status != QUEST_STATUS_NONE)
     {
         if (msg)
-            SendCanTakeQuestResponse(INVALIDREASON_QUEST_ALREADY_ON);
+            SendCanTakeQuestResponse(status == QUEST_STATUS_REWARDED ? INVALIDREASON_QUEST_ALREADY_DONE : INVALIDREASON_QUEST_ALREADY_ON);
+
         return false;
     }
     return true;
@@ -1356,7 +1365,12 @@ bool Player::SatisfyQuestDay(Quest const* qInfo, bool msg) const
     {
         uint32 id = GetUInt32Value(PLAYER_FIELD_DAILY_QUESTS_1 + quest_daily_idx);
         if (qInfo->GetQuestId() == id)
+        {
+            if (msg)
+                SendCanTakeQuestResponse(INVALIDREASON_DAILY_QUEST_COMPLETED_TODAY);
+
             return false;
+        }
 
         if (!id)
             have_slot = true;
@@ -2494,7 +2508,7 @@ void Player::SendQuestConfirmAccept(Quest const* quest, Player* pReceiver)
 
         WorldPackets::Quest::QuestConfirmAccept questConfirmAccept;
         questConfirmAccept.QuestId = quest->GetQuestId();
-        questConfirmAccept.QuestTitle = quest->GetTitle();
+        questConfirmAccept.QuestTitle = strTitle;
         questConfirmAccept.PlayerGuid = GetGUID();
         pReceiver->SendDirectMessage(questConfirmAccept.Write());
 

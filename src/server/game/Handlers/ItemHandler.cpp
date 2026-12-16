@@ -17,6 +17,8 @@
 
 #include "Common.h"
 #include "Item.h"
+#include "ItemPackets.h"
+#include "ItemRecovery.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -28,8 +30,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cmath>
-
-#include "ItemPackets.h"
 
 void WorldSession::HandleSplitItemOpcode(WorldPackets::Item::SplitItem& packet)
 {
@@ -307,7 +307,7 @@ void WorldSession::HandleDestroyItemOpcode(WorldPackets::Item::DestroyItem& pack
         return;
     }
 
-    recoveryItem(pItem);
+    ItemRecovery::Save(pItem, packet.Count ? std::min<uint32>(packet.Count, pItem->GetCount()) : pItem->GetCount(), RECOVERY_ITEM_SOURCE_DESTROYED);
 
     if (packet.Count)
     {
@@ -470,8 +470,8 @@ void WorldSession::HandleItemQuerySingleOpcode(WorldPacket& recvData)
 
         for (int s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
         {
-            // send DBC data for cooldowns in same way as it used in Spell::SendSpellCooldown
-            // use `item_template` or if not set then only use spell cooldowns
+            // use `item_template` or if not set then only use spell cooldowns; a category the item
+            // sets for its on-use spell is kept, as SpellHistory::GetCooldownDurations keeps it
             SpellInfo const* spell = sSpellMgr->GetSpellInfo(pProto->Spells[s].SpellId);
             if (spell)
             {
@@ -489,8 +489,12 @@ void WorldSession::HandleItemQuerySingleOpcode(WorldPacket& recvData)
                 }
                 else
                 {
+                    uint32 category = pProto->Spells[s].SpellCategory;
+                    if (!category || pProto->Spells[s].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+                        category = spell->GetCategory();
+
                     queryData << uint32(spell->RecoveryTime);
-                    queryData << uint32(spell->GetCategory());
+                    queryData << category;
                     queryData << uint32(spell->CategoryRecoveryTime);
                 }
             }
@@ -554,22 +558,22 @@ void WorldSession::HandleReadItem(WorldPackets::Item::ReadItem& packet)
 
     if (pItem && pItem->GetTemplate()->PageText)
     {
-        WorldPacket data;
-
         InventoryResult msg = _player->CanUseItem(pItem);
         if (msg == EQUIP_ERR_OK)
         {
-            data.Initialize (SMSG_READ_ITEM_OK, 8);
             LOG_DEBUG("network.opcode", "STORAGE: Item page sent");
+            WorldPackets::Item::ReadItemResultOK readItemResultOK;
+            readItemResultOK.Item = pItem->GetGUID();
+            SendPacket(readItemResultOK.Write());
         }
         else
         {
-            data.Initialize(SMSG_READ_ITEM_FAILED, 8);
             LOG_DEBUG("network.opcode", "STORAGE: Unable to read item");
             _player->SendEquipError(msg, pItem, nullptr);
+            WorldPackets::Item::ReadItemResultFailed readItemResultFailed;
+            readItemResultFailed.Item = pItem->GetGUID();
+            SendPacket(readItemResultFailed.Write());
         }
-        data << pItem->GetGUID();
-        SendPacket(&data);
     }
     else
         _player->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, nullptr, nullptr);
@@ -660,9 +664,6 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                     return;
                 }
 
-                if (sWorld->getBoolConfig(CONFIG_ITEMDELETE_VENDOR))
-                    recoveryItem(pItem);
-
                 uint32 maxDurability = pItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY);
                 if (maxDurability)
                 {
@@ -702,6 +703,7 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                     }
                 }
 
+                Item* soldItem = pItem;
                 if (packet.Count < pItem->GetCount())               // need split items
                 {
                     Item* pNewItem = pItem->CloneItem(packet.Count, _player);
@@ -723,6 +725,8 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                     _player->AddItemToBuyBackSlot(pNewItem, money);
                     if (_player->IsInWorld())
                         pNewItem->SendUpdateToPlayer(_player);
+
+                    soldItem = pNewItem;
                 }
                 else
                 {
@@ -733,7 +737,11 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                     _player->UpdateTitansGrip();
                 }
 
-                _player->ModifyMoney(money);
+                // A trial account at its money cap is refused the credit, and then nothing is owed back
+                bool const paid = _player->ModifyMoney(money);
+                if (sWorld->getBoolConfig(CONFIG_ITEMDELETE_VENDOR))
+                    ItemRecovery::Save(soldItem, packet.Count, RECOVERY_ITEM_SOURCE_VENDORED, paid ? money : 0);
+
                 _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_MONEY_FROM_VENDORS, money);
             }
             else
@@ -778,8 +786,10 @@ void WorldSession::HandleBuybackItem(WorldPackets::Item::BuybackItem& packet)
                 CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_RECOVERY_ITEM);
                 stmt->SetData(0, _player->GetGUID().GetCounter());
                 stmt->SetData(1, pItem->GetEntry());
-                stmt->SetData(2, pItem->GetCount());
-                CharacterDatabase.Execute(stmt);
+                stmt->SetData(2, pItem->GetGUID().GetCounter());
+                stmt->SetData(3, uint8(RECOVERY_ITEM_SOURCE_VENDORED));
+                // Synchronous: the item leaves the buyback tab below, and a restore must not find the row after that
+                CharacterDatabase.DirectExecute(stmt);
             }
 
             _player->ModifyMoney(-(int32)price);
@@ -1396,6 +1406,7 @@ void WorldSession::HandleSocketOpcode(WorldPackets::Item::SocketGems& packet)
     _player->ToggleMetaGemsActive(slot, true);              //turn on all metagems (except for target item)
 
     _player->RemoveTradeableItem(itemTarget);
+    itemTarget->SetNotRefundable(_player);
     itemTarget->ClearSoulboundTradeable(_player);           // clear tradeable flag
 
     itemTarget->SendUpdateSockets();
@@ -1479,24 +1490,4 @@ void WorldSession::HandleItemTextQuery(WorldPacket& recvData )
     }
 
     SendPacket(&data);
-}
-
-bool WorldSession::recoveryItem(Item* pItem)
-{
-    if (sWorld->getBoolConfig(CONFIG_ITEMDELETE_METHOD)
-            && pItem->GetTemplate()->Quality >= sWorld->getIntConfig(CONFIG_ITEMDELETE_QUALITY)
-            && pItem->GetTemplate()->ItemLevel >= sWorld->getIntConfig(CONFIG_ITEMDELETE_ITEM_LEVEL))
-    {
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_RECOVERY_ITEM);
-
-        stmt->SetData(0, pItem->GetOwnerGUID().GetCounter());
-        stmt->SetData(1, pItem->GetTemplate()->ItemId);
-        stmt->SetData(2, pItem->GetCount());
-
-        CharacterDatabase.Query(stmt);
-
-        return true;
-    }
-
-    return false;
 }

@@ -245,8 +245,9 @@ private:
     std::atomic<uint32> _failedConnectAttempts;
 
     // all registered voice channels by voice channel id. Custom channels are
-    // owned by the chat ChannelMgr (which never deletes them at runtime),
-    // group/raid/bg channels are owned by _ownedChannels below.
+    // owned by the chat ChannelMgr, which deletes their voice session before it
+    // frees one (ChannelMgr::LeftChannel), group/raid/bg channels are owned by
+    // _ownedChannels below.
     std::map<uint16, Channel*> _voiceChannels;
     std::map<uint16, std::shared_ptr<Channel>> _ownedChannels;
 

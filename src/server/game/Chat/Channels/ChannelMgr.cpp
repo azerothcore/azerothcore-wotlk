@@ -16,10 +16,12 @@
  */
 
 #include "ChannelMgr.h"
+#include "DBCStores.h"
 #include "Log.h"
 #include "Player.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
+#include "VoiceChatMgr.h"
 #include "World.h"
 #include <algorithm>
 #include <cctype>
@@ -67,6 +69,12 @@ void ChannelMgr::LoadChannels()
         {
             LOG_ERROR("server.loading", "Failed to load channel '{}' from database - invalid utf8 sequence? Deleted.", channelName);
             toDelete.emplace_back(channelName, team);
+            continue;
+        }
+
+        if (IsBuiltInChannelName(channelName))
+        {
+            LOG_WARN("server.loading", "Skipping saved custom channel '{}' from database - matches a built-in channel pattern.", channelName);
             continue;
         }
 
@@ -133,6 +141,57 @@ void ChannelMgr::LoadChannels()
     LOG_INFO("server.loading", " ");
 }
 
+bool ChannelMgr::MatchesBuiltInChannelPattern(std::string_view name, std::string_view pattern)
+{
+    if (name.empty() || pattern.empty())
+        return false;
+
+    std::wstring wname;
+    std::wstring wpattern;
+    if (!Utf8toWStr(name, wname) || !Utf8toWStr(pattern, wpattern))
+        return false;
+
+    wstrToLower(wname);
+    wstrToLower(wpattern);
+
+    std::size_t placeholder = wpattern.find(L"%s");
+    if (placeholder == std::wstring::npos)
+        return wname == wpattern;
+
+    std::wstring_view prefix(wpattern.data(), placeholder);
+    std::wstring_view suffix(wpattern.data() + placeholder + 2, wpattern.size() - placeholder - 2);
+    if (prefix.empty() && suffix.empty())
+        return false;
+
+    if (wname.size() < prefix.size() + suffix.size())
+        return false;
+
+    std::wstring_view wnameView(wname);
+    return wnameView.starts_with(prefix) && wnameView.ends_with(suffix);
+}
+
+bool ChannelMgr::IsBuiltInChannelName(std::string_view name)
+{
+    if (name.empty())
+        return false;
+
+    for (uint32 i = 0; i < sChatChannelsStore.GetNumRows(); ++i)
+    {
+        ChatChannelsEntry const* entry = sChatChannelsStore.LookupEntry(i);
+        if (!entry)
+            continue;
+
+        for (uint8 locale = 0; locale < TOTAL_LOCALES; ++locale)
+        {
+            char const* pattern = entry->pattern[locale];
+            if (pattern && *pattern && MatchesBuiltInChannelPattern(name, pattern))
+                return true;
+        }
+    }
+
+    return false;
+}
+
 Channel* ChannelMgr::GetOrCreateChannel(TeamId team, std::string const& name, uint32 channelDBCId)
 {
     if (team >= PVP_TEAMS_COUNT)
@@ -143,7 +202,9 @@ Channel* ChannelMgr::GetOrCreateChannel(TeamId team, std::string const& name, ui
         team = TEAM_ALLIANCE;
 
     std::wstring wname;
-    Utf8toWStr(name, wname);
+    if (!Utf8toWStr(name, wname))
+        return nullptr;
+
     wstrToLower(wname);
 
     ChannelsByNameMap::const_iterator itr = _channelsByName[team].find(wname);
@@ -155,6 +216,9 @@ Channel* ChannelMgr::GetOrCreateChannel(TeamId team, std::string const& name, ui
             _channelsByGuid[dbId] = channel;
         return channel.get();
     }
+
+    if (itr->second->GetChannelId() != channelDBCId)
+        return nullptr;
 
     return itr->second.get();
 }
@@ -186,6 +250,35 @@ Channel* ChannelMgr::GetChannel(uint64 channelId)
         return nullptr;
 
     return itr->second.get();
+}
+
+void ChannelMgr::LeftChannel(TeamId team, std::string const& name)
+{
+    if (team >= PVP_TEAMS_COUNT)
+        return;
+
+    // Crossfaction handling, force TEAM_ALLIANCE
+    if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_CHANNEL))
+        team = TEAM_ALLIANCE;
+
+    std::wstring wname;
+    if (!Utf8toWStr(name, wname))
+        return;
+
+    wstrToLower(wname);
+
+    ChannelsByNameMap::iterator itr = _channelsByName[team].find(wname);
+    if (itr == _channelsByName[team].end())
+        return;
+
+    Channel* channel = itr->second.get();
+    if (channel->GetNumPlayers() || channel->IsConstant() || channel->GetChannelDBId())
+        return;
+
+    // the voice chat manager refers to the channel for as long as it has a voice session
+    sVoiceChatMgr->DeleteCustomVoiceChatChannel(name, team);
+
+    _channelsByName[team].erase(itr);
 }
 
 void ChannelMgr::LoadChannelRights()
