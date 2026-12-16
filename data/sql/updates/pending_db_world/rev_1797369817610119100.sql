@@ -275,7 +275,7 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (139750, 23837, 571, 0, 0, 1, 1, 0, 2746.203, -3402.4, 224.012, 2.3213, 300, 0, 0, 42, 0, 0, 0, 0, 0, '', 54261, 1, NULL), -- ELM General Purpose Bunny
 (139751, 23837, 571, 0, 0, 1, 1, 0, 2746.21, -3402.417, 267.366, 1.9897, 300, 0, 0, 42, 0, 0, 0, 0, 0, '', 54261, 1, NULL); -- ELM General Purpose Bunny
 
--- Gjalerbron Warrior 23991: eight static spots AC lacks (4 at Winter's Terrace).
+-- Gjalerbron Warrior 23991: seven static spots AC lacks (4 at Winter's Terrace).
 DELETE FROM `creature` WHERE `id`=23991 AND `guid` IN (139752, 139753, 139754, 139756, 139757, 139758, 139759);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (139752, 23991, 571, 0, 0, 1, 1, 1, 2633.76, -3425.644, 184.432, 2.2758, 300, 0, 0, 8982, 0, 0, 0, 0, 0, '', 54261, 2, NULL), -- Gjalerbron Warrior
@@ -332,9 +332,9 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 UPDATE `creature` SET `CreateObject`=2, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid` IN (115235, 115236, 115238);
 -- Necrolord
 UPDATE `creature` SET `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid` IN (115233, 115239, 115240);
-UPDATE `creature` SET `position_x`=2447.4, `position_y`=-3638.714, `position_z`=181.515, `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid`=115177; -- Necrolord (was static at 2441.07, -3637.95, 181.387)
-UPDATE `creature` SET `position_x`=2442.692, `position_y`=-3647.5, `position_z`=201.515, `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid`=115179; -- Necrolord (was static at 2439.56, -3643.6, 201.397)
-UPDATE `creature` SET `position_x`=2722.721, `position_y`=-3407.224, `position_z`=179.715, `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid`=115176; -- Necrolord (was static at 2722.93, -3404.28, 179.794)
+UPDATE `creature` SET `position_x`=2447.4, `position_y`=-3638.714, `position_z`=181.515, `wander_distance`=0, `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid`=115177; -- Necrolord (was wandering 5 yd at 2441.07, -3637.95, 181.387)
+UPDATE `creature` SET `position_x`=2442.692, `position_y`=-3647.5, `position_z`=201.515, `wander_distance`=0, `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid`=115179; -- Necrolord (was wandering 5 yd at 2439.56, -3643.6, 201.397)
+UPDATE `creature` SET `position_x`=2722.721, `position_y`=-3407.224, `position_z`=179.715, `wander_distance`=0, `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid`=115176; -- Necrolord (was wandering 5 yd at 2722.93, -3404.28, 179.794)
 DELETE FROM `creature` WHERE `id`=24014 AND `guid` IN (139777, 139778, 139779, 139780, 139781, 139782, 139783, 139784, 139785, 139786, 139787, 139788, 139789, 139790, 139791, 139792, 139793, 139794, 139795, 139796);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (139777, 24014, 571, 0, 0, 1, 1, 1, 2449.882, -3667.302, 230.832, 0.925, 300, 0, 0, 7185, 7196, 0, 0, 0, 0, '', 54261, 1, NULL), -- Necrolord
@@ -357,8 +357,8 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (139794, 24014, 571, 0, 0, 1, 1, 1, 2724.174, -3412.844, 159.715, 0, 300, 0, 0, 7185, 7196, 2, 0, 0, 0, '', 54261, 1, NULL), -- Necrolord (walker)
 (139795, 24014, 571, 0, 0, 1, 1, 1, 2724.189, -3396.53, 199.709, 0, 300, 0, 0, 7185, 7196, 2, 0, 0, 0, '', 54261, 1, NULL), -- Necrolord (walker)
 (139796, 24014, 571, 0, 0, 1, 1, 1, 2836.922, -3843.862, 244.715, 0, 300, 0, 0, 7185, 7196, 2, 0, 0, 0, '', 54261, 1, NULL); -- Necrolord (walker)
-UPDATE `creature` SET `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=52237 WHERE `id`=24014 AND `guid`=115234; -- Necrolord
-UPDATE `creature` SET `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid`=115237; -- Necrolord
+UPDATE `creature` SET `wander_distance`=0, `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=52237 WHERE `id`=24014 AND `guid`=115234; -- Necrolord
+UPDATE `creature` SET `wander_distance`=0, `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid`=115237; -- Necrolord
 
 -- Gjalerbron Sleep-Watcher 23989 / Rune-Caster 23990: AC had them wandering 5 yd; the sniffs show them pacing
 -- between the same two points (9-21 captures each), holding at each end with emote 69 (guid SAI below).
@@ -398,7 +398,8 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 
 -- Road patrols: the leader is a Sleep-Watcher or a Rune-Caster, the follower a Warrior or a Sleep-Watcher
 -- (pairs seen: SW+W, RC+SW, RC+W), always 5 yd on the leader's left. The courtyard pair had leader and
--- follower swapped; its path was built from the follower.
+-- follower swapped; its path was built from the follower. creature_multispawn rolls the two entries apart,
+-- so SW+SW (never seen) also comes up, about 1 time in 4.
 UPDATE `creature` SET `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=23989 AND `guid`=113077; -- Gjalerbron Sleep-Watcher (was static)
 UPDATE `creature` SET `MovementType`=0, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=23991 AND `guid`=113274; -- Gjalerbron Warrior (was path 1132740)
 UPDATE `creature` SET `MovementType`=2, `CreateObject`=1, `VerifiedBuild`=54261 WHERE `id`=23991 AND `guid`=113271; -- Gjalerbron Warrior (was static)
@@ -510,7 +511,8 @@ UPDATE `creature` SET `CreateObject`=2, `VerifiedBuild`=54261 WHERE `id`=24019 A
 UPDATE `creature` SET `CreateObject`=2, `VerifiedBuild`=54261 WHERE `id`=24023 AND `guid`=42162; -- Queen Angerboda
 UPDATE `creature` SET `CreateObject`=2, `VerifiedBuild`=54261 WHERE `id`=29393 AND `guid`=74521; -- King Ymiron
 -- Necrolord
-UPDATE `creature` SET `CreateObject`=2, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid` IN (74518, 74519, 74520);
+UPDATE `creature` SET `unit_flags`=33024, `CreateObject`=2, `VerifiedBuild`=54261 WHERE `id`=24014 AND `guid` IN (
+74518, 74519, 74520);
 
 -- Waypoint paths
 DELETE FROM `waypoint_data` WHERE `id` IN (1057630, 1130610, 1130760, 1130770, 1130780, 1130790, 1130800, 1130810, 1130820, 1130840, 1130850, 1130860, 1131990, 1132000, 1132010, 1132020, 1132030, 1132040, 1132050, 1132060, 1132070, 1132710, 1132740, 1133420, 1151400, 1151410, 1151490, 1151500, 1151510, 1151760, 1151770, 1151790, 1152340, 1152370, 1158790, 1397630, 1397750, 1397760, 1397900, 1397910, 1397920, 1397930, 1397940, 1397950, 1397960, 1397970, 1397980, 1397990, 1398000, 1398010, 1398020, 1398030);
@@ -731,28 +733,28 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1158790, 2, 2561.32, -3713.3, 308.71, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 3, 2597.5, -3747.97, 308.71, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 4, 2642.57, -3767.54, 311.155, NULL, 0, 0, 1, 1, 0, 100, 0),
-(1158790, 5, 2691.12, -3771.67, 317.044, NULL, 0, 0, 1, 1, 0, 100, 0),
+(1158790, 5, 2691.12, -3771.67, 317.044, NULL, 0, 0, 1, 1, 115879, 40, 0),
 (1158790, 6, 2740.77, -3762.45, 321.988, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 7, 2782.88, -3736.63, 328.988, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 8, 2803.22, -3692.9, 339.988, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 9, 2806.97, -3653.62, 344.488, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 10, 2807.03, -3604.19, 344.488, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 11, 2801.89, -3555.09, 341.266, NULL, 0, 0, 1, 1, 0, 100, 0),
-(1158790, 12, 2779.41, -3484.28, 341.85, NULL, 0, 0, 1, 1, 0, 100, 0),
+(1158790, 12, 2779.41, -3484.28, 341.85, NULL, 0, 0, 1, 1, 115879, 40, 0),
 (1158790, 13, 2774.64, -3445.25, 337.766, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 14, 2760.34, -3416.03, 334.571, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 15, 2730.58, -3383.47, 329.932, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 16, 2693.33, -3350.29, 323.599, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 17, 2655.71, -3327.89, 316.627, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 18, 2610.21, -3307.05, 308.016, NULL, 0, 0, 1, 1, 0, 100, 0),
-(1158790, 19, 2562.33, -3309.15, 295.099, NULL, 0, 0, 1, 1, 0, 100, 0),
+(1158790, 19, 2562.33, -3309.15, 295.099, NULL, 0, 0, 1, 1, 115879, 40, 0),
 (1158790, 20, 2518.56, -3332.53, 290.016, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 21, 2486.65, -3369.76, 280.016, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 22, 2465.08, -3413.46, 280.016, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 23, 2452.02, -3460.01, 280.016, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 24, 2450.74, -3509.19, 289.044, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1158790, 25, 2459.94, -3558.51, 293.988, NULL, 0, 0, 1, 1, 0, 100, 0),
-(1158790, 26, 2479.77, -3603.32, 299.516, NULL, 0, 0, 1, 1, 0, 100, 0),
+(1158790, 26, 2479.77, -3603.32, 299.516, NULL, 0, 0, 1, 1, 115879, 40, 0),
 (1158790, 27, 2508.88, -3643.34, 305.932, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1397630, 1, 2835.842, -3610.188, 269.568, NULL, 0, 0, 1, 0, 0, 100, 0),
 (1397630, 2, 2830.396, -3596.536, 257.929, NULL, 0, 0, 1, 0, 0, 100, 0),
@@ -951,7 +953,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1398030, 12, 2887, -3891.4, 248.6, NULL, 0, 0, 0, 0, 0, 100, 0);
 
 -- Addons (paths, mounts, the hanging prisoner, the Frost State stalkers)
-DELETE FROM `creature_addon` WHERE `guid` IN (74521, 105763, 113061, 113076, 113077, 113078, 113079, 113080, 113081, 113082, 113084, 113085, 113086, 113199, 113200, 113201, 113202, 113203, 113204, 113205, 113206, 113207, 113271, 113274, 115140, 115141, 115149, 115150, 115151, 115176, 115177, 115179, 115234, 115237, 139476, 139763, 139775, 139776, 139790, 139791, 139792, 139793, 139794, 139795, 139796, 139797, 139798, 139799, 139800, 139801, 139802, 139803);
+DELETE FROM `creature_addon` WHERE `guid` IN (74521, 105763, 113061, 113076, 113077, 113078, 113079, 113080, 113081, 113082, 113084, 113085, 113086, 113199, 113200, 113201, 113202, 113203, 113204, 113205, 113206, 113207, 113271, 113274, 113341, 113342, 113343, 113344, 115140, 115141, 115149, 115150, 115151, 115176, 115177, 115179, 115234, 115237, 139476, 139763, 139775, 139776, 139790, 139791, 139792, 139793, 139794, 139795, 139796, 139797, 139798, 139799, 139800, 139801, 139802, 139803);
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (74521, 0, 0, 0, 1, 417, 0, NULL),
 (105763, 0, 0, 0, 1, 0, 0, NULL),
@@ -977,6 +979,10 @@ INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `e
 (113207, 1132070, 0, 0, 1, 0, 0, NULL),
 (113271, 1132710, 22103, 0, 1, 0, 0, '43266'),
 (113274, 0, 0, 0, 1, 0, 0, NULL),
+(113341, 1133410, 0, 0, 1, 0, 0, '18951'),
+(113342, 1133420, 0, 0, 1, 0, 0, '18951'),
+(113343, 1133430, 0, 0, 1, 0, 0, '18951'),
+(113344, 1133440, 0, 0, 1, 0, 0, '18951'),
 (115140, 1151400, 0, 0, 1, 0, 0, NULL),
 (115141, 1151410, 0, 0, 1, 0, 0, NULL),
 (115149, 1151490, 0, 0, 1, 0, 0, NULL),
@@ -1034,6 +1040,7 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 -- Gjalerbron Prisoner pleading (group 0): ids 9-16 repeat the thanks lines of group 1 without their
 -- punctuation; retail never pleads with them (93 lines, all ids 0-8).
 DELETE FROM `creature_text` WHERE `CreatureID`=24035 AND `GroupID`=0 AND `ID` IN (9, 10, 11, 12, 13, 14, 15, 16);
+DELETE FROM `creature_text_locale` WHERE `CreatureID`=24035 AND `GroupID`=0 AND `ID` IN (9, 10, 11, 12, 13, 14, 15, 16);
 -- Queen Angerboda: two out of combat lines AC lacks (4 of her 15 sniffed yells)
 DELETE FROM `creature_text` WHERE `CreatureID`=24023 AND `GroupID`=2 AND `ID` IN (6, 7);
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
@@ -1079,10 +1086,10 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24029, 0, 5, 0, 23, 0, 100, 0, 12544, 0, 3000, 3000, 0, 0, 11, 12544, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wyrmcaller Vile - On Missing Aura ''Frost Armor'' - Cast ''Frost Armor'''),
 (24035, 0, 0, 0, 38, 0, 100, 513, 1, 1, 0, 0, 0, 0, 80, 2403500, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - On Data Set 1 1 - Run Script'),
 (24035, 0, 1, 0, 1, 0, 100, 0, 300000, 900000, 600000, 1800000, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - Out of Combat - Say Line 0'),
-(24035, 0, 2, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 20, 0, 7, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - On Respawn - Reset Closest Gameobject'),
+(24035, 0, 2, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 20, 186490, 10, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - On Respawn - Reset Closest Gameobject ''Large Gjalerbron Cage'''),
 (24073, 0, 0, 0, 0, 0, 100, 0, 2000, 11000, 16000, 19000, 0, 0, 11, 49861, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Fearsome Horror - In Combat - Cast ''Infected Bite'''),
 (24669, 0, 0, 1, 8, 0, 100, 0, 44261, 0, 0, 0, 0, 0, 5, 53, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dormant Vrykul - On Spellhit ''Sleeping Giants: Awakening Rod Effect'' - Play Emote 53'),
-(24669, 0, 1, 0, 61, 0, 100, 512, 0, 0, 0, 0, 0, 0, 80, 2466900, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dormant Vrykul - Linked - Run Script'),
+(24669, 0, 1, 0, 61, 0, 100, 512, 0, 0, 0, 0, 0, 0, 80, 2466900, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dormant Vrykul - Linked - Run Script'),
 (24669, 0, 2, 0, 8, 0, 100, 0, 43151, 0, 0, 0, 0, 0, 80, 2466901, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dormant Vrykul - On Spellhit ''Necrolord: Purple Beam'' - Run Script'),
 (29393, 0, 0, 1, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 11, 34427, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'King Ymiron - On Data Set 1 1 - Cast ''Ethereal Teleport'''),
 (29393, 0, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 2000, 600, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'King Ymiron - On Data Set 1 1 - Despawn In 2000 ms'),
@@ -1091,14 +1098,19 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (-74518, -74519, -74520, -97230, -97241, -97248, -97249, -97250, -97251, -97260, -98610, -98611, -98612, -98613, -98614, -98633, -98634, -98635, -98636, -98642, -98643, -106031, -113061, -113076, -113078, -113079, -113080, -113081, -113082, -113084, -113085, -113199, -113200, -113201, -113202, -113203, -113204, -113205, -113206, -113207, -115140, -115141, -115149, -115150, -115151, -115176, -115177, -115178, -115179, -115180, -115233, -115234, -115235, -115236, -115237, -115238, -115239, -117717, -117718, -117719, -117720, -117721, -117722, -117723, -139482, -139483, -139488, -139489, -139490, -139492, -139493, -139733, -139734, -139735, -139736, -139738, -139739, -139742, -139745, -139746, -139747, -139748, -139749, -139750, -139762, -139763, -139775, -139776, -139786, -139787, -139788, -139789, -139790, -139791, -139792, -139793, -139794, -139795, -139797, -139798, -139800, -139801, -139802, -139805, -139806, -139807, -203503));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-74518, 0, 0, 0, 1, 0, 100, 1, 1000, 1000, 0, 0, 0, 0, 11, 44473, 0, 0, 0, 0, 0, 19, 29393, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Cast ''Queen Angerboda: Soul Beam'' (No Repeat)'),
-(-74518, 0, 1, 2, 8, 0, 100, 0, 42808, 0, 0, 0, 0, 0, 11, 42809, 1, 0, 0, 0, 0, 19, 24023, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit ''Queen Angerboda''s On Reaction 2 Beam'' - Cast ''Queen Angerboda Soul Absorption'''),
-(-74518, 0, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 6000, 600, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Despawn In 6000 ms'),
+(-74518, 0, 1, 0, 8, 0, 50, 0, 42808, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit ''Queen Angerboda''s On Reaction 2 Beam'' - Say Line 0'),
+(-74518, 0, 2, 3, 8, 0, 100, 0, 42808, 0, 0, 0, 0, 0, 11, 42809, 1, 0, 0, 0, 0, 19, 24023, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit ''Queen Angerboda''s On Reaction 2 Beam'' - Cast ''Queen Angerboda Soul Absorption'''),
+(-74518, 0, 3, 4, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 6000, 600, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Despawn In 6000 ms'),
+(-74518, 0, 4, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 37, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Kill Self'),
 (-74519, 0, 0, 0, 1, 0, 100, 1, 1000, 1000, 0, 0, 0, 0, 11, 44473, 0, 0, 0, 0, 0, 19, 29393, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Cast ''Queen Angerboda: Soul Beam'' (No Repeat)'),
-(-74519, 0, 1, 2, 8, 0, 100, 0, 42808, 0, 0, 0, 0, 0, 11, 42809, 1, 0, 0, 0, 0, 19, 24023, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit ''Queen Angerboda''s On Reaction 2 Beam'' - Cast ''Queen Angerboda Soul Absorption'''),
-(-74519, 0, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 6000, 600, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Despawn In 6000 ms'),
+(-74519, 0, 1, 0, 8, 0, 50, 0, 42808, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit ''Queen Angerboda''s On Reaction 2 Beam'' - Say Line 0'),
+(-74519, 0, 2, 3, 8, 0, 100, 0, 42808, 0, 0, 0, 0, 0, 11, 42809, 1, 0, 0, 0, 0, 19, 24023, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit ''Queen Angerboda''s On Reaction 2 Beam'' - Cast ''Queen Angerboda Soul Absorption'''),
+(-74519, 0, 3, 4, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 6000, 600, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Despawn In 6000 ms'),
+(-74519, 0, 4, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 37, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Kill Self'),
 (-74520, 0, 0, 0, 1, 0, 100, 1, 1000, 1000, 0, 0, 0, 0, 11, 44473, 0, 0, 0, 0, 0, 19, 29393, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Cast ''Queen Angerboda: Soul Beam'' (No Repeat)'),
 (-74520, 0, 1, 2, 8, 0, 100, 0, 42808, 0, 0, 0, 0, 0, 11, 42809, 1, 0, 0, 0, 0, 19, 24023, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit ''Queen Angerboda''s On Reaction 2 Beam'' - Cast ''Queen Angerboda Soul Absorption'''),
-(-74520, 0, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 6000, 600, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Despawn In 6000 ms'),
+(-74520, 0, 2, 3, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 6000, 600, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Despawn In 6000 ms'),
+(-74520, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 37, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit - Kill Self'),
 (-97230, 0, 0, 0, 1, 0, 100, 0, 47000, 86000, 47000, 86000, 0, 0, 80, 2401401, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Run Script'),
 (-97241, 0, 0, 0, 1, 0, 100, 0, 47000, 86000, 47000, 86000, 0, 0, 80, 2401401, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Run Script'),
 (-97248, 0, 0, 0, 1, 0, 100, 0, 47000, 86000, 47000, 86000, 0, 0, 80, 2401401, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Run Script'),
