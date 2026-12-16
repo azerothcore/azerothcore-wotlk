@@ -1065,7 +1065,7 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 -- the old out-of-combat line-of-sight script that killed the Necrolords, and their Die actionlist
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` IN (2401400, 2402300));
 
-DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (23989, 23990, 23991, 23992, 23993, 24023, 24029, 24035, 24073, 24669, 29393, 29394));
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (23989, 23990, 23991, 23992, 23993, 24014, 24023, 24029, 24035, 24073, 24669, 29393, 29394));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (23989, 0, 0, 0, 4, 0, 50, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - On Aggro - Say Line 0'),
 (23989, 0, 1, 0, 0, 0, 100, 0, 5000, 13000, 0, 0, 0, 0, 11, 66290, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - In Combat - Cast ''Sleep'''),
@@ -1081,11 +1081,15 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23993, 0, 0, 0, 0, 0, 100, 0, 7000, 16000, 6000, 13000, 0, 0, 11, 12737, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Sepulchral Overseer - In Combat - Cast ''Frostbolt'''),
 (23993, 0, 1, 0, 0, 0, 100, 0, 5000, 20000, 13000, 16000, 0, 0, 11, 22744, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Sepulchral Overseer - In Combat - Cast ''Chains of Ice'''),
 (23993, 0, 2, 0, 0, 0, 100, 0, 8000, 18000, 0, 0, 0, 0, 11, 43556, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Sepulchral Overseer - In Combat - Cast ''Curse of the Sepulcher'''),
+(24014, 0, 7, 0, 4, 0, 50, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Aggro - Say Line 0 (No Repeat)'),
+(24014, 0, 8, 0, 0, 0, 100, 0, 4000, 6000, 8000, 12000, 0, 0, 11, 9613, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - In Combat - Cast ''Shadow Bolt'''),
+(24014, 0, 9, 0, 0, 0, 100, 0, 5000, 8000, 25000, 35000, 0, 0, 11, 18267, 32, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - In Combat - Cast ''Curse of Weakness'''),
+(24014, 0, 10, 0, 0, 0, 100, 0, 8000, 12000, 8000, 12000, 0, 0, 11, 17173, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - In Combat - Cast ''Drain Life'''),
 (24023, 0, 0, 0, 1, 0, 100, 1, 1000, 1000, 0, 0, 0, 0, 11, 44473, 0, 0, 0, 0, 0, 19, 29393, 30, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - Out of Combat - Cast ''Queen Angerboda: Soul Beam'' (No Repeat)'),
 (24023, 0, 1, 2, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Aggro - Say Line 0'),
 (24023, 0, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 42808, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Aggro - Cast ''Queen Angerboda''s On Reaction 2 Beam'''),
 (24023, 0, 3, 0, 2, 0, 100, 1, 0, 50, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - Between 0-50% Health - Say Line 1 (No Repeat)'),
-(24023, 0, 4, 0, 0, 0, 100, 0, 1000, 3500, 3000, 10000, 0, 0, 11, 9053, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - In Combat - Cast ''Fireball'''),
+(24023, 0, 4, 0, 0, 0, 100, 0, 1000, 3500, 3000, 10000, 0, 0, 11, 9053, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - In Combat - Cast ''Fireball'''),
 (24023, 0, 5, 0, 0, 0, 100, 0, 3000, 15000, 11000, 16000, 0, 0, 11, 11831, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - In Combat - Cast ''Frost Nova'''),
 (24023, 0, 6, 0, 0, 0, 100, 0, 7000, 13000, 18000, 24000, 0, 0, 11, 43560, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - In Combat - Cast ''Anger of Gjalerbron'''),
 (24023, 0, 7, 0, 1, 0, 100, 0, 30000, 90000, 90000, 120000, 0, 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - Out of Combat - Say Line 2'),
