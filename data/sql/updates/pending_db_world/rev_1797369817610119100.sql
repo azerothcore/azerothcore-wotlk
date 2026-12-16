@@ -1042,6 +1042,12 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 DELETE FROM `creature_text` WHERE `CreatureID`=24035 AND `GroupID`=0 AND `ID` IN (9, 10, 11, 12, 13, 14, 15, 16);
 DELETE FROM `creature_text_locale` WHERE `CreatureID`=24035 AND `GroupID`=0 AND `ID` IN (9, 10, 11, 12, 13, 14, 15, 16);
 -- Queen Angerboda: two out of combat lines AC lacks (4 of her 15 sniffed yells)
+-- 42808 reaches every Necrolord in its radius: only the three beaming Ymiron (19/19 pulls hit exactly them)
+DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13) AND (`SourceGroup` = 1) AND (`SourceEntry` = 42808);
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(13, 1, 42808, 0, 0, 31, 0, 3, 24014, 74518, 0, 0, 0, '', 'Queen Angerboda''s On Reaction 2 Beam - Target Necrolord (74518)'),
+(13, 1, 42808, 0, 1, 31, 0, 3, 24014, 74519, 0, 0, 0, '', 'Queen Angerboda''s On Reaction 2 Beam - Target Necrolord (74519)'),
+(13, 1, 42808, 0, 2, 31, 0, 3, 24014, 74520, 0, 0, 0, '', 'Queen Angerboda''s On Reaction 2 Beam - Target Necrolord (74520)');
 DELETE FROM `creature_text` WHERE `CreatureID`=24023 AND `GroupID`=2 AND `ID` IN (6, 7);
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (24023, 2, 6, 'Damn the titans for cursing us so! Ymiron, my king, open your eyes!', 14, 0, 100, 0, 0, 0, 23800, 0, 'Queen Angerboda'),
@@ -1074,10 +1080,11 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24023, 0, 6, 0, 0, 0, 100, 0, 7000, 13000, 18000, 24000, 0, 0, 11, 43560, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - In Combat - Cast ''Anger of Gjalerbron'''),
 (24023, 0, 7, 0, 1, 0, 100, 0, 30000, 90000, 90000, 120000, 0, 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - Out of Combat - Say Line 2'),
 (24023, 0, 8, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 29394, 1, 60000, 0, 0, 0, 8, 0, 0, 0, 0, 2850.26, -3872.01, 248.613, 1.41372, 'Queen Angerboda - On Death - Summon Creature ''The Lich King'''),
-(24023, 0, 9, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 74521, 29393, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Respawn Target ''King Ymiron'''),
-(24023, 0, 10, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 74518, 24014, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Respawn Target ''Necrolord'''),
-(24023, 0, 11, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 74519, 24014, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Respawn Target ''Necrolord'''),
-(24023, 0, 12, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 74520, 24014, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Respawn Target ''Necrolord'''),
+(24023, 0, 9, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Set Reactstate Defensive'),
+(24023, 0, 10, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 74521, 29393, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Respawn Target ''King Ymiron'''),
+(24023, 0, 11, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 74518, 24014, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Respawn Target ''Necrolord'''),
+(24023, 0, 12, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 74519, 24014, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Respawn Target ''Necrolord'''),
+(24023, 0, 13, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 10, 74520, 24014, 0, 0, 0, 0, 0, 0, 'Queen Angerboda - On Reset - Respawn Target ''Necrolord'''),
 (24029, 0, 0, 0, 1, 0, 100, 512, 0, 0, 1600, 1600, 0, 0, 11, 43576, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wyrmcaller Vile - Out of Combat - Cast ''Frost Power'''),
 (24029, 0, 1, 0, 0, 0, 100, 0, 0, 0, 4000, 4000, 0, 0, 11, 9672, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Wyrmcaller Vile - In Combat - Cast ''Frostbolt'''),
 (24029, 0, 2, 0, 106, 0, 100, 0, 0, 0, 6000, 10000, 0, 10, 11, 15532, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Wyrmcaller Vile - Within 0-10 Range - Cast ''Frost Nova'''),
