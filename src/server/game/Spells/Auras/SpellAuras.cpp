@@ -988,6 +988,16 @@ uint8 Aura::CalcMaxCharges(Unit* caster) const
     return maxProcCharges;
 }
 
+void Aura::ResetCharges(uint8 charges)
+{
+    SetCharges(charges);
+
+    // charges used before the refresh, waiting for their spell batch, no longer drop
+    _pendingChargeDrops = 0;
+    if (!_pendingStackDrops)
+        _pendingDropTime = 0;
+}
+
 bool Aura::ModCharges(int32 num, AuraRemoveMode removeMode)
 {
     if (IsUsingCharges())
@@ -1047,7 +1057,13 @@ void Aura::SetStackAmount(uint8 stackAmount)
 
 bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicReset /*= false*/)
 {
-    int32 stackAmount = m_stackAmount + num;
+    // a re-application after uses whose drop waits for the batch: the uses came first, as without batching
+    int32 const currentStacks = (num > 0 && _pendingStackDrops) ?
+        std::max<int32>(m_stackAmount - _pendingStackDrops, 0) : m_stackAmount;
+    if (num > 0)
+        _pendingStackDrops = 0;
+
+    int32 stackAmount = currentStacks + num;
 
     // limit the stack amount (only on stack increase, stack amount may be changed manually)
     if ((num > 0) && (stackAmount > int32(m_spellInfo->StackAmount)))
@@ -1065,7 +1081,8 @@ bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicRes
         return true;
     }
 
-    bool refresh = stackAmount >= GetStackAmount() && (m_spellInfo->StackAmount || !m_spellInfo->HasAttribute(SPELL_ATTR1_AURA_UNIQUE));
+    bool refresh = stackAmount >= currentStacks &&
+        (m_spellInfo->StackAmount || !m_spellInfo->HasAttribute(SPELL_ATTR1_AURA_UNIQUE));
 
     // Update stack amount
     if (refresh)
@@ -1074,8 +1091,11 @@ bool Aura::ModStackAmount(int32 num, AuraRemoveMode removeMode, bool periodicRes
         RefreshTimers(periodicReset);
 
         // reset charges
-        SetCharges(CalcMaxCharges());
+        ResetCharges(CalcMaxCharges());
     }
+
+    if (!_pendingChargeDrops && !_pendingStackDrops)
+        _pendingDropTime = 0;
 
     SetStackAmount(stackAmount);
 
@@ -1447,7 +1467,7 @@ void Aura::HandleAuraSpecificMods(AuraApplication const* aurApp, Unit* caster, b
                             if (Aura* aur = target->GetAura(74396))
                             {
                                 // Aura already there. Refresh duration and set original charges
-                                aur->SetCharges(2);
+                                aur->ResetCharges(2);
                                 aur->RefreshDuration();
                             }
                             else

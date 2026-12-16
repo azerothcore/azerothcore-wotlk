@@ -568,6 +568,7 @@ namespace
         switch (opcode)
         {
             case CMSG_CAST_SPELL:
+            case CMSG_CANCEL_CAST:
             case CMSG_DESTROYITEM:
             case CMSG_SWAP_ITEM:
             case CMSG_SPLIT_ITEM:
@@ -584,12 +585,12 @@ namespace
     }
 }
 
-// a held packet still counts toward Network.MaxRecvQueuePackets and Network.MaxRecvQueueBytes until it is handled
-void WorldSession::HoldForBatch(WorldPacket const& packet, uint32 delay)
+// takes the packet; it still counts toward Network.MaxRecvQueuePackets and Network.MaxRecvQueueBytes until it is
+// handled
+void WorldSession::HoldForBatch(WorldPacket* packet, uint32 delay)
 {
-    _batchedEquipmentChanges.push_back({ uint64(GameTime::GetGameTimeMS().count()) + delay, _player->GetGUID(), packet });
-    _recvQueueCount.fetch_add(1, std::memory_order_relaxed);
-    _recvQueueBytes.fetch_add(packet.size(), std::memory_order_relaxed);
+    _batchedEquipmentChanges.push_back({ uint64(GameTime::GetGameTimeMS().count()) + delay, _player->GetGUID(),
+        std::unique_ptr<WorldPacket>(packet) });
 }
 
 // equipment changes held by WorldSession::Update, handled on their batch boundary in the order they arrived; a cast
@@ -600,29 +601,30 @@ void WorldSession::ProcessBatchedEquipmentChanges(PacketFilter& updater)
     while (!_batchedEquipmentChanges.empty())
     {
         BatchedEquipmentChange& change = _batchedEquipmentChanges.front();
+        WorldPacket& packet = *change.Packet;
 
         // sent by a character that has logged out since: dropped
         if (_player && change.Player == _player->GetGUID())
         {
             // a map change: they apply once the player is back in the world
-            if (!_player->IsInWorld() || change.ResolveTime > now || !updater.Process(&change.Packet))
+            if (!_player->IsInWorld() || change.ResolveTime > now || !updater.Process(&packet))
                 return;
 
             try
             {
-                opcodeTable[static_cast<OpcodeClient>(change.Packet.GetOpcode())]->Call(this, change.Packet);
-                LogUnprocessedTail(&change.Packet);
+                opcodeTable[static_cast<OpcodeClient>(packet.GetOpcode())]->Call(this, packet);
+                LogUnprocessedTail(&packet);
             }
             catch (ByteBufferException const&)
             {
                 if (ShouldLogRejectedPacket())
                     LOG_ERROR("network", "ByteBufferException in held equipment packet (opcode {}) from {}, skipped.",
-                        change.Packet.GetOpcode(), GetPlayerInfo());
+                        packet.GetOpcode(), GetPlayerInfo());
             }
         }
 
         _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
-        _recvQueueBytes.fetch_sub(change.Packet.size(), std::memory_order_relaxed);
+        _recvQueueBytes.fetch_sub(packet.size(), std::memory_order_relaxed);
         _batchedEquipmentChanges.pop_front();
     }
 }
@@ -699,7 +701,9 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                 break;
         }
 
-        if (deletePacket)
+        // a packet the spell batch may hold stays counted until it is known whether it is held
+        bool const mayHold = IsBatchedEquipmentOpcode(opcode) || IsHeldBehindEquipmentOpcode(opcode);
+        if (deletePacket && !mayHold)
         {
             _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
             _recvQueueBytes.fetch_sub(packetSize, std::memory_order_relaxed);
@@ -731,11 +735,15 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                         if (!sScriptMgr->CanPacketReceive(this, *packet))
                             break;
 
-                        // with spell batching, weapon swaps and other equipment changes apply on the batch boundary
-                        uint32 const delay = SpellBatching::GetDelayToNextBatch();
-                        if (delay && (IsBatchedEquipmentOpcode(opcode) ||
-                                      (!_batchedEquipmentChanges.empty() && IsHeldBehindEquipmentOpcode(opcode))))
-                            HoldForBatch(*packet, delay);
+                        // with spell batching, weapon swaps and other equipment changes apply on the batch boundary;
+                        // while one is held, the actions sent after it wait behind it, even if the window became 0
+                        uint32 const delay =
+                            IsBatchedEquipmentOpcode(opcode) ? SpellBatching::GetDelayToNextBatch() : 0;
+                        if (mayHold && (delay || !_batchedEquipmentChanges.empty()))
+                        {
+                            HoldForBatch(packet, delay);
+                            deletePacket = false;
+                        }
                         else
                         {
                             opHandle->Call(this, *packet);
@@ -838,6 +846,12 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                     }
                 }
             }
+        }
+
+        if (mayHold && deletePacket)
+        {
+            _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
+            _recvQueueBytes.fetch_sub(packetSize, std::memory_order_relaxed);
         }
 
         if (deletePacket)

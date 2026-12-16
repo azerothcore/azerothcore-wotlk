@@ -73,8 +73,8 @@ namespace SpellBatching
     // Whether a hostile hit launched at launchTime (game time, ms) is absorbed by the target's Sanctuary (Vanish):
     // it is when the Sanctuary came during the batch the hit was launched in, or later. Without batching: at launch
     // or later.
-    AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint32 lastSanctuaryTime);
-    AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint32 lastSanctuaryTime, uint32 window);
+    AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime);
+    AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime, uint32 window);
 
     // Game time (ms) a unit's PvP combat refreshed at now ends: on its 2 s regen tick (nextRegenTick: game time of
     // the next one), the first one more than timeout after the batch the refresh belongs to, seen on its batch

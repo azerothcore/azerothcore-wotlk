@@ -2374,9 +2374,10 @@ SpellQueue.Window = 400
 
 #
 #    SpellBatching.Enabled
-#        Description: Resolve spell hits of players and pets (and creature drains), player melee damage
+#        Description: Resolve spell hits of players and pets (and creature drains), player melee swings
 #                     and equipment changes on a shared batch boundary, like the original servers did: a
 #                     cast completes at once, its effects on other units land on the next boundary.
+#                     Casts and item actions sent after a held equipment change wait behind it.
 #                     `spell_batching` overrides single spells.
 #                     Vanish, DoT munching, spell magnets, delayed charge drops (spell_proc attribute
 #                     0x200) and the PvP combat timer follow the batch; disabled, there is no munching.

@@ -1392,10 +1392,10 @@ private:
     {
         uint64 ResolveTime; // game time (ms)
         ObjectGuid Player;  // the character that sent it
-        WorldPacket Packet;
+        std::unique_ptr<WorldPacket> Packet;
     };
     std::deque<BatchedEquipmentChange> _batchedEquipmentChanges;
-    void HoldForBatch(WorldPacket const& packet, uint32 delay);
+    void HoldForBatch(WorldPacket* packet, uint32 delay);
     void ProcessBatchedEquipmentChanges(PacketFilter& updater);
     std::atomic<std::size_t> _recvQueueCount{0};
     std::atomic<std::size_t> _recvQueueBytes{0};

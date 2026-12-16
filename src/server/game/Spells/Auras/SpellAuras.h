@@ -143,6 +143,7 @@ public:
 
     uint8 GetCharges() const { return m_procCharges; }
     void SetCharges(uint8 charges);
+    void ResetCharges(uint8 charges); // a refresh: also cancels the drops of charges used in the current batch
     uint8 CalcMaxCharges(Unit* caster) const;
     uint8 CalcMaxCharges() const { return CalcMaxCharges(GetCaster()); }
     bool ModCharges(int32 num, AuraRemoveMode removeMode = AURA_REMOVE_BY_DEFAULT);

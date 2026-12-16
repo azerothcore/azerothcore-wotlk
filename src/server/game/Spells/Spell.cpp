@@ -1048,18 +1048,20 @@ void Spell::PrepareBatchDelay()
     _batchResolveTime = _batchCastTime + delay;
 }
 
-void Spell::AlignBatchDelay()
+bool Spell::AlignBatchDelay()
 {
     // the delay starts on the spell event's next run, which can be a tick after the cast:
     // count from now so the hits still land on the boundary picked at cast time
     uint64 const now = uint64(GameTime::GetGameTimeMS().count());
-    uint64 const delay = _batchResolveTime > now ? _batchResolveTime - now : 1;
+    bool const reached = _batchResolveTime <= now;
+    uint64 const delay = reached ? 1 : _batchResolveTime - now;
 
     for (TargetInfo& targetInfo : m_UniqueTargetInfo)
         if (targetInfo.timeDelay)
             targetInfo.timeDelay = delay;
 
     m_delayMoment = delay;
+    return reached;
 }
 
 void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32& processedEffectMask)
@@ -8792,12 +8794,20 @@ bool SpellEvent::Execute(uint64 e_time, uint32 p_time)
                 {
                     // delaying had just started, record the moment
                     m_Spell->SetDelayStart(e_time);
-                    if (m_Spell->IsBatched())
-                        m_Spell->AlignBatchDelay();
 
-                    // re-plan the event for the delay moment
-                    m_Spell->GetCaster()->m_Events.AddEvent(this, e_time + m_Spell->GetDelayMoment(), false);
-                    return false;                               // event not complete
+                    // a batched spell whose boundary passed before this first run lands now, with the rest of its batch
+                    if (!m_Spell->IsBatched() || !m_Spell->AlignBatchDelay())
+                    {
+                        // re-plan the event for the delay moment
+                        m_Spell->GetCaster()->m_Events.AddEvent(this, e_time + m_Spell->GetDelayMoment(), false);
+                        return false;                           // event not complete
+                    }
+
+                    if (uint64 n_offset = m_Spell->handle_delayed(m_Spell->GetDelayMoment()))
+                    {
+                        m_Spell->GetCaster()->m_Events.AddEvent(this, m_Spell->GetDelayStart() + n_offset, false);
+                        return false;                           // event not complete
+                    }
                 }
             }
             break;

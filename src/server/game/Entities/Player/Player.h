@@ -1629,9 +1629,16 @@ public:
     void RegenerateAll();
     void Regenerate(Powers power);
     void RegenerateHealth();
-    void setRegenTimerCount(uint32 time) { m_regenTimerCount = time; m_regenTimerCountTime = GameTime::GetGameTimeMS().count(); }
+    void setRegenTimerCount(uint32 time)
+    {
+        m_regenTimerCount = time;
+        _regenTimerCountTime = GameTime::GetGameTimeMS().count();
+    }
     // game time (ms) of the next 2 s regen tick
-    [[nodiscard]] uint64 GetNextRegenTick() const { return m_regenTimerCountTime + 2000 - std::min<uint32>(m_regenTimerCount, 2000); }
+    [[nodiscard]] uint64 GetNextRegenTick() const
+    {
+        return _regenTimerCountTime + 2000 - std::min<uint32>(m_regenTimerCount, 2000);
+    }
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
 
     [[nodiscard]] uint32 GetMoney() const { return GetUInt32Value(PLAYER_FIELD_COINAGE); }
@@ -2736,7 +2743,6 @@ protected:
 
     uint32 m_AreaID;
     uint32 m_regenTimerCount;
-    uint64 m_regenTimerCountTime; // game time of the last m_regenTimerCount update
     uint32 m_foodEmoteTimerCount;
     float m_powerFraction[MAX_POWERS];
     uint32 m_contestedPvPTimer;
@@ -3001,6 +3007,8 @@ protected:
     bool m_needZoneUpdate;
 
 private:
+    uint64 _regenTimerCountTime{0}; // game time of the last m_regenTimerCount update
+
     // internal common parts for CanStore/StoreItem functions
     InventoryResult CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool swap, Item* pSrcItem) const;
     InventoryResult CanStoreItem_InBag(uint8 bag, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool merge, bool non_specialized, Item* pSrcItem, uint8 skip_bag, uint8 skip_slot) const;

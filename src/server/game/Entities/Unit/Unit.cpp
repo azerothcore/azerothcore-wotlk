@@ -2815,7 +2815,7 @@ class BatchedMeleeHitEvent : public BasicEvent
 {
 public:
     BatchedMeleeHitEvent(Unit& owner, ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim,
-        uint32 swingTime) : _owner(owner), _victimGuid(victimGuid), _attType(attType), _sittingVictim(sittingVictim),
+        uint64 swingTime) : _owner(owner), _victimGuid(victimGuid), _attType(attType), _sittingVictim(sittingVictim),
         _swingTime(swingTime) { }
 
     bool Execute(uint64 /*e_time*/, uint32 /*p_time*/) override
@@ -2829,7 +2829,7 @@ private:
     ObjectGuid _victimGuid;
     WeaponAttackType _attType;
     bool _sittingVictim;
-    uint32 _swingTime;
+    uint64 _swingTime;
 };
 
 void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_ATTACK*/, bool extra /*= false*/, bool ignoreCasting /*= false*/)
@@ -2913,22 +2913,21 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     }
     if (meleeAttack)
     {
-        // attack can be redirected to another target
-        victim = GetMeleeHitRedirectTarget(victim);
-
-        // a player's swing resolves on the next batch boundary: hit roll, absorbs, the swing shown and its procs
-        if (IsPlayer() && SpellBatching::IsEnabled())
+        // a player's swing resolves on the next batch boundary: redirect, hit roll, absorbs, the swing shown and its
+        // procs. Extra attacks come from a swing already on the boundary and resolve at once, as without batching
+        if (IsPlayer() && !extra && SpellBatching::IsEnabled())
         {
             m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victim->GetGUID(), attType, sittingVictim,
                 GameTime::GetGameTimeMS().count()), m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
             return;
         }
 
-        ResolveMeleeHit(victim, attType, sittingVictim);
+        // attack can be redirected to another target
+        ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), attType, sittingVictim);
     }
 }
 
-void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint32 swingTime)
+void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime)
 {
     Unit* victim = ObjectAccessor::GetUnit(*this, victimGuid);
     if (!victim || !IsAlive() || !victim->IsAlive())
@@ -2938,17 +2937,24 @@ void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attTyp
     if (!IsValidAttackTarget(victim))
         return;
 
-    // the client stops its own auto attack when a swing lands on a victim 4 melee ranges away (a Blink or a Shadowstep
-    // to another target in the swing's batch): such a swing is dropped
-    float const stopRange = 4.0f * std::max(NOMINAL_MELEE_RANGE, GetCombatReach() + victim->GetCombatReach() + 4.0f / 3.0f);
-    if (GetExactDistSq(victim) >= stopRange * stopRange)
-        return;
-
     // Sanctuary (Vanish) in the swing's batch or after it absorbs the swing, as it does a spell
     if (SpellBatching::IsAbsorbedBySanctuary(swingTime, victim->m_lastSanctuaryTime))
         return;
 
-    ResolveMeleeHit(victim, attType, sittingVictim);
+    // both weapons on one boundary: the client draws one swing animation per frame, so the second swing waits for the
+    // next update pass
+    uint64 const now = GameTime::GetGameTimeMS().count();
+    if (_lastBatchedSwingTime == now)
+    {
+        m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victimGuid, attType, sittingVictim, swingTime),
+            m_Events.CalculateTime(1));
+        return;
+    }
+
+    _lastBatchedSwingTime = now;
+
+    // attack can be redirected to another target
+    ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), attType, sittingVictim);
 }
 
 void Unit::ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim)
@@ -4048,10 +4054,10 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
                 // melee spells breaking
                 if (m_currentSpells[CURRENT_MELEE_SPELL])
                 {
-                    // break melee spells if cast time
+                    // break melee spells if cast time; one that already swung lands with its spell batch
                     if (pSpell->GetCastTime() > 0)
                     {
-                        InterruptSpell(CURRENT_MELEE_SPELL);
+                        InterruptSpell(CURRENT_MELEE_SPELL, true, true, false, false);
                     }
                 }
                 if (pSpell->GetCastTime() > 0)
@@ -4115,7 +4121,8 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
     pSpell->m_selfContainer = &(m_currentSpells[pSpell->GetCurrentContainer()]);
 }
 
-void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool withInstant, bool bySelf, bool withBatched)
+void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool withInstant, bool bySelf,
+    bool withBatched)
 {
     //LOG_DEBUG("entities.unit", "Interrupt spell for unit {}.", GetEntry());
     Spell* spell = m_currentSpells[spellType];
@@ -7375,8 +7382,8 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
             return false;
         }
 
-        // switch target
-        InterruptSpell(CURRENT_MELEE_SPELL, true, true, true);
+        // switch target; a melee spell that already swung lands with its spell batch
+        InterruptSpell(CURRENT_MELEE_SPELL, true, true, true, false);
         if (!meleeAttack)
             ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
     }
@@ -7472,7 +7479,8 @@ bool Unit::AttackStop()
 
     ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
 
-    InterruptSpell(CURRENT_MELEE_SPELL);
+    // a melee spell that already swung lands with its spell batch
+    InterruptSpell(CURRENT_MELEE_SPELL, true, true, false, false);
 
     // reset only at real combat stop
     if (Creature* creature = ToCreature())

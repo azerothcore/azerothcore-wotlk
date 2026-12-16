@@ -599,7 +599,7 @@ public:
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
     void PrepareBatchDelay();
-    void AlignBatchDelay();
+    bool AlignBatchDelay(); // true: the batch boundary has already passed
     bool IsNeedSendToClient(bool go) const;
 
     CurrentSpellTypes GetCurrentContainer() const;

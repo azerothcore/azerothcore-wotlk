@@ -57,12 +57,12 @@ uint64 SpellBatching::CalculateBatchEventTime(EventProcessor const& events)
     return events.CalculateTime(1);
 }
 
-bool SpellBatching::IsAbsorbedBySanctuary(uint64 launchTime, uint32 lastSanctuaryTime)
+bool SpellBatching::IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime)
 {
     return IsAbsorbedBySanctuary(launchTime, lastSanctuaryTime, GetWindow());
 }
 
-bool SpellBatching::IsAbsorbedBySanctuary(uint64 launchTime, uint32 lastSanctuaryTime, uint32 window)
+bool SpellBatching::IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime, uint32 window)
 {
     if (!lastSanctuaryTime)
         return false;

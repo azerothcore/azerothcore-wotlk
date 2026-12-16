@@ -987,7 +987,7 @@ public:
 
     void AttackerStateUpdate (Unit* victim, WeaponAttackType attType = BASE_ATTACK, bool extra = false, bool ignoreCasting = false);
     // a player's swing, resolved on the next batch boundary (see SpellBatching.h)
-    void ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint32 swingTime);
+    void ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime);
 
     // Weapons systems
     [[nodiscard]] bool haveOffhandWeapon() const;
@@ -1622,8 +1622,8 @@ public:
     [[nodiscard]] uint32 GetInterruptMask() const { return m_interruptMask; }
     void AddInterruptMask(uint32 mask) { m_interruptMask |= mask; }
     void UpdateInterruptMask();
-    void InterruptSpell(CurrentSpellTypes spellType, bool withDelayed = true, bool withInstant = true, bool bySelf = false,
-        bool withBatched = true);
+    void InterruptSpell(CurrentSpellTypes spellType, bool withDelayed = true, bool withInstant = true,
+        bool bySelf = false, bool withBatched = true);
     bool isSpellBlocked(Unit* victim, SpellInfo const* spellProto, WeaponAttackType attackType = BASE_ATTACK);
     void FinishSpell(CurrentSpellTypes spellType, bool ok = true);
 
@@ -2117,7 +2117,7 @@ public:
 
     typedef std::unordered_multimap<uint32 /*type*/, uint32 /*spellId*/> SpellImmuneContainer;
     SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
-    uint32 m_lastSanctuaryTime;
+    uint64 m_lastSanctuaryTime;
 
     // pet auras
     typedef std::set<PetAura const*> PetAuraSet;
@@ -2289,6 +2289,7 @@ private:
     bool _vehicleExitVoluntary{false}; // set by ExitVehicle while the CONTROL_VEHICLE aura removal runs _ExitVehicle
 
     uint32 _lastExtraAttackSpell;
+    uint64 _lastBatchedSwingTime{0}; // game time a batched swing last resolved
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale

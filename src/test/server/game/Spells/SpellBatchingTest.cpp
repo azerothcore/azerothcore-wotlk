@@ -298,11 +298,15 @@ TEST(SpellBatchingTest, SanctuaryAbsorbsHitsLaunchedInItsBatchOrBefore)
     // without batching: only a Sanctuary at the launch or after it
     EXPECT_TRUE(SpellBatching::IsAbsorbedBySanctuary(1050, 1050, 0));
     EXPECT_FALSE(SpellBatching::IsAbsorbedBySanctuary(1050, 900, 0));
+    // past 2^32 ms (49.7 days) of uptime
+    uint64 const late = uint64(400) << 24; // a batch boundary
+    EXPECT_TRUE(SpellBatching::IsAbsorbedBySanctuary(late + 1050, late + 900, 400));
+    EXPECT_FALSE(SpellBatching::IsAbsorbedBySanctuary(late + 1050, late + 700, 400));
 }
 
 TEST(SpellBatchingTest, InterruptsAreBatchedOnlyWhenListed)
 {
-    // an interrupt alone is no batched effect (Kick); listed, it lands with its batch (Mind Freeze)
+    // an interrupt alone is no batched effect (Kick); listed in spell_batching, it lands with its batch
     auto kick = Hostile(SpellInfoBuilder().WithId(90009).WithEffect(0, SPELL_EFFECT_INTERRUPT_CAST)
         .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY).BuildUnique());
     EXPECT_FALSE(SpellBatching::IsBatchedHit(kick.get(), PlayerVsPlayer()));
