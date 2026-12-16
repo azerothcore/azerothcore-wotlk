@@ -25,6 +25,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <utility>
 #include <vector>
 
 namespace
@@ -243,6 +244,50 @@ protected:
         return Corpse->loot.items.back();
     }
 
+    LootItem& AddQuestLootItem(uint32 itemId, bool followLootRules)
+    {
+        LootItem li{};
+        li.itemid = itemId;
+        li.count = 1;
+        li.needs_quest = false;
+        li.follow_loot_rules = followLootRules;
+        Corpse->loot.quest_items.push_back(li);
+        return Corpse->loot.quest_items.back();
+    }
+
+    // Item list of the loot window sent to viewer (the SMSG_LOOT_RESPONSE part after GUID and loot type),
+    // as (item id, slot type) pairs.
+    std::vector<std::pair<uint32, uint8>> LootWindowItems(Player* viewer, PermissionTypes permission)
+    {
+        ByteBuffer data;
+        data << LootView(Corpse->loot, viewer, permission);
+
+        uint32 gold = 0;
+        uint8 itemCount = 0;
+        data >> gold >> itemCount;
+
+        std::vector<std::pair<uint32, uint8>> shown;
+        for (uint8 i = 0; i < itemCount; ++i)
+        {
+            uint8 slot = 0;
+            uint32 itemId = 0;
+            uint32 count = 0;
+            uint32 displayId = 0;
+            uint32 randomSuffix = 0;
+            uint32 randomPropertyId = 0;
+            uint8 slotType = 0;
+            data >> slot >> itemId >> count >> displayId >> randomSuffix >> randomPropertyId >> slotType;
+            shown.emplace_back(itemId, slotType);
+        }
+
+        return shown;
+    }
+
+    bool IsQuestLootListedFor(Player const* player) const
+    {
+        return Corpse->loot.GetPlayerQuestItems().count(player->GetGUID()) != 0;
+    }
+
     void SendMasterGive(uint8 slot, ObjectGuid targetGuid)
     {
         WorldPacket pkt(CMSG_LOOT_MASTER_GIVE, 8 + 1 + 8);
@@ -411,15 +456,131 @@ TEST_F(MasterLootGiveTest, GivesFollowLootRulesQuestItemWhenMasterLooterIsNotAll
     qB.follow_loot_rules = true;
     Corpse->loot.quest_items.push_back(qB);
 
-    // Under MASTER_LOOT, FillQuestLoot adds quest_items to Master even though Master is not allowed.
-    Corpse->loot.FillNotNormalLootFor(Master);
-    Corpse->loot.FillNotNormalLootFor(Member);
+    // Master is not allowed, but FillQuestLoot still lists the item for Master because Member, a master-loot
+    // candidate, is.
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
 
     SendMasterGive(0, Member->GetGUID());
 
     EXPECT_EQ(Member->GetItemCount(TEST_QUEST_ITEM_B_ID), 1u);
     EXPECT_TRUE(Corpse->loot.quest_items[0].is_looted);
     EXPECT_TRUE(MasterLootPacketCapture::Errors.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, HidesQuestItemNoCandidateCanLoot)
+{
+    // Everyone is Alliance and the quest item is Horde-only.
+    AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false);
+
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
+
+    EXPECT_FALSE(IsQuestLootListedFor(Master));
+    EXPECT_FALSE(IsQuestLootListedFor(Member));
+    EXPECT_TRUE(LootWindowItems(Master, MASTER_PERMISSION).empty());
+    EXPECT_FALSE(Corpse->loot.hasItemFor(Master));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, HidesQuestItemOnlyOutOfRangeMemberCanLoot)
+{
+    // Only FarMember can loot the Horde-only item, and FarMember is out of loot range in the open world.
+    FarMember->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false);
+
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+
+    EXPECT_FALSE(IsQuestLootListedFor(Master));
+    EXPECT_TRUE(LootWindowItems(Master, MASTER_PERMISSION).empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, HidesQuestItemFromMasterLooterInPersonalLoot)
+{
+    // Member could loot the Horde-only item, but personal loot passes no looted object to check candidates against.
+    Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false);
+
+    Corpse->loot.FillNotNormalLootFor(Master);
+
+    EXPECT_FALSE(IsQuestLootListedFor(Master));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, HidesFreeForAllQuestItemMasterLooterCannotLoot)
+{
+    // Only Member can loot the Horde-only item, and a free-for-all item cannot be given by the master looter.
+    Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false).freeforall = true;
+
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
+
+    EXPECT_FALSE(IsQuestLootListedFor(Master));
+    EXPECT_TRUE(IsQuestLootListedFor(Member));
+    EXPECT_TRUE(LootWindowItems(Master, MASTER_PERMISSION).empty());
+    EXPECT_FALSE(Corpse->loot.hasItemFor(Master));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ShowsQuestItemOnlyCandidateCanLootAndGivesIt)
+{
+    // Only Member can loot the Horde-only item; Master's list is built before Member's.
+    Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false);
+
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
+
+    EXPECT_TRUE(IsQuestLootListedFor(Master));
+    EXPECT_EQ(LootWindowItems(Master, MASTER_PERMISSION),
+              (std::vector<std::pair<uint32, uint8>>{ { TEST_QUEST_ITEM_A_ID, LOOT_SLOT_TYPE_MASTER } }));
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+    EXPECT_TRUE(Corpse->loot.quest_items[0].GetAllowedLooters() == AllowedLooterSet{ Member->GetGUID() });
+
+    SendMasterGive(0, Member->GetGUID());
+
+    EXPECT_EQ(Member->GetItemCount(TEST_QUEST_ITEM_A_ID), 1u);
+    EXPECT_TRUE(Corpse->loot.quest_items[0].is_looted);
+    EXPECT_TRUE(MasterLootPacketCapture::Errors.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ShowsFollowLootRulesQuestItemBuiltAfterCandidateAndGivesIt)
+{
+    // Only Member can loot the Alliance-only item; Master's list is built after Member's.
+    Master->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    AddQuestLootItem(TEST_QUEST_ITEM_B_ID, true);
+
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+
+    EXPECT_TRUE(IsQuestLootListedFor(Master));
+
+    SendMasterGive(0, Member->GetGUID());
+
+    EXPECT_EQ(Member->GetItemCount(TEST_QUEST_ITEM_B_ID), 1u);
+    EXPECT_TRUE(Corpse->loot.quest_items[0].is_looted);
+    EXPECT_TRUE(MasterLootPacketCapture::Errors.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, KeepsQuestItemMasterLooterCanLoot)
+{
+    // Only Master can loot the Alliance-only item.
+    Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    FarMember->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    AddQuestLootItem(TEST_QUEST_ITEM_B_ID, false);
+
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+
+    EXPECT_TRUE(IsQuestLootListedFor(Master));
+    EXPECT_EQ(LootWindowItems(Master, MASTER_PERMISSION),
+              (std::vector<std::pair<uint32, uint8>>{ { TEST_QUEST_ITEM_B_ID, LOOT_SLOT_TYPE_MASTER } }));
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+    EXPECT_TRUE(Corpse->loot.quest_items[0].GetAllowedLooters() == AllowedLooterSet{ Master->GetGUID() });
 }
 
 // cppcheck-suppress syntaxError
