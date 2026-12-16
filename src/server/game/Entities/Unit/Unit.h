@@ -987,7 +987,10 @@ public:
 
     void AttackerStateUpdate (Unit* victim, WeaponAttackType attType = BASE_ATTACK, bool extra = false, bool ignoreCasting = false);
     // a player's swing, resolved on the next batch boundary (see SpellBatching.h)
-    void ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime);
+    void ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime,
+        bool nextSwingQueued);
+    // a next-swing spell (Heroic Strike) waits for the swing; one that already swung no longer counts
+    [[nodiscard]] bool HasQueuedNextSwingSpell() const;
 
     // Weapons systems
     [[nodiscard]] bool haveOffhandWeapon() const;
@@ -2290,6 +2293,7 @@ private:
 
     uint32 _lastExtraAttackSpell;
     uint64 _lastBatchedSwingTime{0}; // game time a batched swing last resolved
+    std::optional<bool> _batchedSwingNextSwingQueued; // set while a batched swing resolves
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale

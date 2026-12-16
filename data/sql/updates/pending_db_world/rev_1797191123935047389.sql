@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS `spell_batching` (
 -- Spells the batching rules would resolve at once but that land with their batch (8: whoever casts them, on any
 -- unit; 1: when a player casts them on another unit), spells that never wait, and stealth openers that do not wait
 -- on creatures.
-DELETE FROM `spell_batching` WHERE `SpellId` IN (7922, 20184, 20185, 20186, 20187, 20271, 20425, 21183, 31804, 32220, 53407, 53408, 53725, 54158, 54498, 54499, 68055, 28772, 60995, 67400, -20253, -30153, -25912, -25914, -66196, -66198, 66216, -66188, -66215, 12292, 12880, 14201, 14202, 14203, 14204, 57514, 57516, 57518, 57519, 57520, 57521, 57522, 29341, 1833, -9005, -8676);
+DELETE FROM `spell_batching` WHERE `SpellId` IN (7922, 20184, 20185, 20186, 20187, 20271, 20425, 21183, 31804, 32220, 53407, 53408, 53725, 54158, 54498, 54499, 68055, 28772, 60995, 67400, 47528, -20253, -30153, -25912, -25914, -66196, -66198, 66216, -66188, -66215, 12292, 12880, 14201, 14202, 14203, 14204, 57514, 57516, 57518, 57519, 57520, 57521, 57522, 29341, 1833, -9005, -8676);
 INSERT INTO `spell_batching` (`SpellId`, `Flags`, `Comment`) VALUES
 (7922, 8, 'Charge Stun'),
 (20184, 8, 'Judgement of Justice'),

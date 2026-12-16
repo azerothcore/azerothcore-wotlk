@@ -2815,12 +2815,12 @@ class BatchedMeleeHitEvent : public BasicEvent
 {
 public:
     BatchedMeleeHitEvent(Unit& owner, ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim,
-        uint64 swingTime) : _owner(owner), _victimGuid(victimGuid), _attType(attType), _sittingVictim(sittingVictim),
-        _swingTime(swingTime) { }
+        uint64 swingTime, bool nextSwingQueued) : _owner(owner), _victimGuid(victimGuid), _attType(attType),
+        _sittingVictim(sittingVictim), _nextSwingQueued(nextSwingQueued), _swingTime(swingTime) { }
 
     bool Execute(uint64 /*e_time*/, uint32 /*p_time*/) override
     {
-        _owner.ResolveBatchedMeleeHit(_victimGuid, _attType, _sittingVictim, _swingTime);
+        _owner.ResolveBatchedMeleeHit(_victimGuid, _attType, _sittingVictim, _swingTime, _nextSwingQueued);
         return true;
     }
 
@@ -2829,6 +2829,7 @@ private:
     ObjectGuid _victimGuid;
     WeaponAttackType _attType;
     bool _sittingVictim;
+    bool _nextSwingQueued; // a next-swing spell was queued at the swing (dual-wield miss penalty)
     uint64 _swingTime;
 };
 
@@ -2885,8 +2886,9 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
 
     bool meleeAttack = true;
 
-    // melee attack spell casted at main hand attack only - no normal melee dmg dealt
-    if (attType == BASE_ATTACK && m_currentSpells[CURRENT_MELEE_SPELL] && !extra)
+    // melee attack spell casted at main hand attack only - no normal melee dmg dealt; one that already swung and waits
+    // for its spell batch is not cast again
+    if (attType == BASE_ATTACK && HasQueuedNextSwingSpell() && !extra)
     {
         meleeAttack = false; // The melee attack is replaced by the melee spell
 
@@ -2918,7 +2920,8 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         if (IsPlayer() && !extra && SpellBatching::IsEnabled())
         {
             m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victim->GetGUID(), attType, sittingVictim,
-                GameTime::GetGameTimeMS().count()), m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
+                GameTime::GetGameTimeMS().count(), HasQueuedNextSwingSpell()),
+                m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
             return;
         }
 
@@ -2927,7 +2930,8 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     }
 }
 
-void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime)
+void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime,
+    bool nextSwingQueued)
 {
     Unit* victim = ObjectAccessor::GetUnit(*this, victimGuid);
     if (!victim || !IsAlive() || !victim->IsAlive())
@@ -2946,15 +2950,23 @@ void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attTyp
     uint64 const now = GameTime::GetGameTimeMS().count();
     if (_lastBatchedSwingTime == now)
     {
-        m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victimGuid, attType, sittingVictim, swingTime),
-            m_Events.CalculateTime(1));
+        m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victimGuid, attType, sittingVictim, swingTime,
+            nextSwingQueued), m_Events.CalculateTime(1));
         return;
     }
 
     _lastBatchedSwingTime = now;
 
-    // attack can be redirected to another target
+    // attack can be redirected to another target; the dual-wield miss penalty follows the swing's state
+    _batchedSwingNextSwingQueued = nextSwingQueued;
     ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), attType, sittingVictim);
+    _batchedSwingNextSwingQueued.reset();
+}
+
+bool Unit::HasQueuedNextSwingSpell() const
+{
+    Spell const* spell = m_currentSpells[CURRENT_MELEE_SPELL];
+    return spell && spell->IsNextMeleeSwingSpell() && spell->getState() == SPELL_STATE_PREPARING;
 }
 
 void Unit::ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim)
@@ -11384,6 +11396,8 @@ void Unit::setDeathState(DeathState s, bool despawn)
             GetCombatManager().RestartPvPCombatTimers();
         }
         CombatStop(false, /*mutualPvP*/ true, /*keepPvPForOthers*/ true);
+        // a melee spell that swung and waits for its spell batch needs a living attacker, as the swing does
+        InterruptSpell(CURRENT_MELEE_SPELL);
         ClearComboPointHolders();                           // any combo points pointed to unit lost at it death
 
         if (IsNonMeleeSpellCast(false))
@@ -15203,7 +15217,8 @@ float Unit::MeleeSpellMissChance(Unit const* victim, WeaponAttackType attType, i
     float missChance = victim->GetUnitMissChance(attType);
 
     // Check if dual wielding, add additional miss penalty - when mainhand has on next swing spell, offhand doesnt suffer penalty
-    if (!spellId && (attType != RANGED_ATTACK) && HasOffhandWeaponForAttack() && (!m_currentSpells[CURRENT_MELEE_SPELL] || !m_currentSpells[CURRENT_MELEE_SPELL]->IsNextMeleeSwingSpell()))
+    if (!spellId && (attType != RANGED_ATTACK) && HasOffhandWeaponForAttack() &&
+        !_batchedSwingNextSwingQueued.value_or(HasQueuedNextSwingSpell()))
     {
         missChance += 19;
     }
