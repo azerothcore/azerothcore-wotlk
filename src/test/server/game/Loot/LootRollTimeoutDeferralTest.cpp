@@ -15,9 +15,9 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "Group.h"
 #include "GroupMgr.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "LFGMgr.h"
 #include "LootMgr.h"
@@ -28,6 +28,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <memory>
 #include <vector>
 
