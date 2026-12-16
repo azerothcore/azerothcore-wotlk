@@ -3730,6 +3730,9 @@ SpellMissInfo WorldObject::SpellHitResult(Unit* victim, SpellInfo const* spell, 
         }
     }
 
+    if (spell->IsWandAutoAttack())
+        return MeleeSpellHitResult(victim, spell);
+
     switch (spell->DmgClass)
     {
         case SPELL_DAMAGE_CLASS_RANGED:
@@ -3808,6 +3811,9 @@ SpellMissInfo WorldObject::SpellHitResult(Unit* victim, Spell const* spell, bool
             return SPELL_MISS_REFLECT;
         }
     }
+
+    if (spellInfo->IsWandAutoAttack())
+        return MeleeSpellHitResult(victim, spellInfo);
 
     switch (spellInfo->DmgClass)
     {
@@ -3989,7 +3995,7 @@ float WorldObject::GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const
     if (!target)
         return spellInfo->GetMaxRange(true);
 
-    return spellInfo->GetMaxRange(!IsHostileTo(target));
+    return spellInfo->GetMaxRange(IsValidAssistTarget(target));
 }
 
 float WorldObject::GetSpellMinRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const
@@ -4000,7 +4006,7 @@ float WorldObject::GetSpellMinRangeForTarget(Unit const* target, SpellInfo const
     if (spellInfo->RangeEntry->RangeMin[1] == spellInfo->RangeEntry->RangeMin[0])
         return spellInfo->GetMinRange();
 
-    return spellInfo->GetMinRange(!IsHostileTo(target));
+    return spellInfo->GetMinRange(IsValidAssistTarget(target));
 }
 
 bool WorldObject::IsHostileTo(WorldObject const* target) const

@@ -101,6 +101,37 @@ void GroupMgr::RemoveGroup(Group* group)
     GroupStore.erase(group->GetGUID().GetCounter());
 }
 
+void GroupMgr::QueueEndRoll(ObjectGuid::LowType groupLowGuid, ObjectGuid lootSourceGuid)
+{
+    if (!groupLowGuid || lootSourceGuid.IsEmpty())
+        return;
+
+    std::scoped_lock lock(_pendingEndRollsLock);
+    _pendingEndRolls.push_back({ groupLowGuid, lootSourceGuid });
+}
+
+void GroupMgr::Update(uint32 diff)
+{
+    for (auto const& [guid, group] : GroupStore)
+        group->Update(diff);
+}
+
+void GroupMgr::ProcessPendingEndRolls()
+{
+    std::vector<PendingEndRoll> pending;
+    {
+        std::scoped_lock lock(_pendingEndRollsLock);
+        if (_pendingEndRolls.empty())
+            return;
+
+        pending.swap(_pendingEndRolls);
+    }
+
+    for (PendingEndRoll const& entry : pending)
+        if (Group* group = GetGroupByGUID(entry.GroupLowGuid))
+            group->EndRoll(entry.LootSourceGuid);
+}
+
 void GroupMgr::LoadGroups()
 {
     {

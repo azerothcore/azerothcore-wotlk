@@ -581,7 +581,6 @@ public:
                 break;
             case AOR_PASS_TOO_LONG:
                 handler->SendErrorMessage(LANG_PASSWORD_TOO_LONG);
-                sScriptMgr->OnFailedPasswordChange(handler->GetSession()->GetAccountId());
                 return false;
             default:
                 handler->SendErrorMessage(LANG_COMMAND_NOTCHANGEPASSWORD);

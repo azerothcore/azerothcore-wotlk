@@ -3,6 +3,8 @@
 package ulduar_test
 
 import (
+	"bytes"
+	"encoding/binary"
 	"testing"
 	"time"
 
@@ -42,8 +44,8 @@ func TestUlduar_AlgalonWipeRespawnsOnce(t *testing.T) {
 
 		goPlanetarium10 = uint32(194628)
 		goPlanetarium25 = uint32(194752)
-		itemKey10       = uint32(45797)
-		itemKey25       = uint32(45798)
+		itemKey25       = uint32(45798) // opens both 10-man (lock 579) and 25-man (lock 1831) via spell 3366
+		spellOpening    = uint32(3366)
 
 		// Planetarium console, where Brann spawns and the summon roleplay starts.
 		consoleX, consoleY, consoleZ = float32(1646.2), float32(-174.7), float32(427.3)
@@ -72,17 +74,15 @@ func TestUlduar_AlgalonWipeRespawnsOnce(t *testing.T) {
 		Prefix: "AlgRsp", Race: e2eharness.RaceHuman,
 		Class: e2eharness.ClassWarrior, Level: 80, LearnAllClass: true,
 	})
+	keyBag, keySlot := bot.AddItemWait(t, itemKey25, 1)
+	bot.Relog(t)
+	keyGUID := findItemGUID(t, bot, itemKey25)
 
 	// Stay GM through the raid enter (.go xyz onto 603 is ignored after .gm off).
 	bot.Teleport(t, consoleX, consoleY, consoleZ, e2eharness.MapUlduar)
 	if _, _, _, m := bot.Pos(); m != e2eharness.MapUlduar {
 		e2eharness.Preconditionf(t, "bot not in Ulduar after console pad tele map=%d", m)
 	}
-
-	// The console is a locked goober with one key entry per raid size, and which one spawned
-	// depends on the difficulty this instance came up at. Carry both.
-	bot.AddItem(t, itemKey10, 1)
-	bot.AddItem(t, itemKey25, 1)
 
 	console := e2eharness.TryNearbyGameObjectByEntry(t, bot.World, goPlanetarium10, 15*time.Second)
 	if console == 0 {
@@ -91,7 +91,7 @@ func TestUlduar_AlgalonWipeRespawnsOnce(t *testing.T) {
 	if console == 0 {
 		e2eharness.Preconditionf(t, "no Celestial Planetarium Access console (%d/%d) at the pad", goPlanetarium10, goPlanetarium25)
 	}
-	bot.GameObjectUse(t, console)
+	useKeyOnGameObject(t, bot, keyBag, keySlot, keyGUID, spellOpening, console)
 
 	// Brann walks the intro from the console end of the room; wait it out on the platform
 	// Algalon lands on. Instance grids are always loaded, so the roleplay runs regardless.
@@ -260,4 +260,82 @@ func TestUlduar_AlgalonWipeRespawnsOnce(t *testing.T) {
 			respawn, o.PosX, o.PosY, o.PosZ, d, restX, restY, restZ)
 	}
 	t.Logf("PASS one Algalon (0x%X) back after the wipe, arrival replayed and resting at (%.1f, %.1f, %.1f)", respawn, o.PosX, o.PosY, o.PosZ)
+}
+
+func findItemGUID(t *testing.T, bot *e2eharness.ScenarioBot, entry uint32) uint64 {
+	t.Helper()
+	var low uint32
+	err := bot.CharDB.QueryRow(`
+		SELECT ci.item FROM character_inventory ci
+		INNER JOIN item_instance ii ON ii.guid = ci.item
+		WHERE ci.guid = ? AND ii.itemEntry = ?`, bot.GUID, entry).Scan(&low)
+	if err != nil {
+		e2eharness.Preconditionf(t, "item %d not in CharDB after relog: %v", entry, err)
+	}
+	return e2eharness.ItemGUID(low)
+}
+
+func writePackedGUID(buf *bytes.Buffer, guid uint64) {
+	var mask byte
+	var packed [8]byte
+	n := 0
+	for i := uint(0); i < 8; i++ {
+		if b := byte(guid >> (8 * i)); b != 0 {
+			mask |= 1 << i
+			packed[n] = b
+			n++
+		}
+	}
+	buf.WriteByte(mask)
+	buf.Write(packed[:n])
+}
+
+// useKeyOnGameObject sends CMSG_USE_ITEM with TARGET_FLAG_GAMEOBJECT and waits for the cast to land,
+// matching the client path for keys that carry an on-use OpenLock spell.
+func useKeyOnGameObject(t *testing.T, bot *e2eharness.ScenarioBot, bag, slot uint8, itemGUID uint64, spellID uint32, targetGUID uint64) {
+	t.Helper()
+	const (
+		cmsgUseItem       uint16 = 0x0AB
+		targetFlagGameObj uint32 = 0x0800
+	)
+	done := make(chan struct{}, 1)
+	cancel := bot.World.AddPacketHook(func(opcode uint16, data []byte) {
+		if opcode != client.SmsgSpellGo {
+			return
+		}
+		if caster, unit, id, ok := spellGoCaster(data); ok && caster == itemGUID && unit == bot.World.CharGUID() && id == spellID {
+			select {
+			case done <- struct{}{}:
+			default:
+			}
+		}
+	})
+	defer cancel()
+
+	buf := new(bytes.Buffer)
+	buf.Write([]byte{bag, slot, 1})
+	_ = binary.Write(buf, binary.LittleEndian, spellID)
+	_ = binary.Write(buf, binary.LittleEndian, itemGUID)
+	_ = binary.Write(buf, binary.LittleEndian, uint32(0)) // glyph index
+	buf.WriteByte(0)                                      // cast flags
+	_ = binary.Write(buf, binary.LittleEndian, targetFlagGameObj)
+	writePackedGUID(buf, targetGUID)
+	if err := bot.World.SendPacketRaw(cmsgUseItem, buf.Bytes()); err != nil {
+		e2eharness.HarnessFailf(t, "CMSG_USE_ITEM spell=%d target=0x%X: %v", spellID, targetGUID, err)
+	}
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		e2eharness.Preconditionf(t, "no SMSG_SPELL_GO within 10s for key spell %d on 0x%X", spellID, targetGUID)
+	}
+}
+
+func spellGoCaster(data []byte) (caster, unit uint64, spellID uint32, ok bool) {
+	caster, off := readPackedGUID(data, 0)
+	unit, off = readPackedGUID(data, off)
+	if off+5 > len(data) { // 1 byte cast count + 4 byte spell ID
+		return 0, 0, 0, false
+	}
+	spellID = binary.LittleEndian.Uint32(data[off+1 : off+5])
+	return caster, unit, spellID, true
 }

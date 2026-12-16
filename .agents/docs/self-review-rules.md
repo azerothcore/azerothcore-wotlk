@@ -35,6 +35,9 @@ The report is pasted into the PR, so the review must be pinned to a commit: unco
   approaches that are gone; fix stale How to Test steps and `Closes` links. Name every change a
   player or reviewer could miss, side effects included (removed SAI rows, dropped calls, changed
   chances or timings), with its reason, including reasons so far given only in a review thread.
+- How to Test steps run on AzerothCore as written: every GM command and `.tele` name exists
+  (`game_tele`, command scripts), and the stated tester can do each step (solo vs group, e.g. a
+  chaser that outruns a fleeing player).
 - Check the change against every item and complaint in each linked issue, again after rework that
   changes what the PR does, and fix missing in-scope items. `Closes #N` only when nothing in the
   issue remains; otherwise `Refs #N` with the remainder listed in the description.
@@ -52,10 +55,11 @@ description, commit messages and code comments is verified or labeled a hypothes
 
 Conflicting sources are stated, never silently resolved.
 
-- Bot review comments (CodeRabbit, Copilot) are unverified claims: check each against the code,
-  current master and the data (world DB, DBC, the rows the change replaces) before applying it;
-  never adopt a bot's value or mechanic without a source. Resolve a bot thread only with a code
-  change or a reply saying why it doesn't apply.
+- Review findings, from bots (CodeRabbit, Copilot) or a self-review reviewer, are unverified
+  claims: check each against the code, current master and the data (world DB, DBC, the rows the
+  change replaces) before applying it, tracing every helper its mechanism relies on (e.g. what a
+  distance helper already subtracts); never adopt a finding's value or mechanic without a source.
+  Resolve a bot thread only with a code change or a reply saying why it doesn't apply.
 
 ## Regression risk
 

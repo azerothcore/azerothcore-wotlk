@@ -17,6 +17,7 @@
 
 #include "Common.h"
 #include "Item.h"
+#include "ItemPackets.h"
 #include "ItemRecovery.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -29,8 +30,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cmath>
-
-#include "ItemPackets.h"
 
 void WorldSession::HandleSplitItemOpcode(WorldPackets::Item::SplitItem& packet)
 {
@@ -471,8 +470,8 @@ void WorldSession::HandleItemQuerySingleOpcode(WorldPacket& recvData)
 
         for (int s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
         {
-            // send DBC data for cooldowns in same way as it used in Spell::SendSpellCooldown
-            // use `item_template` or if not set then only use spell cooldowns
+            // use `item_template` or if not set then only use spell cooldowns; a category the item
+            // sets for its on-use spell is kept, as SpellHistory::GetCooldownDurations keeps it
             SpellInfo const* spell = sSpellMgr->GetSpellInfo(pProto->Spells[s].SpellId);
             if (spell)
             {
@@ -490,8 +489,12 @@ void WorldSession::HandleItemQuerySingleOpcode(WorldPacket& recvData)
                 }
                 else
                 {
+                    uint32 category = pProto->Spells[s].SpellCategory;
+                    if (!category || pProto->Spells[s].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+                        category = spell->GetCategory();
+
                     queryData << uint32(spell->RecoveryTime);
-                    queryData << uint32(spell->GetCategory());
+                    queryData << category;
                     queryData << uint32(spell->CategoryRecoveryTime);
                 }
             }
@@ -555,22 +558,22 @@ void WorldSession::HandleReadItem(WorldPackets::Item::ReadItem& packet)
 
     if (pItem && pItem->GetTemplate()->PageText)
     {
-        WorldPacket data;
-
         InventoryResult msg = _player->CanUseItem(pItem);
         if (msg == EQUIP_ERR_OK)
         {
-            data.Initialize (SMSG_READ_ITEM_OK, 8);
             LOG_DEBUG("network.opcode", "STORAGE: Item page sent");
+            WorldPackets::Item::ReadItemResultOK readItemResultOK;
+            readItemResultOK.Item = pItem->GetGUID();
+            SendPacket(readItemResultOK.Write());
         }
         else
         {
-            data.Initialize(SMSG_READ_ITEM_FAILED, 8);
             LOG_DEBUG("network.opcode", "STORAGE: Unable to read item");
             _player->SendEquipError(msg, pItem, nullptr);
+            WorldPackets::Item::ReadItemResultFailed readItemResultFailed;
+            readItemResultFailed.Item = pItem->GetGUID();
+            SendPacket(readItemResultFailed.Write());
         }
-        data << pItem->GetGUID();
-        SendPacket(&data);
     }
     else
         _player->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, nullptr, nullptr);

@@ -21,6 +21,7 @@
 #include "ScriptMgr.h"
 #include "WorldSocket.h"
 #include <boost/system/error_code.hpp>
+#include <chrono>
 
 class WorldSocketThread : public NetworkThread<WorldSocket>
 {
@@ -28,6 +29,10 @@ public:
     void SocketAdded(std::shared_ptr<WorldSocket> const& sock) override
     {
         sock->SetSendBufferSize(sWorldSocketMgr.GetApplicationSendBufferSize());
+        sock->SetMaxRecvQueuePackets(sWorldSocketMgr.GetMaxRecvQueuePackets());
+        sock->SetMaxRecvQueueBytes(sWorldSocketMgr.GetMaxRecvQueueBytes());
+        sock->SetMaxSendQueueBytes(sWorldSocketMgr.GetMaxSendQueueBytes());
+        sock->SetPreAuthTimeout(std::chrono::seconds(sWorldSocketMgr.GetPreAuthTimeout()));
         sScriptMgr->OnSocketOpen(sock);
     }
 
@@ -38,7 +43,11 @@ public:
 };
 
 WorldSocketMgr::WorldSocketMgr() :
-    BaseSocketMgr(), _socketSystemSendBufferSize(-1), _socketApplicationSendBufferSize(4096), _tcpNoDelay(true)
+    BaseSocketMgr(), _socketSystemSendBufferSize(-1), _socketApplicationSendBufferSize(4096),
+    _maxRecvQueuePackets(WorldSocket::DEFAULT_MAX_RECV_QUEUE_PACKETS),
+    _maxRecvQueueBytes(WorldSocket::DEFAULT_MAX_RECV_QUEUE_BYTES),
+    _maxSendQueueBytes(WorldSocket::DEFAULT_MAX_SEND_QUEUE_BYTES),
+    _preAuthTimeout(WorldSocket::DEFAULT_PRE_AUTH_TIMEOUT), _tcpNoDelay(true)
 {
 }
 
@@ -64,6 +73,15 @@ bool WorldSocketMgr::StartWorldNetwork(Acore::Asio::IoContext& ioContext, std::s
         LOG_ERROR("network", "Network.OutUBuff is wrong in your config file");
         return false;
     }
+
+    _maxRecvQueuePackets = sConfigMgr->GetOption<uint32>("Network.MaxRecvQueuePackets",
+        WorldSocket::DEFAULT_MAX_RECV_QUEUE_PACKETS);
+    _maxRecvQueueBytes = sConfigMgr->GetOption<uint32>("Network.MaxRecvQueueBytes",
+        static_cast<uint32>(WorldSocket::DEFAULT_MAX_RECV_QUEUE_BYTES));
+    _maxSendQueueBytes = sConfigMgr->GetOption<uint32>("Network.MaxSendQueueBytes",
+        static_cast<uint32>(WorldSocket::DEFAULT_MAX_SEND_QUEUE_BYTES));
+    _preAuthTimeout = sConfigMgr->GetOption<uint32>("Network.PreAuthTimeout",
+        WorldSocket::DEFAULT_PRE_AUTH_TIMEOUT);
 
     if (!BaseSocketMgr::StartNetwork(ioContext, bindIp, port, threadCount))
         return false;

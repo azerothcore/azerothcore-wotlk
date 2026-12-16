@@ -37,8 +37,9 @@ every changed line, not as background reading.
 - Never take a claim as fact, the PR description's or a comment's. Verify game-data claims
   (spell/creature/quest ids, mechanics) against the world DB, DBC data or cited sources; verify "fixed
   in the latest push" against the current diff.
-- Every ticked SOURCE box links its evidence (sniff, video, live research, public source) for each claimed
-  blizzlike value or behavior; whoever changes that value next needs its origin.
+- Every ticked SOURCE box names its evidence for each claimed blizzlike value or behavior; whoever changes
+  that value next needs its origin. Video, live research and public sources get a link. Sniffs are named by
+  client build only (e.g. `3.4.3.54261`), never by file name or link: the files carry sensitive data.
 - Never attach or paste a raw parsed sniff dump, or a large excerpt, into a description, comment or
   report: it carries the sniffer's character, account and realm identifiers. Quote only the values the
   change relies on (coordinates, spell ids, a CreateObject or waypoint row).
@@ -51,6 +52,9 @@ every changed line, not as background reading.
 - Check overlap with open PRs too: the same linked issue, functions or files, or persisted state (e.g.
   fields appended to an instance save string). Only a collision (same fix, merge conflict, incompatible
   save format) is a finding, naming the other PR, the collision and which PR should keep the shared change.
+- Check earlier attempts too: closed, merged or reverted PRs for the same issue or code (`gh pr list --state all
+  --search <issue>`, `git log --grep=<issue>`, `git log -S'<key line>' -- <file>`). Repeating a reverted or
+  rejected change without addressing why is a finding; the description names the earlier PR and what differs.
 
 ## Existing PR discussion
 

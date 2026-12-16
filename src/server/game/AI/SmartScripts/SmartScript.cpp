@@ -81,6 +81,7 @@ SmartScript::SmartScript()
     isProcessingTimedActionList = false;
     mCurrentPriority = 0;
     mEventSortingRequired = false;
+    _allEventFlags = 0;
     _allowPhaseReset = true;
 }
 
@@ -780,7 +781,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
                                 true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                         }
-                        else if (result != SPELL_FAILED_NOT_READY)
+                        // SPELL_FAILED_MOVING (mid-air) keeps the current combat-movement and range settings
+                        else if (result != SPELL_FAILED_NOT_READY && result != SPELL_FAILED_MOVING)
                         {
                             CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
                             CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(false, 0.f);
@@ -2845,7 +2847,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                                 CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
                                     true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                             }
-                            else if (result != SPELL_FAILED_NOT_READY)
+                            // SPELL_FAILED_MOVING (mid-air) keeps the current combat-movement and range settings
+                            else if (result != SPELL_FAILED_NOT_READY && result != SPELL_FAILED_MOVING)
                             {
                                 CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
                                 CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(false, 0.f);
@@ -5390,15 +5393,14 @@ void SmartScript::FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger c
 
         if ((*i).event.event_flags & SMART_EVENT_FLAG_DIFFICULTY_ALL)//if has instance flag add only if in it
         {
-            if (obj && obj->GetMap()->IsDungeon())
-            {
-                if ((1 << (obj->GetMap()->GetSpawnMode() + 1)) & (*i).event.event_flags)
-                {
-                    mEvents.push_back((*i));
-                }
-            }
-            continue;
+            if (!(obj && obj->GetMap()->IsDungeon()))
+                continue;
+
+            if (!((1 << (obj->GetMap()->GetSpawnMode() + 1)) & (*i).event.event_flags))
+                continue;
         }
+
+        _allEventFlags |= (*i).event.event_flags;
         mEvents.push_back((*i));//NOTE: 'world(0)' events still get processed in ANY instance mode
     }
 }

@@ -3,7 +3,9 @@
 package trade_test
 
 import (
+	"encoding/binary"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +18,118 @@ import (
 
 // Cheap stackable trade bait (Linen Cloth).
 const itemLinenCloth uint32 = 2589
+
+// tradeAcceptSeq tracks the partner's accept sequence (1 on window open, updated by
+// SMSG_TRADE_STATUS_EXTENDED with trader == 1). AzerothGhost v1.0.8's AcceptTrade sends an empty
+// payload, whereas the 3.3.5a client echoes this uint32 in CMSG_ACCEPT_TRADE.
+type tradeAcceptSeq struct {
+	mu  sync.Mutex
+	seq uint32
+	ch  chan struct{}
+}
+
+func trackAcceptSeq(bot *e2eharness.ScenarioBot) (*tradeAcceptSeq, func()) {
+	tr := &tradeAcceptSeq{seq: 1, ch: make(chan struct{}, 1)}
+	cancel := bot.World.AddPacketHook(func(op uint16, data []byte) {
+		switch op {
+		case client.SmsgTradeStatus:
+			if info, err := client.ParseTradeStatus(data); err == nil && info.Status == client.TradeStatusOpenWindow {
+				tr.mu.Lock()
+				tr.seq = 1
+				tr.mu.Unlock()
+				select {
+				case tr.ch <- struct{}{}:
+				default:
+				}
+			}
+		case client.SmsgTradeStatusExt:
+			if u, ok := parseTradeUpdate(data); ok && u.trader == 1 {
+				tr.mu.Lock()
+				tr.seq = u.acceptSeq
+				tr.mu.Unlock()
+				select {
+				case tr.ch <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+	return tr, cancel
+}
+
+func (tr *tradeAcceptSeq) current() uint32 {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	return tr.seq
+}
+
+func (tr *tradeAcceptSeq) waitAtLeast(t *testing.T, want uint32, timeout time.Duration) uint32 {
+	t.Helper()
+	deadline := time.After(timeout)
+	for {
+		if cur := tr.current(); cur >= want {
+			return cur
+		}
+		select {
+		case <-tr.ch:
+		case <-deadline:
+			e2eharness.HarnessFailf(t, "partner acceptSeq stayed at %d, want >= %d", tr.current(), want)
+		}
+	}
+}
+
+func acceptTradeWithSeq(t *testing.T, bot *e2eharness.ScenarioBot, seq uint32) {
+	t.Helper()
+	var body [4]byte
+	binary.LittleEndian.PutUint32(body[:], seq)
+	if err := bot.World.SendPacketRaw(client.CmsgAcceptTrade, body[:]); err != nil {
+		e2eharness.HarnessFailf(t, "CMSG_ACCEPT_TRADE(%d): %v", seq, err)
+	}
+}
+
+func completeTradeWithSeq(t *testing.T, a, b *e2eharness.ScenarioBot, seqA, seqB uint32) {
+	t.Helper()
+	doneA := make(chan struct{}, 1)
+	doneB := make(chan struct{}, 1)
+	cancelA := a.World.AddPacketHook(func(op uint16, data []byte) {
+		if op == client.SmsgTradeStatus {
+			if info, err := client.ParseTradeStatus(data); err == nil && info.Status == client.TradeStatusTradeComplete {
+				select {
+				case doneA <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+	defer cancelA()
+	cancelB := b.World.AddPacketHook(func(op uint16, data []byte) {
+		if op == client.SmsgTradeStatus {
+			if info, err := client.ParseTradeStatus(data); err == nil && info.Status == client.TradeStatusTradeComplete {
+				select {
+				case doneB <- struct{}{}:
+				default:
+				}
+			}
+		}
+	})
+	defer cancelB()
+
+	acceptTradeWithSeq(t, a, seqA)
+	acceptTradeWithSeq(t, b, seqB)
+
+	deadline := time.After(10 * time.Second)
+	gotA, gotB := false, false
+	for !gotA || !gotB {
+		select {
+		case <-doneA:
+			gotA = true
+		case <-doneB:
+			gotB = true
+		case <-deadline:
+			e2eharness.HarnessFailf(t, "completeTradeWithSeq timeout: a_complete=%v b_complete=%v", gotA, gotB)
+		}
+	}
+}
 
 func tradePair(t *testing.T, prefix string) (a, b *e2eharness.ScenarioBot) {
 	t.Helper()
@@ -138,10 +252,14 @@ func TestTrade_ItemGoldDualAcceptInventories(t *testing.T) {
 	aMoney0 := a.MoneyAfterSave(t)
 	bMoney0 := b.MoneyAfterSave(t)
 
+	bSeq, stopBSeq := trackAcceptSeq(b)
+	defer stopBSeq()
+
 	e2eharness.OpenTrade(t, a, b)
 	a.SetTradeItem(t, 0, bag, slot)
 	a.SetTradeGold(t, goldOffer)
-	e2eharness.CompleteTrade(t, a, b)
+	seqB := bSeq.waitAtLeast(t, 3, 5*time.Second)
+	completeTradeWithSeq(t, a, b, 1, seqB)
 
 	aCount1 := waitInv(t, a, itemLinenCloth, func(n int) bool { return n == aCount0-1 }, 10*time.Second)
 	bCount1 := waitInv(t, b, itemLinenCloth, func(n int) bool { return n == bCount0+1 }, 10*time.Second)
@@ -217,7 +335,7 @@ func TestTrade_MoveOorMidTradeAborts(t *testing.T) {
 	a.SetTradeItem(t, 0, bag, slot)
 	// Walk past TRADE_DISTANCE (11.11y). Accept is the server's distance check.
 	walkAway(t, a, b, 15)
-	a.AcceptTrade(t)
+	acceptTradeWithSeq(t, a, 1)
 	info := a.WaitTradeStatus(t, client.TradeStatusTargetTooFar, 10*time.Second)
 	if info.Status != client.TradeStatusTargetTooFar {
 		e2eharness.Assertf(t, "want TARGET_TO_FAR after walk-OOR accept, got %s (do not client-cancel to invent PASS)",
@@ -246,9 +364,13 @@ func TestTrade_StackableMerge(t *testing.T) {
 	a0 := waitInvAtLeast(t, a, itemLinenCloth, 5, 10*time.Second)
 	b0 := waitInvAtLeast(t, b, itemLinenCloth, 3, 10*time.Second)
 
+	bSeq, stopBSeq := trackAcceptSeq(b)
+	defer stopBSeq()
+
 	e2eharness.OpenTrade(t, a, b)
 	a.SetTradeItem(t, 0, bag, slot)
-	e2eharness.CompleteTrade(t, a, b)
+	seqB := bSeq.waitAtLeast(t, 2, 5*time.Second)
+	completeTradeWithSeq(t, a, b, 1, seqB)
 
 	a1 := waitInvEqual(t, a, itemLinenCloth, a0-5, 10*time.Second)
 	b1 := waitInvEqual(t, b, itemLinenCloth, b0+5, 10*time.Second)
@@ -277,7 +399,7 @@ func TestTrade_RapidOpenCloseNoCrash(t *testing.T) {
 			a.CancelTrade(t)
 			_ = a.WaitTradeCancelled(t, 5*time.Second)
 		} else {
-			e2eharness.CompleteTrade(t, a, b)
+			completeTradeWithSeq(t, a, b, 1, 1)
 		}
 		// Re-seat both on pad without thrashing tele every cycle if already close.
 		if i%2 == 1 {
@@ -289,7 +411,7 @@ func TestTrade_RapidOpenCloseNoCrash(t *testing.T) {
 	// One walk-OOR accept in the mix (crash surface): TARGET_TO_FAR, no client cancel.
 	e2eharness.OpenTrade(t, a, b)
 	walkAway(t, a, b, 15)
-	a.AcceptTrade(t)
+	acceptTradeWithSeq(t, a, 1)
 	info := a.WaitTradeStatus(t, client.TradeStatusTargetTooFar, 10*time.Second)
 	if info.Status != client.TradeStatusTargetTooFar {
 		e2eharness.Assertf(t, "want TARGET_TO_FAR after walk-OOR in rapid stress, got %s",

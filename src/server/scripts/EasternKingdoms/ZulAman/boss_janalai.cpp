@@ -155,19 +155,6 @@ struct boss_janalai : public BossAI
         BossAI::JustDied(killer);
     }
 
-    void JustSummoned(Creature* summon) override
-    {
-        if (summon->GetEntry() == NPC_AMANI_HATCHLING)
-        {
-            if (summon->GetPositionY() > 1150)
-                summon->GetMotionMaster()->MovePoint(0, hatcherway[0][3].GetPositionX() + rand() % 4 - 2, 1150.0f + rand() % 4 - 2, hatcherway[0][3].GetPositionY());
-            else
-                summon->GetMotionMaster()->MovePoint(0, hatcherway[1][3].GetPositionX() + rand() % 4 - 2, 1150.0f + rand() % 4 - 2, hatcherway[1][3].GetPositionY());
-        }
-
-        BossAI::JustSummoned(summon);
-    }
-
     void DamageDealt(Unit* target, uint32& damage, DamageEffectType /*damagetype*/, SpellSchoolMask /*damageSchoolMask*/) override
     {
         if (_isFlameBreathing)

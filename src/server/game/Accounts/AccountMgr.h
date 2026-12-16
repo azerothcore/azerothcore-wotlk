@@ -28,7 +28,8 @@ enum AccountOpResult
     AOR_EMAIL_TOO_LONG,
     AOR_NAME_ALREADY_EXIST,
     AOR_NAME_NOT_EXIST,
-    AOR_DB_INTERNAL_ERROR
+    AOR_DB_INTERNAL_ERROR,
+    AOR_INVALID_UTF8                                        // a string argument is not valid UTF-8
 };
 
 #define MAX_ACCOUNT_STR 17

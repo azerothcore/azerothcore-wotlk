@@ -628,7 +628,7 @@ void PlayerMenu::SendQuestQueryResponse(Quest const* quest) const
 
         data << uint32(quest->RequiredNpcOrGoCount[i]);
         data << uint32(quest->ItemDrop[i]);
-        data << uint32(0);                                  // req source count?
+        data << uint32(quest->ItemDropQuantity[i]);
     }
 
     for (uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)

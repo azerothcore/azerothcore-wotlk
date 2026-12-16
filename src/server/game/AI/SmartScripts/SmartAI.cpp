@@ -566,6 +566,10 @@ void SmartAI::CheckConditions(const uint32 diff)
 
 void SmartAI::UpdateAI(uint32 diff)
 {
+    // The charm AI got the uncharm call; resync once this AI is restored
+    if (mIsCharmed && !me->IsCharmed())
+        OnCharmed(false);
+
     if (!me->IsAlive())
     {
         if (IsEngaged())
@@ -861,6 +865,8 @@ bool SmartAI::AssistPlayerInCombatAgainst(Unit* who)
 
 void SmartAI::JustRespawned()
 {
+    // A charm that ended with the death left this set; there is no uncharm handling to run after respawn
+    mIsCharmed = false;
     mDespawnTime = 0;
     mDespawnState = 0;
     mEscortState = SMART_ESCORT_NONE;
@@ -1110,7 +1116,7 @@ void SmartAI::InitializeAI()
     }
 }
 
-void SmartAI::OnCharmed(bool /* apply */)
+void SmartAI::OnCharmed(bool apply)
 {
     bool const charmed = me->IsCharmed();
     if (charmed) // do this before we change charmed state, as charmed state might prevent these things from processing
@@ -1142,6 +1148,11 @@ void SmartAI::OnCharmed(bool /* apply */)
     }
 
     GetScript()->ProcessEventsFor(SMART_EVENT_CHARMED, nullptr, 0, 0, charmed);
+
+    // Scripts without WHILE_CHARMED events hand control to PetAI/PossessedAI while charmed.
+    // Vehicles keep SmartAI: the uncharm on passenger exit would otherwise skip their PASSENGER_REMOVED events.
+    if (charmed && !me->IsVehicle() && !GetScript()->HasAnyEventWithFlag(SMART_EVENT_FLAG_WHILE_CHARMED))
+        CreatureAI::OnCharmed(apply);
 }
 
 void SmartAI::DoAction(int32 param)

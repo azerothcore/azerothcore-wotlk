@@ -284,24 +284,44 @@ func TestLoot_MasterLootAssign(t *testing.T) {
 		e2eharness.Preconditionf(t, "master loot: no item slots on fixture %d", e2eharness.CreatureGroupLootFixture)
 		return
 	}
-	itemID := items[0].ItemID
-	before := member.InventoryCount(t, itemID)
-	master.MasterLootGive(t, guid, items[0].Index, member)
-	// Poll CharDB briefly — assign is async to bags.
-	deadline := time.Now().Add(15 * time.Second)
-	var after int
-	for time.Now().Before(deadline) {
-		after = member.InventoryCount(t, itemID)
-		if after > before {
+	// Only items at or above the loot threshold can be assigned; the fixture also drops
+	// Common reagents (7068, 7077) that the core rightly rejects with LOOT_ERROR_MASTER_OTHER.
+	slot := -1
+	for i, item := range items {
+		if item.ItemID == e2eharness.ItemGroupLootFixture {
+			slot = i
 			break
 		}
-		time.Sleep(200 * time.Millisecond)
 	}
-	if after <= before {
-		e2eharness.Assertf(t, "master loot assign: member bag item=%d before=%d after=%d", itemID, before, after)
+	if slot < 0 {
+		e2eharness.Preconditionf(t, "master loot: crest %d missing from fixture loot %+v", e2eharness.ItemGroupLootFixture, items)
+		return
 	}
-	t.Logf("PASS master loot give entry=%d member_count %d→%d", itemID, before, after)
+	itemID := items[slot].ItemID
+	member.ArmAllWaiters()
+	master.MasterLootGive(t, guid, items[slot].Index, member)
+	after, ok := waitOwnItemPush(member, itemID, 15*time.Second)
+	if !ok || after != 1 {
+		e2eharness.Assertf(t, "master loot assign: member got no push of item %d (bag count %d)", itemID, after)
+	}
+	t.Logf("PASS master loot give entry=%d member_count 0→%d", itemID, after)
 	master.AssertWorldAlive(t)
+}
+
+// waitOwnItemPush waits for the SMSG_ITEM_PUSH_RESULT of bot itself receiving entry and returns
+// bot's count of entry after it. The push is the oracle rather than CharDB: `.save` commits
+// asynchronously and was seen landing 14s late. Pushes for group mates are skipped.
+func waitOwnItemPush(bot *e2eharness.ScenarioBot, entry uint32, timeout time.Duration) (uint32, bool) {
+	deadline := time.Now().Add(timeout)
+	for {
+		r, err := bot.WaitItemPush(time.Until(deadline))
+		if err != nil {
+			return 0, false
+		}
+		if r.PlayerGUID == bot.GUID && r.Entry == entry {
+			return r.InventoryCount, true
+		}
+	}
 }
 
 // LOOT inventory oracle.
