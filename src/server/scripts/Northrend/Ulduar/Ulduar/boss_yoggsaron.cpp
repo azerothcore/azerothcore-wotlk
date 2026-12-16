@@ -30,6 +30,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "ulduar.h"
+#include <mutex>
 #include <unordered_map>
 
 enum YoggSpells
@@ -2467,6 +2468,8 @@ class spell_yogg_saron_diminish_power_aura : public AuraScript
 
 // 63802 - Brain Link
 // Pairs the two targets of a Brain Link cast until their aura applications consume the mapping.
+// Map updates can run concurrently on several threads, so the shared pairing map needs a lock.
+static std::mutex BrainLinkPartnersMutex;
 static std::unordered_map<ObjectGuid, ObjectGuid> BrainLinkPartners;
 
 class spell_yogg_saron_brain_link : public SpellScript
@@ -2495,8 +2498,11 @@ class spell_yogg_saron_brain_link : public SpellScript
         auto itr = targets.begin();
         ObjectGuid first = (*itr++)->GetGUID();
         ObjectGuid second = (*itr)->GetGUID();
-        BrainLinkPartners[first] = second;
-        BrainLinkPartners[second] = first;
+        {
+            std::lock_guard<std::mutex> lock(BrainLinkPartnersMutex);
+            BrainLinkPartners[first] = second;
+            BrainLinkPartners[second] = first;
+        }
     }
 
     void Register() override
@@ -2518,15 +2524,21 @@ class spell_yogg_saron_brain_link_aura : public AuraScript
     {
         PreventDefaultAction();
         Unit* owner = GetUnitOwner();
-        auto itr = BrainLinkPartners.find(owner->GetGUID());
-        if (itr == BrainLinkPartners.end())
+        {
+            std::lock_guard<std::mutex> lock(BrainLinkPartnersMutex);
+            auto itr = BrainLinkPartners.find(owner->GetGUID());
+            if (itr != BrainLinkPartners.end())
+            {
+                _targetGUID = itr->second;
+                BrainLinkPartners.erase(itr);
+            }
+        }
+
+        if (_targetGUID.IsEmpty())
         {
             SetDuration(0);
             return;
         }
-
-        _targetGUID = itr->second;
-        BrainLinkPartners.erase(itr);
 
         Unit* target = ObjectAccessor::GetUnit(*owner, _targetGUID);
         if (!target || !target->IsAlive())
