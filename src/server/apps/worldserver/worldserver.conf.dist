@@ -3645,7 +3645,10 @@ LFG.MaxKickCount = 2
 
 #
 #    LFG.KickPreventionTimer
-#        Description: Specify for how long players are prevented from being kicked after just joining LFG groups
+#        Description: Specify for how long players are prevented from being kicked after just joining LFG groups.
+#                     Only players with the Dungeon Cooldown aura (71328) are protected, counted from when
+#                     the aura was applied. The Dungeon Finder gives it when a group forms for a random
+#                     dungeon (not with .debug lfg on), so members of a specific dungeon group are not protected.
 #        Range:       0-900 (seconds). Higher values are rejected and the default is used.
 #        Default:     900 secs (15 minutes)
 #                     0 - Disabled
