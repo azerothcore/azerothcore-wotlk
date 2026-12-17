@@ -405,7 +405,7 @@ void PoolGroup<Creature>::Spawn1Object(SpawnedPoolData& spawns, PoolObject* obj)
     {
         Map* map = spawns.GetMap();
 
-        // A pool that spawns the object is a respawn: its entry is rolled again, grid loaded or not
+        // A pool spawn is a respawn: roll the entry again, grid loaded or not
         map->RerollSpawnEntry(data, obj->guid);
 
         // Spawn if necessary (loaded grids only)
@@ -431,7 +431,7 @@ void PoolGroup<GameObject>::Spawn1Object(SpawnedPoolData& spawns, PoolObject* ob
     {
         Map* map = spawns.GetMap();
 
-        // A pool that spawns the object is a respawn: its entry is rolled again, grid loaded or not
+        // A pool spawn is a respawn: roll the entry again, grid loaded or not
         map->RerollSpawnEntry(data, obj->guid);
 
         // Spawn if necessary (loaded grids only)

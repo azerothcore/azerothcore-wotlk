@@ -2670,10 +2670,8 @@ namespace
             : static_cast<GameObjectData const*>(data)->id;
     }
 
-    // Follows cMaNGOS SpawnGroup::GetEligibleEntry: entries below their minimum first, then the chanced
-    // entries, then the rest at equal odds. Unlike cMaNGOS, a roll that lands on no entry (the chances
-    // don't reach 100, or a chanced entry is at its maximum) takes any entry still under its maximum.
-    // counts is what the group's members hold so far; 0 = every entry is at its maximum
+    // Entries under their minimum first, then the chanced ones, then the rest. A roll that lands on no
+    // entry takes any entry still under its maximum; 0 = every entry is at its maximum
     uint32 PickSpawnGroupEntry(std::vector<SpawnGroupEntryLimit> const& limits,
         std::unordered_map<uint32, uint32>& counts)
     {
@@ -2725,10 +2723,8 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
 {
     std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
 
-    // Entry of a member already in the world: after .reload spawn_group reset the rolls, living members keep
-    // their entry and count towards the limits, so the members still to spawn are rolled around them.
-    // The member spawning now never keeps one: a gameobject respawning as a new object still has its old
-    // object in the store until the map removes it
+    // Living members keep their entry after .reload spawn_group. The spawning member doesn't: a respawning
+    // gameobject still has its old object in the store
     auto spawnedEntry = [this](SpawnData const* member) -> uint32
     {
         if (member->type == SPAWN_TYPE_CREATURE)
@@ -2779,8 +2775,6 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
 
     for (SpawnData const* member : members)
     {
-        // A group that sets entries keeps a member down when it has none left to give, as cMaNGOS does.
-        // A group with member chances only leaves the entry to the spawn itself
         if (roll.entries.empty())
             chosen[member->spawnId] = sObjectMgr->ChooseSpawnEntry(type, member->spawnId, GetOwnSpawnEntry(member));
         else
@@ -2801,8 +2795,7 @@ uint32 Map::ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
         if (!entries)
             return ownEntry;
 
-        // The spawn keeps its entry until it respawns: loading its grid again must not roll it anew.
-        // An entry its list no longer holds is dropped
+        // Kept until the spawn respawns, so loading its grid again doesn't roll it anew
         if (itr != chosen.end() && std::any_of(entries->begin(), entries->end(),
             [&](SpawnEntryChoice const& choice) { return choice.entry == itr->second; }))
             return itr->second;
@@ -2856,12 +2849,10 @@ void Map::RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
     SpawnGroupRollData const* roll = sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type);
     if (!roll)
     {
-        // Its own list is rolled when it spawns next
         chosen.erase(spawnId);
         return;
     }
 
-    // Nothing to redo before the group's first roll
     auto own = chosen.find(spawnId);
     if (own == chosen.end())
         return;
@@ -2871,7 +2862,6 @@ void Map::RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
         !(data->spawnMask & (1 << GetSpawnMode()))))
         return;
 
-    // One member at a time: the others keep their entry and only leave open what they don't hold
     std::unordered_map<uint32, uint32> counts;
     auto range = sObjectMgr->GetSpawnDataForGroup(data->spawnGroupId);
     for (auto itr = range.first; itr != range.second; ++itr)

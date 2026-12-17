@@ -1437,7 +1437,7 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
             dynamicflags = 0;
     }
 
-    // A spawn that rolls its entry keeps its own id: the entry it shows may be a rolled one
+    // Keep the spawn's own id, not the entry it rolled
     if (!data.id || !sObjectMgr->RollsSpawnEntry(&data, m_spawnId))
         data.id = GetEntry();
 
@@ -2122,7 +2122,6 @@ void Creature::Respawn(bool force)
                 {
                     GetMap()->RemoveCreatureRespawnTime(m_spawnId);
                     CreatureData const* data = sObjectMgr->GetCreatureData(m_spawnId);
-                    // Roll again when the spawn point or its spawn group has a list of entries
                     if (sObjectMgr->RollsSpawnEntry(data, m_spawnId))
                     {
                         GetMap()->RerollSpawnEntry(data, m_spawnId);

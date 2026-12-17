@@ -668,7 +668,7 @@ public:
             result += std::to_string(entry);
         };
 
-        // A spawn group that sets entries replaces the spawn's own list, as in Map::ChooseSpawnEntry()
+        // A spawn group that sets entries replaces the spawn's own list
         SpawnGroupRollData const* roll =
             cData ? sObjectMgr->GetSpawnGroupRollData(cData->spawnGroupId, SPAWN_TYPE_CREATURE) : nullptr;
         if (roll && !roll->entries.empty())

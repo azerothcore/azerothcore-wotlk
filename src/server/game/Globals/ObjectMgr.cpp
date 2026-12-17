@@ -8708,7 +8708,7 @@ uint32 ObjectMgr::ChooseSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spa
     if (!entries)
         return defaultEntry;
 
-    // A zero total weight rolls every entry at equal odds, as creature_template_model does
+    // A zero total weight rolls every entry at equal odds
     return Acore::Containers::SelectRandomWeightedContainerElement(*entries,
         [](SpawnEntryChoice const& choice) -> double
     {

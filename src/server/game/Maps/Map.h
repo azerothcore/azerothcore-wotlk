@@ -451,15 +451,9 @@ public:
     bool SpawnGroupSpawn(uint32 groupId, bool ignoreRespawn = false, bool force = false);
     bool SpawnGroupDespawn(uint32 groupId, bool deleteRespawnTimes = false);
     [[nodiscard]] bool IsSpawnGroupActive(uint32 groupId) const;
-    /// Entry the spawn takes on this map: rolled with its spawn group when the group sets entries or
-    /// member chances, else from the spawn's own entries. The map keeps it until RerollSpawnEntry().
-    /// 0 means the spawn stays down
     [[nodiscard]] uint32 ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId);
-    /// Rolls the spawn's entry again for its respawn; a group member within what the other members leave open
     void RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId);
-    /// Drops the entry kept for a spawn: its next spawn rolls as if for the first time
     void ForgetSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId);
-    /// Drops the group rolls, for .reload spawn_group: each group rolls again, around its members still spawned
     void ForgetSpawnEntries();
     void ProcessRespawns();
     void ProcessCreatureRespawn(ObjectGuid::LowType spawnId);
@@ -690,7 +684,7 @@ private:
 
     void RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll,
         ObjectGuid::LowType spawningId);
-    // Entry each spawn that rolls one holds on this map, by spawn id; 0 = a spawn group member that stays down
+    // spawnId -> rolled entry, kept until the spawn respawns; 0 = stays down
     std::array<std::unordered_map<ObjectGuid::LowType, uint32>, SPAWN_TYPE_MAX> _chosenSpawnEntries;
     uint32 _respawnCheckTimer{0};
 

@@ -912,8 +912,7 @@ void GameObject::Update(uint32 diff)
                             sPoolMgr->UpdatePool<GameObject>(GetMap()->GetPoolData(), poolid, m_spawnId);
                         else if (m_spawnId && m_goData && sObjectMgr->RollsSpawnEntry(m_goData, m_spawnId))
                         {
-                            // The entry is part of the object guid, so a spawn that rolls its entry
-                            // respawns as a new object that rolls again, as pool members do
+                            // The entry is part of the object guid: a spawn that rolls it respawns as a new object
                             Map* map = GetMap();
                             ObjectGuid::LowType spawnId = m_spawnId;
                             map->RerollSpawnEntry(m_goData, spawnId);
@@ -1329,7 +1328,7 @@ void GameObject::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask, bool 
     // update in loaded data (changing data only in this place)
     GameObjectData& data = sObjectMgr->NewGOData(m_spawnId);
 
-    // A spawn that rolls its entry keeps its own id: the entry it shows may be a rolled one
+    // Keep the spawn's own id, not the entry it rolled
     if (!data.id || !sObjectMgr->RollsSpawnEntry(&data, m_spawnId))
         data.id = GetEntry();
 

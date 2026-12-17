@@ -1289,16 +1289,12 @@ public:
     }
     [[nodiscard]] SpawnData const* GetSpawnData(SpawnObjectType type, ObjectGuid::LowType spawnId) const;
 
-    /// Entries the spawn point can spawn as, or nullptr when it only ever spawns its own `id`
     [[nodiscard]] SpawnEntryList const* GetSpawnEntries(SpawnObjectType type, ObjectGuid::LowType spawnId) const
     {
         auto itr = _spawnEntryStore[type].find(spawnId);
         return itr != _spawnEntryStore[type].end() ? &itr->second : nullptr;
     }
-    /// Rolls the entry the spawn point spawns as; defaultEntry is the spawn's own `id`
     [[nodiscard]] uint32 ChooseSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId, uint32 defaultEntry) const;
-    /// What the spawn group rolls for its members of that type, or nullptr when it rolls nothing.
-    /// The roll itself is per map: see Map::ChooseSpawnEntry()
     [[nodiscard]] SpawnGroupRollData const* GetSpawnGroupRollData(uint32 groupId, SpawnObjectType type) const
     {
         auto itr = _spawnGroupRollStore.find(groupId);
@@ -1308,7 +1304,6 @@ public:
         SpawnGroupRollData const& roll = itr->second[type];
         return roll.entries.empty() && !roll.hasChancedMembers ? nullptr : &roll;
     }
-    /// Whether the spawn can come back as another entry (or not at all) when it respawns
     [[nodiscard]] bool RollsSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId) const
     {
         return GetSpawnEntries(data->type, spawnId) || GetSpawnGroupRollData(data->spawnGroupId, data->type);
@@ -1733,7 +1728,6 @@ private:
 
         return false;
     }
-    /// Loads one type's spawn entries, for a single spawn when spawnId is given; returns the row count
     uint32 LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowType spawnId = 0);
     [[nodiscard]] bool IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId, uint32 entry);
     GameObjectLocaleContainer _gameObjectLocaleStore;
