@@ -70,11 +70,6 @@ public:
 
     MovementGeneratorType GetMovementGeneratorType() override { return WAYPOINT_MOTION_TYPE; }
 
-    // Appends the positions the creature moves on to after its current spline, at the same pace and without a
-    // stop: up to count nodes, none past a node with a delay or a script, a change of move type or speed, or
-    // the end of a path that doesn't repeat. Appends nothing while one smooth spline already runs through them.
-    void GetUpcomingNodes(std::vector<G3D::Vector3>& nodes, uint32 count) const;
-
 private:
     void ProcessWaypointArrival(Creature*, WaypointNode const&);
     void StartMove(Creature*, bool relaunch = false);

@@ -208,32 +208,6 @@ void WaypointMovementGenerator<Creature>::ProcessWaypointArrival(Creature* creat
     _waypointReached = true;
 }
 
-void WaypointMovementGenerator<Creature>::GetUpcomingNodes(std::vector<G3D::Vector3>& nodes, uint32 count) const
-{
-    if (_done || _smoothSplineLaunched || !i_path || i_currentNode >= i_path->Nodes.size())
-        return;
-
-    WaypointNode const& current = i_path->Nodes[i_currentNode];
-    uint32 index = i_currentNode;
-    for (uint32 i = 0; i < count; ++i)
-    {
-        WaypointNode const& reached = i_path->Nodes[index];
-        if (reached.Delay > 0 || reached.EventId)
-            return;
-
-        if (!_repeating && index == i_path->Nodes.size() - 1)
-            return;
-
-        index = (index + 1) % i_path->Nodes.size();
-        WaypointNode const& node = i_path->Nodes[index];
-        if (node.MoveType != current.MoveType || node.Velocity != current.Velocity)
-            return;
-
-        nodes.insert(nodes.end(), node.SplinePoints.begin(), node.SplinePoints.end());
-        nodes.emplace_back(node.X, node.Y, node.Z);
-    }
-}
-
 void WaypointMovementGenerator<Creature>::StartMove(Creature* creature, bool relaunch /*= false*/)
 {
     // Formation checks. Do not launch a new spline when one of our formation members is currently in combat.
