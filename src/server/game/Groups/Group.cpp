@@ -808,11 +808,19 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
                     player->GetSession()->SendPacket(&data);
                 }
 
-                // Do we really need to send this opcode?
-                data.Initialize(SMSG_GROUP_LIST, 1 + 1 + 1 + 1 + 8 + 4 + 4 + 8);
-                data << uint8(0x10) << uint8(0) << uint8(0) << uint8(0);
-                data << m_guid << uint32(m_counter) << uint32(0) << uint64(0);
-                player->GetSession()->SendPacket(&data);
+                // The player may still be in a group: the battleground or battlefield raid when removed from the
+                // original group, or the original group when removed from the raid. Send it instead of an empty
+                // list, which would clear that group on the client
+                if (Group* group = player->GetGroup())
+                    group->SendUpdateToPlayer(player->GetGUID());
+                else
+                {
+                    // Do we really need to send this opcode?
+                    data.Initialize(SMSG_GROUP_LIST, 1 + 1 + 1 + 1 + 8 + 4 + 4 + 8);
+                    data << uint8(0x10) << uint8(0) << uint8(0) << uint8(0);
+                    data << m_guid << uint32(m_counter) << uint32(0) << uint64(0);
+                    player->GetSession()->SendPacket(&data);
+                }
             }
         }
 
