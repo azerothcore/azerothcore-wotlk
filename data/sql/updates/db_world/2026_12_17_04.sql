@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_03 -> 2026_12_17_04
 -- Spotted Hippogryph Down: stamp the 53 existing spawns, add the 64 missing sniffed points, pool all 117 with 80 up at a time
 UPDATE `gameobject` SET `VerifiedBuild` = 52237 WHERE `id` = 186591 AND `guid` IN (60886, 60888, 60890, 60892, 60893, 60897, 60905, 60912, 60913, 60914, 60916, 60917);
 UPDATE `gameobject` SET `VerifiedBuild` = 53788 WHERE `id` = 186591 AND `guid` IN (60887);

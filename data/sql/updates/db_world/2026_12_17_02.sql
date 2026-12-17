@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_01 -> 2026_12_17_02
 -- Ember Clutch (Howling Fjord) rebuilt from sniffs: the Ember Clutch Ancients fighting the Proto-Whelps, the hovering
 -- Proto-Whelps, the missing whelp and egg spawns, two Proto-Drake loops, the Dragonflayer Handlers' work spots and
 -- routes, and the Talonshrike's flight speed.

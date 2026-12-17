@@ -1,3 +1,4 @@
+-- DB update 2026_12_16_00 -> 2026_12_17_00
 -- Howling Fjord: Shoveltusk (23690), Shoveltusk Calf (24791) and Shoveltusk Stag (23691) from the Retail CO2 farm
 -- (12.0.1.65940 / 12.0.1.66044, four sniffs over the zone). Retail CO2 is read from the guid spawn time.
 -- Herds: 4 or 5 Shoveltusks and Calves spawn together; an adult Shoveltusk leads a wide wander and the rest trail it

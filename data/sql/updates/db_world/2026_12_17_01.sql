@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_00 -> 2026_12_17_01
 -- Westguard Cavalryman (23851): two troupes of three ride out and back at a run, the leader in front and the other
 -- two side by side behind it. Retail 12.0.1.66044 and WotLK Classic 3.4.1-3.4.3 show the same path nodes. Neither
 -- troupe was seen spawning, so the spawn points are path nodes (CreateObject 1).

@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_02 -> 2026_12_17_03
 -- Halgrind (Howling Fjord): spawns, poses, paths and SAI from WotLK Classic sniffs (3.4.0-3.4.3) and the
 -- Retail 12.0.1.66044 Plaguebringer respawns (CO2 from the guid spawn time).
 
