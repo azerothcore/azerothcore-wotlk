@@ -27,8 +27,7 @@
 
 FormationMovementGenerator::FormationMovementGenerator(Unit* leader, float range, float angle, uint32 point1, uint32 point2)
     : AbstractFollower(leader), _range(range), _angle(angle), _point1(point1), _point2(point2), _lastLeaderSplineID(0),
-    _hasPredictedDestination(false), _isMoving(false), _interrupted(false), _isRunningToCatchUp(false),
-    _wasWalking(false), _nextMoveTimer(0)
+    _hasPredictedDestination(false), _isMoving(false), _interrupted(false), _nextMoveTimer(0)
 {
 }
 
@@ -45,7 +44,6 @@ void FormationMovementGenerator::DoInitialize(Creature* owner)
 
 void FormationMovementGenerator::DoFinalize(Creature* owner)
 {
-    SetCatchUpRun(owner, false);
     owner->ClearUnitState(UNIT_STATE_FOLLOW_MOVE);
 }
 
@@ -137,7 +135,6 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
 {
     Position dest = target->GetPosition();
     float velocity = 0.0f;
-    bool run = false;
     _expectedLeaderNodes.clear();
 
     if (!target->movespline->Finalized())
@@ -180,17 +177,14 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
         target->MovePositionToFirstCollision(dest, _range, _angle + heading - target->GetOrientation());
 
         // Pace each move to take the prediction time, at half to one and a half times the leader's speed. A
-        // follower too far behind a slower leader for that runs instead.
+        // follower too far behind a slower leader for that gets a run's pace instead; only the speed changes.
         velocity = leaderSpline.Velocity();
         float const neededSpeed = owner->GetExactDist(dest) * IN_MILLISECONDS / FORMATION_PREDICTION_TIME;
         float const maxSpeed = velocity * 1.5f;
         float const runSpeed = target->GetSpeed(MOVE_RUN);
         if (neededSpeed > maxSpeed && neededSpeed >= runSpeed * FORMATION_RUN_THRESHOLD &&
             runSpeed * FORMATION_RUN_SPEED_CAP > maxSpeed)
-        {
             velocity = std::min(neededSpeed, runSpeed * FORMATION_RUN_SPEED_CAP);
-            run = true;
-        }
         else
             velocity = std::clamp(neededSpeed, velocity * 0.5f, maxSpeed);
 
@@ -205,8 +199,6 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
     // Spline validation also rejects near-zero catch-up velocities.
     if (velocity <= 0.01f)
         velocity = target->GetSpeed(MOVE_WALK);
-
-    SetCatchUpRun(owner, run);
 
     Movement::MoveSplineInit init(owner);
     init.MoveTo(dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ());
@@ -261,23 +253,6 @@ bool FormationMovementGenerator::IsExpectedLeaderSpline(Unit* target)
 
     _expectedLeaderNodes.clear();
     return false;
-}
-
-void FormationMovementGenerator::SetCatchUpRun(Creature* owner, bool run)
-{
-    if (run == _isRunningToCatchUp)
-        return;
-
-    // Running is a state of the creature, not of one move: remember how it moved, and give that back afterwards.
-    if (run)
-    {
-        _wasWalking = owner->IsWalking();
-        owner->SetWalk(false);
-    }
-    else if (_wasWalking)
-        owner->SetWalk(true);
-
-    _isRunningToCatchUp = run;
 }
 
 void FormationMovementGenerator::MovementInform(Creature* owner)
