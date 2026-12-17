@@ -139,6 +139,16 @@ void WorldSession::HandleMoveWorldportAck()
 
     GetPlayer()->SendInitialPacketsBeforeAddToMap();
 
+    // Clear non-uber commentator mode before CREATE_OBJECT2 unless entering an arena as a spectator.
+    bool const enteringSpectatedArena = newMap->IsBattleArena() && ((BattlegroundMap*)newMap)->GetBG()
+        && _player->HasPendingSpectatorForBG(((BattlegroundMap*)newMap)->GetInstanceId());
+    bool const keepNonUberCommentator = enteringSpectatedArena
+        && sWorld->getBoolConfig(CONFIG_ARENA_COMMENTATOR_ENABLE);
+    bool const clearedNonUberCommentator = !keepNonUberCommentator && _player->IsCommentator()
+        && !_player->IsCommentatorUber();
+    if (clearedNonUberCommentator)
+        _player->SetCommentator(false);
+
     if (GetPlayer()->GetPendingFlightChange() <= GetPlayer()->GetMapChangeOrderCounter())
     {
         if (!GetPlayer()->HasIncreaseMountedFlightSpeedAura() && !GetPlayer()->HasFlyAura())
@@ -222,16 +232,31 @@ void WorldSession::HandleMoveWorldportAck()
 
     // pussywizard: arena spectator stuff
     {
-        if (newMap->IsBattleArena() && ((BattlegroundMap*)newMap)->GetBG() && _player->HasPendingSpectatorForBG(((BattlegroundMap*)newMap)->GetInstanceId()))
+        if (enteringSpectatedArena)
         {
             _player->ClearReceivedSpectatorResetFor();
             _player->SetIsSpectator(true);
             ArenaSpectator::SendCommand(_player, "%sENABLE", SPECTATOR_ADDON_PREFIX);
             ((BattlegroundMap*)newMap)->GetBG()->AddSpectator(_player);
             ArenaSpectator::HandleResetCommand(_player);
+
+            // The client switches to the commentator camera on its own; give it the arena and its roster.
+            if (sWorld->getBoolConfig(CONFIG_ARENA_COMMENTATOR_ENABLE) && _player->IsCommentator())
+            {
+                ArenaSpectator::SendCommentatorMapInfo(_player, ((BattlegroundMap*)newMap)->GetBG());
+                ArenaSpectator::SendCommentatorPlayerInfo(_player, ((BattlegroundMap*)newMap)->GetBG());
+            }
         }
         else
+        {
+            // Set when the player comes back from the arena it spectated.
+            bool const leftSpectatedArena = _player->IsSpectator();
             _player->SetIsSpectator(false);
+
+            // The client kept camera view 6 from the arena; tell it to switch back.
+            if (clearedNonUberCommentator && leftSpectatedArena)
+                ArenaSpectator::SendCommentatorStateChanged(_player, false);
+        }
 
         GetPlayer()->SetPendingSpectatorForBG(0);
 

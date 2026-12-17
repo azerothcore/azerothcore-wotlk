@@ -4346,6 +4346,21 @@ Arena.QueueAnnouncer.PlayerOnly = 0
 Arena.QueueAnnouncer.Detail = 3
 
 #
+#    Arena.Commentator.Enable
+#        Description: Handle the client's built-in arena commentator mode. A player turns it on from
+#                     the client (CommentatorSetMode), then can list running arenas and enter one as a
+#                     spectator with the client's commentator camera (free camera, follow and look-at
+#                     modes). Entering uses the same checks as the .spect spectate command. The mode is
+#                     refused while in a battleground or arena as a participant, and is turned off on
+#                     login and on any map change other than entering an arena as a spectator.
+#                     When disabled, commentator mode cannot be enabled and the listing and
+#                     instance packets are ignored.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+Arena.Commentator.Enable = 0
+
+#
 #    Arena.ArenaStartRating
 #        Description: Start rating for new arena teams. (Applies to season 6 and higher)
 #        Default:     0

@@ -5135,6 +5135,8 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
 
     RemovePlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME);
     RemovePlayerFlag(PLAYER_FLAGS_PARTIAL_PLAY_TIME);
+    // Commentator mode does not last past logout.
+    RemovePlayerFlag(PlayerFlags(PLAYER_FLAGS_COMMENTATOR | PLAYER_FLAGS_COMMENTATOR_UBER));
 
     if (GetSession()->IsAffectedByCAIS())
     {
