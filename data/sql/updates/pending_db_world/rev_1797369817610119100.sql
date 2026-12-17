@@ -388,6 +388,8 @@ DELETE FROM `creature` WHERE `id`=23990 AND `guid` IN (139799, 139800);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (139799, 23990, 571, 0, 0, 1, 1, 1, 2737.6, -3412.669, 223.394, 0.7712, 300, 0, 0, 8982, 3155, 2, 0, 0, 0, '', 54261, 2, NULL), -- Gjalerbron Rune-Caster
 (139800, 23990, 571, 0, 0, 1, 1, 1, 2475.645, -3654.182, 229.713, 2.8449, 300, 0, 0, 8982, 3155, 2, 0, 0, 0, '', 54261, 1, NULL); -- Gjalerbron Rune-Caster
+-- Sleep-Watcher 113086 walks out one way and back the other, holding emote 69 ~24 s at each end (27-28
+-- captures), like the pacers.
 UPDATE `creature` SET `MovementType`=2, `CreateObject`=2, `VerifiedBuild`=54261 WHERE `id`=23989 AND `guid`=113086; -- Gjalerbron Sleep-Watcher (was static)
 DELETE FROM `creature` WHERE `id`=23990 AND `guid` IN (139801);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
@@ -560,11 +562,11 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1130860, 1, 2613.001, -3595.157, 205.486, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1130860, 2, 2609.719, -3590.843, 205.486, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1130860, 3, 2605.527, -3588.35, 205.486, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1130860, 4, 2601.892, -3589.325, 205.486, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1130860, 4, 2601.892, -3589.325, 205.486, 3.4, 0, 1000, 0, 0, 0, 100, 0),
 (1130860, 5, 2613.581, -3592.518, 205.486, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1130860, 6, 2615.318, -3599.064, 205.26, NULL, 0, 0, 0, 0, 0, 100, 0),
 (1130860, 7, 2613.398, -3604.59, 205.305, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1130860, 8, 2610.255, -3603.935, 205.329, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1130860, 8, 2610.255, -3603.935, 205.329, 2.41, 0, 1000, 0, 0, 0, 100, 0),
 (1131990, 1, 2513.456, -3516.592, 186.108, 3.9027, 0, 1000, 0, 0, 0, 100, 0),
 (1131990, 2, 2508.929, -3514.171, 185.836, 2.6505, 0, 1000, 0, 0, 0, 100, 0),
 (1132000, 1, 2673.816, -3490.22, 206.977, 3.9505, 0, 1000, 0, 0, 0, 100, 0),
@@ -1109,7 +1111,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24029, 0, 5, 0, 23, 0, 100, 0, 12544, 0, 3000, 3000, 0, 0, 11, 12544, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wyrmcaller Vile - On Missing Aura ''Frost Armor'' - Cast ''Frost Armor'''),
 (24035, 0, 0, 0, 38, 0, 100, 513, 1, 1, 0, 0, 0, 0, 80, 2403500, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - On Data Set 1 1 - Run Script'),
 (24035, 0, 1, 0, 1, 0, 100, 0, 300000, 900000, 600000, 1800000, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - Out of Combat - Say Line 0'),
-(24035, 0, 2, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 20, 186490, 10, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - On Respawn - Reset Closest Gameobject ''Large Gjalerbron Cage'''),
+(24035, 0, 2, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 67, 1, 1000, 1000, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - On Respawn - Create Timed Event 1'),
+(24035, 0, 3, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 20, 186490, 10, 0, 0, 0, 0, 0, 0, 'Gjalerbron Prisoner - On Timed Event 1 Triggered - Reset Closest Gameobject ''Large Gjalerbron Cage'''),
 (24073, 0, 0, 0, 0, 0, 100, 0, 2000, 11000, 16000, 19000, 0, 0, 11, 49861, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Fearsome Horror - In Combat - Cast ''Infected Bite'''),
 (24669, 0, 0, 1, 8, 0, 100, 0, 44261, 0, 0, 0, 0, 0, 5, 53, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dormant Vrykul - On Spellhit ''Sleeping Giants: Awakening Rod Effect'' - Play Emote 53'),
 (24669, 0, 1, 0, 61, 0, 100, 512, 0, 0, 0, 0, 0, 0, 80, 2466900, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dormant Vrykul - Linked - Run Script'),
@@ -1118,7 +1121,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (29393, 0, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 2000, 600, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'King Ymiron - On Data Set 1 1 - Despawn In 2000 ms'),
 (29394, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2939400, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'The Lich King - On Just Summoned - Run Script');
 
-DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (-74518, -74519, -74520, -97230, -97241, -97248, -97249, -97250, -97251, -97260, -98610, -98611, -98612, -98613, -98614, -98633, -98634, -98635, -98636, -98642, -98643, -106031, -113061, -113076, -113078, -113079, -113080, -113081, -113082, -113084, -113085, -113199, -113200, -113201, -113202, -113203, -113204, -113205, -113206, -113207, -115140, -115141, -115149, -115150, -115151, -115176, -115177, -115178, -115179, -115180, -115233, -115234, -115235, -115236, -115237, -115238, -115239, -117717, -117718, -117719, -117720, -117721, -117722, -117723, -139482, -139483, -139488, -139489, -139490, -139492, -139493, -139733, -139734, -139735, -139736, -139738, -139739, -139742, -139745, -139746, -139747, -139748, -139749, -139750, -139762, -139763, -139775, -139776, -139786, -139787, -139788, -139789, -139790, -139791, -139792, -139793, -139794, -139795, -139797, -139798, -139800, -139801, -139802, -139805, -139806, -139807, -203503));
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` IN (-74518, -74519, -74520, -97230, -97241, -97248, -97249, -97250, -97251, -97260, -98610, -98611, -98612, -98613, -98614, -98633, -98634, -98635, -98636, -98642, -98643, -106031, -113061, -113076, -113078, -113079, -113080, -113081, -113082, -113084, -113085, -113086, -113199, -113200, -113201, -113202, -113203, -113204, -113205, -113206, -113207, -115140, -115141, -115149, -115150, -115151, -115176, -115177, -115178, -115179, -115180, -115233, -115234, -115235, -115236, -115237, -115238, -115239, -117717, -117718, -117719, -117720, -117721, -117722, -117723, -139482, -139483, -139488, -139489, -139490, -139492, -139493, -139733, -139734, -139735, -139736, -139738, -139739, -139742, -139745, -139746, -139747, -139748, -139749, -139750, -139762, -139763, -139775, -139776, -139786, -139787, -139788, -139789, -139790, -139791, -139792, -139793, -139794, -139795, -139797, -139798, -139800, -139801, -139802, -139805, -139806, -139807, -203503));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-74518, 0, 0, 0, 1, 0, 100, 1, 1000, 1000, 0, 0, 0, 0, 11, 44473, 0, 0, 0, 0, 0, 19, 29393, 30, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Cast ''Queen Angerboda: Soul Beam'' (No Repeat)'),
 (-74518, 0, 1, 0, 8, 0, 50, 0, 42808, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - On Spellhit ''Queen Angerboda''s On Reaction 2 Beam'' - Say Line 0'),
@@ -1163,6 +1166,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-113082, 0, 1000, 0, 108, 0, 100, 0, 0, 1130820, 0, 0, 0, 0, 80, 2398900, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - On Point Any of Path 1130820 Reached - Run Script'),
 (-113084, 0, 1000, 0, 108, 0, 100, 0, 0, 1130840, 0, 0, 0, 0, 80, 2398900, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - On Point Any of Path 1130840 Reached - Run Script'),
 (-113085, 0, 1000, 0, 108, 0, 100, 0, 0, 1130850, 0, 0, 0, 0, 80, 2398900, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - On Point Any of Path 1130850 Reached - Run Script'),
+(-113086, 0, 1000, 0, 108, 0, 100, 0, 4, 1130860, 0, 0, 0, 0, 80, 2398900, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - On Point 4 of Path 1130860 Reached - Run Script'),
+(-113086, 0, 1001, 0, 108, 0, 100, 0, 8, 1130860, 0, 0, 0, 0, 80, 2398900, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - On Point 8 of Path 1130860 Reached - Run Script'),
 (-113199, 0, 1000, 0, 108, 0, 100, 0, 0, 1131990, 0, 0, 0, 0, 80, 2399000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Rune-Caster - On Point Any of Path 1131990 Reached - Run Script'),
 (-113200, 0, 1000, 0, 108, 0, 100, 0, 0, 1132000, 0, 0, 0, 0, 80, 2399000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Rune-Caster - On Point Any of Path 1132000 Reached - Run Script'),
 (-113201, 0, 1000, 0, 108, 0, 100, 0, 0, 1132010, 0, 0, 0, 0, 80, 2399000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Rune-Caster - On Point Any of Path 1132010 Reached - Run Script'),
@@ -1399,7 +1404,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-203503, 0, 0, 0, 1, 0, 100, 0, 47000, 86000, 47000, 86000, 0, 0, 80, 2401401, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Run Script');
 
 -- Large Gjalerbron Cage 18649000 loses its 300 s reset: the prisoners' On Respawn closes the cage, so it
--- can open again as soon as they are back (150 s)
+-- can open again as soon as they are back (150 s). The close waits 1 s: On Respawn also fires when the
+-- prisoners first load, and a cage not yet updated (GO_NOT_READY) is toggled open by the reset.
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` IN (2398900, 2398901, 2398902, 2399000, 2399001, 2399002, 2401300, 2401401, 2401402, 2401403, 2403500, 2466901, 2939400, 18649000));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2398900, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - Actionlist - Pause Movement'),
