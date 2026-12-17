@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_05 -> 2026_12_17_06
 -- Tiny Arcane Construct (18237) and Trayanise (18230), Eversong Woods: the Construct runs its sniffed loop from
 -- waypoint_data and Trayanise follows it as a formation member, replacing SAI WP_START on the waypoints table and
 -- an SAI follow re-issued every 500 ms
