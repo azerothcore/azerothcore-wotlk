@@ -186,8 +186,8 @@ int main(int argc, char** argv)
 
     if (!sAuthSocketMgr.StartNetwork(*ioContext, bindIp, port))
     {
-        LOG_FATAL("server.authserver", "Failed to initialize network on {}:{}. Make sure no other process is using "
-            "this port and check the BindIP and RealmServerPort settings in authserver.conf.", bindIp, port);
+        LOG_FATAL("server.authserver", "Failed to initialize network on {}:{}, see the error above. "
+            "Check the BindIP and RealmServerPort settings in authserver.conf.", bindIp, port);
         Acore::WaitBeforeErrorExit();
         return 1;
     }

@@ -383,9 +383,8 @@ int main(int argc, char** argv)
 
     if (!sWorldSocketMgr.StartWorldNetwork(*ioContext, worldListener, worldPort, networkThreads))
     {
-        LOG_FATAL("server.worldserver", "Failed to initialize network on {}:{}. Make sure no other process is using "
-            "this port and check the BindIP and WorldServerPort settings in worldserver.conf.",
-            worldListener, worldPort);
+        LOG_FATAL("server.worldserver", "Failed to initialize network on {}:{}, see the error above. "
+            "Check the BindIP and WorldServerPort settings in worldserver.conf.", worldListener, worldPort);
         World::StopNow(ERROR_EXIT_CODE);
         Acore::WaitBeforeErrorExit();
         return 1;
