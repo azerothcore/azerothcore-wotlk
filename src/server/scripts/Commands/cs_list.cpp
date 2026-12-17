@@ -31,17 +31,14 @@
 
 using namespace Acore::ChatCommands;
 
-namespace
+// Spawns of that `id`, and spawns that can roll the entry from their own list or their spawn group's
+static std::string SpawnsOfEntryWhere(SpawnObjectType type, uint32 entry)
 {
-    // Spawns of that `id`, and spawns that can roll the entry from their own list or their spawn group's
-    std::string SpawnsOfEntryWhere(SpawnObjectType type, uint32 entry)
-    {
-        return Acore::StringFormat("id = {0} "
-            "OR guid IN (SELECT spawnId FROM spawn_entry WHERE spawnType = {1} AND entry = {0}) "
-            "OR guid IN (SELECT g.spawnId FROM spawn_group g JOIN spawn_group_entry e "
-            "ON e.groupId = g.groupId AND e.spawnType = g.spawnType WHERE g.spawnType = {1} AND e.entry = {0})",
-            entry, uint32(type));
-    }
+    return Acore::StringFormat("id = {0} "
+        "OR guid IN (SELECT spawnId FROM spawn_entry WHERE spawnType = {1} AND entry = {0}) "
+        "OR guid IN (SELECT g.spawnId FROM spawn_group g JOIN spawn_group_entry e "
+        "ON e.groupId = g.groupId AND e.spawnType = g.spawnType WHERE g.spawnType = {1} AND e.entry = {0})",
+        entry, uint32(type));
 }
 
 class list_commandscript : public CommandScript
@@ -425,7 +422,9 @@ public:
                         for (std::unordered_multimap<uint32, GameObject*>::const_iterator itr = goBounds.first; itr != goBounds.second;)
                         {
                             if (handler->GetSession())
-                                handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, gInfo->entry, guid, gInfo->name, x, y, z, mapId, itr->second->GetGUID().ToString(), itr->second->isSpawned() ? "*" : " ");
+                                handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, gInfo->entry, guid, gInfo->name,
+                                    x, y, z, mapId, itr->second->GetGUID().ToString(),
+                                    itr->second->isSpawned() ? "*" : " ");
                             else
                                 handler->PSendSysMessage(LANG_GO_LIST_CONSOLE, guid, gInfo->name, x, y, z, mapId, itr->second->GetGUID().ToString(), itr->second->isSpawned() ? "*" : " ");
                             ++itr;
@@ -437,7 +436,8 @@ public:
                 if (!liveFound)
                 {
                     if (handler->GetSession())
-                        handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, gInfo->entry, guid, gInfo->name, x, y, z, mapId, "", "");
+                        handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, gInfo->entry, guid, gInfo->name, x, y, z,
+                            mapId, "", "");
                     else
                         handler->PSendSysMessage(LANG_GO_LIST_CONSOLE, guid, gInfo->name, x, y, z, mapId, "", "");
                 }
