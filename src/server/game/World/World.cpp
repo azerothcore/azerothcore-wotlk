@@ -67,7 +67,6 @@
 #include "M2Stores.h"
 #include "MMapMgr.h"
 #include "MailMgr.h"
-#include "MapDefines.h"
 #include "MapMgr.h"
 #include "Metric.h"
 #include "MotdMgr.h"
@@ -93,7 +92,6 @@
 #include "TransportMgr.h"
 #include "UpdateTime.h"
 #include "Util.h"
-#include "VMapDefinitions.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
 #include "Warden.h"
@@ -288,8 +286,8 @@ void World::LoadConfigSettings(bool reload)
     {
         _dataPath = dataPath;
         LOG_INFO("server.loading", "Using DataDir {}", _dataPath);
-        LOG_INFO("server.loading", "Expected data versions: Maps v{}, VMaps {}, MMaps v{}",
-            MapVersionMagic, VMAP::VMAP_MAGIC, MMAP_VERSION);
+        for (std::string const& line : GridTerrainLoader::GetExpectedVersions())
+            LOG_INFO("server.loading", "{}", line);
     }
 
     bool const enableIndoor = getBoolConfig(CONFIG_VMAP_INDOOR_CHECK);

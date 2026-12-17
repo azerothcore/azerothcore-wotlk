@@ -152,13 +152,10 @@ uint32 MySQLConnection::Open()
 
     if (m_Mysql)
     {
-        if (!m_reconnecting)
-        {
-            LOG_INFO("sql.sql", "MySQL client library: {}", mysql_get_client_info());
-            LOG_INFO("sql.sql", "MySQL server ver: {} ", mysql_get_server_info(m_Mysql));
-        }
+        // The pool logs the first connect once for all its connections
+        if (m_reconnecting)
+            LOG_INFO("sql.sql", "Reconnected to MySQL database at {}", host);
 
-        LOG_INFO("sql.sql", "Connected to MySQL database at {}", host);
         mysql_autocommit(m_Mysql, 1);
 
         // set connection properties to UTF8 to properly handle locales for different

@@ -25,6 +25,7 @@
 #include "Banner.h"
 #include "BattlegroundMgr.h"
 #include "BigNumber.h"
+#include "BuildInfo.h"
 #include "CliRunnable.h"
 #include "Common.h"
 #include "Config.h"
@@ -61,8 +62,6 @@
 #include <csignal>
 #include <filesystem>
 #include <iostream>
-#include <openssl/crypto.h>
-#include <openssl/opensslv.h>
 
 #if AC_PLATFORM == AC_PLATFORM_WINDOWS
 #include "ServiceWin32.h"
@@ -208,9 +207,9 @@ int main(int argc, char** argv)
         },
         []()
         {
-            LOG_INFO("server.worldserver", "> Using configuration file       {}", sConfigMgr->GetFilename());
-            LOG_INFO("server.worldserver", "> Using SSL version:             {} (library: {})", OPENSSL_VERSION_TEXT, OpenSSL_version(OPENSSL_VERSION));
-            LOG_INFO("server.worldserver", "> Using Boost version:           {}.{}.{}", BOOST_VERSION / 100000, BOOST_VERSION / 100 % 1000, BOOST_VERSION % 100);
+            LOG_INFO("server.worldserver", "> Using configuration file: {}", sConfigMgr->GetFilename());
+            for (std::string const& line : Acore::GetBuildInfo())
+                LOG_INFO("server.worldserver", "> {}", line);
         });
 
     // Cluster.Enabled is known from config here. Fail before DB/network if the
@@ -502,7 +501,6 @@ bool StartDB()
     }
 
     LOG_INFO("server.loading", "Loading World Information...");
-    LOG_INFO("server.loading", "> RealmID:              {}", realm.Id.Realm);
 
     ///- Clean the database before starting.
     /// Cluster.Enabled is read from config here because sToCloud9Sidecar->Init()
@@ -518,7 +516,14 @@ bool StartDB()
 
     sWorld->LoadDBVersion();
 
-    LOG_INFO("server.loading", "> Version DB world:     {}", sWorld->GetDBVersion());
+    // The newest applied update tells which commit the database is at. Querying a missing table is fatal.
+    std::string lastUpdate;
+    if (WorldDatabase.Query("SHOW TABLES LIKE 'updates'"))
+        if (QueryResult result = WorldDatabase.Query("SELECT name FROM updates WHERE state = 'RELEASED' "
+            "ORDER BY name DESC LIMIT 1"))
+            lastUpdate = Acore::StringFormat(" (last update: {})", (*result)[0].Get<std::string>());
+
+    LOG_INFO("server.loading", "> Version DB world:     {}{}", sWorld->GetDBVersion(), lastUpdate);
 
     sScriptMgr->OnAfterDatabasesLoaded(loader.GetUpdateFlags());
 
@@ -730,12 +735,26 @@ bool LoadRealmInfo(Acore::Asio::IoContext& ioContext)
 {
     QueryResult result = LoginDatabase.Query("SELECT id, name, address, localAddress, localSubnetMask, port, icon, flag, timezone, allowedSecurityLevel, population, gamebuild FROM realmlist WHERE id = {}", realm.Id.Realm);
     if (!result)
+    {
+        LOG_ERROR("server.worldserver", "Realm [{}] is not in the realmlist table of the auth database, so players "
+            "can't see it. Check the RealmID setting in worldserver.conf.", realm.Id.Realm);
         return false;
+    }
 
     Acore::Asio::Resolver resolver(ioContext);
 
     Field* fields = result->Fetch();
     realm.Name = fields[1].Get<std::string>();
+
+    uint32 build = fields[11].Get<uint32>();
+    std::string version = Acore::StringFormat("build {}", build);
+    if (QueryResult buildInfo = LoginDatabase.Query("SELECT CONCAT(majorVersion, '.', minorVersion, '.', "
+        "bugfixVersion, IFNULL(hotfixVersion, '')) FROM build_info WHERE build = {}", build))
+        version = (*buildInfo)[0].Get<std::string>();
+
+    LOG_INFO("server.loading", "> Realm:                {}", Realm::FormatInfo(realm.Id.Realm, realm.Name, version,
+        fields[2].Get<std::string>(), fields[3].Get<std::string>(), fields[5].Get<uint16>(), fields[6].Get<uint8>(),
+        fields[8].Get<uint8>(), fields[9].Get<uint8>()));
 
     Optional<boost::asio::ip::tcp::endpoint> externalAddress = resolver.Resolve(boost::asio::ip::tcp::v4(), fields[2].Get<std::string>(), "");
     if (!externalAddress)

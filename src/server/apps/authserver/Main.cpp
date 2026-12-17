@@ -26,6 +26,7 @@
 #include "AppenderDB.h"
 #include "AuthSocketMgr.h"
 #include "Banner.h"
+#include "BuildInfo.h"
 #include "Config.h"
 #include "DBUpdater.h"
 #include "DatabaseEnv.h"
@@ -45,12 +46,9 @@
 #include "Util.h"
 #include <boost/asio/signal_set.hpp>
 #include <boost/program_options.hpp>
-#include <boost/version.hpp>
 #include <csignal>
 #include <filesystem>
 #include <iostream>
-#include <openssl/crypto.h>
-#include <openssl/opensslv.h>
 
 #ifndef _ACORE_REALM_CONFIG
 #define _ACORE_REALM_CONFIG "authserver.conf"
@@ -101,9 +99,9 @@ int main(int argc, char** argv)
         },
         []()
         {
-            LOG_INFO("server.authserver", "> Using configuration file       {}", sConfigMgr->GetFilename());
-            LOG_INFO("server.authserver", "> Using SSL version:             {} (library: {})", OPENSSL_VERSION_TEXT, OpenSSL_version(OPENSSL_VERSION));
-            LOG_INFO("server.authserver", "> Using Boost version:           {}.{}.{}", BOOST_VERSION / 100000, BOOST_VERSION / 100 % 1000, BOOST_VERSION % 100);
+            LOG_INFO("server.authserver", "> Using configuration file: {}", sConfigMgr->GetFilename());
+            for (std::string const& line : Acore::GetBuildInfo())
+                LOG_INFO("server.authserver", "> {}", line);
         });
 
     OpenSSLCrypto::threadsSetup();
@@ -155,7 +153,7 @@ int main(int argc, char** argv)
         LOG_FATAL("server.authserver", "No valid realms specified. Possible reasons:");
         LOG_FATAL("server.authserver", "- the realmlist table of the auth database is empty");
         LOG_FATAL("server.authserver", "- every realm has flag 3 (REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE), "
-            "which the realm list query excludes. Reset it with: UPDATE realmlist SET flag = 0 WHERE id = <realm id>;");
+            "which hides it from the realm list. Reset it with: UPDATE realmlist SET flag = 0 WHERE id = <realm id>;");
         LOG_FATAL("server.authserver", "- no realm address could be resolved, see the resolver errors logged above");
         Acore::WaitBeforeErrorExit();
         return 1;

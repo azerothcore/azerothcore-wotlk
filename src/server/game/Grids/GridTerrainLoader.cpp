@@ -3,6 +3,7 @@
 #include "IVMapMgr.h"
 #include "MMapMgr.h"
 #include "Map.h"
+#include "MapDefines.h"
 #include "ScriptMgr.h"
 #include "VMapDefinitions.h"
 #include "VMapFactory.h"
@@ -168,4 +169,15 @@ bool GridTerrainLoader::ExistVMap(uint32 mapid, int gx, int gy)
     }
 
     return true;
+}
+
+std::vector<std::string> GridTerrainLoader::GetExpectedVersions()
+{
+    return
+    {
+        "Expected data versions:",
+        Acore::StringFormat("> Maps v{}", MapVersionMagic),
+        Acore::StringFormat("> VMaps {}", VMAP::VMAP_MAGIC),
+        Acore::StringFormat("> MMaps v{}", MMAP_VERSION)
+    };
 }

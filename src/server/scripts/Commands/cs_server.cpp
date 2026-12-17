@@ -15,16 +15,17 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "BuildInfo.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Common.h"
 #include "GameTime.h"
 #include "GitRevision.h"
+#include "GridTerrainLoader.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "ModuleMgr.h"
 #include "MotdMgr.h"
-#include "MySQLThreading.h"
 #include "RBAC.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
@@ -34,12 +35,9 @@
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
 #include "WorldSessionMgr.h"
-#include <boost/version.hpp>
 #include <filesystem>
 #include <map>
 #include <numeric>
-#include <openssl/crypto.h>
-#include <openssl/opensslv.h>
 
 using namespace Acore::ChatCommands;
 
@@ -132,14 +130,11 @@ public:
 
         HandleServerInfoCommand(handler);
 
-        handler->PSendSysMessage("Using SSL version: {} (library: {})", OPENSSL_VERSION_TEXT, OpenSSL_version(OPENSSL_VERSION));
-        handler->PSendSysMessage("Using Boost version: {}.{}.{}", BOOST_VERSION / 100000, BOOST_VERSION / 100 % 1000, BOOST_VERSION % 100);
-        handler->PSendSysMessage("Using CMake version: {}", GitRevision::GetCMakeVersion());
+        for (std::string const& line : Acore::GetBuildInfo())
+            handler->PSendSysMessage("{}", line);
 
-        handler->PSendSysMessage("Using MySQL version: {}", MySQL::GetLibraryVersion());
-        handler->PSendSysMessage("Found MySQL Executable: {}", GitRevision::GetMySQLExecutable());
-
-        handler->PSendSysMessage("Compiled on: {}", GitRevision::GetHostOSVersion());
+        for (std::string const& line : GridTerrainLoader::GetExpectedVersions())
+            handler->PSendSysMessage("{}", line);
 
         handler->PSendSysMessage("Worldserver listening connections on port {}", worldPort);
         handler->PSendSysMessage("{}", dbPortOutput);
