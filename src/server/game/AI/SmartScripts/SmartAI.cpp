@@ -875,7 +875,6 @@ void SmartAI::JustRespawned()
         me->RestoreFaction();
     mJustReset = true;
     JustReachedHome();
-    GetScript()->ProcessEventsFor(SMART_EVENT_RESPAWN);
     mFollowGuid.Clear();//do not reset follower on Reset(), we need it after combat evade
     mFollowDist = 0;
     mFollowAngle = 0;
@@ -885,6 +884,7 @@ void SmartAI::JustRespawned()
     mFollowCreditType = 0;
     mFollowArrivedAlive = true;
     aiDataSet.clear();
+    GetScript()->ProcessEventsFor(SMART_EVENT_RESPAWN);
 }
 
 void SmartAI::JustReachedHome()

@@ -172,7 +172,8 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
         if (leadTime > 0)
             velocity = std::clamp(distance * IN_MILLISECONDS / leadTime, velocity * 0.5f, maxSpeed);
 
-        // A follower that the capped speed leaves too far behind runs instead, at up to 1.3 times run speed.
+        // A follower that the capped speed leaves too far behind moves at up to 1.3 times the leader's run
+        // speed instead. Only the speed changes: it does not leave walk mode.
         // The full prediction time decides it, so a leader about to end its spline doesn't trigger a sprint.
         float const catchUpSpeed = distance * IN_MILLISECONDS / FORMATION_PREDICTION_TIME;
         float const runSpeed = target->GetSpeed(MOVE_RUN);
@@ -188,7 +189,7 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
         _hasPredictedDestination = false;
     }
 
-    // Spline validation also rejects near-zero catch-up velocities.
+    // A standing leader gives no speed to pace by, and spline validation rejects a near-zero velocity.
     if (velocity <= 0.01f)
         velocity = target->GetSpeed(MOVE_WALK);
 
