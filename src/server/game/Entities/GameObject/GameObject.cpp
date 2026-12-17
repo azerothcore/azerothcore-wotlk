@@ -916,7 +916,7 @@ void GameObject::Update(uint32 diff)
                             // respawns as a new object that rolls again, as pool members do
                             Map* map = GetMap();
                             ObjectGuid::LowType spawnId = m_spawnId;
-                            map->RerollSpawnGroupEntry(m_goData, spawnId);
+                            map->RerollSpawnEntry(m_goData, spawnId);
                             AddObjectToRemoveList();
 
                             GameObject* go = new GameObject();
@@ -1397,7 +1397,7 @@ bool GameObject::LoadGameObjectFromDB(ObjectGuid::LowType spawnId, Map* map, boo
     // without going through Update()
     if (time_t respawnTime = map->GetGORespawnTime(spawnId))
         if (respawnTime <= GameTime::GetGameTime().count())
-            map->RerollSpawnGroupEntry(data, spawnId);
+            map->RerollSpawnEntry(data, spawnId);
 
     uint32 entry = map->ChooseSpawnEntry(data, spawnId, data->id);
     if (!entry) // its spawn group left this spawn point out
@@ -1464,6 +1464,7 @@ bool GameObject::LoadGameObjectFromDB(ObjectGuid::LowType spawnId, Map* map, boo
 void GameObject::DeleteFromDB()
 {
     GetMap()->RemoveGORespawnTime(m_spawnId);
+    GetMap()->ForgetSpawnEntry(SPAWN_TYPE_GAMEOBJECT, m_spawnId);
     sObjectMgr->DeleteGOData(m_spawnId);
 
     WorldDatabaseTransaction trans = WorldDatabase.BeginTransaction();

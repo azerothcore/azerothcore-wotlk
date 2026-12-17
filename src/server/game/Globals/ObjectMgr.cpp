@@ -8908,8 +8908,7 @@ void ObjectMgr::LoadSpawnGroupTemplates()
             if ((flags & SPAWNGROUP_FLAG_SYSTEM) && (flags & SPAWNGROUP_FLAG_MANUAL_SPAWN))
             {
                 flags &= ~SPAWNGROUP_FLAG_MANUAL_SPAWN;
-                LOG_ERROR("sql.sql",
-                    "System spawn group {} ({}) has invalid manual spawn flag. Ignored.", groupId, group.name);
+                LOG_ERROR("sql.sql", "System spawn group {} ({}) has invalid manual spawn flag. Ignored.", groupId, group.name);
             }
             group.flags = SpawnGroupFlags(flags);
         } while (result->NextRow());
@@ -8990,9 +8989,7 @@ void ObjectMgr::LoadSpawnGroups()
         }
         if (data->spawnGroupId)
         {
-            LOG_ERROR("sql.sql",
-                "Spawn with ID ({},{}) is listed as a member of spawn group {}, but is already a member of spawn group "
-                "{}. Skipping.",
+            LOG_ERROR("sql.sql", "Spawn with ID ({},{}) is listed as a member of spawn group {}, but is already a member of spawn group {}. Skipping.",
                 uint32(spawnType), spawnId, groupId, data->spawnGroupId);
             continue;
         }
@@ -9000,9 +8997,7 @@ void ObjectMgr::LoadSpawnGroups()
         auto it = _spawnGroupDataStore.find(groupId);
         if (it == _spawnGroupDataStore.end())
         {
-            LOG_ERROR("sql.sql",
-                "Spawn group {} assigned to spawn ID ({},{}), but group is not found!",
-                groupId, uint32(spawnType), spawnId);
+            LOG_ERROR("sql.sql", "Spawn group {} assigned to spawn ID ({},{}), but group is not found!", groupId, uint32(spawnType), spawnId);
             continue;
         }
 
@@ -9011,8 +9006,7 @@ void ObjectMgr::LoadSpawnGroups()
             groupTemplate.mapId = data->mapid;
         else if (groupTemplate.mapId != data->mapid && !(groupTemplate.flags & SPAWNGROUP_FLAG_SYSTEM))
         {
-            LOG_ERROR("sql.sql",
-                "Spawn group {} has map ID {}, but spawn ({},{}) has map id {} - spawn NOT added to group!",
+            LOG_ERROR("sql.sql", "Spawn group {} has map ID {}, but spawn ({},{}) has map id {} - spawn NOT added to group!",
                 groupId, groupTemplate.mapId, uint32(spawnType), spawnId, data->mapid);
             continue;
         }
@@ -9060,7 +9054,8 @@ void ObjectMgr::LoadSpawnGroupEntries()
 {
     //                                               0        1          2      3         4         5
     QueryResult result = WorldDatabase.Query(
-        "SELECT groupId, spawnType, entry, minCount, maxCount, chance FROM spawn_group_entry");
+        "SELECT groupId, spawnType, entry, minCount, maxCount, chance FROM spawn_group_entry "
+        "ORDER BY groupId, spawnType, entry");
     if (!result)
         return;
 
@@ -9170,14 +9165,45 @@ void ObjectMgr::LoadSpawnGroupEntries()
             }
 
             uint32 minimum = 0;
+            uint32 maximum = 0;
+            bool limited = true;
+            bool hasUnchanced = false;
+            float chances = 0.0f;
             for (SpawnGroupEntryLimit const& limit : roll.entries)
+            {
                 minimum += limit.minCount;
+                maximum += limit.maxCount;
+                chances += limit.chance;
+                if (!limit.maxCount)
+                    limited = false;
+
+                if (limit.chance <= 0.0f)
+                    hasUnchanced = true;
+            }
 
             if (minimum > members)
                 LOG_ERROR("sql.sql",
                     "Table `spawn_group_entry` asks for at least {} spawns in spawn group {} (spawnType {}), which has "
                     "{} members.",
                     minimum, groupId, uint32(type), members);
+
+            if (limited && maximum < members)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` allows at most {} spawns in spawn group {} (spawnType {}), which has {} "
+                    "members: the others stay down.",
+                    maximum, groupId, uint32(type), members);
+
+            // Small tolerance for chances stored as float
+            if (chances > 100.01f)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` has `chance` adding up to {} for spawn group {} (spawnType {}): the "
+                    "entries past 100 are never rolled.",
+                    chances, groupId, uint32(type));
+            else if (!hasUnchanced && chances < 99.99f)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` has `chance` adding up to {} for spawn group {} (spawnType {}) and no "
+                    "entry at `chance` 0: the rest is split evenly between its entries.",
+                    chances, groupId, uint32(type));
         }
     }
 }

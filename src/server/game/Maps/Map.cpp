@@ -2671,7 +2671,9 @@ namespace
     }
 
     // Follows cMaNGOS SpawnGroup::GetEligibleEntry: entries below their minimum first, then the chanced
-    // entries, then the rest at equal odds. counts is what the group's members hold so far; 0 = no pick
+    // entries, then the rest at equal odds. Unlike cMaNGOS, a roll that lands on no entry (the chances
+    // don't reach 100, or a chanced entry is at its maximum) takes any entry still under its maximum.
+    // counts is what the group's members hold so far; 0 = every entry is at its maximum
     uint32 PickSpawnGroupEntry(std::vector<SpawnGroupEntryLimit> const& limits,
         std::unordered_map<uint32, uint32>& counts)
     {
@@ -2682,6 +2684,7 @@ namespace
 
         if (candidates.empty())
         {
+            std::vector<uint32> chanced;
             float roll = frand(0.0f, 100.0f);
             for (SpawnGroupEntryLimit const& limit : limits)
             {
@@ -2701,7 +2704,11 @@ namespace
                 }
 
                 roll -= limit.chance;
+                chanced.push_back(limit.entry);
             }
+
+            if (candidates.empty())
+                candidates = std::move(chanced);
         }
 
         if (candidates.empty())
@@ -2715,7 +2722,7 @@ namespace
 
 void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll)
 {
-    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _spawnGroupChosenEntries[type];
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
 
     std::vector<SpawnData const*> members;
     auto range = sObjectMgr->GetSpawnDataForGroup(groupId);
@@ -2750,36 +2757,66 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
 
 uint32 Map::ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId, uint32 ownEntry)
 {
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[data->type];
+    auto itr = chosen.find(spawnId);
+
     SpawnGroupRollData const* roll = sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type);
     if (!roll)
-        return sObjectMgr->ChooseSpawnEntry(data->type, spawnId, ownEntry);
+    {
+        SpawnEntryList const* entries = sObjectMgr->GetSpawnEntries(data->type, spawnId);
+        if (!entries)
+            return ownEntry;
 
-    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _spawnGroupChosenEntries[data->type];
-    auto itr = chosen.find(spawnId);
+        // The spawn keeps its entry until it respawns: loading its grid again must not roll it anew.
+        // An entry its list no longer holds is dropped
+        if (itr != chosen.end() && std::any_of(entries->begin(), entries->end(),
+            [&](SpawnEntryChoice const& choice) { return choice.entry == itr->second; }))
+            return itr->second;
+
+        uint32 entry = sObjectMgr->ChooseSpawnEntry(data->type, spawnId, ownEntry);
+        chosen[spawnId] = entry;
+        return entry;
+    }
+
     if (itr == chosen.end())
     {
         // First member to spawn on this map: the whole group is rolled at once
         RollSpawnGroup(data->spawnGroupId, data->type, *roll);
         itr = chosen.find(spawnId);
-        if (itr == chosen.end())
-            return ownEntry;
+        return itr != chosen.end() ? itr->second : ownEntry;
     }
 
     // Down for lack of an entry: another member may have left one open since
     if (!itr->second)
-        RerollSpawnGroupEntry(data, spawnId);
+        RerollSpawnEntry(data, spawnId);
 
     return itr->second;
 }
 
-void Map::RerollSpawnGroupEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
+void Map::ForgetSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId)
 {
+    _chosenSpawnEntries[type].erase(spawnId);
+}
+
+void Map::ForgetSpawnEntries()
+{
+    for (auto& chosen : _chosenSpawnEntries)
+        chosen.clear();
+}
+
+void Map::RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
+{
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[data->type];
+
     SpawnGroupRollData const* roll = sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type);
     if (!roll)
+    {
+        // Its own list is rolled when it spawns next
+        chosen.erase(spawnId);
         return;
+    }
 
     // Nothing to redo before the group's first roll
-    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _spawnGroupChosenEntries[data->type];
     auto own = chosen.find(spawnId);
     if (own == chosen.end())
         return;
@@ -2925,6 +2962,9 @@ bool Map::SpawnGroupDespawn(uint32 groupId, bool deleteRespawnTimes /*= false*/)
         if (deleteRespawnTimes)
             RemoveRespawnTime(data->type, spawnId);
 
+        // The group is rolled as a whole again when it spawns next
+        ForgetSpawnEntry(data->type, spawnId);
+
         switch (data->type)
         {
             case SPAWN_TYPE_CREATURE:
@@ -3067,7 +3107,7 @@ void Map::ProcessCreatureRespawn(ObjectGuid::LowType spawnId)
     // reads it back and loads as DEAD instead of ALIVE
     RemoveCreatureRespawnTime(spawnId);
 
-    RerollSpawnGroupEntry(data, spawnId);
+    RerollSpawnEntry(data, spawnId);
 
     Creature* creature = new Creature();
     if (!creature->LoadCreatureFromDB(spawnId, this, true, true))
@@ -3124,7 +3164,7 @@ void Map::ProcessGameObjectRespawn(ObjectGuid::LowType spawnId)
     // reads it back and loads as despawned
     RemoveGORespawnTime(spawnId);
 
-    RerollSpawnGroupEntry(data, spawnId);
+    RerollSpawnEntry(data, spawnId);
 
     GameObject* gameobject = new GameObject();
     if (!gameobject->LoadGameObjectFromDB(spawnId, this, true))

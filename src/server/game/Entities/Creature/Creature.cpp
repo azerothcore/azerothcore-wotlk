@@ -1857,6 +1857,7 @@ void Creature::DeleteFromDB()
     }
 
     GetMap()->RemoveCreatureRespawnTime(m_spawnId);
+    GetMap()->ForgetSpawnEntry(SPAWN_TYPE_CREATURE, m_spawnId);
     sObjectMgr->DeleteCreatureData(m_spawnId);
 
     WorldDatabaseTransaction trans = WorldDatabase.BeginTransaction();
@@ -2121,7 +2122,7 @@ void Creature::Respawn(bool force)
                     // Roll again when the spawn point or its spawn group has a list of entries
                     if (sObjectMgr->RollsSpawnEntry(data, m_spawnId))
                     {
-                        GetMap()->RerollSpawnGroupEntry(data, m_spawnId);
+                        GetMap()->RerollSpawnEntry(data, m_spawnId);
                         uint32 entry = GetMap()->ChooseSpawnEntry(data, m_spawnId, data->id);
                         if (!entry)
                             entry = GetEntry();

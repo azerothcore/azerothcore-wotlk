@@ -1296,6 +1296,11 @@ public:
         LOG_INFO("server.loading", "Reloading spawn_group_template and spawn_group tables...");
         sObjectMgr->LoadSpawnGroupTemplates();
         sObjectMgr->LoadSpawnGroups();
+        // The groups can have changed members or entries: every map rolls again as its spawns load
+        sMapMgr->DoForAllMaps([](Map* map)
+        {
+            map->ForgetSpawnEntries();
+        });
         handler->SendGlobalGMSysMessage("DB tables `spawn_group_template` and `spawn_group` reloaded.");
         return true;
     }

@@ -1466,6 +1466,10 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
 
             // Spawn if necessary (loaded grids only)
             Map* map = sMapMgr->CreateBaseMap(data->mapid);
+            // An event that starts spawns its objects anew: their entry is rolled again
+            if (!map->Instanceable())
+                map->RerollSpawnEntry(data, *itr);
+
             // We use spawn coords to spawn
             if (!map->Instanceable() && map->IsGridLoaded(data->posX, data->posY))
             {
@@ -1492,6 +1496,10 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
             // Spawn if necessary (loaded grids only)
             // this base map checked as non-instanced and then only existed
             Map* map = sMapMgr->CreateBaseMap(data->mapid);
+            // An event that starts spawns its objects anew: their entry is rolled again
+            if (!map->Instanceable())
+                map->RerollSpawnEntry(data, *itr);
+
             // We use current coords to unspawn, not spawn coords since creature can have changed grid
             if (!map->Instanceable() && map->IsGridLoaded(data->posX, data->posY))
             {

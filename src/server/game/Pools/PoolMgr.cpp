@@ -405,6 +405,9 @@ void PoolGroup<Creature>::Spawn1Object(SpawnedPoolData& spawns, PoolObject* obj)
     {
         Map* map = spawns.GetMap();
 
+        // A pool that spawns the object is a respawn: its entry is rolled again, grid loaded or not
+        map->RerollSpawnEntry(data, obj->guid);
+
         // Spawn if necessary (loaded grids only)
         // We use spawn coords to spawn
         if (map->IsGridLoaded(data->posX, data->posY))
@@ -427,6 +430,9 @@ void PoolGroup<GameObject>::Spawn1Object(SpawnedPoolData& spawns, PoolObject* ob
     if (GameObjectData const* data = sObjectMgr->GetGameObjectData(obj->guid))
     {
         Map* map = spawns.GetMap();
+
+        // A pool that spawns the object is a respawn: its entry is rolled again, grid loaded or not
+        map->RerollSpawnEntry(data, obj->guid);
 
         // Spawn if necessary (loaded grids only)
         // We use current coords to unspawn, not spawn coords since creature can have changed grid

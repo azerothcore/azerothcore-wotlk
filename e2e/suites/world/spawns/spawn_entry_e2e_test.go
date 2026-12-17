@@ -270,8 +270,8 @@ func waitObjectGone(t *testing.T, bot *e2eharness.ScenarioBot, guid uint64, time
 }
 
 // Every Rocket Car Rubble point in the Shimmering Flats lists six entries. A player
-// walking the field sees one rubble per point, each one of that point's entries and not
-// all the same; looting a rubble away and letting it respawn brings a new object back on
+// walking the field sees one rubble per point, each one of that point's entries and some
+// not the spawn's own id; looting a rubble away and letting it respawn brings a new object back on
 // the same point that, over a few respawns, is not always the same entry.
 func TestSpawnEntry_GameObjectRollsItsEntry(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
@@ -281,7 +281,7 @@ func TestSpawnEntry_GameObjectRollsItsEntry(t *testing.T) {
 	})
 
 	const censusPoints = 12
-	const respawns = 10 // all ten the same entry: (1/6)^9 on six even entries
+	const respawns = 10 // the first entry and all ten respawns the same: (1/6)^10 on six even entries
 
 	db := worldDB(t)
 	points := spawnPoints(t, db, "gameobject", mapKalimdor, rocketCarRubble)
@@ -318,8 +318,10 @@ func TestSpawnEntry_GameObjectRollsItsEntry(t *testing.T) {
 	if len(up) < censusPoints*2/3 {
 		e2eharness.Preconditionf(t, "only %d of %d rubble points hold a rubble", len(up), censusPoints)
 	}
-	if len(distinct(census)) < 2 {
-		e2eharness.Assertf(t, "all %d rubble points hold entry %d: the entry lists are not rolled", len(up), census[0])
+	// The spawns' own ids already differ, so distinct entries prove nothing. All of them on their
+	// own id by chance: (1/6)^8 at worst.
+	if rolledAway == 0 {
+		e2eharness.Assertf(t, "all %d rubble points hold their spawn's own id: the entry lists are not rolled", len(up))
 	}
 
 	p := up[0]
@@ -358,7 +360,7 @@ func TestSpawnEntry_CreatureRollsItsEntry(t *testing.T) {
 		Category: "world/spawns",
 	})
 
-	const respawns = 12 // all twelve the same entry: (1/4)^11 on four even entries
+	const respawns = 12 // the first entry and all twelve respawns the same: (1/4)^12 on four even entries
 
 	db := worldDB(t)
 	points := spawnPoints(t, db, "creature", mapNorthrend, injuredWarsong)
@@ -370,6 +372,7 @@ func TestSpawnEntry_CreatureRollsItsEntry(t *testing.T) {
 	// while. The census needs most points up, not all of them.
 	var census []uint32
 	var up []spawnPoint
+	rolledAway := 0
 	for _, p := range points {
 		visit(t, bot, p, mapNorthrend)
 		unit, count := tryLivingAt(bot, p, 6*time.Second)
@@ -382,13 +385,20 @@ func TestSpawnEntry_CreatureRollsItsEntry(t *testing.T) {
 		}
 		up = append(up, p)
 		census = append(census, unit.Entry)
+		if unit.Entry != p.ownID {
+			rolledAway++
+		}
 	}
-	t.Logf("census: %d of %d points up, entries %v", len(up), len(points), census)
+	t.Logf("census: %d of %d points up, entries %v, %d not on the spawn's own id",
+		len(up), len(points), census, rolledAway)
 	if len(up) < 8 {
 		e2eharness.Preconditionf(t, "only %d of %d Injured Warsong points hold a living creature", len(up), len(points))
 	}
-	if len(distinct(census)) < 2 {
-		e2eharness.Assertf(t, "all %d Injured Warsong points hold entry %d: the entry lists are not rolled", len(up), census[0])
+	// The spawns' own ids already differ, so distinct entries prove nothing. All of them on their
+	// own id by chance: (1/4)^8 at worst.
+	if rolledAway == 0 {
+		e2eharness.Assertf(t, "all %d Injured Warsong points hold their spawn's own id: the entry lists are not rolled",
+			len(up))
 	}
 
 	p := up[0]
