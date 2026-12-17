@@ -57,6 +57,3 @@ DROP TABLE IF EXISTS `creature_multispawn`;
 -- .npc info / .npc guid: "Current Entry: X of (id1, id2, id3)" now prints the whole list in one argument
 UPDATE `acore_string` SET `content_default` = REPLACE(`content_default`, '({}, {}, {})', '({})') WHERE `entry` = 539;
 UPDATE `acore_string_locale` SET `content` = REPLACE(`content`, '({}, {}, {})', '({})') WHERE `entry` = 539;
-
--- .reload spawn_group also reloads spawn_group_entry now
-UPDATE `command` SET `help` = 'Syntax: .reload spawn_group\r\nReloads the spawn_group_template, spawn_group and spawn_group_entry tables. Members still spawned keep their entry, the rest roll again.' WHERE `name` = 'reload spawn_group';

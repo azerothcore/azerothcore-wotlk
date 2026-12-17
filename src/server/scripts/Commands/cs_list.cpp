@@ -31,6 +31,19 @@
 
 using namespace Acore::ChatCommands;
 
+namespace
+{
+    // Spawns of that `id`, and spawns that can roll the entry from their own list or their spawn group's
+    std::string SpawnsOfEntryWhere(SpawnObjectType type, uint32 entry)
+    {
+        return Acore::StringFormat("id = {0} "
+            "OR guid IN (SELECT spawnId FROM spawn_entry WHERE spawnType = {1} AND entry = {0}) "
+            "OR guid IN (SELECT g.spawnId FROM spawn_group g JOIN spawn_group_entry e "
+            "ON e.groupId = g.groupId AND e.spawnType = g.spawnType WHERE g.spawnType = {1} AND e.entry = {0})",
+            entry, uint32(type));
+    }
+}
+
 class list_commandscript : public CommandScript
 {
 public:
@@ -77,12 +90,7 @@ public:
         QueryResult result;
 
         uint32 creatureCount = 0;
-        // Spawns of that `id`, and spawns that can roll it from their own list or their spawn group's
-        std::string const where = Acore::StringFormat("id = {0} "
-            "OR guid IN (SELECT spawnId FROM spawn_entry WHERE spawnType = 0 AND entry = {0}) "
-            "OR guid IN (SELECT g.spawnId FROM spawn_group g JOIN spawn_group_entry e "
-            "ON e.groupId = g.groupId AND e.spawnType = g.spawnType WHERE g.spawnType = 0 AND e.entry = {0})",
-            uint32(creatureId));
+        std::string const where = SpawnsOfEntryWhere(SPAWN_TYPE_CREATURE, uint32(creatureId));
 
         result = WorldDatabase.Query("SELECT COUNT(guid) FROM creature WHERE {}", where);
         if (result)
@@ -371,12 +379,7 @@ public:
         QueryResult result;
 
         uint32 objectCount = 0;
-        // Spawns of that `id`, and spawns that can roll it from their own list or their spawn group's
-        std::string const where = Acore::StringFormat("id = {0} "
-            "OR guid IN (SELECT spawnId FROM spawn_entry WHERE spawnType = 1 AND entry = {0}) "
-            "OR guid IN (SELECT g.spawnId FROM spawn_group g JOIN spawn_group_entry e "
-            "ON e.groupId = g.groupId AND e.spawnType = g.spawnType WHERE g.spawnType = 1 AND e.entry = {0})",
-            uint32(gameObjectId));
+        std::string const where = SpawnsOfEntryWhere(SPAWN_TYPE_GAMEOBJECT, uint32(gameObjectId));
 
         result = WorldDatabase.Query("SELECT COUNT(guid) FROM gameobject WHERE {}", where);
         if (result)
@@ -385,13 +388,13 @@ public:
         if (handler->GetSession())
         {
             Player* player = handler->GetSession()->GetPlayer();
-            result = WorldDatabase.Query("SELECT guid, position_x, position_y, position_z, map, id, "
+            result = WorldDatabase.Query("SELECT guid, position_x, position_y, position_z, map, "
                 "(POW(position_x - '{}', 2) + POW(position_y - '{}', 2) + POW(position_z - '{}', 2)) AS order_ "
                 "FROM gameobject WHERE {} ORDER BY order_ ASC LIMIT {}",
                 player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), where, count);
         }
         else
-            result = WorldDatabase.Query("SELECT guid, position_x, position_y, position_z, map, id FROM gameobject "
+            result = WorldDatabase.Query("SELECT guid, position_x, position_y, position_z, map FROM gameobject "
                 "WHERE {} LIMIT {}", where, count);
 
         if (result)
@@ -404,7 +407,6 @@ public:
                 float y                     = fields[2].Get<float>();
                 float z                     = fields[3].Get<float>();
                 uint16 mapId                = fields[4].Get<uint16>();
-                uint32 entry                = fields[5].Get<uint32>();
                 bool liveFound = false;
 
                 // Get map (only support base map from console)
@@ -423,7 +425,7 @@ public:
                         for (std::unordered_multimap<uint32, GameObject*>::const_iterator itr = goBounds.first; itr != goBounds.second;)
                         {
                             if (handler->GetSession())
-                                handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, entry, guid, gInfo->name, x, y, z, mapId, itr->second->GetGUID().ToString(), itr->second->isSpawned() ? "*" : " ");
+                                handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, gInfo->entry, guid, gInfo->name, x, y, z, mapId, itr->second->GetGUID().ToString(), itr->second->isSpawned() ? "*" : " ");
                             else
                                 handler->PSendSysMessage(LANG_GO_LIST_CONSOLE, guid, gInfo->name, x, y, z, mapId, itr->second->GetGUID().ToString(), itr->second->isSpawned() ? "*" : " ");
                             ++itr;
@@ -435,7 +437,7 @@ public:
                 if (!liveFound)
                 {
                     if (handler->GetSession())
-                        handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, entry, guid, gInfo->name, x, y, z, mapId, "", "");
+                        handler->PSendSysMessage(LANG_GO_LIST_CHAT, guid, gInfo->entry, guid, gInfo->name, x, y, z, mapId, "", "");
                     else
                         handler->PSendSysMessage(LANG_GO_LIST_CONSOLE, guid, gInfo->name, x, y, z, mapId, "", "");
                 }
