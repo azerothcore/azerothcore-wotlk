@@ -5550,21 +5550,24 @@ class spell_pet_spellhit_expertise_spellpen_scaling : public AuraScript
 {
     PrepareAuraScript(spell_pet_spellhit_expertise_spellpen_scaling)
 
-    int32 CalculatePercent(float hitChance, float cap, float maxChance)
+    int32 CalculatePercent(Player const* owner, float maxChance)
     {
-        return (hitChance / cap) * maxChance;
+        if (owner->getPowerType() == POWER_MANA)
+            return (owner->m_modSpellHitChance / 17.0f) * maxChance;
+
+        return (owner->m_modMeleeHitChance / 8.0f) * maxChance;
     }
 
     void CalculateSpellHitAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
         if (Player* modOwner = GetUnitOwner()->GetSpellModOwner())
-            amount = CalculatePercent(modOwner->m_modMeleeHitChance, 8.0f, 17.0f);
+            amount = CalculatePercent(modOwner, 17.0f);
     }
 
     void CalculateExpertiseAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
         if (Player* modOwner = GetUnitOwner()->GetSpellModOwner())
-            amount = CalculatePercent(modOwner->m_modMeleeHitChance, 8.0f, 26.0f);
+            amount = CalculatePercent(modOwner, 26.0f);
     }
 
     void CalculateSpellPenAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
