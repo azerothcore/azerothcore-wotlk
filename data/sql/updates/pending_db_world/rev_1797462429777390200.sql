@@ -317,12 +317,11 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (13, 1, 42447, 0, 0, 31, 0, 3, 23677, 0, 0, 0, 0, '', 'Snowball only targets Frost Nymphs and Lurielle'),
 (13, 1, 42447, 0, 1, 31, 0, 3, 24117, 0, 0, 0, 0, '', 'Snowball only targets Frost Nymphs and Lurielle');
 
--- Thornvine Creeper: Thorns 33907 0-7.3 s after spawn and again when it lapses (10 min), also in combat when missing (first 1.6-14.7 s); Entangling Roots 31287 first 4.6-12.8 s, repeat 13-19.4 s
+-- Thornvine Creeper: Thorns 33907 0-7.3 s after spawn and again whenever missing, in and out of combat; Entangling Roots 31287 first 4.6-12.8 s, repeat 13-19.4 s
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 23874);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(23874, 0, 0, 0, 1, 0, 100, 0, 0, 7300, 4000, 6000, 0, 0, 11, 33907, 32, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Thornvine Creeper - Out of Combat - Cast ''Thorns'''),
-(23874, 0, 1, 0, 0, 0, 100, 0, 4600, 12800, 13000, 19400, 0, 0, 11, 31287, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Thornvine Creeper - In Combat - Cast ''Entangling Roots'''),
-(23874, 0, 2, 0, 0, 0, 100, 0, 1600, 14700, 4000, 6000, 0, 0, 11, 33907, 32, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Thornvine Creeper - In Combat - Cast ''Thorns''');
+(23874, 0, 0, 0, 60, 0, 100, 0, 0, 7300, 4000, 6000, 0, 0, 11, 33907, 32, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Thornvine Creeper - Update - Cast ''Thorns'''),
+(23874, 0, 1, 0, 0, 0, 100, 0, 4600, 12800, 13000, 19400, 0, 0, 11, 31287, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Thornvine Creeper - In Combat - Cast ''Entangling Roots''');
 
 -- Spore: Spore Cloud 42526 always, in and out of combat, ~1 s after spawn then every 4.8-4.9 s (was in combat only, 23-28 s); quest rows unchanged
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 23876);
@@ -344,5 +343,5 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- Ice Elemental: Vertex Color Lt. Blue 42617 on itself at spawn; Throw Ice 43543 first 5-13.3 s (fights end a median 6.9 s later; the 2 repeats came 8.1 and 29.2 s on)
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 23919);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(23919, 0, 0, 0, 63, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 42617, 32, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ice Elemental - On Just Created - Cast ''Vertex Color Lt. Blue'''),
+(23919, 0, 0, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 42617, 32, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ice Elemental - On Reset - Cast ''Vertex Color Lt. Blue'''),
 (23919, 0, 1, 0, 0, 0, 100, 0, 5000, 13300, 8100, 29200, 0, 0, 11, 43543, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Ice Elemental - In Combat - Cast ''Throw Ice''');

@@ -19,7 +19,6 @@
 #include "CreatureScript.h"
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
-#include "GridNotifiers.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "PassiveAI.h"
@@ -625,14 +624,8 @@ class spell_frozen_glade_snowball : public SpellScript
 
     void FilterTargets(std::list<WorldObject*>& targets)
     {
-        // One snowball per throw, at someone other than the thrower (no limit in DBC)
-        targets.remove_if(Acore::ObjectGUIDCheck(GetCaster()->GetGUID(), true));
-        if (targets.empty())
-            return;
-
-        WorldObject* target = Acore::Containers::SelectRandomContainerElement(targets);
-        targets.clear();
-        targets.push_back(target);
+        // One snowball per throw (no target limit in DBC)
+        Acore::Containers::RandomResize(targets, 1);
     }
 
     void Register() override
