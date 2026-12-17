@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_06 -> 2026_12_17_07
 -- spell_cone does not support negative ConeDegrees: the arc math read -60 as 300 degrees, so the rear
 -- cones hit the sides and back, and Backward Lunge (-180) became a 180 degree front cone.
 -- Rear cones use a positive angle plus SPELL_ATTR0_CU_CONE_BACK.

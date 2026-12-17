@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_07 -> 2026_12_17_08
 -- Isle of Spears (Howling Fjord) rebuilt from sniffs: Kamagua Turtle Riders, the bridge Slaver, the Refugees,
 -- Frostwing Chimaeras, Island Shoveltusks and the Spearfang Worgs' hunt, Forlorn Souls and Black Conrad's Ghost.
 
