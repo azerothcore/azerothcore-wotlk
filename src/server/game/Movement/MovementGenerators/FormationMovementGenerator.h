@@ -19,9 +19,11 @@
 #define ACORE_FORMATIONMOVEMENTGENERATOR_H
 
 #include "AbstractFollower.h"
+#include "G3D/Vector3.h"
 #include "MovementGenerator.h"
 #include "Position.h"
 #include "Timer.h"
+#include <vector>
 
 class Creature;
 
@@ -40,10 +42,19 @@ public:
 private:
     void MovementInform(Creature* owner);
     void LaunchMovement(Creature* owner, Unit* target);
+    void PredictAlongWaypoints(Unit* target, float distance, G3D::Vector3& position, G3D::Vector3& direction);
+    bool IsExpectedLeaderSpline(Unit* target);
+    void SetCatchUpRun(Creature* owner, bool run);
 
     static constexpr uint32 FORMATION_MOVEMENT_INTERVAL = 1600;
-    // How far ahead along the leader's spline the follower aims
+    // How far ahead along the leader's path the follower aims, and the time it paces each move to take
     static constexpr int32 FORMATION_PREDICTION_TIME = 2050;
+    // How many of a waypoint leader's next nodes the prediction may run over
+    static constexpr uint32 FORMATION_PREDICTION_NODES = 8;
+    // A follower that can't keep up at one and a half times the leader's speed runs, once it needs this share of
+    // the leader's run speed, at up to the second share of it
+    static constexpr float FORMATION_RUN_THRESHOLD = 0.9f;
+    static constexpr float FORMATION_RUN_SPEED_CAP = 1.3f;
 
     float const _range;
     float _angle;
@@ -53,6 +64,10 @@ private:
     bool _hasPredictedDestination;
     bool _isMoving;
     bool _interrupted;
+    bool _isRunningToCatchUp;
+    bool _wasWalking;
+    // The leader's next nodes the last move looked past; a new leader spline to one of them is no surprise
+    std::vector<G3D::Vector3> _expectedLeaderNodes;
 
     Position _lastLeaderPosition;
     TimeTracker _nextMoveTimer;
