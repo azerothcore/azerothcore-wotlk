@@ -649,6 +649,8 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
             Player::ResetInstances(player->GetGUID(), INSTANCE_RESET_GROUP_JOIN, false);
         }
 
+        // the other members may still hold this player's auras from an earlier group
+        player->ResendPartyAuras();
         player->SetGroupUpdateFlag(GROUP_UPDATE_FULL);
         UpdatePlayerOutOfRange(player);
 
