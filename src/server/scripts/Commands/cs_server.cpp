@@ -197,7 +197,7 @@ public:
         for (uint8 i = 0; i < TOTAL_LOCALES; ++i)
         {
             LocaleConstant locale = static_cast<LocaleConstant>(i);
-            if (locale == defaultLocale)
+            if (locale == defaultLocale || !IsLocaleRegistered(locale))
                 continue;
 
             if (sWorld->GetAvailableDbcLocale(locale) != defaultLocale)
