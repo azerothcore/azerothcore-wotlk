@@ -3781,23 +3781,15 @@ uint32 Player::resetTalentsCost() const
         return 10 * GOLD;
     else
     {
-        uint64 months = (GameTime::GetGameTime().count() - m_resetTalentsTime) / MONTH;
-        if (months > 0)
-        {
-            // This cost will be reduced by a rate of 5 gold per month
-            int32 new_cost = int32(m_resetTalentsCost - 5 * GOLD * months);
-            // to a minimum of 10 gold.
-            return (new_cost < 10 * GOLD ? 10 * GOLD : new_cost);
-        }
-        else
-        {
-            // After that it increases in increments of 5 gold
-            int32 new_cost = m_resetTalentsCost + 5 * GOLD;
-            // until it hits a cap of 50 gold.
-            if (new_cost > 50 * GOLD)
-                new_cost = 50 * GOLD;
-            return new_cost;
-        }
+        // A last reset time in the future counts as no elapsed month
+        int64 const elapsed = GameTime::GetGameTime().count() - m_resetTalentsTime;
+        int64 const months = elapsed > 0 ? elapsed / MONTH : 0;
+        // The cost falls by 5 gold per elapsed month, otherwise it rises by 5 gold per reset.
+        // Computed in int64 so neither direction can wrap around.
+        int64 const cost = months > 0 ? int64(m_resetTalentsCost) - 5 * GOLD * months
+            : int64(m_resetTalentsCost) + 5 * GOLD;
+        // It always stays between 10 and 50 gold, also for a stored cost above the cap
+        return uint32(std::clamp<int64>(cost, 10 * GOLD, 50 * GOLD));
     }
 }
 
