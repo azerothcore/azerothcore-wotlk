@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_04 -> 2026_12_17_05
 -- Rivenwood (Howling Fjord): spawns, paths and combat scripts from WotLK Classic and Retail sniffs
 -- Fanggore Worg 24026: 79 Retail CO2 spawn points replace the 74 rows around them; out-of-combat wander reaches 45 yd from the spawn, centred ~18 yd ahead of it
 UPDATE `creature` SET `position_x`=1683.799, `position_y`=-3350.161, `position_z`=149.742, `orientation`=0.0134, `wander_distance`=30, `VerifiedBuild`=65512, `CreateObject`=2 WHERE `id`=24026 AND `guid`=116794; -- Fanggore Worg, Retail CO2 spawn point (was 1682.0, -3367.3, wander 5)
