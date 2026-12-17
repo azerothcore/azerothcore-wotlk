@@ -19,6 +19,7 @@
 #include "CreatureScript.h"
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
+#include "GridNotifiers.h"
 #include "Map.h"
 #include "MotionMaster.h"
 #include "PassiveAI.h"
@@ -617,6 +618,29 @@ class spell_sorlofs_booty_big_gun_assault : public SpellScript
     }
 };
 
+// 42447 - Snowball
+class spell_frozen_glade_snowball : public SpellScript
+{
+    PrepareSpellScript(spell_frozen_glade_snowball);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // One snowball per throw, at someone other than the thrower (no limit in DBC)
+        targets.remove_if(Acore::ObjectGUIDCheck(GetCaster()->GetGUID(), true));
+        if (targets.empty())
+            return;
+
+        WorldObject* target = Acore::Containers::SelectRandomContainerElement(targets);
+        targets.clear();
+        targets.push_back(target);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_frozen_glade_snowball::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
 void AddSC_howling_fjord()
 {
     new npc_attracted_reef_bull();
@@ -632,6 +656,7 @@ void AddSC_howling_fjord()
     RegisterSpellScript(spell_sorlofs_booty_big_gun_assault);
     RegisterSpellScript(spell_sorlofs_booty_boulder_assault);
     RegisterSpellScript(spell_sorlofs_booty_boulder_assault_hit);
+    RegisterSpellScript(spell_frozen_glade_snowball);
     RegisterCreatureAI(npc_sorlof);
     RegisterGameObjectAI(go_sister_mercy);
 }
