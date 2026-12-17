@@ -126,7 +126,7 @@ namespace
 }
 
 /**
- * @brief Checks whether a spell is binary, i.e. all-or-nothing instead of partially resisted
+ * @brief Checks whether a spell receives an all-or-nothing hit-resistance roll; damage can still be partially resisted
  *
  * A spell is binary when it has an effect with a value that shares its implicit targets with one of its damage
  * effects, and also when it has no damage effects at all and one effect has a value (polymorph, fear, root).
