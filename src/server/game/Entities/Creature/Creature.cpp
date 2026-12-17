@@ -2754,7 +2754,7 @@ bool Creature::CanCreatureAttack(Unit const* victim, bool skipDistCheck) const
         return false;
     }
 
-    if (!GetCharmerOrOwnerGUID().IsPlayer())
+    if (!IsCharmedOwnedByPlayerOrPlayer())
     {
         if (GetMap()->IsDungeon())
             return true;

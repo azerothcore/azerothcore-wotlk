@@ -5805,6 +5805,14 @@ void AuraEffect::HandleAuraModFaction(AuraApplication const* aurApp, uint8 mode,
         target->RestoreFaction();
         if (target->IsPlayer())
             target->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+
+        // End fights the restored faction made friendly (sparring creatures), as RemoveCharmedBy does; a creature
+        // left without an enemy evades on its next AI update
+        if (target->IsAlive() && target->IsInCombat())
+        {
+            target->StopAttackingInvalidTarget();
+            target->GetCombatManager().RevalidateCombat();
+        }
     }
 }
 
