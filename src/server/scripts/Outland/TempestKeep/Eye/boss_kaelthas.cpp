@@ -18,6 +18,7 @@
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "WorldPacket.h"
