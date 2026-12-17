@@ -1178,7 +1178,12 @@ bool Aura::CanBeSaved() const
 
 bool Aura::CanBeSentToClient() const
 {
-    return !IsPassive() || GetSpellInfo()->HasAreaAuraEffect() || HasEffectType(SPELL_AURA_ABILITY_IGNORE_AURASTATE);
+    // retail sends passive auras that can proc or are area auras
+    if (!IsPassive() || GetSpellInfo()->ProcFlags || GetSpellInfo()->HasAreaAuraEffect())
+        return true;
+
+    // the client reads these passive aura types itself
+    return HasEffectType(SPELL_AURA_ABILITY_IGNORE_AURASTATE) || HasEffectType(SPELL_AURA_MOD_XP_QUEST_PCT);
 }
 
 bool Aura::IsSingleTargetWith(Aura const* aura) const
