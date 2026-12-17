@@ -62,7 +62,7 @@ namespace
             if (count == MAX_AURAS_GROUP_UPDATE)
                 break;
 
-            list[count++] = { aurApp->GetBase()->GetId(), aurApp->GetFlags() };
+            list[count++] = { aurApp->GetBase()->GetId(), aurApp->GetClientFlags() };
         }
 
         return list;

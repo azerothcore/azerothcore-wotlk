@@ -85,6 +85,16 @@ namespace
         return entries;
     }
 
+    // The flag byte of the aura's SMSG_AURA_UPDATE entry: slot, spell id, flags
+    uint8 AuraUpdateFlags(AuraApplication const* app)
+    {
+        ByteBuffer data;
+        app->BuildUpdatePacket(data, false);
+        data.read_skip<uint8>();
+        data.read_skip<uint32>();
+        return data.read<uint8>();
+    }
+
     std::map<uint8, uint32> ReadChangedAuras(WorldPacket packet, std::map<uint8, uint8>* flags = nullptr)
     {
         ObjectGuid guid;
@@ -318,4 +328,23 @@ TEST_F(PartyMemberAurasTest, FullStatsListIsContiguous)
 
     std::map<uint8, uint32> const expected = { { 0, FIRST_BUFF_ID }, { 1, LAST_BUFF_ID } };
     EXPECT_EQ(ReadFullAuras(RequestFull()), expected);
+}
+
+// The client copies the flag byte of the aura update, duration bit included
+TEST_F(PartyMemberAurasTest, EntriesCarryTheAuraUpdateFlags)
+{
+    SyncViewers();
+    Aura* aura = _member->AddAura(_first.get(), 1, _member);
+    ASSERT_NE(aura, nullptr);
+    aura->SetMaxDuration(60000);
+    aura->SetDuration(60000);
+    AuraApplication const* app = aura->GetApplicationOfTarget(_member->GetGUID());
+    ASSERT_NE(app, nullptr);
+
+    std::map<uint8, uint8> flags;
+    ReadChangedAuras(BuildChanges(), &flags);
+
+    ASSERT_EQ(flags.size(), 1u);
+    EXPECT_EQ(flags[0], AuraUpdateFlags(app));
+    EXPECT_TRUE(flags[0] & AFLAG_DURATION);
 }
