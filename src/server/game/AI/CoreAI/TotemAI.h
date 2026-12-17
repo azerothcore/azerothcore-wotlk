@@ -30,6 +30,8 @@ public:
 
     void MoveInLineOfSight(Unit* who) override;
     void AttackStart(Unit* victim) override;
+    void OwnerAttackedBy(Unit* attacker) override;
+    void OwnerAttacked(Unit* target) override;
 
     void EnterEvadeMode(EvadeReason /*why*/) override;
     void SpellHit(Unit* /*caster*/, SpellInfo const* /*spellInfo*/) override;
