@@ -518,6 +518,7 @@ public:
 
     /// For unit testing - initializes RBAC data without database access
     void InitRBACDataForTest();
+    void AddLegitCharacterForTest(ObjectGuid guid) { _legitCharacters.insert(guid); }
     uint32 GetAccountId() const { return _accountId; }
     Player* GetPlayer() const { return _player; }
     std::string const& GetPlayerName() const;
@@ -1304,6 +1305,9 @@ private:
     QueryCallbackProcessor _queryProcessor;
     AsyncCallbackProcessor<TransactionCallback> _transactionCallbacks;
     AsyncCallbackProcessor<SQLQueryHolderCallback> _queryHolderProcessor;
+
+    // Held by the steps of a running character creation or race/faction change: it expires when the last one is gone
+    std::weak_ptr<void> _charChangeLock;
 
     friend class World;
 protected:
