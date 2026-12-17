@@ -149,6 +149,8 @@ enum DifficultyPreventionChangeType
 // 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
 static const uint8 GroupUpdateLength[GROUP_UPDATE_FLAGS_COUNT] = { 0, 2, 2, 2, 1, 2, 2, 2, 2, 4, 8, 8, 1, 2, 2, 2, 1, 2, 2, 8};
 
+constexpr uint32 LOOT_ROLL_TIMEOUT = 1 * MINUTE * IN_MILLISECONDS;
+
 class Roll : public LootValidatorRef
 {
 public:
@@ -161,6 +163,10 @@ public:
     void DisallowNeed(ObjectGuid playerGuid) { _disallowedNeedPlayers.insert(playerGuid); }
     [[nodiscard]] bool CanPlayerNeed(ObjectGuid playerGuid) const { return !_disallowedNeedPlayers.contains(playerGuid); }
     [[nodiscard]] bool IsVoteAllowed(ObjectGuid playerGuid, uint8 choice) const;
+
+    void UpdateTimeout(uint32 diff) { _timeoutTimer.Update(diff); }
+    [[nodiscard]] bool IsTimedOut() const { return _timeoutTimer.Passed(); }
+    [[nodiscard]] uint32 GetTimeLeft() const { return IsTimedOut() ? 0 : uint32(_timeoutTimer.GetExpiry()); }
 
     ObjectGuid itemGUID;
     uint32 itemid;
@@ -179,6 +185,7 @@ public:
 
 private:
     std::unordered_set<ObjectGuid> _disallowedNeedPlayers;
+    TimeTrackerSmall _timeoutTimer;
 };
 
 /** request member stats checken **/
@@ -371,6 +378,7 @@ protected:
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);
     void FinishRollOnTimeout(Rolls::iterator itr);
+    void UpdateLootRolls(uint32 diff);
 
     MemberSlotList      m_memberSlots;
     GroupRefMgr     m_memberMgr;
