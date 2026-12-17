@@ -1437,7 +1437,10 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
             dynamicflags = 0;
     }
 
-    data.id = GetEntry();
+    // A spawn that rolls its entry keeps its own id: the entry it shows may be a rolled one
+    if (!data.id || !sObjectMgr->RollsSpawnEntry(&data, m_spawnId))
+        data.id = GetEntry();
+
     data.mapid = mapid;
     data.phaseMask = phaseMask;
     data.displayid = displayId;
@@ -1482,7 +1485,7 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
 
     stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_CREATURE);
     stmt->SetData(index++, m_spawnId);
-    stmt->SetData(index++, GetEntry());
+    stmt->SetData(index++, data.id);
     stmt->SetData(index++, uint16(mapid));
     stmt->SetData(index++, spawnMask);
     stmt->SetData(index++, GetPhaseMask());
@@ -1737,7 +1740,7 @@ bool Creature::LoadCreatureFromDB(ObjectGuid::LowType spawnId, Map* map, bool ad
         || !groupData || (groupData->flags & SPAWNGROUP_FLAG_COMPATIBILITY_MODE);
 
     // Add to world
-    uint32 entry = map->ChooseSpawnEntry(data, spawnId, data->id);
+    uint32 entry = map->ChooseSpawnEntry(data, spawnId);
     if (!entry) // its spawn group left this spawn point out
         return false;
 
@@ -2123,7 +2126,7 @@ void Creature::Respawn(bool force)
                     if (sObjectMgr->RollsSpawnEntry(data, m_spawnId))
                     {
                         GetMap()->RerollSpawnEntry(data, m_spawnId);
-                        uint32 entry = GetMap()->ChooseSpawnEntry(data, m_spawnId, data->id);
+                        uint32 entry = GetMap()->ChooseSpawnEntry(data, m_spawnId);
                         if (!entry)
                             entry = GetEntry();
 

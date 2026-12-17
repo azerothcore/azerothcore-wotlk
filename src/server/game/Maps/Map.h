@@ -455,11 +455,12 @@ public:
     /// Entry the spawn takes on this map: rolled with its spawn group when the group sets entries or
     /// member chances, else from the spawn's own entries. The map keeps it until RerollSpawnEntry().
     /// 0 means the spawn stays down
-    [[nodiscard]] uint32 ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId, uint32 ownEntry);
+    [[nodiscard]] uint32 ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId);
     /// Rolls the spawn's entry again for its respawn; a group member within what the other members leave open
     void RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId);
-    /// Drops the entry kept for a spawn, or for every spawn: the next spawn rolls as if for the first time
+    /// Drops the entry kept for a spawn: its next spawn rolls as if for the first time
     void ForgetSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId);
+    /// Drops the group rolls, for .reload spawn_group: each group rolls again, around its members still spawned
     void ForgetSpawnEntries();
     void ProcessRespawns();
     void ProcessCreatureRespawn(ObjectGuid::LowType spawnId);

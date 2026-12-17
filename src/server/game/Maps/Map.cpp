@@ -2724,13 +2724,43 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
 {
     std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
 
+    // Entry of a member already in the world: after .reload spawn_group reset the rolls, living members keep
+    // their entry and count towards the limits, so the members still to spawn are rolled around them
+    auto spawnedEntry = [this](SpawnData const* member) -> uint32
+    {
+        if (member->type == SPAWN_TYPE_CREATURE)
+        {
+            auto bounds = _creatureBySpawnIdStore.equal_range(member->spawnId);
+            for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                if (itr->second->IsAlive())
+                    return itr->second->GetEntry();
+        }
+        else
+        {
+            auto bounds = _gameobjectBySpawnIdStore.equal_range(member->spawnId);
+            for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                if (itr->second->isSpawned())
+                    return itr->second->GetEntry();
+        }
+
+        return 0;
+    };
+
     std::vector<SpawnData const*> members;
+    std::unordered_map<uint32, uint32> counts;
     auto range = sObjectMgr->GetSpawnDataForGroup(groupId);
     for (auto itr = range.first; itr != range.second; ++itr)
     {
         SpawnData const* member = itr->second;
         if (member->type != type)
             continue;
+
+        if (uint32 entry = spawnedEntry(member))
+        {
+            chosen[member->spawnId] = entry;
+            ++counts[entry];
+            continue;
+        }
 
         // Not on this difficulty, or its spawn chance failed: it stays down and takes no entry
         if (!(member->spawnMask & (1 << GetSpawnMode())) ||
@@ -2743,7 +2773,6 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
     // Random order, so the minimums don't always land on the same spawn points
     Acore::Containers::RandomShuffle(members);
 
-    std::unordered_map<uint32, uint32> counts;
     for (SpawnData const* member : members)
     {
         // A group that sets entries keeps a member down when it has none left to give, as cMaNGOS does.
@@ -2755,8 +2784,9 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
     }
 }
 
-uint32 Map::ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId, uint32 ownEntry)
+uint32 Map::ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
 {
+    uint32 ownEntry = GetOwnSpawnEntry(data);
     std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[data->type];
     auto itr = chosen.find(spawnId);
 
@@ -2800,8 +2830,19 @@ void Map::ForgetSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId)
 
 void Map::ForgetSpawnEntries()
 {
-    for (auto& chosen : _chosenSpawnEntries)
-        chosen.clear();
+    // A spawn with only its own list keeps its entry until it respawns, as on a grid load
+    for (uint8 type = 0; type < SPAWN_TYPE_MAX; ++type)
+    {
+        std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
+        for (auto itr = chosen.begin(); itr != chosen.end();)
+        {
+            SpawnData const* data = sObjectMgr->GetSpawnData(SpawnObjectType(type), itr->first);
+            if (!data || sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type))
+                itr = chosen.erase(itr);
+            else
+                ++itr;
+        }
+    }
 }
 
 void Map::RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)

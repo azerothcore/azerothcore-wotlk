@@ -8783,20 +8783,21 @@ uint32 ObjectMgr::LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowTy
 {
     SpawnEntryContainer& store = _spawnEntryStore[type];
 
-    QueryResult result;
+    WorldDatabasePreparedStatement* stmt;
     if (spawnId)
     {
         store.erase(spawnId);
-        //                                       0       1         2
-        result = WorldDatabase.Query("SELECT spawnId, entry, Probability FROM spawn_entry "
-            "WHERE spawnType = {} AND spawnId = {} ORDER BY Idx", uint32(type), spawnId);
+        stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_SPAWN_ENTRY_BY_SPAWN);
+        stmt->SetData(1, spawnId);
     }
     else
     {
         store.clear();
-        result = WorldDatabase.Query("SELECT spawnId, entry, Probability FROM spawn_entry "
-            "WHERE spawnType = {} ORDER BY spawnId, Idx", uint32(type));
+        stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_SPAWN_ENTRY_BY_TYPE);
     }
+
+    stmt->SetData(0, uint8(type));
+    PreparedQueryResult result = WorldDatabase.Query(stmt);
 
     if (!result)
         return 0;

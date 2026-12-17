@@ -1329,7 +1329,10 @@ void GameObject::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask, bool 
     // update in loaded data (changing data only in this place)
     GameObjectData& data = sObjectMgr->NewGOData(m_spawnId);
 
-    data.id = GetEntry();
+    // A spawn that rolls its entry keeps its own id: the entry it shows may be a rolled one
+    if (!data.id || !sObjectMgr->RollsSpawnEntry(&data, m_spawnId))
+        data.id = GetEntry();
+
     data.mapid = mapid;
     data.phaseMask = phaseMask;
     data.posX = GetPositionX();
@@ -1354,7 +1357,7 @@ void GameObject::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask, bool 
 
     stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_GAMEOBJECT);
     stmt->SetData(index++, m_spawnId);
-    stmt->SetData(index++, GetEntry());
+    stmt->SetData(index++, data.id);
     stmt->SetData(index++, uint16(mapid));
     stmt->SetData(index++, spawnMask);
     stmt->SetData(index++, GetPhaseMask());
@@ -1399,7 +1402,7 @@ bool GameObject::LoadGameObjectFromDB(ObjectGuid::LowType spawnId, Map* map, boo
         if (respawnTime <= GameTime::GetGameTime().count())
             map->RerollSpawnEntry(data, spawnId);
 
-    uint32 entry = map->ChooseSpawnEntry(data, spawnId, data->id);
+    uint32 entry = map->ChooseSpawnEntry(data, spawnId);
     if (!entry) // its spawn group left this spawn point out
         return false;
 
