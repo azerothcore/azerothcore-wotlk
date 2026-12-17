@@ -1012,6 +1012,11 @@ INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `e
 (139802, 1398020, 0, 0, 1, 0, 0, NULL),
 (139803, 1398030, 0, 0, 1, 0, 0, NULL);
 
+-- The hanging prisoner flies, like the five on master (gravity drops it otherwise)
+DELETE FROM `creature_movement_override` WHERE `SpawnId` IN (139476);
+INSERT INTO `creature_movement_override` (`SpawnId`, `Ground`, `Swim`, `Flight`, `Rooted`, `Chase`, `Random`, `InteractionPauseTimer`) VALUES
+(139476, 1, 0, 1, 0, 0, 0, NULL); -- Gjalerbron Prisoner
+
 DELETE FROM `creature_template_addon` WHERE `entry`=23992;
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (23992, 0, 0, 0, 1, 0, 0, '18951');
@@ -1393,7 +1398,9 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-139807, 0, 1, 0, 1, 0, 100, 0, 0, 4900, 4900, 4900, 0, 0, 11, 34872, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Invisible Stalker - Out of Combat - Cast ''Frostbite Rune'''),
 (-203503, 0, 0, 0, 1, 0, 100, 0, 47000, 86000, 47000, 86000, 0, 0, 80, 2401401, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Necrolord - Out of Combat - Run Script');
 
-DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` IN (2398900, 2398901, 2398902, 2399000, 2399001, 2399002, 2401300, 2401401, 2401402, 2401403, 2403500, 2466901, 2939400));
+-- Large Gjalerbron Cage 18649000 loses its 300 s reset: the prisoners' On Respawn closes the cage, so it
+-- can open again as soon as they are back (150 s)
+DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` IN (2398900, 2398901, 2398902, 2399000, 2399001, 2399002, 2401300, 2401401, 2401402, 2401403, 2403500, 2466901, 2939400, 18649000));
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2398900, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - Actionlist - Pause Movement'),
 (2398900, 9, 1, 0, 0, 0, 100, 0, 1500, 3000, 0, 0, 0, 0, 17, 69, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gjalerbron Sleep-Watcher - Actionlist - Set Emote State 69'),
@@ -1452,4 +1459,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2939400, 9, 5, 0, 0, 0, 100, 0, 200, 200, 0, 0, 0, 0, 11, 42811, 0, 0, 0, 0, 0, 19, 29393, 30, 0, 0, 0, 0, 0, 0, 'The Lich King - Actionlist - Cast ''Teleport Other'''),
 (2939400, 9, 6, 0, 0, 0, 100, 0, 5200, 5200, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 19, 29393, 30, 0, 0, 0, 0, 0, 0, 'The Lich King - Actionlist - Set Data 1 1 (King Ymiron)'),
 (2939400, 9, 7, 0, 0, 0, 100, 0, 400, 400, 0, 0, 0, 0, 11, 34427, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'The Lich King - Actionlist - Cast ''Ethereal Teleport'''),
-(2939400, 9, 8, 0, 0, 0, 100, 0, 2500, 2500, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'The Lich King - Actionlist - Despawn Instant');
+(2939400, 9, 8, 0, 0, 0, 100, 0, 2500, 2500, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'The Lich King - Actionlist - Despawn Instant'),
+(18649000, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 9, 24035, 0, 20, 0, 0, 0, 0, 0, 'Large Gjalerbron Cage - Actionlist - Set Data 1 1 (Gjalerbron Prisoner)'),
+(18649000, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Large Gjalerbron Cage - Actionlist - Store Target 1'),
+(18649000, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 100, 1, 0, 0, 0, 0, 0, 9, 24035, 0, 20, 0, 0, 0, 0, 0, 'Large Gjalerbron Cage - Actionlist - Send Target 1 (Gjalerbron Prisoner)');
