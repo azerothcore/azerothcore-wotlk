@@ -133,17 +133,22 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
     {
         Movement::MoveSpline const& leaderSpline = *target->movespline;
         float heading = target->GetOrientation();
+        int32 leadTime = FORMATION_PREDICTION_TIME;
 
         // Aim at where the leader will be along its own spline, so a turning leader doesn't send the follower
         // past the turn. Transport splines hold transport-local points, so those keep the leader's position.
         if (!leaderSpline.onTransport)
         {
-            // A cyclic spline wraps into its next lap, as the leader does; any other stops at its end.
+            // A cyclic spline wraps into its next lap, as the leader does; any other stops at its end, which
+            // the leader reaches sooner.
             int32 const duration = leaderSpline.Duration();
             int32 const lookahead = leaderSpline.timePassed() + FORMATION_PREDICTION_TIME;
             int32 predictedTime = std::min(lookahead, duration);
             if (leaderSpline.isCyclic() && duration > 0)
                 predictedTime = lookahead % duration;
+            else
+                leadTime = predictedTime - leaderSpline.timePassed();
+
             float const progress = duration > 0 ? float(predictedTime) / float(duration) : 1.0f;
 
             G3D::Vector3 predicted;
@@ -159,9 +164,10 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
         // The formation offset turns with the leader's heading there; the call adds the leader's orientation.
         target->MovePositionToFirstCollision(dest, _range, _angle + heading - target->GetOrientation());
 
-        // Pace each move to take the prediction time, at half to one and a half times the leader's speed.
+        // Pace each move to arrive when the leader reaches the aim point, at half to one and a half times the
+        // leader's speed. A fixed prediction time would leave the follower behind a leader on short splines.
         velocity = leaderSpline.Velocity();
-        float const travelDist = velocity * FORMATION_PREDICTION_TIME / IN_MILLISECONDS;
+        float const travelDist = velocity * leadTime / IN_MILLISECONDS;
         if (travelDist > 0.0f)
             velocity *= std::clamp(owner->GetExactDist(dest) / travelDist, 0.5f, 1.5f);
 
