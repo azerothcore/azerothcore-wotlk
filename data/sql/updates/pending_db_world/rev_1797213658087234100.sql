@@ -205,16 +205,14 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 -- The Jig is Up (11471): "Mad" Jonah Sterling and Hozzer, as in the 3.4.1 and 3.4.2 captures (identical moves).
 -- At 25% Jonah turns immune, runs to the edge of his platform, yells and jumps down beside his sleeping bear. Hozzer
 -- (immune while asleep) wakes, runs to him and feeds on him ~1 s after arriving; Jonah despawns 1.6 s later.
--- Retail puts Hozzer in combat at the feed and has him target Jonah's attacker 0.7-3.2 s later; AC adds threat
--- then, as an attack alone is not combat. Retail respawns the two together (both CO2 within a second in 6
--- captures); AC cannot tie them on a continent (linked_respawn needs an instanceable map), so Hozzer respawns after
--- 60 s to be back before Jonah. AC's jump used no position, and the feed was cast by the player.
+-- After the feed Hozzer stays on the spot, awake and attackable; his home moves there. Retail also puts him in
+-- combat targeting Jonah's attacker 0.7-3.2 s later, without moving; AC would chase a player waiting on the
+-- platform until the leash timer runs out and he evades, so he is left out of combat for now. Retail respawns the two together (both CO2 within a
+-- second in 6 captures); AC cannot tie them on a continent (linked_respawn needs an instanceable map), so Hozzer
+-- respawns after 60 s to be back before Jonah. AC's jump used no position, and the feed was cast by the player.
 -- Jonah stays in combat, passive, until he despawns, as in retail (his combat flag never drops). Not in the
 -- captures: Jonah cannot drop below 25% (one big hit used to skip the whole event) or evade once the run starts,
--- and despawns 30 s after his jump if Hozzer never fed on him; Hozzer despawns if he evades. Hozzer's home moves to
--- the feed spot before he goes after the attacker. Known issue: his walk up to a player waiting on the platform
--- outlasts AC's leash timer (~16 s without damage), so he evades and despawns before he gets there; retail varies
--- the leash per entry, AC cannot yet.
+-- and despawns 30 s after his jump if Hozzer never fed on him.
 UPDATE `creature` SET `position_x`=-30.323, `position_y`=-3441.139, `position_z`=4.729, `orientation`=1.676, `VerifiedBuild`=53622, `CreateObject`=2 WHERE `id`=24742 AND `guid`=111683; -- "Mad" Jonah Sterling (was -31.7, -3443.2)
 UPDATE `creature` SET `position_x`=-49.743, `position_y`=-3393.537, `position_z`=-8.1, `orientation`=3.7, `spawntimesecs`=60, `VerifiedBuild`=53622, `CreateObject`=2 WHERE `id`=24547 AND `guid`=117725; -- Hozzer (was -73.8, -3435.6, respawn 300)
 UPDATE `creature_template` SET `AIName`='SmartAI', `unit_flags`=`unit_flags`|256, `VerifiedBuild`=53622 WHERE `entry`=24547;
@@ -249,26 +247,21 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24742, 0, 7, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - On Link - Set Event Phase 1'),
 (24742, 0, 8, 0, 60, 1, 100, 0, 30000, 30000, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - On Update (Phase 1) - Despawn If Hozzer Never Fed'),
 (2474200, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 18, 256, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Set Flag Immune To Players'),
-(2474200, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Store Victim'),
-(2474200, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 100, 1, 0, 0, 0, 0, 0, 19, 24547, 100, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Send Stored Victim to Hozzer'),
-(2474200, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Set Reactstate Passive'),
-(2474200, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 117, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Disable Evade'),
-(2474200, 9, 5, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Set Run On'),
-(2474200, 9, 6, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 1, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, -35.074, -3428.405, 6.319, 0, '"Mad" Jonah Sterling - Actionlist - Move To Platform Edge'),
-(2474200, 9, 7, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Say Line 0'),
+(2474200, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Set Reactstate Passive'),
+(2474200, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 117, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Disable Evade'),
+(2474200, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Set Run On'),
+(2474200, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 1, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, -35.074, -3428.405, 6.319, 0, '"Mad" Jonah Sterling - Actionlist - Move To Platform Edge'),
+(2474200, 9, 5, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, '"Mad" Jonah Sterling - Actionlist - Say Line 0'),
 (24547, 0, 0, 0, 72, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2454700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - On Action 1 Done - Run Script'),
 (24547, 0, 1, 0, 109, 0, 100, 0, 0, 1177250, 0, 0, 0, 0, 80, 2454701, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - On Path 1177250 Finished - Run Script'),
 (24547, 0, 2, 0, 0, 0, 100, 0, 9700, 15500, 11300, 17800, 0, 0, 11, 34298, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - In Combat - Cast \'Maul\''),
 (24547, 0, 3, 0, 0, 0, 100, 0, 21000, 32500, 27500, 27500, 0, 0, 11, 64319, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - In Combat - Cast \'Knockback\''),
-(24547, 0, 4, 0, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - On Evade - Despawn'),
 (2454700, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 91, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Remove Stand State Sleep'),
 (2454700, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1177250, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Start Path 1177250'),
 (2454701, 9, 0, 0, 0, 0, 100, 0, 1000, 1000, 0, 0, 0, 0, 11, 44458, 0, 0, 0, 0, 0, 19, 24742, 30, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Cast \'Hozzer Feeds\''),
 (2454701, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 19, 24742, 30, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Say Line 0'),
 (2454701, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 19, 256, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Remove Flag Immune To Players'),
-(2454701, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Set Home Position'),
-(2454701, 9, 4, 0, 0, 0, 100, 0, 700, 3200, 0, 0, 0, 0, 123, 1, 0, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Add Threat to Stored Target'),
-(2454701, 9, 5, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Start Attacking Stored Target');
+(2454701, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Hozzer - Actionlist - Set Home Position');
 
 -- Juniper 24956 wanders within ~5 yd of the middle of her pen (bursts of short moves, then a 6-12 s rest; 23
 -- WotLK Classic sniffs) instead of walking a 12-node path; AC's spawn point sat ~7 yd east of the pen's middle.
