@@ -2293,7 +2293,7 @@ private:
 
     uint32 _lastExtraAttackSpell;
     uint64 _lastBatchedSwingTime{0}; // game time a batched swing last resolved
-    std::optional<bool> _batchedSwingNextSwingQueued; // set while a batched swing resolves
+    std::optional<bool> _batchedSwingNextSwingQueued; // set while a swing resolves
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale

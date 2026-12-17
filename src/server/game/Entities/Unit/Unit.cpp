@@ -2886,9 +2886,13 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
 
     bool meleeAttack = true;
 
+    // taken before the cast below: a next-swing spell that fails for rage is finished, but its white hit still
+    // swings without the dual-wield penalty
+    bool const nextSwingQueued = HasQueuedNextSwingSpell();
+
     // melee attack spell casted at main hand attack only - no normal melee dmg dealt; one that already swung and waits
     // for its spell batch is not cast again
-    if (attType == BASE_ATTACK && HasQueuedNextSwingSpell() && !extra)
+    if (attType == BASE_ATTACK && nextSwingQueued && !extra)
     {
         meleeAttack = false; // The melee attack is replaced by the melee spell
 
@@ -2920,13 +2924,15 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         if (IsPlayer() && !extra && SpellBatching::IsEnabled())
         {
             m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victim->GetGUID(), attType, sittingVictim,
-                GameTime::GetGameTimeMS().count(), HasQueuedNextSwingSpell()),
+                GameTime::GetGameTimeMS().count(), nextSwingQueued),
                 m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
             return;
         }
 
         // attack can be redirected to another target
+        _batchedSwingNextSwingQueued = nextSwingQueued;
         ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), attType, sittingVictim);
+        _batchedSwingNextSwingQueued.reset();
     }
 }
 
