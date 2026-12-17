@@ -1330,6 +1330,13 @@ bool SpellInfo::IsAutoRepeatRangedSpell() const
     return AttributesEx2 & SPELL_ATTR2_AUTO_REPEAT;
 }
 
+bool SpellInfo::IsWandAutoAttack() const
+{
+    return EquippedItemClass == ITEM_CLASS_WEAPON &&
+        (EquippedItemSubClassMask & (1 << ITEM_SUBCLASS_WEAPON_WAND)) &&
+        IsAutoRepeatRangedSpell();
+}
+
 bool SpellInfo::HasInitialAggro() const
 {
     return !(HasAttribute(SPELL_ATTR1_NO_THREAT) || HasAttribute(SPELL_ATTR3_SUPPRESS_TARGET_PROCS));
@@ -2066,7 +2073,10 @@ AuraStateType SpellInfo::LoadAuraState() const
     {
         case 71465: // Divine Surge
         case 50241: // Oculus, Drake spell Evasive Maneuvers
+        case 68403: // Aura State Raid Encounter
             return AURA_STATE_UNKNOWN22;
+        case 68402: // Aura State Vulnerable
+            return AURA_STATE_UNKNOWN19;
         case 9991:  // Touch of Zanzil
         case 35331: // Black Blood
         case 9806:  // Phantom Strike

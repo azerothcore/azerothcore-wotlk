@@ -17,6 +17,7 @@
 
 #include "AreaDefines.h"
 #include "Battleground.h"
+#include "BattlegroundSA.h"
 #include "DBCStores.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -24,6 +25,7 @@
 #include "ScriptedCreature.h"
 #include "SkillDiscovery.h"
 #include "SpellAuraEffects.h"
+#include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -37,6 +39,7 @@
 enum MassiveSeaforiumCharge
 {
     ITEM_MASSIVE_SEAFORIUM_CHARGE = 39213,
+    GO_SEAFORIUM_BOMB             = 190753,
 };
 
 enum AlchemistStone
@@ -264,18 +267,39 @@ class spell_item_massive_seaforium_charge : public SpellScript
 {
     PrepareSpellScript(spell_item_massive_seaforium_charge);
 
-    void HandleItemRemove(SpellEffIndex  /*effIndex*/)
+    void HandleItemRemove(SpellEffIndex /*effIndex*/)
     {
-        if (!GetHitUnit() || !GetHitUnit()->ToPlayer())
+        // The effect targets a destination (TARGET_DEST_CASTER), so there is no hit unit:
+        // take the charge from the caster.
+        if (Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr)
+            caster->DestroyItemCount(ITEM_MASSIVE_SEAFORIUM_CHARGE, 1, true);
+    }
+
+    // The dropped bomb spawns with its template faction, which only one team can use. Give it the faction of the
+    // caster's battleground team, as Strand of the Ancients does for the bomb stacks it spawns for the attackers.
+    void HandleDroppedBombFaction()
+    {
+        Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
+        if (!caster)
             return;
 
-        Player* target = GetHitUnit()->ToPlayer();
-        target->DestroyItemCount(ITEM_MASSIVE_SEAFORIUM_CHARGE, 1, true);
+        // ToBattlegroundSA() also matches a Strand of the Ancients started from the random battleground queue
+        Battleground* bg = caster->GetBattleground();
+        if (!bg || !bg->ToBattlegroundSA())
+            return;
+
+        std::list<GameObject*> bombs;
+        caster->GetGameObjectListWithEntryInGrid(bombs, GO_SEAFORIUM_BOMB, 1.0f);
+        for (GameObject* bomb : bombs)
+            if (bomb->GetSpellId() == GetSpellInfo()->Id)
+                bomb->SetUInt32Value(GAMEOBJECT_FACTION, BG_SA_Factions[caster->GetTeamId()]);
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_item_massive_seaforium_charge::HandleItemRemove, EFFECT_0, SPELL_EFFECT_SUMMON_OBJECT_WILD);
+        OnEffectHit += SpellEffectFn(spell_item_massive_seaforium_charge::HandleItemRemove, EFFECT_0,
+                                     SPELL_EFFECT_SUMMON_OBJECT_WILD);
+        AfterCast += SpellCastFn(spell_item_massive_seaforium_charge::HandleDroppedBombFaction);
     }
 };
 
@@ -772,10 +796,8 @@ class spell_item_essence_of_life : public AuraScript
     bool CheckProc(ProcEventInfo& eventInfo)
     {
         SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
-        if (!spellInfo || !spellInfo->HasEffect(SPELL_EFFECT_HEAL))
-        {
+        if (!spellInfo || (!spellInfo->HasEffect(SPELL_EFFECT_HEAL) && !spellInfo->HasAura(SPELL_AURA_PERIODIC_HEAL)))
             return false;
-        }
 
         return spellInfo->ManaCost > 0 || spellInfo->ManaCostPercentage > 0 || (spellInfo->SpellFamilyName == SPELLFAMILY_PALADIN && spellInfo->SpellIconID == 156);
     }
@@ -1218,33 +1240,39 @@ class spell_item_trauma : public AuraScript
     }
 };
 
+enum BloodReserve
+{
+    SPELL_BLOOD_RESERVE_HEAL = 64569
+};
+
 class spell_item_blood_draining_enchant : public AuraScript
 {
     PrepareAuraScript(spell_item_blood_draining_enchant);
 
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_BLOOD_RESERVE_HEAL });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        Unit* target = eventInfo.GetActionTarget();
+        return target && target->HealthBelowPct(35);
+    }
+
     void HandleProc(AuraEffect const* /*aurEff*/, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
-        if (!eventInfo.GetActionTarget() || !eventInfo.GetDamageInfo() || (eventInfo.GetActionTarget()->GetHealth() - eventInfo.GetDamageInfo()->GetDamage()) >= eventInfo.GetActionTarget()->CountPctFromMaxHealth(35))
-        {
-            return;
-        }
-
-        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(64569 /*SPELL_BLOOD_RESERVE*/))
-        {
-            int32 basepoints = spellInfo->Effects[EFFECT_0].CalcValue() * this->GetStackAmount();
-            eventInfo.GetActionTarget()->CastCustomSpell(spellInfo->Id, SPELLVALUE_BASE_POINT0, basepoints, eventInfo.GetActionTarget(), true);
-            eventInfo.GetActionTarget()->RemoveAurasDueToSpell(GetSpellInfo()->Id); // Remove rest auras
-        }
-
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(64569 /*SPELL_BLOOD_RESERVE*/);
-        int32 basepoints = spellInfo->Effects[EFFECT_0].CalcValue() * this->GetStackAmount();
-        eventInfo.GetActionTarget()->CastCustomSpell(spellInfo->Id, SPELLVALUE_BASE_POINT0, basepoints, eventInfo.GetActionTarget(), true);
-        eventInfo.GetActionTarget()->RemoveAurasDueToSpell(GetSpellInfo()->Id); // Remove rest auras
+        Unit* target = eventInfo.GetActionTarget();
+        SpellInfo const* healInfo = sSpellMgr->AssertSpellInfo(SPELL_BLOOD_RESERVE_HEAL);
+        int32 basepoints = healInfo->Effects[EFFECT_0].CalcValue() * GetStackAmount();
+        target->CastCustomSpell(SPELL_BLOOD_RESERVE_HEAL, SPELLVALUE_BASE_POINT0, basepoints, target, true);
+        target->RemoveAurasDueToSpell(GetId());
     }
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_item_blood_draining_enchant::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_item_blood_draining_enchant::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
@@ -3542,7 +3570,7 @@ class spell_item_rocket_boots : public SpellScript
         if (Battleground* bg = caster->GetBattleground())
             bg->EventPlayerDroppedFlag(caster);
 
-        caster->RemoveSpellCooldown(SPELL_ROCKET_BOOTS_PROC);
+        caster->GetSpellHistory()->ResetCooldown(SPELL_ROCKET_BOOTS_PROC);
         caster->CastSpell(caster, SPELL_ROCKET_BOOTS_PROC, true, nullptr);
     }
 
@@ -3736,7 +3764,11 @@ class spell_item_refocus : public SpellScript
         if (!caster || !caster->IsClass(CLASS_HUNTER, CLASS_CONTEXT_ABILITY))
             return;
 
-        caster->RemoveCategoryCooldown(SPELL_CATEGORY_AIMED_MULTI);
+        caster->GetSpellHistory()->ResetCooldowns([](SpellHistory::CooldownStorageType::iterator itr) -> bool
+        {
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            return itr->second.CategoryId == SPELL_CATEGORY_AIMED_MULTI || (spellInfo && spellInfo->GetCategory() == SPELL_CATEGORY_AIMED_MULTI);
+        }, true);
     }
 
     void Register() override
@@ -4673,6 +4705,37 @@ using spell_item_thunder_capacitor = spell_item_trinket_stack<SPELL_THUNDER_CAPA
 using spell_item_toc25_caster_trinket_normal = spell_item_trinket_stack<SPELL_TOC25_CASTER_TRINKET_NORMAL_STACK, SPELL_TOC25_CASTER_TRINKET_NORMAL_TRIGGER>;
 using spell_item_toc25_caster_trinket_heroic = spell_item_trinket_stack<SPELL_TOC25_CASTER_TRINKET_HEROIC_STACK, SPELL_TOC25_CASTER_TRINKET_HEROIC_TRIGGER>;
 
+// Applying a HoT heals nothing yet, so its hit is a no damage/heal event. Let only that one through, from a
+// spell with a power cost, so buffs, drinks, crafting and item casts such as bandages still can't proc it.
+static bool IsDamageHealOrHoTCast(ProcEventInfo& eventInfo)
+{
+    if (!(eventInfo.GetSpellTypeMask() & PROC_SPELL_TYPE_NO_DMG_HEAL))
+        return true;
+
+    SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+    return spellInfo && spellInfo->HasAura(SPELL_AURA_PERIODIC_HEAL) && (spellInfo->ManaCost > 0 || spellInfo->ManaCostPercentage > 0);
+}
+
+// 49622 - Bonus Mana Regen (Je'Tze's Bell)
+// 60490 - Embrace of the Spider
+// 60519 - Spark of Life
+// 64738 - Show of Faith
+// 65002 - Bonus Mana Regen (Sif's Remembrance)
+class spell_item_proc_on_hot_cast : public AuraScript
+{
+    PrepareAuraScript(spell_item_proc_on_hot_cast);
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return IsDamageHealOrHoTCast(eventInfo);
+    }
+
+    void Register() override
+    {
+        DoCheckProc += AuraCheckProcFn(spell_item_proc_on_hot_cast::CheckProc);
+    }
+};
+
 // 60510 - Soul Preserver
 class spell_item_soul_preserver : public AuraScript
 {
@@ -4686,6 +4749,11 @@ class spell_item_soul_preserver : public AuraScript
             SPELL_SOUL_PRESERVER_PRIEST,
             SPELL_SOUL_PRESERVER_SHAMAN
         });
+    }
+
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        return IsDamageHealOrHoTCast(eventInfo);
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
@@ -4715,6 +4783,7 @@ class spell_item_soul_preserver : public AuraScript
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_item_soul_preserver::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_item_soul_preserver::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
@@ -6283,6 +6352,7 @@ void AddSC_item_spell_scripts()
     RegisterSpellScriptWithArgs(spell_item_thunder_capacitor, "spell_item_thunder_capacitor");
     RegisterSpellScriptWithArgs(spell_item_toc25_caster_trinket_normal, "spell_item_toc25_caster_trinket_normal");
     RegisterSpellScriptWithArgs(spell_item_toc25_caster_trinket_heroic, "spell_item_toc25_caster_trinket_heroic");
+    RegisterSpellScript(spell_item_proc_on_hot_cast);
     RegisterSpellScript(spell_item_soul_preserver);
     RegisterSpellScript(spell_item_charm_witch_doctor);
     RegisterSpellScript(spell_item_lifegiving_gem);

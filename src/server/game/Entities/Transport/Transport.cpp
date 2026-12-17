@@ -630,7 +630,8 @@ bool MotionTransport::TeleportTransport(uint32 newMapid, float x, float y, float
                 (*itr)->m_movementInfo.transport.pos.GetPosition(destX, destY, destZ, destO);
                 TransportBase::CalculatePassengerPosition(destX, destY, destZ, &destO, x, y, z, o);
 
-                (*itr)->ToUnit()->NearTeleportTo(destX, destY, destZ, destO);
+                // the transport has not moved yet: the offsets the passengers already have are the right ones
+                (*itr)->ToUnit()->NearTeleportTo(destX, destY, destZ, destO, false, false, false, false, true);
             }
         }
 
@@ -1016,6 +1017,10 @@ void StaticTransport::Update(uint32 diff)
     }
 
     RelocateToProgress(GetPathProgress());
+
+    // The parked checks above return early, so landing on the stop here means it was reached this tick
+    if (GetPauseTime() && AI() && GetPathProgress() == (GetGoState() == GO_STATE_READY ? 0 : GetPauseTime()))
+        AI()->JustReachedStopPoint();
 }
 
 void StaticTransport::RelocateToProgress(uint32 progress)

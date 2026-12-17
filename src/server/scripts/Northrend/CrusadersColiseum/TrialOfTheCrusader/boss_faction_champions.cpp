@@ -18,6 +18,7 @@
 #include "CreatureScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellHistory.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "trial_of_the_crusader.h"
@@ -148,12 +149,12 @@ struct boss_faction_championsAI : public ScriptedAI
         {
             if (!IsHeroic())
                 return true;
-            if (me->HasSpellCooldown(SPELL_PVP_TRINKET))
+            if (me->GetSpellHistory()->HasCooldown(SPELL_PVP_TRINKET))
                 return true;
             else
             {
                 me->CastSpell(me, SPELL_PVP_TRINKET, false);
-                me->AddSpellCooldown(SPELL_PVP_TRINKET, 0, 0);
+                me->GetSpellHistory()->StartCooldown(sSpellMgr->AssertSpellInfo(SPELL_PVP_TRINKET), 0);
             }
         }
         return false;
@@ -1685,6 +1686,7 @@ enum eDeathKnightSpells
     SPELL_CHAINS_OF_ICE    = 66020,
     SPELL_DEATH_COIL          = 66019,
     SPELL_DEATH_GRIP          = 66017,
+    SPELL_DEATH_GRIP_PULL     = 49560,
     SPELL_FROST_STRIKE      = 66047,
     SPELL_ICEBOUND_FORTITUDE  = 66023,
     SPELL_ICY_TOUCH        = 66021,
@@ -1773,11 +1775,6 @@ public:
                     if (me->GetVictim() && me->GetDistance2d(me->GetVictim()) <= 30.0f && me->GetDistance2d(me->GetVictim()) >= 12.0f )
                     {
                         me->CastSpell(me->GetVictim(), SPELL_DEATH_GRIP, false);
-                        Position pos;
-                        float x, y, z;
-                        me->GetClosePoint(x, y, z, 3.0f);
-                        pos.Relocate(x, y, z);
-                        me->GetVictim()->CastSpell(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), 49575, true);
                         events.Repeat(35s);
                         EventMapGCD(events, 2s);
                     }
@@ -1879,7 +1876,7 @@ public:
             events.RescheduleEvent(EVENT_SPELL_BLIND, 10s, 15s);
             events.RescheduleEvent(EVENT_SPELL_CLOAK, 10s);
             events.RescheduleEvent(EVENT_SPELL_BLADE_FLURRY, 20s, 40s);
-            //events.RescheduleEvent(EVENT_SPELL_SHADOWSTEP, 15s, 25s);
+            events.RescheduleEvent(EVENT_SPELL_SHADOWSTEP, 15s, 25s);
             events.RescheduleEvent(EVENT_SPELL_HEMORRHAGE, 3s, 5s);
             events.RescheduleEvent(EVENT_SPELL_EVISCERATE, 20s, 25s);
         }
@@ -1952,10 +1949,9 @@ public:
                     }
                     break;
                 case EVENT_SPELL_SHADOWSTEP:
-                    if (me->GetVictim() && me->GetDistance2d(me->GetVictim()) < 40.0f && me->GetDistance2d(me->GetVictim()) > 10.0f )
+                    if (DoCastVictim(SPELL_SHADOWSTEP) == SPELL_CAST_OK)
                     {
-                        me->CastSpell(me->GetVictim(), SPELL_SHADOWSTEP, false);
-                        events.Repeat(30s);
+                        events.Repeat(Is25ManRaid() && IsHeroic() ? 20s : 30s);
                         EventMapGCD(events, 1500ms);
                     }
                     else
@@ -2459,6 +2455,41 @@ class spell_faction_champion_warl_unstable_affliction_aura : public AuraScript
     }
 };
 
+// 66017, 68753, 68754, 68755 - Death Grip
+class spell_faction_champion_death_grip : public SpellScript
+{
+    PrepareSpellScript(spell_faction_champion_death_grip);
+
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_DEATH_GRIP_PULL });
+    }
+
+    void HandleDummy(SpellEffIndex /*effIndex*/)
+    {
+        Unit* caster = GetCaster();
+        Unit* target = GetHitUnit();
+        if (!caster || !target)
+            return;
+
+        // A reflected grip hits its own caster: the reflecting target grips the caster instead
+        if (target == caster)
+        {
+            if (Unit* reflector = GetExplTargetUnit())
+                reflector->CastSpell(caster, SPELL_DEATH_GRIP_PULL, true);
+
+            return;
+        }
+
+        caster->CastSpell(target, SPELL_DEATH_GRIP_PULL, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_faction_champion_death_grip::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 void AddSC_boss_faction_champions()
 {
     new npc_toc_druid();
@@ -2478,4 +2509,5 @@ void AddSC_boss_faction_champions()
     new npc_toc_pet_warlock();
     new npc_toc_pet_hunter();
     RegisterSpellScript(spell_faction_champion_warl_unstable_affliction_aura);
+    RegisterSpellScript(spell_faction_champion_death_grip);
 }

@@ -16,11 +16,12 @@
  */
 
 #include "ArenaTeam.h"
-#include "ArenaTeamMgr.h"
 #include "ArenaSeasonMgr.h"
+#include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
 #include "CharacterCache.h"
 #include "Group.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -612,17 +613,25 @@ void ArenaTeam::BroadcastEvent(ArenaTeamEvents event, ObjectGuid guid, uint8 str
 
 void ArenaTeam::MassInviteToEvent(WorldSession* session)
 {
-    WorldPacket data(SMSG_CALENDAR_ARENA_TEAM, (Members.size() - 1) * (4 + 8 + 1));
-    data << uint32(Members.size() - 1);
+    uint32 count = 0;
+
+    WorldPacket data(SMSG_CALENDAR_ARENA_TEAM, 4 + Members.size() * (9 + 1));
+    data << uint32(count); // count placeholder
 
     for (MemberList::const_iterator itr = Members.begin(); itr != Members.end(); ++itr)
     {
         if (itr->Guid != session->GetPlayer()->GetGUID())
         {
-            data << itr->Guid.WriteAsPacked();
-            data << uint8(0); // unk
+            Player* member = ObjectAccessor::FindConnectedPlayer(itr->Guid);
+            uint8 level = member ? member->GetLevel() : sCharacterCache->GetCharacterLevelByGuid(itr->Guid);
+
+            data.appendPackGUID(itr->Guid.GetRawValue());
+            data << uint8(level);
+            ++count;
         }
     }
+
+    data.put<uint32>(0, count);
 
     session->SendPacket(&data);
 }

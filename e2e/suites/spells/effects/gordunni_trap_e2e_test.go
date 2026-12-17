@@ -21,10 +21,13 @@ const (
 	gordunniTrap       uint32 = 144050 // GO, type TRAP, casts 19395 on whoever disturbs it
 	gordunniMoundChest uint32 = 144064 // summoned by 11756, holds the Gordunni Cobalt
 	gordunniMoundJunk  uint32 = 177681 // summoned by 19394, holds the junk loot
+	orwinsShovel       uint32 = 9466   // casts 11757 (Digging for Cobalt) to disturb the trap
 
+	spellDiggingForCobalt   uint32 = 11757
 	spellGordunniMoundChest uint32 = 11756
 	spellGordunniMoundJunk  uint32 = 19394
 
+	cmsgUseItem                 uint16 = 0x0AB
 	smsgSpellLogExecute         uint16 = 0x24C
 	spellEffectSummonObjectWild uint32 = 76
 
@@ -67,6 +70,9 @@ func TestEffects_GordunniTrapRollsBothMounds(t *testing.T) {
 	bot := e2eharness.NewSolo(t, e2eharness.ScenarioOpts{Prefix: "Gord"})
 	pad := e2eharness.PackagePad(t)
 	bot.TeleportPad(t, pad)
+	shovelBag, shovelSlot := bot.AddItemWait(t, orwinsShovel, 1)
+	bot.Relog(t)
+	shovelGUID := findItemGUID(t, bot, orwinsShovel)
 	summons := watchMoundSummons(t, bot)
 
 	var sawChest, sawJunk, trips int
@@ -91,17 +97,17 @@ func TestEffects_GordunniTrapRollsBothMounds(t *testing.T) {
 		e2eharness.MustGM(t, bot.World, ".gm off")
 		bot.FlushWorld(t)
 
-		trap := bot.WaitGameObject(t, gordunniTrap, 15*time.Second)
-		bot.GameObjectUse(t, trap)
+		_ = bot.WaitGameObject(t, gordunniTrap, 15*time.Second)
+		useShovel(t, bot, shovelBag, shovelSlot, shovelGUID)
 
 		var mound uint64
 		select {
 		case mound = <-summons:
 		case <-time.After(moundWindow):
 			e2eharness.Assertf(t, "trip %d/%d: the Gordunni Trap (%d) led to no mound summon (%d or %d) "+
-				"within %s of CMSG_GAMEOBJ_USE; 19395 never reached spell_gordunni_trap, or the summon "+
+				"within %s of Orwin's Shovel (%d); 19395 never reached spell_gordunni_trap, or the summon "+
 				"spell it picked was not cast",
-				trip, maxTrips, gordunniTrap, spellGordunniMoundChest, spellGordunniMoundJunk, moundWindow)
+				trip, maxTrips, gordunniTrap, spellGordunniMoundChest, spellGordunniMoundJunk, moundWindow, spellDiggingForCobalt)
 		}
 		// The summon only counts once the mound is actually in the world for the player.
 		for deadline := time.Now().Add(moundWindow); bot.World.GetObject(mound) == nil; {
@@ -179,6 +185,35 @@ func summonedMound(data []byte, caster uint64) (uint64, bool) {
 	}
 	guid, err := readPackedGUID(r)
 	return guid, err == nil
+}
+
+func findItemGUID(t *testing.T, bot *e2eharness.ScenarioBot, entry uint32) uint64 {
+	t.Helper()
+	var low uint32
+	err := bot.CharDB.QueryRow(`
+		SELECT ci.item FROM character_inventory ci
+		INNER JOIN item_instance ii ON ii.guid = ci.item
+		WHERE ci.guid = ? AND ii.itemEntry = ?`, bot.GUID, entry).Scan(&low)
+	if err != nil {
+		e2eharness.Preconditionf(t, "item %d not in CharDB after relog: %v", entry, err)
+	}
+	return e2eharness.ItemGUID(low)
+}
+
+// useShovel sends CMSG_USE_ITEM for Orwin's Shovel (9466 -> 11757 Digging for Cobalt),
+// which triggers SPELL_EFFECT_ACTIVATE_OBJECT on the nearby Gordunni Trap.
+func useShovel(t *testing.T, bot *e2eharness.ScenarioBot, bag, slot uint8, guid uint64) {
+	t.Helper()
+	buf := new(bytes.Buffer)
+	buf.Write([]byte{bag, slot, 1})
+	_ = binary.Write(buf, binary.LittleEndian, spellDiggingForCobalt)
+	_ = binary.Write(buf, binary.LittleEndian, guid)
+	_ = binary.Write(buf, binary.LittleEndian, uint32(0)) // glyph index
+	buf.WriteByte(0)                                      // cast flags
+	_ = binary.Write(buf, binary.LittleEndian, uint32(0)) // target mask: self
+	if err := bot.World.SendPacketRaw(cmsgUseItem, buf.Bytes()); err != nil {
+		e2eharness.HarnessFailf(t, "CMSG_USE_ITEM spell=%d: %v", spellDiggingForCobalt, err)
+	}
 }
 
 func readPackedGUID(r io.ByteReader) (uint64, error) {
