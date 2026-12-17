@@ -187,7 +187,8 @@ func gameObjectAt(bot *e2eharness.ScenarioBot, p spawnPoint) (guid uint64, entry
 
 // tryGameObjectAt polls until exactly one gameobject of the list, other than notGUID,
 // stands on the point.
-func tryGameObjectAt(bot *e2eharness.ScenarioBot, p spawnPoint, notGUID uint64, timeout time.Duration) (uint64, uint32, int) {
+func tryGameObjectAt(bot *e2eharness.ScenarioBot, p spawnPoint, notGUID uint64,
+	timeout time.Duration) (uint64, uint32, int) {
 	deadline := time.Now().Add(timeout)
 	count := 0
 	for time.Now().Before(deadline) {
@@ -204,7 +205,8 @@ func tryGameObjectAt(bot *e2eharness.ScenarioBot, p spawnPoint, notGUID uint64, 
 	return 0, 0, count
 }
 
-func waitGameObjectAt(t *testing.T, bot *e2eharness.ScenarioBot, p spawnPoint, notGUID uint64, timeout time.Duration) (uint64, uint32) {
+func waitGameObjectAt(t *testing.T, bot *e2eharness.ScenarioBot, p spawnPoint, notGUID uint64,
+	timeout time.Duration) (uint64, uint32) {
 	t.Helper()
 	guid, entry, count := tryGameObjectAt(bot, p, notGUID, timeout)
 	if count != 1 {
@@ -286,7 +288,8 @@ func TestSpawnEntry_GameObjectRollsItsEntry(t *testing.T) {
 	db := worldDB(t)
 	points := spawnPoints(t, db, "gameobject", mapKalimdor, rocketCarRubble)
 	if len(points) < censusPoints {
-		e2eharness.Preconditionf(t, "only %d Rocket Car Rubble spawns list their entries, want %d", len(points), censusPoints)
+		e2eharness.Preconditionf(t, "only %d Rocket Car Rubble spawns list their entries, want %d",
+			len(points), censusPoints)
 	}
 
 	// GM mode stays on: the field is full of hostile basilisks and scorpids.
@@ -314,7 +317,8 @@ func TestSpawnEntry_GameObjectRollsItsEntry(t *testing.T) {
 			rolledAway++
 		}
 	}
-	t.Logf("census: %d of %d points up, entries %v, %d not on the spawn's own id", len(up), censusPoints, census, rolledAway)
+	t.Logf("census: %d of %d points up, entries %v, %d not on the spawn's own id",
+		len(up), censusPoints, census, rolledAway)
 	if len(up) < censusPoints*2/3 {
 		e2eharness.Preconditionf(t, "only %d of %d rubble points hold a rubble", len(up), censusPoints)
 	}

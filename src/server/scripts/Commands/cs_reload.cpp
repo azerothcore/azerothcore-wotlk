@@ -1293,15 +1293,17 @@ public:
 
     static bool HandleReloadSpawnGroupCommand(ChatHandler* handler)
     {
-        LOG_INFO("server.loading", "Reloading spawn_group_template and spawn_group tables...");
+        LOG_INFO("server.loading", "Reloading spawn_group_template, spawn_group and spawn_group_entry tables...");
         sObjectMgr->LoadSpawnGroupTemplates();
         sObjectMgr->LoadSpawnGroups();
-        // The groups can have changed members or entries: every map rolls again as its spawns load
+        // The groups can have changed members or entries: every map rolls its groups again, around the members
+        // still spawned
         sMapMgr->DoForAllMaps([](Map* map)
         {
             map->ForgetSpawnEntries();
         });
-        handler->SendGlobalGMSysMessage("DB tables `spawn_group_template` and `spawn_group` reloaded.");
+        handler->SendGlobalGMSysMessage(
+            "DB tables `spawn_group_template`, `spawn_group` and `spawn_group_entry` reloaded.");
         return true;
     }
 };

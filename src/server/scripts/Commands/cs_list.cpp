@@ -20,8 +20,8 @@
 #include "Creature.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
-#include "GameTime.h"
 #include "GameObject.h"
+#include "GameTime.h"
 #include "Language.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
@@ -371,19 +371,28 @@ public:
         QueryResult result;
 
         uint32 objectCount = 0;
-        result = WorldDatabase.Query("SELECT COUNT(guid) FROM gameobject WHERE id='{}'", uint32(gameObjectId));
+        // Spawns of that `id`, and spawns that can roll it from their own list or their spawn group's
+        std::string const where = Acore::StringFormat("id = {0} "
+            "OR guid IN (SELECT spawnId FROM spawn_entry WHERE spawnType = 1 AND entry = {0}) "
+            "OR guid IN (SELECT g.spawnId FROM spawn_group g JOIN spawn_group_entry e "
+            "ON e.groupId = g.groupId AND e.spawnType = g.spawnType WHERE g.spawnType = 1 AND e.entry = {0})",
+            uint32(gameObjectId));
+
+        result = WorldDatabase.Query("SELECT COUNT(guid) FROM gameobject WHERE {}", where);
         if (result)
             objectCount = (*result)[0].Get<uint64>();
 
         if (handler->GetSession())
         {
             Player* player = handler->GetSession()->GetPlayer();
-            result = WorldDatabase.Query("SELECT guid, position_x, position_y, position_z, map, id, (POW(position_x - '{}', 2) + POW(position_y - '{}', 2) + POW(position_z - '{}', 2)) AS order_ FROM gameobject WHERE id = '{}' ORDER BY order_ ASC LIMIT {}",
-                                          player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), uint32(gameObjectId), count);
+            result = WorldDatabase.Query("SELECT guid, position_x, position_y, position_z, map, id, "
+                "(POW(position_x - '{}', 2) + POW(position_y - '{}', 2) + POW(position_z - '{}', 2)) AS order_ "
+                "FROM gameobject WHERE {} ORDER BY order_ ASC LIMIT {}",
+                player->GetPositionX(), player->GetPositionY(), player->GetPositionZ(), where, count);
         }
         else
-            result = WorldDatabase.Query("SELECT guid, position_x, position_y, position_z, map, id FROM gameobject WHERE id = '{}' LIMIT {}",
-                                          uint32(gameObjectId), count);
+            result = WorldDatabase.Query("SELECT guid, position_x, position_y, position_z, map, id FROM gameobject "
+                "WHERE {} LIMIT {}", where, count);
 
         if (result)
         {

@@ -27,7 +27,7 @@
 #include "GameObjectModel.h"
 #include "GridDefines.h"
 #include "GridRefMgr.h"
-#include "Timer.h"
+#include "GridTerrainData.h"
 #include "MapCollisionData.h"
 #include "MapGridManager.h"
 #include "MapRefMgr.h"
@@ -38,7 +38,6 @@
 #include "SharedDefines.h"
 #include "SpawnData.h"
 #include "Timer.h"
-#include "GridTerrainData.h"
 #include <array>
 #include <bitset>
 #include <list>
@@ -689,7 +688,8 @@ private:
 
     std::unordered_set<uint32> _toggledSpawnGroupIds;
 
-    void RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll);
+    void RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll,
+        ObjectGuid::LowType spawningId);
     // Entry each spawn that rolls one holds on this map, by spawn id; 0 = a spawn group member that stays down
     std::array<std::unordered_map<ObjectGuid::LowType, uint32>, SPAWN_TYPE_MAX> _chosenSpawnEntries;
     uint32 _respawnCheckTimer{0};

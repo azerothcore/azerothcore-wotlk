@@ -2720,12 +2720,15 @@ namespace
     }
 }
 
-void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll)
+void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll,
+    ObjectGuid::LowType spawningId)
 {
     std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
 
     // Entry of a member already in the world: after .reload spawn_group reset the rolls, living members keep
-    // their entry and count towards the limits, so the members still to spawn are rolled around them
+    // their entry and count towards the limits, so the members still to spawn are rolled around them.
+    // The member spawning now never keeps one: a gameobject respawning as a new object still has its old
+    // object in the store until the map removes it
     auto spawnedEntry = [this](SpawnData const* member) -> uint32
     {
         if (member->type == SPAWN_TYPE_CREATURE)
@@ -2755,7 +2758,8 @@ void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollDat
         if (member->type != type)
             continue;
 
-        if (uint32 entry = spawnedEntry(member))
+        uint32 entry = member->spawnId != spawningId ? spawnedEntry(member) : 0;
+        if (entry)
         {
             chosen[member->spawnId] = entry;
             ++counts[entry];
@@ -2811,7 +2815,7 @@ uint32 Map::ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
     if (itr == chosen.end())
     {
         // First member to spawn on this map: the whole group is rolled at once
-        RollSpawnGroup(data->spawnGroupId, data->type, *roll);
+        RollSpawnGroup(data->spawnGroupId, data->type, *roll, spawnId);
         itr = chosen.find(spawnId);
         return itr != chosen.end() ? itr->second : ownEntry;
     }
