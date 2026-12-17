@@ -20,9 +20,9 @@ import (
 
 // PR: https://github.com/azerothcore/azerothcore-wotlk/pull/28488
 //
-// A spawn point can list the entries it spawns as (`creature_spawn_entry`,
-// `gameobject_spawn_entry`). These tests read the lists from the world database, so they
-// follow the data, and assert what a player sees on the spawn points.
+// A spawn point can list the entries it spawns as (`spawn_entry`). These tests read the
+// lists from the world database, so they follow the data, and assert what a player sees
+// on the spawn points.
 //
 // Respawns are forced with GM commands (`.respawn creature guid`, `.gobject respawn`)
 // so a cycle takes seconds, not the spawn's own timer. The commands only set the timer
@@ -70,13 +70,17 @@ func worldDB(t *testing.T) *sql.DB {
 // entry list contains `anyEntry`, each with its whole list.
 func spawnPoints(t *testing.T, db *sql.DB, table string, mapID, anyEntry uint32) []spawnPoint {
 	t.Helper()
+	spawnType := 0 // `spawn_entry`.`spawnType`: 0 = creature, 1 = gameobject
+	if table == "gameobject" {
+		spawnType = 1
+	}
 	query := fmt.Sprintf("SELECT s.guid, s.id, s.position_x, s.position_y, s.position_z, e.entry "+
-		"FROM `%s` s JOIN `%s_spawn_entry` e ON e.guid = s.guid "+
-		"WHERE s.map = ? AND s.guid IN (SELECT guid FROM `%s_spawn_entry` WHERE entry = ?) "+
-		"ORDER BY s.guid, e.Idx", table, table, table)
-	rows, err := db.Query(query, mapID, anyEntry)
+		"FROM `%s` s JOIN `spawn_entry` e ON e.spawnType = ? AND e.spawnId = s.guid "+
+		"WHERE s.map = ? AND s.guid IN (SELECT spawnId FROM `spawn_entry` WHERE spawnType = ? AND entry = ?) "+
+		"ORDER BY s.guid, e.Idx", table)
+	rows, err := db.Query(query, spawnType, mapID, spawnType, anyEntry)
 	if err != nil {
-		e2eharness.Preconditionf(t, "%s_spawn_entry is not readable (pending SQL not applied?): %v", table, err)
+		e2eharness.Preconditionf(t, "spawn_entry is not readable (pending SQL not applied?): %v", err)
 	}
 	defer rows.Close()
 

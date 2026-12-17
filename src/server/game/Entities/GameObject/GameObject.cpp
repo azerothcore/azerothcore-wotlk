@@ -1476,8 +1476,9 @@ void GameObject::DeleteFromDB()
     stmt->SetData(0, m_spawnId);
     trans->Append(stmt);
 
-    stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_GAMEOBJECT_SPAWN_ENTRY);
-    stmt->SetData(0, m_spawnId);
+    stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_SPAWN_ENTRY);
+    stmt->SetData(0, uint8(SPAWN_TYPE_GAMEOBJECT));
+    stmt->SetData(1, m_spawnId);
     trans->Append(stmt);
 
     WorldDatabase.CommitTransaction(trans);

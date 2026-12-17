@@ -63,7 +63,7 @@ struct SpawnGroupTemplateData
     SpawnGroupFlags flags;
 };
 
-// One entry a spawn point can spawn as, from `creature_spawn_entry` / `gameobject_spawn_entry`
+// One entry a spawn point can spawn as, from `spawn_entry`
 struct SpawnEntryChoice
 {
     uint32 entry;

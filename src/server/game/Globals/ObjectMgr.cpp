@@ -8723,7 +8723,7 @@ bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spaw
         if (!GetCreatureTemplate(entry))
         {
             LOG_ERROR("sql.sql",
-                "Table `creature_spawn_entry` has creature (SpawnId: {}) with non-existing creature entry {}, skipped.",
+                "Table `spawn_entry` has creature (SpawnId: {}) with non-existing creature entry {}, skipped.",
                 spawnId, entry);
             return false;
         }
@@ -8731,7 +8731,7 @@ bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spaw
         if (IsCreatureDifficultyEntry(entry))
         {
             LOG_ERROR("sql.sql",
-                "Table `creature_spawn_entry` has creature (SpawnId: {}) with entry {} listed as difficulty template "
+                "Table `spawn_entry` has creature (SpawnId: {}) with entry {} listed as difficulty template "
                 "in `creature_template`, skipped.",
                 spawnId, entry);
             return false;
@@ -8741,7 +8741,7 @@ bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spaw
         int8 equipmentId = GetCreatureData(spawnId)->equipmentId;
         if (equipmentId != 0 && !GetEquipmentInfo(entry, equipmentId))
             LOG_ERROR("sql.sql",
-                "Table `creature_spawn_entry` has creature (SpawnId: {}) with entry {} where equipment_id {} not found "
+                "Table `spawn_entry` has creature (SpawnId: {}) with entry {} where equipment_id {} not found "
                 "in `creature_equip_template`.",
                 spawnId, entry, equipmentId);
 
@@ -8752,7 +8752,7 @@ bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spaw
     if (!gInfo)
     {
         LOG_ERROR("sql.sql",
-            "Table `gameobject_spawn_entry` has gameobject (GUID: {}) with non-existing gameobject entry {}, skipped.",
+            "Table `spawn_entry` has gameobject (GUID: {}) with non-existing gameobject entry {}, skipped.",
             spawnId, entry);
         return false;
     }
@@ -8760,7 +8760,7 @@ bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spaw
     if (gInfo->displayId && !sGameObjectDisplayInfoStore.LookupEntry(gInfo->displayId))
     {
         LOG_ERROR("sql.sql",
-            "Table `gameobject_spawn_entry` has gameobject (GUID: {}) with entry {} that has an invalid displayId "
+            "Table `spawn_entry` has gameobject (GUID: {}) with entry {} that has an invalid displayId "
             "({}), skipped.",
             spawnId, entry, gInfo->displayId);
         return false;
@@ -8771,7 +8771,7 @@ bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spaw
         IsGameObjectStaticTransport(GetGameObjectData(spawnId)->id))
     {
         LOG_ERROR("sql.sql",
-            "Table `gameobject_spawn_entry` has gameobject (GUID: {}) with entry {}, but a transport spawn can't "
+            "Table `spawn_entry` has gameobject (GUID: {}) with entry {}, but a transport spawn can't "
             "change entry, skipped.", spawnId, entry);
         return false;
     }
@@ -8781,21 +8781,21 @@ bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spaw
 
 uint32 ObjectMgr::LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowType spawnId /*= 0*/)
 {
-    char const* table = type == SPAWN_TYPE_CREATURE ? "creature_spawn_entry" : "gameobject_spawn_entry";
     SpawnEntryContainer& store = _spawnEntryStore[type];
 
     QueryResult result;
     if (spawnId)
     {
         store.erase(spawnId);
-        //                                      0     1      2
-        result = WorldDatabase.Query("SELECT guid, entry, Probability FROM {} WHERE guid = {} ORDER BY Idx",
-            table, spawnId);
+        //                                       0       1         2
+        result = WorldDatabase.Query("SELECT spawnId, entry, Probability FROM spawn_entry "
+            "WHERE spawnType = {} AND spawnId = {} ORDER BY Idx", uint32(type), spawnId);
     }
     else
     {
         store.clear();
-        result = WorldDatabase.Query("SELECT guid, entry, Probability FROM {} ORDER BY guid, Idx", table);
+        result = WorldDatabase.Query("SELECT spawnId, entry, Probability FROM spawn_entry "
+            "WHERE spawnType = {} ORDER BY spawnId, Idx", uint32(type));
     }
 
     if (!result)
@@ -8813,7 +8813,8 @@ uint32 ObjectMgr::LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowTy
         if (!GetSpawnData(type, guid))
         {
             LOG_ERROR("sql.sql",
-                "Table `{}` has entry {} for non-existing spawn (GUID: {}), skipped.", table, entry, guid);
+                "Table `spawn_entry` has entry {} for non-existing spawn (spawnType: {}, spawnId: {}), skipped.",
+                entry, uint32(type), guid);
             continue;
         }
 
@@ -8823,8 +8824,8 @@ uint32 ObjectMgr::LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowTy
         if (probability < 0.0f)
         {
             LOG_ERROR("sql.sql",
-                "Table `{}` has spawn (GUID: {}) with entry {} at negative `Probability` {}, skipped.",
-                table, guid, entry, probability);
+                "Table `spawn_entry` has spawn (spawnType: {}, spawnId: {}) with entry {} at negative `Probability` "
+                "{}, skipped.", uint32(type), guid, entry, probability);
             continue;
         }
 
@@ -8839,8 +8840,8 @@ uint32 ObjectMgr::LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowTy
         if (std::none_of(entries.begin(), entries.end(),
             [ownEntry](SpawnEntryChoice const& choice) { return choice.entry == ownEntry; }))
             LOG_ERROR("sql.sql",
-                "Table `{}` does not list spawn (GUID: {}) under its own `id` {}, so it never spawns as that entry.",
-                table, guid, ownEntry);
+                "Table `spawn_entry` does not list spawn (spawnType: {}, spawnId: {}) under its own `id` {}, so it "
+                "never spawns as that entry.", uint32(type), guid, ownEntry);
     };
 
     if (spawnId)
@@ -8862,6 +8863,17 @@ void ObjectMgr::LoadSpawnEntries()
     uint32 count = 0;
     for (uint8 type = 0; type < SPAWN_TYPE_MAX; ++type)
         count += LoadSpawnEntriesOfType(SpawnObjectType(type));
+
+    QueryResult result = WorldDatabase.Query("SELECT DISTINCT spawnType FROM spawn_entry WHERE spawnType >= {}",
+        uint32(SPAWN_TYPE_MAX));
+    if (result)
+    {
+        do
+        {
+            LOG_ERROR("sql.sql", "Table `spawn_entry` has invalid `spawnType` {}, its rows are skipped.",
+                uint32((*result)[0].Get<uint8>()));
+        } while (result->NextRow());
+    }
 
     LOG_INFO("server.loading", ">> Loaded {} spawn entries in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");

@@ -79,7 +79,7 @@ public:
         uint32 creatureCount = 0;
         // Spawns of that `id`, and spawns that can roll it from their own list or their spawn group's
         std::string const where = Acore::StringFormat("id = {0} "
-            "OR guid IN (SELECT guid FROM creature_spawn_entry WHERE entry = {0}) "
+            "OR guid IN (SELECT spawnId FROM spawn_entry WHERE spawnType = 0 AND entry = {0}) "
             "OR guid IN (SELECT g.spawnId FROM spawn_group g JOIN spawn_group_entry e "
             "ON e.groupId = g.groupId AND e.spawnType = g.spawnType WHERE g.spawnType = 0 AND e.entry = {0})",
             uint32(creatureId));

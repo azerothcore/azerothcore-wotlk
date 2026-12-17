@@ -2,29 +2,19 @@
 -- Entries a spawn point can spawn as, with a relative weight each, the way `creature_template_model`
 -- lists the displays of a template. A spawn with rows here rolls among them on every (re)spawn; the
 -- rows are its whole roll, so its own `creature`.`id` / `gameobject`.`id` has to be one of them.
-CREATE TABLE IF NOT EXISTS `creature_spawn_entry` (
-  `guid` int unsigned NOT NULL COMMENT 'creature.guid',
+-- `spawnType` and `spawnId` name the spawn as `spawn_group` does.
+CREATE TABLE IF NOT EXISTS `spawn_entry` (
+  `spawnType` tinyint unsigned NOT NULL COMMENT '0 = creature, 1 = gameobject',
+  `spawnId` int unsigned NOT NULL COMMENT 'creature.guid or gameobject.guid',
   `Idx` tinyint unsigned NOT NULL DEFAULT 0,
-  `entry` int unsigned NOT NULL COMMENT 'creature_template.entry',
+  `entry` int unsigned NOT NULL COMMENT 'creature_template.entry or gameobject_template.entry',
   `Probability` float NOT NULL DEFAULT 1 COMMENT 'Relative weight; all 0 means equal odds',
   `VerifiedBuild` int DEFAULT NULL,
-  PRIMARY KEY (`guid`, `Idx`),
-  UNIQUE KEY `idx_guid_entry` (`guid`, `entry`),
-  KEY `idx_entry` (`entry`),
-  CONSTRAINT `creature_spawn_entry_chk_1` CHECK (`Probability` >= 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Entries a creature spawn point can spawn as';
-
-CREATE TABLE IF NOT EXISTS `gameobject_spawn_entry` (
-  `guid` int unsigned NOT NULL COMMENT 'gameobject.guid',
-  `Idx` tinyint unsigned NOT NULL DEFAULT 0,
-  `entry` int unsigned NOT NULL COMMENT 'gameobject_template.entry',
-  `Probability` float NOT NULL DEFAULT 1 COMMENT 'Relative weight; all 0 means equal odds',
-  `VerifiedBuild` int DEFAULT NULL,
-  PRIMARY KEY (`guid`, `Idx`),
-  UNIQUE KEY `idx_guid_entry` (`guid`, `entry`),
-  KEY `idx_entry` (`entry`),
-  CONSTRAINT `gameobject_spawn_entry_chk_1` CHECK (`Probability` >= 0)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Entries a gameobject spawn point can spawn as';
+  PRIMARY KEY (`spawnType`, `spawnId`, `Idx`),
+  UNIQUE KEY `idx_spawn_entry` (`spawnType`, `spawnId`, `entry`),
+  KEY `idx_entry` (`spawnType`, `entry`),
+  CONSTRAINT `spawn_entry_chk_1` CHECK (`Probability` >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Entries a spawn point can spawn as';
 
 -- Spawn groups can set the entries of their members, as cMaNGOS spawn groups do: an entry is given to
 -- `minCount` members first, then the rest is picked by `chance` (percent, 0 = equal odds among what is
@@ -46,13 +36,13 @@ ALTER TABLE `spawn_group` ADD COLUMN `chance` float NOT NULL DEFAULT 0 COMMENT '
 -- Move `creature_multispawn` over. It held only the alternatives, at equal odds with the spawn's own
 -- `id`, so the own entry becomes Idx 0 and every row gets the same weight. Rows repeating the own
 -- entry and rows of deleted spawns are left behind.
-DELETE FROM `creature_spawn_entry` WHERE `guid` IN (SELECT `spawnId` FROM `creature_multispawn`);
-INSERT INTO `creature_spawn_entry` (`guid`, `Idx`, `entry`, `Probability`)
-SELECT `c`.`guid`, 0, `c`.`id`, 1
+DELETE FROM `spawn_entry` WHERE `spawnType` = 0 AND `spawnId` IN (SELECT `spawnId` FROM `creature_multispawn`);
+INSERT INTO `spawn_entry` (`spawnType`, `spawnId`, `Idx`, `entry`, `Probability`)
+SELECT 0, `c`.`guid`, 0, `c`.`id`, 1
 FROM `creature` `c`
 WHERE EXISTS (SELECT 1 FROM `creature_multispawn` `m` WHERE `m`.`spawnId` = `c`.`guid` AND `m`.`entry` <> `c`.`id`)
 UNION ALL
-SELECT `m`.`spawnId`, (
+SELECT 0, `m`.`spawnId`, (
   SELECT
     COUNT(*)
   FROM `creature_multispawn` `m2`
