@@ -1225,7 +1225,7 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
 
         // prevent kill only if killed in duel and killed by opponent or opponent controlled creature
         Player* opponent = victim->ToPlayer()->duel->Opponent;
-        if (opponent == attacker || opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself())
+        if (opponent == attacker || (attacker != victim && opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself()))
             damage = health - 1;
 
         duel_hasEnded = true;
