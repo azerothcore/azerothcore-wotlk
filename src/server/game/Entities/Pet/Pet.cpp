@@ -1458,14 +1458,9 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                 if (aur->GetEffect(0))
                     aur->GetEffect(0)->SetAmount(-aurEff->GetSpellInfo()->Effects[EFFECT_2].CalcValue());
 
-        // only the permanent ghoul is a pet
-        if (IsPet())
-        {
-            AddAura(SPELL_DK_PET_SCALING_01, this);
-            AddAura(SPELL_DK_PET_SCALING_02, this);
-            AddAura(SPELL_DK_PET_SCALING_03, this);
-        }
-
+        AddAura(SPELL_DK_PET_SCALING_01, this);
+        AddAura(SPELL_DK_PET_SCALING_02, this);
+        AddAura(SPELL_DK_PET_SCALING_03, this);
         AddAura(SPELL_PET_SCALING_MASTER_03, this);
         AddAura(SPELL_PET_SCALING_MASTER_06, this);
     }
