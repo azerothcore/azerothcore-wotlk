@@ -377,9 +377,10 @@ void WorldSession::HandleGroupUninviteGuidOpcode(WorldPacket& recvData)
                 if (Aura* dungeonCooldownAura = kickTarget->GetAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN))
                 {
                     int32 elapsedTime = dungeonCooldownAura->GetMaxDuration() - dungeonCooldownAura->GetDuration();
-                    if (static_cast<int32>(sWorld->getIntConfig(CONFIG_LFG_KICK_PREVENTION_TIMER)) > elapsedTime)
+                    uint32 preventionTime = sWorld->getIntConfig(CONFIG_LFG_KICK_PREVENTION_TIMER) * IN_MILLISECONDS;
+                    if (static_cast<int32>(preventionTime) > elapsedTime)
                     {
-                        SendPartyResult(PARTY_OP_UNINVITE, name, res, (sWorld->getIntConfig(CONFIG_LFG_KICK_PREVENTION_TIMER) - elapsedTime) / 1000);
+                        SendPartyResult(PARTY_OP_UNINVITE, name, res, (preventionTime - elapsedTime) / IN_MILLISECONDS);
                     }
                 }
             }

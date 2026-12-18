@@ -46,6 +46,13 @@ public:
 
     void SetSocialForTest(PlayerSocial* social) { m_social = social; }
 
+    // GetTeamId(true) reads the original race, which setRace() leaves unchanged.
+    void SetRaceForTest(uint8 race)
+    {
+        m_realRace = race;
+        m_race = race;
+    }
+
     void SetZoneAndAreaForTest(uint32 zoneId, uint32 areaId)
     {
         _zoneId = zoneId;
