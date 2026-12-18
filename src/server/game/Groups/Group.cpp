@@ -243,8 +243,14 @@ bool Group::SelectNewPartyOrRaidLeader()
 
 void Group::StartLeaderOfflineTimer()
 {
+    uint32 const seconds = sWorld->getIntConfig(isRaidGroup() ? CONFIG_GROUP_LEADER_OFFLINE_TIMER_RAID
+        : CONFIG_GROUP_LEADER_OFFLINE_TIMER_PARTY);
+    // 0 disables the handover: the leader keeps lead while offline
+    if (!seconds)
+        return;
+
     LeaderOffline = true;
-    LeaderOfflineTimer.Reset(2 * MINUTE * IN_MILLISECONDS);
+    LeaderOfflineTimer.Reset(seconds * IN_MILLISECONDS);
 }
 
 void Group::StopLeaderOfflineTimer()

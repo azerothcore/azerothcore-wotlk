@@ -554,6 +554,10 @@ void WorldConfig::BuildConfigCache()
     SetConfigValue<uint32>(CONFIG_LFG_MAIL_ITEM_ON_FULL_INVENTORY, "LFG.MailItemOnFullInventory", 0);
 
     SetConfigValue<bool>(CONFIG_LEAVE_GROUP_ON_LOGOUT, "LeaveGroupOnLogout.Enabled", false);
+    SetConfigValue<uint32>(CONFIG_GROUP_LEADER_OFFLINE_TIMER_PARTY, "Group.LeaderOfflineTimer.Party", 120,
+        ConfigValueCache::Reloadable::Yes, [](uint32 const& value) { return value <= DAY; }, "<= 86400");
+    SetConfigValue<uint32>(CONFIG_GROUP_LEADER_OFFLINE_TIMER_RAID, "Group.LeaderOfflineTimer.Raid", 120,
+        ConfigValueCache::Reloadable::Yes, [](uint32 const& value) { return value <= DAY; }, "<= 86400");
 
     SetConfigValue<uint32>(CONFIG_RANDOM_ROLL_MAXIMUM, "Group.RandomRollMaximum", 1000000);
 

@@ -3452,6 +3452,25 @@ Rate.RepairCost = 1
 LeaveGroupOnLogout.Enabled = 0
 
 #
+#    Group.LeaderOfflineTimer.Party
+#    Group.LeaderOfflineTimer.Raid
+#        Description: Seconds a party (Party) or raid (Raid) leader can stay offline before
+#                     leadership passes to an online member (in a raid, assistants first).
+#                     The group type is the one when the leader logs out. If nobody is online
+#                     when the time runs out, the handover is retried every 10 seconds.
+#                     Dungeon Finder and battleground groups never hand over leadership,
+#                     and neither does cluster mode (the group service owns leadership).
+#                     A reloaded value applies from the next leader logout; a leader who
+#                     is already offline keeps the time chosen when they logged out.
+#                     Values above the range are rejected and the default is used.
+#        Range:       0-86400
+#        Default:     120 - (2 minutes)
+#                     0   - (Disabled, the leader keeps lead while offline)
+
+Group.LeaderOfflineTimer.Party = 120
+Group.LeaderOfflineTimer.Raid = 120
+
+#
 #    Group.Raid.LevelRestriction
 #
 #        Description: The Group members need to the same, or higher level than the specified value.
