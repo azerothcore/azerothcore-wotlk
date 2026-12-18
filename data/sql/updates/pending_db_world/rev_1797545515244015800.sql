@@ -92,21 +92,34 @@ DELETE FROM `creature` WHERE `id`=26823 AND `guid` IN (114735); -- Howling Wolva
 DELETE FROM `creature` WHERE `id`=29486 AND `guid` IN (100301); -- Tamed Shoveltusk
 
 -- Trainer or Shaman: these 13 posts hold either, about evenly (WotLK Classic: Trainer 49 / Shaman 45 sightings); every other post always holds the same one
-DELETE FROM `creature_multispawn` WHERE `spawnId` IN (114737, 114739, 114748, 114749, 114763, 114835, 114836, 114838, 114839, 114840, 114842, 114847, 114849);
-INSERT INTO `creature_multispawn` (`spawnId`, `entry`) VALUES
-(114737, 26825), -- Howling Wolvar Shaman
-(114739, 26825), -- Howling Wolvar Shaman
-(114748, 26825), -- Howling Wolvar Shaman
-(114749, 26825), -- Howling Wolvar Shaman
-(114763, 26825), -- Howling Wolvar Shaman
-(114835, 26825), -- Howling Wolvar Shaman
-(114836, 26825), -- Howling Wolvar Shaman
-(114838, 26825), -- Howling Wolvar Shaman
-(114839, 26825), -- Howling Wolvar Shaman
-(114840, 26825), -- Howling Wolvar Shaman
-(114842, 26825), -- Howling Wolvar Shaman
-(114847, 26825), -- Howling Wolvar Shaman
-(114849, 26825); -- Howling Wolvar Shaman
+DELETE FROM `spawn_entry` WHERE `spawnType` = 0 AND `spawnId` IN (114737, 114739, 114748, 114749, 114763, 114835, 114836, 114838, 114839, 114840, 114842, 114847, 114849);
+INSERT INTO `spawn_entry` (`spawnType`, `spawnId`, `Idx`, `entry`, `Probability`) VALUES
+(0, 114737, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114737, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114739, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114739, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114748, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114748, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114749, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114749, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114763, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114763, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114835, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114835, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114836, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114836, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114838, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114838, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114839, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114839, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114840, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114840, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114842, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114842, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114847, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114847, 1, 26825, 1), -- Howling Wolvar Shaman
+(0, 114849, 0, 26823, 1), -- Howling Wolvar Trainer
+(0, 114849, 1, 26825, 1); -- Howling Wolvar Shaman
 
 -- Paths: one sniffed lap each, no pauses at any node (Retail and Classic walk the same nodes)
 DELETE FROM `waypoint_data` WHERE `id` IN (1147480, 1147530, 1147590, 1147610);
