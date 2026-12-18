@@ -278,13 +278,17 @@ namespace VMAP
         char chunk[8];
         char tiled = '\0';
 
-        if (readChunk(rf, chunk, VMAP_MAGIC, 8) && fread(&tiled, sizeof(char), 1, rf) == 1 &&
-                readChunk(rf, chunk, "NODE", 4) && iTree.readFromFile(rf))
+        // An outdated or corrupt file: reading on would treat the rest of it as model spawns
+        if (!readChunk(rf, chunk, VMAP_MAGIC, 8) || fread(&tiled, sizeof(char), 1, rf) != 1 ||
+            !readChunk(rf, chunk, "NODE", 4) || !iTree.readFromFile(rf))
         {
-            iNTreeValues = iTree.primCount();
-            iTreeValues = new ModelInstance[iNTreeValues];
-            success = readChunk(rf, chunk, "GOBJ", 4);
+            fclose(rf);
+            return false;
         }
+
+        iNTreeValues = iTree.primCount();
+        iTreeValues = new ModelInstance[iNTreeValues];
+        success = readChunk(rf, chunk, "GOBJ", 4);
 
         iIsTiled = bool(tiled);
 
