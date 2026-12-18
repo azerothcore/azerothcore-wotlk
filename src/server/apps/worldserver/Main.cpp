@@ -747,9 +747,10 @@ bool LoadRealmInfo(Acore::Asio::IoContext& ioContext)
 
     uint32 build = fields[11].Get<uint32>();
     std::string version = Acore::StringFormat("build {}", build);
-    if (QueryResult buildInfo = LoginDatabase.Query("SELECT CONCAT(majorVersion, '.', minorVersion, '.', "
-        "bugfixVersion, IFNULL(hotfixVersion, '')) FROM build_info WHERE build = {}", build))
-        version = (*buildInfo)[0].Get<std::string>();
+    LoginDatabasePreparedStatement* stmt = LoginDatabase.GetPreparedStatement(LOGIN_SEL_BUILD_VERSION);
+    stmt->SetData(0, build);
+    if (PreparedQueryResult buildInfo = LoginDatabase.Query(stmt))
+        version = buildInfo->Fetch()[0].Get<std::string>();
 
     LOG_INFO("server.loading", "> Realm:                {}", Realm::FormatInfo(realm.Id.Realm, realm.Name, version,
         fields[2].Get<std::string>(), fields[3].Get<std::string>(), fields[5].Get<uint16>(), fields[6].Get<uint8>(),

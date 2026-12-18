@@ -26,14 +26,12 @@
 namespace
 {
     // Names the client shows as tabs in the realm list, index is `realmlist`.`timezone`
-    constexpr std::array<std::string_view, 60> RealmTimezoneNames =
+    constexpr std::array<std::string_view, 38> RealmTimezoneNames =
     {
         "", "Development", "United States", "Oceanic", "Latin America", "Tournament", "Korea", "Tournament", "English",
         "German", "French", "Spanish", "Russian", "Tournament", "Taiwan", "Tournament", "China", "CN1", "CN2", "CN3",
         "CN4", "CN5", "CN6", "CN7", "CN8", "Tournament", "Test Server", "Tournament", "QA Server", "CN9",
-        "Test Server 2", "CN10", "CTC", "CNC", "CN1/4", "CN2/6/9", "CN3/7", "Russian Tournament", "CN5/8", "CN11",
-        "CN12", "CN13", "CN14", "CN15", "CN16", "CN17", "CN18", "CN19", "CN20", "Brazil", "Italian", "Hyrule",
-        "QA2 Test", "", "", "Recommended Realm", "Test", "Recommended Realm", "", "Future Test"
+        "Test Server 2", "CN10", "CTC", "CNC", "CN1/4", "CN2/6/9", "CN3/7", "CN5/8"
     };
 
     constexpr std::array<std::string_view, SEC_ADMINISTRATOR + 1> SecurityLevelNames =

@@ -146,6 +146,8 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
 
     _realms.clear();
 
+    std::set<RealmHandle> hiddenRealms;
+
     // Circle through results and add them to the realm map
     if (result)
     {
@@ -169,17 +171,18 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
                 std::string const realmInfo = Realm::FormatInfo(realmId, name, GetBuildVersion(build),
                     externalAddressString, localAddressString, port, icon, realmTimezone, allowedSecurityLevel);
 
-                // Set when a worldserver stopped before it finished loading, such a realm is not sent to the clients
+                // A worldserver sets version mismatch while it loads and the authserver sets offline when it starts.
+                // Both together: the worldserver is still loading or stopped while loading. Not sent to the clients
                 if (flag == (REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE))
                 {
-                    if (_hiddenRealms.insert(id).second)
+                    if (!_hiddenRealms.count(id))
                         LOG_WARN("server.authserver", "Hidden realm: {}. It has flag 3 (offline and version mismatch) "
-                            "in the realmlist table. Start its worldserver to show it again.", realmInfo);
+                            "in the realmlist table. It is shown again once its worldserver has finished loading.",
+                            realmInfo);
 
+                    hiddenRealms.insert(id);
                     continue;
                 }
-
-                _hiddenRealms.erase(id);
 
                 Optional<boost::asio::ip::tcp::endpoint> externalAddress = _resolver->Resolve(boost::asio::ip::tcp::v4(), externalAddressString, "");
                 if (!externalAddress)
@@ -238,6 +241,9 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
 
     for (auto itr = existingRealms.begin(); itr != existingRealms.end(); ++itr)
         LOG_INFO("server.authserver", "Removed realm: [{}] \"{}\"", itr->first.Realm, itr->second);
+
+    // Rebuilt on every update, so a realm that was deleted or shown again is warned about the next time it is hidden
+    _hiddenRealms = std::move(hiddenRealms);
 
     if (_updateInterval)
     {
