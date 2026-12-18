@@ -8273,7 +8273,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                     if (!allowedLooters.empty())
                         for (ObjectGuid const& allowedGuid : allowedLooters)
                             if (Player* allowedPlayer = ObjectAccessor::FindPlayer(allowedGuid))
-                                loot->FillNotNormalLootFor(allowedPlayer);
+                                loot->FillNotNormalLootFor(allowedPlayer, go);
                 }
             }
             if (GameObjectTemplateAddon const* addon = go->GetTemplateAddon())

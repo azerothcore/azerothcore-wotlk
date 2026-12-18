@@ -721,7 +721,7 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
             {
                 if (player->IsAtLootRewardDistance(lootSource ? lootSource : lootOwner))
                 {
-                    FillNotNormalLootFor(player);
+                    FillNotNormalLootFor(player, lootSource);
                 }
             }
         }
@@ -740,13 +740,13 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
     return true;
 }
 
-void Loot::FillNotNormalLootFor(Player* player)
+void Loot::FillNotNormalLootFor(Player* player, WorldObject const* lootSource)
 {
     ObjectGuid playerGuid = player->GetGUID();
 
     QuestItemMap::const_iterator qmapitr = PlayerQuestItems.find(playerGuid);
     if (qmapitr == PlayerQuestItems.end())
-        FillQuestLoot(player);
+        FillQuestLoot(player, lootSource);
 
     qmapitr = PlayerFFAItems.find(playerGuid);
     if (qmapitr == PlayerFFAItems.end())
@@ -800,14 +800,29 @@ QuestItemList* Loot::FillFFALoot(Player* player)
     return ql;
 }
 
-QuestItemList* Loot::FillQuestLoot(Player* player)
+static bool IsAllowedForMasterLootCandidate(LootItem const& item, Group const* group, WorldObject const* lootSource,
+                                            ObjectGuid source)
+{
+    for (GroupReference const* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (group->IsMasterLootCandidate(member, lootSource) && item.AllowedForPlayer(member, source))
+            return true;
+    }
+
+    return false;
+}
+
+QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource)
 {
     if (items.size() == MAX_NR_LOOT_ITEMS)
         return nullptr;
 
     QuestItemList* ql = new QuestItemList();
 
-    bool isMasterLooter = player->GetGroup() && player->GetGroup()->GetLootMethod() == MASTER_LOOT && player->GetGroup()->GetMasterLooterGuid() == player->GetGUID();
+    Group const* group = player->GetGroup();
+    bool isMasterLooter = group && group->GetLootMethod() == MASTER_LOOT &&
+                          group->GetMasterLooterGuid() == player->GetGUID();
 
     for (uint8 i = 0; i < quest_items.size(); ++i)
     {
@@ -817,7 +832,10 @@ QuestItemList* Loot::FillQuestLoot(Player* player)
 
         bool allowed = item.AllowedForPlayer(player, sourceWorldObjectGUID);
 
-        if (!allowed && !isMasterLooter)
+        // The master looter lists a quest item they cannot loot only to give it to a candidate who can;
+        // free-for-all items cannot be given.
+        if (!allowed && (item.freeforall || !isMasterLooter ||
+                         !IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID)))
             continue;
 
         ql->push_back(QuestItem(i));
