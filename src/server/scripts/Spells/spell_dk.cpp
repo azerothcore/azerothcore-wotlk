@@ -785,6 +785,12 @@ class spell_dk_scent_of_blood_trigger : public AuraScript
     }
 };
 
+enum DeathKnightPetScalingMisc
+{
+    SPELL_HEROIC_PRESENCE        = 6562,
+    SPELL_HEROIC_PRESENCE_CASTER = 28878
+};
+
 /* 51996 - Death Knight Pet Scaling 02
    54566 - Death Knight Pet Scaling 01
    61697 - Death Knight Pet Scaling 03 */
@@ -861,8 +867,13 @@ class spell_dk_pet_scaling : public AuraScript
     void CalculateHitAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
         if (Unit* caster = GetCaster())
+        {
             if (Player* owner = caster->GetSpellModOwner())
-                amount = static_cast<int32>(owner->m_modMeleeHitChance);
+            {
+                int32 heroicPresence = owner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE, [](AuraEffect const* aurEff) { return aurEff->GetId() == SPELL_HEROIC_PRESENCE || aurEff->GetId() == SPELL_HEROIC_PRESENCE_CASTER; });
+                amount = static_cast<int32>(owner->m_modMeleeHitChance - heroicPresence);
+            }
+        }
     }
 
     void HandleEffectApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
