@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DBCStores.h"
 #include "Group.h"
 #include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
@@ -33,6 +34,10 @@ namespace
 constexpr uint32 TEST_LOOT_ITEM_ID = 900100;
 constexpr uint32 TEST_QUEST_ITEM_A_ID = 900101;
 constexpr uint32 TEST_QUEST_ITEM_B_ID = 900102;
+
+// ChrRaces.dbc TeamID values
+constexpr uint32 TEST_TEAM_ID_HORDE = 1;
+constexpr uint32 TEST_TEAM_ID_ALLIANCE = 7;
 
 struct LootErrorEvent
 {
@@ -137,6 +142,14 @@ ItemTemplate MakeTestItemTemplate(uint32 entry, ItemFlags2 flags2 = ItemFlags2(0
     return tmpl;
 }
 
+ChrRacesEntry* MakeRaceEntry(uint32 raceId, uint32 teamId)
+{
+    auto* entry = new ChrRacesEntry();
+    entry->RaceID = raceId;
+    entry->TeamID = teamId;
+    return entry;
+}
+
 class MasterLootGiveTest : public IntegrationTestFixture
 {
 protected:
@@ -146,6 +159,10 @@ protected:
         MasterLootPacketCapture::EnsureRegistered();
 
         ON_CALL(*GetWorldMock(), getFloatConfig(CONFIG_GROUP_XP_DISTANCE)).WillByDefault(Return(74.0f));
+
+        // Without these, Player::TeamIdForRace puts every race in the Alliance.
+        sChrRacesStore.SetEntry(RACE_HUMAN, MakeRaceEntry(RACE_HUMAN, TEST_TEAM_ID_ALLIANCE));
+        sChrRacesStore.SetEntry(RACE_ORC, MakeRaceEntry(RACE_ORC, TEST_TEAM_ID_HORDE));
 
         _itemTemplate = MakeTestItemTemplate(TEST_LOOT_ITEM_ID);
         _questItemATemplate = MakeTestItemTemplate(TEST_QUEST_ITEM_A_ID, ITEM_FLAG2_FACTION_HORDE);
@@ -163,19 +180,19 @@ protected:
 
         Master = CreateTestPlayer(9101, "MasterLooter");
         Master->SetName("MasterLooter");
-        Master->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_HUMAN);
+        Master->SetRaceForTest(RACE_HUMAN);
         Master->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
         ObjectAccessor::AddObject<Player>(Master);
 
         Member = CreateTestPlayer(9102, "LootMember");
         Member->SetName("LootMember");
-        Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_HUMAN);
+        Member->SetRaceForTest(RACE_HUMAN);
         Member->Relocate(5.0f, 0.0f, 0.0f, 0.0f);
         ObjectAccessor::AddObject<Player>(Member);
 
         FarMember = CreateTestPlayer(9103, "FarMember");
         FarMember->SetName("FarMember");
-        FarMember->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_HUMAN);
+        FarMember->SetRaceForTest(RACE_HUMAN);
         FarMember->Relocate(150.0f, 0.0f, 0.0f, 0.0f);
         ObjectAccessor::AddObject<Player>(FarMember);
 
@@ -215,6 +232,9 @@ protected:
         }
 
         GroupObj.reset();
+
+        sChrRacesStore.SetEntry(RACE_HUMAN, nullptr);
+        sChrRacesStore.SetEntry(RACE_ORC, nullptr);
 
         IntegrationTestFixture::TearDown();
 
@@ -447,7 +467,7 @@ TEST_F(MasterLootGiveTest, ResolvesQuestItemByMasterLooterSlot)
 TEST_F(MasterLootGiveTest, GivesFollowLootRulesQuestItemWhenMasterLooterIsNotAllowed)
 {
     // Master is Horde, Member is Alliance, and the quest item is Alliance-only with follow_loot_rules.
-    Master->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    Master->SetRaceForTest(RACE_ORC);
 
     LootItem qB{};
     qB.itemid = TEST_QUEST_ITEM_B_ID;
@@ -487,7 +507,7 @@ TEST_F(MasterLootGiveTest, HidesQuestItemNoCandidateCanLoot)
 TEST_F(MasterLootGiveTest, HidesQuestItemOnlyOutOfRangeMemberCanLoot)
 {
     // Only FarMember can loot the Horde-only item, and FarMember is out of loot range in the open world.
-    FarMember->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    FarMember->SetRaceForTest(RACE_ORC);
     AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false);
 
     Corpse->loot.FillNotNormalLootFor(Master, Corpse);
@@ -500,7 +520,7 @@ TEST_F(MasterLootGiveTest, HidesQuestItemOnlyOutOfRangeMemberCanLoot)
 TEST_F(MasterLootGiveTest, HidesQuestItemFromMasterLooterInPersonalLoot)
 {
     // Member could loot the Horde-only item, but personal loot passes no looted object to check candidates against.
-    Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    Member->SetRaceForTest(RACE_ORC);
     AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false);
 
     Corpse->loot.FillNotNormalLootFor(Master);
@@ -512,7 +532,7 @@ TEST_F(MasterLootGiveTest, HidesQuestItemFromMasterLooterInPersonalLoot)
 TEST_F(MasterLootGiveTest, HidesFreeForAllQuestItemMasterLooterCannotLoot)
 {
     // Only Member can loot the Horde-only item, and a free-for-all item cannot be given by the master looter.
-    Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    Member->SetRaceForTest(RACE_ORC);
     AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false).freeforall = true;
 
     Corpse->loot.FillNotNormalLootFor(Master, Corpse);
@@ -528,7 +548,7 @@ TEST_F(MasterLootGiveTest, HidesFreeForAllQuestItemMasterLooterCannotLoot)
 TEST_F(MasterLootGiveTest, ShowsQuestItemOnlyCandidateCanLootAndGivesIt)
 {
     // Only Member can loot the Horde-only item; Master's list is built before Member's.
-    Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    Member->SetRaceForTest(RACE_ORC);
     AddQuestLootItem(TEST_QUEST_ITEM_A_ID, false);
 
     Corpse->loot.FillNotNormalLootFor(Master, Corpse);
@@ -551,7 +571,7 @@ TEST_F(MasterLootGiveTest, ShowsQuestItemOnlyCandidateCanLootAndGivesIt)
 TEST_F(MasterLootGiveTest, ShowsFollowLootRulesQuestItemBuiltAfterCandidateAndGivesIt)
 {
     // Only Member can loot the Alliance-only item; Master's list is built after Member's.
-    Master->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    Master->SetRaceForTest(RACE_ORC);
     AddQuestLootItem(TEST_QUEST_ITEM_B_ID, true);
 
     Corpse->loot.FillNotNormalLootFor(Member, Corpse);
@@ -570,8 +590,8 @@ TEST_F(MasterLootGiveTest, ShowsFollowLootRulesQuestItemBuiltAfterCandidateAndGi
 TEST_F(MasterLootGiveTest, KeepsQuestItemMasterLooterCanLoot)
 {
     // Only Master can loot the Alliance-only item.
-    Member->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
-    FarMember->SetByteValue(UNIT_FIELD_BYTES_0, 0, RACE_ORC);
+    Member->SetRaceForTest(RACE_ORC);
+    FarMember->SetRaceForTest(RACE_ORC);
     AddQuestLootItem(TEST_QUEST_ITEM_B_ID, false);
 
     Corpse->loot.FillNotNormalLootFor(Master, Corpse);
