@@ -406,7 +406,7 @@ UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (26823, 26825
 -- Trainers and Wild Shoveltusks run their entry script under their spawns' own rows (ids from 1000, clear of the entry rows)
 UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x08000000 WHERE `entry` IN (26823, 29487);
 
--- Combat spells: the cMaNGOS spell lists (from their sniff parse), with the first cast from our sniffs where they show one. Trainer: Net at aggro and again as each 3 s root ends (1 of 16 sniffed Trainers netted again, 3.2 s later), Quick Feet first 5-13 s in (2 casts in WotLK Classic, 4.9 and 13.0 s), Pummel on a caster in melee range
+-- Combat spells: the cMaNGOS charmed spell lists (the spells each Wolvar has, from their sniff parse; repeats are the cooldowns those lists give), with the first cast from our sniffs where they show one. Trainer: Net at aggro and again as each 3 s root ends (1 of 16 sniffed Trainers netted again, 3.2 s later), Quick Feet first 5-13 s in (2 casts in WotLK Classic, 4.9 and 13.0 s), Pummel on a player casting in melee range, checked every 13.6-14.3 s
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 26823);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (26823, 0, 0, 0, 0, 0, 100, 0, 0, 0, 3200, 3200, 0, 0, 11, 31290, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - In Combat - Cast ''Net'''),
@@ -527,10 +527,10 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (26825, 0, 0, 0, 0, 0, 100, 0, 3000, 3000, 6511, 7405, 0, 0, 11, 13281, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Shaman - In Combat - Cast ''Earth Shock'''),
 (26825, 0, 1, 0, 0, 0, 100, 0, 0, 0, 3200, 3200, 0, 0, 11, 26098, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Shaman - In Combat - Cast ''Lightning Bolt''');
 
--- Lookout: Throw Spear every 4.65 s
+-- Lookout: Throw Spear first 3-4 s in (one cast sniffed, 3.6 s after aggro), then every 4.65 s
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 26827);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(26827, 0, 0, 0, 0, 0, 100, 0, 0, 0, 4651, 4651, 0, 0, 11, 43413, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Lookout - In Combat - Cast ''Throw Spear''');
+(26827, 0, 0, 0, 0, 0, 100, 0, 3000, 4000, 4651, 4651, 0, 0, 11, 43413, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Lookout - In Combat - Cast ''Throw Spear''');
 
 -- Wolvar Net only hits Wild Shoveltusks; a tamer starts only next to one and tames only after running up. A chase starts and ends only out of combat: one started in a fight would resume after it, and the evade home would drop the fight
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceGroup` = 3 AND `SourceEntry` = 49453;
