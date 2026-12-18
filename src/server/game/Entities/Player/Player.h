@@ -2093,6 +2093,7 @@ public:
 
     void JoinedChannel(Channel* c);
     void LeftChannel(Channel* c);
+    [[nodiscard]] std::list<Channel*> const& GetJoinedChannels() const { return m_channels; }
     void SetBuiltInChannelJoined(uint32 channelId, bool joined);
     [[nodiscard]] bool HasBuiltInChannelJoined(uint32 channelId) const;
     void CleanupChannels();

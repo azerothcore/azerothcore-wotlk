@@ -260,13 +260,10 @@ protected:
 // cppcheck-suppress syntaxError
 TEST_F(BuiltInChannelTest, LeaveGeneralThenZoneChangeDoesNotRejoin)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     WorldPacket joinElwynn = MakeJoinPacket(TEST_CHANNEL_GENERAL, 1, "General - Elwynn Forest");
     PlayerA->GetSession()->HandleJoinChannel(joinElwynn);
 
-    Channel* generalElwynn = cMgr->GetChannel("General - Elwynn Forest", PlayerA, false);
+    Channel* generalElwynn = sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Elwynn Forest");
     ASSERT_NE(generalElwynn, nullptr);
     EXPECT_EQ(generalElwynn->GetNumPlayers(), 1u);
 
@@ -283,7 +280,7 @@ TEST_F(BuiltInChannelTest, LeaveGeneralThenZoneChangeDoesNotRejoin)
     PlayerA->SetZoneIdForTest(TEST_ZONE_WESTFALL);
     PlayerA->UpdateLocalChannels(TEST_ZONE_WESTFALL);
 
-    Channel* generalWestfall = cMgr->GetChannel("General - Westfall", PlayerA, false);
+    Channel* generalWestfall = sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Westfall");
     EXPECT_EQ(generalWestfall ? generalWestfall->GetNumPlayers() : 0u, 0u);
 
     EXPECT_TRUE(BuiltInChannelNotifyCapture::Events.empty());
@@ -292,7 +289,7 @@ TEST_F(BuiltInChannelTest, LeaveGeneralThenZoneChangeDoesNotRejoin)
     WorldPacket rejoinWestfall = MakeJoinPacket(TEST_CHANNEL_GENERAL, 0, "General - Westfall");
     PlayerA->GetSession()->HandleJoinChannel(rejoinWestfall);
 
-    generalWestfall = cMgr->GetChannel("General - Westfall", PlayerA, false);
+    generalWestfall = sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Westfall");
     ASSERT_NE(generalWestfall, nullptr);
     EXPECT_EQ(generalWestfall->GetNumPlayers(), 1u);
     ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
@@ -303,9 +300,6 @@ TEST_F(BuiltInChannelTest, LeaveGeneralThenZoneChangeDoesNotRejoin)
 // cppcheck-suppress syntaxError
 TEST_F(BuiltInChannelTest, NeverJoinedBuiltInChannelsNotJoinedOnZoneChange)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     WorldPacket joinElwynn = MakeJoinPacket(TEST_CHANNEL_GENERAL, 1, "General - Elwynn Forest");
     PlayerA->GetSession()->HandleJoinChannel(joinElwynn);
     BuiltInChannelNotifyCapture::Events.clear();
@@ -313,14 +307,14 @@ TEST_F(BuiltInChannelTest, NeverJoinedBuiltInChannelsNotJoinedOnZoneChange)
     PlayerA->SetZoneIdForTest(TEST_ZONE_WESTFALL);
     PlayerA->UpdateLocalChannels(TEST_ZONE_WESTFALL);
 
-    Channel* generalWestfall = cMgr->GetChannel("General - Westfall", PlayerA, false);
+    Channel* generalWestfall = sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Westfall");
     ASSERT_NE(generalWestfall, nullptr);
     EXPECT_EQ(generalWestfall->GetNumPlayers(), 1u);
 
-    Channel* localDef = cMgr->GetChannel("LocalDefense - Westfall", PlayerA, false);
+    Channel* localDef = sChannelMgr.GetChannel(TEAM_ALLIANCE, "LocalDefense - Westfall");
     EXPECT_EQ(localDef ? localDef->GetNumPlayers() : 0u, 0u);
 
-    Channel* worldDef = cMgr->GetChannel("WorldDefense", PlayerA, false);
+    Channel* worldDef = sChannelMgr.GetChannel(TEAM_ALLIANCE, "WorldDefense");
     EXPECT_EQ(worldDef ? worldDef->GetNumPlayers() : 0u, 0u);
 
     ASSERT_EQ(BuiltInChannelNotifyCapture::Events.size(), 1u);
@@ -331,9 +325,6 @@ TEST_F(BuiltInChannelTest, NeverJoinedBuiltInChannelsNotJoinedOnZoneChange)
 // cppcheck-suppress syntaxError
 TEST_F(BuiltInChannelTest, TradeAutoJoinSuspendsOnCityExitAndStopsAfterExplicitLeave)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     // Login auto-join outside city (silent = 1): no error sent, Trade remembered for city entry
     WorldPacket autoTrade = MakeJoinPacket(TEST_CHANNEL_TRADE, 1, "Trade - Elwynn Forest");
     PlayerA->GetSession()->HandleJoinChannel(autoTrade);
@@ -348,7 +339,7 @@ TEST_F(BuiltInChannelTest, TradeAutoJoinSuspendsOnCityExitAndStopsAfterExplicitL
     EXPECT_EQ(BuiltInChannelNotifyCapture::Events[0].ChatChannelId, TEST_CHANNEL_TRADE);
     std::string const tradeName = BuiltInChannelNotifyCapture::Events[0].ChannelName;
 
-    Channel* trade = cMgr->GetChannel(tradeName, PlayerA, false);
+    Channel* trade = sChannelMgr.GetChannel(TEAM_ALLIANCE, tradeName);
     ASSERT_NE(trade, nullptr);
     EXPECT_EQ(trade->GetNumPlayers(), 1u);
 
@@ -397,9 +388,6 @@ TEST_F(BuiltInChannelTest, TradeAutoJoinSuspendsOnCityExitAndStopsAfterExplicitL
 // cppcheck-suppress syntaxError
 TEST_F(BuiltInChannelTest, AlreadyJoinedBuiltInRepliesYouJoinedAndGlobalNotResentOnZoneChange)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     WorldPacket joinGeneral = MakeJoinPacket(TEST_CHANNEL_GENERAL, 1, "General - Elwynn Forest");
     PlayerA->GetSession()->HandleJoinChannel(joinGeneral);
     WorldPacket joinWorldDef = MakeJoinPacket(TEST_CHANNEL_WORLD_DEFENSE, 0, "WorldDefense");
@@ -419,7 +407,7 @@ TEST_F(BuiltInChannelTest, AlreadyJoinedBuiltInRepliesYouJoinedAndGlobalNotResen
     PlayerA->SetZoneIdForTest(TEST_ZONE_WESTFALL);
     PlayerA->UpdateLocalChannels(TEST_ZONE_WESTFALL);
 
-    Channel* worldDef = cMgr->GetChannel("WorldDefense", PlayerA, false);
+    Channel* worldDef = sChannelMgr.GetChannel(TEAM_ALLIANCE, "WorldDefense");
     ASSERT_NE(worldDef, nullptr);
     EXPECT_EQ(worldDef->GetNumPlayers(), 1u);
 
@@ -457,16 +445,13 @@ TEST_F(BuiltInChannelTest, RestrictedLfgDoesNotSpamOnCityEntry)
 // cppcheck-suppress syntaxError
 TEST_F(BuiltInChannelTest, JoinChannelAccepts110And127ByteNames)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     std::string const name110(110, 'a');
     std::string const name127(127, 'b');
 
     WorldPacket join110 = MakeJoinPacket(0, 0, name110);
     PlayerA->GetSession()->HandleJoinChannel(join110);
 
-    Channel* ch110 = cMgr->GetChannel(name110, PlayerA, false);
+    Channel* ch110 = sChannelMgr.GetChannel(TEAM_ALLIANCE, name110);
     ASSERT_NE(ch110, nullptr);
     EXPECT_EQ(ch110->GetNumPlayers(), 1u);
     ASSERT_FALSE(BuiltInChannelNotifyCapture::Events.empty());
@@ -477,7 +462,7 @@ TEST_F(BuiltInChannelTest, JoinChannelAccepts110And127ByteNames)
     WorldPacket join127 = MakeJoinPacket(0, 0, name127);
     PlayerA->GetSession()->HandleJoinChannel(join127);
 
-    Channel* ch127 = cMgr->GetChannel(name127, PlayerA, false);
+    Channel* ch127 = sChannelMgr.GetChannel(TEAM_ALLIANCE, name127);
     ASSERT_NE(ch127, nullptr);
     EXPECT_EQ(ch127->GetNumPlayers(), 1u);
     ASSERT_FALSE(BuiltInChannelNotifyCapture::Events.empty());
@@ -558,9 +543,6 @@ TEST_F(BuiltInChannelTest, JoinChannelRefusalsSendInvalidNameOrNotInArea)
 // cppcheck-suppress syntaxError
 TEST_F(BuiltInChannelTest, SendWhoOwnerUsesLocalizedAcoreStrings)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     sObjectMgr->AddAcoreStringForTest(LANG_CHANNEL_OWNER_NOBODY, LOCALE_enUS, "Nobody");
     sObjectMgr->AddAcoreStringForTest(LANG_CHANNEL_OWNER_NOBODY, LOCALE_frFR, "Personne");
     sObjectMgr->AddAcoreStringForTest(LANG_CHANNEL_OWNER_NOT_FOUND, LOCALE_enUS, "Unknown");
@@ -572,7 +554,7 @@ TEST_F(BuiltInChannelTest, SendWhoOwnerUsesLocalizedAcoreStrings)
     WorldPacket joinGeneralFr = MakeJoinPacket(TEST_CHANNEL_GENERAL, 1, "General - Elwynn Forest");
     PlayerFr->GetSession()->HandleJoinChannel(joinGeneralFr);
 
-    Channel* general = cMgr->GetChannel("General - Elwynn Forest", PlayerA, false);
+    Channel* general = sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Elwynn Forest");
     ASSERT_NE(general, nullptr);
 
     BuiltInChannelNotifyCapture::Events.clear();
@@ -591,7 +573,7 @@ TEST_F(BuiltInChannelTest, SendWhoOwnerUsesLocalizedAcoreStrings)
     WorldPacket joinCustomFr = MakeJoinPacket(0, 0, "dtownerlocale");
     PlayerFr->GetSession()->HandleJoinChannel(joinCustomFr);
 
-    Channel* custom = cMgr->GetChannel("dtownerlocale", PlayerA, false);
+    Channel* custom = sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtownerlocale");
     ASSERT_NE(custom, nullptr);
 
     BuiltInChannelNotifyCapture::Events.clear();

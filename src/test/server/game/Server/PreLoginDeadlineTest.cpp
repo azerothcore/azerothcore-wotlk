@@ -16,7 +16,7 @@
  */
 
 #include "IoContext.h"
-#include "Socket.h"
+#include "TcpSocket.h"
 #include "WorldSocket.h"
 #include "gtest/gtest.h"
 #include <boost/asio/ip/address_v4.hpp>
@@ -47,10 +47,10 @@ private:
     OSSL_PROVIDER* _legacy;
 };
 
-class LoopbackTestSocket final : public Socket<LoopbackTestSocket>
+class LoopbackTestSocket final : public TcpSocket<LoopbackTestSocket>
 {
 public:
-    explicit LoopbackTestSocket(IoContextTcpSocket&& socket) : Socket<LoopbackTestSocket>(std::move(socket)) { }
+    explicit LoopbackTestSocket(IoContextTcpSocket&& socket) : TcpSocket<LoopbackTestSocket>(std::move(socket)) { }
 
     void Start() override { }
 
@@ -62,6 +62,10 @@ protected:
         _readHandlerCalled = true;
         return SocketReadCallbackResult::Stop;
     }
+
+    // packets are never parsed: ReadHandler above stops reading first
+    bool ReadHeaderHandler() override { return false; }
+    ReadDataHandlerResult ReadDataHandler() override { return ReadDataHandlerResult::Error; }
 
 private:
     bool _readHandlerCalled = false;

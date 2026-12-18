@@ -5111,15 +5111,14 @@ bool Player::HasBuiltInChannelJoined(uint32 channelId) const
 
 void Player::CleanupChannels()
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(GetTeamId());
     while (!m_channels.empty())
     {
         Channel* ch = *m_channels.begin();
         m_channels.erase(m_channels.begin());               // remove from player's channel list
         std::string const name = ch->GetName();
+        TeamId const team = ch->GetTeamId();
         ch->LeaveChannel(this, false);                      // not send to client, not remove from player's channel list
-        if (cMgr)
-            cMgr->LeftChannel(name);
+        sChannelMgr.LeftChannel(team, name);
     }
 }
 

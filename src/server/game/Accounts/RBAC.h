@@ -712,6 +712,10 @@ enum RBACPermissions
     RBAC_PERM_COMMAND_BG_TEMPLATE_LIST                       = 947,
     RBAC_PERM_COMMAND_BG_TEMPLATE_SHOW                       = 948,
     RBAC_PERM_COMMAND_BG_TEMPLATE_SET                        = 949,
+    RBAC_PERM_COMMAND_VOICECHAT_DISCONNECT                   = 950,
+    RBAC_PERM_COMMAND_VOICECHAT_DISABLE                      = 951,
+    RBAC_PERM_COMMAND_VOICECHAT_ENABLE                       = 952,
+    RBAC_PERM_COMMAND_VOICECHAT_STATS                        = 953,
     // custom permissions 1000+
     RBAC_PERM_MAX
 };

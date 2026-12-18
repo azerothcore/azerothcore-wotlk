@@ -21,7 +21,7 @@
 #include "AuthCrypt.h"
 #include "Common.h"
 #include "MPSCQueue.h"
-#include "Socket.h"
+#include "TcpSocket.h"
 #include "Util.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -69,9 +69,9 @@ struct ClientPktHeader
 
 struct ClientAuthSession;
 
-class AC_GAME_API WorldSocket final : public Socket<WorldSocket>
+class AC_GAME_API WorldSocket final : public TcpSocket<WorldSocket>
 {
-    typedef Socket<WorldSocket> BaseSocket;
+    typedef TcpSocket<WorldSocket> BaseSocket;
 
 public:
     static constexpr uint32 DEFAULT_MAX_RECV_QUEUE_PACKETS = 2000;
@@ -107,16 +107,8 @@ public:
 protected:
     void OnClose() override;
     SocketReadCallbackResult ReadHandler() final;
-    bool ReadHeaderHandler();
-
-    enum class ReadDataHandlerResult
-    {
-        Ok = 0,
-        Error = 1,
-        WaitingForQuery = 2
-    };
-
-    ReadDataHandlerResult ReadDataHandler();
+    bool ReadHeaderHandler() override;
+    ReadDataHandlerResult ReadDataHandler() override;
 
 private:
     void CheckIpCallback(PreparedQueryResult result);
@@ -145,8 +137,6 @@ private:
     WorldSession* _worldSession;
     bool _authed;
 
-    MessageBuffer _headerBuffer;
-    MessageBuffer _packetBuffer;
     MPSCQueue<EncryptableAndCompressiblePacket, &EncryptableAndCompressiblePacket::SocketQueueLink> _bufferQueue;
     std::atomic<std::size_t> _bufferQueueBytes{0};
     std::size_t _sendBufferSize;

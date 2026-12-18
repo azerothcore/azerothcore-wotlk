@@ -126,7 +126,7 @@ void EncryptableAndCompressiblePacket::CompressIfNeeded()
 }
 
 WorldSocket::WorldSocket(IoContextTcpSocket&& socket)
-    : Socket(std::move(socket)), _OverSpeedPings(0), _worldSession(nullptr), _authed(false), _sendBufferSize(4096),
+    : TcpSocket(std::move(socket)), _OverSpeedPings(0), _worldSession(nullptr), _authed(false), _sendBufferSize(4096),
       _maxRecvQueuePackets(DEFAULT_MAX_RECV_QUEUE_PACKETS), _maxRecvQueueBytes(DEFAULT_MAX_RECV_QUEUE_BYTES),
       _maxSendQueueBytes(DEFAULT_MAX_SEND_QUEUE_BYTES), _loggingPackets(false)
 {
@@ -349,9 +349,7 @@ bool WorldSocket::ReadHeaderHandler()
     ASSERT(_headerBuffer.GetActiveSize() == sizeof(ClientPktHeader));
 
     if (_authCrypt.IsInitialized())
-    {
         _authCrypt.DecryptRecv(_headerBuffer.GetReadPointer(), sizeof(ClientPktHeader));
-    }
 
     ClientPktHeader* header = reinterpret_cast<ClientPktHeader*>(_headerBuffer.GetReadPointer());
     EndianConvertReverse(header->size);
@@ -437,7 +435,7 @@ struct AccountInfo
     }
 };
 
-WorldSocket::ReadDataHandlerResult WorldSocket::ReadDataHandler()
+ReadDataHandlerResult WorldSocket::ReadDataHandler()
 {
     ClientPktHeader* header = reinterpret_cast<ClientPktHeader*>(_headerBuffer.GetReadPointer());
     OpcodeClient opcode = static_cast<OpcodeClient>(header->cmd);

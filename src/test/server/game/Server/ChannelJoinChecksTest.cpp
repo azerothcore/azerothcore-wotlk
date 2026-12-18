@@ -289,33 +289,27 @@ TEST_F(ChannelJoinChecksTest, IsBuiltInChannelNameChecksAllStoreLocales)
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(ChannelJoinChecksTest, GetJoinChannelRejectsMismatchedChannelId)
+TEST_F(ChannelJoinChecksTest, GetOrCreateChannelRejectsMismatchedChannelId)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
-    Channel* trade = cMgr->GetJoinChannel("Trade - City", TEST_CHANNEL_TRADE);
+    Channel* trade = sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "Trade - City", TEST_CHANNEL_TRADE);
     ASSERT_NE(trade, nullptr);
     EXPECT_EQ(trade->GetChannelId(), TEST_CHANNEL_TRADE);
 
-    EXPECT_EQ(cMgr->GetJoinChannel("Trade - City", 0), nullptr);
-    EXPECT_EQ(cMgr->GetJoinChannel("Trade - City", TEST_CHANNEL_GENERAL), nullptr);
-    EXPECT_EQ(cMgr->GetJoinChannel("Trade - City", TEST_CHANNEL_TRADE), trade);
+    EXPECT_EQ(sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "Trade - City", 0), nullptr);
+    EXPECT_EQ(sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "Trade - City", TEST_CHANNEL_GENERAL), nullptr);
+    EXPECT_EQ(sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "Trade - City", TEST_CHANNEL_TRADE), trade);
 
-    Channel* custom = cMgr->GetJoinChannel("dtunitmismatch", 0);
+    Channel* custom = sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "dtunitmismatch", 0);
     ASSERT_NE(custom, nullptr);
-    EXPECT_EQ(cMgr->GetJoinChannel("dtunitmismatch", TEST_CHANNEL_GENERAL), nullptr);
-    EXPECT_EQ(cMgr->GetJoinChannel("dtunitmismatch", 0), custom);
-    cMgr->LeftChannel("dtunitmismatch");
+    EXPECT_EQ(sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "dtunitmismatch", TEST_CHANNEL_GENERAL), nullptr);
+    EXPECT_EQ(sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "dtunitmismatch", 0), custom);
+    sChannelMgr.LeftChannel(TEAM_ALLIANCE, "dtunitmismatch");
 }
 
 // cppcheck-suppress syntaxError
 TEST_F(ChannelJoinChecksTest, HandleJoinChannelIdZeroCannotJoinExistingBuiltIn)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
-    Channel* trade = cMgr->GetJoinChannel("Trade - City", TEST_CHANNEL_TRADE);
+    Channel* trade = sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "Trade - City", TEST_CHANNEL_TRADE);
     ASSERT_NE(trade, nullptr);
 
     WorldPacket joinZero = MakeJoinChannelPacket(0, "Trade - City");
@@ -331,8 +325,6 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelIdZeroCannotJoinExistingBuiltIn)
 TEST_F(ChannelJoinChecksTest, HandleJoinChannelIdZeroCannotCreateBuiltInNamedChannel)
 {
     PlayerB->setTeamId(TEAM_HORDE);
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_HORDE);
-    ASSERT_NE(cMgr, nullptr);
 
     for (std::string const& reserved : {
         std::string("General - Westfall"),
@@ -343,7 +335,7 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelIdZeroCannotCreateBuiltInNamedCha
         ChannelNotifyCapture::Events.clear();
         WorldPacket joinZero = MakeJoinChannelPacket(0, reserved);
         PlayerB->GetSession()->HandleJoinChannel(joinZero);
-        EXPECT_EQ(cMgr->GetChannel(reserved, PlayerB, false), nullptr) << reserved;
+        EXPECT_EQ(sChannelMgr.GetChannel(TEAM_HORDE, reserved), nullptr) << reserved;
         ASSERT_EQ(ChannelNotifyCapture::Events.size(), 1u) << reserved;
         EXPECT_EQ(ChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE) << reserved;
         EXPECT_EQ(ChannelNotifyCapture::Events[0].ChannelName, reserved);
@@ -353,10 +345,7 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelIdZeroCannotCreateBuiltInNamedCha
 // cppcheck-suppress syntaxError
 TEST_F(ChannelJoinChecksTest, HandleJoinChannelBuiltInUsesServerBuiltName)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
-    Channel* trade = cMgr->GetJoinChannel("Trade - City", TEST_CHANNEL_TRADE);
+    Channel* trade = sChannelMgr.GetOrCreateChannel(TEAM_ALLIANCE, "Trade - City", TEST_CHANNEL_TRADE);
     ASSERT_NE(trade, nullptr);
 
     WorldPacket joinMismatch = MakeJoinChannelPacket(TEST_CHANNEL_GENERAL, "Trade - City");
@@ -364,7 +353,7 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelBuiltInUsesServerBuiltName)
 
     EXPECT_EQ(trade->GetNumPlayers(), 0u);
 
-    Channel* generalElwynn = cMgr->GetChannel("General - Elwynn Forest", PlayerB, false);
+    Channel* generalElwynn = sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Elwynn Forest");
     ASSERT_NE(generalElwynn, nullptr);
     EXPECT_EQ(generalElwynn->GetChannelId(), TEST_CHANNEL_GENERAL);
     EXPECT_EQ(generalElwynn->GetNumPlayers(), 1u);
@@ -375,20 +364,20 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelBuiltInUsesServerBuiltName)
 
     WorldPacket joinWorldDef = MakeJoinChannelPacket(TEST_CHANNEL_WORLD_DEFENSE, "Trade - City");
     PlayerB->GetSession()->HandleJoinChannel(joinWorldDef);
-    Channel* worldDef = cMgr->GetChannel("WorldDefense", PlayerB, false);
+    Channel* worldDef = sChannelMgr.GetChannel(TEAM_ALLIANCE, "WorldDefense");
     ASSERT_NE(worldDef, nullptr);
     EXPECT_EQ(worldDef->GetNumPlayers(), 1u);
 
     ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_LFG_LOCATION_ALL)).WillByDefault(Return(true));
     WorldPacket joinLfg = MakeJoinChannelPacket(TEST_CHANNEL_LFG, "Trade - City");
     PlayerB->GetSession()->HandleJoinChannel(joinLfg);
-    Channel* lfg = cMgr->GetChannel("LookingForGroup", PlayerB, false);
+    Channel* lfg = sChannelMgr.GetChannel(TEAM_ALLIANCE, "LookingForGroup");
     ASSERT_NE(lfg, nullptr);
     EXPECT_EQ(lfg->GetNumPlayers(), 1u);
 
     WorldPacket joinCustomDash = MakeJoinChannelPacket(0, "my-guild-chat");
     PlayerB->GetSession()->HandleJoinChannel(joinCustomDash);
-    Channel* customDash = cMgr->GetChannel("my-guild-chat", PlayerB, false);
+    Channel* customDash = sChannelMgr.GetChannel(TEAM_ALLIANCE, "my-guild-chat");
     ASSERT_NE(customDash, nullptr);
     EXPECT_EQ(customDash->GetChannelId(), 0u);
     EXPECT_EQ(customDash->GetNumPlayers(), 1u);
@@ -397,26 +386,23 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelBuiltInUsesServerBuiltName)
 // cppcheck-suppress syntaxError
 TEST_F(ChannelJoinChecksTest, EmptyCustomChannelFreedOnLeave)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     WorldPacket joinA = MakeJoinChannelPacket(0, "dtunitfree1");
     PlayerA->GetSession()->HandleJoinChannel(joinA);
-    ASSERT_NE(cMgr->GetChannel("dtunitfree1", PlayerA, false), nullptr);
+    ASSERT_NE(sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtunitfree1"), nullptr);
 
     WorldPacket passPkt = MakeChannelPasswordPacket("dtunitfree1", "secret");
     PlayerA->GetSession()->HandleChannelPassword(passPkt);
-    EXPECT_EQ(cMgr->GetChannel("dtunitfree1", PlayerA, false)->GetPassword(), "secret");
+    EXPECT_EQ(sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtunitfree1")->GetPassword(), "secret");
 
     WorldPacket leaveA = MakeLeaveChannelPacket(0, "dtunitfree1");
     PlayerA->GetSession()->HandleLeaveChannel(leaveA);
-    EXPECT_EQ(cMgr->GetChannel("dtunitfree1", PlayerA, false), nullptr);
+    EXPECT_EQ(sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtunitfree1"), nullptr);
 
     ChannelNotifyCapture::Events.clear();
     WorldPacket joinB = MakeJoinChannelPacket(0, "dtunitfree1");
     PlayerB->GetSession()->HandleJoinChannel(joinB);
 
-    Channel* recreated = cMgr->GetChannel("dtunitfree1", PlayerB, false);
+    Channel* recreated = sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtunitfree1");
     ASSERT_NE(recreated, nullptr);
     EXPECT_TRUE(recreated->GetPassword().empty());
     EXPECT_EQ(recreated->GetNumPlayers(), 1u);
@@ -428,23 +414,17 @@ TEST_F(ChannelJoinChecksTest, EmptyCustomChannelFreedOnLeave)
 // cppcheck-suppress syntaxError
 TEST_F(ChannelJoinChecksTest, EmptyCustomChannelFreedOnCleanupChannels)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     WorldPacket joinA = MakeJoinChannelPacket(0, "dtunitfree2");
     PlayerA->GetSession()->HandleJoinChannel(joinA);
-    ASSERT_NE(cMgr->GetChannel("dtunitfree2", PlayerA, false), nullptr);
+    ASSERT_NE(sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtunitfree2"), nullptr);
 
     PlayerA->CleanupChannels();
-    EXPECT_EQ(cMgr->GetChannel("dtunitfree2", PlayerA, false), nullptr);
+    EXPECT_EQ(sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtunitfree2"), nullptr);
 }
 
 // cppcheck-suppress syntaxError
 TEST_F(ChannelJoinChecksTest, CustomChannelKeptWhileMembersRemain)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     WorldPacket joinA = MakeJoinChannelPacket(0, "dtunitkeep");
     PlayerA->GetSession()->HandleJoinChannel(joinA);
     WorldPacket joinB = MakeJoinChannelPacket(0, "dtunitkeep");
@@ -456,30 +436,27 @@ TEST_F(ChannelJoinChecksTest, CustomChannelKeptWhileMembersRemain)
     WorldPacket leaveA = MakeLeaveChannelPacket(0, "dtunitkeep");
     PlayerA->GetSession()->HandleLeaveChannel(leaveA);
 
-    Channel* stillThere = cMgr->GetChannel("dtunitkeep", PlayerB, false);
+    Channel* stillThere = sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtunitkeep");
     ASSERT_NE(stillThere, nullptr);
     EXPECT_EQ(stillThere->GetNumPlayers(), 1u);
     EXPECT_EQ(stillThere->GetPassword(), "keeppass");
 
     WorldPacket leaveB = MakeLeaveChannelPacket(0, "dtunitkeep");
     PlayerB->GetSession()->HandleLeaveChannel(leaveB);
-    EXPECT_EQ(cMgr->GetChannel("dtunitkeep", PlayerB, false), nullptr);
+    EXPECT_EQ(sChannelMgr.GetChannel(TEAM_ALLIANCE, "dtunitkeep"), nullptr);
 }
 
 // cppcheck-suppress syntaxError
 TEST_F(ChannelJoinChecksTest, BuiltInChannelNotFreedWhenEmpty)
 {
-    ChannelMgr* cMgr = ChannelMgr::forTeam(TEAM_ALLIANCE);
-    ASSERT_NE(cMgr, nullptr);
-
     WorldPacket joinGeneral = MakeJoinChannelPacket(TEST_CHANNEL_GENERAL, "General - Elwynn Forest");
     PlayerB->GetSession()->HandleJoinChannel(joinGeneral);
-    ASSERT_NE(cMgr->GetChannel("General - Elwynn Forest", PlayerB, false), nullptr);
+    ASSERT_NE(sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Elwynn Forest"), nullptr);
 
     WorldPacket leaveGeneral = MakeLeaveChannelPacket(TEST_CHANNEL_GENERAL, "General - Elwynn Forest");
     PlayerB->GetSession()->HandleLeaveChannel(leaveGeneral);
 
-    Channel* general = cMgr->GetChannel("General - Elwynn Forest", PlayerB, false);
+    Channel* general = sChannelMgr.GetChannel(TEAM_ALLIANCE, "General - Elwynn Forest");
     ASSERT_NE(general, nullptr);
     EXPECT_EQ(general->GetNumPlayers(), 0u);
     EXPECT_TRUE(general->IsConstant());

@@ -18,7 +18,7 @@
 #include "IoContext.h"
 #include "MessageBuffer.h"
 #include "Opcodes.h"
-#include "Socket.h"
+#include "TcpSocket.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -71,15 +71,19 @@ void DrainWriteQueue(Acore::Asio::IoContext& ioContext, SocketType& sock)
     }
 }
 
-class LoopbackTestSocket final : public Socket<LoopbackTestSocket>
+class LoopbackTestSocket final : public TcpSocket<LoopbackTestSocket>
 {
 public:
-    explicit LoopbackTestSocket(IoContextTcpSocket&& socket) : Socket<LoopbackTestSocket>(std::move(socket)) { }
+    explicit LoopbackTestSocket(IoContextTcpSocket&& socket) : TcpSocket<LoopbackTestSocket>(std::move(socket)) { }
 
     void Start() override { }
 
 protected:
     SocketReadCallbackResult ReadHandler() override { return SocketReadCallbackResult::Stop; }
+
+    // packets are never parsed: ReadHandler above stops reading first
+    bool ReadHeaderHandler() override { return false; }
+    ReadDataHandlerResult ReadDataHandler() override { return ReadDataHandlerResult::Error; }
 };
 
 struct LoopbackPair

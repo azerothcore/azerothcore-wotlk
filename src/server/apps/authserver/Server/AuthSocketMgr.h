@@ -24,6 +24,14 @@
 #include <chrono>
 #include <memory>
 
+// no data members: SocketMgr deletes the threads as NetworkThread<AuthSession>[]
+class AuthSocketThread : public NetworkThread<AuthSession>
+{
+protected:
+    // runs under AddSocket's lock, before the network thread can see the socket
+    void SocketAdded(std::shared_ptr<AuthSession> const& sock) override;
+};
+
 class AuthSocketMgr : public SocketMgr<AuthSession>
 {
     typedef SocketMgr<AuthSession> BaseSocketMgr;
@@ -47,24 +55,12 @@ public:
         return true;
     }
 
-    void OnSocketOpen(IoContextTcpSocket&& sock, uint32 threadIndex) override
-    {
-        try
-        {
-            std::shared_ptr<AuthSession> newSocket = std::make_shared<AuthSession>(std::move(sock));
-            newSocket->SetPreAuthTimeout(std::chrono::seconds(_preAuthTimeout));
-            _threads[threadIndex].AddSocket(newSocket);
-        }
-        catch (boost::system::system_error const& err)
-        {
-            LOG_WARN("network", "Failed to retrieve client's remote address {}", err.what());
-        }
-    }
+    [[nodiscard]] uint32 GetPreAuthTimeout() const { return _preAuthTimeout; }
 
 protected:
     NetworkThread<AuthSession>* CreateThreads() const override
     {
-        NetworkThread<AuthSession>* threads = new NetworkThread<AuthSession>[1];
+        NetworkThread<AuthSession>* threads = new AuthSocketThread[1];
 
         bool proxyProtocolEnabled = sConfigMgr->GetOption<bool>("EnableProxyProtocol", false, true);
         if (proxyProtocolEnabled)
@@ -83,5 +79,10 @@ private:
 };
 
 #define sAuthSocketMgr AuthSocketMgr::Instance()
+
+inline void AuthSocketThread::SocketAdded(std::shared_ptr<AuthSession> const& sock)
+{
+    sock->SetPreAuthTimeout(std::chrono::seconds(sAuthSocketMgr.GetPreAuthTimeout()));
+}
 
 #endif // AuthSocketMgr_h__
