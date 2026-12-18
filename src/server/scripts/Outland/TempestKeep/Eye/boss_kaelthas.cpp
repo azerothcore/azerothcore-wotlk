@@ -940,8 +940,8 @@ struct npc_thaladred : public advisor_baseAI
 };
 
 // Sniffs show two kinds of vapor movement: a level wander around the spawn point, and moves toward a player. A vapor
-// that has headed for a player never wanders again. The moves toward a player start just after 35879 ticks, so 35880,
-// which 35879 triggers, starts them here. That link is inferred from the timing.
+// that has headed for a player never wanders again. Apart from those at spawn, the moves toward a player start just
+// after 35879 ticks, so 35880, which 35879 triggers, starts them here. That link is inferred from the timing.
 struct npc_kaelthas_nether_vapor : public NullCreatureAI
 {
     npc_kaelthas_nether_vapor(Creature* creature) : NullCreatureAI(creature) { }
