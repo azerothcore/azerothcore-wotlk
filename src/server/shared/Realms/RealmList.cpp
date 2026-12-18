@@ -177,8 +177,8 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
                 {
                     if (!_hiddenRealms.count(id))
                         LOG_WARN("server.authserver", "Hidden realm: {}. It has flag 3 (offline and version mismatch) "
-                            "in the realmlist table. It is shown again once its worldserver has finished loading.",
-                            realmInfo);
+                            "in the realmlist table. It is shown again once its worldserver is started, or has "
+                            "finished loading.", realmInfo);
 
                     hiddenRealms.insert(id);
                     continue;
