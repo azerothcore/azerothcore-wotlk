@@ -1,3 +1,4 @@
+-- DB update 2026_12_18_07 -> 2026_12_18_08
 --
 -- Warmaster Laggrond and Lieutenant Haggerdin: gossip options to replace a lost Frostwolf / Stormpike insignia
 DELETE FROM `gossip_menu_option` WHERE `MenuID` IN (5441, 5442);

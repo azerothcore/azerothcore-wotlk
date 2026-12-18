@@ -1,3 +1,4 @@
+-- DB update 2026_12_18_06 -> 2026_12_18_07
 --
 UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` = 20232;
 
