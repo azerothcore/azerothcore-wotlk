@@ -3748,7 +3748,11 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
 
     // don't allow channeled spells / spells with cast time to be casted while moving
     // (even if they are interrupted on moving, spells with almost immediate effect get to have their effect processed before movement interrupter kicks in)
-    if ((m_spellInfo->IsChanneled() || m_casttime) && unitCaster && unitCaster->IsPlayer() && unitCaster->isMoving() && m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT && !IsTriggered())
+    // creatures run on server splines whenever they chase or follow, so for them only a jump, pull,
+    // knockback or leap arc counts as moving
+    if ((m_spellInfo->IsChanneled() || m_casttime) && unitCaster
+        && (unitCaster->IsPlayer() ? unitCaster->isMoving() : unitCaster->IsOnParabolicSpline())
+        && m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT && !IsTriggered())
     {
         // 1. Has casttime, 2. Or doesn't have flag to allow action during channel
         if (m_casttime || !m_spellInfo->IsActionAllowedChannel())
@@ -6993,7 +6997,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         if (target->GetCharmerGUID())
                             return SPELL_FAILED_CHARMED;
 
-                        if (target->GetOwnerGUID() && target->GetOwnerGUID().IsPlayer())
+                        if (target->GetOwnerGUID() && target->IsCharmedOwnedByPlayerOrPlayer())
                             return SPELL_FAILED_TARGET_IS_PLAYER_CONTROLLED;
 
                         if (target->IsPet() && (!target->GetOwner() || target->GetOwner()->ToPlayer()))
@@ -8468,6 +8472,12 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
     if (m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT) || (target->IsCreature() && target->HasUnitFlag(UNIT_FLAG_NOT_SELECTABLE) && (m_spellInfo->Effects[eff].TargetA.GetCheckType() == TARGET_CHECK_ENTRY || m_spellInfo->Effects[eff].TargetB.GetCheckType() == TARGET_CHECK_ENTRY)))
         return true;
 
+    // Members of a party or raid class area around the spell target (Prayer of Healing, Greater Blessings) need no
+    // line of sight. Only the spell target does, which CheckCast checks.
+    for (SpellImplicitTargetInfo const& targetInfo : { m_spellInfo->Effects[eff].TargetA, m_spellInfo->Effects[eff].TargetB })
+        if (targetInfo.GetTarget() == TARGET_UNIT_LASTTARGET_AREA_PARTY || targetInfo.GetTarget() == TARGET_UNIT_TARGET_AREA_RAID_CLASS)
+            return true;
+
      // if spell is triggered, need to check for LOS disable on the aura triggering it and inherit that behaviour
     if (IsTriggered() && m_triggeredByAuraSpell && (m_triggeredByAuraSpell.spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT) ||
         sDisableMgr->IsDisabledFor(DISABLE_TYPE_SPELL, m_triggeredByAuraSpell.spellInfo->Id, nullptr, SPELL_DISABLE_LOS)))
@@ -9434,9 +9444,13 @@ void Spell::TriggerGlobalCooldown()
             gcd = MAX_GCD;
     }
 
+    Optional<SystemTimePoint> earliestStart;
+    if (Player* player = unitCaster->ToPlayer(); player && !IsTriggered())
+        earliestStart = player->GetQueuedCastEarliestGcdStart();
+
     // Only players or controlled units have global cooldown
     if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
-        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd);
+        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, earliestStart);
 }
 
 void Spell::CancelGlobalCooldown()

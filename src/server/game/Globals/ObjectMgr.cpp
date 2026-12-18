@@ -6026,6 +6026,22 @@ void ObjectMgr::RemoveQuestLocaleForTest(uint32 entry)
     _questLocaleStore.erase(entry);
 }
 
+void ObjectMgr::AddQuestTemplateForTest(Quest* quest)
+{
+    uint32 questId = quest->GetQuestId();
+    _questTemplates[questId] = quest;
+    if (_questTemplatesFast.size() <= questId)
+        _questTemplatesFast.resize(questId + 1, nullptr);
+    _questTemplatesFast[questId] = quest;
+}
+
+void ObjectMgr::RemoveQuestTemplateForTest(uint32 questId)
+{
+    _questTemplates.erase(questId);
+    if (questId < _questTemplatesFast.size())
+        _questTemplatesFast[questId] = nullptr;
+}
+
 void ObjectMgr::LoadScripts(ScriptsType type)
 {
     uint32 oldMSTime = getMSTime();
@@ -9754,6 +9770,19 @@ std::string ObjectMgr::GetAcoreString(uint32 entry, LocaleConstant locale) const
     std::string msg = Acore::StringFormat("No entry for acore_string ({}) in DB.", entry);
     LOG_ERROR("sql.sql", msg);
     return msg;
+}
+
+void ObjectMgr::AddAcoreStringForTest(uint32 entry, LocaleConstant locale, std::string content)
+{
+    if (static_cast<uint32>(locale) >= TOTAL_LOCALES || content.empty())
+        return;
+
+    AddLocaleString(std::move(content), locale, _acoreStringStore[entry].Content);
+}
+
+void ObjectMgr::RemoveAcoreStringForTest(uint32 entry)
+{
+    _acoreStringStore.erase(entry);
 }
 
 void ObjectMgr::LoadFishingBaseSkillLevel()

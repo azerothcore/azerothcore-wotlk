@@ -18,6 +18,7 @@
 #include "ArenaSpectator.h"
 #include "AreaDefines.h"
 #include "BattlegroundMgr.h"
+#include "CommentatorPackets.h"
 #include "LFGMgr.h"
 #include "Map.h"
 #include "Pet.h"
@@ -25,12 +26,13 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "UpdateData.h"
 #include "World.h"
+#include <algorithm>
 
 bool ArenaSpectator::HandleSpectatorSpectateCommand(ChatHandler* handler, std::string const& name)
 {
     Player* player = handler->GetSession()->GetPlayer();
-    std::list<std::string> errors;
 
     if (player->IsSpectator())
     {
@@ -43,16 +45,24 @@ bool ArenaSpectator::HandleSpectatorSpectateCommand(ChatHandler* handler, std::s
         return true;
     }
 
-    if (player->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_TELEPORT) && player->GetMapId() == MAP_EBON_HOLD)
-    {
-        handler->PSendSysMessage("Death Knights can't spectate before finishing questline.");
-        return true;
-    }
-
     Player* spectate = ObjectAccessor::FindPlayerByName(name);
     if (!spectate)
     {
         handler->SendSysMessage("Requested player not found.");
+        return true;
+    }
+
+    return SpectatePlayer(handler, spectate);
+}
+
+bool ArenaSpectator::SpectatePlayer(ChatHandler* handler, Player* spectate)
+{
+    Player* player = handler->GetSession()->GetPlayer();
+    std::list<std::string> errors;
+
+    if (player->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_TELEPORT) && player->GetMapId() == MAP_EBON_HOLD)
+    {
+        handler->PSendSysMessage("Death Knights can't spectate before finishing questline.");
         return true;
     }
 
@@ -300,6 +310,138 @@ bool ArenaSpectator::ShouldSendAura(Aura* aura, uint8 effMask, ObjectGuid target
         }
     }
     return false;
+}
+
+namespace
+{
+    WorldPackets::Commentator::InstanceKey GetCommentatorKey(Battleground const* bg)
+    {
+        WorldPackets::Commentator::InstanceKey key;
+        key.Id = bg->GetInstanceID();
+        key.Instance = uint16(bg->GetClientInstanceID());
+        key.Kind = uint8(bg->GetBgTypeID());
+        return key;
+    }
+
+    // The client uses the commentator camera with the commentator flag in an arena, or anywhere with the uber flag.
+    bool HasCommentatorCamera(Player const* player)
+    {
+        if (!player->IsCommentator())
+            return false;
+
+        Map const* map = player->FindMap();
+        return player->IsCommentatorUber() || (map && map->IsBattleArena());
+    }
+}
+
+void ArenaSpectator::SendCommentatorStateChanged(Player* player, bool enabled)
+{
+    WorldPackets::Commentator::CommentatorStateChanged stateChanged;
+    stateChanged.Guid = player->GetGUID();
+    stateChanged.Enabled = enabled;
+    player->SendDirectMessage(stateChanged.Write());
+}
+
+void ArenaSpectator::SetCommentatorMode(Player* player, bool on, bool uber)
+{
+    bool const hadCamera = HasCommentatorCamera(player);
+    player->SetCommentator(on);
+    player->SetCommentatorUber(on && uber);
+
+    // The client also resets its camera view on a state change that turns the commentator camera off.
+    bool const hasCamera = HasCommentatorCamera(player);
+    if (hadCamera == hasCamera)
+        return;
+
+    // The client reads the player flags when the state change arrives: send them first.
+    UpdateData data;
+    WorldPacket packet;
+    player->BuildValuesUpdateBlockForPlayer(&data, player);
+    data.BuildPacket(packet);
+    player->SendDirectMessage(&packet);
+
+    SendCommentatorStateChanged(player, hasCamera);
+}
+
+Battleground* ArenaSpectator::FindCommentatorArena(uint32 mapId, WorldPackets::Commentator::InstanceKey const& key)
+{
+    Battleground* bg = sBattlegroundMgr->GetBattleground(key.Id, BATTLEGROUND_TYPE_NONE);
+    if (!bg || !bg->isArena() || bg->GetMapId() != mapId || bg->GetBgTypeID() != BattlegroundTypeId(key.Kind))
+        return nullptr;
+
+    if (bg->GetStatus() != STATUS_WAIT_JOIN && bg->GetStatus() != STATUS_IN_PROGRESS)
+        return nullptr;
+
+    return bg;
+}
+
+void ArenaSpectator::SendCommentatorMapInfo(Player* player, Battleground const* current)
+{
+    WorldPackets::Commentator::CommentatorMapInfo mapInfo;
+    if (current)
+        mapInfo.CurrentInstanceGuid = current->GetInstanceID();
+
+    for (Battleground const* bg : sBattlegroundMgr->GetActiveBattlegrounds())
+    {
+        if (!bg->isArena())
+            continue;
+
+        auto bracket = std::find_if(mapInfo.Brackets.begin(), mapInfo.Brackets.end(), [bg](auto const& entry)
+        {
+            return entry.TeamSize == bg->GetArenaType() && entry.MinLevel == bg->GetMinLevel()
+                && entry.MaxLevel == bg->GetMaxLevel();
+        });
+
+        if (bracket == mapInfo.Brackets.end())
+        {
+            bracket = mapInfo.Brackets.emplace(mapInfo.Brackets.end());
+            bracket->TeamSize = bg->GetArenaType();
+            bracket->MinLevel = bg->GetMinLevel();
+            bracket->MaxLevel = bg->GetMaxLevel();
+        }
+
+        WorldPackets::Commentator::CommentatorMapInfo::Instance& instance = bracket->Instances.emplace_back();
+        instance.MapID = bg->GetMapId();
+        instance.Key = GetCommentatorKey(bg);
+        instance.InstanceGuid = bg->GetInstanceID();
+        instance.ElapsedSeconds = bg->GetStartTime() / IN_MILLISECONDS;
+    }
+
+    player->SendDirectMessage(mapInfo.Write());
+}
+
+void ArenaSpectator::SendCommentatorPlayerInfo(Player* player, Battleground const* bg)
+{
+    WorldPackets::Commentator::CommentatorPlayerInfo playerInfo;
+    playerInfo.MapID = bg->GetMapId();
+    playerInfo.Key = GetCommentatorKey(bg);
+    playerInfo.InstanceGuid = bg->GetInstanceID();
+
+    for (auto const& [guid, member] : bg->GetPlayers())
+    {
+        if (!member)
+            continue;
+
+        WorldPackets::Commentator::CommentatorPlayerInfo::PlayerEntry& entry = playerInfo.Players.emplace_back();
+        entry.Guid = guid;
+        entry.Name = member->GetName();
+        entry.Race = member->getRace();
+        entry.Class = member->getClass();
+        entry.Gender = member->getGender();
+        entry.Team = member->GetBgTeamId();
+        entry.Alive = member->IsAlive();
+
+        auto score = bg->GetPlayerScores()->find(guid.GetCounter());
+        if (score != bg->GetPlayerScores()->end())
+        {
+            entry.KillingBlows = score->second->GetKillingBlows();
+            entry.Deaths = score->second->GetDeaths();
+            entry.DamageDone = score->second->GetDamageDone();
+            entry.HealingDone = score->second->GetHealingDone();
+        }
+    }
+
+    player->SendDirectMessage(playerInfo.Write());
 }
 
 template<>

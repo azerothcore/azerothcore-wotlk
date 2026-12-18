@@ -32,7 +32,7 @@ template<class T>
 class RandomMovementGenerator : public MovementGeneratorMedium< T, RandomMovementGenerator<T> >
 {
 public:
-    RandomMovementGenerator(float wanderDistance = 0.0f) : _nextMoveTime(0), _moveCount(0), _wanderDistance(wanderDistance), _pathGenerator(nullptr), _currentPoint(RANDOM_POINTS_NUMBER)
+    RandomMovementGenerator(float wanderDistance = 0.0f) : _nextMoveTime(0), _moveCount(0), _wanderDistance(wanderDistance), _pathGenerator(nullptr), _currentPoint(RANDOM_POINTS_NUMBER), _paused(false)
     {
         _initialPosition.Relocate(0.0f, 0.0f, 0.0f, 0.0f);
         _destinationPoints.reserve(RANDOM_POINTS_NUMBER);
@@ -55,8 +55,11 @@ public:
     void DoFinalize(T*);
     void DoReset(T*);
     bool DoUpdate(T*, const uint32);
-    bool GetResetPosition(float& x, float& y, float& z);
-    MovementGeneratorType GetMovementGeneratorType() { return RANDOM_MOTION_TYPE; }
+    bool GetResetPosition(float& x, float& y, float& z) override;
+    MovementGeneratorType GetMovementGeneratorType() override { return RANDOM_MOTION_TYPE; }
+
+    void Pause(uint32 timer = 0) override;
+    void Resume(uint32 overrideTimer = 0) override;
 
 private:
     TimeTrackerSmall _nextMoveTime;
@@ -68,5 +71,6 @@ private:
     uint8 _currentPoint;
     std::map<uint16, Movement::PointsArray> _preComputedPaths;
     Position _initialPosition, _currDestPosition;
+    bool _paused;
 };
 #endif

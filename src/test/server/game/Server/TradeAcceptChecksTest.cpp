@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DBCStores.h"
 #include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemTemplate.h"
@@ -26,17 +27,24 @@
 #include "TradeData.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <cstring>
 #include <vector>
 
 namespace
 {
 constexpr uint32 TEST_TRADE_ITEM_ENTRY_A = 900401;
 constexpr uint32 TEST_TRADE_ITEM_ENTRY_B = 900402;
+constexpr uint32 TEST_TRADE_UNIQUE_ITEM_ENTRY = 900403;
+constexpr uint32 TEST_TRADE_LIMITCAT_ITEM_ENTRY = 900404;
+constexpr uint32 TEST_TRADE_LIMITCAT_ID = 9004;
 
 struct TradeStatusEvent
 {
     WorldSession* Session;
     uint32 Status;
+    uint32 Result;
+    uint8 Flag;
+    uint32 ItemId;
 };
 
 struct TradeUpdateEvent
@@ -65,9 +73,13 @@ public:
         if (packet.GetOpcode() == SMSG_TRADE_STATUS)
         {
             WorldPacket copy(packet);
-            uint32 status = 0;
-            copy >> status;
-            Statuses.push_back(TradeStatusEvent{ session, status });
+            TradeStatusEvent ev{};
+            ev.Session = session;
+            copy >> ev.Status;
+            if (ev.Status == TRADE_STATUS_CLOSE_WINDOW)
+                copy >> ev.Result >> ev.Flag >> ev.ItemId;
+
+            Statuses.push_back(ev);
         }
         else if (packet.GetOpcode() == SMSG_TRADE_STATUS_EXTENDED)
         {
@@ -113,6 +125,15 @@ public:
         return count;
     }
 
+    static TradeStatusEvent const* LastStatus(WorldSession const* session, uint32 status)
+    {
+        for (auto it = Statuses.rbegin(); it != Statuses.rend(); ++it)
+            if (it->Session == session && it->Status == status)
+                return &(*it);
+
+        return nullptr;
+    }
+
     static TradeUpdateEvent const* LastUpdate(WorldSession const* session, uint8 trader)
     {
         for (auto it = Updates.rbegin(); it != Updates.rend(); ++it)
@@ -152,14 +173,22 @@ protected:
 
         _templateA = MakeTradeItemTemplate(TEST_TRADE_ITEM_ENTRY_A, 20);
         _templateB = MakeTradeItemTemplate(TEST_TRADE_ITEM_ENTRY_B, 20);
+        _templateUnique = MakeTradeItemTemplate(TEST_TRADE_UNIQUE_ITEM_ENTRY, 1);
+        _templateUnique.MaxCount = 1;
+        _templateLimitCat = MakeTradeItemTemplate(TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
+        _templateLimitCat.ItemLimitCategory = TEST_TRADE_LIMITCAT_ID;
+
+        EnsureTradeLimitCategoryEntry();
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_TRADE_ITEM_ENTRY_B)
-            templates->resize(TEST_TRADE_ITEM_ENTRY_B + 1);
+        if (templates->size() <= TEST_TRADE_LIMITCAT_ITEM_ENTRY)
+            templates->resize(TEST_TRADE_LIMITCAT_ITEM_ENTRY + 1);
 
         (*templates)[TEST_TRADE_ITEM_ENTRY_A] = &_templateA;
         (*templates)[TEST_TRADE_ITEM_ENTRY_B] = &_templateB;
+        (*templates)[TEST_TRADE_UNIQUE_ITEM_ENTRY] = &_templateUnique;
+        (*templates)[TEST_TRADE_LIMITCAT_ITEM_ENTRY] = &_templateLimitCat;
 
         PlayerA = CreateTestPlayer(9501, "TradePlayerA");
         PlayerB = CreateTestPlayer(9502, "TradePlayerB");
@@ -200,6 +229,8 @@ protected:
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         (*templates)[TEST_TRADE_ITEM_ENTRY_A] = nullptr;
         (*templates)[TEST_TRADE_ITEM_ENTRY_B] = nullptr;
+        (*templates)[TEST_TRADE_UNIQUE_ITEM_ENTRY] = nullptr;
+        (*templates)[TEST_TRADE_LIMITCAT_ITEM_ENTRY] = nullptr;
         templates->resize(_oldTemplateSize);
 
         IntegrationTestFixture::TearDown();
@@ -273,8 +304,25 @@ protected:
     PlayerSocial* SocialB = nullptr;
 
 private:
+    static void EnsureTradeLimitCategoryEntry()
+    {
+        static bool initialized = false;
+        if (initialized)
+            return;
+
+        initialized = true;
+        auto* entry = new ItemLimitCategoryEntry();
+        std::memset(entry, 0, sizeof(ItemLimitCategoryEntry));
+        entry->ID = TEST_TRADE_LIMITCAT_ID;
+        entry->maxCount = 1;
+        entry->mode = ITEM_LIMIT_CATEGORY_MODE_HAVE;
+        sItemLimitCategoryStore.SetEntry(TEST_TRADE_LIMITCAT_ID, entry);
+    }
+
     ItemTemplate _templateA{};
     ItemTemplate _templateB{};
+    ItemTemplate _templateUnique{};
+    ItemTemplate _templateLimitCat{};
     size_t _oldTemplateSize = 0;
 };
 }
@@ -548,4 +596,87 @@ TEST_F(TradeAcceptChecksTest, NonTradedItemVanishClearsPartnerEnchantSpell)
     PlayerB->GetTradeData()->RecordSentSlot(TRADE_SLOT_INVALID, itemA);
     PlayerB->GetTradeData()->RecordSentSlot(TRADE_SLOT_COUNT, itemA);
     EXPECT_FALSE(PlayerB->GetTradeData()->HasSentOfferChanged());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, CloseWindowFlagForUniqueItemFailure)
+{
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_UNIQUE_ITEM_ENTRY, 1);
+    Item* itemB = AddItemToBackpack(PlayerB, TEST_TRADE_UNIQUE_ITEM_ENTRY, 1);
+    ASSERT_NE(itemA, nullptr);
+    ASSERT_NE(itemB, nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, itemA);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 1);
+    SendAcceptTrade(PlayerB, 2);
+
+    // PlayerB already holds the unique item: client expects flag 0 on PlayerB ("You...") and 1 on PlayerA
+    // ("Your trade partner...").
+    TradeStatusEvent const* statusB = TradePacketCapture::LastStatus(PlayerB->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    TradeStatusEvent const* statusA = TradePacketCapture::LastStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(statusB, nullptr);
+    ASSERT_NE(statusA, nullptr);
+    EXPECT_EQ(statusB->Result, uint32(EQUIP_ERR_CANT_CARRY_MORE_OF_THIS));
+    EXPECT_EQ(statusB->Flag, 0u);
+    EXPECT_EQ(statusA->Result, uint32(EQUIP_ERR_CANT_CARRY_MORE_OF_THIS));
+    EXPECT_EQ(statusA->Flag, 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, CloseWindowFlagForLimitCategoryFailure)
+{
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
+    Item* itemB = AddItemToBackpack(PlayerB, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
+    ASSERT_NE(itemA, nullptr);
+    ASSERT_NE(itemB, nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, itemA);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerB, 2);
+    SendAcceptTrade(PlayerA, 1);
+
+    // PlayerB hits the carry limit category (hisCanCompleteInfo branch): flag 0 to PlayerB, 1 to PlayerA,
+    // itemId preserved.
+    TradeStatusEvent const* statusB = TradePacketCapture::LastStatus(PlayerB->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    TradeStatusEvent const* statusA = TradePacketCapture::LastStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(statusB, nullptr);
+    ASSERT_NE(statusA, nullptr);
+    EXPECT_EQ(statusB->Result, uint32(EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED));
+    EXPECT_EQ(statusB->Flag, 0u);
+    EXPECT_EQ(statusB->ItemId, TEST_TRADE_LIMITCAT_ITEM_ENTRY);
+    EXPECT_EQ(statusA->Result, uint32(EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED));
+    EXPECT_EQ(statusA->Flag, 1u);
+    EXPECT_EQ(statusA->ItemId, TEST_TRADE_LIMITCAT_ITEM_ENTRY);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, CloseWindowFlagForBagFullPreserved)
+{
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(itemA, nullptr);
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        ASSERT_NE(AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_B, 20), nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, itemA);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 1);
+    SendAcceptTrade(PlayerB, 2);
+
+    // For EQUIP_ERR_BAG_FULL, client expects flag 1 on the failing player (PlayerB) and 0 on the partner (PlayerA).
+    TradeStatusEvent const* statusB = TradePacketCapture::LastStatus(PlayerB->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    TradeStatusEvent const* statusA = TradePacketCapture::LastStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(statusB, nullptr);
+    ASSERT_NE(statusA, nullptr);
+    EXPECT_EQ(statusB->Result, uint32(EQUIP_ERR_BAG_FULL));
+    EXPECT_EQ(statusB->Flag, 1u);
+    EXPECT_EQ(statusA->Result, uint32(EQUIP_ERR_BAG_FULL));
+    EXPECT_EQ(statusA->Flag, 0u);
 }

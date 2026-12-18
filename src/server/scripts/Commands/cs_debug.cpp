@@ -24,6 +24,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GridNotifiersImpl.h"
 #include "GuildMgr.h"
@@ -254,9 +255,29 @@ public:
         return true;
     }
 
-    static bool HandleDebugSendEquipErrorCommand(ChatHandler* handler, InventoryResult error)
+    static bool HandleDebugSendEquipErrorCommand(ChatHandler* handler, InventoryResult error, Optional<uint32> itemId)
     {
-        handler->GetPlayer()->SendEquipError(InventoryResult(error), nullptr, nullptr);
+        switch (error)
+        {
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED:
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED:
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED:
+            {
+                ItemTemplate const* proto = itemId ? sObjectMgr->GetItemTemplate(*itemId) : nullptr;
+                if (!proto || !proto->ItemLimitCategory ||
+                    !sItemLimitCategoryStore.LookupEntry(proto->ItemLimitCategory))
+                {
+                    handler->SendErrorMessage(
+                        "InventoryResult {} requires an item id with a valid ItemLimitCategory.", uint32(error));
+                    return false;
+                }
+                break;
+            }
+            default:
+                break;
+        }
+
+        handler->GetPlayer()->SendEquipError(error, nullptr, nullptr, itemId.value_or(0));
         return true;
     }
 

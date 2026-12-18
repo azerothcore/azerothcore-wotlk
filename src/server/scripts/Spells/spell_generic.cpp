@@ -5556,9 +5556,12 @@ class spell_pet_spellhit_expertise_spellpen_scaling : public AuraScript
 {
     PrepareAuraScript(spell_pet_spellhit_expertise_spellpen_scaling)
 
-    int32 CalculatePercent(float hitChance, float cap, float maxChance)
+    int32 CalculatePercent(Player const* owner, float maxChance, float excludedMeleeHit = 0.0f)
     {
-        return (hitChance / cap) * maxChance;
+        if (owner->getPowerType() == POWER_MANA)
+            return (owner->m_modSpellHitChance / 17.0f) * maxChance;
+
+        return ((owner->m_modMeleeHitChance - excludedMeleeHit) / 8.0f) * maxChance;
     }
 
     Player* GetScalingOwner() const
@@ -5570,7 +5573,7 @@ class spell_pet_spellhit_expertise_spellpen_scaling : public AuraScript
     void CalculateSpellHitAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
         if (Player* modOwner = GetScalingOwner())
-            amount = CalculatePercent(modOwner->m_modMeleeHitChance, 8.0f, 17.0f);
+            amount = CalculatePercent(modOwner, 17.0f);
     }
 
     void CalculateExpertiseAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
@@ -5578,7 +5581,7 @@ class spell_pet_spellhit_expertise_spellpen_scaling : public AuraScript
         if (Player* modOwner = GetScalingOwner())
         {
             int32 heroicPresence = modOwner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE, [](AuraEffect const* aurEff) { return aurEff->GetId() == SPELL_HEROIC_PRESENCE || aurEff->GetId() == SPELL_HEROIC_PRESENCE_CASTER; });
-            amount = CalculatePercent(modOwner->m_modMeleeHitChance - heroicPresence, 8.0f, 26.0f);
+            amount = CalculatePercent(modOwner, 26.0f, heroicPresence);
         }
     }
 

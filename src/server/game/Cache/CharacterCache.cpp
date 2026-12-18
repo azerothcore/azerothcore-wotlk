@@ -20,17 +20,27 @@
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "MailMgr.h"
+#include "Opcodes.h"
 #include "Player.h"
 #include "Timer.h"
 #include "World.h"
+#include "WorldPacket.h"
+#include "WorldSessionMgr.h"
 #include <algorithm>
 #include <limits>
+#include <mutex>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace
 {
     std::unordered_map<ObjectGuid, CharacterCacheEntry> _characterCacheStore;
     std::unordered_map<std::string, CharacterCacheEntry*> _characterCacheByNameStore;
+
+    // Names of characters being created. Locked because the creation can end in a callback run by a map thread,
+    // once its session has entered the world.
+    std::unordered_set<std::string> _reservedCharacterNames;
+    std::mutex _reservedCharacterNamesLock;
 }
 
 CharacterCache* CharacterCache::instance()
@@ -151,12 +161,13 @@ void CharacterCache::UpdateCharacterData(ObjectGuid const& guid, std::string con
         itr->second.Race = *race;
     }
 
-    //WorldPackets::Misc::InvalidatePlayer packet(guid);
-    //sWorld->SendGlobalMessage(packet.Write());
-
     // Correct name -> pointer storage
     _characterCacheByNameStore.erase(oldName);
     _characterCacheByNameStore[name] = &itr->second;
+
+    WorldPacket data(SMSG_INVALIDATE_PLAYER, 8);
+    data << guid;
+    sWorldSessionMgr->SendGlobalMessage(&data);
 }
 
 void CharacterCache::UpdateCharacterLevel(ObjectGuid const& guid, uint8 level)
@@ -263,6 +274,21 @@ CharacterCacheEntry const* CharacterCache::GetCharacterCacheByName(std::string c
     }
 
     return nullptr;
+}
+
+bool CharacterCache::ReserveCharacterName(std::string const& name)
+{
+    if (GetCharacterGuidByName(name))
+        return false;
+
+    std::lock_guard<std::mutex> lock(_reservedCharacterNamesLock);
+    return _reservedCharacterNames.insert(name).second;
+}
+
+void CharacterCache::ReleaseCharacterName(std::string const& name)
+{
+    std::lock_guard<std::mutex> lock(_reservedCharacterNamesLock);
+    _reservedCharacterNames.erase(name);
 }
 
 ObjectGuid CharacterCache::GetCharacterGuidByName(std::string const& name) const

@@ -43,10 +43,20 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+namespace
+{
+void SendGroupCancel(Player* player, std::string const& leaderName)
+{
+    WorldPacket data(SMSG_GROUP_CANCEL, leaderName.size() + 1);
+    data << leaderName;
+    player->SendDirectMessage(&data);
+}
+}
+
 Roll::Roll(ObjectGuid _guid, LootItem const& li, bool _lootedInRaid) : itemGUID(_guid), itemid(li.itemid),
     itemRandomPropId(li.randomPropertyId), itemRandomSuffix(li.randomSuffix), itemCount(li.count), lootedInRaid(_lootedInRaid),
     totalPlayersRolling(0), totalNeed(0), totalGreed(0), totalPass(0), itemSlot(0),
-    rollVoteMask(ROLL_ALL_TYPE_NO_DISENCHANT)
+    rollVoteMask(ROLL_ALL_TYPE_NO_DISENCHANT), _timeoutTimer(LOOT_ROLL_TIMEOUT)
 {
 }
 
@@ -132,8 +142,8 @@ static bool ShouldMailRollWonItem(Group const* group, Roll const* roll, Inventor
 Group::Group() : m_leaderName(""), m_groupType(GROUPTYPE_NORMAL),
     m_dungeonDifficulty(DUNGEON_DIFFICULTY_NORMAL), m_raidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL),
     m_bfGroup(nullptr), m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
-    m_subGroupsCounts(nullptr), m_counter(0), m_maxEnchantingLevel(0), _difficultyChangePreventionTime(0),
-    _difficultyChangePreventionType(DIFFICULTY_PREVENTION_CHANGE_NONE)
+    m_subGroupsCounts(nullptr), m_counter(0), m_maxEnchantingLevel(0), LeaderOffline(false),
+    _difficultyChangePreventionTime(0), _difficultyChangePreventionType(DIFFICULTY_PREVENTION_CHANGE_NONE)
 {
     sScriptMgr->OnConstructGroup(this);
 }
@@ -169,6 +179,83 @@ Group::~Group()
 
     // Sub group counters clean up
     delete[] m_subGroupsCounts;
+}
+
+void Group::Update(uint32 diff)
+{
+    UpdateLootRolls(diff);
+
+    if (!LeaderOffline || (m_groupType != GROUPTYPE_NORMAL && m_groupType != GROUPTYPE_RAID))
+        return;
+
+    LeaderOfflineTimer.Update(diff);
+    if (LeaderOfflineTimer.Passed())
+    {
+        // ChangeLeader() stops the timer on success; with nobody online, keep the handover pending and retry
+        if (!SelectNewPartyOrRaidLeader())
+            LeaderOfflineTimer.Reset(10 * IN_MILLISECONDS);
+    }
+}
+
+bool Group::SelectNewPartyOrRaidLeader()
+{
+    Player* newLeader = nullptr;
+
+    // Attempt to give leadership to an assistant first
+    if (m_groupType == GROUPTYPE_RAID)
+    {
+        for (MemberSlot const& memberSlot : m_memberSlots)
+        {
+            if (memberSlot.guid != m_leaderGuid && (memberSlot.flags & MEMBER_FLAG_ASSISTANT))
+            {
+                if (Player* player = ObjectAccessor::FindConnectedPlayer(memberSlot.guid))
+                {
+                    newLeader = player;
+                    break;
+                }
+            }
+        }
+    }
+
+    // If there aren't assistants in raid, or if the group is not a raid, pick the first available member
+    if (!newLeader)
+    {
+        for (MemberSlot const& memberSlot : m_memberSlots)
+        {
+            if (memberSlot.guid == m_leaderGuid)
+                continue;
+
+            if (Player* player = ObjectAccessor::FindConnectedPlayer(memberSlot.guid))
+            {
+                newLeader = player;
+                break;
+            }
+        }
+    }
+
+    if (!newLeader)
+        return false;
+
+    ChangeLeader(newLeader->GetGUID());
+    SendUpdate();
+    return m_leaderGuid == newLeader->GetGUID();
+}
+
+void Group::StartLeaderOfflineTimer()
+{
+    uint32 const seconds = sWorld->getIntConfig(isRaidGroup() ? CONFIG_GROUP_LEADER_OFFLINE_TIMER_RAID
+        : CONFIG_GROUP_LEADER_OFFLINE_TIMER_PARTY);
+    // 0 disables the handover: the leader keeps lead while offline
+    if (!seconds)
+        return;
+
+    LeaderOffline = true;
+    LeaderOfflineTimer.Reset(seconds * IN_MILLISECONDS);
+}
+
+void Group::StopLeaderOfflineTimer()
+{
+    LeaderOffline = false;
 }
 
 bool Group::Create(Player* leader)
@@ -414,23 +501,35 @@ bool Group::AddLeaderInvite(Player* player)
     return true;
 }
 
-void Group::RemoveInvite(Player* player)
+void Group::RemoveInvite(Player* player, bool sendCancel /* = false */)
 {
     if (!player)
         return;
 
     m_invitees.erase(player);
 
-    // Clear pending invite from current group, Keep an invite from another group.
+    // Clear pending invite from current group, keep an invite from another group.
     if (player->GetGroupInvite() == this)
+    {
         player->SetGroupInvite(nullptr);
+
+        if (sendCancel && player->GetGUID() != m_leaderGuid)
+            SendGroupCancel(player, m_leaderName);
+    }
 }
 
-void Group::RemoveAllInvites()
+void Group::RemoveAllInvites(bool sendCancel /* = false */)
 {
     for (Player* invitee : m_invitees)
+    {
         if (invitee && invitee->GetGroupInvite() == this)
+        {
             invitee->SetGroupInvite(nullptr);
+
+            if (sendCancel && invitee->GetGUID() != m_leaderGuid)
+                SendGroupCancel(invitee, m_leaderName);
+        }
+    }
 
     m_invitees.clear();
 }
@@ -495,7 +594,12 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
 
     // The inviting group keeps a raw Player* that would dangle once the player logs out
     if (Group* invitingGroup = player->GetGroupInvite())
-        invitingGroup->RemoveInvite(player);
+    {
+        if (invitingGroup != this && !invitingGroup->IsCreated())
+            player->UninviteFromGroup(true);
+        else
+            invitingGroup->RemoveInvite(player, true);
+    }
 
     if (player->GetGroup())
     {
@@ -710,11 +814,19 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
                     player->GetSession()->SendPacket(&data);
                 }
 
-                // Do we really need to send this opcode?
-                data.Initialize(SMSG_GROUP_LIST, 1 + 1 + 1 + 1 + 8 + 4 + 4 + 8);
-                data << uint8(0x10) << uint8(0) << uint8(0) << uint8(0);
-                data << m_guid << uint32(m_counter) << uint32(0) << uint64(0);
-                player->GetSession()->SendPacket(&data);
+                // The player may still be in a group: the battleground or battlefield raid when removed from the
+                // original group, or the original group when removed from the raid. Send it instead of an empty
+                // list, which would clear that group on the client
+                if (Group* group = player->GetGroup())
+                    group->SendUpdateToPlayer(player->GetGUID());
+                else
+                {
+                    // Do we really need to send this opcode?
+                    data.Initialize(SMSG_GROUP_LIST, 1 + 1 + 1 + 1 + 8 + 4 + 4 + 8);
+                    data << uint8(0x10) << uint8(0) << uint8(0) << uint8(0);
+                    data << m_guid << uint32(m_counter) << uint32(0) << uint64(0);
+                    player->GetSession()->SendPacket(&data);
+                }
             }
         }
 
@@ -842,6 +954,7 @@ void Group::ChangeLeader(ObjectGuid newLeaderGuid)
         oldLeader->RemovePlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
 
     newLeader->SetPlayerFlag(PLAYER_FLAGS_GROUP_LEADER);
+    StopLeaderOfflineTimer();
     ObjectGuid const oldLeaderGuid = m_leaderGuid;
     m_leaderGuid = newLeader->GetGUID();
     m_leaderName = newLeader->GetName();
@@ -927,7 +1040,7 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
     RollId.clear();
     m_memberSlots.clear();
 
-    RemoveAllInvites();
+    RemoveAllInvites(true);
 
     if (!isBGGroup() && !isBFGroup())
     {
@@ -1002,19 +1115,11 @@ void Group::SendPendingRollsToPlayer(Player* player, Map* map)
         if (itr->second != NOT_EMITED_YET)
             continue;
 
-        Loot* loot = roll->getLoot();
-        if (!loot)
+        if (!roll->isValid())
             continue;
 
-        // Get remaining time from the loot source object
-        uint32 remainingTime = 60000;
-        if (GameObject* go = loot->sourceGameObject)
-            remainingTime = go->m_groupLootTimer;
-        else if (!loot->sourceWorldObjectGUID.IsEmpty())
-            if (Creature* creature = map->GetCreature(loot->sourceWorldObjectGUID))
-                remainingTime = creature->m_groupLootTimer;
-
-        SendLootStartRollToPlayer(remainingTime, map->GetId(), player, roll->CanPlayerNeed(player->GetGUID()), *roll);
+        SendLootStartRollToPlayer(roll->GetTimeLeft(), map->GetId(), player,
+                                  roll->CanPlayerNeed(player->GetGUID()), *roll);
     }
 }
 
@@ -1221,18 +1326,18 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                     delete r;
                 else
                 {
-                    SendLootStartRoll(60000, pLootedObject->GetMapId(), *r);
+                    SendLootStartRoll(LOOT_ROLL_TIMEOUT, pLootedObject->GetMapId(), *r);
 
                     RollId.push_back(r);
 
                     if (Creature* creature = pLootedObject->ToCreature())
                     {
-                        creature->m_groupLootTimer = 60000;
+                        creature->m_groupLootTimer = LOOT_ROLL_TIMEOUT;
                         creature->lootingGroupLowGUID = GetGUID().GetCounter();
                     }
                     else if (GameObject* go = pLootedObject->ToGameObject())
                     {
-                        go->m_groupLootTimer = 60000;
+                        go->m_groupLootTimer = LOOT_ROLL_TIMEOUT;
                         go->lootingGroupLowGUID = GetGUID().GetCounter();
                     }
                 }
@@ -1290,18 +1395,18 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
 
             loot->quest_items[itemSlot - loot->items.size()].is_blocked = true;
 
-            SendLootStartRoll(60000, pLootedObject->GetMapId(), *r);
+            SendLootStartRoll(LOOT_ROLL_TIMEOUT, pLootedObject->GetMapId(), *r);
 
             RollId.push_back(r);
 
             if (Creature* creature = pLootedObject->ToCreature())
             {
-                creature->m_groupLootTimer = 60000;
+                creature->m_groupLootTimer = LOOT_ROLL_TIMEOUT;
                 creature->lootingGroupLowGUID = GetGUID().GetCounter();
             }
             else if (GameObject* go = pLootedObject->ToGameObject())
             {
-                go->m_groupLootTimer = 60000;
+                go->m_groupLootTimer = LOOT_ROLL_TIMEOUT;
                 go->lootingGroupLowGUID = GetGUID().GetCounter();
             }
         }
@@ -1377,19 +1482,20 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                     if (itr->second == PASS)
                         SendLootRoll(newitemGUID, p->GetGUID(), 128, ROLL_PASS, *r);
                     else
-                        SendLootStartRollToPlayer(60000, lootedObject->GetMapId(), p, r->CanPlayerNeed(itr->first), *r);
+                        SendLootStartRollToPlayer(LOOT_ROLL_TIMEOUT, lootedObject->GetMapId(), p,
+                                                  r->CanPlayerNeed(itr->first), *r);
                 }
 
                 RollId.push_back(r);
 
                 if (Creature* creature = lootedObject->ToCreature())
                 {
-                    creature->m_groupLootTimer = 60000;
+                    creature->m_groupLootTimer = LOOT_ROLL_TIMEOUT;
                     creature->lootingGroupLowGUID = GetGUID().GetCounter();
                 }
                 else if (GameObject* go = lootedObject->ToGameObject())
                 {
-                    go->m_groupLootTimer = 60000;
+                    go->m_groupLootTimer = LOOT_ROLL_TIMEOUT;
                     go->lootingGroupLowGUID = GetGUID().GetCounter();
                 }
             }
@@ -1450,19 +1556,20 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                 if (itr->second == PASS)
                     SendLootRoll(newitemGUID, p->GetGUID(), 128, ROLL_PASS, *r);
                 else
-                    SendLootStartRollToPlayer(60000, lootedObject->GetMapId(), p, r->CanPlayerNeed(itr->first), *r);
+                    SendLootStartRollToPlayer(LOOT_ROLL_TIMEOUT, lootedObject->GetMapId(), p,
+                                              r->CanPlayerNeed(itr->first), *r);
             }
 
             RollId.push_back(r);
 
             if (Creature* creature = lootedObject->ToCreature())
             {
-                creature->m_groupLootTimer = 60000;
+                creature->m_groupLootTimer = LOOT_ROLL_TIMEOUT;
                 creature->lootingGroupLowGUID = GetGUID().GetCounter();
             }
             else if (GameObject* go = lootedObject->ToGameObject())
             {
-                go->m_groupLootTimer = 60000;
+                go->m_groupLootTimer = LOOT_ROLL_TIMEOUT;
                 go->lootingGroupLowGUID = GetGUID().GetCounter();
             }
         }
@@ -1590,6 +1697,24 @@ void Group::FinishRollOnTimeout(Rolls::iterator itr)
     }
 
     CountTheRoll(itr);
+}
+
+void Group::UpdateLootRolls(uint32 diff)
+{
+    // Tick in its own pass: the settle loop below restarts after each erase and would tick some rolls twice
+    for (Roll* roll : RollId)
+        roll->UpdateTimeout(diff);
+
+    for (Rolls::iterator itr = RollId.begin(); itr != RollId.end();)
+    {
+        if (!(*itr)->isValid() || (*itr)->IsTimedOut())
+        {
+            FinishRollOnTimeout(itr);
+            itr = RollId.begin();
+        }
+        else
+            ++itr;
+    }
 }
 
 //called when roll timer expires
@@ -2109,7 +2234,10 @@ void Group::ChangeMembersGroup(ObjectGuid guid, uint8 group)
     if (Player* player = ObjectAccessor::FindConnectedPlayer(guid))
     {
         if (player->GetGroup() == this)
+        {
             player->GetGroupRef().setSubGroup(group);
+            player->UpdateGroupVisibility();
+        }
         else // If player is in BG raid, it is possible that he is also in normal raid - and that normal raid is stored in m_originalGroup reference
             player->GetOriginalGroupRef().setSubGroup(group);
     }
