@@ -1,3 +1,4 @@
+-- DB update 2026_12_18_08 -> 2026_12_18_09
 -- Stoic Mammoth (30260): add its own drops (mammoth trash, meat, one design) next to the world loot it already has
 -- Chances from Wowhead WotLK Classic counts (16,548 kills), not from a sniff
 -- The three grey items share one roll (GroupId 1): on most other mammoths their chances add up to about 100
