@@ -24,6 +24,7 @@
 #include "ChatPackets.h"
 #include "CombatLogPackets.h"
 #include "CombatPackets.h"
+#include "CommentatorPackets.h"
 #include "GuildPackets.h"
 #include "InstancePackets.h"
 #include "ItemPackets.h"

@@ -592,7 +592,11 @@ void Pet::SavePetToDB(PetSaveMode mode)
 
         if (owner->GetPetStable()->CurrentPet && owner->GetPetStable()->CurrentPet->PetNumber == m_charmInfo->GetPetNumber())
         {
-            FillPetInfo(&owner->GetPetStable()->CurrentPet.value());
+            PetStable::PetInfo& petInfo = owner->GetPetStable()->CurrentPet.value();
+            FillPetInfo(&petInfo);
+            // RemoveAllAuras above can lower max health and mana, clamping both; the next summon reads this cache
+            petInfo.Health = curhealth;
+            petInfo.Mana = curmana;
         }
 
         stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CHAR_PET);
@@ -1245,11 +1249,15 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                         {
                             SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(petlevel * 3.5f - petlevel));
                             SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(petlevel * 3.5f + petlevel));
-                            AddAura(SPELL_PET_AVOIDANCE, this);
-                            AddAura(SPELL_HUNTER_PET_SCALING_04, this);
+                            AddAura(SPELL_SUMMON_HEAL, this);
+                            AddAura(SPELL_FIRE_ELEMENTAL_FIRE_SHIELD, this);
+                            AddAura(SPELL_DK_AVOIDANCE, this);
+                            AddAura(SPELL_ORC_RACIAL_COMMAND_SHAMAN, this);
+                            AddAura(SPELL_PET_SCALING_MASTER_03, this);
                             AddAura(SPELL_FIRE_ELEMENTAL_SCALING_01, this);
                             AddAura(SPELL_FIRE_ELEMENTAL_SCALING_02, this);
                             AddAura(SPELL_FIRE_ELEMENTAL_SCALING_03, this);
+                            AddAura(SPELL_PET_SCALING_MASTER_06, this);
                             AddAura(SPELL_FIRE_ELEMENTAL_SCALING_04, this);
                             break;
                         }
@@ -1257,11 +1265,15 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
                         {
                             SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, float(petlevel * 2.0f - petlevel));
                             SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, float(petlevel * 2.0f + petlevel));
-                            AddAura(SPELL_PET_AVOIDANCE, this);
-                            AddAura(SPELL_HUNTER_PET_SCALING_04, this);
+                            AddAura(SPELL_SUMMON_HEAL, this);
+                            AddAura(SPELL_EARTH_ELEMENTAL_THREAT, this);
+                            AddAura(SPELL_DK_AVOIDANCE, this);
+                            AddAura(SPELL_ORC_RACIAL_COMMAND_SHAMAN, this);
+                            AddAura(SPELL_PET_SCALING_MASTER_03, this);
                             AddAura(SPELL_EARTH_ELEMENTAL_SCALING_01, this);
                             AddAura(SPELL_EARTH_ELEMENTAL_SCALING_02, this);
                             AddAura(SPELL_EARTH_ELEMENTAL_SCALING_03, this);
+                            AddAura(SPELL_PET_SCALING_MASTER_06, this);
                             AddAura(SPELL_EARTH_ELEMENTAL_SCALING_04, this);
                             break;
                         }

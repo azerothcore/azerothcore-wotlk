@@ -24,6 +24,7 @@
 #include "Common.h"
 #include "Corpse.h"
 #include "DBCEnums.h"
+#include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
@@ -53,6 +54,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <vector>
 #include <zlib.h>
 
 void WorldSession::HandleRepopRequestOpcode(WorldPacket& recv_data)
@@ -256,16 +258,19 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
     LOG_DEBUG("network.who", "Minlvl {}, maxlvl {}, name {}, guild {}, racemask {}, classmask {}, zones {}, strings {}",
         levelMin, levelMax, packetPlayerName, packetGuildName, racemask, classmask, zonesCount, strCount);
 
-    std::wstring str[4];                                    // 4 is client limit
+    std::vector<std::wstring> words;
+    words.reserve(strCount);
     for (uint32 i = 0; i < strCount; ++i)
     {
         std::string temp;
-        recvData >> temp;                                   // user entered string, it used as universal search pattern(guild+player name)?
+        recvData >> temp;                                   // user entered string, used as universal search pattern
 
-        if (!Utf8toWStr(temp, str[i]))
+        std::wstring word;
+        if (!Utf8toWStr(temp, word) || word.empty())
             continue;
 
-        wstrToLower(str[i]);
+        wstrToLower(word);
+        words.push_back(std::move(word));
 
         LOG_DEBUG("network.who", "String {}: {}", i, temp);
     }
@@ -286,6 +291,32 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
     uint32 team = _player->GetTeamId();
     uint32 gmLevelInWhoList = sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST);
     uint32 displaycount = 0;
+
+    LocaleConstant dbcLocale = GetSessionDbcLocale();
+    std::vector<std::wstring> raceNames;
+    std::vector<std::wstring> classNames;
+    if (!words.empty())
+    {
+        raceNames.resize(sChrRacesStore.GetNumRows());
+        for (uint32 id = 0; id < sChrRacesStore.GetNumRows(); ++id)
+        {
+            if (ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(id))
+            {
+                if (raceEntry->name[dbcLocale] && Utf8toWStr(raceEntry->name[dbcLocale], raceNames[id]))
+                    wstrToLower(raceNames[id]);
+            }
+        }
+
+        classNames.resize(sChrClassesStore.GetNumRows());
+        for (uint32 id = 0; id < sChrClassesStore.GetNumRows(); ++id)
+        {
+            if (ChrClassesEntry const* classEntry = sChrClassesStore.LookupEntry(id))
+            {
+                if (classEntry->name[dbcLocale] && Utf8toWStr(classEntry->name[dbcLocale], classNames[id]))
+                    wstrToLower(classNames[id]);
+            }
+        }
+    }
 
     WorldPacket data(SMSG_WHO, 50);     // guess size
     data << uint32(matchCount);         // placeholder, count of players matching criteria
@@ -360,36 +391,37 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
             continue;
         }
 
-        std::string aname;
-        if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(playerZoneId))
+        if (!words.empty())
         {
-            aname = areaEntry->area_name[GetSessionDbcLocale()];
-        }
-
-        bool s_show = true;
-        for (uint32 i = 0; i < strCount; ++i)
-        {
-            if (!str[i].empty())
+            std::wstring wZoneName;
+            if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(playerZoneId))
             {
-                if (wideguildname.find(str[i]) != std::wstring::npos ||
-                    wideplayername.find(str[i]) != std::wstring::npos ||
-                    Utf8FitTo(aname, str[i]))
+                if (areaEntry->area_name[dbcLocale] && Utf8toWStr(areaEntry->area_name[dbcLocale], wZoneName))
+                    wstrToLower(wZoneName);
+            }
+
+            std::wstring const* wRaceName = race < raceNames.size() ? &raceNames[race] : nullptr;
+            std::wstring const* wClassName = class_ < classNames.size() ? &classNames[class_] : nullptr;
+
+            bool matchesAllWords = true;
+            for (std::wstring const& word : words)
+            {
+                if (wideguildname.find(word) == std::wstring::npos &&
+                    wideplayername.find(word) == std::wstring::npos &&
+                    wZoneName.find(word) == std::wstring::npos &&
+                    (!wRaceName || wRaceName->find(word) == std::wstring::npos) &&
+                    (!wClassName || wClassName->find(word) == std::wstring::npos))
                 {
-                    s_show = true;
+                    matchesAllWords = false;
                     break;
                 }
-
-                s_show = false;
             }
+
+            if (!matchesAllWords)
+                continue;
         }
 
-        if (!s_show)
-        {
-            continue;
-        }
-
-        // 49 is maximum player count sent to client - can be overridden
-        // through config, but is unstable
+        // The client displays at most 50 players
         if ((matchCount++) >= sWorld->getIntConfig(CONFIG_MAX_WHO_LIST_RETURN))
         {
             continue;

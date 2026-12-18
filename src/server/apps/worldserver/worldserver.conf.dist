@@ -1083,6 +1083,19 @@ SocketTimeOutTime = 900000
 SocketTimeOutTimeActive = 60000
 
 #
+#    FarTeleportTimeout
+#        Description: Time (in seconds) a client has to finish loading the new map after a teleport
+#                     to another map (MSG_MOVE_WORLDPORT_ACK). For a connected client that has not done
+#                     so by then, the server finishes the teleport as if the client had answered.
+#                     Until then the character stays linked to the map it left, so that instance
+#                     cannot unload or be reset.
+#        Range:       0 or 30-4294967295. Values from 1 to 29 are rejected and the default is used.
+#        Default:     60 - (1 minute)
+#                     0  - (Disabled, wait for the client indefinitely)
+
+FarTeleportTimeout = 60
+
+#
 #    MaxOverspeedPings
 #        Description: Maximum overspeed ping count before character is disconnected.
 #        Default:     2  - (Enabled, Minimum value)
@@ -1187,9 +1200,10 @@ ShowBanInWorld = 0
 #
 #    MaxWhoListReturns
 #        Description: Set the max number of players returned in the /who list and interface.
-#        Default:     49 - (stable)
+#                     The client displays at most 50 entries.
+#        Default:     50
 
-MaxWhoListReturns = 49
+MaxWhoListReturns = 50
 
 #
 #    PreventAFKLogout
@@ -2046,7 +2060,10 @@ StrictPetNames = 0
 
 #
 #    CharacterCreating.Disabled
-#        Description: Disable character creation for players based on faction.
+#        Description: Disable character creation for players based on faction. A faction change
+#                     into a disabled faction is refused too. Accounts with the
+#                     RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_TEAMMASK permission (14) are exempt
+#                     from both.
 #        Default:     0 - (Enabled, All factions are allowed)
 #                     1 - (Disabled, Alliance)
 #                     2 - (Disabled, Horde)
@@ -3435,6 +3452,25 @@ Rate.RepairCost = 1
 LeaveGroupOnLogout.Enabled = 0
 
 #
+#    Group.LeaderOfflineTimer.Party
+#    Group.LeaderOfflineTimer.Raid
+#        Description: Seconds a party (Party) or raid (Raid) leader can stay offline before
+#                     leadership passes to an online member (in a raid, assistants first).
+#                     The group type is the one when the leader logs out. If nobody is online
+#                     when the time runs out, the handover is retried every 10 seconds.
+#                     Dungeon Finder and battleground groups never hand over leadership,
+#                     and neither does cluster mode (the group service owns leadership).
+#                     A reloaded value applies from the next leader logout; a leader who
+#                     is already offline keeps the time chosen when they logged out.
+#                     Values above the range are rejected and the default is used.
+#        Range:       0-86400
+#        Default:     120 - (2 minutes)
+#                     0   - (Disabled, the leader keeps lead while offline)
+
+Group.LeaderOfflineTimer.Party = 120
+Group.LeaderOfflineTimer.Raid = 120
+
+#
 #    Group.Raid.LevelRestriction
 #
 #        Description: The Group members need to the same, or higher level than the specified value.
@@ -3631,7 +3667,13 @@ LFG.MaxKickCount = 2
 
 #
 #    LFG.KickPreventionTimer
-#        Description: Specify for how long players are prevented from being kicked after just joining LFG groups
+#        Description: Specify for how long players are prevented from being kicked after just joining LFG groups.
+#                     Only players with the Dungeon Cooldown aura (71328) are protected. The elapsed time is the
+#                     aura's full duration (15 minutes) minus its time left. The Dungeon Finder gives the aura when
+#                     a group forms for a random or seasonal dungeon (not with .debug lfg on), and for 150 seconds
+#                     to players who decline or leave a dungeon proposal without a longer aura, who then count as
+#                     12.5 minutes elapsed.
+#        Range:       0-900 (seconds). Higher values are rejected and the default is used.
 #        Default:     900 secs (15 minutes)
 #                     0 - Disabled
 
@@ -4332,6 +4374,21 @@ Arena.QueueAnnouncer.PlayerOnly = 0
 Arena.QueueAnnouncer.Detail = 3
 
 #
+#    Arena.Commentator.Enable
+#        Description: Handle the client's built-in arena commentator mode. A player turns it on from
+#                     the client (CommentatorSetMode), then can list running arenas and enter one as a
+#                     spectator with the client's commentator camera (free camera, follow and look-at
+#                     modes). Entering uses the same checks as the .spect spectate command. The mode is
+#                     refused while in a battleground or arena as a participant, and is turned off on
+#                     login and on any map change other than entering an arena as a spectator.
+#                     When disabled, commentator mode cannot be enabled and the listing and
+#                     instance packets are ignored.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+Arena.Commentator.Enable = 0
+
+#
 #    Arena.ArenaStartRating
 #        Description: Start rating for new arena teams. (Applies to season 6 and higher)
 #        Default:     0
@@ -4678,7 +4735,11 @@ ChatFilter.Emote   = 0
 # FACTION INTERACTION
 #
 #    AllowTwoSide.Accounts
-#        Description: Allow creating characters of both factions on the same account.
+#        Description: Allow creating characters of both factions on the same account. Only
+#                     checked on PvP realms (GameType 1, 8 or 16), where 0 also refuses a faction
+#                     change that would leave the account with characters of both factions.
+#                     Accounts with the RBAC_PERM_TWO_SIDE_CHARACTER_CREATION permission (24) are
+#                     exempt from both.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled)
 

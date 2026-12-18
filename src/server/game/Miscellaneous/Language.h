@@ -1603,6 +1603,11 @@ enum AcoreStrings
     LANG_BG_TEMPLATE_LIST_HEADER         = 35500,
     LANG_BG_TEMPLATE_LIST_ARENA_ENTRY    = 35501,
     LANG_BG_TEMPLATE_SHOW_SCRIPT         = 35502,
+
+    // Channel owner notice fallback strings
+    LANG_CHANNEL_OWNER_NOBODY            = 35503,
+    LANG_CHANNEL_OWNER_NOT_FOUND         = 35504,
+
     LANG_RACIAL_LANGUAGE_UNIVERSAL       = 35505
 };
 #endif
