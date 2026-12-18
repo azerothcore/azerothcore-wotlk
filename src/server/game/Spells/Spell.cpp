@@ -6541,10 +6541,6 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         bool pathFailed = !result || (m_preGeneratedPath->GetPathType() &
                             (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORT));
 
-                        float const targetZ = target->GetPositionZ();
-                        float const targetGroundZ = m_caster->GetMapHeight(target->GetPositionX(), target->GetPositionY(), targetZ);
-                        bool const targetAboveFloor = targetGroundZ > INVALID_HEIGHT && targetZ - targetGroundZ > 5.0f;
-
                         // Targets with an oversized combat reach can stand entirely over unwalkable space
                         // (e.g. Kologarn) so pathing to their center fails or creates a falling shortcut into the void.
                         // Their oversized hitbox can also hover above the floor (e.g. Brain of Yogg-Saron) while still
@@ -6554,6 +6550,11 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                              m_preGeneratedPath->IsInvalidDestinationZ(target) ||
                              (m_preGeneratedPath->GetPathType() & (PATHFIND_FARFROMPOLY_END | PATHFIND_NOT_USING_PATH))))
                         {
+                            float const targetZ = target->GetPositionZ();
+                            float const targetGroundZ = m_caster->GetMapHeight(target->GetPositionX(),
+                                target->GetPositionY(), targetZ);
+                            bool const targetAboveFloor = targetGroundZ > INVALID_HEIGHT && targetZ - targetGroundZ > 5.0f;
+
                             float const angle = target->GetAngle(m_caster);
                             bool foundWalkable = false;
 
@@ -6561,68 +6562,64 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                             {
                                 // Path to the ground under the target, then stop where the caster enters melee range
                                 // of it, matching the client's own melee range check.
-                                float const groundX = target->GetPositionX();
-                                float const groundY = target->GetPositionY();
-                                float groundZ = m_caster->GetMapHeight(groundX, groundY, targetZ);
-                                if (groundZ > INVALID_HEIGHT)
+                                destX = target->GetPositionX();
+                                destY = target->GetPositionY();
+                                destZ = targetGroundZ;
+                                m_caster->UpdateAllowedPositionZ(destX, destY, destZ);
+
+                                bool groundPathOk = m_preGeneratedPath->CalculatePath(destX, destY, destZ, false) &&
+                                    !(m_preGeneratedPath->GetPathType() &
+                                      (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORT |
+                                       PATHFIND_FARFROMPOLY_END | PATHFIND_NOT_USING_PATH));
+                                if (groundPathOk)
                                 {
-                                    destX = groundX;
-                                    destY = groundY;
-                                    destZ = groundZ;
-                                    m_caster->UpdateAllowedPositionZ(destX, destY, destZ);
+                                    float const stopRange = unitCaster->GetMeleeRange(target) - 0.5f;
+                                    G3D::Vector3 const targetPos(target->GetPositionX(), target->GetPositionY(),
+                                        target->GetPositionZ());
+                                    Movement::PointsArray const& path = m_preGeneratedPath->GetPath();
 
-                                    bool groundPathOk = m_preGeneratedPath->CalculatePath(destX, destY, destZ, false) &&
-                                        !(m_preGeneratedPath->GetPathType() &
-                                          (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORT));
-                                    if (groundPathOk)
+                                    for (std::size_t i = 1; i < path.size(); ++i)
                                     {
-                                        float const stopRange = unitCaster->GetMeleeRange(target) - 0.05f;
-                                        G3D::Vector3 const targetPos(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
-                                        Movement::PointsArray const& path = m_preGeneratedPath->GetPath();
+                                        G3D::Vector3 const& p0 = path[i - 1];
+                                        G3D::Vector3 const& p1 = path[i];
+                                        float const d0 = (p0 - targetPos).length();
 
-                                        for (std::size_t i = 1; i < path.size(); ++i)
+                                        if (d0 < stopRange)
                                         {
-                                            G3D::Vector3 const& p0 = path[i - 1];
-                                            G3D::Vector3 const& p1 = path[i];
-                                            float const d0 = (p0 - targetPos).length();
-
-                                            if (d0 < stopRange)
-                                            {
-                                                destX = p0.x;
-                                                destY = p0.y;
-                                                destZ = p0.z;
-                                                foundWalkable = true;
-                                                break;
-                                            }
-
-                                            float const d1 = (p1 - targetPos).length();
-                                            if (d1 >= stopRange)
-                                                continue;
-
-                                            float const dx = p1.x - p0.x;
-                                            float const dy = p1.y - p0.y;
-                                            float const dz = p1.z - p0.z;
-                                            float const rx = p0.x - targetPos.x;
-                                            float const ry = p0.y - targetPos.y;
-                                            float const rz = p0.z - targetPos.z;
-                                            float const a = dx * dx + dy * dy + dz * dz;
-                                            float const b = 2.0f * (rx * dx + ry * dy + rz * dz);
-                                            float const c = rx * rx + ry * ry + rz * rz - stopRange * stopRange;
-                                            float const disc = b * b - 4.0f * a * c;
-                                            float t = 1.0f;
-                                            if (a > 0.0f && disc >= 0.0f)
-                                            {
-                                                float const tEnter = (-b - std::sqrt(disc)) / (2.0f * a);
-                                                if (tEnter >= 0.0f && tEnter <= 1.0f)
-                                                    t = tEnter;
-                                            }
-
-                                            destX = p0.x + dx * t;
-                                            destY = p0.y + dy * t;
-                                            destZ = p0.z + dz * t;
+                                            destX = p0.x;
+                                            destY = p0.y;
+                                            destZ = p0.z;
                                             foundWalkable = true;
                                             break;
                                         }
+
+                                        float const d1 = (p1 - targetPos).length();
+                                        if (d1 >= stopRange)
+                                            continue;
+
+                                        float const dx = p1.x - p0.x;
+                                        float const dy = p1.y - p0.y;
+                                        float const dz = p1.z - p0.z;
+                                        float const rx = p0.x - targetPos.x;
+                                        float const ry = p0.y - targetPos.y;
+                                        float const rz = p0.z - targetPos.z;
+                                        float const a = dx * dx + dy * dy + dz * dz;
+                                        float const b = 2.0f * (rx * dx + ry * dy + rz * dz);
+                                        float const c = rx * rx + ry * ry + rz * rz - stopRange * stopRange;
+                                        float const disc = b * b - 4.0f * a * c;
+                                        float t = 1.0f;
+                                        if (a > 0.0f && disc >= 0.0f)
+                                        {
+                                            float const tEnter = (-b - std::sqrt(disc)) / (2.0f * a);
+                                            if (tEnter >= 0.0f && tEnter <= 1.0f)
+                                                t = tEnter;
+                                        }
+
+                                        destX = p0.x + dx * t;
+                                        destY = p0.y + dy * t;
+                                        destZ = p0.z + dz * t;
+                                        foundWalkable = true;
+                                        break;
                                     }
                                 }
                             }
