@@ -278,7 +278,7 @@ namespace VMAP
         char chunk[8];
         char tiled = '\0';
 
-        // An outdated or corrupt file: reading on would treat the rest of it as model spawns
+        // An outdated or corrupt file: reading on would treat the rest of it as a model spawn
         if (!readChunk(rf, chunk, VMAP_MAGIC, 8) || fread(&tiled, sizeof(char), 1, rf) != 1 ||
             !readChunk(rf, chunk, "NODE", 4) || !iTree.readFromFile(rf))
         {
