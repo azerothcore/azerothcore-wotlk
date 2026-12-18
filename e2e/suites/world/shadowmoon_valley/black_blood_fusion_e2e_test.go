@@ -4,6 +4,7 @@ package shadowmoon_valley_test
 
 import (
 	"fmt"
+	"math"
 	"testing"
 	"time"
 
@@ -18,15 +19,21 @@ const (
 	npcBloodTerror uint32 = 23290
 )
 
-func padByName(t *testing.T, name string) e2eharness.Position3 {
+// moveToLevelSpotNear puts the bot on the ground dist yards from the pad, trying eight directions
+// for one within 2 yards of the pad's height: the two Black Bloods must stand on the same floor.
+func moveToLevelSpotNear(t *testing.T, bot *e2eharness.ScenarioBot, pad e2eharness.Position3, dist float64) {
 	t.Helper()
-	for _, p := range e2eharness.IsolationPads {
-		if p.Name == name {
-			return p.Pos
+	for i := 0; i < 8; i++ {
+		angle := float64(i) * math.Pi / 4
+		x := pad.X + float32(dist*math.Cos(angle))
+		y := pad.Y + float32(dist*math.Sin(angle))
+		// Without a z, `.go xyz` puts the player on the ground at x, y.
+		e2eharness.MustGMTeleport(t, bot.World, fmt.Sprintf(".go xyz %.2f %.2f", x, y))
+		if _, _, z, _ := bot.Pos(); math.Abs(float64(z-pad.Z)) <= 2 {
+			return
 		}
 	}
-	e2eharness.Preconditionf(t, "no isolation pad %q", name)
-	return e2eharness.Position3{}
+	e2eharness.Preconditionf(t, "no spot %.0f yards from the pad at its height", dist)
 }
 
 // Issue: https://github.com/chromiecraft/chromiecraft/issues/10460
@@ -47,13 +54,12 @@ func TestShadowmoon_BlackBloodsFuseIntoTerror(t *testing.T) {
 		Prefix: "BBlood", Race: e2eharness.RaceHuman, Class: e2eharness.ClassWarrior, Level: 80,
 	})
 
-	// A flat floor wide enough that the 15-yard offset teleport keeps the pad's height.
-	pad := padByName(t, "NagrandArena")
+	pad := e2eharness.PackagePad(t)
 	bot.TeleportPad(t, pad)
 	partner, partnerSid := bot.SpawnPersistent(t, npcBlackBlood, 15*time.Second)
 
 	// bot.Spawn would delete the partner: its pre-clean removes every Black Blood within 100 yards.
-	bot.Teleport(t, pad.X+15, pad.Y, pad.Z, pad.Map)
+	moveToLevelSpotNear(t, bot, pad, 15)
 	known := map[uint64]struct{}{partner: {}}
 	e2eharness.MustGM(t, bot.World, fmt.Sprintf(".npc add %d", npcBlackBlood))
 	// The new row can commit after the lookup, which then returns the partner's row instead.
