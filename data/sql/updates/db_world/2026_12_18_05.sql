@@ -1,3 +1,4 @@
+-- DB update 2026_12_18_04 -> 2026_12_18_05
 --
 -- Rocket Car Rubble, Shimmering Flats: every spawn point holds any of the six entries, at even odds.
 -- Each of the 51 spawns sits on a sniffed spawn point, with the same rotation. An entry row is stamped

@@ -1,3 +1,4 @@
+-- DB update 2026_12_18_03 -> 2026_12_18_04
 --
 -- Zul'Gurub entrance snake pack: 3 or 4 snakes, at least one Razzashi Serpent and one Razzashi Adder.
 -- It was 20 sub-pools under pool 448, one per arrangement, with 72 creature rows on 4 spawn points.

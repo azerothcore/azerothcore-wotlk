@@ -1,3 +1,4 @@
+-- DB update 2026_12_18_01 -> 2026_12_18_02
 --
 -- Entries a spawn point can spawn as, with a relative weight each, the way `creature_template_model`
 -- lists the displays of a template. A spawn with rows here rolls among them on every (re)spawn; the

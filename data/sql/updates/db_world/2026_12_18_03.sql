@@ -1,3 +1,4 @@
+-- DB update 2026_12_18_02 -> 2026_12_18_03
 --
 -- Injured Warsong spawn points: all four entries at every point. `creature_multispawn` held two
 -- alternatives per spawn, so 2026_08_09_03 had to rotate which of the four each point left out.
