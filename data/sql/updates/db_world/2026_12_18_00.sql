@@ -1,3 +1,4 @@
+-- DB update 2026_12_17_08 -> 2026_12_18_00
 -- Dormant Vrykul 24669: 145 fixed sleepers (141 in the columns, the alcove at 2609.7,-3764.8 and three floor
 -- spots seen filled 90-93 % of the time) and 38 floor spots that share one pool: in view, each is filled
 -- 28-80 % of the time, and a killed sleeper is replaced 1-11 s later on another spot (19 kills in WotLK
