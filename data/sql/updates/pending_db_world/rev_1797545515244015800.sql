@@ -131,7 +131,7 @@ INSERT INTO `spawn_entry` (`spawnType`, `spawnId`, `Idx`, `entry`, `Probability`
 (0, 114849, 1, 26825, 1, 65560); -- Howling Wolvar Shaman
 
 -- Paths: one sniffed lap each, no pauses at any node (Retail and Classic walk the same nodes)
-DELETE FROM `waypoint_data` WHERE `id` IN (1147480, 1147530, 1147590, 1147610);
+DELETE FROM `waypoint_data` WHERE `id` IN (1147480, 1147590, 1147610);
 -- Howling Wolvar Lookout 39918: 12 nodes
 DELETE FROM `waypoint_data` WHERE `id`=399180;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
@@ -520,8 +520,9 @@ DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` = 2682301
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2682301, 9, 0, 0, 0, 0, 100, 0, 1000, 1000, 0, 0, 0, 0, 29, 3, 180, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Actionlist - Follow Invoker');
 
--- Wolvar Net only hits Wild Shoveltusks; a tamer tames only next to one. A chase starts and ends only out of combat: one started in a fight would resume after it, and the evade home would drop the fight
+-- Wolvar Net only hits Wild Shoveltusks; a tamer starts only next to one and tames only after running up. A chase starts and ends only out of combat: one started in a fight would resume after it, and the evade home would drop the fight
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceGroup` = 3 AND `SourceEntry` = 49453;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 22 AND `SourceGroup` = 3 AND `SourceEntry` = 2682300 AND `SourceId` = 9;
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 22 AND `SourceGroup` IN (1001, 1002) AND `SourceEntry` IN (-114742, -114743, -114755, -114759, -114760, -114761, -114762, -114734, -114738, -114744, -114745) AND `SourceId` = 0;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 3, 49453, 0, 0, 31, 0, 3, 29487, 0, 0, 0, 0, '', 'Wolvar Net only targets Wild Shoveltusks'),
@@ -532,6 +533,7 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (22, 1001, -114760, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
 (22, 1001, -114761, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
 (22, 1001, -114762, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
+(22, 3, 2682300, 9, 0, 29, 1, 29487, 5, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only after the run-up (a fight between Net and Tame resumes the list at home)'),
 (22, 1001, -114734, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
 (22, 1002, -114734, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only go home if not in combat'),
 (22, 1001, -114738, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
