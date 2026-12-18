@@ -91,35 +91,44 @@ UPDATE `creature` SET `position_x`=1661.784, `position_y`=-4758.998, `position_z
 DELETE FROM `creature` WHERE `id`=26823 AND `guid` IN (114735); -- Howling Wolvar Trainer
 DELETE FROM `creature` WHERE `id`=29486 AND `guid` IN (100301); -- Tamed Shoveltusk
 
--- Trainer or Shaman: these 13 posts hold either, about evenly (WotLK Classic: Trainer 49 / Shaman 45 sightings); every other post always holds the same one
+-- Outpost up the eastern ramp: kept where AC has it; stamped with the latest build that saw each row on its spot (114853, 114946 never seen there, left as is)
+UPDATE `creature` SET `VerifiedBuild`=65655, `CreateObject`=1 WHERE `id`=26823 AND `guid`=114757; -- Howling Wolvar Trainer
+UPDATE `creature` SET `VerifiedBuild`=65940, `CreateObject`=1 WHERE `id`=26823 AND `guid`=114758; -- Howling Wolvar Trainer
+UPDATE `creature` SET `VerifiedBuild`=65560, `CreateObject`=1 WHERE `id`=26827 AND `guid`=114942; -- Howling Wolvar Lookout
+UPDATE `creature` SET `VerifiedBuild`=65560, `CreateObject`=1 WHERE `id`=26827 AND `guid`=114943; -- Howling Wolvar Lookout
+UPDATE `creature` SET `VerifiedBuild`=65655, `CreateObject`=1 WHERE `id`=26827 AND `guid`=114944; -- Howling Wolvar Lookout
+UPDATE `creature` SET `VerifiedBuild`=65655, `CreateObject`=1 WHERE `id`=29486 AND `guid`=100319; -- Tamed Shoveltusk
+UPDATE `creature` SET `VerifiedBuild`=65940, `CreateObject`=1 WHERE `id`=29486 AND `guid`=100325; -- Tamed Shoveltusk
+
+-- Trainer or Shaman: these 13 posts hold either, about evenly (WotLK Classic: Trainer 49 / Shaman 45 sightings); every other post always holds the same one. Each row is stamped with the latest build that saw that entry on that post
 DELETE FROM `spawn_entry` WHERE `spawnType` = 0 AND `spawnId` IN (114737, 114739, 114748, 114749, 114763, 114835, 114836, 114838, 114839, 114840, 114842, 114847, 114849);
-INSERT INTO `spawn_entry` (`spawnType`, `spawnId`, `Idx`, `entry`, `Probability`) VALUES
-(0, 114737, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114737, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114739, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114739, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114748, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114748, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114749, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114749, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114763, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114763, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114835, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114835, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114836, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114836, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114838, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114838, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114839, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114839, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114840, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114840, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114842, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114842, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114847, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114847, 1, 26825, 1), -- Howling Wolvar Shaman
-(0, 114849, 0, 26823, 1), -- Howling Wolvar Trainer
-(0, 114849, 1, 26825, 1); -- Howling Wolvar Shaman
+INSERT INTO `spawn_entry` (`spawnType`, `spawnId`, `Idx`, `entry`, `Probability`, `VerifiedBuild`) VALUES
+(0, 114737, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114737, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114739, 0, 26823, 1, 52237), -- Howling Wolvar Trainer
+(0, 114739, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114748, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114748, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114749, 0, 26823, 1, 52237), -- Howling Wolvar Trainer
+(0, 114749, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114763, 0, 26823, 1, 52237), -- Howling Wolvar Trainer
+(0, 114763, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114835, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114835, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114836, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114836, 1, 26825, 1, 50664), -- Howling Wolvar Shaman
+(0, 114838, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114838, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114839, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114839, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114840, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114840, 1, 26825, 1, 52237), -- Howling Wolvar Shaman
+(0, 114842, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114842, 1, 26825, 1, 54261), -- Howling Wolvar Shaman
+(0, 114847, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114847, 1, 26825, 1, 65560), -- Howling Wolvar Shaman
+(0, 114849, 0, 26823, 1, 65560), -- Howling Wolvar Trainer
+(0, 114849, 1, 26825, 1, 65560); -- Howling Wolvar Shaman
 
 -- Paths: one sniffed lap each, no pauses at any node (Retail and Classic walk the same nodes)
 DELETE FROM `waypoint_data` WHERE `id` IN (1147480, 1147530, 1147590, 1147610);
@@ -325,7 +334,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1004260, 4, 1495.87, -5001.35, 119.95, NULL, 0, 0, 0, 1, 0, 100, 0),
 (1004260, 5, 1493.83, -5014.09, 119.94, NULL, 0, 0, 0, 1, 0, 100, 0),
 (1004260, 6, 1506, -5017.96, 119.55, NULL, 0, 0, 0, 1, 0, 100, 0),
-(1004260, 7, 1507.192, -5022.346, 119.117, 2.5275, 0, 0, 0, 1, 0, 100, 0);
+(1004260, 7, 1507.192, -5022.346, 119.117, NULL, 0, 0, 0, 1, 0, 100, 0);
 -- Wild Shoveltusk 100427
 DELETE FROM `waypoint_data` WHERE `id`=1004270;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
@@ -335,7 +344,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1004270, 4, 1534.18, -5031.51, 120.21, NULL, 0, 0, 0, 1, 0, 100, 0),
 (1004270, 5, 1532.41, -5027.18, 120.66, NULL, 0, 0, 0, 1, 0, 100, 0),
 (1004270, 6, 1520.46, -5031.74, 119.52, NULL, 0, 0, 0, 1, 0, 100, 0),
-(1004270, 7, 1519.136, -5029.98, 119.367, 4.3202, 0, 0, 0, 1, 0, 100, 0);
+(1004270, 7, 1519.136, -5029.98, 119.367, NULL, 0, 0, 0, 1, 0, 100, 0);
 -- Wild Shoveltusk 100433
 DELETE FROM `waypoint_data` WHERE `id`=1004330;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
@@ -345,7 +354,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1004330, 4, 1677.21, -4752.95, 116.79, NULL, 0, 0, 0, 1, 0, 100, 0),
 (1004330, 5, 1675.53, -4759.78, 118.25, NULL, 0, 0, 0, 1, 0, 100, 0),
 (1004330, 6, 1664.52, -4756.53, 116.91, NULL, 0, 0, 0, 1, 0, 100, 0),
-(1004330, 7, 1661.784, -4758.998, 116.753, 4.4115, 0, 0, 0, 1, 0, 100, 0);
+(1004330, 7, 1661.784, -4758.998, 116.753, NULL, 0, 0, 0, 1, 0, 100, 0);
 -- Wild Shoveltusk 100437
 DELETE FROM `waypoint_data` WHERE `id`=1004370;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
@@ -355,7 +364,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1004370, 4, 1632.54, -4766.53, 116.81, NULL, 0, 0, 0, 1, 0, 100, 0),
 (1004370, 5, 1625.4, -4744.45, 116.01, NULL, 0, 0, 0, 1, 0, 100, 0),
 (1004370, 6, 1644.14, -4753.93, 116.68, NULL, 0, 0, 0, 1, 0, 100, 0),
-(1004370, 7, 1647.012, -4755.24, 116.388, 5.1593, 0, 0, 0, 1, 0, 100, 0);
+(1004370, 7, 1647.012, -4755.24, 116.388, NULL, 0, 0, 0, 1, 0, 100, 0);
 
 -- Lookout posts in EMOTE_STATE_READY1H (333 at every create); path ids for the walkers
 DELETE FROM `creature_addon` WHERE `guid` IN (114748, 114759, 114761);
@@ -394,11 +403,43 @@ INSERT INTO `creature_formations` (`leaderGUID`, `memberGUID`, `dist`, `angle`, 
 
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (26823);
 
--- Trainer: about every 30-45 s a standing Trainer next to a Wild Shoveltusk nets it (49453), runs up to it, channels Tame Shoveltusk (49312, 10 s) and walks home; the Shoveltusk stays wild
+-- Trainers and Wild Shoveltusks run their entry script under their spawns' own rows (ids from 1000, clear of the entry rows)
+UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x08000000 WHERE `entry` IN (26823, 29487);
+
+-- Trainer: Net at aggro; Quick Feet once, 5-13 s in (2 casts in WotLK Classic, 4.9 and 13.0 s after aggro)
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = 26823);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (26823, 0, 0, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 31290, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Aggro - Cast ''Net'''),
-(26823, 0, 1, 0, 1, 0, 100, 0, 17000, 32000, 17000, 32000, 0, 0, 80, 2682300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Out of Combat - Run Script');
+(26823, 0, 1, 0, 0, 0, 100, 0, 5000, 13000, 0, 0, 0, 0, 11, 50054, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - In Combat - Cast ''Quick Feet''');
+
+-- Tamers: about every 30-45 s a Trainer next to a Wild Shoveltusk nets it (49453), runs up to it, channels Tame Shoveltusk (49312, 10 s) and runs home; the Shoveltusk stays wild
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114742);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-114742, 0, 1000, 0, 1, 0, 100, 0, 17000, 32000, 17000, 32000, 0, 0, 80, 2682300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Out of Combat - Run Script');
+
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114743);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-114743, 0, 1000, 0, 1, 0, 100, 0, 17000, 32000, 17000, 32000, 0, 0, 80, 2682300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Out of Combat - Run Script');
+
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114755);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-114755, 0, 1000, 0, 1, 0, 100, 0, 17000, 32000, 17000, 32000, 0, 0, 80, 2682300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Out of Combat - Run Script');
+
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114759);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-114759, 0, 1000, 0, 1, 0, 100, 0, 17000, 32000, 17000, 32000, 0, 0, 80, 2682300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Out of Combat - Run Script');
+
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114760);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-114760, 0, 1000, 0, 1, 0, 100, 0, 17000, 32000, 17000, 32000, 0, 0, 80, 2682300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Out of Combat - Run Script');
+
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114761);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-114761, 0, 1000, 0, 1, 0, 100, 0, 17000, 32000, 17000, 32000, 0, 0, 80, 2682300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Out of Combat - Run Script');
+
+DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114762);
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-114762, 0, 1000, 0, 1, 0, 100, 0, 17000, 32000, 17000, 32000, 0, 0, 80, 2682300, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Out of Combat - Run Script');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` = 2682300);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -418,83 +459,84 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2948700, 9, 0, 0, 0, 0, 100, 0, 5200, 5200, 0, 0, 0, 0, 5, 35, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Actionlist - Play Emote 35'),
 (2948700, 9, 1, 0, 0, 0, 100, 0, 1300, 1300, 0, 0, 0, 0, 5, 35, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Actionlist - Play Emote 35');
 
--- Pen chases: a Wild Shoveltusk runs a fixed route every 46-61 s, its Trainer chases it ~1 s later and goes home when it stops; both stand still between chases. Wild Shoveltusk keeps its entry script under the runners' own rows (ids from 1000, clear of the entry rows)
-UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x08000000 WHERE `entry` = 29487;
-
+-- Pen chases: a Wild Shoveltusk runs a fixed route every 46-61 s, its Trainer chases it ~1 s later and goes home when it stops or dies. Between chases the Trainer stands and the Shoveltusk wanders 5 yd. Any evade ends the chase, so a Trainer pulled mid-chase goes home after the fight
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -100427);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-100427, 0, 1000, 1001, 1, 0, 100, 0, 46000, 61000, 46000, 61000, 0, 0, 232, 1004270, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Out of Combat - Start Path 1004270'),
 (-100427, 0, 1001, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 114734, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Out of Combat - Set Data 1 1'),
 (-100427, 0, 1002, 1003, 109, 0, 100, 0, 0, 1004270, 0, 0, 0, 0, 45, 1, 2, 0, 0, 0, 0, 10, 114734, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004270 Finished - Set Data 1 2'),
-(-100427, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004270 Finished - Start Random Movement');
+(-100427, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004270 Finished - Start Random Movement'),
+(-100427, 0, 1004, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 2, 0, 0, 0, 0, 10, 114734, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Just Died - Set Data 1 2');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -100426);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-100426, 0, 1000, 1001, 1, 0, 100, 0, 46000, 61000, 46000, 61000, 0, 0, 232, 1004260, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Out of Combat - Start Path 1004260'),
 (-100426, 0, 1001, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 114738, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Out of Combat - Set Data 1 1'),
 (-100426, 0, 1002, 1003, 109, 0, 100, 0, 0, 1004260, 0, 0, 0, 0, 45, 1, 2, 0, 0, 0, 0, 10, 114738, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004260 Finished - Set Data 1 2'),
-(-100426, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004260 Finished - Start Random Movement');
+(-100426, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004260 Finished - Start Random Movement'),
+(-100426, 0, 1004, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 2, 0, 0, 0, 0, 10, 114738, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Just Died - Set Data 1 2');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -100437);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-100437, 0, 1000, 1001, 1, 0, 100, 0, 46000, 61000, 46000, 61000, 0, 0, 232, 1004370, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Out of Combat - Start Path 1004370'),
 (-100437, 0, 1001, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 114744, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Out of Combat - Set Data 1 1'),
 (-100437, 0, 1002, 1003, 109, 0, 100, 0, 0, 1004370, 0, 0, 0, 0, 45, 1, 2, 0, 0, 0, 0, 10, 114744, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004370 Finished - Set Data 1 2'),
-(-100437, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004370 Finished - Start Random Movement');
+(-100437, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004370 Finished - Start Random Movement'),
+(-100437, 0, 1004, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 2, 0, 0, 0, 0, 10, 114744, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Just Died - Set Data 1 2');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -100433);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-100433, 0, 1000, 1001, 1, 0, 100, 0, 46000, 61000, 46000, 61000, 0, 0, 232, 1004330, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Out of Combat - Start Path 1004330'),
 (-100433, 0, 1001, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 10, 114745, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - Out of Combat - Set Data 1 1'),
 (-100433, 0, 1002, 1003, 109, 0, 100, 0, 0, 1004330, 0, 0, 0, 0, 45, 1, 2, 0, 0, 0, 0, 10, 114745, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004330 Finished - Set Data 1 2'),
-(-100433, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004330 Finished - Start Random Movement');
+(-100433, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Path 1004330 Finished - Start Random Movement'),
+(-100433, 0, 1004, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 2, 0, 0, 0, 0, 10, 114745, 26823, 0, 0, 0, 0, 0, 0, 'Wild Shoveltusk - On Just Died - Set Data 1 2');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114734);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-114734, 0, 0, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 31290, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Aggro - Cast ''Net'''),
-(-114734, 0, 1, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 2682301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 1 - Run Script'),
-(-114734, 0, 2, 3, 38, 0, 100, 0, 1, 2, 0, 0, 0, 0, 29, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Stop Follow'),
-(-114734, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Evade');
+(-114734, 0, 1000, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 2682301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 1 - Run Script'),
+(-114734, 0, 1001, 0, 38, 0, 100, 0, 1, 2, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Evade'),
+(-114734, 0, 1002, 0, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 29, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Evade - Stop Follow');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114738);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-114738, 0, 0, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 31290, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Aggro - Cast ''Net'''),
-(-114738, 0, 1, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 2682301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 1 - Run Script'),
-(-114738, 0, 2, 3, 38, 0, 100, 0, 1, 2, 0, 0, 0, 0, 29, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Stop Follow'),
-(-114738, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Evade');
+(-114738, 0, 1000, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 2682301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 1 - Run Script'),
+(-114738, 0, 1001, 0, 38, 0, 100, 0, 1, 2, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Evade'),
+(-114738, 0, 1002, 0, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 29, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Evade - Stop Follow');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114744);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-114744, 0, 0, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 31290, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Aggro - Cast ''Net'''),
-(-114744, 0, 1, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 2682301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 1 - Run Script'),
-(-114744, 0, 2, 3, 38, 0, 100, 0, 1, 2, 0, 0, 0, 0, 29, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Stop Follow'),
-(-114744, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Evade');
+(-114744, 0, 1000, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 2682301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 1 - Run Script'),
+(-114744, 0, 1001, 0, 38, 0, 100, 0, 1, 2, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Evade'),
+(-114744, 0, 1002, 0, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 29, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Evade - Stop Follow');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 0 AND `entryorguid` = -114745);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-114745, 0, 0, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 31290, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Aggro - Cast ''Net'''),
-(-114745, 0, 1, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 2682301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 1 - Run Script'),
-(-114745, 0, 2, 3, 38, 0, 100, 0, 1, 2, 0, 0, 0, 0, 29, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Stop Follow'),
-(-114745, 0, 3, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Evade');
+(-114745, 0, 1000, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 2682301, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 1 - Run Script'),
+(-114745, 0, 1001, 0, 38, 0, 100, 0, 1, 2, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Data Set 1 2 - Evade'),
+(-114745, 0, 1002, 0, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 29, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - On Evade - Stop Follow');
 
 DELETE FROM `smart_scripts` WHERE (`source_type` = 9 AND `entryorguid` = 2682301);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2682301, 9, 0, 0, 0, 0, 100, 0, 1000, 1000, 0, 0, 0, 0, 29, 3, 180, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Howling Wolvar Trainer - Actionlist - Follow Invoker');
 
-DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13 AND `SourceEntry` = 49453) OR (`SourceTypeOrReferenceId` = 22 AND `SourceGroup` = 2 AND `SourceEntry` = 26823 AND `SourceId` = 0) OR (`SourceTypeOrReferenceId` = 22 AND `SourceGroup` IN (2, 3, 4) AND `SourceEntry` = 2682300 AND `SourceId` = 9);
-DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 22 AND `SourceGroup` IN (2, 3) AND `SourceEntry` IN (-114734, -114738, -114744, -114745) AND `SourceId` = 0;
+-- Wolvar Net only hits Wild Shoveltusks; a tamer tames only next to one. A chase starts and ends only out of combat: one started in a fight would resume after it, and the evade home would drop the fight
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceGroup` = 3 AND `SourceEntry` = 49453;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 22 AND `SourceGroup` IN (1001, 1002) AND `SourceEntry` IN (-114742, -114743, -114755, -114759, -114760, -114761, -114762, -114734, -114738, -114744, -114745) AND `SourceId` = 0;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 3, 49453, 0, 0, 31, 0, 3, 29487, 0, 0, 0, 0, '', 'Wolvar Net only targets Wild Shoveltusks'),
-(22, 2, 26823, 0, 0, 21, 1, 16, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Tame only if not roaming'),
-(22, 2, 26823, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
-(22, 2, 2682300, 9, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only run up if not in combat'),
-(22, 3, 2682300, 9, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only tame if not in combat'),
-(22, 4, 2682300, 9, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only go home if not in combat'),
-(22, 2, -114734, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
-(22, 3, -114734, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only stop chasing if not in combat'),
-(22, 2, -114738, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
-(22, 3, -114738, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only stop chasing if not in combat'),
-(22, 2, -114744, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
-(22, 3, -114744, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only stop chasing if not in combat'),
-(22, 2, -114745, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
-(22, 3, -114745, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only stop chasing if not in combat');
+(22, 1001, -114742, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
+(22, 1001, -114743, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
+(22, 1001, -114755, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
+(22, 1001, -114759, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
+(22, 1001, -114760, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
+(22, 1001, -114761, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
+(22, 1001, -114762, 0, 0, 29, 1, 29487, 20, 0, 0, 0, 0, '', 'Howling Wolvar Trainer - Tame only within 20 yd of a Wild Shoveltusk'),
+(22, 1001, -114734, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
+(22, 1002, -114734, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only go home if not in combat'),
+(22, 1001, -114738, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
+(22, 1002, -114738, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only go home if not in combat'),
+(22, 1001, -114744, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
+(22, 1002, -114744, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only go home if not in combat'),
+(22, 1001, -114745, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only chase if not in combat'),
+(22, 1002, -114745, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Howling Wolvar Trainer - Only go home if not in combat');
