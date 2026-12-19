@@ -76,7 +76,7 @@ UPDATE `creature` SET `position_x`=1751.6897, `position_y`=-5994.6724, `position
 UPDATE `creature` SET `position_x`=1743.8606, `position_y`=-5855.0156, `position_z`=6.8672, `orientation`=1.4835, `wander_distance`=18, `VerifiedBuild`=66044, `CreateObject`=2 WHERE `id`=24128 AND `guid`=102003; -- Wild Worg (was wander 5)
 UPDATE `creature` SET `position_x`=1828.346, `position_y`=-5878.184, `position_z`=7.6182, `orientation`=0.9599, `wander_distance`=18, `VerifiedBuild`=66044, `CreateObject`=2 WHERE `id`=24128 AND `guid`=102004; -- Wild Worg (was wander 5)
 UPDATE `creature` SET `position_x`=1741.0292, `position_y`=-5914.329, `position_z`=5.8689, `orientation`=5.7421, `wander_distance`=18, `VerifiedBuild`=66044, `CreateObject`=2 WHERE `id`=24128 AND `guid`=102005; -- Wild Worg (was wander 5)
-UPDATE `creature_addon` SET `emote`=0 WHERE `guid`=102003; -- Wild Worg (was 416, eating all the time)
+DELETE FROM `creature_addon` WHERE `guid`=102003; -- Wild Worg (was 416, eating all the time)
 DELETE FROM `creature` WHERE `guid` IN (52685, 52686) AND `id`=24128;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (52685, 24128, 571, 0, 0, 1, 1, 0, 1757.1953, -5949.5664, 5.2601, 2.9496, 300, 18, 0, 6986, 0, 1, 0, 0, 0, '', 66044, 2, NULL), -- Wild Worg
