@@ -35,7 +35,6 @@
 #include "WorldSession.h"
 
 #define MAX_INBOX_CLIENT_CAPACITY 50
-#define MAIL_LIST_REFILL_DELAY 500 // ms, batches a burst of deletions into one push
 
 bool WorldSession::CanOpenMailBox(ObjectGuid guid)
 {
@@ -822,16 +821,18 @@ void WorldSession::SendMailList()
     SendPacket(&data);
 
     _mailListRefillTimer = 0;
-    if (sWorld->getBoolConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
+    if (sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
         _hiddenMailCount = realCount - mailsCount;
 }
 
 // The client only drops a deleted or returned mail from its cached list, so mail left out by the
-// inbox cap stays hidden until its once a minute re-query. Pushing the inbox pulls it in
+// inbox cap stays hidden until its once a minute re-query. Pushing the inbox pulls it in, the delay
+// batches a burst of deletions into one push
 void WorldSession::ScheduleMailListRefill()
 {
-    if (_hiddenMailCount && sWorld->getBoolConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
-        _mailListRefillTimer = MAIL_LIST_REFILL_DELAY;
+    uint32 const delay = sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX);
+    if (_hiddenMailCount && delay)
+        _mailListRefillTimer = delay;
 }
 
 //used when player copies mail body to his inventory

@@ -4506,13 +4506,16 @@ Mail.PushInboxOnDelivery = 0
 #                     The client then removes the mail only from its cached list and will not ask
 #                     the server for the rest for about a minute, so the waiting mail stays hidden
 #                     until that minute is up, or until the player /reloads or relogs.
-#                     Pushing the inbox fills the list up in place. Removals within 500 ms of each
-#                     other are sent as one inbox packet.
+#                     Pushing the inbox fills the list up in place. The value is how long (in
+#                     milliseconds) the server waits after the last removal before it sends the
+#                     inbox, so a burst of removals costs one inbox packet. 1 sends it on the next
+#                     server update.
 #                     This is not something a retail server does, and every push costs one inbox
 #                     packet (up to ~32KB), so leave it off unless the hidden mail is a problem on
 #                     your realm.
-#        Default:     0 - (Disabled)
-#                     1 - (Enabled)
+#        Range:       0-60000. Higher values are rejected and the default is used.
+#        Default:     0   - (Disabled)
+#                     500 - (Suggested when enabled)
 
 Mail.AutoRefillInbox = 0
 
