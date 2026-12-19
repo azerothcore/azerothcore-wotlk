@@ -390,6 +390,8 @@ void WorldSession::HandleMailMarkAsRead(WorldPacket& recvData)
     if (!CanOpenMailBox(mailbox))
         return;
 
+    PostponeMailListRefill();
+
     Player* player = _player;
     Mail* m = player->GetMail(mailId);
     if (m && m->state != MAIL_STATE_DELETED)
@@ -528,6 +530,8 @@ void WorldSession::HandleMailTakeItem(WorldPacket& recvData)
     if (!CanOpenMailBox(mailbox))
         return;
 
+    PostponeMailListRefill();
+
     Player* player = _player;
 
     Mail* m = player->GetMail(mailId);
@@ -644,6 +648,8 @@ void WorldSession::HandleMailTakeMoney(WorldPacket& recvData)
 
     if (!CanOpenMailBox(mailbox))
         return;
+
+    PostponeMailListRefill();
 
     Player* player = _player;
 
@@ -835,6 +841,15 @@ void WorldSession::ScheduleMailListRefill()
         _mailListRefillTimer = delay;
 }
 
+// The client remembers a shift-click loot by list position, so a pushed list shifted by newly
+// delivered mail would make it take the next item, and pay COD, from another mail. Waiting until
+// mail commands stop keeps the push out of such a chain
+void WorldSession::PostponeMailListRefill()
+{
+    if (_mailListRefillTimer)
+        _mailListRefillTimer = sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX);
+}
+
 //used when player copies mail body to his inventory
 void WorldSession::HandleMailCreateTextItem(WorldPacket& recvData)
 {
@@ -846,6 +861,8 @@ void WorldSession::HandleMailCreateTextItem(WorldPacket& recvData)
 
     if (!CanOpenMailBox(mailbox))
         return;
+
+    PostponeMailListRefill();
 
     Player* player = _player;
 

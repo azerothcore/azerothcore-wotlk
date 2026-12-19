@@ -601,6 +601,7 @@ public:
     void SendShowMailBox(ObjectGuid guid);
     void SendMailList();
     void ScheduleMailListRefill();
+    void PostponeMailListRefill();
     void SendTabardVendorActivate(ObjectGuid guid);
     void SendSpiritResurrect();
     void SendBindPoint(Creature* npc);

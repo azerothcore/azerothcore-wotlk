@@ -4507,9 +4507,14 @@ Mail.PushInboxOnDelivery = 0
 #                     the server for the rest for about a minute, so the waiting mail stays hidden
 #                     until that minute is up, or until the player /reloads or relogs.
 #                     Pushing the inbox fills the list up in place. The value is how long (in
-#                     milliseconds) the server waits after the last removal before it sends the
-#                     inbox, so a burst of removals costs one inbox packet. 1 sends it on the next
-#                     server update.
+#                     milliseconds) the server waits before it sends the inbox. Every action on a
+#                     mail (delete, return, take items or money, mark as read, copy text) restarts
+#                     the wait, so a burst of removals costs one inbox packet, and the inbox does
+#                     not arrive while the client is still taking the items of a mail one by one
+#                     (shift-click). Keep the value above your players' latency: with a shorter
+#                     wait the inbox can still arrive in between, and if newly delivered mail
+#                     shifted the list, the client goes on taking items, and paying COD, from
+#                     another mail.
 #                     This is not something a retail server does, and every push costs one inbox
 #                     packet (up to ~32KB), so leave it off unless the hidden mail is a problem on
 #                     your realm.

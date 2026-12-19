@@ -808,13 +808,12 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             _warden->Update(diff);
         }
 
-        if (_mailListRefillTimer)
+        if (_mailListRefillTimer && _player && _player->IsInWorld())
         {
             if (diff >= _mailListRefillTimer)
             {
                 _mailListRefillTimer = 0;
-                if (_player && _player->IsInWorld())
-                    SendMailList();
+                SendMailList();
             }
             else
                 _mailListRefillTimer -= diff;
