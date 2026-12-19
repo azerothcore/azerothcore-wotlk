@@ -268,7 +268,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23657, 0, 0, 0, 4, 0, 15, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - On Aggro - Say Line 0'),
 (23657, 0, 1, 0, 0, 0, 100, 1, 400, 6500, 0, 0, 0, 0, 11, 37844, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - In Combat - Cast ''Fire Ward'' (No Repeat)'),
 (23657, 0, 2, 0, 0, 0, 100, 0, 4600, 8100, 3200, 8300, 0, 0, 11, 9053, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - In Combat - Cast ''Fireball'''),
-(23657, 0, 3, 0, 0, 0, 100, 1, 9700, 19300, 0, 0, 0, 0, 11, 11829, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - In Combat - Cast ''Flamestrike'' (No Repeat)');
+(23657, 0, 3, 0, 0, 0, 100, 0, 9700, 19300, 26000, 32000, 0, 0, 11, 11829, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - In Combat - Cast ''Flamestrike''');
 -- Skalds by the longhouses sit, kneel or stand up about once a minute
 DELETE FROM `smart_scripts` WHERE `entryorguid`=-105414 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -317,7 +317,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 DELETE FROM `smart_scripts` WHERE `entryorguid`=23883 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (23883, 0, 0, 0, 8, 0, 100, 0, 43056, 0, 0, 0, 0, 0, 11, 45254, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - On Spellhit ''Vampire Soul Retrieve Channel'' - Cast ''Suicide'''),
-(23883, 0, 1, 0, 1, 0, 100, 0, 19500, 32400, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(23883, 0, 1, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
 (23883, 0, 2, 0, 0, 0, 100, 0, 2900, 16200, 3100, 8200, 0, 0, 11, 6660, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Shoot'''),
 (23883, 0, 3, 0, 0, 0, 100, 0, 4900, 22600, 6400, 13000, 0, 0, 11, 18802, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Frost Shot''');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=23884 AND `source_type`=0;
@@ -327,7 +327,7 @@ DELETE FROM `smart_scripts` WHERE `entryorguid`=24027 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24027, 0, 0, 0, 1, 0, 100, 0, 10000, 48000, 48000, 90000, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sergeant Gorth - Out of Combat - Say Line 0'),
 (24027, 0, 1, 0, 4, 0, 33, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Sergeant Gorth - On Aggro - Say Line 1'),
-(24027, 0, 2, 0, 0, 0, 100, 1, 6200, 8100, 0, 0, 0, 0, 11, 22427, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Sergeant Gorth - In Combat - Cast ''Concussion Blow'' (No Repeat)');
+(24027, 0, 2, 0, 0, 0, 100, 0, 6200, 8100, 12000, 16000, 0, 0, 11, 22427, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Sergeant Gorth - In Combat - Cast ''Concussion Blow''');
 -- Bjorn: anim tier 2 (hover) with the drake, 0 once he jumps off; repeat timers from the WotLK Classic fights
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24238 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
