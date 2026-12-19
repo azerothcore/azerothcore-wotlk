@@ -1,7 +1,8 @@
 -- Templates: SmartAI for the scripted NPCs; guid scripts on Skald, Bringer and Defender run on top of the entry script
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (23653, 23655, 23657, 23865, 23884, 24027);
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|0x08000000 WHERE `entry` IN (23657, 23865, 24015);
--- Bjorn Halgurdsson chases at 8 yd/s once Vrykul Insult (15% slow) wears off (WotLK Classic); the 0.85 and 0.971429 of some creates are that slow
+-- Bjorn Halgurdsson chases at 8 yd/s once Vrykul Insult (15% slow) wears off (WotLK Classic); the 0.85 and 0.971429
+-- of some creates are that slow
 UPDATE `creature_template` SET `speed_walk`=1, `speed_run`=1.142857, `VerifiedBuild`=54261 WHERE `entry`=24238; -- Bjorn Halgurdsson (was 1, 1.7435)
 -- Vengeance Bringer: a tenth of a normal level 68-69 hit (WotLK Classic, 1287 unbuffed swings: 31.2 and 33.7 average,
 -- 25-41 range), so the Defenders hold their line; the Winterskorn Defenders match the default damage
@@ -452,9 +453,9 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23883, 0, 0, 0, 8, 0, 100, 0, 43056, 0, 0, 0, 0, 0, 11, 45254, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - On Spellhit ''Vampire Soul Retrieve Channel'' - Cast ''Suicide'''),
 (23883, 0, 1, 0, 0, 0, 100, 0, 2900, 16200, 3100, 8200, 0, 0, 11, 6660, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Shoot'''),
 (23883, 0, 2, 0, 0, 0, 100, 0, 4900, 22600, 6400, 13000, 0, 0, 11, 18802, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Frost Shot''');
--- Flame arrows: only the Crossbowmen on the two battle lines shoot them (WotLK Classic: about 2000 casts from those, none
--- from the ones inside Vengeance Landing or those summoned for High Executor Anselm's Keleseth scene); they keep the
--- entry script too
+-- Flame arrows: only the Crossbowmen on the two battle lines shoot them (WotLK Classic: about 2000 casts from those,
+-- none from the ones inside Vengeance Landing or those summoned for High Executor Anselm's Keleseth scene); they keep
+-- the entry script too
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|134217728 WHERE `entry`=23883; -- CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-102611, -102614, -102615, -102616, -102617, -102623, -102624, -102635, -102636, -102637, -102638, -102639, -102640, -102641, -102642, -102643, -102644) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -521,9 +522,9 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (13, 1, 42530, 0, 0, 31, 0, 3, 23884, 0, 0, 0, 0, '', 'Shoot Flame Arrow - target Vengeance Landing Crossbow Trigger');
 
 -- Ulf, Oric and Gunnar: one at a time, in the order Gunnar -> Ulf -> Oric. Seven Winterskorn Defender deaths after one
--- dies bring the next out on the seventh (sniffed about 1 s later in WotLK Classic and Retail); each yells at the trigger
--- as it arrives. Their corpses go with the 125 s summon timer (WotLK Classic: 122-136 s after death); the 250 s corpse
--- delay keeps a looted corpse, whose decay time is halved, from going first
+-- dies bring the next out on the seventh (sniffed about 1 s later in WotLK Classic and Retail); each yells at the
+-- trigger as it arrives. Their corpses go with the 125 s summon timer (WotLK Classic: 122-136 s after death); the 250 s
+-- corpse delay keeps a looted corpse, whose decay time is halved, from going first
 DELETE FROM `creature` WHERE `id` IN (24016, 24161, 24162) AND `guid` IN (115582, 104591, 104703);
 DELETE FROM `creature_addon` WHERE `guid` IN (115582, 104591, 104703);
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry`=24042;
@@ -567,7 +568,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24161 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24161, 0, 0, 0, 9, 0, 100, 0, 0, 0, 5000, 8000, 0, 5, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - Within 0-5 Range - Cast ''Cleave'''),
-(24161, 0, 1, 0, 0, 0, 100, 0, 9000, 11000, 9000, 13000, 0, 0, 11, 32736, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - In Combat - Cast ''Mortal Strike'''),
+(24161, 0, 1, 0, 0, 0, 100, 0, 9000, 11000, 9000, 13000, 0, 0, 11, 32736, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - In Combat - Cast ''Mortal Strike'''),
 (24161, 0, 2, 0, 6, 0, 100, 513, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Died - Set Event Phase 1 (No Repeat)'),
 (24161, 0, 3, 0, 8, 1, 100, 0, 43178, 0, 0, 0, 0, 0, 11, 43192, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Spellhit ''Plant Forsaken Banner'' - Cast ''Oric Credit'' (Phase 1)'),
 (24161, 0, 4, 5, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 17, 375, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Summoned - Set Emote State ''Ready Two-Handed'''),
