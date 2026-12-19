@@ -113,6 +113,7 @@ public:
     virtual ~Object();
 
     [[nodiscard]] bool IsInWorld() const { return m_inWorld; }
+    void SetIsNewObject(bool enable) { _isNewObject = enable; }
 
     virtual void AddToWorld();
     virtual void RemoveFromWorld();
@@ -282,6 +283,7 @@ protected:
 
 private:
     bool m_inWorld;
+    bool _isNewObject;
 
     PackedGuid m_PackGUID;
 
