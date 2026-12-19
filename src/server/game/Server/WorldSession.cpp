@@ -813,7 +813,8 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             if (diff >= _mailListRefillTimer)
             {
                 _mailListRefillTimer = 0;
-                SendMailList(true);
+                if (sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
+                    SendMailList(true);
             }
             else
                 _mailListRefillTimer -= diff;

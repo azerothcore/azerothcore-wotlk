@@ -857,6 +857,11 @@ void WorldSession::SendMailList(bool keepShownOrder)
         _hiddenMailCount = realCount - mailsCount;
         _shownMailIds = std::move(shownMailIds);
     }
+    else
+    {
+        _hiddenMailCount = 0;
+        _shownMailIds.clear();
+    }
 }
 
 // The client only drops a deleted or returned mail from its cached list, so mail left out by the
