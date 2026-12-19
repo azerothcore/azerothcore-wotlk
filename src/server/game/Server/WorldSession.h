@@ -1415,7 +1415,6 @@ private:
     bool _kicked;
     // Packets cooldown
     time_t _calendarEventCreationCooldown;
-    uint32 _hiddenMailCount;
     uint32 _mailListRefillTimer;
     std::vector<uint32> _shownMailIds;
 

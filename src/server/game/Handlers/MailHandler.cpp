@@ -16,9 +16,8 @@
  */
 
 #include "AccountMgr.h"
-#include "Chat.h"
-#include "RBAC.h"
 #include "CharacterCache.h"
+#include "Chat.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
@@ -30,6 +29,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -742,6 +742,10 @@ void WorldSession::SendMailList(bool keepShownOrder)
         mails.push_back(mail);
     }
 
+    // no mail waiting below the shown ones
+    if (keepShownOrder && mails.size() == _shownMailIds.size())
+        return;
+
     std::vector<uint32> shownMailIds;
 
     for (Mail const* mail : mails)
@@ -853,15 +857,9 @@ void WorldSession::SendMailList(bool keepShownOrder)
 
     _mailListRefillTimer = 0;
     if (sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
-    {
-        _hiddenMailCount = realCount - mailsCount;
         _shownMailIds = std::move(shownMailIds);
-    }
     else
-    {
-        _hiddenMailCount = 0;
         _shownMailIds.clear();
-    }
 }
 
 // The client only drops a deleted or returned mail from its cached list, so mail left out by the
@@ -869,10 +867,9 @@ void WorldSession::SendMailList(bool keepShownOrder)
 // batches a burst of deletions into one push
 void WorldSession::ScheduleMailListRefill(uint32 removedMailId)
 {
-    std::erase(_shownMailIds, removedMailId);
-
+    // the client gets MAIL_OK for unknown mail ids too, but only a shown mail frees a slot
     uint32 const delay = sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX);
-    if (_hiddenMailCount && delay)
+    if (std::erase(_shownMailIds, removedMailId) && delay)
         _mailListRefillTimer = delay;
 }
 

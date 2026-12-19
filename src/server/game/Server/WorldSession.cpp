@@ -140,7 +140,6 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
     isRecruiter(isARecruiter),
     m_currentVendorEntry(0),
     _calendarEventCreationCooldown(0),
-    _hiddenMailCount(0),
     _mailListRefillTimer(0),
     _addonMessageReceiveCount(0),
     _timeSyncClockDeltaQueue(6),
@@ -1099,7 +1098,6 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
 
         SetPlayer(nullptr); // pointer already deleted
 
-        _hiddenMailCount = 0;
         _mailListRefillTimer = 0;
         _shownMailIds.clear();
 
