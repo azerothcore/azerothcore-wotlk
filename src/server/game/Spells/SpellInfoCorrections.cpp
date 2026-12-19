@@ -202,6 +202,7 @@ void SpellMgr::LoadSpellInfoCorrections()
         45761,  // Shoot
         42611,  // Shoot
         42530,  // Shoot Flame Arrow
+        42447,  // Snowball
         61588,  // Blazing Harpoon
         36327   // Shoot Arcane Explosion Arrow
         }, [](SpellInfo* spellInfo)
