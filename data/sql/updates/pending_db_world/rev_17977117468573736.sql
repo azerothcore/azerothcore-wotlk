@@ -2,7 +2,7 @@
 -- from WotLK Classic (3.4.x) and Retail (9.1.5, 12.0.1) sniffs.
 
 -- Alliance Corpse 24009 / Forsaken Corpse 24010: in every sniffed create they play dead with Permanent Feign Death
--- (29266), stand state 0, weapons out (sheath state 1) and unit_flags2 2049, not with the dead stand state and emote.
+-- (29266), stand state 0, sheath state 1, unit_flags2 2049 and no weapons, not with the dead stand state and emote.
 -- Burn Body makes the corpse cast Fallen Combatant Credit (43297) on the burner, which credits the group, and it
 -- despawns about 18 s later (16.8-19.3 s, 146 burns); it is back about 30 s after that (first CO2 47-53 s after the
 -- burn). 23 spots, all seen as CO2: AC had 19, the four new ones are three Alliance and one Forsaken corpse.
@@ -11,6 +11,10 @@ DELETE FROM `creature_template_addon` WHERE `entry` IN (24009, 24010);
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (24009, 0, 0, 0, 1, 0, 0, '29266'), -- Alliance Corpse (was bytes1 7, bytes2 0, emote 65)
 (24010, 0, 0, 0, 1, 0, 0, '29266'); -- Forsaken Corpse (was bytes1 7, bytes2 0, emote 65)
+DELETE FROM `creature_equip_template` WHERE `CreatureID` IN (24009, 24010) AND `ID`=1;
+INSERT INTO `creature_equip_template` (`CreatureID`, `ID`, `ItemID1`, `ItemID2`, `ItemID3`, `VerifiedBuild`) VALUES
+(24009, 1, 0, 0, 0, 52237), -- Alliance Corpse (was 1899, 1984)
+(24010, 1, 0, 0, 0, 52237); -- Forsaken Corpse (was 25160)
 UPDATE `creature` SET `position_x`=1870.1619, `position_y`=-5918.999, `position_z`=6.8383, `orientation`=1.2741, `spawntimesecs`=30, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=24009 AND `guid`=114782; -- Alliance Corpse (was spawntimesecs 60)
 UPDATE `creature` SET `position_x`=1818.4479, `position_y`=-5906.8735, `position_z`=6.4703, `orientation`=0.2618, `spawntimesecs`=30, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24010 AND `guid`=114783; -- Forsaken Corpse (was spawntimesecs 60)
 UPDATE `creature` SET `position_x`=1842.9015, `position_y`=-5919.4795, `position_z`=6.693, `orientation`=0.2967, `spawntimesecs`=30, `VerifiedBuild`=52237, `CreateObject`=2 WHERE `id`=24010 AND `guid`=114784; -- Forsaken Corpse (was spawntimesecs 60)
@@ -32,10 +36,10 @@ UPDATE `creature` SET `position_x`=1802.1243, `position_y`=-5970.229, `position_
 UPDATE `creature` SET `position_x`=1701.7662, `position_y`=-5925.273, `position_z`=6.3428, `orientation`=3.543, `spawntimesecs`=30, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=24010 AND `guid`=114800; -- Forsaken Corpse (was spawntimesecs 60)
 DELETE FROM `creature` WHERE `guid` IN (52687, 52688, 52689, 52690) AND `id` IN (24009, 24010);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
-(52687, 24009, 571, 0, 0, 1, 1, 0, 1728.4572, -5945.8633, 5.2827, 4.9742, 30, 0, 0, 4979, 0, 0, 0, 0, 0, '', 52237, 2, NULL), -- Alliance Corpse
-(52688, 24009, 571, 0, 0, 1, 1, 0, 1845.9263, -5943.2256, 8.4566, 4.5553, 30, 0, 0, 4979, 0, 0, 0, 0, 0, '', 52237, 2, NULL), -- Alliance Corpse
-(52689, 24009, 571, 0, 0, 1, 1, 0, 1865.6884, -5988.6035, 8.5626, 0.7679, 30, 0, 0, 4979, 0, 0, 0, 0, 0, '', 54261, 2, NULL), -- Alliance Corpse
-(52690, 24010, 571, 0, 0, 1, 1, 0, 1859.0935, -5969.6313, 10.1651, 1.693, 30, 0, 0, 9958, 0, 0, 0, 0, 0, '', 54261, 2, NULL); -- Forsaken Corpse
+(52687, 24009, 571, 0, 0, 1, 1, 1, 1728.4572, -5945.8633, 5.2827, 4.9742, 30, 0, 0, 4979, 0, 0, 0, 0, 0, '', 52237, 2, NULL), -- Alliance Corpse
+(52688, 24009, 571, 0, 0, 1, 1, 1, 1845.9263, -5943.2256, 8.4566, 4.5553, 30, 0, 0, 4979, 0, 0, 0, 0, 0, '', 52237, 2, NULL), -- Alliance Corpse
+(52689, 24009, 571, 0, 0, 1, 1, 1, 1865.6884, -5988.6035, 8.5626, 0.7679, 30, 0, 0, 4979, 0, 0, 0, 0, 0, '', 54261, 2, NULL), -- Alliance Corpse
+(52690, 24010, 571, 0, 0, 1, 1, 1, 1859.0935, -5969.6313, 10.1651, 1.693, 30, 0, 0, 9958, 0, 0, 0, 0, 0, '', 54261, 2, NULL); -- Forsaken Corpse
 
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (24009, 24010) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
