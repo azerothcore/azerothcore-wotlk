@@ -267,7 +267,7 @@ namespace VMAP
     bool StaticMapTree::InitMap(std::string const& fname)
     {
         //VMAP_DEBUG_LOG(LOG_FILTER_MAPS, "StaticMapTree::InitMap() : initializing StaticMapTree '{}'", fname);
-        bool success = false;
+        bool success = true;
         std::string fullname = iBasePath + fname;
         FILE* rf = fopen(fullname.c_str(), "rb");
         if (!rf)
@@ -280,7 +280,7 @@ namespace VMAP
 
         // An outdated or corrupt file: reading on would treat the rest of it as a model spawn
         if (!readChunk(rf, chunk, VMAP_MAGIC, 8) || fread(&tiled, sizeof(char), 1, rf) != 1 ||
-            !readChunk(rf, chunk, "NODE", 4) || !iTree.readFromFile(rf))
+            !readChunk(rf, chunk, "NODE", 4) || !iTree.readFromFile(rf) || !readChunk(rf, chunk, "GOBJ", 4))
         {
             fclose(rf);
             return false;
@@ -288,7 +288,6 @@ namespace VMAP
 
         iNTreeValues = iTree.primCount();
         iTreeValues = new ModelInstance[iNTreeValues];
-        success = readChunk(rf, chunk, "GOBJ", 4);
 
         iIsTiled = bool(tiled);
 
