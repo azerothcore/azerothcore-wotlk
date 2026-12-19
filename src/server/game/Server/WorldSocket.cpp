@@ -18,7 +18,6 @@
 #include "WorldSocket.h"
 #include "AccountMgr.h"
 #include "AddonMgr.h"
-#include "Config.h"
 #include "CryptoHash.h"
 #include "CryptoRandom.h"
 #include "DatabaseEnv.h"
@@ -641,8 +640,10 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
 
     AccountInfo account(result->Fetch());
 
+    std::string ipAddress = GetRemoteIpAddress().to_string();
+
     // For hook purposes, we get Remoteaddress at this point.
-    std::string address = sConfigMgr->GetOption<bool>("AllowLoggingIPAddressesInDatabase", true, true) ? GetRemoteIpAddress().to_string() : "0.0.0.0";
+    std::string address = sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE) ? ipAddress : "0.0.0.0";
 
     LoginDatabasePreparedStatement* stmt = nullptr;
 
@@ -706,16 +707,16 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
             return;
         }
 
-        if (IpLocationRecord const* location = sIPLocation->GetLocationRecord(address))
+        if (IpLocationRecord const* location = sIPLocation->GetLocationRecord(ipAddress))
             _ipCountry = location->CountryCode;
 
         ///- Re-check ip locking (same check as in auth).
         if (account.IsLockedToIP)
         {
-            if (account.LastIP != address)
+            if (account.LastIP != ipAddress)
             {
                 SendAuthResponseError(AUTH_FAILED);
-                LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, address);
+                LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, ipAddress);
                 // We could log on hook only instead of an additional db log, however action logger is config based. Better keep DB logging as well
                 sScriptMgr->OnFailedAccountLogin(account.Id);
                 DelayedCloseSocket();

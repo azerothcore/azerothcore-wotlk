@@ -530,6 +530,8 @@ public:
     ObjectGuid::LowType GetGuidLow() const;
     void SetSecurity(AccountTypes security) { _security = security; }
     std::string const& GetRemoteAddress() { return m_Address; }
+    // Address to store in DB rows: "0.0.0.0" when AllowLoggingIPAddressesInDatabase is disabled
+    std::string GetLoggableRemoteAddress() const;
     void SetPlayer(Player* player);
     uint8 Expansion() const { return m_expansion; }
 

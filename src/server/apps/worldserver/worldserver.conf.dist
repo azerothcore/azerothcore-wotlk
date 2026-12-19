@@ -656,7 +656,14 @@ IPLocationFile = ""
 
 #
 #    AllowLoggingIPAddressesInDatabase
-#        Description: Specifies if IP addresses can be logged to the database
+#        Description: Store player IP addresses in the database. When disabled, "0.0.0.0" is
+#                     stored instead in account.last_ip, account.last_attempt_ip, log_money,
+#                     log_arena_memberstats and logs_ip_actions. Server log files still
+#                     show the real address, and IP bans are stored as given. The authserver
+#                     has its own setting for the IPs it stores; disable both to keep them
+#                     out of the database entirely.
+#                     Accounts locked to an IP cannot log in while this is disabled, as the
+#                     stored last IP never matches. Country locks are unaffected.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled)
 
