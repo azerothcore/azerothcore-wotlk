@@ -732,22 +732,8 @@ struct boss_jormungarAI : public ScriptedAI
 
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
-        if (me->GetDisplayId() != _MODEL_STATIONARY)
-            return;
-
-        // Intro: a dust cloud, then it bursts out of the ground (WotLK Classic footage)
-        me->SetStandState(UNIT_STAND_STATE_SUBMERGED);
-        DoCastSelf(SPELL_CHURNING_GROUND, true);
-        scheduler.Schedule(500ms, [this](TaskContext context)
-        {
-            me->SetStandState(UNIT_STAND_STATE_STAND);
-            DoCastSelf(SPELL_EMERGE_STATIONARY);
-            context.Schedule(4100ms, [this](TaskContext /*context*/)
-            {
-                me->RemoveAurasDueToSpell(SPELL_CHURNING_GROUND);
-                DoCastSelf(SPELL_CHURNING_GROUND_STATIONARY);
-            });
-        });
+        if (me->GetDisplayId() == _MODEL_STATIONARY)
+            DoCastSelf(SPELL_CHURNING_GROUND_STATIONARY);
     }
 
     void JustEngagedWith(Unit* /*who*/) override
@@ -785,12 +771,10 @@ struct boss_jormungarAI : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
-        // Also out of combat, for the intro emerge
-        scheduler.Update(diff);
-
         if (!UpdateVictim())
             return;
 
+        scheduler.Update(diff);
         events.Update(diff);
 
         if (me->HasUnitState(UNIT_STATE_CASTING))
