@@ -1,23 +1,28 @@
 -- Templates: SmartAI for the scripted NPCs; guid scripts on Skald, Bringer and Defender run on top of the entry script
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (23653, 23655, 23657, 23865, 23884, 24027);
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|0x08000000 WHERE `entry` IN (23657, 23865, 24015);
--- Bjorn Halgurdsson: his creates on the drake carry the drake speeds (walk 1, run 2.571429); on foot every create shows walk 0.85, run 0.971429
-UPDATE `creature_template` SET `speed_walk`=0.85, `speed_run`=0.971429, `VerifiedBuild`=52237 WHERE `entry`=24238; -- Bjorn Halgurdsson (was 1, 1.7435)
+-- Bjorn Halgurdsson chases at 8 yd/s once Vrykul Insult (15% slow) wears off (WotLK Classic); the 0.85 and 0.971429 of some creates are that slow
+UPDATE `creature_template` SET `speed_walk`=1, `speed_run`=1.142857, `VerifiedBuild`=54261 WHERE `entry`=24238; -- Bjorn Halgurdsson (was 1, 1.7435)
+-- Vengeance Bringer: a tenth of a normal level 68-69 hit (WotLK Classic, 1287 unbuffed swings: 31.2 and 33.7 average,
+-- 25-41 range), so the Defenders hold their line; the Winterskorn Defenders match the default damage
+UPDATE `creature_template` SET `DamageModifier`=0.1, `VerifiedBuild`=54261 WHERE `entry`=23865; -- Vengeance Bringer (was 1)
+-- Sergeant Gorth: 1125 average, 918-1283 per unbuffed hit in WotLK Classic, 3.2 times a normal level 70 hit
+UPDATE `creature_template` SET `DamageModifier`=3.2, `VerifiedBuild`=54261 WHERE `entry`=24027; -- Sergeant Gorth (was 4.6)
 
 -- Battle south of Baleheim. Vengeance Bringer posts: emote 375 (ready two-handed) at the front, 0 at the rear
 UPDATE `creature` SET `position_x`=1563.135, `position_y`=-5664.923, `position_z`=243.01772, `orientation`=1.972222089767456, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101035; -- Vengeance Bringer, stands at the front, ready two-handed
 UPDATE `creature` SET `position_x`=1543.007, `position_y`=-5665.884, `position_z`=244.65018, `orientation`=1.5009831190109253, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101064; -- Vengeance Bringer, stands at the front, ready two-handed
 UPDATE `creature` SET `position_x`=1538.8036, `position_y`=-5666.327, `position_z`=244.5306, `orientation`=1.780235767364502, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=52237, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101054; -- Vengeance Bringer, stands at the front, ready two-handed
 UPDATE `creature` SET `position_x`=1568.1532, `position_y`=-5665.0806, `position_z`=242.17258, `orientation`=1.1519173383712769, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101055; -- Vengeance Bringer, stands at the front, ready two-handed
-UPDATE `creature` SET `position_x`=1545.1573, `position_y`=-5696.5063, `position_z`=250.00334, `orientation`=2.0071287155151367, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=46779, `CreateObject`=1 WHERE `id`=23865 AND `guid`=101001; -- Vengeance Bringer, stands at the rear
+UPDATE `creature` SET `position_x`=1545.1573, `position_y`=-5696.5063, `position_z`=250.00334, `orientation`=2.0071287155151367, `MovementType`=0, `wander_distance`=0, `spawntimesecs`=180, `VerifiedBuild`=46779, `CreateObject`=1 WHERE `id`=23865 AND `guid`=101001; -- Vengeance Bringer, runs into the Defender line
 DELETE FROM `creature` WHERE `id`=23865 AND `guid` IN (100989, 101056, 101057, 101058, 101060, 101061, 101070, 101071, 101085, 101086);
 DELETE FROM `creature_addon` WHERE `guid` IN (100989, 101056, 101057, 101058, 101060, 101061, 101070, 101071, 101085, 101086);
 UPDATE `creature_addon` SET `emote`=375 WHERE `guid` IN (101035, 101064, 101054, 101055);
 
--- Two Bringers keep running from the east rise into the Defender line; each respawns about 10 s after it dies
-UPDATE `creature` SET `position_x`=1588.7765, `position_y`=-5714.5, `position_z`=244.97392, `orientation`=1.3788100481033325, `MovementType`=2, `wander_distance`=0, `spawntimesecs`=10, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101033; -- Vengeance Bringer, runs a loop into the Defender line
-UPDATE `creature` SET `position_x`=1586.8229, `position_y`=-5713.463, `position_z`=245.70285, `orientation`=3.6826446056365967, `MovementType`=2, `wander_distance`=0, `spawntimesecs`=10, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101026; -- Vengeance Bringer, runs a loop into the Defender line
-UPDATE `creature_addon` SET `path_id`=1010330 WHERE `guid` IN (101033, 101026);
+-- Two Bringers run from the east rise into the Defender line once per life; like the charging Defenders, each
+-- respawns 3 min after its corpse is gone (Retail brings them back about 10 s after they die)
+UPDATE `creature` SET `position_x`=1588.7765, `position_y`=-5714.5, `position_z`=244.97392, `orientation`=1.3788100481033325, `MovementType`=0, `wander_distance`=0, `spawntimesecs`=180, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101033; -- Vengeance Bringer, runs into the Defender line
+UPDATE `creature` SET `position_x`=1586.8229, `position_y`=-5713.463, `position_z`=245.70285, `orientation`=3.6826446056365967, `MovementType`=0, `wander_distance`=0, `spawntimesecs`=180, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101026; -- Vengeance Bringer, runs into the Defender line
 DELETE FROM `waypoint_data` WHERE `id`=1010330;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`, `action`, `action_chance`) VALUES
 (1010330, 1, 1590.3, -5707.0, 242.9, NULL, 0, 1, 0, 100),
@@ -27,7 +32,86 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1010330, 5, 1587.9, -5646.4, 238.3, NULL, 0, 1, 0, 100),
 (1010330, 6, 1570.2, -5638.3, 237.1, NULL, 0, 1, 0, 100),
 (1010330, 7, 1545.7, -5620.9, 228.5, NULL, 0, 1, 0, 100),
-(1010330, 8, 1528.9, -5609.7, 225.9, NULL, 0, 1, 0, 100); -- Vengeance Bringer, east loop (both runners share it)
+(1010330, 8, 1528.9, -5609.7, 225.9, NULL, 0, 1, 0, 100); -- Vengeance Bringer, run into the Defender line (started from its guid script, no repeat)
+DELETE FROM `waypoint_data` WHERE `id`=1010260;
+INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`, `action`, `action_chance`) VALUES
+(1010260, 1, 1588.9, -5706.6, 242.9, NULL, 0, 1, 0, 100),
+(1010260, 2, 1591.6, -5698.4, 240.5, NULL, 0, 1, 0, 100),
+(1010260, 3, 1598.5, -5680.1, 237.3, NULL, 0, 1, 0, 100),
+(1010260, 4, 1599.6, -5663.2, 238.9, NULL, 0, 1, 0, 100),
+(1010260, 5, 1587.0, -5647.6, 238.3, NULL, 0, 1, 0, 100),
+(1010260, 6, 1569.4, -5639.6, 237.1, NULL, 0, 1, 0, 100),
+(1010260, 7, 1544.8, -5622.1, 228.5, NULL, 0, 1, 0, 100),
+(1010260, 8, 1528.1, -5610.9, 225.9, NULL, 0, 1, 0, 100); -- Vengeance Bringer, east partner: the same run 1.5 yd to the side (no repeat)
+-- Three more pairs run in from the rear posts the same way (Retail: each pair is created together;
+-- one of each pair stands on an existing rear post, the other on a spot of its own)
+UPDATE `creature` SET `position_x`=1501.3766, `position_y`=-5683.8687, `position_z`=246.82904, `orientation`=0.9599310755729675, `MovementType`=0, `wander_distance`=0, `spawntimesecs`=180, `VerifiedBuild`=49345, `CreateObject`=1 WHERE `id`=23865 AND `guid`=101003; -- Vengeance Bringer, runs into the Defender line
+UPDATE `creature` SET `position_x`=1506.6083, `position_y`=-5684.55, `position_z`=247.15071, `orientation`=1.7278759479522705, `MovementType`=0, `wander_distance`=0, `spawntimesecs`=180, `VerifiedBuild`=49345, `CreateObject`=1 WHERE `id`=23865 AND `guid`=101027; -- Vengeance Bringer, runs into the Defender line
+DELETE FROM `creature` WHERE `id`=23865 AND `guid` IN (52952, 52953, 52981);
+INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
+(52952, 23865, 571, 0, 0, 1, 1, 1, 1502.7946, -5679.6807, 248.146, 5.846852779388428, 180, 0, 0, 1, 0, 0, 0, 0, 0, '', 65940, 1, NULL),
+(52953, 23865, 571, 0, 0, 1, 1, 1, 1504.3431, -5684.016, 246.84744, 1.1519173383712769, 180, 0, 0, 1, 0, 0, 0, 0, 0, '', 65940, 1, NULL),
+(52981, 23865, 571, 0, 0, 1, 1, 1, 1537.1715, -5697.6206, 250.1971, 0.9599310755729675, 180, 0, 0, 1, 0, 0, 0, 0, 0, '', 65940, 1, NULL); -- Vengeance Bringer, runs into the Defender line
+DELETE FROM `waypoint_data` WHERE `id`=1010030;
+INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`, `action`, `action_chance`) VALUES
+(1010030, 1, 1510.9, -5667.4, 243.8, NULL, 0, 1, 0, 100),
+(1010030, 2, 1514.8, -5644.4, 237.6, NULL, 0, 1, 0, 100),
+(1010030, 3, 1512.1, -5623.5, 228.6, NULL, 0, 1, 0, 100),
+(1010030, 4, 1507.6, -5611.4, 226.9, NULL, 0, 1, 0, 100),
+(1010030, 5, 1505.0, -5596.4, 226.0, NULL, 0, 1, 0, 100); -- Vengeance Bringer, first west pair run into the Defender line (started from its guid script, no repeat)
+DELETE FROM `waypoint_data` WHERE `id`=529520;
+INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`, `action`, `action_chance`) VALUES
+(529520, 1, 1509.5, -5666.9, 243.8, NULL, 0, 1, 0, 100),
+(529520, 2, 1513.3, -5644.4, 237.6, NULL, 0, 1, 0, 100),
+(529520, 3, 1510.6, -5623.8, 228.6, NULL, 0, 1, 0, 100),
+(529520, 4, 1506.1, -5611.8, 226.9, NULL, 0, 1, 0, 100),
+(529520, 5, 1503.5, -5596.7, 226.0, NULL, 0, 1, 0, 100); -- Vengeance Bringer, first west partner: the same run 1.5 yd to the side (no repeat)
+DELETE FROM `waypoint_data` WHERE `id`=1010270;
+INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`, `action`, `action_chance`) VALUES
+(1010270, 1, 1505.4, -5675.6, 245.7, NULL, 0, 1, 0, 100),
+(1010270, 2, 1508.0, -5652.2, 241.0, NULL, 0, 1, 0, 100),
+(1010270, 3, 1510.6, -5628.5, 230.8, NULL, 0, 1, 0, 100),
+(1010270, 4, 1512.5, -5611.4, 226.6, NULL, 0, 1, 0, 100),
+(1010270, 5, 1520.4, -5602.4, 225.2, NULL, 0, 1, 0, 100),
+(1010270, 6, 1531.4, -5586.9, 224.8, NULL, 0, 1, 0, 100); -- Vengeance Bringer, second west pair run into the Defender line (started from its guid script, no repeat)
+DELETE FROM `waypoint_data` WHERE `id`=529530;
+INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`, `action`, `action_chance`) VALUES
+(529530, 1, 1503.9, -5675.5, 245.7, NULL, 0, 1, 0, 100),
+(529530, 2, 1506.5, -5652.0, 241.0, NULL, 0, 1, 0, 100),
+(529530, 3, 1509.1, -5628.3, 230.8, NULL, 0, 1, 0, 100),
+(529530, 4, 1511.1, -5610.9, 226.6, NULL, 0, 1, 0, 100),
+(529530, 5, 1519.2, -5601.5, 225.2, NULL, 0, 1, 0, 100),
+(529530, 6, 1530.2, -5586.0, 224.8, NULL, 0, 1, 0, 100); -- Vengeance Bringer, second west partner: the same run 1.5 yd to the side (no repeat)
+DELETE FROM `waypoint_data` WHERE `id`=1010010;
+INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`, `action`, `action_chance`) VALUES
+(1010010, 1, 1532.1, -5675.6, 247.1, NULL, 0, 1, 0, 100),
+(1010010, 2, 1533.1, -5649.0, 238.4, NULL, 0, 1, 0, 100),
+(1010010, 3, 1531.7, -5630.3, 230.0, NULL, 0, 1, 0, 100),
+(1010010, 4, 1528.4, -5612.6, 226.1, NULL, 0, 1, 0, 100); -- Vengeance Bringer, centre pair run into the Defender line (started from its guid script, no repeat)
+DELETE FROM `waypoint_data` WHERE `id`=529810;
+INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`, `action`, `action_chance`) VALUES
+(529810, 1, 1530.6, -5676.0, 247.1, NULL, 0, 1, 0, 100),
+(529810, 2, 1531.6, -5649.0, 238.4, NULL, 0, 1, 0, 100),
+(529810, 3, 1530.2, -5630.5, 230.0, NULL, 0, 1, 0, 100),
+(529810, 4, 1526.9, -5612.9, 226.1, NULL, 0, 1, 0, 100); -- Vengeance Bringer, centre partner: the same run 1.5 yd to the side (no repeat)
+DELETE FROM `smart_scripts` WHERE `entryorguid`=-101003 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-101003, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1010030, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Respawn - Start Path (No Repeat)');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=-52952 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-52952, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 529520, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Respawn - Start Path (No Repeat)');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=-101027 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-101027, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1010270, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Respawn - Start Path (No Repeat)');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=-52953 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-52953, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 529530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Respawn - Start Path (No Repeat)');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=-101001 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-101001, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1010010, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Respawn - Start Path (No Repeat)');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=-52981 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-52981, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 529810, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Respawn - Start Path (No Repeat)');
 
 -- Winterskorn Defender posts hold the line, ready two-handed
 DELETE FROM `creature_addon` WHERE `guid` IN (115422, 115445, 115452, 115455, 115461, 115462, 115463, 115465, 115467, 115468, 115469, 115471, 115477);
@@ -206,9 +290,7 @@ UPDATE `creature` SET `position_x`=1443.4576, `position_y`=-5315.7056, `position
 UPDATE `creature` SET `position_x`=1528.1743, `position_y`=-5693.266, `position_z`=249.87584, `orientation`=1.9024088382720947, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=48120, `CreateObject`=2 WHERE `id`=23865 AND `guid`=100980; -- Vengeance Bringer, (was 1528.3, -5693.2)
 UPDATE `creature` SET `position_x`=1554.4364, `position_y`=-5695.9844, `position_z`=249.87036, `orientation`=1.3439035415649414, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=48120, `CreateObject`=2 WHERE `id`=23865 AND `guid`=100981; -- Vengeance Bringer, (was 1554.3, -5695.8)
 UPDATE `creature` SET `position_x`=1568.083, `position_y`=-5699.0757, `position_z`=249.55867, `orientation`=1.4486232995986938, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=46902, `CreateObject`=2 WHERE `id`=23865 AND `guid`=100999; -- Vengeance Bringer, on its sniffed spot
-UPDATE `creature` SET `position_x`=1501.3766, `position_y`=-5683.8687, `position_z`=246.82904, `orientation`=0.9599310755729675, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=49345, `CreateObject`=1 WHERE `id`=23865 AND `guid`=101003; -- Vengeance Bringer, on its sniffed spot
 UPDATE `creature` SET `position_x`=1513.9032, `position_y`=-5694.729, `position_z`=248.98085, `orientation`=0.20943951606750488, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=46902, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101015; -- Vengeance Bringer, (was 1513.8, -5694.9)
-UPDATE `creature` SET `position_x`=1506.6083, `position_y`=-5684.55, `position_z`=247.15071, `orientation`=1.7278759479522705, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=49345, `CreateObject`=1 WHERE `id`=23865 AND `guid`=101027; -- Vengeance Bringer, on its sniffed spot
 UPDATE `creature` SET `position_x`=1582.5016, `position_y`=-5708.189, `position_z`=246.76064, `orientation`=1.7104226350784302, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=50664, `CreateObject`=1 WHERE `id`=23865 AND `guid`=101034; -- Vengeance Bringer, on its sniffed spot
 UPDATE `creature` SET `position_x`=1511.7578, `position_y`=-5663.6772, `position_z`=243.08646, `orientation`=2.3212878704071045, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=52237, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101043; -- Vengeance Bringer, on its sniffed spot
 UPDATE `creature` SET `position_x`=1515.7142, `position_y`=-5663.077, `position_z`=242.71416, `orientation`=1.972222089767456, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=52237, `CreateObject`=2 WHERE `id`=23865 AND `guid`=101051; -- Vengeance Bringer, on its sniffed spot
@@ -265,6 +347,28 @@ INSERT INTO `spawn_entry` (`spawnType`, `spawnId`, `Idx`, `entry`, `Probability`
 
 -- Bjorn Halgurdsson hovers on his drake with the hover anim tier until insulted
 UPDATE `creature_addon` SET `bytes1`=33554432 WHERE `guid`=112513;
+-- His flags come only from his script (DisableGravity and Hover on the drake, none once insulted), so the core
+-- does not strip them; the spawn sits at ground height, as Set Hover On adds the 7.5 yd hover height on top
+UPDATE `creature_template` SET `flags_extra`=`flags_extra`|0x00000200 WHERE `entry`=24238; -- Bjorn Halgurdsson
+UPDATE `creature` SET `position_x`=1518.611, `position_y`=-5249.853, `position_z`=207.88435, `orientation`=5.410520553588867, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24238 AND `guid`=112513; -- Bjorn Halgurdsson (hovers at 215.38435)
+
+-- Baleheim bunnies: DisableGravity and Root on every create in WotLK Classic; the credit bunnies never move
+DELETE FROM `creature_template_movement` WHERE `CreatureId` IN (24182, 24183, 24184, 24185, 24193, 24194);
+INSERT INTO `creature_template_movement` (`CreatureId`, `Ground`, `Swim`, `Flight`, `Rooted`, `Chase`, `Random`, `InteractionPauseTimer`) VALUES
+(24182, 0, 0, 1, 1, 0, 0, NULL), -- Winterskorn Dwelling Credit
+(24183, 0, 0, 1, 1, 0, 0, NULL), -- Winterskorn Watchtower Credit
+(24184, 0, 0, 1, 1, 0, 0, NULL), -- Winterskorn Barracks Credit
+(24185, 0, 0, 1, 1, 0, 0, NULL), -- Winterskorn Bridge Credit
+(24193, 0, 0, 1, 1, 0, 0, NULL), -- Baleheim Fire Bunny
+(24194, 0, 0, 1, 1, 0, 0, NULL); -- Baleheim Fire Bunny Large
+UPDATE `creature` SET `position_x`=1460.1742, `position_y`=-5325.6006, `position_z`=197.60037, `orientation`=2.8274333477020264, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24182 AND `guid`=106895; -- Winterskorn Dwelling Credit (was random 5 yd)
+UPDATE `creature` SET `position_x`=1452.4623, `position_y`=-5186.6587, `position_z`=191.60588, `orientation`=1.919862151145935, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24182 AND `guid`=106896; -- Winterskorn Dwelling Credit (was random 5 yd)
+UPDATE `creature` SET `position_x`=1510.9427, `position_y`=-5448.9204, `position_z`=196.68108, `orientation`=5.305800914764404, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24183 AND `guid`=106965; -- Winterskorn Watchtower Credit (was random 5 yd)
+UPDATE `creature` SET `position_x`=1497.5607, `position_y`=-5257.5493, `position_z`=209.26718, `orientation`=5.846852779388428, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24184 AND `guid`=107024; -- Winterskorn Barracks Credit (was random 5 yd)
+UPDATE `creature` SET `position_x`=1474.2446, `position_y`=-5242.4824, `position_z`=206.25987, `orientation`=3.752457857131958, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24184 AND `guid`=107037; -- Winterskorn Barracks Credit (was random 5 yd)
+UPDATE `creature` SET `position_x`=1500.7622, `position_y`=-5238.462, `position_z`=206.7149, `orientation`=1.0122909545898438, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24184 AND `guid`=107038; -- Winterskorn Barracks Credit (was random 5 yd)
+UPDATE `creature` SET `position_x`=1466.4976, `position_y`=-5261.664, `position_z`=207.34091, `orientation`=1.4660766124725342, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24184 AND `guid`=107041; -- Winterskorn Barracks Credit (was random 5 yd)
+UPDATE `creature` SET `position_x`=1508.5094, `position_y`=-5386.1187, `position_z`=190.99327, `orientation`=2.181661605834961, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24185 AND `guid`=107134; -- Winterskorn Bridge Credit (was random 5 yd)
 
 -- Sergeant Gorth: battle yells out of combat, a line on aggro (Orcish)
 DELETE FROM `creature_text` WHERE `CreatureID` IN (24027, 23657);
@@ -293,7 +397,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23655, 0, 0, 0, 0, 0, 100, 0, 6400, 12700, 14500, 21000, 0, 0, 11, 43951, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Bonegrinder - In Combat - Cast ''Bonegrinder''');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=23657 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(23657, 0, 0, 0, 4, 0, 15, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - On Aggro - Say Line 0'),
+(23657, 0, 0, 0, 4, 0, 15, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - On Aggro - Say Line 0'),
 (23657, 0, 1, 0, 0, 0, 100, 1, 400, 6500, 0, 0, 0, 0, 11, 37844, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - In Combat - Cast ''Fire Ward'' (No Repeat)'),
 (23657, 0, 2, 0, 0, 0, 100, 0, 4600, 8100, 3200, 8300, 0, 0, 11, 9053, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - In Combat - Cast ''Fireball'''),
 (23657, 0, 3, 0, 0, 0, 100, 0, 9700, 19300, 26000, 32000, 0, 0, 11, 11829, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Skald - In Combat - Cast ''Flamestrike''');
@@ -320,16 +424,17 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23865, 0, 1, 0, 0, 0, 100, 0, 0, 8900, 6500, 14600, 0, 0, 11, 32736, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - In Combat - Cast ''Mortal Strike''');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=-101033 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-101033, 0, 1000, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5000, 5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Just Died - Despawn In 5000 ms (Respawn 5 s)');
+(-101033, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1010330, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Respawn - Start Path (No Repeat)');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=-101026 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-101026, 0, 1000, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5000, 5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Just Died - Despawn In 5000 ms (Respawn 5 s)');
+(-101026, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1010260, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Bringer - On Respawn - Start Path (No Repeat)');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24015 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24015, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Defender - On Just Summoned - Say Line 0'),
 (24015, 0, 1, 0, 0, 0, 100, 0, 4300, 14600, 7100, 21400, 0, 0, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Defender - In Combat - Cast ''Cleave'''),
 (24015, 0, 2, 0, 0, 0, 100, 0, 4500, 13300, 12900, 25900, 0, 0, 11, 18812, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Defender - In Combat - Cast ''Knockdown'''),
-(24015, 0, 3, 0, 0, 0, 100, 0, 6200, 16600, 27000, 42600, 0, 0, 11, 13730, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Defender - In Combat - Cast ''Demoralizing Shout''');
+(24015, 0, 3, 0, 0, 0, 100, 0, 6200, 16600, 27000, 42600, 0, 0, 11, 13730, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Defender - In Combat - Cast ''Demoralizing Shout'''),
+(24015, 0, 4, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 19, 24042, 150, 0, 0, 0, 0, 0, 0, 'Winterskorn Defender - On Just Died - Do Action 1 on Closest Generic Trigger LAB');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=-115464 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-115464, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1154640, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Winterskorn Defender - On Respawn - Start Path (No Repeat)');
@@ -354,9 +459,10 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24027 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24027, 0, 0, 0, 1, 0, 100, 0, 10000, 48000, 48000, 90000, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sergeant Gorth - Out of Combat - Say Line 0'),
-(24027, 0, 1, 0, 4, 0, 33, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Sergeant Gorth - On Aggro - Say Line 1'),
+(24027, 0, 1, 0, 4, 0, 33, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Sergeant Gorth - On Aggro - Say Line 1'),
 (24027, 0, 2, 0, 0, 0, 100, 0, 6200, 8100, 12000, 16000, 0, 0, 11, 22427, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Sergeant Gorth - In Combat - Cast ''Concussion Blow''');
--- Bjorn: anim tier 2 (hover) with the drake, 0 once he jumps off; repeat timers from the WotLK Classic fights
+-- Bjorn: anim tier 2 (hover), DisableGravity and Hover on the drake from his spawn, none once insulted, all three
+-- back when he evades (WotLK Classic: he remounts and flies home); his home is the hovering spot
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24238 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24238, 0, 0, 0, 1, 0, 100, 0, 10000, 15000, 45000, 60000, 0, 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - Out of Combat - Say Line 2'),
@@ -371,14 +477,98 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24238, 0, 9, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 43371, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Just Died - Cast ''Bjorn Kill Credit'''),
 (24238, 0, 10, 0, 0, 0, 100, 0, 5000, 10000, 9700, 16200, 0, 0, 11, 32736, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - In Combat - Cast ''Mortal Strike'''),
 (24238, 0, 11, 0, 0, 0, 100, 0, 0, 5000, 4900, 12600, 0, 0, 11, 33661, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - In Combat - Cast ''Crush Armor'''),
-(24238, 0, 12, 13, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 60, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Reset - Set Fly On'),
-(24238, 0, 13, 14, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 207, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Reset - Set Hover On'),
-(24238, 0, 14, 15, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Reset - Set Reactstate Passive'),
-(24238, 0, 15, 17, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 18, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Reset - Set Flags Not Attackable'),
+(24238, 0, 12, 13, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Reset - Set Reactstate Passive'),
+(24238, 0, 13, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 18, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Reset - Set Flags Not Attackable'),
+(24238, 0, 14, 15, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Respawn - Set Fly Off (Disable Gravity)'),
+(24238, 0, 15, 17, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 207, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Respawn - Set Hover On'),
 (24238, 0, 16, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Spellhit ''Vrykul Insult'' - Start Attacking'),
-(24238, 0, 17, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 239, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Reset - Set Anim Tier Hover');
+(24238, 0, 17, 18, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 239, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Respawn - Set Anim Tier Hover'),
+(24238, 0, 18, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Respawn - Set Home Position (Hovering)'),
+(24238, 0, 19, 20, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 60, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Evade - Set Fly Off (Disable Gravity)'),
+(24238, 0, 20, 21, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 207, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Evade - Set Hover On'),
+(24238, 0, 21, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 239, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Evade - Set Anim Tier Hover');
+
+-- Blaze 191163: Explosion summons it on the struck trigger for 7 s. The eight static ones on the battle-line triggers
+-- kept them burning non-stop; in WotLK Classic the battle-line Blaze is a new object in 2368 of 2556 sightings
+DELETE FROM `gameobject` WHERE `id`=191163 AND `guid` IN (60127, 60128, 60129, 60132, 60135, 60138, 60139, 60144);
 
 -- Shoot Flame Arrow hits one crossbow trigger (one target is capped in SpellInfoCorrections)
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=13 AND `SourceEntry`=42530;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 1, 42530, 0, 0, 31, 0, 3, 23884, 0, 0, 0, 0, '', 'Shoot Flame Arrow - target Vengeance Landing Crossbow Trigger');
+
+-- Ulf, Oric and Gunnar: one at a time, in the order Gunnar -> Ulf -> Oric. Seven Winterskorn Defender deaths after one
+-- dies bring the next out, about 1 s after the seventh (WotLK Classic and Retail); each yells at the trigger as it arrives
+DELETE FROM `creature` WHERE `id` IN (24016, 24161, 24162) AND `guid` IN (115582, 104591, 104703);
+DELETE FROM `creature_addon` WHERE `guid` IN (115582, 104591, 104703);
+UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry`=24042;
+DELETE FROM `creature_summon_groups` WHERE `summonerId`=24042 AND `summonerType`=0 AND `groupId` IN (1, 2, 3);
+INSERT INTO `creature_summon_groups` (`summonerId`, `summonerType`, `groupId`, `entry`, `position_x`, `position_y`, `position_z`, `orientation`, `summonType`, `summonTime`, `Comment`) VALUES
+(24042, 0, 1, 24162, 1501.5962, -5607.0464, 226.9952, 5.532693862915039, 6, 125000, 'Generic Trigger LAB - Group 1 - Gunnar Thorvardsson'),
+(24042, 0, 2, 24016, 1522.1412, -5592.615, 223.66061, 5.009094715118408, 6, 125000, 'Generic Trigger LAB - Group 2 - Ulf the Bloodletter'),
+(24042, 0, 3, 24161, 1565.831, -5577.12, 226.68889, 4.799655437469482, 6, 125000, 'Generic Trigger LAB - Group 3 - Oric the Baleful');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=-117979 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-117979, 0, 1000, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 88, 2404200, 2404202, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Respawn - Run Random Script'),
+(-117979, 0, 1001, 0, 72, 21, 100, 0, 1, 0, 0, 0, 0, 0, 63, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Action 1 Done (Winterskorn Defender died) - Add 1 to Counter 1'),
+(-117979, 0, 1002, 1003, 77, 1, 100, 0, 1, 7, 0, 0, 0, 0, 107, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Counter 1 Set 7 - Summon Creature Group 1 (Gunnar Thorvardsson)'),
+(-117979, 0, 1003, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Counter 1 Set 7 - Set Event Phase 2'),
+(-117979, 0, 1004, 1005, 77, 4, 100, 0, 1, 7, 0, 0, 0, 0, 107, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Counter 1 Set 7 - Summon Creature Group 2 (Ulf the Bloodletter)'),
+(-117979, 0, 1005, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 4, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Counter 1 Set 7 - Set Event Phase 4'),
+(-117979, 0, 1006, 1007, 77, 16, 100, 0, 1, 7, 0, 0, 0, 0, 107, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Counter 1 Set 7 - Summon Creature Group 3 (Oric the Baleful)'),
+(-117979, 0, 1007, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 6, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Counter 1 Set 7 - Set Event Phase 6'),
+(-117979, 0, 1008, 1009, 82, 2, 100, 0, 24162, 0, 0, 0, 0, 0, 63, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Summoned Gunnar Thorvardsson Died - Reset Counter 1'),
+(-117979, 0, 1009, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Summoned Gunnar Thorvardsson Died - Set Event Phase 3'),
+(-117979, 0, 1010, 1011, 82, 8, 100, 0, 24016, 0, 0, 0, 0, 0, 63, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Summoned Ulf the Bloodletter Died - Reset Counter 1'),
+(-117979, 0, 1011, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Summoned Ulf the Bloodletter Died - Set Event Phase 5'),
+(-117979, 0, 1012, 1013, 82, 32, 100, 0, 24161, 0, 0, 0, 0, 0, 63, 1, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Summoned Oric the Baleful Died - Reset Counter 1'),
+(-117979, 0, 1013, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - On Summoned Oric the Baleful Died - Set Event Phase 1');
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (2404200, 2404201, 2404202) AND `source_type`=9;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(2404200, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 107, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - Actionlist - Summon Creature Group 1 (Gunnar Thorvardsson)'),
+(2404200, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - Actionlist - Set Event Phase 2'),
+(2404201, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 107, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - Actionlist - Summon Creature Group 2 (Ulf the Bloodletter)'),
+(2404201, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 4, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - Actionlist - Set Event Phase 4'),
+(2404202, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 107, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - Actionlist - Summon Creature Group 3 (Oric the Baleful)'),
+(2404202, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 6, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Generic Trigger LAB - Actionlist - Set Event Phase 6');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=24016 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(24016, 0, 0, 0, 9, 0, 100, 0, 0, 0, 7000, 12000, 0, 5, 11, 48288, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - Within 0-5 Range - Cast ''Mace Smash'''),
+(24016, 0, 1, 0, 6, 0, 100, 513, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Just Died - Set Event Phase 1 (No Repeat)'),
+(24016, 0, 2, 0, 8, 1, 100, 0, 43178, 0, 0, 0, 0, 0, 11, 43191, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Spellhit ''Plant Forsaken Banner'' - Cast ''Ulf Credit'' (Phase 1)'),
+(24016, 0, 3, 4, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 17, 375, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Just Summoned - Set Emote State ''Ready Two-Handed'''),
+(24016, 0, 4, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Just Summoned - Say Line 0');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=24161 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(24161, 0, 0, 0, 9, 0, 100, 0, 0, 0, 5000, 8000, 0, 5, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - Within 0-5 Range - Cast ''Cleave'''),
+(24161, 0, 1, 0, 0, 0, 100, 0, 9000, 11000, 9000, 13000, 0, 0, 11, 32736, 1, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - In Combat - Cast ''Mortal Strike'''),
+(24161, 0, 2, 0, 6, 0, 100, 513, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Died - Set Event Phase 1 (No Repeat)'),
+(24161, 0, 3, 0, 8, 1, 100, 0, 43178, 0, 0, 0, 0, 0, 11, 43192, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Spellhit ''Plant Forsaken Banner'' - Cast ''Oric Credit'' (Phase 1)'),
+(24161, 0, 4, 5, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 17, 375, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Summoned - Set Emote State ''Ready Two-Handed'''),
+(24161, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Summoned - Say Line 0');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=24162 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(24162, 0, 0, 0, 9, 0, 100, 0, 0, 0, 7000, 9000, 0, 5, 11, 41056, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - Within 0-5 Range - Cast ''Whirlwind'''),
+(24162, 0, 1, 0, 6, 0, 100, 513, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Died - Set Event Phase 1 (No Repeat)'),
+(24162, 0, 2, 0, 8, 1, 100, 0, 43178, 0, 0, 0, 0, 0, 11, 43193, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Spellhit ''Plant Forsaken Banner'' - Cast ''Gunnar Credit'' (Phase 1)'),
+(24162, 0, 3, 4, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 15, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Summoned - Play Emote ''Roar'''),
+(24162, 0, 4, 5, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 17, 375, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Summoned - Set Emote State ''Ready Two-Handed'''),
+(24162, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Summoned - Say Line 0');
+
+-- Baleheim Must Burn!: Burn Structure hits the Fire Bunnies within its first effect's radius and the credit bunny in
+-- its second; each Fire Bunny then summons a Small Chapel Fire on itself for 20 s (WotLK Classic: 54 of 54 fires
+-- gone after 20.6-21.8 s)
+UPDATE `spell_dbc` SET `DurationIndex`=18, `Effect_1`=76, `ImplicitTargetA_1`=18, `EffectMiscValue_1`=182071 WHERE `ID`=42686; -- Summon Fire
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=13 AND `SourceEntry`=43233;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(13, 1, 43233, 0, 0, 31, 0, 3, 24193, 0, 0, 0, 0, '', 'Burn Structure - Effect 0 targets Baleheim Fire Bunny'),
+(13, 1, 43233, 0, 1, 31, 0, 3, 24194, 0, 0, 0, 0, '', 'Burn Structure - Effect 0 targets Baleheim Fire Bunny Large'),
+(13, 2, 43233, 0, 0, 31, 0, 3, 24182, 0, 0, 0, 0, '', 'Burn Structure - Effect 1 targets Winterskorn Dwelling Credit'),
+(13, 2, 43233, 0, 1, 31, 0, 3, 24183, 0, 0, 0, 0, '', 'Burn Structure - Effect 1 targets Winterskorn Watchtower Credit'),
+(13, 2, 43233, 0, 2, 31, 0, 3, 24184, 0, 0, 0, 0, '', 'Burn Structure - Effect 1 targets Winterskorn Barracks Credit'),
+(13, 2, 43233, 0, 3, 31, 0, 3, 24185, 0, 0, 0, 0, '', 'Burn Structure - Effect 1 targets Winterskorn Bridge Credit');
+-- A Fire Bunny that still burns skips Summon Fire, so torches thrown within 20 s don't stack fires; 1 yd plus the
+-- bunny's combat reach only reaches its own fire (closest two Fire Bunnies are 5.6 yd apart)
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=17 AND `SourceEntry`=42686;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(17, 0, 42686, 0, 0, 30, 0, 182071, 1, 0, 1, 0, 0, '', 'Summon Fire - Caster has no Small Chapel Fire within 1 yd');
