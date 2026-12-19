@@ -4510,9 +4510,9 @@ Mail.PushInboxOnDelivery = 0
 #                     keeps its place and the waiting mail is added below it. If a shown mail is
 #                     gone from the server in the meantime (e.g. it expired), nothing is pushed and
 #                     the client keeps its list until it asks again.
-#                     The value is how long (in milliseconds) the server waits after a removal
-#                     before it sends the inbox. Each removal restarts the wait, so a burst of
-#                     removals costs one inbox packet.
+#                     The value is roughly how long (in milliseconds) the server waits after a
+#                     removal before it sends the inbox. Each removal restarts the wait, so a burst
+#                     of removals costs one inbox packet.
 #                     This is not something a retail server does, and every push costs one inbox
 #                     packet (up to ~32KB), so leave it off unless the hidden mail is a problem on
 #                     your realm.
