@@ -121,6 +121,10 @@ struct npc_pet_mage_mirror_image : CasterAI
         for (Unit::VisibleAuraMap::const_iterator itr = visibleAuraMap->begin(); itr != visibleAuraMap->end(); ++itr)
             if (Aura* visAura = itr->second->GetBase())
             {
+                // the client shows passive auras only when they are area auras
+                if (visAura->IsPassive() && !visAura->GetSpellInfo()->HasAreaAuraEffect())
+                    continue;
+
                 // Ebon Gargoyle
                 if (visAura->GetId() == 49206 && me->GetUInt32Value(UNIT_CREATED_BY_SPELL) == SPELL_SUMMON_MIRROR_IMAGE1)
                 {

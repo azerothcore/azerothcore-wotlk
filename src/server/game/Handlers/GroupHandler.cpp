@@ -50,6 +50,64 @@ class Aura;
     -FIX sending PartyMemberStats
 */
 
+namespace
+{
+    // A unit's party aura list as the client keeps it: its visible auras packed in slot order
+    PartyMemberAuraList BuildPartyMemberAuraList(Unit* unit)
+    {
+        PartyMemberAuraList list;
+        uint8 count = 0;
+        for (auto const& [slot, aurApp] : *unit->GetVisibleAuras())
+        {
+            if (count == MAX_AURAS_GROUP_UPDATE)
+                break;
+
+            list[count++] = { aurApp->GetBase()->GetId(), aurApp->GetClientFlags() };
+        }
+
+        return list;
+    }
+
+    // Removing an aura shifts the ones after it down, so every changed index is resent, cleared ones as 0.
+    // Returns the list now sent.
+    PartyMemberAuraList WritePartyMemberAuraChanges(WorldPacket& data, Unit* unit, PartyMemberAuraList const& sent)
+    {
+        PartyMemberAuraList const list = BuildPartyMemberAuraList(unit);
+        uint64 mask = 0;
+        for (uint8 i = 0; i < MAX_AURAS_GROUP_UPDATE; ++i)
+            if (list[i] != sent[i])
+                mask |= uint64(1) << i;
+
+        data << uint64(mask);
+        for (uint8 i = 0; i < MAX_AURAS_GROUP_UPDATE; ++i)
+        {
+            if (mask & (uint64(1) << i))
+            {
+                data << uint32(list[i].SpellId);
+                data << uint8(list[i].Flags);
+            }
+        }
+
+        return list;
+    }
+
+    void WritePartyMemberAuraList(WorldPacket& data, Unit* unit)
+    {
+        PartyMemberAuraList const list = BuildPartyMemberAuraList(unit);
+        uint64 mask = 0;
+        std::size_t maskPos = data.wpos();
+        data << uint64(mask);                               // placeholder
+        for (uint8 i = 0; i < MAX_AURAS_GROUP_UPDATE && list[i].SpellId; ++i)
+        {
+            mask |= uint64(1) << i;
+            data << uint32(list[i].SpellId);
+            data << uint8(list[i].Flags);
+        }
+
+        data.put<uint64>(maskPos, mask);
+    }
+}
+
 void WorldSession::SendPartyResult(PartyOperation operation, std::string const& member, PartyResult res, uint32 val /* = 0 */)
 {
     WorldPacket data(SMSG_PARTY_COMMAND_RESULT, 4 + member.size() + 1 + 4 + 4);
@@ -896,19 +954,7 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
     }
 
     if (mask & GROUP_UPDATE_FLAG_AURAS)
-    {
-        uint64 auramask = player->GetAuraUpdateMaskForRaid();
-        *data << uint64(auramask);
-        for (uint32 i = 0; i < MAX_AURAS_GROUP_UPDATE; ++i)
-        {
-            if (auramask & (uint64(1) << i))
-            {
-                AuraApplication const* aurApp = player->GetVisibleAura(i);
-                *data << uint32(aurApp ? aurApp->GetBase()->GetId() : 0);
-                *data << uint8(aurApp ? aurApp->GetFlags() : 0);
-            }
-        }
-    }
+        player->SetSentPartyAuras(WritePartyMemberAuraChanges(*data, player, player->GetSentPartyAuras()));
 
     Pet* pet = player->GetPet();
     if (mask & GROUP_UPDATE_FLAG_PET_GUID)
@@ -978,19 +1024,7 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
     if (mask & GROUP_UPDATE_FLAG_PET_AURAS)
     {
         if (pet)
-        {
-            uint64 auramask = pet->GetAuraUpdateMaskForRaid();
-            *data << uint64(auramask);
-            for (uint32 i = 0; i < MAX_AURAS_GROUP_UPDATE; ++i)
-            {
-                if (auramask & (uint64(1) << i))
-                {
-                    AuraApplication const* aurApp = pet->GetVisibleAura(i);
-                    *data << uint32(aurApp ? aurApp->GetBase()->GetId() : 0);
-                    *data << uint8(aurApp ? aurApp->GetFlags() : 0);
-                }
-            }
-        }
+            pet->SetSentPartyAuras(WritePartyMemberAuraChanges(*data, pet, pet->GetSentPartyAuras()));
         else
             *data << uint64(0);
     }
@@ -1079,20 +1113,7 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     data << uint16(player->GetPositionX());                 // GROUP_UPDATE_FLAG_POSITION
     data << uint16(player->GetPositionY());                 // GROUP_UPDATE_FLAG_POSITION
 
-    uint64 auraMask = 0;
-    std::size_t maskPos = data.wpos();
-    data << uint64(auraMask);                               // placeholder
-    for (uint8 i = 0; i < MAX_AURAS_GROUP_UPDATE; ++i)
-    {
-        if (AuraApplication const* aurApp = player->GetVisibleAura(i))
-        {
-            auraMask |= uint64(1) << i;
-            data << uint32(aurApp->GetBase()->GetId());
-            data << uint8(aurApp->GetFlags());
-        }
-    }
-
-    data.put<uint64>(maskPos, auraMask);                    // GROUP_UPDATE_FLAG_AURAS
+    WritePartyMemberAuraList(data, player);                 // GROUP_UPDATE_FLAG_AURAS
 
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_GUID))
         data << pet->GetGUID();
@@ -1115,23 +1136,10 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_MAX_POWER))
         data << uint16(pet->GetMaxPower(pet->getPowerType()));
 
-    uint64 petAuraMask = 0;
-    maskPos = data.wpos();
-    data << uint64(petAuraMask);                            // placeholder
     if (pet)
-    {
-        for (uint8 i = 0; i < MAX_AURAS_GROUP_UPDATE; ++i)
-        {
-            if (AuraApplication const* aurApp = pet->GetVisibleAura(i))
-            {
-                petAuraMask |= uint64(1) << i;
-                data << uint32(aurApp->GetBase()->GetId());
-                data << uint8(aurApp->GetFlags());
-            }
-        }
-    }
-
-    data.put<uint64>(maskPos, petAuraMask);                 // GROUP_UPDATE_FLAG_PET_AURAS
+        WritePartyMemberAuraList(data, pet);                // GROUP_UPDATE_FLAG_PET_AURAS
+    else
+        data << uint64(0);
 
     if (updateFlags & GROUP_UPDATE_FLAG_VEHICLE_SEAT)
         data << uint32(player->GetVehicle()->GetVehicleInfo()->m_seatID[player->m_movementInfo.transport.seat]);
