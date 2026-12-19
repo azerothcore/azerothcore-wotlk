@@ -4887,7 +4887,9 @@ MaxRecruitAFriendBonusDistance = 100
 #
 #    Calendar.DeleteOldEventsHour
 #        Description: Hour of the day when the daily deletion of old calendar events occurs.
-#        Range:       0-23
+#                     A changed value applies from the deletion after the one already
+#                     scheduled. A deletion missed while the server was down runs at startup.
+#        Range:       0-23. Values above 23 are rejected and the default is used.
 #        Default:     6 - (06:00 AM)
 
 Calendar.DeleteOldEventsHour = 6
