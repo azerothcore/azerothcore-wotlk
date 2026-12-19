@@ -196,37 +196,21 @@ namespace VMAP
         float dx = tx_f - (float)tx;
         float dy = ty_f - (float)ty;
 
-        /* Tesselate tile to two triangles (not sure if client does it exactly like this)
-
-            ^ dy
-            |
-          1 x---------x (1, 1)
-            | (b)   / |
-            |     /   |
-            |   /     |
-            | /   (a) |
-            x---------x---> dx
-          0           1
-        */
-
         if (!iHeight)
         {
             return false;
         }
 
-        const uint32 rowOffset = iTilesX + 1;
-        if (dx > dy) // case (a)
-        {
-            float sx = iHeight[tx + 1 +  ty    * rowOffset] - iHeight[tx   + ty * rowOffset];
-            float sy = iHeight[tx + 1 + (ty + 1) * rowOffset] - iHeight[tx + 1 + ty * rowOffset];
-            liqHeight = iHeight[tx + ty * rowOffset] + dx * sx + dy * sy;
-        }
-        else // case (b)
-        {
-            float sx = iHeight[tx + 1 + (ty + 1) * rowOffset] - iHeight[tx + (ty + 1) * rowOffset];
-            float sy = iHeight[tx   + (ty + 1) * rowOffset] - iHeight[tx +  ty    * rowOffset];
-            liqHeight = iHeight[tx + ty * rowOffset] + dx * sx + dy * sy;
-        }
+        uint32 const rowOffset = iTilesX + 1;
+        uint32 const idx = tx + ty * rowOffset;
+        float const h00 = iHeight[idx];
+        float const h10 = iHeight[idx + 1];
+        float const h01 = iHeight[idx + rowOffset];
+        float const h11 = iHeight[idx + rowOffset + 1];
+
+        float const near0 = h00 + (h10 - h00) * dx;
+        float const near1 = h01 + (h11 - h01) * dx;
+        liqHeight = near0 + (near1 - near0) * dy;
         return true;
     }
 

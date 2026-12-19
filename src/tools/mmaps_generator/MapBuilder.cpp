@@ -796,6 +796,12 @@ namespace MMAP
         params.tileY = (((bmin[2] + bmax[2]) / 2) - navMesh->getParams()->orig[2]) / GRID_SIZE;
         rcVcopy(params.bmin, bmin);
         rcVcopy(params.bmax, bmax);
+        // Flat tiles have zero input Y span while voxelized/detail mesh heights sit above bmin[1];
+        // expand bmax[1] so Detour's quantized BV-tree query clamp still overlaps those polygons.
+        for (int i = 0; i < iv.polyMesh->nverts; ++i)
+            params.bmax[1] = std::max(params.bmax[1], params.bmin[1] + static_cast<float>(iv.polyMesh->verts[i * 3 + 1]) * config.ch);
+        for (int i = 0; i < iv.polyMeshDetail->nverts; ++i)
+            params.bmax[1] = std::max(params.bmax[1], iv.polyMeshDetail->verts[i * 3 + 1]);
         params.cs = config.cs;
         params.ch = config.ch;
         params.tileLayer = 0;

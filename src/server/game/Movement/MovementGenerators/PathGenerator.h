@@ -57,6 +57,8 @@ enum PathType
 
 class PathGenerator
 {
+    friend class MapTerrainTest;
+
     public:
         explicit PathGenerator(WorldObject const* owner);
         ~PathGenerator();
