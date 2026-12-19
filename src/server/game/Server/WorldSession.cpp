@@ -813,7 +813,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             if (diff >= _mailListRefillTimer)
             {
                 _mailListRefillTimer = 0;
-                SendMailList();
+                SendMailList(true);
             }
             else
                 _mailListRefillTimer -= diff;
@@ -1097,6 +1097,10 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         }
 
         SetPlayer(nullptr); // pointer already deleted
+
+        _hiddenMailCount = 0;
+        _mailListRefillTimer = 0;
+        _shownMailIds.clear();
 
         //! Send the 'logout complete' packet to the client
         //! Client will respond by sending 3x CMSG_CANCEL_TRADE, which we currently dont handle

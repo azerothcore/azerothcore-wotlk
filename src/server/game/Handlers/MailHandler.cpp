@@ -390,8 +390,6 @@ void WorldSession::HandleMailMarkAsRead(WorldPacket& recvData)
     if (!CanOpenMailBox(mailbox))
         return;
 
-    PostponeMailListRefill();
-
     Player* player = _player;
     Mail* m = player->GetMail(mailId);
     if (m && m->state != MAIL_STATE_DELETED)
@@ -433,7 +431,7 @@ void WorldSession::HandleMailDelete(WorldPacket& recvData)
         sMailMgr->OnMailDeleted(player->GetGUID().GetCounter());
     }
     player->SendMailResult(mailId, MAIL_DELETED, MAIL_OK);
-    ScheduleMailListRefill();
+    ScheduleMailListRefill(mailId);
 }
 
 void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
@@ -512,7 +510,7 @@ void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
 
     delete m;                                               //we can deallocate old mail
     player->SendMailResult(mailId, MAIL_RETURNED_TO_SENDER, MAIL_OK);
-    ScheduleMailListRefill();
+    ScheduleMailListRefill(mailId);
 
     sMailMgr->OnMailDeleted(player->GetGUID().GetCounter());
 }
@@ -529,8 +527,6 @@ void WorldSession::HandleMailTakeItem(WorldPacket& recvData)
 
     if (!CanOpenMailBox(mailbox))
         return;
-
-    PostponeMailListRefill();
 
     Player* player = _player;
 
@@ -649,8 +645,6 @@ void WorldSession::HandleMailTakeMoney(WorldPacket& recvData)
     if (!CanOpenMailBox(mailbox))
         return;
 
-    PostponeMailListRefill();
-
     Player* player = _player;
 
     Mail* m = player->GetMail(mailId);
@@ -704,7 +698,7 @@ void WorldSession::HandleGetMailList(WorldPacket& recvData)
 // unsolicited on delivery or removal when Mail.PushInboxOnDelivery or Mail.AutoRefillInbox is on,
 // because the client refuses to re-query its inbox more than once a minute and would otherwise
 // show a stale mailbox
-void WorldSession::SendMailList()
+void WorldSession::SendMailList(bool keepShownOrder)
 {
     Player* player = _player;
 
@@ -716,12 +710,42 @@ void WorldSession::SendMailList()
     data << uint8(0);                                       // mail's count
     time_t cur_time = GameTime::GetGameTime().count();
 
+    // skip deleted or not delivered (deliver delay not expired) mails
+    auto isListed = [cur_time](Mail const* mail)
+    {
+        return mail->state != MAIL_STATE_DELETED && cur_time >= mail->deliver_time && cur_time <= mail->expire_time;
+    };
+
+    std::vector<Mail const*> mails;
+    if (keepShownOrder)
+    {
+        // The client remembers a shift-click loot by list position, so shown mail keeps its place and
+        // new mail goes below it. If a shown mail is gone the order can't be kept, so skip the push
+        for (uint32 mailId : _shownMailIds)
+        {
+            Mail const* mail = player->GetMail(mailId);
+            if (!mail || !isListed(mail))
+                return;
+
+            mails.push_back(mail);
+        }
+    }
+
     for (Mail const* mail : player->GetMails())
     {
-        // skip deleted or not delivered (deliver delay not expired) mails
-        if (mail->state == MAIL_STATE_DELETED || cur_time < mail->deliver_time || cur_time > mail->expire_time)
+        if (!isListed(mail))
             continue;
 
+        if (keepShownOrder && std::ranges::find(_shownMailIds, mail->messageID) != _shownMailIds.end())
+            continue;
+
+        mails.push_back(mail);
+    }
+
+    std::vector<uint32> shownMailIds;
+
+    for (Mail const* mail : mails)
+    {
         // prevent client storage overflow
         if (mailsCount >= MAX_INBOX_CLIENT_CAPACITY)
         {
@@ -818,6 +842,7 @@ void WorldSession::SendMailList()
             data << uint8(0);
         }
 
+        shownMailIds.push_back(mail->messageID);
         ++realCount;
         ++mailsCount;
     }
@@ -828,26 +853,22 @@ void WorldSession::SendMailList()
 
     _mailListRefillTimer = 0;
     if (sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
+    {
         _hiddenMailCount = realCount - mailsCount;
+        _shownMailIds = std::move(shownMailIds);
+    }
 }
 
 // The client only drops a deleted or returned mail from its cached list, so mail left out by the
 // inbox cap stays hidden until its once a minute re-query. Pushing the inbox pulls it in, the delay
 // batches a burst of deletions into one push
-void WorldSession::ScheduleMailListRefill()
+void WorldSession::ScheduleMailListRefill(uint32 removedMailId)
 {
+    std::erase(_shownMailIds, removedMailId);
+
     uint32 const delay = sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX);
     if (_hiddenMailCount && delay)
         _mailListRefillTimer = delay;
-}
-
-// The client remembers a shift-click loot by list position, so a pushed list shifted by newly
-// delivered mail would make it take the next item, and pay COD, from another mail. Waiting until
-// mail commands stop keeps the push out of such a chain
-void WorldSession::PostponeMailListRefill()
-{
-    if (_mailListRefillTimer)
-        _mailListRefillTimer = sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX);
 }
 
 //used when player copies mail body to his inventory
@@ -861,8 +882,6 @@ void WorldSession::HandleMailCreateTextItem(WorldPacket& recvData)
 
     if (!CanOpenMailBox(mailbox))
         return;
-
-    PostponeMailListRefill();
 
     Player* player = _player;
 
