@@ -27,6 +27,7 @@
 #include "DBCStructure.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
+#include "Errors.h"
 #include "GameEventMgr.h"
 #include "GameObjectAIFactory.h"
 #include "GameTime.h"
@@ -4176,7 +4177,9 @@ void ObjectMgr::LoadPetLevelInfo()
         // fatal error if no level 1 data
         if (!pInfo || pInfo[0].health == 0)
         {
-            LOG_ERROR("sql.sql", "Creature {} does not have pet stats data for Level 1!", itr->first);
+            LOG_FATAL("sql.sql", "Creature {} does not have pet stats data for Level 1! "
+                "Check the `pet_levelstats` table.", itr->first);
+            Acore::WaitBeforeErrorExit();
             exit(1);
         }
 
@@ -4294,7 +4297,8 @@ void ObjectMgr::LoadPlayerInfo()
         if (!result)
         {
             LOG_INFO("server.loading", " ");
-            LOG_WARN("server.loading", ">> Loaded 0 player create definitions. DB table `playercreateinfo` is empty.");
+            LOG_FATAL("server.loading", ">> Loaded 0 player create definitions. DB table `playercreateinfo` is empty.");
+            Acore::WaitBeforeErrorExit();
             exit(1);
         }
         else
@@ -4734,8 +4738,8 @@ void ObjectMgr::LoadPlayerInfo()
 
         if (!raceStatsResult)
         {
-            LOG_WARN("server.loading", ">> Loaded 0 race stats definitions. DB table `player_race_stats` is empty.");
-            LOG_INFO("server.loading", " ");
+            LOG_FATAL("server.loading", ">> Loaded 0 race stats definitions. DB table `player_race_stats` is empty.");
+            Acore::WaitBeforeErrorExit();
             exit(1);
         }
 
@@ -4760,7 +4764,8 @@ void ObjectMgr::LoadPlayerInfo()
 
         if (!result)
         {
-            LOG_ERROR("server.loading", ">> Loaded 0 level stats definitions. DB table `player_class_stats` is empty.");
+            LOG_FATAL("server.loading", ">> Loaded 0 level stats definitions. DB table `player_class_stats` is empty.");
+            Acore::WaitBeforeErrorExit();
             exit(1);
         }
 
@@ -4846,14 +4851,18 @@ void ObjectMgr::LoadPlayerInfo()
                 // fatal error if no initial stats data
                 if (!info->levelInfo || (info->levelInfo[sWorld->getIntConfig(CONFIG_START_PLAYER_LEVEL) - 1].stats[0] == 0 && class_ != CLASS_DEATH_KNIGHT) || (info->levelInfo[sWorld->getIntConfig(CONFIG_START_HEROIC_PLAYER_LEVEL) - 1].stats[0] == 0 && class_ == CLASS_DEATH_KNIGHT))
                 {
-                    LOG_ERROR("sql.sql", "Race {} class {} initial level does not have stats data!", race, class_);
+                    LOG_FATAL("sql.sql", "Race {} class {} initial level does not have stats data! "
+                        "Check the `player_class_stats` and `player_race_stats` tables.", race, class_);
+                    Acore::WaitBeforeErrorExit();
                     exit(1);
                 }
 
                 // fatal error if no initial health/mana data
                 if (!pClassInfo->levelInfo || (pClassInfo->levelInfo[sWorld->getIntConfig(CONFIG_START_PLAYER_LEVEL) - 1].basehealth == 0 && class_ != CLASS_DEATH_KNIGHT) || (pClassInfo->levelInfo[sWorld->getIntConfig(CONFIG_START_HEROIC_PLAYER_LEVEL) - 1].basehealth == 0 && class_ == CLASS_DEATH_KNIGHT))
                 {
-                    LOG_ERROR("sql.sql", "Class {} initial level does not have health/mana data!", class_);
+                    LOG_FATAL("sql.sql", "Class {} initial level does not have health/mana data! "
+                        "Check the `player_class_stats` table.", class_);
+                    Acore::WaitBeforeErrorExit();
                     exit(1);
                 }
 
@@ -4897,8 +4906,9 @@ void ObjectMgr::LoadPlayerInfo()
 
         if (!result)
         {
-            LOG_WARN("server.loading", ">> Loaded 0 xp for level definitions. DB table `player_xp_for_level` is empty.");
-            LOG_INFO("server.loading", " ");
+            LOG_FATAL("server.loading", ">> Loaded 0 xp for level definitions. "
+                "DB table `player_xp_for_level` is empty.");
+            Acore::WaitBeforeErrorExit();
             exit(1);
         }
 
@@ -7596,6 +7606,7 @@ void ObjectMgr::SetHighestGuids()
             LOG_FATAL("server.loading",
                 "{} guid space is exhausted (highest reserved guid is {}). Renumber the guids before starting the server.",
                 ObjectGuid::GetTypeName(high), maxGuid);
+            Acore::WaitBeforeErrorExit();
             exit(1);
         }
 

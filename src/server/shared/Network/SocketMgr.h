@@ -53,10 +53,7 @@ public:
         }
 
         if (!acceptor->Bind())
-        {
-            LOG_ERROR("network", "StartNetwork failed to bind socket acceptor");
-            return false;
-        }
+            return false; // Error message displayed in function already
 
         _acceptor = std::move(acceptor);
         _threadCount = threadCount;

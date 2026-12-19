@@ -19,8 +19,11 @@
 #define ACORE_GRID_TERRAIN_LOADER_H
 
 #include "GridDefines.h"
+#include <string>
+#include <vector>
 
 class Map;
+enum class TerrainMapDataReadResult;
 
 class GridTerrainLoader
 {
@@ -30,8 +33,13 @@ public:
 
     void LoadTerrain();
 
+    // Checks the header of a .map file: Success, NotFound, ReadError (also if it is not a map file) or InvalidMagic
+    // (a map file of another version)
+    static TerrainMapDataReadResult CheckMap(uint32 mapid, int gx, int gy);
     static bool ExistMap(uint32 mapid, int gx, int gy);
     static bool ExistVMap(uint32 mapid, int gx, int gy);
+    // Maps, VMaps and MMaps versions this core can load, printed at startup and by .server debug
+    static std::vector<std::string> GetExpectedVersions();
 
 private:
     void LoadMap();

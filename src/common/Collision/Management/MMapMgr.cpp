@@ -20,9 +20,54 @@
 #include "Errors.h"
 #include "Log.h"
 #include "MapDefines.h"
+#include <atomic>
+#include <filesystem>
 
 namespace MMAP
 {
+    namespace
+    {
+        // Opens a .mmtile file and reads its header. Returns nullptr if it is missing, corrupt or outdated.
+        FILE* OpenTile(uint32 mapId, int32 x, int32 y, MmapTileHeader& fileHeader)
+        {
+            // load this tile :: mmaps/MMMXXYY.mmtile
+            std::string fileName = Acore::StringFormat(TILE_FILE_NAME_FORMAT,
+                sConfigMgr->GetOption<std::string>("DataDir", "."), mapId, x, y);
+            FILE* file = fopen(fileName.c_str(), "rb");
+            if (!file)
+            {
+                LOG_DEBUG("maps", "MMAP:loadMap: Could not open mmtile file '{}'", fileName);
+                return nullptr;
+            }
+
+            if (fread(&fileHeader, sizeof(MmapTileHeader), 1, file) != 1 || fileHeader.mmapMagic != MMAP_MAGIC)
+            {
+                LOG_ERROR("maps", "MMAP:loadMap: Bad header in mmap {:03}{:02}{:02}.mmtile", mapId, x, y);
+                fclose(file);
+                return nullptr;
+            }
+
+            if (fileHeader.mmapVersion != MMAP_VERSION)
+            {
+                // Usually every tile is outdated: report the first one, not each grid that gets loaded
+                static std::atomic<bool> outdatedTileReported = false;
+                if (!outdatedTileReported.exchange(true))
+                    LOG_ERROR("maps", "MMAP:loadMap: {:03}{:02}{:02}.mmtile was built with generator v{}, "
+                        "expected v{}. Re-generate your MMaps with the tools built from this core. "
+                        "Other outdated tiles are only logged at debug level.",
+                        mapId, x, y, fileHeader.mmapVersion, MMAP_VERSION);
+                else
+                    LOG_DEBUG("maps", "MMAP:loadMap: {:03}{:02}{:02}.mmtile was built with generator v{}, expected v{}",
+                        mapId, x, y, fileHeader.mmapVersion, MMAP_VERSION);
+
+                fclose(file);
+                return nullptr;
+            }
+
+            return file;
+        }
+    }
+
     // ######################## MMapMgr ########################
     std::shared_ptr<dtNavMesh> MMapMgr::LoadNavMesh(uint32 mapId)
     {
@@ -65,33 +110,32 @@ namespace MMAP
         return uint32(x << 16 | y);
     }
 
+    bool MMapMgr::ExistTile(uint32 mapId, int32 x, int32 y)
+    {
+        std::string const dataDir = sConfigMgr->GetOption<std::string>("DataDir", ".");
+
+        // LoadNavMesh reads the parameters from the start of the .mmap file, an empty or cut off one has none
+        std::error_code ec;
+        std::uintmax_t const mapFileSize =
+            std::filesystem::file_size(Acore::StringFormat(MAP_FILE_NAME_FORMAT, dataDir, mapId), ec);
+        if (ec || mapFileSize < sizeof(dtNavMeshParams))
+            return false;
+
+        MmapTileHeader fileHeader;
+        FILE* file = OpenTile(mapId, x, y, fileHeader);
+        if (!file)
+            return false;
+
+        fclose(file);
+        return true;
+    }
+
     bool MMapMgr::LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y)
     {
-        // load this tile :: mmaps/MMMXXYY.mmtile
-        std::string fileName = Acore::StringFormat(TILE_FILE_NAME_FORMAT, sConfigMgr->GetOption<std::string>("DataDir", "."), mapId, x, y);
-        FILE* file = fopen(fileName.c_str(), "rb");
-        if (!file)
-        {
-            LOG_DEBUG("maps", "MMAP:loadMap: Could not open mmtile file '{}'", fileName);
-            return false;
-        }
-
-        // read header
         MmapTileHeader fileHeader;
-        if (fread(&fileHeader, sizeof(MmapTileHeader), 1, file) != 1 || fileHeader.mmapMagic != MMAP_MAGIC)
-        {
-            LOG_ERROR("maps", "MMAP:loadMap: Bad header in mmap {:03}{:02}{:02}.mmtile", mapId, x, y);
-            fclose(file);
+        FILE* file = OpenTile(mapId, x, y, fileHeader);
+        if (!file)
             return false;
-        }
-
-        if (fileHeader.mmapVersion != MMAP_VERSION)
-        {
-            LOG_ERROR("maps", "MMAP:loadMap: {:03}{:02}{:02}.mmtile was built with generator v{}, expected v{}",
-                           mapId, x, y, fileHeader.mmapVersion, MMAP_VERSION);
-            fclose(file);
-            return false;
-        }
 
         unsigned char* data = (unsigned char*)dtAlloc(fileHeader.size, DT_ALLOC_PERM);
         ASSERT(data);

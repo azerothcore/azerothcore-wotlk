@@ -20,10 +20,11 @@
 
 #include "Define.h"
 #include "Realm.h"
-#include <boost/asio/steady_timer.hpp>
 #include <array>
+#include <boost/asio/steady_timer.hpp>
 #include <map>
 #include <memory> // NOTE: this import is NEEDED (even though some IDEs report it as unused)
+#include <set>
 #include <vector>
 
 namespace Acore::Asio
@@ -63,6 +64,9 @@ public:
 
     [[nodiscard]] RealmBuildInfo const* GetBuildInfo(uint32 build) const;
 
+    // Client version of a build, e.g. "3.3.5a", or "build 12340" if it is not in the build_info table
+    [[nodiscard]] std::string GetBuildVersion(uint32 build) const;
+
 private:
     RealmList();
     ~RealmList() = default;
@@ -75,6 +79,7 @@ private:
 
     std::vector<RealmBuildInfo> _builds;
     RealmMap _realms;
+    std::set<RealmHandle> _hiddenRealms;
     uint32 _updateInterval{0};
     std::unique_ptr<boost::asio::steady_timer> _updateTimer;
     std::unique_ptr<Acore::Asio::Resolver> _resolver;

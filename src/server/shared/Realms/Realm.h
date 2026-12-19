@@ -21,6 +21,8 @@
 #include "AsioHacksFwd.h"
 #include "Common.h"
 #include <memory> // NOTE: this import is NEEDED (even though some IDEs report it as unused)
+#include <string>
+#include <string_view>
 
 enum RealmFlags
 {
@@ -78,6 +80,13 @@ struct AC_SHARED_API Realm
     uint8 Timezone;
     AccountTypes AllowedSecurityLevel;
     float PopulationLevel;
+
+    // Name, client version, type and timezone as in the realm list of the client, then the addresses, e.g.
+    // [1] "AzerothCore" [3.3.5a] (PvP, Development) at 203.0.113.5:8085 (local: 192.168.1.5:8085)
+    // The local address is left out if it is the same, a locked realm also shows the required security level
+    [[nodiscard]] static std::string FormatInfo(uint32 id, std::string_view name, std::string_view version,
+        std::string_view address, std::string_view localAddress, uint16 port, uint8 type, uint8 timezone,
+        uint8 allowedSecurityLevel);
 
     [[nodiscard]] boost::asio::ip::tcp_endpoint GetAddressForClient(boost::asio::ip::address const& clientAddr) const;
 };

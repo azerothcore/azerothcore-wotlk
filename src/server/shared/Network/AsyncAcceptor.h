@@ -23,8 +23,10 @@
 #include "Socket.h"
 #include "Systemd.h"
 #include <atomic>
+#include <boost/asio/error.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <functional>
+#include <string_view>
 
 using boost::asio::ip::tcp;
 
@@ -90,7 +92,7 @@ public:
             _acceptor.open(_endpoint.protocol(), errorCode);
             if (errorCode)
             {
-                LOG_INFO("network", "Failed to open acceptor {}", errorCode.message());
+                LogError("open a socket", errorCode);
                 return false;
             }
 
@@ -98,7 +100,7 @@ public:
             _acceptor.set_option(boost::asio::ip::tcp::acceptor::reuse_address(true), errorCode);
             if (errorCode)
             {
-                LOG_INFO("network", "Failed to set reuse_address option on acceptor {}", errorCode.message());
+                LogError("set the reuse_address option", errorCode);
                 return false;
             }
 #endif
@@ -106,7 +108,7 @@ public:
             _acceptor.bind(_endpoint, errorCode);
             if (errorCode)
             {
-                LOG_INFO("network", "Could not bind to {}:{} {}", _endpoint.address().to_string(), _endpoint.port(), errorCode.message());
+                LogError("bind", errorCode);
                 return false;
             }
         }
@@ -114,7 +116,7 @@ public:
         _acceptor.listen(ACORE_MAX_LISTEN_CONNECTIONS, errorCode);
         if (errorCode)
         {
-            LOG_INFO("network", "Failed to start listening on {}:{} {}", _endpoint.address().to_string(), _endpoint.port(), errorCode.message());
+            LogError("start listening", errorCode);
             return false;
         }
 
@@ -133,6 +135,16 @@ public:
     void SetSocketFactory(std::function<std::pair<IoContextTcpSocket*, uint32>()> func) { _socketFactory = std::move(func); }
 
 private:
+    void LogError(std::string_view action, boost::system::error_code const& errorCode) const
+    {
+        if (errorCode == boost::asio::error::address_in_use)
+            LOG_ERROR("network", "Port {} on {} is already in use. Is the server already running?",
+                _endpoint.port(), _endpoint.address().to_string());
+        else
+            LOG_ERROR("network", "Failed to {} on {}:{}: {}",
+                action, _endpoint.address().to_string(), _endpoint.port(), errorCode.message());
+    }
+
     std::pair<IoContextTcpSocket*, uint32> DefaultSocketFactory() { return std::make_pair(&_socket, 0); }
 
     boost::asio::basic_socket_acceptor<boost::asio::ip::tcp, IoContextTcpSocket::executor_type> _acceptor;
