@@ -91,7 +91,8 @@ namespace
         return list;
     }
 
-    void WritePartyMemberAuraList(WorldPacket& data, Unit* unit)
+    // Returns the list written
+    PartyMemberAuraList WritePartyMemberAuraList(WorldPacket& data, Unit* unit)
     {
         PartyMemberAuraList const list = BuildPartyMemberAuraList(unit);
         uint64 mask = 0;
@@ -105,6 +106,24 @@ namespace
         }
 
         data.put<uint64>(maskPos, mask);
+        return list;
+    }
+
+    // A FULL list sent before the next update can differ from what the other viewers hold: the entries that differ
+    // become unknown, so that update resends them to all. Returns false when nothing differs.
+    bool MarkUnsyncedPartyMemberAuras(PartyMemberAuraList& sent, PartyMemberAuraList const& full)
+    {
+        bool unsynced = false;
+        for (uint8 i = 0; i < MAX_AURAS_GROUP_UPDATE; ++i)
+        {
+            if (full[i] != sent[i])
+            {
+                sent[i] = PARTY_MEMBER_AURA_UNKNOWN;
+                unsynced = true;
+            }
+        }
+
+        return unsynced;
     }
 }
 
@@ -1112,7 +1131,7 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     data << uint16(player->GetPositionX());                 // GROUP_UPDATE_FLAG_POSITION
     data << uint16(player->GetPositionY());                 // GROUP_UPDATE_FLAG_POSITION
 
-    WritePartyMemberAuraList(data, player);                 // GROUP_UPDATE_FLAG_AURAS
+    PartyMemberAuraList const auras = WritePartyMemberAuraList(data, player); // GROUP_UPDATE_FLAG_AURAS
 
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_GUID))
         data << pet->GetGUID();
@@ -1135,8 +1154,9 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_MAX_POWER))
         data << uint16(pet->GetMaxPower(pet->getPowerType()));
 
+    PartyMemberAuraList petAuras;
     if (pet)
-        WritePartyMemberAuraList(data, pet);                // GROUP_UPDATE_FLAG_PET_AURAS
+        petAuras = WritePartyMemberAuraList(data, pet);     // GROUP_UPDATE_FLAG_PET_AURAS
     else
         data << uint64(0);
 
@@ -1144,6 +1164,23 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
         data << uint32(player->GetVehicle()->GetVehicleInfo()->m_seatID[player->m_movementInfo.transport.seat]);
 
     SendPacket(&data);
+
+    PartyMemberAuraList sent = player->GetSentPartyAuras();
+    if (MarkUnsyncedPartyMemberAuras(sent, auras))
+    {
+        player->SetSentPartyAuras(sent);
+        player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS);
+    }
+
+    if (pet)
+    {
+        PartyMemberAuraList petSent = pet->GetSentPartyAuras();
+        if (MarkUnsyncedPartyMemberAuras(petSent, petAuras))
+        {
+            pet->SetSentPartyAuras(petSent);
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_AURAS);
+        }
+    }
 }
 
 void WorldSession::HandleRequestRaidInfoOpcode(WorldPacket& /*recvData*/)

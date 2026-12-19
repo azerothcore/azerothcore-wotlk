@@ -330,6 +330,50 @@ TEST_F(PartyMemberAurasTest, FullStatsListIsContiguous)
     EXPECT_EQ(ReadFullAuras(RequestFull()), expected);
 }
 
+// A FULL list sent before the next update holds an aura the other viewers don't have yet: when that aura goes
+// before the update, its entry is still cleared.
+TEST_F(PartyMemberAurasTest, FullStatsBeforeUpdateIsClearedLater)
+{
+    _member->AddAura(_first.get(), 1, _member);
+    _member->AddAura(_middle.get(), 1, _member);
+    BuildChanges();
+
+    _member->AddAura(_last.get(), 1, _member);
+    std::map<uint8, uint32> const full = { { 0, FIRST_BUFF_ID }, { 1, MIDDLE_BUFF_ID }, { 2, LAST_BUFF_ID } };
+    EXPECT_EQ(ReadFullAuras(RequestFull()), full);
+    _member->RemoveAurasDueToSpell(LAST_BUFF_ID);
+
+    std::map<uint8, uint32> const expected = { { 2, 0 } };
+    EXPECT_EQ(ReadChangedAuras(BuildChanges()), expected);
+}
+
+// The other way round: an aura the requester missed in its FULL list is sent again when it comes back
+TEST_F(PartyMemberAurasTest, AuraMissingFromFullStatsIsResent)
+{
+    AddThreeBuffs();
+    BuildChanges();
+
+    _member->RemoveAurasDueToSpell(LAST_BUFF_ID);
+    std::map<uint8, uint32> const full = { { 0, FIRST_BUFF_ID }, { 1, MIDDLE_BUFF_ID } };
+    EXPECT_EQ(ReadFullAuras(RequestFull()), full);
+    _member->AddAura(_last.get(), 1, _member);
+
+    std::map<uint8, uint32> const expected = { { 2, LAST_BUFF_ID } };
+    EXPECT_EQ(ReadChangedAuras(BuildChanges()), expected);
+}
+
+// No resend when the FULL list matches what the viewers already have
+TEST_F(PartyMemberAurasTest, FullStatsInSyncSendsNoEntries)
+{
+    AddThreeBuffs();
+    BuildChanges();
+
+    RequestFull();
+    _member->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS);
+
+    EXPECT_TRUE(ReadChangedAuras(BuildChanges()).empty());
+}
+
 // The client copies the flag byte of the aura update, duration bit included
 TEST_F(PartyMemberAurasTest, EntriesCarryTheAuraUpdateFlags)
 {
