@@ -20,6 +20,8 @@
 #include "Opcodes.h"
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptMgr.h"
+#include "SpellAuras.h"
+#include "SpellInfoTestHelper.h"
 #include "Transport.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
@@ -27,6 +29,7 @@
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -39,6 +42,7 @@ namespace
     constexpr uint32 TEST_ZEROBOX_DISPLAY_ID = 90103;
     constexpr uint32 TEST_VEHICLE_ID = 90104;
     constexpr uint32 TEST_SEAT_ID = 90105;
+    constexpr uint32 TEST_MOVEMENT_FLAG_AURA_SPELL = 90106;
     constexpr uint32 TEST_MAX_HEALTH = 10000;
 
     Position const StartPos(10.0f, 20.0f, 30.0f, 1.0f);
@@ -193,10 +197,16 @@ namespace
             _goTemplates.clear();
 
             if (PlayerA)
+            {
+                PlayerA->RemoveAllAuras();
                 PlayerA->SetMover(PlayerA);
+            }
 
             if (PlayerB)
+            {
+                PlayerB->RemoveAllAuras();
                 PlayerB->SetMover(PlayerB);
+            }
 
             IntegrationTestFixture::TearDown();
         }
@@ -314,12 +324,34 @@ namespace
             WorldPacket packet = BuildMovePacket(opcode, player, mi);
             player->GetSession()->HandleMovementOpcodes(packet);
         }
+
+        // Water walk, hover and feather fall on the target, as their auras would set them
+        void ApplyMovementFlagAuras(Unit* target)
+        {
+            if (!_movementFlagAuraInfo)
+            {
+                _movementFlagAuraInfo = SpellInfoBuilder()
+                    .WithId(TEST_MOVEMENT_FLAG_AURA_SPELL)
+                    .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_WATER_WALK)
+                    .WithEffect(EFFECT_1, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_HOVER)
+                    .WithEffect(EFFECT_2, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_FEATHER_FALL)
+                    .BuildUnique();
+            }
+
+            Aura* aura = Aura::TryRefreshStackOrCreate(_movementFlagAuraInfo.get(), 7, target, target);
+            ASSERT_NE(aura, nullptr);
+            AuraApplication* application = target->_CreateAuraApplication(aura, 7);
+            ASSERT_NE(application, nullptr);
+            target->_ApplyAura(application, 7);
+        }
+
         CapturePlayer* PlayerA = nullptr;
         CapturePlayer* PlayerB = nullptr;
 
     private:
         std::vector<TestTransport*> _transports;
         std::vector<GameObjectTemplate*> _goTemplates;
+        std::unique_ptr<SpellInfo> _movementFlagAuraInfo;
     };
 }
 
@@ -1252,4 +1284,32 @@ TEST_F(MovementValidationTest, CollisionHeightAckRelaysServerHeight)
     float height = 0.0f;
     relayed >> height;
     EXPECT_FLOAT_EQ(height, PlayerA->GetCollisionHeight());
+}
+
+// Movement flag auras checked on the mover
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, MovementFlagAurasCheckedOnMoverNotController)
+{
+    uint32 const auraFlags = MOVEMENTFLAG_WATERWALKING | MOVEMENTFLAG_HOVER | MOVEMENTFLAG_FALLING_SLOW;
+    PlayerB->SetMover(PlayerA);
+
+    // The controller's own auras don't let the unit it moves walk on water, hover or fall slowly
+    ApplyMovementFlagAuras(PlayerB);
+    MovementInfo controllerAura = MakeMovementInfo(PlayerA->GetGUID(), StartPos, auraFlags);
+    WorldPacket controllerPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerB, controllerAura);
+    MovementInfo readControllerAura;
+    controllerPacket >> readControllerAura.guid.ReadAsPacked();
+    PlayerB->GetSession()->ReadMovementInfo(controllerPacket, &readControllerAura);
+    EXPECT_FALSE(readControllerAura.HasMovementFlag(MovementFlags(auraFlags)));
+
+    // The moved unit's auras do
+    PlayerB->RemoveAllAuras();
+    ApplyMovementFlagAuras(PlayerA);
+    MovementInfo moverAura = MakeMovementInfo(PlayerA->GetGUID(), StartPos, auraFlags);
+    WorldPacket moverPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerB, moverAura);
+    MovementInfo readMoverAura;
+    moverPacket >> readMoverAura.guid.ReadAsPacked();
+    PlayerB->GetSession()->ReadMovementInfo(moverPacket, &readMoverAura);
+    EXPECT_EQ(readMoverAura.GetMovementFlags() & auraFlags, auraFlags);
 }
