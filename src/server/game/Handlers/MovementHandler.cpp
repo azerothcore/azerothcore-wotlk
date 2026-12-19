@@ -904,7 +904,7 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
 
         WorldPacket data(MSG_MOVE_SET_COLLISION_HGT, 18);
         WriteMovementInfo(&data, &movementInfo);
-        data << newspeed; // new collision height
+        data << _player->GetCollisionHeight(); // the height the server set, not the client's echo
         mover->SendMessageToSet(&data, _player);
         return;
     }
@@ -1040,7 +1040,17 @@ void WorldSession::HandleMoveKnockBackAck(WorldPacket& recvData)
         return;
     }
 
-    recvData.read_skip<uint32>();                          // unk
+    uint32 counter;
+    recvData >> counter;
+
+    // Only the ack of the last knockback the server sent is relayed; old map - async processing, ignore
+    if (!_player->MatchesPendingKnockback(counter) || counter <= _player->GetMapChangeOrderCounter())
+    {
+        recvData.rfinish(); // prevent warnings spam
+        return;
+    }
+
+    _player->SetPendingKnockback(std::nullopt);
 
     MovementInfo movementInfo;
     movementInfo.guid = guid;

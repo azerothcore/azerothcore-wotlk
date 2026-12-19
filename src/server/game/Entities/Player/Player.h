@@ -2711,6 +2711,8 @@ public:
     [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
     [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
     void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
+    void SetPendingKnockback(Optional<uint32> counter) { _pendingKnockbackCounter = counter; }
+    [[nodiscard]] bool MatchesPendingKnockback(uint32 counter) const { return _pendingKnockbackCounter == counter; }
     [[nodiscard]] bool IsRootEnforced() const;
 
     /*********************************************************/
@@ -3117,6 +3119,7 @@ private:
     Optional<uint32> _pendingRootCounter;
     Optional<uint32> _pendingUnrootCounter;
     bool _rootAcked = false;
+    Optional<uint32> _pendingKnockbackCounter;
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;

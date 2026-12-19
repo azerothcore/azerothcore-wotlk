@@ -1195,3 +1195,61 @@ TEST_F(MovementValidationTest, UnackedNearTeleportFinishesAfterTimeout)
     EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
     EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
 }
+
+// Knockback and collision height acks
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, KnockBackAckWithoutKnockbackIsDropped)
+{
+    PlayerA->SetCanTeleport(false);
+    WorldPacket ack = BuildKnockBackAckPacket(PlayerA->GetGUID(), PlayerA->GetSession()->GetOrderCounter(), NearbyPos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(ack);
+
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    EXPECT_FALSE(PlayerA->CanTeleport());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, KnockBackAckAcceptedOnceForItsKnockback)
+{
+    PlayerA->SetCanTeleport(false);
+    PlayerA->KnockbackFrom(StartPos.GetPositionX() - 5.0f, StartPos.GetPositionY(), 15.0f, 10.0f);
+    uint32 const counter = PlayerA->GetSession()->GetOrderCounter() - 1;
+
+    WorldPacket ack = BuildKnockBackAckPacket(PlayerA->GetGUID(), counter, NearbyPos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(ack);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_KNOCK_BACK);
+    EXPECT_TRUE(PlayerA->CanTeleport());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+
+    PlayerA->ClearSentPackets();
+    PlayerA->SetCanTeleport(false);
+    WorldPacket repeat = BuildKnockBackAckPacket(PlayerA->GetGUID(), counter, NearbyPos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(repeat);
+
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    EXPECT_FALSE(PlayerA->CanTeleport());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, CollisionHeightAckRelaysServerHeight)
+{
+    WorldPacket ack = BuildRootAckPacket(CMSG_MOVE_SET_COLLISION_HGT_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), StartPos);
+    ack << float(50.0f);
+    PlayerA->GetSession()->HandleForceSpeedChangeAck(ack);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    WorldPacket relayed = PlayerA->SentPackets()[0];
+    EXPECT_EQ(relayed.GetOpcode(), MSG_MOVE_SET_COLLISION_HGT);
+
+    MovementInfo mi;
+    relayed >> mi.guid.ReadAsPacked();
+    PlayerA->GetSession()->ReadMovementInfo(relayed, &mi);
+    float height = 0.0f;
+    relayed >> height;
+    EXPECT_FLOAT_EQ(height, PlayerA->GetCollisionHeight());
+}
