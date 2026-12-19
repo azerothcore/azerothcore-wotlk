@@ -1,3 +1,4 @@
+-- DB update 2026_12_19_04 -> 2026_12_19_05
 -- Nether Vapor (Kael'thas Sunstrider): four summon spells, lightning visual, player targeting, flight, not selectable
 DELETE FROM `spell_script_names` WHERE `spell_id` IN (35861, 35862, 35863, 35864, 35880, 45960);
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
