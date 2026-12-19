@@ -1606,6 +1606,8 @@ enum AcoreStrings
 
     // Channel owner notice fallback strings
     LANG_CHANNEL_OWNER_NOBODY            = 35503,
-    LANG_CHANNEL_OWNER_NOT_FOUND         = 35504
+    LANG_CHANNEL_OWNER_NOT_FOUND         = 35504,
+
+    LANG_RACIAL_LANGUAGE_UNIVERSAL       = 35505
 };
 #endif

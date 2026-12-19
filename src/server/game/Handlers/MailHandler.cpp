@@ -16,9 +16,8 @@
  */
 
 #include "AccountMgr.h"
-#include "Chat.h"
-#include "RBAC.h"
 #include "CharacterCache.h"
+#include "Chat.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
@@ -30,6 +29,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -354,7 +354,7 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
         {
             CleanStringForMysqlQuery(subject);
             CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"{}\", NOW(), {})",
-                GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), player->GetSession()->GetRemoteAddress(), rc_account, receiver, money, subject, 5);
+                GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), player->GetSession()->GetLoggableRemoteAddress(), rc_account, receiver, money, subject, 5);
         }
     }
 
@@ -596,7 +596,7 @@ void WorldSession::HandleMailTakeItem(WorldPacket& recvData)
                     std::string subj = m->subject;
                     CleanStringForMysqlQuery(subj);
                     CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"{}\", NOW(), {})",
-                        GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), player->GetSession()->GetRemoteAddress(), sender_accId, senderName, m->COD, subj, 1);
+                        GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), player->GetSession()->GetLoggableRemoteAddress(), sender_accId, senderName, m->COD, subj, 1);
                 }
             }
 

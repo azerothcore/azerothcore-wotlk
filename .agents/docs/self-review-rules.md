@@ -45,9 +45,11 @@ The report is pasted into the PR, so the review must be pinned to a commit: unco
 ## Claims and evidence
 
 Author-side counterpart of code-review.md's "never take a claim as fact": every claim in the
-description, commit messages and code comments is verified or labeled a hypothesis.
+description, commit messages and code comments is verified or labeled a hypothesis. Changing a claim
+updates every copy of it (comments, `.conf.dist`, description) in the same push.
 
-- Root cause and mechanism: traced through current engine code.
+- Root cause and mechanism: traced through current engine code and the data it reads (DB rows, DBC,
+  data files).
 - "Reproduces/crashes on master": a repro or crashlog from unmodified master.
 - Upstream parity or provenance ("as TrinityCore does", "lost in the port"): the current upstream
   source and its commit history, not an old diff.
