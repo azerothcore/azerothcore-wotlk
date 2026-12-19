@@ -742,7 +742,7 @@ struct boss_jormungarAI : public ScriptedAI
         {
             me->SetStandState(UNIT_STAND_STATE_STAND);
             DoCastSelf(SPELL_EMERGE_STATIONARY);
-            context.Schedule(3650ms, [this](TaskContext /*context*/)
+            context.Schedule(4100ms, [this](TaskContext /*context*/)
             {
                 me->RemoveAurasDueToSpell(SPELL_CHURNING_GROUND);
                 DoCastSelf(SPELL_CHURNING_GROUND_STATIONARY);

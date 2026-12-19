@@ -512,8 +512,8 @@ struct instance_trial_of_the_crusader : public InstanceScript
                         dreadscale->GetMotionMaster()->MovePoint(0, Locs[LOC_BEHIND_GATE].GetPositionX(), Locs[LOC_BEHIND_GATE].GetPositionY() - 25.0f, Locs[LOC_BEHIND_GATE].GetPositionZ());
 
                 _events.RescheduleEvent(EVENT_SCENE_005_2, 4s);
-                // Acidmaw needs 4150 ms to emerge before the attack
-                _events.RescheduleEvent(EVENT_SUMMON_ACIDMAW, 10150ms);
+                // Acidmaw needs 4600 ms to emerge before the attack
+                _events.RescheduleEvent(EVENT_SUMMON_ACIDMAW, 10200ms);
                 _events.RescheduleEvent(EVENT_ACIDMAW_AND_DREADSCALE_ATTACK, 14800ms);
                 break;
             case EVENT_SCENE_005_2:
