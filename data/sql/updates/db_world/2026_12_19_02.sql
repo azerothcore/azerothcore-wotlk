@@ -1,3 +1,4 @@
+-- DB update 2026_12_19_01 -> 2026_12_19_02
 -- Scalawag Point (Howling Fjord) from sniffs: the Sister Mercy's crew, brooms and cannons; "Mad" Jonah Sterling
 -- and Hozzer; Juniper; the bears, frogs, sheep, pirates, duelists and tavern NPCs around the inn.
 
