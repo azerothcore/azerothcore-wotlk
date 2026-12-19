@@ -866,6 +866,9 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                 return;
             }
 
+            // The new client has no teleport to ack
+            p->SetNearTeleportAckOverdue(false);
+
             sess->SetPlayer(nullptr);
             SetPlayer(p);
             p->SetSession(this);

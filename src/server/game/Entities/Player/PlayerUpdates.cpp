@@ -2291,10 +2291,14 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type,
 
 void Player::UpdateNearTeleportTimeout()
 {
-    // Until the client acks a near teleport, the server keeps the old position: finish it as the ack would
+    // Until the client acks a near teleport, the server keeps the old position: finish it as the ack would, and
+    // keep ignoring the client's positions until its ack arrives, since they may predate the teleport
     if (IsBeingTeleportedNear() && !HasDelayedTeleport() && m_mover == this &&
         GameTime::GetGameTime().count() >= GetSemaphoreTeleportNear() + NEAR_TELEPORT_ACK_TIMEOUT)
+    {
         GetSession()->CompleteNearTeleport();
+        SetNearTeleportAckOverdue(true);
+    }
 }
 
 void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,

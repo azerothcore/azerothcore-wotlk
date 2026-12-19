@@ -371,7 +371,7 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
 
     Player* plMover = _player->m_mover->ToPlayer();
 
-    if (!plMover || !plMover->IsBeingTeleportedNear())
+    if (!plMover || !plMover->IsAwaitingTeleportAck() || plMover->IsBeingTeleportedFar())
         return;
 
     if (guid != plMover->GetGUID())
@@ -380,6 +380,9 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
     // The ack of an earlier teleport: the client has yet to apply the latest one
     if (counter != plMover->GetNearTeleportAckCounter())
         return;
+
+    // The server already finished this teleport after the timeout: the client now moves from its destination
+    plMover->SetNearTeleportAckOverdue(false);
 
     CompleteNearTeleport();
 }
@@ -454,7 +457,7 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
     Player* plrMover = mover->ToPlayer();
 
     // ignore, waiting processing in WorldSession::HandleMoveWorldportAckOpcode and WorldSession::HandleMoveTeleportAck
-    if (plrMover && plrMover->IsBeingTeleported())
+    if (plrMover && plrMover->IsAwaitingTeleportAck())
     {
         recvData.rfinish();                     // prevent warnings spam
         return;
@@ -751,7 +754,7 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
 bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData)
 {
     // Positions sent before the client applied a pending teleport are stale: keep the server one until the ack
-    if (plrMover && plrMover->IsBeingTeleported())
+    if (plrMover && plrMover->IsAwaitingTeleportAck())
         return false;
 
     Opcodes opcode = (Opcodes)recvData.GetOpcode();

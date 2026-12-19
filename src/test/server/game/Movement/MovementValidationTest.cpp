@@ -1242,10 +1242,26 @@ TEST_F(MovementValidationTest, UnackedNearTeleportFinishesAfterTimeout)
     EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
     EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
 
+    uint32 const teleportCounter = PlayerA->GetNearTeleportAckCounter();
     PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
     PlayerA->UpdateNearTeleportTimeout();
     EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
     EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+
+    // A position the client sent before it applied the teleport does not move the player back
+    MovementInfo stale = MakeMovementInfo(PlayerA->GetGUID(), StartPos);
+    WorldPacket stalePacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, stale);
+    PlayerA->GetSession()->HandleMovementOpcodes(stalePacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+
+    // Once the client acks the teleport, its movement counts again
+    WorldPacket ack = BuildTeleportAckPacket(PlayerA->GetGUID(), teleportCounter);
+    PlayerA->GetSession()->HandleMoveTeleportAck(ack);
+    Position const nextPos(22.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo next = MakeMovementInfo(PlayerA->GetGUID(), nextPos);
+    WorldPacket nextPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, next);
+    PlayerA->GetSession()->HandleMovementOpcodes(nextPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), nextPos.GetPositionX());
 }
 
 // Knockback and collision height acks
