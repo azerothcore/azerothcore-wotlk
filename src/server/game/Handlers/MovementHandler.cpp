@@ -369,9 +369,18 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
     LOG_DEBUG("network.opcode", "Guid {}", guid.ToString());
     LOG_DEBUG("network.opcode", "Counter {}, time {}", counter, time / IN_MILLISECONDS);
 
+    // The server already finished this teleport after the timeout: the client now moves from its destination. The
+    // client acks with its own player even when it moves a vehicle again by now
+    if (_player->IsNearTeleportAckOverdue() && guid == _player->GetGUID() &&
+        counter == _player->GetNearTeleportAckCounter())
+    {
+        _player->SetNearTeleportAckOverdue(false);
+        return;
+    }
+
     Player* plMover = _player->m_mover->ToPlayer();
 
-    if (!plMover || !plMover->IsAwaitingTeleportAck() || plMover->IsBeingTeleportedFar())
+    if (!plMover || !plMover->IsBeingTeleportedNear())
         return;
 
     if (guid != plMover->GetGUID())
@@ -380,9 +389,6 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
     // The ack of an earlier teleport: the client has yet to apply the latest one
     if (counter != plMover->GetNearTeleportAckCounter())
         return;
-
-    // The server already finished this teleport after the timeout: the client now moves from its destination
-    plMover->SetNearTeleportAckOverdue(false);
 
     CompleteNearTeleport();
 }

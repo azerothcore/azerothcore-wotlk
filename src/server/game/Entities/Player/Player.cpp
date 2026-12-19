@@ -1404,7 +1404,9 @@ uint8 Player::GetChatTag() const
 
 void Player::SendTeleportAckPacket()
 {
+    // A new near teleport replaces one the client has not acked yet: its pending state now holds movement back
     _nearTeleportAckCounter = GetSession()->GetOrderCounter();
+    _nearTeleportAckOverdue = false;
 
     WorldPacket data(MSG_MOVE_TELEPORT_ACK, 41);
     data << GetPackGUID();
@@ -1514,9 +1516,6 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
     if (!sScriptMgr->OnPlayerBeforeTeleport(this, mapid, x, y, z, orientation, options, target))
         return false;
 
-    // A new teleport replaces one the client has not acked yet
-    SetNearTeleportAckOverdue(false);
-
     if (GetMapId() == mapid && !newInstance)
     {
         //lets reset far teleport flag if it wasn't reset during chained teleports
@@ -1602,6 +1601,8 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
         {
             //lets reset near teleport flag if it wasn't reset during chained teleports
             SetSemaphoreTeleportNear(0);
+            // the map change replaces a near teleport the client has not acked yet
+            SetNearTeleportAckOverdue(false);
 
             SetHasDelayedTeleport(false); // pussywizard: current teleport cancels stored one
             //if teleport spell is casted in Unit::Update() func

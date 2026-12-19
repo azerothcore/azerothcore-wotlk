@@ -1264,6 +1264,50 @@ TEST_F(MovementValidationTest, UnackedNearTeleportFinishesAfterTimeout)
     EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), nextPos.GetPositionX());
 }
 
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, OverdueTeleportAckClearedWhileMovingAnotherUnit)
+{
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    uint32 const teleportCounter = PlayerA->GetNearTeleportAckCounter();
+    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
+    PlayerA->UpdateNearTeleportTimeout();
+    ASSERT_TRUE(PlayerA->IsNearTeleportAckOverdue());
+
+    // By the time the ack arrives the player moves another unit (e.g. it boarded a vehicle again)
+    PlayerA->SetMover(PlayerB);
+    WorldPacket ack = BuildTeleportAckPacket(PlayerA->GetGUID(), teleportCounter);
+    PlayerA->GetSession()->HandleMoveTeleportAck(ack);
+    EXPECT_FALSE(PlayerA->IsNearTeleportAckOverdue());
+
+    PlayerA->SetMover(PlayerA);
+    Position const nextPos(22.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo next = MakeMovementInfo(PlayerA->GetGUID(), nextPos);
+    WorldPacket nextPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, next);
+    PlayerA->GetSession()->HandleMovementOpcodes(nextPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), nextPos.GetPositionX());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, NewNearTeleportReplacesOverdueAck)
+{
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
+    PlayerA->UpdateNearTeleportTimeout();
+    ASSERT_TRUE(PlayerA->IsNearTeleportAckOverdue());
+
+    Position const secondPos(20.0f, 30.0f, 30.0f, 1.0f);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, secondPos.GetPositionX(), secondPos.GetPositionY(), secondPos.GetPositionZ(),
+        secondPos.GetOrientation()));
+    EXPECT_FALSE(PlayerA->IsNearTeleportAckOverdue());
+
+    WorldPacket ack = BuildTeleportAckPacket(PlayerA->GetGUID(), PlayerA->GetNearTeleportAckCounter());
+    PlayerA->GetSession()->HandleMoveTeleportAck(ack);
+    EXPECT_FALSE(PlayerA->IsAwaitingTeleportAck());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), secondPos.GetPositionY());
+}
+
 // Knockback and collision height acks
 
 // cppcheck-suppress syntaxError

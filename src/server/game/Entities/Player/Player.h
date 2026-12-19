@@ -2703,6 +2703,7 @@ public:
     void UpdateNearTeleportTimeout();
     // A teleport is pending, or the server finished a near teleport the client has not acked yet
     [[nodiscard]] bool IsAwaitingTeleportAck() const { return IsBeingTeleported() || _nearTeleportAckOverdue; }
+    [[nodiscard]] bool IsNearTeleportAckOverdue() const { return _nearTeleportAckOverdue; }
     void SetNearTeleportAckOverdue(bool overdue) { _nearTeleportAckOverdue = overdue; }
 
     static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
