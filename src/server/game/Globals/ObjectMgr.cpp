@@ -9166,8 +9166,9 @@ bool ObjectMgr::NameValidationRegexContainer::AddPattern(char const* pattern, in
 
 bool ObjectMgr::NameValidationRegexContainer::HasNoRealList(std::size_t bucket) const
 {
-    // Less than a tenth of the reference list means the DBC has no real list for this locale
-    // (ruRU has a single NamesReserved.dbc row, locales registered by modules have none)
+    // Less than a tenth of the reference list means the DBC has no real list for this locale (ruRU has a
+    // single NamesReserved.dbc row; locales registered by modules, 9 to 15, are kept as they are and have
+    // no rows). The TOTAL_LOCALES check is only a bounds guard: Match() callers map larger values to DBC.Locale.
     return bucket >= TOTAL_LOCALES || Patterns[bucket].size() * 10 < ReferenceSize;
 }
 

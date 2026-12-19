@@ -383,3 +383,29 @@ TEST_F(NameValidationTest, ModuleLocalesUseDefaultLocaleProfanityList)
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_enUS), CHAR_NAME_PROFANE);
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Durak", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
 }
+
+TEST_F(NameValidationTest, LocaleListsAreJudgedAgainstEnUSList)
+{
+    ON_CALL(*_worldMock, GetDefaultDbcLocale()).WillByDefault(::testing::Return(LOCALE_zhCN));
+
+    // enUS: 12 patterns, zhCN (DBC.Locale and largest): 24 patterns, ruRU: 2 patterns. ruRU has more than a
+    // tenth of the enUS list, so it has a real list and does not use the zhCN list.
+    uint32 id = 1;
+    for (char const* pattern : FullNameList)
+        AddProfanityDbc(id++, pattern, LOCALE_enUS);
+
+    for (uint32 i = 0; i < 2; ++i)
+        for (char const* pattern : FullNameList)
+            AddProfanityDbc(id++, pattern, LOCALE_zhCN);
+
+    AddProfanityDbc(id++, "\\<durak\\>", LOCALE_ruRU);
+    AddProfanityDbc(id++, "\\<pridurok\\>", LOCALE_ruRU);
+    sObjectMgr->LoadProfanityNamesFromDBC();
+
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Durak", true, LOCALE_ruRU), CHAR_NAME_PROFANE);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_ruRU), CHAR_NAME_SUCCESS);
+
+    // A module locale has no list and uses the zhCN list
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, static_cast<LocaleConstant>(9)), CHAR_NAME_PROFANE);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Durak", true, static_cast<LocaleConstant>(9)), CHAR_NAME_SUCCESS);
+}
