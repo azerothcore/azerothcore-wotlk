@@ -42,7 +42,7 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
     if (!_player->m_mover || !_player->m_mover->IsInWorld() || _player->m_mover->IsDuringRemoveFromWorld() || guid != _player->m_mover->GetGUID())
     {
         recvData.rfinish(); // prevent warnings spam
-        _player->ExitVehicle();
+        _player->ExitVehicle(nullptr, true);
         return;
     }
 
@@ -55,7 +55,7 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
 
     ProcessMovementInfo(mi, _player->m_mover, _player->m_mover->ToPlayer(), recvData);
 
-    _player->ExitVehicle();
+    _player->ExitVehicle(nullptr, true);
 }
 
 void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
@@ -101,7 +101,10 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 MovementInfo movementInfo;
                 movementInfo.guid = guid;
                 ReadMovementInfo(recvData, &movementInfo);
-                vehicle_base->m_movementInfo = movementInfo;
+                // The server keeps the movement info of a seat riding on a vehicle; a client may send it without the
+                // transport
+                if (!vehicle_base->GetVehicle())
+                    vehicle_base->m_movementInfo = movementInfo;
 
                 ObjectGuid accessory;        //  accessory guid
                 recvData >> accessory.ReadAsPacked();
@@ -236,7 +239,7 @@ void WorldSession::HandleRequestVehicleExit(WorldPacket& /*recvData*/)
         if (VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(GetPlayer()))
         {
             if (seat->CanEnterOrExit())
-                GetPlayer()->ExitVehicle();
+                GetPlayer()->ExitVehicle(nullptr, true);
             else
                 LOG_ERROR("network.opcode", "Player {} tried to exit vehicle, but seatflags {} (ID: {}) don't permit that.",
                                GetPlayer()->GetGUID().ToString(), seat->m_ID, seat->m_flags);

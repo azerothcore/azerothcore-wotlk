@@ -36,6 +36,7 @@
 #include "TemporarySummon.h"
 #include "Trainer.h"
 #include "VehicleDefines.h"
+#include <array>
 #include <functional>
 #include <limits>
 #include <map>
@@ -511,6 +512,7 @@ typedef std::unordered_map<ObjectGuid::LowType, CreatureData> CreatureDataContai
 typedef std::unordered_map<ObjectGuid::LowType, GameObjectData> GameObjectDataContainer;
 typedef std::unordered_map<uint32, SpawnGroupTemplateData> SpawnGroupDataContainer;
 typedef std::multimap<uint32, SpawnData const*> SpawnGroupLinkContainer;
+typedef std::unordered_map<ObjectGuid::LowType, SpawnEntryList> SpawnEntryContainer;
 typedef std::map<TempSummonGroupKey, std::vector<TempSummonData> > TempSummonDataContainer;
 typedef std::map<TempSummonGroupKey, std::vector<GameObjectSummonData> > GameObjectSummonDataContainer;
 typedef std::unordered_map<uint32, CreatureLocale> CreatureLocaleContainer;
@@ -1056,6 +1058,7 @@ public:
     void LoadGameObjectSummons();
     void LoadSpawnGroupTemplates();
     void LoadSpawnGroups();
+    void LoadSpawnEntries();
     void LoadCreatures();
     void LoadCreatureSparring();
     void LoadLinkedRespawn();
@@ -1286,6 +1289,26 @@ public:
     }
     [[nodiscard]] SpawnData const* GetSpawnData(SpawnObjectType type, ObjectGuid::LowType spawnId) const;
 
+    [[nodiscard]] SpawnEntryList const* GetSpawnEntries(SpawnObjectType type, ObjectGuid::LowType spawnId) const
+    {
+        auto itr = _spawnEntryStore[type].find(spawnId);
+        return itr != _spawnEntryStore[type].end() ? &itr->second : nullptr;
+    }
+    [[nodiscard]] uint32 ChooseSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId, uint32 defaultEntry) const;
+    [[nodiscard]] SpawnGroupRollData const* GetSpawnGroupRollData(uint32 groupId, SpawnObjectType type) const
+    {
+        auto itr = _spawnGroupRollStore.find(groupId);
+        if (itr == _spawnGroupRollStore.end())
+            return nullptr;
+
+        SpawnGroupRollData const& roll = itr->second[type];
+        return roll.entries.empty() && !roll.hasChancedMembers ? nullptr : &roll;
+    }
+    [[nodiscard]] bool RollsSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId) const
+    {
+        return GetSpawnEntries(data->type, spawnId) || GetSpawnGroupRollData(data->spawnGroupId, data->type);
+    }
+
     [[nodiscard]] SpawnGroupTemplateData const* GetSpawnGroupData(uint32 groupId) const
     {
         auto itr = _spawnGroupDataStore.find(groupId);
@@ -1339,6 +1362,9 @@ public:
     // For unit testing - allows populating quest locales without database
     void AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title);
     void RemoveQuestLocaleForTest(uint32 entry);
+    // For unit testing - the caller owns the quest and removes it before freeing it
+    void AddQuestTemplateForTest(Quest* quest);
+    void RemoveQuestTemplateForTest(uint32 questId);
     [[nodiscard]] GossipMenuItemsLocale const* GetGossipMenuItemsLocale(uint32 entry) const
     {
         GossipMenuItemsLocaleContainer::const_iterator itr = _gossipMenuItemsLocaleStore.find(entry);
@@ -1410,6 +1436,8 @@ public:
     }
     [[nodiscard]] std::string GetAcoreString(uint32 entry, LocaleConstant locale) const;
     [[nodiscard]] std::string GetAcoreStringForDBCLocale(uint32 entry) const { return GetAcoreString(entry, DBCLocaleIndex); }
+    void AddAcoreStringForTest(uint32 entry, LocaleConstant locale, std::string content);
+    void RemoveAcoreStringForTest(uint32 entry);
     [[nodiscard]] LocaleConstant GetDBCLocaleIndex() const { return DBCLocaleIndex; }
     void SetDBCLocaleIndex(LocaleConstant locale) { DBCLocaleIndex = locale; }
 
@@ -1689,6 +1717,19 @@ private:
     GameObjectDataContainer _gameObjectDataStore;
     SpawnGroupDataContainer _spawnGroupDataStore;
     SpawnGroupLinkContainer _spawnGroupMapStore;
+    std::array<SpawnEntryContainer, SPAWN_TYPE_MAX> _spawnEntryStore;
+    std::unordered_map<uint32, std::array<SpawnGroupRollData, SPAWN_TYPE_MAX>> _spawnGroupRollStore;
+    void LoadSpawnGroupEntries();
+    [[nodiscard]] bool IsCreatureDifficultyEntry(uint32 entry) const
+    {
+        for (auto const& entries : _difficultyEntries)
+            if (entries.count(entry))
+                return true;
+
+        return false;
+    }
+    uint32 LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowType spawnId = 0);
+    [[nodiscard]] bool IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId, uint32 entry);
     GameObjectLocaleContainer _gameObjectLocaleStore;
     GameObjectTemplateContainer _gameObjectTemplateStore;
     GameObjectTemplateAddonContainer _gameObjectTemplateAddonStore;

@@ -48,6 +48,7 @@ public:
     [[nodiscard]] uint32 GetMaxRecvQueuePackets() const { return _maxRecvQueuePackets; }
     [[nodiscard]] std::size_t GetMaxRecvQueueBytes() const { return _maxRecvQueueBytes; }
     [[nodiscard]] std::size_t GetMaxSendQueueBytes() const { return _maxSendQueueBytes; }
+    [[nodiscard]] uint32 GetPreAuthTimeout() const { return _preAuthTimeout; }
 
 protected:
     WorldSocketMgr();
@@ -65,6 +66,7 @@ private:
     uint32 _maxRecvQueuePackets;
     std::size_t _maxRecvQueueBytes;
     std::size_t _maxSendQueueBytes;
+    uint32 _preAuthTimeout;
     bool _tcpNoDelay;
 };
 

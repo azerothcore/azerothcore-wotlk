@@ -388,7 +388,8 @@ struct boss_onyxia : public BossAI
         for (ObjectGuid const& eggGUID : eggGUIDs)
         {
             GameObject* egg = ObjectAccessor::GetGameObject(*me, eggGUID);
-            if (!egg || !egg->isSpawned())
+            // An egg a player stepped on this tick is still spawned until its next update, but already hatched
+            if (!egg || !egg->isSpawned() || egg->getLootState() != GO_READY)
                 continue;
 
             Position const eggPos = egg->GetPosition();

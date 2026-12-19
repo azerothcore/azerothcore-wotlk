@@ -497,8 +497,8 @@ static Optional<float> GetVelocity(Unit* owner, Unit* target, G3D::Vector3 const
 
     bool isPetLike = owner->IsPet() || owner->IsGuardian() || owner->GetGUID() == target->GetCritterGUID() || owner->GetCharmerOrOwnerGUID() == target->GetGUID();
 
-    // For pets/guardians/critters or creature-to-creature follow: sync with target's speed
-    if (isPetLike || (owner->IsCreature() && target->IsCreature()))
+    // For pets/guardians/critters: sync with target's speed
+    if (isPetLike)
     {
         speed = GetTargetSpeedInMotion(target);
 
@@ -512,6 +512,10 @@ static Optional<float> GetVelocity(Unit* owner, Unit* target, G3D::Vector3 const
             }
         }
     }
+    // Creature following another creature: keep the leader's pace only while it moves. A standing leader
+    // would hand out its walk or run speed, so the follower closes in at its own speed instead.
+    else if (owner->IsCreature() && target->IsCreature() && !target->movespline->Finalized())
+        speed = target->movespline->Velocity();
 
     return speed;
 }

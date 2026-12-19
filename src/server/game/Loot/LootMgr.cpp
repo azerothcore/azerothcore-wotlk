@@ -34,6 +34,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 
 ServerConfigs const qualityToRate[] =
 {
@@ -62,10 +63,12 @@ LootStore LootTemplates_Player("player_loot_template",               "team id", 
 
 // Selects invalid loot items to be removed from group possible entries (before rolling)
 // For personal loot (player set), also removes items whose conditions the player doesn't meet
+// Without checkDuplicates, items already dropped up to their per-loot cap are kept
 struct LootGroupInvalidSelector : public Acore::unary_function<LootStoreItem*, bool>
 {
-    explicit LootGroupInvalidSelector(Loot const& loot, uint16 lootMode, Player const* player) :
-        _loot(loot), _lootMode(lootMode), _player(player) { }
+    explicit LootGroupInvalidSelector(Loot const& loot, uint16 lootMode, Player const* player,
+                                      bool checkDuplicates = true) :
+        _loot(loot), _lootMode(lootMode), _player(player), _checkDuplicates(checkDuplicates) { }
 
     bool operator()(LootStoreItem* item) const
     {
@@ -80,6 +83,9 @@ struct LootGroupInvalidSelector : public Acore::unary_function<LootStoreItem*, b
 
             if (_player && !sConditionMgr->IsObjectMeetToConditions(const_cast<Player*>(_player), item->conditions))
                 return true;
+
+            if (!_checkDuplicates)
+                return false;
 
             uint8 foundDuplicates = 0;
             for (std::vector<LootItem>::const_iterator itr = _loot.items.begin(); itr != _loot.items.end(); ++itr)
@@ -100,6 +106,7 @@ private:
     Loot const& _loot;
     uint16 _lootMode;
     Player const* _player;
+    bool _checkDuplicates;
 };
 
 class LootTemplate::LootGroup                               // A set of loot definitions for items (refs are not allowed)
@@ -714,7 +721,7 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
             {
                 if (player->IsAtLootRewardDistance(lootSource ? lootSource : lootOwner))
                 {
-                    FillNotNormalLootFor(player);
+                    FillNotNormalLootFor(player, lootSource);
                 }
             }
         }
@@ -733,13 +740,13 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
     return true;
 }
 
-void Loot::FillNotNormalLootFor(Player* player)
+void Loot::FillNotNormalLootFor(Player* player, WorldObject const* lootSource)
 {
     ObjectGuid playerGuid = player->GetGUID();
 
     QuestItemMap::const_iterator qmapitr = PlayerQuestItems.find(playerGuid);
     if (qmapitr == PlayerQuestItems.end())
-        FillQuestLoot(player);
+        FillQuestLoot(player, lootSource);
 
     qmapitr = PlayerFFAItems.find(playerGuid);
     if (qmapitr == PlayerFFAItems.end())
@@ -793,14 +800,29 @@ QuestItemList* Loot::FillFFALoot(Player* player)
     return ql;
 }
 
-QuestItemList* Loot::FillQuestLoot(Player* player)
+static bool IsAllowedForMasterLootCandidate(LootItem const& item, Group const* group, WorldObject const* lootSource,
+                                            ObjectGuid source)
+{
+    for (GroupReference const* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* member = itr->GetSource();
+        if (group->IsMasterLootCandidate(member, lootSource) && item.AllowedForPlayer(member, source))
+            return true;
+    }
+
+    return false;
+}
+
+QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource)
 {
     if (items.size() == MAX_NR_LOOT_ITEMS)
         return nullptr;
 
     QuestItemList* ql = new QuestItemList();
 
-    bool isMasterLooter = player->GetGroup() && player->GetGroup()->GetLootMethod() == MASTER_LOOT && player->GetGroup()->GetMasterLooterGuid() == player->GetGUID();
+    Group const* group = player->GetGroup();
+    bool isMasterLooter = group && group->GetLootMethod() == MASTER_LOOT &&
+                          group->GetMasterLooterGuid() == player->GetGUID();
 
     for (uint8 i = 0; i < quest_items.size(); ++i)
     {
@@ -810,7 +832,10 @@ QuestItemList* Loot::FillQuestLoot(Player* player)
 
         bool allowed = item.AllowedForPlayer(player, sourceWorldObjectGUID);
 
-        if (!allowed && !isMasterLooter)
+        // The master looter lists a quest item they cannot loot only to give it to a candidate who can;
+        // free-for-all items cannot be given.
+        if (!allowed && (item.freeforall || !isMasterLooter ||
+                         !IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID)))
             continue;
 
         ql->push_back(QuestItem(i));
@@ -1410,6 +1435,9 @@ LootStoreItem const* LootTemplate::LootGroup::Roll(Loot& loot, Player const* pla
     LootStoreItemList possibleLoot = ExplicitlyChanced;
     possibleLoot.remove_if(invalidSelector);
 
+    std::vector<double> explicitChances;                    // Chances of possibleLoot entries after the OnItemRoll hook
+    explicitChances.reserve(possibleLoot.size());
+
     if (!possibleLoot.empty())                             // First explicitly chanced entries are checked
     {
         float roll = (float)rand_chance();
@@ -1428,16 +1456,28 @@ LootStoreItem const* LootTemplate::LootGroup::Roll(Loot& loot, Player const* pla
             roll -= chance;
             if (roll < 0)
                 return item;
+
+            explicitChances.push_back(std::max(chance, 0.0f));
         }
     }
 
     if (!sScriptMgr->OnBeforeLootEqualChanced(player, EqualChanced, loot, store))
         return nullptr;
 
-    possibleLoot = EqualChanced;
-    possibleLoot.remove_if(invalidSelector);
-    if (!possibleLoot.empty())                              // If nothing selected yet - an item is taken from equal-chanced part
-        return Acore::Containers::SelectRandomContainerElement(possibleLoot);
+    LootStoreItemList equalLoot = EqualChanced;
+    equalLoot.remove_if(invalidSelector);
+    if (!equalLoot.empty()) // If nothing selected yet - an item is taken from equal-chanced part
+        return Acore::Containers::SelectRandomContainerElement(equalLoot);
+
+    // The equal-chanced entries this loot could take are all at their duplicate cap: their share goes to the
+    // explicitly chanced entries left, so a group that always drops still does when rolled several times
+    if (std::accumulate(explicitChances.begin(), explicitChances.end(), 0.0) > 0.0)
+    {
+        LootGroupInvalidSelector ineligibleSelector(loot, lootMode, conditionsLooter, false);
+        if (std::any_of(EqualChanced.begin(), EqualChanced.end(),
+                        [&ineligibleSelector](LootStoreItem* item) { return !ineligibleSelector(item); }))
+            return *Acore::Containers::SelectRandomWeightedContainerElement(possibleLoot, explicitChances);
+    }
 
     return nullptr;                                            // Empty drop from the group
 }

@@ -220,9 +220,17 @@ void ThreatReference::HeapNotifyDecreased()
 
     // summons cannot have a threat list if they were summoned by a player
     if (cWho->HasUnitTypeMask(UNIT_MASK_MINION | UNIT_MASK_GUARDIAN))
+    {
         if (TempSummon const* tWho = cWho->ToTempSummon())
+        {
             if (tWho->GetSummonerGUID().IsPlayer())
                 return false;
+
+            if (Unit* summoner = tWho->GetSummonerUnit())
+                if (summoner->IsTotem() && summoner->IsControlledByPlayer())
+                    return false;
+        }
+    }
 
     // accessories are fully treated as components of the parent and cannot have threat
     if (cWho->HasUnitTypeMask(UNIT_MASK_ACCESSORY))

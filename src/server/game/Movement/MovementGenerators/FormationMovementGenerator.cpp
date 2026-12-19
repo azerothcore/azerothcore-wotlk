@@ -21,10 +21,12 @@
 #include "CreatureGroups.h"
 #include "MoveSpline.h"
 #include "MoveSplineInit.h"
+#include <algorithm>
+#include <cmath>
 
 FormationMovementGenerator::FormationMovementGenerator(Unit* leader, float range, float angle, uint32 point1, uint32 point2)
     : AbstractFollower(leader), _range(range), _angle(angle), _point1(point1), _point2(point2), _lastLeaderSplineID(0),
-    _hasPredictedDestination(false), _isMoving(false), _nextMoveTimer(0)
+    _hasPredictedDestination(false), _isMoving(false), _interrupted(false), _nextMoveTimer(0)
 {
 }
 
@@ -57,6 +59,10 @@ bool FormationMovementGenerator::DoUpdate(Creature* owner, uint32 diff)
 
     if (owner->HasUnitState(UNIT_STATE_NOT_MOVE) || owner->IsMovementPreventedByCasting())
     {
+        // A move cut short must resume once the owner can move, even toward a leader that hasn't moved since.
+        if (_isMoving)
+            _interrupted = true;
+
         owner->StopMoving();
         _nextMoveTimer.Reset(0);
         _hasPredictedDestination = false;
@@ -101,7 +107,7 @@ bool FormationMovementGenerator::DoUpdate(Creature* owner, uint32 diff)
     {
         _nextMoveTimer.Reset(FORMATION_MOVEMENT_INTERVAL);
 
-        if (_lastLeaderPosition != target->GetPosition())
+        if (_interrupted || _lastLeaderPosition != target->GetPosition())
         {
             LaunchMovement(owner, target);
             return true;
@@ -120,40 +126,71 @@ bool FormationMovementGenerator::DoUpdate(Creature* owner, uint32 diff)
 
 void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
 {
-    float relativeAngle = 0.0f;
-
-    if (!target->movespline->Finalized())
-    {
-        G3D::Vector3 const leaderDestination = target->movespline->CurrentDestination();
-        relativeAngle = target->GetRelativeAngle(leaderDestination.x, leaderDestination.y);
-    }
-
     Position dest = target->GetPosition();
     float velocity = 0.0f;
 
     if (!target->movespline->Finalized())
     {
-        // Pick up leader's spline velocity
-        velocity = target->movespline->Velocity();
+        Movement::MoveSpline const& leaderSpline = *target->movespline;
+        float heading = target->GetOrientation();
+        int32 leadTime = FORMATION_PREDICTION_TIME;
 
-        // Calculate travel distance to get a 1650ms result
-        float travelDist = velocity * 1.65f;
-        target->MovePositionToFirstCollision(dest, travelDist, relativeAngle);
-        target->MovePositionToFirstCollision(dest, _range, _angle + relativeAngle);
+        // Aim at where the leader will be along its own spline, so a turning leader doesn't send the follower
+        // past the turn. Transport splines hold transport-local points, so those keep the leader's position.
+        if (!leaderSpline.onTransport)
+        {
+            // A cyclic spline wraps into its next lap, as the leader does; any other stops at its end, which
+            // the leader reaches sooner.
+            int32 const duration = leaderSpline.Duration();
+            int32 const lookahead = leaderSpline.timePassed() + FORMATION_PREDICTION_TIME;
+            int32 predictedTime = std::min(lookahead, duration);
+            if (leaderSpline.isCyclic() && duration > 0)
+                predictedTime = lookahead % duration;
+            else
+                leadTime = predictedTime - leaderSpline.timePassed();
 
-        float distance = owner->GetExactDist(dest);
-        float velocityMod = std::min<float>(distance / travelDist, 1.5f);
+            float const progress = duration > 0 ? float(predictedTime) / float(duration) : 1.0f;
 
-        velocity *= velocityMod;
+            G3D::Vector3 predicted;
+            G3D::Vector3 direction;
+            leaderSpline._Spline().evaluate_percent(progress, predicted);
+            leaderSpline._Spline().evaluate_derivative(progress, direction);
+            dest.Relocate(predicted.x, predicted.y, predicted.z);
+
+            if (direction.x != 0.0f || direction.y != 0.0f)
+                heading = std::atan2(direction.y, direction.x);
+        }
+
+        // The formation offset turns with the leader's heading there; the call adds the leader's orientation.
+        target->MovePositionToFirstCollision(dest, _range, _angle + heading - target->GetOrientation());
+
+        // Pace each move to arrive when the leader reaches the aim point, at half to one and a half times the
+        // leader's speed. A fixed prediction time would leave the follower behind a leader on short splines.
+        velocity = leaderSpline.Velocity();
+        float const distance = owner->GetExactDist(dest);
+        float const maxSpeed = velocity * 1.5f;
+        if (leadTime > 0)
+            velocity = std::clamp(distance * IN_MILLISECONDS / leadTime, velocity * 0.5f, maxSpeed);
+
+        // A follower that the capped speed leaves too far behind moves at up to 1.3 times the leader's run
+        // speed instead. Only the speed changes: it does not leave walk mode.
+        // The full prediction time decides it, so a leader about to end its spline doesn't trigger a sprint.
+        float const catchUpSpeed = distance * IN_MILLISECONDS / FORMATION_PREDICTION_TIME;
+        float const runSpeed = target->GetSpeed(MOVE_RUN);
+        if (catchUpSpeed > maxSpeed && catchUpSpeed >= runSpeed * FORMATION_RUN_THRESHOLD &&
+            runSpeed * FORMATION_RUN_SPEED_CAP > maxSpeed)
+            velocity = std::min(catchUpSpeed, runSpeed * FORMATION_RUN_SPEED_CAP);
+
         _hasPredictedDestination = true;
     }
     else
     {
-        target->MovePositionToFirstCollision(dest, _range, _angle + relativeAngle);
+        target->MovePositionToFirstCollision(dest, _range, _angle);
         _hasPredictedDestination = false;
     }
 
-    if (velocity == 0.0f)
+    // A standing leader gives no speed to pace by, and spline validation rejects a near-zero velocity.
+    if (velocity <= 0.01f)
         velocity = target->GetSpeed(MOVE_WALK);
 
     Movement::MoveSplineInit init(owner);
@@ -163,6 +200,7 @@ void FormationMovementGenerator::LaunchMovement(Creature* owner, Unit* target)
 
     _lastLeaderPosition.Relocate(target->GetPosition());
     _isMoving = true;
+    _interrupted = false;
     owner->AddUnitState(UNIT_STATE_FOLLOW_MOVE);
 }
 

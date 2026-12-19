@@ -23,6 +23,7 @@
 #include <atomic>
 #include <boost/asio/io_context.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <queue>
@@ -72,7 +73,7 @@ public:
 
     explicit Socket(IoContextTcpSocket&& socket) : _socket(std::move(socket)), _remoteAddress(_socket.remote_endpoint().address()),
         _remotePort(_socket.remote_endpoint().port()), _readBuffer(), _state(SocketState::Open), _isWritingAsync(false),
-        _proxyHeaderReadingState(PROXY_HEADER_READING_STATE_NOT_STARTED)
+        _proxyHeaderReadingState(PROXY_HEADER_READING_STATE_NOT_STARTED), _connectTime(std::chrono::steady_clock::now())
     {
         _readBuffer.Resize(READ_BLOCK_SIZE);
     }
@@ -91,6 +92,7 @@ public:
         SocketState state = _state.load();
         if (state == SocketState::Closed)
         {
+            Cancel();
             return false;
         }
 
@@ -100,8 +102,28 @@ public:
             return true;
         }
 
+        if (_writeQueue.empty() && state == SocketState::Closing)
+        {
+            CloseSocket();
+            Cancel();
+            return false;
+        }
+
         for (; HandleQueue();)
             ;
+
+        if (IsClosed())
+        {
+            Cancel();
+            return false;
+        }
+#else
+        if (!_isWritingAsync && _writeQueue.empty() && state == SocketState::Closing)
+        {
+            CloseSocket();
+            Cancel();
+            return false;
+        }
 #endif
 
         return true;
@@ -192,6 +214,22 @@ public:
     [[nodiscard]] std::size_t GetWriteQueueBytes() const { return _writeQueueBytes.load(std::memory_order_relaxed); }
     void SetMaxWriteQueueBytes(std::size_t maxWriteQueueBytes) { _maxWriteQueueBytes = maxWriteQueueBytes; }
 
+    void SetPreAuthTimeout(std::chrono::milliseconds timeout) { _preAuthTimeout = timeout; }
+
+    [[nodiscard]] bool IsPreAuthTimedOut(
+        std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now()) const
+    {
+        return _preAuthTimeout.count() > 0 &&
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - _connectTime) >= _preAuthTimeout;
+    }
+
+    /// Cancels pending async socket operations. Must only be called on the socket's network thread.
+    void Cancel()
+    {
+        boost::system::error_code error;
+        _socket.cancel(error);
+    }
+
     void CloseSocket()
     {
         SocketState expected = SocketState::Open;
@@ -265,6 +303,9 @@ private:
             return;
         }
 
+        if (!IsOpen())
+            return;
+
         _readBuffer.WriteCompleted(transferredBytes);
         if (ReadHandler() == SocketReadCallbackResult::KeepReading)
             AsyncRead();
@@ -279,6 +320,9 @@ private:
             CloseSocket();
             return;
         }
+
+        if (!IsOpen())
+            return;
 
         _readBuffer.WriteCompleted(transferredBytes);
 
@@ -487,6 +531,8 @@ private:
     bool _isWritingAsync;
 
     ProxyHeaderReadingState _proxyHeaderReadingState;
+    std::chrono::steady_clock::time_point _connectTime;
+    std::chrono::milliseconds _preAuthTimeout{0};
 };
 
 #endif // __SOCKET_H__

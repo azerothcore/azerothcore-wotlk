@@ -201,10 +201,14 @@ uint8 Player::FindEquipSlot(ItemTemplate const* proto, uint32 slot, bool swap) c
         case INVTYPE_2HWEAPON:
             slots[0] = EQUIPMENT_SLOT_MAINHAND;
             if (CanDualWield() && CanTitanGrip() && proto->SubClass != ITEM_SUBCLASS_WEAPON_POLEARM && proto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF && proto->SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE)
-                if (Item* mhWeapon = GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND))
-                    if (ItemTemplate const* mhWeaponProto = mhWeapon->GetTemplate())
-                        if (mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_POLEARM && mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF && mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE)
-                            slots[1] = EQUIPMENT_SLOT_OFFHAND;
+            {
+                // An empty main hand still takes a Titan's Grip 2H in the off-hand
+                Item* mhWeapon = GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+                ItemTemplate const* mhWeaponProto = mhWeapon ? mhWeapon->GetTemplate() : nullptr;
+                if (!mhWeaponProto || (mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_POLEARM && mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_STAFF && mhWeaponProto->SubClass != ITEM_SUBCLASS_WEAPON_FISHING_POLE))
+                    slots[1] = EQUIPMENT_SLOT_OFFHAND;
+            }
+
             break;
         case INVTYPE_TABARD:
             slots[0] = EQUIPMENT_SLOT_TABARD;
@@ -1876,8 +1880,12 @@ InventoryResult Player::CanEquipNewItem(uint8 slot, uint16& dest, uint32 item, b
     return EQUIP_ERR_ITEM_NOT_FOUND;
 }
 
-InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading) const
+InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool swap, bool not_loading,
+    uint32* itemLimitCategory) const
 {
+    if (itemLimitCategory)
+        *itemLimitCategory = 0;
+
     dest = 0;
     if (pItem)
     {
@@ -1942,6 +1950,10 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
             if (eslot == NULL_SLOT)
                 return EQUIP_ERR_ITEM_CANT_BE_EQUIPPED;
 
+            // Xinef: dont allow to equip items on disarmed slot
+            if (!CanUseAttackType(GetAttackBySlot(eslot)))
+                return EQUIP_ERR_NOT_WHILE_DISARMED;
+
             res = CanUseItem(pItem, not_loading);
             if (res != EQUIP_ERR_OK)
                 return res;
@@ -1979,7 +1991,7 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
             if (ignore == uint8(NULL_SLOT) || pItem != GetItemByPos(INVENTORY_SLOT_BAG_0, ignore))
                 ignore = eslot;
 
-            InventoryResult res2 = CanEquipUniqueItem(pItem, swap ? ignore : uint8(NULL_SLOT));
+            InventoryResult res2 = CanEquipUniqueItem(pItem, swap ? ignore : uint8(NULL_SLOT), 1, itemLimitCategory);
             if (res2 != EQUIP_ERR_OK)
                 return res2;
 
@@ -2093,6 +2105,10 @@ InventoryResult Player::CanUnequipItem(uint16 pos, bool swap) const
             if (bg->isArena() && bg->GetStatus() == STATUS_IN_PROGRESS)
                 return EQUIP_ERR_NOT_DURING_ARENA_MATCH;
     }
+
+    // Xinef: dont allow to unequip items on disarmed slot
+    if (!CanUseAttackType(GetAttackBySlot(pItem->GetSlot())))
+        return EQUIP_ERR_NOT_WHILE_DISARMED;
 
     if (!swap && pItem->IsNotEmptyBag())
         return EQUIP_ERR_CAN_ONLY_DO_WITH_EMPTY_BAGS;
@@ -3608,12 +3624,13 @@ void Player::SplitItem(uint16 src, uint16 dst, uint32 count)
         pSrcItem->SetCount(pSrcItem->GetCount() - count);
 
         uint16 dest;
-        InventoryResult msg = CanEquipItem(dstslot, dest, pNewItem, false);
+        uint32 limitCategory = 0;
+        InventoryResult msg = CanEquipItem(dstslot, dest, pNewItem, false, true, &limitCategory);
         if (msg != EQUIP_ERR_OK)
         {
             delete pNewItem;
             pSrcItem->SetCount(pSrcItem->GetCount() + count);
-            SendEquipError(msg, pSrcItem, nullptr);
+            SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
             return;
         }
 
@@ -3757,10 +3774,11 @@ void Player::SwapItem(uint16 src, uint16 dst)
         else if (IsEquipmentPos(dst))
         {
             uint16 dest;
-            InventoryResult msg = CanEquipItem(dstslot, dest, pSrcItem, false);
+            uint32 limitCategory = 0;
+            InventoryResult msg = CanEquipItem(dstslot, dest, pSrcItem, false, true, &limitCategory);
             if (msg != EQUIP_ERR_OK)
             {
-                SendEquipError(msg, pSrcItem, nullptr);
+                SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
                 return;
             }
 
@@ -3838,13 +3856,14 @@ void Player::SwapItem(uint16 src, uint16 dst)
     // check src->dest move possibility
     ItemPosCountVec sDest;
     uint16 eDest = 0;
+    uint32 limitCategory = 0;
     if (IsInventoryPos(dst))
         msg = CanStoreItem(dstbag, dstslot, sDest, pSrcItem, true);
     else if (IsBankPos(dst))
         msg = CanBankItem(dstbag, dstslot, sDest, pSrcItem, true);
     else if (IsEquipmentPos(dst))
     {
-        msg = CanEquipItem(dstslot, eDest, pSrcItem, true);
+        msg = CanEquipItem(dstslot, eDest, pSrcItem, true, true, &limitCategory);
         if (msg == EQUIP_ERR_OK)
             msg = CanUnequipItem(eDest, true);
     }
@@ -3858,20 +3877,21 @@ void Player::SwapItem(uint16 src, uint16 dst)
             ApplyEnchantment(pDstItem, true);
         }
 
-        SendEquipError(msg, pSrcItem, pDstItem);
+        SendEquipError(msg, pSrcItem, pDstItem, 0, limitCategory);
         return;
     }
 
     // check dest->src move possibility
     ItemPosCountVec sDest2;
     uint16 eDest2 = 0;
+    limitCategory = 0;
     if (IsInventoryPos(src))
         msg = CanStoreItem(srcbag, srcslot, sDest2, pDstItem, true);
     else if (IsBankPos(src))
         msg = CanBankItem(srcbag, srcslot, sDest2, pDstItem, true);
     else if (IsEquipmentPos(src))
     {
-        msg = CanEquipItem(srcslot, eDest2, pDstItem, true);
+        msg = CanEquipItem(srcslot, eDest2, pDstItem, true, true, &limitCategory);
         if (msg == EQUIP_ERR_OK)
             msg = CanUnequipItem(eDest2, true);
     }
@@ -3885,7 +3905,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
             ApplyEnchantment(pDstItem, true);
         }
 
-        SendEquipError(msg, pDstItem, pSrcItem);
+        SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory);
         return;
     }
 
@@ -4116,8 +4136,40 @@ void Player::RemoveItemFromBuyBackSlot(uint32 slot, bool del)
     }
 }
 
-void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint32 itemid)
+void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint32 itemid, uint32 itemLimitCategory)
 {
+    uint32 limitCategory = 0;
+    switch (msg)
+    {
+        case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED:
+        case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED:
+        case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED:
+        {
+            limitCategory = itemLimitCategory;
+            if (!limitCategory && pItem)
+                if (ItemTemplate const* proto = pItem->GetTemplate())
+                    limitCategory = proto->ItemLimitCategory;
+
+            if (!limitCategory && itemid)
+                if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(itemid))
+                    limitCategory = proto->ItemLimitCategory;
+
+            if (!limitCategory || !sItemLimitCategoryStore.LookupEntry(limitCategory))
+            {
+                LOG_ERROR("entities.player.items",
+                    "Player::SendEquipError: InventoryResult {} requires a valid ItemLimitCategory "
+                    "(category {}, item {}, itemid {})",
+                    uint32(msg), limitCategory, pItem ? pItem->GetEntry() : 0, itemid);
+                msg = (msg == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED)
+                    ? EQUIP_ERR_CANT_CARRY_MORE_OF_THIS
+                    : EQUIP_ERR_ITEM_CANT_BE_EQUIPPED;
+            }
+            break;
+        }
+        default:
+            break;
+    }
+
     LOG_DEBUG("network", "WORLD: Sent SMSG_INVENTORY_CHANGE_FAILURE ({})", msg);
     WorldPacket data(SMSG_INVENTORY_CHANGE_FAILURE, (msg == EQUIP_ERR_CANT_EQUIP_LEVEL_I ? 22 : 18));
     data << uint8(msg);
@@ -4148,8 +4200,7 @@ void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint
             case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED:
             case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED:
             {
-                ItemTemplate const* proto = pItem ? pItem->GetTemplate() : sObjectMgr->GetItemTemplate(itemid);
-                data << uint32(proto ? proto->ItemLimitCategory : 0);
+                data << uint32(limitCategory);
                 break;
             }
             default:
@@ -5123,6 +5174,8 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
 
     RemovePlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME);
     RemovePlayerFlag(PLAYER_FLAGS_PARTIAL_PLAY_TIME);
+    // Commentator mode does not last past logout.
+    RemovePlayerFlag(PlayerFlags(PLAYER_FLAGS_COMMENTATOR | PLAYER_FLAGS_COMMENTATOR_UBER));
 
     if (GetSession()->IsAffectedByCAIS())
     {
@@ -5760,7 +5813,6 @@ bool Player::isAllowedToLoot(Creature const* creature)
 
     switch (thisGroup->GetLootMethod())
     {
-        case MASTER_LOOT:
         case FREE_FOR_ALL:
             return true;
         case ROUND_ROBIN:
@@ -5772,8 +5824,9 @@ bool Player::isAllowedToLoot(Creature const* creature)
             return loot->hasItemFor(this);
         case GROUP_LOOT:
         case NEED_BEFORE_GREED:
+        case MASTER_LOOT:
             // may only loot if the player is the loot roundrobin player
-            // or item over threshold (so roll(s) can be launched)
+            // or item over threshold (so roll(s) can be launched or the master looter can hand it out)
             // or if there are free/quest/conditional item for the player
             if (!loot->roundRobinPlayer || loot->roundRobinPlayer == GetGUID())
                 return true;
@@ -6425,7 +6478,10 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
 
                 time_t quest_time = time_t(fields[3].Get<uint32>());
 
-                if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && !GetQuestRewardStatus(quest_id))
+                // FailQuest returns early for failed quests, so a failed one tracked here would never be untracked
+                // and would block every other timed quest (SatisfyQuestTimed).
+                if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && !GetQuestRewardStatus(quest_id)
+                    && questStatusData.Status != QUEST_STATUS_FAILED)
                 {
                     AddTimedQuest(quest_id);
 

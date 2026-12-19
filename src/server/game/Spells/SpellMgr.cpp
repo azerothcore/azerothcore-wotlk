@@ -16,12 +16,12 @@
  */
 
 #include "SpellMgr.h"
-#include "Log.h"
 #include "BattlefieldMgr.h"
 #include "BattlegroundIC.h"
 #include "Chat.h"
 #include "DBCStores.h"
 #include "InstanceScript.h"
+#include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RaceMgr.h"
@@ -32,7 +32,6 @@
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
-
 #include <algorithm>
 
 bool IsPrimaryProfessionSkill(uint32 skill)
@@ -1653,9 +1652,19 @@ void SpellMgr::LoadSpellCones()
             continue;
         }
 
-        if (coneDeg < -360 || coneDeg > 360)
+        // Negative angles are not supported: the arc math reads -60 as 300 degrees.
+        // Rear cones use a positive angle plus SPELL_ATTR0_CU_CONE_BACK.
+        if (coneDeg < 0)
         {
-            LOG_ERROR("sql.sql", "Spell (Id: {}) cone degrees {} out of range (-360..360).", spellId, coneDeg);
+            LOG_ERROR("sql.sql", "Spell (ID:{}) listed in `spell_cone` has negative cone degrees {}. "
+                "Use a positive angle, with SPELL_ATTR0_CU_CONE_BACK for a rear cone.", spellId, coneDeg);
+            continue;
+        }
+
+        if (coneDeg > 360)
+        {
+            LOG_ERROR("sql.sql", "Spell (ID:{}) listed in `spell_cone` has cone degrees {} out of range (0..360).",
+                spellId, coneDeg);
             continue;
         }
 
@@ -3131,6 +3140,15 @@ SpellCooldownOverride SpellMgr::GetSpellCooldownOverride(uint32 spellId) const
 {
     auto range = mSpellCooldownOverrideMap.find(spellId);
     return range->second;
+}
+
+void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
+{
+    if (spellId >= mSpellInfoMap.size())
+        mSpellInfoMap.resize(spellId + 1, nullptr);
+
+    delete mSpellInfoMap[spellId];
+    mSpellInfoMap[spellId] = spellInfo;
 }
 
 void SpellMgr::UnloadSpellInfoStore()

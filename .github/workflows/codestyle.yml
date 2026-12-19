@@ -8,6 +8,7 @@ on:
       - ready_for_review
     paths:
       - src/**
+      - apps/codestyle/codestyle-cpp.py
       - "!README.md"
       - "!docs/**"
 

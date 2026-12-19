@@ -846,7 +846,9 @@ void GameObject::Update(uint32 diff)
                     time_t now = GameTime::GetGameTime().count();
                     if (m_respawnTime <= now)            // timer expired
                     {
-                        ObjectGuid dbtableHighGuid = ObjectGuid::Create<HighGuid::GameObject>(GetEntry(), m_spawnId);
+                        // Linked respawns are keyed by the spawn's own id, not by the entry it rolled
+                        uint32 spawnEntry = m_goData ? m_goData->id : GetEntry();
+                        ObjectGuid dbtableHighGuid = ObjectGuid::Create<HighGuid::GameObject>(spawnEntry, m_spawnId);
                         time_t linkedRespawntime = GetMap()->GetLinkedRespawnTime(dbtableHighGuid);
                         if (linkedRespawntime)             // Can't respawn, the master is dead
                         {
@@ -908,6 +910,20 @@ void GameObject::Update(uint32 diff)
                         uint32 poolid = m_spawnId ? sPoolMgr->IsPartOfAPool<GameObject>(m_spawnId) : 0;
                         if (poolid)
                             sPoolMgr->UpdatePool<GameObject>(GetMap()->GetPoolData(), poolid, m_spawnId);
+                        else if (m_spawnId && m_goData && sObjectMgr->RollsSpawnEntry(m_goData, m_spawnId))
+                        {
+                            // The entry is part of the object guid: a spawn that rolls it respawns as a new object
+                            Map* map = GetMap();
+                            ObjectGuid::LowType spawnId = m_spawnId;
+                            map->RerollSpawnEntry(m_goData, spawnId);
+                            AddObjectToRemoveList();
+
+                            GameObject* go = new GameObject();
+                            if (!go->LoadGameObjectFromDB(spawnId, map, true))
+                                delete go;
+
+                            return;
+                        }
                         else
                             GetMap()->AddToMap(this);
                     }
@@ -1061,7 +1077,13 @@ void GameObject::Update(uint32 diff)
                             m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown : uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
                             if (goInfo->trap.type == 1)
+                            {
                                 SetLootState(GO_JUST_DEACTIVATED);
+                                // Single-use traps play their despawn animation when fired, e.g. eggs hatching open.
+                                // Owned and spell traps get it from Delete()
+                                if (!GetOwnerGUID() && !GetSpellId())
+                                    SendObjectDeSpawnAnim(GetGUID());
+                            }
                             else if (!goInfo->trap.type)
                                 SetLootState(GO_READY);
 
@@ -1306,7 +1328,10 @@ void GameObject::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask, bool 
     // update in loaded data (changing data only in this place)
     GameObjectData& data = sObjectMgr->NewGOData(m_spawnId);
 
-    data.id = GetEntry();
+    // Keep the spawn's own id, not the entry it rolled
+    if (!data.id || !sObjectMgr->RollsSpawnEntry(&data, m_spawnId))
+        data.id = GetEntry();
+
     data.mapid = mapid;
     data.phaseMask = phaseMask;
     data.posX = GetPositionX();
@@ -1331,7 +1356,7 @@ void GameObject::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask, bool 
 
     stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_GAMEOBJECT);
     stmt->SetData(index++, m_spawnId);
-    stmt->SetData(index++, GetEntry());
+    stmt->SetData(index++, data.id);
     stmt->SetData(index++, uint16(mapid));
     stmt->SetData(index++, spawnMask);
     stmt->SetData(index++, GetPhaseMask());
@@ -1370,7 +1395,16 @@ bool GameObject::LoadGameObjectFromDB(ObjectGuid::LowType spawnId, Map* map, boo
         return false;
     }
 
-    uint32 entry = data->id;
+    // A respawn that came due while the grid was unloaded is rolled here: the timer is dropped below
+    // without going through Update()
+    if (time_t respawnTime = map->GetGORespawnTime(spawnId))
+        if (respawnTime <= GameTime::GetGameTime().count())
+            map->RerollSpawnEntry(data, spawnId);
+
+    uint32 entry = map->ChooseSpawnEntry(data, spawnId);
+    if (!entry) // its spawn group left this spawn point out
+        return false;
+
     //uint32 map_id = data->mapid;                          // already used before call
     uint32 phaseMask = data->phaseMask;
     float x = data->posX;
@@ -1432,15 +1466,25 @@ bool GameObject::LoadGameObjectFromDB(ObjectGuid::LowType spawnId, Map* map, boo
 void GameObject::DeleteFromDB()
 {
     GetMap()->RemoveGORespawnTime(m_spawnId);
+    GetMap()->ForgetSpawnEntry(SPAWN_TYPE_GAMEOBJECT, m_spawnId);
     sObjectMgr->DeleteGOData(m_spawnId);
+
+    WorldDatabaseTransaction trans = WorldDatabase.BeginTransaction();
 
     WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_GAMEOBJECT);
     stmt->SetData(0, m_spawnId);
-    WorldDatabase.Execute(stmt);
+    trans->Append(stmt);
 
     stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_EVENT_GAMEOBJECT);
     stmt->SetData(0, m_spawnId);
-    WorldDatabase.Execute(stmt);
+    trans->Append(stmt);
+
+    stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_SPAWN_ENTRY);
+    stmt->SetData(0, uint8(SPAWN_TYPE_GAMEOBJECT));
+    stmt->SetData(1, m_spawnId);
+    trans->Append(stmt);
+
+    WorldDatabase.CommitTransaction(trans);
 }
 
 /*********************************************************/
@@ -1879,7 +1923,12 @@ void GameObject::Use(Unit* user)
                 m_cooldownTime = GameTime::GetGameTimeMS().count() + (goInfo->trap.cooldown ? goInfo->trap.cooldown :  uint32(4)) * IN_MILLISECONDS; // template or 4 seconds
 
                 if (goInfo->trap.type == 1)         // Deactivate after trigger
+                {
                     SetLootState(GO_JUST_DEACTIVATED);
+                    // Owned and spell traps get the despawn animation from Delete()
+                    if (!GetOwnerGUID() && !GetSpellId())
+                        SendObjectDeSpawnAnim(GetGUID());
+                }
 
                 return;
             }
@@ -2495,9 +2544,10 @@ void GameObject::EventInform(uint32 eventId)
 
 uint32 GameObject::GetScriptId() const
 {
+    // The spawn's script belongs to its own `id`: a spawn that rolled another entry uses that template's
     if (GameObjectData const* gameObjectData = GetGameObjectData())
-        if (uint32 scriptId = gameObjectData->ScriptId)
-            return scriptId;
+        if (gameObjectData->ScriptId && GetEntry() == gameObjectData->id)
+            return gameObjectData->ScriptId;
 
     return GetGOInfo()->ScriptId;
 }

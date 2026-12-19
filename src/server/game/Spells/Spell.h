@@ -185,6 +185,7 @@ public:
     float GetDist2d() const { return m_src._position.GetExactDist2d(&m_dst._position); }
     float GetSpeedXY() const { return m_speed * cos(m_elevation); }
     float GetSpeedZ() const { return m_speed * std::sin(m_elevation); }
+    static bool IsValidTrajectory(float elevation, float speed);
 
     void Update(WorldObject* caster);
     void OutDebug() const;
@@ -495,6 +496,10 @@ public:
     void DelayedChannel();
     uint32 getState() const { return m_spellState; }
     void setState(uint32 state) { m_spellState = state; }
+    bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
+    void MarkProjectilePositionUpdated() { _projectilePositionUpdated = true; }
+    bool HasUpdatedMissileTrajectory() const { return _missileTrajectoryUpdated; }
+    void MarkMissileTrajectoryUpdated() { _missileTrajectoryUpdated = true; }
 
     void DoCreateItem(uint8 effIndex, uint32 itemId);
     void WriteSpellGoTargets(WorldPacket* data);
@@ -807,6 +812,8 @@ public:
     SpellEvent* _spellEvent;
     TriggerCastFlags _triggeredCastFlags;
     bool _fromPreDeathAura{false};
+    bool _projectilePositionUpdated{false};
+    bool _missileTrajectoryUpdated{false};
 
     // if need this can be replaced by Aura copy
     // we can't store original aura link to prevent access to deleted auras

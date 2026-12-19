@@ -871,6 +871,24 @@ class spell_warr_glyph_of_sunder_armor : public AuraScript
     }
 };
 
+// 7386 - Sunder Armor
+class spell_warr_sunder_armor : public SpellScript
+{
+    PrepareSpellScript(spell_warr_sunder_armor);
+
+    // Glyph of Sunder Armor's extra jump target also matches the triggered 58567, which already reaches the
+    // second target; jumping here too would apply two stacks to each target.
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        targets.clear();
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_warr_sunder_armor::FilterTargets, EFFECT_0, TARGET_UNIT_TARGET_ENEMY);
+    }
+};
+
 // 28845 - Cheat Death
 class spell_warr_t3_prot_8p_bonus : public AuraScript
 {
@@ -1265,6 +1283,7 @@ void AddSC_warrior_spell_scripts()
     RegisterSpellScript(spell_warr_deep_wounds);
     RegisterSpellScript(spell_warr_execute);
     RegisterSpellScript(spell_warr_glyph_of_sunder_armor);
+    RegisterSpellScript(spell_warr_sunder_armor);
     RegisterSpellScript(spell_warr_intimidating_shout);
     RegisterSpellScript(spell_warr_last_stand);
     RegisterSpellScript(spell_warr_overpower);

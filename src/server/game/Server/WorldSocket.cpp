@@ -35,6 +35,7 @@
 #include "World.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include <chrono>
 #include <list>
 #include <memory>
 #include <zlib.h>
@@ -131,6 +132,7 @@ WorldSocket::WorldSocket(IoContextTcpSocket&& socket)
 {
     Acore::Crypto::GetRandomBytes(_authSeed);
     _headerBuffer.Resize(sizeof(ClientPktHeader));
+    SetPreAuthTimeout(std::chrono::seconds(DEFAULT_PRE_AUTH_TIMEOUT));
 }
 
 WorldSocket::~WorldSocket() = default;
@@ -174,7 +176,10 @@ void WorldSocket::CheckIpCallback(PreparedQueryResult result)
 bool WorldSocket::Update()
 {
     if (IsClosed())
+    {
+        Cancel();
         return false;
+    }
 
     EncryptableAndCompressiblePacket* queued;
     if (_bufferQueue.Dequeue(queued))
@@ -198,6 +203,7 @@ bool WorldSocket::Update()
                 if (IsClosed())
                 {
                     delete queued;
+                    Cancel();
                     return false;
                 }
 
@@ -231,7 +237,10 @@ bool WorldSocket::Update()
         {
             QueuePacket(std::move(buffer));
             if (IsClosed())
+            {
+                Cancel();
                 return false;
+            }
         }
     }
 
@@ -239,6 +248,15 @@ bool WorldSocket::Update()
         return false;
 
     _queryProcessor.ProcessReadyCallbacks();
+
+    if (!_authed && IsPreAuthTimedOut())
+    {
+        LOG_DEBUG("network", "WorldSocket::Update: closing unauthenticated connection {} after pre-auth timeout.",
+            GetRemoteIpAddress().to_string());
+        CloseSocket();
+        Cancel();
+        return false;
+    }
 
     return true;
 }

@@ -32,6 +32,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
+#include "SocialMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -415,6 +416,7 @@ void Player::Update(uint32 p_time)
     if (HasDelayedTeleport() /* && IsAlive()*/)
     {
         SetHasDelayedTeleport(false);
+        SetSemaphoreTeleportFar(0);
         TeleportTo(teleportStore_dest, teleportStore_options);
     }
 
@@ -506,10 +508,11 @@ void Player::UpdateLFGChannel()
     }
     else
     {
+        SetBuiltInChannelJoined(cce->ChannelID, false);
         if (cLFG != cUsed)
             return;
 
-        cLFG->LeaveChannel(this, true);
+        cLFG->LeaveChannel(this, true, true);
     }
 }
 
@@ -541,20 +544,30 @@ void Player::UpdateLocalChannels(uint32 newZone)
         {
             Channel* usedChannel = nullptr;
 
-            for (Channel* channel : m_channels)
+            for (Channel* ch : m_channels)
             {
-                if (channel && channel->GetChannelId() == i)
+                if (ch && ch->GetChannelId() == channel->ChannelID)
                 {
-                    usedChannel = channel;
+                    usedChannel = ch;
                     break;
                 }
             }
 
+            if (!usedChannel && !HasBuiltInChannelJoined(channel->ChannelID))
+                continue;
+
             Channel* removeChannel = nullptr;
             Channel* joinChannel   = nullptr;
             bool     sendRemove    = true;
+            bool     suspendRemove = false;
 
-            if (CanJoinConstantChannelInZone(channel, current_zone))
+            if ((channel->flags & CHANNEL_DBC_FLAG_LFG) &&
+                sWorld->getBoolConfig(CONFIG_RESTRICTED_LFG_CHANNEL) && !IsUsingLfg())
+            {
+                removeChannel = usedChannel;
+                suspendRemove = true;
+            }
+            else if (CanJoinConstantChannelInZone(channel, current_zone))
             {
                 if (!(channel->flags & CHANNEL_DBC_FLAG_GLOBAL))
                 {
@@ -563,7 +576,7 @@ void Player::UpdateLocalChannels(uint32 newZone)
                         continue; // Already on the channel, as city channel
                                   // names are not changing
 
-                    char        new_channel_name_buf[100];
+                    char        new_channel_name_buf[128];
                     std::string currentNameExt;
 
                     if (channel->flags & CHANNEL_DBC_FLAG_CITY_ONLY)
@@ -571,7 +584,7 @@ void Player::UpdateLocalChannels(uint32 newZone)
                     else
                         currentNameExt = current_zone_name;
 
-                    snprintf(new_channel_name_buf, 100,
+                    snprintf(new_channel_name_buf, sizeof(new_channel_name_buf),
                              channel->pattern[m_session->GetSessionDbcLocale()],
                              currentNameExt.c_str());
 
@@ -589,13 +602,16 @@ void Player::UpdateLocalChannels(uint32 newZone)
                             joinChannel = nullptr;
                     }
                 }
-                else
+                else if (!usedChannel)
                     joinChannel = cMgr->GetJoinChannel(
                         channel->pattern[m_session->GetSessionDbcLocale()],
                         channel->ChannelID);
             }
             else
+            {
                 removeChannel = usedChannel;
+                suspendRemove = true;
+            }
 
             if (joinChannel)
                 joinChannel->JoinChannel(
@@ -603,11 +619,7 @@ void Player::UpdateLocalChannels(uint32 newZone)
 
             if (removeChannel)
             {
-                removeChannel->LeaveChannel(this,
-                                            sendRemove); // Leave old channel
-                std::string name =
-                    removeChannel
-                        ->GetName();        // Store name, (*i)erase in LeftChannel
+                removeChannel->LeaveChannel(this, sendRemove, suspendRemove); // Leave old channel
                 LeftChannel(removeChannel); // Remove from player's channel list
             }
         }
@@ -1306,6 +1318,7 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
     if (!newZone)
         return;
 
+    uint32 const oldZone = m_zoneUpdateId;
     if (m_zoneUpdateId != newZone || force)
     {
         sOutdoorPvPMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
@@ -1332,6 +1345,9 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
 
     m_zoneUpdateId    = newZone;
     m_zoneUpdateTimer = ZONE_UPDATE_INTERVAL;
+
+    if (oldZone != uint32(-1) && oldZone != newZone)
+        sSocialMgr->SendFriendStatus(this, FRIEND_AREA_CHANGED, GetGUID(), true);
 
     // zone changed, so area changed as well, update it
     UpdateArea(newArea);
@@ -2405,6 +2421,15 @@ uint32 Player::GetSpellQueueWindow() const
     return sWorld->getIntConfig(CONFIG_SPELL_QUEUE_WINDOW);
 }
 
+Optional<SystemTimePoint> Player::GetQueuedCastEarliestGcdStart() const
+{
+    if (!_executingCastRequestQueuedTime)
+        return {};
+
+    // Bounded by the queue window too, so a replay after a long world update still gets most of its GCD
+    return std::max(*_executingCastRequestQueuedTime, GameTime::GetSystemTime() - Milliseconds(GetSpellQueueWindow()));
+}
+
 bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
 {
     if (GetSpellHistory()->HasGlobalCooldown(spellInfo))
@@ -2463,10 +2488,13 @@ void Player::ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* request, b
 
     if (WorldSession* session = GetSession())
     {
+        _executingCastRequestQueuedTime = request->QueuedTime;
         if (request->isItem)
             session->HandleUseItemOpcode(request->requestPacket);
         else
             session->HandleCastSpellOpcode(request->requestPacket);
+
+        _executingCastRequestQueuedTime.reset();
     }
 }
 

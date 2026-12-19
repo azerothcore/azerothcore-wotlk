@@ -2497,72 +2497,6 @@ void ObjectMgr::LoadCreatures()
         ++count;
     } while (result->NextRow());
 
-    // Load alternate entries from creature_multispawn
-    QueryResult variantResult = WorldDatabase.Query("SELECT spawnId, entry FROM creature_multispawn ORDER BY spawnId");
-    if (variantResult)
-    {
-        uint32 variantCount = 0;
-        do
-        {
-            Field* fields = variantResult->Fetch();
-            ObjectGuid::LowType spawnId = fields[0].Get<uint32>();
-            uint32 entry = fields[1].Get<uint32>();
-
-            auto creatureDataIt = _creatureDataStore.find(spawnId);
-            if (creatureDataIt == _creatureDataStore.end())
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has entry for non-existing creature spawn (SpawnId: {}), skipped.", spawnId);
-                continue;
-            }
-
-            CreatureData* data = &creatureDataIt->second;
-
-            CreatureTemplate const* variantInfo = GetCreatureTemplate(entry);
-            if (!variantInfo)
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with non-existing creature entry {}, skipped.", spawnId, entry);
-                continue;
-            }
-
-            // Check difficulty entries for variant
-            bool diffOk = true;
-            for (uint32 diff = 0; diff < MAX_DIFFICULTY - 1 && diffOk; ++diff)
-            {
-                if (_difficultyEntries[diff].find(entry) != _difficultyEntries[diff].end())
-                {
-                    LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with entry {} listed as difficulty template in `creature_template`, skipped.",
-                        spawnId, entry);
-                    diffOk = false;
-                }
-            }
-            if (!diffOk)
-                continue;
-
-            // Validate equipment for variant entry
-            if (data->equipmentId != 0 && !GetEquipmentInfo(entry, data->equipmentId))
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with entry {} where equipment_id {} not found in `creature_equip_template`.",
-                    spawnId, entry, data->equipmentId);
-            }
-
-            // Populate id2/id3 fields
-            if (!data->id2)
-            {
-                data->id2 = entry;
-                ++variantCount;
-            }
-            else if (!data->id3)
-            {
-                data->id3 = entry;
-                ++variantCount;
-            }
-            else
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has more than 2 variant entries for creature (SpawnId: {}), extra entry {} skipped.", spawnId, entry);
-        } while (variantResult->NextRow());
-
-        LOG_INFO("server.loading", ">> Loaded {} creature spawn variants", variantCount);
-    }
-
     LOG_INFO("server.loading", ">> Loaded {} Creatures in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
@@ -2619,49 +2553,6 @@ CreatureData const* ObjectMgr::LoadCreatureDataFromDB(ObjectGuid::LowType spawnI
 
     if (!creatureData.ScriptId)
         creatureData.ScriptId = cInfo->ScriptID;
-
-    // Load alternate entries from creature_multispawn
-    QueryResult variantResult = WorldDatabase.Query("SELECT entry FROM creature_multispawn WHERE spawnId = {} ORDER BY entry", spawnId);
-    if (variantResult)
-    {
-        do
-        {
-            uint32 variantEntry = variantResult->Fetch()[0].Get<uint32>();
-            if (!GetCreatureTemplate(variantEntry))
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with non-existing entry {}, skipped.", spawnId, variantEntry);
-                continue;
-            }
-
-            // Check difficulty entries for variant
-            bool diffOk = true;
-            for (uint32 diff = 0; diff < MAX_DIFFICULTY - 1 && diffOk; ++diff)
-            {
-                if (_difficultyEntries[diff].find(variantEntry) != _difficultyEntries[diff].end())
-                {
-                    LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with entry {} listed as difficulty template in `creature_template`, skipped.",
-                        spawnId, variantEntry);
-                    diffOk = false;
-                }
-            }
-            if (!diffOk)
-                continue;
-
-            // Validate equipment for variant entry
-            if (creatureData.equipmentId != 0 && !GetEquipmentInfo(variantEntry, creatureData.equipmentId))
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with entry {} where equipment_id {} not found in `creature_equip_template`.",
-                    spawnId, variantEntry, creatureData.equipmentId);
-            }
-
-            if (!creatureData.id2)
-                creatureData.id2 = variantEntry;
-            else if (!creatureData.id3)
-                creatureData.id3 = variantEntry;
-            else
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has more than 2 variant entries for creature (SpawnId: {}), extra entry {} skipped.", spawnId, variantEntry);
-        } while (variantResult->NextRow());
-    }
 
     MapEntry const* mapEntry = sMapStore.LookupEntry(creatureData.mapid);
     if (!mapEntry)
@@ -2739,6 +2630,8 @@ CreatureData const* ObjectMgr::LoadCreatureDataFromDB(ObjectGuid::LowType spawnI
             spawnId, creatureId);
         creatureData.phaseMask = 1;
     }
+
+    LoadSpawnEntriesOfType(SPAWN_TYPE_CREATURE, spawnId);
 
     return &creatureData;
 }
@@ -2877,8 +2770,6 @@ ObjectGuid::LowType ObjectMgr::AddCreData(uint32 entry, uint32 mapId, float x, f
     data.spawnId = spawnId;
     data.spawnMask = spawnId;
     data.id = entry;
-    data.id2 = 0;
-    data.id3 = 0;
     data.mapid = mapId;
     data.displayid = 0;
     data.equipmentId = 0;
@@ -3227,6 +3118,8 @@ GameObjectData const* ObjectMgr::LoadGameObjectDataFromDB(ObjectGuid::LowType sp
         LOG_ERROR("sql.sql", "Table `gameobject` has gameobject (GUID: {} Entry: {}) with `phaseMask`=0 (not visible for anyone), set to 1.", spawnId, entry);
         goData.phaseMask = 1;
     }
+
+    LoadSpawnEntriesOfType(SPAWN_TYPE_GAMEOBJECT, spawnId);
 
     return &goData;
 }
@@ -6026,6 +5919,22 @@ void ObjectMgr::RemoveQuestLocaleForTest(uint32 entry)
     _questLocaleStore.erase(entry);
 }
 
+void ObjectMgr::AddQuestTemplateForTest(Quest* quest)
+{
+    uint32 questId = quest->GetQuestId();
+    _questTemplates[questId] = quest;
+    if (_questTemplatesFast.size() <= questId)
+        _questTemplatesFast.resize(questId + 1, nullptr);
+    _questTemplatesFast[questId] = quest;
+}
+
+void ObjectMgr::RemoveQuestTemplateForTest(uint32 questId)
+{
+    _questTemplates.erase(questId);
+    if (questId < _questTemplatesFast.size())
+        _questTemplatesFast[questId] = nullptr;
+}
+
 void ObjectMgr::LoadScripts(ScriptsType type)
 {
     uint32 oldMSTime = getMSTime();
@@ -8757,9 +8666,13 @@ void ObjectMgr::DeleteCreatureData(ObjectGuid::LowType guid)
     // remove mapid*cellid -> guid_set map
     CreatureData const* data = GetCreatureData(guid);
     if (data)
+    {
         RemoveCreatureFromGrid(guid, data);
+        OnDeleteSpawnData(data); // its spawn group must not keep a pointer to it
+    }
 
     _creatureDataStore.erase(guid);
+    _spawnEntryStore[SPAWN_TYPE_CREATURE].erase(guid);
 }
 
 void ObjectMgr::DeleteGOData(ObjectGuid::LowType guid)
@@ -8767,9 +8680,13 @@ void ObjectMgr::DeleteGOData(ObjectGuid::LowType guid)
     // remove mapid*cellid -> guid_set map
     GameObjectData const* data = GetGameObjectData(guid);
     if (data)
+    {
         RemoveGameobjectFromGrid(guid, data);
+        OnDeleteSpawnData(data); // its spawn group must not keep a pointer to it
+    }
 
     _gameObjectDataStore.erase(guid);
+    _spawnEntryStore[SPAWN_TYPE_GAMEOBJECT].erase(guid);
 }
 
 SpawnData const* ObjectMgr::GetSpawnData(SpawnObjectType type, ObjectGuid::LowType spawnId) const
@@ -8783,6 +8700,184 @@ SpawnData const* ObjectMgr::GetSpawnData(SpawnObjectType type, ObjectGuid::LowTy
         default:
             return nullptr;
     }
+}
+
+uint32 ObjectMgr::ChooseSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId, uint32 defaultEntry) const
+{
+    SpawnEntryList const* entries = GetSpawnEntries(type, spawnId);
+    if (!entries)
+        return defaultEntry;
+
+    // A zero total weight rolls every entry at equal odds
+    return Acore::Containers::SelectRandomWeightedContainerElement(*entries,
+        [](SpawnEntryChoice const& choice) -> double
+    {
+        return choice.probability;
+    })->entry;
+}
+
+bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId, uint32 entry)
+{
+    if (type == SPAWN_TYPE_CREATURE)
+    {
+        if (!GetCreatureTemplate(entry))
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has creature (SpawnId: {}) with non-existing creature entry {}, skipped.",
+                spawnId, entry);
+            return false;
+        }
+
+        if (IsCreatureDifficultyEntry(entry))
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has creature (SpawnId: {}) with entry {} listed as difficulty template "
+                "in `creature_template`, skipped.",
+                spawnId, entry);
+            return false;
+        }
+
+        // Copied: GetEquipmentInfo() overwrites a random (-1) id with the one it picked
+        int8 equipmentId = GetCreatureData(spawnId)->equipmentId;
+        if (equipmentId != 0 && !GetEquipmentInfo(entry, equipmentId))
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has creature (SpawnId: {}) with entry {} where equipment_id {} not found "
+                "in `creature_equip_template`.",
+                spawnId, entry, equipmentId);
+
+        return true;
+    }
+
+    GameObjectTemplate const* gInfo = GetGameObjectTemplate(entry);
+    if (!gInfo)
+    {
+        LOG_ERROR("sql.sql",
+            "Table `spawn_entry` has gameobject (GUID: {}) with non-existing gameobject entry {}, skipped.",
+            spawnId, entry);
+        return false;
+    }
+
+    if (gInfo->displayId && !sGameObjectDisplayInfoStore.LookupEntry(gInfo->displayId))
+    {
+        LOG_ERROR("sql.sql",
+            "Table `spawn_entry` has gameobject (GUID: {}) with entry {} that has an invalid displayId "
+            "({}), skipped.",
+            spawnId, entry, gInfo->displayId);
+        return false;
+    }
+
+    // The object class is picked from the spawn's own `id`, before its entry is rolled
+    if (gInfo->type == GAMEOBJECT_TYPE_TRANSPORT || gInfo->type == GAMEOBJECT_TYPE_MO_TRANSPORT ||
+        IsGameObjectStaticTransport(GetGameObjectData(spawnId)->id))
+    {
+        LOG_ERROR("sql.sql",
+            "Table `spawn_entry` has gameobject (GUID: {}) with entry {}, but a transport spawn can't "
+            "change entry, skipped.", spawnId, entry);
+        return false;
+    }
+
+    return true;
+}
+
+uint32 ObjectMgr::LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowType spawnId /*= 0*/)
+{
+    SpawnEntryContainer& store = _spawnEntryStore[type];
+
+    WorldDatabasePreparedStatement* stmt;
+    if (spawnId)
+    {
+        store.erase(spawnId);
+        stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_SPAWN_ENTRY_BY_SPAWN);
+        stmt->SetData(1, spawnId);
+    }
+    else
+    {
+        store.clear();
+        stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_SPAWN_ENTRY_BY_TYPE);
+    }
+
+    stmt->SetData(0, uint8(type));
+    PreparedQueryResult result = WorldDatabase.Query(stmt);
+
+    if (!result)
+        return 0;
+
+    uint32 count = 0;
+    do
+    {
+        Field* fields = result->Fetch();
+
+        ObjectGuid::LowType guid = fields[0].Get<uint32>();
+        uint32 entry             = fields[1].Get<uint32>();
+        float probability        = fields[2].Get<float>();
+
+        if (!GetSpawnData(type, guid))
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has entry {} for non-existing spawn (spawnType: {}, spawnId: {}), skipped.",
+                entry, uint32(type), guid);
+            continue;
+        }
+
+        if (!IsValidSpawnEntry(type, guid, entry))
+            continue;
+
+        if (probability < 0.0f)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has spawn (spawnType: {}, spawnId: {}) with entry {} at negative `Probability` "
+                "{}, skipped.", uint32(type), guid, entry, probability);
+            continue;
+        }
+
+        store[guid].push_back({ entry, probability });
+        ++count;
+    } while (result->NextRow());
+
+    // The table holds a spawn's whole roll, so its own `id` has to be one of the rows to ever spawn
+    auto checkOwnEntry = [&](ObjectGuid::LowType guid, SpawnEntryList const& entries)
+    {
+        uint32 ownEntry = type == SPAWN_TYPE_CREATURE ? GetCreatureData(guid)->id : GetGameObjectData(guid)->id;
+        if (std::none_of(entries.begin(), entries.end(),
+            [ownEntry](SpawnEntryChoice const& choice) { return choice.entry == ownEntry; }))
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` does not list spawn (spawnType: {}, spawnId: {}) under its own `id` {}, so it "
+                "never spawns as that entry.", uint32(type), guid, ownEntry);
+    };
+
+    if (spawnId)
+    {
+        if (SpawnEntryList const* entries = GetSpawnEntries(type, spawnId))
+            checkOwnEntry(spawnId, *entries);
+    }
+    else
+        for (auto const& [guid, entries] : store)
+            checkOwnEntry(guid, entries);
+
+    return count;
+}
+
+void ObjectMgr::LoadSpawnEntries()
+{
+    uint32 oldMSTime = getMSTime();
+
+    uint32 count = 0;
+    for (uint8 type = 0; type < SPAWN_TYPE_MAX; ++type)
+        count += LoadSpawnEntriesOfType(SpawnObjectType(type));
+
+    QueryResult result = WorldDatabase.Query("SELECT DISTINCT spawnType FROM spawn_entry WHERE spawnType >= {}",
+        uint32(SPAWN_TYPE_MAX));
+    if (result)
+    {
+        do
+        {
+            LOG_ERROR("sql.sql", "Table `spawn_entry` has invalid `spawnType` {}, its rows are skipped.",
+                uint32((*result)[0].Get<uint8>()));
+        } while (result->NextRow());
+    }
+
+    LOG_INFO("server.loading", ">> Loaded {} spawn entries in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", " ");
 }
 
 void ObjectMgr::LoadSpawnGroupTemplates()
@@ -8850,13 +8945,20 @@ void ObjectMgr::LoadSpawnGroups()
     // Reset prior state for hot-reload support
     // Preserve the forced legacy group for spawns on transport maps (set in LoadCreatures/LoadGameobjects).
     _spawnGroupMapStore.clear();
+    _spawnGroupRollStore.clear();
     for (auto& [id, data] : _creatureDataStore)
+    {
         data.spawnGroupId = _transportMaps.count(data.mapid) ? 1 : 0;
+        data.spawnGroupChance = 0.0f;
+    }
     for (auto& [id, data] : _gameObjectDataStore)
+    {
         data.spawnGroupId = _transportMaps.count(data.mapid) ? 1 : 0;
+        data.spawnGroupChance = 0.0f;
+    }
 
-    //                                               0        1          2
-    QueryResult result = WorldDatabase.Query("SELECT groupId, spawnType, spawnId FROM spawn_group");
+    //                                               0        1          2        3
+    QueryResult result = WorldDatabase.Query("SELECT groupId, spawnType, spawnId, chance FROM spawn_group");
 
     if (!result)
     {
@@ -8926,12 +9028,185 @@ void ObjectMgr::LoadSpawnGroups()
 
         const_cast<SpawnData*>(data)->spawnGroupId = groupId;
         if (!(groupTemplate.flags & SPAWNGROUP_FLAG_SYSTEM))
+        {
             _spawnGroupMapStore.emplace(groupId, data);
+
+            float chance = fields[3].Get<float>();
+            if (chance < 0.0f || chance > 100.0f)
+                LOG_ERROR("sql.sql",
+                    "Spawn ({},{}) of spawn group {} has `chance` {} outside 0-100, ignored.",
+                    uint32(spawnType), spawnId, groupId, chance);
+            else if (chance > 0.0f)
+            {
+                const_cast<SpawnData*>(data)->spawnGroupChance = chance;
+                _spawnGroupRollStore[groupId][spawnType].hasChancedMembers = true;
+            }
+        }
         ++numMembers;
     } while (result->NextRow());
 
+    LoadSpawnGroupEntries();
+
     LOG_INFO("server.loading", ">> Loaded {} spawn group members in {} ms", numMembers, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
+}
+
+void ObjectMgr::LoadSpawnGroupEntries()
+{
+    //                                               0        1          2      3         4         5
+    QueryResult result = WorldDatabase.Query(
+        "SELECT groupId, spawnType, entry, minCount, maxCount, chance FROM spawn_group_entry "
+        "ORDER BY groupId, spawnType, entry");
+    if (!result)
+        return;
+
+    do
+    {
+        Field* fields = result->Fetch();
+        uint32 groupId  = fields[0].Get<uint32>();
+        uint32 type     = fields[1].Get<uint8>();
+        uint32 entry    = fields[2].Get<uint32>();
+        uint32 minCount = fields[3].Get<uint32>();
+        uint32 maxCount = fields[4].Get<uint32>();
+        float chance    = fields[5].Get<float>();
+
+        SpawnGroupTemplateData const* groupTemplate = GetSpawnGroupData(groupId);
+        if (!groupTemplate || (groupTemplate->flags & SPAWNGROUP_FLAG_SYSTEM))
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` lists entry {} for spawn group {}, which is missing or a system group, "
+                "skipped.", entry, groupId);
+            continue;
+        }
+
+        if (type >= SPAWN_TYPE_MAX)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` has invalid `spawnType` {} for spawn group {}, skipped.", type, groupId);
+            continue;
+        }
+
+        // The object class of a gameobject is picked from the spawn's own `id`, so no transports here
+        bool validEntry;
+        if (type == SPAWN_TYPE_CREATURE)
+            validEntry = GetCreatureTemplate(entry) && !IsCreatureDifficultyEntry(entry);
+        else
+        {
+            GameObjectTemplate const* gInfo = GetGameObjectTemplate(entry);
+            validEntry = gInfo && gInfo->type != GAMEOBJECT_TYPE_TRANSPORT &&
+                gInfo->type != GAMEOBJECT_TYPE_MO_TRANSPORT;
+        }
+
+        if (!validEntry)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` has spawn group {} with entry {} (spawnType {}) that is missing, a "
+                "difficulty template or a transport, skipped.",
+                groupId, entry, type);
+            continue;
+        }
+
+        if (chance < 0.0f || chance > 100.0f)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` has spawn group {} with entry {} at `chance` {} outside 0-100, skipped.",
+                groupId, entry, chance);
+            continue;
+        }
+
+        if (maxCount && minCount > maxCount)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` has spawn group {} with entry {} at `minCount` {} above `maxCount` {}, "
+                "`maxCount` raised to match.",
+                groupId, entry, minCount, maxCount);
+            maxCount = minCount;
+        }
+
+        _spawnGroupRollStore[groupId][type].entries.push_back({ entry, minCount, maxCount, chance });
+    } while (result->NextRow());
+
+    // A group's entries replace the roll of its members, and its minimums have to fit in them
+    for (auto& [groupId, rolls] : _spawnGroupRollStore)
+    {
+        for (uint8 type = 0; type < SPAWN_TYPE_MAX; ++type)
+        {
+            SpawnGroupRollData& roll = rolls[type];
+            if (roll.entries.empty())
+                continue;
+
+            uint32 members = 0;
+            bool hasTransport = false;
+            auto range = _spawnGroupMapStore.equal_range(groupId);
+            for (auto itr = range.first; itr != range.second; ++itr)
+            {
+                SpawnData const* member = itr->second;
+                if (member->type != type)
+                    continue;
+
+                ++members;
+                if (type == SPAWN_TYPE_GAMEOBJECT &&
+                    IsGameObjectStaticTransport(static_cast<GameObjectData const*>(member)->id))
+                    hasTransport = true;
+
+                if (GetSpawnEntries(member->type, member->spawnId))
+                    LOG_ERROR("sql.sql",
+                        "Spawn ({},{}) has its own spawn entries, but spawn group {} sets the entries of its members: "
+                        "the spawn's own are ignored.",
+                        uint32(type), member->spawnId, groupId);
+            }
+
+            if (hasTransport)
+            {
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` sets gameobject entries for spawn group {}, which has a transport "
+                    "member, and a transport spawn can't change entry: the group's entries are ignored.", groupId);
+                roll.entries.clear();
+                continue;
+            }
+
+            uint32 minimum = 0;
+            uint32 maximum = 0;
+            bool limited = true;
+            bool hasUnchanced = false;
+            float chances = 0.0f;
+            for (SpawnGroupEntryLimit const& limit : roll.entries)
+            {
+                minimum += limit.minCount;
+                maximum += limit.maxCount;
+                chances += limit.chance;
+                if (!limit.maxCount)
+                    limited = false;
+
+                if (limit.chance <= 0.0f)
+                    hasUnchanced = true;
+            }
+
+            if (minimum > members)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` asks for at least {} spawns in spawn group {} (spawnType {}), which has "
+                    "{} members.",
+                    minimum, groupId, uint32(type), members);
+
+            if (limited && maximum < members)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` allows at most {} spawns in spawn group {} (spawnType {}), which has {} "
+                    "members: the others stay down.",
+                    maximum, groupId, uint32(type), members);
+
+            // Small tolerance for chances stored as float
+            if (chances > 100.01f)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` has `chance` adding up to {} for spawn group {} (spawnType {}): the "
+                    "entries past 100 are never rolled.",
+                    chances, groupId, uint32(type));
+            else if (!hasUnchanced && chances < 99.99f)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` has `chance` adding up to {} for spawn group {} (spawnType {}) and no "
+                    "entry at `chance` 0: the rest is split evenly between its entries.",
+                    chances, groupId, uint32(type));
+        }
+    }
 }
 
 void ObjectMgr::OnDeleteSpawnData(SpawnData const* data)
@@ -9754,6 +10029,19 @@ std::string ObjectMgr::GetAcoreString(uint32 entry, LocaleConstant locale) const
     std::string msg = Acore::StringFormat("No entry for acore_string ({}) in DB.", entry);
     LOG_ERROR("sql.sql", msg);
     return msg;
+}
+
+void ObjectMgr::AddAcoreStringForTest(uint32 entry, LocaleConstant locale, std::string content)
+{
+    if (static_cast<uint32>(locale) >= TOTAL_LOCALES || content.empty())
+        return;
+
+    AddLocaleString(std::move(content), locale, _acoreStringStore[entry].Content);
+}
+
+void ObjectMgr::RemoveAcoreStringForTest(uint32 entry)
+{
+    _acoreStringStore.erase(entry);
 }
 
 void ObjectMgr::LoadFishingBaseSkillLevel()

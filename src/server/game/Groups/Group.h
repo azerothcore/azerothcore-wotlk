@@ -24,6 +24,7 @@
 #include "LootMgr.h"
 #include "QueryResult.h"
 #include "SharedDefines.h"
+#include "Timer.h"
 #include <functional>
 #include <unordered_set>
 
@@ -148,6 +149,8 @@ enum DifficultyPreventionChangeType
 // 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
 static const uint8 GroupUpdateLength[GROUP_UPDATE_FLAGS_COUNT] = { 0, 2, 2, 2, 1, 2, 2, 2, 2, 4, 8, 8, 1, 2, 2, 2, 1, 2, 2, 8};
 
+constexpr uint32 LOOT_ROLL_TIMEOUT = 1 * MINUTE * IN_MILLISECONDS;
+
 class Roll : public LootValidatorRef
 {
 public:
@@ -160,6 +163,10 @@ public:
     void DisallowNeed(ObjectGuid playerGuid) { _disallowedNeedPlayers.insert(playerGuid); }
     [[nodiscard]] bool CanPlayerNeed(ObjectGuid playerGuid) const { return !_disallowedNeedPlayers.contains(playerGuid); }
     [[nodiscard]] bool IsVoteAllowed(ObjectGuid playerGuid, uint8 choice) const;
+
+    void UpdateTimeout(uint32 diff) { _timeoutTimer.Update(diff); }
+    [[nodiscard]] bool IsTimedOut() const { return _timeoutTimer.Passed(); }
+    [[nodiscard]] uint32 GetTimeLeft() const { return IsTimedOut() ? 0 : uint32(_timeoutTimer.GetExpiry()); }
 
     ObjectGuid itemGUID;
     uint32 itemid;
@@ -178,6 +185,7 @@ public:
 
 private:
     std::unordered_set<ObjectGuid> _disallowedNeedPlayers;
+    TimeTrackerSmall _timeoutTimer;
 };
 
 /** request member stats checken **/
@@ -207,13 +215,15 @@ public:
     Group();
     ~Group();
 
+    void Update(uint32 diff);
+
     // group manipulation methods
     bool   Create(Player* leader);
     bool   LoadGroupFromDB(Field* field);
     void   LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles);
     bool   AddInvite(Player* player);
-    void   RemoveInvite(Player* player);
-    void   RemoveAllInvites();
+    void   RemoveInvite(Player* player, bool sendCancel = false);
+    void   RemoveAllInvites(bool sendCancel = false);
     bool   AddLeaderInvite(Player* player);
     bool   AddMember(Player* player, uint8 roles = 0);
     bool   RemoveMember(ObjectGuid guid, RemoveMethod const& method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, char const* reason = nullptr);
@@ -331,6 +341,10 @@ public:
 
     void LinkMember(GroupReference* pRef);
 
+    void StartLeaderOfflineTimer();
+    void StopLeaderOfflineTimer();
+    bool SelectNewPartyOrRaidLeader();
+
     // FG: evil hacks
     void BroadcastGroupUpdate(void);
 
@@ -364,6 +378,7 @@ protected:
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);
     void FinishRollOnTimeout(Rolls::iterator itr);
+    void UpdateLootRolls(uint32 diff);
 
     MemberSlotList      m_memberSlots;
     GroupRefMgr     m_memberMgr;
@@ -386,6 +401,8 @@ protected:
     uint32              m_counter;                      // used only in SMSG_GROUP_LIST
     uint32              m_maxEnchantingLevel;
     uint8               m_lfgGroupFlags;
+    bool                LeaderOffline;
+    TimeTrackerSmall    LeaderOfflineTimer;
 
     // Xinef: change difficulty prevention
     uint32 _difficultyChangePreventionTime;
