@@ -1090,6 +1090,10 @@ void WorldSession::HandleSummonResponseOpcode(WorldPacket& recvData)
     recvData >> summoner_guid;
     recvData >> agree;
 
+    // The client only accepts a summon while not stunned, fleeing or confused; the summon stays pending
+    if (agree && _player->HasUnitFlag(UNIT_FLAG_STUNNED | UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED))
+        return;
+
     if (agree && _player->IsSummonAsSpectator())
     {
         ChatHandler chc(this);

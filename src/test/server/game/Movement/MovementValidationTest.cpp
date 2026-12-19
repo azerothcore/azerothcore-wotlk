@@ -1313,3 +1313,32 @@ TEST_F(MovementValidationTest, MovementFlagAurasCheckedOnMoverNotController)
     PlayerB->GetSession()->ReadMovementInfo(moverPacket, &readMoverAura);
     EXPECT_EQ(readMoverAura.GetMovementFlags() & auraFlags, auraFlags);
 }
+
+// Summon accept while stunned, fleeing or confused
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, SummonAcceptRefusedWhileStunnedFleeingOrConfused)
+{
+    PlayerA->SetSummonPoint(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ());
+
+    for (UnitFlags flag : { UNIT_FLAG_STUNNED, UNIT_FLAG_FLEEING, UNIT_FLAG_CONFUSED })
+    {
+        PlayerA->SetUnitFlag(flag);
+        WorldPacket accept(CMSG_SUMMON_RESPONSE, 9);
+        accept << PlayerB->GetGUID();
+        accept << uint8(1);
+        PlayerA->GetSession()->HandleSummonResponseOpcode(accept);
+        PlayerA->RemoveUnitFlag(flag);
+
+        EXPECT_FALSE(PlayerA->IsBeingTeleportedNear()) << "unit flag " << flag;
+        EXPECT_NE(PlayerA->GetSummonExpireTimer(), 0) << "unit flag " << flag;
+    }
+
+    WorldPacket accept(CMSG_SUMMON_RESPONSE, 9);
+    accept << PlayerB->GetGUID();
+    accept << uint8(1);
+    PlayerA->GetSession()->HandleSummonResponseOpcode(accept);
+
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_EQ(PlayerA->GetSummonExpireTimer(), 0);
+}
