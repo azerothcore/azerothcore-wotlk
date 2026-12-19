@@ -1774,8 +1774,8 @@ class spell_vehicle_grab_pyrite : public SpellScript
         if (Vehicle* vehicle = seat->GetVehicleKit())
             if (Unit* passenger = vehicle->GetPassenger(1))
             {
-                // Only swap out a previously grabbed crate; a chopper passenger blocks the grab.
-                if (passenger->GetEntry() != NPC_LIQUID)
+                // On the chopper the rear seat may carry a player; never eject them to grab.
+                if (passenger->IsPlayer())
                     return;
 
                 passenger->ExitVehicle();
