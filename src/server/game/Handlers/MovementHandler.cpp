@@ -364,10 +364,10 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
     ObjectGuid guid;
     recvData >> guid.ReadAsPacked();
 
-    uint32 flags, time;
-    recvData >> flags >> time; // unused
+    uint32 counter, time;
+    recvData >> counter >> time;
     LOG_DEBUG("network.opcode", "Guid {}", guid.ToString());
-    LOG_DEBUG("network.opcode", "Flags {}, time {}", flags, time / IN_MILLISECONDS);
+    LOG_DEBUG("network.opcode", "Counter {}, time {}", counter, time / IN_MILLISECONDS);
 
     Player* plMover = _player->m_mover->ToPlayer();
 
@@ -375,6 +375,20 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
         return;
 
     if (guid != plMover->GetGUID())
+        return;
+
+    // The ack of an earlier teleport: the client has yet to apply the latest one
+    if (counter != plMover->GetNearTeleportAckCounter())
+        return;
+
+    CompleteNearTeleport();
+}
+
+void WorldSession::CompleteNearTeleport()
+{
+    Player* plMover = _player->m_mover->ToPlayer();
+
+    if (!plMover || !plMover->IsBeingTeleportedNear())
         return;
 
     plMover->SetSemaphoreTeleportNear(0);

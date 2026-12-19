@@ -802,6 +802,7 @@ public:                                                 // opcodes handlers
     void HandleMoveKnockBackAck(WorldPacket& recvPacket);
 
     void HandleMoveTeleportAck(WorldPacket& recvPacket);
+    void CompleteNearTeleport(); // the MSG_MOVE_TELEPORT_ACK steps, also for server-side calls
     void HandleForceSpeedChangeAck(WorldPacket& recvData);
 
     void HandleRepopRequestOpcode(WorldPacket& recvPacket);

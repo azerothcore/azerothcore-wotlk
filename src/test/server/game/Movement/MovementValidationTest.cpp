@@ -290,6 +290,14 @@ namespace
             return packet;
         }
 
+        WorldPacket BuildTeleportAckPacket(ObjectGuid guid, uint32 counter)
+        {
+            WorldPacket packet(MSG_MOVE_TELEPORT_ACK, 16);
+            packet << guid.WriteAsPacked();
+            packet << counter;
+            packet << uint32(1000); // time
+            return packet;
+        }
 
         WorldPacket BuildKnockBackAckPacket(ObjectGuid guid, uint32 counter, Position const& pos)
         {
@@ -1149,4 +1157,25 @@ TEST_F(MovementValidationTest, AckMovementIgnoredWhileNearTeleportPending)
     EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
     EXPECT_TRUE(PlayerA->SentPackets().empty());
     EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, NearTeleportFinishesOnlyOnItsOwnAck)
+{
+    Position const secondPos(20.0f, 30.0f, 30.0f, 1.0f);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    uint32 const firstCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+    ASSERT_TRUE(PlayerA->TeleportTo(0, secondPos.GetPositionX(), secondPos.GetPositionY(), secondPos.GetPositionZ(),
+        secondPos.GetOrientation()));
+    uint32 const secondCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+
+    WorldPacket firstAck = BuildTeleportAckPacket(PlayerA->GetGUID(), firstCounter);
+    PlayerA->GetSession()->HandleMoveTeleportAck(firstAck);
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+
+    WorldPacket secondAck = BuildTeleportAckPacket(PlayerA->GetGUID(), secondCounter);
+    PlayerA->GetSession()->HandleMoveTeleportAck(secondAck);
+    EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), secondPos.GetPositionY());
 }

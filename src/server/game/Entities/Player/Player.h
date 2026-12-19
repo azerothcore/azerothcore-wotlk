@@ -2698,6 +2698,7 @@ public:
 
     void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
+    [[nodiscard]] uint32 GetNearTeleportAckCounter() const { return _nearTeleportAckCounter; }
 
     static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
     static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
@@ -3108,6 +3109,7 @@ private:
     Optional<bool> _pendingCanFlyResync = { };
     Optional<SystemTimePoint> _executingCastRequestQueuedTime = { };
     uint32 _mapChangeOrderCounter;
+    uint32 _nearTeleportAckCounter = 0;
     Optional<uint32> _rootAppliedTime;
     Optional<uint32> _rootLandingGraceStartTime;
     Optional<uint32> _pendingRootCounter;
