@@ -1052,7 +1052,8 @@ namespace Acore
             else if (!_refUnit->IsInPartyWith(u))
                 return false;
 
-            return !_refUnit->IsHostileTo(u) && u->IsAlive() && _source->IsWithinDistInMap(u, _range);
+            return !_refUnit->IsHostileTo(u) && u->IsAlive() && _source->IsWithinDistInMap(u, _range)
+                && !_refUnit->IsCrossFactionPvPAssistBlocked(u);
         }
 
     private:
@@ -1578,6 +1579,10 @@ namespace Acore
 
             // can't assist player which is dueling someone
             if (i_assister && player != i_assister && player->duel)
+                return false;
+
+            // can't assist opposite faction group member flagged for PvP in the open world
+            if (i_assister && i_assister->IsCrossFactionPvPAssistBlocked(u))
                 return false;
 
             if (u->IsAlive() && !i_obj->IsHostileTo(u) && i_obj->IsWithinDistInMap(u, i_range) && u->GetMaxHealth() - u->GetHealth() >= i_hp)
