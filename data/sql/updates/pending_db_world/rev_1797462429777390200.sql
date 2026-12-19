@@ -307,10 +307,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2367700, 9, 5, 0, 0, 0, 100, 0, 2700, 2700, 0, 0, 0, 0, 5, 153, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Frost Nymph - Actionlist - Play Emote 153'),
 (2367700, 9, 6, 0, 0, 0, 100, 0, 1700, 1700, 0, 0, 0, 0, 236, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Frost Nymph - Actionlist - Resume Movement');
 
--- Snowball 42447: one random Frost Nymph or Lurielle within 50 yd per throw (812 sniffed throws: 648 at nymphs, 161 at Lurielle, always one target)
-DELETE FROM `spell_script_names` WHERE `spell_id` = 42447 AND `ScriptName` = 'spell_frozen_glade_snowball';
-INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
-(42447, 'spell_frozen_glade_snowball');
+-- Snowball 42447: one random Frost Nymph or Lurielle within 50 yd per throw (812 sniffed throws: 648 at nymphs, 161 at Lurielle, always one target; capped in SpellInfoCorrections)
 
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceEntry` = 42447;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
