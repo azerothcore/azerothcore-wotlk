@@ -1601,8 +1601,6 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
         {
             //lets reset near teleport flag if it wasn't reset during chained teleports
             SetSemaphoreTeleportNear(0);
-            // the map change replaces a near teleport the client has not acked yet
-            SetNearTeleportAckOverdue(false);
 
             SetHasDelayedTeleport(false); // pussywizard: current teleport cancels stored one
             //if teleport spell is casted in Unit::Update() func
@@ -1638,6 +1636,8 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
             RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_CHANGE_MAP | AURA_INTERRUPT_FLAG_MOVE | AURA_INTERRUPT_FLAG_TURNING);
 
             SetMapChangeOrderCounter();
+            // the map change replaces a near teleport the client has not acked yet
+            SetNearTeleportAckOverdue(false);
 
             if (!GetSession()->PlayerLogout())
             {

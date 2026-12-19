@@ -19,6 +19,7 @@
 #include "MovementGenerator.h"
 #include "Opcodes.h"
 #include "ScriptDefines/MovementHandlerScript.h"
+#include "ScriptDefines/PlayerScript.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
@@ -49,6 +50,28 @@ namespace
     Position const NearbyPos(20.0f, 20.0f, 30.0f, 1.0f);
     Position const FarPos(2000.0f, 2000.0f, 30.0f, 1.0f);
     Position const GunshipEdgePos(190.0f, 20.0f, 30.0f, 1.0f);
+
+    // Refuses teleports while Refuse is set, as a script's OnPlayerBeforeTeleport may
+    class TeleportRefuseScript : public PlayerScript
+    {
+    public:
+        TeleportRefuseScript() : PlayerScript("TeleportRefuseScript", { PLAYERHOOK_ON_BEFORE_TELEPORT }) { }
+
+        bool OnPlayerBeforeTeleport(Player* /*player*/, uint32 /*mapid*/, float /*x*/, float /*y*/, float /*z*/,
+            float /*orientation*/, uint32 /*options*/, Unit* /*target*/) override
+        {
+            return !Refuse;
+        }
+
+        static void EnsureRegistered()
+        {
+            if (!Instance)
+                Instance = new TeleportRefuseScript();
+        }
+
+        inline static TeleportRefuseScript* Instance = nullptr;
+        inline static bool Refuse = false;
+    };
 
     class CapturePlayer : public TestPlayer
     {
@@ -1306,6 +1329,41 @@ TEST_F(MovementValidationTest, NewNearTeleportReplacesOverdueAck)
     PlayerA->GetSession()->HandleMoveTeleportAck(ack);
     EXPECT_FALSE(PlayerA->IsAwaitingTeleportAck());
     EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), secondPos.GetPositionY());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, NearTeleportAckFinishesWhileMovingAnotherUnit)
+{
+    // The player moves another unit (possess, vehicle) while its own near teleport is sent
+    PlayerA->SetMover(PlayerB);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    ASSERT_TRUE(PlayerA->IsBeingTeleportedNear());
+
+    WorldPacket ack = BuildTeleportAckPacket(PlayerA->GetGUID(), PlayerA->GetNearTeleportAckCounter());
+    PlayerA->GetSession()->HandleMoveTeleportAck(ack);
+
+    EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_FALSE(PlayerA->IsNearTeleportAckOverdue());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RefusedFarTeleportKeepsOverdueAck)
+{
+    TeleportRefuseScript::EnsureRegistered();
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
+    PlayerA->UpdateNearTeleportTimeout();
+    ASSERT_TRUE(PlayerA->IsNearTeleportAckOverdue());
+
+    TeleportRefuseScript::Refuse = true;
+    bool const teleported = PlayerA->TeleportTo(1, 100.0f, 100.0f, 30.0f, 0.0f);
+    TeleportRefuseScript::Refuse = false;
+
+    EXPECT_FALSE(teleported);
+    EXPECT_TRUE(PlayerA->IsNearTeleportAckOverdue());
 }
 
 // Knockback and collision height acks

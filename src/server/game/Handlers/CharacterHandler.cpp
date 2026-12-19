@@ -854,9 +854,6 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                         break;
                     }
 
-                    if (!sess->GetPlayer()->m_mover->ToPlayer())
-                        break;
-
                     sess->CompleteNearTeleport();
                 }
             }

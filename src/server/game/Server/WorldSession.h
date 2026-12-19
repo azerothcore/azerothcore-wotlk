@@ -802,8 +802,8 @@ public:                                                 // opcodes handlers
     void HandleMoveKnockBackAck(WorldPacket& recvPacket);
 
     void HandleMoveTeleportAck(WorldPacket& recvPacket);
-    // Finishes the pending near teleport of the player's mover with the MSG_MOVE_TELEPORT_ACK steps, without an ack
-    // counter; does nothing when none is pending. For sessions whose client will not ack it (relogin, headless)
+    // Finishes the player's pending near teleport with the MSG_MOVE_TELEPORT_ACK steps, without an ack counter;
+    // does nothing when none is pending. For sessions whose client will not ack it (relogin, headless)
     void CompleteNearTeleport();
     void HandleForceSpeedChangeAck(WorldPacket& recvData);
 
