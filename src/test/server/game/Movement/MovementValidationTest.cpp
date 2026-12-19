@@ -1192,6 +1192,26 @@ TEST_F(MovementValidationTest, AckMovementIgnoredWhileNearTeleportPending)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, UnrootAckCountedWhileNearTeleportPending)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    ASSERT_TRUE(PlayerA->IsBeingTeleportedNear());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+    uint32 const unrootCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+    ASSERT_TRUE(PlayerA->MatchesPendingUnroot(unrootCounter));
+
+    WorldPacket unrootAck = BuildRootAckPacket(CMSG_FORCE_MOVE_UNROOT_ACK, PlayerA->GetGUID(), unrootCounter,
+        StartPos);
+    PlayerA->GetSession()->HandleMoveRootAck(unrootAck);
+
+    EXPECT_FALSE(PlayerA->MatchesPendingUnroot(unrootCounter));
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(MovementValidationTest, NearTeleportFinishesOnlyOnItsOwnAck)
 {
     Position const secondPos(20.0f, 30.0f, 30.0f, 1.0f);

@@ -1265,9 +1265,7 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
-    if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
-        return;
-
+    // Before the movement is processed: an ack whose movement is ignored still answers its root or unroot
     if (plrMover)
     {
         if (opcode == CMSG_FORCE_MOVE_UNROOT_ACK)
@@ -1275,6 +1273,9 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
         else
             plrMover->OnMoveRootAcked(movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT));
     }
+
+    if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
+        return;
 
     if (_player->IsExpectingChangeTransport())
         return;
