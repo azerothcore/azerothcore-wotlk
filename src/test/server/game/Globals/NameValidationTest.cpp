@@ -238,3 +238,64 @@ TEST_F(NameValidationTest, NormalizePlayerNameKeepsLeadingSharpS)
     EXPECT_FALSE(isExtendedLatinCharacter(0x1E9E));
     EXPECT_EQ(ObjectMgr::CheckPlayerName("\xE1\xBA\x9E""eta", false, LOCALE_enUS), CHAR_NAME_MIXED_LANGUAGES);
 }
+
+TEST_F(NameValidationTest, SparseLocalesFallBackToDefaultLocale)
+{
+    static char const* const enUSNames[] =
+    {
+        "\\<arthas\\>", "\\<thrall\\>", "\\<blizzard", "\\<jaina\\>", "\\<sylvanas\\>", "\\<illidan\\>",
+        "\\<varian\\>", "\\<garrosh\\>", "\\<uther\\>", "\\<tirion\\>", "\\<malygos\\>", "\\<onyxia\\>"
+    };
+
+    uint32 id = 1;
+    for (char const* pattern : enUSNames)
+        AddReservedDbc(id++, pattern, LOCALE_enUS);
+
+    AddReservedDbc(id++, "\\<devin\\>", LOCALE_frFR);
+    AddReservedDbc(id++, "\\<garde\\>", LOCALE_frFR);
+    AddReservedDbc(id++,
+        "\\<\xD0\x9D\xD0\xB5\xD0\xB8\xD0\xB7\xD0\xB2\xD0\xB5\xD1\x81\xD1\x82\xD0\xBD\xD0\xBE\\>",
+        LOCALE_ruRU);
+    sObjectMgr->LoadReservedPlayerNamesDBC();
+
+    // ruRU (1 pattern) and an empty module locale use the default locale's patterns
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_ruRU), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Blizzardfan", true, LOCALE_ruRU), CHAR_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPetName("Thrall", LOCALE_ruRU), PET_NAME_RESERVED);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Thrall", true, static_cast<LocaleConstant>(9)), CHAR_NAME_RESERVED);
+
+    // ruRU keeps its own patterns
+    EXPECT_EQ(
+        ObjectMgr::CheckPlayerName(
+            "\xD0\x9D\xD0\xB5\xD0\xB8\xD0\xB7\xD0\xB2\xD0\xB5\xD1\x81\xD1\x82\xD0\xBD\xD0\xBE",
+            true, LOCALE_ruRU),
+        CHAR_NAME_RESERVED);
+
+    // A locale with its own list does not get the default locale's patterns
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_frFR), CHAR_NAME_SUCCESS);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Devin", true, LOCALE_frFR), CHAR_NAME_RESERVED);
+
+    // The default locale's own list is unchanged
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Devin", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_enUS), CHAR_NAME_RESERVED);
+}
+
+TEST_F(NameValidationTest, GmSuffixRefusedWithoutDbcFilters)
+{
+    ON_CALL(*_worldMock, getBoolConfig(CONFIG_STRICT_NAMES_RESERVED)).WillByDefault(::testing::Return(false));
+    ON_CALL(*_worldMock, getBoolConfig(CONFIG_STRICT_NAMES_PROFANITY)).WillByDefault(::testing::Return(false));
+    sObjectMgr->LoadReservedPlayerNamesDBC();
+    sObjectMgr->LoadProfanityNamesFromDBC();
+
+    for (LocaleConstant locale : { LOCALE_enUS, LOCALE_frFR, LOCALE_ruRU, static_cast<LocaleConstant>(9) })
+    {
+        EXPECT_EQ(ObjectMgr::CheckPlayerName("Foogm", true, locale), CHAR_NAME_RESERVED);
+        EXPECT_EQ(ObjectMgr::CheckPlayerName("FooGM", true, locale), CHAR_NAME_RESERVED);
+        EXPECT_EQ(ObjectMgr::CheckPetName("Petgm", locale), PET_NAME_RESERVED);
+        EXPECT_FALSE(ObjectMgr::IsValidCharterName("Raid GM", locale));
+        EXPECT_EQ(ObjectMgr::CheckPlayerName("Gman", true, locale), CHAR_NAME_SUCCESS);
+    }
+
+    // Existing characters logging in are not forced to rename
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Foogm", false, LOCALE_enUS), CHAR_NAME_SUCCESS);
+}

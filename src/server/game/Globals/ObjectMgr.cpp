@@ -304,7 +304,10 @@ struct ObjectMgr::NameValidationRegexContainer
     std::array<std::vector<boost::wregex>, TOTAL_LOCALES + 1> Patterns;
 
     bool AddPattern(char const* pattern, int32 language, char const* dbcName);
-    bool Match(std::wstring const& wname, LocaleConstant locale) const;
+    bool Match(std::wstring const& wname, LocaleConstant locale, LocaleConstant defaultLocale) const;
+
+private:
+    bool MatchBucket(std::wstring const& wname, std::size_t bucket) const;
 };
 
 ObjectMgr::ObjectMgr():
@@ -9110,6 +9113,12 @@ namespace
     {
         return static_cast<std::size_t>(locale) < TOTAL_LOCALES ? locale : sWorld->GetDefaultDbcLocale();
     }
+
+    // Names ending in "gm" are refused regardless of the DBC filters, so players cannot pose as GMs
+    bool HasGmSuffix(std::wstring const& lowerName)
+    {
+        return lowerName.size() >= 2 && lowerName[lowerName.size() - 2] == L'g' && lowerName.back() == L'm';
+    }
 }
 
 bool ObjectMgr::NameValidationRegexContainer::AddPattern(char const* pattern, int32 language, char const* dbcName)
@@ -9148,18 +9157,32 @@ bool ObjectMgr::NameValidationRegexContainer::AddPattern(char const* pattern, in
     }
 }
 
-bool ObjectMgr::NameValidationRegexContainer::Match(std::wstring const& wname, LocaleConstant locale) const
+bool ObjectMgr::NameValidationRegexContainer::MatchBucket(std::wstring const& wname, std::size_t bucket) const
 {
-    for (boost::wregex const& regex : Patterns[TOTAL_LOCALES])
+    for (boost::wregex const& regex : Patterns[bucket])
         if (boost::regex_search(wname, regex))
             return true;
 
-    if (static_cast<std::size_t>(locale) < TOTAL_LOCALES)
-    {
-        for (boost::wregex const& regex : Patterns[static_cast<std::size_t>(locale)])
-            if (boost::regex_search(wname, regex))
-                return true;
-    }
+    return false;
+}
+
+bool ObjectMgr::NameValidationRegexContainer::Match(std::wstring const& wname, LocaleConstant locale,
+    LocaleConstant defaultLocale) const
+{
+    if (MatchBucket(wname, TOTAL_LOCALES))
+        return true;
+
+    std::size_t const localeBucket = static_cast<std::size_t>(locale);
+    std::size_t const defaultBucket = static_cast<std::size_t>(defaultLocale);
+    if (localeBucket < TOTAL_LOCALES && MatchBucket(wname, localeBucket))
+        return true;
+
+    // A locale with less than a tenth of the default DBC locale's patterns has no real list in the DBC
+    // (ruRU has a single NamesReserved.dbc row, locales registered by modules have none), so it also uses
+    // the default DBC locale's patterns
+    if (defaultBucket < TOTAL_LOCALES && defaultBucket != localeBucket
+        && (localeBucket >= TOTAL_LOCALES || Patterns[localeBucket].size() * 10 < Patterns[defaultBucket].size()))
+        return MatchBucket(wname, defaultBucket);
 
     return false;
 }
@@ -9242,10 +9265,11 @@ bool ObjectMgr::IsReservedName(std::string_view name, LocaleConstant locale) con
 
     wstrToLower(wstr);
 
-    if (IsReservedNameDB(wstr))
+    if (HasGmSuffix(wstr) || IsReservedNameDB(wstr))
         return true;
 
-    return _reservedNamesDbcValidators && _reservedNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale));
+    return _reservedNamesDbcValidators
+        && _reservedNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale), sWorld->GetDefaultDbcLocale());
 }
 
 void ObjectMgr::AddReservedPlayerName(std::string const& name)
@@ -9348,7 +9372,8 @@ bool ObjectMgr::IsProfanityName(std::string_view name, LocaleConstant locale) co
     if (IsProfanityNameDB(wstr))
         return true;
 
-    return _profanityNamesDbcValidators && _profanityNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale));
+    return _profanityNamesDbcValidators
+        && _profanityNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale), sWorld->GetDefaultDbcLocale());
 }
 
 void ObjectMgr::AddProfanityPlayerName(std::string const& name)
@@ -9581,10 +9606,10 @@ bool ObjectMgr::IsValidCharterName(std::string_view name, LocaleConstant locale)
         return false;
 
     // The client checks guild and arena team names against the profanity filters only, not NamesReserved.dbc,
-    // so only the reserved names from the DB apply here
+    // so only the reserved names from the DB and the gm suffix block apply here
     std::wstring lowerName = wname;
     wstrToLower(lowerName);
-    if (sObjectMgr->IsReservedNameDB(lowerName))
+    if (HasGmSuffix(lowerName) || sObjectMgr->IsReservedNameDB(lowerName))
         return false;
 
     // Check Profanity Name

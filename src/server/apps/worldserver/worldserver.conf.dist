@@ -2000,8 +2000,11 @@ DeclinedNames = 0
 
 #
 #    StrictNames.Reserved
-#        Description: Use the Reserved Filter from DBC.
-#                     Prevents Player, Pet & Charter names from containing reserved names.
+#        Description: Use the Reserved Filter from DBC (NamesReserved.dbc) for the client's locale.
+#                     Prevents Player & Pet names from containing reserved names.
+#                     Guild and arena team names are not checked against it.
+#                     Names in the reserved_name table and names ending in "gm" are
+#                     refused regardless of this option.
 #        Default:     1 - Enabled
 #                     0 - Disabled
 
