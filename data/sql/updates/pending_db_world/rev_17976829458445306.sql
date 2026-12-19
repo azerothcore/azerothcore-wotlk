@@ -180,7 +180,7 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (52946, 23655, 571, 0, 0, 1, 1, 1, 1532.4071, -5274.678, 202.62193, 6.108652114868164, 300, 0, 0, 1, 0, 0, 0, 0, 0, '', 54261, 2, NULL), -- Winterskorn Bonegrinder, stands
 (52947, 23655, 571, 0, 0, 1, 1, 1, 1534.0745, -5252.992, 201.93953, 5.899212837219238, 300, 0, 0, 1, 0, 0, 0, 0, 0, '', 52237, 2, NULL), -- Winterskorn Bonegrinder, stands
 (52948, 23655, 571, 0, 0, 1, 1, 1, 1413.8628, -5323.7476, 198.67749, 5.7970476150512695, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 52237, 2, NULL), -- Winterskorn Bonegrinder, walks the middle of the village
-(52949, 23655, 571, 0, 0, 1, 1, 1, 1551.2, -5154.0, 190.2, 4.6053, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 54261, 1, NULL), -- Winterskorn Bonegrinder, walks the north-east of the village
+(52949, 23655, 571, 0, 0, 1, 1, 1, 1551.2, -5154.0, 190.2, 4.6053, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 0, 1, NULL), -- Winterskorn Bonegrinder, walks the north-east of the village
 (52950, 23657, 571, 0, 0, 1, 1, 1, 1510.0747, -5445.031, 196.68423, 1.9373154640197754, 300, 0, 0, 1, 0, 0, 0, 0, 0, '', 52237, 2, NULL), -- Winterskorn Skald, stands
 (52951, 23657, 571, 0, 0, 1, 1, 1, 1590.42, -5298.49, 200.59926, 5.305388927459717, 300, 0, 0, 1, 0, 0, 0, 0, 0, '', 50664, 1, NULL); -- Winterskorn Skald, kneels
 DELETE FROM `creature_addon` WHERE `guid` IN (52948, 52949, 52951);
@@ -450,9 +450,31 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 DELETE FROM `smart_scripts` WHERE `entryorguid`=23883 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (23883, 0, 0, 0, 8, 0, 100, 0, 43056, 0, 0, 0, 0, 0, 11, 45254, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - On Spellhit ''Vampire Soul Retrieve Channel'' - Cast ''Suicide'''),
-(23883, 0, 1, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(23883, 0, 2, 0, 0, 0, 100, 0, 2900, 16200, 3100, 8200, 0, 0, 11, 6660, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Shoot'''),
-(23883, 0, 3, 0, 0, 0, 100, 0, 4900, 22600, 6400, 13000, 0, 0, 11, 18802, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Frost Shot''');
+(23883, 0, 1, 0, 0, 0, 100, 0, 2900, 16200, 3100, 8200, 0, 0, 11, 6660, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Shoot'''),
+(23883, 0, 2, 0, 0, 0, 100, 0, 4900, 22600, 6400, 13000, 0, 0, 11, 18802, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Frost Shot''');
+-- Flame arrows: only the Crossbowmen on the two battle lines shoot them (WotLK Classic: about 2000 casts from those, none
+-- from the ones inside Vengeance Landing or those summoned for High Executor Anselm's Keleseth scene); they keep the
+-- entry script too
+UPDATE `creature_template` SET `flags_extra`=`flags_extra`|134217728 WHERE `entry`=23883; -- CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-102611, -102614, -102615, -102616, -102617, -102623, -102624, -102635, -102636, -102637, -102638, -102639, -102640, -102641, -102642, -102643, -102644) AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(-102611, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102614, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102615, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102616, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102617, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102623, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102624, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102635, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102636, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102637, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102638, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102639, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102640, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102641, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102642, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102643, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
+(-102644, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow''');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=23884 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (23884, 0, 0, 0, 8, 0, 100, 0, 42530, 0, 0, 0, 0, 0, 11, 42532, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Landing Crossbow Trigger - On Spellhit ''Shoot Flame Arrow'' - Cast ''Explosion''');
@@ -488,9 +510,10 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24238, 0, 20, 21, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 207, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Evade - Set Hover On'),
 (24238, 0, 21, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 239, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bjorn Halgurdsson - On Evade - Set Anim Tier Hover');
 
--- Blaze 191163: Explosion summons it on the struck trigger for 7 s. The eight static ones on the battle-line triggers
--- kept them burning non-stop; in WotLK Classic the battle-line Blaze is a new object in 2368 of 2556 sightings
-DELETE FROM `gameobject` WHERE `id`=191163 AND `guid` IN (60127, 60128, 60129, 60132, 60135, 60138, 60139, 60144);
+-- Blaze 191163: Explosion summons it on the struck trigger for 7 s. The sixteen static ones on the battle-line triggers
+-- kept them burning non-stop; in WotLK Classic the battle-line Blaze is a new object in 2368 of 2556 sightings at
+-- Baleheim and 5032 of 7783 on the southern line
+DELETE FROM `gameobject` WHERE `id`=191163 AND `guid` IN (60127, 60128, 60129, 60132, 60135, 60138, 60139, 60144, 60146, 60148, 60149, 60151, 60152, 60153, 60154, 60160);
 
 -- Shoot Flame Arrow hits one crossbow trigger (one target is capped in SpellInfoCorrections)
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=13 AND `SourceEntry`=42530;
@@ -498,7 +521,9 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (13, 1, 42530, 0, 0, 31, 0, 3, 23884, 0, 0, 0, 0, '', 'Shoot Flame Arrow - target Vengeance Landing Crossbow Trigger');
 
 -- Ulf, Oric and Gunnar: one at a time, in the order Gunnar -> Ulf -> Oric. Seven Winterskorn Defender deaths after one
--- dies bring the next out, about 1 s after the seventh (WotLK Classic and Retail); each yells at the trigger as it arrives
+-- dies bring the next out on the seventh (sniffed about 1 s later in WotLK Classic and Retail); each yells at the trigger
+-- as it arrives. Their corpses go with the 125 s summon timer (WotLK Classic: 122-136 s after death); the 250 s corpse
+-- delay keeps a looted corpse, whose decay time is halved, from going first
 DELETE FROM `creature` WHERE `id` IN (24016, 24161, 24162) AND `guid` IN (115582, 104591, 104703);
 DELETE FROM `creature_addon` WHERE `guid` IN (115582, 104591, 104703);
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry`=24042;
@@ -537,7 +562,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24016, 0, 1, 0, 6, 0, 100, 513, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Just Died - Set Event Phase 1 (No Repeat)'),
 (24016, 0, 2, 0, 8, 1, 100, 0, 43178, 0, 0, 0, 0, 0, 11, 43191, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Spellhit ''Plant Forsaken Banner'' - Cast ''Ulf Credit'' (Phase 1)'),
 (24016, 0, 3, 4, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 17, 375, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Just Summoned - Set Emote State ''Ready Two-Handed'''),
-(24016, 0, 4, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Just Summoned - Say Line 0');
+(24016, 0, 4, 5, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Just Summoned - Say Line 0'),
+(24016, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 116, 250, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Ulf the Bloodletter - On Just Summoned - Set Corpse Delay 250 s');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24161 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24161, 0, 0, 0, 9, 0, 100, 0, 0, 0, 5000, 8000, 0, 5, 11, 15496, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - Within 0-5 Range - Cast ''Cleave'''),
@@ -545,7 +571,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24161, 0, 2, 0, 6, 0, 100, 513, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Died - Set Event Phase 1 (No Repeat)'),
 (24161, 0, 3, 0, 8, 1, 100, 0, 43178, 0, 0, 0, 0, 0, 11, 43192, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Spellhit ''Plant Forsaken Banner'' - Cast ''Oric Credit'' (Phase 1)'),
 (24161, 0, 4, 5, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 17, 375, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Summoned - Set Emote State ''Ready Two-Handed'''),
-(24161, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Summoned - Say Line 0');
+(24161, 0, 5, 6, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Summoned - Say Line 0'),
+(24161, 0, 6, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 116, 250, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Oric the Baleful - On Just Summoned - Set Corpse Delay 250 s');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24162 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24162, 0, 0, 0, 9, 0, 100, 0, 0, 0, 7000, 9000, 0, 5, 11, 41056, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - Within 0-5 Range - Cast ''Whirlwind'''),
@@ -553,12 +580,13 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (24162, 0, 2, 0, 8, 1, 100, 0, 43178, 0, 0, 0, 0, 0, 11, 43193, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Spellhit ''Plant Forsaken Banner'' - Cast ''Gunnar Credit'' (Phase 1)'),
 (24162, 0, 3, 4, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 5, 15, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Summoned - Play Emote ''Roar'''),
 (24162, 0, 4, 5, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 17, 375, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Summoned - Set Emote State ''Ready Two-Handed'''),
-(24162, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Summoned - Say Line 0');
+(24162, 0, 5, 6, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Summoned - Say Line 0'),
+(24162, 0, 6, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 116, 250, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Gunnar Thorvardsson - On Just Summoned - Set Corpse Delay 250 s');
 
 -- Baleheim Must Burn!: Burn Structure hits the Fire Bunnies within its first effect's radius and the credit bunny in
 -- its second; each Fire Bunny then summons a Small Chapel Fire on itself for 20 s (WotLK Classic: 54 of 54 fires
 -- gone after 20.6-21.8 s)
-UPDATE `spell_dbc` SET `DurationIndex`=18, `Effect_1`=76, `ImplicitTargetA_1`=18, `EffectMiscValue_1`=182071 WHERE `ID`=42686; -- Summon Fire
+UPDATE `spell_dbc` SET `Effect_1`=76, `ImplicitTargetA_1`=18, `EffectMiscValue_1`=182071 WHERE `ID`=42686; -- Summon Fire
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=13 AND `SourceEntry`=43233;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 1, 43233, 0, 0, 31, 0, 3, 24193, 0, 0, 0, 0, '', 'Burn Structure - Effect 0 targets Baleheim Fire Bunny'),
