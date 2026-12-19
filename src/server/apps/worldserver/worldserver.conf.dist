@@ -2482,15 +2482,6 @@ SkillChance.MiningSteps   = 0
 SkillChance.SkinningSteps = 0
 
 #
-#    OffhandCheckAtSpellUnlearn
-#        Description: Unlearning certain spells can change offhand weapon restrictions
-#                     for equip slots.
-#        Default:     1 - (Recheck offhand slot weapon at unlearning a spell)
-#                     0 - (Recheck offhand slot weapon only at zone update)
-
-OffhandCheckAtSpellUnlearn = 1
-
-#
 ###################################################################################################
 
 ###################################################################################################
@@ -2771,30 +2762,6 @@ DurabilityLoss.OnSpiritResurrect = 25
 #        Default:     0.5 - (100/0.5 = 200, Each 200 damage one equipped item will use durability)
 
 DurabilityLossChance.Damage = 0.5
-
-#
-#    DurabilityLossChance.Absorb
-#        Description: Chance to lose durability on one equipped armor item when absorbing damage.
-#        Default:     0.5 - (100/0.5 = 200, Each 200 absorbed damage one equipped item will lose
-#                           durability)
-
-DurabilityLossChance.Absorb = 0.5
-
-#
-#    DurabilityLossChance.Parry
-#        Description: Chance to lose durability on main weapon when parrying attacks.
-#        Default:     0.05 - (100/0.05 = 2000, Each 2000 parried damage the main weapon will lose
-#                            durability)
-
-DurabilityLossChance.Parry = 0.05
-
-#
-#    DurabilityLossChance.Block
-#        Description: Chance to lose durability on shield when blocking attacks.
-#        Default:     0.05 - (100/0.05 = 2000, Each 2000 blocked damage the shield will lose
-#                            durability)
-
-DurabilityLossChance.Block = 0.05
 
 #
 ###################################################################################################
@@ -3331,13 +3298,6 @@ Creature.RepositionAgainstNpcs = 1
 #        Default:     180000
 
 Creature.MovingStopTimeForPlayer = 180000
-
-#    WaypointMovementStopTimeForPlayer
-#        Description: Specifies the time (in seconds) that a creature with waypoint
-#                     movement will wait after a player interacts with it.
-#        default:     120
-
-WaypointMovementStopTimeForPlayer = 120
 
 #    NpcRegenHPIfTargetIsUnreachable
 #        Description: Regenerates HP for Creatures in Raids if they cannot reach the target.
