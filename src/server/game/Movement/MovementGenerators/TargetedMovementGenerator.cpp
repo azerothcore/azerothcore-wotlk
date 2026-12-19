@@ -98,6 +98,24 @@ void ChaseMovementGenerator<T>::DistanceYourself(T* owner, float distance)
     }
 }
 
+// A creature that cannot fly can run under a flying player but never hit it from there.
+// Players only: a ridden flying vehicle (Oculus drakes) must stay attackable by ground chasers.
+// A falling target (knockback, knockup, jump) is not flying and comes back into reach.
+template<class T>
+bool ChaseMovementGenerator<T>::IsFlyingTargetOutOfReach(T* owner, float x, float y, float z) const
+{
+    Unit* target = GetTarget();
+    if (owner->CanFly() || owner->IsControlledByPlayer() || !target->IsFlying() || !target->IsPlayer())
+        return false;
+
+    // A chaser with a chase range still swings in melee, and ChaseRange(0) is shorter than melee range.
+    float reach = owner->GetMeleeRange(target);
+    if (_range)
+        reach = std::max(reach, _range->MaxRange + GetChaseRange(owner, target));
+
+    return target->GetExactDistSq(x, y, z) > G3D::square(reach);
+}
+
 template<class T>
 bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, float y, float z, bool walk, bool cutPath, float maxTarget, bool forceDest, bool target)
 {
@@ -191,7 +209,11 @@ bool ChaseMovementGenerator<T>::DispatchSplineToPosition(T* owner, float x, floa
 
     if (cOwner)
     {
-        cOwner->SetCannotReachTarget();
+        G3D::Vector3 const& pathEnd = i_path->GetPath().back();
+        if (IsFlyingTargetOutOfReach(owner, pathEnd.x, pathEnd.y, pathEnd.z))
+            cOwner->SetCannotReachTarget(GetTarget()->GetGUID());
+        else
+            cOwner->SetCannotReachTarget();
     }
 
     owner->AddUnitState(UNIT_STATE_CHASE_MOVE);
@@ -306,7 +328,12 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         owner->SetInFront(target);
 
         if (cOwner)
-            cOwner->SetCannotReachTarget();
+        {
+            if (IsFlyingTargetOutOfReach(owner, owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ()))
+                cOwner->SetCannotReachTarget(target->GetGUID());
+            else
+                cOwner->SetCannotReachTarget();
+        }
 
         MovementInform(owner);
     }
@@ -403,6 +430,10 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 
             DispatchSplineToPosition(owner, x, y, z, walk, shortenPath, maxTarget, forceDest, true);
         }
+        // A flying target that lands in reach is reachable again; nothing above re-evaluates it when no move is needed.
+        else if (cOwner && cOwner->GetCannotReachTarget() == target->GetGUID() && target->isInAccessiblePlaceFor(cOwner)
+            && !IsFlyingTargetOutOfReach(owner, owner->GetPositionX(), owner->GetPositionY(), owner->GetPositionZ()))
+            cOwner->SetCannotReachTarget();
     }
 
     return true;
