@@ -4499,6 +4499,24 @@ MailDeliveryDelay = 3600
 Mail.PushInboxOnDelivery = 0
 
 #
+#    Mail.AutoRefillInbox
+#        Description: Send the inbox to the client shortly after the player deletes a mail or
+#                     returns it to the sender, while more mail is waiting on the server than the
+#                     client shows (50 mails, or fewer when they don't fit into one packet).
+#                     The client then removes the mail only from its cached list and will not ask
+#                     the server for the rest for about a minute, so the waiting mail stays hidden
+#                     until that minute is up, or until the player /reloads or relogs.
+#                     Pushing the inbox fills the list up in place. Removals within 500 ms of each
+#                     other are sent as one inbox packet.
+#                     This is not something a retail server does, and every push costs one inbox
+#                     packet (up to ~32KB), so leave it off unless the hidden mail is a problem on
+#                     your realm.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+Mail.AutoRefillInbox = 0
+
+#
 #     LevelReq.Mail
 #        Description: Level requirement for characters to be able to send and receive mails.
 #        Default:     1

@@ -140,6 +140,8 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
     isRecruiter(isARecruiter),
     m_currentVendorEntry(0),
     _calendarEventCreationCooldown(0),
+    _hiddenMailCount(0),
+    _mailListRefillTimer(0),
     _addonMessageReceiveCount(0),
     _timeSyncClockDeltaQueue(6),
     _timeSyncClockDelta(0),
@@ -804,6 +806,18 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
         if (m_Socket && m_Socket->IsOpen() && _warden)
         {
             _warden->Update(diff);
+        }
+
+        if (_mailListRefillTimer)
+        {
+            if (diff >= _mailListRefillTimer)
+            {
+                _mailListRefillTimer = 0;
+                if (_player && _player->IsInWorld())
+                    SendMailList();
+            }
+            else
+                _mailListRefillTimer -= diff;
         }
 
         // The old map stays linked to the player until the worldport ack. A client still loading

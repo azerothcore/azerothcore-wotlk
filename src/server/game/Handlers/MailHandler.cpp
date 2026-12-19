@@ -35,6 +35,7 @@
 #include "WorldSession.h"
 
 #define MAX_INBOX_CLIENT_CAPACITY 50
+#define MAIL_LIST_REFILL_DELAY 500 // ms, batches a burst of deletions into one push
 
 bool WorldSession::CanOpenMailBox(ObjectGuid guid)
 {
@@ -431,6 +432,7 @@ void WorldSession::HandleMailDelete(WorldPacket& recvData)
         sMailMgr->OnMailDeleted(player->GetGUID().GetCounter());
     }
     player->SendMailResult(mailId, MAIL_DELETED, MAIL_OK);
+    ScheduleMailListRefill();
 }
 
 void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
@@ -509,6 +511,7 @@ void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
 
     delete m;                                               //we can deallocate old mail
     player->SendMailResult(mailId, MAIL_RETURNED_TO_SENDER, MAIL_OK);
+    ScheduleMailListRefill();
 
     sMailMgr->OnMailDeleted(player->GetGUID().GetCounter());
 }
@@ -693,8 +696,9 @@ void WorldSession::HandleGetMailList(WorldPacket& recvData)
 }
 
 // Builds and sends the inbox. Normally a reply to CMSG_GET_MAIL_LIST, but it is also pushed
-// unsolicited on delivery when Mail.PushInboxOnDelivery is on, because the client refuses to
-// re-query its inbox more than once a minute and would otherwise show a stale mailbox
+// unsolicited on delivery or removal when Mail.PushInboxOnDelivery or Mail.AutoRefillInbox is on,
+// because the client refuses to re-query its inbox more than once a minute and would otherwise
+// show a stale mailbox
 void WorldSession::SendMailList()
 {
     Player* player = _player;
@@ -709,16 +713,14 @@ void WorldSession::SendMailList()
 
     for (Mail const* mail : player->GetMails())
     {
+        // skip deleted or not delivered (deliver delay not expired) mails
+        if (mail->state == MAIL_STATE_DELETED || cur_time < mail->deliver_time || cur_time > mail->expire_time)
+            continue;
+
         // prevent client storage overflow
         if (mailsCount >= MAX_INBOX_CLIENT_CAPACITY)
         {
             ++realCount;
-            continue;
-        }
-
-        // skip deleted or not delivered (deliver delay not expired) mails
-        if (mail->state == MAIL_STATE_DELETED || cur_time < mail->deliver_time || cur_time > mail->expire_time)
-        {
             continue;
         }
 
@@ -818,6 +820,18 @@ void WorldSession::SendMailList()
     data.put<uint32>(0, realCount);     //  this will display warning about undelivered mail to player if realCount > mailsCount
     data.put<uint8>(4, mailsCount);     // set real send mails to client
     SendPacket(&data);
+
+    _mailListRefillTimer = 0;
+    if (sWorld->getBoolConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
+        _hiddenMailCount = realCount - mailsCount;
+}
+
+// The client only drops a deleted or returned mail from its cached list, so mail left out by the
+// inbox cap stays hidden until its once a minute re-query. Pushing the inbox pulls it in
+void WorldSession::ScheduleMailListRefill()
+{
+    if (_hiddenMailCount && sWorld->getBoolConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
+        _mailListRefillTimer = MAIL_LIST_REFILL_DELAY;
 }
 
 //used when player copies mail body to his inventory

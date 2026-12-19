@@ -600,6 +600,7 @@ public:
     bool CanOpenMailBox(ObjectGuid guid);
     void SendShowMailBox(ObjectGuid guid);
     void SendMailList();
+    void ScheduleMailListRefill();
     void SendTabardVendorActivate(ObjectGuid guid);
     void SendSpiritResurrect();
     void SendBindPoint(Creature* npc);
@@ -1414,6 +1415,9 @@ private:
     bool _kicked;
     // Packets cooldown
     time_t _calendarEventCreationCooldown;
+    // also written from the map thread when a mail delivery pushes the inbox
+    std::atomic<uint32> _hiddenMailCount;
+    std::atomic<uint32> _mailListRefillTimer;
 
     // Addon Message count for Metric
     std::atomic<uint32> _addonMessageReceiveCount;
