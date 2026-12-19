@@ -15,11 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AreaBoundary.h"
 #include "CreatureGroups.h"
+#include "GameObjectAI.h"
 #include "InstanceMapScript.h"
 #include "ScriptedCreature.h"
 #include "gundrak.h"
-#include "GameObjectAI.h"
 
 DoorData const doorData[] =
 {
@@ -30,6 +31,53 @@ DoorData const doorData[] =
     { GO_GAL_DARAH_DOORS2,      DATA_GAL_DARAH,         DOOR_TYPE_PASSAGE },
     { 0,                        0,                      DOOR_TYPE_ROOM    }
 };
+
+// Measured from the bridge model and the navmesh ends of both ramps
+static RectangleBoundary const bridgeArea(1753.5f, 1797.0f, 728.5f, 758.5f);
+// The bridge plus the level ground at the foot of both ramps
+static RectangleBoundary const bridgeLevelArea(1738.0f, 1818.0f, 728.5f, 758.5f);
+// The bridge, the stairs on both sides and the landings at their top
+static RectangleBoundary const bridgeHallArea(1625.0f, 1935.0f, 722.0f, 769.0f);
+
+static constexpr float BRIDGE_CENTER_X = 1775.16f;
+// Below the bridge floor, above the water under it
+static constexpr float BRIDGE_MIN_Z = 117.0f;
+// Reached on the second leg of the Rhino's path (1272070), so only its last leg, over the bridge, is a straight line
+static constexpr float RHINO_PATH_STRAIGHT_X = 1830.0f;
+
+static bool IsInBridgeArea(Position const* position, RectangleBoundary const& area)
+{
+    return position->GetPositionZ() > BRIDGE_MIN_Z && area.IsWithinBoundary(position);
+}
+
+// The navmesh does not connect the bridge, a gameobject, to its ramps: crossing it takes a straight line
+static bool ShouldIgnorePathfinding(Creature* creature)
+{
+    if (IsInBridgeArea(creature, bridgeArea))
+        return true;
+
+    MovementGeneratorType const movementType = creature->GetMotionMaster()->GetCurrentMovementGeneratorType();
+    if (movementType == WAYPOINT_MOTION_TYPE && creature->GetPositionX() < RHINO_PATH_STRAIGHT_X)
+        return true;
+
+    // Farther away, the navmesh still leads to the foot of the ramp
+    if (!IsInBridgeArea(creature, bridgeLevelArea))
+        return false;
+
+    Position const* destination = creature->GetVictim();
+    if (movementType == HOME_MOTION_TYPE)
+        destination = &creature->GetHomePosition();
+
+    if (!destination)
+        return false;
+
+    if (IsInBridgeArea(destination, bridgeArea))
+        return true;
+
+    // The creature is at the foot of a ramp here, so a destination past the center is on the other side of the bridge
+    return IsInBridgeArea(destination, bridgeHallArea) &&
+        (creature->GetPositionX() < BRIDGE_CENTER_X) != (destination->GetPositionX() < BRIDGE_CENTER_X);
+}
 
 class instance_gundrak : public InstanceMapScript
 {
@@ -52,6 +100,7 @@ public:
         ObjectGuid _moorabiAltarGUID;
         ObjectGuid _drakkariAltarGUID;
         ObjectGuid _bridgeGUIDs[6];
+        GuidUnorderedSet _rhinoGroupGUIDs;
         uint32 _keysInCount;
         uint32 _activateTimer;
 
@@ -62,6 +111,22 @@ public:
 
             _keysInCount = 0;
             _activateTimer = 0;
+        }
+
+        void OnCreatureCreate(Creature* creature) override
+        {
+            InstanceScript::OnCreatureCreate(creature);
+
+            if (creature->EntryEquals(NPC_DRAKKARI_RHINO, NPC_DRAKKARI_RAIDER))
+                _rhinoGroupGUIDs.insert(creature->GetGUID());
+        }
+
+        void OnCreatureRemove(Creature* creature) override
+        {
+            InstanceScript::OnCreatureRemove(creature);
+
+            if (creature->EntryEquals(NPC_DRAKKARI_RHINO, NPC_DRAKKARI_RAIDER))
+                _rhinoGroupGUIDs.erase(creature->GetGUID());
         }
 
         void OnGameObjectCreate(GameObject* gameobject) override
@@ -214,9 +279,39 @@ public:
                 }
         }
 
+        void UpdateRhinoGroupPathing()
+        {
+            GameObject* collision = instance->GetGameObject(_bridgeGUIDs[4]);
+            if (!collision || collision->GetGoState() != GO_STATE_ACTIVE_ALTERNATIVE)
+                return;
+
+            for (ObjectGuid const& guid : _rhinoGroupGUIDs)
+            {
+                Creature* creature = instance->GetCreature(guid);
+                if (!creature)
+                    continue;
+
+                bool const ignorePathfinding = ShouldIgnorePathfinding(creature);
+                if (ignorePathfinding == creature->HasUnitState(UNIT_STATE_IGNORE_PATHFINDING))
+                    continue;
+
+                if (ignorePathfinding)
+                    creature->AddUnitState(UNIT_STATE_IGNORE_PATHFINDING);
+                else
+                    creature->ClearUnitState(UNIT_STATE_IGNORE_PATHFINDING);
+
+                // Makes a chase or a return home already under way build a new path
+                MotionMaster* motionMaster = creature->GetMotionMaster();
+                MovementGeneratorType const movementType = motionMaster->GetCurrentMovementGeneratorType();
+                if (movementType == CHASE_MOTION_TYPE || movementType == HOME_MOTION_TYPE)
+                    motionMaster->propagateSpeedChange();
+            }
+        }
+
         void Update(uint32 diff) override
         {
             scheduler.Update(diff);
+            UpdateRhinoGroupPathing();
 
             if (!_activateTimer)
                 return;
