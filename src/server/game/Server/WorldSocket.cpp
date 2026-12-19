@@ -713,7 +713,9 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         ///- Re-check ip locking (same check as in auth).
         if (account.IsLockedToIP)
         {
-            if (account.LastIP != ipAddress)
+            // Compare the stored value: with IP logging disabled it is a placeholder, and admitting the account
+            // would overwrite the IP it is locked to, leaving the authserver to reject every later login
+            if (account.LastIP != address)
             {
                 SendAuthResponseError(AUTH_FAILED);
                 LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, ipAddress);
