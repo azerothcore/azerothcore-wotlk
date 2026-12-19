@@ -50,6 +50,8 @@ namespace
     constexpr float ROOT_MOVE_TOLERANCE = 0.5f;
     constexpr uint32 ROOT_FORBIDDEN_MOVEMENT_FLAGS = MOVEMENTFLAG_MASK_MOVING &
         ~(MOVEMENTFLAG_PITCH_UP | MOVEMENTFLAG_PITCH_DOWN | MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+    constexpr uint32 FALL_CONTINUING_MOVEMENT_FLAGS = MOVEMENTFLAG_FALLING | MOVEMENTFLAG_SWIMMING |
+        MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_DISABLE_GRAVITY | MOVEMENTFLAG_ONTRANSPORT;
 
     bool IsWithinTransportBoardingRange(Position const& moverPos, Transport const* transport)
     {
@@ -791,7 +793,10 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
     }
 
     // fall damage generation (ignore in flight case that can be triggered also at lags in moment teleportation to another map).
-    if (opcode == MSG_MOVE_FALL_LAND && plrMover && !plrMover->IsInFlight())
+    // A fall the client ends without MSG_MOVE_FALL_LAND counts too, unless it ends in water, in the air or on a transport
+    bool const fallEnded = opcode == MSG_MOVE_FALL_LAND || (plrMover && opcode != MSG_MOVE_START_SWIM &&
+        plrMover->IsFallingByClient() && !movementInfo.HasMovementFlag(FALL_CONTINUING_MOVEMENT_FLAGS));
+    if (fallEnded && plrMover && !plrMover->IsInFlight())
     {
         plrMover->HandleFall(movementInfo);
 

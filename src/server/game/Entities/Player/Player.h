@@ -2382,8 +2382,12 @@ public:
         m_lastFallTime = time;
         m_lastFallZ = z;
         m_lastFallFromClient = false;
+        _lastFallServerTime = getMSTime();
+        _clientFallSplineId.reset();
     }
     void HandleFall(MovementInfo const& movementInfo);
+    // The client's last movement status was falling, and no server spline has moved the player since
+    [[nodiscard]] bool IsFallingByClient() const;
 
     [[nodiscard]] bool canFlyInZone(uint32 mapid, uint32 zone, SpellInfo const* bySpell);
 
@@ -3041,6 +3045,8 @@ private:
     uint32 m_lastFallTime;
     float  m_lastFallZ;
     bool   m_lastFallFromClient;
+    uint32 _lastFallServerTime = 0;
+    Optional<uint32> _clientFallSplineId;
 
     int32 m_MirrorTimer[MAX_TIMERS];
     uint8 m_MirrorTimerFlags;

@@ -27,6 +27,7 @@
 #include "Guild.h"
 #include "InstanceScript.h"
 #include "Language.h"
+#include "MoveSpline.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
@@ -2289,19 +2290,24 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type,
 void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,
                                          uint16              opcode)
 {
+    bool const falling = minfo.HasMovementFlag(MOVEMENTFLAG_FALLING);
+
     // A knockback restarts the client fall timer but keeps the fall start, so the timer no longer bounds the fall
     if (opcode == CMSG_MOVE_KNOCK_BACK_ACK)
-    {
         m_lastFallFromClient = false;
-        return;
-    }
-
-    if (m_lastFallTime >= minfo.fallTime ||
-        m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND)
+    // Once a fall is under way, the client fall timer no longer restarts it: a higher position, a landing or the
+    // client's fall reset still do
+    else if ((!(falling && IsFallingByClient()) && m_lastFallTime >= minfo.fallTime) ||
+        m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND || opcode == CMSG_MOVE_FALL_RESET)
     {
         SetFallInformation(minfo.fallTime, minfo.pos.GetPositionZ());
         m_lastFallFromClient = true;
     }
+
+    if (falling)
+        _clientFallSplineId = movespline->GetId();
+    else
+        _clientFallSplineId.reset();
 }
 
 void Player::UpdateSpecCount(uint8 count)

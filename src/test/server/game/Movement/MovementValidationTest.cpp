@@ -39,6 +39,7 @@ namespace
     constexpr uint32 TEST_ZEROBOX_DISPLAY_ID = 90103;
     constexpr uint32 TEST_VEHICLE_ID = 90104;
     constexpr uint32 TEST_SEAT_ID = 90105;
+    constexpr uint32 TEST_MAX_HEALTH = 10000;
 
     Position const StartPos(10.0f, 20.0f, 30.0f, 1.0f);
     Position const NearbyPos(20.0f, 20.0f, 30.0f, 1.0f);
@@ -215,8 +216,8 @@ namespace
             session->SetPlayer(player);
             player->SetSession(session);
             player->SetMap(GetTestMap());
-            player->SetMaxHealth(10000);
-            player->SetHealth(10000);
+            player->SetMaxHealth(TEST_MAX_HEALTH);
+            player->SetHealth(TEST_MAX_HEALTH);
             player->setDeathState(DeathState::Alive);
             player->AddToWorld();
 
@@ -289,6 +290,15 @@ namespace
             return packet;
         }
 
+
+        void SendFallStatus(Opcodes opcode, CapturePlayer* player, float z, uint32 flags, uint32 fallTime)
+        {
+            MovementInfo mi = MakeMovementInfo(player->GetGUID(),
+                Position(StartPos.GetPositionX(), StartPos.GetPositionY(), z, StartPos.GetOrientation()), flags);
+            mi.fallTime = fallTime;
+            WorldPacket packet = BuildMovePacket(opcode, player, mi);
+            player->GetSession()->HandleMovementOpcodes(packet);
+        }
         CapturePlayer* PlayerA = nullptr;
         CapturePlayer* PlayerB = nullptr;
 
@@ -1036,4 +1046,69 @@ TEST_F(MovementValidationTest, AcceptsMoveFlagChangeAckForOwnMover)
     ObjectGuid relayedGuid;
     relayed >> relayedGuid.ReadAsPacked();
     EXPECT_EQ(relayedGuid, PlayerA->GetGUID());
+}
+
+// Fall damage from the server-observed fall
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallLandWithZeroFallTimeUsesServerFallTime)
+{
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 60.0f, 0, 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+
+    SendFallStatus(MSG_MOVE_FALL_LAND, PlayerA, 30.0f, 0, 0);
+
+    // 1.2 s of falling bounds the 30 yard drop at about 21 yards: some damage, less than the full drop deals
+    uint32 const damage = TEST_MAX_HEALTH - PlayerA->GetHealth();
+    EXPECT_GT(damage, 1000u);
+    EXPECT_LT(damage, 2974u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallingStatusesWithZeroFallTimeKeepFallStart)
+{
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 60.0f, 0, 0);
+    SendFallStatus(MSG_MOVE_JUMP, PlayerA, 60.0f, MOVEMENTFLAG_FALLING, 0);
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 50.0f, MOVEMENTFLAG_FALLING, 0);
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 40.0f, MOVEMENTFLAG_FALLING, 0);
+
+    SendFallStatus(MSG_MOVE_FALL_LAND, PlayerA, 30.0f, 0, 2100);
+
+    // The fall started at 60: 30 yards, (0.018 * 30 - 0.2426) of max health
+    EXPECT_NEAR(double(TEST_MAX_HEALTH - PlayerA->GetHealth()), 2974.0, 2.0);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallEndedWithoutFallLandDealsDamage)
+{
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 60.0f, 0, 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 45.0f, MOVEMENTFLAG_FALLING, 1000);
+
+    SendFallStatus(MSG_MOVE_STOP, PlayerA, 30.0f, 0, 0);
+
+    uint32 const damage = TEST_MAX_HEALTH - PlayerA->GetHealth();
+    EXPECT_GT(damage, 1000u);
+    EXPECT_LT(damage, 2974u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallIntoWaterDealsNoDamage)
+{
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 60.0f, 0, 0);
+    SendFallStatus(MSG_MOVE_JUMP, PlayerA, 60.0f, MOVEMENTFLAG_FALLING, 0);
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 45.0f, MOVEMENTFLAG_FALLING, 1300);
+    SendFallStatus(MSG_MOVE_START_SWIM, PlayerA, 30.0f, MOVEMENTFLAG_SWIMMING, 0);
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 30.0f, MOVEMENTFLAG_SWIMMING, 0);
+
+    EXPECT_EQ(PlayerA->GetHealth(), TEST_MAX_HEALTH);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallLandFromGlitchedStartStillCappedByFallTime)
+{
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 100.0f, 0, 0);
+    SendFallStatus(MSG_MOVE_FALL_LAND, PlayerA, 30.0f, 0, 300);
+
+    EXPECT_EQ(PlayerA->GetHealth(), TEST_MAX_HEALTH);
 }
