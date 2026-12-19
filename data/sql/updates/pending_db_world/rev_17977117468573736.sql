@@ -1,16 +1,16 @@
 -- Vengeance Landing coast (Howling Fjord): Fjord Crows and Wild Worgs scavenging the Alliance and Forsaken corpses,
--- from WotLK Classic (3.4.x) and Retail (11.x) sniffs.
+-- from WotLK Classic (3.4.x) and Retail (9.1.5, 12.0.1) sniffs.
 
--- Alliance Corpse 24009 / Forsaken Corpse 24010: they play dead with Permanent Feign Death (29266) and stand state 0
--- (unit_flags2 2049 on create in every sniff), not with the dead stand state and emote. Burn Body makes the corpse
--- cast Fallen Combatant Credit (43297) on the burner, which credits the group, and it despawns about 18 s later
--- (16.8-19.3 s, 146 burns); it is back about 30 s after that (first CO2 47-53 s after the burn). 23 spots, all seen as
--- CO2: AC had 19, the four new ones are three Alliance and one Forsaken corpse.
-UPDATE `creature_template` SET `unit_flags2`=2049 WHERE `entry` IN (24009, 24010);
+-- Alliance Corpse 24009 / Forsaken Corpse 24010: in every sniffed create they play dead with Permanent Feign Death
+-- (29266), stand state 0, weapons out (sheath state 1) and unit_flags2 2049, not with the dead stand state and emote.
+-- Burn Body makes the corpse cast Fallen Combatant Credit (43297) on the burner, which credits the group, and it
+-- despawns about 18 s later (16.8-19.3 s, 146 burns); it is back about 30 s after that (first CO2 47-53 s after the
+-- burn). 23 spots, all seen as CO2: AC had 19, the four new ones are three Alliance and one Forsaken corpse.
+UPDATE `creature_template` SET `unit_flags2`=2049, `VerifiedBuild`=54261 WHERE `entry` IN (24009, 24010); -- (was 2048)
 DELETE FROM `creature_template_addon` WHERE `entry` IN (24009, 24010);
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
-(24009, 0, 0, 0, 1, 0, 0, '29266'), -- Alliance Corpse (was bytes1 7, emote 65)
-(24010, 0, 0, 0, 1, 0, 0, '29266'); -- Forsaken Corpse (was bytes1 7, emote 65)
+(24009, 0, 0, 0, 1, 0, 0, '29266'), -- Alliance Corpse (was bytes1 7, bytes2 0, emote 65)
+(24010, 0, 0, 0, 1, 0, 0, '29266'); -- Forsaken Corpse (was bytes1 7, bytes2 0, emote 65)
 UPDATE `creature` SET `position_x`=1870.1619, `position_y`=-5918.999, `position_z`=6.8383, `orientation`=1.2741, `spawntimesecs`=30, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=24009 AND `guid`=114782; -- Alliance Corpse (was spawntimesecs 60)
 UPDATE `creature` SET `position_x`=1818.4479, `position_y`=-5906.8735, `position_z`=6.4703, `orientation`=0.2618, `spawntimesecs`=30, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=24010 AND `guid`=114783; -- Forsaken Corpse (was spawntimesecs 60)
 UPDATE `creature` SET `position_x`=1842.9015, `position_y`=-5919.4795, `position_z`=6.693, `orientation`=0.2967, `spawntimesecs`=30, `VerifiedBuild`=52237, `CreateObject`=2 WHERE `id`=24010 AND `guid`=114784; -- Forsaken Corpse (was spawntimesecs 60)
@@ -58,9 +58,10 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 -- corpse most of the time; from where it starts the walk that corpse is 17 yd away (median, 90% within 29 yd), and two
 -- spawn points are 31 yd from their nearest corpse, hence the 35 yd search. A random Alliance or Forsaken corpse
 -- script runs; one with no corpse of its kind in range does nothing, which the shorter timer makes up for.
--- It stops at the edge of the body, 2.5 yd from its centre (corpse combat reach 1.5 plus contact distance 1).
+-- It stops at the edge of the body, 2.5 yd from its centre (corpse combat reach 1.5 plus contact distance 1). Phase 1
+-- lets it pick a corpse; it is in phase 2 from its arrival at the corpse until it is home again (or reset).
 -- Spawns: the spot each walk home ends at; Retail CO2s confirm all 11 (AC had 9). Powerful Bite: first cast
--- 0-13 s into the fight, then every 10-13 s (WotLK Classic and Retail).
+-- 1-13 s into the fight, then every 10-13 s (WotLK Classic and Retail).
 UPDATE `creature_template` SET `AIName`='SmartAI', `flags_extra`=`flags_extra`|134217728 WHERE `entry`=24128; -- CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI
 UPDATE `creature` SET `position_x`=1797.2562, `position_y`=-5828.2344, `position_z`=3.6347, `orientation`=0.0524, `wander_distance`=18, `VerifiedBuild`=66044, `CreateObject`=2 WHERE `id`=24128 AND `guid`=101979; -- Wild Worg (was wander 5)
 UPDATE `creature` SET `position_x`=1852.8158, `position_y`=-5935.6, `position_z`=7.6563, `orientation`=3.2114, `wander_distance`=18, `VerifiedBuild`=66044, `CreateObject`=2 WHERE `id`=24128 AND `guid`=101997; -- Wild Worg (was wander 5)
@@ -82,17 +83,20 @@ DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-52685, -52686, -101979, -10
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (2412800, 2412801, 2412802, 2412803) AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24128, 0, 0, 0, 0, 0, 100, 0, 1000, 13000, 10000, 13000, 0, 0, 11, 48287, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - In Combat - Cast ''Powerful Bite'''),
-(24128, 0, 1, 0, 1, 0, 100, 0, 10000, 80000, 30000, 80000, 0, 0, 87, 2412800, 2412801, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Out of Combat - Run Random Script'),
+(24128, 0, 1, 0, 1, 1, 100, 0, 10000, 80000, 30000, 80000, 0, 0, 87, 2412800, 2412801, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Out of Combat - Run Random Script (Phase 1)'),
 (24128, 0, 2, 0, 34, 0, 100, 0, 8, 1, 0, 0, 0, 0, 80, 2412802, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - On Point 1 Reached - Run Script'),
 (24128, 0, 3, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2412803, 1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - On Aggro - Run Script'),
+(24128, 0, 4, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - On Reset - Set Event Phase 1'),
+(24128, 0, 5, 0, 34, 0, 100, 0, 8, 2, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - On Point 2 Reached - Set Event Phase 1'),
 (2412800, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Set Walk'),
 (2412800, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 1, 0, 0, 1, 0, 0, 19, 24009, 35, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Move To Closest Creature ''Alliance Corpse'''),
 (2412801, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Set Walk'),
 (2412801, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 1, 0, 0, 1, 0, 0, 19, 24010, 35, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Move To Closest Creature ''Forsaken Corpse'''),
-(2412802, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 16000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Pause Movement'),
-(2412802, 9, 1, 0, 0, 0, 100, 0, 4000, 4000, 0, 0, 0, 0, 17, 416, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Set Emote State 416'),
-(2412802, 9, 2, 0, 0, 0, 100, 0, 11300, 11300, 0, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Set Emote State 0'),
-(2412802, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Do Action 1'),
+(2412802, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Set Event Phase 2'),
+(2412802, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 16000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Pause Movement'),
+(2412802, 9, 2, 0, 0, 0, 100, 0, 4000, 4000, 0, 0, 0, 0, 17, 416, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Set Emote State 416'),
+(2412802, 9, 3, 0, 0, 0, 100, 0, 11300, 11300, 0, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Set Emote State 0'),
+(2412802, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Do Action 1'),
 (2412803, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 17, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Wild Worg - Actionlist - Set Emote State 0'),
 (-102005, 0, 1000, 0, 72, 0, 100, 0, 1, 0, 0, 0, 0, 0, 69, 2, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1741.0292, -5914.329, 5.8689, 5.7421, 'Wild Worg - On Action 1 Done - Move To Spawn Point'),
 (-102004, 0, 1000, 0, 72, 0, 100, 0, 1, 0, 0, 0, 0, 0, 69, 2, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 1828.346, -5878.184, 7.6182, 0.9599, 'Wild Worg - On Action 1 Done - Move To Spawn Point'),
@@ -116,7 +120,7 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 -- beside it, pecks once (one-shot emote 35, 1.7 s after arriving, in all 33 visits) and rejoins its loop 33-35 s
 -- after arriving; visits start 34-131 s apart. From where it leaves the loop the corpse is 33 yd away (median,
 -- 3D), hence the 40 yd search. Spawns: the CO2 point each loop spline starts at. Eye Peck: first cast 2-13 s into the
--- fight, then every 2-10 s.
+-- fight, then every 2-10 s. The visit script runs until the crow rejoins its loop, so no new visit starts meanwhile.
 DELETE FROM `creature` WHERE `guid`=52684 AND `id`=23945;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (52684, 23945, 571, 0, 0, 1, 1, 0, 1797.1583, -6023.268, 7.2945, 3.664, 300, 0, 0, 6986, 0, 2, 0, 0, 0, '', 50664, 2, NULL); -- Fjord Crow
@@ -460,6 +464,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2394501, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 1, 0, 0, 1, 0, 0, 19, 24010, 40, 0, 0, 0, 0, 1, 0, 'Fjord Crow - Actionlist - Move To Closest Creature ''Forsaken Corpse'''),
 (2394502, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 33500, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Fjord Crow - Actionlist - Pause Movement'),
 (2394502, 9, 1, 0, 0, 0, 100, 0, 1700, 1700, 0, 0, 0, 0, 5, 35, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Fjord Crow - Actionlist - Play Emote 35'),
+(2394502, 9, 2, 0, 0, 0, 100, 0, 31800, 31800, 0, 0, 0, 0, 236, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Fjord Crow - Actionlist - Resume Movement'),
 (2394503, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 236, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Fjord Crow - Actionlist - Resume Movement');
 
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceGroup`=3 AND `SourceEntry`=23945 AND `SourceId`=0;
