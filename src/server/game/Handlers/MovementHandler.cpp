@@ -736,6 +736,10 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
 
 bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData)
 {
+    // Positions sent before the client applied a pending teleport are stale: keep the server one until the ack
+    if (plrMover && plrMover->IsBeingTeleported())
+        return false;
+
     Opcodes opcode = (Opcodes)recvData.GetOpcode();
     if (!VerifyMovementInfo(movementInfo, plrMover, mover, opcode))
         return false;
@@ -876,14 +880,14 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
-    if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
-    {
-        recvData.rfinish();                     // prevent warnings spam
-        return;
-    }
-
     if (opcode == CMSG_MOVE_SET_COLLISION_HGT_ACK)
     {
+        if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
+        {
+            recvData.rfinish();                     // prevent warnings spam
+            return;
+        }
+
         WorldPacket data(MSG_MOVE_SET_COLLISION_HGT, 18);
         WriteMovementInfo(&data, &movementInfo);
         data << newspeed; // new collision height
@@ -914,6 +918,22 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
             return;
     }
 
+    // skip all forced speed changes except last and unexpected
+    // in run/mounted case used one ACK and it must be skipped.m_forced_speed_changes[MOVE_RUN} store both.
+    // Counted before the movement is processed: an ack whose movement is ignored still answers its change
+    bool skipSpeedCheck = false;
+    if (_player->m_forced_speed_changes[force_move_type] > 0)
+    {
+        --_player->m_forced_speed_changes[force_move_type];
+        skipSpeedCheck = _player->m_forced_speed_changes[force_move_type] > 0;
+    }
+
+    if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
+    {
+        recvData.rfinish();                     // prevent warnings spam
+        return;
+    }
+
     sScriptMgr->AnticheatSetUnderACKmount(_player);
 
     SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[move_type];
@@ -922,14 +942,8 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
     data << newspeed;
     mover->SendMessageToSet(&data, _player);
 
-    // skip all forced speed changes except last and unexpected
-    // in run/mounted case used one ACK and it must be skipped.m_forced_speed_changes[MOVE_RUN} store both.
-    if (_player->m_forced_speed_changes[force_move_type] > 0)
-    {
-        --_player->m_forced_speed_changes[force_move_type];
-        if (_player->m_forced_speed_changes[force_move_type] > 0)
-            return;
-    }
+    if (skipSpeedCheck)
+        return;
 
     if (!_player->GetTransport() && std::fabs(_player->GetSpeed(move_type) - newspeed) > 0.01f)
     {

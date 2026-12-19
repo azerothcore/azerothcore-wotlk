@@ -291,6 +291,13 @@ namespace
         }
 
 
+        WorldPacket BuildKnockBackAckPacket(ObjectGuid guid, uint32 counter, Position const& pos)
+        {
+            WorldPacket packet = BuildRootAckPacket(CMSG_MOVE_KNOCK_BACK_ACK, guid, counter, pos, MOVEMENTFLAG_FALLING);
+            packet << float(-10.0f) << float(0.0f) << float(1.0f) << float(15.0f); // jump zspeed, sin, cos, xyspeed
+            return packet;
+        }
+
         void SendFallStatus(Opcodes opcode, CapturePlayer* player, float z, uint32 flags, uint32 fallTime)
         {
             MovementInfo mi = MakeMovementInfo(player->GetGUID(),
@@ -1111,4 +1118,35 @@ TEST_F(MovementValidationTest, FallLandFromGlitchedStartStillCappedByFallTime)
     SendFallStatus(MSG_MOVE_FALL_LAND, PlayerA, 30.0f, 0, 300);
 
     EXPECT_EQ(PlayerA->GetHealth(), TEST_MAX_HEALTH);
+}
+
+// Near teleport acks
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AckMovementIgnoredWhileNearTeleportPending)
+{
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    ASSERT_TRUE(PlayerA->IsBeingTeleportedNear());
+    PlayerA->ClearSentPackets();
+
+    Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+    PlayerA->m_forced_speed_changes[MOVE_RUN] = 1;
+    WorldPacket speedAck = BuildRootAckPacket(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos);
+    speedAck << PlayerA->GetSpeed(MOVE_RUN);
+    PlayerA->GetSession()->HandleForceSpeedChangeAck(speedAck);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
+    EXPECT_EQ(PlayerA->m_forced_speed_changes[MOVE_RUN], 0);
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+
+    PlayerA->KnockbackFrom(StartPos.GetPositionX() - 5.0f, StartPos.GetPositionY(), 15.0f, 10.0f);
+    WorldPacket knockBackAck = BuildKnockBackAckPacket(PlayerA->GetGUID(), PlayerA->GetSession()->GetOrderCounter() - 1,
+        sidePos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(knockBackAck);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
 }

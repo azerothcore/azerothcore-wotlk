@@ -1572,6 +1572,10 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
+    // Before the movement is processed: an ack whose movement is ignored still answers its change
+    if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
+        _player->SetPendingFlightChange(false);
+
     Player* plrMover = mover->ToPlayer();
 
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recv_data))
@@ -1581,9 +1585,6 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
     }
 
     sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
-
-    if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
-        _player->SetPendingFlightChange(false);
 
     Opcodes response;
 
