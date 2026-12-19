@@ -1179,3 +1179,19 @@ TEST_F(MovementValidationTest, NearTeleportFinishesOnlyOnItsOwnAck)
     EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
     EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), secondPos.GetPositionY());
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, UnackedNearTeleportFinishesAfterTimeout)
+{
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+
+    PlayerA->UpdateNearTeleportTimeout();
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+
+    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
+    PlayerA->UpdateNearTeleportTimeout();
+    EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+}

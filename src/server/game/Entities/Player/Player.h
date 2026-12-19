@@ -2699,6 +2699,8 @@ public:
     void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
     [[nodiscard]] uint32 GetNearTeleportAckCounter() const { return _nearTeleportAckCounter; }
+    static constexpr time_t NEAR_TELEPORT_ACK_TIMEOUT = 10; // seconds
+    void UpdateNearTeleportTimeout();
 
     static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
     static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;

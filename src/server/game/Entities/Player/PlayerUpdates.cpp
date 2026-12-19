@@ -421,6 +421,8 @@ void Player::Update(uint32 p_time)
         TeleportTo(teleportStore_dest, teleportStore_options);
     }
 
+    UpdateNearTeleportTimeout();
+
     if (!IsBeingTeleported() && bRequestForcedVisibilityUpdate)
     {
         bRequestForcedVisibilityUpdate = false;
@@ -2285,6 +2287,14 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type,
 {
     m_achievementMgr->UpdateAchievementCriteria(type, miscValue1, miscValue2,
                                                 unit);
+}
+
+void Player::UpdateNearTeleportTimeout()
+{
+    // Until the client acks a near teleport, the server keeps the old position: finish it as the ack would
+    if (IsBeingTeleportedNear() && !HasDelayedTeleport() && m_mover == this &&
+        GameTime::GetGameTime().count() >= GetSemaphoreTeleportNear() + NEAR_TELEPORT_ACK_TIMEOUT)
+        GetSession()->CompleteNearTeleport();
 }
 
 void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,
