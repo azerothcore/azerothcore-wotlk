@@ -2376,6 +2376,26 @@ SpellQueue.Enabled = 1
 SpellQueue.Window = 400
 
 #
+#    SpellBatching.Enabled
+#        Description: Enable PvP spell batching. In early retail WoW, two mages
+#                     could Polymorph each other in the same batch.
+#                     Only eligible hostile effects between player-controlled units
+#                     wait for the next batch. Cast times are unchanged.
+#        Default:     1 - (Enabled, blizzlike)
+#                     0 - (Disabled)
+
+SpellBatching.Enabled = 1
+
+#
+#    SpellBatching.Window
+#        Description: Shared batch window in milliseconds. Set to 0 to disable batching.
+#                     Invalid values fall back to 400 ms.
+#        Range:       0 - 400
+#        Default:     400 - (400ms, blizzlike)
+
+SpellBatching.Window = 400
+
+#
 ###################################################################################################
 
 ###################################################################################################
