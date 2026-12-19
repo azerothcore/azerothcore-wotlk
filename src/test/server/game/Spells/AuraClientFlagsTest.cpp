@@ -136,8 +136,8 @@ TEST_F(AuraClientFlagsTest, PassiveWithoutProcIsNotSent)
 
 TEST_F(AuraClientFlagsTest, PassiveThatCanProcIsSentAndNotCancelable)
 {
-    std::unique_ptr<SpellInfo> info = Build(PASSIVE_PROC_ID, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_PROC_TRIGGER_SPELL, true,
-        PROC_FLAG_DONE_MELEE_AUTO_ATTACK);
+    std::unique_ptr<SpellInfo> info = Build(PASSIVE_PROC_ID, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_PROC_TRIGGER_SPELL,
+        true, PROC_FLAG_DONE_MELEE_AUTO_ATTACK);
     AuraApplication* app = Apply(info.get(), _target, _target);
     ASSERT_NE(app, nullptr);
 
@@ -151,7 +151,8 @@ TEST_F(AuraClientFlagsTest, PassiveThatCanProcIsSentAndNotCancelable)
 // The client adds the quest XP bonus to the quest log's reward XP only when it has the aura
 TEST_F(AuraClientFlagsTest, PassiveQuestXpBonusIsSent)
 {
-    std::unique_ptr<SpellInfo> info = Build(PASSIVE_QUEST_XP_ID, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_XP_QUEST_PCT, true);
+    std::unique_ptr<SpellInfo> info = Build(PASSIVE_QUEST_XP_ID, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_XP_QUEST_PCT,
+        true);
     AuraApplication* app = Apply(info.get(), _target, _target);
     ASSERT_NE(app, nullptr);
 
@@ -162,7 +163,8 @@ TEST_F(AuraClientFlagsTest, PassiveQuestXpBonusIsSent)
 
 TEST_F(AuraClientFlagsTest, PassiveAreaAuraIsNotCancelable)
 {
-    std::unique_ptr<SpellInfo> info = Build(PASSIVE_AREA_ID, SPELL_EFFECT_APPLY_AREA_AURA_PARTY, SPELL_AURA_DUMMY, true);
+    std::unique_ptr<SpellInfo> info = Build(PASSIVE_AREA_ID, SPELL_EFFECT_APPLY_AREA_AURA_PARTY, SPELL_AURA_DUMMY,
+        true);
     AuraApplication* app = Apply(info.get(), _target, _target);
     ASSERT_NE(app, nullptr);
 
