@@ -2312,7 +2312,8 @@ void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,
     // Once a fall is under way, the client fall timer no longer restarts it: a higher position, a landing or the
     // client's fall reset still do
     else if ((!(falling && IsFallingByClient()) && m_lastFallTime >= minfo.fallTime) ||
-        m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND || opcode == CMSG_MOVE_FALL_RESET)
+             m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND ||
+             opcode == CMSG_MOVE_FALL_RESET)
     {
         SetFallInformation(minfo.fallTime, minfo.pos.GetPositionZ());
         m_lastFallFromClient = true;
