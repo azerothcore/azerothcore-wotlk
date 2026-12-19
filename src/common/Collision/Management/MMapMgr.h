@@ -68,7 +68,8 @@ namespace MMAP
 
         static std::shared_ptr<dtNavMesh> LoadNavMesh(uint32 mapId);
         static bool LoadTile(dtNavMesh* navMesh, uint32 mapId, int32 x, int32 y);
-        // True if the .mmap file of the map exists and the .mmtile file of the grid can be used by this core
+        // True if the .mmap file of the map holds its parameters and the .mmtile file of the grid has a valid header
+        // of this core's version. The rest of the tile is only read by LoadTile
         static bool ExistTile(uint32 mapId, int32 x, int32 y);
         static ManagedNavMeshQuery CreateNavMeshQuery(dtNavMesh* navMesh);
 

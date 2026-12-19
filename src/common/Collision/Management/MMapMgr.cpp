@@ -113,8 +113,12 @@ namespace MMAP
     bool MMapMgr::ExistTile(uint32 mapId, int32 x, int32 y)
     {
         std::string const dataDir = sConfigMgr->GetOption<std::string>("DataDir", ".");
+
+        // LoadNavMesh reads the parameters from the start of the .mmap file, an empty or cut off one has none
         std::error_code ec;
-        if (!std::filesystem::exists(Acore::StringFormat(MAP_FILE_NAME_FORMAT, dataDir, mapId), ec))
+        std::uintmax_t const mapFileSize =
+            std::filesystem::file_size(Acore::StringFormat(MAP_FILE_NAME_FORMAT, dataDir, mapId), ec);
+        if (ec || mapFileSize < sizeof(dtNavMeshParams))
             return false;
 
         MmapTileHeader fileHeader;

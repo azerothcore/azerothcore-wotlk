@@ -127,7 +127,13 @@ TerrainMapDataReadResult GridTerrainLoader::CheckMap(uint32 mapid, int gx, int g
         return TerrainMapDataReadResult::ReadError;
     }
 
-    if (header.mapMagic != MapMagic.asUInt || header.versionMagic != MapVersionMagic)
+    if (header.mapMagic != MapMagic.asUInt)
+    {
+        LOG_DEBUG("maps", "Map file '{}': not a map file", mapFileName);
+        return TerrainMapDataReadResult::ReadError;
+    }
+
+    if (header.versionMagic != MapVersionMagic)
     {
         LogOutdatedMap(Acore::StringFormat("Map file '{}' has the wrong format ({} v{}), {} v{} is expected.",
             mapFileName, std::string_view(reinterpret_cast<char const*>(&header.mapMagic), sizeof(header.mapMagic)),

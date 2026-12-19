@@ -33,7 +33,8 @@ public:
 
     void LoadTerrain();
 
-    // Checks the header of a .map file: Success, NotFound, ReadError or InvalidMagic (outdated)
+    // Checks the header of a .map file: Success, NotFound, ReadError (also if it is not a map file) or InvalidMagic
+    // (a map file of another version)
     static TerrainMapDataReadResult CheckMap(uint32 mapid, int gx, int gy);
     static bool ExistMap(uint32 mapid, int gx, int gy);
     static bool ExistVMap(uint32 mapid, int gx, int gy);
