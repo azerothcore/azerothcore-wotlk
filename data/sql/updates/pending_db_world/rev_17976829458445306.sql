@@ -234,6 +234,34 @@ UPDATE `creature` SET `position_x`=1545.8607, `position_y`=-5690.2773, `position
 UPDATE `creature` SET `position_x`=1523.4736, `position_y`=-5680.692, `position_z`=249.95306, `orientation`=1.6929693222045898, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=48120, `CreateObject`=2 WHERE `id`=23883 AND `guid`=102623; -- Forsaken Crossbowman, on its sniffed spot
 UPDATE `creature` SET `position_x`=1520.7262, `position_y`=-5680.3613, `position_z`=250.0329, `orientation`=1.849365234375, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=48120, `CreateObject`=2 WHERE `id`=23883 AND `guid`=102624; -- Forsaken Crossbowman, (was 1520.8, -5680.4)
 UPDATE `creature` SET `position_x`=1541.2806, `position_y`=-5697.2686, `position_z`=250.05884, `orientation`=1.6340596675872803, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=48120, `CreateObject`=2 WHERE `id`=24027 AND `guid`=116918; -- Sergeant Gorth, on its sniffed spot
+UPDATE `creature` SET `position_x`=1224.1422, `position_y`=-5289.7354, `position_z`=179.33165, `orientation`=5.462880611419678, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=23739 AND `guid`=113630; -- Valgarde Defender, on its sniffed spot
+UPDATE `creature` SET `position_x`=1220.5762, `position_y`=-5293.282, `position_z`=179.32535, `orientation`=5.445427417755127, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=23739 AND `guid`=113631; -- Valgarde Defender, on its sniffed spot
+UPDATE `creature` SET `position_x`=1223.9681, `position_y`=-5293.326, `position_z`=179.42557, `orientation`=5.55014705657959, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=24634 AND `guid`=101129; -- Lieutenant Icehammer, on its sniffed spot
+
+-- Winterskorn corpses west of the village: each spot rolls a Berserker, Rune-Seer or Elder at equal odds
+-- (WotLK Classic: 30 / 42 / 40 of 112 spawns over the five spots)
+UPDATE `creature` SET `position_x`=1212.2349, `position_y`=-5282.1934, `position_z`=178.76924, `orientation`=6.091198921203613, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=23666 AND `guid`=106509; -- Winterskorn Berserker, corpse on its sniffed spot
+UPDATE `creature` SET `position_x`=1247.4696, `position_y`=-5301.1455, `position_z`=178.55887, `orientation`=2.8972465991973877, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=23666 AND `guid`=106611; -- Winterskorn Berserker, corpse on its sniffed spot
+UPDATE `creature` SET `position_x`=1241.3195, `position_y`=-5319.0176, `position_z`=177.47768, `orientation`=0.890117883682251, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=23666 AND `guid`=106612; -- Winterskorn Berserker, corpse on its sniffed spot
+UPDATE `creature` SET `position_x`=1252.2603, `position_y`=-5307.5938, `position_z`=177.48703, `orientation`=0.8377580642700195, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=23666 AND `guid`=106613; -- Winterskorn Berserker, corpse on its sniffed spot
+UPDATE `creature` SET `position_x`=1226.8584, `position_y`=-5312.659, `position_z`=179.46478, `orientation`=3.961897373199463, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=23666 AND `guid`=106879; -- Winterskorn Berserker, corpse on its sniffed spot
+DELETE FROM `spawn_entry` WHERE `spawnType`=0 AND `spawnId` IN (106509, 106611, 106612, 106613, 106879);
+INSERT INTO `spawn_entry` (`spawnType`, `spawnId`, `Idx`, `entry`, `Probability`, `VerifiedBuild`) VALUES
+(0, 106509, 0, 23666, 1, 54261), -- Winterskorn Berserker
+(0, 106509, 1, 23667, 1, 53788), -- Winterskorn Rune-Seer
+(0, 106509, 2, 23670, 1, 52237), -- Winterskorn Elder
+(0, 106611, 0, 23666, 1, 53788), -- Winterskorn Berserker
+(0, 106611, 1, 23667, 1, 54261), -- Winterskorn Rune-Seer
+(0, 106611, 2, 23670, 1, 52237), -- Winterskorn Elder
+(0, 106612, 0, 23666, 1, 52237), -- Winterskorn Berserker
+(0, 106612, 1, 23667, 1, 48632), -- Winterskorn Rune-Seer
+(0, 106612, 2, 23670, 1, 54261), -- Winterskorn Elder
+(0, 106613, 0, 23666, 1, 54261), -- Winterskorn Berserker
+(0, 106613, 1, 23667, 1, 52237), -- Winterskorn Rune-Seer
+(0, 106613, 2, 23670, 1, 53788), -- Winterskorn Elder
+(0, 106879, 0, 23666, 1, 54261), -- Winterskorn Berserker
+(0, 106879, 1, 23667, 1, 52237), -- Winterskorn Rune-Seer
+(0, 106879, 2, 23670, 1, 53788); -- Winterskorn Elder
 
 -- Bjorn Halgurdsson hovers on his drake with the hover anim tier until insulted
 UPDATE `creature_addon` SET `bytes1`=33554432 WHERE `guid`=112513;
