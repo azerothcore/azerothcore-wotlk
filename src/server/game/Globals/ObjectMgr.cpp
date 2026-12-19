@@ -303,10 +303,15 @@ struct ObjectMgr::NameValidationRegexContainer
     // Slots 0..TOTAL_LOCALES-1 hold per-locale patterns; slot TOTAL_LOCALES holds language == -1 patterns.
     std::array<std::vector<boost::wregex>, TOTAL_LOCALES + 1> Patterns;
 
+    // Locale whose patterns are also used by locales without a real list of their own; set by SelectFallbackLocale()
+    std::size_t FallbackBucket = LOCALE_enUS;
+
     bool AddPattern(char const* pattern, int32 language, char const* dbcName);
-    bool Match(std::wstring const& wname, LocaleConstant locale, LocaleConstant defaultLocale) const;
+    void SelectFallbackLocale(LocaleConstant defaultLocale);
+    bool Match(std::wstring const& wname, LocaleConstant locale) const;
 
 private:
+    bool HasFewPatterns(std::size_t bucket, std::size_t reference) const;
     bool MatchBucket(std::wstring const& wname, std::size_t bucket) const;
 };
 
@@ -9157,6 +9162,32 @@ bool ObjectMgr::NameValidationRegexContainer::AddPattern(char const* pattern, in
     }
 }
 
+bool ObjectMgr::NameValidationRegexContainer::HasFewPatterns(std::size_t bucket, std::size_t reference) const
+{
+    // Less than a tenth of the reference list means the DBC has no real list for this locale
+    // (ruRU has a single NamesReserved.dbc row, locales registered by modules have none)
+    return bucket >= TOTAL_LOCALES || Patterns[bucket].size() * 10 < Patterns[reference].size();
+}
+
+void ObjectMgr::NameValidationRegexContainer::SelectFallbackLocale(LocaleConstant defaultLocale)
+{
+    std::size_t largestBucket = 0;
+    for (std::size_t bucket = 1; bucket < TOTAL_LOCALES; ++bucket)
+        if (Patterns[bucket].size() > Patterns[largestBucket].size())
+            largestBucket = bucket;
+
+    // Use the default DBC locale; if it has no real list either, enUS, then the locale with the largest list
+    FallbackBucket = largestBucket;
+    for (std::size_t bucket : { static_cast<std::size_t>(defaultLocale), static_cast<std::size_t>(LOCALE_enUS) })
+    {
+        if (!HasFewPatterns(bucket, largestBucket))
+        {
+            FallbackBucket = bucket;
+            break;
+        }
+    }
+}
+
 bool ObjectMgr::NameValidationRegexContainer::MatchBucket(std::wstring const& wname, std::size_t bucket) const
 {
     for (boost::wregex const& regex : Patterns[bucket])
@@ -9166,23 +9197,18 @@ bool ObjectMgr::NameValidationRegexContainer::MatchBucket(std::wstring const& wn
     return false;
 }
 
-bool ObjectMgr::NameValidationRegexContainer::Match(std::wstring const& wname, LocaleConstant locale,
-    LocaleConstant defaultLocale) const
+bool ObjectMgr::NameValidationRegexContainer::Match(std::wstring const& wname, LocaleConstant locale) const
 {
     if (MatchBucket(wname, TOTAL_LOCALES))
         return true;
 
     std::size_t const localeBucket = static_cast<std::size_t>(locale);
-    std::size_t const defaultBucket = static_cast<std::size_t>(defaultLocale);
     if (localeBucket < TOTAL_LOCALES && MatchBucket(wname, localeBucket))
         return true;
 
-    // A locale with less than a tenth of the default DBC locale's patterns has no real list in the DBC
-    // (ruRU has a single NamesReserved.dbc row, locales registered by modules have none), so it also uses
-    // the default DBC locale's patterns
-    if (defaultBucket < TOTAL_LOCALES && defaultBucket != localeBucket
-        && (localeBucket >= TOTAL_LOCALES || Patterns[localeBucket].size() * 10 < Patterns[defaultBucket].size()))
-        return MatchBucket(wname, defaultBucket);
+    // A locale without a real list of its own also uses the fallback locale's patterns
+    if (localeBucket != FallbackBucket && HasFewPatterns(localeBucket, FallbackBucket))
+        return MatchBucket(wname, FallbackBucket);
 
     return false;
 }
@@ -9246,6 +9272,7 @@ void ObjectMgr::LoadReservedPlayerNamesDBC()
             ++count;
     }
 
+    validators->SelectFallbackLocale(sWorld->GetDefaultDbcLocale());
     _reservedNamesDbcValidators = std::move(validators);
 
     LOG_INFO("server.loading", ">> Loaded {} reserved names from DBC in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
@@ -9268,8 +9295,7 @@ bool ObjectMgr::IsReservedName(std::string_view name, LocaleConstant locale) con
     if (HasGmSuffix(wstr) || IsReservedNameDB(wstr))
         return true;
 
-    return _reservedNamesDbcValidators
-        && _reservedNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale), sWorld->GetDefaultDbcLocale());
+    return _reservedNamesDbcValidators && _reservedNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale));
 }
 
 void ObjectMgr::AddReservedPlayerName(std::string const& name)
@@ -9350,6 +9376,7 @@ void ObjectMgr::LoadProfanityNamesFromDBC()
             ++count;
     }
 
+    validators->SelectFallbackLocale(sWorld->GetDefaultDbcLocale());
     _profanityNamesDbcValidators = std::move(validators);
 
     LOG_INFO("server.loading", ">> Loaded {} profanity names from DBC in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
@@ -9372,8 +9399,7 @@ bool ObjectMgr::IsProfanityName(std::string_view name, LocaleConstant locale) co
     if (IsProfanityNameDB(wstr))
         return true;
 
-    return _profanityNamesDbcValidators
-        && _profanityNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale), sWorld->GetDefaultDbcLocale());
+    return _profanityNamesDbcValidators && _profanityNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale));
 }
 
 void ObjectMgr::AddProfanityPlayerName(std::string const& name)
