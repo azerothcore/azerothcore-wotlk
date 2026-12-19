@@ -1,3 +1,4 @@
+-- DB update 2026_12_19_00 -> 2026_12_19_01
 --
 -- Schematic: Spellpower Goggles Xtreme joins the Vanilla Patterns 36-50 tree
 DELETE FROM `reference_loot_template` WHERE `Entry` = 1083650 AND `Item` = 10605;
