@@ -496,6 +496,12 @@ public:
     void DelayedChannel();
     uint32 getState() const { return m_spellState; }
     void setState(uint32 state) { m_spellState = state; }
+    // hits wait for the next batch boundary (see SpellBatching.h)
+    bool IsBatched() const { return _batched; }
+    // game time (ms) of the boundary a batched spell's hits resolve on
+    uint64 GetBatchResolveTime() const { return _batchResolveTime; }
+    // hits resolve later than the cast: travel time or batch; state can change in between
+    bool HasDelayedHit() const { return m_spellInfo->Speed > 0.0f || _batched; }
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
     void MarkProjectilePositionUpdated() { _projectilePositionUpdated = true; }
     bool HasUpdatedMissileTrajectory() const { return _missileTrajectoryUpdated; }
@@ -592,6 +598,8 @@ public:
 
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
+    void PrepareBatchDelay();
+    bool AlignBatchDelay(); // true: the batch boundary has already passed
     bool IsNeedSendToClient(bool go) const;
 
     CurrentSpellTypes GetCurrentContainer() const;
@@ -813,6 +821,9 @@ public:
     TriggerCastFlags _triggeredCastFlags;
     bool _fromPreDeathAura{false};
     bool _projectilePositionUpdated{false};
+    bool _batched{false};
+    uint64 _batchResolveTime{0};                        // game time (ms) of the boundary the hits resolve on
+    uint64 _batchCastTime{0};                           // game time (ms) the batched spell was cast
     bool _missileTrajectoryUpdated{false};
 
     // if need this can be replaced by Aura copy

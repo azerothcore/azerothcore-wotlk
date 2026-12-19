@@ -2376,6 +2376,28 @@ SpellQueue.Enabled = 1
 SpellQueue.Window = 400
 
 #
+#    SpellBatching.Enabled
+#        Description: Resolve spell hits of players and pets (and creature drains) and player melee
+#                     swings on a shared batch boundary, like the original servers did: a cast
+#                     completes at once, its effects on other units land on the next boundary.
+#                     `spell_batching` overrides single spells.
+#                     Vanish, DoT munching, spell magnets, delayed charge drops (spell_proc attribute
+#                     0x200) and the PvP combat timer follow the batch; disabled, there is no munching.
+#        Default:     1 - (Enabled, Blizzlike)
+#                     0 - (Disabled)
+
+SpellBatching.Enabled = 1
+
+#
+#    SpellBatching.Window
+#        Description: Batch window in milliseconds. 0 disables batching. A value above 1000 is
+#                     rejected and the default is used.
+#        Range:       0 - 1000
+#        Default:     400 - (400ms)
+
+SpellBatching.Window = 400
+
+#
 ###################################################################################################
 
 ###################################################################################################
@@ -5062,13 +5084,6 @@ Calculate.Gameoject.Zone.Area.Data = 0
 #        Default:     71 - (Blizzlike)
 
 DailyRBGArenaPoints.MinLevel = 71
-
-#
-#    MunchingBlizzlike.Enabled
-#        Description: Enable the Blizzlike implementation of munching with e.g. Warrior's Rend or Mage's Ignite
-#        Default:     1 - (Blizzlike)
-
-MunchingBlizzlike.Enabled = 1
 
 #
 #    Daze.Enabled

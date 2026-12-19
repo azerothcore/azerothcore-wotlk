@@ -22,6 +22,7 @@
 #include "Unit.h"
 
 class Unit;
+class Spell;
 class SpellInfo;
 struct SpellModifier;
 struct ProcTriggerSpell;
@@ -86,6 +87,7 @@ public:
 
 class Aura
 {
+    friend class AuraChargeResetTest;
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
 public:
     typedef std::map<ObjectGuid, AuraApplication*> ApplicationMap;
@@ -142,6 +144,7 @@ public:
 
     uint8 GetCharges() const { return m_procCharges; }
     void SetCharges(uint8 charges);
+    void ResetCharges(uint8 charges); // a refresh: also cancels the drops of charges used in the current batch
     uint8 CalcMaxCharges(Unit* caster) const;
     uint8 CalcMaxCharges() const { return CalcMaxCharges(GetCaster()); }
     bool ModCharges(int32 num, AuraRemoveMode removeMode = AURA_REMOVE_BY_DEFAULT);
@@ -205,7 +208,7 @@ public:
     uint8 GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const;
     float CalcProcChance(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
     void TriggerProcOnEvent(uint8 procEffectMask, AuraApplication* aurApp, ProcEventInfo& eventInfo);
-    void ConsumeProcCharges(SpellProcEntry const* procEntry);
+    void ConsumeProcCharges(SpellProcEntry const* procEntry, Spell const* procSpell = nullptr);
 
     // AuraScript
     void LoadScripts();
@@ -253,6 +256,9 @@ public:
 
 private:
     void _DeleteRemovedApplications();
+    bool DelaysChargeDrop(SpellProcEntry const* procEntry) const;
+    void SetPendingDropTime(Spell const* consumingSpell);
+    void DropPendingCharges();
 
 protected:
     SpellInfo const* const m_spellInfo;
@@ -283,6 +289,11 @@ protected:
 
 private:
     Unit::AuraApplicationList m_removedApplications;
+
+    // charges and stacks used in the current batch, dropped on its boundary (PROC_ATTR_DELAYED_CHARGE_DROP)
+    uint8 _pendingChargeDrops{0};
+    uint8 _pendingStackDrops{0};
+    uint64 _pendingDropTime{0};
 
     SpellInfo const* m_triggeredByAuraSpellInfo;
 };

@@ -1833,6 +1833,7 @@ void Player::RegenerateAll()
     //    return;
 
     m_regenTimerCount += m_regenTimer;
+    _regenTimerCountTime = GameTime::GetGameTimeMS().count();
     m_foodEmoteTimerCount += m_regenTimer;
 
     Regenerate(POWER_ENERGY);

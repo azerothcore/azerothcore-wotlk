@@ -986,6 +986,11 @@ public:
     [[nodiscard]] ObjectGuid const& GetLastDamagedTargetGuid() const { return _lastDamagedTargetGuid; }
 
     void AttackerStateUpdate (Unit* victim, WeaponAttackType attType = BASE_ATTACK, bool extra = false, bool ignoreCasting = false);
+    // a player's swing, resolved on the next batch boundary (see SpellBatching.h)
+    void ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime,
+        bool nextSwingQueued);
+    // a next-swing spell (Heroic Strike) waits for the swing; one that already swung no longer counts
+    [[nodiscard]] bool HasQueuedNextSwingSpell() const;
 
     // Weapons systems
     [[nodiscard]] bool haveOffhandWeapon() const;
@@ -1612,7 +1617,9 @@ public:
 
     // set withDelayed to true to interrupt delayed spells too
     // delayed+channeled spells are always interrupted
-    void InterruptNonMeleeSpells(bool withDelayed, uint32 spellid = 0, bool withInstant = true, bool bySelf = false);
+    // withBatched false: a spell already cast that waits for its spell batch still lands
+    void InterruptNonMeleeSpells(bool withDelayed, uint32 spellid = 0, bool withInstant = true, bool bySelf = false,
+        bool withBatched = true);
 
     // target dependent range checks
     float GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const;
@@ -1622,7 +1629,8 @@ public:
     [[nodiscard]] uint32 GetInterruptMask() const { return m_interruptMask; }
     void AddInterruptMask(uint32 mask) { m_interruptMask |= mask; }
     void UpdateInterruptMask();
-    void InterruptSpell(CurrentSpellTypes spellType, bool withDelayed = true, bool withInstant = true, bool bySelf = false);
+    void InterruptSpell(CurrentSpellTypes spellType, bool withDelayed = true, bool withInstant = true,
+        bool bySelf = false, bool withBatched = true);
     bool isSpellBlocked(Unit* victim, SpellInfo const* spellProto, WeaponAttackType attackType = BASE_ATTACK);
     void FinishSpell(CurrentSpellTypes spellType, bool ok = true);
 
@@ -2116,7 +2124,7 @@ public:
 
     typedef std::unordered_multimap<uint32 /*type*/, uint32 /*spellId*/> SpellImmuneContainer;
     SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
-    uint32 m_lastSanctuaryTime;
+    uint64 m_lastSanctuaryTime;
 
     // pet auras
     typedef std::set<PetAura const*> PetAuraSet;
@@ -2241,6 +2249,8 @@ protected:
     bool _instantCast;
 
 private:
+    void ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim);
+
     // Legacy proc handlers removed - all procs now use AuraScripts and spell_proc table
     bool HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura);
     bool HandleAuraRaidProcFromCharge(AuraEffect* triggeredByAura);
@@ -2286,6 +2296,8 @@ private:
     bool _vehicleExitVoluntary{false}; // set by ExitVehicle while the CONTROL_VEHICLE aura removal runs _ExitVehicle
 
     uint32 _lastExtraAttackSpell;
+    uint64 _lastBatchedSwingTime{0}; // game time a batched swing last resolved
+    std::optional<bool> _batchedSwingNextSwingQueued; // set while a swing resolves
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale

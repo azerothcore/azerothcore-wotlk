@@ -1,0 +1,89 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#ifndef ACORE_SPELL_BATCHING_H
+#define ACORE_SPELL_BATCHING_H
+
+#include "Define.h"
+
+class EventProcessor;
+class SpellInfo;
+
+// `spell_batching`.`Flags`
+enum SpellBatchingFlags : uint8
+{
+    SPELL_BATCHING_FLAG_ALWAYS            = 0x01, // batch a player's cast on another unit the rules would not (procs)
+    SPELL_BATCHING_FLAG_NEVER             = 0x02, // never batch
+    SPELL_BATCHING_FLAG_NEVER_VS_CREATURE = 0x04, // never batch on a target no player controls
+    SPELL_BATCHING_FLAG_ALWAYS_ANY        = 0x08, // batch on any unit, from any caster (enrage on self, creatures)
+
+    SPELL_BATCHING_FLAG_ALL               = SPELL_BATCHING_FLAG_ALWAYS | SPELL_BATCHING_FLAG_NEVER |
+                                            SPELL_BATCHING_FLAG_NEVER_VS_CREATURE | SPELL_BATCHING_FLAG_ALWAYS_ANY
+};
+
+// What the batching rules need to know about one cast on one target.
+struct SpellBatchContext
+{
+    bool CasterIsPlayerControlled = false;      // a player, or a unit a player owns or charms
+    bool CasterIsTotem = false;
+    bool TargetIsCaster = false;
+    bool TargetIsPlayerControlled = false;
+    bool Triggered = false;
+    bool TriggeredByAura = false;               // cast by an aura's proc
+    bool TriggeredByInstantProcAura = false;    // ... whose aura has SPELL_ATTR3_INSTANT_TARGET_PROCS
+    bool HasDestination = false;                // ground-targeted, has its own delay path
+    bool AutoRepeat = false;
+    uint8 Flags = 0;                            // SpellBatchingFlags from `spell_batching`
+    SpellInfo const* Parent = nullptr;          // the spell that triggers this one (SpellMgr::GetSpellBatchingParent)
+    uint8 ParentFlags = 0;                      // the parent's SpellBatchingFlags
+};
+
+namespace SpellBatching
+{
+    // Milliseconds from now until the next shared batch boundary; 0 when window is 0.
+    AC_GAME_API uint32 GetDelayToNextBatch(uint64 nowMs, uint32 window);
+
+    // Same, from game time and the configured window; 0 when batching is off.
+    AC_GAME_API uint32 GetDelayToNextBatch();
+
+    // Whether batching is on (SpellBatching.Enabled and a window above 0).
+    AC_GAME_API bool IsEnabled();
+
+    // Configured window in milliseconds, 0 when batching is off.
+    AC_GAME_API uint32 GetWindow();
+
+    // Event time of the next batch boundary on this processor; without batching, its next update. For work that has to
+    // run after the current spell: proc casts, DoT munching, spell magnet charges.
+    AC_GAME_API uint64 CalculateBatchEventTime(EventProcessor const& events);
+
+    // Whether a hostile hit launched at launchTime (game time, ms) is absorbed by the target's Sanctuary (Vanish):
+    // it is when the Sanctuary came during the batch the hit was launched in, or later. Without batching: at launch
+    // or later.
+    AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime);
+    AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime, uint32 window);
+
+    // Game time (ms) a unit's PvP combat refreshed at now ends: on its 2 s regen tick (nextRegenTick: game time of
+    // the next one), the first one more than timeout after the batch the refresh belongs to, seen on its batch
+    // boundary. With 400 ms batches and a 5 s timeout combat lasts 5.2 to 6.8 s. Without a regen tick: that
+    // batch + timeout.
+    AC_GAME_API uint64 GetPvPCombatEnd(uint64 now, uint32 window, uint32 timeout, uint64 const* nextRegenTick);
+
+    // Whether this spell's hit on one target waits for the next batch.
+    AC_GAME_API bool IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext const& context);
+}
+
+#endif
