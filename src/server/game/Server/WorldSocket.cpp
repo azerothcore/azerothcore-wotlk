@@ -710,11 +710,11 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         if (IpLocationRecord const* location = sIPLocation->GetLocationRecord(ipAddress))
             _ipCountry = location->CountryCode;
 
-        ///- Re-check ip locking (same check as in auth).
+        ///- Re-check ip locking.
         if (account.IsLockedToIP)
         {
-            // Unlike in auth, refuse outright without IP logging: the lock can't be checked, and admitting the
-            // account would replace the IP it is locked to with the placeholder
+            // Refuse outright without IP logging: admitting the account would replace the IP it is locked to with
+            // the placeholder, and the authserver would then reject every later login
             bool const ipLoggingEnabled = sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE);
             if (!ipLoggingEnabled || account.LastIP != ipAddress)
             {

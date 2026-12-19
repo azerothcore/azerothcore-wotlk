@@ -663,7 +663,8 @@ IPLocationFile = ""
 #                     (Appender type 3) writes them to the logs table. IP bans are stored
 #                     as given. The authserver has its own setting for the IPs it stores.
 #                     Accounts locked to an IP cannot log in while this is disabled, as the
-#                     lock can't be checked without a stored IP. Country locks are unaffected.
+#                     worldserver can't store the IP they are locked to. Country locks are
+#                     unaffected.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled)
 
