@@ -277,9 +277,9 @@ std::string const& WorldSession::GetPlayerName() const
     return _player ? _player->GetName() : DefaultPlayerName;
 }
 
-std::string WorldSession::GetLoggableRemoteAddress() const
+std::string WorldSession::GetLoggableAddress(std::string const& address)
 {
-    return sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE) ? m_Address : "0.0.0.0";
+    return sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE) ? address : "0.0.0.0";
 }
 
 std::string WorldSession::GetPlayerInfo() const

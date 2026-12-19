@@ -643,7 +643,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
     std::string ipAddress = GetRemoteIpAddress().to_string();
 
     // For hook purposes, we get Remoteaddress at this point.
-    std::string address = sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE) ? ipAddress : "0.0.0.0";
+    std::string address = WorldSession::GetLoggableAddress(ipAddress);
 
     LoginDatabasePreparedStatement* stmt = nullptr;
 
@@ -713,12 +713,17 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         ///- Re-check ip locking (same check as in auth).
         if (account.IsLockedToIP)
         {
-            // Compare the stored value: with IP logging disabled it is a placeholder, and admitting the account
-            // would overwrite the IP it is locked to, leaving the authserver to reject every later login
-            if (account.LastIP != address)
+            // Unlike in auth, refuse outright without IP logging: the lock can't be checked, and admitting the
+            // account would replace the IP it is locked to with the placeholder
+            bool const ipLoggingEnabled = sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE);
+            if (!ipLoggingEnabled || account.LastIP != ipAddress)
             {
                 SendAuthResponseError(AUTH_FAILED);
-                LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, ipAddress);
+                if (!ipLoggingEnabled)
+                    LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account is locked to an IP, but AllowLoggingIPAddressesInDatabase is disabled).");
+                else
+                    LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, ipAddress);
+
                 // We could log on hook only instead of an additional db log, however action logger is config based. Better keep DB logging as well
                 sScriptMgr->OnFailedAccountLogin(account.Id);
                 DelayedCloseSocket();

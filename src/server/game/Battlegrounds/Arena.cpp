@@ -260,7 +260,7 @@ void Arena::EndBattleground(TeamId winnerTeamId)
                 stmt2->SetData(3, arenaLogEntryData.Guid);
                 stmt2->SetData(4, arenaLogEntryData.ArenaTeamId);
                 stmt2->SetData(5, arenaLogEntryData.Acc);
-                stmt2->SetData(6, sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE) ? arenaLogEntryData.IP : "0.0.0.0");
+                stmt2->SetData(6, WorldSession::GetLoggableAddress(arenaLogEntryData.IP));
                 stmt2->SetData(7, arenaLogEntryData.DamageDone);
                 stmt2->SetData(8, arenaLogEntryData.HealingDone);
                 stmt2->SetData(9, arenaLogEntryData.KillingBlows);
