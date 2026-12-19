@@ -683,7 +683,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         if (wardenActive && account.OS != "Win" && account.OS != "OSX")
         {
             SendAuthResponseError(AUTH_REJECT);
-            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Client {} attempted to log in using invalid client OS ({}).", address, account.OS);
+            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Client {} attempted to log in using invalid client OS ({}).", ipAddress, account.OS);
             DelayedCloseSocket();
             return;
         }
@@ -702,7 +702,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         if (sha.GetDigest() != authSession->Digest)
         {
             SendAuthResponseError(AUTH_FAILED);
-            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Authentication failed for account: {} ('{}') address: {}", account.Id, authSession->Account, address);
+            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Authentication failed for account: {} ('{}') address: {}", account.Id, authSession->Account, ipAddress);
             DelayedCloseSocket();
             return;
         }
@@ -764,14 +764,14 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         SendAuthResponseError(AUTH_REJECT);
         LOG_ERROR("network",
             "WorldSocket::HandleAuthSession: Rejecting account {} ('{}') from {} due to invalid addon info.",
-            account.Id, authSession->Account, address);
+            account.Id, authSession->Account, ipAddress);
         DelayedCloseSocket();
         return;
     }
 
     if (!sToCloud9Sidecar->ClusterModeEnabled())
     {
-        LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, address);
+        LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, ipAddress);
 
         // Update the last_ip in the database as it was successful for login
         stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_LAST_IP);
