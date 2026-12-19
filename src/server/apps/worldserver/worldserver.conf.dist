@@ -2003,8 +2003,9 @@ DeclinedNames = 0
 #        Description: Use the Reserved Filter from DBC (NamesReserved.dbc) for the client's locale.
 #                     Prevents Player & Pet names from containing reserved names.
 #                     Guild and arena team names are not checked against it.
-#                     Locales with (almost) no list of their own in the DBC (ruRU, locales
-#                     added by modules) also use the patterns of the DBC.Locale locale.
+#                     Locales with (almost) no list of their own in the DBC (less than a
+#                     tenth of the enUS list: ruRU, locales added by modules) also use
+#                     the patterns of the DBC.Locale locale.
 #                     If DBC.Locale has no list either, enUS (or else the locale with the
 #                     largest list) is used instead.
 #                     Names in the reserved_name table and names ending in "gm" are
@@ -2018,8 +2019,9 @@ StrictNames.Reserved = 1
 #    StrictNames.Profanity
 #        Description: Use the Profanity Filter from DBC (NamesProfanity.dbc) for the client's locale.
 #                     Prevents Player, Pet & Charter names from containing profanity.
-#                     Locales with (almost) no list of their own in the DBC (locales added
-#                     by modules) also use the patterns of the DBC.Locale locale.
+#                     Locales with (almost) no list of their own in the DBC (less than a
+#                     tenth of the enUS list: locales added by modules) also use the
+#                     patterns of the DBC.Locale locale.
 #                     If DBC.Locale has no list either, enUS (or else the locale with the
 #                     largest list) is used instead.
 #        Default:     1 - Enabled

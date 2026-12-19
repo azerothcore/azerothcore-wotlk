@@ -303,7 +303,9 @@ struct ObjectMgr::NameValidationRegexContainer
     // Slots 0..TOTAL_LOCALES-1 hold per-locale patterns; slot TOTAL_LOCALES holds language == -1 patterns.
     std::array<std::vector<boost::wregex>, TOTAL_LOCALES + 1> Patterns;
 
-    // Locale whose patterns are also used by locales without a real list of their own; set by SelectFallbackLocale()
+    // Set by SelectFallbackLocale(): the list size a locale is compared against, and the locale whose patterns
+    // are also used by locales without a real list of their own
+    std::size_t ReferenceSize = 0;
     std::size_t FallbackBucket = LOCALE_enUS;
 
     bool AddPattern(char const* pattern, int32 language, char const* dbcName);
@@ -311,7 +313,7 @@ struct ObjectMgr::NameValidationRegexContainer
     bool Match(std::wstring const& wname, LocaleConstant locale) const;
 
 private:
-    bool HasFewPatterns(std::size_t bucket, std::size_t reference) const;
+    bool HasNoRealList(std::size_t bucket) const;
     bool MatchBucket(std::wstring const& wname, std::size_t bucket) const;
 };
 
@@ -9162,11 +9164,11 @@ bool ObjectMgr::NameValidationRegexContainer::AddPattern(char const* pattern, in
     }
 }
 
-bool ObjectMgr::NameValidationRegexContainer::HasFewPatterns(std::size_t bucket, std::size_t reference) const
+bool ObjectMgr::NameValidationRegexContainer::HasNoRealList(std::size_t bucket) const
 {
     // Less than a tenth of the reference list means the DBC has no real list for this locale
     // (ruRU has a single NamesReserved.dbc row, locales registered by modules have none)
-    return bucket >= TOTAL_LOCALES || Patterns[bucket].size() * 10 < Patterns[reference].size();
+    return bucket >= TOTAL_LOCALES || Patterns[bucket].size() * 10 < ReferenceSize;
 }
 
 void ObjectMgr::NameValidationRegexContainer::SelectFallbackLocale(LocaleConstant defaultLocale)
@@ -9176,11 +9178,14 @@ void ObjectMgr::NameValidationRegexContainer::SelectFallbackLocale(LocaleConstan
         if (Patterns[bucket].size() > Patterns[largestBucket].size())
             largestBucket = bucket;
 
+    // Compare against the enUS list, or against the largest list if the DBC has no enUS rows
+    ReferenceSize = Patterns[LOCALE_enUS].empty() ? Patterns[largestBucket].size() : Patterns[LOCALE_enUS].size();
+
     // Use the default DBC locale; if it has no real list either, enUS, then the locale with the largest list
     FallbackBucket = largestBucket;
     for (std::size_t bucket : { static_cast<std::size_t>(defaultLocale), static_cast<std::size_t>(LOCALE_enUS) })
     {
-        if (!HasFewPatterns(bucket, largestBucket))
+        if (!HasNoRealList(bucket))
         {
             FallbackBucket = bucket;
             break;
@@ -9207,7 +9212,7 @@ bool ObjectMgr::NameValidationRegexContainer::Match(std::wstring const& wname, L
         return true;
 
     // A locale without a real list of its own also uses the fallback locale's patterns
-    if (localeBucket != FallbackBucket && HasFewPatterns(localeBucket, FallbackBucket))
+    if (localeBucket != FallbackBucket && HasNoRealList(localeBucket))
         return MatchBucket(wname, FallbackBucket);
 
     return false;

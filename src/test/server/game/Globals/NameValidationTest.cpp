@@ -23,6 +23,13 @@
 
 namespace
 {
+    // Enough patterns to make a real list, so a locale with one or two patterns counts as having none
+    constexpr char const* FullNameList[] =
+    {
+        "\\<arthas\\>", "\\<thrall\\>", "\\<blizzard", "\\<jaina\\>", "\\<sylvanas\\>", "\\<illidan\\>",
+        "\\<varian\\>", "\\<garrosh\\>", "\\<uther\\>", "\\<tirion\\>", "\\<malygos\\>", "\\<onyxia\\>"
+    };
+
     class NameValidationTest : public ::testing::Test
     {
     protected:
@@ -89,6 +96,7 @@ TEST_F(NameValidationTest, PerLocaleReservedAndProfanityFilters)
     AddReservedDbc(1, "\\<devin\\>", LOCALE_frFR);
     AddReservedDbc(2, "\\<garde\\>", LOCALE_frFR);
     AddReservedDbc(3, "\\<CON\\>", -1);
+    // enUS has a list of its own, so it does not fall back to the frFR patterns
     AddReservedDbc(4, "\\<arthas\\>", LOCALE_enUS);
     AddReservedDbc(5, "\\<thrall\\>", LOCALE_enUS);
     AddProfanityDbc(1, "blanc", LOCALE_frFR);
@@ -244,14 +252,8 @@ TEST_F(NameValidationTest, NormalizePlayerNameKeepsLeadingSharpS)
 
 TEST_F(NameValidationTest, SparseLocalesFallBackToDefaultLocale)
 {
-    static char const* const enUSNames[] =
-    {
-        "\\<arthas\\>", "\\<thrall\\>", "\\<blizzard", "\\<jaina\\>", "\\<sylvanas\\>", "\\<illidan\\>",
-        "\\<varian\\>", "\\<garrosh\\>", "\\<uther\\>", "\\<tirion\\>", "\\<malygos\\>", "\\<onyxia\\>"
-    };
-
     uint32 id = 1;
-    for (char const* pattern : enUSNames)
+    for (char const* pattern : FullNameList)
         AddReservedDbc(id++, pattern, LOCALE_enUS);
 
     AddReservedDbc(id++, "\\<devin\\>", LOCALE_frFR);
@@ -307,14 +309,8 @@ TEST_F(NameValidationTest, SparseDefaultLocaleFallsBackToFullList)
 {
     ON_CALL(*_worldMock, GetDefaultDbcLocale()).WillByDefault(::testing::Return(LOCALE_ruRU));
 
-    static char const* const fullList[] =
-    {
-        "\\<arthas\\>", "\\<thrall\\>", "\\<blizzard", "\\<jaina\\>", "\\<sylvanas\\>", "\\<illidan\\>",
-        "\\<varian\\>", "\\<garrosh\\>", "\\<uther\\>", "\\<tirion\\>", "\\<malygos\\>", "\\<onyxia\\>"
-    };
-
     uint32 id = 1;
-    for (char const* pattern : fullList)
+    for (char const* pattern : FullNameList)
         AddReservedDbc(id++, pattern, LOCALE_enUS);
 
     AddReservedDbc(id++, "\\<devin\\>", LOCALE_frFR);
@@ -339,14 +335,8 @@ TEST_F(NameValidationTest, SparseDefaultLocaleWithoutEnUSListUsesLargestList)
 {
     ON_CALL(*_worldMock, GetDefaultDbcLocale()).WillByDefault(::testing::Return(LOCALE_ruRU));
 
-    static char const* const fullList[] =
-    {
-        "\\<arthas\\>", "\\<thrall\\>", "\\<blizzard", "\\<jaina\\>", "\\<sylvanas\\>", "\\<illidan\\>",
-        "\\<varian\\>", "\\<garrosh\\>", "\\<uther\\>", "\\<tirion\\>", "\\<malygos\\>", "\\<onyxia\\>"
-    };
-
     uint32 id = 1;
-    for (char const* pattern : fullList)
+    for (char const* pattern : FullNameList)
         AddReservedDbc(id++, pattern, LOCALE_deDE);
 
     AddReservedDbc(id++, "\\<devin\\>", LOCALE_frFR);
@@ -361,4 +351,35 @@ TEST_F(NameValidationTest, SparseDefaultLocaleWithoutEnUSListUsesLargestList)
     // frFR keeps its own list
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Devin", true, LOCALE_frFR), CHAR_NAME_RESERVED);
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_frFR), CHAR_NAME_SUCCESS);
+}
+
+TEST_F(NameValidationTest, ModuleLocalesUseDefaultLocaleProfanityList)
+{
+    ON_CALL(*_worldMock, GetDefaultDbcLocale()).WillByDefault(::testing::Return(LOCALE_ruRU));
+
+    // enUS: 12 patterns, zhCN (largest): 24 patterns, ruRU: 2 patterns. ruRU has more than a tenth of
+    // the enUS list, so it has a real list even though it has less than a tenth of the zhCN list.
+    uint32 id = 1;
+    for (char const* pattern : FullNameList)
+        AddProfanityDbc(id++, pattern, LOCALE_enUS);
+
+    for (uint32 i = 0; i < 2; ++i)
+        for (char const* pattern : FullNameList)
+            AddProfanityDbc(id++, pattern, LOCALE_zhCN);
+
+    AddProfanityDbc(id++, "\\<durak\\>", LOCALE_ruRU);
+    AddProfanityDbc(id++, "\\<pridurok\\>", LOCALE_ruRU);
+    sObjectMgr->LoadProfanityNamesFromDBC();
+
+    // ruRU keeps its own list
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Durak", true, LOCALE_ruRU), CHAR_NAME_PROFANE);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_ruRU), CHAR_NAME_SUCCESS);
+
+    // Module locales use the DBC.Locale (ruRU) list, not the enUS one
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Durak", true, static_cast<LocaleConstant>(9)), CHAR_NAME_PROFANE);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, static_cast<LocaleConstant>(9)), CHAR_NAME_SUCCESS);
+
+    // enUS keeps its own list
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, LOCALE_enUS), CHAR_NAME_PROFANE);
+    EXPECT_EQ(ObjectMgr::CheckPlayerName("Durak", true, LOCALE_enUS), CHAR_NAME_SUCCESS);
 }
