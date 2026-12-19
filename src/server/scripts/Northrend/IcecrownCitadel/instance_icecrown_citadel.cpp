@@ -2108,12 +2108,6 @@ public:
                         if (GameObject* platform = GetGameObject(DATA_ARTHAS_PLATFORM))
                             platform->SetDestructibleState(GO_DESTRUCTIBLE_REBUILDING, nullptr, true);
 
-                        if (GameObject* edge = GetGameObject(DATA_FROZEN_THRONE_EDGE))
-                            edge->SetGoState(GO_STATE_READY);
-
-                        if (GameObject* wind = GetGameObject(DATA_FROZEN_THRONE_WIND))
-                            wind->SetGoState(GO_STATE_ACTIVE);
-
                         break;
                     case EVENT_RESPAWN_GUNSHIP:
                         SpawnGunship();
@@ -2260,14 +2254,21 @@ public:
                     if (GameObject* warning = GetGameObject(DATA_FROZEN_THRONE_WARNING))
                         warning->SetGoState(GO_STATE_ACTIVE);
 
-                    _events.ScheduleEvent(EVENT_QUAKE_SHATTER, 5s);
+                    _events.ScheduleEvent(EVENT_QUAKE_SHATTER, 3500ms, 8s);
                     break;
                 case EVENT_SECOND_REMORSELESS_WINTER:
                     if (GameObject* platform = GetGameObject(DATA_ARTHAS_PLATFORM))
                     {
                         platform->SetDestructibleState(GO_DESTRUCTIBLE_DESTROYED);
-                        _events.ScheduleEvent(EVENT_REBUILD_PLATFORM, 1500ms);
+                        _events.ScheduleEvent(EVENT_REBUILD_PLATFORM, 700ms, 5600ms);
                     }
+
+                    if (GameObject* edge = GetGameObject(DATA_FROZEN_THRONE_EDGE))
+                        edge->SetGoState(GO_STATE_READY);
+
+                    if (GameObject* wind = GetGameObject(DATA_FROZEN_THRONE_WIND))
+                        wind->SetGoState(GO_STATE_ACTIVE);
+
                     break;
                 case EVENT_TELEPORT_TO_FROSMOURNE: // Harvest Soul (normal mode)
                     if (Creature* terenas = instance->SummonCreature(NPC_TERENAS_MENETHIL_FROSTMOURNE, TerenasSpawn, nullptr, 65000))
