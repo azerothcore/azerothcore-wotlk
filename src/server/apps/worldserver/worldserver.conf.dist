@@ -3719,8 +3719,10 @@ Guild.EventLogRecordsCount = 100
 
 #
 #    Guild.ResetHour
-#        Description: Hour of the day when the daily cap resets occur.
-#        Range:       0-23
+#        Description: Hour of the day when the guild bank daily withdrawal limits (money and items
+#                     per member) reset. A changed value applies from the reset after the one
+#                     already scheduled.
+#        Range:       0-23. Values above 23 are rejected and the default is used.
 #        Default:     6 - (06:00 AM)
 
 Guild.ResetHour = 6
