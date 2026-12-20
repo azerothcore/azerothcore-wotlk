@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: Feature request
+    url: https://github.com/azerothcore/azerothcore-wotlk/discussions/new?category=ideas
+    about: Suggestions and feature requests are handled as Discussions in the Ideas category.
   - name: Website
     url: https://www.azerothcore.org
     about: On the AC website you can find a lot of things, such as existing modules.
