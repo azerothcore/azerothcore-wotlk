@@ -2661,6 +2661,19 @@ bool Map::IsSpawnGroupActive(uint32 groupId) const
     return toggled != defaultActive; // XOR: toggled flips the default
 }
 
+bool Map::ShouldSpawnOnGridLoad(SpawnData const* data, ObjectGuid::LowType spawnId) const
+{
+    if (!IsSpawnGroupActive(data->spawnGroupId))
+        return false;
+
+    if (!data->poolId)
+        return true;
+
+    return data->type == SPAWN_TYPE_CREATURE
+        ? GetPoolData().IsSpawnedObject<Creature>(spawnId)
+        : GetPoolData().IsSpawnedObject<GameObject>(spawnId);
+}
+
 namespace
 {
     uint32 GetOwnSpawnEntry(SpawnData const* data)
