@@ -748,6 +748,31 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
     return true;
 }
 
+// An ack whose movement ProcessMovementInfo ignored for a pending or unacked near teleport still tells nearby players
+// about the change (speed, collision height, flags, root): they learn it from this relay only. It goes out at the
+// position the server holds for after the teleport, standing.
+void WorldSession::RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo movementInfo,
+                                          Optional<float> value)
+{
+    if (!plrMover || !plrMover->IsAwaitingTeleportAck() || plrMover->IsBeingTeleportedFar())
+        return;
+
+    if (plrMover->IsBeingTeleportedNear())
+        movementInfo.pos.Relocate(plrMover->GetTeleportDest());
+    else
+        movementInfo.pos.Relocate(plrMover->GetPosition());
+
+    movementInfo.RemoveMovementFlag(MOVEMENTFLAG_MASK_MOVING | MOVEMENTFLAG_ONTRANSPORT);
+    movementInfo.transport.Reset();
+
+    WorldPacket data(relayOpcode, 64);
+    WriteMovementInfo(&data, &movementInfo);
+    if (value)
+        data << *value;
+
+    plrMover->SendMessageToSet(&data, plrMover);
+}
+
 bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData)
 {
     // Positions sent before the client applied a pending teleport are stale: keep the server one until the ack
@@ -899,6 +924,7 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
         if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
         {
             recvData.rfinish();                     // prevent warnings spam
+            RelayAckDuringTeleport(_player, MSG_MOVE_SET_COLLISION_HGT, movementInfo, _player->GetCollisionHeight());
             return;
         }
 
@@ -942,15 +968,18 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
         skipSpeedCheck = _player->m_forced_speed_changes[force_move_type] > 0;
     }
 
+    SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[move_type];
+
     if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
     {
         recvData.rfinish();                     // prevent warnings spam
+        RelayAckDuringTeleport(_player, speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)], movementInfo,
+            newspeed);
         return;
     }
 
     sScriptMgr->AnticheatSetUnderACKmount(_player);
 
-    SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[move_type];
     WorldPacket data(speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)], 18);
     WriteMovementInfo(&data, &movementInfo);
     data << newspeed;
@@ -1274,13 +1303,20 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
             plrMover->OnMoveRootAcked(movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT));
     }
 
+    Opcodes const response = opcode == CMSG_FORCE_MOVE_UNROOT_ACK ? MSG_MOVE_UNROOT : MSG_MOVE_ROOT;
+
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
+    {
+        if (!_player->IsExpectingChangeTransport())
+            RelayAckDuringTeleport(plrMover, response, movementInfo);
+
         return;
+    }
 
     if (_player->IsExpectingChangeTransport())
         return;
 
-    WorldPacket data(opcode == CMSG_FORCE_MOVE_UNROOT_ACK ? MSG_MOVE_UNROOT : MSG_MOVE_ROOT);
+    WorldPacket data(response);
     WriteMovementInfo(&data, &movementInfo);
     mover->SendMessageToSet(&data, _player);
 }
