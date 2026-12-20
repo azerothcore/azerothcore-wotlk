@@ -115,8 +115,8 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 ObjectGuid guid;        // current vehicle guid
                 recvData >> guid.ReadAsPacked();
 
-                // pussywizard:
-                if (vehicle_base->GetGUID() != guid)
+                // Sent by the driver, who moves the vehicle
+                if (vehicle_base->GetGUID() != guid || vehicle_base != GetPlayer()->m_mover)
                 {
                     recvData.rfinish(); // prevent warnings spam
                     return;
@@ -128,7 +128,12 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 // The server keeps the movement info of a seat riding on a vehicle; a client may send it without the
                 // transport
                 if (!vehicle_base->GetVehicle())
-                    vehicle_base->m_movementInfo = movementInfo;
+                {
+                    if (vehicle_base->IsRooted()) // as in CMSG_DISMISS_CONTROLLED_VEHICLE
+                        movementInfo.AddMovementFlag(MOVEMENTFLAG_ROOT);
+
+                    ProcessMovementInfo(movementInfo, vehicle_base, vehicle_base->ToPlayer(), recvData);
+                }
 
                 ObjectGuid accessory;        //  accessory guid
                 recvData >> accessory.ReadAsPacked();

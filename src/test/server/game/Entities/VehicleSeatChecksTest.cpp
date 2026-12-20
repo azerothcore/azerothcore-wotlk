@@ -423,3 +423,30 @@ TEST_F(VehicleSeatChecksTest, SeatSwitchStaysInOwnVehicleChain)
     SendSwitchSeat(_accessory->GetGUID(), 0);
     EXPECT_EQ(_clicks, 1u);
 }
+
+// CHANGE_SEATS comes from the driver, who moves the vehicle; a passenger's is ignored.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, ChangeSeatsFromPassengerIsIgnored)
+{
+    TestCreature* vehicle = SpawnVehicle(9871, TEST_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+
+    SendChangeSeats(vehicle, MOVEMENTFLAG_ONTRANSPORT, ObjectGuid::Empty, 1);
+
+    EXPECT_FALSE(vehicle->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_EQ(vehicle->GetVehicleKit()->GetPassenger(0), _player);
+}
+
+// The driver's CHANGE_SEATS movement goes through the same checks as its other movement packets.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, ChangeSeatsMovementIsChecked)
+{
+    TestCreature* vehicle = SpawnVehicle(9872, TEST_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+    Drive(vehicle);
+
+    SendChangeSeats(vehicle, MOVEMENTFLAG_ONTRANSPORT, ObjectGuid::Empty, 1);
+
+    EXPECT_FALSE(vehicle->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_TRUE(vehicle->m_movementInfo.transport.guid.IsEmpty());
+}
