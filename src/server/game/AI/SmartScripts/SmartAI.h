@@ -228,6 +228,8 @@ public:
     void OnSpellFailed(SpellInfo const* spell) override;
 
 private:
+    void MoveToFollowTarget(Unit* target);
+
     bool mIsCharmed;
     uint32 mFollowCreditType;
     uint32 mFollowArrivedTimer;

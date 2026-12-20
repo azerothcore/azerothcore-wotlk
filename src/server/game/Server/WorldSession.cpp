@@ -168,6 +168,8 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
 /// WorldSession destructor
 WorldSession::~WorldSession()
 {
+    FlushRejectedPacketLogs(true);
+
     if (!_headless)
         LoginDatabase.Execute("UPDATE account SET totaltime = {} WHERE id = {}", GetTotalTime(), GetAccountId());
 
@@ -185,6 +187,8 @@ WorldSession::~WorldSession()
     delete _RBACData;
 
     ///- empty incoming packet queue
+    DrainDeferredFarTeleportPackets();
+
     WorldPacket* packet = nullptr;
     while (_recvQueue.next(packet))
     {
@@ -271,6 +275,11 @@ uint8 WorldSession::GetBillingPlanFlags() const
 std::string const& WorldSession::GetPlayerName() const
 {
     return _player ? _player->GetName() : DefaultPlayerName;
+}
+
+std::string WorldSession::GetLoggableAddress(std::string const& address)
+{
+    return sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE) ? address : "0.0.0.0";
 }
 
 std::string WorldSession::GetPlayerInfo() const
@@ -384,9 +393,153 @@ bool WorldSession::IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBy
     return false;
 }
 
+bool WorldSession::ShouldRequeueDuringFarTeleport(uint16 opcode) const
+{
+    if (!_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar())
+        return false;
+
+    // The client sends each cache query once and waits for the answer until logout,
+    // so these must be answered after the worldport ack instead of being dropped.
+    switch (opcode)
+    {
+        case CMSG_NAME_QUERY:
+        case CMSG_PET_NAME_QUERY:
+        case CMSG_ITEM_QUERY_SINGLE:
+        case CMSG_ITEM_NAME_QUERY:
+        case CMSG_ITEM_TEXT_QUERY:
+        case CMSG_PAGE_TEXT_QUERY:
+        case CMSG_QUEST_QUERY:
+        case CMSG_GAMEOBJECT_QUERY:
+        case CMSG_CREATURE_QUERY:
+        case CMSG_NPC_TEXT_QUERY:
+        case CMSG_PETITION_QUERY:
+        case CMSG_ARENA_TEAM_QUERY:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool WorldSession::IsFarTeleportTimedOut(time_t now, uint32 timeout) const
+{
+    // A real transfer removes the player from the old map; a delayed or aborted one leaves them in world
+    if (!timeout || !_player || _player->IsInWorld() || !_player->IsBeingTeleportedFar()
+        || _player->HasDelayedTeleport())
+        return false;
+
+    return now - _player->GetSemaphoreTeleportFar() >= time_t(timeout);
+}
+
+void WorldSession::DrainDeferredFarTeleportPackets()
+{
+    for (WorldPacket* deferred : _farTeleportDeferredPackets)
+    {
+        _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
+        _recvQueueBytes.fetch_sub(deferred->size(), std::memory_order_relaxed);
+        delete deferred;
+    }
+
+    _farTeleportDeferredPackets.clear();
+}
+
+void WorldSession::FlushDeferredFarTeleportPackets()
+{
+    if (_farTeleportDeferredPackets.empty())
+        return;
+
+    if (_player && !_player->IsInWorld() && _player->IsBeingTeleportedFar())
+        return;
+
+    if (_player && _player->IsInWorld())
+    {
+        // Packets stayed counted in _recvQueueCount / _recvQueueBytes while deferred
+        _recvQueue.readd(_farTeleportDeferredPackets.begin(), _farTeleportDeferredPackets.end());
+        _farTeleportDeferredPackets.clear();
+    }
+    else
+        DrainDeferredFarTeleportPackets();
+}
+
+WorldSession::RejectedPacketLogLimiter::Result WorldSession::RejectedPacketLogLimiter::Record(TimePoint now)
+{
+    Result res;
+    if (!_windowStart)
+    {
+        _windowStart = now;
+        _loggedInWindow = 1;
+        res.ShouldLogDetail = true;
+        return res;
+    }
+
+    if (now >= *_windowStart && (now - *_windowStart) >= WINDOW)
+    {
+        res.SuppressedToSummarize = _suppressedInWindow;
+        _windowStart = now;
+        _loggedInWindow = 1;
+        _suppressedInWindow = 0;
+        res.ShouldLogDetail = true;
+        return res;
+    }
+
+    if (_loggedInWindow < MAX_LOGS_PER_WINDOW)
+    {
+        ++_loggedInWindow;
+        res.ShouldLogDetail = true;
+        return res;
+    }
+
+    ++_suppressedInWindow;
+    return res;
+}
+
+uint32 WorldSession::RejectedPacketLogLimiter::FlushIfElapsed(TimePoint now)
+{
+    if (!_windowStart || now < *_windowStart || (now - *_windowStart) < WINDOW)
+        return 0;
+
+    uint32 const suppressed = _suppressedInWindow;
+    _windowStart.reset();
+    _loggedInWindow = 0;
+    _suppressedInWindow = 0;
+    return suppressed;
+}
+
+uint32 WorldSession::RejectedPacketLogLimiter::FlushAll()
+{
+    uint32 const suppressed = _suppressedInWindow;
+    _windowStart.reset();
+    _loggedInWindow = 0;
+    _suppressedInWindow = 0;
+    return suppressed;
+}
+
+bool WorldSession::ShouldLogRejectedPacket()
+{
+    RejectedPacketLogLimiter::Result const result = _rejectedPacketLogLimiter.Record(GameTime::Now());
+    if (result.SuppressedToSummarize > 0)
+        LOG_ERROR("network", "Suppressed {} rejected-packet error logs for {}",
+            result.SuppressedToSummarize, GetPlayerInfo());
+
+    return result.ShouldLogDetail;
+}
+
+void WorldSession::FlushRejectedPacketLogs(bool force)
+{
+    uint32 const suppressed = force
+        ? _rejectedPacketLogLimiter.FlushAll()
+        : _rejectedPacketLogLimiter.FlushIfElapsed(GameTime::Now());
+    if (suppressed > 0)
+        LOG_ERROR("network", "Suppressed {} rejected-packet error logs for {}", suppressed, GetPlayerInfo());
+
+    AntiDOS.FlushLogs(force);
+}
+
 /// Logging helper for unexpected opcodes
 void WorldSession::LogUnexpectedOpcode(WorldPacket* packet, char const* status, char const* reason)
 {
+    if (!ShouldLogRejectedPacket())
+        return;
+
     LOG_ERROR("network.opcode", "Received unexpected opcode {} Status: {} Reason: {} from {}",
         GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), status, reason, GetPlayerInfo());
 }
@@ -433,16 +586,29 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
 
     constexpr uint32 MAX_PROCESSED_PACKETS_IN_SAME_WORLDSESSION_UPDATE = 150;
 
+    FlushDeferredFarTeleportPackets();
+
     while (m_Socket && _recvQueue.next(packet, updater))
     {
-        _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
-        _recvQueueBytes.fetch_sub(packet->size(), std::memory_order_relaxed);
-
+        std::size_t const packetSize = packet->size();
         OpcodeClient opcode = static_cast<OpcodeClient>(packet->GetOpcode());
         ClientOpcodeHandler const* opHandle = opcodeTable[opcode];
 
         METRIC_DETAILED_TIMER("worldsession_update_opcode_time", METRIC_TAG("opcode", opHandle->Name));
         LOG_DEBUG("network", "message id {} ({}) under READ", opcode, opHandle->Name);
+
+        // Kept until the worldport ack before AntiDOS sees it, so a query waiting for several updates is counted once.
+        // Stays counted in _recvQueueCount / _recvQueueBytes until processed or discarded.
+        if (ShouldRequeueDuringFarTeleport(opcode))
+        {
+            _farTeleportDeferredPackets.push_back(packet);
+
+            processedPackets++;
+            if (processedPackets > MAX_PROCESSED_PACKETS_IN_SAME_WORLDSESSION_UPDATE)
+                break;
+
+            continue;
+        }
 
         WorldSession::DosProtection::Policy const evaluationPolicy = AntiDOS.EvaluateOpcode(*packet, currentTime);
         switch (evaluationPolicy)
@@ -458,6 +624,12 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                 break;
             default:
                 break;
+        }
+
+        if (deletePacket)
+        {
+            _recvQueueCount.fetch_sub(1, std::memory_order_relaxed);
+            _recvQueueBytes.fetch_sub(packetSize, std::memory_order_relaxed);
         }
 
         if (evaluationPolicy == WorldSession::DosProtection::Policy::Process
@@ -519,7 +691,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                     }
                     break;
                 case STATUS_AUTHED:
-                    if (m_inQueue) // prevent cheating
+                    if (m_inQueue && packet->GetOpcode() != CMSG_WARDEN_DATA) // prevent cheating
                         break;
 
                     // some auth opcodes can be recieved before STATUS_LOGGEDIN_OR_RECENTLY_LOGGOUT opcodes
@@ -534,8 +706,10 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
                     LogUnprocessedTail(packet);
                     break;
                 case STATUS_NEVER:
-                    LOG_ERROR("network.opcode", "Received not allowed opcode {} from {}",
-                        GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), GetPlayerInfo());
+                    if (ShouldLogRejectedPacket())
+                        LOG_ERROR("network.opcode", "Received not allowed opcode {} from {}",
+                            GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), GetPlayerInfo());
+
                     break;
                 case STATUS_UNHANDLED:
                     LOG_DEBUG("network.opcode", "Received not handled opcode {} from {}",
@@ -545,8 +719,9 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             }
             catch (WorldPackets::InvalidHyperlinkException const& ihe)
             {
-                LOG_ERROR("network", "{} sent {} with an invalid link:\n{}", GetPlayerInfo(),
-                    GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), ihe.GetInvalidValue());
+                if (ShouldLogRejectedPacket())
+                    LOG_ERROR("network", "{} sent {} with an invalid link:\n{}", GetPlayerInfo(),
+                        GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), ihe.GetInvalidValue());
 
                 if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
                 {
@@ -555,8 +730,9 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             }
             catch (WorldPackets::IllegalHyperlinkException const& ihe)
             {
-                LOG_ERROR("network", "{} sent {} which illegally contained a hyperlink:\n{}", GetPlayerInfo(),
-                    GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), ihe.GetInvalidValue());
+                if (ShouldLogRejectedPacket())
+                    LOG_ERROR("network", "{} sent {} which illegally contained a hyperlink:\n{}", GetPlayerInfo(),
+                        GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), ihe.GetInvalidValue());
 
                 if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
                 {
@@ -565,16 +741,20 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             }
             catch (WorldPackets::PacketArrayMaxCapacityException const& pamce)
             {
-                LOG_ERROR("network", "PacketArrayMaxCapacityException: {} while parsing {} from {}.",
-                    pamce.what(), GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), GetPlayerInfo());
+                if (ShouldLogRejectedPacket())
+                    LOG_ERROR("network", "PacketArrayMaxCapacityException: {} while parsing {} from {}.",
+                        pamce.what(), GetOpcodeNameForLogging(static_cast<OpcodeClient>(packet->GetOpcode())), GetPlayerInfo());
             }
             catch (ByteBufferException const&)
             {
-                LOG_ERROR("network", "WorldSession::Update ByteBufferException occured while parsing a packet (opcode: {}) from client {}, accountid={}. Skipped packet.", packet->GetOpcode(), GetRemoteAddress(), GetAccountId());
-                if (sLog->ShouldLog("network", LogLevel::LOG_LEVEL_DEBUG))
+                if (ShouldLogRejectedPacket())
                 {
-                    LOG_DEBUG("network", "Dumping error causing packet:");
-                    packet->hexlike();
+                    LOG_ERROR("network", "WorldSession::Update ByteBufferException occured while parsing a packet (opcode: {}) from client {}, accountid={}. Skipped packet.", packet->GetOpcode(), GetRemoteAddress(), GetAccountId());
+                    if (sLog->ShouldLog("network", LogLevel::LOG_LEVEL_DEBUG))
+                    {
+                        LOG_DEBUG("network", "Dumping error causing packet:");
+                        packet->hexlike();
+                    }
                 }
             }
         }
@@ -583,6 +763,8 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             delete packet;
 
         deletePacket = true;
+
+        FlushDeferredFarTeleportPackets();
 
         processedPackets++;
 
@@ -593,15 +775,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
     }
 
     if (!requeuePackets.empty())
-    {
-        std::size_t requeueBytes = 0;
-        for (WorldPacket const* requeued : requeuePackets)
-            requeueBytes += requeued->size();
-
-        _recvQueueCount.fetch_add(requeuePackets.size(), std::memory_order_relaxed);
-        _recvQueueBytes.fetch_add(requeueBytes, std::memory_order_relaxed);
         _recvQueue.readd(requeuePackets.begin(), requeuePackets.end());
-    }
 
     METRIC_VALUE("processed_packets", processedPackets);
     METRIC_VALUE("addon_messages", _addonMessageReceiveCount.load());
@@ -629,6 +803,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
     //logout procedure should happen only in World::UpdateSessions() method!!!
     if (updater.ProcessUnsafe())
     {
+        FlushRejectedPacketLogs(false);
         sScriptMgr->OnSessionUpdate(this, diff);
 
         if (m_Socket && m_Socket->IsOpen() && _warden)
@@ -636,9 +811,21 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             _warden->Update(diff);
         }
 
+        // The old map stays linked to the player until the worldport ack. A client still loading
+        // handles the new map's packets once its load is done, as it would after its own ack.
+        uint32 const farTeleportTimeout = sWorld->getIntConfig(CONFIG_FAR_TELEPORT_TIMEOUT);
+        if (m_Socket && IsFarTeleportTimedOut(currentTime, farTeleportTimeout))
+        {
+            LOG_INFO("network", "{} did not acknowledge a far teleport within {} seconds, finishing it",
+                GetPlayerInfo(), farTeleportTimeout);
+            HandleMoveWorldportAck();
+            FlushDeferredFarTeleportPackets();
+        }
+
         if (ShouldLogOut(currentTime) && !m_playerLoading)
         {
             LogoutPlayer(true);
+            FlushDeferredFarTeleportPackets();
         }
 
         if (m_Socket && !m_Socket->IsOpen())
@@ -651,6 +838,7 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
 
         if (!m_Socket)
         {
+            FlushRejectedPacketLogs(true);
             return false;                                       //Will remove this session from the world session map
         }
     }
@@ -662,6 +850,7 @@ bool WorldSession::HandleSocketClosed()
 {
     if (m_Socket && !m_Socket->IsOpen() && !IsKicked() && GetPlayer() && !PlayerLogout() && GetPlayer()->m_taxi.empty() && GetPlayer()->IsInWorld() && !World::IsStopped())
     {
+        FlushRejectedPacketLogs(true);
         m_Socket = nullptr;
         GetPlayer()->TradeCancel(false);
         return true;
@@ -805,10 +994,14 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
 
         if (!redirecting)
         {
-            if (Group *group = _player->GetGroupInvite())
-                sWorld->getBoolConfig(CONFIG_LEAVE_GROUP_ON_LOGOUT)
-                    ? _player->UninviteFromGroup()  // Can disband group.
-                    : group->RemoveInvite(_player); // Just removes invite.
+            if (Group* group = _player->GetGroupInvite())
+            {
+                if ((!group->IsCreated() && group->GetLeaderGUID() == _player->GetGUID()) ||
+                    sWorld->getBoolConfig(CONFIG_LEAVE_GROUP_ON_LOGOUT))
+                    _player->UninviteFromGroup();  // Can disband group.
+                else
+                    group->RemoveInvite(_player); // Just removes invite.
+            }
 
             // remove player from the group if he is:
             // a) in group; b) not in raid group; c) logging out normally (not being kicked or disconnected) d) LeaveGroupOnLogout is enabled
@@ -848,10 +1041,16 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         _player->CleanupChannels();
 
         //! Send update to group and reset stored max enchanting level
-        if (_player->GetGroup())
+        if (Group* group = _player->GetGroup())
         {
-            _player->GetGroup()->SendUpdate();
-            _player->GetGroup()->ResetMaxEnchantingLevel();
+            group->SendUpdate();
+            group->ResetMaxEnchantingLevel();
+            // In Wintergrasp GetGroup() is the battlefield raid; the player's own group is the original one
+            Group* ownGroup = _player->GetOriginalGroup() ? _player->GetOriginalGroup() : group;
+
+            // In cluster mode the group service owns leadership; this node's copy must not change it
+            if (!sToCloud9Sidecar->ClusterModeEnabled() && ownGroup->GetLeaderGUID() == _player->GetGUID())
+                ownGroup->StartLeaderOfflineTimer();
 
             if (_player->GetMap()->IsDungeon() || _player->GetMap()->IsRaidOrHeroicDungeon())
             {
@@ -931,8 +1130,9 @@ bool WorldSession::ValidateHyperlinksAndMaybeKick(std::string_view str)
     if (Acore::Hyperlinks::CheckAllLinks(str))
         return true;
 
-    LOG_ERROR("network", "Player {} {} sent a message with an invalid link:\n{}", GetPlayer()->GetName(),
-        GetPlayer()->GetGUID().ToString(), str);
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network", "Player {} {} sent a message with an invalid link:\n{}", GetPlayer()->GetName(),
+            GetPlayer()->GetGUID().ToString(), str);
 
     if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
         KickPlayer("WorldSession::ValidateHyperlinksAndMaybeKick Invalid chat link");
@@ -945,8 +1145,9 @@ bool WorldSession::DisallowHyperlinksAndMaybeKick(std::string_view str)
     if (str.find('|') == std::string_view::npos)
         return true;
 
-    LOG_ERROR("network", "Player {} {} sent a message which illegally contained a hyperlink:\n{}", GetPlayer()->GetName(),
-        GetPlayer()->GetGUID().ToString(), str);
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network", "Player {} {} sent a message which illegally contained a hyperlink:\n{}",
+            GetPlayer()->GetName(), GetPlayer()->GetGUID().ToString(), str);
 
     if (sWorld->getIntConfig(CONFIG_CHAT_STRICT_LINK_CHECKING_KICK))
         KickPlayer("WorldSession::DisallowHyperlinksAndMaybeKick Illegal chat link");
@@ -975,26 +1176,30 @@ std::string const* WorldSession::GetModuleString(std::string module, uint32 id) 
 
 void WorldSession::Handle_NULL(WorldPacket& null)
 {
-    LOG_ERROR("network.opcode", "Received unhandled opcode {} from {}",
-        GetOpcodeNameForLogging(static_cast<OpcodeClient>(null.GetOpcode())), GetPlayerInfo());
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network.opcode", "Received unhandled opcode {} from {}",
+            GetOpcodeNameForLogging(static_cast<OpcodeClient>(null.GetOpcode())), GetPlayerInfo());
 }
 
 void WorldSession::Handle_EarlyProccess(WorldPacket& recvPacket)
 {
-    LOG_ERROR("network.opcode", "Received opcode {} that must be processed in WorldSocket::ReadDataHandler from {}",
-        GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())), GetPlayerInfo());
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network.opcode", "Received opcode {} that must be processed in WorldSocket::ReadDataHandler from {}",
+            GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())), GetPlayerInfo());
 }
 
 void WorldSession::Handle_ServerSide(WorldPacket& recvPacket)
 {
-    LOG_ERROR("network.opcode", "Received server-side opcode {} from {}",
-        GetOpcodeNameForLogging(static_cast<OpcodeServer>(recvPacket.GetOpcode())), GetPlayerInfo());
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network.opcode", "Received server-side opcode {} from {}",
+            GetOpcodeNameForLogging(static_cast<OpcodeServer>(recvPacket.GetOpcode())), GetPlayerInfo());
 }
 
 void WorldSession::Handle_Deprecated(WorldPacket& recvPacket)
 {
-    LOG_ERROR("network.opcode", "Received deprecated opcode {} from {}",
-        GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())), GetPlayerInfo());
+    if (ShouldLogRejectedPacket())
+        LOG_ERROR("network.opcode", "Received deprecated opcode {} from {}",
+            GetOpcodeNameForLogging(static_cast<OpcodeClient>(recvPacket.GetOpcode())), GetPlayerInfo());
 }
 
 void WorldSession::SendAuthWaitQueue(uint32 position)
@@ -1019,7 +1224,10 @@ void WorldSession::LoadAccountData(PreparedQueryResult result, uint32 mask)
 {
     for (uint32 i = 0; i < NUM_ACCOUNT_DATA_TYPES; ++i)
         if (mask & (1 << i))
+        {
             m_accountData[i] = AccountData();
+            _lastAccountDataUploadTime[i].reset();
+        }
 
     if (!result)
         return;
@@ -1045,8 +1253,63 @@ void WorldSession::LoadAccountData(PreparedQueryResult result, uint32 mask)
     } while (result->NextRow());
 }
 
+bool WorldSession::IsAccountDataUploadThrottled(AccountDataType type, TimePoint now) const
+{
+    if (static_cast<uint32>(type) >= NUM_ACCOUNT_DATA_TYPES)
+        return true;
+
+    Optional<TimePoint> const& last = _lastAccountDataUploadTime[type];
+    if (!last)
+        return false;
+
+    return (now - *last) < ACCOUNT_DATA_UPLOAD_INTERVAL;
+}
+
+void WorldSession::RecordAccountDataUpload(AccountDataType type, TimePoint now)
+{
+    if (static_cast<uint32>(type) >= NUM_ACCOUNT_DATA_TYPES)
+        return;
+
+    _lastAccountDataUploadTime[type] = now;
+}
+
+bool WorldSession::TryRecordComplaint(uint8 spamType, ObjectGuid spammerGuid)
+{
+    if (!spammerGuid.IsPlayer() || !spammerGuid.GetCounter())
+        return false;
+
+    ObjectGuid::LowType const lowGuid = spammerGuid.GetCounter();
+    if (_player && lowGuid == _player->GetGUID().GetCounter())
+        return false;
+
+    if (_reportedComplaints.size() >= MAX_SESSION_COMPLAINTS)
+        return false;
+
+    return _reportedComplaints.emplace(spamType, lowGuid).second;
+}
+
+std::string WorldSession::TruncateComplaintDescription(std::string description)
+{
+    if (description.size() <= MAX_COMPLAINT_DESCRIPTION_LENGTH)
+        return description;
+
+    std::size_t cut = MAX_COMPLAINT_DESCRIPTION_LENGTH;
+    // Back up past UTF-8 continuation bytes so multi-byte characters are not split.
+    while (cut > 0 && (static_cast<uint8>(description[cut]) & 0xC0) == 0x80)
+        --cut;
+
+    description.resize(cut);
+    return description;
+}
+
 void WorldSession::SetAccountData(AccountDataType type, time_t tm, std::string const& data)
 {
+    if (static_cast<uint32>(type) >= NUM_ACCOUNT_DATA_TYPES)
+        return;
+
+    if (m_accountData[type].Time == tm && m_accountData[type].Data == data)
+        return;
+
     uint32 id = 0;
     CharacterDatabaseStatements index;
     if ((1 << type) & GLOBAL_CACHE_MASK)
@@ -1193,6 +1456,11 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
     //! Cannot hover without SPELL_AURA_HOVER
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_HOVER) && !GetPlayer()->HasHoverAura(),
         MOVEMENTFLAG_HOVER);
+
+    //! Cannot disable gravity unless set by the server
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY) &&
+        (!GetPlayer()->m_mover || !GetPlayer()->m_mover->IsGravityDisabled()),
+        MOVEMENTFLAG_DISABLE_GRAVITY);
 
     //! Cannot ascend and descend at the same time
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_ASCENDING) && mi->HasMovementFlag(MOVEMENTFLAG_DESCENDING),
@@ -1405,14 +1673,31 @@ WorldSession::DosProtection::Policy WorldSession::DosProtection::EvaluateOpcode(
     if (++packetCounter.amountCounter <= maxPacketCounterAllowed)
         return WorldSession::DosProtection::Policy::Process;
 
-    if (WorldSession::DosProtection::Policy(policy->Policy) != WorldSession::DosProtection::Policy::BlockingThrottle)
+    Policy const dosPolicy = Policy(policy->Policy);
+    bool shouldLog = dosPolicy != Policy::BlockingThrottle;
+    if (shouldLog && dosPolicy != Policy::Kick && dosPolicy != Policy::Ban)
+    {
+        if (sLog->ShouldLog("network", LogLevel::LOG_LEVEL_WARN))
+        {
+            RejectedPacketLogLimiter::Result const logResult = _logLimiter.Record(GameTime::Now());
+            if (logResult.SuppressedToSummarize > 0)
+                LOG_WARN("network", "AntiDOS: Suppressed {} flood log messages for {}",
+                    logResult.SuppressedToSummarize, Session->GetPlayerInfo());
+
+            shouldLog = logResult.ShouldLogDetail;
+        }
+        else
+            shouldLog = false;
+    }
+
+    if (shouldLog)
     {
         LOG_WARN("network", "AntiDOS: Account {}, IP: {}, Ping: {}, Character: {}, flooding packet (opc: {} (0x{:X}), count: {})",
             Session->GetAccountId(), Session->GetRemoteAddress(), Session->GetLatency(), Session->GetPlayerName(),
             opcodeTable[static_cast<OpcodeClient>(p.GetOpcode())]->Name, p.GetOpcode(), packetCounter.amountCounter);
     }
 
-    switch (WorldSession::DosProtection::Policy(policy->Policy))
+    switch (dosPolicy)
     {
         case WorldSession::DosProtection::Policy::Kick:
         {
@@ -1442,14 +1727,27 @@ WorldSession::DosProtection::Policy WorldSession::DosProtection::EvaluateOpcode(
         }
         case WorldSession::DosProtection::Policy::DropPacket:
         {
-            LOG_INFO("network", "AntiDOS: Opcode packet {} from player {} will be dropped.", p.GetOpcode(), Session->GetPlayerName());
+            if (shouldLog)
+                LOG_INFO("network", "AntiDOS: Opcode packet {} from player {} will be dropped.",
+                    p.GetOpcode(), Session->GetPlayerName());
+
             break;
         }
         default: // invalid policy
             break;
     }
 
-    return WorldSession::DosProtection::Policy(policy->Policy);
+    return dosPolicy;
+}
+
+void WorldSession::DosProtection::FlushLogs(bool force) const
+{
+    uint32 const suppressed = force
+        ? _logLimiter.FlushAll()
+        : _logLimiter.FlushIfElapsed(GameTime::Now());
+    if (suppressed > 0)
+        LOG_WARN("network", "AntiDOS: Suppressed {} flood log messages for {}",
+            suppressed, Session->GetPlayerInfo());
 }
 
 WorldSession::DosProtection::DosProtection(WorldSession* s) :

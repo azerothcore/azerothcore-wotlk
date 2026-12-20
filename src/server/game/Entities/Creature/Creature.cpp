@@ -1437,7 +1437,10 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
             dynamicflags = 0;
     }
 
-    data.id = GetEntry();
+    // Keep the spawn's own id, not the entry it rolled
+    if (!data.id || !sObjectMgr->RollsSpawnEntry(&data, m_spawnId))
+        data.id = GetEntry();
+
     data.mapid = mapid;
     data.phaseMask = phaseMask;
     data.displayid = displayId;
@@ -1482,7 +1485,7 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
 
     stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_CREATURE);
     stmt->SetData(index++, m_spawnId);
-    stmt->SetData(index++, GetEntry());
+    stmt->SetData(index++, data.id);
     stmt->SetData(index++, uint16(mapid));
     stmt->SetData(index++, spawnMask);
     stmt->SetData(index++, GetPhaseMask());
@@ -1737,7 +1740,9 @@ bool Creature::LoadCreatureFromDB(ObjectGuid::LowType spawnId, Map* map, bool ad
         || !groupData || (groupData->flags & SPAWNGROUP_FLAG_COMPATIBILITY_MODE);
 
     // Add to world
-    uint32 entry = GetRandomId(data->id, data->id2, data->id3);
+    uint32 entry = map->ChooseSpawnEntry(data, spawnId);
+    if (!entry) // its spawn group left this spawn point out
+        return false;
 
     if (!Create(map->GenerateLowGuid<HighGuid::Unit>(), map, data->phaseMask, entry, 0, data->posX, data->posY, data->posZ, data->orientation, data))
         return false;
@@ -1855,6 +1860,7 @@ void Creature::DeleteFromDB()
     }
 
     GetMap()->RemoveCreatureRespawnTime(m_spawnId);
+    GetMap()->ForgetSpawnEntry(SPAWN_TYPE_CREATURE, m_spawnId);
     sObjectMgr->DeleteCreatureData(m_spawnId);
 
     WorldDatabaseTransaction trans = WorldDatabase.BeginTransaction();
@@ -1867,8 +1873,9 @@ void Creature::DeleteFromDB()
     stmt->SetData(0, m_spawnId);
     trans->Append(stmt);
 
-    stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_CREATURE_MULTISPAWN);
-    stmt->SetData(0, m_spawnId);
+    stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_SPAWN_ENTRY);
+    stmt->SetData(0, uint8(SPAWN_TYPE_CREATURE));
+    stmt->SetData(1, m_spawnId);
     trans->Append(stmt);
 
     stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_GAME_EVENT_CREATURE);
@@ -2115,10 +2122,13 @@ void Creature::Respawn(bool force)
                 {
                     GetMap()->RemoveCreatureRespawnTime(m_spawnId);
                     CreatureData const* data = sObjectMgr->GetCreatureData(m_spawnId);
-                    // Respawn check if spawn has 2 entries
-                    if (data->id2)
+                    if (sObjectMgr->RollsSpawnEntry(data, m_spawnId))
                     {
-                        uint32 entry = GetRandomId(data->id, data->id2, data->id3);
+                        GetMap()->RerollSpawnEntry(data, m_spawnId);
+                        uint32 entry = GetMap()->ChooseSpawnEntry(data, m_spawnId);
+                        if (!entry)
+                            entry = GetEntry();
+
                         UpdateEntry(entry, data, true);  // Select Random Entry
                         m_defaultMovementType = MovementGeneratorType(data->movementType);                    // Reload Movement Type
                         LoadEquipment(data->equipmentId);                                                     // Reload Equipment
@@ -2754,7 +2764,7 @@ bool Creature::CanCreatureAttack(Unit const* victim, bool skipDistCheck) const
         return false;
     }
 
-    if (!GetCharmerOrOwnerGUID().IsPlayer())
+    if (!IsCharmedOwnedByPlayerOrPlayer())
     {
         if (GetMap()->IsDungeon())
             return true;
@@ -3704,36 +3714,6 @@ bool Creature::CanPeriodicallyCallForAssistance() const
         return false;
 
     return true;
-}
-
-uint32 Creature::GetRandomId(uint32 id1, uint32 id2, uint32 id3)
-{
-    uint32 id = id1;
-    uint8 ids = 0;
-
-    if (id2)
-    {
-        ++ids;
-        if (id3) ++ids;
-    }
-
-    if (ids)
-    {
-        uint8 idNumber = urand(0, ids);
-        switch (idNumber)
-        {
-            case 0:
-                id = id1;
-                break;
-            case 1:
-                id = id2;
-                break;
-            case 2:
-                id = id3;
-                break;
-        }
-    }
-    return id;
 }
 
 void Creature::SetPickPocketLootTime()

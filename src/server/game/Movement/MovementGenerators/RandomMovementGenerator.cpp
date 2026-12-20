@@ -291,6 +291,9 @@ void RandomMovementGenerator<Creature>::DoFinalize(Creature* creature)
 template<>
 bool RandomMovementGenerator<Creature>::DoUpdate(Creature* creature, const uint32 diff)
 {
+    if (_paused)
+        return true;
+
     if (creature->HasUnitState(UNIT_STATE_NOT_MOVE) || creature->IsMovementPreventedByCasting())
     {
         _nextMoveTime.Reset(0);  // Expire the timer
@@ -314,6 +317,31 @@ bool RandomMovementGenerator<Creature>::DoUpdate(Creature* creature, const uint3
     }
     return true;
 }
+
+template<class T>
+void RandomMovementGenerator<T>::Pause(uint32 timer /*= 0*/)
+{
+    // A timed pause holds the next move back for timer ms; an untimed one lasts until Resume.
+    if (timer)
+    {
+        _nextMoveTime.Reset(timer);
+        _paused = false;
+    }
+    else
+        _paused = true;
+}
+
+template<class T>
+void RandomMovementGenerator<T>::Resume(uint32 overrideTimer /*= 0*/)
+{
+    if (overrideTimer)
+        _nextMoveTime.Reset(overrideTimer);
+
+    _paused = false;
+}
+
+template void RandomMovementGenerator<Creature>::Pause(uint32);
+template void RandomMovementGenerator<Creature>::Resume(uint32);
 
 template<>
 bool RandomMovementGenerator<Creature>::GetResetPosition(float& x, float& y, float& z)

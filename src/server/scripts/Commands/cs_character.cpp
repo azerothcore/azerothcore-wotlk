@@ -223,7 +223,7 @@ public:
 
         // check character count
         uint32 charcount = AccountMgr::GetCharactersCount(delInfo.accountId);
-        if (charcount >= 10)
+        if (charcount >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
         {
             handler->PSendSysMessage(LANG_CHARACTER_DELETED_SKIP_FULL, delInfo.name, delInfo.lowGuid, delInfo.accountId);
             return;
@@ -352,7 +352,13 @@ public:
                 return false;
             }
 
-            ResponseCodes res = ResponseCodes(ObjectMgr::CheckPlayerName(newName, true));
+            Player* connectedTarget = player->GetConnectedPlayer();
+            LocaleConstant locale = connectedTarget
+                ? connectedTarget->GetSession()->GetSessionDbLocaleIndex()
+                : (handler->GetSession()
+                    ? handler->GetSession()->GetSessionDbLocaleIndex()
+                    : sWorld->GetDefaultDbcLocale());
+            ResponseCodes res = ResponseCodes(ObjectMgr::CheckPlayerName(newName, true, locale));
             if (res != CHAR_NAME_SUCCESS)
             {
                 switch (res)
@@ -800,7 +806,7 @@ public:
                 return false;
             }
 
-            if (ObjectMgr::CheckPlayerName(name, true) != CHAR_NAME_SUCCESS)
+            if (ObjectMgr::CheckPlayerName(name, true, sWorld->GetDefaultDbcLocale()) != CHAR_NAME_SUCCESS)
             {
                 handler->SendErrorMessage(LANG_INVALID_CHARACTER_NAME);
                 return false;
@@ -1073,7 +1079,7 @@ public:
 
         if (uint32 accountId = AccountMgr::GetId(accountName))
         {
-            if (AccountMgr::GetCharactersCount(accountId) >= 10)
+            if (AccountMgr::GetCharactersCount(accountId) >= sWorld->getIntConfig(CONFIG_CHARACTERS_PER_REALM))
             {
                 handler->SendErrorMessage(LANG_ACCOUNT_CHARACTER_LIST_FULL, accountName, accountId);
                 return true;

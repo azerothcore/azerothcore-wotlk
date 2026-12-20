@@ -46,6 +46,7 @@ func TestAC_21627_GroundingTotemConsumesChainLightning(t *testing.T) {
 	caster := e2eharness.ByRole(t, bots, "caster")
 	grounder := e2eharness.ByRole(t, bots, "grounder")
 	bystander := e2eharness.ByRole(t, bots, "bystander")
+	t.Cleanup(func() { logOutOfWorld(t, bots) })
 
 	pad := e2eharness.PackagePad(t)
 	grounder.TeleportPad(t, pad)
@@ -98,6 +99,30 @@ func TestAC_21627_GroundingTotemConsumesChainLightning(t *testing.T) {
 	}
 
 	t.Logf("PASS AC#21627 Grounding Totem took the whole Chain Lightning, which chains again once the totem is gone")
+}
+
+// logOutOfWorld logs bots out instead of leaving them to the harness, which only closes the
+// socket: the server then keeps each character in the world for DisconnectToleranceInterval
+// (60s by default), and these stay PvP-flagged in combat on the package pad, where the next
+// test's hunter traps fire on them instead of on its dummy.
+func logOutOfWorld(t *testing.T, bots []*e2eharness.ScenarioBot) {
+	t.Helper()
+	for _, b := range bots {
+		// .combatstop acts on the selected player, so select self first.
+		_ = b.World.SetTarget(b.GUID)
+		b.CombatStop(t)
+	}
+	for _, b := range bots {
+		if err := b.World.SendLogout(); err != nil {
+			e2eharness.HarnessFailf(t, "%s logout request: %v", b.Name, err)
+		}
+	}
+	// Not in combat, a logout takes at most the 20s countdown.
+	for _, b := range bots {
+		if err := b.World.WaitForLogout(30 * time.Second); err != nil {
+			e2eharness.HarnessFailf(t, "%s did not log out: %v", b.Name, err)
+		}
+	}
 }
 
 // castChainLightning casts Chain Lightning at target and returns every target of the

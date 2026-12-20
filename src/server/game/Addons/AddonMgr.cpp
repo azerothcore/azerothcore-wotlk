@@ -22,7 +22,11 @@
 #include "Log.h"
 #include "QueryResult.h"
 #include "Timer.h"
+#include <algorithm>
 #include <list>
+#include <mutex>
+#include <shared_mutex>
+#include <unordered_map>
 #include <zlib.h>
 
 namespace AddonMgr
@@ -31,16 +35,22 @@ namespace AddonMgr
     // if you add something more to this namespace somewhere else.
     namespace
     {
-        // List of saved addons (in DB).
-        typedef std::list<SavedAddon> SavedAddonsList;
-
-        SavedAddonsList m_knownAddons;
+        // Map of saved addons (in DB), indexed by addon name.
+        std::unordered_map<std::string, SavedAddon> m_knownAddons;
+        std::shared_mutex m_knownAddonsMutex;
+        bool m_knownAddonsLimitLogged = false;
         BannedAddonList m_bannedAddons;
     }
 
     void LoadFromDB()
     {
         uint32 oldMSTime = getMSTime();
+
+        {
+            std::unique_lock<std::shared_mutex> lock(m_knownAddonsMutex);
+            m_knownAddons.clear();
+            m_knownAddonsLimitLogged = false;
+        }
 
         QueryResult result = CharacterDatabase.Query("SELECT name, crc FROM addons");
         if (!result)
@@ -52,17 +62,37 @@ namespace AddonMgr
 
         uint32 count = 0;
 
-        do
         {
-            Field* fields = result->Fetch();
+            std::unique_lock<std::shared_mutex> lock(m_knownAddonsMutex);
+            m_knownAddons.reserve(static_cast<std::size_t>(std::min<uint64>(result->GetRowCount(), MaxKnownAddons)));
 
-            std::string name = fields[0].Get<std::string>();
-            uint32 crc = fields[1].Get<uint32>();
+            do
+            {
+                Field* fields = result->Fetch();
 
-            m_knownAddons.emplace_back(name, crc);
+                std::string name = fields[0].Get<std::string>();
+                uint32 crc = fields[1].Get<uint32>();
 
-            ++count;
-        } while (result->NextRow());
+                if (name.empty() || name.size() > MaxAddonNameLength)
+                    continue;
+
+                if (m_knownAddons.size() >= MaxKnownAddons)
+                {
+                    if (!m_knownAddonsLimitLogged)
+                    {
+                        m_knownAddonsLimitLogged = true;
+                        LOG_WARN("server.loading",
+                            ">> DB table `addons` exceeds the known addon limit ({}), remaining entries skipped",
+                            MaxKnownAddons);
+                    }
+
+                    break;
+                }
+
+                if (m_knownAddons.try_emplace(name, name, crc).second)
+                    ++count;
+            } while (result->NextRow());
+        }
 
         LOG_INFO("server.loading", ">> Loaded {} known addons in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
         LOG_INFO("server.loading", " ");
@@ -96,27 +126,53 @@ namespace AddonMgr
 
     void SaveAddon(AddonInfo const& addon)
     {
+        if (addon.Name.empty() || addon.Name.size() > MaxAddonNameLength)
+            return;
+
+        {
+            std::unique_lock<std::shared_mutex> lock(m_knownAddonsMutex);
+            if (m_knownAddons.contains(addon.Name))
+                return;
+
+            if (m_knownAddons.size() >= MaxKnownAddons)
+            {
+                if (!m_knownAddonsLimitLogged)
+                {
+                    m_knownAddonsLimitLogged = true;
+                    LOG_WARN("network",
+                        "AddonMgr::SaveAddon: known addon limit ({}) reached, ignoring new addons",
+                        MaxKnownAddons);
+                }
+
+                return;
+            }
+
+            m_knownAddons.try_emplace(addon.Name, addon.Name, addon.CRC);
+        }
+
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_ADDON);
 
         stmt->SetData(0, addon.Name);
         stmt->SetData(1, addon.CRC);
 
         CharacterDatabase.Execute(stmt);
-
-        m_knownAddons.emplace_back(addon.Name, addon.CRC);
     }
 
     SavedAddon const* GetAddonInfo(std::string const& name)
     {
-        for (auto const& addon : m_knownAddons)
-        {
-            if (addon.Name == name)
-            {
-                return &addon;
-            }
-        }
+        std::shared_lock<std::shared_mutex> lock(m_knownAddonsMutex);
+        auto itr = m_knownAddons.find(name);
+        if (itr != m_knownAddons.end())
+            return &itr->second;
 
         return nullptr;
+    }
+
+    void ClearKnownAddonsForTest()
+    {
+        std::unique_lock<std::shared_mutex> lock(m_knownAddonsMutex);
+        m_knownAddons.clear();
+        m_knownAddonsLimitLogged = false;
     }
 
     bool ParseAddonsInfo(ByteBuffer& data, std::list<AddonInfo>& addons)

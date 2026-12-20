@@ -17,9 +17,13 @@
 
 #include "AddonMgr.h"
 #include "ByteBuffer.h"
+#include "DatabaseEnv.h"
+#include "PreparedStatement.h"
 #include "gtest/gtest.h"
+#include <atomic>
 #include <list>
 #include <string>
+#include <thread>
 #include <vector>
 #include <zlib.h>
 
@@ -59,6 +63,26 @@ ByteBuffer CompressAddonsPayload(ByteBuffer const& uncompressed, uint32 claimedS
 ByteBuffer CompressAddonsPayload(ByteBuffer const& uncompressed)
 {
     return CompressAddonsPayload(uncompressed, static_cast<uint32>(uncompressed.size()));
+}
+
+std::size_t DrainCharInsAddonStatements()
+{
+    std::size_t count = 0;
+    while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
+    {
+        if (auto* stmtTask = dynamic_cast<PreparedStatementTask*>(op))
+        {
+            if (PreparedStatementBase const* stmt = stmtTask->GetStatementForTest())
+            {
+                if (stmt->GetIndex() == CHAR_INS_ADDON)
+                    ++count;
+            }
+        }
+
+        delete op;
+    }
+
+    return count;
 }
 }
 
@@ -292,4 +316,159 @@ TEST(AddonsInfoTest, WriteAddonsInfoCapsOutputEntries)
 
     // At most MaxAddonsCount entries (264 bytes each with pubkey) + 4-byte banned count
     EXPECT_EQ(out.size(), AddonMgr::MaxAddonsCount * 264u + 4u);
+}
+
+class AddonStoreTest : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
+        AddonMgr::ClearKnownAddonsForTest();
+        DrainCharInsAddonStatements();
+    }
+
+    void TearDown() override
+    {
+        AddonMgr::ClearKnownAddonsForTest();
+        DrainCharInsAddonStatements();
+    }
+};
+
+TEST_F(AddonStoreTest, SaveAndLookupValidAddons)
+{
+    std::string const maxLenName(AddonMgr::MaxAddonNameLength, 'M');
+    AddonMgr::SaveAddon(AddonInfo("Blizzard_ArenaUI", 1, STANDARD_ADDON_CRC, 2, true));
+    AddonMgr::SaveAddon(AddonInfo(maxLenName, 1, 0x12345678, 2, true));
+
+    SavedAddon const* first = AddonMgr::GetAddonInfo("Blizzard_ArenaUI");
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->Name, "Blizzard_ArenaUI");
+    EXPECT_EQ(first->CRC, STANDARD_ADDON_CRC);
+
+    SavedAddon const* second = AddonMgr::GetAddonInfo(maxLenName);
+    ASSERT_NE(second, nullptr);
+    EXPECT_EQ(second->Name, maxLenName);
+    EXPECT_EQ(second->CRC, 0x12345678u);
+
+    EXPECT_EQ(AddonMgr::GetAddonInfo("Blizzard_Unknown"), nullptr);
+    EXPECT_EQ(DrainCharInsAddonStatements(), 2u);
+}
+
+TEST_F(AddonStoreTest, SaveAddonSkipsEmptyAndOverlongNames)
+{
+    std::string const overlong(AddonMgr::MaxAddonNameLength + 1, 'X');
+    AddonMgr::SaveAddon(AddonInfo("", 1, STANDARD_ADDON_CRC, 2, true));
+    AddonMgr::SaveAddon(AddonInfo(overlong, 1, STANDARD_ADDON_CRC, 2, true));
+
+    EXPECT_EQ(AddonMgr::GetAddonInfo(""), nullptr);
+    EXPECT_EQ(AddonMgr::GetAddonInfo(overlong), nullptr);
+    EXPECT_EQ(DrainCharInsAddonStatements(), 0u);
+}
+
+TEST_F(AddonStoreTest, SaveAddonDeduplicatesExistingName)
+{
+    std::string const name = "Blizzard_DedupTest";
+    AddonMgr::SaveAddon(AddonInfo(name, 1, STANDARD_ADDON_CRC, 2, true));
+    AddonMgr::SaveAddon(AddonInfo(name, 1, 0x12345678, 2, true));
+
+    SavedAddon const* saved = AddonMgr::GetAddonInfo(name);
+    ASSERT_NE(saved, nullptr);
+    EXPECT_EQ(saved->Name, name);
+    EXPECT_EQ(saved->CRC, STANDARD_ADDON_CRC);
+    EXPECT_EQ(DrainCharInsAddonStatements(), 1u);
+}
+
+TEST_F(AddonStoreTest, SaveAddonEnforcesKnownAddonsCap)
+{
+    for (std::size_t i = 0; i < AddonMgr::MaxKnownAddons + 10; ++i)
+        AddonMgr::SaveAddon(AddonInfo("CapAddon_" + std::to_string(i), 1, static_cast<uint32>(i), 2, true));
+
+    EXPECT_EQ(DrainCharInsAddonStatements(), AddonMgr::MaxKnownAddons);
+
+    SavedAddon const* first = AddonMgr::GetAddonInfo("CapAddon_0");
+    ASSERT_NE(first, nullptr);
+    EXPECT_EQ(first->CRC, 0u);
+
+    SavedAddon const* last = AddonMgr::GetAddonInfo("CapAddon_" + std::to_string(AddonMgr::MaxKnownAddons - 1));
+    ASSERT_NE(last, nullptr);
+    EXPECT_EQ(last->CRC, static_cast<uint32>(AddonMgr::MaxKnownAddons - 1));
+
+    EXPECT_EQ(AddonMgr::GetAddonInfo("CapAddon_" + std::to_string(AddonMgr::MaxKnownAddons)), nullptr);
+    EXPECT_EQ(AddonMgr::GetAddonInfo("CapAddon_" + std::to_string(AddonMgr::MaxKnownAddons + 9)), nullptr);
+
+    // Re-saving an existing addon when at capacity queues no new insert.
+    AddonMgr::SaveAddon(AddonInfo("CapAddon_0", 1, 0xDEADBEEF, 2, true));
+    EXPECT_EQ(DrainCharInsAddonStatements(), 0u);
+}
+
+TEST_F(AddonStoreTest, ConcurrentSaveAndLookupAreThreadSafe)
+{
+    constexpr std::size_t writerThreads = 4;
+    constexpr std::size_t sharedNames = 200;
+    constexpr std::size_t uniquePerWriter = 300;
+    constexpr std::size_t expectedUnique = sharedNames + writerThreads * uniquePerWriter;
+
+    std::atomic<bool> writersDone{false};
+    std::vector<std::thread> threads;
+
+    for (std::size_t r = 0; r < 4; ++r)
+    {
+        threads.emplace_back([&writersDone, r]()
+        {
+            std::size_t iter = 0;
+            while (!writersDone.load(std::memory_order_acquire) || iter < 50)
+            {
+                std::string const name = "Shared_" + std::to_string((iter + r) % sharedNames);
+                if (SavedAddon const* saved = AddonMgr::GetAddonInfo(name))
+                {
+                    EXPECT_EQ(saved->Name, name);
+                }
+
+                ++iter;
+            }
+        });
+    }
+
+    std::vector<std::thread> writers;
+    for (std::size_t w = 0; w < writerThreads; ++w)
+    {
+        writers.emplace_back([w]()
+        {
+            for (std::size_t i = 0; i < sharedNames; ++i)
+                AddonMgr::SaveAddon(AddonInfo("Shared_" + std::to_string(i), 1, STANDARD_ADDON_CRC, 2, true));
+
+            for (std::size_t i = 0; i < uniquePerWriter; ++i)
+            {
+                std::string name = "Writer_" + std::to_string(w) + "_" + std::to_string(i);
+                AddonMgr::SaveAddon(AddonInfo(std::move(name), 1, static_cast<uint32>(w * 1000 + i), 2, true));
+            }
+        });
+    }
+
+    for (std::thread& writer : writers)
+        writer.join();
+
+    writersDone.store(true, std::memory_order_release);
+    for (std::thread& reader : threads)
+        reader.join();
+
+    EXPECT_EQ(DrainCharInsAddonStatements(), expectedUnique);
+
+    for (std::size_t i = 0; i < sharedNames; ++i)
+    {
+        SavedAddon const* saved = AddonMgr::GetAddonInfo("Shared_" + std::to_string(i));
+        ASSERT_NE(saved, nullptr);
+        EXPECT_EQ(saved->CRC, STANDARD_ADDON_CRC);
+    }
+
+    for (std::size_t w = 0; w < writerThreads; ++w)
+    {
+        for (std::size_t i = 0; i < uniquePerWriter; ++i)
+        {
+            SavedAddon const* saved = AddonMgr::GetAddonInfo("Writer_" + std::to_string(w) + "_" + std::to_string(i));
+            ASSERT_NE(saved, nullptr);
+            EXPECT_EQ(saved->CRC, static_cast<uint32>(w * 1000 + i));
+        }
+    }
 }

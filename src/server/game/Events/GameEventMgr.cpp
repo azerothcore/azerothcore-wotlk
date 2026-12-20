@@ -148,7 +148,7 @@ bool GameEventMgr::StartEvent(uint16 eventId, bool overwrite)
         {
             _gameEvent[eventId].Start = GameTime::GetGameTime().count();
             if (data.End <= data.Start)
-                data.End = data.Start + data.Length;
+                data.End = data.Start + data.Length * MINUTE;
         }
 
         if (IsActiveEvent(eventId))
@@ -206,7 +206,7 @@ void GameEventMgr::StopEvent(uint16 eventId, bool overwrite)
     {
         data.Start = GameTime::GetGameTime().count() - data.Length * MINUTE;
         if (data.End <= data.Start)
-            data.End = data.Start + data.Length;
+            data.End = data.Start + data.Length * MINUTE;
     }
     else if (serverwide_evt)
     {
@@ -1466,6 +1466,10 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
 
             // Spawn if necessary (loaded grids only)
             Map* map = sMapMgr->CreateBaseMap(data->mapid);
+            // Spawned anew by the event: roll the entry again
+            if (!map->Instanceable())
+                map->RerollSpawnEntry(data, *itr);
+
             // We use spawn coords to spawn
             if (!map->Instanceable() && map->IsGridLoaded(data->posX, data->posY))
             {
@@ -1492,6 +1496,10 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
             // Spawn if necessary (loaded grids only)
             // this base map checked as non-instanced and then only existed
             Map* map = sMapMgr->CreateBaseMap(data->mapid);
+            // Spawned anew by the event: roll the entry again
+            if (!map->Instanceable())
+                map->RerollSpawnEntry(data, *itr);
+
             // We use current coords to unspawn, not spawn coords since creature can have changed grid
             if (!map->Instanceable() && map->IsGridLoaded(data->posX, data->posY))
             {
