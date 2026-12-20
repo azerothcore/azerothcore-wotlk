@@ -9281,12 +9281,19 @@ uint32 Unit::SpellCriticalDamageBonus(Unit const* caster, SpellInfo const* spell
     int32 crit_bonus = damage;
     float crit_mod = 0.0f;
 
+    // Explosive Trap Effect keeps its ranged damage class but crits for 50% like spells
+    bool const isExplosiveTrap = spellProto->SpellFamilyName == SPELLFAMILY_HUNTER && spellProto->SpellFamilyFlags[2] & 0x00004000;
+
     switch (spellProto->DmgClass)
     {
         case SPELL_DAMAGE_CLASS_MELEE:                      // for melee based spells is 100%
         case SPELL_DAMAGE_CLASS_RANGED:
-            crit_bonus += damage;
-            break;
+            if (!isExplosiveTrap)
+            {
+                crit_bonus += damage;
+                break;
+            }
+            [[fallthrough]];
         default:
             crit_bonus += damage / 2;                       // for spells is 50%
             break;
