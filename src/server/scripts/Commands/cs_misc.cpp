@@ -1170,7 +1170,7 @@ public:
             SpellHistory::Clock::time_point const now = GameTime::GetSystemTime();
             target->GetSpellHistory()->ResetCooldowns([spellId, spellCategory, familyName, &itemCategories, now](SpellHistory::CooldownStorageType::iterator itr) -> bool
             {
-                if (itr->first == spellId)
+                if (itr->first.SpellId == spellId)
                     return true;
 
                 // A holder whose category hold ended keeps its own, longer cooldown
@@ -1181,7 +1181,7 @@ public:
                 if (!blocksSpell)
                     return false;
 
-                SpellInfo const* holderInfo = sSpellMgr->GetSpellInfo(itr->first);
+                SpellInfo const* holderInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
                 return holderInfo && holderInfo->SpellFamilyName == familyName;
             }, true);
             handler->PSendSysMessage(LANG_REMOVE_COOLDOWN, spell.value()->Id, target == handler->GetSession()->GetPlayer() ? handler->GetAcoreString(LANG_YOU) : nameLink);
