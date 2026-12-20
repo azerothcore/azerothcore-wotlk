@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_04 -> 2026_12_20_05
 -- Spiritual Insight whispers are spoken by Toalu'u the Mystic
 DELETE FROM `creature_text` WHERE `CreatureID` IN (26594, 26595);
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
