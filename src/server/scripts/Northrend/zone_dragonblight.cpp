@@ -26,6 +26,7 @@
 #include "GameObjectScript.h"
 #include "GridNotifiersImpl.h"
 #include "Log.h"
+#include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
@@ -2171,6 +2172,12 @@ public:
     };
 };
 
+enum SpiritualInsight
+{
+    SPELL_SPIRITUAL_INSIGHT = 47189,
+    GUID_TOALUU_THE_MYSTIC  = 117657
+};
+
 class npc_spiritual_insight : public CreatureScript
 {
 public:
@@ -2206,15 +2213,27 @@ public:
             if (!summoner || !summoner->IsPlayer())
                 return;
 
+            Player* player = summoner->ToPlayer();
             uint8 id = GetSpeachId();
-            std::string const& text = sCreatureTextMgr->GetLocalizedChatString(me->GetEntry(), 0, id, 0, LOCALE_enUS);
-            WorldPacket data;
-            ChatHandler::BuildChatPacket(data, CHAT_MSG_MONSTER_WHISPER, LANG_UNIVERSAL, me->GetGUID(), summoner->GetGUID(), text, CHAT_TAG_NONE, "Toalu'u the Mystic");
-            summoner->ToPlayer()->SendDirectMessage(&data);
+            if (Creature* toaluu = FindToaluu())
+                toaluu->AI()->Talk(id, player);
 
             if (id == 1)
-                if (Aura* aura = summoner->ToUnit()->GetAura(47189)) // Transform Aura
+                if (Aura* aura = player->GetAura(SPELL_SPIRITUAL_INSIGHT))
                     aura->SetDuration(aura->GetDuration() - MINUTE * IN_MILLISECONDS);
+        }
+
+        // Toalu'u stays at Moa'ki Harbor while the spirit flies away, so his grid may have unloaded.
+        Creature* FindToaluu() const
+        {
+            CreatureData const* data = sObjectMgr->GetCreatureData(GUID_TOALUU_THE_MYSTIC);
+            if (!data)
+                return nullptr;
+
+            Map* map = me->GetMap();
+            map->LoadGrid(data->posX, data->posY);
+            auto const bounds = map->GetCreatureBySpawnIdStore().equal_range(GUID_TOALUU_THE_MYSTIC);
+            return bounds.first != bounds.second ? bounds.first->second : nullptr;
         }
     };
 };
