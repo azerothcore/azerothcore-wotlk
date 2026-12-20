@@ -437,7 +437,8 @@ void MotionMaster::MoveCircleTarget(Unit* target)
 
     // The attack point sits on the target's ground; hovering units keep their hover height
     float z = pos.GetPositionZ();
-    _owner->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), z);
+    if (_owner->IsHovering())
+        _owner->UpdateAllowedPositionZ(pos.GetPositionX(), pos.GetPositionY(), z);
 
     Movement::MoveSplineInit init(_owner);
     init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), z, false);
