@@ -36,11 +36,15 @@ func moveToLevelSpotNear(t *testing.T, bot *e2eharness.ScenarioBot, pad e2eharne
 	e2eharness.Preconditionf(t, "no spot %.0f yards from the pad at its height", dist)
 }
 
-// runnerBack reports whether a Black Blood other than the partner is in the object cache. It never
-// fails the test, since cleanup also runs when the runner is still alive.
+// runnerBack reports whether a living Black Blood other than the partner is in the object cache. It
+// never fails the test, since cleanup also runs when the runner is still alive. A dead runner's corpse
+// stays cached while `.respawn` replaces it, so it must not count.
 func runnerBack(bot *e2eharness.ScenarioBot, partner uint64) bool {
 	for _, u := range bot.World.GetNearbyUnits(60) {
-		if u.Entry == npcBlackBlood && u.GUID != partner {
+		if u.Entry != npcBlackBlood || u.GUID == partner {
+			continue
+		}
+		if hp, _ := bot.UnitHP(u.GUID); hp > 0 {
 			return true
 		}
 	}
