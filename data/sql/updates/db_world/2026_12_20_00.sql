@@ -1,3 +1,4 @@
+-- DB update 2026_12_19_05 -> 2026_12_20_00
 -- Retail CO2 spawn points (a 1.4 h farm on the isle, build 65560); MovementType and roam radius from how far each spawn moved (long watches cap at exactly 5 or 8 yd)
 UPDATE `creature` SET `position_x`=1471.566, `position_y`=-4961.448, `position_z`=116.139, `orientation`=4.3808, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=65560, `CreateObject`=2 WHERE `id`=26823 AND `guid`=114762; -- Howling Wolvar Trainer, stands, tames a Wild Shoveltusk (1 spawn seen) (was 1471.6, -4961.4, static)
 UPDATE `creature` SET `position_x`=1493.922, `position_y`=-5044.814, `position_z`=119.096, `orientation`=5.1836, `MovementType`=0, `wander_distance`=0, `VerifiedBuild`=65560, `CreateObject`=2 WHERE `id`=26823 AND `guid`=114742; -- Howling Wolvar Trainer, stands, tames a Wild Shoveltusk (1 spawn seen) (was 1495.2, -5046.2, static)
