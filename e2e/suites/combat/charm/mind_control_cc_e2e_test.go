@@ -63,7 +63,6 @@ func TestAC_23388_BlindOnMindControlFlagsConfused(t *testing.T) {
 	e2eharness.CombatReady(t, priest.World, e2eharness.CombatReadyOpts{Power: true})
 	e2eharness.CombatReady(t, rogue.World, e2eharness.CombatReadyOpts{Power: true})
 	rogue.GM(t, ".cheat cooldown on")
-	rogue.FlushWorld(t)
 	e2eharness.EnableHostilePvP(t, priest, victim)
 	rogue.EnablePvP(t)
 
