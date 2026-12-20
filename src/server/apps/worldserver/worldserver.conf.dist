@@ -4508,8 +4508,9 @@ Mail.PushInboxOnDelivery = 0
 #                     until that minute is up, or until the player /reloads or relogs.
 #                     Pushing the inbox fills the list up in place: mail the client already shows
 #                     keeps its place and the waiting mail is added below it. If a shown mail is
-#                     gone from the server in the meantime (e.g. it expired), nothing is pushed and
-#                     the client keeps its list until it asks again.
+#                     gone from the server in the meantime (e.g. it expired), or none of the
+#                     waiting mail fits into the packet, nothing is pushed and the client keeps
+#                     its list until it asks again.
 #                     The value is roughly how long (in milliseconds) the server waits after a
 #                     removal before it sends the inbox. Each removal restarts the wait, so a burst
 #                     of removals costs one inbox packet.
