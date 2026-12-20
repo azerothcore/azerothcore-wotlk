@@ -1369,6 +1369,10 @@ void Guild::HandleSetLeader(WorldSession* session, std::string_view name)
 
 void Guild::HandleSetBankTabInfo(WorldSession* session, uint8 tabId, std::string_view name, std::string_view icon)
 {
+    // Only the guild master can rename a tab or change its icon
+    if (!_IsLeader(session->GetPlayer()))
+        return;
+
     BankTab* tab = GetBankTab(tabId);
     if (!tab)
     {

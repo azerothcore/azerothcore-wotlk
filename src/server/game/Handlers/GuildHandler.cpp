@@ -407,5 +407,6 @@ void WorldSession::HandleSetGuildBankTabText(WorldPackets::Guild::GuildBankSetTa
     LOG_DEBUG("guild", "CMSG_SET_GUILD_BANK_TEXT [{}]: TabId: {}, Text: {}", GetPlayerInfo(), packet.Tab, packet.TabText);
 
     if (Guild* guild = GetPlayer()->GetGuild())
-        guild->SetBankTabText(packet.Tab, packet.TabText);
+        if (guild->MemberHasTabRights(GetPlayer()->GetGUID(), packet.Tab, GUILD_BANK_RIGHT_UPDATE_TEXT))
+            guild->SetBankTabText(packet.Tab, packet.TabText);
 }
