@@ -2715,7 +2715,7 @@ public:
     [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
     [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
     void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
-    void SetPendingKnockback(Optional<uint32> counter) { _pendingKnockbackCounter = counter; }
+    void SetPendingKnockback(Optional<uint32> counter);
     [[nodiscard]] bool MatchesPendingKnockback(uint32 counter) const { return _pendingKnockbackCounter == counter; }
     [[nodiscard]] bool IsRootEnforced() const;
 
