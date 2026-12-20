@@ -196,7 +196,9 @@ public:
                             if (Creature* channeler = instance->GetCreature(guid))
                                 channeler->Respawn(true);
 
-                        for (ObjectGuid const& guid : _burningAbyssalsSet)
+                        // Iterate a copy: the unsummon reaches OnCreatureRemove, which erases from the set.
+                        GuidSet const abyssals = _burningAbyssalsSet;
+                        for (ObjectGuid const& guid : abyssals)
                             if (Creature* abyssal = instance->GetCreature(guid))
                                 abyssal->DespawnOrUnsummon();
 
