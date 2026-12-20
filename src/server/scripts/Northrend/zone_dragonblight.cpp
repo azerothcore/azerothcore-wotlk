@@ -18,11 +18,9 @@
 #include "AreaDefines.h"
 #include "AreaTriggerScript.h"
 #include "CellImpl.h"
-#include "Chat.h"
 #include "CombatAI.h"
 #include "CreatureGroups.h"
 #include "CreatureScript.h"
-#include "CreatureTextMgr.h"
 #include "GameObjectScript.h"
 #include "GridNotifiersImpl.h"
 #include "Log.h"
@@ -2223,7 +2221,7 @@ public:
                     aura->SetDuration(aura->GetDuration() - MINUTE * IN_MILLISECONDS);
         }
 
-        // Toalu'u stays at Moa'ki Harbor while the spirit flies away, so his grid may have unloaded.
+        // A flight resumed at login after a restart starts far from Moa'ki Harbor, so nothing may have loaded his grid yet.
         Creature* FindToaluu() const
         {
             CreatureData const* data = sObjectMgr->GetCreatureData(GUID_TOALUU_THE_MYSTIC);
