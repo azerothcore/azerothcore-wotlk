@@ -63,10 +63,17 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
     recvData >> guid.ReadAsPacked();
 
     // pussywizard: typical check for incomming movement packets
-    if (!_player->m_mover || !_player->m_mover->IsInWorld() || _player->m_mover->IsDuringRemoveFromWorld() || guid != _player->m_mover->GetGUID())
+    if (!_player->m_mover || !_player->m_mover->IsInWorld() || _player->m_mover->IsDuringRemoveFromWorld())
     {
         recvData.rfinish(); // prevent warnings spam
         _player->ExitVehicle(nullptr, true);
+        return;
+    }
+
+    // The client dismisses the vehicle it moves
+    if (guid != _player->m_mover->GetGUID())
+    {
+        recvData.rfinish(); // prevent warnings spam
         return;
     }
 
@@ -78,6 +85,19 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
         mi.AddMovementFlag(MOVEMENTFLAG_ROOT);
 
     ProcessMovementInfo(mi, _player->m_mover, _player->m_mover->ToPlayer(), recvData);
+
+    Vehicle* vehicle = _player->GetVehicle();
+    if (!vehicle)
+        return;
+
+    // Same rule as CMSG_REQUEST_VEHICLE_EXIT
+    VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(_player);
+    if (!seat || !seat->CanEnterOrExit())
+    {
+        LOG_ERROR("network.opcode", "Player {} tried to dismiss vehicle {}, but seatflags {} don't permit leaving it.",
+            _player->GetGUID().ToString(), vehicle->GetBase()->GetGUID().ToString(), seat ? seat->m_flags : 0);
+        return;
+    }
 
     _player->ExitVehicle(nullptr, true);
 }

@@ -463,3 +463,31 @@ TEST_F(VehicleSeatChecksTest, NotActiveMoverKeepsServerMovementInfo)
     EXPECT_FALSE(_player->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
     EXPECT_TRUE(_player->m_movementInfo.transport.guid.IsEmpty());
 }
+
+// The client dismisses the vehicle it moves, with that vehicle's guid.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, DismissNeedsVehicleGuid)
+{
+    TestCreature* vehicle = SpawnVehicle(9873, TEST_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+    Drive(vehicle);
+
+    SendDismiss(_player->GetGUID(), vehicle);
+    EXPECT_EQ(_player->GetVehicleBase(), vehicle);
+
+    SendDismiss(vehicle->GetGUID(), vehicle);
+    EXPECT_EQ(_player->GetVehicle(), nullptr);
+}
+
+// The driver of a seat it cannot leave stays seated, as with CMSG_REQUEST_VEHICLE_EXIT.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, DismissKeepsDriverInSeatWithoutExit)
+{
+    TestCreature* vehicle = SpawnVehicle(9874, TEST_NO_EXIT_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+    Drive(vehicle);
+
+    SendDismiss(vehicle->GetGUID(), vehicle);
+
+    EXPECT_EQ(_player->GetVehicleBase(), vehicle);
+}
