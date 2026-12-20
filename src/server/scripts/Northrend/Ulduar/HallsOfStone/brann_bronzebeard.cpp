@@ -184,6 +184,12 @@ struct brann_bronzebeard : public ScriptedAI
     {
         uint32 const menuId = me->GetGossipMenuId();
         CloseGossipMenuFor(player);
+
+        // A window opened before another player's select can still send one; the core does not
+        // recheck the gossip flag, so without this the event would start a second time
+        if (!me->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
+            return;
+
         me->RemoveNpcFlag(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
 
         switch (menuId)
