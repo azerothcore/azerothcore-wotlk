@@ -455,9 +455,9 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23883, 0, 2, 0, 0, 0, 100, 0, 4900, 22600, 6400, 13000, 0, 0, 11, 18802, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - In Combat - Cast ''Frost Shot''');
 -- Flame arrows: only the Crossbowmen on the two battle lines shoot them (WotLK Classic: about 2000 casts from those,
 -- none from the ones inside Vengeance Landing or those summoned for High Executor Anselm's Keleseth scene); they keep
--- the entry script too
+-- the entry script too. The northern line's shared volley is set in the Bleeding Vale rebuild
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|134217728 WHERE `entry`=23883; -- CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI
-DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-102611, -102614, -102615, -102616, -102617, -102623, -102624, -102635, -102636, -102637, -102638, -102639, -102640, -102641, -102642, -102643, -102644) AND `source_type`=0;
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-102611, -102614, -102615, -102616, -102617, -102623, -102624) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-102611, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
 (-102614, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
@@ -465,17 +465,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-102616, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
 (-102617, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
 (-102623, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102624, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102635, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102636, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102637, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102638, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102639, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102640, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102641, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102642, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102643, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow'''),
-(-102644, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow''');
+(-102624, 0, 1000, 0, 1, 0, 100, 0, 3000, 30000, 19500, 32400, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot Flame Arrow''');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=23884 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (23884, 0, 0, 0, 8, 0, 100, 0, 42530, 0, 0, 0, 0, 0, 11, 42532, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Landing Crossbow Trigger - On Spellhit ''Shoot Flame Arrow'' - Cast ''Explosion''');
