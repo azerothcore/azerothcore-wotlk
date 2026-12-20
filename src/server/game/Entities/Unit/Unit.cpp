@@ -14154,6 +14154,11 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
         if (HasUnitState(state))
             return;
 
+        // Interrupt before applying the state: ending a channeled possess aura (Mind Control) hands the charmer its client
+        // control back and clears its UNIT_FLAG_DISABLE_MOVE, which would otherwise block the fear/confuse movement.
+        if (state & UNIT_STATE_CONTROLLED)
+            CastStop(0, state == UNIT_STATE_STUNNED);
+
         AddUnitState(state);
         switch (state)
         {
@@ -14171,7 +14176,6 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     SendMeleeAttackStop();
                     // SendAutoRepeatCancel ?
                     SetConfused(true);
-                    CastStop(0, false);
                 }
                 break;
             case UNIT_STATE_FLEEING:
@@ -14181,7 +14185,6 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     SendMeleeAttackStop();
                     // SendAutoRepeatCancel ?
                     SetFeared(true, source, isFear);
-                    CastStop(0, false);
                 }
                 break;
             default:
