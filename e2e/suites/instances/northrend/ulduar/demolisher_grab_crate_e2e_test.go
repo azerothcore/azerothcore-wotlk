@@ -25,8 +25,9 @@ import (
 // unsummons itself, and seated the Liquid Pyrite on the Demolisher instead.
 //
 // Drive: a temp Demolisher and a Liquid Pyrite 30 yards apart; the bot boards the mechanic seat,
-// casts Grab Crate, and sends Load into Catapult once the 40 yd/s missile has launched (the real
-// client's 1s cooldown after Grab Crate always leaves the missile in flight by then).
+// casts Grab Crate, and sends Load into Catapult once the 40 yd/s missile has launched. The bot
+// skips the client's 1s global cooldown the two spells share, which the server does not enforce
+// here; a real client only gets Load into Catapult in before the hit from 40+ yards.
 // Oracle: the crate's own Ride Vehicle, which marks the hit and must land after the seat switch,
 // boards the mechanic seat and not the Demolisher; the mechanic seat is still in the object cache
 // once its 2s unsummon would have run, and the bot can board it again.
@@ -175,8 +176,21 @@ func TestAC_28023_LateCrateGrabKeepsMechanicSeat(t *testing.T) {
 		e2eharness.HarnessFailf(t, "send Load into Catapult: %v", err)
 	}
 
-	// Past the missile's flight plus the accessory's 2s unsummon delay.
-	time.Sleep(4 * time.Second)
+	// The crate's own Ride Vehicle marks the hit: Add Pyrite is triggered without a visual and
+	// sends no SMSG_SPELL_GO.
+	landed := false
+	for deadline := time.Now().Add(3 * time.Second); !landed && time.Now().Before(deadline); {
+		mu.Lock()
+		for _, e := range events {
+			landed = landed || e.spell == spellRidePyrite
+		}
+		mu.Unlock()
+		time.Sleep(20 * time.Millisecond)
+	}
+	// A mechanic seat ejected by the hit unsummons itself 2s later; give it that long to go.
+	if landed {
+		time.Sleep(2500 * time.Millisecond)
+	}
 
 	mu.Lock()
 	evs := append([]spellGoRec(nil), events...)
@@ -196,8 +210,6 @@ func TestAC_28023_LateCrateGrabKeepsMechanicSeat(t *testing.T) {
 	if !ok {
 		e2eharness.Preconditionf(t, "Load into Catapult never went out (failures %v)", castFails)
 	}
-	// Add Pyrite is triggered without a visual and sends no SMSG_SPELL_GO, so the crate's own
-	// Ride Vehicle marks the hit.
 	ride, ok := idx[spellRidePyrite]
 	if !ok {
 		e2eharness.Assertf(t, "the crate missile landed nowhere (no Ride Vehicle %d from the crate)", spellRidePyrite)
@@ -220,11 +232,19 @@ func TestAC_28023_LateCrateGrabKeepsMechanicSeat(t *testing.T) {
 		e2eharness.Assertf(t, "the crate's Ride Vehicle hit %X, not the mechanic seat 0x%X", evs[ride].hits, seat)
 	}
 
+	// A plain spellclick: EnterVehicle would fall back to a GM ride cast and board a seat that
+	// refuses passengers.
 	bot.ExitVehicle(t, 0)
 	bot.GM(t, ".gm on")
 	bot.Teleport(t, demoX, padY, padZ, e2eharness.MapUlduar)
-	if got := bot.EnterVehicle(t, seat, 0); got != seat {
-		e2eharness.ConfirmedBugf(t, issue, "could not board the mechanic seat 0x%X again (on 0x%X)", seat, got)
+	bot.GM(t, ".gm off")
+	bot.FlushWorld(t)
+	if err := bot.World.SetTarget(seat); err != nil {
+		e2eharness.Preconditionf(t, "select mechanic seat: %v", err)
+	}
+	bot.SpellClick(t, seat)
+	if got, err := bot.World.WaitOnVehicle(10 * time.Second); err != nil || got != seat {
+		e2eharness.ConfirmedBugf(t, issue, "could not board the mechanic seat 0x%X again (on 0x%X, %v)", seat, got, err)
 	}
 	t.Logf("PASS AC#%d late crate grab loaded the mechanic seat, which stayed and still boards", issue)
 }
