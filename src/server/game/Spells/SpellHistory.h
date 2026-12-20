@@ -136,7 +136,6 @@ public:
     void ResetAllCooldowns();
     [[nodiscard]] bool HasCooldown(SpellInfo const* spellInfo, uint32 itemId = 0, bool ignoreCategoryCooldown = false) const;
     [[nodiscard]] bool HasCooldown(uint32 spellId, uint32 itemId = 0, bool ignoreCategoryCooldown = false) const;
-    // True only when the spell's own cooldown was started by a use of this item
     [[nodiscard]] bool HasItemCooldown(uint32 spellId, uint32 itemId) const;
     [[nodiscard]] uint32 GetRemainingCooldown(SpellInfo const* spellInfo, uint32 itemId = 0) const;
     [[nodiscard]] uint32 GetRemainingCooldown(uint32 spellId) const;
