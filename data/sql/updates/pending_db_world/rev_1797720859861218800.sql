@@ -348,10 +348,10 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (52842, 23785, 571, 0, 0, 1, 1, 0, 2275.0747, -6288.858, -29.1967, 0.167, 300, 40, 0, 1, 0, 1, 0, 0, 0, '', 66044, 2, NULL),
 (52843, 23785, 571, 0, 0, 1, 1, 0, 1671.4674, -6305.5034, -6.49, 0.3208, 300, 10, 0, 1, 0, 1, 0, 0, 0, '', 66044, 2, NULL),
 (52844, 23785, 571, 0, 0, 1, 1, 0, 1919.6632, -6340.8975, -30.7322, 2.3911, 300, 40, 0, 1, 0, 1, 0, 0, 0, '', 66044, 2, NULL),
-(52845, 23785, 571, 0, 0, 1, 1, 0, 1486.3212, -6434.4602, -11.7545, 0, 300, 30, 0, 1, 0, 1, 0, 0, 0, '', 54261, 1, NULL),
-(52846, 23785, 571, 0, 0, 1, 1, 0, 1308.9695, -6519.5693, -68.3, 0, 300, 50, 0, 1, 0, 1, 0, 0, 0, '', 54261, 1, NULL),
-(52847, 23785, 571, 0, 0, 1, 1, 0, 1772.4471, -6345.8115, -15.3496, 0, 300, 40, 0, 1, 0, 1, 0, 0, 0, '', 54261, 1, NULL),
-(52848, 23785, 571, 0, 0, 1, 1, 0, 1427.6046, -6498.4191, -22.8855, 0, 300, 45, 0, 1, 0, 1, 0, 0, 0, '', 54261, 1, NULL); -- Daggercap Hammerhead
+(52845, 23785, 571, 0, 0, 1, 1, 0, 1486.3212, -6434.4602, -11.7545, 0, 300, 30, 0, 1, 0, 1, 0, 0, 0, '', 0, 0, NULL),
+(52846, 23785, 571, 0, 0, 1, 1, 0, 1308.9695, -6519.5693, -68.3, 0, 300, 50, 0, 1, 0, 1, 0, 0, 0, '', 0, 0, NULL),
+(52847, 23785, 571, 0, 0, 1, 1, 0, 1772.4471, -6345.8115, -15.3496, 0, 300, 40, 0, 1, 0, 1, 0, 0, 0, '', 0, 0, NULL),
+(52848, 23785, 571, 0, 0, 1, 1, 0, 1427.6046, -6498.4191, -22.8855, 0, 300, 45, 0, 1, 0, 1, 0, 0, 0, '', 0, 0, NULL); -- Daggercap Hammerhead
 -- Vengeful Kvaldir Spirit 25224: the 7 spawn points from WotLK Classic and Retail CO2s (AC had two rows sharing one)
 UPDATE `creature` SET `position_x`=101.1127, `position_y`=-6352.9077, `position_z`=7.411, `orientation`=0.761, `VerifiedBuild`=50664, `CreateObject`=2 WHERE `id`=25224 AND `guid`=86764; -- Vengeful Kvaldir Spirit (was 1.7 yd away)
 UPDATE `creature` SET `position_x`=71.622, `position_y`=-6336.018, `position_z`=3.5188, `orientation`=3.432, `VerifiedBuild`=50250, `CreateObject`=2 WHERE `id`=25224 AND `guid`=86765; -- Vengeful Kvaldir Spirit (was 5.5 yd away)
@@ -494,6 +494,7 @@ INSERT INTO `pool_gameobject` (`guid`, `pool_entry`, `chance`, `description`) VA
 
 -- Bleeding Vale battle (WotLK Classic 3.4.0-3.4.3 and Retail 9.1.5/12.0.1).
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (23776, 23794, 23865, 23884, 23934, 23946, 23962);
+-- CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI: the guid scripts below run on top of these entries' scripts
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|0x08000000 WHERE `entry` IN (23793, 23794, 23865, 23866, 23883, 23946);
 UPDATE `creature_template` SET `DamageModifier`=1.55, `VerifiedBuild`=54261 WHERE `entry`=23776; -- Dark Ranger (was 4.6; 3 unbuffed WotLK Classic hits)
 -- Vengeance Bringer: a tenth of a normal level 68-69 hit (WotLK Classic, 1287 unbuffed swings: 31.2 and 33.7 average,
@@ -716,14 +717,14 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (23778, 0, 1, 0, 62, 0, 100, 512, 8879, 0, 0, 0, 0, 0, 33, 23778, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - On Gossip Option 0 Selected - Quest Credit'),
 (23778, 0, 2, 0, 1, 1, 100, 0, 5000, 8000, 8000, 8600, 0, 0, 11, 42530, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Out of Combat - Cast ''Shoot Flame Arrow'''),
 (23778, 0, 3, 0, 1, 1, 100, 0, 30000, 150000, 148000, 200000, 0, 0, 80, 2377800, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Out of Combat - Run Script'),
+(23778, 0, 4, 5, 109, 2, 100, 0, 0, 1176360, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - On Path 1176360 Finished - Say Line 0'),
+(23778, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - On Path 1176360 Finished - Set Event Phase 1'),
 (2377800, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Set Event Phase 2'),
 (2377800, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1176360, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Start Path'),
 (2377800, 9, 2, 0, 0, 0, 100, 0, 6000, 6000, 0, 0, 0, 0, 11, 42534, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Cast ''Shoot Flame Arrow'''),
 (2377800, 9, 3, 0, 0, 0, 100, 0, 6000, 6000, 0, 0, 0, 0, 11, 42534, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Cast ''Shoot Flame Arrow'''),
 (2377800, 9, 4, 0, 0, 0, 100, 0, 5000, 5000, 0, 0, 0, 0, 11, 42534, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Cast ''Shoot Flame Arrow'''),
-(2377800, 9, 5, 0, 0, 0, 100, 0, 5000, 5000, 0, 0, 0, 0, 11, 42534, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Cast ''Shoot Flame Arrow'''),
-(2377800, 9, 6, 0, 0, 0, 100, 0, 3000, 3000, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Say Line 0'),
-(2377800, 9, 7, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Set Event Phase 1');
+(2377800, 9, 5, 0, 0, 0, 100, 0, 5000, 5000, 0, 0, 0, 0, 11, 42534, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Dark Ranger Lyana - Actionlist - Cast ''Shoot Flame Arrow''');
 -- Dark Ranger 23776: every 300 s a pair spawns in Vengeance Landing and walks down to the lower gate, where it
 -- vanishes (WotLK Classic CO2s in three sniffs). They walk at AC's 2.5 yd/s, so the respawn is cut by the walk time.
 DELETE FROM `creature` WHERE `guid` IN (53018, 53019) AND `id`=23776;
