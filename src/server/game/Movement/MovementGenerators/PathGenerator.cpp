@@ -913,9 +913,50 @@ bool PathGenerator::GetSteerTarget(float const* startPos, float const* endPos,
     return true;
 }
 
+bool PathGenerator::RevisitsSmoothPath(float const* position, float const* smoothPath, uint32 pointCount) const
+{
+    constexpr float RevisitRadius = 0.05f;
+    constexpr float RevisitHeight = 0.25f;
+    while (pointCount > 0)
+        if (InRangeYZX(position, &smoothPath[--pointCount * VERTEX_SIZE], RevisitRadius, RevisitHeight))
+            return true;
+
+    return false;
+}
+
 dtStatus PathGenerator::FindSmoothPath(float const* startPos, float const* endPos,
     dtPolyRef const* polyPath, uint32 polyPathSize,
     float* smoothPath, int* smoothPathSize, uint32 maxSmoothPathSize)
+{
+    dtStatus const status = TraceSmoothPath(startPos, endPos, polyPath, polyPathSize, smoothPath, smoothPathSize,
+        maxSmoothPathSize, SMOOTH_PATH_SLOP, false);
+
+    // Keep normal paths unchanged. Retry only when a complete corridor ran out
+    // of points and the last step returned to a position already visited.
+    uint32 const pointCount = *smoothPathSize;
+    if (_type != PATHFIND_NORMAL || pointCount < maxSmoothPathSize || pointCount < 2 ||
+        !RevisitsSmoothPath(&smoothPath[(pointCount - 1) * VERTEX_SIZE], smoothPath, pointCount - 1))
+        return status;
+
+    int recoveredCount = 0;
+    // The caller discards the original capped points even if neither retry succeeds.
+    constexpr float CloseCornerSlop = 0.05f;
+    if (dtStatusSucceed(TraceSmoothPath(startPos, endPos, polyPath, polyPathSize, smoothPath, &recoveredCount,
+            maxSmoothPathSize, SMOOTH_PATH_SLOP, true)) ||
+        // The only way out can be a corner the default steering tolerance skips.
+        dtStatusSucceed(TraceSmoothPath(startPos, endPos, polyPath, polyPathSize, smoothPath, &recoveredCount,
+            maxSmoothPathSize, CloseCornerSlop, true)))
+    {
+        *smoothPathSize = recoveredCount;
+        return DT_SUCCESS;
+    }
+
+    return status;
+}
+
+dtStatus PathGenerator::TraceSmoothPath(float const* startPos, float const* endPos,
+    dtPolyRef const* polyPath, uint32 polyPathSize, float* smoothPath, int* smoothPathSize,
+    uint32 maxSmoothPathSize, float steerTargetSlop, bool avoidRevisits)
 {
     *smoothPathSize = 0;
     uint32 nsmoothPath = 0;
@@ -958,7 +999,7 @@ dtStatus PathGenerator::FindSmoothPath(float const* startPos, float const* endPo
         unsigned char steerPosFlag;
         dtPolyRef steerPosRef = INVALID_POLYREF;
 
-        if (!GetSteerTarget(iterPos, targetPos, SMOOTH_PATH_SLOP, polys, npolys, steerPos, steerPosFlag, steerPosRef))
+        if (!GetSteerTarget(iterPos, targetPos, steerTargetSlop, polys, npolys, steerPos, steerPosFlag, steerPosRef))
             break;
 
         bool endOfPath = (steerPosFlag & DT_STRAIGHTPATH_END) != 0;
@@ -974,19 +1015,37 @@ dtStatus PathGenerator::FindSmoothPath(float const* startPos, float const* endPo
         else
             len = SMOOTH_PATH_STEP_SIZE / len;
 
-        float moveTgt[VERTEX_SIZE];
-        dtVmad(moveTgt, iterPos, delta, len);
-
-        // Move
         float result[VERTEX_SIZE];
-        const static uint32 MAX_VISIT_POLY = 16;
-        dtPolyRef visited[MAX_VISIT_POLY];
+        constexpr uint32 MaxVisitedPolys = 16;
+        constexpr unsigned MaxStepRetries = 3;
+        dtPolyRef visited[MaxVisitedPolys];
+        int nvisited = 0;
 
-        uint32 nvisited = 0;
-        if (dtStatusFailed(_navMeshQuery->moveAlongSurface(polys[0], iterPos, moveTgt, &_filter, result, visited, (int*)&nvisited, MAX_VISIT_POLY)))
+        for (unsigned retry = 0; ; ++retry)
         {
-            return DT_FAILURE;
+            float moveTgt[VERTEX_SIZE];
+            dtVmad(moveTgt, iterPos, delta, len);
+            if (dtStatusFailed(_navMeshQuery->moveAlongSurface(polys[0], iterPos, moveTgt, &_filter, result, visited, &nvisited, MaxVisitedPolys)))
+                return DT_FAILURE;
+
+            if (!avoidRevisits)
+                break;
+
+            // Check the trial before changing the corridor, so a shorter step
+            // starts from the same polygon and position.
+            float height = result[1];
+            _navMeshQuery->getPolyHeight(nvisited ? visited[nvisited - 1] : polys[0], result, &height);
+            float const candidate[] = { result[0], height + 0.5f, result[2] };
+            if (((endOfPath || offMeshConnection) && InRangeYZX(candidate, steerPos, SMOOTH_PATH_SLOP, 1.0f)) ||
+                !RevisitsSmoothPath(candidate, smoothPath, nsmoothPath))
+                break;
+
+            if (retry == MaxStepRetries)
+                return DT_FAILURE;
+
+            len = std::min(1.0f, len * 0.5f);
         }
+
         npolys = FixupCorridor(polys, npolys, MAX_PATH_LENGTH, visited, nvisited);
 
         if (dtStatusFailed(_navMeshQuery->getPolyHeight(polys[0], result, &result[1])))
@@ -1007,14 +1066,15 @@ dtStatus PathGenerator::FindSmoothPath(float const* startPos, float const* endPo
         // Handle end of path and off-mesh links when close enough.
         if (endOfPath && InRangeYZX(iterPos, steerPos, SMOOTH_PATH_SLOP, 1.0f))
         {
-            // Reached end of path.
-            dtVcopy(iterPos, targetPos);
-            if (nsmoothPath < maxSmoothPathSize)
-            {
-                dtVcopy(&smoothPath[nsmoothPath * VERTEX_SIZE], iterPos);
-                nsmoothPath++;
-            }
-            break;
+            // The retry must reach the original goal, with room in the point
+            // budget. A partial path is not a replacement for a failed path.
+            if (avoidRevisits && (nsmoothPath + 1 >= maxSmoothPathSize ||
+                !InRangeYZX(targetPos, endPos, SMOOTH_PATH_SLOP, 1.0f)))
+                return DT_FAILURE;
+
+            dtVcopy(&smoothPath[nsmoothPath * VERTEX_SIZE], targetPos);
+            *smoothPathSize = ++nsmoothPath;
+            return nsmoothPath < MAX_POINT_PATH_LENGTH ? DT_SUCCESS : DT_FAILURE;
         }
         else if (offMeshConnection && InRangeYZX(iterPos, steerPos, SMOOTH_PATH_SLOP, 1.0f))
         {
@@ -1058,6 +1118,9 @@ dtStatus PathGenerator::FindSmoothPath(float const* startPos, float const* endPo
             nsmoothPath++;
         }
     }
+
+    if (avoidRevisits)
+        return DT_FAILURE;
 
     *smoothPathSize = nsmoothPath;
 

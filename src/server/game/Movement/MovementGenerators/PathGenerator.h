@@ -178,6 +178,11 @@ class PathGenerator
         dtStatus FindSmoothPath(float const* startPos, float const* endPos,
                               dtPolyRef const* polyPath, uint32 polyPathSize,
                               float* smoothPath, int* smoothPathSize, uint32 smoothPathMaxSize);
+        dtStatus TraceSmoothPath(float const* startPos, float const* endPos,
+                               dtPolyRef const* polyPath, uint32 polyPathSize,
+                               float* smoothPath, int* smoothPathSize, uint32 maxSmoothPathSize,
+                               float steerTargetSlop, bool avoidRevisits);
+        bool RevisitsSmoothPath(float const* position, float const* smoothPath, uint32 pointCount) const;
 
         void AddFarFromPolyFlags(bool startFarFromPoly, bool endFarFromPoly);
 };
