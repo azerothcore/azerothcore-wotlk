@@ -908,7 +908,7 @@ void WorldSession::SendListInventory(ObjectGuid vendorGuid, uint32 vendorEntry)
         vendor->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE)
         vendor->SetHomePosition(vendor->GetPosition());
 
-    SetCurrentVendor(vendorEntry);
+    SetCurrentVendor(vendorGuid, vendorEntry);
 
     VendorItemData const* items = vendorEntry ? sObjectMgr->GetNpcVendorItemList(vendorEntry) : vendor->GetVendorItems();
     if (!items)

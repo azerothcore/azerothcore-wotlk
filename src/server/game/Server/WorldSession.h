@@ -525,7 +525,13 @@ public:
     std::string GetPlayerInfo() const;
 
     uint32 GetCurrentVendor() const { return m_currentVendorEntry; }
-    void SetCurrentVendor(uint32 vendorEntry) { m_currentVendorEntry = vendorEntry; }
+    // The vendor whose list was sent last; GetCurrentVendor() is the list entry it was sent with (0 for its own list)
+    ObjectGuid GetCurrentVendorGuid() const { return _currentVendorGuid; }
+    void SetCurrentVendor(ObjectGuid vendorGuid, uint32 vendorEntry)
+    {
+        _currentVendorGuid = vendorGuid;
+        m_currentVendorEntry = vendorEntry;
+    }
 
     ObjectGuid::LowType GetGuidLow() const;
     void SetSecurity(AccountTypes security) { _security = security; }
@@ -1413,6 +1419,7 @@ private:
     std::atomic<std::size_t> _recvQueueBytes{0};
     std::vector<WorldPacket*> _farTeleportDeferredPackets;
     uint32 m_currentVendorEntry;
+    ObjectGuid _currentVendorGuid;
     ObjectGuid m_currentBankerGUID;
     uint32 _offlineTime;
     bool _kicked;
