@@ -112,6 +112,20 @@ namespace Acore::XP
         return diff;
     }
 
+    // An ungrouped helper who out-levels the party and earns no XP from the kill (victim gray to them,
+    // or they are at the level cap) leaves the party only its level share, as if the helper had grouped.
+    inline uint32 GetOutsideHelperXP(uint32 xp, uint8 mobLevel, uint8 partyMaxLevel, uint32 partyLevelSum,
+                                     uint8 helperLevel, uint32 maxPlayerLevel)
+    {
+        if (helperLevel <= partyMaxLevel)
+            return xp;
+
+        if (mobLevel > GetGrayLevel(helperLevel) && helperLevel < maxPlayerLevel)
+            return xp;
+
+        return uint32(uint64(xp) * partyLevelSum / (partyLevelSum + helperLevel));
+    }
+
     uint32 BaseGain(uint8 pl_level, uint8 mob_level, ContentLevels content);
 
     uint32 Gain(Player* player, Unit* unit, bool isBattleGround = false);

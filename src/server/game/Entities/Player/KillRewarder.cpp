@@ -24,6 +24,7 @@
 #include "ScriptMgr.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
+#include "World.h"
 
 // KillRewarder incapsulates logic of rewarding player upon kill with:
 // * XP;
@@ -163,16 +164,15 @@ void KillRewarder::_RewardXP(Player* player, float rate)
             xp = 0;
     }
 
-    // An ungrouped helper who out-levels everyone eligible for the kill and for
-    // whom the victim is gray halves the tagger's XP, matching the group
-    // gray-member penalty. Closes a power-leveling exploit.
+    // Closes power-leveling by an ungrouped high-level helper.
     if (xp)
-        if (Creature* creature = _victim->ToCreature())
+        if (Creature const* creature = _victim->ToCreature())
         {
             uint8 const referenceLevel = _group ? _maxLevel : player->GetLevel();
-            uint8 const highestLevel = creature->GetHighestPlayerAttackerLevel();
-            if (highestLevel > referenceLevel && creature->GetLevel() <= Acore::XP::GetGrayLevel(highestLevel))
-                xp = xp / 2 + 1;
+            uint32 const levelSum = _group ? _aliveSumLevel : player->GetLevel();
+            xp = Acore::XP::GetOutsideHelperXP(xp, creature->GetLevel(), referenceLevel, levelSum,
+                                               creature->GetHighestPlayerAttackerLevel(),
+                                               sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
         }
 
     if (xp)

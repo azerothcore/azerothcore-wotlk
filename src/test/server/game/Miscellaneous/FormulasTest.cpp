@@ -100,6 +100,28 @@ TEST(FormulasTest, BaseGain)
     EXPECT_EQ(BaseGain(79, 1, ContentLevels(999)), 0);
 }
 
+TEST(FormulasTest, GetOutsideHelperXP)
+{
+    // Helper not above the party: untouched
+    EXPECT_EQ(GetOutsideHelperXP(255, 13, 8, 8, 0, 80), 255);
+    EXPECT_EQ(GetOutsideHelperXP(255, 13, 8, 8, 8, 80), 255);
+
+    // Helper still earns XP from the kill: untouched
+    EXPECT_EQ(GetOutsideHelperXP(255, 13, 8, 8, 10, 80), 255);
+    EXPECT_EQ(GetOutsideHelperXP(702, 75, 1, 1, 79, 80), 702);
+
+    // Victim gray to the helper
+    EXPECT_EQ(GetOutsideHelperXP(255, 13, 8, 8, 79, 80), 23);
+    EXPECT_EQ(GetOutsideHelperXP(702, 71, 1, 1, 80, 80), 8);
+
+    // Helper at the level cap, victim not gray to them
+    EXPECT_EQ(GetOutsideHelperXP(702, 80, 1, 1, 80, 80), 8);
+    EXPECT_EQ(GetOutsideHelperXP(702, 80, 1, 1, 70, 70), 9);
+
+    // Grouped party shares by the sum of its levels
+    EXPECT_EQ(GetOutsideHelperXP(400, 80, 10, 20, 80, 80), 80);
+}
+
 TEST(FormulasTest, Gain)
 {
     auto worldMock = new WorldMock();
