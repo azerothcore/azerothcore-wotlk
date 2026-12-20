@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_03 -> 2026_12_20_04
 -- Antonio Perelli (844): move the route from escort waypoints to a waypoint_data path, so he pauses on interaction
 DELETE FROM `waypoint_data` WHERE `id` = 811810;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
