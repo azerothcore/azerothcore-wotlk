@@ -1463,6 +1463,10 @@ void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
     if (!member)
         return;
 
+    // Only the guild master can buy bank tabs
+    if (!_IsLeader(player))
+        return;
+
     if (_GetPurchasedTabsSize() >= GUILD_BANK_MAX_TABS)
         return;
 

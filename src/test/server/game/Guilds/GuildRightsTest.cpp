@@ -400,3 +400,21 @@ TEST_F(GuildRightsTest, HiddenGameMasterCannotBeInvited)
     EXPECT_EQ(visible->GetGuildIdInvited(), guild.GetId());
     EXPECT_EQ(GuildRightsPacketCapture::Count(visible->GetSession(), SMSG_GUILD_INVITE), 1u);
 }
+
+TEST_F(GuildRightsTest, OnlyGuildMasterBuysBankTabs)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_GUILD_BANK_TAB_COST_2)).WillByDefault(Return(1000));
+
+    TestGuild guild(909);
+    SetUpGuild(guild);
+    Member->SetMoney(5000);
+    Leader->SetMoney(5000);
+
+    guild.HandleBuyBankTab(Member->GetSession(), 2);
+    EXPECT_EQ(guild.GetBankTabCountForTest(), 2u);
+    EXPECT_EQ(Member->GetMoney(), 5000u);
+
+    guild.HandleBuyBankTab(Leader->GetSession(), 2);
+    EXPECT_EQ(guild.GetBankTabCountForTest(), 3u);
+    EXPECT_EQ(Leader->GetMoney(), 4000u);
+}
