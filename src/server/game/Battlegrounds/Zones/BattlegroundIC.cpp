@@ -75,12 +75,29 @@ void BattlegroundIC::DoAction(uint32 action, ObjectGuid guid)
         return;
 
     MotionTransport* transport = player->GetTeamId() == TEAM_ALLIANCE ? gunshipAlliance : gunshipHorde;
-    float x = BG_IC_HangarTrigger[player->GetTeamId()].GetPositionX();
-    float y = BG_IC_HangarTrigger[player->GetTeamId()].GetPositionY();
-    float z = BG_IC_HangarTrigger[player->GetTeamId()].GetPositionZ();
-    transport->CalculatePassengerPosition(x, y, z);
+    Position const& offset = BG_IC_HangarTrigger[player->GetTeamId()];
 
-    player->TeleportTo(GetMapId(), x, y, z, player->GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT);
+    // Board the gunship before teleporting, so the player lands on the deck as a passenger and moves with it
+    if (Transport* oldTransport = player->GetTransport())
+        if (oldTransport != transport)
+            oldTransport->RemovePassenger(player);
+
+    // keep the player's facing, as before
+    float o = Position::NormalizeOrientation(player->GetOrientation() - transport->GetOrientation());
+
+    player->SetTransport(transport);
+    player->m_movementInfo.transport.guid = transport->GetGUID();
+    player->m_movementInfo.transport.pos.Relocate(offset.GetPositionX(), offset.GetPositionY(),
+        offset.GetPositionZ(), o);
+    player->AddUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+    transport->AddPassenger(player);
+
+    float x = offset.GetPositionX();
+    float y = offset.GetPositionY();
+    float z = offset.GetPositionZ();
+    transport->CalculatePassengerPosition(x, y, z, &o);
+
+    player->TeleportTo(GetMapId(), x, y, z, o, TELE_TO_NOT_LEAVE_TRANSPORT);
 }
 
 void BattlegroundIC::HandlePlayerResurrect(Player* player)

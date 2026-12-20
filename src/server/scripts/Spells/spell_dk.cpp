@@ -82,6 +82,9 @@ enum DeathKnightSpells
     SPELL_DK_RAISE_ALLY                         = 46619,
     SPELL_DK_THRASH                             = 47480,
     SPELL_GHOUL_FRENZY                          = 62218,
+    // Pet scaling
+    SPELL_HEROIC_PRESENCE                       = 6562,
+    SPELL_HEROIC_PRESENCE_CASTER                = 28878,
     // Proc system spells
     SPELL_DK_ACCLIMATION_HOLY                    = 50490,
     SPELL_DK_ACCLIMATION_FIRE                    = 50362,
@@ -222,8 +225,8 @@ class spell_dk_raise_ally : public SpellScript
                         if (aur->GetEffect(0))
                             aur->GetEffect(0)->SetAmount(-aurEff->GetSpellInfo()->Effects[EFFECT_2].CalcValue());
 
-                // Hit / Expertise scalling, warlock / hunter pets have this by default
-                ghoul->AddAura(SPELL_HUNTER_PET_SCALING_04, ghoul);
+                GetCaster()->AddAura(SPELL_DK_PET_SCALING_03, ghoul);
+                GetCaster()->AddAura(SPELL_PET_SCALING_MASTER_06, ghoul);
 
                 // DK Ghoul haste refresh
                 float val = (GetCaster()->m_modAttackSpeedPct[BASE_ATTACK] - 1.0f) * 100.0f;
@@ -262,7 +265,8 @@ class spell_dk_raise_ally : public SpellScript
                 // Attack Power
                 ghoul->SetStatFlatModifier(UNIT_MOD_ATTACK_POWER, BASE_VALUE, 589 + ghoul->GetStat(STAT_STRENGTH) + ghoul->GetStat(STAT_AGILITY));
                 ghoul->SetInt32Value(UNIT_FIELD_ATTACK_POWER, (int32)ghoul->GetFlatModifierValue(UNIT_MOD_ATTACK_POWER, BASE_VALUE) * ghoul->GetPctModifierValue(UNIT_MOD_ATTACK_POWER, BASE_PCT));
-                ghoul->SetInt32Value(UNIT_FIELD_ATTACK_POWER_MODS, (int32)ghoul->GetFlatModifierValue(UNIT_MOD_ATTACK_POWER, TOTAL_VALUE));
+                ghoul->SetAttackPowerMods(false, ghoul->GetAttackPowerModPos(false),
+                    ghoul->GetAttackPowerModNeg(false));
                 ghoul->SetFloatValue(UNIT_FIELD_ATTACK_POWER_MULTIPLIER, ghoul->GetPctModifierValue(UNIT_MOD_ATTACK_POWER, TOTAL_PCT) - 1.0f);
 
                 // Health
@@ -857,6 +861,18 @@ class spell_dk_pet_scaling : public AuraScript
         }
     }
 
+    void CalculateHitAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* caster = GetCaster())
+        {
+            if (Player* owner = caster->GetSpellModOwner())
+            {
+                int32 heroicPresence = owner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE, [](AuraEffect const* aurEff) { return aurEff->GetId() == SPELL_HEROIC_PRESENCE || aurEff->GetId() == SPELL_HEROIC_PRESENCE_CASTER; });
+                amount = static_cast<int32>(owner->m_modMeleeHitChance - heroicPresence);
+            }
+        }
+    }
+
     void HandleEffectApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
         if (aurEff->GetAuraType() != SPELL_AURA_MELEE_SLOW)
@@ -921,6 +937,9 @@ class spell_dk_pet_scaling : public AuraScript
 
         if (m_scriptSpellId == SPELL_DK_PET_SCALING_02)
             DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_pet_scaling::CalculateHasteAmount, EFFECT_ALL, SPELL_AURA_MELEE_SLOW);
+
+        if (m_scriptSpellId == SPELL_DK_PET_SCALING_03)
+            DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_pet_scaling::CalculateHitAmount, EFFECT_0, SPELL_AURA_MOD_HIT_CHANCE);
 
         OnEffectApply += AuraEffectApplyFn(spell_dk_pet_scaling::HandleEffectApply, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
         DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_dk_pet_scaling::CalcPeriodic, EFFECT_ALL, SPELL_AURA_ANY);
@@ -2065,16 +2084,19 @@ class spell_dk_presence : public AuraScript
 class RaiseDeadCheck
 {
 public:
-    explicit RaiseDeadCheck(Player const* caster) : _caster(caster) { }
+    explicit RaiseDeadCheck(Player const* caster, Spell const* spell) : _caster(caster), _spell(spell) { }
 
     bool operator()(WorldObject* obj) const
     {
         if (Unit* target = obj->ToUnit())
         {
+            // The core runs CheckEffectTarget (line of sight) after this hook; a corpse it drops there would leave the
+            // spell with no target, so no ghoul would rise and nothing would end Raise Dead's cooldown hold.
             if (!target->IsAlive()
                     && _caster->isHonorOrXPTarget(target)
                     && target->GetCreatureType() == CREATURE_TYPE_HUMANOID
-                    && target->GetDisplayId() == target->GetNativeDisplayId())
+                    && target->GetDisplayId() == target->GetNativeDisplayId()
+                    && _spell->CheckEffectTarget(target, EFFECT_1))
                 return false;
         }
 
@@ -2083,6 +2105,7 @@ public:
 
 private:
     Player const* _caster;
+    Spell const* _spell;
 };
 
 // 46584 - Raise Dead
@@ -2141,7 +2164,7 @@ class spell_dk_raise_dead : public SpellScript
 
     void CheckTargets(std::list<WorldObject*>& targets)
     {
-        targets.remove_if(RaiseDeadCheck(GetCaster()->ToPlayer()));
+        targets.remove_if(RaiseDeadCheck(GetCaster()->ToPlayer(), GetSpell()));
 
         if (targets.empty())
         {
@@ -2755,11 +2778,13 @@ class spell_dk_rime : public AuraScript
         if (!player)
             return;
 
-        // Reset cooldown of Howling Blast (all ranks)
+        // Reset cooldown of Howling Blast (all ranks). The clear is sent even with no cooldown to reset:
+        // it is what makes the client redraw a rune-recharge sweep that Freezing Fog has made obsolete.
         SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SPELL_DK_HOWLING_BLAST_R1);
         while (spellInfo)
         {
-            player->GetSpellHistory()->ResetCooldown(spellInfo->Id, true);
+            player->GetSpellHistory()->ResetCooldown(spellInfo->Id);
+            player->SendClearCooldown(spellInfo->Id, player);
             spellInfo = spellInfo->GetNextRankSpell();
         }
     }
@@ -2767,7 +2792,9 @@ class spell_dk_rime : public AuraScript
     void Register() override
     {
         DoCheckProc += AuraCheckProcFn(spell_dk_rime::CheckProc);
-        OnEffectProc += AuraEffectProcFn(spell_dk_rime::HandleProc, EFFECT_1, SPELL_AURA_PROC_TRIGGER_SPELL);
+        // After Freezing Fog is applied: the client redraws Howling Blast's cooldown on the reset, and only
+        // shows it ready once the free-cost modifier is already there.
+        AfterEffectProc += AuraEffectProcFn(spell_dk_rime::HandleProc, EFFECT_1, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 

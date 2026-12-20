@@ -16,6 +16,8 @@
  */
 
 #include "TOTP.h"
+#include "Optional.h"
+#include "StringConvert.h"
 #include "Timer.h"
 #include <openssl/evp.h>
 #include <openssl/hmac.h>
@@ -49,4 +51,13 @@ static constexpr uint32 HMAC_RESULT_SIZE = 20;
         (token == GenerateToken(secret, now)) ||
         (token == GenerateToken(secret, now + TOTP_INTERVAL))
     );
+}
+
+/*static*/ bool Acore::Crypto::TOTP::ValidateToken(Secret const& secret, std::string_view token)
+{
+    Optional<uint32> parsed = Acore::StringTo<uint32>(token);
+    if (!parsed)
+        return false;
+
+    return ValidateToken(secret, *parsed);
 }

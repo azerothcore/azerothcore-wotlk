@@ -445,9 +445,9 @@ bool InstanceScript::SetBossState(uint32 id, EncounterState state)
 
 void InstanceScript::StorePersistentData(uint32 index, uint32 data)
 {
-    if (index > persistentData.size())
+    if (index >= persistentData.size())
     {
-        LOG_ERROR("scripts", "InstanceScript::StorePersistentData() index larger than storage size. Index: {} Size: {} Data: {}.", index, persistentData.size(), data);
+        LOG_ERROR("scripts", "InstanceScript::StorePersistentData() index out of range. Index: {} Size: {} Data: {}.", index, persistentData.size(), data);
         return;
     }
 
