@@ -623,6 +623,9 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
         GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
 
     Item* pItem = _player->GetItemByGuid(packet.ItemGuid);
+    if (pItem && _player->IsBankPos(pItem->GetPos()) && !CanUseBank())
+        pItem = nullptr;
+
     if (pItem)
     {
         if (!sScriptMgr->OnPlayerCanSellItem(_player, pItem, creature))
@@ -1489,6 +1492,13 @@ void WorldSession::HandleItemRefund(WorldPackets::Item::ItemRefund& packet)
 
     // Don't try to refund item currently being disenchanted
     if (_player->GetLootGUID() == packet.ItemGuid)
+        return;
+
+    // The client asks for a refund only while a vendor window is open
+    if (!_player->GetNPCIfCanInteractWith(GetCurrentVendorGuid(), UNIT_NPC_FLAG_VENDOR))
+        return;
+
+    if (_player->IsBankPos(item->GetPos()) && !CanUseBank())
         return;
 
     GetPlayer()->RefundItem(item);

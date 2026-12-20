@@ -352,3 +352,82 @@ TEST_F(VendorBankAccessTest, GossipVendorListOnlyAppliesToItsVendor)
     EXPECT_EQ(Tester->GetItemCount(TEST_LIST_ITEM_ENTRY), 1u);
     EXPECT_EQ(Tester->GetMoney(), 0u);
 }
+
+// The client asks for a refund only while a vendor window is open: the vendor whose list was sent must be in range.
+// cppcheck-suppress syntaxError
+TEST_F(VendorBankAccessTest, RefundNeedsTheListedVendorInRange)
+{
+    Item* item = BuyRefundable();
+    ASSERT_NE(item, nullptr);
+    ObjectGuid const itemGuid = item->GetGUID();
+    ASSERT_EQ(Tester->GetItemCount(TEST_CURRENCY_ENTRY), 0u);
+
+    Tester->Relocate(100.0f, 0.0f, 0.0f, 0.0f);
+    SendRefund(itemGuid);
+
+    EXPECT_EQ(Tester->GetItemByGuid(itemGuid), item);
+    EXPECT_EQ(Tester->GetItemCount(TEST_CURRENCY_ENTRY), 0u);
+
+    Tester->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    SendRefund(itemGuid);
+
+    EXPECT_EQ(Tester->GetItemByGuid(itemGuid), nullptr);
+    EXPECT_EQ(Tester->GetItemCount(TEST_CURRENCY_ENTRY), TEST_CURRENCY_COST);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorBankAccessTest, RefundOfBankItemNeedsBanker)
+{
+    Item* item = BuyRefundable();
+    ASSERT_NE(item, nullptr);
+    ObjectGuid const itemGuid = item->GetGUID();
+    ASSERT_TRUE(MoveToBank(item));
+
+    SendRefund(itemGuid);
+
+    EXPECT_EQ(Tester->GetItemByGuid(itemGuid), item);
+    EXPECT_EQ(Tester->GetItemCount(TEST_CURRENCY_ENTRY), 0u);
+
+    Tester->GetSession()->SendShowBank(Banker->GetGUID());
+    SendRefund(itemGuid);
+
+    EXPECT_EQ(Tester->GetItemByGuid(itemGuid), nullptr);
+    EXPECT_EQ(Tester->GetItemCount(TEST_CURRENCY_ENTRY), TEST_CURRENCY_COST);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorBankAccessTest, SellingBankItemNeedsBanker)
+{
+    Item* item = AddToBackpack(TEST_SELLABLE_ENTRY, 1);
+    ASSERT_NE(item, nullptr);
+    ASSERT_TRUE(MoveToBank(item));
+
+    SendSell(VendorB, item);
+
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT), item);
+    EXPECT_EQ(Tester->GetMoney(), 0u);
+    ASSERT_EQ(VendorBankPacketCapture::SellErrors.size(), 1u);
+    EXPECT_EQ(VendorBankPacketCapture::SellErrors[0], uint8(SELL_ERR_CANT_FIND_ITEM));
+
+    Tester->GetSession()->SendShowBank(Banker->GetGUID());
+    SendSell(VendorB, item);
+
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT), nullptr);
+    EXPECT_EQ(Tester->GetMoney(), TEST_SELL_PRICE);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorBankAccessTest, MailingBankItemNeedsBanker)
+{
+    Item* item = AddToBackpack(TEST_SELLABLE_ENTRY, 1);
+    ASSERT_NE(item, nullptr);
+    ASSERT_TRUE(MoveToBank(item));
+    Tester->SetMoney(1000);
+
+    SendMailWithItem(item);
+
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT), item);
+    EXPECT_EQ(Tester->GetMoney(), 1000u);
+    ASSERT_EQ(VendorBankPacketCapture::MailResults.size(), 1u);
+    EXPECT_EQ(VendorBankPacketCapture::MailResults[0], uint32(MAIL_ERR_MAIL_ATTACHMENT_INVALID));
+}
