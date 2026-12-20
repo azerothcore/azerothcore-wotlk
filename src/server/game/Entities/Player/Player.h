@@ -2522,6 +2522,13 @@ public:
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
     [[nodiscard]] uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
+    // Aura list last sent to out-of-range group members in SMSG_PARTY_MEMBER_STATS
+    [[nodiscard]] PartyMemberAuraList const& GetSentPartyAuras() const { return _sentPartyAuras; }
+    void SetSentPartyAuras(PartyMemberAuraList const& auras) { _sentPartyAuras = auras; }
+    // The next update resends every entry, clearing what the viewers may still hold
+    void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
+    // On joining a group: the next update resends this player's and its pet's whole aura lists
+    void ResendPartyAuras();
     Player* GetNextRandomRaidMember(float radius);
     [[nodiscard]] PartyResult CanUninviteFromGroup(ObjectGuid targetPlayerGUID = ObjectGuid::Empty) const;
 
@@ -3003,6 +3010,8 @@ protected:
     bool m_needZoneUpdate;
 
 private:
+    PartyMemberAuraList _sentPartyAuras;
+
     // internal common parts for CanStore/StoreItem functions
     InventoryResult CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool swap, Item* pSrcItem) const;
     InventoryResult CanStoreItem_InBag(uint8 bag, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool merge, bool non_specialized, Item* pSrcItem, uint8 skip_bag, uint8 skip_slot) const;
