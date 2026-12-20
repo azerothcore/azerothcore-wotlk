@@ -84,12 +84,7 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
 
     void MovementInform(uint32 type, uint32 point) override
     {
-        if (type == POINT_MOTION_TYPE && point == 1)
-        {
-            me->SetCanFly(false);
-            me->SetDisableGravity(false);
-        }
-        else if (type == FOLLOW_MOTION_TYPE && _command == COMMAND_FOLLOW && point == me->GetOwnerGUID().GetCounter())
+        if (type == FOLLOW_MOTION_TYPE && _command == COMMAND_FOLLOW && point == me->GetOwnerGUID().GetCounter())
             _command = COMMAND_ATTACK;
     }
 
@@ -259,6 +254,13 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
                     target->RemoveAura(SPELL_DK_SUMMON_GARGOYLE_1, me->GetOwnerGUID());
                     SetGazeOn(target);
                     _targetGUID = target->GetGUID();
+
+                    float x = target->GetPositionX();
+                    float y = target->GetPositionY();
+                    float z = target->GetPositionZ() + 8.0f;
+                    if (target->IsWithinLOS(x, y, z))
+                        me->GetMotionMaster()->MoveCharge(x, y, z, 7.0f, 1);
+
                     break;
                 }
         }
@@ -308,7 +310,8 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
                         if (_command != COMMAND_STAY)
                             me->GetMotionMaster()->MoveChase(me->GetVictim(), 40);
 
-                        DoCastVictim(SPELL_GARGOYLE_STRIKE);
+                        if (!me->IsWithinMeleeRange(me->GetVictim()))
+                            DoCastVictim(SPELL_GARGOYLE_STRIKE);
                     }
                 }
             }
