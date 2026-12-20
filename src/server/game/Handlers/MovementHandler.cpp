@@ -749,24 +749,29 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
 }
 
 // An ack whose movement ProcessMovementInfo ignored for a pending or unacked near teleport still tells nearby players
-// about the change (speed, collision height, flags, root): they learn it from this relay only. It goes out at the
-// position the server holds for after the teleport, standing.
-void WorldSession::RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo movementInfo,
-                                          Optional<float> value)
+// about the change (speed, collision height, flags, root): they learn it from this relay only. It carries the server's
+// movement state for after the teleport (position, flags, transport); only ackFlags, the flags the ack answers,
+// come from the client.
+void WorldSession::RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo const& ack,
+                                          uint32 ackFlags, Optional<float> value)
 {
     if (!plrMover || !plrMover->IsAwaitingTeleportAck() || plrMover->IsBeingTeleportedFar())
         return;
 
-    if (plrMover->IsBeingTeleportedNear())
-        movementInfo.pos.Relocate(plrMover->GetTeleportDest());
-    else
-        movementInfo.pos.Relocate(plrMover->GetPosition());
+    MovementInfo relay = plrMover->m_movementInfo;
+    relay.guid = plrMover->GetGUID();
+    relay.time = getMSTime();
 
-    movementInfo.RemoveMovementFlag(MOVEMENTFLAG_MASK_MOVING | MOVEMENTFLAG_ONTRANSPORT);
-    movementInfo.transport.Reset();
+    if (plrMover->IsBeingTeleportedNear())
+        relay.pos.Relocate(plrMover->GetTeleportDest());
+    else
+        relay.pos.Relocate(plrMover->GetPosition());
+
+    relay.RemoveMovementFlag(ackFlags);
+    relay.AddMovementFlag(ack.GetMovementFlags() & ackFlags);
 
     WorldPacket data(relayOpcode, 64);
-    WriteMovementInfo(&data, &movementInfo);
+    WriteMovementInfo(&data, &relay);
     if (value)
         data << *value;
 
@@ -924,7 +929,7 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
         if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
         {
             recvData.rfinish();                     // prevent warnings spam
-            RelayAckDuringTeleport(_player, MSG_MOVE_SET_COLLISION_HGT, movementInfo, _player->GetCollisionHeight());
+            RelayAckDuringTeleport(_player, MSG_MOVE_SET_COLLISION_HGT, movementInfo, 0, _player->GetCollisionHeight());
             return;
         }
 
@@ -962,7 +967,8 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
     // in run/mounted case used one ACK and it must be skipped.m_forced_speed_changes[MOVE_RUN} store both.
     // Counted before the movement is processed: an ack whose movement is ignored still answers its change
     bool skipSpeedCheck = false;
-    if (_player->m_forced_speed_changes[force_move_type] > 0)
+    bool const speedChangePending = _player->m_forced_speed_changes[force_move_type] > 0;
+    if (speedChangePending)
     {
         --_player->m_forced_speed_changes[force_move_type];
         skipSpeedCheck = _player->m_forced_speed_changes[force_move_type] > 0;
@@ -973,8 +979,12 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
     if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
     {
         recvData.rfinish();                     // prevent warnings spam
-        RelayAckDuringTeleport(_player, speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)], movementInfo,
-            newspeed);
+
+        // The speed check below does not run for an ignored ack: relay the speed the server set, not the echo
+        if (speedChangePending)
+            RelayAckDuringTeleport(_player, speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)],
+                movementInfo, 0, _player->GetSpeed(move_type));
+
         return;
     }
 
@@ -1308,7 +1318,7 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
     {
         if (!_player->IsExpectingChangeTransport())
-            RelayAckDuringTeleport(plrMover, response, movementInfo);
+            RelayAckDuringTeleport(plrMover, response, movementInfo, MOVEMENTFLAG_ROOT);
 
         return;
     }

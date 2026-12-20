@@ -1223,9 +1223,20 @@ TEST_F(MovementValidationTest, SpeedAndCollisionAcksRelayedAtDestinationWhileTel
     PlayerA->ClearSentPackets();
 
     Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+
+    // Without a pending speed change there is nothing to relay
+    WorldPacket unrequestedAck = BuildRootAckPacket(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos);
+    unrequestedAck << float(50.0f);
+    PlayerA->GetSession()->HandleForceSpeedChangeAck(unrequestedAck);
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    PlayerA->ClearSentPackets();
+
+    // The client echoes another value than the server sent: nearby players get the server's speed
+    PlayerA->m_forced_speed_changes[MOVE_RUN] = 1;
     WorldPacket speedAck = BuildRootAckPacket(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, PlayerA->GetGUID(),
         PlayerA->GetSession()->GetOrderCounter(), sidePos);
-    speedAck << float(10.5f);
+    speedAck << float(50.0f);
     PlayerA->GetSession()->HandleForceSpeedChangeAck(speedAck);
 
     ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
@@ -1234,7 +1245,7 @@ TEST_F(MovementValidationTest, SpeedAndCollisionAcksRelayedAtDestinationWhileTel
     MovementInfo speedRelay = ReadRelay(PlayerA->SentPackets()[0], &speed);
     EXPECT_FLOAT_EQ(speedRelay.pos.GetPositionX(), NearbyPos.GetPositionX());
     EXPECT_FLOAT_EQ(speedRelay.pos.GetPositionY(), NearbyPos.GetPositionY());
-    EXPECT_FLOAT_EQ(speed, 10.5f);
+    EXPECT_FLOAT_EQ(speed, PlayerA->GetSpeed(MOVE_RUN));
     PlayerA->ClearSentPackets();
 
     WorldPacket heightAck = BuildRootAckPacket(CMSG_MOVE_SET_COLLISION_HGT_ACK, PlayerA->GetGUID(),
@@ -1249,6 +1260,47 @@ TEST_F(MovementValidationTest, SpeedAndCollisionAcksRelayedAtDestinationWhileTel
     EXPECT_FLOAT_EQ(heightRelay.pos.GetPositionX(), NearbyPos.GetPositionX());
     EXPECT_FLOAT_EQ(height, PlayerA->GetCollisionHeight());
     EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AckRelayedDuringTeleportKeepsServerFlagsAndTransport)
+{
+    TestTransport* ship = SpawnTestTransport(50010, TEST_ZEPPELIN_DISPLAY_ID, StartPos);
+    MovementInfo board = MakeMovementInfo(PlayerA->GetGUID(), StartPos, MOVEMENTFLAG_ONTRANSPORT);
+    board.transport.guid = ship->GetGUID();
+    board.transport.pos.Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    board.transport.time = 0;
+    board.transport.seat = -1;
+    WorldPacket boardPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, board);
+    PlayerA->GetSession()->HandleMovementOpcodes(boardPacket);
+    ASSERT_EQ(PlayerA->GetTransport(), ship);
+
+    // A short teleport on the ship (e.g. Blink) keeps the transport
+    ApplyMovementFlagAuras(PlayerA);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT));
+    ASSERT_TRUE(PlayerA->IsBeingTeleportedNear());
+    PlayerA->ClearSentPackets();
+
+    // The ack still carries the client's state from before the teleport: swimming and turning
+    WorldPacket walkAck(CMSG_MOVE_WATER_WALK_ACK, 64);
+    walkAck << PlayerA->GetGUID().WriteAsPacked();
+    walkAck << PlayerA->GetSession()->GetOrderCounter();
+    walkAck << uint32(MOVEMENTFLAG_WATERWALKING | MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT);
+    walkAck << uint16(0);
+    walkAck << uint32(1000);
+    walkAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ() << StartPos.GetOrientation();
+    walkAck << float(0.0f); // pitch, sent while swimming
+    walkAck << uint32(0);   // fallTime
+    walkAck << uint32(1);   // applied
+    PlayerA->GetSession()->HandleMoveFlagChangeOpcode(walkAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    MovementInfo relay = ReadRelay(PlayerA->SentPackets()[0]);
+    EXPECT_TRUE(relay.HasMovementFlag(MOVEMENTFLAG_WATERWALKING));
+    EXPECT_FALSE(relay.HasMovementFlag(MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT));
+    EXPECT_TRUE(relay.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_EQ(relay.transport.guid, ship->GetGUID());
 }
 
 // cppcheck-suppress syntaxError
