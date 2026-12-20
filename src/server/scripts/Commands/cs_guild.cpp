@@ -79,7 +79,7 @@ public:
             return false;
         }
 
-        if (!sObjectMgr->IsValidCharterName(guildName))
+        if (!sObjectMgr->IsValidCharterName(guildName, playerTarget->GetSession()->GetSessionDbLocaleIndex()))
         {
             handler->SendErrorMessage(LANG_BAD_VALUE);
             return false;
