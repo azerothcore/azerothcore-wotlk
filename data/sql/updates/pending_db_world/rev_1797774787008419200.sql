@@ -15,7 +15,6 @@ UPDATE `creature_template` SET `flags_extra`=`flags_extra`|134217728 WHERE `entr
 UPDATE `creature_template` SET `AIName`='' WHERE `entry`=24329; -- Runed Stone Giant (no spawn left; walkers run the Stone Giant script)
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24329 AND `source_type`=0;
 DELETE FROM `creature` WHERE `id`=24329 AND `guid` IN (112345, 112346, 112347, 112348, 112349, 112350);
-DELETE FROM `creature_addon` WHERE `guid` IN (112345, 112346, 112347, 112348, 112349, 112350);
 DELETE FROM `creature` WHERE `guid` IN (127340, 127341, 127342, 127343, 127344, 127345, 127346, 127347) AND `id`=23725;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
 (127340, 23725, 571, 0, 0, 1, 1, 0, 2086.389, -5513.7915, 228.5102, 1.5359, 130, 0, 0, 1, 0, 0, 0, 0, 0, '', 46779, 2, NULL), -- Stone Giant, walker A (27 nodes, 612 yd)
@@ -261,7 +260,7 @@ DELETE FROM `smart_scripts` WHERE `entryorguid`=23725 AND `source_type`=0;
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-127340, -127341, -127342, -127343, -127344, -127345, -127346, -127347) AND `source_type`=0;
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (2372500, 2372501) AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(23725, 0, 0, 1, 8, 0, 100, 0, 49859, 0, 0, 0, 0, 0, 11, 43564, 1, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Stone Giant - On Spellhit ''Rune of Command'' - Cast ''Captive Stone Giant Kill Credit'''),
+(23725, 0, 0, 1, 8, 0, 100, 0, 49859, 0, 0, 0, 0, 0, 11, 43564, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Stone Giant - On Spellhit ''Rune of Command'' - Cast ''Captive Stone Giant Kill Credit'''),
 (23725, 0, 1, 0, 61, 0, 100, 512, 0, 0, 0, 0, 0, 0, 24, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stone Giant - On Link - Evade'),
 (23725, 0, 2, 0, 109, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stone Giant - On Path Ended - Despawn'),
 (23725, 0, 3, 6, 8, 0, 100, 1, 43666, 0, 0, 0, 0, 0, 18, 33554432, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stone Giant - On Spellhit ''Deactivate Runes'' - Set Flags Not Selectable'),
@@ -296,7 +295,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2372500, 9, 1, 0, 0, 0, 100, 0, 10900, 10900, 0, 0, 0, 0, 36, 24329, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stone Giant - Actionlist - Update Template To ''Runed Stone Giant'''),
 (2372500, 9, 2, 0, 0, 0, 100, 0, 3600, 3600, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stone Giant - Actionlist - Do Action 1 (Self)'),
 (2372501, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 19, 23796, 20, 0, 0, 0, 0, 0, 0, 'Stone Giant - Actionlist - Do Action 1 (Closest ''Iron Rune Binder'')');
-DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceGroup` IN (5, 6) AND `SourceEntry`=23725;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceGroup` IN (5, 6) AND `SourceEntry`=23725 AND `SourceId`=0;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (22, 5, 23725, 0, 0, 31, 1, 3, 24329, 0, 0, 0, 0, '', 'Stone Giant: Stone Stomp only as Runed Stone Giant'),
 (22, 6, 23725, 0, 0, 31, 1, 3, 24329, 0, 0, 0, 0, '', 'Stone Giant: Rune Fist only as Runed Stone Giant');
@@ -407,6 +406,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- one of them was missing and AC had one as static. The pair by the northern camp talks (random emote every 3.6-11.4
 -- s, 303 gaps) and never casts. In combat they cast Fireball (first 2.9-9.6 s in, every 8.1-13 s) and Summon Fissure
 -- (2.9-9.8 s in, every 17.8-22.7 s) with "A crack begins to open beneath your feet." Rows near a CO2 move onto it.
+-- The channel runs from guid scripts on the static casters; the shared combat rows stay on the entry.
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|134217728 WHERE `entry`=24030; -- Iron Rune Stonecaller
 DELETE FROM `creature` WHERE `guid` IN (127352, 127353, 127354, 127355, 127356) AND `id`=24030;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
@@ -440,20 +440,30 @@ UPDATE `creature` SET `position_x`=2171.6824, `position_y`=-5484.4756, `position
 DELETE FROM `creature_text` WHERE `CreatureID`=24030;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (24030, 0, 0, 'A crack begins to open beneath your feet.', 16, 0, 100, 0, 0, 0, 27117, 0, 'Iron Rune Stonecaller');
-DELETE FROM `smart_scripts` WHERE `entryorguid` IN (24030, -117175, -117176) AND `source_type`=0;
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (24030, -117171, -117172, -117175, -117176, -117178, -117180, -117181, -117183, -117184, -117185, -117188, -117189, -117190, -117191, -127352, -127353, -127354, -127355) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(24030, 0, 0, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
 (24030, 0, 1, 0, 72, 0, 100, 0, 1, 0, 0, 0, 0, 0, 11, 43269, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - On Action 1 Done - Cast ''Summon Stone Giant'''),
 (24030, 0, 2, 0, 0, 0, 100, 0, 2900, 9600, 8100, 13000, 0, 0, 11, 9053, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - In Combat - Cast ''Fireball'''),
 (24030, 0, 3, 4, 0, 0, 100, 0, 2900, 9800, 17800, 22700, 0, 0, 11, 49649, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - In Combat - Cast ''Summon Fissure'''),
 (24030, 0, 4, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - On Link - Say Line 0'),
+(-117171, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117172, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
 (-117175, 0, 1000, 0, 1, 0, 100, 0, 3600, 11400, 3600, 11400, 0, 0, 10, 273, 274, 6, 396, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Play Random Emote'),
-(-117176, 0, 1000, 0, 1, 0, 100, 0, 3600, 11400, 3600, 11400, 0, 0, 10, 273, 274, 6, 396, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Play Random Emote');
-DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceGroup`=1 AND `SourceEntry`=24030;
-INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
-(22, 1, 24030, 0, 0, 21, 1, 16, 0, 0, 1, 0, 0, '', 'Iron Rune Stonecaller: only the static ones channel'),
-(22, 1, 24030, 0, 0, 31, 1, 3, 24030, 117175, 1, 0, 0, '', 'Iron Rune Stonecaller: not the talking pair'),
-(22, 1, 24030, 0, 0, 31, 1, 3, 24030, 117176, 1, 0, 0, '', 'Iron Rune Stonecaller: not the talking pair');
+(-117176, 0, 1000, 0, 1, 0, 100, 0, 3600, 11400, 3600, 11400, 0, 0, 10, 273, 274, 6, 396, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Play Random Emote'),
+(-117178, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117180, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117181, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117183, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117184, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117185, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117188, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117189, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117190, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-117191, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-127352, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-127353, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-127354, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
+(-127355, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant''');
 
 -- Iron Rune Sentinel 24316: 14 patrols (one Sentinel each) and one that stands guard (CO2s in 3.4.x and 12.0.1).
 -- AC paths are replaced with the sniffed ones: 12 walk back and forth, two loop one way. Four patrols and the guard
@@ -461,21 +471,21 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 -- "A rune on %s begins to glow brightly!" (26 of 33 casts in builds that parse chat, 0.1 s after the cast).
 DELETE FROM `creature` WHERE `guid` IN (127357, 127358, 127359, 127360) AND `id`=24316;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
-(127357, 24316, 571, 0, 0, 1, 1, 0, 1903.9, -5494.5, 204.65, 5.3535, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 54261, 1, NULL), -- Iron Rune Sentinel, patrol, 6 nodes back and forth
-(127358, 24316, 571, 0, 0, 1, 1, 0, 1955.2, -5615.3, 220.69, 0.0231, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 54261, 1, NULL), -- Iron Rune Sentinel, patrol, 7 nodes back and forth
-(127359, 24316, 571, 0, 0, 1, 1, 0, 1968.4, -5504.8, 209.5, 0.347, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 54261, 1, NULL), -- Iron Rune Sentinel, patrol, 8 nodes back and forth
+(127357, 24316, 571, 0, 0, 1, 1, 0, 1903.9202, -5494.453, 204.6544, 5.3506, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 54261, 1, NULL), -- Iron Rune Sentinel, patrol, 6 nodes back and forth
+(127358, 24316, 571, 0, 0, 1, 1, 0, 1955.2213, -5615.2905, 220.6946, 0.0211, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 54261, 1, NULL), -- Iron Rune Sentinel, patrol, 7 nodes back and forth
+(127359, 24316, 571, 0, 0, 1, 1, 0, 1968.3984, -5504.753, 209.499, 0.3443, 300, 0, 0, 1, 0, 2, 0, 0, 0, '', 54261, 1, NULL), -- Iron Rune Sentinel, patrol, 8 nodes back and forth
 (127360, 24316, 571, 0, 0, 1, 1, 0, 2125.5977, -5882.578, 225.5039, 1.693, 300, 0, 0, 1, 0, 0, 0, 0, 0, '', 52237, 2, NULL); -- Iron Rune Sentinel, stands guard
-UPDATE `creature` SET `position_x`=1884.3, `position_y`=-5646.7, `position_z`=217.41, `orientation`=0.754, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120140; -- Iron Rune Sentinel, patrol, 6 nodes back and forth
-UPDATE `creature` SET `position_x`=2021.5, `position_y`=-5720, `position_z`=220.32, `orientation`=1.434, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120137; -- Iron Rune Sentinel, patrol, 8 nodes back and forth
-UPDATE `creature` SET `position_x`=2027.6, `position_y`=-5777.4, `position_z`=222.4, `orientation`=6.07, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120147; -- Iron Rune Sentinel, patrol, 9 nodes back and forth
-UPDATE `creature` SET `position_x`=2058.5, `position_y`=-5526.5, `position_z`=221.89, `orientation`=5.35, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120136; -- Iron Rune Sentinel, patrol, 8 nodes back and forth
-UPDATE `creature` SET `position_x`=2092.5, `position_y`=-5546.1, `position_z`=224.86, `orientation`=4.044, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120142; -- Iron Rune Sentinel, patrol, 5 nodes back and forth
-UPDATE `creature` SET `position_x`=2087.6, `position_y`=-5732, `position_z`=220.44, `orientation`=5.055, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120152; -- Iron Rune Sentinel, patrol, 10 nodes loop
-UPDATE `creature` SET `position_x`=2110, `position_y`=-5490.7, `position_z`=232.37, `orientation`=5.24, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120151; -- Iron Rune Sentinel, patrol, 6 nodes back and forth
-UPDATE `creature` SET `position_x`=2121.1, `position_y`=-5645.7, `position_z`=221.95, `orientation`=5.206, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120150; -- Iron Rune Sentinel, patrol, 7 nodes back and forth
-UPDATE `creature` SET `position_x`=2194.7, `position_y`=-5891.1, `position_z`=230.81, `orientation`=0.657, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120132; -- Iron Rune Sentinel, patrol, 8 nodes back and forth
-UPDATE `creature` SET `position_x`=2211.7, `position_y`=-5736.6, `position_z`=226.29, `orientation`=6.239, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120149; -- Iron Rune Sentinel, patrol, 6 nodes back and forth
-UPDATE `creature` SET `position_x`=2198, `position_y`=-5656.2, `position_z`=224.3, `orientation`=1.227, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120148; -- Iron Rune Sentinel, patrol, 14 nodes loop (was wander 5)
+UPDATE `creature` SET `position_x`=1884.3091, `position_y`=-5646.7236, `position_z`=217.4087, `orientation`=0.761, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120140; -- Iron Rune Sentinel, patrol, 6 nodes back and forth
+UPDATE `creature` SET `position_x`=2021.4939, `position_y`=-5719.9795, `position_z`=220.3212, `orientation`=1.433, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120137; -- Iron Rune Sentinel, patrol, 8 nodes back and forth
+UPDATE `creature` SET `position_x`=2027.6133, `position_y`=-5777.35, `position_z`=222.4029, `orientation`=6.066, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120147; -- Iron Rune Sentinel, patrol, 9 nodes back and forth
+UPDATE `creature` SET `position_x`=2058.5166, `position_y`=-5526.549, `position_z`=221.8908, `orientation`=5.351, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120136; -- Iron Rune Sentinel, patrol, 8 nodes back and forth
+UPDATE `creature` SET `position_x`=2092.4585, `position_y`=-5546.129, `position_z`=224.8588, `orientation`=4.046, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120142; -- Iron Rune Sentinel, patrol, 5 nodes back and forth
+UPDATE `creature` SET `position_x`=2087.5615, `position_y`=-5731.994, `position_z`=220.4368, `orientation`=5.058, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120152; -- Iron Rune Sentinel, patrol, 10 nodes loop
+UPDATE `creature` SET `position_x`=2109.9817, `position_y`=-5490.652, `position_z`=232.3733, `orientation`=5.239, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120151; -- Iron Rune Sentinel, patrol, 6 nodes back and forth
+UPDATE `creature` SET `position_x`=2121.0635, `position_y`=-5645.7446, `position_z`=221.9493, `orientation`=5.211, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120150; -- Iron Rune Sentinel, patrol, 7 nodes back and forth
+UPDATE `creature` SET `position_x`=2194.703, `position_y`=-5891.0796, `position_z`=230.8107, `orientation`=0.652, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120132; -- Iron Rune Sentinel, patrol, 8 nodes back and forth
+UPDATE `creature` SET `position_x`=2211.655, `position_y`=-5736.5522, `position_z`=226.2936, `orientation`=6.237, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120149; -- Iron Rune Sentinel, patrol, 6 nodes back and forth
+UPDATE `creature` SET `position_x`=2197.9844, `position_y`=-5656.1553, `position_z`=224.2975, `orientation`=1.225, `MovementType`=2, `wander_distance`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24316 AND `guid`=120148; -- Iron Rune Sentinel, patrol, 14 nodes loop (was wander 5)
 DELETE FROM `creature_addon` WHERE `guid` IN (120140, 120137, 120147, 120136, 120142, 120152, 120151, 120150, 120132, 120149, 120148, 127357, 127358, 127359);
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (120140, 1201400, 0, 0, 1, 0, 0, ''),
@@ -494,200 +504,200 @@ INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `e
 (127359, 1273590, 0, 0, 1, 0, 0, '');
 DELETE FROM `waypoint_data` WHERE `id`=1201400;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201400, 1, 1884.3, -5646.7, 217.41, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 2, 1892.6, -5638.9, 217.36, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 3, 1909.9, -5639.1, 215.78, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 4, 1922.8, -5645.5, 215.33, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 5, 1938, -5630.9, 216.97, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 6, 1946.3, -5615.9, 220.13, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 7, 1938, -5630.9, 216.97, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 8, 1922.8, -5645.5, 215.33, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 9, 1909.9, -5639.1, 215.78, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201400, 10, 1892.6, -5638.9, 217.36, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201400, 1, 1884.309, -5646.724, 217.409, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 2, 1892.559, -5638.872, 217.364, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 3, 1909.928, -5639.129, 215.775, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 4, 1922.754, -5645.516, 215.333, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 5, 1938.019, -5630.865, 216.973, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 6, 1946.287, -5616.023, 220.131, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 7, 1938.019, -5630.865, 216.973, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 8, 1922.754, -5645.516, 215.333, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 9, 1909.928, -5639.129, 215.775, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201400, 10, 1892.559, -5638.872, 217.364, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201370;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201370, 1, 2021.5, -5720, 220.32, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 2, 2023.8, -5703.3, 219.12, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 3, 2029.2, -5686.1, 218.91, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 4, 2039.6, -5677.9, 219.05, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 5, 2047.1, -5682.4, 219.3, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 6, 2058.7, -5693.4, 219.43, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 7, 2070.5, -5706.6, 219.76, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 8, 2081, -5718.1, 220.51, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 9, 2070.5, -5706.6, 219.76, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 10, 2058.7, -5693.4, 219.43, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 11, 2047.1, -5682.4, 219.3, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 12, 2039.6, -5677.9, 219.05, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 13, 2029.2, -5686.1, 218.91, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201370, 14, 2023.8, -5703.3, 219.12, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201370, 1, 2021.494, -5719.98, 220.321, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 2, 2023.803, -5703.35, 219.115, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 3, 2029.179, -5686.149, 218.912, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 4, 2039.333, -5678.125, 219.051, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 5, 2047.06, -5682.412, 219.301, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 6, 2058.667, -5693.407, 219.426, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 7, 2070.527, -5706.605, 219.757, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 8, 2080.978, -5718.099, 220.507, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 9, 2070.527, -5706.605, 219.757, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 10, 2058.667, -5693.407, 219.426, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 11, 2047.06, -5682.412, 219.301, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 12, 2039.333, -5678.125, 219.051, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 13, 2029.179, -5686.149, 218.912, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201370, 14, 2023.803, -5703.35, 219.115, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201470;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201470, 1, 2027.6, -5777.4, 222.4, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 2, 2046.5, -5781.5, 223.05, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 3, 2065.6, -5785.4, 222.13, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 4, 2080.9, -5797.3, 223.17, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 5, 2102, -5801.2, 223.55, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 6, 2120.7, -5798.4, 223.13, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 7, 2136, -5812.7, 223.76, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 8, 2148.8, -5831.2, 226.61, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 9, 2157.5, -5852.8, 228.05, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 10, 2148.8, -5831.2, 226.61, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 11, 2136, -5812.7, 223.76, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 12, 2120.7, -5798.4, 223.13, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 13, 2102, -5801.2, 223.55, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 14, 2080.9, -5797.3, 223.17, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 15, 2065.6, -5785.4, 222.13, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201470, 16, 2046.5, -5781.5, 223.05, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201470, 1, 2027.613, -5777.35, 222.403, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 2, 2046.465, -5781.517, 223.048, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 3, 2065.599, -5785.372, 222.127, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 4, 2080.92, -5797.256, 223.17, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 5, 2102.013, -5801.183, 223.551, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 6, 2120.661, -5798.352, 223.126, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 7, 2135.953, -5812.694, 223.758, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 8, 2148.781, -5831.233, 226.606, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 9, 2157.521, -5852.807, 228.052, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 10, 2148.781, -5831.233, 226.606, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 11, 2135.953, -5812.694, 223.758, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 12, 2120.661, -5798.352, 223.126, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 13, 2102.013, -5801.183, 223.551, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 14, 2080.92, -5797.256, 223.17, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 15, 2065.599, -5785.372, 222.127, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201470, 16, 2046.465, -5781.517, 223.048, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201360;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201360, 1, 2058.5, -5526.5, 221.89, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 2, 2069.4, -5541.2, 221.14, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 3, 2074.7, -5557.4, 221.12, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 4, 2070.9, -5571.8, 222.45, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 5, 2079.9, -5589.1, 221.24, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 6, 2089.1, -5614.2, 219.89, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 7, 2095.9, -5639.4, 220.26, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 8, 2121.2, -5641.2, 221.55, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 9, 2095.9, -5639.4, 220.26, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 10, 2089.1, -5614.2, 219.89, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 11, 2079.9, -5589.1, 221.24, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 12, 2070.9, -5571.8, 222.45, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 13, 2074.7, -5557.4, 221.12, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201360, 14, 2069.4, -5541.2, 221.14, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201360, 1, 2058.517, -5526.549, 221.891, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 2, 2069.434, -5541.25, 221.142, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 3, 2074.679, -5557.421, 221.118, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 4, 2070.852, -5571.776, 222.448, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 5, 2079.905, -5589.138, 221.239, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 6, 2089.06, -5614.234, 219.885, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 7, 2095.927, -5639.45, 220.256, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 8, 2121.196, -5641.171, 221.552, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 9, 2095.927, -5639.45, 220.256, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 10, 2089.06, -5614.234, 219.885, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 11, 2079.905, -5589.138, 221.239, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 12, 2070.852, -5571.776, 222.448, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 13, 2074.679, -5557.421, 221.118, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201360, 14, 2069.434, -5541.25, 221.142, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201420;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201420, 1, 2092.5, -5546.1, 224.86, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201420, 2, 2079.3, -5562.8, 222.22, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201420, 3, 2071, -5584.3, 221.7, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201420, 4, 2083.4, -5599.3, 219.9, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201420, 5, 2078.5, -5616.6, 220.01, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201420, 6, 2083.4, -5599.3, 219.9, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201420, 7, 2071, -5584.3, 221.7, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201420, 8, 2079.3, -5562.8, 222.22, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201420, 1, 2092.459, -5546.129, 224.859, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201420, 2, 2079.331, -5562.839, 222.224, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201420, 3, 2071.025, -5584.282, 221.697, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201420, 4, 2083.356, -5599.272, 219.898, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201420, 5, 2078.546, -5616.569, 220.01, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201420, 6, 2083.356, -5599.272, 219.898, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201420, 7, 2071.025, -5584.282, 221.697, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201420, 8, 2079.331, -5562.839, 222.224, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201520;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201520, 1, 2087.6, -5732, 220.44, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 2, 2095.2, -5753.3, 222.2, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 3, 2118.9, -5771.1, 222.39, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 4, 2142.4, -5766.3, 222.01, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 5, 2155.3, -5747.4, 221.38, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 6, 2154.1, -5724.3, 222.82, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 7, 2137.5, -5711.5, 222.5, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 8, 2119.9, -5707.6, 221.26, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 9, 2101.4, -5712.3, 219.69, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201520, 10, 2093.6, -5721.9, 220.04, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201520, 1, 2087.561, -5731.994, 220.437, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 2, 2095.204, -5753.251, 222.2, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 3, 2118.872, -5771.05, 222.388, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 4, 2142.402, -5766.316, 222.009, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 5, 2155.296, -5747.432, 221.384, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 6, 2154.072, -5724.277, 222.823, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 7, 2137.546, -5711.46, 222.504, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 8, 2119.894, -5707.616, 221.257, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 9, 2101.357, -5712.303, 219.695, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201520, 10, 2093.581, -5721.915, 220.041, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201510;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201510, 1, 2110, -5490.7, 232.37, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 2, 2121.2, -5509.9, 231.51, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 3, 2129.5, -5523.5, 231.36, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 4, 2136.9, -5544, 228.99, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 5, 2142.8, -5558.1, 225.36, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 6, 2157.3, -5574.7, 224.69, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 7, 2142.8, -5558.1, 225.36, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 8, 2136.9, -5544, 228.99, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 9, 2129.5, -5523.5, 231.36, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201510, 10, 2121.2, -5509.9, 231.51, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201510, 1, 2109.982, -5490.652, 232.373, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 2, 2121.162, -5509.884, 231.513, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 3, 2129.522, -5523.546, 231.356, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 4, 2136.907, -5543.983, 228.99, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 5, 2142.755, -5558.065, 225.36, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 6, 2157.298, -5574.71, 224.688, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 7, 2142.755, -5558.065, 225.36, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 8, 2136.907, -5543.983, 228.99, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 9, 2129.522, -5523.546, 231.356, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201510, 10, 2121.162, -5509.884, 231.513, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201500;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201500, 1, 2121.1, -5645.7, 221.95, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 2, 2128.2, -5658.9, 223.69, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 3, 2133.8, -5675.2, 224.33, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 4, 2152.3, -5679.8, 223.67, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 5, 2165.6, -5697.7, 225.7, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 6, 2168.6, -5717, 226.5, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 7, 2160.4, -5747.3, 221.81, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 8, 2168.6, -5717, 226.5, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 9, 2165.6, -5697.7, 225.7, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 10, 2152.3, -5679.8, 223.67, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 11, 2133.8, -5675.2, 224.33, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201500, 12, 2128.2, -5658.9, 223.69, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201500, 1, 2121.064, -5645.745, 221.949, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 2, 2128.224, -5658.902, 223.689, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 3, 2133.803, -5675.182, 224.33, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 4, 2152.261, -5679.823, 223.673, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 5, 2165.624, -5697.669, 225.697, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 6, 2168.608, -5717.014, 226.496, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 7, 2160.351, -5747.284, 221.814, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 8, 2168.608, -5717.014, 226.496, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 9, 2165.624, -5697.669, 225.697, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 10, 2152.261, -5679.823, 223.673, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 11, 2133.803, -5675.182, 224.33, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201500, 12, 2128.224, -5658.902, 223.689, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201320;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201320, 1, 2194.7, -5891.1, 230.81, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 2, 2205.2, -5883, 233.89, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 3, 2214.6, -5867.4, 234.29, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 4, 2235.7, -5836, 232.5, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 5, 2251.4, -5816, 234.38, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 6, 2273.9, -5816.7, 239.17, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 7, 2295.3, -5816.6, 245.18, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 8, 2320.9, -5817.8, 251.47, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 9, 2295.3, -5816.6, 245.18, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 10, 2273.9, -5816.7, 239.17, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 11, 2251.4, -5816, 234.38, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 12, 2235.7, -5836, 232.5, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 13, 2214.6, -5867.4, 234.29, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201320, 14, 2205.2, -5883, 233.89, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201320, 1, 2194.703, -5891.08, 230.811, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 2, 2205.242, -5883.042, 233.891, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 3, 2214.582, -5867.418, 234.289, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 4, 2235.673, -5835.96, 232.502, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 5, 2251.354, -5816.033, 234.38, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 6, 2273.879, -5816.688, 239.174, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 7, 2295.339, -5816.553, 245.179, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 8, 2320.89, -5817.752, 251.47, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 9, 2295.339, -5816.553, 245.179, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 10, 2273.879, -5816.688, 239.174, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 11, 2251.354, -5816.033, 234.38, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 12, 2235.673, -5835.96, 232.502, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 13, 2214.582, -5867.418, 234.289, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201320, 14, 2205.242, -5883.042, 233.891, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201490;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201490, 1, 2211.7, -5736.6, 226.29, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 2, 2245.4, -5738.1, 231, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 3, 2262.2, -5751.5, 235.27, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 4, 2284.9, -5752.7, 238.76, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 5, 2304.7, -5749.8, 243.73, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 6, 2318.4, -5752.5, 244.26, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 7, 2304.7, -5749.8, 243.73, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 8, 2284.9, -5752.7, 238.76, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 9, 2262.2, -5751.5, 235.27, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201490, 10, 2245.4, -5738.1, 231, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201490, 1, 2211.655, -5736.552, 226.294, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 2, 2245.385, -5738.096, 230.996, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 3, 2262.183, -5751.482, 235.267, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 4, 2284.9, -5752.731, 238.76, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 5, 2304.686, -5749.803, 243.731, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 6, 2318.365, -5752.46, 244.263, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 7, 2304.686, -5749.803, 243.731, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 8, 2284.9, -5752.731, 238.76, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 9, 2262.183, -5751.482, 235.267, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201490, 10, 2245.385, -5738.096, 230.996, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1201480;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1201480, 1, 2198, -5656.2, 224.3, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 2, 2203.4, -5641.1, 227.22, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 3, 2213.9, -5629.9, 231.11, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 4, 2228.8, -5634, 233.44, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 5, 2249.1, -5634.1, 235.41, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 6, 2269.2, -5642.4, 236.99, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 7, 2292.7, -5652.3, 241.9, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 8, 2298.9, -5677, 244.07, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 9, 2290.4, -5702.4, 240.81, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 10, 2276.9, -5704.5, 237.46, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 11, 2257.9, -5700.4, 233.85, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 12, 2242.7, -5694.7, 231.26, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 13, 2223.4, -5683.8, 227.96, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1201480, 14, 2210.3, -5666.7, 226.84, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1201480, 1, 2197.984, -5656.155, 224.298, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 2, 2203.406, -5641.092, 227.216, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 3, 2213.914, -5629.866, 231.114, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 4, 2228.832, -5634.044, 233.443, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 5, 2249.085, -5634.144, 235.41, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 6, 2269.208, -5642.438, 236.995, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 7, 2292.734, -5652.284, 241.899, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 8, 2298.945, -5677.035, 244.073, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 9, 2290.389, -5702.401, 240.81, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 10, 2276.851, -5704.459, 237.46, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 11, 2257.893, -5700.384, 233.853, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 12, 2242.66, -5694.673, 231.263, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 13, 2223.412, -5683.846, 227.963, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1201480, 14, 2210.268, -5666.672, 226.841, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1273570;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1273570, 1, 1903.9, -5494.5, 204.65, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 2, 1913.9, -5507.9, 205.93, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 3, 1908.9, -5539.8, 209.14, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 4, 1907.3, -5562.4, 214.41, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 5, 1911.5, -5574.4, 214.57, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 6, 1912.6, -5590, 215.37, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 7, 1911.5, -5574.4, 214.57, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 8, 1907.3, -5562.4, 214.41, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 9, 1908.9, -5539.8, 209.14, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273570, 10, 1913.9, -5507.9, 205.93, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1273570, 1, 1903.92, -5494.453, 204.654, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 2, 1913.868, -5507.864, 205.925, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 3, 1908.95, -5539.804, 209.138, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 4, 1907.256, -5562.448, 214.406, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 5, 1911.459, -5574.446, 214.57, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 6, 1912.557, -5589.958, 215.368, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 7, 1911.459, -5574.446, 214.57, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 8, 1907.256, -5562.448, 214.406, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 9, 1908.95, -5539.804, 209.138, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273570, 10, 1913.868, -5507.864, 205.925, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1273580;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1273580, 1, 1955.2, -5615.3, 220.69, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 2, 1981.2, -5614.7, 221.35, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 3, 1992.1, -5599.5, 222.85, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 4, 2007, -5595.3, 222.04, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 5, 2016.3, -5588.7, 220.09, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 6, 2020.9, -5575.8, 219.36, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 7, 2031.9, -5566.5, 218.39, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 8, 2020.9, -5575.8, 219.36, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 9, 2016.3, -5588.7, 220.09, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 10, 2007, -5595.3, 222.04, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 11, 1992.1, -5599.5, 222.85, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273580, 12, 1981.2, -5614.7, 221.35, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1273580, 1, 1955.221, -5615.291, 220.695, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 2, 1981.171, -5614.742, 221.348, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 3, 1992.123, -5599.499, 222.85, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 4, 2007.048, -5595.349, 222.041, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 5, 2016.283, -5588.715, 220.091, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 6, 2020.915, -5575.803, 219.358, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 7, 2031.922, -5566.52, 218.386, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 8, 2020.915, -5575.803, 219.358, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 9, 2016.283, -5588.715, 220.091, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 10, 2007.048, -5595.349, 222.041, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 11, 1992.123, -5599.499, 222.85, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273580, 12, 1981.171, -5614.742, 221.348, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `waypoint_data` WHERE `id`=1273590;
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
-(1273590, 1, 1968.4, -5504.8, 209.5, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 2, 1990.8, -5496.7, 212.63, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 3, 2009.2, -5497, 217, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 4, 2027.7, -5492.6, 221.19, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 5, 2035.7, -5482, 222.31, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 6, 2045.2, -5461.1, 221.98, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 7, 2053.3, -5447.9, 222.01, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 8, 2068.7, -5447.6, 225.34, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 9, 2053.3, -5447.9, 222.01, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 10, 2045.2, -5461.1, 221.98, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 11, 2035.7, -5482, 222.31, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 12, 2027.7, -5492.6, 221.19, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 13, 2009.2, -5497, 217, NULL, 0, 0, 0, 0, 0, 100, 0),
-(1273590, 14, 1990.8, -5496.7, 212.63, NULL, 0, 0, 0, 0, 0, 100, 0);
+(1273590, 1, 1968.398, -5504.753, 209.499, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 2, 1990.762, -5496.733, 212.627, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 3, 2009.208, -5497.027, 216.998, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 4, 2027.685, -5492.618, 221.192, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 5, 2035.679, -5481.997, 222.305, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 6, 2045.18, -5461.144, 221.979, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 7, 2053.325, -5447.91, 222.009, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 8, 2068.724, -5447.588, 225.342, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 9, 2053.325, -5447.91, 222.009, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 10, 2045.18, -5461.144, 221.979, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 11, 2035.679, -5481.997, 222.305, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 12, 2027.685, -5492.618, 221.192, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 13, 2009.208, -5497.027, 216.998, NULL, 0, 0, 0, 0, 0, 100, 0),
+(1273590, 14, 1990.762, -5496.733, 212.627, NULL, 0, 0, 0, 0, 0, 100, 0);
 DELETE FROM `creature_text` WHERE `CreatureID`=24316;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (24316, 0, 0, 'A rune on %s begins to glow brightly!', 16, 0, 100, 0, 0, 0, 26406, 0, 'Iron Rune Sentinel');
@@ -701,7 +711,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- Murdis dies (66 deaths in view). Murdis fights like the other Binders: Rune of Binding 6.5-11.2 s in (8 of 10
 -- fights) and Flame Shock 4.7-14.4 s in; no fight lasted long enough for a second Flame Shock, so it repeats on the
 -- Binders' 12-15 s.
-UPDATE `creature_template` SET `faction`=634 WHERE `entry` IN (24335, 24345); -- Runed Orb, Captive Stone Giant (was 14)
+UPDATE `creature_template` SET `faction`=634, `VerifiedBuild`=54261 WHERE `entry` IN (24335, 24345); -- Runed Orb, Captive Stone Giant (was 14)
 DELETE FROM `creature_addon` WHERE `guid` IN (97715, 98173);
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (97715, 0, 0, 0, 1, 0, 0, '35709 43312'), -- Runed Orb
@@ -715,7 +725,6 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- Summon Fissure Trigger 27832 is what the Stonecallers' Summon Fissure creates mid-fight (122 sightings, all
 -- destroyed within seconds). None was ever seen at the lone static one AC spawns.
 DELETE FROM `creature` WHERE `id`=27832 AND `guid` IN (113340);
-DELETE FROM `creature_addon` WHERE `guid` IN (113340);
 
 -- The Lodestone: comparing the Rune Sample at the Broken Tablet. Seven sniffs agree to the tenth of a second: the Image
 -- of Megalith and four Images of Stone Giant appear together on fixed spots. Megalith speaks four lines with a thrown
@@ -726,8 +735,8 @@ DELETE FROM `creature_addon` WHERE `guid` IN (113340);
 -- 634 in every sniff; the giants are also unselectable. Start Closest Path walks them as an escort, which skips node
 -- delays, so the later pair pauses 1.7 s on escort start; each giant also despawns on a timer ~1 s after its walk.
 UPDATE `event_scripts` SET `x`=2405.6333, `y`=-5737.7373, `z`=274.0469, `o`=1.0996 WHERE `id`=15939 AND `command`=10; -- Image of Megalith (was 2406.49 -5739 274.02 o0.7039)
-UPDATE `creature_template` SET `faction`=634 WHERE `entry`=24381; -- Image of Megalith (was 14)
-UPDATE `creature_template` SET `faction`=634, `unit_flags`=33588032 WHERE `entry`=24385; -- Image of Stone Giant (was 14, 33600)
+UPDATE `creature_template` SET `faction`=634, `VerifiedBuild`=54261 WHERE `entry`=24381; -- Image of Megalith (was 14)
+UPDATE `creature_template` SET `faction`=634, `unit_flags`=`unit_flags`|33554432, `VerifiedBuild`=54261 WHERE `entry`=24385; -- Image of Stone Giant (was 14; adds UNIT_FLAG_NOT_SELECTABLE)
 DELETE FROM `creature_text` WHERE `CreatureID`=24381;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (24381, 0, 0, 'Arise from the earth, my brothers!', 12, 0, 100, 61, 0, 0, 23311, 0, 'Image of Megalith'),
