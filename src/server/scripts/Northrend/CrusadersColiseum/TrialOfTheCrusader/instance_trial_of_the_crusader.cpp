@@ -452,6 +452,16 @@ struct instance_trial_of_the_crusader : public InstanceScript
 
                 _events.Repeat(5s);
                 break;
+            case EVENT_RESPAWN_ANUBARAK:
+                if (GetCreature(DATA_ANUBARAK))
+                    break;
+
+                if (DoNeedCleanup())
+                    _events.Repeat(5s);
+                else
+                    SpawnAnubArak();
+
+                break;
             case EVENT_SCENE_001:
                 CreatureTalk(DATA_TIRION, SAY_STAGE_0_01);
                 _events.RescheduleEvent(EVENT_SCENE_004, 25500ms);
@@ -1400,6 +1410,9 @@ private:
         SummonBarrett();
         _events.Reset();
         _events.RescheduleEvent(EVENT_CHECK_PLAYERS, 5s);
+        // Players revived in place (e.g. Reincarnation) never enter the map, so OnPlayerEnter can't bring him back
+        if (_instanceProgress == INSTANCE_PROGRESS_ANUB_ARAK)
+            _events.RescheduleEvent(EVENT_RESPAWN_ANUBARAK, 20s);
     }
 
     bool _cleaned;
