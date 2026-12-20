@@ -3351,13 +3351,11 @@ class spell_item_complete_raptor_capture : public SpellScript
 
     void HandleDummy(SpellEffIndex /* effIndex */)
     {
-        Unit* caster = GetCaster();
-        if (GetHitCreature())
+        if (Creature* raptor = GetHitCreature())
         {
-            GetHitCreature()->DespawnOrUnsummon();
-
-            //cast spell Raptor Capture Credit
-            caster->CastSpell(caster, SPELL_RAPTOR_CAPTURE_CREDIT, true, nullptr);
+            // Raptor Capture Credit only accepts an enemy target, so the raptor casts it at the player
+            raptor->CastSpell(GetCaster(), SPELL_RAPTOR_CAPTURE_CREDIT, true);
+            raptor->DespawnOrUnsummon();
         }
     }
 
