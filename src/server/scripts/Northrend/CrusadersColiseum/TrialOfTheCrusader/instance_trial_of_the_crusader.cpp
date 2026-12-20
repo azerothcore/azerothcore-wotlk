@@ -455,10 +455,12 @@ struct instance_trial_of_the_crusader : public InstanceScript
             case EVENT_RESPAWN_ANUBARAK:
                 if (GetCreature(DATA_ANUBARAK))
                     break;
+
                 if (DoNeedCleanup())
                     _events.Repeat(5s);
                 else
                     SpawnAnubArak();
+
                 break;
             case EVENT_SCENE_001:
                 CreatureTalk(DATA_TIRION, SAY_STAGE_0_01);
