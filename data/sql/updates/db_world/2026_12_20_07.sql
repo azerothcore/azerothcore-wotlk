@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_06 -> 2026_12_20_07
 -- Templates: SmartAI for the scripted NPCs; guid scripts on Skald, Bringer and Defender run on top of the entry script
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (23653, 23655, 23657, 23865, 23884, 24027);
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|0x08000000 WHERE `entry` IN (23657, 23865, 24015);

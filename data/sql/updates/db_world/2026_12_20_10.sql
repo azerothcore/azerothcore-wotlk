@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_09 -> 2026_12_20_10
 --
 -- Blackrock Drake (8964), Burning Steppes: both flight loops from WotLK Classic, TBC Classic and Classic sniffs.
 -- Each lap is one smooth spline ending on the lap's start point, where the drake hovers before the next lap (WotLK

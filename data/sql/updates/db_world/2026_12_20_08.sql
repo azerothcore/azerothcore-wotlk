@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_07 -> 2026_12_20_08
 --
 -- Baelgun's Excavation Site, the seal beach below it and Ivald's Ruin (Howling Fjord): spawns and paths from WotLK
 -- Classic, Cata Classic and Retail sniffs.
