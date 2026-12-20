@@ -24,6 +24,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GridNotifiersImpl.h"
 #include "GuildMgr.h"
@@ -254,9 +255,29 @@ public:
         return true;
     }
 
-    static bool HandleDebugSendEquipErrorCommand(ChatHandler* handler, InventoryResult error)
+    static bool HandleDebugSendEquipErrorCommand(ChatHandler* handler, InventoryResult error, Optional<uint32> itemId)
     {
-        handler->GetPlayer()->SendEquipError(InventoryResult(error), nullptr, nullptr);
+        switch (error)
+        {
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED:
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED:
+            case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED:
+            {
+                ItemTemplate const* proto = itemId ? sObjectMgr->GetItemTemplate(*itemId) : nullptr;
+                if (!proto || !proto->ItemLimitCategory ||
+                    !sItemLimitCategoryStore.LookupEntry(proto->ItemLimitCategory))
+                {
+                    handler->SendErrorMessage(
+                        "InventoryResult {} requires an item id with a valid ItemLimitCategory.", uint32(error));
+                    return false;
+                }
+                break;
+            }
+            default:
+                break;
+        }
+
+        handler->GetPlayer()->SendEquipError(error, nullptr, nullptr, itemId.value_or(0));
         return true;
     }
 
@@ -1683,7 +1704,11 @@ public:
         loot.clear();
         loot.items.reserve(MAX_NR_LOOT_ITEMS);
         loot.quest_items.reserve(MAX_NR_QUEST_ITEMS);
-        tab->Process(loot, store, LOOT_MODE_DEFAULT, player);
+
+        // Filter by the looter's conditions only for loot types that are always personal loot.
+        // Creature loot never is, and gameobject and reference loot depend on the looter's group.
+        bool personal = type != "creature" && type != "gameobject" && type != "reference";
+        tab->Process(loot, store, LOOT_MODE_DEFAULT, player, 0, true, personal);
 
         if (type == "creature")
         {

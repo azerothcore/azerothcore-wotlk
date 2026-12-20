@@ -381,6 +381,48 @@ Network.OutKBuff = -1
 Network.OutUBuff = 4096
 
 #
+#    Network.MaxRecvQueuePackets
+#        Description: Maximum number of incoming packets queued per session waiting to be
+#                     processed by the world update. Connections exceeding this limit are closed.
+#                     Invalid (negative or non-numeric) values fall back to the default.
+#        Default:     2000
+#                     0 - (Disabled, disables the receive queue packet limit)
+
+Network.MaxRecvQueuePackets = 2000
+
+#
+#    Network.MaxRecvQueueBytes
+#        Description: Maximum total payload size (in bytes) of incoming packets queued per
+#                     session waiting to be processed by the world update. Connections exceeding
+#                     this limit are closed. Invalid (negative or non-numeric) values fall back
+#                     to the default.
+#        Default:     1048576 - (1 MiB)
+#                     0       - (Disabled, disables the receive queue byte limit)
+
+Network.MaxRecvQueueBytes = 1048576
+
+#
+#    Network.MaxSendQueueBytes
+#        Description: Maximum total size (in bytes) of outgoing packets queued per connection
+#                     across the pending packet queue and socket write queue. Connections
+#                     exceeding this limit are closed. Invalid (negative or non-numeric) values
+#                     fall back to the default.
+#        Default:     16777216 - (16 MiB)
+#                     0        - (Disabled, disables the send queue limit)
+
+Network.MaxSendQueueBytes = 16777216
+
+#
+#    Network.PreAuthTimeout
+#        Description: Maximum time (in seconds) an unauthenticated world connection may remain open
+#                     before being closed. Invalid (negative or non-numeric) values fall back to the
+#                     default.
+#        Default:     30
+#                     0 - (Disabled, disables the pre-authentication timeout)
+
+Network.PreAuthTimeout = 30
+
+#
 #    Network.TcpNoDelay:
 #        Description: TCP Nagle algorithm setting.
 #         Default:    0 - (Enabled, Less traffic, More latency)
@@ -614,7 +656,15 @@ IPLocationFile = ""
 
 #
 #    AllowLoggingIPAddressesInDatabase
-#        Description: Specifies if IP addresses can be logged to the database
+#        Description: Store player IP addresses in the database. When disabled, "0.0.0.0" is
+#                     stored instead in account.last_ip, account.last_attempt_ip, log_money,
+#                     log_arena_memberstats, log_encounter and logs_ip_actions.
+#                     Log messages still carry the real address, also when a DB appender
+#                     (Appender type 3) writes them to the logs table. IP bans are stored
+#                     as given. The authserver has its own setting for the IPs it stores.
+#                     Accounts locked to an IP cannot log in while this is disabled, as the
+#                     worldserver can't store the IP they are locked to. Country locks are
+#                     unaffected.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled)
 
@@ -1041,6 +1091,19 @@ SocketTimeOutTime = 900000
 SocketTimeOutTimeActive = 60000
 
 #
+#    FarTeleportTimeout
+#        Description: Time (in seconds) a client has to finish loading the new map after a teleport
+#                     to another map (MSG_MOVE_WORLDPORT_ACK). For a connected client that has not done
+#                     so by then, the server finishes the teleport as if the client had answered.
+#                     Until then the character stays linked to the map it left, so that instance
+#                     cannot unload or be reset.
+#        Range:       0 or 30-4294967295. Values from 1 to 29 are rejected and the default is used.
+#        Default:     60 - (1 minute)
+#                     0  - (Disabled, wait for the client indefinitely)
+
+FarTeleportTimeout = 60
+
+#
 #    MaxOverspeedPings
 #        Description: Maximum overspeed ping count before character is disconnected.
 #        Default:     2  - (Enabled, Minimum value)
@@ -1145,9 +1208,10 @@ ShowBanInWorld = 0
 #
 #    MaxWhoListReturns
 #        Description: Set the max number of players returned in the /who list and interface.
-#        Default:     49 - (stable)
+#                     The client displays at most 50 entries.
+#        Default:     50
 
-MaxWhoListReturns = 49
+MaxWhoListReturns = 50
 
 #
 #    PreventAFKLogout
@@ -1958,8 +2022,16 @@ DeclinedNames = 0
 
 #
 #    StrictNames.Reserved
-#        Description: Use the Reserved Filter from DBC.
-#                     Prevents Player, Pet & Charter names from containing reserved names.
+#        Description: Use the Reserved Filter from DBC (NamesReserved.dbc) for the client's locale.
+#                     Prevents Player & Pet names from containing reserved names.
+#                     Guild and arena team names are not checked against it.
+#                     Locales with (almost) no list of their own in the DBC (less than a
+#                     tenth of the enUS list: ruRU, locales added by modules) also use
+#                     the patterns of the DBC.Locale locale.
+#                     If DBC.Locale has no list either, enUS (or else the locale with the
+#                     largest list) is used instead.
+#                     Names in the reserved_name table and names ending in "gm" are
+#                     refused regardless of this option.
 #        Default:     1 - Enabled
 #                     0 - Disabled
 
@@ -1967,8 +2039,13 @@ StrictNames.Reserved = 1
 
 #
 #    StrictNames.Profanity
-#        Description: Use the Profanity Filter from DBC.
+#        Description: Use the Profanity Filter from DBC (NamesProfanity.dbc) for the client's locale.
 #                     Prevents Player, Pet & Charter names from containing profanity.
+#                     Locales with (almost) no list of their own in the DBC (less than a
+#                     tenth of the enUS list: locales added by modules) also use the
+#                     patterns of the DBC.Locale locale.
+#                     If DBC.Locale has no list either, enUS (or else the locale with the
+#                     largest list) is used instead.
 #        Default:     1 - Enabled
 #                     0 - Disabled
 
@@ -2004,7 +2081,10 @@ StrictPetNames = 0
 
 #
 #    CharacterCreating.Disabled
-#        Description: Disable character creation for players based on faction.
+#        Description: Disable character creation for players based on faction. A faction change
+#                     into a disabled faction is refused too. Accounts with the
+#                     RBAC_PERM_SKIP_CHECK_CHARACTER_CREATION_TEAMMASK permission (14) are exempt
+#                     from both.
 #        Default:     0 - (Enabled, All factions are allowed)
 #                     1 - (Disabled, Alliance)
 #                     2 - (Disabled, Horde)
@@ -2059,7 +2139,8 @@ CharactersPerAccount = 50
 #
 #    CharactersPerRealm
 #        Description: Limit number of characters per account on this realm.
-#        Range:       1-10
+#        Note:        Values above 10 need a client that can list more than 10 characters.
+#        Range:       1-255
 #        Default:     10 - (Client limitation)
 
 CharactersPerRealm = 10
@@ -2067,7 +2148,7 @@ CharactersPerRealm = 10
 #
 #    HeroicCharactersPerRealm
 #        Description: Limit number of heroic class characters per account on this realm.
-#        Range:       1-10
+#        Range:       1-255
 #        Default:     1
 
 HeroicCharactersPerRealm = 1
@@ -2422,15 +2503,6 @@ SkillChance.MiningSteps   = 0
 SkillChance.SkinningSteps = 0
 
 #
-#    OffhandCheckAtSpellUnlearn
-#        Description: Unlearning certain spells can change offhand weapon restrictions
-#                     for equip slots.
-#        Default:     1 - (Recheck offhand slot weapon at unlearning a spell)
-#                     0 - (Recheck offhand slot weapon only at zone update)
-
-OffhandCheckAtSpellUnlearn = 1
-
-#
 ###################################################################################################
 
 ###################################################################################################
@@ -2713,30 +2785,6 @@ DurabilityLoss.OnSpiritResurrect = 25
 DurabilityLossChance.Damage = 0.5
 
 #
-#    DurabilityLossChance.Absorb
-#        Description: Chance to lose durability on one equipped armor item when absorbing damage.
-#        Default:     0.5 - (100/0.5 = 200, Each 200 absorbed damage one equipped item will lose
-#                           durability)
-
-DurabilityLossChance.Absorb = 0.5
-
-#
-#    DurabilityLossChance.Parry
-#        Description: Chance to lose durability on main weapon when parrying attacks.
-#        Default:     0.05 - (100/0.05 = 2000, Each 2000 parried damage the main weapon will lose
-#                            durability)
-
-DurabilityLossChance.Parry = 0.05
-
-#
-#    DurabilityLossChance.Block
-#        Description: Chance to lose durability on shield when blocking attacks.
-#        Default:     0.05 - (100/0.05 = 2000, Each 2000 blocked damage the shield will lose
-#                            durability)
-
-DurabilityLossChance.Block = 0.05
-
-#
 ###################################################################################################
 
 ###################################################################################################
@@ -2796,6 +2844,8 @@ Pet.RankMod.Health = 1
 #
 #    ItemDelete.Method
 #        Description: Item deletion behavior.
+#                     Items with a duration (item_template.duration > 0) are never saved: a restored
+#                     copy would come back with a fresh duration.
 #        Default:     0 - (Completely remove item from the database)
 #                     1 - (Save Item to database)
 
@@ -2804,7 +2854,8 @@ ItemDelete.Method = 0
 #
 #    ItemDelete.Vendor
 #        Description: Saving items into database when the player sells items to vendor.
-#                     Requires ItemDelete.Method = 1. ItemDelete.Quality and ItemDelete.ItemLevel also apply.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality, ItemDelete.ItemLevel and the duration
+#                     rule above also apply.
 #        Default:     0 (disabled)
 #                     1 (enabled)
 
@@ -2814,7 +2865,8 @@ ItemDelete.Vendor = 0
 #    ItemDelete.Disenchant
 #        Description: Saving items into database when the player disenchants them, along with
 #                     the materials looted from them.
-#                     Requires ItemDelete.Method = 1. ItemDelete.Quality and ItemDelete.ItemLevel also apply.
+#                     Requires ItemDelete.Method = 1. ItemDelete.Quality, ItemDelete.ItemLevel and the duration
+#                     rule above also apply.
 #        Default:     0 (disabled)
 #                     1 (enabled)
 
@@ -2908,6 +2960,67 @@ Rate.Drop.Item.ReferencedAmount = 1
 #        Default:     1
 
 Rate.Drop.Item.GroupAmount = 1
+
+#
+#    Rate.Mining.DropAmount
+#    Rate.Herbalism.DropAmount
+#    Rate.Skinning.DropAmount
+#    Rate.Fishing.DropAmount
+#    Rate.Milling.DropAmount
+#    Rate.Prospecting.DropAmount
+#    Rate.Disenchanting.DropAmount
+#    Rate.Pickpocketing.DropAmount
+#        Description: Multiplier for how many items a profession action yields, per source.
+#                     Scales the stack size an item drops in, the same way raising mincount
+#                     and maxcount in the matching *_loot_template would. Unlike
+#                     Rate.Drop.Item.*, which decide whether an item drops at all, these
+#                     decide how much of it you get once it has dropped.
+#                     Example: Rate.Fishing.DropAmount = 3 catches three fish per cast.
+#                     Each rate follows the skill the loot actually requires, not the table it
+#                     comes from. Mining and Herbalism apply only to nodes and corpses requiring
+#                     that skill, so an ordinary chest is unaffected even though it shares the
+#                     same loot table, and a corpse that is mined or herbed rather than skinned
+#                     follows its own rate instead of Skinning's. Corpses looted with engineering
+#                     - mechanicals, and gas clouds emptied with a mote extractor - are left
+#                     blizzlike, since engineering has no rate here.
+#                     What decides whether a row scales is the row's own quest flag, not what the
+#                     object is for. Rows flagged as quest drops - the ones that only appear for a
+#                     player on the quest - are never scaled, since an objective's count is fixed.
+#                     An unflagged row scales even when it holds a Quest-class item and even on an
+#                     object that exists only for a quest, so a high Fishing rate multiplies
+#                     Speckled Tastyfish and shortens the Stranglethorn Fishing Extravaganza, and a
+#                     high Herbalism rate makes a Sanguine Hibiscus pick yield several at once.
+#                     Fishing covers open-water casts, fishing pools, and the junk caught when a
+#                     cast outside a pool fails.
+#                     Fractional values work by chance, since an item count is a whole number:
+#                     1.25 gives the extra item one time in four, so the average over many
+#                     gathers is 1.25 times blizzlike. Whole values are exact, so 2 is always
+#                     precisely double.
+#                     Values below 1 thin stacks but never remove an item that already
+#                     passed its drop roll, so a stack of one stays at one and a value below 1
+#                     has no effect on loot that only ever drops one. How much that matters
+#                     varies by profession: fishing is almost entirely single-catch, while
+#                     milling and prospecting roll several pigments or gems and thin as you
+#                     would expect.
+#                     A loot window holds at most 18 stacks, so very large values are capped by
+#                     that limit - and a node whose scaled rows fill all 18 stops granting quest
+#                     loot from the same node, since a quest row is never scaled and so has no
+#                     slot left to occupy. Where that starts depends on how many rows the node
+#                     drops and how large they stack, so it is worth checking any quest gathering
+#                     objective at the rate you intend to run. It is usually in the tens, but on
+#                     a pickpocket target whose items do not stack it can be single digits.
+#                     Zero, negative and non-finite values are rejected and fall back to the default.
+#        Range:       a finite value > 0
+#        Default:     1 - (Disabled, blizzlike amounts)
+
+Rate.Mining.DropAmount        = 1
+Rate.Herbalism.DropAmount     = 1
+Rate.Skinning.DropAmount      = 1
+Rate.Fishing.DropAmount       = 1
+Rate.Milling.DropAmount       = 1
+Rate.Prospecting.DropAmount   = 1
+Rate.Disenchanting.DropAmount = 1
+Rate.Pickpocketing.DropAmount = 1
 
 #
 #    LootNeedBeforeGreedILvlRestriction
@@ -3207,13 +3320,6 @@ Creature.RepositionAgainstNpcs = 1
 
 Creature.MovingStopTimeForPlayer = 180000
 
-#    WaypointMovementStopTimeForPlayer
-#        Description: Specifies the time (in seconds) that a creature with waypoint
-#                     movement will wait after a player interacts with it.
-#        default:     120
-
-WaypointMovementStopTimeForPlayer = 120
-
 #    NpcRegenHPIfTargetIsUnreachable
 #        Description: Regenerates HP for Creatures in Raids if they cannot reach the target.
 #                     Keep disabled if you are experiencing mmaps/pathing issues.
@@ -3325,6 +3431,25 @@ Rate.RepairCost = 1
 #        Default:     0 - (Disabled)
 
 LeaveGroupOnLogout.Enabled = 0
+
+#
+#    Group.LeaderOfflineTimer.Party
+#    Group.LeaderOfflineTimer.Raid
+#        Description: Seconds a party (Party) or raid (Raid) leader can stay offline before
+#                     leadership passes to an online member (in a raid, assistants first).
+#                     The group type is the one when the leader logs out. If nobody is online
+#                     when the time runs out, the handover is retried every 10 seconds.
+#                     Dungeon Finder and battleground groups never hand over leadership,
+#                     and neither does cluster mode (the group service owns leadership).
+#                     A reloaded value applies from the next leader logout; a leader who
+#                     is already offline keeps the time chosen when they logged out.
+#                     Values above the range are rejected and the default is used.
+#        Range:       0-86400
+#        Default:     120 - (2 minutes)
+#                     0   - (Disabled, the leader keeps lead while offline)
+
+Group.LeaderOfflineTimer.Party = 120
+Group.LeaderOfflineTimer.Raid = 120
 
 #
 #    Group.Raid.LevelRestriction
@@ -3523,7 +3648,13 @@ LFG.MaxKickCount = 2
 
 #
 #    LFG.KickPreventionTimer
-#        Description: Specify for how long players are prevented from being kicked after just joining LFG groups
+#        Description: Specify for how long players are prevented from being kicked after just joining LFG groups.
+#                     Only players with the Dungeon Cooldown aura (71328) are protected. The elapsed time is the
+#                     aura's full duration (15 minutes) minus its time left. The Dungeon Finder gives the aura when
+#                     a group forms for a random or seasonal dungeon (not with .debug lfg on), and for 150 seconds
+#                     to players who decline or leave a dungeon proposal without a longer aura, who then count as
+#                     12.5 minutes elapsed.
+#        Range:       0-900 (seconds). Higher values are rejected and the default is used.
 #        Default:     900 secs (15 minutes)
 #                     0 - Disabled
 
@@ -3609,8 +3740,10 @@ Guild.EventLogRecordsCount = 100
 
 #
 #    Guild.ResetHour
-#        Description: Hour of the day when the daily cap resets occur.
-#        Range:       0-23
+#        Description: Hour of the day when the guild bank daily withdrawal limits (money and items
+#                     per member) reset. A changed value applies from the reset after the one
+#                     already scheduled.
+#        Range:       0-23. Values above 23 are rejected and the default is used.
 #        Default:     6 - (06:00 AM)
 
 Guild.ResetHour = 6
@@ -3946,6 +4079,23 @@ Battleground.TrackDeserters.Enable = 0
 Battleground.InvitationType = 0
 
 #
+#    Battleground.WaitForPendingInvites
+#        Description: Do not open another instance of a battleground for a level bracket while
+#                     an instance of that bracket that has not started yet (preparation phase)
+#                     still has unanswered invites. Waiting players fill the slots that declines,
+#                     expired invites and logouts reopen. A further instance opens only once every
+#                     such invite is answered (an invite lasts up to 60 seconds, and rounds chain
+#                     while declines keep reopening slots) or the battle starts, and enough
+#                     uninvited players remain. With Battleground.PrepTime below 60 the battle can
+#                     start while first invites are still unanswered, which ends the wait early.
+#                     Arenas are not affected.
+#        Default:     1 - (Enabled)
+#                     0 - (Disabled, a second instance opens as soon as enough uninvited
+#                         players are queued, even while invites are still unanswered)
+
+Battleground.WaitForPendingInvites = 1
+
+#
 #    Battleground.ReportAFK.Timer
 #        Description: After a few minutes that battle started you can report the player.
 #        Default:     4
@@ -4207,6 +4357,21 @@ Arena.QueueAnnouncer.PlayerOnly = 0
 Arena.QueueAnnouncer.Detail = 3
 
 #
+#    Arena.Commentator.Enable
+#        Description: Handle the client's built-in arena commentator mode. A player turns it on from
+#                     the client (CommentatorSetMode), then can list running arenas and enter one as a
+#                     spectator with the client's commentator camera (free camera, follow and look-at
+#                     modes). Entering uses the same checks as the .spect spectate command. The mode is
+#                     refused while in a battleground or arena as a participant, and is turned off on
+#                     login and on any map change other than entering an arena as a spectator.
+#                     When disabled, commentator mode cannot be enabled and the listing and
+#                     instance packets are ignored.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+Arena.Commentator.Enable = 0
+
+#
 #    Arena.ArenaStartRating
 #        Description: Start rating for new arena teams. (Applies to season 6 and higher)
 #        Default:     0
@@ -4315,6 +4480,31 @@ MailDeliveryDelay = 3600
 #                     1 - (Enabled)
 
 Mail.PushInboxOnDelivery = 0
+
+#
+#    Mail.AutoRefillInbox
+#        Description: Send the inbox to the client shortly after the player deletes a mail or
+#                     returns it to the sender, while more mail is waiting on the server than the
+#                     client shows (50 mails, or fewer when they don't fit into one packet).
+#                     The client then removes the mail only from its cached list and will not ask
+#                     the server for the rest for about a minute, so the waiting mail stays hidden
+#                     until that minute is up, or until the player /reloads or relogs.
+#                     Pushing the inbox fills the list up in place: mail the client already shows
+#                     keeps its place and the waiting mail is added below it. If a shown mail is
+#                     gone from the server in the meantime (e.g. it expired), or none of the
+#                     waiting mail fits into the packet, nothing is pushed and the client keeps
+#                     its list until it asks again.
+#                     The value is roughly how long (in milliseconds) the server waits after a
+#                     removal before it sends the inbox. Each removal restarts the wait, so a burst
+#                     of removals costs one inbox packet.
+#                     This is not something a retail server does, and every push costs one inbox
+#                     packet (up to ~32KB), so leave it off unless the hidden mail is a problem on
+#                     your realm.
+#        Range:       0-60000. Higher values are rejected and the default is used.
+#        Default:     0   - (Disabled)
+#                     500 - (Suggested when enabled)
+
+Mail.AutoRefillInbox = 0
 
 #
 #     LevelReq.Mail
@@ -4553,7 +4743,11 @@ ChatFilter.Emote   = 0
 # FACTION INTERACTION
 #
 #    AllowTwoSide.Accounts
-#        Description: Allow creating characters of both factions on the same account.
+#        Description: Allow creating characters of both factions on the same account. Only
+#                     checked on PvP realms (GameType 1, 8 or 16), where 0 also refuses a faction
+#                     change that would leave the account with characters of both factions.
+#                     Accounts with the RBAC_PERM_TWO_SIDE_CHARACTER_CREATION permission (24) are
+#                     exempt from both.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled)
 
@@ -4574,6 +4768,36 @@ AllowTwoSide.Interaction.Calendar = 0
 #                     1 - (Enabled)
 
 AllowTwoSide.Interaction.Chat = 0
+
+#
+#    AllowTwoSide.Interaction.RacialLanguages
+#        Description: Keep the language a player chose when AllowTwoSide.Interaction.Chat, .Group or
+#                     .Channel turns chat into the universal language. Only Common and Orcish become
+#                     universal, so both factions still understand them. Every other language
+#                     (Taurahe, Darnassian, Gutterspeak, Draconic, ...) stays readable only by
+#                     players who know it.
+#                     Applies to say, yell, party, raid, raid warning and channel chat (and to
+#                     battleground chat with AllowTwoSide.Interaction.Chat). Guild, officer and
+#                     whisper chat are always universal and emotes have no language, whatever
+#                     this option is set to.
+#        Default:     1 - (Enabled, only Common and Orcish become universal)
+#                     0 - (Disabled, every language becomes universal)
+
+AllowTwoSide.Interaction.RacialLanguages = 1
+
+#
+#    AllowTwoSide.Interaction.RacialLanguages.Warning
+#        Description: Tell the player, with a system message naming the language, when a message
+#                     they sent in a language other than Common or Orcish was turned into the
+#                     universal language because AllowTwoSide.Interaction.RacialLanguages is
+#                     disabled. Only sent for the chat types that option applies to. Languages
+#                     without a language skill (Zombie, Gnomish and Goblin binary) are replaced
+#                     without a warning. Has no effect while
+#                     AllowTwoSide.Interaction.RacialLanguages is enabled.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+AllowTwoSide.Interaction.RacialLanguages.Warning = 0
 
 #
 #    AllowTwoSide.Interaction.Channel
@@ -4671,7 +4895,9 @@ MaxRecruitAFriendBonusDistance = 100
 #
 #    Calendar.DeleteOldEventsHour
 #        Description: Hour of the day when the daily deletion of old calendar events occurs.
-#        Range:       0-23
+#                     A changed value applies from the deletion after the one already
+#                     scheduled. A deletion missed while the server was down runs at startup.
+#        Range:       0-23. Values above 23 are rejected and the default is used.
 #        Default:     6 - (06:00 AM)
 
 Calendar.DeleteOldEventsHour = 6
@@ -4753,6 +4979,20 @@ Rate.Auction.Cut     = 1
 
 ###################################################################################################
 # PLAYER DUMP
+#
+#    PlayerDump.Dir
+#        Description: Directory in which player dump files are written by .pdump write
+#                     and read by .pdump load.
+#                     Relative paths are resolved from the worldserver working directory.
+#                     A trailing directory separator is optional. The directory is created
+#                     on write if it does not exist.
+#        Examples:    "pdumps"                 - (relative to worldserver working directory)
+#                     "/srv/acore/pdumps/"     - (unix absolute path)
+#                     "C:\AzerothCore\pdumps\" - (windows absolute path)
+#        Default:     "" - (Worldserver working directory)
+
+PlayerDump.Dir = ""
+
 #
 #    PlayerDump.DisallowPaths
 #        Description: Disallow using paths in PlayerDump output files

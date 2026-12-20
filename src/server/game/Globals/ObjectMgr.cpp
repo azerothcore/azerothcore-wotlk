@@ -33,6 +33,7 @@
 #include "GossipDef.h"
 #include "GroupMgr.h"
 #include "GuildMgr.h"
+#include "ItemEnchantmentMgr.h"
 #include "LFGMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -52,10 +53,9 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
-#include <boost/algorithm/string.hpp>
+#include <array>
+#include <boost/regex.hpp>
 #include <numeric>
-
-#include "ItemEnchantmentMgr.h"
 
 ScriptMapMap sSpellScripts;
 ScriptMapMap sEventScripts;
@@ -219,7 +219,8 @@ bool normalizePlayerName(std::string& name)
         return false;
 
     wstrToLower(tmp);
-    if (!tmp.empty())
+    // Keep leading sharp s (ß) unchanged; the client does not uppercase it to U+1E9E
+    if (!tmp.empty() && tmp[0] != 0x00DF)
         tmp[0] = wcharToUpper(tmp[0]);
 
     if (!WStrToUtf8(tmp, name))
@@ -296,6 +297,25 @@ bool SpellClickInfo::IsFitToRequirements(Unit const* clicker, Unit const* clicke
 
     return true;
 }
+
+struct ObjectMgr::NameValidationRegexContainer
+{
+    // Slots 0..TOTAL_LOCALES-1 hold per-locale patterns; slot TOTAL_LOCALES holds language == -1 patterns.
+    std::array<std::vector<boost::wregex>, TOTAL_LOCALES + 1> Patterns;
+
+    // Set by SelectFallbackLocale(): the list size a locale is compared against, and the locale whose patterns
+    // are also used by locales without a real list of their own
+    std::size_t ReferenceSize = 0;
+    std::size_t FallbackBucket = LOCALE_enUS;
+
+    bool AddPattern(char const* pattern, int32 language, char const* dbcName);
+    void SelectFallbackLocale(LocaleConstant defaultLocale);
+    bool Match(std::wstring const& wname, LocaleConstant locale) const;
+
+private:
+    bool HasNoRealList(std::size_t bucket) const;
+    bool MatchBucket(std::wstring const& wname, std::size_t bucket) const;
+};
 
 ObjectMgr::ObjectMgr():
     _auctionId(1),
@@ -2498,72 +2518,6 @@ void ObjectMgr::LoadCreatures()
         ++count;
     } while (result->NextRow());
 
-    // Load alternate entries from creature_multispawn
-    QueryResult variantResult = WorldDatabase.Query("SELECT spawnId, entry FROM creature_multispawn ORDER BY spawnId");
-    if (variantResult)
-    {
-        uint32 variantCount = 0;
-        do
-        {
-            Field* fields = variantResult->Fetch();
-            ObjectGuid::LowType spawnId = fields[0].Get<uint32>();
-            uint32 entry = fields[1].Get<uint32>();
-
-            auto creatureDataIt = _creatureDataStore.find(spawnId);
-            if (creatureDataIt == _creatureDataStore.end())
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has entry for non-existing creature spawn (SpawnId: {}), skipped.", spawnId);
-                continue;
-            }
-
-            CreatureData* data = &creatureDataIt->second;
-
-            CreatureTemplate const* variantInfo = GetCreatureTemplate(entry);
-            if (!variantInfo)
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with non-existing creature entry {}, skipped.", spawnId, entry);
-                continue;
-            }
-
-            // Check difficulty entries for variant
-            bool diffOk = true;
-            for (uint32 diff = 0; diff < MAX_DIFFICULTY - 1 && diffOk; ++diff)
-            {
-                if (_difficultyEntries[diff].find(entry) != _difficultyEntries[diff].end())
-                {
-                    LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with entry {} listed as difficulty template in `creature_template`, skipped.",
-                        spawnId, entry);
-                    diffOk = false;
-                }
-            }
-            if (!diffOk)
-                continue;
-
-            // Validate equipment for variant entry
-            if (data->equipmentId != 0 && !GetEquipmentInfo(entry, data->equipmentId))
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with entry {} where equipment_id {} not found in `creature_equip_template`.",
-                    spawnId, entry, data->equipmentId);
-            }
-
-            // Populate id2/id3 fields
-            if (!data->id2)
-            {
-                data->id2 = entry;
-                ++variantCount;
-            }
-            else if (!data->id3)
-            {
-                data->id3 = entry;
-                ++variantCount;
-            }
-            else
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has more than 2 variant entries for creature (SpawnId: {}), extra entry {} skipped.", spawnId, entry);
-        } while (variantResult->NextRow());
-
-        LOG_INFO("server.loading", ">> Loaded {} creature spawn variants", variantCount);
-    }
-
     LOG_INFO("server.loading", ">> Loaded {} Creatures in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
@@ -2620,49 +2574,6 @@ CreatureData const* ObjectMgr::LoadCreatureDataFromDB(ObjectGuid::LowType spawnI
 
     if (!creatureData.ScriptId)
         creatureData.ScriptId = cInfo->ScriptID;
-
-    // Load alternate entries from creature_multispawn
-    QueryResult variantResult = WorldDatabase.Query("SELECT entry FROM creature_multispawn WHERE spawnId = {} ORDER BY entry", spawnId);
-    if (variantResult)
-    {
-        do
-        {
-            uint32 variantEntry = variantResult->Fetch()[0].Get<uint32>();
-            if (!GetCreatureTemplate(variantEntry))
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with non-existing entry {}, skipped.", spawnId, variantEntry);
-                continue;
-            }
-
-            // Check difficulty entries for variant
-            bool diffOk = true;
-            for (uint32 diff = 0; diff < MAX_DIFFICULTY - 1 && diffOk; ++diff)
-            {
-                if (_difficultyEntries[diff].find(variantEntry) != _difficultyEntries[diff].end())
-                {
-                    LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with entry {} listed as difficulty template in `creature_template`, skipped.",
-                        spawnId, variantEntry);
-                    diffOk = false;
-                }
-            }
-            if (!diffOk)
-                continue;
-
-            // Validate equipment for variant entry
-            if (creatureData.equipmentId != 0 && !GetEquipmentInfo(variantEntry, creatureData.equipmentId))
-            {
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has creature (SpawnId: {}) with entry {} where equipment_id {} not found in `creature_equip_template`.",
-                    spawnId, variantEntry, creatureData.equipmentId);
-            }
-
-            if (!creatureData.id2)
-                creatureData.id2 = variantEntry;
-            else if (!creatureData.id3)
-                creatureData.id3 = variantEntry;
-            else
-                LOG_ERROR("sql.sql", "Table `creature_multispawn` has more than 2 variant entries for creature (SpawnId: {}), extra entry {} skipped.", spawnId, variantEntry);
-        } while (variantResult->NextRow());
-    }
 
     MapEntry const* mapEntry = sMapStore.LookupEntry(creatureData.mapid);
     if (!mapEntry)
@@ -2740,6 +2651,8 @@ CreatureData const* ObjectMgr::LoadCreatureDataFromDB(ObjectGuid::LowType spawnI
             spawnId, creatureId);
         creatureData.phaseMask = 1;
     }
+
+    LoadSpawnEntriesOfType(SPAWN_TYPE_CREATURE, spawnId);
 
     return &creatureData;
 }
@@ -2878,8 +2791,6 @@ ObjectGuid::LowType ObjectMgr::AddCreData(uint32 entry, uint32 mapId, float x, f
     data.spawnId = spawnId;
     data.spawnMask = spawnId;
     data.id = entry;
-    data.id2 = 0;
-    data.id3 = 0;
     data.mapid = mapId;
     data.displayid = 0;
     data.equipmentId = 0;
@@ -3228,6 +3139,8 @@ GameObjectData const* ObjectMgr::LoadGameObjectDataFromDB(ObjectGuid::LowType sp
         LOG_ERROR("sql.sql", "Table `gameobject` has gameobject (GUID: {} Entry: {}) with `phaseMask`=0 (not visible for anyone), set to 1.", spawnId, entry);
         goData.phaseMask = 1;
     }
+
+    LoadSpawnEntriesOfType(SPAWN_TYPE_GAMEOBJECT, spawnId);
 
     return &goData;
 }
@@ -4315,13 +4228,47 @@ PetLevelInfo const* ObjectMgr::GetPetLevelInfo(uint32 creature_id, uint8 level) 
     return &itr->second[level - 1];                         // data for level 1 stored in [0] array element, ...
 }
 
+void ForEachRaceClass(uint32 raceMask, uint32 classMask, uint8 maxRaces,
+    std::function<void(uint8 raceId, uint8 classId)> const& fn)
+{
+    for (uint8 raceId = RACE_HUMAN; raceId < maxRaces; ++raceId)
+    {
+        // Race and class ids are 1-based, so race 1 is bit 0. Ids past the width of the mask have
+        // no bit to test and are skipped rather than shifted out of range.
+        if (raceMask && (raceId > 32 || !(raceMask & (1u << (raceId - 1)))))
+            continue;
+
+        for (uint8 classId = CLASS_WARRIOR; classId < MAX_CLASSES; ++classId)
+        {
+            if (classMask && !(classMask & (1u << (classId - 1))))
+                continue;
+
+            fn(raceId, classId);
+        }
+    }
+}
+
 void ObjectMgr::PlayerCreateInfoAddItemHelper(uint32 race_, uint32 class_, uint32 itemId, int32 count)
 {
     if (!_playerInfo[race_][class_])
         return;
 
     if (count > 0)
+    {
+        // Two rows whose masks both cover this pair would each grant the item. Masks make that
+        // reachable where one row per pair could not.
+        for (PlayerCreateInfoItem const& existing : _playerInfo[race_][class_]->item)
+        {
+            if (existing.item_id == itemId)
+            {
+                LOG_ERROR("sql.sql", "Item {} is granted to race {} class {} by more than one row in "
+                    "`playercreateinfo_item`; it will be given more than once.", itemId, race_, class_);
+                break;
+            }
+        }
+
         _playerInfo[race_][class_]->item.push_back(PlayerCreateInfoItem(itemId, count));
+    }
     else
     {
         if (count < -1)
@@ -4362,8 +4309,8 @@ void ObjectMgr::LoadPlayerInfo()
         }
 
         uint32 oldMSTime = getMSTime();
-        //                                                0     1      2    3        4          5           6
-        QueryResult result = WorldDatabase.Query("SELECT race, class, map, zone, position_x, position_y, position_z, orientation FROM playercreateinfo");
+        QueryResult result = WorldDatabase.Query("SELECT raceMask, classMask, map, zone, position_x, "
+            "position_y, position_z, orientation FROM playercreateinfo");
 
         if (!result)
         {
@@ -4379,8 +4326,8 @@ void ObjectMgr::LoadPlayerInfo()
             {
                 Field* fields = result->Fetch();
 
-                uint32 current_race  = fields[0].Get<uint8>();
-                uint32 current_class = fields[1].Get<uint8>();
+                uint32 raceMask      = fields[0].Get<uint32>();
+                uint32 classMask     = fields[1].Get<uint32>();
                 uint32 mapId         = fields[2].Get<uint16>();
                 uint32 areaId        = fields[3].Get<uint32>(); // zone
                 float  positionX     = fields[4].Get<float>();
@@ -4388,56 +4335,89 @@ void ObjectMgr::LoadPlayerInfo()
                 float  positionZ     = fields[6].Get<float>();
                 float  orientation   = fields[7].Get<float>();
 
-                if (current_race >= sRaceMgr->GetMaxRaces())
+                // Unlike the other playercreateinfo_* tables, a row here creates the PlayerInfo
+                // entries rather than decorating existing ones, so an empty mask cannot mean "all":
+                // it would invent race and class pairs the game does not have, such as a human
+                // shaman, and offer them at character creation.
+                if (!raceMask)
                 {
-                    LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo` table, ignoring.", current_race);
+                    LOG_ERROR("sql.sql", "Empty raceMask in `playercreateinfo` table, ignoring. "
+                        "Every row must name its races.");
                     continue;
                 }
 
-                ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(current_race);
-                if (!rEntry)
+                if (!classMask)
                 {
-                    LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo` table, ignoring.", current_race);
+                    LOG_ERROR("sql.sql", "Empty classMask in `playercreateinfo` table, ignoring. "
+                        "Every row must name its classes.");
                     continue;
                 }
 
-                if (current_class >= MAX_CLASSES)
+                if (!(raceMask & sRaceMgr->GetPlayableRaceMask()))
                 {
-                    LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo` table, ignoring.", current_class);
+                    LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo` table, ignoring.", raceMask);
                     continue;
                 }
 
-                if (!sChrClassesStore.LookupEntry(current_class))
+                if (!(classMask & CLASSMASK_ALL_PLAYABLE))
                 {
-                    LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo` table, ignoring.", current_class);
+                    LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo` table, ignoring.", classMask);
                     continue;
                 }
 
                 // accept DB data only for valid position (and non instanceable)
                 if (!MapMgr::IsValidMapCoord(mapId, positionX, positionY, positionZ, orientation))
                 {
-                    LOG_ERROR("sql.sql", "Wrong home position for class {} race {} pair in `playercreateinfo` table, ignoring.", current_class, current_race);
+                    LOG_ERROR("sql.sql", "Wrong home position for raceMask {} classMask {} in "
+                        "`playercreateinfo` table, ignoring.", raceMask, classMask);
                     continue;
                 }
 
                 if (sMapStore.LookupEntry(mapId)->Instanceable())
                 {
-                    LOG_ERROR("sql.sql", "Home position in instanceable map for class {} race {} pair in `playercreateinfo` table, ignoring.", current_class, current_race);
+                    LOG_ERROR("sql.sql", "Home position in instanceable map for raceMask {} classMask {} "
+                        "in `playercreateinfo` table, ignoring.", raceMask, classMask);
                     continue;
                 }
 
-                PlayerInfo* info = new PlayerInfo();
-                info->mapId = mapId;
-                info->areaId = areaId;
-                info->positionX = positionX;
-                info->positionY = positionY;
-                info->positionZ = positionZ;
-                info->orientation = orientation;
-                info->displayId_m = rEntry->model_m;
-                info->displayId_f = rEntry->model_f;
-                _playerInfo[current_race][current_class] = info;
+                ForEachRaceClass(raceMask, classMask, sRaceMgr->GetMaxRaces(),
+                    [&](uint8 raceId, uint8 classId)
+                {
+                    ChrRacesEntry const* rEntry = sChrRacesStore.LookupEntry(raceId);
+                    if (!rEntry || !sChrClassesStore.LookupEntry(classId))
+                        return;
 
-                ++count;
+                    // Masks let two rows cover the same pair, which one row per pair could not.
+                    // Which one survives follows result order, so name the position being dropped.
+                    // levelInfo is freed the same way ~ObjectMgr does; it is still null this early,
+                    // but the two disposal sites should not disagree.
+                    PlayerInfo*& slot = _playerInfo[raceId][classId];
+                    bool const replaced = slot != nullptr;
+                    if (slot)
+                    {
+                        LOG_ERROR("sql.sql", "Race {} class {} is covered by more than one row in "
+                            "`playercreateinfo`; raceMask {} classMask {} replaces the start position "
+                            "from an earlier row.", raceId, classId, raceMask, classMask);
+                        delete[] slot->levelInfo;
+                        delete slot;
+                    }
+
+                    PlayerInfo* info = new PlayerInfo();
+                    info->mapId = mapId;
+                    info->areaId = areaId;
+                    info->positionX = positionX;
+                    info->positionY = positionY;
+                    info->positionZ = positionZ;
+                    info->orientation = orientation;
+                    info->displayId_m = rEntry->model_m;
+                    info->displayId_f = rEntry->model_f;
+                    slot = info;
+
+                    // A replaced slot is not a new definition, so the reported count stays equal to
+                    // the number of race/class pairs that actually have a start position.
+                    if (!replaced)
+                        ++count;
+                });
             } while (result->NextRow());
 
             LOG_INFO("server.loading", ">> Loaded {} Player Create Definitions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
@@ -4449,8 +4429,8 @@ void ObjectMgr::LoadPlayerInfo()
     LOG_INFO("server.loading", "Loading Player Create Items Data...");
     {
         uint32 oldMSTime = getMSTime();
-        //                                                0     1      2       3
-        QueryResult result = WorldDatabase.Query("SELECT race, class, itemid, amount FROM playercreateinfo_item");
+        QueryResult result = WorldDatabase.Query("SELECT raceMask, classMask, itemid, amount "
+            "FROM playercreateinfo_item");
 
         if (!result)
         {
@@ -4465,17 +4445,17 @@ void ObjectMgr::LoadPlayerInfo()
             {
                 Field* fields = result->Fetch();
 
-                uint32 current_race = fields[0].Get<uint8>();
-                if (current_race >= sRaceMgr->GetMaxRaces())
+                uint32 raceMask = fields[0].Get<uint32>();
+                if (raceMask && !(raceMask & sRaceMgr->GetPlayableRaceMask()))
                 {
-                    LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo_item` table, ignoring.", current_race);
+                    LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_item` table, ignoring.", raceMask);
                     continue;
                 }
 
-                uint32 current_class = fields[1].Get<uint8>();
-                if (current_class >= MAX_CLASSES)
+                uint32 classMask = fields[1].Get<uint32>();
+                if (classMask && !(classMask & CLASSMASK_ALL_PLAYABLE))
                 {
-                    LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo_item` table, ignoring.", current_class);
+                    LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo_item` table, ignoring.", classMask);
                     continue;
                 }
 
@@ -4483,7 +4463,9 @@ void ObjectMgr::LoadPlayerInfo()
 
                 if (!GetItemTemplate(item_id))
                 {
-                    LOG_ERROR("sql.sql", "Item id {} (race {} class {}) in `playercreateinfo_item` table but not listed in `item_template`, ignoring.", item_id, current_race, current_class);
+                    LOG_ERROR("sql.sql", "Item id {} (raceMask {} classMask {}) in "
+                        "`playercreateinfo_item` table but not listed in `item_template`, ignoring.",
+                        item_id, raceMask, classMask);
                     continue;
                 }
 
@@ -4491,22 +4473,20 @@ void ObjectMgr::LoadPlayerInfo()
 
                 if (!amount)
                 {
-                    LOG_ERROR("sql.sql", "Item id {} (class {} race {}) have amount == 0 in `playercreateinfo_item` table, ignoring.", item_id, current_race, current_class);
+                    LOG_ERROR("sql.sql", "Item id {} (raceMask {} classMask {}) have amount == 0 in "
+                        "`playercreateinfo_item` table, ignoring.", item_id, raceMask, classMask);
                     continue;
                 }
 
-                if (!current_race || !current_class)
+                // An empty mask still means "every one of them" here, which the shipped row relies
+                // on: raceMask 0 strips an unused item from every death knight's starting outfit.
+                // PlayerCreateInfoAddItemHelper ignores pairs that have no PlayerInfo, so a wide
+                // mask cannot reach a combination that does not exist.
+                ForEachRaceClass(raceMask, classMask, sRaceMgr->GetMaxRaces(),
+                    [&](uint8 raceId, uint8 classId)
                 {
-                    uint32 min_race = current_race ? current_race : 1;
-                    uint32 max_race = current_race ? current_race + 1 : sRaceMgr->GetMaxRaces();
-                    uint32 min_class = current_class ? current_class : 1;
-                    uint32 max_class = current_class ? current_class + 1 : MAX_CLASSES;
-                    for (uint32 r = min_race; r < max_race; ++r)
-                        for (uint32 c = min_class; c < max_class; ++c)
-                            PlayerCreateInfoAddItemHelper(r, c, item_id, amount);
-                }
-                else
-                    PlayerCreateInfoAddItemHelper(current_race, current_class, item_id, amount);
+                    PlayerCreateInfoAddItemHelper(raceId, classId, item_id, amount);
+                });
 
                 ++count;
             } while (result->NextRow());
@@ -4564,26 +4544,18 @@ void ObjectMgr::LoadPlayerInfo()
                     continue;
                 }
 
-                for (uint32 raceIndex = RACE_HUMAN; raceIndex < sRaceMgr->GetMaxRaces(); ++raceIndex)
+                ForEachRaceClass(raceMask, classMask, sRaceMgr->GetMaxRaces(),
+                    [&](uint8 raceId, uint8 classId)
                 {
-                    if (raceMask == 0 || ((1 << (raceIndex - 1)) & raceMask))
-                    {
-                        for (uint32 classIndex = CLASS_WARRIOR; classIndex < MAX_CLASSES; ++classIndex)
-                        {
-                            if (classMask == 0 || ((1 << (classIndex - 1)) & classMask))
-                            {
-                                if (!GetSkillRaceClassInfo(skill.SkillId, raceIndex, classIndex))
-                                    continue;
+                    if (!GetSkillRaceClassInfo(skill.SkillId, raceId, classId))
+                        return;
 
-                                if (PlayerInfo* info = _playerInfo[raceIndex][classIndex])
-                                {
-                                    info->skills.push_back(skill);
-                                    ++count;
-                                }
-                            }
-                        }
+                    if (PlayerInfo* info = _playerInfo[raceId][classId])
+                    {
+                        info->skills.push_back(skill);
+                        ++count;
                     }
-                }
+                });
             } while (result->NextRow());
 
             LOG_INFO("server.loading", ">> Loaded {} Player Create Skills in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
@@ -4625,23 +4597,15 @@ void ObjectMgr::LoadPlayerInfo()
                     continue;
                 }
 
-                for (uint32 raceIndex = RACE_HUMAN; raceIndex < sRaceMgr->GetMaxRaces(); ++raceIndex)
+                ForEachRaceClass(raceMask, classMask, sRaceMgr->GetMaxRaces(),
+                    [&](uint8 raceId, uint8 classId)
                 {
-                    if (raceMask == 0 || ((1 << (raceIndex - 1)) & raceMask))
+                    if (PlayerInfo* info = _playerInfo[raceId][classId])
                     {
-                        for (uint32 classIndex = CLASS_WARRIOR; classIndex < MAX_CLASSES; ++classIndex)
-                        {
-                            if (classMask == 0 || ((1 << (classIndex - 1)) & classMask))
-                            {
-                                if (PlayerInfo* info = _playerInfo[raceIndex][classIndex])
-                                {
-                                    info->customSpells.push_back(spellId);
-                                    ++count;
-                                }
-                            }
-                        }
+                        info->customSpells.push_back(spellId);
+                        ++count;
                     }
-                }
+                });
             } while (result->NextRow());
 
             LOG_INFO("server.loading", ">> Loaded {} Custom Player Create Spells in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
@@ -4683,23 +4647,15 @@ void ObjectMgr::LoadPlayerInfo()
                     continue;
                 }
 
-                for (uint32 raceIndex = RACE_HUMAN; raceIndex < sRaceMgr->GetMaxRaces(); ++raceIndex)
+                ForEachRaceClass(raceMask, classMask, sRaceMgr->GetMaxRaces(),
+                    [&](uint8 raceId, uint8 classId)
                 {
-                    if (raceMask == 0 || ((1 << (raceIndex - 1)) & raceMask))
+                    if (PlayerInfo* info = _playerInfo[raceId][classId])
                     {
-                        for (uint32 classIndex = CLASS_WARRIOR; classIndex < MAX_CLASSES; ++classIndex)
-                        {
-                            if (classMask == 0 || ((1 << (classIndex - 1)) & classMask))
-                            {
-                                if (PlayerInfo* info = _playerInfo[raceIndex][classIndex])
-                                {
-                                    info->castSpells.push_back(spellId);
-                                    ++count;
-                                }
-                            }
-                        }
+                        info->castSpells.push_back(spellId);
+                        ++count;
                     }
-                }
+                });
             } while (result->NextRow());
 
             LOG_INFO("server.loading", ">> Loaded {} Player Create Cast Spells in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
@@ -4712,8 +4668,8 @@ void ObjectMgr::LoadPlayerInfo()
     {
         uint32 oldMSTime = getMSTime();
 
-        //                                                0     1      2       3       4
-        QueryResult result = WorldDatabase.Query("SELECT race, class, button, action, type FROM playercreateinfo_action");
+        QueryResult result = WorldDatabase.Query("SELECT raceMask, classMask, button, action, type "
+            "FROM playercreateinfo_action");
 
         if (!result)
         {
@@ -4728,24 +4684,51 @@ void ObjectMgr::LoadPlayerInfo()
             {
                 Field* fields = result->Fetch();
 
-                uint32 current_race = fields[0].Get<uint8>();
-                if (current_race >= sRaceMgr->GetMaxRaces())
+                uint32 raceMask = fields[0].Get<uint32>();
+                if (raceMask && !(raceMask & sRaceMgr->GetPlayableRaceMask()))
                 {
-                    LOG_ERROR("sql.sql", "Wrong race {} in `playercreateinfo_action` table, ignoring.", current_race);
+                    LOG_ERROR("sql.sql", "Wrong race mask {} in `playercreateinfo_action` table, ignoring.", raceMask);
                     continue;
                 }
 
-                uint32 current_class = fields[1].Get<uint8>();
-                if (current_class >= MAX_CLASSES)
+                uint32 classMask = fields[1].Get<uint32>();
+                if (classMask && !(classMask & CLASSMASK_ALL_PLAYABLE))
                 {
-                    LOG_ERROR("sql.sql", "Wrong class {} in `playercreateinfo_action` table, ignoring.", current_class);
+                    LOG_ERROR("sql.sql", "Wrong class mask {} in `playercreateinfo_action` table, "
+                        "ignoring.", classMask);
                     continue;
                 }
 
-                if (PlayerInfo* info = _playerInfo[current_race][current_class])
-                    info->action.push_back(PlayerCreateInfoAction(fields[2].Get<uint16>(), fields[3].Get<uint32>(), fields[4].Get<uint16>()));
+                PlayerCreateInfoAction const action(fields[2].Get<uint16>(), fields[3].Get<uint32>(),
+                    fields[4].Get<uint16>());
 
-                ++count;
+                // An empty mask means "all" here, which these rows could not express before.
+                // Pairs without a PlayerInfo are skipped, and the count follows applied actions
+                // rather than rows so the logged figure stays comparable.
+                ForEachRaceClass(raceMask, classMask, sRaceMgr->GetMaxRaces(),
+                    [&](uint8 raceId, uint8 classId)
+                {
+                    PlayerInfo* info = _playerInfo[raceId][classId];
+                    if (!info)
+                        return;
+
+                    // Player::addActionButton is keyed by button, so a second row covering the same
+                    // pair would replace the first without a word. Masks make that reachable.
+                    for (PlayerCreateInfoAction const& existing : info->action)
+                    {
+                        if (existing.button == action.button)
+                        {
+                            LOG_ERROR("sql.sql", "Button {} for race {} class {} is set by more than "
+                                "one row in `playercreateinfo_action`; raceMask {} classMask {} "
+                                "replaces action {}.", action.button, raceId, classId, raceMask,
+                                classMask, existing.action);
+                            break;
+                        }
+                    }
+
+                    info->action.push_back(action);
+                    ++count;
+                });
             } while (result->NextRow());
 
             LOG_INFO("server.loading", ">> Loaded {} Player Create Actions in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
@@ -5405,10 +5388,11 @@ void ObjectMgr::LoadQuests()
 
         if (qinfo->RequiredSkillPoints)
         {
-            if (qinfo->RequiredSkillPoints > sWorld->GetConfigMaxSkillValue())
+            uint32 const maxSkillPoints = GetMaxQuestRequiredSkillPoints();
+            if (qinfo->RequiredSkillPoints > maxSkillPoints)
             {
                 LOG_ERROR("sql.sql", "Quest {} has `RequiredSkillPoints` = {} but max possible skill is {}, quest can't be done.",
-                                 qinfo->GetQuestId(), qinfo->RequiredSkillPoints, sWorld->GetConfigMaxSkillValue());
+                                 qinfo->GetQuestId(), qinfo->RequiredSkillPoints, maxSkillPoints);
                 // no changes, quest can't be done for this requirement
             }
         }
@@ -5941,6 +5925,35 @@ void ObjectMgr::LoadQuestLocales()
     } while (result->NextRow());
 
     LOG_INFO("server.loading", ">> Loaded {} Quest Locale Strings in {} ms", (uint32)_questLocaleStore.size(), GetMSTimeDiffToNow(oldMSTime));
+}
+
+void ObjectMgr::AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title)
+{
+    if (locale == LOCALE_enUS || static_cast<uint32>(locale) >= TOTAL_LOCALES || title.empty())
+        return;
+
+    AddLocaleString(std::move(title), locale, _questLocaleStore[entry].Title);
+}
+
+void ObjectMgr::RemoveQuestLocaleForTest(uint32 entry)
+{
+    _questLocaleStore.erase(entry);
+}
+
+void ObjectMgr::AddQuestTemplateForTest(Quest* quest)
+{
+    uint32 questId = quest->GetQuestId();
+    _questTemplates[questId] = quest;
+    if (_questTemplatesFast.size() <= questId)
+        _questTemplatesFast.resize(questId + 1, nullptr);
+    _questTemplatesFast[questId] = quest;
+}
+
+void ObjectMgr::RemoveQuestTemplateForTest(uint32 questId)
+{
+    _questTemplates.erase(questId);
+    if (questId < _questTemplatesFast.size())
+        _questTemplatesFast[questId] = nullptr;
 }
 
 void ObjectMgr::LoadScripts(ScriptsType type)
@@ -7592,25 +7605,31 @@ void ObjectMgr::SetHighestGuids()
 {
     // Refuse to start once the next guid would already trip ObjectGuidGenerator's overflow check. At the cap,
     // MAX(guid) + 1 wraps to 0 and the cleanup below deletes every item relation.
-    auto setNextGuid = [](ObjectGuidGeneratorBase& generator, HighGuid high, char const* table)
+    auto setNextGuid = [](ObjectGuidGeneratorBase& generator, HighGuid high, char const* query)
     {
-        QueryResult result = CharacterDatabase.Query("SELECT MAX(guid) FROM {}", table);
+        QueryResult result = CharacterDatabase.Query(query);
         if (!result)
             return;
 
         uint32 maxGuid = (*result)[0].Get<uint32>();
         if (maxGuid >= ObjectGuid::GetMaxCounter(high) - 2)
         {
-            LOG_FATAL("server.loading", "{} guid space is exhausted (MAX(guid) in `{}` is {}). Renumber the guids before starting the server.",
-                ObjectGuid::GetTypeName(high), table, maxGuid);
+            LOG_FATAL("server.loading",
+                "{} guid space is exhausted (highest reserved guid is {}). Renumber the guids before starting the server.",
+                ObjectGuid::GetTypeName(high), maxGuid);
             exit(1);
         }
 
         generator.Set(maxGuid + 1);
     };
 
-    setNextGuid(GetGuidSequenceGenerator<HighGuid::Player>(), HighGuid::Player, "characters");
-    setNextGuid(GetGuidSequenceGenerator<HighGuid::Item>(), HighGuid::Item, "item_instance");
+    // Deleted characters retain Realm First! achievements; reserve their GUIDs too.
+    setNextGuid(GetGuidSequenceGenerator<HighGuid::Player>(), HighGuid::Player,
+        "SELECT GREATEST("
+        "COALESCE((SELECT MAX(guid) FROM characters), 0), "
+        "COALESCE((SELECT MAX(guid) FROM character_achievement), 0))");
+    setNextGuid(GetGuidSequenceGenerator<HighGuid::Item>(), HighGuid::Item,
+        "SELECT MAX(guid) FROM item_instance");
 
     // Cleanup other tables from not existed guids ( >= _hiItemGuid)
     CharacterDatabase.Execute("DELETE FROM character_inventory WHERE item >= '{}'", GetGuidSequenceGenerator<HighGuid::Item>().GetNextAfterMaxUsed());     // One-time query
@@ -8668,9 +8687,13 @@ void ObjectMgr::DeleteCreatureData(ObjectGuid::LowType guid)
     // remove mapid*cellid -> guid_set map
     CreatureData const* data = GetCreatureData(guid);
     if (data)
+    {
         RemoveCreatureFromGrid(guid, data);
+        OnDeleteSpawnData(data); // its spawn group must not keep a pointer to it
+    }
 
     _creatureDataStore.erase(guid);
+    _spawnEntryStore[SPAWN_TYPE_CREATURE].erase(guid);
 }
 
 void ObjectMgr::DeleteGOData(ObjectGuid::LowType guid)
@@ -8678,9 +8701,13 @@ void ObjectMgr::DeleteGOData(ObjectGuid::LowType guid)
     // remove mapid*cellid -> guid_set map
     GameObjectData const* data = GetGameObjectData(guid);
     if (data)
+    {
         RemoveGameobjectFromGrid(guid, data);
+        OnDeleteSpawnData(data); // its spawn group must not keep a pointer to it
+    }
 
     _gameObjectDataStore.erase(guid);
+    _spawnEntryStore[SPAWN_TYPE_GAMEOBJECT].erase(guid);
 }
 
 SpawnData const* ObjectMgr::GetSpawnData(SpawnObjectType type, ObjectGuid::LowType spawnId) const
@@ -8694,6 +8721,184 @@ SpawnData const* ObjectMgr::GetSpawnData(SpawnObjectType type, ObjectGuid::LowTy
         default:
             return nullptr;
     }
+}
+
+uint32 ObjectMgr::ChooseSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId, uint32 defaultEntry) const
+{
+    SpawnEntryList const* entries = GetSpawnEntries(type, spawnId);
+    if (!entries)
+        return defaultEntry;
+
+    // A zero total weight rolls every entry at equal odds
+    return Acore::Containers::SelectRandomWeightedContainerElement(*entries,
+        [](SpawnEntryChoice const& choice) -> double
+    {
+        return choice.probability;
+    })->entry;
+}
+
+bool ObjectMgr::IsValidSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId, uint32 entry)
+{
+    if (type == SPAWN_TYPE_CREATURE)
+    {
+        if (!GetCreatureTemplate(entry))
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has creature (SpawnId: {}) with non-existing creature entry {}, skipped.",
+                spawnId, entry);
+            return false;
+        }
+
+        if (IsCreatureDifficultyEntry(entry))
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has creature (SpawnId: {}) with entry {} listed as difficulty template "
+                "in `creature_template`, skipped.",
+                spawnId, entry);
+            return false;
+        }
+
+        // Copied: GetEquipmentInfo() overwrites a random (-1) id with the one it picked
+        int8 equipmentId = GetCreatureData(spawnId)->equipmentId;
+        if (equipmentId != 0 && !GetEquipmentInfo(entry, equipmentId))
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has creature (SpawnId: {}) with entry {} where equipment_id {} not found "
+                "in `creature_equip_template`.",
+                spawnId, entry, equipmentId);
+
+        return true;
+    }
+
+    GameObjectTemplate const* gInfo = GetGameObjectTemplate(entry);
+    if (!gInfo)
+    {
+        LOG_ERROR("sql.sql",
+            "Table `spawn_entry` has gameobject (GUID: {}) with non-existing gameobject entry {}, skipped.",
+            spawnId, entry);
+        return false;
+    }
+
+    if (gInfo->displayId && !sGameObjectDisplayInfoStore.LookupEntry(gInfo->displayId))
+    {
+        LOG_ERROR("sql.sql",
+            "Table `spawn_entry` has gameobject (GUID: {}) with entry {} that has an invalid displayId "
+            "({}), skipped.",
+            spawnId, entry, gInfo->displayId);
+        return false;
+    }
+
+    // The object class is picked from the spawn's own `id`, before its entry is rolled
+    if (gInfo->type == GAMEOBJECT_TYPE_TRANSPORT || gInfo->type == GAMEOBJECT_TYPE_MO_TRANSPORT ||
+        IsGameObjectStaticTransport(GetGameObjectData(spawnId)->id))
+    {
+        LOG_ERROR("sql.sql",
+            "Table `spawn_entry` has gameobject (GUID: {}) with entry {}, but a transport spawn can't "
+            "change entry, skipped.", spawnId, entry);
+        return false;
+    }
+
+    return true;
+}
+
+uint32 ObjectMgr::LoadSpawnEntriesOfType(SpawnObjectType type, ObjectGuid::LowType spawnId /*= 0*/)
+{
+    SpawnEntryContainer& store = _spawnEntryStore[type];
+
+    WorldDatabasePreparedStatement* stmt;
+    if (spawnId)
+    {
+        store.erase(spawnId);
+        stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_SPAWN_ENTRY_BY_SPAWN);
+        stmt->SetData(1, spawnId);
+    }
+    else
+    {
+        store.clear();
+        stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_SPAWN_ENTRY_BY_TYPE);
+    }
+
+    stmt->SetData(0, uint8(type));
+    PreparedQueryResult result = WorldDatabase.Query(stmt);
+
+    if (!result)
+        return 0;
+
+    uint32 count = 0;
+    do
+    {
+        Field* fields = result->Fetch();
+
+        ObjectGuid::LowType guid = fields[0].Get<uint32>();
+        uint32 entry             = fields[1].Get<uint32>();
+        float probability        = fields[2].Get<float>();
+
+        if (!GetSpawnData(type, guid))
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has entry {} for non-existing spawn (spawnType: {}, spawnId: {}), skipped.",
+                entry, uint32(type), guid);
+            continue;
+        }
+
+        if (!IsValidSpawnEntry(type, guid, entry))
+            continue;
+
+        if (probability < 0.0f)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` has spawn (spawnType: {}, spawnId: {}) with entry {} at negative `Probability` "
+                "{}, skipped.", uint32(type), guid, entry, probability);
+            continue;
+        }
+
+        store[guid].push_back({ entry, probability });
+        ++count;
+    } while (result->NextRow());
+
+    // The table holds a spawn's whole roll, so its own `id` has to be one of the rows to ever spawn
+    auto checkOwnEntry = [&](ObjectGuid::LowType guid, SpawnEntryList const& entries)
+    {
+        uint32 ownEntry = type == SPAWN_TYPE_CREATURE ? GetCreatureData(guid)->id : GetGameObjectData(guid)->id;
+        if (std::none_of(entries.begin(), entries.end(),
+            [ownEntry](SpawnEntryChoice const& choice) { return choice.entry == ownEntry; }))
+            LOG_ERROR("sql.sql",
+                "Table `spawn_entry` does not list spawn (spawnType: {}, spawnId: {}) under its own `id` {}, so it "
+                "never spawns as that entry.", uint32(type), guid, ownEntry);
+    };
+
+    if (spawnId)
+    {
+        if (SpawnEntryList const* entries = GetSpawnEntries(type, spawnId))
+            checkOwnEntry(spawnId, *entries);
+    }
+    else
+        for (auto const& [guid, entries] : store)
+            checkOwnEntry(guid, entries);
+
+    return count;
+}
+
+void ObjectMgr::LoadSpawnEntries()
+{
+    uint32 oldMSTime = getMSTime();
+
+    uint32 count = 0;
+    for (uint8 type = 0; type < SPAWN_TYPE_MAX; ++type)
+        count += LoadSpawnEntriesOfType(SpawnObjectType(type));
+
+    QueryResult result = WorldDatabase.Query("SELECT DISTINCT spawnType FROM spawn_entry WHERE spawnType >= {}",
+        uint32(SPAWN_TYPE_MAX));
+    if (result)
+    {
+        do
+        {
+            LOG_ERROR("sql.sql", "Table `spawn_entry` has invalid `spawnType` {}, its rows are skipped.",
+                uint32((*result)[0].Get<uint8>()));
+        } while (result->NextRow());
+    }
+
+    LOG_INFO("server.loading", ">> Loaded {} spawn entries in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", " ");
 }
 
 void ObjectMgr::LoadSpawnGroupTemplates()
@@ -8761,13 +8966,20 @@ void ObjectMgr::LoadSpawnGroups()
     // Reset prior state for hot-reload support
     // Preserve the forced legacy group for spawns on transport maps (set in LoadCreatures/LoadGameobjects).
     _spawnGroupMapStore.clear();
+    _spawnGroupRollStore.clear();
     for (auto& [id, data] : _creatureDataStore)
+    {
         data.spawnGroupId = _transportMaps.count(data.mapid) ? 1 : 0;
+        data.spawnGroupChance = 0.0f;
+    }
     for (auto& [id, data] : _gameObjectDataStore)
+    {
         data.spawnGroupId = _transportMaps.count(data.mapid) ? 1 : 0;
+        data.spawnGroupChance = 0.0f;
+    }
 
-    //                                               0        1          2
-    QueryResult result = WorldDatabase.Query("SELECT groupId, spawnType, spawnId FROM spawn_group");
+    //                                               0        1          2        3
+    QueryResult result = WorldDatabase.Query("SELECT groupId, spawnType, spawnId, chance FROM spawn_group");
 
     if (!result)
     {
@@ -8837,12 +9049,185 @@ void ObjectMgr::LoadSpawnGroups()
 
         const_cast<SpawnData*>(data)->spawnGroupId = groupId;
         if (!(groupTemplate.flags & SPAWNGROUP_FLAG_SYSTEM))
+        {
             _spawnGroupMapStore.emplace(groupId, data);
+
+            float chance = fields[3].Get<float>();
+            if (chance < 0.0f || chance > 100.0f)
+                LOG_ERROR("sql.sql",
+                    "Spawn ({},{}) of spawn group {} has `chance` {} outside 0-100, ignored.",
+                    uint32(spawnType), spawnId, groupId, chance);
+            else if (chance > 0.0f)
+            {
+                const_cast<SpawnData*>(data)->spawnGroupChance = chance;
+                _spawnGroupRollStore[groupId][spawnType].hasChancedMembers = true;
+            }
+        }
         ++numMembers;
     } while (result->NextRow());
 
+    LoadSpawnGroupEntries();
+
     LOG_INFO("server.loading", ">> Loaded {} spawn group members in {} ms", numMembers, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
+}
+
+void ObjectMgr::LoadSpawnGroupEntries()
+{
+    //                                               0        1          2      3         4         5
+    QueryResult result = WorldDatabase.Query(
+        "SELECT groupId, spawnType, entry, minCount, maxCount, chance FROM spawn_group_entry "
+        "ORDER BY groupId, spawnType, entry");
+    if (!result)
+        return;
+
+    do
+    {
+        Field* fields = result->Fetch();
+        uint32 groupId  = fields[0].Get<uint32>();
+        uint32 type     = fields[1].Get<uint8>();
+        uint32 entry    = fields[2].Get<uint32>();
+        uint32 minCount = fields[3].Get<uint32>();
+        uint32 maxCount = fields[4].Get<uint32>();
+        float chance    = fields[5].Get<float>();
+
+        SpawnGroupTemplateData const* groupTemplate = GetSpawnGroupData(groupId);
+        if (!groupTemplate || (groupTemplate->flags & SPAWNGROUP_FLAG_SYSTEM))
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` lists entry {} for spawn group {}, which is missing or a system group, "
+                "skipped.", entry, groupId);
+            continue;
+        }
+
+        if (type >= SPAWN_TYPE_MAX)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` has invalid `spawnType` {} for spawn group {}, skipped.", type, groupId);
+            continue;
+        }
+
+        // The object class of a gameobject is picked from the spawn's own `id`, so no transports here
+        bool validEntry;
+        if (type == SPAWN_TYPE_CREATURE)
+            validEntry = GetCreatureTemplate(entry) && !IsCreatureDifficultyEntry(entry);
+        else
+        {
+            GameObjectTemplate const* gInfo = GetGameObjectTemplate(entry);
+            validEntry = gInfo && gInfo->type != GAMEOBJECT_TYPE_TRANSPORT &&
+                gInfo->type != GAMEOBJECT_TYPE_MO_TRANSPORT;
+        }
+
+        if (!validEntry)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` has spawn group {} with entry {} (spawnType {}) that is missing, a "
+                "difficulty template or a transport, skipped.",
+                groupId, entry, type);
+            continue;
+        }
+
+        if (chance < 0.0f || chance > 100.0f)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` has spawn group {} with entry {} at `chance` {} outside 0-100, skipped.",
+                groupId, entry, chance);
+            continue;
+        }
+
+        if (maxCount && minCount > maxCount)
+        {
+            LOG_ERROR("sql.sql",
+                "Table `spawn_group_entry` has spawn group {} with entry {} at `minCount` {} above `maxCount` {}, "
+                "`maxCount` raised to match.",
+                groupId, entry, minCount, maxCount);
+            maxCount = minCount;
+        }
+
+        _spawnGroupRollStore[groupId][type].entries.push_back({ entry, minCount, maxCount, chance });
+    } while (result->NextRow());
+
+    // A group's entries replace the roll of its members, and its minimums have to fit in them
+    for (auto& [groupId, rolls] : _spawnGroupRollStore)
+    {
+        for (uint8 type = 0; type < SPAWN_TYPE_MAX; ++type)
+        {
+            SpawnGroupRollData& roll = rolls[type];
+            if (roll.entries.empty())
+                continue;
+
+            uint32 members = 0;
+            bool hasTransport = false;
+            auto range = _spawnGroupMapStore.equal_range(groupId);
+            for (auto itr = range.first; itr != range.second; ++itr)
+            {
+                SpawnData const* member = itr->second;
+                if (member->type != type)
+                    continue;
+
+                ++members;
+                if (type == SPAWN_TYPE_GAMEOBJECT &&
+                    IsGameObjectStaticTransport(static_cast<GameObjectData const*>(member)->id))
+                    hasTransport = true;
+
+                if (GetSpawnEntries(member->type, member->spawnId))
+                    LOG_ERROR("sql.sql",
+                        "Spawn ({},{}) has its own spawn entries, but spawn group {} sets the entries of its members: "
+                        "the spawn's own are ignored.",
+                        uint32(type), member->spawnId, groupId);
+            }
+
+            if (hasTransport)
+            {
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` sets gameobject entries for spawn group {}, which has a transport "
+                    "member, and a transport spawn can't change entry: the group's entries are ignored.", groupId);
+                roll.entries.clear();
+                continue;
+            }
+
+            uint32 minimum = 0;
+            uint32 maximum = 0;
+            bool limited = true;
+            bool hasUnchanced = false;
+            float chances = 0.0f;
+            for (SpawnGroupEntryLimit const& limit : roll.entries)
+            {
+                minimum += limit.minCount;
+                maximum += limit.maxCount;
+                chances += limit.chance;
+                if (!limit.maxCount)
+                    limited = false;
+
+                if (limit.chance <= 0.0f)
+                    hasUnchanced = true;
+            }
+
+            if (minimum > members)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` asks for at least {} spawns in spawn group {} (spawnType {}), which has "
+                    "{} members.",
+                    minimum, groupId, uint32(type), members);
+
+            if (limited && maximum < members)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` allows at most {} spawns in spawn group {} (spawnType {}), which has {} "
+                    "members: the others stay down.",
+                    maximum, groupId, uint32(type), members);
+
+            // Small tolerance for chances stored as float
+            if (chances > 100.01f)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` has `chance` adding up to {} for spawn group {} (spawnType {}): the "
+                    "entries past 100 are never rolled.",
+                    chances, groupId, uint32(type));
+            else if (!hasUnchanced && chances < 99.99f)
+                LOG_ERROR("sql.sql",
+                    "Table `spawn_group_entry` has `chance` adding up to {} for spawn group {} (spawnType {}) and no "
+                    "entry at `chance` 0: the rest is split evenly between its entries.",
+                    chances, groupId, uint32(type));
+        }
+    }
 }
 
 void ObjectMgr::OnDeleteSpawnData(SpawnData const* data)
@@ -8964,6 +9349,151 @@ void ObjectMgr::LoadCreatureQuestEnders()
     }
 }
 
+namespace
+{
+    // Lowercase non-escape characters (boost::regex::icase only folds ASCII in the C locale)
+    // and map \< / \> to Unicode-aware word boundaries so non-ASCII letters act as word characters.
+    std::wstring PrepareNameFilterPattern(std::wstring_view raw)
+    {
+        static constexpr wchar_t const* WORD_START = L"(?<![0-9A-Za-z_\\x{0080}-\\x{FFFF}])";
+        static constexpr wchar_t const* WORD_END = L"(?![0-9A-Za-z_\\x{0080}-\\x{FFFF}])";
+
+        std::wstring out;
+        out.reserve(raw.size() + 64);
+
+        for (std::size_t i = 0; i < raw.size(); ++i)
+        {
+            if (raw[i] == L'\\' && i + 1 < raw.size())
+            {
+                if (raw[i + 1] == L'<')
+                {
+                    out.append(WORD_START);
+                    ++i;
+                    continue;
+                }
+
+                if (raw[i + 1] == L'>')
+                {
+                    out.append(WORD_END);
+                    ++i;
+                    continue;
+                }
+
+                out.push_back(raw[i]);
+                out.push_back(raw[i + 1]);
+                ++i;
+                continue;
+            }
+
+            out.push_back(wcharToLower(raw[i]));
+        }
+
+        return out;
+    }
+
+    LocaleConstant ResolveNameFilterLocale(LocaleConstant locale)
+    {
+        return static_cast<std::size_t>(locale) < TOTAL_LOCALES ? locale : sWorld->GetDefaultDbcLocale();
+    }
+
+    // Names ending in "gm" are refused regardless of the DBC filters, so players cannot pose as GMs
+    bool HasGmSuffix(std::wstring const& lowerName)
+    {
+        return lowerName.size() >= 2 && lowerName[lowerName.size() - 2] == L'g' && lowerName.back() == L'm';
+    }
+}
+
+bool ObjectMgr::NameValidationRegexContainer::AddPattern(char const* pattern, int32 language, char const* dbcName)
+{
+    if (!pattern || !*pattern)
+        return false;
+
+    if (language != -1 && (language < 0 || language >= TOTAL_LOCALES))
+    {
+        LOG_ERROR("server.loading", "{} has pattern \"{}\" with invalid language {}", dbcName, pattern, language);
+        return false;
+    }
+
+    std::wstring wpattern;
+    if (!Utf8toWStr(pattern, wpattern))
+    {
+        LOG_ERROR("server.loading", "{} has invalid UTF-8 pattern \"{}\"", dbcName, pattern);
+        return false;
+    }
+
+    std::size_t const bucket = language == -1
+        ? static_cast<std::size_t>(TOTAL_LOCALES)
+        : static_cast<std::size_t>(language);
+
+    try
+    {
+        Patterns[bucket].emplace_back(
+            PrepareNameFilterPattern(wpattern),
+            boost::regex::perl | boost::regex::icase | boost::regex::optimize);
+        return true;
+    }
+    catch (boost::regex_error const& e)
+    {
+        LOG_ERROR("server.loading", "{} has invalid regex pattern \"{}\": {}", dbcName, pattern, e.what());
+        return false;
+    }
+}
+
+bool ObjectMgr::NameValidationRegexContainer::HasNoRealList(std::size_t bucket) const
+{
+    // Less than a tenth of the reference list means the DBC has no real list for this locale (ruRU has a
+    // single NamesReserved.dbc row; locales registered by modules, 9 to 15, are kept as they are and have
+    // no rows). The TOTAL_LOCALES check is only a bounds guard: Match() callers map larger values to DBC.Locale.
+    return bucket >= TOTAL_LOCALES || Patterns[bucket].size() * 10 < ReferenceSize;
+}
+
+void ObjectMgr::NameValidationRegexContainer::SelectFallbackLocale(LocaleConstant defaultLocale)
+{
+    std::size_t largestBucket = 0;
+    for (std::size_t bucket = 1; bucket < TOTAL_LOCALES; ++bucket)
+        if (Patterns[bucket].size() > Patterns[largestBucket].size())
+            largestBucket = bucket;
+
+    // Compare against the enUS list, or against the largest list if the DBC has no enUS rows
+    ReferenceSize = Patterns[LOCALE_enUS].empty() ? Patterns[largestBucket].size() : Patterns[LOCALE_enUS].size();
+
+    // Use the default DBC locale; if it has no real list either, enUS, then the locale with the largest list
+    FallbackBucket = largestBucket;
+    for (std::size_t bucket : { static_cast<std::size_t>(defaultLocale), static_cast<std::size_t>(LOCALE_enUS) })
+    {
+        if (!HasNoRealList(bucket))
+        {
+            FallbackBucket = bucket;
+            break;
+        }
+    }
+}
+
+bool ObjectMgr::NameValidationRegexContainer::MatchBucket(std::wstring const& wname, std::size_t bucket) const
+{
+    for (boost::wregex const& regex : Patterns[bucket])
+        if (boost::regex_search(wname, regex))
+            return true;
+
+    return false;
+}
+
+bool ObjectMgr::NameValidationRegexContainer::Match(std::wstring const& wname, LocaleConstant locale) const
+{
+    if (MatchBucket(wname, TOTAL_LOCALES))
+        return true;
+
+    std::size_t const localeBucket = static_cast<std::size_t>(locale);
+    if (localeBucket < TOTAL_LOCALES && MatchBucket(wname, localeBucket))
+        return true;
+
+    // A locale without a real list of its own also uses the fallback locale's patterns
+    if (localeBucket != FallbackBucket && HasNoRealList(localeBucket))
+        return MatchBucket(wname, FallbackBucket);
+
+    return false;
+}
+
 void ObjectMgr::LoadReservedPlayerNamesDB()
 {
     uint32 oldMSTime = getMSTime();
@@ -9004,6 +9534,8 @@ void ObjectMgr::LoadReservedPlayerNamesDB()
 
 void ObjectMgr::LoadReservedPlayerNamesDBC()
 {
+    _reservedNamesDbcValidators.reset();
+
     if (!sWorld->getBoolConfig(CONFIG_STRICT_NAMES_RESERVED))
     {
         LOG_WARN("server.loading", ">> Loaded 0 reserved names from DBC. Config option disabled.");
@@ -9012,55 +9544,54 @@ void ObjectMgr::LoadReservedPlayerNamesDBC()
 
     uint32 oldMSTime = getMSTime();
 
+    auto validators = std::make_unique<NameValidationRegexContainer>();
     uint32 count = 0;
 
     for (NamesReservedEntry const* reservedStore : sNamesReservedStore)
     {
-        std::wstring wstr;
-
-        Utf8toWStr(reservedStore->Pattern, wstr);
-
-        // DBC does not have clean entries, remove the junk.
-        boost::algorithm::replace_all(wstr, "\\<", "");
-        boost::algorithm::replace_all(wstr, "\\>", "");
-
-        _reservedNamesStore.insert(wstr);
-        count++;
+        if (validators->AddPattern(reservedStore->Pattern, reservedStore->Language, "NamesReserved.dbc"))
+            ++count;
     }
+
+    validators->SelectFallbackLocale(sWorld->GetDefaultDbcLocale());
+    _reservedNamesDbcValidators = std::move(validators);
 
     LOG_INFO("server.loading", ">> Loaded {} reserved names from DBC in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
 
-bool ObjectMgr::IsReservedName(std::string_view name) const
+bool ObjectMgr::IsReservedNameDB(std::wstring const& wname) const
 {
-    // pussywizard
-    if (name.size() >= 2 && (name[name.size() - 2] == 'G' || name[name.size() - 2] == 'g') && (name[name.size() - 1] == 'M' || name[name.size() - 1] == 'm'))
-        return true;
+    return _reservedNamesStore.find(wname) != _reservedNamesStore.end();
+}
 
+bool ObjectMgr::IsReservedName(std::string_view name, LocaleConstant locale) const
+{
     std::wstring wstr;
-    if (!Utf8toWStr (name, wstr))
+    if (!Utf8toWStr(name, wstr))
         return false;
 
     wstrToLower(wstr);
 
-    return _reservedNamesStore.find(wstr) != _reservedNamesStore.end();
+    if (HasGmSuffix(wstr) || IsReservedNameDB(wstr))
+        return true;
+
+    return _reservedNamesDbcValidators && _reservedNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale));
 }
 
 void ObjectMgr::AddReservedPlayerName(std::string const& name)
 {
-    if (!IsReservedName(name))
+    std::wstring wstr;
+    if (!Utf8toWStr(name, wstr))
     {
-        std::wstring wstr;
-        if (!Utf8toWStr(name, wstr))
-        {
-            LOG_ERROR("server", "Could not add invalid name to reserved player names: {}", name);
-            return;
-        }
-        wstrToLower(wstr);
+        LOG_ERROR("server", "Could not add invalid name to reserved player names: {}", name);
+        return;
+    }
 
-        _reservedNamesStore.insert(wstr);
+    wstrToLower(wstr);
 
+    if (_reservedNamesStore.insert(wstr).second)
+    {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_RESERVED_PLAYER_NAME);
         stmt->SetData(0, name);
         CharacterDatabase.Execute(stmt);
@@ -9107,6 +9638,8 @@ void ObjectMgr::LoadProfanityNamesFromDB()
 
 void ObjectMgr::LoadProfanityNamesFromDBC()
 {
+    _profanityNamesDbcValidators.reset();
+
     if (!sWorld->getBoolConfig(CONFIG_STRICT_NAMES_PROFANITY))
     {
         LOG_WARN("server.loading", ">> Loaded 0 profanity names from DBC. Config option disabled.");
@@ -9115,55 +9648,54 @@ void ObjectMgr::LoadProfanityNamesFromDBC()
 
     uint32 oldMSTime = getMSTime();
 
+    auto validators = std::make_unique<NameValidationRegexContainer>();
     uint32 count = 0;
 
     for (NamesProfanityEntry const* profanityStore : sNamesProfanityStore)
     {
-        std::wstring wstr;
-
-        Utf8toWStr(profanityStore->Pattern, wstr);
-
-        // DBC does not have clean entries, remove the junk.
-        boost::algorithm::replace_all(wstr, "\\<", "");
-        boost::algorithm::replace_all(wstr, "\\>", "");
-
-        _profanityNamesStore.insert(wstr);
-        count++;
+        if (validators->AddPattern(profanityStore->Pattern, profanityStore->Language, "NamesProfanity.dbc"))
+            ++count;
     }
+
+    validators->SelectFallbackLocale(sWorld->GetDefaultDbcLocale());
+    _profanityNamesDbcValidators = std::move(validators);
 
     LOG_INFO("server.loading", ">> Loaded {} profanity names from DBC in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
 
-bool ObjectMgr::IsProfanityName(std::string_view name) const
+bool ObjectMgr::IsProfanityNameDB(std::wstring const& wname) const
 {
-    // pussywizard
-    if (name.size() >= 2 && (name[name.size() - 2] == 'G' || name[name.size() - 2] == 'g') && (name[name.size() - 1] == 'M' || name[name.size() - 1] == 'm'))
-        return true;
+    return _profanityNamesStore.find(wname) != _profanityNamesStore.end();
+}
 
+bool ObjectMgr::IsProfanityName(std::string_view name, LocaleConstant locale) const
+{
     std::wstring wstr;
-    if (!Utf8toWStr (name, wstr))
+    if (!Utf8toWStr(name, wstr))
         return false;
 
     wstrToLower(wstr);
 
-    return _profanityNamesStore.find(wstr) != _profanityNamesStore.end();
+    if (IsProfanityNameDB(wstr))
+        return true;
+
+    return _profanityNamesDbcValidators && _profanityNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale));
 }
 
 void ObjectMgr::AddProfanityPlayerName(std::string const& name)
 {
-    if (!IsProfanityName(name))
+    std::wstring wstr;
+    if (!Utf8toWStr(name, wstr))
     {
-        std::wstring wstr;
-        if (!Utf8toWStr(name, wstr))
-        {
-            LOG_ERROR("server", "Could not add invalid name to profanity player names: {}", name);
-            return;
-        }
-        wstrToLower(wstr);
+        LOG_ERROR("server", "Could not add invalid name to profanity player names: {}", name);
+        return;
+    }
 
-        _profanityNamesStore.insert(wstr);
+    wstrToLower(wstr);
 
+    if (_profanityNamesStore.insert(wstr).second)
+    {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_PROFANITY_PLAYER_NAME);
         stmt->SetData(0, name);
         CharacterDatabase.Execute(stmt);
@@ -9310,7 +9842,7 @@ bool isValidString(std::wstring wstr, uint32 strictMask, bool numericOrSpace, bo
     return false;
 }
 
-uint8 ObjectMgr::CheckPlayerName(std::string_view name, bool create)
+uint8 ObjectMgr::CheckPlayerName(std::string_view name, bool create, LocaleConstant locale)
 {
     std::wstring wname;
 
@@ -9338,18 +9870,36 @@ uint8 ObjectMgr::CheckPlayerName(std::string_view name, bool create)
         if (wname[i] == wname[i - 1] && wname[i] == wname[i - 2])
             return CHAR_NAME_THREE_CONSECUTIVE;
 
-    // Check Reserved Name
-    if (sObjectMgr->IsReservedName(name))
-        return CHAR_NAME_RESERVED;
+    // DBC regex filters apply on create/rename; at login (create == false) keep only DB exact matches
+    // so existing characters are not forced to rename by substring patterns or a different client locale.
+    if (create)
+    {
+        if (sObjectMgr->IsReservedName(name, locale))
+            return CHAR_NAME_RESERVED;
 
-    // Check Profanity Name
-    if (sObjectMgr->IsProfanityName(name))
-        return CHAR_NAME_PROFANE;
+        if (sObjectMgr->IsProfanityName(name, locale))
+            return CHAR_NAME_PROFANE;
+    }
+    else
+    {
+        if (sObjectMgr->IsReservedNameDB(wname))
+            return CHAR_NAME_RESERVED;
+
+        if (sObjectMgr->IsProfanityNameDB(wname))
+            return CHAR_NAME_PROFANE;
+    }
 
     return CHAR_NAME_SUCCESS;
 }
 
-bool ObjectMgr::IsValidCharterName(std::string_view name)
+uint32 ObjectMgr::GetMaxQuestRequiredSkillPoints()
+{
+    // 450 is the 3.3.5a client maximum; a lower MaxPlayerLevel only delays reaching it
+    static constexpr uint32 MAX_WOTLK_SKILL_VALUE = 450;
+    return std::max<uint32>(MAX_WOTLK_SKILL_VALUE, sWorld->GetConfigMaxSkillValue());
+}
+
+bool ObjectMgr::IsValidCharterName(std::string_view name, LocaleConstant locale)
 {
     std::wstring wname;
     if (!Utf8toWStr(name, wname))
@@ -9362,12 +9912,15 @@ bool ObjectMgr::IsValidCharterName(std::string_view name)
     if (wname.size() < minName)
         return false;
 
-    // Check Reserved Name
-    if (sObjectMgr->IsReservedName(name))
+    // The client checks guild and arena team names against the profanity filters only, not NamesReserved.dbc,
+    // so only the reserved names from the DB and the gm suffix block apply here
+    std::wstring lowerName = wname;
+    wstrToLower(lowerName);
+    if (HasGmSuffix(lowerName) || sObjectMgr->IsReservedNameDB(lowerName))
         return false;
 
     // Check Profanity Name
-    if (sObjectMgr->IsProfanityName(name))
+    if (sObjectMgr->IsProfanityName(name, locale))
         return false;
 
     uint32 strictMask = sWorld->getIntConfig(CONFIG_STRICT_CHARTER_NAMES);
@@ -9389,7 +9942,7 @@ bool ObjectMgr::IsValidChannelName(std::string const& name)
     return isValidString(wname, strictMask, true);
 }
 
-PetNameInvalidReason ObjectMgr::CheckPetName(std::string_view name)
+PetNameInvalidReason ObjectMgr::CheckPetName(std::string_view name, LocaleConstant locale)
 {
     std::wstring wname;
     if (!Utf8toWStr(name, wname))
@@ -9407,11 +9960,11 @@ PetNameInvalidReason ObjectMgr::CheckPetName(std::string_view name)
         return PET_NAME_MIXED_LANGUAGES;
 
     // Check Reserved Name
-    if (sObjectMgr->IsReservedName(name))
+    if (sObjectMgr->IsReservedName(name, locale))
         return PET_NAME_RESERVED;
 
     // Check Profanity Name
-    if (sObjectMgr->IsProfanityName(name))
+    if (sObjectMgr->IsProfanityName(name, locale))
         return PET_NAME_PROFANE;
 
     return PET_NAME_SUCCESS;
@@ -9658,6 +10211,19 @@ std::string ObjectMgr::GetAcoreString(uint32 entry, LocaleConstant locale) const
     std::string msg = Acore::StringFormat("No entry for acore_string ({}) in DB.", entry);
     LOG_ERROR("sql.sql", msg);
     return msg;
+}
+
+void ObjectMgr::AddAcoreStringForTest(uint32 entry, LocaleConstant locale, std::string content)
+{
+    if (static_cast<uint32>(locale) >= TOTAL_LOCALES || content.empty())
+        return;
+
+    AddLocaleString(std::move(content), locale, _acoreStringStore[entry].Content);
+}
+
+void ObjectMgr::RemoveAcoreStringForTest(uint32 entry)
+{
+    _acoreStringStore.erase(entry);
 }
 
 void ObjectMgr::LoadFishingBaseSkillLevel()

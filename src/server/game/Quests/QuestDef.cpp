@@ -420,7 +420,7 @@ void Quest::InitializeQueryData()
 
         queryData << uint32(RequiredNpcOrGoCount[i]);
         queryData << uint32(ItemDrop[i]);
-        queryData << uint32(0);                                  // req source count?
+        queryData << uint32(ItemDropQuantity[i]);
     }
 
     for (uint32 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)

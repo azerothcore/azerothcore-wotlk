@@ -16,6 +16,7 @@
  */
 
 #include "AccountMgr.h"
+#include "ArenaSpectator.h"
 #include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
@@ -494,7 +495,8 @@ public:
         auto SetCommentatorMod = [&](bool enable)
         {
             handler->SendNotification(enable ? "Commentator mode on" : "Commentator mode off");
-            session->GetPlayer()->SetCommentator(enable);
+            // The command also gives the commentator camera outside arenas.
+            ArenaSpectator::SetCommentatorMode(session->GetPlayer(), enable, enable);
         };
 
         if (!enableArg)

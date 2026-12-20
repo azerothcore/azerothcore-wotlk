@@ -185,6 +185,22 @@ void AuraApplication::_HandleEffect(uint8 effIndex, bool apply)
     SetNeedClientUpdate();
 }
 
+uint8 AuraApplication::GetClientFlags() const
+{
+    Aura const* aura = GetBase();
+    SpellInfo const* spellInfo = aura->GetSpellInfo();
+    uint8 flags = _flags;
+    if (aura->GetMaxDuration() > 0 && !spellInfo->HasAttribute(SPELL_ATTR5_DO_NOT_DISPLAY_DURATION))
+        flags |= AFLAG_DURATION;
+
+    // passive auras and auras from another unit's area aura or paladin aura can't be cancelled
+    bool areaAura = spellInfo->HasAreaAuraEffect() || spellInfo->GetSpellSpecific() == SPELL_SPECIFIC_AURA;
+    if (aura->IsPassive() || (areaAura && !IsSelfcasted()))
+        flags &= ~AFLAG_POSITIVE;
+
+    return flags;
+}
+
 void AuraApplication::BuildUpdatePacket(ByteBuffer& data, bool remove) const
 {
     data << uint8(_slot);
@@ -199,14 +215,7 @@ void AuraApplication::BuildUpdatePacket(ByteBuffer& data, bool remove) const
 
     Aura const* aura = GetBase();
     data << uint32(aura->GetId());
-    uint32 flags = _flags;
-    if (aura->GetMaxDuration() > 0 && !aura->GetSpellInfo()->HasAttribute(SPELL_ATTR5_DO_NOT_DISPLAY_DURATION))
-        flags |= AFLAG_DURATION;
-
-    // paladin auras are positive for self-cast only
-    if (!IsSelfcasted() && aura->GetSpellInfo()->GetSpellSpecific() == SPELL_SPECIFIC_AURA)
-        flags &= ~AFLAG_POSITIVE;
-
+    uint8 flags = GetClientFlags();
     data << uint8(flags);
     data << uint8(aura->GetCasterLevel());
     // send stack amount for aura which could be stacked (never 0 - causes incorrect display) or charges
@@ -1169,7 +1178,12 @@ bool Aura::CanBeSaved() const
 
 bool Aura::CanBeSentToClient() const
 {
-    return !IsPassive() || GetSpellInfo()->HasAreaAuraEffect() || HasEffectType(SPELL_AURA_ABILITY_IGNORE_AURASTATE);
+    // retail sends passive auras that can proc or are area auras
+    if (!IsPassive() || GetSpellInfo()->ProcFlags || GetSpellInfo()->HasAreaAuraEffect())
+        return true;
+
+    // the client reads these passive aura types itself
+    return HasEffectType(SPELL_AURA_ABILITY_IGNORE_AURASTATE) || HasEffectType(SPELL_AURA_MOD_XP_QUEST_PCT);
 }
 
 bool Aura::IsSingleTargetWith(Aura const* aura) const

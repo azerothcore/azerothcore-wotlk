@@ -16,8 +16,8 @@
  */
 
 #include "Battleground.h"
-#include "ConditionMgr.h"
 #include "BattlegroundMgr.h"
+#include "ConditionMgr.h"
 #include "Creature.h"
 #include "DatabaseEnv.h"
 #include "GameGraveyard.h"
@@ -173,14 +173,17 @@ void WorldSession::HandleGossipHelloOpcode(WorldPacket& recvData)
         unit->GetMotionMaster()->GetCurrentMovementGeneratorType() == WAYPOINT_MOTION_TYPE)
         unit->SetHomePosition(unit->GetPosition());
 
-    // If spiritguide, no need for gossip menu, just put player into resurrect queue
+    // If spiritguide in a battleground, no need for gossip menu, just put player into resurrect queue
     if (unit->IsSpiritGuide())
     {
-        Battleground* bg = _player->GetBattleground();
-        if (bg)
+        if (Battleground* bg = _player->GetBattleground())
         {
-            bg->AddPlayerToResurrectQueue(unit->GetGUID(), _player->GetGUID());
-            sBattlegroundMgr->SendAreaSpiritHealerQueryOpcode(_player, bg, unit->GetGUID());
+            if (_player->HasPlayerFlag(PLAYER_FLAGS_GHOST) && unit->IsFriendlyTo(_player))
+            {
+                bg->AddPlayerToResurrectQueue(unit->GetGUID(), _player->GetGUID());
+                sBattlegroundMgr->SendAreaSpiritHealerQueryOpcode(_player, bg, unit->GetGUID());
+            }
+
             return;
         }
     }
@@ -243,16 +246,15 @@ void WorldSession::HandleSpiritHealerActivateOpcode(WorldPacket& recvData)
 
     recvData >> guid;
 
+    if (!GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return;
+
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(guid, UNIT_NPC_FLAG_SPIRITHEALER);
     if (!unit)
     {
         LOG_DEBUG("network", "WORLD: HandleSpiritHealerActivateOpcode - Unit ({}) not found or you can not interact with him.", guid.ToString());
         return;
     }
-
-    // remove fake death
-    if (GetPlayer()->HasUnitState(UNIT_STATE_DIED))
-        GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
 
     SendSpiritResurrect();
 }

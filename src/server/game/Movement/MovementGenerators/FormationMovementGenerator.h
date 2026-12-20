@@ -41,7 +41,13 @@ private:
     void MovementInform(Creature* owner);
     void LaunchMovement(Creature* owner, Unit* target);
 
-    static constexpr uint32 FORMATION_MOVEMENT_INTERVAL = 1200;
+    static constexpr uint32 FORMATION_MOVEMENT_INTERVAL = 1600;
+    // How far ahead along the leader's spline the follower aims
+    static constexpr int32 FORMATION_PREDICTION_TIME = 2050;
+    // Share of the leader's run speed a follower must need before it exceeds the pacing cap, and its cap then,
+    // both as multiples of that run speed
+    static constexpr float FORMATION_RUN_THRESHOLD = 0.9f;
+    static constexpr float FORMATION_RUN_SPEED_CAP = 1.3f;
 
     float const _range;
     float _angle;
@@ -50,6 +56,7 @@ private:
     uint32 _lastLeaderSplineID;
     bool _hasPredictedDestination;
     bool _isMoving;
+    bool _interrupted;
 
     Position _lastLeaderPosition;
     TimeTracker _nextMoveTimer;

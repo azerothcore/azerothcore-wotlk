@@ -1,0 +1,2 @@
+-- DB update 2026_12_08_05 -> 2026_12_08_06
+UPDATE `quest_offer_reward` SET `RewardText` = 'Grenka was powerful, even by $r standards. You should be proud of your accomplishment this day.$b$bDuring your test of faith you displayed strength of spirit, and now you have shown endurance in battle by taking on the Roguefeather harpies, but the time has come for a new test.', `VerifiedBuild` = 0 WHERE `ID` = 1150;

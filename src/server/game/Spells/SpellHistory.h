@@ -20,6 +20,7 @@
 
 #include "DatabaseEnvFwd.h"
 #include "GameTime.h"
+#include "Optional.h"
 #include "SharedDefines.h"
 #include <map>
 #include <unordered_map>
@@ -148,7 +149,7 @@ public:
     // Global cooldown
     [[nodiscard]] bool HasGlobalCooldown(SpellInfo const* spellInfo) const;
     [[nodiscard]] uint32 GetRemainingGlobalCooldown(SpellInfo const* spellInfo) const;
-    void AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration);
+    void AddGlobalCooldown(SpellInfo const* spellInfo, uint32 duration, Optional<Clock::time_point> earliestStart = {});
     void CancelGlobalCooldown(SpellInfo const* spellInfo);
 
     static void GetCooldownDurations(SpellInfo const* spellInfo, uint32 itemId, int32* cooldown, uint32* categoryId, int32* categoryCooldown);

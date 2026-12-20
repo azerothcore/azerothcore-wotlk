@@ -27,6 +27,7 @@
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
+#include <iterator>
 
 void BattlegroundICScore::BuildObjectivesBlock(WorldPacket& data)
 {
@@ -74,12 +75,29 @@ void BattlegroundIC::DoAction(uint32 action, ObjectGuid guid)
         return;
 
     MotionTransport* transport = player->GetTeamId() == TEAM_ALLIANCE ? gunshipAlliance : gunshipHorde;
-    float x = BG_IC_HangarTrigger[player->GetTeamId()].GetPositionX();
-    float y = BG_IC_HangarTrigger[player->GetTeamId()].GetPositionY();
-    float z = BG_IC_HangarTrigger[player->GetTeamId()].GetPositionZ();
-    transport->CalculatePassengerPosition(x, y, z);
+    Position const& offset = BG_IC_HangarTrigger[player->GetTeamId()];
 
-    player->TeleportTo(GetMapId(), x, y, z, player->GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT);
+    // Board the gunship before teleporting, so the player lands on the deck as a passenger and moves with it
+    if (Transport* oldTransport = player->GetTransport())
+        if (oldTransport != transport)
+            oldTransport->RemovePassenger(player);
+
+    // keep the player's facing, as before
+    float o = Position::NormalizeOrientation(player->GetOrientation() - transport->GetOrientation());
+
+    player->SetTransport(transport);
+    player->m_movementInfo.transport.guid = transport->GetGUID();
+    player->m_movementInfo.transport.pos.Relocate(offset.GetPositionX(), offset.GetPositionY(),
+        offset.GetPositionZ(), o);
+    player->AddUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+    transport->AddPassenger(player);
+
+    float x = offset.GetPositionX();
+    float y = offset.GetPositionY();
+    float z = offset.GetPositionZ();
+    transport->CalculatePassengerPosition(x, y, z, &o);
+
+    player->TeleportTo(GetMapId(), x, y, z, o, TELE_TO_NOT_LEAVE_TRANSPORT);
 }
 
 void BattlegroundIC::HandlePlayerResurrect(Player* player)
@@ -384,7 +402,8 @@ bool BattlegroundIC::UpdatePlayerScore(Player* player, uint32 type, uint32 value
 
 void BattlegroundIC::FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet)
 {
-    packet.Worldstates.reserve(4+MAX_FORTRESS_GATES_SPAWNS+MAX_NODE_TYPES+1);
+    packet.Worldstates.reserve(packet.Worldstates.size() + 4 + MAX_FORTRESS_GATES_SPAWNS * 2
+        + MAX_NODE_TYPES * std::size(nodePoint[0].worldStates));
     packet.Worldstates.emplace_back(WORLD_STATE_BATTLEGROUND_IC_ALLIANCE_REINFORCEMENT_SET, 1);
     packet.Worldstates.emplace_back(WORLD_STATE_BATTLEGROUND_IC_HORDE_REINFORCEMENT_SET, 1);
     packet.Worldstates.emplace_back(WORLD_STATE_BATTLEGROUND_IC_ALLIANCE_REINFORCEMENT, factionReinforcements[TEAM_ALLIANCE]);
@@ -392,14 +411,16 @@ void BattlegroundIC::FillInitialWorldStates(WorldPackets::WorldState::InitWorldS
 
     for (uint8 i = 0; i < MAX_FORTRESS_GATES_SPAWNS; ++i)
     {
-        uint32 uws = GetWorldStateFromGateEntry(BG_IC_ObjSpawnlocs[i].entry, (GateStatus[GetGateIDFromEntry(BG_IC_ObjSpawnlocs[i].entry)] == BG_IC_GATE_DESTROYED));
-        packet.Worldstates.emplace_back(uws, 1);
+        uint32 entry = BG_IC_ObjSpawnlocs[i].entry;
+        bool destroyed = GateStatus[GetGateIDFromEntry(entry)] == BG_IC_GATE_DESTROYED;
+        packet.Worldstates.emplace_back(GetWorldStateFromGateEntry(entry, false), !destroyed);
+        packet.Worldstates.emplace_back(GetWorldStateFromGateEntry(entry, true), destroyed);
     }
 
-    for (uint8 i = 0; i < MAX_NODE_TYPES; ++i)
-        packet.Worldstates.emplace_back(nodePoint[i].worldStates[nodePoint[i].nodeState], 1);
-
-    packet.Worldstates.emplace_back(WORLD_STATE_BATTLEGROUND_IC_HORDE_REINFORCEMENT_SET, 1);
+    // Clear inactive icons too: the client can retain world states from a previous match.
+    for (ICNodePoint const& node : nodePoint)
+        for (uint32 worldState : node.worldStates)
+            packet.Worldstates.emplace_back(worldState, worldState == node.worldStates[node.nodeState]);
 }
 
 bool BattlegroundIC::SetupBattleground()

@@ -19,15 +19,16 @@
 /// @todo: Use spell victory/defeat in wg instead of RewardMarkOfHonor() && RewardHonor
 /// @todo: Add proper implement of achievement
 
-#include "AreaDefines.h"
 #include "BattlefieldWG.h"
-#include "ScriptMgr.h"
+#include "AreaDefines.h"
+#include "Battleground.h"
 #include "Chat.h"
 #include "GameGraveyard.h"
 #include "GameTime.h"
 #include "MapMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 #include "SpellAuras.h"
 #include "TemporarySummon.h"
 #include "Vehicle.h"
@@ -199,16 +200,24 @@ bool BattlefieldWG::SetupBattlefield()
             if (!player->HasAura(SPELL_WAITING_FOR_RESURRECT))
                 return;
 
+            if (!player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+            {
+                player->RemoveAurasDueToSpell(SPELL_WAITING_FOR_RESURRECT);
+                return;
+            }
+
             TeamId team = player->GetTeamId();
             Unit* closestSpirit = nullptr;
             float closestDist = -1.0f;
             for (BfGraveyard* gy : GraveyardList)
             {
-                if (!gy)
+                if (!gy || gy->GetControlTeamId() != team)
                     continue;
+
                 Unit* spirit = ObjectAccessor::GetCreature(*player, gy->GetSpiritGuide(team));
                 if (!spirit)
                     continue;
+
                 float dist = player->GetDistance(spirit);
                 if (closestDist < 0.0f || dist < closestDist)
                 {
@@ -217,8 +226,13 @@ bool BattlefieldWG::SetupBattlefield()
                 }
             }
 
-            if (closestSpirit)
-                closestSpirit->CastSpell(closestSpirit, SPELL_SPIRIT_HEAL, true);
+            if (!closestSpirit || closestDist > AREA_SPIRIT_HEALER_RANGE)
+            {
+                player->RemoveAurasDueToSpell(SPELL_WAITING_FOR_RESURRECT);
+                return;
+            }
+
+            closestSpirit->CastSpell(closestSpirit, SPELL_SPIRIT_HEAL, true);
 
             player->CastSpell(player, SPELL_RESURRECTION_VISUAL, true);
             player->ResurrectPlayer(1.0f);

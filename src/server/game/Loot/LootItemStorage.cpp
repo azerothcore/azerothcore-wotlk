@@ -66,18 +66,14 @@ void LootItemStorage::LoadStorageFromDB()
     LOG_INFO("server.loading", " ");
 }
 
-void LootItemStorage::RemoveEntryFromDB(ObjectGuid containerGUID, uint32 itemid, uint32 count, uint32 itemIndex)
+void LootItemStorage::RemoveEntryFromDB(ObjectGuid containerGUID, uint32 itemid, uint32 count, uint32 itemIndex, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEMCONTAINER_SINGLE_ITEM);
     stmt->SetData(0, containerGUID.GetCounter());
     stmt->SetData(1, itemid);
     stmt->SetData(2, count);
     stmt->SetData(3, itemIndex);
-    trans->Append(stmt);
-
-    CharacterDatabase.CommitTransaction(trans);
+    CharacterDatabase.ExecuteOrAppend(trans, stmt);
 }
 
 void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* /*player*/)
@@ -233,7 +229,12 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
     return true;
 }
 
-void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 itemid, uint32 count, Loot* loot, uint32 itemIndex)
+bool LootItemStorage::HasStoredLoot(ObjectGuid containerGUID) const
+{
+    return lootItemStore.find(containerGUID) != lootItemStore.end();
+}
+
+void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 itemid, uint32 count, Loot* loot, uint32 itemIndex, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
     LootItemContainer::iterator itr = lootItemStore.find(containerGUID);
     if (itr == lootItemStore.end())
@@ -243,7 +244,7 @@ void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 item
     for (StoredLootItemList::iterator it2 = itemList.begin(); it2 != itemList.end(); ++it2)
         if (it2->itemid == itemid && it2->count == count)
         {
-            RemoveEntryFromDB(containerGUID, itemid, count, itemIndex);
+            RemoveEntryFromDB(containerGUID, itemid, count, itemIndex, trans);
             itemList.erase(it2);
             break;
         }
@@ -251,10 +252,15 @@ void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 item
     // loot with empty itemList but unlootedCount > 0
     // must be deleted manually by the player or traded
     if (!loot->unlootedCount && !loot->gold)
-        lootItemStore.erase(itr);
+    {
+        if (!itemList.empty())
+            RemoveStoredLoot(containerGUID, trans);
+        else
+            lootItemStore.erase(itr);
+    }
 }
 
-void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot)
+void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
     LootItemContainer::iterator itr = lootItemStore.find(containerGUID);
     if (itr == lootItemStore.end())
@@ -264,7 +270,7 @@ void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot
     for (StoredLootItemList::iterator it2 = itemList.begin(); it2 != itemList.end(); ++it2)
         if (it2->itemid == 0)
         {
-            RemoveEntryFromDB(containerGUID, 0, it2->count, 0);
+            RemoveEntryFromDB(containerGUID, 0, it2->count, 0, trans);
             itemList.erase(it2);
             break;
         }
@@ -272,18 +278,19 @@ void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot
     // loot with empty itemList but unlootedCount > 0
     // must be deleted manually by the player or traded
     if (!loot->unlootedCount)
-        lootItemStore.erase(itr);
+    {
+        if (!itemList.empty())
+            RemoveStoredLoot(containerGUID, trans);
+        else
+            lootItemStore.erase(itr);
+    }
 }
 
-void LootItemStorage::RemoveStoredLoot(ObjectGuid containerGUID)
+void LootItemStorage::RemoveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
     lootItemStore.erase(containerGUID);
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEMCONTAINER_CONTAINER);
     stmt->SetData(0, containerGUID.GetCounter());
-    trans->Append(stmt);
-
-    CharacterDatabase.CommitTransaction(trans);
+    CharacterDatabase.ExecuteOrAppend(trans, stmt);
 }
