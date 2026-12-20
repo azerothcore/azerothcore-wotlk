@@ -1,13 +1,11 @@
-name: Feature request
-description: Suggest an idea for this project
 title: "Feature: "
-labels: "Feature"
+labels: ["Feature"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thank you for taking the time to fill out a feature request. Remember to fill out all fields including the title above. 
-        An issue that is not properly filled out will be closed. 
+        Thank you for taking the time to share a feature request. Remember to fill out all fields including the title above.
+        A suggestion that is not properly filled out will be closed.
   - type: textarea
     id: description
     attributes:
@@ -38,6 +36,7 @@ body:
         Thank you for your contribution.
         If you use AzerothCore regularly, we really NEED your help to:
         - Test our fixes: https://www.azerothcore.org/wiki/How-to-test-a-PR
-        - Report issues or suggestions: https://github.com/azerothcore/azerothcore-wotlk/issues/new/choose
+        - Report issues: https://github.com/azerothcore/azerothcore-wotlk/issues/new/choose
+        - Share suggestions: https://github.com/azerothcore/azerothcore-wotlk/discussions/new?category=ideas
         - Improve the documentation/wiki: https://www.azerothcore.org/wiki/home
         With your help, the project can evolve much quicker!
