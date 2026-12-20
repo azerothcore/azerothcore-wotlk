@@ -742,10 +742,6 @@ void WorldSession::SendMailList(bool keepShownOrder)
         mails.push_back(mail);
     }
 
-    // no mail waiting below the shown ones
-    if (keepShownOrder && mails.size() == _shownMailIds.size())
-        return;
-
     std::vector<uint32> shownMailIds;
 
     for (Mail const* mail : mails)
@@ -850,6 +846,10 @@ void WorldSession::SendMailList(bool keepShownOrder)
         ++realCount;
         ++mailsCount;
     }
+
+    // no new mail fit below the shown ones, e.g. the next one is too big for the packet
+    if (keepShownOrder && mailsCount == _shownMailIds.size())
+        return;
 
     data.put<uint32>(0, realCount);     //  this will display warning about undelivered mail to player if realCount > mailsCount
     data.put<uint8>(4, mailsCount);     // set real send mails to client
