@@ -515,7 +515,16 @@ void Guild::BankTab::SendText(Guild const* guild, WorldSession* session) const
     else
     {
         LOG_DEBUG("guild", "MSG_QUERY_GUILD_BANK_TEXT [Broadcast]: Tabid: {}, Text: {}", m_tabId, m_text);
-        guild->BroadcastPacket(textQuery.Write());
+        // Only members who can view the tab get its new text
+        WorldPacket const* data = textQuery.Write();
+        for (auto const& [guid, member] : guild->m_members)
+        {
+            if (!guild->_MemberHasTabRights(member.GetGUID(), m_tabId, GUILD_BANK_RIGHT_VIEW_TAB))
+                continue;
+
+            if (Player* player = member.FindPlayer())
+                player->SendDirectMessage(data);
+        }
     }
 }
 
@@ -1891,6 +1900,11 @@ void Guild::SendBankLog(WorldSession* session, uint8 tabId) const
     // GUILD_BANK_MAX_TABS send by client for money log
     if (tabId < _GetPurchasedTabsSize() || tabId == GUILD_BANK_MAX_TABS)
     {
+        // The money log is open to every member, a tab's log only to members who can view the tab
+        if (tabId != GUILD_BANK_MAX_TABS &&
+            !_MemberHasTabRights(session->GetPlayer()->GetGUID(), tabId, GUILD_BANK_RIGHT_VIEW_TAB))
+            return;
+
         std::list<BankEventLogEntry> const& bankEventLog = m_bankEventLog[tabId].GetGuildLog();
 
         WorldPackets::Guild::GuildBankLogQueryResults packet;
@@ -1924,6 +1938,9 @@ void Guild::SendBankTabsInfo(WorldSession* session, bool sendAllSlots /*= false*
 
 void Guild::SendBankTabText(WorldSession* session, uint8 tabId) const
 {
+    if (!_MemberHasTabRights(session->GetPlayer()->GetGUID(), tabId, GUILD_BANK_RIGHT_VIEW_TAB))
+        return;
+
     if (BankTab const* tab = GetBankTab(tabId))
         tab->SendText(this, session);
 }

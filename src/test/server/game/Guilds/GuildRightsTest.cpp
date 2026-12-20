@@ -294,3 +294,51 @@ TEST_F(GuildRightsTest, BankTabTextNeedsUpdateTextRight)
     SendSetTabText(Leader, 1, "Leader text");
     EXPECT_EQ(guild.GetBankTabTextForTest(1), "Leader text");
 }
+
+TEST_F(GuildRightsTest, BankLogNeedsTabViewRight)
+{
+    TestGuild guild(903);
+    SetUpGuild(guild);
+
+    guild.SendBankLog(Member->GetSession(), 1);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Member->GetSession(), MSG_GUILD_BANK_LOG_QUERY), 0u);
+
+    guild.SendBankLog(Member->GetSession(), 0);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Member->GetSession(), MSG_GUILD_BANK_LOG_QUERY), 1u);
+
+    // The money log is open to every member.
+    guild.SendBankLog(Member->GetSession(), GUILD_BANK_MAX_TABS);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Member->GetSession(), MSG_GUILD_BANK_LOG_QUERY), 2u);
+
+    guild.SendBankLog(Leader->GetSession(), 1);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Leader->GetSession(), MSG_GUILD_BANK_LOG_QUERY), 1u);
+}
+
+TEST_F(GuildRightsTest, BankTabTextQueryNeedsTabViewRight)
+{
+    TestGuild guild(904);
+    SetUpGuild(guild);
+
+    guild.SendBankTabText(Member->GetSession(), 1);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Member->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 0u);
+
+    guild.SendBankTabText(Member->GetSession(), 0);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Member->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 1u);
+
+    guild.SendBankTabText(Leader->GetSession(), 1);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Leader->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 1u);
+}
+
+TEST_F(GuildRightsTest, BankTabTextUpdateGoesToTabViewersOnly)
+{
+    TestGuild guild(905);
+    SetUpGuild(guild);
+
+    guild.SetBankTabText(1, "Hidden tab text");
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Leader->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 1u);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Member->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 0u);
+
+    guild.SetBankTabText(0, "Shared tab text");
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Leader->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 2u);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(Member->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 1u);
+}
