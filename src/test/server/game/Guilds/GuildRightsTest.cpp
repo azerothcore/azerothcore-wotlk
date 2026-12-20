@@ -364,3 +364,39 @@ TEST_F(GuildRightsTest, MemberLimitIsCheckedOnAccept)
     EXPECT_EQ(results[0].Command, int32(GUILD_COMMAND_INVITE));
     EXPECT_EQ(results[0].Error, int32(ERR_GUILD_INTERNAL));
 }
+
+TEST_F(GuildRightsTest, InviteRightIsCheckedBeforeInviteeLookup)
+{
+    TestGuild guild(907);
+    SetUpGuild(guild);
+
+    guild.HandleInviteMember(Member->GetSession(), "Gnobody");
+
+    auto const results = GuildRightsPacketCapture::CommandResults(Member->GetSession());
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(results[0].Command, int32(GUILD_COMMAND_INVITE));
+    EXPECT_EQ(results[0].Error, int32(ERR_GUILD_PERMISSIONS));
+}
+
+TEST_F(GuildRightsTest, HiddenGameMasterCannotBeInvited)
+{
+    TestGuild guild(908);
+    SetUpGuild(guild);
+    TestPlayer* officer = CreatePlayerInAccessor(9804, "Gofficer");
+    guild.AddMemberForTest(officer->GetGUID(), GR_OFFICER);
+    TestPlayer* gm = CreatePlayerInAccessor(9805, "Ghiddengm", SEC_GAMEMASTER);
+    gm->SetServerSideVisibility(SERVERSIDE_VISIBILITY_GM, SEC_GAMEMASTER);
+    TestPlayer* visible = CreatePlayerInAccessor(9806, "Gvisible");
+
+    guild.HandleInviteMember(officer->GetSession(), "Ghiddengm");
+    EXPECT_EQ(gm->GetGuildIdInvited(), 0u);
+    EXPECT_EQ(GuildRightsPacketCapture::Count(gm->GetSession(), SMSG_GUILD_INVITE), 0u);
+    EXPECT_TRUE(GuildEventLogCapture::Events.empty());
+    auto const results = GuildRightsPacketCapture::CommandResults(officer->GetSession());
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(results[0].Error, int32(ERR_GUILD_PLAYER_NOT_FOUND_S));
+
+    guild.HandleInviteMember(officer->GetSession(), "Gvisible");
+    EXPECT_EQ(visible->GetGuildIdInvited(), guild.GetId());
+    EXPECT_EQ(GuildRightsPacketCapture::Count(visible->GetSession(), SMSG_GUILD_INVITE), 1u);
+}

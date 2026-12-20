@@ -1491,14 +1491,21 @@ void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
 
 void Guild::HandleInviteMember(WorldSession* session, std::string const& name)
 {
+    Player* player = session->GetPlayer();
+    // Inviting player must have rights to invite
+    if (!_HasRankRight(player, GR_RIGHT_INVITE))
+    {
+        SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_PERMISSIONS);
+        return;
+    }
+
     Player* pInvitee = ObjectAccessor::FindPlayerByName(name, false);
-    if (!pInvitee)
+    if (!pInvitee || !pInvitee->IsVisibleGloballyFor(player))
     {
         SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_PLAYER_NOT_FOUND_S, name);
         return;
     }
 
-    Player* player = session->GetPlayer();
     // Do not show invitations from ignored players
     if (pInvitee->GetSocial()->HasIgnore(player->GetGUID()))
         return;
@@ -1526,12 +1533,6 @@ void Guild::HandleInviteMember(WorldSession* session, std::string const& name)
     if (pInvitee->GetGuildIdInvited())
     {
         SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_ALREADY_INVITED_TO_GUILD_S, name);
-        return;
-    }
-    // Inviting player must have rights to invite
-    if (!_HasRankRight(player, GR_RIGHT_INVITE))
-    {
-        SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_PERMISSIONS);
         return;
     }
 
