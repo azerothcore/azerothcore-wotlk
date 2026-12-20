@@ -82,6 +82,9 @@ enum DeathKnightSpells
     SPELL_DK_RAISE_ALLY                         = 46619,
     SPELL_DK_THRASH                             = 47480,
     SPELL_GHOUL_FRENZY                          = 62218,
+    // Pet scaling
+    SPELL_HEROIC_PRESENCE                       = 6562,
+    SPELL_HEROIC_PRESENCE_CASTER                = 28878,
     // Proc system spells
     SPELL_DK_ACCLIMATION_HOLY                    = 50490,
     SPELL_DK_ACCLIMATION_FIRE                    = 50362,
@@ -783,12 +786,6 @@ class spell_dk_scent_of_blood_trigger : public AuraScript
     {
         DoCheckProc += AuraCheckProcFn(spell_dk_scent_of_blood_trigger::CheckProc);
     }
-};
-
-enum DeathKnightPetScalingMisc
-{
-    SPELL_HEROIC_PRESENCE        = 6562,
-    SPELL_HEROIC_PRESENCE_CASTER = 28878
 };
 
 /* 51996 - Death Knight Pet Scaling 02
