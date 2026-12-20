@@ -300,7 +300,8 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (22, 6, 23725, 0, 0, 31, 1, 3, 24329, 0, 0, 0, 0, '', 'Stone Giant: Rune Fist only as Runed Stone Giant');
 
 -- Iron Rune Binder 23796: the eighth Binder, at the C route's stop, was missing. In combat Binders cast Flame Shock
--- (first 4.5-11.2 s in, again about 12.6 s later) and Rune of Binding once (4.8-11.2 s in), and flee at 15% health.
+-- (first 4.5-11.2 s in) and Rune of Binding once (4.8-11.2 s in), and flee at 15% health. Only one fight lasted for
+-- a second Flame Shock (12.6 s after the first), so its 12-15 s repeat is an estimate around that gap.
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry`=23796; -- Iron Rune Binder
 DELETE FROM `creature` WHERE `guid` IN (127348) AND `id`=23796;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
@@ -405,7 +406,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- one of them was missing and AC had one as static. The pair by the northern camp talks (random emote every 3.6-11.4
 -- s, 303 gaps) and never casts. In combat they cast Fireball (first 2.9-9.6 s in, every 8.1-13 s) and Summon Fissure
 -- (2.9-9.8 s in, every 17.8-22.7 s) with "A crack begins to open beneath your feet." Rows near a CO2 move onto it.
--- The channel runs from guid scripts on the static casters; the shared combat rows stay on the entry.
+-- The channel runs from guid scripts on the static casters; the shared combat rows stay on the entry. A caster in
+-- a fight skips the cast for a spawning walker (4 of 863 sniffed Summon Stone Giant casts fall in a fight).
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|134217728 WHERE `entry`=24030; -- Iron Rune Stonecaller
 DELETE FROM `creature` WHERE `guid` IN (127352, 127353, 127354, 127355, 127356) AND `id`=24030;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
@@ -463,6 +465,9 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-127353, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
 (-127354, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant'''),
 (-127355, 0, 1000, 0, 1, 0, 100, 0, 1000, 45000, 45000, 46000, 0, 0, 11, 43269, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Iron Rune Stonecaller - Out of Combat - Cast ''Summon Stone Giant''');
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceGroup`=2 AND `SourceEntry`=24030 AND `SourceId`=0;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(22, 2, 24030, 0, 0, 106, 1, 0, 0, 0, 1, 0, 0, '', 'Iron Rune Stonecaller: summons a walker only out of combat');
 
 -- Iron Rune Sentinel 24316: 14 patrols (one Sentinel each) and one that stands guard (CO2s in 3.4.x and 12.0.1).
 -- AC paths are replaced with the sniffed ones: 12 walk back and forth, two loop one way. Four patrols and the guard
@@ -708,8 +713,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- Binder Murdis 24334 and his captive: the Captive Stone Giant carries Murdis Channel in every sniff (90 of 90), not
 -- Elemental Prison; that aura and White Banish State sit on the Runed Orb beside them (99 of 99). Neither changes when
 -- Murdis dies (66 deaths in view). Murdis fights like the other Binders: Rune of Binding 6.5-11.2 s in (8 of 10
--- fights) and Flame Shock 4.7-14.4 s in; no fight lasted long enough for a second Flame Shock, so it repeats on the
--- Binders' 12-15 s.
+-- fights) and Flame Shock 4.7-14.4 s in; no fight lasted long enough for a second Flame Shock, so it takes the
+-- Binders' estimated 12-15 s repeat.
 UPDATE `creature_template` SET `faction`=634, `VerifiedBuild`=54261 WHERE `entry` IN (24335, 24345); -- Runed Orb, Captive Stone Giant (was 14)
 DELETE FROM `creature_addon` WHERE `guid` IN (97715, 98173);
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
