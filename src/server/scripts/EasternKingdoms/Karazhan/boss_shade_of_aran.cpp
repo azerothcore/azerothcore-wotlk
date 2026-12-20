@@ -102,7 +102,8 @@ enum Groups
 
 enum Misc
 {
-    ACTION_ATIESH_REACT          = 1
+    ACTION_ATIESH_REACT          = 1,
+    ACTION_DRINK_INTERRUPTED     = 2
 };
 
 Position const roomCenter = {-11158.f, -1920.f};
@@ -203,22 +204,31 @@ struct boss_shade_of_aran : public BossAI
     {
         BossAI::DamageTaken(doneBy, damage, damagetype, damageSchoolMask);
 
-        // Only the drink can be interrupted, not the Mass Polymorph cast or the conjure before it
+        // Hostile spells stand him up, which ends the drink, but melee hits don't
         if ((damagetype == DIRECT_DAMAGE || damagetype == SPELL_DIRECT_DAMAGE) && me->HasAura(SPELL_DRINK))
-        {
             me->RemoveAurasDueToSpell(SPELL_DRINK);
+    }
+
+    void DoAction(int32 action) override
+    {
+        // Only the drink can be interrupted, not the Mass Polymorph cast or the conjure before it
+        if (action != ACTION_DRINK_INTERRUPTED || !_drinking || !me->IsAlive() || me->IsInEvadeMode())
+            return;
+
+        // Sent from inside the Drink aura's removal, which also runs on despawn, so act on the next update
+        _drinkScheduler.CancelGroup(GROUP_DRINKING);
+        _drinkScheduler.Schedule(0s, [this](TaskContext)
+        {
             me->SetStandState(UNIT_STAND_STATE_STAND);
             me->SetReactState(REACT_AGGRESSIVE);
             // The potion restores the missing 32000 mana
             me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA) - 32000);
             DoCastSelf(SPELL_POTION);
-            _drinkScheduler.CancelGroup(GROUP_DRINKING);
-            _drinkScheduler.Schedule(1s, [this](TaskContext)
-            {
-                DoCastSelf(SPELL_AOE_PYROBLAST, false);
-                _drinking = false;
-            });
-        }
+        }).Schedule(1s, [this](TaskContext)
+        {
+            DoCastSelf(SPELL_AOE_PYROBLAST, false);
+            _drinking = false;
+        });
     }
 
     void OnPowerUpdate(Powers /*power*/, int32 /*gain*/, int32 /*updateVal*/, uint32 /*currentPower*/) override
@@ -480,6 +490,26 @@ class spell_flamewreath_aura : public AuraScript
     }
 };
 
+// 30024 - Drink
+class spell_shade_of_aran_drink_aura : public AuraScript
+{
+    PrepareAuraScript(spell_shade_of_aran_drink_aura);
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        if (Creature* aran = GetTarget()->ToCreature())
+            aran->AI()->DoAction(ACTION_DRINK_INTERRUPTED);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_shade_of_aran_drink_aura::AfterRemove, EFFECT_0, SPELL_AURA_OBS_MOD_POWER, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 class at_karazhan_atiesh_aran : public AreaTriggerScript
 {
 public:
@@ -507,5 +537,6 @@ void AddSC_boss_shade_of_aran()
     RegisterKarazhanCreatureAI(boss_shade_of_aran);
     RegisterSpellScript(spell_flamewreath);
     RegisterSpellScript(spell_flamewreath_aura);
+    RegisterSpellScript(spell_shade_of_aran_drink_aura);
     new at_karazhan_atiesh_aran();
 }

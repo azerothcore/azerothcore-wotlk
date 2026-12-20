@@ -1,3 +1,8 @@
+-- Shade of Aran (16524): any early end of his Drink (30024) interrupts the drink phase.
+DELETE FROM `spell_script_names` WHERE `spell_id` = 30024 AND `ScriptName` = 'spell_shade_of_aran_drink_aura';
+INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
+(30024, 'spell_shade_of_aran_drink_aura');
+
 -- Shade of Aran (16524): Dispel Blizzard (29970) stops the Blizzard NPC when the drink phase starts.
 -- Phase 2 halts the casts while the 20s end timer keeps running, so the next Blizzard lasts its full time.
 DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13) AND (`SourceGroup` = 1) AND (`SourceEntry` = 29970);
