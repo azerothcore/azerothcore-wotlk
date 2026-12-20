@@ -450,3 +450,16 @@ TEST_F(VehicleSeatChecksTest, ChangeSeatsMovementIsChecked)
     EXPECT_FALSE(vehicle->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
     EXPECT_TRUE(vehicle->m_movementInfo.transport.guid.IsEmpty());
 }
+
+// The server keeps its own movement info for the unit the client stopped moving.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, NotActiveMoverKeepsServerMovementInfo)
+{
+    MovementInfo mi = MakeMovementInfo(_player, MOVEMENTFLAG_ONTRANSPORT);
+    WorldPacket packet(CMSG_MOVE_NOT_ACTIVE_MOVER, 64);
+    _player->GetSession()->WriteMovementInfo(&packet, &mi);
+    _player->GetSession()->HandleMoveNotActiveMover(packet);
+
+    EXPECT_FALSE(_player->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_TRUE(_player->m_movementInfo.transport.guid.IsEmpty());
+}

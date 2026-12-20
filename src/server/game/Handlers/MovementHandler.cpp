@@ -962,25 +962,9 @@ void WorldSession::HandleMoveNotActiveMover(WorldPacket& recvData)
 {
     LOG_DEBUG("network", "WORLD: Recvd CMSG_MOVE_NOT_ACTIVE_MOVER");
 
-    ObjectGuid old_mover_guid;
-    recvData >> old_mover_guid.ReadAsPacked();
-
-    // pussywizard: typical check for incomming movement packets
-    if (!_player->m_mover || !_player->m_mover->IsInWorld() || _player->m_mover->IsDuringRemoveFromWorld() || old_mover_guid != _player->m_mover->GetGUID())
-    {
-        recvData.rfinish(); // prevent warnings spam
-        return;
-    }
-
-    MovementInfo mi;
-    mi.guid = old_mover_guid;
-    ReadMovementInfo(recvData, &mi);
-
-    // The server keeps the movement info of a seat riding on a vehicle; a client may send it without the transport
-    if (_player->m_mover->IsCreature() && _player->m_mover->GetVehicle())
-        return;
-
-    _player->m_mover->m_movementInfo = mi;
+    // The client sends the state of the unit it stopped moving: the server already has it from that unit's own
+    // movement packets, which it checks
+    recvData.rfinish();
 }
 
 void WorldSession::HandleMountSpecialAnimOpcode(WorldPacket& /*recvData*/)
