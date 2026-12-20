@@ -1195,6 +1195,39 @@ TEST_F(MovementValidationTest, FallLandFromGlitchedStartStillCappedByFallTime)
     EXPECT_EQ(PlayerA->GetHealth(), TEST_MAX_HEALTH);
 }
 
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallEndedWithoutFallLandEndsRootLandingGrace)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+
+    // Mid-jump root ack carries FALLING | PENDING_ROOT
+    WorldPacket rootAck(CMSG_FORCE_MOVE_ROOT_ACK, 96);
+    rootAck << PlayerA->GetGUID().WriteAsPacked();
+    rootAck << uint32(PlayerA->GetSession()->GetOrderCounter() - 1);
+    rootAck << uint32(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT);
+    rootAck << uint16(0);
+    rootAck << uint32(1000);
+    rootAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ()
+            << StartPos.GetOrientation();
+    rootAck << uint32(100); // fallTime
+    rootAck << float(-7.0f) << float(0.0f) << float(1.0f) << float(7.0f); // jump data
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+
+    // The fall ends with a stop, not MSG_MOVE_FALL_LAND: the landing still ends the grace
+    Position const landPos(15.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo stopMi = MakeMovementInfo(PlayerA->GetGUID(), landPos, 0);
+    WorldPacket stopPacket = BuildMovePacket(MSG_MOVE_STOP, PlayerA, stopMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(stopPacket);
+    ASSERT_FLOAT_EQ(PlayerA->GetPositionX(), landPos.GetPositionX());
+
+    MovementInfo walkMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos, 0);
+    WorldPacket walkPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, walkMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(walkPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), landPos.GetPositionX());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
+
 // Near teleport acks
 
 // cppcheck-suppress syntaxError
