@@ -72,7 +72,13 @@ func TestShadowmoon_BlackBloodsFuseIntoTerror(t *testing.T) {
 	if sid == 0 || sid == partnerSid {
 		e2eharness.Preconditionf(t, "no spawn id for the second Black Blood (got %d, partner %d)", sid, partnerSid)
 	}
-	t.Cleanup(func() { bot.DespawnCreatureSpawn(t, sid) })
+	t.Cleanup(func() {
+		// The despawned runner is off the map with a queued respawn, so `.npc delete` can't reach it and
+		// its in-memory spawn would come back. Respawn it first so the delete finds it.
+		_ = bot.World.SendGMCommand(fmt.Sprintf(".respawn creature guid %d", sid))
+		time.Sleep(2 * time.Second)
+		bot.DespawnCreatureSpawn(t, sid)
+	})
 	fresh := bot.WaitNewUnits(t, known, []uint32{npcBlackBlood}, 15*time.Second)
 	if len(fresh) == 0 {
 		e2eharness.Preconditionf(t, "second Black Blood not in the object cache")
