@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_12 -> 2026_12_20_13
 --
 -- Giants' Run march (WotLK Classic 3.4.0-3.4.3, Retail 12.0.1). A Stone Giant spawns at one of eight fixed points
 -- (CO2s, no summoner) while the nearest Iron Rune Stonecaller casts Summon Stone Giant. After 10.9 s it turns into a
