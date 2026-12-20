@@ -3779,6 +3779,25 @@ class spell_item_muisek_vessel : public SpellScript
 {
     PrepareSpellScript(spell_item_muisek_vessel);
 
+    // Core CheckItems skips the bag space check because the explicit target is the corpse, not the player
+    SpellCastResult CheckCast()
+    {
+        Player* caster = GetCaster()->ToPlayer();
+        if (!caster)
+            return SPELL_CAST_OK;
+
+        SpellEffectInfo const& createEffect = GetSpellInfo()->Effects[EFFECT_1];
+        ItemPosCountVec dest;
+        InventoryResult msg = caster->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, createEffect.ItemType, createEffect.CalcValue(caster));
+        if (msg != EQUIP_ERR_OK)
+        {
+            caster->SendEquipError(msg, nullptr, nullptr, createEffect.ItemType);
+            return SPELL_FAILED_DONT_REPORT;
+        }
+
+        return SPELL_CAST_OK;
+    }
+
     void HandleDummy(SpellEffIndex /*effIndex*/)
     {
         if (Creature* target = GetHitCreature())
@@ -3788,6 +3807,7 @@ class spell_item_muisek_vessel : public SpellScript
 
     void Register() override
     {
+        OnCheckCast += SpellCheckCastFn(spell_item_muisek_vessel::CheckCast);
         OnEffectHitTarget += SpellEffectFn(spell_item_muisek_vessel::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 };
