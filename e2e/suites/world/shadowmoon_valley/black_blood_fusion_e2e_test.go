@@ -36,6 +36,17 @@ func moveToLevelSpotNear(t *testing.T, bot *e2eharness.ScenarioBot, pad e2eharne
 	e2eharness.Preconditionf(t, "no spot %.0f yards from the pad at its height", dist)
 }
 
+// runnerBack reports whether a Black Blood other than the partner is in the object cache. It never
+// fails the test, since cleanup also runs when the runner is still alive.
+func runnerBack(bot *e2eharness.ScenarioBot, partner uint64) bool {
+	for _, u := range bot.World.GetNearbyUnits(60) {
+		if u.Entry == npcBlackBlood && u.GUID != partner {
+			return true
+		}
+	}
+	return false
+}
+
 // Issue: https://github.com/chromiecraft/chromiecraft/issues/10460
 //
 // A Black Blood of Draenor (23286) at 25% health runs to an idle, full-health Black Blood and
@@ -74,9 +85,16 @@ func TestShadowmoon_BlackBloodsFuseIntoTerror(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		// The despawned runner is off the map with a queued respawn, so `.npc delete` can't reach it and
-		// its in-memory spawn would come back. Respawn it first so the delete finds it.
+		// its in-memory spawn would come back. Respawn it first so the delete finds it; maps process
+		// forced respawns on a 5 s timer.
 		_ = bot.World.SendGMCommand(fmt.Sprintf(".respawn creature guid %d", sid))
-		time.Sleep(2 * time.Second)
+		back := false
+		for deadline := time.Now().Add(10 * time.Second); !back && time.Now().Before(deadline); {
+			if back = runnerBack(bot, partner); !back {
+				time.Sleep(250 * time.Millisecond)
+			}
+		}
+		t.Logf("runner back for cleanup: %v", back)
 		bot.DespawnCreatureSpawn(t, sid)
 	})
 	fresh := bot.WaitNewUnits(t, known, []uint32{npcBlackBlood}, 15*time.Second)
