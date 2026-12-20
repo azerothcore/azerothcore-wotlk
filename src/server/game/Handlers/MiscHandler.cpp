@@ -1585,8 +1585,11 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
         case CMSG_MOVE_FEATHER_FALL_ACK: response = MSG_MOVE_FEATHER_FALL; ackFlag = MOVEMENTFLAG_FALLING_SLOW; break;
         case CMSG_MOVE_WATER_WALK_ACK: response = MSG_MOVE_WATER_WALK; ackFlag = MOVEMENTFLAG_WATERWALKING; break;
         case CMSG_MOVE_SET_CAN_FLY_ACK: response = MSG_MOVE_UPDATE_CAN_FLY; ackFlag = MOVEMENTFLAG_CAN_FLY; break;
-        case CMSG_MOVE_GRAVITY_DISABLE_ACK: response = MSG_MOVE_GRAVITY_CHNG; ackFlag = MOVEMENTFLAG_DISABLE_GRAVITY; break;
-        case CMSG_MOVE_GRAVITY_ENABLE_ACK: response = MSG_MOVE_GRAVITY_CHNG; ackFlag = MOVEMENTFLAG_DISABLE_GRAVITY; break;
+        case CMSG_MOVE_GRAVITY_DISABLE_ACK:
+        case CMSG_MOVE_GRAVITY_ENABLE_ACK:
+            response = MSG_MOVE_GRAVITY_CHNG;
+            ackFlag = MOVEMENTFLAG_DISABLE_GRAVITY;
+            break;
         default: return;
     }
 

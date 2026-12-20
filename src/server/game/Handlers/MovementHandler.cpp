@@ -750,22 +750,34 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
 
 // An ack whose movement ProcessMovementInfo ignored for a pending or unacked near teleport still tells nearby players
 // about the change (speed, collision height, flags, root): they learn it from this relay only. It carries the server's
-// movement state for after the teleport (position, flags, transport); only ackFlags, the flags the ack answers,
-// come from the client.
+// state for after the teleport: position, the status flags TeleportTo keeps, and the transport the player is on.
+// Only ackFlags, the flag a flag ack answers, comes from the client. Like every relay of a client packet it never
+// carries MOVEMENTFLAG_ROOT (ReadMovementInfo strips it): MSG_MOVE_ROOT / MSG_MOVE_UNROOT say it.
 void WorldSession::RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo const& ack,
                                           uint32 ackFlags, Optional<float> value)
 {
     if (!plrMover || !plrMover->IsAwaitingTeleportAck() || plrMover->IsBeingTeleportedFar())
         return;
 
-    MovementInfo relay = plrMover->m_movementInfo;
+    MovementInfo relay;
     relay.guid = plrMover->GetGUID();
+    relay.flags = plrMover->GetUnitMovementFlags() & MOVEMENTFLAG_MASK_HAS_PLAYER_STATUS_OPCODE & ~MOVEMENTFLAG_ROOT;
     relay.time = getMSTime();
 
     if (plrMover->IsBeingTeleportedNear())
         relay.pos.Relocate(plrMover->GetTeleportDest());
     else
         relay.pos.Relocate(plrMover->GetPosition());
+
+    if (Transport* transport = plrMover->GetTransport())
+    {
+        float x, y, z, o;
+        relay.pos.GetPosition(x, y, z, o);
+        transport->CalculatePassengerOffset(x, y, z, &o);
+        relay.AddMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+        relay.transport.guid = transport->GetGUID();
+        relay.transport.pos.Relocate(x, y, z, o);
+    }
 
     relay.RemoveMovementFlag(ackFlags);
     relay.AddMovementFlag(ack.GetMovementFlags() & ackFlags);
@@ -775,7 +787,7 @@ void WorldSession::RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode,
     if (value)
         data << *value;
 
-    plrMover->SendMessageToSet(&data, plrMover);
+    plrMover->SendMessageToSet(&data, _player);
 }
 
 bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData)
@@ -841,7 +853,8 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
     }
 
     // fall damage generation (ignore in flight case that can be triggered also at lags in moment teleportation to another map).
-    // A fall the client ends without MSG_MOVE_FALL_LAND counts too, unless it ends in water, in the air or on a transport
+    // A fall the client ends without MSG_MOVE_FALL_LAND counts too, unless it ends in water, in the air or on a
+    // transport
     bool const fallEnded = opcode == MSG_MOVE_FALL_LAND || (plrMover && opcode != MSG_MOVE_START_SWIM &&
         plrMover->IsFallingByClient() && !movementInfo.HasMovementFlag(FALL_CONTINUING_MOVEMENT_FLAGS));
     if (fallEnded && plrMover && !plrMover->IsInFlight())
@@ -1318,7 +1331,7 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
     {
         if (!_player->IsExpectingChangeTransport())
-            RelayAckDuringTeleport(plrMover, response, movementInfo, MOVEMENTFLAG_ROOT);
+            RelayAckDuringTeleport(plrMover, response, movementInfo, 0);
 
         return;
     }

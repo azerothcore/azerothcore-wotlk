@@ -59,18 +59,28 @@ namespace
         void SendMessageToSet(WorldPacket const* data, bool /*self*/) const override
         {
             _sent.push_back(*data);
+            _skipped.push_back(nullptr);
         }
 
-        void SendMessageToSet(WorldPacket const* data, Player const* /*skipped_rcvr*/) const override
+        void SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const override
         {
             _sent.push_back(*data);
+            _skipped.push_back(skipped_rcvr);
         }
 
-        void ClearSentPackets() { _sent.clear(); }
+        void ClearSentPackets()
+        {
+            _sent.clear();
+            _skipped.clear();
+        }
+
         std::vector<WorldPacket> const& SentPackets() const { return _sent; }
+        // The receiver each SendMessageToSet(data, skipped_rcvr) left out, nullptr for the other overload
+        std::vector<Player const*> const& SkippedReceivers() const { return _skipped; }
 
     private:
         mutable std::vector<WorldPacket> _sent;
+        mutable std::vector<Player const*> _skipped;
     };
 
     class TestTransport : public StaticTransport
@@ -1289,7 +1299,8 @@ TEST_F(MovementValidationTest, AckRelayedDuringTeleportKeepsServerFlagsAndTransp
     walkAck << uint32(MOVEMENTFLAG_WATERWALKING | MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT);
     walkAck << uint16(0);
     walkAck << uint32(1000);
-    walkAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ() << StartPos.GetOrientation();
+    walkAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ()
+            << StartPos.GetOrientation();
     walkAck << float(0.0f); // pitch, sent while swimming
     walkAck << uint32(0);   // fallTime
     walkAck << uint32(1);   // applied
@@ -1301,6 +1312,63 @@ TEST_F(MovementValidationTest, AckRelayedDuringTeleportKeepsServerFlagsAndTransp
     EXPECT_FALSE(relay.HasMovementFlag(MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT));
     EXPECT_TRUE(relay.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
     EXPECT_EQ(relay.transport.guid, ship->GetGUID());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AckRelayedDuringTeleportIgnoresClientWrittenFlagsAndTransport)
+{
+    ApplyMovementFlagAuras(PlayerA);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+
+    // CMSG_MOVE_NOT_ACTIVE_MOVER for the player itself stores the client's flags and transport as they come
+    MovementInfo notActive = MakeMovementInfo(PlayerA->GetGUID(), StartPos,
+        MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT | MOVEMENTFLAG_ONTRANSPORT);
+    notActive.transport.guid = ObjectGuid::Create<HighGuid::Mo_Transport>(50099);
+    notActive.transport.pos.Relocate(1.0f, 2.0f, 3.0f, 0.0f);
+    notActive.transport.time = 0;
+    notActive.transport.seat = -1;
+    WorldPacket notActivePacket = BuildMovePacket(CMSG_MOVE_NOT_ACTIVE_MOVER, PlayerA, notActive);
+    PlayerA->GetSession()->HandleMoveNotActiveMover(notActivePacket);
+    PlayerA->ClearSentPackets();
+
+    Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+    WorldPacket walkAck = BuildFlagChangeAckPacket(CMSG_MOVE_WATER_WALK_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos, MOVEMENTFLAG_WATERWALKING, 1);
+    PlayerA->GetSession()->HandleMoveFlagChangeOpcode(walkAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    MovementInfo relay = ReadRelay(PlayerA->SentPackets()[0]);
+    EXPECT_FLOAT_EQ(relay.pos.GetPositionY(), NearbyPos.GetPositionY());
+    EXPECT_TRUE(relay.HasMovementFlag(MOVEMENTFLAG_WATERWALKING));
+    EXPECT_FALSE(relay.HasMovementFlag(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT |
+        MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_TRUE(relay.transport.guid.IsEmpty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AckRelayedDuringTeleportSkipsTheControllerOfAControlledPlayer)
+{
+    // PlayerB controls PlayerA (mind control): B's client sends A's acks, A's own client gets the relay
+    PlayerA->SetGuidValue(UNIT_FIELD_CHARMEDBY, PlayerB->GetGUID());
+    PlayerA->AddUnitState(UNIT_STATE_CHARMED);
+    PlayerB->SetMover(PlayerA);
+    ApplyMovementFlagAuras(PlayerA);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    PlayerA->ClearSentPackets();
+
+    Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+    WorldPacket walkAck = BuildFlagChangeAckPacket(CMSG_MOVE_WATER_WALK_ACK, PlayerA->GetGUID(),
+        PlayerB->GetSession()->GetOrderCounter(), sidePos, MOVEMENTFLAG_WATERWALKING, 1);
+    PlayerB->GetSession()->HandleMoveFlagChangeOpcode(walkAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_FLOAT_EQ(ReadRelay(PlayerA->SentPackets()[0]).pos.GetPositionY(), NearbyPos.GetPositionY());
+    EXPECT_EQ(PlayerA->SkippedReceivers()[0], PlayerB);
+
+    PlayerA->ClearUnitState(UNIT_STATE_CHARMED);
+    PlayerA->SetGuidValue(UNIT_FIELD_CHARMEDBY, ObjectGuid::Empty);
 }
 
 // cppcheck-suppress syntaxError
