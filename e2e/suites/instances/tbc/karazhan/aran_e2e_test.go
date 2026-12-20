@@ -75,8 +75,9 @@ func spellStartHeader(data []byte) (caster uint64, spellID uint32, ok bool) {
 // drink a Mana Potion and Pyroblast 1s later. Either way he leaves the phase at full mana.
 //
 // Drive: a warrior holds Aran. A mage in GM mode, which Mass Polymorph skips, burns his mana with
-// triggered Mana Burn and interrupts the drink. He drinks once per fight, so each case is its own pull;
-// the warrior turning GM mode on makes him evade and reset in between.
+// Mana Burn (54338), cast with the cast-time and cooldown cheats, and interrupts the drink. He drinks
+// once per fight, so each case is its own pull; the warrior turning GM mode on makes him evade and
+// reset in between.
 // Oracle: Aran's spell sequence (SMSG_SPELL_START / SMSG_SPELL_GO) and his mana (UNIT_FIELD_POWER1)
 // after the Pyroblast. Dispel Blizzard is not checked: a triggered spell without a visual sends no
 // SMSG_SPELL_GO, and its effect only shows when a Blizzard is up as the phase starts.
@@ -263,7 +264,7 @@ func TestKarazhan_AranDrinkPhase(t *testing.T) {
 		t.Helper()
 		time.Sleep(time.Until(pyro.at.Add(manaSettle)))
 		cur, max := aranMana()
-		// One regular spell (at most 2850 mana) may go out in between; the old finish left him at max - 32000.
+		// One regular spell (at most 2850 mana) may go out in between.
 		if max == 0 || cur*100 < max*97 {
 			e2eharness.Assertf(t, "%s: Aran left the drink phase at %d/%d mana, not full", name, cur, max)
 		}
@@ -272,7 +273,7 @@ func TestKarazhan_AranDrinkPhase(t *testing.T) {
 
 	{
 		polyStart := pull("NormalFinish")
-		// The old script took any direct hit from here on as an interrupted drink.
+		// A hit during the Mass Polymorph cast must not end the phase.
 		tank.Damage(t, aran, 1_000)
 
 		poly, ok := waitCast(spellAranMassPolymorph, false, polyStart, polyStart.Add(polyLand))
