@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_10 -> 2026_12_20_11
 -- Vengeance Landing coast (Howling Fjord): Fjord Crows and Wild Worgs scavenging the Alliance and Forsaken corpses,
 -- from WotLK Classic (3.4.x) and Retail (9.1.5, 12.0.1) sniffs.
 

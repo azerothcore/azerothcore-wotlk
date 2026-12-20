@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_11 -> 2026_12_20_12
 --
 -- Giant Tidecrawler 23929: 60 spawn points from Retail 12.0.1 CO2s, spaced on a ~33 yd grid along the shore and
 -- out under the water; they wander up to 15 yd (median 13 yd, 75% within 14.5 yd in WotLK Classic and Retail).
