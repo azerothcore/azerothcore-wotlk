@@ -17,9 +17,14 @@ const (
 	spellMindControl uint32 = 605
 	spellBlind       uint32 = 2094
 
+	// Set on the caster while it possesses a unit.
+	unitFlagDisableMove uint32 = 0x00000004
 	// UNIT_FLAG_CONFUSED: with client control lost, the 3.3.5a client only lets an item such
 	// as the PvP trinket be used while this (or FLEEING) is set on the player.
 	unitFlagConfused uint32 = 0x00400000
+
+	// Mind Control and Blind can miss between level 80 players; recast until one lands.
+	castsPerSpell = 3
 )
 
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/23388
@@ -56,48 +61,86 @@ func TestAC_23388_BlindOnMindControlFlagsConfused(t *testing.T) {
 	priest.Learn(t, spellMindControl)
 	rogue.Learn(t, spellBlind)
 	e2eharness.CombatReady(t, priest.World, e2eharness.CombatReadyOpts{Power: true})
-	e2eharness.CombatReady(t, victim.World, e2eharness.CombatReadyOpts{})
 	e2eharness.CombatReady(t, rogue.World, e2eharness.CombatReadyOpts{Power: true})
+	rogue.GM(t, ".cheat cooldown on")
+	rogue.FlushWorld(t)
 	e2eharness.EnableHostilePvP(t, priest, victim)
 	rogue.EnablePvP(t)
 
 	priest.WaitUnitGUID(t, victim.GUID, 10*time.Second)
-	if err := priest.World.SetTarget(victim.GUID); err != nil {
-		e2eharness.Preconditionf(t, "priest SetTarget 0x%X: %v", victim.GUID, err)
-	}
 	priest.Face(t, victim.GUID)
-	priest.CastMust(t, spellMindControl, victim.GUID, 10*time.Second)
-	priest.WaitChanneling(t, spellMindControl, 5*time.Second)
+	possessed := false
+	for attempt := 0; attempt < castsPerSpell && !possessed; attempt++ {
+		priest.CastMust(t, spellMindControl, victim.GUID, 10*time.Second)
+		possessed = waitSelfFlags(priest, unitFlagDisableMove, 2*time.Second)
+		if !possessed {
+			t.Logf("attempt %d: Mind Control did not possess 0x%X, casting again", attempt, victim.GUID)
+		}
+	}
+	if !possessed {
+		e2eharness.Preconditionf(t, "Mind Control never possessed 0x%X in %d casts", victim.GUID, castsPerSpell)
+	}
 
 	rogue.WaitUnitGUID(t, priest.GUID, 10*time.Second)
-	if err := rogue.World.SetTarget(priest.GUID); err != nil {
-		e2eharness.Preconditionf(t, "rogue SetTarget 0x%X: %v", priest.GUID, err)
-	}
 	rogue.Face(t, priest.GUID)
-	rogue.CastMust(t, spellBlind, priest.GUID, 10*time.Second)
-	e2eharness.WaitAura(t, priest.World, spellBlind, 5*time.Second)
+	blinded := false
+	for attempt := 0; attempt < castsPerSpell && !blinded; attempt++ {
+		if selfUnitFlags(priest)&unitFlagDisableMove == 0 {
+			e2eharness.Preconditionf(t, "priest lost the possess before Blind attempt %d (flags=0x%08X)",
+				attempt, selfUnitFlags(priest))
+		}
+		rogue.CastMust(t, spellBlind, priest.GUID, 10*time.Second)
+		blinded = waitSelfAura(priest, spellBlind, 2*time.Second)
+		if !blinded {
+			t.Logf("attempt %d: Blind did not land on 0x%X, casting again", attempt, priest.GUID)
+		}
+	}
+	if !blinded {
+		e2eharness.Preconditionf(t, "Blind never landed on 0x%X in %d casts", priest.GUID, castsPerSpell)
+	}
+	for deadline := time.Now().Add(2 * time.Second); priest.IsChanneling() && time.Now().Before(deadline); {
+		time.Sleep(40 * time.Millisecond)
+	}
 	if priest.IsChanneling() {
 		e2eharness.Preconditionf(t, "priest still channels %d after Blind", priest.ChannelSpell())
 	}
 
 	// Product oracle: the confused flag the client checks before allowing the trinket.
-	var flags uint32
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if obj := priest.World.GetObject(priest.World.CharGUID()); obj != nil {
-			flags = obj.Value(client.UnitFieldFlags)
-			if flags&unitFlagConfused != 0 {
-				break
-			}
-		}
-		time.Sleep(40 * time.Millisecond)
-	}
-	if flags&unitFlagConfused == 0 {
+	if !waitSelfFlags(priest, unitFlagConfused, 3*time.Second) {
 		e2eharness.ConfirmedBugf(t, 23388,
 			"priest 0x%X blinded while channeling Mind Control has no UNIT_FLAG_CONFUSED (flags=0x%08X)",
-			priest.GUID, flags)
+			priest.GUID, selfUnitFlags(priest))
 	}
 
 	t.Logf("PASS AC#23388 priest 0x%X blinded out of Mind Control is flagged confused (flags=0x%08X)",
-		priest.GUID, flags)
+		priest.GUID, selfUnitFlags(priest))
+}
+
+// selfUnitFlags reads UNIT_FIELD_FLAGS from the bot's own player object, or 0 if not cached.
+func selfUnitFlags(bot *e2eharness.ScenarioBot) uint32 {
+	obj := bot.World.GetObject(bot.World.CharGUID())
+	if obj == nil {
+		return 0
+	}
+	return obj.Value(client.UnitFieldFlags)
+}
+
+func waitSelfFlags(bot *e2eharness.ScenarioBot, flags uint32, timeout time.Duration) bool {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); {
+		if selfUnitFlags(bot)&flags == flags {
+			return true
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	return selfUnitFlags(bot)&flags == flags
+}
+
+func waitSelfAura(bot *e2eharness.ScenarioBot, spellID uint32, timeout time.Duration) bool {
+	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); {
+		if bot.HasAura(spellID) {
+			return true
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	return bot.HasAura(spellID)
 }

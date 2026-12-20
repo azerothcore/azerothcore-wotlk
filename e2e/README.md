@@ -142,7 +142,8 @@ go test -tags=e2e ./local/... -count=1 -v -timeout 30m -parallel 1
 | Category | Oracle | Pri | Coverage | Issue |
 |----------|--------|-----|----------|-------|
 | smoke | login / pad tele / relog / world alive | P0 | covered (`TestSmoke_*`) | — |
-| combat/charm | apply/cancel aura | P1 | covered; Yogg MC logout `blocked-harness` (no charm/MC drive) | #25506 |
+| combat/charm | apply/cancel aura | P1 | covered; Yogg MC logout `blocked-harness` (no Yogg-Saron MC drive) | #25506 |
+| combat/charm | a priest Blinded while channeling Mind Control loses the possess and gets UNIT_FLAG_CONFUSED, which the client needs to allow the PvP trinket | P1 | covered (`TestAC_23388_BlindOnMindControlFlagsConfused`) | #23388 |
 | combat/death | die → ghost → release → reclaim; a player raised by a Death Knight's Raise Ally who releases spirit loses the Raise Ally aura and the ghoul despawns | P1 | covered (`TestAC_2605_RaiseAllyReleaseSpiritRemovesGhoul`) | #2605 |
 | combat/pets | summon / GUID / attack / dismiss | P1 | covered; dungeon Raise Dead `blocked-harness` (ready-check / instance summon) | #27081 |
 | combat/pets | Army of the Dead ghouls sent at a target 15 yards away cast both Leap and Claw on it, each read from a ghoul's SMSG_SPELL_GO | P1 | covered (`TestAC_25690_ArmyGhoulsCastClawAndLeap`) | #25690 |
