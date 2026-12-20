@@ -19,8 +19,8 @@
 #include "DatabaseEnv.h"
 #include "Group.h"
 #include "GroupMgr.h"
-#include "LFGMgr.h"
 #include "Language.h"
+#include "LFGMgr.h"
 #include "Log.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
@@ -124,6 +124,72 @@ namespace
         }
 
         return unsynced;
+    }
+
+    // Shared by the uninvite by guid and by name requests, so both follow the same rules
+    void UninviteFromGroupChecked(WorldSession* session, ObjectGuid guid, std::string const& name,
+        std::string const& reason)
+    {
+        Player* player = session->GetPlayer();
+
+        PartyResult res = player->CanUninviteFromGroup(guid);
+        if (res != ERR_PARTY_RESULT_OK)
+        {
+            if (res == ERR_PARTY_LFG_BOOT_NOT_ELIGIBLE_S)
+            {
+                if (Player* kickTarget = ObjectAccessor::FindConnectedPlayer(guid))
+                {
+                    if (Aura* dungeonCooldownAura = kickTarget->GetAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN))
+                    {
+                        int32 elapsedTime = dungeonCooldownAura->GetMaxDuration() - dungeonCooldownAura->GetDuration();
+                        uint32 preventionTime =
+                            sWorld->getIntConfig(CONFIG_LFG_KICK_PREVENTION_TIMER) * IN_MILLISECONDS;
+                        if (static_cast<int32>(preventionTime) > elapsedTime)
+                        {
+                            session->SendPartyResult(PARTY_OP_UNINVITE, name, res,
+                                (preventionTime - elapsedTime) / IN_MILLISECONDS);
+                        }
+                    }
+                }
+            }
+            else
+            {
+                session->SendPartyResult(PARTY_OP_UNINVITE, name, res);
+            }
+
+            return;
+        }
+
+        Group* grp = player->GetGroup();
+        if (!grp)
+            return;
+
+        // Xinef: do not allow to kick with empty reason, this will resend packet with given reason
+        if (grp->isLFGGroup(true) && reason.empty())
+        {
+            session->SendPartyResult(PARTY_OP_UNINVITE, name, ERR_VOTE_KICK_REASON_NEEDED);
+            return;
+        }
+
+        if (grp->IsLeader(guid) && !grp->isLFGGroup(true))
+        {
+            session->SendPartyResult(PARTY_OP_UNINVITE, name, ERR_NOT_LEADER);
+            return;
+        }
+
+        if (grp->IsMember(guid))
+        {
+            Player::RemoveFromGroup(grp, guid, GROUP_REMOVEMETHOD_KICK, player->GetGUID(), reason.c_str());
+            return;
+        }
+
+        if (Player* invited = grp->GetInvited(guid))
+        {
+            invited->UninviteFromGroup(true);
+            return;
+        }
+
+        session->SendPartyResult(PARTY_OP_UNINVITE, name, ERR_TARGET_NOT_IN_GROUP_S);
     }
 }
 
@@ -444,61 +510,7 @@ void WorldSession::HandleGroupUninviteGuidOpcode(WorldPacket& recvData)
 
     sCharacterCache->GetCharacterNameByGuid(guid, name);
 
-    PartyResult res = GetPlayer()->CanUninviteFromGroup(guid);
-    if (res != ERR_PARTY_RESULT_OK)
-    {
-        if (res == ERR_PARTY_LFG_BOOT_NOT_ELIGIBLE_S)
-        {
-            if (Player* kickTarget = ObjectAccessor::FindConnectedPlayer(guid))
-            {
-                if (Aura* dungeonCooldownAura = kickTarget->GetAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN))
-                {
-                    int32 elapsedTime = dungeonCooldownAura->GetMaxDuration() - dungeonCooldownAura->GetDuration();
-                    uint32 preventionTime = sWorld->getIntConfig(CONFIG_LFG_KICK_PREVENTION_TIMER) * IN_MILLISECONDS;
-                    if (static_cast<int32>(preventionTime) > elapsedTime)
-                    {
-                        SendPartyResult(PARTY_OP_UNINVITE, name, res, (preventionTime - elapsedTime) / IN_MILLISECONDS);
-                    }
-                }
-            }
-        } else
-        {
-            SendPartyResult(PARTY_OP_UNINVITE, name, res);
-        }
-
-        return;
-    }
-
-    Group* grp = GetPlayer()->GetGroup();
-    if (!grp)
-        return;
-
-    // Xinef: do not allow to kick with empty reason, this will resend packet with given reason
-    if (grp->isLFGGroup(true) && reason.empty())
-    {
-        SendPartyResult(PARTY_OP_UNINVITE, name, ERR_VOTE_KICK_REASON_NEEDED);
-        return;
-    }
-
-    if (grp->IsLeader(guid) && !grp->isLFGGroup(true))
-    {
-        SendPartyResult(PARTY_OP_UNINVITE, name, ERR_NOT_LEADER);
-        return;
-    }
-
-    if (grp->IsMember(guid))
-    {
-        Player::RemoveFromGroup(grp, guid, GROUP_REMOVEMETHOD_KICK, GetPlayer()->GetGUID(), reason.c_str());
-        return;
-    }
-
-    if (Player* player = grp->GetInvited(guid))
-    {
-        player->UninviteFromGroup(true);
-        return;
-    }
-
-    SendPartyResult(PARTY_OP_UNINVITE, name, ERR_TARGET_NOT_IN_GROUP_S);
+    UninviteFromGroupChecked(this, guid, name, reason);
 }
 
 void WorldSession::HandleGroupUninviteOpcode(WorldPacket& recvData)
@@ -524,26 +536,14 @@ void WorldSession::HandleGroupUninviteOpcode(WorldPacket& recvData)
         return;
     }
 
-    PartyResult res = GetPlayer()->CanUninviteFromGroup(grp->GetMemberGUID(membername));
-    if (res != ERR_PARTY_RESULT_OK)
+    ObjectGuid guid = grp->GetMemberGUID(membername);
+    if (!guid)
     {
-        SendPartyResult(PARTY_OP_UNINVITE, "", res);
-        return;
+        if (Player* invited = grp->GetInvited(membername))
+            guid = invited->GetGUID();
     }
 
-    if (ObjectGuid guid = grp->GetMemberGUID(membername))
-    {
-        Player::RemoveFromGroup(grp, guid, GROUP_REMOVEMETHOD_KICK, GetPlayer()->GetGUID());
-        return;
-    }
-
-    if (Player* player = grp->GetInvited(membername))
-    {
-        player->UninviteFromGroup(true);
-        return;
-    }
-
-    SendPartyResult(PARTY_OP_UNINVITE, membername, ERR_TARGET_NOT_IN_GROUP_S);
+    UninviteFromGroupChecked(this, guid, membername, "");
 }
 
 void WorldSession::HandleGroupSetLeaderOpcode(WorldPacket& recvData)
