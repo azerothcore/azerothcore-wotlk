@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_01 -> 2026_12_20_02
 -- Black Blood of Draenor: at 25% health, run to an idle full-health Black Blood, which becomes a Draenor Blood Terror
 UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` = 23286;
 
