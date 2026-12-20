@@ -53,7 +53,8 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
-#include <boost/algorithm/string.hpp>
+#include <array>
+#include <boost/regex.hpp>
 #include <numeric>
 
 ScriptMapMap sSpellScripts;
@@ -218,7 +219,8 @@ bool normalizePlayerName(std::string& name)
         return false;
 
     wstrToLower(tmp);
-    if (!tmp.empty())
+    // Keep leading sharp s (ß) unchanged; the client does not uppercase it to U+1E9E
+    if (!tmp.empty() && tmp[0] != 0x00DF)
         tmp[0] = wcharToUpper(tmp[0]);
 
     if (!WStrToUtf8(tmp, name))
@@ -295,6 +297,25 @@ bool SpellClickInfo::IsFitToRequirements(Unit const* clicker, Unit const* clicke
 
     return true;
 }
+
+struct ObjectMgr::NameValidationRegexContainer
+{
+    // Slots 0..TOTAL_LOCALES-1 hold per-locale patterns; slot TOTAL_LOCALES holds language == -1 patterns.
+    std::array<std::vector<boost::wregex>, TOTAL_LOCALES + 1> Patterns;
+
+    // Set by SelectFallbackLocale(): the list size a locale is compared against, and the locale whose patterns
+    // are also used by locales without a real list of their own
+    std::size_t ReferenceSize = 0;
+    std::size_t FallbackBucket = LOCALE_enUS;
+
+    bool AddPattern(char const* pattern, int32 language, char const* dbcName);
+    void SelectFallbackLocale(LocaleConstant defaultLocale);
+    bool Match(std::wstring const& wname, LocaleConstant locale) const;
+
+private:
+    bool HasNoRealList(std::size_t bucket) const;
+    bool MatchBucket(std::wstring const& wname, std::size_t bucket) const;
+};
 
 ObjectMgr::ObjectMgr():
     _auctionId(1),
@@ -9328,6 +9349,151 @@ void ObjectMgr::LoadCreatureQuestEnders()
     }
 }
 
+namespace
+{
+    // Lowercase non-escape characters (boost::regex::icase only folds ASCII in the C locale)
+    // and map \< / \> to Unicode-aware word boundaries so non-ASCII letters act as word characters.
+    std::wstring PrepareNameFilterPattern(std::wstring_view raw)
+    {
+        static constexpr wchar_t const* WORD_START = L"(?<![0-9A-Za-z_\\x{0080}-\\x{FFFF}])";
+        static constexpr wchar_t const* WORD_END = L"(?![0-9A-Za-z_\\x{0080}-\\x{FFFF}])";
+
+        std::wstring out;
+        out.reserve(raw.size() + 64);
+
+        for (std::size_t i = 0; i < raw.size(); ++i)
+        {
+            if (raw[i] == L'\\' && i + 1 < raw.size())
+            {
+                if (raw[i + 1] == L'<')
+                {
+                    out.append(WORD_START);
+                    ++i;
+                    continue;
+                }
+
+                if (raw[i + 1] == L'>')
+                {
+                    out.append(WORD_END);
+                    ++i;
+                    continue;
+                }
+
+                out.push_back(raw[i]);
+                out.push_back(raw[i + 1]);
+                ++i;
+                continue;
+            }
+
+            out.push_back(wcharToLower(raw[i]));
+        }
+
+        return out;
+    }
+
+    LocaleConstant ResolveNameFilterLocale(LocaleConstant locale)
+    {
+        return static_cast<std::size_t>(locale) < TOTAL_LOCALES ? locale : sWorld->GetDefaultDbcLocale();
+    }
+
+    // Names ending in "gm" are refused regardless of the DBC filters, so players cannot pose as GMs
+    bool HasGmSuffix(std::wstring const& lowerName)
+    {
+        return lowerName.size() >= 2 && lowerName[lowerName.size() - 2] == L'g' && lowerName.back() == L'm';
+    }
+}
+
+bool ObjectMgr::NameValidationRegexContainer::AddPattern(char const* pattern, int32 language, char const* dbcName)
+{
+    if (!pattern || !*pattern)
+        return false;
+
+    if (language != -1 && (language < 0 || language >= TOTAL_LOCALES))
+    {
+        LOG_ERROR("server.loading", "{} has pattern \"{}\" with invalid language {}", dbcName, pattern, language);
+        return false;
+    }
+
+    std::wstring wpattern;
+    if (!Utf8toWStr(pattern, wpattern))
+    {
+        LOG_ERROR("server.loading", "{} has invalid UTF-8 pattern \"{}\"", dbcName, pattern);
+        return false;
+    }
+
+    std::size_t const bucket = language == -1
+        ? static_cast<std::size_t>(TOTAL_LOCALES)
+        : static_cast<std::size_t>(language);
+
+    try
+    {
+        Patterns[bucket].emplace_back(
+            PrepareNameFilterPattern(wpattern),
+            boost::regex::perl | boost::regex::icase | boost::regex::optimize);
+        return true;
+    }
+    catch (boost::regex_error const& e)
+    {
+        LOG_ERROR("server.loading", "{} has invalid regex pattern \"{}\": {}", dbcName, pattern, e.what());
+        return false;
+    }
+}
+
+bool ObjectMgr::NameValidationRegexContainer::HasNoRealList(std::size_t bucket) const
+{
+    // Less than a tenth of the reference list means the DBC has no real list for this locale (ruRU has a
+    // single NamesReserved.dbc row; locales registered by modules, 9 to 15, are kept as they are and have
+    // no rows). The TOTAL_LOCALES check is only a bounds guard: Match() callers map larger values to DBC.Locale.
+    return bucket >= TOTAL_LOCALES || Patterns[bucket].size() * 10 < ReferenceSize;
+}
+
+void ObjectMgr::NameValidationRegexContainer::SelectFallbackLocale(LocaleConstant defaultLocale)
+{
+    std::size_t largestBucket = 0;
+    for (std::size_t bucket = 1; bucket < TOTAL_LOCALES; ++bucket)
+        if (Patterns[bucket].size() > Patterns[largestBucket].size())
+            largestBucket = bucket;
+
+    // Compare against the enUS list, or against the largest list if the DBC has no enUS rows
+    ReferenceSize = Patterns[LOCALE_enUS].empty() ? Patterns[largestBucket].size() : Patterns[LOCALE_enUS].size();
+
+    // Use the default DBC locale; if it has no real list either, enUS, then the locale with the largest list
+    FallbackBucket = largestBucket;
+    for (std::size_t bucket : { static_cast<std::size_t>(defaultLocale), static_cast<std::size_t>(LOCALE_enUS) })
+    {
+        if (!HasNoRealList(bucket))
+        {
+            FallbackBucket = bucket;
+            break;
+        }
+    }
+}
+
+bool ObjectMgr::NameValidationRegexContainer::MatchBucket(std::wstring const& wname, std::size_t bucket) const
+{
+    for (boost::wregex const& regex : Patterns[bucket])
+        if (boost::regex_search(wname, regex))
+            return true;
+
+    return false;
+}
+
+bool ObjectMgr::NameValidationRegexContainer::Match(std::wstring const& wname, LocaleConstant locale) const
+{
+    if (MatchBucket(wname, TOTAL_LOCALES))
+        return true;
+
+    std::size_t const localeBucket = static_cast<std::size_t>(locale);
+    if (localeBucket < TOTAL_LOCALES && MatchBucket(wname, localeBucket))
+        return true;
+
+    // A locale without a real list of its own also uses the fallback locale's patterns
+    if (localeBucket != FallbackBucket && HasNoRealList(localeBucket))
+        return MatchBucket(wname, FallbackBucket);
+
+    return false;
+}
+
 void ObjectMgr::LoadReservedPlayerNamesDB()
 {
     uint32 oldMSTime = getMSTime();
@@ -9368,6 +9534,8 @@ void ObjectMgr::LoadReservedPlayerNamesDB()
 
 void ObjectMgr::LoadReservedPlayerNamesDBC()
 {
+    _reservedNamesDbcValidators.reset();
+
     if (!sWorld->getBoolConfig(CONFIG_STRICT_NAMES_RESERVED))
     {
         LOG_WARN("server.loading", ">> Loaded 0 reserved names from DBC. Config option disabled.");
@@ -9376,55 +9544,54 @@ void ObjectMgr::LoadReservedPlayerNamesDBC()
 
     uint32 oldMSTime = getMSTime();
 
+    auto validators = std::make_unique<NameValidationRegexContainer>();
     uint32 count = 0;
 
     for (NamesReservedEntry const* reservedStore : sNamesReservedStore)
     {
-        std::wstring wstr;
-
-        Utf8toWStr(reservedStore->Pattern, wstr);
-
-        // DBC does not have clean entries, remove the junk.
-        boost::algorithm::replace_all(wstr, "\\<", "");
-        boost::algorithm::replace_all(wstr, "\\>", "");
-
-        _reservedNamesStore.insert(wstr);
-        count++;
+        if (validators->AddPattern(reservedStore->Pattern, reservedStore->Language, "NamesReserved.dbc"))
+            ++count;
     }
+
+    validators->SelectFallbackLocale(sWorld->GetDefaultDbcLocale());
+    _reservedNamesDbcValidators = std::move(validators);
 
     LOG_INFO("server.loading", ">> Loaded {} reserved names from DBC in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
 
-bool ObjectMgr::IsReservedName(std::string_view name) const
+bool ObjectMgr::IsReservedNameDB(std::wstring const& wname) const
 {
-    // pussywizard
-    if (name.size() >= 2 && (name[name.size() - 2] == 'G' || name[name.size() - 2] == 'g') && (name[name.size() - 1] == 'M' || name[name.size() - 1] == 'm'))
-        return true;
+    return _reservedNamesStore.find(wname) != _reservedNamesStore.end();
+}
 
+bool ObjectMgr::IsReservedName(std::string_view name, LocaleConstant locale) const
+{
     std::wstring wstr;
-    if (!Utf8toWStr (name, wstr))
+    if (!Utf8toWStr(name, wstr))
         return false;
 
     wstrToLower(wstr);
 
-    return _reservedNamesStore.find(wstr) != _reservedNamesStore.end();
+    if (HasGmSuffix(wstr) || IsReservedNameDB(wstr))
+        return true;
+
+    return _reservedNamesDbcValidators && _reservedNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale));
 }
 
 void ObjectMgr::AddReservedPlayerName(std::string const& name)
 {
-    if (!IsReservedName(name))
+    std::wstring wstr;
+    if (!Utf8toWStr(name, wstr))
     {
-        std::wstring wstr;
-        if (!Utf8toWStr(name, wstr))
-        {
-            LOG_ERROR("server", "Could not add invalid name to reserved player names: {}", name);
-            return;
-        }
-        wstrToLower(wstr);
+        LOG_ERROR("server", "Could not add invalid name to reserved player names: {}", name);
+        return;
+    }
 
-        _reservedNamesStore.insert(wstr);
+    wstrToLower(wstr);
 
+    if (_reservedNamesStore.insert(wstr).second)
+    {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_RESERVED_PLAYER_NAME);
         stmt->SetData(0, name);
         CharacterDatabase.Execute(stmt);
@@ -9471,6 +9638,8 @@ void ObjectMgr::LoadProfanityNamesFromDB()
 
 void ObjectMgr::LoadProfanityNamesFromDBC()
 {
+    _profanityNamesDbcValidators.reset();
+
     if (!sWorld->getBoolConfig(CONFIG_STRICT_NAMES_PROFANITY))
     {
         LOG_WARN("server.loading", ">> Loaded 0 profanity names from DBC. Config option disabled.");
@@ -9479,55 +9648,54 @@ void ObjectMgr::LoadProfanityNamesFromDBC()
 
     uint32 oldMSTime = getMSTime();
 
+    auto validators = std::make_unique<NameValidationRegexContainer>();
     uint32 count = 0;
 
     for (NamesProfanityEntry const* profanityStore : sNamesProfanityStore)
     {
-        std::wstring wstr;
-
-        Utf8toWStr(profanityStore->Pattern, wstr);
-
-        // DBC does not have clean entries, remove the junk.
-        boost::algorithm::replace_all(wstr, "\\<", "");
-        boost::algorithm::replace_all(wstr, "\\>", "");
-
-        _profanityNamesStore.insert(wstr);
-        count++;
+        if (validators->AddPattern(profanityStore->Pattern, profanityStore->Language, "NamesProfanity.dbc"))
+            ++count;
     }
+
+    validators->SelectFallbackLocale(sWorld->GetDefaultDbcLocale());
+    _profanityNamesDbcValidators = std::move(validators);
 
     LOG_INFO("server.loading", ">> Loaded {} profanity names from DBC in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
 
-bool ObjectMgr::IsProfanityName(std::string_view name) const
+bool ObjectMgr::IsProfanityNameDB(std::wstring const& wname) const
 {
-    // pussywizard
-    if (name.size() >= 2 && (name[name.size() - 2] == 'G' || name[name.size() - 2] == 'g') && (name[name.size() - 1] == 'M' || name[name.size() - 1] == 'm'))
-        return true;
+    return _profanityNamesStore.find(wname) != _profanityNamesStore.end();
+}
 
+bool ObjectMgr::IsProfanityName(std::string_view name, LocaleConstant locale) const
+{
     std::wstring wstr;
-    if (!Utf8toWStr (name, wstr))
+    if (!Utf8toWStr(name, wstr))
         return false;
 
     wstrToLower(wstr);
 
-    return _profanityNamesStore.find(wstr) != _profanityNamesStore.end();
+    if (IsProfanityNameDB(wstr))
+        return true;
+
+    return _profanityNamesDbcValidators && _profanityNamesDbcValidators->Match(wstr, ResolveNameFilterLocale(locale));
 }
 
 void ObjectMgr::AddProfanityPlayerName(std::string const& name)
 {
-    if (!IsProfanityName(name))
+    std::wstring wstr;
+    if (!Utf8toWStr(name, wstr))
     {
-        std::wstring wstr;
-        if (!Utf8toWStr(name, wstr))
-        {
-            LOG_ERROR("server", "Could not add invalid name to profanity player names: {}", name);
-            return;
-        }
-        wstrToLower(wstr);
+        LOG_ERROR("server", "Could not add invalid name to profanity player names: {}", name);
+        return;
+    }
 
-        _profanityNamesStore.insert(wstr);
+    wstrToLower(wstr);
 
+    if (_profanityNamesStore.insert(wstr).second)
+    {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_PROFANITY_PLAYER_NAME);
         stmt->SetData(0, name);
         CharacterDatabase.Execute(stmt);
@@ -9674,7 +9842,7 @@ bool isValidString(std::wstring wstr, uint32 strictMask, bool numericOrSpace, bo
     return false;
 }
 
-uint8 ObjectMgr::CheckPlayerName(std::string_view name, bool create)
+uint8 ObjectMgr::CheckPlayerName(std::string_view name, bool create, LocaleConstant locale)
 {
     std::wstring wname;
 
@@ -9702,13 +9870,24 @@ uint8 ObjectMgr::CheckPlayerName(std::string_view name, bool create)
         if (wname[i] == wname[i - 1] && wname[i] == wname[i - 2])
             return CHAR_NAME_THREE_CONSECUTIVE;
 
-    // Check Reserved Name
-    if (sObjectMgr->IsReservedName(name))
-        return CHAR_NAME_RESERVED;
+    // DBC regex filters apply on create/rename; at login (create == false) keep only DB exact matches
+    // so existing characters are not forced to rename by substring patterns or a different client locale.
+    if (create)
+    {
+        if (sObjectMgr->IsReservedName(name, locale))
+            return CHAR_NAME_RESERVED;
 
-    // Check Profanity Name
-    if (sObjectMgr->IsProfanityName(name))
-        return CHAR_NAME_PROFANE;
+        if (sObjectMgr->IsProfanityName(name, locale))
+            return CHAR_NAME_PROFANE;
+    }
+    else
+    {
+        if (sObjectMgr->IsReservedNameDB(wname))
+            return CHAR_NAME_RESERVED;
+
+        if (sObjectMgr->IsProfanityNameDB(wname))
+            return CHAR_NAME_PROFANE;
+    }
 
     return CHAR_NAME_SUCCESS;
 }
@@ -9720,7 +9899,7 @@ uint32 ObjectMgr::GetMaxQuestRequiredSkillPoints()
     return std::max<uint32>(MAX_WOTLK_SKILL_VALUE, sWorld->GetConfigMaxSkillValue());
 }
 
-bool ObjectMgr::IsValidCharterName(std::string_view name)
+bool ObjectMgr::IsValidCharterName(std::string_view name, LocaleConstant locale)
 {
     std::wstring wname;
     if (!Utf8toWStr(name, wname))
@@ -9733,12 +9912,15 @@ bool ObjectMgr::IsValidCharterName(std::string_view name)
     if (wname.size() < minName)
         return false;
 
-    // Check Reserved Name
-    if (sObjectMgr->IsReservedName(name))
+    // The client checks guild and arena team names against the profanity filters only, not NamesReserved.dbc,
+    // so only the reserved names from the DB and the gm suffix block apply here
+    std::wstring lowerName = wname;
+    wstrToLower(lowerName);
+    if (HasGmSuffix(lowerName) || sObjectMgr->IsReservedNameDB(lowerName))
         return false;
 
     // Check Profanity Name
-    if (sObjectMgr->IsProfanityName(name))
+    if (sObjectMgr->IsProfanityName(name, locale))
         return false;
 
     uint32 strictMask = sWorld->getIntConfig(CONFIG_STRICT_CHARTER_NAMES);
@@ -9760,7 +9942,7 @@ bool ObjectMgr::IsValidChannelName(std::string const& name)
     return isValidString(wname, strictMask, true);
 }
 
-PetNameInvalidReason ObjectMgr::CheckPetName(std::string_view name)
+PetNameInvalidReason ObjectMgr::CheckPetName(std::string_view name, LocaleConstant locale)
 {
     std::wstring wname;
     if (!Utf8toWStr(name, wname))
@@ -9778,11 +9960,11 @@ PetNameInvalidReason ObjectMgr::CheckPetName(std::string_view name)
         return PET_NAME_MIXED_LANGUAGES;
 
     // Check Reserved Name
-    if (sObjectMgr->IsReservedName(name))
+    if (sObjectMgr->IsReservedName(name, locale))
         return PET_NAME_RESERVED;
 
     // Check Profanity Name
-    if (sObjectMgr->IsProfanityName(name))
+    if (sObjectMgr->IsProfanityName(name, locale))
         return PET_NAME_PROFANE;
 
     return PET_NAME_SUCCESS;

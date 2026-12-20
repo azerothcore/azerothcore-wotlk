@@ -656,7 +656,15 @@ IPLocationFile = ""
 
 #
 #    AllowLoggingIPAddressesInDatabase
-#        Description: Specifies if IP addresses can be logged to the database
+#        Description: Store player IP addresses in the database. When disabled, "0.0.0.0" is
+#                     stored instead in account.last_ip, account.last_attempt_ip, log_money,
+#                     log_arena_memberstats, log_encounter and logs_ip_actions.
+#                     Log messages still carry the real address, also when a DB appender
+#                     (Appender type 3) writes them to the logs table. IP bans are stored
+#                     as given. The authserver has its own setting for the IPs it stores.
+#                     Accounts locked to an IP cannot log in while this is disabled, as the
+#                     worldserver can't store the IP they are locked to. Country locks are
+#                     unaffected.
 #        Default:     1 - (Enabled)
 #                     0 - (Disabled)
 
@@ -2014,8 +2022,16 @@ DeclinedNames = 0
 
 #
 #    StrictNames.Reserved
-#        Description: Use the Reserved Filter from DBC.
-#                     Prevents Player, Pet & Charter names from containing reserved names.
+#        Description: Use the Reserved Filter from DBC (NamesReserved.dbc) for the client's locale.
+#                     Prevents Player & Pet names from containing reserved names.
+#                     Guild and arena team names are not checked against it.
+#                     Locales with (almost) no list of their own in the DBC (less than a
+#                     tenth of the enUS list: ruRU, locales added by modules) also use
+#                     the patterns of the DBC.Locale locale.
+#                     If DBC.Locale has no list either, enUS (or else the locale with the
+#                     largest list) is used instead.
+#                     Names in the reserved_name table and names ending in "gm" are
+#                     refused regardless of this option.
 #        Default:     1 - Enabled
 #                     0 - Disabled
 
@@ -2023,8 +2039,13 @@ StrictNames.Reserved = 1
 
 #
 #    StrictNames.Profanity
-#        Description: Use the Profanity Filter from DBC.
+#        Description: Use the Profanity Filter from DBC (NamesProfanity.dbc) for the client's locale.
 #                     Prevents Player, Pet & Charter names from containing profanity.
+#                     Locales with (almost) no list of their own in the DBC (less than a
+#                     tenth of the enUS list: locales added by modules) also use the
+#                     patterns of the DBC.Locale locale.
+#                     If DBC.Locale has no list either, enUS (or else the locale with the
+#                     largest list) is used instead.
 #        Default:     1 - Enabled
 #                     0 - Disabled
 
@@ -2482,15 +2503,6 @@ SkillChance.MiningSteps   = 0
 SkillChance.SkinningSteps = 0
 
 #
-#    OffhandCheckAtSpellUnlearn
-#        Description: Unlearning certain spells can change offhand weapon restrictions
-#                     for equip slots.
-#        Default:     1 - (Recheck offhand slot weapon at unlearning a spell)
-#                     0 - (Recheck offhand slot weapon only at zone update)
-
-OffhandCheckAtSpellUnlearn = 1
-
-#
 ###################################################################################################
 
 ###################################################################################################
@@ -2771,30 +2783,6 @@ DurabilityLoss.OnSpiritResurrect = 25
 #        Default:     0.5 - (100/0.5 = 200, Each 200 damage one equipped item will use durability)
 
 DurabilityLossChance.Damage = 0.5
-
-#
-#    DurabilityLossChance.Absorb
-#        Description: Chance to lose durability on one equipped armor item when absorbing damage.
-#        Default:     0.5 - (100/0.5 = 200, Each 200 absorbed damage one equipped item will lose
-#                           durability)
-
-DurabilityLossChance.Absorb = 0.5
-
-#
-#    DurabilityLossChance.Parry
-#        Description: Chance to lose durability on main weapon when parrying attacks.
-#        Default:     0.05 - (100/0.05 = 2000, Each 2000 parried damage the main weapon will lose
-#                            durability)
-
-DurabilityLossChance.Parry = 0.05
-
-#
-#    DurabilityLossChance.Block
-#        Description: Chance to lose durability on shield when blocking attacks.
-#        Default:     0.05 - (100/0.05 = 2000, Each 2000 blocked damage the shield will lose
-#                            durability)
-
-DurabilityLossChance.Block = 0.05
 
 #
 ###################################################################################################
@@ -3332,13 +3320,6 @@ Creature.RepositionAgainstNpcs = 1
 
 Creature.MovingStopTimeForPlayer = 180000
 
-#    WaypointMovementStopTimeForPlayer
-#        Description: Specifies the time (in seconds) that a creature with waypoint
-#                     movement will wait after a player interacts with it.
-#        default:     120
-
-WaypointMovementStopTimeForPlayer = 120
-
 #    NpcRegenHPIfTargetIsUnreachable
 #        Description: Regenerates HP for Creatures in Raids if they cannot reach the target.
 #                     Keep disabled if you are experiencing mmaps/pathing issues.
@@ -3759,8 +3740,10 @@ Guild.EventLogRecordsCount = 100
 
 #
 #    Guild.ResetHour
-#        Description: Hour of the day when the daily cap resets occur.
-#        Range:       0-23
+#        Description: Hour of the day when the guild bank daily withdrawal limits (money and items
+#                     per member) reset. A changed value applies from the reset after the one
+#                     already scheduled.
+#        Range:       0-23. Values above 23 are rejected and the default is used.
 #        Default:     6 - (06:00 AM)
 
 Guild.ResetHour = 6
@@ -4499,6 +4482,31 @@ MailDeliveryDelay = 3600
 Mail.PushInboxOnDelivery = 0
 
 #
+#    Mail.AutoRefillInbox
+#        Description: Send the inbox to the client shortly after the player deletes a mail or
+#                     returns it to the sender, while more mail is waiting on the server than the
+#                     client shows (50 mails, or fewer when they don't fit into one packet).
+#                     The client then removes the mail only from its cached list and will not ask
+#                     the server for the rest for about a minute, so the waiting mail stays hidden
+#                     until that minute is up, or until the player /reloads or relogs.
+#                     Pushing the inbox fills the list up in place: mail the client already shows
+#                     keeps its place and the waiting mail is added below it. If a shown mail is
+#                     gone from the server in the meantime (e.g. it expired), or none of the
+#                     waiting mail fits into the packet, nothing is pushed and the client keeps
+#                     its list until it asks again.
+#                     The value is roughly how long (in milliseconds) the server waits after a
+#                     removal before it sends the inbox. Each removal restarts the wait, so a burst
+#                     of removals costs one inbox packet.
+#                     This is not something a retail server does, and every push costs one inbox
+#                     packet (up to ~32KB), so leave it off unless the hidden mail is a problem on
+#                     your realm.
+#        Range:       0-60000. Higher values are rejected and the default is used.
+#        Default:     0   - (Disabled)
+#                     500 - (Suggested when enabled)
+
+Mail.AutoRefillInbox = 0
+
+#
 #     LevelReq.Mail
 #        Description: Level requirement for characters to be able to send and receive mails.
 #        Default:     1
@@ -4887,7 +4895,9 @@ MaxRecruitAFriendBonusDistance = 100
 #
 #    Calendar.DeleteOldEventsHour
 #        Description: Hour of the day when the daily deletion of old calendar events occurs.
-#        Range:       0-23
+#                     A changed value applies from the deletion after the one already
+#                     scheduled. A deletion missed while the server was down runs at startup.
+#        Range:       0-23. Values above 23 are rejected and the default is used.
 #        Default:     6 - (06:00 AM)
 
 Calendar.DeleteOldEventsHour = 6

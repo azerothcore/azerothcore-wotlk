@@ -530,6 +530,9 @@ public:
     ObjectGuid::LowType GetGuidLow() const;
     void SetSecurity(AccountTypes security) { _security = security; }
     std::string const& GetRemoteAddress() { return m_Address; }
+    // Address to store in DB rows: "0.0.0.0" when AllowLoggingIPAddressesInDatabase is disabled
+    static std::string GetLoggableAddress(std::string const& address);
+    std::string GetLoggableRemoteAddress() const { return GetLoggableAddress(m_Address); }
     void SetPlayer(Player* player);
     uint8 Expansion() const { return m_expansion; }
 
@@ -599,7 +602,8 @@ public:
     void SendShowBank(ObjectGuid guid);
     bool CanOpenMailBox(ObjectGuid guid);
     void SendShowMailBox(ObjectGuid guid);
-    void SendMailList();
+    void SendMailList(bool keepShownOrder = false);
+    void ScheduleMailListRefill(uint32 removedMailId);
     void SendTabardVendorActivate(ObjectGuid guid);
     void SendSpiritResurrect();
     void SendBindPoint(Creature* npc);
@@ -1414,6 +1418,8 @@ private:
     bool _kicked;
     // Packets cooldown
     time_t _calendarEventCreationCooldown;
+    uint32 _mailListRefillTimer;
+    std::vector<uint32> _shownMailIds;
 
     // Addon Message count for Metric
     std::atomic<uint32> _addonMessageReceiveCount;

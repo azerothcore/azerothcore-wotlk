@@ -142,7 +142,7 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
             return;
         }
 
-        if (!ObjectMgr::IsValidCharterName(name))
+        if (!ObjectMgr::IsValidCharterName(name, GetSessionDbLocaleIndex()))
         {
             Guild::SendCommandResult(this, GUILD_COMMAND_CREATE, ERR_GUILD_NAME_INVALID, name);
             return;
@@ -155,7 +155,7 @@ void WorldSession::HandlePetitionBuyOpcode(WorldPacket& recvData)
             SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, name, "", ERR_ARENA_TEAM_NAME_EXISTS_S);
             return;
         }
-        if (!ObjectMgr::IsValidCharterName(name))
+        if (!ObjectMgr::IsValidCharterName(name, GetSessionDbLocaleIndex()))
         {
             SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, name, "", ERR_ARENA_TEAM_NAME_INVALID);
             return;
@@ -360,7 +360,7 @@ void WorldSession::HandlePetitionRenameOpcode(WorldPacket& recvData)
             Guild::SendCommandResult(this, GUILD_COMMAND_CREATE, ERR_GUILD_NAME_EXISTS_S, newName);
             return;
         }
-        if (!ObjectMgr::IsValidCharterName(newName))
+        if (!ObjectMgr::IsValidCharterName(newName, GetSessionDbLocaleIndex()))
         {
             Guild::SendCommandResult(this, GUILD_COMMAND_CREATE, ERR_GUILD_NAME_INVALID, newName);
             return;
@@ -373,7 +373,7 @@ void WorldSession::HandlePetitionRenameOpcode(WorldPacket& recvData)
             SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, newName, "", ERR_ARENA_TEAM_NAME_EXISTS_S);
             return;
         }
-        if (!ObjectMgr::IsValidCharterName(newName))
+        if (!ObjectMgr::IsValidCharterName(newName, GetSessionDbLocaleIndex()))
         {
             SendArenaTeamCommandResult(ERR_ARENA_TEAM_CREATE_S, newName, "", ERR_ARENA_TEAM_NAME_INVALID);
             return;
@@ -680,9 +680,11 @@ void WorldSession::HandleTurnInPetitionOpcode(WorldPacket& recvData)
         return;
     }
 
+    // Creating the guild/arena team erases the owner's petition from PetitionStore, so don't use it afterwards
     ObjectGuid ownerGuid = petition->ownerGuid;
     uint8 type = petition->petitionType;
     std::string name = petition->petitionName;
+    uint32 petitionId = petition->petitionId;
 
     // Only the petition owner can turn in the petition
     if (_player->GetGUID() != ownerGuid)
@@ -814,11 +816,11 @@ void WorldSession::HandleTurnInPetitionOpcode(WorldPacket& recvData)
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PETITION_BY_ID);
-    stmt->SetData(0, petition->petitionId);
+    stmt->SetData(0, petitionId);
     trans->Append(stmt);
 
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PETITION_SIGNATURE_BY_ID);
-    stmt->SetData(0, petition->petitionId);
+    stmt->SetData(0, petitionId);
     trans->Append(stmt);
 
     CharacterDatabase.CommitTransaction(trans);

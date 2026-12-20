@@ -18,7 +18,6 @@
 #include "WorldSocket.h"
 #include "AccountMgr.h"
 #include "AddonMgr.h"
-#include "Config.h"
 #include "CryptoHash.h"
 #include "CryptoRandom.h"
 #include "DatabaseEnv.h"
@@ -641,8 +640,10 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
 
     AccountInfo account(result->Fetch());
 
+    std::string ipAddress = GetRemoteIpAddress().to_string();
+
     // For hook purposes, we get Remoteaddress at this point.
-    std::string address = sConfigMgr->GetOption<bool>("AllowLoggingIPAddressesInDatabase", true, true) ? GetRemoteIpAddress().to_string() : "0.0.0.0";
+    std::string address = WorldSession::GetLoggableAddress(ipAddress);
 
     LoginDatabasePreparedStatement* stmt = nullptr;
 
@@ -682,7 +683,7 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         if (wardenActive && account.OS != "Win" && account.OS != "OSX")
         {
             SendAuthResponseError(AUTH_REJECT);
-            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Client {} attempted to log in using invalid client OS ({}).", address, account.OS);
+            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Client {} attempted to log in using invalid client OS ({}).", ipAddress, account.OS);
             DelayedCloseSocket();
             return;
         }
@@ -701,21 +702,28 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         if (sha.GetDigest() != authSession->Digest)
         {
             SendAuthResponseError(AUTH_FAILED);
-            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Authentication failed for account: {} ('{}') address: {}", account.Id, authSession->Account, address);
+            LOG_ERROR("network", "WorldSocket::HandleAuthSession: Authentication failed for account: {} ('{}') address: {}", account.Id, authSession->Account, ipAddress);
             DelayedCloseSocket();
             return;
         }
 
-        if (IpLocationRecord const* location = sIPLocation->GetLocationRecord(address))
+        if (IpLocationRecord const* location = sIPLocation->GetLocationRecord(ipAddress))
             _ipCountry = location->CountryCode;
 
-        ///- Re-check ip locking (same check as in auth).
+        ///- Re-check ip locking.
         if (account.IsLockedToIP)
         {
-            if (account.LastIP != address)
+            // Refuse outright without IP logging: admitting the account would replace the IP it is locked to with
+            // the placeholder, and the authserver would then reject every later login
+            bool const ipLoggingEnabled = sWorld->getBoolConfig(CONFIG_ALLOW_LOGGING_IP_ADDRESSES_IN_DATABASE);
+            if (!ipLoggingEnabled || account.LastIP != ipAddress)
             {
                 SendAuthResponseError(AUTH_FAILED);
-                LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, address);
+                if (!ipLoggingEnabled)
+                    LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account is locked to an IP, but AllowLoggingIPAddressesInDatabase is disabled).");
+                else
+                    LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Sent Auth Response (Account IP differs. Original IP: {}, new IP: {}).", account.LastIP, ipAddress);
+
                 // We could log on hook only instead of an additional db log, however action logger is config based. Better keep DB logging as well
                 sScriptMgr->OnFailedAccountLogin(account.Id);
                 DelayedCloseSocket();
@@ -763,14 +771,14 @@ void WorldSocket::HandleAuthSessionCallback(std::shared_ptr<ClientAuthSession> a
         SendAuthResponseError(AUTH_REJECT);
         LOG_ERROR("network",
             "WorldSocket::HandleAuthSession: Rejecting account {} ('{}') from {} due to invalid addon info.",
-            account.Id, authSession->Account, address);
+            account.Id, authSession->Account, ipAddress);
         DelayedCloseSocket();
         return;
     }
 
     if (!sToCloud9Sidecar->ClusterModeEnabled())
     {
-        LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, address);
+        LOG_DEBUG("network", "WorldSocket::HandleAuthSession: Client '{}' authenticated successfully from {}.", authSession->Account, ipAddress);
 
         // Update the last_ip in the database as it was successful for login
         stmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_LAST_IP);

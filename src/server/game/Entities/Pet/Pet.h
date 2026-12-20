@@ -144,6 +144,11 @@ public:
     uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
     void ResetAuraUpdateMaskForRaid() { m_auraRaidUpdateMask = 0; }
+    // Aura list last sent to the owner's out-of-range group members in SMSG_PARTY_MEMBER_STATS
+    PartyMemberAuraList const& GetSentPartyAuras() const { return _sentPartyAuras; }
+    void SetSentPartyAuras(PartyMemberAuraList const& auras) { _sentPartyAuras = auras; }
+    // The next update resends every entry, clearing what the viewers may still hold
+    void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
 
     DeclinedName const* GetDeclinedNames() const { return m_declinedname.get(); }
 
@@ -172,6 +177,8 @@ protected:
     uint32     m_tempspell;
 
 private:
+    PartyMemberAuraList _sentPartyAuras;
+
     void SaveToDB(uint32, uint8, uint32) override                // override of Creature::SaveToDB     - must not be called
     {
         ABORT();
