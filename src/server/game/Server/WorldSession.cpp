@@ -141,6 +141,7 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
     m_currentVendorEntry(0),
     _calendarEventCreationCooldown(0),
     _mailListRefillTimer(0),
+    _shownMailTracked(false),
     _addonMessageReceiveCount(0),
     _timeSyncClockDeltaQueue(6),
     _timeSyncClockDelta(0),
@@ -1105,6 +1106,7 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
 
         _mailListRefillTimer = 0;
         _shownMailIds.clear();
+        _shownMailTracked = false;
 
         //! Send the 'logout complete' packet to the client
         //! Client will respond by sending 3x CMSG_CANCEL_TRADE, which we currently dont handle
