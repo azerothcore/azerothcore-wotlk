@@ -23,6 +23,30 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+namespace
+{
+Unit const* GetVehicleRoot(Unit const* unit)
+{
+    while (Unit const* base = unit->GetVehicleBase())
+        unit = base;
+
+    return unit;
+}
+
+// The client offers only the empty seats that allow switching to them, in the vehicle the player rides or in the
+// vehicles riding on it
+bool CanSwitchToSeat(Unit const* vehicleBase, Unit const* target, int8 seatId)
+{
+    Vehicle const* vehicle = target->GetVehicleKit();
+    if (!vehicle || GetVehicleRoot(vehicleBase) != GetVehicleRoot(target))
+        return false;
+
+    auto const seat = vehicle->Seats.find(seatId);
+    return seat != vehicle->Seats.end() && seat->second.IsEmpty() &&
+           (seat->second.SeatInfo->m_flags & VEHICLE_SEAT_FLAG_CAN_SWITCH);
+}
+}
+
 void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
 {
     LOG_DEBUG("network", "WORLD: Recvd CMSG_DISMISS_CONTROLLED_VEHICLE");
@@ -114,11 +138,15 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
 
                 if (!accessory)
                     GetPlayer()->ChangeSeat(-1, seatId > 0); // prev/next
+                else if (accessory == vehicle_base->GetGUID())
+                {
+                    if (CanSwitchToSeat(vehicle_base, vehicle_base, seatId))
+                        GetPlayer()->ChangeSeat(seatId);
+                }
                 else if (Unit* vehUnit = ObjectAccessor::GetUnit(*GetPlayer(), accessory))
                 {
-                    if (Vehicle* vehicle = vehUnit->GetVehicleKit())
-                        if (vehicle->HasEmptySeat(seatId))
-                            vehUnit->HandleSpellClick(GetPlayer(), seatId);
+                    if (CanSwitchToSeat(vehicle_base, vehUnit, seatId))
+                        vehUnit->HandleSpellClick(GetPlayer(), seatId);
                 }
                 break;
             }
@@ -131,11 +159,15 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 recvData >> seatId;
 
                 if (vehicle_base->GetGUID() == guid)
-                    GetPlayer()->ChangeSeat(seatId);
+                {
+                    if (CanSwitchToSeat(vehicle_base, vehicle_base, seatId))
+                        GetPlayer()->ChangeSeat(seatId);
+                }
                 else if (Unit* vehUnit = ObjectAccessor::GetUnit(*GetPlayer(), guid))
-                    if (Vehicle* vehicle = vehUnit->GetVehicleKit())
-                        if (vehicle->HasEmptySeat(seatId))
-                            vehUnit->HandleSpellClick(GetPlayer(), seatId);
+                {
+                    if (CanSwitchToSeat(vehicle_base, vehUnit, seatId))
+                        vehUnit->HandleSpellClick(GetPlayer(), seatId);
+                }
                 break;
             }
         default:

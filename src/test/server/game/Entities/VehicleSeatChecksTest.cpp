@@ -371,3 +371,55 @@ TEST_F(VehicleSeatChecksTest, SpellClickNeedsSamePhase)
     SendSpellClick(steed->GetGUID());
     EXPECT_EQ(_clicks, 1u);
 }
+
+// The driver picks another seat of the vehicle it drives: it needs no spellclick row on that vehicle.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, DriverSwitchesToSeatOfOwnVehicle)
+{
+    TestCreature* vehicle = SpawnVehicle(9866, TEST_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+    Drive(vehicle);
+
+    SendChangeSeats(vehicle, MOVEMENTFLAG_NONE, vehicle->GetGUID(), 1);
+
+    EXPECT_EQ(vehicle->GetVehicleKit()->GetPassenger(1), _player);
+}
+
+// Like the client, a seat switch only targets an empty seat that allows switching to it.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, SeatSwitchNeedsSwitchableTargetSeat)
+{
+    TestCreature* vehicle = SpawnVehicle(9867, TEST_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+
+    SendSwitchSeat(vehicle->GetGUID(), 2);
+    EXPECT_EQ(vehicle->GetVehicleKit()->GetPassenger(0), _player);
+    EXPECT_EQ(vehicle->GetVehicleKit()->GetPassenger(2), nullptr);
+
+    SendSwitchSeat(vehicle->GetGUID(), 1);
+    EXPECT_EQ(vehicle->GetVehicleKit()->GetPassenger(1), _player);
+}
+
+// A seat switch stays inside the vehicle the player rides: its accessories, not another vehicle on the map.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, SeatSwitchStaysInOwnVehicleChain)
+{
+    TestCreature* vehicle = SpawnVehicle(9868, TEST_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+
+    TestCreature* other = SpawnVehicle(9869, TEST_VEHICLE_ID, Position(VehiclePos.GetPositionX() + 100.0f,
+        VehiclePos.GetPositionY(), VehiclePos.GetPositionZ()));
+    uint32 otherClicks = 0;
+    other->AIM_Initialize(new SpellClickSpyAI(other, otherClicks));
+
+    SendSwitchSeat(other->GetGUID(), 0);
+    EXPECT_EQ(otherClicks, 0u);
+
+    // A turret riding on the player's vehicle
+    _accessory = SpawnVehicle(9870, TEST_VEHICLE_ID, VehiclePos);
+    _accessory->AIM_Initialize(new SpellClickSpyAI(_accessory, _clicks));
+    Board(_accessory, vehicle, 1);
+
+    SendSwitchSeat(_accessory->GetGUID(), 0);
+    EXPECT_EQ(_clicks, 1u);
+}
