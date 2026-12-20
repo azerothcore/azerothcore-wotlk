@@ -194,16 +194,12 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (52714, 23983, 571, 0, 0, 1, 1, 1, 1650.5233, -6516.266, 0.8827, 2.7402, 180, 0, 0, 1, 0, 0, 0, 0, 0, '', 54261, 2, NULL); -- North Fleet Marine
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (23982, 23983) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(23982, 0, 0, 0, 63, 0, 100, 0, 0, 0, 0, 0, 0, 0, 18, 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - On Just Created - Set Flag Feign Death (corpses only)'),
-(23982, 0, 1, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 19, 23983, 30, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - On Respawn - Start Attacking Closest North Fleet Marine'),
-(23982, 0, 2, 0, 1, 0, 100, 0, 2000, 4000, 4000, 4000, 0, 0, 49, 0, 0, 0, 0, 0, 0, 19, 23983, 30, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - Out of Combat - Start Attacking Closest North Fleet Marine'),
-(23982, 0, 3, 0, 0, 0, 100, 0, 8000, 9000, 9700, 22600, 0, 0, 11, 49616, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - In Combat - Cast ''Kidney Shot'''),
-(23982, 0, 4, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 18000, 5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - On Just Died - Despawn In 18000 ms (Respawn 5 s)'),
+(23982, 0, 0, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 19, 23983, 30, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - On Respawn - Start Attacking Closest North Fleet Marine'),
+(23982, 0, 1, 0, 1, 0, 100, 0, 2000, 4000, 4000, 4000, 0, 0, 49, 0, 0, 0, 0, 0, 0, 19, 23983, 30, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - Out of Combat - Start Attacking Closest North Fleet Marine'),
+(23982, 0, 2, 0, 0, 0, 100, 0, 8000, 9000, 9700, 22600, 0, 0, 11, 49616, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - In Combat - Cast ''Kidney Shot'''),
+(23982, 0, 3, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 18000, 5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Forsaken Deckhand - On Just Died - Despawn In 18000 ms (Respawn 5 s)'),
 (23983, 0, 0, 0, 1, 0, 100, 0, 2800, 6500, 3000, 6000, 0, 0, 49, 0, 0, 0, 0, 0, 0, 19, 23982, 30, 0, 0, 0, 0, 0, 0, 'North Fleet Marine - Out of Combat - Start Attacking Closest Forsaken Deckhand'),
 (23983, 0, 1, 0, 0, 0, 100, 0, 3200, 6500, 3200, 6500, 0, 0, 11, 15547, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'North Fleet Marine - In Combat - Cast ''Shoot''');
-DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceGroup`=1 AND `SourceEntry`=23982 AND `SourceId`=0;
-INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
-(22, 1, 23982, 0, 0, 1, 1, 29266, 0, 0, 0, 0, 0, '', 'Forsaken Deckhand - Only the corpses with Permanent Feign Death');
 -- Captain Harker yells one of four lines every 90-180 s (38 gaps, WotLK Classic and Retail)
 DELETE FROM `creature_text` WHERE `CreatureID`=24037;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
@@ -314,10 +310,22 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 DELETE FROM `creature_text` WHERE `CreatureID`=24120;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (24120, 0, 0, 'Someone shoot that bat down!', 14, 0, 100, 0, 0, 0, 22835, 0, 'North Fleet Reservist'),
-(24120, 0, 1, 'I don''t feel so good...', 14, 0, 100, 0, 0, 0, 22836, 0, 'North Fleet Reservist'),
-(24120, 0, 2, 'That liquid... it reeks!', 14, 0, 100, 0, 0, 0, 22837, 0, 'North Fleet Reservist'),
+(24120, 0, 1, 'That liquid... it reeks!', 14, 0, 100, 0, 0, 0, 22837, 0, 'North Fleet Reservist'),
+(24120, 0, 2, 'I don''t feel so good...', 14, 0, 100, 0, 0, 0, 22836, 0, 'North Fleet Reservist'),
 (24120, 0, 3, 'Help!  My eyes!', 14, 0, 100, 0, 0, 0, 22834, 0, 'North Fleet Reservist'),
 (24120, 1, 0, 'It was awful... I dreamt I was fighting against my friends.', 12, 0, 100, 0, 0, 0, 35293, 0, 'North Fleet Reservist'); -- the last line is never heard on a vial hit (was in group 0)
+DELETE FROM `creature_text_locale` WHERE `CreatureID`=24120;
+INSERT INTO `creature_text_locale` (`CreatureID`, `GroupID`, `ID`, `Locale`, `Text`) VALUES
+(24120, 0, 0, 'koKR', '아무나 저 박쥐 좀 추락시켜!'),
+(24120, 0, 1, 'koKR', '무슨 액체지... 악취가 나!'),
+(24120, 0, 2, 'koKR', '기분이 이상해...'),
+(24120, 0, 3, 'koKR', '아악! 눈이 아파!'),
+(24120, 1, 0, 'koKR', '끔찍했어요... 꿈에서 저는 친구들의 적이 되어 싸웠었어요.'),
+(24120, 0, 0, 'zhCN', '谁把那只蝙蝠给我打下来！'),
+(24120, 0, 1, 'zhCN', '这液体……真是难闻！'),
+(24120, 0, 2, 'zhCN', '感觉有点不对劲…'),
+(24120, 0, 3, 'zhCN', '这是怎么了！'),
+(24120, 1, 0, 'zhCN', '这真可怕……我梦见我正在和自己的朋友作战。');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=24120 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24120, 0, 0, 1, 8, 1, 100, 0, 43115, 0, 0, 0, 0, 0, 11, 43138, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'North Fleet Reservist - On Spellhit ''Plague Vial'' - Cast ''North Fleet Reservist Kill Credit'''),
@@ -451,7 +459,8 @@ UPDATE `gameobject` SET `VerifiedBuild`=54261 WHERE `id`=186390 AND `guid`=65238
 UPDATE `gameobject` SET `VerifiedBuild`=52237 WHERE `id`=186390 AND `guid`=65248; -- Plague Container, on its sniffed spot
 UPDATE `gameobject` SET `VerifiedBuild`=53788 WHERE `id`=186390 AND `guid`=65288; -- Plague Container, on its sniffed spot
 DELETE FROM `pool_template` WHERE `entry`=1168;
-INSERT INTO `pool_template` (`entry`, `max_limit`, `description`) VALUES (1168, 12, 'Vengeance Landing - Plague Container');
+INSERT INTO `pool_template` (`entry`, `max_limit`, `description`) VALUES
+(1168, 12, 'Vengeance Landing - Plague Container');
 DELETE FROM `pool_gameobject` WHERE `guid` IN (65147, 65148, 65153, 65154, 65163, 65191, 65193, 65197, 65235, 65238, 65248, 65288, 12213, 12214, 12215, 12216, 12217, 12218, 12219, 12220, 12221, 12222, 12223, 12224, 12225, 12226, 12227, 12228);
 INSERT INTO `pool_gameobject` (`guid`, `pool_entry`, `chance`, `description`) VALUES
 (65147, 1168, 0, 'Vengeance Landing - Plague Container'),
@@ -484,9 +493,12 @@ INSERT INTO `pool_gameobject` (`guid`, `pool_entry`, `chance`, `description`) VA
 (12228, 1168, 0, 'Vengeance Landing - Plague Container');
 
 -- Bleeding Vale battle (WotLK Classic 3.4.0-3.4.3 and Retail 9.1.5/12.0.1).
-UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (23776, 23794, 23865, 23883, 23934, 23946, 23962);
+UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (23776, 23794, 23865, 23884, 23934, 23946, 23962);
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|0x08000000 WHERE `entry` IN (23793, 23794, 23865, 23866, 23883, 23946);
 UPDATE `creature_template` SET `DamageModifier`=1.55, `VerifiedBuild`=54261 WHERE `entry`=23776; -- Dark Ranger (was 4.6; 3 unbuffed WotLK Classic hits)
+-- Vengeance Bringer: a tenth of a normal level 68-69 hit (WotLK Classic, 1287 unbuffed swings: 31.2 and 33.7 average,
+-- 25-41 range); the same row as in the Baleheim rebuild
+UPDATE `creature_template` SET `DamageModifier`=0.1, `VerifiedBuild`=54261 WHERE `entry`=23865; -- Vengeance Bringer (was 1)
 -- Vengeance Bringer 23865: in the vale they spawn at 15 points east of the line (CO2s in 7-16 sniffs each), run at the
 -- Alliance at once and are dead after a median 46 s. Corpses go after a median 17 s and the next one appears about
 -- 30 s after the death. AC had 21 static rows here, 2 of them on a spawn point; the rest are moved onto the points
@@ -674,6 +686,14 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-102612, 0, 1000, 0, 1, 0, 100, 0, 1000, 9700, 9700, 9700, 0, 0, 11, 42131, 0, 0, 0, 0, 0, 10, 103258, 5202, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot'' on Archery Target'),
 (-102618, 0, 1000, 0, 1, 0, 100, 0, 1000, 9700, 9700, 9700, 0, 0, 11, 42131, 0, 0, 0, 0, 0, 10, 103260, 5202, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot'' on Archery Target'),
 (-102620, 0, 1000, 0, 1, 0, 100, 0, 1000, 9700, 9700, 9700, 0, 0, 11, 42611, 0, 0, 0, 0, 0, 10, 103262, 5202, 0, 0, 0, 0, 0, 0, 'Forsaken Crossbowman - Out of Combat - Cast ''Shoot'' on Archery Target');
+-- Shoot Flame Arrow hits one Vengeance Landing Crossbow Trigger, which plays the explosion (one target is capped in
+-- SpellInfoCorrections); the same rows as in the Baleheim rebuild
+DELETE FROM `smart_scripts` WHERE `entryorguid`=23884 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(23884, 0, 0, 0, 8, 0, 100, 0, 42530, 0, 0, 0, 0, 0, 11, 42532, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vengeance Landing Crossbow Trigger - On Spellhit ''Shoot Flame Arrow'' - Cast ''Explosion''');
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=13 AND `SourceEntry`=42530;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(13, 1, 42530, 0, 0, 31, 0, 3, 23884, 0, 0, 0, 0, '', 'Shoot Flame Arrow - target Vengeance Landing Crossbow Trigger');
 -- Dark Ranger Lyana 23778: she stands in front of the crossbow line and fires Shoot Flame Arrow every 8.0-8.6 s. About
 -- every 150-200 s she runs down to the beach and back (about 20 s), shooting four flame arrows at the Lyana Triggers on
 -- the way, and yells one of her lines once home. AC had her 48 yd away, saying a line every 90-180 s.
