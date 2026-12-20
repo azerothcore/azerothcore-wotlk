@@ -1143,6 +1143,8 @@ public:
     void SetMaxHealth(uint32 val);
     inline void SetFullHealth() { SetHealth(GetMaxHealth()); }
     int32 ModifyHealth(int32 val);
+    // Health gained from spirit per 2s regen tick, by class and level
+    [[nodiscard]] float OCTRegenHPPerSpirit() const;
     void SetCreateHealth(uint32 val) { SetUInt32Value(UNIT_FIELD_BASE_HEALTH, val); }
 
     // Power methods
