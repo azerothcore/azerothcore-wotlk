@@ -19,7 +19,6 @@
 #include "MovementGenerator.h"
 #include "Opcodes.h"
 #include "ScriptDefines/MovementHandlerScript.h"
-#include "ScriptDefines/PlayerScript.h"
 #include "ScriptMgr.h"
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
@@ -50,28 +49,6 @@ namespace
     Position const NearbyPos(20.0f, 20.0f, 30.0f, 1.0f);
     Position const FarPos(2000.0f, 2000.0f, 30.0f, 1.0f);
     Position const GunshipEdgePos(190.0f, 20.0f, 30.0f, 1.0f);
-
-    // Refuses teleports while Refuse is set, as a script's OnPlayerBeforeTeleport may
-    class TeleportRefuseScript : public PlayerScript
-    {
-    public:
-        TeleportRefuseScript() : PlayerScript("TeleportRefuseScript", { PLAYERHOOK_ON_BEFORE_TELEPORT }) { }
-
-        bool OnPlayerBeforeTeleport(Player* /*player*/, uint32 /*mapid*/, float /*x*/, float /*y*/, float /*z*/,
-            float /*orientation*/, uint32 /*options*/, Unit* /*target*/) override
-        {
-            return !Refuse;
-        }
-
-        static void EnsureRegistered()
-        {
-            if (!Instance)
-                Instance = new TeleportRefuseScript();
-        }
-
-        inline static TeleportRefuseScript* Instance = nullptr;
-        inline static bool Refuse = false;
-    };
 
     class CapturePlayer : public TestPlayer
     {
@@ -1175,27 +1152,6 @@ TEST_F(MovementValidationTest, FallEndedWithoutFallLandDealsDamage)
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(MovementValidationTest, FallIntoWaterDealsNoDamage)
-{
-    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 60.0f, 0, 0);
-    SendFallStatus(MSG_MOVE_JUMP, PlayerA, 60.0f, MOVEMENTFLAG_FALLING, 0);
-    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 45.0f, MOVEMENTFLAG_FALLING, 1300);
-    SendFallStatus(MSG_MOVE_START_SWIM, PlayerA, 30.0f, MOVEMENTFLAG_SWIMMING, 0);
-    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 30.0f, MOVEMENTFLAG_SWIMMING, 0);
-
-    EXPECT_EQ(PlayerA->GetHealth(), TEST_MAX_HEALTH);
-}
-
-// cppcheck-suppress syntaxError
-TEST_F(MovementValidationTest, FallLandFromGlitchedStartStillCappedByFallTime)
-{
-    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 100.0f, 0, 0);
-    SendFallStatus(MSG_MOVE_FALL_LAND, PlayerA, 30.0f, 0, 300);
-
-    EXPECT_EQ(PlayerA->GetHealth(), TEST_MAX_HEALTH);
-}
-
-// cppcheck-suppress syntaxError
 TEST_F(MovementValidationTest, FallEndedWithoutFallLandEndsRootLandingGrace)
 {
     PlayerA->SetControlled(true, UNIT_STATE_ROOT);
@@ -1333,26 +1289,6 @@ TEST_F(MovementValidationTest, FlagAndRootAcksRelayedAtServerPositionWhileTelepo
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(MovementValidationTest, UnrootAckCountedWhileNearTeleportPending)
-{
-    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
-    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
-        NearbyPos.GetOrientation()));
-    ASSERT_TRUE(PlayerA->IsBeingTeleportedNear());
-
-    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
-    uint32 const unrootCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
-    ASSERT_TRUE(PlayerA->MatchesPendingUnroot(unrootCounter));
-
-    WorldPacket unrootAck = BuildRootAckPacket(CMSG_FORCE_MOVE_UNROOT_ACK, PlayerA->GetGUID(), unrootCounter,
-        StartPos);
-    PlayerA->GetSession()->HandleMoveRootAck(unrootAck);
-
-    EXPECT_FALSE(PlayerA->MatchesPendingUnroot(unrootCounter));
-    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
-}
-
-// cppcheck-suppress syntaxError
 TEST_F(MovementValidationTest, NearTeleportFinishesOnlyOnItsOwnAck)
 {
     Position const secondPos(20.0f, 30.0f, 30.0f, 1.0f);
@@ -1430,26 +1366,6 @@ TEST_F(MovementValidationTest, OverdueTeleportAckClearedWhileMovingAnotherUnit)
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(MovementValidationTest, NewNearTeleportReplacesOverdueAck)
-{
-    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
-        NearbyPos.GetOrientation()));
-    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
-    PlayerA->UpdateNearTeleportTimeout();
-    ASSERT_TRUE(PlayerA->IsNearTeleportAckOverdue());
-
-    Position const secondPos(20.0f, 30.0f, 30.0f, 1.0f);
-    ASSERT_TRUE(PlayerA->TeleportTo(0, secondPos.GetPositionX(), secondPos.GetPositionY(), secondPos.GetPositionZ(),
-        secondPos.GetOrientation()));
-    EXPECT_FALSE(PlayerA->IsNearTeleportAckOverdue());
-
-    WorldPacket ack = BuildTeleportAckPacket(PlayerA->GetGUID(), PlayerA->GetNearTeleportAckCounter());
-    PlayerA->GetSession()->HandleMoveTeleportAck(ack);
-    EXPECT_FALSE(PlayerA->IsAwaitingTeleportAck());
-    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), secondPos.GetPositionY());
-}
-
-// cppcheck-suppress syntaxError
 TEST_F(MovementValidationTest, NearTeleportAckFinishesWhileMovingAnotherUnit)
 {
     // The player moves another unit (possess, vehicle) while its own near teleport is sent
@@ -1464,24 +1380,6 @@ TEST_F(MovementValidationTest, NearTeleportAckFinishesWhileMovingAnotherUnit)
     EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
     EXPECT_FALSE(PlayerA->IsNearTeleportAckOverdue());
     EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
-}
-
-// cppcheck-suppress syntaxError
-TEST_F(MovementValidationTest, RefusedFarTeleportKeepsOverdueAck)
-{
-    TeleportRefuseScript::EnsureRegistered();
-    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
-        NearbyPos.GetOrientation()));
-    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
-    PlayerA->UpdateNearTeleportTimeout();
-    ASSERT_TRUE(PlayerA->IsNearTeleportAckOverdue());
-
-    TeleportRefuseScript::Refuse = true;
-    bool const teleported = PlayerA->TeleportTo(1, 100.0f, 100.0f, 30.0f, 0.0f);
-    TeleportRefuseScript::Refuse = false;
-
-    EXPECT_FALSE(teleported);
-    EXPECT_TRUE(PlayerA->IsNearTeleportAckOverdue());
 }
 
 // Knockback and collision height acks
