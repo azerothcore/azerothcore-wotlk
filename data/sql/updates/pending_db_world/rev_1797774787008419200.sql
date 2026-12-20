@@ -723,7 +723,8 @@ DELETE FROM `creature_addon` WHERE `guid` IN (113340);
 -- 23.7 s. Two of the giants walk off at 18.8 s, the other two at 20.5 s, each on its own short path north-east, and
 -- vanish about 0.5 s after their last node. AC had Megalith 1.4 yd off, the giants on other spots, the lines 2-5 s
 -- early with no emotes, and all four walking 130 yd to one point. Both images, the orb and the captive are faction
--- 634 in every sniff; the giants are also unselectable.
+-- 634 in every sniff; the giants are also unselectable. Start Closest Path walks them as an escort, which skips node
+-- delays, so the later pair pauses 1.7 s on escort start; each giant also despawns on a timer ~1 s after its walk.
 UPDATE `event_scripts` SET `x`=2405.6333, `y`=-5737.7373, `z`=274.0469, `o`=1.0996 WHERE `id`=15939 AND `command`=10; -- Image of Megalith (was 2406.49 -5739 274.02 o0.7039)
 UPDATE `creature_template` SET `faction`=634 WHERE `entry`=24381; -- Image of Megalith (was 14)
 UPDATE `creature_template` SET `faction`=634, `unit_flags`=33588032 WHERE `entry`=24385; -- Image of Stone Giant (was 14, 33600)
@@ -735,10 +736,10 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 (24381, 3, 0, 'We will not fail!', 12, 0, 100, 35, 0, 0, 23332, 0, 'Image of Megalith');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=2438100 AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(2438100, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24385, 7, 0, 0, 0, 0, 8, 0, 0, 0, 0, 2416.1318, -5736.0425, 273.1699, 3.1067, 'Image of Megalith - Actionlist - Summon Creature ''Image of Stone Giant'''),
-(2438100, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24385, 7, 0, 0, 0, 0, 8, 0, 0, 0, 0, 2413.1868, -5731.1294, 271.9522, 3.7525, 'Image of Megalith - Actionlist - Summon Creature ''Image of Stone Giant'''),
-(2438100, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24385, 7, 0, 0, 0, 0, 8, 0, 0, 0, 0, 2409.0608, -5726.6694, 270.8319, 4.1539, 'Image of Megalith - Actionlist - Summon Creature ''Image of Stone Giant'''),
-(2438100, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24385, 7, 0, 0, 0, 0, 8, 0, 0, 0, 0, 2404.3325, -5724.3213, 269.8547, 4.468, 'Image of Megalith - Actionlist - Summon Creature ''Image of Stone Giant'''),
+(2438100, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24385, 3, 25600, 0, 0, 0, 8, 0, 0, 0, 0, 2416.1318, -5736.0425, 273.1699, 3.1067, 'Image of Megalith - Actionlist - Summon Creature ''Image of Stone Giant'' (Despawn In 25600 ms)'),
+(2438100, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24385, 3, 28900, 0, 0, 0, 8, 0, 0, 0, 0, 2413.1868, -5731.1294, 271.9522, 3.7525, 'Image of Megalith - Actionlist - Summon Creature ''Image of Stone Giant'' (Despawn In 28900 ms)'),
+(2438100, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24385, 3, 28400, 0, 0, 0, 8, 0, 0, 0, 0, 2409.0608, -5726.6694, 270.8319, 4.1539, 'Image of Megalith - Actionlist - Summon Creature ''Image of Stone Giant'' (Despawn In 28400 ms)'),
+(2438100, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 24385, 3, 31100, 0, 0, 0, 8, 0, 0, 0, 0, 2404.3325, -5724.3213, 269.8547, 4.468, 'Image of Megalith - Actionlist - Summon Creature ''Image of Stone Giant'' (Despawn In 31100 ms)'),
 (2438100, 9, 4, 0, 0, 0, 100, 0, 4500, 4500, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Image of Megalith - Actionlist - Say Line 0'),
 (2438100, 9, 5, 0, 0, 0, 100, 0, 4900, 4900, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Image of Megalith - Actionlist - Say Line 1'),
 (2438100, 9, 6, 0, 0, 0, 100, 0, 6400, 6400, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Image of Megalith - Actionlist - Say Line 2'),
@@ -750,13 +751,15 @@ DELETE FROM `smart_scripts` WHERE `entryorguid`=24385 AND `source_type`=0;
 DELETE FROM `smart_scripts` WHERE `entryorguid`=2438500 AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (24385, 0, 0, 0, 72, 0, 100, 0, 45, 0, 0, 0, 0, 0, 113, 2438510, 2438513, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Image of Stone Giant - On Action 45 Done - Start Closest Path'),
-(24385, 0, 1, 0, 109, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 500, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Image of Stone Giant - On Path Ended - Despawn In 500 ms');
+(24385, 0, 1, 0, 39, 0, 100, 0, 0, 2438511, 0, 0, 0, 0, 54, 1700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Image of Stone Giant - On Escort Start - Pause Escort 1700 ms'),
+(24385, 0, 2, 0, 39, 0, 100, 0, 0, 2438513, 0, 0, 0, 0, 54, 1700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Image of Stone Giant - On Escort Start - Pause Escort 1700 ms'),
+(24385, 0, 3, 0, 58, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 500, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Image of Stone Giant - On Escort Ended - Despawn In 500 ms');
 DELETE FROM `waypoint_data` WHERE `id` IN (2438510, 2438511, 2438512, 2438513);
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
 (2438510, 1, 2416.132, -5736.042, 273.17, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438510, 2, 2424.748, -5734.793, 275.235, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438510, 3, 2430.271, -5736.522, 276.753, NULL, 0, 0, 0, 0, 0, 100, 0),
-(2438511, 1, 2413.187, -5731.129, 271.952, NULL, 0, 1700, 0, 0, 0, 100, 0),
+(2438511, 1, 2413.187, -5731.129, 271.952, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438511, 2, 2419.939, -5729.839, 273.527, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438511, 3, 2426.463, -5728.92, 275.049, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438511, 4, 2431.434, -5728.393, 276.394, NULL, 0, 0, 0, 0, 0, 100, 0),
@@ -764,7 +767,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (2438512, 2, 2416.601, -5723.936, 272.253, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438512, 3, 2422.226, -5721.244, 273.11, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438512, 4, 2428.8, -5718.343, 274.069, NULL, 0, 0, 0, 0, 0, 100, 0),
-(2438513, 1, 2404.332, -5724.321, 269.855, NULL, 0, 1700, 0, 0, 0, 100, 0),
+(2438513, 1, 2404.332, -5724.321, 269.855, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438513, 2, 2412.517, -5721.053, 271.397, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438513, 3, 2418.266, -5717.537, 272.394, NULL, 0, 0, 0, 0, 0, 100, 0),
 (2438513, 4, 2420.434, -5709.468, 271.607, NULL, 0, 0, 0, 0, 0, 100, 0);
