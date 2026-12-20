@@ -82,6 +82,9 @@ enum DeathKnightSpells
     SPELL_DK_RAISE_ALLY                         = 46619,
     SPELL_DK_THRASH                             = 47480,
     SPELL_GHOUL_FRENZY                          = 62218,
+    // Pet scaling
+    SPELL_HEROIC_PRESENCE                       = 6562,
+    SPELL_HEROIC_PRESENCE_CASTER                = 28878,
     // Proc system spells
     SPELL_DK_ACCLIMATION_HOLY                    = 50490,
     SPELL_DK_ACCLIMATION_FIRE                    = 50362,
@@ -222,8 +225,8 @@ class spell_dk_raise_ally : public SpellScript
                         if (aur->GetEffect(0))
                             aur->GetEffect(0)->SetAmount(-aurEff->GetSpellInfo()->Effects[EFFECT_2].CalcValue());
 
-                // Hit / Expertise scalling, warlock / hunter pets have this by default
-                ghoul->AddAura(SPELL_HUNTER_PET_SCALING_04, ghoul);
+                GetCaster()->AddAura(SPELL_DK_PET_SCALING_03, ghoul);
+                GetCaster()->AddAura(SPELL_PET_SCALING_MASTER_06, ghoul);
 
                 // DK Ghoul haste refresh
                 float val = (GetCaster()->m_modAttackSpeedPct[BASE_ATTACK] - 1.0f) * 100.0f;
@@ -858,6 +861,18 @@ class spell_dk_pet_scaling : public AuraScript
         }
     }
 
+    void CalculateHitAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
+    {
+        if (Unit* caster = GetCaster())
+        {
+            if (Player* owner = caster->GetSpellModOwner())
+            {
+                int32 heroicPresence = owner->GetTotalAuraModifier(SPELL_AURA_MOD_HIT_CHANCE, [](AuraEffect const* aurEff) { return aurEff->GetId() == SPELL_HEROIC_PRESENCE || aurEff->GetId() == SPELL_HEROIC_PRESENCE_CASTER; });
+                amount = static_cast<int32>(owner->m_modMeleeHitChance - heroicPresence);
+            }
+        }
+    }
+
     void HandleEffectApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
         if (aurEff->GetAuraType() != SPELL_AURA_MELEE_SLOW)
@@ -922,6 +937,9 @@ class spell_dk_pet_scaling : public AuraScript
 
         if (m_scriptSpellId == SPELL_DK_PET_SCALING_02)
             DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_pet_scaling::CalculateHasteAmount, EFFECT_ALL, SPELL_AURA_MELEE_SLOW);
+
+        if (m_scriptSpellId == SPELL_DK_PET_SCALING_03)
+            DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_dk_pet_scaling::CalculateHitAmount, EFFECT_0, SPELL_AURA_MOD_HIT_CHANCE);
 
         OnEffectApply += AuraEffectApplyFn(spell_dk_pet_scaling::HandleEffectApply, EFFECT_ALL, SPELL_AURA_ANY, AURA_EFFECT_HANDLE_REAL);
         DoEffectCalcPeriodic += AuraEffectCalcPeriodicFn(spell_dk_pet_scaling::CalcPeriodic, EFFECT_ALL, SPELL_AURA_ANY);
