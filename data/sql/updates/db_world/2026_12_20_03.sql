@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_02 -> 2026_12_20_03
 -- Isle of Conquest: difficulty 1 vehicles use the SpellDifficulty variant of their first spell
 -- Keep Cannon (1): Rocket Blast
 UPDATE `creature_template_spell` SET `Spell` = 68170, `VerifiedBuild` = 0 WHERE `CreatureID` = 35429 AND `Index` = 0;
