@@ -1559,6 +1559,17 @@ void Guild::HandleAcceptMember(WorldSession* session)
         return;
     }
 
+    // Other invites may have been accepted since this one was sent
+    uint32 memberLimit = sWorld->getIntConfig(CONFIG_GUILD_MEMBER_LIMIT);
+    if (memberLimit > 0 && GetMemberCount() >= memberLimit)
+    {
+        player->SetGuildIdInvited(0);
+        ChatHandler(session).PSendSysMessage("This guild has reached the maximum amount of members ({}). "
+            "You cannot join it until the guild member count is lower.", memberLimit);
+        SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_INTERNAL);
+        return;
+    }
+
     AddMember(player->GetGUID());
 }
 

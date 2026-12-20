@@ -342,3 +342,25 @@ TEST_F(GuildRightsTest, BankTabTextUpdateGoesToTabViewersOnly)
     EXPECT_EQ(GuildRightsPacketCapture::Count(Leader->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 2u);
     EXPECT_EQ(GuildRightsPacketCapture::Count(Member->GetSession(), MSG_QUERY_GUILD_BANK_TEXT), 1u);
 }
+
+TEST_F(GuildRightsTest, MemberLimitIsCheckedOnAccept)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_GUILD_MEMBER_LIMIT)).WillByDefault(Return(2));
+
+    TestGuild guild(906);
+    SetUpGuild(guild);
+    TestPlayer* invitee = CreatePlayerInAccessor(9803, "Ginvitee");
+    invitee->SetGuildIdInvited(guild.GetId());
+
+    guild.HandleAcceptMember(invitee->GetSession());
+
+    EXPECT_EQ(guild.GetMemberCount(), 2u);
+    EXPECT_EQ(guild.GetMember(invitee->GetGUID()), nullptr);
+    EXPECT_EQ(invitee->GetGuildId(), 0u);
+    EXPECT_EQ(invitee->GetGuildIdInvited(), 0u);
+    EXPECT_TRUE(GuildEventLogCapture::Events.empty());
+    auto const results = GuildRightsPacketCapture::CommandResults(invitee->GetSession());
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(results[0].Command, int32(GUILD_COMMAND_INVITE));
+    EXPECT_EQ(results[0].Error, int32(ERR_GUILD_INTERNAL));
+}
