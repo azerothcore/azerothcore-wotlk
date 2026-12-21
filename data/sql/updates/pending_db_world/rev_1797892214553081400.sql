@@ -178,7 +178,7 @@ DELETE FROM `creature_template_addon` WHERE `entry` IN (25322, 25449);
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (25322, 0, 0, 0, 1, 0, 0, '28892'),
 (25449, 0, 0, 0, 1, 233, 0, '');
-DELETE FROM `creature_addon` WHERE `guid` IN (97276, 97278, 97279, 97285, 97286, 97287, 97293, 97295, 97297, 97300, 97301, 97302, 97303, 97305, 97307, 97310, 97313, 97314, 97315, 97316, 97317, 97318, 97319, 97320, 97321, 97322, 97323, 97324, 97325, 97326, 97327, 97328, 97329, 97330, 97331, 97332, 97333, 97499, 105357, 105430, 105431, 105432, 105433, 105434, 105435, 105436, 105441, 105442, 105443, 105444, 105445, 105446, 105447, 105448, 105449, 105450, 105451, 105452, 105453, 105454, 105455, 105456, 105457, 105458, 105459, 105460, 105461, 105462, 105463, 105464, 105465, 105466, 105467, 105468, 105469, 105470, 105471, 105472, 105473, 105474, 105475, 105476, 117964, 117966, 117967, 117968, 117969, 117970, 117971, 117972, 117973, 117974, 117975, 117976);
+DELETE FROM `creature_addon` WHERE `guid` IN (97276, 97278, 97285, 97286, 97287, 97293, 97301, 97302, 97305, 97307, 97310, 97314, 97317, 97318, 97319, 97320, 97321, 97322, 97323, 97326, 97327, 97328, 97331, 97499, 105357, 105430, 105431, 105432, 105433, 105434, 105435, 105436, 105441, 105442, 105443, 105444, 105445, 105446, 105447, 105448, 105449, 105450, 105451, 105452, 105453, 105454, 105455, 105456, 105457, 105458, 105459, 105460, 105461, 105462, 105463, 105464, 105465, 105466, 105467, 105468, 105469, 105470, 105471, 105472, 105473, 105474, 105475, 105476, 117964, 117966, 117967, 117968, 117969, 117970, 117971, 117972, 117973, 117974, 117975, 117976);
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (97276, 972760, 0, 0, 0, 0, 0, ''),
 (97301, 973010, 0, 0, 0, 0, 0, ''),
@@ -356,12 +356,11 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25353, 0, 0, 0, 0, 0, 100, 0, 0, 1000, 12500, 15500, 0, 0, 11, 50658, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - In Combat - Cast ''Focus Beam'''),
 (25353, 0, 1, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - On Respawn - Set Sheath Unarmed'),
 (25353, 0, 2, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 40, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - On Aggro - Set Sheath Melee');
-DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-97279, -97286, -97287, -97293, -97297, -97300, -97302, -97303, -97305, -97314, -97315, -97317, -97320, -97321, -97323, -97329, -97332) AND `source_type`=0;
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-97279, -97286, -97287, -97297, -97300, -97302, -97303, -97305, -97314, -97315, -97317, -97320, -97321, -97323, -97329, -97332) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (-97279, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel'''),
 (-97286, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel'''),
 (-97287, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel'''),
-(-97293, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel'''),
 (-97297, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel'''),
 (-97300, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel'''),
 (-97302, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel'''),
@@ -376,7 +375,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-97329, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel'''),
 (-97332, 0, 1000, 0, 1, 0, 100, 0, 15000, 20000, 16000, 20000, 0, 0, 11, 45465, 0, 0, 0, 0, 0, 19, 24862, 60, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - Out of Combat - Cast ''Mage Hunter Channel''');
 
--- Hounds walk up to a trapped spirit every ~25 s and swipe at it
+-- Hounds walk up to a trapped spirit every ~25 s and swipe at it; the patrolling one stops on its path and swipes
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25355 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (25355, 0, 0, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Hound - On Reset - Set Run Off'),
