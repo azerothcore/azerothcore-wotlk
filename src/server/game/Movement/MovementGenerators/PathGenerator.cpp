@@ -1020,22 +1020,24 @@ dtStatus PathGenerator::TraceSmoothPath(float const* startPos, float const* endP
         constexpr unsigned MaxStepRetries = 3;
         dtPolyRef visited[MaxVisitedPolys];
         int nvisited = 0;
+        dtStatus heightStatus;
 
         for (unsigned retry = 0; ; ++retry)
         {
             float moveTgt[VERTEX_SIZE];
             dtVmad(moveTgt, iterPos, delta, len);
-            if (dtStatusFailed(_navMeshQuery->moveAlongSurface(polys[0], iterPos, moveTgt, &_filter, result, visited, &nvisited, MaxVisitedPolys)))
+            if (dtStatusFailed(_navMeshQuery->moveAlongSurface(polys[0], iterPos, moveTgt, &_filter, result,
+                    visited, &nvisited, MaxVisitedPolys)))
                 return DT_FAILURE;
 
+            // FixupCorridor puts the last visited polygon first. Measure the step before committing
+            // it so a shorter trial can start from the same position and corridor.
+            dtPolyRef const stepPoly = nvisited ? visited[nvisited - 1] : polys[0];
+            heightStatus = _navMeshQuery->getPolyHeight(stepPoly, result, &result[1]);
             if (!avoidRevisits)
                 break;
 
-            // Check the trial before changing the corridor, so a shorter step
-            // starts from the same polygon and position.
-            float height = result[1];
-            _navMeshQuery->getPolyHeight(nvisited ? visited[nvisited - 1] : polys[0], result, &height);
-            float const candidate[] = { result[0], height + 0.5f, result[2] };
+            float const candidate[] = { result[0], result[1] + 0.5f, result[2] };
             if (((endOfPath || offMeshConnection) && InRangeYZX(candidate, steerPos, SMOOTH_PATH_SLOP, 1.0f)) ||
                 !RevisitsSmoothPath(candidate, smoothPath, nsmoothPath))
                 break;
@@ -1048,7 +1050,6 @@ dtStatus PathGenerator::TraceSmoothPath(float const* startPos, float const* endP
 
         npolys = FixupCorridor(polys, npolys, MAX_PATH_LENGTH, visited, nvisited);
 
-        dtStatus const heightStatus = _navMeshQuery->getPolyHeight(polys[0], result, &result[1]);
         if (dtStatusFailed(heightStatus))
             LOG_DEBUG("maps", "PathGenerator::FindSmoothPath: Cannot find height at position X: {} Y: {} Z: {} for {}",
                 result[2], result[0], result[1], _source->GetGUID().ToString());
