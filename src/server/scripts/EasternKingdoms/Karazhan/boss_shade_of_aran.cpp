@@ -72,6 +72,7 @@ enum Spells
     SPELL_SUMMON_WELEMENTAL_4    = 37053,
 
     SPELL_SUMMON_BLIZZARD        = 29969, // Activates the Blizzard NPC
+    SPELL_DISPEL_BLIZZARD        = 29970, // Stops the Blizzard NPC
 
     SPELL_SHADOW_PYRO            = 29978,
 
@@ -101,7 +102,8 @@ enum Groups
 
 enum Misc
 {
-    ACTION_ATIESH_REACT          = 1
+    ACTION_ATIESH_REACT          = 1,
+    ACTION_DRINK_INTERRUPTED     = 2
 };
 
 Position const roomCenter = {-11158.f, -1920.f};
@@ -119,6 +121,9 @@ struct boss_shade_of_aran : public BossAI
         // If this was omitted, the boss would start drinking on reset if the mana was low on a wipe
         me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA));
         _drinkScheduler.CancelAll();
+        // Evading does not restore these, so a wipe mid-drink would leave him passive and seated
+        me->SetReactState(REACT_AGGRESSIVE);
+        me->SetStandState(UNIT_STAND_STATE_STAND);
 
         _lastSuperSpell = 0;
         _currentNormalSpell = 0;
@@ -199,27 +204,39 @@ struct boss_shade_of_aran : public BossAI
     {
         BossAI::DamageTaken(doneBy, damage, damagetype, damageSchoolMask);
 
-        if ((damagetype == DIRECT_DAMAGE || damagetype == SPELL_DIRECT_DAMAGE) && _drinking && me->GetReactState() == REACT_PASSIVE)
-        {
+        // Hostile spells stand him up, which ends the drink, but melee hits don't
+        if ((damagetype == DIRECT_DAMAGE || damagetype == SPELL_DIRECT_DAMAGE) && me->HasAura(SPELL_DRINK))
             me->RemoveAurasDueToSpell(SPELL_DRINK);
-            me->SetStandState(UNIT_STAND_STATE_STAND);
-            me->SetReactState(REACT_AGGRESSIVE);
-            me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA) - 32000);
-            _drinkScheduler.CancelGroup(GROUP_DRINKING);
-            _drinkScheduler.Schedule(1s, [this](TaskContext)
-            {
-                DoCastSelf(SPELL_AOE_PYROBLAST, false);
-                _drinking = false;
-            });
-        }
     }
 
-    void OnPowerUpdate(Powers /*power*/, int32 /*gain*/, int32 /*updateVal*/, uint32 currentPower) override
+    void DoAction(int32 action) override
     {
-        // Should drink at 10%, need 10% mana for mass polymorph
-        if (!_hasDrunk && me->GetMaxPower(POWER_MANA) && (currentPower * 100 / me->GetMaxPower(POWER_MANA)) < 13.5)
+        // Only the drink can be interrupted, not the Mass Polymorph cast or the conjure before it
+        if (action != ACTION_DRINK_INTERRUPTED || !_drinking || !me->IsAlive() || me->IsInEvadeMode())
+            return;
+
+        // Sent from inside the Drink aura's removal, which also runs on despawn, so act on the next update
+        _drinkScheduler.CancelGroup(GROUP_DRINKING);
+        _drinkScheduler.Schedule(0s, [this](TaskContext)
+        {
+            me->SetStandState(UNIT_STAND_STATE_STAND);
+            me->SetReactState(REACT_AGGRESSIVE);
+            // The potion restores the missing 32000 mana
+            me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA) - 32000);
+            DoCastSelf(SPELL_POTION);
+        }).Schedule(1s, [this](TaskContext)
+        {
+            DoCastSelf(SPELL_AOE_PYROBLAST, false);
+            _drinking = false;
+        });
+    }
+
+    void OnPowerUpdate(Powers /*power*/, int32 /*gain*/, int32 /*updateVal*/, uint32 /*currentPower*/) override
+    {
+        if (!_hasDrunk && me->GetMaxPower(POWER_MANA) && me->GetPowerPct(POWER_MANA) < 20.0f)
         {
             _hasDrunk = true;
+            _drinking = true;
             me->SetReactState(REACT_PASSIVE);
 
             // Start drinking after conjuring drinks
@@ -228,9 +245,8 @@ struct boss_shade_of_aran : public BossAI
                 me->InterruptNonMeleeSpells(true);
                 me->RemoveAurasDueToSpell(SPELL_ARCANE_MISSILE);
                 Talk(SAY_DRINK);
+                DoCastAOE(SPELL_DISPEL_BLIZZARD, true);
                 DoCastAOE(SPELL_MASS_POLY);
-                // If we set drinking earlier it will break when someone attacks aran while casting poly
-                _drinking = true;
             }).Schedule(3s, GROUP_DRINKING, [this](TaskContext)
             {
                 DoCastSelf(SPELL_CONJURE);
@@ -242,7 +258,6 @@ struct boss_shade_of_aran : public BossAI
             {
                 me->SetStandState(UNIT_STAND_STATE_STAND);
                 me->SetReactState(REACT_AGGRESSIVE);
-                me->SetPower(POWER_MANA, me->GetMaxPower(POWER_MANA) - 32000);
                 DoCastSelf(SPELL_AOE_PYROBLAST);
                 _drinkScheduler.CancelGroup(GROUP_DRINKING);
                 _drinking = false;
@@ -475,6 +490,26 @@ class spell_flamewreath_aura : public AuraScript
     }
 };
 
+// 30024 - Drink
+class spell_shade_of_aran_drink_aura : public AuraScript
+{
+    PrepareAuraScript(spell_shade_of_aran_drink_aura);
+
+    void AfterRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        if (GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_EXPIRE)
+            return;
+
+        if (Creature* aran = GetTarget()->ToCreature())
+            aran->AI()->DoAction(ACTION_DRINK_INTERRUPTED);
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_shade_of_aran_drink_aura::AfterRemove, EFFECT_0, SPELL_AURA_OBS_MOD_POWER, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 class at_karazhan_atiesh_aran : public AreaTriggerScript
 {
 public:
@@ -502,5 +537,6 @@ void AddSC_boss_shade_of_aran()
     RegisterKarazhanCreatureAI(boss_shade_of_aran);
     RegisterSpellScript(spell_flamewreath);
     RegisterSpellScript(spell_flamewreath_aura);
+    RegisterSpellScript(spell_shade_of_aran_drink_aura);
     new at_karazhan_atiesh_aran();
 }
