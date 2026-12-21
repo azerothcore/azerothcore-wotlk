@@ -647,13 +647,10 @@ void WardenWin::HandleData(ByteBuffer& buff)
     {
         uint8 result;
         buff >> result;
-        /// @todo: test it.
+        // Not penalized: client stutter causes too many false positives. The client sends its ticks and the other
+        // check results after either result.
         if (result == 0x00)
-        {
             LOG_DEBUG("warden", "TIMING CHECK FAIL result 0x00");
-            // ApplyPenalty(0, "TIMING CHECK FAIL result"); Commented out because of too many false postives. Mostly caused by client stutter.
-            return;
-        }
 
         uint32 newClientTicks;
         buff >> newClientTicks;

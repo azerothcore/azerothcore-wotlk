@@ -20,6 +20,8 @@
 #include "CryptoConstants.h"
 #include "CryptoHash.h"
 #include "DatabaseEnv.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
 #include "IoContext.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
@@ -33,8 +35,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSocket.h"
-#include "gmock/gmock.h"
-#include "gtest/gtest.h"
 #include <algorithm>
 #include <array>
 #include <boost/asio/ip/address_v4.hpp>
@@ -173,11 +173,9 @@ private:
     Acore::Crypto::ARC4 _recvCrypto;
 };
 
-std::vector<uint8> MakeValidTimingOnlyCheckReply()
+// Wraps check results (timing result, client ticks, then one result per check) in a WARDEN_CMSG_CHEAT_CHECKS_RESULT.
+std::vector<uint8> MakeCheckReply(ByteBuffer const& payload)
 {
-    // Timing-only payload: result = 1 (pass), clientTicks = 1000.
-    ByteBuffer payload;
-    payload << uint8(1) << uint32(1000);
     uint32 const checksum = Warden::BuildChecksum(payload.contents(), static_cast<uint32>(payload.size()));
 
     ByteBuffer body;
@@ -187,6 +185,14 @@ std::vector<uint8> MakeValidTimingOnlyCheckReply()
     body.append(payload);
 
     return std::vector<uint8>(body.contents(), body.contents() + body.size());
+}
+
+std::vector<uint8> MakeValidTimingOnlyCheckReply()
+{
+    // Timing-only payload: result = 1 (pass), clientTicks = 1000.
+    ByteBuffer payload;
+    payload << uint8(1) << uint32(1000);
+    return MakeCheckReply(payload);
 }
 
 void DrainQueuedLoginOperations()
@@ -639,6 +645,8 @@ public:
         check.Address = 28920;
         check.Length = 23;
         check.Str = str;
+        // As LoadWardenChecks() does for rows without an override
+        check.Action = sWorld->getIntConfig(CONFIG_WARDEN_CLIENT_FAIL_ACTION);
 
         WardenCheckTypes pool = WARDEN_CHECK_OTHER_TYPE;
         if (type == LUA_EVAL_CHECK)
@@ -760,4 +768,49 @@ TEST_F(WardenHandshakeTest, PendingCheckIsNotDeferredAgainByNewLuaChecks)
     EXPECT_LE(request.size(), 512u);
     ASSERT_TRUE(ReadCheckTypes(request, types));
     EXPECT_EQ(types, std::vector<uint8>({ LUA_EVAL_CHECK, PAGE_CHECK_A }));
+}
+
+TEST_F(WardenHandshakeTest, FailedTimingCheckStillJudgesTheOtherResults)
+{
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_CLIENT_FAIL_ACTION)).WillByDefault(Return(WARDEN_ACTION_KICK));
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_NUM_OTHER_CHECKS)).WillByDefault(Return(1));
+    WardenTestChecks checks;
+    checks.Add(1, PAGE_CHECK_A, "");
+
+    CompleteWarmCacheHandshake();
+    std::vector<uint8> types;
+    ASSERT_TRUE(ReadCheckTypes(RequestChecksAndDecrypt(Session->GetWarden(), *Crypto), types));
+    ASSERT_EQ(types, std::vector<uint8>({ PAGE_CHECK_A }));
+
+    // Timing result 0 and the client ticks, then a page check result other than 0xE9 (failed).
+    ByteBuffer payload;
+    payload << uint8(0) << uint32(1000) << uint8(0);
+    WorldPacket reply = Crypto->MakeClientPacket(MakeCheckReply(payload));
+    Session->HandleWardenDataOpcode(reply);
+
+    EXPECT_TRUE(Session->IsKicked());
+}
+
+TEST_F(WardenHandshakeTest, FailedTimingCheckWaitsForHoldOffBeforeNextRequest)
+{
+    CompleteWarmCacheHandshake();
+    Warden* warden = Session->GetWarden();
+    ASSERT_FALSE(RequestChecksAndDecrypt(warden, *Crypto).empty());
+    ASSERT_TRUE(warden->IsCheckInProgress());
+
+    // Timing result 0 and the client ticks, no other checks.
+    ByteBuffer payload;
+    payload << uint8(0) << uint32(1000);
+    WorldPacket reply = Crypto->MakeClientPacket(MakeCheckReply(payload));
+    Session->HandleWardenDataOpcode(reply);
+
+    EXPECT_FALSE(warden->IsCheckInProgress());
+    EXPECT_FALSE(Session->IsKicked());
+
+    // The next request waits for Warden.ClientCheckHoldOff (30 s here).
+    WardenPacketCapture::Sent.clear();
+    warden->Update(29999);
+    EXPECT_TRUE(WardenPacketCapture::Sent.empty());
+    warden->Update(1);
+    EXPECT_EQ(WardenPacketCapture::Sent.size(), 1u);
 }
