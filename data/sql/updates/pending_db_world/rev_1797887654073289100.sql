@@ -409,13 +409,15 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1328800, 8, 2347.95, 6059.36, 106.15, NULL, 0, 0, 1, 1, 0, 100, 0),
 (1328800, 9, 2331.22, 6052.12, 106.15, NULL, 0, 0, 1, 1, 0, 100, 0);
 
--- Displays 27185 and 27179 are never seen on these creatures
+-- Displays 27185 and 27179 have no chance to appear on these creatures
 DELETE FROM `creature_template_model` WHERE `CreatureID` IN (25467, 25468);
 INSERT INTO `creature_template_model` (`CreatureID`, `Idx`, `CreatureDisplayID`, `DisplayScale`, `Probability`, `VerifiedBuild`) VALUES
-(25467, 0, 27195, 1, 1, 51831),
-(25468, 0, 27170, 1, 1, 51831);
+(25467, 0, 27185, 1, 0, 51831),
+(25467, 1, 27195, 1, 1, 51831),
+(25468, 0, 27179, 1, 0, 51831),
+(25468, 1, 27170, 1, 1, 51831);
 
--- 'Protect the lifegiver!' is yelled by the gorloc a Moth calls for help
+-- 'Protect the lifegiver!' is yelled by the kobold a Moth calls for help
 DELETE FROM `creature_text` WHERE `CreatureID` IN (25467, 25468, 25470) AND `GroupID`=1;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (25467, 1, 0, 'Protect the lifegiver!', 14, 0, 100, 0, 0, 0, 24695, 0, 'Bloodspore Harvester'),
@@ -448,7 +450,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25470, 0, 4, 5, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Firestarter - On Data Set 1 1 - Set Run On'),
 (25470, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 0, 0, 0, 5, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Firestarter - On Data Set 1 1 - Move To Invoker');
 
--- Only one gorloc answers a Moth, and only while out of combat
+-- Only one kobold answers a Moth, and only while out of combat
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceEntry` IN (25464, 25467, 25468, 25470) AND `SourceId`=0;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (22, 4, 25464, 0, 0, 29, 1, 25470, 18, 0, 1, 0, 0, '', 'Bloodspore Moth - Call a Harvester only if no Firestarter is near'),
