@@ -1,0 +1,5 @@
+--
+DELETE FROM `warden_checks` WHERE `id` IN (797, 798);
+INSERT INTO `warden_checks` (`id`, `type`, `data`, `str`, `address`, `length`, `result`, `comment`) VALUES
+(797, 243, '', '', 8491536, 16, '558BEC518305A013D40001A19C13D400', 'FrameScript::Execute'),
+(798, 243, '', '', 8714336, 15, '558BEC8B4D108B450C83EC0883F903', 'FrameScript::lua_loadbuffer');
