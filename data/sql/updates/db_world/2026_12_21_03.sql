@@ -1,3 +1,4 @@
+-- DB update 2026_12_21_02 -> 2026_12_21_03
 --
 ALTER TABLE `warden_checks` MODIFY COLUMN `result` VARCHAR(48) DEFAULT NULL;
 DELETE FROM `warden_checks` WHERE `id` IN (797, 798, 799);
