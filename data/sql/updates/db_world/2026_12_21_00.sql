@@ -1,3 +1,4 @@
+-- DB update 2026_12_20_13 -> 2026_12_21_00
 -- Shade of Aran (16524): any early end of his Drink (30024) interrupts the drink phase.
 DELETE FROM `spell_script_names` WHERE `spell_id` = 30024 AND `ScriptName` = 'spell_shade_of_aran_drink_aura';
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
