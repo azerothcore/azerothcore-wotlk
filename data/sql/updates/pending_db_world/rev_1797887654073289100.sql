@@ -241,7 +241,8 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (132942, 25470, 571, 0, 0, 1, 1, 0, 2255.8838, 6117.543, 103.909195, 3.56885, 300, 10, 0, 0, 0, 1, 0, 0, 0, '', 69933, 2, NULL), -- Bloodspore Firestarter (new)
 (132943, 25470, 571, 0, 0, 1, 1, 0, 2225.9102, 6139.9365, 103.148834, 0.228629, 300, 10, 0, 0, 0, 1, 0, 0, 0, '', 69933, 2, NULL); -- Bloodspore Firestarter (new)
 
--- Sheath state belongs to the entry, and the Malaise aura is cast by the script; only the flying Moths and the dead Harvesters need their own rows
+-- Sheath state belongs to the entry, and the Malaise aura is cast by the script
+-- Only the flying Moths and the dead Harvesters need their own rows
 DELETE FROM `creature_template_addon` WHERE `entry` IN (25464, 25467, 25468);
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
 (25464, 0, 0, 0, 1, 0, 0, ''),
@@ -426,13 +427,13 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 DELETE FROM `creature_text_locale` WHERE `CreatureID`=25470 AND `GroupID`=1;
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (25464, 25467, 25468, 25470) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(25464, 0, 0, 0, 0, 0, 100, 0, 6700, 11300, 11300, 14600, 0, 0, 11, 32914, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Moth - In Combat - Cast ''Wing Buffet'''),
+(25464, 0, 0, 0, 0, 0, 100, 0, 6700, 11300, 9700, 14600, 0, 0, 11, 32914, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Moth - In Combat - Cast ''Wing Buffet'''),
 (25464, 0, 1, 0, 0, 0, 100, 0, 14500, 24000, 20000, 25000, 0, 0, 11, 45610, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Moth - In Combat - Cast ''Pollen'''),
 (25464, 0, 2, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 19, 25470, 18, 0, 0, 0, 0, 0, 0, 'Bloodspore Moth - On Aggro - Set Data 1 1 (Bloodspore Firestarter)'),
 (25464, 0, 3, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 19, 25467, 18, 0, 0, 0, 0, 0, 0, 'Bloodspore Moth - On Aggro - Set Data 1 1 (Bloodspore Harvester)'),
 (25464, 0, 4, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 19, 25468, 18, 0, 0, 0, 0, 0, 0, 'Bloodspore Moth - On Aggro - Set Data 1 1 (Bloodspore Roaster)'),
 (25467, 0, 0, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 45987, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Harvester - On Reset - Cast ''Bloodspore Malaise'''),
-(25467, 0, 1, 0, 0, 0, 100, 0, 2800, 11400, 16200, 19500, 0, 0, 11, 50380, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Harvester - In Combat - Cast ''Bloodspore Haze'''),
+(25467, 0, 1, 0, 0, 0, 100, 0, 2800, 11400, 13000, 19500, 0, 0, 11, 50380, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Harvester - In Combat - Cast ''Bloodspore Haze'''),
 (25467, 0, 2, 0, 4, 0, 5, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Harvester - On Aggro - Say Line 0'),
 (25467, 0, 3, 4, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Harvester - On Data Set 1 1 - Say Line 1'),
 (25467, 0, 4, 5, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bloodspore Harvester - On Data Set 1 1 - Set Run On'),
