@@ -4949,6 +4949,17 @@ void Spell::SendSpellStart()
     //LOG_DEBUG("spells.aura", "Sending SMSG_SPELL_START id={}", m_spellInfo->Id);
 
     uint32 castFlags = CAST_FLAG_HAS_TRAJECTORY;
+    uint32 schoolImmunityMask = 0;
+    uint32 mechanicImmunityMask = 0;
+    if (unitCaster && m_timer != 0)
+    {
+        schoolImmunityMask = unitCaster->GetSchoolImmunityMask();
+        // The client reads only these two bits, to draw the uninterruptible cast bar.
+        mechanicImmunityMask = uint32(unitCaster->GetMechanicImmunityMask() & ((1ULL << MECHANIC_SILENCE) | (1ULL << MECHANIC_INTERRUPT)));
+    }
+
+    if (schoolImmunityMask || mechanicImmunityMask)
+        castFlags |= CAST_FLAG_IMMUNITY;
 
     if (((IsTriggered() && !m_spellInfo->IsAutoRepeatRangedSpell()) || m_triggeredByAuraSpell) && !m_cast_count && !(m_spellInfo->IsChanneled() || (m_spellInfo->CastTimeEntry && m_spellInfo->CastTimeEntry->CastTime > 0)))
         castFlags |= CAST_FLAG_PENDING;
@@ -5009,10 +5020,10 @@ void Spell::SendSpellStart()
     if (castFlags & CAST_FLAG_PROJECTILE)
         WriteAmmoToPacket(&data);
 
-    if (castFlags & CAST_FLAG_UNKNOWN_23)
+    if (castFlags & CAST_FLAG_IMMUNITY)
     {
-        data << uint32(0);
-        data << uint32(0);
+        data << uint32(schoolImmunityMask);
+        data << uint32(mechanicImmunityMask);
     }
 
     m_caster->SendMessageToSet(&data, true);
