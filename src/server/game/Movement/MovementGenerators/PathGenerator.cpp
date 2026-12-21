@@ -1048,9 +1048,11 @@ dtStatus PathGenerator::TraceSmoothPath(float const* startPos, float const* endP
 
         npolys = FixupCorridor(polys, npolys, MAX_PATH_LENGTH, visited, nvisited);
 
-        if (dtStatusFailed(_navMeshQuery->getPolyHeight(polys[0], result, &result[1])))
+        dtStatus const heightStatus = _navMeshQuery->getPolyHeight(polys[0], result, &result[1]);
+        if (dtStatusFailed(heightStatus))
             LOG_DEBUG("maps", "PathGenerator::FindSmoothPath: Cannot find height at position X: {} Y: {} Z: {} for {}",
                 result[2], result[0], result[1], _source->GetGUID().ToString());
+
         result[1] += 0.5f;
         dtVcopy(iterPos, result);
 
@@ -1066,10 +1068,11 @@ dtStatus PathGenerator::TraceSmoothPath(float const* startPos, float const* endP
         // Handle end of path and off-mesh links when close enough.
         if (endOfPath && InRangeYZX(iterPos, steerPos, SMOOTH_PATH_SLOP, 1.0f))
         {
-            // The retry must reach the original goal, with room in the point
-            // budget. A partial path is not a replacement for a failed path.
-            if (avoidRevisits && (nsmoothPath + 1 >= maxSmoothPathSize ||
-                !InRangeYZX(targetPos, endPos, SMOOTH_PATH_SLOP, 1.0f)))
+            // Steering uses the previous height and targetPos can be an exact copy of endPos.
+            // Check where the retry actually arrived before snapping to the requested endpoint.
+            if (avoidRevisits && (dtStatusFailed(heightStatus) || nsmoothPath + 1 >= maxSmoothPathSize ||
+                                  !InRangeYZX(iterPos, endPos, SMOOTH_PATH_SLOP, 1.0f) ||
+                                  !InRangeYZX(targetPos, endPos, SMOOTH_PATH_SLOP, 1.0f)))
                 return DT_FAILURE;
 
             dtVcopy(&smoothPath[nsmoothPath * VERTEX_SIZE], targetPos);
