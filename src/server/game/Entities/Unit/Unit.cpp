@@ -13984,7 +13984,9 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         if (Unit* owner = killer->GetOwner())
         {
             Unit::ProcSkillsAndAuras(owner, victim, PROC_FLAG_KILL, PROC_FLAG_NONE, PROC_EX_NONE, 0, attackType, nullptr, nullptr, -1, nullptr);
-            sScriptMgr->OnPlayerCreatureKilledByPet( killer->GetCharmerOrOwnerPlayerOrPlayerItself(), victim->ToCreature());
+            if (Player* petOwner = killer->GetCharmerOrOwnerPlayerOrPlayerItself())
+                if (Creature* killedCreature = victim->ToCreature())
+                    sScriptMgr->OnPlayerCreatureKilledByPet(petOwner, killedCreature);
         }
 
     if (killer != victim)
