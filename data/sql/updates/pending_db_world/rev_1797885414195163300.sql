@@ -18,6 +18,7 @@ UPDATE `creature` SET `position_x`=2183.014, `position_y`=5395.029, `position_z`
 UPDATE `creature` SET `position_x`=2180.5347, `position_y`=5403.3896, `position_z`=17.565882, `orientation`=3.996804 WHERE `id`=25582 AND `guid`=118424; -- Scourged Flamespitter (was 2188.1, 5390.7, 36.8)
 UPDATE `creature` SET `VerifiedBuild`=50664, `CreateObject`=1 WHERE `id`=25582 AND `guid` IN (118406); -- Scourged Flamespitter
 UPDATE `creature` SET `VerifiedBuild`=53788, `CreateObject`=2 WHERE `id`=25582 AND `guid` IN (118375, 118400, 118405, 118407, 118408, 118409, 118421, 118422, 118423, 118424, 118425, 118426, 118427, 118428, 118429); -- Scourged Flamespitter
+DELETE FROM `creature_formations` WHERE `leaderGUID`=118406 AND `memberGUID` IN (118400, 118406, 118424);
 UPDATE `creature_template` SET `flags_extra`=`flags_extra`|134217728 WHERE `entry`=25582; -- Scourged Flamespitter (load entry and guid SAI)
 -- They spit in five groups of three: 118422 was in the wrong group, 118400 and 118424 are new
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-118400, -118422, -118424, 25582) AND `source_type`=0;
@@ -25,7 +26,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-118424, 0, 0, 0, 1, 0, 100, 512, 7000, 7000, 8000, 8000, 0, 0, 11, 45863, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourged Flamespitter - Out of Combat - Cast ''Cosmetic - Incinerate to Random Target'''),
 (-118422, 0, 0, 0, 1, 0, 100, 512, 4000, 4000, 8000, 8000, 0, 0, 11, 45863, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourged Flamespitter - Out of Combat - Cast ''Cosmetic - Incinerate to Random Target'''),
 (-118400, 0, 0, 0, 1, 0, 100, 512, 7000, 7000, 8000, 8000, 0, 0, 11, 45863, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourged Flamespitter - Out of Combat - Cast ''Cosmetic - Incinerate to Random Target'''),
-(25582, 0, 0, 0, 0, 0, 100, 0, 0, 0, 3200, 6000, 0, 0, 11, 32707, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourged Flamespitter - In Combat - Cast ''Incinerate''');
+(25582, 0, 1, 0, 0, 0, 100, 0, 0, 0, 3200, 6000, 0, 0, 11, 32707, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourged Flamespitter - In Combat - Cast ''Incinerate''');
 
 -- Valiance Keep Footman: every beach Crawler summons one on the Generic Trigger LAB closest to it
 UPDATE `spell_dbc` SET `DurationIndex`=21, `Effect_1`=28, `ImplicitTargetA_1`=46, `EffectMiscValue_1`=25313, `EffectMiscValueB_1`=64 WHERE `ID`=45704; -- Summon Hostile Footman
@@ -35,18 +36,43 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 DELETE FROM `creature` WHERE `id`=25313 AND `guid` IN (117591, 117592, 117593, 117594, 117595, 117596, 117597, 117598, 117599, 117600, 117601, 117602,
 117603, 117604, 117605, 117606, 117607, 117608, 117609, 117610, 117611, 117612, 117613);
 
+UPDATE `creature_template` SET `flags_extra`=`flags_extra`|134217728 WHERE `entry`=25227; -- Crypt Crawler (load entry and guid SAI)
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (25228, 25313); -- Risen Crypt Lord, Valiance Keep Footman
 UPDATE `creature_template_addon` SET `emote`=0 WHERE `entry`=25313; -- Valiance Keep Footman (was 333)
-DELETE FROM `smart_scripts` WHERE `entryorguid` IN (25227, 25313) AND `source_type`=0;
+DELETE FROM `smart_scripts` WHERE `entryorguid` IN (25227, 25313, -107445, -107446, -107447, -107448, -107449, -107450, -108733, -108734, -108737, -108739, -108740, -108742, -108743, -108744, -108745, -108746, -108749, -108750, -108753, -108754, -108755, -108756, -108757, -108758, -108759, -108760, -108761, -108762) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (25227, 0, 0, 0, 0, 0, 100, 0, 1000, 1000, 1000, 1000, 0, 0, 11, 31600, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - In Combat - Cast ''Crypt Scarabs'''),
-(25227, 0, 1, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'' (Beach)'),
+(-107445, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-107446, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-107447, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-107448, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-107449, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-107450, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108733, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108734, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108737, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108739, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108740, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108742, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108743, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108744, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108745, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108746, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108749, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108750, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108753, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108754, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108755, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108756, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108757, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108758, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108759, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108760, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108761, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
+(-108762, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
 (25313, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Valiance Keep Footman - On Just Summoned - Start Attacking Summoner'),
 (25313, 0, 1, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Valiance Keep Footman - On Just Died - Despawn In 5700 ms'),
 (25313, 0, 2, 0, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Valiance Keep Footman - On Evade - Despawn In 5700 ms');
-DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceEntry`=25227 AND `SourceId`=0;
-INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
-(22, 2, 25227, 0, 0, 29, 1, 24042, 55, 0, 0, 0, 0, '', 'Crypt Crawler - Only summon near a Generic Trigger LAB (beach)');
 
 -- Crypt Crawler: static on the beach, wandering on the hills
 UPDATE `creature` SET `position_x`=2184.301, `position_y`=5664.581, `position_z`=39.04356, `orientation`=5.5634365, `wander_distance`=7 WHERE `id`=25227 AND `guid`=108724; -- Crypt Crawler
@@ -161,7 +187,7 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 (1088390, 14, 2252.6162, 5421.4365, 1.7145687, NULL, 0, 0, 0, 1, 0, 100, 0);
 
 -- Valiance Keep Rifleman
-UPDATE `creature_template_addon` SET `bytes2`=2, `emote`=214 WHERE `entry`=25311; -- Valiance Keep Rifleman (was 2, 0)
+UPDATE `creature_template_addon` SET `emote`=214 WHERE `entry`=25311; -- Valiance Keep Rifleman (was 0)
 UPDATE `creature` SET `position_x`=2306.869, `position_y`=5416.1323, `position_z`=2.1707702, `orientation`=0.54105204 WHERE `id`=25311 AND `guid`=56820; -- Valiance Keep Rifleman (was 2309.2, 5411.2, 1.7)
 UPDATE `creature` SET `position_x`=2308.4636, `position_y`=5414.1084, `position_z`=2.0051184, `orientation`=0.36651915 WHERE `id`=25311 AND `guid`=56822; -- Valiance Keep Rifleman (was 2307.9, 5413.2, 1.9)
 UPDATE `creature` SET `position_x`=2309.278, `position_y`=5409.169, `position_z`=1.7301698, `orientation`=6.161012 WHERE `id`=25311 AND `guid`=56823; -- Valiance Keep Rifleman
