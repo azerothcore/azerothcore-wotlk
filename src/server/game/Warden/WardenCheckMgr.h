@@ -53,7 +53,7 @@ struct WardenCheck
     uint32 Action;
 };
 
-constexpr uint8 WARDEN_MAX_LUA_CHECK_LENGTH = 170;
+constexpr uint8 WARDEN_MAX_LUA_CHECK_LENGTH = 166;
 
 struct WardenCheckResult
 {

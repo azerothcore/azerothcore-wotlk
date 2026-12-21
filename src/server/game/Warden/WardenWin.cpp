@@ -39,7 +39,9 @@ static constexpr char _luaEvalPrefix[] = "local S,T,R=SendAddonMessage,function(
 static constexpr char _luaEvalMidfix[] = " end R=S and T()if R then S('_TW',";
 static constexpr char _luaEvalPostfix[] = ",'GUILD')end";
 
-static_assert((sizeof(_luaEvalPrefix)-1 + sizeof(_luaEvalMidfix)-1 + sizeof(_luaEvalPostfix)-1 + WARDEN_MAX_LUA_CHECK_LENGTH) == 255);
+// The check string, the wrapper and the 4-digit check id share one length byte
+static_assert((sizeof(_luaEvalPrefix)-1 + sizeof(_luaEvalMidfix)-1 + sizeof(_luaEvalPostfix)-1 + 4 +
+    WARDEN_MAX_LUA_CHECK_LENGTH) == 255);
 
 // Opcode, string table end, timing check and xor byte
 static constexpr uint32 CheckRequestBaseSize = 4;

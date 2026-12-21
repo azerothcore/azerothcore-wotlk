@@ -814,3 +814,23 @@ TEST_F(WardenHandshakeTest, FailedTimingCheckWaitsForHoldOffBeforeNextRequest)
     warden->Update(1);
     EXPECT_EQ(WardenPacketCapture::Sent.size(), 1u);
 }
+
+TEST_F(WardenHandshakeTest, LongestLuaCheckFitsItsLengthByte)
+{
+    ON_CALL(*World, getIntConfig(CONFIG_WARDEN_NUM_LUA_CHECKS)).WillByDefault(Return(1));
+    WardenTestChecks checks;
+    checks.Add(1, LUA_EVAL_CHECK, std::string(WARDEN_MAX_LUA_CHECK_LENGTH, 'a'));
+
+    CompleteWarmCacheHandshake();
+    std::vector<uint8> const request = RequestChecksAndDecrypt(Session->GetWarden(), *Crypto);
+    ASSERT_GT(request.size(), 2u);
+
+    // The string table's only entry, with its length byte: prefix 39, check, midfix 34, id 4 and postfix 12 bytes.
+    std::size_t const luaLength = 39 + WARDEN_MAX_LUA_CHECK_LENGTH + 34 + 4 + 12;
+    EXPECT_LE(luaLength, 255u);
+    EXPECT_EQ(std::size_t(request[1]), luaLength);
+
+    std::vector<uint8> types;
+    ASSERT_TRUE(ReadCheckTypes(request, types));
+    EXPECT_EQ(types, std::vector<uint8>({ LUA_EVAL_CHECK }));
+}
