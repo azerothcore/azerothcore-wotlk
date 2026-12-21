@@ -75,9 +75,9 @@ func spellStartHeader(data []byte) (caster uint64, spellID uint32, ok bool) {
 // drink a Mana Potion and Pyroblast 1s later. Either way he leaves the phase at full mana.
 //
 // Drive: a warrior holds Aran. A mage in GM mode, which Mass Polymorph skips, burns his mana with
-// Mana Burn (54338), cast with the cast-time and cooldown cheats, and interrupts the drink. He drinks
-// once per fight, so each case is its own pull; the warrior turning GM mode on makes him evade and
-// reset in between.
+// Mana Burn (54338), cast with the cast-time and cooldown cheats. The mage's Curse of Weakness or a hit
+// from the warrior interrupts the drink. He drinks once per fight, so each case is its own pull; the
+// warrior turning GM mode on makes him evade and reset in between.
 // Oracle: Aran's spell sequence (SMSG_SPELL_START / SMSG_SPELL_GO) and his mana (UNIT_FIELD_POWER1)
 // after the Pyroblast. Dispel Blizzard is not checked: a triggered spell without a visual sends no
 // SMSG_SPELL_GO, and its effect only shows when a Blizzard is up as the phase starts.
