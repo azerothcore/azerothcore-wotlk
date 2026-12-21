@@ -125,9 +125,6 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
 
         me->SetCanFly(true);
         me->SetDisableGravity(true);
-
-        float tz = me->GetMapHeight(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), true, MAX_FALL_DISTANCE);
-        me->GetMotionMaster()->MoveCharge(me->GetPositionX(), me->GetPositionY(), tz, 7.0f, 1);
         me->AddUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
         _selectionTimer = 2000;
         _initialCastTimer = 0;
@@ -243,6 +240,14 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
         if (_initialSelection)
         {
             _initialSelection = false;
+            float x = me->GetPositionX();
+            float y = me->GetPositionY();
+            float z = me->GetPositionZ();
+            if (Unit* owner = me->GetOwner())
+                z = owner->GetPositionZ();
+
+            z = me->GetMapHeight(x, y, z, true, MAX_FALL_DISTANCE);
+
             // Find victim of Summon Gargoyle spell
             std::list<Unit*> targets;
             Acore::AnyUnfriendlyUnitInObjectRangeCheck u_check(me, me, 50.0f);
@@ -255,14 +260,18 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
                     SetGazeOn(target);
                     _targetGUID = target->GetGUID();
 
-                    float x = target->GetPositionX();
-                    float y = target->GetPositionY();
-                    float z = target->GetPositionZ() + 8.0f;
-                    if (target->IsWithinLOS(x, y, z))
-                        me->GetMotionMaster()->MoveCharge(x, y, z, 7.0f, 1);
+                    float hoverZ = target->GetPositionZ() + 8.0f;
+                    if (target->IsWithinLOS(target->GetPositionX(), target->GetPositionY(), hoverZ))
+                    {
+                        x = target->GetPositionX();
+                        y = target->GetPositionY();
+                        z = hoverZ;
+                    }
 
                     break;
                 }
+
+            me->GetMotionMaster()->MoveCharge(x, y, z, 7.0f, 1);
         }
         if (_despawnTimer > 4000)
         {
