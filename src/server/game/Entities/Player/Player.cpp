@@ -3140,8 +3140,7 @@ void Player::_removeTalentAurasAndSpells(uint32 spellId)
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
     {
         // pussywizard: remove pet auras
-        if (PetAura const* petSpell = sSpellMgr->GetPetAura(spellId, i))
-            RemovePetAura(petSpell);
+        RemovePetAura(spellId, i);
 
         // pussywizard: remove all triggered auras
         if (spellInfo->Effects[i].TriggerSpell > 0)
@@ -3605,8 +3604,7 @@ void Player::removeSpell(uint32 spell_id, uint8 removeSpecMask, bool onlyTempora
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
     {
         // pussywizard: remove pet auras
-        if (PetAura const* petSpell = sSpellMgr->GetPetAura(spell_id, i))
-            RemovePetAura(petSpell);
+        RemovePetAura(spell_id, i);
 
         // pussywizard: remove all triggered auras
         if (spellInfo->Effects[i].TriggerSpell > 0)
