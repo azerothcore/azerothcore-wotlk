@@ -5231,13 +5231,10 @@ void AuraEffect::HandleAuraDummy(AuraApplication const* aurApp, uint8 mode, bool
     if (mode & AURA_EFFECT_HANDLE_REAL)
     {
         // pet auras
-        if (sSpellMgr->GetPetAura(GetId(), m_effIndex))
-        {
-            if (apply)
-                target->AddPetAura(GetId(), m_effIndex);
-            else
-                target->RemovePetAura(GetId(), m_effIndex);
-        }
+        if (apply)
+            target->AddPetAura(GetId(), m_effIndex);
+        else
+            target->RemovePetAura(GetId(), m_effIndex);
     }
 
     if (mode & (AURA_EFFECT_HANDLE_REAL | AURA_EFFECT_HANDLE_REAPPLY))
