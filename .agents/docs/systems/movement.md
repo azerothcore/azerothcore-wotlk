@@ -26,8 +26,8 @@ orientation sets the facing on arrival; never precompute the travel angle, the m
 
 ## Speed
 
-- `waypoint_data.velocity` stays 0 so the creature's own speed applies (walk or run per `move_type`, swim or flight
-  while swimming or flying); set it only for special movement (jumps, vehicles, smoothed flying splines).
+- `waypoint_data.velocity` stays 0 so the creature's own speed applies (walk or run per `move_type`, in water
+  too; flight while flying); set it only for special movement (jumps, vehicles, smoothed flying splines).
 - `velocity` is absolute yd/s; `creature_template.speed_walk`/`speed_run`/`speed_swim`/`speed_flight` multiply the
   base speed (walk 2.5, run 7.0, swim 4.722222, flight 7.0). Template speeds aren't always sniffed: before changing or
   relying on one, divide the sniffed speed by the base and compare.
