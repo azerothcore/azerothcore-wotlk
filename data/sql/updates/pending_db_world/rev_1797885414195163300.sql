@@ -72,7 +72,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (-108762, 0, 1000, 0, 60, 0, 100, 256, 1000, 2000, 60300, 61200, 0, 0, 11, 45704, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Crypt Crawler - On Update - Cast ''Summon Hostile Footman'''),
 (25313, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Valiance Keep Footman - On Just Summoned - Start Attacking Summoner'),
 (25313, 0, 1, 0, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Valiance Keep Footman - On Just Died - Despawn In 5700 ms'),
-(25313, 0, 2, 0, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Valiance Keep Footman - On Evade - Despawn In 5700 ms');
+(25313, 0, 2, 0, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 5700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Valiance Keep Footman - On Evade - Despawn In 5700 ms'),
+(25313, 0, 3, 0, 1, 0, 100, 1, 7300, 11600, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Valiance Keep Footman - Out of Combat - Despawn Instant (No Repeat)');
 
 -- Crypt Crawler: static on the beach, wandering on the hills
 UPDATE `creature` SET `position_x`=2184.301, `position_y`=5664.581, `position_z`=39.04356, `orientation`=5.5634365, `wander_distance`=7 WHERE `id`=25227 AND `guid`=108724; -- Crypt Crawler
