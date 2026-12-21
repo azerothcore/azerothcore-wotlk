@@ -260,5 +260,11 @@ INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `p
 (13234, 6491, 571, 0, 0, 1, 4294967295, 0, 6443.0098, 2065.2449, 563.495, 5.4803, 60, 0, 0, 1, 0, 0, 0, 0, 0, '', 53788, 1, NULL), -- Icecrown Glacier, Citadel GY
 (13235, 6491, 571, 0, 0, 1, 4294967295, 0, 8466.5322, 442.5402, 596.1551, 1.5708, 60, 0, 0, 1, 0, 0, 0, 0, 0, '', 53788, 1, NULL); -- Icecrown, Argent Tournament GY
 
+-- Terokkar graveyards that had no Spirit Healer, positions from cMaNGOS (not sniffed)
+DELETE FROM `creature` WHERE `guid` IN (12851, 12852) AND `id`=6491;
+INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
+(12851, 6491, 530, 0, 0, 1, 4294967295, 0, -1424.61, 4359.87, 241.566, 5.40742, 60, 0, 0, 1, 0, 0, 0, 0, 0, '', 0, 0, NULL), -- Terokkar Forest, Razorthorn Rise GY
+(12852, 6491, 530, 0, 0, 1, 4294967295, 0, -2438.87, 4665.47, 161.979, 4.64829, 60, 0, 0, 1, 0, 0, 0, 0, 0, '', 0, 0, NULL); -- Terokkar Forest, Lake Jorune GY
+
 -- These rows hid the template addon's ghost aura 10848
 DELETE FROM `creature_addon` WHERE `guid` IN (79628, 104201, 104202, 104204, 104208, 104209, 104210, 104211);
