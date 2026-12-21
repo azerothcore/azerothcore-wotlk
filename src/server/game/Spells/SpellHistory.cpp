@@ -667,9 +667,11 @@ void SpellHistory::LinkCategoryCooldown(CooldownEntry& entry)
     if (!entry.CategoryId)
         return;
 
+    // A tie goes to the newer entry: held cooldowns all end at now + InfinityCooldownDelay, and the spell held last
+    // is the one the category's cooldown event reports (SetMinion holds Raise Dead after its ghoul's summon spell)
     uint64 categoryKey = CategoryKey(entry.CategoryId, entry.SpellId, entry.ItemId);
     auto categoryItr = _categoryCooldowns.find(categoryKey);
-    if (categoryItr == _categoryCooldowns.end() || categoryItr->second->CategoryEnd < entry.CategoryEnd)
+    if (categoryItr == _categoryCooldowns.end() || categoryItr->second->CategoryEnd <= entry.CategoryEnd)
         _categoryCooldowns[categoryKey] = &entry;
 }
 
