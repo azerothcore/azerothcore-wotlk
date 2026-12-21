@@ -59,6 +59,13 @@ UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=542
 UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=25442 AND `guid`=104643; -- East Platform
 UPDATE `creature` SET `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=25443 AND `guid`=104734; -- West Platform
 
+-- They float at platform height
+DELETE FROM `creature_template_movement` WHERE `CreatureId` IN (25441, 25442, 25443);
+INSERT INTO `creature_template_movement` (`CreatureId`, `Ground`, `Swim`, `Flight`, `Rooted`, `Chase`, `Random`, `InteractionPauseTimer`) VALUES
+(25441, 0, 0, 1, 0, 0, 0, NULL),
+(25442, 0, 0, 1, 0, 0, 0, NULL),
+(25443, 0, 0, 1, 0, 0, 0, NULL);
+
 -- Beryl Treasure Hunter: 34 homes (was 37 spawns)
 UPDATE `creature` SET `position_x`=3747.7903, `position_y`=5635.115, `position_z`=42.08304, `orientation`=4.7822022, `wander_distance`=0, `MovementType`=2, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=25353 AND `guid`=97276; -- Beryl Treasure Hunter (patrol)
 UPDATE `creature` SET `position_x`=3738.2683, `position_y`=5517.0215, `position_z`=40.973866, `orientation`=0.06981317, `wander_distance`=5, `MovementType`=1, `VerifiedBuild`=45770, `CreateObject`=2 WHERE `id`=25353 AND `guid`=97279; -- Beryl Treasure Hunter
@@ -342,11 +349,12 @@ INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `positio
 -- Spawns with their own rows run them on top of the entry script (CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI)
 UPDATE `creature_template` SET `AIName`='SmartAI', `flags_extra`=`flags_extra`|134217728 WHERE `entry` IN (25353, 25355);
 
--- Hunters put their weapon away out of combat. Only those posted near a Mage Hunter Target channel into it.
+-- Hunters spawn with their weapon away and keep it drawn once they have fought.
+-- Only those posted near a Mage Hunter Target channel into it.
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25353 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (25353, 0, 0, 0, 0, 0, 100, 0, 0, 1000, 12500, 15500, 0, 0, 11, 50658, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - In Combat - Cast ''Focus Beam'''),
-(25353, 0, 1, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - On Reset - Set Sheath Unarmed'),
+(25353, 0, 1, 0, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 40, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - On Respawn - Set Sheath Unarmed'),
 (25353, 0, 2, 0, 4, 0, 100, 0, 0, 0, 0, 0, 0, 0, 40, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Treasure Hunter - On Aggro - Set Sheath Melee');
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (-97279, -97286, -97287, -97293, -97297, -97300, -97302, -97303, -97305, -97314, -97315, -97317, -97320, -97321, -97323, -97329, -97332) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
