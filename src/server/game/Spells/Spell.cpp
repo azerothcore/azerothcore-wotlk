@@ -7825,8 +7825,11 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
             case SPELL_EFFECT_CREATE_ITEM:
             case SPELL_EFFECT_CREATE_ITEM_2:
             {
-                // m_targets.GetUnitTarget() means explicit cast, otherwise we dont check for possible equip error
-                Unit* target = m_targets.GetUnitTarget() ? m_targets.GetUnitTarget() : player;
+                // A caster-targeted effect fills the caster's bags even when the spell has an explicit unit target
+                Unit* target = player;
+                if (m_targets.GetUnitTarget() && m_spellInfo->Effects[i].TargetA.GetTarget() != TARGET_UNIT_CASTER)
+                    target = m_targets.GetUnitTarget();
+
                 if (target->IsPlayer() && !IsTriggered())
                 {
                     // SPELL_EFFECT_CREATE_ITEM_2 differs from SPELL_EFFECT_CREATE_ITEM in that it picks the random item to create from a pool of potential items,
