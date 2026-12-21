@@ -1084,25 +1084,14 @@ void Group::Disband(bool hideDestroy /* = false */)
 
 void Group::SendLootStartRoll(uint32 CountDown, uint32 mapid, Roll const& r)
 {
-    WorldPacket data(SMSG_LOOT_START_ROLL, (8 + 4 + 4 + 4 + 4 + 4 + 4 + 1));
-    data << r.itemGUID;                                     // guid of rolled item
-    data << uint32(mapid);                                  // 3.3.3 mapid
-    data << uint32(r.itemSlot);                             // itemslot
-    data << uint32(r.itemid);                               // the itemEntryId for the item that shall be rolled for
-    data << uint32(r.itemRandomSuffix);                     // randomSuffix
-    data << uint32(r.itemRandomPropId);                     // item random property ID
-    data << uint32(r.itemCount);                            // items in stack
-    data << uint32(CountDown);                              // the countdown time to choose "need" or "greed"
-    data << uint8(r.rollVoteMask);                          // roll type mask
-
+    // Sent per player because the Need bit of the vote mask can differ between them.
     for (Roll::PlayerVote::const_iterator itr = r.playerVote.begin(); itr != r.playerVote.end(); ++itr)
     {
-        Player* p = ObjectAccessor::FindConnectedPlayer(itr->first);
-        if (!p)
+        if (itr->second != NOT_EMITED_YET)
             continue;
 
-        if (itr->second == NOT_EMITED_YET)
-            p->SendDirectMessage(&data);
+        if (Player* p = ObjectAccessor::FindConnectedPlayer(itr->first))
+            SendLootStartRollToPlayer(CountDown, mapid, p, r.CanPlayerNeed(itr->first), r);
     }
 }
 
@@ -1296,6 +1285,8 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                         vote = PASS;
                         ++r->totalPass;
                     }
+                    else if (vote == NOT_EMITED_YET && !sScriptMgr->OnPlayerCanRollNeed(member, item, *i, pLootedObject))
+                        r->DisallowNeed(member->GetGUID());
 
                     r->playerVote[member->GetGUID()] = vote;
                 }
@@ -1455,7 +1446,8 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                         r->totalPass++; // Can't broadcast the pass now. need to wait until all rolling players are known
                     }
                     else if (vote == NOT_EMITED_YET &&
-                             playerToRoll->CanRollForItemInLFG(item, lootedObject) != EQUIP_ERR_OK)
+                             (playerToRoll->CanRollForItemInLFG(item, lootedObject) != EQUIP_ERR_OK ||
+                              !sScriptMgr->OnPlayerCanRollNeed(playerToRoll, item, *i, lootedObject)))
                         r->DisallowNeed(playerToRoll->GetGUID());
 
                     r->playerVote[playerToRoll->GetGUID()] = vote;
