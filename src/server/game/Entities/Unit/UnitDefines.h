@@ -110,8 +110,8 @@ enum ShapeshiftFlags
     SHAPESHIFT_FLAG_CAN_NPC_INTERACT                = 0x00000008,   // Form unconditionally allows talking to NPCs while shapeshifted (even if other activities are disabled)
     SHAPESHIFT_FLAG_DONT_USE_WEAPON                 = 0x00000010,   // NYI
     SHAPESHIFT_FLAG_AGILITY_ATTACK_BONUS            = 0x00000020,   // Druid Cat form
-    SHAPESHIFT_FLAG_CAN_USE_EQUIPPED_ITEMS          = 0x00000040,   // NYI
-    SHAPESHIFT_FLAG_CAN_USE_ITEMS                   = 0x00000080,   // NYI
+    SHAPESHIFT_FLAG_CAN_USE_EQUIPPED_ITEMS          = 0x00000040,   // Form allows using equipped items
+    SHAPESHIFT_FLAG_CAN_USE_ITEMS                   = 0x00000080,   // Form allows using any item
     SHAPESHIFT_FLAG_DONT_AUTO_UNSHIFT               = 0x00000100,   // Handled at client side
     SHAPESHIFT_FLAG_CONSIDERED_DEAD                 = 0x00000200,   // NYI
     SHAPESHIFT_FLAG_CAN_ONLY_CAST_SHAPESHIFT_SPELLS = 0x00000400,   // NYI
