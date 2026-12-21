@@ -180,14 +180,14 @@ struct brann_bronzebeard : public ScriptedAI
         }
     }
 
-    void sGossipSelect(Player* player, uint32 /*sender*/, uint32  /*action*/) override
+    void sGossipSelect(Player* player, uint32 selectedMenuId, uint32  /*action*/) override
     {
         uint32 const menuId = me->GetGossipMenuId();
         CloseGossipMenuFor(player);
 
-        // A window opened before another player's select can still send one; the core does not
-        // recheck the gossip flag, so without this the event would start a second time
-        if (!me->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
+        // The core rechecks neither the gossip flag nor Brann's current menu, so a window opened
+        // before another player's select, or before the next stage, would restart or skip an event
+        if (selectedMenuId != menuId || !me->HasNpcFlag(UNIT_NPC_FLAG_GOSSIP))
             return;
 
         me->RemoveNpcFlag(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_QUESTGIVER);
