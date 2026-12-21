@@ -1898,26 +1898,47 @@ void GameEventMgr::SendWorldStateUpdate(Player* player, uint16 eventId)
 class GameEventAIHookWorker
 {
 public:
-    GameEventAIHookWorker(uint16 eventId, bool activate) : _eventId(eventId), _activate(activate) { }
+    GameEventAIHookWorker(Map* map, uint16 eventId, bool activate) : _map(map), _eventId(eventId), _activate(activate) { }
 
     void Visit(std::unordered_map<ObjectGuid, Creature*>& creatureMap)
     {
-        for (auto const& p : creatureMap)
-            if (p.second->IsInWorld() && !p.second->IsDuringRemoveFromWorld() && p.second->FindMap() && p.second->IsAIEnabled && p.second->AI())
-                p.second->AI()->sOnGameEvent(_activate, _eventId);
+        for (ObjectGuid const& guid : CollectGuids(creatureMap))
+        {
+            Creature* creature = _map->GetCreature(guid);
+            if (creature && creature->IsInWorld() && !creature->IsDuringRemoveFromWorld() && creature->FindMap() &&
+                creature->IsAIEnabled && creature->AI())
+                creature->AI()->sOnGameEvent(_activate, _eventId);
+        }
     }
 
     void Visit(std::unordered_map<ObjectGuid, GameObject*>& gameObjectMap)
     {
-        for (auto const& p : gameObjectMap)
-            if (p.second->IsInWorld() && p.second->FindMap() && p.second->AI())
-                p.second->AI()->OnGameEvent(_activate, _eventId);
+        for (ObjectGuid const& guid : CollectGuids(gameObjectMap))
+        {
+            GameObject* gameObject = _map->GetGameObject(guid);
+            if (gameObject && gameObject->IsInWorld() && gameObject->FindMap() && gameObject->AI())
+                gameObject->AI()->OnGameEvent(_activate, _eventId);
+        }
     }
 
     template<class T>
     void Visit(std::unordered_map<ObjectGuid, T*>&) { }
 
 private:
+    // AI hooks can add or remove objects from this store (a non-compat Respawn() removes its
+    // creature from the map synchronously), so never hold a store iterator across them.
+    template<class T>
+    static std::vector<ObjectGuid> CollectGuids(std::unordered_map<ObjectGuid, T*> const& objectMap)
+    {
+        std::vector<ObjectGuid> guids;
+        guids.reserve(objectMap.size());
+        for (auto const& p : objectMap)
+            guids.push_back(p.first);
+
+        return guids;
+    }
+
+    Map* _map;
     uint16 _eventId;
     bool _activate;
 };
@@ -1928,7 +1949,7 @@ void GameEventMgr::RunSmartAIScripts(uint16 eventId, bool activate)
     //! Not entirely sure how this will affect units in non-loaded grids.
     sMapMgr->DoForAllMaps([eventId, activate](Map* map)
     {
-        GameEventAIHookWorker worker(eventId, activate);
+        GameEventAIHookWorker worker(map, eventId, activate);
         TypeContainerVisitor<GameEventAIHookWorker, MapStoredObjectTypesContainer> visitor(worker);
         visitor.Visit(map->GetObjectsStore());
     });
