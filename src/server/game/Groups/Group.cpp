@@ -1084,14 +1084,31 @@ void Group::Disband(bool hideDestroy /* = false */)
 
 void Group::SendLootStartRoll(uint32 CountDown, uint32 mapid, Roll const& r)
 {
-    // Sent per player because the Need bit of the vote mask can differ between them.
+    WorldPacket data(SMSG_LOOT_START_ROLL, (8 + 4 + 4 + 4 + 4 + 4 + 4 + 1));
+    data << r.itemGUID;                                     // guid of rolled item
+    data << uint32(mapid);                                  // 3.3.3 mapid
+    data << uint32(r.itemSlot);                             // itemslot
+    data << uint32(r.itemid);                               // the itemEntryId for the item that shall be rolled for
+    data << uint32(r.itemRandomSuffix);                     // randomSuffix
+    data << uint32(r.itemRandomPropId);                     // item random property ID
+    data << uint32(r.itemCount);                            // items in stack
+    data << uint32(CountDown);                              // the countdown time to choose "need" or "greed"
+    data << uint8(r.rollVoteMask);                          // roll type mask
+
     for (Roll::PlayerVote::const_iterator itr = r.playerVote.begin(); itr != r.playerVote.end(); ++itr)
     {
-        if (itr->second != NOT_EMITED_YET)
+        Player* p = ObjectAccessor::FindConnectedPlayer(itr->first);
+        if (!p)
             continue;
 
-        if (Player* p = ObjectAccessor::FindConnectedPlayer(itr->first))
-            SendLootStartRollToPlayer(CountDown, mapid, p, r.CanPlayerNeed(itr->first), r);
+        if (itr->second == NOT_EMITED_YET)
+        {
+            // A script may have blocked Need for this player only (OnPlayerCanRollNeed).
+            if (!r.CanPlayerNeed(itr->first))
+                SendLootStartRollToPlayer(CountDown, mapid, p, false, r);
+            else
+                p->SendDirectMessage(&data);
+        }
     }
 }
 

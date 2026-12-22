@@ -992,7 +992,7 @@ public:
      *
      * Returning false greys out the Need button for that player and rejects a Need vote from them;
      * Greed, Disenchant and Pass stay available. Not called for players who auto-pass, nor for players
-     * whose Need the LFG class check (Player::CanRollForItemInLFG) has already blocked.
+     * whose Need the LFG usability check (Player::CanRollForItemInLFG) has already blocked.
      *
      * @param player Contains information about the Player
      * @param proto The template of the rolled item
