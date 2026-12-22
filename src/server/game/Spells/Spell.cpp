@@ -6537,7 +6537,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                             return SPELL_FAILED_LINE_OF_SIGHT;
 
                         float objSize = target->GetCombatReach();
-                        float range = m_spellInfo->GetMaxRange(true, m_caster, this) * 1.5f + objSize; // can't be overly strict
+                        // can't be overly strict, and has to reach targets that are only in range because of the leeway
+                        float range = m_spellInfo->GetMaxRange(true, m_caster, this) * 1.5f;
+                        range += objSize + LEEWAY_BONUS_RANGE;
 
                         m_preGeneratedPath = std::make_unique<PathGenerator>(unitCaster);
                         m_preGeneratedPath->SetPathLengthLimit(range);
