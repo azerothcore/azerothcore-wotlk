@@ -7547,8 +7547,16 @@ SpellCastResult Spell::CheckRange(bool strict)
                 if (!targetIsVehicleBase && !unitCaster->IsWithinMeleeRange(target, std::max(real_max_range, 0.0f)))
                     return SPELL_FAILED_OUT_OF_RANGE;
             }
-            else if (!targetIsVehicleBase && !unitCaster->IsWithinCombatRange(target, max_range))
-                return SPELL_FAILED_OUT_OF_RANGE; //0x5A;
+            else
+            {
+                // The client lets its player and pet reach further when both the caster and a target player are moving
+                float leeway = 0.0f;
+                if (target->IsPlayer() && unitCaster->IsCharmedOwnedByPlayerOrPlayer())
+                    leeway = unitCaster->GetLeewayBonusRange(target);
+
+                if (!targetIsVehicleBase && !unitCaster->IsWithinCombatRange(target, max_range + leeway))
+                    return SPELL_FAILED_OUT_OF_RANGE; //0x5A;
+            }
 
             if (!targetIsVehicleBase && unitCaster->IsPlayer() && (m_spellInfo->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT) && !unitCaster->HasInArc(static_cast<float>(M_PI), target) && !unitCaster->IsWithinBoundaryRadius(target))
                 return SPELL_FAILED_UNIT_NOT_INFRONT;
