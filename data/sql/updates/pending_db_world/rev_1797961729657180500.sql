@@ -470,9 +470,10 @@ DELETE FROM `smart_scripts` WHERE `entryorguid` IN (2565500, 2565501) AND `sourc
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2565500, 9, 0, 0, 0, 0, 100, 0, 2800, 2800, 0, 0, 0, 0, 11, 45788, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Cast ''Chains of Anguish'''),
 (2565500, 9, 1, 0, 0, 0, 100, 0, 3300, 3300, 0, 0, 0, 0, 232, 2565500, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Start Path 2565500'),
-(2565501, 9, 0, 0, 0, 0, 100, 0, 2200, 2200, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 19, 25618, 60, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Face Closest Creature ''Varidus the Flenser'''),
-(2565501, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Say Line 0'),
-(2565501, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 19, 25618, 60, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Do Action ID 1 on Varidus');
+(2565501, 9, 0, 0, 0, 0, 100, 0, 1800, 1800, 0, 0, 0, 0, 92, 0, 45788, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Interrupt Spell ''Chains of Anguish'''),
+(2565501, 9, 1, 0, 0, 0, 100, 0, 400, 400, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 19, 25618, 60, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Face Closest Creature ''Varidus the Flenser'''),
+(2565501, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Say Line 0'),
+(2565501, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 19, 25618, 60, 0, 0, 0, 0, 0, 0, 'Bane - Actionlist - Do Action ID 1 on Varidus');
 
 -- Varidus the Flenser
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25618 AND `source_type`=0;
