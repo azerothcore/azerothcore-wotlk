@@ -987,10 +987,12 @@ public:
     virtual void OnPlayerGetQuestMinLevel(Player const* /*player*/, Quest const* /*quest*/, uint32& /*minLevel*/) {}
 
     /**
-     * @brief This hook is called when a group loot roll starts, for each player who can roll on the item.
+     * @brief This hook is called when a Group Loot or Need Before Greed roll starts, for each player who can
+     *        roll on the item. Not called for quest loot (Loot::quest_items).
      *
      * Returning false greys out the Need button for that player and rejects a Need vote from them;
-     * Greed, Disenchant and Pass stay available. Not called for players who auto-pass.
+     * Greed, Disenchant and Pass stay available. Not called for players who auto-pass, nor for players
+     * whose Need the LFG class check (Player::CanRollForItemInLFG) has already blocked.
      *
      * @param player Contains information about the Player
      * @param proto The template of the rolled item
