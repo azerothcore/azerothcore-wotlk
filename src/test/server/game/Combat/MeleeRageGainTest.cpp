@@ -19,18 +19,23 @@
 #include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SpellInfoTestHelper.h"
 #include "WorldPacket.h"
+#include <memory>
 #include <optional>
 
 namespace
 {
 constexpr uint32 TEST_DISPLAY_ID  = 99102;
+constexpr uint32 ABSORB_SPELL_ID  = 17;
+constexpr uint32 MORTAL_STRIKE_ID = 12294;
 constexpr uint32 MAX_TEST_RAGE    = 100000;
 
 struct Swing
 {
     uint32 HitInfo = 0;
     uint32 Damage = 0;
+    uint32 Absorb = 0;
     uint8 TargetState = 0;
     std::optional<uint32> RageGained;
     bool ReadToEnd = false;
@@ -65,7 +70,7 @@ public:
 
         if (swing.HitInfo & (HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB))
             for (uint8 i = 0; i < count; ++i)
-                data.read_skip<uint32>();
+                swing.Absorb += data.read<uint32>();
 
         data >> swing.TargetState;
         data.read_skip<uint32>();
@@ -119,6 +124,21 @@ protected:
             sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, display);
         }
 
+        AbsorbInfo = SpellInfoBuilder()
+            .WithId(ABSORB_SPELL_ID)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_HOLY)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_SCHOOL_ABSORB)
+            .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_ALL)
+            .WithEffectBasePoints(EFFECT_0, 1000000)
+            .BuildUnique();
+
+        MortalStrikeInfo = SpellInfoBuilder()
+            .WithId(MORTAL_STRIKE_ID)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_NORMAL)
+            .WithDmgClass(SPELL_DAMAGE_CLASS_MELEE)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE)
+            .BuildUnique();
+
         Warrior = CreateTestPlayer(9601, "Ragewar");
         Warrior->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         Warrior->SetLevel(80);
@@ -150,6 +170,7 @@ protected:
     {
         SwingCapture::Session = nullptr;
         SwingCapture::Last.reset();
+        Victim->RemoveAllAuras();
         Victim->GetObjectVisibilityContainer().CleanVisibilityReferences();
         GetTestMap()->GetObjectsStore().Remove<Creature>(Victim->GetGUID());
         IntegrationTestFixture::TearDown();
@@ -165,6 +186,8 @@ protected:
         return Warrior->GetPower(POWER_RAGE);
     }
 
+    std::unique_ptr<SpellInfo> AbsorbInfo;
+    std::unique_ptr<SpellInfo> MortalStrikeInfo;
     TestPlayer* Warrior = nullptr;
     TestCreature* Victim = nullptr;
 };
@@ -192,4 +215,39 @@ TEST_F(MeleeRageGainTest, SwingAnnouncesTheRageItGives)
 
     EXPECT_TRUE(hit);
     EXPECT_TRUE(avoided);
+}
+
+TEST_F(MeleeRageGainTest, FullyAbsorbedSwingGivesRageOnce)
+{
+    ASSERT_NE(Victim->AddAura(AbsorbInfo.get(), 1, Victim), nullptr);
+
+    bool absorbed = false;
+    for (uint32 i = 0; i < 5000 && !absorbed; ++i)
+    {
+        uint32 const gained = SwingOnce();
+        ASSERT_TRUE(SwingCapture::Last);
+        Swing const& swing = *SwingCapture::Last;
+        if (!(swing.HitInfo & HITINFO_FULL_ABSORB))
+            continue;
+
+        absorbed = true;
+        EXPECT_EQ(swing.Damage, 0u);
+
+        // Same formula as a hit that lands: half of the damage part (7.5 / 453.32 per point) and half of the speed
+        // part (3.4 * 3.5), which a critical hit doubles
+        float const speedPart = 11.9f * (swing.HitInfo & HITINFO_CRITICALHIT ? 2.0f : 1.0f);
+        float const expected = (swing.Absorb * 7.5f / 453.32f + speedPart) / 2.0f * 10.0f;
+        EXPECT_NEAR(gained, expected, 1.0f);
+    }
+
+    EXPECT_TRUE(absorbed);
+}
+
+TEST_F(MeleeRageGainTest, FullyAbsorbedAbilityGivesAttackerNoRage)
+{
+    CleanDamage const cleanDamage(0, 1500, BASE_ATTACK, MELEE_HIT_NORMAL);
+    Unit::DealDamage(Warrior, Victim, 0, &cleanDamage, SPELL_DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL,
+        MortalStrikeInfo.get());
+
+    EXPECT_EQ(Warrior->GetPower(POWER_RAGE), 0u);
 }
