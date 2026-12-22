@@ -2822,7 +2822,8 @@ void Player::InitStatsForLevel(bool reapplyMods)
     RemoveStandFlags(UNIT_STAND_FLAGS_ALL);                 // one form stealth modified bytes
     if (HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
     {
-        RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP | UNIT_BYTE2_FLAG_SANCTUARY);
+        RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+        SetPvPStateFlag(UNIT_BYTE2_FLAG_SANCTUARY, false);
         sScriptMgr->OnPlayerFfaPvpStateUpdate(this, false);
 
     }
