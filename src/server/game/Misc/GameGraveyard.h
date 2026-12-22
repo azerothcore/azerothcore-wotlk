@@ -18,10 +18,12 @@
 #ifndef _GAMEGRAVEYARD_H_
 #define _GAMEGRAVEYARD_H_
 
-#include "Player.h"
 #include "SharedDefines.h"
 #include <map>
+#include <string>
 #include <unordered_map>
+
+class Player;
 
 struct GraveyardStruct
 {

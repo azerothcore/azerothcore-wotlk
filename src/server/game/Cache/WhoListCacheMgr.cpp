@@ -19,6 +19,7 @@
 #include "AreaDefines.h"
 #include "GuildMgr.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
 #include "World.h"
 #include "WorldSessionMgr.h"
 
