@@ -27,6 +27,8 @@
 #include "Guild.h"
 #include "InstanceScript.h"
 #include "Language.h"
+#include "Mail.h"
+#include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"

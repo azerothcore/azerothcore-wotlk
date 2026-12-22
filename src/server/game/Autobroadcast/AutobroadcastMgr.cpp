@@ -19,6 +19,7 @@
 #include "Chat.h"
 #include "Config.h"
 #include "GridNotifiers.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 
 AutobroadcastMgr* AutobroadcastMgr::instance()

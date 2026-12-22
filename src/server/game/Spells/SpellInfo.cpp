@@ -21,6 +21,7 @@
 #include "Corpse.h"
 #include "DBCStores.h"
 #include "LootMgr.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "Spell.h"

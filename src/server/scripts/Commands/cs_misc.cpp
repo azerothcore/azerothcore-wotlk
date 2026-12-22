@@ -41,6 +41,7 @@
 #include "MiscPackets.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "PacketLog.h"
 #include "Pet.h"
 #include "Player.h"

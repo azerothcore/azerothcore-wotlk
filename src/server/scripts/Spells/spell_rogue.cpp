@@ -18,6 +18,7 @@
 #include "AreaDefines.h"
 #include "CellImpl.h"
 #include "GridNotifiers.h"
+#include "ObjectAccessor.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"

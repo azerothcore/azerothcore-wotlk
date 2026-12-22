@@ -19,7 +19,7 @@
 #define AZEROTHCORE_GUILD_H
 
 #include "Item.h"
-#include "ObjectMgr.h"
+#include "ObjectAccessor.h"
 #include "Optional.h"
 #include "Player.h"
 #include <set>
