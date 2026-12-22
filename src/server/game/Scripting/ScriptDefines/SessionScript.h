@@ -61,12 +61,12 @@ public:
         std::vector<uint8>& /*expected*/) { return false; }
 
     /**
-     * @brief This hook is called after Warden has applied the penalty for a failed check or an invalid client response.
-     * It may run on a map update thread.
+     * @brief This hook is called after Warden has handled the penalty for a failed check or an invalid client response.
+     * It may run on a map update thread, and more than once for a session that was already kicked or banned.
      *
-     * @param session Contains information about the WorldSession
+     * @param session Contains information about the WorldSession, which has no player before one enters the world
      * @param checkId The id of the failed warden check, 0 if the penalty is not tied to a check
-     * @param action The action that was applied
+     * @param action The action Warden chose; a ban is not written if the account already has a longer one
      * @param reason The reason recorded for the penalty
      */
     virtual void OnWardenPenalty(WorldSession* /*session*/, uint16 /*checkId*/, WardenActions /*action*/,
