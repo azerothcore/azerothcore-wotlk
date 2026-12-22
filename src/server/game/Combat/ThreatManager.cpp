@@ -560,11 +560,12 @@ void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target)
     if (!highest->IsAvailable())
         return;
 
-    if (highest->IsTaunting() && ((++it) != end)) // might need to skip this - max threat could be the preceding element (there is only one taunt element)
+    // taunting entries come first whatever their threat, so compare all of them and the first entry after them
+    while ((*it)->IsTaunting() && ((++it) != end))
     {
-        ThreatReference const* a = *it;
-        if (a->IsAvailable() && a->GetThreat() > highest->GetThreat())
-            highest = a;
+        ThreatReference const* next = *it;
+        if (next->IsAvailable() && next->GetThreat() > highest->GetThreat())
+            highest = next;
     }
 
     float const threatDiff = highest->GetThreat() - GetThreat(target, true);
