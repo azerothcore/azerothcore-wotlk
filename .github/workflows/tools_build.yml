@@ -17,8 +17,9 @@ concurrency:
   #   refs/pull/<N>/merge and the master push on refs/heads/master, so they
   #   never share a group. See the cancel-pr-runs-on-close workflow.
   # - Branch pushes are isolated by ref.
-  # - Master runs are left to finish, since a cancelled job leaves its commit
-  #   untested and saves no ccache.
+  # - Master runs that started are left to finish, since a cancelled job leaves
+  #   its commit untested and saves no ccache. A newer push still replaces one
+  #   waiting in this group.
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
