@@ -11,6 +11,8 @@ Hard rules (CI builds with `-Werror` and runs `cppcheck`; the linter checks only
   statements. `if (x)`, never `if(x)` or `if ( x )`.
 - `auto const&` (not `const auto&`); `Type const*` (not `const Type*`). `*`/`&` bind to the type: `Unit* target`,
   `WorldPacket& data`, never `Unit * target` / `WorldPacket &data`.
+- Compiler warning → fix its cause; suggest suppressing it (`/wd`, `#pragma`, `-Wno-*`) only when no code fix is
+  practical, saying why.
 - `{}` format specifiers (`fmt`-style), not `%u`/`%s`.
 - Typed helpers, not raw field or flag access:
   - `IsPlayer()`, `IsCreature()`, `IsItem()`, … not `GetTypeId() == TYPEID_*`.
