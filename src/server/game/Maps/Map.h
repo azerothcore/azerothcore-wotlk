@@ -197,6 +197,11 @@ public:
     void MarkNearbyCellsOf(WorldObject* obj);
 
     virtual void Update(const uint32, const uint32, bool thread = true);
+    // False when Update() with a zero t_diff would do nothing
+    [[nodiscard]] virtual bool HasPartialUpdateWork() const
+    {
+        return HavePlayers() || Events.HasEvents() || !i_objectsForDelayedVisibility.empty();
+    }
 
     [[nodiscard]] float GetVisibilityRange() const { return m_VisibleDistance; }
     void SetVisibilityRange(float range) { m_VisibleDistance = range; }
