@@ -4,6 +4,12 @@ on:
   issues:
     types: [opened, labeled]
 
+concurrency:
+  # Issue events use the default branch as their ref, so every run is in this one group.
+  # When many labels are added at once, one runs, the newest waits and the rest are cancelled.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
