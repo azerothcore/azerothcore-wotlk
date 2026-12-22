@@ -11076,8 +11076,10 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
     }
 
     // A list entry from a gossip option or a script applies only to the vendor it was sent for
-    uint32 const vendorEntry = GetSession()->GetCurrentVendorGuid() == vendorguid ? GetSession()->GetCurrentVendor() : 0;
-    VendorItemData const* vItems = vendorEntry ? sObjectMgr->GetNpcVendorItemList(vendorEntry) : creature->GetVendorItems();
+    uint32 const vendorEntry =
+        GetSession()->GetCurrentVendorGuid() == vendorguid ? GetSession()->GetCurrentVendor() : 0;
+    VendorItemData const* vItems =
+        vendorEntry ? sObjectMgr->GetNpcVendorItemList(vendorEntry) : creature->GetVendorItems();
     if (!vItems || vItems->Empty())
     {
         SendBuyError(BUY_ERR_CANT_FIND_ITEM, creature, item, 0);
