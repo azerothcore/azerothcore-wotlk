@@ -304,7 +304,7 @@ Unit* ThreatManager::GetAnyTarget() const
 bool ThreatManager::IsThreatListEmpty(bool includeOffline) const
 {
     if (includeOffline)
-        return _sortedThreatList->empty();
+        return _myThreatListEntries.empty();
     for (ThreatReference const* ref : *_sortedThreatList)
         if (ref->IsAvailable())
             return false;
