@@ -48,12 +48,12 @@
 #include "TemporarySummon.h"
 #include "Unit.h"
 #include "Util.h"
-#include "VMapFactory.h"
 #include "Vehicle.h"
+#include "VMapFactory.h"
 #include "World.h"
 #include "WorldPacket.h"
-#include <G3D/g3dmath.h>
 #include <cmath>
+#include <G3D/g3dmath.h>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -6076,6 +6076,11 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             return SPELL_FAILED_CASTER_AURASTATE;
         if (m_spellInfo->ExcludeCasterAuraSpell && unitCaster->HasAura(sSpellMgr->GetSpellIdForDifficulty(m_spellInfo->ExcludeCasterAuraSpell, m_caster)))
             return SPELL_FAILED_CASTER_AURASTATE;
+
+        if (m_spellInfo->MinFactionId)
+            if (Player const* player = unitCaster->ToPlayer())
+                if (player->GetReputationRank(m_spellInfo->MinFactionId) < ReputationRank(m_spellInfo->MinReputation))
+                    return SPELL_FAILED_REPUTATION;
 
         if (reqCombat && unitCaster->IsInCombat() && !m_spellInfo->CanBeUsedInCombat())
             return SPELL_FAILED_AFFECTING_COMBAT;
