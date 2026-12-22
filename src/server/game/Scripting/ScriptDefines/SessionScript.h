@@ -25,6 +25,7 @@ enum SessionHook
 {
     SESSIONHOOK_ON_UPDATE,
     SESSIONHOOK_ON_WARDEN_CHECK_EXPECTED_RESULT,
+    SESSIONHOOK_ON_WARDEN_PENALTY,
     SESSIONHOOK_END
 };
 
@@ -58,6 +59,18 @@ public:
      */
     virtual bool OnWardenCheckExpectedResult(WorldSession* /*session*/, WardenCheck const& /*check*/,
         std::vector<uint8>& /*expected*/) { return false; }
+
+    /**
+     * @brief This hook is called after Warden has applied the penalty for a failed check or an invalid client response.
+     * It may run on a map update thread.
+     *
+     * @param session Contains information about the WorldSession
+     * @param checkId The id of the failed warden check, 0 if the penalty is not tied to a check
+     * @param action The action that was applied
+     * @param reason The reason recorded for the penalty
+     */
+    virtual void OnWardenPenalty(WorldSession* /*session*/, uint16 /*checkId*/, WardenActions /*action*/,
+        std::string const& /*reason*/) { }
 };
 
 #endif
