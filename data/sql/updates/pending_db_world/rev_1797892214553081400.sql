@@ -173,6 +173,13 @@ UPDATE `creature` SET `position_x`=3524.0488, `position_y`=5532.518, `position_z
 UPDATE `creature` SET `position_x`=3500.9524, `position_y`=5642.2007, `position_z`=62.835808, `orientation`=1.7627826, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=25449 AND `guid`=105476; -- Beryl Reclaimer
 DELETE FROM `creature` WHERE `id`=25449 AND `guid` IN (105452, 105457);
 
+-- The trapped spirits and the Hunters' channel targets already stand where the sniffs show them
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=25321 AND `guid` IN (117964, 117965, 117966, 117967, 117969, 117971, 117972, 117973, 117974, 117975, 117976); -- Kaskala Craftsman
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=25321 AND `guid` IN (117968, 117970); -- Kaskala Craftsman
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=25322 AND `guid` IN (118057, 118058, 118060, 118061, 118062, 118063); -- Kaskala Shaman
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=25322 AND `guid`=118059; -- Kaskala Shaman
+UPDATE `creature` SET `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=24862 AND `guid` IN (98797, 98805, 98813, 98817, 98818, 98821, 98822, 98823); -- Mage Hunter Target
+
 -- Idle states: Reclaimers work with their picks, trapped Craftsmen work or sit
 DELETE FROM `creature_template_addon` WHERE `entry`=25449;
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
