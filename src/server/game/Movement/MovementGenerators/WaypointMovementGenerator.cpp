@@ -726,7 +726,7 @@ void FlightPathMovementGenerator::DoReset(Player* player)
         return;
     }
 
-    if (player->pvpInfo.EndTimer)
+    if (player->pvpInfo.EndTimer && !player->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
         player->UpdatePvP(false, true); // PvP flag timer immediately ends when starting taxi
 
     player->AddUnitState(UNIT_STATE_IN_FLIGHT);

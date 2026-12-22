@@ -375,10 +375,24 @@ void Player::UpdatePvPFlag(time_t currTime)
     if (!IsPvP())
         return;
 
-    if (pvpInfo.EndTimer == 0 || pvpInfo.IsHostile)
+    if (pvpInfo.EndTimer == 0)
         return;
 
-    if (currTime < (pvpInfo.EndTimer + 300 + 5))
+    bool const isOver = currTime >= pvpInfo.EndTimer + 300 + 5;
+
+    // While the player has PvP turned on, EndTimer only tells how recent the last fight is
+    if (HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+    {
+        if (isOver)
+            pvpInfo.EndTimer = 0;
+
+        return;
+    }
+
+    if (pvpInfo.IsHostile)
+        return;
+
+    if (!isOver)
     {
         if (currTime > (pvpInfo.EndTimer + 4) && !HasPlayerFlag(PLAYER_FLAGS_PVP_TIMER))
             SetPlayerFlag(PLAYER_FLAGS_PVP_TIMER);
