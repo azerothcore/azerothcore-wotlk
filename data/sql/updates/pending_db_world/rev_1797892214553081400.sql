@@ -173,10 +173,9 @@ UPDATE `creature` SET `position_x`=3524.0488, `position_y`=5532.518, `position_z
 UPDATE `creature` SET `position_x`=3500.9524, `position_y`=5642.2007, `position_z`=62.835808, `orientation`=1.7627826, `wander_distance`=0, `MovementType`=0, `VerifiedBuild`=54261, `CreateObject`=2 WHERE `id`=25449 AND `guid`=105476; -- Beryl Reclaimer
 DELETE FROM `creature` WHERE `id`=25449 AND `guid` IN (105452, 105457);
 
--- Idle states: Reclaimers work with their picks, trapped Craftsmen work or sit, trapped Shamans channel
-DELETE FROM `creature_template_addon` WHERE `entry` IN (25322, 25449);
+-- Idle states: Reclaimers work with their picks, trapped Craftsmen work or sit
+DELETE FROM `creature_template_addon` WHERE `entry`=25449;
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
-(25322, 0, 0, 0, 1, 0, 0, '28892'),
 (25449, 0, 0, 0, 1, 233, 0, '');
 DELETE FROM `creature_addon` WHERE `guid` IN (97276, 97278, 97285, 97286, 97287, 97293, 97301, 97302, 97305, 97307, 97310, 97314, 97317, 97318, 97319, 97320, 97321, 97322, 97323, 97326, 97327, 97328, 97331, 97499, 105357, 105430, 105431, 105432, 105433, 105434, 105435, 105436, 105441, 105442, 105443, 105444, 105445, 105446, 105447, 105448, 105449, 105450, 105451, 105452, 105453, 105454, 105455, 105456, 105457, 105458, 105459, 105460, 105461, 105462, 105463, 105464, 105465, 105466, 105467, 105468, 105469, 105470, 105471, 105472, 105473, 105474, 105475, 105476, 117964, 117966, 117967, 117968, 117969, 117970, 117971, 117972, 117973, 117974, 117975, 117976);
 INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
@@ -400,7 +399,19 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2535501, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 6400, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Hound - Actionlist - Pause Movement'),
 (2535501, 9, 1, 0, 0, 0, 100, 0, 1600, 1600, 0, 0, 0, 0, 5, 35, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Hound - Actionlist - Play Emote 35');
 
+-- Trapped Shamans channel while they wait
+DELETE FROM `smart_scripts` WHERE `entryorguid`=25322 AND `source_type`=0;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(25322, 0, 0, 0, 25, 0, 100, 512, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Kaskala Shaman - On Reset - Set Event Phase 1'),
+(25322, 0, 1, 0, 8, 1, 100, 512, 45504, 0, 0, 0, 0, 0, 80, 2532200, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kaskala Shaman - On Spellhit ''Free Kaskala Spirit'' - Run Script'),
+(25322, 0, 2, 0, 25, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 28892, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Kaskala Shaman - On Reset - Cast ''Nature Channeling''');
+
 -- Tuskarr Ritual Objects: every spot spawns either model, so each spot is a pool of the two
+UPDATE `gameobject` SET `VerifiedBuild`=54261 WHERE `id`=187670 AND `guid` IN (56047, 56048, 56049, 56050, 56051, 56052, 56053, 56054, 56056, 56057, 56058, 56063);
+UPDATE `gameobject` SET `VerifiedBuild`=53788 WHERE `id`=187670 AND `guid` IN (56055, 56060);
+UPDATE `gameobject` SET `VerifiedBuild`=53622 WHERE `id`=187670 AND `guid`=56059;
+UPDATE `gameobject` SET `VerifiedBuild`=54261 WHERE `id`=187671 AND `guid` IN (56080, 56081, 56082, 56083, 56084, 56085, 56086, 56088, 56089, 56090, 56091, 56092, 56093, 56094, 56095, 56096, 56097);
+UPDATE `gameobject` SET `VerifiedBuild`=53788 WHERE `id`=187671 AND `guid`=56087;
 DELETE FROM `gameobject` WHERE `id`=187670 AND `guid` IN (50159, 50166, 50167, 50195, 50197, 50199, 50200, 50203, 50204, 50208, 50209, 50210, 50211, 50212, 50217, 50218, 50221);
 DELETE FROM `gameobject` WHERE `id`=187671 AND `guid` IN (50162, 50163, 50164, 50165, 50194, 50196, 50198, 50201, 50202, 50205, 50213, 50216, 50219, 50220);
 INSERT INTO `gameobject` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `position_x`, `position_y`, `position_z`, `orientation`, `rotation0`, `rotation1`, `rotation2`, `rotation3`, `spawntimesecs`, `animprogress`, `state`, `ScriptName`, `VerifiedBuild`, `Comment`) VALUES
