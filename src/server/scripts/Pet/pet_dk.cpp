@@ -84,7 +84,12 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
 
     void MovementInform(uint32 type, uint32 point) override
     {
-        if (type == FOLLOW_MOTION_TYPE && _command == COMMAND_FOLLOW && point == me->GetOwnerGUID().GetCounter())
+        if (type == POINT_MOTION_TYPE && point == 1)
+        {
+            me->SetCanFly(false);
+            me->SetDisableGravity(false);
+        }
+        else if (type == FOLLOW_MOTION_TYPE && _command == COMMAND_FOLLOW && point == me->GetOwnerGUID().GetCounter())
             _command = COMMAND_ATTACK;
     }
 
@@ -125,6 +130,9 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
 
         me->SetCanFly(true);
         me->SetDisableGravity(true);
+
+        float tz = me->GetMapHeight(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), true, MAX_FALL_DISTANCE);
+        me->GetMotionMaster()->MoveCharge(me->GetPositionX(), me->GetPositionY(), tz, 7.0f, 1);
         me->AddUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
         _selectionTimer = 2000;
         _initialCastTimer = 0;
@@ -240,14 +248,6 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
         if (_initialSelection)
         {
             _initialSelection = false;
-            float x = me->GetPositionX();
-            float y = me->GetPositionY();
-            float z = me->GetPositionZ();
-            if (Unit* owner = me->GetOwner())
-                z = owner->GetPositionZ();
-
-            z = me->GetMapHeight(x, y, z, true, MAX_FALL_DISTANCE);
-
             // Find victim of Summon Gargoyle spell
             std::list<Unit*> targets;
             Acore::AnyUnfriendlyUnitInObjectRangeCheck u_check(me, me, 50.0f);
@@ -259,19 +259,8 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
                     target->RemoveAura(SPELL_DK_SUMMON_GARGOYLE_1, me->GetOwnerGUID());
                     SetGazeOn(target);
                     _targetGUID = target->GetGUID();
-
-                    float hoverZ = target->GetPositionZ() + 8.0f;
-                    if (target->IsWithinLOS(target->GetPositionX(), target->GetPositionY(), hoverZ))
-                    {
-                        x = target->GetPositionX();
-                        y = target->GetPositionY();
-                        z = hoverZ;
-                    }
-
                     break;
                 }
-
-            me->GetMotionMaster()->MoveCharge(x, y, z, 7.0f, 1);
         }
         if (_despawnTimer > 4000)
         {
@@ -319,17 +308,9 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
                         if (_command != COMMAND_STAY)
                             me->GetMotionMaster()->MoveChase(me->GetVictim(), 40);
 
-                        if (!me->IsWithinMeleeRange(me->GetVictim()))
-                            DoCastVictim(SPELL_GARGOYLE_STRIKE);
+                        DoCastVictim(SPELL_GARGOYLE_STRIKE);
                     }
                 }
-            }
-
-            Unit* victim = me->GetVictim();
-            if (victim && me->IsWithinMeleeRange(victim))
-            {
-                me->Attack(victim, true);
-                DoMeleeAttackIfReady();
             }
         }
         else
