@@ -58,6 +58,7 @@ jobs:
           - os: ubuntu-24.04
           - os: ubuntu-26.04
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 260
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     steps:
       - name: Checkout repository
@@ -90,6 +91,7 @@ jobs:
           - os: ubuntu-24.04
           - os: ubuntu-26.04
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     steps:
       - name: Checkout repository

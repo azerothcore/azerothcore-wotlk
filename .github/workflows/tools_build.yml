@@ -31,6 +31,7 @@ jobs:
               CC: clang-18
               CXX: clang++-18
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 170
     name: ${{ matrix.os }}-${{ matrix.compiler.CC }}
     if: |
       github.repository == 'azerothcore/azerothcore-wotlk'

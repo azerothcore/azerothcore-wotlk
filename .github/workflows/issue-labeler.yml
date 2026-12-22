@@ -7,6 +7,7 @@ jobs:
   issue_labeler:
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     name: Issue Labeler
     steps:
     - name: Issue Labeler
