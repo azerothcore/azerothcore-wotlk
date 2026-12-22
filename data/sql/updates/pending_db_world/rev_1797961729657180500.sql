@@ -375,10 +375,11 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (13, 1, 45788, 0, 0, 31, 0, 3, 25610, 0, 0, 0, 0, '', 'Chains of Anguish - Requires Scourge Prisoner'),
 (13, 1, 45788, 0, 0, 1, 0, 45801, 0, 0, 0, 0, 0, '', 'Chains of Anguish - Requires aura Dead Soldier'),
 (13, 1, 45805, 0, 0, 31, 0, 3, 25624, 0, 0, 0, 0, '', 'Release Aberration - Requires Infested Prisoner');
-DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceGroup`=1 AND `SourceEntry`=25610 AND `SourceId`=0;
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceGroup` IN (1, 4) AND `SourceEntry`=25610 AND `SourceId`=0;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (22, 1, 25610, 0, 0, 9, 0, 11676, 0, 0, 1, 0, 0, '', 'SAI - Help Text Only if Player in Range Have No Quest'),
-(22, 1, 25610, 0, 0, 1, 1, 45801, 0, 0, 1, 0, 0, '', 'SAI - Help Text Only if not a dead soldier');
+(22, 1, 25610, 0, 0, 1, 1, 45801, 0, 0, 1, 0, 0, '', 'SAI - Help Text Only if not a dead soldier'),
+(22, 4, 25610, 0, 0, 1, 1, 45801, 0, 0, 0, 0, 0, '', 'SAI - Stop Following Only if a dead soldier');
 
 -- Unliving Swine
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25600 AND `source_type`=0;
@@ -389,11 +390,12 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25600, 0, 3, 0, 34, 0, 100, 0, 8, 1, 0, 0, 0, 0, 80, 2560000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Unliving Swine - On Reached Point 1 - Run Script');
 DELETE FROM `smart_scripts` WHERE `entryorguid`=2560000 AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(2560000, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 14500, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Unliving Swine - Actionlist - Pause Movement'),
+(2560000, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Unliving Swine - Actionlist - Pause Movement'),
 (2560000, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Unliving Swine - Actionlist - Set Run Off'),
 (2560000, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 19, 25596, 10, 0, 0, 0, 0, 0, 0, 'Unliving Swine - Actionlist - Face Closest Creature ''Infected Kodo Beast'''),
 (2560000, 9, 3, 0, 0, 0, 10, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Unliving Swine - Actionlist - Say Line 0'),
-(2560000, 9, 4, 0, 0, 0, 100, 0, 1500, 1500, 0, 0, 0, 0, 11, 45773, 0, 0, 0, 0, 0, 19, 25596, 10, 0, 0, 0, 0, 0, 0, 'Unliving Swine - Actionlist - Cast ''Infected Bite''');
+(2560000, 9, 4, 0, 0, 0, 100, 0, 1500, 1500, 0, 0, 0, 0, 11, 45773, 0, 0, 0, 0, 0, 19, 25596, 10, 0, 0, 0, 0, 0, 0, 'Unliving Swine - Actionlist - Cast ''Infected Bite'''),
+(2560000, 9, 5, 0, 0, 0, 100, 0, 10000, 10000, 0, 0, 0, 0, 235, 3000, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Unliving Swine - Actionlist - Pause Movement For 3000 ms');
 
 -- En'kilah Necrolord
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25609 AND `source_type`=0;
@@ -404,7 +406,12 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- Warsong Aberration
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25611 AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(25611, 0, 0, 0, 0, 0, 100, 0, 3000, 9500, 12500, 19500, 0, 0, 11, 50311, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Warsong Aberration - In Combat - Cast ''Thrash Kick''');
+(25611, 0, 0, 0, 0, 0, 100, 0, 3000, 9500, 12500, 19500, 0, 0, 80, 2561100, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Warsong Aberration - In Combat - Run Script');
+DELETE FROM `smart_scripts` WHERE `entryorguid`=2561100 AND `source_type`=9;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(2561100, 9, 0, 0, 0, 0, 100, 0, 1000, 1000, 0, 0, 0, 0, 11, 50306, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Warsong Aberration - Actionlist - Cast ''Thrash Kick'''),
+(2561100, 9, 1, 0, 0, 0, 100, 0, 1000, 1000, 0, 0, 0, 0, 11, 50306, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Warsong Aberration - Actionlist - Cast ''Thrash Kick'''),
+(2561100, 9, 2, 0, 0, 0, 100, 0, 1000, 1000, 0, 0, 0, 0, 11, 50306, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Warsong Aberration - Actionlist - Cast ''Thrash Kick''');
 
 -- Scourge Prisoner
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25610 AND `source_type`=0;
@@ -475,20 +482,23 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25618, 0, 4, 0, 34, 1, 100, 0, 8, 1, 0, 0, 0, 0, 80, 2561802, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Reached Point 1 - Run Script (Phase 1)'),
 (25618, 0, 5, 6, 72, 1, 100, 0, 2, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Action 2 Done - Set Event Phase 2 (Phase 1)'),
 (25618, 0, 6, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2561800, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Action 2 Done - Run Script (Phase 1)'),
-(25618, 0, 7, 0, 72, 2, 100, 0, 3, 0, 0, 0, 0, 0, 80, 2561803, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Action 3 Done - Run Script (Phase 2)'),
+(25618, 0, 7, 16, 72, 2, 100, 0, 3, 0, 0, 0, 0, 0, 22, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Action 3 Done - Set Event Phase 3 (Phase 2)'),
 (25618, 0, 8, 0, 0, 0, 100, 0, 3000, 10000, 13000, 18000, 0, 0, 11, 32711, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - In Combat - Cast ''Shadow Nova'''),
 (25618, 0, 9, 0, 0, 0, 100, 0, 3000, 8000, 13000, 20000, 0, 0, 11, 50329, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - In Combat - Cast ''Shield of Suffering'''),
 (25618, 0, 10, 11, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 15, 11705, 0, 0, 0, 0, 0, 18, 60, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Just Died - Quest Credit ''Foolish Endeavors'''),
 (25618, 0, 11, 15, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 2, 0, 0, 0, 0, 0, 19, 25729, 60, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Just Died - Do Action ID 2 on Getry'),
-(25618, 0, 12, 13, 7, 2, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 12, 0, 0, 0, 0, 19, 25729, 100, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Evade - Despawn Getry (Phase 2)'),
-(25618, 0, 13, 14, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 19, 25749, 100, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Evade - Despawn Saurfang (Phase 2)'),
-(25618, 0, 14, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Evade - Despawn Instant (Phase 2)'),
-(25618, 0, 15, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 3000, 45, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Just Died - Despawn In 3000 ms');
+(25618, 0, 12, 13, 7, 6, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 12, 0, 0, 0, 0, 19, 25729, 100, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Evade - Despawn Getry (Phases 2 & 3)'),
+(25618, 0, 13, 14, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 19, 25749, 100, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Evade - Despawn Saurfang (Phases 2 & 3)'),
+(25618, 0, 14, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 12, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Evade - Despawn Instant (Phases 2 & 3)'),
+(25618, 0, 15, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 3000, 45, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Just Died - Despawn In 3000 ms'),
+(25618, 0, 16, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2561803, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - On Action 3 Done - Run Script (Phase 2)');
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (2561800, 2561801, 2561802, 2561803) AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2561800, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 91, 8, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Remove Flag Standstate Kneel'),
 (2561800, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Set Run Off'),
 (2561800, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1313241, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Start Path 1313241'),
+(2561800, 9, 3, 0, 0, 0, 100, 0, 120000, 120000, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Set Event Phase 1'),
+(2561800, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 1313240, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Start Path 1313240'),
 (2561801, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 235, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Pause Movement'),
 (2561801, 9, 1, 0, 0, 0, 100, 0, 1300, 1300, 0, 0, 0, 0, 59, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Set Run Off'),
 (2561801, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 1, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 3136.27, 6515.03, 80.31, 0, 'Varidus the Flenser - Actionlist - Move To Position'),
@@ -526,7 +536,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2561803, 9, 20, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 223, 1, 0, 0, 0, 0, 0, 19, 25729, 30, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Do Action ID 1 on Getry'),
 (2561803, 9, 21, 0, 0, 0, 100, 0, 240000, 240000, 0, 0, 0, 0, 41, 0, 12, 0, 0, 0, 0, 19, 25729, 100, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Despawn Getry'),
 (2561803, 9, 22, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 19, 25749, 100, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Despawn Saurfang'),
-(2561803, 9, 23, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Despawn Instant');
+(2561803, 9, 23, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 12, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Varidus the Flenser - Actionlist - Despawn Instant');
 
 -- Shadowstalker Getry
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25729 AND `source_type`=0;
@@ -544,7 +554,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25729, 0, 10, 0, 72, 0, 100, 0, 2, 0, 0, 0, 0, 0, 80, 2572901, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shadowstalker Getry - On Action 2 Done - Run Script'),
 (25729, 0, 11, 12, 109, 0, 100, 0, 0, 2027721, 0, 0, 0, 0, 101, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shadowstalker Getry - On Path 2027721 Finished - Set Home Position'),
 (25729, 0, 12, 13, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shadowstalker Getry - On Path 2027721 Finished - Reset Faction'),
-(25729, 0, 13, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shadowstalker Getry - On Path 2027721 Finished - Set Reactstate Aggressive');
+(25729, 0, 13, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 8, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Shadowstalker Getry - On Path 2027721 Finished - Set Reactstate Aggressive'),
+(25729, 0, 14, 0, 108, 0, 100, 0, 7, 2027720, 0, 0, 0, 0, 223, 2, 0, 0, 0, 0, 0, 19, 25618, 150, 0, 0, 0, 0, 0, 0, 'Shadowstalker Getry - On Point 7 of Path 2027720 Reached - Do Action ID 2 on Varidus');
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (2572900, 2572901, 2572902) AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2572900, 9, 0, 0, 0, 0, 100, 0, 1400, 1400, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Shadowstalker Getry - Actionlist - Face Invoker'),
