@@ -1,6 +1,7 @@
 #include "MapGridManager.h"
 #include "GridObjectLoader.h"
 #include "GridTerrainLoader.h"
+#include "Map.h"
 
 void MapGridManager::CreateGrid(uint16 const x, uint16 const y)
 {

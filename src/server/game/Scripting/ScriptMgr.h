@@ -30,13 +30,14 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
-#include "ObjectMgr.h"
+#include "Log.h"
 #include "PetDefines.h"
 #include "SharedDefines.h"
 #include "Tuples.h"
 #include "Weather.h"
 #include "World.h"
 #include <atomic>
+#include <list>
 
 // Add support old api modules
 #include "AllScriptsObjects.h"
@@ -544,7 +545,7 @@ public: /* GlobalScript */
     bool OnBeforeLootEqualChanced(Player const* player, LootStoreItemList EqualChanced, Loot& loot, LootStore const& store);
     void OnInitializeLockedDungeons(Player* player, uint8& level, uint32& lockData, lfg::LFGDungeonData const* dungeon);
     void OnAfterInitializeLockedDungeons(Player* player);
-    void OnAfterUpdateEncounterState(Map* map, EncounterCreditType type, uint32 creditEntry, Unit* source, Difficulty difficulty_fixed, DungeonEncounterList const* encounters, uint32 dungeonCompleted, bool updated);
+    void OnAfterUpdateEncounterState(Map* map, EncounterCreditType type, uint32 creditEntry, Unit* source, Difficulty difficulty_fixed, std::list<DungeonEncounter const*> const* encounters, uint32 dungeonCompleted, bool updated);
     void OnBeforeWorldObjectSetPhaseMask(WorldObject const* worldObject, uint32& oldPhaseMask, uint32& newPhaseMask, bool& useCombinedPhases, bool& update);
     bool OnIsAffectedBySpellModCheck(SpellInfo const* affectSpell, SpellInfo const* checkSpell, SpellModifier const* mod);
     bool OnSpellHealingBonusTakenNegativeModifiers(Unit const* target, Unit const* caster, SpellInfo const* spellInfo, float& val);
@@ -823,81 +824,8 @@ public:
         }
     }
 
-    static void AddALScripts()
-    {
-        for (ScriptVectorIterator it = ALScripts.begin(); it != ALScripts.end(); ++it)
-        {
-            TScript* const script = (*it).first;
-
-            script->checkValidity();
-
-            if (script->IsDatabaseBound())
-            {
-                if (!_checkMemory(script))
-                {
-                    return;
-                }
-
-                // Get an ID for the script. An ID only exists if it's a script that is assigned in the database
-                // through a script name (or similar).
-                uint32 id = sObjectMgr->GetScriptId(script->GetName().c_str());
-                if (id)
-                {
-                    // Try to find an existing script.
-                    TScript const* oldScript = nullptr;
-                    for (auto iterator = ScriptPointerList.begin(); iterator != ScriptPointerList.end(); ++iterator)
-                    {
-                        // If the script names match...
-                        if (iterator->second->GetName() == script->GetName())
-                        {
-                            // ... It exists.
-                            oldScript = iterator->second;
-                            break;
-                        }
-                    }
-
-                    // If the script is already assigned -> delete it!
-                    if (oldScript)
-                    {
-                        for (auto& vIt : EnabledHooks)
-                            for (std::size_t i = 0; i < vIt.size(); ++i)
-                                if (vIt[i] == oldScript)
-                                {
-                                    vIt.erase(vIt.begin() + i);
-                                    break;
-                                }
-
-                        delete oldScript;
-                    }
-
-                    // Assign new script!
-                    ScriptPointerList[id] = script;
-
-                    // Increment script count only with new scripts
-                    if (!oldScript)
-                    {
-                        sScriptMgr->IncreaseScriptCount();
-                    }
-                }
-                else
-                {
-                    // The script uses a script name from database, but isn't assigned to anything.
-                    if (script->GetName().find("Smart") == std::string::npos)
-                        LOG_ERROR("sql.sql", "Script named '{}' is not assigned in the database.",
-                                         script->GetName());
-                }
-            }
-            else
-            {
-                for (uint16 v : (*it).second)
-                    EnabledHooks[v].emplace_back(script);
-
-                // We're dealing with a code-only script; just add it.
-                ScriptPointerList[_scriptIdCounter++] = script;
-                sScriptMgr->IncreaseScriptCount();
-            }
-        }
-    }
+    // Defined in ScriptMgr.cpp, the only file that may call it.
+    static void AddALScripts();
 
     // Deletes every script. Hooks still fire after this (the static destructors of
     // GroupMgr and AuctionHouseMgr run after ScriptMgr::Unload()), so each hook list
