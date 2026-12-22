@@ -51,6 +51,17 @@ SQLOperation* WaitForQueuedOperation()
     return nullptr;
 }
 
+// Stands in for the DB worker after a successful commit: sets the result the handler waits for.
+// The promise is protected; a derived class may name it to form the member pointer.
+struct CommitCompleter : TransactionWithResultTask
+{
+    static void Complete(SQLOperation* op)
+    {
+        if (auto* task = dynamic_cast<TransactionWithResultTask*>(op))
+            (task->*(&CommitCompleter::m_result)).set_value(true);
+    }
+};
+
 std::vector<uint32> StatementIndicesOf(SQLOperation const* op)
 {
     std::vector<uint32> indices;
@@ -147,7 +158,7 @@ private:
 } // namespace
 
 // The sidecar acts on each reply right away, so the handlers must not reply
-// before the change they report is committed. Deleting the queued commit
+// before the change they report is committed. Completing the queued commit
 // unblocks a handler that waits for it.
 
 // cppcheck-suppress syntaxError
@@ -166,6 +177,7 @@ TEST_F(TC9GrpcHandlerSaveTest, ModifyMoneyRepliesAfterMoneyIsSaved)
     EXPECT_EQ(reply.wait_for(100ms), std::future_status::timeout) << "replied before the save was committed";
     bool queued = commit != nullptr;
     std::vector<uint32> statements = StatementIndicesOf(commit);
+    CommitCompleter::Complete(commit);
     delete commit;
     ASSERT_TRUE(queued) << "no commit was queued";
 
@@ -200,6 +212,7 @@ TEST_F(TC9GrpcHandlerSaveTest, RemoveItemsRepliesAfterRemovalIsSaved)
     EXPECT_EQ(reply.wait_for(100ms), std::future_status::timeout) << "replied before the removal was committed";
     bool queued = commit != nullptr;
     std::vector<uint32> statements = StatementIndicesOf(commit);
+    CommitCompleter::Complete(commit);
     delete commit;
     ASSERT_TRUE(queued) << "no commit was queued";
 
@@ -231,6 +244,7 @@ TEST_F(TC9GrpcHandlerSaveTest, AddExistingItemRepliesAfterItemIsSaved)
     EXPECT_EQ(reply.wait_for(100ms), std::future_status::timeout) << "replied before the item was committed";
     bool queued = commit != nullptr;
     std::vector<uint32> statements = StatementIndicesOf(commit);
+    CommitCompleter::Complete(commit);
     delete commit;
     ASSERT_TRUE(queued) << "no commit was queued";
 
