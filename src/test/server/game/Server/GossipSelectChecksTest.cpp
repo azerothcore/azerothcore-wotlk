@@ -44,7 +44,8 @@ public:
         ++SelectCount;
     }
 
-    void sGossipSelectCode(Player* /*player*/, uint32 /*menuId*/, uint32 /*gossipListId*/, char const* /*code*/) override
+    void sGossipSelectCode(Player* /*player*/, uint32 /*menuId*/, uint32 /*gossipListId*/,
+        char const* /*code*/) override
     {
         ++SelectCount;
     }
