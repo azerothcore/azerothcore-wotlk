@@ -161,6 +161,7 @@ runs:
           ${{ inputs.pch == 'true' && '' || '-DNOPCH=true' }}
 
     - name: build
+      id: build
       shell: bash
       working-directory: "${{ github.workspace }}/build"
       run: |
@@ -247,10 +248,17 @@ runs:
       shell: bash
       run: ccache -s || true
 
+    - name: Stop cancelled build
+      if: cancelled() && github.ref == 'refs/heads/master'
+      shell: bash
+      run: bash apps/ci/ci-stop-build.sh
+
     # master only: every PR push saving ~1 GB per job pushed the repo past its
     # cache quota, and least-recently-used eviction then deleted master's caches
+    # Unfinished builds save too: most master runs get cancelled by the next merge,
+    # and what they compiled only adds to the restored cache.
     - name: Save ccache
-      if: github.ref == 'refs/heads/master'
+      if: always() && github.ref == 'refs/heads/master' && steps.build.outcome != 'skipped'
       uses: actions/cache/save@v6
       with:
         path: ${{ github.workspace }}/var/ccache
