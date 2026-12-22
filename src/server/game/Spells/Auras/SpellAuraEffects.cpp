@@ -3622,9 +3622,7 @@ void AuraEffect::HandleAuraModTotalThreat(AuraApplication const* aurApp, uint8 m
     if (!target->IsAlive() || !target->IsPlayer())
         return;
 
-    Unit* caster = GetCaster();
-    if (caster && caster->IsAlive())
-        caster->GetThreatMgr().UpdateMyTempModifiers();
+    target->GetThreatMgr().UpdateMyTempModifiers();
 }
 
 void AuraEffect::HandleModTaunt(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const

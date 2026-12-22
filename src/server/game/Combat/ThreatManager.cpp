@@ -905,19 +905,22 @@ void ThreatManager::UpdateMyTempModifiers()
     for (AuraEffect const* eff : _owner->GetAuraEffectsByType(SPELL_AURA_MOD_TOTAL_THREAT))
         mod += eff->GetAmount();
 
-    if (_threatenedByMe.empty())
-        return;
-
-    auto it = _threatenedByMe.begin();
-    bool const isIncrease = (it->second->_tempModifier < mod);
-    do
+    for (auto const& pair : _threatenedByMe)
     {
-        it->second->_tempModifier = mod;
+        ThreatReference* ref = pair.second;
+        if (ref->_tempModifier == mod)
+            continue;
+
+        // a mob engaged while an aura was already up still has 0 here, so the direction can differ per mob
+        bool const isIncrease = ref->_tempModifier < mod;
+        ref->_tempModifier = mod;
         if (isIncrease)
-            it->second->HeapNotifyIncreased();
+            ref->HeapNotifyIncreased();
         else
-            it->second->HeapNotifyDecreased();
-    } while ((++it) != _threatenedByMe.end());
+            ref->HeapNotifyDecreased();
+
+        ref->_mgr._needClientUpdate = true;
+    }
 }
 
 void ThreatManager::UpdateMySpellSchoolModifiers()
