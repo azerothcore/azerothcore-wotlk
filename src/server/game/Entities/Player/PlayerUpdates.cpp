@@ -419,7 +419,7 @@ void Player::Update(uint32 p_time)
     {
         SetHasDelayedTeleport(false);
         SetSemaphoreTeleportFar(0);
-        TeleportTo(teleportStore_dest, teleportStore_options);
+        TeleportTo(teleportStore_dest, teleportStore_options, nullptr, _teleportDestInstanceId);
     }
 
     if (!IsBeingTeleported() && bRequestForcedVisibilityUpdate)
