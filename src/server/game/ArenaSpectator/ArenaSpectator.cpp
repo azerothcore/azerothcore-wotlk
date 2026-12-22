@@ -21,6 +21,7 @@
 #include "CommentatorPackets.h"
 #include "LFGMgr.h"
 #include "Map.h"
+#include "ObjectAccessor.h"
 #include "Pet.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
@@ -275,10 +276,11 @@ void ArenaSpectator::HandleResetCommand(Player* player)
 
         // send all "CD"
         SpellHistory::Clock::time_point now = GameTime::GetSystemTime();
-        for (auto const& [spellId, cooldown] : plr->GetSpellHistory()->GetSpellCooldowns())
+        for (auto const& [key, cooldown] : plr->GetSpellHistory()->GetSpellCooldowns())
             if (cooldown.SpectatorDuration && cooldown.CooldownEnd > now)
                 if (uint32 cd = uint32(std::chrono::duration_cast<std::chrono::seconds>(cooldown.CooldownEnd - now).count()))
-                    SendCommand_Cooldown(player, itr->first, "ACD", spellId, cd, cooldown.SpectatorDuration / IN_MILLISECONDS);
+                    SendCommand_Cooldown(player, itr->first, "ACD", key.SpellId, cd,
+                        cooldown.SpectatorDuration / IN_MILLISECONDS);
 
         // send all visible "AUR"
         Unit::VisibleAuraMap const* visibleAuras = plr->GetVisibleAuras();
@@ -293,6 +295,10 @@ void ArenaSpectator::HandleResetCommand(Player* player)
 
 bool ArenaSpectator::ShouldSendAura(Aura* aura, uint8 effMask, ObjectGuid targetGUID, bool remove)
 {
+    // the client shows passive auras only when they are area auras
+    if (aura->IsPassive() && !aura->GetSpellInfo()->HasAreaAuraEffect())
+        return false;
+
     if (aura->GetSpellInfo()->SpellIconID == 1 || aura->GetSpellInfo()->HasAttribute(SPELL_ATTR1_NO_AURA_ICON))
         return false;
 

@@ -18,6 +18,7 @@
 #include "AreaDefines.h"
 #include "CellImpl.h"
 #include "GridNotifiers.h"
+#include "ObjectAccessor.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -476,7 +477,7 @@ class spell_rog_preparation : public SpellScript
         bool hasGlyph = caster->HasAura(SPELL_ROGUE_GLYPH_OF_PREPARATION);
         caster->GetSpellHistory()->ResetCooldowns([hasGlyph](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
             if (!spellInfo || spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE)
                 return false;
 

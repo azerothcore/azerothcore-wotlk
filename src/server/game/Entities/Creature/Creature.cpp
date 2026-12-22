@@ -1060,19 +1060,25 @@ void Creature::RegenerateHealth()
 
     uint32 addvalue = 0;
 
-    // Not only pet, but any controlled creature
-    // Xinef: fix polymorph rapid regen
-    if (!GetCharmerOrOwnerGUID() || IsPolymorphed())
+    // Creatures no player controls heal like any other creature; polymorph heals fast too
+    if (!IsControlledByPlayer() || IsPolymorphed())
         addvalue = maxValue / 3;
-    else //if (GetCharmerOrOwnerGUID())
+    else
     {
         float HealthIncreaseRate = sWorld->getRate(RATE_HEALTH);
-        float Spirit = GetStat(STAT_SPIRIT);
 
-        if (GetPower(POWER_MANA) > 0)
-            addvalue = uint32(Spirit * 0.25 * HealthIncreaseRate);
+        // Player pets use the spirit ratios of their class; taming makes hunter pets warriors
+        if (IsPet())
+            addvalue = uint32(OCTRegenHPPerSpirit() * HealthIncreaseRate);
         else
-            addvalue = uint32(Spirit * 0.80 * HealthIncreaseRate);
+        {
+            float Spirit = GetStat(STAT_SPIRIT);
+
+            if (GetPower(POWER_MANA) > 0)
+                addvalue = uint32(Spirit * 0.25 * HealthIncreaseRate);
+            else
+                addvalue = uint32(Spirit * 0.80 * HealthIncreaseRate);
+        }
     }
 
     // Apply modifiers (if any).

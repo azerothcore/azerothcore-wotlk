@@ -140,6 +140,7 @@ WorldSession::WorldSession(uint32 id, std::string&& name, uint32 accountFlags, s
     isRecruiter(isARecruiter),
     m_currentVendorEntry(0),
     _calendarEventCreationCooldown(0),
+    _mailListRefillTimer(0),
     _addonMessageReceiveCount(0),
     _timeSyncClockDeltaQueue(6),
     _timeSyncClockDelta(0),
@@ -811,6 +812,18 @@ bool WorldSession::Update(uint32 diff, PacketFilter& updater)
             _warden->Update(diff);
         }
 
+        if (_mailListRefillTimer && _player && _player->IsInWorld())
+        {
+            if (diff >= _mailListRefillTimer)
+            {
+                _mailListRefillTimer = 0;
+                if (sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
+                    SendMailList(true);
+            }
+            else
+                _mailListRefillTimer -= diff;
+        }
+
         // The old map stays linked to the player until the worldport ack. A client still loading
         // handles the new map's packets once its load is done, as it would after its own ack.
         uint32 const farTeleportTimeout = sWorld->getIntConfig(CONFIG_FAR_TELEPORT_TIMEOUT);
@@ -1089,6 +1102,9 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         }
 
         SetPlayer(nullptr); // pointer already deleted
+
+        _mailListRefillTimer = 0;
+        _shownMailIds.clear();
 
         //! Send the 'logout complete' packet to the client
         //! Client will respond by sending 3x CMSG_CANCEL_TRADE, which we currently dont handle

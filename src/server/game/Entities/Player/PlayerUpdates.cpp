@@ -27,7 +27,9 @@
 #include "Guild.h"
 #include "InstanceScript.h"
 #include "Language.h"
+#include "Mail.h"
 #include "MoveSpline.h"
+#include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
@@ -418,7 +420,7 @@ void Player::Update(uint32 p_time)
     {
         SetHasDelayedTeleport(false);
         SetSemaphoreTeleportFar(0);
-        TeleportTo(teleportStore_dest, teleportStore_options);
+        TeleportTo(teleportStore_dest, teleportStore_options, nullptr, _teleportDestInstanceId);
     }
 
     UpdateNearTeleportTimeout();

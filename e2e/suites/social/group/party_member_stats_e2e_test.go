@@ -1,10 +1,11 @@
 //go:build e2e
 
-// SMSG_PARTY_MEMBER_STATS: a member out of range gets each changed aura slot as
-// uint32 spell + uint8 flags. The 3.3.5a client keeps those flags for party and
-// raid frames: 0x80 makes the aura harmful (UnitDebuff, dispel highlights),
-// 0x10 cancelable, 0x08 cast by the member. They must be the aura's own flags
-// (same as SMSG_PARTY_MEMBER_STATS_FULL, and SMSG_AURA_UPDATE minus AFLAG_DURATION).
+// SMSG_PARTY_MEMBER_STATS: a member out of range gets each changed entry of its
+// packed aura list as uint32 spell + uint8 flags. The 3.3.5a client keeps those
+// flags for party and raid frames: 0x80 makes the aura harmful (UnitDebuff,
+// dispel highlights), 0x10 cancelable, 0x08 cast by the member. They must be the
+// aura's own flags: the same byte as its SMSG_AURA_UPDATE entry, AFLAG_DURATION
+// (0x20) included, as in SMSG_PARTY_MEMBER_STATS_FULL.
 package group_test
 
 import (
@@ -26,7 +27,6 @@ const (
 
 	groupUpdateFlagAuras = 0x200 // GROUP_UPDATE_FLAG_AURAS
 
-	aflagDuration = 0x20 // SMSG_AURA_UPDATE only
 	aflagPositive = 0x10
 	aflagNegative = 0x80
 
@@ -88,10 +88,9 @@ func TestGroup_OutOfRangeMemberAuraFlags(t *testing.T) {
 			if !ok {
 				e2eharness.Assertf(t, "leader got no SMSG_PARTY_MEMBER_STATS aura entry for spell %d of the out-of-range mate", c.spell)
 			}
-			want := ownFlags &^ aflagDuration
-			if got != want {
+			if got != ownFlags {
 				e2eharness.Assertf(t, "spell %d (harmful=%v): party stats aura flags 0x%02x, want 0x%02x (the aura's own flags)",
-					c.spell, c.harmful, got, want)
+					c.spell, c.harmful, got, ownFlags)
 			}
 			t.Logf("PASS spell %d party stats aura flags 0x%02x", c.spell, got)
 		})

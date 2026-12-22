@@ -22,6 +22,7 @@
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
 #include "GridNotifiersImpl.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"

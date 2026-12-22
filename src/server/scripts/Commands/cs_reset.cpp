@@ -16,6 +16,7 @@
  */
 
 #include "AchievementMgr.h"
+#include "Bag.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Language.h"

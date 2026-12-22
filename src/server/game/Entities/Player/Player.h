@@ -31,7 +31,6 @@
 #include "InstanceSaveMgr.h"
 #include "Item.h"
 #include "MapReference.h"
-#include "ObjectMgr.h"
 #include "Optional.h"
 #include "PetDefines.h"
 #include "PlayerSettings.h"
@@ -46,6 +45,7 @@
 #include <string>
 #include <vector>
 
+struct AreaTrigger;
 struct CreatureTemplate;
 struct Mail;
 struct TrainerSpell;
@@ -1099,17 +1099,19 @@ public:
         SetFloatValue(UNIT_FIELD_COMBATREACH, scale * DEFAULT_COMBAT_REACH);
     }
 
-    bool TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options = 0, Unit* target = nullptr, bool newInstance = false);
-    bool TeleportTo(WorldLocation const& loc, uint32 options = 0, Unit* target = nullptr)
+    // instanceId: the dungeon copy the destination must still be in when the client finishes loading (0: any)
+    bool TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options = 0, Unit* target = nullptr, bool newInstance = false, uint32 instanceId = 0);
+    bool TeleportTo(WorldLocation const& loc, uint32 options = 0, Unit* target = nullptr, uint32 instanceId = 0)
     {
-        return TeleportTo(loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ(), loc.GetOrientation(), options, target);
+        return TeleportTo(loc.GetMapId(), loc.GetPositionX(), loc.GetPositionY(), loc.GetPositionZ(), loc.GetOrientation(), options, target, false, instanceId);
     }
     bool TeleportToEntryPoint();
 
-    void SetSummonPoint(uint32 mapid, float x, float y, float z, uint32 delay = 0, bool asSpectator = false);
+    void SetSummonPoint(WorldObject const* summoner, uint32 delay = 0, bool asSpectator = false);
     [[nodiscard]] bool IsSummonAsSpectator() const;
     void SetSummonAsSpectator(bool on) { m_summon_asSpectator = on; }
     void SummonIfPossible(bool agree, ObjectGuid summoner_guid);
+    void CancelSummonTo(uint32 mapId, uint32 instanceId);
     [[nodiscard]] time_t GetSummonExpireTimer() const { return m_summon_expire; }
 
     bool Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo);
@@ -1989,7 +1991,6 @@ public:
     void GetDodgeFromAgility(float& diminishing, float& nondiminishing);
     [[nodiscard]] float GetMissPercentageFromDefence() const;
     float GetSpellCritFromIntellect();
-    float OCTRegenHPPerSpirit();
     float OCTRegenMPPerSpirit();
     [[nodiscard]] float GetRatingMultiplier(CombatRating cr) const;
     [[nodiscard]] float GetRatingBonusValue(CombatRating cr) const;
@@ -2118,6 +2119,7 @@ public:
     void learnSkillRewardedSpells(uint32 id, uint32 value);
 
     WorldLocation& GetTeleportDest() { return teleportStore_dest; }
+    [[nodiscard]] uint32 GetTeleportDestInstanceId() const { return _teleportDestInstanceId; }
     [[nodiscard]] bool IsBeingTeleported() const { return mSemaphoreTeleport_Near != 0 || mSemaphoreTeleport_Far != 0; }
     [[nodiscard]] bool IsBeingTeleportedNear() const { return mSemaphoreTeleport_Near != 0; }
     [[nodiscard]] bool IsBeingTeleportedFar() const { return mSemaphoreTeleport_Far != 0; }
@@ -2526,6 +2528,13 @@ public:
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
     [[nodiscard]] uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
+    // Aura list last sent to out-of-range group members in SMSG_PARTY_MEMBER_STATS
+    [[nodiscard]] PartyMemberAuraList const& GetSentPartyAuras() const { return _sentPartyAuras; }
+    void SetSentPartyAuras(PartyMemberAuraList const& auras) { _sentPartyAuras = auras; }
+    // The next update resends every entry, clearing what the viewers may still hold
+    void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
+    // On joining a group: the next update resends this player's and its pet's whole aura lists
+    void ResendPartyAuras();
     Player* GetNextRandomRaidMember(float radius);
     [[nodiscard]] PartyResult CanUninviteFromGroup(ObjectGuid targetPlayerGUID = ObjectGuid::Empty) const;
 
@@ -3000,6 +3009,7 @@ protected:
     // Player summoning
     time_t m_summon_expire;
     uint32 m_summon_mapid;
+    uint32 SummonInstanceId;
     float  m_summon_x;
     float  m_summon_y;
     float  m_summon_z;
@@ -3016,6 +3026,8 @@ protected:
     bool m_needZoneUpdate;
 
 private:
+    PartyMemberAuraList _sentPartyAuras;
+
     // internal common parts for CanStore/StoreItem functions
     InventoryResult CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool swap, Item* pSrcItem) const;
     InventoryResult CanStoreItem_InBag(uint8 bag, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool merge, bool non_specialized, Item* pSrcItem, uint8 skip_bag, uint8 skip_slot) const;
@@ -3065,6 +3077,7 @@ private:
     // Current teleport data
     WorldLocation teleportStore_dest;
     uint32 teleportStore_options;
+    uint32 _teleportDestInstanceId;
     time_t mSemaphoreTeleport_Near;
     time_t mSemaphoreTeleport_Far;
 

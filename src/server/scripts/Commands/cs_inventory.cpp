@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Bag.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "Language.h"

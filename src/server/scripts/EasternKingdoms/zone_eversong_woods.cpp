@@ -15,7 +15,10 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "ObjectMgr.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 
 enum Partygoer_Pather
@@ -236,9 +239,43 @@ struct npc_lor_themar_theron : public ScriptedAI
     }
 };
 
+enum DuskwitherSpire
+{
+    AT_DUSKWITHER_SPIRE_BASE = 4233,
+    AT_DUSKWITHER_SPIRE_TOP  = 4267,
+    SPELL_TRANSLOCATE_UP     = 26566,
+    SPELL_TRANSLOCATE_DOWN   = 26572
+};
+
+class at_duskwither_spire_orb : public AreaTriggerScript
+{
+public:
+    at_duskwither_spire_orb() : AreaTriggerScript("at_duskwither_spire_orb") { }
+
+    bool OnTrigger(Player* player, AreaTrigger const* trigger) override
+    {
+        // Ghosts cannot click gameobjects, so they are moved on walk-in; living players use the orb by clicking
+        if (player->IsAlive())
+            return false;
+
+        switch (trigger->entry)
+        {
+            case AT_DUSKWITHER_SPIRE_BASE:
+                player->CastSpell(player, SPELL_TRANSLOCATE_UP, true);
+                return true;
+            case AT_DUSKWITHER_SPIRE_TOP:
+                player->CastSpell(player, SPELL_TRANSLOCATE_DOWN, true);
+                return true;
+            default:
+                return false;
+        }
+    }
+};
+
 void AddSC_eversong_woods()
 {
     RegisterCreatureAI(npc_partygoer_pather);
     RegisterCreatureAI(npc_partygoer);
     RegisterCreatureAI(npc_lor_themar_theron);
+    new at_duskwither_spire_orb();
 }

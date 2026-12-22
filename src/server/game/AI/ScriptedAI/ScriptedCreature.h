@@ -23,6 +23,7 @@
 #include "CreatureAIImpl.h"
 #include "EventMap.h"
 #include "InstanceScript.h"
+#include "ObjectAccessor.h"
 #include "TaskScheduler.h"
 
 typedef std::list<WorldObject*> ObjectList;

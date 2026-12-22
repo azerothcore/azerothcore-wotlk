@@ -1593,7 +1593,8 @@ TEST_F(MovementValidationTest, MovementFlagAurasCheckedOnMoverNotController)
 // cppcheck-suppress syntaxError
 TEST_F(MovementValidationTest, SummonAcceptRefusedWhileStunnedFleeingOrConfused)
 {
-    PlayerA->SetSummonPoint(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ());
+    PlayerB->Relocate(NearbyPos);
+    PlayerA->SetSummonPoint(PlayerB);
 
     for (UnitFlags flag : { UNIT_FLAG_STUNNED, UNIT_FLAG_FLEEING, UNIT_FLAG_CONFUSED })
     {
