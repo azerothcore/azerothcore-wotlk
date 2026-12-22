@@ -75,8 +75,8 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
-  # Cancel superseded PR runs; do not cancel master pushes or intentional
-  # dispatch full suites.
+  # Cancel superseded PR runs. Master and dispatch runs that started are left to
+  # finish.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
