@@ -16,6 +16,7 @@
  */
 
 #include "AreaDefines.h"
+#include "ObjectMgr.h"
 #include "Pet.h"
 #include "PetDefines.h"
 #include "Player.h"

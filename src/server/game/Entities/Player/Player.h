@@ -31,7 +31,6 @@
 #include "InstanceSaveMgr.h"
 #include "Item.h"
 #include "MapReference.h"
-#include "ObjectMgr.h"
 #include "Optional.h"
 #include "PetDefines.h"
 #include "PlayerSettings.h"
@@ -46,6 +45,7 @@
 #include <string>
 #include <vector>
 
+struct AreaTrigger;
 struct CreatureTemplate;
 struct Mail;
 struct TrainerSpell;
