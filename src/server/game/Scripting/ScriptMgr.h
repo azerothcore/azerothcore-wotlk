@@ -165,6 +165,7 @@ public: /* ServerScript */
 public: /* SessionScript */
     void OnSessionUpdate(WorldSession* session, uint32 diff);
     bool OnWardenCheckExpectedResult(WorldSession* session, WardenCheck const& check, std::vector<uint8>& expected);
+    void OnWardenPenalty(WorldSession* session, uint16 checkId, WardenActions action, std::string const& reason);
 
 public: /* WorldScript */
     void OnLoadCustomDatabaseTable();
