@@ -16,7 +16,10 @@
  */
 
 #include "ScriptMgr.h"
+#include "ScriptDefines/CreatureScript.h"
+#include "ScriptDefines/GameObjectScript.h"
 #include "ScriptDefines/MiscScript.h"
+#include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 
 namespace
@@ -30,6 +33,103 @@ public:
 
     inline static uint32 CallCount = 0;
 };
+
+class TestUpdateCreatureScript : public CreatureScript
+{
+public:
+    TestUpdateCreatureScript() : CreatureScript("TestUpdateCreatureScript") { }
+
+    void OnUpdate(Creature* /*creature*/, uint32 /*diff*/) override { ++CallCount; }
+
+    uint32 CallCount = 0;
+};
+
+class TestUpdateGameObjectScript : public GameObjectScript
+{
+public:
+    TestUpdateGameObjectScript() : GameObjectScript("TestUpdateGameObjectScript") { }
+
+    void OnUpdate(GameObject* /*go*/, uint32 /*diff*/) override { ++CallCount; }
+
+    uint32 CallCount = 0;
+};
+
+class TestSpawnedCreature : public TestCreature
+{
+public:
+    void SetData(CreatureData const* data) { m_creatureData = data; }
+};
+
+class TestTemplatedGameObject : public GameObject
+{
+public:
+    void Init(GameObjectTemplate const* goInfo)
+    {
+        Object::_Create(1, goInfo->entry, HighGuid::GameObject);
+        m_goInfo = goInfo;
+    }
+};
+
+class ScriptUpdateLookupTest : public IntegrationTestFixture { };
+}
+
+// Each lookup test also stores a script under id 0, so that a lookup for an object without a script is noticed.
+TEST_F(ScriptUpdateLookupTest, CreatureUpdateReachesOnlyAnAssignedScript)
+{
+    auto* atZero = new TestUpdateCreatureScript();
+    auto* assigned = new TestUpdateCreatureScript();
+    ScriptRegistry<CreatureScript>::ScriptPointerList[0] = atZero;
+    ScriptRegistry<CreatureScript>::ScriptPointerList[1] = assigned;
+
+    TestSpawnedCreature unscripted;
+    unscripted.ForceInitValues(1, 1);
+
+    CreatureData data;
+    data.id = 2;
+    data.ScriptId = 1;
+    TestSpawnedCreature scripted;
+    scripted.ForceInitValues(2, data.id);
+    scripted.SetEntry(data.id);
+    scripted.SetData(&data);
+
+    sScriptMgr->OnCreatureUpdate(&unscripted, 1);
+    EXPECT_EQ(atZero->CallCount, 0u);
+    EXPECT_EQ(assigned->CallCount, 0u);
+
+    sScriptMgr->OnCreatureUpdate(&scripted, 1);
+    EXPECT_EQ(atZero->CallCount, 0u);
+    EXPECT_EQ(assigned->CallCount, 1u);
+
+    ScriptRegistry<CreatureScript>::ScriptPointerList.erase(0);
+    ScriptRegistry<CreatureScript>::ScriptPointerList.erase(1);
+}
+
+TEST_F(ScriptUpdateLookupTest, GameObjectUpdateReachesOnlyAnAssignedScript)
+{
+    auto* atZero = new TestUpdateGameObjectScript();
+    auto* assigned = new TestUpdateGameObjectScript();
+    ScriptRegistry<GameObjectScript>::ScriptPointerList[0] = atZero;
+    ScriptRegistry<GameObjectScript>::ScriptPointerList[1] = assigned;
+
+    GameObjectTemplate unscriptedInfo{};
+    TestTemplatedGameObject unscripted;
+    unscripted.Init(&unscriptedInfo);
+
+    GameObjectTemplate scriptedInfo{};
+    scriptedInfo.ScriptId = 1;
+    TestTemplatedGameObject scripted;
+    scripted.Init(&scriptedInfo);
+
+    sScriptMgr->OnGameObjectUpdate(&unscripted, 1);
+    EXPECT_EQ(atZero->CallCount, 0u);
+    EXPECT_EQ(assigned->CallCount, 0u);
+
+    sScriptMgr->OnGameObjectUpdate(&scripted, 1);
+    EXPECT_EQ(atZero->CallCount, 0u);
+    EXPECT_EQ(assigned->CallCount, 1u);
+
+    ScriptRegistry<GameObjectScript>::ScriptPointerList.erase(0);
+    ScriptRegistry<GameObjectScript>::ScriptPointerList.erase(1);
 }
 
 // ScriptMgr::Unload() runs before the static destructors of GroupMgr and
