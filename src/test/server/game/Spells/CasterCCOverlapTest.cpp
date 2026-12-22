@@ -105,26 +105,26 @@ namespace
             IntegrationTestFixture::SetUp();
             ClientControlCapture::EnsureRegistered();
 
-            _stun = BuildAura(STUN_SPELL_ID, SPELL_AURA_MOD_STUN, MECHANIC_STUN);
-            _fear = BuildAura(FEAR_SPELL_ID, SPELL_AURA_MOD_FEAR, MECHANIC_FEAR);
-            _secondFear = BuildAura(FEAR_SPELL_ID_2, SPELL_AURA_MOD_FEAR, MECHANIC_FEAR);
-            _confuse = BuildAura(CONFUSE_SPELL_ID, SPELL_AURA_MOD_CONFUSE, MECHANIC_POLYMORPH);
+            Stun = BuildAura(STUN_SPELL_ID, SPELL_AURA_MOD_STUN, MECHANIC_STUN);
+            Fear = BuildAura(FEAR_SPELL_ID, SPELL_AURA_MOD_FEAR, MECHANIC_FEAR);
+            SecondFear = BuildAura(FEAR_SPELL_ID_2, SPELL_AURA_MOD_FEAR, MECHANIC_FEAR);
+            Confuse = BuildAura(CONFUSE_SPELL_ID, SPELL_AURA_MOD_CONFUSE, MECHANIC_POLYMORPH);
 
-            _player = CreateTestPlayer(9601, "Overlapped");
-            _player->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
-            _player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
-            _player->SetMaxHealth(5000);
-            _player->SetHealth(5000);
-            _player->SetDisplayId(TEST_MODEL_ID);
-            _player->SetNativeDisplayId(TEST_MODEL_ID);
+            Victim = CreateTestPlayer(9601, "Overlapped");
+            Victim->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+            Victim->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+            Victim->SetMaxHealth(5000);
+            Victim->SetHealth(5000);
+            Victim->SetDisplayId(TEST_MODEL_ID);
+            Victim->SetNativeDisplayId(TEST_MODEL_ID);
 
-            _caster = CreateTestCreature(9602, 6, TEST_FACTION_HOSTILE_TO_ALL);
-            _caster->SetDisplayId(TEST_MODEL_ID);
-            _caster->SetNativeDisplayId(TEST_MODEL_ID);
-            GetTestMap()->GetObjectsStore().Insert<Creature>(_caster->GetGUID(), _caster);
+            Caster = CreateTestCreature(9602, 6, TEST_FACTION_HOSTILE_TO_ALL);
+            Caster->SetDisplayId(TEST_MODEL_ID);
+            Caster->SetNativeDisplayId(TEST_MODEL_ID);
+            GetTestMap()->GetObjectsStore().Insert<Creature>(Caster->GetGUID(), Caster);
 
             // away from 0, so that the counter of a movement packet can be told from "none pending"
-            _player->GetSession()->IncrementOrderCounter();
+            Victim->GetSession()->IncrementOrderCounter();
 
             ClientControlCapture::Sent.clear();
             ClientControlCapture::Capturing = true;
@@ -132,9 +132,9 @@ namespace
 
         void TearDown() override
         {
-            _player->RemoveAllAuras();
-            _caster->GetObjectVisibilityContainer().CleanVisibilityReferences();
-            GetTestMap()->GetObjectsStore().Remove<Creature>(_caster->GetGUID());
+            Victim->RemoveAllAuras();
+            Caster->GetObjectVisibilityContainer().CleanVisibilityReferences();
+            GetTestMap()->GetObjectsStore().Remove<Creature>(Caster->GetGUID());
             ClientControlCapture::Capturing = false;
             ClientControlCapture::Sent.clear();
             IntegrationTestFixture::TearDown();
@@ -153,11 +153,11 @@ namespace
 
         void Apply(std::unique_ptr<SpellInfo> const& info)
         {
-            _caster->AddAura(info.get(), 1, _player);
-            EXPECT_TRUE(_player->HasAura(info->Id));
+            Caster->AddAura(info.get(), 1, Victim);
+            EXPECT_TRUE(Victim->HasAura(info->Id));
         }
 
-        uint32 ControlFlags() const { return _player->GetUnitFlags() & CC_FLAGS; }
+        uint32 ControlFlags() const { return Victim->GetUnitFlags() & CC_FLAGS; }
 
         // What the client was last told: 1 = in control, 0 = not in control
         static int LastClientControl()
@@ -173,116 +173,116 @@ namespace
                 .BuildUnique();
             info->AttributesEx5 = attributesEx5;
             info->PreventionType = preventionType;
-            return Spell(_player, info.get(), TRIGGERED_NONE).CheckCasterAuras(false);
+            return Spell(Victim, info.get(), TRIGGERED_NONE).CheckCasterAuras(false);
         }
 
-        std::unique_ptr<SpellInfo> _stun;
-        std::unique_ptr<SpellInfo> _fear;
-        std::unique_ptr<SpellInfo> _secondFear;
-        std::unique_ptr<SpellInfo> _confuse;
-        TestPlayer* _player = nullptr;
-        TestCreature* _caster = nullptr;
+        std::unique_ptr<SpellInfo> Stun;
+        std::unique_ptr<SpellInfo> Fear;
+        std::unique_ptr<SpellInfo> SecondFear;
+        std::unique_ptr<SpellInfo> Confuse;
+        TestPlayer* Victim = nullptr;
+        TestCreature* Caster = nullptr;
     };
 }
 
 // cppcheck-suppress syntaxError
 TEST_F(CasterCCOverlapTest, FearDuringStunIsShownAtOnceButDoesNotMove)
 {
-    Apply(_stun);
-    Apply(_fear);
+    Apply(Stun);
+    Apply(Fear);
 
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_STUNNED | UNIT_FLAG_FLEEING));
     EXPECT_EQ(LastClientControl(), 0);
-    EXPECT_NE(_player->GetMotionMaster()->GetCurrentMovementGeneratorType(), FLEEING_MOTION_TYPE);
+    EXPECT_NE(Victim->GetMotionMaster()->GetCurrentMovementGeneratorType(), FLEEING_MOTION_TYPE);
 
-    _player->RemoveAurasDueToSpell(STUN_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(STUN_SPELL_ID);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_FLEEING));
     EXPECT_EQ(LastClientControl(), 0);
-    EXPECT_EQ(_player->GetMotionMaster()->GetCurrentMovementGeneratorType(), FLEEING_MOTION_TYPE);
+    EXPECT_EQ(Victim->GetMotionMaster()->GetCurrentMovementGeneratorType(), FLEEING_MOTION_TYPE);
 
-    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID);
     EXPECT_EQ(ControlFlags(), 0u);
     EXPECT_EQ(LastClientControl(), 1);
 }
 
 TEST_F(CasterCCOverlapTest, ConfuseDuringStunIsShownAtOnceButDoesNotMove)
 {
-    Apply(_stun);
-    Apply(_confuse);
+    Apply(Stun);
+    Apply(Confuse);
 
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_STUNNED | UNIT_FLAG_CONFUSED));
     EXPECT_EQ(LastClientControl(), 0);
-    EXPECT_NE(_player->GetMotionMaster()->GetCurrentMovementGeneratorType(), CONFUSED_MOTION_TYPE);
+    EXPECT_NE(Victim->GetMotionMaster()->GetCurrentMovementGeneratorType(), CONFUSED_MOTION_TYPE);
 
-    _player->RemoveAurasDueToSpell(STUN_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(STUN_SPELL_ID);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_CONFUSED));
     EXPECT_EQ(LastClientControl(), 0);
-    EXPECT_EQ(_player->GetMotionMaster()->GetCurrentMovementGeneratorType(), CONFUSED_MOTION_TYPE);
+    EXPECT_EQ(Victim->GetMotionMaster()->GetCurrentMovementGeneratorType(), CONFUSED_MOTION_TYPE);
 
-    _player->RemoveAurasDueToSpell(CONFUSE_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(CONFUSE_SPELL_ID);
     EXPECT_EQ(ControlFlags(), 0u);
     EXPECT_EQ(LastClientControl(), 1);
 }
 
 TEST_F(CasterCCOverlapTest, FearEndingDuringStunLeavesOnlyTheStun)
 {
-    Apply(_stun);
-    Apply(_fear);
+    Apply(Stun);
+    Apply(Fear);
     ASSERT_EQ(ControlFlags(), uint32(UNIT_FLAG_STUNNED | UNIT_FLAG_FLEEING));
 
-    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_STUNNED));
     EXPECT_EQ(LastClientControl(), 1);
 
-    _player->RemoveAurasDueToSpell(STUN_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(STUN_SPELL_ID);
     EXPECT_EQ(ControlFlags(), 0u);
 }
 
 TEST_F(CasterCCOverlapTest, SecondFearKeepsTheFlagWhenTheFirstEnds)
 {
-    Apply(_stun);
-    Apply(_fear);
-    Apply(_secondFear);
+    Apply(Stun);
+    Apply(Fear);
+    Apply(SecondFear);
 
-    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_STUNNED | UNIT_FLAG_FLEEING));
     EXPECT_EQ(LastClientControl(), 0);
 
-    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID_2);
+    Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID_2);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_STUNNED));
     EXPECT_EQ(LastClientControl(), 1);
 }
 
 TEST_F(CasterCCOverlapTest, ConfuseDuringFearKeepsTheFear)
 {
-    Apply(_fear);
-    Apply(_confuse);
+    Apply(Fear);
+    Apply(Confuse);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED));
 
     // the fear is still there, so the client must not get control back in between
     ClientControlCapture::Sent.clear();
-    _player->RemoveAurasDueToSpell(CONFUSE_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(CONFUSE_SPELL_ID);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_FLEEING));
     for (uint8 allowed : ClientControlCapture::Sent)
         EXPECT_EQ(int(allowed), 0);
 
-    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID);
     EXPECT_EQ(ControlFlags(), 0u);
     EXPECT_EQ(LastClientControl(), 1);
 }
 
 TEST_F(CasterCCOverlapTest, FearDuringConfuseIsShownAtOnce)
 {
-    Apply(_confuse);
-    Apply(_fear);
+    Apply(Confuse);
+    Apply(Fear);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED));
-    EXPECT_EQ(_player->GetMotionMaster()->GetCurrentMovementGeneratorType(), CONFUSED_MOTION_TYPE);
+    EXPECT_EQ(Victim->GetMotionMaster()->GetCurrentMovementGeneratorType(), CONFUSED_MOTION_TYPE);
 
-    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID);
     EXPECT_EQ(ControlFlags(), uint32(UNIT_FLAG_CONFUSED));
     EXPECT_EQ(LastClientControl(), 0);
 
-    _player->RemoveAurasDueToSpell(CONFUSE_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(CONFUSE_SPELL_ID);
     EXPECT_EQ(ControlFlags(), 0u);
     EXPECT_EQ(LastClientControl(), 1);
 }
@@ -311,13 +311,13 @@ TEST_F(CasterCCOverlapTest, AllThreeEndInAnyOrder)
         for (std::vector<Ending> const& endOrder : orders)
         {
             for (Ending const& applied : applyOrder)
-                Apply(applied.SpellId == STUN_SPELL_ID ? _stun : applied.SpellId == FEAR_SPELL_ID ? _fear : _confuse);
+                Apply(applied.SpellId == STUN_SPELL_ID ? Stun : applied.SpellId == FEAR_SPELL_ID ? Fear : Confuse);
 
             uint32 expected = CC_FLAGS;
             EXPECT_EQ(ControlFlags(), expected);
             for (Ending const& ended : endOrder)
             {
-                _player->RemoveAurasDueToSpell(ended.SpellId);
+                Victim->RemoveAurasDueToSpell(ended.SpellId);
                 expected &= ~ended.Flag;
                 EXPECT_EQ(ControlFlags(), expected);
                 EXPECT_EQ(LastClientControl(), (expected & (UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED)) ? 0 : 1);
@@ -329,36 +329,36 @@ TEST_F(CasterCCOverlapTest, AllThreeEndInAnyOrder)
 // The client ignores a can-fly change while it is not in control: it has to be sent again once the fear ends.
 TEST_F(CasterCCOverlapTest, CanFlyChangedDuringStunAndFearIsReplayed)
 {
-    WorldSession* session = _player->GetSession();
-    _player->AddUnitMovementFlag(MOVEMENTFLAG_CAN_FLY);
-    Apply(_stun);
-    Apply(_fear);
+    WorldSession* session = Victim->GetSession();
+    Victim->AddUnitMovementFlag(MOVEMENTFLAG_CAN_FLY);
+    Apply(Stun);
+    Apply(Fear);
 
-    _player->SetCanFly(false);
-    ASSERT_TRUE(_player->GetPendingCanFlyResync().has_value());
+    Victim->SetCanFly(false);
+    ASSERT_TRUE(Victim->GetPendingCanFlyResync().has_value());
 
     uint32 const counter = session->GetOrderCounter();
-    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
-    EXPECT_FALSE(_player->GetPendingCanFlyResync().has_value());
-    EXPECT_EQ(_player->GetPendingFlightChange(), counter);
+    Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID);
+    EXPECT_FALSE(Victim->GetPendingCanFlyResync().has_value());
+    EXPECT_EQ(Victim->GetPendingFlightChange(), counter);
 }
 
 TEST_F(CasterCCOverlapTest, SpellUsableWhileStunnedIsStillStoppedByFear)
 {
-    Apply(_stun);
+    Apply(Stun);
     EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED), SPELL_CAST_OK);
 
-    Apply(_fear);
+    Apply(Fear);
     EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED), SPELL_FAILED_FLEEING);
     EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED | SPELL_ATTR5_ALLOW_WHILE_FLEEING), SPELL_CAST_OK);
 }
 
 TEST_F(CasterCCOverlapTest, SpellUsableWhileStunnedIsStillStoppedByConfuse)
 {
-    Apply(_stun);
+    Apply(Stun);
     EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED), SPELL_CAST_OK);
 
-    Apply(_confuse);
+    Apply(Confuse);
     EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED | SPELL_ATTR5_ALLOW_WHILE_FLEEING), SPELL_FAILED_CONFUSED);
     EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED | SPELL_ATTR5_ALLOW_WHILE_CONFUSED), SPELL_CAST_OK);
 }
@@ -366,16 +366,16 @@ TEST_F(CasterCCOverlapTest, SpellUsableWhileStunnedIsStillStoppedByConfuse)
 // The client's order: stunned, silenced, pacified, fleeing, confused.
 TEST_F(CasterCCOverlapTest, FirstReasonFollowsTheClientOrder)
 {
-    Apply(_confuse);
-    Apply(_fear);
-    _player->SetUnitFlag(UnitFlags(UNIT_FLAG_SILENCED | UNIT_FLAG_PACIFIED));
+    Apply(Confuse);
+    Apply(Fear);
+    Victim->SetUnitFlag(UnitFlags(UNIT_FLAG_SILENCED | UNIT_FLAG_PACIFIED));
     EXPECT_EQ(CheckCast(0, SPELL_PREVENTION_TYPE_SILENCE), SPELL_FAILED_SILENCED);
     EXPECT_EQ(CheckCast(0, SPELL_PREVENTION_TYPE_PACIFY), SPELL_FAILED_PACIFIED);
     EXPECT_EQ(CheckCast(0), SPELL_FAILED_FLEEING);
 
-    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
+    Victim->RemoveAurasDueToSpell(FEAR_SPELL_ID);
     EXPECT_EQ(CheckCast(0), SPELL_FAILED_CONFUSED);
 
-    Apply(_stun);
+    Apply(Stun);
     EXPECT_EQ(CheckCast(0, SPELL_PREVENTION_TYPE_SILENCE), SPELL_FAILED_STUNNED);
 }

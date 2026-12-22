@@ -14246,6 +14246,7 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                 }
                 else
                     waiting = HasConfuseAura();
+
                 break;
             case UNIT_STATE_FLEEING:
                 if (!HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED))
@@ -14257,6 +14258,7 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                 }
                 else
                     waiting = HasFearAura();
+
                 break;
             default:
                 break;
