@@ -1152,34 +1152,6 @@ public:
 };
 
 /*######
-## go_arcane_prison
-######*/
-
-enum ArcanePrison
-{
-    QUEST_PRISON_BREAK                  = 11587,
-    SPELL_ARCANE_PRISONER_KILL_CREDIT   = 45456
-};
-
-class go_arcane_prison : public GameObjectScript
-{
-public:
-    go_arcane_prison() : GameObjectScript("go_arcane_prison") { }
-
-    bool OnGossipHello(Player* player, GameObject* go) override
-    {
-        // xinef: prevent spawning hundreds of them
-        if (player->GetQuestStatus(QUEST_PRISON_BREAK) == QUEST_STATUS_INCOMPLETE && !go->FindNearestCreature(25318, 20.0f))
-        {
-            go->SummonCreature(25318, 3485.089844f, 6115.7422188f, 70.966812f, 0, TEMPSUMMON_TIMED_DESPAWN, 60000);
-            player->CastSpell(player, SPELL_ARCANE_PRISONER_KILL_CREDIT, true);
-            return true;
-        }
-        return false;
-    }
-};
-
-/*######
 ## go_jotunheim_cage
 ######*/
 
@@ -1776,7 +1748,6 @@ void AddSC_go_scripts()
     new go_fel_crystalforge();
     new go_bashir_crystalforge();
     new go_scourge_cage();
-    new go_arcane_prison();
     new go_jotunheim_cage();
     new go_table_theka();
     new go_soulwell();
