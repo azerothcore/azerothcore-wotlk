@@ -64,7 +64,7 @@ INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `b
 DELETE FROM `smart_scripts` WHERE `entryorguid`=25585 AND `source_type`=0;
 UPDATE `creature_template` SET `AIName`='' WHERE `entry`=25585;
 
--- Beryl Sorcerer: can be captured from half health on, and says so
+-- Beryl Sorcerer: can be captured from half health on, and says so to a player who still needs one
 DELETE FROM `creature_text` WHERE `CreatureID`=25316;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (25316, 0, 0, '%s can now be captured.', 16, 0, 100, 0, 0, 0, 24694, 0, 'Beryl Sorcerer');
@@ -79,6 +79,9 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2531600, 9, 0, 0, 0, 0, 100, 0, 3100, 4500, 0, 0, 0, 0, 11, 45625, 0, 524023, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Sorcerer - Actionlist - Cast ''Arcane Chains: Character Force Cast'''),
 (2531600, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 33, 25474, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Sorcerer - Actionlist - Quest Credit ''Abduction'''),
 (2531600, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Beryl Sorcerer - Actionlist - Despawn Instant');
+DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=22 AND `SourceEntry`=25316 AND `SourceId`=0;
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(22, 4, 25316, 0, 0, 9, 2, 11590, 0, 0, 0, 0, 0, '', 'Beryl Sorcerer - event 3 only if the victim is on quest ''Abduction''');
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=17 AND `SourceEntry`=45611;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (17, 0, 45611, 0, 0, 31, 1, 3, 25316, 0, 0, 12, 0, '', 'Arcane Chains - target must be a Beryl Sorcerer'),
@@ -121,7 +124,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2531801, 9, 2, 0, 0, 0, 100, 0, 3100, 3600, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Arcane Prisoner - Actionlist - Despawn Instant');
 
 -- Inquisitor Salrand: beams a random cage, orders more prisoners, and comes down once the detonator breaks her shield
-UPDATE `creature` SET `spawntimesecs`=120, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=25584 AND `guid`=118575; -- Inquisitor Salrand
+-- Sniffed back 120 s after her death; the corpse time adds about 30 s to `spawntimesecs`
+UPDATE `creature` SET `spawntimesecs`=90, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=25584 AND `guid`=118575; -- Inquisitor Salrand
 UPDATE `creature_template` SET `unit_flags`=`unit_flags`&~512, `VerifiedBuild`=54261 WHERE `entry`=25584; -- UNIT_FLAG_IMMUNE_TO_NPC
 DELETE FROM `creature_text` WHERE `CreatureID`=25584;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
