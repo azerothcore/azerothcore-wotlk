@@ -149,7 +149,7 @@ void SpellHistory::LoadFromDB(PreparedQueryResult cooldownsResult)
                 if (existing != _spellCooldowns.end() && existing->second.CooldownEnd > cooldown.CooldownEnd)
                     continue;
 
-                CooldownEntry& entry = _spellCooldowns[key];
+                CooldownEntry& entry = GetOrAddCooldown(key);
                 UnlinkCategoryCooldown(entry);
                 entry = cooldown;
                 LinkCategoryCooldown(entry);
@@ -208,6 +208,9 @@ void SpellHistory::Update()
         else
             ++itr;
     }
+
+    if (_spellCooldowns.empty() && _categoryCooldowns.empty())
+        _owner->SetSpellHistoryNeedsUpdate(false);
 }
 
 void SpellHistory::HandleCooldowns(SpellInfo const* spellInfo, Item const* item, Spell* spell /*= nullptr*/)
@@ -514,7 +517,7 @@ void SpellHistory::SendCooldownEvent(SpellInfo const* spellInfo, uint32 itemId /
 void SpellHistory::AddCooldown(uint32 spellId, uint32 itemId, Clock::time_point cooldownEnd, uint32 categoryId,
     Clock::time_point categoryEnd, bool onHold /*= false*/, bool perItemCooldown /*= false*/)
 {
-    CooldownEntry& cooldownEntry = _spellCooldowns[SpellCooldownKey{ spellId, perItemCooldown ? itemId : 0 }];
+    CooldownEntry& cooldownEntry = GetOrAddCooldown({ spellId, perItemCooldown ? itemId : 0 });
     UnlinkCategoryCooldown(cooldownEntry);
 
     cooldownEntry.SpellId = spellId;
@@ -660,6 +663,12 @@ uint64 SpellHistory::CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemI
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
     uint32 familyName = spellInfo ? spellInfo->SpellFamilyName : 0;
     return (uint64(categoryId) << 32) | (uint64(itemId != 0) << 31) | familyName;
+}
+
+SpellHistory::CooldownEntry& SpellHistory::GetOrAddCooldown(SpellCooldownKey const& key)
+{
+    _owner->SetSpellHistoryNeedsUpdate(true);
+    return _spellCooldowns[key];
 }
 
 void SpellHistory::LinkCategoryCooldown(CooldownEntry& entry)
@@ -1051,7 +1060,7 @@ void SpellHistory::RestoreCooldownStateAfterDuel()
             if (itr->second.OnHold)
                 continue;
 
-            CooldownEntry& entry = _spellCooldowns[itr->first];
+            CooldownEntry& entry = GetOrAddCooldown(itr->first);
             if (entry.OnHold)
                 continue;
 
