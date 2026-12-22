@@ -1,3 +1,4 @@
+-- DB update 2026_12_22_00 -> 2026_12_22_01
 -- Bloodspore creatures of Borean Tundra: spawns, flying Moths, combat and the call to protect Moths
 
 -- Bloodspore Moth

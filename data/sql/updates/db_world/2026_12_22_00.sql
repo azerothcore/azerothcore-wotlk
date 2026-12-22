@@ -1,3 +1,4 @@
+-- DB update 2026_12_21_03 -> 2026_12_22_00
 --
 -- Spirit Healer 6491: spawns moved onto their sniffed points
 --
