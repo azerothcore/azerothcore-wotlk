@@ -832,7 +832,16 @@ void SpellHistory::LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTim
         if ((schoolMask & spellInfo->GetSchoolMask()) && GetRemainingCooldown(spellInfo) < lockoutTime)
         {
             cooldowns[spellId] = lockoutTime;
-            AddCooldown(spellId, 0, lockoutEnd, 0, now);
+
+            // a cooldown that is already running keeps its category, which can hold spells of other schools
+            auto itr = _spellCooldowns.find(SpellCooldownKey{ spellId, 0 });
+            if (itr != _spellCooldowns.end())
+            {
+                itr->second.CooldownEnd = lockoutEnd;
+                itr->second.SpectatorDuration = 0;
+            }
+            else
+                AddCooldown(spellId, 0, lockoutEnd, 0, now);
         }
     }
 

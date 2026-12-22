@@ -43,7 +43,10 @@ namespace
     constexpr uint32 COMBUSTION_SPELL_ID = 11129;
     constexpr uint32 RITUAL_SPELL_ID     = 18540;
     constexpr uint32 INTERRUPT_SPELL_ID  = 2139;
+    constexpr uint32 EARTH_SHOCK_ID      = 49231;
+    constexpr uint32 FLAME_SHOCK_ID      = 49233;
     constexpr uint32 LOCKOUT_TIME        = 8000;
+    constexpr uint32 SHOCK_COOLDOWN      = 6000;
 
     struct CooldownPacket
     {
@@ -122,6 +125,7 @@ namespace
         {
             CooldownCapture::Capturing = false;
             CooldownCapture::Sent.clear();
+            ObjectAccessor::RemoveObject<Player>(Victim);
             Victim->m_Events.KillAllEvents(true);
             for (auto& [spellId, playerSpell] : Victim->GetSpellMap())
             {
@@ -181,8 +185,16 @@ namespace
             TestPlayer* attacker = CreateTestPlayer(9702, "Interrupter");
             ASSERT_EQ((new Spell(attacker, interrupt.get(), TRIGGERED_FULL_MASK))->prepare(&targets), SPELL_CAST_OK);
             attacker->m_Events.KillAllEvents(true);
-            ObjectAccessor::RemoveObject<Player>(Victim);
             ASSERT_FALSE(Victim->IsNonMeleeSpellCast(false));
+        }
+
+        void LearnShock(uint32 spellId, SpellSchoolMask school)
+        {
+            Learn(spellId, 0);
+            SpellInfo* shock = const_cast<SpellInfo*>(sSpellMgr->GetSpellInfo(spellId));
+            shock->SchoolMask = school;
+            shock->CategoryEntry = &ShockCategory;
+            shock->CategoryRecoveryTime = SHOCK_COOLDOWN;
         }
 
         void ExpectRitualLocked()
@@ -197,6 +209,7 @@ namespace
             EXPECT_EQ(CooldownCapture::ClientCooldowns, expected);
         }
 
+        SpellCategoryEntry ShockCategory{ 19, 0 };
         SpellCastTimesEntry CastTime{};
         SpellRangeEntry AnyRange{ 1, { 0.0f, 0.0f }, { 0.0f, 0.0f }, 0 }; // range 1 is never checked
         SpellDurationEntry RitualDuration{ 1, { 60000, 0, 60000 } };
@@ -234,4 +247,19 @@ TEST_F(SchoolLockoutTest, InterruptedCastWithAnEventCooldownIsLocked)
 {
     InterruptRitual(0, 10000);
     ExpectRitualLocked();
+}
+
+// The shocks share a cooldown, which a longer lockout of one of them must not end for the others.
+TEST_F(SchoolLockoutTest, LockoutKeepsTheSharedCooldownOfOtherSchools)
+{
+    LearnShock(EARTH_SHOCK_ID, SPELL_SCHOOL_MASK_NATURE);
+    LearnShock(FLAME_SHOCK_ID, SPELL_SCHOOL_MASK_FIRE);
+    SpellHistory* history = Victim->GetSpellHistory();
+    history->StartCooldown(sSpellMgr->GetSpellInfo(EARTH_SHOCK_ID), 0);
+    ASSERT_EQ(history->GetRemainingCooldown(FLAME_SHOCK_ID), SHOCK_COOLDOWN);
+
+    history->LockSpellSchool(SPELL_SCHOOL_MASK_NATURE, LOCKOUT_TIME);
+
+    EXPECT_EQ(history->GetRemainingCooldown(EARTH_SHOCK_ID), LOCKOUT_TIME);
+    EXPECT_EQ(history->GetRemainingCooldown(FLAME_SHOCK_ID), SHOCK_COOLDOWN);
 }
