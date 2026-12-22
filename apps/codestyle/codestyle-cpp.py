@@ -306,7 +306,7 @@ def header_include_check(file: io, file_path: str) -> None:
         return
     file.seek(0)  # Reset file pointer to the beginning
     for line_number, line in enumerate(file, start = 1):
-        if re.match(r'\s*#\s*include\s+"ObjectMgr\.h"', line):
+        if re.match(r'\s*#\s*include\s*["<](?:[^">]*/)?ObjectMgr\.h[">]', line):
             print(f"Please include ObjectMgr.h from .cpp files only, not from headers: {file_path} at line {line_number}")
             error_handler = True
             results["Header include check"] = "Failed"
