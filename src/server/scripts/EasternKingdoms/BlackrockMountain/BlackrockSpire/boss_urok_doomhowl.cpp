@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "ScriptedCreature.h"
 #include "blackrock_spire.h"
 

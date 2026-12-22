@@ -16,6 +16,7 @@
  */
 
 #include "AreaDefines.h"
+#include "ObjectMgr.h"
 #include "PetDefines.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"

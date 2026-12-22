@@ -25,6 +25,7 @@
 #include "StringConvert.h"
 #include "Tokenize.h"
 #include "Unit.h"
+#include "VehicleDefines.h"
 
 CharmInfo::CharmInfo(Unit* unit)
     : _unit(unit), _CommandState(COMMAND_FOLLOW), _petnumber(0), _oldReactState(REACT_PASSIVE),

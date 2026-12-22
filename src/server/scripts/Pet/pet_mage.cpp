@@ -22,6 +22,7 @@
 
 #include "CombatAI.h"
 #include "CreatureScript.h"
+#include "ObjectMgr.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
