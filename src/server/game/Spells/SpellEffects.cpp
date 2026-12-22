@@ -4423,10 +4423,7 @@ void Spell::EffectSummonPlayer(SpellEffIndex /*effIndex*/)
     if (unitTarget->HasAura(23445))
         return;
 
-    float x, y, z;
-    unitCaster->GetPosition(x, y, z);
-
-    player->SetSummonPoint(unitCaster->GetMapId(), x, y, z);
+    player->SetSummonPoint(unitCaster);
 
     WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
     data << unitCaster->GetGUID();                                // summoner guid
@@ -6684,9 +6681,7 @@ void Spell::EffectSummonRaFFriend(SpellEffIndex  /*effIndex*/)
         return;
     }
 
-    float x, y, z;
-    unitCaster->GetPosition(x, y, z);
-    unitTarget->ToPlayer()->SetSummonPoint(unitCaster->GetMapId(), x, y, z);
+    player->SetSummonPoint(unitCaster);
     WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
     data << unitCaster->GetGUID();
     data << uint32(unitCaster->GetZoneId());

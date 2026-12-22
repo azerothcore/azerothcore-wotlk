@@ -5240,6 +5240,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->CategoryEntry = sSpellCategoryStore.LookupEntry(79);
     });
 
+    // Duel Aura Check 01
+    // Infinite aura blocking new Death Knight Initiate duels, only the initiate on the same map can remove it
+    ApplySpellFix({ 54238 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_CHANGE_MAP;
+    });
+
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)
     {
         SpellInfo* spellInfo = mSpellInfoMap[i];

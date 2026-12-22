@@ -218,6 +218,7 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 if (!map || map->ToInstanceMap()->Reset(method))
                 {
                     p->SendResetInstanceSuccess(instanceSave->GetMapId());
+                    p->CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     toUnbind.push_back(instanceSave);
                 }
                 else
@@ -253,6 +254,7 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 if (!map || map->ToInstanceMap()->Reset(method))
                 {
                     p->SendResetInstanceSuccess(instanceSave->GetMapId());
+                    p->CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     toUnbind.push_back(instanceSave);
                 }
                 else
