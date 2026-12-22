@@ -2389,6 +2389,7 @@ public:
 
     void SetClientControl(Unit* target, bool allowMove, bool packetOnly = false);
 
+    void StopClientMovement();
     void SetMover(Unit* target);
 
     void SetSeer(WorldObject* target) { m_seer = target; }

@@ -962,9 +962,14 @@ void WorldSession::HandleMoveNotActiveMover(WorldPacket& recvData)
 {
     LOG_DEBUG("network", "WORLD: Recvd CMSG_MOVE_NOT_ACTIVE_MOVER");
 
-    // The client sends the state of the unit it stopped moving: the server already has it from that unit's own
-    // movement packets, which it checks
+    // The client stopped its own character and sends its state. The server doesn't take the state from the client, it
+    // stops the player itself. SetClientControl did that already, but a movement packet or an ack that the client sent
+    // before it stopped can have set the moving flags again.
     recvData.rfinish();
+
+    // Another player may move this one by now (Mind Control)
+    if (!_player->m_movedByPlayer || _player->m_movedByPlayer == _player)
+        _player->StopClientMovement();
 }
 
 void WorldSession::HandleMountSpecialAnimOpcode(WorldPacket& /*recvData*/)

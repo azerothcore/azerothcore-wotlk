@@ -13252,6 +13252,10 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
     if (packetOnly)
         return;
 
+    if (!allowMove)
+        if (Player* player = target->ToPlayer())
+            player->StopClientMovement();
+
     if (this != target)
         SetViewpoint(target, allowMove);
 
@@ -13279,6 +13283,30 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
         }
         else
             target->SetControlled(false, UNIT_STATE_ROOT);
+    }
+}
+
+// A client that loses control of a player stops it: it clears these flags and keeps the others (swimming, flying, ...).
+// The server has to do the same, as the client's movement packets are ignored by then.
+void Player::StopClientMovement()
+{
+    uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN;
+
+    bool const onSpline = !movespline->Finalized();
+    if (onSpline) // these two belong to the spline, which clears them when it ends
+        flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
+
+    if (!HasUnitMovementFlag(flags))
+        return;
+
+    RemoveUnitMovementFlag(flags);
+
+    // Other clients keep moving the player until they are told; the start of a spline already tells them
+    if (!onSpline && IsInWorld())
+    {
+        WorldPacket data;
+        BuildHeartBeatMsg(&data);
+        SendMessageToSet(&data, false);
     }
 }
 
