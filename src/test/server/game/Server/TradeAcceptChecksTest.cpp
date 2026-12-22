@@ -31,6 +31,7 @@
 #include "WorldSession.h"
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <set>
 #include <vector>
 
@@ -158,6 +159,8 @@ struct QueuedTransaction
     std::vector<uint32> Statements;
     uint16 RealmContext = 0;
     uint64 MoneyOwnerGuid = 0;
+    std::vector<uint32> InventoryDeletes;
+    std::vector<uint32> InstanceDeletes;
 };
 
 QueuedTransaction ExtractTransaction(TransactionBase const* trans)
@@ -177,6 +180,10 @@ QueuedTransaction ExtractTransaction(TransactionBase const* trans)
             result.RealmContext = std::get<uint16>(stmt->GetParameters()[0].data);
         else if (stmt->GetIndex() == CHAR_UDP_CHAR_MONEY)
             result.MoneyOwnerGuid = std::get<uint64>(stmt->GetParameters()[1].data);
+        else if (stmt->GetIndex() == CHAR_DEL_CHAR_INVENTORY_BY_ITEM)
+            result.InventoryDeletes.push_back(std::get<uint32>(stmt->GetParameters()[0].data));
+        else if (stmt->GetIndex() == CHAR_DEL_ITEM_INSTANCE)
+            result.InstanceDeletes.push_back(std::get<uint32>(stmt->GetParameters()[0].data));
     }
 
     return result;
@@ -761,6 +768,11 @@ TEST_F(TradeAcceptChecksTest, CrossrealmTradeSavesEachRealmInOneTransaction)
     SendSetTradeItem(PlayerB, 0, itemB);
     DrainQueuedTransactions();
 
+    // The traded originals are deleted by the trade; keep their guids.
+    std::map<uint16, uint32> givenItemByRealm;
+    givenItemByRealm[1] = itemA->GetGUID().GetCounter();
+    givenItemByRealm[2] = itemB->GetGUID().GetCounter();
+
     SendAcceptTrade(PlayerA, 2);
     SendAcceptTrade(PlayerB, 2);
 
@@ -781,6 +793,10 @@ TEST_F(TradeAcceptChecksTest, CrossrealmTradeSavesEachRealmInOneTransaction)
         EXPECT_EQ(statements.front(), uint32(CHAR_NO_OP_PROVIDE_REALM_CONTEXT));
         // The money saved in a realm's transaction belongs to that realm's player.
         EXPECT_EQ(ObjectGuid(trans.MoneyOwnerGuid).GetRealmID(), trans.RealmContext);
+        // And the rows it deletes are those of the item that realm's player gave.
+        std::vector<uint32> givenItem = { givenItemByRealm[trans.RealmContext] };
+        EXPECT_EQ(trans.InventoryDeletes, givenItem);
+        EXPECT_EQ(trans.InstanceDeletes, givenItem);
         EXPECT_TRUE(HasStatement(statements, CHAR_DEL_CHAR_INVENTORY_BY_ITEM));
         EXPECT_TRUE(HasStatement(statements, CHAR_DEL_ITEM_INSTANCE));
         EXPECT_TRUE(HasStatement(statements, CHAR_REP_INVENTORY_ITEM));
