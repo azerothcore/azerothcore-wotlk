@@ -1102,7 +1102,13 @@ void Group::SendLootStartRoll(uint32 CountDown, uint32 mapid, Roll const& r)
             continue;
 
         if (itr->second == NOT_EMITED_YET)
-            p->SendDirectMessage(&data);
+        {
+            // A script may have blocked Need for this player only (OnPlayerCanRollNeed).
+            if (!r.CanPlayerNeed(itr->first))
+                SendLootStartRollToPlayer(CountDown, mapid, p, false, r);
+            else
+                p->SendDirectMessage(&data);
+        }
     }
 }
 
@@ -1296,6 +1302,8 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                         vote = PASS;
                         ++r->totalPass;
                     }
+                    else if (vote == NOT_EMITED_YET && !sScriptMgr->OnPlayerCanRollNeed(member, item, *i, pLootedObject))
+                        r->DisallowNeed(member->GetGUID());
 
                     r->playerVote[member->GetGUID()] = vote;
                 }
@@ -1455,7 +1463,8 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                         r->totalPass++; // Can't broadcast the pass now. need to wait until all rolling players are known
                     }
                     else if (vote == NOT_EMITED_YET &&
-                             playerToRoll->CanRollForItemInLFG(item, lootedObject) != EQUIP_ERR_OK)
+                             (playerToRoll->CanRollForItemInLFG(item, lootedObject) != EQUIP_ERR_OK ||
+                              !sScriptMgr->OnPlayerCanRollNeed(playerToRoll, item, *i, lootedObject)))
                         r->DisallowNeed(playerToRoll->GetGUID());
 
                     r->playerVote[playerToRoll->GetGUID()] = vote;

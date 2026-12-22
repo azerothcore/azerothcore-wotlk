@@ -19,6 +19,7 @@
 #include "CommandScript.h"
 #include "DatabaseEnv.h"
 #include "ObjectMgr.h"
+#include "QueryResult.h"
 
 using namespace Acore::ChatCommands;
 

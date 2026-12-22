@@ -26,81 +26,9 @@
 #include "UnitAI.h"
 #include "Utilities/TypeList.h"
 
-template<class TScript>
-void ScriptRegistry<TScript>::AddALScripts()
+uint32 GetDatabaseScriptId(std::string const& name)
 {
-    for (ScriptVectorIterator it = ALScripts.begin(); it != ALScripts.end(); ++it)
-    {
-        TScript* const script = (*it).first;
-
-        script->checkValidity();
-
-        if (script->IsDatabaseBound())
-        {
-            if (!_checkMemory(script))
-            {
-                return;
-            }
-
-            // Get an ID for the script. An ID only exists if it's a script that is assigned in the database
-            // through a script name (or similar).
-            uint32 id = sObjectMgr->GetScriptId(script->GetName().c_str());
-            if (id)
-            {
-                // Try to find an existing script.
-                TScript const* oldScript = nullptr;
-                for (auto iterator = ScriptPointerList.begin(); iterator != ScriptPointerList.end(); ++iterator)
-                {
-                    // If the script names match...
-                    if (iterator->second->GetName() == script->GetName())
-                    {
-                        // ... It exists.
-                        oldScript = iterator->second;
-                        break;
-                    }
-                }
-
-                // If the script is already assigned -> delete it!
-                if (oldScript)
-                {
-                    for (auto& vIt : EnabledHooks)
-                        for (std::size_t i = 0; i < vIt.size(); ++i)
-                            if (vIt[i] == oldScript)
-                            {
-                                vIt.erase(vIt.begin() + i);
-                                break;
-                            }
-
-                    delete oldScript;
-                }
-
-                // Assign new script!
-                ScriptPointerList[id] = script;
-
-                // Increment script count only with new scripts
-                if (!oldScript)
-                {
-                    sScriptMgr->IncreaseScriptCount();
-                }
-            }
-            else
-            {
-                // The script uses a script name from database, but isn't assigned to anything.
-                if (script->GetName().find("Smart") == std::string::npos)
-                    LOG_ERROR("sql.sql", "Script named '{}' is not assigned in the database.",
-                                     script->GetName());
-            }
-        }
-        else
-        {
-            for (uint16 v : (*it).second)
-                EnabledHooks[v].emplace_back(script);
-
-            // We're dealing with a code-only script; just add it.
-            ScriptPointerList[_scriptIdCounter++] = script;
-            sScriptMgr->IncreaseScriptCount();
-        }
-    }
+    return sObjectMgr->GetScriptId(name);
 }
 
 namespace

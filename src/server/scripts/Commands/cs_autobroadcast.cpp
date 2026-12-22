@@ -20,6 +20,7 @@
 #include "CommandScript.h"
 #include "Config.h"
 #include "Language.h"
+#include "QueryResult.h"
 #include "RBAC.h"
 
 using namespace Acore::ChatCommands;

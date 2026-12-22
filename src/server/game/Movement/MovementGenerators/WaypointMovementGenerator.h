@@ -24,9 +24,14 @@
  * packets for the players.
  */
 
+#include "DBCStructure.h"
 #include "MovementGenerator.h"
-#include "Player.h"
 #include "WaypointMgr.h"
+#include <deque>
+#include <optional>
+
+class Creature;
+class Player;
 
 #define FLIGHT_TRAVEL_UPDATE  100
 #define TIMEDIFF_NEXT_WP      250
@@ -56,7 +61,7 @@ class WaypointMovementGenerator<Creature> : public MovementGeneratorMedium< Crea
 public:
     explicit WaypointMovementGenerator(uint32 pathId = 0, bool repeating = true, PathSource pathSource = PathSource::WAYPOINT_MGR);
     explicit WaypointMovementGenerator(WaypointPath& path, bool repeating = true);
-    ~WaypointMovementGenerator() { i_path = nullptr; }
+    ~WaypointMovementGenerator();
 
     void DoInitialize(Creature*);
     void DoFinalize(Creature*);
@@ -100,14 +105,7 @@ class FlightPathMovementGenerator : public MovementGeneratorMedium< Player, Flig
     public PathMovementBase<Player, TaxiPathNodeList>
 {
     public:
-        explicit FlightPathMovementGenerator(uint32 startNode = 0)
-        {
-            i_currentNode = startNode;
-            _endGridX = 0.0f;
-            _endGridY = 0.0f;
-            _endMapId = 0;
-            _preloadTargetNode = 0;
-        }
+        explicit FlightPathMovementGenerator(uint32 startNode = 0);
         bool LoadPath(Player* player);
         void DoInitialize(Player*);
         void DoReset(Player*);

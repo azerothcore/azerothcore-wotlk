@@ -165,6 +165,7 @@ public: /* ServerScript */
 public: /* SessionScript */
     void OnSessionUpdate(WorldSession* session, uint32 diff);
     bool OnWardenCheckExpectedResult(WorldSession* session, WardenCheck const& check, std::vector<uint8>& expected);
+    void OnWardenPenalty(WorldSession* session, uint16 checkId, WardenActions action, std::string const& reason);
 
 public: /* WorldScript */
     void OnLoadCustomDatabaseTable();
@@ -468,6 +469,7 @@ public: /* PlayerScript */
     void OnPlayerQuestAbandon(Player* player, uint32 questId);
     void OnPlayerQuestAccept(Player* player, Quest const* quest);
     bool OnPlayerCanSendErrorAlreadyLooted(Player* player);
+    bool OnPlayerCanRollNeed(Player const* player, ItemTemplate const* proto, LootItem const& item, WorldObject const* source);
     void OnPlayerAfterCreatureLoot(Player* player);
     void OnPlayerAfterCreatureLootMoney(Player* player);
     bool OnPlayerCanFlyInZone(Player* player, uint32 mapId, uint32 zoneId, SpellInfo const* bySpell);
@@ -770,6 +772,9 @@ private:
 
 #define sScriptMgr ScriptMgr::instance()
 
+// Keeps ObjectMgr.h out of this header.
+AC_GAME_API uint32 GetDatabaseScriptId(std::string const& name);
+
 template<class TScript>
 class ScriptRegistry
 {
@@ -824,8 +829,81 @@ public:
         }
     }
 
-    // Defined in ScriptMgr.cpp, the only file that may call it.
-    static void AddALScripts();
+    static void AddALScripts()
+    {
+        for (ScriptVectorIterator it = ALScripts.begin(); it != ALScripts.end(); ++it)
+        {
+            TScript* const script = (*it).first;
+
+            script->checkValidity();
+
+            if (script->IsDatabaseBound())
+            {
+                if (!_checkMemory(script))
+                {
+                    return;
+                }
+
+                // Get an ID for the script. An ID only exists if it's a script that is assigned in the database
+                // through a script name (or similar).
+                uint32 id = GetDatabaseScriptId(script->GetName());
+                if (id)
+                {
+                    // Try to find an existing script.
+                    TScript const* oldScript = nullptr;
+                    for (auto iterator = ScriptPointerList.begin(); iterator != ScriptPointerList.end(); ++iterator)
+                    {
+                        // If the script names match...
+                        if (iterator->second->GetName() == script->GetName())
+                        {
+                            // ... It exists.
+                            oldScript = iterator->second;
+                            break;
+                        }
+                    }
+
+                    // If the script is already assigned -> delete it!
+                    if (oldScript)
+                    {
+                        for (auto& vIt : EnabledHooks)
+                            for (std::size_t i = 0; i < vIt.size(); ++i)
+                                if (vIt[i] == oldScript)
+                                {
+                                    vIt.erase(vIt.begin() + i);
+                                    break;
+                                }
+
+                        delete oldScript;
+                    }
+
+                    // Assign new script!
+                    ScriptPointerList[id] = script;
+
+                    // Increment script count only with new scripts
+                    if (!oldScript)
+                    {
+                        sScriptMgr->IncreaseScriptCount();
+                    }
+                }
+                else
+                {
+                    // The script uses a script name from database, but isn't assigned to anything.
+                    if (script->GetName().find("Smart") == std::string::npos)
+                        LOG_ERROR("sql.sql", "Script named '{}' is not assigned in the database.",
+                                         script->GetName());
+                }
+            }
+            else
+            {
+                for (uint16 v : (*it).second)
+                    EnabledHooks[v].emplace_back(script);
+
+                // We're dealing with a code-only script; just add it.
+                ScriptPointerList[_scriptIdCounter++] = script;
+                sScriptMgr->IncreaseScriptCount();
+            }
+        }
+    }
 
     // Deletes every script. Hooks still fire after this (the static destructors of
     // GroupMgr and AuctionHouseMgr run after ScriptMgr::Unload()), so each hook list

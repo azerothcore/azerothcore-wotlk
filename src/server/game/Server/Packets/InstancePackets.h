@@ -18,8 +18,9 @@
 #ifndef InstancePackets_h__
 #define InstancePackets_h__
 
+#include "DBCEnums.h"
 #include "Packet.h"
-#include "Player.h"
+#include "PlayerDefines.h"
 
 namespace WorldPackets
 {
