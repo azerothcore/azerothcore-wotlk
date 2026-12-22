@@ -33,11 +33,11 @@ jobs:
       && (github.ref == 'refs/heads/master' || contains(github.event.pull_request.labels.*.name, 'run-build') || github.event.label.name == 'run-build')
     steps:
       - uses: actions/checkout@v7
-      - name: Cache
-        uses: actions/cache@v6
+      - name: Restore ccache
+        uses: actions/cache/restore@v6
         with:
           path: ~/Library/Caches/ccache
-          # Unique per run so the cache is re-saved every run instead of
+          # Unique per run so master re-saves the cache every run instead of
           # freezing on the first (a static key hits itself and skips upload).
           key: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}
           restore-keys: |
@@ -55,3 +55,10 @@ jobs:
       - name: ccache stats
         shell: bash
         run: ccache -s || true
+      # master only, PRs restore master's cache (see the linux-build action)
+      - name: Save ccache
+        if: github.ref == 'refs/heads/master'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/Library/Caches/ccache
+          key: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}
