@@ -33,8 +33,8 @@ Unit const* GetVehicleRoot(Unit const* unit)
     return unit;
 }
 
-// The client offers only the empty seats that allow switching to them, in the vehicle the player rides or in the
-// vehicles riding on it
+// The client offers only the empty seats that allow switching to them, in any vehicle of the chain the player rides in:
+// down to a turret on the vehicle and back up from it
 bool CanSwitchToSeat(Unit const* vehicleBase, Unit const* target, int8 seatId)
 {
     Vehicle const* vehicle = target->GetVehicleKit();
