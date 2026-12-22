@@ -505,6 +505,7 @@ struct CalcDamageInfo
     uint32 procAttacker;
     uint32 procVictim;
     uint32 cleanDamage;          // Used only for rage calculation
+    uint32 rageGained = 0;       // Rage the attacker gains, in tenths of a point
     MeleeHitOutcome hitOutCome;  /// @todo: remove this field (need use TargetState)
 };
 
@@ -1163,6 +1164,9 @@ public:
 
     int32 ModifyPower(Powers power, int32 val, bool withPowerUpdate = true);
 
+    // Both return tenths of a rage point
+    [[nodiscard]] uint32 CalcRageReward(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker) const;
+    [[nodiscard]] uint32 CalcMeleeRageGain(CalcDamageInfo const& damageInfo) const;
     void RewardRage(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker);
 
     [[nodiscard]] uint32 GetCreateMana() const { return GetUInt32Value(UNIT_FIELD_BASE_MANA); }
