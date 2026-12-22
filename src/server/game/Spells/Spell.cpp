@@ -48,8 +48,8 @@
 #include "TemporarySummon.h"
 #include "Unit.h"
 #include "Util.h"
-#include "VMapFactory.h"
 #include "Vehicle.h"
+#include "VMapFactory.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include <G3D/g3dmath.h>
@@ -3307,10 +3307,35 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
         // prefer the unit original caster, fall back to the WorldObject caster (e.g. GameObject traps)
         WorldObject* caster = m_originalCaster ? m_originalCaster : m_caster;
 
+        // Xinef: if unit == caster - test versus original unit if available
+        Unit* diminishTarget = unit == m_caster && m_targets.GetUnitTarget() ? m_targets.GetUnitTarget() : unit;
+        int32 limitduration = GetDiminishingReturnsLimitDuration(m_diminishGroup, aurSpellInfo);
+
+        // unit is immune to aura if it is diminished to 0 duration
+        // check it first: an immune cast must not refresh or replace an aura that is still active
+        int32 diminishDuration = aurSpellInfo->GetDuration();
+        bool const diminishImmune = m_originalCaster && diminishTarget->ApplyDiminishingToDuration(m_diminishGroup,
+            diminishDuration, m_originalCaster, m_diminishLevel, limitduration) == 0.0f;
+        if (diminishImmune)
+        {
+            if (m_diminishGroup == DIMINISHING_TAUNT)
+                return SPELL_MISS_IMMUNE;
+
+            bool found = false;
+            for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                if (effectMask & (1 << i) && m_spellInfo->Effects[i].Effect != SPELL_EFFECT_APPLY_AURA)
+                    found = true;
+
+            if (!found)
+                return SPELL_MISS_IMMUNE;
+        }
+
         bool refresh = false;
         bool refreshPeriodic = m_spellInfo->StackAmount < 2 && !HasTriggeredCastFlag(TRIGGERED_NO_PERIODIC_RESET);
-        m_spellAura = Aura::TryRefreshStackOrCreate(aurSpellInfo, effectMask, unit, m_originalCaster,
-                      (aurSpellInfo == m_spellInfo) ? &m_spellValue->EffectBasePoints[0] : &basePoints[0], m_CastItem, caster->GetGUID(), &refresh, refreshPeriodic);
+        if (!diminishImmune)
+            m_spellAura = Aura::TryRefreshStackOrCreate(aurSpellInfo, effectMask, unit, m_originalCaster,
+                (aurSpellInfo == m_spellInfo) ? &m_spellValue->EffectBasePoints[0] : &basePoints[0], m_CastItem,
+                caster->GetGUID(), &refresh, refreshPeriodic);
 
         // xinef: if aura was not refreshed, add proc ex
         if (!refresh)
@@ -3329,68 +3354,47 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
 
             // Now Reduce spell duration using data received at spell hit
             int32 duration = m_spellAura->GetMaxDuration();
-            int32 limitduration = GetDiminishingReturnsLimitDuration(m_diminishGroup, aurSpellInfo);
-
-            // Xinef: if unit == caster - test versus original unit if available
-            float diminishMod = 1.0f;
             if (m_originalCaster)
+                diminishTarget->ApplyDiminishingToDuration(m_diminishGroup, duration, m_originalCaster, m_diminishLevel,
+                    limitduration);
+
+            ((UnitAura*)m_spellAura)->SetDiminishGroup(m_diminishGroup);
+
+            bool positive = m_spellAura->GetSpellInfo()->IsPositive();
+            if (AuraApplication* aurApp = m_spellAura->GetApplicationOfTarget(caster->GetGUID()))
+                positive = aurApp->IsPositive();
+
+            duration = caster->ModSpellDuration(aurSpellInfo, unit, duration, positive, effectMask);
+
+            // xinef: haste affects duration of those spells twice
+            if (m_originalCaster
+                && (m_originalCaster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, aurSpellInfo)
+                || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC)))
+                duration = int32(duration * m_originalCaster->GetFloatValue(UNIT_MOD_CAST_SPEED));
+
+            if (m_spellValue->AuraDuration != 0)
             {
-                if (unit == m_caster && m_targets.GetUnitTarget())
-                    diminishMod = m_targets.GetUnitTarget()->ApplyDiminishingToDuration(m_diminishGroup, duration, m_originalCaster, m_diminishLevel, limitduration);
-                else
-                    diminishMod = unit->ApplyDiminishingToDuration(m_diminishGroup, duration, m_originalCaster, m_diminishLevel, limitduration);
-            }
-
-            // unit is immune to aura if it was diminished to 0 duration
-            if (diminishMod == 0.0f)
-            {
-                m_spellAura->Remove();
-                if (m_diminishGroup == DIMINISHING_TAUNT)
-                    return SPELL_MISS_IMMUNE;
-                bool found = false;
-                for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
-                    if (effectMask & (1 << i) && m_spellInfo->Effects[i].Effect != SPELL_EFFECT_APPLY_AURA)
-                        found = true;
-                if (!found)
-                    return SPELL_MISS_IMMUNE;
-            }
-            else
-            {
-                ((UnitAura*)m_spellAura)->SetDiminishGroup(m_diminishGroup);
-
-                bool positive = m_spellAura->GetSpellInfo()->IsPositive();
-                if (AuraApplication* aurApp = m_spellAura->GetApplicationOfTarget(caster->GetGUID()))
-                    positive = aurApp->IsPositive();
-
-                duration = caster->ModSpellDuration(aurSpellInfo, unit, duration, positive, effectMask);
-
-                // xinef: haste affects duration of those spells twice
-                if (m_originalCaster && (m_originalCaster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, aurSpellInfo) || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC)))
-                    duration = int32(duration * m_originalCaster->GetFloatValue(UNIT_MOD_CAST_SPEED));
-
-                if (m_spellValue->AuraDuration != 0)
+                if (m_spellAura->GetMaxDuration() != -1)
                 {
-                    if (m_spellAura->GetMaxDuration() != -1)
-                    {
-                        m_spellAura->SetMaxDuration(m_spellValue->AuraDuration);
-                    }
-
-                    m_spellAura->SetDuration(m_spellValue->AuraDuration);
-                }
-                else if (duration != m_spellAura->GetMaxDuration())
-                {
-                    m_spellAura->SetMaxDuration(duration);
-                    m_spellAura->SetDuration(duration);
+                    m_spellAura->SetMaxDuration(m_spellValue->AuraDuration);
                 }
 
-                // xinef: apply relic cooldown, imo best place to add this
-                if (m_CastItem && m_CastItem->GetTemplate()->InventoryType == INVTYPE_RELIC && m_triggeredByAuraSpell)
-                    if (unitCaster)
-                        unitCaster->GetSpellHistory()->AddCooldown(SPELL_RELIC_COOLDOWN, m_CastItem->GetEntry(), std::chrono::milliseconds(duration));
-
-                m_spellAura->SetTriggeredByAuraSpellInfo(m_triggeredByAuraSpell.spellInfo);
-                m_spellAura->_RegisterForTargets();
+                m_spellAura->SetDuration(m_spellValue->AuraDuration);
             }
+            else if (duration != m_spellAura->GetMaxDuration())
+            {
+                m_spellAura->SetMaxDuration(duration);
+                m_spellAura->SetDuration(duration);
+            }
+
+            // xinef: apply relic cooldown, imo best place to add this
+            if (m_CastItem && m_CastItem->GetTemplate()->InventoryType == INVTYPE_RELIC && m_triggeredByAuraSpell)
+                if (unitCaster)
+                    unitCaster->GetSpellHistory()->AddCooldown(SPELL_RELIC_COOLDOWN, m_CastItem->GetEntry(),
+                        std::chrono::milliseconds(duration));
+
+            m_spellAura->SetTriggeredByAuraSpellInfo(m_triggeredByAuraSpell.spellInfo);
+            m_spellAura->_RegisterForTargets();
         }
     }
 
