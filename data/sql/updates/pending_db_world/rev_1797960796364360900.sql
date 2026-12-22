@@ -1,5 +1,5 @@
 -- Beryl Point (Borean Tundra), rebuilt from sniffs
--- CreateObject 2: seen spawning there. 1: only seen walking around there, the point is the middle of its wander circle.
+-- CreateObject 2: seen spawning there. 1: only seen already there; for a wandering creature, the middle of its wander circle.
 
 -- Beryl Sorcerer: 12 homes (was 12 spawns)
 UPDATE `creature` SET `position_x`=3354.2942, `position_y`=6178.053, `position_z`=78.190895, `orientation`=4.9741883, `wander_distance`=15, `MovementType`=1, `VerifiedBuild`=45770, `CreateObject`=2 WHERE `id`=25316 AND `guid`=117767; -- Beryl Sorcerer
@@ -125,7 +125,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 
 -- Inquisitor Salrand: beams a random cage, orders more prisoners, and comes down once the detonator breaks her shield
 -- Sniffed back 120 s after her death; the corpse time adds about 30 s to `spawntimesecs`
-UPDATE `creature` SET `spawntimesecs`=90, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=25584 AND `guid`=118575; -- Inquisitor Salrand
+UPDATE `creature` SET `orientation`=2.6529005, `spawntimesecs`=90, `VerifiedBuild`=45942, `CreateObject`=2 WHERE `id`=25584 AND `guid`=118575; -- Inquisitor Salrand
 UPDATE `creature_template` SET `unit_flags`=`unit_flags`&~512, `VerifiedBuild`=54261 WHERE `entry`=25584; -- UNIT_FLAG_IMMUNE_TO_NPC
 DELETE FROM `creature_text` WHERE `CreatureID`=25584;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
@@ -151,10 +151,11 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2558400, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 92, 0, 45777, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Interrupt Spell ''Salrand''s Beam'''),
 (2558400, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 3392.8525, 6161.0923, 79.88425, 0, 'Inquisitor Salrand - Actionlist - Move To Position'),
 (2558400, 9, 2, 0, 0, 0, 100, 0, 1700, 2900, 0, 0, 0, 0, 11, 45313, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Cast ''Anchor Here'''),
-(2558400, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 3392.8525, 6161.0923, 79.88425, 3.00498, 'Inquisitor Salrand - Actionlist - Set Home Position'),
+(2558400, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 3392.8525, 6161.0923, 79.88425, 2.6529005, 'Inquisitor Salrand - Actionlist - Set Home Position'),
 (2558400, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 19, 256, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Remove Flags Immune To Players'),
 (2558400, 9, 5, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Say Line 0'),
 (2558400, 9, 6, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Say Line 1'),
+(2558400, 9, 7, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 49, 0, 0, 0, 0, 0, 0, 21, 20, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Start Attacking'),
 (2558401, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 45777, 0, 0, 1, 0, 0, 9, 25594, 12, 30, 1, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Cast ''Salrand''s Beam'''),
 (2558402, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 45777, 0, 0, 1, 0, 0, 9, 25594, 12, 30, 1, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Cast ''Salrand''s Beam'''),
 (2558402, 9, 1, 0, 0, 0, 100, 0, 6600, 6600, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Say Line 3');
