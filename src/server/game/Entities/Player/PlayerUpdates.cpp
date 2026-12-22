@@ -1391,8 +1391,14 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
         break;
     }
 
+    bool const wasHostile = pvpInfo.IsHostile;
+
     // Treat players having a quest flagging for PvP as always in hostile area
     pvpInfo.IsHostile = pvpInfo.IsInHostileArea || HasPvPForcingQuest();
+
+    // EndTimer isn't updated during a loading screen, so the timer has to start on arrival
+    if (wasHostile && !pvpInfo.IsHostile && pvpInfo.EndTimer != 0 && !HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+        pvpInfo.EndTimer = GameTime::GetGameTime().count();
 
     if (zone->flags & AREA_FLAG_CAPITAL) // Is in a capital city
     {

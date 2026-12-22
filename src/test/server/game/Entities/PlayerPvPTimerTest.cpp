@@ -18,12 +18,18 @@
 #include "GameTime.h"
 #include "IntegrationTestFixture.h"
 #include "WaypointMovementGenerator.h"
+#include "WorldPacket.h"
 #include <array>
 #include <cstddef>
 #include <gtest/gtest.h>
 
 namespace
 {
+constexpr uint32 TEST_ZONE_FRIENDLY = 5211;
+constexpr uint32 TEST_ZONE_OLD      = 5212;
+constexpr uint32 TEST_DISPLAY       = 99621;
+constexpr uint32 TEST_MODEL         = 99622;
+
 class TestFlightPath : public FlightPathMovementGenerator
 {
 public:
@@ -48,8 +54,34 @@ protected:
     {
         IntegrationTestFixture::SetUp();
 
+        for (uint32 zoneId : { TEST_ZONE_FRIENDLY, TEST_ZONE_OLD })
+        {
+            AreaTableEntry* zone = new AreaTableEntry();
+            zone->ID = zoneId;
+            zone->team = AREATEAM_ANY; // never forces the PvP flag
+            sAreaTableStore.SetEntry(zoneId, zone);
+        }
+
+        CreatureModelDataEntry* model = new CreatureModelDataEntry();
+        model->Id = TEST_MODEL;
+        sCreatureModelDataStore.SetEntry(TEST_MODEL, model);
+        CreatureDisplayInfoEntry* display = new CreatureDisplayInfoEntry();
+        display->Displayid = TEST_DISPLAY;
+        display->ModelId = TEST_MODEL;
+        sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY, display);
+
         Tester = CreateTestPlayer();
+        Tester->SetNativeDisplayId(TEST_DISPLAY);
         Now = GameTime::GetGameTime().count();
+    }
+
+    void TearDown() override
+    {
+        sAreaTableStore.SetEntry(TEST_ZONE_FRIENDLY, nullptr);
+        sAreaTableStore.SetEntry(TEST_ZONE_OLD, nullptr);
+        sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY, nullptr);
+        sCreatureModelDataStore.SetEntry(TEST_MODEL, nullptr);
+        IntegrationTestFixture::TearDown();
     }
 
     bool IsTimerShown() const { return Tester->HasPlayerFlag(PLAYER_FLAGS_PVP_TIMER); }
@@ -98,4 +130,74 @@ TEST_F(PlayerPvPTimerTest, OldFightIsForgottenWhilePvPIsTurnedOn)
     Tester->UpdatePvPFlag(Now + 305);
     EXPECT_EQ(Tester->pvpInfo.EndTimer, 0);
     EXPECT_TRUE(Tester->IsPvP());
+}
+
+TEST_F(PlayerPvPTimerTest, FullTimerAfterLeavingAHostileArea)
+{
+    Tester->pvpInfo.IsHostile = true;
+    Tester->UpdatePvPState();
+    Tester->UpdatePvP(true); // the last fight, ten minutes before leaving
+    Tester->UpdatePvPFlag(Now + 600);
+
+    Tester->pvpInfo.IsHostile = false;
+    Tester->UpdatePvPState();
+
+    Tester->UpdatePvPFlag(Now + 601);
+    EXPECT_TRUE(Tester->IsPvP());
+    EXPECT_FALSE(IsTimerShown());
+
+    Tester->UpdatePvPFlag(Now + 605);
+    EXPECT_TRUE(IsTimerShown());
+
+    Tester->UpdatePvPFlag(Now + 904);
+    EXPECT_TRUE(Tester->IsPvP());
+
+    Tester->UpdatePvPFlag(Now + 905);
+    EXPECT_FALSE(Tester->IsPvP());
+    EXPECT_FALSE(IsTimerShown());
+}
+
+TEST_F(PlayerPvPTimerTest, FullTimerAfterALoadingScreen)
+{
+    Tester->pvpInfo.IsHostile = true;
+    Tester->UpdatePvP(true);
+    Tester->pvpInfo.EndTimer = Now - 60; // the last update before the loading screen
+
+    Tester->UpdateZone(TEST_ZONE_FRIENDLY, TEST_ZONE_FRIENDLY);
+    ASSERT_FALSE(Tester->pvpInfo.IsHostile);
+    EXPECT_GE(Tester->pvpInfo.EndTimer, Now);
+}
+
+TEST_F(PlayerPvPTimerTest, NoTimerInAHostileArea)
+{
+    Tester->UpdatePvP(true);
+    Tester->UpdatePvPFlag(Now + 5);
+    ASSERT_TRUE(IsTimerShown());
+
+    Tester->pvpInfo.IsHostile = true; // on a flight, UpdatePvPState changes nothing
+    Tester->UpdatePvPFlag(Now + 6);
+    EXPECT_FALSE(IsTimerShown());
+    EXPECT_TRUE(Tester->IsPvP());
+}
+
+TEST_F(PlayerPvPTimerTest, TeleportToAFriendlyZoneKeepsPvPForTheTimer)
+{
+    const_cast<MapEntry*>(GetTestMap()->GetEntry())->linked_zone = TEST_ZONE_FRIENDLY;
+    Tester->SetZoneAndAreaForTest(TEST_ZONE_OLD, TEST_ZONE_OLD);
+    Tester->UpdatePvP(true, true);
+
+    GridRefMgr<Player> oldCell;
+    Tester->AddToGrid(oldCell);
+
+    Tester->GetTeleportDest() = WorldLocation(0, 500.0f, 0.0f, 0.0f, 0.0f);
+    Tester->SetSemaphoreTeleportNear(Now);
+
+    WorldPacket ack(MSG_MOVE_TELEPORT_ACK);
+    ack << Tester->GetPackGUID() << uint32(0) << uint32(0);
+    Tester->GetSession()->HandleMoveTeleportAck(ack);
+    Tester->RemoveFromGrid();
+
+    ASSERT_EQ(Tester->GetZoneId(), TEST_ZONE_FRIENDLY);
+    EXPECT_TRUE(Tester->IsPvP());
+    EXPECT_NE(Tester->pvpInfo.EndTimer, 0);
 }

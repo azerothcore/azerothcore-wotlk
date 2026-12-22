@@ -389,8 +389,13 @@ void Player::UpdatePvPFlag(time_t currTime)
         return;
     }
 
+    // The full timer starts when the player leaves the hostile area
     if (pvpInfo.IsHostile)
+    {
+        pvpInfo.EndTimer = currTime;
+        RemovePlayerFlag(PLAYER_FLAGS_PVP_TIMER);
         return;
+    }
 
     if (!isOver)
     {
