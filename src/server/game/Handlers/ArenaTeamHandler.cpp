@@ -283,14 +283,16 @@ void WorldSession::HandleArenaTeamDisbandOpcode(WorldPacket& recvData)
         if (arenaTeam->GetCaptain() != _player->GetGUID())
             return;
 
-        // Teams cannot be disbanded during queues
+        // Teams cannot be disbanded while any member holds an arena invite
         if (BattlegroundQueueTypeId bgQueue = BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_AA, arenaTeam->GetType()))
         {
-            GroupQueueInfo ginfo;
             BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(bgQueue);
-            if (queue.GetPlayerGroupInfoData(_player->GetGUID(), &ginfo))
-                if (ginfo.IsInvitedToBGInstanceGUID)
+            for (ArenaTeamMember const& member : arenaTeam->GetMembers())
+            {
+                GroupQueueInfo ginfo;
+                if (queue.GetPlayerGroupInfoData(member.Guid, &ginfo) && ginfo.IsInvitedToBGInstanceGUID)
                     return;
+            }
         }
 
         // Teams cannot be disbanded during fights
