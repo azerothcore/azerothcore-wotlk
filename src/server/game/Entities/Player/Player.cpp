@@ -13286,8 +13286,8 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
     }
 }
 
-// A client that loses control of a player stops it: it clears these flags and keeps the others (swimming, flying, ...).
-// The server has to do the same, as the client's movement packets are ignored by then.
+// A client that loses control of a player stops it: it clears the moving and turning flags, not the ones for swimming,
+// flying and so on. The server has to do the same: it ignores the packets of a charmed, feared or confused player.
 void Player::StopClientMovement()
 {
     uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN;
@@ -13301,7 +13301,8 @@ void Player::StopClientMovement()
 
     RemoveUnitMovementFlag(flags);
 
-    // Other clients keep moving the player until they are told; the start of a spline already tells them
+    // Other clients keep moving the player until they are told; the start of a spline already tells them.
+    // Not SendMovementFlagUpdate, which skips rooted units: a rooted player can turn, and no moving flag is left here
     if (!onSpline && IsInWorld())
     {
         WorldPacket data;

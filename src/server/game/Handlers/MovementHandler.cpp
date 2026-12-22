@@ -967,7 +967,7 @@ void WorldSession::HandleMoveNotActiveMover(WorldPacket& recvData)
     // before it stopped can have set the moving flags again.
     recvData.rfinish();
 
-    // Another player may move this one by now (Mind Control)
+    // Another player may move this one by now (Mind Control): its movement packets set the flags then
     if (!_player->m_movedByPlayer || _player->m_movedByPlayer == _player)
         _player->StopClientMovement();
 }
