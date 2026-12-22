@@ -13599,24 +13599,33 @@ void Unit::SetCantProc(bool apply)
     }
 }
 
-void Unit::AddPetAura(PetAura const* petSpell)
+void Unit::AddPetAura(uint32 spellId, uint8 effIndex)
 {
     if (!IsPlayer())
         return;
 
-    m_petAuras.insert(petSpell);
+    PetAura const* petSpell = sSpellMgr->GetPetAura(spellId, effIndex);
+    if (!petSpell)
+        return;
+
+    m_petAuras.emplace(spellId, effIndex);
     if (Pet* pet = ToPlayer()->GetPet())
         pet->CastPetAura(petSpell);
     else if (Unit* charm = GetCharm())
         charm->CastPetAura(petSpell);
 }
 
-void Unit::RemovePetAura(PetAura const* petSpell)
+void Unit::RemovePetAura(uint32 spellId, uint8 effIndex)
 {
     if (!IsPlayer())
         return;
 
-    m_petAuras.erase(petSpell);
+    m_petAuras.erase(std::make_pair(spellId, effIndex));
+
+    PetAura const* petSpell = sSpellMgr->GetPetAura(spellId, effIndex);
+    if (!petSpell)
+        return;
+
     if (Pet* pet = ToPlayer()->GetPet())
         pet->RemoveAurasDueToSpell(petSpell->GetAura(pet->GetEntry()));
     if (Unit* charm = GetCharm())
@@ -13646,9 +13655,10 @@ bool Unit::IsPetAura(Aura const* aura)
         return false;
 
     // if the owner has that pet aura, return true
-    for (PetAura const* petAura : owner->m_petAuras)
-        if (petAura->GetAura(GetEntry()) == aura->GetId())
-            return true;
+    for (auto const& [spellId, effIndex] : owner->m_petAuras)
+        if (PetAura const* petAura = sSpellMgr->GetPetAura(spellId, effIndex))
+            if (petAura->GetAura(GetEntry()) == aura->GetId())
+                return true;
 
     return false;
 }
@@ -13984,7 +13994,9 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         if (Unit* owner = killer->GetOwner())
         {
             Unit::ProcSkillsAndAuras(owner, victim, PROC_FLAG_KILL, PROC_FLAG_NONE, PROC_EX_NONE, 0, attackType, nullptr, nullptr, -1, nullptr);
-            sScriptMgr->OnPlayerCreatureKilledByPet( killer->GetCharmerOrOwnerPlayerOrPlayerItself(), victim->ToCreature());
+            if (Player* petOwner = killer->GetCharmerOrOwnerPlayerOrPlayerItself())
+                if (Creature* killedCreature = victim->ToCreature())
+                    sScriptMgr->OnPlayerCreatureKilledByPet(petOwner, killedCreature);
         }
 
     if (killer != victim)

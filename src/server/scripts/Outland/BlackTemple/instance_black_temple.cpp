@@ -16,13 +16,15 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
-#include "SpellScriptLoader.h"
-#include "black_temple.h"
+#include "ObjectAccessor.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
+#include "black_temple.h"
 
 DoorData const doorData[] =
 {

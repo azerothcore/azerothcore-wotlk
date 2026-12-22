@@ -655,7 +655,7 @@ inline void Battleground::_ProcessJoin(uint32 diff)
                             if (!t->FindMap() || t->FindMap() != GetBgMap())
                                 continue;
 
-                            p->SetSummonPoint(t->GetMapId(), t->GetPositionX(), t->GetPositionY(), t->GetPositionZ(), 15, true);
+                            p->SetSummonPoint(t, 15, true);
 
                             WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
                             data << t->GetGUID();

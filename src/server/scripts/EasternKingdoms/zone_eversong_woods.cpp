@@ -17,6 +17,7 @@
 
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 

@@ -19,6 +19,7 @@
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
 #include "MapReference.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"

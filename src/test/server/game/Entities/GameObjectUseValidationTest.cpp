@@ -420,7 +420,8 @@ protected:
         player->PlayerTalkClass->GetGossipMenu().AddMenuItem(0, GOSSIP_ICON_CHAT, "Teleport", 1, 1, "", 0);
     }
 
-    uint32 SendGossipSelect(ValidationTestPlayer* player, ValidationTestGameObject* go, uint32& closeCount)
+    uint32 SendGossipSelect(ValidationTestPlayer* player, ValidationTestGameObject* go, uint32& closeCount,
+        uint32 menuId = VALIDATION_GOSSIP_MENU_ID)
     {
         auto* ai = dynamic_cast<ValidationGameObjectAI*>(go->AI());
         uint32 before = ai ? ai->GossipSelectCount : 0u;
@@ -428,7 +429,7 @@ protected:
         ValidationGossipCloseCapture::Arm(player->GetSession());
 
         WorldPacket packet(CMSG_GOSSIP_SELECT_OPTION, 16);
-        packet << go->GetGUID() << VALIDATION_GOSSIP_MENU_ID << uint32(0);
+        packet << go->GetGUID() << menuId << uint32(0);
         player->GetSession()->HandleGossipSelectOptionOpcode(packet);
 
         closeCount = ValidationGossipCloseCapture::CloseCount;
@@ -835,4 +836,13 @@ TEST_F(GameObjectUseValidationTest, GossipSelectAllowedDuringFeignDeath)
     uint32 closeCount = 0;
     EXPECT_EQ(SendGossipSelect(User, teleporter, closeCount), 1u);
     EXPECT_EQ(closeCount, 0u);
+}
+
+TEST_F(GameObjectUseValidationTest, GossipSelectForAnotherMenuIdRefused)
+{
+    ValidationTestGameObject* teleporter = SpawnObject(GAMEOBJECT_TYPE_GOOBER);
+    PrepareGossipMenu(User, teleporter->GetGUID());
+
+    uint32 closeCount = 0;
+    EXPECT_EQ(SendGossipSelect(User, teleporter, closeCount, VALIDATION_GOSSIP_MENU_ID + 1), 0u);
 }

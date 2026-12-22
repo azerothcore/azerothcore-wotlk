@@ -16,6 +16,7 @@
  */
 
 #include "SpellScriptLoader.h"
+#include "ObjectMgr.h"
 #include "ScriptMgr.h"
 #include "SpellScript.h"
 

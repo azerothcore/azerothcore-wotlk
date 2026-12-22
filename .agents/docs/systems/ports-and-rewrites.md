@@ -7,9 +7,12 @@ Porting C++, SQL or SAI from TrinityCore, cMaNGOS or tbc-db, and rewriting an ex
 - Port the whole mechanism, not just enough to compile: every upstream call site sending or triggering it, every
   filter condition, and any upstream line replacing or removing old AC behaviour (e.g. an older empty send of the
   same packet).
-- Keep upstream types or adapt the serialization: TC packets often declare GUIDs as `PackedGuid`, but AC's
-  `<< ObjectGuid` writes the raw uint64, so write a packed GUID once: `appendPackGUID(guid.GetRawValue())`, or
-  `guid.WriteAsPacked()`, which heap-allocates per call.
+- Keep upstream types or adapt the serialization:
+  - Packets: TC often declares GUIDs as `PackedGuid`, but AC's `<< ObjectGuid` writes the raw uint64, so write a
+    packed GUID once: `appendPackGUID(guid.GetRawValue())`, or `guid.WriteAsPacked()`, which heap-allocates per call.
+  - DB rows: convert each value to AC's column type and check it fits (e.g. TC's binary `warden_checks` columns hold
+    hex `VARCHAR` text in AC, two characters per byte); widen the column in the same update if not, after
+    checking every use of the value handles the longer length and fixing any that doesn't.
 - Before upstream code replaces AC code, check the replaced lines' git history for AC-only guards or fixes upstream
   lacks, and keep them.
 - Ported SAI or waypoint data is unverified: call it ported in the PR, never sniff-confirmed, and let sniff data

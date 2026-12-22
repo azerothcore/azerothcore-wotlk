@@ -3810,6 +3810,8 @@ Guild.BankTabCost5 = 50000000
 #
 #    Guild.MemberLimit
 #        Description: Do not allow inviting new players to the guild if the member limit is met or exceeded.
+#                     Checked again when an invited player accepts: if the guild is full by then, the player
+#                     doesn't join and the invite is cleared.
 #        Default:     0 - Disabled
 
 Guild.MemberLimit = 0

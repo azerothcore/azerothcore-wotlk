@@ -217,6 +217,13 @@ void WorldSession::HandleArenaTeamLeaveOpcode(WorldPacket& recvData)
     if (!arenaTeam)
         return;
 
+    // Only members can leave the team
+    if (!arenaTeam->GetMember(_player->GetGUID()))
+    {
+        SendArenaTeamCommandResult(ERR_ARENA_TEAM_QUIT_S, "", "", ERR_ARENA_TEAM_PLAYER_NOT_IN_TEAM);
+        return;
+    }
+
     // Disallow leave team while in arena
     if (arenaTeam->IsFighting())
     {
@@ -340,7 +347,7 @@ void WorldSession::HandleArenaTeamRemoveOpcode(WorldPacket& recvData)
     {
         GroupQueueInfo ginfo;
         BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(bgQueue);
-        if (queue.GetPlayerGroupInfoData(_player->GetGUID(), &ginfo))
+        if (queue.GetPlayerGroupInfoData(member->Guid, &ginfo))
         {
             if (ginfo.IsInvitedToBGInstanceGUID)
             {

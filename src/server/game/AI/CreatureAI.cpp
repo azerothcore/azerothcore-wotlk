@@ -24,11 +24,12 @@
 #include "GameObjectAI.h"
 #include "Log.h"
 #include "MapReference.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "TemporarySummon.h"
-#include "World.h"
 #include "Vehicle.h"
+#include "World.h"
 #include "ZoneScript.h"
 #include <functional>
 
