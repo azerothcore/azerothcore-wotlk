@@ -1177,7 +1177,7 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
     if (attacker && cleanDamage && spellProto && damagetype == DIRECT_DAMAGE && attacker != victim &&
         attacker->HasActivePowerType(POWER_RAGE))
     {
-        uint32 weaponSpeedHitFactor;
+        float weaponSpeedHitFactor;
 
         switch (cleanDamage->attackType)
         {
@@ -16021,7 +16021,7 @@ void Unit::UpdateHeight(float newZ)
         GetVehicleKit()->RelocatePassengers();
 }
 
-uint32 Unit::CalcRageReward(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker) const
+uint32 Unit::CalcRageReward(uint32 damage, float weaponSpeedHitFactor, bool attacker) const
 {
     // Rage formulae https://wowwiki-archive.fandom.com/wiki/Rage#Formulae
     float addRage;
@@ -16056,7 +16056,7 @@ uint32 Unit::CalcRageReward(uint32 damage, uint32 weaponSpeedHitFactor, bool att
 
 uint32 Unit::CalcMeleeRageGain(CalcDamageInfo const& damageInfo) const
 {
-    uint32 weaponSpeedHitFactor = GetRageWeaponSpeedHitFactor(damageInfo.attackType);
+    float weaponSpeedHitFactor = GetRageWeaponSpeedHitFactor(damageInfo.attackType);
 
     // A fully blocked, dodged or parried swing gives rage for the damage it would have dealt
     if (damageInfo.TargetState == VICTIMSTATE_BLOCKS || damageInfo.TargetState == VICTIMSTATE_DODGE ||
@@ -16073,7 +16073,7 @@ uint32 Unit::CalcMeleeRageGain(CalcDamageInfo const& damageInfo) const
     return rageGained;
 }
 
-void Unit::RewardRage(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker)
+void Unit::RewardRage(uint32 damage, float weaponSpeedHitFactor, bool attacker)
 {
     ModifyPower(POWER_RAGE, CalcRageReward(damage, weaponSpeedHitFactor, attacker));
 }
