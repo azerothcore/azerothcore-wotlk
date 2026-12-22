@@ -20,6 +20,7 @@
 #include "MovementGenerator.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "Spell.h"
 #include "SpellAuras.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
@@ -39,6 +40,7 @@ namespace
     constexpr uint32 FEAR_SPELL_ID    = 6215;
     constexpr uint32 FEAR_SPELL_ID_2  = 5782;
     constexpr uint32 CONFUSE_SPELL_ID = 12826;
+    constexpr uint32 CAST_SPELL_ID    = 1044;
     constexpr uint32 TEST_MODEL_ID    = 99601;
     constexpr uint32 CC_FLAGS         = UNIT_FLAG_STUNNED | UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED;
 
@@ -161,6 +163,17 @@ namespace
         static int LastClientControl()
         {
             return ClientControlCapture::Sent.empty() ? -1 : int(ClientControlCapture::Sent.back());
+        }
+
+        SpellCastResult CheckCast(uint32 attributesEx5, uint32 preventionType = SPELL_PREVENTION_TYPE_NONE)
+        {
+            std::unique_ptr<SpellInfo> info = SpellInfoBuilder()
+                .WithId(CAST_SPELL_ID)
+                .WithEffect(EFFECT_0, SPELL_EFFECT_DUMMY)
+                .BuildUnique();
+            info->AttributesEx5 = attributesEx5;
+            info->PreventionType = preventionType;
+            return Spell(_player, info.get(), TRIGGERED_NONE).CheckCasterAuras(false);
         }
 
         std::unique_ptr<SpellInfo> _stun;
@@ -328,4 +341,41 @@ TEST_F(CasterCCOverlapTest, CanFlyChangedDuringStunAndFearIsReplayed)
     _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
     EXPECT_FALSE(_player->GetPendingCanFlyResync().has_value());
     EXPECT_EQ(_player->GetPendingFlightChange(), counter);
+}
+
+TEST_F(CasterCCOverlapTest, SpellUsableWhileStunnedIsStillStoppedByFear)
+{
+    Apply(_stun);
+    EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED), SPELL_CAST_OK);
+
+    Apply(_fear);
+    EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED), SPELL_FAILED_FLEEING);
+    EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED | SPELL_ATTR5_ALLOW_WHILE_FLEEING), SPELL_CAST_OK);
+}
+
+TEST_F(CasterCCOverlapTest, SpellUsableWhileStunnedIsStillStoppedByConfuse)
+{
+    Apply(_stun);
+    EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED), SPELL_CAST_OK);
+
+    Apply(_confuse);
+    EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED | SPELL_ATTR5_ALLOW_WHILE_FLEEING), SPELL_FAILED_CONFUSED);
+    EXPECT_EQ(CheckCast(SPELL_ATTR5_ALLOW_WHILE_STUNNED | SPELL_ATTR5_ALLOW_WHILE_CONFUSED), SPELL_CAST_OK);
+}
+
+// The client's order: stunned, silenced, pacified, fleeing, confused.
+TEST_F(CasterCCOverlapTest, FirstReasonFollowsTheClientOrder)
+{
+    Apply(_confuse);
+    Apply(_fear);
+    _player->SetUnitFlag(UnitFlags(UNIT_FLAG_SILENCED | UNIT_FLAG_PACIFIED));
+    EXPECT_EQ(CheckCast(0, SPELL_PREVENTION_TYPE_SILENCE), SPELL_FAILED_SILENCED);
+    EXPECT_EQ(CheckCast(0, SPELL_PREVENTION_TYPE_PACIFY), SPELL_FAILED_PACIFIED);
+    EXPECT_EQ(CheckCast(0), SPELL_FAILED_FLEEING);
+
+    _player->RemoveAurasDueToSpell(FEAR_SPELL_ID);
+    EXPECT_EQ(CheckCast(0), SPELL_FAILED_CONFUSED);
+
+    Apply(_stun);
+    EXPECT_EQ(CheckCast(0, SPELL_PREVENTION_TYPE_SILENCE), SPELL_FAILED_STUNNED);
 }
