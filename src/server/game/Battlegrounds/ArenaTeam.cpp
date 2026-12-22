@@ -1020,10 +1020,19 @@ bool ArenaTeam::FinishWeek()
 
 bool ArenaTeam::IsFighting() const
 {
-    for (MemberList::const_iterator itr = Members.begin(); itr != Members.end(); ++itr)
-        if (Player* player = ObjectAccessor::FindPlayer(itr->Guid))
-            if (player->GetMap()->IsBattleArena())
-                return true;
+    for (ArenaTeamMember const& member : Members)
+    {
+        Player* player = ObjectAccessor::FindConnectedPlayer(member.Guid);
+        if (!player)
+            continue;
+
+        if (player->IsInWorld() && player->GetMap()->IsBattleArena())
+            return true;
+
+        // Still loading into the arena: already out of the queue, and its map may not exist yet
+        if (Battleground const* bg = player->GetBattleground(true); bg && bg->isArena())
+            return true;
+    }
 
     return false;
 }

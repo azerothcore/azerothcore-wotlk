@@ -25,6 +25,7 @@
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/ArenaTeamScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
@@ -39,6 +40,7 @@ namespace
 {
 constexpr uint32 TEST_ARENA_TEAM_ID = 906001;
 constexpr uint32 OTHER_ARENA_TEAM_ID = 906002;
+constexpr uint32 TEST_ARENA_INSTANCE_ID = 906003;
 
 struct ArenaCommandResult
 {
@@ -138,6 +140,8 @@ protected:
         ArenaTeamPacketCapture::EnsureRegistered();
         // The arena team slot lookups fire arena team hooks, the registry must be sized first
         ScriptRegistry<ArenaTeamScript>::InitEnabledHooksIfNeeded(ARENATEAMHOOK_END);
+        // So do AddBattleground and ~Battleground for the BG hooks
+        ScriptRegistry<BGScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
 
         CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
         DrainQueuedCharacterOperations();
@@ -280,4 +284,30 @@ TEST_F(ArenaTeamMemberChecksTest, InvitedCaptainCanRemoveMemberNotQueued)
     EXPECT_EQ(Team->GetMember(Member->GetGUID()), nullptr);
     EXPECT_EQ(Member->GetArenaTeamId(Team->GetSlot()), 0u);
     EXPECT_TRUE(ArenaTeamPacketCapture::ResultsFor(Captain->GetSession()).empty());
+}
+
+// The captain cannot remove a member who accepted the arena invite and is still loading into the arena
+// cppcheck-suppress syntaxError
+TEST_F(ArenaTeamMemberChecksTest, CaptainCannotRemoveMemberLoadingIntoArena)
+{
+    // ~Battleground deregisters the instance
+    Battleground arena;
+    arena.SetBgTypeID(BATTLEGROUND_AA);
+    arena.SetInstanceID(TEST_ARENA_INSTANCE_ID);
+    arena.SetArenaorBGType(true);
+    sBattlegroundMgr->AddBattleground(&arena);
+    Member->SetBattlegroundId(TEST_ARENA_INSTANCE_ID, BATTLEGROUND_AA, 0, true, false, TEAM_ALLIANCE);
+    Member->RemoveFromWorld();
+    ASSERT_FALSE(Member->IsInWorld());
+
+    WorldPacket packet(CMSG_ARENA_TEAM_REMOVE, 4 + Member->GetName().size() + 1);
+    packet << uint32(TEST_ARENA_TEAM_ID);
+    packet << Member->GetName();
+    Captain->GetSession()->HandleArenaTeamRemoveOpcode(packet);
+
+    EXPECT_NE(Team->GetMember(Member->GetGUID()), nullptr);
+    EXPECT_EQ(Member->GetArenaTeamId(Team->GetSlot()), TEST_ARENA_TEAM_ID);
+    EXPECT_TRUE(ArenaTeamPacketCapture::Events.empty());
+
+    Member->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, PLAYER_MAX_BATTLEGROUND_QUEUES, false, false, TEAM_NEUTRAL);
 }
