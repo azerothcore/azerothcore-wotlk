@@ -85,7 +85,7 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (17, 0, 45611, 0, 0, 38, 1, 50, 4, 0, 0, 12, 0, '', 'Arcane Chains - target must be at 50% health or less');
 
 -- Arcane Prison: opening one casts its own spell chain (45447 -> 45449 -> 45446 or 45448), so the prisoner appears at the
--- prison that was opened. About a third of the prisoners die (7 of 23 sniffed) and only a freed one gives the credit.
+-- prison that was opened. About a quarter of the prisoners die (8 of 31 sniffed) and only a freed one gives the credit.
 UPDATE `gameobject_template` SET `ScriptName`='' WHERE `entry`=187561;
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId`=13 AND `SourceEntry` IN (45446, 45448, 45449);
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
@@ -107,8 +107,8 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (25318, 25320);
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (25318, 25320) AND `source_type`=0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(25318, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 87, 2531800, 2531800, 2531801, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Arcane Prisoner - On Just Summoned - Run Random Script'),
-(25320, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 87, 2531800, 2531800, 2531801, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Arcane Prisoner - On Just Summoned - Run Random Script');
+(25318, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 87, 2531800, 2531800, 2531800, 2531801, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Arcane Prisoner - On Just Summoned - Run Random Script'),
+(25320, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 87, 2531800, 2531800, 2531800, 2531801, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Arcane Prisoner - On Just Summoned - Run Random Script');
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (2531800, 2531801) AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (2531800, 9, 0, 0, 0, 0, 100, 0, 2800, 3400, 0, 0, 0, 0, 11, 45456, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Arcane Prisoner - Actionlist - Cast ''Arcane Prisoner Kill Credit'''),
@@ -122,7 +122,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 
 -- Inquisitor Salrand: beams a random cage, orders more prisoners, and comes down once the detonator breaks her shield
 UPDATE `creature` SET `spawntimesecs`=120, `VerifiedBuild`=54261, `CreateObject`=1 WHERE `id`=25584 AND `guid`=118575; -- Inquisitor Salrand
-UPDATE `creature_template` SET `unit_flags`=`unit_flags`&~512 WHERE `entry`=25584; -- UNIT_FLAG_IMMUNE_TO_NPC
+UPDATE `creature_template` SET `unit_flags`=`unit_flags`&~512, `VerifiedBuild`=54261 WHERE `entry`=25584; -- UNIT_FLAG_IMMUNE_TO_NPC
 DELETE FROM `creature_text` WHERE `CreatureID`=25584;
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
 (25584, 0, 0, 'What is the meaning of this disturbance?!', 14, 0, 100, 0, 0, 0, 24812, 0, 'Inquisitor Salrand'),
@@ -137,16 +137,17 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (25584, 0, 0, 1, 11, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 45775, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Respawn - Cast ''Cosmetic - Divine Shield Blue'''),
 (25584, 0, 1, 6, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 70, 0, 0, 0, 0, 0, 0, 14, 59218, 187773, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Respawn - Respawn Gameobject ''Beryl Shield'''),
 (25584, 0, 2, 0, 1, 0, 100, 0, 19400, 22800, 19400, 22800, 0, 0, 87, 2558401, 2558401, 2558401, 2558402, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Out of Combat - Run Random Script'),
-(25584, 0, 3, 0, 72, 0, 100, 0, 1, 0, 0, 0, 0, 0, 80, 2558400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Action 1 Done - Run Script'),
+(25584, 0, 3, 7, 72, 0, 100, 0, 1, 0, 0, 0, 0, 0, 28, 45775, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Action 1 Done - Remove Aura ''Cosmetic - Divine Shield Blue'''),
 (25584, 0, 4, 5, 6, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 45809, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Just Died - Cast ''Summon Salrand''s Lockbox'''),
 (25584, 0, 5, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Just Died - Say Line 2'),
-(25584, 0, 6, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 18, 256, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Respawn - Set Flags Immune To Players');
+(25584, 0, 6, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 18, 256, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Respawn - Set Flags Immune To Players'),
+(25584, 0, 7, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 2558400, 2, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - On Action 1 Done - Run Script');
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (2558400, 2558401, 2558402) AND `source_type`=9;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(2558400, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 28, 45775, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Remove Aura ''Cosmetic - Divine Shield Blue'''),
+(2558400, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 92, 0, 45777, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Interrupt Spell ''Salrand''s Beam'''),
 (2558400, 9, 1, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 3392.8525, 6161.0923, 79.88425, 0, 'Inquisitor Salrand - Actionlist - Move To Position'),
 (2558400, 9, 2, 0, 0, 0, 100, 0, 1700, 2900, 0, 0, 0, 0, 11, 45313, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Cast ''Anchor Here'''),
-(2558400, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Set Home Position'),
+(2558400, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 8, 0, 0, 0, 0, 3392.8525, 6161.0923, 79.88425, 3.00498, 'Inquisitor Salrand - Actionlist - Set Home Position'),
 (2558400, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 19, 256, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Remove Flags Immune To Players'),
 (2558400, 9, 5, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Say Line 0'),
 (2558400, 9, 6, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Inquisitor Salrand - Actionlist - Say Line 1'),
