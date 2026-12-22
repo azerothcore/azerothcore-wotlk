@@ -61,6 +61,19 @@ bool CanCancelAura(SpellInfo const* spellInfo)
         !spellInfo->IsPassive();
 }
 
+// Stances allow every item; other forms only what their flags or the item's flag allow
+bool CanUseItemInShapeshiftForm(Player const* player, ItemTemplate const* proto)
+{
+    SpellShapeshiftFormEntry const* form = sSpellShapeshiftFormStore.LookupEntry(player->GetShapeshiftForm());
+    if (!form || (form->flags1 & (SHAPESHIFT_FLAG_STANCE | SHAPESHIFT_FLAG_CAN_USE_ITEMS)))
+        return true;
+
+    if ((form->flags1 & SHAPESHIFT_FLAG_CAN_USE_EQUIPPED_ITEMS) && proto->InventoryType != INVTYPE_NON_EQUIP)
+        return true;
+
+    return proto->HasFlag(ITEM_FLAG_USE_WHEN_SHAPESHIFTED);
+}
+
 bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float elevation, float x, float y, float z)
 {
     float const dx = dstPos.GetPositionX() - srcPos.GetPositionX();
@@ -230,6 +243,12 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
     if (msg != EQUIP_ERR_OK)
     {
         pUser->SendEquipError(msg, pItem, nullptr);
+        return;
+    }
+
+    if (!CanUseItemInShapeshiftForm(pUser, proto))
+    {
+        Spell::SendCastResult(pUser, spellInfo, castCount, SPELL_FAILED_NO_ITEMS_WHILE_SHAPESHIFTED);
         return;
     }
 

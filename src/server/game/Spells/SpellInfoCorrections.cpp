@@ -201,8 +201,10 @@ void SpellMgr::LoadSpellInfoCorrections()
         25425,  // Shoot
         45761,  // Shoot
         42611,  // Shoot
+        42530,  // Shoot Flame Arrow
         42447,  // Snowball
         61588,  // Blazing Harpoon
+        42616,  // Cannon Fire
         36327   // Shoot Arcane Explosion Arrow
         }, [](SpellInfo* spellInfo)
     {
@@ -697,19 +699,6 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
         spellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
-    });
-
-    // Explosive Trap Effect
-    ApplySpellFix({
-        13812, // Explosive Trap Effect (Rank 1)
-        14314, // Explosive Trap Effect (Rank 2)
-        14315, // Explosive Trap Effect (Rank 3)
-        27026, // Explosive Trap Effect (Rank 4)
-        49064, // Explosive Trap Effect (Rank 5)
-        49065  // Explosive Trap Effect (Rank 6)
-        }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
     });
 
     // Kill Command
@@ -5249,6 +5238,13 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->SpellFamilyName = SPELLFAMILY_POTION;
         spellInfo->CategoryEntry = sSpellCategoryStore.LookupEntry(79);
+    });
+
+    // Duel Aura Check 01
+    // Infinite aura blocking new Death Knight Initiate duels, only the initiate on the same map can remove it
+    ApplySpellFix({ 54238 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_CHANGE_MAP;
     });
 
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)

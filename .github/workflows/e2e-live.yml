@@ -165,8 +165,10 @@ jobs:
           cp -a "${etc}/." env/dist/etc/
           ls -l env/dist/bin/authserver env/dist/bin/worldserver env/dist/etc
 
-      # Runtime only (no compile). install-deps starts MySQL in CI.
-      - name: Deps, empty DBs, client-data
+      # Just the libs the downloaded servers load, MySQL itself is on the runner image.
+      # libmysqlclient21 has to come from the same apt repo as in linux-build, the
+      # servers refuse to start on a different client version.
+      - name: Runtime deps, empty DBs, client-data
         if: ${{ inputs.artifact_run_id != '' }}
         env:
           MYSQL_ROOT_PASSWORD: root
@@ -174,7 +176,12 @@ jobs:
           DATAPATH: ${{ github.workspace }}/env/dist/data
         run: |
           set -euo pipefail
-          ./acore.sh install-deps
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            libboost-atomic1.83.0 libboost-filesystem1.83.0 libboost-iostreams1.83.0 \
+            libboost-program-options1.83.0 libboost-regex1.83.0 \
+            libmysqlclient21 libncurses6 libreadline8t64 libssl3t64 zlib1g
+          sudo systemctl start mysql.service
           ./acore.sh setup-db
           ./acore.sh client-data
           echo "AC_DATA_DIR=${DATAPATH}" >> "$GITHUB_ENV"

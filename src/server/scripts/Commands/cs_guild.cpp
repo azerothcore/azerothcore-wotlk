@@ -19,6 +19,7 @@
 #include "CommandScript.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "ObjectMgr.h"
 #include "RBAC.h"
 
 using namespace Acore::ChatCommands;
