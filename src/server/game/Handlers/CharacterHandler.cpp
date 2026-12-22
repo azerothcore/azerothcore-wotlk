@@ -44,8 +44,8 @@
 #include "Player.h"
 #include "PlayerDump.h"
 #include "QueryHolder.h"
-#include "RBAC.h"
 #include "RaceMgr.h"
+#include "RBAC.h"
 #include "Realm.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
@@ -2022,7 +2022,8 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
         if (itemGuid)
         {
             item = _player->GetItemByGuid(itemGuid);
-            if (!item)
+            // the client leaves bank items out unless the bank is open
+            if (!item || (_player->IsBankPos(item->GetPos()) && !CanUseBank()))
             {
                 errorId = 1;
                 continue;

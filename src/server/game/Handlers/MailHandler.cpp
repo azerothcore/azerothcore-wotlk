@@ -18,8 +18,8 @@
 #include "AccountMgr.h"
 #include "CharacterCache.h"
 #include "Chat.h"
-#include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "Item.h"
 #include "Language.h"
@@ -240,7 +240,7 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
         Item* item = player->GetItemByGuid(itemGUIDs[i]);
 
         // prevent sending bag with items (cheat: can be placed in bag after adding equipped empty bag to mail)
-        if (!item)
+        if (!item || (player->IsBankPos(item->GetPos()) && !CanUseBank()))
         {
             player->SendMailResult(0, MAIL_SEND, MAIL_ERR_MAIL_ATTACHMENT_INVALID);
             return;

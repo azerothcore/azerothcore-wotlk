@@ -396,6 +396,34 @@ private:
 };
 }
 
+// A bank item can be offered in a trade only while a banker is in range.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, BankItemOfferNeedsBanker)
+{
+    Item* item = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(item, nullptr);
+    PlayerA->SwapItem(item->GetPos(), uint16((INVENTORY_SLOT_BAG_0 << 8) | BANK_SLOT_ITEM_START));
+    ASSERT_EQ(PlayerA->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT_ITEM_START), item);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, item);
+
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetItem(TradeSlots(0)), nullptr);
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+
+    TestCreature* banker = CreateTestCreature(9511, 904211, TEST_FACTION_HOSTILE_TO_MONSTERS);
+    banker->ReplaceAllNpcFlags(UNIT_NPC_FLAG_BANKER);
+    banker->Relocate(1.0f, 0.0f, 0.0f, 0.0f);
+    GetTestMap()->GetObjectsStore().Insert<Creature>(banker->GetGUID(), banker);
+    PlayerA->GetSession()->SendShowBank(banker->GetGUID());
+
+    SendSetTradeItem(PlayerA, 0, item);
+
+    EXPECT_EQ(PlayerA->GetTradeData()->GetItem(TradeSlots(0)), item);
+    GetTestMap()->GetObjectsStore().Remove<Creature>(banker->GetGUID());
+}
+
 // cppcheck-suppress syntaxError
 TEST_F(TradeAcceptChecksTest, AcceptSequenceTracksChangesAndRejectsStaleAccept)
 {

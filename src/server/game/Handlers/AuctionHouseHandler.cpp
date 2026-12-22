@@ -221,7 +221,7 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
     {
         Item* item = _player->GetItemByGuid(itemGUIDs[i]);
 
-        if (!item)
+        if (!item || (_player->IsBankPos(item->GetPos()) && !CanUseBank()))
         {
             SendAuctionCommandResult(nullptr, AUCTION_SELL_ITEM, ERR_AUCTION_ITEM_NOT_FOUND);
             return;
