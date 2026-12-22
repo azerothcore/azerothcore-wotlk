@@ -76,6 +76,8 @@ public:
 
     void SetNeedClientUpdate() { _needClientUpdate = true;}
     bool IsNeedClientUpdate() const { return _needClientUpdate;}
+    // Flags as the client reads them (also in party aura lists): there AFLAG_POSITIVE means "can be cancelled"
+    uint8 GetClientFlags() const;
     void BuildUpdatePacket(ByteBuffer& data, bool remove) const;
     void ClientUpdate(bool remove = false);
 

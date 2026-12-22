@@ -16,6 +16,7 @@
  */
 
 #include "AccountMgr.h"
+#include "ArenaSpectator.h"
 #include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
 #include "CellImpl.h"
@@ -494,7 +495,8 @@ public:
         auto SetCommentatorMod = [&](bool enable)
         {
             handler->SendNotification(enable ? "Commentator mode on" : "Commentator mode off");
-            session->GetPlayer()->SetCommentator(enable);
+            // The command also gives the commentator camera outside arenas.
+            ArenaSpectator::SetCommentatorMode(session->GetPlayer(), enable, enable);
         };
 
         if (!enableArg)
@@ -1168,7 +1170,7 @@ public:
             SpellHistory::Clock::time_point const now = GameTime::GetSystemTime();
             target->GetSpellHistory()->ResetCooldowns([spellId, spellCategory, familyName, &itemCategories, now](SpellHistory::CooldownStorageType::iterator itr) -> bool
             {
-                if (itr->first == spellId)
+                if (itr->first.SpellId == spellId)
                     return true;
 
                 // A holder whose category hold ended keeps its own, longer cooldown
@@ -1179,7 +1181,7 @@ public:
                 if (!blocksSpell)
                     return false;
 
-                SpellInfo const* holderInfo = sSpellMgr->GetSpellInfo(itr->first);
+                SpellInfo const* holderInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
                 return holderInfo && holderInfo->SpellFamilyName == familyName;
             }, true);
             handler->PSendSysMessage(LANG_REMOVE_COOLDOWN, spell.value()->Id, target == handler->GetSession()->GetPlayer() ? handler->GetAcoreString(LANG_YOU) : nameLink);

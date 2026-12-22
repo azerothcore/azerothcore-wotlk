@@ -19,11 +19,11 @@
 #define ACORE_INSTANCE_DATA_H
 
 #include "CreatureAI.h"
-#include "ObjectMgr.h"
+#include "Log.h"
 #include "TaskScheduler.h"
 #include "World.h"
-#include "ZoneScript.h"
 #include "WorldStatePackets.h"
+#include "ZoneScript.h"
 #include <set>
 
 #define OUT_SAVE_INST_DATA             LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {})", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())

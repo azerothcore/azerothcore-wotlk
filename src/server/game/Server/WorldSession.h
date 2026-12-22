@@ -118,6 +118,15 @@ namespace WorldPackets
         class SetSheathed;
     }
 
+    namespace Commentator
+    {
+        class CommentatorEnable;
+        class CommentatorGetMapInfo;
+        class CommentatorGetPlayerInfo;
+        class CommentatorEnterInstance;
+        class CommentatorExitInstance;
+    }
+
     namespace Guild
     {
         class QueryGuildInfo;
@@ -509,6 +518,7 @@ public:
 
     /// For unit testing - initializes RBAC data without database access
     void InitRBACDataForTest();
+    void AddLegitCharacterForTest(ObjectGuid guid) { _legitCharacters.insert(guid); }
     uint32 GetAccountId() const { return _accountId; }
     Player* GetPlayer() const { return _player; }
     std::string const& GetPlayerName() const;
@@ -520,6 +530,9 @@ public:
     ObjectGuid::LowType GetGuidLow() const;
     void SetSecurity(AccountTypes security) { _security = security; }
     std::string const& GetRemoteAddress() { return m_Address; }
+    // Address to store in DB rows: "0.0.0.0" when AllowLoggingIPAddressesInDatabase is disabled
+    static std::string GetLoggableAddress(std::string const& address);
+    std::string GetLoggableRemoteAddress() const { return GetLoggableAddress(m_Address); }
     void SetPlayer(Player* player);
     uint8 Expansion() const { return m_expansion; }
 
@@ -589,7 +602,8 @@ public:
     void SendShowBank(ObjectGuid guid);
     bool CanOpenMailBox(ObjectGuid guid);
     void SendShowMailBox(ObjectGuid guid);
-    void SendMailList();
+    void SendMailList(bool keepShownOrder = false);
+    void ScheduleMailListRefill(uint32 removedMailId);
     void SendTabardVendorActivate(ObjectGuid guid);
     void SendSpiritResurrect();
     void SendBindPoint(Creature* npc);
@@ -1113,6 +1127,13 @@ public:                                                 // opcodes handlers
     void HandleBattlemasterJoinArena(WorldPacket& recvData);
     void HandleReportPvPAFK(WorldPacket& recvData);
 
+    // Arena commentator
+    void HandleCommentatorEnableOpcode(WorldPackets::Commentator::CommentatorEnable& packet);
+    void HandleCommentatorGetMapInfoOpcode(WorldPackets::Commentator::CommentatorGetMapInfo& packet);
+    void HandleCommentatorGetPlayerInfoOpcode(WorldPackets::Commentator::CommentatorGetPlayerInfo& packet);
+    void HandleCommentatorEnterInstanceOpcode(WorldPackets::Commentator::CommentatorEnterInstance& packet);
+    void HandleCommentatorExitInstanceOpcode(WorldPackets::Commentator::CommentatorExitInstance& packet);
+
     void HandleWardenDataOpcode(WorldPacket& recvData);
     void HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport& packet);
     void HandleMinimapPingOpcode(WorldPackets::Misc::MinimapPingClient& packet);
@@ -1289,6 +1310,9 @@ private:
     AsyncCallbackProcessor<TransactionCallback> _transactionCallbacks;
     AsyncCallbackProcessor<SQLQueryHolderCallback> _queryHolderProcessor;
 
+    // Held by the steps of a running character creation or race/faction change: it expires when the last one is gone
+    std::weak_ptr<void> _charChangeLock;
+
     friend class World;
 protected:
     class DosProtection
@@ -1394,6 +1418,8 @@ private:
     bool _kicked;
     // Packets cooldown
     time_t _calendarEventCreationCooldown;
+    uint32 _mailListRefillTimer;
+    std::vector<uint32> _shownMailIds;
 
     // Addon Message count for Metric
     std::atomic<uint32> _addonMessageReceiveCount;

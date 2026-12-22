@@ -15,17 +15,19 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "WorldState.h"
 #include "AreaDefines.h"
 #include "CreatureAIImpl.h"
 #include "GameEventMgr.h"
 #include "Log.h"
+#include "Mail.h"
 #include "MapMgr.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
 #include "UnitAI.h"
 #include "Weather.h"
-#include "WorldState.h"
 #include "WorldConfig.h"
 #include "WorldStateDefines.h"
 #include <chrono>

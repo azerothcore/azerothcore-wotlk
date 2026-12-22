@@ -596,13 +596,7 @@ enum WorldStateIDs
     WORLD_STATE_TRIAL_OF_THE_CRUSADER_UI_COUNT = 4389,
     WORLD_STATE_TRIAL_OF_THE_CRUSADER_UI_SHOW  = 4390,
 
-    // Stranglethorn Fishing Extravaganza (Are these custom IDs?)
-    WORLD_STATE_STRANGLETHORN_VALE_FISHING_PREV_WIN_TIME          = 197,
-    WORLD_STATE_STRANGLETHORN_VALE_FISHING_HAS_WINNER             = 198,
-    WORLD_STATE_STRANGLETHORN_VALE_FISHING_ANNOUNCE_EVENT_BEGIN   = 199,
-    WORLD_STATE_STRANGLETHORN_VALE_FISHING_ANNOUNCE_POOLS_DESPAWN = 200,
-
-    // Custom
+    // Custom ids, keep out of 1 to 255: GameEventMgr stores each game event's state under its event id
     WORLD_STATE_CUSTOM_ARENA_DISTRIBUTION_TIME                 = 20001, // Next arena distribution time
     WORLD_STATE_CUSTOM_WEEKLY_QUEST_RESET_TIME                 = 20002, // Next weekly reset time
     WORLD_STATE_CUSTOM_BG_DAILY_RESET_TIME                     = 20003, // Next daily BG reset time
@@ -611,6 +605,12 @@ enum WorldStateIDs
     WORLD_STATE_CUSTOM_GUILD_DAILY_RESET_TIME                  = 20006, // Next guild cap reset time
     WORLD_STATE_CUSTOM_MONTHLY_QUEST_RESET_TIME                = 20007, // Next monthly reset time
     WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME = 20008, // Next daily calendar deletions of old events time
+
+    // Custom, Stranglethorn Fishing Extravaganza
+    WORLD_STATE_STRANGLETHORN_VALE_FISHING_PREV_WIN_TIME          = 20009,
+    WORLD_STATE_STRANGLETHORN_VALE_FISHING_HAS_WINNER             = 20010,
+    WORLD_STATE_STRANGLETHORN_VALE_FISHING_ANNOUNCE_EVENT_BEGIN   = 20011,
+    WORLD_STATE_STRANGLETHORN_VALE_FISHING_ANNOUNCE_POOLS_DESPAWN = 20012,
 };
 
 #endif

@@ -85,6 +85,7 @@ Object::Object() : m_PackGUID(sizeof(uint64) + 1)
     _fieldNotifyFlags   = UF_FLAG_DYNAMIC;
 
     m_inWorld           = false;
+    _isNewObject        = false;
     m_objectUpdated     = false;
 
     sScriptMgr->OnConstructObject(this);
@@ -191,7 +192,7 @@ void Object::BuildCreateUpdateBlockForPlayer(UpdateData* data, Player* target)
     if (!target)
         return;
 
-    uint8  updatetype = UPDATETYPE_CREATE_OBJECT;
+    uint8  updatetype = _isNewObject ? UPDATETYPE_CREATE_OBJECT2 : UPDATETYPE_CREATE_OBJECT;
     uint16 flags      = m_updateFlag;
 
     /** lower flag1 **/

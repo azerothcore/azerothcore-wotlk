@@ -219,6 +219,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     SetGroupInvite(nullptr);
     m_groupUpdateMask = 0;
     m_auraRaidUpdateMask = 0;
+    ResetSentPartyAuras();
     m_bPassOnGroupLoot = false;
 
     m_GuildIdInvited = 0;
@@ -233,6 +234,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     m_bMustDelayTeleport = false;
     m_bHasDelayedTeleport = false;
     teleportStore_options = 0;
+    _teleportDestInstanceId = 0;
     m_canTeleport = false;
     m_canKnockback = false;
 
@@ -346,6 +348,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     // Player summoning
     m_summon_expire = 0;
     m_summon_mapid = 0;
+    SummonInstanceId = 0;
     m_summon_x = 0.0f;
     m_summon_y = 0.0f;
     m_summon_z = 0.0f;
@@ -1411,7 +1414,7 @@ void Player::SendTeleportAckPacket()
     GetSession()->IncrementOrderCounter();
 }
 
-bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options /*= 0*/, Unit* target /*= nullptr*/, bool newInstance /*= false*/)
+bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options /*= 0*/, Unit* target /*= nullptr*/, bool newInstance /*= false*/, uint32 instanceId /*= 0*/)
 {
     if (!MapMgr::IsValidMapCoord(mapid, x, y, z, orientation))
     {
@@ -1525,6 +1528,7 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
             SetSemaphoreTeleportNear(GameTime::GetGameTime().count());
             //lets save teleport destination for player
             teleportStore_dest = WorldLocation(mapid, x, y, z, orientation);
+            _teleportDestInstanceId = instanceId;
             teleportStore_options = options;
             return true;
         }
@@ -1545,6 +1549,7 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
 
         // this will be used instead of the current location in SaveToDB
         teleportStore_dest = WorldLocation(mapid, x, y, z, orientation);
+        _teleportDestInstanceId = instanceId;
         SetFallInformation(GameTime::GetGameTime().count(), z);
 
         // code for finish transfer called in WorldSession::HandleMovementOpcodes()
@@ -1606,6 +1611,7 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
                 SetSemaphoreTeleportFar(GameTime::GetGameTime().count());
                 //lets save teleport destination for player
                 teleportStore_dest = WorldLocation(mapid, x, y, z, orientation);
+                _teleportDestInstanceId = instanceId;
                 teleportStore_options = options;
                 return true;
             }
@@ -1648,6 +1654,7 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
                 oldmap->RemovePlayerFromMap(this, false);
 
             teleportStore_dest = WorldLocation(mapid, x, y, z, orientation);
+            _teleportDestInstanceId = instanceId;
             SetFallInformation(GameTime::GetGameTime().count(), z);
             // if the player is saved before worldportack (at logout for example)
             // this will be used instead of the current location in SaveToDB
@@ -3140,8 +3147,7 @@ void Player::_removeTalentAurasAndSpells(uint32 spellId)
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
     {
         // pussywizard: remove pet auras
-        if (PetAura const* petSpell = sSpellMgr->GetPetAura(spellId, i))
-            RemovePetAura(petSpell);
+        RemovePetAura(spellId, i);
 
         // pussywizard: remove all triggered auras
         if (spellInfo->Effects[i].TriggerSpell > 0)
@@ -3605,8 +3611,7 @@ void Player::removeSpell(uint32 spell_id, uint8 removeSpecMask, bool onlyTempora
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
     {
         // pussywizard: remove pet auras
-        if (PetAura const* petSpell = sSpellMgr->GetPetAura(spell_id, i))
-            RemovePetAura(petSpell);
+        RemovePetAura(spell_id, i);
 
         // pussywizard: remove all triggered auras
         if (spellInfo->Effects[i].TriggerSpell > 0)
@@ -3742,7 +3747,7 @@ void Player::RemoveArenaSpellCooldowns(bool removeActivePetCooldowns)
     SpellHistory::Clock::time_point const longCooldownEnd = GameTime::GetSystemTime() + 10min;
     GetSpellHistory()->ResetCooldowns([longCooldownEnd](SpellHistory::CooldownStorageType::iterator itr) -> bool
     {
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
         if (!spellInfo)
             return false;
 
@@ -3782,23 +3787,15 @@ uint32 Player::resetTalentsCost() const
         return 10 * GOLD;
     else
     {
-        uint64 months = (GameTime::GetGameTime().count() - m_resetTalentsTime) / MONTH;
-        if (months > 0)
-        {
-            // This cost will be reduced by a rate of 5 gold per month
-            int32 new_cost = int32(m_resetTalentsCost - 5 * GOLD * months);
-            // to a minimum of 10 gold.
-            return (new_cost < 10 * GOLD ? 10 * GOLD : new_cost);
-        }
-        else
-        {
-            // After that it increases in increments of 5 gold
-            int32 new_cost = m_resetTalentsCost + 5 * GOLD;
-            // until it hits a cap of 50 gold.
-            if (new_cost > 50 * GOLD)
-                new_cost = 50 * GOLD;
-            return new_cost;
-        }
+        // A last reset time in the future counts as no elapsed month
+        int64 const elapsed = GameTime::GetGameTime().count() - m_resetTalentsTime;
+        int64 const months = elapsed > 0 ? elapsed / MONTH : 0;
+        // The cost falls by 5 gold per elapsed month, otherwise it rises by 5 gold per reset.
+        // Computed in int64 so neither direction can wrap around.
+        int64 const cost = months > 0 ? int64(m_resetTalentsCost) - 5 * GOLD * months
+            : int64(m_resetTalentsCost) + 5 * GOLD;
+        // It always stays between 10 and 50 gold, also for a stored cost above the cap
+        return uint32(std::clamp<int64>(cost, 10 * GOLD, 50 * GOLD));
     }
 }
 
@@ -4543,6 +4540,9 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
     if (GetSession()->IsARecruiter() || (GetSession()->GetRecruiterId() != 0))
         SetDynamicFlag(UNIT_DYNFLAG_REFER_A_FRIEND);
 
+    // Remove skinnable flag if still present (when resurrecting via Soulstone in battlegrounds or battlefield)
+    RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
+
     setDeathState(DeathState::Alive);
     SendMoveRoot(false);
     SetWaterWalking(false);
@@ -4690,10 +4690,7 @@ Corpse* Player::CreateCorpse()
         flags |= CORPSE_FLAG_HIDE_CLOAK;
 
     // Xinef: Player can loop corpses while in BG or in WG
-    if (InBattleground() && !InArena())
-        flags |= CORPSE_FLAG_LOOTABLE;
-    Battlefield* Bf = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-    if (Bf && Bf->IsWarTime())
+    if ((InBattleground() && !InArena()) || InBattlefield())
         flags |= CORPSE_FLAG_LOOTABLE;
 
     corpse->SetUInt32Value(CORPSE_FIELD_FLAGS, flags);
@@ -5415,29 +5412,6 @@ float Player::GetExpertiseDodgeOrParryReduction(WeaponAttackType attType) const
             break;
     }
     return 0.0f;
-}
-
-float Player::OCTRegenHPPerSpirit()
-{
-    uint8 level = GetLevel();
-    uint32 pclass = getClass();
-
-    if (level > GT_MAX_LEVEL)
-        level = GT_MAX_LEVEL;
-
-    GtOCTRegenHPEntry     const* baseRatio = sGtOCTRegenHPStore.LookupEntry((pclass - 1) * GT_MAX_LEVEL + level - 1);
-    GtRegenHPPerSptEntry  const* moreRatio = sGtRegenHPPerSptStore.LookupEntry((pclass - 1) * GT_MAX_LEVEL + level - 1);
-    if (!baseRatio || !moreRatio)
-        return 0.0f;
-
-    // Formula from PaperDollFrame script
-    float spirit = GetStat(STAT_SPIRIT);
-    float baseSpirit = spirit;
-    if (baseSpirit > 50)
-        baseSpirit = 50;
-    float moreSpirit = spirit - baseSpirit;
-    float regen = (baseSpirit * baseRatio->ratio + moreSpirit * moreRatio->ratio) * 2;
-    return regen;
 }
 
 float Player::OCTRegenMPPerSpirit()
@@ -8282,7 +8256,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                     if (!allowedLooters.empty())
                         for (ObjectGuid const& allowedGuid : allowedLooters)
                             if (Player* allowedPlayer = ObjectAccessor::FindPlayer(allowedGuid))
-                                loot->FillNotNormalLootFor(allowedPlayer);
+                                loot->FillNotNormalLootFor(allowedPlayer, go);
                 }
             }
             if (GameObjectTemplateAddon const* addon = go->GetTemplateAddon())
@@ -11163,8 +11137,7 @@ bool Player::BuyItemFromVendorSlot(ObjectGuid vendorguid, uint32 vendorslot, uin
         // check for personal arena rating requirement
         if (GetMaxPersonalArenaRatingRequirement(iece->reqarenaslot) < iece->reqpersonalarenarating)
         {
-            // probably not the proper equip err
-            SendEquipError(EQUIP_ERR_CANT_EQUIP_RANK, nullptr, nullptr);
+            SendEquipError(EQUIP_ERR_PERSONAL_ARENA_RATING_TOO_LOW, nullptr, nullptr);
             return false;
         }
     }
@@ -11977,7 +11950,8 @@ void Player::ApplyEquipCooldown(Item* pItem)
             continue;
 
         // Don't replace longer cooldowns by equip cooldown if we have any.
-        if (spellInfo && GetSpellHistory()->HasItemCooldown(spellData.SpellId, pItem->GetEntry()) && GetSpellHistory()->GetRemainingCooldown(spellInfo) > 30 * IN_MILLISECONDS)
+        if (spellInfo && GetSpellHistory()->HasItemCooldown(spellData.SpellId, pItem->GetEntry())
+            && GetSpellHistory()->GetRemainingCooldown(spellInfo, pItem->GetEntry()) > 30 * IN_MILLISECONDS)
             continue;
 
         // xinef: dont apply eqiup cooldown for spells with this attribute
@@ -11985,7 +11959,8 @@ void Player::ApplyEquipCooldown(Item* pItem)
             continue;
 
         GetSpellHistory()->AddCooldown(spellData.SpellId, pItem->GetEntry(), 30s);
-        GetSpellHistory()->AnnounceToSpectators(spellData.SpellId, 30 * IN_MILLISECONDS);
+        GetSpellHistory()->AnnounceToSpectators(SpellHistory::SpellCooldownKey{ uint32(spellData.SpellId), 0 },
+            30 * IN_MILLISECONDS);
 
         WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
         data << pItem->GetGUID();
@@ -12007,6 +11982,35 @@ void Player::ApplyEquipCooldown(Item* pItem)
         for (uint8 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
             if (enchantment->type[effect] == ITEM_ENCHANTMENT_TYPE_EQUIP_SPELL && enchantment->spellid[effect])
                 applyProcCooldown(enchantment->spellid[effect]);
+
+        // use-spell enchantments are not listed in the item template spell list either
+        for (uint8 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
+        {
+            if (enchantment->type[effect] != ITEM_ENCHANTMENT_TYPE_USE_SPELL || !enchantment->spellid[effect])
+                continue;
+
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(enchantment->spellid[effect]);
+            if (!spellInfo)
+                continue;
+
+            // same floor as an item template on-use spell: no cooldown for an insignificant spell cooldown
+            if (spellInfo->RecoveryTime <= 3000 && spellInfo->CategoryRecoveryTime <= 3000)
+                continue;
+
+            // never shorten a longer cooldown this item entry already has
+            if (GetSpellHistory()->HasCooldown(spellInfo->Id, pItem->GetEntry())
+                && GetSpellHistory()->GetRemainingCooldown(spellInfo, pItem->GetEntry()) > 30 * IN_MILLISECONDS)
+                continue;
+
+            GetSpellHistory()->AddCooldown(spellInfo->Id, pItem->GetEntry(), 30s, true);
+            GetSpellHistory()->AnnounceToSpectators(SpellHistory::SpellCooldownKey{ spellInfo->Id, pItem->GetEntry() },
+                30 * IN_MILLISECONDS);
+
+            WorldPacket data(SMSG_ITEM_COOLDOWN, 12);
+            data << pItem->GetGUID();
+            data << uint32(spellInfo->Id);
+            SendDirectMessage(&data);
+        }
     }
 }
 
@@ -12642,6 +12646,15 @@ void Player::SummonIfPossible(bool agree, ObjectGuid summoner_guid)
     if (m_summon_expire < GameTime::GetGameTime().count())
         return;
 
+    // The summoner's instance may have been reset since the request: don't drop the player at its spot in a fresh copy
+    MapEntry const* mapEntry = sMapStore.LookupEntry(m_summon_mapid);
+    if (mapEntry && mapEntry->IsDungeon() && SummonInstanceId != sInstanceSaveMgr->PlayerGetDestinationInstanceId(this, m_summon_mapid, GetDifficulty(mapEntry->IsRaid())))
+    {
+        m_summon_expire = 0;
+        SendTransferAborted(m_summon_mapid, TRANSFER_ABORT_NOT_FOUND);
+        return;
+    }
+
     // drop flag at summon
     // this code can be reached only when GM is summoning player who carries flag, because player should be immune to summoning spells when he carries flag
     if (Battleground* bg = GetBattleground())
@@ -12651,7 +12664,18 @@ void Player::SummonIfPossible(bool agree, ObjectGuid summoner_guid)
 
     UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ACCEPTED_SUMMONINGS, 1);
 
-    TeleportTo(m_summon_mapid, m_summon_x, m_summon_y, m_summon_z, GetOrientation(), 0, ObjectAccessor::FindPlayer(summoner_guid));
+    TeleportTo(m_summon_mapid, m_summon_x, m_summon_y, m_summon_z, GetOrientation(), 0, ObjectAccessor::FindPlayer(summoner_guid), false, SummonInstanceId);
+}
+
+void Player::CancelSummonTo(uint32 mapId, uint32 instanceId)
+{
+    if (m_summon_mapid != mapId || SummonInstanceId != instanceId || m_summon_expire < GameTime::GetGameTime().count())
+        return;
+
+    m_summon_expire = 0;
+
+    WorldPacket data(SMSG_SUMMON_CANCEL, 0);
+    SendDirectMessage(&data);
 }
 
 void Player::RemoveItemDurations(Item* item)
@@ -13463,7 +13487,8 @@ PartyResult Player::CanUninviteFromGroup(ObjectGuid targetPlayerGUID) const
             if (Aura* dungeonCooldownAura = target->GetAura(lfg::LFG_SPELL_DUNGEON_COOLDOWN))
             {
                 int32 elapsedTime = dungeonCooldownAura->GetMaxDuration() - dungeonCooldownAura->GetDuration();
-                if (static_cast<int32>(sWorld->getIntConfig(CONFIG_LFG_KICK_PREVENTION_TIMER)) > elapsedTime)
+                uint32 preventionTime = sWorld->getIntConfig(CONFIG_LFG_KICK_PREVENTION_TIMER) * IN_MILLISECONDS;
+                if (static_cast<int32>(preventionTime) > elapsedTime)
                 {
                     return ERR_PARTY_LFG_BOOT_NOT_ELIGIBLE_S;
                 }
@@ -13533,10 +13558,20 @@ void Player::RemoveFromBattlegroundOrBattlefieldRaid()
     {
         m_group.link(group, this);
         m_group.setSubGroup(GetOriginalSubGroup());
+        ResendPartyAuras();
     }
     SetOriginalGroup(nullptr);
 
     UpdateGroupVisibility();
+}
+
+void Player::ResendPartyAuras()
+{
+    ResetSentPartyAuras();
+    if (Pet* pet = GetPet())
+        pet->ResetSentPartyAuras();
+
+    SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
 }
 
 void Player::SetOriginalGroup(Group* group, int8 subgroup)
@@ -14243,13 +14278,22 @@ uint32 Player::GetPhaseMaskForSpawn() const
     return phase;
 }
 
-InventoryResult Player::CanEquipUniqueItem(Item* pItem, uint8 eslot, uint32 limit_count) const
+InventoryResult Player::CanEquipUniqueItem(Item* pItem, uint8 eslot, uint32 limit_count,
+    uint32* itemLimitCategory) const
 {
+    if (itemLimitCategory)
+        *itemLimitCategory = 0;
+
     ItemTemplate const* pProto = pItem->GetTemplate();
 
     // proto based limitations
     if (InventoryResult res = CanEquipUniqueItem(pProto, eslot, limit_count))
+    {
+        if (itemLimitCategory && res == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED)
+            *itemLimitCategory = pProto->ItemLimitCategory;
+
         return res;
+    }
 
     // check unique-equipped on gems
     for (uint32 enchant_slot = SOCK_ENCHANTMENT_SLOT; enchant_slot <= PRISMATIC_ENCHANTMENT_SLOT; ++enchant_slot)
@@ -14273,7 +14317,12 @@ InventoryResult Player::CanEquipUniqueItem(Item* pItem, uint8 eslot, uint32 limi
                                  ? pItem->GetGemCountWithLimitCategory(pGem->ItemLimitCategory) : 1;
 
         if (InventoryResult res = CanEquipUniqueItem(pGem, eslot, gem_limit_count))
+        {
+            if (itemLimitCategory && res == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED)
+                *itemLimitCategory = pGem->ItemLimitCategory;
+
             return res;
+        }
     }
 
     return EQUIP_ERR_OK;
@@ -14299,11 +14348,11 @@ InventoryResult Player::CanEquipUniqueItem(ItemTemplate const* itemProto, uint8 
         // NOTE: limitEntry->mode not checked because if item have have-limit then it applied and to equip case
 
         if (limit_count > limitEntry->maxCount)
-            return EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED;
+            return EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED;
 
         // there is an equip limit on this item
         if (HasItemOrGemWithLimitCategoryEquipped(itemProto->ItemLimitCategory, limitEntry->maxCount - limit_count + 1, except_slot))
-            return EQUIP_ERR_ITEM_MAX_COUNT_EQUIPPED_SOCKETED;
+            return EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED;
     }
 
     return EQUIP_ERR_OK;
@@ -16886,13 +16935,12 @@ std::string Player::GetPlayerName()
     return "|Hplayer:" + name + "|h" + color + name + "|h|r";
 }
 
-void Player::SetSummonPoint(uint32 mapid, float x, float y, float z, uint32 delay /*= 0*/, bool asSpectator /*= false*/)
+void Player::SetSummonPoint(WorldObject const* summoner, uint32 delay /*= 0*/, bool asSpectator /*= false*/)
 {
     m_summon_expire = GameTime::GetGameTime().count() + (delay ? delay : MAX_PLAYER_SUMMON_DELAY);
-    m_summon_mapid = mapid;
-    m_summon_x = x;
-    m_summon_y = y;
-    m_summon_z = z;
+    m_summon_mapid = summoner->GetMapId();
+    SummonInstanceId = summoner->GetInstanceId();
+    summoner->GetPosition(m_summon_x, m_summon_y, m_summon_z);
     m_summon_asSpectator = asSpectator;
 }
 

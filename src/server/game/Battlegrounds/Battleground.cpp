@@ -623,21 +623,19 @@ inline void Battleground::_ProcessJoin(uint32 diff)
 
                     player->RemoveAurasDueToSpell(SPELL_ARENA_PREPARATION);
                     player->ResetAllPowers();
-                    // remove auras with duration lower than 30s
-                    Unit::AuraApplicationMap& auraMap = player->GetAppliedAuras();
-                    for (Unit::AuraApplicationMap::iterator iter = auraMap.begin(); iter != auraMap.end();)
+                    // remove auras with duration lower than 30s, from the pet too
+                    auto isShortBuff = [](AuraApplication const* aurApp)
                     {
-                        AuraApplication* aurApp = iter->second;
-                        Aura* aura = aurApp->GetBase();
-                        if (!aura->IsPermanent()
-                                && aura->GetDuration() <= 30 * IN_MILLISECONDS
-                                && aurApp->IsPositive()
-                                // && (!aura->GetSpellInfo()->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES)) Xinef: condition, ALL buffs should be removed
-                                && (!aura->HasEffectType(SPELL_AURA_MOD_INVISIBILITY)))
-                            player->RemoveAura(iter);
-                        else
-                            ++iter;
-                    }
+                        Aura const* aura = aurApp->GetBase();
+                        return !aura->IsPermanent()
+                            && aura->GetDuration() <= 30 * IN_MILLISECONDS
+                            && aurApp->IsPositive()
+                            && !aura->HasEffectType(SPELL_AURA_MOD_INVISIBILITY);
+                    };
+
+                    player->RemoveAppliedAuras(isShortBuff);
+                    if (Pet* pet = player->GetPet())
+                        pet->RemoveAppliedAuras(isShortBuff);
 
                     player->UpdateObjectVisibility(true);
                 }
@@ -657,7 +655,7 @@ inline void Battleground::_ProcessJoin(uint32 diff)
                             if (!t->FindMap() || t->FindMap() != GetBgMap())
                                 continue;
 
-                            p->SetSummonPoint(t->GetMapId(), t->GetPositionX(), t->GetPositionY(), t->GetPositionZ(), 15, true);
+                            p->SetSummonPoint(t, 15, true);
 
                             WorldPacket data(SMSG_SUMMON_REQUEST, 8 + 4 + 4);
                             data << t->GetGUID();

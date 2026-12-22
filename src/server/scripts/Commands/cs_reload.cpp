@@ -820,7 +820,7 @@ public:
     {
         LOG_INFO("server.loading", "Reloading Reserved Names!");
         sObjectMgr->LoadReservedPlayerNamesDB();
-        sObjectMgr->LoadReservedPlayerNamesDBC(); // Needed because we clear the store in LoadReservedPlayerNamesDB()
+        sObjectMgr->LoadReservedPlayerNamesDBC();
         handler->SendGlobalGMSysMessage("Reserved Names reloaded.");
         return true;
     }
@@ -829,7 +829,7 @@ public:
     {
         LOG_INFO("server.loading", "Reloading Profanity Names!");
         sObjectMgr->LoadProfanityNamesFromDB();
-        sObjectMgr->LoadProfanityNamesFromDBC(); // Needed because we clear the store in LoadProfanityNamesFromDB()
+        sObjectMgr->LoadProfanityNamesFromDBC();
         handler->SendGlobalGMSysMessage("Profanity Names reloaded.");
         return true;
     }
@@ -1293,10 +1293,16 @@ public:
 
     static bool HandleReloadSpawnGroupCommand(ChatHandler* handler)
     {
-        LOG_INFO("server.loading", "Reloading spawn_group_template and spawn_group tables...");
+        LOG_INFO("server.loading", "Reloading spawn_group_template, spawn_group and spawn_group_entry tables...");
         sObjectMgr->LoadSpawnGroupTemplates();
         sObjectMgr->LoadSpawnGroups();
-        handler->SendGlobalGMSysMessage("DB tables `spawn_group_template` and `spawn_group` reloaded.");
+        // Every map rolls its groups again, around the members still spawned
+        sMapMgr->DoForAllMaps([](Map* map)
+        {
+            map->ForgetSpawnEntries();
+        });
+        handler->SendGlobalGMSysMessage(
+            "DB tables `spawn_group_template`, `spawn_group` and `spawn_group_entry` reloaded.");
         return true;
     }
 };

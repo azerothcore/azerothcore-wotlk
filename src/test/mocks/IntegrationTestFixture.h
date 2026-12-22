@@ -18,17 +18,19 @@
 #ifndef AZEROTHCORE_INTEGRATION_TEST_FIXTURE_H
 #define AZEROTHCORE_INTEGRATION_TEST_FIXTURE_H
 
+#include "DBCStores.h"
+#include "ObjectMgr.h"
+#include "SharedDefines.h"
+#include "TestCreature.h"
 #include "TestMap.h"
 #include "TestPlayer.h"
-#include "TestCreature.h"
 #include "WorldMock.h"
 #include "WorldSession.h"
-#include "DBCStores.h"
-#include "SharedDefines.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <vector>
 
+// Game headers that mention Field, such as ObjectMgr.h, must be included above: testing::Field clashes with it.
 using namespace testing;
 
 // Faction template IDs for test creatures

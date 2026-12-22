@@ -18,8 +18,27 @@
 #ifndef ACORE_SPELLAURADEFINES_H
 #define ACORE_SPELLAURADEFINES_H
 
+#include "Define.h"
+#include <array>
+#include <limits>
+
 #define MAX_AURAS 255                                        // Client Limit
 #define MAX_AURAS_GROUP_UPDATE 64                            // Limit of SMSG_PARY_MEMBER_STATS_FULL and SMSG_PARTY_MEMBER_STATS
+
+// One entry of a party member's (or its pet's) aura list in SMSG_PARTY_MEMBER_STATS(_FULL)
+struct PartyMemberAura
+{
+    uint32 SpellId = 0;
+    uint8 Flags = 0;
+
+    bool operator==(PartyMemberAura const&) const = default;
+};
+
+// The client keeps the list packed: it stops reading at the first empty entry
+typedef std::array<PartyMemberAura, MAX_AURAS_GROUP_UPDATE> PartyMemberAuraList;
+
+// An entry the viewers may still hold from before (another pet, before a relog or group join): always resent
+constexpr PartyMemberAura PARTY_MEMBER_AURA_UNKNOWN = { std::numeric_limits<uint32>::max(), 0 };
 
 enum AURA_FLAGS
 {

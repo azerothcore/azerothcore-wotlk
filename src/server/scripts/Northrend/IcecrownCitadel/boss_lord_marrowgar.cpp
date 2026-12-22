@@ -540,6 +540,22 @@ class spell_marrowgar_coldflame : public SpellScript
     }
 };
 
+// 69146, 70823, 70824, 70825 - Coldflame (Damage)
+class spell_marrowgar_coldflame_damage : public AuraScript
+{
+    PrepareAuraScript(spell_marrowgar_coldflame_damage);
+
+    bool CanBeAppliedOn(Unit* target)
+    {
+        return !target->HasAura(SPELL_IMPALED);
+    }
+
+    void Register() override
+    {
+        DoCheckAreaTarget += AuraCheckAreaTargetFn(spell_marrowgar_coldflame_damage::CanBeAppliedOn);
+    }
+};
+
 class spell_marrowgar_bone_spike_graveyard : public SpellScript
 {
     PrepareSpellScript(spell_marrowgar_bone_spike_graveyard);
@@ -686,6 +702,7 @@ void AddSC_boss_lord_marrowgar()
     new npc_bone_spike();
     RegisterSpellScript(spell_marrowgar_coldflame);
     RegisterSpellScript(spell_marrowgar_coldflame_bonestorm);
+    RegisterSpellScript(spell_marrowgar_coldflame_damage);
     RegisterSpellScript(spell_marrowgar_bone_spike_graveyard);
     RegisterSpellScript(spell_marrowgar_bone_storm);
     RegisterSpellScript(spell_marrowgar_bone_slice);

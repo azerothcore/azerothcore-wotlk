@@ -118,14 +118,25 @@ void WorldSession::HandleMoveWorldportAck()
             sInstanceSaveMgr->PlayerUnbindInstance(GetPlayer()->GetGUID(), oldMap->GetId(), oldMap->GetDifficulty(), true);
     }
 
+    // A summon pins the dungeon copy it was accepted for: if that copy was reset during the
+    // loading screen, the player goes home instead of into a fresh copy.
+    uint32 pinnedInstanceId = GetPlayer()->GetTeleportDestInstanceId();
+    bool pinnedCopyGone = pinnedInstanceId && mEntry->IsDungeon() && pinnedInstanceId !=
+        sInstanceSaveMgr->PlayerGetDestinationInstanceId(GetPlayer(), loc.GetMapId(), GetPlayer()->GetDifficulty(mEntry->IsRaid()));
+
     // relocate the player to the teleport destination
-    Map* newMap = sMapMgr->CreateMap(loc.GetMapId(), GetPlayer());
+    Map* newMap = pinnedCopyGone ? nullptr : sMapMgr->CreateMap(loc.GetMapId(), GetPlayer());
     // the CanEnter checks are done in TeleporTo but conditions may change
     // while the player is in transit, for example the map may get full
     if (!newMap || newMap->CannotEnter(GetPlayer(), false))
     {
-        LOG_ERROR("network.opcode", "Map {} could not be created for player {}, porting player to homebind", loc.GetMapId(), GetPlayer()->GetGUID().ToString());
-        GetPlayer()->TeleportTo(GetPlayer()->m_homebindMapId, GetPlayer()->m_homebindX, GetPlayer()->m_homebindY, GetPlayer()->m_homebindZ, GetPlayer()->GetOrientation());
+        if (pinnedCopyGone)
+            LOG_DEBUG("maps", "Instance {} of map {} was reset while player {} was loading into it, porting player to homebind", pinnedInstanceId, loc.GetMapId(), GetPlayer()->GetGUID().ToString());
+        else
+            LOG_ERROR("network.opcode", "Map {} could not be created for player {}, porting player to homebind", loc.GetMapId(), GetPlayer()->GetGUID().ToString());
+
+        // newInstance: off the map, the player still has the old map id, and a near teleport would never add them back to one
+        GetPlayer()->TeleportTo(GetPlayer()->m_homebindMapId, GetPlayer()->m_homebindX, GetPlayer()->m_homebindY, GetPlayer()->m_homebindZ, GetPlayer()->GetOrientation(), 0, nullptr, true);
         return;
     }
 
@@ -138,6 +149,16 @@ void WorldSession::HandleMoveWorldportAck()
     GetPlayer()->UpdatePositionData();
 
     GetPlayer()->SendInitialPacketsBeforeAddToMap();
+
+    // Clear non-uber commentator mode before CREATE_OBJECT2 unless entering an arena as a spectator.
+    bool const enteringSpectatedArena = newMap->IsBattleArena() && ((BattlegroundMap*)newMap)->GetBG()
+        && _player->HasPendingSpectatorForBG(((BattlegroundMap*)newMap)->GetInstanceId());
+    bool const keepNonUberCommentator = enteringSpectatedArena
+        && sWorld->getBoolConfig(CONFIG_ARENA_COMMENTATOR_ENABLE);
+    bool const clearedNonUberCommentator = !keepNonUberCommentator && _player->IsCommentator()
+        && !_player->IsCommentatorUber();
+    if (clearedNonUberCommentator)
+        _player->SetCommentator(false);
 
     if (GetPlayer()->GetPendingFlightChange() <= GetPlayer()->GetMapChangeOrderCounter())
     {
@@ -222,16 +243,31 @@ void WorldSession::HandleMoveWorldportAck()
 
     // pussywizard: arena spectator stuff
     {
-        if (newMap->IsBattleArena() && ((BattlegroundMap*)newMap)->GetBG() && _player->HasPendingSpectatorForBG(((BattlegroundMap*)newMap)->GetInstanceId()))
+        if (enteringSpectatedArena)
         {
             _player->ClearReceivedSpectatorResetFor();
             _player->SetIsSpectator(true);
             ArenaSpectator::SendCommand(_player, "%sENABLE", SPECTATOR_ADDON_PREFIX);
             ((BattlegroundMap*)newMap)->GetBG()->AddSpectator(_player);
             ArenaSpectator::HandleResetCommand(_player);
+
+            // The client switches to the commentator camera on its own; give it the arena and its roster.
+            if (sWorld->getBoolConfig(CONFIG_ARENA_COMMENTATOR_ENABLE) && _player->IsCommentator())
+            {
+                ArenaSpectator::SendCommentatorMapInfo(_player, ((BattlegroundMap*)newMap)->GetBG());
+                ArenaSpectator::SendCommentatorPlayerInfo(_player, ((BattlegroundMap*)newMap)->GetBG());
+            }
         }
         else
+        {
+            // Set when the player comes back from the arena it spectated.
+            bool const leftSpectatedArena = _player->IsSpectator();
             _player->SetIsSpectator(false);
+
+            // The client kept camera view 6 from the arena; tell it to switch back.
+            if (clearedNonUberCommentator && leftSpectatedArena)
+                ArenaSpectator::SendCommentatorStateChanged(_player, false);
+        }
 
         GetPlayer()->SetPendingSpectatorForBG(0);
 
@@ -722,6 +758,13 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
             movementInfo.transport.guid = mover->m_movementInfo.transport.guid;
             movementInfo.transport.pos.Relocate(mover->m_movementInfo.transport.pos.GetPositionX(), mover->m_movementInfo.transport.pos.GetPositionY(), mover->m_movementInfo.transport.pos.GetPositionZ());
             movementInfo.transport.seat = mover->m_movementInfo.transport.seat;
+
+            // Keep the transport flag too: without it, every client that loads a seat riding on a vehicle later
+            // shows it detached from that vehicle
+            if (mover->m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
+                movementInfo.AddMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+            else
+                movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
         }
     }
     else if (opcode != CMSG_FORCE_MOVE_ROOT_ACK && plrMover && plrMover->IsRootEnforced() && !mover->GetVehicle())
@@ -943,6 +986,10 @@ void WorldSession::HandleMoveNotActiveMover(WorldPacket& recvData)
     MovementInfo mi;
     mi.guid = old_mover_guid;
     ReadMovementInfo(recvData, &mi);
+
+    // The server keeps the movement info of a seat riding on a vehicle; a client may send it without the transport
+    if (_player->m_mover->IsCreature() && _player->m_mover->GetVehicle())
+        return;
 
     _player->m_mover->m_movementInfo = mi;
 }
