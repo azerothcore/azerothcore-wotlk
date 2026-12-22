@@ -4,8 +4,8 @@ on:
     branches:
       - 'master'
     # Skip when every changed file is docs or non-build GitHub config. A
-    # filtered-out workflow never starts, so it can't cancel an in-progress
-    # run for the same ref either.
+    # filtered-out workflow never starts, so it can't replace a run that's
+    # still waiting in the concurrency group either.
     paths-ignore:
       - '**/*.md'
       - '.github/ISSUE_TEMPLATE/**'
@@ -40,8 +40,10 @@ concurrency:
   #   refs/pull/<N>/merge and the master push on refs/heads/master, so they
   #   never share a group. See the cancel-pr-runs-on-close workflow.
   # - Branch pushes are isolated by ref.
+  # - Master runs are left to finish, since a cancelled job leaves its commit
+  #   untested and saves no ccache.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   actions: write

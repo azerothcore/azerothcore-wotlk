@@ -18,8 +18,10 @@ concurrency:
   #   refs/pull/<N>/merge and the master push on refs/heads/master, so they
   #   never share a group. See the cancel-pr-runs-on-close workflow.
   # - Branch pushes are isolated by ref.
+  # - Master runs are left to finish, since a cancelled job leaves its commit
+  #   untested.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -143,7 +145,7 @@ jobs:
       # above (build and push are fused per step). It only marks the run failed.
       #
       # Rebuilt on every run, like db-import: a data/sql/** gate would skip an SQL
-      # change whenever a newer push cancels the run before this step. Pushed only
+      # change whenever a newer push replaces its run before it starts. Pushed only
       # on master of the canonical repo.
       # ----------------------------------------------------------------------
       - name: Import database and capture datadir

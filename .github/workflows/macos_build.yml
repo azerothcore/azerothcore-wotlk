@@ -9,10 +9,10 @@ on:
       - synchronize
 
 concurrency:
-  # One concurrency group per workflow + ref (matches the other build workflows).
-  # PRs cancel superseded runs; branch pushes are isolated by ref.
+  # One group per workflow + ref. PRs cancel older runs, master runs are left
+  # to finish: a cancelled job leaves its commit untested and saves no ccache.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   actions: write
