@@ -1529,20 +1529,13 @@ void Player::UpdatePvPState()
 
 void Player::UpdateFFAPvPState(bool reset /*= true*/)
 {
-    /// @todo: should we always synchronize UNIT_FIELD_BYTES_2, 1 of controller
-    // and controlled? no, we shouldn't, those are checked for affecting player
-    // by client
     if (!pvpInfo.IsInNoPvPArea && !IsGameMaster() &&
         (pvpInfo.IsInFFAPvPArea || sWorld->IsFFAPvPRealm()))
     {
         if (!IsFFAPvP())
         {
             sScriptMgr->OnPlayerFfaPvpStateUpdate(this, true);
-            SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
-            for (ControlSet::iterator itr = m_Controlled.begin();
-                 itr != m_Controlled.end(); ++itr)
-                (*itr)->SetByteValue(UNIT_FIELD_BYTES_2, 1,
-                                     UNIT_BYTE2_FLAG_FFA_PVP);
+            SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, true);
         }
 
         if (pvpInfo.IsInFFAPvPArea)
@@ -1558,13 +1551,9 @@ void Player::UpdateFFAPvPState(bool reset /*= true*/)
             pvpInfo.FFAPvPEndTimer = time_t(0);
             if (HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
             {
-                RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+                SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, false);
                 sScriptMgr->OnPlayerFfaPvpStateUpdate(this, false);
             }
-            for (ControlSet::iterator itr = m_Controlled.begin();
-                 itr != m_Controlled.end(); ++itr)
-                (*itr)->RemoveByteFlag(UNIT_FIELD_BYTES_2, 1,
-                                       UNIT_BYTE2_FLAG_FFA_PVP);
 
             // xinef: iterate attackers
             AttackerSet        toRemove;

@@ -22,6 +22,7 @@ namespace
 {
 constexpr uint32 TEST_AREA_PLAIN     = 5201;
 constexpr uint32 TEST_AREA_SANCTUARY = 5202;
+constexpr uint32 TEST_AREA_ARENA     = 5203;
 
 AreaTableEntry* MakeAreaEntry(uint32 id, uint32 flags)
 {
@@ -40,6 +41,7 @@ protected:
 
         sAreaTableStore.SetEntry(TEST_AREA_PLAIN, MakeAreaEntry(TEST_AREA_PLAIN, 0));
         sAreaTableStore.SetEntry(TEST_AREA_SANCTUARY, MakeAreaEntry(TEST_AREA_SANCTUARY, AREA_FLAG_SANCTUARY));
+        sAreaTableStore.SetEntry(TEST_AREA_ARENA, MakeAreaEntry(TEST_AREA_ARENA, AREA_FLAG_ARENA));
 
         Owner = CreatePlayer(1, "Owner");
         Enemy = CreatePlayer(2, "Enemy");
@@ -53,6 +55,7 @@ protected:
 
         sAreaTableStore.SetEntry(TEST_AREA_PLAIN, nullptr);
         sAreaTableStore.SetEntry(TEST_AREA_SANCTUARY, nullptr);
+        sAreaTableStore.SetEntry(TEST_AREA_ARENA, nullptr);
 
         IntegrationTestFixture::TearDown();
     }
@@ -116,6 +119,12 @@ TEST_F(ControlledPvPFlagsTest, ElementalOfATotemFollowsThePlayer)
 
     Owner->UpdateArea(TEST_AREA_PLAIN);
     EXPECT_EQ(PvPFlags(elemental), 0);
+
+    Owner->UpdateArea(TEST_AREA_ARENA);
+    EXPECT_EQ(PvPFlags(elemental), UNIT_BYTE2_FLAG_FFA_PVP);
+
+    Owner->UpdateArea(TEST_AREA_PLAIN);
+    EXPECT_EQ(PvPFlags(elemental), 0);
 }
 
 TEST_F(ControlledPvPFlagsTest, OnlyCreaturesUnderThePlayersOwnControlFollow)
@@ -136,4 +145,46 @@ TEST_F(ControlledPvPFlagsTest, OnlyCreaturesUnderThePlayersOwnControlFollow)
     EXPECT_TRUE(petCharmedByOwner->IsInSanctuary());
     EXPECT_FALSE(petCharmedByEnemy->IsInSanctuary());
     EXPECT_FALSE(charmedPlayer->IsInSanctuary());
+}
+
+TEST_F(ControlledPvPFlagsTest, FreeForAllAreaKeepsTheOtherFlagsOfAPet)
+{
+    Owner->SetPvP(true);
+
+    Owner->UpdateArea(TEST_AREA_ARENA);
+    EXPECT_EQ(PvPFlags(Owner), UNIT_BYTE2_FLAG_PVP | UNIT_BYTE2_FLAG_FFA_PVP);
+    EXPECT_EQ(PvPFlags(OwnPet), UNIT_BYTE2_FLAG_PVP | UNIT_BYTE2_FLAG_FFA_PVP);
+
+    Owner->UpdateArea(TEST_AREA_PLAIN);
+    EXPECT_EQ(PvPFlags(Owner), UNIT_BYTE2_FLAG_PVP);
+    EXPECT_EQ(PvPFlags(OwnPet), UNIT_BYTE2_FLAG_PVP);
+}
+
+TEST_F(ControlledPvPFlagsTest, GameMasterModeInAFreeForAllAreaCoversThePet)
+{
+    Owner->SetPvP(true);
+    Owner->UpdateArea(TEST_AREA_ARENA);
+
+    Owner->SetGameMaster(true);
+    EXPECT_EQ(PvPFlags(Owner), UNIT_BYTE2_FLAG_PVP);
+    EXPECT_EQ(PvPFlags(OwnPet), UNIT_BYTE2_FLAG_PVP);
+
+    Owner->SetGameMaster(false);
+    EXPECT_EQ(PvPFlags(Owner), UNIT_BYTE2_FLAG_PVP | UNIT_BYTE2_FLAG_FFA_PVP);
+    EXPECT_EQ(PvPFlags(OwnPet), UNIT_BYTE2_FLAG_PVP | UNIT_BYTE2_FLAG_FFA_PVP);
+}
+
+TEST_F(ControlledPvPFlagsTest, SpectatorModeOnAFreeForAllRealmCoversThePet)
+{
+    ON_CALL(*GetWorldMock(), IsFFAPvPRealm()).WillByDefault(Return(true));
+    Owner->UpdateArea(TEST_AREA_PLAIN);
+    ASSERT_EQ(PvPFlags(OwnPet), UNIT_BYTE2_FLAG_FFA_PVP);
+
+    Owner->SetIsSpectator(true);
+    EXPECT_EQ(PvPFlags(Owner), 0);
+    EXPECT_EQ(PvPFlags(OwnPet), 0);
+
+    Owner->SetIsSpectator(false);
+    EXPECT_EQ(PvPFlags(Owner), UNIT_BYTE2_FLAG_FFA_PVP);
+    EXPECT_EQ(PvPFlags(OwnPet), UNIT_BYTE2_FLAG_FFA_PVP);
 }
