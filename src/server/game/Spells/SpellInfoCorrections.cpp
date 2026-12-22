@@ -211,6 +211,12 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->MaxAffectedTargets = 1;
     });
 
+    // Release Aberration, only the quest version (45949) hits every Infested Prisoner
+    ApplySpellFix({ 45805 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->MaxAffectedTargets = 5;
+    });
+
     // Skartax Purple Beam
     ApplySpellFix({ 36384 }, [](SpellInfo* spellInfo)
     {
