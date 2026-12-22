@@ -38,6 +38,7 @@
 #include "Log.h"
 #include "MapMgr.h"
 #include "Pet.h"
+#include "Player.h"
 #include "PoolMgr.h"
 #include "RaceMgr.h"
 #include "ReputationMgr.h"

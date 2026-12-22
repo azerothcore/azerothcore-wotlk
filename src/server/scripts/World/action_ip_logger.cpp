@@ -19,6 +19,7 @@
 #include "Channel.h"
 #include "Group.h"
 #include "Guild.h"
+#include "Player.h"
 #include "PlayerScript.h"
 
 enum IPLoggingTypes
