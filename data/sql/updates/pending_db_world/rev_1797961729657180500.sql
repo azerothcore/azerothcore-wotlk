@@ -344,7 +344,9 @@ INSERT INTO `creature_summon_groups` (`summonerId`, `summonerType`, `groupId`, `
 (25618, 0, 1, 25655, 3066.8784, 6313.484, 94.918594, 5.0265484, 6, 60000, 'Varidus the Flenser - Group 1 - Bane'),
 (25618, 0, 2, 25730, 3138.0432, 6531.926, 80.41414, 2.2804189, 4, 300000, 'Varidus the Flenser - Group 2 - En''kilah Necrolord');
 
-UPDATE `creature_template` SET `unit_flags` = `unit_flags` & ~2 WHERE `entry`=25618; -- Varidus the Flenser: UNIT_FLAG_NON_ATTACKABLE is not in sniffs
+-- Varidus the Flenser: UNIT_FLAG_NON_ATTACKABLE is not in sniffs, and he has no loot
+UPDATE `creature_template` SET `unit_flags` = `unit_flags` & ~2, `lootid`=0, `VerifiedBuild`=50664 WHERE `entry`=25618; -- Varidus the Flenser
+DELETE FROM `creature_loot_template` WHERE `Entry`=25618;
 
 -- Texts
 DELETE FROM `creature_text` WHERE `CreatureID`=25600 AND `GroupID`=0;
@@ -621,69 +623,47 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (2573001, 9, 2, 0, 0, 0, 100, 0, 4500, 4500, 0, 0, 0, 0, 59, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'En''kilah Necrolord - Actionlist - Set Run On'),
 (2573001, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 2573010, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'En''kilah Necrolord - Actionlist - Start Path 2573010');
 
--- Scourge Cage: all 20 share one actionlist (was one each) and close again after 121 seconds (was 65)
+-- Scourge Cage: the template closes them after 120 seconds, the actionlists did it after 65
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (187854, 187855, 187856, 187857, 187858, 187859, 187860, 187861, 187862, 187863, 187864, 187865, 187866, 187867, 187868, 187870, 187871, 187872, 187873, 187874) AND `source_type`=1;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (187854, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187854, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187854, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187854, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187855, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187855, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187855, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187855, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187856, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187856, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187856, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187856, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187857, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187857, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187857, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187857, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187858, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187858, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187858, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187858, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187859, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187859, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187859, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187859, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187860, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187860, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187860, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187860, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187861, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187861, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187861, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187861, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187862, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187862, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187862, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187862, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187863, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187863, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187863, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187863, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187864, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187864, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187864, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187864, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187865, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187865, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187865, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187865, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187866, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187866, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187866, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187866, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187867, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187867, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187867, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187867, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187868, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187868, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187868, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187868, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187870, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187870, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187870, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187870, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187871, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187871, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187871, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187871, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187872, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187872, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187872, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187872, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187873, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187873, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187873, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script'),
+(187873, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
 (187874, 1, 0, 1, 70, 0, 100, 0, 2, 0, 0, 0, 0, 0, 33, 25610, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Quest Credit ''Merciful Freedom'''),
-(187874, 1, 1, 2, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1'),
-(187874, 1, 2, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 18785400, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Run Script');
+(187874, 1, 1, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 1, 1, 0, 0, 0, 0, 11, 25610, 5, 0, 0, 0, 0, 0, 0, 'Scourge Cage - On Gameobject State Changed - Set Data 1 1');
 DELETE FROM `smart_scripts` WHERE `entryorguid` IN (18785400, 18785500, 18785600, 18785700, 18785800, 18785900, 18786000, 18786100, 18786200, 18786300, 18786400, 18786500, 18786600, 18786700, 18786800, 18787000, 18787100, 18787200, 18787300, 18787400) AND `source_type`=9;
-INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(18785400, 9, 0, 0, 0, 0, 100, 0, 121000, 121000, 0, 0, 0, 0, 32, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Scourge Cage - Actionlist - Reset Gameobject');
