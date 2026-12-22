@@ -359,7 +359,7 @@ jobs:
         timeout-minutes: 10
 
       - name: Stop cancelled build
-        if: cancelled() && github.ref == 'refs/heads/master'
+        if: cancelled() && github.ref == 'refs/heads/master' && steps.install.outcome != 'skipped'
         run: bash apps/ci/ci-stop-build.sh
 
       # The old "only save on a cache miss" guard is dropped: the per-run key
