@@ -10479,9 +10479,9 @@ void Unit::Mount(uint32 mount, uint32 VehicleId, uint32 creatureEntry)
         if (pet)
         {
             Battleground* bg = ToPlayer()->GetBattleground();
-            // don't unsummon pet in arena but SetFlag UNIT_FLAG_STUNNED to disable pet's interface
+            // don't unsummon pet in arena, only disable its actions
             if (bg && bg->isArena())
-                pet->SetUnitFlag(UNIT_FLAG_STUNNED);
+                pet->SetActionsDisabled(true);
             else
                 player->UnsummonPetTemporaryIfAny();
         }
@@ -10546,10 +10546,7 @@ void Unit::Dismount()
         sScriptMgr->AnticheatSetUnderACKmount(player);
 
         if (Pet* pPet = player->GetPet())
-        {
-            if (pPet->HasUnitFlag(UNIT_FLAG_STUNNED) && !pPet->HasUnitState(UNIT_STATE_STUNNED))
-                pPet->RemoveUnitFlag(UNIT_FLAG_STUNNED);
-        }
+            pPet->SetActionsDisabled(false);
         else
             player->ResummonPetTemporaryUnSummonedIfAny();
 
@@ -14410,14 +14407,9 @@ void Unit::SetStunned(bool apply)
 
         if (IsCreature())
         {
-            // don't remove UNIT_FLAG_STUNNED for pet when owner is mounted (disabled pet's interface)
-            Unit* owner = GetOwner();
-            if (!owner || !owner->IsPlayer() || !owner->ToPlayer()->IsMounted())
-                RemoveUnitFlag(UNIT_FLAG_STUNNED);
-
-            // Xinef: same for charmed npcs
-            owner = GetCharmer();
-            if (!owner || !owner->IsPlayer() || !owner->ToPlayer()->IsMounted())
+            // don't remove UNIT_FLAG_STUNNED for charmed npc when charmer is mounted (disabled pet's interface)
+            Unit* charmer = GetCharmer();
+            if (!charmer || !charmer->IsPlayer() || !charmer->IsMounted())
                 RemoveUnitFlag(UNIT_FLAG_STUNNED);
         }
         else
@@ -16339,6 +16331,14 @@ void Unit::PetSpellFail(SpellInfo const* spellInfo, Unit* target, uint32 result)
     CharmInfo* charmInfo = GetCharmInfo();
     if (!charmInfo || !IsCreature())
         return;
+
+    // An order refused because the owner is mounted in an arena does not touch the current attack or movement
+    if (Pet const* pet = ToPet(); pet && pet->HasActionsDisabled())
+    {
+        charmInfo->SetForcedSpell(0);
+        charmInfo->SetForcedTargetGUID(ObjectGuid::Empty);
+        return;
+    }
 
     if ((sDisableMgr->IsPathfindingEnabled(GetMap()) || result != SPELL_FAILED_LINE_OF_SIGHT) && target)
     {

@@ -159,6 +159,10 @@ public:
 
     [[nodiscard]] bool HasTempSpell() const { return m_tempspell != 0; }
 
+    // While disabled (owner mounted in an arena) the pet takes no new target and casts no spell, its bar is greyed out
+    void SetActionsDisabled(bool disable);
+    [[nodiscard]] bool HasActionsDisabled() const { return _actionsDisabled; }
+
     std::string GetDebugInfo() const override;
 protected:
     Player* m_owner;
@@ -178,6 +182,7 @@ protected:
 
 private:
     PartyMemberAuraList _sentPartyAuras;
+    bool _actionsDisabled = false;
 
     void SaveToDB(uint32, uint8, uint32) override                // override of Creature::SaveToDB     - must not be called
     {

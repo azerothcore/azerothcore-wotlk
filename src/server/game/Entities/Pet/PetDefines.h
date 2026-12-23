@@ -48,6 +48,12 @@ enum PetSaveMode : int8
     PET_SAVE_NOT_IN_SLOT        =  100                       // for avoid conflict with stable size grow will use 100
 };
 
+// Upper half of the mode word in SMSG_PET_SPELLS and SMSG_PET_MODE
+enum PetModeFlags : uint16
+{
+    PET_MODE_FLAG_DISABLE_ACTIONS = 0x0800                   // the client disables the whole action bar
+};
+
 enum HappinessState
 {
     UNHAPPY                     = 1,

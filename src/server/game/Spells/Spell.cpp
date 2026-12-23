@@ -6348,6 +6348,12 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
         return SPELL_CAST_OK;
     }
 
+    // A spell queued before the owner mounted is not checked by CheckPetCast
+    if (unitCaster && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS))
+        if (Pet const* pet = unitCaster->ToPet())
+            if (pet->HasActionsDisabled())
+                return SPELL_FAILED_NOT_MOUNTED;
+
     // xinef: do not skip triggered spells if they posses prevention type (eg. Bladestorm vs Hand of Protection)
     if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS) || (m_spellInfo->PreventionType > SPELL_PREVENTION_TYPE_NONE && m_triggeredByAuraSpell && m_triggeredByAuraSpell.spellInfo->IsPositive()))
     {
@@ -7204,6 +7210,11 @@ SpellCastResult Spell::CheckPetCast(Unit* target)
     if (Unit* owner = unitCaster->GetCharmerOrOwner())
         if (!owner->IsAlive() && unitCaster->GetEntry() != 30230) // Rise Ally
             return SPELL_FAILED_CASTER_DEAD;
+
+    // Before the range check in CheckCast, which would queue an order out of range and could send the pet there
+    if (Pet const* pet = unitCaster->ToPet())
+        if (pet->HasActionsDisabled())
+            return SPELL_FAILED_NOT_MOUNTED;
 
     if (!target && m_targets.GetUnitTarget())
         target = m_targets.GetUnitTarget();
