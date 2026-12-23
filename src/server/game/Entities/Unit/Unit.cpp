@@ -16332,6 +16332,14 @@ void Unit::PetSpellFail(SpellInfo const* spellInfo, Unit* target, uint32 result)
     if (!charmInfo || !IsCreature())
         return;
 
+    // An order refused because the owner is mounted in an arena does not touch the current attack or movement
+    if (Pet const* pet = ToPet(); pet && pet->HasActionsDisabled())
+    {
+        charmInfo->SetForcedSpell(0);
+        charmInfo->SetForcedTargetGUID(ObjectGuid::Empty);
+        return;
+    }
+
     if ((sDisableMgr->IsPathfindingEnabled(GetMap()) || result != SPELL_FAILED_LINE_OF_SIGHT) && target)
     {
         if ((result == SPELL_FAILED_LINE_OF_SIGHT || result == SPELL_FAILED_OUT_OF_RANGE) || !ToCreature()->HasReactState(REACT_PASSIVE))

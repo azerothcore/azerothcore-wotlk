@@ -17,8 +17,11 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "CharmInfo.h"
+#include "MovementGenerator.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "PetAI.h"
 #include "PetPackets.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/ServerScript.h"
@@ -46,6 +49,7 @@ constexpr uint32 TEST_ARENA_INSTANCE_ID = 907201;
 constexpr uint32 TEST_DISPLAY_ID = 907202;
 constexpr uint32 TEST_MOUNT_DISPLAY_ID = 14554;
 constexpr uint32 TEST_SPELL_ID = 907203;
+constexpr uint32 TEST_VICTIM_ENTRY = 907204;
 
 struct PetModeWord
 {
@@ -125,6 +129,8 @@ protected:
         // AddBattleground and ~Battleground fire BG hooks, the registry must be sized first
         ScriptRegistry<BGScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
         EnsureDisplayInfo();
+        if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+            (new IdleMovementFactory())->RegisterSelf();
 
         Owner = CreateTestPlayer(90721, "MountedOwner");
         Owner->SetNativeDisplayId(TEST_DISPLAY_ID);
@@ -158,6 +164,9 @@ protected:
         PetModeCapture::Capturing = false;
         PetModeCapture::Clear();
 
+        ArenaPet->AttackStop();
+        ArenaPet->GetCombatManager().EndAllCombat();
+        ObjectAccessor::RemoveObject<Player>(Owner);
         Owner->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, PLAYER_MAX_BATTLEGROUND_QUEUES, false, false, TEAM_NEUTRAL);
         _arena->SetBgMap(nullptr);
         _arena.reset();
@@ -293,4 +302,27 @@ TEST_F(ArenaMountPetModeTest, OrderOutOfRangeIsRefusedWhileOwnerIsMounted)
     auto spell = std::make_unique<Spell>(ArenaPet, spellInfo.get(), TRIGGERED_NONE);
     spell->m_targets.SetUnitTarget(Owner);
     EXPECT_EQ(spell->CheckPetCast(Owner), SPELL_FAILED_NOT_MOUNTED);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ArenaMountPetModeTest, RefusedOrderKeepsTheCurrentAttack)
+{
+    Owner->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+    TestCreature* victim = CreateTestCreature(90723, TEST_VICTIM_ENTRY, TEST_FACTION_HOSTILE_TO_ALL);
+    ArenaPet->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+    ArenaPet->SetMaxHealth(1000);
+    ArenaPet->SetHealth(1000);
+    ArenaPet->SetOwnerGUID(Owner->GetGUID());
+    ObjectAccessor::AddObject<Player>(Owner);
+    ASSERT_EQ(static_cast<Unit*>(ArenaPet)->GetOwner(), Owner);
+    ArenaPet->GetMotionMaster()->Initialize();
+    ArenaPet->AIM_Initialize(new PetAI(ArenaPet));
+    ASSERT_TRUE(ArenaPet->Attack(victim, true));
+    ASSERT_TRUE(Owner->IsValidAttackTarget(victim));
+    Owner->Mount(TEST_MOUNT_DISPLAY_ID);
+
+    auto spellInfo = SpellInfoBuilder().WithId(TEST_SPELL_ID).BuildUnique();
+    ArenaPet->PetSpellFail(spellInfo.get(), victim, SPELL_FAILED_NOT_MOUNTED);
+
+    EXPECT_EQ(ArenaPet->GetVictim(), victim);
 }
