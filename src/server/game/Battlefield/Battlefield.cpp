@@ -288,6 +288,10 @@ void Battlefield::InvitePlayerToWar(Player* player)
 
     sScriptMgr->OnBattlefieldBeforeInvitePlayerToWar(this, player);
 
+    // Invited players no longer wait (both teams: the team may have changed)
+    for (GuidUnorderedSet& queue : PlayersInQueue)
+        queue.erase(player->GetGUID());
+
     PlayersWillBeKick[player->GetTeamId()].erase(player->GetGUID());
     InvitedPlayers[player->GetTeamId()][player->GetGUID()] = GameTime::GetGameTime().count() + TimeForAcceptInvite;
     player->GetSession()->SendBfInvitePlayerToWar(BattleId, ZoneId, TimeForAcceptInvite);
@@ -463,6 +467,13 @@ bool Battlefield::HasPlayer(Player* player) const
 // Called in WorldSession::HandleBfQueueInviteResponse
 void Battlefield::PlayerAcceptInviteToQueue(Player* player)
 {
+    // Disabled since the invite
+    if (!IsEnabled())
+    {
+        player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId, false, false, false);
+        return;
+    }
+
     // The battle may have started since the queue invite: call the player to it while there is room
     if (IsWarTime())
     {

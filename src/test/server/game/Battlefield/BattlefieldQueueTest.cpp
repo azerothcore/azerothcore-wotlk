@@ -200,3 +200,26 @@ TEST_F(BattlefieldQueueTest, QueueIsFoundAfterATeamChange)
     Field.AskToLeaveQueue(QueuedPlayer);
     EXPECT_TRUE(Field.GetPlayersQueueSet(TEAM_ALLIANCE).empty());
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, BattleInviteTakesThePlayerOutOfTheQueue)
+{
+    TeamId const team = QueuedPlayer->GetTeamId();
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    ASSERT_EQ(Field.GetPlayersQueueSet(team).count(QueuedPlayer->GetGUID()), 1u);
+
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    Field.InvitePlayerToWar(QueuedPlayer);
+    EXPECT_EQ(Field.GetInvitedPlayersMap(team).count(QueuedPlayer->GetGUID()), 1u);
+    EXPECT_TRUE(Field.GetPlayersQueueSet(team).empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, AcceptIsRefusedWhileDisabled)
+{
+    Field.ToggleBattlefield(false);
+    Field.PlayerAcceptInviteToQueue(QueuedPlayer);
+    EXPECT_TRUE(Field.GetPlayersQueueSet(QueuedPlayer->GetTeamId()).empty());
+    ExpectAnswer(false, false, false);
+}
