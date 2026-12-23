@@ -35,6 +35,14 @@ void HomeMovementGenerator<Creature>::DoFinalize(Creature* owner)
     if (arrived)
     {
         owner->LoadCreaturesAddon(true);
+
+        // Home again, a creature is back at full health at once instead of regenerating it tick by tick
+        if (owner->IsAlive() && !owner->IsInCombat() && owner->isRegeneratingHealth())
+        {
+            owner->SetFullHealth();
+            owner->ResetPlayerDamageReq();
+        }
+
         owner->AI()->JustReachedHome();
     }
 
