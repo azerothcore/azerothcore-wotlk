@@ -14051,7 +14051,7 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
         if (!item->freeforall)
             item->is_looted = true;
 
-        --loot->unlootedCount;
+        loot->LowerUnlootedCount(*item);
 
         SendNewItem(newitem, uint32(item->count), false, false, true);
         UpdateLootAchievements(item, loot);

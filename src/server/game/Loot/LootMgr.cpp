@@ -659,6 +659,13 @@ void Loot::AddItem(LootStoreItem const& item)
     }
 }
 
+void Loot::LowerUnlootedCount(LootItem const& item)
+{
+    // Free for all items are counted once per player, without setting is_counted
+    if ((item.freeforall || item.is_counted) && unlootedCount > 0)
+        --unlootedCount;
+}
+
 // Calls processor of corresponding LootTemplate (which handles everything including references)
 bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bool personal, bool noEmptyError, uint16 lootMode /*= LOOT_MODE_DEFAULT*/, WorldObject* lootSource /*= nullptr*/)
 {
@@ -814,6 +821,29 @@ static bool IsAllowedForMasterLootCandidate(LootItem const& item, Group const* g
     }
 
     return false;
+}
+
+void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
+{
+    if (!group || !lootSource)
+        return;
+
+    for (LootItem& item : items)
+    {
+        if (item.is_looted || item.is_counted || item.freeforall)
+            continue;
+
+        // A blocked item can only be given by the master looter. A conditional one isn't listed for a player who
+        // was away when the loot was generated, so they can't take it.
+        if (item.is_blocked ? group->GetLootMethod() != MASTER_LOOT : !item.conditions.empty())
+            continue;
+
+        if (IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID))
+        {
+            ++unlootedCount;
+            item.is_counted = true;
+        }
+    }
 }
 
 QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource)

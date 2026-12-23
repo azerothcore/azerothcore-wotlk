@@ -640,6 +640,98 @@ TEST_F(MasterLootGiveTest, GivingItemNobodyCouldLootAtGenerationKeepsTheLastItem
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, LootingItemNobodyCouldLootAtGenerationKeepsTheLastItem)
+{
+    // Member, the only player who can loot the Alliance-only item, is away while the loot is generated.
+    GroupObj->SetLootMethodForTest(FREE_FOR_ALL);
+    Master->SetRaceForTest(RACE_ORC);
+    FarMember->SetRaceForTest(RACE_ORC);
+    Member->SetGroup(nullptr);
+
+    Corpse->loot.lootOwnerGUID = Master->GetGUID();
+    Corpse->loot.sourceWorldObjectGUID = Corpse->GetGUID();
+    Corpse->loot.AddItem(LootStoreItem(TEST_QUEST_ITEM_B_ID, 0, 100.0f, false, 1, 0, 1, 1));
+    Corpse->loot.AddItem(LootStoreItem(TEST_LOOT_ITEM_ID, 0, 100.0f, false, 1, 0, 1, 1));
+    ASSERT_EQ(Corpse->loot.items.size(), 2u);
+    ASSERT_EQ(Corpse->loot.unlootedCount, 1u);
+
+    Member->SetGroup(GroupObj.get(), 0);
+    Member->SetLootGUID(Corpse->GetGUID());
+
+    InventoryResult msg = EQUIP_ERR_OK;
+    ASSERT_NE(Member->StoreLootItem(0, &Corpse->loot, msg), nullptr);
+    EXPECT_EQ(Member->GetItemCount(TEST_QUEST_ITEM_B_ID), 1u);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+    EXPECT_FALSE(Corpse->loot.isLooted());
+
+    ASSERT_NE(Member->StoreLootItem(1, &Corpse->loot, msg), nullptr);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 0u);
+    EXPECT_TRUE(Corpse->loot.isLooted());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, LowersUnlootedCountOnlyForCountedItems)
+{
+    LootItem item{};
+    Corpse->loot.unlootedCount = 2;
+
+    Corpse->loot.LowerUnlootedCount(item);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 2u);
+
+    item.is_counted = true;
+    Corpse->loot.LowerUnlootedCount(item);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+
+    // Free for all items are counted once per player, without setting is_counted.
+    item.is_counted = false;
+    item.freeforall = true;
+    Corpse->loot.LowerUnlootedCount(item);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 0u);
+
+    Corpse->loot.LowerUnlootedCount(item);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, CountsLeftoverItemOnceACandidateIsBack)
+{
+    // Only Member can loot the Alliance-only item. FarMember can too, but is out of range.
+    GroupObj->SetLootMethodForTest(FREE_FOR_ALL);
+    Master->SetRaceForTest(RACE_ORC);
+    LootItem& item = AddNormalLootItem(TEST_QUEST_ITEM_B_ID, false);
+    item.is_counted = false;
+    Corpse->loot.unlootedCount = 0;
+
+    Member->SetGroup(nullptr);
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_TRUE(Corpse->loot.isLooted());
+
+    Member->SetGroup(GroupObj.get(), 0);
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_TRUE(item.is_counted);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, CountsLeftoverBlockedItemOnlyUnderMasterLoot)
+{
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true);
+    item.is_counted = false;
+    Corpse->loot.unlootedCount = 0;
+
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 0u);
+
+    GroupObj->SetLootMethodForTest(MASTER_LOOT);
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(MasterLootGiveTest, RefusesOutOfRangeMemberInOpenWorld)
 {
     LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true, false);

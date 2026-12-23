@@ -200,6 +200,15 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
             // Copy the extra loot conditions from the item in the loot template
             lt->CopyConditions(&li, it2->conditionLootId);
 
+            // non-conditional one-player only items are counted here,
+            // free for all items are counted in FillFFALoot(),
+            // non-ffa conditionals are counted in FillNonQuestNonFFAConditionalLoot()
+            if ((!li.needs_quest && li.conditions.empty() && !proto->HasFlag(ITEM_FLAG_MULTI_DROP)) || li.is_counted)
+            {
+                ++loot->unlootedCount;
+                li.is_counted = true;
+            }
+
             if (li.needs_quest)
             {
                 loot->quest_items.push_back(li);
@@ -207,14 +216,6 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
             else
             {
                 loot->items.push_back(li);
-            }
-
-            // non-conditional one-player only items are counted here,
-            // free for all items are counted in FillFFALoot(),
-            // non-ffa conditionals are counted in FillNonQuestNonFFAConditionalLoot()
-            if ((!li.needs_quest && li.conditions.empty() && !proto->HasFlag(ITEM_FLAG_MULTI_DROP)) || li.is_counted)
-            {
-                ++loot->unlootedCount;
             }
         }
     }
