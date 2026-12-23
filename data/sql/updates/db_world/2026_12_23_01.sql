@@ -1,3 +1,4 @@
+-- DB update 2026_12_23_00 -> 2026_12_23_01
 --
 DELETE FROM `creature_immunities` WHERE `ID` IN (1972, 1973);
 INSERT INTO `creature_immunities` (`ID`, `SchoolMask`, `DispelTypeMask`, `MechanicsMask`, `Effects`, `Auras`, `ImmuneAoE`, `ImmuneChain`, `Comment`) VALUES
