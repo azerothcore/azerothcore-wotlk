@@ -1542,6 +1542,7 @@ public:
     [[nodiscard]] bool HasQuestForGO(int32 GOId) const;
     [[nodiscard]] bool HasQuest(uint32 questId) const;
     void UpdateForQuestWorldObjects();
+    [[nodiscard]] bool CanItemAffectWorldObjects(uint32 itemId) const;
     [[nodiscard]] bool CanShareQuest(uint32 quest_id) const;
 
     void SendQuestComplete(uint32 quest_id);
