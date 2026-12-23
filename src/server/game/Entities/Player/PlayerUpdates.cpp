@@ -430,6 +430,13 @@ void Player::Update(uint32 p_time)
         RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
     }
 
+    // A teleport above can leave the world: the update then waits for the next map
+    if (_worldObjectUpdatePending && IsInWorld())
+    {
+        _worldObjectUpdatePending = false;
+        UpdateForQuestWorldObjects();
+    }
+
     // On a flight path, local channels only change once the player has stayed in the same zone for 3 seconds
     if (_suppressZoneChannelChangesTimer > 0)
     {

@@ -3079,6 +3079,7 @@ private:
     Optional<float> _farSightDistance = { };
 
     bool _wasOutdoor;
+    bool _worldObjectUpdatePending = false;
 
     PlayerSettingMap m_charSettingsMap;
 

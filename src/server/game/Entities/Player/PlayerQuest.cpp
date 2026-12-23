@@ -1946,8 +1946,9 @@ bool Player::CanItemAffectWorldObjects(uint32 itemId) const
 
 void Player::ItemAddedQuestCheck(uint32 entry, uint32 count)
 {
-    // Decided before the loop: completing a quest can clear its log slot
-    bool const updateWorldObjects = CanItemAffectWorldObjects(entry);
+    // Decided before the loop, which can clear a log slot; sent from Update, after the inventory has changed
+    if (CanItemAffectWorldObjects(entry))
+        _worldObjectUpdatePending = true;
 
     for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
     {
@@ -1983,14 +1984,12 @@ void Player::ItemAddedQuestCheck(uint32 entry, uint32 count)
             }
         }
     }
-
-    if (updateWorldObjects)
-        UpdateForQuestWorldObjects();
 }
 
 void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
 {
-    bool const updateWorldObjects = CanItemAffectWorldObjects(entry);
+    if (CanItemAffectWorldObjects(entry))
+        _worldObjectUpdatePending = true;
 
     for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
     {
@@ -2028,9 +2027,6 @@ void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
             }
         }
     }
-
-    if (updateWorldObjects)
-        UpdateForQuestWorldObjects();
 }
 
 void Player::KilledMonster(CreatureTemplate const* cInfo, ObjectGuid guid)
