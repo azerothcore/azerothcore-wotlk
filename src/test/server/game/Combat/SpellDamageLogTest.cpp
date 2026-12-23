@@ -14,6 +14,7 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SpellAuraEffects.h"
@@ -29,6 +30,7 @@
 namespace
 {
 constexpr uint32 SPELL_DEVOURING_PLAGUE = 2944;
+constexpr uint32 SPELL_SOUL_LINK = 25228;
 constexpr uint32 SPELL_IGNITE_MANA = 19659;
 
 struct SpellDamageLog
@@ -92,7 +94,14 @@ protected:
         TestedPlayer->SetLevel(80);
         TestedPlayer->SetMaxHealth(10000);
         TestedPlayer->SetHealth(10000);
+        ObjectAccessor::AddObject<Player>(TestedPlayer);
         Mob = CreateTestCreature(100, 12345, TEST_FACTION_HOSTILE_TO_ALL);
+        Pet = CreateTestCreature(101, 12346, TEST_FACTION_HOSTILE_TO_MONSTERS);
+        for (TestCreature* creature : { Mob, Pet })
+        {
+            GetTestMap()->GetObjectsStore().Insert<Creature>(creature->GetGUID(), creature);
+            TestedPlayer->GetObjectVisibilityContainer().LinkWorldObjectVisibility(creature);
+        }
 
         SpellDamageLogCapture::Receiver = TestedPlayer->GetSession();
     }
@@ -101,9 +110,15 @@ protected:
     {
         SpellDamageLogCapture::Receiver = nullptr;
         SpellDamageLogCapture::Sent.clear();
-        Mob->RemoveAllAuras();
-        Mob->CleanupCombatState();
+        for (TestCreature* creature : { Mob, Pet })
+        {
+            creature->RemoveAllAuras();
+            creature->CleanupCombatState();
+            TestedPlayer->GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(creature);
+            GetTestMap()->GetObjectsStore().Remove<Creature>(creature->GetGUID());
+        }
         TestedPlayer->RemoveAllAuras();
+        ObjectAccessor::RemoveObject<Player>(TestedPlayer);
         for (uint32 spellId : RegisteredSpells)
             sSpellMgr->SetSpellInfoForTest(spellId, nullptr);
 
@@ -127,10 +142,34 @@ protected:
         aura->GetEffect(EFFECT_0)->PeriodicTick(aura->GetApplicationOfTarget(target->GetGUID()), caster);
     }
 
+    void ExpectSplitFromTestedPlayer(Unit* attacker)
+    {
+        // The pet takes a part of the damage of the player
+        ASSERT_NE(Pet->AddAura(AddSpell(SPELL_SOUL_LINK, SpellInfoBuilder()
+            .WithSchoolMask(SPELL_SCHOOL_MASK_SHADOW)
+            .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_SPLIT_DAMAGE_PCT)
+            .WithEffectBasePoints(0, 20)
+            .WithEffectMiscValue(0, SPELL_SCHOOL_MASK_ALL)), 0x1, TestedPlayer), nullptr);
+
+        DamageInfo damageInfo(attacker, TestedPlayer, 1000, nullptr, SPELL_SCHOOL_MASK_FIRE, DIRECT_DAMAGE);
+        Unit::CalcAbsorbResist(damageInfo);
+
+        EXPECT_EQ(damageInfo.GetDamage(), 800u);
+        EXPECT_EQ(Pet->GetHealth(), 9800u);
+        ASSERT_EQ(SpellDamageLogCapture::Sent.size(), 1u);
+        SpellDamageLog const& log = SpellDamageLogCapture::Sent[0];
+        EXPECT_EQ(log.Attacker, TestedPlayer->GetGUID());
+        EXPECT_EQ(log.Target, Pet->GetGUID());
+        EXPECT_EQ(log.SpellId, SPELL_SOUL_LINK);
+        EXPECT_EQ(log.Damage, 200u);
+        EXPECT_EQ(log.HitInfo, uint32(SPELL_HIT_TYPE_SPLIT));
+    }
+
     SpellDurationEntry PermanentDuration{};
     std::vector<uint32> RegisteredSpells;
     TestPlayer* TestedPlayer = nullptr;
     TestCreature* Mob = nullptr;
+    TestCreature* Pet = nullptr;
 };
 } // namespace
 
@@ -165,4 +204,15 @@ TEST_F(SpellDamageLogTest, PowerBurnTickIsPeriodic)
     EXPECT_EQ(SpellDamageLogCapture::Sent[0].SpellId, SPELL_IGNITE_MANA);
     EXPECT_EQ(SpellDamageLogCapture::Sent[0].Damage, 100u);
     EXPECT_EQ(SpellDamageLogCapture::Sent[0].Periodic, 1);
+}
+
+// The client shows the attacker of a split as the one who passes the damage on
+TEST_F(SpellDamageLogTest, SplitDamageComesFromTheVictim)
+{
+    ExpectSplitFromTestedPlayer(Mob);
+}
+
+TEST_F(SpellDamageLogTest, SplitDamageWithoutAnAttackerIsLogged)
+{
+    ExpectSplitFromTestedPlayer(nullptr);
 }
