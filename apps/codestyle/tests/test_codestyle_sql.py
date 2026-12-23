@@ -120,6 +120,10 @@ EXPECTED_WARNINGS = [
     "`unit_flags` of `creature` overrides the template",
     "JOIN used to change data. Prefer a plain DELETE and INSERT with the values written out.",
     "Character(s) ¦ may not show in every client language",
+    "Colour(s) in a text: |cffff0000 (red), |cff1eff00 (green). Check they are the ones meant.",
+    "Colour code |cff00ff0 is not |c followed by 8 hex digits (AARRGGBB). The client shows it as text.",
+    "Colour not closed with |r, it runs to the end of the text.",
+    "Hashed or encoded value (SHA2). A reviewer can't read what it matches or writes",
     "Column(s) unit_flags of `creature_template` are being changed, these values are sniffed",
     "UPDATE changes AIName, ScriptName in `creature_template`",
     "Column(s) Text, NextPageID, VerifiedBuild of `page_text` are being inserted",
@@ -648,6 +652,113 @@ class RegressionTest(unittest.TestCase):
                 result = self.check(statement)
                 self.assertEqual(result.returncode, 1, result.stdout)
                 self.assertIn("Entries from creature_template should not be deleted", result.stdout)
+
+    def test_colours_of_a_text_are_named(self) -> None:
+        # Also in a text only a Chinese client shows, in upper case, and once per colour
+        result = self.check(
+            "UPDATE `acore_string_locale` SET `content` = '|cffff0000[战场]:|r {}' "
+            "WHERE `entry` = 1 AND `locale` = 'zhCN';\n"
+            "UPDATE `acore_string` SET `content_default` = '|CFF0070DDblue|r |cffFF0000red|r' "
+            "WHERE `entry` = 2;\n".encode("utf-8"))
+        self.assert_clean(result)
+        self.assertIn("Colour(s) in a text: |cffff0000 (red), |cff0070dd (blue). Check", result.stdout)
+        self.assertIn("at lines 1 and 2", result.stdout)
+        self.assertNotIn("not closed", result.stdout)
+        self.assertNotIn("Colour code", result.stdout)
+        self.assertNotIn("\x1b[", result.stdout)
+        for code, name in (("ffffffff", "white"), ("ff808080", "grey"), ("ff000000", "black"),
+                           ("ffff7f00", "orange"), ("ffffff00", "yellow"), ("ff00ccff", "cyan"),
+                           ("ff9932cd", "purple"), ("ffff00ff", "pink")):
+            with self.subTest(code = code):
+                result = self.check(
+                    f"UPDATE `acore_string` SET `content_default` = '|c{code}x|r' WHERE `entry` = 1;\n".encode())
+                self.assertIn(f"|c{code} ({name})", result.stdout)
+
+    def test_colour_is_shown_on_a_console_that_takes_colours(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "case.sql")
+            with open(path, "wb") as file:
+                file.write(b"UPDATE `acore_string` SET `content_default` = '|cff1eff00x|r' WHERE `entry` = 1;\n")
+            environment = dict(os.environ, PYTHONIOENCODING = "utf-8", FORCE_COLOR = "1")
+            environment.pop("NO_COLOR", None)
+            result = subprocess.run(
+                [sys.executable, SCRIPT, "--schema-dir", SCHEMA, path], cwd = REPO_ROOT, env = environment,
+                stdout = subprocess.PIPE, stderr = subprocess.STDOUT, encoding = "utf-8")
+        self.assertIn("\x1b[48;2;30;255;0m  \x1b[49m |cff1eff00 (green)", result.stdout)
+
+    def test_what_is_no_colour_code_is_left_alone(self) -> None:
+        # A colour the core fills in, a pipe written twice, a word after a pipe, a comment
+        result = self.check(
+            b"UPDATE `acore_string` SET `content_default` = '{}x |c{:08x}|Hitem:{}|h[{}]|h|r and |c{}{}|r' "
+            b"WHERE `entry` = 1; -- |cff00 |cffff0000\n"
+            b"UPDATE `command` SET `help` = 'Syntax: .list bank||cffff0000 bank|keyring|currency|cache "
+            b"faction|cfaction |cafe |cdead |cfeature' "
+            b"WHERE `name` = 'x';\n")
+        self.assert_clean(result)
+        self.assertNotIn("Colour", result.stdout)
+        self.assertIn("Client text check: Passed", result.stdout)
+
+    def test_broken_and_open_colour_codes(self) -> None:
+        result = self.check(
+            b"UPDATE `acore_string` SET `content_default` = '|cff00f red, |cffgg0000 and |cfff0000 seven' "
+            b"WHERE `entry` = 1;\n"
+            b"UPDATE `acore_string` SET `content_default` = '|cffff0000a|R then |cff00ff00b' WHERE `entry` = 2;\n"
+            b"UPDATE `acore_string` SET `content_default` = '|c{:08x}open' WHERE `entry` = 3;\n")
+        self.assert_clean(result)
+        self.assertIn("Colour code |cff00f, |cfff0000 is not |c followed by 8 hex digits", result.stdout)
+        # White without its alpha: six letters and no digit
+        white = self.check(b"UPDATE `acore_string` SET `content_default` = '|cffffffText|r' WHERE `entry` = 1;\n")
+        self.assertIn("Colour code |cffffff is not |c followed by 8 hex digits", white.stdout)
+        self.assertIn("Colour not closed with |r", result.stdout)
+        self.assertIn("at lines 2 and 3", result.stdout)
+        # |R closes a colour like |r does
+        result = self.check(b"UPDATE `acore_string` SET `content_default` = '|cffff0000a|R' WHERE `entry` = 1;\n")
+        self.assertNotIn("not closed", result.stdout)
+
+    def test_hashed_or_encoded_value_only_warns(self) -> None:
+        result = self.check(
+            b"UPDATE `acore_string_locale` SET `content` = 'x'\n"
+            b"WHERE `entry` = 1 AND `locale` = 'deDE'\n"
+            b"  AND SHA2(`content`, 256) = '70175b1629130e027ab685f0cc9ee027455eba21aa4828f1136329a38c50977d';\n"
+            b"UPDATE `game_tele` SET `name` = unhex('4D79'),\n    `map` = X'4D79'\nWHERE `id` = 2;\n"
+            b"UPDATE `game_tele` SET `name` = 0x4D7953514C4D7953514C WHERE `id` = 3 AND MD5(`name`) = 'x';\n")
+        self.assert_clean(result)
+        self.assertEqual(result.stdout.count("Hashed or encoded value"), 1, result.stdout)
+        self.assertIn("Hashed or encoded value (SHA2, UNHEX, a hex text, MD5).", result.stdout)
+        self.assertIn("at lines 1, 4 and 7", result.stdout)
+        self.assertIn("SQL codestyle check: Warnings", result.stdout)
+        # Each form alone, written on one line
+        for statement, name in ((b"UPDATE `game_tele` SET `name` = X'4D79' WHERE `id` = 2;\n", "a hex text"),
+                                (b"UPDATE `game_tele` SET `name` = 0x4D7953514C4D7953514C WHERE `id` = 3;\n",
+                                 "a hex text"),
+                                (b"UPDATE `game_tele` SET `name` = x'4d79' WHERE `id` = 2;\n", "a hex text"),
+                                (b"UPDATE `game_tele` SET `name` = 'x' WHERE CRC32(`name`) = 1;\n", "CRC32"),
+                                (b"UPDATE `game_tele` SET `name` = 'x' WHERE SHA(`name`) = 'y';\n", "SHA"),
+                                (b"UPDATE `game_tele` SET `name` = md5 ('a') WHERE `id` = 2;\n", "MD5"),
+                                # The "(" of the call may be the first thing on the next line
+                                (b"UPDATE `game_tele` SET `name` = MD5\n('a') WHERE `id` = 2;\n", "MD5")):
+            with self.subTest(statement = statement):
+                result = self.check(statement)
+                self.assert_clean(result)
+                self.assertIn(f"Hashed or encoded value ({name}).", result.stdout)
+        # A column or a table of such a name is no function: it needs its backticks and gets no warning
+        result = self.check(b"UPDATE `game_tele` SET hex = 1 WHERE sha = 2 AND compress = 3;\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        for word in ("hex", "sha", "compress"):
+            self.assertIn(f"Missing backticks around ({word}).", result.stdout)
+        self.assertNotIn("Hashed or encoded value", result.stdout)
+        result = self.check(b"DELETE FROM `compress` WHERE `a` = 1;\nINSERT INTO compress (`a`) VALUES\n(1);\n")
+        self.assertIn("Missing backticks around (compress).", result.stdout)
+        self.assertNotIn("Hashed or encoded value", result.stdout)
+        result = self.check(
+            b"CREATE TABLE IF NOT EXISTS compress (\n  `a` INT NOT NULL,\n  KEY hex (`a`)\n) ENGINE=InnoDB;\n"
+            b"CREATE TABLE sha (\n  `a` INT NOT NULL\n) ENGINE=InnoDB;\n")
+        self.assertNotIn("Hashed or encoded value", result.stdout)
+        # Not one: the word in a text or a comment, a column of that name, a number as wide as 64 bits
+        result = self.check(
+            b"UPDATE `game_tele` SET `name` = 'MD5(x) and SHA2(y)', `md5` = 1, `map` = `hex` -- UNHEX('00')\n"
+            b"WHERE `id` = 0xFFFFFFFFFFFFFFFF;\n")
+        self.assertNotIn("Hashed or encoded value", result.stdout)
 
     def test_blank_line_at_the_end_of_a_file_is_reported(self) -> None:
         result = self.check(b"SET @A := 1;\n\n")

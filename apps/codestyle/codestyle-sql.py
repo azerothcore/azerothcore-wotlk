@@ -17,6 +17,7 @@ and in a GitHub Actions log the lines are coloured unless --no-color or NO_COLOR
 Full description of every check: apps/codestyle/README.md
 """
 import argparse
+import colorsys
 import io
 import os
 import sys
@@ -530,6 +531,7 @@ def check_file(path: str) -> None:
             column_type_check(file, file_path)
             use_statement_check(file, file_path)
             mysql_compatibility_check(file, file_path)
+            unreadable_value_check(file, file_path)
             bitwise_mask_check(file, file_path)
             compact_queries_check(file, file_path)
             value_range_check(file, file_path)
@@ -1273,10 +1275,11 @@ def backtick_check(file: io, file_path: str) -> None:
         re.IGNORECASE | re.DOTALL
     )
 
-    # Make sure to ignore values enclosed in single- and doublequotes
-    quote_pattern = re.compile(r"'(?:\\'|[^'])*'|\"(?:\\\"|[^\"])*\"")
+    # Make sure to ignore values enclosed in single- and doublequotes, with the X of a hex text X'4D79'
+    quote_pattern = re.compile(r"(?:\b[xX])?'(?:\\'|[^'])*'|\"(?:\\\"|[^\"])*\"")
 
-    for line_number, line in enumerate(file, start=1):
+    lines = file.readlines()
+    for line_number, line in enumerate(lines, start=1):
         # Ignore comments
         if line.strip().startswith(('--', '#')):
             continue
@@ -1285,13 +1288,15 @@ def backtick_check(file: io, file_path: str) -> None:
         sanitized_line = quote_pattern.sub('', line)
         # Strip inline comments (safe to do after removing quoted strings)
         sanitized_line = re.sub(r'(?:--|#).*$', '', sanitized_line)
-        matches = pattern.findall(sanitized_line)
+        next_line = lines[line_number] if line_number < len(lines) else ""
 
-        for clause, content in matches:
+        for clause in pattern.finditer(sanitized_line):
+            content = clause.group(2)
             # Find all words and exclude @variables
-            words = re.findall(r'\b(?<!@)([a-zA-Z_][a-zA-Z0-9_]*)\b', content)
+            words = re.finditer(r'\b(?<!@)([a-zA-Z_][a-zA-Z0-9_]*)\b', content)
 
-            for word in words:
+            for found in words:
+                word = found.group(1)
                 # Skip MySQL keywords
                 if word.upper() in {"SELECT", "FROM", "JOIN", "WHERE", "GROUP", "BY", "ORDER",
                                     "DELETE", "UPDATE", "INSERT", "INTO", "SET", "VALUES", "AND",
@@ -1310,6 +1315,15 @@ def backtick_check(file: io, file_path: str) -> None:
                                     "IF", "ELSEIF", "LOOP", "WHILE", "DO", "HANDLER", "LEAVE",
                                     "ITERATE", "DECLARE", "CURSOR", "FETCH", "OPEN", "CLOSE"}:
                     continue
+                # Called as a function these get a warning of their own: the name with its "(" behind
+                # it, on this line or as the first thing on the next. A column of that name, and a
+                # table (INSERT INTO compress (...)), is still a name left without backticks.
+                if word.upper() in UNREADABLE_FUNCTION_NAMES:
+                    behind = sanitized_line[clause.start(2) + found.end():]
+                    called = behind.lstrip().startswith("(") or (
+                        not behind.strip() and next_line.lstrip().startswith("("))
+                    if called and not NAMES_A_TABLE.search(sanitized_line[:clause.start(2) + found.start()]):
+                        continue
 
                 # Make sure the word is enclosed in backticks
                 if not re.search(rf'`{re.escape(word)}`', content):
@@ -1508,6 +1522,38 @@ def use_statement_check(file: io, file_path: str) -> None:
 
     if check_failed:
         fail_check("USE statement check")
+
+# Functions that hash, encode or encrypt a value, and a text written as hex (X'...', or 0x with
+# more digits than a 64-bit number has). What such a statement matches or writes can't be read
+# in a review, and a hash of the old value makes the update do nothing on a database that
+# differs from the author's.
+UNREADABLE_FUNCTION_NAMES = ("MD5", "SHA", "SHA1", "SHA2", "CRC32", "HEX", "UNHEX", "TO_BASE64", "FROM_BASE64",
+                             "AES_ENCRYPT", "AES_DECRYPT", "COMPRESS", "UNCOMPRESS")
+UNREADABLE_FUNCTIONS = re.compile(
+    r"\b(" + "|".join(UNREADABLE_FUNCTION_NAMES) + r")\s*\(", re.IGNORECASE)
+# What stands in front of a name that is a table or a key, not a function: INSERT INTO compress (...),
+# CREATE TABLE IF NOT EXISTS compress (...), KEY hex (...)
+NAMES_A_TABLE = re.compile(r"\b(?:INTO|TABLE|KEY|INDEX|REFERENCES)\s+(?:IF\s+NOT\s+EXISTS\s+)?$", re.IGNORECASE)
+HEX_TEXT = re.compile(r"\b(?:X''|0x[0-9A-F]{17,}\b)", re.IGNORECASE)
+
+# Never fails: a value a reviewer can't read is to be looked at, it is not wrong by itself
+def unreadable_value_check(file: io, file_path: str) -> None:
+    lines, sql_lines = read_sql_lines(file)
+    found = []       # the functions, in order of appearance
+    line_numbers = []
+    for first_line, last_line, head, statement in split_statements(sql_lines):
+        names = [found.group(1).upper() for found in UNREADABLE_FUNCTIONS.finditer(statement)
+                 if not NAMES_A_TABLE.search(statement[:found.start()])]
+        if HEX_TEXT.search(statement):
+            names.append("a hex text")
+        if names:
+            line_numbers.append(first_line)
+            found.extend(name for name in names if name not in found)
+    if found:
+        warn_check(
+            "SQL codestyle check",
+            f"Hashed or encoded value ({', '.join(found)}). A reviewer can't read what it matches or writes: write "
+            f"the value itself, and pick the rows by their key. {file_path} at {format_lines(line_numbers)}")
 
 # Syntax MariaDB accepts and MySQL rejects with a syntax error. AzerothCore only supports MySQL
 # (8.0 and later), so a file written and tried on MariaDB must not carry any of it.
@@ -2226,6 +2272,37 @@ def sniffable_data_check(file: io, file_path: str) -> None:
 # out of the .pinfo output for that reason (#25917).
 CLIENT_UNSAFE_CHARACTERS = re.compile("[\u00a6\u2500-\u259f]")
 
+# Colours in a client text: |c or |C, then AARRGGBB in hex. The client does not use the alpha.
+# |r ends the colour. The colour may also be a value the core fills in: |c{} or |c{:08x}.
+# Anything else after |c is no colour code and is shown as it is written, which is fine for a
+# word (bank|currency, faction|cfaction) and a mistake for a code with a digit missing. The two
+# are told apart like this: a broken code is 3 to 7 hex digits with at least one of 0 to 9, or
+# 6 or 7 of the letters a to f (|cffffff, white without its alpha).
+COLOR_CODE = re.compile(r"\|[cC]([0-9a-fA-F]{8})")
+COLOR_OR_RESTORE = re.compile(r"\|[cC](?:[0-9a-fA-F]{8}|\{[^{}]*\})|\|[rR]")
+BROKEN_COLOR_CODE = re.compile(
+    r"\|[cC](?![0-9a-fA-F]{8})(?:(?=[a-fA-F]*[0-9])[0-9a-fA-F]{3,7}|[a-fA-F]{6,7})")
+
+# A word for a colour, for a report without colours and for a reader who does not read hex
+def color_name(red: int, green: int, blue: int) -> str:
+    hue, saturation, value = colorsys.rgb_to_hsv(red / 255, green / 255, blue / 255)
+    if value < 0.2:
+        return "black"
+    if saturation < 0.15:
+        return "white" if value > 0.85 else "grey"
+    degrees = hue * 360
+    for limit, name in ((15, "red"), (45, "orange"), (70, "yellow"), (165, "green"), (200, "cyan"), (260, "blue"),
+                        (290, "purple"), (345, "pink")):
+        if degrees < limit:
+            return name
+    return "red"
+
+# "|cffff0000 (red)", with a block in that colour in front of it on a console that takes colours
+def color_preview(code: str) -> str:
+    red, green, blue = (int(code[index:index + 2], 16) for index in (2, 4, 6))
+    block = f"\x1b[48;2;{red};{green};{blue}m  \x1b[49m " if use_color else ""
+    return f"{block}|c{code} ({color_name(red, green, blue)})"
+
 # The client languages whose own texts use these characters. A text is only shown by one of
 # them when it sits in a column or a row of that language.
 CJK_LOCALES = ("koKR", "zhCN", "zhTW")
@@ -2296,6 +2373,9 @@ def client_text_check(file: io, file_path: str) -> None:
     lines, sql_lines = read_sql_lines(file)
     found = []       # the characters, in order of appearance
     line_numbers = []
+    colors, color_lines = [], []
+    broken, broken_lines = [], []
+    unclosed_lines = []
     previous_last_line = 0
     for first_line, last_line, head, statement in split_statements(sql_lines):
         literals = []
@@ -2312,6 +2392,23 @@ def client_text_check(file: io, file_path: str) -> None:
         exempt = [False] * len(literals) if shares_line else cjk_only_strings(statement, literals)
         for text, line_number, skipped in zip(literals, literal_lines, exempt):
             mark_applicable("Client text check")
+            # Colours read the same in every client language. "||" is a pipe, not the start of a code.
+            codes = text.replace("||", "")
+            for code in COLOR_CODE.findall(codes):
+                if code.lower() not in colors:
+                    colors.append(code.lower())
+                if line_number not in color_lines:
+                    color_lines.append(line_number)
+            for code in BROKEN_COLOR_CODE.findall(codes):
+                if code not in broken:
+                    broken.append(code)
+                if line_number not in broken_lines:
+                    broken_lines.append(line_number)
+            color_open = False
+            for code in COLOR_OR_RESTORE.findall(codes):
+                color_open = code[1] in "cC"
+            if color_open and line_number not in unclosed_lines:
+                unclosed_lines.append(line_number)
             if skipped:
                 continue
             characters = CLIENT_UNSAFE_CHARACTERS.findall(text)
@@ -2324,6 +2421,21 @@ def client_text_check(file: io, file_path: str) -> None:
             "Client text check",
             f"Character(s) {' '.join(found)} may not show in every client language. Use plain ASCII instead, "
             f"such as | and -. {file_path} at {format_lines(line_numbers)}")
+    if colors:
+        warn_check(
+            "Client text check",
+            f"Colour(s) in a text: {', '.join(color_preview(code) for code in colors)}. Check they are the ones "
+            f"meant. {file_path} at {format_lines(color_lines)}")
+    if broken:
+        warn_check(
+            "Client text check",
+            f"Colour code {', '.join(broken)} is not |c followed by 8 hex digits (AARRGGBB). The client shows it as "
+            f"text. {file_path} at {format_lines(broken_lines)}")
+    if unclosed_lines:
+        warn_check(
+            "Client text check",
+            f"Colour not closed with |r, it runs to the end of the text. {file_path} at "
+            f"{format_lines(unclosed_lines)}")
 
 def console_can_print(text: str) -> bool:
     try:

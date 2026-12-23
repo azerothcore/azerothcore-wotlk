@@ -152,6 +152,13 @@ DELETE `gt` FROM `game_tele` `gt` JOIN `game_event` `ge` ON `gt`.`id` = `ge`.`ev
 -- [Client text check] warning: a symbol that is not in the font of every client language
 UPDATE `acore_string` SET `content_default` = '¦ Fixture: {}' WHERE `entry` = 9001;
 
+-- [Client text check] warnings: the colours of a text are named, a code with a digit missing, a colour left open
+UPDATE `acore_string` SET `content_default` = '|cffff0000Fixture|r |cff00ff0 short |cff1eff00open' WHERE `entry` = 9002;
+
+-- [SQL codestyle check] warning: a hash, nobody can read what the statement matches
+UPDATE `acore_string` SET `content_default` = 'Fixture: {}'
+WHERE `entry` = 9003 AND SHA2(`content_default`, 256) = '9f86d081884c7d659a2feaa0c55ad015';
+
 -- [Sniffed data check] warning: the UPDATE changes which script drives the entry
 UPDATE `creature_template` SET `AIName` = 'SmartAI', `ScriptName` = '' WHERE `entry` = 9003;
 

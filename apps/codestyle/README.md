@@ -60,6 +60,13 @@ What each check fails on:
 - **Newline**: a last line without a newline.
 - **SQL codestyle**: any mention of `broadcast_text`, `EntryOrGuid` instead of `entryorguid`, `;;`, a line starting
   with a tab, a file that is not UTF-8.
+  - Only warns: a value that is hashed, encoded or encrypted (`MD5`, `SHA`, `SHA1`, `SHA2`, `CRC32`, `HEX`,
+    `UNHEX`, `TO_BASE64`, `FROM_BASE64`, `AES_ENCRYPT`, `AES_DECRYPT`, `COMPRESS`, `UNCOMPRESS`) or a text written as
+    hex (`X'4D79'`, or `0x` with more digits than a 64-bit number has). A reviewer can't read what such a statement
+    matches or writes, and an `UPDATE` guarded by the hash of the old text does nothing on a database where that
+    text differs. The backtick check does not take these functions for columns when they are called, with their
+    `(` on the same line or first on the next. A column or a table of such a name without backticks still fails
+    it.
 - **INSERT, UPDATE & DELETE safety usage**:
   - `REPLACE INTO`.
   - An `INSERT` whose table has no `DELETE` in the block of `DELETE`s directly above it. That block may also delete from
@@ -132,6 +139,17 @@ What each check fails on:
   texts use these characters: one written to a column of that language (`locale_koKR`, `locale_zhCN`, `locale_zhTW`), or
   in a row or an `UPDATE` whose `locale` column names such a locale (`` `locale` = 'koKR' `` or an `IN` list of such
   locales). The same text in `content_default` is shown by every client and warns.
+  Colours are looked at in every string, whatever the language:
+  - The colours a file writes are named once, so they can be checked without reading hex: `|cffff0000 (red)`. On a
+    console that takes colours a block in that colour stands in front of each. The client reads `|c` or `|C` followed
+    by `AARRGGBB` and does not use the alpha.
+  - A colour code with a digit missing (`|cff00ff0`, `|cffffff`), which the client shows as text. Reported are 3 to
+    7 hex digits after `|c` with at least one of 0 to 9 among them, and 6 or 7 of the letters a to f. A shorter run
+    of letters is taken for a word and not reported.
+  - A colour that is not closed with `|r`. Each string is judged alone: a text put together from several strings
+    (`CONCAT('|cffff0000', 'text', '|r')`) or a colour in a `LIKE` filter warns although nothing is wrong.
+  - Left alone: a colour the core fills in (`|c{}`, `|c{:08x}`), a pipe written twice (`||c...`), and a word after a
+    pipe (`bank|currency`, `faction|cfaction`).
 
 The lists the checks use (`NOT_DELETE_TABLES`, `COMPACT_WARNING_TABLES`, `BITWISE_COLUMNS`, `SPAWN_FLAG_COLUMNS`,
 `BITWISE_WARNING_COLUMNS`, `SNIFFED_COLUMNS`, `SCRIPT_COLUMNS`, `MARIADB_ONLY_SYNTAX`) are at the top of the script or
