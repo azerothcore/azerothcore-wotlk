@@ -20,6 +20,7 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "MovementGenerator.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/AllItemScript.h"
@@ -32,17 +33,21 @@
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <memory>
+#include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 /*
  * The client keeps a cast it sent pending, with its action button lit, until SMSG_SPELL_START / SMSG_SPELL_GO or
- * SMSG_CAST_FAILED comes back with the cast's count and spell. An item use ends the same way.
+ * SMSG_CAST_FAILED comes back with the cast's count and spell. An item use ends the same way, or with an
+ * SMSG_INVENTORY_CHANGE_FAILURE that names the item. Every request the server drops needs one of these answers.
  */
 
 namespace
 {
     constexpr uint32 SPELL_ID = 99431;
+    constexpr uint32 UNKNOWN_SPELL_ID = 99432;
     constexpr uint32 POTION_SPELL_ID = 99433;
     constexpr uint32 CAST_IN_PROGRESS_SPELL_ID = 99434;
     constexpr uint32 POTION_ITEM_ID = 99431;
@@ -70,16 +75,25 @@ namespace
                 copy >> castCount >> spellId >> reason;
                 Casts.emplace_back(castCount, spellId, reason);
             }
+            else if (packet.GetOpcode() == SMSG_INVENTORY_CHANGE_FAILURE)
+            {
+                uint8 error;
+                ObjectGuid item;
+                copy >> error >> item;
+                Items.emplace_back(error, item);
+            }
         }
 
         static void Reset(bool capturing)
         {
             Capturing = capturing;
             Casts.clear();
+            Items.clear();
         }
 
         inline static bool Capturing = false;
         inline static std::vector<CastFailed> Casts;
+        inline static std::vector<std::pair<uint8, ObjectGuid>> Items;
     };
 
     // Kills the player from inside the use of an item, and stops there, before the cast.
@@ -135,7 +149,7 @@ namespace
             ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_SPELL_QUEUE_ENABLED)).WillByDefault(Return(true));
             ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SPELL_QUEUE_WINDOW)).WillByDefault(Return(400));
 
-            for (uint32 spellId : { SPELL_ID, POTION_SPELL_ID, CAST_IN_PROGRESS_SPELL_ID })
+            for (uint32 spellId : { SPELL_ID, UNKNOWN_SPELL_ID, POTION_SPELL_ID, CAST_IN_PROGRESS_SPELL_ID })
             {
                 SpellInfo* spellInfo = SpellInfoBuilder().WithId(spellId).Build();
                 spellInfo->StartRecoveryCategory = GCD_CATEGORY;
@@ -177,7 +191,7 @@ namespace
 
             IntegrationTestFixture::TearDown();
 
-            for (uint32 spellId : { SPELL_ID, POTION_SPELL_ID, CAST_IN_PROGRESS_SPELL_ID })
+            for (uint32 spellId : { SPELL_ID, UNKNOWN_SPELL_ID, POTION_SPELL_ID, CAST_IN_PROGRESS_SPELL_ID })
                 sSpellMgr->SetSpellInfoForTest(spellId, nullptr); // deletes the SpellInfo
 
             auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
@@ -304,4 +318,70 @@ TEST_F(SpellQueueReplyTest, DeathFromQueuedCastAnswersOnlyTheOthers)
     EXPECT_FALSE(_player->IsAlive());
     EXPECT_TRUE(_player->SpellQueue.empty());
     EXPECT_THAT(FailureCapture::Casts, ElementsAre(Quiet(7, SPELL_ID)));
+}
+
+// A spell the player lost while the request was on its way, or one a periodic client trigger aura casts.
+TEST_F(SpellQueueReplyTest, UnknownSpellIsAnswered)
+{
+    CastSpell(8, UNKNOWN_SPELL_ID);
+    EXPECT_THAT(FailureCapture::Casts, ElementsAre(Quiet(8, UNKNOWN_SPELL_ID)));
+}
+
+// The player's own spells and items while controlling another unit.
+TEST_F(SpellQueueReplyTest, OwnCastsWhileControllingCreatureAreAnswered)
+{
+    Item* potion = GivePotion(INVENTORY_SLOT_ITEM_START);
+    _player->m_mover = CreateTestCreature(9435, 9435, TEST_FACTION_HOSTILE_TO_ALL);
+
+    CastSpell(9, SPELL_ID);
+    UseItem(10, potion);
+
+    EXPECT_THAT(FailureCapture::Casts, ElementsAre(Quiet(9, SPELL_ID), Quiet(10, POTION_SPELL_ID)));
+    _player->m_mover = _player;
+}
+
+TEST_F(SpellQueueReplyTest, OwnCastsWhileControllingPlayerAreAnswered)
+{
+    _player->m_mover = CreatePlayer(9432, "Controlled");
+
+    CastSpell(11, SPELL_ID);
+
+    EXPECT_THAT(FailureCapture::Casts, ElementsAre(Quiet(11, SPELL_ID)));
+    _player->m_mover = _player;
+}
+
+// The check that follows the spell check: the player knows the spell, but possesses another unit.
+TEST_F(SpellQueueReplyTest, OwnCastWhilePossessingIsAnswered)
+{
+    QueueTestPlayer* possessed = CreatePlayer(9433, "Possessed");
+    ObjectAccessor::AddObject(static_cast<Player*>(possessed));
+    _player->SetGuidValue(UNIT_FIELD_CHARM, possessed->GetGUID());
+    possessed->AddUnitState(UNIT_STATE_POSSESSED);
+
+    CastSpell(12, SPELL_ID);
+
+    EXPECT_THAT(FailureCapture::Casts, ElementsAre(Quiet(12, SPELL_ID)));
+    _player->SetGuidValue(UNIT_FIELD_CHARM, ObjectGuid::Empty);
+    ObjectAccessor::RemoveObject(static_cast<Player*>(possessed));
+}
+
+// The queued potion is moved to another slot before its turn, another potion takes its place.
+TEST_F(SpellQueueReplyTest, MovedQueuedItemIsNamedInError)
+{
+    Item* potion = GivePotion(INVENTORY_SLOT_ITEM_START);
+    Item* other = GivePotion(INVENTORY_SLOT_ITEM_START + 1);
+    StartGlobalCooldown();
+    UseItem(13, potion);
+    ASSERT_EQ(_player->SpellQueue.size(), 1u);
+
+    _player->RemoveItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, false);
+    _player->RemoveItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START + 1, false);
+    _player->VisualizeItem(INVENTORY_SLOT_ITEM_START, other);
+    _player->VisualizeItem(INVENTORY_SLOT_ITEM_START + 1, potion);
+    EndGlobalCooldown();
+    _player->ProcessSpellQueue();
+
+    ASSERT_EQ(FailureCapture::Items.size(), 1u);
+    EXPECT_EQ(FailureCapture::Items[0].first, uint8(EQUIP_ERR_ITEM_NOT_FOUND));
+    EXPECT_EQ(FailureCapture::Items[0].second, potion->GetGUID());
 }
