@@ -21,6 +21,7 @@
 #include "QueryResult.h"
 #include "Resolver.h"
 #include "SteadyTimer.h"
+#include "StringFormat.h"
 #include "Util.h"
 #include <boost/asio/ip/tcp.hpp>
 #include <memory>

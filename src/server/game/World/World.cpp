@@ -371,31 +371,27 @@ void World::SetInitialWorldSettings()
             startingAreas.push_back({ MAP_OUTLAND, -3961.64f, -13931.2f });
         }
 
-        bool mapWarningShown = false;
         bool vmapWarningShown = false;
         bool mmapWarningShown = !getBoolConfig(CONFIG_ENABLE_MMAPS);
         for (StartingArea const& area : startingAreas)
         {
             GridCoord const grid = Acore::ComputeGridCoord(area.X, area.Y);
 
-            // Missing maps stop the server, outdated ones only log a warning
+            // Maps are required, an outdated one is not loaded and leaves the grid without terrain
             TerrainMapDataReadResult const mapResult =
                 GridTerrainLoader::CheckMap(area.MapId, grid.x_coord, grid.y_coord);
-            if (mapResult == TerrainMapDataReadResult::InvalidMagic)
+            if (mapResult != TerrainMapDataReadResult::Success)
             {
-                if (!mapWarningShown)
-                    LOG_WARN("server.loading", "Map files in '{}maps/' are outdated (first found for map {}, grid {}, "
-                        "{}). They are not loaded, so height, water and zone checks will not work correctly. "
+                if (mapResult == TerrainMapDataReadResult::InvalidMagic)
+                    LOG_FATAL("server.loading", "Map files in '{}maps/' are outdated (first found for map {}, grid {}, "
+                        "{}). They are not loaded, so height, water and zone checks would not work. "
                         "Re-extract your maps with the tools built from this core.",
                         _dataPath, area.MapId, grid.x_coord, grid.y_coord);
+                else
+                    LOG_FATAL("server.loading", "Map file '{}maps/{:03}{:02}{:02}.map' for a starting area is missing "
+                        "or can't be read. Extract your maps with the tools built from this core, or check the DataDir "
+                        "setting in worldserver.conf.", _dataPath, area.MapId, grid.x_coord, grid.y_coord);
 
-                mapWarningShown = true;
-            }
-            else if (mapResult != TerrainMapDataReadResult::Success)
-            {
-                LOG_FATAL("server.loading", "Map file '{}maps/{:03}{:02}{:02}.map' for a starting area is missing or "
-                    "can't be read. Extract your maps with the tools built from this core, or check the DataDir "
-                    "setting in worldserver.conf.", _dataPath, area.MapId, grid.x_coord, grid.y_coord);
                 Acore::WaitBeforeErrorExit();
                 exit(1);
             }
