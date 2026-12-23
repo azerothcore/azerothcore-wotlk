@@ -393,3 +393,56 @@ TEST_F(SpellBatchingCombatTest, AGuardianDespawnedByItsScriptWaitsForItsHits)
         ExpectHitsBeforeItIsGone(summon.get());
     }
 }
+
+// ---- batching on: hits that no longer land
+
+TEST_F(SpellBatchingCombatTest, ASpellThatStopsTheAttackDropsTheSwingsBeforeIt)
+{
+    EnableBatching();
+
+    // a swing can miss, but not 20 in a row
+    for (uint32 i = 0; i < 20; ++i)
+    {
+        NextGameTime();
+        ASSERT_TRUE(_player->Attack(_victim, true));
+        _player->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 1000.0f);
+        _player->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 1000.0f);
+        _player->AttackerStateUpdate(_victim, BASE_ATTACK);
+
+        Cast(_player, _gouge.get(), _victim);
+        EXPECT_EQ(_player->GetVictim(), nullptr); // at the cast, not at the hit
+        PassBoundary(_player);
+        ASSERT_GT(_victim->GetHealth(), MAX_TEST_HEALTH - 100) << "swing " << i;
+        _victim->SetHealth(MAX_TEST_HEALTH);
+    }
+}
+
+TEST_F(SpellBatchingCombatTest, AVanishDropsTheAttackersOwnHits)
+{
+    EnableBatching();
+
+    for (uint32 i = 0; i < 20; ++i)
+    {
+        NextGameTime();
+        _player->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 1000.0f);
+        _player->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 1000.0f);
+        _player->AttackerStateUpdate(_victim, BASE_ATTACK);
+
+        Cast(_player, _damage.get(), _victim);
+        Cast(_player, _vanish.get(), _player);
+        PassBoundary(_player);
+        ASSERT_FALSE(VictimWasHit()) << "swing " << i;
+    }
+}
+
+TEST_F(SpellBatchingCombatTest, ASwingKeepsTheWeaponItWasMadeWith)
+{
+    EnableBatching();
+
+    uint32 const damage = DamageOfASwing([this]()
+    {
+        _player->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 100.0f);
+        _player->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 100.0f);
+    });
+    EXPECT_GT(damage, 500u);
+}

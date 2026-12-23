@@ -500,6 +500,8 @@ public:
     bool IsBatched() const { return _batched; }
     // game time (ms) of the boundary a batched spell's hits resolve on
     uint64 GetBatchResolveTime() const { return _batchResolveTime; }
+    // the caster's own Sanctuary (Vanish) came before the boundary: the spell ends without its effects
+    void DropBatchedHits() { _batchedHitsDropped = true; }
     // hits resolve later than the cast: travel time or batch; state can change in between
     bool HasDelayedHit() const { return m_spellInfo->Speed > 0.0f || _batched; }
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
@@ -826,6 +828,7 @@ public:
     bool _fromPreDeathAura{false};
     bool _projectilePositionUpdated{false};
     bool _batched{false};
+    bool _batchedHitsDropped{false};
     uint64 _batchResolveTime{0};                        // game time (ms) of the boundary the hits resolve on
     uint64 _batchCastTime{0};                           // game time (ms) the batched spell was cast
     bool _missileTrajectoryUpdated{false};

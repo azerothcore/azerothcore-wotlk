@@ -1750,14 +1750,16 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss,
 }
 
 // @todo for melee need create structure as in
-void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType, const bool sittingVictim)
+void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType, const bool sittingVictim,
+    BatchedSwing const* batchedSwing /*= nullptr*/)
 {
     damageInfo->attacker         = this;
     damageInfo->target           = victim;
 
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
     {
-        damageInfo->damages[i].damageSchoolMask = GetMeleeDamageSchoolMask(attackType, i);
+        damageInfo->damages[i].damageSchoolMask = batchedSwing ? batchedSwing->Weapon[i].SchoolMask :
+            uint32(GetMeleeDamageSchoolMask(attackType, i));
         damageInfo->damages[i].damage = 0;
         damageInfo->damages[i].absorb = 0;
         damageInfo->damages[i].resist = 0;
@@ -1807,7 +1809,12 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     // Part 0 always carries attack power damage, so the swing can only be immune if part 0 is immune.
     // Part 1 then blocks immunity only when it carries damage (0 for an empty slot and for creatures).
     if (immunedMask & (1 << 0) && !(immunedMask & (1 << 1)))
-        CalculateMinMaxDamage(attackType, false, true, minDamage, maxDamage, 1);
+    {
+        if (batchedSwing)
+            maxDamage = batchedSwing->Weapon[1].Damage;
+        else
+            CalculateMinMaxDamage(attackType, false, true, minDamage, maxDamage, 1);
+    }
 
     if (immunedMask & (1 << 0) && (immunedMask & (1 << 1) || maxDamage <= 0))
     {
@@ -1835,7 +1842,8 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         uint32 damage = 0;
         uint8 itemDamagesMask = (IsPlayer()) ? (1 << i) : 0;
 
-        damage += CalculateDamage(damageInfo->attackType, false, addPctMods, itemDamagesMask);
+        damage += batchedSwing ? batchedSwing->Weapon[i].Damage :
+            CalculateDamage(damageInfo->attackType, false, addPctMods, itemDamagesMask);
         // Add melee damage bonus
         damage = MeleeDamageBonusDone(damageInfo->target, damage, damageInfo->attackType, nullptr, schoolMask);
         damage = damageInfo->target->MeleeDamageBonusTaken(this, damage, damageInfo->attackType, nullptr, schoolMask);
@@ -2825,23 +2833,20 @@ void Unit::CalcHealAbsorb(HealInfo& healInfo)
 class BatchedMeleeHitEvent : public BasicEvent
 {
 public:
-    BatchedMeleeHitEvent(Unit& owner, ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim,
-        uint64 swingTime, bool nextSwingQueued) : _owner(owner), _victimGuid(victimGuid), _attType(attType),
-        _sittingVictim(sittingVictim), _nextSwingQueued(nextSwingQueued), _swingTime(swingTime) { }
+    BatchedMeleeHitEvent(Unit& owner, uint32 swingId) : _owner(owner), _swingId(swingId) { }
 
     bool Execute(uint64 /*e_time*/, uint32 /*p_time*/) override
     {
-        _owner.ResolveBatchedMeleeHit(_victimGuid, _attType, _sittingVictim, _swingTime, _nextSwingQueued);
-        return true;
+        if (_owner.ResolveBatchedSwing(_swingId))
+            return true;
+
+        _owner.m_Events.AddEvent(this, _owner.m_Events.CalculateTime(1), false);
+        return false;
     }
 
 private:
     Unit& _owner;
-    ObjectGuid _victimGuid;
-    WeaponAttackType _attType;
-    bool _sittingVictim;
-    bool _nextSwingQueued; // a next-swing spell was queued at the swing (dual-wield miss penalty)
-    uint64 _swingTime;
+    uint32 _swingId;
 };
 
 void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_ATTACK*/, bool extra /*= false*/, bool ignoreCasting /*= false*/)
@@ -2934,9 +2939,7 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         // procs. Extra attacks come from a swing already on the boundary and resolve at once, as without batching
         if (IsPlayer() && !extra && SpellBatching::IsEnabled())
         {
-            m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victim->GetGUID(), attType, sittingVictim,
-                GameTime::GetGameTimeMS().count(), nextSwingQueued),
-                m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
+            QueueBatchedSwing(victim, attType, sittingVictim, nextSwingQueued);
             return;
         }
 
@@ -2945,37 +2948,76 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     }
 }
 
-void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime,
-    bool nextSwingQueued)
+void Unit::QueueBatchedSwing(Unit const* victim, WeaponAttackType attType, bool sittingVictim, bool nextSwingQueued)
 {
-    Unit* victim = ObjectAccessor::GetUnit(*this, victimGuid);
-    if (!victim || !IsAlive() || !victim->IsAlive())
-        return;
+    BatchedSwing& swing = _batchedSwings.emplace_back();
+    swing.Id = ++_lastBatchedSwingId;
+    swing.VictimGuid = victim->GetGUID();
+    swing.AttackType = attType;
+    swing.SittingVictim = sittingVictim;
+    swing.NextSwingQueued = nextSwingQueued;
+    swing.SwingTime = GameTime::GetGameTimeMS().count();
 
-    // the victim's state can change between the swing and the boundary (duel end, evade)
-    if (!IsValidAttackTarget(victim))
-        return;
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+    {
+        swing.Weapon[i].SchoolMask = GetMeleeDamageSchoolMask(attType, i);
+        swing.Weapon[i].Damage = CalculateDamage(attType, false, swing.Weapon[i].SchoolMask & SPELL_SCHOOL_MASK_NORMAL,
+            1 << i);
+    }
 
-    // Sanctuary (Vanish) in the swing's batch or after it absorbs the swing, as it does a spell
-    if (SpellBatching::IsAbsorbedBySanctuary(swingTime, victim->m_lastSanctuaryTime))
-        return;
+    m_Events.AddEvent(new BatchedMeleeHitEvent(*this, swing.Id),
+        m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
+}
+
+bool Unit::ResolveBatchedSwing(uint32 swingId)
+{
+    auto itr = std::find_if(_batchedSwings.begin(), _batchedSwings.end(),
+        [swingId](BatchedSwing const& pending) { return pending.Id == swingId; });
+    if (itr == _batchedSwings.end())
+        return true; // dropped
 
     // both weapons on one boundary: the client draws one swing animation per frame, so the second swing waits for the
     // next update pass
     uint64 const now = GameTime::GetGameTimeMS().count();
     if (_lastBatchedSwingTime == now)
-    {
-        m_Events.AddEvent(new BatchedMeleeHitEvent(*this, victimGuid, attType, sittingVictim, swingTime,
-            nextSwingQueued), m_Events.CalculateTime(1));
-        return;
-    }
+        return false;
+
+    BatchedSwing const swing = *itr;
+    _batchedSwings.erase(itr);
+
+    Unit* victim = ObjectAccessor::GetUnit(*this, swing.VictimGuid);
+    if (!victim || !IsAlive() || !victim->IsAlive())
+        return true;
+
+    // the victim's state can change between the swing and the boundary (duel end, evade)
+    if (!IsValidAttackTarget(victim))
+        return true;
+
+    // Sanctuary (Vanish) in the swing's batch or after it absorbs the swing, as it does a spell
+    if (SpellBatching::IsAbsorbedBySanctuary(swing.SwingTime, victim->m_lastSanctuaryTime))
+        return true;
 
     _lastBatchedSwingTime = now;
 
     // attack can be redirected to another target; the dual-wield miss penalty follows the swing's state
-    _batchedSwingNextSwingQueued = nextSwingQueued;
-    ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), attType, sittingVictim);
+    _batchedSwingNextSwingQueued = swing.NextSwingQueued;
+    ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), swing.AttackType, swing.SittingVictim, &swing);
     _batchedSwingNextSwingQueued.reset();
+    return true;
+}
+
+void Unit::DropBatchedSwings(ObjectGuid victimGuid)
+{
+    std::erase_if(_batchedSwings, [victimGuid](BatchedSwing const& swing) { return swing.VictimGuid == victimGuid; });
+}
+
+void Unit::DropBatchedHostileHits()
+{
+    _batchedSwings.clear();
+
+    for (Spell* spell : _batchedSpells)
+        if (!spell->GetSpellInfo()->IsPositive())
+            spell->DropBatchedHits();
 }
 
 bool Unit::HasQueuedNextSwingSpell() const
@@ -2984,10 +3026,11 @@ bool Unit::HasQueuedNextSwingSpell() const
     return spell && spell->IsNextMeleeSwingSpell() && !spell->IsBatched();
 }
 
-void Unit::ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim)
+void Unit::ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim,
+    BatchedSwing const* batchedSwing /*= nullptr*/)
 {
     CalcDamageInfo damageInfo;
-    CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim);
+    CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim, batchedSwing);
 
     // Send log damage message to client
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)

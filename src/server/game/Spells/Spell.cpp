@@ -4336,6 +4336,16 @@ void Spell::_cast(bool skipCheck)
         // Xinef: we get focused to it out of nowhere...
         if (Creature* creatureCaster = unitCaster ? unitCaster->ToCreature() : nullptr)
             creatureCaster->ReleaseFocus(this);
+
+        // Gouge, Blind, Repentance...: stop the attack now and not at the hit, and drop the swings that still wait for
+        // the batch on the same targets, as their damage would break the spell
+        if (_batched && unitCaster && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
+        {
+            unitCaster->AttackStop();
+            for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+                if (targetInfo.missCondition == SPELL_MISS_NONE)
+                    unitCaster->DropBatchedSwings(targetInfo.targetGUID);
+        }
     }
     else
     {
@@ -4480,6 +4490,14 @@ uint64 Spell::handle_delayed(uint64 t_offset)
     {
         // finish the spell if UpdatePointers() returned false, something wrong happened there
         finish(false);
+        return 0;
+    }
+
+    // the caster vanished before the boundary: no effects, threat or combat, only the end of the cast
+    if (_batchedHitsDropped)
+    {
+        _handle_finish_phase();
+        finish(true);
         return 0;
     }
 
@@ -4870,8 +4888,8 @@ void Spell::finish(bool ok)
     if (m_spellInfo->CasterAuraState == AURA_STATE_DEFENSE || m_spellInfo->CasterAuraState == AURA_STATE_HUNTER_PARRY)
         unitCaster->ModifyAuraState(AuraStateType(m_spellInfo->CasterAuraState), false);
 
-    // Stop Attack for some spells
-    if (m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
+    // Stop Attack for some spells (a batched one did it at its cast)
+    if (!_batched && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
         unitCaster->AttackStop();
 }
 

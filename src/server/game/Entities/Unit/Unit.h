@@ -510,6 +510,24 @@ struct CalcDamageInfo
     MeleeHitOutcome hitOutCome;  /// @todo: remove this field (need use TargetState)
 };
 
+// A melee swing that waits for its batch boundary (see SpellBatching.h)
+struct BatchedSwing
+{
+    uint32 Id;
+    ObjectGuid VictimGuid;
+    WeaponAttackType AttackType;
+    bool SittingVictim;
+    bool NextSwingQueued;        // a next-swing spell was queued at the swing (dual-wield miss penalty)
+    uint64 SwingTime;            // game time (ms)
+
+    // rolled at the swing, so that a weapon change before the boundary does not change its damage
+    struct
+    {
+        uint32 SchoolMask;
+        uint32 Damage;
+    } Weapon[MAX_ITEM_PROTO_DAMAGES];
+};
+
 // Spell damage info structure based on structure sending in SMSG_SPELLNONMELEEDAMAGELOG opcode
 struct SpellNonMeleeDamage
 {
@@ -988,9 +1006,8 @@ public:
     [[nodiscard]] ObjectGuid const& GetLastDamagedTargetGuid() const { return _lastDamagedTargetGuid; }
 
     void AttackerStateUpdate (Unit* victim, WeaponAttackType attType = BASE_ATTACK, bool extra = false, bool ignoreCasting = false);
-    // a player's swing, resolved on the next batch boundary (see SpellBatching.h)
-    void ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attType, bool sittingVictim, uint64 swingTime,
-        bool nextSwingQueued);
+    // resolves a player's swing on its batch boundary, unless it was dropped; false: it waits for the next update
+    bool ResolveBatchedSwing(uint32 swingId);
     // a next-swing spell (Heroic Strike) waits for the swing; one that already swung no longer counts
     [[nodiscard]] bool HasQueuedNextSwingSpell() const;
 
@@ -998,6 +1015,8 @@ public:
     void AddBatchedSpell(Spell* spell) { _batchedSpells.push_back(spell); }
     void RemoveBatchedSpell(Spell* spell) { std::erase(_batchedSpells, spell); }
     [[nodiscard]] bool HasBatchedSpells() const { return !_batchedSpells.empty(); }
+    void DropBatchedSwings(ObjectGuid victimGuid);
+    void DropBatchedHostileHits();
 
     // Weapons systems
     [[nodiscard]] bool haveOffhandWeapon() const;
@@ -1276,7 +1295,8 @@ public:
     // Calculate methods
     uint32 CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, uint8 itemDamagesMask = 0);
     virtual void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex = 0) = 0;
-    void CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType = BASE_ATTACK, const bool sittingVictim = false);
+    void CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType = BASE_ATTACK, const bool sittingVictim = false,
+        BatchedSwing const* batchedSwing = nullptr);
     void CalculateSpellDamageTaken(SpellNonMeleeDamage* damageInfo, int32 damage, SpellInfo const* spellInfo, WeaponAttackType attackType = BASE_ATTACK, bool crit = false);
     float CalculateDefaultCoefficient(SpellInfo const* spellInfo, DamageEffectType damagetype) const;
 
@@ -2259,7 +2279,9 @@ protected:
     bool _instantCast;
 
 private:
-    void ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim);
+    void QueueBatchedSwing(Unit const* victim, WeaponAttackType attType, bool sittingVictim, bool nextSwingQueued);
+    void ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim,
+        BatchedSwing const* batchedSwing = nullptr);
 
     // Legacy proc handlers removed - all procs now use AuraScripts and spell_proc table
     bool HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura);
@@ -2307,8 +2329,10 @@ private:
 
     uint32 _lastExtraAttackSpell;
     std::vector<Spell*> _batchedSpells;
+    std::vector<BatchedSwing> _batchedSwings;
+    uint32 _lastBatchedSwingId{0};
     uint64 _lastBatchedSwingTime{0}; // game time a batched swing last resolved
-    std::optional<bool> _batchedSwingNextSwingQueued; // set while a swing resolves
+    std::optional<bool> _batchedSwingNextSwingQueued; // set while a batched swing resolves
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
     ObjectGuid _lastDamagedTargetGuid;
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale

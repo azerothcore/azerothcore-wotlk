@@ -4256,6 +4256,9 @@ void Spell::EffectSanctuary(SpellEffIndex /*effIndex*/)
         }
     }
 
+    // hits of its own that wait for the spell batch would put it back in combat
+    unitTarget->DropBatchedHostileHits();
+
     // Xinef: Set last sanctuary time
     unitTarget->m_lastSanctuaryTime = GameTime::GetGameTimeMS().count();
 }
