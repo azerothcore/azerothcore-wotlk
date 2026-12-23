@@ -18,6 +18,7 @@
 #include "IoContext.h"
 #include "MessageBuffer.h"
 #include "Opcodes.h"
+#include "ServerPktHeader.h"
 #include "Socket.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
@@ -339,4 +340,65 @@ TEST(SessionQueueLimitTest, WorldSocketSendQueueClosesWhenOverDefaultCap)
 
     EXPECT_FALSE(sock->IsOpen());
     EXPECT_TRUE(sock->IsClosed());
+}
+
+TEST(SessionQueueLimitTest, FirstSendBufferIsSizedByQueuedBytesUpToTheSendBufferSize)
+{
+    std::size_t const headroom = WorldSocket::SEND_BUFFER_HEADROOM;
+
+    EXPECT_EQ(WorldSocket::GetFirstSendBufferSize(0, 65536), headroom);
+    EXPECT_EQ(WorldSocket::GetFirstSendBufferSize(124, 65536), 124u + headroom);
+    EXPECT_EQ(WorldSocket::GetFirstSendBufferSize(65536 - headroom - 1, 65536), 65535u);
+    EXPECT_EQ(WorldSocket::GetFirstSendBufferSize(65536 - headroom, 65536), 65536u);
+    EXPECT_EQ(WorldSocket::GetFirstSendBufferSize(1024 * 1024, 65536), 65536u);
+
+    // A configured size below the headroom still wins.
+    EXPECT_EQ(WorldSocket::GetFirstSendBufferSize(124, 1024), 1024u);
+}
+
+TEST(SessionQueueLimitTest, WorldSocketDoesNotAllocateTheWholeSendBufferForASmallPacket)
+{
+    LoopbackPair pair;
+    auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
+    // Too large to allocate: Update() throws if it sizes the buffer by this.
+    sock->SetSendBufferSize(std::numeric_limits<std::size_t>::max());
+
+    std::unique_ptr<WorldPacket> pkt(MakeHeapPacket(SMSG_PONG, 120));
+    sock->SendPacket(*pkt);
+
+    ASSERT_NO_THROW(sock->Update());
+    DrainWriteQueue(pair.IoContext, *sock);
+
+    std::vector<uint8> received(124);
+    EXPECT_EQ(boost::asio::read(pair.ClientSocket, boost::asio::buffer(received)), 124u);
+}
+
+TEST(SessionQueueLimitTest, WorldSocketSendsPacketsUnchangedAndInOrderAcrossBuffers)
+{
+    LoopbackPair pair;
+    auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
+    sock->SetSendBufferSize(32768);
+
+    std::vector<uint8> expected;
+    // Small ones, one over the send buffer size with a 5 byte header, and small ones after it.
+    for (std::size_t const size : { 0u, 120u, 5000u, 40000u, 10u, 3000u })
+    {
+        WorldPacket pkt(SMSG_PONG, size);
+        for (std::size_t i = 0; i < size; ++i)
+            pkt << uint8(size + i);
+
+        ServerPktHeader header(size + 2, SMSG_PONG);
+        expected.insert(expected.end(), header.header, header.header + header.getHeaderLength());
+        if (size > 0)
+            expected.insert(expected.end(), pkt.contents(), pkt.contents() + size);
+
+        sock->SendPacket(pkt);
+    }
+
+    ASSERT_TRUE(sock->Update());
+    DrainWriteQueue(pair.IoContext, *sock);
+
+    std::vector<uint8> received(expected.size());
+    boost::asio::read(pair.ClientSocket, boost::asio::buffer(received));
+    EXPECT_EQ(received, expected);
 }

@@ -25,6 +25,7 @@
 #include "Util.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <atomic>
 #include <boost/asio/ip/tcp.hpp>
 #include <cstddef>
@@ -78,6 +79,13 @@ public:
     static constexpr std::size_t DEFAULT_MAX_RECV_QUEUE_BYTES = 1024 * 1024;
     static constexpr std::size_t DEFAULT_MAX_SEND_QUEUE_BYTES = BaseSocket::DEFAULT_MAX_WRITE_QUEUE_BYTES;
     static constexpr uint32 DEFAULT_PRE_AUTH_TIMEOUT = 30;
+    static constexpr std::size_t SEND_BUFFER_HEADROOM = 4096;
+
+    // Every buffer is zero filled, so no larger than the queue needs plus room for packets queued while it is drained
+    [[nodiscard]] static std::size_t GetFirstSendBufferSize(std::size_t queuedBytes, std::size_t sendBufferSize)
+    {
+        return std::min(queuedBytes + SEND_BUFFER_HEADROOM, sendBufferSize);
+    }
 
     WorldSocket(IoContextTcpSocket&& socket);
     ~WorldSocket();

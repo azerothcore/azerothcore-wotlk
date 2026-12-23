@@ -184,7 +184,7 @@ bool WorldSocket::Update()
     if (_bufferQueue.Dequeue(queued))
     {
         // Allocate buffer only when it's needed but not on every Update() call.
-        MessageBuffer buffer(_sendBufferSize);
+        MessageBuffer buffer(GetFirstSendBufferSize(GetBufferQueueBytes(), _sendBufferSize));
         std::size_t currentPacketSize;
         do
         {
