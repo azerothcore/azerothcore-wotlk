@@ -1997,9 +1997,9 @@ void Group::CountTheRoll(Rolls::iterator rollI)
     }
 
     Loot* loot = roll->getLoot();
-    // The master looter sees conditional items without having them listed
-    if (loot && m_lootMethod != MASTER_LOOT)
-        loot->UncountUnlistedItem(roll->itemSlot);
+    if (loot)
+        loot->UncountUnlistedItem(roll->itemSlot,
+            m_lootMethod == MASTER_LOOT ? ObjectAccessor::FindPlayer(m_masterLooterGuid) : nullptr);
 
     if (loot && loot->sourceGameObject)
     {

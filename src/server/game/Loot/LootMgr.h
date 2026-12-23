@@ -436,8 +436,9 @@ struct Loot
     // near lootSource can get now or is still rolling for. Call it before isLooted() clears the loot.
     void CountItemsForGroup(Group const* group, WorldObject const* lootSource);
 
-    // Takes back the count of a quest or conditional item that a roll left behind and that no player has listed
-    void UncountUnlistedItem(uint32 slot);
+    // Takes back the count of a quest or conditional item that a roll left behind and that no player has listed,
+    // unless masterLooter (null without Master Loot) can still take it
+    void UncountUnlistedItem(uint32 slot, Player const* masterLooter);
 
     // Whether a player still has the loot window of sourceWorldObjectGUID open
     [[nodiscard]] bool HasOpenWindow() const;

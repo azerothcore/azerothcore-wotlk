@@ -917,18 +917,43 @@ TEST_F(MasterLootGiveTest, PassingOnUnlistedQuestItemUncountsIt)
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(MasterLootGiveTest, PassingOnUnlistedItemUnderMasterLootKeepsItCounted)
+TEST_F(MasterLootGiveTest, MasterLooterKeepsOnlyUnlistedItemsTheyCanTake)
 {
     // The leader switched to Master Loot during the roll.
-    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true);
-    item.conditions.push_back(nullptr);
+    Condition condition;
+    condition.ConditionType = CONDITION_ALIVE;
     Corpse->loot.loot_type = LOOT_CORPSE;
+    Corpse->loot.sourceWorldObjectGUID = Corpse->GetGUID();
 
-    GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 1, 1);
-    GroupObj->EndRoll(&Corpse->loot);
+    auto const isCountedAfterRoll = [&](uint32 itemId, bool isQuestItem)
+    {
+        Corpse->loot.items.clear();
+        Corpse->loot.quest_items.clear();
+        Corpse->loot.unlootedCount = 0;
+        Corpse->loot.FinishedByRoll = false;
+        if (isQuestItem)
+            AddQuestLootItem(itemId, true);
+        else
+            AddNormalLootItem(itemId, true).conditions.push_back(&condition);
 
-    EXPECT_TRUE(item.is_counted);
-    EXPECT_FALSE(Corpse->loot.FinishedByRoll);
+        LootItem& item = isQuestItem ? Corpse->loot.quest_items[0] : Corpse->loot.items[0];
+        item.is_blocked = true;
+        item.is_counted = true;
+        Corpse->loot.unlootedCount = 1;
+        GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 1, 1);
+        GroupObj->EndRoll(&Corpse->loot);
+        EXPECT_NE(item.is_counted, Corpse->loot.FinishedByRoll);
+        return item.is_counted;
+    };
+
+    EXPECT_TRUE(isCountedAfterRoll(TEST_LOOT_ITEM_ID, false));
+    // Quest items are shown only to players who have them listed.
+    EXPECT_FALSE(isCountedAfterRoll(TEST_QUEST_ITEM_B_ID, true));
+    // Item of the other faction.
+    EXPECT_FALSE(isCountedAfterRoll(TEST_QUEST_ITEM_A_ID, false));
+
+    Master->SetLootGUID(ObjectGuid::Empty);
+    EXPECT_FALSE(isCountedAfterRoll(TEST_LOOT_ITEM_ID, false));
 }
 
 // cppcheck-suppress syntaxError

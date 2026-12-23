@@ -870,7 +870,7 @@ void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
     }
 }
 
-void Loot::UncountUnlistedItem(uint32 slot)
+void Loot::UncountUnlistedItem(uint32 slot, Player const* masterLooter)
 {
     bool const isQuestItem = slot >= items.size();
     uint32 const index = isQuestItem ? slot - items.size() : slot;
@@ -883,6 +883,12 @@ void Loot::UncountUnlistedItem(uint32 slot)
     for (auto const& [guid, list] : isQuestItem ? PlayerQuestItems : PlayerNonQuestNonFFAConditionalItems)
         if (std::ranges::any_of(*list, [&](QuestItem const& listed) { return listed.index == index; }))
             return;
+
+    // The master looter sees conditional items without having them listed, but can't reopen a corpse for them
+    if (masterLooter && !isQuestItem && (sourceGameObject || masterLooter->GetLootGUID() == sourceWorldObjectGUID) &&
+        (!item.rollWinnerGUID || item.rollWinnerGUID == masterLooter->GetGUID()) &&
+        item.AllowedForPlayer(masterLooter, sourceWorldObjectGUID))
+        return;
 
     LowerUnlootedCount(item);
     item.is_counted = false;
