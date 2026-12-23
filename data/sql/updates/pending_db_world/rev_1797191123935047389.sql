@@ -10,7 +10,7 @@ CREATE TABLE IF NOT EXISTS `spell_batching` (
 -- their own pet or a creature; 1: when a player or their own pet casts them on another unit), spells that never wait,
 -- and stealth openers that do not wait on creatures. Units a player only controls (vehicles, charmed creatures) never
 -- wait.
-DELETE FROM `spell_batching` WHERE `SpellId` IN (20184, 20185, 20186, 20187, 20271, 20425, 21183, 31804, 32220, 53407, 53408, 53725, 54158, 54498, 54499, 68055, 28772, 60995, -20253, -30153, -25912, -25914, -66196, -66198, 66216, -66188, -66215, 12292, 12880, 14201, 14202, 14203, 14204, 57514, 57516, 57518, 57519, 57520, 57521, 57522, 29341, 1833, -9005, -8676);
+DELETE FROM `spell_batching` WHERE `SpellId` IN (20184, 20185, 20186, 20187, 20271, 20425, 21183, 31804, 32220, 53407, 53408, 53725, 54158, 54498, 54499, 68055, 28772, 60995, -20253, -30153, -25912, -25914, -66196, -66198, 66216, -66188, -66215, 12292, 12880, 14201, 14202, 14203, 14204, 57514, 57516, 57518, 57519, 57520, 57521, 57522, 29341, 37506, 1833, -9005, -8676);
 INSERT INTO `spell_batching` (`SpellId`, `Flags`, `Comment`) VALUES
 (20184, 8, 'Judgement of Justice'),
 (20185, 8, 'Judgement of Light'),
@@ -53,6 +53,7 @@ INSERT INTO `spell_batching` (`SpellId`, `Flags`, `Comment`) VALUES
 (57521, 8, 'Enrage'),
 (57522, 8, 'Enrage'),
 (29341, 2, 'Shadowburn'),
+(37506, 2, 'Scatter Shot (stops Auto Shot)'),
 (1833, 4, 'Cheap Shot'),
 (-9005, 4, 'Pounce'),
 (-8676, 4, 'Ambush');
