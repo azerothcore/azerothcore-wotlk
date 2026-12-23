@@ -41,6 +41,7 @@
 #include "WorldPacket.h"
 #include <algorithm>
 #include <boost/heap/fibonacci_heap.hpp>
+#include <limits>
 
 const CompareThreatLessThan ThreatManager::CompareThreat;
 
@@ -990,7 +991,8 @@ void ThreatManager::SendThreatListToClients(bool newHighest) const
         if (!ref->IsAvailable())
             continue;
         data << ref->GetVictim()->GetPackGUID();
-        data << uint32(ref->GetThreat() * 100);
+        // the client reads the value as a signed number
+        data << int32(std::min<double>(ref->GetThreat() * 100, std::numeric_limits<int32>::max()));
         ++count;
     }
     data.put<uint32>(countPos, count);
