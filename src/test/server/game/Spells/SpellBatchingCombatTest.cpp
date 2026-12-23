@@ -443,7 +443,7 @@ TEST_F(SpellBatchingCombatTest, AProjectileThatStopsTheAttackDropsTheSwingsAroun
     shot->Effects[0].ApplyAuraName = SPELL_AURA_DUMMY;
     shot->Speed = 1000.0f; // arrives after 5 ms, before the boundary
 
-    auto damageAroundTheShot = [&](bool swingFirst)
+    auto damageAroundTheShot = [&](bool swingFirst, bool immuneOnArrival = false)
     {
         WaitForAnEarlyBatch();
         _victim->SetHealth(MAX_TEST_HEALTH);
@@ -454,7 +454,9 @@ TEST_F(SpellBatchingCombatTest, AProjectileThatStopsTheAttackDropsTheSwingsAroun
         if (!swingFirst)
             Swing();
 
+        _victim->ApplySpellImmune(0, IMMUNITY_ID, shot->Id, immuneOnArrival);
         PassBoundary(_player);
+        _victim->ApplySpellImmune(0, IMMUNITY_ID, shot->Id, false);
         return MAX_TEST_HEALTH - _victim->GetHealth();
     };
 
@@ -466,11 +468,10 @@ TEST_F(SpellBatchingCombatTest, AProjectileThatStopsTheAttackDropsTheSwingsAroun
         _victim->RemoveAllAuras();
     }
 
-    // a shot that does nothing leaves the swings alone
-    _victim->ApplySpellImmune(0, IMMUNITY_ID, shot->Id, true);
+    // a shot that does nothing on arrival leaves the swings alone
     uint32 damage = 0;
     for (uint32 i = 0; i < 20; ++i)
-        damage += damageAroundTheShot(i % 2);
+        damage += damageAroundTheShot(i % 2, true);
 
     EXPECT_GT(damage, 0u);
 }
