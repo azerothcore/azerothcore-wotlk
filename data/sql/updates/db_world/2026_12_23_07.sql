@@ -1,3 +1,4 @@
+-- DB update 2026_12_23_06 -> 2026_12_23_07
 --
 -- Edge of Madness: each boss is up for 14 days in a 56 day cycle, with no gap and no overlap.
 -- The first starts are in July and August because no time zone changes its clock between them, so they stay exactly
