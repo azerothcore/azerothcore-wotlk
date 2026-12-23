@@ -308,6 +308,19 @@ TEST_F(LootItemStorageTest, ReloadedContainerWithOnlyFreeForAllItemsCanBeLooted)
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
 }
 
+TEST_F(LootItemStorageTest, ReloadedLootIsCountedWhenContainerHasMultiDropFlag)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70014, INVENTORY_SLOT_ITEM_START, true, 0);
+    const_cast<ItemTemplate*>(container->GetTemplate())->Flags = ItemFlags(ITEM_FLAG_HAS_LOOT | ITEM_FLAG_MULTI_DROP);
+    for (LootItem& item : container->loot.items)
+        item.is_counted = false;
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+}
+
 TEST_F(LootItemStorageTest, LootContainerMoneySavesGoldInSameTransaction)
 {
     Item* container = GivePersistedContainer(70003, INVENTORY_SLOT_ITEM_START, false, 500);
