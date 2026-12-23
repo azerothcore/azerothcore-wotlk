@@ -6810,13 +6810,13 @@ void Unit::SendSpellDamageResist(Unit* target, uint32 spellId)
     SendMessageToSet(&data, true);
 }
 
-void Unit::SendSpellDamageImmune(Unit* target, uint32 spellId)
+void Unit::SendSpellDamageImmune(Unit* target, uint32 spellId, bool isPeriodic /*= false*/)
 {
     WorldPacket data(SMSG_SPELLORDAMAGE_IMMUNE, 8 + 8 + 4 + 1);
     data << GetGUID();
     data << target->GetGUID();
     data << uint32(spellId);
-    data << uint8(0); // bool - log format: 0-default, 1-debug
+    data << uint8(isPeriodic); // logged as SPELL_PERIODIC_MISSED, else as DAMAGE_SHIELD_MISSED
     SendMessageToSet(&data, true);
 }
 
