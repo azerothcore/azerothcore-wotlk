@@ -28,7 +28,7 @@ INSERT INTO `spell_batching` (`SpellId`, `Flags`, `Comment`) VALUES
 (54499, 8, 'Heart of the Crusader'),
 (68055, 8, 'Judgements of the Just'),
 (28772, 8, 'Elemental Vulnerability'),
-(60995, 8, 'Demon Charge'),
+(60995, 2, 'Demon Charge'),
 (-20253, 2, 'Intercept'),
 (-30153, 2, 'Intercept'),
 (-25912, 1, 'Holy Shock'),
