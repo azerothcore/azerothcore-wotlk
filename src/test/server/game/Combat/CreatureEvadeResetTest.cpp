@@ -156,3 +156,49 @@ TEST_F(CreatureEvadeResetTest, PlayerDamageRequirementMatchesTheRestoredHealth)
 
     EXPECT_EQ(_creature->GetPlayerDamageReq(), _creature->GetMaxHealth() / 2);
 }
+
+TEST_F(CreatureEvadeResetTest, EvadeFlagLastsUntilArrival)
+{
+    _ai->EnterEvadeMode();
+    EXPECT_TRUE(_creature->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+
+    Arrive(_creature);
+    EXPECT_FALSE(_creature->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+}
+
+TEST_F(CreatureEvadeResetTest, DeathOnTheWayHomeRemovesTheEvadeFlag)
+{
+    _ai->EnterEvadeMode();
+    ASSERT_TRUE(_creature->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+
+    _creature->setDeathState(DeathState::JustDied);
+
+    EXPECT_FALSE(_creature->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+    EXPECT_EQ(_creature->GetHealth(), 0u);
+}
+
+TEST_F(CreatureEvadeResetTest, OtherMovementOnTheWayHomeRemovesTheEvadeFlag)
+{
+    _ai->EnterEvadeMode();
+    ASSERT_TRUE(_creature->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+
+    _creature->GetMotionMaster()->MovePoint(1, 40.0f, 0.0f, 0.0f, FORCED_MOVEMENT_NONE, 0.0f, 0.0f, false);
+
+    EXPECT_FALSE(_creature->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+    EXPECT_FALSE(_ai->ReachedHome);
+    EXPECT_EQ(_creature->GetHealth(), LOW_HEALTH);
+}
+
+TEST_F(CreatureEvadeResetTest, EvadeFlagOfTheSpawnStays)
+{
+    _other->SetUnitFlag(UNIT_FLAG_EVADING_HOME);
+
+    _ai->EnterEvadeMode();
+    _otherAI->EnterEvadeMode();
+    EXPECT_TRUE(_creature->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+    Arrive(_creature);
+    Arrive(_other);
+
+    EXPECT_FALSE(_creature->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+    EXPECT_TRUE(_other->HasUnitFlag(UNIT_FLAG_EVADING_HOME));
+}
