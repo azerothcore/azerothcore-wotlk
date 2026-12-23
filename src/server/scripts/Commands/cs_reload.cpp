@@ -306,6 +306,7 @@ public:
         HandleReloadSkillExtraItemTemplateCommand(handler);
         HandleReloadSpellRequiredCommand(handler);
         HandleReloadSpellAreaCommand(handler);
+        HandleReloadSpellBatchingCommand(handler);
         HandleReloadSpellGroupsCommand(handler);
         HandleReloadSpellLinkedSpellCommand(handler);
         HandleReloadSpellProcsCommand(handler);
