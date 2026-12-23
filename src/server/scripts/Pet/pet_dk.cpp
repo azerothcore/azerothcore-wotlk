@@ -405,7 +405,7 @@ struct npc_pet_dk_army_of_the_dead : public CombatAI
     {
         CombatAI::InitializeAI();
         // Leap targets a friend or an enemy, so CombatAI would cast it on the ghoul itself.
-        std::erase(spells, SPELL_GHOUL_LEAP);
+        std::erase(spells, uint32(SPELL_GHOUL_LEAP));
     }
 
     void Reset() override
