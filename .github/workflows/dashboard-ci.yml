@@ -373,6 +373,13 @@ jobs:
           path: ${{ github.workspace }}/var/ccache
           key: ccache:${{ matrix.os }}:${{ steps.detect.outputs.cc_id }}_${{ steps.detect.outputs.cxx_id }}:${{ github.ref_name }}-${{ github.run_id }}
 
+      - name: Delete old ccache
+        if: always() && github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: ccache:${{ matrix.os }}:${{ steps.detect.outputs.cc_id }}_${{ steps.detect.outputs.cxx_id }}:${{ github.ref_name }}-${{ github.run_id }}
+        run: bash apps/ci/ci-delete-old-ccache.sh
+
       - name: ccache stats (after)
         shell: bash
         run: ccache -s || true
