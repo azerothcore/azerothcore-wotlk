@@ -2068,7 +2068,8 @@ bool WorldObject::CanDetectInvisibilityOf(WorldObject const* obj) const
 
 bool WorldObject::CanDetectStealthOf(WorldObject const* obj, bool checkAlert) const
 {
-    // A unit always detects a target closer than 1.5 yards, in front or behind, whatever its combat reach.
+    // A target closer than 1.5 yards is always detected, in front or behind, whatever the combat reach.
+    // This is an approximation, based on measurements from WoW Classic.
     // Combat reach is only used in the range calculation, for targets in front.
     // One stealth point increases the visibility range by 0.3 yard.
 
