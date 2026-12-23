@@ -1996,7 +1996,11 @@ void Group::CountTheRoll(Rolls::iterator rollI)
             item->is_blocked = false;
     }
 
-    if (Loot* loot = roll->getLoot(); loot && loot->sourceGameObject)
+    Loot* loot = roll->getLoot();
+    if (loot)
+        loot->UncountUnlistedItem(roll->itemSlot);
+
+    if (loot && loot->sourceGameObject)
     {
         loot->CountItemsForGroup(this, loot->sourceGameObject);
 
@@ -2007,6 +2011,8 @@ void Group::CountTheRoll(Rolls::iterator rollI)
             loot->sourceGameObject->SetLootState(GO_JUST_DEACTIVATED);
         }
     }
+    else if (loot && loot->loot_type == LOOT_CORPSE && loot->isLooted())
+        loot->isFinishedByRoll = true;
 
     RollId.erase(rollI);
     delete roll;
