@@ -9992,6 +9992,18 @@ void Player::PetSpellInitialize()
     SendDirectMessage(&data);
 }
 
+namespace
+{
+// The client drops the pet cooldowns it knows on every SMSG_PET_SPELLS and keeps only the ones listed there
+void AppendCharmCooldowns(WorldPacket& data, Unit const* charm)
+{
+    if (charm->IsCreature())
+        charm->GetSpellHistory()->WritePacket<Pet>(data);
+    else
+        data << uint8(0);                                   // the bar of a charmed player has no spells
+}
+}
+
 void Player::PossessSpellInitialize()
 {
     Unit* charm = GetCharm();
@@ -10015,7 +10027,7 @@ void Player::PossessSpellInitialize()
     charmInfo->BuildActionBar(&data);
 
     data << uint8(0);                                       // spells count
-    data << uint8(0);                                       // cooldowns count
+    AppendCharmCooldowns(data, charm);
 
     SendDirectMessage(&data);
 }
@@ -10120,7 +10132,7 @@ void Player::CharmSpellInitialize()
         }
     }
 
-    data << uint8(0);                                       // cooldowns count
+    AppendCharmCooldowns(data, charm);
 
     SendDirectMessage(&data);
 }
