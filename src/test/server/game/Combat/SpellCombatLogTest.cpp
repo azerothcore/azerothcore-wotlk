@@ -20,6 +20,8 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
+#include "SpellMgr.h"
+#include "ThreatManager.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
@@ -30,6 +32,7 @@ namespace
 {
 constexpr uint32 SPELL_EXECUTE_DAMAGE = 20647;
 constexpr uint32 SPELL_SHADOW_WORD_PAIN = 589;
+constexpr uint32 SPELL_DARK_PACT = 18220;
 constexpr uint32 SPELL_SCHOOL_IMMUNITY_AURA = 900002;
 
 class SpellCombatLogCapture : public ServerScript
@@ -91,6 +94,7 @@ protected:
         Target->RemoveAllAuras();
         Target->CleanupCombatState();
         Caster->RemoveAllAuras();
+        sSpellMgr->SetSpellInfoForTest(SPELL_DARK_PACT, nullptr);
         IntegrationTestFixture::TearDown();
     }
 
@@ -177,4 +181,53 @@ TEST_F(SpellCombatLogTest, TriggeredSpellMissIsSentAsACast)
     EXPECT_EQ(targetMask, uint32(TARGET_FLAG_UNIT));
     EXPECT_EQ(target, Target->GetGUID());
     EXPECT_EQ(packet.rpos(), packet.size());
+}
+
+// SMSG_SPELLLOGEXECUTE and SMSG_SPELLENERGIZELOG both show the gain in the combat log and as floating text
+TEST_F(SpellCombatLogTest, PowerDrainShowsTheGainOnce)
+{
+    SpellInfo* darkPact = SpellInfoBuilder()
+        .WithId(SPELL_DARK_PACT)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_SHADOW)
+        .WithEffect(0, SPELL_EFFECT_POWER_DRAIN)
+        .WithEffectBasePoints(0, 300)
+        .WithEffectMiscValue(0, POWER_MANA)
+        .Build();
+    darkPact->Effects[EFFECT_0].ValueMultiplier = 1.0f;
+    sSpellMgr->SetSpellInfoForTest(SPELL_DARK_PACT, darkPact); // the threat looks it up; TearDown deletes it
+
+    Caster->setPowerType(POWER_MANA);
+    Caster->SetMaxPower(POWER_MANA, 10000);
+    Caster->SetPower(POWER_MANA, 1000);
+    Target->setPowerType(POWER_MANA);
+    Target->SetMaxPower(POWER_MANA, 10000);
+    Target->SetPower(POWER_MANA, 5000);
+    TestCreature* mob = CreateTestCreature(101, 12346, TEST_FACTION_HOSTILE_TO_ALL);
+    mob->TestGetThreatMgr().AddThreat(Caster, 0.0f);
+    SpellCombatLogCapture::Sent.clear();
+
+    {
+        Spell spell(Caster, darkPact, TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Target, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+
+    EXPECT_TRUE(SpellCombatLogCapture::Get(SMSG_SPELLENERGIZELOG).empty());
+    EXPECT_EQ(SpellCombatLogCapture::Get(SMSG_SPELLLOGEXECUTE).size(), 1u);
+
+    // The client added the energize log to the power it shows, so it needs the new value now
+    std::vector<WorldPacket> updates = SpellCombatLogCapture::Get(SMSG_POWER_UPDATE);
+    ASSERT_EQ(updates.size(), 1u);
+    ObjectGuid unit;
+    uint8 powerType = 0;
+    uint32 power = 0;
+    updates[0] >> unit.ReadAsPacked() >> powerType >> power;
+    EXPECT_EQ(unit, Caster->GetGUID());
+    EXPECT_EQ(powerType, POWER_MANA);
+    EXPECT_EQ(power, 1300u);
+
+    EXPECT_EQ(Caster->GetPower(POWER_MANA), 1300u);
+    EXPECT_EQ(Target->GetPower(POWER_MANA), 4700u);
+    EXPECT_FLOAT_EQ(mob->TestGetThreatMgr().GetThreat(Caster), 150.0f);
+    mob->CleanupCombatState();
 }
