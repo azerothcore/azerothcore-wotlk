@@ -18,9 +18,30 @@
 #include "LootItemStorage.h"
 #include "DatabaseEnv.h"
 #include "ObjectMgr.h"
+#include "Player.h"
 #include "PreparedStatement.h"
 #include "QueryResult.h"
 #include "Timer.h"
+#include <algorithm>
+
+namespace
+{
+    bool IsTakenByPlayer(LootItem const& item, std::size_t index, QuestItemMap const& playerItems,
+                         ObjectGuid playerGuid)
+    {
+        if (item.is_looted)
+            return true;
+
+        QuestItemMap::const_iterator itr = playerItems.find(playerGuid);
+        if (itr == playerItems.end())
+            return false;
+
+        return std::any_of(itr->second->begin(), itr->second->end(), [index](QuestItem const& playerItem)
+        {
+            return playerItem.index == index && playerItem.is_looted;
+        });
+    }
+}
 
 LootItemStorage::LootItemStorage()
 {
@@ -76,7 +97,7 @@ void LootItemStorage::RemoveEntryFromDB(ObjectGuid containerGUID, uint32 itemid,
     CharacterDatabase.ExecuteOrAppend(trans, stmt);
 }
 
-void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* /*player*/)
+void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* player)
 {
     if (lootItemStore.find(loot->containerGUID) != lootItemStore.end())
     {
@@ -112,47 +133,58 @@ void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* /*player*/)
         trans->Append(stmt);
     }
 
-    // And normal items
-    if (!loot->isLooted())
-        for (LootItemList::const_iterator li = loot->items.begin(); li != loot->items.end(); li++)
+    auto storeItems = [&](LootItemList const& lootItems, QuestItemMap const& playerItems)
+    {
+        for (std::size_t i = 0; i < lootItems.size(); ++i)
         {
+            LootItem const& li = lootItems[i];
+
             // Even if an item is not available for a specific player, it doesn't mean that
             // we are not able to trade this container to another player that is able to loot that item
             // if we don't save it then the item will be lost at player re-login.
-            //if (!li->AllowedForPlayer(player))
+            //if (!li.AllowedForPlayer(player))
             //    continue;
 
-            ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(li->itemid);
-            if (!itemTemplate || itemTemplate->IsCurrencyToken())
+            // Free for all currency tokens are given to the player when the loot is filled
+            if (!sObjectMgr->GetItemTemplate(li.itemid) || IsTakenByPlayer(li, i, playerItems, player->GetGUID()))
                 continue;
 
             uint32 conditionLootId = 0;
-            if (!li->conditions.empty())
+            if (!li.conditions.empty())
             {
-                conditionLootId = li->conditions.front()->SourceGroup;
+                conditionLootId = li.conditions.front()->SourceGroup;
             }
 
-            itemList.emplace_back(li->itemid, li->itemIndex, li->count, li->randomPropertyId, li->randomSuffix, li->follow_loot_rules, li->freeforall, li->is_blocked, li->is_counted,
-                li->is_underthreshold, li->needs_quest, conditionLootId);
+            itemList.emplace_back(li.itemid, li.itemIndex, li.count, li.randomPropertyId, li.randomSuffix,
+                li.follow_loot_rules, li.freeforall, li.is_blocked, li.is_counted, li.is_underthreshold, li.needs_quest,
+                conditionLootId);
 
             uint8 index = 0;
             stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM);
             stmt->SetData(index++, loot->containerGUID.GetCounter());
-            stmt->SetData(index++, li->itemid);
-            stmt->SetData(index++, li->itemIndex);
-            stmt->SetData(index++, li->count);
-            stmt->SetData (index++, li->randomPropertyId);
-            stmt->SetData(index++, li->randomSuffix);
-            stmt->SetData(index++, li->follow_loot_rules);
-            stmt->SetData(index++, li->freeforall);
-            stmt->SetData(index++, li->is_blocked);
-            stmt->SetData(index++, li->is_counted);
-            stmt->SetData(index++, li->is_underthreshold);
-            stmt->SetData(index++, li->needs_quest);
+            stmt->SetData(index++, li.itemid);
+            stmt->SetData(index++, li.itemIndex);
+            stmt->SetData(index++, li.count);
+            stmt->SetData(index++, li.randomPropertyId);
+            stmt->SetData(index++, li.randomSuffix);
+            stmt->SetData(index++, li.follow_loot_rules);
+            stmt->SetData(index++, li.freeforall);
+            stmt->SetData(index++, li.is_blocked);
+            stmt->SetData(index++, li.is_counted);
+            stmt->SetData(index++, li.is_underthreshold);
+            stmt->SetData(index++, li.needs_quest);
             stmt->SetData(index++, conditionLootId);
 
             trans->Append(stmt);
         }
+    };
+
+    // And normal and quest items
+    if (!loot->isLooted())
+    {
+        storeItems(loot->items, loot->GetPlayerFFAItems());
+        storeItems(loot->quest_items, loot->GetPlayerQuestItems());
+    }
 
     CharacterDatabase.CommitTransaction(trans);
 }

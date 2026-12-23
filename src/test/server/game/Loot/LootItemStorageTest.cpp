@@ -216,6 +216,11 @@ protected:
         DrainQueuedStatements();
     }
 
+    void MakeCurrencyToken(uint32 itemId)
+    {
+        const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(itemId))->BagFamily = BAG_FAMILY_MASK_CURRENCY_TOKENS;
+    }
+
     void AutostoreLootItem(uint8 slot)
     {
         WorldPacket pkt(CMSG_AUTOSTORE_LOOT_ITEM, 1);
@@ -319,6 +324,53 @@ TEST_F(LootItemStorageTest, ReloadedLootIsCountedWhenContainerHasMultiDropFlag)
     ReloadContainerLoot(container);
     ASSERT_EQ(container->loot.items.size(), 2u);
     EXPECT_EQ(container->loot.unlootedCount, 2u);
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerKeepsCurrencyToken)
+{
+    AddContainerLootTemplate();
+    MakeCurrencyToken(LOOT_ITEM_ID_B);
+    Item* container = GivePersistedContainer(70015, INVENTORY_SLOT_ITEM_START, true, 0);
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.items[1].itemid, LOOT_ITEM_ID_B);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerDoesNotKeepCurrencyTokenGivenToPlayer)
+{
+    AddContainerLootTemplate();
+    MakeCurrencyToken(LOOT_ITEM_ID_B);
+    Item* container = GivePersistedContainer(70016, INVENTORY_SLOT_ITEM_START, true, 0);
+    container->loot.items[1].freeforall = true;
+    container->loot.items[1].is_counted = false;
+    container->loot.unlootedCount = 1;
+    container->loot.FillNotNormalLootFor(Looter);
+    ASSERT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_B), 1u);
+    ASSERT_EQ(container->loot.unlootedCount, 1u);
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 1u);
+    EXPECT_EQ(container->loot.items[0].itemid, LOOT_ITEM_ID_A);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+    EXPECT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_B), 1u);
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerKeepsQuestItem)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70017, INVENTORY_SLOT_ITEM_START, true, 0);
+    Loot& loot = container->loot;
+    loot.items[1].needs_quest = true;
+    loot.quest_items.push_back(loot.items[1]);
+    loot.items.pop_back();
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(loot.items.size(), 1u);
+    ASSERT_EQ(loot.quest_items.size(), 1u);
+    EXPECT_EQ(loot.quest_items[0].itemid, LOOT_ITEM_ID_B);
+    EXPECT_EQ(loot.unlootedCount, 2u);
 }
 
 TEST_F(LootItemStorageTest, LootContainerMoneySavesGoldInSameTransaction)
