@@ -64,14 +64,15 @@ What each check fails on:
   - `REPLACE INTO`.
   - An `INSERT` whose table has no `DELETE` in the block of `DELETE`s directly above it. That block may also delete from
     dependent tables, and a batch split over several `INSERT`s shares it. A `SET @variable` may sit in it, any other
-    statement ends it. A multi-table `DELETE` (`` DELETE `a` FROM `t` AS `a` JOIN ... ``) opens the tables it removes
-    rows from, not the ones it only joins.
+    statement ends it. A `DELETE` in another form opens the tables it removes rows from, not the ones it only
+    joins: multi-table (`` DELETE `a` FROM `t` AS `a` JOIN ... ``), with a modifier (`DELETE QUICK FROM`), through
+    `USING` (`` DELETE FROM `a` USING `t` AS `a` ``).
   - A plain `DELETE FROM` or an `INSERT INTO` / `INSERT IGNORE INTO` not written on one line, with single spaces and
     the table in backticks. Other forms of `DELETE`, such as a multi-table one, are not held to this.
   - An `INSERT` without its column list.
-  - Only warns: a `JOIN` in a `DELETE`, `UPDATE` or `INSERT`. It is to be avoided where a plain `DELETE` and `INSERT`
-    with the values written out do the same, and fine where they can't: rows whose values differ per server, a large
-    table, a table that is split.
+  - Only warns: a `JOIN` in a `DELETE`, `UPDATE`, `INSERT` or `REPLACE`. It is to be avoided where a plain `DELETE`
+    and `INSERT` with the values written out do the same, and fine where they can't: rows whose values differ per
+    server, a large table, a table that is split.
   - A `DELETE` or `TRUNCATE` on `creature_template`, `gameobject_template`, `item_template` or `quest_template`. The
     `DELETE` forms it knows: plain, with a database name, with a modifier (`DELETE QUICK FROM`), with an alias
     (`` DELETE `a` FROM `t` `a` ``) and `DELETE FROM ... USING`.
@@ -117,7 +118,7 @@ What each check fails on:
   `creature_template_model.Idx` (`Idx` <= 3). MySQL rejects such a statement, so the update can't be imported. The types
   and constraints are read on every run from `data/sql/base` and the `ALTER TABLE`s in `data/sql/updates` (or from
   `--schema-dir`), comments and string contents left out, except an `ALTER TABLE` kept whole in the string of a `SET
-  @variable` for a prepared statement (one built with `CONCAT` is not read); nothing is stored. The statements of an
+  @variable` for a prepared statement (a `SET` that uses `CONCAT` is not read); nothing is stored. The statements of an
   update count in the order they stand, and every `CHECK` of a column has to hold, also after a `MODIFY` of the column.
   A table name used in more than one database is not checked, and neither is a constraint that is more than limits on
   single columns. A finding in a multi-row `INSERT` names the line the statement starts on.

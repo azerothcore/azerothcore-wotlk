@@ -20,6 +20,9 @@ DEALLOCATE PREPARE stmt;
 -- SET @sql = 'ALTER TABLE `prep_fixture` MODIFY `val` TINYINT UNSIGNED NOT NULL DEFAULT 0';
 SET @unused = 1; -- SET @sql = 'ALTER TABLE `prep_fixture` MODIFY `val` TINYINT UNSIGNED NOT NULL DEFAULT 0';
 
+-- Put together by CONCAT, the statement is none of its strings: the first alone would make `val` a signed TINYINT
+SET @sql = CONCAT('ALTER TABLE `prep_fixture` MODIFY `val` TINYINT', ' UNSIGNED NOT NULL DEFAULT 0');
+
 -- A text that starts with ALTER TABLE is data when it is not the string of a SET @variable
 DELETE FROM `prep_fixture_notes` WHERE `id` = 1;
 INSERT INTO `prep_fixture_notes` (`id`, `note`) VALUES

@@ -376,7 +376,9 @@ def get_changed_files(fetch: bool = True) -> list:
         cwd=base_dir,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        # git writes those paths as UTF-8, whatever the encoding of the console is
+        encoding="utf-8",
+        errors="surrogateescape",
         check=True,
     )
     changed_files = []
@@ -450,6 +452,16 @@ def delete_parts(statement: str):
     after = re.split(r"\bWHERE\b", after, maxsplit = 1, flags = re.IGNORECASE)[0]
     return before, after
 
+# A name in table position in the table list of a DELETE: first in the list, after a comma, after
+# JOIN. The second pattern also takes the alias the table is given, in backticks or bare. A bare
+# word that is a keyword is no alias: in `a` JOIN `b` the table `a` has none.
+TABLE_POSITION = r"(?:^|,|\b(?:STRAIGHT_)?JOIN\b)\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?"
+WORDS_AFTER_A_TABLE = ("AS", "ON", "USING", "JOIN", "INNER", "CROSS", "LEFT", "RIGHT", "NATURAL", "STRAIGHT_JOIN",
+                       "PARTITION", "USE", "IGNORE", "FORCE", "ORDER", "LIMIT", "SET")
+TABLE_AND_ALIAS = re.compile(
+    TABLE_POSITION + r"(?:\s+(?:AS\s+)?(?:`(\w+)`|(?!(?:" + "|".join(WORDS_AFTER_A_TABLE) + r")\b)(\w+)))?",
+    re.IGNORECASE)
+
 # The tables out of `tables` a DELETE in one of the less common forms removes rows from:
 # DELETE QUICK FROM `t`, DELETE `a` FROM `t` `a` JOIN ..., DELETE FROM `a` USING `t` `a` ...
 def delete_targets(statement: str, tables: list) -> list:
@@ -461,12 +473,15 @@ def delete_targets(statement: str, tables: list) -> list:
         named = re.match(r"\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", after)
         return [named.group(1)] if named and named.group(1) in tables else []
     targets = set(re.findall(r"\w+", re.sub(r"\.\s*\*", "", before)))
-    found = []
-    for table in tables:
-        aliases = re.findall(r"(?<![\w`])`?" + table + r"`?(?:\s+(?:AS\s+)?`?(\w+)`?)?", after, re.IGNORECASE)
-        if table in targets and aliases or any(alias in targets for alias in aliases):
-            found.append(table)
-    return found
+    # Every name in table position (first in the list, after a comma, after JOIN) with the
+    # alias it is given. A table that has an alias goes by that alias alone, and a name that is
+    # the alias of one table is not another table of that name:
+    #   DELETE `b` FROM `a` AS `b` JOIN `b` AS `c` ...   removes rows from `a`
+    removed = set()
+    for table, quoted_alias, bare_alias in TABLE_AND_ALIAS.findall(after):
+        if (quoted_alias or bare_alias or table) in targets:
+            removed.add(table.lower())
+    return [table for table in tables if table.lower() in removed]
 
 # Every table a DELETE in one of the less common forms removes rows from. A table that is only
 # joined, to pick the rows, is not one of them.
@@ -475,8 +490,7 @@ def deleted_from(statement: str) -> list:
     parts = delete_parts(statement)
     if not parts:
         return []
-    # The names in table position: first in the list, after a comma, after JOIN
-    named = re.findall(r"(?:^|,|\bJOIN\b)\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", parts[1], re.IGNORECASE)
+    named = re.findall(TABLE_POSITION, parts[1], re.IGNORECASE)
     return delete_targets(statement, list(dict.fromkeys(named)))
 
 # The name a merged update has in data/sql/updates/db_*: 2026_12_12_00.sql
@@ -722,7 +736,7 @@ EXACT_INSERT = re.compile(r"INSERT (?:IGNORE )?INTO `([^`]+)`", re.IGNORECASE)
 
 # A statement that changes data, and the JOIN keyword in it (not a column called `join`)
 DATA_STATEMENT = re.compile(r"(?:DELETE|UPDATE|INSERT|REPLACE)\b", re.IGNORECASE)
-JOIN_KEYWORD = re.compile(r"(?<!`)\bJOIN\b(?!`)", re.IGNORECASE)
+JOIN_KEYWORD = re.compile(r"(?<!`)\b(?:STRAIGHT_)?JOIN\b(?!`)", re.IGNORECASE)
 
 def insert_delete_safety_check(file: io, file_path: str) -> None:
     check_failed = False
@@ -1283,7 +1297,7 @@ def backtick_check(file: io, file_path: str) -> None:
                                     "DELETE", "UPDATE", "INSERT", "INTO", "SET", "VALUES", "AND",
                                     "IN", "OR", "REPLACE", "NOT", "BETWEEN",
                                     "DISTINCT", "HAVING", "LIMIT", "OFFSET", "AS", "ON", "INNER", "USING", "RETURNING",
-                                    "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL",
+                                    "LEFT", "RIGHT", "FULL", "OUTER", "CROSS", "NATURAL", "STRAIGHT_JOIN",
                                     "EXISTS", "LIKE", "IS", "NULL", "UNION", "ALL", "ASC", "DESC",
                                     "CASE", "WHEN", "THEN", "ELSE", "END", "CREATE", "TABLE",
                                     "ALTER", "DROP", "DATABASE", "INDEX", "VIEW", "TRIGGER",
@@ -1896,7 +1910,7 @@ SET_VARIABLE = re.compile(r"SET\s+@\w+\s*:?=", re.IGNORECASE)
 #   SET @sql = IF(..., 'ALTER TABLE ...', 'SELECT 1'); PREPARE stmt FROM @sql; EXECUTE stmt;
 # Such a string is added as a statement of its own, right after the SET that holds it, so the
 # statements keep their order. Only a string of a SET @variable counts, and only a whole one:
-# a text in an INSERT that starts with ALTER TABLE is data, and one built with CONCAT is not read.
+# a text in an INSERT that starts with ALTER TABLE is data, and a SET that uses CONCAT is not read.
 def sanitized_sql(content: str, prepared: bool = True) -> str:
     kept = []
     literals = []
@@ -1904,6 +1918,7 @@ def sanitized_sql(content: str, prepared: bool = True) -> str:
     string_quote = ''
     statement_open = False
     statement_is_set = False
+    statement_is_built = False  # uses CONCAT: which of its strings is the statement can't be told
     statement_literals = 0  # where the strings of the statement in progress start
     for line in content.split("\n"):
         strings_before = len(literals)
@@ -1917,9 +1932,12 @@ def sanitized_sql(content: str, prepared: bool = True) -> str:
             if part.strip() and not statement_open:
                 statement_open = True
                 statement_is_set = SET_VARIABLE.match(part.strip()) is not None
+                statement_is_built = False
                 statement_literals = strings_before
+            if statement_open and re.search(r"\bCONCAT(?:_WS)?\s*\(", part, re.IGNORECASE):
+                statement_is_built = True
             if index < len(parts) - 1 and statement_open:  # a ";" ends the statement here
-                if statement_is_set:
+                if statement_is_set and not statement_is_built:
                     for literal in literals[statement_literals:]:
                         if re.match(r"\s*ALTER\s+TABLE\b", literal, re.IGNORECASE):
                             statement = literal.replace("''", "'").replace('""', '"').replace("\\'", "'")

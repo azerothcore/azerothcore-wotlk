@@ -1,8 +1,8 @@
 -- Fixture for apps/codestyle/codestyle-sql.py. Every block provokes the finding named in the comment above it.
 -- Run it with: python apps/codestyle/codestyle-sql.py --dry-run apps/codestyle/tests/fixtures
 -- It lives outside data/sql on purpose and must never be applied to a database.
--- Two findings can't live in a saved file, apps/codestyle/tests/test_codestyle_sql.py generates them:
--- a last line without a newline, and a file that is not UTF-8.
+-- Three findings can't live in a saved file, apps/codestyle/tests/test_codestyle_sql.py generates them:
+-- a last line without a newline, a file that is not UTF-8, and a double semicolon.
 
 -- [Multiple blank lines check] two blank lines in a row
 SET @FIXTURE := 1;

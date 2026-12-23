@@ -21,8 +21,9 @@ Run from the repository root:
 
     python -m unittest discover -s apps/codestyle/tests -v
 
-The fixtures provoke every finding of the script. The tests run it over them and assert that
-each finding is reported in a single run, that a dry run exits 0, and that a clean file passes.
+The fixtures provoke every finding of the script a saved file can hold. The tests run it over them
+and assert that each finding is reported in a single run, that a dry run exits 0, and that a clean
+file passes. The other findings come from small files the tests write themselves.
 """
 import os
 import re
@@ -34,6 +35,7 @@ import unittest
 TESTS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.normpath(os.path.join(TESTS_DIR, "..", "..", ".."))
 SCRIPT = os.path.join("apps", "codestyle", "codestyle-sql.py")
+SCRIPT_FILE = os.path.join(REPO_ROOT, SCRIPT)  # to open it, from whatever directory the tests run
 FIXTURES = os.path.join("apps", "codestyle", "tests", "fixtures")
 # The table definitions of the tests, so they do not depend on the real ones in data/sql
 SCHEMA = os.path.join("apps", "codestyle", "tests", "schema")
@@ -134,7 +136,7 @@ def run_script(*arguments: str) -> subprocess.CompletedProcess:
 class AllErrorsTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        # The two findings a saved fixture can't hold: an editor would add the final newline,
+        # Two of the findings a saved fixture can't hold: an editor would add the final newline,
         # and a file that is not UTF-8 breaks tools that read the repository as text
         cls.temporary = tempfile.TemporaryDirectory()
         cls.undecodable = os.path.join(cls.temporary.name, "0_not_utf8.sql")
@@ -329,7 +331,7 @@ class CleanFileTest(unittest.TestCase):
                 with open(target, "w", encoding = "utf-8", newline = "\n") as file:
                     file.write(content)
 
-            with open(SCRIPT, "r", encoding = "utf-8") as file:
+            with open(SCRIPT_FILE, "r", encoding = "utf-8") as file:
                 write("apps/codestyle/codestyle-sql.py", file.read())
             for path in changed:
                 write(path, "-- as it is on master\n")
@@ -341,7 +343,10 @@ class CleanFileTest(unittest.TestCase):
             for path in changed:
                 write(path, "-- changed on the branch\n")
 
-            environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1")
+            # git's output has to be read as UTF-8 also where that is not the default, as on a Windows
+            # console. These three make it ASCII on Linux, whatever the locale of the machine is.
+            environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1", PYTHONUTF8 = "0",
+                               LC_ALL = "C", PYTHONCOERCECLOCALE = "0")
             result = subprocess.run(
                 [sys.executable, os.path.join(repository, "apps", "codestyle", "codestyle-sql.py"), "--dry-run"],
                 cwd = repository, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
@@ -447,6 +452,25 @@ class RegressionTest(unittest.TestCase):
             b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(1, 'x');\n")
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("No DELETE keyword found before the INSERT", result.stdout)
+        # Nor is a table whose name is the alias of the one rows are removed from
+        result = self.check(
+            b"DELETE `game_event` FROM `game_tele` AS `game_event` JOIN `game_event` AS `x` "
+            b"ON `x`.`eventEntry` = `game_event`.`id`;\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(1, 'x');\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("No DELETE keyword found before the INSERT", result.stdout)
+        # A table without alias followed by a plain JOIN: the joined table is still listed
+        result = self.check(
+            b"DELETE `ge` FROM `game_tele` JOIN `game_event` AS `ge` ON `ge`.`eventEntry` = `game_tele`.`id` "
+            b"WHERE `ge`.`eventEntry` = 1;\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(1, 'x');\n"
+            b"\n"
+            b"DELETE `game_tele`, `game_event` FROM `game_tele` STRAIGHT_JOIN `game_event` "
+            b"ON `game_event`.`eventEntry` = `game_tele`.`id` WHERE `game_tele`.`id` = 2;\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(2, 'x');\n")
+        self.assert_clean(result)
+        self.assertIn("JOIN used to change data", result.stdout)
+        self.assertIn("at lines 1 and 5", result.stdout)
         # Nor is the name a DELETE ... USING gives its table
         result = self.check(
             b"DELETE FROM `game_event` USING `game_tele` AS `game_event` WHERE `game_event`.`id` = 4;\n"
@@ -590,7 +614,7 @@ class RegressionTest(unittest.TestCase):
         # os.path.relpath raises ValueError on Windows when the two paths are on different drives
         import importlib.util
         from unittest import mock
-        spec = importlib.util.spec_from_file_location("codestyle_sql", SCRIPT)
+        spec = importlib.util.spec_from_file_location("codestyle_sql", SCRIPT_FILE)
         module = importlib.util.module_from_spec(spec)
         write_bytecode, sys.dont_write_bytecode = sys.dont_write_bytecode, True  # no __pycache__ beside the script
         try:
@@ -611,6 +635,42 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         self.assertIn("Found 2 statements in a row", result.stdout)
         self.assertIn("at lines 1 and 2", result.stdout)
+
+    def test_template_delete_through_a_join_after_a_table_without_alias(self) -> None:
+        for statement in (
+                b"DELETE `ct` FROM `npc_vendor` JOIN `creature_template` `ct` ON `ct`.`entry` = `npc_vendor`.`entry` "
+                b"WHERE `ct`.`entry` = 1;\n",
+                b"DELETE `creature_template` FROM `npc_vendor` JOIN `creature_template` "
+                b"ON `creature_template`.`entry` = `npc_vendor`.`entry` WHERE `npc_vendor`.`entry` = 1;\n",
+                b"DELETE `ct` FROM `npc_vendor` STRAIGHT_JOIN `creature_template` `ct` "
+                b"ON `ct`.`entry` = `npc_vendor`.`entry` WHERE `ct`.`entry` = 1;\n"):
+            with self.subTest(statement = statement):
+                result = self.check(statement)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn("Entries from creature_template should not be deleted", result.stdout)
+
+    def test_blank_line_at_the_end_of_a_file_is_reported(self) -> None:
+        result = self.check(b"SET @A := 1;\n\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("Multiple blank lines found at the end of", result.stdout)
+
+    def test_dry_run_outside_a_git_repository_skips_the_directory_check(self) -> None:
+        # A copy of the script alone: there is nothing git could compare to
+        with tempfile.TemporaryDirectory() as directory:
+            target = os.path.join(directory, "apps", "codestyle")
+            os.makedirs(target)
+            with open(SCRIPT_FILE, "rb") as source, open(os.path.join(target, "codestyle-sql.py"), "wb") as copy:
+                copy.write(source.read())
+            environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1",
+                               GIT_CEILING_DIRECTORIES = directory)
+            result = subprocess.run(
+                [sys.executable, os.path.join(target, "codestyle-sql.py"), "--dry-run"],
+                cwd = directory, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+                encoding = "utf-8")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertNotIn("Traceback", result.stdout)
+        self.assertIn("Directory check skipped, git could not compare to origin/master", result.stdout)
+        self.assertIn("Directory check: Skipped", result.stdout)
 
     def test_join_using_a_template_table_is_no_delete_from_it(self) -> None:
         result = self.check(
@@ -720,9 +780,9 @@ class RegressionTest(unittest.TestCase):
         self.assertIn("Value 256 does not fit `added` of `prep_fixture` (TINYINT UNSIGNED", result.stdout)
 
     def test_prepared_alter_table_is_only_the_string_of_a_set(self) -> None:
-        # tests/schema: the ALTER after a statement's "--" and the one that is a text in an INSERT change
-        # nothing. `ordered` is added as INT by a prepared ALTER in double quotes, then made SMALLINT by a
-        # plain one below it, and the later statement wins.
+        # tests/schema: the ALTER after a statement's "--", the one that is a text in an INSERT and the
+        # first string of a CONCAT change nothing. `ordered` is added as INT by a prepared ALTER in double
+        # quotes, then made SMALLINT by a plain one below it, and the later statement wins.
         result = self.check(
             b"UPDATE `prep_fixture` SET `val` = 300 WHERE `id` = 1;\n"
             b"UPDATE `prep_fixture` SET `ordered` = 65535 WHERE `id` = 2;\n")
