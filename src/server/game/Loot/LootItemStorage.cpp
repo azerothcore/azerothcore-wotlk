@@ -272,7 +272,7 @@ void LootItemStorage::RemoveStoredLootItem(ObjectGuid containerGUID, uint32 item
 
     StoredLootItemList& itemList = itr->second;
     for (StoredLootItemList::iterator it2 = itemList.begin(); it2 != itemList.end(); ++it2)
-        if (it2->itemid == itemid && it2->count == count)
+        if (it2->itemid == itemid && it2->count == count && it2->itemIndex == itemIndex)
         {
             RemoveEntryFromDB(containerGUID, itemid, count, itemIndex, trans);
             itemList.erase(it2);

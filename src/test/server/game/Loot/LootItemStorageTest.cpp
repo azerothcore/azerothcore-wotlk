@@ -361,6 +361,7 @@ TEST_F(LootItemStorageTest, ReloadedContainerKeepsQuestItem)
 {
     AddContainerLootTemplate();
     Item* container = GivePersistedContainer(70017, INVENTORY_SLOT_ITEM_START, true, 0);
+    const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(LOOT_ITEM_ID_B))->FlagsCu = ITEM_FLAGS_CU_IGNORE_QUEST_STATUS;
     Loot& loot = container->loot;
     loot.items[1].needs_quest = true;
     loot.quest_items.push_back(loot.items[1]);
@@ -371,6 +372,37 @@ TEST_F(LootItemStorageTest, ReloadedContainerKeepsQuestItem)
     ASSERT_EQ(loot.quest_items.size(), 1u);
     EXPECT_EQ(loot.quest_items[0].itemid, LOOT_ITEM_ID_B);
     EXPECT_EQ(loot.unlootedCount, 2u);
+
+    Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_FALSE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+
+    AutostoreLootItem(1);
+    batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+    EXPECT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_B), 1u);
+}
+
+TEST_F(LootItemStorageTest, LootingOneOfTwoEqualItemsRemovesItsOwnStoredEntry)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70018, INVENTORY_SLOT_ITEM_START, true, 0);
+    Loot& loot = container->loot;
+    loot.items[1].itemid = LOOT_ITEM_ID_A;
+    sLootItemStorage->RemoveStoredLoot(container->GetGUID());
+    sLootItemStorage->AddNewStoredLoot(&loot, Looter);
+
+    Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(1);
+
+    loot.clear();
+    loot.containerGUID = container->GetGUID();
+    ASSERT_TRUE(sLootItemStorage->LoadStoredLoot(container, Looter));
+    ASSERT_EQ(loot.items.size(), 1u);
+    EXPECT_EQ(loot.items[0].itemIndex, 0u);
 }
 
 TEST_F(LootItemStorageTest, LootContainerMoneySavesGoldInSameTransaction)
