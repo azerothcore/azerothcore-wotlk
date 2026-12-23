@@ -76,6 +76,8 @@ public:
     std::string GetDebugInfo() const override;
 
 private:
+    void UnSummonAfterBatch();
+
     TempSummonType m_type;
     uint32 m_timer;
     uint32 m_lifetime;

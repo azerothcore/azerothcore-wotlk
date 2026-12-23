@@ -29,7 +29,6 @@ INSERT INTO `spell_batching` (`SpellId`, `Flags`, `Comment`) VALUES
 (68055, 8, 'Judgements of the Just'),
 (28772, 8, 'Elemental Vulnerability'),
 (60995, 8, 'Demon Charge'),
-(67400, 8, 'Zergling Attack'),
 (-20253, 1, 'Intercept'),
 (-30153, 1, 'Intercept'),
 (-25912, 1, 'Holy Shock'),

@@ -27,7 +27,7 @@ namespace
     SpellBatchContext PlayerVsPlayer()
     {
         SpellBatchContext context;
-        context.CasterIsPlayerControlled = true;
+        context.Caster = SpellBatchCaster::PlayerOrPet;
         context.TargetIsPlayerControlled = true;
         return context;
     }
@@ -117,12 +117,19 @@ TEST(SpellBatchingTest, PvEIsBatched)
 TEST(SpellBatchingTest, CreatureCastsAreNotBatchedExceptDrains)
 {
     SpellBatchContext context = PlayerVsPlayer();
-    context.CasterIsPlayerControlled = false;
+    context.Caster = SpellBatchCaster::Other;
     EXPECT_FALSE(SpellBatching::IsBatchedHit(DamageSpell().get(), context));
     EXPECT_TRUE(SpellBatching::IsBatchedHit(DamageSpell(SPELL_EFFECT_HEALTH_LEECH).get(), context));
+}
 
-    context.CasterIsPlayerControlled = true;
-    context.CasterIsTotem = true;
+TEST(SpellBatchingTest, UnitsAPlayerOnlyControlsNeverWait)
+{
+    // vehicles, charmed creatures, totems: not even for a drain or a spell listed for any unit
+    SpellBatchContext context = PlayerVsPlayer();
+    context.Caster = SpellBatchCaster::PlayerDriven;
+    EXPECT_FALSE(SpellBatching::IsBatchedHit(DamageSpell().get(), context));
+    EXPECT_FALSE(SpellBatching::IsBatchedHit(DamageSpell(SPELL_EFFECT_HEALTH_LEECH).get(), context));
+    context.Flags = SPELL_BATCHING_FLAG_ALWAYS_ANY;
     EXPECT_FALSE(SpellBatching::IsBatchedHit(DamageSpell().get(), context));
 }
 
@@ -217,7 +224,7 @@ TEST(SpellBatchingTest, OverrideFlags)
     context.TargetIsCaster = true;
     EXPECT_FALSE(SpellBatching::IsBatchedHit(DamageSpell().get(), context));
     context.TargetIsCaster = false;
-    context.CasterIsPlayerControlled = false;
+    context.Caster = SpellBatchCaster::Other;
     EXPECT_FALSE(SpellBatching::IsBatchedHit(DamageSpell().get(), context));
 
     // ALWAYS_ANY also batches an effect on the caster (enrage procs) and a creature's cast

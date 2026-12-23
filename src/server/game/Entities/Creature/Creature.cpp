@@ -2268,7 +2268,13 @@ void Creature::ForcedDespawn(Milliseconds timeMSToDespawn, Seconds forceRespawnT
 void Creature::DespawnOrUnsummon(Milliseconds msTimeToDespawn /*= 0ms*/, Seconds forcedRespawnTimer /*= 0s*/)
 {
     if (TempSummon* summon = this->ToTempSummon())
+    {
+        // its hits that wait for the spell batch land first (see ForcedUnsummonDelayEvent)
+        if (HasBatchedSpells() && msTimeToDespawn == 0ms)
+            msTimeToDespawn = 1ms;
+
         summon->UnSummon(msTimeToDespawn);
+    }
     else
         ForcedDespawn(msTimeToDespawn, forcedRespawnTimer);
 }

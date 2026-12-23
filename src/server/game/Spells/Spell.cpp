@@ -1000,11 +1000,10 @@ void Spell::PrepareBatchDelay()
     if (!SpellBatching::IsEnabled() || m_spellInfo->Speed > 0.0f)
         return;
 
-    Unit const* unitCaster = m_caster->ToUnit();
+    Unit* unitCaster = m_caster->ToUnit();
 
     SpellBatchContext context;
-    context.CasterIsPlayerControlled = unitCaster && unitCaster->IsCharmedOwnedByPlayerOrPlayer();
-    context.CasterIsTotem = unitCaster && unitCaster->IsTotem();
+    context.Caster = SpellBatching::GetCasterType(unitCaster);
     context.Triggered = IsTriggered() || m_triggeredByAuraSpell.spellInfo;
     context.TriggeredByAura = m_triggeredByAuraSpell.spellInfo != nullptr;
     context.TriggeredByInstantProcAura = context.TriggeredByAura &&
@@ -1046,6 +1045,9 @@ void Spell::PrepareBatchDelay()
     _batched = true;
     _batchCastTime = uint64(GameTime::GetGameTimeMS().count());
     _batchResolveTime = _batchCastTime + delay;
+
+    if (unitCaster)
+        unitCaster->AddBatchedSpell(this);
 }
 
 bool Spell::AlignBatchDelay()
@@ -4795,6 +4797,9 @@ void Spell::finish(bool ok)
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)
         return;
+
+    if (_batched)
+        unitCaster->RemoveBatchedSpell(this);
 
     if (m_spellInfo->IsChanneled())
         unitCaster->UpdateInterruptMask();

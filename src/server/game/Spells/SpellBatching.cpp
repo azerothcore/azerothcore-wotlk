@@ -19,6 +19,7 @@
 #include "EventProcessor.h"
 #include "GameTime.h"
 #include "SpellInfo.h"
+#include "Unit.h"
 #include "World.h"
 #include <algorithm>
 
@@ -188,6 +189,25 @@ uint64 SpellBatching::GetPvPCombatEnd(uint64 now, uint32 window, uint32 timeout,
     return boundaryOf(tick);
 }
 
+SpellBatchCaster SpellBatching::GetCasterType(Unit const* caster)
+{
+    if (!caster)
+        return SpellBatchCaster::Other;
+
+    if (caster->IsPlayer())
+        return SpellBatchCaster::PlayerOrPet;
+
+    if (!caster->IsCharmedOwnedByPlayerOrPlayer())
+        return SpellBatchCaster::Other;
+
+    // the player's own pet or guardian, also while its owner possesses it (Eyes of the Beast)
+    ObjectGuid const charmerGuid = caster->GetCharmerGUID();
+    if (caster->IsGuardian() && !caster->IsVehicle() && (!charmerGuid || charmerGuid == caster->GetOwnerGUID()))
+        return SpellBatchCaster::PlayerOrPet;
+
+    return SpellBatchCaster::PlayerDriven;
+}
+
 bool SpellBatching::IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext const& context)
 {
     // these already resolve on their own timing: travel time, channel ticks, destination delay, auto shot
@@ -195,7 +215,7 @@ bool SpellBatching::IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext c
         spellInfo->IsAutoRepeatRangedSpell())
         return false;
 
-    if (context.Flags & SPELL_BATCHING_FLAG_NEVER)
+    if ((context.Flags & SPELL_BATCHING_FLAG_NEVER) || context.Caster == SpellBatchCaster::PlayerDriven)
         return false;
 
     // checked before the caster and target rules: effects on the caster (enrage procs) and creature spells
@@ -206,9 +226,8 @@ bool SpellBatching::IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext c
     if (context.TargetIsCaster)
         return false;
 
-    // only what a player controls, except drains (a creature's Drain Life waits for the batch too)
-    if ((!context.CasterIsPlayerControlled || context.CasterIsTotem) &&
-        !spellInfo->HasEffect(SPELL_EFFECT_HEALTH_LEECH))
+    // only players and their pets, except drains (a creature's Drain Life waits for the batch too)
+    if (context.Caster == SpellBatchCaster::Other && !spellInfo->HasEffect(SPELL_EFFECT_HEALTH_LEECH))
         return false;
 
     if (context.Flags & SPELL_BATCHING_FLAG_ALWAYS)

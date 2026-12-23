@@ -34,7 +34,9 @@
 #include <array>
 #include <boost/container/flat_map.hpp>
 #include <functional>
+#include <optional>
 #include <utility>
+#include <vector>
 
 #define WORLD_TRIGGER   12999
 
@@ -991,6 +993,11 @@ public:
         bool nextSwingQueued);
     // a next-swing spell (Heroic Strike) waits for the swing; one that already swung no longer counts
     [[nodiscard]] bool HasQueuedNextSwingSpell() const;
+
+    // Hits of this unit that wait for their batch boundary (see SpellBatching.h)
+    void AddBatchedSpell(Spell* spell) { _batchedSpells.push_back(spell); }
+    void RemoveBatchedSpell(Spell* spell) { std::erase(_batchedSpells, spell); }
+    [[nodiscard]] bool HasBatchedSpells() const { return !_batchedSpells.empty(); }
 
     // Weapons systems
     [[nodiscard]] bool haveOffhandWeapon() const;
@@ -2299,6 +2306,7 @@ private:
     bool _vehicleExitVoluntary{false}; // set by ExitVehicle while the CONTROL_VEHICLE aura removal runs _ExitVehicle
 
     uint32 _lastExtraAttackSpell;
+    std::vector<Spell*> _batchedSpells;
     uint64 _lastBatchedSwingTime{0}; // game time a batched swing last resolved
     std::optional<bool> _batchedSwingNextSwingQueued; // set while a swing resolves
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;

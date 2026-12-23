@@ -328,3 +328,68 @@ TEST_F(SpellBatchingCombatTest, OffDeathLeavesTheNextSwingSpell)
     spell->finish(false);
     _controlled->InterruptSpell(CURRENT_MELEE_SPELL);
 }
+
+// ---- batching on: which casters wait
+
+TEST_F(SpellBatchingCombatTest, UnitsAPlayerOnlyControlsHitAtOnce)
+{
+    EnableBatching();
+
+    // an owned unit that is no pet or guardian
+    Cast(_controlled, _damage.get(), _victim);
+    EXPECT_TRUE(VictimWasHit());
+
+    // a vehicle, also when the player summoned it
+    _victim->SetHealth(MAX_TEST_HEALTH);
+    _controlled->AddUnitTypeMask(UNIT_MASK_GUARDIAN | UNIT_MASK_VEHICLE);
+    Cast(_controlled, _damage.get(), _victim);
+    EXPECT_TRUE(VictimWasHit());
+}
+
+TEST_F(SpellBatchingCombatTest, ACharmedPetHitsAtOnce)
+{
+    EnableBatching();
+    _controlled->AddUnitTypeMask(UNIT_MASK_GUARDIAN);
+    _controlled->SetOwnerGUID(_victim->GetGUID());
+    _controlled->SetCharmerGUID(_player->GetGUID());
+
+    Cast(_controlled, _damage.get(), _victim);
+    EXPECT_TRUE(VictimWasHit());
+    _controlled->SetCharmerGUID(ObjectGuid::Empty);
+}
+
+TEST_F(SpellBatchingCombatTest, AVehicleThatDiesAfterItsCastStillHits)
+{
+    // Refurbished Shredder: Self Destruct damages, then kills the vehicle
+    EnableBatching();
+    _controlled->AddUnitTypeMask(UNIT_MASK_VEHICLE);
+    Cast(_controlled, _damage.get(), _victim);
+    _controlled->SetAlive(false);
+    _controlled->SetOwnerGUID(ObjectGuid::Empty);
+    EXPECT_TRUE(VictimWasHit());
+}
+
+TEST_F(SpellBatchingCombatTest, AnExpiringGuardianWaitsForItsHits)
+{
+    EnableBatching();
+    auto summon = CreateGuardian();
+    summon->SetTempSummonType(TEMPSUMMON_TIMED_DESPAWN);
+    summon->SetTimer(10);
+
+    Cast(summon.get(), _damage.get(), _victim);
+    ExpectHitsBeforeItIsGone(summon.get());
+}
+
+TEST_F(SpellBatchingCombatTest, AGuardianDespawnedByItsScriptWaitsForItsHits)
+{
+    // a script that casts and despawns its unit at once or 1 ms later
+    EnableBatching();
+    for (Milliseconds const delay : { 0ms, 1ms })
+    {
+        _victim->SetHealth(MAX_TEST_HEALTH);
+        auto summon = CreateGuardian();
+        Cast(summon.get(), _damage.get(), _victim);
+        summon->DespawnOrUnsummon(delay);
+        ExpectHitsBeforeItIsGone(summon.get());
+    }
+}

@@ -22,6 +22,7 @@
 
 class EventProcessor;
 class SpellInfo;
+class Unit;
 
 // `spell_batching`.`Flags`
 enum SpellBatchingFlags : uint8
@@ -35,11 +36,19 @@ enum SpellBatchingFlags : uint8
                                             SPELL_BATCHING_FLAG_NEVER_VS_CREATURE | SPELL_BATCHING_FLAG_ALWAYS_ANY
 };
 
+// Whose cast it is, for the batching rules
+enum class SpellBatchCaster : uint8
+{
+    Other,          // creatures and gameobjects: only drains and SPELL_BATCHING_FLAG_ALWAYS_ANY spells wait
+    PlayerOrPet,    // a player, or a player's own pet or guardian: the rules apply
+    PlayerDriven    // anything else a player controls (vehicle, charmed or possessed creature, totem, quest summon):
+                    // never waits, as control, faction and kill credit can be gone by the boundary
+};
+
 // What the batching rules need to know about one cast on one target.
 struct SpellBatchContext
 {
-    bool CasterIsPlayerControlled = false;      // a player, or a unit a player owns or charms
-    bool CasterIsTotem = false;
+    SpellBatchCaster Caster = SpellBatchCaster::Other;
     bool TargetIsCaster = false;
     bool TargetIsPlayerControlled = false;
     bool Triggered = false;
@@ -81,6 +90,8 @@ namespace SpellBatching
     // boundary. With 400 ms batches and a 5 s timeout combat lasts 5.2 to 6.8 s. Without a regen tick: that
     // batch + timeout.
     AC_GAME_API uint64 GetPvPCombatEnd(uint64 now, uint32 window, uint32 timeout, uint64 const* nextRegenTick);
+
+    AC_GAME_API SpellBatchCaster GetCasterType(Unit const* caster);
 
     // Whether this spell's hit on one target waits for the next batch.
     AC_GAME_API bool IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext const& context);
