@@ -601,6 +601,8 @@ public:
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
     void PrepareBatchDelay();
+    // whether the target's Sanctuary (Vanish) absorbs this hostile hit
+    bool IsAbsorbedBySanctuary(Unit const* target, uint64 timeDelay) const;
     bool AlignBatchDelay(); // true: the batch boundary has already passed
     bool IsNeedSendToClient(bool go) const;
 

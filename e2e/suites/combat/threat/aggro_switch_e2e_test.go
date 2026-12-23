@@ -37,9 +37,8 @@ func TestAC_28289_ThunderClapPullsAggroWithoutTick(t *testing.T) {
 	const (
 		spellThunderClap  = uint32(47502) // rank 9, 8yd around the caster
 		spellBattleStance = uint32(e2eharness.SpellBattleStance)
-		// The tick-bound core switches 0-1s after the cast; a fixed core within one map update after the hit,
-		// which spell batching (SpellBatching.Window, 400 ms by default) holds until the batch boundary.
-		switchWindow = 650 * time.Millisecond
+		// The tick-bound core switches 0-1s after the cast; a fixed core within one map update.
+		switchWindow = 250 * time.Millisecond
 		trials       = 5
 		// Trial i casts pullSettle + i*tickStagger after the pull, one point per 200ms of the 1s tick.
 		pullSettle  = 1000 * time.Millisecond

@@ -49,12 +49,12 @@ uint32 SpellBatching::GetWindow()
     return sWorld->getIntConfig(CONFIG_SPELL_BATCHING_WINDOW);
 }
 
-uint64 SpellBatching::CalculateBatchEventTime(EventProcessor const& events)
+uint64 SpellBatching::CalculateEventTime(EventProcessor const& events, uint32 queueDelay)
 {
     if (uint32 delay = GetDelayToNextBatch())
         return events.CalculateTime(delay);
 
-    return events.CalculateTime(1);
+    return events.CalculateQueueTime(queueDelay);
 }
 
 bool SpellBatching::IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime)

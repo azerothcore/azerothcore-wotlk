@@ -2941,9 +2941,7 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         }
 
         // attack can be redirected to another target
-        _batchedSwingNextSwingQueued = nextSwingQueued;
         ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), attType, sittingVictim);
-        _batchedSwingNextSwingQueued.reset();
     }
 }
 
@@ -2983,7 +2981,7 @@ void Unit::ResolveBatchedMeleeHit(ObjectGuid victimGuid, WeaponAttackType attTyp
 bool Unit::HasQueuedNextSwingSpell() const
 {
     Spell const* spell = m_currentSpells[CURRENT_MELEE_SPELL];
-    return spell && spell->IsNextMeleeSwingSpell() && spell->getState() == SPELL_STATE_PREPARING;
+    return spell && spell->IsNextMeleeSwingSpell() && !spell->IsBatched();
 }
 
 void Unit::ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim)
@@ -11447,7 +11445,9 @@ void Unit::setDeathState(DeathState s, bool despawn)
         }
         CombatStop(false, /*mutualPvP*/ true, /*keepPvPForOthers*/ true);
         // a melee spell that swung and waits for its spell batch needs a living attacker, as the swing does
-        InterruptSpell(CURRENT_MELEE_SPELL);
+        if (Spell const* meleeSpell = m_currentSpells[CURRENT_MELEE_SPELL])
+            if (meleeSpell->IsBatched())
+                InterruptSpell(CURRENT_MELEE_SPELL);
         ClearComboPointHolders();                           // any combo points pointed to unit lost at it death
 
         if (IsNonMeleeSpellCast(false))
@@ -16319,13 +16319,13 @@ void Unit::CastDelayedSpellWithPeriodicAmount(Unit* caster, uint32 spellId, Aura
     TriggerCastFlags triggerFlags =
         TriggerCastFlags((TRIGGERED_FULL_MASK & ~TRIGGERED_NO_PERIODIC_RESET) | extraTriggerFlags);
 
-    // munching: the DoT lands on the next batch, so procs of one batch overwrite each other; only on a different unit
-    if (this == caster || !SpellBatching::IsEnabled())
+    // xinef: delay only for casting on different unit
+    if (this == caster || !sWorld->getBoolConfig(CONFIG_MUNCHING_BLIZZLIKE))
         caster->CastCustomSpell(spellId, SPELLVALUE_BASE_POINT0, addAmount, this, triggerFlags, nullptr, aurEff,
             caster->GetGUID());
     else
         caster->m_Events.AddEvent(new AuraMunchingQueue(*caster, GetGUID(), addAmount, spellId, aurEff, auraType,
-            triggerFlags), SpellBatching::CalculateBatchEventTime(caster->m_Events));
+            triggerFlags), SpellBatching::CalculateEventTime(caster->m_Events, 400));
 }
 
 void Unit::SendClearTarget()

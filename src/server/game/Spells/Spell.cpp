@@ -2746,6 +2746,27 @@ void Spell::AddDestTarget(SpellDestination const& dest, uint32 effIndex)
     m_destTargets[effIndex] = dest;
 }
 
+bool Spell::IsAbsorbedBySanctuary(Unit const* target, uint64 timeDelay) const
+{
+    uint64 const now = GameTime::GetGameTimeMS().count();
+    bool const delayed = getState() == SPELL_STATE_DELAYED;
+
+    // with spell batching: hits launched in the Sanctuary's batch or before it
+    if (SpellBatching::IsEnabled())
+    {
+        // a batched spell counts from its cast: its delay starts on the spell event's first run, up to a tick later
+        uint64 const launchTime = _batched ? _batchCastTime : (delayed ? now - timeDelay : now);
+        return SpellBatching::IsAbsorbedBySanctuary(launchTime, target->m_lastSanctuaryTime);
+    }
+
+    // Absorb delayed projectiles launched before Sanctuary (e.g. Vanish dodging a Frostbolt in flight)
+    if (delayed)
+        return now - timeDelay <= target->m_lastSanctuaryTime;
+
+    // Absorb instant hostile spells on application within brief window after Sanctuary
+    return target->m_lastSanctuaryTime && now <= target->m_lastSanctuaryTime + 400;
+}
+
 void Spell::DoAllEffectOnTarget(TargetInfo* target)
 {
     Unit* unitCaster = m_caster->ToUnit();
@@ -2789,24 +2810,13 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
     if (effectUnit->IsAlive() != target->alive)
         return;
 
-    // Sanctuary (Vanish) absorbs hostile hits launched in its batch or before it (e.g. a Frostbolt in flight)
-    if (!m_spellInfo->IsPositive())
+    if (!m_spellInfo->IsPositive() && IsAbsorbedBySanctuary(effectUnit, target->timeDelay))
     {
-        uint64 const now = GameTime::GetGameTimeMS().count();
-        // a batched spell counts from its cast: its delay starts on the spell event's first run, up to a tick later
-        uint64 launchTime = getState() == SPELL_STATE_DELAYED ? now - target->timeDelay : now;
-        if (_batched)
-            launchTime = _batchCastTime;
+        // a batched crowd control absorbed this way still breaks stealth (not Sap)
+        if (_batched && m_spellInfo->HasAttribute(SPELL_ATTR0_CU_AURA_CC) && m_spellInfo->Mechanic != MECHANIC_SAPPED)
+            effectUnit->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
 
-        if (SpellBatching::IsAbsorbedBySanctuary(launchTime, effectUnit->m_lastSanctuaryTime))
-        {
-            // a crowd control absorbed this way still breaks stealth (not Sap)
-            if (_batched && m_spellInfo->HasAttribute(SPELL_ATTR0_CU_AURA_CC) &&
-                m_spellInfo->Mechanic != MECHANIC_SAPPED)
-                effectUnit->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
-
-            return;                                         // No missinfo in that case
-        }
+        return;                                             // No missinfo in that case
     }
 
     // Get original caster (if exist) and calculate damage/healing from him data

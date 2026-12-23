@@ -865,11 +865,11 @@ class spell_gen_proc_not_self : public AuraScript
             {
                 ObjectGuid targetGUID = target->GetGUID();
                 uint32 spellID = aurEff->GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell;
-                caster->m_Events.AddEvent([caster, targetGUID, spellID]()
+                caster->m_Events.AddEventAtOffset([caster, targetGUID, spellID]()
                 {
                     if (Unit *target = ObjectAccessor::GetUnit(*caster, targetGUID))
                         caster->CastSpell(target, spellID, true);
-                }, Milliseconds(SpellBatching::CalculateBatchEventTime(caster->m_Events)));
+                }, SpellBatching::IsEnabled() ? Milliseconds(SpellBatching::GetDelayToNextBatch()) : 100ms);
             }
     }
 

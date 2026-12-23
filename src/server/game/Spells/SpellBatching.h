@@ -66,13 +66,13 @@ namespace SpellBatching
     // Configured window in milliseconds, 0 when batching is off.
     AC_GAME_API uint32 GetWindow();
 
-    // Event time of the next batch boundary on this processor; without batching, its next update. For work that has to
-    // run after the current spell: proc casts, DoT munching, spell magnet charges.
-    AC_GAME_API uint64 CalculateBatchEventTime(EventProcessor const& events);
+    // Event time of the next batch boundary on this processor; without batching, the end of its current queueDelay
+    // step (EventProcessor::CalculateQueueTime). For work that runs after the current spell: DoT munching, spell
+    // magnet charges.
+    AC_GAME_API uint64 CalculateEventTime(EventProcessor const& events, uint32 queueDelay);
 
-    // Whether a hostile hit launched at launchTime (game time, ms) is absorbed by the target's Sanctuary (Vanish):
-    // it is when the Sanctuary came during the batch the hit was launched in, or later. Without batching: at launch
-    // or later.
+    // With batching: whether a hostile hit launched at launchTime (game time, ms) is absorbed by the target's
+    // Sanctuary (Vanish). It is when the Sanctuary came during the batch the hit was launched in, or later.
     AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime);
     AC_GAME_API bool IsAbsorbedBySanctuary(uint64 launchTime, uint64 lastSanctuaryTime, uint32 window);
 

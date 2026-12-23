@@ -213,6 +213,19 @@ TEST_F(GroundingTotemTargetTest, UnitCastRedirectsAndConsumesGrounding)
     EXPECT_FALSE(_groundingTotem->IsAlive());
 }
 
+TEST_F(GroundingTotemTargetTest, GroundingStaysUpForTheQueueDelay)
+{
+    EXPECT_EQ(SelectFreezingTrapTarget(_hunter), _groundingTotem);
+
+    _groundingTotem->m_Events.Update(99);
+    EXPECT_TRUE(_shaman->HasSpellMagnetAura());
+    EXPECT_TRUE(_groundingTotem->IsAlive());
+
+    _groundingTotem->m_Events.Update(1);
+    EXPECT_FALSE(_shaman->HasSpellMagnetAura());
+    EXPECT_FALSE(_groundingTotem->IsAlive());
+}
+
 TEST_F(GroundingTotemTargetTest, FreezingTrapRedirectsAndConsumesGrounding)
 {
     ASSERT_TRUE(_freezingTrapInfo->CanBeRedirectedBySpellMagnet());

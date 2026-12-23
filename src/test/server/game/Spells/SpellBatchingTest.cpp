@@ -295,9 +295,6 @@ TEST(SpellBatchingTest, SanctuaryAbsorbsHitsLaunchedInItsBatchOrBefore)
     EXPECT_FALSE(SpellBatching::IsAbsorbedBySanctuary(1050, 700, 400));  // Vanish in the batch before
     EXPECT_FALSE(SpellBatching::IsAbsorbedBySanctuary(1050, 0, 400));    // never vanished
 
-    // without batching: only a Sanctuary at the launch or after it
-    EXPECT_TRUE(SpellBatching::IsAbsorbedBySanctuary(1050, 1050, 0));
-    EXPECT_FALSE(SpellBatching::IsAbsorbedBySanctuary(1050, 900, 0));
     // past 2^32 ms (49.7 days) of uptime
     uint64 const late = uint64(400) << 24; // a batch boundary
     EXPECT_TRUE(SpellBatching::IsAbsorbedBySanctuary(late + 1050, late + 900, 400));

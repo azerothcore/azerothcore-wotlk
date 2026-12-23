@@ -4078,9 +4078,9 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
             if (spellInfo->CheckExplicitTarget(this, magnet) == SPELL_CAST_OK
                     && IsValidAttackTarget(magnet, spellInfo))
             {
-                // the charge drops after this spell, on the batch boundary: every spell redirected in that batch
-                // is grounded
-                uint64 queueTime = SpellBatching::CalculateBatchEventTime(magnet->m_Events);
+                // Flight time is unavailable during target selection, so use a short queue delay for the charge drop.
+                // With spell batching it drops on the batch boundary: every spell redirected in that batch is grounded.
+                uint64 queueTime = SpellBatching::CalculateEventTime(magnet->m_Events, 100);
                 magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect), queueTime);
 
                 if (magnet->IsTotem())

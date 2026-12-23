@@ -36,7 +36,6 @@ const (
 	glyphBackstabSpellGlyph    = uint32(56800)
 	glyphBackstabItemDagger    = uint32(2092)
 	glyphBackstabOpPeriodicLog = uint16(0x024E)
-	glyphBackstabOpDamageLog   = uint16(0x0250)
 	// The L83 dummy dodges or misses Backstab and Rupture now and then, even from behind; each try is retried.
 	glyphBackstabMaxTries = 20
 )
@@ -89,27 +88,15 @@ func watchGlyphOfBackstab(t *testing.T, bot *e2eharness.ScenarioBot, dummy uint6
 			if !hitDummy {
 				return
 			}
-			if spellID == glyphBackstabSpellRupture {
-				l.mu.Lock()
+			l.mu.Lock()
+			switch spellID {
+			case glyphBackstabSpellBackstab:
+				l.backstabs++
+			case glyphBackstabSpellRupture:
 				l.ruptures++
 				l.ticks = 0
-				l.mu.Unlock()
 			}
-		case glyphBackstabOpDamageLog:
-			// A Backstab counts once it has hit: with spell batching its combo point comes on the batch boundary,
-			// after the SMSG_SPELL_GO.
-			target, ok := readPackedGUID(r)
-			if !ok || target != l.dummy {
-				return
-			}
-			caster, ok := readPackedGUID(r)
-			var spellID uint32
-			if ok && caster == bot.GUID && binary.Read(r, binary.LittleEndian, &spellID) == nil &&
-				spellID == glyphBackstabSpellBackstab {
-				l.mu.Lock()
-				l.backstabs++
-				l.mu.Unlock()
-			}
+			l.mu.Unlock()
 		case glyphBackstabOpPeriodicLog:
 			if _, ok := readPackedGUID(r); !ok { // target
 				return
