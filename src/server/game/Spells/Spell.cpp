@@ -7374,10 +7374,6 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*
             else
                 prevented_reason = SPELL_FAILED_STUNNED;
         }
-        else if (unitflag & UNIT_FLAG_CONFUSED && !m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_CONFUSED))
-            prevented_reason = SPELL_FAILED_CONFUSED;
-        else if (unitflag & UNIT_FLAG_FLEEING && !m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_FLEEING))
-            prevented_reason = SPELL_FAILED_FLEEING;
     }
 
     // Xinef: if there is no prevented_reason, check prevention types
@@ -7387,6 +7383,15 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*
             prevented_reason = SPELL_FAILED_SILENCED;
         else if (unitflag & UNIT_FLAG_PACIFIED && m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_PACIFY)
             prevented_reason = SPELL_FAILED_PACIFIED;
+    }
+
+    // Being usable in one state doesn't make a spell usable in another one that is active at the same time
+    if (!preventionOnly && prevented_reason == SPELL_CAST_OK)
+    {
+        if (unitflag & UNIT_FLAG_FLEEING && !m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_FLEEING))
+            prevented_reason = SPELL_FAILED_FLEEING;
+        else if (unitflag & UNIT_FLAG_CONFUSED && !m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_CONFUSED))
+            prevented_reason = SPELL_FAILED_CONFUSED;
     }
 
     // Attr must make flag drop spell totally immune from all effects

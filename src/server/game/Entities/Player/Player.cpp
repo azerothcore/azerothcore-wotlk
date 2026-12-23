@@ -13347,7 +13347,7 @@ void Player::ResyncCanFlyToClient()
     if (!_pendingCanFlyResync || GetClientControlling() != this)
         return;
 
-    // a queued fear/confuse keeps the client out of control even without its unit flag
+    // a queued fear/confuse keeps the client out of control as well
     if (HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED))
         return;
 

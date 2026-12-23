@@ -14239,6 +14239,9 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             CastStop(0, state == UNIT_STATE_STUNNED);
 
         AddUnitState(state);
+
+        // A fear or confuse aura that has to wait for another state starts no movement yet, but the client must know it
+        bool waiting = false;
         switch (state)
         {
             case UNIT_STATE_STUNNED:
@@ -14256,6 +14259,9 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     // SendAutoRepeatCancel ?
                     SetConfused(true);
                 }
+                else
+                    waiting = HasConfuseAura();
+
                 break;
             case UNIT_STATE_FLEEING:
                 if (!HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED))
@@ -14265,10 +14271,19 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     // SendAutoRepeatCancel ?
                     SetFeared(true, source, isFear);
                 }
+                else
+                    waiting = HasFearAura();
+
                 break;
             default:
                 break;
         }
+
+        if (state == UNIT_STATE_CONFUSED || state == UNIT_STATE_FLEEING)
+            UpdateFearAndConfuseFlags();
+
+        if (waiting && IsPlayer() && m_movedByPlayer)
+            m_movedByPlayer->ToPlayer()->SetClientControl(this, false);
 
         if (IsPlayer())
         {
@@ -14304,12 +14319,14 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                 if (HasConfuseAura())
                     return;
                 ClearUnitState(state);
+                RemoveUnitFlag(UNIT_FLAG_CONFUSED); // set without a movement generator while stunned
                 SetConfused(false);
                 break;
             case UNIT_STATE_FLEEING:
                 if (HasFearAura())
                     return;
                 ClearUnitState(state);
+                RemoveUnitFlag(UNIT_FLAG_FLEEING); // set without a movement generator while stunned or confused
                 SetFeared(false);
                 break;
             default:
@@ -14344,6 +14361,26 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                 SetFeared(true, source, isFear);
             }
         }
+
+        UpdateFearAndConfuseFlags();
+    }
+}
+
+// The client reads the stunned, fleeing and confused flags one by one, so each has to be set for as long as an aura of
+// its type lasts. The movement generators only cover the state that moves the unit and clear their flag when another
+// one starts. A flee without an aura (for assistance) is left to its generator: nothing else would clear the flag.
+void Unit::UpdateFearAndConfuseFlags()
+{
+    if (HasConfuseAura())
+    {
+        AddUnitState(UNIT_STATE_CONFUSED);
+        SetUnitFlag(UNIT_FLAG_CONFUSED);
+    }
+
+    if (HasFearAura())
+    {
+        AddUnitState(UNIT_STATE_FLEEING);
+        SetUnitFlag(UNIT_FLAG_FLEEING);
     }
 }
 
