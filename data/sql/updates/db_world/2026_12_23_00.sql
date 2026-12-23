@@ -1,3 +1,4 @@
+-- DB update 2026_12_22_02 -> 2026_12_23_00
 -- Kronk's Grab Bag (32777): one Darkrune or Darkrune Fragment per bag, plus a separate roll for 1 Apexis Shard
 DELETE FROM `item_loot_template` WHERE (`Entry` = 32777);
 INSERT INTO `item_loot_template` (`Entry`, `Item`, `Reference`, `Chance`, `QuestRequired`, `LootMode`, `GroupId`, `MinCount`, `MaxCount`, `Comment`) VALUES
