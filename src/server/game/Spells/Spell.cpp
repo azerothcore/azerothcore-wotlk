@@ -52,6 +52,7 @@
 #include "VMapFactory.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <algorithm>
 #include <cmath>
 #include <G3D/g3dmath.h>
 
@@ -4865,7 +4866,7 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
                 break;
             }
         case SPELL_FAILED_PREVENTED_BY_MECHANIC:
-            data << uint32(spellInfo->Mechanic);
+            data << uint32(param1 ? *param1 : 0); // SpellMechanic.dbc Id
             break;
         case SPELL_FAILED_NEED_EXOTIC_AMMO:
             data << uint32(spellInfo->EquippedItemSubClassMask);
@@ -6350,9 +6351,19 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     // xinef: do not skip triggered spells if they posses prevention type (eg. Bladestorm vs Hand of Protection)
     if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS) || (m_spellInfo->PreventionType > SPELL_PREVENTION_TYPE_NONE && m_triggeredByAuraSpell && m_triggeredByAuraSpell.spellInfo->IsPositive()))
     {
-        castResult = CheckCasterAuras(HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS));
+        uint32 mechanic = MECHANIC_NONE;
+        castResult = CheckCasterAuras(HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS), &mechanic);
         if (castResult != SPELL_CAST_OK)
+        {
+            // Name the mechanic to a caller that sends it on, as the client does in its own check
+            if (param1 && mechanic)
+            {
+                *param1 = mechanic;
+                return SPELL_FAILED_PREVENTED_BY_MECHANIC;
+            }
+
             return castResult;
+        }
 
         // xinef: Enraged Regeneration: While this is active, the warrior is blocked from using abilities that trigger being enraged (which would do nothing and waste the cooldowns).
         if (unitCaster && m_spellInfo->Mechanic && m_spellInfo->IsSelfCast()
@@ -7220,7 +7231,59 @@ SpellCastResult Spell::CheckPetCast(Unit* target)
     return CheckCast(true);
 }
 
-SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
+namespace
+{
+    uint32 GetMechanic(AuraEffect const* aurEff)
+    {
+        return aurEff->GetSpellInfo()->GetEffectMechanic(aurEff->GetEffIndex());
+    }
+
+    // The client goes through its aura slots in order and takes the first effect of the type
+    AuraEffect const* GetFirstAuraInSlotOrder(Unit const* caster, AuraType type)
+    {
+        auto slotOf = [caster](AuraEffect const* aurEff) -> uint8
+        {
+            AuraApplication const* aurApp = aurEff->GetBase()->GetApplicationOfTarget(caster->GetGUID());
+            return aurApp ? aurApp->GetSlot() : uint8(MAX_AURAS);
+        };
+
+        Unit::AuraEffectList const& auras = caster->GetAuraEffectsByType(type);
+        auto itr = std::min_element(auras.begin(), auras.end(),
+            [&slotOf](AuraEffect const* left, AuraEffect const* right) { return slotOf(left) < slotOf(right); });
+
+        return itr != auras.end() ? *itr : nullptr;
+    }
+
+    // The aura behind the unit flag that made a cast fail, null when something else set the flag (e.g. logging out)
+    AuraEffect const* GetPreventingAura(Unit const* caster, SpellCastResult reason)
+    {
+        // A pacify and silence aura with a mechanic goes before a plain silence or pacify, as in the client
+        auto preferPacifySilence = [caster](AuraType plainType) -> AuraEffect const*
+        {
+            AuraEffect const* plain = GetFirstAuraInSlotOrder(caster, plainType);
+            AuraEffect const* pacifySilence = GetFirstAuraInSlotOrder(caster, SPELL_AURA_MOD_PACIFY_SILENCE);
+            return pacifySilence && (!plain || GetMechanic(pacifySilence)) ? pacifySilence : plain;
+        };
+
+        switch (reason)
+        {
+            case SPELL_FAILED_STUNNED:
+                return GetFirstAuraInSlotOrder(caster, SPELL_AURA_MOD_STUN);
+            case SPELL_FAILED_CONFUSED:
+                return GetFirstAuraInSlotOrder(caster, SPELL_AURA_MOD_CONFUSE);
+            case SPELL_FAILED_FLEEING:
+                return GetFirstAuraInSlotOrder(caster, SPELL_AURA_MOD_FEAR);
+            case SPELL_FAILED_SILENCED:
+                return preferPacifySilence(SPELL_AURA_MOD_SILENCE);
+            case SPELL_FAILED_PACIFIED:
+                return preferPacifySilence(SPELL_AURA_MOD_PACIFY);
+            default:
+                return nullptr;
+        }
+    }
+}
+
+SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*= nullptr*/) const
 {
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)
@@ -7261,6 +7324,16 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
 
     // Check whether the cast should be prevented by any state you might have.
     SpellCastResult prevented_reason = SPELL_CAST_OK;
+    AuraEffect const* preventingAura = nullptr;
+
+    auto preventedBy = [mechanic](AuraEffect const* aurEff, SpellCastResult reason)
+    {
+        if (mechanic && aurEff)
+            *mechanic = GetMechanic(aurEff);
+
+        return reason;
+    };
+
     // Have to check if there is a stun aura. Otherwise will have problems with ghost aura apply while logging out
     uint32 unitflag = unitCaster->GetUnitFlags();     // Get unit state
 
@@ -7291,6 +7364,7 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
                     if ((*i)->GetSpellInfo()->GetAllEffectsMechanicMask() && !((*i)->GetSpellInfo()->GetAllEffectsMechanicMask() & mask))
                     {
                         foundNotStun = true;
+                        preventingAura = *i;
                         break;
                     }
                 }
@@ -7352,24 +7426,24 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
                                         mask |= (1ULL << MECHANIC_SAPPED) | (1ULL << MECHANIC_FEAR);
 
                                     if (!usableInStun || !(auraInfo->GetAllEffectsMechanicMask() & mask))
-                                        return SPELL_FAILED_STUNNED;
+                                        return preventedBy(part, SPELL_FAILED_STUNNED);
                                     break;
                                 }
                             case SPELL_AURA_MOD_CONFUSE:
                                 if (!m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_CONFUSED))
-                                    return SPELL_FAILED_CONFUSED;
+                                    return preventedBy(part, SPELL_FAILED_CONFUSED);
                                 break;
                             case SPELL_AURA_MOD_FEAR:
                                 if (!m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_FLEEING))
-                                    return SPELL_FAILED_FLEEING;
+                                    return preventedBy(part, SPELL_FAILED_FLEEING);
                                 break;
                             case SPELL_AURA_MOD_SILENCE:
                             case SPELL_AURA_MOD_PACIFY:
                             case SPELL_AURA_MOD_PACIFY_SILENCE:
                                 if (m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_PACIFY)
-                                    return SPELL_FAILED_PACIFIED;
+                                    return preventedBy(part, SPELL_FAILED_PACIFIED);
                                 else if (m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE)
-                                    return SPELL_FAILED_SILENCED;
+                                    return preventedBy(part, SPELL_FAILED_SILENCED);
                                 break;
                             default:
                                 break;
@@ -7380,7 +7454,12 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly) const
         }
         // You are prevented from casting and the spell casted does not grant immunity. Return a failed error.
         else
-            return prevented_reason;
+        {
+            if (!preventingAura)
+                preventingAura = GetPreventingAura(unitCaster, prevented_reason);
+
+            return preventedBy(preventingAura, prevented_reason);
+        }
     }
     return SPELL_CAST_OK;
 }
