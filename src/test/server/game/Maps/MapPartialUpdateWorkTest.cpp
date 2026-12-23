@@ -25,61 +25,61 @@ namespace
     class MapPartialUpdateWorkTest : public IntegrationTestFixture
     {
     };
+}
 
-    TEST_F(MapPartialUpdateWorkTest, EmptyMapHasNoWork)
-    {
-        EXPECT_FALSE(GetTestMap()->HasPartialUpdateWork());
-    }
+TEST_F(MapPartialUpdateWorkTest, EmptyMapHasNoWork)
+{
+    EXPECT_FALSE(GetTestMap()->HasPartialUpdateWork());
+}
 
-    TEST_F(MapPartialUpdateWorkTest, PlayerOnTheMapIsWork)
-    {
-        CreateTestPlayer();
+TEST_F(MapPartialUpdateWorkTest, PlayerOnTheMapIsWork)
+{
+    CreateTestPlayer();
 
-        EXPECT_TRUE(GetTestMap()->HasPartialUpdateWork());
-    }
+    EXPECT_TRUE(GetTestMap()->HasPartialUpdateWork());
+}
 
-    TEST_F(MapPartialUpdateWorkTest, PendingEventIsWorkUntilItHasRun)
-    {
-        GetTestMap()->Events.AddEventAtOffset([] {}, 1s);
-        EXPECT_TRUE(GetTestMap()->HasPartialUpdateWork());
+TEST_F(MapPartialUpdateWorkTest, PendingEventIsWorkUntilItHasRun)
+{
+    GetTestMap()->Events.AddEventAtOffset([] {}, 1s);
+    EXPECT_TRUE(GetTestMap()->HasPartialUpdateWork());
 
-        GetTestMap()->Events.Update(1000);
-        EXPECT_FALSE(GetTestMap()->HasPartialUpdateWork());
-    }
+    GetTestMap()->Events.Update(1000);
+    EXPECT_FALSE(GetTestMap()->HasPartialUpdateWork());
+}
 
-    TEST_F(MapPartialUpdateWorkTest, DelayedVisibilityIsWork)
-    {
-        GetTestMap()->i_objectsForDelayedVisibility.insert(CreateTestCreature(1, 1, TEST_FACTION_HOSTILE_TO_ALL));
+TEST_F(MapPartialUpdateWorkTest, DelayedVisibilityIsWork)
+{
+    GetTestMap()->i_objectsForDelayedVisibility.insert(CreateTestCreature(1, 1, TEST_FACTION_HOSTILE_TO_ALL));
 
-        EXPECT_TRUE(GetTestMap()->HasPartialUpdateWork());
-    }
+    EXPECT_TRUE(GetTestMap()->HasPartialUpdateWork());
+}
 
-    TEST_F(MapPartialUpdateWorkTest, InstancedMapWithIdleInstancesHasNoWork)
-    {
-        TestMap instance;
-        MapInstanced parent(0);
-        parent.GetInstancedMaps()[1] = &instance;
+TEST_F(MapPartialUpdateWorkTest, InstancedMapWithIdleInstancesHasNoWork)
+{
+    TestMap instance;
+    MapInstanced parent(0);
+    parent.GetInstancedMaps()[1] = &instance;
 
-        EXPECT_FALSE(parent.HasPartialUpdateWork());
-    }
+    EXPECT_FALSE(parent.HasPartialUpdateWork());
+}
 
-    TEST_F(MapPartialUpdateWorkTest, InstancedMapHasWorkWhenOneInstanceHas)
-    {
-        TestMap idleInstance;
-        TestMap busyInstance;
-        busyInstance.Events.AddEventAtOffset([] {}, 1s);
-        MapInstanced parent(0);
-        parent.GetInstancedMaps()[1] = &idleInstance;
-        parent.GetInstancedMaps()[2] = &busyInstance;
+TEST_F(MapPartialUpdateWorkTest, InstancedMapHasWorkWhenOneInstanceHas)
+{
+    TestMap idleInstance;
+    TestMap busyInstance;
+    busyInstance.Events.AddEventAtOffset([] {}, 1s);
+    MapInstanced parent(0);
+    parent.GetInstancedMaps()[1] = &idleInstance;
+    parent.GetInstancedMaps()[2] = &busyInstance;
 
-        EXPECT_TRUE(parent.HasPartialUpdateWork());
-    }
+    EXPECT_TRUE(parent.HasPartialUpdateWork());
+}
 
-    TEST_F(MapPartialUpdateWorkTest, InstancedMapHasWorkOfItsOwn)
-    {
-        MapInstanced parent(0);
-        parent.Events.AddEventAtOffset([] {}, 1s);
+TEST_F(MapPartialUpdateWorkTest, InstancedMapHasWorkOfItsOwn)
+{
+    MapInstanced parent(0);
+    parent.Events.AddEventAtOffset([] {}, 1s);
 
-        EXPECT_TRUE(parent.HasPartialUpdateWork());
-    }
+    EXPECT_TRUE(parent.HasPartialUpdateWork());
 }
