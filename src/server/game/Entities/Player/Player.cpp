@@ -9994,6 +9994,15 @@ void Player::PetSpellInitialize()
 
 namespace
 {
+// The client highlights the reaction and command buttons from this word
+void AppendCharmModes(WorldPacket& data, Unit const* charm, CharmInfo const* charmInfo)
+{
+    Creature const* creature = charm->ToCreature();
+    data << uint8(creature ? creature->GetReactState() : charmInfo->GetPlayerReactState());
+    data << uint8(charmInfo->GetCommandState());
+    data << uint16(0);                                      // flags
+}
+
 // The client drops the pet cooldowns it knows on every SMSG_PET_SPELLS and keeps only the ones listed there
 void AppendCharmCooldowns(WorldPacket& data, Unit const* charm)
 {
@@ -10022,7 +10031,7 @@ void Player::PossessSpellInitialize()
     data << charm->GetGUID();
     data << uint16(0);
     data << uint32(0);
-    data << uint32(0);
+    AppendCharmModes(data, charm, charmInfo);
 
     charmInfo->BuildActionBar(&data);
 
@@ -10113,10 +10122,7 @@ void Player::CharmSpellInitialize()
     data << uint16(0);
     data << uint32(0);
 
-    if (!charm->IsPlayer())
-        data << uint8(charm->ToCreature()->GetReactState()) << uint8(charmInfo->GetCommandState()) << uint16(0);
-    else
-        data << uint32(0);
+    AppendCharmModes(data, charm, charmInfo);
 
     charmInfo->BuildActionBar(&data);
 

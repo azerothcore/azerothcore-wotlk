@@ -15,6 +15,7 @@
  */
 
 #include "CharmInfo.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SpellHistory.h"
@@ -28,8 +29,8 @@
  * @file CharmBarTest.cpp
  * @brief The bar of a possessed or charmed unit
  *
- * The client drops every pet cooldown it knows on SMSG_PET_SPELLS and takes the running ones from
- * that packet, so the possess and charm bars have to carry them as the normal pet bar does.
+ * The client drops every pet cooldown it knows on SMSG_PET_SPELLS and takes the cooldowns, the reaction and the command
+ * from that packet, so the possess and charm bars have to carry them as the normal pet bar does.
  */
 
 namespace
@@ -70,6 +71,9 @@ struct BarCooldown
 struct Bar
 {
     uint64 Guid = 0;
+    uint8 ReactState = 0;
+    uint8 CommandState = 0;
+    uint16 Flags = 0;
     std::vector<BarCooldown> Cooldowns;
 };
 
@@ -111,7 +115,7 @@ protected:
         packet >> bar.Guid;
         packet.read_skip<uint16>();                         // family
         packet.read_skip<uint32>();                         // duration
-        packet.read_skip<uint32>();                         // modes
+        packet >> bar.ReactState >> bar.CommandState >> bar.Flags;
         for (uint32 i = 0; i < MAX_UNIT_ACTION_BAR_INDEX; ++i)
             packet.read_skip<uint32>();
 
@@ -159,6 +163,22 @@ TEST_F(CharmBarTest, PossessBarCarriesCooldowns)
     ExpectCooldownOnBar(ReadBar());
 }
 
+// Eyes of the Beast: the pet keeps its reaction and command, and the possess bar shows them
+// cppcheck-suppress syntaxError
+TEST_F(CharmBarTest, PossessBarCarriesModes)
+{
+    Controller->SetGuidValue(UNIT_FIELD_CHARM, Charm->GetGUID());
+    Charm->SetReactState(REACT_DEFENSIVE);
+    Charm->GetCharmInfo()->SetCommandState(COMMAND_FOLLOW);
+
+    Controller->PossessSpellInitialize();
+
+    Bar const bar = ReadBar();
+    EXPECT_EQ(bar.ReactState, uint8(REACT_DEFENSIVE));
+    EXPECT_EQ(bar.CommandState, uint8(COMMAND_FOLLOW));
+    EXPECT_EQ(bar.Flags, 0u);
+}
+
 // Charmed creatures and guardians such as Feral Spirit
 // cppcheck-suppress syntaxError
 TEST_F(CharmBarTest, CharmBarCarriesCooldowns)
@@ -169,4 +189,24 @@ TEST_F(CharmBarTest, CharmBarCarriesCooldowns)
     Controller->CharmSpellInitialize();
 
     ExpectCooldownOnBar(ReadBar());
+}
+
+// A charmed player follows the charmer and keeps the reaction chosen on the bar
+// cppcheck-suppress syntaxError
+TEST_F(CharmBarTest, CharmedPlayerBarCarriesModes)
+{
+    TestPlayer* charmed = CreateTestPlayer(90713, "Charmed");
+    ObjectAccessor::AddObject<Player>(charmed);
+    charmed->InitCharmInfo();
+    charmed->GetCharmInfo()->SetPlayerReactState(REACT_DEFENSIVE);
+    Controller->SetGuidValue(UNIT_FIELD_CHARM, charmed->GetGUID());
+
+    Controller->CharmSpellInitialize();
+
+    Bar const bar = ReadBar();
+    EXPECT_EQ(bar.Guid, charmed->GetGUID().GetRawValue());
+    EXPECT_EQ(bar.ReactState, uint8(REACT_DEFENSIVE));
+    EXPECT_EQ(bar.CommandState, uint8(COMMAND_FOLLOW));
+
+    ObjectAccessor::RemoveObject<Player>(charmed);
 }
