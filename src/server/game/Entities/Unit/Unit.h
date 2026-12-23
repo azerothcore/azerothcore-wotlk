@@ -505,6 +505,7 @@ struct CalcDamageInfo
     uint32 procAttacker;
     uint32 procVictim;
     uint32 cleanDamage;          // Used only for rage calculation
+    uint32 rageGained = 0;       // Rage the attacker gains, in tenths of a point
     MeleeHitOutcome hitOutCome;  /// @todo: remove this field (need use TargetState)
 };
 
@@ -926,9 +927,9 @@ public:
         return (uint32)f_BaseAttackTime;
     }
 
-    [[nodiscard]] inline uint32 GetRageWeaponSpeedHitFactor(WeaponAttackType att) const
+    [[nodiscard]] inline float GetRageWeaponSpeedHitFactor(WeaponAttackType att) const
     {
-        return uint32(GetAttackTime(att) / 1000.0f * (att == BASE_ATTACK ? 3.5f : 1.75f));
+        return GetAttackTime(att) / 1000.0f * (att == BASE_ATTACK ? 3.5f : 1.75f);
     }
 
     void SetAttackTime(WeaponAttackType att, uint32 val) { SetFloatValue(static_cast<uint16>(UNIT_FIELD_BASEATTACKTIME) + att, val * m_modAttackSpeedPct[att]); }
@@ -1165,7 +1166,10 @@ public:
 
     int32 ModifyPower(Powers power, int32 val, bool withPowerUpdate = true);
 
-    void RewardRage(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker);
+    // Both return tenths of a rage point
+    [[nodiscard]] uint32 CalcRageReward(uint32 damage, float weaponSpeedHitFactor, bool attacker) const;
+    [[nodiscard]] uint32 CalcMeleeRageGain(CalcDamageInfo const& damageInfo) const;
+    void RewardRage(uint32 damage, float weaponSpeedHitFactor, bool attacker);
 
     [[nodiscard]] uint32 GetCreateMana() const { return GetUInt32Value(UNIT_FIELD_BASE_MANA); }
     void SetCreateMana(uint32 val) { SetUInt32Value(UNIT_FIELD_BASE_MANA, val); }
