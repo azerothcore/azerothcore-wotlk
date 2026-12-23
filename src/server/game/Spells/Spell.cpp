@@ -7511,6 +7511,12 @@ bool Spell::CanAutoCast(Unit* target)
                         return false;
                     break;
                 case SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT:
+                    // A stronger buff on the pet only suppresses the overlapping effect on that pet.
+                    // Allies can still benefit from the area aura (e.g. Fel Intelligence).
+                    if (target == m_caster && spellEffectInfo.IsAreaAuraEffect())
+                        break;
+
+                    [[fallthrough]];
                 case SPELL_GROUP_STACK_RULE_EXCLUSIVE_HIGHEST:
                     // A stronger aura must not prevent the spell's direct damage.
                     if (!dealsDirectDamage && abs(spellEffectInfo.BasePoints) <= abs((*auraIt)->GetAmount()))
