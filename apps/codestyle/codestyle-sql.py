@@ -376,7 +376,7 @@ def get_changed_files(fetch: bool = True) -> list:
         cwd=base_dir,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        # git writes those paths as UTF-8, whatever the encoding of the console is
+        # git writes those paths as UTF-8, whatever encoding the system reads text in
         encoding="utf-8",
         errors="surrogateescape",
         check=True,

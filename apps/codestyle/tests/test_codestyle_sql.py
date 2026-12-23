@@ -343,8 +343,8 @@ class CleanFileTest(unittest.TestCase):
             for path in changed:
                 write(path, "-- changed on the branch\n")
 
-            # git's output has to be read as UTF-8 also where that is not the default, as on a Windows
-            # console. These three make it ASCII on Linux, whatever the locale of the machine is.
+            # git's output has to be read as UTF-8 also where that is not the default, as with the code
+            # page of a Windows system. These three make it ASCII on Linux, whatever the locale is.
             environment = dict(os.environ, PYTHONIOENCODING = "utf-8", NO_COLOR = "1", PYTHONUTF8 = "0",
                                LC_ALL = "C", PYTHONCOERCECLOCALE = "0")
             result = subprocess.run(
@@ -655,9 +655,11 @@ class RegressionTest(unittest.TestCase):
         self.assertIn("Multiple blank lines found at the end of", result.stdout)
 
     def test_dry_run_outside_a_git_repository_skips_the_directory_check(self) -> None:
-        # A copy of the script alone: there is nothing git could compare to
+        # A copy of the script alone: there is nothing git could compare to. It lies one folder down,
+        # so git stops looking at the temporary folder, also where that one is inside a repository.
         with tempfile.TemporaryDirectory() as directory:
-            target = os.path.join(directory, "apps", "codestyle")
+            repository = os.path.join(directory, "copy")
+            target = os.path.join(repository, "apps", "codestyle")
             os.makedirs(target)
             with open(SCRIPT_FILE, "rb") as source, open(os.path.join(target, "codestyle-sql.py"), "wb") as copy:
                 copy.write(source.read())
@@ -665,7 +667,7 @@ class RegressionTest(unittest.TestCase):
                                GIT_CEILING_DIRECTORIES = directory)
             result = subprocess.run(
                 [sys.executable, os.path.join(target, "codestyle-sql.py"), "--dry-run"],
-                cwd = directory, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
+                cwd = repository, env = environment, stdout = subprocess.PIPE, stderr = subprocess.STDOUT,
                 encoding = "utf-8")
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertNotIn("Traceback", result.stdout)
