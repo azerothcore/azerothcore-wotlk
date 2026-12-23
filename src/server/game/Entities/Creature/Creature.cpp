@@ -745,7 +745,7 @@ void Creature::Update(uint32 diff)
             if (m_deathState != DeathState::Corpse)
                 break;
 
-            if (loot.isFinishedByRoll)
+            if (loot.FinishedByRoll)
                 FinishLootAfterRoll();
 
             if (m_groupLootTimer && lootingGroupLowGUID)
@@ -3142,7 +3142,7 @@ void Creature::FinishLootAfterRoll()
     if (loot.HasOpenWindow())
         return;
 
-    loot.isFinishedByRoll = false;
+    loot.FinishedByRoll = false;
     loot.CountItemsForGroup(GetLootRecipientGroup(), this);
     if (!loot.isLooted())
         return;

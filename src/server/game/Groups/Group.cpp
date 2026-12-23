@@ -1997,7 +1997,8 @@ void Group::CountTheRoll(Rolls::iterator rollI)
     }
 
     Loot* loot = roll->getLoot();
-    if (loot)
+    // The master looter sees conditional items without having them listed
+    if (loot && m_lootMethod != MASTER_LOOT)
         loot->UncountUnlistedItem(roll->itemSlot);
 
     if (loot && loot->sourceGameObject)
@@ -2012,7 +2013,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
         }
     }
     else if (loot && loot->loot_type == LOOT_CORPSE && loot->isLooted())
-        loot->isFinishedByRoll = true;
+        loot->FinishedByRoll = true;
 
     RollId.erase(rollI);
     delete roll;
