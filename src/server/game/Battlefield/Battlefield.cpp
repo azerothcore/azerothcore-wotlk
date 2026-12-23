@@ -17,7 +17,6 @@
 
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
-#include "ScriptMgr.h"
 #include "CellImpl.h"
 #include "CreatureTextMgr.h"
 #include "GameGraveyard.h"
@@ -30,6 +29,7 @@
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "ScriptMgr.h"
 #include "Transport.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -222,7 +222,7 @@ void Battlefield::InvitePlayerToQueue(Player* player)
         return;
 
     if (PlayersInQueue[player->GetTeamId()].size() <= MinPlayer || PlayersInQueue[GetOtherTeam(player->GetTeamId())].size() >= MinPlayer)
-        player->GetSession()->SendBfInvitePlayerToQueue(BattleId);
+        player->GetSession()->SendBfInvitePlayerToQueue(BattleId, !IsWarTime());
 }
 
 void Battlefield::InvitePlayersInQueueToWar()
@@ -463,17 +463,45 @@ bool Battlefield::HasPlayer(Player* player) const
 // Called in WorldSession::HandleBfQueueInviteResponse
 void Battlefield::PlayerAcceptInviteToQueue(Player* player)
 {
+    // The battle may have started since the queue invite: call the player to it while there is room
+    if (IsWarTime())
+    {
+        if (IsPlayerInWarOrInvited(player))
+            return;
+
+        if (HasWarVacancy(player->GetTeamId()))
+        {
+            InvitePlayerToWar(player);
+            // Not allowed to join, e.g. in flight or in a battleground
+            if (!IsPlayerInWarOrInvited(player))
+                player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId, false, false, false);
+            return;
+        }
+    }
+
     // Add player in queue
     PlayersInQueue[player->GetTeamId()].insert(player->GetGUID());
     // Send notification
-    player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId);
+    player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId, true, !IsWarTime(), false);
+}
+
+void Battlefield::SendQueueStatusOnLogin(Player* player) const
+{
+    // Both teams: the team may have changed
+    for (GuidUnorderedSet const& queue : PlayersInQueue)
+        if (queue.contains(player->GetGUID()))
+        {
+            player->GetSession()->SendBfQueueInviteResponse(BattleId, ZoneId, true, !IsWarTime(), true);
+            return;
+        }
 }
 
 // Called in WorldSession::HandleBfExitRequest
 void Battlefield::AskToLeaveQueue(Player* player)
 {
-    // Remove player from queue
-    PlayersInQueue[player->GetTeamId()].erase(player->GetGUID());
+    // Remove player from queue (both teams: the team may have changed)
+    for (GuidUnorderedSet& queue : PlayersInQueue)
+        queue.erase(player->GetGUID());
     // Send notification
     player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_CLOSE);
 }
