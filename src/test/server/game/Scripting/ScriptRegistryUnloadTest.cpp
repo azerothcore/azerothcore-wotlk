@@ -15,10 +15,17 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "ScriptMgr.h"
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "Creature.h"
+#include "CreatureData.h"
+#include "GameObject.h"
+#include "GameObjectData.h"
+#include "ObjectGuid.h"
 #include "ScriptDefines/CreatureScript.h"
 #include "ScriptDefines/GameObjectScript.h"
 #include "ScriptDefines/MiscScript.h"
+#include "ScriptMgr.h"
+#include "TestCreature.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 
