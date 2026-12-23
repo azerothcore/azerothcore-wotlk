@@ -355,8 +355,8 @@ void WorldSession::HandleMoveWorldportAck()
     if (GetPlayer()->pvpInfo.IsHostile)
         GetPlayer()->CastSpell(GetPlayer(), 2479, true);
 
-    // in friendly area
-    else if (GetPlayer()->IsPvP() && !GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+    // in a friendly dungeon, anywhere else the timer started by UpdateZone runs out
+    else if (mEntry->IsDungeon() && GetPlayer()->IsPvP() && !GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
         GetPlayer()->UpdatePvP(false, false);
 
     // resummon pet
@@ -418,10 +418,6 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
             // honorless target
             if (plMover->pvpInfo.IsHostile)
                 plMover->CastSpell(plMover, 2479, true);
-
-            // in friendly area
-            else if (plMover->IsPvP() && !plMover->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
-                plMover->UpdatePvP(false, false);
         }
     }
 

@@ -11,6 +11,8 @@ Hard rules (CI builds with `-Werror` and runs `cppcheck`; the linter checks only
   statements. `if (x)`, never `if(x)` or `if ( x )`.
 - `auto const&` (not `const auto&`); `Type const*` (not `const Type*`). `*`/`&` bind to the type: `Unit* target`,
   `WorldPacket& data`, never `Unit * target` / `WorldPacket &data`.
+- Compiler warning → fix its cause; suggest suppressing it (`/wd`, `#pragma`, `-Wno-*`) only when no code fix is
+  practical, saying why.
 - `{}` format specifiers (`fmt`-style), not `%u`/`%s`.
 - Typed helpers, not raw field or flag access:
   - `IsPlayer()`, `IsCreature()`, `IsItem()`, … not `GetTypeId() == TYPEID_*`.
@@ -30,6 +32,8 @@ Reviewer conventions, not linted; apply them to new or changed code only, never 
 - Include order, across the whole include block (untouched lines too) of every added or touched `.cpp` and `.h`: a
   `.cpp`'s own header first (`"Foo.h"` for `Foo.cpp`), then quoted project headers alphabetically, then library
   headers (`<...>`) alphabetically.
+- Include directly the header of everything the file uses, never relying on another header or the PCH to bring it in
+  (PCH builds hide the gap). In a header, a type used only by pointer or reference is forward-declared instead.
 - Data members per the [code standards](https://www.azerothcore.org/wiki/cpp-code-standards): public/protected
   `PascalCase` (`CachedScriptId`), private `_camelCase` (`_accountId`), never `m_`. This covers members of declarations
   you move or re-declare (e.g. a class moved from a `.cpp` into a header); don't rename untouched `m_` members.

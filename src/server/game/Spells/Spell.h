@@ -487,7 +487,7 @@ public:
     SpellCastResult CheckRange(bool strict);
     SpellCastResult CheckPower();
     SpellCastResult CheckRuneCost(uint32 RuneCostID);
-    SpellCastResult CheckCasterAuras(bool preventionOnly) const;
+    SpellCastResult CheckCasterAuras(bool preventionOnly, uint32* mechanic = nullptr) const;
 
     int32 CalculateSpellDamage(uint8 i, Unit const* target) const { return m_caster->CalculateSpellDamage(target, m_spellInfo, i, &m_spellValue->EffectBasePoints[i]); }
 

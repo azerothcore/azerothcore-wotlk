@@ -105,6 +105,7 @@ enum KTSpells
     SPELL_GRAVITY_LAPSE                 = 35941,
     SPELL_GRAVITY_LAPSE_TELEPORT1       = 35966,
     SPELL_GRAVITY_LAPSE_KNOCKBACK       = 34480,
+    SPELL_GRAVITY_LAPSE_KNOCKUP         = 35938,
     SPELL_GRAVITY_LAPSE_AURA            = 39432,
     SPELL_SUMMON_NETHER_VAPOR           = 35865,
     SPELL_SUMMON_NETHER_VAPOR_FRONT     = 35861,
@@ -1190,6 +1191,34 @@ private:
     uint32 _currentSpellId;
 };
 
+// 34480 - Gravity Lapse
+class spell_kaelthas_gravity_lapse_knockback : public AuraScript
+{
+    PrepareAuraScript(spell_kaelthas_gravity_lapse_knockback);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_GRAVITY_LAPSE_KNOCKUP });
+    }
+
+    // Effect 1 ticks every second with no trigger spell. On each tick, a player who has come within 4 yd of the
+    // floor is thrown back up.
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
+        if (target->GetPositionZ() - target->GetFloorZ() <= 4.0f)
+            target->CastSpell(target, SPELL_GRAVITY_LAPSE_KNOCKUP, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_kaelthas_gravity_lapse_knockback::HandlePeriodic, EFFECT_1,
+            SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
 class spell_kaelthas_nether_beam : public SpellScript
 {
     PrepareSpellScript(spell_kaelthas_nether_beam);
@@ -1426,6 +1455,7 @@ void AddSC_boss_kaelthas()
     RegisterSpellScript(spell_kaelthas_burn);
     RegisterSpellScript(spell_kaelthas_flame_strike);
     RegisterSpellScript(spell_kaelthas_gravity_lapse);
+    RegisterSpellScript(spell_kaelthas_gravity_lapse_knockback);
     RegisterSpellScript(spell_kaelthas_nether_beam);
     RegisterSpellScript(spell_kaelthas_summon_nether_vapor);
     RegisterSpellScript(spell_kaelthas_summon_nether_vapor_effect);

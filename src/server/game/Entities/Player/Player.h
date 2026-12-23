@@ -33,6 +33,7 @@
 #include "MapReference.h"
 #include "Optional.h"
 #include "PetDefines.h"
+#include "PlayerDefines.h"
 #include "PlayerSettings.h"
 #include "PlayerTaxi.h"
 #include "QuestDef.h"
@@ -738,15 +739,6 @@ struct EquipmentSet
 
 typedef std::map<uint32, EquipmentSet> EquipmentSets;
 
-struct ItemPosCount
-{
-    ItemPosCount(uint16 _pos, uint32 _count) : pos(_pos), count(_count) {}
-    [[nodiscard]] bool isContainedIn(std::vector<ItemPosCount> const& vec) const;
-    uint16 pos;
-    uint32 count;
-};
-typedef std::vector<ItemPosCount> ItemPosCountVec;
-
 struct SavedItem
 {
     Item* item;
@@ -784,13 +776,6 @@ enum InstanceResetWarningType
     RAID_INSTANCE_EXPIRED           = 5
 };
 
-enum InstanceResetFailureReason : uint32
-{
-    INSTANCE_RESET_FAILED         = 0, // Cannot reset %s.  There are players still inside the instance.
-    INSTANCE_RESET_FAILED_OFFLINE = 1, // Cannot reset %s.  There are players offline in your party.
-    INSTANCE_RESET_FAILED_ZONING  = 2, // Cannot reset %s.  There are players in your party attempting to zone into an instance.
-};
-
 class InstanceSave;
 
 enum RestFlag
@@ -811,18 +796,6 @@ enum TeleportToOptions
     TELE_TO_WITH_PET            = 0x40,
     TELE_TO_NOT_LEAVE_TAXI      = 0x80,
     TELE_TO_TRANSPORT_TELEPORT  = 0x100 // the transport itself teleports (same map): the passenger offsets are already right
-};
-
-/// Type of environmental damages
-enum EnviromentalDamage
-{
-    DAMAGE_EXHAUSTED = 0,
-    DAMAGE_DROWNING  = 1,
-    DAMAGE_FALL      = 2,
-    DAMAGE_LAVA      = 3,
-    DAMAGE_SLIME     = 4,
-    DAMAGE_FIRE      = 5,
-    DAMAGE_FALL_TO_VOID = 6                                 // custom case for fall without durability loss
 };
 
 enum PlayerChatTag
