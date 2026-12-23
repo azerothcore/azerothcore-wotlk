@@ -17,6 +17,8 @@
 
 #include "IntegrationTestFixture.h"
 #include "MapInstanced.h"
+#include "TestMap.h"
+#include "gtest/gtest.h"
 
 namespace
 {

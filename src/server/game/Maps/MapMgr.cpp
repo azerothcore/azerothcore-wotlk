@@ -35,6 +35,8 @@
 #include "Transport.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <utility>
+#include <vector>
 
 MapMgr::MapMgr()
 {
