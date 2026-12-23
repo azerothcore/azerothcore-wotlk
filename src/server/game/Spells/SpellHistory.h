@@ -141,6 +141,7 @@ public:
     [[nodiscard]] uint32 GetRemainingCooldown(uint32 spellId) const;
 
     // School lockouts
+    void SetSchoolLockout(SpellSchoolMask schoolMask, uint32 lockoutTime); // only the lock, without the cooldowns
     void LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTime);
     [[nodiscard]] bool IsSchoolLocked(SpellSchoolMask schoolMask) const;
     void ResetSchoolLockouts();
