@@ -23,7 +23,6 @@
 #include "GameObject.h"
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
-#include "PoolMgr.h"
 #include "Transport.h"
 #include "Vehicle.h"
 
@@ -41,13 +40,8 @@ void GridObjectLoader::LoadCreatures(CellGuidSet const& guid_set, Map* map)
 {
     for (ObjectGuid::LowType const& guid : guid_set)
     {
-        // Skip spawns whose spawn group is not active on this map
         CreatureData const* cData = sObjectMgr->GetCreatureData(guid);
-        if (cData && !map->IsSpawnGroupActive(cData->spawnGroupId))
-            continue;
-
-        // Skip pool members this map's pool state has not rolled as spawned
-        if (cData && cData->poolId && !map->GetPoolData().IsSpawnedObject<Creature>(guid))
+        if (cData && !map->ShouldSpawnOnGridLoad(cData, guid))
             continue;
 
         Creature* obj = new Creature();
@@ -81,12 +75,7 @@ void GridObjectLoader::LoadGameObjects(CellGuidSet const& guid_set, Map* map)
     {
         GameObjectData const* data = sObjectMgr->GetGameObjectData(guid);
 
-        // Skip spawns whose spawn group is not active on this map
-        if (data && !map->IsSpawnGroupActive(data->spawnGroupId))
-            continue;
-
-        // Skip pool members this map's pool state has not rolled as spawned
-        if (data && data->poolId && !map->GetPoolData().IsSpawnedObject<GameObject>(guid))
+        if (data && !map->ShouldSpawnOnGridLoad(data, guid))
             continue;
 
         if (data && sObjectMgr->IsGameObjectStaticTransport(data->id))
