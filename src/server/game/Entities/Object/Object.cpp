@@ -3862,6 +3862,25 @@ void WorldObject::SendSpellMiss(Unit* target, uint32 spellID, SpellMissInfo miss
     SendMessageToSet(&data, true);
 }
 
+void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo)
+{
+    // The client logs a miss in SMSG_SPELL_GO as SPELL_MISSED, but one in SMSG_SPELLLOGMISS as DAMAGE_SHIELD_MISSED
+    WorldPacket data(SMSG_SPELL_GO, 9 + 9 + 1 + 4 + 4 + 4 + 1 + 1 + 8 + 1 + 4 + 9);
+    data << GetPackGUID();
+    data << GetPackGUID();
+    data << uint8(0);                                       // cast count
+    data << uint32(spellID);
+    data << uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9);
+    data << uint32(GameTime::GetGameTimeMS().count());
+    data << uint8(0);                                       // hit count
+    data << uint8(1);                                       // miss count
+    data << target->GetGUID();
+    data << uint8(missInfo);
+    data << uint32(TARGET_FLAG_UNIT);
+    data << target->GetPackGUID();
+    SendMessageToSet(&data, true);
+}
+
 void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist)
 {
     // in cheat mode swap absorb with damage, this way damage stays visible while the hp bar will not drop

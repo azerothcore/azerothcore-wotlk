@@ -16,6 +16,7 @@
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
@@ -27,6 +28,7 @@
 
 namespace
 {
+constexpr uint32 SPELL_EXECUTE_DAMAGE = 20647;
 constexpr uint32 SPELL_SHADOW_WORD_PAIN = 589;
 constexpr uint32 SPELL_SCHOOL_IMMUNITY_AURA = 900002;
 
@@ -136,4 +138,43 @@ TEST_F(SpellCombatLogTest, ImmuneTickIsSentAsPeriodic)
     EXPECT_EQ(target, Target->GetGUID());
     EXPECT_EQ(spellId, SPELL_SHADOW_WORD_PAIN);
     EXPECT_EQ(periodic, 1);
+}
+
+// The client logs SPELL_MISSED for the misses in SMSG_SPELL_GO, and DAMAGE_SHIELD_MISSED for SMSG_SPELLLOGMISS
+TEST_F(SpellCombatLogTest, TriggeredSpellMissIsSentAsACast)
+{
+    Caster->SendTriggeredSpellMiss(Target, SPELL_EXECUTE_DAMAGE, SPELL_MISS_DODGE);
+
+    EXPECT_TRUE(SpellCombatLogCapture::Get(SMSG_SPELLLOGMISS).empty());
+    std::vector<WorldPacket> packets = SpellCombatLogCapture::Get(SMSG_SPELL_GO);
+    ASSERT_EQ(packets.size(), 1u);
+
+    WorldPacket& packet = packets[0];
+    ObjectGuid source;
+    ObjectGuid caster;
+    uint8 castCount = 1;
+    uint32 spellId = 0;
+    uint32 castFlags = 0;
+    uint32 time = 0;
+    uint8 hits = 1;
+    uint8 misses = 0;
+    ObjectGuid missed;
+    uint8 reason = 0;
+    uint32 targetMask = 0;
+    ObjectGuid target;
+    packet >> source.ReadAsPacked() >> caster.ReadAsPacked() >> castCount >> spellId >> castFlags >> time;
+    packet >> hits >> misses >> missed >> reason >> targetMask >> target.ReadAsPacked();
+
+    EXPECT_EQ(source, Caster->GetGUID());
+    EXPECT_EQ(caster, Caster->GetGUID());
+    EXPECT_EQ(castCount, 0);
+    EXPECT_EQ(spellId, SPELL_EXECUTE_DAMAGE);
+    EXPECT_EQ(castFlags, uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9));
+    EXPECT_EQ(hits, 0);
+    EXPECT_EQ(misses, 1);
+    EXPECT_EQ(missed, Target->GetGUID());
+    EXPECT_EQ(reason, SPELL_MISS_DODGE);
+    EXPECT_EQ(targetMask, uint32(TARGET_FLAG_UNIT));
+    EXPECT_EQ(target, Target->GetGUID());
+    EXPECT_EQ(packet.rpos(), packet.size());
 }
