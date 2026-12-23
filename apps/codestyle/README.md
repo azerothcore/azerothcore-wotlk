@@ -40,7 +40,7 @@ documents the SQL one. The rules it enforces are the [SQL standards](https://www
 | `apps/codestyle/tests/fixtures/pending_db_world/2026_01_01_00.sql` | A pending file named like a merged update. |
 | `apps/codestyle/tests/fixtures/data/sql/` | Stand-ins for a change in `data/sql/base` and `data/sql/archive`. |
 | `apps/codestyle/tests/schema/` | Table definitions the tests give to `--schema-dir`. |
-| `.github/workflows/sql-codestyle.yml` | The workflow that runs the script on pull requests that change `data/`. |
+| `.github/workflows/sql-codestyle.yml` | Runs the script on pull requests that change `data/` or the script. |
 
 ## Running it
 
@@ -200,6 +200,10 @@ does nothing on a database where that text differs.
 
 The backtick check does not take these functions for columns when they are called, with their `(` on the same line
 or first on the next. A column or a table of such a name without backticks still fails it.
+
+Known limit: a table, key or column named like one of these functions is told from a call by what stands in front of
+it (`INTO`, `TABLE`, `KEY`, `INDEX`, `REFERENCES`). Behind a database name (`` `db`.compress (...) ``), behind
+`UNIQUE`, or as an index prefix (`hex(10)`) it is read as a call and gets the warning.
 
 </details>
 

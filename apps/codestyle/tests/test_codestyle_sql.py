@@ -692,7 +692,7 @@ class RegressionTest(unittest.TestCase):
             b"UPDATE `acore_string` SET `content_default` = '{}x |c{:08x}|Hitem:{}|h[{}]|h|r and |c{}{}|r' "
             b"WHERE `entry` = 1; -- |cff00 |cffff0000\n"
             b"UPDATE `command` SET `help` = 'Syntax: .list bank||cffff0000 bank|keyring|currency|cache "
-            b"faction|cfaction |cafe |cdead |cfeature' "
+            b"faction|cfaction |cafe |cdead |cfeature |cfaced' "
             b"WHERE `name` = 'x';\n")
         self.assert_clean(result)
         self.assertNotIn("Colour", result.stdout)
@@ -709,6 +709,8 @@ class RegressionTest(unittest.TestCase):
         # White without its alpha: six letters and no digit
         white = self.check(b"UPDATE `acore_string` SET `content_default` = '|cffffffText|r' WHERE `entry` = 1;\n")
         self.assertIn("Colour code |cffffff is not |c followed by 8 hex digits", white.stdout)
+        white = self.check(b"UPDATE `acore_string` SET `content_default` = '|cfffffffText|r' WHERE `entry` = 1;\n")
+        self.assertIn("Colour code |cfffffff is not |c followed by 8 hex digits", white.stdout)
         self.assertIn("Colour not closed with |r", result.stdout)
         self.assertIn("at lines 2 and 3", result.stdout)
         # |R closes a colour like |r does
@@ -753,6 +755,14 @@ class RegressionTest(unittest.TestCase):
         result = self.check(
             b"CREATE TABLE IF NOT EXISTS compress (\n  `a` INT NOT NULL,\n  KEY hex (`a`)\n) ENGINE=InnoDB;\n"
             b"CREATE TABLE sha (\n  `a` INT NOT NULL\n) ENGINE=InnoDB;\n")
+        self.assertNotIn("Hashed or encoded value", result.stdout)
+        for statement in (b"ALTER TABLE `game_tele` ADD INDEX hex (`id`);\n",
+                          b"ALTER TABLE `game_tele` ADD CONSTRAINT `c` FOREIGN KEY (`id`) REFERENCES sha (`a`);\n"):
+            with self.subTest(statement = statement):
+                self.assertNotIn("Hashed or encoded value", self.check(statement).stdout)
+        # The "(" on the next line only makes a call of a name that ends its line
+        result = self.check(b"UPDATE `game_tele` SET `name` = 'x' WHERE sha = 2 AND `id` IN\n(1, 2);\n")
+        self.assertIn("Missing backticks around (sha).", result.stdout)
         self.assertNotIn("Hashed or encoded value", result.stdout)
         # Not one: the word in a text or a comment, a column of that name, a number as wide as 64 bits
         result = self.check(
