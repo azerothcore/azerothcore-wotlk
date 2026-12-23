@@ -243,3 +243,18 @@ TEST_F(ItemWorldObjectUpdateTest, UnloadedConditionItemNoLongerUpdates)
 
     EXPECT_FALSE(AddingUpdates(CONDITION_ITEM_ID));
 }
+
+// A new level can activate a quest giver object that is already in view
+TEST_F(ItemWorldObjectUpdateTest, LevelUpUpdates)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_MAX_PLAYER_LEVEL)).WillByDefault(Return(80));
+    // A class past the last one skips the class stats lookup, which has no data here
+    Tester->SetByteValue(UNIT_FIELD_BYTES_0, 1, MAX_CLASSES);
+    Tester->SetLevel(10);
+    ObjectUpdateCapture::Updates = 0;
+
+    Tester->GiveLevel(11);
+
+    ASSERT_EQ(Tester->GetLevel(), 11);
+    EXPECT_NE(ObjectUpdateCapture::Updates, 0u);
+}
