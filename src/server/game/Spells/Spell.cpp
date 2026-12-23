@@ -9853,7 +9853,7 @@ namespace Acore
         else
         {
             // Units on top of the caster are hit whatever its facing. Sniffs put the limit between 1.5 and 2 yards, so
-            // IsWithinBoundaryRadius (at least 2 yards) would also hit a rogue landing 2 yards behind the caster.
+            // IsWithinBoundaryRadius (at least 2 yards) can also hit a rogue landing 2 yards behind the caster.
             constexpr float ignoreFacingDistance = 1.5f;
             Unit const* unitTarget = target->ToUnit();
             bool const ignoreFacing = _caster->IsUnit() && unitTarget
