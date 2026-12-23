@@ -1325,7 +1325,11 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                 }
 
                 if (r->totalPass == r->totalPlayersRolling)
+                {
+                    // Nobody rolls, so a player who comes back later can loot it
+                    loot->items[itemSlot].is_blocked = false;
                     delete r;
+                }
                 else
                 {
                     SendLootStartRoll(LOOT_ROLL_TIMEOUT, pLootedObject->GetMapId(), *r);

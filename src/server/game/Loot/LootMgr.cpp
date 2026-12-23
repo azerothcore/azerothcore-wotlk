@@ -828,18 +828,42 @@ void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
     if (!group || !lootSource)
         return;
 
-    for (LootItem& item : items)
+    std::vector<Roll const*> const rolls = group->GetRolls();
+
+    auto canGroupGet = [&](LootItem const& item, uint32 slot)
     {
-        if (item.is_looted || item.is_counted || item.freeforall)
-            continue;
-
-        // A blocked item can only be given by the master looter. A conditional one isn't listed for a player who
-        // was away when the loot was generated, so they can't take it.
-        if (item.is_blocked ? group->GetLootMethod() != MASTER_LOOT : !item.conditions.empty())
-            continue;
-
-        if (IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID))
+        auto itr = std::ranges::find_if(rolls, [&](Roll const* roll)
         {
+            return roll->isValid() && roll->getTarget() == this && roll->itemSlot == slot;
+        });
+        bool const isRolledFor = item.is_blocked && itr != rolls.end();
+
+        // Someone can still win it
+        if (isRolledFor && (*itr)->totalPass < (*itr)->totalPlayersRolling)
+            return true;
+
+        // Without a roll, only the master looter can hand out a blocked item
+        bool const isGivenByMaster = item.is_blocked && !isRolledFor;
+        if (isGivenByMaster && group->GetLootMethod() != MASTER_LOOT)
+            return false;
+
+        // A player who was away when the loot was generated has no quest or conditional items listed. The master
+        // looter can still give them the conditional ones.
+        if (item.needs_quest || (!isGivenByMaster && !item.conditions.empty()))
+            return false;
+
+        return IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID);
+    };
+
+    uint32 slot = 0;
+    for (std::vector<LootItem>* list : { &items, &quest_items })
+    {
+        for (LootItem& item : *list)
+        {
+            uint32 const itemSlot = slot++;
+            if (item.is_looted || item.is_counted || item.freeforall || !canGroupGet(item, itemSlot))
+                continue;
+
             ++unlootedCount;
             item.is_counted = true;
         }

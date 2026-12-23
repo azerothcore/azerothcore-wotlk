@@ -235,6 +235,7 @@ public:
     [[nodiscard]] bool IsRatesAllowed() const { return m_ratesAllowed; }
 
     friend class LootTemplateCollectItemIdsTest;
+    friend class LootItemStorageTest;
 protected:
     uint32 LoadLootTable();
     void Clear();
@@ -430,7 +431,7 @@ struct Loot
     void LowerUnlootedCount(LootItem const& item);
 
     // Counts the items left that nobody online could loot when the loot was generated, but that a group member
-    // near lootSource can get now. Call it before isLooted() clears the loot.
+    // near lootSource can get now or is still rolling for. Call it before isLooted() clears the loot.
     void CountItemsForGroup(Group const* group, WorldObject const* lootSource);
 
     LootItem* LootItemInSlot(uint32 lootslot, Player* player, QuestItem** qitem = nullptr,

@@ -16,13 +16,17 @@
  */
 
 #include "DBCStores.h"
+#include "GameObject.h"
+#include "GameObjectAI.h"
 #include "Group.h"
+#include "GroupMgr.h"
 #include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "ScriptDefines/AllGameObjectScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -111,11 +115,13 @@ public:
 
     void SetLootMethodForTest(LootMethod method) { m_lootMethod = method; }
 
-    void AddActiveRoll(Loot* loot, LootItem const& li, uint8 slot)
+    void AddActiveRoll(Loot* loot, LootItem const& li, uint8 slot, uint8 playersRolling = 0, uint8 passed = 0)
     {
         Roll* roll = new Roll(ObjectGuid::Create<HighGuid::Item>(900500 + slot), li, false);
         roll->setLoot(loot);
         roll->itemSlot = slot;
+        roll->totalPlayersRolling = playersRolling;
+        roll->totalPass = passed;
         RollId.push_back(roll);
     }
 
@@ -125,6 +131,57 @@ public:
             delete roll;
         RollId.clear();
     }
+};
+
+constexpr uint32 TEST_CHEST_ID = 900600;
+
+// GameObject::SetLootState calls the AI, and the tests don't load the AI registry.
+class LootChestAIScript : public AllGameObjectScript
+{
+public:
+    LootChestAIScript() : AllGameObjectScript("LootChestAIScript") { }
+
+    GameObjectAI* GetGameObjectAI(GameObject* go) const override
+    {
+        return go->GetEntry() == TEST_CHEST_ID ? new NullGameObjectAI(go) : nullptr;
+    }
+
+    static void EnsureRegistered()
+    {
+        static auto* instance = new LootChestAIScript();
+        (void)instance;
+    }
+};
+
+class TestLootChest : public GameObject
+{
+public:
+    explicit TestLootChest(Map* map)
+    {
+        LootChestAIScript::EnsureRegistered();
+        _template.entry = TEST_CHEST_ID;
+        _template.type = GAMEOBJECT_TYPE_CHEST;
+        Object::_Create(9301, _template.entry, HighGuid::GameObject);
+        SetEntry(_template.entry);
+        m_goInfo = &_template;
+        SetMap(map);
+        Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+        SetPhaseMask(1, false);
+        SetGoType(GAMEOBJECT_TYPE_CHEST);
+        m_lootState = GO_ACTIVATED;
+        AIM_Initialize();
+        Object::AddToWorld();
+        map->GetObjectsStore().Insert<GameObject>(GetGUID(), this);
+    }
+
+    ~TestLootChest() override
+    {
+        GetMap()->GetObjectsStore().Remove<GameObject>(GetGUID());
+        Object::RemoveFromWorld();
+    }
+
+private:
+    GameObjectTemplate _template{};
 };
 
 ItemTemplate MakeTestItemTemplate(uint32 entry, ItemFlags2 flags2 = ItemFlags2(0),
@@ -713,6 +770,122 @@ TEST_F(MasterLootGiveTest, CountsLeftoverItemOnceACandidateIsBack)
 
     Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
     EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ReleasingCorpseKeepsLeftoverItem)
+{
+    // Only Member can loot the Alliance-only item, which nobody could loot at generation.
+    GroupObj->SetLootMethodForTest(FREE_FOR_ALL);
+    Master->SetRaceForTest(RACE_ORC);
+    AddNormalLootItem(TEST_QUEST_ITEM_B_ID, false).is_counted = false;
+    Corpse->loot.unlootedCount = 0;
+    Corpse->loot.loot_type = LOOT_CORPSE;
+
+    sGroupMgr->AddGroup(GroupObj.get());
+    Corpse->SetLootRecipient(Master);
+    Master->GetSession()->DoLootRelease(Corpse->GetGUID());
+    sGroupMgr->RemoveGroup(GroupObj.get());
+
+    EXPECT_EQ(Corpse->loot.items.size(), 1u);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ReleasingChestKeepsLeftoverItem)
+{
+    TestLootChest chest(GetTestMap());
+    GroupObj->SetLootMethodForTest(FREE_FOR_ALL);
+    Master->SetRaceForTest(RACE_ORC);
+    AddNormalLootItem(TEST_QUEST_ITEM_B_ID, false).is_counted = false;
+    chest.loot.items = Corpse->loot.items;
+
+    Master->SetPhaseMask(1, false);
+    Master->SetLootGUID(chest.GetGUID());
+    Master->GetSession()->DoLootRelease(chest.GetGUID());
+
+    EXPECT_EQ(chest.loot.items.size(), 1u);
+    EXPECT_EQ(chest.loot.unlootedCount, 1u);
+    EXPECT_NE(chest.getLootState(), GO_JUST_DEACTIVATED);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, EndingLastRollOnChestKeepsLeftoverItem)
+{
+    TestLootChest chest(GetTestMap());
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    Master->SetRaceForTest(RACE_ORC);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false, true);
+    AddNormalLootItem(TEST_QUEST_ITEM_B_ID, false).is_counted = false;
+    chest.loot.items = Corpse->loot.items;
+    chest.loot.sourceGameObject = &chest;
+
+    GroupObj->AddActiveRoll(&chest.loot, chest.loot.items[0], 0);
+    GroupObj->EndRoll(&chest.loot);
+
+    EXPECT_TRUE(GroupObj->GetRolls().empty());
+    EXPECT_EQ(chest.loot.unlootedCount, 1u);
+    EXPECT_NE(chest.getLootState(), GO_JUST_DEACTIVATED);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, GroupLootLeavesItemEveryoneAutoPassedUnblocked)
+{
+    // Both members in range are Alliance, so the Horde-only item starts no roll.
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    AddNormalLootItem(TEST_QUEST_ITEM_A_ID, false);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false);
+
+    GroupObj->GroupLoot(&Corpse->loot, Corpse);
+
+    ASSERT_EQ(GroupObj->GetRolls().size(), 1u);
+    EXPECT_FALSE(Corpse->loot.items[0].is_blocked);
+    EXPECT_TRUE(Corpse->loot.items[1].is_blocked);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, CountsLeftoverItemStillBeingRolledFor)
+{
+    // Nobody in range can loot the Horde-only item, so only the open roll can keep it.
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    LootItem& item = AddNormalLootItem(TEST_QUEST_ITEM_A_ID, true);
+    item.is_counted = false;
+    Corpse->loot.unlootedCount = 0;
+
+    GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 2, 2);
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_TRUE(Corpse->loot.isLooted());
+
+    GroupObj->ClearRollsForTest();
+    GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 2, 1);
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_TRUE(item.is_counted);
+    EXPECT_FALSE(Corpse->loot.isLooted());
+    GroupObj->ClearRollsForTest();
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, CountsLeftoverQuestItemOnlyWhileRolledFor)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false).is_looted = true;
+    LootItem questItem = Corpse->loot.items[0];
+    questItem.is_looted = false;
+    questItem.is_counted = false;
+    questItem.is_blocked = true;
+    questItem.needs_quest = true;
+    Corpse->loot.quest_items.push_back(questItem);
+    Corpse->loot.unlootedCount = 0;
+
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 0u);
+
+    // Quest items take the slots after the regular ones.
+    GroupObj->AddActiveRoll(&Corpse->loot, questItem, 1, 1);
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_TRUE(Corpse->loot.quest_items[0].is_counted);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+    GroupObj->ClearRollsForTest();
 }
 
 // cppcheck-suppress syntaxError
