@@ -116,6 +116,7 @@ EXPECTED_WARNINGS = [
     "Hex value written to `flags_extra` of `creature_template`. It is valid, but consider the decimal value, "
     "which is how the column reads in the database: 0x2000 is 8192.",
     "`unit_flags` of `creature` overrides the template",
+    "JOIN used to change data. Prefer a plain DELETE and INSERT with the values written out.",
     "Character(s) ¦ may not show in every client language",
     "Column(s) unit_flags of `creature_template` are being changed, these values are sniffed",
     "UPDATE changes AIName, ScriptName in `creature_template`",
@@ -398,6 +399,61 @@ class RegressionTest(unittest.TestCase):
             b"DELETE `a` FROM `game_tele` `a` JOIN `game_event` `b` ON `a`.`id` = `b`.`eventEntry` "
             b"WHERE `a`.`id` = 1;\n"))
 
+    def test_multi_table_delete_opens_its_table_for_the_insert(self) -> None:
+        # As merged in #29067: rows are removed from `worldstates`, named by an alias
+        self.assert_clean(self.check(
+            b"DELETE `new_ws` FROM `worldstates` AS `new_ws` INNER JOIN `worldstates` AS `old_ws` "
+            b"ON `old_ws`.`entry` + 19812 = `new_ws`.`entry` WHERE `new_ws`.`entry` BETWEEN 20009 AND 20012;\n"
+            b"INSERT INTO `worldstates` (`entry`, `value`, `comment`) SELECT `entry` + 19812, `value`, `comment` "
+            b"FROM `worldstates` WHERE `entry` BETWEEN 197 AND 200;\n"
+            b"DELETE FROM `worldstates` WHERE `entry` BETWEEN 197 AND 200;\n"))
+        # Every table rows are removed from, also with a modifier or through USING
+        self.assert_clean(self.check(
+            b"DELETE `a`, `b` FROM `game_tele` `a`, `game_event` `b` WHERE `a`.`id` = `b`.`eventEntry`;\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(3, 'x');\n"
+            b"\n"
+            b"DELETE QUICK FROM `game_tele` WHERE `id` = 2;\n"
+            b"INSERT INTO `game_tele` (`id`, `name`) VALUES\n(2, 'x');\n"
+            b"\n"
+            b"DELETE FROM `x` USING `game_tele` AS `x` WHERE `x`.`id` = 4;\n"
+            b"INSERT INTO `game_tele` (`id`, `name`) VALUES\n(4, 'x');\n"))
+
+    def test_join_only_warns(self) -> None:
+        # Avoided, not forbidden: the run passes and the lines are named once
+        result = self.check(
+            b"DELETE `gt` FROM `game_tele` `gt` JOIN `game_event` `ge` ON `gt`.`id` = `ge`.`eventEntry` "
+            b"WHERE `gt`.`id` = 1;\n"
+            b"\n"
+            b"UPDATE `game_tele` `gt` INNER JOIN `game_event` `ge` ON `gt`.`id` = `ge`.`eventEntry` "
+            b"SET `gt`.`name` = 'x' WHERE `gt`.`id` = 2;\n"
+            b"\n"
+            b"DELETE FROM `game_event` WHERE `eventEntry` = 3;\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) SELECT `a`.`id`, `a`.`name` FROM `game_tele` `a` "
+            b"LEFT JOIN `game_graveyard` `b` ON `a`.`id` = `b`.`ID` WHERE `a`.`id` = 3;\n")
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertEqual(result.stdout.count("JOIN used to change data"), 1, result.stdout)
+        self.assertIn("at lines 1, 3 and 6", result.stdout)
+        self.assertIn("INSERT, UPDATE & DELETE safety usage check: Warnings", result.stdout)
+        # Not a JOIN: a column of that name, a text, a comment, a SELECT that changes nothing
+        result = self.check(
+            b"UPDATE `game_tele` SET `join` = 1, `name` = 'INNER JOIN' WHERE `id` = 1; -- no JOIN here\n"
+            b"SELECT 1 FROM `game_tele` `a` JOIN `game_event` `b` ON `a`.`id` = `b`.`eventEntry`;\n")
+        self.assertNotIn("JOIN used to change data", result.stdout)
+
+    def test_table_that_is_only_joined_is_not_open_for_an_insert(self) -> None:
+        result = self.check(
+            b"DELETE `gt` FROM `game_tele` `gt` JOIN `game_event` `ge` ON `gt`.`id` = `ge`.`eventEntry` "
+            b"WHERE `gt`.`id` = 1;\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(1, 'x');\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("No DELETE keyword found before the INSERT", result.stdout)
+        # Nor is the name a DELETE ... USING gives its table
+        result = self.check(
+            b"DELETE FROM `game_event` USING `game_tele` AS `game_event` WHERE `game_event`.`id` = 4;\n"
+            b"INSERT INTO `game_event` (`eventEntry`, `description`) VALUES\n(4, 'x');\n")
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn("No DELETE keyword found before the INSERT", result.stdout)
+
     def test_insert_ignore_is_accepted_after_its_delete(self) -> None:
         self.assert_clean(self.check(
             b"DELETE FROM `command` WHERE `name` = 'x';\n"
@@ -490,7 +546,7 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stdout)
         for table in ("creature_template", "gameobject_template", "quest_template", "item_template"):
             self.assertEqual(result.stdout.count(f"Entries from {table} should not be deleted"), 1, result.stdout)
-        self.assertNotIn("at line 5", result.stdout)
+        self.assertNotRegex(result.stdout, r"should not be deleted! \S+ at line 5")
         self.assertNotIn("Missing backticks", result.stdout)
 
     def test_hex_value_is_valid_and_gets_the_decimal_one_suggested(self) -> None:

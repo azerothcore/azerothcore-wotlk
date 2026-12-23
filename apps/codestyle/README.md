@@ -62,12 +62,16 @@ What each check fails on:
   with a tab, a file that is not UTF-8.
 - **INSERT, UPDATE & DELETE safety usage**:
   - `REPLACE INTO`.
-  - An `INSERT` whose table has no `DELETE` in the block of `DELETE`s directly above it. That block may also delete
-    from dependent tables, and a batch split over several `INSERT`s shares it. A `SET @variable` may sit in it, any
-    other statement ends it.
+  - An `INSERT` whose table has no `DELETE` in the block of `DELETE`s directly above it. That block may also delete from
+    dependent tables, and a batch split over several `INSERT`s shares it. A `SET @variable` may sit in it, any other
+    statement ends it. A multi-table `DELETE` (`` DELETE `a` FROM `t` AS `a` JOIN ... ``) opens the tables it removes
+    rows from, not the ones it only joins.
   - A plain `DELETE FROM` or an `INSERT INTO` / `INSERT IGNORE INTO` not written on one line, with single spaces and
-    the table in backticks. Other forms of `DELETE`, such as a multi-table one, are left alone.
+    the table in backticks. Other forms of `DELETE`, such as a multi-table one, are not held to this.
   - An `INSERT` without its column list.
+  - Only warns: a `JOIN` in a `DELETE`, `UPDATE` or `INSERT`. It is to be avoided where a plain `DELETE` and `INSERT`
+    with the values written out do the same, and fine where they can't: rows whose values differ per server, a large
+    table, a table that is split.
   - A `DELETE` or `TRUNCATE` on `creature_template`, `gameobject_template`, `item_template` or `quest_template`. The
     `DELETE` forms it knows: plain, with a database name, with a modifier (`DELETE QUICK FROM`), with an alias
     (`` DELETE `a` FROM `t` `a` ``) and `DELETE FROM ... USING`.

@@ -428,13 +428,14 @@ def from_working_directory(path: str) -> str:
     except ValueError:
         return path
 
-# The tables out of `tables` a DELETE in one of the less common forms removes rows from:
-# DELETE QUICK FROM `t`, DELETE `a` FROM `t` `a` JOIN ..., DELETE FROM `a` USING `t` `a` ...
-def delete_targets(statement: str, tables: list) -> list:
+# The two parts of a DELETE that say what it removes rows from: the names before its table
+# list (empty in the plain form) and the table list itself, as (targets, tables). None for
+# anything that is no DELETE ... FROM.
+def delete_parts(statement: str):
     match = re.match(
         r"DELETE\s+(?:(?:LOW_PRIORITY|QUICK|IGNORE)\s+)*(.*?)\bFROM\b(.*)", statement, re.IGNORECASE | re.DOTALL)
     if not match:
-        return []
+        return None
     before, after = match.group(1), match.group(2)
     # DELETE FROM `a` USING `t` `a`: the targets come after FROM. A USING (`column`) of a join,
     # in a statement that names its targets before FROM, is something else.
@@ -447,6 +448,15 @@ def delete_targets(statement: str, tables: list) -> list:
     # and nothing from WHERE on. A join written in parentheses still counts.
     after = strip_subqueries(after).replace("(", " ").replace(")", " ")
     after = re.split(r"\bWHERE\b", after, maxsplit = 1, flags = re.IGNORECASE)[0]
+    return before, after
+
+# The tables out of `tables` a DELETE in one of the less common forms removes rows from:
+# DELETE QUICK FROM `t`, DELETE `a` FROM `t` `a` JOIN ..., DELETE FROM `a` USING `t` `a` ...
+def delete_targets(statement: str, tables: list) -> list:
+    parts = delete_parts(statement)
+    if not parts:
+        return []
+    before, after = parts
     if not before.strip():
         named = re.match(r"\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", after)
         return [named.group(1)] if named and named.group(1) in tables else []
@@ -457,6 +467,17 @@ def delete_targets(statement: str, tables: list) -> list:
         if table in targets and aliases or any(alias in targets for alias in aliases):
             found.append(table)
     return found
+
+# Every table a DELETE in one of the less common forms removes rows from. A table that is only
+# joined, to pick the rows, is not one of them.
+#   DELETE `n` FROM `worldstates` AS `n` INNER JOIN `other` AS `o` ON ...   ->   worldstates
+def deleted_from(statement: str) -> list:
+    parts = delete_parts(statement)
+    if not parts:
+        return []
+    # The names in table position: first in the list, after a comma, after JOIN
+    named = re.findall(r"(?:^|,|\bJOIN\b)\s*(?:`?\w+`?\s*\.\s*)?`?(\w+)`?", parts[1], re.IGNORECASE)
+    return delete_targets(statement, list(dict.fromkeys(named)))
 
 # The name a merged update has in data/sql/updates/db_*: 2026_12_12_00.sql
 MERGED_UPDATE_NAME = re.compile(r"\d{4}_\d{2}_\d{2}_\d{2,}\.sql", re.IGNORECASE)
@@ -699,6 +720,10 @@ def split_statements(sql_lines: list) -> list:
 EXACT_DELETE = re.compile(r"DELETE FROM `([^`]+)`", re.IGNORECASE)
 EXACT_INSERT = re.compile(r"INSERT (?:IGNORE )?INTO `([^`]+)`", re.IGNORECASE)
 
+# A statement that changes data, and the JOIN keyword in it (not a column called `join`)
+DATA_STATEMENT = re.compile(r"(?:DELETE|UPDATE|INSERT|REPLACE)\b", re.IGNORECASE)
+JOIN_KEYWORD = re.compile(r"(?<!`)\bJOIN\b(?!`)", re.IGNORECASE)
+
 def insert_delete_safety_check(file: io, file_path: str) -> None:
     check_failed = False
     lines, sql_lines = read_sql_lines(file)
@@ -720,10 +745,14 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
             "insert_delete")
         check_failed = True
 
+    join_lines = []  # statements that change data through a JOIN
+
     for first_line, last_line, head, statement in split_statements(sql_lines):
         # SET @variable changes no data, so it may sit anywhere in the block
         if re.match(r"SET\s+@", head, re.IGNORECASE):
             continue
+        if DATA_STATEMENT.match(head) and JOIN_KEYWORD.search(statement):
+            join_lines.append(first_line)
         is_delete = re.match(r"DELETE\b", head, re.IGNORECASE) is not None
         is_insert = re.match(r"INSERT\b", head, re.IGNORECASE) is not None
 
@@ -763,13 +792,19 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
                 loose = re.match(r"DELETE\s+FROM\s+`?(\w+)`?", statement, re.IGNORECASE)
                 delete_table = loose.group(1) if loose else None
             # Anything else is another form of DELETE (multi-table, with modifiers): valid SQL
-            # that names its targets before FROM, so it opens no table for an INSERT
+            # that names its targets before FROM. The tables it removes rows from are open for
+            # an INSERT like those of a plain DELETE, a table it only joins is not.
             else:
                 for protected_table in delete_targets(statement, NOT_DELETE_TABLES):
                     report_protected_table(protected_table, first_line)
+                for table in deleted_from(statement):
+                    block_tables.add(table)
+                    deleted_tables.add(table)
             if delete_table:
-                block_tables.add(delete_table)
-                deleted_tables.add(delete_table)
+                # DELETE FROM `x` USING `t` AS `x` removes rows from `t`: `x` is only its name here
+                for table in (deleted_from(statement) if match else []) or [delete_table]:
+                    block_tables.add(table)
+                    deleted_tables.add(table)
 
         elif is_insert:
             match = EXACT_INSERT.match(head)
@@ -813,6 +848,14 @@ def insert_delete_safety_check(file: io, file_path: str) -> None:
 
     if spawn_filter_check(file, file_path):
         check_failed = True
+
+    # A JOIN is to be avoided, not forbidden: it only warns
+    if join_lines:
+        warn_check(
+            "INSERT, UPDATE & DELETE safety usage check",
+            f"JOIN used to change data. Prefer a plain DELETE and INSERT with the values written out. A JOIN is "
+            f"fine where they can't be: rows whose values differ per server, a large table, a table that is "
+            f"split. Say why in a comment. {file_path} at {format_lines(join_lines)}")
 
     # Handle the script error and update the result output
     if check_failed:
