@@ -22,7 +22,9 @@
 #include "Chat.h"
 #include "Creature.h"
 #include "DBCStores.h"
+#include "DynamicObject.h"
 #include "DynamicVisibility.h"
+#include "GameObject.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
@@ -3281,6 +3283,21 @@ bool WorldObject::CanBeAddedToMapUpdateList()
     }
 
     return false;
+}
+
+UpdatableMapObject* WorldObject::ToUpdatableMapObject()
+{
+    switch (GetTypeId())
+    {
+        case TYPEID_UNIT:
+            return ToCreature();
+        case TYPEID_GAMEOBJECT:
+            return ToGameObject();
+        case TYPEID_DYNAMICOBJECT:
+            return ToDynObject();
+        default:
+            return nullptr;
+    }
 }
 
 SpellCastResult WorldObject::CastSpell(CastSpellTargetArg const& targets, uint32 spellId,
