@@ -293,3 +293,16 @@ TEST_F(ResumeCastBarTest, InterruptStopsTheResumedBar)
 
     EXPECT_EQ(castCounts, (std::vector<uint8>{ CAST_COUNT, 0 }));
 }
+
+TEST_F(ResumeCastBarTest, InterruptOutOfViewIsNotSent)
+{
+    StartCast();
+    ComeIntoView();
+    ASSERT_EQ(CastBarCapture::Sent.size(), 1u);
+    CastBarCapture::Sent.clear();
+
+    Viewer->GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(Caster);
+    Caster->InterruptNonMeleeSpells(false);
+
+    EXPECT_TRUE(CastBarCapture::Sent.empty());
+}

@@ -5449,7 +5449,7 @@ void Spell::SendInterrupted(uint8 result)
     // A resumed cast bar has no cast count, the client only stops it for a failure without one
     WorldPacket resumedFailed = buildPacket(SMSG_SPELL_FAILED_OTHER, 0);
     for (ObjectGuid const& guid : _resumedCastBarViewers)
-        if (Player* viewer = ObjectAccessor::GetPlayer(*m_caster, guid))
+        if (Player* viewer = ObjectAccessor::GetPlayer(*m_caster, guid); viewer && viewer->HaveAtClient(m_caster))
             viewer->SendDirectMessage(&resumedFailed);
 }
 
