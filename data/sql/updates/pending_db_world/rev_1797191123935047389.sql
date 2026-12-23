@@ -64,3 +64,7 @@ UPDATE `spell_proc` SET `AttributesMask` = `AttributesMask` | 0x200 WHERE `Spell
 DELETE FROM `spell_proc` WHERE `SpellId` = 20216;
 INSERT INTO `spell_proc` (`SpellId`, `SchoolMask`, `SpellFamilyName`, `SpellFamilyMask0`, `SpellFamilyMask1`, `SpellFamilyMask2`, `ProcFlags`, `SpellTypeMask`, `SpellPhaseMask`, `HitMask`, `AttributesMask`, `DisableEffectsMask`, `ProcsPerMinute`, `Chance`, `Cooldown`, `Charges`) VALUES
 (20216, 0, 10, 0xC0200000, 0x10000, 0, 0x14000, 0x7, 0x2, 0, 0x208, 0, 0, 0, 0, 0);
+
+DELETE FROM `command` WHERE `name` = 'reload spell_batching';
+INSERT INTO `command` (`name`, `security`, `help`) VALUES
+('reload spell_batching', 3, 'Syntax: .reload spell_batching\nReload spell_batching table.');

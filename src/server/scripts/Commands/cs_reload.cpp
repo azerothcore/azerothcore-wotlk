@@ -157,6 +157,7 @@ public:
             { "spawn_group",                   HandleReloadSpawnGroupCommand,                 rbac::RBAC_PERM_COMMAND_RELOAD, Console::Yes },
             { "spell_required",                HandleReloadSpellRequiredCommand,              rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_REQUIRED, Console::Yes },
             { "spell_area",                    HandleReloadSpellAreaCommand,                  rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_AREA, Console::Yes },
+            { "spell_batching",                HandleReloadSpellBatchingCommand,              rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_BATCHING, Console::Yes },
             { "spell_bonus_data",              HandleReloadSpellBonusesCommand,               rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_BONUS_DATA, Console::Yes },
             { "spell_group",                   HandleReloadSpellGroupsCommand,                rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_GROUP, Console::Yes },
             { "spell_loot_template",           HandleReloadLootTemplatesSpellCommand,         rbac::RBAC_PERM_COMMAND_RELOAD_SPELL_LOOT_TEMPLATE, Console::Yes },
@@ -928,6 +929,14 @@ public:
         LOG_INFO("server.loading", "Reloading Spell Proc conditions and data...");
         sSpellMgr->LoadSpellProcs();
         handler->SendGlobalGMSysMessage("DB table `spell_proc` (spell proc conditions and data) reloaded.");
+        return true;
+    }
+
+    static bool HandleReloadSpellBatchingCommand(ChatHandler* handler)
+    {
+        LOG_INFO("server.loading", "Reloading Spell Batching Overrides...");
+        sSpellMgr->LoadSpellBatching();
+        handler->SendGlobalGMSysMessage("DB table `spell_batching` reloaded.");
         return true;
     }
 
