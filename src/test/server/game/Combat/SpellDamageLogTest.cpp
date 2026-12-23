@@ -17,6 +17,7 @@
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
@@ -24,7 +25,6 @@
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
-#include <memory>
 #include <vector>
 
 namespace
@@ -32,6 +32,8 @@ namespace
 constexpr uint32 SPELL_DEVOURING_PLAGUE = 2944;
 constexpr uint32 SPELL_SOUL_LINK = 25228;
 constexpr uint32 SPELL_IGNITE_MANA = 19659;
+constexpr uint32 SPELL_FIREBALL = 133;
+constexpr uint32 SPELL_SPELL_REFLECTION = 23920;
 
 struct SpellDamageLog
 {
@@ -89,6 +91,7 @@ protected:
         SpellDamageLogCapture::Sent.clear();
 
         PermanentDuration.Duration[0] = PermanentDuration.Duration[1] = PermanentDuration.Duration[2] = -1;
+        Range.RangeMax[0] = Range.RangeMax[1] = 30.0f;
         TestedPlayer = CreateTestPlayer(1, "Tested");
         TestedPlayer->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         TestedPlayer->SetLevel(80);
@@ -165,7 +168,45 @@ protected:
         EXPECT_EQ(log.HitInfo, uint32(SPELL_HIT_TYPE_SPLIT));
     }
 
+    // With SPELL_HIT_TYPE_VICTIM_IS_ATTACKER the client logs the target as the attacker, but shows the damage number to
+    // the reflecting player
+    void ExpectReflectedDamageLog()
+    {
+        ASSERT_NE(TestedPlayer->AddAura(AddSpell(SPELL_SPELL_REFLECTION, SpellInfoBuilder()
+            .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_REFLECT_SPELLS)
+            .WithEffectBasePoints(0, 100)), 0x1, TestedPlayer), nullptr);
+        SpellInfo* fireball = AddSpell(SPELL_FIREBALL, SpellInfoBuilder()
+            .WithSchoolMask(SPELL_SCHOOL_MASK_FIRE)
+            .WithDmgClass(SPELL_DAMAGE_CLASS_MAGIC)
+            .WithEffect(0, SPELL_EFFECT_SCHOOL_DAMAGE)
+            .WithEffectBasePoints(0, 100)
+            .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY));
+        fireball->ExplicitTargetMask = TARGET_FLAG_UNIT;
+        fireball->AttributesEx2 = SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+        fireball->AttributesCu = SPELL_ATTR0_CU_NEGATIVE_EFF0;
+        fireball->RangeEntry = &Range;
+
+        SpellCastTargets targets;
+        targets.SetUnitTarget(TestedPlayer);
+        Spell* spell = new Spell(Mob, fireball, TRIGGERED_FULL_MASK);
+        ASSERT_EQ(spell->prepare(&targets), SPELL_CAST_OK);
+        ASSERT_EQ(spell->GetUniqueTargetInfo()->size(), 1u);
+        ASSERT_EQ(spell->GetUniqueTargetInfo()->front().missCondition, SPELL_MISS_REFLECT);
+        ASSERT_EQ(spell->GetUniqueTargetInfo()->front().reflectResult, SPELL_MISS_NONE);
+        Mob->m_Events.Update(1);
+
+        EXPECT_EQ(TestedPlayer->GetHealth(), 10000u);
+        EXPECT_EQ(Mob->GetHealth(), 9900u);
+        ASSERT_EQ(SpellDamageLogCapture::Sent.size(), 1u);
+        SpellDamageLog const& log = SpellDamageLogCapture::Sent[0];
+        EXPECT_EQ(log.Attacker, TestedPlayer->GetGUID());
+        EXPECT_EQ(log.Target, Mob->GetGUID());
+        EXPECT_EQ(log.Damage, 100u);
+        EXPECT_EQ(log.HitInfo, uint32(SPELL_HIT_TYPE_VICTIM_IS_ATTACKER));
+    }
+
     SpellDurationEntry PermanentDuration{};
+    SpellRangeEntry Range{};
     std::vector<uint32> RegisteredSpells;
     TestPlayer* TestedPlayer = nullptr;
     TestCreature* Mob = nullptr;
@@ -215,4 +256,15 @@ TEST_F(SpellDamageLogTest, SplitDamageComesFromTheVictim)
 TEST_F(SpellDamageLogTest, SplitDamageWithoutAnAttackerIsLogged)
 {
     ExpectSplitFromTestedPlayer(nullptr);
+}
+
+TEST_F(SpellDamageLogTest, ReflectedDamageIsLoggedOnce)
+{
+    ExpectReflectedDamageLog();
+}
+
+TEST_F(SpellDamageLogTest, ReflectingPlayerWhoCannotSeeTheCasterGetsTheLog)
+{
+    TestedPlayer->GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(Mob);
+    ExpectReflectedDamageLog();
 }

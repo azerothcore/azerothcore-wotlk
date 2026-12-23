@@ -2077,8 +2077,7 @@ public:
     void SendPeriodicAuraLog(SpellPeriodicAuraLogInfo* pInfo);
     void SendSpellBreakLog(ObjectGuid casterGuid, uint32 breakingSpellId, uint32 auraSpellId, bool isHarmful) const;
 
-    void SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log);
-    void SendSpellNonMeleeReflectLog(SpellNonMeleeDamage* log, Unit* attacker);
+    void SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log, Unit* reflector = nullptr);
     void SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 Damage,
         SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool isPeriodic, uint32 Blocked,
         bool CriticalHit = false, bool Split = false);

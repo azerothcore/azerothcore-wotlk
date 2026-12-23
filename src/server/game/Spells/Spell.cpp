@@ -2762,7 +2762,6 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
     //Spells with this flag cannot trigger if effect is casted on self
     bool canEffectTrigger = !m_spellInfo->HasAttribute(SPELL_ATTR3_SUPPRESS_CASTER_PROCS) && unitTarget->CanProc() && (CanExecuteTriggersOnHit(mask) || missInfo == SPELL_MISS_IMMUNE2);
-    bool reflectedSpell = missInfo == SPELL_MISS_REFLECT;
     Unit* reflectionSource = nullptr;
     Unit* spellHitTarget = nullptr;
 
@@ -3007,10 +3006,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
                 }
 
                 // Send log damage message to client
-                caster->SendSpellNonMeleeDamageLog(&damageInfo);
-                // Xinef: send info to target about reflect
-                if (reflectedSpell)
-                    effectUnit->SendSpellNonMeleeReflectLog(&damageInfo, effectUnit);
+                caster->SendSpellNonMeleeDamageLog(&damageInfo, reflectionSource);
 
                 procVictim |= PROC_FLAG_TAKEN_DAMAGE;
 
