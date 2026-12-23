@@ -7376,7 +7376,7 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
 
         if (!IsControlledByPlayer())
         {
-            creature->SendAIReaction(AI_REACTION_HOSTILE);
+            creature->SendAggroReaction();
 
             /// @todo: Implement aggro range, detection range and assistance range templates
             if (!(creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_DONT_CALL_ASSISTANCE)))

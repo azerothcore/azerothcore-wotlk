@@ -243,6 +243,7 @@ public:
     [[nodiscard]] float GetDetectionRange() const { return m_detectionDistance; }
 
     void SendAIReaction(AiReaction reactionType);
+    void SendAggroReaction(); // once per fight
 
     [[nodiscard]] Unit* SelectNearestTarget(float dist = 0, bool playerOnly = false) const;
     [[nodiscard]] Unit* SelectNearestTargetInAttackDistance(float dist) const;
@@ -536,6 +537,7 @@ private:
     ObjectGuid m_cannotReachTarget;
 
     Spell const* _focusSpell;   ///> Locks the target during spell cast for proper facing
+    bool _aggroReactionSent = false; ///> The aggro sound of the current fight was played
     ObjectGuid _spellFocusTarget; ///> Saved target during spell focus for restoration
 
     CreatureTextRepeatGroup m_textRepeat;
