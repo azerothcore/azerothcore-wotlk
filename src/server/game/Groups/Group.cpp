@@ -1266,7 +1266,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
 
     for (i = loot->items.begin(); i != loot->items.end(); ++i, ++itemSlot)
     {
-        if (i->freeforall)
+        if (i->freeforall || i->is_looted)
             continue;
 
         item = sObjectMgr->GetItemTemplate(i->itemid);
@@ -1361,7 +1361,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
 
     for (i = loot->quest_items.begin(); i != loot->quest_items.end(); ++i, ++itemSlot)
     {
-        if (!i->follow_loot_rules)
+        if (!i->follow_loot_rules || i->is_looted)
             continue;
 
         item = sObjectMgr->GetItemTemplate(i->itemid);
@@ -1431,7 +1431,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
     uint8 itemSlot = 0;
     for (std::vector<LootItem>::iterator i = loot->items.begin(); i != loot->items.end(); ++i, ++itemSlot)
     {
-        if (i->freeforall)
+        if (i->freeforall || i->is_looted)
             continue;
 
         item = sObjectMgr->GetItemTemplate(i->itemid);
@@ -1519,7 +1519,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
 
     for (std::vector<LootItem>::iterator i = loot->quest_items.begin(); i != loot->quest_items.end(); ++i, ++itemSlot)
     {
-        if (!i->follow_loot_rules)
+        if (!i->follow_loot_rules || i->is_looted)
             continue;
 
         item = sObjectMgr->GetItemTemplate(i->itemid);
