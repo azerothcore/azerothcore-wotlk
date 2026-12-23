@@ -30,7 +30,7 @@ enum SpellBatchingFlags : uint8
     SPELL_BATCHING_FLAG_ALWAYS            = 0x01, // batch a player's cast on another unit the rules would not (procs)
     SPELL_BATCHING_FLAG_NEVER             = 0x02, // never batch
     SPELL_BATCHING_FLAG_NEVER_VS_CREATURE = 0x04, // never batch on a target no player controls
-    SPELL_BATCHING_FLAG_ALWAYS_ANY        = 0x08, // batch on any unit, from any caster (enrage on self, creatures)
+    SPELL_BATCHING_FLAG_ALWAYS_ANY        = 0x08, // batch on any unit, for creatures too (enrage on self)
 
     SPELL_BATCHING_FLAG_ALL               = SPELL_BATCHING_FLAG_ALWAYS | SPELL_BATCHING_FLAG_NEVER |
                                             SPELL_BATCHING_FLAG_NEVER_VS_CREATURE | SPELL_BATCHING_FLAG_ALWAYS_ANY
@@ -42,7 +42,7 @@ enum class SpellBatchCaster : uint8
     Other,          // creatures and gameobjects: only drains and SPELL_BATCHING_FLAG_ALWAYS_ANY spells wait
     PlayerOrPet,    // a player, or a player's own pet or guardian: the rules apply
     PlayerDriven    // anything else a player controls (vehicle, charmed or possessed creature, totem, quest summon):
-                    // never waits, as control, faction and kill credit can be gone by the boundary
+                    // never waits, whatever the flags, as control, faction and kill credit can be gone by the boundary
 };
 
 // What the batching rules need to know about one cast on one target.
