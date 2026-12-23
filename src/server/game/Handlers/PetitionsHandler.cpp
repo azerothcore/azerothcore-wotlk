@@ -23,6 +23,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "PetitionMgr.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "World.h"

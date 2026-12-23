@@ -25,9 +25,9 @@
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Transport.h"
-#include "SmartScriptMgr.h"
 #include "World.h"
 
 inline G3D::Vector3 PositionToVector3(Position const& p) { return { p.GetPositionX(), p.GetPositionY(), p.GetPositionZ() }; }
@@ -45,6 +45,11 @@ WaypointMovementGenerator<Creature>::WaypointMovementGenerator(WaypointPath& pat
     _smoothSplineLaunched(false), _lastPassedSplineIdx(0)
 {
     i_path = &path;
+}
+
+WaypointMovementGenerator<Creature>::~WaypointMovementGenerator()
+{
+    i_path = nullptr;
 }
 
 void WaypointMovementGenerator<Creature>::DoInitialize(Creature* creature)
@@ -565,6 +570,15 @@ void WaypointMovementGenerator<Creature>::UpdateWaypointState(Creature* creature
 
 //----------------------------------------------------//
 
+FlightPathMovementGenerator::FlightPathMovementGenerator(uint32 startNode)
+{
+    i_currentNode = startNode;
+    _endGridX = 0.0f;
+    _endGridY = 0.0f;
+    _endMapId = 0;
+    _preloadTargetNode = 0;
+}
+
 uint32 FlightPathMovementGenerator::GetPathAtMapEnd() const
 {
     if (i_currentNode >= i_path.size())
@@ -712,7 +726,7 @@ void FlightPathMovementGenerator::DoReset(Player* player)
         return;
     }
 
-    if (player->pvpInfo.EndTimer)
+    if (player->pvpInfo.EndTimer && !player->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
         player->UpdatePvP(false, true); // PvP flag timer immediately ends when starting taxi
 
     player->AddUnitState(UNIT_STATE_IN_FLIGHT);

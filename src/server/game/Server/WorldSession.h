@@ -1427,6 +1427,7 @@ private:
     time_t _calendarEventCreationCooldown;
     uint32 _mailListRefillTimer;
     std::vector<uint32> _shownMailIds;
+    bool _shownMailTracked;
 
     // Addon Message count for Metric
     std::atomic<uint32> _addonMessageReceiveCount;

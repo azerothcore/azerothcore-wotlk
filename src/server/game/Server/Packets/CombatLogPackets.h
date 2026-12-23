@@ -18,8 +18,9 @@
 #ifndef CombatLogPackets_h__
 #define CombatLogPackets_h__
 
+#include "ObjectGuid.h"
 #include "Packet.h"
-#include "Player.h"
+#include "PlayerDefines.h"
 #include <vector>
 
 namespace WorldPackets

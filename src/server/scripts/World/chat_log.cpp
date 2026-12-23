@@ -19,6 +19,7 @@
 #include "Group.h"
 #include "Guild.h"
 #include "Log.h"
+#include "Player.h"
 #include "PlayerScript.h"
 #include "World.h"
 

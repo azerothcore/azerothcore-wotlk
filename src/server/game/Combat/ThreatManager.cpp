@@ -41,6 +41,7 @@
 #include "WorldPacket.h"
 #include <algorithm>
 #include <boost/heap/fibonacci_heap.hpp>
+#include <limits>
 
 const CompareThreatLessThan ThreatManager::CompareThreat;
 
@@ -560,11 +561,12 @@ void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target)
     if (!highest->IsAvailable())
         return;
 
-    if (highest->IsTaunting() && ((++it) != end)) // might need to skip this - max threat could be the preceding element (there is only one taunt element)
+    // taunting entries come first whatever their threat, so compare all of them and the first entry after them
+    while ((*it)->IsTaunting() && ((++it) != end))
     {
-        ThreatReference const* a = *it;
-        if (a->IsAvailable() && a->GetThreat() > highest->GetThreat())
-            highest = a;
+        ThreatReference const* next = *it;
+        if (next->IsAvailable() && next->GetThreat() > highest->GetThreat())
+            highest = next;
     }
 
     float const threatDiff = highest->GetThreat() - GetThreat(target, true);
@@ -905,19 +907,22 @@ void ThreatManager::UpdateMyTempModifiers()
     for (AuraEffect const* eff : _owner->GetAuraEffectsByType(SPELL_AURA_MOD_TOTAL_THREAT))
         mod += eff->GetAmount();
 
-    if (_threatenedByMe.empty())
-        return;
-
-    auto it = _threatenedByMe.begin();
-    bool const isIncrease = (it->second->_tempModifier < mod);
-    do
+    for (auto const& pair : _threatenedByMe)
     {
-        it->second->_tempModifier = mod;
+        ThreatReference* ref = pair.second;
+        if (ref->_tempModifier == mod)
+            continue;
+
+        // a mob engaged while an aura was already up still has 0 here, so the direction can differ per mob
+        bool const isIncrease = ref->_tempModifier < mod;
+        ref->_tempModifier = mod;
         if (isIncrease)
-            it->second->HeapNotifyIncreased();
+            ref->HeapNotifyIncreased();
         else
-            it->second->HeapNotifyDecreased();
-    } while ((++it) != _threatenedByMe.end());
+            ref->HeapNotifyDecreased();
+
+        ref->_mgr._needClientUpdate = true;
+    }
 }
 
 void ThreatManager::UpdateMySpellSchoolModifiers()
@@ -986,7 +991,8 @@ void ThreatManager::SendThreatListToClients(bool newHighest) const
         if (!ref->IsAvailable())
             continue;
         data << ref->GetVictim()->GetPackGUID();
-        data << uint32(ref->GetThreat() * 100);
+        // the client reads the value as a signed number
+        data << int32(std::min<double>(ref->GetThreat() * 100, std::numeric_limits<int32>::max()));
         ++count;
     }
     data.put<uint32>(countPos, count);

@@ -24,6 +24,8 @@
 #include "WorldMock.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <memory>
+#include <vector>
 
 using namespace testing;
 
@@ -2736,6 +2738,8 @@ TEST_F(ThreatManagerIntegrationTest,
 
 static constexpr uint32 SPELL_TEST_TAUNT        = 355;
 static constexpr uint32 SPELL_TEST_TAUNT_SECOND = 62124;
+static constexpr uint32 SPELL_TEST_CHALLENGING_SHOUT = 1161;
+static constexpr uint32 SPELL_TEST_CHALLENGING_ROAR  = 5209;
 
 std::unique_ptr<SpellInfo> BuildTauntAuraInfo(uint32 spellId)
 {
@@ -3025,6 +3029,59 @@ TEST_F(ThreatManagerIntegrationTest,
     creatureD->CleanupCombatState();
     delete creatureC;
     delete creatureD;
+}
+
+// Challenging Shout and Challenging Roar only apply the taunt aura, so both casters top the list with their low threat.
+// The Taunt that follows must match the damage dealer below them, not one of the two.
+TEST_F(ThreatManagerIntegrationTest,
+       TauntSpell_TwoTauntAurasActive_MatchesHighestThreat)
+{
+    std::unique_ptr<SpellInfo> shoutInfo = BuildTauntAuraInfo(SPELL_TEST_CHALLENGING_SHOUT);
+    std::unique_ptr<SpellInfo> roarInfo = BuildTauntAuraInfo(SPELL_TEST_CHALLENGING_ROAR);
+    SpellRangeEntry range{};
+    range.RangeMax[0] = range.RangeMax[1] = 30.0f;
+    std::unique_ptr<SpellInfo> tauntInfo = SpellInfoBuilder()
+        .WithId(SPELL_TEST_TAUNT)
+        .WithEffect(0, SPELL_EFFECT_ATTACK_ME)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY)
+        .BuildUnique();
+    tauntInfo->RangeEntry = &range;
+    tauntInfo->ExplicitTargetMask = TARGET_FLAG_UNIT;
+    tauntInfo->AttributesCu = SPELL_ATTR0_CU_NEGATIVE_EFF0;
+    tauntInfo->AttributesEx2 = SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+    _map->GetObjectsStore().Insert<Creature>(_creatureA->GetGUID(), _creatureA);
+
+    std::vector<TestCreature*> others;
+    for (uint32 guid = 3; guid <= 5; ++guid)
+    {
+        others.push_back(new TestCreature());
+        others.back()->SetupForCombatTest(_map, guid, 12345 + guid);
+        others.back()->SetFaction(90002);
+    }
+    TestCreature* druid = others[0];
+    TestCreature* damageDealer = others[1];
+    TestCreature* tank = others[2];
+
+    ThreatManager& mgr = _creatureA->TestGetThreatMgr();
+    mgr.AddThreat(_creatureB, 100.0f);
+    mgr.AddThreat(druid, 200.0f);
+    mgr.AddThreat(damageDealer, 5000.0f);
+    mgr.AddThreat(tank, 10.0f);
+
+    ASSERT_NE(_creatureB->AddAura(shoutInfo.get(), 0x1, _creatureA), nullptr);
+    ASSERT_NE(druid->AddAura(roarInfo.get(), 0x1, _creatureA), nullptr);
+
+    ASSERT_EQ(tank->CastSpell(_creatureA, tauntInfo.get(), true), SPELL_CAST_OK);
+    EXPECT_FLOAT_EQ(mgr.GetThreat(tank), 5000.0f);
+
+    _map->GetObjectsStore().Remove<Creature>(_creatureA->GetGUID());
+    _creatureA->RemoveAllAuras();
+    for (TestCreature* other : others)
+    {
+        other->m_Events.KillAllEvents(false);
+        other->CleanupCombatState();
+        delete other;
+    }
 }
 
 } // namespace
