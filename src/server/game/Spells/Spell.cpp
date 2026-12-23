@@ -6398,9 +6398,12 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             {
                 if (unitCaster->IsInSanctuary() || target->IsInSanctuary())
                 {
-                    // Xinef: fix for duels
-                    Player* player = unitCaster->ToPlayer();
-                    if (!player || !player->duel || target != player->duel->Opponent)
+                    // Xinef: fix for duels, the pets of both players take part in them (see Unit::_IsValidAttackTarget)
+                    Player const* casterPlayer = unitCaster->GetAffectingPlayer();
+                    Player const* targetPlayer = target->GetAffectingPlayer();
+                    if (!casterPlayer || !targetPlayer || !casterPlayer->duel
+                        || casterPlayer->duel->Opponent != targetPlayer
+                        || casterPlayer->duel->State != DUEL_STATE_IN_PROGRESS)
                         return SPELL_FAILED_NOTHING_TO_DISPEL;
                 }
             }

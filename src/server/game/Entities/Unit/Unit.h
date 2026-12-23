@@ -1068,6 +1068,8 @@ public:
             for (Unit* controlled : m_Controlled)
                 controlled->SetPvP(state);
     }
+    // Sets or removes the flag on this unit and on the creatures that follow its PvP state
+    void SetPvPStateFlag(UnitPVPStateFlags flag, bool state);
 
     /*********************************************************/
     /***              METHODS RELATED TO STATS             ***/
