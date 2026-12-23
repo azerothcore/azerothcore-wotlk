@@ -34,15 +34,21 @@ public:
 
     [[nodiscard]] bool IsTaximaskNodeKnown(uint32 nodeidx) const
     {
-        uint8  field   = uint8((nodeidx - 1) / 32);
+        uint32 field   = (nodeidx - 1) / 32;
         uint32 submask = 1 << ((nodeidx - 1) % 32);
+        if (field >= TaxiMaskSize) // node 0 wraps around past the mask too
+            return false;
+
         return (m_taximask[field] & submask) == submask;
     }
 
     bool SetTaximaskNode(uint32 nodeidx)
     {
-        uint8  field   = uint8((nodeidx - 1) / 32);
+        uint32 field   = (nodeidx - 1) / 32;
         uint32 submask = 1 << ((nodeidx - 1) % 32);
+        if (field >= TaxiMaskSize) // node 0 wraps around past the mask too
+            return false;
+
         if ((m_taximask[field] & submask) != submask)
         {
             m_taximask[field] |= submask;

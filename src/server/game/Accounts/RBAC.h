@@ -709,6 +709,9 @@ enum RBACPermissions
     RBAC_PERM_COMMAND_ACCOUNT_FLAG_REMOVE                    = 944,
     RBAC_PERM_COMMAND_ACCOUNT_INFO                           = 945,
     RBAC_PERM_COMMAND_INSTANCE_BIND                          = 946,
+    RBAC_PERM_COMMAND_BG_TEMPLATE_LIST                       = 947,
+    RBAC_PERM_COMMAND_BG_TEMPLATE_SHOW                       = 948,
+    RBAC_PERM_COMMAND_BG_TEMPLATE_SET                        = 949,
     // custom permissions 1000+
     RBAC_PERM_MAX
 };

@@ -31,6 +31,8 @@ Custom (non-upstream) scripts go in `src/server/scripts/Custom/` (gitignored).
   - Re-add a creature to its DB formation: `if (!c->GetFormation()) c->SearchFormation();`.
   - Grid search over several entries: one `GetCreatureListWithEntryInGrid(list, std::vector<uint32>{…}, range)`, not
     one call per entry.
+  - Creature AI casts: the `DoCast` helpers (`DoCastSelf`, `DoCastVictim`, `DoCastAOE`, …), not `me->CastSpell`,
+    which stays for positional casts or custom `CastSpellExtraArgs`; convert a touched `me->CastSpell` line too.
 
 ## Scope of a fix
 

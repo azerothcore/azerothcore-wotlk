@@ -1876,7 +1876,7 @@ public:
             events.RescheduleEvent(EVENT_SPELL_BLIND, 10s, 15s);
             events.RescheduleEvent(EVENT_SPELL_CLOAK, 10s);
             events.RescheduleEvent(EVENT_SPELL_BLADE_FLURRY, 20s, 40s);
-            //events.RescheduleEvent(EVENT_SPELL_SHADOWSTEP, 15s, 25s);
+            events.RescheduleEvent(EVENT_SPELL_SHADOWSTEP, 15s, 25s);
             events.RescheduleEvent(EVENT_SPELL_HEMORRHAGE, 3s, 5s);
             events.RescheduleEvent(EVENT_SPELL_EVISCERATE, 20s, 25s);
         }
@@ -1949,10 +1949,9 @@ public:
                     }
                     break;
                 case EVENT_SPELL_SHADOWSTEP:
-                    if (me->GetVictim() && me->GetDistance2d(me->GetVictim()) < 40.0f && me->GetDistance2d(me->GetVictim()) > 10.0f )
+                    if (DoCastVictim(SPELL_SHADOWSTEP) == SPELL_CAST_OK)
                     {
-                        me->CastSpell(me->GetVictim(), SPELL_SHADOWSTEP, false);
-                        events.Repeat(30s);
+                        events.Repeat(Is25ManRaid() && IsHeroic() ? 20s : 30s);
                         EventMapGCD(events, 1500ms);
                     }
                     else

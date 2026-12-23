@@ -27,7 +27,7 @@
 #include "GameObjectModel.h"
 #include "GridDefines.h"
 #include "GridRefMgr.h"
-#include "Timer.h"
+#include "GridTerrainData.h"
 #include "MapCollisionData.h"
 #include "MapGridManager.h"
 #include "MapRefMgr.h"
@@ -38,7 +38,7 @@
 #include "SharedDefines.h"
 #include "SpawnData.h"
 #include "Timer.h"
-#include "GridTerrainData.h"
+#include <array>
 #include <bitset>
 #include <list>
 #include <memory>
@@ -451,6 +451,12 @@ public:
     bool SpawnGroupSpawn(uint32 groupId, bool ignoreRespawn = false, bool force = false);
     bool SpawnGroupDespawn(uint32 groupId, bool deleteRespawnTimes = false);
     [[nodiscard]] bool IsSpawnGroupActive(uint32 groupId) const;
+    // False if the spawn's group is inactive here or this map's pool state has not rolled it as spawned
+    [[nodiscard]] bool ShouldSpawnOnGridLoad(SpawnData const* data, ObjectGuid::LowType spawnId) const;
+    [[nodiscard]] uint32 ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId);
+    void RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId);
+    void ForgetSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId);
+    void ForgetSpawnEntries();
     void ProcessRespawns();
     void ProcessCreatureRespawn(ObjectGuid::LowType spawnId);
     void ProcessGameObjectRespawn(ObjectGuid::LowType spawnId);
@@ -677,6 +683,11 @@ private:
     std::unique_ptr<SpawnedPoolData> _poolData;
 
     std::unordered_set<uint32> _toggledSpawnGroupIds;
+
+    void RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll,
+        ObjectGuid::LowType spawningId);
+    // spawnId -> rolled entry, kept until the spawn respawns; 0 = stays down
+    std::array<std::unordered_map<ObjectGuid::LowType, uint32>, SPAWN_TYPE_MAX> _chosenSpawnEntries;
     uint32 _respawnCheckTimer{0};
 
     std::unordered_map<uint32, uint32> _zonePlayerCountMap;

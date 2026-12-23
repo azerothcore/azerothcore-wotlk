@@ -16,11 +16,14 @@
  */
 
 #include "CreatureScript.h"
+#include "PassiveAI.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "TaskScheduler.h"
 #include "shattered_halls.h"
+#include <array>
+#include <vector>
 
 enum Spells
 {
@@ -37,18 +40,73 @@ enum Equip
     EQUIP_BURNING_MAUL          = 2
 };
 
-enum HeadYells
+enum LeftHeadTexts
 {
-    SAY_ON_AGGRO                = 0,
-    SAY_ON_AGGRO_2,
-    SAY_ON_AGGRO_3,
-    SAY_ON_BEATDOWN,
-    SAY_ON_BEATDOWN_2,
-    SAY_ON_BEATDOWN_3,
-    SAY_ON_KILL,
-    SAY_ON_KILL_2,
-    SAY_ON_DEATH
+    SAY_LEFT_AGGRO_1            = 0,
+    SAY_LEFT_AGGRO_1_2          = 1,
+    SAY_LEFT_AGGRO_2            = 2,
+    SAY_LEFT_AGGRO_3            = 3,
+    SAY_LEFT_BEATDOWN_1         = 4,
+    SAY_LEFT_BEATDOWN_1_2       = 5,
+    SAY_LEFT_BEATDOWN_2         = 6,
+    SAY_LEFT_BEATDOWN_3         = 7,
+    SAY_LEFT_BEATDOWN_3_2       = 8,
+    SAY_LEFT_BEATDOWN_4_1       = 9,
+    SAY_LEFT_SLAY_2             = 10,
+    SAY_LEFT_DEATH              = 11
 };
+
+enum RightHeadTexts
+{
+    SAY_RIGHT_AGGRO_1_1         = 0,
+    SAY_RIGHT_AGGRO_2_1         = 1,
+    SAY_RIGHT_AGGRO_3_1         = 2,
+    SAY_RIGHT_BEATDOWN_1_1      = 3,
+    SAY_RIGHT_BEATDOWN_2_1      = 4,
+    SAY_RIGHT_BEATDOWN_3_1      = 5,
+    SAY_RIGHT_BEATDOWN_4        = 6,
+    SAY_RIGHT_BEATDOWN_4_2      = 7,
+    SAY_RIGHT_SLAY_1            = 8,
+    SAY_RIGHT_SLAY_2_1          = 9,
+    SAY_RIGHT_DEATH             = 10
+};
+
+enum HeadActions
+{
+    ACTION_AGGRO_1              = 0,
+    ACTION_AGGRO_2,
+    ACTION_AGGRO_3,
+    ACTION_BEATDOWN_1,
+    ACTION_BEATDOWN_2,
+    ACTION_BEATDOWN_3,
+    ACTION_BEATDOWN_4,
+    ACTION_SLAY_1,
+    ACTION_SLAY_2,
+    ACTION_DEATH,
+    MAX_HEAD_CONVERSATIONS
+};
+
+struct HeadLine
+{
+    uint32 Speaker;
+    uint8 Text;
+    Milliseconds Delay;
+};
+
+// Delay is counted from the previous line, or from the triggering action for the first line
+static std::array<std::vector<HeadLine>, MAX_HEAD_CONVERSATIONS> const HeadConversationLines =
+{{
+    { { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_AGGRO_1, 0ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_AGGRO_1_1, 3s }, { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_AGGRO_1_2, 3s } },
+    { { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_AGGRO_2, 0ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_AGGRO_2_1, 3s } },
+    { { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_AGGRO_3, 0ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_AGGRO_3_1, 3450ms } },
+    { { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_BEATDOWN_1, 1200ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_BEATDOWN_1_1, 2600ms }, { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_BEATDOWN_1_2, 2450ms } },
+    { { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_BEATDOWN_2, 1200ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_BEATDOWN_2_1, 2600ms } },
+    { { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_BEATDOWN_3, 1200ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_BEATDOWN_3_1, 3850ms }, { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_BEATDOWN_3_2, 2450ms } },
+    { { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_BEATDOWN_4, 1200ms }, { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_BEATDOWN_4_1, 2600ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_BEATDOWN_4_2, 2450ms } },
+    { { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_SLAY_1, 0ms } },
+    { { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_SLAY_2, 0ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_SLAY_2_1, 3s } },
+    { { DATA_OMROGG_LEFT_HEAD, SAY_LEFT_DEATH, 0ms }, { DATA_OMROGG_RIGHT_HEAD, SAY_RIGHT_DEATH, 3600ms } }
+}};
 
 enum Misc
 {
@@ -68,74 +126,10 @@ struct boss_warbringer_omrogg : public BossAI
     boss_warbringer_omrogg(Creature* creature) : BossAI(creature, DATA_OMROGG)
     {    }
 
-    void HandleHeadTalk(HeadYells yell)
+    void StartHeadConversation(HeadActions action)
     {
-        switch (yell)
-        {
-            case SAY_ON_AGGRO:
-            {
-                uint8 group = urand(SAY_ON_AGGRO, SAY_ON_AGGRO_3);
-                if (Creature* leftHead = instance->GetCreature(DATA_OMROGG_LEFT_HEAD))
-                {
-                    leftHead->AI()->Talk(group);
-                    _headTalk.Schedule(3600ms, [this, group](TaskContext /*context*/)
-                        {
-                            if (Creature* rightHead = instance->GetCreature(DATA_OMROGG_RIGHT_HEAD))
-                            rightHead->AI()->Talk(group);
-                        });
-                }
-                break;
-            }
-            case SAY_ON_BEATDOWN:
-            {
-                if (Creature* leftHead = instance->GetCreature(DATA_OMROGG_LEFT_HEAD))
-                {
-                    leftHead->AI()->Talk(SAY_ON_BEATDOWN);
-                    _headTalk.Schedule(3600ms, [this](TaskContext context)
-                        {
-                            if (Creature* rightHead = instance->GetCreature(DATA_OMROGG_RIGHT_HEAD))
-                                rightHead->AI()->Talk(SAY_ON_BEATDOWN);
-                            context.Schedule(3600ms, [this](TaskContext context)
-                            {
-                                uint8 group = urand(SAY_ON_BEATDOWN_2, SAY_ON_BEATDOWN_3);
-                                if (Creature* leftHead = instance->GetCreature(DATA_OMROGG_LEFT_HEAD))
-                                    leftHead->AI()->Talk(group);
-                                context.Schedule(3600ms, [this, group](TaskContext /*context*/)
-                                {
-                                    if (Creature* rightHead = instance->GetCreature(DATA_OMROGG_RIGHT_HEAD))
-                                        rightHead->AI()->Talk(group);
-                                });
-                            });
-                        });
-                }
-                break;
-            }
-            case SAY_ON_KILL:
-            {
-                uint8 group = urand(SAY_ON_KILL, SAY_ON_KILL_2);
-                if (Creature* leftHead = instance->GetCreature(DATA_OMROGG_LEFT_HEAD))
-                    leftHead->AI()->Talk(group);
-                _headTalk.Schedule(3600ms, [this, group](TaskContext /*context*/)
-                    {
-                        if (Creature* rightHead = instance->GetCreature(DATA_OMROGG_RIGHT_HEAD))
-                            rightHead->AI()->Talk(group);
-                    });
-                break;
-            }
-            case SAY_ON_DEATH:
-            {
-                if (Creature* leftHead = instance->GetCreature(DATA_OMROGG_LEFT_HEAD))
-                    leftHead->AI()->Talk(SAY_ON_DEATH);
-                _headTalk.Schedule(3600ms, [this](TaskContext /*context*/)
-                    {
-                        if (Creature* rightHead = instance->GetCreature(DATA_OMROGG_RIGHT_HEAD))
-                            rightHead->AI()->Talk(SAY_ON_DEATH);
-                    });
-                break;
-            }
-            default:
-                break;
-        }
+        if (Creature* leftHead = instance->GetCreature(DATA_OMROGG_LEFT_HEAD))
+            leftHead->AI()->DoAction(action);
     }
 
     void SetData(uint32 data, uint32) override
@@ -159,6 +153,7 @@ struct boss_warbringer_omrogg : public BossAI
             .Schedule(20s, 30s, GROUP_NON_BURNING_PHASE, [this](TaskContext context)
                 {
                     DoCastSelf(SPELL_BEATDOWN);
+                    StartHeadConversation(RAND(ACTION_BEATDOWN_1, ACTION_BEATDOWN_2, ACTION_BEATDOWN_3, ACTION_BEATDOWN_4));
                     me->AttackStop();
                     me->SetReactState(REACT_PASSIVE);
                     context.Schedule(200ms, GROUP_NON_BURNING_PHASE, [this](TaskContext context)
@@ -166,7 +161,6 @@ struct boss_warbringer_omrogg : public BossAI
                         DoResetThreatList();
                         if (Unit* newTarget = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false, false))
                             me->AddThreat(newTarget, 2250.f);
-                        HandleHeadTalk(SAY_ON_BEATDOWN);
                         context.Schedule(1200ms, GROUP_NON_BURNING_PHASE, [this](TaskContext /*context*/)
                         {
                             me->SetReactState(REACT_AGGRESSIVE);
@@ -212,8 +206,7 @@ struct boss_warbringer_omrogg : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         BossAI::JustEngagedWith(who);
-        _headTalk.CancelAll();
-        HandleHeadTalk(SAY_ON_AGGRO);
+        StartHeadConversation(RAND(ACTION_AGGRO_1, ACTION_AGGRO_2, ACTION_AGGRO_3));
 
         ScheduleNonBurningPhase();
         ScheduleBurningPhase();
@@ -222,19 +215,17 @@ struct boss_warbringer_omrogg : public BossAI
     void KilledUnit(Unit* victim) override
     {
         if (victim && victim->IsPlayer())
-            HandleHeadTalk(SAY_ON_KILL);
+            StartHeadConversation(RAND(ACTION_SLAY_1, ACTION_SLAY_2));
     }
 
     void JustDied(Unit* killer) override
     {
-        HandleHeadTalk(SAY_ON_DEATH);
+        StartHeadConversation(ACTION_DEATH);
         BossAI::JustDied(killer);
     }
 
     void UpdateAI(uint32 diff) override
     {
-        _headTalk.Update(diff);
-
         if (!UpdateVictim())
             return;
 
@@ -243,9 +234,54 @@ struct boss_warbringer_omrogg : public BossAI
                 DoMeleeAttackIfReady();
             });
     }
+};
 
-    protected:
-        TaskScheduler _headTalk;
+// 19523 - O'mrogg's Left Head
+// 19524 - O'mrogg's Right Head
+struct npc_omrogg_heads : public NullCreatureAI
+{
+    npc_omrogg_heads(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()) { }
+
+    // The left head runs every conversation so the death lines still play after the boss died
+    void DoAction(int32 action) override
+    {
+        if (action < ACTION_AGGRO_1 || action >= MAX_HEAD_CONVERSATIONS)
+            return;
+
+        // A new pull or the boss's death drops whatever the heads were still saying
+        if (action <= ACTION_AGGRO_3 || action == ACTION_DEATH)
+            _scheduler.CancelAll();
+
+        Milliseconds offset = 0ms;
+        for (HeadLine const& line : HeadConversationLines[action])
+        {
+            offset += line.Delay;
+            _scheduler.Schedule(offset, [this, line](TaskContext /*context*/)
+            {
+                if (Creature* head = _instance->GetCreature(line.Speaker))
+                    head->AI()->Talk(line.Text);
+            });
+        }
+
+        if (action == ACTION_DEATH)
+        {
+            _scheduler.Schedule(offset, [this](TaskContext /*context*/)
+            {
+                for (uint32 data : { DATA_OMROGG_LEFT_HEAD, DATA_OMROGG_RIGHT_HEAD })
+                    if (Creature* head = _instance->GetCreature(data))
+                        head->DespawnOrUnsummon(3600ms);
+            });
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    InstanceScript* _instance;
+    TaskScheduler _scheduler;
 };
 
 class spell_burning_maul : public AuraScript
@@ -281,5 +317,6 @@ class spell_burning_maul : public AuraScript
 void AddSC_boss_warbringer_omrogg()
 {
     RegisterShatteredHallsCreatureAI(boss_warbringer_omrogg);
+    RegisterShatteredHallsCreatureAI(npc_omrogg_heads);
     RegisterSpellScript(spell_burning_maul);
 }

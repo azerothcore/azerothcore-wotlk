@@ -86,6 +86,13 @@ void WardenCheckMgr::LoadWardenChecks()
         std::string str         = fields[6].Get<std::string>();
         std::string comment     = fields[7].Get<std::string>();
 
+        if (checkType == LUA_EVAL_CHECK && str.size() > WARDEN_MAX_LUA_CHECK_LENGTH)
+        {
+            LOG_ERROR("warden", "sql.sql: Found over-long Lua check for Warden check with id {} in `warden_checks`. "
+                "Max length is {}. Skipped.", id, WARDEN_MAX_LUA_CHECK_LENGTH);
+            continue;
+        }
+
         WardenCheck &wardenCheck = CheckStore.at(id);
         wardenCheck.Type = checkType;
         wardenCheck.CheckId = id;
@@ -132,12 +139,6 @@ void WardenCheckMgr::LoadWardenChecks()
             }
             case LUA_EVAL_CHECK:
             {
-                if (wardenCheck.Length > WARDEN_MAX_LUA_CHECK_LENGTH)
-                {
-                    LOG_ERROR("warden", "sql.sql: Found over-long Lua check for Warden check with id {} in `warden_checks`. Max length is {}. Skipped.", id, WARDEN_MAX_LUA_CHECK_LENGTH);
-                    continue;
-                }
-
                 std::string str2 = Acore::StringFormat("{:04}", id);
                 ASSERT(str2.size() == 4);
                 std::copy(str2.begin(), str2.end(), wardenCheck.IdStr.begin());
@@ -206,6 +207,24 @@ void WardenCheckMgr::LoadWardenOverrides()
 
     LOG_INFO("server.loading", ">> Loaded {} warden action overrides.", count);
     LOG_INFO("server.loading", " ");
+}
+
+void WardenCheckMgr::AddCheckForTest(WardenCheck const& check, WardenCheckTypes pool)
+{
+    if (CheckStore.size() <= check.CheckId)
+        CheckStore.resize(check.CheckId + 1);
+
+    CheckStore[check.CheckId] = check;
+    CheckIdPool[pool].push_back(check.CheckId);
+}
+
+void WardenCheckMgr::ClearChecksForTest()
+{
+    CheckStore.clear();
+    CheckResultStore.clear();
+
+    for (std::vector<uint16>& pool : CheckIdPool)
+        pool.clear();
 }
 
 WardenCheck const* WardenCheckMgr::GetWardenDataById(uint16 Id)

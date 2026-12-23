@@ -26,6 +26,7 @@
 #include "CommandScript.h"
 #include "GroupMgr.h"
 #include "Language.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "SpellAuras.h"

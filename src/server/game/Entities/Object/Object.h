@@ -113,6 +113,7 @@ public:
     virtual ~Object();
 
     [[nodiscard]] bool IsInWorld() const { return m_inWorld; }
+    void SetIsNewObject(bool enable) { _isNewObject = enable; }
 
     virtual void AddToWorld();
     virtual void RemoveFromWorld();
@@ -274,7 +275,7 @@ protected:
 
     uint16 _fieldNotifyFlags;
 
-    virtual void AddToObjectUpdate() = 0;
+    virtual bool AddToObjectUpdate() = 0;
     virtual void RemoveFromObjectUpdate() = 0;
     void AddToObjectUpdateIfNeeded();
 
@@ -282,6 +283,7 @@ protected:
 
 private:
     bool m_inWorld;
+    bool _isNewObject;
 
     PackedGuid m_PackGUID;
 
@@ -669,7 +671,7 @@ public:
     void UpdatePositionData();
     [[nodiscard]] bool IsPositionDataUpdatePending() const { return _updatePositionData; }
 
-    void AddToObjectUpdate() override;
+    bool AddToObjectUpdate() override;
     void RemoveFromObjectUpdate() override;
 
     //relocation and visibility system functions

@@ -505,6 +505,7 @@ struct CalcDamageInfo
     uint32 procAttacker;
     uint32 procVictim;
     uint32 cleanDamage;          // Used only for rage calculation
+    uint32 rageGained = 0;       // Rage the attacker gains, in tenths of a point
     MeleeHitOutcome hitOutCome;  /// @todo: remove this field (need use TargetState)
 };
 
@@ -636,7 +637,7 @@ enum SpellCooldownFlags
 {
     SPELL_COOLDOWN_FLAG_NONE                    = 0x0,
     SPELL_COOLDOWN_FLAG_INCLUDE_GCD             = 0x1,  ///< Starts GCD in addition to normal cooldown specified in the packet
-    SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS = 0x2   ///< Starts GCD for spells that should start their cooldown on events, requires SPELL_COOLDOWN_FLAG_INCLUDE_GCD set
+    SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS = 0x2   ///< Also starts the cooldown of spells that wait for an event
 };
 
 typedef std::unordered_map<uint32, uint32> PacketCooldowns;
@@ -694,6 +695,7 @@ public:
     ~Unit() override;
 
     void Update(uint32 time) override;
+    void Heartbeat() override;
 
     UnitAI* GetAI() { return i_AI; }
     void SetAI(UnitAI* newAI) { i_AI = newAI; }
@@ -925,9 +927,9 @@ public:
         return (uint32)f_BaseAttackTime;
     }
 
-    [[nodiscard]] inline uint32 GetRageWeaponSpeedHitFactor(WeaponAttackType att) const
+    [[nodiscard]] inline float GetRageWeaponSpeedHitFactor(WeaponAttackType att) const
     {
-        return uint32(GetAttackTime(att) / 1000.0f * (att == BASE_ATTACK ? 3.5f : 1.75f));
+        return GetAttackTime(att) / 1000.0f * (att == BASE_ATTACK ? 3.5f : 1.75f);
     }
 
     void SetAttackTime(WeaponAttackType att, uint32 val) { SetFloatValue(static_cast<uint16>(UNIT_FIELD_BASEATTACKTIME) + att, val * m_modAttackSpeedPct[att]); }
@@ -1062,7 +1064,13 @@ public:
             SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP);
         else
             RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP);
+
+        if (IsTotem())
+            for (Unit* controlled : m_Controlled)
+                controlled->SetPvP(state);
     }
+    // Sets or removes the flag on this unit and on the creatures that follow its PvP state
+    void SetPvPStateFlag(UnitPVPStateFlags flag, bool state);
 
     /*********************************************************/
     /***              METHODS RELATED TO STATS             ***/
@@ -1138,6 +1146,8 @@ public:
     void SetMaxHealth(uint32 val);
     inline void SetFullHealth() { SetHealth(GetMaxHealth()); }
     int32 ModifyHealth(int32 val);
+    // Health gained from spirit per 2s regen tick, by class and level
+    [[nodiscard]] float OCTRegenHPPerSpirit() const;
     void SetCreateHealth(uint32 val) { SetUInt32Value(UNIT_FIELD_BASE_HEALTH, val); }
 
     // Power methods
@@ -1156,7 +1166,10 @@ public:
 
     int32 ModifyPower(Powers power, int32 val, bool withPowerUpdate = true);
 
-    void RewardRage(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker);
+    // Both return tenths of a rage point
+    [[nodiscard]] uint32 CalcRageReward(uint32 damage, float weaponSpeedHitFactor, bool attacker) const;
+    [[nodiscard]] uint32 CalcMeleeRageGain(CalcDamageInfo const& damageInfo) const;
+    void RewardRage(uint32 damage, float weaponSpeedHitFactor, bool attacker);
 
     [[nodiscard]] uint32 GetCreateMana() const { return GetUInt32Value(UNIT_FIELD_BASE_MANA); }
     void SetCreateMana(uint32 val) { SetUInt32Value(UNIT_FIELD_BASE_MANA, val); }
@@ -1221,6 +1234,9 @@ public:
     [[nodiscard]] SpellSchools GetSpellSchoolByAuraGroup(UnitMods unitMod) const;
 
     float GetTotalAttackPowerValue(WeaponAttackType attType, Unit* pVictim = nullptr) const;
+    [[nodiscard]] float GetAttackPowerModPos(bool ranged = false) const { return _attackPowerModPos[ranged ? 1 : 0]; }
+    [[nodiscard]] float GetAttackPowerModNeg(bool ranged = false) const { return _attackPowerModNeg[ranged ? 1 : 0]; }
+    void SetAttackPowerMods(bool ranged, float pos, float neg);
     [[nodiscard]] float GetWeaponDamageRange(WeaponAttackType attType, WeaponDamageRange type, uint8 damageIndex = 0) const;
     void SetBaseWeaponDamage(WeaponAttackType attType, WeaponDamageRange damageRange, float value, uint8 damageIndex = 0) { m_weaponDamage[attType][damageRange][damageIndex] = value; }
 
@@ -1238,10 +1254,11 @@ public:
     /*********************************************************/
     /***       METHODS RELATED TO DAMAGE CACULATIONS       ***/
     /*********************************************************/
+    // Keep periodic transfer origin for combat and threat checks.
     static uint32 DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage = nullptr,
         DamageEffectType damagetype = DIRECT_DAMAGE, SpellSchoolMask damageSchoolMask = SPELL_SCHOOL_MASK_NORMAL,
         SpellInfo const* spellProto = nullptr, bool durabilityLoss = true, bool allowGM = false,
-        Spell const* spell = nullptr, bool skipCombat = false);
+        Spell const* spell = nullptr, bool skipCombat = false, bool isPeriodicTransfer = false);
     void DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss);
     void DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss, Spell const* spell = nullptr);
     void DealDamageShieldDamage(Unit* victim);
@@ -1272,7 +1289,7 @@ public:
     int32 CalculateAOEDamageReduction(int32 damage, uint32 schoolMask, bool npcCaster) const;
 
     // Armor reduction
-    static bool IsDamageReducedByArmor(SpellSchoolMask damageSchoolMask, SpellInfo const* spellInfo = nullptr, uint8 effIndex = MAX_SPELL_EFFECTS);
+    static bool IsDamageReducedByArmor(SpellSchoolMask damageSchoolMask, SpellInfo const* spellInfo = nullptr);
     static uint32 CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, const uint32 damage, SpellInfo const* spellInfo, uint8 attackerLevel = 0, WeaponAttackType attackType = MAX_ATTACK);
 
     // Resilience reduction - player or player's pet resilience (-1%), cap 100%
@@ -1303,7 +1320,7 @@ public:
     [[nodiscard]] Unit* GetCharmerOrOwnerOrSelf() const
     {
         if (Unit* u = GetCharmerOrOwner())
-            return u;
+            return u->IsTotem() ? u->GetCharmerOrOwnerOrSelf() : u;
 
         return (Unit*)this;
     }
@@ -1322,7 +1339,7 @@ public:
 
     [[nodiscard]] bool IsControlledByPlayer() const { return m_ControlledByPlayer; }
     [[nodiscard]] bool IsCreatedByPlayer() const { return m_CreatedByPlayer; }
-    [[nodiscard]] bool IsCharmedOwnedByPlayerOrPlayer() const { return GetCharmerOrOwnerOrOwnGUID().IsPlayer(); }
+    [[nodiscard]] bool IsCharmedOwnedByPlayerOrPlayer() const { return GetCharmerOrOwnerOrOwnGUID().IsPlayer() || (IsControlledByPlayer() && GetCharmerOrOwnerOrSelf()->IsPlayer()); }
     [[nodiscard]] bool IsCharmed() const { return GetCharmerGUID(); }
     [[nodiscard]] bool isPossessed() const { return HasUnitState(UNIT_STATE_POSSESSED); }
     [[nodiscard]] bool isPossessedByPlayer() const { return HasUnitState(UNIT_STATE_POSSESSED) && GetCharmerGUID().IsPlayer(); }
@@ -1415,7 +1432,8 @@ public:
     void RemoveAurasDueToItemSpell(uint32 spellId, ObjectGuid castItemGuid);
     void RemoveAurasByType(AuraType auraType, ObjectGuid casterGUID = ObjectGuid::Empty, Aura* except = nullptr, bool negative = true, bool positive = true);
     void RemoveNotOwnSingleTargetAuras();
-    void RemoveAurasWithInterruptFlags(uint32 flag, uint32 except = 0, bool isAutoshot = false);
+    void RemoveAurasWithInterruptFlags(uint32 flag, uint32 except = 0, bool isAutoshot = false,
+                                       Unit const* breaker = nullptr, uint32 breakingSpellId = 0);
     void RemoveAurasWithAttribute(uint32 flags);
     void RemoveAurasWithFamily(SpellFamilyNames family, uint32 familyFlag1, uint32 familyFlag2, uint32 familyFlag3, ObjectGuid casterGUID);
     void RemoveAurasWithMechanic(uint64 mechanic_mask, AuraRemoveMode removemode = AURA_REMOVE_BY_DEFAULT, uint32 except = 0);
@@ -1617,7 +1635,6 @@ public:
     void FinishSpell(CurrentSpellTypes spellType, bool ok = true);
 
     // Spell hit methods
-    Unit* GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spellInfo);
     Unit* GetMeleeHitRedirectTarget(Unit* victim, SpellInfo const* spellInfo = nullptr);
     [[nodiscard]] float MeleeSpellMissChance(Unit const* victim, WeaponAttackType attType, int32 skillDiff, uint32 spellId) const;
     [[nodiscard]] SpellMissInfo MeleeSpellHitResult(Unit* victim, SpellInfo const* spell) override;
@@ -1656,6 +1673,7 @@ public:
 
     [[nodiscard]] uint32 GetSchoolImmunityMask() const;
     [[nodiscard]] uint32 GetDamageImmunityMask() const;
+    [[nodiscard]] uint64 GetMechanicImmunityMask() const;
 
     [[nodiscard]] bool IsImmunedToDamageOrSchool(SpellSchoolMask schoolMask) const;
     [[nodiscard]] bool IsImmunedToAuraPeriodicTick(Unit const* caster, SpellInfo const* spellInfo) const;
@@ -1716,6 +1734,7 @@ public:
     [[nodiscard]] bool isFrozen() const;
     [[nodiscard]] bool IsInFlight()  const { return HasUnitState(UNIT_STATE_IN_FLIGHT); }
     [[nodiscard]] bool IsLevitating() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY); }
+    [[nodiscard]] bool IsGravityDisabled() const { return _disableGravity; }
     [[nodiscard]] bool IsWalking() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING); }
     [[nodiscard]] bool isMoving() const   { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING); }
     [[nodiscard]] bool isTurning() const  { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_TURNING); }
@@ -1724,6 +1743,8 @@ public:
     [[nodiscard]] virtual bool CanFly() const = 0;
     [[nodiscard]] bool IsFlying() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_FLYING | MOVEMENTFLAG_DISABLE_GRAVITY); }
     [[nodiscard]] bool IsFalling() const;
+    // in a jump, pull, knockback or leap arc that has not landed yet
+    [[nodiscard]] bool IsOnParabolicSpline() const;
     [[nodiscard]] bool IsRooted() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT); }
 
     [[nodiscard]] float GetHoverHeight() const { return IsHovering() ? GetFloatValue(UNIT_FIELD_HOVERHEIGHT) : 0.0f; }
@@ -1922,8 +1943,8 @@ public:
     void GetAllMinionsByEntry(std::list<Creature*>& Minions, uint32 entry);
     void RemoveAllMinionsByEntry(uint32 entry);
 
-    void AddPetAura(PetAura const* petSpell);
-    void RemovePetAura(PetAura const* petSpell);
+    void AddPetAura(uint32 spellId, uint8 effIndex);
+    void RemovePetAura(uint32 spellId, uint8 effIndex);
     void CastPetAura(PetAura const* aura);
     bool IsPetAura(Aura const* aura);
 
@@ -1946,7 +1967,8 @@ public:
     void EnterVehicleUnattackable(Unit* base, int8 seatId = -1);
     // Seats a passenger before it enters a map, so its create block already carries the seat.
     void EnterVehicleBeforeCreate(Vehicle* vehicle, int8 seatId);
-    void ExitVehicle(Position const* exitPosition = nullptr);
+    // voluntary: the passenger asked to leave (CMSG_REQUEST_VEHICLE_EXIT, CMSG_DISMISS_CONTROLLED_VEHICLE)
+    void ExitVehicle(Position const* exitPosition = nullptr, bool voluntary = false);
     void ChangeSeat(int8 seatId, bool next = true);
 
     // Should only be called by AuraEffect::HandleAuraControlVehicle(AuraApplication const* auraApp, uint8 mode, bool apply) const;
@@ -1999,8 +2021,8 @@ public:
     [[nodiscard]] virtual bool IsInWater() const;
     [[nodiscard]] virtual bool IsUnderWater() const;
 
-    void NearTeleportTo(Position& pos, bool casting = false, bool vehicleTeleport = false, bool withPet = false, bool removeTransport = false);
-    void NearTeleportTo(float x, float y, float z, float orientation, bool casting = false, bool vehicleTeleport = false, bool withPet = false, bool removeTransport = false);
+    void NearTeleportTo(Position& pos, bool casting = false, bool vehicleTeleport = false, bool withPet = false, bool removeTransport = false, bool transportTeleport = false);
+    void NearTeleportTo(float x, float y, float z, float orientation, bool casting = false, bool vehicleTeleport = false, bool withPet = false, bool removeTransport = false, bool transportTeleport = false);
 
     void SetInFront(WorldObject const* target);
     void SetFacingTo(float ori);
@@ -2053,6 +2075,7 @@ public:
     void SendPetAIReaction(ObjectGuid guid) const;
 
     void SendPeriodicAuraLog(SpellPeriodicAuraLogInfo* pInfo);
+    void SendSpellBreakLog(ObjectGuid casterGuid, uint32 breakingSpellId, uint32 auraSpellId, bool isHarmful) const;
 
     void SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log);
     void SendSpellNonMeleeReflectLog(SpellNonMeleeDamage* log, Unit* attacker);
@@ -2104,8 +2127,8 @@ public:
     SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
     uint32 m_lastSanctuaryTime;
 
-    // pet auras
-    typedef std::set<PetAura const*> PetAuraSet;
+    // Spell id and effect index, resolved through SpellMgr on use: `.reload spell_pet_auras` frees every PetAura
+    typedef std::set<std::pair<uint32 /*spellId*/, uint8 /*effIndex*/>> PetAuraSet;
     PetAuraSet m_petAuras;
 
     ObjectGuid LastCharmerGUID;
@@ -2145,6 +2168,7 @@ protected:
 
     void SetFeared(bool apply, Unit* fearedBy = nullptr, bool isFear = false);
     void SetConfused(bool apply);
+    void UpdateFearAndConfuseFlags();
     void SetStunned(bool apply);
     void SetRooted(bool apply, bool stun = false, bool logout = false);
     void SendMoveRoot(bool state);
@@ -2233,6 +2257,7 @@ private:
 
     void UpdateSplineMovement(uint32 t_diff);
     void UpdateSplinePosition();
+    void SendFlightSplineSyncUpdate();
 
     // player or player's pet
     [[nodiscard]] float GetCombatRatingReduction(CombatRating cr) const;
@@ -2251,6 +2276,8 @@ private:
     uint32 m_CombatTimer;
     uint32 m_lastManaUse;                               // msecs
     //TimeTrackerSmall m_movesplineTimer;
+    bool _flightSplineSyncDue = false;                  // set by Heartbeat(), sent after the spline update
+    bool _disableGravity = false;                       // server-set gravity state for client-controlled units
 
     Diminishing m_Diminishing;
 
@@ -2266,6 +2293,7 @@ private:
     uint32 _oldFactionId;           ///< faction before charm
     bool _isWalkingBeforeCharm;     ///< Are we walking before we were charmed?
     bool _isCombatDisallowed;
+    bool _vehicleExitVoluntary{false}; // set by ExitVehicle while the CONTROL_VEHICLE aura removal runs _ExitVehicle
 
     uint32 _lastExtraAttackSpell;
     std::unordered_map<ObjectGuid /*guid*/, uint32 /*count*/> extraAttacksTargets;
@@ -2276,6 +2304,9 @@ private:
 
     typedef std::unordered_map<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>  ValuesUpdateCache;
     ValuesUpdateCache _valuesUpdateCache;
+
+    float _attackPowerModPos[2]{}; // 0 = melee, 1 = ranged
+    float _attackPowerModNeg[2]{}; // 0 = melee, 1 = ranged
 };
 
 namespace Acore

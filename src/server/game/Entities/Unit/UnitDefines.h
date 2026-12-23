@@ -110,8 +110,8 @@ enum ShapeshiftFlags
     SHAPESHIFT_FLAG_CAN_NPC_INTERACT                = 0x00000008,   // Form unconditionally allows talking to NPCs while shapeshifted (even if other activities are disabled)
     SHAPESHIFT_FLAG_DONT_USE_WEAPON                 = 0x00000010,   // NYI
     SHAPESHIFT_FLAG_AGILITY_ATTACK_BONUS            = 0x00000020,   // Druid Cat form
-    SHAPESHIFT_FLAG_CAN_USE_EQUIPPED_ITEMS          = 0x00000040,   // NYI
-    SHAPESHIFT_FLAG_CAN_USE_ITEMS                   = 0x00000080,   // NYI
+    SHAPESHIFT_FLAG_CAN_USE_EQUIPPED_ITEMS          = 0x00000040,   // Form allows using equipped items
+    SHAPESHIFT_FLAG_CAN_USE_ITEMS                   = 0x00000080,   // Form allows using any item
     SHAPESHIFT_FLAG_DONT_AUTO_UNSHIFT               = 0x00000100,   // Handled at client side
     SHAPESHIFT_FLAG_CONSIDERED_DEAD                 = 0x00000200,   // NYI
     SHAPESHIFT_FLAG_CAN_ONLY_CAST_SHAPESHIFT_SPELLS = 0x00000400,   // NYI
@@ -219,7 +219,7 @@ enum UnitState
     UNIT_STATE_LOST_CONTROL             = (UNIT_STATE_CONTROLLED | UNIT_STATE_JUMPING | UNIT_STATE_CHARGING),
     UNIT_STATE_SIGHTLESS                = (UNIT_STATE_LOST_CONTROL | UNIT_STATE_EVADE),
     UNIT_STATE_CANNOT_AUTOATTACK        = (UNIT_STATE_LOST_CONTROL | UNIT_STATE_CASTING),
-    UNIT_STATE_CANNOT_TURN              = (UNIT_STATE_LOST_CONTROL | UNIT_STATE_ROTATING | UNIT_STATE_ROOT),
+    UNIT_STATE_CANNOT_TURN              = (UNIT_STATE_LOST_CONTROL | UNIT_STATE_ROTATING),
 
     // stay by different reasons
     UNIT_STATE_NOT_MOVE                 = UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_DIED | UNIT_STATE_DISTRACTED,
@@ -247,7 +247,8 @@ enum ClassContext : uint8
     CLASS_CONTEXT_EQUIP_ARMOR_CLASS     = 14,
     CLASS_CONTEXT_WEAPON_SWAP           = 15,
     CLASS_CONTEXT_GRAVEYARD             = 16,
-    CLASS_CONTEXT_CLASS_TRAINER         = 17
+    CLASS_CONTEXT_CLASS_TRAINER         = 17,
+    CLASS_CONTEXT_WAND_SCHOOL           = 18
 };
 
 // Value masks for UNIT_FIELD_FLAGS

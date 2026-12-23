@@ -19,14 +19,15 @@
 #include "Battleground.h"
 #include "CellImpl.h"
 #include "Chat.h"
+#include "Containers.h"
 #include "DisableMgr.h"
 #include "DynamicTree.h"
 #include "GameTime.h"
 #include "Geometry.h"
 #include "GridNotifiers.h"
 #include "Group.h"
-#include "InstanceScript.h"
 #include "IVMapMgr.h"
+#include "InstanceScript.h"
 #include "LFGMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
@@ -41,8 +42,8 @@
 #include "TC9Sidecar.h"
 #include "Transport.h"
 #include "VMapFactory.h"
-#include "Vehicle.h"
 #include "VMapMgr2.h"
+#include "Vehicle.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
 
@@ -351,7 +352,9 @@ bool Map::AddToMap(T* obj, bool checkTransport)
 
     //something, such as vehicle, needs to be update immediately
     //also, trigger needs to cast spell, if not update, cannot see visual
+    obj->SetIsNewObject(true);
     obj->UpdateObjectVisibilityOnCreate();
+    obj->SetIsNewObject(false);
 
     // Post-visibility so accessories seat after the vehicle's create packet reaches clients.
     if (obj->IsCreature())
@@ -1191,6 +1194,16 @@ Transport* Map::GetTransportForPos(uint32 phase, float x, float y, float z, Worl
 
 float Map::GetHeight(float x, float y, float z, bool checkVMap /*= true*/, float maxSearchDist /*= DEFAULT_HEIGHT_SEARCH*/) const
 {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+    {
+        // Logged once: an object stuck at a NaN position would otherwise flood the log every update
+        static std::atomic<bool> logged = false;
+        if (!logged.exchange(true))
+            LOG_ERROR("maps", "Map::GetHeight: non-finite coordinates X: {} Y: {} Z: {} on map {}", x, y, z, GetId());
+
+        return VMAP_INVALID_HEIGHT_VALUE;
+    }
+
     // find raw .map surface under Z coordinates
     float mapHeight = VMAP_INVALID_HEIGHT_VALUE;
     float gridHeight = GetGridHeight(x, y);
@@ -2650,6 +2663,239 @@ bool Map::IsSpawnGroupActive(uint32 groupId) const
     return toggled != defaultActive; // XOR: toggled flips the default
 }
 
+bool Map::ShouldSpawnOnGridLoad(SpawnData const* data, ObjectGuid::LowType spawnId) const
+{
+    if (!IsSpawnGroupActive(data->spawnGroupId))
+        return false;
+
+    if (!data->poolId)
+        return true;
+
+    return data->type == SPAWN_TYPE_CREATURE
+        ? GetPoolData().IsSpawnedObject<Creature>(spawnId)
+        : GetPoolData().IsSpawnedObject<GameObject>(spawnId);
+}
+
+namespace
+{
+    uint32 GetOwnSpawnEntry(SpawnData const* data)
+    {
+        return data->type == SPAWN_TYPE_CREATURE
+            ? static_cast<CreatureData const*>(data)->id
+            : static_cast<GameObjectData const*>(data)->id;
+    }
+
+    // Entries under their minimum first, then the chanced ones, then the rest. A roll that lands on no
+    // entry takes any entry still under its maximum; 0 = every entry is at its maximum
+    uint32 PickSpawnGroupEntry(std::vector<SpawnGroupEntryLimit> const& limits,
+        std::unordered_map<uint32, uint32>& counts)
+    {
+        std::vector<uint32> candidates;
+        for (SpawnGroupEntryLimit const& limit : limits)
+            if (counts[limit.entry] < limit.minCount)
+                candidates.push_back(limit.entry);
+
+        if (candidates.empty())
+        {
+            std::vector<uint32> chanced;
+            float roll = frand(0.0f, 100.0f);
+            for (SpawnGroupEntryLimit const& limit : limits)
+            {
+                if (limit.maxCount && counts[limit.entry] >= limit.maxCount)
+                    continue;
+
+                if (limit.chance <= 0.0f)
+                {
+                    candidates.push_back(limit.entry);
+                    continue;
+                }
+
+                if (roll < limit.chance)
+                {
+                    ++counts[limit.entry];
+                    return limit.entry;
+                }
+
+                roll -= limit.chance;
+                chanced.push_back(limit.entry);
+            }
+
+            if (candidates.empty())
+                candidates = std::move(chanced);
+        }
+
+        if (candidates.empty())
+            return 0;
+
+        uint32 entry = Acore::Containers::SelectRandomContainerElement(candidates);
+        ++counts[entry];
+        return entry;
+    }
+}
+
+void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll,
+    ObjectGuid::LowType spawningId)
+{
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
+
+    // Living members keep their entry after .reload spawn_group. The spawning member doesn't: a respawning
+    // gameobject still has its old object in the store
+    auto spawnedEntry = [this](SpawnData const* member) -> uint32
+    {
+        if (member->type == SPAWN_TYPE_CREATURE)
+        {
+            auto bounds = _creatureBySpawnIdStore.equal_range(member->spawnId);
+            for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                if (itr->second->IsAlive())
+                    return itr->second->GetEntry();
+        }
+        else
+        {
+            auto bounds = _gameobjectBySpawnIdStore.equal_range(member->spawnId);
+            for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                if (itr->second->isSpawned())
+                    return itr->second->GetEntry();
+        }
+
+        return 0;
+    };
+
+    std::vector<SpawnData const*> members;
+    std::unordered_map<uint32, uint32> counts;
+    auto range = sObjectMgr->GetSpawnDataForGroup(groupId);
+    for (auto itr = range.first; itr != range.second; ++itr)
+    {
+        SpawnData const* member = itr->second;
+        if (member->type != type)
+            continue;
+
+        uint32 entry = member->spawnId != spawningId ? spawnedEntry(member) : 0;
+        if (entry)
+        {
+            chosen[member->spawnId] = entry;
+            ++counts[entry];
+            continue;
+        }
+
+        // Not on this difficulty, or its spawn chance failed: it stays down and takes no entry
+        if (!(member->spawnMask & (1 << GetSpawnMode())) ||
+            (member->spawnGroupChance > 0.0f && !roll_chance_f(member->spawnGroupChance)))
+            chosen[member->spawnId] = 0;
+        else
+            members.push_back(member);
+    }
+
+    // Random order, so the minimums don't always land on the same spawn points
+    Acore::Containers::RandomShuffle(members);
+
+    for (SpawnData const* member : members)
+    {
+        if (roll.entries.empty())
+            chosen[member->spawnId] = sObjectMgr->ChooseSpawnEntry(type, member->spawnId, GetOwnSpawnEntry(member));
+        else
+            chosen[member->spawnId] = PickSpawnGroupEntry(roll.entries, counts);
+    }
+}
+
+uint32 Map::ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
+{
+    uint32 ownEntry = GetOwnSpawnEntry(data);
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[data->type];
+    auto itr = chosen.find(spawnId);
+
+    SpawnGroupRollData const* roll = sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type);
+    if (!roll)
+    {
+        SpawnEntryList const* entries = sObjectMgr->GetSpawnEntries(data->type, spawnId);
+        if (!entries)
+            return ownEntry;
+
+        // Kept until the spawn respawns, so loading its grid again doesn't roll it anew
+        if (itr != chosen.end() && std::any_of(entries->begin(), entries->end(),
+            [&](SpawnEntryChoice const& choice) { return choice.entry == itr->second; }))
+            return itr->second;
+
+        uint32 entry = sObjectMgr->ChooseSpawnEntry(data->type, spawnId, ownEntry);
+        chosen[spawnId] = entry;
+        return entry;
+    }
+
+    if (itr == chosen.end())
+    {
+        // First member to spawn on this map: the whole group is rolled at once
+        RollSpawnGroup(data->spawnGroupId, data->type, *roll, spawnId);
+        itr = chosen.find(spawnId);
+        return itr != chosen.end() ? itr->second : ownEntry;
+    }
+
+    // Down for lack of an entry: another member may have left one open since
+    if (!itr->second)
+        RerollSpawnEntry(data, spawnId);
+
+    return itr->second;
+}
+
+void Map::ForgetSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId)
+{
+    _chosenSpawnEntries[type].erase(spawnId);
+}
+
+void Map::ForgetSpawnEntries()
+{
+    // A spawn with only its own list keeps its entry until it respawns, as on a grid load
+    for (uint8 type = 0; type < SPAWN_TYPE_MAX; ++type)
+    {
+        std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
+        for (auto itr = chosen.begin(); itr != chosen.end();)
+        {
+            SpawnData const* data = sObjectMgr->GetSpawnData(SpawnObjectType(type), itr->first);
+            if (!data || sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type))
+                itr = chosen.erase(itr);
+            else
+                ++itr;
+        }
+    }
+}
+
+void Map::RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
+{
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[data->type];
+
+    SpawnGroupRollData const* roll = sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type);
+    if (!roll)
+    {
+        chosen.erase(spawnId);
+        return;
+    }
+
+    auto own = chosen.find(spawnId);
+    if (own == chosen.end())
+        return;
+
+    // A member that is down stays down, unless all that kept it down was the group having no entry left
+    if (!own->second && (roll->entries.empty() || data->spawnGroupChance > 0.0f ||
+        !(data->spawnMask & (1 << GetSpawnMode()))))
+        return;
+
+    std::unordered_map<uint32, uint32> counts;
+    auto range = sObjectMgr->GetSpawnDataForGroup(data->spawnGroupId);
+    for (auto itr = range.first; itr != range.second; ++itr)
+    {
+        SpawnData const* member = itr->second;
+        if (member->type != data->type || member->spawnId == spawnId)
+            continue;
+
+        auto held = chosen.find(member->spawnId);
+        if (held != chosen.end() && held->second)
+            ++counts[held->second];
+    }
+
+    if (roll->entries.empty())
+        own->second = sObjectMgr->ChooseSpawnEntry(data->type, spawnId, GetOwnSpawnEntry(data));
+    else
+        own->second = PickSpawnGroupEntry(roll->entries, counts);
+}
+
 bool Map::SpawnGroupSpawn(uint32 groupId, bool ignoreRespawn /*= false*/, bool force /*= false*/)
 {
     SpawnGroupTemplateData const* groupData = sObjectMgr->GetSpawnGroupData(groupId);
@@ -2765,6 +3011,9 @@ bool Map::SpawnGroupDespawn(uint32 groupId, bool deleteRespawnTimes /*= false*/)
 
         if (deleteRespawnTimes)
             RemoveRespawnTime(data->type, spawnId);
+
+        // The group is rolled as a whole again when it spawns next
+        ForgetSpawnEntry(data->type, spawnId);
 
         switch (data->type)
         {
@@ -2908,6 +3157,8 @@ void Map::ProcessCreatureRespawn(ObjectGuid::LowType spawnId)
     // reads it back and loads as DEAD instead of ALIVE
     RemoveCreatureRespawnTime(spawnId);
 
+    RerollSpawnEntry(data, spawnId);
+
     Creature* creature = new Creature();
     if (!creature->LoadCreatureFromDB(spawnId, this, true, true))
         delete creature;
@@ -2962,6 +3213,8 @@ void Map::ProcessGameObjectRespawn(ObjectGuid::LowType spawnId)
     // Remove respawn time BEFORE LoadFromDB, otherwise the GO
     // reads it back and loads as despawned
     RemoveGORespawnTime(spawnId);
+
+    RerollSpawnEntry(data, spawnId);
 
     GameObject* gameobject = new GameObject();
     if (!gameobject->LoadGameObjectFromDB(spawnId, this, true))
@@ -3055,7 +3308,7 @@ void Map::LogEncounterFinished(EncounterCreditType type, uint32 creditEntry)
             }
 
             snprintf(buffer, 16384, "%s (%s, acc: %u, ip: %s, guild: %u), xyz: (%.1f, %.1f, %.1f), auras: %s\n",
-                p->GetName().c_str(), p->GetGUID().ToString().c_str(), p->GetSession()->GetAccountId(), p->GetSession()->GetRemoteAddress().c_str(), p->GetGuildId(), p->GetPositionX(), p->GetPositionY(), p->GetPositionZ(), auraStr.c_str());
+                p->GetName().c_str(), p->GetGUID().ToString().c_str(), p->GetSession()->GetAccountId(), p->GetSession()->GetLoggableRemoteAddress().c_str(), p->GetGuildId(), p->GetPositionX(), p->GetPositionY(), p->GetPositionZ(), auraStr.c_str());
             playersInfo += buffer;
         }
     CleanStringForMysqlQuery(playersInfo);

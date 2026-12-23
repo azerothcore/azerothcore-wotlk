@@ -77,7 +77,7 @@ struct brd_ironhand_guardian : public CreatureAI
 
     void SetData(uint32 id, uint32 value) override
     {
-        if (id  == 0)
+        if (id == DATA_IRONHAND_FLAMES)
             if (value == 0 || value == 1)
             {
                 _flamesEnabled = (bool) (value);

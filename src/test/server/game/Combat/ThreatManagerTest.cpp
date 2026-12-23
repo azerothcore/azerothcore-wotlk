@@ -24,6 +24,8 @@
 #include "WorldMock.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include <memory>
+#include <vector>
 
 using namespace testing;
 
@@ -249,6 +251,38 @@ TEST_F(ThreatManagerIntegrationTest, ClearAllThreat_EmptiesList)
     delete creatureC;
 }
 
+TEST_F(ThreatManagerIntegrationTest, IsThreatListEmpty_IncludeOffline_FollowsAddRemoveAndClear)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90002);
+
+    ThreatManager& mgr = _creatureA->TestGetThreatMgr();
+    EXPECT_TRUE(mgr.IsThreatListEmpty(true));
+
+    mgr.AddThreat(_creatureB, 100.0f);
+    mgr.AddThreat(creatureC, 200.0f);
+    EXPECT_FALSE(mgr.IsThreatListEmpty(true));
+
+    mgr.ClearThreat(_creatureB);
+    EXPECT_EQ(mgr.GetThreatListSize(), 1u);
+    EXPECT_FALSE(mgr.IsThreatListEmpty(true));
+
+    mgr.ClearThreat(creatureC);
+    EXPECT_EQ(mgr.GetThreatListSize(), 0u);
+    EXPECT_TRUE(mgr.IsThreatListEmpty(true));
+
+    mgr.AddThreat(_creatureB, 100.0f);
+    EXPECT_FALSE(mgr.IsThreatListEmpty(true));
+
+    mgr.ClearAllThreat();
+    EXPECT_EQ(mgr.GetThreatListSize(), 0u);
+    EXPECT_TRUE(mgr.IsThreatListEmpty(true));
+
+    creatureC->CleanupCombatState();
+    delete creatureC;
+}
+
 // ============================================================================
 // Victim Selection Tests
 // ============================================================================
@@ -407,6 +441,25 @@ TEST_F(ThreatManagerIntegrationTest, ResetAllMyThreatOnOthers_ZerosThreatOnAllCr
     // Entries still exist — only zeroed, not removed
     EXPECT_TRUE(_creatureA->TestGetThreatMgr().IsThreatenedBy(_creatureB));
     EXPECT_TRUE(creatureC->TestGetThreatMgr().IsThreatenedBy(_creatureB));
+
+    creatureC->CleanupCombatState();
+    delete creatureC;
+}
+
+TEST_F(ThreatManagerIntegrationTest, ResetAllMyThreatOnOthers_VictimSwitchesOnNextUpdate)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90002);
+
+    _creatureA->TestGetThreatMgr().AddThreat(_creatureB, 100.0f);
+    _creatureA->TestGetThreatMgr().AddThreat(creatureC, 50.0f);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), _creatureB);
+
+    // e.g. Feign Death or Vanish inside an encounter: A drops B on its next update, long before the timer
+    _creatureB->TestGetThreatMgr().ResetAllMyThreatOnOthers();
+    _creatureA->TestGetThreatMgr().Update(1);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), creatureC);
 
     creatureC->CleanupCombatState();
     delete creatureC;
@@ -1533,6 +1586,81 @@ TEST_F(ThreatManagerIntegrationTest,
 }
 
 TEST_F(ThreatManagerIntegrationTest,
+       AddThreat_OvertakingCurrentVictim_SwitchesOnNextUpdate)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90002);
+
+    _creatureA->TestGetThreatMgr().AddThreat(_creatureB, 100.0f);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), _creatureB);
+
+    // below the 110% margin nothing changes
+    _creatureA->TestGetThreatMgr().AddThreat(creatureC, 105.0f);
+    _creatureA->TestGetThreatMgr().Update(1);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), _creatureB);
+
+    // pushing an existing entry past 110% switches on the next update, long before the timer
+    _creatureA->TestGetThreatMgr().AddThreat(creatureC, 10.0f);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), _creatureB);
+    _creatureA->TestGetThreatMgr().Update(1);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), creatureC);
+
+    // so does dropping the current victim's threat below the others
+    _creatureA->TestGetThreatMgr().AddThreat(_creatureB, 100.0f);
+    _creatureA->TestGetThreatMgr().Update(1);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), _creatureB);
+    _creatureA->TestGetThreatMgr().ResetThreat(_creatureB);
+    _creatureA->TestGetThreatMgr().Update(1);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), creatureC);
+
+    creatureC->CleanupCombatState();
+    delete creatureC;
+}
+
+TEST_F(ThreatManagerIntegrationTest,
+       AddThreat_NewEntryOvertakingCurrentVictim_SwitchesOnNextUpdate)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90002);
+
+    // e.g. social aggro at zero threat, then a tank's first threat-causing hit
+    _creatureA->TestGetThreatMgr().AddThreat(_creatureB, 0.0f);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), _creatureB);
+
+    _creatureA->TestGetThreatMgr().AddThreat(creatureC, 50.0f);
+    _creatureA->TestGetThreatMgr().Update(1);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), creatureC);
+
+    creatureC->CleanupCombatState();
+    delete creatureC;
+}
+
+TEST_F(ThreatManagerIntegrationTest,
+       ResetThenRestoreThreat_KeepsCurrentVictim)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90002);
+
+    _creatureA->TestGetThreatMgr().AddThreat(_creatureB, 100.0f);
+    _creatureA->TestGetThreatMgr().AddThreat(creatureC, 95.0f);
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), _creatureB);
+
+    // e.g. TemporaryThreatModifierEvent or a boss RecalculateThreat(): zero then set again within one call
+    _creatureA->TestGetThreatMgr().ResetThreat(_creatureB);
+    _creatureA->TestGetThreatMgr().AddThreat(_creatureB, 100.0f, nullptr, true, true);
+    _creatureA->TestGetThreatMgr().Update(1);
+
+    // C never got past 110% of the final value, so the victim must not have flipped to C in between
+    EXPECT_EQ(_creatureA->TestGetThreatMgr().GetCurrentVictim(), _creatureB);
+
+    creatureC->CleanupCombatState();
+    delete creatureC;
+}
+
+TEST_F(ThreatManagerIntegrationTest,
        Update_ZeroDiff_DoesNotCrash)
 {
     _creatureA->TestGetThreatMgr().AddThreat(_creatureB, 100.0f);
@@ -2642,6 +2770,8 @@ TEST_F(ThreatManagerIntegrationTest,
 
 static constexpr uint32 SPELL_TEST_TAUNT        = 355;
 static constexpr uint32 SPELL_TEST_TAUNT_SECOND = 62124;
+static constexpr uint32 SPELL_TEST_CHALLENGING_SHOUT = 1161;
+static constexpr uint32 SPELL_TEST_CHALLENGING_ROAR  = 5209;
 
 std::unique_ptr<SpellInfo> BuildTauntAuraInfo(uint32 spellId)
 {
@@ -2931,6 +3061,59 @@ TEST_F(ThreatManagerIntegrationTest,
     creatureD->CleanupCombatState();
     delete creatureC;
     delete creatureD;
+}
+
+// Challenging Shout and Challenging Roar only apply the taunt aura, so both casters top the list with their low threat.
+// The Taunt that follows must match the damage dealer below them, not one of the two.
+TEST_F(ThreatManagerIntegrationTest,
+       TauntSpell_TwoTauntAurasActive_MatchesHighestThreat)
+{
+    std::unique_ptr<SpellInfo> shoutInfo = BuildTauntAuraInfo(SPELL_TEST_CHALLENGING_SHOUT);
+    std::unique_ptr<SpellInfo> roarInfo = BuildTauntAuraInfo(SPELL_TEST_CHALLENGING_ROAR);
+    SpellRangeEntry range{};
+    range.RangeMax[0] = range.RangeMax[1] = 30.0f;
+    std::unique_ptr<SpellInfo> tauntInfo = SpellInfoBuilder()
+        .WithId(SPELL_TEST_TAUNT)
+        .WithEffect(0, SPELL_EFFECT_ATTACK_ME)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ENEMY)
+        .BuildUnique();
+    tauntInfo->RangeEntry = &range;
+    tauntInfo->ExplicitTargetMask = TARGET_FLAG_UNIT;
+    tauntInfo->AttributesCu = SPELL_ATTR0_CU_NEGATIVE_EFF0;
+    tauntInfo->AttributesEx2 = SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+    _map->GetObjectsStore().Insert<Creature>(_creatureA->GetGUID(), _creatureA);
+
+    std::vector<TestCreature*> others;
+    for (uint32 guid = 3; guid <= 5; ++guid)
+    {
+        others.push_back(new TestCreature());
+        others.back()->SetupForCombatTest(_map, guid, 12345 + guid);
+        others.back()->SetFaction(90002);
+    }
+    TestCreature* druid = others[0];
+    TestCreature* damageDealer = others[1];
+    TestCreature* tank = others[2];
+
+    ThreatManager& mgr = _creatureA->TestGetThreatMgr();
+    mgr.AddThreat(_creatureB, 100.0f);
+    mgr.AddThreat(druid, 200.0f);
+    mgr.AddThreat(damageDealer, 5000.0f);
+    mgr.AddThreat(tank, 10.0f);
+
+    ASSERT_NE(_creatureB->AddAura(shoutInfo.get(), 0x1, _creatureA), nullptr);
+    ASSERT_NE(druid->AddAura(roarInfo.get(), 0x1, _creatureA), nullptr);
+
+    ASSERT_EQ(tank->CastSpell(_creatureA, tauntInfo.get(), true), SPELL_CAST_OK);
+    EXPECT_FLOAT_EQ(mgr.GetThreat(tank), 5000.0f);
+
+    _map->GetObjectsStore().Remove<Creature>(_creatureA->GetGUID());
+    _creatureA->RemoveAllAuras();
+    for (TestCreature* other : others)
+    {
+        other->m_Events.KillAllEvents(false);
+        other->CleanupCombatState();
+        delete other;
+    }
 }
 
 } // namespace

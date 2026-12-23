@@ -20,13 +20,12 @@
 
 // For static or at-server-startup loaded spell data
 
-#include "Log.h"
 #include "IteratorPair.h"
+#include "Log.h"
 #include "SharedDefines.h"
 #include "Unit.h"
-
-#include <vector>
 #include <bitset>
+#include <vector>
 
 class SpellInfo;
 class Player;
@@ -775,11 +774,20 @@ public:
     [[nodiscard]] bool HasSpellCooldownOverride(uint32 spellId) const;
     [[nodiscard]] SpellCooldownOverride GetSpellCooldownOverride(uint32 spellId) const;
 
+    // spells granted by a use-spell item enchantment own their cooldown per item entry
+    [[nodiscard]] bool IsUseSpellEnchantmentSpell(uint32 spellId) const
+    {
+        return _useSpellEnchantmentSpells.count(spellId) != 0;
+    }
+
 private:
     SpellInfo* _GetSpellInfo(uint32 spellId) { return spellId < GetSpellInfoStoreSize() ? mSpellInfoMap[spellId] : nullptr; }
 
     // Modifiers
 public:
+    // For unit testing - registers a SpellInfo entry without database; SpellMgr takes ownership and deletes any previous entry.
+    void SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo);
+
     // Loading data at server startup
     void UnloadSpellInfoChains();
     void LoadSpellTalentRanks();
@@ -797,6 +805,7 @@ public:
     void LoadSkillLineAbilityMap();
     void LoadSpellPetAuras();
     void LoadEnchantCustomAttr();
+    void LoadUseSpellEnchantmentSpells();
     void LoadSpellEnchantProcData();
     void LoadSpellLinked();
     void LoadPetLevelupSpellMap();
@@ -835,6 +844,7 @@ private:
     SpellLinkedMap             mSpellLinkedMap;
     SpellEnchantProcEventMap   mSpellEnchantProcEventMap;
     EnchantCustomAttribute     mEnchantCustomAttr;
+    std::unordered_set<uint32> _useSpellEnchantmentSpells;
     SpellAreaMap               mSpellAreaMap;
     SpellAreaForQuestMap       mSpellAreaForQuestMap;
     SpellAreaForQuestMap       mSpellAreaForQuestEndMap;

@@ -51,6 +51,15 @@ WorldPacket const* WorldPackets::Pet::PetUnlearnedSpell::Write()
     return &_worldPacket;
 }
 
+WorldPacket const* WorldPackets::Pet::PetMode::Write()
+{
+    _worldPacket << PetGUID;
+    _worldPacket << uint8(ReactState);
+    _worldPacket << uint8(CommandState);
+    _worldPacket << uint16(Flags);
+    return &_worldPacket;
+}
+
 WorldPacket const* WorldPackets::Pet::PetActionSound::Write()
 {
     _worldPacket << UnitGUID;

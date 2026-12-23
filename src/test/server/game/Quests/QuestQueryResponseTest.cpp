@@ -1,0 +1,155 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "Field.h"
+#include "GossipDef.h"
+#include "Opcodes.h"
+#include "QuestDef.h"
+#include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
+#include "WorldPacket.h"
+#include "IntegrationTestFixture.h"
+#include "gtest/gtest.h"
+#include <array>
+#include <vector>
+
+namespace
+{
+// Collects the SMSG_QUEST_QUERY_RESPONSE messages the server sends while Capturing is set (the test session has no
+// socket).
+class QuestQueryPacketCapture : public ServerScript
+{
+public:
+    QuestQueryPacketCapture() : ServerScript("QuestQueryPacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* /*session*/, WorldPacket const& packet) override
+    {
+        if (Capturing && packet.GetOpcode() == SMSG_QUEST_QUERY_RESPONSE)
+            Sent.push_back(packet);
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new QuestQueryPacketCapture();
+    }
+
+    inline static QuestQueryPacketCapture* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<WorldPacket> Sent;
+};
+
+// quest_template columns the Quest constructor reads
+constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
+
+struct QuestObjective
+{
+    uint32 NpcOrGo;
+    uint32 NpcOrGoCount;
+    uint32 ItemDrop;
+    uint32 ItemDropCount;
+};
+
+struct QuestQueryObjectives
+{
+    std::array<QuestObjective, QUEST_OBJECTIVES_COUNT> Objectives;
+    std::array<uint32, QUEST_ITEM_OBJECTIVES_COUNT * 2> RequiredItems;
+    bool ReadToEnd;
+};
+
+// Reads the message in the client's order: 65 4-byte fields (id to the POI priority; the honor multiplier and POI x
+// and y are floats), title, objectives, details, area description and completed text, then 4 x {npc or go, its count,
+// item drop, its count}, 6 x {required item, its count} and the 4 objective texts
+QuestQueryObjectives ReadQuestQueryObjectives(WorldPacket packet)
+{
+    QuestQueryObjectives read;
+    packet.read_skip(65 * sizeof(uint32));
+    for (uint8 i = 0; i < 5; ++i)
+        packet.read_skip<std::string>();
+
+    for (QuestObjective& objective : read.Objectives)
+        packet >> objective.NpcOrGo >> objective.NpcOrGoCount >> objective.ItemDrop >> objective.ItemDropCount;
+
+    for (uint32& value : read.RequiredItems)
+        packet >> value;
+
+    for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+        packet.read_skip<std::string>();
+
+    read.ReadToEnd = packet.rpos() == packet.size();
+    return read;
+}
+
+class QuestQueryResponseTest : public IntegrationTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        QuestQueryPacketCapture::EnsureRegistered();
+        QuestQueryPacketCapture::Sent.clear();
+        QuestQueryPacketCapture::Capturing = true;
+    }
+
+    void TearDown() override
+    {
+        QuestQueryPacketCapture::Capturing = false;
+        QuestQueryPacketCapture::Sent.clear();
+        IntegrationTestFixture::TearDown();
+    }
+};
+}
+
+// The client shows each item drop as "<item>: have/count" and counts it done once have >= count: a count of 0 shows
+// "0/0", done before the first item drops
+TEST_F(QuestQueryResponseTest, SendsItemDropQuantities)
+{
+    Player* player = CreateTestPlayer(9201, "Questquery");
+
+    // NULL fields: an empty quest
+    std::vector<::Field> fields(QUEST_TEMPLATE_FIELDS);
+    Quest quest(fields.data());
+    quest.RequiredNpcOrGo[0] = 2152;
+    quest.RequiredNpcOrGoCount[0] = 7;
+    quest.ItemDrop[0] = 8049;
+    quest.ItemDropQuantity[0] = 1;
+    quest.ItemDrop[2] = 5165;
+    quest.ItemDropQuantity[2] = 3;
+    quest.RequiredItemId[0] = 8050;
+    quest.RequiredItemCount[0] = 1;
+
+    player->PlayerTalkClass->SendQuestQueryResponse(&quest);
+
+    ASSERT_EQ(QuestQueryPacketCapture::Sent.size(), 1u);
+    QuestQueryObjectives read = ReadQuestQueryObjectives(QuestQueryPacketCapture::Sent[0]);
+    EXPECT_TRUE(read.ReadToEnd);
+
+    EXPECT_EQ(read.Objectives[0].NpcOrGo, 2152u);
+    EXPECT_EQ(read.Objectives[0].NpcOrGoCount, 7u);
+    EXPECT_EQ(read.Objectives[0].ItemDrop, 8049u);
+    EXPECT_EQ(read.Objectives[0].ItemDropCount, 1u);
+    EXPECT_EQ(read.Objectives[1].ItemDrop, 0u);
+    EXPECT_EQ(read.Objectives[1].ItemDropCount, 0u);
+    EXPECT_EQ(read.Objectives[2].ItemDrop, 5165u);
+    EXPECT_EQ(read.Objectives[2].ItemDropCount, 3u);
+    EXPECT_EQ(read.Objectives[3].ItemDrop, 0u);
+    EXPECT_EQ(read.Objectives[3].ItemDropCount, 0u);
+
+    EXPECT_EQ(read.RequiredItems[0], 8050u);
+    EXPECT_EQ(read.RequiredItems[1], 1u);
+}

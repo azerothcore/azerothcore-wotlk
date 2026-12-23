@@ -3,6 +3,8 @@
 package summons_test
 
 import (
+	"bytes"
+	"encoding/binary"
 	"fmt"
 	"testing"
 	"time"
@@ -16,8 +18,13 @@ import (
 const (
 	serpentStatue     uint32 = 177673 // GO, type BUTTON, Ranazjar Isle
 	serpentStatueGUID        = 12609  // its single gameobject.guid spawn
+	gemOfTheSerpent   uint32 = 15766  // key item required by lock 1299 (casts 19470)
+	spellGemSerpent   uint32 = 19470  // on-use SPELL_EFFECT_OPEN_LOCK spell on Gem of the Serpent
 	nagaBeam          uint32 = 177705 // GO summoned by the statue, cosmetic
 	lordKragaru       uint32 = 12369  // drops Book of the Ancients (15803)
+
+	cmsgUseItem       uint16 = 0x0AB
+	targetFlagGameObj uint32 = 0x0800
 
 	statueX  float32 = 252.513
 	statueY  float32 = 2963.7
@@ -57,6 +64,9 @@ func TestQuest6027_SerpentStatueSummonsKragaru(t *testing.T) {
 	})
 
 	bot := e2eharness.NewSolo(t, e2eharness.ScenarioOpts{Prefix: "Serp"})
+	gemBag, gemSlot := bot.AddItemWait(t, gemOfTheSerpent, 1)
+	bot.Relog(t)
+	gemGUID := findItemGUID(t, bot, gemOfTheSerpent)
 	e2eharness.TeleportGo(t, bot.World, statueX, statueY+6, statueZ, kalimdor)
 
 	statue := bot.WaitGameObject(t, serpentStatue, 15*time.Second)
@@ -83,11 +93,10 @@ func TestQuest6027_SerpentStatueSummonsKragaru(t *testing.T) {
 		prevBeam := bot.World.FindGameObjectByEntry(nagaBeam, 0)
 
 		if i == 1 {
-			// The player path: CMSG_GAMEOBJ_USE reaches GameObject::Use, which for a
-			// BUTTON calls UseDoorOrButton -- the same call the gem's OpenLock effect
-			// makes through Spell::SendLoot. Only the first activation can afford it:
-			// it leaves the full 60s autoclose behind.
-			bot.GameObjectUse(t, statue)
+			// The player path: Gem of the Serpent (15766) casts 19470 (OpenLock) at the
+			// statue via CMSG_USE_ITEM, reaching UseDoorOrButton through Spell::SendLoot.
+			// Only the first activation can afford it: it leaves the full 60s autoclose behind.
+			useKeyOnGameObject(t, bot, gemBag, gemSlot, gemGUID, spellGemSerpent, statue)
 		} else {
 			// Same UseDoorOrButton call, reached past that autoclose.
 			e2eharness.MustGM(t, bot.World, fmt.Sprintf(".gobject activate %d", serpentStatueGUID))
@@ -136,5 +145,48 @@ func TestQuest6027_SerpentStatueSummonsKragaru(t *testing.T) {
 		// cannot reach this: the 60s autoclose forbids back-to-back use, and only a
 		// GM force-reset gets here. Give the statue its tick.
 		time.Sleep(settleBetweenActivations)
+	}
+}
+
+func findItemGUID(t *testing.T, bot *e2eharness.ScenarioBot, entry uint32) uint64 {
+	t.Helper()
+	var low uint32
+	err := bot.CharDB.QueryRow(`
+		SELECT ci.item FROM character_inventory ci
+		INNER JOIN item_instance ii ON ii.guid = ci.item
+		WHERE ci.guid = ? AND ii.itemEntry = ?`, bot.GUID, entry).Scan(&low)
+	if err != nil {
+		e2eharness.Preconditionf(t, "item %d not in CharDB after relog: %v", entry, err)
+	}
+	return e2eharness.ItemGUID(low)
+}
+
+func writePackedGUID(buf *bytes.Buffer, guid uint64) {
+	var mask byte
+	var packed [8]byte
+	n := 0
+	for i := uint(0); i < 8; i++ {
+		if b := byte(guid >> (8 * i)); b != 0 {
+			mask |= 1 << i
+			packed[n] = b
+			n++
+		}
+	}
+	buf.WriteByte(mask)
+	buf.Write(packed[:n])
+}
+
+func useKeyOnGameObject(t *testing.T, bot *e2eharness.ScenarioBot, bag, slot uint8, itemGUID uint64, spellID uint32, targetGUID uint64) {
+	t.Helper()
+	buf := new(bytes.Buffer)
+	buf.Write([]byte{bag, slot, 1})
+	_ = binary.Write(buf, binary.LittleEndian, spellID)
+	_ = binary.Write(buf, binary.LittleEndian, itemGUID)
+	_ = binary.Write(buf, binary.LittleEndian, uint32(0)) // glyph index
+	buf.WriteByte(0)                                      // cast flags
+	_ = binary.Write(buf, binary.LittleEndian, targetFlagGameObj)
+	writePackedGUID(buf, targetGUID)
+	if err := bot.World.SendPacketRaw(cmsgUseItem, buf.Bytes()); err != nil {
+		e2eharness.HarnessFailf(t, "CMSG_USE_ITEM spell=%d target=0x%X: %v", spellID, targetGUID, err)
 	}
 }

@@ -276,7 +276,7 @@ pAuraEffectHandler AuraEffectHandler[TOTAL_AURAS] =
     &AuraEffect::HandleAuraModIncreaseFlightSpeed,                //210 SPELL_AURA_MOD_FLIGHT_SPEED_NOT_STACKING
     &AuraEffect::HandleAuraModIncreaseFlightSpeed,                //211 SPELL_AURA_MOD_FLIGHT_SPEED_NOT_STACK
     &AuraEffect::HandleAuraModRangedAttackPowerOfStatPercent,     //212 SPELL_AURA_MOD_RANGED_ATTACK_POWER_OF_STAT_PERCENT
-    &AuraEffect::HandleNoImmediateEffect,                         //213 SPELL_AURA_MOD_RAGE_FROM_DAMAGE_DEALT implemented in Unit::RewardRage
+    &AuraEffect::HandleNoImmediateEffect,                         //213 SPELL_AURA_MOD_RAGE_FROM_DAMAGE_DEALT implemented in Unit::CalcRageReward
     &AuraEffect::HandleNULL,                                      //214 Tamed Pet Passive
     &AuraEffect::HandleArenaPreparation,                          //215 SPELL_AURA_ARENA_PREPARATION
     &AuraEffect::HandleModCastingSpeed,                           //216 SPELL_AURA_HASTE_SPELLS
@@ -567,10 +567,6 @@ int32 AuraEffect::CalculateAmount(Unit* caster)
             case SPELL_AURA_PERIODIC_HEAL:
                 if (GetBase()->GetType() == UNIT_AURA_TYPE)
                     amount = caster->SpellHealingBonusDone(GetBase()->GetUnitOwner(), GetSpellInfo(), amount, DOT, GetEffIndex(), GetPctMods(), 1);
-                break;
-            case SPELL_AURA_DAMAGE_SHIELD:
-                if (GetBase()->GetType() == UNIT_AURA_TYPE)
-                    amount = caster->SpellDamageBonusDone(GetBase()->GetUnitOwner(), GetSpellInfo(), amount, SPELL_DIRECT_DAMAGE, 0.0f, 1);
                 break;
             default:
                 break;
@@ -1262,7 +1258,7 @@ bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventIn
         {
             // Skip melee hits and spells with wrong school or zero cost
             if (!spellInfo || !(spellInfo->GetSchoolMask() & GetMiscValue())
-                    || !spellInfo->ManaCost || !spellInfo->ManaCostPercentage)
+                    || (!spellInfo->ManaCost && !spellInfo->ManaCostPercentage))
                 return false;
             break;
         }
@@ -1786,6 +1782,22 @@ void AuraEffect::HandleModStealthDetect(AuraApplication const* aurApp, uint8 mod
     target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer());
 }
 
+namespace
+{
+    // Creatures react on the delayed AI notify, so a cast sent right behind a stealth break
+    // (Flight Form out of Prowl, Stealth out of Shadowmeld) is handled before they aggro.
+    // Players only: a creature's delayed AI notify doesn't check players, and players' notifies skip a creature
+    // that has one pending.
+    void UpdateVisibilityOnStealthLoss(Unit* target)
+    {
+        if (!target->IsInWorld())
+            return;
+
+        target->WorldObject::UpdateObjectVisibility();
+        target->AddToNotify(NOTIFY_AI_RELOCATION);
+    }
+}
+
 void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, bool apply) const
 {
     if (!(mode & AURA_EFFECT_HANDLE_CHANGE_AMOUNT_SEND_FOR_CLIENT_MASK))
@@ -1831,8 +1843,13 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
         target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_IMMUNE_OR_LOST_SELECTION);
     }
 
-    target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer() || target->GetMap()->Instanceable(), true);
-    target->bRequestForcedVisibilityUpdate = false;
+    if (!apply && target->IsPlayer())
+        UpdateVisibilityOnStealthLoss(target);
+    else
+    {
+        target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer() || target->GetMap()->Instanceable(), true);
+        target->bRequestForcedVisibilityUpdate = false;
+    }
 }
 
 void AuraEffect::HandleModStealthLevel(AuraApplication const* aurApp, uint8 mode, bool apply) const
@@ -1848,8 +1865,10 @@ void AuraEffect::HandleModStealthLevel(AuraApplication const* aurApp, uint8 mode
     else
         target->m_stealth.AddValue(type, -GetAmount());
 
-    // call functions which may have additional effects after chainging state of unit
-    target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer());
+    if (!apply && target->IsPlayer())
+        UpdateVisibilityOnStealthLoss(target);
+    else
+        target->UpdateObjectVisibility(target->IsPlayer() || target->GetOwnerGUID().IsPlayer());
 }
 
 void AuraEffect::HandleDetectAmore(AuraApplication const* aurApp, uint8 mode, bool apply) const
@@ -3019,8 +3038,7 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
             }
         }
 
-        for (auto& pair : target->GetThreatMgr().GetThreatenedByMeList())
-            pair.second->ScaleThreat(0.0f);
+        target->GetThreatMgr().ResetAllMyThreatOnOthers();
 
         if (target->GetInstanceScript() && target->GetInstanceScript()->IsEncounterInProgress())
         {
@@ -3167,7 +3185,8 @@ void AuraEffect::HandleAuraModDisarm(AuraApplication const* aurApp, uint8 mode, 
     if (apply)
         target->SetFlag(field, flag);
 
-    if (target->IsCreature() && target->ToCreature()->GetCurrentEquipmentId())
+    // unarmed creatures too: one that loses its weapon mid-disarm would keep half damage
+    if (target->IsCreature())
         target->UpdateDamagePhysical(attType);
 }
 
@@ -3603,9 +3622,7 @@ void AuraEffect::HandleAuraModTotalThreat(AuraApplication const* aurApp, uint8 m
     if (!target->IsAlive() || !target->IsPlayer())
         return;
 
-    Unit* caster = GetCaster();
-    if (caster && caster->IsAlive())
-        caster->GetThreatMgr().UpdateMyTempModifiers();
+    target->GetThreatMgr().UpdateMyTempModifiers();
 }
 
 void AuraEffect::HandleModTaunt(AuraApplication const* aurApp, uint8 mode, bool /*apply*/) const
@@ -3766,8 +3783,6 @@ void AuraEffect::HandleModPossessPet(AuraApplication const* aurApp, uint8 mode, 
             caster->ToPlayer()->PetSpellInitialize();
 
             // Follow owner only if not fighting or owner didn't click "stay" at new location
-            // This may be confusing because pet bar shows "stay" when under the spell but it retains
-            //  the "follow" flag. Player MUST click "stay" while under the spell.
             if (!pet->GetVictim() && !pet->GetCharmInfo()->HasCommandState(COMMAND_STAY))
             {
                 pet->GetMotionMaster()->MoveFollow(caster, PET_FOLLOW_DIST, pet->GetFollowAngle());
@@ -4943,7 +4958,8 @@ void AuraEffect::HandleAuraModRangedAttackPower(AuraApplication const* aurApp, u
 
     Unit* target = aurApp->GetTarget();
 
-    if ((target->getClassMask() & CLASSMASK_WAND_USERS) != 0)
+    if (target->IsClass(CLASS_MAGE, CLASS_CONTEXT_STATS) || target->IsClass(CLASS_PRIEST, CLASS_CONTEXT_STATS)
+        || target->IsClass(CLASS_WARLOCK, CLASS_CONTEXT_STATS))
         return;
 
     target->HandleStatFlatModifier(UNIT_MOD_ATTACK_POWER_RANGED, TOTAL_VALUE, float(GetAmount()), apply);
@@ -4973,7 +4989,8 @@ void AuraEffect::HandleAuraModRangedAttackPowerPercent(AuraApplication const* au
 
     Unit* target = aurApp->GetTarget();
 
-    if ((target->getClassMask() & CLASSMASK_WAND_USERS) != 0)
+    if (target->IsClass(CLASS_MAGE, CLASS_CONTEXT_STATS) || target->IsClass(CLASS_PRIEST, CLASS_CONTEXT_STATS)
+        || target->IsClass(CLASS_WARLOCK, CLASS_CONTEXT_STATS))
         return;
 
     //UNIT_FIELD_RANGED_ATTACK_POWER_MULTIPLIER = multiplier - 1
@@ -4994,7 +5011,8 @@ void AuraEffect::HandleAuraModRangedAttackPowerOfStatPercent(AuraApplication con
     Unit* target = aurApp->GetTarget();
 
     // Recalculate bonus
-    if (target->IsPlayer() && !(target->getClassMask() & CLASSMASK_WAND_USERS))
+    if (target->IsPlayer() && !target->IsClass(CLASS_MAGE, CLASS_CONTEXT_STATS)
+        && !target->IsClass(CLASS_PRIEST, CLASS_CONTEXT_STATS) && !target->IsClass(CLASS_WARLOCK, CLASS_CONTEXT_STATS))
         target->ToPlayer()->UpdateAttackPowerAndDamage(true);
 }
 
@@ -5032,8 +5050,10 @@ void AuraEffect::HandleModDamageDone(AuraApplication const* aurApp, uint8 mode, 
     if (target->IsPlayer())
     {
         uint16 baseField = GetAmount() >= 0 ? PLAYER_FIELD_MOD_DAMAGE_DONE_POS : PLAYER_FIELD_MOD_DAMAGE_DONE_NEG;
+        bool const includeMagic = GetSpellInfo()->EquippedItemClass == -1 &&
+            GetSpellInfo()->EquippedItemInventoryTypeMask == 0;
         for (uint16 i = 0; i < MAX_SPELL_SCHOOL; ++i)
-            if (GetMiscValue() & (1 << i))
+            if ((i == SPELL_SCHOOL_NORMAL || includeMagic) && (GetMiscValue() & (1 << i)))
                 target->ApplyModInt32Value(baseField + i, GetAmount(), apply);
 
         if (Guardian* pet = target->ToPlayer()->GetGuardianPet())
@@ -5207,13 +5227,10 @@ void AuraEffect::HandleAuraDummy(AuraApplication const* aurApp, uint8 mode, bool
     if (mode & AURA_EFFECT_HANDLE_REAL)
     {
         // pet auras
-        if (PetAura const* petSpell = sSpellMgr->GetPetAura(GetId(), m_effIndex))
-        {
-            if (apply)
-                target->AddPetAura(petSpell);
-            else
-                target->RemovePetAura(petSpell);
-        }
+        if (apply)
+            target->AddPetAura(GetId(), m_effIndex);
+        else
+            target->RemovePetAura(GetId(), m_effIndex);
     }
 
     if (mode & (AURA_EFFECT_HANDLE_REAL | AURA_EFFECT_HANDLE_REAPPLY))
@@ -5781,6 +5798,14 @@ void AuraEffect::HandleAuraModFaction(AuraApplication const* aurApp, uint8 mode,
         target->RestoreFaction();
         if (target->IsPlayer())
             target->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+
+        // End fights the restored faction made friendly (sparring creatures), as RemoveCharmedBy does; a creature
+        // left without an enemy evades on its next AI update
+        if (target->IsAlive() && target->IsInCombat())
+        {
+            target->StopAttackingInvalidTarget();
+            target->GetCombatManager().RevalidateCombat();
+        }
     }
 }
 
@@ -6126,7 +6151,8 @@ void AuraEffect::HandlePeriodicTriggerSpellAuraTick(Unit* target, Unit* caster) 
                                     if (!creature->GetCreatureTemplate()->SkinLootId)
                                         return;
 
-                                    player->AutoStoreLoot(creature->GetCreatureTemplate()->SkinLootId, LootTemplates_Skinning, true);
+                                    player->AutoStoreLoot(creature->GetCreatureTemplate()->SkinLootId,
+                                        LootTemplates_Skinning, true, creature);
 
                                     creature->DespawnOrUnsummon();
                                 }
@@ -6385,7 +6411,7 @@ void AuraEffect::HandlePeriodicDamageAurasTick(Unit* target, Unit* caster) const
         damage = target->SpellDamageBonusTaken(caster, GetSpellInfo(), damage, DOT, GetBase()->GetStackAmount());
 
         // Calculate armor mitigation
-        if (Unit::IsDamageReducedByArmor(GetSpellInfo()->GetSchoolMask(), GetSpellInfo(), GetEffIndex()))
+        if (Unit::IsDamageReducedByArmor(GetSpellInfo()->GetSchoolMask(), GetSpellInfo()))
         {
             uint32 damageReductedArmor = Unit::CalcArmorReducedDamage(caster, target, damage, GetSpellInfo(), GetCasterLevel());
             cleanDamage.mitigated_damage += damage - damageReductedArmor;
@@ -6499,7 +6525,7 @@ void AuraEffect::HandlePeriodicHealthLeechAuraTick(Unit* target, Unit* caster) c
         damage = Unit::SpellCriticalDamageBonus(caster, m_spellInfo, damage, target);
 
     // Calculate armor mitigation
-    if (Unit::IsDamageReducedByArmor(GetSpellInfo()->GetSchoolMask(), GetSpellInfo(), m_effIndex))
+    if (Unit::IsDamageReducedByArmor(GetSpellInfo()->GetSchoolMask(), GetSpellInfo()))
     {
         uint32 damageReductedArmor = Unit::CalcArmorReducedDamage(caster, target, damage, GetSpellInfo(), GetCasterLevel());
         cleanDamage.mitigated_damage += damage - damageReductedArmor;
@@ -6793,7 +6819,7 @@ void AuraEffect::HandlePeriodicManaLeechAuraTick(Unit* target, Unit* caster) con
     }
 
     // remove CC auras
-    target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE);
+    target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, 0, false, caster, GetId());
 
     // Drain Mana
     if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARLOCK
@@ -6875,8 +6901,9 @@ void AuraEffect::HandlePeriodicEnergizeAuraTick(Unit* target, Unit* caster) cons
                     GetCasterGUID().ToString(), target->GetGUID().ToString(), amount, GetId());
     int32 gain = target->ModifyPower(PowerType, amount);
 
+    // unlike an instant energize, a tick of this aura is subject to the caster's threat modifiers
     if (caster)
-        target->GetThreatMgr().ForwardThreatForAssistingMe(caster, float(gain) * 0.5f, GetSpellInfo(), true);
+        target->GetThreatMgr().ForwardThreatForAssistingMe(caster, float(gain) * 0.5f, GetSpellInfo());
 }
 
 void AuraEffect::HandlePeriodicPowerBurnAuraTick(Unit* target, Unit* caster) const
@@ -6928,10 +6955,28 @@ void AuraEffect::HandlePeriodicPowerBurnAuraTick(Unit* target, Unit* caster) con
 
 void AuraEffect::HandleBreakableCCAuraProc(AuraApplication* aurApp, ProcEventInfo& eventInfo)
 {
-    int32 const damageLeft = GetAmount() - static_cast<int32>(eventInfo.GetDamageInfo()->GetDamage());
+    DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+    if (!damageInfo)
+        return;
+
+    int32 const damageLeft = GetAmount() - static_cast<int32>(damageInfo->GetDamage());
 
     if (damageLeft <= 0)
-        aurApp->GetTarget()->RemoveAura(aurApp);
+    {
+        Unit* target = aurApp->GetTarget();
+        uint32 const auraSpellId = aurApp->GetBase()->GetId();
+        bool const isHarmful = !aurApp->IsPositive();
+        ObjectGuid const attackerGuid = damageInfo->GetAttacker()
+            ? damageInfo->GetAttacker()->GetGUID()
+            : ObjectGuid::Empty;
+        SpellInfo const* breakingSpell = eventInfo.GetSpellInfo();
+        uint32 const breakingSpellId = breakingSpell ? breakingSpell->Id : 0;
+
+        bool const wasApplied = !aurApp->GetRemoveMode();
+        target->RemoveAura(aurApp);
+        if (wasApplied && aurApp->GetRemoveMode())
+            target->SendSpellBreakLog(attackerGuid, breakingSpellId, auraSpellId, isHarmful);
+    }
     else
         SetAmount(damageLeft);
 }

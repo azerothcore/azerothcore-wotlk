@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
 #include "stratholme.h"
@@ -181,9 +182,9 @@ struct boss_jarien : public BossAI
         }
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         _scheduler.Schedule(5s, [this](TaskContext context)
             {
                 DoCastVictim(SPELL_SHADOW_SHOCK);
@@ -307,9 +308,9 @@ struct boss_sothos : public BossAI
         }
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         _scheduler.Schedule(10s, [this](TaskContext context)
             {
                 DoCastAOE(SPELL_FEAR);

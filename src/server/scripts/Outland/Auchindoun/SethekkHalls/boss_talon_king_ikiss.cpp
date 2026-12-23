@@ -16,11 +16,12 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "ScriptedCreature.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "sethekk_halls.h"
-#include "SpellMgr.h"
 
 enum Text
 {
@@ -84,9 +85,9 @@ struct boss_talon_king_ikiss : public BossAI
         ScriptedAI::MoveInLineOfSight(who);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         Talk(SAY_AGGRO);
         scheduler.Schedule(5s, [this](TaskContext context)
         {

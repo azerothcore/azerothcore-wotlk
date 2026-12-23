@@ -16,13 +16,14 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "ScriptedCreature.h"
 #include "SpellAuraEffects.h"
+#include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "blood_furnace.h"
-#include "SpellMgr.h"
 
 enum Say
 {
@@ -49,10 +50,10 @@ struct boss_broggok : public BossAI
         me->SetImmuneToAll(true);
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
         Talk(SAY_AGGRO);
-        _JustEngagedWith();
+        _JustEngagedWith(who);
     }
 
     void JustSummoned(Creature* summoned) override

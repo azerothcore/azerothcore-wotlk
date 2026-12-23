@@ -22,8 +22,24 @@ WorldPacket const* WorldPackets::CombatLog::EnvironmentalDamageLog::Write()
     _worldPacket << Victim;
     _worldPacket << uint8(Type);
     _worldPacket << uint32(Amount);
-    _worldPacket << uint32(Resisted);
     _worldPacket << uint32(Absorbed);
+    _worldPacket << uint32(Resisted);
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::CombatLog::SpellBreakLog::Write()
+{
+    _worldPacket.appendPackGUID(Victim.GetRawValue());
+    _worldPacket.appendPackGUID(Caster.GetRawValue());
+    _worldPacket << uint32(BreakingSpellId);
+    _worldPacket << uint8(0); // unused
+    _worldPacket << uint32(Auras.size());
+    for (BrokenAura const& aura : Auras)
+    {
+        _worldPacket << uint32(aura.SpellId);
+        _worldPacket << uint8(aura.IsHarmful ? 1 : 0);
+    }
 
     return &_worldPacket;
 }

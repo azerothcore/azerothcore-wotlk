@@ -144,6 +144,11 @@ public:
     uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
     void ResetAuraUpdateMaskForRaid() { m_auraRaidUpdateMask = 0; }
+    // Aura list last sent to the owner's out-of-range group members in SMSG_PARTY_MEMBER_STATS
+    PartyMemberAuraList const& GetSentPartyAuras() const { return _sentPartyAuras; }
+    void SetSentPartyAuras(PartyMemberAuraList const& auras) { _sentPartyAuras = auras; }
+    // The next update resends every entry, clearing what the viewers may still hold
+    void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
 
     DeclinedName const* GetDeclinedNames() const { return m_declinedname.get(); }
 
@@ -153,6 +158,10 @@ public:
     void SetLoading(bool load) { m_loading = load; }
 
     [[nodiscard]] bool HasTempSpell() const { return m_tempspell != 0; }
+
+    // While disabled (owner mounted in an arena) the pet takes no new target and casts no spell, its bar is greyed out
+    void SetActionsDisabled(bool disable);
+    [[nodiscard]] bool HasActionsDisabled() const { return _actionsDisabled; }
 
     std::string GetDebugInfo() const override;
 protected:
@@ -172,6 +181,9 @@ protected:
     uint32     m_tempspell;
 
 private:
+    PartyMemberAuraList _sentPartyAuras;
+    bool _actionsDisabled = false;
+
     void SaveToDB(uint32, uint8, uint32) override                // override of Creature::SaveToDB     - must not be called
     {
         ABORT();

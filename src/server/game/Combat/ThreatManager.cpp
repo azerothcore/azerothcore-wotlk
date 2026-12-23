@@ -41,6 +41,7 @@
 #include "WorldPacket.h"
 #include <algorithm>
 #include <boost/heap/fibonacci_heap.hpp>
+#include <limits>
 
 const CompareThreatLessThan ThreatManager::CompareThreat;
 
@@ -220,9 +221,17 @@ void ThreatReference::HeapNotifyDecreased()
 
     // summons cannot have a threat list if they were summoned by a player
     if (cWho->HasUnitTypeMask(UNIT_MASK_MINION | UNIT_MASK_GUARDIAN))
+    {
         if (TempSummon const* tWho = cWho->ToTempSummon())
+        {
             if (tWho->GetSummonerGUID().IsPlayer())
                 return false;
+
+            if (Unit* summoner = tWho->GetSummonerUnit())
+                if (summoner->IsTotem() && summoner->IsControlledByPlayer())
+                    return false;
+        }
+    }
 
     // accessories are fully treated as components of the parent and cannot have threat
     if (cWho->HasUnitTypeMask(UNIT_MASK_ACCESSORY))
@@ -232,7 +241,8 @@ void ThreatReference::HeapNotifyDecreased()
 }
 
 ThreatManager::ThreatManager(Unit* owner) : _owner(owner), _ownerCanHaveThreatList(false), _needClientUpdate(false), _updateTimer(THREAT_UPDATE_INTERVAL),
-    _sortedThreatList(std::make_unique<Heap>()), _currentVictimRef(nullptr), _fixateRef(nullptr)
+    _victimUpdatePending(false), _sortedThreatList(std::make_unique<Heap>()), _currentVictimRef(nullptr),
+    _fixateRef(nullptr)
 {
     for (int8 i = 0; i < MAX_SPELL_SCHOOL; ++i)
         _singleSchoolModifiers[i] = 1.0f;
@@ -260,7 +270,12 @@ void ThreatManager::Update(uint32 tdiff)
         _updateTimer = THREAT_UPDATE_INTERVAL;
     }
     else
+    {
         _updateTimer -= tdiff;
+        // a threat change since the last update put someone past the current victim: switch now, not on the timer
+        if (_victimUpdatePending)
+            UpdateVictimIfChanged();
+    }
 }
 
 Unit* ThreatManager::GetCurrentVictim()
@@ -289,7 +304,7 @@ Unit* ThreatManager::GetAnyTarget() const
 bool ThreatManager::IsThreatListEmpty(bool includeOffline) const
 {
     if (includeOffline)
-        return _sortedThreatList->empty();
+        return _myThreatListEntries.empty();
     for (ThreatReference const* ref : *_sortedThreatList)
         if (ref->IsAvailable())
             return false;
@@ -503,6 +518,7 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
         if (ref->IsOnline())
             ref->AddThreat(amount);
 
+        FlagVictimUpdateIfOvertaken();
         return;
     }
 
@@ -519,14 +535,20 @@ void ThreatManager::AddThreat(Unit* target, float amount, SpellInfo const* spell
     if (!_currentVictimRef)
         UpdateVictim();
     else
+    {
+        FlagVictimUpdateIfOvertaken();
         ProcessAIUpdates();
+    }
 }
 
 void ThreatManager::ScaleThreat(Unit* target, float factor)
 {
     auto it = _myThreatListEntries.find(target->GetGUID());
-    if (it != _myThreatListEntries.end())
-        it->second->ScaleThreat(std::max<float>(factor, 0.0f));
+    if (it == _myThreatListEntries.end())
+        return;
+
+    it->second->ScaleThreat(std::max<float>(factor, 0.0f));
+    FlagVictimUpdateIfOvertaken();
 }
 
 void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target)
@@ -539,11 +561,12 @@ void ThreatManager::MatchUnitThreatToHighestThreat(Unit* target)
     if (!highest->IsAvailable())
         return;
 
-    if (highest->IsTaunting() && ((++it) != end)) // might need to skip this - max threat could be the preceding element (there is only one taunt element)
+    // taunting entries come first whatever their threat, so compare all of them and the first entry after them
+    while ((*it)->IsTaunting() && ((++it) != end))
     {
-        ThreatReference const* a = *it;
-        if (a->IsAvailable() && a->GetThreat() > highest->GetThreat())
-            highest = a;
+        ThreatReference const* next = *it;
+        if (next->IsAvailable() && next->GetThreat() > highest->GetThreat())
+            highest = next;
     }
 
     float const threatDiff = highest->GetThreat() - GetThreat(target, true);
@@ -653,10 +676,47 @@ void ThreatManager::UpdateVictim()
     bool const newHighest = newVictim && (newVictim != _currentVictimRef);
 
     _currentVictimRef = newVictim;
+    _victimUpdatePending = false;
     if (newHighest || _needClientUpdate)
     {
         SendThreatListToClients(newHighest);
         _needClientUpdate = false;
+    }
+
+    ProcessAIUpdates();
+}
+
+// runs on every threat change, so it only compares against the top of the list and leaves the reselect to Update():
+// a script's reset-then-set (or a loop over the whole list) is then seen as one change, like the timer tick sees it
+void ThreatManager::FlagVictimUpdateIfOvertaken()
+{
+    if (_victimUpdatePending || !_currentVictimRef || _sortedThreatList->empty())
+        return;
+
+    // a fixated target always wins; taunt updates the victim itself
+    if (_fixateRef && _fixateRef->IsAvailable())
+        return;
+
+    // nothing can take over unless the top of the list beats the current victim by the 110% melee margin
+    ThreatReference const* highest = _sortedThreatList->top();
+    if (highest != _currentVictimRef && CompareReferencesLT(_currentVictimRef, highest, 1.1f))
+        _victimUpdatePending = true;
+}
+
+// UpdateVictim() for a flagged threat change: only a new victim is sent to the clients, the timer tick sends the rest
+void ThreatManager::UpdateVictimIfChanged()
+{
+    _victimUpdatePending = false;
+
+    ThreatReference const* const newVictim = ReselectVictim();
+    if (newVictim != _currentVictimRef)
+    {
+        _currentVictimRef = newVictim;
+        if (newVictim)
+        {
+            SendThreatListToClients(true);
+            _needClientUpdate = false;
+        }
     }
 
     ProcessAIUpdates();
@@ -825,7 +885,11 @@ void ThreatManager::ForwardThreatForAssistingMe(Unit* assistant, float baseAmoun
 void ThreatManager::ResetAllMyThreatOnOthers()
 {
     for (auto const& pair : _threatenedByMe)
+    {
         pair.second->ScaleThreat(0.0f);
+        // the creature drops us on its next update, not on its 1s timer (Feign Death, Vanish)
+        pair.second->_mgr._victimUpdatePending = true;
+    }
 }
 
 void ThreatManager::RemoveMeFromThreatLists()
@@ -843,19 +907,22 @@ void ThreatManager::UpdateMyTempModifiers()
     for (AuraEffect const* eff : _owner->GetAuraEffectsByType(SPELL_AURA_MOD_TOTAL_THREAT))
         mod += eff->GetAmount();
 
-    if (_threatenedByMe.empty())
-        return;
-
-    auto it = _threatenedByMe.begin();
-    bool const isIncrease = (it->second->_tempModifier < mod);
-    do
+    for (auto const& pair : _threatenedByMe)
     {
-        it->second->_tempModifier = mod;
+        ThreatReference* ref = pair.second;
+        if (ref->_tempModifier == mod)
+            continue;
+
+        // a mob engaged while an aura was already up still has 0 here, so the direction can differ per mob
+        bool const isIncrease = ref->_tempModifier < mod;
+        ref->_tempModifier = mod;
         if (isIncrease)
-            it->second->HeapNotifyIncreased();
+            ref->HeapNotifyIncreased();
         else
-            it->second->HeapNotifyDecreased();
-    } while ((++it) != _threatenedByMe.end());
+            ref->HeapNotifyDecreased();
+
+        ref->_mgr._needClientUpdate = true;
+    }
 }
 
 void ThreatManager::UpdateMySpellSchoolModifiers()
@@ -924,7 +991,8 @@ void ThreatManager::SendThreatListToClients(bool newHighest) const
         if (!ref->IsAvailable())
             continue;
         data << ref->GetVictim()->GetPackGUID();
-        data << uint32(ref->GetThreat() * 100);
+        // the client reads the value as a signed number
+        data << int32(std::min<double>(ref->GetThreat() * 100, std::numeric_limits<int32>::max()));
         ++count;
     }
     data.put<uint32>(countPos, count);

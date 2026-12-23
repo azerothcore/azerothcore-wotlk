@@ -20,6 +20,7 @@
 
 #include "Battleground.h"
 #include "BattlegroundQueue.h"
+#include "BattlegroundUtils.h"
 #include "CreatureAIImpl.h"
 #include "DBCEnums.h"
 #include <unordered_map>
@@ -105,6 +106,9 @@ public:
     void ScheduleQueueUpdate(uint32 arenaMatchmakerRating, uint8 arenaType, BattlegroundQueueTypeId bgQueueTypeId, BattlegroundTypeId bgTypeId, BattlegroundBracketId bracket_id);
     uint32 GetPrematureFinishTime() const;
 
+    void RecordRandomBGDemand(BattlegroundBracketId bracketId, uint32 peakPlayersPerTeam);
+    [[nodiscard]] RandomBGDemand const& GetRandomBGDemand(BattlegroundBracketId bracketId) const { return _randomBGDemand[bracketId]; }
+
     void ToggleArenaTesting();
     void ToggleTesting();
 
@@ -127,6 +131,15 @@ public:
     void InitAutomaticArenaPointDistribution();
     void LoadBattleMastersEntry();
     void CheckBattleMasters();
+
+    BattlegroundTemplate const* GetBattlegroundTemplateByTypeId(BattlegroundTypeId id) const
+    {
+        auto const& itr = _battlegroundTemplates.find(id);
+        if (itr != _battlegroundTemplates.end())
+            return &itr->second;
+
+        return nullptr;
+    }
 
     BattlegroundTypeId GetBattleMasterBG(uint32 entry) const
     {
@@ -162,15 +175,7 @@ private:
     uint32 m_AutoDistributionTimeChecker;
     uint32 m_NextPeriodicQueueUpdateTime;
     BattleMastersMap mBattleMastersMap;
-
-    BattlegroundTemplate const* GetBattlegroundTemplateByTypeId(BattlegroundTypeId id)
-    {
-        auto const& itr = _battlegroundTemplates.find(id);
-        if (itr != _battlegroundTemplates.end())
-            return &itr->second;
-
-        return nullptr;
-    }
+    std::array<RandomBGDemand, MAX_BATTLEGROUND_BRACKETS> _randomBGDemand;
 
     BattlegroundTemplate const* GetBattlegroundTemplateByMapId(uint32 mapId)
     {

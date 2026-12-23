@@ -104,9 +104,9 @@ struct boss_jaraxxus : public BossAI
             creature->DespawnOrUnsummon();
     }
 
-    void JustEngagedWith(Unit* /*who*/) override
+    void JustEngagedWith(Unit* who) override
     {
-        _JustEngagedWith();
+        _JustEngagedWith(who);
         events.Reset();
         events.RescheduleEvent(EVENT_SPELL_FEL_FIREBALL, 6s, 8s);
         events.RescheduleEvent(EVENT_SPELL_FEL_LIGHTNING, 6s, 8s);

@@ -84,7 +84,27 @@ enum DataTypes
     DATA_ARENA_MOBS,
     DATA_ARENA_BOSS,
     DATA_PHALANX_ACTIVATED,
-    DATA_LOVE_POTION_EVENT
+    DATA_LOVE_POTION_EVENT,
+    DATA_ARGELMACH,
+    DATA_ANGERREL,
+    DATA_SEETHREL,
+    DATA_DOPEREL,
+    DATA_GLOOMREL,
+    DATA_VILEREL,
+    DATA_HATEREL,
+    DATA_DOOMREL,
+    DATA_TOMB_ENTER,
+    DATA_TOMB_EXIT,
+    DATA_TOMB_CHEST,
+    DATA_SECRET_DOOR,
+    DATA_SECRET_SAFE
+};
+
+// Creature AI SetData ids, sent by the instance script
+enum CreatureAIData
+{
+    DATA_PERCENT_DEAD_SENATORS = 0,
+    DATA_IRONHAND_FLAMES       = 0
 };
 
 enum Creatures

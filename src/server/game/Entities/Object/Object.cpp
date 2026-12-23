@@ -48,6 +48,7 @@
 #include "TemporarySummon.h"
 #include "Tokenize.h"
 #include "Totem.h"
+#include "TotemAI.h"
 #include "Transport.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
@@ -83,6 +84,7 @@ Object::Object() : m_PackGUID(sizeof(uint64) + 1)
     _fieldNotifyFlags   = UF_FLAG_DYNAMIC;
 
     m_inWorld           = false;
+    _isNewObject        = false;
     m_objectUpdated     = false;
 
     sScriptMgr->OnConstructObject(this);
@@ -189,7 +191,7 @@ void Object::BuildCreateUpdateBlockForPlayer(UpdateData* data, Player* target)
     if (!target)
         return;
 
-    uint8  updatetype = UPDATETYPE_CREATE_OBJECT;
+    uint8  updatetype = _isNewObject ? UPDATETYPE_CREATE_OBJECT2 : UPDATETYPE_CREATE_OBJECT;
     uint16 flags      = m_updateFlag;
 
     /** lower flag1 **/
@@ -522,10 +524,7 @@ void Object::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* targe
 void Object::AddToObjectUpdateIfNeeded()
 {
     if (m_inWorld && !m_objectUpdated)
-    {
-        AddToObjectUpdate();
-        m_objectUpdated = true;
-    }
+        m_objectUpdated = AddToObjectUpdate();
 }
 
 void Object::ClearUpdateMask(bool remove)
@@ -3139,9 +3138,10 @@ void WorldObject::GetCreaturesWithEntryInRange(std::list<Creature*>& creatureLis
     Cell::VisitObjects(this, searcher, radius);
 }
 
-void WorldObject::AddToObjectUpdate()
+bool WorldObject::AddToObjectUpdate()
 {
     GetMap()->AddUpdateObject(this);
+    return true;
 }
 
 void WorldObject::RemoveFromObjectUpdate()
@@ -3731,6 +3731,9 @@ SpellMissInfo WorldObject::SpellHitResult(Unit* victim, SpellInfo const* spell, 
         }
     }
 
+    if (spell->IsWandAutoAttack())
+        return MeleeSpellHitResult(victim, spell);
+
     switch (spell->DmgClass)
     {
         case SPELL_DAMAGE_CLASS_RANGED:
@@ -3809,6 +3812,9 @@ SpellMissInfo WorldObject::SpellHitResult(Unit* victim, Spell const* spell, bool
             return SPELL_MISS_REFLECT;
         }
     }
+
+    if (spellInfo->IsWandAutoAttack())
+        return MeleeSpellHitResult(victim, spellInfo);
 
     switch (spellInfo->DmgClass)
     {
@@ -3990,7 +3996,7 @@ float WorldObject::GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const
     if (!target)
         return spellInfo->GetMaxRange(true);
 
-    return spellInfo->GetMaxRange(!IsHostileTo(target));
+    return spellInfo->GetMaxRange(IsValidAssistTarget(target));
 }
 
 float WorldObject::GetSpellMinRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const
@@ -4001,7 +4007,7 @@ float WorldObject::GetSpellMinRangeForTarget(Unit const* target, SpellInfo const
     if (spellInfo->RangeEntry->RangeMin[1] == spellInfo->RangeEntry->RangeMin[0])
         return spellInfo->GetMinRange();
 
-    return spellInfo->GetMinRange(!IsHostileTo(target));
+    return spellInfo->GetMinRange(IsValidAssistTarget(target));
 }
 
 bool WorldObject::IsHostileTo(WorldObject const* target) const
@@ -4062,9 +4068,37 @@ bool WorldObject::IsValidAssistTarget(WorldObject const* target, SpellInfo const
 
 Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spellInfo)
 {
-    // non-Unit casters cannot have their spells redirected
-    if (Unit* unitSelf = ToUnit())
-        return unitSelf->GetMagicHitRedirectTarget(victim, spellInfo);
+    if (!spellInfo->CanBeRedirectedBySpellMagnet())
+        return victim;
+
+    for (AuraEffect* auraEffect : victim->GetAuraEffectsByType(SPELL_AURA_SPELL_MAGNET))
+    {
+        if (Unit* magnet = auraEffect->GetBase()->GetUnitOwner())
+            if (spellInfo->CheckExplicitTarget(this, magnet) == SPELL_CAST_OK
+                    && IsValidAttackTarget(magnet, spellInfo))
+            {
+                // Flight time is unavailable during target selection, so use a short queue delay for the charge drop.
+                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect),
+                    magnet->m_Events.CalculateQueueTime(100));
+
+                if (magnet->IsTotem())
+                {
+                    uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
+                    if (spellInfo->Speed > 0.0f)
+                    {
+                        float dist = GetDistance(magnet->GetPositionX(), magnet->GetPositionY(), magnet->GetPositionZ());
+                        if (dist < 5.0f)
+                            dist = 5.0f;
+                        queueTime = magnet->m_Events.CalculateTime(
+                            (uint64)std::floor(dist / spellInfo->Speed * 1000.0f));
+                    }
+
+                    magnet->m_Events.AddEvent(new KillMagnetEvent(*magnet), queueTime);
+                }
+
+                return magnet;
+            }
+    }
 
     return victim;
 }

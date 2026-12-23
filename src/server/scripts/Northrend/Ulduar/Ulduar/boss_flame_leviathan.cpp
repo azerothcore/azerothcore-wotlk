@@ -1765,8 +1765,9 @@ class spell_vehicle_grab_pyrite : public SpellScript
         if (!target)
             return;
 
-        // The grabbing vehicle: the demolisher's mechanic seat, or the chopper itself.
-        Unit* seat = GetCaster()->GetVehicleBase();
+        // The grabbing vehicle: the demolisher's mechanic seat, or the chopper itself. The caster is its
+        // controlling player, who may have switched seats while the crate spell was in flight.
+        Unit* seat = GetOriginalCaster();
         if (!seat)
             return;
 

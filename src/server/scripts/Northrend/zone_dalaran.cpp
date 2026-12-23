@@ -17,8 +17,10 @@
 
 #include "AreaDefines.h"
 #include "CreatureScript.h"
+#include "Mail.h"
 #include "Map.h"
 #include "MoveSplineInit.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"

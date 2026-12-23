@@ -16,12 +16,13 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "TaskScheduler.h"
 #include "serpent_shrine.h"
-#include "SpellAuraEffects.h"
-#include "SpellScript.h"
 
 enum Talk
 {

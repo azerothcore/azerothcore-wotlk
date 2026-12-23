@@ -47,7 +47,10 @@ void WorldSession::SendTradeStatus(TradeStatusInfo const& info)
             break;
         case TRADE_STATUS_CLOSE_WINDOW:
             data << uint32(info.Result);                    // InventoryResult
-            data << uint8(info.IsTargetResult);             // bool isTargetError; used for: EQUIP_ERR_BAG_FULL, EQUIP_ERR_CANT_CARRY_MORE_OF_THIS, EQUIP_ERR_MISSING_REAGENT, EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED
+            // The client reads this flag as "you" for EQUIP_ERR_BAG_FULL, but as "your trade partner" for
+            // EQUIP_ERR_CANT_CARRY_MORE_OF_THIS, EQUIP_ERR_MISSING_REAGENT and
+            // EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED
+            data << uint8(info.Result == EQUIP_ERR_BAG_FULL ? !info.IsTargetResult : info.IsTargetResult);
             data << uint32(info.ItemLimitedByLimitCategory);// when result 84 - Item Id that was limited by ItemLimitCategory.dbc
             break;
         case TRADE_STATUS_WRONG_REALM:
@@ -78,8 +81,8 @@ void WorldSession::SendUpdateTrade(bool trader_data /*= true*/)
     WorldPacket data(SMSG_TRADE_STATUS_EXTENDED, 1 + 4 + 4 + 4 + 4 + 4 + 7 * (1 + 4 + 4 + 4 + 4 + 8 + 4 + 4 + 4 + 4 + 8 + 4 + 4 + 4 + 4 + 4 + 4));
     data << uint8(trader_data);                             // 1 means traders data, 0 means own
     data << uint32(0);                                      // CGTradeInfo::m_tradeID
-    data << uint32(TRADE_SLOT_COUNT);                       // trade slots count/number?, = next field in most cases
-    data << uint32(TRADE_SLOT_COUNT);                       // trade slots count/number?, = prev field in most cases
+    data << uint32(view_trade->GetClientStateIndex());      // CGTradeInfo::m_updateSeq; the client drops an update of its own side below it
+    data << uint32(view_trade->GetServerStateIndex());      // partner offer version echoed back in CMSG_ACCEPT_TRADE
     data << uint32(view_trade->GetMoney());                 // trader gold
     data << uint32(view_trade->GetSpell());                 // spell casted on lowest slot item
 
@@ -87,7 +90,11 @@ void WorldSession::SendUpdateTrade(bool trader_data /*= true*/)
     {
         data << uint8(i);                                  // trade slot number, if not specified, then end of packet
 
-        if (Item* item = view_trade->GetItem(TradeSlots(i)))
+        Item* item = view_trade->GetItem(TradeSlots(i));
+        if (trader_data)
+            view_trade->RecordSentSlot(TradeSlots(i), item);
+
+        if (item)
         {
             data << uint32(item->GetTemplate()->ItemId);       // entry
             data << uint32(item->GetTemplate()->DisplayInfoID);// display id
@@ -234,10 +241,13 @@ static void clearAcceptTradeMode(Item * *myItems, Item * *hisItems)
     }
 }
 
-void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
+void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
 {
+    uint32 stateIndex = 0;
+    recvPacket >> stateIndex;
+
     TradeData* my_trade = _player->m_trade;
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
 
     Player* trader = my_trade->GetTrader();
@@ -245,6 +255,43 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
     TradeData* his_trade = trader->m_trade;
     if (!his_trade)
         return;
+
+    // The partner changed their offer after this client last received an update.
+    if (stateIndex != his_trade->GetServerStateIndex())
+    {
+        my_trade->SetAccepted(false);
+        return;
+    }
+
+    bool myOfferChanged = my_trade->HasSentOfferChanged();
+    bool hisOfferChanged = his_trade->HasSentOfferChanged();
+    if (myOfferChanged || hisOfferChanged)
+    {
+        my_trade->SetAccepted(false);
+        his_trade->SetAccepted(false);
+
+        if (myOfferChanged && my_trade->ClearMissingItems())
+            hisOfferChanged = true;
+
+        if (hisOfferChanged && his_trade->ClearMissingItems())
+            myOfferChanged = true;
+
+        if (myOfferChanged)
+        {
+            my_trade->UpdateServerStateIndex();
+            trader->GetSession()->SendUpdateTrade(true);
+            SendUpdateTrade(false);
+        }
+
+        if (hisOfferChanged)
+        {
+            his_trade->UpdateServerStateIndex();
+            SendUpdateTrade(true);
+            trader->GetSession()->SendUpdateTrade(false);
+        }
+
+        return;
+    }
 
     Item* myItems[TRADE_SLOT_TRADED_COUNT]  = { };
     Item* hisItems[TRADE_SLOT_TRADED_COUNT] = { };
@@ -436,9 +483,9 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
             clearAcceptTradeMode(my_trade, his_trade);
 
             myCanCompleteInfo.Status = TRADE_STATUS_CLOSE_WINDOW;
-            trader->GetSession()->SendTradeStatus(myCanCompleteInfo);
-            myCanCompleteInfo.IsTargetResult = true;
             SendTradeStatus(myCanCompleteInfo);
+            myCanCompleteInfo.IsTargetResult = true;
+            trader->GetSession()->SendTradeStatus(myCanCompleteInfo);
             my_trade->SetAccepted(false);
             his_trade->SetAccepted(false);
             delete my_spell;
@@ -450,9 +497,9 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
             clearAcceptTradeMode(my_trade, his_trade);
 
             hisCanCompleteInfo.Status = TRADE_STATUS_CLOSE_WINDOW;
-            SendTradeStatus(hisCanCompleteInfo);
-            hisCanCompleteInfo.IsTargetResult = true;
             trader->GetSession()->SendTradeStatus(hisCanCompleteInfo);
+            hisCanCompleteInfo.IsTargetResult = true;
+            SendTradeStatus(hisCanCompleteInfo);
             my_trade->SetAccepted(false);
             his_trade->SetAccepted(false);
             delete my_spell;
@@ -508,6 +555,10 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
 
         bool needsCrossrealmHandling = sToCloud9Sidecar->IsCrossrealm() && _player->GetGUID().GetRealmID() != trader->GetGUID().GetRealmID();
 
+        // One transaction per realm database: removing the given items and saving what that player received.
+        CharacterDatabaseTransaction myRealmTrans;
+        CharacterDatabaseTransaction hisRealmTrans;
+
         // Create new items for crossrealm usage.
         if (needsCrossrealmHandling)
         {
@@ -533,6 +584,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                         continue;
                     }
 
+                    myItems[i]->DeleteFromInventoryDB(trans);
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_INSTANCE);
                     stmt->SetData(0, myItems[i]->GetGUID().GetCounter());
                     trans->Append(stmt);
@@ -542,7 +594,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                     myItems[i] = newItem;
                 }
             }
-            CharacterDatabase.CommitTransaction(trans);
+            myRealmTrans = trans;
 
             trans = CharacterDatabase.BeginTransaction();
 
@@ -566,6 +618,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                         continue;
                     }
 
+                    hisItems[i]->DeleteFromInventoryDB(trans);
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_INSTANCE);
                     stmt->SetData(0, hisItems[i]->GetGUID().GetCounter());
                     trans->Append(stmt);
@@ -575,8 +628,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
                     hisItems[i] = newItem;
                 }
             }
-            CharacterDatabase.CommitTransaction(trans);
-
+            hisRealmTrans = trans;
         }
 
         // execute trade: 2. store
@@ -586,12 +638,12 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
         if (my_trade->GetMoney() >= 10 * GOLD )
         {
             CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"goods\", NOW(), {})",
-                GetAccountId(), _player->GetGUID().GetCounter(), _player->GetName(), GetRemoteAddress(), trader->GetSession()->GetAccountId(), trader->GetName(), my_trade->GetMoney(), 6);
+                GetAccountId(), _player->GetGUID().GetCounter(), _player->GetName(), GetLoggableRemoteAddress(), trader->GetSession()->GetAccountId(), trader->GetName(), my_trade->GetMoney(), 6);
         }
         if (his_trade->GetMoney() >= 10 * GOLD )
         {
             CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"goods\", NOW(), {})",
-                trader->GetSession()->GetAccountId(), trader->GetGUID().GetCounter(), trader->GetName(), trader->GetSession()->GetRemoteAddress(), GetAccountId(), _player->GetName(), his_trade->GetMoney(), 6);
+                trader->GetSession()->GetAccountId(), trader->GetGUID().GetCounter(), trader->GetName(), trader->GetSession()->GetLoggableRemoteAddress(), GetAccountId(), _player->GetName(), his_trade->GetMoney(), 6);
         }
 
         // update money
@@ -652,13 +704,11 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
         // We can't use single transaction with different databases.
         if (needsCrossrealmHandling)
         {
-            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-            _player->SaveInventoryAndGoldToDB(trans);
-            CharacterDatabase.CommitTransaction(trans);
+            _player->SaveInventoryAndGoldToDB(myRealmTrans);
+            CharacterDatabase.CommitTransaction(myRealmTrans);
 
-            trans = CharacterDatabase.BeginTransaction();
-            trader->SaveInventoryAndGoldToDB(trans);
-            CharacterDatabase.CommitTransaction(trans);
+            trader->SaveInventoryAndGoldToDB(hisRealmTrans);
+            CharacterDatabase.CommitTransaction(hisRealmTrans);
         }
         else
         {
@@ -683,7 +733,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& /*recvPacket*/)
 void WorldSession::HandleUnacceptTradeOpcode(WorldPacket& /*recvPacket*/)
 {
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
 
     my_trade->SetAccepted(false, true);
@@ -692,8 +742,11 @@ void WorldSession::HandleUnacceptTradeOpcode(WorldPacket& /*recvPacket*/)
 void WorldSession::HandleBeginTradeOpcode(WorldPacket& /*recvPacket*/)
 {
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade)
+    if (!my_trade || my_trade->IsInitiator() || my_trade->IsWindowOpen())
         return;
+
+    my_trade->SetWindowOpen();
+    my_trade->GetTraderData()->SetWindowOpen();
 
     TradeStatusInfo info;
     info.Status = TRADE_STATUS_OPEN_WINDOW;
@@ -839,12 +892,19 @@ void WorldSession::HandleInitiateTradeOpcode(WorldPacket& recvPacket)
         return;
     }
 
+    if (pOther->GetSocial() && pOther->GetSocial()->HasIgnore(_player->GetGUID()))
+    {
+        info.Status = TRADE_STATUS_IGNORE_YOU;
+        SendTradeStatus(info);
+        return;
+    }
+
     if (!sScriptMgr->OnPlayerCanInitTrade(_player, pOther))
         return;
 
     // OK start trade
-    _player->m_trade = new TradeData(_player, pOther);
-    pOther->m_trade = new TradeData(pOther, _player);
+    _player->m_trade = new TradeData(_player, pOther, true);
+    pOther->m_trade = new TradeData(pOther, _player, false);
 
     // WorldPacket data(SMSG_TRADE_STATUS, 12);
     // data << uint32(TRADE_STATUS_BEGIN_TRADE);
@@ -861,9 +921,10 @@ void WorldSession::HandleSetTradeGoldOpcode(WorldPacket& recvPacket)
     recvPacket >> gold;
 
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
 
+    my_trade->UpdateClientStateIndex();
     my_trade->SetMoney(gold);
 }
 
@@ -879,8 +940,10 @@ void WorldSession::HandleSetTradeItemOpcode(WorldPacket& recvPacket)
     recvPacket >> slot;
 
     TradeData* my_trade = _player->GetTradeData();
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
+
+    my_trade->UpdateClientStateIndex();
 
     TradeStatusInfo info;
     // invalid slot number
@@ -893,7 +956,8 @@ void WorldSession::HandleSetTradeItemOpcode(WorldPacket& recvPacket)
 
     // check cheating, can't fail with correct client operations
     Item* item = _player->GetItemByPos(bag, slot);
-    if (!item || (tradeSlot != TRADE_SLOT_NONTRADED && !item->CanBeTraded(false, true)))
+    if (!item || (tradeSlot != TRADE_SLOT_NONTRADED && !item->CanBeTraded(false, true)) ||
+        (_player->IsBankPos(bag, slot) && !CanUseBank()))
     {
         info.Status = TRADE_STATUS_TRADE_CANCELED;
         SendTradeStatus(info);
@@ -938,8 +1002,10 @@ void WorldSession::HandleClearTradeItemOpcode(WorldPacket& recvPacket)
     recvPacket >> tradeSlot;
 
     TradeData* my_trade = _player->m_trade;
-    if (!my_trade)
+    if (!my_trade || !my_trade->IsWindowOpen())
         return;
+
+    my_trade->UpdateClientStateIndex();
 
     // invalid slot number
     if (tradeSlot >= TRADE_SLOT_COUNT)

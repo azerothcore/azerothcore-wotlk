@@ -17,13 +17,14 @@
 
 #include "AreaDefines.h"
 #include "CellImpl.h"
-#include "GameTime.h"
 #include "GridNotifiers.h"
+#include "ObjectAccessor.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include <algorithm>
 /*
  * Scripts for spells with SPELLFAMILY_ROGUE and SPELLFAMILY_GENERIC spells used by rogue players.
  * Ordered alphabetically using scriptname.
@@ -476,7 +477,7 @@ class spell_rog_preparation : public SpellScript
         bool hasGlyph = caster->HasAura(SPELL_ROGUE_GLYPH_OF_PREPARATION);
         caster->GetSpellHistory()->ResetCooldowns([hasGlyph](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
             if (!spellInfo || spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE)
                 return false;
 
@@ -566,9 +567,30 @@ class spell_rog_rupture : public AuraScript
         }
     }
 
+    void ResetBackstabExtension(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        _backstabExtension = 0;
+    }
+
     void Register() override
     {
         DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_rog_rupture::CalculateAmount, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE);
+        AfterEffectApply += AuraEffectApplyFn(spell_rog_rupture::ResetBackstabExtension, EFFECT_0, SPELL_AURA_PERIODIC_DAMAGE, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
+    }
+
+    int32 _backstabExtension = 0;
+
+public:
+    // Glyph of Backstab extends each Rupture application up to its cap. Max duration grows too, or the extra time deals no ticks.
+    void ExtendWithBackstab(int32 duration, int32 maxExtension)
+    {
+        int32 extension = std::min(duration, maxExtension - _backstabExtension);
+        if (extension <= 0)
+            return;
+
+        _backstabExtension += extension;
+        GetAura()->SetMaxDuration(GetAura()->GetMaxDuration() + extension);
+        GetAura()->SetDuration(GetAura()->GetDuration() + extension);
     }
 };
 
@@ -616,6 +638,18 @@ class spell_rog_tricks_of_the_trade_aura : public AuraScript
             GetTarget()->GetThreatMgr().UnregisterRedirectThreat(SPELL_ROGUE_TRICKS_OF_THE_TRADE);
     }
 
+    // Only damaging attacks trigger it: Sap and Cheap Shot share the melee damage class but deal
+    // no damage. Garrote and Rupture deal theirs over time, so their hit has none either.
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (DamageInfo* damageInfo = eventInfo.GetDamageInfo())
+            if (damageInfo->GetDamage() || damageInfo->GetAbsorb())
+                return true;
+
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && spellInfo->HasAura(SPELL_AURA_PERIODIC_DAMAGE);
+    }
+
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
     {
         PreventDefaultAction();
@@ -633,6 +667,7 @@ class spell_rog_tricks_of_the_trade_aura : public AuraScript
     void Register() override
     {
         AfterEffectRemove += AuraEffectRemoveFn(spell_rog_tricks_of_the_trade_aura::OnRemove, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        DoCheckProc += AuraCheckProcFn(spell_rog_tricks_of_the_trade_aura::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_rog_tricks_of_the_trade_aura::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
     }
 
@@ -790,11 +825,8 @@ class spell_rog_glyph_of_backstab : public AuraScript
             Aura* rupture = ruptureEff->GetBase();
             if (!rupture->IsRemoved() && rupture->GetDuration() > 0)
             {
-                // Check if we can extend (max 5 seconds extension per glyph)
-                if ((rupture->GetApplyTime() + rupture->GetMaxDuration() / 1000 + 5) > (GameTime::GetGameTime().count() + rupture->GetDuration() / 1000))
-                {
-                    rupture->SetDuration(rupture->GetDuration() + aurEff->GetAmount() * IN_MILLISECONDS);
-                }
+                if (spell_rog_rupture* script = rupture->GetScript<spell_rog_rupture>("spell_rog_rupture"))
+                    script->ExtendWithBackstab(aurEff->GetAmount() * IN_MILLISECONDS, GetSpellInfo()->Effects[EFFECT_1].CalcValue() * IN_MILLISECONDS);
             }
         }
     }

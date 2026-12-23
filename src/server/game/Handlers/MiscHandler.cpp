@@ -17,14 +17,15 @@
 
 #include "AccountMgr.h"
 #include "BattlefieldMgr.h"
-#include "RBAC.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "CharacterPackets.h"
 #include "Chat.h"
 #include "Common.h"
-#include "DBCEnums.h"
+#include "Corpse.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GossipDef.h"
@@ -44,6 +45,7 @@
 #include "OutdoorPvP.h"
 #include "Pet.h"
 #include "Player.h"
+#include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "Spell.h"
@@ -52,9 +54,8 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <vector>
 #include <zlib.h>
-
-#include "Corpse.h"
 
 void WorldSession::HandleRepopRequestOpcode(WorldPacket& recv_data)
 {
@@ -97,7 +98,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
 
     recv_data >> guid >> menuId >> gossipListId;
 
-    if (!_player->PlayerTalkClass->GetGossipMenu().GetItem(gossipListId))
+    GossipMenu const& gossipMenu = _player->PlayerTalkClass->GetGossipMenu();
+    GossipMenuItem const* gossipItem = gossipMenu.GetItem(gossipListId);
+    if (!gossipItem)
     {
         recv_data.rfinish();
         return;
@@ -107,10 +110,14 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         recv_data >> code;
 
     // Prevent cheating on C++ scripted menus
-    if (_player->PlayerTalkClass->GetGossipMenu().GetSenderGUID() != guid)
+    if (gossipMenu.GetSenderGUID() != guid)
     {
         return;
     }
+
+    // The client sends the id of the last menu it was sent
+    if (menuId != gossipMenu.GetMenuId())
+        return;
 
     Creature* unit = nullptr;
     GameObject* go = nullptr;
@@ -127,9 +134,10 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     else if (guid.IsGameObject())
     {
         go = _player->GetMap()->GetGameObject(guid);
-        if (!go)
+        if (!go || !go->isSpawned() || !_player->CanUseGameObjectNow() || !go->IsWithinDistInMap(_player))
         {
-            LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - GameObject ({}) not found.", guid.ToString());
+            LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - GameObject ({}) not found or you can't interact with it.", guid.ToString());
+            _player->PlayerTalkClass->SendCloseGossip();
             return;
         }
     }
@@ -144,7 +152,7 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     }
     else if (guid.IsPlayer())
     {
-        if (guid != _player->GetGUID() || menuId != _player->PlayerTalkClass->GetGossipMenu().GetMenuId())
+        if (guid != _player->GetGUID())
         {
             //LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - {} not found.", guid.ToString());
             return;
@@ -153,6 +161,14 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     else
     {
         LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - unsupported GUID type for {}.", guid.ToString());
+        return;
+    }
+
+    // Refuse an option the player can't pay for before any AI or script acts on it
+    if (!_player->HasEnoughMoney(gossipItem->BoxMoney))
+    {
+        _player->SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, nullptr, 0, 0);
+        _player->PlayerTalkClass->SendCloseGossip();
         return;
     }
 
@@ -256,16 +272,19 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
     LOG_DEBUG("network.who", "Minlvl {}, maxlvl {}, name {}, guild {}, racemask {}, classmask {}, zones {}, strings {}",
         levelMin, levelMax, packetPlayerName, packetGuildName, racemask, classmask, zonesCount, strCount);
 
-    std::wstring str[4];                                    // 4 is client limit
+    std::vector<std::wstring> words;
+    words.reserve(strCount);
     for (uint32 i = 0; i < strCount; ++i)
     {
         std::string temp;
-        recvData >> temp;                                   // user entered string, it used as universal search pattern(guild+player name)?
+        recvData >> temp;                                   // user entered string, used as universal search pattern
 
-        if (!Utf8toWStr(temp, str[i]))
+        std::wstring word;
+        if (!Utf8toWStr(temp, word) || word.empty())
             continue;
 
-        wstrToLower(str[i]);
+        wstrToLower(word);
+        words.push_back(std::move(word));
 
         LOG_DEBUG("network.who", "String {}: {}", i, temp);
     }
@@ -286,6 +305,32 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
     uint32 team = _player->GetTeamId();
     uint32 gmLevelInWhoList = sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST);
     uint32 displaycount = 0;
+
+    LocaleConstant dbcLocale = GetSessionDbcLocale();
+    std::vector<std::wstring> raceNames;
+    std::vector<std::wstring> classNames;
+    if (!words.empty())
+    {
+        raceNames.resize(sChrRacesStore.GetNumRows());
+        for (uint32 id = 0; id < sChrRacesStore.GetNumRows(); ++id)
+        {
+            if (ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(id))
+            {
+                if (raceEntry->name[dbcLocale] && Utf8toWStr(raceEntry->name[dbcLocale], raceNames[id]))
+                    wstrToLower(raceNames[id]);
+            }
+        }
+
+        classNames.resize(sChrClassesStore.GetNumRows());
+        for (uint32 id = 0; id < sChrClassesStore.GetNumRows(); ++id)
+        {
+            if (ChrClassesEntry const* classEntry = sChrClassesStore.LookupEntry(id))
+            {
+                if (classEntry->name[dbcLocale] && Utf8toWStr(classEntry->name[dbcLocale], classNames[id]))
+                    wstrToLower(classNames[id]);
+            }
+        }
+    }
 
     WorldPacket data(SMSG_WHO, 50);     // guess size
     data << uint32(matchCount);         // placeholder, count of players matching criteria
@@ -360,36 +405,37 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
             continue;
         }
 
-        std::string aname;
-        if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(playerZoneId))
+        if (!words.empty())
         {
-            aname = areaEntry->area_name[GetSessionDbcLocale()];
-        }
-
-        bool s_show = true;
-        for (uint32 i = 0; i < strCount; ++i)
-        {
-            if (!str[i].empty())
+            std::wstring wZoneName;
+            if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(playerZoneId))
             {
-                if (wideguildname.find(str[i]) != std::wstring::npos ||
-                    wideplayername.find(str[i]) != std::wstring::npos ||
-                    Utf8FitTo(aname, str[i]))
+                if (areaEntry->area_name[dbcLocale] && Utf8toWStr(areaEntry->area_name[dbcLocale], wZoneName))
+                    wstrToLower(wZoneName);
+            }
+
+            std::wstring const* wRaceName = race < raceNames.size() ? &raceNames[race] : nullptr;
+            std::wstring const* wClassName = class_ < classNames.size() ? &classNames[class_] : nullptr;
+
+            bool matchesAllWords = true;
+            for (std::wstring const& word : words)
+            {
+                if (wideguildname.find(word) == std::wstring::npos &&
+                    wideplayername.find(word) == std::wstring::npos &&
+                    wZoneName.find(word) == std::wstring::npos &&
+                    (!wRaceName || wRaceName->find(word) == std::wstring::npos) &&
+                    (!wClassName || wClassName->find(word) == std::wstring::npos))
                 {
-                    s_show = true;
+                    matchesAllWords = false;
                     break;
                 }
-
-                s_show = false;
             }
+
+            if (!matchesAllWords)
+                continue;
         }
 
-        if (!s_show)
-        {
-            continue;
-        }
-
-        // 49 is maximum player count sent to client - can be overridden
-        // through config, but is unstable
+        // The client displays at most 50 players
         if ((matchCount++) >= sWorld->getIntConfig(CONFIG_MAX_WHO_LIST_RETURN))
         {
             continue;
@@ -685,6 +731,12 @@ void WorldSession::HandleResurrectResponseOpcode(WorldPacket& recv_data)
     if (!GetPlayer()->isResurrectRequestedBy(guid))
         return;
 
+    if (GetPlayer()->HasResurrectRequestTimer() && !GetPlayer()->InArena() && GetPlayer()->HasCorpseReclaimDelay())
+    {
+        GetPlayer()->clearResurrectRequestData();
+        return;
+    }
+
     GetPlayer()->ResurectUsingRequestData();
 }
 
@@ -741,7 +793,7 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPacket& recv_data)
         {
             if (player->HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
             {
-                player->RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+                player->SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, false);
                 sScriptMgr->OnPlayerFfaPvpStateUpdate(player, false);
 
             }
@@ -817,9 +869,18 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     if (type >= NUM_ACCOUNT_DATA_TYPES)
         return;
 
+    AccountDataType const dataType = AccountDataType(type);
+    TimePoint const now = GameTime::Now();
+    if (IsAccountDataUploadThrottled(dataType, now))
+    {
+        recv_data.rfinish();
+        return;
+    }
+
     if (decompressedSize == 0)                               // erase
     {
-        SetAccountData(AccountDataType(type), 0, "");
+        RecordAccountDataUpload(dataType, now);
+        SetAccountData(dataType, 0, "");
 
         WorldPacket data(SMSG_UPDATE_ACCOUNT_DATA_COMPLETE, 4 + 4);
         data << uint32(type);
@@ -832,7 +893,9 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     if (decompressedSize > 0xFFFF)
     {
         recv_data.rfinish();                   // unnneded warning spam in this case
-        LOG_ERROR("network.opcode", "UAD: Account data packet too big, size {}", decompressedSize);
+        if (ShouldLogRejectedPacket())
+            LOG_ERROR("network.opcode", "UAD: Account data packet too big, size {}", decompressedSize);
+
         return;
     }
 
@@ -843,7 +906,9 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     if (uncompress(dest.contents(), &realSize, recv_data.contents() + recv_data.rpos(), recv_data.size() - recv_data.rpos()) != Z_OK)
     {
         recv_data.rfinish();                   // unnneded warning spam in this case
-        LOG_ERROR("network.opcode", "UAD: Failed to decompress account data");
+        if (ShouldLogRejectedPacket())
+            LOG_ERROR("network.opcode", "UAD: Failed to decompress account data");
+
         return;
     }
 
@@ -852,7 +917,8 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     std::string adata;
     dest >> adata;
 
-    SetAccountData(AccountDataType(type), timestamp, adata);
+    RecordAccountDataUpload(dataType, now);
+    SetAccountData(dataType, timestamp, adata);
 
     WorldPacket data(SMSG_UPDATE_ACCOUNT_DATA_COMPLETE, 4 + 4);
     data << uint32(type);
@@ -1048,32 +1114,20 @@ void WorldSession::HandleInspectHonorStatsOpcode(WorldPacket& recv_data)
     SendPacket(&data);
 }
 
-void WorldSession::HandleWorldTeleportOpcode(WorldPacket& recv_data)
+void WorldSession::HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport& packet)
 {
-    uint32 time;
-    uint32 mapid;
-    float PositionX;
-    float PositionY;
-    float PositionZ;
-    float Orientation;
-
-    recv_data >> time;                                      // time in m.sec.
-    recv_data >> mapid;
-    recv_data >> PositionX;
-    recv_data >> PositionY;
-    recv_data >> PositionZ;
-    recv_data >> Orientation;                               // o (3.141593 = 180 degrees)
-
     if (GetPlayer()->IsInFlight())
     {
         LOG_DEBUG("network", "Player '{}' ({}) in flight, ignore worldport command.", GetPlayer()->GetName(), GetPlayer()->GetGUID().ToString());
         return;
     }
 
-    LOG_DEBUG("network", "CMSG_WORLD_TELEPORT: Player = {}, Time = {}, map = {}, x = {}, y = {}, z = {}, o = {}", GetPlayer()->GetName(), time, mapid, PositionX, PositionY, PositionZ, Orientation);
+    LOG_DEBUG("network", "CMSG_WORLD_TELEPORT: Player = {}, Time = {}, map = {}, x = {}, y = {}, z = {}, o = {}",
+        GetPlayer()->GetName(), packet.Time, packet.MapID,
+        packet.PositionX, packet.PositionY, packet.PositionZ, packet.Orientation);
 
     if (HasPermission(rbac::RBAC_PERM_OPCODE_WORLD_TELEPORT))
-        GetPlayer()->TeleportTo(mapid, PositionX, PositionY, PositionZ, Orientation);
+        GetPlayer()->TeleportTo(packet.MapID, packet.PositionX, packet.PositionY, packet.PositionZ, packet.Orientation);
     else
         ChatHandler(this).SendNotification(LANG_PERMISSION_DENIED);
 }
@@ -1148,7 +1202,9 @@ void WorldSession::HandleComplainOpcode(WorldPackets::Misc::Complain& packet)
     // Complaint Received message
     SendPacket(WorldPackets::Misc::ComplainResult().Write());
 
-    if (sWorld->getBoolConfig(CONFIG_LOGSPAMREPORTS))
+    if (sWorld->getBoolConfig(CONFIG_LOGSPAMREPORTS)
+        && packet.SpamType <= 1
+        && TryRecordComplaint(packet.SpamType, packet.SpammerGuid))
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_SPAM_REPORT);
 
@@ -1158,7 +1214,7 @@ void WorldSession::HandleComplainOpcode(WorldPackets::Misc::Complain& packet)
         stmt->SetData(3, packet.MailIdOrMessageType);
         stmt->SetData(4, packet.ChannelId);
         stmt->SetData(5, packet.SecondsSinceMessage);
-        stmt->SetData(6, packet.Description);
+        stmt->SetData(6, TruncateComplaintDescription(packet.Description));
         stmt->SetData(7, GameTime::GetGameTime().count());
 
         CharacterDatabase.Execute(stmt);
@@ -1510,6 +1566,13 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
         return;
     }
 
+    Unit* mover = _player->m_mover;
+    if (!mover || !mover->IsInWorld() || mover->IsDuringRemoveFromWorld() || guid != mover->GetGUID())
+    {
+        recv_data.rfinish(); // prevent warnings spam
+        return;
+    }
+
     recv_data >> counter;
 
     MovementInfo movementInfo;
@@ -1519,22 +1582,19 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
     if (opcode != CMSG_MOVE_GRAVITY_DISABLE_ACK && opcode != CMSG_MOVE_GRAVITY_ENABLE_ACK)
         recv_data >> isApplied;
 
-    sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
-
-    Unit* mover = _player->m_mover;
-    Player* plrMover = mover->ToPlayer();
-
-    mover->m_movementInfo.flags = movementInfo.GetMovementFlags();
-
     // old map - async processing, ignore
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
+
+    Player* plrMover = mover->ToPlayer();
 
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recv_data))
     {
         recv_data.rfinish();                     // prevent warnings spam
         return;
     }
+
+    sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
 
     if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
         _player->SetPendingFlightChange(false);
@@ -1664,19 +1724,21 @@ void WorldSession::HandleAreaSpiritHealerQueueOpcode(WorldPacket& recv_data)
 {
     LOG_DEBUG("network", "WORLD: CMSG_AREA_SPIRIT_HEALER_QUEUE");
 
-    Battleground* bg = _player->GetBattleground();
-
     ObjectGuid guid;
     recv_data >> guid;
+
+    if (!_player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return;
 
     Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
     if (!unit)
         return;
 
-    if (!unit->IsSpiritService())                            // it's not spirit service
+    if (!unit->IsSpiritGuide() || !unit->IsFriendlyTo(_player) ||
+        !unit->IsWithinDistInMap(_player, AREA_SPIRIT_HEALER_RANGE))
         return;
 
-    if (bg)
+    if (Battleground* bg = _player->GetBattleground())
         bg->AddPlayerToResurrectQueue(guid, _player->GetGUID());
 
     if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(_player->GetZoneId()))
@@ -1737,13 +1799,46 @@ void WorldSession::HandleUpdateMissileTrajectory(WorldPacket& recvPacket)
     recvPacket >> targetX >> targetY >> targetZ;
     recvPacket >> moveStop;
 
-    Unit* caster = ObjectAccessor::GetUnit(*_player, guid);
-    Spell* spell = caster ? caster->GetCurrentSpell(CURRENT_GENERIC_SPELL) : nullptr;
-    if (!spell || spell->m_spellInfo->Id != spellId || !spell->m_targets.HasDst() || !spell->m_targets.HasSrc())
+    if (!SpellCastTargets::IsValidTrajectory(elevation, speed) ||
+        !Acore::IsValidMapCoord(curX, curY, curZ) || !Acore::IsValidMapCoord(targetX, targetY, targetZ))
     {
         recvPacket.rfinish();
         return;
     }
+
+    Unit* caster = ObjectAccessor::GetUnit(*_player, guid);
+    if (!caster || (caster != _player->m_mover && caster->GetCharmerOrOwnerOrOwnGUID() != _player->GetGUID()))
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    constexpr float MAX_TRAJECTORY_LAUNCH_OFFSET = 15.0f;
+    constexpr float MAX_TRAJECTORY_TARGET_RANGE = 300.0f;
+
+    Spell* spell = caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    if (!spell || (spell->getState() != SPELL_STATE_PREPARING && spell->getState() != SPELL_STATE_DELAYED) ||
+        spell->m_spellInfo->Id != spellId || !spell->m_targets.HasDst() || !spell->m_targets.HasSrc() ||
+        !spell->m_targets.HasTraj())
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    if (spell->HasUpdatedMissileTrajectory() || spell->HasUpdatedProjectilePosition())
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    if (!caster->IsWithinDist3d(curX, curY, curZ, MAX_TRAJECTORY_LAUNCH_OFFSET) ||
+        !caster->IsWithinDist3d(targetX, targetY, targetZ, MAX_TRAJECTORY_TARGET_RANGE))
+    {
+        recvPacket.rfinish();
+        return;
+    }
+
+    spell->MarkMissileTrajectoryUpdated();
 
     Position pos = *spell->m_targets.GetSrcPos();
     pos.Relocate(curX, curY, curZ);
@@ -1756,11 +1851,9 @@ void WorldSession::HandleUpdateMissileTrajectory(WorldPacket& recvPacket)
     spell->m_targets.SetElevation(elevation);
     spell->m_targets.SetSpeed(speed);
 
+    if (spell->getState() == SPELL_STATE_DELAYED)
+        spell->RecalculateDelayMomentForDst();
+
     if (moveStop)
-    {
-        uint32 opcode;
-        recvPacket >> opcode;
-        recvPacket.SetOpcode(opcode);
-        HandleMovementOpcodes(recvPacket);
-    }
+        HandleEmbeddedMovement(recvPacket);
 }

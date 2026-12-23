@@ -236,6 +236,8 @@ enum PlayerHook
     PLAYERHOOK_ON_BEFORE_RECEIVE_SPELL_LIST_FROM_TRAINER,
     PLAYERHOOK_ON_GET_TRAINER_SPELL_STATE,
     PLAYERHOOK_ON_AFTER_TRAIN_SPELL,
+    PLAYERHOOK_ON_GET_QUEST_MIN_LEVEL,
+    PLAYERHOOK_CAN_ROLL_NEED,
     PLAYERHOOK_END
 };
 
@@ -971,6 +973,35 @@ public:
      * @param spellId The id of the trainer spell that was bought
      */
     virtual void OnPlayerAfterTrainSpell(Player* /*player*/, Creature* /*trainer*/, uint32 /*spellId*/) {}
+
+    /**
+     * @brief This hook is called when the minimum level of a quest is checked for a player, and can change it.
+     *
+     * It is used both when the player takes the quest (Player::SatisfyQuestLevel) and when a quest giver decides
+     * whether to offer it (Player::CanSeeStartQuest).
+     *
+     * @param player Contains information about the Player
+     * @param quest Contains information about the Quest
+     * @param minLevel The quest's minimum level (Quest::GetMinLevel), to raise or lower for this player
+     */
+    virtual void OnPlayerGetQuestMinLevel(Player const* /*player*/, Quest const* /*quest*/, uint32& /*minLevel*/) {}
+
+    /**
+     * @brief This hook is called when a Group Loot or Need Before Greed roll starts, for each player who can
+     *        roll on the item. Not called for quest loot (Loot::quest_items).
+     *
+     * Returning false greys out the Need button for that player and rejects a Need vote from them;
+     * Greed, Disenchant and Pass stay available. Not called for players who auto-pass, nor for players
+     * whose Need the LFG usability check (Player::CanRollForItemInLFG) has already blocked.
+     *
+     * @param player Contains information about the Player
+     * @param proto The template of the rolled item
+     * @param item The rolled loot item, with its random property or suffix
+     * @param source The looted creature or gameobject
+     *
+     * @return False to block Need for this player
+     */
+    [[nodiscard]] virtual bool OnPlayerCanRollNeed(Player const* /*player*/, ItemTemplate const* /*proto*/, LootItem const& /*item*/, WorldObject const* /*source*/) { return true; }
 };
 
 #endif

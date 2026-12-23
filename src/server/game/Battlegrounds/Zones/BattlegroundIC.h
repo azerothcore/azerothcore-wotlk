@@ -553,8 +553,8 @@ const Position BG_IC_HangarTeleporterEffects[3] =
 
 const Position BG_IC_HangarTrigger[2] =
 {
-    {-25.73f, -0.09f, 26.1f, 3.211406f},
-    {7.305609f, -0.095246f, 40.51022f, 3.159046f}
+    {-25.73f, -0.09f, 20.62f, 3.211406f},
+    {7.305609f, -0.095246f, 34.51022f, 3.159046f}
 };
 
 const Position BG_IC_HangarCaptains[4] =
@@ -933,6 +933,8 @@ public:
     }
 
 private:
+    friend class BattlegroundICWorldStatesTest;
+
     uint32 closeFortressDoorsTimer;
     bool doorsClosed;
     uint32 docksTimer;

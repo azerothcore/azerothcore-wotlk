@@ -515,7 +515,16 @@ void Guild::BankTab::SendText(Guild const* guild, WorldSession* session) const
     else
     {
         LOG_DEBUG("guild", "MSG_QUERY_GUILD_BANK_TEXT [Broadcast]: Tabid: {}, Text: {}", m_tabId, m_text);
-        guild->BroadcastPacket(textQuery.Write());
+        // Only members who can view the tab get its new text
+        WorldPacket const* data = textQuery.Write();
+        for (auto const& [guid, member] : guild->m_members)
+        {
+            if (!guild->_MemberHasTabRights(member.GetGUID(), m_tabId, GUILD_BANK_RIGHT_VIEW_TAB))
+                continue;
+
+            if (Player* player = member.FindPlayer())
+                player->SendDirectMessage(data);
+        }
     }
 }
 
@@ -1369,6 +1378,10 @@ void Guild::HandleSetLeader(WorldSession* session, std::string_view name)
 
 void Guild::HandleSetBankTabInfo(WorldSession* session, uint8 tabId, std::string_view name, std::string_view icon)
 {
+    // Only the guild master can rename a tab or change its icon
+    if (!_IsLeader(session->GetPlayer()))
+        return;
+
     BankTab* tab = GetBankTab(tabId);
     if (!tab)
     {
@@ -1450,6 +1463,10 @@ void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
     if (!member)
         return;
 
+    // Only the guild master can buy bank tabs
+    if (!_IsLeader(player))
+        return;
+
     if (_GetPurchasedTabsSize() >= GUILD_BANK_MAX_TABS)
         return;
 
@@ -1478,14 +1495,21 @@ void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
 
 void Guild::HandleInviteMember(WorldSession* session, std::string const& name)
 {
+    Player* player = session->GetPlayer();
+    // Inviting player must have rights to invite
+    if (!_HasRankRight(player, GR_RIGHT_INVITE))
+    {
+        SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_PERMISSIONS);
+        return;
+    }
+
     Player* pInvitee = ObjectAccessor::FindPlayerByName(name, false);
-    if (!pInvitee)
+    if (!pInvitee || !pInvitee->IsVisibleGloballyFor(player))
     {
         SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_PLAYER_NOT_FOUND_S, name);
         return;
     }
 
-    Player* player = session->GetPlayer();
     // Do not show invitations from ignored players
     if (pInvitee->GetSocial()->HasIgnore(player->GetGUID()))
         return;
@@ -1515,12 +1539,6 @@ void Guild::HandleInviteMember(WorldSession* session, std::string const& name)
         SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_ALREADY_INVITED_TO_GUILD_S, name);
         return;
     }
-    // Inviting player must have rights to invite
-    if (!_HasRankRight(player, GR_RIGHT_INVITE))
-    {
-        SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_PERMISSIONS);
-        return;
-    }
 
     SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_COMMAND_SUCCESS, name);
 
@@ -1543,6 +1561,17 @@ void Guild::HandleAcceptMember(WorldSession* session)
     Player* player = session->GetPlayer();
     if (!sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GUILD) && player->GetTeamId() != sCharacterCache->GetCharacterTeamByGuid(GetLeaderGUID()))
     {
+        return;
+    }
+
+    // Other invites may have been accepted since this one was sent
+    uint32 memberLimit = sWorld->getIntConfig(CONFIG_GUILD_MEMBER_LIMIT);
+    if (memberLimit > 0 && GetMemberCount() >= memberLimit)
+    {
+        player->SetGuildIdInvited(0);
+        ChatHandler(session).PSendSysMessage("This guild has reached the maximum amount of members ({}). "
+            "You cannot join it until the guild member count is lower.", memberLimit);
+        SendCommandResult(session, GUILD_COMMAND_INVITE, ERR_GUILD_INTERNAL);
         return;
     }
 
@@ -1746,16 +1775,14 @@ void Guild::HandleMemberDepositMoney(WorldSession* session, uint32 amount)
 
     if (amount > 10 * GOLD)     // receiver_acc = Guild id, receiver_name = Guild name
         CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"(guild members: {}, new amount: {}, leader guid low: {}, sender level: {})\", NOW(), {})",
-            session->GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), session->GetRemoteAddress(), GetId(), GetName(), amount, GetMemberCount(), GetTotalBankMoney(), GetLeaderGUID().GetCounter(), player->GetLevel(), 3);
+            session->GetAccountId(), player->GetGUID().GetCounter(), player->GetName(), session->GetLoggableRemoteAddress(), GetId(), GetName(), amount, GetMemberCount(), GetTotalBankMoney(), GetLeaderGUID().GetCounter(), player->GetLevel(), 3);
 }
 
-bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair)
+bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool repair,
+    bool sendResult, CharacterDatabaseTransaction trans)
 {
     //clamp amount to MAX_MONEY_AMOUNT, Players can't hold more than that anyway
     amount = std::min(amount, uint32(MAX_MONEY_AMOUNT));
-
-    if (m_bankMoney < amount)                               // Not enough money in bank
-        return false;
 
     Player* player = session->GetPlayer();
 
@@ -1763,16 +1790,38 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
     if (!member)
         return false;
 
-    if (uint32(_GetMemberRemainingMoney(*member)) < amount)   // Check if we have enough slot/money today
-        return false;
+    if (member->GetRankId() != GR_GUILDMASTER)
+    {
+        uint32 const requiredRight = repair ? GR_RIGHT_WITHDRAW_REPAIR : GR_RIGHT_WITHDRAW_GOLD;
+        if (!(_GetRankRights(member->GetRankId()) & requiredRight))
+            return false;
+    }
 
-    if (!(_GetRankRights(member->GetRankId()) & GR_RIGHT_WITHDRAW_REPAIR) && repair)
+    GuildCommandType const command = repair ? GUILD_COMMAND_REPAIR : GUILD_COMMAND_MOVE_ITEM;
+
+    if (m_bankMoney < amount)                               // Not enough money in bank
+    {
+        if (sendResult)
+            SendCommandResult(session, command, ERR_GUILD_NOT_ENOUGH_MONEY);
+
         return false;
+    }
+
+    if (uint32(_GetMemberRemainingMoney(*member)) < amount)   // Check if we have enough slot/money today
+    {
+        if (sendResult)
+            SendCommandResult(session, command, ERR_GUILD_WITHDRAW_LIMIT);
+
+        return false;
+    }
 
     // Call script after validation and before money transfer.
     sScriptMgr->OnGuildMemberWitdrawMoney(this, player, amount, repair);
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    // a caller's transaction is committed by the caller, e.g. a repair with the repaired items
+    bool const ownTransaction = !trans;
+    if (ownTransaction)
+        trans = CharacterDatabase.BeginTransaction();
 
     if (!_ModifyBankMoney(trans, amount, false))
         return false;
@@ -1793,7 +1842,9 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
 
     // Log guild bank event
     _LogBankEvent(trans, repair ? GUILD_BANK_LOG_REPAIR_MONEY : GUILD_BANK_LOG_WITHDRAW_MONEY, uint8(0), player->GetGUID(), amount);
-    CharacterDatabase.CommitTransaction(trans);
+
+    if (ownTransaction)
+        CharacterDatabase.CommitTransaction(trans);
 
     if (session->HasPermission(rbac::RBAC_PERM_LOG_GM_TRADE))
     {
@@ -1803,7 +1854,7 @@ bool Guild::HandleMemberWithdrawMoney(WorldSession* session, uint32 amount, bool
 
     if (amount > 10 * GOLD)     // sender_acc = 0 (guild has no account), sender_guid = Guild id, sender_name = Guild name
         CharacterDatabase.Execute("INSERT INTO log_money VALUES({}, {}, \"{}\", \"{}\", {}, \"{}\", {}, \"(guild, members: {}, new amount: {}, leader guid low: {}, withdrawer level: {})\", NOW(), {})",
-            0, GetId(), GetName(), session->GetRemoteAddress(), session->GetAccountId(), player->GetName(), amount, GetMemberCount(), GetTotalBankMoney(), GetLeaderGUID().GetCounter(), player->GetLevel(), 4);
+            0, GetId(), GetName(), session->GetLoggableRemoteAddress(), session->GetAccountId(), player->GetName(), amount, GetMemberCount(), GetTotalBankMoney(), GetLeaderGUID().GetCounter(), player->GetLevel(), 4);
 
     std::string aux = Acore::Impl::ByteArrayToHexStr(reinterpret_cast<uint8*>(&m_bankMoney), 8, true);
     _BroadcastEvent(GE_BANK_MONEY_SET, ObjectGuid::Empty, aux.c_str());
@@ -1865,6 +1916,11 @@ void Guild::SendBankLog(WorldSession* session, uint8 tabId) const
     // GUILD_BANK_MAX_TABS send by client for money log
     if (tabId < _GetPurchasedTabsSize() || tabId == GUILD_BANK_MAX_TABS)
     {
+        // The money log is open to every member, a tab's log only to members who can view the tab
+        if (tabId != GUILD_BANK_MAX_TABS &&
+            !_MemberHasTabRights(session->GetPlayer()->GetGUID(), tabId, GUILD_BANK_RIGHT_VIEW_TAB))
+            return;
+
         std::list<BankEventLogEntry> const& bankEventLog = m_bankEventLog[tabId].GetGuildLog();
 
         WorldPackets::Guild::GuildBankLogQueryResults packet;
@@ -1898,6 +1954,9 @@ void Guild::SendBankTabsInfo(WorldSession* session, bool sendAllSlots /*= false*
 
 void Guild::SendBankTabText(WorldSession* session, uint8 tabId) const
 {
+    if (!_MemberHasTabRights(session->GetPlayer()->GetGUID(), tabId, GUILD_BANK_RIGHT_VIEW_TAB))
+        return;
+
     if (BankTab const* tab = GetBankTab(tabId))
         tab->SendText(this, session);
 }
@@ -2244,12 +2303,13 @@ void Guild::MassInviteToEvent(WorldSession* session, uint32 minLevel, uint32 max
             return;
         }
 
-        uint32 level = sCharacterCache->GetCharacterLevelByGuid(member.GetGUID());
+        Player* player = member.FindPlayer();
+        uint8 level = player ? player->GetLevel() : sCharacterCache->GetCharacterLevelByGuid(member.GetGUID());
 
         if (member.GetGUID() != session->GetPlayer()->GetGUID() && level >= minLevel && level <= maxLevel && member.IsRankNotLower(minRank))
         {
             data.appendPackGUID(member.GetGUID().GetRawValue());
-            data << uint8(0); // unk
+            data << uint8(level);
             ++count;
         }
     }
@@ -2539,6 +2599,15 @@ bool Guild::_IsLeader(Player* player) const
         return true;
     if (Member const* member = GetMember(player->GetGUID()))
         return member->IsRank(GR_GUILDMASTER);
+    return false;
+}
+
+bool Guild::_HasRankRight(Player* player, uint32 right) const
+{
+    if (player)
+        if (Member const* member = GetMember(player->GetGUID()))
+            return (_GetRankRights(member->GetRankId()) & right) != GR_RIGHT_EMPTY;
+
     return false;
 }
 

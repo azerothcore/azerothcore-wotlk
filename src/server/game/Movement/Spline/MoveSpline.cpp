@@ -124,8 +124,8 @@ namespace Movement
         const SplineBase::EvaluationMode modes[2] = {SplineBase::ModeLinear, SplineBase::ModeCatmullrom};
         if (args.flags.cyclic)
         {
-            // A flying cycle is entered through its first vertex, which the client drops once the first cycle is
-            // done (Enter_Cycle). The seam has to match, or the lap the server flies drifts from the one players see.
+            // A cycle is entered through its first vertex, which the client drops once the first cycle is done
+            // (Enter_Cycle). The seam has to match, or the lap the server runs drifts from the one players see.
             uint32 cyclic_point = args.flags.enter_cycle ? 1 : 0;
             spline.init_cyclic_spline(&args.path[0], args.path.size(), modes[args.flags.isSmooth()], cyclic_point, args.initialOrientation);
         }
@@ -161,6 +161,7 @@ namespace Movement
         m_Id = args.splineId;
         point_Idx_offset = args.path_Idx_offset;
         initialOrientation = args.initialOrientation;
+        VehicleExitVoluntary = args.VehicleExitVoluntary;
 
         time_passed = 0;
         vertical_acceleration = 0.f;
@@ -191,7 +192,7 @@ namespace Movement
 
     MoveSpline::MoveSpline() : m_Id(0), time_passed(0),
         vertical_acceleration(0.f), initialOrientation(0.f), velocity(0.f), effect_start_time(0), point_Idx(0), point_Idx_offset(0),
-        onTransport(false)
+        VehicleExitVoluntary(false), onTransport(false)
     {
         splineflags.done = true;
     }
