@@ -188,18 +188,6 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // fail if we are cancelling pending request
-    if (!_player->SpellQueue.empty())
-    {
-        PendingSpellCastRequest& request = _player->SpellQueue.front(); // Peek at the first spell
-        if (request.cancelInProgress)
-        {
-            pUser->SendEquipError(EQUIP_ERR_NONE, pItem, nullptr);
-            recvPacket.rfinish(); // prevent spam at ignore packet
-            return;
-        }
-    }
-
     // try queue spell if it can't be executed right now
     if (!_player->CanExecutePendingSpellCastRequest(spellInfo, pItem->GetEntry()))
         if (_player->CanRequestSpellCast(spellInfo, pItem->GetEntry()))
@@ -209,9 +197,9 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
             _player->SpellQueue.emplace_back(
                 spellId,
                 spellInfo->GetCategory(),
+                castCount,
                 std::move(packetCopy), // Move ownership of copied packet
                 true, // itemCast
-                false,
                 pItem->GetEntry()
             );
             return;
@@ -535,21 +523,6 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // fail if we are cancelling pending request
-    if (!_player->SpellQueue.empty())
-    {
-        PendingSpellCastRequest& request = _player->SpellQueue.front(); // Peek at the first spell
-        if (request.cancelInProgress)
-        {
-            Spell* spell = new Spell(_player, spellInfo, TRIGGERED_NONE);
-            spell->m_cast_count = castCount;
-            spell->SendCastResult(SPELL_FAILED_DONT_REPORT);
-            spell->finish(false);
-            recvPacket.rfinish(); // prevent spam at ignore packet
-            return;
-        }
-    }
-
     // try queue spell if it can't be executed right now
     if (!_player->CanExecutePendingSpellCastRequest(spellInfo))
     {
@@ -560,6 +533,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
             _player->SpellQueue.emplace_back(
                 spellId,
                 spellInfo->GetCategory(),
+                castCount,
                 std::move(packetCopy) // Move ownership of copied packet
             );
             return;
@@ -695,7 +669,7 @@ void WorldSession::HandleCancelCastOpcode(WorldPacket& recvPacket)
     recvPacket.read_skip<uint8>();                          // counter, increments with every CANCEL packet, don't use for now
     recvPacket >> spellId;
 
-    _player->SpellQueue.clear();
+    _player->CancelSpellCastRequests();
 
     _player->InterruptSpell(CURRENT_MELEE_SPELL);
     if (_player->IsNonMeleeSpellCast(false))

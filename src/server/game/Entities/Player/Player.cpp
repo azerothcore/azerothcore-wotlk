@@ -1102,7 +1102,7 @@ void Player::setDeathState(DeathState s, bool /*despawn = false*/)
         }
 
         // clear all pending spell cast requests when dying
-        SpellQueue.clear();
+        CancelSpellCastRequests();
 
         // drunken state is cleared on death
         SetDrunkValue(0);

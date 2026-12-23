@@ -35,6 +35,7 @@
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
 #include "SocialMgr.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -2483,47 +2484,50 @@ bool Player::CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry /*
     return true;
 }
 
-void Player::ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* request, bool isCancel /* = false*/)
+void Player::ExecuteSpellCastRequest(PendingSpellCastRequest& request)
 {
-    if (isCancel)
-        request->cancelInProgress = true;
-
     if (WorldSession* session = GetSession())
     {
-        _executingCastRequestQueuedTime = request->QueuedTime;
-        if (request->isItem)
-            session->HandleUseItemOpcode(request->requestPacket);
+        _executingCastRequestQueuedTime = request.QueuedTime;
+        if (request.isItem)
+            session->HandleUseItemOpcode(request.requestPacket);
         else
-            session->HandleCastSpellOpcode(request->requestPacket);
+            session->HandleCastSpellOpcode(request.requestPacket);
 
         _executingCastRequestQueuedTime.reset();
     }
+}
+
+void Player::CancelSpellCastRequests()
+{
+    // The client keeps a cast pending, with its action button lit, until the server answers it
+    for (PendingSpellCastRequest const& request : SpellQueue)
+        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(request.spellId))
+            Spell::SendCastResult(this, spellInfo, request.CastCount, SPELL_FAILED_DONT_REPORT);
+
+    SpellQueue.clear();
 }
 
 void Player::ProcessSpellQueue()
 {
     while (!SpellQueue.empty())
     {
-        PendingSpellCastRequest& request = SpellQueue.front(); // Peek at the first spell
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(request.spellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SpellQueue.front().spellId); // Peek at the first spell
         if (!spellInfo)
         {
-            LOG_ERROR("entities.player", "Player::ProcessSpellQueue: Invalid spell {}", request.spellId);
+            LOG_ERROR("entities.player", "Player::ProcessSpellQueue: Invalid spell {}", SpellQueue.front().spellId);
             SpellQueue.clear();
             break;
         }
-        if (CanExecutePendingSpellCastRequest(spellInfo, request.ItemEntry))
+        if (CanExecutePendingSpellCastRequest(spellInfo, SpellQueue.front().ItemEntry))
         {
-            ExecuteOrCancelSpellCastRequest(&request);
-
-            // ExecuteOrCancelSpellCastRequest() can lead to clearing the SpellQueue.
+            // Take the request out first: its own cast answers it, and that cast can clear the queue.
             // Example scenario:
             //   Handling a spell → Dealing damage to yourself (e.g., spell_pri_vampiric_touch) →
-            //   Killing yourself → Player::setDeathState() → SpellQueue.clear().
-            // Calling std::deque::pop_front() on an empty deque results in undefined behavior,
-            // so an additional check is added.
-            if (!SpellQueue.empty())
-                SpellQueue.pop_front();
+            //   Killing yourself → Player::setDeathState() → CancelSpellCastRequests().
+            PendingSpellCastRequest request = std::move(SpellQueue.front());
+            SpellQueue.pop_front();
+            ExecuteSpellCastRequest(request);
         }
         else // If the first spell can't execute, stop processing
             break;
