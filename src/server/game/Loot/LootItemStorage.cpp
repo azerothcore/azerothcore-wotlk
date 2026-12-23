@@ -212,17 +212,15 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
             // non-conditional one-player only items are counted here,
             // free for all items are counted in FillFFALoot(),
             // non-ffa conditionals are counted in FillNonQuestNonFFAConditionalLoot()
-            if ((!li.needs_quest && li.conditions.empty() && !proto->HasFlag(ITEM_FLAG_MULTI_DROP)) || li.is_counted)
+            if ((!li.needs_quest && li.conditions.empty() && !li.freeforall) || li.is_counted)
             {
                 ++loot->unlootedCount;
             }
         }
     }
 
-    if (loot->unlootedCount)
-    {
-        loot->FillNotNormalLootFor(player);
-    }
+    // Also when nothing was counted above, the items left can all be free for all
+    loot->FillNotNormalLootFor(player);
 
     // Mark the item if it has loot so it won't be generated again on open
     item->m_lootGenerated = true;
