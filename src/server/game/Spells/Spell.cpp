@@ -4337,15 +4337,9 @@ void Spell::_cast(bool skipCheck)
         if (Creature* creatureCaster = unitCaster ? unitCaster->ToCreature() : nullptr)
             creatureCaster->ReleaseFocus(this);
 
-        // Gouge, Blind, Repentance...: stop the attack now and not at the hit, and drop the swings that still wait for
-        // the batch on the same targets, as their damage would break the spell
+        // Gouge, Blind, Repentance...: stop the attack now and not at the hit
         if (_batched && unitCaster && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
-        {
-            unitCaster->AttackStop();
-            for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
-                if (targetInfo.missCondition == SPELL_MISS_NONE)
-                    unitCaster->DropBatchedSwings(targetInfo.targetGUID);
-        }
+            StopAutoAttack(unitCaster);
     }
     else
     {
@@ -4890,7 +4884,39 @@ void Spell::finish(bool ok)
 
     // Stop Attack for some spells (a batched one did it at its cast)
     if (!_batched && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
-        unitCaster->AttackStop();
+        StopAutoAttack(unitCaster);
+}
+
+void Spell::StopAutoAttack(Unit* unitCaster) const
+{
+    unitCaster->AttackStop();
+
+    if (!SpellBatching::IsEnabled())
+        return;
+
+    // the caster's melee hits that still wait for the batch on the same targets would break the crowd control
+    for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+    {
+        if (targetInfo.missCondition != SPELL_MISS_NONE)
+            continue;
+
+        // already resolved (a projectile, Scatter Shot): the target can have been immune or vanished on arrival
+        if (!_batched)
+        {
+            Unit const* target = ObjectAccessor::GetUnit(*unitCaster, targetInfo.targetGUID);
+            if (!target || !target->HasAura(m_spellInfo->Id, m_originalCasterGUID))
+                continue;
+        }
+
+        unitCaster->DropBatchedSwings(targetInfo.targetGUID);
+    }
+}
+
+void Spell::DropBatchedHitOn(ObjectGuid targetGuid)
+{
+    for (TargetInfo& targetInfo : m_UniqueTargetInfo)
+        if (targetInfo.targetGUID == targetGuid)
+            targetInfo.processed = true;
 }
 
 void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo const* spellInfo, uint8 castCount,

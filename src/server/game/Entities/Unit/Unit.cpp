@@ -3009,6 +3009,11 @@ bool Unit::ResolveBatchedSwing(uint32 swingId)
 void Unit::DropBatchedSwings(ObjectGuid victimGuid)
 {
     std::erase_if(_batchedSwings, [victimGuid](BatchedSwing const& swing) { return swing.VictimGuid == victimGuid; });
+
+    // a next-swing spell (Raptor Strike) that already swung
+    for (Spell* spell : _batchedSpells)
+        if (spell->IsNextMeleeSwingSpell())
+            spell->DropBatchedHitOn(victimGuid);
 }
 
 void Unit::DropBatchedHostileHits()

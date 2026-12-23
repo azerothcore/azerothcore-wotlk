@@ -502,6 +502,8 @@ public:
     uint64 GetBatchResolveTime() const { return _batchResolveTime; }
     // the caster's own Sanctuary (Vanish) came before the boundary: the spell ends without its effects
     void DropBatchedHits() { _batchedHitsDropped = true; }
+    // the hit on this target no longer lands, the others do
+    void DropBatchedHitOn(ObjectGuid targetGuid);
     // hits resolve later than the cast: travel time or batch; state can change in between
     bool HasDelayedHit() const { return m_spellInfo->Speed > 0.0f || _batched; }
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
@@ -603,6 +605,8 @@ public:
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
     void PrepareBatchDelay();
+    // SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT; also drops the caster's melee hits still waiting on the hit targets
+    void StopAutoAttack(Unit* unitCaster) const;
     // whether the target's Sanctuary (Vanish) absorbs this hostile hit
     bool IsAbsorbedBySanctuary(Unit const* target, uint64 timeDelay) const;
     bool AlignBatchDelay(); // true: the batch boundary has already passed

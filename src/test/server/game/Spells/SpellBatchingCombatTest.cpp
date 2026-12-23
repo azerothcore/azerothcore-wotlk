@@ -19,6 +19,7 @@
 #include "IntegrationTestFixture.h"
 #include "MovementGenerator.h"
 #include "Spell.h"
+#include "SpellBatching.h"
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
@@ -204,6 +205,23 @@ protected:
         unit->m_Events.Update(450);
         NextGameTime();
         unit->m_Events.Update(1);
+    }
+
+    // a swing or cast made now has at least 50 ms until its boundary
+    static void WaitForAnEarlyBatch()
+    {
+        do
+            NextGameTime();
+        while (SpellBatching::GetDelayToNextBatch() < 50);
+    }
+
+    void Swing()
+    {
+        ASSERT_TRUE(_player->Attack(_victim, true));
+        _player->m_modMeleeHitChance = 100.0f;
+        _player->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 1000.0f);
+        _player->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 1000.0f);
+        _player->AttackerStateUpdate(_victim, BASE_ATTACK);
     }
 
     std::unique_ptr<TestSummon> CreateGuardian()
@@ -414,6 +432,69 @@ TEST_F(SpellBatchingCombatTest, ASpellThatStopsTheAttackDropsTheSwingsBeforeIt)
         PassBoundary(_player);
         ASSERT_GT(_victim->GetHealth(), MAX_TEST_HEALTH - 100) << "swing " << i;
         _victim->SetHealth(MAX_TEST_HEALTH);
+    }
+}
+
+TEST_F(SpellBatchingCombatTest, AProjectileThatStopsTheAttackDropsTheSwingsAroundIt)
+{
+    // Scatter Shot, Wyvern Sting
+    EnableBatching();
+    auto shot = HostileSpell(90406, SPELL_EFFECT_APPLY_AURA, SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT);
+    shot->Effects[0].ApplyAuraName = SPELL_AURA_DUMMY;
+    shot->Speed = 1000.0f; // arrives after 5 ms, before the boundary
+
+    auto damageAroundTheShot = [&](bool swingFirst)
+    {
+        WaitForAnEarlyBatch();
+        _victim->SetHealth(MAX_TEST_HEALTH);
+        if (swingFirst)
+            Swing();
+
+        Cast(_player, shot.get(), _victim);
+        if (!swingFirst)
+            Swing();
+
+        PassBoundary(_player);
+        return MAX_TEST_HEALTH - _victim->GetHealth();
+    };
+
+    // a swing can miss, but not 20 in a row
+    for (uint32 i = 0; i < 20; ++i)
+    {
+        ASSERT_EQ(damageAroundTheShot(i % 2), 0u) << "swing " << i;
+        ASSERT_TRUE(_victim->HasAura(shot->Id));
+        _victim->RemoveAllAuras();
+    }
+
+    // a shot that does nothing leaves the swings alone
+    _victim->ApplySpellImmune(0, IMMUNITY_ID, shot->Id, true);
+    uint32 damage = 0;
+    for (uint32 i = 0; i < 20; ++i)
+        damage += damageAroundTheShot(i % 2);
+
+    EXPECT_GT(damage, 0u);
+}
+
+TEST_F(SpellBatchingCombatTest, ASpellThatStopsTheAttackDropsANextSwingSpell)
+{
+    // Raptor Strike, then a crowd control that waits for the batch or a projectile
+    EnableBatching();
+    auto shot = HostileSpell(90407, SPELL_EFFECT_APPLY_AURA, SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT);
+    shot->Effects[0].ApplyAuraName = SPELL_AURA_DUMMY;
+    shot->Speed = 1000.0f;
+
+    for (SpellInfo const* crowdControl : { _gouge.get(), shot.get() })
+    {
+        for (uint32 i = 0; i < 5; ++i)
+        {
+            WaitForAnEarlyBatch();
+            Cast(_player, _heroicStrike.get(), _victim);
+            Swing();
+            Cast(_player, crowdControl, _victim);
+            PassBoundary(_player);
+            ASSERT_GT(_victim->GetHealth(), MAX_TEST_HEALTH - 100) << "spell " << crowdControl->Id;
+            _victim->SetHealth(MAX_TEST_HEALTH);
+        }
     }
 }
 
