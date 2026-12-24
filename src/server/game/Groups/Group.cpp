@@ -1454,7 +1454,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                         vote = PASS;
                         ++r->totalPass;
                     }
-                    else if (playerToRoll->CanRollForItemInLFG(item, lootedObject) != EQUIP_ERR_OK ||
+                    else if (playerToRoll->CanRollNeedForItem(item) != EQUIP_ERR_OK ||
                              !sScriptMgr->OnPlayerCanRollNeed(playerToRoll, item, *i, lootedObject))
                         r->DisallowNeed(playerToRoll->GetGUID());
 
@@ -1506,7 +1506,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                     vote = PASS;
                     ++r->totalPass;
                 }
-                else if (playerToRoll->CanRollForItemInLFG(item, lootedObject) != EQUIP_ERR_OK)
+                else if (playerToRoll->CanRollNeedForItem(item) != EQUIP_ERR_OK)
                     r->DisallowNeed(playerToRoll->GetGUID());
 
                 r->playerVote[playerToRoll->GetGUID()] = vote;

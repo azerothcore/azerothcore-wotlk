@@ -39,7 +39,8 @@ constexpr uint32 TEST_CLOTH_ID = 900702;
 constexpr uint32 TEST_PLATE_ID = 900703;
 constexpr uint32 TEST_SPELL_POWER_PLATE_ID = 900704;
 constexpr uint32 TEST_SHIELD_ID = 900705;
-constexpr uint32 TEST_ITEM_ID_END = 900706;
+constexpr uint32 TEST_WEAPON_WITHOUT_SKILL_ID = 900706;
+constexpr uint32 TEST_ITEM_ID_END = 900707;
 
 struct RollPacket
 {
@@ -182,6 +183,7 @@ protected:
         spellPowerPlate.ItemStat[0].ItemStatType = ITEM_MOD_SPELL_POWER;
         spellPowerPlate.ItemStat[0].ItemStatValue = 50;
         AddTemplate(TEST_SHIELD_ID, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_SHIELD);
+        AddTemplate(TEST_WEAPON_WITHOUT_SKILL_ID, ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_MISC);
 
         Warrior = CreateMember(907001, CLASS_WARRIOR);
         Priest = CreateMember(907002, CLASS_PRIEST);
@@ -495,4 +497,27 @@ TEST_P(LootRollStartMethodTest, NoRollForAQuestItemWithoutASlotInTheLootWindow)
 
     EXPECT_TRUE(GroupObj->GetRolls().empty());
     EXPECT_TRUE(LootRollStartCapture::Packets.empty());
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedOutsideTheDungeonFinderOffersNeedForSuitableGearOnly)
+{
+    for (uint32 itemId : { TEST_CLOTH_ID, TEST_PLATE_ID, TEST_SPELL_POWER_PLATE_ID, TEST_SHIELD_ID,
+                           TEST_WEAPON_WITHOUT_SKILL_ID })
+        AddLoot(itemId);
+
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 5u);
+    std::vector<bool> const warriorCanNeed = { false, true, false, true, true };
+    std::vector<bool> const priestCanNeed = { true, false, false, false, true };
+    std::vector<RollPacket> const started = Sent(SMSG_LOOT_START_ROLL);
+    ASSERT_EQ(started.size(), 5u);
+    for (std::size_t i = 0; i < rolls.size(); ++i)
+    {
+        EXPECT_EQ(rolls[i]->IsVoteAllowed(Warrior->GetGUID(), ROLL_NEED), warriorCanNeed[i]) << "slot " << i;
+        EXPECT_EQ(rolls[i]->IsVoteAllowed(Priest->GetGUID(), ROLL_NEED), priestCanNeed[i]) << "slot " << i;
+        EXPECT_EQ((started[i].VoteMask & ROLL_FLAG_TYPE_NEED) != 0, warriorCanNeed[i]) << "slot " << i;
+        EXPECT_NE(started[i].VoteMask & ROLL_FLAG_TYPE_GREED, 0) << "slot " << i;
+    }
 }
