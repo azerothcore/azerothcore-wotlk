@@ -1213,35 +1213,49 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
     // duel ends when player has 1 or less hp
     bool duel_hasEnded = false;
     bool duel_wasMounted = false;
-    if (victim->IsPlayer() && victim->ToPlayer()->duel && damage >= (health - 1))
+
+    // a duel that hasn't started yet doesn't protect its players
+    auto isDuelInProgress = [](Player const* player)
+    {
+        return player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS;
+    };
+
+    // only a hit by the opponent or an opponent controlled creature ends the duel
+    auto isHitByOpponentOf = [attacker, victim](Player const* player)
+    {
+        Player* opponent = player->duel->Opponent;
+        return opponent == attacker ||
+            (attacker != victim && opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself());
+    };
+
+    if (victim->IsPlayer() && isDuelInProgress(victim->ToPlayer()) && damage >= (health - 1))
     {
         // xinef: situation not possible earlier, just return silently.
         if (!attacker)
             return 0;
 
-        // prevent kill only if killed in duel and killed by opponent or opponent controlled creature
-        Player* opponent = victim->ToPlayer()->duel->Opponent;
-        if (opponent == attacker || (attacker != victim && opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself()))
+        if (isHitByOpponentOf(victim->ToPlayer()))
+        {
             damage = health - 1;
-
-        duel_hasEnded = true;
+            duel_hasEnded = true;
+        }
     }
     else if (victim->IsVehicle() && damage >= (health - 1) && victim->GetCharmer() && victim->GetCharmer()->IsPlayer())
     {
         Player* victimRider = victim->GetCharmer()->ToPlayer();
 
-        if (victimRider && victimRider->duel && victimRider->duel->IsMounted)
+        if (victimRider && isDuelInProgress(victimRider) && victimRider->duel->IsMounted)
         {
             // xinef: situation not possible earlier, just return silently.
             if (!attacker)
                 return 0;
 
-            // prevent kill only if killed in duel and killed by opponent or opponent controlled creature
-            if (victimRider->duel->Opponent == attacker || victimRider->duel->Opponent->GetGUID() == attacker->GetCharmerGUID())
+            if (isHitByOpponentOf(victimRider))
+            {
                 damage = health - 1;
-
-            duel_wasMounted = true;
-            duel_hasEnded = true;
+                duel_wasMounted = true;
+                duel_hasEnded = true;
+            }
         }
     }
 
