@@ -180,7 +180,7 @@ TEST_F(SpellCombatLogTest, TriggeredSpellMissIsSentAsACast)
     EXPECT_EQ(castCount, 0);
     EXPECT_EQ(spellId, SPELL_EXECUTE_DAMAGE);
     EXPECT_EQ(castFlags, uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_4 | CAST_FLAG_UNKNOWN_9
-        | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_UNKNOWN_11));
+        | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_PROCESS_MISSES_FIRST));
     EXPECT_EQ(hits, 0);
     EXPECT_EQ(misses, 1);
     EXPECT_EQ(missed, Target->GetGUID());
@@ -206,7 +206,8 @@ TEST_F(SpellCombatLogTest, TriggeredSpellMissNeedsLineOfSight)
     uint32 castFlags = 0;
     packets[0] >> source.ReadAsPacked() >> caster.ReadAsPacked() >> castCount >> spellId >> castFlags;
     EXPECT_EQ(spellId, SPELL_SLAM_DAMAGE);
-    EXPECT_EQ(castFlags, uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9 | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_UNKNOWN_11));
+    EXPECT_EQ(castFlags, uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9
+        | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_PROCESS_MISSES_FIRST));
 }
 
 // SMSG_SPELLLOGEXECUTE and SMSG_SPELLENERGIZELOG both show the gain in the combat log and as floating text

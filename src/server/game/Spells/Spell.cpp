@@ -5122,9 +5122,9 @@ void Spell::SendSpellGo()
     if (m_UniqueGOTargetInfo.empty() && std::all_of(m_UniqueTargetInfo.begin(), m_UniqueTargetInfo.end(), isMissed))
         castFlags |= CAST_FLAG_UNKNOWN_10;
 
-    // The hit targets come first in the packet, so the client needs to know when a chain starts at a missed one
+    // Hit targets come first in the packet, so tell the client to put misses first (chains and bouncing missiles)
     if (!m_UniqueTargetInfo.empty() && isMissed(m_UniqueTargetInfo.front()))
-        castFlags |= CAST_FLAG_UNKNOWN_11;
+        castFlags |= CAST_FLAG_PROCESS_MISSES_FIRST;
 
     PackedGuid realCasterGUID = m_caster->GetPackGUID();
     if (TempSummon const* tempSummon = unitCaster ? unitCaster->ToTempSummon() : nullptr)
