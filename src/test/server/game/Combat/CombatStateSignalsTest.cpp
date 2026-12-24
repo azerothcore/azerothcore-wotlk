@@ -29,6 +29,7 @@
 #include "IntegrationTestFixture.h"
 #include <initializer_list>
 #include <memory>
+#include <vector>
 
 /**
  * @file CombatStateSignalsTest.cpp
@@ -38,6 +39,7 @@
  * - SMSG_CANCEL_COMBAT, sent at the cast, makes the client leave its auto attack mode. Auto Shot is ended on the server
  *   too, because the client keeps it on when the player has turned off the switch between auto attack and Auto Shot
  * - OnPlayerLeaveCombat is called once for each time a player leaves combat
+ * - SMSG_ATTACKSTOP makes the client leave its auto attack mode. Fear and confuse send it only if they stop an attack
  */
 
 namespace
@@ -64,6 +66,33 @@ public:
 
     inline static CancelCombatCapture* Instance = nullptr;
     inline static uint32 Sent = 0;
+};
+
+class AttackStopCapture : public ServerScript
+{
+public:
+    AttackStopCapture() : ServerScript("AttackStopCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* /*session*/, WorldPacket const& packet) override
+    {
+        if (packet.GetOpcode() != SMSG_ATTACKSTOP)
+            return;
+
+        WorldPacket data(packet);
+        ObjectGuid attacker;
+        ObjectGuid victim;
+        data >> attacker.ReadAsPacked() >> victim.ReadAsPacked();
+        Victims.push_back(victim);
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new AttackStopCapture();
+    }
+
+    inline static AttackStopCapture* Instance = nullptr;
+    inline static std::vector<ObjectGuid> Victims;
 };
 
 class LeaveCombatCapture : public PlayerScript
@@ -95,6 +124,7 @@ protected:
         if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
             (new IdleMovementFactory())->RegisterSelf();
 
+        AttackStopCapture::EnsureRegistered();
         CancelCombatCapture::EnsureRegistered();
         LeaveCombatCapture::EnsureRegistered();
 
@@ -113,6 +143,7 @@ protected:
         Pet->InitCharmInfo();
         Pet->AIM_Initialize(new PossessedAI(Pet));
 
+        AttackStopCapture::Victims.clear();
         CancelCombatCapture::Sent = 0;
         LeaveCombatCapture::Calls = 0;
     }
@@ -136,6 +167,13 @@ protected:
         TestCreature* enemy = CreateTestCreature(guidLow, 12345, TEST_FACTION_HOSTILE_TO_ALL);
         enemy->SetIsCombatDisallowed(false);
         return enemy;
+    }
+
+    // UNIT_FLAG_DISABLE_MOVE: the test map has no terrain for the movement of a fear or confuse
+    void ApplyControl(UnitState state)
+    {
+        Tester->SetUnitFlag(UNIT_FLAG_DISABLE_MOVE);
+        Tester->SetControlled(true, state, Enemy, true);
     }
 
     static std::unique_ptr<SpellInfo> CreateCancelAttackSpell()
@@ -267,4 +305,46 @@ TEST_F(CombatStateSignalsTest, NoLeaveCombatHookOutsideCombat)
     Tester->ClearInCombat();
 
     EXPECT_EQ(LeaveCombatCapture::Calls, 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CombatStateSignalsTest, ConfusedPlayerThatDoesNotAttackGetsNoAttackStop)
+{
+    ApplyControl(UNIT_STATE_CONFUSED);
+
+    EXPECT_TRUE(AttackStopCapture::Victims.empty());
+    Tester->SetControlled(false, UNIT_STATE_CONFUSED);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CombatStateSignalsTest, FearedPlayerThatDoesNotAttackGetsNoAttackStop)
+{
+    ApplyControl(UNIT_STATE_FLEEING);
+
+    EXPECT_TRUE(AttackStopCapture::Victims.empty());
+    Tester->SetControlled(false, UNIT_STATE_FLEEING);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CombatStateSignalsTest, ConfuseThatStopsAnAttackNamesTheVictim)
+{
+    ASSERT_TRUE(Tester->Attack(Enemy, true));
+
+    ApplyControl(UNIT_STATE_CONFUSED);
+
+    EXPECT_FALSE(Tester->HasUnitState(UNIT_STATE_MELEE_ATTACKING));
+    EXPECT_EQ(AttackStopCapture::Victims, std::vector<ObjectGuid>{ Enemy->GetGUID() });
+    Tester->SetControlled(false, UNIT_STATE_CONFUSED);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CombatStateSignalsTest, FearThatStopsAnAttackNamesTheVictim)
+{
+    ASSERT_TRUE(Tester->Attack(Enemy, true));
+
+    ApplyControl(UNIT_STATE_FLEEING);
+
+    EXPECT_FALSE(Tester->HasUnitState(UNIT_STATE_MELEE_ATTACKING));
+    EXPECT_EQ(AttackStopCapture::Victims, std::vector<ObjectGuid>{ Enemy->GetGUID() });
+    Tester->SetControlled(false, UNIT_STATE_FLEEING);
 }
