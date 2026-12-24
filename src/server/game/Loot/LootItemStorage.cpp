@@ -232,6 +232,11 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
             // Copy the extra loot conditions from the item in the loot template
             lt->CopyConditions(&li, it2->conditionLootId);
 
+            // The player may have got all the quest items they need, counting the bank, since the loot was saved
+            bool showInLoot = true;
+            if (li.needs_quest && !player->HasQuestForItem(li.itemid, 0, false, &showInLoot) && !showInLoot)
+                li.is_counted = false;
+
             // non-conditional one-player only items are counted here,
             // free for all items are counted in FillFFALoot(),
             // non-ffa conditionals are counted in FillNonQuestNonFFAConditionalLoot()
