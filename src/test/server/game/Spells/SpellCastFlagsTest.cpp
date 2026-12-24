@@ -78,7 +78,11 @@ protected:
     static uint32 SentFlags(uint16 opcode)
     {
         if (CastPacketCapture::Sent.size() != 1 || CastPacketCapture::Sent[0].GetOpcode() != opcode)
+        {
+            ADD_FAILURE() << "expected one packet with opcode " << opcode << ", got "
+                << CastPacketCapture::Sent.size() << " packets";
             return 0;
+        }
 
         WorldPacket packet = CastPacketCapture::Sent[0];
         CastPacketCapture::Sent.clear();
