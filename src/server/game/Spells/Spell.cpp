@@ -6004,13 +6004,14 @@ void Spell::HandleThreatSpells()
         if (m_spellInfo->_IsPositiveSpell())
             target->GetThreatMgr().ForwardThreatForAssistingMe(unitCaster, threatToAdd, m_spellInfo);
         // for negative spells threat gets distributed among affected targets
-        // ignoreModifiers=true because flat SpellThreatEntry threat should not have modifiers applied twice
         else
         {
             if (!target->CanHaveThreatList())
                 continue;
             if (IsFromPreDeathAura() && !target->IsEngagedBy(unitCaster))
                 continue;
+            // the percentage of spell_threat is only for the threat of the damage, so AddThreat must not apply it here
+            threatToAdd = ThreatManager::ApplyThreatModifiers(threatToAdd, unitCaster, m_spellInfo);
             target->GetThreatMgr().AddThreat(unitCaster, threatToAdd, m_spellInfo, true);
         }
     }
