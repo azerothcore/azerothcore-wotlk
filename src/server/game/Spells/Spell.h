@@ -56,14 +56,14 @@ enum SpellCastFlags
     CAST_FLAG_PENDING            = 0x00000001,              // aoe combat log?
     CAST_FLAG_HAS_TRAJECTORY     = 0x00000002,
     CAST_FLAG_UNKNOWN_3          = 0x00000004,
-    CAST_FLAG_UNKNOWN_4          = 0x00000008,              // ignore AOE visual
+    CAST_FLAG_UNKNOWN_4          = 0x00000008,              // cast ignores line of sight
     CAST_FLAG_UNKNOWN_5          = 0x00000010,
     CAST_FLAG_PROJECTILE         = 0x00000020,              // Projectiles visual
     CAST_FLAG_UNKNOWN_7          = 0x00000040,
     CAST_FLAG_UNKNOWN_8          = 0x00000080,
     CAST_FLAG_UNKNOWN_9          = 0x00000100,
-    CAST_FLAG_UNKNOWN_10         = 0x00000200,
-    CAST_FLAG_UNKNOWN_11         = 0x00000400,
+    CAST_FLAG_UNKNOWN_10         = 0x00000200,              // no target was hit
+    CAST_FLAG_UNKNOWN_11         = 0x00000400,              // first target missed, the client draws misses first
     CAST_FLAG_POWER_LEFT_SELF    = 0x00000800,
     CAST_FLAG_UNKNOWN_13         = 0x00001000,
     CAST_FLAG_UNKNOWN_14         = 0x00002000,
