@@ -30,14 +30,18 @@ The report is pasted into the PR, so the review must be pinned to a commit: unco
   agentic-engineering box come only from the author: ask, never fill them in, and keep the boxes
   consistent with what the report records. An AI-assisted PR also needs this report posted on it. A
   missing section or report is a finding.
-- Check title and description against the current diff before asking for review, and after every
-  push that makes them wrong: reviewers check the code against the description. Drop files, APIs or
-  approaches that are gone; fix stale How to Test steps and `Closes` links. Name every change a
-  player or reviewer could miss, side effects included (removed SAI rows, dropped calls, changed
-  chances or timings), with its reason, including reasons so far given only in a review thread.
-- How to Test steps run on AzerothCore as written: every GM command and `.tele` name exists
-  (`game_tele`, command scripts), and the stated tester can do each step (solo vs group, e.g. a
-  chaser that outruns a fleeing player).
+- Check title and description against the current diff before opening the PR, and after every
+  push that makes them wrong: reviewers check the code against the description. What the change
+  adds, removes, moves or keeps, and where, comes from the diff, not the evidence: a spawn the
+  sniff has but the table lacked is added, not kept. Drop files, APIs or approaches that are gone;
+  fix stale How to Test steps and `Closes` links. Name every change a player or reviewer could
+  miss, side effects included (removed SAI rows, dropped calls, changed chances or timings), with
+  its reason, including reasons so far given only in a review thread.
+- How to Test steps, the linked issue's included when its box is ticked, run on AzerothCore as
+  written with the change applied: every GM command and `.tele` name exists (`game_tele`, command
+  scripts), every guid is still the spawn the step means (the rows left after the change), and the
+  stated tester can do each step (solo vs group, e.g. a chaser that outruns a fleeing player;
+  `.gm off` before any fight).
 - Check the change against every item and complaint in each linked issue, again after rework that
   changes what the PR does, and fix missing in-scope items. `Closes #N` only when nothing in the
   issue remains; otherwise `Refs #N` with the remainder listed in the description.
