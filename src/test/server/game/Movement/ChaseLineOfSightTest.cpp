@@ -19,14 +19,16 @@
 #include "DBCStores.h"
 #include "GameObjectModel.h"
 #include "MoveSpline.h"
+#include "Random.h"
 #include "TargetedMovementGenerator.h"
 #include "VMapDefinitions.h"
 #include "WorldModel.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
-#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -53,9 +55,16 @@ namespace
         bool const& _closed;
     };
 
+    template <typename T>
+    void Write(std::ofstream& file, T const& value)
+    {
+        file.write(reinterpret_cast<char const*>(&value), sizeof(value));
+    }
+
     GameObjectModel* CreateDoorModel(bool const& closed)
     {
-        std::filesystem::path const dataPath = std::filesystem::temp_directory_path() / "ac_chase_los_test";
+        std::filesystem::path const dataPath = std::filesystem::temp_directory_path() /
+            ("ac_chase_los_" + std::to_string(rand32()));
         std::filesystem::create_directories(dataPath / "vmaps");
 
         G3D::AABox const bound(G3D::Vector3(-0.1f, -20.0f, -10.0f), G3D::Vector3(0.1f, 20.0f, 20.0f));
@@ -72,15 +81,15 @@ namespace
         std::string const name = "door.wmo";
         uint32 const nameLength = name.size();
         uint8 const isWmo = 1;
-        FILE* list = fopen((dataPath / "vmaps" / VMAP::GAMEOBJECT_MODELS).string().c_str(), "wb");
-        fwrite(VMAP::VMAP_MAGIC, 1, 8, list);
-        fwrite(&DOOR_DISPLAY_ID, sizeof(uint32), 1, list);
-        fwrite(&isWmo, sizeof(uint8), 1, list);
-        fwrite(&nameLength, sizeof(uint32), 1, list);
-        fwrite(name.data(), 1, nameLength, list);
-        fwrite(&bound.low(), sizeof(G3D::Vector3), 1, list);
-        fwrite(&bound.high(), sizeof(G3D::Vector3), 1, list);
-        fclose(list);
+        std::ofstream list(dataPath / "vmaps" / VMAP::GAMEOBJECT_MODELS, std::ios::binary);
+        list.write(VMAP::VMAP_MAGIC, 8);
+        Write(list, DOOR_DISPLAY_ID);
+        Write(list, isWmo);
+        Write(list, nameLength);
+        list.write(name.data(), nameLength);
+        Write(list, bound.low());
+        Write(list, bound.high());
+        list.close();
 
         std::string const root = dataPath.string() + "/";
         LoadGameObjectModelList(root);
