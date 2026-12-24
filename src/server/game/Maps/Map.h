@@ -169,6 +169,7 @@ class Map : public GridRefMgr<MapGridType>
 {
     friend class MapReference;
     friend class GridObjectLoader;
+    friend struct Cell;
 public:
     Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent = nullptr);
     ~Map() override;
@@ -563,12 +564,6 @@ public:
 
     size_t GetUpdatableObjectsCount() const { return _updatableCreatures.size() + _updatableGameObjects.size() + _updatableDynamicObjects.size(); }
 
-    MapGridType* GetLoadedMapGrid(uint16 const x, uint16 const y) const
-    {
-        MapGridType* grid = _mapGridManager.GetGrid(x, y);
-        return (grid && grid->IsObjectDataLoaded()) ? grid : nullptr;
-    }
-
     virtual std::string GetDebugInfo() const;
 
     uint32 GetCreatedGridsCount();
@@ -615,6 +610,11 @@ private:
 
     bool EnsureGridLoaded(Cell const& cell);
     MapGridType* GetMapGrid(uint16 const x, uint16 const y);
+    MapGridType* GetLoadedMapGrid(uint16 const x, uint16 const y) const
+    {
+        MapGridType* grid = _mapGridManager.GetGrid(x, y);
+        return (grid && grid->IsObjectDataLoaded()) ? grid : nullptr;
+    }
 
     void ScriptsProcess();
 

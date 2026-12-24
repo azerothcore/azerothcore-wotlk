@@ -15,17 +15,16 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "MapCollisionData.h"
 #include "DBCStores.h"
 #include "DetourNavMeshQuery.h"
 #include "DisableMgr.h"
-#include "MapCollisionData.h"
 #include "MapTree.h"
 #include "ModelInstance.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
 #include "World.h"
 #include "WorldModel.h"
-
 #include <G3D/Vector3.h>
 
 MapCollisionData::MapCollisionData(Map const& map, Map const* parentMap) :

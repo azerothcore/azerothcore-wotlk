@@ -47,9 +47,10 @@ void MapUpdater::activate(std::size_t num_threads)
 
 void MapUpdater::deactivate()
 {
-    _cancelationToken = true;
+    // Drain in-flight tasks before cancelling workers so wait() cannot deadlock
+    wait();
 
-    wait();  // This is where we wait for tasks to complete
+    _cancelationToken = true;
 
     _queue.Cancel();  // Cancel the queue to prevent further task processing
 
@@ -75,6 +76,9 @@ void MapUpdater::wait()
 
 void MapUpdater::schedule_task(UpdateRequest* request)
 {
+    if (!request)
+        return;
+
     Task task;
     task.type = TaskType::CustomRequest;
     task.request = request;

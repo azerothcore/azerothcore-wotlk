@@ -117,78 +117,69 @@ namespace
             _mmapDirScanned = false;
 
             std::filesystem::path base(_scannedPath);
-            std::error_code ec;
 
-            std::filesystem::path mapsDir = base / "maps";
-            if (std::filesystem::is_directory(mapsDir, ec) && !ec)
+            auto scanDir = [this](std::filesystem::path const& dir, auto&& parseAndStore) -> bool
             {
-                _mapDirScanned = true;
-                for (auto const& entry : std::filesystem::directory_iterator(mapsDir, ec))
+                std::error_code ec;
+                if (!std::filesystem::is_directory(dir, ec) || ec)
+                    return false;
+
+                std::filesystem::directory_iterator it(dir, ec);
+                if (ec)
+                    return false;
+
+                for (; it != std::filesystem::directory_iterator(); it.increment(ec))
                 {
                     if (ec)
-                        break;
+                        return false;
 
-                    uint32 mapId = 0;
-                    uint16 gx = 0;
-                    uint16 gy = 0;
-                    std::string const fname = entry.path().filename().string();
-                    if (ParsePackedTileFilename(fname, ".map", mapId, gx, gy))
-                    {
-                        std::size_t const idx = TileIndex(gx, gy);
-                        MapTileIndex& index = _tilesByMap[mapId];
-                        index.mapTiles.set(idx);
-                        index.anyTiles.set(idx);
-                    }
+                    parseAndStore(it->path().filename().string());
                 }
-            }
 
-            ec.clear();
-            std::filesystem::path vmapsDir = base / "vmaps";
-            if (std::filesystem::is_directory(vmapsDir, ec) && !ec)
+                return !ec;
+            };
+
+            _mapDirScanned = scanDir(base / "maps", [this](std::string const& fname)
             {
-                _vmapDirScanned = true;
-                for (auto const& entry : std::filesystem::directory_iterator(vmapsDir, ec))
+                uint32 mapId = 0;
+                uint16 gx = 0;
+                uint16 gy = 0;
+                if (ParsePackedTileFilename(fname, ".map", mapId, gx, gy))
                 {
-                    if (ec)
-                        break;
-
-                    uint32 mapId = 0;
-                    uint16 gx = 0;
-                    uint16 gy = 0;
-                    std::string const fname = entry.path().filename().string();
-                    if (ParseVMapTileFilename(fname, mapId, gx, gy))
-                    {
-                        std::size_t const idx = TileIndex(gx, gy);
-                        MapTileIndex& index = _tilesByMap[mapId];
-                        index.vmapTiles.set(idx);
-                        index.anyTiles.set(idx);
-                    }
+                    std::size_t const idx = TileIndex(gx, gy);
+                    MapTileIndex& index = _tilesByMap[mapId];
+                    index.mapTiles.set(idx);
+                    index.anyTiles.set(idx);
                 }
-            }
+            });
 
-            ec.clear();
-            std::filesystem::path mmapsDir = base / "mmaps";
-            if (std::filesystem::is_directory(mmapsDir, ec) && !ec)
+            _vmapDirScanned = scanDir(base / "vmaps", [this](std::string const& fname)
             {
-                _mmapDirScanned = true;
-                for (auto const& entry : std::filesystem::directory_iterator(mmapsDir, ec))
+                uint32 mapId = 0;
+                uint16 gx = 0;
+                uint16 gy = 0;
+                if (ParseVMapTileFilename(fname, mapId, gx, gy))
                 {
-                    if (ec)
-                        break;
-
-                    uint32 mapId = 0;
-                    uint16 gx = 0;
-                    uint16 gy = 0;
-                    std::string const fname = entry.path().filename().string();
-                    if (ParsePackedTileFilename(fname, ".mmtile", mapId, gx, gy))
-                    {
-                        std::size_t const idx = TileIndex(gx, gy);
-                        MapTileIndex& index = _tilesByMap[mapId];
-                        index.mmapTiles.set(idx);
-                        index.anyTiles.set(idx);
-                    }
+                    std::size_t const idx = TileIndex(gx, gy);
+                    MapTileIndex& index = _tilesByMap[mapId];
+                    index.vmapTiles.set(idx);
+                    index.anyTiles.set(idx);
                 }
-            }
+            });
+
+            _mmapDirScanned = scanDir(base / "mmaps", [this](std::string const& fname)
+            {
+                uint32 mapId = 0;
+                uint16 gx = 0;
+                uint16 gy = 0;
+                if (ParsePackedTileFilename(fname, ".mmtile", mapId, gx, gy))
+                {
+                    std::size_t const idx = TileIndex(gx, gy);
+                    MapTileIndex& index = _tilesByMap[mapId];
+                    index.mmapTiles.set(idx);
+                    index.anyTiles.set(idx);
+                }
+            });
 
             _initialized = true;
         }

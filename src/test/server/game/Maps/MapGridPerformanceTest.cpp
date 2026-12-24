@@ -119,6 +119,24 @@ TEST(GridTerrainDataTest, MissingAndInvalidMagic)
     std::filesystem::path badFile = dir.path / "bad.map";
     WriteBytes(badFile, buf);
     EXPECT_EQ(terrain.Load(badFile.string()), TerrainMapDataReadResult::InvalidMagic);
+
+    // Truncated area chunk must fail cleanly without leaving dirty area state
+    std::vector<char> truncBuf(sizeof(map_fileheader), 0);
+    map_fileheader truncHdr{};
+    truncHdr.mapMagic = MapMagic.asUInt;
+    truncHdr.versionMagic = MapVersionMagic;
+    truncHdr.areaMapOffset = static_cast<uint32>(truncBuf.size());
+    map_areaHeader areaHdr{ MapAreaMagic.asUInt, 0, 555 };
+    AppendPod(truncBuf, areaHdr);
+    truncHdr.areaMapSize = sizeof(areaHdr);
+    std::memcpy(truncBuf.data(), &truncHdr, sizeof(truncHdr));
+
+    std::filesystem::path truncFile = dir.path / "truncated_area.map";
+    WriteBytes(truncFile, truncBuf);
+
+    GridTerrainData truncTerrain;
+    EXPECT_EQ(truncTerrain.Load(truncFile.string()), TerrainMapDataReadResult::InvalidAreaData);
+    EXPECT_EQ(truncTerrain.getArea(0.0f, 0.0f), 0u);
 }
 
 TEST(GridTerrainDataTest, FlatHeightGlobalAreaAndGlobalLiquid)
@@ -520,6 +538,7 @@ protected:
         _dataPath = dir.string();
         if (!_dataPath.empty() && _dataPath.back() != '/')
             _dataPath.push_back('/');
+
         GridTerrainLoader::ResetTileCache();
     }
 

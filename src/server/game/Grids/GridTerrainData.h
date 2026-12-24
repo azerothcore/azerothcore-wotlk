@@ -20,10 +20,10 @@
 
 #include "Common.h"
 #include "Optional.h"
+#include <G3D/Plane.h>
 #include <array>
 #include <cstddef>
 #include <cstdio>
-#include <G3D/Plane.h>
 #include <memory>
 
 #define MAX_HEIGHT            100000.0f                     // can be use for find ground height at surface
@@ -200,6 +200,7 @@ class GridTerrainData
     HeightDataType _heightType{HeightDataType::None};
     bool _hasAreaData{false};
     bool _hasLiquidData{false};
+    bool _hasLiquidMap{false};
 
     // Contiguous V9 followed immediately by V8 in a single allocation
     std::unique_ptr<std::byte[]> _heightBuffer;

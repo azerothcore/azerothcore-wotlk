@@ -29,19 +29,18 @@
 #include "ModelIgnoreFlags.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
+#include "ObjectVisibilityContainer.h"
 #include "Optional.h"
 #include "Position.h"
 #include "SpellDefines.h"
 #include "UnitDefines.h"
 #include "UpdateData.h"
+#include "UpdateFields.h"
 #include "UpdateMask.h"
-#include "ObjectVisibilityContainer.h"
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
-
-#include "UpdateFields.h"
 
 class ALEEventProcessor;
 
