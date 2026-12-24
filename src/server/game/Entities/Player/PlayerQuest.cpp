@@ -2486,7 +2486,7 @@ void Player::SendQuestReward(Quest const* quest, uint32 XP)
         rewardMoney += quest->GetRewMoneyMaxLevel();
 
     questGiverQuestComplete.RewardMoney = rewardMoney;
-    questGiverQuestComplete.RewardHonor = 10 * quest->CalculateHonorGain(GetQuestLevel(quest));
+    questGiverQuestComplete.RewardHonor = 10 * quest->CalculateHonorGain(GetLevel());
     questGiverQuestComplete.RewardTalents = quest->GetBonusTalents();
     questGiverQuestComplete.RewardArena = quest->GetRewArenaPoints();
     SendDirectMessage(questGiverQuestComplete.Write());
