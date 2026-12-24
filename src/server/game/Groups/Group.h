@@ -18,10 +18,11 @@
 #ifndef AZEROTHCORE_GROUP_H
 #define AZEROTHCORE_GROUP_H
 
-#include "DBCEnums.h"
 #include "DataMap.h"
+#include "DBCEnums.h"
 #include "GroupRefMgr.h"
 #include "LootMgr.h"
+#include "Optional.h"
 #include "QueryResult.h"
 #include "SharedDefines.h"
 #include "Timer.h"
@@ -162,13 +163,17 @@ public:
 
     void DisallowNeed(ObjectGuid playerGuid) { _disallowedNeedPlayers.insert(playerGuid); }
     [[nodiscard]] bool CanPlayerNeed(ObjectGuid playerGuid) const { return !_disallowedNeedPlayers.contains(playerGuid); }
+    // itemSlot as the player's client knows it, see Loot::GetSlotFor
+    [[nodiscard]] uint32 GetSlotFor(ObjectGuid playerGuid) const;
+    [[nodiscard]] bool IsVotePending(ObjectGuid playerGuid) const;
     [[nodiscard]] bool IsVoteAllowed(ObjectGuid playerGuid, uint8 choice) const;
 
     void UpdateTimeout(uint32 diff) { _timeoutTimer.Update(diff); }
     [[nodiscard]] bool IsTimedOut() const { return _timeoutTimer.Passed(); }
     [[nodiscard]] uint32 GetTimeLeft() const { return IsTimedOut() ? 0 : uint32(_timeoutTimer.GetExpiry()); }
 
-    ObjectGuid itemGUID;
+    ObjectGuid itemGUID;                                // made-up item guid, unique for each roll
+    ObjectGuid lootedGUID;                              // corpse or chest, shared by all its rolls; the one clients get
     uint32 itemid;
     int32  itemRandomPropId;
     uint32 itemRandomSuffix;
@@ -326,9 +331,10 @@ public:
     void NeedBeforeGreed(Loot* loot, WorldObject* pLootedObject);
     void MasterLoot(Loot* loot, WorldObject* pLootedObject);
     [[nodiscard]] bool IsMasterLootCandidate(Player const* player, WorldObject const* lootSource) const;
-    Rolls::iterator GetRoll(ObjectGuid Guid);
     void CountTheRoll(Rolls::iterator roll);
-    bool CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choise);
+    // Guid is Roll::itemGUID or Roll::lootedGUID. With lootedGUID, itemSlot is the slot the player's client got for the
+    // roll; without it, the vote counts for the first roll on that object the player has not voted on yet.
+    bool CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choise, Optional<uint32> itemSlot = std::nullopt);
     void EndRoll(Loot* loot);
     void EndRoll(ObjectGuid lootSourceGuid);
     void RemovePlayerFromRolls(ObjectGuid guid);
@@ -377,6 +383,7 @@ protected:
 
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);
+    Rolls::iterator GetRoll(ObjectGuid Guid, ObjectGuid playerGUID, Optional<uint32> itemSlot);
     void FinishRollOnTimeout(Rolls::iterator itr);
     void UpdateLootRolls(uint32 diff);
 
