@@ -249,6 +249,11 @@ jobs:
           sudo npm install -g pm2
         timeout-minutes: 120
 
+      # see the linux-build action
+      - name: Remove unused files from ccache
+        if: github.ref == 'refs/heads/master'
+        run: ccache --evict-older-than 21600s || true
+
       - name: Test module removal
         run: |
           ./acore.sh module remove mod-autobalance

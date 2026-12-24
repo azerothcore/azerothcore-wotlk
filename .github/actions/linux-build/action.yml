@@ -167,6 +167,13 @@ runs:
         # '--' passes '--keep-going' to the underlying build system (make)
         cmake --build . --config "Release" -j "$(($(nproc) + 2))" ${{ inputs.keepgoing == 'true' && '-- --keep-going' || '' }}
 
+    # otherwise the cache keeps every old version of a file and grows with each run
+    # 21600s is the 6 hour limit of a job, so nothing this build used gets removed
+    - name: Remove unused files from ccache
+      if: github.ref == 'refs/heads/master'
+      shell: bash
+      run: ccache --evict-older-than 21600s || true
+
     - name: install
       shell: bash
       working-directory: "${{ github.workspace }}/build"
