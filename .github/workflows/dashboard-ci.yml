@@ -21,9 +21,9 @@ on:
       - opened
       - reopened
       - synchronize
-    # Only what the acore.sh tooling, its build and its zero-conf startup depend
-    # on. Other PRs are covered by the core build workflows. Order matters: the
-    # last pattern that matches a file wins.
+    # Only what the acore.sh tooling, its build and its start without config
+    # files depend on. Other PRs still get the core builds, which start the
+    # servers with config files. The last pattern that matches a file wins.
     paths:
       - 'acore.sh'
       - 'acore.json'
@@ -38,6 +38,7 @@ on:
       - 'modules/**'
       - 'data/sql/create/**'
       - 'src/common/Configuration/**'
+      - 'src/common/Logging/**'
       - 'src/server/apps/**'
       # Installed here but never read: the servers start without config files.
       - '!src/server/apps/**/*.conf.dist'

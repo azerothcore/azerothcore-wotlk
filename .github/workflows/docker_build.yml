@@ -195,7 +195,7 @@ jobs:
           # modules). AutoSetup creates the acore_* databases. On master this is
           # the image pushed earlier in this same job; on a labeled PR it is the
           # current published :master, validating the pipeline mechanics (per-PR
-          # SQL content is already covered by dashboard-ci's dry-run).
+          # SQL content is already covered by the core builds' dry runs).
           docker pull "acore/ac-wotlk-db-import:master"
           DB_IMPORT_DIGEST="$(docker image inspect -f '{{index .RepoDigests 0}}' \
             acore/ac-wotlk-db-import:master)"

@@ -19,9 +19,9 @@ The report is pasted into the PR, so the review must be pinned to a commit: unco
 - Draft PRs get no build or codestyle CI: core builds (pch, nopch and the e2e run they trigger),
   modules build, codestyle, SQL codestyle and Dashboard CI all skip drafts. Mark the PR ready for
   review before asking for review or merge; that starts the core builds, plus the modules build and
-  codestyle checks whose paths the diff touches. Dashboard CI waits for the next push. Windows,
-  macOS, tools and Docker builds need the `run-build` label and start only on a push or on adding
-  the label once the PR is ready.
+  codestyle checks whose paths the diff touches. Dashboard CI, also limited to its own paths, waits
+  for the next push. Windows, macOS, tools and Docker builds need the `run-build` label and start
+  only on a push or on adding the label once the PR is ready.
 
 ## PR description
 
