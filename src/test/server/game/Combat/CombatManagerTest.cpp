@@ -1043,6 +1043,36 @@ TEST_F(CombatManagerIntegrationTest, InheritCombatStatesFrom_KeepsVanishedEnemyO
     }
 }
 
+// B vanished from its fight with A and C: C helps A and fights on for the full time, whether or not C vanished too
+TEST_F(CombatManagerIntegrationTest, InheritCombatStatesFrom_RefreshesOnlyTheHelper)
+{
+    for (bool const helperVanishedToo : { false, true })
+    {
+        TestCreature* creatureC = new TestCreature();
+        creatureC->SetupForCombatTest(_map, 3, 12347);
+        creatureC->SetFaction(90001);
+        for (TestCreature* creature : { _creatureA, _creatureB, creatureC })
+            creature->SetControlledByPlayer(true);
+
+        ASSERT_TRUE(_creatureA->TestGetCombatMgr().SetInCombatWith(_creatureB));
+        ASSERT_TRUE(creatureC->TestGetCombatMgr().SetInCombatWith(_creatureB));
+        creatureC->TestGetCombatMgr().Update(4000);
+        _creatureB->TestGetCombatMgr().SuppressPvPCombat();
+        if (helperVanishedToo)
+            creatureC->TestGetCombatMgr().SuppressPvPCombat();
+
+        creatureC->TestGetCombatMgr().InheritCombatStatesFrom(_creatureA);
+        creatureC->TestGetCombatMgr().Update(4000);
+
+        EXPECT_TRUE(creatureC->TestGetCombatMgr().HasCombat()) << helperVanishedToo;
+        EXPECT_FALSE(_creatureB->TestGetCombatMgr().HasCombat()) << helperVanishedToo;
+
+        _creatureA->TestGetCombatMgr().EndAllCombat();
+        creatureC->CleanupCombatState();
+        delete creatureC;
+    }
+}
+
 // ============================================================================
 // GAP COVERAGE: EndCombatBeyondRange
 // ============================================================================

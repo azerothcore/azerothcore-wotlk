@@ -122,6 +122,18 @@ void CombatReference::Refresh()
         CombatManager::NotifyAICombat(second, first);
 }
 
+// brings only one side back into combat
+void CombatReference::RefreshFor(Unit* who)
+{
+    bool& suppressed = who == first ? _suppressFirst : _suppressSecond;
+    if (!suppressed)
+        return;
+
+    suppressed = false;
+    if (who->GetCombatManager().UpdateOwnerCombatState())
+        CombatManager::NotifyAICombat(who, GetOther(who));
+}
+
 void CombatReference::SuppressFor(Unit* who)
 {
     Suppress(who);
@@ -300,11 +312,18 @@ void CombatManager::InheritCombatStatesFrom(Unit const* who)
             (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
             continue;
 
-        // a refresh would end the suppression on both sides
+        // the target stays out of combat: refresh the existing ref for our side only
         bool const targetSuppressed = ref.second->IsSuppressedFor(target);
-        PvPCombatReference const* ownRef = Acore::Containers::MapGetValuePtr(_pvpRefs, ref.first);
+        PvPCombatReference* ownRef = Acore::Containers::MapGetValuePtr(_pvpRefs, ref.first);
         if (targetSuppressed && ownRef && ownRef->IsSuppressedFor(target))
+        {
+            if (_owner->IsAlive() && target->IsAlive())
+            {
+                ownRef->RefreshTimer();
+                ownRef->RefreshFor(_owner);
+            }
             continue;
+        }
 
         SetInCombatWith(target, targetSuppressed);
     }
