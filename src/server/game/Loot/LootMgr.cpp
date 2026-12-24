@@ -1362,7 +1362,7 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
                             });
 
                         // The player has all the items they need, counting the bank: hide it only from them.
-                        // The master looter still sees it while they can give it to someone else.
+                        // The master looter still sees it while someone who could loot it at the kill has it listed.
                         if (lv.permission != MASTER_PERMISSION || !isNeededByOthers)
                         {
                             const_cast<QuestItem*>(&(*qi))->is_looted = true;

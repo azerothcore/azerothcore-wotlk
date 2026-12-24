@@ -24,12 +24,14 @@
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
-#include "SharedDefines.h"
 #include "TestCreature.h"
 #include "TestPlayer.h"
+#include "WorldConfig.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <cstddef>
 #include <memory>

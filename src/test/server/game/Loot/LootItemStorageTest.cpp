@@ -681,7 +681,7 @@ TEST_F(LootItemStorageTest, ReloadedQuestItemIsNotCountedWithTheItemsInTheBank)
     uint16 const bankSlot = (INVENTORY_SLOT_BAG_0 << 8) | BANK_SLOT_ITEM_START;
     Looter->BankItem({ ItemPosCount(bankSlot, 1) }, Item::CreateItem(LOOT_ITEM_ID_A, 1, Looter), false);
     ReloadContainerLoot(container);
-    ASSERT_EQ(loot.quest_items.size(), 1u);
+    EXPECT_EQ(loot.quest_items.size(), 1u);
     EXPECT_EQ(loot.unlootedCount, 0u);
 
     sObjectMgr->RemoveQuestTemplateForTest(QUEST_ID);
