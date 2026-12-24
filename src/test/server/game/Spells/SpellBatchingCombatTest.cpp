@@ -121,6 +121,10 @@ protected:
         _controlled = CreateCreature(11, TEST_FACTION_HOSTILE_TO_MONSTERS);
         _controlled->SetOwnerGUID(_player->GetGUID());
 
+        // the player has no weapon skill: a victim of a high level would avoid nearly every swing
+        _player->m_modMeleeHitChance = 100.0f;
+        _victim->SetLevel(1);
+
         _range.RangeMax[0] = 40.0f;
         _range.RangeMax[1] = 40.0f;
         _damage = HostileSpell(90402, SPELL_EFFECT_SCHOOL_DAMAGE, 0);
