@@ -1368,6 +1368,9 @@ public:
     /*********************************************************/
     SpellHistory* GetSpellHistory() { return _spellHistory; }
     [[nodiscard]] SpellHistory const* GetSpellHistory() const { return _spellHistory; }
+    // lets Update() skip the separately allocated SpellHistory of a unit without cooldowns
+    void SetSpellHistoryNeedsUpdate(bool apply) { _spellHistoryNeedsUpdate = apply; }
+    [[nodiscard]] bool SpellHistoryNeedsUpdate() const { return _spellHistoryNeedsUpdate; }
 
     void BuildCooldownPacket(WorldPacket& data, uint8 flags, uint32 spellId, uint32 cooldown);
     void BuildCooldownPacket(WorldPacket& data, uint8 flags, PacketCooldowns const& cooldowns);
@@ -2280,6 +2283,7 @@ private:
     //TimeTrackerSmall m_movesplineTimer;
     bool _flightSplineSyncDue = false;                  // set by Heartbeat(), sent after the spline update
     bool _disableGravity = false;                       // server-set gravity state for client-controlled units
+    bool _spellHistoryNeedsUpdate = false;
 
     Diminishing m_Diminishing;
 
