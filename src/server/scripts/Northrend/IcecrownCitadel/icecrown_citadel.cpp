@@ -3568,11 +3568,11 @@ public:
                         if (Player* p = target->ToPlayer())
                         {
                             if (Item* i = p->GetWeaponForAttack(BASE_ATTACK))
-                                c->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 0, i->GetEntry());
+                                c->SetVirtualItem(BASE_ATTACK, i->GetEntry());
                             if (Item* i = p->GetWeaponForAttack(OFF_ATTACK))
-                                c->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 1, i->GetEntry());
+                                c->SetVirtualItem(OFF_ATTACK, i->GetEntry());
                             if (Item* i = p->GetWeaponForAttack(RANGED_ATTACK))
-                                c->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 2, i->GetEntry());
+                                c->SetVirtualItem(RANGED_ATTACK, i->GetEntry());
 
                             target->CastSpell(c, 60352, true); // Mirror Image, clone visual appearance
                         }
