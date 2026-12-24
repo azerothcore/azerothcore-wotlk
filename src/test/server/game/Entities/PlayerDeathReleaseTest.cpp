@@ -1,0 +1,318 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "Battleground.h"
+#include "BattlegroundAB.h"
+#include "BattlegroundMgr.h"
+#include "Corpse.h"
+#include "DBCStores.h"
+#include "GameGraveyard.h"
+#include "MovementGenerator.h"
+#include "Opcodes.h"
+#include "ScriptDefines/AllBattlegroundScript.h"
+#include "ScriptDefines/PlayerScript.h"
+#include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
+#include <algorithm>
+#include <memory>
+#include <utility>
+#include <vector>
+
+namespace
+{
+constexpr uint32 TEST_ZONE_ID        = 65001;
+constexpr uint32 TEST_BG_INSTANCE_ID = 9877;
+constexpr uint32 TEST_MODEL_ID       = 98766;
+
+constexpr uint32 GRAVEYARD_NEAR      = 990001;
+constexpr uint32 GRAVEYARD_FAR       = 990002;
+constexpr uint32 GRAVEYARD_SCRIPTED  = 990003;
+constexpr uint32 GRAVEYARD_HORDE     = 990004;
+
+struct SentPacket
+{
+    WorldSession* Session = nullptr;
+    WorldPacket Packet;
+};
+
+class DeathPacketCapture : public ServerScript
+{
+public:
+    DeathPacketCapture() : ServerScript("DeathPacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (Active && (packet.GetOpcode() == SMSG_DEATH_RELEASE_LOC || packet.GetOpcode() == SMSG_PRE_RESURRECT))
+            Packets.push_back({ session, packet });
+    }
+
+    inline static bool Active = false;
+    inline static std::vector<SentPacket> Packets;
+};
+
+// Sends every release to GRAVEYARD_SCRIPTED while it is active
+class GraveyardRedirect : public PlayerScript
+{
+public:
+    GraveyardRedirect() : PlayerScript("DeathReleaseGraveyardRedirect", { PLAYERHOOK_ON_BEFORE_CHOOSE_GRAVEYARD }) { }
+
+    void OnPlayerBeforeChooseGraveyard(Player* /*player*/, TeamId /*teamId*/, bool /*nearCorpse*/,
+        uint32& graveyardOverride) override
+    {
+        if (!Active)
+            return;
+
+        ++Calls;
+        graveyardOverride = GRAVEYARD_SCRIPTED;
+    }
+
+    inline static bool Active = false;
+    inline static uint32 Calls = 0;
+};
+
+class PlayerDeathReleaseTest : public IntegrationTestFixture
+{
+protected:
+    static void SetUpTestSuite()
+    {
+        if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+            (new IdleMovementFactory())->RegisterSelf();
+
+        ScriptRegistry<AllBattlegroundScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
+
+        static bool registered = false;
+        if (!std::exchange(registered, true))
+        {
+            new DeathPacketCapture();
+            new GraveyardRedirect();
+        }
+
+        // Creating the corpse looks up the size of the player
+        auto* modelData = new CreatureModelDataEntry{};
+        modelData->Id = TEST_MODEL_ID;
+        modelData->CollisionHeight = 2.0f;
+        sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, modelData);
+
+        auto* displayInfo = new CreatureDisplayInfoEntry{};
+        displayInfo->Displayid = TEST_MODEL_ID;
+        displayInfo->ModelId = TEST_MODEL_ID;
+        displayInfo->scale = 1.0f;
+        sCreatureDisplayInfoStore.SetEntry(TEST_MODEL_ID, displayInfo);
+    }
+
+    static void TearDownTestSuite()
+    {
+        sCreatureDisplayInfoStore.SetEntry(TEST_MODEL_ID, nullptr);
+        sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, nullptr);
+    }
+
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+
+        AddGraveyard(GRAVEYARD_NEAR, 150.0f, TEAM_ALLIANCE);
+        AddGraveyard(GRAVEYARD_FAR, 900.0f, TEAM_ALLIANCE);
+        AddGraveyard(GRAVEYARD_SCRIPTED, 500.0f, TEAM_ALLIANCE);
+        AddGraveyard(GRAVEYARD_HORDE, 110.0f, TEAM_HORDE);
+
+        Actor = CreatePlayer(9901, "ReleaseActor");
+        Viewer = CreatePlayer(9902, "ReleaseViewer");
+        Actor->GetObjectVisibilityContainer().GetVisiblePlayersMap()[Viewer->GetGUID()] = Viewer;
+
+        DeathPacketCapture::Packets.clear();
+        DeathPacketCapture::Active = true;
+        GraveyardRedirect::Calls = 0;
+    }
+
+    void TearDown() override
+    {
+        DeathPacketCapture::Active = false;
+        DeathPacketCapture::Packets.clear();
+        GraveyardRedirect::Active = false;
+
+        if (Corpse* corpse = Actor->GetCorpse())
+        {
+            GetTestMap()->RemoveCorpse(corpse);
+            delete corpse;
+        }
+
+        Actor->GetObjectVisibilityContainer().GetVisiblePlayersMap().clear();
+        Actor->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, 0, false, false, TEAM_NEUTRAL);
+
+        if (Bg)
+        {
+            sBattlegroundMgr->RemoveBattleground(Bg->GetBgTypeID(), TEST_BG_INSTANCE_ID);
+            Bg->SetBgMap(nullptr);
+            Bg.reset();
+        }
+
+        for (auto const& [id, teamId] : _graveyards)
+        {
+            sGraveyard->RemoveGraveyardLink(id, TEST_ZONE_ID, teamId, false);
+            Graveyards().erase(id);
+        }
+
+        IntegrationTestFixture::TearDown();
+    }
+
+    static Graveyard::GraveyardContainer& Graveyards()
+    {
+        return const_cast<Graveyard::GraveyardContainer&>(sGraveyard->GetGraveyardData());
+    }
+
+    void AddGraveyard(uint32 id, float x, TeamId teamId)
+    {
+        GraveyardStruct& graveyard = Graveyards()[id];
+        graveyard.ID = id;
+        graveyard.Map = 0;
+        graveyard.x = x;
+        graveyard.y = 100.0f;
+        graveyard.z = 5.0f;
+        sGraveyard->AddGraveyardLink(id, TEST_ZONE_ID, teamId, false);
+        _graveyards.emplace_back(id, teamId);
+    }
+
+    TestPlayer* CreatePlayer(ObjectGuid::LowType guidLow, char const* name)
+    {
+        TestPlayer* player = CreateTestPlayer(guidLow, name);
+        player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+        player->SetRaceForTest(RACE_HUMAN);
+        player->setTeamId(TEAM_ALLIANCE);
+        player->SetDisplayId(TEST_MODEL_ID);
+        player->SetNativeDisplayId(TEST_MODEL_ID);
+        player->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+        player->SetMaxHealth(1000);
+        player->SetHealth(1000);
+        player->SetLevel(30);
+        player->Relocate(100.0f, 100.0f, 0.0f, 0.0f);
+        // Relocate marks the zone as outdated
+        player->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+        return player;
+    }
+
+    void JoinBattleground(std::unique_ptr<Battleground> bg, bool arena, TeamId bgTeamId)
+    {
+        Bg = std::move(bg);
+        Bg->SetBgTypeID(arena ? BATTLEGROUND_NA : BATTLEGROUND_AB);
+        Bg->SetArenaorBGType(arena);
+        Bg->SetInstanceID(TEST_BG_INSTANCE_ID);
+        Bg->SetBgMap(reinterpret_cast<BattlegroundMap*>(GetTestMap()));
+        sBattlegroundMgr->AddBattleground(Bg.get());
+        Actor->SetBattlegroundId(TEST_BG_INSTANCE_ID, Bg->GetBgTypeID(), 0, false, false, bgTeamId);
+    }
+
+    void Die()
+    {
+        Actor->SetHealth(0);
+        Actor->setDeathState(DeathState::JustDied);
+        Actor->KillPlayer();
+    }
+
+    static std::vector<WorldPacket> Sent(Player const* receiver, uint16 opcode)
+    {
+        std::vector<WorldPacket> result;
+        for (SentPacket const& sent : DeathPacketCapture::Packets)
+            if (sent.Session == receiver->GetSession() && sent.Packet.GetOpcode() == opcode)
+                result.push_back(sent.Packet);
+
+        return result;
+    }
+
+    static void ExpectReleasePosition(WorldPacket packet, uint32 graveyardId)
+    {
+        GraveyardStruct const* graveyard = sGraveyard->GetGraveyard(graveyardId);
+        ASSERT_NE(graveyard, nullptr);
+        ASSERT_EQ(packet.size(), 16u);
+
+        uint32 mapId = 0;
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        packet >> mapId >> x >> y >> z;
+        EXPECT_EQ(mapId, graveyard->Map);
+        EXPECT_FLOAT_EQ(x, graveyard->x);
+        EXPECT_FLOAT_EQ(y, graveyard->y);
+        EXPECT_FLOAT_EQ(z, graveyard->z);
+    }
+
+    TestPlayer* Actor = nullptr;
+    TestPlayer* Viewer = nullptr;
+    std::unique_ptr<Battleground> Bg;
+
+private:
+    std::vector<std::pair<uint32, TeamId>> _graveyards;
+};
+}
+
+TEST_F(PlayerDeathReleaseTest, DeathSendsTheReleasePosition)
+{
+    Die();
+
+    std::vector<WorldPacket> const sent = Sent(Actor, SMSG_DEATH_RELEASE_LOC);
+    ASSERT_EQ(sent.size(), 1u);
+    ExpectReleasePosition(sent[0], GRAVEYARD_NEAR);
+    EXPECT_TRUE(Sent(Viewer, SMSG_DEATH_RELEASE_LOC).empty());
+}
+
+TEST_F(PlayerDeathReleaseTest, OnlyTheReleaseAsksTheGraveyardHook)
+{
+    GraveyardRedirect::Active = true;
+
+    Die();
+
+    std::vector<WorldPacket> sent = Sent(Actor, SMSG_DEATH_RELEASE_LOC);
+    ASSERT_EQ(sent.size(), 1u);
+    ExpectReleasePosition(sent[0], GRAVEYARD_NEAR);
+    EXPECT_EQ(GraveyardRedirect::Calls, 0u);
+
+    Actor->RepopAtGraveyard();
+
+    sent = Sent(Actor, SMSG_DEATH_RELEASE_LOC);
+    ASSERT_EQ(sent.size(), 2u);
+    ExpectReleasePosition(sent[1], GRAVEYARD_SCRIPTED);
+    EXPECT_EQ(GraveyardRedirect::Calls, 1u);
+}
+
+TEST_F(PlayerDeathReleaseTest, ArenaDeathUsesTheArenaTeamAndNotTheHook)
+{
+    GraveyardRedirect::Active = true;
+    JoinBattleground(std::make_unique<Battleground>(), true, TEAM_HORDE);
+
+    Die();
+
+    std::vector<WorldPacket> const sent = Sent(Actor, SMSG_DEATH_RELEASE_LOC);
+    ASSERT_EQ(sent.size(), 1u);
+    ExpectReleasePosition(sent[0], GRAVEYARD_HORDE);
+    EXPECT_EQ(GraveyardRedirect::Calls, 0u);
+}
+
+TEST_F(PlayerDeathReleaseTest, BattlegroundDeathAndReleaseAgree)
+{
+    // The battleground picks its own graveyard, not the one of the zone
+    AddGraveyard(BG_AB_GraveyardIds[BG_AB_SPIRIT_ALIANCE], 300.0f, TEAM_ALLIANCE);
+    JoinBattleground(std::make_unique<BattlegroundAB>(), false, TEAM_ALLIANCE);
+
+    Die();
+    Actor->RepopAtGraveyard();
+
+    std::vector<WorldPacket> const sent = Sent(Actor, SMSG_DEATH_RELEASE_LOC);
+    ASSERT_EQ(sent.size(), 2u);
+    ExpectReleasePosition(sent[0], BG_AB_GraveyardIds[BG_AB_SPIRIT_ALIANCE]);
+    ExpectReleasePosition(sent[1], BG_AB_GraveyardIds[BG_AB_SPIRIT_ALIANCE]);
+}
