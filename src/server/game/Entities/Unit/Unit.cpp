@@ -558,7 +558,8 @@ void Unit::Update(uint32 p_time)
     }
 
     _UpdateSpells( p_time );
-    _spellHistory->Update();
+    if (_spellHistoryNeedsUpdate)
+        _spellHistory->Update();
 
     // update combat timer only for players and pets (only pets with PetAI)
     if (IsInCombat() && (IsPlayer() || ((IsPet() || HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN)) && IsControlledByPlayer())))
