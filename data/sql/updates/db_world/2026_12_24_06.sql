@@ -1,3 +1,4 @@
+-- DB update 2026_12_24_05 -> 2026_12_24_06
 --
 DELETE FROM `creature_text_option_sets` WHERE `SetID` = 9;
 INSERT INTO `creature_text_option_sets` (`SetID`, `Cooldown`, `TriggerChance`, `PlayerOnly`, `comment`) VALUES
