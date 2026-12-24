@@ -19,6 +19,8 @@
 #include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemTemplate.h"
+#include "MotionMaster.h"
+#include "MovementGenerator.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
@@ -40,6 +42,7 @@ enum TestItems : uint32
     ITEM_FAST_OFF_HAND,
     ITEM_SLOW_OFF_HAND,
     ITEM_BOW,
+    ITEM_FAST_BOW,
     ITEM_SHIELD,
     ITEM_TEST_END
 };
@@ -85,6 +88,7 @@ protected:
         AddTemplate(ITEM_FAST_OFF_HAND, INVTYPE_WEAPONOFFHAND, 1500);
         AddTemplate(ITEM_SLOW_OFF_HAND, INVTYPE_WEAPONOFFHAND, 2700);
         AddTemplate(ITEM_BOW, INVTYPE_RANGED, 3000);
+        AddTemplate(ITEM_FAST_BOW, INVTYPE_RANGED, 2000);
         AddTemplate(ITEM_SHIELD, INVTYPE_SHIELD, 0);
 
         SpellInfo* swapCooldown = SpellInfoBuilder().WithId(SPELL_WEAPON_SWAP_COOLDOWN).Build();
@@ -96,6 +100,11 @@ protected:
         _player->SetLevel(80);
         _player->SetHealth(1);
         _player->SetCanDualWield(true);
+
+        if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+            (new IdleMovementFactory())->RegisterSelf();
+
+        _player->GetMotionMaster()->Initialize();
 
         RangedTimerCapture::Session = _player->GetSession();
         RangedTimerCapture::Timers.clear();
@@ -202,25 +211,62 @@ TEST_F(WeaponSwapTimerTest, WeaponInAHandRestartsTheRangedTimer)
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_FAST_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_BOW, EQUIPMENT_SLOT_RANGED));
     _player->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    _player->Update(1);
     _player->setAttackTimer(RANGED_ATTACK, 100);
     RangedTimerCapture::Timers.clear();
 
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SLOW_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
+    _player->Update(1);
 
-    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 3000);
+    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 2999);
     ASSERT_EQ(RangedTimerCapture::Timers.size(), 1u);
     EXPECT_EQ(RangedTimerCapture::Timers[0], 3000u);
 
     // A shield is no weapon
     _player->setAttackTimer(RANGED_ATTACK, 100);
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SHIELD, EQUIPMENT_SLOT_OFFHAND));
-    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 100);
+    _player->Update(1);
+    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 99);
     EXPECT_EQ(RangedTimerCapture::Timers.size(), 1u);
+}
+
+TEST_F(WeaponSwapTimerTest, EquipmentSetRestartsTheRangedTimerOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_FAST_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_FAST_OFF_HAND, EQUIPMENT_SLOT_OFFHAND));
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_BOW, EQUIPMENT_SLOT_RANGED));
+    _player->Update(1);
+    RangedTimerCapture::Timers.clear();
+
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SLOW_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SLOW_OFF_HAND, EQUIPMENT_SLOT_OFFHAND));
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_FAST_BOW, EQUIPMENT_SLOT_RANGED));
+    _player->Update(1);
+
+    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 1999); // the new bow
+    ASSERT_EQ(RangedTimerCapture::Timers.size(), 1u);
+    EXPECT_EQ(RangedTimerCapture::Timers[0], 2000u);
+}
+
+// A two-handed weapon removes the off-hand, and its haste, after it was equipped
+TEST_F(WeaponSwapTimerTest, HasteLostDuringTheSwapCountsForTheRangedTimer)
+{
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_BOW, EQUIPMENT_SLOT_RANGED));
+    _player->ApplyAttackTimePercentMod(RANGED_ATTACK, 25.0f, true);
+
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SLOW_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
+    _player->ApplyAttackTimePercentMod(RANGED_ATTACK, 25.0f, false);
+    _player->Update(1);
+
+    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 2999);
+    ASSERT_EQ(RangedTimerCapture::Timers.size(), 1u);
+    EXPECT_EQ(RangedTimerCapture::Timers[0], 3000u); // not 2400
 }
 
 TEST_F(WeaponSwapTimerTest, RangedTimerRestartsOutOfCombatToo)
 {
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_FAST_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
+    _player->Update(1);
     ASSERT_EQ(RangedTimerCapture::Timers.size(), 1u);
     EXPECT_EQ(RangedTimerCapture::Timers[0], 0u); // no ranged weapon
 
@@ -229,9 +275,10 @@ TEST_F(WeaponSwapTimerTest, RangedTimerRestartsOutOfCombatToo)
     _player->setAttackTimer(RANGED_ATTACK, 100);
 
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SLOW_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
+    _player->Update(1);
 
-    EXPECT_EQ(_player->getAttackTimer(BASE_ATTACK), 100);
-    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 3000);
+    EXPECT_EQ(_player->getAttackTimer(BASE_ATTACK), 99);
+    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 2999);
     ASSERT_EQ(RangedTimerCapture::Timers.size(), 2u);
     EXPECT_EQ(RangedTimerCapture::Timers[1], 3000u);
 }
