@@ -4166,6 +4166,23 @@ void Spell::_cast(bool skipCheck)
     // we must send smsg_spell_go packet before m_castItem delete in TakeCastItem()...
     SendSpellGo();
 
+    // The attack ends with the cast, not when the spell arrives or a channel ends
+    if (unitCaster && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
+    {
+        // The client leaves its auto attack mode, in which it starts Auto Shot again by itself
+        if (Player* player = unitCaster->ToPlayer())
+            player->SendAttackSwingCancelAttack();
+
+        // Depending on its settings, the client keeps Auto Shot on. Finished first, so that no error text shows
+        if (unitCaster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+        {
+            unitCaster->FinishSpell(CURRENT_AUTOREPEAT_SPELL, false);
+            unitCaster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+        }
+
+        unitCaster->AttackStop();
+    }
+
     bool resetAttackTimers = unitCaster && IsAutoActionResetSpell() && !m_spellInfo->HasAttribute(SPELL_ATTR2_DO_NOT_RESET_COMBAT_TIMERS);
     if (resetAttackTimers)
     {
@@ -4773,10 +4790,6 @@ void Spell::finish(bool ok)
     // xinef: clear reactive auras states after spell cast
     if (m_spellInfo->CasterAuraState == AURA_STATE_DEFENSE || m_spellInfo->CasterAuraState == AURA_STATE_HUNTER_PARRY)
         unitCaster->ModifyAuraState(AuraStateType(m_spellInfo->CasterAuraState), false);
-
-    // Stop Attack for some spells
-    if (m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
-        unitCaster->AttackStop();
 }
 
 void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo const* spellInfo, uint8 castCount,
