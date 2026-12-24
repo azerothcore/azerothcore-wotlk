@@ -4458,9 +4458,7 @@ void Player::BuildPlayerRepop()
     RemoveGhoul();
     SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
 
-    WorldPacket data(SMSG_PRE_RESURRECT, GetPackGUID().size());
-    data << GetPackGUID();
-    SendDirectMessage(&data);
+    SendPreResurrect();
     if (getRace(true) == RACE_NIGHTELF)
     {
         CastSpell(this, 20584, true);
@@ -4504,6 +4502,14 @@ void Player::BuildPlayerRepop()
     sScriptMgr->OnPlayerReleasedGhost(this);
 }
 
+// The client removes the missiles that are still flying at the player
+void Player::SendPreResurrect() const
+{
+    WorldPacket data(SMSG_PRE_RESURRECT, GetPackGUID().size());
+    data << GetPackGUID();
+    SendMessageToSet(&data, true);
+}
+
 static constexpr uint32 SPELL_DK_RAISE_ALLY = 46619;
 
 bool Player::IsGhouled() const
@@ -4523,6 +4529,10 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
         return;
 
     RemoveGhoul();
+
+    // A release has sent it already
+    if (!IsAlive() && !HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        SendPreResurrect();
 
     WorldPacket data(SMSG_DEATH_RELEASE_LOC, 4 * 4);        // remove spirit healer position
     data << uint32(-1);

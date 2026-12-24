@@ -316,3 +316,31 @@ TEST_F(PlayerDeathReleaseTest, BattlegroundDeathAndReleaseAgree)
     ExpectReleasePosition(sent[0], BG_AB_GraveyardIds[BG_AB_SPIRIT_ALIANCE]);
     ExpectReleasePosition(sent[1], BG_AB_GraveyardIds[BG_AB_SPIRIT_ALIANCE]);
 }
+
+TEST_F(PlayerDeathReleaseTest, ReleaseTellsObserversToDropMissiles)
+{
+    // Corpses are saved to the database elsewhere
+    GetTestMap()->SetMapType(MAP_BATTLEGROUND);
+    Die();
+    Actor->BuildPlayerRepop();
+    Actor->SetPlayerFlag(PLAYER_FLAGS_GHOST);
+    // Leaving the ghost form is no second pre-resurrect
+    Actor->ResurrectPlayer(0.5f);
+
+    std::vector<WorldPacket> sent = Sent(Viewer, SMSG_PRE_RESURRECT);
+    ASSERT_EQ(sent.size(), 1u);
+
+    ObjectGuid guid;
+    sent[0] >> guid.ReadAsPacked();
+    EXPECT_EQ(guid, Actor->GetGUID());
+    EXPECT_EQ(Sent(Actor, SMSG_PRE_RESURRECT).size(), 1u);
+}
+
+TEST_F(PlayerDeathReleaseTest, ResurrectionWithoutReleaseTellsEveryoneToDropMissiles)
+{
+    Die();
+    Actor->ResurrectPlayer(0.5f);
+
+    EXPECT_EQ(Sent(Actor, SMSG_PRE_RESURRECT).size(), 1u);
+    EXPECT_EQ(Sent(Viewer, SMSG_PRE_RESURRECT).size(), 1u);
+}
