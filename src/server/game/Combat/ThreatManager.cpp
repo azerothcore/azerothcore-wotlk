@@ -800,16 +800,20 @@ void ThreatManager::ProcessAIUpdates()
 
 /*static*/ float ThreatManager::CalculateModifiedThreat(float threat, Unit const* victim, SpellInfo const* spell)
 {
-    // modifiers by spell
     if (spell)
-    {
         if (SpellThreatEntry const* threatEntry = sSpellMgr->GetSpellThreatEntry(spell->Id))
             if (threatEntry->pctMod != 1.0f) // flat/AP modifiers handled in Spell::HandleThreatSpells
                 threat *= threatEntry->pctMod;
 
+    return ApplyThreatModifiers(threat, victim, spell);
+}
+
+/*static*/ float ThreatManager::ApplyThreatModifiers(float threat, Unit const* victim, SpellInfo const* spell)
+{
+    // modifiers by spell
+    if (spell)
         if (Player* modOwner = victim->GetSpellModOwner())
             modOwner->ApplySpellMod(spell->Id, SPELLMOD_THREAT, threat);
-    }
 
     // modifiers by effect school
     ThreatManager const& victimMgr = victim->GetThreatMgr();
