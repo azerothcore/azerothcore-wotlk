@@ -200,3 +200,14 @@ TEST_F(PeriodicHealthLeechTest, AbsorbedDamageIsNeitherOverkillNorHealing)
     ExpectLog(TICK_DAMAGE - 300, 500, 300);
     EXPECT_EQ(Caster->GetHealth(), CasterHealth + 200);
 }
+
+TEST(DamageInfoTest, ModifyDamageOnlyLimitsAReduction)
+{
+    DamageInfo damageInfo(nullptr, nullptr, 100, nullptr, SPELL_SCHOOL_MASK_SHADOW, DOT);
+
+    damageInfo.ModifyDamage(400);
+    EXPECT_EQ(damageInfo.GetDamage(), 500u);
+
+    damageInfo.ModifyDamage(-501);
+    EXPECT_EQ(damageInfo.GetDamage(), 0u);
+}
