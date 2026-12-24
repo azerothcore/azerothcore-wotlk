@@ -477,7 +477,7 @@ struct BroadcastText
 
 typedef std::unordered_map<uint32, BroadcastText> BroadcastTextContainer;
 
-typedef std::vector<ObjectGuid::LowType> CellGuidSet;
+typedef std::set<ObjectGuid::LowType> CellGuidSet;
 
 struct CellObjectGuids
 {

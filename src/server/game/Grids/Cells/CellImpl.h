@@ -116,6 +116,8 @@ inline void Cell::Visit(CellCoord const& standing_cell, TypeContainerVisitor<T, 
                 lastGy = gy;
                 cachedGrid = map.GetLoadedMapGrid(gx, gy);
             }
+            else if (!cachedGrid)
+                cachedGrid = map.GetLoadedMapGrid(gx, gy);
 
             if (cachedGrid)
                 cachedGrid->VisitCell(cx, static_cast<uint16>(y % MAX_NUMBER_OF_CELLS), visitor);
@@ -148,6 +150,8 @@ inline void Cell::VisitCircle(TypeContainerVisitor<T, CONTAINER>& visitor, Map& 
                 lastGy = gy;
                 cachedGrid = map.GetLoadedMapGrid(gx, gy);
             }
+            else if (!cachedGrid)
+                cachedGrid = map.GetLoadedMapGrid(gx, gy);
 
             if (cachedGrid)
                 cachedGrid->VisitCell(cx, static_cast<uint16>(y % MAX_NUMBER_OF_CELLS), visitor);
@@ -191,9 +195,13 @@ inline void Cell::VisitCircle(TypeContainerVisitor<T, CONTAINER>& visitor, Map& 
             }
 
             uint16 const cy = static_cast<uint16>(y % MAX_NUMBER_OF_CELLS);
+            if (!cachedLeft)
+                cachedLeft = map.GetLoadedMapGrid(gxLeft, gy);
             if (cachedLeft)
                 cachedLeft->VisitCell(cxLeft, cy, visitor);
 
+            if (!cachedRight)
+                cachedRight = map.GetLoadedMapGrid(gxRight, gy);
             if (cachedRight)
                 cachedRight->VisitCell(cxRight, cy, visitor);
         }

@@ -8,6 +8,7 @@
 #include <charconv>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <shared_mutex>
 #include <unordered_map>
@@ -89,6 +90,14 @@ namespace
         return true;
     }
 
+    struct TileCacheSnapshot
+    {
+        bool mapDirScanned{false};
+        bool vmapDirScanned{false};
+        bool mmapDirScanned{false};
+        std::unordered_map<uint32, MapTileIndex> tilesByMap;
+    };
+
     class TileAvailabilityCache
     {
     public:
@@ -98,31 +107,91 @@ namespace
             return cache;
         }
 
-        void EnsureScanned(std::string_view dataPath)
+        std::shared_ptr<TileCacheSnapshot const> GetSnapshot(std::string_view dataPath)
         {
+            std::string key(dataPath);
             {
                 std::shared_lock<std::shared_mutex> lock(_lock);
-                if (_initialized && _scannedPath == dataPath)
-                    return;
+                if (auto itr = _snapshotsByPath.find(key); itr != _snapshotsByPath.end())
+                    return itr->second;
             }
+
+            std::shared_ptr<TileCacheSnapshot> snapshot = BuildSnapshot(key);
 
             std::unique_lock<std::shared_mutex> lock(_lock);
-            if (_initialized && _scannedPath == dataPath)
-                return;
+            auto [itr, inserted] = _snapshotsByPath.try_emplace(std::move(key), std::move(snapshot));
+            return itr->second;
+        }
 
-            _scannedPath.assign(dataPath);
-            _tilesByMap.clear();
-            _mapDirScanned = false;
-            _vmapDirScanned = false;
-            _mmapDirScanned = false;
+        bool GetAvailableTiles(std::string_view dataPath, uint32 mapId, GridTerrainLoader::GridTileBitset& outMask)
+        {
+            std::shared_ptr<TileCacheSnapshot const> snapshot = GetSnapshot(dataPath);
+            if (!snapshot->mapDirScanned || !snapshot->vmapDirScanned || !snapshot->mmapDirScanned)
+                return false;
 
-            std::filesystem::path base(_scannedPath);
+            auto itr = snapshot->tilesByMap.find(mapId);
+            if (itr != snapshot->tilesByMap.end())
+                outMask = itr->second.anyTiles;
+            else
+                outMask.reset();
+
+            return true;
+        }
+
+        bool HasMapTile(std::string_view dataPath, uint32 mapId, uint16 gx, uint16 gy)
+        {
+            if (gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
+                return false;
+
+            std::shared_ptr<TileCacheSnapshot const> snapshot = GetSnapshot(dataPath);
+            if (!snapshot->mapDirScanned)
+                return true;
+
+            auto itr = snapshot->tilesByMap.find(mapId);
+            return itr != snapshot->tilesByMap.end() && itr->second.mapTiles.test(TileIndex(gx, gy));
+        }
+
+        bool HasVMapTile(std::string_view dataPath, uint32 mapId, uint16 gx, uint16 gy)
+        {
+            if (gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
+                return false;
+
+            std::shared_ptr<TileCacheSnapshot const> snapshot = GetSnapshot(dataPath);
+            if (!snapshot->vmapDirScanned)
+                return true;
+
+            auto itr = snapshot->tilesByMap.find(mapId);
+            return itr != snapshot->tilesByMap.end() && itr->second.vmapTiles.test(TileIndex(gx, gy));
+        }
+
+        bool HasMMapTile(std::string_view dataPath, uint32 mapId, uint16 gx, uint16 gy)
+        {
+            if (gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
+                return false;
+
+            std::shared_ptr<TileCacheSnapshot const> snapshot = GetSnapshot(dataPath);
+            if (!snapshot->mmapDirScanned)
+                return true;
+
+            auto itr = snapshot->tilesByMap.find(mapId);
+            return itr != snapshot->tilesByMap.end() && itr->second.mmapTiles.test(TileIndex(gx, gy));
+        }
+
+        void Reset()
+        {
+            std::unique_lock<std::shared_mutex> lock(_lock);
+            _snapshotsByPath.clear();
+        }
+
+    private:
+        static std::shared_ptr<TileCacheSnapshot> BuildSnapshot(std::string const& dataPath)
+        {
+            std::shared_ptr<TileCacheSnapshot> snapshot = std::make_shared<TileCacheSnapshot>();
+
+            std::filesystem::path base(dataPath);
             std::error_code baseEc;
             if (!std::filesystem::is_directory(base, baseEc) || baseEc)
-            {
-                _initialized = true;
-                return;
-            }
+                return snapshot;
 
             auto scanDir = [](std::filesystem::path const& dir, auto&& parseAndStore) -> bool
             {
@@ -153,7 +222,7 @@ namespace
                 return !ec;
             };
 
-            _mapDirScanned = scanDir(base / "maps", [this](std::string const& fname)
+            snapshot->mapDirScanned = scanDir(base / "maps", [&snapshot](std::string const& fname)
             {
                 uint32 mapId = 0;
                 uint16 gx = 0;
@@ -161,13 +230,13 @@ namespace
                 if (ParsePackedTileFilename(fname, ".map", mapId, gx, gy))
                 {
                     std::size_t const idx = TileIndex(gx, gy);
-                    MapTileIndex& index = _tilesByMap[mapId];
+                    MapTileIndex& index = snapshot->tilesByMap[mapId];
                     index.mapTiles.set(idx);
                     index.anyTiles.set(idx);
                 }
             });
 
-            _vmapDirScanned = scanDir(base / "vmaps", [this](std::string const& fname)
+            snapshot->vmapDirScanned = scanDir(base / "vmaps", [&snapshot](std::string const& fname)
             {
                 uint32 mapId = 0;
                 uint16 gx = 0;
@@ -175,13 +244,13 @@ namespace
                 if (ParseVMapTileFilename(fname, mapId, gx, gy))
                 {
                     std::size_t const idx = TileIndex(gx, gy);
-                    MapTileIndex& index = _tilesByMap[mapId];
+                    MapTileIndex& index = snapshot->tilesByMap[mapId];
                     index.vmapTiles.set(idx);
                     index.anyTiles.set(idx);
                 }
             });
 
-            _mmapDirScanned = scanDir(base / "mmaps", [this](std::string const& fname)
+            snapshot->mmapDirScanned = scanDir(base / "mmaps", [&snapshot](std::string const& fname)
             {
                 uint32 mapId = 0;
                 uint16 gx = 0;
@@ -189,92 +258,17 @@ namespace
                 if (ParsePackedTileFilename(fname, ".mmtile", mapId, gx, gy))
                 {
                     std::size_t const idx = TileIndex(gx, gy);
-                    MapTileIndex& index = _tilesByMap[mapId];
+                    MapTileIndex& index = snapshot->tilesByMap[mapId];
                     index.mmapTiles.set(idx);
                     index.anyTiles.set(idx);
                 }
             });
 
-            _initialized = true;
+            return snapshot;
         }
 
-        bool GetAvailableTiles(std::string_view dataPath, uint32 mapId, GridTerrainLoader::GridTileBitset& outMask)
-        {
-            EnsureScanned(dataPath);
-            std::shared_lock<std::shared_mutex> lock(_lock);
-            if (!_mapDirScanned || !_vmapDirScanned || !_mmapDirScanned)
-                return false;
-
-            auto itr = _tilesByMap.find(mapId);
-            if (itr != _tilesByMap.end())
-                outMask = itr->second.anyTiles;
-            else
-                outMask.reset();
-
-            return true;
-        }
-
-        bool HasMapTile(std::string_view dataPath, uint32 mapId, uint16 gx, uint16 gy)
-        {
-            if (gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
-                return false;
-
-            EnsureScanned(dataPath);
-            std::shared_lock<std::shared_mutex> lock(_lock);
-            if (!_mapDirScanned)
-                return true;
-
-            auto itr = _tilesByMap.find(mapId);
-            return itr != _tilesByMap.end() && itr->second.mapTiles.test(TileIndex(gx, gy));
-        }
-
-        bool HasVMapTile(std::string_view dataPath, uint32 mapId, uint16 gx, uint16 gy)
-        {
-            if (gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
-                return false;
-
-            EnsureScanned(dataPath);
-            std::shared_lock<std::shared_mutex> lock(_lock);
-            if (!_vmapDirScanned)
-                return true;
-
-            auto itr = _tilesByMap.find(mapId);
-            return itr != _tilesByMap.end() && itr->second.vmapTiles.test(TileIndex(gx, gy));
-        }
-
-        bool HasMMapTile(std::string_view dataPath, uint32 mapId, uint16 gx, uint16 gy)
-        {
-            if (gx >= MAX_NUMBER_OF_GRIDS || gy >= MAX_NUMBER_OF_GRIDS)
-                return false;
-
-            EnsureScanned(dataPath);
-            std::shared_lock<std::shared_mutex> lock(_lock);
-            if (!_mmapDirScanned)
-                return true;
-
-            auto itr = _tilesByMap.find(mapId);
-            return itr != _tilesByMap.end() && itr->second.mmapTiles.test(TileIndex(gx, gy));
-        }
-
-        void Reset()
-        {
-            std::unique_lock<std::shared_mutex> lock(_lock);
-            _initialized = false;
-            _scannedPath.clear();
-            _tilesByMap.clear();
-            _mapDirScanned = false;
-            _vmapDirScanned = false;
-            _mmapDirScanned = false;
-        }
-
-    private:
         std::shared_mutex _lock;
-        bool _initialized{false};
-        bool _mapDirScanned{false};
-        bool _vmapDirScanned{false};
-        bool _mmapDirScanned{false};
-        std::string _scannedPath;
-        std::unordered_map<uint32, MapTileIndex> _tilesByMap;
+        std::unordered_map<std::string, std::shared_ptr<TileCacheSnapshot const>> _snapshotsByPath;
     };
 
     std::string_view ResolveDataPath(std::string_view dataPath)

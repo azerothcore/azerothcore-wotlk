@@ -271,14 +271,14 @@ bool DynamicMapTree::GetObjectHitPos(const uint32 phasemask, G3D::Vector3 const&
 
 bool DynamicMapTree::isInLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2, uint32 phasemask, VMAP::ModelIgnoreFlags ignoreFlags) const
 {
-    if (!impl)
-        return true;
-
     G3D::Vector3 v1(x1, y1, z1), v2(x2, y2, z2);
 
     float maxDist = (v2 - v1).magnitude();
     if (!std::isfinite(maxDist))
         return false;
+
+    if (!impl)
+        return true;
 
     if (!G3D::fuzzyGt(maxDist, 0))
     {

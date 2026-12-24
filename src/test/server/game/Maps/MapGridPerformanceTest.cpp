@@ -26,17 +26,20 @@
 #include "ModelIgnoreFlags.h"
 #include "ObjectMgr.h"
 #include "ScriptMgr.h"
+#include "TestCreature.h"
 #include "TestMap.h"
 #include "VMapDefinitions.h"
 #include "WorldMock.h"
 #include "WorldModelStore.h"
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <thread>
 #include <vector>
 
@@ -82,6 +85,46 @@ namespace
         uint32 visits{0};
         template<class T>
         void Visit(GridRefMgr<T>&) { ++visits; }
+    };
+
+    struct RightGridLoadingVisitor
+    {
+        TestMap& map;
+        TestCreature& left;
+        TestCreature& right;
+        float rightX;
+        float rowY;
+        bool sawLeft{false};
+        bool sawRight{false};
+
+        void Visit(CreatureMapType& m)
+        {
+            for (CreatureMapType::iterator itr = m.begin(); itr != m.end(); ++itr)
+            {
+                if (itr->GetSource() == &left && !sawLeft)
+                {
+                    sawLeft = true;
+                    // Left-side callback loads the right-side grid on the same row
+                    map.LoadGrid(rightX, rowY);
+                    for (auto gItr = map.begin(); gItr != map.end(); ++gItr)
+                    {
+                        MapGridType* g = gItr->GetSource();
+                        if (g && g->GetX() == 32 && g->GetY() == 32)
+                        {
+                            g->AddGridObject(2, 2, static_cast<Creature*>(&right));
+                            break;
+                        }
+                    }
+                }
+                else if (itr->GetSource() == &right)
+                {
+                    sawRight = true;
+                }
+            }
+        }
+
+        template<class T>
+        void Visit(GridRefMgr<T>&) { }
     };
 
     // World coords for grid (32, 32) cell offset (x_int + fracX, y_int + fracY)
@@ -425,11 +468,63 @@ TEST(GridTerrainLoaderTileCacheTest, ScansMapsVmapsMmapsAndHandlesEmptyMaps)
     GridTerrainLoader::ResetTileCache();
 }
 
+TEST(GridTerrainLoaderTileCacheTest, ConcurrentMultiPathSnapshotsStayIsolated)
+{
+    ScopedTempDir dirA("tilecache_path_a");
+    ScopedTempDir dirB("tilecache_path_b");
+    std::filesystem::create_directories(dirA.path / "maps");
+    std::filesystem::create_directories(dirB.path / "maps");
+
+    auto touch = [](std::filesystem::path const& p)
+    {
+        std::ofstream f(p, std::ios::binary);
+        ASSERT_TRUE(f.is_open());
+    };
+    touch(dirA.path / "maps" / "0001010.map");
+    touch(dirB.path / "maps" / "0002020.map");
+
+    GridTerrainLoader::ResetTileCache();
+    std::string const pathA = dirA.path.string();
+    std::string const pathB = dirB.path.string();
+
+    constexpr int numThreads = 8;
+    std::vector<std::thread> threads;
+    threads.reserve(numThreads);
+    for (int t = 0; t < numThreads; ++t)
+    {
+        threads.emplace_back([t, &pathA, &pathB]()
+        {
+            bool const useA = (t % 2) == 0;
+            std::string const& myPath = useA ? pathA : pathB;
+            uint16 const myCoord = useA ? 10 : 20;
+            uint16 const otherCoord = useA ? 20 : 10;
+
+            for (int iter = 0; iter < 200; ++iter)
+            {
+                EXPECT_TRUE(GridTerrainLoader::HasMapTile(0, myCoord, myCoord, myPath));
+                EXPECT_FALSE(GridTerrainLoader::HasMapTile(0, otherCoord, otherCoord, myPath));
+
+                GridTerrainLoader::GridTileBitset mask;
+                ASSERT_TRUE(GridTerrainLoader::GetAvailableTilesForMap(0, mask, myPath));
+                EXPECT_EQ(mask.count(), 1u);
+                EXPECT_TRUE(mask.test(static_cast<std::size_t>(myCoord) * MAX_NUMBER_OF_GRIDS + myCoord));
+            }
+        });
+    }
+
+    for (auto& th : threads)
+        th.join();
+
+    GridTerrainLoader::ResetTileCache();
+}
+
 TEST(DynamicMapTreeLazyInitTest, EmptyTreeSafeAndFast)
 {
     DynamicMapTree tree;
     EXPECT_EQ(tree.size(), 0);
     EXPECT_TRUE(tree.isInLineOfSight(0.0f, 0.0f, 0.0f, 10.0f, 10.0f, 10.0f, 1, VMAP::ModelIgnoreFlags::Nothing));
+    EXPECT_FALSE(tree.isInLineOfSight(0.0f, 0.0f, 0.0f, std::numeric_limits<float>::quiet_NaN(), 0.0f, 0.0f, 1, VMAP::ModelIgnoreFlags::Nothing));
+    EXPECT_FALSE(tree.isInLineOfSight(0.0f, 0.0f, 0.0f, std::numeric_limits<float>::infinity(), 0.0f, 0.0f, 1, VMAP::ModelIgnoreFlags::Nothing));
     EXPECT_TRUE(std::isinf(tree.getHeight(0.0f, 0.0f, 10.0f, 50.0f, 1)));
     EXPECT_LT(tree.getHeight(0.0f, 0.0f, 10.0f, 50.0f, 1), 0.0f);
 
@@ -483,35 +578,44 @@ TEST(GridCellAndMapGridTest, LazyFarVisibleAndAtomicLoadedState)
     EXPECT_TRUE(grid.IsObjectDataLoaded());
 }
 
-TEST(ObjectMgrCellGuidSetTest, SortedUniqueVectorInsertAndErase)
+TEST(ObjectMgrCellGuidSetTest, IteratorStableAcrossReentrantInsert)
 {
     CreatureData cData{};
     cData.mapid = 9999;
     cData.posX = 0.0f;
     cData.posY = 0.0f;
-    cData.spawnMask = 0x03; // spawnMode 0 and 1
+    cData.spawnMask = 0x01;
 
     GridCoord const gridCoord = Acore::ComputeGridCoord(cData.posX, cData.posY);
 
-    sObjectMgr->AddCreatureToGrid(100, &cData);
-    sObjectMgr->AddCreatureToGrid(200, &cData);
-    sObjectMgr->AddCreatureToGrid(150, &cData); // out-of-order insert
-    sObjectMgr->AddCreatureToGrid(150, &cData); // duplicate ignored
+    std::vector<ObjectGuid::LowType> const initial = { 1000, 1001, 1002, 1003 };
+    for (ObjectGuid::LowType guid : initial)
+        sObjectMgr->AddCreatureToGrid(guid, &cData);
 
-    CellObjectGuids const& mode0 = sObjectMgr->GetGridObjectGuids(9999, 0, gridCoord.GetId());
-    CellObjectGuids const& mode1 = sObjectMgr->GetGridObjectGuids(9999, 1, gridCoord.GetId());
-    std::vector<ObjectGuid::LowType> const expected = { 100, 150, 200 };
-    EXPECT_EQ(mode0.creatures, expected);
-    EXPECT_EQ(mode1.creatures, expected);
+    // Mirror GridObjectLoader::LoadCreatures range-for iteration while a creature's
+    // init script reentrantly inserts new spawns into the same grid GUID container.
+    CellGuidSet const& guids = sObjectMgr->GetGridObjectGuids(9999, 0, gridCoord.GetId()).creatures;
+    std::vector<ObjectGuid::LowType> visited;
+    bool insertedReentrant = false;
+    for (ObjectGuid::LowType const& guid : guids)
+    {
+        visited.push_back(guid);
+        if (!insertedReentrant)
+        {
+            insertedReentrant = true;
+            for (ObjectGuid::LowType extra = 2000; extra < 2064; ++extra)
+                sObjectMgr->AddCreatureToGrid(extra, &cData);
+        }
+    }
 
-    sObjectMgr->RemoveCreatureFromGrid(150, &cData);
-    sObjectMgr->RemoveCreatureFromGrid(999, &cData); // non-existent erase safe
-    std::vector<ObjectGuid::LowType> const afterErase = { 100, 200 };
-    EXPECT_EQ(sObjectMgr->GetGridObjectGuids(9999, 0, gridCoord.GetId()).creatures, afterErase);
+    for (ObjectGuid::LowType guid : initial)
+        EXPECT_NE(std::find(visited.begin(), visited.end(), guid), visited.end());
 
     // Clean up global ObjectMgr state
-    sObjectMgr->RemoveCreatureFromGrid(100, &cData);
-    sObjectMgr->RemoveCreatureFromGrid(200, &cData);
+    for (ObjectGuid::LowType guid : initial)
+        sObjectMgr->RemoveCreatureFromGrid(guid, &cData);
+    for (ObjectGuid::LowType extra = 2000; extra < 2064; ++extra)
+        sObjectMgr->RemoveCreatureFromGrid(extra, &cData);
     EXPECT_TRUE(sObjectMgr->GetGridObjectGuids(9999, 0, gridCoord.GetId()).creatures.empty());
 }
 
@@ -706,5 +810,58 @@ TEST_F(MapGridIntegrationTest, MarkedCellsLazyAllocationAndConcurrentGridCreatio
     Cell::VisitObjects(0.0f, 0.0f, &map, visitor, 200.0f); // > 4 cells -> triggers VisitCircle
     EXPECT_EQ(visitor.visits, 0u); // no cells created inside empty grids, must not crash
 
+    map.UnloadAll();
+}
+
+TEST_F(MapGridIntegrationTest, VisitCircleRefreshesRightGridLoadedByLeftCallback)
+{
+    ScopedTempDir dir("map_visitcircle_refresh");
+    std::filesystem::create_directories(dir.path / "maps");
+    std::filesystem::create_directories(dir.path / "vmaps");
+    std::filesystem::create_directories(dir.path / "mmaps");
+    SetDataPath(dir.path);
+
+    TestMap map;
+
+    auto findGrid = [&map](uint16 gx, uint16 gy) -> MapGridType*
+    {
+        for (auto itr = map.begin(); itr != map.end(); ++itr)
+        {
+            MapGridType* g = itr->GetSource();
+            if (g && g->GetX() == gx && g->GetY() == gy)
+                return g;
+        }
+        return nullptr;
+    };
+
+    // For VisitObjects(0, 0, radius=200): begin=(253,253), end=(259,259), x_shift=2,
+    // x_start=255, x_end=257. Trapezoid step=1 visits xLeft=254 (grid 31, cell 6) and
+    // xRight=258 (grid 32, cell 2) at y=258 (grid 32, cell 2).
+    float const leftX = (CENTER_GRID_CELL_ID - 254.5f) * SIZE_OF_GRID_CELL;
+    float const rightX = (CENTER_GRID_CELL_ID - 258.5f) * SIZE_OF_GRID_CELL;
+    float const rowY = (CENTER_GRID_CELL_ID - 258.5f) * SIZE_OF_GRID_CELL;
+
+    // Load only the left grid (31, 32); keep right grid (32, 32) unloaded initially
+    map.LoadGrid(leftX, rowY);
+    ASSERT_TRUE(map.IsGridLoaded(GridCoord(31, 32)));
+    ASSERT_FALSE(map.IsGridLoaded(GridCoord(32, 32)));
+
+    TestCreature leftCreature;
+    leftCreature.ForceInitValues(1, 100);
+    TestCreature rightCreature;
+    rightCreature.ForceInitValues(2, 101);
+
+    MapGridType* leftGrid = findGrid(31, 32);
+    ASSERT_NE(leftGrid, nullptr);
+    leftGrid->AddGridObject(6, 2, static_cast<Creature*>(&leftCreature));
+
+    RightGridLoadingVisitor visitor{ map, leftCreature, rightCreature, rightX, rowY };
+    Cell::VisitObjects(0.0f, 0.0f, &map, visitor, 200.0f);
+
+    EXPECT_TRUE(visitor.sawLeft);
+    EXPECT_TRUE(visitor.sawRight);
+
+    leftCreature.RemoveFromGrid();
+    rightCreature.RemoveFromGrid();
     map.UnloadAll();
 }
