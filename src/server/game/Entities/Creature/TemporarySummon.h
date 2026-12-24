@@ -75,6 +75,9 @@ public:
 
     std::string GetDebugInfo() const override;
 
+protected:
+    void SendTotemCreated(Player* owner, uint32 duration) const;
+
 private:
     TempSummonType m_type;
     uint32 m_timer;
