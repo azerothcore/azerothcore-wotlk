@@ -15,11 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "Creature.h"
+#include "Define.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "IntegrationTestFixture.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -28,10 +29,16 @@
 #include "Spell.h"
 #include "SpellDefines.h"
 #include "SpellInfo.h"
-#include "WorldConfig.h"
-#include "WorldSession.h"
-#include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
+#include "TestCreature.h"
+#include "TestMap.h"
+#include "TestPlayer.h"
+#include "WorldConfig.h"
+#include "WorldMock.h"
+#include "WorldSession.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include <ctime>
 #include <memory>
 
 namespace
