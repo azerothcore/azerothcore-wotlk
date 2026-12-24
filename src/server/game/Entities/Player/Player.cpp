@@ -13326,6 +13326,10 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
     if (packetOnly)
         return;
 
+    if (!allowMove)
+        if (Player* player = target->ToPlayer())
+            player->StopClientMovement();
+
     if (this != target)
         SetViewpoint(target, allowMove);
 
@@ -13353,6 +13357,31 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
         }
         else
             target->SetControlled(false, UNIT_STATE_ROOT);
+    }
+}
+
+// A client that loses control of a player stops it: it clears the moving and turning flags, not the ones for swimming,
+// flying and so on. The server has to do the same: it ignores the packets of a charmed, feared or confused player.
+void Player::StopClientMovement()
+{
+    uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN;
+
+    bool const onSpline = !movespline->Finalized();
+    if (onSpline) // these two belong to the spline, which clears them when it ends
+        flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
+
+    if (!HasUnitMovementFlag(flags))
+        return;
+
+    RemoveUnitMovementFlag(flags);
+
+    // Other clients keep moving the player until they are told; the start of a spline already tells them.
+    // Not SendMovementFlagUpdate, which skips rooted units: a rooted player can turn, and no moving flag is left here
+    if (!onSpline && IsInWorld())
+    {
+        WorldPacket data;
+        BuildHeartBeatMsg(&data);
+        SendMessageToSet(&data, false);
     }
 }
 

@@ -876,6 +876,14 @@ void WorldSession::HandleSpellClick(WorldPacket& recvData)
     if (!unit->IsInWorld())
         return;
 
+    // The client only clicks a unit with the spellclick flag that doesn't prevent it, within reach and in its phase.
+    // Kept here, not in Unit::HandleSpellClick: core and scripts also board vehicles through that.
+    if (!unit->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK) || unit->HasUnitFlag2(UNIT_FLAG2_PREVENT_SPELL_CLICK))
+        return;
+
+    if (!unit->IsWithinDistInMap(_player, INTERACTION_DISTANCE))
+        return;
+
     unit->HandleSpellClick(_player);
 }
 
