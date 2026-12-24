@@ -67,6 +67,11 @@ DELETE FROM `spell_proc` WHERE `SpellId` = 20216;
 INSERT INTO `spell_proc` (`SpellId`, `SchoolMask`, `SpellFamilyName`, `SpellFamilyMask0`, `SpellFamilyMask1`, `SpellFamilyMask2`, `ProcFlags`, `SpellTypeMask`, `SpellPhaseMask`, `HitMask`, `AttributesMask`, `DisableEffectsMask`, `ProcsPerMinute`, `Chance`, `Cooldown`, `Charges`) VALUES
 (20216, 0, 10, 0xC0200000, 0x10000, 0, 0x14000, 0x7, 0x2, 0, 0x208, 0, 0, 0, 0, 0);
 
+-- Empowered Imp: the same for its charge (Shadow Bolt + Conflagrate); otherwise the entry generated from its spell data
+DELETE FROM `spell_proc` WHERE `SpellId` = 47283;
+INSERT INTO `spell_proc` (`SpellId`, `SchoolMask`, `SpellFamilyName`, `SpellFamilyMask0`, `SpellFamilyMask1`, `SpellFamilyMask2`, `ProcFlags`, `SpellTypeMask`, `SpellPhaseMask`, `HitMask`, `AttributesMask`, `DisableEffectsMask`, `ProcsPerMinute`, `Chance`, `Cooldown`, `Charges`) VALUES
+(47283, 0, 5, 0x3A5, 0x8390C0, 0, 0x11000, 0x7, 0x2, 0, 0x208, 0, 0, 0, 0, 0);
+
 DELETE FROM `command` WHERE `name` = 'reload spell_batching';
 INSERT INTO `command` (`name`, `security`, `help`) VALUES
 ('reload spell_batching', 3, 'Syntax: .reload spell_batching\nReload spell_batching table.');
