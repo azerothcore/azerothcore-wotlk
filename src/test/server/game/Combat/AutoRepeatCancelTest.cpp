@@ -28,7 +28,7 @@
 
 /**
  * @file AutoRepeatCancelTest.cpp
- * @brief End of auto repeat spells
+ * @brief Start and end of auto repeat spells
  *
  * SMSG_CANCEL_AUTO_REPEAT holds the packed guid of a unit whose auto repeat spell ended. The client expects it for
  * creatures too, and for every unit that dies.
@@ -37,6 +37,7 @@
 namespace
 {
 constexpr uint32 AUTO_REPEAT_SPELL_ID = 907501;
+constexpr uint32 GENERIC_SPELL_ID = 907502;
 constexpr uint32 SHOOTER_ENTRY = 907503;
 
 class AutoRepeatCancelCapture : public ServerScript
@@ -164,4 +165,22 @@ TEST_F(AutoRepeatCancelTest, DyingShooterTellsTheClientOnce)
     Shooter->Unit::setDeathState(DeathState::JustDied);
 
     EXPECT_EQ(AutoRepeatCancelCapture::Sent, std::vector<ObjectGuid>{ Shooter->GetGUID() });
+}
+
+// Shoot ends the cast that is still running
+// cppcheck-suppress syntaxError
+TEST_F(AutoRepeatCancelTest, AutoRepeatSpellInterruptsAGenericCast)
+{
+    auto genericInfo = SpellInfoBuilder()
+        .WithId(GENERIC_SPELL_ID)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_DUMMY)
+        .WithEffectImplicitTargets(EFFECT_0, TARGET_UNIT_CASTER)
+        .BuildUnique();
+    SetCurrentSpell(Observer, genericInfo.get());
+    ASSERT_NE(Observer->GetCurrentSpell(CURRENT_GENERIC_SPELL), nullptr);
+
+    SetCurrentSpell(Observer, AutoRepeatInfo.get());
+
+    EXPECT_EQ(Observer->GetCurrentSpell(CURRENT_GENERIC_SPELL), nullptr);
+    EXPECT_NE(Observer->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL), nullptr);
 }

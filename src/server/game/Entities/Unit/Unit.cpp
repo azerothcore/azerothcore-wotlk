@@ -4154,7 +4154,7 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
                         }
                     }
 
-                    InterruptSpell(CURRENT_CHANNELED_SPELL, false);
+                    InterruptSpell(CURRENT_GENERIC_SPELL, false);
                 }
                 // special action: set first cast flag
                 m_AutoRepeatFirstCast = true;
