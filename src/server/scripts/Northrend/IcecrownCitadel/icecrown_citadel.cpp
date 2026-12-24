@@ -202,7 +202,10 @@ enum Spells
 
     // Darkfallen Tactician
     SPELL_SHADOWSTEP                = 70431,
-    SPELL_BLOOD_SAP                 = 70432
+    SPELL_BLOOD_SAP                 = 70432,
+
+    // Nerub'ar Broodkeeper
+    SPELL_DARK_MENDING              = 71020
 };
 
 // Helper defines
@@ -1304,9 +1307,9 @@ public:
     void JustDied(Unit* /*killer*/) override
     {
         if (IsUndead)
-            Talk(SAY_CAPTAIN_DEATH);
-        else
             Talk(SAY_CAPTAIN_SECOND_DEATH);
+        else
+            Talk(SAY_CAPTAIN_DEATH);
 
         IsUndead = false;
     }
@@ -1386,7 +1389,7 @@ public:
 
             Talk(SAY_CAPTAIN_RESURRECTED);
             me->UpdateEntry(newEntry, me->GetCreatureData());
-            IsUndead = true;
+            Reset(); // sets IsUndead from the new entry and schedules the undead-only spells
             DoCast(me, SPELL_UNDEATH, true);
             if (Player* p = me->SelectNearestPlayer(150.0f))
                 AttackStart(p);
@@ -2839,8 +2842,13 @@ class spell_icc_geist_alarm : public SpellScript
                     l->GetMotionMaster()->MoveJump(l->GetPositionX(), l->GetPositionY() + 55.0f, l->GetPositionZ(), 20.0f, 6.0f);
                 }
                 l->AI()->Talk(0);
-                l->AI()->AttackStart(target);
-                l->AddThreat(target, 1.0f);
+                // The trap triggers on stealthed players the fleshreaper can't detect
+                if (target)
+                {
+                    l->AI()->AttackStart(target);
+                    l->AddThreat(target, 1.0f);
+                }
+
                 for (uint8 i = 0; i < 5; ++i)
                 {
                     float dist = 2.0f + rand_norm() * 4.0f;
@@ -2849,8 +2857,12 @@ class spell_icc_geist_alarm : public SpellScript
                     l->MovePosition(pos, dist, angle);
                     if (Creature* c = l->SummonCreature(NPC_VENGEFUL_FLESHREAPER, pos, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30 * MINUTE * IN_MILLISECONDS))
                     {
-                        c->AI()->AttackStart(l->GetVictim());
-                        c->AddThreat(l->GetVictim(), 1.0f);
+                        if (Unit* victim = l->GetVictim())
+                        {
+                            c->AI()->AttackStart(victim);
+                            c->AddThreat(victim, 1.0f);
+                        }
+
                         if (!hasTarget)
                             c->GetMotionMaster()->MoveJump(c->GetPositionX(), c->GetPositionY() + 55.0f, c->GetPositionZ(), 20.0f, 6.0f);
                     }
@@ -3556,11 +3568,11 @@ public:
                         if (Player* p = target->ToPlayer())
                         {
                             if (Item* i = p->GetWeaponForAttack(BASE_ATTACK))
-                                me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 0, i->GetEntry());
+                                c->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 0, i->GetEntry());
                             if (Item* i = p->GetWeaponForAttack(OFF_ATTACK))
-                                me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 1, i->GetEntry());
+                                c->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 1, i->GetEntry());
                             if (Item* i = p->GetWeaponForAttack(RANGED_ATTACK))
-                                me->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 2, i->GetEntry());
+                                c->SetUInt32Value(UNIT_VIRTUAL_ITEM_SLOT_ID + 2, i->GetEntry());
 
                             target->CastSpell(c, 60352, true); // Mirror Image, clone visual appearance
                         }
@@ -3757,6 +3769,8 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
 
     void Reset() override
     {
+        _scheduler.CancelAll();
+
         if (!_canResetFlyingEffects)
         {
             me->SetCanFly(false);
@@ -4104,7 +4118,9 @@ public:
                     events.Repeat(20s, 30s);
                     break;
                 case 2:
-                    me->CastSpell(me->GetVictim(), 71020, false);
+                    if (Unit* target = DoSelectLowestHpFriendly(40.0f))
+                        DoCast(target, SPELL_DARK_MENDING);
+
                     events.Repeat(20s, 30s);
                     break;
                 case 3:
