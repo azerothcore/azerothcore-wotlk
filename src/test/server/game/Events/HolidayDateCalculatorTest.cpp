@@ -1511,3 +1511,18 @@ TEST_F(FindLoopingStartTimeTest, ZeroOccurence_ReturnsAnchor)
     EXPECT_EQ(HolidayDateCalculator::FindLoopingStartTime(anchor, 0, 0, curTime),
         MakeTime(2007, 10, 26));
 }
+
+// Fireworks Spectacular: July 4 at 06:00 for 18 hours in Holidays.dbc
+TEST_F(FindStartTimeForStageTest, CalculatedDateKeepsTimeOfDay)
+{
+    constexpr uint32_t HOLIDAY_FIREWORKS_SPECTACULAR = 62;
+    constexpr uint32_t DBC_DATE = (31u << 24) | (6u << 20) | (3u << 14) | (6u << 6);
+
+    uint32_t dates[26] = {};
+    dates[0] = HolidayDateCalculator::GetPackedHolidayDate(HOLIDAY_FIREWORKS_SPECTACULAR, 2026, DBC_DATE);
+    dates[1] = HolidayDateCalculator::GetPackedHolidayDate(HOLIDAY_FIREWORKS_SPECTACULAR, 2027, DBC_DATE);
+
+    // The evening shows are part of the event
+    time_t result = HolidayDateCalculator::FindStartTimeForStage(dates, 26, 0, 18 * 60, MakeTime(2026, 7, 4, 20));
+    EXPECT_EQ(result, MakeTime(2026, 7, 4, 6));
+}
