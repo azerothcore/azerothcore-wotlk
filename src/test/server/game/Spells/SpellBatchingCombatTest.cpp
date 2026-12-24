@@ -446,6 +446,7 @@ TEST_F(SpellBatchingCombatTest, AProjectileThatStopsTheAttackDropsTheSwingsAroun
     auto damageAroundTheShot = [&](bool swingFirst, bool immuneOnArrival = false)
     {
         WaitForAnEarlyBatch();
+        _player->AttackStop(); // the shot only stops the attack at its cast
         _victim->SetHealth(MAX_TEST_HEALTH);
         if (swingFirst)
             Swing();

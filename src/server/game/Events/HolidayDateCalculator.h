@@ -91,8 +91,8 @@ public:
     // Get all holiday rules
     static std::vector<HolidayRule> const& GetHolidayRules();
 
-    // Calculate date for a specific holiday ID and year
-    static uint32_t GetPackedHolidayDate(uint32_t holidayId, int year);
+    // Calculate date for a specific holiday ID and year, with the time of day of packedTime (another packed date)
+    static uint32_t GetPackedHolidayDate(uint32_t holidayId, int year, uint32_t packedTime = 0);
 
     // Calculate Darkmoon Faire dates for a location over a year range
     // locationOffset: 0=Elwynn (months 3,6,9,12), 1=Mulgore (months 1,4,7,10), 2=Terokkar (months 2,5,8,11)

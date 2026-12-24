@@ -62,6 +62,13 @@ bool WardenPayloadMgr::RegisterPayload(std::string const& payload, uint16 payloa
         return false;
     }
 
+    if (payload.size() > WardenPayloadMgr::WardenPayloadMaxLength)
+    {
+        LOG_ERROR("warden", "Tried to register payload id '{}' of {} bytes, the maximum is {}.", payloadId,
+            payload.size(), WardenPayloadMgr::WardenPayloadMaxLength);
+        return false;
+    }
+
     auto it = CachedChecks.find(payloadId);
     if (it != CachedChecks.end() && !replace)
     {

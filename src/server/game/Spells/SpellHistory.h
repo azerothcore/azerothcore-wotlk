@@ -141,6 +141,7 @@ public:
     [[nodiscard]] uint32 GetRemainingCooldown(uint32 spellId) const;
 
     // School lockouts
+    void SetSchoolLockout(SpellSchoolMask schoolMask, uint32 lockoutTime); // only the lock, without the cooldowns
     void LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTime);
     [[nodiscard]] bool IsSchoolLocked(SpellSchoolMask schoolMask) const;
     void ResetSchoolLockouts();
@@ -169,6 +170,8 @@ private:
     [[nodiscard]] CooldownStorageType::iterator FirstCooldownOfSpell(uint32 spellId);
     [[nodiscard]] CooldownStorageType::const_iterator FirstCooldownOfSpell(uint32 spellId) const;
     static uint64 CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemId);
+    // The only way to add an entry: it flags the owner, or Unit::Update would never expire it
+    CooldownEntry& GetOrAddCooldown(SpellCooldownKey const& key);
     void LinkCategoryCooldown(CooldownEntry& entry);
     void UnlinkCategoryCooldown(CooldownEntry const& entry);
     CooldownStorageType::iterator EraseCooldown(CooldownStorageType::iterator itr)

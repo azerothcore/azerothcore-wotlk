@@ -30,13 +30,14 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "LFGMgr.h"
-#include "ObjectMgr.h"
+#include "Log.h"
 #include "PetDefines.h"
 #include "SharedDefines.h"
 #include "Tuples.h"
 #include "Weather.h"
 #include "World.h"
 #include <atomic>
+#include <list>
 
 // Add support old api modules
 #include "AllScriptsObjects.h"
@@ -164,6 +165,7 @@ public: /* ServerScript */
 public: /* SessionScript */
     void OnSessionUpdate(WorldSession* session, uint32 diff);
     bool OnWardenCheckExpectedResult(WorldSession* session, WardenCheck const& check, std::vector<uint8>& expected);
+    void OnWardenPenalty(WorldSession* session, uint16 checkId, WardenActions action, std::string const& reason);
 
 public: /* WorldScript */
     void OnLoadCustomDatabaseTable();
@@ -467,6 +469,7 @@ public: /* PlayerScript */
     void OnPlayerQuestAbandon(Player* player, uint32 questId);
     void OnPlayerQuestAccept(Player* player, Quest const* quest);
     bool OnPlayerCanSendErrorAlreadyLooted(Player* player);
+    bool OnPlayerCanRollNeed(Player const* player, ItemTemplate const* proto, LootItem const& item, WorldObject const* source);
     void OnPlayerAfterCreatureLoot(Player* player);
     void OnPlayerAfterCreatureLootMoney(Player* player);
     bool OnPlayerCanFlyInZone(Player* player, uint32 mapId, uint32 zoneId, SpellInfo const* bySpell);
@@ -544,7 +547,7 @@ public: /* GlobalScript */
     bool OnBeforeLootEqualChanced(Player const* player, LootStoreItemList EqualChanced, Loot& loot, LootStore const& store);
     void OnInitializeLockedDungeons(Player* player, uint8& level, uint32& lockData, lfg::LFGDungeonData const* dungeon);
     void OnAfterInitializeLockedDungeons(Player* player);
-    void OnAfterUpdateEncounterState(Map* map, EncounterCreditType type, uint32 creditEntry, Unit* source, Difficulty difficulty_fixed, DungeonEncounterList const* encounters, uint32 dungeonCompleted, bool updated);
+    void OnAfterUpdateEncounterState(Map* map, EncounterCreditType type, uint32 creditEntry, Unit* source, Difficulty difficulty_fixed, std::list<DungeonEncounter const*> const* encounters, uint32 dungeonCompleted, bool updated);
     void OnBeforeWorldObjectSetPhaseMask(WorldObject const* worldObject, uint32& oldPhaseMask, uint32& newPhaseMask, bool& useCombinedPhases, bool& update);
     bool OnIsAffectedBySpellModCheck(SpellInfo const* affectSpell, SpellInfo const* checkSpell, SpellModifier const* mod);
     bool OnSpellHealingBonusTakenNegativeModifiers(Unit const* target, Unit const* caster, SpellInfo const* spellInfo, float& val);
@@ -769,6 +772,9 @@ private:
 
 #define sScriptMgr ScriptMgr::instance()
 
+// Keeps ObjectMgr.h out of this header.
+AC_GAME_API uint32 GetDatabaseScriptId(std::string const& name);
+
 template<class TScript>
 class ScriptRegistry
 {
@@ -840,7 +846,7 @@ public:
 
                 // Get an ID for the script. An ID only exists if it's a script that is assigned in the database
                 // through a script name (or similar).
-                uint32 id = sObjectMgr->GetScriptId(script->GetName().c_str());
+                uint32 id = GetDatabaseScriptId(script->GetName());
                 if (id)
                 {
                     // Try to find an existing script.

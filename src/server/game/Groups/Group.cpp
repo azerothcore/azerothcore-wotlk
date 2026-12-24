@@ -1102,7 +1102,13 @@ void Group::SendLootStartRoll(uint32 CountDown, uint32 mapid, Roll const& r)
             continue;
 
         if (itr->second == NOT_EMITED_YET)
-            p->SendDirectMessage(&data);
+        {
+            // A script may have blocked Need for this player only (OnPlayerCanRollNeed).
+            if (!r.CanPlayerNeed(itr->first))
+                SendLootStartRollToPlayer(CountDown, mapid, p, false, r);
+            else
+                p->SendDirectMessage(&data);
+        }
     }
 }
 
@@ -1260,7 +1266,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
 
     for (i = loot->items.begin(); i != loot->items.end(); ++i, ++itemSlot)
     {
-        if (i->freeforall)
+        if (i->freeforall || i->is_looted)
             continue;
 
         item = sObjectMgr->GetItemTemplate(i->itemid);
@@ -1296,6 +1302,8 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                         vote = PASS;
                         ++r->totalPass;
                     }
+                    else if (vote == NOT_EMITED_YET && !sScriptMgr->OnPlayerCanRollNeed(member, item, *i, pLootedObject))
+                        r->DisallowNeed(member->GetGUID());
 
                     r->playerVote[member->GetGUID()] = vote;
                 }
@@ -1325,7 +1333,11 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                 }
 
                 if (r->totalPass == r->totalPlayersRolling)
+                {
+                    // Nobody rolls, so a player who comes back later can loot it
+                    loot->items[itemSlot].is_blocked = false;
                     delete r;
+                }
                 else
                 {
                     SendLootStartRoll(LOOT_ROLL_TIMEOUT, pLootedObject->GetMapId(), *r);
@@ -1353,7 +1365,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
 
     for (i = loot->quest_items.begin(); i != loot->quest_items.end(); ++i, ++itemSlot)
     {
-        if (!i->follow_loot_rules)
+        if (!i->follow_loot_rules || i->is_looted)
             continue;
 
         item = sObjectMgr->GetItemTemplate(i->itemid);
@@ -1423,7 +1435,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
     uint8 itemSlot = 0;
     for (std::vector<LootItem>::iterator i = loot->items.begin(); i != loot->items.end(); ++i, ++itemSlot)
     {
-        if (i->freeforall)
+        if (i->freeforall || i->is_looted)
             continue;
 
         item = sObjectMgr->GetItemTemplate(i->itemid);
@@ -1455,7 +1467,8 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                         r->totalPass++; // Can't broadcast the pass now. need to wait until all rolling players are known
                     }
                     else if (vote == NOT_EMITED_YET &&
-                             playerToRoll->CanRollForItemInLFG(item, lootedObject) != EQUIP_ERR_OK)
+                             (playerToRoll->CanRollForItemInLFG(item, lootedObject) != EQUIP_ERR_OK ||
+                              !sScriptMgr->OnPlayerCanRollNeed(playerToRoll, item, *i, lootedObject)))
                         r->DisallowNeed(playerToRoll->GetGUID());
 
                     r->playerVote[playerToRoll->GetGUID()] = vote;
@@ -1510,7 +1523,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
 
     for (std::vector<LootItem>::iterator i = loot->quest_items.begin(); i != loot->quest_items.end(); ++i, ++itemSlot)
     {
-        if (!i->follow_loot_rules)
+        if (!i->follow_loot_rules || i->is_looted)
             continue;
 
         item = sObjectMgr->GetItemTemplate(i->itemid);
@@ -1841,7 +1854,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                     {
                         item->is_looted = true;
                         roll->getLoot()->NotifyItemRemoved(roll->itemSlot);
-                        roll->getLoot()->unlootedCount--;
+                        roll->getLoot()->LowerUnlootedCount(*item);
                         AllowedLooterSet looters = item->GetAllowedLooters();
                         Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                         if (_item)
@@ -1854,7 +1867,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         {
                             item->is_looted = true;
                             roll->getLoot()->NotifyItemRemoved(roll->itemSlot);
-                            roll->getLoot()->unlootedCount--;
+                            roll->getLoot()->LowerUnlootedCount(*item);
                             player->SendEquipError(msg, nullptr, nullptr, roll->itemid);
                             SendRollWonItemViaMail(player, item, roll->itemid);
                         }
@@ -1922,7 +1935,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                         {
                             item->is_looted = true;
                             roll->getLoot()->NotifyItemRemoved(roll->itemSlot);
-                            roll->getLoot()->unlootedCount--;
+                            roll->getLoot()->LowerUnlootedCount(*item);
                             AllowedLooterSet looters = item->GetAllowedLooters();
                             Item* _item = player->StoreNewItem(dest, roll->itemid, true, item->randomPropertyId, looters);
                             if (_item)
@@ -1935,7 +1948,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                             {
                                 item->is_looted = true;
                                 roll->getLoot()->NotifyItemRemoved(roll->itemSlot);
-                                roll->getLoot()->unlootedCount--;
+                                roll->getLoot()->LowerUnlootedCount(*item);
                                 player->SendEquipError(msg, nullptr, nullptr, roll->itemid);
                                 SendRollWonItemViaMail(player, item, roll->itemid);
                             }
@@ -1951,7 +1964,7 @@ void Group::CountTheRoll(Rolls::iterator rollI)
                     {
                         item->is_looted = true;
                         roll->getLoot()->NotifyItemRemoved(roll->itemSlot);
-                        roll->getLoot()->unlootedCount--;
+                        roll->getLoot()->LowerUnlootedCount(*item);
                         ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(roll->itemid);
                         player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL, 13262); // Disenchant
 
@@ -1992,10 +2005,12 @@ void Group::CountTheRoll(Rolls::iterator rollI)
             item->is_blocked = false;
     }
 
-    if (Loot* loot = roll->getLoot(); loot && loot->isLooted() && loot->sourceGameObject)
+    if (Loot* loot = roll->getLoot(); loot && loot->sourceGameObject)
     {
+        loot->CountItemsForGroup(this, loot->sourceGameObject);
+
         GameObjectTemplate const* goInfo = loot->sourceGameObject->GetGOInfo();
-        if (goInfo && goInfo->type == GAMEOBJECT_TYPE_CHEST)
+        if (loot->isLooted() && goInfo && goInfo->type == GAMEOBJECT_TYPE_CHEST)
         {
             // Deactivate chest if the last item was rolled in group
             loot->sourceGameObject->SetLootState(GO_JUST_DEACTIVATED);

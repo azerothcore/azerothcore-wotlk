@@ -355,8 +355,8 @@ void WorldSession::HandleMoveWorldportAck()
     if (GetPlayer()->pvpInfo.IsHostile)
         GetPlayer()->CastSpell(GetPlayer(), 2479, true);
 
-    // in friendly area
-    else if (GetPlayer()->IsPvP() && !GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+    // in a friendly dungeon, anywhere else the timer started by UpdateZone runs out
+    else if (mEntry->IsDungeon() && GetPlayer()->IsPvP() && !GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
         GetPlayer()->UpdatePvP(false, false);
 
     // resummon pet
@@ -418,10 +418,6 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
             // honorless target
             if (plMover->pvpInfo.IsHostile)
                 plMover->CastSpell(plMover, 2479, true);
-
-            // in friendly area
-            else if (plMover->IsPvP() && !plMover->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
-                plMover->UpdatePvP(false, false);
         }
     }
 
@@ -973,25 +969,14 @@ void WorldSession::HandleMoveNotActiveMover(WorldPacket& recvData)
 {
     LOG_DEBUG("network", "WORLD: Recvd CMSG_MOVE_NOT_ACTIVE_MOVER");
 
-    ObjectGuid old_mover_guid;
-    recvData >> old_mover_guid.ReadAsPacked();
+    // The client stopped its own character and sends its state. The server doesn't take the state from the client, it
+    // stops the player itself. SetClientControl did that already, but a movement packet or an ack that the client sent
+    // before it stopped can have set the moving flags again.
+    recvData.rfinish();
 
-    // pussywizard: typical check for incomming movement packets
-    if (!_player->m_mover || !_player->m_mover->IsInWorld() || _player->m_mover->IsDuringRemoveFromWorld() || old_mover_guid != _player->m_mover->GetGUID())
-    {
-        recvData.rfinish(); // prevent warnings spam
-        return;
-    }
-
-    MovementInfo mi;
-    mi.guid = old_mover_guid;
-    ReadMovementInfo(recvData, &mi);
-
-    // The server keeps the movement info of a seat riding on a vehicle; a client may send it without the transport
-    if (_player->m_mover->IsCreature() && _player->m_mover->GetVehicle())
-        return;
-
-    _player->m_mover->m_movementInfo = mi;
+    // Another player may move this one by now (Mind Control): its movement packets set the flags then
+    if (!_player->m_movedByPlayer || _player->m_movedByPlayer == _player)
+        _player->StopClientMovement();
 }
 
 void WorldSession::HandleMountSpecialAnimOpcode(WorldPacket& /*recvData*/)

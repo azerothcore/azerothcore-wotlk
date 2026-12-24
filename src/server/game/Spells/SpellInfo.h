@@ -22,8 +22,8 @@
 #include "Object.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
-#include <boost/container/flat_set.hpp>
 #include "Util.h"
+#include <boost/container/flat_set.hpp>
 
 class Unit;
 class Player;
@@ -412,6 +412,8 @@ public:
     flag96 SpellFamilyFlags;
     uint32 DmgClass;
     uint32 PreventionType;
+    uint32 MinFactionId;
+    uint32 MinReputation;
     int32  AreaGroupId;
     uint32 SchoolMask;
     std::array<SpellEffectInfo, MAX_SPELL_EFFECTS> Effects;

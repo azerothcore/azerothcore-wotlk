@@ -17,6 +17,7 @@
 
 #include "Battlefield.h"
 #include "BattlefieldMgr.h"
+#include "BattlefieldPackets.h"
 #include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -39,28 +40,30 @@ void WorldSession::SendBfInvitePlayerToWar(uint32 battleId, uint32 zoneId, uint3
 
 // Sends invitation to player to join the queue
 // Param1:(battleId) the BattleId of Bf
-void WorldSession::SendBfInvitePlayerToQueue(uint32 battleId)
+// Param2:(warmup) the battle has not started yet
+void WorldSession::SendBfInvitePlayerToQueue(uint32 battleId, bool warmup)
 {
-    WorldPacket data(SMSG_BATTLEFIELD_MGR_QUEUE_INVITE, 5);
-    data << uint32(battleId);
-    data << uint8(1);                                       // warmup ? used ?
-    SendPacket(&data);
+    WorldPackets::Battlefield::BFMgrQueueInvite packet;
+    packet.BattleID = battleId;
+    packet.Warmup = warmup;
+    SendPacket(packet.Write());
 }
 
-// Sends packet to inform player that they joined the queue
+// Sends packet to inform player about their place in the queue
 // Param1:(battleId) the BattleId of Bf
 // Param2:(zoneId) the zone where the battle is (4197 for wg)
-// Param3:(canQueue) if able to queue
-// Param4:(full) on log in is full
-void WorldSession::SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool canQueue, bool full)
+// Param3:(accepted) false shows "You cannot queue for Wintergrasp at this time."
+// Param4:(warmup) the battle has not started yet; false tells the player that the battle is full
+// Param5:(loggingIn) only restores the queue status after a login, the client shows no popup
+void WorldSession::SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool accepted, bool warmup, bool loggingIn)
 {
-    WorldPacket data(SMSG_BATTLEFIELD_MGR_QUEUE_REQUEST_RESPONSE, 11);
-    data << uint32(battleId);
-    data << uint32(zoneId);
-    data << uint8((canQueue ? 1 : 0));  //Accepted          //0 you cannot queue wg     //1 you are queued
-    data << uint8((full ? 0 : 1));      //Logging In        //0 wg full                 //1 queue for upcoming
-    data << uint8(1); //Warmup
-    SendPacket(&data);
+    WorldPackets::Battlefield::BFMgrQueueRequestResponse packet;
+    packet.BattleID = battleId;
+    packet.ZoneID = zoneId;
+    packet.Accepted = accepted;
+    packet.LoggingIn = loggingIn;
+    packet.Warmup = warmup;
+    SendPacket(packet.Write());
 }
 
 // Called when player accepts to join war

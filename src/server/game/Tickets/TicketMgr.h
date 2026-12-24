@@ -19,7 +19,7 @@
 #define _TICKETMGR_H
 
 #include "CharacterCache.h"
-#include "ObjectMgr.h"
+#include "ObjectAccessor.h"
 #include <string>
 
 class ChatHandler;

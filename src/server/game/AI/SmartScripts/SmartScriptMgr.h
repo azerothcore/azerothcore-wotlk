@@ -21,12 +21,12 @@
 #include "Common.h"
 #include "Creature.h"
 #include "DBCStores.h"
+#include "Log.h"
 #include "ObjectAccessor.h"
-#include "ObjectMgr.h"
 #include "Optional.h"
 #include "SpellMgr.h"
-#include <limits>
 #include "WaypointMgr.h"
+#include <limits>
 
 typedef uint32 SAIBool;
 
@@ -2182,35 +2182,11 @@ private:
         return true;
     }
 
-    bool IsCreatureValid(SmartScriptHolder const& e, uint32 entry)
-    {
-        if (!sObjectMgr->GetCreatureTemplate(entry))
-        {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Creature entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
-            return false;
-        }
-        return true;
-    }
+    bool IsCreatureValid(SmartScriptHolder const& e, uint32 entry);
 
-    bool IsQuestValid(SmartScriptHolder const& e, uint32 entry)
-    {
-        if (!sObjectMgr->GetQuestTemplate(entry))
-        {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent Quest entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
-            return false;
-        }
-        return true;
-    }
+    bool IsQuestValid(SmartScriptHolder const& e, uint32 entry);
 
-    bool IsGameObjectValid(SmartScriptHolder const& e, uint32 entry)
-    {
-        if (!sObjectMgr->GetGameObjectTemplate(entry))
-        {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent GameObject entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
-            return false;
-        }
-        return true;
-    }
+    bool IsGameObjectValid(SmartScriptHolder const& e, uint32 entry);
 
     bool IsSpellValid(SmartScriptHolder const& e, uint32 entry)
     {
@@ -2252,15 +2228,7 @@ private:
         return true;
     }
 
-    bool IsAreaTriggerValid(SmartScriptHolder const& e, uint32 entry)
-    {
-        if (!sObjectMgr->GetAreaTrigger(entry))
-        {
-            LOG_ERROR("sql.sql", "SmartAIMgr: Entry {} SourceType {} Event {} Action {} uses non-existent AreaTrigger entry {}, skipped.", e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType(), entry);
-            return false;
-        }
-        return true;
-    }
+    bool IsAreaTriggerValid(SmartScriptHolder const& e, uint32 entry);
 
     bool IsSoundValid(SmartScriptHolder const& e, uint32 entry)
     {

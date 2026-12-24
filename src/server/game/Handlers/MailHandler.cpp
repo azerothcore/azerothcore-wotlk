@@ -18,8 +18,8 @@
 #include "AccountMgr.h"
 #include "CharacterCache.h"
 #include "Chat.h"
-#include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "Item.h"
 #include "Language.h"
@@ -240,7 +240,7 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
         Item* item = player->GetItemByGuid(itemGUIDs[i]);
 
         // prevent sending bag with items (cheat: can be placed in bag after adding equipped empty bag to mail)
-        if (!item)
+        if (!item || (player->IsBankPos(item->GetPos()) && !CanUseBank()))
         {
             player->SendMailResult(0, MAIL_SEND, MAIL_ERR_MAIL_ATTACHMENT_INVALID);
             return;
@@ -720,7 +720,11 @@ void WorldSession::SendMailList(bool keepShownOrder)
     if (keepShownOrder)
     {
         // The client remembers a shift-click loot by list position, so shown mail keeps its place and
-        // new mail goes below it. If a shown mail is gone the order can't be kept, so skip the push
+        // new mail goes below it. If the shown mail isn't tracked or one is gone, the order can't be
+        // kept, so skip the push
+        if (!_shownMailTracked)
+            return;
+
         for (uint32 mailId : _shownMailIds)
         {
             Mail const* mail = player->GetMail(mailId);
@@ -856,7 +860,9 @@ void WorldSession::SendMailList(bool keepShownOrder)
     SendPacket(&data);
 
     _mailListRefillTimer = 0;
-    if (sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX))
+    _shownMailTracked = sWorld->getIntConfig(CONFIG_MAIL_AUTO_REFILL_INBOX)
+        || sWorld->getBoolConfig(CONFIG_MAIL_PUSH_INBOX_ON_DELIVERY);
+    if (_shownMailTracked)
         _shownMailIds = std::move(shownMailIds);
     else
         _shownMailIds.clear();

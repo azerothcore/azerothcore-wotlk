@@ -23,9 +23,9 @@
 #include "Chat.h"
 #include "Common.h"
 #include "Corpse.h"
+#include "DatabaseEnv.h"
 #include "DBCEnums.h"
 #include "DBCStores.h"
-#include "DatabaseEnv.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GossipDef.h"
@@ -98,7 +98,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
 
     recv_data >> guid >> menuId >> gossipListId;
 
-    if (!_player->PlayerTalkClass->GetGossipMenu().GetItem(gossipListId))
+    GossipMenu const& gossipMenu = _player->PlayerTalkClass->GetGossipMenu();
+    GossipMenuItem const* gossipItem = gossipMenu.GetItem(gossipListId);
+    if (!gossipItem)
     {
         recv_data.rfinish();
         return;
@@ -108,10 +110,14 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         recv_data >> code;
 
     // Prevent cheating on C++ scripted menus
-    if (_player->PlayerTalkClass->GetGossipMenu().GetSenderGUID() != guid)
+    if (gossipMenu.GetSenderGUID() != guid)
     {
         return;
     }
+
+    // The client sends the id of the last menu it was sent
+    if (menuId != gossipMenu.GetMenuId())
+        return;
 
     Creature* unit = nullptr;
     GameObject* go = nullptr;
@@ -146,7 +152,7 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     }
     else if (guid.IsPlayer())
     {
-        if (guid != _player->GetGUID() || menuId != _player->PlayerTalkClass->GetGossipMenu().GetMenuId())
+        if (guid != _player->GetGUID())
         {
             //LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - {} not found.", guid.ToString());
             return;
@@ -155,6 +161,14 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     else
     {
         LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - unsupported GUID type for {}.", guid.ToString());
+        return;
+    }
+
+    // Refuse an option the player can't pay for before any AI or script acts on it
+    if (!_player->HasEnoughMoney(gossipItem->BoxMoney))
+    {
+        _player->SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, nullptr, 0, 0);
+        _player->PlayerTalkClass->SendCloseGossip();
         return;
     }
 
@@ -779,7 +793,7 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPacket& recv_data)
         {
             if (player->HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
             {
-                player->RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+                player->SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, false);
                 sScriptMgr->OnPlayerFfaPvpStateUpdate(player, false);
 
             }

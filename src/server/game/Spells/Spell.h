@@ -56,14 +56,14 @@ enum SpellCastFlags
     CAST_FLAG_PENDING            = 0x00000001,              // aoe combat log?
     CAST_FLAG_HAS_TRAJECTORY     = 0x00000002,
     CAST_FLAG_UNKNOWN_3          = 0x00000004,
-    CAST_FLAG_UNKNOWN_4          = 0x00000008,              // ignore AOE visual
+    CAST_FLAG_UNKNOWN_4          = 0x00000008,              // cast ignores line of sight
     CAST_FLAG_UNKNOWN_5          = 0x00000010,
     CAST_FLAG_PROJECTILE         = 0x00000020,              // Projectiles visual
     CAST_FLAG_UNKNOWN_7          = 0x00000040,
     CAST_FLAG_UNKNOWN_8          = 0x00000080,
     CAST_FLAG_UNKNOWN_9          = 0x00000100,
-    CAST_FLAG_UNKNOWN_10         = 0x00000200,
-    CAST_FLAG_UNKNOWN_11         = 0x00000400,
+    CAST_FLAG_UNKNOWN_10         = 0x00000200,              // no target was hit
+    CAST_FLAG_UNKNOWN_11         = 0x00000400,              // first target missed, the client draws misses first
     CAST_FLAG_POWER_LEFT_SELF    = 0x00000800,
     CAST_FLAG_UNKNOWN_13         = 0x00001000,
     CAST_FLAG_UNKNOWN_14         = 0x00002000,
@@ -487,7 +487,7 @@ public:
     SpellCastResult CheckRange(bool strict);
     SpellCastResult CheckPower();
     SpellCastResult CheckRuneCost(uint32 RuneCostID);
-    SpellCastResult CheckCasterAuras(bool preventionOnly) const;
+    SpellCastResult CheckCasterAuras(bool preventionOnly, uint32* mechanic = nullptr) const;
 
     int32 CalculateSpellDamage(uint8 i, Unit const* target) const { return m_caster->CalculateSpellDamage(target, m_spellInfo, i, &m_spellValue->EffectBasePoints[i]); }
 
@@ -544,6 +544,8 @@ public:
     void SendInterrupted(uint8 result);
     void SendChannelUpdate(uint32 time);
     void SendChannelStart(uint32 duration);
+    // Shows the cast or channel in progress to a player the caster just became visible to
+    void SendResumeCastBar(Player* viewer);
     void SendResurrectRequest(Player* target);
 
     void HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGOTarget, uint32 i, SpellEffectHandleMode mode);
@@ -605,8 +607,8 @@ public:
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
     void PrepareBatchDelay();
-    // SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT; also drops the caster's melee hits still waiting on the hit targets
-    void StopAutoAttack(Unit* unitCaster) const;
+    // SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT: drops the caster's melee hits still waiting on the hit targets
+    void DropSwingsOnTargets(Unit* unitCaster) const;
     // whether the target's Sanctuary (Vanish) absorbs this hostile hit
     bool IsAbsorbedBySanctuary(Unit const* target, uint64 timeDelay) const;
     bool AlignBatchDelay(); // true: the batch boundary has already passed
@@ -826,6 +828,7 @@ public:
 
     uint32 m_spellState;
     int32 m_timer;
+    GuidSet _resumedCastBarViewers;                     // players who got the cast bar from SendResumeCastBar
 
     SpellEvent* _spellEvent;
     TriggerCastFlags _triggeredCastFlags;

@@ -220,8 +220,13 @@ void Arena::EndBattleground(TeamId winnerTeamId)
         int32  winnerChange = 0;
         int32  winnerMatchmakerChange = 0;
 
-        ArenaTeam* winnerArenaTeam = sArenaTeamMgr->GetArenaTeamById(GetArenaTeamIdForTeam(winnerTeamId == TEAM_NEUTRAL ? TEAM_HORDE : winnerTeamId));
-        ArenaTeam* loserArenaTeam  = sArenaTeamMgr->GetArenaTeamById(GetArenaTeamIdForTeam(winnerTeamId == TEAM_NEUTRAL ? TEAM_ALLIANCE : GetOtherTeamId(winnerTeamId)));
+        uint32 winnerArenaTeamId = GetArenaTeamIdForTeam(winnerTeamId == TEAM_NEUTRAL ? TEAM_HORDE : winnerTeamId);
+        uint32 loserArenaTeamId  = GetArenaTeamIdForTeam(winnerTeamId == TEAM_NEUTRAL ? TEAM_ALLIANCE : GetOtherTeamId(winnerTeamId));
+
+        // Either team can be null: it may have been disbanded since the match was made.
+        // The match is then unrated for the remaining team, as there is no opponent to rate it against.
+        ArenaTeam* winnerArenaTeam = sArenaTeamMgr->GetArenaTeamById(winnerArenaTeamId);
+        ArenaTeam* loserArenaTeam  = sArenaTeamMgr->GetArenaTeamById(loserArenaTeamId);
 
         auto SaveArenaLogs = [&]()
         {
@@ -234,8 +239,8 @@ void Arena::EndBattleground(TeamId winnerTeamId)
             stmt2->SetData(0, fightId);
             stmt2->SetData(1, GetArenaType());
             stmt2->SetData(2, ((GetStartTime() <= startDelay ? 0 : GetStartTime() - startDelay) / 1000));
-            stmt2->SetData(3, winnerArenaTeam->GetId());
-            stmt2->SetData(4, loserArenaTeam->GetId());
+            stmt2->SetData(3, winnerArenaTeamId);
+            stmt2->SetData(4, loserArenaTeamId);
             stmt2->SetData(5, (uint16)winnerTeamRating);
             stmt2->SetData(6, (uint16)winnerMatchmakerRating);
             stmt2->SetData(7, (int16)winnerChange);
@@ -365,19 +370,24 @@ void Arena::EndBattleground(TeamId winnerTeamId)
             }
         }
 
-        // update previous opponents for arena queue
-        winnerArenaTeam->SetPreviousOpponents(loserArenaTeam->GetId());
-        loserArenaTeam->SetPreviousOpponents(winnerArenaTeam->GetId());
-
-        // save the stat changes
-        if (bValidArena)
+        // update previous opponents for arena queue and save the stat changes
+        if (winnerArenaTeam)
         {
-            winnerArenaTeam->SaveToDB();
-            winnerArenaTeam->NotifyStatsChanged();
+            winnerArenaTeam->SetPreviousOpponents(loserArenaTeamId);
+
+            if (bValidArena)
+            {
+                winnerArenaTeam->SaveToDB();
+                winnerArenaTeam->NotifyStatsChanged();
+            }
         }
 
-        loserArenaTeam->SaveToDB();
-        loserArenaTeam->NotifyStatsChanged();
+        if (loserArenaTeam)
+        {
+            loserArenaTeam->SetPreviousOpponents(winnerArenaTeamId);
+            loserArenaTeam->SaveToDB();
+            loserArenaTeam->NotifyStatsChanged();
+        }
     }
 
     // end battleground

@@ -27,12 +27,15 @@
 #include "Guild.h"
 #include "InstanceScript.h"
 #include "Language.h"
+#include "Mail.h"
+#include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SkillDiscovery.h"
 #include "SocialMgr.h"
+#include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -216,7 +219,7 @@ void Player::Update(uint32 p_time)
                 if (!victimIsVehicleBase && !IsWithinMeleeRange(victim))
                     setAttackTimer(OFF_ATTACK, 100);
                 else if (victimRidesMe || (!victimIsVehicleBase && !IsWithinBoundaryRadius(victim) && !HasInArc(2 * float(M_PI) / 3, victim)))
-                    setAttackTimer(BASE_ATTACK, 100);
+                    setAttackTimer(OFF_ATTACK, 100);
                 else
                 {
                     // do attack
@@ -1296,13 +1299,13 @@ void Player::UpdateArea(uint32 newArea)
     pvpInfo.IsInNoPvPArea = false;
     if (area && area->IsSanctuary())
     {
-        SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_SANCTUARY);
+        SetPvPStateFlag(UNIT_BYTE2_FLAG_SANCTUARY, true);
         pvpInfo.IsInNoPvPArea = true;
         if (!duel && GetCombatManager().HasPvPCombat())
             CombatStopWithPets();
     }
     else
-        RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_SANCTUARY);
+        SetPvPStateFlag(UNIT_BYTE2_FLAG_SANCTUARY, false);
 
     uint32 const areaRestFlag = (GetTeamId(true) == TEAM_ALLIANCE)
                                     ? AREA_FLAG_REST_ZONE_ALLIANCE
@@ -1389,8 +1392,14 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
         break;
     }
 
+    bool const wasHostile = pvpInfo.IsHostile;
+
     // Treat players having a quest flagging for PvP as always in hostile area
     pvpInfo.IsHostile = pvpInfo.IsInHostileArea || HasPvPForcingQuest();
+
+    // EndTimer isn't updated during a loading screen, so the timer has to start on arrival
+    if (wasHostile && !pvpInfo.IsHostile && pvpInfo.EndTimer != 0 && !HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+        pvpInfo.EndTimer = GameTime::GetGameTime().count();
 
     if (zone->flags & AREA_FLAG_CAPITAL) // Is in a capital city
     {
@@ -1527,20 +1536,13 @@ void Player::UpdatePvPState()
 
 void Player::UpdateFFAPvPState(bool reset /*= true*/)
 {
-    /// @todo: should we always synchronize UNIT_FIELD_BYTES_2, 1 of controller
-    // and controlled? no, we shouldn't, those are checked for affecting player
-    // by client
     if (!pvpInfo.IsInNoPvPArea && !IsGameMaster() &&
         (pvpInfo.IsInFFAPvPArea || sWorld->IsFFAPvPRealm()))
     {
         if (!IsFFAPvP())
         {
             sScriptMgr->OnPlayerFfaPvpStateUpdate(this, true);
-            SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
-            for (ControlSet::iterator itr = m_Controlled.begin();
-                 itr != m_Controlled.end(); ++itr)
-                (*itr)->SetByteValue(UNIT_FIELD_BYTES_2, 1,
-                                     UNIT_BYTE2_FLAG_FFA_PVP);
+            SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, true);
         }
 
         if (pvpInfo.IsInFFAPvPArea)
@@ -1556,13 +1558,9 @@ void Player::UpdateFFAPvPState(bool reset /*= true*/)
             pvpInfo.FFAPvPEndTimer = time_t(0);
             if (HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
             {
-                RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+                SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, false);
                 sScriptMgr->OnPlayerFfaPvpStateUpdate(this, false);
             }
-            for (ControlSet::iterator itr = m_Controlled.begin();
-                 itr != m_Controlled.end(); ++itr)
-                (*itr)->RemoveByteFlag(UNIT_FIELD_BYTES_2, 1,
-                                       UNIT_BYTE2_FLAG_FFA_PVP);
 
             // xinef: iterate attackers
             AttackerSet        toRemove;
@@ -1777,6 +1775,11 @@ void Player::UpdateVisibilityOf(T* target, UpdateData& data,
 void Player::GetInitialVisiblePackets(Unit* target)
 {
     GetAurasForTarget(target);
+
+    for (CurrentSpellTypes type : { CURRENT_GENERIC_SPELL, CURRENT_CHANNELED_SPELL })
+        if (Spell* spell = target->GetCurrentSpell(type))
+            spell->SendResumeCastBar(this);
+
     if (target->IsAlive())
     {
         if (target->HasUnitState(UNIT_STATE_MELEE_ATTACKING) &&

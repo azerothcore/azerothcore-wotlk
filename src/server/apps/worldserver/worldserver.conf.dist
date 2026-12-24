@@ -3833,6 +3833,8 @@ Guild.BankTabCost5 = 50000000
 #
 #    Guild.MemberLimit
 #        Description: Do not allow inviting new players to the guild if the member limit is met or exceeded.
+#                     Checked again when an invited player accepts: if the guild is full by then, the player
+#                     doesn't join and the invite is cleared.
 #        Default:     0 - Disabled
 
 Guild.MemberLimit = 0
@@ -4495,9 +4497,16 @@ MailDeliveryDelay = 3600
 #                     The client caches its mailbox and will not ask the server for it again for
 #                     about a minute, so a player who opens a mailbox shortly after checking it
 #                     sees a stale list until that minute is up, or until they /reload or relog.
-#                     Pushing the inbox refreshes it in place and works around that.
-#                     This is not something a retail server does, and every delivery then costs
-#                     one inbox packet (up to ~32KB for characters holding many mails), so leave
+#                     Pushing the inbox refreshes it in place: mail the client already shows
+#                     keeps its place and the new mail is added below it. It moves to the top
+#                     once the client asks for the inbox again. If the new mail doesn't fit
+#                     (50 mails shown, or the packet is full) or a shown mail is gone from the
+#                     server in the meantime (e.g. it expired), nothing is pushed. Nothing is
+#                     pushed either while the server doesn't know what the client shows: after
+#                     login until the client asks for its inbox, and after it last asked while
+#                     both this option and Mail.AutoRefillInbox were off.
+#                     This is not something a retail server does, and every push costs one
+#                     inbox packet (up to ~32KB for characters holding many mails), so leave
 #                     it off unless the stale mailbox is a problem on your realm.
 #        Default:     0 - (Disabled)
 #                     1 - (Enabled)

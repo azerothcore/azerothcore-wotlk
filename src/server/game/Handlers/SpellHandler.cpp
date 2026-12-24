@@ -26,7 +26,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
-#include "Totem.h"
+#include "TemporarySummon.h"
 #include "TotemPackets.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
@@ -59,6 +59,19 @@ bool CanCancelAura(SpellInfo const* spellInfo)
     return !spellInfo->HasAttribute(SPELL_ATTR0_NO_AURA_CANCEL) &&
         spellInfo->IsPositive() &&
         !spellInfo->IsPassive();
+}
+
+// Stances allow every item; other forms only what their flags or the item's flag allow
+bool CanUseItemInShapeshiftForm(Player const* player, ItemTemplate const* proto)
+{
+    SpellShapeshiftFormEntry const* form = sSpellShapeshiftFormStore.LookupEntry(player->GetShapeshiftForm());
+    if (!form || (form->flags1 & (SHAPESHIFT_FLAG_STANCE | SHAPESHIFT_FLAG_CAN_USE_ITEMS)))
+        return true;
+
+    if ((form->flags1 & SHAPESHIFT_FLAG_CAN_USE_EQUIPPED_ITEMS) && proto->InventoryType != INVTYPE_NON_EQUIP)
+        return true;
+
+    return proto->HasFlag(ITEM_FLAG_USE_WHEN_SHAPESHIFTED);
 }
 
 bool IsPointOnTrajectory(Position const& srcPos, Position const& dstPos, float elevation, float x, float y, float z)
@@ -230,6 +243,12 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
     if (msg != EQUIP_ERR_OK)
     {
         pUser->SendEquipError(msg, pItem, nullptr);
+        return;
+    }
+
+    if (!CanUseItemInShapeshiftForm(pUser, proto))
+    {
+        Spell::SendCastResult(pUser, spellInfo, castCount, SPELL_FAILED_NO_ITEMS_WHILE_SHAPESHIFTED);
         return;
     }
 
@@ -811,19 +830,17 @@ void WorldSession::HandleTotemDestroyed(WorldPackets::Totem::TotemDestroyed& tot
     if (_player->m_mover != _player)
         return;
 
-    uint8 slotId = totemDestroyed.Slot;
-    slotId += SUMMON_SLOT_TOTEM_FIRE;
-
-    if (slotId >= MAX_TOTEM_SLOT)
+    if (totemDestroyed.Slot >= MAX_TOTEM_SLOT - SUMMON_SLOT_TOTEM_FIRE)
         return;
 
-    if (!_player->m_SummonSlot[slotId])
+    // not only totems: a death knight's ghoul uses these slots too
+    ObjectGuid summonGuid = _player->m_SummonSlot[SUMMON_SLOT_TOTEM_FIRE + totemDestroyed.Slot];
+    if (!summonGuid)
         return;
 
-    Creature* totem = GetPlayer()->GetMap()->GetCreature(_player->m_SummonSlot[slotId]);
-    // Don't unsummon sentry totem
-    if (totem && totem->IsTotem())
-        totem->ToTotem()->UnSummon();
+    Creature* summon = _player->GetMap()->GetCreature(summonGuid);
+    if (summon && summon->IsSummon())
+        summon->ToTempSummon()->UnSummon();
 }
 
 void WorldSession::HandleSelfResOpcode(WorldPacket& /*recvData*/)
@@ -858,6 +875,14 @@ void WorldSession::HandleSpellClick(WorldPacket& recvData)
 
     /// @todo: Unit::SetCharmedBy: 28782 is not in world but 0 is trying to charm it! -> crash
     if (!unit->IsInWorld())
+        return;
+
+    // The client only clicks a unit with the spellclick flag that doesn't prevent it, within reach and in its phase.
+    // Kept here, not in Unit::HandleSpellClick: core and scripts also board vehicles through that.
+    if (!unit->HasNpcFlag(UNIT_NPC_FLAG_SPELLCLICK) || unit->HasUnitFlag2(UNIT_FLAG2_PREVENT_SPELL_CLICK))
+        return;
+
+    if (!unit->IsWithinDistInMap(_player, INTERACTION_DISTANCE))
         return;
 
     unit->HandleSpellClick(_player);

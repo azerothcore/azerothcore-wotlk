@@ -451,6 +451,8 @@ public:
     bool SpawnGroupSpawn(uint32 groupId, bool ignoreRespawn = false, bool force = false);
     bool SpawnGroupDespawn(uint32 groupId, bool deleteRespawnTimes = false);
     [[nodiscard]] bool IsSpawnGroupActive(uint32 groupId) const;
+    // False if the spawn's group is inactive here or this map's pool state has not rolled it as spawned
+    [[nodiscard]] bool ShouldSpawnOnGridLoad(SpawnData const* data, ObjectGuid::LowType spawnId) const;
     [[nodiscard]] uint32 ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId);
     void RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId);
     void ForgetSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId);

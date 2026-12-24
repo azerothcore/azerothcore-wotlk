@@ -1135,6 +1135,11 @@ void GameEventMgr::LoadHolidayDates()
             continue;
         }
 
+        // The calculated dates start at the hour of the latest DBC date
+        uint32 dbcDate = 0;
+        for (uint8 i = 0; i < MAX_HOLIDAY_DATES && entry->Date[i]; ++i)
+            dbcDate = entry->Date[i];
+
         // Generate dates for current year + 2 ahead (year capped at 2030 due to 5-bit client limitation)
         for (int yearOffset = -1; yearOffset <= 2; ++yearOffset)
         {
@@ -1146,7 +1151,7 @@ void GameEventMgr::LoadHolidayDates()
             if (dateId >= MAX_HOLIDAY_DATES)
                 break;
 
-            uint32_t const packedDate = HolidayDateCalculator::GetPackedHolidayDate(rule.holidayId, year);
+            uint32_t const packedDate = HolidayDateCalculator::GetPackedHolidayDate(rule.holidayId, year, dbcDate);
             entry->Date[dateId] = packedDate;
 
             // Debug: decode and log the date
@@ -1446,6 +1451,50 @@ void GameEventMgr::UpdateEventNPCVendor(uint16 eventId, bool activate)
     }
 }
 
+namespace
+{
+    void SpawnEventCreature(Map* map, CreatureData const* data, ObjectGuid::LowType spawnId)
+    {
+        // Spawned anew by the event: roll the entry again
+        map->RerollSpawnEntry(data, spawnId);
+
+        // Spawn if necessary (loaded grids only)
+        if (map->IsGridLoaded(data->posX, data->posY))
+        {
+            Creature* creature = new Creature;
+            if (!creature->LoadCreatureFromDB(spawnId, map))
+                delete creature;
+        }
+    }
+
+    void SpawnEventGameObject(Map* map, GameObjectData const* data, ObjectGuid::LowType spawnId)
+    {
+        // Spawned anew by the event: roll the entry again
+        map->RerollSpawnEntry(data, spawnId);
+
+        // Spawn if necessary (loaded grids only)
+        if (map->IsGridLoaded(data->posX, data->posY))
+        {
+            GameObject* pGameobject = sObjectMgr->IsGameObjectStaticTransport(data->id)
+                ? new StaticTransport() : new GameObject();
+            //TODO: find out when it is add to map
+            if (!pGameobject->LoadGameObjectFromDB(spawnId, map, false))
+                delete pGameobject;
+            else
+            {
+                if (pGameobject->isSpawnedByDefault())
+                    map->AddToMap(pGameobject);
+            }
+        }
+    }
+
+    // Open instances take only what a grid load would spawn there
+    bool CanSpawnInInstance(Map const* instance, SpawnData const* data, ObjectGuid::LowType spawnId)
+    {
+        return (data->spawnMask & (1 << instance->GetSpawnMode())) && instance->ShouldSpawnOnGridLoad(data, spawnId);
+    }
+}
+
 void GameEventMgr::GameEventSpawn(int16 eventId)
 {
     int32 internal_event_id = _gameEvent.size() + eventId - 1;
@@ -1462,21 +1511,20 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
         // Add to correct cell
         if (CreatureData const* data = sObjectMgr->GetCreatureData(*itr))
         {
-            sObjectMgr->AddCreatureToGrid(*itr, data);
+            ObjectGuid::LowType spawnId = *itr;
+            sObjectMgr->AddCreatureToGrid(spawnId, data);
 
-            // Spawn if necessary (loaded grids only)
             Map* map = sMapMgr->CreateBaseMap(data->mapid);
-            // Spawned anew by the event: roll the entry again
             if (!map->Instanceable())
-                map->RerollSpawnEntry(data, *itr);
-
-            // We use spawn coords to spawn
-            if (!map->Instanceable() && map->IsGridLoaded(data->posX, data->posY))
-            {
-                Creature* creature = new Creature;
-                if (!creature->LoadCreatureFromDB(*itr, map))
-                    delete creature;
-            }
+                SpawnEventCreature(map, data, spawnId);
+            else
+                sMapMgr->DoForAllMapsWithMapId(data->mapid, [data, spawnId](Map* instance)
+                {
+                    // A copy already there stays, a corpse included: it may still be looted
+                    if (!instance->GetCreatureBySpawnIdStore().count(spawnId) &&
+                        CanSpawnInInstance(instance, data, spawnId))
+                        SpawnEventCreature(instance, data, spawnId);
+                });
         }
     }
 
@@ -1492,27 +1540,21 @@ void GameEventMgr::GameEventSpawn(int16 eventId)
         // Add to correct cell
         if (GameObjectData const* data = sObjectMgr->GetGameObjectData(*itr))
         {
-            sObjectMgr->AddGameobjectToGrid(*itr, data);
-            // Spawn if necessary (loaded grids only)
-            // this base map checked as non-instanced and then only existed
-            Map* map = sMapMgr->CreateBaseMap(data->mapid);
-            // Spawned anew by the event: roll the entry again
-            if (!map->Instanceable())
-                map->RerollSpawnEntry(data, *itr);
+            ObjectGuid::LowType spawnId = *itr;
+            sObjectMgr->AddGameobjectToGrid(spawnId, data);
 
-            // We use current coords to unspawn, not spawn coords since creature can have changed grid
-            if (!map->Instanceable() && map->IsGridLoaded(data->posX, data->posY))
-            {
-                GameObject* pGameobject = sObjectMgr->IsGameObjectStaticTransport(data->id) ? new StaticTransport() : new GameObject();
-                //TODO: find out when it is add to map
-                if (!pGameobject->LoadGameObjectFromDB(*itr, map, false))
-                    delete pGameobject;
-                else
+            Map* map = sMapMgr->CreateBaseMap(data->mapid);
+            if (!map->Instanceable())
+                SpawnEventGameObject(map, data, spawnId);
+            else
+                sMapMgr->DoForAllMapsWithMapId(data->mapid, [data, spawnId](Map* instance)
                 {
-                    if (pGameobject->isSpawnedByDefault())
-                        map->AddToMap(pGameobject);
-                }
-            }
+                    // A scheduled switch starts the new event before it stops the old one:
+                    // a shared object may still be there
+                    if (!instance->GetGameObjectBySpawnIdStore().count(spawnId) &&
+                        CanSpawnInInstance(instance, data, spawnId))
+                        SpawnEventGameObject(instance, data, spawnId);
+                });
         }
     }
 

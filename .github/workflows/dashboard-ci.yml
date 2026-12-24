@@ -166,7 +166,6 @@ jobs:
       # only on the 24.04 leg: on 26.04 this workflow detects clang-21 while
       # linux-build is passed clang-20, so nothing there lines up.
       - name: Restore ccache
-        id: restore_ccache
         uses: actions/cache/restore@v4
         with:
           path: ${{ github.workspace }}/var/ccache
@@ -197,7 +196,7 @@ jobs:
           CCACHE_COMPRESS=1
           CCACHE_COMPRESSLEVEL=3
           CCACHE_COMPILERCHECK=content
-          CCACHE_LOGFILE=${{ github.workspace }}/var/ccache/cache.debug
+          CCACHE_LOGFILE=${{ runner.temp }}/ccache.log
           CMAKE_C_COMPILER_LAUNCHER=ccache
           CMAKE_CXX_COMPILER_LAUNCHER=ccache
           EOF
@@ -210,9 +209,6 @@ jobs:
           echo
           echo "==== Previous cache stats ===="
           ccache -s || true
-          echo
-          echo "==== Top cache results (from prior runs) ===="
-          grep -o 'result: .*' "${{ github.workspace }}/var/ccache/cache.debug" 2>/dev/null | sort | uniq -c | sort -nr | head || true
 
       - name: Reset ccache stats
         shell: bash
@@ -243,11 +239,17 @@ jobs:
           ./acore.sh module update --all
 
       - name: Run complete installation (deps, compile, database, client-data)
+        id: install
         run: |
           # This runs: install-deps, compile, database setup, client-data download
           ./acore.sh init
           sudo npm install -g pm2
         timeout-minutes: 120
+
+      # see the linux-build action
+      - name: Remove unused files from ccache
+        if: github.ref == 'refs/heads/master'
+        run: ccache --evict-older-than 21600s || true
 
       - name: Test module removal
         run: |
@@ -358,21 +360,33 @@ jobs:
           fi
         timeout-minutes: 10
 
+      - name: Stop cancelled build
+        if: cancelled() && github.ref == 'refs/heads/master' && steps.install.outcome != 'skipped'
+        run: bash apps/ci/ci-stop-build.sh
+
       # The old "only save on a cache miss" guard is dropped: the per-run key
       # only ever collides on a re-run, since github.run_id is stable across
       # attempts, and there the save is a no-op anyway.
-      # A failed build still compiled most of the tree and that work is worth
-      # keeping. A cancelled one is skipped so a superseded run cannot publish
-      # a half-populated cache as the newest for the ref, and a run that died
-      # before the restore has no compiler id and no ccache dir to save.
-      # master only, PRs restore master's cache (see the linux-build action).
+      # master only and also for unfinished builds (see the linux-build action).
       - name: Save ccache
-        if: ${{ !cancelled() && steps.restore_ccache.outcome == 'success' && github.ref == 'refs/heads/master' }}
+        if: always() && github.ref == 'refs/heads/master' && steps.install.outcome != 'skipped'
         uses: actions/cache/save@v4
+        id: save_ccache
         with:
           path: ${{ github.workspace }}/var/ccache
           key: ccache:${{ matrix.os }}:${{ steps.detect.outputs.cc_id }}_${{ steps.detect.outputs.cxx_id }}:${{ github.ref_name }}-${{ github.run_id }}
 
+      - name: Delete old ccache
+        if: always() && steps.save_ccache.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: ccache:${{ matrix.os }}:${{ steps.detect.outputs.cc_id }}_${{ steps.detect.outputs.cxx_id }}:${{ github.ref_name }}-${{ github.run_id }}
+        run: bash apps/ci/ci-delete-old-ccache.sh
+
       - name: ccache stats (after)
         shell: bash
-        run: ccache -s || true
+        run: |
+          ccache -s || true
+          echo
+          echo "==== Cache results of this build ===="
+          grep -o 'Result: .*' "$CCACHE_LOGFILE" | sort | uniq -c | sort -nr || true
