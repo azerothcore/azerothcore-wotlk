@@ -3865,7 +3865,7 @@ void WorldObject::SendSpellMiss(Unit* target, uint32 spellID, SpellMissInfo miss
 void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo)
 {
     // The client logs a miss in SMSG_SPELL_GO as SPELL_MISSED, but one in SMSG_SPELLLOGMISS as DAMAGE_SHIELD_MISSED
-    uint32 castFlags = CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9 | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_UNKNOWN_11;
+    uint32 castFlags = CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9 | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_PROCESS_MISSES_FIRST;
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellID);
     if (spellInfo && spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
         castFlags |= CAST_FLAG_UNKNOWN_4;

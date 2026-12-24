@@ -29,7 +29,7 @@
 namespace
 {
 constexpr uint32 SPELL_CHAIN_LIGHTNING = 421;
-constexpr uint32 MISS_FLAGS = CAST_FLAG_UNKNOWN_10 | CAST_FLAG_UNKNOWN_11;
+constexpr uint32 MISS_FLAGS = CAST_FLAG_UNKNOWN_10 | CAST_FLAG_PROCESS_MISSES_FIRST;
 
 // Collects the cast packets while Capturing is set (the test sessions have no socket).
 class CastPacketCapture : public ServerScript
@@ -129,7 +129,7 @@ TEST_F(SpellCastFlagsTest, NoHitTargetIsFlagged)
 // The client draws a chain through the missed targets first only with this flag
 TEST_F(SpellCastFlagsTest, MissedFirstTargetIsFlagged)
 {
-    EXPECT_EQ(GoFlags({ SPELL_MISS_RESIST, SPELL_MISS_NONE }) & MISS_FLAGS, uint32(CAST_FLAG_UNKNOWN_11));
+    EXPECT_EQ(GoFlags({ SPELL_MISS_RESIST, SPELL_MISS_NONE }) & MISS_FLAGS, uint32(CAST_FLAG_PROCESS_MISSES_FIRST));
     EXPECT_EQ(GoFlags({ SPELL_MISS_NONE, SPELL_MISS_RESIST }) & MISS_FLAGS, 0u);
 }
 

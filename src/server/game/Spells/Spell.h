@@ -63,7 +63,7 @@ enum SpellCastFlags
     CAST_FLAG_UNKNOWN_8          = 0x00000080,
     CAST_FLAG_UNKNOWN_9          = 0x00000100,
     CAST_FLAG_UNKNOWN_10         = 0x00000200,              // no target was hit
-    CAST_FLAG_UNKNOWN_11         = 0x00000400,              // first target missed, the client draws misses first
+    CAST_FLAG_PROCESS_MISSES_FIRST = 0x00000400,            // first target missed, client puts misses before hits
     CAST_FLAG_POWER_LEFT_SELF    = 0x00000800,
     CAST_FLAG_UNKNOWN_13         = 0x00001000,
     CAST_FLAG_UNKNOWN_14         = 0x00002000,
