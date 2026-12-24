@@ -104,4 +104,5 @@ TEST_F(SkinCorpseTest, OthersCannotLootWhenTheLooterIsOffline)
     Skinner->SendLoot(Corpse->GetGUID(), LOOT_CORPSE);
 
     EXPECT_TRUE(Skinner->GetLootGUID().IsEmpty());
+    EXPECT_EQ(Corpse->loot.loot_type, LOOT_NONE);
 }
