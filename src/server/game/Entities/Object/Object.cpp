@@ -3865,12 +3865,18 @@ void WorldObject::SendSpellMiss(Unit* target, uint32 spellID, SpellMissInfo miss
 void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo)
 {
     // The client logs a miss in SMSG_SPELL_GO as SPELL_MISSED, but one in SMSG_SPELLLOGMISS as DAMAGE_SHIELD_MISSED
+    // UNKNOWN_10: no target was hit, UNKNOWN_11: the first target was missed
+    uint32 castFlags = CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9 | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_UNKNOWN_11;
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellID);
+    if (spellInfo && spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
+        castFlags |= CAST_FLAG_UNKNOWN_4;
+
     WorldPacket data(SMSG_SPELL_GO, 9 + 9 + 1 + 4 + 4 + 4 + 1 + 1 + 8 + 1 + 4 + 9);
     data << GetPackGUID();
     data << GetPackGUID();
     data << uint8(0);                                       // cast count
     data << uint32(spellID);
-    data << uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9);
+    data << uint32(castFlags);
     data << uint32(GameTime::GetGameTimeMS().count());
     data << uint8(0);                                       // hit count
     data << uint8(1);                                       // miss count

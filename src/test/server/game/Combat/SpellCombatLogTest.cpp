@@ -31,6 +31,7 @@
 namespace
 {
 constexpr uint32 SPELL_EXECUTE_DAMAGE = 20647;
+constexpr uint32 SPELL_SLAM_DAMAGE = 50783;
 constexpr uint32 SPELL_SHADOW_WORD_PAIN = 589;
 constexpr uint32 SPELL_DARK_PACT = 18220;
 constexpr uint32 SPELL_SCHOOL_IMMUNITY_AURA = 900002;
@@ -94,7 +95,8 @@ protected:
         Target->RemoveAllAuras();
         Target->CleanupCombatState();
         Caster->RemoveAllAuras();
-        sSpellMgr->SetSpellInfoForTest(SPELL_DARK_PACT, nullptr);
+        for (uint32 spellId : { SPELL_DARK_PACT, SPELL_EXECUTE_DAMAGE, SPELL_SLAM_DAMAGE })
+            sSpellMgr->SetSpellInfoForTest(spellId, nullptr);
         IntegrationTestFixture::TearDown();
     }
 
@@ -147,6 +149,10 @@ TEST_F(SpellCombatLogTest, ImmuneTickIsSentAsPeriodic)
 // The client logs SPELL_MISSED for the misses in SMSG_SPELL_GO, and DAMAGE_SHIELD_MISSED for SMSG_SPELLLOGMISS
 TEST_F(SpellCombatLogTest, TriggeredSpellMissIsSentAsACast)
 {
+    SpellInfo* execute = SpellInfoBuilder().WithId(SPELL_EXECUTE_DAMAGE).Build();
+    execute->AttributesEx2 = SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+    sSpellMgr->SetSpellInfoForTest(SPELL_EXECUTE_DAMAGE, execute); // TearDown deletes it
+
     Caster->SendTriggeredSpellMiss(Target, SPELL_EXECUTE_DAMAGE, SPELL_MISS_DODGE);
 
     EXPECT_TRUE(SpellCombatLogCapture::Get(SMSG_SPELLLOGMISS).empty());
@@ -173,7 +179,8 @@ TEST_F(SpellCombatLogTest, TriggeredSpellMissIsSentAsACast)
     EXPECT_EQ(caster, Caster->GetGUID());
     EXPECT_EQ(castCount, 0);
     EXPECT_EQ(spellId, SPELL_EXECUTE_DAMAGE);
-    EXPECT_EQ(castFlags, uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9));
+    EXPECT_EQ(castFlags, uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_4 | CAST_FLAG_UNKNOWN_9
+        | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_UNKNOWN_11));
     EXPECT_EQ(hits, 0);
     EXPECT_EQ(misses, 1);
     EXPECT_EQ(missed, Target->GetGUID());
@@ -181,6 +188,25 @@ TEST_F(SpellCombatLogTest, TriggeredSpellMissIsSentAsACast)
     EXPECT_EQ(targetMask, uint32(TARGET_FLAG_UNIT));
     EXPECT_EQ(target, Target->GetGUID());
     EXPECT_EQ(packet.rpos(), packet.size());
+}
+
+TEST_F(SpellCombatLogTest, TriggeredSpellMissNeedsLineOfSight)
+{
+    sSpellMgr->SetSpellInfoForTest(SPELL_SLAM_DAMAGE, SpellInfoBuilder().WithId(SPELL_SLAM_DAMAGE).Build());
+
+    Caster->SendTriggeredSpellMiss(Target, SPELL_SLAM_DAMAGE, SPELL_MISS_MISS);
+
+    std::vector<WorldPacket> packets = SpellCombatLogCapture::Get(SMSG_SPELL_GO);
+    ASSERT_EQ(packets.size(), 1u);
+
+    ObjectGuid source;
+    ObjectGuid caster;
+    uint8 castCount = 1;
+    uint32 spellId = 0;
+    uint32 castFlags = 0;
+    packets[0] >> source.ReadAsPacked() >> caster.ReadAsPacked() >> castCount >> spellId >> castFlags;
+    EXPECT_EQ(spellId, SPELL_SLAM_DAMAGE);
+    EXPECT_EQ(castFlags, uint32(CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9 | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_UNKNOWN_11));
 }
 
 // SMSG_SPELLLOGEXECUTE and SMSG_SPELLENERGIZELOG both show the gain in the combat log and as floating text
