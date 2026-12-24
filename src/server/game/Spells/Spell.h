@@ -496,6 +496,7 @@ public:
     void DelayedChannel();
     uint32 getState() const { return m_spellState; }
     void setState(uint32 state) { m_spellState = state; }
+    bool IsBatched() const { return getState() == SPELL_STATE_DELAYED && m_spellInfo->Speed == 0.0f; }
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
     void MarkProjectilePositionUpdated() { _projectilePositionUpdated = true; }
     bool HasUpdatedMissileTrajectory() const { return _missileTrajectoryUpdated; }
@@ -762,6 +763,7 @@ public:
     void DoAllEffectOnTarget(ItemTargetInfo* target);
     bool UpdateChanneledTargetList();
     bool IsValidDeadOrAliveTarget(Unit const* target) const;
+    uint64 CalculateBatchingDelay() const;
     void HandleLaunchPhase();
     void DoAllEffectOnLaunchTarget(TargetInfo& targetInfo, float* multiplier);
 
