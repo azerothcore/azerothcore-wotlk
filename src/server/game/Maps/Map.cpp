@@ -223,7 +223,8 @@ void Map::LoadGrid(float x, float y)
 void Map::LoadAllGrids()
 {
     GridTerrainLoader::GridTileBitset gridsToLoad;
-    GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsToLoad);
+    if (!GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsToLoad))
+        gridsToLoad.set();
 
     CellObjectGuidsMap const& mapObjectGuids = sObjectMgr->GetMapObjectGuids(GetId(), GetSpawnMode());
     for (auto const& [gridId, cellGuids] : mapObjectGuids)

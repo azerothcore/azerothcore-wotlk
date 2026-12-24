@@ -137,6 +137,28 @@ TEST(GridTerrainDataTest, MissingAndInvalidMagic)
     GridTerrainData truncTerrain;
     EXPECT_EQ(truncTerrain.Load(truncFile.string()), TerrainMapDataReadResult::InvalidAreaData);
     EXPECT_EQ(truncTerrain.getArea(0.0f, 0.0f), 0u);
+
+    // Valid area chunk followed by truncated height chunk must not leave partial area state
+    std::vector<char> partialBuf(sizeof(map_fileheader), 0);
+    map_fileheader partialHdr{};
+    partialHdr.mapMagic = MapMagic.asUInt;
+    partialHdr.versionMagic = MapVersionMagic;
+    partialHdr.areaMapOffset = static_cast<uint32>(partialBuf.size());
+    map_areaHeader validAreaHdr{ MapAreaMagic.asUInt, MAP_AREA_NO_AREA, 999 };
+    AppendPod(partialBuf, validAreaHdr);
+    partialHdr.areaMapSize = sizeof(validAreaHdr);
+    partialHdr.heightMapOffset = static_cast<uint32>(partialBuf.size());
+    map_heightHeader badHeightHdr{ MapHeightMagic.asUInt, MAP_HEIGHT_AS_INT16, 0.0f, 100.0f };
+    AppendPod(partialBuf, badHeightHdr); // missing V9/V8 payload
+    partialHdr.heightMapSize = sizeof(badHeightHdr);
+    std::memcpy(partialBuf.data(), &partialHdr, sizeof(partialHdr));
+
+    std::filesystem::path partialFile = dir.path / "partial_height.map";
+    WriteBytes(partialFile, partialBuf);
+
+    GridTerrainData partialTerrain;
+    EXPECT_EQ(partialTerrain.Load(partialFile.string()), TerrainMapDataReadResult::InvalidHeightData);
+    EXPECT_EQ(partialTerrain.getArea(0.0f, 0.0f), 0u);
 }
 
 TEST(GridTerrainDataTest, FlatHeightGlobalAreaAndGlobalLiquid)
@@ -388,6 +410,17 @@ TEST(GridTerrainLoaderTileCacheTest, ScansMapsVmapsMmapsAndHandlesEmptyMaps)
     std::string const missingPath = (dir.path / "missing_subdir").string();
     EXPECT_FALSE(GridTerrainLoader::GetAvailableTilesForMap(0, emptyMask, missingPath));
     EXPECT_TRUE(GridTerrainLoader::HasMapTile(0, 32, 32, missingPath));
+
+    // Valid DataDir with only maps/ (no vmaps/ or mmaps/ dirs) still scans cleanly
+    ScopedTempDir mapsOnlyDir("tilecache_mapsonly");
+    std::filesystem::create_directories(mapsOnlyDir.path / "maps");
+    touch(mapsOnlyDir.path / "maps" / "0011213.map");
+    GridTerrainLoader::GridTileBitset mapsOnlyMask;
+    ASSERT_TRUE(GridTerrainLoader::GetAvailableTilesForMap(1, mapsOnlyMask, mapsOnlyDir.path.string()));
+    EXPECT_EQ(mapsOnlyMask.count(), 1u);
+    EXPECT_TRUE(mapsOnlyMask.test(13 * MAX_NUMBER_OF_GRIDS + 12));
+    EXPECT_FALSE(GridTerrainLoader::HasVMapTile(1, 12, 13, mapsOnlyDir.path.string()));
+    EXPECT_FALSE(GridTerrainLoader::HasMMapTile(1, 12, 13, mapsOnlyDir.path.string()));
 
     GridTerrainLoader::ResetTileCache();
 }

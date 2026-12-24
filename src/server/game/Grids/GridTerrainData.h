@@ -213,6 +213,8 @@ class GridTerrainData
 public:
     GridTerrainData() = default;
     ~GridTerrainData() = default;
+    GridTerrainData(GridTerrainData&&) noexcept = default;
+    GridTerrainData& operator=(GridTerrainData&&) noexcept = default;
     TerrainMapDataReadResult Load(std::string const& mapFileName);
 
     uint16 getArea(float x, float y) const;

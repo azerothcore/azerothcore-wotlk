@@ -38,22 +38,25 @@ TerrainMapDataReadResult GridTerrainData::Load(std::string const& mapFileName)
     if (header.mapMagic != MapMagic.asUInt || header.versionMagic != MapVersionMagic)
         return TerrainMapDataReadResult::InvalidMagic;
 
+    GridTerrainData loaded;
+
     // Load area data
-    if (header.areaMapOffset && !LoadAreaData(file.get(), header.areaMapOffset))
+    if (header.areaMapOffset && !loaded.LoadAreaData(file.get(), header.areaMapOffset))
         return TerrainMapDataReadResult::InvalidAreaData;
 
     // Load height data
-    if (header.heightMapOffset && !LoadHeightData(file.get(), header.heightMapOffset))
+    if (header.heightMapOffset && !loaded.LoadHeightData(file.get(), header.heightMapOffset))
         return TerrainMapDataReadResult::InvalidHeightData;
 
     // Load liquid data
-    if (header.liquidMapOffset && !LoadLiquidData(file.get(), header.liquidMapOffset))
+    if (header.liquidMapOffset && !loaded.LoadLiquidData(file.get(), header.liquidMapOffset))
         return TerrainMapDataReadResult::InvalidLiquidData;
 
     // Load hole data
-    if (header.holesSize && !LoadHolesData(file.get(), header.holesOffset))
+    if (header.holesSize && !loaded.LoadHolesData(file.get(), header.holesOffset))
         return TerrainMapDataReadResult::InvalidHoleData;
 
+    *this = std::move(loaded);
     return TerrainMapDataReadResult::Success;
 }
 

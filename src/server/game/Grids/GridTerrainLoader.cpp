@@ -117,10 +117,24 @@ namespace
             _mmapDirScanned = false;
 
             std::filesystem::path base(_scannedPath);
+            std::error_code baseEc;
+            if (!std::filesystem::is_directory(base, baseEc) || baseEc)
+            {
+                _initialized = true;
+                return;
+            }
 
-            auto scanDir = [this](std::filesystem::path const& dir, auto&& parseAndStore) -> bool
+            auto scanDir = [](std::filesystem::path const& dir, auto&& parseAndStore) -> bool
             {
                 std::error_code ec;
+                bool const exists = std::filesystem::exists(dir, ec);
+                if (ec)
+                    return false;
+
+                // Optional subdirectory genuinely absent inside a valid DataDir -> 0 tiles
+                if (!exists)
+                    return true;
+
                 if (!std::filesystem::is_directory(dir, ec) || ec)
                     return false;
 
@@ -188,7 +202,7 @@ namespace
         {
             EnsureScanned(dataPath);
             std::shared_lock<std::shared_mutex> lock(_lock);
-            if (!_mapDirScanned && !_vmapDirScanned && !_mmapDirScanned)
+            if (!_mapDirScanned || !_vmapDirScanned || !_mmapDirScanned)
                 return false;
 
             auto itr = _tilesByMap.find(mapId);
