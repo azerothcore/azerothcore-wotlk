@@ -197,7 +197,7 @@ jobs:
           CCACHE_COMPRESS=1
           CCACHE_COMPRESSLEVEL=3
           CCACHE_COMPILERCHECK=content
-          CCACHE_LOGFILE=${{ github.workspace }}/var/ccache/cache.debug
+          CCACHE_LOGFILE=${{ runner.temp }}/ccache.log
           CMAKE_C_COMPILER_LAUNCHER=ccache
           CMAKE_CXX_COMPILER_LAUNCHER=ccache
           EOF
@@ -210,9 +210,6 @@ jobs:
           echo
           echo "==== Previous cache stats ===="
           ccache -s || true
-          echo
-          echo "==== Top cache results (from prior runs) ===="
-          grep -o 'result: .*' "${{ github.workspace }}/var/ccache/cache.debug" 2>/dev/null | sort | uniq -c | sort -nr | head || true
 
       - name: Reset ccache stats
         shell: bash
@@ -388,4 +385,8 @@ jobs:
 
       - name: ccache stats (after)
         shell: bash
-        run: ccache -s || true
+        run: |
+          ccache -s || true
+          echo
+          echo "==== Cache results of this build ===="
+          grep -o 'Result: .*' "$CCACHE_LOGFILE" | sort | uniq -c | sort -nr || true
