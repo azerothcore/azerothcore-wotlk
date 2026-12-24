@@ -27,6 +27,7 @@ namespace
 {
 constexpr uint32 SPELL_BATTLE_STANCE_PASSIVE = 21156;
 constexpr uint32 SPELL_HEROIC_STRIKE = 284;
+constexpr uint32 SPELL_JUDGEMENTS_OF_THE_WISE = 31930;
 
 class SpellThreatTest : public IntegrationTestFixture
 {
@@ -51,7 +52,8 @@ protected:
             GetTestMap()->GetObjectsStore().Remove<Creature>(mob->GetGUID());
         }
         Caster->RemoveAllAuras();
-        sSpellMgr->SetSpellInfoForTest(SPELL_HEROIC_STRIKE, nullptr);
+        for (uint32 spellId : { SPELL_HEROIC_STRIKE, SPELL_JUDGEMENTS_OF_THE_WISE })
+            sSpellMgr->SetSpellInfoForTest(spellId, nullptr);
         IntegrationTestFixture::TearDown();
     }
 
@@ -92,6 +94,18 @@ protected:
             spell.GetUniqueTargetInfo()->push_back(target);
         }
         spell.HandleThreatSpells();
+    }
+
+    void EnergizeCaster(uint32 power, uint32 amount)
+    {
+        sSpellMgr->SetSpellInfoForTest(SPELL_JUDGEMENTS_OF_THE_WISE, SpellInfoBuilder()
+            .WithId(SPELL_JUDGEMENTS_OF_THE_WISE)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_ENERGIZE)
+            .Build());
+        Caster->SetMaxPower(POWER_MANA, 6289);
+        Caster->SetPower(POWER_MANA, power);
+        Caster->EnergizeBySpell(Caster, SPELL_JUDGEMENTS_OF_THE_WISE, amount, POWER_MANA);
+        ASSERT_EQ(Caster->GetPower(POWER_MANA), 6289u);
     }
 
     SpellDurationEntry PermanentDuration{};
@@ -136,4 +150,24 @@ TEST_F(SpellThreatTest, FlatThreatOfHarmfulSpellUsesTheThreatSpellModifier)
     Caster->AddSpellMod(mod, false);
 
     EXPECT_FLOAT_EQ(Mobs.front()->TestGetThreatMgr().GetThreat(Caster), 28 * 0.7f);
+}
+
+TEST_F(SpellThreatTest, EnergizeAtNearlyFullPowerCausesThreatForTheGainOnly)
+{
+    EngageMobs(8);
+
+    EnergizeCaster(6070, 1098);
+
+    // 219 of the 1098 mana were missing
+    for (TestCreature* mob : Mobs)
+        EXPECT_FLOAT_EQ(mob->TestGetThreatMgr().GetThreat(Caster), 219 * 0.5f / 8);
+}
+
+TEST_F(SpellThreatTest, EnergizeAtFullPowerCausesNoThreat)
+{
+    EngageMobs(1);
+
+    EnergizeCaster(6289, 1098);
+
+    EXPECT_FLOAT_EQ(Mobs.front()->TestGetThreatMgr().GetThreat(Caster), 0.0f);
 }
