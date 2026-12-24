@@ -96,6 +96,19 @@ namespace WorldPackets
             void Read() override { }
         };
 
+        class PetMode final : public ServerPacket
+        {
+        public:
+            PetMode() : ServerPacket(SMSG_PET_MODE, 8 + 1 + 1 + 2) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid PetGUID;
+            uint8 ReactState = 0;
+            uint8 CommandState = 0;
+            uint16 Flags = 0;
+        };
+
         class PetActionSound final : public ServerPacket
         {
         public:

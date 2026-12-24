@@ -525,7 +525,13 @@ public:
     std::string GetPlayerInfo() const;
 
     uint32 GetCurrentVendor() const { return m_currentVendorEntry; }
-    void SetCurrentVendor(uint32 vendorEntry) { m_currentVendorEntry = vendorEntry; }
+    // The vendor whose list was sent last; GetCurrentVendor() is the list entry it was sent with (0 for its own list)
+    ObjectGuid GetCurrentVendorGuid() const { return _currentVendorGuid; }
+    void SetCurrentVendor(ObjectGuid vendorGuid, uint32 vendorEntry)
+    {
+        _currentVendorGuid = vendorGuid;
+        m_currentVendorEntry = vendorEntry;
+    }
 
     ObjectGuid::LowType GetGuidLow() const;
     void SetSecurity(AccountTypes security) { _security = security; }
@@ -1153,8 +1159,8 @@ public:                                                 // opcodes handlers
 
     // Battlefield
     void SendBfInvitePlayerToWar(uint32 battleId, uint32 zoneId, uint32 time);
-    void SendBfInvitePlayerToQueue(uint32 battleId);
-    void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool canQueue = true, bool full = false);
+    void SendBfInvitePlayerToQueue(uint32 battleId, bool warmup);
+    void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool accepted, bool warmup, bool loggingIn);
     void SendBfEntered(uint32 battleId);
     void SendBfLeaveMessage(uint32 battleId, BFLeaveReason reason = BF_LEAVE_REASON_EXITED);
     void HandleBfQueueInviteResponse(WorldPacket& recvData);
@@ -1413,6 +1419,7 @@ private:
     std::atomic<std::size_t> _recvQueueBytes{0};
     std::vector<WorldPacket*> _farTeleportDeferredPackets;
     uint32 m_currentVendorEntry;
+    ObjectGuid _currentVendorGuid;
     ObjectGuid m_currentBankerGUID;
     uint32 _offlineTime;
     bool _kicked;
@@ -1420,6 +1427,7 @@ private:
     time_t _calendarEventCreationCooldown;
     uint32 _mailListRefillTimer;
     std::vector<uint32> _shownMailIds;
+    bool _shownMailTracked;
 
     // Addon Message count for Metric
     std::atomic<uint32> _addonMessageReceiveCount;

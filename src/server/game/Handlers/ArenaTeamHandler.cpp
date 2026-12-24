@@ -217,6 +217,13 @@ void WorldSession::HandleArenaTeamLeaveOpcode(WorldPacket& recvData)
     if (!arenaTeam)
         return;
 
+    // Only members can leave the team
+    if (!arenaTeam->GetMember(_player->GetGUID()))
+    {
+        SendArenaTeamCommandResult(ERR_ARENA_TEAM_QUIT_S, "", "", ERR_ARENA_TEAM_PLAYER_NOT_IN_TEAM);
+        return;
+    }
+
     // Disallow leave team while in arena
     if (arenaTeam->IsFighting())
     {
@@ -276,14 +283,16 @@ void WorldSession::HandleArenaTeamDisbandOpcode(WorldPacket& recvData)
         if (arenaTeam->GetCaptain() != _player->GetGUID())
             return;
 
-        // Teams cannot be disbanded during queues
+        // Teams cannot be disbanded while any member holds an arena invite
         if (BattlegroundQueueTypeId bgQueue = BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_AA, arenaTeam->GetType()))
         {
-            GroupQueueInfo ginfo;
             BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(bgQueue);
-            if (queue.GetPlayerGroupInfoData(_player->GetGUID(), &ginfo))
-                if (ginfo.IsInvitedToBGInstanceGUID)
+            for (ArenaTeamMember const& member : arenaTeam->GetMembers())
+            {
+                GroupQueueInfo ginfo;
+                if (queue.GetPlayerGroupInfoData(member.Guid, &ginfo) && ginfo.IsInvitedToBGInstanceGUID)
                     return;
+            }
         }
 
         // Teams cannot be disbanded during fights
@@ -340,7 +349,7 @@ void WorldSession::HandleArenaTeamRemoveOpcode(WorldPacket& recvData)
     {
         GroupQueueInfo ginfo;
         BattlegroundQueue& queue = sBattlegroundMgr->GetBattlegroundQueue(bgQueue);
-        if (queue.GetPlayerGroupInfoData(_player->GetGUID(), &ginfo))
+        if (queue.GetPlayerGroupInfoData(member->Guid, &ginfo))
         {
             if (ginfo.IsInvitedToBGInstanceGUID)
             {

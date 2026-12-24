@@ -215,10 +215,9 @@ void ScriptMgr::OnGameObjectUpdate(GameObject* go, uint32 diff)
         script->OnGameObjectUpdate(go, diff);
     });
 
-    if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(go->GetScriptId()))
-    {
-        tempScript->OnUpdate(go, diff);
-    }
+    if (uint32 const scriptId = go->GetScriptId())
+        if (auto tempScript = ScriptRegistry<GameObjectScript>::GetScriptById(scriptId))
+            tempScript->OnUpdate(go, diff);
 }
 
 GameObjectAI* ScriptMgr::GetGameObjectAI(GameObject* go)

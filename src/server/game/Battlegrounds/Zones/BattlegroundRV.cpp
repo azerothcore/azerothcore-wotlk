@@ -17,6 +17,7 @@
 
 #include "BattlegroundRV.h"
 #include "Battleground.h"
+#include "Creature.h"
 #include "GameObject.h"
 #include "Log.h"
 #include "ObjectAccessor.h"

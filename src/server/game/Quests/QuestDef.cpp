@@ -17,6 +17,7 @@
 
 #include "QuestDef.h"
 #include "Formulas.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "World.h"

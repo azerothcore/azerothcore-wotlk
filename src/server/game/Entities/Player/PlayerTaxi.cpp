@@ -19,6 +19,7 @@
 #include "Player.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
+#include <cmath>
 
 void PlayerTaxi::InitTaxiNodesForLevel(uint32 race, uint32 chrClass, uint8 level)
 {
@@ -235,4 +236,9 @@ std::ostringstream& operator<< (std::ostringstream& ss, PlayerTaxi const& taxi)
 FactionTemplateEntry const* PlayerTaxi::GetFlightMasterFactionTemplate() const
 {
     return sFactionTemplateStore.LookupEntry(m_flightMasterFactionId);
+}
+
+uint32 PlayerTaxi::GetDiscountedHopCost(uint32 cost, float discount)
+{
+    return uint32(std::nearbyint(float(cost) * discount));
 }

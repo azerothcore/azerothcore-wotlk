@@ -45,10 +45,10 @@
 #include "Group.h"
 #include "Log.h"
 #include "MapMgr.h"
-#include "MoveSpline.h"
-#include "MoveSplineInit.h"
 #include "MovementGenerator.h"
 #include "MovementPackets.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvP.h"
@@ -262,7 +262,7 @@ DamageInfo::DamageInfo(SpellNonMeleeDamage const& spellNonMeleeDamage, DamageEff
 
 void DamageInfo::ModifyDamage(int32 amount)
 {
-    amount = std::min(amount, int32(GetDamage()));
+    amount = std::max(amount, -static_cast<int32>(GetDamage()));
     m_damage += amount;
 }
 
@@ -1160,7 +1160,8 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
 
             if (attacker && shareDamageTarget->IsPlayer())
             {
-                attacker->SendSpellNonMeleeDamageLog(shareDamageTarget, spell, shareDamage, damageSchoolMask, shareAbsorb, 0, damagetype == DIRECT_DAMAGE, 0, false, true);
+                attacker->SendSpellNonMeleeDamageLog(shareDamageTarget, spell, shareDamage, damageSchoolMask,
+                    shareAbsorb, 0, false, 0, false, true);
             }
 
             // Shared damage is a hostile interaction for its recipient too.
@@ -1173,10 +1174,11 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         }
     }
 
-    // Rage from Damage made (only from direct weapon damage)
-    if (attacker && cleanDamage && damagetype == DIRECT_DAMAGE && attacker != victim && attacker->HasActivePowerType(POWER_RAGE))
+    // Rage from split damage, the rage of a melee swing is rewarded in DealMeleeDamage
+    if (attacker && cleanDamage && spellProto && damagetype == DIRECT_DAMAGE && attacker != victim &&
+        attacker->HasActivePowerType(POWER_RAGE))
     {
-        uint32 weaponSpeedHitFactor;
+        float weaponSpeedHitFactor;
 
         switch (cleanDamage->attackType)
         {
@@ -1198,14 +1200,8 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
     if (!damage)
     {
         // Rage from absorbed damage
-        if (cleanDamage && cleanDamage->absorbed_damage)
-        {
-            if (victim->HasActivePowerType(POWER_RAGE))
-                victim->RewardRage(cleanDamage->absorbed_damage, 0, false);
-
-            if (attacker && attacker->HasActivePowerType(POWER_RAGE))
-                attacker->RewardRage(cleanDamage->absorbed_damage, 0, true);
-        }
+        if (cleanDamage && cleanDamage->absorbed_damage && victim->HasActivePowerType(POWER_RAGE))
+            victim->RewardRage(cleanDamage->absorbed_damage, 0, false);
 
         return 0;
     }
@@ -1218,35 +1214,49 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
     // duel ends when player has 1 or less hp
     bool duel_hasEnded = false;
     bool duel_wasMounted = false;
-    if (victim->IsPlayer() && victim->ToPlayer()->duel && damage >= (health - 1))
+
+    // a duel that hasn't started yet doesn't protect its players
+    auto isDuelInProgress = [](Player const* player)
+    {
+        return player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS;
+    };
+
+    // only a hit by the opponent or an opponent controlled creature ends the duel
+    auto isHitByOpponentOf = [attacker, victim](Player const* player)
+    {
+        Player* opponent = player->duel->Opponent;
+        return opponent == attacker ||
+            (attacker != victim && opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself());
+    };
+
+    if (victim->IsPlayer() && isDuelInProgress(victim->ToPlayer()) && damage >= (health - 1))
     {
         // xinef: situation not possible earlier, just return silently.
         if (!attacker)
             return 0;
 
-        // prevent kill only if killed in duel and killed by opponent or opponent controlled creature
-        Player* opponent = victim->ToPlayer()->duel->Opponent;
-        if (opponent == attacker || (attacker != victim && opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself()))
+        if (isHitByOpponentOf(victim->ToPlayer()))
+        {
             damage = health - 1;
-
-        duel_hasEnded = true;
+            duel_hasEnded = true;
+        }
     }
     else if (victim->IsVehicle() && damage >= (health - 1) && victim->GetCharmer() && victim->GetCharmer()->IsPlayer())
     {
         Player* victimRider = victim->GetCharmer()->ToPlayer();
 
-        if (victimRider && victimRider->duel && victimRider->duel->IsMounted)
+        if (victimRider && isDuelInProgress(victimRider) && victimRider->duel->IsMounted)
         {
             // xinef: situation not possible earlier, just return silently.
             if (!attacker)
                 return 0;
 
-            // prevent kill only if killed in duel and killed by opponent or opponent controlled creature
-            if (victimRider->duel->Opponent == attacker || victimRider->duel->Opponent->GetGUID() == attacker->GetCharmerGUID())
+            if (isHitByOpponentOf(victimRider))
+            {
                 damage = health - 1;
-
-            duel_wasMounted = true;
-            duel_hasEnded = true;
+                duel_wasMounted = true;
+                duel_hasEnded = true;
+            }
         }
     }
 
@@ -1765,6 +1775,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     damageInfo->attackType       = attackType;
     damageInfo->cleanDamage      = 0;
     damageInfo->blocked_amount   = 0;
+    damageInfo->rageGained       = 0;
 
     damageInfo->TargetState      = 0;
     damageInfo->HitInfo          = 0;
@@ -1869,7 +1880,8 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     switch (damageInfo->hitOutCome)
     {
         case MELEE_HIT_EVADE:
-            damageInfo->HitInfo        |= HITINFO_MISS | HITINFO_SWINGNOHITSOUND;
+            // No HITINFO_MISS: the client would log the swing as a miss instead of an evade
+            damageInfo->HitInfo        |= HITINFO_SWINGNOHITSOUND;
             damageInfo->TargetState     = VICTIMSTATE_EVADES;
 
             for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
@@ -2087,11 +2099,20 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         damageInfo->HitInfo |= (tmpHitInfo[0] & HITINFO_PARTIAL_RESIST);
     }
 
+    if (HasActivePowerType(POWER_RAGE))
+    {
+        damageInfo->rageGained = CalcMeleeRageGain(*damageInfo);
+        if (damageInfo->rageGained)
+            damageInfo->HitInfo |= HITINFO_RAGE_GAIN;
+    }
 }
 
 void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
 {
     Unit* victim = damageInfo->target;
+
+    // The client was already told this amount in SMSG_ATTACKERSTATEUPDATE
+    ModifyPower(POWER_RAGE, damageInfo->rageGained);
 
     auto canTakeMeleeDamage = [&]()
     {
@@ -2102,12 +2123,6 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
     {
         return;
     }
-
-    // Hmmmm dont like this emotes client must by self do all animations
-    if (damageInfo->HitInfo & HITINFO_CRITICALHIT)
-        victim->HandleEmoteCommand(EMOTE_ONESHOT_WOUND_CRITICAL);
-    if (damageInfo->blocked_amount && damageInfo->TargetState != VICTIMSTATE_BLOCKS)
-        victim->HandleEmoteCommand(EMOTE_ONESHOT_PARRY_SHIELD);
 
     // Parry haste is enabled if it's not a creature or if the creature doesn't have the NO_PARRY_HASTEN flag.
     bool isParryHasteEnabled = !victim->IsCreature() ||
@@ -2144,8 +2159,16 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         }
     }
 
+    // The first damage can end a duel, the second one must not kill the loser
+    Unit* duelist = victim->IsPlayer() ? victim : victim->GetCharmer();
+    Player* duelPlayer = duelist ? duelist->ToPlayer() : nullptr;
+    bool const wasInDuel = duelPlayer && duelPlayer->duel;
+
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
     {
+        if (wasInDuel && !duelPlayer->duel)
+            break;
+
         if (!canTakeMeleeDamage() || (!damageInfo->damages[i].damage && !damageInfo->damages[i].absorb && !damageInfo->damages[i].resist))
         {
             continue;
@@ -2154,23 +2177,6 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         // Call default DealDamage
         CleanDamage cleanDamage(damageInfo->cleanDamage, damageInfo->damages[i].absorb, damageInfo->attackType, damageInfo->hitOutCome);
         Unit::DealDamage(this, victim, damageInfo->damages[i].damage, &cleanDamage, DIRECT_DAMAGE, SpellSchoolMask(damageInfo->damages[i].damageSchoolMask), nullptr, durabilityLoss);
-    }
-
-    // gain rage if attack is fully blocked, dodged or parried
-    if (HasActivePowerType(POWER_RAGE) && (damageInfo->TargetState == VICTIMSTATE_BLOCKS || damageInfo->TargetState == VICTIMSTATE_DODGE || damageInfo->TargetState == VICTIMSTATE_PARRY))
-    {
-        switch (damageInfo->attackType)
-        {
-            case BASE_ATTACK:
-            case OFF_ATTACK:
-            {
-                uint32 weaponSpeedHitFactor = GetRageWeaponSpeedHitFactor(damageInfo->attackType);
-                RewardRage(damageInfo->cleanDamage, weaponSpeedHitFactor, true);
-                break;
-            }
-            default:
-                break;
-        }
     }
 
     // If this is a creature and it attacks from behind it has a probability to daze it's victim
@@ -2241,6 +2247,13 @@ void Unit::DealDamageShieldDamage(Unit* victim)
         {
             damage = caster->SpellDamageBonusDone(this, i_spellProto, damage, SPELL_DIRECT_DAMAGE, (*dmgShieldItr)->GetEffIndex());
             damage = this->SpellDamageBonusTaken(caster, i_spellProto, damage, SPELL_DIRECT_DAMAGE);
+        }
+
+        if ((*dmgShieldItr)->CanApplyResilience())
+        {
+            int32 reducedDamage = damage;
+            Unit::ApplyResilience(this, nullptr, &reducedDamage, false, CR_CRIT_TAKEN_SPELL);
+            damage = std::max(0, reducedDamage);
         }
 
         uint32 absorb = 0;
@@ -2660,10 +2673,9 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
             createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
             caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted, nullptr, -1, nullptr, &splittedDmgInfo);
 
-            if (attacker)
-            {
-                attacker->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, schoolMask, splitted_absorb, splitted_resist, false, 0, false, true);
-            }
+            // The victim passes the damage on, with or without an attacker
+            victim->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, schoolMask, splitted_absorb,
+                splitted_resist, false, 0, false, true);
 
             CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
 
@@ -2740,10 +2752,9 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
             createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
             caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted);
 
-            if (attacker)
-            {
-                attacker->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, splitSchoolMask, splitted_absorb, splitted_resist, false, 0, false, true);
-            }
+            // The victim passes the damage on, with or without an attacker
+            victim->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, splitSchoolMask, splitted_absorb,
+                splitted_resist, false, 0, false, true);
 
             CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
 
@@ -6616,39 +6627,7 @@ void Unit::RemoveAllGameObjects()
     }
 }
 
-void Unit::SendSpellNonMeleeReflectLog(SpellNonMeleeDamage* log, Unit* attacker)
-{
-    // Xinef: function for players only, placed in unit because of cosmetics
-    if (!IsPlayer())
-        return;
-
-    WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1)); // we guess size
-    // If we are in cheat mode we swap absorb with damage and set damage to 0, this way we can still debug damage but our HP bar will not drop
-    uint32 damage = log->damage;
-    uint32 absorb = log->absorb;
-    if (log->target->IsPlayer() && log->target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
-    {
-        absorb = damage;
-        damage = 0;
-    }
-    data << log->target->GetPackGUID();
-    data << attacker->GetPackGUID();
-    data << uint32(log->spellInfo->Id);
-    data << uint32(damage);                                 // damage amount
-    int32 overkill = damage - log->target->GetHealth();
-    data << uint32(overkill > 0 ? overkill : 0);            // overkill
-    data << uint8 (log->schoolMask);                        // damage school
-    data << uint32(absorb);                                 // AbsorbedDamage
-    data << uint32(log->resist);                            // resist
-    data << uint8 (log->physicalLog);                       // if 1, then client show spell name (example: %s's ranged shot hit %s for %u school or %s suffers %u school damage from %s's spell_name
-    data << uint8 (log->unused);                            // unused
-    data << uint32(log->blocked);                           // blocked
-    data << uint32(log->HitInfo);
-    data << uint8 (0);                                      // flag to use extend data
-    ToPlayer()->SendDirectMessage(&data);
-}
-
-void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log)
+void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log, Unit* reflector /*= nullptr*/)
 {
     WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1)); // we guess size
     //IF we are in cheat mode we swap absorb with damage and set damage to 0, this way we can still debug damage but our hp bar will not drop
@@ -6660,7 +6639,7 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log)
         damage = 0;
     }
     data << log->target->GetPackGUID();
-    data << log->attacker->GetPackGUID();
+    data << (reflector ? reflector : log->attacker)->GetPackGUID();
     data << uint32(log->spellInfo->Id);
     data << uint32(damage);                                 // damage amount
     int32 overkill = damage - log->target->GetHealth();
@@ -6668,10 +6647,11 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log)
     data << uint8 (log->schoolMask);                        // damage school
     data << uint32(absorb);                                 // AbsorbedDamage
     data << uint32(log->resist);                            // resist
-    data << uint8 (log->physicalLog);                       // if 1, then client show spell name (example: %s's ranged shot hit %s for %u school or %s suffers %u school damage from %s's spell_name
+    data << uint8 (log->periodicLog);                       // if 1, the client logs periodic damage, else a direct hit
     data << uint8 (log->unused);                            // unused
     data << uint32(log->blocked);                           // blocked
-    data << uint32(log->HitInfo);
+    // The client logs the target as the attacker, but shows the damage number to the reflecting player
+    data << uint32(log->HitInfo | (reflector ? SPELL_HIT_TYPE_VICTIM_IS_ATTACKER : 0));
     data << uint8(log->HitInfo & (SPELL_HIT_TYPE_CRIT_DEBUG | SPELL_HIT_TYPE_HIT_DEBUG | SPELL_HIT_TYPE_ATTACK_TABLE_DEBUG));
     //if (log->HitInfo & SPELL_HIT_TYPE_CRIT_DEBUG)
     //{
@@ -6693,15 +6673,21 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log)
     //    data << float(log->CrushChance);
     //}
     SendMessageToSet(&data, true);
+
+    // The reflecting player may not see the caster, e.g. the owner of a trap
+    if (reflector && reflector->IsPlayer() && !reflector->ToPlayer()->HaveAtClient(this))
+        reflector->ToPlayer()->SendDirectMessage(&data);
 }
 
-void Unit::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 Damage, SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool PhysicalDamage, uint32 Blocked, bool CriticalHit /*= false*/, bool Split /*= false*/)
+void Unit::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 Damage,
+    SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool isPeriodic, uint32 Blocked,
+    bool CriticalHit /*= false*/, bool Split /*= false*/)
 {
     SpellNonMeleeDamage log(this, target, spellInfo, damageSchoolMask);
     log.damage = Damage;
     log.absorb = AbsorbedDamage;
     log.resist = Resist;
-    log.physicalLog = PhysicalDamage;
+    log.periodicLog = isPeriodic;
     log.blocked = Blocked;
     log.HitInfo = 0;
     if (CriticalHit)
@@ -6815,13 +6801,13 @@ void Unit::SendSpellDamageResist(Unit* target, uint32 spellId)
     SendMessageToSet(&data, true);
 }
 
-void Unit::SendSpellDamageImmune(Unit* target, uint32 spellId)
+void Unit::SendSpellDamageImmune(Unit* target, uint32 spellId, bool isPeriodic /*= false*/)
 {
     WorldPacket data(SMSG_SPELLORDAMAGE_IMMUNE, 8 + 8 + 4 + 1);
     data << GetGUID();
     data << target->GetGUID();
     data << uint32(spellId);
-    data << uint8(0); // bool - log format: 0-default, 1-debug
+    data << uint8(isPeriodic); // logged as SPELL_PERIODIC_MISSED, else as DAMAGE_SHIELD_MISSED
     SendMessageToSet(&data, true);
 }
 
@@ -6838,10 +6824,27 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         tmpAbsorb[i] = damageInfo->damages[i].absorb;
         if (damageInfo->target->IsPlayer() && damageInfo->target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
         {
-            tmpAbsorb[i] = tmpDamage[i];
+            tmpAbsorb[i] += tmpDamage[i];
             tmpDamage[i] = 0;
         }
     }
+
+    // The client logs a hit without damage only when it is flagged as fully absorbed or resisted, and reads the
+    // amounts only when a flag is set, so the flags follow the totals of both damage parts
+    uint32 const totalDamage = tmpDamage[0] + tmpDamage[1];
+    uint32 const totalAbsorb = tmpAbsorb[0] + tmpAbsorb[1];
+    uint32 const totalResist = damageInfo->damages[0].resist + damageInfo->damages[1].resist;
+    uint32 hitInfo = damageInfo->HitInfo &
+        ~(HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB | HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST);
+    if (totalAbsorb)
+        hitInfo |= totalDamage ? HITINFO_PARTIAL_ABSORB : HITINFO_FULL_ABSORB;
+
+    if (totalResist)
+        hitInfo |= totalDamage || totalAbsorb ? HITINFO_PARTIAL_RESIST : HITINFO_FULL_RESIST;
+
+    // The victim does not flinch from a fully absorbed swing
+    if (hitInfo & HITINFO_FULL_ABSORB)
+        hitInfo &= ~HITINFO_AFFECTS_VICTIM;
 
     uint32 count = 1;
     if (tmpDamage[1] || tmpAbsorb[1] || damageInfo->damages[1].resist)
@@ -6851,11 +6854,11 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
 
     std::size_t const maxsize = 4 + 5 + 5 + 4 + 4 + 1 + count * (4 + 4 + 4 + 4 + 4) + 1 + 4 + 4 + 4 + 4 + 4 * 12;
     WorldPacket data(SMSG_ATTACKERSTATEUPDATE, maxsize);            // we guess size
-    data << uint32(damageInfo->HitInfo);
+    data << uint32(hitInfo);
     data << damageInfo->attacker->GetPackGUID();
     data << damageInfo->target->GetPackGUID();
-    data << uint32(tmpDamage[0] + tmpDamage[1]);                    // Full damage
-    int32 overkill = tmpDamage[0] + tmpDamage[1] - damageInfo->target->GetHealth();
+    data << uint32(totalDamage);                                    // Full damage
+    int32 overkill = totalDamage - damageInfo->target->GetHealth();
     data << uint32(overkill < 0 ? 0 : overkill);                    // Overkill
     data << uint8(count);                                           // Sub damage count
 
@@ -6866,7 +6869,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         data << uint32(tmpDamage[i]);                               // Sub Damage
     }
 
-    if (damageInfo->HitInfo & (HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB))
+    if (hitInfo & (HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB))
     {
         for (uint32 i = 0; i < count; ++i)
         {
@@ -6874,7 +6877,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         }
     }
 
-    if (damageInfo->HitInfo & (HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST))
+    if (hitInfo & (HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST))
     {
         for (uint32 i = 0; i < count; ++i)
         {
@@ -6886,14 +6889,14 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
     data << uint32(0);  // Unknown attackerstate
     data << uint32(0);  // Melee spellid
 
-    if (damageInfo->HitInfo & HITINFO_BLOCK)
+    if (hitInfo & HITINFO_BLOCK)
         data << uint32(damageInfo->blocked_amount);
 
-    if (damageInfo->HitInfo & HITINFO_RAGE_GAIN)
-        data << uint32(0);
+    if (hitInfo & HITINFO_RAGE_GAIN)
+        data << uint32(damageInfo->rageGained);
 
     //! Probably used for debugging purposes, as it is not known to appear on retail servers
-    if (damageInfo->HitInfo & HITINFO_DEBUG)
+    if (hitInfo & HITINFO_DEBUG)
     {
         data << uint32(0);
         data << float(0);
@@ -7381,7 +7384,11 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
 
         if (!IsControlledByPlayer())
         {
-            creature->SendAIReaction(AI_REACTION_HOSTILE);
+            creature->SendAggroReaction();
+
+            // On a creature this flag means that it attacks, being in combat is not enough
+            if (GetVictim())
+                SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
             /// @todo: Implement aggro range, detection range and assistance range templates
             if (!(creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_DONT_CALL_ASSISTANCE)))
@@ -7425,6 +7432,7 @@ bool Unit::AttackStop()
     ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
 
     InterruptSpell(CURRENT_MELEE_SPELL);
+    ClearCreatureAttackingFlag();
 
     // reset only at real combat stop
     if (Creature* creature = ToCreature())
@@ -7508,6 +7516,10 @@ void Unit::UpdatePetCombatState()
 {
     ASSERT(!IsPet()); // player pets do not use UNIT_FLAG_PET_IN_COMBAT for this purpose
 
+    // On a creature the flag shows its own attack only
+    if (IsCreature() && !IsControlledByPlayer())
+        return;
+
     bool state = false;
     for (Unit* minion : m_Controlled)
         if (minion->IsInCombat())
@@ -7522,8 +7534,16 @@ void Unit::UpdatePetCombatState()
         RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 }
 
+// A creature keeps the flag while it has no target for a moment (stun, fear), until it is out of combat
+void Unit::ClearCreatureAttackingFlag()
+{
+    if (IsCreature() && !IsControlledByPlayer() && !GetVictim() && !IsInCombat())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+}
+
 void Unit::AtExitCombat()
 {
+    ClearCreatureAttackingFlag();
     RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LEAVE_COMBAT);
     sScriptMgr->OnUnitExitCombat(this);
 }
@@ -7744,6 +7764,22 @@ Unit* Unit::GetCharm() const
     }
 
     return nullptr;
+}
+
+void Unit::SetPvPStateFlag(UnitPVPStateFlags flag, bool state)
+{
+    if (state)
+        SetByteFlag(UNIT_FIELD_BYTES_2, 1, flag);
+    else
+        RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, flag);
+
+    if (!IsPlayer() && !IsTotem())
+        return;
+
+    // A pet charmed by someone else follows its charmer, and a charmed player the area they are in
+    for (Unit* controlled : m_Controlled)
+        if (controlled->IsCreature() && controlled->GetCharmerOrOwnerGUID() == GetGUID())
+            controlled->SetPvPStateFlag(flag, state);
 }
 
 void Unit::SetMinion(Minion* minion, bool apply)
@@ -8308,16 +8344,18 @@ void Unit::SendEnergizeSpellLog(Unit* victim, uint32 spellID, uint32 damage, Pow
     SendMessageToSet(&data, true);
 }
 
-void Unit::EnergizeBySpell(Unit* victim, uint32 spellID, uint32 damage, Powers powerType)
+void Unit::EnergizeBySpell(Unit* victim, uint32 spellID, uint32 damage, Powers powerType, bool sendLog /*= true*/)
 {
-    victim->ModifyPower(powerType, damage, false);
+    // The client updates the power from the energize log, so without the log it needs a power update
+    victim->ModifyPower(powerType, damage, !sendLog);
 
     // Happiness is internal hunter pet state, not combat assistance — energizing it must not generate threat
     if (powerType != POWER_HAPPINESS)
         if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellID))
             victim->GetThreatMgr().ForwardThreatForAssistingMe(this, float(damage) / 2.0f, spellInfo, true);
 
-    SendEnergizeSpellLog(victim, spellID, damage, powerType);
+    if (sendLog)
+        SendEnergizeSpellLog(victim, spellID, damage, powerType);
 }
 
 float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, DamageEffectType damagetype)
@@ -9756,6 +9794,24 @@ int32 Unit::SpellBaseHealingBonusDone(SpellSchoolMask schoolMask)
     return AdvertisedBenefit;
 }
 
+uint32 Unit::GetSchoolImmunityMask() const
+{
+    uint32 mask = 0;
+    for (auto const& [immunitySchoolMask, _] : m_spellImmune[IMMUNITY_SCHOOL])
+        mask |= immunitySchoolMask;
+
+    return mask;
+}
+
+uint64 Unit::GetMechanicImmunityMask() const
+{
+    uint64 mask = 0;
+    for (auto const& [mechanic, _] : m_spellImmune[IMMUNITY_MECHANIC])
+        mask |= 1ULL << mechanic;
+
+    return mask;
+}
+
 uint32 Unit::GetDamageImmunityMask() const
 {
     uint32 mask = 0;
@@ -10450,9 +10506,9 @@ void Unit::Mount(uint32 mount, uint32 VehicleId, uint32 creatureEntry)
         if (pet)
         {
             Battleground* bg = ToPlayer()->GetBattleground();
-            // don't unsummon pet in arena but SetFlag UNIT_FLAG_STUNNED to disable pet's interface
+            // don't unsummon pet in arena, only disable its actions
             if (bg && bg->isArena())
-                pet->SetUnitFlag(UNIT_FLAG_STUNNED);
+                pet->SetActionsDisabled(true);
             else
                 player->UnsummonPetTemporaryIfAny();
         }
@@ -10517,10 +10573,7 @@ void Unit::Dismount()
         sScriptMgr->AnticheatSetUnderACKmount(player);
 
         if (Pet* pPet = player->GetPet())
-        {
-            if (pPet->HasUnitFlag(UNIT_FLAG_STUNNED) && !pPet->HasUnitState(UNIT_STATE_STUNNED))
-                pPet->RemoveUnitFlag(UNIT_FLAG_STUNNED);
-        }
+            pPet->SetActionsDisabled(false);
         else
             player->ResummonPetTemporaryUnSummonedIfAny();
 
@@ -10588,7 +10641,11 @@ void Unit::ClearInCombat(bool keepPvPForOthers)
     // If flag is still set (e.g. set by old code path without CombatReference),
     // remove it directly.
     if (IsInCombat())
+    {
         RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+        if (Player* player = ToPlayer())
+            sScriptMgr->OnPlayerLeaveCombat(player);
+    }
 
     // Player's state will be cleared in Player::UpdateContestedPvP
     if (Creature* creature = ToCreature())
@@ -10613,11 +10670,6 @@ void Unit::ClearInCombat(bool keepPvPForOthers)
             for (uint8 i = 0; i < MAX_RUNES; ++i)
                 player->SetGracePeriod(i, 0);
     }
-
-    if (Player* player = this->ToPlayer())
-    {
-        sScriptMgr->OnPlayerLeaveCombat(player);
-    }
 }
 
 void Unit::ClearInPetCombat()
@@ -10626,7 +10678,8 @@ void Unit::ClearInPetCombat()
     RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LEAVE_COMBAT);
     if (Unit* owner = GetOwner())
     {
-        owner->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+        if (!owner->IsCreature() || owner->IsControlledByPlayer())
+            owner->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
     }
 }
 
@@ -10659,6 +10712,10 @@ bool Unit::IsAreaEffectPvPBlocked(Unit const* target, SpellInfo const* bySpell) 
 
     // only player controlled units take part in PvP, PvP flagged creatures remain valid targets
     if (!HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED) || !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
+        return false;
+
+    // free-for-all PvP needs no PvP flag
+    if (IsFFAPvP() && target->IsFFAPvP())
         return false;
 
     return !IsPvP();
@@ -11496,8 +11553,11 @@ Unit* Creature::SelectVictim()
 
     if (target && _IsTargetAcceptable(target) && CanCreatureAttack(target))
     {
-        if (!HasSpellFocus())
-            SetInFront(target);
+        // The client turns a casting creature to its spell target, and leaves it as it is when that is itself
+        Unit const* facingTarget = HasSpellFocus() ? ObjectAccessor::GetUnit(*this, GetTarget()) : target;
+        if (facingTarget)
+            SetInFront(facingTarget);
+
         return target;
     }
 
@@ -13581,24 +13641,33 @@ void Unit::SetCantProc(bool apply)
     }
 }
 
-void Unit::AddPetAura(PetAura const* petSpell)
+void Unit::AddPetAura(uint32 spellId, uint8 effIndex)
 {
     if (!IsPlayer())
         return;
 
-    m_petAuras.insert(petSpell);
+    PetAura const* petSpell = sSpellMgr->GetPetAura(spellId, effIndex);
+    if (!petSpell)
+        return;
+
+    m_petAuras.emplace(spellId, effIndex);
     if (Pet* pet = ToPlayer()->GetPet())
         pet->CastPetAura(petSpell);
     else if (Unit* charm = GetCharm())
         charm->CastPetAura(petSpell);
 }
 
-void Unit::RemovePetAura(PetAura const* petSpell)
+void Unit::RemovePetAura(uint32 spellId, uint8 effIndex)
 {
     if (!IsPlayer())
         return;
 
-    m_petAuras.erase(petSpell);
+    m_petAuras.erase(std::make_pair(spellId, effIndex));
+
+    PetAura const* petSpell = sSpellMgr->GetPetAura(spellId, effIndex);
+    if (!petSpell)
+        return;
+
     if (Pet* pet = ToPlayer()->GetPet())
         pet->RemoveAurasDueToSpell(petSpell->GetAura(pet->GetEntry()));
     if (Unit* charm = GetCharm())
@@ -13628,9 +13697,10 @@ bool Unit::IsPetAura(Aura const* aura)
         return false;
 
     // if the owner has that pet aura, return true
-    for (PetAura const* petAura : owner->m_petAuras)
-        if (petAura->GetAura(GetEntry()) == aura->GetId())
-            return true;
+    for (auto const& [spellId, effIndex] : owner->m_petAuras)
+        if (PetAura const* petAura = sSpellMgr->GetPetAura(spellId, effIndex))
+            if (petAura->GetAura(GetEntry()) == aura->GetId())
+                return true;
 
     return false;
 }
@@ -13858,6 +13928,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
 
     // find player: owner of controlled `this` or `this` itself maybe
     Player* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    Player* killingBlowPlayer = player; // `player` becomes the loot recipient below
     Creature* creature = victim->ToCreature();
 
     bool isRewardAllowed = true;
@@ -13892,18 +13963,25 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     // call kill spell proc event (before real die and combat stop to triggering auras removed at death/combat stop)
     if (isRewardAllowed && player && player != victim)
     {
-        WorldPacket data(SMSG_PARTYKILLLOG, (8 + 8)); // send event PARTY_KILL
-        data << player->GetGUID(); // player with killing blow
-        data << victim->GetGUID(); // victim
-
         Player* looter = player;
         Group* group = player->GetGroup();
         bool hasLooterGuid = false;
 
+        // Sent to the killer's subgroup, and only when the loot recipient or their group landed the killing blow
+        if (killingBlowPlayer && (killingBlowPlayer == player || (group && killingBlowPlayer->GetGroup() == group)))
+        {
+            WorldPacket data(SMSG_PARTYKILLLOG, (8 + 8)); // send event PARTY_KILL
+            data << killingBlowPlayer->GetGUID(); // player with killing blow
+            data << victim->GetGUID(); // victim
+
+            if (group)
+                group->BroadcastPacket(&data, false, group->GetMemberGroup(killingBlowPlayer->GetGUID()));
+            else
+                killingBlowPlayer->SendDirectMessage(&data);
+        }
+
         if (group)
         {
-            group->BroadcastPacket(&data, group->GetMemberGroup(player->GetGUID()));
-
             if (creature)
             {
                 group->UpdateLooterGuid(creature, true);
@@ -13920,8 +13998,6 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         }
         else
         {
-            player->SendDirectMessage(&data);
-
             if (creature)
             {
                 WorldPacket data2(SMSG_LOOT_LIST, 8 + 1 + 1);
@@ -13966,7 +14042,9 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         if (Unit* owner = killer->GetOwner())
         {
             Unit::ProcSkillsAndAuras(owner, victim, PROC_FLAG_KILL, PROC_FLAG_NONE, PROC_EX_NONE, 0, attackType, nullptr, nullptr, -1, nullptr);
-            sScriptMgr->OnPlayerCreatureKilledByPet( killer->GetCharmerOrOwnerPlayerOrPlayerItself(), victim->ToCreature());
+            if (Player* petOwner = killer->GetCharmerOrOwnerPlayerOrPlayerItself())
+                if (Creature* killedCreature = victim->ToCreature())
+                    sScriptMgr->OnPlayerCreatureKilledByPet(petOwner, killedCreature);
         }
 
     if (killer != victim)
@@ -14194,6 +14272,9 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             CastStop(0, state == UNIT_STATE_STUNNED);
 
         AddUnitState(state);
+
+        // A fear or confuse aura that has to wait for another state starts no movement yet, but the client must know it
+        bool waiting = false;
         switch (state)
         {
             case UNIT_STATE_STUNNED:
@@ -14211,6 +14292,9 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     // SendAutoRepeatCancel ?
                     SetConfused(true);
                 }
+                else
+                    waiting = HasConfuseAura();
+
                 break;
             case UNIT_STATE_FLEEING:
                 if (!HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED))
@@ -14220,10 +14304,19 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                     // SendAutoRepeatCancel ?
                     SetFeared(true, source, isFear);
                 }
+                else
+                    waiting = HasFearAura();
+
                 break;
             default:
                 break;
         }
+
+        if (state == UNIT_STATE_CONFUSED || state == UNIT_STATE_FLEEING)
+            UpdateFearAndConfuseFlags();
+
+        if (waiting && IsPlayer() && m_movedByPlayer)
+            m_movedByPlayer->ToPlayer()->SetClientControl(this, false);
 
         if (IsPlayer())
         {
@@ -14259,12 +14352,14 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                 if (HasConfuseAura())
                     return;
                 ClearUnitState(state);
+                RemoveUnitFlag(UNIT_FLAG_CONFUSED); // set without a movement generator while stunned
                 SetConfused(false);
                 break;
             case UNIT_STATE_FLEEING:
                 if (HasFearAura())
                     return;
                 ClearUnitState(state);
+                RemoveUnitFlag(UNIT_FLAG_FLEEING); // set without a movement generator while stunned or confused
                 SetFeared(false);
                 break;
             default:
@@ -14299,6 +14394,26 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
                 SetFeared(true, source, isFear);
             }
         }
+
+        UpdateFearAndConfuseFlags();
+    }
+}
+
+// The client reads the stunned, fleeing and confused flags one by one, so each has to be set for as long as an aura of
+// its type lasts. The movement generators only cover the state that moves the unit and clear their flag when another
+// one starts. A flee without an aura (for assistance) is left to its generator: nothing else would clear the flag.
+void Unit::UpdateFearAndConfuseFlags()
+{
+    if (HasConfuseAura())
+    {
+        AddUnitState(UNIT_STATE_CONFUSED);
+        SetUnitFlag(UNIT_FLAG_CONFUSED);
+    }
+
+    if (HasFearAura())
+    {
+        AddUnitState(UNIT_STATE_FLEEING);
+        SetUnitFlag(UNIT_FLAG_FLEEING);
     }
 }
 
@@ -14328,14 +14443,9 @@ void Unit::SetStunned(bool apply)
 
         if (IsCreature())
         {
-            // don't remove UNIT_FLAG_STUNNED for pet when owner is mounted (disabled pet's interface)
-            Unit* owner = GetOwner();
-            if (!owner || !owner->IsPlayer() || !owner->ToPlayer()->IsMounted())
-                RemoveUnitFlag(UNIT_FLAG_STUNNED);
-
-            // Xinef: same for charmed npcs
-            owner = GetCharmer();
-            if (!owner || !owner->IsPlayer() || !owner->ToPlayer()->IsMounted())
+            // don't remove UNIT_FLAG_STUNNED for charmed npc when charmer is mounted (disabled pet's interface)
+            Unit* charmer = GetCharmer();
+            if (!charmer || !charmer->IsPlayer() || !charmer->IsMounted())
                 RemoveUnitFlag(UNIT_FLAG_STUNNED);
         }
         else
@@ -14558,6 +14668,8 @@ bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* au
 
     CastStop();
     AttackStop();
+    if (IsCreature() && !IsControlledByPlayer())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
     Player* playerCharmer = charmer->ToPlayer();
 
@@ -14664,6 +14776,14 @@ bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* au
                 playerCharmer->VehicleSpellInitialize();
                 break;
             case CHARM_TYPE_POSSESS:
+                // The pet no longer attacks, and the client lights the Attack button by this flag
+                if (IsPet())
+                {
+                    RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+                    if (Unit* owner = GetOwner())
+                        owner->UpdatePetCombatState();
+                }
+
                 AddUnitState(UNIT_STATE_POSSESSED);
                 AddUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
                 SetUnitFlag(UNIT_FLAG_POSSESSED);
@@ -14779,6 +14899,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
 
     // End stale combat refs between now-friendly units after faction restore
     GetCombatManager().RevalidateCombat();
+
+    // Set by minions during the control, an attack of its own sets it again
+    if (IsCreature() && !IsControlledByPlayer())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
     Player* playerCharmer = charmer->ToPlayer();
     if (playerCharmer)
@@ -15666,12 +15790,22 @@ void Unit::_ExitVehicle(Position const* exitPosition)
 
     Player* player = ToPlayer();
 
-    // If player is on mouted duel and exits the mount should immediatly lose the duel
-    if (player && player->duel && player->duel->IsMounted)
-        player->DuelComplete(DUEL_FLED);
-
     Vehicle* vehicle = m_vehicle;
     Unit* vehicleBase = m_vehicle->GetBase();
+
+    // If player is on mounted duel and exits the mount should immediately lose the duel.
+    // The death of the rider or of the mount cancels the duel.
+    if (player && player->duel && player->duel->IsMounted)
+    {
+        if (player->IsAlive() && (!vehicleBase || vehicleBase->IsAlive()))
+            player->DuelComplete(DUEL_FLED);
+        else
+        {
+            player->EndDuelCombat();
+            player->DuelComplete(DUEL_INTERRUPTED);
+        }
+    }
+
     m_vehicle = nullptr;
 
     if (!vehicleBase)
@@ -15889,9 +16023,10 @@ bool Unit::CanSwim() const
         return true;
     if (HasUnitFlag2(UNIT_FLAG2_UNUSED_6))
         return false;
-    if (HasUnitFlag(UNIT_FLAG_PET_IN_COMBAT))
+    // An attack of its own must not let a flying creature into water
+    if (HasUnitFlag(UNIT_FLAG_PET_IN_COMBAT) && (!IsCreature() || IsControlledByPlayer()))
         return true;
-    return HasUnitFlag(UNIT_FLAG_RENAME | UNIT_FLAG_SWIMMING);
+    return HasUnitFlag(UNIT_FLAG_EVADING_HOME | UNIT_FLAG_SWIMMING);
 }
 
 void Unit::NearTeleportTo(Position& pos, bool casting /*= false*/, bool vehicleTeleport /*= false*/, bool withPet /*= false*/, bool removeTransport /*= false*/, bool transportTeleport /*= false*/)
@@ -15997,7 +16132,7 @@ void Unit::UpdateHeight(float newZ)
         GetVehicleKit()->RelocatePassengers();
 }
 
-void Unit::RewardRage(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker)
+uint32 Unit::CalcRageReward(uint32 damage, float weaponSpeedHitFactor, bool attacker) const
 {
     // Rage formulae https://wowwiki-archive.fandom.com/wiki/Rage#Formulae
     float addRage;
@@ -16027,7 +16162,31 @@ void Unit::RewardRage(uint32 damage, uint32 weaponSpeedHitFactor, bool attacker)
 
     addRage *= sWorld->getRate(RATE_POWER_RAGE_INCOME);
 
-    ModifyPower(POWER_RAGE, uint32(addRage * 10));
+    return uint32(addRage * 10);
+}
+
+uint32 Unit::CalcMeleeRageGain(CalcDamageInfo const& damageInfo) const
+{
+    float weaponSpeedHitFactor = GetRageWeaponSpeedHitFactor(damageInfo.attackType);
+
+    // A fully blocked, dodged or parried swing gives rage for the damage it would have dealt
+    if (damageInfo.TargetState == VICTIMSTATE_BLOCKS || damageInfo.TargetState == VICTIMSTATE_DODGE ||
+        damageInfo.TargetState == VICTIMSTATE_PARRY)
+        return CalcRageReward(damageInfo.cleanDamage, weaponSpeedHitFactor, true);
+
+    if (damageInfo.hitOutCome == MELEE_HIT_CRIT)
+        weaponSpeedHitFactor *= 2;
+
+    uint32 rageGained = 0;
+    for (auto const& damage : damageInfo.damages)
+        rageGained += CalcRageReward(damage.damage + damage.absorb, weaponSpeedHitFactor, true);
+
+    return rageGained;
+}
+
+void Unit::RewardRage(uint32 damage, float weaponSpeedHitFactor, bool attacker)
+{
+    ModifyPower(POWER_RAGE, CalcRageReward(damage, weaponSpeedHitFactor, attacker));
 }
 
 void Unit::StopAttackFaction(uint32 faction_id)
@@ -16233,6 +16392,14 @@ void Unit::PetSpellFail(SpellInfo const* spellInfo, Unit* target, uint32 result)
     CharmInfo* charmInfo = GetCharmInfo();
     if (!charmInfo || !IsCreature())
         return;
+
+    // An order refused because the owner is mounted in an arena does not touch the current attack or movement
+    if (Pet const* pet = ToPet(); pet && pet->HasActionsDisabled())
+    {
+        charmInfo->SetForcedSpell(0);
+        charmInfo->SetForcedTargetGUID(ObjectGuid::Empty);
+        return;
+    }
 
     if ((sDisableMgr->IsPathfindingEnabled(GetMap()) || result != SPELL_FAILED_LINE_OF_SIGHT) && target)
     {

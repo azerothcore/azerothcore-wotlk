@@ -41,7 +41,8 @@ results = {
     "NpcFlagHelpers check": "Passed",
     "ItemFlagHelpers check": "Passed",
     "ItemTemplateFlagHelpers check": "Passed",
-    "Qualifier alignment check": "Passed"
+    "Qualifier alignment check": "Passed",
+    "Header include check": "Passed"
 }
 
 # Main function to parse all the files of the project
@@ -72,6 +73,8 @@ def parsing_file(directory: str) -> None:
                         if file_name != 'ItemTemplate.h':
                             itemtemplateflag_helpers_check(file, file_path)
                         qualifier_alignment_check(file, file_path)
+                        if file_name.endswith('.h') and file_name not in ('gamePCH.h', 'ScriptPCH.h'):
+                            header_include_check(file, file_path)
                 except UnicodeDecodeError:
                     print(f"\nCould not decode file {file_path}")
                     sys.exit(1)
@@ -294,6 +297,19 @@ def misc_codestyle_check(file: io, file_path: str) -> None:
     if check_failed:
         error_handler = True
         results["Misc codestyle check"] = "Failed"
+
+# Codestyle patterns checking for ObjectMgr.h included from a header
+def header_include_check(file: io, file_path: str) -> None:
+    global error_handler, results
+    # Test mocks are only included by the unit tests
+    if os.path.relpath(file_path, src_directory).split(os.sep)[0] == 'test':
+        return
+    file.seek(0)  # Reset file pointer to the beginning
+    for line_number, line in enumerate(file, start = 1):
+        if re.match(r'\s*#\s*include\s*["<](?:[^">]*/)?ObjectMgr\.h[">]', line):
+            print(f"Please include ObjectMgr.h from .cpp files only, not from headers: {file_path} at line {line_number}")
+            error_handler = True
+            results["Header include check"] = "Failed"
 
 # Main function
 parsing_file(src_directory)

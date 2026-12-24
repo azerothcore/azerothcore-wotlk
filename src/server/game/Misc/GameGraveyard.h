@@ -18,10 +18,12 @@
 #ifndef _GAMEGRAVEYARD_H_
 #define _GAMEGRAVEYARD_H_
 
-#include "Player.h"
 #include "SharedDefines.h"
 #include <map>
+#include <string>
 #include <unordered_map>
+
+class Player;
 
 struct GraveyardStruct
 {
@@ -56,7 +58,8 @@ public:
     GraveyardStruct const* GetGraveyard(uint32 ID) const;
     GraveyardStruct const* GetGraveyard(std::string const& name) const;
     GraveyardStruct const* GetDefaultGraveyard(TeamId teamId);
-    GraveyardStruct const* GetClosestGraveyard(Player* player, TeamId teamId, bool nearCorpse = false);
+    GraveyardStruct const* GetClosestGraveyard(Player* player, TeamId teamId, bool nearCorpse = false,
+        bool callHook = true);
     GraveyardStruct const* GetClosestGraveyard(uint32 mapId, float x, float y, float z, TeamId teamId,
         uint32 areaId, uint32 zoneId, bool isDeathKnight);
     GraveyardData const* FindGraveyardData(uint32 id, uint32 zone);

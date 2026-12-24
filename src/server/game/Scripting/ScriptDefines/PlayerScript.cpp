@@ -552,6 +552,11 @@ bool ScriptMgr::OnPlayerCanSendErrorAlreadyLooted(Player* player)
     CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_SEND_ERROR_ALREADY_LOOTED, !script->OnPlayerCanSendErrorAlreadyLooted(player));
 }
 
+bool ScriptMgr::OnPlayerCanRollNeed(Player const* player, ItemTemplate const* proto, LootItem const& item, WorldObject const* source)
+{
+    CALL_ENABLED_BOOLEAN_HOOKS(PlayerScript, PLAYERHOOK_CAN_ROLL_NEED, !script->OnPlayerCanRollNeed(player, proto, item, source));
+}
+
 void ScriptMgr::OnPlayerAfterCreatureLoot(Player* player)
 {
     CALL_ENABLED_HOOKS(PlayerScript, PLAYERHOOK_ON_AFTER_CREATURE_LOOT, script->OnPlayerAfterCreatureLoot(player));
