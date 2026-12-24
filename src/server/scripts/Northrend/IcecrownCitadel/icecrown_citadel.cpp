@@ -35,6 +35,7 @@
 #include "SpellScriptLoader.h"
 #include "Transport.h"
 #include <iterator>
+#include <list>
 #include <vector>
 
 enum Texts
