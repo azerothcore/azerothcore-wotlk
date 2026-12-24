@@ -534,6 +534,8 @@ public:
     void SendInterrupted(uint8 result);
     void SendChannelUpdate(uint32 time);
     void SendChannelStart(uint32 duration);
+    // Shows the cast or channel in progress to a player the caster just became visible to
+    void SendResumeCastBar(Player* viewer);
     void SendResurrectRequest(Player* target);
 
     void HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGOTarget, uint32 i, SpellEffectHandleMode mode);
@@ -810,6 +812,7 @@ public:
 
     uint32 m_spellState;
     int32 m_timer;
+    GuidSet _resumedCastBarViewers;                     // players who got the cast bar from SendResumeCastBar
 
     SpellEvent* _spellEvent;
     TriggerCastFlags _triggeredCastFlags;

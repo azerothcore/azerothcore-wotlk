@@ -23,6 +23,7 @@
 #include "CharmInfo.h"
 #include "Common.h"
 #include "ConditionMgr.h"
+#include "DBCStores.h"
 #include "DisableMgr.h"
 #include "DynamicObject.h"
 #include "GameObjectAI.h"
@@ -44,6 +45,7 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "SpellPackets.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
@@ -5445,19 +5447,30 @@ void Spell::ExecuteLogEffectResurrect(uint8 effIndex, Unit* target)
 
 void Spell::SendInterrupted(uint8 result)
 {
-    WorldPacket data(SMSG_SPELL_FAILURE, (8 + 1 + 4 + 1));
-    data << m_caster->GetPackGUID();
-    data << uint8(m_cast_count);
-    data << uint32(m_spellInfo->Id);
-    data << uint8(result);
-    m_caster->SendMessageToSet(&data, true);
+    auto buildPacket = [&](uint16 opcode, uint8 castCount)
+    {
+        WorldPacket data(opcode, (8 + 1 + 4 + 1));
+        data << m_caster->GetPackGUID();
+        data << uint8(castCount);
+        data << uint32(m_spellInfo->Id);
+        data << uint8(result);
+        return data;
+    };
 
-    data.Initialize(SMSG_SPELL_FAILED_OTHER, (8 + 1 + 4 + 1));
-    data << m_caster->GetPackGUID();
-    data << uint8(m_cast_count);
-    data << uint32(m_spellInfo->Id);
-    data << uint8(result);
-    m_caster->SendMessageToSet(&data, true);
+    WorldPacket failure = buildPacket(SMSG_SPELL_FAILURE, m_cast_count);
+    m_caster->SendMessageToSet(&failure, true);
+
+    WorldPacket failedOther = buildPacket(SMSG_SPELL_FAILED_OTHER, m_cast_count);
+    m_caster->SendMessageToSet(&failedOther, true);
+
+    if (_resumedCastBarViewers.empty())
+        return;
+
+    // A resumed cast bar has no cast count, the client only stops it for a failure without one
+    WorldPacket resumedFailed = buildPacket(SMSG_SPELL_FAILED_OTHER, 0);
+    for (ObjectGuid const& guid : _resumedCastBarViewers)
+        if (Player* viewer = ObjectAccessor::GetPlayer(*m_caster, guid); viewer && viewer->HaveAtClient(m_caster))
+            viewer->SendDirectMessage(&resumedFailed);
 }
 
 void Spell::SendChannelUpdate(uint32 time)
@@ -5505,6 +5518,61 @@ void Spell::SendChannelStart(uint32 duration)
         unitCaster->SetGuidValue(UNIT_FIELD_CHANNEL_OBJECT, channelTarget);
 
     unitCaster->SetUInt32Value(UNIT_CHANNEL_SPELL, m_spellInfo->Id);
+}
+
+void Spell::SendResumeCastBar(Player* viewer)
+{
+    bool const channeling = m_spellState == SPELL_STATE_CASTING;
+    if ((!channeling && m_spellState != SPELL_STATE_PREPARING) || m_timer <= 0 || !IsNeedSendToClient(false))
+        return;
+
+    // The client would show the cast time of a type 1 channel as its channel bar
+    if (!channeling && m_spellInfo->HasAttribute(SPELL_ATTR1_IS_CHANNELED))
+        return;
+
+    // The client hides these bars itself when the cast or channel starts, but shows every bar it is told to resume.
+    // It decides that by the attributes in its own data, without the server's spell corrections
+    SpellEntry const* entry = sSpellStore.LookupEntry(m_spellInfo->Id);
+    uint32 const attributes = entry ? entry->Attributes : m_spellInfo->Attributes;
+    uint32 const attributesEx3 = entry ? entry->AttributesEx3 : m_spellInfo->AttributesEx3;
+    uint32 const attributesEx4 = entry ? entry->AttributesEx4 : m_spellInfo->AttributesEx4;
+    bool const hidden = (attributes & SPELL_ATTR0_USES_RANGED_SLOT)
+        || (attributes & (SPELL_ATTR0_DO_NOT_DISPLAY | SPELL_ATTR0_DO_NOT_LOG))
+        || (attributesEx4 & SPELL_ATTR4_NO_CAST_LOG)
+        || (channeling && (attributesEx3 & SPELL_ATTR3_HIDE_CHANNEL_BAR));
+    if (hidden && !(attributesEx4 & SPELL_ATTR4_FORCE_DISPLAY_CASTBAR))
+        return;
+
+    // The client would resume a type 2 channel as a cast: start its channel bar at full length, then set the time left
+    if (channeling && !m_spellInfo->HasAttribute(SPELL_ATTR1_IS_CHANNELED))
+    {
+        WorldPacket data(MSG_CHANNEL_START, 8 + 4 + 4);
+        data << m_caster->GetPackGUID();
+        data << uint32(m_spellInfo->Id);
+        data << uint32(m_channeledDuration);
+        viewer->SendDirectMessage(&data);
+
+        data.Initialize(MSG_CHANNEL_UPDATE, 8 + 4);
+        data << m_caster->GetPackGUID();
+        data << uint32(m_timer);
+        viewer->SendDirectMessage(&data);
+        return;
+    }
+
+    WorldPackets::Spells::ResumeCastBar resumeCastBar;
+    resumeCastBar.Caster = m_caster->GetGUID();
+    if (channeling)
+        resumeCastBar.Target = m_caster->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT);
+    else
+        resumeCastBar.Target = m_targets.GetObjectTargetGUID();
+
+    resumeCastBar.SpellID = m_spellInfo->Id;
+    resumeCastBar.TimeLeft = m_timer;
+    resumeCastBar.TotalTime = channeling ? m_channeledDuration : m_casttime;
+    viewer->SendDirectMessage(resumeCastBar.Write());
+
+    if (!channeling && m_cast_count)
+        _resumedCastBarViewers.insert(viewer->GetGUID());
 }
 
 void Spell::SendResurrectRequest(Player* target)
