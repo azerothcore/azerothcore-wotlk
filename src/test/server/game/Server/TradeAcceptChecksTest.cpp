@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "IntegrationTestFixture.h"
 #include "Item.h"
@@ -24,10 +25,14 @@
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SocialMgr.h"
+#include "TC9Sidecar.h"
 #include "TradeData.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <cstring>
+#include <map>
+#include <set>
 #include <vector>
 
 namespace
@@ -149,6 +154,61 @@ public:
     inline static std::vector<TradeUpdateEvent> Updates;
 };
 
+struct QueuedTransaction
+{
+    std::vector<uint32> Statements;
+    uint16 RealmContext = 0;
+    uint64 MoneyOwnerGuid = 0;
+    std::vector<uint32> InventoryDeletes;
+    std::vector<uint32> InstanceDeletes;
+};
+
+QueuedTransaction ExtractTransaction(TransactionBase const* trans)
+{
+    QueuedTransaction result;
+    for (SQLElementData const& elem : trans->GetQueriesForTest())
+    {
+        if (elem.type != SQL_ELEMENT_PREPARED)
+            continue;
+
+        PreparedStatementBase* stmt = std::get<PreparedStatementBase*>(elem.element);
+        if (!stmt)
+            continue;
+
+        result.Statements.push_back(stmt->GetIndex());
+        if (stmt->GetIndex() == CHAR_NO_OP_PROVIDE_REALM_CONTEXT)
+            result.RealmContext = std::get<uint16>(stmt->GetParameters()[0].data);
+        else if (stmt->GetIndex() == CHAR_UDP_CHAR_MONEY)
+            result.MoneyOwnerGuid = std::get<uint64>(stmt->GetParameters()[1].data);
+        else if (stmt->GetIndex() == CHAR_DEL_CHAR_INVENTORY_BY_ITEM)
+            result.InventoryDeletes.push_back(std::get<uint32>(stmt->GetParameters()[0].data));
+        else if (stmt->GetIndex() == CHAR_DEL_ITEM_INSTANCE)
+            result.InstanceDeletes.push_back(std::get<uint32>(stmt->GetParameters()[0].data));
+    }
+
+    return result;
+}
+
+// Each queued character DB transaction; other queued operations are dropped.
+std::vector<QueuedTransaction> DrainQueuedTransactions()
+{
+    std::vector<QueuedTransaction> transactions;
+    while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
+    {
+        if (auto* txTask = dynamic_cast<TransactionTask*>(op))
+            transactions.push_back(ExtractTransaction(txTask->GetTransactionForTest()));
+
+        delete op;
+    }
+
+    return transactions;
+}
+
+bool HasStatement(std::vector<uint32> const& statements, CharacterDatabaseStatements index)
+{
+    return std::find(statements.begin(), statements.end(), uint32(index)) != statements.end();
+}
+
 ItemTemplate MakeTradeItemTemplate(uint32 entry, int32 stackable)
 {
     ItemTemplate tmpl{};
@@ -208,6 +268,8 @@ protected:
     {
         TradePacketCapture::Capturing = false;
         TradePacketCapture::Clear();
+        sToCloud9Sidecar->SetCrossrealmForTest(false);
+        DrainQueuedTransactions();
 
         if (PlayerA && PlayerA->GetTradeData())
             PlayerA->TradeCancel(false);
@@ -255,6 +317,13 @@ protected:
             return nullptr;
 
         return player->StoreNewItem(dest, entry, true);
+    }
+
+    void MoveToRealm(TestPlayer* player, uint16 realmId)
+    {
+        ObjectAccessor::RemoveObject<Player>(player);
+        player->SetGuidForTest(ObjectGuid((uint64(realmId) << 32) | player->GetGUID().GetCounter()));
+        ObjectAccessor::AddObject<Player>(player);
     }
 
     void SendInitiateTrade(TestPlayer* from, TestPlayer* to)
@@ -325,6 +394,34 @@ private:
     ItemTemplate _templateLimitCat{};
     size_t _oldTemplateSize = 0;
 };
+}
+
+// A bank item can be offered in a trade only while a banker is in range.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, BankItemOfferNeedsBanker)
+{
+    Item* item = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(item, nullptr);
+    PlayerA->SwapItem(item->GetPos(), uint16((INVENTORY_SLOT_BAG_0 << 8) | BANK_SLOT_ITEM_START));
+    ASSERT_EQ(PlayerA->GetItemByPos(INVENTORY_SLOT_BAG_0, BANK_SLOT_ITEM_START), item);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, item);
+
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerA->GetTradeData()->GetItem(TradeSlots(0)), nullptr);
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+
+    TestCreature* banker = CreateTestCreature(9511, 904211, TEST_FACTION_HOSTILE_TO_MONSTERS);
+    banker->ReplaceAllNpcFlags(UNIT_NPC_FLAG_BANKER);
+    banker->Relocate(1.0f, 0.0f, 0.0f, 0.0f);
+    GetTestMap()->GetObjectsStore().Insert<Creature>(banker->GetGUID(), banker);
+    PlayerA->GetSession()->SendShowBank(banker->GetGUID());
+
+    SendSetTradeItem(PlayerA, 0, item);
+
+    EXPECT_EQ(PlayerA->GetTradeData()->GetItem(TradeSlots(0)), item);
+    GetTestMap()->GetObjectsStore().Remove<Creature>(banker->GetGUID());
 }
 
 // cppcheck-suppress syntaxError
@@ -679,4 +776,59 @@ TEST_F(TradeAcceptChecksTest, CloseWindowFlagForBagFullPreserved)
     EXPECT_EQ(statusB->Flag, 1u);
     EXPECT_EQ(statusA->Result, uint32(EQUIP_ERR_BAG_FULL));
     EXPECT_EQ(statusA->Flag, 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, CrossrealmTradeSavesEachRealmInOneTransaction)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
+    MoveToRealm(PlayerA, 1);
+    MoveToRealm(PlayerB, 2);
+    sToCloud9Sidecar->SetCrossrealmForTest(true);
+
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    Item* itemB = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_B, 1);
+    ASSERT_NE(itemA, nullptr);
+    ASSERT_NE(itemB, nullptr);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, itemA);
+    SendSetTradeItem(PlayerB, 0, itemB);
+    DrainQueuedTransactions();
+
+    // The traded originals are deleted by the trade; keep their guids.
+    std::map<uint16, uint32> givenItemByRealm;
+    givenItemByRealm[1] = itemA->GetGUID().GetCounter();
+    givenItemByRealm[2] = itemB->GetGUID().GetCounter();
+
+    SendAcceptTrade(PlayerA, 2);
+    SendAcceptTrade(PlayerB, 2);
+
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_COMPLETE));
+    EXPECT_TRUE(PlayerA->HasItemCount(TEST_TRADE_ITEM_ENTRY_B, 1));
+    EXPECT_TRUE(PlayerB->HasItemCount(TEST_TRADE_ITEM_ENTRY_A, 1));
+
+    // Each realm's database gets one transaction: the given item's rows go away together
+    // with the save of the item that player received and of their money.
+    std::vector<QueuedTransaction> transactions = DrainQueuedTransactions();
+    ASSERT_EQ(transactions.size(), 2u);
+    std::set<uint16> realms = { transactions[0].RealmContext, transactions[1].RealmContext };
+    EXPECT_EQ(realms, (std::set<uint16>{ 1, 2 }));
+    for (QueuedTransaction const& trans : transactions)
+    {
+        std::vector<uint32> const& statements = trans.Statements;
+        ASSERT_FALSE(statements.empty());
+        EXPECT_EQ(statements.front(), uint32(CHAR_NO_OP_PROVIDE_REALM_CONTEXT));
+        // The money saved in a realm's transaction belongs to that realm's player.
+        EXPECT_EQ(ObjectGuid(trans.MoneyOwnerGuid).GetRealmID(), trans.RealmContext);
+        // And the rows it deletes are those of the item that realm's player gave.
+        std::vector<uint32> givenItem = { givenItemByRealm[trans.RealmContext] };
+        EXPECT_EQ(trans.InventoryDeletes, givenItem);
+        EXPECT_EQ(trans.InstanceDeletes, givenItem);
+        EXPECT_TRUE(HasStatement(statements, CHAR_DEL_CHAR_INVENTORY_BY_ITEM));
+        EXPECT_TRUE(HasStatement(statements, CHAR_DEL_ITEM_INSTANCE));
+        EXPECT_TRUE(HasStatement(statements, CHAR_REP_INVENTORY_ITEM));
+        EXPECT_TRUE(HasStatement(statements, CHAR_REP_ITEM_INSTANCE));
+        EXPECT_TRUE(HasStatement(statements, CHAR_UDP_CHAR_MONEY));
+    }
 }

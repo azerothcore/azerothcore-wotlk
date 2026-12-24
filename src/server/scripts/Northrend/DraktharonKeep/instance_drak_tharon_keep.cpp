@@ -16,11 +16,12 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "ScriptedCreature.h"
+#include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "drak_tharon_keep.h"
-#include "SpellScript.h"
 
 DoorData const doorData[] =
 {

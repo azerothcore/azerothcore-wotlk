@@ -555,6 +555,10 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
 
         bool needsCrossrealmHandling = sToCloud9Sidecar->IsCrossrealm() && _player->GetGUID().GetRealmID() != trader->GetGUID().GetRealmID();
 
+        // One transaction per realm database: removing the given items and saving what that player received.
+        CharacterDatabaseTransaction myRealmTrans;
+        CharacterDatabaseTransaction hisRealmTrans;
+
         // Create new items for crossrealm usage.
         if (needsCrossrealmHandling)
         {
@@ -580,6 +584,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
                         continue;
                     }
 
+                    myItems[i]->DeleteFromInventoryDB(trans);
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_INSTANCE);
                     stmt->SetData(0, myItems[i]->GetGUID().GetCounter());
                     trans->Append(stmt);
@@ -589,7 +594,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
                     myItems[i] = newItem;
                 }
             }
-            CharacterDatabase.CommitTransaction(trans);
+            myRealmTrans = trans;
 
             trans = CharacterDatabase.BeginTransaction();
 
@@ -613,6 +618,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
                         continue;
                     }
 
+                    hisItems[i]->DeleteFromInventoryDB(trans);
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_INSTANCE);
                     stmt->SetData(0, hisItems[i]->GetGUID().GetCounter());
                     trans->Append(stmt);
@@ -622,8 +628,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
                     hisItems[i] = newItem;
                 }
             }
-            CharacterDatabase.CommitTransaction(trans);
-
+            hisRealmTrans = trans;
         }
 
         // execute trade: 2. store
@@ -699,13 +704,11 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         // We can't use single transaction with different databases.
         if (needsCrossrealmHandling)
         {
-            CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-            _player->SaveInventoryAndGoldToDB(trans);
-            CharacterDatabase.CommitTransaction(trans);
+            _player->SaveInventoryAndGoldToDB(myRealmTrans);
+            CharacterDatabase.CommitTransaction(myRealmTrans);
 
-            trans = CharacterDatabase.BeginTransaction();
-            trader->SaveInventoryAndGoldToDB(trans);
-            CharacterDatabase.CommitTransaction(trans);
+            trader->SaveInventoryAndGoldToDB(hisRealmTrans);
+            CharacterDatabase.CommitTransaction(hisRealmTrans);
         }
         else
         {
@@ -953,7 +956,8 @@ void WorldSession::HandleSetTradeItemOpcode(WorldPacket& recvPacket)
 
     // check cheating, can't fail with correct client operations
     Item* item = _player->GetItemByPos(bag, slot);
-    if (!item || (tradeSlot != TRADE_SLOT_NONTRADED && !item->CanBeTraded(false, true)))
+    if (!item || (tradeSlot != TRADE_SLOT_NONTRADED && !item->CanBeTraded(false, true)) ||
+        (_player->IsBankPos(bag, slot) && !CanUseBank()))
     {
         info.Status = TRADE_STATUS_TRADE_CANCELED;
         SendTradeStatus(info);

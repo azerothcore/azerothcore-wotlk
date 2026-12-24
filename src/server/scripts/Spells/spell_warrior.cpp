@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
@@ -335,7 +336,7 @@ class spell_warr_slam : public SpellScript
             {
                 if (Unit* target = GetHitUnit())
                 {
-                    caster->SendSpellMiss(target, SPELL_WARRIOR_SLAM, missInfo);
+                    caster->SendTriggeredSpellMiss(target, SPELL_WARRIOR_SLAM, missInfo);
                 }
             }
         }
@@ -402,7 +403,7 @@ class spell_warr_execute : public SpellScript
             {
                 if (Unit* target = GetHitUnit())
                 {
-                    caster->SendSpellMiss(target, SPELL_WARRIOR_EXECUTE, missInfo);
+                    caster->SendTriggeredSpellMiss(target, SPELL_WARRIOR_EXECUTE, missInfo);
                 }
             }
         }

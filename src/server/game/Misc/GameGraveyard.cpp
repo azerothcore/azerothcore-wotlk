@@ -20,6 +20,7 @@
 #include "DatabaseEnv.h"
 #include "Log.h"
 #include "MapMgr.h"
+#include "Player.h"
 #include "ScriptMgr.h"
 
 Graveyard* Graveyard::instance()
@@ -94,10 +95,11 @@ GraveyardStruct const* Graveyard::GetDefaultGraveyard(TeamId teamId)
     return GetGraveyard(teamId == TEAM_HORDE ? HORDE_GRAVEYARD : ALLIANCE_GRAVEYARD);
 }
 
-GraveyardStruct const* Graveyard::GetClosestGraveyard(Player* player, TeamId teamId, bool nearCorpse)
+GraveyardStruct const* Graveyard::GetClosestGraveyard(Player* player, TeamId teamId, bool nearCorpse, bool callHook)
 {
     uint32 graveyardOverride = 0;
-    sScriptMgr->OnPlayerBeforeChooseGraveyard(player, teamId, nearCorpse, graveyardOverride);
+    if (callHook)
+        sScriptMgr->OnPlayerBeforeChooseGraveyard(player, teamId, nearCorpse, graveyardOverride);
     if (graveyardOverride)
     {
         return GetGraveyard(graveyardOverride);

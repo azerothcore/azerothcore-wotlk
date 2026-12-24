@@ -118,14 +118,25 @@ void WorldSession::HandleMoveWorldportAck()
             sInstanceSaveMgr->PlayerUnbindInstance(GetPlayer()->GetGUID(), oldMap->GetId(), oldMap->GetDifficulty(), true);
     }
 
+    // A summon pins the dungeon copy it was accepted for: if that copy was reset during the
+    // loading screen, the player goes home instead of into a fresh copy.
+    uint32 pinnedInstanceId = GetPlayer()->GetTeleportDestInstanceId();
+    bool pinnedCopyGone = pinnedInstanceId && mEntry->IsDungeon() && pinnedInstanceId !=
+        sInstanceSaveMgr->PlayerGetDestinationInstanceId(GetPlayer(), loc.GetMapId(), GetPlayer()->GetDifficulty(mEntry->IsRaid()));
+
     // relocate the player to the teleport destination
-    Map* newMap = sMapMgr->CreateMap(loc.GetMapId(), GetPlayer());
+    Map* newMap = pinnedCopyGone ? nullptr : sMapMgr->CreateMap(loc.GetMapId(), GetPlayer());
     // the CanEnter checks are done in TeleporTo but conditions may change
     // while the player is in transit, for example the map may get full
     if (!newMap || newMap->CannotEnter(GetPlayer(), false))
     {
-        LOG_ERROR("network.opcode", "Map {} could not be created for player {}, porting player to homebind", loc.GetMapId(), GetPlayer()->GetGUID().ToString());
-        GetPlayer()->TeleportTo(GetPlayer()->m_homebindMapId, GetPlayer()->m_homebindX, GetPlayer()->m_homebindY, GetPlayer()->m_homebindZ, GetPlayer()->GetOrientation());
+        if (pinnedCopyGone)
+            LOG_DEBUG("maps", "Instance {} of map {} was reset while player {} was loading into it, porting player to homebind", pinnedInstanceId, loc.GetMapId(), GetPlayer()->GetGUID().ToString());
+        else
+            LOG_ERROR("network.opcode", "Map {} could not be created for player {}, porting player to homebind", loc.GetMapId(), GetPlayer()->GetGUID().ToString());
+
+        // newInstance: off the map, the player still has the old map id, and a near teleport would never add them back to one
+        GetPlayer()->TeleportTo(GetPlayer()->m_homebindMapId, GetPlayer()->m_homebindX, GetPlayer()->m_homebindY, GetPlayer()->m_homebindZ, GetPlayer()->GetOrientation(), 0, nullptr, true);
         return;
     }
 
@@ -344,8 +355,8 @@ void WorldSession::HandleMoveWorldportAck()
     if (GetPlayer()->pvpInfo.IsHostile)
         GetPlayer()->CastSpell(GetPlayer(), 2479, true);
 
-    // in friendly area
-    else if (GetPlayer()->IsPvP() && !GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+    // in a friendly dungeon, anywhere else the timer started by UpdateZone runs out
+    else if (mEntry->IsDungeon() && GetPlayer()->IsPvP() && !GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
         GetPlayer()->UpdatePvP(false, false);
 
     // resummon pet
@@ -407,10 +418,6 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
             // honorless target
             if (plMover->pvpInfo.IsHostile)
                 plMover->CastSpell(plMover, 2479, true);
-
-            // in friendly area
-            else if (plMover->IsPvP() && !plMover->HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
-                plMover->UpdatePvP(false, false);
         }
     }
 

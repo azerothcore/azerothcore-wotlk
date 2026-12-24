@@ -632,7 +632,8 @@ void PetAI::DoAttack(Unit* target, bool chase)
     {
         // xinef: properly fix fake combat after pet is sent to attack
         if (Unit* owner = me->GetOwner())
-            owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+            if (!owner->IsCreature() || owner->IsControlledByPlayer())
+                owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
         me->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
@@ -728,9 +729,13 @@ bool PetAI::CanAttack(Unit* target, SpellInfo const* spellInfo)
     if (me->HasUnitState(UNIT_STATE_LOST_CONTROL))
         return false;
 
-    // xinef: pets of mounted players have stunned flag only, check this also
+    // xinef: charmed npcs of mounted players have stunned flag only, check this also
     if (me->HasUnitFlag(UNIT_FLAG_STUNNED))
         return false;
+
+    if (Pet const* pet = me->ToPet())
+        if (pet->HasActionsDisabled())
+            return false;
 
     // pussywizard: TEMP!
     if (!me->GetCharmInfo())

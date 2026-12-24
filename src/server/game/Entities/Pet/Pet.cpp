@@ -2325,11 +2325,15 @@ void Pet::CastPetAuras(bool current)
 
     for (PetAuraSet::const_iterator itr = owner->m_petAuras.begin(); itr != owner->m_petAuras.end();)
     {
-        PetAura const* pa = *itr;
+        auto const [spellId, effIndex] = *itr;
         ++itr;
 
+        PetAura const* pa = sSpellMgr->GetPetAura(spellId, effIndex);
+        if (!pa)
+            continue;
+
         if (!current && pa->IsRemovedOnChangePet())
-            owner->RemovePetAura(pa);
+            owner->RemovePetAura(spellId, effIndex);
         else
             CastPetAura(pa);
     }
@@ -2426,6 +2430,21 @@ void Pet::FillPetInfo(PetStable::PetInfo* petInfo) const
 Player* Pet::GetOwner() const
 {
     return m_owner;
+}
+
+void Pet::SetActionsDisabled(bool disable)
+{
+    if (_actionsDisabled == disable)
+        return;
+
+    _actionsDisabled = disable;
+
+    WorldPackets::Pet::PetMode packet;
+    packet.PetGUID = GetGUID();
+    packet.ReactState = GetReactState();
+    packet.CommandState = GetCharmInfo()->GetCommandState();
+    packet.Flags = disable ? PET_MODE_FLAG_DISABLE_ACTIONS : 0;
+    m_owner->SendDirectMessage(packet.Write());
 }
 
 std::string Pet::GenerateActionBarData() const

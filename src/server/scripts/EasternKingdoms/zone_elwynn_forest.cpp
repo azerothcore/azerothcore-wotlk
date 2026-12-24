@@ -20,6 +20,7 @@
 #include "CreatureScript.h"
 #include "GameEventMgr.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "ScriptedCreature.h"
 
 enum COG_Paths

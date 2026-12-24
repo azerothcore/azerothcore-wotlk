@@ -17,8 +17,8 @@
 
 #include "SpellHistory.h"
 #include "ArenaSpectator.h"
-#include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "Item.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -667,9 +667,11 @@ void SpellHistory::LinkCategoryCooldown(CooldownEntry& entry)
     if (!entry.CategoryId)
         return;
 
+    // A tie goes to the newer entry: held cooldowns all end at now + InfinityCooldownDelay, and the spell held last
+    // is the one the category's cooldown event reports (SetMinion holds Raise Dead after its ghoul's summon spell)
     uint64 categoryKey = CategoryKey(entry.CategoryId, entry.SpellId, entry.ItemId);
     auto categoryItr = _categoryCooldowns.find(categoryKey);
-    if (categoryItr == _categoryCooldowns.end() || categoryItr->second->CategoryEnd < entry.CategoryEnd)
+    if (categoryItr == _categoryCooldowns.end() || categoryItr->second->CategoryEnd <= entry.CategoryEnd)
         _categoryCooldowns[categoryKey] = &entry;
 }
 
@@ -781,13 +783,20 @@ uint32 SpellHistory::GetRemainingCooldown(uint32 spellId) const
     return remaining;
 }
 
-void SpellHistory::LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTime)
+void SpellHistory::SetSchoolLockout(SpellSchoolMask schoolMask, uint32 lockoutTime)
 {
-    Clock::time_point now = GameTime::GetSystemTime();
-    Clock::time_point lockoutEnd = now + std::chrono::duration_cast<Clock::duration>(std::chrono::milliseconds(lockoutTime));
+    Clock::time_point lockoutEnd = GameTime::GetSystemTime() + std::chrono::milliseconds(lockoutTime);
     for (uint32 i = 0; i < MAX_SPELL_SCHOOL; ++i)
         if (SpellSchoolMask(1 << i) & schoolMask)
             _schoolLockouts[i] = lockoutEnd;
+}
+
+void SpellHistory::LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTime)
+{
+    SetSchoolLockout(schoolMask, lockoutTime);
+
+    Clock::time_point now = GameTime::GetSystemTime();
+    Clock::time_point lockoutEnd = now + std::chrono::milliseconds(lockoutTime);
 
     std::set<uint32> knownSpells;
     if (Player* plrOwner = _owner->ToPlayer())
@@ -816,16 +825,23 @@ void SpellHistory::LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTim
         if (!spellInfo)
             continue;
 
-        if (spellInfo->IsCooldownStartedOnEvent())
-            continue;
-
         if (spellInfo->PreventionType != SPELL_PREVENTION_TYPE_SILENCE)
             continue;
 
+        // a cooldown on hold until its event has no end yet and outlasts every lockout
         if ((schoolMask & spellInfo->GetSchoolMask()) && GetRemainingCooldown(spellInfo) < lockoutTime)
         {
             cooldowns[spellId] = lockoutTime;
-            AddCooldown(spellId, 0, lockoutEnd, 0, now);
+
+            // a cooldown that is already running keeps its category, which can hold spells of other schools
+            auto itr = _spellCooldowns.find(SpellCooldownKey{ spellId, 0 });
+            if (itr != _spellCooldowns.end())
+            {
+                itr->second.CooldownEnd = lockoutEnd;
+                itr->second.SpectatorDuration = 0;
+            }
+            else
+                AddCooldown(spellId, 0, lockoutEnd, 0, now);
         }
     }
 
@@ -833,8 +849,9 @@ void SpellHistory::LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTim
     {
         if (!cooldowns.empty())
         {
+            // without the flag the client puts a spell with an event cooldown on hold instead of starting the lockout
             WorldPacket data;
-            _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, cooldowns);
+            _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS, cooldowns);
             player->SendDirectMessage(&data);
         }
     }
