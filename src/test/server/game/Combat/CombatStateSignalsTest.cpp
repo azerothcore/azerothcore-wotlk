@@ -19,6 +19,7 @@
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "PassiveAI.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
@@ -32,6 +33,7 @@
  * @file CombatStateSignalsTest.cpp
  * @brief What the client and the scripts are told about a unit's combat state
  *
+ * - UNIT_FLAG_PET_IN_COMBAT on a pet lights the Attack button on its bar
  * - SMSG_CANCEL_COMBAT, sent at the cast, makes the client leave its auto attack mode. Auto Shot is ended on the server
  *   too, because the client keeps it on when the player has turned off the switch between auto attack and Auto Shot
  */
@@ -82,19 +84,25 @@ protected:
         ObjectAccessor::AddObject<Player>(Tester);
 
         Enemy = CreateEnemy(11);
+        Pet = CreateTestCreature(12, 12346, TEST_FACTION_HOSTILE_TO_MONSTERS);
+        Pet->SetControlledByPlayer(true);
+        Pet->AddUnitTypeMask(UNIT_MASK_PET);
+        Pet->InitCharmInfo();
+        Pet->AIM_Initialize(new PossessedAI(Pet));
 
         CancelCombatCapture::Sent = 0;
     }
 
     void TearDown() override
     {
-        for (Unit* unit : std::initializer_list<Unit*>{ Tester, Enemy })
+        for (Unit* unit : std::initializer_list<Unit*>{ Tester, Pet, Enemy })
         {
             unit->AttackStop();
             unit->GetCombatManager().EndAllCombat();
             unit->GetObjectVisibilityContainer().CleanVisibilityReferences();
         }
 
+        Tester->m_Controlled.clear();
         ObjectAccessor::RemoveObject<Player>(Tester);
         IntegrationTestFixture::TearDown();
     }
@@ -119,7 +127,23 @@ protected:
 
     TestPlayer* Tester = nullptr;
     TestCreature* Enemy = nullptr;
+    TestCreature* Pet = nullptr;
 };
+}
+
+// Eyes of the Beast on a pet that attacks: the possession ends the attack
+// cppcheck-suppress syntaxError
+TEST_F(CombatStateSignalsTest, PossessedPetNoLongerShowsAnAttack)
+{
+    ASSERT_TRUE(Pet->Attack(Enemy, true));
+    Pet->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);              // as PetAI does
+
+    ASSERT_TRUE(Pet->SetCharmedBy(Tester, CHARM_TYPE_POSSESS));
+
+    EXPECT_EQ(Pet->GetVictim(), nullptr);
+    EXPECT_FALSE(Pet->HasUnitFlag(UNIT_FLAG_PET_IN_COMBAT));
+
+    Pet->RemoveCharmedBy(Tester);
 }
 
 // Nothing is attacked on the server, but the client may still be in its auto attack mode

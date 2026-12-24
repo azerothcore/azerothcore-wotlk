@@ -14738,6 +14738,10 @@ bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* au
                 playerCharmer->VehicleSpellInitialize();
                 break;
             case CHARM_TYPE_POSSESS:
+                // The pet no longer attacks, and the client lights the Attack button by this flag
+                if (IsPet())
+                    RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+
                 AddUnitState(UNIT_STATE_POSSESSED);
                 AddUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
                 SetUnitFlag(UNIT_FLAG_POSSESSED);
