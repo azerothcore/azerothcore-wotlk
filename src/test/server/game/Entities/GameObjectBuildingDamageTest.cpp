@@ -17,6 +17,8 @@
 #include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "Spell.h"
+#include "SpellInfoTestHelper.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -28,6 +30,7 @@ namespace
 {
 constexpr uint32 TEST_BUILDING_ENTRY = 900700;
 constexpr uint32 TEST_SIEGE_SPELL_ID = 90700;
+constexpr uint32 TEST_REPAIR_SPELL_ID = 90701;
 constexpr uint32 TEST_BUILDING_HEALTH = 10000;
 
 struct BuildingLog
@@ -94,6 +97,20 @@ public:
     }
 
     uint32 GetHealthForTest() const { return m_goValue.Building.Health; }
+};
+
+class TestRepairSpell : public Spell
+{
+public:
+    using Spell::Spell;
+
+    void Repair(GameObject* building, int32 amount)
+    {
+        effectHandleMode = SPELL_EFFECT_HANDLE_HIT_TARGET;
+        gameObjTarget = building;
+        damage = amount;
+        EffectGameObjectRepair(EFFECT_0);
+    }
 };
 
 class GameObjectBuildingDamageTest : public IntegrationTestFixture
@@ -170,6 +187,23 @@ TEST_F(GameObjectBuildingDamageTest, ProtectedBuildingSendsNoLog)
 
     EXPECT_EQ(Building->GetHealthForTest(), TEST_BUILDING_HEALTH / 2);
     EXPECT_TRUE(BuildingLogCapture::Sent.empty());
+}
+
+TEST_F(GameObjectBuildingDamageTest, RepairIsSentWithItsSpell)
+{
+    std::unique_ptr<SpellInfo> repairInfo = SpellInfoBuilder()
+        .WithId(TEST_REPAIR_SPELL_ID)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_GAMEOBJECT_REPAIR)
+        .BuildUnique();
+
+    TestRepairSpell spell(Attacker, repairInfo.get(), TRIGGERED_FULL_MASK);
+    spell.Repair(Building.get(), 500);
+
+    EXPECT_EQ(Building->GetHealthForTest(), TEST_BUILDING_HEALTH / 2 + 500);
+    std::vector<BuildingLog> logs = LogsFor(Attacker);
+    ASSERT_EQ(logs.size(), 1u);
+    EXPECT_EQ(logs[0].Damage, -500);
+    EXPECT_EQ(logs[0].SpellId, TEST_REPAIR_SPELL_ID);
 }
 
 TEST_F(GameObjectBuildingDamageTest, DamageWithoutAttackerChangesHealth)
