@@ -274,6 +274,33 @@ TEST_F(LootItemStorageTest, AutostoreLastContainerItemDeletesContainerInSameTran
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEMCONTAINER_CONTAINER));
 }
 
+TEST_F(LootItemStorageTest, LootingReloadedItemSavedAsUncountedDeletesContainer)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70008, INVENTORY_SLOT_ITEM_START, false, 0);
+
+    // Save the row again the way it was saved before AddItem set is_counted.
+    sLootItemStorage->RemoveStoredLoot(container->GetGUID());
+    container->loot.items[0].is_counted = false;
+    sLootItemStorage->AddNewStoredLoot(&container->loot, Looter);
+    container->loot.clear();
+    container->loot.containerGUID = container->GetGUID();
+
+    ASSERT_TRUE(sLootItemStorage->LoadStoredLoot(container, Looter));
+    ASSERT_EQ(container->loot.items.size(), 1u);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+    DrainQueuedStatements();
+
+    Looter->SetLootGUID(container->GetGUID());
+    WorldPacket pkt(CMSG_AUTOSTORE_LOOT_ITEM, 1);
+    pkt << uint8(0);
+    Looter->GetSession()->HandleAutostoreLootItemOpcode(pkt);
+
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
 TEST_F(LootItemStorageTest, LootingReloadedFreeForAllItemDeletesContainer)
 {
     AddContainerLootTemplate();
