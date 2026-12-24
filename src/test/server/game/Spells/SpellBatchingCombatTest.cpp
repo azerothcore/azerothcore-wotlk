@@ -418,7 +418,7 @@ TEST_F(SpellBatchingCombatTest, ASpellThatStopsTheAttackDropsTheSwingsBeforeIt)
 {
     EnableBatching();
 
-    // a swing can miss, but not 20 in a row
+    // most swings miss here, so one is not enough
     for (uint32 i = 0; i < 20; ++i)
     {
         NextGameTime();
@@ -461,7 +461,7 @@ TEST_F(SpellBatchingCombatTest, AProjectileThatStopsTheAttackDropsTheSwingsAroun
         return MAX_TEST_HEALTH - _victim->GetHealth();
     };
 
-    // a swing can miss, but not 20 in a row
+    // most swings miss here, so one is not enough
     for (uint32 i = 0; i < 20; ++i)
     {
         ASSERT_EQ(damageAroundTheShot(i % 2), 0u) << "swing " << i;
@@ -469,12 +469,15 @@ TEST_F(SpellBatchingCombatTest, AProjectileThatStopsTheAttackDropsTheSwingsAroun
         _victim->RemoveAllAuras();
     }
 
-    // a shot that does nothing on arrival leaves the swings alone
-    uint32 damage = 0;
-    for (uint32 i = 0; i < 20; ++i)
-        damage += damageAroundTheShot(i % 2, true);
+    // a shot that does nothing on arrival leaves the swings alone; most swings miss here, so they are repeated
+    for (bool const swingFirst : { false, true })
+    {
+        uint32 damage = 0;
+        for (uint32 i = 0; i < 100 && !damage; ++i)
+            damage = damageAroundTheShot(swingFirst, true);
 
-    EXPECT_GT(damage, 0u);
+        EXPECT_GT(damage, 0u) << "swing first " << swingFirst;
+    }
 }
 
 TEST_F(SpellBatchingCombatTest, ASpellThatStopsTheAttackDropsANextSwingSpell)
