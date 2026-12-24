@@ -34,6 +34,8 @@
 #include "SpellAuraEffects.h"
 #include "SpellScriptLoader.h"
 #include "Transport.h"
+#include <iterator>
+#include <vector>
 
 enum Texts
 {
@@ -73,7 +75,6 @@ enum Texts
     EMOTE_DEATH_PLAGUE_WARNING      = 0,
 
     // Sister Svalna
-    SAY_SVALNA_KILL_CAPTAIN         = 1, // happens when she kills a captain
     SAY_SVALNA_KILL                 = 4,
     SAY_SVALNA_CAPTAIN_DEATH        = 5, // happens when a captain resurrected by her dies
     SAY_SVALNA_DEATH                = 6,
@@ -248,7 +249,34 @@ enum Spells
     SPELL_DARK_MENDING              = 71020,
 
     // Shattered Bones
-    SPELL_SHATTERED_BONES_TRIGGERED = 70963
+    SPELL_SHATTERED_BONES_TRIGGERED = 70963,
+
+    // Severed Essence
+    SPELL_ESSENCE_BLOODTHIRST       = 71938,
+    SPELL_ESSENCE_CLEANSE           = 57767,
+    SPELL_ESSENCE_CORRUPTION        = 71937,
+    SPELL_ESSENCE_DEATH_GRIP        = 49576,
+    SPELL_ESSENCE_EVISCERATE        = 71933,
+    SPELL_ESSENCE_FIREBALL          = 71928,
+    SPELL_ESSENCE_FLASH_OF_LIGHT    = 71930,
+    SPELL_ESSENCE_FOCUSED_ATTACKS   = 71955,
+    SPELL_ESSENCE_FROST_NOVA        = 71929,
+    SPELL_ESSENCE_GREATER_HEAL      = 71931,
+    SPELL_ESSENCE_HEROIC_LEAP       = 71961,
+    SPELL_ESSENCE_HEROIC_STRIKE     = 53395,
+    SPELL_ESSENCE_LIGHTNING_BOLT    = 71934,
+    SPELL_ESSENCE_MANGLE            = 71925,
+    SPELL_ESSENCE_MULTI_SHOT        = 29576,
+    SPELL_ESSENCE_NECROTIC_STRIKE   = 71951,
+    SPELL_ESSENCE_PLAGUE_STRIKE     = 71924,
+    SPELL_ESSENCE_RADIANCE_AURA     = 71953,
+    SPELL_ESSENCE_RAIN_OF_CHAOS     = 71965,
+    SPELL_ESSENCE_RENEW             = 71932,
+    SPELL_ESSENCE_RIP               = 71926,
+    SPELL_ESSENCE_SERPENT_STING     = 36984,
+    SPELL_ESSENCE_SHADOW_BOLT       = 71936,
+    SPELL_ESSENCE_SHOOT             = 71927,
+    SPELL_ESSENCE_SINISTER_STRIKE   = 57640,
 };
 
 enum EventTypes
@@ -393,7 +421,10 @@ enum EventTypes
 enum DataTypesICC
 {
     DATA_DAMNED_KILLS       = 1,
-    DATA_GUID
+    DATA_GUID,
+
+    // Deathbound Ward, matched by SMART_EVENT_DATA_SET in its SmartAI rows
+    DATA_WARD_ACTIVATED     = 1
 };
 
 enum Actions
@@ -1062,6 +1093,7 @@ struct npc_crok_scourgebane : public npc_escortAI
             case EVENT_DEATH_STRIKE:
                 if (HealthBelowPct(20))
                     DoCastVictim(SPELL_DEATH_STRIKE);
+
                 events.ScheduleEvent(EVENT_DEATH_STRIKE, 5s, 10s);
                 break;
             case EVENT_HEALTH_CHECK:
@@ -1185,7 +1217,7 @@ struct boss_sister_svalna : public BossAI
 
     void KilledUnit(Unit* victim) override
     {
-        // Killed captains have their own line, so Svalna only comments on players
+        // Captains speak their own death line, so Svalna only comments on player kills
         if (victim->IsPlayer())
             Talk(SAY_SVALNA_KILL);
     }
@@ -1465,6 +1497,7 @@ struct npc_captain_arnath : public npc_argent_captainAI
             case EVENT_ARNATH_FLASH_HEAL:
                 if (Creature* target = FindFriendlyCreature())
                     DoCast(target, SelectSpell(SPELL_FLASH_HEAL_NORMAL, SPELL_FLASH_HEAL_UNDEAD));
+
                 events.ScheduleEvent(EVENT_ARNATH_FLASH_HEAL, 6s, 9s);
                 break;
             case EVENT_ARNATH_PW_SHIELD:
@@ -1473,6 +1506,7 @@ struct npc_captain_arnath : public npc_argent_captainAI
                     std::list<Creature*> targets = DoFindFriendlyMissingBuff(40.0f, shieldSpellId);
                     if (!targets.empty())
                         DoCast(Acore::Containers::SelectRandomContainerElement(targets), shieldSpellId);
+
                     events.ScheduleEvent(EVENT_ARNATH_PW_SHIELD, 15s, 20s);
                     break;
                 }
@@ -1483,6 +1517,7 @@ struct npc_captain_arnath : public npc_argent_captainAI
             case EVENT_ARNATH_DOMINATE_MIND:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false, -SPELL_DOMINATE_MIND))
                     DoCast(target, SPELL_DOMINATE_MIND);
+
                 events.ScheduleEvent(EVENT_ARNATH_DOMINATE_MIND, 28s, 37s);
                 break;
             default:
@@ -1541,6 +1576,7 @@ struct npc_captain_brandon : public npc_argent_captainAI
                 case EVENT_BRANDON_DIVINE_SHIELD:
                     if (HealthBelowPct(20))
                         DoCast(me, SPELL_DIVINE_SHIELD);
+
                     events.ScheduleEvent(EVENT_BRANDON_DIVINE_SHIELD, 500ms);
                     break;
                 case EVENT_BRANDON_JUDGEMENT_OF_COMMAND:
@@ -1550,6 +1586,7 @@ struct npc_captain_brandon : public npc_argent_captainAI
                 case EVENT_BRANDON_HAMMER_OF_BETRAYAL:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false))
                         DoCast(target, SPELL_HAMMER_OF_BETRAYAL);
+
                     events.ScheduleEvent(EVENT_BRANDON_HAMMER_OF_BETRAYAL, 45s, 60s);
                     break;
                 default:
@@ -1607,6 +1644,7 @@ struct npc_captain_grondel : public npc_argent_captainAI
                 case EVENT_GRONDEL_CONFLAGRATION:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true))
                         DoCast(target, SPELL_CONFLAGRATION);
+
                     events.ScheduleEvent(EVENT_GRONDEL_CONFLAGRATION, 10s, 15s);
                     break;
                 default:
@@ -1650,16 +1688,19 @@ struct npc_captain_rupert : public npc_argent_captainAI
                 case EVENT_RUPERT_FEL_IRON_BOMB:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
                         DoCast(target, SelectSpell(SPELL_FEL_IRON_BOMB_NORMAL, SPELL_FEL_IRON_BOMB_UNDEAD));
+
                     events.ScheduleEvent(EVENT_RUPERT_FEL_IRON_BOMB, 15s, 20s);
                     break;
                 case EVENT_RUPERT_MACHINE_GUN:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false, false))
                         DoCast(target, SelectSpell(SPELL_MACHINE_GUN_NORMAL, SPELL_MACHINE_GUN_UNDEAD));
+
                     events.ScheduleEvent(EVENT_RUPERT_MACHINE_GUN, 25s, 30s);
                     break;
                 case EVENT_RUPERT_ROCKET_LAUNCH:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false, false))
                         DoCast(target, SelectSpell(SPELL_ROCKET_LAUNCH_NORMAL, SPELL_ROCKET_LAUNCH_UNDEAD));
+
                     events.ScheduleEvent(EVENT_RUPERT_ROCKET_LAUNCH, 10s, 15s);
                     break;
                 default:
@@ -1748,6 +1789,7 @@ struct npc_frostwing_vrykul : public ScriptedAI
                 events.ScheduleEvent(EVENT_HUNTRESS_VOLLEY, 6s, 10s);
                 if (Is25ManRaid())
                     events.ScheduleEvent(EVENT_HUNTRESS_SUMMON_WARHAWK, 5s);
+
                 break;
             case NPC_YMIRJAR_WARLORD:
                 events.ScheduleEvent(EVENT_WARLORD_WHIRLWIND, 6s);
@@ -1781,6 +1823,7 @@ struct npc_frostwing_vrykul : public ScriptedAI
                 case EVENT_SPIRIT_STREAM:
                     if (Creature* stalker = me->FindNearestCreature(NPC_INVISIBLE_STALKER_3_0, 50.0f))
                         DoCast(stalker, SPELL_SPIRIT_STREAM);
+
                     _outOfCombatEvents.ScheduleEvent(EVENT_SPIRIT_STREAM, 33s);
                     break;
             }
@@ -1837,6 +1880,7 @@ struct npc_frostwing_vrykul : public ScriptedAI
             case EVENT_FROSTBINDER_FROZEN_ORB:
                 if (Unit* target = SelectTarget(SelectTargetMethod::MinDistance, 0, 30.0f, true))
                     DoCast(target, SPELL_FROZEN_ORB);
+
                 events.Repeat(40s, 50s);
                 break;
             case EVENT_FROSTBINDER_TWISTED_WINDS:
@@ -2756,7 +2800,7 @@ class spell_icc_sprit_alarm : public SpellScript
             {
                 ward->AI()->Talk(SAY_TRAP_ACTIVATE);
                 ward->RemoveAurasDueToSpell(SPELL_STONEFORM);
-                ward->AI()->SetData(1, 1);
+                ward->AI()->SetData(DATA_WARD_ACTIVATED, 1);
                 break;
             }
         }
@@ -3244,16 +3288,19 @@ struct npc_icc_skybreaker_hierophant : public ScriptedAI
             case EVENT_HIEROPHANT_HEALING_TOUCH:
                 if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
                     DoCast(target, SPELL_HEALING_TOUCH);
+
                 events.Repeat(10s, 20s);
                 break;
             case EVENT_HIEROPHANT_REGROWTH:
                 if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
                     DoCast(target, SPELL_REGROWTH);
+
                 events.Repeat(10s, 20s);
                 break;
             case EVENT_HIEROPHANT_REJUVENATION:
                 if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
                     DoCast(target, SPELL_REJUVENATION);
+
                 events.Repeat(10s, 20s);
                 break;
             case EVENT_HIEROPHANT_WRATH:
@@ -3336,11 +3383,13 @@ struct npc_icc_skybreaker_vicar : public ScriptedAI
             case EVENT_VICAR_GREATER_HEAL:
                 if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
                     DoCast(target, SPELL_GREATER_HEAL);
+
                 events.Repeat(10s, 20s);
                 break;
             case EVENT_VICAR_PAIN_SUPPRESSION:
                 if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
                     DoCast(target, SPELL_PAIN_SUPPRESSION);
+
                 events.Repeat(10s, 20s);
                 break;
             case EVENT_VICAR_SMITE:
@@ -3384,16 +3433,19 @@ struct npc_icc_skybreaker_luminary : public ScriptedAI
             case EVENT_LUMINARY_CHAIN_HEAL:
                 if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
                     DoCast(target, SPELL_CHAIN_HEAL);
+
                 events.Repeat(10s, 20s);
                 break;
             case EVENT_LUMINARY_EARTH_SHIELD:
                 if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
                     DoCast(target, SPELL_EARTH_SHIELD);
+
                 events.Repeat(20s, 30s);
                 break;
             case EVENT_LUMINARY_HEALING_WAVE:
                 if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
                     DoCast(target, SPELL_HEALING_WAVE);
+
                 events.Repeat(10s, 20s);
                 break;
             case EVENT_LUMINARY_LIGHTNING_BOLT:
@@ -3408,33 +3460,6 @@ struct npc_icc_skybreaker_luminary : public ScriptedAI
 
 enum SeveredEssence
 {
-    SPELL_ESSENCE_BLOODTHIRST       = 71938,
-    SPELL_ESSENCE_CLEANSE           = 57767,
-    SPELL_ESSENCE_CORRUPTION        = 71937,
-    SPELL_ESSENCE_DEATH_GRIP        = 49576,
-    SPELL_ESSENCE_EVISCERATE        = 71933,
-    SPELL_ESSENCE_FIREBALL          = 71928,
-    SPELL_ESSENCE_FLASH_OF_LIGHT    = 71930,
-    SPELL_ESSENCE_FOCUSED_ATTACKS   = 71955,
-    SPELL_ESSENCE_FROST_NOVA        = 71929,
-    SPELL_ESSENCE_GREATER_HEAL      = 71931,
-    SPELL_ESSENCE_HEROIC_LEAP       = 71961,
-    SPELL_ESSENCE_HEROIC_STRIKE     = 53395,
-    SPELL_ESSENCE_LIGHTNING_BOLT    = 71934,
-    SPELL_ESSENCE_MANGLE            = 71925,
-    SPELL_ESSENCE_MORTAL_STRIKE     = 71552,
-    SPELL_ESSENCE_MULTI_SHOT        = 29576,
-    SPELL_ESSENCE_NECROTIC_STRIKE   = 71951,
-    SPELL_ESSENCE_PLAGUE_STRIKE     = 71924,
-    SPELL_ESSENCE_RADIANCE_AURA     = 71953,
-    SPELL_ESSENCE_RAIN_OF_CHAOS     = 71965,
-    SPELL_ESSENCE_RENEW             = 71932,
-    SPELL_ESSENCE_RIP               = 71926,
-    SPELL_ESSENCE_SERPENT_STING     = 36984,
-    SPELL_ESSENCE_SHADOW_BOLT       = 71936,
-    SPELL_ESSENCE_SHOOT             = 71927,
-    SPELL_ESSENCE_SINISTER_STRIKE   = 57640,
-
     NPC_SEVERED_ESSENCE             = 38410,
 
     MODEL_CAT_FORM                  = 1933
@@ -3572,7 +3597,7 @@ SeveredEssenceSpell const SeveredEssenceSpells[] =
     { CLASS_WARRIOR, SPELL_ESSENCE_HEROIC_LEAP, 5s, 1, 0.0f },
     { CLASS_MAGE, SPELL_ESSENCE_FROST_NOVA, 10s, 1, 0.0f },
     { CLASS_WARRIOR, SPELL_ESSENCE_HEROIC_STRIKE, 5s, 1, 0.0f },
-    { CLASS_WARRIOR, SPELL_ESSENCE_MORTAL_STRIKE, 5s, 1, 0.0f },
+    { CLASS_WARRIOR, SPELL_MORTAL_STRIKE, 5s, 1, 0.0f },
     { CLASS_HUNTER, SPELL_ESSENCE_SERPENT_STING, 7s, 1, 0.0f },
     { CLASS_HUNTER, SPELL_ESSENCE_MULTI_SHOT, 5s, 1, 0.0f },
 };
@@ -3798,6 +3823,7 @@ struct npc_icc_vengeful_fleshreaper : public ScriptedAI
     {
         if (_currPipeWP != VENGEFUL_WP_COUNT)
             _needMove = true;
+
         me->SetWalk(false);
     }
 
@@ -4007,6 +4033,7 @@ struct npc_icc_nerubar_broodkeeper : public ScriptedAI
             case EVENT_WEB_WRAP:
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
                     DoCast(target, SPELL_WEB_WRAP);
+
                 events.Repeat(20s, 30s);
                 break;
         }
@@ -4379,7 +4406,6 @@ void AddSC_icecrown_citadel()
     new at_icc_start_blood_quickening();
     new at_icc_start_frostwing_gauntlet();
 
-    // pussywizard below:
     RegisterSpellScript(spell_icc_web_wrap_aura);
     RegisterSpellScript(spell_stinky_precious_decimate);
     RegisterSpellScript(spell_icc_yf_frozen_orb_aura);
