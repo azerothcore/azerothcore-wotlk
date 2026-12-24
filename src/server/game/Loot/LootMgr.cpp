@@ -870,6 +870,40 @@ void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
     }
 }
 
+void Loot::UncountUnlistedItem(uint32 slot, Player const* masterLooter)
+{
+    bool const isQuestItem = slot >= items.size();
+    uint32 const index = isQuestItem ? slot - items.size() : slot;
+    LootItem& item = isQuestItem ? quest_items[index] : items[index];
+
+    // Every player sees the other items
+    if (item.is_looted || !item.is_counted || (!isQuestItem && item.conditions.empty()))
+        return;
+
+    for (auto const& [guid, list] : isQuestItem ? PlayerQuestItems : PlayerNonQuestNonFFAConditionalItems)
+        if (std::ranges::any_of(*list, [&](QuestItem const& listed) { return listed.index == index; }))
+            return;
+
+    // The master looter sees conditional items without having them listed, but can't reopen a corpse for them
+    if (masterLooter && !isQuestItem && (sourceGameObject || masterLooter->GetLootGUID() == sourceWorldObjectGUID) &&
+        (!item.rollWinnerGUID || item.rollWinnerGUID == masterLooter->GetGUID()) &&
+        item.AllowedForPlayer(masterLooter, sourceWorldObjectGUID))
+        return;
+
+    LowerUnlootedCount(item);
+    item.is_counted = false;
+}
+
+bool Loot::HasOpenWindow() const
+{
+    // A player who released the loot from too far away is still in PlayersLooting
+    return std::ranges::any_of(PlayersLooting, [&](ObjectGuid const& guid)
+    {
+        Player const* player = ObjectAccessor::FindPlayer(guid);
+        return player && player->GetLootGUID() == sourceWorldObjectGUID;
+    });
+}
+
 QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource)
 {
     if (items.size() == MAX_NR_LOOT_ITEMS)

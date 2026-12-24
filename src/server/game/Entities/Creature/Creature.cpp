@@ -749,6 +749,9 @@ void Creature::Update(uint32 diff)
             if (m_deathState != DeathState::Corpse)
                 break;
 
+            if (loot.FinishedByRoll)
+                FinishLootAfterRoll();
+
             if (m_groupLootTimer && lootingGroupLowGUID)
             {
                 if (m_groupLootTimer <= diff)
@@ -3151,6 +3154,22 @@ void Creature::AllLootRemovedFromCorpse()
     {
         m_corpseRemoveTime -= diff;
     }
+}
+
+void Creature::FinishLootAfterRoll()
+{
+    // Closing the window finishes the corpse
+    if (loot.HasOpenWindow())
+        return;
+
+    loot.FinishedByRoll = false;
+    loot.CountItemsForGroup(GetLootRecipientGroup(), this);
+    if (!loot.isLooted())
+        return;
+
+    AllLootRemovedFromCorpse();
+    RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    loot.clear();
 }
 
 uint8 Creature::getLevelForTarget(WorldObject const* target) const

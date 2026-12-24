@@ -224,6 +224,8 @@ public:
 
     void SetLootRecipient (Unit* unit, bool withGroup = true);
     void AllLootRemovedFromCorpse();
+    // Finishes a corpse whose last item was settled by a roll after the loot window was closed
+    void FinishLootAfterRoll();
 
     [[nodiscard]] uint16 GetLootMode() const { return m_LootMode; }
     [[nodiscard]] bool HasLootMode(uint16 lootMode) const { return m_LootMode & lootMode; }

@@ -115,13 +115,19 @@ public:
 
     void SetLootMethodForTest(LootMethod method) { m_lootMethod = method; }
 
-    void AddActiveRoll(Loot* loot, LootItem const& li, uint8 slot, uint8 playersRolling = 0, uint8 passed = 0)
+    void AddActiveRoll(Loot* loot, LootItem const& li, uint8 slot, uint8 playersRolling = 0, uint8 passed = 0,
+                       ObjectGuid greeder = ObjectGuid::Empty)
     {
         Roll* roll = new Roll(ObjectGuid::Create<HighGuid::Item>(900500 + slot), li, false);
         roll->setLoot(loot);
         roll->itemSlot = slot;
         roll->totalPlayersRolling = playersRolling;
         roll->totalPass = passed;
+        if (greeder)
+        {
+            roll->playerVote[greeder] = GREED;
+            roll->totalGreed = 1;
+        }
         RollId.push_back(roll);
     }
 
@@ -826,6 +832,147 @@ TEST_F(MasterLootGiveTest, EndingLastRollOnChestKeepsLeftoverItem)
     EXPECT_TRUE(GroupObj->GetRolls().empty());
     EXPECT_EQ(chest.loot.unlootedCount, 1u);
     EXPECT_NE(chest.getLootState(), GO_JUST_DEACTIVATED);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, WinningTheLastItemFinishesTheCorpse)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    LootItem const item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true);
+    Corpse->loot.loot_type = LOOT_CORPSE;
+    Corpse->loot.sourceWorldObjectGUID = Corpse->GetGUID();
+    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+
+    GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 1, 0, Member->GetGUID());
+    GroupObj->EndRoll(&Corpse->loot);
+    ASSERT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 1u);
+    ASSERT_TRUE(Corpse->loot.FinishedByRoll);
+
+    // Master still has the loot window open.
+    Corpse->FinishLootAfterRoll();
+    EXPECT_TRUE(Corpse->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE));
+    EXPECT_TRUE(Corpse->loot.FinishedByRoll);
+
+    Master->SetLootGUID(ObjectGuid::Empty);
+    Corpse->FinishLootAfterRoll();
+    EXPECT_FALSE(Corpse->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE));
+    EXPECT_FALSE(Corpse->loot.FinishedByRoll);
+    EXPECT_TRUE(Corpse->loot.items.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, EndingRollWithLootLeftKeepsTheCorpse)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    LootItem const item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false);
+    Corpse->loot.loot_type = LOOT_CORPSE;
+
+    GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 1, 0, Member->GetGUID());
+    GroupObj->EndRoll(&Corpse->loot);
+
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+    EXPECT_FALSE(Corpse->loot.FinishedByRoll);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, FinishingCorpseAfterRollKeepsLeftoverItem)
+{
+    // Only Member can loot the Alliance-only item, which nobody could loot at generation.
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    Master->SetRaceForTest(RACE_ORC);
+    AddNormalLootItem(TEST_QUEST_ITEM_B_ID, false).is_counted = false;
+    Corpse->loot.unlootedCount = 0;
+    Corpse->loot.sourceWorldObjectGUID = Corpse->GetGUID();
+    Corpse->loot.FinishedByRoll = true;
+    Master->SetLootGUID(ObjectGuid::Empty);
+
+    sGroupMgr->AddGroup(GroupObj.get());
+    Corpse->SetLootRecipient(Master);
+    Corpse->FinishLootAfterRoll();
+    sGroupMgr->RemoveGroup(GroupObj.get());
+
+    EXPECT_EQ(Corpse->loot.items.size(), 1u);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+    EXPECT_FALSE(Corpse->loot.FinishedByRoll);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, PassingOnUnlistedQuestItemUncountsIt)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    AddQuestLootItem(TEST_QUEST_ITEM_B_ID, true);
+    LootItem& item = Corpse->loot.quest_items[0];
+    item.is_blocked = true;
+    item.is_counted = true;
+    Corpse->loot.unlootedCount = 1;
+    Corpse->loot.loot_type = LOOT_CORPSE;
+
+    GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 1, 1);
+    GroupObj->EndRoll(&Corpse->loot);
+
+    EXPECT_FALSE(item.is_counted);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 0u);
+    EXPECT_TRUE(Corpse->loot.FinishedByRoll);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, MasterLooterKeepsOnlyUnlistedItemsTheyCanTake)
+{
+    // The leader switched to Master Loot during the roll.
+    Condition condition;
+    condition.ConditionType = CONDITION_ALIVE;
+    Corpse->loot.loot_type = LOOT_CORPSE;
+    Corpse->loot.sourceWorldObjectGUID = Corpse->GetGUID();
+
+    auto const isCountedAfterRoll = [&](uint32 itemId, bool isQuestItem)
+    {
+        Corpse->loot.items.clear();
+        Corpse->loot.quest_items.clear();
+        Corpse->loot.unlootedCount = 0;
+        Corpse->loot.FinishedByRoll = false;
+        if (isQuestItem)
+            AddQuestLootItem(itemId, true);
+        else
+            AddNormalLootItem(itemId, true).conditions.push_back(&condition);
+
+        LootItem& item = isQuestItem ? Corpse->loot.quest_items[0] : Corpse->loot.items[0];
+        item.is_blocked = true;
+        item.is_counted = true;
+        Corpse->loot.unlootedCount = 1;
+        GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 1, 1);
+        GroupObj->EndRoll(&Corpse->loot);
+        EXPECT_NE(item.is_counted, Corpse->loot.FinishedByRoll);
+        return item.is_counted;
+    };
+
+    EXPECT_TRUE(isCountedAfterRoll(TEST_LOOT_ITEM_ID, false));
+    // Quest items are shown only to players who have them listed.
+    EXPECT_FALSE(isCountedAfterRoll(TEST_QUEST_ITEM_B_ID, true));
+    // Item of the other faction.
+    EXPECT_FALSE(isCountedAfterRoll(TEST_QUEST_ITEM_A_ID, false));
+
+    Master->SetLootGUID(ObjectGuid::Empty);
+    EXPECT_FALSE(isCountedAfterRoll(TEST_LOOT_ITEM_ID, false));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, PassingOnListedQuestItemKeepsItCounted)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    AddQuestLootItem(TEST_QUEST_ITEM_B_ID, true);
+    LootItem& item = Corpse->loot.quest_items[0];
+    Corpse->loot.unlootedCount = 0;
+    Corpse->loot.loot_type = LOOT_CORPSE;
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
+    ASSERT_EQ(Corpse->loot.unlootedCount, 1u);
+    item.is_blocked = true;
+
+    GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 1, 1);
+    GroupObj->EndRoll(&Corpse->loot);
+
+    EXPECT_TRUE(item.is_counted);
+    EXPECT_FALSE(Corpse->loot.FinishedByRoll);
 }
 
 // cppcheck-suppress syntaxError
