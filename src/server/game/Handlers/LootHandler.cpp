@@ -495,7 +495,8 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
         if (loot->isLooted())
         {
             // skip pickpocketing loot for speed, skinning timer reduction is no-op in fact
-            if (!creature->IsAlive())
+            // loot_type is reset below, so only the first player to close the empty corpse shortens its decay time
+            if (!creature->IsAlive() && loot->loot_type != LOOT_NONE)
                 creature->AllLootRemovedFromCorpse();
 
             creature->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
