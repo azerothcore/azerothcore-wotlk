@@ -6854,6 +6854,8 @@ void Player::DuelComplete(DuelCompleteType type)
     {
         RemoveDuelDebuffs(opponent, this, duel->StartTime);
         RemoveDuelDebuffs(this, opponent, duel->StartTime);
+        SetEndedDuelOpponent(opponent->GetGUID());
+        opponent->SetEndedDuelOpponent(GetGUID());
     }
 
     // cleanup combo points

@@ -208,29 +208,29 @@ protected:
     // A debuff without a duration limit
     SpellInfo const* GetDebuff()
     {
-        _debuffDuration.Duration[0] = _debuffDuration.Duration[1] = _debuffDuration.Duration[2] = -1;
-        _debuffInfo = SpellInfoBuilder()
+        DebuffDuration.Duration[0] = DebuffDuration.Duration[1] = DebuffDuration.Duration[2] = -1;
+        DebuffInfo = SpellInfoBuilder()
             .WithId(900103)
             .WithSchoolMask(SPELL_SCHOOL_MASK_NATURE)
             .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
             .BuildUnique();
-        _debuffInfo->DurationEntry = &_debuffDuration;
-        _debuffInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE;
-        return _debuffInfo.get();
+        DebuffInfo->DurationEntry = &DebuffDuration;
+        DebuffInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE;
+        return DebuffInfo.get();
     }
 
     // A damage shield, each one with its own spell
     void AddDamageShield(Unit* unit, uint32 spellId, int32 damage)
     {
-        _debuffDuration.Duration[0] = _debuffDuration.Duration[1] = _debuffDuration.Duration[2] = -1;
-        std::unique_ptr<SpellInfo>& info = _shieldInfos.emplace_back(SpellInfoBuilder()
+        DebuffDuration.Duration[0] = DebuffDuration.Duration[1] = DebuffDuration.Duration[2] = -1;
+        std::unique_ptr<SpellInfo>& info = ShieldInfos.emplace_back(SpellInfoBuilder()
             .WithId(spellId)
             .WithSchoolMask(SPELL_SCHOOL_MASK_NATURE)
             .WithDmgClass(SPELL_DAMAGE_CLASS_MAGIC)
             .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DAMAGE_SHIELD)
             .WithEffectBasePoints(0, damage)
             .BuildUnique());
-        info->DurationEntry = &_debuffDuration;
+        info->DurationEntry = &DebuffDuration;
         info->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
         ASSERT_NE(unit->AddAura(info.get(), 0x1, unit), nullptr);
     }
@@ -286,9 +286,9 @@ protected:
     SpellRangeEntry _spellRange{};
     std::unique_ptr<SpellInfo> _castSpellInfo;
     std::unique_ptr<SpellInfo> _autoRepeatSpellInfo;
-    SpellDurationEntry _debuffDuration{};
-    std::unique_ptr<SpellInfo> _debuffInfo;
-    std::vector<std::unique_ptr<SpellInfo>> _shieldInfos;
+    SpellDurationEntry DebuffDuration{};
+    std::unique_ptr<SpellInfo> DebuffInfo;
+    std::vector<std::unique_ptr<SpellInfo>> ShieldInfos;
 };
 }
 
@@ -674,6 +674,23 @@ TEST_F(DuelEndCombatTest, DuelEnd_LastSpellBetweenEnemiesStartsNoCombat)
     EXPECT_FALSE(_playerA->IsInCombat());
     EXPECT_FALSE(_playerB->IsInCombat());
     EXPECT_FALSE(_playerB->IsPvP());
+}
+
+// A weapon proc is cast after the damage of the hit
+TEST_F(DuelEndCombatTest, DuelEnd_ProcOfTheDecidingHitDoesNotKillAnEnemy)
+{
+    _playerA->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    _playerA->SetPvP(true);
+    StartActiveDuel(_playerA, _playerB);
+
+    Unit::DealDamage(_playerB, _playerA, PlayerMaxHealth, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr,
+        false);
+    ASSERT_EQ(_playerA->duel, nullptr);
+    CastDamageSpell(_playerB, _playerA, 0.0f);
+
+    ASSERT_TRUE(_playerB->CanFightPlayerUnit(_playerA));
+    EXPECT_TRUE(_playerA->IsAlive());
+    EXPECT_EQ(_playerA->GetHealth(), 1u);
 }
 
 // An area spell can hit the opponent first and then the pet

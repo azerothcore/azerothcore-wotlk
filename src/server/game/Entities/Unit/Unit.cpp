@@ -599,6 +599,7 @@ void Unit::Update(uint32 p_time)
         }
         _lastExtraAttackSpell = 0;
     }
+    _endedDuelOpponentGuid = ObjectGuid::Empty;
 
     // not implemented before 3.0.2
     // xinef: if attack time > 0, reduce by diff
@@ -3064,7 +3065,7 @@ void Unit::HandleProcExtraAttackFor(Unit* victim, uint32 count)
         --count;
 
         // The hit that granted the attack, or the last extra attack, can have ended a duel
-        if (IsPlayer() && !CanFightPlayerUnit(victim))
+        if (HasJustEndedDuelWith(victim))
             break;
 
         AttackerStateUpdate(victim, BASE_ATTACK, true);
@@ -11510,6 +11511,13 @@ bool Unit::IsInDuelWith(Unit const* target) const
     Player const* player = GetAffectingPlayer();
     return player && player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS &&
         player->duel->Opponent == target->GetAffectingPlayer();
+}
+
+bool Unit::HasJustEndedDuelWith(Unit const* target) const
+{
+    Player const* player = GetAffectingPlayer();
+    Player const* opponent = target->GetAffectingPlayer();
+    return player && opponent && player->_endedDuelOpponentGuid == opponent->GetGUID();
 }
 
 bool Unit::CanFightPlayerUnit(Unit const* target) const

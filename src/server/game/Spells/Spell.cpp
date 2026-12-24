@@ -3161,11 +3161,19 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
 bool Spell::IsCastInEndedDuel(Unit const* target) const
 {
-    if (!m_duelOpponentGUID || m_spellInfo->IsPositive())
+    if (m_spellInfo->IsPositive())
+        return false;
+
+    // A proc of the hit that ended the duel
+    Unit const* unitCaster = m_caster->ToUnit();
+    if (unitCaster && IsTriggered() && unitCaster->HasJustEndedDuelWith(target))
+        return true;
+
+    if (!DuelOpponentGUID)
         return false;
 
     Player const* opponent = target->GetAffectingPlayer();
-    if (!opponent || opponent->GetGUID() != m_duelOpponentGUID)
+    if (!opponent || opponent->GetGUID() != DuelOpponentGUID)
         return false;
 
     // Enemies can fight on after their duel
@@ -4264,7 +4272,7 @@ void Spell::_cast(bool skipCheck)
     // The duel can end before the spell hits all its targets
     if (Player const* player = m_caster->GetAffectingPlayer())
         if (player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
-            m_duelOpponentGUID = player->duel->Opponent->GetGUID();
+            DuelOpponentGUID = player->duel->Opponent->GetGUID();
 
     // Okay, everything is prepared. Now we need to distinguish between immediate and evented delayed spells
     if ((m_spellInfo->Speed > 0.0f && !m_spellInfo->IsChanneled())/* xinef: we dont need this || m_spellInfo->Id == 14157*/)
