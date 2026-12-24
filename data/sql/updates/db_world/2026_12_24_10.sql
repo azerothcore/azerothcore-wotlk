@@ -1,3 +1,4 @@
+-- DB update 2026_12_24_09 -> 2026_12_24_10
 --
 -- Twilight Marauder Morna (15541) leads her two Twilight Marauders (15542) in one formation
 DELETE FROM `creature_formations` WHERE `memberGUID` IN (43201, 43202, 43203);
