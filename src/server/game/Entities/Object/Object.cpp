@@ -3881,7 +3881,7 @@ void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spel
     data << uint8(schoolMask);
     data << uint32(absorb);
     data << uint32(resist);
-    data << uint8(0);  // physicalLog - 0: target suffers x school damage from caster's spell
+    data << uint8(0);  // periodic
     data << uint8(0);  // unused
     data << uint32(0); // blocked
     data << uint32(0); // HitInfo
