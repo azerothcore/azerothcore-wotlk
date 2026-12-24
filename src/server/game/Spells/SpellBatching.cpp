@@ -94,6 +94,8 @@ namespace
         {
             switch (effect.Effect)
             {
+                // the summon would wait with the other effects (Force of Nature)
+                case SPELL_EFFECT_SUMMON:
                 // movement and rune effects run at launch: delaying the hit would split the spell in two
                 case SPELL_EFFECT_CHARGE:
                 case SPELL_EFFECT_CHARGE_DEST:
@@ -210,8 +212,8 @@ SpellBatchCaster SpellBatching::GetCasterType(Unit const* caster)
 
 bool SpellBatching::IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext const& context)
 {
-    // these already resolve on their own timing: travel time, channel ticks, destination delay, auto shot
-    if (spellInfo->Speed > 0.0f || spellInfo->IsChanneled() || context.HasDestination || context.AutoRepeat ||
+    // these already resolve on their own timing: travel time, channel ticks, auto shot
+    if (spellInfo->Speed > 0.0f || spellInfo->IsChanneled() || context.AutoRepeat ||
         spellInfo->IsAutoRepeatRangedSpell())
         return false;
 
@@ -239,7 +241,8 @@ bool SpellBatching::IsBatchedHit(SpellInfo const* spellInfo, SpellBatchContext c
 
     if (context.Triggered)
     {
-        if (context.TriggeredByInstantProcAura)
+        // ticks and explosions on the ground (Blizzard, traps, Living Bomb); Shadowfury itself waits like other casts
+        if (context.TriggeredByInstantProcAura || context.HasDestination)
             return false;
 
         if (spellInfo->HasAttribute(SPELL_ATTR0_CU_DIRECT_DAMAGE))

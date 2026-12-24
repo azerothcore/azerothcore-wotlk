@@ -141,10 +141,31 @@ TEST(SpellBatchingTest, SpellsWithTheirOwnTimingAreNotBatched)
         .WithAttributesEx(SPELL_ATTR1_IS_CHANNELED).BuildUnique());
     EXPECT_FALSE(SpellBatching::IsBatchedHit(projectile.get(), PlayerVsPlayer()));
     EXPECT_FALSE(SpellBatching::IsBatchedHit(channel.get(), PlayerVsPlayer()));
+}
 
+TEST(SpellBatchingTest, GroundSpellsAreBatchedUnlessTriggered)
+{
+    // Shadowfury waits, a tick of Blizzard doesn't
     SpellBatchContext context = PlayerVsPlayer();
     context.HasDestination = true;
+    EXPECT_TRUE(SpellBatching::IsBatchedHit(DamageSpell().get(), context));
+    context.Triggered = true;
     EXPECT_FALSE(SpellBatching::IsBatchedHit(DamageSpell().get(), context));
+
+    // a `spell_batching` row overrides it
+    context.Flags = SPELL_BATCHING_FLAG_ALWAYS;
+    EXPECT_TRUE(SpellBatching::IsBatchedHit(DamageSpell().get(), context));
+}
+
+TEST(SpellBatchingTest, SummonsDoNotWait)
+{
+    // Force of Nature: treants and an aura on the enemies there
+    auto forceOfNature = Hostile(SpellInfoBuilder().WithId(90019)
+        .WithEffect(0, SPELL_EFFECT_SUMMON)
+        .WithEffect(1, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_PERIODIC_DUMMY).BuildUnique());
+    SpellBatchContext context = PlayerVsPlayer();
+    context.HasDestination = true;
+    EXPECT_FALSE(SpellBatching::IsBatchedHit(forceOfNature.get(), context));
 }
 
 TEST(SpellBatchingTest, NextSwingSpellsAreBatchedLikeMelee)

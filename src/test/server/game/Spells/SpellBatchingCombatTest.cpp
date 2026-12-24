@@ -536,3 +536,41 @@ TEST_F(SpellBatchingCombatTest, ASwingKeepsTheWeaponItWasMadeWith)
     });
     EXPECT_GT(damage, 500u);
 }
+
+// Shadowfury: the hit waits for the batch, and a Vanish of the target in that batch absorbs it
+TEST_F(SpellBatchingCombatTest, AGroundSpellWaitsForTheBatch)
+{
+    EnableBatching();
+    _damage->ExplicitTargetMask |= TARGET_FLAG_DEST_LOCATION;
+
+    for (bool const vanish : { true, false })
+    {
+        WaitForAnEarlyBatch();
+        SpellCastTargets targets;
+        targets.SetUnitTarget(_victim);
+        targets.SetDst(*_victim);
+        ASSERT_EQ((new Spell(_player, _damage.get(), TRIGGERED_NONE))->prepare(&targets), SPELL_CAST_OK);
+        EXPECT_FALSE(VictimWasHit());
+        if (vanish)
+            Cast(_victim, _vanish.get(), _victim);
+
+        PassBoundary(_player);
+        EXPECT_EQ(VictimWasHit(), !vanish);
+        _victim->m_lastSanctuaryTime = 0;
+    }
+}
+
+// A missile with a trajectory keeps its own travel time
+TEST_F(SpellBatchingCombatTest, ATrajectorySpellDoesNotWaitForTheBatch)
+{
+    EnableBatching();
+    _damage->ExplicitTargetMask |= TARGET_FLAG_DEST_LOCATION;
+
+    WaitForAnEarlyBatch();
+    SpellCastTargets targets;
+    targets.SetUnitTarget(_victim);
+    targets.SetDst(*_victim);
+    targets.SetSpeed(10.0f);
+    ASSERT_EQ((new Spell(_player, _damage.get(), TRIGGERED_NONE))->prepare(&targets), SPELL_CAST_OK);
+    EXPECT_TRUE(VictimWasHit());
+}

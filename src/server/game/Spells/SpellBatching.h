@@ -54,7 +54,7 @@ struct SpellBatchContext
     bool Triggered = false;
     bool TriggeredByAura = false;               // cast by an aura's proc
     bool TriggeredByInstantProcAura = false;    // ... whose aura has SPELL_ATTR3_INSTANT_TARGET_PROCS
-    bool HasDestination = false;                // ground-targeted, has its own delay path
+    bool HasDestination = false;                // has a target location (Shadowfury, Howling Blast)
     bool AutoRepeat = false;
     uint8 Flags = 0;                            // SpellBatchingFlags from `spell_batching`
     SpellInfo const* Parent = nullptr;          // the spell that triggers this one (SpellMgr::GetSpellBatchingParent)

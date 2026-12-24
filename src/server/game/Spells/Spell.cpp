@@ -1000,7 +1000,8 @@ void Spell::RecalculateDelayMomentForDst()
 
 void Spell::PrepareBatchDelay()
 {
-    if (!SpellBatching::IsEnabled() || m_spellInfo->Speed > 0.0f)
+    // a missile with a trajectory has its travel time from there
+    if (!SpellBatching::IsEnabled() || m_spellInfo->Speed > 0.0f || m_targets.HasTraj())
         return;
 
     Unit* unitCaster = m_caster->ToUnit();
