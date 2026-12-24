@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "ConditionMgr.h"
 #include "CreatureAI.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
@@ -34,6 +35,8 @@
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "WorldSession.h"
+#include <algorithm>
+#include <iterator>
 
 /*********************************************************/
 /***                    QUEST SYSTEM                   ***/
@@ -1922,8 +1925,31 @@ void Player::GroupEventHappens(uint32 questId, WorldObject const* pEventObject)
         AreaExploredOrEventHappens(questId);
 }
 
+bool Player::CanItemAffectWorldObjects(uint32 itemId) const
+{
+    if (sConditionMgr->IsItemUsedInConditions(itemId))
+        return true;
+
+    for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
+    {
+        Quest const* qInfo = sObjectMgr->GetQuestTemplate(GetQuestSlotQuestId(i));
+        if (!qInfo)
+            continue;
+
+        if (std::ranges::find(qInfo->RequiredItemId, itemId) != std::end(qInfo->RequiredItemId) ||
+            std::ranges::find(qInfo->ItemDrop, itemId) != std::end(qInfo->ItemDrop))
+            return true;
+    }
+
+    return false;
+}
+
 void Player::ItemAddedQuestCheck(uint32 entry, uint32 count)
 {
+    // Decided before the loop, which can clear a log slot; sent from Update, after the inventory has changed
+    if (CanItemAffectWorldObjects(entry))
+        _worldObjectUpdatePending = true;
+
     for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
     {
         uint32 questid = GetQuestSlotQuestId(i);
@@ -1958,11 +1984,13 @@ void Player::ItemAddedQuestCheck(uint32 entry, uint32 count)
             }
         }
     }
-    UpdateForQuestWorldObjects();
 }
 
 void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
 {
+    if (CanItemAffectWorldObjects(entry))
+        _worldObjectUpdatePending = true;
+
     for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
     {
         uint32 questid = GetQuestSlotQuestId(i);
@@ -1999,7 +2027,6 @@ void Player::ItemRemovedQuestCheck(uint32 entry, uint32 count)
             }
         }
     }
-    UpdateForQuestWorldObjects();
 }
 
 void Player::KilledMonster(CreatureTemplate const* cInfo, ObjectGuid guid)

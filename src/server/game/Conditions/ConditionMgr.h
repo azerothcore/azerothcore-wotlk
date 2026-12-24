@@ -21,6 +21,7 @@
 #include "Define.h"
 #include <list>
 #include <map>
+#include <unordered_set>
 
 class Player;
 class Unit;
@@ -249,6 +250,7 @@ typedef std::map<uint32, ConditionList> ConditionReferenceContainer;//only used 
 
 class ConditionMgr
 {
+    friend class ItemWorldObjectUpdateTest;
 private:
     ConditionMgr();
     ~ConditionMgr();
@@ -272,9 +274,11 @@ public:
     ConditionList GetConditionsForVehicleSpell(uint32 creatureId, uint32 spellId);
     ConditionList GetConditionsForNpcVendorEvent(uint32 creatureId, uint32 itemId);
     ConditionList GetConditionsForObjectVisibility(WorldObject const* object) const;
+    [[nodiscard]] bool IsItemUsedInConditions(uint32 itemId) const { return _hasGemCondition || _itemConditionIds.contains(itemId); }
 
 private:
     bool isSourceTypeValid(Condition* cond);
+    void AddItemConditionId(Condition const& cond);
     bool addToLootTemplate(Condition* cond, LootTemplate* loot);
     bool addToGossipMenus(Condition* cond);
     bool addToGossipMenuItems(Condition* cond);
@@ -291,6 +295,8 @@ private:
     NpcVendorConditionContainer        NpcVendorConditionContainerStore;
     SmartEventConditionContainer       SmartEventConditionStore;
     ObjectVisibilityConditionContainer ObjectVisibilityConditionStore;
+    std::unordered_set<uint32> _itemConditionIds;
+    bool _hasGemCondition = false;
 };
 
 #define sConditionMgr ConditionMgr::instance()
