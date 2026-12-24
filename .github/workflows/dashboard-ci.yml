@@ -22,8 +22,9 @@ on:
       - reopened
       - synchronize
     # Only what the acore.sh tooling, its build and its start without config
-    # files depend on. Other PRs still get the core builds, which start the
-    # servers with config files. The last pattern that matches a file wins.
+    # files depend on. Other PRs, unless docs only, still get the core builds,
+    # which start the servers with config files. The last pattern that matches a
+    # file wins.
     paths:
       - 'acore.sh'
       - 'acore.json'
