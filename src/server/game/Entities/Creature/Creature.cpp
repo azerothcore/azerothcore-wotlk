@@ -605,7 +605,7 @@ bool Creature::UpdateEntry(uint32 Entry, CreatureData const* data, bool changele
     // Xinef: NPC is in combat, keep this flag!
     unit_flags &= ~UNIT_FLAG_IN_COMBAT;
     if (IsInCombat())
-        unit_flags |= UNIT_FLAG_IN_COMBAT;
+        unit_flags |= UNIT_FLAG_IN_COMBAT | (GetUnitFlags() & UNIT_FLAG_PET_IN_COMBAT);
 
     ReplaceAllUnitFlags(UnitFlags(unit_flags));
     ReplaceAllUnitFlags2(UnitFlags2(cInfo->unit_flags2));
@@ -1435,6 +1435,10 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
 
         if (npcflag == cinfo->npcflag)
             npcflag = 0;
+
+        // the current attack must not become part of the spawn
+        if (!(cinfo->unit_flags & UNIT_FLAG_PET_IN_COMBAT))
+            unit_flags &= ~UNIT_FLAG_PET_IN_COMBAT;
 
         if (unit_flags == cinfo->unit_flags)
             unit_flags = 0;

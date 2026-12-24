@@ -7378,6 +7378,10 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
         {
             creature->SendAIReaction(AI_REACTION_HOSTILE);
 
+            // On a creature this flag means that it attacks, being in combat is not enough
+            if (GetVictim())
+                SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+
             /// @todo: Implement aggro range, detection range and assistance range templates
             if (!(creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_DONT_CALL_ASSISTANCE)))
                 creature->CallAssistance();
@@ -7420,6 +7424,7 @@ bool Unit::AttackStop()
     ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
 
     InterruptSpell(CURRENT_MELEE_SPELL);
+    ClearCreatureAttackingFlag();
 
     // reset only at real combat stop
     if (Creature* creature = ToCreature())
@@ -7503,6 +7508,10 @@ void Unit::UpdatePetCombatState()
 {
     ASSERT(!IsPet()); // player pets do not use UNIT_FLAG_PET_IN_COMBAT for this purpose
 
+    // On a creature the flag shows its own attack only
+    if (IsCreature() && !IsControlledByPlayer())
+        return;
+
     bool state = false;
     for (Unit* minion : m_Controlled)
         if (minion->IsInCombat())
@@ -7517,8 +7526,16 @@ void Unit::UpdatePetCombatState()
         RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 }
 
+// A creature keeps the flag while it has no target for a moment (stun, fear), until it is out of combat
+void Unit::ClearCreatureAttackingFlag()
+{
+    if (IsCreature() && !IsControlledByPlayer() && !GetVictim() && !IsInCombat())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+}
+
 void Unit::AtExitCombat()
 {
+    ClearCreatureAttackingFlag();
     RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LEAVE_COMBAT);
     sScriptMgr->OnUnitExitCombat(this);
 }
@@ -10652,7 +10669,8 @@ void Unit::ClearInPetCombat()
     RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LEAVE_COMBAT);
     if (Unit* owner = GetOwner())
     {
-        owner->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+        if (!owner->IsCreature() || owner->IsControlledByPlayer())
+            owner->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
     }
 }
 
@@ -14632,6 +14650,8 @@ bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* au
 
     CastStop();
     AttackStop();
+    if (IsCreature() && !IsControlledByPlayer())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
     Player* playerCharmer = charmer->ToPlayer();
 
@@ -14853,6 +14873,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
 
     // End stale combat refs between now-friendly units after faction restore
     GetCombatManager().RevalidateCombat();
+
+    // Set by minions during the control, an attack of its own sets it again
+    if (IsCreature() && !IsControlledByPlayer())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
     Player* playerCharmer = charmer->ToPlayer();
     if (playerCharmer)
@@ -15963,7 +15987,8 @@ bool Unit::CanSwim() const
         return true;
     if (HasUnitFlag2(UNIT_FLAG2_UNUSED_6))
         return false;
-    if (HasUnitFlag(UNIT_FLAG_PET_IN_COMBAT))
+    // An attack of its own must not let a flying creature into water
+    if (HasUnitFlag(UNIT_FLAG_PET_IN_COMBAT) && (!IsCreature() || IsControlledByPlayer()))
         return true;
     return HasUnitFlag(UNIT_FLAG_RENAME | UNIT_FLAG_SWIMMING);
 }
