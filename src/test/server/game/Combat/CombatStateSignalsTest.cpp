@@ -20,6 +20,7 @@
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "PassiveAI.h"
+#include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
@@ -36,6 +37,7 @@
  * - UNIT_FLAG_PET_IN_COMBAT on a pet lights the Attack button on its bar
  * - SMSG_CANCEL_COMBAT, sent at the cast, makes the client leave its auto attack mode. Auto Shot is ended on the server
  *   too, because the client keeps it on when the player has turned off the switch between auto attack and Auto Shot
+ * - OnPlayerLeaveCombat is called once for each time a player leaves combat
  */
 
 namespace
@@ -64,6 +66,26 @@ public:
     inline static uint32 Sent = 0;
 };
 
+class LeaveCombatCapture : public PlayerScript
+{
+public:
+    LeaveCombatCapture() : PlayerScript("LeaveCombatCapture", { PLAYERHOOK_ON_PLAYER_LEAVE_COMBAT }) { }
+
+    void OnPlayerLeaveCombat(Player* /*player*/) override
+    {
+        ++Calls;
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new LeaveCombatCapture();
+    }
+
+    inline static LeaveCombatCapture* Instance = nullptr;
+    inline static uint32 Calls = 0;
+};
+
 class CombatStateSignalsTest : public IntegrationTestFixture
 {
 protected:
@@ -74,6 +96,7 @@ protected:
             (new IdleMovementFactory())->RegisterSelf();
 
         CancelCombatCapture::EnsureRegistered();
+        LeaveCombatCapture::EnsureRegistered();
 
         Tester = CreateTestPlayer(1, "Tester");
         Tester->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
@@ -91,6 +114,7 @@ protected:
         Pet->AIM_Initialize(new PossessedAI(Pet));
 
         CancelCombatCapture::Sent = 0;
+        LeaveCombatCapture::Calls = 0;
     }
 
     void TearDown() override
@@ -203,4 +227,26 @@ TEST_F(CombatStateSignalsTest, SpellThatCancelsAutoAttackEndsAutoShot)
     EXPECT_EQ(Tester->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL), nullptr);
     Tester->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
     Tester->m_Events.KillAllEvents(true);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CombatStateSignalsTest, LeavingCombatCallsTheHookOnce)
+{
+    ASSERT_TRUE(Tester->GetCombatManager().SetInCombatWith(Enemy));
+    ASSERT_TRUE(Tester->IsInCombat());
+
+    Tester->ClearInCombat();
+
+    EXPECT_FALSE(Tester->IsInCombat());
+    EXPECT_EQ(LeaveCombatCapture::Calls, 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CombatStateSignalsTest, NoLeaveCombatHookOutsideCombat)
+{
+    ASSERT_FALSE(Tester->IsInCombat());
+
+    Tester->ClearInCombat();
+
+    EXPECT_EQ(LeaveCombatCapture::Calls, 0u);
 }

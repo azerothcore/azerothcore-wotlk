@@ -10614,7 +10614,11 @@ void Unit::ClearInCombat(bool keepPvPForOthers)
     // If flag is still set (e.g. set by old code path without CombatReference),
     // remove it directly.
     if (IsInCombat())
+    {
         RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+        if (Player* player = ToPlayer())
+            sScriptMgr->OnPlayerLeaveCombat(player);
+    }
 
     // Player's state will be cleared in Player::UpdateContestedPvP
     if (Creature* creature = ToCreature())
@@ -10638,11 +10642,6 @@ void Unit::ClearInCombat(bool keepPvPForOthers)
         if (player->IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY))
             for (uint8 i = 0; i < MAX_RUNES; ++i)
                 player->SetGracePeriod(i, 0);
-    }
-
-    if (Player* player = this->ToPlayer())
-    {
-        sScriptMgr->OnPlayerLeaveCombat(player);
     }
 }
 
