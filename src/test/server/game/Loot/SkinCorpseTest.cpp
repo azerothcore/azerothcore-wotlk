@@ -16,6 +16,7 @@
  */
 
 #include "Creature.h"
+#include "Define.h"
 #include "IntegrationTestFixture.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
@@ -27,6 +28,7 @@
 #include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
 #include "TestCreature.h"
+#include "TestMap.h"
 #include "TestPlayer.h"
 #include "UnitDefines.h"
 #include "gtest/gtest.h"
