@@ -21,9 +21,11 @@
 #include "GroupMgr.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
+#include "Spell.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include <memory>
 
 namespace
@@ -31,6 +33,7 @@ namespace
 constexpr ObjectGuid::LowType TEST_DECAY_GROUP_ID = 900320;
 constexpr uint32 TEST_CORPSE_TIME = 300;
 constexpr uint32 TEST_RESPAWN_TIME = 600;
+constexpr uint32 SPELL_SKINNING = 8613;
 
 class DecayTestGroup : public Group
 {
@@ -47,6 +50,17 @@ public:
             m_memberSlots.push_back({ player->GetGUID(), player->GetName(), 0, 0, 0 });
             player->SetGroup(this, 0);
         }
+    }
+};
+
+class SkinningTestSpell : public Spell
+{
+public:
+    SkinningTestSpell(Player* skinner, Creature* corpse, SpellInfo const* spellInfo)
+        : Spell(skinner, spellInfo, TRIGGERED_NONE)
+    {
+        unitTarget = corpse;
+        effectHandleMode = SPELL_EFFECT_HANDLE_HIT_TARGET;
     }
 };
 
@@ -100,6 +114,25 @@ protected:
 
     void Close(TestPlayer* player) { player->GetSession()->DoLootRelease(Corpse->GetGUID()); }
 
+    void Skin(TestPlayer* player)
+    {
+        std::unique_ptr<SpellInfo> spellInfo =
+            SpellInfoBuilder().WithId(SPELL_SKINNING).WithEffect(0, SPELL_EFFECT_SKINNING).BuildUnique();
+        SkinningTestSpell(player, Corpse, spellInfo.get()).EffectSkinning(EFFECT_0);
+        ASSERT_EQ(player->GetLootGUID(), Corpse->GetGUID());
+        ASSERT_EQ(Corpse->loot.loot_type, LOOT_SKINNING);
+    }
+
+    // As Unit::Kill does: the corpse gets its own loot, but the pickpocket window stays open
+    void KillWithPickpocketWindowOpen(TestPlayer* rogue)
+    {
+        Corpse->SetAlive(true);
+        Corpse->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+        Open(rogue, LOOT_PICKPOCKETING);
+        Corpse->SetAlive(false);
+        Corpse->loot.clear();
+    }
+
     static time_t SecondsLeft(time_t time) { return time - GameTime::GetGameTime().count(); }
 
     TestPlayer* Looter = nullptr;
@@ -132,9 +165,7 @@ TEST_F(LootedCorpseDecayTest, SkinnedCorpseStillGoesAwayAtOnce)
     Corpse->loot.gold = 0;
     Close(Looter);
 
-    // As Spell::EffectSkinning does
-    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
-    Open(Watcher, LOOT_SKINNING);
+    Skin(Watcher);
     Close(Watcher);
 
     EXPECT_EQ(SecondsLeft(Corpse->TestGetCorpseRemoveTime()), 0);
@@ -148,24 +179,30 @@ TEST_F(LootedCorpseDecayTest, SkinnerWithAnOldWindowOpenCanSkin)
     Corpse->loot.gold = 0;
     Close(Looter);
 
-    // As Spell::EffectSkinning does, and SendLoot closes the old window first
-    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
-    Open(Watcher, LOOT_SKINNING);
+    Skin(Watcher);
     EXPECT_EQ(SecondsLeft(Corpse->TestGetCorpseRemoveTime()), TEST_CORPSE_TIME / 2);
 }
 
 // cppcheck-suppress syntaxError
 TEST_F(LootedCorpseDecayTest, CorpseLootedThroughAnOldPickpocketWindowIsFinished)
 {
-    Corpse->SetAlive(true);
-    Open(Looter, LOOT_PICKPOCKETING);
+    KillWithPickpocketWindowOpen(Looter);
+    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    Corpse->loot.gold = 100;
 
-    // As Unit::Kill does: the corpse gets its own loot, but the pickpocket window stays open
-    Corpse->SetAlive(false);
-    Corpse->loot.clear();
-    Corpse->loot.items.emplace_back().is_looted = true;
-
+    Corpse->loot.gold = 0;
     Close(Looter);
     EXPECT_EQ(SecondsLeft(Corpse->TestGetCorpseRemoveTime()), TEST_CORPSE_TIME / 2);
     EXPECT_FALSE(Corpse->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(LootedCorpseDecayTest, OldPickpocketWindowDoesNotShortenACorpseFinishedAtDeath)
+{
+    KillWithPickpocketWindowOpen(Looter);
+    Corpse->loot.items.emplace_back(); // nobody can loot it, so it isn't counted and the corpse is finished right away
+    Corpse->AllLootRemovedFromCorpse();
+
+    Close(Looter);
+    EXPECT_EQ(SecondsLeft(Corpse->TestGetCorpseRemoveTime()), TEST_CORPSE_TIME / 2);
 }

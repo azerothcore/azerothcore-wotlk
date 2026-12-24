@@ -61,6 +61,7 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 
  /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -5141,6 +5142,10 @@ void Spell::EffectSkinning(SpellEffIndex /*effIndex*/)
     int32 targetLevel = creature->GetLevel();
 
     uint32 skill = creature->GetCreatureTemplate()->GetRequiredLootSkill();
+
+    // close an old loot window now: if it's of this corpse, closing it in SendLoot would remove the flag set below
+    if (ObjectGuid lootGuid = unitCaster->ToPlayer()->GetLootGUID())
+        unitCaster->ToPlayer()->GetSession()->DoLootRelease(lootGuid);
 
     creature->RemoveUnitFlag(UNIT_FLAG_SKINNABLE);
     creature->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
