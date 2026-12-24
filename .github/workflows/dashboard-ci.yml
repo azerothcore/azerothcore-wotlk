@@ -34,12 +34,17 @@ on:
       - '!apps/docker/**'
       - 'conf/dist/config.*'
       - 'CMakeLists.txt'
+      - 'src/CMakeLists.txt'
       - 'src/cmake/**'
       - 'deps/**'
       - 'modules/**'
       - 'data/sql/create/**'
+      - 'src/common/CMakeLists.txt'
       - 'src/common/Configuration/**'
       - 'src/common/Logging/**'
+      # Runs the MySQL client for the database updater.
+      - 'src/common/Utilities/StartProcess.*'
+      - 'src/server/CMakeLists.txt'
       - 'src/server/apps/**'
       # Installed here but never read: the servers start without config files.
       - '!src/server/apps/**/*.conf.dist'
