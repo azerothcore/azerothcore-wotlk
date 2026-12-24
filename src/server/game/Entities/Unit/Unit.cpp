@@ -13898,6 +13898,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
 
     // find player: owner of controlled `this` or `this` itself maybe
     Player* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    Player* killingBlowPlayer = player; // `player` becomes the loot recipient below
     Creature* creature = victim->ToCreature();
 
     bool isRewardAllowed = true;
@@ -13932,18 +13933,25 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     // call kill spell proc event (before real die and combat stop to triggering auras removed at death/combat stop)
     if (isRewardAllowed && player && player != victim)
     {
-        WorldPacket data(SMSG_PARTYKILLLOG, (8 + 8)); // send event PARTY_KILL
-        data << player->GetGUID(); // player with killing blow
-        data << victim->GetGUID(); // victim
-
         Player* looter = player;
         Group* group = player->GetGroup();
         bool hasLooterGuid = false;
 
+        // Sent to the killer's subgroup, and only when the loot recipient or their group landed the killing blow
+        if (killingBlowPlayer && (killingBlowPlayer == player || (group && killingBlowPlayer->GetGroup() == group)))
+        {
+            WorldPacket data(SMSG_PARTYKILLLOG, (8 + 8)); // send event PARTY_KILL
+            data << killingBlowPlayer->GetGUID(); // player with killing blow
+            data << victim->GetGUID(); // victim
+
+            if (group)
+                group->BroadcastPacket(&data, false, group->GetMemberGroup(killingBlowPlayer->GetGUID()));
+            else
+                killingBlowPlayer->SendDirectMessage(&data);
+        }
+
         if (group)
         {
-            group->BroadcastPacket(&data, group->GetMemberGroup(player->GetGUID()));
-
             if (creature)
             {
                 group->UpdateLooterGuid(creature, true);
@@ -13960,8 +13968,6 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         }
         else
         {
-            player->SendDirectMessage(&data);
-
             if (creature)
             {
                 WorldPacket data2(SMSG_LOOT_LIST, 8 + 1 + 1);
