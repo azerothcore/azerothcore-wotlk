@@ -2868,21 +2868,23 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
 
             _ApplyItemMods(pItem, slot, true);
 
-            // A weapon put into a hand in combat starts with a full swing
-            if (pProto && IsInCombat() && pProto->Class == ITEM_CLASS_WEAPON &&
+            if (pProto && IsInWorld() && pProto->Class == ITEM_CLASS_WEAPON &&
                 (slot == EQUIPMENT_SLOT_MAINHAND || slot == EQUIPMENT_SLOT_OFFHAND))
             {
-                resetAttackTimer(slot == EQUIPMENT_SLOT_MAINHAND ? BASE_ATTACK : OFF_ATTACK);
+                // A weapon put into a hand in combat starts with a full swing
+                if (IsInCombat())
+                    resetAttackTimer(slot == EQUIPMENT_SLOT_MAINHAND ? BASE_ATTACK : OFF_ATTACK);
 
-                // The ranged timer restarts too, and the client shows it on Auto Shot, Shoot and Throw
+                // The ranged timer restarts out of combat too. The client shows it on ranged abilities such as Auto
+                // Shot, Shoot, Throw and Deadly Throw
+                WorldPackets::Combat::ResetRangedCombatTimer resetRangedCombatTimer;
                 if (GetWeaponForAttack(RANGED_ATTACK))
                 {
                     resetAttackTimer(RANGED_ATTACK);
-
-                    WorldPackets::Combat::ResetRangedCombatTimer resetRangedCombatTimer;
                     resetRangedCombatTimer.Timer = getAttackTimer(RANGED_ATTACK);
-                    SendDirectMessage(resetRangedCombatTimer.Write());
                 }
+
+                SendDirectMessage(resetRangedCombatTimer.Write());
             }
 
             if (pProto && IsInCombat() && (pProto->Class == ITEM_CLASS_WEAPON || pProto->InventoryType == INVTYPE_RELIC) && m_weaponChangeTimer == 0)

@@ -203,6 +203,7 @@ TEST_F(WeaponSwapTimerTest, WeaponInAHandRestartsTheRangedTimer)
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_BOW, EQUIPMENT_SLOT_RANGED));
     _player->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
     _player->setAttackTimer(RANGED_ATTACK, 100);
+    RangedTimerCapture::Timers.clear();
 
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SLOW_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
 
@@ -215,6 +216,24 @@ TEST_F(WeaponSwapTimerTest, WeaponInAHandRestartsTheRangedTimer)
     ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SHIELD, EQUIPMENT_SLOT_OFFHAND));
     EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 100);
     EXPECT_EQ(RangedTimerCapture::Timers.size(), 1u);
+}
+
+TEST_F(WeaponSwapTimerTest, RangedTimerRestartsOutOfCombatToo)
+{
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_FAST_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
+    ASSERT_EQ(RangedTimerCapture::Timers.size(), 1u);
+    EXPECT_EQ(RangedTimerCapture::Timers[0], 0u); // no ranged weapon
+
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_BOW, EQUIPMENT_SLOT_RANGED));
+    _player->setAttackTimer(BASE_ATTACK, 100);
+    _player->setAttackTimer(RANGED_ATTACK, 100);
+
+    ASSERT_NO_FATAL_FAILURE(Equip(ITEM_SLOW_MAIN_HAND, EQUIPMENT_SLOT_MAINHAND));
+
+    EXPECT_EQ(_player->getAttackTimer(BASE_ATTACK), 100);
+    EXPECT_EQ(_player->getAttackTimer(RANGED_ATTACK), 3000);
+    ASSERT_EQ(RangedTimerCapture::Timers.size(), 2u);
+    EXPECT_EQ(RangedTimerCapture::Timers[1], 3000u);
 }
 
 TEST(ResetRangedCombatTimerPacketTest, WritesTheTimer)
