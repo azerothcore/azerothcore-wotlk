@@ -289,7 +289,7 @@ protected:
 
         // Channeled spell with a 500ms pre-channel cast time and trajectory target (uses CURRENT_CHANNELED_SPELL).
         SpellEntry* chanTraj = MakeBaseSpellEntry(TEST_CHANNELED_TRAJ_SPELL_ID);
-        chanTraj->AttributesEx = SPELL_ATTR1_CHANNELED_1;
+        chanTraj->AttributesEx = SPELL_ATTR1_IS_CHANNELED;
         chanTraj->CastingTimeIndex = TEST_CAST_TIME_500MS_ID;
         chanTraj->RangeIndex = TEST_RANGE_70YD_ID;
         chanTraj->Targets = TARGET_FLAG_DEST_LOCATION;
