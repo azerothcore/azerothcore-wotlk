@@ -46,6 +46,9 @@ namespace
     constexpr uint32 TEST_CLICK_ENTRY = 90147;
     constexpr uint32 RIDE_SEAT_0_SPELL_ID = 90148;
     constexpr uint32 RIDE_SEAT_1_SPELL_ID = 90149;
+    constexpr uint32 TEST_EJECT_SEAT_ID = 90150;
+    constexpr uint32 TEST_EJECT_VEHICLE_ID = 90151;
+    constexpr uint32 TEST_EJECT_CARRIER_ID = 90152;
 
     Position const VehiclePos(10.0f, 20.0f, 30.0f, 1.0f);
 
@@ -106,6 +109,13 @@ namespace
             noExitSeat->m_flags = VEHICLE_SEAT_FLAG_CAN_SWITCH;
             sVehicleSeatStore.SetEntry(TEST_NO_EXIT_SEAT_ID, noExitSeat);
 
+            // A seat whose passenger the driver can eject
+            auto* ejectSeat = new VehicleSeatEntry{};
+            ejectSeat->m_ID = TEST_EJECT_SEAT_ID;
+            ejectSeat->m_flags = VEHICLE_SEAT_FLAG_CAN_ENTER_OR_EXIT;
+            ejectSeat->m_flagsB = VEHICLE_SEAT_FLAG_B_EJECTABLE;
+            sVehicleSeatStore.SetEntry(TEST_EJECT_SEAT_ID, ejectSeat);
+
             auto* vehicle = new VehicleEntry{};
             vehicle->m_ID = TEST_VEHICLE_ID;
             vehicle->m_seatID[0] = TEST_SWITCH_SEAT_ID;
@@ -117,12 +127,30 @@ namespace
             noExitVehicle->m_ID = TEST_NO_EXIT_VEHICLE_ID;
             noExitVehicle->m_seatID[0] = TEST_NO_EXIT_SEAT_ID;
             sVehicleStore.SetEntry(TEST_NO_EXIT_VEHICLE_ID, noExitVehicle);
+
+            auto* ejectVehicle = new VehicleEntry{};
+            ejectVehicle->m_ID = TEST_EJECT_VEHICLE_ID;
+            ejectVehicle->m_seatID[0] = TEST_EJECT_SEAT_ID;
+            ejectVehicle->m_seatID[1] = TEST_EJECT_SEAT_ID;
+            sVehicleStore.SetEntry(TEST_EJECT_VEHICLE_ID, ejectVehicle);
+
+            // Only the second seat is ejectable
+            auto* ejectCarrier = new VehicleEntry{};
+            ejectCarrier->m_ID = TEST_EJECT_CARRIER_ID;
+            ejectCarrier->m_turnSpeed = 1.309f;
+            ejectCarrier->m_pitchSpeed = 1.047f;
+            ejectCarrier->m_seatID[0] = TEST_SWITCH_SEAT_ID;
+            ejectCarrier->m_seatID[1] = TEST_EJECT_SEAT_ID;
+            sVehicleStore.SetEntry(TEST_EJECT_CARRIER_ID, ejectCarrier);
         }
 
         static void TearDownTestSuite()
         {
+            sVehicleStore.SetEntry(TEST_EJECT_CARRIER_ID, nullptr);
+            sVehicleStore.SetEntry(TEST_EJECT_VEHICLE_ID, nullptr);
             sVehicleStore.SetEntry(TEST_NO_EXIT_VEHICLE_ID, nullptr);
             sVehicleStore.SetEntry(TEST_VEHICLE_ID, nullptr);
+            sVehicleSeatStore.SetEntry(TEST_EJECT_SEAT_ID, nullptr);
             sVehicleSeatStore.SetEntry(TEST_NO_EXIT_SEAT_ID, nullptr);
             sVehicleSeatStore.SetEntry(TEST_LOCKED_SEAT_ID, nullptr);
             sVehicleSeatStore.SetEntry(TEST_SWITCH_SEAT_ID, nullptr);
@@ -162,9 +190,12 @@ namespace
 
         void TearDown() override
         {
-            for (Unit* passenger : { static_cast<Unit*>(_player), static_cast<Unit*>(_accessory) })
-                if (passenger && passenger->GetVehicle())
-                    passenger->_ExitVehicle();
+            if (_player && _player->GetVehicle())
+                _player->_ExitVehicle();
+
+            for (TestCreature* creature : _spawned)
+                if (creature->GetVehicle())
+                    creature->_ExitVehicle();
 
             if (_player)
             {
@@ -302,11 +333,17 @@ namespace
             _player->GetSession()->HandleDismissControlledVehicle(packet);
         }
 
+        void SendEject(Unit const* passenger)
+        {
+            WorldPacket packet(CMSG_CONTROLLER_EJECT_PASSENGER, 8);
+            packet << passenger->GetGUID();
+            _player->GetSession()->HandleEjectPassenger(packet);
+        }
+
         std::unique_ptr<SpellInfo> _rideSeat0Info;
         std::unique_ptr<SpellInfo> _rideSeat1Info;
         SpellDurationEntry _durationEntry;
         TestPlayer* _player = nullptr;
-        TestCreature* _accessory = nullptr;
         std::vector<TestCreature*> _spawned;
         uint32 _clicks = 0;
     };
@@ -416,11 +453,11 @@ TEST_F(VehicleSeatChecksTest, SeatSwitchStaysInOwnVehicleChain)
     EXPECT_EQ(otherClicks, 0u);
 
     // A turret riding on the player's vehicle
-    _accessory = SpawnVehicle(9870, TEST_VEHICLE_ID, VehiclePos);
-    _accessory->AIM_Initialize(new SpellClickSpyAI(_accessory, _clicks));
-    Board(_accessory, vehicle, 1);
+    TestCreature* accessory = SpawnVehicle(9870, TEST_VEHICLE_ID, VehiclePos);
+    accessory->AIM_Initialize(new SpellClickSpyAI(accessory, _clicks));
+    Board(accessory, vehicle, 1);
 
-    SendSwitchSeat(_accessory->GetGUID(), 0);
+    SendSwitchSeat(accessory->GetGUID(), 0);
     EXPECT_EQ(_clicks, 1u);
 }
 
@@ -490,4 +527,62 @@ TEST_F(VehicleSeatChecksTest, DismissKeepsDriverInSeatWithoutExit)
     SendDismiss(vehicle->GetGUID(), vehicle);
 
     EXPECT_EQ(_player->GetVehicleBase(), vehicle);
+}
+
+// The driver of a creature vehicle ejects a passenger; only the driver, and only from an ejectable seat.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, DriverEjectsPassengerFromEjectableSeat)
+{
+    TestCreature* vehicle = SpawnVehicle(9875, TEST_EJECT_CARRIER_ID, VehiclePos);
+    TestCreature* passenger = Spawn(9876, TEST_CLICK_ENTRY, VehiclePos);
+    Board(_player, vehicle, 0);
+    Board(passenger, vehicle, 1);
+
+    // Seated on the vehicle without moving it
+    SendEject(passenger);
+    EXPECT_EQ(passenger->GetVehicleBase(), vehicle);
+
+    Drive(vehicle);
+    SendEject(_player);
+    EXPECT_EQ(_player->GetVehicleBase(), vehicle);
+
+    SendEject(passenger);
+    EXPECT_EQ(passenger->GetVehicle(), nullptr);
+}
+
+// The passengers of a vehicle that rides on the driven one can be ejected too, those of any other vehicle can't.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, DriverEjectsPassengerOfAccessory)
+{
+    TestCreature* vehicle = SpawnVehicle(9877, TEST_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+    Drive(vehicle);
+
+    TestCreature* accessory = SpawnVehicle(9878, TEST_EJECT_VEHICLE_ID, VehiclePos);
+    TestCreature* passenger = Spawn(9879, TEST_CLICK_ENTRY, VehiclePos);
+    Board(passenger, accessory, 0);
+
+    SendEject(passenger);
+    EXPECT_EQ(passenger->GetVehicleBase(), accessory);
+
+    Board(accessory, vehicle, 1);
+    SendEject(passenger);
+    EXPECT_EQ(passenger->GetVehicle(), nullptr);
+    EXPECT_EQ(accessory->GetVehicleBase(), vehicle);
+}
+
+// The client turns and pitches a creature vehicle at the rates of its Vehicle.dbc row, which it gets from the server.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, CreatureVehicleHasDbcTurnAndPitchRate)
+{
+    TestCreature* vehicle = SpawnVehicle(9880, TEST_EJECT_CARRIER_ID, VehiclePos);
+
+    EXPECT_FLOAT_EQ(vehicle->GetSpeed(MOVE_TURN_RATE), 1.309f);
+    EXPECT_FLOAT_EQ(vehicle->GetSpeed(MOVE_PITCH_RATE), 1.047f);
+
+    // A player that becomes a vehicle keeps the rates of a player
+    float const playerTurnRate = _player->GetSpeed(MOVE_TURN_RATE);
+    ASSERT_TRUE(_player->CreateVehicleKit(TEST_EJECT_CARRIER_ID, 0));
+    EXPECT_FLOAT_EQ(_player->GetSpeed(MOVE_TURN_RATE), playerTurnRate);
+    _player->RemoveVehicleKit();
 }

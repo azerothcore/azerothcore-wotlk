@@ -33,6 +33,20 @@ Unit const* GetVehicleRoot(Unit const* unit)
     return unit;
 }
 
+// Rides on the vehicle itself or on another vehicle that rides on it
+bool IsPassengerOf(Unit const* unit, Unit const* vehicleBase)
+{
+    while (Unit const* base = unit->GetVehicleBase())
+    {
+        if (base == vehicleBase)
+            return true;
+
+        unit = base;
+    }
+
+    return false;
+}
+
 // The client offers only the empty seats that allow switching to them, in any vehicle of the chain the player rides in:
 // down to a turret on the vehicle and back up from it
 bool CanSwitchToSeat(Unit const* vehicleBase, Unit const* target, int8 seatId)
@@ -225,66 +239,34 @@ void WorldSession::HandleEnterPlayerVehicle(WorldPacket& data)
 
 void WorldSession::HandleEjectPassenger(WorldPacket& data)
 {
-    Vehicle* vehicle = _player->GetVehicleKit();
-    if (!vehicle)
-    {
-        data.rfinish();                                     // prevent warnings spam
-        LOG_ERROR("network.opcode", "HandleEjectPassenger: Player {} is not in a vehicle!", GetPlayer()->GetGUID().ToString());
-        return;
-    }
-
     ObjectGuid guid;
     data >> guid;
 
-    if (guid.IsPlayer())
+    Unit* passenger = ObjectAccessor::GetUnit(*_player, guid);
+    if (!passenger)
     {
-        Player* player = ObjectAccessor::GetPlayer(*_player, guid);
-        if (!player)
-        {
-            LOG_ERROR("network.opcode", "Player {} tried to eject player {} from vehicle, but the latter was not found in world!", GetPlayer()->GetGUID().ToString(), guid.ToString());
-            return;
-        }
-
-        if (!player->IsOnVehicle(vehicle->GetBase()))
-        {
-            LOG_ERROR("network.opcode", "Player {} tried to eject player {}, but they are not in the same vehicle", GetPlayer()->GetGUID().ToString(), guid.ToString());
-            return;
-        }
-
-        VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(player);
-        ASSERT(seat);
-        if (seat->IsEjectable())
-            player->ExitVehicle();
-        else
-            LOG_ERROR("network.opcode", "Player {} attempted to eject player {} from non-ejectable seat.", GetPlayer()->GetGUID().ToString(), guid.ToString());
+        LOG_ERROR("network.opcode", "Player {} tried to eject {} from vehicle, but the latter was not found in world!",
+            _player->GetGUID().ToString(), guid.ToString());
+        return;
     }
-    else if (guid.IsCreature())
+
+    // The client offers the passengers of the unit it moves: the vehicle the player drives, or its own mount
+    if (!IsPassengerOf(passenger, _player->m_mover))
     {
-        Unit* unit = ObjectAccessor::GetUnit(*_player, guid);
-        if (!unit) // creatures can be ejected too from player mounts
-        {
-            LOG_ERROR("network.opcode", "Player {} tried to eject creature guid {} from vehicle, but the latter was not found in world!", GetPlayer()->GetGUID().ToString(), guid.ToString());
-            return;
-        }
-
-        if (!unit->IsOnVehicle(vehicle->GetBase()))
-        {
-            LOG_ERROR("network.opcode", "Player {} tried to eject unit {}, but they are not in the same vehicle", GetPlayer()->GetGUID().ToString(), guid.ToString());
-            return;
-        }
-
-        VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(unit);
-        ASSERT(seat);
-        if (seat->IsEjectable())
-        {
-            ASSERT(GetPlayer() == vehicle->GetBase());
-            unit->ExitVehicle();
-        }
-        else
-            LOG_ERROR("network.opcode", "Player {} attempted to eject creature {} from non-ejectable seat.", GetPlayer()->GetGUID().ToString(), guid.ToString());
+        LOG_ERROR("network.opcode", "Player {} tried to eject {}, but the latter does not ride on the player's vehicle",
+            _player->GetGUID().ToString(), guid.ToString());
+        return;
     }
-    else
-        LOG_ERROR("network.opcode", "HandleEjectPassenger: Player {} tried to eject invalid {}", GetPlayer()->GetGUID().ToString(), guid.ToString());
+
+    VehicleSeatEntry const* seat = passenger->GetVehicle()->GetSeatForPassenger(passenger);
+    if (!seat || !seat->IsEjectable())
+    {
+        LOG_ERROR("network.opcode", "Player {} attempted to eject {} from non-ejectable seat.",
+            _player->GetGUID().ToString(), guid.ToString());
+        return;
+    }
+
+    passenger->ExitVehicle();
 }
 
 void WorldSession::HandleRequestVehicleExit(WorldPacket& /*recvData*/)

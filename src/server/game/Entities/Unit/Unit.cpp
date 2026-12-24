@@ -15029,6 +15029,14 @@ bool Unit::CreateVehicleKit(uint32 id, uint32 creatureEntry)
     m_vehicleKit = new Vehicle(this, vehInfo, creatureEntry);
     m_updateFlag |= UPDATEFLAG_VEHICLE;
     m_unitTypeMask |= UNIT_MASK_VEHICLE;
+
+    // The client takes both rates from the server. A player that becomes a vehicle keeps its own.
+    if (IsCreature())
+    {
+        m_speed_rate[MOVE_TURN_RATE] = vehInfo->m_turnSpeed / DefaultMoveSpeed[MOVE_TURN_RATE];
+        m_speed_rate[MOVE_PITCH_RATE] = vehInfo->m_pitchSpeed / DefaultMoveSpeed[MOVE_PITCH_RATE];
+    }
+
     return true;
 }
 
