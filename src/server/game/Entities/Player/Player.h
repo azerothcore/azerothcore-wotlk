@@ -2073,7 +2073,7 @@ public:
         StopMirrorTimer(BREATH_TIMER);
         StopMirrorTimer(FIRE_TIMER);
     }
-    bool IsMirrorTimerActive(MirrorTimerType type) { return m_MirrorTimer[type] == getMaxTimer(type); }
+    [[nodiscard]] bool IsMirrorTimerActive(MirrorTimerType type) const;
 
     bool CanJoinConstantChannelInZone(ChatChannelsEntry const* channel, AreaTableEntry const* zone);
 

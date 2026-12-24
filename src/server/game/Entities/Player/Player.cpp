@@ -821,6 +821,23 @@ void Player::StopMirrorTimer(MirrorTimerType Type)
     SendDirectMessage(WorldPackets::Misc::StopMirrorTimer(Type).Write());
 }
 
+bool Player::IsMirrorTimerActive(MirrorTimerType type) const
+{
+    if (m_MirrorTimer[type] == DISABLED_MIRROR_TIMER)
+        return false;
+
+    // Out of the water these two timers only recover
+    switch (type)
+    {
+        case FATIGUE_TIMER:
+            return (m_MirrorTimerFlags & UNDERWATER_INDARKWATER) != 0;
+        case BREATH_TIMER:
+            return (m_MirrorTimerFlags & UNDERWATER_INWATER) != 0;
+        default:
+            return true;
+    }
+}
+
 bool Player::IsImmuneToEnvironmentalDamage()
 {
     // check for GM and death state included in isAttackableByAOE
