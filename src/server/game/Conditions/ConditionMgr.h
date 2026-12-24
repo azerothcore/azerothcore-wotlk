@@ -274,7 +274,7 @@ public:
     ConditionList GetConditionsForVehicleSpell(uint32 creatureId, uint32 spellId);
     ConditionList GetConditionsForNpcVendorEvent(uint32 creatureId, uint32 itemId);
     ConditionList GetConditionsForObjectVisibility(WorldObject const* object) const;
-    [[nodiscard]] bool IsItemUsedInConditions(uint32 itemId) const { return _itemConditionIds.contains(itemId); }
+    [[nodiscard]] bool IsItemUsedInConditions(uint32 itemId) const { return _hasGemCondition || _itemConditionIds.contains(itemId); }
 
 private:
     bool isSourceTypeValid(Condition* cond);
@@ -296,6 +296,7 @@ private:
     SmartEventConditionContainer       SmartEventConditionStore;
     ObjectVisibilityConditionContainer ObjectVisibilityConditionStore;
     std::unordered_set<uint32> _itemConditionIds;
+    bool _hasGemCondition = false;
 };
 
 #define sConditionMgr ConditionMgr::instance()

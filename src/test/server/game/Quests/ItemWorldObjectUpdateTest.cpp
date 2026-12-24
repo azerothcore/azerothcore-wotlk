@@ -306,6 +306,19 @@ TEST_F(ItemWorldObjectUpdateTest, EquippedConditionItemUpdates)
     EXPECT_TRUE(RemovingUpdates(CONDITION_ITEM_ID));
 }
 
+// The gem leaves with the item it sits in, and only the item is named when that happens
+TEST_F(ItemWorldObjectUpdateTest, AnyItemUpdatesWhenAGemConditionIsLoaded)
+{
+    ItemTemplates[2].GemProperties = 1;
+    LoadItemCondition(CONDITION_ITEM_EQUIPPED, CONDITION_ITEM_ID);
+
+    EXPECT_TRUE(Tester->CanItemAffectWorldObjects(UNRELATED_ITEM));
+
+    UnloadConditions();
+
+    EXPECT_FALSE(Tester->CanItemAffectWorldObjects(UNRELATED_ITEM));
+}
+
 // Value1 of other condition types is not an item
 TEST_F(ItemWorldObjectUpdateTest, NonItemConditionDoesNotUpdate)
 {

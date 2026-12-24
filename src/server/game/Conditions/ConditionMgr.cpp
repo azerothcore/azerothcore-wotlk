@@ -1415,6 +1415,11 @@ void ConditionMgr::AddItemConditionId(Condition const& cond)
 {
     if (cond.ConditionType == CONDITION_ITEM || cond.ConditionType == CONDITION_ITEM_EQUIPPED)
         _itemConditionIds.insert(cond.ConditionValue1);
+
+    // A gem comes and goes with the item it sits in, so then every item counts
+    if (cond.ConditionType == CONDITION_ITEM_EQUIPPED)
+        if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(cond.ConditionValue1))
+            _hasGemCondition |= proto->GemProperties != 0;
 }
 
 bool ConditionMgr::addToLootTemplate(Condition* cond, LootTemplate* loot)
@@ -2741,6 +2746,7 @@ void ConditionMgr::Clean()
 
     ObjectVisibilityConditionStore.clear();
     _itemConditionIds.clear();
+    _hasGemCondition = false;
 
     // this is a BIG hack, feel free to fix it if you can figure out the ConditionMgr ;)
     for (std::list<Condition*>::const_iterator itr = AllocatedMemoryStore.begin(); itr != AllocatedMemoryStore.end(); ++itr) delete *itr;
