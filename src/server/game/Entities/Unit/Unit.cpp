@@ -1880,7 +1880,8 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     switch (damageInfo->hitOutCome)
     {
         case MELEE_HIT_EVADE:
-            damageInfo->HitInfo        |= HITINFO_MISS | HITINFO_SWINGNOHITSOUND;
+            // No HITINFO_MISS: the client would log the swing as a miss instead of an evade
+            damageInfo->HitInfo        |= HITINFO_SWINGNOHITSOUND;
             damageInfo->TargetState     = VICTIMSTATE_EVADES;
 
             for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
@@ -2122,12 +2123,6 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
     {
         return;
     }
-
-    // Hmmmm dont like this emotes client must by self do all animations
-    if (damageInfo->HitInfo & HITINFO_CRITICALHIT)
-        victim->HandleEmoteCommand(EMOTE_ONESHOT_WOUND_CRITICAL);
-    if (damageInfo->blocked_amount && damageInfo->TargetState != VICTIMSTATE_BLOCKS)
-        victim->HandleEmoteCommand(EMOTE_ONESHOT_PARRY_SHIELD);
 
     // Parry haste is enabled if it's not a creature or if the creature doesn't have the NO_PARRY_HASTEN flag.
     bool isParryHasteEnabled = !victim->IsCreature() ||
@@ -6829,10 +6824,27 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         tmpAbsorb[i] = damageInfo->damages[i].absorb;
         if (damageInfo->target->IsPlayer() && damageInfo->target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
         {
-            tmpAbsorb[i] = tmpDamage[i];
+            tmpAbsorb[i] += tmpDamage[i];
             tmpDamage[i] = 0;
         }
     }
+
+    // The client logs a hit without damage only when it is flagged as fully absorbed or resisted, and reads the
+    // amounts only when a flag is set, so the flags follow the totals of both damage parts
+    uint32 const totalDamage = tmpDamage[0] + tmpDamage[1];
+    uint32 const totalAbsorb = tmpAbsorb[0] + tmpAbsorb[1];
+    uint32 const totalResist = damageInfo->damages[0].resist + damageInfo->damages[1].resist;
+    uint32 hitInfo = damageInfo->HitInfo &
+        ~(HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB | HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST);
+    if (totalAbsorb)
+        hitInfo |= totalDamage ? HITINFO_PARTIAL_ABSORB : HITINFO_FULL_ABSORB;
+
+    if (totalResist)
+        hitInfo |= totalDamage || totalAbsorb ? HITINFO_PARTIAL_RESIST : HITINFO_FULL_RESIST;
+
+    // The victim does not flinch from a fully absorbed swing
+    if (hitInfo & HITINFO_FULL_ABSORB)
+        hitInfo &= ~HITINFO_AFFECTS_VICTIM;
 
     uint32 count = 1;
     if (tmpDamage[1] || tmpAbsorb[1] || damageInfo->damages[1].resist)
@@ -6842,11 +6854,11 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
 
     std::size_t const maxsize = 4 + 5 + 5 + 4 + 4 + 1 + count * (4 + 4 + 4 + 4 + 4) + 1 + 4 + 4 + 4 + 4 + 4 * 12;
     WorldPacket data(SMSG_ATTACKERSTATEUPDATE, maxsize);            // we guess size
-    data << uint32(damageInfo->HitInfo);
+    data << uint32(hitInfo);
     data << damageInfo->attacker->GetPackGUID();
     data << damageInfo->target->GetPackGUID();
-    data << uint32(tmpDamage[0] + tmpDamage[1]);                    // Full damage
-    int32 overkill = tmpDamage[0] + tmpDamage[1] - damageInfo->target->GetHealth();
+    data << uint32(totalDamage);                                    // Full damage
+    int32 overkill = totalDamage - damageInfo->target->GetHealth();
     data << uint32(overkill < 0 ? 0 : overkill);                    // Overkill
     data << uint8(count);                                           // Sub damage count
 
@@ -6857,7 +6869,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         data << uint32(tmpDamage[i]);                               // Sub Damage
     }
 
-    if (damageInfo->HitInfo & (HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB))
+    if (hitInfo & (HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB))
     {
         for (uint32 i = 0; i < count; ++i)
         {
@@ -6865,7 +6877,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         }
     }
 
-    if (damageInfo->HitInfo & (HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST))
+    if (hitInfo & (HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST))
     {
         for (uint32 i = 0; i < count; ++i)
         {
@@ -6877,14 +6889,14 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
     data << uint32(0);  // Unknown attackerstate
     data << uint32(0);  // Melee spellid
 
-    if (damageInfo->HitInfo & HITINFO_BLOCK)
+    if (hitInfo & HITINFO_BLOCK)
         data << uint32(damageInfo->blocked_amount);
 
-    if (damageInfo->HitInfo & HITINFO_RAGE_GAIN)
+    if (hitInfo & HITINFO_RAGE_GAIN)
         data << uint32(damageInfo->rageGained);
 
     //! Probably used for debugging purposes, as it is not known to appear on retail servers
-    if (damageInfo->HitInfo & HITINFO_DEBUG)
+    if (hitInfo & HITINFO_DEBUG)
     {
         data << uint32(0);
         data << float(0);
