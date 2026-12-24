@@ -22,7 +22,7 @@
 #include "Define.h"
 #include "GridDefines.h"
 #include "ObjectGuid.h"
-#include <set>
+#include <vector>
 
 class GridObjectLoader
 {
@@ -36,8 +36,8 @@ private:
     template<class T>
     void AddObjectHelper(Map* map, T* obj);
 
-    void LoadCreatures(std::set<ObjectGuid::LowType> const& guid_set, Map* map);
-    void LoadGameObjects(std::set<ObjectGuid::LowType> const& guid_set, Map* map);
+    void LoadCreatures(std::vector<ObjectGuid::LowType> const& guid_set, Map* map);
+    void LoadGameObjects(std::vector<ObjectGuid::LowType> const& guid_set, Map* map);
 
     MapGridType& _grid;
     Map* _map;

@@ -455,13 +455,13 @@ protected:
 private:
     void SetMapUpdateListOffset(std::size_t const offset)
     {
-        ASSERT(_mapUpdateState == Updating, "Attempted to set update list offset when object is not in map update list");
+        ASSERT(_mapUpdateState != NotUpdating, "Attempted to set update list offset when object is not in map update list");
         _mapUpdateListOffset = offset;
     }
 
     size_t GetMapUpdateListOffset() const
     {
-        ASSERT(_mapUpdateState == Updating, "Attempted to get update list offset when object is not in map update list");
+        ASSERT(_mapUpdateState != NotUpdating, "Attempted to get update list offset when object is not in map update list");
         return _mapUpdateListOffset;
     }
 

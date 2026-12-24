@@ -19,7 +19,10 @@
 #define GRID_TERRAIN_DATA_H
 
 #include "Common.h"
-#include <fstream>
+#include "Optional.h"
+#include <array>
+#include <cstddef>
+#include <cstdio>
 #include <G3D/Plane.h>
 #include <memory>
 
@@ -113,79 +116,6 @@ struct map_liquidHeader
 // Loaded map data structures
 // ******************************************
 
-struct LoadedAreaData
-{
-    typedef std::array<uint16, 16 * 16> AreaMapType;
-
-    uint16 gridArea;
-    std::unique_ptr<AreaMapType> areaMap;
-};
-
-struct LoadedHeightData
-{
-    typedef std::array<G3D::Plane, 8> HeightPlanesType;
-
-    struct Uint16HeightData
-    {
-        typedef std::array<uint16, 129 * 129> V9Type;
-        typedef std::array<uint16, 128 * 128> V8Type;
-
-        V9Type v9;
-        V8Type v8;
-        float gridIntHeightMultiplier;
-    };
-
-    struct Uint8HeightData
-    {
-        typedef std::array<uint8, 129 * 129> V9Type;
-        typedef std::array<uint8, 128 * 128> V8Type;
-
-        V9Type v9;
-        V8Type v8;
-        float gridIntHeightMultiplier;
-    };
-
-    struct FloatHeightData
-    {
-        typedef std::array<float, 129 * 129> V9Type;
-        typedef std::array<float, 128 * 128> V8Type;
-
-        V9Type v9;
-        V8Type v8;
-    };
-
-    float gridHeight;
-    std::unique_ptr<Uint16HeightData> uint16HeightData;
-    std::unique_ptr<Uint8HeightData> uint8HeightData;
-    std::unique_ptr<FloatHeightData> floatHeightData;
-    std::unique_ptr<HeightPlanesType> minHeightPlanes;
-};
-
-struct LoadedLiquidData
-{
-    typedef std::array<uint16, 16 * 16> LiquidEntryType;
-    typedef std::array<uint8, 16 * 16> LiquidFlagsType;
-    typedef std::vector<float> LiquidMapType;
-
-    uint16 liquidGlobalEntry;
-    uint8 liquidGlobalFlags;
-    uint8 liquidOffX;
-    uint8 liquidOffY;
-    uint8 liquidWidth;
-    uint8 liquidHeight;
-    float liquidLevel;
-    std::unique_ptr<LiquidEntryType> liquidEntry;
-    std::unique_ptr<LiquidFlagsType> liquidFlags;
-    std::unique_ptr<LiquidMapType> liquidMap;
-};
-
-struct LoadedHoleData
-{
-    typedef std::array<uint16, 16 * 16> HolesType;
-
-    HolesType holes;
-};
-
 enum LiquidStatus : uint32
 {
     LIQUID_MAP_NO_WATER     = 0x00000000,
@@ -220,33 +150,88 @@ enum class TerrainMapDataReadResult
 
 class GridTerrainData
 {
-    bool LoadAreaData(std::ifstream& fileStream, uint32 const offset);
-    bool LoadHeightData(std::ifstream& fileStream, uint32 const offset);
-    bool LoadLiquidData(std::ifstream& fileStream, uint32 const offset);
-    bool LoadHolesData(std::ifstream& fileStream, uint32 const offset);
+    using AreaMapType = std::array<uint16, 16 * 16>;
+    using HeightPlanesType = std::array<G3D::Plane, 8>;
+    using HolesType = std::array<uint16, 16 * 16>;
 
-    std::unique_ptr<LoadedAreaData> _loadedAreaData;
-    std::unique_ptr<LoadedHeightData> _loadedHeightData;
-    std::unique_ptr<LoadedLiquidData> _loadedLiquidData;
-    std::unique_ptr<LoadedHoleData> _loadedHoleData;
+    static constexpr std::size_t V9_COUNT = 129 * 129;
+    static constexpr std::size_t V8_COUNT = 128 * 128;
+    static constexpr std::size_t HEIGHT_TOTAL_COUNT = V9_COUNT + V8_COUNT;
+
+    struct LiquidCellTypes
+    {
+        std::array<uint16, 16 * 16> entry;
+        std::array<uint8, 16 * 16> flags;
+    };
+
+    enum class HeightDataType : uint8
+    {
+        None,
+        Flat,
+        Uint16,
+        Uint8,
+        Float
+    };
+
+    bool LoadAreaData(FILE* file, uint32 const offset);
+    bool LoadHeightData(FILE* file, uint32 const offset);
+    bool LoadLiquidData(FILE* file, uint32 const offset);
+    bool LoadHolesData(FILE* file, uint32 const offset);
 
     bool isHole(int row, int col) const;
 
-    // Get height functions and pointers
-    typedef float (GridTerrainData::* GetHeightPtr) (float x, float y) const;
-    GetHeightPtr _gridGetHeight;
     float getHeightFromFloat(float x, float y) const;
     float getHeightFromUint16(float x, float y) const;
     float getHeightFromUint8(float x, float y) const;
-    float getHeightFromFlat(float x, float y) const;
+
+    // Inline scalar metadata (avoids extra wrapper heap allocations and pointer chases on hot queries)
+    float _gridHeight{INVALID_HEIGHT};
+    float _gridIntHeightMultiplier{0.0f};
+    float _liquidLevel{INVALID_HEIGHT};
+
+    uint16 _gridArea{0};
+    uint16 _liquidGlobalEntry{0};
+    uint8 _liquidGlobalFlags{0};
+    uint8 _liquidOffX{0};
+    uint8 _liquidOffY{0};
+    uint8 _liquidWidth{0};
+    uint8 _liquidHeight{0};
+
+    HeightDataType _heightType{HeightDataType::None};
+    bool _hasAreaData{false};
+    bool _hasLiquidData{false};
+
+    // Contiguous V9 followed immediately by V8 in a single allocation
+    std::unique_ptr<std::byte[]> _heightBuffer;
+    std::unique_ptr<HeightPlanesType> _minHeightPlanes;
+    std::unique_ptr<AreaMapType> _areaMap;
+    std::unique_ptr<LiquidCellTypes> _liquidCellTypes;
+    std::unique_ptr<float[]> _liquidMap;
+    std::unique_ptr<HolesType> _holes;
 
 public:
-    GridTerrainData();
-    ~GridTerrainData() { };
+    GridTerrainData() = default;
+    ~GridTerrainData() = default;
     TerrainMapDataReadResult Load(std::string const& mapFileName);
 
     uint16 getArea(float x, float y) const;
-    inline float getHeight(float x, float y) const { return (this->*_gridGetHeight)(x, y); }
+    inline float getHeight(float x, float y) const
+    {
+        if (_heightType == HeightDataType::Uint16) [[likely]]
+            return getHeightFromUint16(x, y);
+
+        switch (_heightType)
+        {
+            case HeightDataType::Flat:
+                return _gridHeight;
+            case HeightDataType::Uint8:
+                return getHeightFromUint8(x, y);
+            case HeightDataType::Float:
+                return getHeightFromFloat(x, y);
+            default:
+                return INVALID_HEIGHT;
+        }
+    }
     float getMinHeight(float x, float y) const;
     float getLiquidLevel(float x, float y) const;
     LiquidData const GetLiquidData(float x, float y, float z, float collisionHeight, Optional<uint8> ReqLiquidType) const;

@@ -45,7 +45,7 @@ MapCollisionData::MapCollisionData(Map const& map, Map const* parentMap) :
         if (newTree->InitMap(mapFileName))
             _staticVMapData._staticTree = newTree;
 
-        _mmapData._navMesh = MMAP::MMapMgr::LoadNavMesh(map.GetId());
+        _mmapData._navMesh = MMAP::MMapMgr::LoadNavMesh(map.GetId(), sWorld->GetDataPath());
     }
 }
 
@@ -65,7 +65,7 @@ int MapCollisionData::LoadMMapTile(uint32 tileX, uint32 tileY)
     if (!DisableMgr::IsPathfindingEnabled(&_map) || !_mmapData._navMesh)
         return MMAP::MMAP_LOAD_RESULT_IGNORED;
 
-    return MMAP::MMapMgr::LoadTile(_mmapData._navMesh.get(), _map.GetId(), tileX, tileY);
+    return MMAP::MMapMgr::LoadTile(_mmapData._navMesh.get(), _map.GetId(), tileX, tileY, sWorld->GetDataPath());
 }
 
 bool StaticVMapCollisionData::isInLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2, VMAP::ModelIgnoreFlags ignoreFlags) const

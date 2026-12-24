@@ -20,9 +20,11 @@
 
 #include "Define.h"
 #include "PCQueue.h"
-#include <condition_variable>
-#include <thread>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 class Map;
 class UpdateRequest;
@@ -44,8 +46,27 @@ public:
     void update_finished();
 
 private:
+    enum class TaskType : uint8
+    {
+        None,
+        MapUpdate,
+        MapPreload,
+        LFGUpdate,
+        CustomRequest
+    };
+
+    struct Task
+    {
+        TaskType type{TaskType::None};
+        Map* map{nullptr};
+        UpdateRequest* request{nullptr};
+        uint32 diff{0};
+        uint32 sDiff{0};
+        uint32 mapId{0};
+    };
+
     void WorkerThread();
-    ProducerConsumerQueue<UpdateRequest*> _queue;
+    ProducerConsumerQueue<Task> _queue;
     std::atomic<int> pending_requests;  // Use std::atomic for pending_requests to avoid lock contention
     std::atomic<bool> _cancelationToken;  // Atomic flag for cancellation to avoid race conditions
     std::vector<std::thread> _workerThreads;

@@ -107,7 +107,7 @@ struct DynTreeImpl : public ParentTree
     int unbalanced_times;
 };
 
-DynamicMapTree::DynamicMapTree() : impl(new DynTreeImpl()) { }
+DynamicMapTree::DynamicMapTree() : impl(nullptr) { }
 
 DynamicMapTree::~DynamicMapTree()
 {
@@ -116,32 +116,40 @@ DynamicMapTree::~DynamicMapTree()
 
 void DynamicMapTree::insert(GameObjectModel const& mdl)
 {
+    if (!impl)
+        impl = new DynTreeImpl();
+
     impl->insert(mdl);
 }
 
 void DynamicMapTree::remove(GameObjectModel const& mdl)
 {
+    if (!impl)
+        return;
+
     impl->remove(mdl);
 }
 
 bool DynamicMapTree::contains(GameObjectModel const& mdl) const
 {
-    return impl->contains(mdl);
+    return impl ? impl->contains(mdl) : false;
 }
 
 void DynamicMapTree::balance()
 {
-    impl->balance();
+    if (impl)
+        impl->balance();
 }
 
 int DynamicMapTree::size() const
 {
-    return impl->size();
+    return impl ? impl->size() : 0;
 }
 
 void DynamicMapTree::update(uint32 t_diff)
 {
-    impl->update(t_diff);
+    if (impl)
+        impl->update(t_diff);
 }
 
 struct DynamicTreeIntersectionCallback
@@ -198,6 +206,9 @@ private:
 
 bool DynamicMapTree::GetIntersectionTime(const uint32 phasemask, G3D::Ray const& ray, G3D::Vector3 const& endPos, float& maxDist) const
 {
+    if (!impl)
+        return false;
+
     float distance = maxDist;
     DynamicTreeIntersectionCallback callback(phasemask, VMAP::ModelIgnoreFlags::Nothing);
     impl->intersectRay(ray, callback, distance, endPos, false);
@@ -260,6 +271,9 @@ bool DynamicMapTree::GetObjectHitPos(const uint32 phasemask, G3D::Vector3 const&
 
 bool DynamicMapTree::isInLineOfSight(float x1, float y1, float z1, float x2, float y2, float z2, uint32 phasemask, VMAP::ModelIgnoreFlags ignoreFlags) const
 {
+    if (!impl)
+        return true;
+
     G3D::Vector3 v1(x1, y1, z1), v2(x2, y2, z2);
 
     float maxDist = (v2 - v1).magnitude();
@@ -280,6 +294,9 @@ bool DynamicMapTree::isInLineOfSight(float x1, float y1, float z1, float x2, flo
 
 float DynamicMapTree::getHeight(float x, float y, float z, float maxSearchDist, uint32 phasemask) const
 {
+    if (!impl)
+        return -G3D::finf();
+
     G3D::Vector3 v(x, y, z);
     if (!v.isFinite())
         return -G3D::finf();
@@ -300,6 +317,9 @@ float DynamicMapTree::getHeight(float x, float y, float z, float maxSearchDist, 
 
 bool DynamicMapTree::GetAreaAndLiquidData(float x, float y, float z, uint32 phasemask, Optional<uint8> reqLiquidType, VMAP::AreaAndLiquidData& data) const
 {
+    if (!impl)
+        return false;
+
     G3D::Vector3 v(x, y, z + 0.5f);
     DynamicTreeLocationInfoCallback intersectionCallBack(phasemask);
     impl->intersectPoint(v, intersectionCallBack);

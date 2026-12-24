@@ -20,7 +20,8 @@
 
 #include "BoundingIntervalHierarchy.h"
 #include "Define.h"
-#include <unordered_map>
+#include "MapDefines.h"
+#include <bitset>
 
 namespace VMAP
 {
@@ -47,8 +48,8 @@ namespace VMAP
 
     class StaticMapTree
     {
-        typedef std::unordered_map<uint32, bool> loadedTileMap;
-        typedef std::unordered_map<uint32, uint32> loadedSpawnMap;
+        static constexpr std::size_t MAX_TILES = MAX_NUMBER_OF_GRIDS * MAX_NUMBER_OF_GRIDS;
+        static constexpr std::size_t TileBitIndex(uint32 tileX, uint32 tileY) { return tileX * MAX_NUMBER_OF_GRIDS + tileY; }
     private:
         uint32 iMapID;
         bool iIsTiled;
@@ -56,10 +57,8 @@ namespace VMAP
         ModelInstance* iTreeValues; // the tree entries
         uint32 iNTreeValues;
 
-        // Store all the map tile idents that are loaded for that map
-        // some maps are not splitted into tiles and we have to make sure, not removing the map before all tiles are removed
-        // empty tiles have no tile file, hence map with bool instead of just a set (consistency check)
-        loadedTileMap iLoadedTiles;
+        // Bitset tracking loaded tiles (empty tiles still set a bit to preserve unload consistency)
+        std::bitset<MAX_TILES> iLoadedTiles;
         std::string iBasePath;
 
     private:
@@ -84,7 +83,7 @@ namespace VMAP
         bool LoadMapTile(uint32 tileX, uint32 tileY);
         void UnloadMapTile(uint32 tileX, uint32 tileY);
         [[nodiscard]] bool isTiled() const { return iIsTiled; }
-        [[nodiscard]] uint32 numLoadedTiles() const { return iLoadedTiles.size(); }
+        [[nodiscard]] uint32 numLoadedTiles() const { return static_cast<uint32>(iLoadedTiles.count()); }
         void GetModelInstances(ModelInstance*& models, uint32& count);
     };
 

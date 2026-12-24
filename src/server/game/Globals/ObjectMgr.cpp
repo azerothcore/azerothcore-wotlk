@@ -2694,6 +2694,29 @@ void ObjectMgr::LoadCreatureSparring()
     LOG_INFO("server.loading", " ");
 }
 
+namespace
+{
+    void InsertUniqueSorted(CellGuidSet& set, ObjectGuid::LowType guid)
+    {
+        if (set.empty() || set.back() < guid)
+        {
+            set.push_back(guid);
+            return;
+        }
+
+        auto itr = std::lower_bound(set.begin(), set.end(), guid);
+        if (itr == set.end() || *itr != guid)
+            set.insert(itr, guid);
+    }
+
+    void EraseSorted(CellGuidSet& set, ObjectGuid::LowType guid)
+    {
+        auto itr = std::lower_bound(set.begin(), set.end(), guid);
+        if (itr != set.end() && *itr == guid)
+            set.erase(itr);
+    }
+}
+
 void ObjectMgr::AddCreatureToGrid(ObjectGuid::LowType guid, CreatureData const* data)
 {
     uint8 mask = data->spawnMask;
@@ -2703,7 +2726,7 @@ void ObjectMgr::AddCreatureToGrid(ObjectGuid::LowType guid, CreatureData const* 
         {
             GridCoord gridCoord = Acore::ComputeGridCoord(data->posX, data->posY);
             CellObjectGuids& cell_guids = _mapObjectGuidsStore[MAKE_PAIR32(data->mapid, i)][gridCoord.GetId()];
-            cell_guids.creatures.insert(guid);
+            InsertUniqueSorted(cell_guids.creatures, guid);
         }
     }
 }
@@ -2717,7 +2740,7 @@ void ObjectMgr::RemoveCreatureFromGrid(ObjectGuid::LowType guid, CreatureData co
         {
             GridCoord gridCoord = Acore::ComputeGridCoord(data->posX, data->posY);
             CellObjectGuids& cell_guids = _mapObjectGuidsStore[MAKE_PAIR32(data->mapid, i)][gridCoord.GetId()];
-            cell_guids.creatures.erase(guid);
+            EraseSorted(cell_guids.creatures, guid);
         }
     }
 }
@@ -3155,7 +3178,7 @@ void ObjectMgr::AddGameobjectToGrid(ObjectGuid::LowType guid, GameObjectData con
         {
             GridCoord gridCoord = Acore::ComputeGridCoord(data->posX, data->posY);
             CellObjectGuids& cell_guids = _mapObjectGuidsStore[MAKE_PAIR32(data->mapid, i)][gridCoord.GetId()];
-            cell_guids.gameobjects.insert(guid);
+            InsertUniqueSorted(cell_guids.gameobjects, guid);
         }
     }
 }
@@ -3169,7 +3192,7 @@ void ObjectMgr::RemoveGameobjectFromGrid(ObjectGuid::LowType guid, GameObjectDat
         {
             GridCoord gridCoord = Acore::ComputeGridCoord(data->posX, data->posY);
             CellObjectGuids& cell_guids = _mapObjectGuidsStore[MAKE_PAIR32(data->mapid, i)][gridCoord.GetId()];
-            cell_guids.gameobjects.erase(guid);
+            EraseSorted(cell_guids.gameobjects, guid);
         }
     }
 }

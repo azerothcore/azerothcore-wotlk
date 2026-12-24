@@ -32,64 +32,6 @@ public:
     virtual void call() = 0;
 };
 
-class MapUpdateRequest : public UpdateRequest
-{
-public:
-    MapUpdateRequest(Map& m, MapUpdater& u, uint32 d, uint32 sd)
-        : m_map(m), m_updater(u), m_diff(d), s_diff(sd)
-    {
-    }
-
-    void call() override
-    {
-        METRIC_TIMER("map_update_time_diff", METRIC_TAG("map_id", std::to_string(m_map.GetId())));
-        m_map.Update(m_diff, s_diff);
-        m_updater.update_finished();
-    }
-
-private:
-    Map& m_map;
-    MapUpdater& m_updater;
-    uint32 m_diff;
-    uint32 s_diff;
-};
-
-class MapPreloadRequest : public UpdateRequest
-{
-public:
-    MapPreloadRequest(uint32 mapId, MapUpdater& updater)
-        : _mapId(mapId), _updater(updater)
-    {
-    }
-
-    void call() override
-    {
-        Map* map = sMapMgr->CreateBaseMap(_mapId);
-        LOG_INFO("server.loading", ">> Loading All Grids For Map {} ({})", map->GetId(), map->GetMapName());
-        map->LoadAllGrids();
-        _updater.update_finished();
-    }
-
-private:
-    uint32 _mapId;
-    MapUpdater& _updater;
-};
-
-class LFGUpdateRequest : public UpdateRequest
-{
-public:
-    LFGUpdateRequest(MapUpdater& u, uint32 d) : m_updater(u), m_diff(d) {}
-
-    void call() override
-    {
-        sLFGMgr->Update(m_diff, 1);
-        m_updater.update_finished();
-    }
-private:
-    MapUpdater& m_updater;
-    uint32 m_diff;
-};
-
 MapUpdater::MapUpdater() : pending_requests(0), _cancelationToken(false)
 {
 }
@@ -133,24 +75,44 @@ void MapUpdater::wait()
 
 void MapUpdater::schedule_task(UpdateRequest* request)
 {
-    // Atomic increment for pending_requests
+    Task task;
+    task.type = TaskType::CustomRequest;
+    task.request = request;
+
     pending_requests.fetch_add(1, std::memory_order_release);
-    _queue.Push(request);
+    _queue.Push(task);
 }
 
 void MapUpdater::schedule_update(Map& map, uint32 diff, uint32 s_diff)
 {
-    schedule_task(new MapUpdateRequest(map, *this, diff, s_diff));
+    Task task;
+    task.type = TaskType::MapUpdate;
+    task.map = &map;
+    task.diff = diff;
+    task.sDiff = s_diff;
+
+    pending_requests.fetch_add(1, std::memory_order_release);
+    _queue.Push(task);
 }
 
 void MapUpdater::schedule_map_preload(uint32 mapid)
 {
-    schedule_task(new MapPreloadRequest(mapid, *this));
+    Task task;
+    task.type = TaskType::MapPreload;
+    task.mapId = mapid;
+
+    pending_requests.fetch_add(1, std::memory_order_release);
+    _queue.Push(task);
 }
 
 void MapUpdater::schedule_lfg_update(uint32 diff)
 {
-    schedule_task(new LFGUpdateRequest(*this, diff));
+    Task task;
+    task.type = TaskType::LFGUpdate;
+    task.diff = diff;
+
+    pending_requests.fetch_add(1, std::memory_order_release);
+    _queue.Push(task);
 }
 
 bool MapUpdater::activated()
@@ -178,14 +140,51 @@ void MapUpdater::WorkerThread()
 
     while (!_cancelationToken)
     {
-        UpdateRequest* request = nullptr;
+        Task task;
+        _queue.WaitAndPop(task);
 
-        _queue.WaitAndPop(request);  // Wait for and pop a request from the queue
-
-        if (!_cancelationToken && request)
+        if (_cancelationToken || task.type == TaskType::None)
         {
-            request->call();  // Execute the request
-            delete request;  // Clean up after processing
+            if (task.type == TaskType::CustomRequest)
+                delete task.request;
+
+            break;
+        }
+
+        switch (task.type)
+        {
+            case TaskType::None:
+                break;
+            case TaskType::MapUpdate:
+            {
+                METRIC_TIMER("map_update_time_diff", METRIC_TAG("map_id", std::to_string(task.map->GetId())));
+                task.map->Update(task.diff, task.sDiff);
+                update_finished();
+                break;
+            }
+            case TaskType::MapPreload:
+            {
+                Map* map = sMapMgr->CreateBaseMap(task.mapId);
+                LOG_INFO("server.loading", ">> Loading All Grids For Map {} ({})", map->GetId(), map->GetMapName());
+                map->LoadAllGrids();
+                update_finished();
+                break;
+            }
+            case TaskType::LFGUpdate:
+            {
+                sLFGMgr->Update(task.diff, 1);
+                update_finished();
+                break;
+            }
+            case TaskType::CustomRequest:
+            {
+                if (task.request)
+                {
+                    task.request->call();
+                    delete task.request;
+                }
+                break;
+            }
         }
     }
 }

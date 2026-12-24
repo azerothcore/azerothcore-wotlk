@@ -19,12 +19,16 @@
 #define ACORE_GRID_TERRAIN_LOADER_H
 
 #include "GridDefines.h"
+#include <bitset>
+#include <string_view>
 
 class Map;
 
 class GridTerrainLoader
 {
 public:
+    using GridTileBitset = std::bitset<MAX_NUMBER_OF_GRIDS * MAX_NUMBER_OF_GRIDS>;
+
     GridTerrainLoader(MapGridType& grid, Map* map)
         : _grid(grid), _map(map) { }
 
@@ -32,6 +36,14 @@ public:
 
     static bool ExistMap(uint32 mapid, int gx, int gy);
     static bool ExistVMap(uint32 mapid, int gx, int gy);
+
+    // Returns true if the tile cache has indexed DataDir and populates outMask with all grids
+    // that have a .map, .vmtile, or .mmtile file on disk for mapId.
+    static bool GetAvailableTilesForMap(uint32 mapId, GridTileBitset& outMask, std::string_view dataPath = {});
+    static bool HasMapTile(uint32 mapId, uint16 gx, uint16 gy, std::string_view dataPath = {});
+    static bool HasVMapTile(uint32 mapId, uint16 gx, uint16 gy, std::string_view dataPath = {});
+    static bool HasMMapTile(uint32 mapId, uint16 gx, uint16 gy, std::string_view dataPath = {});
+    static void ResetTileCache();
 
 private:
     void LoadMap();

@@ -98,16 +98,27 @@ inline void Cell::Visit(CellCoord const& standing_cell, TypeContainerVisitor<T, 
         return;
     }
 
-    // loop the cell range
+    // loop the cell range, caching the MapGridType* across cells in the same grid
     ASSERT(area.high_bound.x_coord >= area.low_bound.x_coord);
     ASSERT(area.high_bound.y_coord >= area.low_bound.y_coord);
     for (uint32 x = area.low_bound.x_coord; x <= area.high_bound.x_coord; ++x)
     {
+        uint16 const gx = static_cast<uint16>(x / MAX_NUMBER_OF_CELLS);
+        uint16 const cx = static_cast<uint16>(x % MAX_NUMBER_OF_CELLS);
+        uint16 lastGy = MAX_NUMBER_OF_GRIDS;
+        MapGridType* cachedGrid = nullptr;
+
         for (uint32 y = area.low_bound.y_coord; y <= area.high_bound.y_coord; ++y)
         {
-            CellCoord cellCoord(x, y);
-            Cell r_zone(cellCoord);
-            map.Visit(r_zone, visitor);
+            uint16 const gy = static_cast<uint16>(y / MAX_NUMBER_OF_CELLS);
+            if (gy != lastGy)
+            {
+                lastGy = gy;
+                cachedGrid = map.GetLoadedMapGrid(gx, gy);
+            }
+
+            if (cachedGrid)
+                cachedGrid->VisitCell(cx, static_cast<uint16>(y % MAX_NUMBER_OF_CELLS), visitor);
         }
     }
 }
@@ -124,11 +135,22 @@ inline void Cell::VisitCircle(TypeContainerVisitor<T, CONTAINER>& visitor, Map& 
     //visit central strip with constant width...
     for (uint32 x = x_start; x <= x_end; ++x)
     {
+        uint16 const gx = static_cast<uint16>(x / MAX_NUMBER_OF_CELLS);
+        uint16 const cx = static_cast<uint16>(x % MAX_NUMBER_OF_CELLS);
+        uint16 lastGy = MAX_NUMBER_OF_GRIDS;
+        MapGridType* cachedGrid = nullptr;
+
         for (uint32 y = begin_cell.y_coord; y <= end_cell.y_coord; ++y)
         {
-            CellCoord cellCoord(x, y);
-            Cell r_zone(cellCoord);
-            map.Visit(r_zone, visitor);
+            uint16 const gy = static_cast<uint16>(y / MAX_NUMBER_OF_CELLS);
+            if (gy != lastGy)
+            {
+                lastGy = gy;
+                cachedGrid = map.GetLoadedMapGrid(gx, gy);
+            }
+
+            if (cachedGrid)
+                cachedGrid->VisitCell(cx, static_cast<uint16>(y % MAX_NUMBER_OF_CELLS), visitor);
         }
     }
 
@@ -145,18 +167,35 @@ inline void Cell::VisitCircle(TypeContainerVisitor<T, CONTAINER>& visitor, Map& 
         //each step reduces strip height by 2 cells...
         y_end += 1;
         y_start -= 1;
+
+        uint32 const xLeft = x_start - step;
+        uint16 const gxLeft = static_cast<uint16>(xLeft / MAX_NUMBER_OF_CELLS);
+        uint16 const cxLeft = static_cast<uint16>(xLeft % MAX_NUMBER_OF_CELLS);
+
+        uint32 const xRight = x_end + step;
+        uint16 const gxRight = static_cast<uint16>(xRight / MAX_NUMBER_OF_CELLS);
+        uint16 const cxRight = static_cast<uint16>(xRight % MAX_NUMBER_OF_CELLS);
+
+        uint16 lastGy = MAX_NUMBER_OF_GRIDS;
+        MapGridType* cachedLeft = nullptr;
+        MapGridType* cachedRight = nullptr;
+
         for (uint32 y = y_start; y >= y_end; --y)
         {
-            //we visit cells symmetrically from both sides, heading from center to sides and from up to bottom
-            //e.g. filling 2 trapezoids after filling central cell strip...
-            CellCoord cellCoord_left(x_start - step, y);
-            Cell r_zone_left(cellCoord_left);
-            map.Visit(r_zone_left, visitor);
+            uint16 const gy = static_cast<uint16>(y / MAX_NUMBER_OF_CELLS);
+            if (gy != lastGy)
+            {
+                lastGy = gy;
+                cachedLeft = map.GetLoadedMapGrid(gxLeft, gy);
+                cachedRight = map.GetLoadedMapGrid(gxRight, gy);
+            }
 
-            //right trapezoid cell visit
-            CellCoord cellCoord_right(x_end + step, y);
-            Cell r_zone_right(cellCoord_right);
-            map.Visit(r_zone_right, visitor);
+            uint16 const cy = static_cast<uint16>(y % MAX_NUMBER_OF_CELLS);
+            if (cachedLeft)
+                cachedLeft->VisitCell(cxLeft, cy, visitor);
+
+            if (cachedRight)
+                cachedRight->VisitCell(cxRight, cy, visitor);
         }
     }
 }
