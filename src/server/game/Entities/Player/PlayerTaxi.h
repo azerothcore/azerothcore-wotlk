@@ -83,6 +83,10 @@ public:
     [[nodiscard]] FactionTemplateEntry const* GetFlightMasterFactionTemplate() const;
     void SetFlightMasterFactionTemplateId(uint32 factionTemplateId) { m_flightMasterFactionId = factionTemplateId; }
 
+    // Price of one hop after the flight master's discount, as the client shows it: rounded to the nearest copper,
+    // half to even, in float
+    [[nodiscard]] static uint32 GetDiscountedHopCost(uint32 cost, float discount);
+
     friend std::ostringstream& operator<< (std::ostringstream& ss, PlayerTaxi const& taxi);
 
 private:

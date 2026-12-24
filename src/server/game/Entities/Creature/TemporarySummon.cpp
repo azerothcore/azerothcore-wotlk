@@ -23,6 +23,7 @@
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "TotemPackets.h"
 
 TempSummon::TempSummon(SummonPropertiesEntry const* properties, ObjectGuid owner) :
     Creature(), m_Properties(properties), m_type(TEMPSUMMON_MANUAL_DESPAWN),
@@ -233,6 +234,10 @@ void TempSummon::InitStats(uint32 duration)
     {
         if (uint32 slot = m_Properties->Slot)
         {
+            // a totem reports itself, with the duration it really uses
+            if (owner->IsPlayer() && slot >= SUMMON_SLOT_TOTEM_FIRE && slot < MAX_TOTEM_SLOT && !IsTotem())
+                SendTotemCreated(owner->ToPlayer(), duration);
+
             if (owner->m_SummonSlot[slot] && owner->m_SummonSlot[slot] != GetGUID())
             {
                 Creature* oldSummon = GetMap()->GetCreature(owner->m_SummonSlot[slot]);
@@ -252,6 +257,18 @@ void TempSummon::InitStats(uint32 duration)
     }
     else if (IsVehicle() && owner) // properties should be vehicle
         SetFaction(owner->GetFaction());
+}
+
+// The client shows every summon in a totem slot on its totem frame, such as a death knight's ghoul. It needs the packet
+// before the summon is added to the world and before the old summon of the slot is removed.
+void TempSummon::SendTotemCreated(Player* owner, uint32 duration) const
+{
+    WorldPackets::Totem::TotemCreated data;
+    data.Totem = GetGUID();
+    data.Slot = m_Properties->Slot - SUMMON_SLOT_TOTEM_FIRE;
+    data.Duration = duration;
+    data.SpellID = GetUInt32Value(UNIT_CREATED_BY_SPELL);
+    owner->SendDirectMessage(data.Write());
 }
 
 void TempSummon::InitSummon()

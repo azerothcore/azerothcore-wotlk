@@ -259,7 +259,7 @@ enum UnitFlags : uint32
     UNIT_FLAG_NON_ATTACKABLE                = 0x00000002,       // not attackable
     UNIT_FLAG_DISABLE_MOVE                  = 0x00000004,
     UNIT_FLAG_PLAYER_CONTROLLED             = 0x00000008,       // controlled by player, use _IMMUNE_TO_PC instead of _IMMUNE_TO_NPC
-    UNIT_FLAG_RENAME                        = 0x00000010,
+    UNIT_FLAG_EVADING_HOME                  = 0x00000010,       // running home after an evade, allowed to swim
     UNIT_FLAG_PREPARATION                   = 0x00000020,       // don't take reagents for spells with SPELL_ATTR5_NO_REAGENT_COST_WITH_AURA
     UNIT_FLAG_UNK_6                         = 0x00000040,
     UNIT_FLAG_NOT_ATTACKABLE_1              = 0x00000080,       // ?? (UNIT_FLAG_PLAYER_CONTROLLED | UNIT_FLAG_NOT_ATTACKABLE_1) is NON_PVP_ATTACKABLE

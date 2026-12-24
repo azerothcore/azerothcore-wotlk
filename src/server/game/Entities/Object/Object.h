@@ -795,6 +795,7 @@ public:
     SpellMissInfo SpellHitResult(Unit* victim, SpellInfo const* spellInfo, bool canReflect = false);
     SpellMissInfo SpellHitResult(Unit* victim, Spell const* spell, bool canReflect = false);
     void SendSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo);
+    void SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo);
     void SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist);
 
 protected:

@@ -514,7 +514,7 @@ struct SpellNonMeleeDamage
 {
     SpellNonMeleeDamage(Unit* _attacker, Unit* _target, SpellInfo const* _spellInfo, uint32 _schoolMask)
         : target(_target), attacker(_attacker), spellInfo(_spellInfo), damage(0), overkill(0), schoolMask(_schoolMask),
-          absorb(0), resist(0), physicalLog(false), unused(false), blocked(0), HitInfo(0), cleanDamage(0),
+          absorb(0), resist(0), periodicLog(false), unused(false), blocked(0), HitInfo(0), cleanDamage(0),
           skipCombat(false)
     {}
 
@@ -526,7 +526,7 @@ struct SpellNonMeleeDamage
     uint32 schoolMask;
     uint32 absorb;
     uint32 resist;
-    bool physicalLog;
+    bool periodicLog;
     bool unused;
     uint32 blocked;
     uint32 HitInfo;
@@ -972,6 +972,7 @@ public:
     [[nodiscard]] bool IsThreatened() const;
     [[nodiscard]] bool IsThreatenedBy(Unit const* who) const { return who && m_threatManager.IsThreatenedBy(who, true); }
     void UpdatePetCombatState();
+    void ClearCreatureAttackingFlag();
 
     virtual void AtEnterCombat() {}
     virtual void AtExitCombat();
@@ -1367,6 +1368,9 @@ public:
     /*********************************************************/
     SpellHistory* GetSpellHistory() { return _spellHistory; }
     [[nodiscard]] SpellHistory const* GetSpellHistory() const { return _spellHistory; }
+    // lets Update() skip the separately allocated SpellHistory of a unit without cooldowns
+    void SetSpellHistoryNeedsUpdate(bool apply) { _spellHistoryNeedsUpdate = apply; }
+    [[nodiscard]] bool SpellHistoryNeedsUpdate() const { return _spellHistoryNeedsUpdate; }
 
     void BuildCooldownPacket(WorldPacket& data, uint8 flags, uint32 spellId, uint32 cooldown);
     void BuildCooldownPacket(WorldPacket& data, uint8 flags, PacketCooldowns const& cooldowns);
@@ -1655,7 +1659,7 @@ public:
 
     // Energize spells
     void SendEnergizeSpellLog(Unit* victim, uint32 SpellID, uint32 Damage, Powers powertype);
-    void EnergizeBySpell(Unit* victim, uint32 SpellID, uint32 Damage, Powers powertype);
+    void EnergizeBySpell(Unit* victim, uint32 SpellID, uint32 Damage, Powers powertype, bool sendLog = true);
 
     // Spells immunities
     void ApplySpellImmune(uint32 spellId, uint32 op, uint32 type, bool apply, SpellImmuneBlockType blockType = SPELL_BLOCK_TYPE_ALL);
@@ -2077,11 +2081,12 @@ public:
     void SendPeriodicAuraLog(SpellPeriodicAuraLogInfo* pInfo);
     void SendSpellBreakLog(ObjectGuid casterGuid, uint32 breakingSpellId, uint32 auraSpellId, bool isHarmful) const;
 
-    void SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log);
-    void SendSpellNonMeleeReflectLog(SpellNonMeleeDamage* log, Unit* attacker);
-    void SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 Damage, SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool PhysicalDamage, uint32 Blocked, bool CriticalHit = false, bool Split = false);
+    void SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log, Unit* reflector = nullptr);
+    void SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 Damage,
+        SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool isPeriodic, uint32 Blocked,
+        bool CriticalHit = false, bool Split = false);
     void SendSpellDamageResist(Unit* target, uint32 spellId);
-    void SendSpellDamageImmune(Unit* target, uint32 spellId);
+    void SendSpellDamageImmune(Unit* target, uint32 spellId, bool isPeriodic = false);
 
     void SendTameFailure(uint8 result);
 
@@ -2278,6 +2283,7 @@ private:
     //TimeTrackerSmall m_movesplineTimer;
     bool _flightSplineSyncDue = false;                  // set by Heartbeat(), sent after the spline update
     bool _disableGravity = false;                       // server-set gravity state for client-controlled units
+    bool _spellHistoryNeedsUpdate = false;
 
     Diminishing m_Diminishing;
 

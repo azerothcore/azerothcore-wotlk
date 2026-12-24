@@ -23,6 +23,7 @@
 #include "CharmInfo.h"
 #include "Common.h"
 #include "ConditionMgr.h"
+#include "DBCStores.h"
 #include "DisableMgr.h"
 #include "DynamicObject.h"
 #include "GameObjectAI.h"
@@ -44,6 +45,7 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "SpellPackets.h"
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
@@ -2762,7 +2764,6 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
     //Spells with this flag cannot trigger if effect is casted on self
     bool canEffectTrigger = !m_spellInfo->HasAttribute(SPELL_ATTR3_SUPPRESS_CASTER_PROCS) && unitTarget->CanProc() && (CanExecuteTriggersOnHit(mask) || missInfo == SPELL_MISS_IMMUNE2);
-    bool reflectedSpell = missInfo == SPELL_MISS_REFLECT;
     Unit* reflectionSource = nullptr;
     Unit* spellHitTarget = nullptr;
 
@@ -3007,10 +3008,7 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
                 }
 
                 // Send log damage message to client
-                caster->SendSpellNonMeleeDamageLog(&damageInfo);
-                // Xinef: send info to target about reflect
-                if (reflectedSpell)
-                    effectUnit->SendSpellNonMeleeReflectLog(&damageInfo, effectUnit);
+                caster->SendSpellNonMeleeDamageLog(&damageInfo, reflectionSource);
 
                 procVictim |= PROC_FLAG_TAKEN_DAMAGE;
 
@@ -4168,6 +4166,23 @@ void Spell::_cast(bool skipCheck)
     // we must send smsg_spell_go packet before m_castItem delete in TakeCastItem()...
     SendSpellGo();
 
+    // The attack ends with the cast, not when the spell arrives or a channel ends
+    if (unitCaster && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
+    {
+        // The client leaves its auto attack mode, in which it starts Auto Shot again by itself
+        if (Player* player = unitCaster->ToPlayer())
+            player->SendAttackSwingCancelAttack();
+
+        // Depending on its settings, the client keeps Auto Shot on. Finished first, so that no error text shows
+        if (unitCaster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
+        {
+            unitCaster->FinishSpell(CURRENT_AUTOREPEAT_SPELL, false);
+            unitCaster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
+        }
+
+        unitCaster->AttackStop();
+    }
+
     bool resetAttackTimers = unitCaster && IsAutoActionResetSpell() && !m_spellInfo->HasAttribute(SPELL_ATTR2_DO_NOT_RESET_COMBAT_TIMERS);
     if (resetAttackTimers)
     {
@@ -4775,10 +4790,6 @@ void Spell::finish(bool ok)
     // xinef: clear reactive auras states after spell cast
     if (m_spellInfo->CasterAuraState == AURA_STATE_DEFENSE || m_spellInfo->CasterAuraState == AURA_STATE_HUNTER_PARRY)
         unitCaster->ModifyAuraState(AuraStateType(m_spellInfo->CasterAuraState), false);
-
-    // Stop Attack for some spells
-    if (m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
-        unitCaster->AttackStop();
 }
 
 void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo const* spellInfo, uint8 castCount,
@@ -4969,6 +4980,10 @@ void Spell::SendSpellStart()
     if (((IsTriggered() && !m_spellInfo->IsAutoRepeatRangedSpell()) || m_triggeredByAuraSpell) && !m_cast_count && !(m_spellInfo->IsChanneled() || (m_spellInfo->CastTimeEntry && m_spellInfo->CastTimeEntry->CastTime > 0)))
         castFlags |= CAST_FLAG_PENDING;
 
+    // Pending casts have this flag here even without the attribute
+    if ((castFlags & CAST_FLAG_PENDING) || m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
+        castFlags |= CAST_FLAG_UNKNOWN_4;
+
     if (m_spellInfo->HasAttribute(SPELL_ATTR0_USES_RANGED_SLOT) || m_spellInfo->HasAttribute(SPELL_ATTR0_CU_NEEDS_AMMO_DATA))
         castFlags |= CAST_FLAG_PROJECTILE;
 
@@ -5094,6 +5109,22 @@ void Spell::SendSpellGo()
 
     if (!m_spellInfo->StartRecoveryTime)
         castFlags |= CAST_FLAG_NO_GCD;
+
+    if (m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
+        castFlags |= CAST_FLAG_UNKNOWN_4;
+
+    // A target without an effect is sent as immune
+    auto const isMissed = [](TargetInfo const& target)
+    {
+        return !target.effectMask || target.missCondition != SPELL_MISS_NONE;
+    };
+
+    if (m_UniqueGOTargetInfo.empty() && std::all_of(m_UniqueTargetInfo.begin(), m_UniqueTargetInfo.end(), isMissed))
+        castFlags |= CAST_FLAG_UNKNOWN_10;
+
+    // The hit targets come first in the packet, so the client needs to know when a chain starts at a missed one
+    if (!m_UniqueTargetInfo.empty() && isMissed(m_UniqueTargetInfo.front()))
+        castFlags |= CAST_FLAG_UNKNOWN_11;
 
     PackedGuid realCasterGUID = m_caster->GetPackGUID();
     if (TempSummon const* tempSummon = unitCaster ? unitCaster->ToTempSummon() : nullptr)
@@ -5425,19 +5456,30 @@ void Spell::ExecuteLogEffectResurrect(uint8 effIndex, Unit* target)
 
 void Spell::SendInterrupted(uint8 result)
 {
-    WorldPacket data(SMSG_SPELL_FAILURE, (8 + 1 + 4 + 1));
-    data << m_caster->GetPackGUID();
-    data << uint8(m_cast_count);
-    data << uint32(m_spellInfo->Id);
-    data << uint8(result);
-    m_caster->SendMessageToSet(&data, true);
+    auto buildPacket = [&](uint16 opcode, uint8 castCount)
+    {
+        WorldPacket data(opcode, (8 + 1 + 4 + 1));
+        data << m_caster->GetPackGUID();
+        data << uint8(castCount);
+        data << uint32(m_spellInfo->Id);
+        data << uint8(result);
+        return data;
+    };
 
-    data.Initialize(SMSG_SPELL_FAILED_OTHER, (8 + 1 + 4 + 1));
-    data << m_caster->GetPackGUID();
-    data << uint8(m_cast_count);
-    data << uint32(m_spellInfo->Id);
-    data << uint8(result);
-    m_caster->SendMessageToSet(&data, true);
+    WorldPacket failure = buildPacket(SMSG_SPELL_FAILURE, m_cast_count);
+    m_caster->SendMessageToSet(&failure, true);
+
+    WorldPacket failedOther = buildPacket(SMSG_SPELL_FAILED_OTHER, m_cast_count);
+    m_caster->SendMessageToSet(&failedOther, true);
+
+    if (_resumedCastBarViewers.empty())
+        return;
+
+    // A resumed cast bar has no cast count, the client only stops it for a failure without one
+    WorldPacket resumedFailed = buildPacket(SMSG_SPELL_FAILED_OTHER, 0);
+    for (ObjectGuid const& guid : _resumedCastBarViewers)
+        if (Player* viewer = ObjectAccessor::GetPlayer(*m_caster, guid); viewer && viewer->HaveAtClient(m_caster))
+            viewer->SendDirectMessage(&resumedFailed);
 }
 
 void Spell::SendChannelUpdate(uint32 time)
@@ -5485,6 +5527,61 @@ void Spell::SendChannelStart(uint32 duration)
         unitCaster->SetGuidValue(UNIT_FIELD_CHANNEL_OBJECT, channelTarget);
 
     unitCaster->SetUInt32Value(UNIT_CHANNEL_SPELL, m_spellInfo->Id);
+}
+
+void Spell::SendResumeCastBar(Player* viewer)
+{
+    bool const channeling = m_spellState == SPELL_STATE_CASTING;
+    if ((!channeling && m_spellState != SPELL_STATE_PREPARING) || m_timer <= 0 || !IsNeedSendToClient(false))
+        return;
+
+    // The client would show the cast time of a type 1 channel as its channel bar
+    if (!channeling && m_spellInfo->HasAttribute(SPELL_ATTR1_IS_CHANNELED))
+        return;
+
+    // The client hides these bars itself when the cast or channel starts, but shows every bar it is told to resume.
+    // It decides that by the attributes in its own data, without the server's spell corrections
+    SpellEntry const* entry = sSpellStore.LookupEntry(m_spellInfo->Id);
+    uint32 const attributes = entry ? entry->Attributes : m_spellInfo->Attributes;
+    uint32 const attributesEx3 = entry ? entry->AttributesEx3 : m_spellInfo->AttributesEx3;
+    uint32 const attributesEx4 = entry ? entry->AttributesEx4 : m_spellInfo->AttributesEx4;
+    bool const hidden = (attributes & SPELL_ATTR0_USES_RANGED_SLOT)
+        || (attributes & (SPELL_ATTR0_DO_NOT_DISPLAY | SPELL_ATTR0_DO_NOT_LOG))
+        || (attributesEx4 & SPELL_ATTR4_NO_CAST_LOG)
+        || (channeling && (attributesEx3 & SPELL_ATTR3_HIDE_CHANNEL_BAR));
+    if (hidden && !(attributesEx4 & SPELL_ATTR4_FORCE_DISPLAY_CASTBAR))
+        return;
+
+    // The client would resume a type 2 channel as a cast: start its channel bar at full length, then set the time left
+    if (channeling && !m_spellInfo->HasAttribute(SPELL_ATTR1_IS_CHANNELED))
+    {
+        WorldPacket data(MSG_CHANNEL_START, 8 + 4 + 4);
+        data << m_caster->GetPackGUID();
+        data << uint32(m_spellInfo->Id);
+        data << uint32(m_channeledDuration);
+        viewer->SendDirectMessage(&data);
+
+        data.Initialize(MSG_CHANNEL_UPDATE, 8 + 4);
+        data << m_caster->GetPackGUID();
+        data << uint32(m_timer);
+        viewer->SendDirectMessage(&data);
+        return;
+    }
+
+    WorldPackets::Spells::ResumeCastBar resumeCastBar;
+    resumeCastBar.Caster = m_caster->GetGUID();
+    if (channeling)
+        resumeCastBar.Target = m_caster->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT);
+    else
+        resumeCastBar.Target = m_targets.GetObjectTargetGUID();
+
+    resumeCastBar.SpellID = m_spellInfo->Id;
+    resumeCastBar.TimeLeft = m_timer;
+    resumeCastBar.TotalTime = channeling ? m_channeledDuration : m_casttime;
+    viewer->SendDirectMessage(resumeCastBar.Write());
+
+    if (!channeling && m_cast_count)
+        _resumedCastBarViewers.insert(viewer->GetGUID());
 }
 
 void Spell::SendResurrectRequest(Player* target)
@@ -6566,7 +6663,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                             return SPELL_FAILED_LINE_OF_SIGHT;
 
                         float objSize = target->GetCombatReach();
-                        float range = m_spellInfo->GetMaxRange(true, m_caster, this) * 1.5f + objSize; // can't be overly strict
+                        // can't be overly strict, and has to reach targets that are only in range because of the leeway
+                        float range = m_spellInfo->GetMaxRange(true, m_caster, this) * 1.5f;
+                        range += objSize + LEEWAY_BONUS_RANGE;
 
                         m_preGeneratedPath = std::make_unique<PathGenerator>(unitCaster);
                         m_preGeneratedPath->SetPathLengthLimit(range);
@@ -7660,8 +7759,16 @@ SpellCastResult Spell::CheckRange(bool strict)
                 if (!targetIsVehicleBase && !unitCaster->IsWithinMeleeRange(target, std::max(real_max_range, 0.0f)))
                     return SPELL_FAILED_OUT_OF_RANGE;
             }
-            else if (!targetIsVehicleBase && !unitCaster->IsWithinCombatRange(target, max_range))
-                return SPELL_FAILED_OUT_OF_RANGE; //0x5A;
+            else
+            {
+                // The client lets its player and pet reach further when both the caster and a target player are moving
+                float leeway = 0.0f;
+                if (target->IsPlayer() && unitCaster->IsCharmedOwnedByPlayerOrPlayer())
+                    leeway = unitCaster->GetLeewayBonusRange(target);
+
+                if (!targetIsVehicleBase && !unitCaster->IsWithinCombatRange(target, max_range + leeway))
+                    return SPELL_FAILED_OUT_OF_RANGE; //0x5A;
+            }
 
             if (!targetIsVehicleBase && unitCaster->IsPlayer() && (m_spellInfo->FacingCasterFlags & SPELL_FACING_FLAG_INFRONT) && !unitCaster->HasInArc(static_cast<float>(M_PI), target) && !unitCaster->IsWithinBoundaryRadius(target))
                 return SPELL_FAILED_UNIT_NOT_INFRONT;

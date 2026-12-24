@@ -123,6 +123,7 @@ class Player;
 class LootStore;
 class ConditionMgr;
 class GameObject;
+class Group;
 struct Loot;
 
 struct LootStoreItem
@@ -424,6 +425,14 @@ struct Loot
 
     // Inserts the item into the loot (called by LootTemplate processors)
     void AddItem(LootStoreItem const& item);
+
+    // Lowers unlootedCount for a taken item, unless it was never counted because nobody online could loot it
+    // when the loot was generated
+    void LowerUnlootedCount(LootItem const& item);
+
+    // Counts the items left that nobody online could loot when the loot was generated, but that a group member
+    // near lootSource can get now or is still rolling for. Call it before isLooted() clears the loot.
+    void CountItemsForGroup(Group const* group, WorldObject const* lootSource);
 
     LootItem* LootItemInSlot(uint32 lootslot, Player* player, QuestItem** qitem = nullptr,
                              QuestItem** ffaitem = nullptr, QuestItem** conditem = nullptr,

@@ -18,6 +18,7 @@
 #include "ScriptDefines/AchievementScript.h"
 #include "ScriptDefines/AllMapScript.h"
 #include "ScriptDefines/AllSpellScript.h"
+#include "ScriptDefines/BattlefieldScript.h"
 #include "ScriptDefines/CommandScript.h"
 #include "ScriptDefines/GlobalScript.h"
 #include "ScriptDefines/GroupScript.h"
@@ -66,6 +67,7 @@ TestMap::~TestMap()
     ScriptRegistry<AchievementScript>::InitEnabledHooksIfNeeded(ACHIEVEMENTHOOK_END);
     ScriptRegistry<AllMapScript>::InitEnabledHooksIfNeeded(ALLMAPHOOK_END);
     ScriptRegistry<AllSpellScript>::InitEnabledHooksIfNeeded(ALLSPELLHOOK_END);
+    ScriptRegistry<BattlefieldScript>::InitEnabledHooksIfNeeded(BATTLEFIELDHOOK_END);
     ScriptRegistry<CommandSC>::InitEnabledHooksIfNeeded(ALLCOMMANDHOOK_END);
     ScriptRegistry<GlobalScript>::InitEnabledHooksIfNeeded(GLOBALHOOK_END);
     ScriptRegistry<GroupScript>::InitEnabledHooksIfNeeded(GROUPHOOK_END);

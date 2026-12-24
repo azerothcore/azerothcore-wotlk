@@ -19,6 +19,7 @@
 #include "AreaDefines.h"
 #include "ArenaTeamMgr.h"
 #include "AuctionHouseMgr.h"
+#include "BattlefieldMgr.h"
 #include "Battleground.h"
 #include "CalendarMgr.h"
 #include "CharacterCache.h"
@@ -1014,6 +1015,7 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     }
 
     pCurrChar->SendInitialPacketsAfterAddToMap();
+    sBattlefieldMgr->SendQueueStatusOnLogin(pCurrChar);
 
     if (!sToCloud9Sidecar->ClusterModeEnabled())
     {
@@ -1306,6 +1308,7 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
 
     pCurrChar->CleanupChannels();
     pCurrChar->SendInitialPacketsAfterAddToMap();
+    sBattlefieldMgr->SendQueueStatusOnLogin(pCurrChar);
     uint32 currZone, currArea;
     pCurrChar->GetZoneAndAreaId(currZone, currArea);
     pCurrChar->SendInitWorldStates(currZone, currArea);
@@ -1684,7 +1687,7 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
         return;
     }
 
-    uint32 cost = _player->GetBarberShopCost(bs_hair->hair_id, Color, bs_facialHair->hair_id, bs_skinColor);
+    uint32 cost = _player->GetBarberShopCost(bs_hair, Color, bs_facialHair, bs_skinColor);
 
     // 0 - ok
     // 1, 3 - not enough money

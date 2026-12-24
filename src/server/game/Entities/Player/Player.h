@@ -1124,7 +1124,15 @@ public:
     [[nodiscard]] uint8 GetChatTag() const;
     std::string autoReplyMsg;
 
-    uint32 GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 newfacialhair, BarberShopStyleEntry const* newSkin = nullptr);
+    // Barber shop price as the client shows it: each changed part is priced by its style's cost modifier and rounded.
+    // newHairStyle and newFacialHair must not be null; a null newSkin leaves the skin colour out of the price
+    uint32 GetBarberShopCost(BarberShopStyleEntry const* newHairStyle, uint8 newHairColor,
+                             BarberShopStyleEntry const* newFacialHair,
+                             BarberShopStyleEntry const* newSkin = nullptr) const;
+    // Same, with the hair and facial hair styles given by their data for the player's race and gender;
+    // returns 0xFFFFFFFF when the race and gender have no such style
+    uint32 GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 newfacialhair,
+                             BarberShopStyleEntry const* newSkin = nullptr) const;
 
     PlayerSocial* GetSocial() { return m_social; }
 
@@ -2041,7 +2049,11 @@ public:
     uint32 GetResurrectionSpellId();
     void ResurrectPlayer(float restore_percent, bool applySickness = false);
     void BuildPlayerRepop();
+    void SendPreResurrect() const;
     void RepopAtGraveyard();
+    // The graveyard a release leads to; callHook: let OnPlayerBeforeChooseGraveyard redirect it
+    [[nodiscard]] GraveyardStruct const* GetReleaseGraveyard(bool callHook = true);
+    void SendDeathReleaseLoc(GraveyardStruct const& graveyard) const;
     [[nodiscard]] bool IsGhouled() const;
     void RemoveGhoul();
 
@@ -2364,6 +2376,7 @@ public:
 
     void SetClientControl(Unit* target, bool allowMove, bool packetOnly = false);
 
+    void StopClientMovement();
     void SetMover(Unit* target);
 
     void SetSeer(WorldObject* target) { m_seer = target; }

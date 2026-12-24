@@ -300,15 +300,12 @@ public:
 
     bool OnGossipHello(Player* player, Creature* creature) override
     {
-        if (!sWorld->getBoolConfig(CONFIG_MINIGOB_MANABONK))
+        Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
+        if (!wintergrasp || !wintergrasp->IsEnabled())
             return false;
 
         if (creature->IsQuestGiver())
             player->PrepareQuestMenu(creature->GetGUID());
-
-        Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-        if (!wintergrasp)
-            return true;
 
         if (wintergrasp->IsWarTime())
         {

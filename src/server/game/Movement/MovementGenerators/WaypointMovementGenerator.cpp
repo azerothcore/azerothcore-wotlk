@@ -655,7 +655,8 @@ bool FlightPathMovementGenerator::LoadPath(Player* player)
         if (!addedPathNode || i_path.empty())
             return fail();
 
-        _pointsForPathSwitch.push_back({ uint32(i_path.size() - 1), int32(ceil(cost * discount)) });
+        int32 hopCost = int32(PlayerTaxi::GetDiscountedHopCost(cost, discount));
+        _pointsForPathSwitch.push_back({ uint32(i_path.size() - 1), hopCost });
     }
 
     // TODO: fixes crash, but can be handled in a better way once we will know how to reproduce it.
