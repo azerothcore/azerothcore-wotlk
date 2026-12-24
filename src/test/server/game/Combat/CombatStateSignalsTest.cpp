@@ -170,6 +170,24 @@ TEST_F(CombatStateSignalsTest, PossessedPetNoLongerShowsAnAttack)
     Pet->RemoveCharmedBy(Tester);
 }
 
+// The pet was sent to attack, but the fight has not started yet
+// cppcheck-suppress syntaxError
+TEST_F(CombatStateSignalsTest, OwnerFlagEndsWithTheAttackOfThePossessedPet)
+{
+    Pet->SetOwnerGUID(Tester->GetGUID());
+    Tester->m_Controlled.insert(Pet);
+    ASSERT_EQ(Pet->GetOwner(), Tester);
+    Pet->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);              // both as PetAI does
+    Tester->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+    ASSERT_FALSE(Pet->IsInCombat());
+
+    ASSERT_TRUE(Pet->SetCharmedBy(Tester, CHARM_TYPE_POSSESS));
+
+    EXPECT_FALSE(Tester->HasUnitFlag(UNIT_FLAG_PET_IN_COMBAT));
+
+    Pet->RemoveCharmedBy(Tester);
+}
+
 // Nothing is attacked on the server, but the client may still be in its auto attack mode
 // cppcheck-suppress syntaxError
 TEST_F(CombatStateSignalsTest, SpellThatCancelsAutoAttackTellsTheClient)
