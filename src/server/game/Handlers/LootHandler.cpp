@@ -494,12 +494,17 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
 
         if (loot->isLooted())
         {
-            // skip pickpocketing loot for speed, skinning timer reduction is no-op in fact
-            if (!creature->IsAlive())
-                creature->AllLootRemovedFromCorpse();
+            // skip a corpse that is already finished, or its decay time is shortened again
+            // check the flag too: a corpse looted through an old pickpocket window has loot_type at LOOT_NONE
+            if (loot->loot_type != LOOT_NONE || creature->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE))
+            {
+                // skip pickpocketing loot for speed, skinning timer reduction is no-op in fact
+                if (!creature->IsAlive())
+                    creature->AllLootRemovedFromCorpse();
 
-            creature->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
-            loot->clear();
+                creature->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+                loot->clear();
+            }
         }
         else
         {
