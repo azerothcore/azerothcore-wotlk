@@ -1,3 +1,4 @@
+-- DB update 2026_12_24_06 -> 2026_12_24_07
 -- Twin Val'kyr Bullet Stalkers
 DELETE FROM `creature` WHERE `id` IN (34704, 34720) AND `guid` BETWEEN 141601 AND 141688;
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES
