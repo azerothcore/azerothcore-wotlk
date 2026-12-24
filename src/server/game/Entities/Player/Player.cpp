@@ -15886,6 +15886,10 @@ void Player::ActivateSpec(uint8 spec)
             {
                 RemoveAurasDueToSpell(glyphEntry->SpellId);
                 removedSpecAuras.insert(glyphEntry->SpellId);
+
+                // Send packet to properly handle client-side spell tooltips
+                if (std::ranges::find(m_Glyphs[spec], glyphId) == std::ranges::end(m_Glyphs[spec]))
+                    SendLearnPacket(glyphEntry->SpellId, false);
             }
 
     // xinef: set active spec as new one
@@ -15947,6 +15951,10 @@ void Player::ActivateSpec(uint8 spec)
             {
                 if (GlyphPropertiesEntry const* glyphEntry = sGlyphPropertiesStore.LookupEntry(glyphId))
                 {
+                    // Send packet to properly handle client-side spell tooltips
+                    if (std::ranges::find(m_Glyphs[oldSpec], glyphId) == std::ranges::end(m_Glyphs[oldSpec]))
+                        SendLearnPacket(glyphEntry->SpellId, true);
+
                     CastSpell(this, glyphEntry->SpellId, TriggerCastFlags(TRIGGERED_FULL_MASK & ~(TRIGGERED_IGNORE_SHAPESHIFT | TRIGGERED_IGNORE_CASTER_AURASTATE)));
                     removedSpecAuras.erase(glyphEntry->SpellId);
                 }
