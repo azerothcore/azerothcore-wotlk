@@ -2493,19 +2493,19 @@ void Player::SendLogXPGain(uint32 GivenXP, Unit* victim, uint32 BonusXP, bool re
     SendDirectMessage(&data);
 }
 
-void Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
+uint32 Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
 {
     if (xp < 1)
-        return;
+        return 0;
 
     if (!IsAlive() && !GetBattlegroundId() && !isLFGReward)
-        return;
+        return 0;
 
     if (HasPlayerFlag(PLAYER_FLAGS_NO_XP_GAIN) || HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
-        return;
+        return 0;
 
     if (victim && victim->IsCreature() && !victim->ToCreature()->hasLootRecipient())
-        return;
+        return 0;
 
     uint8 level = GetLevel();
     sScriptMgr->OnPlayerBeforeGetLevelForXPGain(this, level);
@@ -2528,7 +2528,7 @@ void Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
             maxLevel = std::min(maxLevel, trialLevelCap);
 
     if (level >= maxLevel)
-        return;
+        return 0;
 
     if (HasPlayerFlag(PLAYER_FLAGS_PARTIAL_PLAY_TIME))
         xp = std::max(1u, xp / 2);
@@ -2545,7 +2545,7 @@ void Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
     // hooks and multipliers can modify the xp with a zero or negative value
     // check again before sending invalid xp to the client
     if (xp < 1)
-        return;
+        return 0;
 
     SendLogXPGain(xp, victim, bonus_xp, recruitAFriend, group_rate);
 
@@ -2565,6 +2565,8 @@ void Player::GiveXP(uint32 xp, Unit* victim, float group_rate, bool isLFGReward)
     }
 
     SetUInt32Value(PLAYER_XP, newXP);
+
+    return xp + bonus_xp;
 }
 
 // Update player to next level

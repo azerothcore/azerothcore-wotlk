@@ -767,15 +767,16 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     uint32 XP = rewarded ? 0 : CalculateQuestRewardXP(quest);
 
     sScriptMgr->OnPlayerQuestComputeXP(this, quest, XP);
+    uint32 paidXP = 0;
     int32 moneyRew = 0;
-    if (GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) || sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(this))
+    if (IsQuestXPPaidAsMoney())
     {
         moneyRew = quest->GetRewMoneyMaxLevel();
     }
     else
     {
         sScriptMgr->OnPlayerGiveXP(this, XP, nullptr, isLFGReward ? PlayerXPSource::XPSOURCE_QUEST_DF : PlayerXPSource::XPSOURCE_QUEST);
-        GiveXP(XP, nullptr, 1.0f, isLFGReward);
+        paidXP = GiveXP(XP, nullptr, 1.0f, isLFGReward);
     }
 
     // Give player extra money if GetRewOrReqMoney > 0 and get ReqMoney if negative
@@ -854,7 +855,7 @@ void Player::RewardQuest(Quest const* quest, uint32 reward, Object* questGiver, 
     SetRewardedQuest(quest_id);
 
     if (announce)
-        SendQuestReward(quest, XP);
+        SendQuestReward(quest, paidXP, moneyRew);
 
     // cast spells after mark quest complete (some spells have quest completed state requirements in spell_area data)
     if (quest->GetRewSpellCast() > 0)
@@ -1503,6 +1504,23 @@ uint32 Player::CalculateQuestRewardXP(Quest const* quest)
     xp *= GetTotalAuraMultiplier(SPELL_AURA_MOD_XP_QUEST_PCT);
 
     return xp;
+}
+
+bool Player::IsQuestXPPaidAsMoney()
+{
+    return GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL)
+        || sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(this);
+}
+
+int32 Player::GetQuestWindowMoney(Quest const* quest)
+{
+    int32 money = quest->GetRewOrReqMoney(GetLevel());
+
+    // The client shows a negative value as required money, and the quest needs all of it at the turn-in
+    if (money >= 0 && IsQuestXPPaidAsMoney())
+        money += quest->GetRewMoneyMaxLevel();
+
+    return money;
 }
 
 bool Player::GetQuestRewardStatus(uint32 quest_id) const
@@ -2471,21 +2489,15 @@ void Player::SendQuestComplete(uint32 quest_id)
     LOG_DEBUG("network", "WORLD: Sent SMSG_QUESTUPDATE_COMPLETE quest = {}", quest_id);
 }
 
-void Player::SendQuestReward(Quest const* quest, uint32 XP)
+void Player::SendQuestReward(Quest const* quest, uint32 XP, int32 money)
 {
     uint32 questid = quest->GetQuestId();
     LOG_DEBUG("network", "WORLD: Sent SMSG_QUESTGIVER_QUEST_COMPLETE quest = {}", questid);
     sGameEventMgr->HandleQuestComplete(questid);
     WorldPackets::Quest::QuestGiverQuestComplete questGiverQuestComplete;
     questGiverQuestComplete.QuestId = questid;
-    uint32 rewardMoney = quest->GetRewOrReqMoney(GetLevel());
-
-    if (!IsMaxLevel())
-        questGiverQuestComplete.Experience = XP;
-    else
-        rewardMoney += quest->GetRewMoneyMaxLevel();
-
-    questGiverQuestComplete.RewardMoney = rewardMoney;
+    questGiverQuestComplete.Experience = XP;
+    questGiverQuestComplete.RewardMoney = money;
     questGiverQuestComplete.RewardHonor = 10 * quest->CalculateHonorGain(GetLevel());
     questGiverQuestComplete.RewardTalents = quest->GetBonusTalents();
     questGiverQuestComplete.RewardArena = quest->GetRewArenaPoints();

@@ -453,16 +453,10 @@ void PlayerMenu::SendQuestGiverQuestDetails(Quest const* quest, ObjectGuid npcGU
                 data << uint32(0);
         }
 
-        uint32 moneyRew = 0;
         Player* player = _session->GetPlayer();
-        if (player && (player->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) || sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player)))
-        {
-            moneyRew = quest->GetRewMoneyMaxLevel();
-        }
-        moneyRew += quest->GetRewOrReqMoney(player ? player->GetLevel() : 0); // reward money (below max lvl)
-        data << moneyRew;
+        data << int32(player->GetQuestWindowMoney(quest));  // reward, or (negative) required money
         uint32 questXp;
-        if (player && !sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player))
+        if (!sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player))
         {
             questXp = player->CalculateQuestRewardXP(quest);
         }
@@ -549,21 +543,27 @@ void PlayerMenu::SendQuestQueryResponse(Quest const* quest) const
     data << uint32(quest->GetNextQuestInChain());           // client will request this quest from NPC, if not 0
     data << uint32(quest->GetXPId());                       // used for calculating rewarded experience
 
-    if (quest->HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
-        data << uint32(0);                                  // Hide money rewarded
-    else
+    int32 rewOrReqMoney = 0;                                // hidden rewards
+    uint32 maxLevelMoney = quest->GetRewMoneyMaxLevel();
+    if (!quest->HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
     {
-        uint32 moneyRew = 0;
+        // The client keeps this answer for the whole account. Its quest log shows the first value below the max level
+        // and the larger of the two (not their sum) at the max level. Retail sends only the bonus as the second value.
+        // We add the reward on purpose, so that the quest log shows what is paid at the max level.
+        int32 maxLevelReward = quest->GetRewOrReqMoney(sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+        if (maxLevelReward > 0)
+            maxLevelMoney += maxLevelReward;
+
         Player* player = _session->GetPlayer();
-        if (player && (player->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) || sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player)))
-        {
-            moneyRew = quest->GetRewMoneyMaxLevel();
-        }
-        moneyRew += quest->GetRewOrReqMoney(player ? player->GetLevel() : 0); // reward money (below max lvl)
-        data << moneyRew;
+        rewOrReqMoney = quest->GetRewOrReqMoney(player->GetLevel());
+
+        // A script can pay the bonus below the max level, where the client reads only the first value
+        if (!player->IsMaxLevel())
+            rewOrReqMoney = player->GetQuestWindowMoney(quest);
     }
 
-    data << uint32(quest->GetRewMoneyMaxLevel());           // used in XP calculation at client
+    data << int32(rewOrReqMoney);                           // reward, or (negative) required money
+    data << uint32(maxLevelMoney);                          // reward and bonus at the max level
     data << uint32(quest->GetRewSpell());                   // reward spell, this spell will display (icon) (cast if RewSpellCast == 0)
     data << int32(quest->GetRewSpellCast());                // cast spell
 
@@ -705,16 +705,10 @@ void PlayerMenu::SendQuestGiverOfferReward(Quest const* quest, ObjectGuid npcGUI
             data << uint32(0);
     }
 
-    uint32 moneyRew = 0;
     Player* player = _session->GetPlayer();
-    if (player && (player->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL) || sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player)))
-    {
-        moneyRew = quest->GetRewMoneyMaxLevel();
-    }
-    moneyRew += quest->GetRewOrReqMoney(player ? player->GetLevel() : 0); // reward money (below max lvl)
-    data << moneyRew;
+    data << int32(player->GetQuestWindowMoney(quest));      // reward, or (negative) required money
     uint32 questXp;
-    if (player && !sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player))
+    if (!sScriptMgr->OnPlayerShouldBeRewardedWithMoneyInsteadOfExp(player))
     {
         questXp = player->CalculateQuestRewardXP(quest);
     }
