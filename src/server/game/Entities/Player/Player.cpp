@@ -14183,8 +14183,8 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
         return nullptr;
     }
 
-    // questitems use the blocked field for other purposes
-    if (!qitem && item->is_blocked)
+    // master loot never unblocks quest items, so for those only a running roll counts
+    if (item->is_blocked && (!qitem || loot->IsRolledFor(loot->items.size() + qitem->index)))
     {
         SendLootRelease(GetLootGUID());
         return nullptr;

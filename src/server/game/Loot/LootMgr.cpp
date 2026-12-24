@@ -1142,6 +1142,34 @@ LootItem* Loot::LootItemInSlot(uint32 lootSlot, Player* player, QuestItem** qite
     return item;
 }
 
+uint32 Loot::GetSlotFor(uint32 slot, ObjectGuid playerGuid) const
+{
+    QuestItemMap::const_iterator itr = PlayerQuestItems.find(playerGuid);
+    if (slot < items.size() || itr == PlayerQuestItems.end())
+        return slot;
+
+    uint32 const questIndex = slot - items.size();
+    QuestItemList const& listed = *itr->second;
+    // Listed in the order of quest_items
+    auto const next = std::ranges::lower_bound(listed, questIndex, {}, &QuestItem::index);
+    uint32 const listedBefore = std::distance(listed.begin(), next);
+    if (next != listed.end() && next->index == questIndex)
+        return items.size() + listedBefore;
+
+    return items.size() + listed.size() + questIndex - listedBefore;
+}
+
+bool Loot::IsRolledFor(uint32 slot) const
+{
+    // Only rolls are registered as validator references
+    RefMgr<Loot, LootValidatorRef> const& rolls = i_LootValidatorRefMgr;
+    for (auto const* ref = rolls.getFirst(); ref; ref = ref->next())
+        if (static_cast<Roll const*>(ref)->itemSlot == slot)
+            return true;
+
+    return false;
+}
+
 uint32 Loot::GetMaxSlotInLootFor(Player* player) const
 {
     QuestItemMap::const_iterator itr = PlayerQuestItems.find(player->GetGUID());

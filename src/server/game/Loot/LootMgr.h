@@ -447,6 +447,12 @@ struct Loot
                              QuestItem** ffaitem = nullptr, QuestItem** conditem = nullptr,
                              bool checkAllowed = true);
     uint32 GetMaxSlotInLootFor(Player* player) const;
+    // Slot of an item in the player's loot window. Items come first (slot is their index), then the quest items the
+    // player has listed. Quest items not listed for the player (slot is items.size() + index) get the free slots after
+    // them, so no two items share a slot.
+    [[nodiscard]] uint32 GetSlotFor(uint32 slot, ObjectGuid playerGuid) const;
+    // A group roll for the item is running (slot is Roll::itemSlot)
+    [[nodiscard]] bool IsRolledFor(uint32 slot) const;
     [[nodiscard]] bool hasItemForAll() const;
     bool hasItemFor(Player* player) const;
     [[nodiscard]] bool hasOverThresholdItem() const;

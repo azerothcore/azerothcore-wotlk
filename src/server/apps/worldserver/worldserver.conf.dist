@@ -3024,7 +3024,7 @@ Rate.Pickpocketing.DropAmount = 1
 
 #
 #    LootNeedBeforeGreedILvlRestriction
-#        Description: Specify level restriction for items below player's subclass in Need Before Greed loot mode in DF groups
+#        Description: Specify level restriction for items below player's subclass in Need Before Greed loot mode
 #        Default:     70
 #                     0  - Disabled
 
