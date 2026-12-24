@@ -6011,7 +6011,8 @@ void Spell::HandleThreatSpells()
             if (IsFromPreDeathAura() && !target->IsEngagedBy(unitCaster))
                 continue;
             // the percentage of spell_threat is only for the threat of the damage, so AddThreat must not apply it here
-            threatToAdd = ThreatManager::ApplyThreatModifiers(threatToAdd, unitCaster, m_spellInfo);
+            if (threatToAdd != 0.0f) // a flat modifier would add threat to a missed spell
+                threatToAdd = ThreatManager::ApplyThreatModifiers(threatToAdd, unitCaster, m_spellInfo);
             target->GetThreatMgr().AddThreat(unitCaster, threatToAdd, m_spellInfo, true);
         }
     }
