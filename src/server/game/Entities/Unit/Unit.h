@@ -1655,7 +1655,7 @@ public:
 
     // Energize spells
     void SendEnergizeSpellLog(Unit* victim, uint32 SpellID, uint32 Damage, Powers powertype);
-    void EnergizeBySpell(Unit* victim, uint32 SpellID, uint32 Damage, Powers powertype);
+    void EnergizeBySpell(Unit* victim, uint32 SpellID, uint32 Damage, Powers powertype, bool sendLog = true);
 
     // Spells immunities
     void ApplySpellImmune(uint32 spellId, uint32 op, uint32 type, bool apply, SpellImmuneBlockType blockType = SPELL_BLOCK_TYPE_ALL);
@@ -2082,7 +2082,7 @@ public:
         SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool isPeriodic, uint32 Blocked,
         bool CriticalHit = false, bool Split = false);
     void SendSpellDamageResist(Unit* target, uint32 spellId);
-    void SendSpellDamageImmune(Unit* target, uint32 spellId);
+    void SendSpellDamageImmune(Unit* target, uint32 spellId, bool isPeriodic = false);
 
     void SendTameFailure(uint8 result);
 

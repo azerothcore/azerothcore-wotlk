@@ -1413,7 +1413,8 @@ void Spell::EffectPowerDrain(SpellEffIndex effIndex)
 
         int32 gain = int32(newDamage * gainMultiplier);
 
-        unitCaster->EnergizeBySpell(unitCaster, m_spellInfo->Id, gain, PowerType);
+        // No energize log: the power drain log below already shows the gain
+        unitCaster->EnergizeBySpell(unitCaster, m_spellInfo->Id, gain, PowerType, false);
     }
     ExecuteLogEffectTakeTargetPower(effIndex, unitTarget, PowerType, newDamage, gainMultiplier);
 }

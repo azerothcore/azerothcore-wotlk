@@ -1107,7 +1107,7 @@ bool AuraEffect::HasSpellClassMask() const
 void AuraEffect::SendTickImmune(Unit* target, Unit* caster) const
 {
     if (caster)
-        caster->SendSpellDamageImmune(target, m_spellInfo->Id);
+        caster->SendSpellDamageImmune(target, m_spellInfo->Id, true);
 }
 
 namespace
@@ -7026,7 +7026,7 @@ void AuraEffect::HandleProcTriggerDamageAuraProc(AuraApplication* aurApp, ProcEv
 
     if (triggerTarget->IsImmunedToDamage(target, GetSpellInfo()))
     {
-        SendTickImmune(triggerTarget, target);
+        target->SendSpellDamageImmune(triggerTarget, GetId());
         return;
     }
 
