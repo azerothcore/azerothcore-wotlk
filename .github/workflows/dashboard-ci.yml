@@ -21,11 +21,30 @@ on:
       - opened
       - reopened
       - synchronize
-    paths-ignore:
-      - '**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/FUNDING.yml'
-      - '.github/labeler.yml'
+    # Only what the acore.sh tooling, its build and its zero-conf startup depend
+    # on. Other PRs are covered by the core build workflows. Order matters: the
+    # last pattern that matches a file wins.
+    paths:
+      - 'acore.sh'
+      - 'acore.json'
+      - 'apps/**'
+      - '!apps/ci/**'
+      - '!apps/codestyle/**'
+      - '!apps/docker/**'
+      - 'conf/dist/config.*'
+      - 'CMakeLists.txt'
+      - 'src/cmake/**'
+      - 'deps/**'
+      - 'modules/**'
+      - 'data/sql/create/**'
+      - 'src/common/Configuration/**'
+      - 'src/server/apps/**'
+      # Installed here but never read: the servers start without config files.
+      - '!src/server/apps/**/*.conf.dist'
+      - 'src/server/database/**'
+      - '!src/server/database/Database/Implementation/**'
+      - '.github/workflows/dashboard-ci.yml'
+      - '!**/*.md'
   workflow_dispatch:
 
 concurrency:
