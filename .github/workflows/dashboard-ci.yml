@@ -369,12 +369,13 @@ jobs:
       - name: Save ccache
         if: ${{ !cancelled() && steps.restore_ccache.outcome == 'success' && github.ref == 'refs/heads/master' }}
         uses: actions/cache/save@v4
+        id: save_ccache
         with:
           path: ${{ github.workspace }}/var/ccache
           key: ccache:${{ matrix.os }}:${{ steps.detect.outputs.cc_id }}_${{ steps.detect.outputs.cxx_id }}:${{ github.ref_name }}-${{ github.run_id }}
 
       - name: Delete old ccache
-        if: always() && github.ref == 'refs/heads/master'
+        if: always() && steps.save_ccache.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_KEY: ccache:${{ matrix.os }}:${{ steps.detect.outputs.cc_id }}_${{ steps.detect.outputs.cxx_id }}:${{ github.ref_name }}-${{ github.run_id }}

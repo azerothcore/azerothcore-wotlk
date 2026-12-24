@@ -59,11 +59,12 @@ jobs:
       - name: Save ccache
         if: github.ref == 'refs/heads/master'
         uses: actions/cache/save@v6
+        id: save_ccache
         with:
           path: ~/Library/Caches/ccache
           key: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}
       - name: Delete old ccache
-        if: always() && github.ref == 'refs/heads/master'
+        if: always() && steps.save_ccache.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           CACHE_KEY: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}

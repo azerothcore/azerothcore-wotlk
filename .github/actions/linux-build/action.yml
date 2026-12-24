@@ -252,12 +252,13 @@ runs:
     - name: Save ccache
       if: github.ref == 'refs/heads/master'
       uses: actions/cache/save@v6
+      id: save_ccache
       with:
         path: ${{ github.workspace }}/var/ccache
         key: ccache:${{ runner.os }}:${{ inputs.CC }}_${{ inputs.CXX }}:${{ inputs.modules }}:pch=${{ inputs.pch }}:${{ github.ref_name }}-${{ github.run_id }}
 
     - name: Delete old ccache
-      if: always() && github.ref == 'refs/heads/master'
+      if: always() && steps.save_ccache.outcome == 'success'
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
