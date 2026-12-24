@@ -330,6 +330,22 @@ TEST_F(DuelValidationTest, SecondDamageOfDecidingHitDoesNotKillDuelMount)
     EXPECT_EQ(_mount->GetHealth(), 1u);
 }
 
+TEST_F(DuelValidationTest, ExtraAttacksStopWithTheDuel)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+    _opponent->SetStatFloatValue(UNIT_FIELD_MINDAMAGE, 200.0f);
+    _opponent->SetStatFloatValue(UNIT_FIELD_MAXDAMAGE, 200.0f);
+    _duelist->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_PRIEST);
+    _duelist->SetHealth(10);
+
+    // Enough attacks that at least two of them hit
+    _opponent->HandleProcExtraAttackFor(_duelist, 50);
+
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_WON);
+    EXPECT_TRUE(_duelist->IsAlive());
+    EXPECT_EQ(_duelist->GetHealth(), 1u);
+}
+
 TEST_F(DuelValidationTest, DeathOfMountCancelsDuelAndStopsFight)
 {
     SetDuel(DUEL_STATE_COUNTDOWN, true);

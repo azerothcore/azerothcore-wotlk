@@ -961,6 +961,9 @@ public:
     [[nodiscard]] bool CanHaveThreatList(bool skipAliveCheck = false) const;
     void AddThreat(Unit* victim, float fThreat, SpellSchoolMask schoolMask = SPELL_SCHOOL_MASK_NORMAL, SpellInfo const* threatSpell = nullptr);
     void AtTargetAttacked(Unit* target, bool canInitialAggro);
+    [[nodiscard]] bool IsInDuelWith(Unit const* target) const;
+    // Whether the units of two players can fight each other now, without a look at stealth or range
+    [[nodiscard]] bool CanFightPlayerUnit(Unit const* target) const;
 
     // ThreatManager/CombatManager accessors
     ThreatManager& GetThreatMgr() { return m_threatManager; }

@@ -1042,6 +1042,13 @@ bool ShouldEngageForDamage(Unit const* attacker, Unit const* target, bool isPeri
     // Periodic damage must not create or refresh PvP combat.
     return !isPeriodicDamage || !attacker->IsControlledByPlayer() || !target->IsControlledByPlayer();
 }
+
+// A duel ends for both players at once
+bool IsInDuel(Unit const* unit)
+{
+    Player const* player = unit->GetAffectingPlayer();
+    return player && player->duel;
+}
 }
 
 uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage,
@@ -1099,7 +1106,14 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         if (spellProto)
         {
             if (attacker && damagetype != DOT && spellProto->DmgClass == SPELL_DAMAGE_CLASS_MELEE && !(spellProto->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY))
+            {
+                bool const wasInDuel = IsInDuel(attacker);
                 attacker->DealDamageShieldDamage(victim);
+
+                // The duel ended with the damage shield, so this hit is not part of it
+                if (wasInDuel && !IsInDuel(attacker))
+                    return 0;
+            }
 
             if (!spellProto->HasAttribute(SPELL_ATTR4_DAMAGE_DOESNT_BREAK_AURAS))
                 victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, spellProto->Id, false,
@@ -2215,8 +2229,8 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         ToPlayer()->CastItemCombatSpell(victim, damageInfo->attackType, damageInfo->procVictim, dmgInfo.GetHitMask());
     }
 
-    // Do effect if any damage done to target
-    if (damageInfo->damages[0].damage + damageInfo->damages[1].damage)
+    // Do effect if any damage done to target, unless a duel ended with this hit
+    if ((damageInfo->damages[0].damage + damageInfo->damages[1].damage) && (!wasInDuel || duelPlayer->duel))
         DealDamageShieldDamage(victim);
 }
 
@@ -2225,6 +2239,7 @@ void Unit::DealDamageShieldDamage(Unit* victim)
     // We're going to call functions which can modify content of the list during iteration over it's elements
     // Let's copy the list so we can prevent iterator invalidation
     AuraEffectList vDamageShieldsCopy(victim->GetAuraEffectsByType(SPELL_AURA_DAMAGE_SHIELD));
+    bool const wasInDuel = IsInDuel(this);
     for (AuraEffectList::const_iterator dmgShieldItr = vDamageShieldsCopy.begin(); dmgShieldItr != vDamageShieldsCopy.end(); ++dmgShieldItr)
     {
         SpellInfo const* i_spellProto = (*dmgShieldItr)->GetSpellInfo();
@@ -2278,6 +2293,10 @@ void Unit::DealDamageShieldDamage(Unit* victim)
         victim->SendMessageToSet(&data, true);
 
         Unit::DealDamage(victim, this, damage, 0, SPELL_DIRECT_DAMAGE, i_spellProto->GetSchoolMask(), i_spellProto, true);
+
+        // One shield can end a duel, the next one is not part of it
+        if (wasInDuel && !IsInDuel(this))
+            break;
     }
 }
 
@@ -3043,6 +3062,11 @@ void Unit::HandleProcExtraAttackFor(Unit* victim, uint32 count)
     while (count)
     {
         --count;
+
+        // The hit that granted the attack, or the last extra attack, can have ended a duel
+        if (IsPlayer() && !CanFightPlayerUnit(victim))
+            break;
+
         AttackerStateUpdate(victim, BASE_ATTACK, true);
     }
 }
@@ -11480,6 +11504,31 @@ void Unit::AddThreat(Unit* victim, float fThreat, SpellSchoolMask /*schoolMask*/
 }
 
 //======================================================================
+
+bool Unit::IsInDuelWith(Unit const* target) const
+{
+    Player const* player = GetAffectingPlayer();
+    return player && player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS &&
+        player->duel->Opponent == target->GetAffectingPlayer();
+}
+
+bool Unit::CanFightPlayerUnit(Unit const* target) const
+{
+    // Some creatures have UNIT_FLAG_PLAYER_CONTROLLED without a player, some summons a player without the flag
+    if (!HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED) || !GetAffectingPlayer())
+        return true;
+
+    if (!target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED) || !target->GetAffectingPlayer())
+        return true;
+
+    if (IsInDuelWith(target))
+        return true;
+
+    if (IsFriendlyTo(target) || target->IsFriendlyTo(this) || IsInSanctuary() || target->IsInSanctuary())
+        return false;
+
+    return target->IsPvP() || (IsFFAPvP() && target->IsFFAPvP());
+}
 
 void Unit::AtTargetAttacked(Unit* target, bool canInitialAggro)
 {

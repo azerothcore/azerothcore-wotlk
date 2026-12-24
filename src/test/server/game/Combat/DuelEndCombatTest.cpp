@@ -16,19 +16,65 @@
  */
 
 #include "CombatManager.h"
+#include "DBCStores.h"
 #include "IntegrationTestFixture.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
+#include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
 #include "ThreatManager.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <gtest/gtest.h>
+#include <memory>
+#include <utility>
+#include <vector>
 
 namespace
 {
+constexpr uint32 TEST_AREA_NO_DUELS = 90140;
+
+// Collects who gets SMSG_CANCEL_COMBAT and SMSG_SPELL_GO (the test sessions have no socket)
+class DuelPacketCapture : public ServerScript
+{
+public:
+    DuelPacketCapture() : ServerScript("DuelPacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (Capturing && (packet.GetOpcode() == SMSG_CANCEL_COMBAT || packet.GetOpcode() == SMSG_SPELL_GO))
+            Sent.emplace_back(session, packet.GetOpcode());
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new DuelPacketCapture();
+    }
+
+    static bool HasSent(Player const* player, uint16 opcode)
+    {
+        return std::ranges::find(Sent, std::make_pair(player->GetSession(), opcode)) != Sent.end();
+    }
+
+    inline static DuelPacketCapture* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<std::pair<WorldSession*, uint16>> Sent;
+};
+
+// Adds targets to a spell before its cast
+struct SpellTargetAccess : Spell
+{
+    static void Add(Spell* spell, Unit* target)
+    {
+        (spell->*&SpellTargetAccess::AddUnitTarget)(target, 0x1, true, true);
+    }
+};
+
 class DuelEndCombatTest : public IntegrationTestFixture
 {
 protected:
@@ -37,6 +83,9 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
+        DuelPacketCapture::EnsureRegistered();
+        DuelPacketCapture::Sent.clear();
+        DuelPacketCapture::Capturing = true;
 
         if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
             (new IdleMovementFactory())->RegisterSelf();
@@ -68,6 +117,10 @@ protected:
 
     void TearDown() override
     {
+        DuelPacketCapture::Capturing = false;
+        for (Unit* unit : std::initializer_list<Unit*>{ _playerA, _playerB, _playerC, _creature, _petA, _petB })
+            unit->RemoveAllAuras();
+
         if (_playerA)
         {
             _playerA->InterruptNonMeleeSpells(true);
@@ -146,6 +199,83 @@ protected:
         player->GetSession()->HandleDuelCancelledOpcode(pkt);
     }
 
+    // The way a duel ends when a duelist stays too far away from the flag
+    void Flee(TestPlayer* player)
+    {
+        player->DuelComplete(DUEL_FLED);
+    }
+
+    // A debuff without a duration limit
+    SpellInfo const* GetDebuff()
+    {
+        _debuffDuration.Duration[0] = _debuffDuration.Duration[1] = _debuffDuration.Duration[2] = -1;
+        _debuffInfo = SpellInfoBuilder()
+            .WithId(900103)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_NATURE)
+            .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
+            .BuildUnique();
+        _debuffInfo->DurationEntry = &_debuffDuration;
+        _debuffInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE;
+        return _debuffInfo.get();
+    }
+
+    // A damage shield, each one with its own spell
+    void AddDamageShield(Unit* unit, uint32 spellId, int32 damage)
+    {
+        _debuffDuration.Duration[0] = _debuffDuration.Duration[1] = _debuffDuration.Duration[2] = -1;
+        std::unique_ptr<SpellInfo>& info = _shieldInfos.emplace_back(SpellInfoBuilder()
+            .WithId(spellId)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_NATURE)
+            .WithDmgClass(SPELL_DAMAGE_CLASS_MAGIC)
+            .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DAMAGE_SHIELD)
+            .WithEffectBasePoints(0, damage)
+            .BuildUnique());
+        info->DurationEntry = &_debuffDuration;
+        info->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
+        ASSERT_NE(unit->AddAura(info.get(), 0x1, unit), nullptr);
+    }
+
+    // Launches a triggered missile, like each shot of Auto Shot or Arcane Missiles
+    void LaunchMissile(Unit* caster, Unit* target)
+    {
+        CastDamageSpell(caster, target, 20.0f);
+    }
+
+    // Without speed the spell hits at once, first the target, then the others
+    void CastDamageSpell(Unit* caster, Unit* target, float speed, std::vector<Unit*> const& others = {})
+    {
+        _spellRange.RangeMax[0] = _spellRange.RangeMax[1] = 40.0f;
+        _castSpellInfo = SpellInfoBuilder()
+            .WithId(900104)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_ARCANE)
+            .WithEffect(0, SPELL_EFFECT_SCHOOL_DAMAGE)
+            .WithEffectBasePoints(0, 100)
+            .BuildUnique();
+        _castSpellInfo->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+        _castSpellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
+        _castSpellInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE;
+        _castSpellInfo->CastTimeEntry = &_castTime;
+        _castSpellInfo->RangeEntry = &_spellRange;
+        _castSpellInfo->Speed = speed;
+        _castSpellInfo->Effects[0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_TARGET_ENEMY);
+        _castSpellInfo->ExplicitTargetMask = TARGET_FLAG_UNIT_ENEMY;
+
+        SpellCastTargets targets;
+        targets.SetUnitTarget(target);
+        auto* spell = new Spell(caster, _castSpellInfo.get(), TRIGGERED_FULL_MASK);
+        if (!others.empty())
+            SpellTargetAccess::Add(spell, target);
+        for (Unit* other : others)
+            SpellTargetAccess::Add(spell, other);
+        ASSERT_EQ(spell->prepare(&targets), SPELL_CAST_OK);
+    }
+
+    static void LandMissile(Unit* caster)
+    {
+        caster->m_Events.Update(1);
+        caster->m_Events.Update(2000);
+    }
+
     TestPlayer* _playerA = nullptr;
     TestPlayer* _playerB = nullptr;
     TestPlayer* _playerC = nullptr;
@@ -156,6 +286,9 @@ protected:
     SpellRangeEntry _spellRange{};
     std::unique_ptr<SpellInfo> _castSpellInfo;
     std::unique_ptr<SpellInfo> _autoRepeatSpellInfo;
+    SpellDurationEntry _debuffDuration{};
+    std::unique_ptr<SpellInfo> _debuffInfo;
+    std::vector<std::unique_ptr<SpellInfo>> _shieldInfos;
 };
 }
 
@@ -376,4 +509,219 @@ TEST_F(DuelEndCombatTest, DuelForfeit_InterruptsOpponentAutoRepeatButKeepsPvEAut
 
     EXPECT_EQ(_playerB->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL), nullptr);
     EXPECT_EQ(_playerA->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL), pveAutoSpell);
+}
+
+TEST_F(DuelEndCombatTest, DuelFled_EndsDuelCombatOnly)
+{
+    StartActiveDuel(_playerA, _playerB);
+    ASSERT_TRUE(_playerA->GetCombatManager().SetInCombatWith(_playerB));
+    ASSERT_TRUE(_petA->TestGetCombatMgr().SetInCombatWith(_playerB));
+    ASSERT_TRUE(_petA->Attack(_playerB, true));
+    ASSERT_TRUE(_playerB->Attack(_playerA, true));
+    _creature->TestGetThreatMgr().AddThreat(_playerA, 100.0f);
+    ASSERT_TRUE(_playerA->Attack(_creature, true));
+
+    Flee(_playerA);
+
+    EXPECT_EQ(_playerB->GetVictim(), nullptr);
+    EXPECT_TRUE(DuelPacketCapture::HasSent(_playerB, SMSG_CANCEL_COMBAT));
+    EXPECT_EQ(_petA->GetVictim(), nullptr);
+    EXPECT_FALSE(_petA->IsInCombat());
+    EXPECT_FALSE(_playerB->IsInCombat());
+
+    EXPECT_EQ(_playerA->GetVictim(), _creature);
+    EXPECT_TRUE(_playerA->GetCombatManager().IsInCombatWith(_creature));
+}
+
+TEST_F(DuelEndCombatTest, DuelEnd_RemovesDebuffsOfAndOnPets)
+{
+    StartActiveDuel(_playerA, _playerB);
+    SpellInfo const* debuff = GetDebuff();
+    ASSERT_NE(_petA->AddAura(debuff, 0x1, _playerB), nullptr);
+    ASSERT_NE(_playerB->AddAura(debuff, 0x1, _petA), nullptr);
+    ASSERT_NE(_petA->AddAura(debuff, 0x1, _petB), nullptr);
+    ASSERT_NE(_creature->AddAura(debuff, 0x1, _petB), nullptr);
+
+    SendDuelCancel(_playerA);
+
+    EXPECT_FALSE(_playerB->HasAura(debuff->Id));
+    EXPECT_FALSE(_petA->HasAura(debuff->Id));
+    EXPECT_FALSE(_petB->HasAura(debuff->Id, _petA->GetGUID()));
+    EXPECT_TRUE(_petB->HasAura(debuff->Id, _creature->GetGUID()));
+}
+
+TEST_F(DuelEndCombatTest, DeclinedDuel_KeepsDebuffs)
+{
+    SpellInfo const* debuff = GetDebuff();
+    ASSERT_NE(_playerA->AddAura(debuff, 0x1, _playerB), nullptr);
+    _playerA->duel = std::make_unique<DuelInfo>(_playerB, _playerA, false);
+    _playerB->duel = std::make_unique<DuelInfo>(_playerA, _playerA, false);
+
+    SendDuelCancel(_playerB);
+
+    EXPECT_EQ(_playerB->duel, nullptr);
+    EXPECT_TRUE(_playerB->HasAura(debuff->Id));
+}
+
+TEST_F(DuelEndCombatTest, DuelEnd_MissileInFlightDoesNotHitPlayer)
+{
+    StartActiveDuel(_playerA, _playerB);
+    LaunchMissile(_playerB, _playerA);
+
+    SendDuelCancel(_playerA);
+    LandMissile(_playerB);
+
+    EXPECT_EQ(_playerA->GetHealth(), PlayerMaxHealth);
+    EXPECT_FALSE(_playerA->IsInCombat());
+}
+
+TEST_F(DuelEndCombatTest, DuelEnd_MissileInFlightDoesNotHitPet)
+{
+    StartActiveDuel(_playerA, _playerB);
+    uint32 const health = _petA->GetHealth();
+    LaunchMissile(_playerB, _petA);
+
+    SendDuelCancel(_playerA);
+    LandMissile(_playerB);
+
+    EXPECT_EQ(_petA->GetHealth(), health);
+}
+
+TEST_F(DuelEndCombatTest, DuelEnd_DamageShieldStopsWithTheDuel)
+{
+    StartActiveDuel(_playerA, _playerB);
+    AddDamageShield(_playerA, 900105, 100);
+    _playerB->SetHealth(50);
+
+    CalcDamageInfo hit{};
+    hit.attacker = _playerB;
+    hit.target = _playerA;
+    hit.damages[0].damageSchoolMask = SPELL_SCHOOL_MASK_NORMAL;
+    hit.damages[0].damage = PlayerMaxHealth;
+    hit.attackType = BASE_ATTACK;
+    hit.TargetState = VICTIMSTATE_HIT;
+    hit.hitOutCome = MELEE_HIT_NORMAL;
+    _playerB->DealMeleeDamage(&hit, false);
+
+    EXPECT_EQ(_playerA->duel, nullptr);
+    EXPECT_EQ(_playerA->GetHealth(), 1u);
+    EXPECT_EQ(_playerB->GetHealth(), 50u);
+}
+
+TEST_F(DuelEndCombatTest, DuelEnd_SecondDamageShieldStopsWithTheDuel)
+{
+    StartActiveDuel(_playerA, _playerB);
+    AddDamageShield(_playerA, 900105, 100);
+    AddDamageShield(_playerA, 900106, 100);
+    _playerB->SetHealth(50);
+
+    _playerB->DealDamageShieldDamage(_playerA);
+
+    EXPECT_EQ(_playerB->duel, nullptr);
+    EXPECT_TRUE(_playerB->IsAlive());
+    EXPECT_EQ(_playerB->GetHealth(), 1u);
+}
+
+TEST_F(DuelEndCombatTest, DuelEnd_MeleeSpellStopsWithTheDuel)
+{
+    StartActiveDuel(_playerA, _playerB);
+    AddDamageShield(_playerA, 900105, 100);
+    _playerA->SetHealth(50);
+    _playerB->SetHealth(50);
+
+    _castSpellInfo = SpellInfoBuilder()
+        .WithId(900107)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_NORMAL)
+        .WithDmgClass(SPELL_DAMAGE_CLASS_MELEE)
+        .WithEffect(0, SPELL_EFFECT_SCHOOL_DAMAGE)
+        .BuildUnique();
+    Unit::DealDamage(_playerB, _playerA, 100, nullptr, SPELL_DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL,
+        _castSpellInfo.get(), false);
+
+    EXPECT_EQ(_playerB->duel, nullptr);
+    EXPECT_EQ(_playerB->GetHealth(), 1u);
+    EXPECT_TRUE(_playerA->IsAlive());
+    EXPECT_EQ(_playerA->GetHealth(), 50u);
+}
+
+// The pet that cast the debuff can be gone before the duel ends
+TEST_F(DuelEndCombatTest, DuelEnd_RemovesDebuffsOfDespawnedPets)
+{
+    StartActiveDuel(_playerA, _playerB);
+    SpellInfo const* debuff = GetDebuff();
+    ASSERT_NE(_petB->AddAura(debuff, 0x1, _playerA), nullptr);
+    GetTestMap()->GetObjectsStore().Remove<Creature>(_petB->GetGUID());
+
+    SendDuelCancel(_playerA);
+
+    EXPECT_FALSE(_playerA->HasAura(debuff->Id));
+    GetTestMap()->GetObjectsStore().Insert<Creature>(_petB->GetGUID(), _petB);
+}
+
+// Players of the two factions stay hostile to each other after their duel
+TEST_F(DuelEndCombatTest, DuelEnd_LastSpellBetweenEnemiesStartsNoCombat)
+{
+    _playerA->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    StartActiveDuel(_playerA, _playerB);
+    ASSERT_FALSE(_playerB->IsFriendlyTo(_playerA));
+    _playerA->SetHealth(50);
+    LaunchMissile(_playerB, _playerA);
+
+    LandMissile(_playerB);
+
+    EXPECT_EQ(_playerA->duel, nullptr);
+    EXPECT_EQ(_playerA->GetHealth(), 1u);
+    EXPECT_FALSE(_playerA->IsInCombat());
+    EXPECT_FALSE(_playerB->IsInCombat());
+    EXPECT_FALSE(_playerB->IsPvP());
+}
+
+// An area spell can hit the opponent first and then the pet
+TEST_F(DuelEndCombatTest, DuelEnd_AreaSpellDoesNotHitNextTarget)
+{
+    StartActiveDuel(_playerA, _playerB);
+    _playerA->SetHealth(50);
+    uint32 const petHealth = _petA->GetHealth();
+
+    CastDamageSpell(_playerB, _playerA, 0.0f, { _petA });
+
+    EXPECT_EQ(_playerA->duel, nullptr);
+    EXPECT_EQ(_playerA->GetHealth(), 1u);
+    EXPECT_EQ(_petA->GetHealth(), petHealth);
+}
+
+TEST_F(DuelEndCombatTest, DuelInNoDuelAreaFailsBeforeTheCast)
+{
+    auto* area = new AreaTableEntry{};
+    area->ID = TEST_AREA_NO_DUELS;
+    sAreaTableStore.SetEntry(TEST_AREA_NO_DUELS, area);
+
+    _spellRange.RangeMax[0] = _spellRange.RangeMax[1] = 40.0f;
+    _castSpellInfo = SpellInfoBuilder()
+        .WithId(900108)
+        .WithEffect(0, SPELL_EFFECT_DUEL)
+        .BuildUnique();
+    _castSpellInfo->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+    _castSpellInfo->CastTimeEntry = &_castTime;
+    _castSpellInfo->RangeEntry = &_spellRange;
+    _castSpellInfo->Effects[0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_TARGET_ANY);
+    _castSpellInfo->ExplicitTargetMask = TARGET_FLAG_UNIT;
+
+    // Either player can be the one in the area
+    for (TestPlayer* player : { _playerA, _playerB })
+    {
+        SCOPED_TRACE(player->GetName());
+        player->SetZoneAndAreaForTest(TEST_AREA_NO_DUELS, TEST_AREA_NO_DUELS);
+
+        SpellCastTargets targets;
+        targets.SetUnitTarget(_playerB);
+        auto* spell = new Spell(_playerA, _castSpellInfo.get(), TRIGGERED_NONE);
+        EXPECT_EQ(spell->prepare(&targets), SPELL_FAILED_NO_DUELING);
+        EXPECT_FALSE(DuelPacketCapture::HasSent(_playerA, SMSG_SPELL_GO));
+        EXPECT_EQ(_playerA->duel, nullptr);
+
+        player->SetZoneAndAreaForTest(0, 0);
+    }
+
+    sAreaTableStore.SetEntry(TEST_AREA_NO_DUELS, nullptr);
 }

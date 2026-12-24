@@ -685,6 +685,7 @@ public:
     uint64 m_delayMoment;                               // moment of next delay call, used internally
     uint64 m_delayTrajectory;                           // Xinef: Trajectory delay
     bool m_immediateHandled;                            // were immediate actions handled? (used by delayed spells only)
+    ObjectGuid m_duelOpponentGUID;                      // opponent in the duel in which the spell was cast
 
     // These vars are used in both delayed spell system and modified immediate spell system
     bool m_referencedFromCurrentSpell;                  // mark as references to prevent deleted and access by dead pointers
@@ -756,6 +757,7 @@ public:
     void AddDestTarget(SpellDestination const& dest, uint32 effIndex);
 
     void DoAllEffectOnTarget(TargetInfo* target);
+    bool IsCastInEndedDuel(Unit const* target) const;
     SpellMissInfo DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura);
     void DoTriggersOnSpellHit(Unit* unit, uint8 effMask);
     void DoAllEffectOnTarget(GOTargetInfo* target);
