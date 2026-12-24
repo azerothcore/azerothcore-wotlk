@@ -2540,6 +2540,16 @@ void Creature::SendAIReaction(AiReaction reactionType)
     LOG_DEBUG("network", "WORLD: Sent SMSG_AI_REACTION, type {}.", reactionType);
 }
 
+void Creature::SendAggroReaction()
+{
+    // A target switch or a new attack in the same fight stays silent
+    if (IsEngaged() && _aggroReactionSent)
+        return;
+
+    SendAIReaction(AI_REACTION_HOSTILE);
+    _aggroReactionSent = true;
+}
+
 void Creature::CallAssistance(Unit* target /*= nullptr*/)
 {
     if (!target)
@@ -2942,6 +2952,8 @@ void Creature::SetInCombatWithZone()
 
 void Creature::AtEngage(Unit* target)
 {
+    _aggroReactionSent = false;
+
     Unit::AtEngage(target);
 
     if (!IsStandState())
@@ -3558,7 +3570,7 @@ bool Creature::HasSpellFocus(Spell const* focusSpell) const
         return false;
     }
 
-    return focusSpell ? (focusSpell == _spellFocusInfo.Spell) : (_spellFocusInfo.Spell || _spellFocusInfo.Delay);
+    return focusSpell ? focusSpell == _focusSpell : _focusSpell != nullptr;
 }
 
 void Creature::ReleaseFocus(Spell const* focusSpell)
@@ -3626,11 +3638,7 @@ bool Creature::IsMovementPreventedByCasting() const
         return false;
     }
 
-    if (HasSpellFocus())
-    {
-        return true;
-    }
-
+    // Not HasSpellFocus: scripts clear UNIT_STATE_CASTING so that a focused channel follows its target
     if (HasUnitState(UNIT_STATE_CASTING))
     {
         return true;

@@ -7376,7 +7376,7 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
 
         if (!IsControlledByPlayer())
         {
-            creature->SendAIReaction(AI_REACTION_HOSTILE);
+            creature->SendAggroReaction();
 
             /// @todo: Implement aggro range, detection range and assistance range templates
             if (!(creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_DONT_CALL_ASSISTANCE)))
@@ -11526,8 +11526,11 @@ Unit* Creature::SelectVictim()
 
     if (target && _IsTargetAcceptable(target) && CanCreatureAttack(target))
     {
-        if (!HasSpellFocus())
-            SetInFront(target);
+        // The client turns a casting creature to its spell target, and leaves it as it is when that is itself
+        Unit const* facingTarget = HasSpellFocus() ? ObjectAccessor::GetUnit(*this, GetTarget()) : target;
+        if (facingTarget)
+            SetInFront(facingTarget);
+
         return target;
     }
 
