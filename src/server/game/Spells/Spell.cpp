@@ -4969,6 +4969,10 @@ void Spell::SendSpellStart()
     if (((IsTriggered() && !m_spellInfo->IsAutoRepeatRangedSpell()) || m_triggeredByAuraSpell) && !m_cast_count && !(m_spellInfo->IsChanneled() || (m_spellInfo->CastTimeEntry && m_spellInfo->CastTimeEntry->CastTime > 0)))
         castFlags |= CAST_FLAG_PENDING;
 
+    // Pending casts have this flag here even without the attribute
+    if ((castFlags & CAST_FLAG_PENDING) || m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
+        castFlags |= CAST_FLAG_UNKNOWN_4;
+
     if (m_spellInfo->HasAttribute(SPELL_ATTR0_USES_RANGED_SLOT) || m_spellInfo->HasAttribute(SPELL_ATTR0_CU_NEEDS_AMMO_DATA))
         castFlags |= CAST_FLAG_PROJECTILE;
 
@@ -5094,6 +5098,22 @@ void Spell::SendSpellGo()
 
     if (!m_spellInfo->StartRecoveryTime)
         castFlags |= CAST_FLAG_NO_GCD;
+
+    if (m_spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
+        castFlags |= CAST_FLAG_UNKNOWN_4;
+
+    // A target without an effect is sent as immune
+    auto const isMissed = [](TargetInfo const& target)
+    {
+        return !target.effectMask || target.missCondition != SPELL_MISS_NONE;
+    };
+
+    if (m_UniqueGOTargetInfo.empty() && std::all_of(m_UniqueTargetInfo.begin(), m_UniqueTargetInfo.end(), isMissed))
+        castFlags |= CAST_FLAG_UNKNOWN_10;
+
+    // The hit targets come first in the packet, so the client needs to know when a chain starts at a missed one
+    if (!m_UniqueTargetInfo.empty() && isMissed(m_UniqueTargetInfo.front()))
+        castFlags |= CAST_FLAG_UNKNOWN_11;
 
     PackedGuid realCasterGUID = m_caster->GetPackGUID();
     if (TempSummon const* tempSummon = unitCaster ? unitCaster->ToTempSummon() : nullptr)
