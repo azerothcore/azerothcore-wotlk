@@ -137,6 +137,8 @@ namespace
             // Only the second seat is ejectable
             auto* ejectCarrier = new VehicleEntry{};
             ejectCarrier->m_ID = TEST_EJECT_CARRIER_ID;
+            ejectCarrier->m_turnSpeed = 1.309f;
+            ejectCarrier->m_pitchSpeed = 1.047f;
             ejectCarrier->m_seatID[0] = TEST_SWITCH_SEAT_ID;
             ejectCarrier->m_seatID[1] = TEST_EJECT_SEAT_ID;
             sVehicleStore.SetEntry(TEST_EJECT_CARRIER_ID, ejectCarrier);
@@ -567,4 +569,20 @@ TEST_F(VehicleSeatChecksTest, DriverEjectsPassengerOfAccessory)
     SendEject(passenger);
     EXPECT_EQ(passenger->GetVehicle(), nullptr);
     EXPECT_EQ(accessory->GetVehicleBase(), vehicle);
+}
+
+// The client turns and pitches a creature vehicle at the rates of its Vehicle.dbc row, which it gets from the server.
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, CreatureVehicleHasDbcTurnAndPitchRate)
+{
+    TestCreature* vehicle = SpawnVehicle(9880, TEST_EJECT_CARRIER_ID, VehiclePos);
+
+    EXPECT_FLOAT_EQ(vehicle->GetSpeed(MOVE_TURN_RATE), 1.309f);
+    EXPECT_FLOAT_EQ(vehicle->GetSpeed(MOVE_PITCH_RATE), 1.047f);
+
+    // A player that becomes a vehicle keeps the rates of a player
+    float const playerTurnRate = _player->GetSpeed(MOVE_TURN_RATE);
+    ASSERT_TRUE(_player->CreateVehicleKit(TEST_EJECT_CARRIER_ID, 0));
+    EXPECT_FLOAT_EQ(_player->GetSpeed(MOVE_TURN_RATE), playerTurnRate);
+    _player->RemoveVehicleKit();
 }
