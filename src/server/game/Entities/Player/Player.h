@@ -23,8 +23,8 @@
 #include "CharacterCache.h"
 #include "CharmInfo.h"
 #include "CinematicMgr.h"
-#include "DBCStores.h"
 #include "DatabaseEnvFwd.h"
+#include "DBCStores.h"
 #include "EnumFlag.h"
 #include "GameTime.h"
 #include "GroupReference.h"
@@ -549,9 +549,10 @@ enum MirrorTimerType
 {
     FATIGUE_TIMER      = 0,
     BREATH_TIMER       = 1,
-    FIRE_TIMER         = 2
+    FEIGN_DEATH_TIMER  = 2,
+    FIRE_TIMER         = 3  // lava damage interval, the client has no bar for it
 };
-#define MAX_TIMERS      3
+#define MAX_TIMERS      4
 #define DISABLED_MIRROR_TIMER   -1
 
 // 2^n values
@@ -2071,9 +2072,11 @@ public:
     {
         StopMirrorTimer(FATIGUE_TIMER);
         StopMirrorTimer(BREATH_TIMER);
-        StopMirrorTimer(FIRE_TIMER);
+        StopMirrorTimer(FEIGN_DEATH_TIMER);
+        m_MirrorTimer[FIRE_TIMER] = DISABLED_MIRROR_TIMER;
     }
-    bool IsMirrorTimerActive(MirrorTimerType type) { return m_MirrorTimer[type] == getMaxTimer(type); }
+    void UpdateFeignDeathTimer();
+    [[nodiscard]] bool IsMirrorTimerActive(MirrorTimerType type) const;
 
     bool CanJoinConstantChannelInZone(ChatChannelsEntry const* channel, AreaTableEntry const* zone);
 
@@ -2835,7 +2838,7 @@ protected:
     /***              ENVIRONMENTAL SYSTEM                 ***/
     /*********************************************************/
     void HandleSobering();
-    void SendMirrorTimer(MirrorTimerType Type, uint32 MaxValue, uint32 CurrentValue, int32 Regen);
+    void SendMirrorTimer(MirrorTimerType Type, uint32 MaxValue, uint32 CurrentValue, int32 Regen, uint32 SpellId = 0);
     void StopMirrorTimer(MirrorTimerType Type);
     void HandleDrowning(uint32 time_diff);
     int32 getMaxTimer(MirrorTimerType timer);
