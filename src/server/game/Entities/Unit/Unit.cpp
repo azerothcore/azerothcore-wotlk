@@ -4192,8 +4192,7 @@ void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool wi
 
         // send autorepeat cancel message for autorepeat spells
         if (spellType == CURRENT_AUTOREPEAT_SPELL)
-            if (IsPlayer())
-                ToPlayer()->SendAutoRepeatCancel(this);
+            SendAutoRepeatCancel(this);
 
         if (spell->getState() != SPELL_STATE_FINISHED)
             spell->cancel(bySelf);
@@ -7060,6 +7059,13 @@ void Unit::SendReplacedMeleeSwing(Unit* victim, Spell* meleeSpell)
     }
 
     SendAttackStateUpdate(&info);
+}
+
+void Unit::SendAutoRepeatCancel(Unit* target)
+{
+    WorldPacket data(SMSG_CANCEL_AUTO_REPEAT, target->GetPackGUID().size());
+    data << target->GetPackGUID();
+    SendMessageToSet(&data, true);
 }
 
 void Unit::SendAttackStateUpdate(uint32 HitInfo, Unit* target, uint8 /*SwingType*/, SpellSchoolMask damageSchoolMask, uint32 Damage, uint32 AbsorbDamage, uint32 Resist, VictimState TargetState, uint32 BlockedAmount)
@@ -11541,6 +11547,7 @@ void Unit::SendSpeedToController(UnitMoveType mtype, Player* target) const
 void Unit::setDeathState(DeathState s, bool despawn)
 {
     bool const wasAlive = IsAlive();
+    bool const hadAutoRepeat = GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr;
 
     // death state needs to be updated before RemoveAllAurasOnDeath() calls HandleChannelDeathItem(..) so that
     // it can be used to check creation of death items (such as soul shards).
@@ -11567,6 +11574,10 @@ void Unit::setDeathState(DeathState s, bool despawn)
 
     if (s == DeathState::JustDied)
     {
+        // The client expects this for every unit that dies. An active auto repeat spell has sent it above
+        if (!hadAutoRepeat)
+            SendAutoRepeatCancel(this);
+
         // remove aurastates allowing special moves
         ClearAllReactives();
         ClearDiminishings();

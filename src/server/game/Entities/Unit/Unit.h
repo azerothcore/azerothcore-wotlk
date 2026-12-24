@@ -2078,6 +2078,7 @@ public:
     // Senders methods
     void SendAttackStateUpdate(CalcDamageInfo* damageInfo);
     void SendReplacedMeleeSwing(Unit* victim, Spell* meleeSpell);
+    void SendAutoRepeatCancel(Unit* target);
     void SendAttackStateUpdate(uint32 HitInfo, Unit* target, uint8 SwingType, SpellSchoolMask damageSchoolMask, uint32 Damage, uint32 AbsorbDamage, uint32 Resist, VictimState TargetState, uint32 BlockedAmount);
 
     void SendComboPoints();

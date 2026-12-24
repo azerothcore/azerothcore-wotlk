@@ -2027,7 +2027,6 @@ public:
     void SendAttackSwingNotInRange();
     void SendAttackSwingBadFacingAttack();
     void ResetSwingErrorMsg() { m_swingErrorMsg = 0; } ///< A new attack reports its first failed swing again
-    void SendAutoRepeatCancel(Unit* target);
     void SendExplorationExperience(uint32 Area, uint32 Experience);
 
     void SendDungeonDifficulty(bool IsInGroup);
