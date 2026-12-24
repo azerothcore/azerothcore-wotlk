@@ -804,7 +804,7 @@ bool Player::StoreNewItemInBestSlots(uint32 titem_id, uint32 titem_amount)
     return false;
 }
 
-void Player::SendMirrorTimer(MirrorTimerType Type, uint32 MaxValue, uint32 CurrentValue, int32 Regen)
+void Player::SendMirrorTimer(MirrorTimerType Type, uint32 MaxValue, uint32 CurrentValue, int32 Regen, uint32 SpellId)
 {
     if (int(MaxValue) == DISABLED_MIRROR_TIMER)
     {
@@ -812,7 +812,8 @@ void Player::SendMirrorTimer(MirrorTimerType Type, uint32 MaxValue, uint32 Curre
             StopMirrorTimer(Type);
         return;
     }
-    SendDirectMessage(WorldPackets::Misc::StartMirrorTimer(Type, CurrentValue, MaxValue, Regen, 0, 0).Write());
+    WorldPackets::Misc::StartMirrorTimer packet(Type, CurrentValue, MaxValue, Regen, false, SpellId);
+    SendDirectMessage(packet.Write());
 }
 
 void Player::StopMirrorTimer(MirrorTimerType Type)
@@ -821,8 +822,31 @@ void Player::StopMirrorTimer(MirrorTimerType Type)
     SendDirectMessage(WorldPackets::Misc::StopMirrorTimer(Type).Write());
 }
 
+void Player::UpdateFeignDeathTimer()
+{
+    // SendInitialPacketsAfterAddToMap sends it for an aura loaded at login
+    if (!IsInWorld())
+        return;
+
+    for (AuraEffect const* aurEff : GetAuraEffectsByType(SPELL_AURA_FEIGN_DEATH))
+    {
+        Aura const* aura = aurEff->GetBase();
+        if (aura->IsPermanent())
+            continue;
+
+        SendMirrorTimer(FEIGN_DEATH_TIMER, aura->GetMaxDuration(), aura->GetDuration(), -1, aura->GetId());
+        return;
+    }
+
+    StopMirrorTimer(FEIGN_DEATH_TIMER);
+}
+
 bool Player::IsMirrorTimerActive(MirrorTimerType type) const
 {
+    // The aura keeps the time of this one
+    if (type == FEIGN_DEATH_TIMER)
+        return HasAuraType(SPELL_AURA_FEIGN_DEATH);
+
     if (m_MirrorTimer[type] == DISABLED_MIRROR_TIMER)
         return false;
 
@@ -11871,6 +11895,11 @@ void Player::SendInitialPacketsAfterAddToMap()
         setCompoundState.put<uint32>(0, setCompoundState.size() - 4);
         SendDirectMessage(&setCompoundState);
     }
+
+    // The client enters the world without bars, also when it reconnects to a player that never left
+    UpdateMirrorTimers();
+    if (HasAuraType(SPELL_AURA_FEIGN_DEATH))
+        UpdateFeignDeathTimer();
 
     SendEnchantmentDurations();                             // must be after add to map
     SendItemDurations();                                    // must be after add to map
