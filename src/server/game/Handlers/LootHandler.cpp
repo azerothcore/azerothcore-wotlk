@@ -647,6 +647,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
         loot->NotifyItemRemoved(slotid);
     }
 
-    if (loot->unlootedCount > 0)
+    // An item nobody online could loot when the loot was generated was never counted
+    if (item->is_counted && loot->unlootedCount > 0)
         --loot->unlootedCount;
 }
