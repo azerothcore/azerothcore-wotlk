@@ -494,13 +494,18 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
 
         if (loot->isLooted())
         {
-            // skip pickpocketing loot for speed, skinning timer reduction is no-op in fact
-            // loot_type is reset below, so only the first player to close the empty corpse shortens its decay time
-            if (!creature->IsAlive() && loot->loot_type != LOOT_NONE)
-                creature->AllLootRemovedFromCorpse();
+            // skip a corpse that another player already finished (its loot is clear), or its decay time is shortened
+            // again and a skinner who still has an old loot window open can't skin it
+            // check the items too: a corpse looted through an old pickpocket window has loot_type at LOOT_NONE
+            if (loot->loot_type != LOOT_NONE || !loot->empty())
+            {
+                // skip pickpocketing loot for speed, skinning timer reduction is no-op in fact
+                if (!creature->IsAlive())
+                    creature->AllLootRemovedFromCorpse();
 
-            creature->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
-            loot->clear();
+                creature->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+                loot->clear();
+            }
         }
         else
         {

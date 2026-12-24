@@ -139,3 +139,33 @@ TEST_F(LootedCorpseDecayTest, SkinnedCorpseStillGoesAwayAtOnce)
 
     EXPECT_EQ(SecondsLeft(Corpse->TestGetCorpseRemoveTime()), 0);
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(LootedCorpseDecayTest, SkinnerWithAnOldWindowOpenCanSkin)
+{
+    Open(Looter);
+    Open(Watcher);
+    Corpse->loot.gold = 0;
+    Close(Looter);
+
+    // As Spell::EffectSkinning does, and SendLoot closes the old window first
+    Corpse->SetDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    Open(Watcher, LOOT_SKINNING);
+    EXPECT_EQ(SecondsLeft(Corpse->TestGetCorpseRemoveTime()), TEST_CORPSE_TIME / 2);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(LootedCorpseDecayTest, CorpseLootedThroughAnOldPickpocketWindowIsFinished)
+{
+    Corpse->SetAlive(true);
+    Open(Looter, LOOT_PICKPOCKETING);
+
+    // As Unit::Kill does: the corpse gets its own loot, but the pickpocket window stays open
+    Corpse->SetAlive(false);
+    Corpse->loot.clear();
+    Corpse->loot.items.emplace_back().is_looted = true;
+
+    Close(Looter);
+    EXPECT_EQ(SecondsLeft(Corpse->TestGetCorpseRemoveTime()), TEST_CORPSE_TIME / 2);
+    EXPECT_FALSE(Corpse->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE));
+}
