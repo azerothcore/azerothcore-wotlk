@@ -4645,9 +4645,11 @@ void Spell::update(uint32 difftime)
                         _missileTrajectoryWaitTimer -= difftime;
                 }
 
-                if (m_timer == 0 && (_missileTrajectoryWaitTimer == 0 || HasUpdatedMissileTrajectory()) && !IsNextMeleeSwingSpell() && !IsAutoRepeat())
+                if (m_timer == 0 && (_missileTrajectoryWaitTimer == 0 || HasUpdatedMissileTrajectory()) &&
+                    !IsNextMeleeSwingSpell() && !IsAutoRepeat())
                     // don't CheckCast for instant spells - done in spell::prepare, skip duplicate checks, needed for range checks for example
                     cast(!m_casttime);
+
                 break;
             }
         case SPELL_STATE_CASTING:
@@ -5042,7 +5044,7 @@ void Spell::SendSpellStart()
     // SMSG_SPELL_START and send CMSG_UPDATE_MISSILE_TRAJECTORY when the cast animation
     // releases the missile (with a 2000 ms client-side force-release cap). Hold Spell::cast
     // until that update arrives so SMSG_SPELL_GO does not cancel client trajectory correction.
-    if (m_timer > 0 && m_targets.HasTraj() && m_cast_count != 0)
+    if (m_timer > 0 && m_targets.HasTraj() && m_cast_count != 0 && GetCurrentContainer() == CURRENT_GENERIC_SPELL)
         _missileTrajectoryWaitTimer = MISSILE_TRAJECTORY_WAIT_TIMEOUT;
 
     if (!m_spellInfo->IsChanneled() && unitCaster && unitCaster->IsPlayer() && unitCaster->ToPlayer()->NeedSendSpectatorData())
@@ -8289,6 +8291,9 @@ void Spell::Delayed() // only called in DealDamage()
 {
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitCaster)// || !unitCaster->IsPlayer())
+        return;
+
+    if (m_timer <= 0)
         return;
 
     //if (m_spellState == SPELL_STATE_DELAYED)

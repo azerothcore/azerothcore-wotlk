@@ -38,25 +38,26 @@ constexpr uint32 TEST_CAST_TIME_500MS_ID = 996;
 constexpr uint32 TEST_CAST_TRAJ_SPELL_ID = 99601;
 constexpr uint32 TEST_INSTANT_TRAJ_SPELL_ID = 99602;
 constexpr uint32 TEST_CAST_PLAIN_SPELL_ID = 99603;
+constexpr uint32 TEST_CHANNELED_TRAJ_SPELL_ID = 99604;
 
 struct DecodedSpellStart
 {
-    uint8 castCount = 0;
-    uint32 spellId = 0;
-    uint32 castFlags = 0;
-    int32 castTime = 0;
+    uint8 CastCount = 0;
+    uint32 SpellId = 0;
+    uint32 CastFlags = 0;
+    int32 CastTime = 0;
 };
 
 struct DecodedSpellGo
 {
-    uint8 castCount = 0;
-    uint32 spellId = 0;
-    uint32 castFlags = 0;
-    bool hasDst = false;
-    Position dst;
-    bool hasAdjustMissile = false;
-    float elevation = 0.0f;
-    uint32 missileDelay = 0;
+    uint8 CastCount = 0;
+    uint32 SpellId = 0;
+    uint32 CastFlags = 0;
+    bool HasDst = false;
+    Position Dst;
+    bool HasAdjustMissile = false;
+    float Elevation = 0.0f;
+    uint32 MissileDelay = 0;
 };
 
 class TrajCapturePlayer : public TestPlayer
@@ -118,11 +119,20 @@ std::optional<DecodedSpellStart> FindLastSpellStart(TrajCapturePlayer const* pla
         pkt.readPackGUID(casterUnit);
 
         DecodedSpellStart decoded;
-        pkt >> decoded.castCount >> decoded.spellId >> decoded.castFlags >> decoded.castTime;
-        if (decoded.spellId == spellId)
+        pkt >> decoded.CastCount >> decoded.SpellId >> decoded.CastFlags >> decoded.CastTime;
+        if (decoded.SpellId == spellId)
             result = decoded;
     }
     return result;
+}
+
+bool HasBroadcastOpcode(TrajCapturePlayer const* player, uint16 opcode)
+{
+    for (WorldPacket const& pkt : player->Broadcasts())
+        if (pkt.GetOpcode() == opcode)
+            return true;
+
+    return false;
 }
 
 std::optional<DecodedSpellGo> FindLastSpellGo(TrajCapturePlayer const* player, uint32 spellId)
@@ -140,8 +150,8 @@ std::optional<DecodedSpellGo> FindLastSpellGo(TrajCapturePlayer const* player, u
 
         DecodedSpellGo decoded;
         uint32 timestamp = 0;
-        pkt >> decoded.castCount >> decoded.spellId >> decoded.castFlags >> timestamp;
-        if (decoded.spellId != spellId)
+        pkt >> decoded.CastCount >> decoded.SpellId >> decoded.CastFlags >> timestamp;
+        if (decoded.SpellId != spellId)
             continue;
 
         uint8 hitCount = pkt.read<uint8>();
@@ -157,7 +167,8 @@ std::optional<DecodedSpellGo> FindLastSpellGo(TrajCapturePlayer const* player, u
         }
 
         uint32 targetFlags = pkt.read<uint32>();
-        if (targetFlags & (TARGET_FLAG_UNIT | TARGET_FLAG_CORPSE_ENEMY | TARGET_FLAG_GAMEOBJECT | TARGET_FLAG_CORPSE_ALLY | TARGET_FLAG_UNIT_MINIPET))
+        if (targetFlags & (TARGET_FLAG_UNIT | TARGET_FLAG_CORPSE_ENEMY | TARGET_FLAG_GAMEOBJECT |
+                           TARGET_FLAG_CORPSE_ALLY | TARGET_FLAG_UNIT_MINIPET))
         {
             uint64 guid = 0;
             pkt.readPackGUID(guid);
@@ -181,12 +192,13 @@ std::optional<DecodedSpellGo> FindLastSpellGo(TrajCapturePlayer const* player, u
             pkt.readPackGUID(transport);
             float x = 0.0f, y = 0.0f, z = 0.0f;
             pkt >> x >> y >> z;
-            decoded.hasDst = true;
-            decoded.dst.Relocate(x, y, z);
+            decoded.HasDst = true;
+            decoded.Dst.Relocate(x, y, z);
         }
-        if (decoded.castFlags & CAST_FLAG_POWER_LEFT_SELF)
+        if (decoded.CastFlags & CAST_FLAG_POWER_LEFT_SELF)
             pkt.read_skip<uint32>();
-        if (decoded.castFlags & CAST_FLAG_RUNE_LIST)
+
+        if (decoded.CastFlags & CAST_FLAG_RUNE_LIST)
         {
             uint8 before = pkt.read<uint8>();
             uint8 after = pkt.read<uint8>();
@@ -194,10 +206,10 @@ std::optional<DecodedSpellGo> FindLastSpellGo(TrajCapturePlayer const* player, u
                 if ((before & (1u << i)) && !(after & (1u << i)))
                     pkt.read_skip<uint8>();
         }
-        if (decoded.castFlags & CAST_FLAG_ADJUST_MISSILE)
+        if (decoded.CastFlags & CAST_FLAG_ADJUST_MISSILE)
         {
-            decoded.hasAdjustMissile = true;
-            pkt >> decoded.elevation >> decoded.missileDelay;
+            decoded.HasAdjustMissile = true;
+            pkt >> decoded.Elevation >> decoded.MissileDelay;
         }
         result = decoded;
     }
@@ -274,11 +286,26 @@ protected:
         castPlain->EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
         SpellInfo* castPlainInfo = registerSpell(castPlain);
         castPlainInfo->CastTimeEntry = cast500;
+
+        // Channeled spell with a 500ms pre-channel cast time and trajectory target (uses CURRENT_CHANNELED_SPELL).
+        SpellEntry* chanTraj = MakeBaseSpellEntry(TEST_CHANNELED_TRAJ_SPELL_ID);
+        chanTraj->AttributesEx = SPELL_ATTR1_CHANNELED_1;
+        chanTraj->CastingTimeIndex = TEST_CAST_TIME_500MS_ID;
+        chanTraj->RangeIndex = TEST_RANGE_70YD_ID;
+        chanTraj->Targets = TARGET_FLAG_DEST_LOCATION;
+        chanTraj->Speed = 20.0f;
+        chanTraj->SpellVisual[0] = 11128;
+        chanTraj->Effect[0] = SPELL_EFFECT_DUMMY;
+        chanTraj->EffectImplicitTargetA[0] = TARGET_DEST_TRAJ;
+        SpellInfo* chanTrajInfo = registerSpell(chanTraj);
+        chanTrajInfo->CastTimeEntry = cast500;
+        chanTrajInfo->ExplicitTargetMask = TARGET_FLAG_SOURCE_LOCATION | TARGET_FLAG_DEST_LOCATION;
     }
 
     static void TearDownTestSuite()
     {
-        for (uint32 id : { TEST_CAST_TRAJ_SPELL_ID, TEST_INSTANT_TRAJ_SPELL_ID, TEST_CAST_PLAIN_SPELL_ID })
+        for (uint32 id : { TEST_CAST_TRAJ_SPELL_ID, TEST_INSTANT_TRAJ_SPELL_ID,
+                           TEST_CAST_PLAIN_SPELL_ID, TEST_CHANNELED_TRAJ_SPELL_ID })
         {
             sSpellMgr->SetSpellInfoForTest(id, nullptr);
             sSpellStore.SetEntry(id, nullptr);
@@ -297,33 +324,34 @@ protected:
             EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
         session->InitRBACDataForTest();
 
-        _caster = new TrajCapturePlayer(session);
-        _caster->ForceInitValues(9961);
-        _caster->SetUInt32Value(UNIT_FIELD_DISPLAYID, TEST_DISPLAY_ID);
-        _caster->SetUInt32Value(UNIT_FIELD_NATIVEDISPLAYID, TEST_DISPLAY_ID);
-        _caster->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
-        session->SetPlayer(_caster);
-        _caster->SetSession(session);
-        _caster->SetMap(GetTestMap());
-        _caster->Relocate(100.0f, 100.0f, 10.0f, 0.0f);
-        _caster->SetMaxHealth(10000);
-        _caster->SetHealth(10000);
-        _caster->setDeathState(DeathState::Alive);
-        _caster->AddToWorld();
-        ObjectAccessor::AddObject<Player>(_caster);
+        Caster = new TrajCapturePlayer(session);
+        Caster->ForceInitValues(9961);
+        Caster->SetUInt32Value(UNIT_FIELD_DISPLAYID, TEST_DISPLAY_ID);
+        Caster->SetUInt32Value(UNIT_FIELD_NATIVEDISPLAYID, TEST_DISPLAY_ID);
+        Caster->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+        session->SetPlayer(Caster);
+        Caster->SetSession(session);
+        Caster->SetMap(GetTestMap());
+        Caster->Relocate(100.0f, 100.0f, 10.0f, 0.0f);
+        Caster->SetMaxHealth(10000);
+        Caster->SetHealth(10000);
+        Caster->setDeathState(DeathState::Alive);
+        Caster->AddToWorld();
+        ObjectAccessor::AddObject<Player>(Caster);
 
-        _caster->LearnActiveSpellForTest(TEST_CAST_TRAJ_SPELL_ID);
-        _caster->LearnActiveSpellForTest(TEST_INSTANT_TRAJ_SPELL_ID);
-        _caster->LearnActiveSpellForTest(TEST_CAST_PLAIN_SPELL_ID);
+        Caster->LearnActiveSpellForTest(TEST_CAST_TRAJ_SPELL_ID);
+        Caster->LearnActiveSpellForTest(TEST_INSTANT_TRAJ_SPELL_ID);
+        Caster->LearnActiveSpellForTest(TEST_CAST_PLAIN_SPELL_ID);
+        Caster->LearnActiveSpellForTest(TEST_CHANNELED_TRAJ_SPELL_ID);
     }
 
     void TearDown() override
     {
-        if (_caster)
+        if (Caster)
         {
-            _caster->m_Events.KillAllEvents(false);
-            ObjectAccessor::RemoveObject<Player>(_caster);
-            _caster = nullptr;
+            Caster->m_Events.KillAllEvents(false);
+            ObjectAccessor::RemoveObject<Player>(Caster);
+            Caster = nullptr;
         }
         IntegrationTestFixture::TearDown();
     }
@@ -352,7 +380,7 @@ protected:
         return pkt;
     }
 
-    TrajCapturePlayer* _caster = nullptr;
+    TrajCapturePlayer* Caster = nullptr;
 };
 }
 
@@ -364,24 +392,24 @@ TEST_F(MissileTrajectoryCastSyncTest, SendSpellStartIncludesAdjustMissileFlagFor
     Position const src(100.0f, 100.0f, 11.0f);
     Position const dst(135.0f, 100.0f, 10.0f);
     WorldPacket trajPkt = BuildTrajectoryCastPacket(1, TEST_CAST_TRAJ_SPELL_ID, src, dst, 0.35f, 45.0f);
-    _caster->GetSession()->HandleCastSpellOpcode(trajPkt);
+    Caster->GetSession()->HandleCastSpellOpcode(trajPkt);
 
-    auto start = FindLastSpellStart(_caster, TEST_CAST_TRAJ_SPELL_ID);
+    auto start = FindLastSpellStart(Caster, TEST_CAST_TRAJ_SPELL_ID);
     ASSERT_TRUE(start.has_value());
-    EXPECT_NE(start->castFlags & CAST_FLAG_ADJUST_MISSILE, 0u);
-    EXPECT_EQ(start->castTime, 500);
+    EXPECT_NE(start->CastFlags & CAST_FLAG_ADJUST_MISSILE, 0u);
+    EXPECT_EQ(start->CastTime, 500);
 
-    _caster->m_Events.KillAllEvents(false);
-    _caster->ClearBroadcasts();
+    Caster->m_Events.KillAllEvents(false);
+    Caster->ClearBroadcasts();
 
     // Non-trajectory cast must not set CAST_FLAG_ADJUST_MISSILE.
     WorldPacket plainPkt(CMSG_CAST_SPELL, 16);
     plainPkt << uint8(2) << TEST_CAST_PLAIN_SPELL_ID << uint8(0x00) << uint32(0);
-    _caster->GetSession()->HandleCastSpellOpcode(plainPkt);
+    Caster->GetSession()->HandleCastSpellOpcode(plainPkt);
 
-    auto plainStart = FindLastSpellStart(_caster, TEST_CAST_PLAIN_SPELL_ID);
+    auto plainStart = FindLastSpellStart(Caster, TEST_CAST_PLAIN_SPELL_ID);
     ASSERT_TRUE(plainStart.has_value());
-    EXPECT_EQ(plainStart->castFlags & CAST_FLAG_ADJUST_MISSILE, 0u);
+    EXPECT_EQ(plainStart->CastFlags & CAST_FLAG_ADJUST_MISSILE, 0u);
 }
 
 // A client-initiated cast-time trajectory spell must wait for CMSG_UPDATE_MISSILE_TRAJECTORY once
@@ -393,38 +421,38 @@ TEST_F(MissileTrajectoryCastSyncTest, CastTimeTrajectoryWaitsForUpdateBeforeSpel
     Position const initialSrc(100.0f, 100.0f, 11.0f);
     Position const initialDst(135.0f, 100.0f, 10.0f);
     WorldPacket castPkt = BuildTrajectoryCastPacket(1, TEST_CAST_TRAJ_SPELL_ID, initialSrc, initialDst, 0.30f, 45.0f);
-    _caster->GetSession()->HandleCastSpellOpcode(castPkt);
+    Caster->GetSession()->HandleCastSpellOpcode(castPkt);
 
-    Spell* spell = _caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    Spell* spell = Caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
     ASSERT_NE(spell, nullptr);
     EXPECT_EQ(spell->getState(), SPELL_STATE_PREPARING);
 
     // Cast timer finishes (500 ms), then animation windup runs (400 ms): SMSG_SPELL_GO must not fire yet.
     spell->update(500);
     EXPECT_EQ(spell->getState(), SPELL_STATE_PREPARING);
-    EXPECT_FALSE(FindLastSpellGo(_caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
+    EXPECT_FALSE(FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
 
     spell->update(400);
     EXPECT_EQ(spell->getState(), SPELL_STATE_PREPARING);
-    EXPECT_FALSE(FindLastSpellGo(_caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
+    EXPECT_FALSE(FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
 
     // Client animation releases missile and sends CMSG_UPDATE_MISSILE_TRAJECTORY with updated aim.
     Position const finalSrc(100.5f, 100.0f, 11.2f);
     Position const finalDst(142.0f, 118.0f, 10.5f);
-    WorldPacket updPkt = BuildUpdateMissileTrajectoryPacket(_caster->GetGUID(), TEST_CAST_TRAJ_SPELL_ID,
+    WorldPacket updPkt = BuildUpdateMissileTrajectoryPacket(Caster->GetGUID(), TEST_CAST_TRAJ_SPELL_ID,
         0.55f, 52.0f, finalSrc, finalDst);
-    _caster->GetSession()->HandleUpdateMissileTrajectory(updPkt);
+    Caster->GetSession()->HandleUpdateMissileTrajectory(updPkt);
 
     // Next update tick casts with the updated trajectory.
     spell->update(50);
-    auto go = FindLastSpellGo(_caster, TEST_CAST_TRAJ_SPELL_ID);
+    auto go = FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID);
     ASSERT_TRUE(go.has_value());
-    EXPECT_TRUE(go->hasAdjustMissile);
-    EXPECT_TRUE(go->hasDst);
-    EXPECT_FLOAT_EQ(go->dst.GetPositionX(), finalDst.GetPositionX());
-    EXPECT_FLOAT_EQ(go->dst.GetPositionY(), finalDst.GetPositionY());
-    EXPECT_FLOAT_EQ(go->dst.GetPositionZ(), finalDst.GetPositionZ());
-    EXPECT_FLOAT_EQ(go->elevation, 0.55f);
+    EXPECT_TRUE(go->HasAdjustMissile);
+    EXPECT_TRUE(go->HasDst);
+    EXPECT_FLOAT_EQ(go->Dst.GetPositionX(), finalDst.GetPositionX());
+    EXPECT_FLOAT_EQ(go->Dst.GetPositionY(), finalDst.GetPositionY());
+    EXPECT_FLOAT_EQ(go->Dst.GetPositionZ(), finalDst.GetPositionZ());
+    EXPECT_FLOAT_EQ(go->Elevation, 0.55f);
 }
 
 // If CMSG_UPDATE_MISSILE_TRAJECTORY arrives before the cast timer reaches 0, the spell fires
@@ -435,24 +463,24 @@ TEST_F(MissileTrajectoryCastSyncTest, EarlyTrajectoryUpdateCastsImmediatelyOnTim
     Position const initialSrc(100.0f, 100.0f, 11.0f);
     Position const initialDst(135.0f, 100.0f, 10.0f);
     WorldPacket castPkt = BuildTrajectoryCastPacket(1, TEST_CAST_TRAJ_SPELL_ID, initialSrc, initialDst, 0.30f, 45.0f);
-    _caster->GetSession()->HandleCastSpellOpcode(castPkt);
+    Caster->GetSession()->HandleCastSpellOpcode(castPkt);
 
-    Spell* spell = _caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    Spell* spell = Caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
     ASSERT_NE(spell, nullptr);
 
     spell->update(400);
     EXPECT_EQ(spell->getState(), SPELL_STATE_PREPARING);
 
     Position const finalDst(140.0f, 110.0f, 10.0f);
-    WorldPacket updPkt = BuildUpdateMissileTrajectoryPacket(_caster->GetGUID(), TEST_CAST_TRAJ_SPELL_ID,
+    WorldPacket updPkt = BuildUpdateMissileTrajectoryPacket(Caster->GetGUID(), TEST_CAST_TRAJ_SPELL_ID,
         0.48f, 50.0f, initialSrc, finalDst);
-    _caster->GetSession()->HandleUpdateMissileTrajectory(updPkt);
+    Caster->GetSession()->HandleUpdateMissileTrajectory(updPkt);
 
     spell->update(100);
-    auto go = FindLastSpellGo(_caster, TEST_CAST_TRAJ_SPELL_ID);
+    auto go = FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID);
     ASSERT_TRUE(go.has_value());
-    EXPECT_FLOAT_EQ(go->dst.GetPositionX(), finalDst.GetPositionX());
-    EXPECT_FLOAT_EQ(go->elevation, 0.48f);
+    EXPECT_FLOAT_EQ(go->Dst.GetPositionX(), finalDst.GetPositionX());
+    EXPECT_FLOAT_EQ(go->Elevation, 0.48f);
 }
 
 // If the client never sends CMSG_UPDATE_MISSILE_TRAJECTORY, the wait times out and falls back to
@@ -463,22 +491,22 @@ TEST_F(MissileTrajectoryCastSyncTest, MissingTrajectoryUpdateFallsBackAfterTimeo
     Position const initialSrc(100.0f, 100.0f, 11.0f);
     Position const initialDst(135.0f, 100.0f, 10.0f);
     WorldPacket castPkt = BuildTrajectoryCastPacket(1, TEST_CAST_TRAJ_SPELL_ID, initialSrc, initialDst, 0.30f, 45.0f);
-    _caster->GetSession()->HandleCastSpellOpcode(castPkt);
+    Caster->GetSession()->HandleCastSpellOpcode(castPkt);
 
-    Spell* spell = _caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    Spell* spell = Caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
     ASSERT_NE(spell, nullptr);
 
     spell->update(500);
-    EXPECT_FALSE(FindLastSpellGo(_caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
+    EXPECT_FALSE(FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
 
     spell->update(2000);
-    EXPECT_FALSE(FindLastSpellGo(_caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
+    EXPECT_FALSE(FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
 
     spell->update(500);
-    auto go = FindLastSpellGo(_caster, TEST_CAST_TRAJ_SPELL_ID);
+    auto go = FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID);
     ASSERT_TRUE(go.has_value());
-    EXPECT_FLOAT_EQ(go->dst.GetPositionX(), initialDst.GetPositionX());
-    EXPECT_FLOAT_EQ(go->elevation, 0.30f);
+    EXPECT_FLOAT_EQ(go->Dst.GetPositionX(), initialDst.GetPositionX());
+    EXPECT_FLOAT_EQ(go->Elevation, 0.30f);
 }
 
 // Server-initiated trajectory casts (m_cast_count == 0) have no client sending an update and must
@@ -492,12 +520,12 @@ TEST_F(MissileTrajectoryCastSyncTest, ServerInitiatedTrajectoryCastDoesNotWait)
     targets.SetElevation(0.35f);
     targets.SetSpeed(45.0f);
 
-    Spell* spell = new Spell(_caster, sSpellMgr->GetSpellInfo(TEST_CAST_TRAJ_SPELL_ID), TRIGGERED_NONE);
+    Spell* spell = new Spell(Caster, sSpellMgr->GetSpellInfo(TEST_CAST_TRAJ_SPELL_ID), TRIGGERED_NONE);
     spell->prepare(&targets);
 
-    ASSERT_EQ(_caster->GetCurrentSpell(CURRENT_GENERIC_SPELL), spell);
+    ASSERT_EQ(Caster->GetCurrentSpell(CURRENT_GENERIC_SPELL), spell);
     spell->update(500);
-    EXPECT_TRUE(FindLastSpellGo(_caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
+    EXPECT_TRUE(FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID).has_value());
 }
 
 // Instant trajectory spells do not call StartUpdatingMissileTrajectory on the client and must cast
@@ -508,7 +536,55 @@ TEST_F(MissileTrajectoryCastSyncTest, InstantTrajectorySpellDoesNotWait)
     Position const src(100.0f, 100.0f, 11.0f);
     Position const dst(135.0f, 100.0f, 10.0f);
     WorldPacket castPkt = BuildTrajectoryCastPacket(1, TEST_INSTANT_TRAJ_SPELL_ID, src, dst, 0.35f, 45.0f);
-    _caster->GetSession()->HandleCastSpellOpcode(castPkt);
+    Caster->GetSession()->HandleCastSpellOpcode(castPkt);
 
-    EXPECT_TRUE(FindLastSpellGo(_caster, TEST_INSTANT_TRAJ_SPELL_ID).has_value());
+    EXPECT_TRUE(FindLastSpellGo(Caster, TEST_INSTANT_TRAJ_SPELL_ID).has_value());
+}
+
+// Pushback arriving during the post-cast trajectory wait window must not resurrect m_timer or send
+// SMSG_SPELL_DELAYED after the cast bar has already completed.
+// cppcheck-suppress syntaxError
+TEST_F(MissileTrajectoryCastSyncTest, PushbackDuringTrajectoryWaitDoesNotRestartTimer)
+{
+    Position const initialSrc(100.0f, 100.0f, 11.0f);
+    Position const initialDst(135.0f, 100.0f, 10.0f);
+    WorldPacket castPkt = BuildTrajectoryCastPacket(1, TEST_CAST_TRAJ_SPELL_ID, initialSrc, initialDst, 0.30f, 45.0f);
+    Caster->GetSession()->HandleCastSpellOpcode(castPkt);
+
+    Spell* spell = Caster->GetCurrentSpell(CURRENT_GENERIC_SPELL);
+    ASSERT_NE(spell, nullptr);
+
+    // Finish cast bar; spell is now waiting with m_timer == 0.
+    spell->update(500);
+    EXPECT_EQ(spell->getState(), SPELL_STATE_PREPARING);
+
+    spell->Delayed();
+    EXPECT_FALSE(HasBroadcastOpcode(Caster, SMSG_SPELL_DELAYED));
+
+    Position const finalDst(142.0f, 112.0f, 10.0f);
+    WorldPacket updPkt = BuildUpdateMissileTrajectoryPacket(Caster->GetGUID(), TEST_CAST_TRAJ_SPELL_ID,
+        0.52f, 50.0f, initialSrc, finalDst);
+    Caster->GetSession()->HandleUpdateMissileTrajectory(updPkt);
+
+    spell->update(50);
+    auto go = FindLastSpellGo(Caster, TEST_CAST_TRAJ_SPELL_ID);
+    ASSERT_TRUE(go.has_value());
+    EXPECT_FLOAT_EQ(go->Dst.GetPositionX(), finalDst.GetPositionX());
+}
+
+// Non-generic spell containers (e.g. CURRENT_CHANNELED_SPELL) cannot be unblocked by
+// HandleUpdateMissileTrajectory and must not arm the trajectory wait timer.
+// cppcheck-suppress syntaxError
+TEST_F(MissileTrajectoryCastSyncTest, NonGenericContainerTrajectorySpellDoesNotWait)
+{
+    Position const src(100.0f, 100.0f, 11.0f);
+    Position const dst(135.0f, 100.0f, 10.0f);
+    WorldPacket castPkt = BuildTrajectoryCastPacket(1, TEST_CHANNELED_TRAJ_SPELL_ID, src, dst, 0.35f, 45.0f);
+    Caster->GetSession()->HandleCastSpellOpcode(castPkt);
+
+    Spell* spell = Caster->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    ASSERT_NE(spell, nullptr);
+
+    spell->update(500);
+    EXPECT_TRUE(FindLastSpellGo(Caster, TEST_CHANNELED_TRAJ_SPELL_ID).has_value());
 }
