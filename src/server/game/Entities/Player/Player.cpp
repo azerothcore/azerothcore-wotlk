@@ -4456,9 +4456,7 @@ void Player::BuildPlayerRepop()
     RemoveGhoul();
     SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
 
-    WorldPacket data(SMSG_PRE_RESURRECT, GetPackGUID().size());
-    data << GetPackGUID();
-    SendDirectMessage(&data);
+    SendPreResurrect();
     if (getRace(true) == RACE_NIGHTELF)
     {
         CastSpell(this, 20584, true);
@@ -4502,6 +4500,14 @@ void Player::BuildPlayerRepop()
     sScriptMgr->OnPlayerReleasedGhost(this);
 }
 
+// The client removes the missiles that are still flying at the player
+void Player::SendPreResurrect() const
+{
+    WorldPacket data(SMSG_PRE_RESURRECT, GetPackGUID().size());
+    data << GetPackGUID();
+    SendMessageToSet(&data, true);
+}
+
 static constexpr uint32 SPELL_DK_RAISE_ALLY = 46619;
 
 bool Player::IsGhouled() const
@@ -4521,6 +4527,10 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
         return;
 
     RemoveGhoul();
+
+    // A release has sent it already
+    if (!IsAlive() && !HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        SendPreResurrect();
 
     WorldPacket data(SMSG_DEATH_RELEASE_LOC, 4 * 4);        // remove spirit healer position
     data << uint32(-1);
@@ -4630,6 +4640,11 @@ void Player::KillPlayer()
 
     if (corpseReclaimDelay >= 0)
         SendCorpseReclaimDelay(corpseReclaimDelay);
+
+    // The client shows where a release would lead only until the player is a ghost.
+    // The release itself chooses again, so the hook is not called here.
+    if (GraveyardStruct const* graveyard = GetReleaseGraveyard(false))
+        SendDeathReleaseLoc(*graveyard);
 
     sScriptMgr->OnPlayerJustDied(this);
     // don't create corpse at this moment, player might be falling
@@ -5009,6 +5024,33 @@ uint32 Player::_DurabilityRepair(uint16 pos, bool cost, float discountMod, bool 
     return TotalCost;
 }
 
+GraveyardStruct const* Player::GetReleaseGraveyard(bool callHook)
+{
+    if (Battleground* bg = GetBattleground())
+    {
+        // Arenas have no graveyards of their own
+        if (bg->isArena())
+            return sGraveyard->GetClosestGraveyard(this, GetBgTeamId(), false, callHook);
+
+        return bg->GetClosestGraveyard(this);
+    }
+
+    if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(GetZoneId()))
+        return bf->GetClosestGraveyard(this);
+
+    return sGraveyard->GetClosestGraveyard(this, GetTeamId(), false, callHook);
+}
+
+void Player::SendDeathReleaseLoc(GraveyardStruct const& graveyard) const
+{
+    WorldPacket data(SMSG_DEATH_RELEASE_LOC, 4 * 4);        // show spirit healer position on map and minimap
+    data << graveyard.Map;
+    data << graveyard.x;
+    data << graveyard.y;
+    data << graveyard.z;
+    SendDirectMessage(&data);
+}
+
 void Player::RepopAtGraveyard()
 {
     // note: this can be called also when the player is alive
@@ -5027,18 +5069,7 @@ void Player::RepopAtGraveyard()
         SpawnCorpseBones();
     }
 
-    GraveyardStruct const* ClosestGrave = nullptr;
-
-    // Special handle for battleground maps
-    if (Battleground* bg = GetBattleground())
-        ClosestGrave = bg->GetClosestGraveyard(this);
-    else
-    {
-        if (sBattlefieldMgr->GetBattlefieldToZoneId(GetZoneId()))
-            ClosestGrave = sBattlefieldMgr->GetBattlefieldToZoneId(GetZoneId())->GetClosestGraveyard(this);
-        else
-            ClosestGrave = sGraveyard->GetClosestGraveyard(this, GetTeamId());
-    }
+    GraveyardStruct const* ClosestGrave = GetReleaseGraveyard();
 
     // stop countdown until repop
     m_deathTimer = 0;
@@ -5049,14 +5080,7 @@ void Player::RepopAtGraveyard()
     {
         TeleportTo(ClosestGrave->Map, ClosestGrave->x, ClosestGrave->y, ClosestGrave->z, GetOrientation());
         if (isDead())                                        // not send if alive, because it used in TeleportTo()
-        {
-            WorldPacket data(SMSG_DEATH_RELEASE_LOC, 4 * 4); // show spirit healer position on minimap
-            data << ClosestGrave->Map;
-            data << ClosestGrave->x;
-            data << ClosestGrave->y;
-            data << ClosestGrave->z;
-            SendDirectMessage(&data);
-        }
+            SendDeathReleaseLoc(*ClosestGrave);
     }
     else if (GetPositionZ() < GetMap()->GetMinHeight(GetPositionX(), GetPositionY()))
         TeleportTo(m_homebindMapId, m_homebindX, m_homebindY, m_homebindZ, GetOrientation());

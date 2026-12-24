@@ -2041,7 +2041,11 @@ public:
     uint32 GetResurrectionSpellId();
     void ResurrectPlayer(float restore_percent, bool applySickness = false);
     void BuildPlayerRepop();
+    void SendPreResurrect() const;
     void RepopAtGraveyard();
+    // The graveyard a release leads to; callHook: let OnPlayerBeforeChooseGraveyard redirect it
+    [[nodiscard]] GraveyardStruct const* GetReleaseGraveyard(bool callHook = true);
+    void SendDeathReleaseLoc(GraveyardStruct const& graveyard) const;
     [[nodiscard]] bool IsGhouled() const;
     void RemoveGhoul();
 
