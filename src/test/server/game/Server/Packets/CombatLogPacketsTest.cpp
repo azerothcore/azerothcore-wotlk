@@ -104,3 +104,34 @@ TEST(CombatLogPacketsTest, SpellBreakLogHandlesEmptyCasterGuidAndMelee)
     EXPECT_EQ(read.read<uint8>(), 1u);
     EXPECT_EQ(read.rpos(), read.size());
 }
+
+// SMSG_DESTRUCTIBLE_BUILDING_DAMAGE: the client reads packed building guid, packed caster guid, packed owner guid,
+// int32 damage (a heal unless it is above 0), uint32 spell id.
+TEST(CombatLogPacketsTest, DestructibleBuildingDamageWritesExpectedLayout)
+{
+    ObjectGuid const building = ObjectGuid::Create<HighGuid::GameObject>(190722, 0x51);
+    ObjectGuid const caster = ObjectGuid::Create<HighGuid::Vehicle>(28781, 0x42);
+    ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(0x1234);
+
+    WorldPackets::CombatLog::DestructibleBuildingDamage packet;
+    packet.Building = building;
+    packet.Caster = caster;
+    packet.Owner = owner;
+    packet.Damage = -500;
+    packet.SpellId = 50652; // Ram
+    WorldPacket const* data = packet.Write();
+
+    ASSERT_EQ(data->GetOpcode(), SMSG_DESTRUCTIBLE_BUILDING_DAMAGE);
+
+    WorldPacket read(*data);
+    ObjectGuid guid;
+    read >> guid.ReadAsPacked();
+    EXPECT_EQ(guid, building);
+    read >> guid.ReadAsPacked();
+    EXPECT_EQ(guid, caster);
+    read >> guid.ReadAsPacked();
+    EXPECT_EQ(guid, owner);
+    EXPECT_EQ(read.read<int32>(), -500);
+    EXPECT_EQ(read.read<uint32>(), 50652u);
+    EXPECT_EQ(read.rpos(), read.size());
+}

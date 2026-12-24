@@ -6266,7 +6266,7 @@ void Spell::EffectGameObjectRepair(SpellEffIndex /*effIndex*/)
     if (!unitCaster)
         return;
 
-    gameObjTarget->ModifyHealth(damage, unitCaster);
+    gameObjTarget->ModifyHealth(damage, unitCaster, GetSpellInfo()->Id);
 }
 
 void Spell::EffectGameObjectSetDestructionState(SpellEffIndex effIndex)
