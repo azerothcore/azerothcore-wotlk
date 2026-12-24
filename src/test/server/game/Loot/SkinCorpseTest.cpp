@@ -15,8 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "Creature.h"
+#include "IntegrationTestFixture.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -25,9 +25,11 @@
 #include "Spell.h"
 #include "SpellDefines.h"
 #include "SpellInfo.h"
-#include "UnitDefines.h"
-#include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
+#include "TestCreature.h"
+#include "TestPlayer.h"
+#include "UnitDefines.h"
+#include "gtest/gtest.h"
 #include <memory>
 
 namespace
@@ -66,7 +68,6 @@ protected:
 
     void TearDown() override
     {
-        Corpse->loot.clear();
         GetTestMap()->GetObjectsStore().Remove<Creature>(Corpse->GetGUID());
         ObjectAccessor::RemoveObject<Player>(Skinner);
 
