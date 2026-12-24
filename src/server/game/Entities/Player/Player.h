@@ -1124,7 +1124,15 @@ public:
     [[nodiscard]] uint8 GetChatTag() const;
     std::string autoReplyMsg;
 
-    uint32 GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 newfacialhair, BarberShopStyleEntry const* newSkin = nullptr);
+    // Barber shop price as the client shows it: each changed part is priced by its style's cost modifier and rounded.
+    // newHairStyle and newFacialHair must not be null; a null newSkin leaves the skin colour out of the price
+    uint32 GetBarberShopCost(BarberShopStyleEntry const* newHairStyle, uint8 newHairColor,
+                             BarberShopStyleEntry const* newFacialHair,
+                             BarberShopStyleEntry const* newSkin = nullptr) const;
+    // Same, with the hair and facial hair styles given by their data for the player's race and gender;
+    // returns 0xFFFFFFFF when the race and gender have no such style
+    uint32 GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 newfacialhair,
+                             BarberShopStyleEntry const* newSkin = nullptr) const;
 
     PlayerSocial* GetSocial() { return m_social; }
 

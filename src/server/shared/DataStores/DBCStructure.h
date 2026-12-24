@@ -594,7 +594,7 @@ struct BarberShopStyleEntry
     //char const*  displayNameLangMask;                     // 18
     //char const*  descriptionLang[16];                     // 19-34, all empty
     //char const*  descriptionLangMask;                     // 35
-    //float   costModifier;                                 // 36 values 1 and 0.75
+    float   costModifier;                                   // 36 hair 1, facial hair 0.75, skin 0.5
     uint32  race;                                           // 37 race
     uint32  gender;                                         // 38 0 -> male, 1 -> female
     uint32  hair_id;                                        // 39 real ID to hair/facial hair
