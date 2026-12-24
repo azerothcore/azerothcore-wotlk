@@ -209,6 +209,23 @@ protected:
         ASSERT_EQ(_duelist->GetVehicleBase(), _mount);
     }
 
+    // Players of two factions with PvP enabled, who can fight on after their duel
+    void MakeEnemies()
+    {
+        _opponent->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+        _duelist->SetPvP(true);
+        _opponent->SetPvP(true);
+    }
+
+    void SetSureHits()
+    {
+        _opponent->m_modMeleeHitChance = 100.0f;
+        _opponent->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 1000.0f);
+        _opponent->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 1000.0f);
+        _duelist->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_PRIEST);
+        _duelist->SetLevel(1);
+    }
+
     static void Hit(Unit* attacker, Unit* victim, uint32 damage)
     {
         Unit::DealDamage(attacker, victim, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
@@ -328,6 +345,58 @@ TEST_F(DuelValidationTest, SecondDamageOfDecidingHitDoesNotKillDuelMount)
     EXPECT_EQ(DuelResultCapture::Result, DUEL_WON);
     EXPECT_TRUE(_mount->IsAlive());
     EXPECT_EQ(_mount->GetHealth(), 1u);
+}
+
+TEST_F(DuelValidationTest, ExtraAttacksStopWithTheDuel)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+    _opponent->SetStatFloatValue(UNIT_FIELD_MINDAMAGE, 200.0f);
+    _opponent->SetStatFloatValue(UNIT_FIELD_MAXDAMAGE, 200.0f);
+    _duelist->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_PRIEST);
+    _duelist->SetHealth(10);
+
+    // Enough attacks that at least two of them hit
+    _opponent->HandleProcExtraAttackFor(_duelist, 50);
+
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_WON);
+    EXPECT_TRUE(_duelist->IsAlive());
+    EXPECT_EQ(_duelist->GetHealth(), 1u);
+}
+
+TEST_F(DuelValidationTest, ExtraAttacksStopWithTheDuelOfEnemies)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+    MakeEnemies();
+    SetSureHits();
+    _duelist->SetHealth(10);
+
+    _opponent->HandleProcExtraAttackFor(_duelist, 10);
+
+    ASSERT_TRUE(_opponent->CanFightPlayerUnit(_duelist));
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_WON);
+    EXPECT_TRUE(_duelist->IsAlive());
+    EXPECT_EQ(_duelist->GetHealth(), 1u);
+}
+
+TEST_F(DuelValidationTest, ExtraAttacksGrantedByTheDecidingHitDoNotKillAnEnemy)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+    MakeEnemies();
+    SetSureHits();
+
+    _opponent->GetMotionMaster()->MoveIdle();
+
+    // The attacks are granted after the damage and made in the next update
+    Hit(_opponent, _duelist, TEST_MAX_HEALTH);
+    ASSERT_EQ(_opponent->duel, nullptr);
+    _opponent->SetLastDamagedTargetGuid(_duelist->GetGUID());
+    _opponent->SetLastExtraAttackSpell(SPELL_SWORD_SPECIALIZATION);
+    _opponent->AddExtraAttacks(10);
+    _opponent->Unit::Update(1);
+
+    ASSERT_TRUE(_opponent->CanFightPlayerUnit(_duelist));
+    EXPECT_TRUE(_duelist->IsAlive());
+    EXPECT_EQ(_duelist->GetHealth(), 1u);
 }
 
 TEST_F(DuelValidationTest, DeathOfMountCancelsDuelAndStopsFight)

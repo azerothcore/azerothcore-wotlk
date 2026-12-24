@@ -2733,6 +2733,16 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
             GameTime::GetGameTimeMS().count() <= (effectUnit->m_lastSanctuaryTime + 400))
         return;                                             // No missinfo in that case
 
+    // Ignore negative spells that were cast in a duel that has ended since then
+    if (IsCastInEndedDuel(effectUnit))
+    {
+        m_caster->SendSpellMiss(effectUnit, m_spellInfo->Id, SPELL_MISS_EVADE);
+        return;
+    }
+
+    Player const* duelist = m_caster->GetAffectingPlayer();
+    bool const wasInDuel = duelist && duelist->IsInDuelWith(effectUnit);
+
     // Get original caster (if exist) and calculate damage/healing from him data
     // (can be nullptr for GameObject casts with no owner - unit-dependent handling is skipped then)
     Unit* caster = m_originalCaster ? m_originalCaster : m_caster->ToUnit();
@@ -3098,7 +3108,9 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
     {
         if (missInfo != SPELL_MISS_EVADE && !unitCaster->IsFriendlyTo(effectUnit) && (!m_spellInfo->IsPositive() || m_spellInfo->HasEffect(SPELL_EFFECT_DISPEL)))
         {
-            if (!HasTriggeredCastFlag(TRIGGERED_DONT_ENTER_COMBAT) &&
+            // A spell that ended a duel doesn't start combat again
+            bool const duelEnded = wasInDuel && !duelist->IsInDuelWith(effectUnit);
+            if (!duelEnded && !HasTriggeredCastFlag(TRIGGERED_DONT_ENTER_COMBAT) &&
                 (!m_triggeredByAuraSpell.spellInfo || m_damage ||
                     (!(m_triggeredByAuraSpell.spellInfo->Effects[m_triggeredByAuraSpell.effectIndex].TriggerSpell
                         == m_spellInfo->Id) && !(m_triggeredByAuraSpell.spellInfo->IsAuraEffectEqual(m_spellInfo)))))
@@ -3145,6 +3157,28 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
         CallScriptAfterHitHandlers();
     }
+}
+
+bool Spell::IsCastInEndedDuel(Unit const* target) const
+{
+    if (m_spellInfo->IsPositive())
+        return false;
+
+    // A proc of the hit that ended the duel
+    Unit const* unitCaster = m_caster->ToUnit();
+    if (unitCaster && IsTriggered() && unitCaster->HasJustEndedDuelWith(target))
+        return true;
+
+    if (!DuelOpponentGUID)
+        return false;
+
+    Player const* opponent = target->GetAffectingPlayer();
+    if (!opponent || opponent->GetGUID() != DuelOpponentGUID)
+        return false;
+
+    // Enemies can fight on after their duel
+    Player const* player = m_caster->GetAffectingPlayer();
+    return player && !player->CanFightPlayerUnit(target);
 }
 
 SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura)
@@ -4234,6 +4268,11 @@ void Spell::_cast(bool skipCheck)
         Unit::ProcSkillsAndAuras(m_originalCaster, nullptr, procAttacker, PROC_FLAG_NONE, hitMask, 1, BASE_ATTACK, m_spellInfo, m_triggeredByAuraSpell.spellInfo,
             m_triggeredByAuraSpell.effectIndex, this, nullptr, nullptr, PROC_SPELL_PHASE_CAST);
     }
+
+    // The duel can end before the spell hits all its targets
+    if (Player const* player = m_caster->GetAffectingPlayer())
+        if (player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
+            DuelOpponentGUID = player->duel->Opponent->GetGUID();
 
     // Okay, everything is prepared. Now we need to distinguish between immediate and evented delayed spells
     if ((m_spellInfo->Speed > 0.0f && !m_spellInfo->IsChanneled())/* xinef: we dont need this || m_spellInfo->Id == 14157*/)
@@ -7081,6 +7120,14 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_ROOTED;
                     break;
                 }
+            case SPELL_EFFECT_DUEL:
+                // Players can only fight a duel in zones with this flag
+                for (WorldObject const* duelist : { m_caster, m_targets.GetObjectTarget() })
+                    if (duelist)
+                        if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(duelist->GetAreaId()))
+                            if (!(areaEntry->flags & AREA_FLAG_ALLOW_DUELS))
+                                return SPELL_FAILED_NO_DUELING;
+                break;
             case SPELL_EFFECT_TALENT_SPEC_SELECT:
                 if (!sScriptMgr->CanSelectSpecTalent(this))
                     return SPELL_FAILED_DONT_REPORT;

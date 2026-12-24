@@ -6679,6 +6679,61 @@ bool Player::IsOutdoorPvPActive()
     return IsAlive() && !HasInvisibilityAura() && !HasStealthAura() && IsPvP() && !HasUnitMovementFlag(MOVEMENTFLAG_FLYING) && !IsInFlight();
 }
 
+namespace
+{
+// The players and units of the two sides of a duel
+bool BelongsToDuelist(Unit const* unit, Player const* owner)
+{
+    if (unit == owner)
+        return true;
+
+    if (unit->IsPlayer())
+        return false;
+
+    return unit->GetAffectingPlayer() == owner;
+}
+
+std::vector<ObjectGuid> GetDuelSideGuids(Player const* side, Player const* otherSide)
+{
+    std::vector<ObjectGuid> guids;
+    guids.reserve(1 + side->m_Controlled.size());
+    guids.push_back(side->GetGUID());
+    for (Unit const* controlled : side->m_Controlled)
+        if (controlled != otherSide)
+            guids.push_back(controlled->GetGUID());
+
+    return guids;
+}
+
+Unit* GetDuelSideUnit(Player* side, ObjectGuid const& guid)
+{
+    if (guid == side->GetGUID())
+        return side;
+
+    return ObjectAccessor::GetUnit(*side, guid);
+}
+
+// Removes the debuffs that one side of a duel got from the other side since the duel started
+void RemoveDuelDebuffs(Player* side, Player const* otherSide, time_t startTime)
+{
+    for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
+        if (Unit* unit = GetDuelSideUnit(side, unitGuid))
+            unit->RemoveAppliedAuras([otherSide, startTime](AuraApplication const* aurApp)
+            {
+                Aura const* aura = aurApp->GetBase();
+                if (aurApp->IsPositive() || aura->GetApplyTime() < startTime)
+                    return false;
+
+                if (aura->GetCasterGUID() == otherSide->GetGUID())
+                    return true;
+
+                // A pet or guardian can be gone before its debuff
+                Unit const* caster = aura->GetCaster();
+                return caster ? BelongsToDuelist(caster, otherSide) : aura->GetCasterGUID().IsAnyTypeCreature();
+            });
+}
+}
+
 void Player::EndDuelCombat()
 {
     if (!duel || !duel->Opponent)
@@ -6686,42 +6741,11 @@ void Player::EndDuelCombat()
 
     Player* opponent = duel->Opponent;
 
-    auto belongsTo = [](Unit const* unit, Player const* owner) -> bool
+    auto interruptSideAgainst = [](Player* side, Player const* otherSide)
     {
-        if (unit == owner)
-            return true;
-
-        if (unit->IsPlayer())
-            return false;
-
-        return unit->GetAffectingPlayer() == owner;
-    };
-
-    auto collectSideGuids = [](Player const* side, Player const* otherSide)
-    {
-        std::vector<ObjectGuid> guids;
-        guids.reserve(1 + side->m_Controlled.size());
-        guids.push_back(side->GetGUID());
-        for (Unit const* controlled : side->m_Controlled)
-            if (controlled != otherSide)
-                guids.push_back(controlled->GetGUID());
-
-        return guids;
-    };
-
-    auto resolveUnit = [](Player* side, ObjectGuid const& guid) -> Unit*
-    {
-        if (guid == side->GetGUID())
-            return side;
-
-        return ObjectAccessor::GetUnit(*side, guid);
-    };
-
-    auto interruptSideAgainst = [&belongsTo, &collectSideGuids, &resolveUnit](Player* side, Player const* otherSide)
-    {
-        for (ObjectGuid const& unitGuid : collectSideGuids(side, otherSide))
+        for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
         {
-            Unit* unit = resolveUnit(side, unitGuid);
+            Unit* unit = GetDuelSideUnit(side, unitGuid);
             if (!unit)
                 continue;
 
@@ -6740,7 +6764,7 @@ void Player::EndDuelCombat()
                     if (WorldObject const* channelTarget = spell->m_targets.GetObjectTargetChannel(unit))
                         spellTarget = channelTarget->ToUnit();
 
-                if (spellTarget && belongsTo(spellTarget, otherSide))
+                if (spellTarget && BelongsToDuelist(spellTarget, otherSide))
                 {
                     bool const isChannel = (i == CURRENT_CHANNELED_SPELL);
                     unit->InterruptSpell(CurrentSpellTypes(i), isChannel, true);
@@ -6749,22 +6773,22 @@ void Player::EndDuelCombat()
         }
     };
 
-    auto stopCombatAgainst = [&belongsTo, &collectSideGuids, &resolveUnit](Player* side, Player const* otherSide)
+    auto stopCombatAgainst = [](Player* side, Player const* otherSide)
     {
-        for (ObjectGuid const& unitGuid : collectSideGuids(side, otherSide))
+        for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
         {
-            Unit* unit = resolveUnit(side, unitGuid);
+            Unit* unit = GetDuelSideUnit(side, unitGuid);
             if (!unit)
                 continue;
 
             if (Unit const* victim = unit->GetVictim())
-                if (belongsTo(victim, otherSide))
+                if (BelongsToDuelist(victim, otherSide))
                     if (unit->AttackStop() && unit->IsPlayer())
                         unit->ToPlayer()->SendAttackSwingCancelAttack();
 
             std::vector<ObjectGuid> opponentAttackers;
             for (Unit const* attacker : unit->getAttackers())
-                if (belongsTo(attacker, otherSide))
+                if (BelongsToDuelist(attacker, otherSide))
                     opponentAttackers.push_back(attacker->GetGUID());
 
             for (ObjectGuid const& attackerGuid : opponentAttackers)
@@ -6773,11 +6797,11 @@ void Player::EndDuelCombat()
                         if (attacker->AttackStop() && attacker->IsPlayer())
                             attacker->ToPlayer()->SendAttackSwingCancelAttack();
 
-            auto endRefsAgainst = [unit, otherSide, &belongsTo](auto const& refs)
+            auto endRefsAgainst = [unit, otherSide](auto const& refs)
             {
                 std::vector<ObjectGuid> toEnd;
                 for (auto const& [guid, ref] : refs)
-                    if (belongsTo(ref->GetOther(unit), otherSide))
+                    if (BelongsToDuelist(ref->GetOther(unit), otherSide))
                         toEnd.push_back(guid);
 
                 for (ObjectGuid const& guid : toEnd)
@@ -6811,6 +6835,7 @@ void Player::DuelComplete(DuelCompleteType type)
 
     Player* opponent      = duel->Opponent;
     bool wasActive        = duel->State != DUEL_STATE_CHALLENGED;
+    bool wasInProgress    = duel->State == DUEL_STATE_IN_PROGRESS;
     duel->State           = DUEL_STATE_COMPLETED;
     opponent->duel->State = DUEL_STATE_COMPLETED;
 
@@ -6838,24 +6863,8 @@ void Player::DuelComplete(DuelCompleteType type)
     switch (type)
     {
     case DUEL_FLED:
-        // if initiator and opponent are on the same team
-        // or initiator and opponent are not PvP enabled, forcibly stop attacking
-        if (GetTeamId() == opponent->GetTeamId())
-        {
-            AttackStop();
-            opponent->AttackStop();
-        }
-        else
-        {
-            if (!IsPvP())
-            {
-                AttackStop();
-            }
-            if (!opponent->IsPvP())
-            {
-                opponent->AttackStop();
-            }
-        }
+        if (wasInProgress)
+            EndDuelCombat();
         break;
     case DUEL_WON:
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOSE_DUEL, 1);
@@ -6891,29 +6900,13 @@ void Player::DuelComplete(DuelCompleteType type)
         duel->Initiator->RemoveGameObject(obj, true);
     }
 
-    /* remove auras */
-    AuraApplicationMap& itsAuras = opponent->GetAppliedAuras();
-    for (AuraApplicationMap::iterator i = itsAuras.begin(); i != itsAuras.end();)
+    // a duel that hasn't started yet has no start time and no debuffs
+    if (wasInProgress)
     {
-        Aura const* aura = i->second->GetBase();
-        if (!i->second->IsPositive() && aura->GetCasterGUID() == GetGUID() && aura->GetApplyTime() >= duel->StartTime)
-        {
-            opponent->RemoveAura(i);
-        }
-        else
-        {
-            ++i;
-        }
-    }
-
-    AuraApplicationMap& myAuras = GetAppliedAuras();
-    for (AuraApplicationMap::iterator i = myAuras.begin(); i != myAuras.end();)
-    {
-        Aura const* aura = i->second->GetBase();
-        if (!i->second->IsPositive() && aura->GetCasterGUID() == opponent->GetGUID() && aura->GetApplyTime() >= duel->StartTime)
-            RemoveAura(i);
-        else
-            ++i;
+        RemoveDuelDebuffs(opponent, this, duel->StartTime);
+        RemoveDuelDebuffs(this, opponent, duel->StartTime);
+        SetEndedDuelOpponent(opponent->GetGUID());
+        opponent->SetEndedDuelOpponent(GetGUID());
     }
 
     // cleanup combo points
