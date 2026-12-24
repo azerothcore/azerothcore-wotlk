@@ -423,3 +423,76 @@ TEST_P(LootRollStartMethodTest, QuestItemStaysInTheLootUntilItsRollHasEnded)
     EXPECT_NE(Warrior->StoreLootItem(0, &Corpse->loot, result), nullptr);
     EXPECT_EQ(Warrior->GetItemCount(TEST_ITEM_ID), 1u);
 }
+
+TEST_P(LootRollStartMethodTest, RollEndsOnceEverybodyButThePassOnLootPlayerVoted)
+{
+    AddLoot(TEST_ITEM_ID);
+    Priest->SetPassOnGroupLoot(true);
+    GroupObj->StartRolls(GetParam(), Corpse);
+    ASSERT_EQ(GroupObj->GetRolls().size(), 1u);
+
+    GroupObj->CountRollVote(Warrior->GetGUID(), GroupObj->GetRolls()[0]->itemGUID, ROLL_GREED);
+
+    EXPECT_TRUE(GroupObj->GetRolls().empty());
+    EXPECT_EQ(Sent(SMSG_LOOT_ROLL_WON).size(), 1u);
+}
+
+TEST_P(LootRollStartMethodTest, RollStaysOpenWhenThePassOnLootPlayerLeaves)
+{
+    AddLoot(TEST_ITEM_ID);
+    Priest->SetPassOnGroupLoot(true);
+    GroupObj->StartRolls(GetParam(), Corpse);
+    ASSERT_EQ(GroupObj->GetRolls().size(), 1u);
+
+    GroupObj->RemovePlayerFromRolls(Priest->GetGUID());
+
+    ASSERT_EQ(GroupObj->GetRolls().size(), 1u);
+    EXPECT_TRUE(Corpse->loot.items[0].is_blocked);
+}
+
+TEST_P(LootRollStartMethodTest, AutoPassFlagIsSetOnlyForAnItemThePlayerCannotLoot)
+{
+    AddLoot(TEST_HORDE_ITEM_ID);
+    AddLoot(TEST_ITEM_ID);
+    Warrior->SetPassOnGroupLoot(true);
+    GroupObj->StartRolls(GetParam(), Corpse);
+
+    std::vector<RollPacket> const passes = Sent(SMSG_LOOT_ROLL);
+    ASSERT_EQ(passes.size(), 3u);
+    for (RollPacket const& pass : passes)
+        EXPECT_EQ(pass.AutoPass, pass.Slot == 0) << "slot " << pass.Slot;
+}
+
+TEST_P(LootRollStartMethodTest, ItemEverybodyPassesIsFreeAtOnce)
+{
+    AddLoot(TEST_ITEM_ID);
+    AddLoot(TEST_HORDE_ITEM_ID, true);
+    Warrior->SetPassOnGroupLoot(true);
+    Priest->SetPassOnGroupLoot(true);
+    GroupObj->StartRolls(GetParam(), Corpse);
+
+    EXPECT_TRUE(GroupObj->GetRolls().empty());
+    EXPECT_FALSE(Corpse->loot.items[0].is_blocked);
+    EXPECT_FALSE(Corpse->loot.quest_items[0].is_blocked);
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+
+    std::vector<RollPacket> const allPassed = Sent(SMSG_LOOT_ALL_PASSED);
+    ASSERT_EQ(allPassed.size(), 2u);
+    EXPECT_EQ(allPassed[0].Slot, 0u);
+    EXPECT_EQ(allPassed[1].Slot, 1u);
+}
+
+TEST_P(LootRollStartMethodTest, NoRollForAQuestItemWithoutASlotInTheLootWindow)
+{
+    for (uint32 i = 0; i < MAX_NR_LOOT_ITEMS; ++i)
+        AddLoot(TEST_ITEM_ID);
+
+    for (LootItem& item : Corpse->loot.items)
+        item.is_looted = true;
+
+    AddLoot(TEST_ITEM_ID, true);
+    GroupObj->StartRolls(GetParam(), Corpse);
+
+    EXPECT_TRUE(GroupObj->GetRolls().empty());
+    EXPECT_TRUE(LootRollStartCapture::Packets.empty());
+}

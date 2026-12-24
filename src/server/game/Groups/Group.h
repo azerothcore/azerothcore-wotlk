@@ -383,6 +383,8 @@ protected:
 
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);
+    // Sends the passes and starts the roll. When everybody passed, it ends (and deletes) the roll instead.
+    void StartLootRoll(Roll* roll, LootItem& item, WorldObject* lootedObject);
     Rolls::iterator GetRoll(ObjectGuid Guid, ObjectGuid playerGUID, Optional<uint32> itemSlot);
     void FinishRollOnTimeout(Rolls::iterator itr);
     void UpdateLootRolls(uint32 diff);
