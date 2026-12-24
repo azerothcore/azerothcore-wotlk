@@ -262,6 +262,21 @@ void PetAI::UpdateAI(uint32 diff)
             if (me->GetSpellHistory()->HasCooldown(spellInfo->Id))
                 continue;
 
+            // A spell that waits for the next swing is not cast again, and the others leave the power it needs
+            if (Spell* meleeSpell = me->GetCurrentSpell(CURRENT_MELEE_SPELL))
+            {
+                if (meleeSpell->GetSpellInfo() == spellInfo)
+                    continue;
+
+                if (meleeSpell->GetSpellInfo()->PowerType == spellInfo->PowerType)
+                {
+                    int32 const cost = spellInfo->CalcPowerCost(me, spellInfo->GetSchoolMask());
+                    int32 const power = int32(me->GetPower(Powers(spellInfo->PowerType)));
+                    if (cost > 0 && power < cost + meleeSpell->GetPowerCost())
+                        continue;
+                }
+            }
+
             if (spellInfo->IsPositive())
             {
                 if (spellInfo->CanBeUsedInCombat())
