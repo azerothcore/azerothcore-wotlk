@@ -276,25 +276,37 @@ bool CombatManager::IsInCombatWith(Unit const* who) const
 
 void CombatManager::InheritCombatStatesFrom(Unit const* who)
 {
+    // who is not in combat through its suppressed refs, so there is nothing to inherit from them. The target can be out
+    // of that combat too (it vanished, or a missile has not reached it yet), and the help must not bring it in
     CombatManager const& mgr = who->GetCombatManager();
     for (auto& ref : mgr._pveRefs)
     {
-        if (!IsInCombatWith(ref.first))
+        if (!ref.second->IsSuppressedFor(who) && !IsInCombatWith(ref.first))
         {
             Unit* target = ref.second->GetOther(who);
             if ((_owner->IsImmuneToPC() && target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)) ||
                 (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
                 continue;
-            SetInCombatWith(target);
+            SetInCombatWith(target, ref.second->IsSuppressedFor(target));
         }
     }
     for (auto& ref : mgr._pvpRefs)
     {
+        if (ref.second->IsSuppressedFor(who))
+            continue;
+
         Unit* target = ref.second->GetOther(who);
         if ((_owner->IsImmuneToPC() && target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)) ||
             (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
             continue;
-        SetInCombatWith(target);
+
+        // a refresh would end the suppression on both sides
+        bool const targetSuppressed = ref.second->IsSuppressedFor(target);
+        PvPCombatReference const* ownRef = Acore::Containers::MapGetValuePtr(_pvpRefs, ref.first);
+        if (targetSuppressed && ownRef && ownRef->IsSuppressedFor(target))
+            continue;
+
+        SetInCombatWith(target, targetSuppressed);
     }
 }
 
