@@ -38,9 +38,10 @@ The report is pasted into the PR, so the review must be pinned to a commit: unco
   miss, side effects included (removed SAI rows, dropped calls, changed chances or timings), with
   its reason, including reasons so far given only in a review thread.
 - How to Test steps, the linked issue's included when its box is ticked, run on AzerothCore as
-  written with the change applied: every GM command, `.tele` name and guid exists (`game_tele`,
-  command scripts, the rows left after the change), and the stated tester can do each step (solo
-  vs group, e.g. a chaser that outruns a fleeing player; `.gm off` before any fight).
+  written with the change applied: every GM command and `.tele` name exists (`game_tele`, command
+  scripts), every guid is still the spawn the step means (the rows left after the change), and the
+  stated tester can do each step (solo vs group, e.g. a chaser that outruns a fleeing player;
+  `.gm off` before any fight).
 - Check the change against every item and complaint in each linked issue, again after rework that
   changes what the PR does, and fix missing in-scope items. `Closes #N` only when nothing in the
   issue remains; otherwise `Refs #N` with the remainder listed in the description.
