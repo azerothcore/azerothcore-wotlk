@@ -196,7 +196,7 @@ jobs:
           CCACHE_COMPRESS=1
           CCACHE_COMPRESSLEVEL=3
           CCACHE_COMPILERCHECK=content
-          CCACHE_LOGFILE=${{ github.workspace }}/var/ccache/cache.debug
+          CCACHE_LOGFILE=${{ runner.temp }}/ccache.log
           CMAKE_C_COMPILER_LAUNCHER=ccache
           CMAKE_CXX_COMPILER_LAUNCHER=ccache
           EOF
@@ -209,9 +209,6 @@ jobs:
           echo
           echo "==== Previous cache stats ===="
           ccache -s || true
-          echo
-          echo "==== Top cache results (from prior runs) ===="
-          grep -o 'result: .*' "${{ github.workspace }}/var/ccache/cache.debug" 2>/dev/null | sort | uniq -c | sort -nr | head || true
 
       - name: Reset ccache stats
         shell: bash
@@ -248,6 +245,11 @@ jobs:
           ./acore.sh init
           sudo npm install -g pm2
         timeout-minutes: 120
+
+      # see the linux-build action
+      - name: Remove unused files from ccache
+        if: github.ref == 'refs/heads/master'
+        run: ccache --evict-older-than 21600s || true
 
       - name: Test module removal
         run: |
@@ -369,10 +371,22 @@ jobs:
       - name: Save ccache
         if: always() && github.ref == 'refs/heads/master' && steps.install.outcome != 'skipped'
         uses: actions/cache/save@v4
+        id: save_ccache
         with:
           path: ${{ github.workspace }}/var/ccache
           key: ccache:${{ matrix.os }}:${{ steps.detect.outputs.cc_id }}_${{ steps.detect.outputs.cxx_id }}:${{ github.ref_name }}-${{ github.run_id }}
 
+      - name: Delete old ccache
+        if: always() && steps.save_ccache.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: ccache:${{ matrix.os }}:${{ steps.detect.outputs.cc_id }}_${{ steps.detect.outputs.cxx_id }}:${{ github.ref_name }}-${{ github.run_id }}
+        run: bash apps/ci/ci-delete-old-ccache.sh
+
       - name: ccache stats (after)
         shell: bash
-        run: ccache -s || true
+        run: |
+          ccache -s || true
+          echo
+          echo "==== Cache results of this build ===="
+          grep -o 'Result: .*' "$CCACHE_LOGFILE" | sort | uniq -c | sort -nr || true

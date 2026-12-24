@@ -63,6 +63,13 @@ jobs:
       - name: Save ccache
         if: always() && github.ref == 'refs/heads/master' && steps.build.outcome != 'skipped'
         uses: actions/cache/save@v6
+        id: save_ccache
         with:
           path: ~/Library/Caches/ccache
           key: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}
+      - name: Delete old ccache
+        if: always() && steps.save_ccache.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: ccache:${{ matrix.os }}:${{ github.ref_name }}-${{ github.run_id }}
+        run: bash apps/ci/ci-delete-old-ccache.sh
