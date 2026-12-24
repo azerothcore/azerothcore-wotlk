@@ -64,6 +64,7 @@
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "MovementTypedefs.h"
+#include "MoveSpline.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvP.h"
@@ -1447,9 +1448,13 @@ uint8 Player::GetChatTag() const
 
 void Player::SendTeleportAckPacket()
 {
+    // A new near teleport replaces one the client has not acked yet: its pending state now holds movement back
+    _nearTeleportAckCounter = GetSession()->GetOrderCounter();
+    _nearTeleportAckOverdue = false;
+
     WorldPacket data(MSG_MOVE_TELEPORT_ACK, 41);
     data << GetPackGUID();
-    data << GetSession()->GetOrderCounter(); // movement counter
+    data << _nearTeleportAckCounter; // movement counter
     BuildMovementPacket(&data);
     SendDirectMessage(&data);
     GetSession()->IncrementOrderCounter();
@@ -1678,6 +1683,8 @@ bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientati
             RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_CHANGE_MAP | AURA_INTERRUPT_FLAG_MOVE | AURA_INTERRUPT_FLAG_TURNING);
 
             SetMapChangeOrderCounter();
+            // the map change replaces a near teleport the client has not acked yet
+            SetNearTeleportAckOverdue(false);
 
             if (!GetSession()->PlayerLogout())
             {
@@ -13336,6 +13343,11 @@ void Player::OnMoveLanding()
         _rootAcked = true;
 }
 
+void Player::SetPendingKnockback(Optional<uint32> counter)
+{
+    _pendingKnockbackCounter = counter;
+}
+
 bool Player::IsRootEnforced() const
 {
     if (!IsImmobilizedState())
@@ -14517,24 +14529,27 @@ void Player::HandleFall(MovementInfo const& movementInfo)
     // calculate total z distance of the fall
     float z_diff = m_lastFallZ - movementInfo.pos.GetPositionZ();
 
-    // A glitched start height must not count more than the reported fall time allows. Starts set server side
-    // (spline falls, vehicle exits, teleports) and transport falls (moving frame) keep the plain height difference.
+    // A glitched start height must not count more than the fall time allows: the longer of the client's fall
+    // timer and the time since the server received the start. Starts set server side (spline falls, vehicle exits,
+    // teleports) and transport falls (moving frame) keep the plain height difference.
     if (m_lastFallFromClient && !movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT) &&
         !m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
     {
+        uint32 const fallTime = std::max(movementInfo.fallTime, getMSTimeDiff(_lastFallServerTime, getMSTime()));
+
         // m_movementInfo is the previous packet here, since relocation runs after HandleFall. zspeed is positive
         // downwards (knockbacks send -speedZ); an upward start is ignored, which can only loosen the bound.
         float startSpeed = 0.0f;
         if (m_movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING) && m_movementInfo.jump.zspeed > 0.0f)
             startSpeed = m_movementInfo.jump.zspeed;
 
-        float maxFallDist = Movement::computeFallElevation(Movement::MSToSec(movementInfo.fallTime) + FALL_TIME_TOLERANCE,
+        float maxFallDist = Movement::computeFallElevation(Movement::MSToSec(fallTime) + FALL_TIME_TOLERANCE,
             false, startSpeed) + FALL_DIST_TOLERANCE;
 
         if (z_diff > maxFallDist)
         {
             LOG_DEBUG("entities.player", "Player::HandleFall: {} fall height {} capped to {} (fallTime {})",
-                GetGUID().ToString(), z_diff, maxFallDist, movementInfo.fallTime);
+                GetGUID().ToString(), z_diff, maxFallDist, fallTime);
             z_diff = maxFallDist;
         }
     }
@@ -14577,6 +14592,11 @@ void Player::HandleFall(MovementInfo const& movementInfo)
         if (IsAlive() && final_damage < original_health)
             UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_FALL_WITHOUT_DYING, uint32(z_diff * 100));
     }
+}
+
+bool Player::IsFallingByClient() const
+{
+    return _clientFallSplineId == movespline->GetId();
 }
 
 void Player::CheckAllAchievementCriteria()

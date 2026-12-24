@@ -50,6 +50,8 @@ namespace
     constexpr float ROOT_MOVE_TOLERANCE = 0.5f;
     constexpr uint32 ROOT_FORBIDDEN_MOVEMENT_FLAGS = MOVEMENTFLAG_MASK_MOVING &
         ~(MOVEMENTFLAG_PITCH_UP | MOVEMENTFLAG_PITCH_DOWN | MOVEMENTFLAG_FALLING | MOVEMENTFLAG_FALLING_FAR);
+    constexpr uint32 FALL_CONTINUING_MOVEMENT_FLAGS = MOVEMENTFLAG_FALLING | MOVEMENTFLAG_SWIMMING |
+        MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_DISABLE_GRAVITY | MOVEMENTFLAG_ONTRANSPORT;
 
     bool IsWithinTransportBoardingRange(Position const& moverPos, Transport const* transport)
     {
@@ -373,17 +375,31 @@ void WorldSession::HandleMoveTeleportAck(WorldPacket& recvData)
     ObjectGuid guid;
     recvData >> guid.ReadAsPacked();
 
-    uint32 flags, time;
-    recvData >> flags >> time; // unused
+    uint32 counter, time;
+    recvData >> counter >> time;
     LOG_DEBUG("network.opcode", "Guid {}", guid.ToString());
-    LOG_DEBUG("network.opcode", "Flags {}, time {}", flags, time / IN_MILLISECONDS);
+    LOG_DEBUG("network.opcode", "Counter {}, time {}", counter, time / IN_MILLISECONDS);
 
-    Player* plMover = _player->m_mover->ToPlayer();
-
-    if (!plMover || !plMover->IsBeingTeleportedNear())
+    // The client acks with its own player, even while it moves another unit (possess, vehicle). The ack of an
+    // earlier teleport is ignored: the client has yet to apply the latest one
+    if (guid != _player->GetGUID() || counter != _player->GetNearTeleportAckCounter())
         return;
 
-    if (guid != plMover->GetGUID())
+    // The server already finished this teleport after the timeout: the client now moves from its destination
+    if (_player->IsNearTeleportAckOverdue())
+    {
+        _player->SetNearTeleportAckOverdue(false);
+        return;
+    }
+
+    CompleteNearTeleport();
+}
+
+void WorldSession::CompleteNearTeleport()
+{
+    Player* plMover = _player;
+
+    if (!plMover->IsBeingTeleportedNear())
         return;
 
     plMover->SetSemaphoreTeleportNear(0);
@@ -445,7 +461,7 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
     Player* plrMover = mover->ToPlayer();
 
     // ignore, waiting processing in WorldSession::HandleMoveWorldportAckOpcode and WorldSession::HandleMoveTeleportAck
-    if (plrMover && plrMover->IsBeingTeleported())
+    if (plrMover && plrMover->IsAwaitingTeleportAck())
     {
         recvData.rfinish();                     // prevent warnings spam
         return;
@@ -739,8 +755,54 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
     return true;
 }
 
+// An ack whose movement ProcessMovementInfo ignored for a pending or unacked near teleport still tells nearby players
+// about the change (speed, collision height, flags, root): they learn it from this relay only. It carries the server's
+// state for after the teleport: position, the status flags TeleportTo keeps, and the transport the player is on.
+// Only ackFlags, the flag a flag ack answers, comes from the client. Like every relay of a client packet it never
+// carries MOVEMENTFLAG_ROOT (ReadMovementInfo strips it): MSG_MOVE_ROOT / MSG_MOVE_UNROOT say it.
+void WorldSession::RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo const& ack,
+                                          uint32 ackFlags, Optional<float> value)
+{
+    if (!plrMover || !plrMover->IsAwaitingTeleportAck() || plrMover->IsBeingTeleportedFar())
+        return;
+
+    MovementInfo relay;
+    relay.guid = plrMover->GetGUID();
+    relay.flags = plrMover->GetUnitMovementFlags() & MOVEMENTFLAG_MASK_HAS_PLAYER_STATUS_OPCODE & ~MOVEMENTFLAG_ROOT;
+    relay.time = getMSTime();
+
+    if (plrMover->IsBeingTeleportedNear())
+        relay.pos.Relocate(plrMover->GetTeleportDest());
+    else
+        relay.pos.Relocate(plrMover->GetPosition());
+
+    if (Transport* transport = plrMover->GetTransport())
+    {
+        float x, y, z, o;
+        relay.pos.GetPosition(x, y, z, o);
+        transport->CalculatePassengerOffset(x, y, z, &o);
+        relay.AddMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+        relay.transport.guid = transport->GetGUID();
+        relay.transport.pos.Relocate(x, y, z, o);
+    }
+
+    relay.RemoveMovementFlag(ackFlags);
+    relay.AddMovementFlag(ack.GetMovementFlags() & ackFlags);
+
+    WorldPacket data(relayOpcode, 64);
+    WriteMovementInfo(&data, &relay);
+    if (value)
+        data << *value;
+
+    plrMover->SendMessageToSet(&data, _player);
+}
+
 bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData)
 {
+    // Positions sent before the client applied a pending teleport are stale: keep the server one until the ack
+    if (plrMover && plrMover->IsAwaitingTeleportAck())
+        return false;
+
     Opcodes opcode = (Opcodes)recvData.GetOpcode();
     if (!VerifyMovementInfo(movementInfo, plrMover, mover, opcode))
         return false;
@@ -798,7 +860,11 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
     }
 
     // fall damage generation (ignore in flight case that can be triggered also at lags in moment teleportation to another map).
-    if (opcode == MSG_MOVE_FALL_LAND && plrMover && !plrMover->IsInFlight())
+    // A fall the client ends without MSG_MOVE_FALL_LAND counts too, unless it ends in water, in the air or on a
+    // transport
+    bool const fallEnded = opcode == MSG_MOVE_FALL_LAND || (plrMover && opcode != MSG_MOVE_START_SWIM &&
+        plrMover->IsFallingByClient() && !movementInfo.HasMovementFlag(FALL_CONTINUING_MOVEMENT_FLAGS));
+    if (fallEnded && plrMover && !plrMover->IsInFlight())
     {
         plrMover->HandleFall(movementInfo);
 
@@ -806,7 +872,7 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
     }
 
     // interrupt parachutes upon falling or landing in water
-    if (opcode == MSG_MOVE_FALL_LAND || opcode == MSG_MOVE_START_SWIM)
+    if (fallEnded || opcode == MSG_MOVE_START_SWIM)
     {
         mover->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LANDING); // Parachutes
 
@@ -839,7 +905,7 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
 
     if (plrMover)
     {
-        if (opcode == MSG_MOVE_FALL_LAND || opcode == MSG_MOVE_START_SWIM)
+        if (fallEnded || opcode == MSG_MOVE_START_SWIM)
             plrMover->OnMoveLanding();
 
         plrMover->UpdateFallInformationIfNeed(movementInfo, opcode);
@@ -878,17 +944,18 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
-    if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
-    {
-        recvData.rfinish();                     // prevent warnings spam
-        return;
-    }
-
     if (opcode == CMSG_MOVE_SET_COLLISION_HGT_ACK)
     {
+        if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
+        {
+            recvData.rfinish();                     // prevent warnings spam
+            RelayAckDuringTeleport(_player, MSG_MOVE_SET_COLLISION_HGT, movementInfo, 0, _player->GetCollisionHeight());
+            return;
+        }
+
         WorldPacket data(MSG_MOVE_SET_COLLISION_HGT, 18);
         WriteMovementInfo(&data, &movementInfo);
-        data << newspeed; // new collision height
+        data << _player->GetCollisionHeight(); // the height the server set, not the client's echo
         mover->SendMessageToSet(&data, _player);
         return;
     }
@@ -916,22 +983,40 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
             return;
     }
 
-    sScriptMgr->AnticheatSetUnderACKmount(_player);
+    // skip all forced speed changes except last and unexpected
+    // in run/mounted case used one ACK and it must be skipped.m_forced_speed_changes[MOVE_RUN} store both.
+    // Counted before the movement is processed: an ack whose movement is ignored still answers its change
+    bool skipSpeedCheck = false;
+    bool const speedChangePending = _player->m_forced_speed_changes[force_move_type] > 0;
+    if (speedChangePending)
+    {
+        --_player->m_forced_speed_changes[force_move_type];
+        skipSpeedCheck = _player->m_forced_speed_changes[force_move_type] > 0;
+    }
 
     SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[move_type];
+
+    if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
+    {
+        recvData.rfinish();                     // prevent warnings spam
+
+        // The speed check below does not run for an ignored ack: relay the speed the server set, not the echo
+        if (speedChangePending)
+            RelayAckDuringTeleport(_player, speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)],
+                movementInfo, 0, _player->GetSpeed(move_type));
+
+        return;
+    }
+
+    sScriptMgr->AnticheatSetUnderACKmount(_player);
+
     WorldPacket data(speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)], 18);
     WriteMovementInfo(&data, &movementInfo);
     data << newspeed;
     mover->SendMessageToSet(&data, _player);
 
-    // skip all forced speed changes except last and unexpected
-    // in run/mounted case used one ACK and it must be skipped.m_forced_speed_changes[MOVE_RUN} store both.
-    if (_player->m_forced_speed_changes[force_move_type] > 0)
-    {
-        --_player->m_forced_speed_changes[force_move_type];
-        if (_player->m_forced_speed_changes[force_move_type] > 0)
-            return;
-    }
+    if (skipSpeedCheck)
+        return;
 
     if (!_player->GetTransport() && std::fabs(_player->GetSpeed(move_type) - newspeed) > 0.01f)
     {
@@ -1003,7 +1088,17 @@ void WorldSession::HandleMoveKnockBackAck(WorldPacket& recvData)
         return;
     }
 
-    recvData.read_skip<uint32>();                          // unk
+    uint32 counter;
+    recvData >> counter;
+
+    // Only the ack of the last knockback the server sent is relayed; old map - async processing, ignore
+    if (!_player->MatchesPendingKnockback(counter) || counter <= _player->GetMapChangeOrderCounter())
+    {
+        recvData.rfinish(); // prevent warnings spam
+        return;
+    }
+
+    _player->SetPendingKnockback(std::nullopt);
 
     MovementInfo movementInfo;
     movementInfo.guid = guid;
@@ -1042,6 +1137,10 @@ void WorldSession::HandleSummonResponseOpcode(WorldPacket& recvData)
     bool agree;
     recvData >> summoner_guid;
     recvData >> agree;
+
+    // The client only accepts a summon while not stunned, fleeing or confused; the summon stays pending
+    if (agree && _player->HasUnitFlag(UNIT_FLAG_STUNNED | UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED))
+        return;
 
     if (agree && _player->IsSummonAsSpectator())
     {
@@ -1214,9 +1313,7 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
-    if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
-        return;
-
+    // Before the movement is processed: an ack whose movement is ignored still answers its root or unroot
     if (plrMover)
     {
         if (opcode == CMSG_FORCE_MOVE_UNROOT_ACK)
@@ -1225,10 +1322,20 @@ void WorldSession::HandleMoveRootAck(WorldPacket& recvData)
             plrMover->OnMoveRootAcked(movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT));
     }
 
+    Opcodes const response = opcode == CMSG_FORCE_MOVE_UNROOT_ACK ? MSG_MOVE_UNROOT : MSG_MOVE_ROOT;
+
+    if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
+    {
+        if (!_player->IsExpectingChangeTransport())
+            RelayAckDuringTeleport(plrMover, response, movementInfo, 0);
+
+        return;
+    }
+
     if (_player->IsExpectingChangeTransport())
         return;
 
-    WorldPacket data(opcode == CMSG_FORCE_MOVE_UNROOT_ACK ? MSG_MOVE_UNROOT : MSG_MOVE_ROOT);
+    WorldPacket data(response);
     WriteMovementInfo(&data, &movementInfo);
     mover->SendMessageToSet(&data, _player);
 }

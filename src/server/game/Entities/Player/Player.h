@@ -2374,8 +2374,12 @@ public:
         m_lastFallTime = time;
         m_lastFallZ = z;
         m_lastFallFromClient = false;
+        _lastFallServerTime = getMSTime();
+        _clientFallSplineId.reset();
     }
     void HandleFall(MovementInfo const& movementInfo);
+    // The client's last movement status was falling, and no server spline has moved the player since
+    [[nodiscard]] bool IsFallingByClient() const;
 
     [[nodiscard]] bool canFlyInZone(uint32 mapid, uint32 zone, SpellInfo const* bySpell);
 
@@ -2694,6 +2698,13 @@ public:
 
     void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
+    [[nodiscard]] uint32 GetNearTeleportAckCounter() const { return _nearTeleportAckCounter; }
+    static constexpr time_t NEAR_TELEPORT_ACK_TIMEOUT = 10; // seconds
+    void UpdateNearTeleportTimeout();
+    // A teleport is pending, or the server finished a near teleport the client has not acked yet
+    [[nodiscard]] bool IsAwaitingTeleportAck() const { return IsBeingTeleported() || _nearTeleportAckOverdue; }
+    [[nodiscard]] bool IsNearTeleportAckOverdue() const { return _nearTeleportAckOverdue; }
+    void SetNearTeleportAckOverdue(bool overdue) { _nearTeleportAckOverdue = overdue; }
 
     static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
     static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
@@ -2704,6 +2715,8 @@ public:
     [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
     [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
     void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
+    void SetPendingKnockback(Optional<uint32> counter);
+    [[nodiscard]] bool MatchesPendingKnockback(uint32 counter) const { return _pendingKnockbackCounter == counter; }
     [[nodiscard]] bool IsRootEnforced() const;
 
     /*********************************************************/
@@ -3045,6 +3058,8 @@ private:
     uint32 m_lastFallTime;
     float  m_lastFallZ;
     bool   m_lastFallFromClient;
+    uint32 _lastFallServerTime = 0;
+    Optional<uint32> _clientFallSplineId;
 
     int32 m_MirrorTimer[MAX_TIMERS];
     uint8 m_MirrorTimerFlags;
@@ -3107,11 +3122,14 @@ private:
     Optional<bool> _pendingCanFlyResync = { };
     Optional<SystemTimePoint> _executingCastRequestQueuedTime = { };
     uint32 _mapChangeOrderCounter;
+    uint32 _nearTeleportAckCounter = 0;
+    bool _nearTeleportAckOverdue = false;
     Optional<uint32> _rootAppliedTime;
     Optional<uint32> _rootLandingGraceStartTime;
     Optional<uint32> _pendingRootCounter;
     Optional<uint32> _pendingUnrootCounter;
     bool _rootAcked = false;
+    Optional<uint32> _pendingKnockbackCounter;
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;
