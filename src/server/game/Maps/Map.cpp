@@ -592,7 +592,7 @@ void Map::AddObjectToPendingUpdateList(WorldObject* obj)
     if (!obj->CanBeAddedToMapUpdateList())
         return;
 
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = obj->ToUpdatableMapObject();
     if (!mapUpdatableObject || mapUpdatableObject->GetUpdateState() != UpdatableMapObject::UpdateState::NotUpdating)
         return;
 
@@ -603,7 +603,7 @@ void Map::AddObjectToPendingUpdateList(WorldObject* obj)
 // Internal use only
 void Map::_AddObjectToUpdateList(WorldObject* obj)
 {
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = obj->ToUpdatableMapObject();
     ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd);
 
     mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::Updating);
@@ -614,12 +614,13 @@ void Map::_AddObjectToUpdateList(WorldObject* obj)
 // Internal use only
 void Map::_RemoveObjectFromUpdateList(WorldObject* obj)
 {
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = obj->ToUpdatableMapObject();
     ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating);
 
     if (obj != _updatableObjectList.back())
     {
-        dynamic_cast<UpdatableMapObject*>(_updatableObjectList.back())->SetMapUpdateListOffset(mapUpdatableObject->GetMapUpdateListOffset());
+        _updatableObjectList.back()->ToUpdatableMapObject()->SetMapUpdateListOffset(
+            mapUpdatableObject->GetMapUpdateListOffset());
         std::swap(_updatableObjectList[mapUpdatableObject->GetMapUpdateListOffset()], _updatableObjectList.back());
     }
 
@@ -632,7 +633,7 @@ void Map::RemoveObjectFromMapUpdateList(WorldObject* obj)
     if (!obj->CanBeAddedToMapUpdateList())
         return;
 
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = obj->ToUpdatableMapObject();
     if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd)
         _pendingAddUpdatableObjectList.erase(obj);
     else if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating)
