@@ -1040,15 +1040,16 @@ struct PendingSpellCastRequest
 {
     uint32 spellId;
     uint32 category;
+    uint8 CastCount;
     WorldPacket requestPacket;
     bool isItem = false;
-    bool cancelInProgress = false;
     uint32 ItemEntry = 0;
     SystemTimePoint QueuedTime;
 
-    PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false, bool cancel = false, uint32 itemEntry = 0)
-        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item) , cancelInProgress(cancel), ItemEntry(itemEntry),
-          QueuedTime(GameTime::GetSystemTime()) {}
+    PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet, bool item = false,
+        uint32 itemEntry = 0)
+        : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
+          ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime()) {}
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -2731,7 +2732,8 @@ public:
     std::deque<PendingSpellCastRequest> SpellQueue;
     PendingSpellCastRequest const* GetCastRequest(uint32 category) const;
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry = 0);
-    void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
+    void ExecuteSpellCastRequest(PendingSpellCastRequest& request);
+    void CancelSpellCastRequests();
     bool CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry = 0);
     [[nodiscard]] Optional<SystemTimePoint> GetQueuedCastEarliestGcdStart() const;
 
