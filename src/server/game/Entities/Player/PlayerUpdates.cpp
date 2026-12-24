@@ -75,6 +75,9 @@ void Player::Update(uint32 p_time)
     // Update cinematic camera (if needed)
     _cinematicMgr.UpdateCinematic(p_time);
 
+    if (RangedTimerRestartPending)
+        RestartRangedTimer();
+
     // used to implement delayed far teleports
     SetMustDelayTeleport(true);
     ProcessSpellQueue();

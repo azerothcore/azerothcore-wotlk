@@ -24,6 +24,7 @@
 #include "BattlegroundMgr.h"
 #include "CharacterDatabaseCleaner.h"
 #include "Chat.h"
+#include "CombatPackets.h"
 #include "Common.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -36,8 +37,8 @@
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "InstanceSaveMgr.h"
-#include "LFGMgr.h"
 #include "Language.h"
+#include "LFGMgr.h"
 #include "Log.h"
 #include "LootItemStorage.h"
 #include "MailMgr.h"
@@ -2843,6 +2844,21 @@ Item* Player::EquipNewItem(uint16 pos, uint32 item, bool update)
     return EquipItem(pos, _item, update);
 }
 
+void Player::RestartRangedTimer()
+{
+    RangedTimerRestartPending = false;
+
+    // The client shows the timer on ranged abilities such as Auto Shot, Shoot, Throw and Deadly Throw
+    WorldPackets::Combat::ResetRangedCombatTimer resetRangedCombatTimer;
+    if (GetWeaponForAttack(RANGED_ATTACK))
+    {
+        resetAttackTimer(RANGED_ATTACK);
+        resetRangedCombatTimer.Timer = getAttackTimer(RANGED_ATTACK);
+    }
+
+    SendDirectMessage(resetRangedCombatTimer.Write());
+}
+
 Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
 {
     AddEnchantmentDurations(pItem);
@@ -2866,6 +2882,17 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
                 AddItemsSetItem(this, pItem);
 
             _ApplyItemMods(pItem, slot, true);
+
+            if (pProto && IsInWorld() && pProto->Class == ITEM_CLASS_WEAPON &&
+                (slot == EQUIPMENT_SLOT_MAINHAND || slot == EQUIPMENT_SLOT_OFFHAND))
+            {
+                // A weapon put into a hand in combat starts with a full swing
+                if (IsInCombat())
+                    resetAttackTimer(slot == EQUIPMENT_SLOT_MAINHAND ? BASE_ATTACK : OFF_ATTACK);
+
+                // The ranged timer restarts out of combat too, in the next update: a swap can change more items
+                RangedTimerRestartPending = true;
+            }
 
             if (pProto && IsInCombat() && (pProto->Class == ITEM_CLASS_WEAPON || pProto->InventoryType == INVTYPE_RELIC) && m_weaponChangeTimer == 0)
             {

@@ -1620,6 +1620,7 @@ public:
     void RegenerateHealth();
     void setRegenTimerCount(uint32 time) {m_regenTimerCount = time;}
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
+    void RestartRangedTimer();
 
     [[nodiscard]] uint32 GetMoney() const { return GetUInt32Value(PLAYER_FIELD_COINAGE); }
     bool ModifyMoney(int32 amount, bool sendError = true);
@@ -2938,6 +2939,7 @@ protected:
 
     uint32 m_drunkTimer;
     uint32 m_weaponChangeTimer;
+    bool RangedTimerRestartPending = false; // a weapon was put into a hand
 
     uint32 m_zoneUpdateId;
     uint32 m_zoneUpdateTimer;
