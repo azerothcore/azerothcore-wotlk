@@ -4637,8 +4637,15 @@ void Spell::update(uint32 difftime)
                     else
                         m_timer -= difftime;
                 }
+                else if (_missileTrajectoryWaitTimer > 0 && !HasUpdatedMissileTrajectory())
+                {
+                    if (difftime >= _missileTrajectoryWaitTimer)
+                        _missileTrajectoryWaitTimer = 0;
+                    else
+                        _missileTrajectoryWaitTimer -= difftime;
+                }
 
-                if (m_timer == 0 && !IsNextMeleeSwingSpell() && !IsAutoRepeat())
+                if (m_timer == 0 && (_missileTrajectoryWaitTimer == 0 || HasUpdatedMissileTrajectory()) && !IsNextMeleeSwingSpell() && !IsAutoRepeat())
                     // don't CheckCast for instant spells - done in spell::prepare, skip duplicate checks, needed for range checks for example
                     cast(!m_casttime);
                 break;
@@ -4988,6 +4995,9 @@ void Spell::SendSpellStart()
     if (m_spellInfo->RuneCostID && m_spellInfo->PowerType == POWER_RUNE)
         castFlags |= CAST_FLAG_NO_GCD; // not needed, but Blizzard sends it
 
+    if (m_targets.HasTraj())
+        castFlags |= CAST_FLAG_ADJUST_MISSILE;
+
     PackedGuid realCasterGUID = m_caster->GetPackGUID();
     if (TempSummon const* tempSummon = unitCaster ? unitCaster->ToTempSummon() : nullptr)
     {
@@ -5027,6 +5037,13 @@ void Spell::SendSpellStart()
     }
 
     m_caster->SendMessageToSet(&data, true);
+
+    // Client-initiated cast-time trajectory spells call StartUpdatingMissileTrajectory on
+    // SMSG_SPELL_START and send CMSG_UPDATE_MISSILE_TRAJECTORY when the cast animation
+    // releases the missile (with a 2000 ms client-side force-release cap). Hold Spell::cast
+    // until that update arrives so SMSG_SPELL_GO does not cancel client trajectory correction.
+    if (m_timer > 0 && m_targets.HasTraj() && m_cast_count != 0)
+        _missileTrajectoryWaitTimer = MISSILE_TRAJECTORY_WAIT_TIMEOUT;
 
     if (!m_spellInfo->IsChanneled() && unitCaster && unitCaster->IsPlayer() && unitCaster->ToPlayer()->NeedSendSpectatorData())
         ArenaSpectator::SendCommand_Spell(unitCaster->FindMap(), unitCaster->GetGUID(), "SPE", m_spellInfo->Id, m_timer);
