@@ -20,7 +20,7 @@ import (
 // stopping combat. The mob kept the rogue as its victim until its 1s threat tick, so it went on
 // hitting the vanished rogue for up to a second before turning to the next player.
 //
-// The rogue stands inside the mob's combat reach, where stealth is always detected: the rogue's
+// The rogue stands within 1.5 yards of the mob, where stealth is always detected: the rogue's
 // threat entry stays online at zero, so only a reselect can move the mob off it. (A rogue the mob
 // cannot see goes offline, and GetCurrentVictim() already reselects for that.)
 //
@@ -41,8 +41,8 @@ func TestThreat_VanishInDungeonDropsAggroWithoutTick(t *testing.T) {
 		spellVanishA = uint32(26888) // its stealth aura
 		spellStealth = uint32(1784)  // cast by the Vanish script
 		mapStockade  = uint32(34)
-		// Crimson Templar's combat reach: inside it the mob detects stealth whatever the levels.
-		detectReach = float32(3.0)
+		// A unit always detects stealth closer than this, whatever the levels.
+		detectReach = float32(1.5)
 		// The tick-bound core switches 0-1s after the cast; a fixed core within one map update.
 		switchWindow = 250 * time.Millisecond
 		trials       = 5
@@ -151,10 +151,23 @@ func TestThreat_VanishInDungeonDropsAggroWithoutTick(t *testing.T) {
 		if obj == nil {
 			e2eharness.Preconditionf(t, "trial %d: mob 0x%X left the rogue's object cache", i, mob)
 		}
-		rx, ry, rz, _ := rogue.Pos()
+		// About 2s into the fight the mob backs off, out of the distance where detection is certain.
 		mx, my, mz := obj.InterpolatedPosition()
+		_, _, _, o, _ := rogue.World.Position()
+		if err := rogue.World.MoveStopAt(mx, my, mz, o); err != nil {
+			e2eharness.HarnessFailf(t, "trial %d: rogue MoveStop onto the mob: %v", i, err)
+		}
+		rogue.FlushWorld(t)
+
+		// GetObject returns a copy, and the mob may have moved since.
+		obj = rogue.World.GetObject(mob)
+		if obj == nil {
+			e2eharness.Preconditionf(t, "trial %d: mob 0x%X left the rogue's object cache", i, mob)
+		}
+		rx, ry, rz, _ := rogue.Pos()
+		mx, my, mz = obj.InterpolatedPosition()
 		if d := e2eharness.Distance3D(rx, ry, rz, mx, my, mz); d >= detectReach {
-			e2eharness.Preconditionf(t, "trial %d: rogue %.1fyd from the mob, outside its %.0fyd combat reach",
+			e2eharness.Preconditionf(t, "trial %d: rogue %.1fyd from the mob, want less than %.1fyd",
 				i, d, detectReach)
 		}
 		if !mate.UnitInCombat(mate.GUID) {

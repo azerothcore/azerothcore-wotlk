@@ -2068,8 +2068,9 @@ bool WorldObject::CanDetectInvisibilityOf(WorldObject const* obj) const
 
 bool WorldObject::CanDetectStealthOf(WorldObject const* obj, bool checkAlert) const
 {
-    // Combat reach is the minimal distance (both in front and behind),
-    //   and it is also used in the range calculation.
+    // A target closer than 1.5 yards is always detected, in front or behind, whatever the combat reach.
+    // This is an approximation, based on measurements from WoW Classic.
+    // Combat reach is only used in the range calculation, for targets in front.
     // One stealth point increases the visibility range by 0.3 yard.
 
     if (!obj->m_stealth.GetFlags())
@@ -2086,7 +2087,8 @@ bool WorldObject::CanDetectStealthOf(WorldObject const* obj, bool checkAlert) co
     if (IsUnit())
         combatReach = ((Unit*)this)->GetCombatReach();
 
-    if (distance < combatReach)
+    constexpr float alwaysDetectDistance = 1.5f;
+    if (IsUnit() && distance < alwaysDetectDistance)
         return true;
 
     // Only check back for units, it does not make sense for gameobjects
