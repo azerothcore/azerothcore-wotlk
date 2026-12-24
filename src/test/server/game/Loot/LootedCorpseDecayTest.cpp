@@ -16,12 +16,18 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "Creature.h"
 #include "GameTime.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
+#include "Player.h"
+#include "SharedDefines.h"
 #include "Spell.h"
+#include "SpellDefines.h"
+#include "SpellInfo.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
