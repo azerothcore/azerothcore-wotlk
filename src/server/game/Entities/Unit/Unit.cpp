@@ -2163,8 +2163,16 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         }
     }
 
+    // The first damage can end a duel, the second one must not kill the loser
+    Unit* duelist = victim->IsPlayer() ? victim : victim->GetCharmer();
+    Player* duelPlayer = duelist ? duelist->ToPlayer() : nullptr;
+    bool const wasInDuel = duelPlayer && duelPlayer->duel;
+
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
     {
+        if (wasInDuel && !duelPlayer->duel)
+            break;
+
         if (!canTakeMeleeDamage() || (!damageInfo->damages[i].damage && !damageInfo->damages[i].absorb && !damageInfo->damages[i].resist))
         {
             continue;
@@ -15754,12 +15762,22 @@ void Unit::_ExitVehicle(Position const* exitPosition)
 
     Player* player = ToPlayer();
 
-    // If player is on mouted duel and exits the mount should immediatly lose the duel
-    if (player && player->duel && player->duel->IsMounted)
-        player->DuelComplete(DUEL_FLED);
-
     Vehicle* vehicle = m_vehicle;
     Unit* vehicleBase = m_vehicle->GetBase();
+
+    // If player is on mounted duel and exits the mount should immediately lose the duel.
+    // The death of the rider or of the mount cancels the duel.
+    if (player && player->duel && player->duel->IsMounted)
+    {
+        if (player->IsAlive() && (!vehicleBase || vehicleBase->IsAlive()))
+            player->DuelComplete(DUEL_FLED);
+        else
+        {
+            player->EndDuelCombat();
+            player->DuelComplete(DUEL_INTERRUPTED);
+        }
+    }
+
     m_vehicle = nullptr;
 
     if (!vehicleBase)

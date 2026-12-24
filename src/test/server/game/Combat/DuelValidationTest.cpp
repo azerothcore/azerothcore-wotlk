@@ -15,18 +15,47 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "DBCStores.h"
-#include "IntegrationTestFixture.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
+#include "ScriptDefines/PlayerScript.h"
+#include "Vehicle.h"
+#include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include <gtest/gtest.h>
 #include <memory>
+#include <optional>
 
 namespace
 {
 constexpr uint32 TEST_MAX_HEALTH = 10000;
 constexpr uint32 TEST_DISPLAY_ID = 90130;
 constexpr uint32 TEST_MODEL_ID = 90130;
+constexpr uint32 TEST_VEHICLE_ID = 90130;
+constexpr uint32 TEST_SEAT_ID = 90130;
+constexpr uint32 RIDE_VEHICLE_SPELL_ID = 46598;
+
+// Keeps how the last duel ended
+class DuelResultCapture : public PlayerScript
+{
+public:
+    DuelResultCapture() : PlayerScript("DuelResultCapture", { PLAYERHOOK_ON_DUEL_END }) { }
+
+    void OnPlayerDuelEnd(Player* /*winner*/, Player* /*loser*/, DuelCompleteType type) override
+    {
+        Result = type;
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new DuelResultCapture();
+    }
+
+    inline static DuelResultCapture* Instance = nullptr;
+    inline static std::optional<DuelCompleteType> Result;
+};
 
 // Two players, a creature that takes no part in their duel, and a mount and a pet for mounted duels
 class DuelValidationTest : public IntegrationTestFixture
@@ -46,10 +75,22 @@ protected:
         displayInfo->ModelId = TEST_MODEL_ID;
         displayInfo->scale = 1.0f;
         sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, displayInfo);
+
+        auto* seat = new VehicleSeatEntry{};
+        seat->m_ID = TEST_SEAT_ID;
+        seat->m_flags = VEHICLE_SEAT_FLAG_CAN_ENTER_OR_EXIT;
+        sVehicleSeatStore.SetEntry(TEST_SEAT_ID, seat);
+
+        auto* vehicle = new VehicleEntry{};
+        vehicle->m_ID = TEST_VEHICLE_ID;
+        vehicle->m_seatID[0] = TEST_SEAT_ID;
+        sVehicleStore.SetEntry(TEST_VEHICLE_ID, vehicle);
     }
 
     static void TearDownTestSuite()
     {
+        sVehicleStore.SetEntry(TEST_VEHICLE_ID, nullptr);
+        sVehicleSeatStore.SetEntry(TEST_SEAT_ID, nullptr);
         sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, nullptr);
         sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, nullptr);
     }
@@ -57,6 +98,8 @@ protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
+        DuelResultCapture::EnsureRegistered();
+        DuelResultCapture::Result.reset();
 
         if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
             (new IdleMovementFactory())->RegisterSelf();
@@ -79,6 +122,12 @@ protected:
 
     void TearDown() override
     {
+        if (_duelist->GetVehicle())
+            _duelist->_ExitVehicle();
+
+        if (_mount->GetVehicleKit())
+            _mount->RemoveVehicleKit();
+
         for (TestPlayer* player : { _duelist, _opponent })
         {
             player->AttackStop();
@@ -103,6 +152,8 @@ protected:
         TestPlayer* player = CreateTestPlayer(guidLow, name);
         player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         player->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+        player->SetUInt32Value(UNIT_FIELD_DISPLAYID, TEST_DISPLAY_ID);
+        player->SetUInt32Value(UNIT_FIELD_NATIVEDISPLAYID, TEST_DISPLAY_ID);
         player->SetPhaseMask(1, false);
         player->SetLevel(80);
         player->SetMaxHealth(TEST_MAX_HEALTH);
@@ -125,11 +176,46 @@ protected:
         _duelist->duel->State = _opponent->duel->State = state;
     }
 
+    // A weapon can deal two kinds of damage in one hit
+    void HitWithTwoDamages(Unit* victim)
+    {
+        CalcDamageInfo hit{};
+        hit.attacker = _opponent;
+        hit.target = victim;
+        hit.damages[0].damageSchoolMask = SPELL_SCHOOL_MASK_NORMAL;
+        hit.damages[0].damage = TEST_MAX_HEALTH;
+        hit.damages[1].damageSchoolMask = SPELL_SCHOOL_MASK_NATURE;
+        hit.damages[1].damage = 20;
+        hit.attackType = BASE_ATTACK;
+        hit.TargetState = VICTIMSTATE_HIT;
+        hit.hitOutCome = MELEE_HIT_NORMAL;
+        _opponent->DealMeleeDamage(&hit, false);
+    }
+
+    // Seats the duelist on the mount with a CONTROL_VEHICLE aura, like a tournament mount does
+    void RideMount()
+    {
+        _rideInfo = SpellInfoBuilder()
+            .WithId(RIDE_VEHICLE_SPELL_ID)
+            .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_CONTROL_VEHICLE)
+            .WithEffectBasePoints(0, 0)
+            .WithEffectDieSides(0, 1)
+            .BuildUnique();
+        _rideDuration.Duration[0] = _rideDuration.Duration[1] = _rideDuration.Duration[2] = -1;
+        _rideInfo->DurationEntry = &_rideDuration;
+
+        ASSERT_TRUE(_mount->CreateVehicleKit(TEST_VEHICLE_ID, 12346));
+        ASSERT_NE(_duelist->AddAura(_rideInfo.get(), 0x1, _mount), nullptr);
+        ASSERT_EQ(_duelist->GetVehicleBase(), _mount);
+    }
+
     static void Hit(Unit* attacker, Unit* victim, uint32 damage)
     {
         Unit::DealDamage(attacker, victim, damage, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
     }
 
+    SpellDurationEntry _rideDuration{};
+    std::unique_ptr<SpellInfo> _rideInfo;
     TestPlayer* _duelist = nullptr;
     TestPlayer* _opponent = nullptr;
     TestCreature* _creature = nullptr;
@@ -187,6 +273,7 @@ TEST_F(DuelValidationTest, OpponentPetEndsMountedDuelWithoutKillingMount)
 
     EXPECT_TRUE(_mount->IsAlive());
     EXPECT_EQ(_mount->GetHealth(), 1u);
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_WON);
     EXPECT_EQ(_duelist->duel, nullptr);
     EXPECT_EQ(_opponent->duel, nullptr);
 }
@@ -207,4 +294,69 @@ TEST_F(DuelValidationTest, LethalHitBeforeDuelStartsKills)
         EXPECT_EQ(_duelist->duel, nullptr);
         EXPECT_EQ(_opponent->duel, nullptr);
     }
+}
+
+TEST_F(DuelValidationTest, SecondDamageOfDecidingHitDoesNotKillLoser)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+
+    HitWithTwoDamages(_duelist);
+
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_WON);
+    EXPECT_TRUE(_duelist->IsAlive());
+    EXPECT_EQ(_duelist->GetHealth(), 1u);
+}
+
+TEST_F(DuelValidationTest, SecondDamageOfDecidingHitDoesNotKillLoserOnPassengerMount)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS);
+    _duelist->AddUnitTypeMask(UNIT_MASK_VEHICLE);
+
+    HitWithTwoDamages(_duelist);
+
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_WON);
+    EXPECT_TRUE(_duelist->IsAlive());
+    EXPECT_EQ(_duelist->GetHealth(), 1u);
+}
+
+TEST_F(DuelValidationTest, SecondDamageOfDecidingHitDoesNotKillDuelMount)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS, true);
+
+    HitWithTwoDamages(_mount);
+
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_WON);
+    EXPECT_TRUE(_mount->IsAlive());
+    EXPECT_EQ(_mount->GetHealth(), 1u);
+}
+
+TEST_F(DuelValidationTest, DeathOfMountCancelsDuelAndStopsFight)
+{
+    SetDuel(DUEL_STATE_COUNTDOWN, true);
+    RideMount();
+    _opponent->Attack(_duelist, false);
+    ASSERT_EQ(_opponent->GetVictim(), _duelist);
+
+    Hit(_opponent, _mount, TEST_MAX_HEALTH);
+
+    EXPECT_FALSE(_mount->IsAlive());
+    EXPECT_EQ(_duelist->GetVehicle(), nullptr);
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_INTERRUPTED);
+    EXPECT_EQ(_duelist->duel, nullptr);
+    EXPECT_EQ(_opponent->GetVictim(), nullptr);
+}
+
+TEST_F(DuelValidationTest, DeathOfRiderCancelsMountedDuel)
+{
+    SetDuel(DUEL_STATE_IN_PROGRESS, true);
+    RideMount();
+
+    // A dying rider is already dead before leaving the mount
+    _duelist->setDeathState(DeathState::JustDied);
+    ASSERT_NE(_duelist->duel, nullptr);
+    _duelist->ExitVehicle();
+
+    EXPECT_TRUE(_mount->IsAlive());
+    EXPECT_EQ(DuelResultCapture::Result, DUEL_INTERRUPTED);
+    EXPECT_EQ(_duelist->duel, nullptr);
 }
