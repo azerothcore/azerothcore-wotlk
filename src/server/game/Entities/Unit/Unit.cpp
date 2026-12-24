@@ -14282,6 +14282,16 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
 
         AddUnitState(state);
 
+        // The client leaves its auto attack mode on this message, so send it only when an attack stops
+        auto pauseMeleeAttack = [this]()
+        {
+            if (!HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+                return;
+
+            ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
+            SendMeleeAttackStop(GetVictim());
+        };
+
         // A fear or confuse aura that has to wait for another state starts no movement yet, but the client must know it
         bool waiting = false;
         switch (state)
@@ -14296,8 +14306,7 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             case UNIT_STATE_CONFUSED:
                 if (!HasUnitState(UNIT_STATE_STUNNED))
                 {
-                    ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
-                    SendMeleeAttackStop();
+                    pauseMeleeAttack();
                     // SendAutoRepeatCancel ?
                     SetConfused(true);
                 }
@@ -14308,8 +14317,7 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             case UNIT_STATE_FLEEING:
                 if (!HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED))
                 {
-                    ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
-                    SendMeleeAttackStop();
+                    pauseMeleeAttack();
                     // SendAutoRepeatCancel ?
                     SetFeared(true, source, isFear);
                 }
