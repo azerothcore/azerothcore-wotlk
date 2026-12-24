@@ -46,11 +46,14 @@
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "DynamicVisibility.h"
+#include "Errors.h"
 #include "GameEventMgr.h"
 #include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "GridNotifiersImpl.h"
+#include "GridTerrainData.h"
+#include "GridTerrainLoader.h"
 #include "GroupMgr.h"
 #include "GuildMgr.h"
 #include "IPLocation.h"
@@ -62,6 +65,7 @@
 #include "LootItemStorage.h"
 #include "LootMgr.h"
 #include "M2Stores.h"
+#include "MMapMgr.h"
 #include "MailMgr.h"
 #include "MapMgr.h"
 #include "Metric.h"
@@ -104,6 +108,7 @@
 #include <boost/asio/ip/address.hpp>
 #include <cmath>
 #include <ctime>
+#include <filesystem>
 
 std::atomic_long World::_stopEvent = false;
 std::atomic<uint8> World::_exitCode = SHUTDOWN_EXIT_CODE;
@@ -282,6 +287,8 @@ void World::LoadConfigSettings(bool reload)
     {
         _dataPath = dataPath;
         LOG_INFO("server.loading", "Using DataDir {}", _dataPath);
+        for (std::string const& line : GridTerrainLoader::GetExpectedVersions())
+            LOG_INFO("server.loading", "{}", line);
     }
 
     bool const enableIndoor = getBoolConfig(CONFIG_VMAP_INDOOR_CHECK);
@@ -327,19 +334,87 @@ void World::SetInitialWorldSettings()
 
     if (!sConfigMgr->isDryRun())
     {
-        ///- Check the existence of the map files for all starting areas.
-        if (!MapMgr::ExistMapAndVMap(MAP_EASTERN_KINGDOMS, -6240.32f, 331.033f)
-                || !MapMgr::ExistMapAndVMap(MAP_EASTERN_KINGDOMS, -8949.95f, -132.493f)
-                || !MapMgr::ExistMapAndVMap(MAP_KALIMDOR, -618.518f, -4251.67f)
-                || !MapMgr::ExistMapAndVMap(MAP_EASTERN_KINGDOMS, 1676.35f, 1677.45f)
-                || !MapMgr::ExistMapAndVMap(MAP_KALIMDOR, 10311.3f, 832.463f)
-                || !MapMgr::ExistMapAndVMap(MAP_KALIMDOR, -2917.58f, -257.98f)
-                || (getIntConfig(CONFIG_EXPANSION) && (
-                        !MapMgr::ExistMapAndVMap(MAP_OUTLAND, 10349.6f, -6357.29f) ||
-                        !MapMgr::ExistMapAndVMap(MAP_OUTLAND, -3961.64f, -13931.2f))))
+        ///- Check that DataDir points to an existing, non-empty directory before looking for map files in it.
+        std::error_code ec;
+        if (!std::filesystem::is_directory(_dataPath, ec))
         {
-            LOG_ERROR("server.loading", "Failed to find map files for starting areas");
+            LOG_FATAL("server.loading", "DataDir '{}' does not exist or is not a directory{}. "
+                "Check the DataDir setting in worldserver.conf.",
+                _dataPath, ec ? Acore::StringFormat(" ({})", ec.message()) : "");
+            Acore::WaitBeforeErrorExit();
             exit(1);
+        }
+
+        if (std::filesystem::is_empty(_dataPath, ec) || ec)
+        {
+            LOG_FATAL("server.loading", "DataDir '{}' {}. Place the extracted dbc/, maps/, vmaps/ and mmaps/ "
+                "folders inside it, or check the DataDir setting in worldserver.conf.",
+                _dataPath, ec ? Acore::StringFormat("can't be read ({})", ec.message()) : "is empty");
+            Acore::WaitBeforeErrorExit();
+            exit(1);
+        }
+
+        ///- Check the existence of the map files for all starting areas.
+        struct StartingArea { uint32 MapId; float X; float Y; };
+        std::vector<StartingArea> startingAreas =
+        {
+            { MAP_EASTERN_KINGDOMS, -6240.32f, 331.033f },
+            { MAP_EASTERN_KINGDOMS, -8949.95f, -132.493f },
+            { MAP_KALIMDOR, -618.518f, -4251.67f },
+            { MAP_EASTERN_KINGDOMS, 1676.35f, 1677.45f },
+            { MAP_KALIMDOR, 10311.3f, 832.463f },
+            { MAP_KALIMDOR, -2917.58f, -257.98f }
+        };
+
+        if (getIntConfig(CONFIG_EXPANSION))
+        {
+            startingAreas.push_back({ MAP_OUTLAND, 10349.6f, -6357.29f });
+            startingAreas.push_back({ MAP_OUTLAND, -3961.64f, -13931.2f });
+        }
+
+        bool vmapWarningShown = false;
+        bool mmapWarningShown = !getBoolConfig(CONFIG_ENABLE_MMAPS);
+        for (StartingArea const& area : startingAreas)
+        {
+            GridCoord const grid = Acore::ComputeGridCoord(area.X, area.Y);
+
+            // Maps are required, an outdated one is not loaded and leaves the grid without terrain
+            TerrainMapDataReadResult const mapResult =
+                GridTerrainLoader::CheckMap(area.MapId, grid.x_coord, grid.y_coord);
+            if (mapResult != TerrainMapDataReadResult::Success)
+            {
+                if (mapResult == TerrainMapDataReadResult::InvalidMagic)
+                    LOG_FATAL("server.loading", "Map files in '{}maps/' are outdated (first found for map {}, grid {}, "
+                        "{}). They are not loaded, so height, water and zone checks would not work. "
+                        "Re-extract your maps with the tools built from this core.",
+                        _dataPath, area.MapId, grid.x_coord, grid.y_coord);
+                else
+                    LOG_FATAL("server.loading", "Map file '{}maps/{:03}{:02}{:02}.map' for a starting area is missing "
+                        "or can't be read. Extract your maps with the tools built from this core, or check the DataDir "
+                        "setting in worldserver.conf.", _dataPath, area.MapId, grid.x_coord, grid.y_coord);
+
+                Acore::WaitBeforeErrorExit();
+                exit(1);
+            }
+
+            // VMaps and MMaps are optional, keep running without them
+            if (!vmapWarningShown && !GridTerrainLoader::ExistVMap(area.MapId, grid.x_coord, grid.y_coord))
+            {
+                LOG_WARN("server.loading", "VMap files in '{}vmaps/' are missing or outdated (first found for map {}, "
+                    "grid {}, {}). Line of sight, height and indoor checks will not work correctly. "
+                    "Re-extract your VMaps with the tools built from this core.",
+                    _dataPath, area.MapId, grid.x_coord, grid.y_coord);
+                vmapWarningShown = true;
+            }
+
+            if (!mmapWarningShown && !MMAP::MMapMgr::ExistTile(area.MapId, grid.x_coord, grid.y_coord))
+            {
+                LOG_WARN("server.loading", "MMap files in '{}mmaps/' are missing or outdated (first found for map {}, "
+                    "grid {}, {}). Creatures will not use pathfinding there. Re-generate your MMaps with the tools "
+                    "built from this core, or set MoveMaps.Enable = 0 in worldserver.conf.",
+                    _dataPath, area.MapId, grid.x_coord, grid.y_coord);
+                mmapWarningShown = true;
+            }
         }
     }
 
@@ -353,7 +428,13 @@ void World::SetInitialWorldSettings()
     LOG_INFO("server.loading", " ");
     LOG_INFO("server.loading", "Loading Acore Strings...");
     if (!sObjectMgr->LoadAcoreStrings())
-        exit(1);                                            // Error message displayed in function already
+    {
+        // The function only logs a warning, because it is also used by the reload command
+        LOG_FATAL("server.loading", "The `acore_string` table of the world database is empty. "
+            "The server can't start without it, re-import the world database.");
+        Acore::WaitBeforeErrorExit();
+        exit(1);
+    }
 
     LOG_INFO("server.loading", "Loading Module Strings...");
     sObjectMgr->LoadModuleStrings();
@@ -1125,7 +1206,9 @@ void World::DetectDBCLang()
 
     if (default_locale >= TOTAL_LOCALES)
     {
-        LOG_ERROR("server.loading", "Unable to determine your DBC Locale! (corrupt DBC?)");
+        LOG_FATAL("server.loading", "Unable to determine your DBC locale. The DBC files in '{}dbc/' may be missing "
+            "or corrupt, re-extract them with the tools built from this core.", _dataPath);
+        Acore::WaitBeforeErrorExit();
         exit(1);
     }
 

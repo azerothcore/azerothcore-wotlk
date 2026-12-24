@@ -17,6 +17,8 @@
 
 #include "MySQLConnection.h"
 #include "DatabaseWorker.h"
+#include "Duration.h"
+#include "Errors.h"
 #include "Log.h"
 #include "MySQLHacks.h"
 #include "MySQLPreparedStatement.h"
@@ -150,13 +152,7 @@ uint32 MySQLConnection::Open()
 
     if (m_Mysql)
     {
-        if (!m_reconnecting)
-        {
-            LOG_INFO("sql.sql", "MySQL client library: {}", mysql_get_client_info());
-            LOG_INFO("sql.sql", "MySQL server ver: {} ", mysql_get_server_info(m_Mysql));
-        }
-
-        LOG_INFO("sql.sql", "Connected to MySQL database at {}", host);
+        // The pool logs the first connect once for all its connections, _HandleMySQLErrno logs a reconnect
         mysql_autocommit(m_Mysql, 1);
 
         // set connection properties to UTF8 to properly handle locales for different
@@ -647,7 +643,7 @@ bool MySQLConnection::_HandleMySQLErrno(uint32 errNo, char const* err, uint8 att
                 {
                     str = "Could not re-prepare statements!";
                     LOG_FATAL("sql.sql", "{}", str);
-                    std::this_thread::sleep_for(10s);
+                    std::this_thread::sleep_for(Seconds(Acore::ERROR_EXIT_DELAY_SECONDS));
                     ABORT("{}\n\n[{}] {}", str, errNo, err);
                 }
 
@@ -676,7 +672,7 @@ bool MySQLConnection::_HandleMySQLErrno(uint32 errNo, char const* err, uint8 att
                 LOG_FATAL("sql.sql", "{}", str);
 
                 // We could also initiate a shutdown through using std::raise(SIGTERM)
-                std::this_thread::sleep_for(10s);
+                std::this_thread::sleep_for(Seconds(Acore::ERROR_EXIT_DELAY_SECONDS));
                 ABORT("{}\n\n[{}] {}", str, errNo, err);
             }
             else
@@ -702,13 +698,13 @@ bool MySQLConnection::_HandleMySQLErrno(uint32 errNo, char const* err, uint8 att
         case ER_NO_SUCH_TABLE:
             str = "Your database structure is not up to date. Please make sure you've executed all queries in the sql/updates folders.";
             LOG_FATAL("sql.sql", "{}", str);
-            std::this_thread::sleep_for(10s);
+            std::this_thread::sleep_for(Seconds(Acore::ERROR_EXIT_DELAY_SECONDS));
             ABORT("{}\n\n[{}] {}", str, errNo, err);
             return false;
         case ER_PARSE_ERROR:
             str = "Error while parsing SQL. Core fix required.";
             LOG_FATAL("sql.sql", "{}", str);
-            std::this_thread::sleep_for(10s);
+            std::this_thread::sleep_for(Seconds(Acore::ERROR_EXIT_DELAY_SECONDS));
             ABORT("{}\n\n[{}] {}", str, errNo, err);
             return false;
         default:

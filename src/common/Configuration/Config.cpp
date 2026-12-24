@@ -101,7 +101,7 @@ namespace
 
         if (IsAppConfig(filename))
         {
-            fmt::print("{}\n", message);
+            fmt::print(stderr, "{}\n", message);
         }
         else
         {
@@ -114,13 +114,14 @@ namespace
     {
         std::string message = Acore::StringFormat(std::forward<Format>(fmt), std::forward<Args>(args)...);
 
+        // Logging starts after the first config load, until then app config messages are printed directly
         switch (severity)
         {
             case ConfigSeverity::Skip:
                 return;
             case ConfigSeverity::Warn:
             {
-                if (IsAppConfig(filename))
+                if (IsAppConfig(filename) && !sLog->ShouldLog("server.loading", LOG_LEVEL_WARN))
                     fmt::print("{}\n", message);
 
                 LOG_WARN("server.loading", message);
@@ -128,8 +129,8 @@ namespace
             }
             case ConfigSeverity::Error:
             {
-                if (IsAppConfig(filename))
-                    fmt::print("{}\n", message);
+                if (IsAppConfig(filename) && !sLog->ShouldLog("server.loading", LOG_LEVEL_ERROR))
+                    fmt::print(stderr, "{}\n", message);
 
                 LOG_ERROR("server.loading", message);
                 return;
@@ -137,7 +138,7 @@ namespace
             case ConfigSeverity::Fatal:
             {
                 if (IsAppConfig(filename))
-                    fmt::print("{}\n", message);
+                    fmt::print(stderr, "{}\n", message);
 
                 LOG_FATAL("server.loading", message);
                 ABORT(message);

@@ -107,6 +107,11 @@ uint32 ModuleDatabasePool::Open()
         return error;
     }
 
+    LOG_INFO("sql.driver", "DatabasePool '{}' opened successfully at {} (MySQL server version: {}). "
+        "{} total connections running.", _connectionInfo.database, _connectionInfo.host,
+        _connections[IDX_SYNCH].front()->GetServerInfo(),
+        _connections[IDX_SYNCH].size() + _connections[IDX_ASYNC].size());
+
     return 0;
 }
 

@@ -19,7 +19,6 @@
 #include "Chat.h"
 #include "DatabaseEnv.h"
 #include "GridDefines.h"
-#include "GridTerrainLoader.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
 #include "LFGMgr.h"
@@ -301,12 +300,6 @@ void MapMgr::Update(uint32 diff)
 
 void MapMgr::DoDelayedMovesAndRemoves()
 {
-}
-
-bool MapMgr::ExistMapAndVMap(uint32 mapid, float x, float y)
-{
-    GridCoord p = Acore::ComputeGridCoord(x, y);
-    return GridTerrainLoader::ExistMap(mapid, p.x_coord, p.y_coord) && GridTerrainLoader::ExistVMap(mapid, p.x_coord, p.y_coord);
 }
 
 bool MapMgr::IsValidMAP(uint32 mapid, bool startUp)

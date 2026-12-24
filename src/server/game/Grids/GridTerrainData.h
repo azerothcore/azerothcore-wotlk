@@ -19,8 +19,10 @@
 #define GRID_TERRAIN_DATA_H
 
 #include "Common.h"
-#include <fstream>
+#include "Optional.h"
 #include <G3D/Plane.h>
+#include <array>
+#include <fstream>
 #include <memory>
 
 #define MAX_HEIGHT            100000.0f                     // can be use for find ground height at surface

@@ -95,8 +95,11 @@ uint32 DatabaseWorkerPool<T>::Open()
 
     if (!error)
     {
-        LOG_INFO("sql.driver", "DatabasePool '{}' opened successfully. {} total connections running.",
-            GetDatabaseName(), (_connections[IDX_SYNCH].size() + _connections[IDX_ASYNC].size()));
+        auto const& connections = _connections[IDX_SYNCH].empty() ? _connections[IDX_ASYNC] : _connections[IDX_SYNCH];
+        LOG_INFO("sql.driver", "DatabasePool '{}' opened successfully at {} (MySQL server version: {}). "
+            "{} total connections running.", GetDatabaseName(), _connectionInfo->host,
+            connections.empty() ? "unknown" : connections.front()->GetServerInfo(),
+            _connections[IDX_SYNCH].size() + _connections[IDX_ASYNC].size());
     }
 
     LOG_INFO("sql.driver", " ");

@@ -21,6 +21,7 @@
 #include "QueryResult.h"
 #include "Resolver.h"
 #include "SteadyTimer.h"
+#include "StringFormat.h"
 #include "Util.h"
 #include <boost/asio/ip/tcp.hpp>
 #include <memory>
@@ -146,6 +147,8 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
 
     _realms.clear();
 
+    std::set<RealmHandle> hiddenRealms;
+
     // Circle through results and add them to the realm map
     if (result)
     {
@@ -159,6 +162,28 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
                 std::string localAddressString = fields[3].Get<std::string>();
                 std::string localSubmaskString = fields[4].Get<std::string>();
                 uint16 port = fields[5].Get<uint16>();
+                auto flag = RealmFlags(fields[7].Get<uint8>());
+                uint32 build = fields[11].Get<uint32>();
+
+                RealmHandle id{ realmId };
+                uint8 icon = fields[6].Get<uint8>();
+                uint8 realmTimezone = fields[8].Get<uint8>();
+                uint8 allowedSecurityLevel = fields[9].Get<uint8>();
+                std::string const realmInfo = Realm::FormatInfo(realmId, name, GetBuildVersion(build),
+                    externalAddressString, localAddressString, port, icon, realmTimezone, allowedSecurityLevel);
+
+                // A worldserver sets version mismatch while it loads and the authserver sets offline when it starts.
+                // Both together: the worldserver is still loading or stopped while loading. Not sent to the clients
+                if (flag == (REALM_FLAG_VERSION_MISMATCH | REALM_FLAG_OFFLINE))
+                {
+                    if (!_hiddenRealms.count(id))
+                        LOG_WARN("server.authserver", "Hidden realm: {}. It has flag 3 (offline and version mismatch) "
+                            "in the realmlist table. It is shown again once its worldserver is started, or has "
+                            "finished loading.", realmInfo);
+
+                    hiddenRealms.insert(id);
+                    continue;
+                }
 
                 Optional<boost::asio::ip::tcp::endpoint> externalAddress = _resolver->Resolve(boost::asio::ip::tcp::v4(), externalAddressString, "");
                 if (!externalAddress)
@@ -181,8 +206,6 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
                     continue;
                 }
 
-                uint8 icon = fields[6].Get<uint8>();
-
                 if (icon == REALM_TYPE_FFA_PVP)
                 {
                     icon = REALM_TYPE_PVP;
@@ -193,24 +216,18 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
                     icon = REALM_TYPE_NORMAL;
                 }
 
-                auto flag = RealmFlags(fields[7].Get<uint8>());
-                uint8 realmTimezone = fields[8].Get<uint8>();
-                uint8 allowedSecurityLevel = fields[9].Get<uint8>();
                 float pop = fields[10].Get<float>();
-                uint32 build = fields[11].Get<uint32>();
-
-                RealmHandle id{ realmId };
 
                 UpdateRealm(id, build, name, externalAddress->address(), localAddress->address(), localSubmask->address(), port, icon, flag,
                     realmTimezone, (allowedSecurityLevel <= SEC_ADMINISTRATOR ? AccountTypes(allowedSecurityLevel) : SEC_ADMINISTRATOR), pop);
 
                 if (!existingRealms.count(id))
                 {
-                    LOG_INFO("server.authserver", "Added realm \"{}\" at {}:{}.", name, externalAddressString, port);
+                    LOG_INFO("server.authserver", "Added realm: {}", realmInfo);
                 }
                 else
                 {
-                    LOG_DEBUG("server.authserver", "Updating realm \"{}\" at {}:{}.", name, externalAddressString, port);
+                    LOG_DEBUG("server.authserver", "Updating realm: {}", realmInfo);
                 }
 
                 existingRealms.erase(id);
@@ -224,7 +241,10 @@ void RealmList::UpdateRealms(boost::system::error_code const& error)
     }
 
     for (auto itr = existingRealms.begin(); itr != existingRealms.end(); ++itr)
-        LOG_INFO("server.authserver", "Removed realm \"{}\".", itr->second);
+        LOG_INFO("server.authserver", "Removed realm: [{}] \"{}\"", itr->first.Realm, itr->second);
+
+    // Rebuilt on every update, so a realm that was deleted or shown again is warned about the next time it is hidden
+    _hiddenRealms = std::move(hiddenRealms);
 
     if (_updateInterval)
     {
@@ -255,4 +275,13 @@ RealmBuildInfo const* RealmList::GetBuildInfo(uint32 build) const
     }
 
     return nullptr;
+}
+
+std::string RealmList::GetBuildVersion(uint32 build) const
+{
+    if (RealmBuildInfo const* info = GetBuildInfo(build))
+        return Acore::StringFormat("{}.{}.{}{}", info->MajorVersion, info->MinorVersion, info->BugfixVersion,
+            info->HotfixVersion.data());
+
+    return Acore::StringFormat("build {}", build);
 }

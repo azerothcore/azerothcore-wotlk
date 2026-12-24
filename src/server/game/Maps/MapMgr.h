@@ -84,7 +84,6 @@ public:
     //void LoadGrid(int mapid, int instId, float x, float y, WorldObject const* obj, bool no_unload = false);
     void UnloadAll();
 
-    static bool ExistMapAndVMap(uint32 mapid, float x, float y);
     static bool IsValidMAP(uint32 mapid, bool startUp);
 
     static bool IsValidMapCoord(uint32 mapid, Position const& pos)
