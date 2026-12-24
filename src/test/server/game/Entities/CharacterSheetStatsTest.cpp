@@ -347,3 +347,28 @@ TEST_F(CharacterSheetStatsTest, PlayerAttackPowerHookDeltaPreservesTotal)
     EXPECT_EQ(GetAttackPowerModPosField(player, false), 200);
     EXPECT_EQ(GetAttackPowerModNegField(player, false), -80);
 }
+
+// Arcane Fortitude (rank 3) gives armor, its school mask is physical
+TEST_F(CharacterSheetStatsTest, ArmorFromIntellectAddsNoHolyResistance)
+{
+    TestPlayer* player = CreateTestPlayer();
+    ConfigureCaster(player, 80);
+    player->SetStat(STAT_INTELLECT, 1000);
+
+    auto fortitudeInfo = SpellInfoBuilder()
+        .WithId(9050134)
+        .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_OF_STAT_PERCENT)
+        .WithEffectBasePoints(0, 150)
+        .WithEffectMiscValue(0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+    fortitudeInfo->Effects[EFFECT_0].MiscValueB = STAT_INTELLECT;
+
+    Aura* fortitude = player->AddAura(fortitudeInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(fortitude, nullptr);
+
+    player->UpdateAllResistances();
+
+    EXPECT_EQ(player->GetResistance(SPELL_SCHOOL_HOLY), 0u);
+
+    fortitude->Remove();
+}
