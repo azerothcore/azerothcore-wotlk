@@ -259,5 +259,6 @@ TEST_F(BankedQuestItemTest, MasterLooterWithoutTheQuest)
 
     PutAllItemsInBank(Second);
     EXPECT_EQ(OpenLootWindow(Second, RESTRICTED_PERMISSION), 0);
+    EXPECT_EQ(OpenLootWindow(First, MASTER_PERMISSION), 0);
     EXPECT_TRUE(Corpse->loot.isLooted());
 }

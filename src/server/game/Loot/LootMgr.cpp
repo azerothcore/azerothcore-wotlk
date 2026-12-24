@@ -1368,8 +1368,10 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
                             const_cast<QuestItem*>(&(*qi))->is_looted = true;
                             if (!isNeededByOthers)
                             {
+                                // Nobody who could loot it needs it now, so hide it from the master looter too
                                 l.LowerUnlootedCount(item);
                                 item.is_counted = false;
+                                item.is_looted = !item.freeforall;
                             }
                             continue;
                         }
