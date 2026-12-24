@@ -24,6 +24,7 @@
 #include "BattlegroundMgr.h"
 #include "CharacterDatabaseCleaner.h"
 #include "Chat.h"
+#include "CombatPackets.h"
 #include "Common.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -2870,7 +2871,19 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
             // A weapon put into a hand in combat starts with a full swing
             if (pProto && IsInCombat() && pProto->Class == ITEM_CLASS_WEAPON &&
                 (slot == EQUIPMENT_SLOT_MAINHAND || slot == EQUIPMENT_SLOT_OFFHAND))
+            {
                 resetAttackTimer(slot == EQUIPMENT_SLOT_MAINHAND ? BASE_ATTACK : OFF_ATTACK);
+
+                // The ranged timer restarts too, and the client shows it on Auto Shot, Shoot and Throw
+                if (GetWeaponForAttack(RANGED_ATTACK))
+                {
+                    resetAttackTimer(RANGED_ATTACK);
+
+                    WorldPackets::Combat::ResetRangedCombatTimer resetRangedCombatTimer;
+                    resetRangedCombatTimer.Timer = getAttackTimer(RANGED_ATTACK);
+                    SendDirectMessage(resetRangedCombatTimer.Write());
+                }
+            }
 
             if (pProto && IsInCombat() && (pProto->Class == ITEM_CLASS_WEAPON || pProto->InventoryType == INVTYPE_RELIC) && m_weaponChangeTimer == 0)
             {

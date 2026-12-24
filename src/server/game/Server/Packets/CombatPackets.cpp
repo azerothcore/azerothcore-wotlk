@@ -32,3 +32,10 @@ WorldPacket const* WorldPackets::Combat::SAttackStop::Write()
 
     return &_worldPacket;
 }
+
+WorldPacket const* WorldPackets::Combat::ResetRangedCombatTimer::Write()
+{
+    _worldPacket << uint32(Timer);
+
+    return &_worldPacket;
+}
