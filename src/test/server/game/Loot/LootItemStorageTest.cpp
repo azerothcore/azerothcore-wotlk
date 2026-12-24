@@ -16,14 +16,18 @@
  */
 
 #include "DatabaseEnv.h"
+#include "Field.h"
 #include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
+#include "QuestDef.h"
 #include "WorldPacket.h"
 #include <algorithm>
+#include <cstddef>
 #include <vector>
 
 namespace
@@ -32,6 +36,23 @@ constexpr uint32 CONTAINER_ITEM_ID = 987601;
 constexpr uint32 LOOT_ITEM_ID_A = 987602;
 constexpr uint32 LOOT_ITEM_ID_B = 987603;
 constexpr uint32 FILLER_ITEM_ID = 987604;
+constexpr uint32 QUEST_ID = 987605;
+
+// quest_template columns the Quest constructor reads
+constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
+
+// Asks for one LOOT_ITEM_ID_A
+class CollectItemQuest : public Quest
+{
+public:
+    explicit CollectItemQuest(std::vector<::Field> fields = std::vector<::Field>(QUEST_TEMPLATE_FIELDS))
+        : Quest(fields.data())
+    {
+        Id = QUEST_ID;
+        RequiredItemId[0] = LOOT_ITEM_ID_A;
+        RequiredItemCount[0] = 1;
+    }
+};
 
 std::vector<uint32> ExtractStatementIndices(TransactionBase const* trans)
 {
@@ -636,4 +657,32 @@ TEST_F(LootItemStorageTest, AutostoreLastVisibleItemOnUnsavedContainerCleansHidd
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEMCONTAINER_CONTAINER));
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_REP_INVENTORY_ITEM));
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_REP_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, ReloadedQuestItemIsNotCountedWithTheItemsInTheBank)
+{
+    AddContainerLootTemplate();
+    CollectItemQuest quest;
+    sObjectMgr->AddQuestTemplateForTest(&quest);
+    QuestStatusData status;
+    status.Status = QUEST_STATUS_INCOMPLETE;
+    Looter->getQuestStatusMap()[QUEST_ID] = status;
+    Looter->SetQuestSlot(0, QUEST_ID);
+
+    Item* container = GivePersistedContainer(70019, INVENTORY_SLOT_ITEM_START, false, 0);
+    Loot& loot = container->loot;
+    loot.items[0].needs_quest = true;
+    loot.quest_items.push_back(loot.items[0]);
+    loot.items.clear();
+
+    ReloadContainerLoot(container);
+    EXPECT_EQ(loot.unlootedCount, 1u);
+
+    uint16 const bankSlot = (INVENTORY_SLOT_BAG_0 << 8) | BANK_SLOT_ITEM_START;
+    Looter->BankItem({ ItemPosCount(bankSlot, 1) }, Item::CreateItem(LOOT_ITEM_ID_A, 1, Looter), false);
+    ReloadContainerLoot(container);
+    ASSERT_EQ(loot.quest_items.size(), 1u);
+    EXPECT_EQ(loot.unlootedCount, 0u);
+
+    sObjectMgr->RemoveQuestTemplateForTest(QUEST_ID);
 }

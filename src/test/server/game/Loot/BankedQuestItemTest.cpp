@@ -19,6 +19,7 @@
 #include "Creature.h"
 #include "Define.h"
 #include "Field.h"
+#include "Group.h"
 #include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "ItemTemplate.h"
@@ -26,6 +27,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "SharedDefines.h"
 #include "TestCreature.h"
 #include "TestPlayer.h"
 #include "gtest/gtest.h"
@@ -60,12 +62,32 @@ private:
     }
 };
 
+class MasterLootGroup : public Group
+{
+public:
+    MasterLootGroup(Player* masterLooter, Player* member)
+    {
+        m_guid = ObjectGuid::Create<HighGuid::Group>(9704);
+        m_leaderGuid = masterLooter->GetGUID();
+        m_groupType = GROUPTYPE_NORMAL;
+        m_lootMethod = MASTER_LOOT;
+        m_masterLooterGuid = masterLooter->GetGUID();
+
+        for (Player* player : { masterLooter, member })
+        {
+            m_memberSlots.push_back({ player->GetGUID(), player->GetName(), 0, 0, 0 });
+            player->SetGroup(this, 0);
+        }
+    }
+};
+
 class BankedQuestItemTest : public IntegrationTestFixture
 {
 protected:
     void SetUp() override
     {
         IntegrationTestFixture::SetUp();
+        ON_CALL(*GetWorldMock(), getFloatConfig(CONFIG_GROUP_XP_DISTANCE)).WillByDefault(testing::Return(74.0f));
 
         _itemTemplate.ItemId = TEST_QUEST_ITEM_ID;
         _itemTemplate.Class = ITEM_CLASS_QUEST;
@@ -102,6 +124,10 @@ protected:
 
     void TearDown() override
     {
+        First->SetGroup(nullptr);
+        Second->SetGroup(nullptr);
+        _group.reset();
+
         sObjectMgr->RemoveQuestTemplateForTest(TEST_QUEST_ID);
         _quest.reset();
 
@@ -110,6 +136,15 @@ protected:
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         (*templates)[TEST_QUEST_ITEM_ID] = nullptr;
         templates->resize(_oldTemplateSize);
+    }
+
+    // Puts both players in a group with Master Loot, with First as the master looter
+    void GroupWithMasterLoot() { _group = std::make_unique<MasterLootGroup>(First, Second); }
+
+    void FillLootForBoth()
+    {
+        for (TestPlayer* player : { First, Second })
+            Corpse->loot.FillNotNormalLootFor(player, Corpse);
     }
 
     static void PutAllItemsInBank(Player* player)
@@ -139,6 +174,7 @@ private:
     ItemTemplate _itemTemplate{};
     std::size_t _oldTemplateSize = 0;
     std::unique_ptr<CollectItemsQuest> _quest;
+    std::unique_ptr<MasterLootGroup> _group;
 };
 } // namespace
 
@@ -147,6 +183,7 @@ TEST_F(BankedQuestItemTest, ItemIsNotLeftOnTheCorpse)
 {
     PutAllItemsInBank(First);
     Corpse->loot.FillNotNormalLootFor(First, Corpse);
+    EXPECT_TRUE(Corpse->loot.isLooted());
 
     EXPECT_EQ(OpenLootWindow(First), 0);
     EXPECT_TRUE(Corpse->loot.isLooted());
@@ -156,8 +193,7 @@ TEST_F(BankedQuestItemTest, ItemIsNotLeftOnTheCorpse)
 TEST_F(BankedQuestItemTest, OthersStillGetTheItem)
 {
     PutAllItemsInBank(First);
-    Corpse->loot.FillNotNormalLootFor(First, Corpse);
-    Corpse->loot.FillNotNormalLootFor(Second, Corpse);
+    FillLootForBoth();
 
     EXPECT_EQ(OpenLootWindow(First), 0);
     EXPECT_EQ(OpenLootWindow(Second), 1);
@@ -167,8 +203,7 @@ TEST_F(BankedQuestItemTest, OthersStillGetTheItem)
 // cppcheck-suppress syntaxError
 TEST_F(BankedQuestItemTest, ItemsBankedAfterTheKill)
 {
-    Corpse->loot.FillNotNormalLootFor(First, Corpse);
-    Corpse->loot.FillNotNormalLootFor(Second, Corpse);
+    FillLootForBoth();
 
     PutAllItemsInBank(First);
     EXPECT_EQ(OpenLootWindow(First), 0);
@@ -181,10 +216,46 @@ TEST_F(BankedQuestItemTest, ItemsBankedAfterTheKill)
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(BankedQuestItemTest, MasterLooterStillSeesTheItem)
+TEST_F(BankedQuestItemTest, MasterLooterSeesTheItemWhileAnotherPlayerNeedsIt)
 {
-    Corpse->loot.FillNotNormalLootFor(First, Corpse);
-    PutAllItemsInBank(First);
+    GroupWithMasterLoot();
+    FillLootForBoth();
 
+    PutAllItemsInBank(First);
     EXPECT_EQ(OpenLootWindow(First, MASTER_PERMISSION), 1);
+    EXPECT_FALSE(Corpse->loot.isLooted());
+
+    PutAllItemsInBank(Second);
+    EXPECT_EQ(OpenLootWindow(Second, RESTRICTED_PERMISSION), 0);
+    EXPECT_EQ(OpenLootWindow(First, MASTER_PERMISSION), 0);
+    EXPECT_TRUE(Corpse->loot.isLooted());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BankedQuestItemTest, MasterLooterCannotGiveFreeForAllItems)
+{
+    Corpse->loot.quest_items.front().freeforall = true;
+    GroupWithMasterLoot();
+    FillLootForBoth();
+
+    PutAllItemsInBank(First);
+    EXPECT_EQ(OpenLootWindow(First, MASTER_PERMISSION), 0);
+    EXPECT_FALSE(Corpse->loot.isLooted());
+
+    PutAllItemsInBank(Second);
+    EXPECT_EQ(OpenLootWindow(Second, RESTRICTED_PERMISSION), 0);
+    EXPECT_TRUE(Corpse->loot.isLooted());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BankedQuestItemTest, MasterLooterWithoutTheQuest)
+{
+    First->SetQuestSlot(0, 0);
+    GroupWithMasterLoot();
+    FillLootForBoth();
+    EXPECT_EQ(OpenLootWindow(First, MASTER_PERMISSION), 1);
+
+    PutAllItemsInBank(Second);
+    EXPECT_EQ(OpenLootWindow(Second, RESTRICTED_PERMISSION), 0);
+    EXPECT_TRUE(Corpse->loot.isLooted());
 }

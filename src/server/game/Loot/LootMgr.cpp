@@ -466,7 +466,7 @@ bool LootItem::AllowedForPlayer(Player const* player, ObjectGuid source) const
     // check quest requirements
     if (!pProto->HasFlagCu(ITEM_FLAGS_CU_IGNORE_QUEST_STATUS))
     {
-        // HasQuestForItem only counts the items in the bank when it's given this pointer
+        // For the items a quest requires, HasQuestForItem only counts the bank when it's given this pointer
         bool showInLoot = true;
         if (needs_quest && !player->HasQuestForItem(itemid, 0, false, &showInLoot))
             return false;
@@ -1346,27 +1346,33 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
                 bool hasQuestForItem = lv.viewer->HasQuestForItem(item.itemid, 0, false, &showInLoot);
                 if (!hasQuestForItem)
                 {
-                    // The player has all the items they need, counting the bank: hide it only from them.
-                    // The master looter still sees it, to give it to someone else.
-                    if (!showInLoot && lv.permission != MASTER_PERMISSION)
+                    if (!showInLoot)
                     {
-                        const_cast<QuestItem*>(&(*qi))->is_looted = true;
-
-                        // Free for all items are counted once per player, the others once for everyone
-                        bool const isListedForOthers = !item.freeforall &&
+                        // Free for all items are counted once per player, the others once for everyone. A master
+                        // looter who can't loot the item has it listed too, only to give it to someone else.
+                        bool const isNeededByOthers = !item.freeforall &&
                             std::ranges::any_of(lootPlayerQuestItems, [&](auto const& playerItems)
                             {
-                                return std::ranges::any_of(*playerItems.second, [&](QuestItem const& listed)
-                                {
-                                    return listed.index == qi->index && !listed.is_looted;
-                                });
+                                return playerItems.first != lv.viewer->GetGUID() &&
+                                    item.GetAllowedLooters().contains(playerItems.first) &&
+                                    std::ranges::any_of(*playerItems.second, [&](QuestItem const& listed)
+                                    {
+                                        return listed.index == qi->index && !listed.is_looted;
+                                    });
                             });
-                        if (!isListedForOthers)
+
+                        // The player has all the items they need, counting the bank: hide it only from them.
+                        // The master looter still sees it while they can give it to someone else.
+                        if (lv.permission != MASTER_PERMISSION || !isNeededByOthers)
                         {
-                            l.LowerUnlootedCount(item);
-                            item.is_counted = false;
+                            const_cast<QuestItem*>(&(*qi))->is_looted = true;
+                            if (!isNeededByOthers)
+                            {
+                                l.LowerUnlootedCount(item);
+                                item.is_counted = false;
+                            }
+                            continue;
                         }
-                        continue;
                     }
 
                     b << uint8(l.items.size() + (qi - q_list->begin()));
