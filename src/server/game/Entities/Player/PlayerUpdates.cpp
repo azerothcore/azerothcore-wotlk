@@ -2325,7 +2325,11 @@ void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,
     if (falling)
         _clientFallSplineId = movespline->GetId();
     else
+    {
         _clientFallSplineId.reset();
+        // The start height can be kept from an earlier fall, but the next fall can't have begun before this packet
+        _lastFallServerTime = getMSTime();
+    }
 }
 
 void Player::UpdateSpecCount(uint8 count)
