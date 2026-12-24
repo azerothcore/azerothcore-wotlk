@@ -143,30 +143,32 @@ protected:
         IntegrationTestFixture::TearDown();
     }
 
-    std::unique_ptr<SpellInfo> BuildFeignDeath(uint32 spellId, int32 duration)
+    SpellInfo const* BuildFeignDeath(uint32 spellId, int32 duration)
     {
         DurationEntries.push_back(std::make_unique<SpellDurationEntry>());
         SpellDurationEntry* entry = DurationEntries.back().get();
         entry->Duration[0] = entry->Duration[1] = entry->Duration[2] = duration;
 
-        std::unique_ptr<SpellInfo> info = SpellInfoBuilder()
+        SpellInfos.push_back(SpellInfoBuilder()
             .WithId(spellId)
             .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_FEIGN_DEATH)
-            .BuildUnique();
-        info->DurationEntry = entry;
-        return info;
+            .BuildUnique());
+        SpellInfos.back()->DurationEntry = entry;
+        return SpellInfos.back().get();
     }
 
     TestPlayer* Hunter = nullptr;
+    // The auras keep pointers to these until TearDown
     std::vector<std::unique_ptr<SpellDurationEntry>> DurationEntries;
+    std::vector<std::unique_ptr<SpellInfo>> SpellInfos;
 };
 } // namespace
 
 TEST_F(PlayerMirrorTimerTest, FeignDeathShowsAndRemovesItsBar)
 {
-    std::unique_ptr<SpellInfo> feignDeath = BuildFeignDeath(SPELL_FEIGN_DEATH, FEIGN_DEATH_DURATION);
+    SpellInfo const* feignDeath = BuildFeignDeath(SPELL_FEIGN_DEATH, FEIGN_DEATH_DURATION);
 
-    ASSERT_NE(Hunter->AddAura(feignDeath.get(), 0x1, Hunter), nullptr);
+    ASSERT_NE(Hunter->AddAura(feignDeath, 0x1, Hunter), nullptr);
     EXPECT_THAT(MirrorTimerCapture::Sent,
         ElementsAre(Start(FEIGN_DEATH_DURATION, FEIGN_DEATH_DURATION, SPELL_FEIGN_DEATH)));
 
@@ -178,15 +180,15 @@ TEST_F(PlayerMirrorTimerTest, FeignDeathShowsAndRemovesItsBar)
 // The bar can't show an aura without an end, and it has to stay while a second aura still runs
 TEST_F(PlayerMirrorTimerTest, FeignDeathBarFollowsTheAuraThatRunsOut)
 {
-    std::unique_ptr<SpellInfo> permanent = BuildFeignDeath(SPELL_PERMANENT_FEIGN, -1);
-    std::unique_ptr<SpellInfo> feignDeath = BuildFeignDeath(SPELL_FEIGN_DEATH, FEIGN_DEATH_DURATION);
+    SpellInfo const* permanent = BuildFeignDeath(SPELL_PERMANENT_FEIGN, -1);
+    SpellInfo const* feignDeath = BuildFeignDeath(SPELL_FEIGN_DEATH, FEIGN_DEATH_DURATION);
 
-    Aura* aura = Hunter->AddAura(feignDeath.get(), 0x1, Hunter);
+    Aura* aura = Hunter->AddAura(feignDeath, 0x1, Hunter);
     ASSERT_NE(aura, nullptr);
     aura->SetDuration(200000);
     MirrorTimerCapture::Sent.clear();
 
-    ASSERT_NE(Hunter->AddAura(permanent.get(), 0x1, Hunter), nullptr);
+    ASSERT_NE(Hunter->AddAura(permanent, 0x1, Hunter), nullptr);
     Hunter->RemoveAurasDueToSpell(SPELL_PERMANENT_FEIGN);
     EXPECT_THAT(MirrorTimerCapture::Sent, ElementsAre(Start(200000, FEIGN_DEATH_DURATION, SPELL_FEIGN_DEATH),
         Start(200000, FEIGN_DEATH_DURATION, SPELL_FEIGN_DEATH)));
