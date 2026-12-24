@@ -972,6 +972,7 @@ public:
     [[nodiscard]] bool IsThreatened() const;
     [[nodiscard]] bool IsThreatenedBy(Unit const* who) const { return who && m_threatManager.IsThreatenedBy(who, true); }
     void UpdatePetCombatState();
+    void ClearCreatureAttackingFlag();
 
     virtual void AtEnterCombat() {}
     virtual void AtExitCombat();

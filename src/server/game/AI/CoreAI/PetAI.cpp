@@ -632,7 +632,8 @@ void PetAI::DoAttack(Unit* target, bool chase)
     {
         // xinef: properly fix fake combat after pet is sent to attack
         if (Unit* owner = me->GetOwner())
-            owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+            if (!owner->IsCreature() || owner->IsControlledByPlayer())
+                owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
         me->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
