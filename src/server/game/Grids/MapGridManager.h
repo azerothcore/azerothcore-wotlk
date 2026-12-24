@@ -22,7 +22,7 @@
 #include "GridDefines.h"
 #include "MapDefines.h"
 #include "MapGrid.h"
-
+#include <atomic>
 #include <mutex>
 
 class Map;
@@ -30,21 +30,22 @@ class Map;
 class MapGridManager
 {
 public:
-    MapGridManager(Map* map) : _map(map), _createdGridsCount(0), _loadedGridsCount(0) { }
+    MapGridManager(Map* map);
+    ~MapGridManager();
 
     void CreateGrid(uint16 const x, uint16 const y);
     bool LoadGrid(uint16 const x, uint16 const y);
     void UnloadGrid(uint16 const x, uint16 const y);
     bool IsGridCreated(uint16 const x, uint16 const y) const;
     bool IsGridLoaded(uint16 const x, uint16 const y) const;
-    MapGridType* GetGrid(uint16 const x, uint16 const y);
+    MapGridType* GetGrid(uint16 const x, uint16 const y) const;
 
     static bool IsValidGridCoordinates(uint16 const x, uint16 const y) { return (x < MAX_NUMBER_OF_GRIDS && y < MAX_NUMBER_OF_GRIDS); }
 
-    uint32 GetCreatedGridsCount();
-    uint32 GetLoadedGridsCount();
-    uint32 GetCreatedCellsInGridCount(uint16 const x, uint16 const y);
-    uint32 GetCreatedCellsInMapCount();
+    uint32 GetCreatedGridsCount() const;
+    uint32 GetLoadedGridsCount() const;
+    uint32 GetCreatedCellsInGridCount(uint16 const x, uint16 const y) const;
+    uint32 GetCreatedCellsInMapCount() const;
 
     bool IsGridsFullyCreated() const;
     bool IsGridsFullyLoaded() const;
@@ -52,11 +53,11 @@ public:
 private:
     Map* _map;
 
-    uint32 _createdGridsCount;
-    uint32 _loadedGridsCount;
+    std::atomic<uint32> _createdGridsCount;
+    std::atomic<uint32> _loadedGridsCount;
 
     std::mutex _gridLock;
-    std::unique_ptr<MapGridType> _mapGrid[MAX_NUMBER_OF_GRIDS][MAX_NUMBER_OF_GRIDS];
+    std::atomic<MapGridType*> _mapGrid[MAX_NUMBER_OF_GRIDS][MAX_NUMBER_OF_GRIDS];
 };
 
 #endif
