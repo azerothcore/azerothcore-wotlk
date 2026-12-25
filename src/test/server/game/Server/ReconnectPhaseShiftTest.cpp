@@ -168,15 +168,23 @@ TEST_F(ReconnectPhaseShiftTest, ScarletEnclaveSendsTheBattleForLightsHope)
 TEST_F(ReconnectPhaseShiftTest, TirisfalGladesSendsTheAllianceBattleForUndercity)
 {
     SendWithBattle(AREA_TIRISFAL_GLADES, NPC_KING_VARIAN_WRYNN, SPAWN_KING_VARIAN_WRYNN,
-        { { WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_FIGHT_A, 1 } });
+        {
+            { WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_MINUTES_A, 1 },
+            { WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_FIGHT_A, 1 }
+        });
 
+    EXPECT_EQ(PhaseShiftCapture::WorldStates[WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_MINUTES_A], 1u);
     EXPECT_EQ(PhaseShiftCapture::WorldStates[WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_FIGHT_A], 1u);
 }
 
 TEST_F(ReconnectPhaseShiftTest, UndercitySendsTheHordeBattleForUndercity)
 {
     SendWithBattle(AREA_UNDERCITY, NPC_THRALL, SPAWN_THRALL,
-        { { WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_FIGHT_H, 1 } });
+        {
+            { WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 3 },
+            { WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_FIGHT_H, 1 }
+        });
 
+    EXPECT_EQ(PhaseShiftCapture::WorldStates[WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H], 3u);
     EXPECT_EQ(PhaseShiftCapture::WorldStates[WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_FIGHT_H], 1u);
 }

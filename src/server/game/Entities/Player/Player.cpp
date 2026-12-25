@@ -9323,6 +9323,7 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
                 addBattleStates(3109764, // King Varian Wrynn
                 {
                     WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_COUNTDOWN_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_MINUTES_A,
                     WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_STARTS_A,
                     WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_FIGHT_A,
                     WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_DONE_A,
@@ -9332,6 +9333,7 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
                 addBattleStates(3109785, // Thrall
                 {
                     WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H,
                     WORLD_STATE_BATTLE_FOR_UNDERCITY_START_H,
                     WORLD_STATE_BATTLE_FOR_UNDERCITY_COURTYARD_FIGHT_H,
                     WORLD_STATE_BATTLE_FOR_UNDERCITY_COURTYARD_DONE_H,

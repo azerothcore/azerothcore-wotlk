@@ -869,6 +869,8 @@ struct UndercityBattleLeaderAI : public npc_escortAI
 
     void ClearWorldStates()
     {
+        scheduler.CancelAll();
+
         for (auto const& [id, state] : _worldStates)
             if (state)
                 UpdateWorldState(me->GetMap(), id, 0);
@@ -1476,6 +1478,7 @@ public:
                         case 0:
                             me->setActive(true);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_COUNTDOWN_A, 1);
+                            UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_MINUTES_A, 1);
                             Talk(WRYNN_SAY_PREP_1);
                             JumpToNextStep(10 * IN_MILLISECONDS);
                             break;
@@ -1492,6 +1495,7 @@ public:
                             JumpToNextStep(20 * IN_MILLISECONDS);
                             break;
                         case 4:
+                            UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_MINUTES_A, 0);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_COUNTDOWN_A, 0);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_STARTS_A, 1);
                             Talk(WRYNN_SAY_PREP_5);
@@ -2874,6 +2878,7 @@ public:
         void UpdateAI(uint32 diff) override
         {
             npc_escortAI::UpdateAI(diff);
+            scheduler.Update(diff);
 
             if (bStepping)
             {
@@ -2888,6 +2893,16 @@ public:
                             break;
                         case 1:
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_H, 1);
+                            // The battle begins in 133 seconds (step 11), the line shows full minutes rounded up
+                            UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 3);
+                            scheduler.Schedule(13s, [this](TaskContext)
+                            {
+                                UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 2);
+                            });
+                            scheduler.Schedule(73s, [this](TaskContext)
+                            {
+                                UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 1);
+                            });
                             Talk(THRALL_SAY_PREP_1);
                             JumpToNextStep(6 * IN_MILLISECONDS);
                             break;
@@ -2931,6 +2946,7 @@ public:
                             break;
                         // Start Event
                         case 11:
+                            UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 0);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_H, 0);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_START_H, 1);
                             Talk(THRALL_SAY_PREP_8);
