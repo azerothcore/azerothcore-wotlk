@@ -934,15 +934,18 @@ void Player::FailQuest(uint32 questId)
             SetQuestSlotState(log_slot, QUEST_STATE_FAIL);
         }
 
+        bool timeRanOut = false;
         if (quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED))
         {
             QuestStatusData& q_status = m_QuestStatus[questId];
 
             RemoveTimedQuest(questId);
+            timeRanOut = q_status.Timer == 0;
             q_status.Timer = 0;
-
-            SendQuestTimerFailed(questId);
         }
+
+        if (timeRanOut)
+            SendQuestTimerFailed(questId);
         else
             SendQuestFailed(questId);
 
@@ -2504,16 +2507,15 @@ void Player::SendQuestReward(Quest const* quest, uint32 XP, int32 money)
     SendDirectMessage(questGiverQuestComplete.Write());
 }
 
-void Player::SendQuestFailed(uint32 questId, InventoryResult reason)
+void Player::SendQuestFailed(uint32 questId)
 {
     if (!questId)
         return;
 
-    WorldPackets::Quest::QuestGiverQuestFailed questGiverQuestFailed;
-    questGiverQuestFailed.QuestId = questId;
-    questGiverQuestFailed.FailureReason = reason; // failed reason (valid reasons: 4, 16, 50, 17, 74, other values show default message)
-    SendDirectMessage(questGiverQuestFailed.Write());
-    LOG_DEBUG("network", "WORLD: Sent SMSG_QUESTGIVER_QUEST_FAILED");
+    WorldPackets::Quest::QuestUpdateFailed questUpdateFailed;
+    questUpdateFailed.QuestId = questId;
+    SendDirectMessage(questUpdateFailed.Write());
+    LOG_DEBUG("network", "WORLD: Sent SMSG_QUESTUPDATE_FAILED");
 }
 
 void Player::SendQuestTimerFailed(uint32 quest_id)
