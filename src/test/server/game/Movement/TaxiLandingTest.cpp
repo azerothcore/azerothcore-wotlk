@@ -24,6 +24,7 @@
 #include "Player.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
+#include "WorldSession.h"
 // After game headers: IntegrationTestFixture.h pulls in using namespace testing (clashes with Field).
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
@@ -154,6 +155,18 @@ protected:
         return Tester->ActivateTaxiPathTo(nodes, nullptr, SPELL_TEST_FLIGHT);
     }
 
+    // What Player::ContinueTaxiFlight does after a login between the last two nodes, 50 yards before the landing.
+    // The function itself needs a mount from the creature templates
+    void ResumeOnTheLastSegment()
+    {
+        Tester->pvpInfo.IsHostile = true;
+        Tester->m_taxi.AddTaxiDestination(TEST_NODE_B);
+        Tester->m_taxi.AddTaxiDestination(TEST_NODE_C);
+        Tester->Relocate(550.0f, 0.0f, 50.0f);
+        Tester->GetSession()->SendDoFlight(0, TEST_PATH_BC, uint32(_nodesBC.size() - 1));
+        ASSERT_EQ(Tester->GetMotionMaster()->GetCurrentMovementGeneratorType(), FLIGHT_MOTION_TYPE);
+    }
+
     void AdvanceFlight(int32 time)
     {
         Tester->movespline->updateState(time);
@@ -223,4 +236,27 @@ TEST_F(TaxiLandingTest, ArrivalEventOfTheLastNodeRuns)
     AdvanceFlight(MINUTE * IN_MILLISECONDS);
     EXPECT_FALSE(Tester->IsInFlight());
     EXPECT_FALSE(Tester->HasAura(SPELL_TEST_TRANSFORM));
+}
+
+TEST_F(TaxiLandingTest, FlightResumedOnTheLastSegmentGoesOnUntilTheLanding)
+{
+    ASSERT_NO_FATAL_FAILURE(ResumeOnTheLastSegment());
+
+    AdvanceFlight(1 * IN_MILLISECONDS);
+    EXPECT_FALSE(Tester->HasAura(SPELL_HONORLESS_TARGET));
+    ASSERT_TRUE(Tester->IsInFlight());
+
+    AdvanceFlight(1 * IN_MILLISECONDS);
+    EXPECT_FALSE(Tester->IsInFlight());
+    EXPECT_TRUE(Tester->HasAura(SPELL_HONORLESS_TARGET));
+}
+
+// A teleport ends the flight like this, before it stops the spline
+TEST_F(TaxiLandingTest, InterruptedFlightOnTheLastSegmentIsNoLanding)
+{
+    ASSERT_NO_FATAL_FAILURE(ResumeOnTheLastSegment());
+
+    Tester->GetMotionMaster()->MovementExpired();
+    EXPECT_FALSE(Tester->IsInFlight());
+    EXPECT_FALSE(Tester->HasAura(SPELL_HONORLESS_TARGET));
 }
