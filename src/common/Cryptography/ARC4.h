@@ -20,15 +20,16 @@
 
 #include "Define.h"
 #include <array>
-#include <openssl/evp.h>
+#include <cstddef>
+#include <iterator>
 
 namespace Acore::Crypto
 {
     class AC_COMMON_API ARC4
     {
     public:
-        ARC4();
-        ~ARC4();
+        ARC4() = default;
+        ~ARC4() = default;
 
         void Init(uint8 const* seed, std::size_t len);
 
@@ -40,8 +41,9 @@ namespace Acore::Crypto
         template <typename Container>
         void UpdateData(Container& c) { UpdateData(std::data(c), std::size(c)); }
     private:
-        EVP_CIPHER* _cipher;
-        EVP_CIPHER_CTX* _ctx;
+        std::array<uint8, 256> _state{};
+        uint8 _i{ 0 };
+        uint8 _j{ 0 };
     };
 }
 
