@@ -1928,8 +1928,8 @@ struct SpellVisualEntry
     //uint32 MissileFollowGroundFlags;
     //uint32 MissileMotionId;
     //uint32 MissileTargetingKit;
-    //uint32 InstantAreaKit;
-    //uint32 ImpactAreaKit;
+    uint32 InstantAreaKit;
+    uint32 ImpactAreaKit;
     //uint32 PersistentAreaKit;
     //DBCPosition3D MissileCastOffset;
     //DBCPosition3D MissileImpactOffset;

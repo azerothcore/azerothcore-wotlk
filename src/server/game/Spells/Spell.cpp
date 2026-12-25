@@ -68,6 +68,42 @@
 
 extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 
+namespace
+{
+struct UnseenDestLocDeliverer
+{
+    WorldObject const* Caster;
+    Position const& DestPos;
+    WorldPacket const* Packet;
+    uint32 PhaseMask;
+    float RangeSq;
+    VisiblePlayersMap const& SeenPlayers;
+    GameObject const* ProxiedGameObject;
+
+    void Visit(PlayerMapType& m)
+    {
+        for (PlayerMapType::iterator iter = m.begin(); iter != m.end(); ++iter)
+        {
+            Player const* target = iter->GetSource();
+            if (target == Caster || !target->InSamePhase(PhaseMask))
+                continue;
+
+            if (SeenPlayers.find(target->GetGUID()) != SeenPlayers.end() &&
+                (!ProxiedGameObject || target->HaveAtClient(ProxiedGameObject)))
+                continue;
+
+            if (target->GetSightPosition().GetExactDist2dSq(DestPos) > RangeSq)
+                continue;
+
+            target->SendDirectMessage(Packet);
+        }
+    }
+
+    template <class SKIP>
+    void Visit(GridRefMgr<SKIP>&) { }
+};
+}
+
 SpellDestination::SpellDestination()
 {
     _position.Relocate(0, 0, 0, 0);
@@ -5200,6 +5236,8 @@ void Spell::SendSpellGo()
         castFlags |= CAST_FLAG_PROCESS_MISSES_FIRST;
 
     PackedGuid realCasterGUID = m_caster->GetPackGUID();
+    bool isGameObjectCaster = m_caster->IsGameObject();
+    GameObject const* proxiedGameObject = nullptr;
     if (TempSummon const* tempSummon = unitCaster ? unitCaster->ToTempSummon() : nullptr)
     {
         if (tempSummon->GetEntry() == WORLD_TRIGGER)
@@ -5207,6 +5245,8 @@ void Spell::SendSpellGo()
             if (GameObject* casterGameobject = tempSummon->GetSummonerGameObject())
             {
                 realCasterGUID = casterGameobject->GetPackGUID();
+                isGameObjectCaster = true;
+                proxiedGameObject = casterGameobject;
             }
         }
     }
@@ -5278,6 +5318,91 @@ void Spell::SendSpellGo()
                 player->ResyncRunes(MAX_RUNES);
 
     m_caster->SendMessageToSet(&data, true);
+
+    // Players who cannot see m_caster (stealthed/invisible traps or out-of-range casters) do not receive SMSG_SPELL_GO
+    // and rely on SMSG_NOTIFY_DEST_LOC_SPELL_CAST around the destination. For players who do see a GameObject caster,
+    // the client's SMSG_SPELL_GO handler skips InstantAreaKit and missiles and only falls back to dest-loc visuals
+    // when ImpactAreaKit is set with TARGET_FLAG_DEST_LOCATION and no missile in flight. Leave Caster empty so
+    // repeating traps (such as 5 s pulses) are not dropped by the client's 10 s cast-count deduplication window.
+    if (SpellVisualEntry const* visual = sSpellVisualStore.LookupEntry(m_spellInfo->SpellVisual[0]))
+    {
+        // Negative MissileModel values (-1..-5) are unit weapon/ammo sentinels the client cannot resolve
+        // without a unit caster
+        bool const hasSentinelMissile = visual->HasMissile && visual->MissileModel < 0 && m_spellInfo->Speed > 0.0f;
+        bool const hasMissileVisual = visual->HasMissile && visual->MissileModel > 0 && m_spellInfo->Speed > 0.0f;
+        bool const hasDestVisual = visual->InstantAreaKit || visual->ImpactAreaKit || hasMissileVisual;
+        bool const handledBySpellGo = m_targets.HasDst() && visual->ImpactAreaKit &&
+            (!visual->HasMissile || m_spellInfo->Speed <= 0.0f);
+
+        bool const sendToSeen = isGameObjectCaster && !handledBySpellGo;
+        bool const sendToUnseen = m_targets.HasDst() || isGameObjectCaster;
+
+        if (!hasSentinelMissile && hasDestVisual && (sendToSeen || sendToUnseen))
+        {
+            VisiblePlayersMap const& seenPlayers = m_caster->GetObjectVisibilityContainer().GetVisiblePlayersMap();
+            Position const startPos = m_targets.HasSrc() ? *m_targets.GetSrcPos() : m_caster->GetPosition();
+            auto sendNotify = [&](Position const& worldDest, Position const& packetDest,
+                ObjectGuid const& destTransport, uint32 destMapId = MAPID_INVALID)
+            {
+                if (destMapId != MAPID_INVALID && destMapId != m_caster->GetMapId())
+                    return;
+
+                WorldPackets::Spells::NotifyDestLocSpellCast notify;
+                notify.DestTransport = destTransport;
+                notify.SpellID = m_spellInfo->Id;
+                notify.Start = startPos;
+                notify.Dest = packetDest;
+                notify.Elevation = m_targets.GetElevation();
+                notify.MissileSpeed = m_targets.GetSpeed();
+                notify.Delay = static_cast<uint32>(m_delayTrajectory ? m_delayTrajectory : m_delayMoment);
+                notify.MissileCastCount = m_cast_count;
+                WorldPacket const* packet = notify.Write();
+
+                if (sendToSeen)
+                    m_caster->SendMessageToSet(packet, true);
+
+                if (sendToUnseen && m_caster->IsInWorld() &&
+                    Acore::IsValidMapCoord(worldDest.GetPositionX(), worldDest.GetPositionY()))
+                {
+                    float const range = m_caster->GetVisibilityRange();
+                    UnseenDestLocDeliverer deliverer{ m_caster, worldDest, packet, m_caster->GetPhaseMask(),
+                        range * range, seenPlayers, sendToSeen ? nullptr : proxiedGameObject };
+                    Cell::VisitObjects(worldDest.GetPositionX(), worldDest.GetPositionY(), m_caster->GetMap(),
+                        deliverer, range);
+                }
+            };
+
+            if (hasMissileVisual && !m_targets.HasDst())
+            {
+                if (WorldObject const* objTarget = m_targets.GetObjectTarget())
+                    sendNotify(objTarget->GetPosition(), objTarget->GetPosition(), ObjectGuid::Empty);
+                else
+                {
+                    bool sentTarget = false;
+                    for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+                    {
+                        if (Unit const* target = ObjectAccessor::GetUnit(*m_caster, targetInfo.targetGUID))
+                        {
+                            sendNotify(target->GetPosition(), target->GetPosition(), ObjectGuid::Empty);
+                            sentTarget = true;
+                        }
+                    }
+
+                    if (!sentTarget && visual->InstantAreaKit)
+                        sendNotify(m_caster->GetPosition(), m_caster->GetPosition(), ObjectGuid::Empty);
+                }
+            }
+            else
+            {
+                SpellDestination const dst = m_targets.HasDst() ? *m_targets.GetDst() : SpellDestination(*m_caster);
+                if (hasMissileVisual)
+                    sendNotify(dst._position, dst._position, ObjectGuid::Empty, dst._position.GetMapId());
+                else
+                    sendNotify(dst._position, dst._transportGUID ? dst._transportOffset : dst._position,
+                        dst._transportGUID, dst._position.GetMapId());
+            }
+        }
+    }
 }
 
 void Spell::WriteAmmoToPacket(WorldPacket* data)
