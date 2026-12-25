@@ -124,6 +124,7 @@ class LootStore;
 class ConditionMgr;
 class GameObject;
 class Group;
+class Roll;
 struct Loot;
 
 struct LootStoreItem
@@ -465,6 +466,9 @@ private:
     QuestItemList* FillFFALoot(Player* player);
     QuestItemList* FillQuestLoot(Player* player, WorldObject const* lootSource);
     QuestItemList* FillNonQuestNonFFAConditionalLoot(Player* player);
+
+    // Running roll of any group for the item, null if there is none (slot is Roll::itemSlot)
+    [[nodiscard]] Roll const* GetRollFor(uint32 slot) const;
 
     typedef GuidSet PlayersLootingSet;
     PlayersLootingSet PlayersLooting;

@@ -1012,6 +1012,22 @@ TEST_F(MasterLootGiveTest, CountsLeftoverItemStillBeingRolledFor)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, CountsLeftoverItemAnotherGroupIsRollingFor)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true);
+    item.is_counted = false;
+    Corpse->loot.unlootedCount = 0;
+    MasterLootTestGroup rollingGroup(FarMember, {});
+    rollingGroup.AddActiveRoll(&Corpse->loot, item, 0, 2, 1);
+
+    Corpse->loot.CountItemsForGroup(GroupObj.get(), Corpse);
+    EXPECT_TRUE(item.is_counted);
+    EXPECT_FALSE(Corpse->loot.isLooted());
+    rollingGroup.ClearRollsForTest();
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(MasterLootGiveTest, CountsLeftoverQuestItemOnlyWhileRolledFor)
 {
     GroupObj->SetLootMethodForTest(GROUP_LOOT);
