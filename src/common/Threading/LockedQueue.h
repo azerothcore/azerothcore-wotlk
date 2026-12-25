@@ -22,6 +22,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 template <class T, typename StorageType = std::deque<T>>
 class LockedQueue
@@ -29,8 +30,41 @@ class LockedQueue
     mutable std::mutex _lock; ///< Mutex to protect access to the queue
 
     std::atomic<bool> _canceled{false}; ///< Flag indicating if the queue is canceled
+    std::atomic<bool> _hasItems{false}; ///< Fast-path flag mirroring !_queue.empty()
 
     StorageType _queue; ///< Storage container for the queue
+
+    bool nextLocked(T& result)
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        if (_queue.empty())
+            return false;
+
+        result = std::move(_queue.front());
+        _queue.pop_front();
+        if (_queue.empty())
+            _hasItems.store(false, std::memory_order_release);
+
+        return true;
+    }
+
+    template<class Checker>
+    bool nextLocked(T& result, Checker& check)
+    {
+        std::lock_guard<std::mutex> lock(_lock);
+        if (_queue.empty())
+            return false;
+
+        result = std::move(_queue.front());
+        if (!check.Process(result))
+            return false;
+
+        _queue.pop_front();
+        if (_queue.empty())
+            _hasItems.store(false, std::memory_order_release);
+
+        return true;
+    }
 
 public:
 
@@ -53,6 +87,7 @@ public:
     {
         std::lock_guard<std::mutex> lock(_lock);
         _queue.push_back(std::move(item));
+        _hasItems.store(true, std::memory_order_release);
     }
 
     /**
@@ -64,8 +99,12 @@ public:
     template<class Iterator>
     void readd(Iterator begin, Iterator end)
     {
+        if (begin == end)
+            return;
+
         std::lock_guard<std::mutex> lock(_lock);
         _queue.insert(_queue.begin(), begin, end);
+        _hasItems.store(!_queue.empty(), std::memory_order_release);
     }
 
     /**
@@ -76,15 +115,10 @@ public:
      */
     bool next(T& result)
     {
-        std::lock_guard<std::mutex> lock(_lock);
-        if (_queue.empty())
-        {
+        if (!_hasItems.load(std::memory_order_acquire))
             return false;
-        }
 
-        result = std::move(_queue.front());
-        _queue.pop_front();
-        return true;
+        return nextLocked(result);
     }
 
     /**
@@ -97,20 +131,10 @@ public:
     template<class Checker>
     bool next(T& result, Checker& check)
     {
-        std::lock_guard<std::mutex> lock(_lock);
-        if (_queue.empty())
-        {
+        if (!_hasItems.load(std::memory_order_acquire))
             return false;
-        }
 
-        result = std::move(_queue.front());
-        if (!check.Process(result))
-        {
-            return false;
-        }
-
-        _queue.pop_front();
-        return true;
+        return nextLocked(result, check);
     }
 
     /**
@@ -149,8 +173,7 @@ public:
      */
     bool empty() const
     {
-        std::lock_guard<std::mutex> lock(_lock);
-        return _queue.empty();
+        return !_hasItems.load(std::memory_order_acquire);
     }
 
     /**
@@ -160,6 +183,8 @@ public:
     {
         std::lock_guard<std::mutex> lock(_lock);
         _queue.pop_front();
+        if (_queue.empty())
+            _hasItems.store(false, std::memory_order_release);
     }
 };
 
