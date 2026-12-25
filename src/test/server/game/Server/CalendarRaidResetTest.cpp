@@ -16,13 +16,18 @@
  */
 
 #include "AreaDefines.h"
+#include "Common.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "InstanceSaveMgr.h"
 #include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "TestPlayer.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <ctime>
 #include <map>
 
 using namespace testing;
