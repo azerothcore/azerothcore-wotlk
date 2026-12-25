@@ -1247,6 +1247,10 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     // The attack goes on, but the client has forgotten its swing error
     pCurrChar->ResetSwingErrorMsg();
 
+    // The client starts in the normal phase, and the phase auras aren't loaded again
+    if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
+        SendSetPhaseShift(pCurrChar->GetPhaseMask());
+
     pCurrChar->SendDungeonDifficulty(false);
 
     WorldPacket data(SMSG_LOGIN_VERIFY_WORLD, 20);
