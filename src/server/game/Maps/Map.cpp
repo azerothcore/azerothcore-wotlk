@@ -27,8 +27,8 @@
 #include "GridNotifiers.h"
 #include "GridTerrainLoader.h"
 #include "Group.h"
-#include "IVMapMgr.h"
 #include "InstanceScript.h"
+#include "IVMapMgr.h"
 #include "LFGMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
@@ -42,9 +42,9 @@
 #include "ScriptMgr.h"
 #include "TC9Sidecar.h"
 #include "Transport.h"
+#include "Vehicle.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
-#include "Vehicle.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
 
@@ -3520,7 +3520,11 @@ Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*=
         bones->Relocate(corpse->GetPositionX(), corpse->GetPositionY(), corpse->GetPositionZ(), corpse->GetOrientation());
         bones->SetPhaseMask(corpse->GetPhaseMask(), false);
 
-        bones->SetUInt32Value(CORPSE_FIELD_FLAGS, CORPSE_FLAG_UNK2 | CORPSE_FLAG_BONES);
+        // The flags of the corpse are kept, but the insignia can only be taken once
+        bones->SetFlag(CORPSE_FIELD_FLAGS, CORPSE_FLAG_BONES);
+        if (insignia)
+            bones->RemoveFlag(CORPSE_FIELD_FLAGS, CORPSE_FLAG_LOOTABLE);
+
         bones->SetGuidValue(CORPSE_FIELD_OWNER, corpse->GetOwnerGUID());
 
         for (uint8 i = 0; i < EQUIPMENT_SLOT_END; ++i)
