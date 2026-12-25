@@ -680,7 +680,7 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
     if (mover->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE))
     {
         // Xinef: skip moving packets
-        if (movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING))
+        if (movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_CHANGING_POSITION))
         {
             if (plrMover)
             {
@@ -724,7 +724,8 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
 
     // rooted mover sent packet without root or moving AND root - ignore, due to client crash possibility
     if (opcode != CMSG_FORCE_MOVE_UNROOT_ACK)
-        if (mover->IsRooted() && (!movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) || movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING)))
+        if (mover->IsRooted() && (!movementInfo.HasMovementFlag(MOVEMENTFLAG_ROOT) ||
+            movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_CHANGING_POSITION)))
             return false;
 
     if (Player const* playerMover = mover->ToPlayer();
@@ -758,7 +759,7 @@ bool WorldSession::VerifyMovementInfo(MovementInfo const& movementInfo, Player* 
 // An ack whose movement ProcessMovementInfo ignored for a pending or unacked near teleport still tells nearby players
 // about the change (speed, collision height, flags, root): they learn it from this relay only. It carries the server's
 // state for after the teleport: position, the status flags TeleportTo keeps, and the transport the player is on.
-// Only ackFlags, the flag a flag ack answers, comes from the client. Like every relay of a client packet it never
+// Only ackFlags, the flag a flag ack answers, comes from the client. Like every relay of a player's packet it never
 // carries MOVEMENTFLAG_ROOT (ReadMovementInfo strips it): MSG_MOVE_ROOT / MSG_MOVE_UNROOT say it.
 void WorldSession::RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo const& ack,
                                           uint32 ackFlags, Optional<float> value)
@@ -807,7 +808,9 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
     if (!VerifyMovementInfo(movementInfo, plrMover, mover, opcode))
         return false;
 
-    if (mover->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || (mover->IsCreature() && mover->IsImmobilizedState()))
+    // A rooted creature stays where the server has it. The unroot ack comes while the root flag is still set.
+    if (mover->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || (mover->IsCreature() &&
+        (mover->IsImmobilizedState() || (mover->IsRooted() && opcode != CMSG_FORCE_MOVE_UNROOT_ACK))))
     {
         movementInfo.pos.Relocate(mover->GetPositionX(), mover->GetPositionY(), mover->GetPositionZ());
 

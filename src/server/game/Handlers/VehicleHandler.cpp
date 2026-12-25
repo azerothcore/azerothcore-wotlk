@@ -95,7 +95,7 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
     mi.guid = guid;
     ReadMovementInfo(recvData, &mi);
 
-    if (_player->m_mover->IsRooted()) // for some reason client sends it without it even if rooted
+    if (_player->m_mover->IsRooted()) // ReadMovementInfo removes it from a player's packet or a moving one
         mi.AddMovementFlag(MOVEMENTFLAG_ROOT);
 
     ProcessMovementInfo(mi, _player->m_mover, _player->m_mover->ToPlayer(), recvData);

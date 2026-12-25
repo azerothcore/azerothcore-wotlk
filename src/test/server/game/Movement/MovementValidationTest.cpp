@@ -44,6 +44,7 @@ namespace
     constexpr uint32 TEST_SEAT_ID = 90105;
     constexpr uint32 TEST_MOVEMENT_FLAG_AURA_SPELL = 90106;
     constexpr uint32 TEST_FLY_AURA_SPELL = 90107;
+    constexpr uint32 TEST_CANNON_ENTRY = 90108;
     constexpr uint32 TEST_MAX_HEALTH = 10000;
 
     Position const StartPos(10.0f, 20.0f, 30.0f, 1.0f);
@@ -385,6 +386,27 @@ namespace
             AuraApplication* application = target->_CreateAuraApplication(aura, effMask);
             ASSERT_NE(application, nullptr);
             target->_ApplyAura(application, effMask);
+        }
+
+        // A cannon the server rooted before PlayerA got control of it
+        TestCreature* TakeRootedCannon(ObjectGuid::LowType guidLow, uint32 unitFlags = 0)
+        {
+            TestCreature* cannon = CreateTestCreature(guidLow, TEST_CANNON_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS);
+            cannon->SetUInt32Value(UNIT_FIELD_DISPLAYID, TEST_DISPLAY_ID);
+            cannon->SetUInt32Value(UNIT_FIELD_NATIVEDISPLAYID, TEST_DISPLAY_ID);
+            cannon->Relocate(StartPos);
+            cannon->SetControlled(true, UNIT_STATE_ROOT);
+            cannon->SetUnitFlag(UnitFlags(unitFlags));
+            PlayerA->SetMover(cannon);
+            return cannon;
+        }
+
+        // A movement status of the unit PlayerA moves
+        void SendMoverStatus(Opcodes opcode, Position const& pos, uint32 flags)
+        {
+            MovementInfo mi = MakeMovementInfo(PlayerA->m_mover->GetGUID(), pos, flags);
+            WorldPacket packet = BuildMovePacket(opcode, PlayerA, mi);
+            PlayerA->GetSession()->HandleMovementOpcodes(packet);
         }
 
         CapturePlayer* PlayerA = nullptr;
@@ -1634,6 +1656,63 @@ TEST_F(MovementValidationTest, KnockbackOnFlyingMountRelaysFall)
     EXPECT_FLOAT_EQ(relayed.jump.sinAngle, 0.6f);
     EXPECT_FLOAT_EQ(relayed.jump.cosAngle, 0.8f);
     EXPECT_FLOAT_EQ(relayed.jump.xyspeed, 14.0f);
+}
+
+// Turning and aiming a rooted vehicle
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RootedCannonTurnsButStaysInPlace)
+{
+    TestCreature* cannon = TakeRootedCannon(9851);
+
+    // The client reports another position too: the server keeps its own
+    SendMoverStatus(MSG_MOVE_SET_FACING, Position(13.0f, 20.0f, 30.0f, 2.0f), MOVEMENTFLAG_ROOT);
+    EXPECT_FLOAT_EQ(cannon->GetOrientation(), 2.0f);
+    EXPECT_FLOAT_EQ(cannon->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_EQ(cannon->GetUnitMovementFlags(), MOVEMENTFLAG_ROOT);
+
+    SendMoverStatus(MSG_MOVE_START_TURN_LEFT, Position(10.0f, 20.0f, 30.0f, 2.5f),
+        MOVEMENTFLAG_ROOT | MOVEMENTFLAG_LEFT);
+    EXPECT_FLOAT_EQ(cannon->GetOrientation(), 2.5f);
+    EXPECT_EQ(cannon->GetUnitMovementFlags(), MOVEMENTFLAG_ROOT | MOVEMENTFLAG_LEFT);
+
+    // Not without the root, with a flag that changes the position or while hovering
+    ApplyMovementFlagAuras(cannon);
+    for (uint32 flags : { uint32(MOVEMENTFLAG_NONE), uint32(MOVEMENTFLAG_ROOT | MOVEMENTFLAG_FORWARD),
+        uint32(MOVEMENTFLAG_ROOT | MOVEMENTFLAG_FALLING),
+        uint32(MOVEMENTFLAG_ROOT | MOVEMENTFLAG_HOVER | MOVEMENTFLAG_LEFT) })
+    {
+        SendMoverStatus(MSG_MOVE_HEARTBEAT, Position(13.0f, 20.0f, 30.0f, 3.0f), flags);
+        EXPECT_FLOAT_EQ(cannon->GetOrientation(), 2.5f) << "flags " << flags;
+        EXPECT_FLOAT_EQ(cannon->GetPositionX(), StartPos.GetPositionX()) << "flags " << flags;
+    }
+
+    cannon->RemoveAllAuras();
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, CannonWithOnlyTheRootFlagStaysInPlace)
+{
+    TestCreature* cannon = TakeRootedCannon(9853);
+    cannon->ClearUnitState(UNIT_STATE_ROOT);
+
+    SendMoverStatus(MSG_MOVE_SET_FACING, Position(13.0f, 24.0f, 35.0f, 2.0f), MOVEMENTFLAG_ROOT);
+    EXPECT_FLOAT_EQ(cannon->GetOrientation(), 2.0f);
+    EXPECT_FLOAT_EQ(cannon->GetPositionX(), StartPos.GetPositionX());
+    EXPECT_FLOAT_EQ(cannon->GetPositionY(), StartPos.GetPositionY());
+    EXPECT_FLOAT_EQ(cannon->GetPositionZ(), StartPos.GetPositionZ());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, RootedCannonPitches)
+{
+    TestCreature* cannon = TakeRootedCannon(9852, UNIT_FLAG_DISABLE_MOVE);
+
+    SendMoverStatus(MSG_MOVE_START_PITCH_UP, StartPos, MOVEMENTFLAG_ROOT | MOVEMENTFLAG_PITCH_UP);
+    EXPECT_EQ(cannon->GetUnitMovementFlags(), MOVEMENTFLAG_ROOT | MOVEMENTFLAG_PITCH_UP);
+
+    SendMoverStatus(MSG_MOVE_STOP_PITCH, StartPos, MOVEMENTFLAG_ROOT);
+    EXPECT_EQ(cannon->GetUnitMovementFlags(), MOVEMENTFLAG_ROOT);
 }
 
 // Summon accept while stunned, fleeing or confused

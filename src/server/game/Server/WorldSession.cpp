@@ -1464,19 +1464,21 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
             mi->RemoveMovementFlag((maskToRemove));
 #endif
 
-    /*! This must be a packet spoofing attempt. MOVEMENTFLAG_ROOT sent from the client is not valid
-        in conjunction with any of the moving movement flags such as MOVEMENTFLAG_FORWARD.
-        It will freeze clients that receive this player's movement info.
-    */
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_ROOT),
-        MOVEMENTFLAG_ROOT);
-
     // The unit the packet moves carries these flags: the player, or the vehicle or creature it controls
     Unit const* mover = GetPlayer()->m_mover;
 
     //! Cannot hover without SPELL_AURA_HOVER
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_HOVER) && !mover->HasHoverAura(),
         MOVEMENTFLAG_HOVER);
+
+    /*! A vehicle the server rooted (a cannon, a turret) keeps the root while its driver turns and aims it.
+        In any other case this must be a packet spoofing attempt: together with hovering or with any of the
+        movement flags that change the position, such as MOVEMENTFLAG_FORWARD, MOVEMENTFLAG_ROOT will freeze
+        clients that receive this movement info.
+    */
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_ROOT) && (!mover->IsCreature() || !mover->IsRooted() ||
+        mi->HasMovementFlag(MOVEMENTFLAG_MASK_CHANGING_POSITION | MOVEMENTFLAG_HOVER)),
+        MOVEMENTFLAG_ROOT);
 
     //! Cannot disable gravity unless set by the server
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY) &&
