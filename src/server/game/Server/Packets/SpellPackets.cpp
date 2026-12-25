@@ -17,6 +17,24 @@
 
 #include "SpellPackets.h"
 
+WorldPacket const* WorldPackets::Spells::NotifyDestLocSpellCast::Write()
+{
+    _worldPacket << Caster;
+    _worldPacket << DestTransport;
+    _worldPacket << SpellID;
+    _worldPacket << Start.PositionXYZStream();
+    _worldPacket << Dest.PositionXYZStream();
+    _worldPacket << Elevation;
+    _worldPacket << MissileSpeed;
+    _worldPacket << Delay;
+    _worldPacket << CastCount;
+    _worldPacket << MissileCastCount;
+    _worldPacket << uint16(0);
+    _worldPacket << uint32(0);
+
+    return &_worldPacket;
+}
+
 WorldPacket const* WorldPackets::Spells::ResumeCastBar::Write()
 {
     _worldPacket << Caster.WriteAsPacked();

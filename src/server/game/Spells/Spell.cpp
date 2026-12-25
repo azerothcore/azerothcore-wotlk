@@ -5185,6 +5185,7 @@ void Spell::SendSpellGo()
         castFlags |= CAST_FLAG_PROCESS_MISSES_FIRST;
 
     PackedGuid realCasterGUID = m_caster->GetPackGUID();
+    bool isGameObjectCaster = m_caster->IsGameObject();
     if (TempSummon const* tempSummon = unitCaster ? unitCaster->ToTempSummon() : nullptr)
     {
         if (tempSummon->GetEntry() == WORLD_TRIGGER)
@@ -5192,6 +5193,7 @@ void Spell::SendSpellGo()
             if (GameObject* casterGameobject = tempSummon->GetSummonerGameObject())
             {
                 realCasterGUID = casterGameobject->GetPackGUID();
+                isGameObjectCaster = true;
             }
         }
     }
@@ -5263,6 +5265,70 @@ void Spell::SendSpellGo()
                 player->ResyncRunes(MAX_RUNES);
 
     m_caster->SendMessageToSet(&data, true);
+
+    // For non-unit casters, the client's SMSG_SPELL_GO handler skips InstantAreaKit and missiles and only falls
+    // back to dest-loc visuals when ImpactAreaKit is set with TARGET_FLAG_DEST_LOCATION and no missile in flight.
+    // Send SMSG_NOTIFY_DEST_LOC_SPELL_CAST with an empty Caster (bypassing the client's 10 s cast-count dedup for
+    // repeating traps) whenever a GameObject cast has an area or missile visual that SMSG_SPELL_GO would drop.
+    if (isGameObjectCaster)
+    {
+        if (SpellVisualEntry const* visual = sSpellVisualStore.LookupEntry(m_spellInfo->SpellVisual[0]))
+        {
+            // Negative MissileModel values (-1..-5) are unit weapon/ammo sentinels the client cannot resolve
+            // without a unit caster
+            bool const hasSentinelMissile = visual->HasMissile && visual->MissileModel < 0 && m_spellInfo->Speed > 0.0f;
+            bool const hasMissileVisual = visual->HasMissile && visual->MissileModel > 0 && m_spellInfo->Speed > 0.0f;
+            bool const hasDestVisual = visual->InstantAreaKit || visual->ImpactAreaKit || hasMissileVisual;
+            bool const handledBySpellGo = m_targets.HasDst() && visual->ImpactAreaKit &&
+                (!visual->HasMissile || m_spellInfo->Speed <= 0.0f);
+
+            if (!hasSentinelMissile && hasDestVisual && !handledBySpellGo)
+            {
+                auto sendNotify = [&](Position const& destPos, ObjectGuid const& destTransport)
+                {
+                    WorldPackets::Spells::NotifyDestLocSpellCast notify;
+                    notify.DestTransport = destTransport;
+                    notify.SpellID = m_spellInfo->Id;
+                    notify.Start = m_caster->GetPosition();
+                    notify.Dest = destPos;
+                    notify.Elevation = m_targets.GetElevation();
+                    notify.MissileSpeed = m_targets.GetSpeed();
+                    notify.Delay = static_cast<uint32>(m_delayTrajectory ? m_delayTrajectory : m_delayMoment);
+                    notify.MissileCastCount = m_cast_count;
+                    m_caster->SendMessageToSet(notify.Write(), true);
+                };
+
+                if (hasMissileVisual && !m_targets.HasDst())
+                {
+                    if (WorldObject const* objTarget = m_targets.GetObjectTarget())
+                        sendNotify(objTarget->GetPosition(), ObjectGuid::Empty);
+                    else
+                    {
+                        bool sentTarget = false;
+                        for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+                        {
+                            if (Unit const* target = ObjectAccessor::GetUnit(*m_caster, targetInfo.targetGUID))
+                            {
+                                sendNotify(target->GetPosition(), ObjectGuid::Empty);
+                                sentTarget = true;
+                            }
+                        }
+
+                        if (!sentTarget && visual->InstantAreaKit)
+                            sendNotify(m_caster->GetPosition(), ObjectGuid::Empty);
+                    }
+                }
+                else
+                {
+                    SpellDestination const dst = m_targets.HasDst() ? *m_targets.GetDst() : SpellDestination(*m_caster);
+                    if (hasMissileVisual)
+                        sendNotify(dst._position, ObjectGuid::Empty);
+                    else
+                        sendNotify(dst._transportGUID ? dst._transportOffset : dst._position, dst._transportGUID);
+                }
+            }
+        }
+    }
 }
 
 void Spell::WriteAmmoToPacket(WorldPacket* data)

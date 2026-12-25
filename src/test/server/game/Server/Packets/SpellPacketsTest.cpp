@@ -58,3 +58,46 @@ TEST(SpellPacketsTest, ResumeCastBarWritesEmptyTargetAsOneByte)
 
     ASSERT_EQ(data->size(), packet.Caster.WriteAsPacked().size() + 1 + 12);
 }
+
+// SMSG_NOTIFY_DEST_LOC_SPELL_CAST: fixed 64-byte struct (full guids, spell id, start/dest xyz, trajectory,
+// cast counts, and trailing padding).
+TEST(SpellPacketsTest, NotifyDestLocSpellCastWritesExpectedLayout)
+{
+    ObjectGuid const caster = ObjectGuid::Create<HighGuid::GameObject>(179784, 42);
+    ObjectGuid const transport = ObjectGuid::Create<HighGuid::Mo_Transport>(7);
+
+    WorldPackets::Spells::NotifyDestLocSpellCast packet;
+    packet.Caster = caster;
+    packet.DestTransport = transport;
+    packet.SpellID = 22247;
+    packet.Start = Position(1.5f, -2.5f, 3.25f);
+    packet.Dest = Position(4.0f, 5.5f, -6.75f);
+    packet.Elevation = 0.5f;
+    packet.MissileSpeed = 24.0f;
+    packet.Delay = 750;
+    packet.CastCount = 3;
+    packet.MissileCastCount = 9;
+    WorldPacket const* data = packet.Write();
+
+    ASSERT_EQ(data->GetOpcode(), SMSG_NOTIFY_DEST_LOC_SPELL_CAST);
+    ASSERT_EQ(data->size(), 64u);
+
+    WorldPacket read(*data);
+    EXPECT_EQ(read.read<ObjectGuid>(), caster);
+    EXPECT_EQ(read.read<ObjectGuid>(), transport);
+    EXPECT_EQ(read.read<uint32>(), 22247u);
+    EXPECT_FLOAT_EQ(read.read<float>(), 1.5f);
+    EXPECT_FLOAT_EQ(read.read<float>(), -2.5f);
+    EXPECT_FLOAT_EQ(read.read<float>(), 3.25f);
+    EXPECT_FLOAT_EQ(read.read<float>(), 4.0f);
+    EXPECT_FLOAT_EQ(read.read<float>(), 5.5f);
+    EXPECT_FLOAT_EQ(read.read<float>(), -6.75f);
+    EXPECT_FLOAT_EQ(read.read<float>(), 0.5f);
+    EXPECT_FLOAT_EQ(read.read<float>(), 24.0f);
+    EXPECT_EQ(read.read<uint32>(), 750u);
+    EXPECT_EQ(read.read<uint8>(), 3u);
+    EXPECT_EQ(read.read<uint8>(), 9u);
+    EXPECT_EQ(read.read<uint16>(), 0u);
+    EXPECT_EQ(read.read<uint32>(), 0u);
+    EXPECT_EQ(read.rpos(), read.size());
+}
