@@ -25,6 +25,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "WorldStateDefines.h"
+#include <unordered_map>
 
 /*######
 ## npc_lady_sylvanas_windrunner
@@ -840,6 +841,45 @@ static LocationXYZO ThrallSpawn[] =
 #define GOSSIP_WRYNN      "Reporting for duty, your majesty! Let the assault begin!"
 #define GOSSIP_THRALL     "I am ready, Warchief."
 
+// Keeps the world states of the battle that its leader sent, for players who log in
+struct UndercityBattleLeaderAI : public npc_escortAI
+{
+    UndercityBattleLeaderAI(Creature* creature) : npc_escortAI(creature) { }
+
+    // Also runs when the leader despawns alive
+    void CorpseRemoved(uint32& /*respawnDelay*/) override
+    {
+        ClearWorldStates();
+    }
+
+    uint32 GetData(uint32 worldState) const override
+    {
+        auto const itr = _worldStates.find(worldState);
+        return itr != _worldStates.end() ? itr->second : 0;
+    }
+
+    void UpdateWorldState(Map* map, uint32 id, uint32 state)
+    {
+        _worldStates[id] = state;
+
+        for (auto const& ref : map->GetPlayers())
+            if (Player* player = ref.GetSource())
+                player->SendUpdateWorldState(id, state);
+    }
+
+    void ClearWorldStates()
+    {
+        for (auto const& [id, state] : _worldStates)
+            if (state)
+                UpdateWorldState(me->GetMap(), id, 0);
+
+        _worldStates.clear();
+    }
+
+private:
+    std::unordered_map<uint32, uint32> _worldStates;
+};
+
 /*######
 ## ALLIANCE
 #######*/
@@ -892,9 +932,9 @@ public:
         return true;
     }
 
-    struct npc_varian_wrynnAI : public npc_escortAI
+    struct npc_varian_wrynnAI : public UndercityBattleLeaderAI
     {
-        npc_varian_wrynnAI(Creature* creature) : npc_escortAI(creature)
+        npc_varian_wrynnAI(Creature* creature) : UndercityBattleLeaderAI(creature)
         {
             allianceGuardsGUID.clear();
         }
@@ -951,6 +991,7 @@ public:
                 step = 0;
                 phaseTimer = 0;
                 jainaGUID.Clear();
+                ClearWorldStates();
                 _events.ScheduleEvent(EVENT_WHIRLWIND, 5s);
                 _events.ScheduleEvent(EVENT_HEROIC_LEAP, 10s);
                 _events.ScheduleEvent(EVENT_AGGRO_JAINA, 2s);
@@ -1053,20 +1094,6 @@ public:
                     break;
                 default:
                     break;
-            }
-        }
-
-        void UpdateWorldState(Map* map, uint32 id, uint32 state)
-        {
-            Map::PlayerList const& players = map->GetPlayers();
-
-            if (!players.IsEmpty())
-            {
-                for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                {
-                    if (Player* player = itr->GetSource())
-                        player->SendUpdateWorldState(id, state);
-                }
             }
         }
 
@@ -2225,9 +2252,9 @@ public:
         return true;
     }
 
-    struct npc_thrall_bfuAI : public npc_escortAI
+    struct npc_thrall_bfuAI : public UndercityBattleLeaderAI
     {
-        npc_thrall_bfuAI(Creature* creature) : npc_escortAI(creature)
+        npc_thrall_bfuAI(Creature* creature) : UndercityBattleLeaderAI(creature)
         {
             hordeGuardsGUID.clear();
         }
@@ -2284,6 +2311,7 @@ public:
                 step = 0;
                 phaseTimer = 0;
                 sylvanasfollowGUID.Clear();
+                ClearWorldStates();
                 _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 3s);
                 _events.ScheduleEvent(EVENT_LAVA_BURST, 5s);
                 _events.ScheduleEvent(EVENT_THUNDER, 8s);
@@ -2432,20 +2460,6 @@ public:
                     }
                 default:
                     break;
-            }
-        }
-
-        void UpdateWorldState(Map* map, uint32 id, uint32 state)
-        {
-            Map::PlayerList const& players = map->GetPlayers();
-
-            if (!players.IsEmpty())
-            {
-                for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                {
-                    if (Player* player = itr->GetSource())
-                        player->SendUpdateWorldState(id, state);
-                }
             }
         }
 

@@ -25,6 +25,7 @@
 #include "gtest/gtest.h"
 #include <cstddef>
 #include <map>
+#include <utility>
 #include <vector>
 
 namespace
@@ -33,6 +34,10 @@ constexpr uint32 PHASE_TWILIGHT_REALM = 32;
 
 constexpr uint32 NPC_HIGHLORD_DARION_MOGRAINE = 29173;
 constexpr ObjectGuid::LowType SPAWN_HIGHLORD_DARION_MOGRAINE = 130956;
+constexpr uint32 NPC_KING_VARIAN_WRYNN = 32401;
+constexpr ObjectGuid::LowType SPAWN_KING_VARIAN_WRYNN = 3109764;
+constexpr uint32 NPC_THRALL = 32518;
+constexpr ObjectGuid::LowType SPAWN_THRALL = 3109785;
 
 /// Records the phase masks and the initial world states sent to one session
 class PhaseShiftCapture : public ServerScript
@@ -78,26 +83,23 @@ public:
     inline static std::map<uint32, uint32> WorldStates;
 };
 
-/// Answers for the running countdown of the battle for Light's Hope Chapel
-class MograineCountdownAI : public CreatureAI
+/// Stands for a battle leader's AI that keeps the world states of its battle
+class BattleLeaderAI : public CreatureAI
 {
 public:
-    explicit MograineCountdownAI(Creature* creature) : CreatureAI(creature) { }
+    BattleLeaderAI(Creature* creature, std::map<uint32, uint32> worldStates)
+        : CreatureAI(creature), _worldStates(std::move(worldStates)) { }
 
     void UpdateAI(uint32 /*diff*/) override { }
 
-    uint32 GetData(uint32 type) const override
+    uint32 GetData(uint32 worldState) const override
     {
-        switch (type)
-        {
-            case WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_DEFENDERS_COUNT:
-                return 300;
-            case WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME:
-                return 4;
-            default:
-                return 0;
-        }
+        auto const itr = _worldStates.find(worldState);
+        return itr != _worldStates.end() ? itr->second : 0;
     }
+
+private:
+    std::map<uint32, uint32> _worldStates;
 };
 
 class ReconnectPhaseShiftTest : public IntegrationTestFixture
@@ -119,6 +121,21 @@ protected:
         IntegrationTestFixture::TearDown();
     }
 
+    /// Sends the world states of the zone while the leader's battle runs
+    void SendWithBattle(uint32 zoneId, uint32 leaderEntry, ObjectGuid::LowType leaderSpawnId,
+        std::map<uint32, uint32> worldStates)
+    {
+        TestCreature* leader = CreateTestCreature(1, leaderEntry, TEST_FACTION_HOSTILE_TO_ALL);
+        BattleLeaderAI leaderAI(leader, std::move(worldStates));
+        leader->SetAI(&leaderAI);
+        GetTestMap()->GetCreatureBySpawnIdStore().emplace(leaderSpawnId, leader);
+
+        Reconnecting->SendInitWorldStates(zoneId, 0);
+
+        GetTestMap()->GetCreatureBySpawnIdStore().clear();
+        leader->SetAI(nullptr);
+    }
+
     PlayerSocial Social;
     TestPlayer* Reconnecting = nullptr;
 };
@@ -138,16 +155,28 @@ TEST_F(ReconnectPhaseShiftTest, PhasedCharacterStillInWorldSendsItsPhase)
 
 TEST_F(ReconnectPhaseShiftTest, ScarletEnclaveSendsTheBattleForLightsHope)
 {
-    TestCreature* mograine = CreateTestCreature(1, NPC_HIGHLORD_DARION_MOGRAINE, TEST_FACTION_HOSTILE_TO_ALL);
-    MograineCountdownAI mograineAI(mograine);
-    mograine->SetAI(&mograineAI);
-    GetTestMap()->GetCreatureBySpawnIdStore().emplace(SPAWN_HIGHLORD_DARION_MOGRAINE, mograine);
-
-    Reconnecting->SendInitWorldStates(AREA_PLAGUELANDS_THE_SCARLET_ENCLAVE, 0);
-
-    GetTestMap()->GetCreatureBySpawnIdStore().clear();
-    mograine->SetAI(nullptr);
+    SendWithBattle(AREA_PLAGUELANDS_THE_SCARLET_ENCLAVE, NPC_HIGHLORD_DARION_MOGRAINE, SPAWN_HIGHLORD_DARION_MOGRAINE,
+        {
+            { WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_DEFENDERS_COUNT, 300 },
+            { WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, 4 }
+        });
 
     EXPECT_EQ(PhaseShiftCapture::WorldStates[WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_DEFENDERS_COUNT], 300u);
     EXPECT_EQ(PhaseShiftCapture::WorldStates[WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME], 4u);
+}
+
+TEST_F(ReconnectPhaseShiftTest, TirisfalGladesSendsTheAllianceBattleForUndercity)
+{
+    SendWithBattle(AREA_TIRISFAL_GLADES, NPC_KING_VARIAN_WRYNN, SPAWN_KING_VARIAN_WRYNN,
+        { { WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_FIGHT_A, 1 } });
+
+    EXPECT_EQ(PhaseShiftCapture::WorldStates[WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_FIGHT_A], 1u);
+}
+
+TEST_F(ReconnectPhaseShiftTest, UndercitySendsTheHordeBattleForUndercity)
+{
+    SendWithBattle(AREA_UNDERCITY, NPC_THRALL, SPAWN_THRALL,
+        { { WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_FIGHT_H, 1 } });
+
+    EXPECT_EQ(PhaseShiftCapture::WorldStates[WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_FIGHT_H], 1u);
 }

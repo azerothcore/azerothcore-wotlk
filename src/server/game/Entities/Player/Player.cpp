@@ -8717,6 +8717,17 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
     }
     else
     {
+        // The AI of the battle's leader keeps the states. The spawn ids should NEVER change
+        auto const addBattleStates = [&](ObjectGuid::LowType leaderSpawnId, std::initializer_list<uint32> states)
+        {
+            auto const leader = GetMap()->GetCreatureBySpawnIdStore().find(leaderSpawnId);
+            if (leader == GetMap()->GetCreatureBySpawnIdStore().end() || !leader->second->AI())
+                return;
+
+            for (uint32 state : states)
+                packet.Worldstates.emplace_back(state, leader->second->AI()->GetData(state));
+        };
+
         // insert <field> <value>
         switch (zoneId)
         {
@@ -9297,24 +9308,39 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
                 }
                 break;
             case AREA_PLAGUELANDS_THE_SCARLET_ENCLAVE: // (DK starting zone)
-            {
-                // Mograine's spawn id should NEVER change
-                auto const mograine = GetMap()->GetCreatureBySpawnIdStore().find(130956);
-                if (mograine != GetMap()->GetCreatureBySpawnIdStore().end())
+                addBattleStates(130956, // Highlord Darion Mograine
                 {
-                    if (CreatureAI* mograineAI = mograine->second->AI())
-                    {
-                        packet.Worldstates.reserve(6);
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_DEFENDERS_COUNT, mograineAI->GetData(3590));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_SCOURGE_COUNT, mograineAI->GetData(3591));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_SOLDIERS_ENABLE, mograineAI->GetData(3592));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_ENABLE, mograineAI->GetData(3603));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, mograineAI->GetData(3604));
-                        packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_EVENT_BEGIN_ENABLE, mograineAI->GetData(3605));
-                    }
-                }
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_DEFENDERS_COUNT,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_SCOURGE_COUNT,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_SOLDIERS_ENABLE,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_ENABLE,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME,
+                    WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_EVENT_BEGIN_ENABLE
+                });
                 break;
-            }
+            case AREA_TIRISFAL_GLADES:
+            case AREA_UNDERCITY:
+                addBattleStates(3109764, // King Varian Wrynn
+                {
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_COUNTDOWN_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_STARTS_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_FIGHT_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_SEWERS_DONE_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_APOTHECARIUM_FIGHT_A,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_APOTHECARIUM_DONE_A
+                });
+                addBattleStates(3109785, // Thrall
+                {
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_START_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_COURTYARD_FIGHT_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_COURTYARD_DONE_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_INNER_SANCTUM_FIGHT_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_INNER_SANCTUM_DONE_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_FIGHT_H,
+                    WORLD_STATE_BATTLE_FOR_UNDERCITY_ROYAL_QUARTER_DONE_H
+                });
+                break;
             case AREA_WINTERGRASP:
                 if (battlefield && battlefield->GetTypeId() == BATTLEFIELD_WG)
                 {
