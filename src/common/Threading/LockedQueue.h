@@ -103,7 +103,16 @@ public:
             return;
 
         std::lock_guard<std::mutex> lock(_lock);
-        _queue.insert(_queue.begin(), begin, end);
+        try
+        {
+            _queue.insert(_queue.begin(), begin, end);
+        }
+        catch (...)
+        {
+            _hasItems.store(!_queue.empty(), std::memory_order_release);
+            throw;
+        }
+
         _hasItems.store(!_queue.empty(), std::memory_order_release);
     }
 

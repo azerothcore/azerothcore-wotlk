@@ -21,6 +21,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <iterator>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -36,6 +39,80 @@ namespace
             ++Calls;
             return value >= MinValue;
         }
+    };
+
+    class ThrowingInputIterator
+    {
+    public:
+        using iterator_category = std::input_iterator_tag;
+        using value_type = int;
+        using difference_type = std::ptrdiff_t;
+        using pointer = int const*;
+        using reference = int;
+
+        ThrowingInputIterator() = default;
+        ThrowingInputIterator(int index, int throwAt) : _index(index), _throwAt(throwAt) { }
+
+        int operator*() const
+        {
+            if (_index == _throwAt)
+                throw std::runtime_error("iterator failure");
+
+            return _index * 10;
+        }
+
+        ThrowingInputIterator& operator++()
+        {
+            ++_index;
+            return *this;
+        }
+
+        ThrowingInputIterator operator++(int)
+        {
+            ThrowingInputIterator copy = *this;
+            ++_index;
+            return copy;
+        }
+
+        bool operator==(ThrowingInputIterator const& other) const
+        {
+            return _index == other._index;
+        }
+
+        bool operator!=(ThrowingInputIterator const& other) const
+        {
+            return _index != other._index;
+        }
+
+    private:
+        int _index = 0;
+        int _throwAt = -1;
+    };
+
+    class PartialInsertStorage
+    {
+    public:
+        using iterator = std::deque<int>::iterator;
+
+        iterator begin() { return _data.begin(); }
+        bool empty() const { return _data.empty(); }
+        int& front() { return _data.front(); }
+        void push_back(int value) { _data.push_back(value); }
+        void pop_front() { _data.pop_front(); }
+
+        template<class Iterator>
+        void insert(iterator pos, Iterator first, Iterator last)
+        {
+            std::deque<int>::difference_type offset = pos - _data.begin();
+            for (; first != last; ++first)
+            {
+                _data.insert(_data.begin() + offset, *first);
+                ++offset;
+            }
+        }
+
+    private:
+        std::deque<int> _data;
     };
 }
 
@@ -111,6 +188,32 @@ TEST(LockedQueueTest, ReaddPrependsInOrderAndHandlesEmptyRange)
     std::vector<int> const expected = {1, 2, 10, 20, 30};
     EXPECT_EQ(drained, expected);
     EXPECT_TRUE(queue.empty());
+}
+
+TEST(LockedQueueTest, ReaddThrowingInputIteratorPreservesEmptyFlag)
+{
+    LockedQueue<int, PartialInsertStorage> queue;
+    ThrowingInputIterator begin(1, 2);
+    ThrowingInputIterator end(4, 2);
+
+    EXPECT_THROW(queue.readd(begin, end), std::runtime_error);
+    EXPECT_FALSE(queue.empty());
+
+    int value = 0;
+    ASSERT_TRUE(queue.next(value));
+    EXPECT_EQ(value, 10);
+    EXPECT_TRUE(queue.empty());
+    EXPECT_FALSE(queue.next(value));
+
+    LockedQueue<int> defaultQueue;
+    EXPECT_THROW(defaultQueue.readd(begin, end), std::runtime_error);
+    bool const wasEmpty = defaultQueue.empty();
+    int defaultValue = 0;
+    EXPECT_EQ(defaultQueue.next(defaultValue), !wasEmpty);
+    EXPECT_EQ(defaultValue, wasEmpty ? 0 : 10);
+
+    EXPECT_TRUE(defaultQueue.empty());
+    EXPECT_FALSE(defaultQueue.next(defaultValue));
 }
 
 TEST(LockedQueueTest, NextWithChecker)
