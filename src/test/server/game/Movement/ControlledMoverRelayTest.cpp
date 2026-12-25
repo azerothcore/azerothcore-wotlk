@@ -51,7 +51,7 @@ namespace
 
         void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
         {
-            if (packet.GetOpcode() != Opcode)
+            if (!Opcode || packet.GetOpcode() != Opcode)
                 return;
 
             WorldPacket copy(packet);
