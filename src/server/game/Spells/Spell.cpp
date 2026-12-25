@@ -2425,6 +2425,15 @@ void Spell::CleanupTargetList()
     m_delayTrajectory = 0;
 }
 
+TargetInfo const* Spell::GetTargetInfo(ObjectGuid const& target) const
+{
+    for (TargetInfo const& targetInfo : m_UniqueTargetInfo)
+        if (targetInfo.targetGUID == target)
+            return &targetInfo;
+
+    return nullptr;
+}
+
 int32 Spell::GetUnitTargetCountForEffect(SpellEffIndex effect) const
 {
     return static_cast<int32>(std::count_if(m_UniqueTargetInfo.begin(), m_UniqueTargetInfo.end(), [effect](TargetInfo const& targetInfo)
@@ -3783,6 +3792,8 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
         if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_CASTTIME))
             m_casttime = 0;
 
+    _carriedBySwing = CanBeCarriedBySwing();
+
     // don't allow channeled spells / spells with cast time to be casted while moving
     // (even if they are interrupted on moving, spells with almost immediate effect get to have their effect processed before movement interrupter kicks in)
     // creatures run on server splines whenever they chase or follow, so for them only a jump, pull,
@@ -4030,6 +4041,7 @@ void Spell::cast(bool skipCheck)
     }
 
     _cast(skipCheck);
+    _spellGoCallback = nullptr;
 
     if (lastMod)
         modOwner->SetSpellModTakingSpell(lastMod, true);
@@ -4199,6 +4211,9 @@ void Spell::_cast(bool skipCheck)
 
     // we must send smsg_spell_go packet before m_castItem delete in TakeCastItem()...
     SendSpellGo();
+
+    if (_spellGoCallback)
+        _spellGoCallback();
 
     // The attack ends with the cast, not when the spell arrives or a channel ends
     if (unitCaster && m_spellInfo->HasAttribute(SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT))
@@ -8890,7 +8905,31 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
 
 bool Spell::IsNextMeleeSwingSpell() const
 {
-    return m_spellInfo->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
+    return _carriedBySwing || m_spellInfo->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
+}
+
+// SPELL_ATTR0_ON_NEXT_SWING leaves the damage of the swing. The spell waits only if a swing at its target is coming
+bool Spell::CanBeCarriedBySwing() const
+{
+    // The few of these spells with a cast time are cast like any other spell
+    if (!m_spellInfo->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING) || m_casttime ||
+        HasTriggeredCastFlag(TRIGGERED_CAST_DIRECTLY))
+        return false;
+
+    Unit* unitCaster = m_caster->ToUnit();
+    if (!unitCaster || !unitCaster->HasUnitState(UNIT_STATE_MELEE_ATTACKING) || !unitCaster->GetVictim() ||
+        unitCaster->GetVictim() != m_targets.GetUnitTarget())
+        return false;
+
+    // Passive pets and some charmed creatures only swing when sent to attack
+    Creature* creature = unitCaster->ToCreature();
+    CharmInfo* charmInfo = creature ? creature->GetCharmInfo() : nullptr;
+    if (!charmInfo || (!creature->IsCharmed() && !creature->HasReactState(REACT_PASSIVE)))
+        return true;
+
+    // They stop the attack after a spell order that they had to move for
+    Pet* pet = creature->ToPet();
+    return charmInfo->IsCommandAttack() && !charmInfo->GetForcedSpell() && !(pet && pet->HasTempSpell());
 }
 
 bool Spell::IsIgnoringCooldowns() const

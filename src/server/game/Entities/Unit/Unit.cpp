@@ -1775,7 +1775,8 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss,
 }
 
 // @todo for melee need create structure as in
-void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType, const bool sittingVictim)
+void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType,
+    const bool sittingVictim, Spell* meleeSpell)
 {
     damageInfo->attacker         = this;
     damageInfo->target           = victim;
@@ -1794,7 +1795,9 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     damageInfo->rageGained       = 0;
 
     damageInfo->TargetState      = 0;
-    damageInfo->HitInfo          = 0;
+    // The spell shows the attack animation
+    damageInfo->HitInfo          = meleeSpell ? HITINFO_NO_ANIMATION : HITINFO_NORMALSWING;
+    damageInfo->meleeSpellId     = meleeSpell ? meleeSpell->GetSpellInfo()->Id : 0;
     damageInfo->procAttacker     = PROC_FLAG_NONE;
     damageInfo->procVictim       = PROC_FLAG_NONE;
     damageInfo->hitOutCome       = MELEE_HIT_EVADE;
@@ -1815,7 +1818,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         case OFF_ATTACK:
             damageInfo->procAttacker = PROC_FLAG_DONE_MELEE_AUTO_ATTACK | PROC_FLAG_DONE_OFFHAND_ATTACK;
             damageInfo->procVictim   = PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK;
-            damageInfo->HitInfo      = HITINFO_OFFHAND;
+            damageInfo->HitInfo     |= HITINFO_OFFHAND;
             break;
         default:
             return;
@@ -1886,10 +1889,20 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         }
     }
 
-    damageInfo->hitOutCome = RollMeleeOutcomeAgainst(damageInfo->target, damageInfo->attackType);
+    if (meleeSpell)
+        damageInfo->hitOutCome = RollMeleeOutcomeWithSpell(damageInfo->target, meleeSpell);
+    else
+        damageInfo->hitOutCome = RollMeleeOutcomeAgainst(damageInfo->target, damageInfo->attackType);
+
+    // The dodge and parry of a melee class spell count for the swing that carries it
+    bool avoidedWithSpell = false;
+    if (meleeSpell && meleeSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+        if (TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(damageInfo->target->GetGUID()))
+            avoidedWithSpell = spellTarget->missCondition == SPELL_MISS_DODGE ||
+                spellTarget->missCondition == SPELL_MISS_PARRY;
 
     // If the victim was a sitting player and we didn't roll a miss, then crit.
-    if (sittingVictim && damageInfo->hitOutCome != MELEE_HIT_MISS)
+    if (sittingVictim && damageInfo->hitOutCome != MELEE_HIT_MISS && !avoidedWithSpell)
     {
         damageInfo->hitOutCome = MELEE_HIT_CRIT;
     }
@@ -2905,13 +2918,48 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     }
 
     bool meleeAttack = true;
+    bool swingStarted = false;
+    CalcDamageInfo damageInfo;
 
-    // melee attack spell casted at main hand attack only - no normal melee dmg dealt
-    if (attType == BASE_ATTACK && m_currentSpells[CURRENT_MELEE_SPELL] && !extra)
+    auto startSwing = [&](Spell* carriedSpell)
     {
-        meleeAttack = false; // The melee attack is replaced by the melee spell
+        // attack can be redirected to another target, a melee class spell has already done that for both
+        if (carriedSpell && carriedSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+        {
+            if (Unit* target = carriedSpell->m_targets.GetUnitTarget())
+                victim = target;
+        }
+        else
+            victim = GetMeleeHitRedirectTarget(victim);
 
-        Spell* meleeSpell = m_currentSpells[CURRENT_MELEE_SPELL];
+        CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim, carriedSpell);
+
+        // Send log damage message to client
+        for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+        {
+            Unit::DealDamageMods(victim, damageInfo.damages[i].damage, &damageInfo.damages[i].absorb);
+        }
+
+        // Related to sparring system. Allow attack animations even if there are no damages
+        if (victim->CanSparringWith(damageInfo.attacker))
+            damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
+
+        SendAttackStateUpdate(&damageInfo);
+    };
+
+    // Next melee spells are cast by a main hand swing only
+    Spell* meleeSpell = attType == BASE_ATTACK && !extra ? m_currentSpells[CURRENT_MELEE_SPELL] : nullptr;
+    bool const replacesSwing = meleeSpell &&
+        meleeSpell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
+
+    // A spell that leaves the damage of the swing goes out only with a swing at its own target
+    if (meleeSpell && !replacesSwing && meleeSpell->m_targets.GetUnitTarget() != victim)
+        meleeSpell = nullptr;
+
+    if (meleeSpell)
+    {
+        meleeAttack = !replacesSwing;
+
         SpellCastResult castResult = meleeSpell->CheckCast(false);
         if (castResult != SPELL_CAST_OK)
         {
@@ -2929,27 +2977,36 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         }
         else
         {
+            // The redirected swing changes the victim
+            Unit const* spellVictim = victim;
+            bool const wasInDuel = IsInDuelWith(spellVictim);
+
+            // The client expects the swing right after the spell that goes out with it
+            meleeSpell->SetSpellGoCallback([&]()
+            {
+                if (replacesSwing)
+                {
+                    Unit* target = meleeSpell->m_targets.GetUnitTarget();
+                    SendReplacedMeleeSwing(target && target != this ? target : victim, meleeSpell);
+                }
+                else
+                {
+                    startSwing(meleeSpell);
+                    swingStarted = true;
+                }
+            });
             meleeSpell->cast(true);
+
+            // The spell ended the duel, the damage of its swing must not kill the loser
+            if (wasInDuel && !IsInDuelWith(spellVictim))
+                return;
         }
     }
+
     if (meleeAttack)
     {
-        // attack can be redirected to another target
-        victim = GetMeleeHitRedirectTarget(victim);
-        CalcDamageInfo damageInfo;
-        CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim);
-
-        // Send log damage message to client
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
-        {
-            Unit::DealDamageMods(victim, damageInfo.damages[i].damage, &damageInfo.damages[i].absorb);
-        }
-
-        // Related to sparring system. Allow attack animations even if there are no damages
-        if (victim->CanSparringWith(damageInfo.attacker))
-            damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
-
-        SendAttackStateUpdate(&damageInfo);
+        if (!swingStarted)
+            startSwing(nullptr);
 
         _lastDamagedTargetGuid = victim->GetGUID();
 
@@ -3288,6 +3345,43 @@ MeleeHitOutcome Unit::RollMeleeOutcomeAgainst(Unit const* victim, WeaponAttackTy
 
     LOG_DEBUG("entities.unit", "RollMeleeOutcomeAgainst: NORMAL");
     return MELEE_HIT_NORMAL;
+}
+
+MeleeHitOutcome Unit::RollMeleeOutcomeWithSpell(Unit const* victim, Spell* meleeSpell) const
+{
+    // Only a melee class spell shares its roll with the swing
+    SpellInfo const* spellInfo = meleeSpell->GetSpellInfo();
+    TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(victim->GetGUID());
+    if (!spellTarget || spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MELEE)
+        return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+
+    switch (spellTarget->missCondition)
+    {
+        case SPELL_MISS_MISS:
+            return MELEE_HIT_MISS;
+        case SPELL_MISS_DODGE:
+            return MELEE_HIT_DODGE;
+        case SPELL_MISS_PARRY:
+            return MELEE_HIT_PARRY;
+        case SPELL_MISS_BLOCK:
+            return MELEE_HIT_BLOCK;
+        case SPELL_MISS_NONE:
+            // These spells hit without a roll for dodge and parry
+            if (spellInfo->HasAttribute(SPELL_ATTR3_ALWAYS_HIT) ||
+                spellInfo->HasAttribute(SPELL_ATTR0_NO_ACTIVE_DEFENSE))
+                return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+
+            break;
+        default:
+            // An immune or evaded spell has no roll to share, a resisted one has not rolled dodge or parry
+            return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+    }
+
+    // Low enough that no aura or skill difference brings the outcome back
+    constexpr int32 NO_CHANCE = -100000;
+    int32 const critChance = int32(std::max(GetUnitCriticalChance(BASE_ATTACK, victim), 0.0f) * 100);
+    int32 const blockChance = int32(victim->GetUnitBlockChance() * 100);
+    return RollMeleeOutcomeAgainst(victim, BASE_ATTACK, critChance, NO_CHANCE, NO_CHANCE, NO_CHANCE, blockChance);
 }
 
 uint32 Unit::CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, uint8 itemDamagesMask /*= 0*/)
@@ -4081,7 +4175,7 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
                         }
                     }
 
-                    InterruptSpell(CURRENT_CHANNELED_SPELL, false);
+                    InterruptSpell(CURRENT_GENERIC_SPELL, false);
                 }
                 // special action: set first cast flag
                 m_AutoRepeatFirstCast = true;
@@ -4119,8 +4213,7 @@ void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool wi
 
         // send autorepeat cancel message for autorepeat spells
         if (spellType == CURRENT_AUTOREPEAT_SPELL)
-            if (IsPlayer())
-                ToPlayer()->SendAutoRepeatCancel(this);
+            SendAutoRepeatCancel(this);
 
         if (spell->getState() != SPELL_STATE_FINISHED)
             spell->cancel(bySelf);
@@ -6913,7 +7006,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
 
     data << uint8(damageInfo->TargetState);
     data << uint32(0);  // Unknown attackerstate
-    data << uint32(0);  // Melee spellid
+    data << uint32(damageInfo->meleeSpellId);
 
     if (hitInfo & HITINFO_BLOCK)
         data << uint32(damageInfo->blocked_amount);
@@ -6938,6 +7031,61 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         data << uint32(0);
     }
 
+    SendMessageToSet(&data, true);
+}
+
+// A swing without damage of its own. The client clears its melee error text and lets the victim react to it
+void Unit::SendReplacedMeleeSwing(Unit* victim, Spell* meleeSpell)
+{
+    TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(victim->GetGUID());
+    SpellMissInfo const missInfo = spellTarget ? spellTarget->missCondition : SPELL_MISS_NONE;
+
+    CalcDamageInfo info{};
+    info.attacker = this;
+    info.target = victim;
+    info.damages[0].damageSchoolMask = GetMeleeDamageSchoolMask();
+    info.meleeSpellId = meleeSpell->GetSpellInfo()->Id;
+    info.HitInfo = HITINFO_AFFECTS_VICTIM | HITINFO_NO_FLOATING_TEXT | HITINFO_NO_ANIMATION;
+    info.TargetState = VICTIMSTATE_HIT;
+    switch (missInfo)
+    {
+        case SPELL_MISS_NONE:
+            if (spellTarget && spellTarget->crit)
+                info.HitInfo |= HITINFO_CRITICALHIT;
+            break;
+        case SPELL_MISS_MISS:
+            // A magic class spell misses on its own, not with the swing
+            if (meleeSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+            {
+                info.HitInfo = HITINFO_MISS | HITINFO_NO_ANIMATION;
+                info.TargetState = VICTIMSTATE_INTACT;
+            }
+            break;
+        case SPELL_MISS_DODGE:
+            info.TargetState = VICTIMSTATE_DODGE;
+            break;
+        case SPELL_MISS_PARRY:
+            info.TargetState = VICTIMSTATE_PARRY;
+            break;
+        case SPELL_MISS_EVADE:
+            info.TargetState = VICTIMSTATE_EVADES;
+            break;
+        case SPELL_MISS_IMMUNE:
+        case SPELL_MISS_IMMUNE2:
+            info.HitInfo &= ~HITINFO_AFFECTS_VICTIM;
+            info.TargetState = VICTIMSTATE_IS_IMMUNE;
+            break;
+        default:
+            break;
+    }
+
+    SendAttackStateUpdate(&info);
+}
+
+void Unit::SendAutoRepeatCancel(Unit* target)
+{
+    WorldPacket data(SMSG_CANCEL_AUTO_REPEAT, target->GetPackGUID().size());
+    data << target->GetPackGUID();
     SendMessageToSet(&data, true);
 }
 
@@ -11408,6 +11556,7 @@ void Unit::SendSpeedToController(UnitMoveType mtype, Player* target) const
 void Unit::setDeathState(DeathState s, bool despawn)
 {
     bool const wasAlive = IsAlive();
+    bool const hadAutoRepeat = GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr;
 
     // death state needs to be updated before RemoveAllAurasOnDeath() calls HandleChannelDeathItem(..) so that
     // it can be used to check creation of death items (such as soul shards).
@@ -11434,6 +11583,10 @@ void Unit::setDeathState(DeathState s, bool despawn)
 
     if (s == DeathState::JustDied)
     {
+        // The client expects this for every unit that dies. An active auto repeat spell has sent it above
+        if (!hadAutoRepeat)
+            SendAutoRepeatCancel(this);
+
         // remove aurastates allowing special moves
         ClearAllReactives();
         ClearDiminishings();
@@ -15392,7 +15545,10 @@ float Unit::MeleeSpellMissChance(Unit const* victim, WeaponAttackType attType, i
     float missChance = victim->GetUnitMissChance(attType);
 
     // Check if dual wielding, add additional miss penalty - when mainhand has on next swing spell, offhand doesnt suffer penalty
-    if (!spellId && (attType != RANGED_ATTACK) && HasOffhandWeaponForAttack() && (!m_currentSpells[CURRENT_MELEE_SPELL] || !m_currentSpells[CURRENT_MELEE_SPELL]->IsNextMeleeSwingSpell()))
+    Spell const* meleeSpell = m_currentSpells[CURRENT_MELEE_SPELL];
+    bool const swingReplaced = meleeSpell &&
+        meleeSpell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
+    if (!spellId && attType != RANGED_ATTACK && HasOffhandWeaponForAttack() && !swingReplaced)
     {
         missChance += 19;
     }

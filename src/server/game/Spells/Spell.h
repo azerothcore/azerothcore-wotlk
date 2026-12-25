@@ -25,6 +25,7 @@
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "Unit.h"
+#include <functional>
 
 class Unit;
 class Player;
@@ -625,6 +626,10 @@ public:
     // xinef: moved to public
     void LoadScripts();
     std::list<TargetInfo>* GetUniqueTargetInfo() { return &m_UniqueTargetInfo; }
+    [[nodiscard]] TargetInfo const* GetTargetInfo(ObjectGuid const& target) const;
+
+    // Called by the next cast() right after SMSG_SPELL_GO, and dropped at its end
+    void SetSpellGoCallback(std::function<void()> callback) { _spellGoCallback = std::move(callback); }
 
     // number of units hit by the given effect - only meaningful once targets have been fully selected
     [[nodiscard]] int32 GetUnitTargetCountForEffect(SpellEffIndex effect) const;
@@ -836,6 +841,11 @@ public:
 
     // xinef:
     bool _spellTargetsSelected;
+
+    [[nodiscard]] bool CanBeCarriedBySwing() const;
+
+    bool _carriedBySwing = false;   // decided once, in prepare()
+    std::function<void()> _spellGoCallback;
 
     ByteBuffer* m_effectExecuteData[MAX_SPELL_EFFECTS];
 };
