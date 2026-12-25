@@ -14174,6 +14174,17 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
             return nullptr;
         }
 
+    // The loot window hides the items reserved for the member whose turn it is, see operator<< for LootView
+    if (!qitem && !ffaitem && !conditem && loot->roundRobinPlayer && loot->roundRobinPlayer != GetGUID())
+    {
+        LootMethod const lootMethod = GetGroup() ? GetGroup()->GetLootMethod() : FREE_FOR_ALL;
+        if (lootMethod == ROUND_ROBIN || (lootMethod != FREE_FOR_ALL && item->is_underthreshold))
+        {
+            SendLootRelease(GetLootGUID());
+            return nullptr;
+        }
+    }
+
     if (!item->AllowedForPlayer(this, loot->sourceWorldObjectGUID))
     {
         SendLootRelease(GetLootGUID());
