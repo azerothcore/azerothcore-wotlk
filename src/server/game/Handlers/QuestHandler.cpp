@@ -121,9 +121,14 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
 
     Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, guid, TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM | TYPEMASK_PLAYER);
 
+    bool offersQuest = false;
+    if (object == _player) // the client accepts a quest offered by a spell with the player's own guid
+        offersQuest = _player->GetQuestOfferer(questId) == _player->GetGUID();
+    else if (object)
+        offersQuest = object->IsPlayer() ? object->ToPlayer()->CanShareQuest(questId) : object->hasQuest(questId);
+
     // no or incorrect quest giver
-    if (!object || object == _player || (!object->IsPlayer() && !object->hasQuest(questId)) ||
-            (object->IsPlayer() && !object->ToPlayer()->CanShareQuest(questId)))
+    if (!offersQuest)
     {
         _player->PlayerTalkClass->SendCloseGossip();
         _player->SetDivider();
@@ -165,6 +170,9 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
         {
             _player->AddQuestAndCheckCompletion(quest, object);
 
+            if (object == _player)
+                _player->ClearQuestOffer();
+
             if (quest->HasFlag(QUEST_FLAGS_PARTY_ACCEPT))
             {
                 if (Group* group = _player->GetGroup())
@@ -177,7 +185,7 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
 
                         if (itrPlayer->CanTakeQuest(quest, false))
                         {
-                            itrPlayer->SetDivider(_player->GetGUID());
+                            itrPlayer->SetQuestOffer(_player->GetGUID(), questId);
 
                             // need confirmation that any gossip window will close
                             itrPlayer->PlayerTalkClass->SendCloseGossip();
@@ -456,7 +464,7 @@ void WorldSession::HandleQuestConfirmAccept(WorldPackets::Quest::QuestConfirmAcc
         if (!quest->HasFlag(QUEST_FLAGS_PARTY_ACCEPT))
             return;
 
-        Player* originalPlayer = ObjectAccessor::GetPlayer(*_player, _player->GetDivider());
+        Player* originalPlayer = ObjectAccessor::GetPlayer(*_player, _player->GetQuestOfferer(packet.QuestId));
         if (!originalPlayer)
             return;
 
@@ -475,7 +483,7 @@ void WorldSession::HandleQuestConfirmAccept(WorldPackets::Quest::QuestConfirmAcc
         if (_player->CanAddQuest(quest, true))
             _player->AddQuestAndCheckCompletion(quest, nullptr); // nullptr, this prevent DB script from duplicate running
 
-        _player->SetDivider();
+        _player->ClearQuestOffer();
     }
 }
 

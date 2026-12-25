@@ -403,7 +403,8 @@ void PlayerMenu::SendQuestGiverQuestDetails(Quest const* quest, ObjectGuid npcGU
 
     WorldPacket data(SMSG_QUESTGIVER_QUEST_DETAILS, 500);   // guess size
     data << npcGUID;
-    data << _session->GetPlayer()->GetDivider();
+    // the client accepts the quest from this guid instead: only for a quest shared by a party member
+    data << (npcGUID.IsPlayer() ? _session->GetPlayer()->GetDivider() : ObjectGuid::Empty);
     data << uint32(quest->GetQuestId());
     data << questTitle;
     data << questDetails;

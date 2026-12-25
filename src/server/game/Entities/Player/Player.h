@@ -1569,6 +1569,14 @@ public:
     ObjectGuid GetDivider() { return m_divider; }
     void SetDivider(ObjectGuid guid = ObjectGuid::Empty) { m_divider = guid; }
 
+    // Quest offered without a quest giver: by a party member who started it, or by a spell (the player is the offerer)
+    void SetQuestOffer(ObjectGuid offerer, uint32 questId) { m_questOfferer = offerer; m_offeredQuestId = questId; }
+    void ClearQuestOffer() { SetQuestOffer(ObjectGuid::Empty, 0); }
+    [[nodiscard]] ObjectGuid GetQuestOfferer(uint32 questId) const
+    {
+        return questId == m_offeredQuestId ? m_questOfferer : ObjectGuid::Empty;
+    }
+
     uint32 GetInGameTime() { return m_ingametime; }
 
     void SetInGameTime(uint32 time) { m_ingametime = time; }
@@ -2792,6 +2800,8 @@ protected:
     SeasonalEventQuestMap m_seasonalquests;
 
     ObjectGuid m_divider;
+    ObjectGuid m_questOfferer;
+    uint32 m_offeredQuestId = 0;
     uint32 m_ingametime;
 
     /*********************************************************/
