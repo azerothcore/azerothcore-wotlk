@@ -827,7 +827,7 @@ static bool IsAllowedForMasterLootCandidate(LootItem const& item, Group const* g
 
 void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
 {
-    if (!group || !lootSource)
+    if (!lootSource)
         return;
 
     auto canGroupGet = [&](LootItem const& item, uint32 slot)
@@ -838,6 +838,9 @@ void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
         // Someone can still win it
         if (roll && roll->totalPass < roll->totalPlayersRolling)
             return true;
+
+        if (!group)
+            return false;
 
         // Without a roll, only the master looter can hand out a blocked item
         bool const isGivenByMaster = item.is_blocked && !roll;

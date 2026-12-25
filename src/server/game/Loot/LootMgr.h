@@ -434,7 +434,8 @@ struct Loot
     void LowerUnlootedCount(LootItem const& item);
 
     // Counts the items left that nobody online could loot when the loot was generated, but that a group member
-    // near lootSource can get now or is still rolling for. Call it before isLooted() clears the loot.
+    // near lootSource can get now, or that players of any group are still rolling for. Without a group, only the
+    // items being rolled for are counted. Call it before isLooted() clears the loot.
     void CountItemsForGroup(Group const* group, WorldObject const* lootSource);
 
     // Takes back the count of a quest or conditional item that a roll left behind and that no player has listed,

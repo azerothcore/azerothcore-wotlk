@@ -1028,6 +1028,24 @@ TEST_F(MasterLootGiveTest, CountsLeftoverItemAnotherGroupIsRollingFor)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, CountsLeftoverItemWithoutGroupOnlyWhileRolledFor)
+{
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true);
+    item.is_counted = false;
+    Corpse->loot.unlootedCount = 0;
+
+    Corpse->loot.CountItemsForGroup(nullptr, Corpse);
+    EXPECT_FALSE(item.is_counted);
+    EXPECT_TRUE(Corpse->loot.isLooted());
+
+    GroupObj->AddActiveRoll(&Corpse->loot, item, 0, 2, 1);
+    Corpse->loot.CountItemsForGroup(nullptr, Corpse);
+    EXPECT_TRUE(item.is_counted);
+    EXPECT_FALSE(Corpse->loot.isLooted());
+    GroupObj->ClearRollsForTest();
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(MasterLootGiveTest, CountsLeftoverQuestItemOnlyWhileRolledFor)
 {
     GroupObj->SetLootMethodForTest(GROUP_LOOT);
