@@ -703,6 +703,56 @@ TEST_F(MasterLootGiveTest, GivingItemNobodyCouldLootAtGenerationKeepsTheLastItem
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, OnlyLootersTakeItemsAndMoney)
+{
+    GroupObj->SetLootMethodForTest(FREE_FOR_ALL);
+    Member->SetLootGUID(Corpse->GetGUID());
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, false);
+    Corpse->loot.gold = 100;
+
+    auto takeAll = [this]()
+    {
+        WorldPacket itemPacket(CMSG_AUTOSTORE_LOOT_ITEM, 1);
+        itemPacket << uint8(0);
+        Member->GetSession()->HandleAutostoreLootItemOpcode(itemPacket);
+        WorldPacket moneyPacket(CMSG_LOOT_MONEY, 0);
+        Member->GetSession()->HandleLootMoneyOpcode(moneyPacket);
+    };
+
+    takeAll();
+    EXPECT_FALSE(item.is_looted);
+    EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 0u);
+    EXPECT_EQ(Corpse->loot.gold, 100u);
+    EXPECT_EQ(Member->GetMoney(), 0u);
+
+    Corpse->loot.AddLooter(Member->GetGUID());
+    takeAll();
+    EXPECT_TRUE(item.is_looted);
+    EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 1u);
+    EXPECT_EQ(Corpse->loot.gold, 0u);
+    EXPECT_GT(Member->GetMoney(), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, RefusesMasterLooterNotLooting)
+{
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true);
+
+    Corpse->loot.RemoveLooter(Master->GetGUID());
+    SendMasterGive(0, Member->GetGUID());
+    EXPECT_FALSE(item.is_looted);
+    EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ClearingTheLootForgetsItsLooters)
+{
+    ASSERT_TRUE(Corpse->loot.HasLooter(Master->GetGUID()));
+    Corpse->loot.clear();
+    EXPECT_FALSE(Corpse->loot.HasLooter(Master->GetGUID()));
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(MasterLootGiveTest, LootingItemNobodyCouldLootAtGenerationKeepsTheLastItem)
 {
     // Member, the only player who can loot the Alliance-only item, is away while the loot is generated.

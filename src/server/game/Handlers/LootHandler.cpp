@@ -95,6 +95,7 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
         Creature* creature = GetPlayer()->GetMap()->GetCreature(lguid);
 
         bool lootAllowed = creature && creature->IsAlive() == (player->IsClass(CLASS_ROGUE, CLASS_CONTEXT_ABILITY) && creature->loot.loot_type == LOOT_PICKPOCKETING);
+        lootAllowed = lootAllowed && creature->loot.HasLooter(player->GetGUID());
         if (!lootAllowed || !creature->IsWithinDistInMap(_player, INTERACTION_DISTANCE))
         {
             player->SendLootError(lguid, lootAllowed ? LOOT_ERROR_TOO_FAR : LOOT_ERROR_DIDNT_KILL);
@@ -181,6 +182,7 @@ void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
             {
                 Creature* creature = player->GetMap()->GetCreature(guid);
                 bool lootAllowed = creature && creature->IsAlive() == (player->IsClass(CLASS_ROGUE, CLASS_CONTEXT_ABILITY) && creature->loot.loot_type == LOOT_PICKPOCKETING);
+                lootAllowed = lootAllowed && creature->loot.HasLooter(player->GetGUID());
                 if (lootAllowed && creature->IsWithinDistInMap(player, INTERACTION_DISTANCE))
                 {
                     loot = &creature->loot;
@@ -495,7 +497,7 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
         if (loot->isLooted())
         {
             // skip a corpse that is already finished, or its decay time is shortened again
-            // check the flag too: a corpse looted through an old pickpocket window has loot_type at LOOT_NONE
+            // check the flag too: loot_type is LOOT_NONE until the corpse is opened
             if (loot->loot_type != LOOT_NONE || creature->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE))
             {
                 // skip pickpocketing loot for speed, skinning timer reduction is no-op in fact
@@ -570,7 +572,7 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
     if (GetPlayer()->GetLootGUID().IsCreatureOrVehicle())
     {
         Creature* creature = GetPlayer()->GetMap()->GetCreature(lootguid);
-        if (!creature)
+        if (!creature || !creature->loot.HasLooter(_player->GetGUID()))
             return;
 
         loot = &creature->loot;
