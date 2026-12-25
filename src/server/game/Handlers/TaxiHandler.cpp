@@ -15,7 +15,6 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -216,11 +215,7 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
 
     if (_player->HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_TAXI_FLIGHT)) // taxi spline case
     {
-        // in taxi flight packet received in 2 case:
-        // 1) end taxi path in far (multi-node) flight
-        // 2) switch from one map to other in case multim-map taxi path
-        // we need process only (1)
-
+        // The movement generator ends the flight, only the switch to another map is left for here
         uint32 curDest = GetPlayer()->m_taxi.GetTaxiDestination();
         if (curDest)
         {
@@ -239,22 +234,8 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
                     GetPlayer()->TeleportTo(curDestNode->map_id, node->x, node->y, node->z, GetPlayer()->GetOrientation(), TELE_TO_NOT_LEAVE_TAXI);
                 }
             }
-
-            return;
         }
 
-        // at this point only 1 node is expected (final destination)
-        if (GetPlayer()->m_taxi.GetPath().size() != 1)
-        {
-            return;
-        }
-
-        GetPlayer()->CleanupAfterTaxiFlight();
-        GetPlayer()->SetFallInformation(GameTime::GetGameTime().count(), GetPlayer()->GetPositionZ());
-        if (GetPlayer()->pvpInfo.IsHostile)
-        {
-            GetPlayer()->CastSpell(GetPlayer(), 2479, true);
-        }
         return;
     }
 
