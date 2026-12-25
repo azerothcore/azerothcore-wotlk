@@ -1112,25 +1112,29 @@ void WorldSession::HandleMoveKnockBackAck(WorldPacket& recvData)
     // Relocate the mover to the acknowledged position. Otherwise the server (and the
     // MSG_MOVE_KNOCK_BACK broadcast below) keeps using the pre-knockback position until
     // the next regular movement packet arrives, desyncing the unit for nearby clients
-    if (!ProcessMovementInfo(movementInfo, mover, mover->ToPlayer(), recvData))
+    Player* plrMover = mover->ToPlayer();
+    if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
     {
         recvData.rfinish(); // prevent warnings spam
         return;
     }
 
-    if (mover->IsPlayer() && static_cast<Player*>(mover)->IsFreeFlying())
-        mover->SetCanFly(true);
+    if (plrMover)
+    {
+        plrMover->SetCanTeleport(true);
+        if (plrMover->IsFreeFlying())
+            plrMover->SetCanFly(true);
+    }
 
     WorldPacket data(MSG_MOVE_KNOCK_BACK, 66);
     WriteMovementInfo(&data, &movementInfo);
-    _player->SetCanTeleport(true);
     // knockback specific info
     data << movementInfo.jump.sinAngle;
     data << movementInfo.jump.cosAngle;
     data << movementInfo.jump.xyspeed;
     data << movementInfo.jump.zspeed;
 
-    _player->SendMessageToSet(&data, false);
+    mover->SendMessageToSet(&data, _player);
 }
 
 void WorldSession::HandleSummonResponseOpcode(WorldPacket& recvData)
@@ -1190,7 +1194,7 @@ void WorldSession::HandleMoveTimeSkippedOpcode(WorldPacket& recvData)
     WorldPacket data(MSG_MOVE_TIME_SKIPPED, recvData.size());
     data << guid.WriteAsPacked();
     data << timeSkipped;
-    GetPlayer()->SendMessageToSet(&data, false);
+    mover->SendMessageToSet(&data, _player);
 }
 
 void WorldSession::HandleTimeSyncResp(WorldPacket& recvData)
