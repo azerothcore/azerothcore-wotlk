@@ -655,11 +655,17 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
             return;
         }
 
-        // prevent selling item for sellprice when the item is still refundable
-        // this probably happens when right clicking a refundable item, the client sends both
-        // CMSG_SELL_ITEM and CMSG_REFUND_ITEM (unverified)
+        // the client offers a normal sale again as soon as the refund time is over
         if (pItem->IsRefundable())
-            return; // Therefore, no feedback to client
+            pItem->UpdatePlayedTime(_player);
+
+        // prevent selling item for sellprice when the item is still refundable
+        if (pItem->IsRefundable())
+        {
+            // the client keeps the item locked until it gets an answer; this one shows no error text
+            _player->SendSellError(SELL_ERR_UNK, creature, packet.ItemGuid, 0);
+            return;
+        }
 
         // special case at auto sell (sell all)
         if (packet.Count == 0)
