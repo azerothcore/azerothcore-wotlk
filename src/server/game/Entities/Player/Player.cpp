@@ -9297,10 +9297,12 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
                 }
                 break;
             case AREA_PLAGUELANDS_THE_SCARLET_ENCLAVE: // (DK starting zone)
-                // Get Mograine, GUID and ENTRY should NEVER change
-                if (Creature* mograine = ObjectAccessor::GetCreature(*this, ObjectGuid::Create<HighGuid::Unit>(29173, 130956)))
+            {
+                // Mograine's spawn id should NEVER change
+                auto const mograine = GetMap()->GetCreatureBySpawnIdStore().find(130956);
+                if (mograine != GetMap()->GetCreatureBySpawnIdStore().end())
                 {
-                    if (CreatureAI* mograineAI = mograine->AI())
+                    if (CreatureAI* mograineAI = mograine->second->AI())
                     {
                         packet.Worldstates.reserve(6);
                         packet.Worldstates.emplace_back(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_DEFENDERS_COUNT, mograineAI->GetData(3590));
@@ -9312,6 +9314,7 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
                     }
                 }
                 break;
+            }
             case AREA_WINTERGRASP:
                 if (battlefield && battlefield->GetTypeId() == BATTLEFIELD_WG)
                 {
