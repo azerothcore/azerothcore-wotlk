@@ -606,14 +606,11 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
         return;
     }
 
-    uint32 const rollSlot = qitem ? uint32(loot->items.size() + qitem->index) : slotid;
-    for (Roll const* roll : group->GetRolls())
+    // Not from Group::GetRolls, which may not have all the rolls of this loot
+    if (loot->IsRolledFor(qitem ? loot->items.size() + qitem->index : slotid))
     {
-        if (roll->isValid() && roll->getTarget() == loot && roll->itemSlot == rollSlot)
-        {
-            _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
-            return;
-        }
+        _player->SendLootError(lootguid, LOOT_ERROR_MASTER_OTHER);
+        return;
     }
 
     ItemPosCountVec dest;

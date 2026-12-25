@@ -1052,6 +1052,26 @@ TEST_F(MasterLootGiveTest, CountsLeftoverBlockedItemOnlyUnderMasterLoot)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, RefusesSlotWithRollMissingFromGroupRolls)
+{
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true);
+    MasterLootTestGroup rollingGroup(FarMember, {});
+    rollingGroup.AddActiveRoll(&Corpse->loot, item, 0, 1);
+
+    SendMasterGive(0, Member->GetGUID());
+    EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 0u);
+    EXPECT_FALSE(item.is_looted);
+    EXPECT_EQ(Corpse->loot.unlootedCount, 1u);
+    ASSERT_EQ(MasterLootPacketCapture::Errors.size(), 1u);
+    EXPECT_EQ(MasterLootPacketCapture::Errors[0].Error, LOOT_ERROR_MASTER_OTHER);
+
+    rollingGroup.ClearRollsForTest();
+    SendMasterGive(0, Member->GetGUID());
+    EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 1u);
+    EXPECT_TRUE(item.is_looted);
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(MasterLootGiveTest, RefusesOutOfRangeMemberInOpenWorld)
 {
     LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, true, false);
