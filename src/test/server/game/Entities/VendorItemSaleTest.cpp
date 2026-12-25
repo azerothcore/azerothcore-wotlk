@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Bag.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "IntegrationTestFixture.h"
@@ -29,6 +30,7 @@
 #include "SpellInfoTestHelper.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <array>
 #include <vector>
 
 namespace
@@ -36,11 +38,17 @@ namespace
 constexpr uint32 TEST_WEAPON_ENTRY        = 904201;
 constexpr uint32 TEST_OIL_ENTRY           = 904202;
 constexpr uint32 TEST_CHEAP_CHARGES_ENTRY = 904203;
+constexpr uint32 TEST_BAG_ENTRY           = 904204;
+constexpr uint32 TEST_COST_ENTRY          = 904205; // and the next two
 constexpr uint32 TEST_VENDOR_ENTRY        = 904211;
 
 constexpr uint32 TEST_SPELL_ID            = 904221;
 constexpr uint32 TEST_FREE_ENCHANT        = 904231; // oils, sharpening stones
 constexpr uint32 TEST_BINDING_ENCHANT     = 904232; // poisons, shaman weapon imbues
+
+constexpr uint32 TEST_ONE_ITEM_COST       = 904241;
+constexpr uint32 TEST_THREE_ITEMS_COST    = 904242;
+constexpr uint32 TEST_BAG_SLOTS           = 4;
 
 constexpr uint32 WEAPON_SELL_PRICE        = 5000;
 constexpr uint32 OIL_SELL_PRICE           = 1000;
@@ -61,7 +69,20 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
-        if (session != Session || packet.GetOpcode() != SMSG_SELL_ITEM)
+        if (session != Session)
+            return;
+
+        if (packet.GetOpcode() == SMSG_ITEM_REFUND_RESULT)
+        {
+            WorldPacket copy(packet);
+            ObjectGuid item;
+            uint32 result = 0;
+            copy >> item >> result;
+            RefundResults.push_back(result);
+            return;
+        }
+
+        if (packet.GetOpcode() != SMSG_SELL_ITEM)
             return;
 
         WorldPacket copy(packet);
@@ -80,6 +101,7 @@ public:
     inline static SellAnswerCapture* Instance = nullptr;
     inline static WorldSession* Session = nullptr;
     inline static std::vector<SellAnswer> Answers;
+    inline static std::vector<uint32> RefundResults;
 };
 
 ItemTemplate MakeTemplate(uint32 entry, uint32 sellPrice, int32 charges)
@@ -119,6 +141,7 @@ protected:
         CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
         DrainCharacterQueue();
         EnsureEnchantments();
+        EnsureExtendedCosts();
 
         _weaponTemplate = MakeTemplate(TEST_WEAPON_ENTRY, WEAPON_SELL_PRICE, 0);
         _oilTemplate = MakeTemplate(TEST_OIL_ENTRY, OIL_SELL_PRICE, OIL_CHARGES);
@@ -126,11 +149,22 @@ protected:
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_CHEAP_CHARGES_ENTRY)
-            templates->resize(TEST_CHEAP_CHARGES_ENTRY + 1);
+        if (templates->size() < TEST_COST_ENTRY + _costTemplates.size())
+            templates->resize(TEST_COST_ENTRY + _costTemplates.size());
         (*templates)[TEST_WEAPON_ENTRY] = &_weaponTemplate;
         (*templates)[TEST_OIL_ENTRY] = &_oilTemplate;
         (*templates)[TEST_CHEAP_CHARGES_ENTRY] = &_cheapTemplate;
+
+        _bagTemplate = MakeTemplate(TEST_BAG_ENTRY, 0, 0);
+        _bagTemplate.Class = ITEM_CLASS_CONTAINER;
+        _bagTemplate.InventoryType = INVTYPE_BAG;
+        _bagTemplate.ContainerSlots = TEST_BAG_SLOTS;
+        (*templates)[TEST_BAG_ENTRY] = &_bagTemplate;
+        for (uint32 i = 0; i < _costTemplates.size(); ++i)
+        {
+            _costTemplates[i] = MakeTemplate(TEST_COST_ENTRY + i, 0, 0);
+            (*templates)[TEST_COST_ENTRY + i] = &_costTemplates[i];
+        }
 
         Seller = CreateTestPlayer(9841, "VendorSeller");
         Seller->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
@@ -148,12 +182,14 @@ protected:
 
         SellAnswerCapture::Session = Seller->GetSession();
         SellAnswerCapture::Answers.clear();
+        SellAnswerCapture::RefundResults.clear();
     }
 
     void TearDown() override
     {
         SellAnswerCapture::Session = nullptr;
         SellAnswerCapture::Answers.clear();
+        SellAnswerCapture::RefundResults.clear();
 
         GetTestMap()->GetObjectsStore().Remove<Creature>(Vendor->GetGUID());
         ObjectAccessor::RemoveObject<Player>(Seller);
@@ -165,6 +201,9 @@ protected:
         (*templates)[TEST_WEAPON_ENTRY] = nullptr;
         (*templates)[TEST_OIL_ENTRY] = nullptr;
         (*templates)[TEST_CHEAP_CHARGES_ENTRY] = nullptr;
+        (*templates)[TEST_BAG_ENTRY] = nullptr;
+        for (uint32 i = 0; i < _costTemplates.size(); ++i)
+            (*templates)[TEST_COST_ENTRY + i] = nullptr;
         templates->resize(_oldTemplateSize);
     }
 
@@ -178,16 +217,38 @@ protected:
     }
 
     // The state Player::_StoreOrEquipNewItem gives an item bought for an extended cost
-    Item* AddRefundable()
+    void MakeRefundable(Item* item, uint32 extendedCost)
     {
-        Item* item = AddToBackpack(TEST_WEAPON_ENTRY);
-        if (!item)
-            return nullptr;
-
+        item->SetPaidExtendedCost(extendedCost);
         item->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_REFUNDABLE);
         item->SetRefundRecipient(Seller->GetGUID().GetCounter());
         Seller->AddRefundReference(item->GetGUID());
+    }
+
+    Item* AddRefundable(uint32 extendedCost = 0)
+    {
+        Item* item = AddToBackpack(TEST_WEAPON_ENTRY);
+        if (item)
+            MakeRefundable(item, extendedCost);
+
         return item;
+    }
+
+    Bag* AddRefundableBag(uint32 extendedCost)
+    {
+        Item* item = Seller->EquipNewItem((INVENTORY_SLOT_BAG_0 << 8) | INVENTORY_SLOT_BAG_START, TEST_BAG_ENTRY, true);
+        if (!item)
+            return nullptr;
+
+        MakeRefundable(item, extendedCost);
+        return item->ToBag();
+    }
+
+    void FillBackpack(uint32 freeSlots)
+    {
+        for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END - freeSlots; ++slot)
+            if (!Seller->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                Seller->StoreNewItem({ ItemPosCount((INVENTORY_SLOT_BAG_0 << 8) | slot, 1) }, TEST_WEAPON_ENTRY, true);
     }
 
     // The state Player::StoreNewItem gives a bound raid drop that its looters may still trade
@@ -211,6 +272,16 @@ protected:
         WorldPackets::Item::SellItem packet(std::move(raw));
         packet.Read();
         Seller->GetSession()->HandleSellItemOpcode(packet);
+    }
+
+    void SendRefund(Item* item)
+    {
+        WorldPacket raw(CMSG_ITEM_REFUND, 8);
+        raw << item->GetGUID();
+        WorldPackets::Item::ItemRefund packet(std::move(raw));
+        packet.Read();
+        Seller->GetSession()->SetCurrentVendor(Vendor->GetGUID(), 0);
+        Seller->GetSession()->HandleItemRefund(packet);
     }
 
     void ApplyTemporaryEnchant(Item* item, uint32 enchantId)
@@ -246,9 +317,31 @@ private:
         sSpellItemEnchantmentStore.SetEntry(TEST_BINDING_ENCHANT, bindingEnchant);
     }
 
+    static void EnsureExtendedCosts()
+    {
+        static bool initialized = false;
+        if (initialized)
+            return;
+
+        initialized = true;
+        for (uint32 id : { TEST_ONE_ITEM_COST, TEST_THREE_ITEMS_COST })
+        {
+            auto* cost = new ItemExtendedCostEntry{};
+            cost->ID = id;
+            for (uint32 i = 0; i < (id == TEST_ONE_ITEM_COST ? 1u : 3u); ++i)
+            {
+                cost->reqitem[i] = TEST_COST_ENTRY + i;
+                cost->reqitemcount[i] = 1;
+            }
+            sItemExtendedCostStore.SetEntry(id, cost);
+        }
+    }
+
     ItemTemplate _weaponTemplate{};
     ItemTemplate _oilTemplate{};
     ItemTemplate _cheapTemplate{};
+    ItemTemplate _bagTemplate{};
+    std::array<ItemTemplate, 3> _costTemplates{};
     std::size_t _oldTemplateSize = 0;
 };
 }
@@ -345,4 +438,63 @@ TEST_F(VendorItemSaleTest, OnlyBindingTemporaryEnchantEndsTheTradeTime)
     EXPECT_TRUE(oiled->IsBOPTradable());
     EXPECT_TRUE(oiled->CanBeTraded(false, true));
     EXPECT_FALSE(poisoned->IsBOPTradable());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorItemSaleTest, RefundPutsReturnedItemsInFreeSlots)
+{
+    Item* item = AddRefundable(TEST_ONE_ITEM_COST);
+    ASSERT_NE(item, nullptr);
+    ObjectGuid const itemGuid = item->GetGUID();
+    FillBackpack(0);
+
+    SendRefund(item);
+
+    ASSERT_EQ(SellAnswerCapture::RefundResults, std::vector<uint32>{ 0u });
+    EXPECT_EQ(Seller->GetItemByGuid(itemGuid), nullptr);
+    EXPECT_EQ(Seller->GetItemCount(TEST_COST_ENTRY), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorItemSaleTest, RefundOfBagWithItemsIsRefused)
+{
+    Bag* bag = AddRefundableBag(TEST_ONE_ITEM_COST);
+    ASSERT_NE(bag, nullptr);
+    Item* content = Seller->StoreNewItem({ ItemPosCount(INVENTORY_SLOT_BAG_START << 8, 1) }, TEST_WEAPON_ENTRY, true);
+    ASSERT_EQ(bag->GetItemByPos(0), content);
+
+    SendRefund(bag);
+
+    EXPECT_EQ(SellAnswerCapture::RefundResults, std::vector<uint32>{ 10u });
+    EXPECT_EQ(Seller->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_BAG_START), bag);
+    EXPECT_EQ(Seller->GetItemCount(TEST_WEAPON_ENTRY), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorItemSaleTest, RefundOfBagIsRefusedWhenReturnedItemsDoNotFit)
+{
+    Bag* bag = AddRefundableBag(TEST_ONE_ITEM_COST);
+    ASSERT_NE(bag, nullptr);
+    FillBackpack(0);
+
+    SendRefund(bag);
+
+    EXPECT_EQ(SellAnswerCapture::RefundResults, std::vector<uint32>{ 10u });
+    EXPECT_EQ(Seller->GetItemByPos(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_BAG_START), bag);
+    EXPECT_EQ(Seller->GetItemCount(TEST_COST_ENTRY), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorItemSaleTest, RefundIsRefusedWhenReturnedItemsDoNotFit)
+{
+    Item* item = AddRefundable(TEST_THREE_ITEMS_COST);
+    ASSERT_NE(item, nullptr);
+    FillBackpack(1);
+
+    SendRefund(item);
+
+    EXPECT_EQ(SellAnswerCapture::RefundResults, std::vector<uint32>{ 10u });
+    EXPECT_EQ(Seller->GetItemByGuid(item->GetGUID()), item);
+    EXPECT_TRUE(item->IsRefundable());
+    EXPECT_EQ(Seller->GetItemCount(TEST_COST_ENTRY), 0u);
 }

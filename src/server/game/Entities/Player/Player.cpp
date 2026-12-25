@@ -16480,6 +16480,8 @@ void Player::RefundItem(Item* item)
         return;
     }
 
+    // There has to be enough bag space for all returned items
+    ItemPosCountVec allDest;
     bool store_error = false;
     for (uint8 i = 0; i < MAX_ITEM_EXTENDED_COST_REQUIREMENTS; ++i)
     {
@@ -16488,8 +16490,7 @@ void Player::RefundItem(Item* item)
 
         if (count && itemid)
         {
-            ItemPosCountVec dest;
-            InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, count);
+            InventoryResult msg = CanStoreItem(NULL_BAG, NULL_SLOT, allDest, itemid, count, item);
             if (msg != EQUIP_ERR_OK)
             {
                 store_error = true;
