@@ -26,10 +26,11 @@ import (
 // Drive: a death knight with Necrosis and Blood-Caked Blade stands idle while a hostile QA dummy swings at it.
 // On each dodge or parry (AURA_STATE_DEFENSE in UNIT_FIELD_AURASTATE) it queues Rune Strike from the client
 // and starts auto-attack, so the first swing is Rune Strike; it stops attacking once Rune Strike lands.
-// Oracle: each talent's proc between a Rune Strike that hit and the player's next SMSG_ATTACKERSTATEUPDATE:
-// Blood-Caked Strike's SMSG_SPELL_GO, and Necrosis's SMSG_SPELLNONMELEEDAMAGELOG, since a triggered spell with
-// no visual sends no SMSG_SPELL_GO. A swing replaced by Rune Strike sends no attacker state update, and an auto attack
-// sends its own before its procs fire, so a proc in that window can only come from Rune Strike. Necrosis
+// Oracle: each talent's proc between a Rune Strike that hit and the player's next auto attack: Blood-Caked
+// Strike's SMSG_SPELL_GO, and Necrosis's SMSG_SPELLNONMELEEDAMAGELOG, since a triggered spell with no visual
+// sends no SMSG_SPELL_GO. The swing that Rune Strike replaces sends an SMSG_ATTACKERSTATEUPDATE with Rune
+// Strike's spell id right after its SMSG_SPELL_GO, which doesn't end the window. An auto attack sends its own,
+// without a spell id, before its procs fire, so a proc in that window can only come from Rune Strike. Necrosis
 // procs on every hit; Blood-Caked Blade on 30%.
 
 const (
@@ -55,8 +56,8 @@ const (
 	rsMaxDefenseWindows = 4 * rsMaxStrikes
 )
 
-// rsEvent is one of the player's SMSG_SPELL_GO or Necrosis damage logs (spell set), or SMSG_ATTACKERSTATEUPDATE
-// (swing).
+// rsEvent is one of the player's SMSG_SPELL_GO or Necrosis damage logs (spell set), or the
+// SMSG_ATTACKERSTATEUPDATE of an auto attack (swing).
 type rsEvent struct {
 	swing bool
 	spell uint32
@@ -82,13 +83,14 @@ func (l *rsLog) swingsTaken() map[uint8]int {
 	return out
 }
 
-// readVictimState skips an SMSG_ATTACKERSTATEUPDATE from its total damage to its VictimState.
-func readVictimState(r *bytes.Reader, hitInfo uint32) (uint8, bool) {
+// readSwingResult skips an SMSG_ATTACKERSTATEUPDATE from its total damage to its VictimState, and returns that and
+// the spell that went out with the swing (0 for an auto attack).
+func readSwingResult(r *bytes.Reader, hitInfo uint32) (state uint8, spell uint32, ok bool) {
 	var damage, overkill uint32
 	var count uint8
 	if binary.Read(r, binary.LittleEndian, &damage) != nil || binary.Read(r, binary.LittleEndian, &overkill) != nil ||
 		binary.Read(r, binary.LittleEndian, &count) != nil {
-		return 0, false
+		return 0, 0, false
 	}
 	skip := 12 * int(count)       // school mask, float damage, damage
 	if hitInfo&(0x20|0x40) != 0 { // HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB
@@ -98,10 +100,15 @@ func readVictimState(r *bytes.Reader, hitInfo uint32) (uint8, bool) {
 		skip += 4 * int(count)
 	}
 	if _, err := r.Seek(int64(skip), 1); err != nil {
-		return 0, false
+		return 0, 0, false
 	}
-	state, err := r.ReadByte()
-	return state, err == nil
+	var attackerState uint32
+	if binary.Read(r, binary.LittleEndian, &state) != nil ||
+		binary.Read(r, binary.LittleEndian, &attackerState) != nil ||
+		binary.Read(r, binary.LittleEndian, &spell) != nil {
+		return 0, 0, false
+	}
+	return state, spell, true
 }
 
 func (l *rsLog) mark() int {
@@ -128,7 +135,7 @@ func (l *rsLog) waitRuneStrike(from int, timeout time.Duration) int {
 	}
 }
 
-// waitProc waits for spell between the Rune Strike at idx and the next swing. A strike's procs arrive in the
+// waitProc waits for spell between the Rune Strike at idx and the next auto attack. A strike's procs arrive in the
 // same server update, so once one is in, the others are too.
 func (l *rsLog) waitProc(idx int, spell uint32, timeout time.Duration) {
 	for deadline := time.Now().Add(timeout); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
@@ -139,7 +146,7 @@ func (l *rsLog) waitProc(idx int, spell uint32, timeout time.Duration) {
 }
 
 // strike returns whether the Rune Strike at idx hit the target, its miss reason if not, and the spells cast
-// before the next swing.
+// before the next auto attack.
 func (l *rsLog) strike(idx int) (hit bool, miss uint8, procs map[uint32]bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -166,17 +173,23 @@ func watchRuneStrikeProcs(t *testing.T, bot *e2eharness.ScenarioBot, target uint
 				return
 			}
 			attacker, ok := readPackedGUID(r)
-			if ok && attacker == target {
-				if _, ok := readPackedGUID(r); ok {
-					if state, ok := readVictimState(r, hitInfo); ok {
-						l.mu.Lock()
-						l.targetSwings[state]++
-						l.mu.Unlock()
-					}
-				}
+			if !ok || (attacker != target && attacker != bot.GUID) {
 				return
 			}
-			if !ok || attacker != bot.GUID {
+			if _, ok := readPackedGUID(r); !ok { // victim
+				return
+			}
+			state, spell, ok := readSwingResult(r, hitInfo)
+			if !ok {
+				return
+			}
+			if attacker == target {
+				l.mu.Lock()
+				l.targetSwings[state]++
+				l.mu.Unlock()
+				return
+			}
+			if spell == rsSpellRuneStrike { // the swing that Rune Strike replaced
 				return
 			}
 			ev.swing = true
