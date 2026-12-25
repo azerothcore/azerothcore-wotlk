@@ -1,0 +1,301 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "Field.h"
+#include "GossipDef.h"
+#include "Group.h"
+#include "MovementGenerator.h"
+#include "ObjectAccessor.h"
+#include "ObjectMgr.h"
+#include "Opcodes.h"
+#include "PassiveAI.h"
+#include "QuestDef.h"
+#include "QuestPackets.h"
+#include "ScriptDefines/ServerScript.h"
+#include "WorldPacket.h"
+#include "IntegrationTestFixture.h"
+#include "gtest/gtest.h"
+#include <memory>
+#include <vector>
+
+namespace
+{
+// quest_template columns the Quest constructor reads
+constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
+constexpr uint32 PLAIN_QUEST_ID = 99161;
+constexpr uint32 TIMED_QUEST_ID = 99162;
+constexpr uint32 ESCORT_QUEST_ID = 99163;
+constexpr uint32 OTHER_ESCORT_QUEST_ID = 99164;
+constexpr uint32 NPC_ENTRY = 900916;
+
+class TestQuest : public Quest
+{
+public:
+    TestQuest(uint32 id, uint32 flags, uint32 specialFlags = 0) : Quest(EmptyFields().data())
+    {
+        Id = id;
+        Method = 2;
+        Flags = flags;
+        SpecialFlags = specialFlags;
+    }
+
+private:
+    static std::vector<::Field>& EmptyFields()
+    {
+        static std::vector<::Field> fields(QUEST_TEMPLATE_FIELDS);
+        return fields;
+    }
+};
+
+struct CapturedPacket
+{
+    WorldSession* Session;
+    WorldPacket Packet;
+};
+
+class QuestWindowCapture : public ServerScript
+{
+public:
+    QuestWindowCapture() : ServerScript("QuestWindowCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (Capturing)
+            Sent.push_back(CapturedPacket{ session, packet });
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new QuestWindowCapture();
+    }
+
+    inline static QuestWindowCapture* Instance = nullptr;
+    inline static bool Capturing = false;
+    inline static std::vector<CapturedPacket> Sent;
+};
+
+std::vector<WorldPacket> SentTo(Player const* player, uint16 opcode)
+{
+    std::vector<WorldPacket> packets;
+    for (CapturedPacket const& captured : QuestWindowCapture::Sent)
+        if (captured.Session == player->GetSession() && captured.Packet.GetOpcode() == opcode)
+            packets.push_back(captured.Packet);
+    return packets;
+}
+
+class QuestWindowAnswersTest : public IntegrationTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        QuestWindowCapture::EnsureRegistered();
+        if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+            (new IdleMovementFactory())->RegisterSelf();
+
+        // The Quest constructor reads world config: build them once the world mock is in place
+        AddTestQuest(PLAIN_QUEST_ID, QUEST_FLAGS_SHARABLE);
+        AddTestQuest(TIMED_QUEST_ID, 0, QUEST_SPECIAL_FLAGS_TIMED);
+        AddTestQuest(ESCORT_QUEST_ID, QUEST_FLAGS_PARTY_ACCEPT, QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
+        AddTestQuest(OTHER_ESCORT_QUEST_ID, QUEST_FLAGS_PARTY_ACCEPT, QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
+
+        QuestWindowCapture::Sent.clear();
+        QuestWindowCapture::Capturing = true;
+    }
+
+    void TearDown() override
+    {
+        QuestWindowCapture::Capturing = false;
+        QuestWindowCapture::Sent.clear();
+        for (TestPlayer* player : Players)
+            ObjectAccessor::RemoveObject<Player>(player);
+        if (Npc)
+            GetTestMap()->GetObjectsStore().Remove<Creature>(Npc->GetGUID());
+        sObjectMgr->GetCreatureQuestRelationMap()->erase(NPC_ENTRY);
+        for (auto const& quest : Quests)
+            sObjectMgr->RemoveQuestTemplateForTest(quest->GetQuestId());
+        Quests.clear();
+
+        IntegrationTestFixture::TearDown();
+    }
+
+    void AddTestQuest(uint32 id, uint32 flags, uint32 specialFlags = 0)
+    {
+        Quests.push_back(std::make_unique<TestQuest>(id, flags, specialFlags));
+        sObjectMgr->AddQuestTemplateForTest(Quests.back().get());
+    }
+
+    TestPlayer* CreateQuestPlayer(ObjectGuid::LowType guidLow, std::string const& name)
+    {
+        TestPlayer* player = CreateTestPlayer(guidLow, name);
+        player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+        ObjectAccessor::AddObject<Player>(player);
+        Players.push_back(player);
+        return player;
+    }
+
+    void CreateQuestNpc()
+    {
+        Npc = CreateTestCreature(9169, NPC_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS);
+        Npc->SetEntry(NPC_ENTRY);
+        Npc->SetNpcFlag(UNIT_NPC_FLAG_QUESTGIVER);
+        Npc->AIM_Initialize(new NullCreatureAI(Npc));
+        GetTestMap()->GetObjectsStore().Insert<Creature>(Npc->GetGUID(), Npc);
+    }
+
+    static void PutQuestInLog(Player* player, uint32 questId, QuestStatus questStatus, uint32 timer = 0)
+    {
+        QuestStatusData status;
+        status.Status = questStatus;
+        status.Timer = timer;
+        player->getQuestStatusMap()[questId] = status;
+    }
+
+    static void AcceptQuest(Player* player, ObjectGuid questGiver, uint32 questId)
+    {
+        WorldPacket packet(CMSG_QUESTGIVER_ACCEPT_QUEST, 16);
+        packet << questGiver << questId << uint32(0);
+        player->GetSession()->HandleQuestgiverAcceptQuestOpcode(packet);
+    }
+
+    static void ConfirmAccept(Player* player, uint32 questId)
+    {
+        WorldPacket data(CMSG_QUEST_CONFIRM_ACCEPT, 4);
+        data << questId;
+        WorldPackets::Quest::QuestConfirmAcceptClient packet(std::move(data));
+        packet.Read();
+        player->GetSession()->HandleQuestConfirmAccept(packet);
+    }
+
+    std::vector<std::unique_ptr<TestQuest>> Quests;
+    std::vector<TestPlayer*> Players;
+    TestCreature* Npc = nullptr;
+};
+}
+
+// SMSG_QUESTGIVER_QUEST_FAILED closes the quest window of the client, it is only for a refused accept or turn-in
+TEST_F(QuestWindowAnswersTest, FailedQuestSendsQuestUpdateFailed)
+{
+    TestPlayer* player = CreateQuestPlayer(9161, "QuestFailing");
+    PutQuestInLog(player, PLAIN_QUEST_ID, QUEST_STATUS_INCOMPLETE);
+
+    player->FailQuest(PLAIN_QUEST_ID);
+
+    EXPECT_EQ(player->GetQuestStatus(PLAIN_QUEST_ID), QUEST_STATUS_FAILED);
+    EXPECT_TRUE(SentTo(player, SMSG_QUESTGIVER_QUEST_FAILED).empty());
+    std::vector<WorldPacket> failed = SentTo(player, SMSG_QUESTUPDATE_FAILED);
+    ASSERT_EQ(failed.size(), 1u);
+    ASSERT_EQ(failed[0].size(), 4u);
+    EXPECT_EQ(failed[0].read<uint32>(), PLAIN_QUEST_ID);
+}
+
+TEST_F(QuestWindowAnswersTest, TimedQuestSendsFailedTimerOnlyWhenTimeRanOut)
+{
+    TestPlayer* early = CreateQuestPlayer(9162, "TimeLeft");
+    TestPlayer* late = CreateQuestPlayer(9163, "TimeRanOut");
+    PutQuestInLog(early, TIMED_QUEST_ID, QUEST_STATUS_INCOMPLETE, 270 * IN_MILLISECONDS);
+    PutQuestInLog(late, TIMED_QUEST_ID, QUEST_STATUS_INCOMPLETE);
+
+    early->FailQuest(TIMED_QUEST_ID);
+    late->FailQuest(TIMED_QUEST_ID);
+
+    EXPECT_EQ(SentTo(early, SMSG_QUESTUPDATE_FAILED).size(), 1u);
+    EXPECT_TRUE(SentTo(early, SMSG_QUESTUPDATE_FAILEDTIMER).empty());
+    EXPECT_TRUE(SentTo(late, SMSG_QUESTUPDATE_FAILED).empty());
+    EXPECT_EQ(SentTo(late, SMSG_QUESTUPDATE_FAILEDTIMER).size(), 1u);
+}
+
+// The client sends nothing when the player declines or ignores the popup of an escort quest
+TEST_F(QuestWindowAnswersTest, IgnoredEscortPopupDoesNotBlockQuestSharing)
+{
+    Group group;
+    TestPlayer* starter = CreateQuestPlayer(9164, "EscortStarter");
+    TestPlayer* member = CreateQuestPlayer(9165, "PopupIgnored");
+    starter->SetGroup(&group, 0);
+    member->SetGroup(&group, 0);
+    CreateQuestNpc();
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ NPC_ENTRY, ESCORT_QUEST_ID });
+
+    AcceptQuest(starter, Npc->GetGUID(), ESCORT_QUEST_ID);
+    ASSERT_EQ(SentTo(member, SMSG_QUEST_CONFIRM_ACCEPT).size(), 1u);
+
+    PutQuestInLog(starter, PLAIN_QUEST_ID, QUEST_STATUS_INCOMPLETE);
+    WorldPacket data(CMSG_PUSHQUESTTOPARTY, 4);
+    data << PLAIN_QUEST_ID;
+    WorldPackets::Quest::PushQuestToParty packet(std::move(data));
+    packet.Read();
+    starter->GetSession()->HandlePushQuestToParty(packet);
+
+    std::vector<WorldPacket> results = SentTo(starter, MSG_QUEST_PUSH_RESULT);
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(results[0].read<ObjectGuid>(), member->GetGUID());
+    EXPECT_EQ(results[0].read<uint8>(), QUEST_PARTY_MSG_SHARING_QUEST);
+}
+
+TEST_F(QuestWindowAnswersTest, EscortPopupIsForTheOfferedQuest)
+{
+    Group group;
+    TestPlayer* starter = CreateQuestPlayer(9166, "EscortStarter");
+    TestPlayer* member = CreateQuestPlayer(9167, "PopupAccepted");
+    starter->SetGroup(&group, 0);
+    member->SetGroup(&group, 0);
+    CreateQuestNpc();
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ NPC_ENTRY, ESCORT_QUEST_ID });
+
+    AcceptQuest(starter, Npc->GetGUID(), ESCORT_QUEST_ID);
+    ConfirmAccept(member, OTHER_ESCORT_QUEST_ID);
+    ConfirmAccept(member, ESCORT_QUEST_ID);
+
+    EXPECT_EQ(member->GetQuestStatus(OTHER_ESCORT_QUEST_ID), QUEST_STATUS_NONE);
+    EXPECT_EQ(member->GetQuestStatus(ESCORT_QUEST_ID), QUEST_STATUS_INCOMPLETE);
+}
+
+// The client accepts a quest offered by a spell with the player's own guid
+TEST_F(QuestWindowAnswersTest, QuestOfferedBySpellCanBeAccepted)
+{
+    TestPlayer* player = CreateQuestPlayer(9168, "SpellQuest");
+
+    AcceptQuest(player, player->GetGUID(), ESCORT_QUEST_ID);
+    EXPECT_EQ(player->GetQuestStatus(ESCORT_QUEST_ID), QUEST_STATUS_NONE);
+
+    player->SetQuestOffer(player->GetGUID(), ESCORT_QUEST_ID);
+    AcceptQuest(player, player->GetGUID(), ESCORT_QUEST_ID);
+    EXPECT_EQ(player->GetQuestStatus(ESCORT_QUEST_ID), QUEST_STATUS_INCOMPLETE);
+}
+
+// The client accepts a quest with the second guid of the window if there is one, the server only expects that for a
+// quest shared by a party member
+TEST_F(QuestWindowAnswersTest, NpcQuestWindowNamesNoSharer)
+{
+    TestPlayer* player = CreateQuestPlayer(9172, "SharedBefore");
+    ObjectGuid const sharer = ObjectGuid::Create<HighGuid::Player>(9173);
+    CreateQuestNpc();
+    player->SetDivider(sharer);
+    Quest const* quest = sObjectMgr->GetQuestTemplate(PLAIN_QUEST_ID);
+
+    player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, Npc->GetGUID(), true);
+    player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, sharer, true);
+
+    std::vector<WorldPacket> windows = SentTo(player, SMSG_QUESTGIVER_QUEST_DETAILS);
+    ASSERT_EQ(windows.size(), 2u);
+    EXPECT_EQ(windows[0].read<ObjectGuid>(), Npc->GetGUID());
+    EXPECT_EQ(windows[0].read<ObjectGuid>(), ObjectGuid::Empty);
+    EXPECT_EQ(windows[1].read<ObjectGuid>(), sharer);
+    EXPECT_EQ(windows[1].read<ObjectGuid>(), sharer);
+}
