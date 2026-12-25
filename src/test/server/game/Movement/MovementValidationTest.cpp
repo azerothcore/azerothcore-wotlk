@@ -43,6 +43,7 @@ namespace
     constexpr uint32 TEST_VEHICLE_ID = 90104;
     constexpr uint32 TEST_SEAT_ID = 90105;
     constexpr uint32 TEST_MOVEMENT_FLAG_AURA_SPELL = 90106;
+    constexpr uint32 TEST_FLY_AURA_SPELL = 90107;
     constexpr uint32 TEST_MAX_HEALTH = 10000;
 
     Position const StartPos(10.0f, 20.0f, 30.0f, 1.0f);
@@ -360,11 +361,30 @@ namespace
                     .BuildUnique();
             }
 
-            Aura* aura = Aura::TryRefreshStackOrCreate(_movementFlagAuraInfo.get(), 7, target, target);
+            ApplyAuraEffects(target, _movementFlagAuraInfo.get(), 7);
+        }
+
+        // The fly aura of a flying mount
+        void ApplyFlyAura(Unit* target)
+        {
+            if (!_flyAuraInfo)
+            {
+                _flyAuraInfo = SpellInfoBuilder()
+                    .WithId(TEST_FLY_AURA_SPELL)
+                    .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_FLY)
+                    .BuildUnique();
+            }
+
+            ApplyAuraEffects(target, _flyAuraInfo.get(), 1);
+        }
+
+        void ApplyAuraEffects(Unit* target, SpellInfo const* spellInfo, uint8 effMask)
+        {
+            Aura* aura = Aura::TryRefreshStackOrCreate(spellInfo, effMask, target, target);
             ASSERT_NE(aura, nullptr);
-            AuraApplication* application = target->_CreateAuraApplication(aura, 7);
+            AuraApplication* application = target->_CreateAuraApplication(aura, effMask);
             ASSERT_NE(application, nullptr);
-            target->_ApplyAura(application, 7);
+            target->_ApplyAura(application, effMask);
         }
 
         CapturePlayer* PlayerA = nullptr;
@@ -374,6 +394,7 @@ namespace
         std::vector<TestTransport*> _transports;
         std::vector<GameObjectTemplate*> _goTemplates;
         std::unique_ptr<SpellInfo> _movementFlagAuraInfo;
+        std::unique_ptr<SpellInfo> _flyAuraInfo;
     };
 }
 
@@ -1586,6 +1607,33 @@ TEST_F(MovementValidationTest, MovementFlagAurasCheckedOnMoverNotController)
     moverPacket >> readMoverAura.guid.ReadAsPacked();
     PlayerB->GetSession()->ReadMovementInfo(moverPacket, &readMoverAura);
     EXPECT_EQ(readMoverAura.GetMovementFlags() & auraFlags, auraFlags);
+}
+
+// Falls of a unit that can fly
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, KnockbackOnFlyingMountRelaysFall)
+{
+    ApplyFlyAura(PlayerA);
+    PlayerA->ClearSentPackets();
+
+    // A knockback throws a rider on a flying mount up: until the client starts flying, the rider can fly but falls
+    MovementInfo rise = MakeMovementInfo(PlayerA->GetGUID(), Position(14.0f, 23.0f, 35.0f, 1.0f),
+        MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FALLING);
+    rise.jump.zspeed = -15.0f;
+    rise.jump.sinAngle = 0.6f;
+    rise.jump.cosAngle = 0.8f;
+    rise.jump.xyspeed = 14.0f;
+    WorldPacket packet = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, rise);
+    PlayerA->GetSession()->HandleMovementOpcodes(packet);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    MovementInfo relayed = ReadRelay(PlayerA->SentPackets()[0]);
+    EXPECT_EQ(relayed.GetMovementFlags(), rise.GetMovementFlags());
+    EXPECT_FLOAT_EQ(relayed.jump.zspeed, -15.0f);
+    EXPECT_FLOAT_EQ(relayed.jump.sinAngle, 0.6f);
+    EXPECT_FLOAT_EQ(relayed.jump.cosAngle, 0.8f);
+    EXPECT_FLOAT_EQ(relayed.jump.xyspeed, 14.0f);
 }
 
 // Summon accept while stunned, fleeing or confused
