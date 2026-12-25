@@ -16,8 +16,10 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "CellImpl.h"
 #include "DBCStores.h"
 #include "GameObject.h"
+#include "MapGrid.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
@@ -28,6 +30,7 @@
 #include "gtest/gtest.h"
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace
@@ -42,9 +45,9 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
-        if (session == Session &&
+        if (session && (session == Session || session == UnseenSession) &&
             (packet.GetOpcode() == SMSG_SPELL_GO || packet.GetOpcode() == SMSG_NOTIFY_DEST_LOC_SPELL_CAST))
-            Sent.push_back(packet);
+            Sent.emplace_back(session, packet);
     }
 
     static void EnsureRegistered()
@@ -55,7 +58,8 @@ public:
 
     inline static GoVisualPacketCapture* Instance = nullptr;
     inline static WorldSession* Session = nullptr;
-    inline static std::vector<WorldPacket> Sent;
+    inline static WorldSession* UnseenSession = nullptr;
+    inline static std::vector<std::pair<WorldSession*, WorldPacket>> Sent;
 };
 
 class GameObjectSpellVisualTest : public IntegrationTestFixture
@@ -65,13 +69,20 @@ protected:
     {
         IntegrationTestFixture::SetUp();
         GoVisualPacketCapture::EnsureRegistered();
+        GetTestMap()->SetVisibilityRange(DEFAULT_VISIBILITY_DISTANCE);
 
         Viewer = CreateTestPlayer(9901, "GoViewer");
         Viewer->Relocate(10.0f, 20.0f, 30.0f, 0.0f);
         ObjectAccessor::AddObject<Player>(Viewer);
+        AddPlayerToTestGrid(Viewer);
+
+        UnseenViewer = CreateTestPlayer(9903, "GoUnseenViewer");
+        UnseenViewer->Relocate(14.0f, 24.0f, 30.0f, 0.0f);
+        ObjectAccessor::AddObject<Player>(UnseenViewer);
+        AddPlayerToTestGrid(UnseenViewer);
 
         Go = std::make_unique<GameObject>();
-        Go->_Create(9902, HighGuid::GameObject, 179784);
+        Go->_Create(9902, HighGuid::GameObject, PHASEMASK_NORMAL);
         Go->SetMap(GetTestMap());
         Go->Relocate(12.0f, 22.0f, 30.0f, 0.0f);
         Go->Object::AddToWorld();
@@ -84,6 +95,7 @@ protected:
         sSpellVisualStore.SetEntry(VISUAL_TEST_ID, Visual);
 
         GoVisualPacketCapture::Session = Viewer->GetSession();
+        GoVisualPacketCapture::UnseenSession = UnseenViewer->GetSession();
         GoVisualPacketCapture::Sent.clear();
     }
 
@@ -93,17 +105,37 @@ protected:
         Visual = nullptr;
         _prevVisual.reset();
         GoVisualPacketCapture::Session = nullptr;
+        GoVisualPacketCapture::UnseenSession = nullptr;
         GoVisualPacketCapture::Sent.clear();
 
         Go->GetObjectVisibilityContainer().CleanVisibilityReferences();
         Go->Object::RemoveFromWorld();
         Go.reset();
 
-        Viewer->GetObjectVisibilityContainer().CleanVisibilityReferences();
-        ObjectAccessor::RemoveObject<Player>(Viewer);
-        Viewer->m_Events.KillAllEvents(true);
+        for (TestPlayer* player : { Viewer, UnseenViewer })
+        {
+            player->RemoveFromGrid();
+            player->GetObjectVisibilityContainer().CleanVisibilityReferences();
+            ObjectAccessor::RemoveObject<Player>(player);
+            player->m_Events.KillAllEvents(true);
+        }
 
         IntegrationTestFixture::TearDown();
+    }
+
+    void AddPlayerToTestGrid(Player* player)
+    {
+        Cell cell(player->GetPositionX(), player->GetPositionY());
+        GetTestMap()->LoadGrid(player->GetPositionX(), player->GetPositionY());
+        for (auto gItr = GetTestMap()->begin(); gItr != GetTestMap()->end(); ++gItr)
+        {
+            MapGridType* grid = gItr->GetSource();
+            if (grid && grid->GetX() == cell.GridX() && grid->GetY() == cell.GridY())
+            {
+                grid->AddGridObject(cell.CellX(), cell.CellY(), player);
+                return;
+            }
+        }
     }
 
     std::unique_ptr<SpellInfo> MakeSpell(float speed = 0.0f) const
@@ -116,17 +148,18 @@ protected:
         return info;
     }
 
-    static std::vector<WorldPacket> CollectByOpcode(uint16 opcode)
+    static std::vector<WorldPacket> CollectByOpcode(uint16 opcode, WorldSession* session = GoVisualPacketCapture::Session)
     {
         std::vector<WorldPacket> result;
-        for (WorldPacket const& pkt : GoVisualPacketCapture::Sent)
-            if (pkt.GetOpcode() == opcode)
+        for (auto const& [pktSession, pkt] : GoVisualPacketCapture::Sent)
+            if (pktSession == session && pkt.GetOpcode() == opcode)
                 result.push_back(pkt);
 
         return result;
     }
 
     TestPlayer* Viewer = nullptr;
+    TestPlayer* UnseenViewer = nullptr;
     std::unique_ptr<GameObject> Go;
     SpellVisualEntry* Visual = nullptr;
 
@@ -286,16 +319,129 @@ TEST_F(GameObjectSpellVisualTest, NoAreaOrMissileVisualDoesNotSendNotifyDestLoc)
     EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST).empty());
 }
 
-TEST_F(GameObjectSpellVisualTest, UnitCasterDoesNotSendNotifyDestLoc)
+TEST_F(GameObjectSpellVisualTest, UnitCasterDoesNotSendNotifyDestLocToSeenPlayers)
 {
     Visual->InstantAreaKit = 9236;
     Visual->ImpactAreaKit = 0;
+
+    UnseenViewer->GetObjectVisibilityContainer().LinkWorldObjectVisibility(Viewer);
 
     auto info = MakeSpell();
     Spell spell(Viewer, info.get(), TRIGGERED_NONE);
     spell.m_targets.SetDst(Position(15.0f, 25.0f, 31.0f));
     spell.SendSpellGo();
 
-    EXPECT_EQ(CollectByOpcode(SMSG_SPELL_GO).size(), 1u);
-    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST).empty());
+    EXPECT_EQ(CollectByOpcode(SMSG_SPELL_GO, Viewer->GetSession()).size(), 1u);
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, Viewer->GetSession()).empty());
+    EXPECT_EQ(CollectByOpcode(SMSG_SPELL_GO, UnseenViewer->GetSession()).size(), 1u);
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession()).empty());
+}
+
+TEST_F(GameObjectSpellVisualTest, StealthedGameObjectSendsNotifyDestLocToUnseenNearbyPlayer)
+{
+    // UnseenViewer is near the trap in the map grid, but not in Go's VisiblePlayersMap (like a stealthed Spirit Alarm).
+    // Even for an ImpactAreaKit spell (where visible players use SMSG_SPELL_GO), unseen players must receive 0x48E.
+    Visual->InstantAreaKit = 0;
+    Visual->ImpactAreaKit = 10079;
+
+    auto info = MakeSpell();
+    Spell spell(Go.get(), info.get(), TRIGGERED_NONE);
+    spell.m_targets.SetDst(Position(12.0f, 22.0f, 30.0f));
+    spell.SendSpellGo();
+
+    EXPECT_EQ(CollectByOpcode(SMSG_SPELL_GO, Viewer->GetSession()).size(), 1u);
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, Viewer->GetSession()).empty());
+
+    EXPECT_TRUE(CollectByOpcode(SMSG_SPELL_GO, UnseenViewer->GetSession()).empty());
+    ASSERT_EQ(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession()).size(), 1u);
+}
+
+TEST_F(GameObjectSpellVisualTest, UnseenPlayerInDifferentPhaseDoesNotReceiveNotifyDestLoc)
+{
+    Visual->InstantAreaKit = 9236;
+    UnseenViewer->SetPhaseMask(2, false);
+
+    auto info = MakeSpell();
+    Spell spell(Go.get(), info.get(), TRIGGERED_NONE);
+    spell.m_targets.SetDst(Position(12.0f, 22.0f, 30.0f));
+    spell.SendSpellGo();
+
+    EXPECT_EQ(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, Viewer->GetSession()).size(), 1u);
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession()).empty());
+}
+
+TEST_F(GameObjectSpellVisualTest, OutOfSightUnitDestLocCastSendsNotifyDestLocToUnseenOnly)
+{
+    Visual->InstantAreaKit = 9236;
+
+    // Viewer is the caster; UnseenViewer is near the destination but does not see Viewer.
+    auto info = MakeSpell();
+    Spell spell(Viewer, info.get(), TRIGGERED_NONE);
+    spell.m_targets.SetDst(Position(14.0f, 24.0f, 30.0f));
+    spell.SendSpellGo();
+
+    EXPECT_EQ(CollectByOpcode(SMSG_SPELL_GO, Viewer->GetSession()).size(), 1u);
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, Viewer->GetSession()).empty());
+
+    EXPECT_TRUE(CollectByOpcode(SMSG_SPELL_GO, UnseenViewer->GetSession()).empty());
+    ASSERT_EQ(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession()).size(), 1u);
+}
+
+TEST_F(GameObjectSpellVisualTest, UnseenPlayerOutsideVisibilityRangeDoesNotReceiveNotifyDestLoc)
+{
+    Visual->InstantAreaKit = 9236;
+    UnseenViewer->RemoveFromGrid();
+    UnseenViewer->Relocate(12.0f + DEFAULT_VISIBILITY_DISTANCE + 20.0f, 22.0f, 30.0f, 0.0f);
+    AddPlayerToTestGrid(UnseenViewer);
+
+    auto info = MakeSpell();
+    Spell spell(Go.get(), info.get(), TRIGGERED_NONE);
+    spell.m_targets.SetDst(Position(12.0f, 22.0f, 30.0f));
+    spell.SendSpellGo();
+
+    EXPECT_EQ(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, Viewer->GetSession()).size(), 1u);
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession()).empty());
+}
+
+TEST_F(GameObjectSpellVisualTest, CrossMapDestinationDoesNotSendNotifyDestLoc)
+{
+    Visual->InstantAreaKit = 9236;
+
+    auto info = MakeSpell();
+    Spell unitSpell(Viewer, info.get(), TRIGGERED_NONE);
+    unitSpell.m_targets.SetDst(SpellDestination(14.0f, 24.0f, 30.0f, 0.0f, 571));
+    unitSpell.SendSpellGo();
+
+    EXPECT_EQ(CollectByOpcode(SMSG_SPELL_GO, Viewer->GetSession()).size(), 1u);
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession()).empty());
+
+    GoVisualPacketCapture::Sent.clear();
+    Spell goSpell(Go.get(), info.get(), TRIGGERED_NONE);
+    goSpell.m_targets.SetDst(SpellDestination(14.0f, 24.0f, 30.0f, 0.0f, 571));
+    goSpell.SendSpellGo();
+
+    EXPECT_EQ(CollectByOpcode(SMSG_SPELL_GO, Viewer->GetSession()).size(), 1u);
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, Viewer->GetSession()).empty());
+    EXPECT_TRUE(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession()).empty());
+}
+
+TEST_F(GameObjectSpellVisualTest, SourceLocationUsedForNotifyStart)
+{
+    Visual->HasMissile = 1;
+    Visual->MissileModel = 123;
+
+    auto info = MakeSpell(20.0f);
+    Spell spell(Viewer, info.get(), TRIGGERED_NONE);
+    spell.m_targets.SetSrc(Position(1.0f, 2.0f, 3.0f));
+    spell.m_targets.SetDst(Position(14.0f, 24.0f, 30.0f));
+    spell.SendSpellGo();
+
+    auto notifies = CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession());
+    ASSERT_EQ(notifies.size(), 1u);
+
+    WorldPacket read(notifies[0]);
+    read.rpos(20); // skip Caster(8) + DestTransport(8) + SpellID(4)
+    EXPECT_FLOAT_EQ(read.read<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(read.read<float>(), 2.0f);
+    EXPECT_FLOAT_EQ(read.read<float>(), 3.0f);
 }
