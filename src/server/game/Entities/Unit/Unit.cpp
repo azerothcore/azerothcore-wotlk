@@ -3350,8 +3350,9 @@ MeleeHitOutcome Unit::RollMeleeOutcomeAgainst(Unit const* victim, WeaponAttackTy
 MeleeHitOutcome Unit::RollMeleeOutcomeWithSpell(Unit const* victim, Spell* meleeSpell) const
 {
     // Only a melee class spell shares its roll with the swing
+    SpellInfo const* spellInfo = meleeSpell->GetSpellInfo();
     TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(victim->GetGUID());
-    if (!spellTarget || meleeSpell->GetSpellInfo()->DmgClass != SPELL_DAMAGE_CLASS_MELEE)
+    if (!spellTarget || spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MELEE)
         return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
 
     switch (spellTarget->missCondition)
@@ -3365,6 +3366,10 @@ MeleeHitOutcome Unit::RollMeleeOutcomeWithSpell(Unit const* victim, Spell* melee
         case SPELL_MISS_BLOCK:
             return MELEE_HIT_BLOCK;
         case SPELL_MISS_NONE:
+            // These spells hit without a roll for dodge and parry
+            if (spellInfo->HasAttribute(SPELL_ATTR3_ALWAYS_HIT) || spellInfo->HasAttribute(SPELL_ATTR0_NO_ACTIVE_DEFENSE))
+                return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+
             break;
         default:
             // An immune or evaded spell has no roll to share, a resisted one has not rolled dodge or parry

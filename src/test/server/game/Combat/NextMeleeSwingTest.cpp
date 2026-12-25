@@ -567,6 +567,25 @@ TEST_F(NextMeleeSwingTest, SwingRollsOnItsOwnWhenTheSpellIsResisted)
     EXPECT_EQ(swing.State, VICTIMSTATE_DODGE);
 }
 
+// These spells hit without a roll for dodge and parry
+// cppcheck-suppress syntaxError
+TEST_F(NextMeleeSwingTest, SwingRollsOnItsOwnWhenTheSpellCannotBeAvoided)
+{
+    std::unique_ptr<SpellInfo> alwaysHits = CreateSnareAgainstDodge();
+    std::unique_ptr<SpellInfo> noDefense = CreateNextSwingSpell(SPELL_ATTR0_ON_NEXT_SWING);
+    alwaysHits->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
+    noDefense->Attributes |= SPELL_ATTR0_NO_ACTIVE_DEFENSE;
+
+    for (SpellInfo const* spell : { alwaysHits.get(), noDefense.get() })
+    {
+        SpellMissInfo result = SPELL_MISS_MISS;
+        Swing const swing = QueueAndSwing(spell, &result);
+        EXPECT_EQ(result, SPELL_MISS_NONE);
+        EXPECT_EQ(swing.MeleeSpellId, NEXT_SWING_SPELL_ID);
+        EXPECT_EQ(swing.State, VICTIMSTATE_DODGE);
+    }
+}
+
 // cppcheck-suppress syntaxError
 TEST_F(NextMeleeSwingTest, SwingGoesOnWhenTheCarriedSpellFails)
 {
