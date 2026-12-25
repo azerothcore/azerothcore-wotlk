@@ -1894,10 +1894,14 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     else
         damageInfo->hitOutCome = RollMeleeOutcomeAgainst(damageInfo->target, damageInfo->attackType);
 
+    // The dodge and parry of a melee class spell count for the swing that carries it
+    bool avoidedWithSpell = false;
+    if (meleeSpell && meleeSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+        if (TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(damageInfo->target->GetGUID()))
+            avoidedWithSpell = spellTarget->missCondition == SPELL_MISS_DODGE ||
+                spellTarget->missCondition == SPELL_MISS_PARRY;
+
     // If the victim was a sitting player and we didn't roll a miss, then crit.
-    // The dodge and parry of a melee class spell count for the swing that carries it.
-    bool const avoidedWithSpell = meleeSpell && meleeSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE &&
-        (damageInfo->hitOutCome == MELEE_HIT_DODGE || damageInfo->hitOutCome == MELEE_HIT_PARRY);
     if (sittingVictim && damageInfo->hitOutCome != MELEE_HIT_MISS && !avoidedWithSpell)
     {
         damageInfo->hitOutCome = MELEE_HIT_CRIT;
@@ -3360,8 +3364,11 @@ MeleeHitOutcome Unit::RollMeleeOutcomeWithSpell(Unit const* victim, Spell* melee
             return MELEE_HIT_PARRY;
         case SPELL_MISS_BLOCK:
             return MELEE_HIT_BLOCK;
-        default:
+        case SPELL_MISS_NONE:
             break;
+        default:
+            // An immune or evaded spell has no roll to share, a resisted one has not rolled dodge or parry
+            return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
     }
 
     // Low enough that no aura or skill difference brings the outcome back

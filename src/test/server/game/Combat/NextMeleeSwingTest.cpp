@@ -287,14 +287,15 @@ protected:
         return info;
     }
 
-    void ApplyChanceAura(Unit* unit, uint32 aura, int32 amount, Unit* caster = nullptr)
+    void ApplyChanceAura(Unit* unit, uint32 aura, int32 amount, Unit* caster = nullptr, int32 miscValue = 0)
     {
-        _auraInfo = SpellInfoBuilder()
-            .WithId(CHANCE_AURA_SPELL_ID)
+        _auraInfos.push_back(SpellInfoBuilder()
+            .WithId(CHANCE_AURA_SPELL_ID + 100 * uint32(_auraInfos.size()))
             .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, aura)
             .WithEffectBasePoints(EFFECT_0, amount)
-            .BuildUnique();
-        ASSERT_NE((caster ? caster : unit)->AddAura(_auraInfo.get(), 1, unit), nullptr);
+            .WithEffectMiscValue(EFFECT_0, miscValue)
+            .BuildUnique());
+        ASSERT_NE((caster ? caster : unit)->AddAura(_auraInfos.back().get(), 1, unit), nullptr);
     }
 
     // A pet that knows the spell of the second kind, next to the attacker
@@ -331,10 +332,10 @@ protected:
         return _pet.get();
     }
 
-    Spell* Queue(SpellInfo const* info)
+    Spell* Queue(SpellInfo const* info, Unit* target)
     {
         SpellCastTargets targets;
-        targets.SetUnitTarget(Victim);
+        targets.SetUnitTarget(target);
         auto* spell = new Spell(Attacker, info, TRIGGERED_NONE);
         EXPECT_EQ(spell->prepare(&targets), SPELL_CAST_OK);
         EXPECT_EQ(Attacker->GetCurrentSpell(CURRENT_MELEE_SPELL), spell);
@@ -346,6 +347,7 @@ protected:
     {
         _opponent = CreateTestPlayer(90745, "Opponent");
         _opponent->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+        _opponent->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_WARRIOR);
         _opponent->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
         _opponent->SetPhaseMask(1, false);
         _opponent->SetLevel(80);
@@ -359,6 +361,23 @@ protected:
         return _opponent;
     }
 
+    void StartDuel(bool isMounted)
+    {
+        Attacker->duel = std::make_unique<DuelInfo>(_opponent, Attacker, isMounted);
+        _opponent->duel = std::make_unique<DuelInfo>(Attacker, Attacker, isMounted);
+        Attacker->duel->State = _opponent->duel->State = DUEL_STATE_IN_PROGRESS;
+    }
+
+    // Slows the victim, which always dodges a swing that rolls on its own
+    std::unique_ptr<SpellInfo> CreateSnareAgainstDodge()
+    {
+        ApplyChanceAura(Attacker, SPELL_AURA_MOD_HIT_CHANCE, 100);
+        ApplyChanceAura(Attacker, SPELL_AURA_MOD_COMBAT_RESULT_CHANCE, 200, nullptr, VICTIMSTATE_DODGE);
+        std::unique_ptr<SpellInfo> spell = CreateNextSwingSpell(SPELL_ATTR0_ON_NEXT_SWING);
+        spell->Mechanic = MECHANIC_SNARE;
+        return spell;
+    }
+
     // Each round is a duel that the spell of the swing ends. The swing itself can be avoided, so one is not enough
     bool SurvivesTheEndOfDuels(Unit* target, bool isMounted)
     {
@@ -370,9 +389,7 @@ protected:
 
         for (uint32 i = 0; i < 10 && target->IsAlive(); ++i)
         {
-            Attacker->duel = std::make_unique<DuelInfo>(_opponent, Attacker, isMounted);
-            _opponent->duel = std::make_unique<DuelInfo>(Attacker, Attacker, isMounted);
-            Attacker->duel->State = _opponent->duel->State = DUEL_STATE_IN_PROGRESS;
+            StartDuel(isMounted);
             target->SetHealth(50);
             Attacker->AttackStop();
             EXPECT_TRUE(Attacker->Attack(target, true));
@@ -395,14 +412,17 @@ protected:
     }
 
     // The spell waits, then goes out with the swing. Returns what the client is told about the swing.
-    Swing QueueAndSwing(SpellInfo const* info, SpellMissInfo* spellResult = nullptr)
+    Swing QueueAndSwing(SpellInfo const* info, SpellMissInfo* spellResult = nullptr, Unit* target = nullptr)
     {
-        Spell* spell = Queue(info);
+        if (!target)
+            target = Victim;
+
+        Spell* spell = Queue(info, target);
         if (Attacker->GetCurrentSpell(CURRENT_MELEE_SPELL) != spell)
             return {};
 
         SwingCapture::Swings.clear();
-        Attacker->AttackerStateUpdate(Victim);
+        Attacker->AttackerStateUpdate(target);
         EXPECT_EQ(SwingCapture::Swings.size(), 1u);
 
         if (spellResult)
@@ -425,7 +445,7 @@ private:
     TestPlayer* _opponent = nullptr;
     std::unique_ptr<CreatureTemplate> _petTemplate;         // reads the config that SetUp() mocks
     std::unique_ptr<TestAutocastPet> _pet;
-    std::unique_ptr<SpellInfo> _auraInfo;
+    std::vector<std::unique_ptr<SpellInfo>> _auraInfos;
     SpellRangeEntry _range{};
 };
 }
@@ -505,11 +525,53 @@ TEST_F(NextMeleeSwingTest, SwingIsAvoidedWithTheSpell)
     }
 }
 
+// An immune spell has not rolled miss, dodge or parry
+// cppcheck-suppress syntaxError
+TEST_F(NextMeleeSwingTest, SwingRollsOnItsOwnWhenTheTargetIsImmune)
+{
+    std::unique_ptr<SpellInfo> spell = CreateSnareAgainstDodge();
+    TestPlayer* opponent = CreateOpponent();
+    opponent->SetOrientation(float(M_PI));
+    StartDuel(false);
+    for (Unit* target : { static_cast<Unit*>(Victim), static_cast<Unit*>(opponent) })
+    {
+        target->ApplySpellImmune(0, IMMUNITY_MECHANIC, MECHANIC_SNARE, true);
+        Attacker->AttackStop();
+        ASSERT_TRUE(Attacker->Attack(target, true));
+
+        SpellMissInfo result = SPELL_MISS_NONE;
+        Swing const swing = QueueAndSwing(spell.get(), &result, target);
+        EXPECT_EQ(result, SPELL_MISS_IMMUNE);
+        EXPECT_EQ(swing.MeleeSpellId, NEXT_SWING_SPELL_ID);
+        EXPECT_EQ(swing.State, VICTIMSTATE_DODGE);
+    }
+
+    // A sitting player can't avoid the swing, only the dodge or parry of the spell itself would count
+    opponent->SetStandState(UNIT_STAND_STATE_SIT);
+    Swing const swing = QueueAndSwing(spell.get(), nullptr, opponent);
+    EXPECT_EQ(swing.State, VICTIMSTATE_HIT);
+    EXPECT_TRUE(swing.HitInfo & HITINFO_CRITICALHIT);
+}
+
+// A resisted spell has not rolled dodge or parry
+// cppcheck-suppress syntaxError
+TEST_F(NextMeleeSwingTest, SwingRollsOnItsOwnWhenTheSpellIsResisted)
+{
+    std::unique_ptr<SpellInfo> spell = CreateSnareAgainstDodge();
+    ApplyChanceAura(Victim, SPELL_AURA_MOD_MECHANIC_RESISTANCE, 200, nullptr, MECHANIC_SNARE);
+
+    SpellMissInfo result = SPELL_MISS_NONE;
+    Swing const swing = QueueAndSwing(spell.get(), &result);
+    EXPECT_EQ(result, SPELL_MISS_RESIST);
+    EXPECT_EQ(swing.MeleeSpellId, NEXT_SWING_SPELL_ID);
+    EXPECT_EQ(swing.State, VICTIMSTATE_DODGE);
+}
+
 // cppcheck-suppress syntaxError
 TEST_F(NextMeleeSwingTest, SwingGoesOnWhenTheCarriedSpellFails)
 {
     std::unique_ptr<SpellInfo> spell = CreateNextSwingSpell(SPELL_ATTR0_ON_NEXT_SWING);
-    Queue(spell.get());
+    Queue(spell.get(), Victim);
     ASSERT_NE(Attacker->GetCurrentSpell(CURRENT_MELEE_SPELL), nullptr);
     spell->EquippedItemClass = ITEM_CLASS_WEAPON;           // the attacker has no weapon
     spell->EquippedItemSubClassMask = 1 << ITEM_SUBCLASS_WEAPON_SWORD;
