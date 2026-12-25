@@ -213,3 +213,28 @@ TEST_F(GameObjectBuildingDamageTest, DamageWithoutAttackerChangesHealth)
     EXPECT_EQ(Building->GetHealthForTest(), TEST_BUILDING_HEALTH / 2 - 500);
     EXPECT_TRUE(BuildingLogCapture::Sent.empty());
 }
+
+TEST_F(GameObjectBuildingDamageTest, EveryHitChangesTheImpactFlag)
+{
+    Building->ModifyHealth(-500, Attacker, TEST_SIEGE_SPELL_ID);
+    EXPECT_TRUE(Building->HasGameObjectFlag(GO_FLAG_IMPACT));
+
+    Building->ModifyHealth(500, Attacker, TEST_REPAIR_SPELL_ID);
+    EXPECT_TRUE(Building->HasGameObjectFlag(GO_FLAG_IMPACT));
+
+    Building->ModifyHealth(-500, Attacker, TEST_SIEGE_SPELL_ID);
+    EXPECT_FALSE(Building->HasGameObjectFlag(GO_FLAG_IMPACT));
+}
+
+TEST_F(GameObjectBuildingDamageTest, StateChangeClearsTheImpactFlag)
+{
+    for (GameObjectDestructibleState state : { GO_DESTRUCTIBLE_DAMAGED, GO_DESTRUCTIBLE_DESTROYED,
+        GO_DESTRUCTIBLE_REBUILDING, GO_DESTRUCTIBLE_INTACT })
+    {
+        Building->SetGameObjectFlag(GO_FLAG_IMPACT);
+
+        Building->SetDestructibleState(state);
+
+        EXPECT_FALSE(Building->HasGameObjectFlag(GO_FLAG_IMPACT)) << "state " << uint32(state);
+    }
+}
