@@ -2973,6 +2973,10 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         }
         else
         {
+            // The redirected swing changes the victim
+            Unit const* spellVictim = victim;
+            bool const wasInDuel = IsInDuelWith(spellVictim);
+
             // The client expects the swing right after the spell that goes out with it
             meleeSpell->SetSpellGoCallback([&]()
             {
@@ -2988,6 +2992,10 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
                 }
             });
             meleeSpell->cast(true);
+
+            // The spell ended the duel, the damage of its swing must not kill the loser
+            if (wasInDuel && !IsInDuelWith(spellVictim))
+                return;
         }
     }
 

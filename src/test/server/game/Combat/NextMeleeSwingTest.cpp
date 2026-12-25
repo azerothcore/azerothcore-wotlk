@@ -199,6 +199,19 @@ protected:
             unit->GetCombatManager().EndAllCombat();
         }
 
+        if (Attacker)
+            Attacker->duel.reset();
+
+        if (_opponent)
+        {
+            _opponent->duel.reset();
+            _opponent->AttackStop();
+            _opponent->RemoveAllAttackers();
+            _opponent->RemoveAllAuras();
+            _opponent->GetCombatManager().EndAllCombat();
+            ObjectAccessor::RemoveObject<Player>(_opponent);
+        }
+
         if (_pet)
         {
             ObjectAccessor::RemoveObject<Player>(Attacker);
@@ -328,6 +341,59 @@ protected:
         return spell;
     }
 
+    // A player on the spot of the victim, who can't avoid attacks from behind
+    TestPlayer* CreateOpponent()
+    {
+        _opponent = CreateTestPlayer(90745, "Opponent");
+        _opponent->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+        _opponent->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+        _opponent->SetPhaseMask(1, false);
+        _opponent->SetLevel(80);
+        _opponent->SetMaxHealth(10000);
+        _opponent->SetHealth(10000);
+        _opponent->SetNativeDisplayId(TEST_DISPLAY_ID);
+        _opponent->SetDisplayId(TEST_DISPLAY_ID);
+        _opponent->Relocate(2.0f, 0.0f, 0.0f, 0.0f);
+        ObjectAccessor::AddObject<Player>(_opponent);
+        Attacker->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+        return _opponent;
+    }
+
+    // Each round is a duel that the spell of the swing ends. The swing itself can be avoided, so one is not enough
+    bool SurvivesTheEndOfDuels(Unit* target, bool isMounted)
+    {
+        ApplyChanceAura(Attacker, SPELL_AURA_MOD_HIT_CHANCE, 100);
+        std::unique_ptr<SpellInfo> spell = CreateNextSwingSpell(SPELL_ATTR0_ON_NEXT_SWING);
+        spell->Effects[EFFECT_0].Effect = SPELL_EFFECT_SCHOOL_DAMAGE;
+        spell->Effects[EFFECT_0].BasePoints = 1000;
+        spell->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
+
+        for (uint32 i = 0; i < 10 && target->IsAlive(); ++i)
+        {
+            Attacker->duel = std::make_unique<DuelInfo>(_opponent, Attacker, isMounted);
+            _opponent->duel = std::make_unique<DuelInfo>(Attacker, Attacker, isMounted);
+            Attacker->duel->State = _opponent->duel->State = DUEL_STATE_IN_PROGRESS;
+            target->SetHealth(50);
+            Attacker->AttackStop();
+            EXPECT_TRUE(Attacker->Attack(target, true));
+
+            SpellCastTargets targets;
+            targets.SetUnitTarget(target);
+            EXPECT_EQ((new Spell(Attacker, spell.get(), TRIGGERED_NONE))->prepare(&targets), SPELL_CAST_OK);
+            EXPECT_NE(Attacker->GetCurrentSpell(CURRENT_MELEE_SPELL), nullptr);
+            if (HasFailure())
+                return false;
+
+            Attacker->AttackerStateUpdate(target);
+            EXPECT_EQ(_opponent->duel, nullptr);
+
+            Attacker->InterruptSpell(CURRENT_MELEE_SPELL);
+            Attacker->m_Events.KillAllEvents(true);
+        }
+
+        return target->IsAlive();
+    }
+
     // The spell waits, then goes out with the swing. Returns what the client is told about the swing.
     Swing QueueAndSwing(SpellInfo const* info, SpellMissInfo* spellResult = nullptr)
     {
@@ -356,6 +422,7 @@ protected:
     TestCreature* Bystander = nullptr;
 
 private:
+    TestPlayer* _opponent = nullptr;
     std::unique_ptr<CreatureTemplate> _petTemplate;         // reads the config that SetUp() mocks
     std::unique_ptr<TestAutocastPet> _pet;
     std::unique_ptr<SpellInfo> _auraInfo;
@@ -495,6 +562,27 @@ TEST_F(NextMeleeSwingTest, PetKeepsThePowerForTheWaitingSpell)
     pet->AttackerStateUpdate(Victim);
     ASSERT_EQ(SwingCapture::Swings.size(), 1u);
     EXPECT_EQ(SwingCapture::Swings.front().MeleeSpellId, NEXT_SWING_SPELL_ID);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(NextMeleeSwingTest, SwingOfTheSpellThatEndsTheDuelDoesNotKill)
+{
+    EXPECT_TRUE(SurvivesTheEndOfDuels(CreateOpponent(), false));
+}
+
+// A mounted duel ends when the mount has 1 health left
+// cppcheck-suppress syntaxError
+TEST_F(NextMeleeSwingTest, SwingOfTheSpellThatEndsTheMountedDuelDoesNotKillTheMount)
+{
+    TestPlayer* rider = CreateOpponent();
+    Victim->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+    Victim->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+    Victim->SetControlledByPlayer(true);
+    Victim->AddUnitTypeMask(UNIT_MASK_VEHICLE);
+    Victim->SetCharmerGUID(rider->GetGUID());
+
+    EXPECT_TRUE(SurvivesTheEndOfDuels(Victim, true));
+    Victim->SetCharmerGUID(ObjectGuid::Empty);
 }
 
 // A passive pet stops the attack right after the cast, so no swing could carry the spell. Other pets go on
