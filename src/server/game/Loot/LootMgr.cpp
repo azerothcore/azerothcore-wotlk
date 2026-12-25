@@ -624,7 +624,9 @@ void Loot::AddItem(LootStoreItem const& item)
         bool canSeeItemInLootWindow = false;
         if (auto player = ObjectAccessor::FindPlayer(lootOwnerGUID))
         {
-            if (auto group = player->GetGroup())
+            // Only the owner of a container can loot it, whatever their group
+            Group* group = containerGUID ? nullptr : player->GetGroup();
+            if (group)
             {
                 for (auto itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
                 {
