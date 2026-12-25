@@ -1,3 +1,4 @@
+-- DB update 2026_12_25_00 -> 2026_12_25_01
 -- Revantusk Watchers (14730) on the pier: one shared two-way path, walked in formation
 DELETE FROM `waypoint_scripts` WHERE `id` IN (928980, 928990);
 
