@@ -127,6 +127,7 @@ protected:
     TestPlayer* Observer = nullptr;
     TestCreature* Shooter = nullptr;
     std::unique_ptr<SpellInfo> AutoRepeatInfo;
+    std::unique_ptr<SpellInfo> GenericInfo;                 // outlives the spells that TearDown interrupts
 
 private:
     std::vector<std::unique_ptr<Spell>> _spells;
@@ -171,12 +172,12 @@ TEST_F(AutoRepeatCancelTest, DyingShooterTellsTheClientOnce)
 // cppcheck-suppress syntaxError
 TEST_F(AutoRepeatCancelTest, AutoRepeatSpellInterruptsAGenericCast)
 {
-    auto genericInfo = SpellInfoBuilder()
+    GenericInfo = SpellInfoBuilder()
         .WithId(GENERIC_SPELL_ID)
         .WithEffect(EFFECT_0, SPELL_EFFECT_DUMMY)
         .WithEffectImplicitTargets(EFFECT_0, TARGET_UNIT_CASTER)
         .BuildUnique();
-    SetCurrentSpell(Observer, genericInfo.get());
+    SetCurrentSpell(Observer, GenericInfo.get());
     ASSERT_NE(Observer->GetCurrentSpell(CURRENT_GENERIC_SPELL), nullptr);
 
     SetCurrentSpell(Observer, AutoRepeatInfo.get());
