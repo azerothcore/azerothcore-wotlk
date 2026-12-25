@@ -1557,7 +1557,7 @@ public:
 
     void SendQuestComplete(uint32 quest_id);
     void SendQuestReward(Quest const* quest, uint32 XP, int32 money);
-    void SendQuestFailed(uint32 questId, InventoryResult reason = EQUIP_ERR_OK);
+    void SendQuestFailed(uint32 questId);
     void SendQuestTimerFailed(uint32 quest_id);
     void SendCanTakeQuestResponse(QuestFailedReason msg) const;
     void SendQuestConfirmAccept(Quest const* quest, Player* pReceiver);

@@ -44,6 +44,13 @@ WorldPacket const* WorldPackets::Quest::QuestGiverQuestFailed::Write()
     return &_worldPacket;
 }
 
+WorldPacket const* WorldPackets::Quest::QuestUpdateFailed::Write()
+{
+    _worldPacket << QuestId;
+
+    return &_worldPacket;
+}
+
 WorldPacket const* WorldPackets::Quest::QuestUpdateFailedTimer::Write()
 {
     _worldPacket << QuestId;

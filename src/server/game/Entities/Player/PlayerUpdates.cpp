@@ -152,6 +152,7 @@ void Player::Update(uint32 p_time)
             {
                 uint32 quest_id = *iter;
                 ++iter; // current iter will be removed in FailQuest
+                q_status.Timer = 0;
                 FailQuest(quest_id);
             }
             else
