@@ -15,11 +15,12 @@
  */
 
 #include "CharmInfo.h"
-#include "CharmInfo.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "PassiveAI.h"
+#include "PetDefines.h"
+#include "PetPackets.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SpellHistory.h"
 #include "SpellInfoTestHelper.h"
@@ -115,6 +116,7 @@ protected:
 
         Owner->GetCombatManager().EndAllCombat();
         Owner->m_Controlled.clear();
+        Owner->SetGuidValue(UNIT_FIELD_CHARM, ObjectGuid::Empty);
         Owner->SetGuidValue(UNIT_FIELD_SUMMON, ObjectGuid::Empty);
         ObjectAccessor::RemoveObject<Player>(Owner);
         sSpellMgr->SetSpellInfoForTest(PET_SPELL_ID, nullptr);  // deletes the spell
@@ -125,6 +127,12 @@ protected:
     {
         Owner->SetMinionGUID(OrderedPet->GetGUID());
         OrderedPet->SetOwnerGUID(Owner->GetGUID());
+    }
+
+    void MakeCharmed()
+    {
+        Owner->SetGuidValue(UNIT_FIELD_CHARM, OrderedPet->GetGUID());
+        OrderedPet->SetCharmerGUID(Owner->GetGUID());
     }
 
     void AddHostileSpell(Targets targetA, Targets targetB = Targets(0), Targets secondTargetA = Targets(0))
@@ -156,6 +164,16 @@ protected:
         Owner->GetSession()->HandlePetAction(packet);
     }
 
+    static void ExpectNothingToAttack()
+    {
+        ASSERT_EQ(PetReplyCapture::Sent.size(), 1u);
+        WorldPacket reply(PetReplyCapture::Sent[0]);
+        EXPECT_EQ(reply.GetOpcode(), SMSG_PET_ACTION_FEEDBACK);
+        ASSERT_EQ(reply.size(), 5u);
+        EXPECT_EQ(reply.read<uint8>(), uint8(FEEDBACK_NOTHING_TO_ATT));
+        EXPECT_EQ(reply.read<uint32>(), PET_SPELL_ID);
+    }
+
     bool PetHasCast() const { return OrderedPet->GetSpellHistory()->HasCooldown(PET_SPELL_ID); }
 
     TestPlayer* Owner = nullptr;
@@ -165,6 +183,70 @@ protected:
 private:
     SpellRangeEntry _range{};
 };
+}
+
+// The client reads a spell id after the two target errors only
+// cppcheck-suppress syntaxError
+TEST(PetPacketsTest, PetActionFeedbackWritesSpellForTargetErrors)
+{
+    for (uint8 response : { FEEDBACK_NOTHING_TO_ATT, FEEDBACK_CANT_ATT_TARGET })
+    {
+        WorldPackets::Pet::PetActionFeedback feedback;
+        feedback.Response = response;
+        feedback.SpellID = 14919;
+        WorldPacket data(*feedback.Write());
+        EXPECT_EQ(data.GetOpcode(), SMSG_PET_ACTION_FEEDBACK);
+        ASSERT_EQ(data.size(), 5u);
+        EXPECT_EQ(data.read<uint8>(), response);
+        EXPECT_EQ(data.read<uint32>(), 14919u);
+    }
+
+    WorldPackets::Pet::PetActionFeedback dead;
+    dead.Response = FEEDBACK_PET_DEAD;
+    WorldPacket data(*dead.Write());
+    ASSERT_EQ(data.size(), 1u);
+    EXPECT_EQ(data.read<uint8>(), uint8(FEEDBACK_PET_DEAD));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(PetActionReplyTest, PetSpellWithoutTargetIsAnswered)
+{
+    MakeOwnPet();
+    AddHostileSpell(TARGET_UNIT_TARGET_ENEMY);
+
+    OrderSpell();
+
+    ExpectNothingToAttack();
+    EXPECT_FALSE(PetHasCast());
+}
+
+// An enslaved demon has a charmer and no owner
+// cppcheck-suppress syntaxError
+TEST_F(PetActionReplyTest, CharmedUnitSpellWithoutTargetIsAnswered)
+{
+    MakeCharmed();
+    AddHostileSpell(TARGET_UNIT_TARGET_ENEMY);
+
+    OrderSpell();
+
+    ExpectNothingToAttack();
+}
+
+// Two spirit wolves share one bar, the client shows every reply it gets
+// cppcheck-suppress syntaxError
+TEST_F(PetActionReplyTest, TwoPetsWithoutTargetGetOneAnswer)
+{
+    MakeOwnPet();
+    TestCreature* secondPet = CreateTestCreature(90814, PET_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS);
+    secondPet->m_spells[0] = PET_SPELL_ID;
+    secondPet->InitCharmInfo();
+    secondPet->SetOwnerGUID(Owner->GetGUID());
+    Owner->m_Controlled.insert(secondPet);
+    AddHostileSpell(TARGET_UNIT_TARGET_ENEMY);
+
+    OrderSpell();
+
+    ExpectNothingToAttack();
 }
 
 // Targets of Spore Cloud: the area lies at the ordered target

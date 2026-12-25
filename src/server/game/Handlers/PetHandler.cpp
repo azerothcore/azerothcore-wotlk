@@ -26,6 +26,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "PetDefines.h"
 #include "PetPackets.h"
 #include "Player.h"
 #include "Spell.h"
@@ -357,7 +358,13 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                 if (guid2)
                     unit_target = ObjectAccessor::GetUnit(*_player, guid2);
                 else if (!spellInfo->IsPositive() && spellInfo->NeedsExplicitUnitTarget())
+                {
+                    // One order can go to several units, such as the two spirit wolves
+                    if (pet->GetGUID() == guid1)
+                        pet->SendPetActionFeedback(FEEDBACK_NOTHING_TO_ATT, spellId);
+
                     return;
+                }
 
                 // The order carries no location, so an area is only possible at a unit target
                 if (!spellInfo->NeedsExplicitUnitTarget())

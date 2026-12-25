@@ -13131,15 +13131,16 @@ Player* Unit::GetSpellModOwner() const
 }
 
 ///----------Pet responses methods-----------------
-void Unit::SendPetActionFeedback(uint8 msg) const
+void Unit::SendPetActionFeedback(uint8 msg, uint32 spellId) const
 {
-    Unit* owner = GetOwner();
+    Unit* owner = GetCharmerOrOwner();
     if (!owner || !owner->IsPlayer())
         return;
 
-    WorldPacket data(SMSG_PET_ACTION_FEEDBACK, 1);
-    data << uint8(msg);
-    owner->ToPlayer()->SendDirectMessage(&data);
+    WorldPackets::Pet::PetActionFeedback feedback;
+    feedback.Response = msg;
+    feedback.SpellID = spellId;
+    owner->ToPlayer()->SendDirectMessage(feedback.Write());
 }
 
 void Unit::SendPetActionSound(PetAction action) const
