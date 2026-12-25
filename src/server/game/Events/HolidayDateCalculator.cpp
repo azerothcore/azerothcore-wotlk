@@ -98,14 +98,14 @@ static const std::vector<HolidayRule> HolidayRules = {
     // Lunar Festival: Chinese New Year - 1 day (event starts day before CNY)
     { HOLIDAY_LUNAR_FESTIVAL, HolidayCalculationType::LUNAR_NEW_YEAR, 0, 0, 0, -1 },
 
-    // Love is in the Air: First Monday on or after Feb 3
-    { HOLIDAY_LOVE_IS_IN_THE_AIR, HolidayCalculationType::WEEKDAY_ON_OR_AFTER, 2, 3, static_cast<int>(Weekday::MONDAY), 0 },
+    // Love is in the Air: First Sunday on or after Feb 3
+    { HOLIDAY_LOVE_IS_IN_THE_AIR, HolidayCalculationType::WEEKDAY_ON_OR_AFTER, 2, 3, static_cast<int>(Weekday::SUNDAY), 0 },
 
-    // Noblegarden: Day after Easter Sunday (Easter + 1 day)
-    { HOLIDAY_NOBLEGARDEN, HolidayCalculationType::EASTER_OFFSET, 0, 0, 0, 1 },
+    // Noblegarden: Easter Sunday
+    { HOLIDAY_NOBLEGARDEN, HolidayCalculationType::EASTER_OFFSET, 0, 0, 0, 0 },
 
-    // Children's Week: First Monday on or after Apr 25 (Monday closest to May 1)
-    { HOLIDAY_CHILDRENS_WEEK, HolidayCalculationType::WEEKDAY_ON_OR_AFTER, 4, 25, static_cast<int>(Weekday::MONDAY), 0 },
+    // Children's Week: First Sunday on or after Apr 28 (Sunday closest to May 1)
+    { HOLIDAY_CHILDRENS_WEEK, HolidayCalculationType::WEEKDAY_ON_OR_AFTER, 4, 28, static_cast<int>(Weekday::SUNDAY), 0 },
 
     // Midsummer Fire Festival: Fixed Jun 21
     { HOLIDAY_FIRE_FESTIVAL, HolidayCalculationType::FIXED_DATE, 6, 21, 0, 0 },
@@ -131,8 +131,8 @@ static const std::vector<HolidayRule> HolidayRules = {
     // Pilgrim's Bounty: Sunday before Thanksgiving (4th Thursday - 4 days)
     { HOLIDAY_PILGRIMS_BOUNTY, HolidayCalculationType::NTH_WEEKDAY, 11, 4, static_cast<int>(Weekday::THURSDAY), -4 },
 
-    // Winter Veil: 6 days before winter solstice (Dec 15-16)
-    { HOLIDAY_FEAST_OF_WINTER_VEIL, HolidayCalculationType::WINTER_SOLSTICE, 0, 0, 0, -6 },
+    // Winter Veil: Fixed Dec 15
+    { HOLIDAY_FEAST_OF_WINTER_VEIL, HolidayCalculationType::FIXED_DATE, 12, 15, 0, 0 },
 
     // Darkmoon Faire: First Sunday of months matching (month % 3 == locationOffset)
     // Rotates monthly: Mulgore (Jan) -> Terokkar (Feb) -> Elwynn (Mar) -> repeat
@@ -425,60 +425,6 @@ std::tm HolidayDateCalculator::CalculateAutumnEquinox(int year)
     return result;
 }
 
-// ============================================================================
-// WINTER SOLSTICE CALCULATION
-// Based on Jean Meeus "Astronomical Algorithms" (1991), Chapter 27
-// ============================================================================
-
-std::tm HolidayDateCalculator::CalculateWinterSolstice(int year)
-{
-    // Meeus algorithm for mean December solstice (Table 27.C)
-    // Valid for years 2000-3000
-    double const Y = (year - 2000.0) / 1000.0;
-    double const Y2 = Y * Y;
-    double const Y3 = Y2 * Y;
-    double const Y4 = Y3 * Y;
-
-    // Mean solstice JDE0 (Eq 27.1 for December solstice after 2000)
-    double const JDE0 = 2451900.05952 + 365242.74049 * Y - 0.06223 * Y2
-                      - 0.00823 * Y3 + 0.00032 * Y4;
-
-    // Periodic terms for correction (Table 27.B)
-    double const T = (JDE0 - 2451545.0) / 36525.0;
-    double const W = 35999.373 * T - 2.47;
-    double const deltaLambda = 1.0 + 0.0334 * std::cos(W * DEG_TO_RAD)
-                             + 0.0007 * std::cos(2.0 * W * DEG_TO_RAD);
-
-    // Simplified correction (sum of periodic terms from Table 27.C)
-    double const S = 485 * std::cos((324.96 + 1934.136 * T) * DEG_TO_RAD)
-                   + 203 * std::cos((337.23 + 32964.467 * T) * DEG_TO_RAD)
-                   + 199 * std::cos((342.08 + 20.186 * T) * DEG_TO_RAD)
-                   + 182 * std::cos((27.85 + 445267.112 * T) * DEG_TO_RAD)
-                   + 156 * std::cos((73.14 + 45036.886 * T) * DEG_TO_RAD)
-                   + 136 * std::cos((171.52 + 22518.443 * T) * DEG_TO_RAD)
-                   + 77 * std::cos((222.54 + 65928.934 * T) * DEG_TO_RAD)
-                   + 74 * std::cos((296.72 + 3034.906 * T) * DEG_TO_RAD)
-                   + 70 * std::cos((243.58 + 9037.513 * T) * DEG_TO_RAD)
-                   + 58 * std::cos((119.81 + 33718.147 * T) * DEG_TO_RAD)
-                   + 52 * std::cos((297.17 + 150.678 * T) * DEG_TO_RAD)
-                   + 50 * std::cos((21.02 + 2281.226 * T) * DEG_TO_RAD);
-
-    double const JDE = JDE0 + (0.00001 * S) / deltaLambda;
-
-    // Convert JDE to calendar date
-    int solYear;
-    int solMonth;
-    int solDay;
-    JulianDayToDate(JDE, solYear, solMonth, solDay);
-
-    std::tm result = {};
-    result.tm_year = solYear - 1900;
-    result.tm_mon = solMonth - 1;
-    result.tm_mday = solDay;
-    NormalizeDate(result);
-    return result;
-}
-
 std::tm HolidayDateCalculator::CalculateHolidayDate(HolidayRule const& rule, int year)
 {
     std::tm result = {};
@@ -533,16 +479,6 @@ std::tm HolidayDateCalculator::CalculateHolidayDate(HolidayRule const& rule, int
         case HolidayCalculationType::AUTUMN_EQUINOX:
         {
             result = CalculateAutumnEquinox(year);
-            if (rule.offset != 0)
-            {
-                result.tm_mday += rule.offset;
-                NormalizeDate(result);
-            }
-            break;
-        }
-        case HolidayCalculationType::WINTER_SOLSTICE:
-        {
-            result = CalculateWinterSolstice(year);
             if (rule.offset != 0)
             {
                 result.tm_mday += rule.offset;

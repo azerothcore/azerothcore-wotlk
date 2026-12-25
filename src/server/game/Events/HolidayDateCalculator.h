@@ -28,9 +28,8 @@ enum class HolidayCalculationType
     NTH_WEEKDAY,       // Nth weekday of month (e.g., 4th Thursday of Nov)
     EASTER_OFFSET,     // Days relative to Easter Sunday
     LUNAR_NEW_YEAR,    // Chinese New Year (new moon between Jan 21 - Feb 20)
-    WEEKDAY_ON_OR_AFTER, // First weekday on or after a date (e.g., first Monday on or after Feb 3)
+    WEEKDAY_ON_OR_AFTER, // First weekday on or after a date (e.g., first Sunday on or after Feb 3)
     AUTUMN_EQUINOX,    // Days relative to autumn equinox (offset in days)
-    WINTER_SOLSTICE,   // Days relative to winter solstice (offset in days)
     DARKMOON_FAIRE     // First Sunday of months matching (month % 3 == locationOffset)
 };
 
@@ -64,7 +63,7 @@ public:
     // Calculate Nth weekday of a month (e.g., 4th Thursday of November)
     static std::tm CalculateNthWeekday(int year, int month, Weekday weekday, int n);
 
-    // Calculate first weekday on or after a specific date (e.g., first Monday on or after Feb 3)
+    // Calculate first weekday on or after a specific date (e.g., first Sunday on or after Feb 3)
     static std::tm CalculateWeekdayOnOrAfter(int year, int month, int day, Weekday weekday);
 
     // Calculate Chinese New Year (Lunar New Year) using astronomical algorithm
@@ -74,10 +73,6 @@ public:
     // Calculate Autumn Equinox using astronomical algorithm
     // Based on Jean Meeus "Astronomical Algorithms" Chapter 27
     static std::tm CalculateAutumnEquinox(int year);
-
-    // Calculate Winter Solstice using astronomical algorithm
-    // Based on Jean Meeus "Astronomical Algorithms" Chapter 27
-    static std::tm CalculateWinterSolstice(int year);
 
     // Calculate holiday start date for a given year
     static std::tm CalculateHolidayDate(HolidayRule const& rule, int year);
