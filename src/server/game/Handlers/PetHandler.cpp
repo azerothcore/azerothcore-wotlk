@@ -356,13 +356,19 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
 
                 if (guid2)
                     unit_target = ObjectAccessor::GetUnit(*_player, guid2);
-                else if (!spellInfo->IsPositive())
+                else if (!spellInfo->IsPositive() && spellInfo->NeedsExplicitUnitTarget())
                     return;
 
-                for (uint32 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                // The order carries no location, so an area is only possible at a unit target
+                if (!spellInfo->NeedsExplicitUnitTarget())
                 {
-                    if (spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_SRC_AREA_ENEMY || spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_DEST_AREA_ENEMY || spellInfo->Effects[i].TargetA.GetTarget() == TARGET_DEST_DYNOBJ_ENEMY)
-                        return;
+                    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+                    {
+                        Targets const targetA = effect.TargetA.GetTarget();
+                        if (targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY
+                            || targetA == TARGET_DEST_DYNOBJ_ENEMY)
+                            return;
+                    }
                 }
 
                 TriggerCastFlags triggerCastFlags = TRIGGERED_NONE;
