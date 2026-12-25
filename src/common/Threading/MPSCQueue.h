@@ -122,8 +122,8 @@ namespace Acore::Impl
             std::atomic<Node*> Next; ///< Atomic pointer to the next node
         };
 
-        std::atomic<Node*> _head; ///< Atomic pointer to the head node of the queue
-        std::atomic<Node*> _tail; ///< Atomic pointer to the tail node of the queue
+        alignas(64) std::atomic<Node*> _head; ///< Atomic pointer to the head node of the queue
+        alignas(64) std::atomic<Node*> _tail; ///< Atomic pointer to the tail node of the queue
 
         MPSCQueueNonIntrusive(MPSCQueueNonIntrusive const&) = delete; ///< Deleted copy constructor
         MPSCQueueNonIntrusive& operator=(MPSCQueueNonIntrusive const&) = delete; ///< Deleted copy assignment operator
@@ -231,8 +231,8 @@ namespace Acore::Impl
     private:
         std::aligned_storage_t<sizeof(T), alignof(T)> _dummy;  ///< Storage for the dummy object
         T* _dummyPtr; ///< Pointer to the dummy object
-        std::atomic<T*> _head; ///< Atomic pointer to the head node of the queue
-        std::atomic<T*> _tail; ///< Atomic pointer to the tail node of the queue
+        alignas(64) std::atomic<T*> _head; ///< Atomic pointer to the head node of the queue
+        alignas(64) std::atomic<T*> _tail; ///< Atomic pointer to the tail node of the queue
 
         MPSCQueueIntrusive(MPSCQueueIntrusive const&) = delete; ///< Deleted copy constructor
         MPSCQueueIntrusive& operator=(MPSCQueueIntrusive const&) = delete; ///< Deleted copy assignment operator

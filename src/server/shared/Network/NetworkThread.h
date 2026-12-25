@@ -23,6 +23,7 @@
 #include "IoContext.h"
 #include "Log.h"
 #include "Socket.h"
+#include <algorithm>
 #include <atomic>
 #include <boost/asio/ip/tcp.hpp>
 #include <boost/asio/steady_timer.hpp>
@@ -30,6 +31,7 @@
 #include <mutex>
 #include <set>
 #include <thread>
+#include <utility>
 
 using boost::asio::ip::tcp;
 
@@ -88,6 +90,7 @@ public:
 
         ++_connections;
         _newSockets.emplace_back(sock);
+        _hasNewSockets.store(true, std::memory_order_release);
         SocketAdded(sock);
     }
 
@@ -101,14 +104,20 @@ protected:
 
     void AddNewSockets()
     {
+        if (!_hasNewSockets.load(std::memory_order_acquire))
+            return;
+
         std::lock_guard<std::mutex> lock(_newSocketsLock);
 
         if (_newSockets.empty())
+        {
+            _hasNewSockets.store(false, std::memory_order_release);
             return;
+        }
 
         if (!_proxyHeaderReadingEnabled)
         {
-            for (std::shared_ptr<SocketType> sock : _newSockets)
+            for (std::shared_ptr<SocketType>& sock : _newSockets)
             {
                 if (!sock->IsOpen())
                 {
@@ -117,16 +126,19 @@ protected:
                     continue;
                 }
 
-                _sockets.emplace_back(sock);
+                _sockets.emplace_back(std::move(sock));
 
-                sock->Start();
+                _sockets.back()->Start();
             }
 
             _newSockets.clear();
+            _hasNewSockets.store(false, std::memory_order_release);
         }
         else
         {
             HandleNewSocketsProxyReadingOnConnect();
+            if (_newSockets.empty())
+                _hasNewSockets.store(false, std::memory_order_release);
         }
     }
 
@@ -136,7 +148,7 @@ protected:
         std::vector<std::size_t> newSocketsToRemoveIndexes;
         for (auto sock_iter = _newSockets.begin(); sock_iter != _newSockets.end(); ++sock_iter, ++index)
         {
-            std::shared_ptr<SocketType> sock = *sock_iter;
+            std::shared_ptr<SocketType>& sock = *sock_iter;
 
             if (!sock->IsOpen())
             {
@@ -168,9 +180,9 @@ protected:
 
                 case PROXY_HEADER_READING_STATE_FINISHED:
                     newSocketsToRemoveIndexes.emplace_back(index);
-                    _sockets.emplace_back(sock);
+                    _sockets.emplace_back(std::move(sock));
 
-                    sock->Start();
+                    _sockets.back()->Start();
 
                     break;
 
@@ -209,7 +221,7 @@ protected:
 
         AddNewSockets();
 
-        _sockets.erase(std::remove_if(_sockets.begin(), _sockets.end(), [this](std::shared_ptr<SocketType> sock)
+        _sockets.erase(std::remove_if(_sockets.begin(), _sockets.end(), [this](std::shared_ptr<SocketType> const& sock)
         {
             if (!sock->Update())
             {
@@ -238,6 +250,7 @@ private:
 
     std::mutex _newSocketsLock;
     SocketContainer _newSockets;
+    std::atomic<bool> _hasNewSockets{};
 
     Acore::Asio::IoContext _ioContext;
     IoContextTcpSocket _acceptSocket;
