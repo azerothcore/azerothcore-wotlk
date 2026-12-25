@@ -1658,6 +1658,22 @@ TEST_F(MovementValidationTest, KnockbackOnFlyingMountRelaysFall)
     EXPECT_FLOAT_EQ(relayed.jump.xyspeed, 14.0f);
 }
 
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, StartOfFlightRelayedAsHeartbeat)
+{
+    ApplyFlyAura(PlayerA);
+    PlayerA->ClearSentPackets();
+
+    MovementInfo flight = MakeMovementInfo(PlayerA->GetGUID(), Position(14.0f, 23.0f, 35.0f, 1.0f),
+        MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING);
+    WorldPacket packet = BuildMovePacket(CMSG_MOVE_SET_FLY, PlayerA, flight);
+    PlayerA->GetSession()->HandleMovementOpcodes(packet);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_HEARTBEAT);
+    EXPECT_EQ(ReadRelay(PlayerA->SentPackets()[0]).GetMovementFlags(), flight.GetMovementFlags());
+}
+
 // Turning and aiming a rooted vehicle
 
 // cppcheck-suppress syntaxError
