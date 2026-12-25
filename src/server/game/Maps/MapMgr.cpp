@@ -35,6 +35,8 @@
 #include "Transport.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <utility>
+#include <vector>
 
 MapMgr::MapMgr()
 {
@@ -253,6 +255,16 @@ void MapMgr::Update(uint32 diff)
     for (uint8 i = 0; i < 4; ++i)
         i_timer[i].Update(diff);
 
+    // Pick the maps before the first job is queued, workers write what HasPartialUpdateWork() reads
+    std::vector<std::pair<Map*, uint32>> mapUpdates;
+    MapMapType::iterator iter = i_maps.begin();
+    for (; iter != i_maps.end(); ++iter)
+    {
+        bool full = mapUpdateStep < 3 && ((mapUpdateStep == 0 && !iter->second->IsBattlegroundOrArena() && !iter->second->IsDungeon()) || (mapUpdateStep == 1 && iter->second->IsBattlegroundOrArena()) || (mapUpdateStep == 2 && iter->second->IsDungeon()));
+        if (full || iter->second->HasPartialUpdateWork())
+            mapUpdates.emplace_back(iter->second, uint32(full ? i_timer[mapUpdateStep].GetCurrent() : 0));
+    }
+
     // pussywizard: lfg compatibles update, schedule before maps so it is processed from the very beginning
     //if (mapUpdateStep == 0)
     {
@@ -266,14 +278,12 @@ void MapMgr::Update(uint32 diff)
         }
     }
 
-    MapMapType::iterator iter = i_maps.begin();
-    for (; iter != i_maps.end(); ++iter)
+    for (auto const& [map, mapDiff] : mapUpdates)
     {
-        bool full = mapUpdateStep < 3 && ((mapUpdateStep == 0 && !iter->second->IsBattlegroundOrArena() && !iter->second->IsDungeon()) || (mapUpdateStep == 1 && iter->second->IsBattlegroundOrArena()) || (mapUpdateStep == 2 && iter->second->IsDungeon()));
         if (m_updater.activated())
-            m_updater.schedule_update(*iter->second, uint32(full ? i_timer[mapUpdateStep].GetCurrent() : 0), diff);
+            m_updater.schedule_update(*map, mapDiff, diff);
         else
-            iter->second->Update(uint32(full ? i_timer[mapUpdateStep].GetCurrent() : 0), diff);
+            map->Update(mapDiff, diff);
     }
 
     if (m_updater.activated())
