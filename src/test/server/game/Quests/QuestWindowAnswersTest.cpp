@@ -359,3 +359,46 @@ TEST_F(QuestWindowAnswersTest, RefusedAcceptEndsSharedQuest)
     EXPECT_EQ(player->GetQuestStatus(PLAIN_QUEST_ID), QUEST_STATUS_NONE);
     EXPECT_EQ(player->GetDivider(), ObjectGuid::Empty);
 }
+
+TEST_F(QuestWindowAnswersTest, FullQuestLogIsNotReportedAsAccepted)
+{
+    TestPlayer* sharer = CreateQuestPlayer(9180, "QuestSharer");
+    TestPlayer* player = CreateQuestPlayer(9181, "FullQuestLog");
+    PutQuestInLog(sharer, PLAIN_QUEST_ID, QUEST_STATUS_INCOMPLETE);
+    player->SetDivider(sharer->GetGUID());
+    for (uint16 slot = 0; slot < MAX_QUEST_LOG_SIZE; ++slot)
+        player->SetQuestSlot(slot, TIMED_QUEST_ID);
+
+    AcceptQuest(player, sharer->GetGUID(), PLAIN_QUEST_ID);
+
+    EXPECT_EQ(player->GetQuestStatus(PLAIN_QUEST_ID), QUEST_STATUS_NONE);
+    EXPECT_TRUE(SentTo(sharer, MSG_QUEST_PUSH_RESULT).empty());
+}
+
+TEST_F(QuestWindowAnswersTest, NpcQuestEndsOnlyItsOwnOffer)
+{
+    TestPlayer* starter = CreateQuestPlayer(9182, "EscortStarter");
+    TestPlayer* player = CreateQuestPlayer(9183, "TakesNpcQuest");
+    CreateQuestNpc();
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ NPC_ENTRY, PLAIN_QUEST_ID });
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ NPC_ENTRY, ESCORT_QUEST_ID });
+    player->SetQuestOffer(starter->GetGUID(), ESCORT_QUEST_ID);
+
+    AcceptQuest(player, Npc->GetGUID(), PLAIN_QUEST_ID);
+    EXPECT_EQ(player->GetQuestOfferer(ESCORT_QUEST_ID), starter->GetGUID());
+
+    AcceptQuest(player, Npc->GetGUID(), ESCORT_QUEST_ID);
+    EXPECT_EQ(player->GetQuestOfferer(ESCORT_QUEST_ID), ObjectGuid::Empty);
+}
+
+TEST_F(QuestWindowAnswersTest, RefusedEscortPopupEndsOffer)
+{
+    TestPlayer* starter = CreateQuestPlayer(9184, "EscortStarter");
+    TestPlayer* player = CreateQuestPlayer(9185, "LeftTheGroup");
+    player->SetQuestOffer(starter->GetGUID(), ESCORT_QUEST_ID);
+
+    ConfirmAccept(player, ESCORT_QUEST_ID);
+
+    EXPECT_EQ(player->GetQuestStatus(ESCORT_QUEST_ID), QUEST_STATUS_NONE);
+    EXPECT_EQ(player->GetQuestOfferer(ESCORT_QUEST_ID), ObjectGuid::Empty);
+}

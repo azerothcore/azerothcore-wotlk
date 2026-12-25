@@ -158,14 +158,15 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
             return;
         }
 
-        if (sharerGuid && sharerGuid == guid)
-            object->ToPlayer()->SendPushToPartyResponse(_player, QUEST_PARTY_MSG_ACCEPT_QUEST);
-
         if (_player->CanAddQuest(quest, true))
         {
             _player->AddQuestAndCheckCompletion(quest, object);
 
-            if (object == _player)
+            if (sharerGuid && sharerGuid == guid)
+                object->ToPlayer()->SendPushToPartyResponse(_player, QUEST_PARTY_MSG_ACCEPT_QUEST);
+
+            // Keep the offer of another quest: its popup may still be open
+            if (_player->GetQuestOfferer(questId))
                 _player->ClearQuestOffer();
 
             if (quest->HasFlag(QUEST_FLAGS_PARTY_ACCEPT))
@@ -459,7 +460,14 @@ void WorldSession::HandleQuestConfirmAccept(WorldPackets::Quest::QuestConfirmAcc
         if (!quest->HasFlag(QUEST_FLAGS_PARTY_ACCEPT))
             return;
 
-        Player* originalPlayer = ObjectAccessor::GetPlayer(*_player, _player->GetQuestOfferer(packet.QuestId));
+        ObjectGuid const offererGuid = _player->GetQuestOfferer(packet.QuestId);
+        if (!offererGuid)
+            return;
+
+        // The client closes the popup with the answer
+        _player->ClearQuestOffer();
+
+        Player* originalPlayer = ObjectAccessor::GetPlayer(*_player, offererGuid);
         if (!originalPlayer)
             return;
 
@@ -477,8 +485,6 @@ void WorldSession::HandleQuestConfirmAccept(WorldPackets::Quest::QuestConfirmAcc
 
         if (_player->CanAddQuest(quest, true))
             _player->AddQuestAndCheckCompletion(quest, nullptr); // nullptr, this prevent DB script from duplicate running
-
-        _player->ClearQuestOffer();
     }
 }
 
