@@ -5950,6 +5950,29 @@ void Player::SendDirectMessage(WorldPacket const* data) const
     m_session->SendPacket(data);
 }
 
+void Player::SetObjectScale(float scale)
+{
+    float const oldScale = GetObjectScale();
+
+    Unit::SetObjectScale(scale);
+    SetFloatValue(UNIT_FIELD_BOUNDINGRADIUS, scale * DEFAULT_WORLD_OBJECT_SIZE);
+    SetFloatValue(UNIT_FIELD_COMBATREACH, scale * DEFAULT_COMBAT_REACH);
+
+    // The client doesn't change its own height with the scale, and has no lower one for a small player
+    if (IsInWorld() && std::max(scale, 1.0f) != std::max(oldScale, 1.0f))
+        SendCollisionHeight();
+}
+
+void Player::SendCollisionHeight()
+{
+    WorldPacket data(SMSG_MOVE_SET_COLLISION_HGT, GetPackGUID().size() + 4 + 4);
+    data << GetPackGUID();
+    data << GetSession()->GetOrderCounter(); // movement counter
+    data << GetCollisionHeight();
+    SendDirectMessage(&data);
+    GetSession()->IncrementOrderCounter();
+}
+
 void Player::SendCinematicStart(uint32 CinematicSequenceId) const
 {
     WorldPacket data(SMSG_TRIGGER_CINEMATIC, 4);

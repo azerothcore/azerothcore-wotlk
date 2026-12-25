@@ -14,6 +14,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DBCStores.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 
@@ -26,6 +27,9 @@ constexpr int32 STEALTH_MINIMUM_DISTANCE_ONLY = 1000;
 // Front range of (30 + 79 * 5 - 400) * 0.3 = 7.5 yards plus the detector's combat reach
 constexpr int32 STEALTH_WITH_FRONT_RANGE = 400;
 
+constexpr uint32 TEST_DISPLAY_ID = 99651;
+constexpr uint32 TEST_MODEL_ID = 99652;
+
 class StealthDetectionTest : public IntegrationTestFixture
 {
 protected:
@@ -33,10 +37,26 @@ protected:
     {
         IntegrationTestFixture::SetUp();
 
+        // a player that grows sends its collision height
+        CreatureModelDataEntry* model = new CreatureModelDataEntry();
+        model->Id = TEST_MODEL_ID;
+        sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, model);
+        CreatureDisplayInfoEntry* display = new CreatureDisplayInfoEntry();
+        display->Displayid = TEST_DISPLAY_ID;
+        display->ModelId = TEST_MODEL_ID;
+        sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, display);
+
         _target = CreateTestPlayer(1, "Rogue");
         _target->SetUInt32Value(UNIT_FIELD_LEVEL, 80);
         _target->m_stealth.AddFlag(STEALTH_GENERAL);
         SetTargetStealth(STEALTH_MINIMUM_DISTANCE_ONLY);
+    }
+
+    void TearDown() override
+    {
+        sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, nullptr);
+        sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, nullptr);
+        IntegrationTestFixture::TearDown();
     }
 
     void SetTargetStealth(int32 value)
@@ -56,6 +76,7 @@ protected:
     {
         TestPlayer* player = CreateTestPlayer(2, "Observer");
         player->SetUInt32Value(UNIT_FIELD_LEVEL, 80);
+        player->SetNativeDisplayId(TEST_DISPLAY_ID);
         player->SetObjectScale(scale);
         return player;
     }
