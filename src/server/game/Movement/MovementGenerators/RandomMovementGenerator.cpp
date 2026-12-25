@@ -41,13 +41,24 @@ void RandomMovementGenerator<Creature>::_setRandomLocation(Creature* creature)
     if (creature->_moveState != MAP_OBJECT_CELL_MOVE_NONE)
         return;
 
-    if (_validPointsVector[_currentPoint].empty())
-    {
-        if (_currentPoint == RANDOM_POINTS_NUMBER) // cant go anywhere from initial position, lets stay
-            return;
-        // go back to initial position and will never return to this point
-        _currentPoint = RANDOM_POINTS_NUMBER;
+    if (_currentPoint == RANDOM_POINTS_NUMBER)
         _currDestPosition.Relocate(_initialPosition);
+
+    // Cached paths start at the current point: return to it first if another movement left us elsewhere
+    bool const isAway = creature->GetExactDist2d(_currDestPosition) > CONTACT_DISTANCE;
+    if (isAway || _validPointsVector[_currentPoint].empty())
+    {
+        if (isAway)
+            _nextMoveTime.Reset(urand(4000, 8000)); // no retry every update if the point can't be reached
+        else if (_currentPoint == RANDOM_POINTS_NUMBER) // cant go anywhere from initial position, lets stay
+            return;
+        else
+        {
+            // go back to initial position and will never return to this point
+            _currentPoint = RANDOM_POINTS_NUMBER;
+            _currDestPosition.Relocate(_initialPosition);
+        }
+
         creature->AddUnitState(UNIT_STATE_ROAMING_MOVE);
         Movement::MoveSplineInit init(creature);
         init.MoveTo(_currDestPosition.GetPositionX(), _currDestPosition.GetPositionY(), _currDestPosition.GetPositionZ());
