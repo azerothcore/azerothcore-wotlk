@@ -3367,7 +3367,8 @@ MeleeHitOutcome Unit::RollMeleeOutcomeWithSpell(Unit const* victim, Spell* melee
             return MELEE_HIT_BLOCK;
         case SPELL_MISS_NONE:
             // These spells hit without a roll for dodge and parry
-            if (spellInfo->HasAttribute(SPELL_ATTR3_ALWAYS_HIT) || spellInfo->HasAttribute(SPELL_ATTR0_NO_ACTIVE_DEFENSE))
+            if (spellInfo->HasAttribute(SPELL_ATTR3_ALWAYS_HIT) ||
+                spellInfo->HasAttribute(SPELL_ATTR0_NO_ACTIVE_DEFENSE))
                 return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
 
             break;
