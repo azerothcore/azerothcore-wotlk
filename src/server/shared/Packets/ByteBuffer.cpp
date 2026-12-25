@@ -20,7 +20,12 @@
 #include "Log.h"
 #include "MessageBuffer.h"
 #include "Timer.h"
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <ctime>
+#include <functional>
+#include <limits>
 #include <sstream>
 #include <utf8.h>
 
@@ -112,25 +117,34 @@ void ByteBuffer::append(uint8 const* src, std::size_t cnt)
     ASSERT(src, "Attempted to put a NULL-pointer in ByteBuffer (pos: {} size: {})", _wpos, size());
     ASSERT(cnt, "Attempted to put a zero-sized value in ByteBuffer (pos: {} size: {})", _wpos, size());
     ASSERT(size() < 10000000);
+    ASSERT(cnt <= std::numeric_limits<std::size_t>::max() - _wpos);
 
     std::size_t const newSize = _wpos + cnt;
 
-    if (_storage.capacity() < newSize) // custom memory allocation rules
+    if (std::size_t const capacity = _storage.capacity(); capacity < newSize)
     {
-        if (newSize < 100)
-            _storage.reserve(300);
-        else if (newSize < 750)
-            _storage.reserve(2500);
-        else if (newSize < 6000)
-            _storage.reserve(10000);
-        else
-            _storage.reserve(400000);
+        constexpr std::size_t MIN_GROWTH_CAPACITY = 64;
+        std::size_t const maxCapacity = _storage.max_size();
+        std::size_t const doubled = (capacity <= maxCapacity / 2) ? capacity * 2 : newSize;
+        std::size_t const newCapacity = std::max(newSize, std::max(doubled, MIN_GROWTH_CAPACITY));
+
+        std::size_t const oldSize = _storage.size();
+        uint8 const* const oldData = _storage.data();
+        bool const isAliased = oldSize > 0 &&
+                               !std::less<uint8 const*>{}(src, oldData) &&
+                               std::less<uint8 const*>{}(src, oldData + oldSize);
+        std::size_t const aliasOffset = isAliased ? static_cast<std::size_t>(src - oldData) : 0;
+
+        _storage.reserve(newCapacity);
+
+        if (isAliased)
+            src = _storage.data() + aliasOffset;
     }
 
     if (_storage.size() < newSize)
         _storage.resize(newSize);
 
-    std::memcpy(&_storage[_wpos], src, cnt);
+    std::memmove(&_storage[_wpos], src, cnt);
     _wpos = newSize;
 }
 
