@@ -664,7 +664,7 @@ SpellValue::SpellValue(SpellInfo const* proto)
 
 Spell::Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags triggerFlags, ObjectGuid originalCasterGUID, bool skipCheck) :
     m_spellInfo(sSpellMgr->GetSpellForDifficultyFromSpell(info, caster)),
-    m_caster((info->HasAttribute(SPELL_ATTR6_ORIGINATE_FROM_CONTROLLER) && caster->ToUnit() && caster->ToUnit()->GetCharmerOrOwner()) ? caster->ToUnit()->GetCharmerOrOwner() : caster)
+    m_caster(GetEffectiveCaster(info, caster))
     , m_spellValue(new SpellValue(m_spellInfo)), _spellEvent(nullptr)
 {
     m_customError = SPELL_CUSTOM_ERROR_NONE;
@@ -791,6 +791,16 @@ Spell::Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags trigge
     _spellTargetsSelected = false;
 
     m_weaponItemGUID.Clear();
+}
+
+WorldObject* Spell::GetEffectiveCaster(SpellInfo const* info, WorldObject* caster)
+{
+    if (info->HasAttribute(SPELL_ATTR6_ORIGINATE_FROM_CONTROLLER))
+        if (Unit* unitCaster = caster->ToUnit())
+            if (Unit* controller = unitCaster->GetCharmerOrOwner())
+                return controller;
+
+    return caster;
 }
 
 Spell::~Spell()
@@ -7787,16 +7797,22 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*
     return SPELL_CAST_OK;
 }
 
-bool Spell::CanAutoCast(Unit* target)
+bool Spell::PreCheckAutoCast(SpellInfo const* info, WorldObject* caster, Unit const* target)
 {
-    ObjectGuid targetguid = target->GetGUID();
-    bool const dealsDirectDamage = m_spellInfo->HasEffect(SPELL_EFFECT_SCHOOL_DAMAGE) ||
-        m_spellInfo->HasEffect(SPELL_EFFECT_WEAPON_DAMAGE) ||
-        m_spellInfo->HasEffect(SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL) ||
-        m_spellInfo->HasEffect(SPELL_EFFECT_NORMALIZED_WEAPON_DMG) ||
-        m_spellInfo->HasEffect(SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+    // Resolve the spell and caster as the constructor does
+    return CheckAutoCastConditions(sSpellMgr->GetSpellForDifficultyFromSpell(info, caster),
+        GetEffectiveCaster(info, caster), target);
+}
 
-    for (SpellEffectInfo const& spellEffectInfo : m_spellInfo->GetEffects())
+bool Spell::CheckAutoCastConditions(SpellInfo const* spellInfo, WorldObject const* caster, Unit const* target)
+{
+    bool const dealsDirectDamage = spellInfo->HasEffect(SPELL_EFFECT_SCHOOL_DAMAGE) ||
+        spellInfo->HasEffect(SPELL_EFFECT_WEAPON_DAMAGE) ||
+        spellInfo->HasEffect(SPELL_EFFECT_WEAPON_DAMAGE_NOSCHOOL) ||
+        spellInfo->HasEffect(SPELL_EFFECT_NORMALIZED_WEAPON_DMG) ||
+        spellInfo->HasEffect(SPELL_EFFECT_WEAPON_PERCENT_DAMAGE);
+
+    for (SpellEffectInfo const& spellEffectInfo : spellInfo->GetEffects())
     {
         if (!spellEffectInfo.IsAura())
             continue;
@@ -7805,7 +7821,7 @@ bool Spell::CanAutoCast(Unit* target)
         Unit::AuraEffectList const& auras = target->GetAuraEffectsByType(auraType);
         for (Unit::AuraEffectList::const_iterator auraIt = auras.begin(); auraIt != auras.end(); ++auraIt)
         {
-            if (GetSpellInfo()->Id == (*auraIt)->GetSpellInfo()->Id)
+            if (spellInfo->Id == (*auraIt)->GetSpellInfo()->Id)
             {
                 // Direct-damage attacks (e.g. Acid Spit, Sting, Monstrous Bite) deal primary damage
                 // on each hit and should not be prevented from autocasting by their own debuff.
@@ -7813,25 +7829,25 @@ bool Spell::CanAutoCast(Unit* target)
                     continue;
 
                 // Stacking auras should continue to be cast until maximum stacks are reached
-                if (GetSpellInfo()->StackAmount > 1 &&
-                    (*auraIt)->GetBase()->GetStackAmount() < GetSpellInfo()->StackAmount)
+                if (spellInfo->StackAmount > 1 &&
+                    (*auraIt)->GetBase()->GetStackAmount() < spellInfo->StackAmount)
                     continue;
 
                 return false;
             }
 
-            switch (sSpellMgr->CheckSpellGroupStackRules(GetSpellInfo(), (*auraIt)->GetSpellInfo()))
+            switch (sSpellMgr->CheckSpellGroupStackRules(spellInfo, (*auraIt)->GetSpellInfo()))
             {
                 case SPELL_GROUP_STACK_RULE_EXCLUSIVE:
                     return false;
                 case SPELL_GROUP_STACK_RULE_EXCLUSIVE_FROM_SAME_CASTER:
-                    if (GetCaster() == (*auraIt)->GetCaster())
+                    if (caster == (*auraIt)->GetCaster())
                         return false;
                     break;
                 case SPELL_GROUP_STACK_RULE_EXCLUSIVE_SAME_EFFECT:
                     // A stronger buff on the pet only suppresses the overlapping effect on that pet.
                     // Allies can still benefit from the area aura (e.g. Fel Intelligence).
-                    if (target == m_caster && spellEffectInfo.IsAreaAuraEffect())
+                    if (target == caster && spellEffectInfo.IsAreaAuraEffect())
                         break;
 
                     [[fallthrough]];
@@ -7848,11 +7864,11 @@ bool Spell::CanAutoCast(Unit* target)
     }
 
     // Special autocast conditions for pet abilities
-    if (Unit* unitCaster = m_caster->ToUnit())
+    if (Unit const* unitCaster = caster->ToUnit())
     {
         if (unitCaster->IsPet() || unitCaster->HasUnitTypeMask(UNIT_MASK_MINION))
         {
-            uint32 const firstRankSpellId = m_spellInfo->GetFirstRankSpell()->Id;
+            uint32 const firstRankSpellId = spellInfo->GetFirstRankSpell()->Id;
             switch (firstRankSpellId)
             {
                 case 26064: // Shell Shield (Turtle) - only at or below 50% health
@@ -7897,6 +7913,15 @@ bool Spell::CanAutoCast(Unit* target)
         }
     }
 
+    return true;
+}
+
+bool Spell::CanAutoCast(Unit* target)
+{
+    if (!CheckAutoCastConditions(m_spellInfo, m_caster, target))
+        return false;
+
+    ObjectGuid targetguid = target->GetGUID();
     SpellCastResult result = CheckPetCast(target);
 
     if (result == SPELL_CAST_OK || result == SPELL_FAILED_UNIT_NOT_INFRONT)

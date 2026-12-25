@@ -3175,6 +3175,12 @@ void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
     mSpellInfoMap[spellId] = spellInfo;
 }
 
+void SpellMgr::SetSpellGroupForTest(uint32 spellId, SpellGroup group, SpellGroupStackRule rule)
+{
+    mSpellSpellGroup.emplace(spellId, group);
+    mSpellGroupStack[group] = rule;
+}
+
 void SpellMgr::UnloadSpellInfoStore()
 {
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)

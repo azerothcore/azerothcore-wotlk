@@ -290,8 +290,21 @@ void PetAI::UpdateAI(uint32 diff)
                     }
                 }
 
-                Spell* spell = new Spell(me, spellInfo, TRIGGERED_NONE);
-                spell->LoadScripts(); // xinef: load for CanAutoCast (calling CheckPetCast)
+                // Built for the first target that no aura or pet condition rules out
+                Spell* spell = nullptr;
+                auto canAutoCast = [&](Unit* unit)
+                {
+                    if (!Spell::PreCheckAutoCast(spellInfo, me, unit))
+                        return false;
+
+                    if (!spell)
+                    {
+                        spell = new Spell(me, spellInfo, TRIGGERED_NONE);
+                        spell->LoadScripts(); // xinef: load for CanAutoCast (calling CheckPetCast)
+                    }
+
+                    return spell->CanAutoCast(unit);
+                };
                 bool spellUsed = false;
 
                 // Some spells can target enemy or friendly (DK Ghoul's Leap)
@@ -302,7 +315,7 @@ void PetAI::UpdateAI(uint32 diff)
 
                 if (target)
                 {
-                    if (CanAttack(target) && spell->CanAutoCast(target))
+                    if (CanAttack(target) && canAutoCast(target))
                     {
                         targetSpellStore.emplace_back(target, spell);
                         spellUsed = true;
@@ -328,7 +341,7 @@ void PetAI::UpdateAI(uint32 diff)
                         if (!ally)
                             continue;
 
-                        if (spell->CanAutoCast(ally))
+                        if (canAutoCast(ally))
                         {
                             targetSpellStore.emplace_back(ally, spell);
                             spellUsed = true;
@@ -341,7 +354,8 @@ void PetAI::UpdateAI(uint32 diff)
                 if (!spellUsed)
                     delete spell;
             }
-            else if (me->GetVictim() && CanAttack(me->GetVictim(), spellInfo) && spellInfo->CanBeUsedInCombat())
+            else if (me->GetVictim() && CanAttack(me->GetVictim(), spellInfo) && spellInfo->CanBeUsedInCombat()
+                && Spell::PreCheckAutoCast(spellInfo, me, me->GetVictim()))
             {
                 Spell* spell = new Spell(me, spellInfo, TRIGGERED_NONE);
                 if (spell->CanAutoCast(me->GetVictim()))

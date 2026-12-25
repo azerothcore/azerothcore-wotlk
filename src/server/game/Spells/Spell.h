@@ -510,6 +510,8 @@ public:
 
     bool CheckEffectTarget(Unit const* target, uint32 eff) const;
     bool CanAutoCast(Unit* target);
+    // False when an aura or a pet condition already rules out the autocast, so no Spell needs to be built
+    static bool PreCheckAutoCast(SpellInfo const* info, WorldObject* caster, Unit const* target);
     void CheckSrc() { if (!m_targets.HasSrc()) m_targets.SetSrc(*m_caster); }
     void CheckDst() { if (!m_targets.HasDst()) m_targets.SetDst(*m_caster); }
 
@@ -649,6 +651,9 @@ public:
     void CancelGlobalCooldown();
 
     void SendLoot(ObjectGuid guid, LootType loottype);
+
+    static WorldObject* GetEffectiveCaster(SpellInfo const* info, WorldObject* caster);
+    static bool CheckAutoCastConditions(SpellInfo const* spellInfo, WorldObject const* caster, Unit const* target);
 
     WorldObject* const m_caster;
 
