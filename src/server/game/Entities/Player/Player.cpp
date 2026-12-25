@@ -14175,17 +14175,31 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
         }
 
     // The loot window hides the items reserved for the member whose turn it is, see operator<< for LootView
-    if (!qitem && !ffaitem && !conditem && loot->roundRobinPlayer && loot->roundRobinPlayer != GetGUID())
+    // The winner of a roll is checked below
+    if (!qitem && !ffaitem && !conditem && !item->rollWinnerGUID && loot->roundRobinPlayer &&
+        loot->roundRobinPlayer != GetGUID())
     {
-        // a creature's loot follows the group it belongs to, or only its recipient if that group is gone
-        Creature const* creature = ObjectAccessor::GetCreature(*this, GetLootGUID());
-        Group const* group = creature ? creature->GetLootRecipientGroup() : GetGroup();
-        LootMethod lootMethod = creature && creature->GetLootRecipient() != this ? GROUP_LOOT : FREE_FOR_ALL;
+        // the loot of a creature, or of a chest with a recipient, follows the group it belongs to
+        Group const* group = GetGroup();
+        bool canOpen = true;
+        if (Creature const* creature = ObjectAccessor::GetCreature(*this, GetLootGUID()))
+        {
+            group = creature->GetLootRecipientGroup();
+            canOpen = creature->GetLootRecipient() == this;
+        }
+        else if (GameObject const* go = ObjectAccessor::GetGameObject(*this, GetLootGUID()))
+        {
+            canOpen = go->IsLootAllowedFor(this);
+            if (!canOpen)
+                group = go->GetLootRecipientGroup();
+        }
+
+        // without that group, the items are only for the players who can still open the loot
+        LootMethod lootMethod = canOpen ? FREE_FOR_ALL : ROUND_ROBIN;
         if (group)
             lootMethod = group->GetLootMethod();
 
-        if (lootMethod == ROUND_ROBIN ||
-            (lootMethod != FREE_FOR_ALL && item->is_underthreshold && !item->rollWinnerGUID))
+        if (lootMethod == ROUND_ROBIN || (lootMethod != FREE_FOR_ALL && item->is_underthreshold))
         {
             SendLootRelease(GetLootGUID());
             return nullptr;

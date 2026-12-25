@@ -1177,18 +1177,46 @@ TEST_F(MasterLootGiveTest, CreatureLootFollowsTheGroupItBelongsTo)
     sGroupMgr->AddGroup(GroupObj.get());
     Corpse->SetLootRecipient(Master);
     Corpse->loot.roundRobinPlayer = FarMember->GetGUID();
-    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, false);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false);
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false).is_underthreshold = false;
     Member->SetLootGUID(Corpse->GetGUID());
     Member->SetGroup(nullptr);
 
     InventoryResult msg = EQUIP_ERR_OK;
     EXPECT_EQ(Member->StoreLootItem(0, &Corpse->loot, msg), nullptr);
 
-    // without the group, the loot is for the recipient
+    // without the group, all the items are for the recipient
     sGroupMgr->RemoveGroup(GroupObj.get());
     Master->SetGroup(nullptr);
-    EXPECT_EQ(Member->StoreLootItem(0, &Corpse->loot, msg), nullptr);
-    EXPECT_FALSE(item.is_looted);
-    EXPECT_NE(Master->StoreLootItem(0, &Corpse->loot, msg), nullptr);
-    EXPECT_TRUE(item.is_looted);
+    for (uint8 slot : { 0, 1 })
+    {
+        EXPECT_EQ(Member->StoreLootItem(slot, &Corpse->loot, msg), nullptr);
+        EXPECT_NE(Master->StoreLootItem(slot, &Corpse->loot, msg), nullptr);
+    }
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ChestLootFollowsTheGroupItBelongsTo)
+{
+    GroupObj->SetLootMethodForTest(ROUND_ROBIN);
+    sGroupMgr->AddGroup(GroupObj.get());
+    Corpse->SetLootRecipient(Master);
+    TestLootChest chest(GetTestMap());
+    chest.SetLootRecipient(Corpse);
+    chest.loot.roundRobinPlayer = FarMember->GetGUID();
+    chest.loot.items.push_back(AddNormalLootItem(TEST_LOOT_ITEM_ID, false));
+    chest.loot.unlootedCount = 1;
+    Member->SetLootGUID(chest.GetGUID());
+    Member->SetGroup(nullptr);
+
+    InventoryResult msg = EQUIP_ERR_OK;
+    EXPECT_EQ(Member->StoreLootItem(0, &chest.loot, msg), nullptr);
+
+    sGroupMgr->RemoveGroup(GroupObj.get());
+    EXPECT_EQ(Member->StoreLootItem(0, &chest.loot, msg), nullptr);
+
+    // the recipient can still open the chest without the group
+    Master->SetLootGUID(chest.GetGUID());
+    Master->SetGroup(nullptr);
+    EXPECT_NE(Master->StoreLootItem(0, &chest.loot, msg), nullptr);
 }
