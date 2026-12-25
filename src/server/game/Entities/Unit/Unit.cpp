@@ -13050,6 +13050,32 @@ void Unit::StopMoving()
     init.Stop();
 }
 
+// A client that loses control of a unit stops it without a packet: it clears the moving and turning flags, not the ones
+// for swimming, flying and so on. The server has to do the same: it ignores the packets of a charmed, feared or
+// confused player, and nobody turns a cannon that its driver left.
+void Unit::StopClientMovement()
+{
+    uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN;
+
+    bool const onSpline = !movespline->Finalized();
+    if (onSpline) // these two belong to the spline, which clears them when it ends
+        flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
+
+    if (!HasUnitMovementFlag(flags))
+        return;
+
+    RemoveUnitMovementFlag(flags);
+
+    // Other clients keep moving the unit until they are told; the start of a spline already tells them.
+    // Not SendMovementFlagUpdate, which skips rooted units: a rooted unit can turn, and no moving flag is left here
+    if (!onSpline && IsInWorld())
+    {
+        WorldPacket data;
+        BuildHeartBeatMsg(&data);
+        SendMessageToSet(&data, false);
+    }
+}
+
 void Unit::PauseMovement(uint32 timer /* = 0*/, uint8 slot /* = 0*/)
 {
     if (slot >= MAX_MOTION_SLOT)

@@ -85,6 +85,17 @@ namespace
         mutable std::vector<WorldPacket> _sent;
     };
 
+    // Keeps what the other players get about it
+    class CaptureVehicle : public TestCreature
+    {
+    public:
+        using TestCreature::SendMessageToSet;
+
+        void SendMessageToSet(WorldPacket const* data, bool /*self*/) const override { Sent.push_back(*data); }
+
+        mutable std::vector<WorldPacket> Sent;
+    };
+
     class ClientControlMovementTest : public IntegrationTestFixture
     {
     protected:
@@ -277,6 +288,30 @@ TEST_F(ClientControlMovementTest, EndOfPossessionStopsThePlayer)
 
     EXPECT_FALSE(_player->isMoving());
     EXPECT_EQ(_player->LastFlagsSeenByOthers(), uint32(MOVEMENTFLAG_NONE));
+}
+
+// The client of a driver who is ejected or killed with a turn key held stops the vehicle without any packet.
+// cppcheck-suppress syntaxError
+TEST_F(ClientControlMovementTest, VehicleStopsTurningWhenItsDriverLeaves)
+{
+    CaptureVehicle cannon;
+    cannon.SetupForCombatTest(GetTestMap(), 9884, 90152);
+    cannon.SetUnitMovementFlags(MOVEMENTFLAG_ROOT | MOVEMENTFLAG_LEFT | MOVEMENTFLAG_PITCH_UP);
+    _player->SetMover(&cannon);
+    cannon.Sent.clear();
+
+    _player->SetClientControl(&cannon, false);
+    _player->SetMover(_player);
+    cannon.CleanupCombatState();
+
+    EXPECT_EQ(cannon.GetUnitMovementFlags(), uint32(MOVEMENTFLAG_ROOT));
+    ASSERT_FALSE(cannon.Sent.empty());
+    WorldPacket packet = cannon.Sent.back();
+    EXPECT_EQ(packet.GetOpcode(), MSG_MOVE_HEARTBEAT);
+    ObjectGuid guid;
+    packet >> guid.ReadAsPacked();
+    EXPECT_EQ(guid, cannon.GetGUID());
+    EXPECT_EQ(packet.read<uint32>(), uint32(MOVEMENTFLAG_ROOT));
 }
 
 // A speed change right before the charm: the client acks it before it stops, still with its strafe flag.
