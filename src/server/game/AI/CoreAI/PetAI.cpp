@@ -262,8 +262,10 @@ void PetAI::UpdateAI(uint32 diff)
             if (me->GetSpellHistory()->HasCooldown(spellInfo->Id))
                 continue;
 
-            // A spell that waits for the next swing is not cast again, and the others leave the power it needs
-            if (Spell* meleeSpell = me->GetCurrentSpell(CURRENT_MELEE_SPELL))
+            // A spell that waits for the next swing is not cast again, and the others leave the power it needs.
+            // The spell of the last swing stays here until the next update
+            Spell* meleeSpell = me->GetCurrentSpell(CURRENT_MELEE_SPELL);
+            if (meleeSpell && meleeSpell->getState() != SPELL_STATE_FINISHED)
             {
                 if (meleeSpell->GetSpellInfo() == spellInfo)
                     continue;

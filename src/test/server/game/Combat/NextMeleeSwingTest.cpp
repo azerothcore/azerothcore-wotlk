@@ -558,10 +558,16 @@ TEST_F(NextMeleeSwingTest, PetKeepsThePowerForTheWaitingSpell)
     sSpellMgr->SetSpellInfoForTest(OTHER_SPELL_ID, other.release());
     pet->m_autospells.push_back(OTHER_SPELL_ID);
     pet->AI()->UpdateAI(100);
+    EXPECT_EQ(SwingCapture::SpellStarts, 1u);
 
     pet->AttackerStateUpdate(Victim);
     ASSERT_EQ(SwingCapture::Swings.size(), 1u);
     EXPECT_EQ(SwingCapture::Swings.front().MeleeSpellId, NEXT_SWING_SPELL_ID);
+
+    // The finished spell has already used its power
+    pet->SetPower(POWER_FOCUS, 40);
+    pet->AI()->UpdateAI(100);
+    EXPECT_EQ(SwingCapture::SpellStarts, 2u);
 }
 
 // cppcheck-suppress syntaxError
