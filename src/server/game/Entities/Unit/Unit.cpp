@@ -15661,16 +15661,11 @@ void Unit::UpdateObjectVisibility(bool forced, bool /*fromUpdate*/)
 
 void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
 {
-    Player* player = ToPlayer();
-    if (!player)
-    {
-        if (Unit* charmer = GetCharmer())
-        {
-            player = charmer->ToPlayer();
-            if (player && player->m_mover != this)
-                player = nullptr;
-        }
-    }
+    // The client that moves the unit launches it. For a player under Mind Control that is the controller's client: the
+    // player's own client would take the control back
+    Player* player = const_cast<Player*>(GetClientControlling());
+    if (player && player != this && player->m_mover != this)
+        player = nullptr;
 
     // While feared/confused the client has no control over the unit,
     // so a SMSG_MOVE_KNOCK_BACK would be ignored or immediately overridden by the server
@@ -15701,10 +15696,12 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         player->SendDirectMessage(&data);
         player->GetSession()->IncrementOrderCounter();
 
-        player->SetCanKnockback(true);
         player->SetPendingKnockback(counter);
         if (Player* self = ToPlayer())
+        {
+            self->SetCanKnockback(true);
             self->OnKnockbackSent();
+        }
     }
 }
 
