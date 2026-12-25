@@ -119,6 +119,10 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
 
     LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_ACCEPT_QUEST npc {}, quest = {}, unk1 = {}", guid.ToString(), questId, unk1);
 
+    // The client closes the quest window with the accept and sends no other answer for a shared quest
+    ObjectGuid const sharerGuid = _player->GetDivider();
+    _player->SetDivider();
+
     Object* object = ObjectAccessor::GetObjectByTypeMask(*_player, guid, TYPEMASK_UNIT | TYPEMASK_GAMEOBJECT | TYPEMASK_ITEM | TYPEMASK_PLAYER);
 
     bool offersQuest = false;
@@ -131,7 +135,6 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
     if (!offersQuest)
     {
         _player->PlayerTalkClass->SendCloseGossip();
-        _player->SetDivider();
         return;
     }
 
@@ -152,19 +155,11 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
         if (!GetPlayer()->CanTakeQuest(quest, true))
         {
             _player->PlayerTalkClass->SendCloseGossip();
-            _player->SetDivider();
             return;
         }
 
-        if (_player->GetDivider())
-        {
-            Player* player = ObjectAccessor::GetPlayer(*_player, _player->GetDivider());
-            if (player)
-            {
-                player->SendPushToPartyResponse(_player, QUEST_PARTY_MSG_ACCEPT_QUEST);
-                _player->SetDivider();
-            }
-        }
+        if (sharerGuid && sharerGuid == guid)
+            object->ToPlayer()->SendPushToPartyResponse(_player, QUEST_PARTY_MSG_ACCEPT_QUEST);
 
         if (_player->CanAddQuest(quest, true))
         {
@@ -603,7 +598,8 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
                 else
                 {
                     player->SetDivider(_player->GetGUID());
-                    player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, player->GetGUID(), true);
+                    player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, player->GetGUID(), true,
+                        _player->GetGUID());
                 }
             }
         }
@@ -620,8 +616,9 @@ void WorldSession::HandleQuestPushResult(WorldPackets::Quest::QuestPushResultCli
             questPushResult.PlayerGuid = _player->GetGUID();
             questPushResult.QuestShareMessage = packet.QuestShareMessage;
             player->SendDirectMessage(questPushResult.Write());
-            _player->SetDivider();
         }
+
+        _player->SetDivider(); // also when the sharer is no longer on this map
     }
 }
 

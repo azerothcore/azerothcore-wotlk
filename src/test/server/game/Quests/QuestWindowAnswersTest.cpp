@@ -31,6 +31,7 @@
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace
@@ -174,6 +175,24 @@ protected:
         player->GetSession()->HandleQuestgiverAcceptQuestOpcode(packet);
     }
 
+    static void ShareQuest(Player* sharer, uint32 questId)
+    {
+        WorldPacket data(CMSG_PUSHQUESTTOPARTY, 4);
+        data << questId;
+        WorldPackets::Quest::PushQuestToParty packet(std::move(data));
+        packet.Read();
+        sharer->GetSession()->HandlePushQuestToParty(packet);
+    }
+
+    static void DeclineSharedQuest(Player* player, ObjectGuid sharer, uint32 questId)
+    {
+        WorldPacket data(MSG_QUEST_PUSH_RESULT, 13);
+        data << sharer << questId << uint8(QUEST_PARTY_MSG_DECLINE_QUEST);
+        WorldPackets::Quest::QuestPushResultClient packet(std::move(data));
+        packet.Read();
+        player->GetSession()->HandleQuestPushResult(packet);
+    }
+
     static void ConfirmAccept(Player* player, uint32 questId)
     {
         WorldPacket data(CMSG_QUEST_CONFIRM_ACCEPT, 4);
@@ -236,11 +255,7 @@ TEST_F(QuestWindowAnswersTest, IgnoredEscortPopupDoesNotBlockQuestSharing)
     ASSERT_EQ(SentTo(member, SMSG_QUEST_CONFIRM_ACCEPT).size(), 1u);
 
     PutQuestInLog(starter, PLAIN_QUEST_ID, QUEST_STATUS_INCOMPLETE);
-    WorldPacket data(CMSG_PUSHQUESTTOPARTY, 4);
-    data << PLAIN_QUEST_ID;
-    WorldPackets::Quest::PushQuestToParty packet(std::move(data));
-    packet.Read();
-    starter->GetSession()->HandlePushQuestToParty(packet);
+    ShareQuest(starter, PLAIN_QUEST_ID);
 
     std::vector<WorldPacket> results = SentTo(starter, MSG_QUEST_PUSH_RESULT);
     ASSERT_EQ(results.size(), 1u);
@@ -279,23 +294,68 @@ TEST_F(QuestWindowAnswersTest, QuestOfferedBySpellCanBeAccepted)
     EXPECT_EQ(player->GetQuestStatus(ESCORT_QUEST_ID), QUEST_STATUS_INCOMPLETE);
 }
 
-// The client accepts a quest with the second guid of the window if there is one, the server only expects that for a
-// quest shared by a party member
-TEST_F(QuestWindowAnswersTest, NpcQuestWindowNamesNoSharer)
+// The client accepts a quest with the second guid of the window if there is one
+TEST_F(QuestWindowAnswersTest, OnlySharedQuestWindowNamesSharer)
 {
-    TestPlayer* player = CreateQuestPlayer(9172, "SharedBefore");
-    ObjectGuid const sharer = ObjectGuid::Create<HighGuid::Player>(9173);
+    Group group;
+    TestPlayer* sharer = CreateQuestPlayer(9172, "QuestSharer");
+    TestPlayer* member = CreateQuestPlayer(9173, "SharedBefore");
+    sharer->SetGroup(&group, 0);
+    member->SetGroup(&group, 0);
     CreateQuestNpc();
-    player->SetDivider(sharer);
+    PutQuestInLog(sharer, PLAIN_QUEST_ID, QUEST_STATUS_INCOMPLETE);
     Quest const* quest = sObjectMgr->GetQuestTemplate(PLAIN_QUEST_ID);
 
-    player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, Npc->GetGUID(), true);
-    player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, sharer, true);
+    ShareQuest(sharer, PLAIN_QUEST_ID);
+    member->PlayerTalkClass->SendQuestGiverQuestDetails(quest, Npc->GetGUID(), true);
+    member->PlayerTalkClass->SendQuestGiverQuestDetails(quest, member->GetGUID(), true); // offered by a spell
 
-    std::vector<WorldPacket> windows = SentTo(player, SMSG_QUESTGIVER_QUEST_DETAILS);
-    ASSERT_EQ(windows.size(), 2u);
-    EXPECT_EQ(windows[0].read<ObjectGuid>(), Npc->GetGUID());
-    EXPECT_EQ(windows[0].read<ObjectGuid>(), ObjectGuid::Empty);
-    EXPECT_EQ(windows[1].read<ObjectGuid>(), sharer);
-    EXPECT_EQ(windows[1].read<ObjectGuid>(), sharer);
+    std::vector<WorldPacket> windows = SentTo(member, SMSG_QUESTGIVER_QUEST_DETAILS);
+    ASSERT_EQ(windows.size(), 3u);
+    EXPECT_EQ(windows[0].read<ObjectGuid>(), member->GetGUID());
+    EXPECT_EQ(windows[0].read<ObjectGuid>(), sharer->GetGUID());
+    EXPECT_EQ(windows[1].read<ObjectGuid>(), Npc->GetGUID());
+    EXPECT_EQ(windows[1].read<ObjectGuid>(), ObjectGuid::Empty);
+    EXPECT_EQ(windows[2].read<ObjectGuid>(), member->GetGUID());
+    EXPECT_EQ(windows[2].read<ObjectGuid>(), ObjectGuid::Empty);
+}
+
+TEST_F(QuestWindowAnswersTest, DeclinedShareEndsWhenSharerIsGone)
+{
+    TestPlayer* player = CreateQuestPlayer(9174, "SharerGone");
+    ObjectGuid const sharer = ObjectGuid::Create<HighGuid::Player>(9175);
+    player->SetDivider(sharer);
+
+    DeclineSharedQuest(player, sharer, PLAIN_QUEST_ID);
+
+    EXPECT_EQ(player->GetDivider(), ObjectGuid::Empty);
+}
+
+TEST_F(QuestWindowAnswersTest, NpcQuestIsNotReportedToSharer)
+{
+    TestPlayer* sharer = CreateQuestPlayer(9176, "QuestSharer");
+    TestPlayer* player = CreateQuestPlayer(9177, "TakesNpcQuest");
+    CreateQuestNpc();
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ NPC_ENTRY, PLAIN_QUEST_ID });
+    player->SetDivider(sharer->GetGUID());
+
+    AcceptQuest(player, Npc->GetGUID(), PLAIN_QUEST_ID);
+
+    EXPECT_EQ(player->GetQuestStatus(PLAIN_QUEST_ID), QUEST_STATUS_COMPLETE); // it has no objectives
+    EXPECT_TRUE(SentTo(sharer, MSG_QUEST_PUSH_RESULT).empty());
+    EXPECT_EQ(player->GetDivider(), ObjectGuid::Empty);
+}
+
+TEST_F(QuestWindowAnswersTest, RefusedAcceptEndsSharedQuest)
+{
+    TestPlayer* sharer = CreateQuestPlayer(9178, "QuestSharer");
+    TestPlayer* player = CreateQuestPlayer(9179, "DeadPlayer");
+    PutQuestInLog(sharer, PLAIN_QUEST_ID, QUEST_STATUS_INCOMPLETE);
+    player->SetDivider(sharer->GetGUID());
+    player->setDeathState(DeathState::Corpse);
+
+    AcceptQuest(player, sharer->GetGUID(), PLAIN_QUEST_ID);
+
+    EXPECT_EQ(player->GetQuestStatus(PLAIN_QUEST_ID), QUEST_STATUS_NONE);
+    EXPECT_EQ(player->GetDivider(), ObjectGuid::Empty);
 }
