@@ -695,7 +695,8 @@ void FlightPathMovementGenerator::DoInitialize(Player* player)
 void FlightPathMovementGenerator::DoFinalize(Player* player)
 {
     // a teleport or a logout can end the flight, too
-    bool const landed = player->IsInWorld() && !i_path.empty() && i_currentNode >= i_path.size() - 1;
+    bool const landed = player->IsInWorld() && player->movespline->Finalized() && !i_path.empty() &&
+        i_currentNode >= i_path.size() - 1;
 
     // remove flag to prevent send object build movement packets for flight state and crash (movement generator already not at top of stack)
     player->ClearUnitState(UNIT_STATE_IN_FLIGHT);
@@ -795,7 +796,8 @@ bool FlightPathMovementGenerator::DoUpdate(Player* player, uint32 /*diff*/)
         } while (i_currentNode < i_path.size() - 1);
     }
 
-    return i_currentNode < (i_path.size() - 1);
+    // A flight that is resumed on its last segment starts at the last node, but still has to get there
+    return i_currentNode < (i_path.size() - 1) || !player->movespline->Finalized();
 }
 
 void FlightPathMovementGenerator::SetCurrentNodeAfterTeleport()
