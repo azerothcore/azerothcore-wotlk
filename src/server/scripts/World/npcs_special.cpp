@@ -607,102 +607,6 @@ public:
     }
 };
 
-/*########
-# npc_chicken_cluck
-#########*/
-
-enum ChickenCluck
-{
-    EMOTE_HELLO         = 0,
-    EMOTE_CLUCK_TEXT    = 2,
-
-    QUEST_CLUCK         = 3861
-};
-
-class npc_chicken_cluck : public CreatureScript
-{
-public:
-    npc_chicken_cluck() : CreatureScript("npc_chicken_cluck") { }
-
-    struct npc_chicken_cluckAI : public ScriptedAI
-    {
-        npc_chicken_cluckAI(Creature* creature) : ScriptedAI(creature) { }
-
-        uint32 ResetFlagTimer;
-
-        void Reset() override
-        {
-            ResetFlagTimer = 120000;
-            me->SetFaction(FACTION_PREY);
-            me->RemoveNpcFlag(UNIT_NPC_FLAG_QUESTGIVER);
-        }
-
-        void JustEngagedWith(Unit* /*who*/) override { }
-
-        void UpdateAI(uint32 diff) override
-        {
-            // Reset flags after a certain time has passed so that the next player has to start the 'event' again
-            if (me->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER))
-            {
-                if (ResetFlagTimer <= diff)
-                {
-                    EnterEvadeMode();
-                    return;
-                }
-                else
-                    ResetFlagTimer -= diff;
-            }
-
-            if (UpdateVictim())
-                DoMeleeAttackIfReady();
-        }
-
-        void ReceiveEmote(Player* player, uint32 emote) override
-        {
-            switch (emote)
-            {
-                case TEXT_EMOTE_CHICKEN:
-                    if (player->GetQuestStatus(QUEST_CLUCK) == QUEST_STATUS_NONE && rand() % 30 == 1)
-                    {
-                        me->SetNpcFlag(UNIT_NPC_FLAG_QUESTGIVER);
-                        me->SetFaction(FACTION_FRIENDLY);
-                        Talk(EMOTE_HELLO);
-                    }
-                    break;
-                case TEXT_EMOTE_CHEER:
-                    if (player->GetQuestStatus(QUEST_CLUCK) == QUEST_STATUS_COMPLETE)
-                    {
-                        me->SetNpcFlag(UNIT_NPC_FLAG_QUESTGIVER);
-                        me->SetFaction(FACTION_FRIENDLY);
-                        Talk(EMOTE_CLUCK_TEXT);
-                    }
-                    break;
-            }
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return new npc_chicken_cluckAI(creature);
-    }
-
-    bool OnQuestAccept(Player* /*player*/, Creature* creature, Quest const* quest) override
-    {
-        if (quest->GetQuestId() == QUEST_CLUCK)
-            CAST_AI(npc_chicken_cluck::npc_chicken_cluckAI, creature->AI())->Reset();
-
-        return true;
-    }
-
-    bool OnQuestComplete(Player* /*player*/, Creature* creature, Quest const* quest) override
-    {
-        if (quest->GetQuestId() == QUEST_CLUCK)
-            CAST_AI(npc_chicken_cluck::npc_chicken_cluckAI, creature->AI())->Reset();
-
-        return true;
-    }
-};
-
 /*######
 ## npc_dancing_flames
 ######*/
@@ -2710,7 +2614,6 @@ void AddSC_npcs_special()
     RegisterCreatureAI(npc_training_dummy);
     new npc_venomhide_hatchling();
     new npc_air_force_bots();
-    new npc_chicken_cluck();
     new npc_dancing_flames();
     new npc_doctor();
     new npc_injured_patient();

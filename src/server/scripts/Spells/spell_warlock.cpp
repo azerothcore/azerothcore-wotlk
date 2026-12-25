@@ -16,6 +16,7 @@
  */
 
 #include "AreaDefines.h"
+#include "ObjectMgr.h"
 #include "Pet.h"
 #include "PetDefines.h"
 #include "Player.h"
@@ -95,6 +96,7 @@ enum WarlockSpells
 
 enum WarlockSpellIcons
 {
+    WARLOCK_ICON_ID_DARK_PACT                       = 154,
     WARLOCK_ICON_ID_IMPROVED_LIFE_TAP               = 208,
     WARLOCK_ICON_ID_MANA_FEED                       = 1982,
     WARLOCK_ICON_ID_DEMONIC_PACT                    = 3220
@@ -1473,6 +1475,12 @@ class spell_warl_glyph_of_life_tap : public AuraScript
         return ValidateSpellInfo({ SPELL_WARLOCK_GLYPH_OF_LIFE_TAP_TRIGGERED });
     }
 
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && (spellInfo->SpellIconID == WARLOCK_ICON_ID_IMPROVED_LIFE_TAP || spellInfo->SpellIconID == WARLOCK_ICON_ID_DARK_PACT);
+    }
+
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
     {
         PreventDefaultAction();
@@ -1482,6 +1490,7 @@ class spell_warl_glyph_of_life_tap : public AuraScript
 
     void Register() override
     {
+        DoCheckProc += AuraCheckProcFn(spell_warl_glyph_of_life_tap::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_warl_glyph_of_life_tap::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
 };

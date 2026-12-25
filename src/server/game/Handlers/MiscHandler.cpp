@@ -23,8 +23,9 @@
 #include "Chat.h"
 #include "Common.h"
 #include "Corpse.h"
-#include "DBCEnums.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
 #include "GameObjectAI.h"
 #include "GameTime.h"
 #include "GossipDef.h"
@@ -53,6 +54,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <vector>
 #include <zlib.h>
 
 void WorldSession::HandleRepopRequestOpcode(WorldPacket& recv_data)
@@ -96,7 +98,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
 
     recv_data >> guid >> menuId >> gossipListId;
 
-    if (!_player->PlayerTalkClass->GetGossipMenu().GetItem(gossipListId))
+    GossipMenu const& gossipMenu = _player->PlayerTalkClass->GetGossipMenu();
+    GossipMenuItem const* gossipItem = gossipMenu.GetItem(gossipListId);
+    if (!gossipItem)
     {
         recv_data.rfinish();
         return;
@@ -106,10 +110,14 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         recv_data >> code;
 
     // Prevent cheating on C++ scripted menus
-    if (_player->PlayerTalkClass->GetGossipMenu().GetSenderGUID() != guid)
+    if (gossipMenu.GetSenderGUID() != guid)
     {
         return;
     }
+
+    // The client sends the id of the last menu it was sent
+    if (menuId != gossipMenu.GetMenuId())
+        return;
 
     Creature* unit = nullptr;
     GameObject* go = nullptr;
@@ -144,7 +152,7 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     }
     else if (guid.IsPlayer())
     {
-        if (guid != _player->GetGUID() || menuId != _player->PlayerTalkClass->GetGossipMenu().GetMenuId())
+        if (guid != _player->GetGUID())
         {
             //LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - {} not found.", guid.ToString());
             return;
@@ -153,6 +161,14 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
     else
     {
         LOG_DEBUG("network", "WORLD: HandleGossipSelectOptionOpcode - unsupported GUID type for {}.", guid.ToString());
+        return;
+    }
+
+    // Refuse an option the player can't pay for before any AI or script acts on it
+    if (!_player->HasEnoughMoney(gossipItem->BoxMoney))
+    {
+        _player->SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, nullptr, 0, 0);
+        _player->PlayerTalkClass->SendCloseGossip();
         return;
     }
 
@@ -256,16 +272,19 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
     LOG_DEBUG("network.who", "Minlvl {}, maxlvl {}, name {}, guild {}, racemask {}, classmask {}, zones {}, strings {}",
         levelMin, levelMax, packetPlayerName, packetGuildName, racemask, classmask, zonesCount, strCount);
 
-    std::wstring str[4];                                    // 4 is client limit
+    std::vector<std::wstring> words;
+    words.reserve(strCount);
     for (uint32 i = 0; i < strCount; ++i)
     {
         std::string temp;
-        recvData >> temp;                                   // user entered string, it used as universal search pattern(guild+player name)?
+        recvData >> temp;                                   // user entered string, used as universal search pattern
 
-        if (!Utf8toWStr(temp, str[i]))
+        std::wstring word;
+        if (!Utf8toWStr(temp, word) || word.empty())
             continue;
 
-        wstrToLower(str[i]);
+        wstrToLower(word);
+        words.push_back(std::move(word));
 
         LOG_DEBUG("network.who", "String {}: {}", i, temp);
     }
@@ -286,6 +305,32 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
     uint32 team = _player->GetTeamId();
     uint32 gmLevelInWhoList = sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST);
     uint32 displaycount = 0;
+
+    LocaleConstant dbcLocale = GetSessionDbcLocale();
+    std::vector<std::wstring> raceNames;
+    std::vector<std::wstring> classNames;
+    if (!words.empty())
+    {
+        raceNames.resize(sChrRacesStore.GetNumRows());
+        for (uint32 id = 0; id < sChrRacesStore.GetNumRows(); ++id)
+        {
+            if (ChrRacesEntry const* raceEntry = sChrRacesStore.LookupEntry(id))
+            {
+                if (raceEntry->name[dbcLocale] && Utf8toWStr(raceEntry->name[dbcLocale], raceNames[id]))
+                    wstrToLower(raceNames[id]);
+            }
+        }
+
+        classNames.resize(sChrClassesStore.GetNumRows());
+        for (uint32 id = 0; id < sChrClassesStore.GetNumRows(); ++id)
+        {
+            if (ChrClassesEntry const* classEntry = sChrClassesStore.LookupEntry(id))
+            {
+                if (classEntry->name[dbcLocale] && Utf8toWStr(classEntry->name[dbcLocale], classNames[id]))
+                    wstrToLower(classNames[id]);
+            }
+        }
+    }
 
     WorldPacket data(SMSG_WHO, 50);     // guess size
     data << uint32(matchCount);         // placeholder, count of players matching criteria
@@ -360,36 +405,37 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
             continue;
         }
 
-        std::string aname;
-        if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(playerZoneId))
+        if (!words.empty())
         {
-            aname = areaEntry->area_name[GetSessionDbcLocale()];
-        }
-
-        bool s_show = true;
-        for (uint32 i = 0; i < strCount; ++i)
-        {
-            if (!str[i].empty())
+            std::wstring wZoneName;
+            if (AreaTableEntry const* areaEntry = sAreaTableStore.LookupEntry(playerZoneId))
             {
-                if (wideguildname.find(str[i]) != std::wstring::npos ||
-                    wideplayername.find(str[i]) != std::wstring::npos ||
-                    Utf8FitTo(aname, str[i]))
+                if (areaEntry->area_name[dbcLocale] && Utf8toWStr(areaEntry->area_name[dbcLocale], wZoneName))
+                    wstrToLower(wZoneName);
+            }
+
+            std::wstring const* wRaceName = race < raceNames.size() ? &raceNames[race] : nullptr;
+            std::wstring const* wClassName = class_ < classNames.size() ? &classNames[class_] : nullptr;
+
+            bool matchesAllWords = true;
+            for (std::wstring const& word : words)
+            {
+                if (wideguildname.find(word) == std::wstring::npos &&
+                    wideplayername.find(word) == std::wstring::npos &&
+                    wZoneName.find(word) == std::wstring::npos &&
+                    (!wRaceName || wRaceName->find(word) == std::wstring::npos) &&
+                    (!wClassName || wClassName->find(word) == std::wstring::npos))
                 {
-                    s_show = true;
+                    matchesAllWords = false;
                     break;
                 }
-
-                s_show = false;
             }
+
+            if (!matchesAllWords)
+                continue;
         }
 
-        if (!s_show)
-        {
-            continue;
-        }
-
-        // 49 is maximum player count sent to client - can be overridden
-        // through config, but is unstable
+        // The client displays at most 50 players
         if ((matchCount++) >= sWorld->getIntConfig(CONFIG_MAX_WHO_LIST_RETURN))
         {
             continue;
@@ -747,7 +793,7 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPacket& recv_data)
         {
             if (player->HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
             {
-                player->RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+                player->SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, false);
                 sScriptMgr->OnPlayerFfaPvpStateUpdate(player, false);
 
             }
@@ -1540,31 +1586,37 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
+    // Before the movement is processed: an ack whose movement is ignored still answers its change
+    if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
+        _player->SetPendingFlightChange(false);
+
+    Opcodes response;
+    uint32 ackFlag;
+
+    switch (recv_data.GetOpcode())
+    {
+        case CMSG_MOVE_HOVER_ACK: response = MSG_MOVE_HOVER; ackFlag = MOVEMENTFLAG_HOVER; break;
+        case CMSG_MOVE_FEATHER_FALL_ACK: response = MSG_MOVE_FEATHER_FALL; ackFlag = MOVEMENTFLAG_FALLING_SLOW; break;
+        case CMSG_MOVE_WATER_WALK_ACK: response = MSG_MOVE_WATER_WALK; ackFlag = MOVEMENTFLAG_WATERWALKING; break;
+        case CMSG_MOVE_SET_CAN_FLY_ACK: response = MSG_MOVE_UPDATE_CAN_FLY; ackFlag = MOVEMENTFLAG_CAN_FLY; break;
+        case CMSG_MOVE_GRAVITY_DISABLE_ACK:
+        case CMSG_MOVE_GRAVITY_ENABLE_ACK:
+            response = MSG_MOVE_GRAVITY_CHNG;
+            ackFlag = MOVEMENTFLAG_DISABLE_GRAVITY;
+            break;
+        default: return;
+    }
+
     Player* plrMover = mover->ToPlayer();
 
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recv_data))
     {
         recv_data.rfinish();                     // prevent warnings spam
+        RelayAckDuringTeleport(plrMover, response, movementInfo, ackFlag);
         return;
     }
 
     sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
-
-    if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
-        _player->SetPendingFlightChange(false);
-
-    Opcodes response;
-
-    switch (recv_data.GetOpcode())
-    {
-        case CMSG_MOVE_HOVER_ACK: response = MSG_MOVE_HOVER; break;
-        case CMSG_MOVE_FEATHER_FALL_ACK: response = MSG_MOVE_FEATHER_FALL; break;
-        case CMSG_MOVE_WATER_WALK_ACK: response = MSG_MOVE_WATER_WALK; break;
-        case CMSG_MOVE_SET_CAN_FLY_ACK: response = MSG_MOVE_UPDATE_CAN_FLY; break;
-        case CMSG_MOVE_GRAVITY_DISABLE_ACK: response = MSG_MOVE_GRAVITY_CHNG; break;
-        case CMSG_MOVE_GRAVITY_ENABLE_ACK: response = MSG_MOVE_GRAVITY_CHNG; break;
-        default: return;
-    }
 
     WorldPacket data(response, 8);
     WriteMovementInfo(&data, &movementInfo);

@@ -44,7 +44,23 @@ public:
         Object::_Create(guidLow, uint32(0), HighGuid::Player);
     }
 
+    void SetGuidForTest(ObjectGuid guid) { Object::_Create(guid); }
+
     void SetSocialForTest(PlayerSocial* social) { m_social = social; }
+
+    // GetTeamId(true) reads the original race, which setRace() leaves unchanged.
+    void SetRaceForTest(uint8 race)
+    {
+        m_realRace = race;
+        m_race = race;
+    }
+
+    void SetZoneAndAreaForTest(uint32 zoneId, uint32 areaId)
+    {
+        _zoneId = zoneId;
+        _areaId = areaId;
+        _updatePositionData = false;
+    }
 };
 
 #endif //AZEROTHCORE_TEST_PLAYER_H

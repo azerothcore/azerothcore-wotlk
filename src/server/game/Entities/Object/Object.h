@@ -29,19 +29,18 @@
 #include "ModelIgnoreFlags.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
+#include "ObjectVisibilityContainer.h"
 #include "Optional.h"
 #include "Position.h"
 #include "SpellDefines.h"
 #include "UnitDefines.h"
 #include "UpdateData.h"
+#include "UpdateFields.h"
 #include "UpdateMask.h"
-#include "ObjectVisibilityContainer.h"
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
-
-#include "UpdateFields.h"
 
 class ALEEventProcessor;
 
@@ -113,6 +112,7 @@ public:
     virtual ~Object();
 
     [[nodiscard]] bool IsInWorld() const { return m_inWorld; }
+    void SetIsNewObject(bool enable) { _isNewObject = enable; }
 
     virtual void AddToWorld();
     virtual void RemoveFromWorld();
@@ -282,6 +282,7 @@ protected:
 
 private:
     bool m_inWorld;
+    bool _isNewObject;
 
     PackedGuid m_PackGUID;
 
@@ -453,13 +454,13 @@ protected:
 private:
     void SetMapUpdateListOffset(std::size_t const offset)
     {
-        ASSERT(_mapUpdateState == Updating, "Attempted to set update list offset when object is not in map update list");
+        ASSERT(_mapUpdateState != NotUpdating, "Attempted to set update list offset when object is not in map update list");
         _mapUpdateListOffset = offset;
     }
 
     size_t GetMapUpdateListOffset() const
     {
-        ASSERT(_mapUpdateState == Updating, "Attempted to get update list offset when object is not in map update list");
+        ASSERT(_mapUpdateState != NotUpdating, "Attempted to get update list offset when object is not in map update list");
         return _mapUpdateListOffset;
     }
 
@@ -793,6 +794,7 @@ public:
     SpellMissInfo SpellHitResult(Unit* victim, SpellInfo const* spellInfo, bool canReflect = false);
     SpellMissInfo SpellHitResult(Unit* victim, Spell const* spell, bool canReflect = false);
     void SendSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo);
+    void SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo);
     void SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist);
 
 protected:

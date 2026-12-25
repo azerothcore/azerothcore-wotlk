@@ -18,7 +18,11 @@
 #include "DatabaseEnv.h"
 #include "Guild.h"
 #include "IntegrationTestFixture.h"
+#include "Opcodes.h"
 #include "ScriptDefines/GuildScript.h"
+#include "ScriptDefines/ServerScript.h"
+#include "WorldPacket.h"
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -53,6 +57,42 @@ public:
     inline static WithdrawMoneyHookCapture* Instance = nullptr;
     inline static bool Capturing = false;
     inline static std::vector<Call> Calls;
+};
+
+// Collects the SMSG_GUILD_COMMAND_RESULT packets sent to Session (the test session has no socket).
+class GuildCommandResultCapture : public ServerScript
+{
+public:
+    struct Result
+    {
+        int32 Command;
+        int32 Error;
+    };
+
+    GuildCommandResultCapture() : ServerScript("GuildBankWithdrawMoneyResultCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (session != Session || packet.GetOpcode() != SMSG_GUILD_COMMAND_RESULT)
+            return;
+
+        WorldPacket copy(packet);
+        int32 command = 0;
+        std::string name;
+        int32 error = 0;
+        copy >> command >> name >> error;
+        Sent.push_back(Result{ command, error });
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new GuildCommandResultCapture();
+    }
+
+    inline static GuildCommandResultCapture* Instance = nullptr;
+    inline static WorldSession* Session = nullptr;
+    inline static std::vector<Result> Sent;
 };
 
 class TestGuild : public Guild
@@ -116,10 +156,16 @@ protected:
 
         PlayerObj = CreateTestPlayer(9701, "GuildMember");
         PlayerObj->SetMoney(1000);
+
+        GuildCommandResultCapture::EnsureRegistered();
+        GuildCommandResultCapture::Session = PlayerObj->GetSession();
+        GuildCommandResultCapture::Sent.clear();
     }
 
     void TearDown() override
     {
+        GuildCommandResultCapture::Session = nullptr;
+        GuildCommandResultCapture::Sent.clear();
         WithdrawMoneyHookCapture::Capturing = false;
         WithdrawMoneyHookCapture::Calls.clear();
         DrainQueuedCharacterOperations();
@@ -220,4 +266,71 @@ TEST_F(GuildBankWithdrawMoneyTest, ZeroAmountWithoutWithdrawGoldRightIsRefused)
     EXPECT_EQ(guild.GetMoneyLogCountForTest(), 0u);
     EXPECT_TRUE(WithdrawMoneyHookCapture::Calls.empty());
     EXPECT_EQ(DrainQueuedCharacterOperations(), 0u);
+}
+
+// The client shows result 26 ("The guild bank does not have enough money") for a withdrawal larger than the bank.
+TEST_F(GuildBankWithdrawMoneyTest, WithdrawMoreThanBankSendsNotEnoughMoney)
+{
+    TestGuild guild(1, 10000);
+    guild.AddRankForTest(GR_GUILDMASTER, "Guild Master", GR_RIGHT_ALL, GUILD_WITHDRAW_MONEY_UNLIMITED);
+    guild.AddMemberForTest(PlayerObj->GetGUID(), GR_GUILDMASTER);
+
+    EXPECT_FALSE(guild.HandleMemberWithdrawMoney(PlayerObj->GetSession(), 20000, false));
+    EXPECT_EQ(PlayerObj->GetMoney(), 1000u);
+    EXPECT_EQ(guild.GetTotalBankMoney(), 10000u);
+    ASSERT_EQ(GuildCommandResultCapture::Sent.size(), 1u);
+    EXPECT_EQ(GuildCommandResultCapture::Sent[0].Command, int32(GUILD_COMMAND_MOVE_ITEM));
+    EXPECT_EQ(GuildCommandResultCapture::Sent[0].Error, int32(ERR_GUILD_NOT_ENOUGH_MONEY));
+}
+
+// The client shows result 25 ("You cannot withdraw that much from the guild bank.") above the daily allowance.
+TEST_F(GuildBankWithdrawMoneyTest, WithdrawOverDailyAllowanceSendsWithdrawLimit)
+{
+    TestGuild guild(1, 50000);
+    guild.AddRankForTest(GR_GUILDMASTER, "Guild Master", GR_RIGHT_ALL, GUILD_WITHDRAW_MONEY_UNLIMITED);
+    guild.AddRankForTest(GR_OFFICER, "Gold", GR_RIGHT_EMPTY | GR_RIGHT_WITHDRAW_GOLD, 10000);
+    guild.AddMemberForTest(PlayerObj->GetGUID(), GR_OFFICER);
+
+    EXPECT_FALSE(guild.HandleMemberWithdrawMoney(PlayerObj->GetSession(), 20000, false));
+    EXPECT_EQ(PlayerObj->GetMoney(), 1000u);
+    EXPECT_EQ(guild.GetTotalBankMoney(), 50000u);
+    ASSERT_EQ(GuildCommandResultCapture::Sent.size(), 1u);
+    EXPECT_EQ(GuildCommandResultCapture::Sent[0].Command, int32(GUILD_COMMAND_MOVE_ITEM));
+    EXPECT_EQ(GuildCommandResultCapture::Sent[0].Error, int32(ERR_GUILD_WITHDRAW_LIMIT));
+}
+
+TEST_F(GuildBankWithdrawMoneyTest, RepairOverDailyAllowanceSendsWithdrawLimit)
+{
+    TestGuild guild(1, 50000);
+    guild.AddRankForTest(GR_GUILDMASTER, "Guild Master", GR_RIGHT_ALL, GUILD_WITHDRAW_MONEY_UNLIMITED);
+    guild.AddRankForTest(GR_OFFICER, "Repair Only", GR_RIGHT_EMPTY | GR_RIGHT_WITHDRAW_REPAIR, 1000);
+    guild.AddMemberForTest(PlayerObj->GetGUID(), GR_OFFICER);
+
+    EXPECT_FALSE(guild.HandleMemberWithdrawMoney(PlayerObj->GetSession(), 2000, true));
+    EXPECT_EQ(guild.GetTotalBankMoney(), 50000u);
+    ASSERT_EQ(GuildCommandResultCapture::Sent.size(), 1u);
+    EXPECT_EQ(GuildCommandResultCapture::Sent[0].Command, int32(GUILD_COMMAND_REPAIR));
+    EXPECT_EQ(GuildCommandResultCapture::Sent[0].Error, int32(ERR_GUILD_WITHDRAW_LIMIT));
+}
+
+// A rank without the withdraw right is refused before the money checks, so it gets no money reply.
+TEST_F(GuildBankWithdrawMoneyTest, RankWithoutRightGetsNoMoneyReply)
+{
+    TestGuild guild(1, 100);
+    guild.AddRankForTest(GR_GUILDMASTER, "Guild Master", GR_RIGHT_ALL, GUILD_WITHDRAW_MONEY_UNLIMITED);
+    guild.AddRankForTest(GR_OFFICER, "Repair Only", GR_RIGHT_EMPTY | GR_RIGHT_WITHDRAW_REPAIR, 10000);
+    guild.AddMemberForTest(PlayerObj->GetGUID(), GR_OFFICER);
+
+    EXPECT_FALSE(guild.HandleMemberWithdrawMoney(PlayerObj->GetSession(), 5000, false));
+    EXPECT_TRUE(GuildCommandResultCapture::Sent.empty());
+}
+
+TEST_F(GuildBankWithdrawMoneyTest, SuccessfulWithdrawSendsNoCommandResult)
+{
+    TestGuild guild(1, 50000);
+    guild.AddRankForTest(GR_GUILDMASTER, "Guild Master", GR_RIGHT_ALL, GUILD_WITHDRAW_MONEY_UNLIMITED);
+    guild.AddMemberForTest(PlayerObj->GetGUID(), GR_GUILDMASTER);
+
+    EXPECT_TRUE(guild.HandleMemberWithdrawMoney(PlayerObj->GetSession(), 5000, false));
+    EXPECT_TRUE(GuildCommandResultCapture::Sent.empty());
 }

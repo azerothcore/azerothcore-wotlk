@@ -322,7 +322,9 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelIdZeroCannotJoinExistingBuiltIn)
     PlayerB->GetSession()->HandleJoinChannel(joinZero);
 
     EXPECT_EQ(trade->GetNumPlayers(), 0u);
-    EXPECT_TRUE(ChannelNotifyCapture::Events.empty());
+    ASSERT_EQ(ChannelNotifyCapture::Events.size(), 1u);
+    EXPECT_EQ(ChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE);
+    EXPECT_EQ(ChannelNotifyCapture::Events[0].ChannelName, "Trade - City");
 }
 
 // cppcheck-suppress syntaxError
@@ -338,12 +340,14 @@ TEST_F(ChannelJoinChecksTest, HandleJoinChannelIdZeroCannotCreateBuiltInNamedCha
         std::string("LookingForGroup"),
         std::string("WorldDefense") })
     {
+        ChannelNotifyCapture::Events.clear();
         WorldPacket joinZero = MakeJoinChannelPacket(0, reserved);
         PlayerB->GetSession()->HandleJoinChannel(joinZero);
         EXPECT_EQ(cMgr->GetChannel(reserved, PlayerB, false), nullptr) << reserved;
+        ASSERT_EQ(ChannelNotifyCapture::Events.size(), 1u) << reserved;
+        EXPECT_EQ(ChannelNotifyCapture::Events[0].Type, CHAT_INVALID_NAME_NOTICE) << reserved;
+        EXPECT_EQ(ChannelNotifyCapture::Events[0].ChannelName, reserved);
     }
-
-    EXPECT_TRUE(ChannelNotifyCapture::Events.empty());
 }
 
 // cppcheck-suppress syntaxError

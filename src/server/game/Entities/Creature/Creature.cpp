@@ -607,6 +607,10 @@ bool Creature::UpdateEntry(uint32 Entry, CreatureData const* data, bool changele
     if (IsInCombat())
         unit_flags |= UNIT_FLAG_IN_COMBAT;
 
+    // The same for the attack, which does not need combat
+    if (IsInCombat() || GetVictim())
+        unit_flags |= GetUnitFlags() & UNIT_FLAG_PET_IN_COMBAT;
+
     ReplaceAllUnitFlags(UnitFlags(unit_flags));
     ReplaceAllUnitFlags2(UnitFlags2(cInfo->unit_flags2));
 
@@ -744,6 +748,9 @@ void Creature::Update(uint32 diff)
             // deathstate changed on spells update, prevent problems
             if (m_deathState != DeathState::Corpse)
                 break;
+
+            if (loot.FinishedByRoll)
+                FinishLootAfterRoll();
 
             if (m_groupLootTimer && lootingGroupLowGUID)
             {
@@ -1060,19 +1067,25 @@ void Creature::RegenerateHealth()
 
     uint32 addvalue = 0;
 
-    // Not only pet, but any controlled creature
-    // Xinef: fix polymorph rapid regen
-    if (!GetCharmerOrOwnerGUID() || IsPolymorphed())
+    // Creatures no player controls heal like any other creature; polymorph heals fast too
+    if (!IsControlledByPlayer() || IsPolymorphed())
         addvalue = maxValue / 3;
-    else //if (GetCharmerOrOwnerGUID())
+    else
     {
         float HealthIncreaseRate = sWorld->getRate(RATE_HEALTH);
-        float Spirit = GetStat(STAT_SPIRIT);
 
-        if (GetPower(POWER_MANA) > 0)
-            addvalue = uint32(Spirit * 0.25 * HealthIncreaseRate);
+        // Player pets use the spirit ratios of their class; taming makes hunter pets warriors
+        if (IsPet())
+            addvalue = uint32(OCTRegenHPPerSpirit() * HealthIncreaseRate);
         else
-            addvalue = uint32(Spirit * 0.80 * HealthIncreaseRate);
+        {
+            float Spirit = GetStat(STAT_SPIRIT);
+
+            if (GetPower(POWER_MANA) > 0)
+                addvalue = uint32(Spirit * 0.25 * HealthIncreaseRate);
+            else
+                addvalue = uint32(Spirit * 0.80 * HealthIncreaseRate);
+        }
     }
 
     // Apply modifiers (if any).
@@ -1430,6 +1443,10 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
         if (npcflag == cinfo->npcflag)
             npcflag = 0;
 
+        // attacks set and remove this flag, so take it from the data of the spawn
+        uint32 const spawnFlags = data.unit_flags ? data.unit_flags : cinfo->unit_flags;
+        unit_flags = (unit_flags & ~UNIT_FLAG_PET_IN_COMBAT) | (spawnFlags & UNIT_FLAG_PET_IN_COMBAT);
+
         if (unit_flags == cinfo->unit_flags)
             unit_flags = 0;
 
@@ -1437,7 +1454,10 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
             dynamicflags = 0;
     }
 
-    data.id = GetEntry();
+    // Keep the spawn's own id, not the entry it rolled
+    if (!data.id || !sObjectMgr->RollsSpawnEntry(&data, m_spawnId))
+        data.id = GetEntry();
+
     data.mapid = mapid;
     data.phaseMask = phaseMask;
     data.displayid = displayId;
@@ -1482,7 +1502,7 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
 
     stmt = WorldDatabase.GetPreparedStatement(WORLD_INS_CREATURE);
     stmt->SetData(index++, m_spawnId);
-    stmt->SetData(index++, GetEntry());
+    stmt->SetData(index++, data.id);
     stmt->SetData(index++, uint16(mapid));
     stmt->SetData(index++, spawnMask);
     stmt->SetData(index++, GetPhaseMask());
@@ -1737,7 +1757,9 @@ bool Creature::LoadCreatureFromDB(ObjectGuid::LowType spawnId, Map* map, bool ad
         || !groupData || (groupData->flags & SPAWNGROUP_FLAG_COMPATIBILITY_MODE);
 
     // Add to world
-    uint32 entry = GetRandomId(data->id, data->id2, data->id3);
+    uint32 entry = map->ChooseSpawnEntry(data, spawnId);
+    if (!entry) // its spawn group left this spawn point out
+        return false;
 
     if (!Create(map->GenerateLowGuid<HighGuid::Unit>(), map, data->phaseMask, entry, 0, data->posX, data->posY, data->posZ, data->orientation, data))
         return false;
@@ -1855,6 +1877,7 @@ void Creature::DeleteFromDB()
     }
 
     GetMap()->RemoveCreatureRespawnTime(m_spawnId);
+    GetMap()->ForgetSpawnEntry(SPAWN_TYPE_CREATURE, m_spawnId);
     sObjectMgr->DeleteCreatureData(m_spawnId);
 
     WorldDatabaseTransaction trans = WorldDatabase.BeginTransaction();
@@ -1867,8 +1890,9 @@ void Creature::DeleteFromDB()
     stmt->SetData(0, m_spawnId);
     trans->Append(stmt);
 
-    stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_CREATURE_MULTISPAWN);
-    stmt->SetData(0, m_spawnId);
+    stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_SPAWN_ENTRY);
+    stmt->SetData(0, uint8(SPAWN_TYPE_CREATURE));
+    stmt->SetData(1, m_spawnId);
     trans->Append(stmt);
 
     stmt = WorldDatabase.GetPreparedStatement(WORLD_DEL_GAME_EVENT_CREATURE);
@@ -2115,10 +2139,13 @@ void Creature::Respawn(bool force)
                 {
                     GetMap()->RemoveCreatureRespawnTime(m_spawnId);
                     CreatureData const* data = sObjectMgr->GetCreatureData(m_spawnId);
-                    // Respawn check if spawn has 2 entries
-                    if (data->id2)
+                    if (sObjectMgr->RollsSpawnEntry(data, m_spawnId))
                     {
-                        uint32 entry = GetRandomId(data->id, data->id2, data->id3);
+                        GetMap()->RerollSpawnEntry(data, m_spawnId);
+                        uint32 entry = GetMap()->ChooseSpawnEntry(data, m_spawnId);
+                        if (!entry)
+                            entry = GetEntry();
+
                         UpdateEntry(entry, data, true);  // Select Random Entry
                         m_defaultMovementType = MovementGeneratorType(data->movementType);                    // Reload Movement Type
                         LoadEquipment(data->equipmentId);                                                     // Reload Equipment
@@ -2524,6 +2551,16 @@ void Creature::SendAIReaction(AiReaction reactionType)
     LOG_DEBUG("network", "WORLD: Sent SMSG_AI_REACTION, type {}.", reactionType);
 }
 
+void Creature::SendAggroReaction()
+{
+    // A target switch or a new attack in the same fight stays silent
+    if (IsEngaged() && _aggroReactionSent)
+        return;
+
+    SendAIReaction(AI_REACTION_HOSTILE);
+    _aggroReactionSent = true;
+}
+
 void Creature::CallAssistance(Unit* target /*= nullptr*/)
 {
     if (!target)
@@ -2754,7 +2791,7 @@ bool Creature::CanCreatureAttack(Unit const* victim, bool skipDistCheck) const
         return false;
     }
 
-    if (!GetCharmerOrOwnerGUID().IsPlayer())
+    if (!IsCharmedOwnedByPlayerOrPlayer())
     {
         if (GetMap()->IsDungeon())
             return true;
@@ -2926,6 +2963,8 @@ void Creature::SetInCombatWithZone()
 
 void Creature::AtEngage(Unit* target)
 {
+    _aggroReactionSent = false;
+
     Unit::AtEngage(target);
 
     if (!IsStandState())
@@ -3115,6 +3154,22 @@ void Creature::AllLootRemovedFromCorpse()
     {
         m_corpseRemoveTime -= diff;
     }
+}
+
+void Creature::FinishLootAfterRoll()
+{
+    // Closing the window finishes the corpse
+    if (loot.HasOpenWindow())
+        return;
+
+    loot.FinishedByRoll = false;
+    loot.CountItemsForGroup(GetLootRecipientGroup(), this);
+    if (!loot.isLooted())
+        return;
+
+    AllLootRemovedFromCorpse();
+    RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    loot.clear();
 }
 
 uint8 Creature::getLevelForTarget(WorldObject const* target) const
@@ -3542,7 +3597,7 @@ bool Creature::HasSpellFocus(Spell const* focusSpell) const
         return false;
     }
 
-    return focusSpell ? (focusSpell == _spellFocusInfo.Spell) : (_spellFocusInfo.Spell || _spellFocusInfo.Delay);
+    return focusSpell ? focusSpell == _focusSpell : _focusSpell != nullptr;
 }
 
 void Creature::ReleaseFocus(Spell const* focusSpell)
@@ -3610,11 +3665,7 @@ bool Creature::IsMovementPreventedByCasting() const
         return false;
     }
 
-    if (HasSpellFocus())
-    {
-        return true;
-    }
-
+    // Not HasSpellFocus: scripts clear UNIT_STATE_CASTING so that a focused channel follows its target
     if (HasUnitState(UNIT_STATE_CASTING))
     {
         return true;
@@ -3704,36 +3755,6 @@ bool Creature::CanPeriodicallyCallForAssistance() const
         return false;
 
     return true;
-}
-
-uint32 Creature::GetRandomId(uint32 id1, uint32 id2, uint32 id3)
-{
-    uint32 id = id1;
-    uint8 ids = 0;
-
-    if (id2)
-    {
-        ++ids;
-        if (id3) ++ids;
-    }
-
-    if (ids)
-    {
-        uint8 idNumber = urand(0, ids);
-        switch (idNumber)
-        {
-            case 0:
-                id = id1;
-                break;
-            case 1:
-                id = id2;
-                break;
-            case 2:
-                id = id3;
-                break;
-        }
-    }
-    return id;
 }
 
 void Creature::SetPickPocketLootTime()

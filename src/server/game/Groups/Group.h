@@ -18,12 +18,14 @@
 #ifndef AZEROTHCORE_GROUP_H
 #define AZEROTHCORE_GROUP_H
 
-#include "DBCEnums.h"
 #include "DataMap.h"
+#include "DBCEnums.h"
 #include "GroupRefMgr.h"
 #include "LootMgr.h"
+#include "Optional.h"
 #include "QueryResult.h"
 #include "SharedDefines.h"
+#include "Timer.h"
 #include <functional>
 #include <unordered_set>
 
@@ -148,6 +150,8 @@ enum DifficultyPreventionChangeType
 // 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19
 static const uint8 GroupUpdateLength[GROUP_UPDATE_FLAGS_COUNT] = { 0, 2, 2, 2, 1, 2, 2, 2, 2, 4, 8, 8, 1, 2, 2, 2, 1, 2, 2, 8};
 
+constexpr uint32 LOOT_ROLL_TIMEOUT = 1 * MINUTE * IN_MILLISECONDS;
+
 class Roll : public LootValidatorRef
 {
 public:
@@ -159,9 +163,17 @@ public:
 
     void DisallowNeed(ObjectGuid playerGuid) { _disallowedNeedPlayers.insert(playerGuid); }
     [[nodiscard]] bool CanPlayerNeed(ObjectGuid playerGuid) const { return !_disallowedNeedPlayers.contains(playerGuid); }
+    // itemSlot as the player's client knows it, see Loot::GetSlotFor
+    [[nodiscard]] uint32 GetSlotFor(ObjectGuid playerGuid) const;
+    [[nodiscard]] bool IsVotePending(ObjectGuid playerGuid) const;
     [[nodiscard]] bool IsVoteAllowed(ObjectGuid playerGuid, uint8 choice) const;
 
-    ObjectGuid itemGUID;
+    void UpdateTimeout(uint32 diff) { _timeoutTimer.Update(diff); }
+    [[nodiscard]] bool IsTimedOut() const { return _timeoutTimer.Passed(); }
+    [[nodiscard]] uint32 GetTimeLeft() const { return IsTimedOut() ? 0 : uint32(_timeoutTimer.GetExpiry()); }
+
+    ObjectGuid itemGUID;                                // made-up item guid, unique for each roll
+    ObjectGuid lootedGUID;                              // corpse or chest, shared by all its rolls; the one clients get
     uint32 itemid;
     int32  itemRandomPropId;
     uint32 itemRandomSuffix;
@@ -178,6 +190,7 @@ public:
 
 private:
     std::unordered_set<ObjectGuid> _disallowedNeedPlayers;
+    TimeTrackerSmall _timeoutTimer;
 };
 
 /** request member stats checken **/
@@ -207,13 +220,15 @@ public:
     Group();
     ~Group();
 
+    void Update(uint32 diff);
+
     // group manipulation methods
     bool   Create(Player* leader);
     bool   LoadGroupFromDB(Field* field);
     void   LoadMemberFromDB(ObjectGuid::LowType guidLow, uint8 memberFlags, uint8 subgroup, uint8 roles);
     bool   AddInvite(Player* player);
-    void   RemoveInvite(Player* player);
-    void   RemoveAllInvites();
+    void   RemoveInvite(Player* player, bool sendCancel = false);
+    void   RemoveAllInvites(bool sendCancel = false);
     bool   AddLeaderInvite(Player* player);
     bool   AddMember(Player* player, uint8 roles = 0);
     bool   RemoveMember(ObjectGuid guid, RemoveMethod const& method = GROUP_REMOVEMETHOD_DEFAULT, ObjectGuid kicker = ObjectGuid::Empty, char const* reason = nullptr);
@@ -316,9 +331,10 @@ public:
     void NeedBeforeGreed(Loot* loot, WorldObject* pLootedObject);
     void MasterLoot(Loot* loot, WorldObject* pLootedObject);
     [[nodiscard]] bool IsMasterLootCandidate(Player const* player, WorldObject const* lootSource) const;
-    Rolls::iterator GetRoll(ObjectGuid Guid);
     void CountTheRoll(Rolls::iterator roll);
-    bool CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choise);
+    // Guid is Roll::itemGUID or Roll::lootedGUID. With lootedGUID, itemSlot is the slot the player's client got for the
+    // roll; without it, the vote counts for the first roll on that object the player has not voted on yet.
+    bool CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choise, Optional<uint32> itemSlot = std::nullopt);
     void EndRoll(Loot* loot);
     void EndRoll(ObjectGuid lootSourceGuid);
     void RemovePlayerFromRolls(ObjectGuid guid);
@@ -330,6 +346,10 @@ public:
     void ResetMaxEnchantingLevel();
 
     void LinkMember(GroupReference* pRef);
+
+    void StartLeaderOfflineTimer();
+    void StopLeaderOfflineTimer();
+    bool SelectNewPartyOrRaidLeader();
 
     // FG: evil hacks
     void BroadcastGroupUpdate(void);
@@ -363,7 +383,11 @@ protected:
 
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);
+    // Sends the passes and starts the roll. When everybody passed, it ends (and deletes) the roll instead.
+    void StartLootRoll(Roll* roll, LootItem& item, WorldObject* lootedObject);
+    Rolls::iterator GetRoll(ObjectGuid Guid, ObjectGuid playerGUID, Optional<uint32> itemSlot);
     void FinishRollOnTimeout(Rolls::iterator itr);
+    void UpdateLootRolls(uint32 diff);
 
     MemberSlotList      m_memberSlots;
     GroupRefMgr     m_memberMgr;
@@ -386,6 +410,8 @@ protected:
     uint32              m_counter;                      // used only in SMSG_GROUP_LIST
     uint32              m_maxEnchantingLevel;
     uint8               m_lfgGroupFlags;
+    bool                LeaderOffline;
+    TimeTrackerSmall    LeaderOfflineTimer;
 
     // Xinef: change difficulty prevention
     uint32 _difficultyChangePreventionTime;

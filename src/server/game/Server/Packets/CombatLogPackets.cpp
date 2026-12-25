@@ -27,3 +27,30 @@ WorldPacket const* WorldPackets::CombatLog::EnvironmentalDamageLog::Write()
 
     return &_worldPacket;
 }
+
+WorldPacket const* WorldPackets::CombatLog::SpellBreakLog::Write()
+{
+    _worldPacket.appendPackGUID(Victim.GetRawValue());
+    _worldPacket.appendPackGUID(Caster.GetRawValue());
+    _worldPacket << uint32(BreakingSpellId);
+    _worldPacket << uint8(0); // unused
+    _worldPacket << uint32(Auras.size());
+    for (BrokenAura const& aura : Auras)
+    {
+        _worldPacket << uint32(aura.SpellId);
+        _worldPacket << uint8(aura.IsHarmful ? 1 : 0);
+    }
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::CombatLog::DestructibleBuildingDamage::Write()
+{
+    _worldPacket.appendPackGUID(Building.GetRawValue());
+    _worldPacket.appendPackGUID(Caster.GetRawValue());
+    _worldPacket.appendPackGUID(Owner.GetRawValue());
+    _worldPacket << int32(Damage);
+    _worldPacket << uint32(SpellId);
+
+    return &_worldPacket;
+}

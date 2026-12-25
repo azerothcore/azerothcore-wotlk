@@ -113,7 +113,7 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     {
         lootItem->is_looted = true;
         loot->NotifyItemRemoved(lootItem->itemIndex);
-        loot->unlootedCount--;
+        loot->LowerUnlootedCount(*lootItem);
 
         player->SendItemRetrievalMail(lootItem->itemid, lootItem->count);
     }
@@ -380,6 +380,9 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
 
         loot = &go->loot;
 
+        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST)
+            loot->CountItemsForGroup(player->GetGroup(), go);
+
         if (go->GetGoType() == GAMEOBJECT_TYPE_DOOR)
         {
             // locked doors are opened with spelleffect openlock, prevent remove its as looted
@@ -486,14 +489,22 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
             return;
 
         loot = &creature->loot;
+        if (loot->loot_type == LOOT_CORPSE)
+            loot->CountItemsForGroup(creature->GetLootRecipientGroup(), creature);
+
         if (loot->isLooted())
         {
-            // skip pickpocketing loot for speed, skinning timer reduction is no-op in fact
-            if (!creature->IsAlive())
-                creature->AllLootRemovedFromCorpse();
+            // skip a corpse that is already finished, or its decay time is shortened again
+            // check the flag too: a corpse looted through an old pickpocket window has loot_type at LOOT_NONE
+            if (loot->loot_type != LOOT_NONE || creature->HasDynamicFlag(UNIT_DYNFLAG_LOOTABLE))
+            {
+                // skip pickpocketing loot for speed, skinning timer reduction is no-op in fact
+                if (!creature->IsAlive())
+                    creature->AllLootRemovedFromCorpse();
 
-            creature->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
-            loot->clear();
+                creature->RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+                loot->clear();
+            }
         }
         else
         {
@@ -647,6 +658,5 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPacket& recvData)
         loot->NotifyItemRemoved(slotid);
     }
 
-    if (loot->unlootedCount > 0)
-        --loot->unlootedCount;
+    loot->LowerUnlootedCount(*item);
 }

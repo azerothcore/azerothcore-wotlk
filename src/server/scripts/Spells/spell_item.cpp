@@ -17,6 +17,7 @@
 
 #include "AreaDefines.h"
 #include "Battleground.h"
+#include "BattlegroundSA.h"
 #include "DBCStores.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
@@ -38,6 +39,7 @@
 enum MassiveSeaforiumCharge
 {
     ITEM_MASSIVE_SEAFORIUM_CHARGE = 39213,
+    GO_SEAFORIUM_BOMB             = 190753,
 };
 
 enum AlchemistStone
@@ -265,18 +267,39 @@ class spell_item_massive_seaforium_charge : public SpellScript
 {
     PrepareSpellScript(spell_item_massive_seaforium_charge);
 
-    void HandleItemRemove(SpellEffIndex  /*effIndex*/)
+    void HandleItemRemove(SpellEffIndex /*effIndex*/)
     {
-        if (!GetHitUnit() || !GetHitUnit()->ToPlayer())
+        // The effect targets a destination (TARGET_DEST_CASTER), so there is no hit unit:
+        // take the charge from the caster.
+        if (Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr)
+            caster->DestroyItemCount(ITEM_MASSIVE_SEAFORIUM_CHARGE, 1, true);
+    }
+
+    // The dropped bomb spawns with its template faction, which only one team can use. Give it the faction of the
+    // caster's battleground team, as Strand of the Ancients does for the bomb stacks it spawns for the attackers.
+    void HandleDroppedBombFaction()
+    {
+        Player* caster = GetCaster() ? GetCaster()->ToPlayer() : nullptr;
+        if (!caster)
             return;
 
-        Player* target = GetHitUnit()->ToPlayer();
-        target->DestroyItemCount(ITEM_MASSIVE_SEAFORIUM_CHARGE, 1, true);
+        // ToBattlegroundSA() also matches a Strand of the Ancients started from the random battleground queue
+        Battleground* bg = caster->GetBattleground();
+        if (!bg || !bg->ToBattlegroundSA())
+            return;
+
+        std::list<GameObject*> bombs;
+        caster->GetGameObjectListWithEntryInGrid(bombs, GO_SEAFORIUM_BOMB, 1.0f);
+        for (GameObject* bomb : bombs)
+            if (bomb->GetSpellId() == GetSpellInfo()->Id)
+                bomb->SetUInt32Value(GAMEOBJECT_FACTION, BG_SA_Factions[caster->GetTeamId()]);
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_item_massive_seaforium_charge::HandleItemRemove, EFFECT_0, SPELL_EFFECT_SUMMON_OBJECT_WILD);
+        OnEffectHit += SpellEffectFn(spell_item_massive_seaforium_charge::HandleItemRemove, EFFECT_0,
+                                     SPELL_EFFECT_SUMMON_OBJECT_WILD);
+        AfterCast += SpellCastFn(spell_item_massive_seaforium_charge::HandleDroppedBombFaction);
     }
 };
 
@@ -3328,13 +3351,11 @@ class spell_item_complete_raptor_capture : public SpellScript
 
     void HandleDummy(SpellEffIndex /* effIndex */)
     {
-        Unit* caster = GetCaster();
-        if (GetHitCreature())
+        if (Creature* raptor = GetHitCreature())
         {
-            GetHitCreature()->DespawnOrUnsummon();
-
-            //cast spell Raptor Capture Credit
-            caster->CastSpell(caster, SPELL_RAPTOR_CAPTURE_CREDIT, true, nullptr);
+            // Raptor Capture Credit only accepts an enemy target, so the raptor casts it at the player
+            raptor->CastSpell(GetCaster(), SPELL_RAPTOR_CAPTURE_CREDIT, true);
+            raptor->DespawnOrUnsummon();
         }
     }
 
@@ -3743,7 +3764,7 @@ class spell_item_refocus : public SpellScript
 
         caster->GetSpellHistory()->ResetCooldowns([](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
             return itr->second.CategoryId == SPELL_CATEGORY_AIMED_MULTI || (spellInfo && spellInfo->GetCategory() == SPELL_CATEGORY_AIMED_MULTI);
         }, true);
     }

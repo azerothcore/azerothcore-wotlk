@@ -367,7 +367,7 @@ struct npc_pet_gen_argent_pony_bridle : public ScriptedAI
                 break;
             case GOSSIP_ACTION_BANK:
                 me->ReplaceAllNpcFlags(UNIT_NPC_FLAG_BANKER);
-                player->GetSession()->SendShowBank(player->GetGUID());
+                player->GetSession()->SendShowBank(me->GetGUID());
                 spellId = player->GetTeamId(true) ? SPELL_AURA_BANK_G : SPELL_AURA_BANK_S;
                 DoAction(ARGENT_PONY_STATE_BANK);
                 break;

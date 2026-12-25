@@ -23,6 +23,44 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+namespace
+{
+Unit const* GetVehicleRoot(Unit const* unit)
+{
+    while (Unit const* base = unit->GetVehicleBase())
+        unit = base;
+
+    return unit;
+}
+
+// Rides on the vehicle itself or on another vehicle that rides on it
+bool IsPassengerOf(Unit const* unit, Unit const* vehicleBase)
+{
+    while (Unit const* base = unit->GetVehicleBase())
+    {
+        if (base == vehicleBase)
+            return true;
+
+        unit = base;
+    }
+
+    return false;
+}
+
+// The client offers only the empty seats that allow switching to them, in any vehicle of the chain the player rides in:
+// down to a turret on the vehicle and back up from it
+bool CanSwitchToSeat(Unit const* vehicleBase, Unit const* target, int8 seatId)
+{
+    Vehicle const* vehicle = target->GetVehicleKit();
+    if (!vehicle || GetVehicleRoot(vehicleBase) != GetVehicleRoot(target))
+        return false;
+
+    auto const seat = vehicle->Seats.find(seatId);
+    return seat != vehicle->Seats.end() && seat->second.IsEmpty() &&
+           (seat->second.SeatInfo->m_flags & VEHICLE_SEAT_FLAG_CAN_SWITCH);
+}
+}
+
 void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
 {
     LOG_DEBUG("network", "WORLD: Recvd CMSG_DISMISS_CONTROLLED_VEHICLE");
@@ -39,10 +77,17 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
     recvData >> guid.ReadAsPacked();
 
     // pussywizard: typical check for incomming movement packets
-    if (!_player->m_mover || !_player->m_mover->IsInWorld() || _player->m_mover->IsDuringRemoveFromWorld() || guid != _player->m_mover->GetGUID())
+    if (!_player->m_mover || !_player->m_mover->IsInWorld() || _player->m_mover->IsDuringRemoveFromWorld())
     {
         recvData.rfinish(); // prevent warnings spam
-        _player->ExitVehicle();
+        _player->ExitVehicle(nullptr, true);
+        return;
+    }
+
+    // The client dismisses the vehicle it moves
+    if (guid != _player->m_mover->GetGUID())
+    {
+        recvData.rfinish(); // prevent warnings spam
         return;
     }
 
@@ -55,7 +100,20 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
 
     ProcessMovementInfo(mi, _player->m_mover, _player->m_mover->ToPlayer(), recvData);
 
-    _player->ExitVehicle();
+    Vehicle* vehicle = _player->GetVehicle();
+    if (!vehicle)
+        return;
+
+    // Same rule as CMSG_REQUEST_VEHICLE_EXIT
+    VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(_player);
+    if (!seat || !seat->CanEnterOrExit())
+    {
+        LOG_ERROR("network.opcode", "Player {} tried to dismiss vehicle {}, but seatflags {} don't permit leaving it.",
+            _player->GetGUID().ToString(), vehicle->GetBase()->GetGUID().ToString(), seat ? seat->m_flags : 0);
+        return;
+    }
+
+    _player->ExitVehicle(nullptr, true);
 }
 
 void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
@@ -91,8 +149,8 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 ObjectGuid guid;        // current vehicle guid
                 recvData >> guid.ReadAsPacked();
 
-                // pussywizard:
-                if (vehicle_base->GetGUID() != guid)
+                // Sent by the driver, who moves the vehicle
+                if (vehicle_base->GetGUID() != guid || vehicle_base != GetPlayer()->m_mover)
                 {
                     recvData.rfinish(); // prevent warnings spam
                     return;
@@ -101,7 +159,15 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 MovementInfo movementInfo;
                 movementInfo.guid = guid;
                 ReadMovementInfo(recvData, &movementInfo);
-                vehicle_base->m_movementInfo = movementInfo;
+                // The server keeps the movement info of a seat riding on a vehicle; a client may send it without the
+                // transport
+                if (!vehicle_base->GetVehicle())
+                {
+                    if (vehicle_base->IsRooted()) // as in CMSG_DISMISS_CONTROLLED_VEHICLE
+                        movementInfo.AddMovementFlag(MOVEMENTFLAG_ROOT);
+
+                    ProcessMovementInfo(movementInfo, vehicle_base, vehicle_base->ToPlayer(), recvData);
+                }
 
                 ObjectGuid accessory;        //  accessory guid
                 recvData >> accessory.ReadAsPacked();
@@ -111,11 +177,15 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
 
                 if (!accessory)
                     GetPlayer()->ChangeSeat(-1, seatId > 0); // prev/next
+                else if (accessory == vehicle_base->GetGUID())
+                {
+                    if (CanSwitchToSeat(vehicle_base, vehicle_base, seatId))
+                        GetPlayer()->ChangeSeat(seatId);
+                }
                 else if (Unit* vehUnit = ObjectAccessor::GetUnit(*GetPlayer(), accessory))
                 {
-                    if (Vehicle* vehicle = vehUnit->GetVehicleKit())
-                        if (vehicle->HasEmptySeat(seatId))
-                            vehUnit->HandleSpellClick(GetPlayer(), seatId);
+                    if (CanSwitchToSeat(vehicle_base, vehUnit, seatId))
+                        vehUnit->HandleSpellClick(GetPlayer(), seatId);
                 }
                 break;
             }
@@ -128,11 +198,15 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 recvData >> seatId;
 
                 if (vehicle_base->GetGUID() == guid)
-                    GetPlayer()->ChangeSeat(seatId);
+                {
+                    if (CanSwitchToSeat(vehicle_base, vehicle_base, seatId))
+                        GetPlayer()->ChangeSeat(seatId);
+                }
                 else if (Unit* vehUnit = ObjectAccessor::GetUnit(*GetPlayer(), guid))
-                    if (Vehicle* vehicle = vehUnit->GetVehicleKit())
-                        if (vehicle->HasEmptySeat(seatId))
-                            vehUnit->HandleSpellClick(GetPlayer(), seatId);
+                {
+                    if (CanSwitchToSeat(vehicle_base, vehUnit, seatId))
+                        vehUnit->HandleSpellClick(GetPlayer(), seatId);
+                }
                 break;
             }
         default:
@@ -165,66 +239,34 @@ void WorldSession::HandleEnterPlayerVehicle(WorldPacket& data)
 
 void WorldSession::HandleEjectPassenger(WorldPacket& data)
 {
-    Vehicle* vehicle = _player->GetVehicleKit();
-    if (!vehicle)
-    {
-        data.rfinish();                                     // prevent warnings spam
-        LOG_ERROR("network.opcode", "HandleEjectPassenger: Player {} is not in a vehicle!", GetPlayer()->GetGUID().ToString());
-        return;
-    }
-
     ObjectGuid guid;
     data >> guid;
 
-    if (guid.IsPlayer())
+    Unit* passenger = ObjectAccessor::GetUnit(*_player, guid);
+    if (!passenger)
     {
-        Player* player = ObjectAccessor::GetPlayer(*_player, guid);
-        if (!player)
-        {
-            LOG_ERROR("network.opcode", "Player {} tried to eject player {} from vehicle, but the latter was not found in world!", GetPlayer()->GetGUID().ToString(), guid.ToString());
-            return;
-        }
-
-        if (!player->IsOnVehicle(vehicle->GetBase()))
-        {
-            LOG_ERROR("network.opcode", "Player {} tried to eject player {}, but they are not in the same vehicle", GetPlayer()->GetGUID().ToString(), guid.ToString());
-            return;
-        }
-
-        VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(player);
-        ASSERT(seat);
-        if (seat->IsEjectable())
-            player->ExitVehicle();
-        else
-            LOG_ERROR("network.opcode", "Player {} attempted to eject player {} from non-ejectable seat.", GetPlayer()->GetGUID().ToString(), guid.ToString());
+        LOG_ERROR("network.opcode", "Player {} tried to eject {} from vehicle, but the latter was not found in world!",
+            _player->GetGUID().ToString(), guid.ToString());
+        return;
     }
-    else if (guid.IsCreature())
+
+    // The client offers the passengers of the unit it moves: the vehicle the player drives, or its own mount
+    if (!IsPassengerOf(passenger, _player->m_mover))
     {
-        Unit* unit = ObjectAccessor::GetUnit(*_player, guid);
-        if (!unit) // creatures can be ejected too from player mounts
-        {
-            LOG_ERROR("network.opcode", "Player {} tried to eject creature guid {} from vehicle, but the latter was not found in world!", GetPlayer()->GetGUID().ToString(), guid.ToString());
-            return;
-        }
-
-        if (!unit->IsOnVehicle(vehicle->GetBase()))
-        {
-            LOG_ERROR("network.opcode", "Player {} tried to eject unit {}, but they are not in the same vehicle", GetPlayer()->GetGUID().ToString(), guid.ToString());
-            return;
-        }
-
-        VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(unit);
-        ASSERT(seat);
-        if (seat->IsEjectable())
-        {
-            ASSERT(GetPlayer() == vehicle->GetBase());
-            unit->ExitVehicle();
-        }
-        else
-            LOG_ERROR("network.opcode", "Player {} attempted to eject creature {} from non-ejectable seat.", GetPlayer()->GetGUID().ToString(), guid.ToString());
+        LOG_ERROR("network.opcode", "Player {} tried to eject {}, but the latter does not ride on the player's vehicle",
+            _player->GetGUID().ToString(), guid.ToString());
+        return;
     }
-    else
-        LOG_ERROR("network.opcode", "HandleEjectPassenger: Player {} tried to eject invalid {}", GetPlayer()->GetGUID().ToString(), guid.ToString());
+
+    VehicleSeatEntry const* seat = passenger->GetVehicle()->GetSeatForPassenger(passenger);
+    if (!seat || !seat->IsEjectable())
+    {
+        LOG_ERROR("network.opcode", "Player {} attempted to eject {} from non-ejectable seat.",
+            _player->GetGUID().ToString(), guid.ToString());
+        return;
+    }
+
+    passenger->ExitVehicle();
 }
 
 void WorldSession::HandleRequestVehicleExit(WorldPacket& /*recvData*/)
@@ -236,7 +278,7 @@ void WorldSession::HandleRequestVehicleExit(WorldPacket& /*recvData*/)
         if (VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(GetPlayer()))
         {
             if (seat->CanEnterOrExit())
-                GetPlayer()->ExitVehicle();
+                GetPlayer()->ExitVehicle(nullptr, true);
             else
                 LOG_ERROR("network.opcode", "Player {} tried to exit vehicle, but seatflags {} (ID: {}) don't permit that.",
                                GetPlayer()->GetGUID().ToString(), seat->m_ID, seat->m_flags);

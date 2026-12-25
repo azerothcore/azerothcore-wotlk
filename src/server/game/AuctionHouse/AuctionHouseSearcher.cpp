@@ -15,11 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "AuctionHouseMgr.h"
 #include "AuctionHouseSearcher.h"
+#include "AuctionHouseMgr.h"
 #include "CharacterCache.h"
 #include "DBCStores.h"
 #include "GameTime.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 
 AuctionHouseWorkerThread::AuctionHouseWorkerThread(ProducerConsumerQueue<AuctionSearcherRequest*>* requestQueue, MPSCQueue<AuctionSearcherResponse>* responseQueue)

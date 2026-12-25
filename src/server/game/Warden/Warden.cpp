@@ -23,6 +23,7 @@
 #include "Log.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -292,6 +293,8 @@ void Warden::ApplyPenalty(uint16 checkId, std::string const& reason)
 
     reportMsg = "Warden: " + reportMsg;
     LOG_INFO("warden", "> Warden: {}", reportMsg);
+
+    sScriptMgr->OnWardenPenalty(_session, checkId, WardenActions(action), causeMsg);
 }
 
 bool Warden::ProcessLuaCheckResponse(std::string const& msg)

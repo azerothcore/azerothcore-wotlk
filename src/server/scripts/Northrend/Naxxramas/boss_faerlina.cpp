@@ -15,7 +15,10 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "InstanceScript.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -63,7 +66,7 @@ public:
 
     struct boss_faerlinaAI : public BossAI
     {
-        boss_faerlinaAI(Creature* c) : BossAI(c, BOSS_FAERLINA), _introDone(false) { }
+        boss_faerlinaAI(Creature* c) : BossAI(c, BOSS_FAERLINA) { }
 
         void SummonHelpers()
         {
@@ -116,16 +119,6 @@ public:
             });
         }
 
-        void MoveInLineOfSight(Unit* who) override
-        {
-            if (!_introDone && who->IsPlayer())
-            {
-                Talk(SAY_GREET);
-                _introDone = true;
-            }
-            ScriptedAI::MoveInLineOfSight(who);
-        }
-
         void KilledUnit(Unit* who) override
         {
             if (!who->IsPlayer())
@@ -155,13 +148,29 @@ public:
                     caster->KillSelf();
             }
         }
-
-        private:
-            bool _introDone;
     };
+};
+
+class at_faerlina_entrance : public OnlyOnceAreaTriggerScript
+{
+public:
+    at_faerlina_entrance() : OnlyOnceAreaTriggerScript("at_faerlina_entrance") { }
+
+    bool _OnTrigger(Player* player, AreaTrigger const* /*trigger*/) override
+    {
+        InstanceScript* instance = player->GetInstanceScript();
+        if (!instance || instance->GetBossState(BOSS_FAERLINA) != NOT_STARTED)
+            return true;
+
+        if (Creature* faerlina = instance->GetCreature(DATA_FAERLINA_BOSS))
+            faerlina->AI()->Talk(SAY_GREET);
+
+        return true;
+    }
 };
 
 void AddSC_boss_faerlina()
 {
     new boss_faerlina();
+    new at_faerlina_entrance();
 }

@@ -26,6 +26,11 @@ inputs:
     description: Flag to enable or disable PCH
     required: false
     type: boolean
+  testing:
+    default: true
+    description: Flag to build and run the unit tests
+    required: false
+    type: boolean
   maxerrors:
     default: 1
     description: Max allowed error count before compilation stops
@@ -50,14 +55,14 @@ runs:
       shell: bash
       run: echo "Cache key -> ccache:${{ runner.os }}:${{ inputs.CC }}_${{ inputs.CXX }}:${{ inputs.modules }}:pch=${{ inputs.pch }}:${{ github.ref_name }}-${{ github.run_id }}"
 
-    # The primary key is unique per run (`-${{ github.run_id }}`) so every run
-    # saves a fresh cache. A static key would hit on itself on the second run
-    # and `actions/cache` would then skip the upload, freezing the cache after
-    # the first commit on a branch (and permanently on master). The restore-keys
-    # walk back from the most-recent cache on this branch to progressively
-    # broader fallbacks (branch -> pch variant -> modules variant -> compiler).
-    - name: Cache
-      uses: actions/cache@v6
+    # The primary key is unique per run (`-${{ github.run_id }}`) so every
+    # master run saves a fresh cache. A static key would hit on itself on the
+    # second run and the save would be skipped, freezing the cache. The
+    # restore-keys walk back from the most-recent cache on this branch to
+    # progressively broader fallbacks (branch -> pch variant -> modules variant
+    # -> compiler); PRs land on master's through the broader ones.
+    - name: Restore ccache
+      uses: actions/cache/restore@v6
       with:
         path: ${{ github.workspace }}/var/ccache
         key: ccache:${{ runner.os }}:${{ inputs.CC }}_${{ inputs.CXX }}:${{ inputs.modules }}:pch=${{ inputs.pch }}:${{ github.ref_name }}-${{ github.run_id }}
@@ -107,7 +112,7 @@ runs:
         CCACHE_COMPRESS=1
         CCACHE_COMPRESSLEVEL=3
         CCACHE_COMPILERCHECK=content
-        CCACHE_LOGFILE=${{ env.CCACHE_DIR }}/cache.debug
+        CCACHE_LOGFILE=${{ runner.temp }}/ccache.log
         CC=${{ inputs.CC }}
         CXX=${{ inputs.CXX }}
         EOF
@@ -126,10 +131,6 @@ runs:
         echo
         echo "==== Previous cache stats ===="
         ccache -s || true
-
-        echo
-        echo "==== Top cache results ===="
-        grep -o 'result: .*' "$CCACHE_DIR/cache.debug" 2>/dev/null | sort | uniq -c | sort -nr | head || true
 
     - name: reset ccache stats
       shell: bash
@@ -155,17 +156,25 @@ runs:
           -DCMAKE_C_COMPILER_LAUNCHER="ccache" \
           -DCMAKE_C_FLAGS="-Werror ${{ startsWith(inputs.CC, 'clang') && '-ferror-limit=' || '-fmax-errors=' }}${{inputs.maxerrors}} -fdebug-prefix-map=${GITHUB_WORKSPACE}=." \
           -DCMAKE_CXX_FLAGS="-Werror ${{ startsWith(inputs.CXX, 'clang') && '-ferror-limit=' || '-fmax-errors=' }}${{inputs.maxerrors}} -fdebug-prefix-map=${GITHUB_WORKSPACE}=." \
-          -DBUILD_TESTING="ON" \
+          -DBUILD_TESTING=${{ inputs.testing == 'true' && 'ON' || 'OFF' }} \
           -DUSE_SCRIPTPCH=${{ inputs.pch == 'true' && 'ON' || '' }} \
           -DUSE_COREPCH=${{ inputs.pch == 'true' && 'ON' || '' }} \
           ${{ inputs.pch == 'true' && '' || '-DNOPCH=true' }}
 
     - name: build
+      id: build
       shell: bash
       working-directory: "${{ github.workspace }}/build"
       run: |
         # '--' passes '--keep-going' to the underlying build system (make)
         cmake --build . --config "Release" -j "$(($(nproc) + 2))" ${{ inputs.keepgoing == 'true' && '-- --keep-going' || '' }}
+
+    # otherwise the cache keeps every old version of a file and grows with each run
+    # 21600s is the 6 hour limit of a job, so nothing this build used gets removed
+    - name: Remove unused files from ccache
+      if: github.ref == 'refs/heads/master'
+      shell: bash
+      run: ccache --evict-older-than 21600s || true
 
     - name: install
       shell: bash
@@ -235,14 +244,39 @@ runs:
         exit 1
 
     - name: Run unit tests
+      if: inputs.testing == 'true'
       shell: bash
-      run: |
-        if [[ -f build/src/test/unit_tests ]]; then
-          build/src/test/unit_tests
-        else
-          exit 0
-        fi
+      run: build/src/test/unit_tests
 
     - name: ccache stats
       shell: bash
-      run: ccache -s || true
+      run: |
+        ccache -s || true
+        echo
+        echo "==== Cache results of this build ===="
+        grep -o 'Result: .*' "$CCACHE_LOGFILE" | sort | uniq -c | sort -nr || true
+
+    - name: Stop cancelled build
+      if: cancelled() && github.ref == 'refs/heads/master'
+      shell: bash
+      run: bash apps/ci/ci-stop-build.sh
+
+    # master only: every PR push saving ~1 GB per job pushed the repo past its
+    # cache quota, and least-recently-used eviction then deleted master's caches
+    # Unfinished builds save too: most master runs get cancelled by the next merge,
+    # and what they compiled only adds to the restored cache.
+    - name: Save ccache
+      if: always() && github.ref == 'refs/heads/master' && steps.build.outcome != 'skipped'
+      uses: actions/cache/save@v6
+      id: save_ccache
+      with:
+        path: ${{ github.workspace }}/var/ccache
+        key: ccache:${{ runner.os }}:${{ inputs.CC }}_${{ inputs.CXX }}:${{ inputs.modules }}:pch=${{ inputs.pch }}:${{ github.ref_name }}-${{ github.run_id }}
+
+    - name: Delete old ccache
+      if: always() && steps.save_ccache.outcome == 'success'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CACHE_KEY: ccache:${{ runner.os }}:${{ inputs.CC }}_${{ inputs.CXX }}:${{ inputs.modules }}:pch=${{ inputs.pch }}:${{ github.ref_name }}-${{ github.run_id }}
+      run: bash apps/ci/ci-delete-old-ccache.sh

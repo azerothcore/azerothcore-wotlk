@@ -19,11 +19,13 @@
 #include "Battleground.h"
 #include "CellImpl.h"
 #include "Chat.h"
+#include "Containers.h"
 #include "DisableMgr.h"
 #include "DynamicTree.h"
 #include "GameTime.h"
 #include "Geometry.h"
 #include "GridNotifiers.h"
+#include "GridTerrainLoader.h"
 #include "Group.h"
 #include "IVMapMgr.h"
 #include "InstanceScript.h"
@@ -220,9 +222,40 @@ void Map::LoadGrid(float x, float y)
 
 void Map::LoadAllGrids()
 {
-    for (uint32 cellX = 0; cellX < TOTAL_NUMBER_OF_CELLS_PER_MAP; cellX++)
-        for (uint32 cellY = 0; cellY < TOTAL_NUMBER_OF_CELLS_PER_MAP; cellY++)
-            LoadGrid((cellX + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL, (cellY + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL);
+    GridTerrainLoader::GridTileBitset gridsToLoad;
+    if (!GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsToLoad))
+        gridsToLoad.set();
+
+    CellObjectGuidsMap const& mapObjectGuids = sObjectMgr->GetMapObjectGuids(GetId(), GetSpawnMode());
+    for (auto const& [gridId, cellGuids] : mapObjectGuids)
+    {
+        if (gridId < gridsToLoad.size() && (!cellGuids.creatures.empty() || !cellGuids.gameobjects.empty()))
+            gridsToLoad.set(gridId);
+    }
+
+    for (auto const& [gridId, corpses] : _corpsesByGrid)
+    {
+        if (gridId < gridsToLoad.size() && !corpses.empty())
+            gridsToLoad.set(gridId);
+    }
+
+    bool anyLoaded = false;
+    for (uint16 gy = 0; gy < MAX_NUMBER_OF_GRIDS; ++gy)
+    {
+        uint32 const rowOffset = static_cast<uint32>(gy) * MAX_NUMBER_OF_GRIDS;
+        for (uint16 gx = 0; gx < MAX_NUMBER_OF_GRIDS; ++gx)
+        {
+            if (!gridsToLoad.test(rowOffset + gx))
+                continue;
+
+            EnsureGridCreated(GridCoord(gx, gy));
+            if (_mapGridManager.LoadGrid(gx, gy))
+                anyLoaded = true;
+        }
+    }
+
+    if (anyLoaded)
+        Balance();
 }
 
 void Map::LoadGridsInRange(Position const& center, float radius)
@@ -241,18 +274,24 @@ void Map::LoadGridsInRange(Position const& center, float radius)
         radius = SIZE_OF_GRIDS;
 
     CellArea area = Cell::CalculateCellArea(x, y, radius);
-    if (!area)
-        return;
+    uint16 const lowGx = static_cast<uint16>(area.low_bound.x_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const highGx = static_cast<uint16>(area.high_bound.x_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const lowGy = static_cast<uint16>(area.low_bound.y_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const highGy = static_cast<uint16>(area.high_bound.y_coord / MAX_NUMBER_OF_CELLS);
 
-    for (uint32 x = area.low_bound.x_coord; x <= area.high_bound.x_coord; ++x)
+    bool anyLoaded = false;
+    for (uint16 gx = lowGx; gx <= highGx; ++gx)
     {
-        for (uint32 y = area.low_bound.y_coord; y <= area.high_bound.y_coord; ++y)
+        for (uint16 gy = lowGy; gy <= highGy; ++gy)
         {
-            CellCoord cellCoord(x, y);
-            Cell cell(cellCoord);
-            EnsureGridLoaded(cell);
+            EnsureGridCreated(GridCoord(gx, gy));
+            if (_mapGridManager.LoadGrid(gx, gy))
+                anyLoaded = true;
         }
     }
+
+    if (anyLoaded)
+        Balance();
 }
 
 bool Map::AddPlayerToMap(Player* player)
@@ -351,7 +390,9 @@ bool Map::AddToMap(T* obj, bool checkTransport)
 
     //something, such as vehicle, needs to be update immediately
     //also, trigger needs to cast spell, if not update, cannot see visual
+    obj->SetIsNewObject(true);
     obj->UpdateObjectVisibilityOnCreate();
+    obj->SetIsNewObject(false);
 
     // Post-visibility so accessories seat after the vehicle's create packet reaches clients.
     if (obj->IsCreature())
@@ -480,7 +521,9 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     }
 
     _updatableObjectListRecheckTimer.Update(t_diff);
-    resetMarkedCells();
+    bool const recheckUpdatableObjects = _updatableObjectListRecheckTimer.Passed();
+    if (recheckUpdatableObjects)
+        resetMarkedCells();
 
     // Update players
     for (m_mapRefIter = m_mapRefMgr.begin(); m_mapRefIter != m_mapRefMgr.end(); ++m_mapRefIter)
@@ -492,7 +535,7 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 
         player->Update(s_diff);
 
-        if (_updatableObjectListRecheckTimer.Passed())
+        if (recheckUpdatableObjects)
         {
             MarkNearbyCellsOf(player);
 
@@ -541,17 +584,31 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
         METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
 }
 
-void Map::UpdateNonPlayerObjects(uint32 const diff)
+namespace
 {
-    for (WorldObject* obj : _pendingAddUpdatableObjectList)
-        _AddObjectToUpdateList(obj);
-    _pendingAddUpdatableObjectList.clear();
-
-    if (_updatableObjectListRecheckTimer.Passed())
+    UpdatableMapObject* ToUpdatableMapObject(WorldObject* obj)
     {
-        for (uint32 i = 0; i < _updatableObjectList.size();)
+        if (Creature* creature = obj->ToCreature())
+            return creature;
+
+        if (GameObject* go = obj->ToGameObject())
+            return go;
+
+        if (DynamicObject* dynObj = obj->ToDynObject())
+            return dynObj;
+
+        return nullptr;
+    }
+}
+
+template<class T>
+void Map::_UpdateTypedObjectList(std::vector<T*>& list, uint32 const diff, bool recheck)
+{
+    if (recheck)
+    {
+        for (std::size_t i = 0; i < list.size();)
         {
-            WorldObject* obj = _updatableObjectList[i];
+            T* obj = list[i];
             if (!obj->IsInWorld())
             {
                 ++i;
@@ -562,20 +619,19 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
 
             if (!obj->IsUpdateNeeded())
             {
-                _RemoveObjectFromUpdateList(obj);
+                _RemoveFromTypedUpdateList(list, obj);
                 // Intentional no iteration here, obj is swapped with last element in
-                // _updatableObjectList so next loop will update that object at the same index
+                // list so next loop will update that object at the same index
             }
             else
                 ++i;
         }
-        _updatableObjectListRecheckTimer.Reset();
     }
     else
     {
-        for (uint32 i = 0; i < _updatableObjectList.size(); ++i)
+        for (std::size_t i = 0; i < list.size(); ++i)
         {
-            WorldObject* obj = _updatableObjectList[i];
+            T* obj = list[i];
             if (!obj->IsInWorld())
                 continue;
 
@@ -584,54 +640,106 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
     }
 }
 
+template<class T>
+void Map::_AddToTypedUpdateList(std::vector<T*>& list, T* obj)
+{
+    UpdatableMapObject* mapUpdatableObject = obj;
+    ASSERT(mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd);
+
+    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::Updating);
+    mapUpdatableObject->SetMapUpdateListOffset(list.size());
+    list.push_back(obj);
+}
+
+template<class T>
+void Map::_RemoveFromTypedUpdateList(std::vector<T*>& list, T* obj)
+{
+    UpdatableMapObject* mapUpdatableObject = obj;
+    ASSERT(mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating);
+
+    std::size_t const offset = mapUpdatableObject->GetMapUpdateListOffset();
+    if (obj != list.back())
+    {
+        T* backObj = list.back();
+        static_cast<UpdatableMapObject*>(backObj)->SetMapUpdateListOffset(offset);
+        list[offset] = backObj;
+    }
+
+    list.pop_back();
+    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::NotUpdating);
+}
+
+void Map::UpdateNonPlayerObjects(uint32 const diff)
+{
+    if (!_pendingAddUpdatableObjectList.empty())
+    {
+        for (WorldObject* obj : _pendingAddUpdatableObjectList)
+            _AddObjectToUpdateList(obj);
+
+        _pendingAddUpdatableObjectList.clear();
+    }
+
+    bool const recheck = _updatableObjectListRecheckTimer.Passed();
+    _UpdateTypedObjectList(_updatableCreatures, diff, recheck);
+    _UpdateTypedObjectList(_updatableGameObjects, diff, recheck);
+    _UpdateTypedObjectList(_updatableDynamicObjects, diff, recheck);
+
+    if (recheck)
+        _updatableObjectListRecheckTimer.Reset();
+}
+
 void Map::AddObjectToPendingUpdateList(WorldObject* obj)
 {
-    if (!obj->CanBeAddedToMapUpdateList())
-        return;
-
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = ToUpdatableMapObject(obj);
     if (!mapUpdatableObject || mapUpdatableObject->GetUpdateState() != UpdatableMapObject::UpdateState::NotUpdating)
         return;
 
-    _pendingAddUpdatableObjectList.insert(obj);
     mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::PendingAdd);
+    mapUpdatableObject->SetMapUpdateListOffset(_pendingAddUpdatableObjectList.size());
+    _pendingAddUpdatableObjectList.push_back(obj);
 }
 
 // Internal use only
 void Map::_AddObjectToUpdateList(WorldObject* obj)
 {
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
-    ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd);
-
-    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::Updating);
-    mapUpdatableObject->SetMapUpdateListOffset(_updatableObjectList.size());
-    _updatableObjectList.push_back(obj);
+    if (Creature* creature = obj->ToCreature())
+        _AddToTypedUpdateList(_updatableCreatures, creature);
+    else if (GameObject* go = obj->ToGameObject())
+        _AddToTypedUpdateList(_updatableGameObjects, go);
+    else if (DynamicObject* dynObj = obj->ToDynObject())
+        _AddToTypedUpdateList(_updatableDynamicObjects, dynObj);
 }
 
 // Internal use only
 void Map::_RemoveObjectFromUpdateList(WorldObject* obj)
 {
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
-    ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating);
-
-    if (obj != _updatableObjectList.back())
-    {
-        dynamic_cast<UpdatableMapObject*>(_updatableObjectList.back())->SetMapUpdateListOffset(mapUpdatableObject->GetMapUpdateListOffset());
-        std::swap(_updatableObjectList[mapUpdatableObject->GetMapUpdateListOffset()], _updatableObjectList.back());
-    }
-
-    _updatableObjectList.pop_back();
-    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::NotUpdating);
+    if (Creature* creature = obj->ToCreature())
+        _RemoveFromTypedUpdateList(_updatableCreatures, creature);
+    else if (GameObject* go = obj->ToGameObject())
+        _RemoveFromTypedUpdateList(_updatableGameObjects, go);
+    else if (DynamicObject* dynObj = obj->ToDynObject())
+        _RemoveFromTypedUpdateList(_updatableDynamicObjects, dynObj);
 }
 
 void Map::RemoveObjectFromMapUpdateList(WorldObject* obj)
 {
-    if (!obj->CanBeAddedToMapUpdateList())
+    UpdatableMapObject* mapUpdatableObject = ToUpdatableMapObject(obj);
+    if (!mapUpdatableObject)
         return;
 
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
     if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd)
-        _pendingAddUpdatableObjectList.erase(obj);
+    {
+        std::size_t const offset = mapUpdatableObject->GetMapUpdateListOffset();
+        if (obj != _pendingAddUpdatableObjectList.back())
+        {
+            WorldObject* backObj = _pendingAddUpdatableObjectList.back();
+            ToUpdatableMapObject(backObj)->SetMapUpdateListOffset(offset);
+            _pendingAddUpdatableObjectList[offset] = backObj;
+        }
+
+        _pendingAddUpdatableObjectList.pop_back();
+        mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::NotUpdating);
+    }
     else if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating)
         _RemoveObjectFromUpdateList(obj);
 }
@@ -1191,6 +1299,16 @@ Transport* Map::GetTransportForPos(uint32 phase, float x, float y, float z, Worl
 
 float Map::GetHeight(float x, float y, float z, bool checkVMap /*= true*/, float maxSearchDist /*= DEFAULT_HEIGHT_SEARCH*/) const
 {
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+    {
+        // Logged once: an object stuck at a NaN position would otherwise flood the log every update
+        static std::atomic<bool> logged = false;
+        if (!logged.exchange(true))
+            LOG_ERROR("maps", "Map::GetHeight: non-finite coordinates X: {} Y: {} Z: {} on map {}", x, y, z, GetId());
+
+        return VMAP_INVALID_HEIGHT_VALUE;
+    }
+
     // find raw .map surface under Z coordinates
     float mapHeight = VMAP_INVALID_HEIGHT_VALUE;
     float gridHeight = GetGridHeight(x, y);
@@ -1758,6 +1876,9 @@ void Map::SendRemoveTransports(Player* player)
 
 void Map::SendObjectUpdates()
 {
+    if (_updateObjects.empty())
+        return;
+
     UpdateDataMapType update_players;
 
     while (!_updateObjects.empty())
@@ -2675,6 +2796,239 @@ bool Map::IsSpawnGroupActive(uint32 groupId) const
     return toggled != defaultActive; // XOR: toggled flips the default
 }
 
+bool Map::ShouldSpawnOnGridLoad(SpawnData const* data, ObjectGuid::LowType spawnId) const
+{
+    if (!IsSpawnGroupActive(data->spawnGroupId))
+        return false;
+
+    if (!data->poolId)
+        return true;
+
+    return data->type == SPAWN_TYPE_CREATURE
+        ? GetPoolData().IsSpawnedObject<Creature>(spawnId)
+        : GetPoolData().IsSpawnedObject<GameObject>(spawnId);
+}
+
+namespace
+{
+    uint32 GetOwnSpawnEntry(SpawnData const* data)
+    {
+        return data->type == SPAWN_TYPE_CREATURE
+            ? static_cast<CreatureData const*>(data)->id
+            : static_cast<GameObjectData const*>(data)->id;
+    }
+
+    // Entries under their minimum first, then the chanced ones, then the rest. A roll that lands on no
+    // entry takes any entry still under its maximum; 0 = every entry is at its maximum
+    uint32 PickSpawnGroupEntry(std::vector<SpawnGroupEntryLimit> const& limits,
+        std::unordered_map<uint32, uint32>& counts)
+    {
+        std::vector<uint32> candidates;
+        for (SpawnGroupEntryLimit const& limit : limits)
+            if (counts[limit.entry] < limit.minCount)
+                candidates.push_back(limit.entry);
+
+        if (candidates.empty())
+        {
+            std::vector<uint32> chanced;
+            float roll = frand(0.0f, 100.0f);
+            for (SpawnGroupEntryLimit const& limit : limits)
+            {
+                if (limit.maxCount && counts[limit.entry] >= limit.maxCount)
+                    continue;
+
+                if (limit.chance <= 0.0f)
+                {
+                    candidates.push_back(limit.entry);
+                    continue;
+                }
+
+                if (roll < limit.chance)
+                {
+                    ++counts[limit.entry];
+                    return limit.entry;
+                }
+
+                roll -= limit.chance;
+                chanced.push_back(limit.entry);
+            }
+
+            if (candidates.empty())
+                candidates = std::move(chanced);
+        }
+
+        if (candidates.empty())
+            return 0;
+
+        uint32 entry = Acore::Containers::SelectRandomContainerElement(candidates);
+        ++counts[entry];
+        return entry;
+    }
+}
+
+void Map::RollSpawnGroup(uint32 groupId, SpawnObjectType type, SpawnGroupRollData const& roll,
+    ObjectGuid::LowType spawningId)
+{
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
+
+    // Living members keep their entry after .reload spawn_group. The spawning member doesn't: a respawning
+    // gameobject still has its old object in the store
+    auto spawnedEntry = [this](SpawnData const* member) -> uint32
+    {
+        if (member->type == SPAWN_TYPE_CREATURE)
+        {
+            auto bounds = _creatureBySpawnIdStore.equal_range(member->spawnId);
+            for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                if (itr->second->IsAlive())
+                    return itr->second->GetEntry();
+        }
+        else
+        {
+            auto bounds = _gameobjectBySpawnIdStore.equal_range(member->spawnId);
+            for (auto itr = bounds.first; itr != bounds.second; ++itr)
+                if (itr->second->isSpawned())
+                    return itr->second->GetEntry();
+        }
+
+        return 0;
+    };
+
+    std::vector<SpawnData const*> members;
+    std::unordered_map<uint32, uint32> counts;
+    auto range = sObjectMgr->GetSpawnDataForGroup(groupId);
+    for (auto itr = range.first; itr != range.second; ++itr)
+    {
+        SpawnData const* member = itr->second;
+        if (member->type != type)
+            continue;
+
+        uint32 entry = member->spawnId != spawningId ? spawnedEntry(member) : 0;
+        if (entry)
+        {
+            chosen[member->spawnId] = entry;
+            ++counts[entry];
+            continue;
+        }
+
+        // Not on this difficulty, or its spawn chance failed: it stays down and takes no entry
+        if (!(member->spawnMask & (1 << GetSpawnMode())) ||
+            (member->spawnGroupChance > 0.0f && !roll_chance_f(member->spawnGroupChance)))
+            chosen[member->spawnId] = 0;
+        else
+            members.push_back(member);
+    }
+
+    // Random order, so the minimums don't always land on the same spawn points
+    Acore::Containers::RandomShuffle(members);
+
+    for (SpawnData const* member : members)
+    {
+        if (roll.entries.empty())
+            chosen[member->spawnId] = sObjectMgr->ChooseSpawnEntry(type, member->spawnId, GetOwnSpawnEntry(member));
+        else
+            chosen[member->spawnId] = PickSpawnGroupEntry(roll.entries, counts);
+    }
+}
+
+uint32 Map::ChooseSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
+{
+    uint32 ownEntry = GetOwnSpawnEntry(data);
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[data->type];
+    auto itr = chosen.find(spawnId);
+
+    SpawnGroupRollData const* roll = sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type);
+    if (!roll)
+    {
+        SpawnEntryList const* entries = sObjectMgr->GetSpawnEntries(data->type, spawnId);
+        if (!entries)
+            return ownEntry;
+
+        // Kept until the spawn respawns, so loading its grid again doesn't roll it anew
+        if (itr != chosen.end() && std::any_of(entries->begin(), entries->end(),
+            [&](SpawnEntryChoice const& choice) { return choice.entry == itr->second; }))
+            return itr->second;
+
+        uint32 entry = sObjectMgr->ChooseSpawnEntry(data->type, spawnId, ownEntry);
+        chosen[spawnId] = entry;
+        return entry;
+    }
+
+    if (itr == chosen.end())
+    {
+        // First member to spawn on this map: the whole group is rolled at once
+        RollSpawnGroup(data->spawnGroupId, data->type, *roll, spawnId);
+        itr = chosen.find(spawnId);
+        return itr != chosen.end() ? itr->second : ownEntry;
+    }
+
+    // Down for lack of an entry: another member may have left one open since
+    if (!itr->second)
+        RerollSpawnEntry(data, spawnId);
+
+    return itr->second;
+}
+
+void Map::ForgetSpawnEntry(SpawnObjectType type, ObjectGuid::LowType spawnId)
+{
+    _chosenSpawnEntries[type].erase(spawnId);
+}
+
+void Map::ForgetSpawnEntries()
+{
+    // A spawn with only its own list keeps its entry until it respawns, as on a grid load
+    for (uint8 type = 0; type < SPAWN_TYPE_MAX; ++type)
+    {
+        std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[type];
+        for (auto itr = chosen.begin(); itr != chosen.end();)
+        {
+            SpawnData const* data = sObjectMgr->GetSpawnData(SpawnObjectType(type), itr->first);
+            if (!data || sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type))
+                itr = chosen.erase(itr);
+            else
+                ++itr;
+        }
+    }
+}
+
+void Map::RerollSpawnEntry(SpawnData const* data, ObjectGuid::LowType spawnId)
+{
+    std::unordered_map<ObjectGuid::LowType, uint32>& chosen = _chosenSpawnEntries[data->type];
+
+    SpawnGroupRollData const* roll = sObjectMgr->GetSpawnGroupRollData(data->spawnGroupId, data->type);
+    if (!roll)
+    {
+        chosen.erase(spawnId);
+        return;
+    }
+
+    auto own = chosen.find(spawnId);
+    if (own == chosen.end())
+        return;
+
+    // A member that is down stays down, unless all that kept it down was the group having no entry left
+    if (!own->second && (roll->entries.empty() || data->spawnGroupChance > 0.0f ||
+        !(data->spawnMask & (1 << GetSpawnMode()))))
+        return;
+
+    std::unordered_map<uint32, uint32> counts;
+    auto range = sObjectMgr->GetSpawnDataForGroup(data->spawnGroupId);
+    for (auto itr = range.first; itr != range.second; ++itr)
+    {
+        SpawnData const* member = itr->second;
+        if (member->type != data->type || member->spawnId == spawnId)
+            continue;
+
+        auto held = chosen.find(member->spawnId);
+        if (held != chosen.end() && held->second)
+            ++counts[held->second];
+    }
+
+    if (roll->entries.empty())
+        own->second = sObjectMgr->ChooseSpawnEntry(data->type, spawnId, GetOwnSpawnEntry(data));
+    else
+        own->second = PickSpawnGroupEntry(roll->entries, counts);
+}
+
 bool Map::SpawnGroupSpawn(uint32 groupId, bool ignoreRespawn /*= false*/, bool force /*= false*/)
 {
     SpawnGroupTemplateData const* groupData = sObjectMgr->GetSpawnGroupData(groupId);
@@ -2790,6 +3144,9 @@ bool Map::SpawnGroupDespawn(uint32 groupId, bool deleteRespawnTimes /*= false*/)
 
         if (deleteRespawnTimes)
             RemoveRespawnTime(data->type, spawnId);
+
+        // The group is rolled as a whole again when it spawns next
+        ForgetSpawnEntry(data->type, spawnId);
 
         switch (data->type)
         {
@@ -2933,6 +3290,8 @@ void Map::ProcessCreatureRespawn(ObjectGuid::LowType spawnId)
     // reads it back and loads as DEAD instead of ALIVE
     RemoveCreatureRespawnTime(spawnId);
 
+    RerollSpawnEntry(data, spawnId);
+
     Creature* creature = new Creature();
     if (!creature->LoadCreatureFromDB(spawnId, this, true, true))
         delete creature;
@@ -2987,6 +3346,8 @@ void Map::ProcessGameObjectRespawn(ObjectGuid::LowType spawnId)
     // Remove respawn time BEFORE LoadFromDB, otherwise the GO
     // reads it back and loads as despawned
     RemoveGORespawnTime(spawnId);
+
+    RerollSpawnEntry(data, spawnId);
 
     GameObject* gameobject = new GameObject();
     if (!gameobject->LoadGameObjectFromDB(spawnId, this, true))
@@ -3080,7 +3441,7 @@ void Map::LogEncounterFinished(EncounterCreditType type, uint32 creditEntry)
             }
 
             snprintf(buffer, 16384, "%s (%s, acc: %u, ip: %s, guild: %u), xyz: (%.1f, %.1f, %.1f), auras: %s\n",
-                p->GetName().c_str(), p->GetGUID().ToString().c_str(), p->GetSession()->GetAccountId(), p->GetSession()->GetRemoteAddress().c_str(), p->GetGuildId(), p->GetPositionX(), p->GetPositionY(), p->GetPositionZ(), auraStr.c_str());
+                p->GetName().c_str(), p->GetGUID().ToString().c_str(), p->GetSession()->GetAccountId(), p->GetSession()->GetLoggableRemoteAddress().c_str(), p->GetGuildId(), p->GetPositionX(), p->GetPositionY(), p->GetPositionZ(), auraStr.c_str());
             playersInfo += buffer;
         }
     CleanStringForMysqlQuery(playersInfo);

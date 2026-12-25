@@ -84,6 +84,7 @@ Object::Object() : m_PackGUID(sizeof(uint64) + 1)
     _fieldNotifyFlags   = UF_FLAG_DYNAMIC;
 
     m_inWorld           = false;
+    _isNewObject        = false;
     m_objectUpdated     = false;
 
     sScriptMgr->OnConstructObject(this);
@@ -190,7 +191,7 @@ void Object::BuildCreateUpdateBlockForPlayer(UpdateData* data, Player* target)
     if (!target)
         return;
 
-    uint8  updatetype = UPDATETYPE_CREATE_OBJECT;
+    uint8  updatetype = _isNewObject ? UPDATETYPE_CREATE_OBJECT2 : UPDATETYPE_CREATE_OBJECT;
     uint16 flags      = m_updateFlag;
 
     /** lower flag1 **/
@@ -2067,8 +2068,9 @@ bool WorldObject::CanDetectInvisibilityOf(WorldObject const* obj) const
 
 bool WorldObject::CanDetectStealthOf(WorldObject const* obj, bool checkAlert) const
 {
-    // Combat reach is the minimal distance (both in front and behind),
-    //   and it is also used in the range calculation.
+    // A target closer than 1.5 yards is always detected, in front or behind, whatever the combat reach.
+    // This is an approximation, based on measurements from WoW Classic.
+    // Combat reach is only used in the range calculation, for targets in front.
     // One stealth point increases the visibility range by 0.3 yard.
 
     if (!obj->m_stealth.GetFlags())
@@ -2085,7 +2087,8 @@ bool WorldObject::CanDetectStealthOf(WorldObject const* obj, bool checkAlert) co
     if (IsUnit())
         combatReach = ((Unit*)this)->GetCombatReach();
 
-    if (distance < combatReach)
+    constexpr float alwaysDetectDistance = 1.5f;
+    if (IsUnit() && distance < alwaysDetectDistance)
         return true;
 
     // Only check back for units, it does not make sense for gameobjects
@@ -3861,6 +3864,30 @@ void WorldObject::SendSpellMiss(Unit* target, uint32 spellID, SpellMissInfo miss
     SendMessageToSet(&data, true);
 }
 
+void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo)
+{
+    // The client logs a miss in SMSG_SPELL_GO as SPELL_MISSED, but one in SMSG_SPELLLOGMISS as DAMAGE_SHIELD_MISSED
+    uint32 castFlags = CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9 | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_PROCESS_MISSES_FIRST;
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellID);
+    if (spellInfo && spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
+        castFlags |= CAST_FLAG_UNKNOWN_4;
+
+    WorldPacket data(SMSG_SPELL_GO, 9 + 9 + 1 + 4 + 4 + 4 + 1 + 1 + 8 + 1 + 4 + 9);
+    data << GetPackGUID();
+    data << GetPackGUID();
+    data << uint8(0);                                       // cast count
+    data << uint32(spellID);
+    data << uint32(castFlags);
+    data << uint32(GameTime::GetGameTimeMS().count());
+    data << uint8(0);                                       // hit count
+    data << uint8(1);                                       // miss count
+    data << target->GetGUID();
+    data << uint8(missInfo);
+    data << uint32(TARGET_FLAG_UNIT);
+    data << target->GetPackGUID();
+    SendMessageToSet(&data, true);
+}
+
 void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist)
 {
     // in cheat mode swap absorb with damage, this way damage stays visible while the hp bar will not drop
@@ -3880,7 +3907,7 @@ void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spel
     data << uint8(schoolMask);
     data << uint32(absorb);
     data << uint32(resist);
-    data << uint8(0);  // physicalLog - 0: target suffers x school damage from caster's spell
+    data << uint8(0);  // periodic
     data << uint8(0);  // unused
     data << uint32(0); // blocked
     data << uint32(0); // HitInfo
@@ -3995,7 +4022,7 @@ float WorldObject::GetSpellMaxRangeForTarget(Unit const* target, SpellInfo const
     if (!target)
         return spellInfo->GetMaxRange(true);
 
-    return spellInfo->GetMaxRange(!IsHostileTo(target));
+    return spellInfo->GetMaxRange(IsValidAssistTarget(target));
 }
 
 float WorldObject::GetSpellMinRangeForTarget(Unit const* target, SpellInfo const* spellInfo) const
@@ -4006,7 +4033,7 @@ float WorldObject::GetSpellMinRangeForTarget(Unit const* target, SpellInfo const
     if (spellInfo->RangeEntry->RangeMin[1] == spellInfo->RangeEntry->RangeMin[0])
         return spellInfo->GetMinRange();
 
-    return spellInfo->GetMinRange(!IsHostileTo(target));
+    return spellInfo->GetMinRange(IsValidAssistTarget(target));
 }
 
 bool WorldObject::IsHostileTo(WorldObject const* target) const

@@ -4,7 +4,7 @@
 #       uploads binaries; this workflow is called with artifact_run_id, scope=full.
 #   Dispatch: compile via linux-build, or nopch-build -f scope=smoke|full.
 #
-#   scope=full with packages=./... runs as three shards, each on its own realm
+#   scope=full with packages=./... runs as four shards, each on its own realm
 #   (see Run go e2e). Any other scope or package list runs as one job.
 #
 # Triggers: workflow_call (from nopch-build) | workflow_dispatch
@@ -103,13 +103,8 @@ jobs:
       # A failure in one shard should not hide the results of the others.
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON((inputs.scope || 'full') == 'full' && (inputs.packages || './...') == './...' && '["ulduar","raids","rest"]' || '["all"]') }}
+        shard: ${{ fromJSON((inputs.scope || 'full') == 'full' && (inputs.packages || './...') == './...' && '["ulduar","raids","spells-combat","rest"]' || '["all"]') }}
     steps:
-      - name: Free disk
-        run: |
-          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc "$AGENT_TOOLSDIRECTORY" || true
-          df -h
-
       - name: Checkout AzerothCore
         uses: actions/checkout@v7
         with:
@@ -165,8 +160,10 @@ jobs:
           cp -a "${etc}/." env/dist/etc/
           ls -l env/dist/bin/authserver env/dist/bin/worldserver env/dist/etc
 
-      # Runtime only (no compile). install-deps starts MySQL in CI.
-      - name: Deps, empty DBs, client-data
+      # Just the libs the downloaded servers load, MySQL itself is on the runner image.
+      # libmysqlclient21 has to come from the same apt repo as in linux-build, the
+      # servers refuse to start on a different client version.
+      - name: Runtime deps, empty DBs, client-data
         if: ${{ inputs.artifact_run_id != '' }}
         env:
           MYSQL_ROOT_PASSWORD: root
@@ -174,7 +171,12 @@ jobs:
           DATAPATH: ${{ github.workspace }}/env/dist/data
         run: |
           set -euo pipefail
-          ./acore.sh install-deps
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            libboost-atomic1.83.0 libboost-filesystem1.83.0 libboost-iostreams1.83.0 \
+            libboost-program-options1.83.0 libboost-regex1.83.0 \
+            libmysqlclient21 libncurses6 libreadline8t64 libssl3t64 zlib1g
+          sudo systemctl start mysql.service
           ./acore.sh setup-db
           ./acore.sh client-data
           echo "AC_DATA_DIR=${DATAPATH}" >> "$GITHUB_ENV"
@@ -408,15 +410,15 @@ jobs:
             if [[ -n "${E2E_TAGS_FILTER}" ]]; then
               export E2E_TAGS="${E2E_TAGS_FILTER}"
             fi
-            # Shards are balanced by measured package runtime (~13m each). Packages
+            # Shards are balanced by measured package runtime (~15m each). Packages
             # not named here run in "rest", so new suites need no change.
             ulduar=(./suites/instances/northrend/ulduar)
             raids=(
               ./suites/instances/northrend/trial_of_the_crusader
               ./suites/instances/trial_of_the_crusader
               ./suites/instances/classic/onyxias_lair
-              ./suites/social/loot
             )
+            spells_combat=(./suites/spells/... ./suites/combat/...)
             case "${E2E_SHARD}" in
               all)
                 # shellcheck disable=SC2086
@@ -428,8 +430,11 @@ jobs:
               raids)
                 run_go_test "${raids[@]}"
                 ;;
+              spells-combat)
+                run_go_test "${spells_combat[@]}"
+                ;;
               rest)
-                claimed="$(go list -tags=e2e "${ulduar[@]}" "${raids[@]}")"
+                claimed="$(go list -tags=e2e "${ulduar[@]}" "${raids[@]}" "${spells_combat[@]}")"
                 mapfile -t rest < <(go list -tags=e2e ./... | grep -vxF -f <(printf '%s\n' "${claimed}"))
                 (( ${#rest[@]} > 0 )) || { echo '::error::no packages left for shard rest'; exit 1; }
                 run_go_test "${rest[@]}"

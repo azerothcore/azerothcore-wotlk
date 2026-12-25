@@ -594,7 +594,7 @@ struct BarberShopStyleEntry
     //char const*  displayNameLangMask;                     // 18
     //char const*  descriptionLang[16];                     // 19-34, all empty
     //char const*  descriptionLangMask;                     // 35
-    //float   costModifier;                                 // 36 values 1 and 0.75
+    float   costModifier;                                   // 36 hair 1, facial hair 0.75, skin 0.5
     uint32  race;                                           // 37 race
     uint32  gender;                                         // 38 0 -> male, 1 -> female
     uint32  hair_id;                                        // 39 real ID to hair/facial hair
@@ -1434,14 +1434,14 @@ struct NamesReservedEntry
 {
     //uint32         ID;                                    // 0
     char const*      Pattern;                               // 1
-    //uint32         Language;                              // 2
+    int32            Language;                              // 2
 };
 
 struct NamesProfanityEntry
 {
     //uint32         ID;                                    // 0
     char const*      Pattern;                               // 1
-    //uint32         Language;                              // 2
+    int32            Language;                              // 2
 };
 
 #define MAX_OVERRIDE_SPELL 10
@@ -1771,8 +1771,8 @@ struct SpellEntry
     uint32    PreventionType;                                       // 214      m_preventionType
     //uint32    StanceBarOrder;                                     // 215      m_stanceBarOrder not used
     std::array<float, MAX_SPELL_EFFECTS> EffectDamageMultiplier;    // 216-218  m_effectChainAmplitude
-    //uint32    MinFactionId;                                       // 219      m_minFactionID not used
-    //uint32    MinReputation;                                      // 220      m_minReputation not used
+    uint32    MinFactionId;                                         // 219      m_minFactionID
+    uint32    MinReputation;                                        // 220      m_minReputation
     //uint32    RequiredAuraVision;                                 // 221      m_requiredAuraVision not used
     std::array<uint32, 2> TotemCategory;                            // 222-223  m_requiredTotemCategoryID
     int32     AreaGroupId;                                          // 224      m_requiredAreaGroupId

@@ -2570,17 +2570,18 @@ public:
                     break;
                 case EVENT_MOVE_TO_DROP_POS:
                     grabbed = true;
-                    _lastSpeed = me->GetSpeed(MOVE_WALK);
+                    _lastSpeed = me->GetSpeed(MOVE_RUN);
                     me->AddUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
                     me->SetCanFly(false);
                     me->SetDisableGravity(false);
-                    me->GetMotionMaster()->MovePoint(POINT_DROP_PLAYER, _destPoint, FORCED_MOVEMENT_NONE, 0.f, false);
+                    // carries the player at half of its current run speed
+                    me->GetMotionMaster()->MovePoint(POINT_DROP_PLAYER, _destPoint, FORCED_MOVEMENT_NONE,
+                        _lastSpeed / 2.0f, false);
                     me->SetDisableGravity(true);
                     me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
                     break;
                 case EVENT_MOVE_TO_SIPHON_POS:
                     me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE); // just in case if passenger disappears so quickly that EVENT_MOVE_TO_DROP_POS is never executed
-                    { int32 bp0 = 80; me->CastCustomSpell(me, 1557, &bp0, nullptr, nullptr, true); }
                     me->SetCanFly(true);
                     me->SetDisableGravity(true);
                     me->SendMovementFlagUpdate();
@@ -2617,13 +2618,13 @@ public:
         // Restarting the motion master on speed change ensures the movement is synced between the server and client.
         void HandleSpeedChangeIfNeeded()
         {
-            if (!grabbed || dropped)
+            if (!grabbed || dropped || didbelow50pct)
                 return;
 
-            if (me->GetSpeed(MOVE_WALK) == _lastSpeed)
+            if (me->GetSpeed(MOVE_RUN) == _lastSpeed)
                 return;
 
-            _lastSpeed = me->GetSpeed(MOVE_WALK);
+            _lastSpeed = me->GetSpeed(MOVE_RUN);
             me->GetMotionMaster()->Clear();
             me->StopMovingOnCurrentPos();
 

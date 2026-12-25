@@ -201,7 +201,10 @@ void SpellMgr::LoadSpellInfoCorrections()
         25425,  // Shoot
         45761,  // Shoot
         42611,  // Shoot
+        42530,  // Shoot Flame Arrow
+        42447,  // Snowball
         61588,  // Blazing Harpoon
+        42616,  // Cannon Fire
         36327   // Shoot Arcane Explosion Arrow
         }, [](SpellInfo* spellInfo)
     {
@@ -435,6 +438,21 @@ void SpellMgr::LoadSpellInfoCorrections()
         // SpellFamilyFlags[0] & 0x00000040 in SPELLFAMILY_DEATHKNIGHT is currently unused (3.3.5a)
         // this needs research on modifier applying rules, does not seem to be in Attributes fields
         spellInfo->Effects[EFFECT_0].SpellClassMask = flag96(0x00000040, 0x00000000, 0x00000000);
+    });
+
+    // Hurricane
+    ApplySpellFix({ 16914, 17401, 17402, 27012, 48467 }, [](SpellInfo* spellInfo)
+    {
+        // SpellFamilyFlags[2] & 0x00400000 in SPELLFAMILY_DRUID is unused (3.3.5a), claimed for Glyph of Hurricane
+        spellInfo->SpellFamilyFlags[2] |= 0x00400000;
+    });
+
+    // Glyph of Hurricane
+    ApplySpellFix({ 54831 }, [](SpellInfo* spellInfo)
+    {
+        // The damage spells Hurricane triggers share its family flags and deal damage at effect 0,
+        // so the -20 SPELLMOD_EFFECT1 meant for the channel's slow was taken off each tick
+        spellInfo->Effects[EFFECT_0].SpellClassMask = flag96(0x00000000, 0x00000000, 0x00400000);
     });
 
     // Idol of the Flourishing Life
@@ -681,19 +699,6 @@ void SpellMgr::LoadSpellInfoCorrections()
     {
         spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
         spellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
-    });
-
-    // Explosive Trap Effect
-    ApplySpellFix({
-        13812, // Explosive Trap Effect (Rank 1)
-        14314, // Explosive Trap Effect (Rank 2)
-        14315, // Explosive Trap Effect (Rank 3)
-        27026, // Explosive Trap Effect (Rank 4)
-        49064, // Explosive Trap Effect (Rank 5)
-        49065  // Explosive Trap Effect (Rank 6)
-        }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
     });
 
     // Kill Command
@@ -1197,16 +1202,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->SpellLevel = 0;
     });
 
-    ApplySpellFix({
-        20230,  // Retaliation
-        871,    // Shield Wall
-        1719    // Recklessness
-        }, [](SpellInfo* spellInfo)
-    {
-        // Strange shared cooldown
-        spellInfo->AttributesEx6 |= SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS;
-    });
-
     // Vigilance
     ApplySpellFix({ 50720 }, [](SpellInfo* spellInfo)
     {
@@ -1408,14 +1403,6 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 51422 }, [](SpellInfo* spellInfo)
     {
         spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_10_YARDS); // SPELL_EFFECT_SCHOOL_DAMAGE
-    });
-
-    // WintergraspDemolisher - Spell Ram -  EffectRadiusIndex
-    ApplySpellFix({ 54107 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS); // SPELL_EFFECT_KNOCK_BACK
-        spellInfo->Effects[EFFECT_1].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS); // SPELL_EFFECT_SCHOOL_DAMAGE
-        spellInfo->Effects[EFFECT_2].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_3_YARDS); // SPELL_EFFECT_WEAPON_DAMAGE
     });
 
     // WintergraspSiegeEngine - Spell Ram - EffectRadiusIndex
@@ -4367,6 +4354,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx |= SPELL_ATTR1_NO_REFLECTION;
     });
 
+    // Rocket Blast (Antipersonnel Cannon), damage triggered by 49872's missile
+    // AoE ground impact - cannot be reflected (Spell Reflection only works on single-target spells)
+    ApplySpellFix({ 51673 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AttributesEx |= SPELL_ATTR1_NO_REFLECTION;
+    });
+
     // Turn the Tables
     ApplySpellFix({ 51627, 51628, 51629 }, [](SpellInfo* spellInfo)
     {
@@ -5246,6 +5240,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->CategoryEntry = sSpellCategoryStore.LookupEntry(79);
     });
 
+    // Duel Aura Check 01
+    // Infinite aura blocking new Death Knight Initiate duels, only the initiate on the same map can remove it
+    ApplySpellFix({ 54238 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->AuraInterruptFlags |= AURA_INTERRUPT_FLAG_CHANGE_MAP;
+    });
+
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)
     {
         SpellInfo* spellInfo = mSpellInfoMap[i];
@@ -5320,12 +5321,6 @@ void SpellMgr::LoadSpellInfoCorrections()
                     spellInfo->RecoveryTime = 10 * IN_MILLISECONDS;
                 }
                 break;
-        }
-
-        // Recklessness/Shield Wall/Retaliation
-        if (spellInfo->CategoryEntry == sSpellCategoryStore.LookupEntry(132) && spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR)
-        {
-            spellInfo->AttributesEx6 |= SPELL_ATTR6_NO_CATEGORY_COOLDOWN_MODS;
         }
     }
 

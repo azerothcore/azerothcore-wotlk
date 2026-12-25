@@ -42,6 +42,7 @@
 #include <memory>
 #include <set>
 #include <utility>
+#include <vector>
 
 class Creature;
 class GameObject;
@@ -115,6 +116,15 @@ namespace WorldPackets
     namespace Combat
     {
         class SetSheathed;
+    }
+
+    namespace Commentator
+    {
+        class CommentatorEnable;
+        class CommentatorGetMapInfo;
+        class CommentatorGetPlayerInfo;
+        class CommentatorEnterInstance;
+        class CommentatorExitInstance;
     }
 
     namespace Guild
@@ -470,6 +480,8 @@ public:
     bool VerifyMovementPosition(MovementInfo const& movementInfo, Player* plrMover) const;
     bool VerifyMovementInfo(MovementInfo const& movementInfo, Player* plrMover, Unit* mover, Opcodes opcode) const;
     bool ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData);
+    void RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo const& ack, uint32 ackFlags,
+                                Optional<float> value = {});
 
     void SendPacket(WorldPacket const* packet);
     void SendPetNameInvalid(uint32 error, std::string const& name, DeclinedName* declinedName);
@@ -508,17 +520,27 @@ public:
 
     /// For unit testing - initializes RBAC data without database access
     void InitRBACDataForTest();
+    void AddLegitCharacterForTest(ObjectGuid guid) { _legitCharacters.insert(guid); }
     uint32 GetAccountId() const { return _accountId; }
     Player* GetPlayer() const { return _player; }
     std::string const& GetPlayerName() const;
     std::string GetPlayerInfo() const;
 
     uint32 GetCurrentVendor() const { return m_currentVendorEntry; }
-    void SetCurrentVendor(uint32 vendorEntry) { m_currentVendorEntry = vendorEntry; }
+    // The vendor whose list was sent last; GetCurrentVendor() is the list entry it was sent with (0 for its own list)
+    ObjectGuid GetCurrentVendorGuid() const { return _currentVendorGuid; }
+    void SetCurrentVendor(ObjectGuid vendorGuid, uint32 vendorEntry)
+    {
+        _currentVendorGuid = vendorGuid;
+        m_currentVendorEntry = vendorEntry;
+    }
 
     ObjectGuid::LowType GetGuidLow() const;
     void SetSecurity(AccountTypes security) { _security = security; }
     std::string const& GetRemoteAddress() { return m_Address; }
+    // Address to store in DB rows: "0.0.0.0" when AllowLoggingIPAddressesInDatabase is disabled
+    static std::string GetLoggableAddress(std::string const& address);
+    std::string GetLoggableRemoteAddress() const { return GetLoggableAddress(m_Address); }
     void SetPlayer(Player* player);
     uint8 Expansion() const { return m_expansion; }
 
@@ -573,6 +595,8 @@ public:
     [[nodiscard]] std::size_t GetRecvQueueBytes() const { return _recvQueueBytes.load(std::memory_order_relaxed); }
     [[nodiscard]] bool IsRecvQueueExceeded(std::size_t maxPackets, std::size_t maxBytes,
                                            std::size_t incomingBytes) const;
+    [[nodiscard]] bool ShouldRequeueDuringFarTeleport(uint16 opcode) const;
+    [[nodiscard]] bool IsFarTeleportTimedOut(time_t now, uint32 timeout) const;
     bool Update(uint32 diff, PacketFilter& updater);
 
     /// Handle the authentication waiting queue (to be completed)
@@ -586,7 +610,8 @@ public:
     void SendShowBank(ObjectGuid guid);
     bool CanOpenMailBox(ObjectGuid guid);
     void SendShowMailBox(ObjectGuid guid);
-    void SendMailList();
+    void SendMailList(bool keepShownOrder = false);
+    void ScheduleMailListRefill(uint32 removedMailId);
     void SendTabardVendorActivate(ObjectGuid guid);
     void SendSpiritResurrect();
     void SendBindPoint(Creature* npc);
@@ -786,6 +811,9 @@ public:                                                 // opcodes handlers
     void HandleMoveKnockBackAck(WorldPacket& recvPacket);
 
     void HandleMoveTeleportAck(WorldPacket& recvPacket);
+    // Finishes the player's pending near teleport with the MSG_MOVE_TELEPORT_ACK steps, without an ack counter;
+    // does nothing when none is pending. For sessions whose client will not ack it (relogin, headless)
+    void CompleteNearTeleport();
     void HandleForceSpeedChangeAck(WorldPacket& recvData);
 
     void HandleRepopRequestOpcode(WorldPacket& recvPacket);
@@ -1110,6 +1138,13 @@ public:                                                 // opcodes handlers
     void HandleBattlemasterJoinArena(WorldPacket& recvData);
     void HandleReportPvPAFK(WorldPacket& recvData);
 
+    // Arena commentator
+    void HandleCommentatorEnableOpcode(WorldPackets::Commentator::CommentatorEnable& packet);
+    void HandleCommentatorGetMapInfoOpcode(WorldPackets::Commentator::CommentatorGetMapInfo& packet);
+    void HandleCommentatorGetPlayerInfoOpcode(WorldPackets::Commentator::CommentatorGetPlayerInfo& packet);
+    void HandleCommentatorEnterInstanceOpcode(WorldPackets::Commentator::CommentatorEnterInstance& packet);
+    void HandleCommentatorExitInstanceOpcode(WorldPackets::Commentator::CommentatorExitInstance& packet);
+
     void HandleWardenDataOpcode(WorldPacket& recvData);
     void HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport& packet);
     void HandleMinimapPingOpcode(WorldPackets::Misc::MinimapPingClient& packet);
@@ -1129,8 +1164,8 @@ public:                                                 // opcodes handlers
 
     // Battlefield
     void SendBfInvitePlayerToWar(uint32 battleId, uint32 zoneId, uint32 time);
-    void SendBfInvitePlayerToQueue(uint32 battleId);
-    void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool canQueue = true, bool full = false);
+    void SendBfInvitePlayerToQueue(uint32 battleId, bool warmup);
+    void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool accepted, bool warmup, bool loggingIn);
     void SendBfEntered(uint32 battleId);
     void SendBfLeaveMessage(uint32 battleId, BFLeaveReason reason = BF_LEAVE_REASON_EXITED);
     void HandleBfQueueInviteResponse(WorldPacket& recvData);
@@ -1286,6 +1321,9 @@ private:
     AsyncCallbackProcessor<TransactionCallback> _transactionCallbacks;
     AsyncCallbackProcessor<SQLQueryHolderCallback> _queryHolderProcessor;
 
+    // Held by the steps of a running character creation or race/faction change: it expires when the last one is gone
+    std::weak_ptr<void> _charChangeLock;
+
     friend class World;
 protected:
     class DosProtection
@@ -1328,6 +1366,8 @@ private:
     void LogUnprocessedTail(WorldPacket* packet);
     bool ShouldLogRejectedPacket();
     void FlushRejectedPacketLogs(bool force);
+    void FlushDeferredFarTeleportPackets();
+    void DrainDeferredFarTeleportPackets();
 
     // EnumData helpers
     bool IsLegitCharacterForAccount(ObjectGuid guid)
@@ -1382,12 +1422,17 @@ private:
     LockedQueue<WorldPacket*> _recvQueue;
     std::atomic<std::size_t> _recvQueueCount{0};
     std::atomic<std::size_t> _recvQueueBytes{0};
+    std::vector<WorldPacket*> _farTeleportDeferredPackets;
     uint32 m_currentVendorEntry;
+    ObjectGuid _currentVendorGuid;
     ObjectGuid m_currentBankerGUID;
     uint32 _offlineTime;
     bool _kicked;
     // Packets cooldown
     time_t _calendarEventCreationCooldown;
+    uint32 _mailListRefillTimer;
+    std::vector<uint32> _shownMailIds;
+    bool _shownMailTracked;
 
     // Addon Message count for Metric
     std::atomic<uint32> _addonMessageReceiveCount;

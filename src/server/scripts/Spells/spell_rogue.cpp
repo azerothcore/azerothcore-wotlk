@@ -18,6 +18,7 @@
 #include "AreaDefines.h"
 #include "CellImpl.h"
 #include "GridNotifiers.h"
+#include "ObjectAccessor.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -476,7 +477,7 @@ class spell_rog_preparation : public SpellScript
         bool hasGlyph = caster->HasAura(SPELL_ROGUE_GLYPH_OF_PREPARATION);
         caster->GetSpellHistory()->ResetCooldowns([hasGlyph](SpellHistory::CooldownStorageType::iterator itr) -> bool
         {
-            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first);
+            SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itr->first.SpellId);
             if (!spellInfo || spellInfo->SpellFamilyName != SPELLFAMILY_ROGUE)
                 return false;
 
@@ -637,6 +638,18 @@ class spell_rog_tricks_of_the_trade_aura : public AuraScript
             GetTarget()->GetThreatMgr().UnregisterRedirectThreat(SPELL_ROGUE_TRICKS_OF_THE_TRADE);
     }
 
+    // Only damaging attacks trigger it: Sap and Cheap Shot share the melee damage class but deal
+    // no damage. Garrote and Rupture deal theirs over time, so their hit has none either.
+    bool CheckProc(ProcEventInfo& eventInfo)
+    {
+        if (DamageInfo* damageInfo = eventInfo.GetDamageInfo())
+            if (damageInfo->GetDamage() || damageInfo->GetAbsorb())
+                return true;
+
+        SpellInfo const* spellInfo = eventInfo.GetSpellInfo();
+        return spellInfo && spellInfo->HasAura(SPELL_AURA_PERIODIC_DAMAGE);
+    }
+
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& /*eventInfo*/)
     {
         PreventDefaultAction();
@@ -654,6 +667,7 @@ class spell_rog_tricks_of_the_trade_aura : public AuraScript
     void Register() override
     {
         AfterEffectRemove += AuraEffectRemoveFn(spell_rog_tricks_of_the_trade_aura::OnRemove, EFFECT_1, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        DoCheckProc += AuraCheckProcFn(spell_rog_tricks_of_the_trade_aura::CheckProc);
         OnEffectProc += AuraEffectProcFn(spell_rog_tricks_of_the_trade_aura::HandleProc, EFFECT_1, SPELL_AURA_DUMMY);
     }
 

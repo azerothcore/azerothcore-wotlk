@@ -244,7 +244,7 @@ DiminishingGroup GetDiminishingReturnsGroupForSpell(SpellInfo const* spellproto,
             {
                 // Storm, Earth and Fire - Earthgrab
                 if (spellproto->SpellFamilyFlags[2] & 0x4000)
-                    return DIMINISHING_CONTROLLED_ROOT;
+                    return DIMINISHING_NONE;
                 break;
             }
         case SPELLFAMILY_DEATHKNIGHT:
@@ -1652,9 +1652,19 @@ void SpellMgr::LoadSpellCones()
             continue;
         }
 
-        if (coneDeg < -360 || coneDeg > 360)
+        // Negative angles are not supported: the arc math reads -60 as 300 degrees.
+        // Rear cones use a positive angle plus SPELL_ATTR0_CU_CONE_BACK.
+        if (coneDeg < 0)
         {
-            LOG_ERROR("sql.sql", "Spell (Id: {}) cone degrees {} out of range (-360..360).", spellId, coneDeg);
+            LOG_ERROR("sql.sql", "Spell (ID:{}) listed in `spell_cone` has negative cone degrees {}. "
+                "Use a positive angle, with SPELL_ATTR0_CU_CONE_BACK for a rear cone.", spellId, coneDeg);
+            continue;
+        }
+
+        if (coneDeg > 360)
+        {
+            LOG_ERROR("sql.sql", "Spell (ID:{}) listed in `spell_cone` has cone degrees {} out of range (0..360).",
+                spellId, coneDeg);
             continue;
         }
 
@@ -2573,6 +2583,30 @@ void SpellMgr::LoadEnchantCustomAttr()
     }
 
     LOG_INFO("server.loading", ">> Loaded {} Custom Enchant Attributes in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", " ");
+}
+
+// Collected so a stored cooldown can be recognised as item-owned even though loading has no item instance
+void SpellMgr::LoadUseSpellEnchantmentSpells()
+{
+    uint32 oldMSTime = getMSTime();
+
+    _useSpellEnchantmentSpells.clear();                            // need for reload case
+
+    uint32 size = sSpellItemEnchantmentStore.GetNumRows();
+    for (uint32 i = 0; i < size; ++i)
+    {
+        SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(i);
+        if (!enchant)
+            continue;
+
+        for (uint8 effect = 0; effect < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++effect)
+            if (enchant->type[effect] == ITEM_ENCHANTMENT_TYPE_USE_SPELL && enchant->spellid[effect])
+                _useSpellEnchantmentSpells.insert(enchant->spellid[effect]);
+    }
+
+    LOG_INFO("server.loading", ">> Loaded {} use-spell enchantment spells in {} ms", _useSpellEnchantmentSpells.size(),
+        GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
 

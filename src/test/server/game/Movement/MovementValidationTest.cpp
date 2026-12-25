@@ -20,6 +20,8 @@
 #include "Opcodes.h"
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptMgr.h"
+#include "SpellAuras.h"
+#include "SpellInfoTestHelper.h"
 #include "Transport.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
@@ -27,6 +29,7 @@
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -39,6 +42,8 @@ namespace
     constexpr uint32 TEST_ZEROBOX_DISPLAY_ID = 90103;
     constexpr uint32 TEST_VEHICLE_ID = 90104;
     constexpr uint32 TEST_SEAT_ID = 90105;
+    constexpr uint32 TEST_MOVEMENT_FLAG_AURA_SPELL = 90106;
+    constexpr uint32 TEST_MAX_HEALTH = 10000;
 
     Position const StartPos(10.0f, 20.0f, 30.0f, 1.0f);
     Position const NearbyPos(20.0f, 20.0f, 30.0f, 1.0f);
@@ -54,18 +59,28 @@ namespace
         void SendMessageToSet(WorldPacket const* data, bool /*self*/) const override
         {
             _sent.push_back(*data);
+            _skipped.push_back(nullptr);
         }
 
-        void SendMessageToSet(WorldPacket const* data, Player const* /*skipped_rcvr*/) const override
+        void SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const override
         {
             _sent.push_back(*data);
+            _skipped.push_back(skipped_rcvr);
         }
 
-        void ClearSentPackets() { _sent.clear(); }
+        void ClearSentPackets()
+        {
+            _sent.clear();
+            _skipped.clear();
+        }
+
         std::vector<WorldPacket> const& SentPackets() const { return _sent; }
+        // The receiver each SendMessageToSet(data, skipped_rcvr) left out, nullptr for the other overload
+        std::vector<Player const*> const& SkippedReceivers() const { return _skipped; }
 
     private:
         mutable std::vector<WorldPacket> _sent;
+        mutable std::vector<Player const*> _skipped;
     };
 
     class TestTransport : public StaticTransport
@@ -192,10 +207,16 @@ namespace
             _goTemplates.clear();
 
             if (PlayerA)
+            {
+                PlayerA->RemoveAllAuras();
                 PlayerA->SetMover(PlayerA);
+            }
 
             if (PlayerB)
+            {
+                PlayerB->RemoveAllAuras();
                 PlayerB->SetMover(PlayerB);
+            }
 
             IntegrationTestFixture::TearDown();
         }
@@ -215,8 +236,8 @@ namespace
             session->SetPlayer(player);
             player->SetSession(session);
             player->SetMap(GetTestMap());
-            player->SetMaxHealth(10000);
-            player->SetHealth(10000);
+            player->SetMaxHealth(TEST_MAX_HEALTH);
+            player->SetHealth(TEST_MAX_HEALTH);
             player->setDeathState(DeathState::Alive);
             player->AddToWorld();
 
@@ -289,12 +310,70 @@ namespace
             return packet;
         }
 
+        WorldPacket BuildTeleportAckPacket(ObjectGuid guid, uint32 counter)
+        {
+            WorldPacket packet(MSG_MOVE_TELEPORT_ACK, 16);
+            packet << guid.WriteAsPacked();
+            packet << counter;
+            packet << uint32(1000); // time
+            return packet;
+        }
+
+        WorldPacket BuildKnockBackAckPacket(ObjectGuid guid, uint32 counter, Position const& pos)
+        {
+            WorldPacket packet = BuildRootAckPacket(CMSG_MOVE_KNOCK_BACK_ACK, guid, counter, pos, MOVEMENTFLAG_FALLING);
+            packet << float(-10.0f) << float(0.0f) << float(1.0f) << float(15.0f); // jump zspeed, sin, cos, xyspeed
+            return packet;
+        }
+
+        void SendFallStatus(Opcodes opcode, CapturePlayer* player, float z, uint32 flags, uint32 fallTime)
+        {
+            MovementInfo mi = MakeMovementInfo(player->GetGUID(),
+                Position(StartPos.GetPositionX(), StartPos.GetPositionY(), z, StartPos.GetOrientation()), flags);
+            mi.fallTime = fallTime;
+            WorldPacket packet = BuildMovePacket(opcode, player, mi);
+            player->GetSession()->HandleMovementOpcodes(packet);
+        }
+
+        // Reads a relayed movement message: its movement info, and the trailing value when it has one
+        MovementInfo ReadRelay(WorldPacket relayed, float* value = nullptr)
+        {
+            MovementInfo mi;
+            relayed >> mi.guid.ReadAsPacked();
+            PlayerA->GetSession()->ReadMovementInfo(relayed, &mi);
+            if (value)
+                relayed >> *value;
+
+            return mi;
+        }
+
+        // Water walk, hover and feather fall on the target, as their auras would set them
+        void ApplyMovementFlagAuras(Unit* target)
+        {
+            if (!_movementFlagAuraInfo)
+            {
+                _movementFlagAuraInfo = SpellInfoBuilder()
+                    .WithId(TEST_MOVEMENT_FLAG_AURA_SPELL)
+                    .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_WATER_WALK)
+                    .WithEffect(EFFECT_1, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_HOVER)
+                    .WithEffect(EFFECT_2, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_FEATHER_FALL)
+                    .BuildUnique();
+            }
+
+            Aura* aura = Aura::TryRefreshStackOrCreate(_movementFlagAuraInfo.get(), 7, target, target);
+            ASSERT_NE(aura, nullptr);
+            AuraApplication* application = target->_CreateAuraApplication(aura, 7);
+            ASSERT_NE(application, nullptr);
+            target->_ApplyAura(application, 7);
+        }
+
         CapturePlayer* PlayerA = nullptr;
         CapturePlayer* PlayerB = nullptr;
 
     private:
         std::vector<TestTransport*> _transports;
         std::vector<GameObjectTemplate*> _goTemplates;
+        std::unique_ptr<SpellInfo> _movementFlagAuraInfo;
     };
 }
 
@@ -1036,4 +1115,505 @@ TEST_F(MovementValidationTest, AcceptsMoveFlagChangeAckForOwnMover)
     ObjectGuid relayedGuid;
     relayed >> relayedGuid.ReadAsPacked();
     EXPECT_EQ(relayedGuid, PlayerA->GetGUID());
+}
+
+// Fall damage from the server-observed fall
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallLandWithZeroFallTimeUsesServerFallTime)
+{
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 60.0f, 0, 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+
+    SendFallStatus(MSG_MOVE_FALL_LAND, PlayerA, 30.0f, 0, 0);
+
+    // 1.2 s of falling bounds the 30 yard drop at about 21 yards: some damage, less than the full drop deals
+    uint32 const damage = TEST_MAX_HEALTH - PlayerA->GetHealth();
+    EXPECT_GT(damage, 1000u);
+    EXPECT_LT(damage, 2974u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallingStatusesWithZeroFallTimeKeepFallStart)
+{
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 60.0f, 0, 0);
+    SendFallStatus(MSG_MOVE_JUMP, PlayerA, 60.0f, MOVEMENTFLAG_FALLING, 0);
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 50.0f, MOVEMENTFLAG_FALLING, 0);
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 40.0f, MOVEMENTFLAG_FALLING, 0);
+
+    SendFallStatus(MSG_MOVE_FALL_LAND, PlayerA, 30.0f, 0, 2100);
+
+    // The fall started at 60: 30 yards, (0.018 * 30 - 0.2426) of max health
+    EXPECT_NEAR(double(TEST_MAX_HEALTH - PlayerA->GetHealth()), 2974.0, 2.0);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallEndedWithoutFallLandDealsDamage)
+{
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 60.0f, 0, 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1200));
+    SendFallStatus(MSG_MOVE_HEARTBEAT, PlayerA, 45.0f, MOVEMENTFLAG_FALLING, 1000);
+
+    SendFallStatus(MSG_MOVE_STOP, PlayerA, 30.0f, 0, 0);
+
+    uint32 const damage = TEST_MAX_HEALTH - PlayerA->GetHealth();
+    EXPECT_GT(damage, 1000u);
+    EXPECT_LT(damage, 2974u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FallEndedWithoutFallLandEndsRootLandingGrace)
+{
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+
+    // Mid-jump root ack carries FALLING | PENDING_ROOT
+    WorldPacket rootAck(CMSG_FORCE_MOVE_ROOT_ACK, 96);
+    rootAck << PlayerA->GetGUID().WriteAsPacked();
+    rootAck << uint32(PlayerA->GetSession()->GetOrderCounter() - 1);
+    rootAck << uint32(MOVEMENTFLAG_FALLING | MOVEMENTFLAG_PENDING_ROOT);
+    rootAck << uint16(0);
+    rootAck << uint32(1000);
+    rootAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ()
+            << StartPos.GetOrientation();
+    rootAck << uint32(100); // fallTime
+    rootAck << float(-7.0f) << float(0.0f) << float(1.0f) << float(7.0f); // jump data
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+
+    // The fall ends with a stop, not MSG_MOVE_FALL_LAND: the landing still ends the grace
+    Position const landPos(15.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo stopMi = MakeMovementInfo(PlayerA->GetGUID(), landPos, 0);
+    WorldPacket stopPacket = BuildMovePacket(MSG_MOVE_STOP, PlayerA, stopMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(stopPacket);
+    ASSERT_FLOAT_EQ(PlayerA->GetPositionX(), landPos.GetPositionX());
+
+    MovementInfo walkMi = MakeMovementInfo(PlayerA->GetGUID(), NearbyPos, 0);
+    WorldPacket walkPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, walkMi);
+    PlayerA->GetSession()->HandleMovementOpcodes(walkPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), landPos.GetPositionX());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+// Near teleport acks
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AckMovementIgnoredWhileNearTeleportPending)
+{
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    ASSERT_TRUE(PlayerA->IsBeingTeleportedNear());
+    PlayerA->ClearSentPackets();
+
+    Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+    PlayerA->m_forced_speed_changes[MOVE_RUN] = 1;
+    WorldPacket speedAck = BuildRootAckPacket(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos);
+    speedAck << PlayerA->GetSpeed(MOVE_RUN);
+    PlayerA->GetSession()->HandleForceSpeedChangeAck(speedAck);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
+    EXPECT_EQ(PlayerA->m_forced_speed_changes[MOVE_RUN], 0);
+    PlayerA->ClearSentPackets();
+
+    PlayerA->KnockbackFrom(StartPos.GetPositionX() - 5.0f, StartPos.GetPositionY(), 15.0f, 10.0f);
+    WorldPacket knockBackAck = BuildKnockBackAckPacket(PlayerA->GetGUID(), PlayerA->GetSession()->GetOrderCounter() - 1,
+        sidePos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(knockBackAck);
+
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, SpeedAndCollisionAcksRelayedAtDestinationWhileTeleportPending)
+{
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    PlayerA->ClearSentPackets();
+
+    Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+
+    // Without a pending speed change there is nothing to relay
+    WorldPacket unrequestedAck = BuildRootAckPacket(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos);
+    unrequestedAck << float(50.0f);
+    PlayerA->GetSession()->HandleForceSpeedChangeAck(unrequestedAck);
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    PlayerA->ClearSentPackets();
+
+    // The client echoes another value than the server sent: nearby players get the server's speed
+    PlayerA->m_forced_speed_changes[MOVE_RUN] = 1;
+    WorldPacket speedAck = BuildRootAckPacket(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos);
+    speedAck << float(50.0f);
+    PlayerA->GetSession()->HandleForceSpeedChangeAck(speedAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_SET_RUN_SPEED);
+    float speed = 0.0f;
+    MovementInfo speedRelay = ReadRelay(PlayerA->SentPackets()[0], &speed);
+    EXPECT_FLOAT_EQ(speedRelay.pos.GetPositionX(), NearbyPos.GetPositionX());
+    EXPECT_FLOAT_EQ(speedRelay.pos.GetPositionY(), NearbyPos.GetPositionY());
+    EXPECT_FLOAT_EQ(speed, PlayerA->GetSpeed(MOVE_RUN));
+    PlayerA->ClearSentPackets();
+
+    WorldPacket heightAck = BuildRootAckPacket(CMSG_MOVE_SET_COLLISION_HGT_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos);
+    heightAck << float(2.88f);
+    PlayerA->GetSession()->HandleForceSpeedChangeAck(heightAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_SET_COLLISION_HGT);
+    float height = 0.0f;
+    MovementInfo heightRelay = ReadRelay(PlayerA->SentPackets()[0], &height);
+    EXPECT_FLOAT_EQ(heightRelay.pos.GetPositionX(), NearbyPos.GetPositionX());
+    EXPECT_FLOAT_EQ(height, PlayerA->GetCollisionHeight());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), StartPos.GetPositionY());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AckRelayedDuringTeleportKeepsServerFlagsAndTransport)
+{
+    TestTransport* ship = SpawnTestTransport(50010, TEST_ZEPPELIN_DISPLAY_ID, StartPos);
+    MovementInfo board = MakeMovementInfo(PlayerA->GetGUID(), StartPos, MOVEMENTFLAG_ONTRANSPORT);
+    board.transport.guid = ship->GetGUID();
+    board.transport.pos.Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    board.transport.time = 0;
+    board.transport.seat = -1;
+    WorldPacket boardPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, board);
+    PlayerA->GetSession()->HandleMovementOpcodes(boardPacket);
+    ASSERT_EQ(PlayerA->GetTransport(), ship);
+
+    // A short teleport on the ship (e.g. Blink) keeps the transport
+    ApplyMovementFlagAuras(PlayerA);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation(), TELE_TO_NOT_LEAVE_TRANSPORT));
+    ASSERT_TRUE(PlayerA->IsBeingTeleportedNear());
+    PlayerA->ClearSentPackets();
+
+    // The ack still carries the client's state from before the teleport: swimming and turning
+    WorldPacket walkAck(CMSG_MOVE_WATER_WALK_ACK, 64);
+    walkAck << PlayerA->GetGUID().WriteAsPacked();
+    walkAck << PlayerA->GetSession()->GetOrderCounter();
+    walkAck << uint32(MOVEMENTFLAG_WATERWALKING | MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT);
+    walkAck << uint16(0);
+    walkAck << uint32(1000);
+    walkAck << StartPos.GetPositionX() << StartPos.GetPositionY() << StartPos.GetPositionZ()
+            << StartPos.GetOrientation();
+    walkAck << float(0.0f); // pitch, sent while swimming
+    walkAck << uint32(0);   // fallTime
+    walkAck << uint32(1);   // applied
+    PlayerA->GetSession()->HandleMoveFlagChangeOpcode(walkAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    MovementInfo relay = ReadRelay(PlayerA->SentPackets()[0]);
+    EXPECT_TRUE(relay.HasMovementFlag(MOVEMENTFLAG_WATERWALKING));
+    EXPECT_FALSE(relay.HasMovementFlag(MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT));
+    EXPECT_TRUE(relay.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_EQ(relay.transport.guid, ship->GetGUID());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AckRelayedDuringTeleportIgnoresClientWrittenFlagsAndTransport)
+{
+    ApplyMovementFlagAuras(PlayerA);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+
+    // CMSG_MOVE_NOT_ACTIVE_MOVER for the player itself stores the client's flags and transport as they come
+    MovementInfo notActive = MakeMovementInfo(PlayerA->GetGUID(), StartPos,
+        MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT | MOVEMENTFLAG_ONTRANSPORT);
+    notActive.transport.guid = ObjectGuid::Create<HighGuid::Mo_Transport>(50099);
+    notActive.transport.pos.Relocate(1.0f, 2.0f, 3.0f, 0.0f);
+    notActive.transport.time = 0;
+    notActive.transport.seat = -1;
+    WorldPacket notActivePacket = BuildMovePacket(CMSG_MOVE_NOT_ACTIVE_MOVER, PlayerA, notActive);
+    PlayerA->GetSession()->HandleMoveNotActiveMover(notActivePacket);
+    PlayerA->ClearSentPackets();
+
+    Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+    WorldPacket walkAck = BuildFlagChangeAckPacket(CMSG_MOVE_WATER_WALK_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos, MOVEMENTFLAG_WATERWALKING, 1);
+    PlayerA->GetSession()->HandleMoveFlagChangeOpcode(walkAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    MovementInfo relay = ReadRelay(PlayerA->SentPackets()[0]);
+    EXPECT_FLOAT_EQ(relay.pos.GetPositionY(), NearbyPos.GetPositionY());
+    EXPECT_TRUE(relay.HasMovementFlag(MOVEMENTFLAG_WATERWALKING));
+    EXPECT_FALSE(relay.HasMovementFlag(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_LEFT |
+        MOVEMENTFLAG_ONTRANSPORT));
+    EXPECT_TRUE(relay.transport.guid.IsEmpty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, AckRelayedDuringTeleportSkipsTheControllerOfAControlledPlayer)
+{
+    // PlayerB controls PlayerA (mind control): B's client sends A's acks, A's own client gets the relay
+    PlayerA->SetGuidValue(UNIT_FIELD_CHARMEDBY, PlayerB->GetGUID());
+    PlayerA->AddUnitState(UNIT_STATE_CHARMED);
+    PlayerB->SetMover(PlayerA);
+    ApplyMovementFlagAuras(PlayerA);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    PlayerA->ClearSentPackets();
+
+    Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+    WorldPacket walkAck = BuildFlagChangeAckPacket(CMSG_MOVE_WATER_WALK_ACK, PlayerA->GetGUID(),
+        PlayerB->GetSession()->GetOrderCounter(), sidePos, MOVEMENTFLAG_WATERWALKING, 1);
+    PlayerB->GetSession()->HandleMoveFlagChangeOpcode(walkAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_FLOAT_EQ(ReadRelay(PlayerA->SentPackets()[0]).pos.GetPositionY(), NearbyPos.GetPositionY());
+    EXPECT_EQ(PlayerA->SkippedReceivers()[0], PlayerB);
+
+    PlayerA->ClearUnitState(UNIT_STATE_CHARMED);
+    PlayerA->SetGuidValue(UNIT_FIELD_CHARMEDBY, ObjectGuid::Empty);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, FlagAndRootAcksRelayedAtServerPositionWhileTeleportAckOverdue)
+{
+    ApplyMovementFlagAuras(PlayerA);
+    PlayerA->SetControlled(true, UNIT_STATE_ROOT);
+    uint32 const rootCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
+    PlayerA->UpdateNearTeleportTimeout();
+    ASSERT_TRUE(PlayerA->IsNearTeleportAckOverdue());
+    PlayerA->ClearSentPackets();
+
+    Position const sidePos(10.0f, 50.0f, 30.0f, 1.0f);
+    WorldPacket walkAck = BuildFlagChangeAckPacket(CMSG_MOVE_WATER_WALK_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), sidePos, MOVEMENTFLAG_WATERWALKING, 1);
+    PlayerA->GetSession()->HandleMoveFlagChangeOpcode(walkAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_WATER_WALK);
+    MovementInfo walkRelay = ReadRelay(PlayerA->SentPackets()[0]);
+    EXPECT_TRUE(walkRelay.HasMovementFlag(MOVEMENTFLAG_WATERWALKING));
+    EXPECT_FLOAT_EQ(walkRelay.pos.GetPositionY(), NearbyPos.GetPositionY());
+    PlayerA->ClearSentPackets();
+
+    WorldPacket rootAck = BuildRootAckPacket(CMSG_FORCE_MOVE_ROOT_ACK, PlayerA->GetGUID(), rootCounter, sidePos,
+        MOVEMENTFLAG_ROOT);
+    PlayerA->GetSession()->HandleMoveRootAck(rootAck);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_ROOT);
+    EXPECT_FLOAT_EQ(ReadRelay(PlayerA->SentPackets()[0]).pos.GetPositionY(), NearbyPos.GetPositionY());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), NearbyPos.GetPositionY());
+
+    PlayerA->SetControlled(false, UNIT_STATE_ROOT);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, NearTeleportFinishesOnlyOnItsOwnAck)
+{
+    Position const secondPos(20.0f, 30.0f, 30.0f, 1.0f);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    uint32 const firstCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+    ASSERT_TRUE(PlayerA->TeleportTo(0, secondPos.GetPositionX(), secondPos.GetPositionY(), secondPos.GetPositionZ(),
+        secondPos.GetOrientation()));
+    uint32 const secondCounter = PlayerA->GetSession()->GetOrderCounter() - 1;
+
+    WorldPacket firstAck = BuildTeleportAckPacket(PlayerA->GetGUID(), firstCounter);
+    PlayerA->GetSession()->HandleMoveTeleportAck(firstAck);
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+
+    WorldPacket secondAck = BuildTeleportAckPacket(PlayerA->GetGUID(), secondCounter);
+    PlayerA->GetSession()->HandleMoveTeleportAck(secondAck);
+    EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionY(), secondPos.GetPositionY());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, UnackedNearTeleportFinishesAfterTimeout)
+{
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+
+    PlayerA->UpdateNearTeleportTimeout();
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+
+    uint32 const teleportCounter = PlayerA->GetNearTeleportAckCounter();
+    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
+    PlayerA->UpdateNearTeleportTimeout();
+    EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+
+    // A position the client sent before it applied the teleport does not move the player back
+    MovementInfo stale = MakeMovementInfo(PlayerA->GetGUID(), StartPos);
+    WorldPacket stalePacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, stale);
+    PlayerA->GetSession()->HandleMovementOpcodes(stalePacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+
+    // Once the client acks the teleport, its movement counts again
+    WorldPacket ack = BuildTeleportAckPacket(PlayerA->GetGUID(), teleportCounter);
+    PlayerA->GetSession()->HandleMoveTeleportAck(ack);
+    Position const nextPos(22.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo next = MakeMovementInfo(PlayerA->GetGUID(), nextPos);
+    WorldPacket nextPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, next);
+    PlayerA->GetSession()->HandleMovementOpcodes(nextPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), nextPos.GetPositionX());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, OverdueTeleportAckClearedWhileMovingAnotherUnit)
+{
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    uint32 const teleportCounter = PlayerA->GetNearTeleportAckCounter();
+    PlayerA->SetSemaphoreTeleportNear(PlayerA->GetSemaphoreTeleportNear() - Player::NEAR_TELEPORT_ACK_TIMEOUT);
+    PlayerA->UpdateNearTeleportTimeout();
+    ASSERT_TRUE(PlayerA->IsNearTeleportAckOverdue());
+
+    // By the time the ack arrives the player moves another unit (e.g. it boarded a vehicle again)
+    PlayerA->SetMover(PlayerB);
+    WorldPacket ack = BuildTeleportAckPacket(PlayerA->GetGUID(), teleportCounter);
+    PlayerA->GetSession()->HandleMoveTeleportAck(ack);
+    EXPECT_FALSE(PlayerA->IsNearTeleportAckOverdue());
+
+    PlayerA->SetMover(PlayerA);
+    Position const nextPos(22.0f, 20.0f, 30.0f, 1.0f);
+    MovementInfo next = MakeMovementInfo(PlayerA->GetGUID(), nextPos);
+    WorldPacket nextPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerA, next);
+    PlayerA->GetSession()->HandleMovementOpcodes(nextPacket);
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), nextPos.GetPositionX());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, NearTeleportAckFinishesWhileMovingAnotherUnit)
+{
+    // The player moves another unit (possess, vehicle) while its own near teleport is sent
+    PlayerA->SetMover(PlayerB);
+    ASSERT_TRUE(PlayerA->TeleportTo(0, NearbyPos.GetPositionX(), NearbyPos.GetPositionY(), NearbyPos.GetPositionZ(),
+        NearbyPos.GetOrientation()));
+    ASSERT_TRUE(PlayerA->IsBeingTeleportedNear());
+
+    WorldPacket ack = BuildTeleportAckPacket(PlayerA->GetGUID(), PlayerA->GetNearTeleportAckCounter());
+    PlayerA->GetSession()->HandleMoveTeleportAck(ack);
+
+    EXPECT_FALSE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_FALSE(PlayerA->IsNearTeleportAckOverdue());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+}
+
+// Knockback and collision height acks
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, KnockBackAckWithoutKnockbackIsDropped)
+{
+    PlayerA->SetCanTeleport(false);
+    WorldPacket ack = BuildKnockBackAckPacket(PlayerA->GetGUID(), PlayerA->GetSession()->GetOrderCounter(), NearbyPos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(ack);
+
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    EXPECT_FALSE(PlayerA->CanTeleport());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), StartPos.GetPositionX());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, KnockBackAckAcceptedOnceForItsKnockback)
+{
+    PlayerA->SetCanTeleport(false);
+    PlayerA->KnockbackFrom(StartPos.GetPositionX() - 5.0f, StartPos.GetPositionY(), 15.0f, 10.0f);
+    uint32 const counter = PlayerA->GetSession()->GetOrderCounter() - 1;
+
+    WorldPacket ack = BuildKnockBackAckPacket(PlayerA->GetGUID(), counter, NearbyPos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(ack);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    EXPECT_EQ(PlayerA->SentPackets()[0].GetOpcode(), MSG_MOVE_KNOCK_BACK);
+    EXPECT_TRUE(PlayerA->CanTeleport());
+    EXPECT_FLOAT_EQ(PlayerA->GetPositionX(), NearbyPos.GetPositionX());
+
+    PlayerA->ClearSentPackets();
+    PlayerA->SetCanTeleport(false);
+    WorldPacket repeat = BuildKnockBackAckPacket(PlayerA->GetGUID(), counter, NearbyPos);
+    PlayerA->GetSession()->HandleMoveKnockBackAck(repeat);
+
+    EXPECT_TRUE(PlayerA->SentPackets().empty());
+    EXPECT_FALSE(PlayerA->CanTeleport());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, CollisionHeightAckRelaysServerHeight)
+{
+    WorldPacket ack = BuildRootAckPacket(CMSG_MOVE_SET_COLLISION_HGT_ACK, PlayerA->GetGUID(),
+        PlayerA->GetSession()->GetOrderCounter(), StartPos);
+    ack << float(50.0f);
+    PlayerA->GetSession()->HandleForceSpeedChangeAck(ack);
+
+    ASSERT_EQ(PlayerA->SentPackets().size(), 1u);
+    WorldPacket relayed = PlayerA->SentPackets()[0];
+    EXPECT_EQ(relayed.GetOpcode(), MSG_MOVE_SET_COLLISION_HGT);
+
+    MovementInfo mi;
+    relayed >> mi.guid.ReadAsPacked();
+    PlayerA->GetSession()->ReadMovementInfo(relayed, &mi);
+    float height = 0.0f;
+    relayed >> height;
+    EXPECT_FLOAT_EQ(height, PlayerA->GetCollisionHeight());
+}
+
+// Movement flag auras checked on the mover
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, MovementFlagAurasCheckedOnMoverNotController)
+{
+    uint32 const auraFlags = MOVEMENTFLAG_WATERWALKING | MOVEMENTFLAG_HOVER | MOVEMENTFLAG_FALLING_SLOW;
+    PlayerB->SetMover(PlayerA);
+
+    // The controller's own auras don't let the unit it moves walk on water, hover or fall slowly
+    ApplyMovementFlagAuras(PlayerB);
+    MovementInfo controllerAura = MakeMovementInfo(PlayerA->GetGUID(), StartPos, auraFlags);
+    WorldPacket controllerPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerB, controllerAura);
+    MovementInfo readControllerAura;
+    controllerPacket >> readControllerAura.guid.ReadAsPacked();
+    PlayerB->GetSession()->ReadMovementInfo(controllerPacket, &readControllerAura);
+    EXPECT_FALSE(readControllerAura.HasMovementFlag(MovementFlags(auraFlags)));
+
+    // The moved unit's auras do
+    PlayerB->RemoveAllAuras();
+    ApplyMovementFlagAuras(PlayerA);
+    MovementInfo moverAura = MakeMovementInfo(PlayerA->GetGUID(), StartPos, auraFlags);
+    WorldPacket moverPacket = BuildMovePacket(MSG_MOVE_HEARTBEAT, PlayerB, moverAura);
+    MovementInfo readMoverAura;
+    moverPacket >> readMoverAura.guid.ReadAsPacked();
+    PlayerB->GetSession()->ReadMovementInfo(moverPacket, &readMoverAura);
+    EXPECT_EQ(readMoverAura.GetMovementFlags() & auraFlags, auraFlags);
+}
+
+// Summon accept while stunned, fleeing or confused
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, SummonAcceptRefusedWhileStunnedFleeingOrConfused)
+{
+    PlayerB->Relocate(NearbyPos);
+    PlayerA->SetSummonPoint(PlayerB);
+
+    for (UnitFlags flag : { UNIT_FLAG_STUNNED, UNIT_FLAG_FLEEING, UNIT_FLAG_CONFUSED })
+    {
+        PlayerA->SetUnitFlag(flag);
+        WorldPacket accept(CMSG_SUMMON_RESPONSE, 9);
+        accept << PlayerB->GetGUID();
+        accept << uint8(1);
+        PlayerA->GetSession()->HandleSummonResponseOpcode(accept);
+        PlayerA->RemoveUnitFlag(flag);
+
+        EXPECT_FALSE(PlayerA->IsBeingTeleportedNear()) << "unit flag " << flag;
+        EXPECT_NE(PlayerA->GetSummonExpireTimer(), 0) << "unit flag " << flag;
+    }
+
+    WorldPacket accept(CMSG_SUMMON_RESPONSE, 9);
+    accept << PlayerB->GetGUID();
+    accept << uint8(1);
+    PlayerA->GetSession()->HandleSummonResponseOpcode(accept);
+
+    EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
+    EXPECT_EQ(PlayerA->GetSummonExpireTimer(), 0);
 }

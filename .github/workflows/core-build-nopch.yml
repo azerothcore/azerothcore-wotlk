@@ -60,6 +60,8 @@ jobs:
           CC: clang-18
           CXX: clang++-18
           pch: false
+          # On PRs the clang-18 pch build runs the unit tests
+          testing: ${{ github.event_name != 'pull_request' }}
       - name: Upload server binaries for e2e
         uses: actions/upload-artifact@v4
         with:
@@ -94,6 +96,8 @@ jobs:
           CC: ${{ matrix.compiler.CC }}
           CXX: ${{ matrix.compiler.CXX }}
           pch: false
+          # On PRs the clang-18 pch build runs the unit tests
+          testing: ${{ github.event_name != 'pull_request' }}
 
   e2e:
     name: e2e ${{ inputs.scope || 'full' }}

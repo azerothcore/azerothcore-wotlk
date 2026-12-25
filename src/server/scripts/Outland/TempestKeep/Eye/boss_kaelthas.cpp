@@ -17,7 +17,9 @@
 
 #include "CreatureScript.h"
 #include "GridNotifiers.h"
+#include "PassiveAI.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "WorldPacket.h"
@@ -103,8 +105,14 @@ enum KTSpells
     SPELL_GRAVITY_LAPSE                 = 35941,
     SPELL_GRAVITY_LAPSE_TELEPORT1       = 35966,
     SPELL_GRAVITY_LAPSE_KNOCKBACK       = 34480,
+    SPELL_GRAVITY_LAPSE_KNOCKUP         = 35938,
     SPELL_GRAVITY_LAPSE_AURA            = 39432,
     SPELL_SUMMON_NETHER_VAPOR           = 35865,
+    SPELL_SUMMON_NETHER_VAPOR_FRONT     = 35861,
+    SPELL_SUMMON_NETHER_VAPOR_LEFT      = 35862,
+    SPELL_SUMMON_NETHER_VAPOR_RIGHT     = 35863,
+    SPELL_SUMMON_NETHER_VAPOR_BACK      = 35864,
+    SPELL_NETHER_VAPOR_TARGET_PLAYER    = 35880,
     SPELL_NETHER_BEAM                   = 35869,
     SPELL_NETHER_BEAM_DAMAGE            = 35873,
 
@@ -151,6 +159,7 @@ enum KTMisc
     POINT_START_LAST_PHASE              = 3,
 
     DATA_RESURRECT_CAST                 = 1,
+    DATA_NETHER_VAPOR_TARGET            = 2,
 
     NPC_WORLD_TRIGGER                   = 19871,
     NPC_NETHER_VAPOR                    = 21002,
@@ -215,6 +224,14 @@ const Position triggersPos[6] =
     {847.53f, 15.01f, 63.69f, 0.0f},
     {843.44f, -7.87f, 67.14f, 0.0f},
     {843.35f, 6.35f, 67.14f, 0.0f}
+};
+
+std::array<uint32, 4> const netherVaporSummonSpells =
+{
+    SPELL_SUMMON_NETHER_VAPOR_FRONT,
+    SPELL_SUMMON_NETHER_VAPOR_LEFT,
+    SPELL_SUMMON_NETHER_VAPOR_RIGHT,
+    SPELL_SUMMON_NETHER_VAPOR_BACK
 };
 
 struct boss_kaelthas : public BossAI
@@ -296,7 +313,8 @@ struct boss_kaelthas : public BossAI
     {
         summons.Summon(summon);
         if (summon->GetEntry() == NPC_NETHER_VAPOR)
-            summon->GetMotionMaster()->MoveRandom(20.0f);
+            summon->DespawnOrUnsummon(30s);
+
         if (summon->GetEntry() >= NPC_NETHERSTRAND_LONGBOW && summon->GetEntry() <= NPC_STAFF_OF_DISINTEGRATION)
             summon->SetReactState(REACT_PASSIVE);
     }
@@ -375,11 +393,13 @@ struct boss_kaelthas : public BossAI
                 scheduler.DelayAll(30s);
                 me->setAttackTimer(BASE_ATTACK, 30000);
                 DoCastSelf(SPELL_GRAVITY_LAPSE);
-                DoCastSelf(SPELL_SUMMON_NETHER_VAPOR);
-                scheduler.Schedule(4s, GROUP_NETHER_BEAM, [this](TaskContext context)
+                scheduler.Schedule(4850ms, [this](TaskContext)
+                {
+                    DoCastSelf(SPELL_SUMMON_NETHER_VAPOR);
+                }).Schedule(8500ms, GROUP_NETHER_BEAM, [this](TaskContext context)
                 {
                     DoCastSelf(SPELL_NETHER_BEAM);
-                    context.Repeat(4s);
+                    context.Repeat(3600ms);
                 }).Schedule(0s, GROUP_SHOCK_BARRIER, [this](TaskContext context)
                 {
                     DoCastSelf(SPELL_SHOCK_BARRIER);
@@ -389,7 +409,6 @@ struct boss_kaelthas : public BossAI
                     scheduler.CancelGroup(GROUP_SHOCK_BARRIER);
                 }).Schedule(32s, [this](TaskContext)
                 {
-                    summons.DespawnEntry(NPC_NETHER_VAPOR);
                     scheduler.CancelGroup(GROUP_NETHER_BEAM);
 
                     if (Unit* victim = me->GetVictim())
@@ -921,6 +940,97 @@ struct npc_thaladred : public advisor_baseAI
     }
 };
 
+// Sniffs show two kinds of vapor movement: a level wander around the spawn point, and moves toward a player. A vapor
+// that has headed for a player never wanders again. Apart from those at spawn, the moves toward a player start just
+// after 35879 ticks, so 35880, which 35879 triggers, starts them here. That link is inferred from the timing.
+struct npc_kaelthas_nether_vapor : public NullCreatureAI
+{
+    npc_kaelthas_nether_vapor(Creature* creature) : NullCreatureAI(creature) { }
+
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        _spawnPos = me->GetPosition();
+        scheduler.Schedule(1400ms, [this](TaskContext context)
+        {
+            Wander();
+            context.Repeat(1600ms);
+        });
+
+        // In sniffs, vapors head for a player at spawn as often as on a 35879 tick, but 35879 doesn't tick on
+        // apply.
+        DoCastAOE(SPELL_NETHER_VAPOR_TARGET_PLAYER, true);
+    }
+
+    // Set by 35880. The vapor aims 5 yd short of the player, aims again after 1.6 s, and stops after 3.2 s.
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        if (id != DATA_NETHER_VAPOR_TARGET)
+            return;
+
+        _targetGUID = guid;
+        scheduler.CancelAll();
+        MoveTowardTarget();
+        scheduler.Schedule(1600ms, [this](TaskContext)
+        {
+            MoveTowardTarget();
+        }).Schedule(3200ms, [this](TaskContext)
+        {
+            me->StopMoving();
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        scheduler.Update(diff);
+    }
+
+private:
+    // A point within 11.5 yd of the spawn point, at its height. Weighting the distance toward the spawn point
+    // matches the sniffed wander: moves of 5.2 yd (median), and vapors 3 yd or more out mostly heading back in.
+    void Wander()
+    {
+        float const roll = frand(0.0f, 1.0f);
+        Position dest = _spawnPos;
+        dest.RelocatePolarOffset(frand(0.0f, 2.0f * M_PI), 11.5f * roll * std::sqrt(roll));
+        FlyTo(dest);
+    }
+
+    void MoveTowardTarget()
+    {
+        Unit* target = ObjectAccessor::GetUnit(*me, _targetGUID);
+        if (!target || !target->IsAlive())
+            return;
+
+        float const dist = me->GetExactDist(target);
+        if (dist <= 5.0f)
+        {
+            me->StopMoving();
+            return;
+        }
+
+        float const ratio = (dist - 5.0f) / dist;
+        Position const dest(me->GetPositionX() + (target->GetPositionX() - me->GetPositionX()) * ratio,
+            me->GetPositionY() + (target->GetPositionY() - me->GetPositionY()) * ratio,
+            me->GetPositionZ() + (target->GetPositionZ() - me->GetPositionZ()) * ratio);
+        FlyTo(dest);
+    }
+
+    // Straight to dest at walking speed, 3 yd/s as in sniffs, with no turn on arrival. A move whose line crosses a
+    // wall or object is skipped.
+    void FlyTo(Position const& dest)
+    {
+        float x, y, z;
+        dest.GetPosition(x, y, z);
+        bool const isClear = me->GetMap()->isInLineOfSight(me->GetPositionX(), me->GetPositionY(),
+            me->GetPositionZ(), x, y, z, me->GetPhaseMask(), LINEOFSIGHT_ALL_CHECKS, VMAP::ModelIgnoreFlags::Nothing);
+        if (isClear)
+            me->GetMotionMaster()->MovePoint(0, x, y, z, FORCED_MOVEMENT_WALK, 0.0f, 0.0f, false);
+    }
+
+    Position _spawnPos;
+    ObjectGuid _targetGUID;
+};
+
 class spell_kaelthas_remote_toy : public AuraScript
 {
     PrepareAuraScript(spell_kaelthas_remote_toy);
@@ -1081,6 +1191,34 @@ private:
     uint32 _currentSpellId;
 };
 
+// 34480 - Gravity Lapse
+class spell_kaelthas_gravity_lapse_knockback : public AuraScript
+{
+    PrepareAuraScript(spell_kaelthas_gravity_lapse_knockback);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_GRAVITY_LAPSE_KNOCKUP });
+    }
+
+    // Effect 1 ticks every second with no trigger spell. On each tick, a player who has come within 4 yd of the
+    // floor is thrown back up.
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        PreventDefaultAction();
+
+        Unit* target = GetTarget();
+        if (target->GetPositionZ() - target->GetFloorZ() <= 4.0f)
+            target->CastSpell(target, SPELL_GRAVITY_LAPSE_KNOCKUP, true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_kaelthas_gravity_lapse_knockback::HandlePeriodic, EFFECT_1,
+            SPELL_AURA_PERIODIC_TRIGGER_SPELL);
+    }
+};
+
 class spell_kaelthas_nether_beam : public SpellScript
 {
     PrepareSpellScript(spell_kaelthas_nether_beam);
@@ -1110,20 +1248,131 @@ class spell_kaelthas_nether_beam : public SpellScript
     }
 };
 
+// 35865 - Summon Nether Vapor
 class spell_kaelthas_summon_nether_vapor : public SpellScript
 {
     PrepareSpellScript(spell_kaelthas_summon_nether_vapor);
 
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(netherVaporSummonSpells);
+    }
+
     void HandleScriptEffect(SpellEffIndex effIndex)
     {
         PreventHitEffect(effIndex);
-        for (uint32 i = 0; i < 5; ++i)
-            GetCaster()->SummonCreature(NPC_NETHER_VAPOR, GetCaster()->GetPositionX() + 6 * cos(i / 5.0f * 2 * M_PI), GetCaster()->GetPositionY() + 6 * std::sin(i / 5.0f * 2 * M_PI), GetCaster()->GetPositionZ() + 7.0f + i, 0.0f, TEMPSUMMON_TIMED_DESPAWN, 30000);
+        Unit* caster = GetCaster();
+        for (uint32 spellId : netherVaporSummonSpells)
+            caster->CastSpell(caster, spellId, true);
     }
 
     void Register() override
     {
         OnEffectHitTarget += SpellEffectFn(spell_kaelthas_summon_nether_vapor::HandleScriptEffect, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 35861, 35862, 35863, 35864 - Summon Nether Vapor
+class spell_kaelthas_summon_nether_vapor_effect : public SpellScript
+{
+    PrepareSpellScript(spell_kaelthas_summon_nether_vapor_effect);
+
+    // Puts each vapor 10 yd from Kael'thas, the spell's radius. The core would use his combat reach instead,
+    // about 16 yd once Grow has enlarged him. Without an offset, the vapor would spawn on the floor, so raise
+    // it 5 yd.
+    void SetDest(SpellDestination& dest)
+    {
+        Unit* caster = GetCaster();
+        Position pos = caster->GetPosition();
+        caster->MovePositionToFirstCollision(pos, GetSpellInfo()->Effects[EFFECT_0].CalcRadius(caster),
+            caster->GetRelativeAngle(&dest._position));
+        pos.m_positionZ += 5.0f;
+        dest.Relocate(pos);
+    }
+
+    void Register() override
+    {
+        switch (m_scriptSpellId)
+        {
+            case SPELL_SUMMON_NETHER_VAPOR_FRONT:
+                OnDestinationTargetSelect += SpellDestinationTargetSelectFn(
+                    spell_kaelthas_summon_nether_vapor_effect::SetDest, EFFECT_0, TARGET_DEST_CASTER_FRONT);
+                break;
+            case SPELL_SUMMON_NETHER_VAPOR_LEFT:
+                OnDestinationTargetSelect += SpellDestinationTargetSelectFn(
+                    spell_kaelthas_summon_nether_vapor_effect::SetDest, EFFECT_0, TARGET_DEST_CASTER_LEFT);
+                break;
+            case SPELL_SUMMON_NETHER_VAPOR_RIGHT:
+                OnDestinationTargetSelect += SpellDestinationTargetSelectFn(
+                    spell_kaelthas_summon_nether_vapor_effect::SetDest, EFFECT_0, TARGET_DEST_CASTER_RIGHT);
+                break;
+            case SPELL_SUMMON_NETHER_VAPOR_BACK:
+                OnDestinationTargetSelect += SpellDestinationTargetSelectFn(
+                    spell_kaelthas_summon_nether_vapor_effect::SetDest, EFFECT_0, TARGET_DEST_CASTER_BACK);
+                break;
+            default:
+                break;
+        }
+    }
+};
+
+// 45960 - Nether Vapor Lightning
+class spell_kaelthas_nether_vapor_lightning : public AuraScript
+{
+    PrepareAuraScript(spell_kaelthas_nether_vapor_lightning);
+
+    bool Validate(SpellInfo const* spellInfo) override
+    {
+        return ValidateSpellInfo({ static_cast<uint32>(spellInfo->GetEffect(EFFECT_0).CalcValue()) });
+    }
+
+    // Every 0.5 s, sends a lightning bolt from the vapor to a random point around it, offset by whole yards
+    // from -9 to +10 on each axis, as in sniffs. The aura's effect value is the bolt's spell id, 45959 Astral
+    // Storm. Visual only.
+    void OnPeriodic(AuraEffect const* aurEff)
+    {
+        Unit* target = GetTarget();
+        target->CastSpell(target->GetPositionX() + irand(-9, 10), target->GetPositionY() + irand(-9, 10),
+            target->GetPositionZ() + irand(-9, 10), aurEff->GetAmount(), true);
+    }
+
+    void Register() override
+    {
+        OnEffectPeriodic += AuraEffectPeriodicFn(spell_kaelthas_nether_vapor_lightning::OnPeriodic, EFFECT_0,
+            SPELL_AURA_PERIODIC_DUMMY);
+    }
+};
+
+// 35880 - Nether Vapor
+class spell_kaelthas_nether_vapor_target_player : public SpellScript
+{
+    PrepareSpellScript(spell_kaelthas_nether_vapor_target_player);
+
+    // In sniffs, a vapor heads for a player right after about 20% of its 35879 ticks, which trigger this spell,
+    // and picks no particular player. That this spell does the picking is inferred from that timing.
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        if (!roll_chance_i(20))
+        {
+            targets.clear();
+            return;
+        }
+
+        Acore::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleScriptEffect(SpellEffIndex /*effIndex*/)
+    {
+        if (Creature* vapor = GetCaster()->ToCreature())
+            vapor->AI()->SetGUID(GetHitUnit()->GetGUID(), DATA_NETHER_VAPOR_TARGET);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(
+            spell_kaelthas_nether_vapor_target_player::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_kaelthas_nether_vapor_target_player::HandleScriptEffect, EFFECT_0,
+            SPELL_EFFECT_SCRIPT_EFFECT);
     }
 };
 
@@ -1199,14 +1448,19 @@ void AddSC_boss_kaelthas()
     RegisterTheEyeAI(npc_capernian);
     RegisterTheEyeAI(npc_telonicus);
     RegisterTheEyeAI(npc_thaladred);
+    RegisterTheEyeAI(npc_kaelthas_nether_vapor);
     RegisterSpellScript(spell_kaelthas_remote_toy);
     RegisterSpellScript(spell_kaelthas_summon_weapons);
     RegisterSpellScript(spell_kaelthas_mind_control);
     RegisterSpellScript(spell_kaelthas_burn);
     RegisterSpellScript(spell_kaelthas_flame_strike);
     RegisterSpellScript(spell_kaelthas_gravity_lapse);
+    RegisterSpellScript(spell_kaelthas_gravity_lapse_knockback);
     RegisterSpellScript(spell_kaelthas_nether_beam);
     RegisterSpellScript(spell_kaelthas_summon_nether_vapor);
+    RegisterSpellScript(spell_kaelthas_summon_nether_vapor_effect);
+    RegisterSpellScript(spell_kaelthas_nether_vapor_lightning);
+    RegisterSpellScript(spell_kaelthas_nether_vapor_target_player);
     RegisterSpellScript(spell_kael_pyroblast);
     RegisterSpellScript(spell_kaelthas_remove_enchanted_weapons);
     RegisterSpellScript(spell_kaelthas_kael_explodes);

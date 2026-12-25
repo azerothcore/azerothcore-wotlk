@@ -522,6 +522,11 @@ bool ChatHandler::HasSession() const
     return true;
 }
 
+void ChatHandler::UseSessionOf(Player const* player)
+{
+    m_session = player->GetSession();
+}
+
 void ChatHandler::DoForAllValidSessions(std::function<void(Player*)> exec)
 {
     WorldSessionMgr::SessionMap const& sessionMap = sWorldSessionMgr->GetAllSessions();

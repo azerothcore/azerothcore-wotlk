@@ -21,7 +21,8 @@
 #include "Common.h"
 #include "Optional.h"
 #include <array>
-#include <fstream>
+#include <cstddef>
+#include <cstdio>
 #include <memory>
 #include <vector>
 
@@ -134,90 +135,6 @@ static_assert(sizeof(map_liquidLayerHeader) == 16, "Unexpected map_liquidLayerHe
 // Loaded map data structures
 // ******************************************
 
-struct LoadedAreaData
-{
-    typedef std::array<uint16, 16 * 16> AreaMapType;
-
-    uint16 gridArea;
-    std::unique_ptr<AreaMapType> areaMap;
-};
-
-struct LoadedHeightData
-{
-    struct FlightBounds
-    {
-        std::array<int16, 9> maxHeights;
-        std::array<int16, 9> minHeights;
-    };
-
-    struct Uint16HeightData
-    {
-        typedef std::array<uint16, 129 * 129> V9Type;
-        typedef std::array<uint16, 128 * 128> V8Type;
-
-        V9Type v9;
-        V8Type v8;
-        float gridIntHeightMultiplier;
-    };
-
-    struct Uint8HeightData
-    {
-        typedef std::array<uint8, 129 * 129> V9Type;
-        typedef std::array<uint8, 128 * 128> V8Type;
-
-        V9Type v9;
-        V8Type v8;
-        float gridIntHeightMultiplier;
-    };
-
-    struct FloatHeightData
-    {
-        typedef std::array<float, 129 * 129> V9Type;
-        typedef std::array<float, 128 * 128> V8Type;
-
-        V9Type v9;
-        V8Type v8;
-    };
-
-    float gridHeight;
-    std::unique_ptr<Uint16HeightData> uint16HeightData;
-    std::unique_ptr<Uint8HeightData> uint8HeightData;
-    std::unique_ptr<FloatHeightData> floatHeightData;
-    std::unique_ptr<FlightBounds> flightBounds;
-};
-
-struct LoadedLiquidLayer
-{
-    uint64 existsMask{ 0 };
-    float  liquidLevel{ INVALID_HEIGHT };
-    uint16 liquidEntry{ 0 };
-    uint8  liquidFlags{ 0 };
-    uint8  offsetX{ 0 };
-    uint8  offsetY{ 0 };
-    uint8  width{ 0 };
-    uint8  height{ 0 };
-    std::vector<float> heights;
-};
-
-struct LoadedLiquidChunk
-{
-    uint64 deepMask{ 0 };
-    uint64 fishableMask{ 0 };
-    std::vector<LoadedLiquidLayer> layers;
-};
-
-struct LoadedLiquidData
-{
-    std::array<std::unique_ptr<LoadedLiquidChunk>, 16 * 16> chunks;
-};
-
-struct LoadedHoleData
-{
-    typedef std::array<uint16, 16 * 16> HolesType;
-
-    HolesType holes;
-};
-
 enum LiquidStatus : uint32
 {
     LIQUID_MAP_NO_WATER     = 0x00000000,
@@ -254,36 +171,106 @@ enum class TerrainMapDataReadResult
 
 class GridTerrainData
 {
-    bool LoadAreaData(std::ifstream& fileStream, uint32 const offset);
-    bool LoadHeightData(std::ifstream& fileStream, uint32 const offset);
-    bool LoadLiquidData(std::ifstream& fileStream, uint32 const offset, uint32 const size);
-    bool LoadHolesData(std::ifstream& fileStream, uint32 const offset);
-    bool LoadImpassableData(std::ifstream& fileStream, uint32 const offset);
+    using AreaMapType = std::array<uint16, 16 * 16>;
+    using HolesType = std::array<uint16, 16 * 16>;
+    using ImpassableType = std::array<uint64, 4>;
 
-    std::unique_ptr<LoadedAreaData> _loadedAreaData;
-    std::unique_ptr<LoadedHeightData> _loadedHeightData;
-    std::unique_ptr<LoadedLiquidData> _loadedLiquidData;
-    std::unique_ptr<LoadedHoleData> _loadedHoleData;
-    std::unique_ptr<std::array<uint64, 4>> _loadedImpassableData;
+    static constexpr std::size_t V9_COUNT = 129 * 129;
+    static constexpr std::size_t V8_COUNT = 128 * 128;
+    static constexpr std::size_t HEIGHT_TOTAL_COUNT = V9_COUNT + V8_COUNT;
+
+    struct FlightBounds
+    {
+        std::array<int16, 9> maxHeights;
+        std::array<int16, 9> minHeights;
+    };
+
+    struct LiquidLayer
+    {
+        uint64 existsMask{ 0 };
+        float  liquidLevel{ INVALID_HEIGHT };
+        uint16 liquidEntry{ 0 };
+        uint8  liquidFlags{ 0 };
+        uint8  offsetX{ 0 };
+        uint8  offsetY{ 0 };
+        uint8  width{ 0 };
+        uint8  height{ 0 };
+        std::vector<float> heights;
+    };
+
+    struct LiquidChunk
+    {
+        uint64 deepMask{ 0 };
+        uint64 fishableMask{ 0 };
+        std::vector<LiquidLayer> layers;
+    };
+
+    using LiquidChunksType = std::array<std::unique_ptr<LiquidChunk>, 16 * 16>;
+
+    enum class HeightDataType : uint8
+    {
+        None,
+        Flat,
+        Uint16,
+        Uint8,
+        Float
+    };
+
+    bool LoadAreaData(FILE* file, uint32 const offset);
+    bool LoadHeightData(FILE* file, uint32 const offset);
+    bool LoadLiquidData(FILE* file, uint32 const offset, uint32 const size);
+    bool LoadHolesData(FILE* file, uint32 const offset);
+    bool LoadImpassableData(FILE* file, uint32 const offset);
 
     bool isHole(int row, int col) const;
     float getFlightBoundsHeight(float x, float y, std::array<int16, 9> const& heights) const;
+    static float SampleLayerHeight(LiquidLayer const& layer, uint32 rx, uint32 ry, float fracCol, float fracRow);
 
-    // Get height functions and pointers
-    typedef float (GridTerrainData::* GetHeightPtr) (float x, float y) const;
-    GetHeightPtr _gridGetHeight;
+    float getHeightFromFlat(float x, float y) const;
     float getHeightFromFloat(float x, float y) const;
     float getHeightFromUint16(float x, float y) const;
     float getHeightFromUint8(float x, float y) const;
-    float getHeightFromFlat(float x, float y) const;
+
+    // Inline scalar metadata (avoids extra wrapper heap allocations and pointer chases on hot queries)
+    float _gridHeight{INVALID_HEIGHT};
+    float _gridIntHeightMultiplier{0.0f};
+    uint16 _gridArea{0};
+    HeightDataType _heightType{HeightDataType::None};
+    bool _hasAreaData{false};
+
+    // Contiguous V9 followed immediately by V8 in a single allocation
+    std::unique_ptr<std::byte[]> _heightBuffer;
+    std::unique_ptr<FlightBounds> _flightBounds;
+    std::unique_ptr<AreaMapType> _areaMap;
+    std::unique_ptr<LiquidChunksType> _liquidChunks;
+    std::unique_ptr<HolesType> _holes;
+    std::unique_ptr<ImpassableType> _impassableData;
 
 public:
-    GridTerrainData();
-    ~GridTerrainData() { };
+    GridTerrainData() = default;
+    ~GridTerrainData() = default;
+    GridTerrainData(GridTerrainData&&) noexcept = default;
+    GridTerrainData& operator=(GridTerrainData&&) noexcept = default;
     TerrainMapDataReadResult Load(std::string const& mapFileName);
 
     uint16 getArea(float x, float y) const;
-    inline float getHeight(float x, float y) const { return (this->*_gridGetHeight)(x, y); }
+    inline float getHeight(float x, float y) const
+    {
+        if (_heightType == HeightDataType::Uint16) [[likely]]
+            return getHeightFromUint16(x, y);
+
+        switch (_heightType)
+        {
+            case HeightDataType::Flat:
+                return _holes ? getHeightFromFlat(x, y) : _gridHeight;
+            case HeightDataType::Uint8:
+                return getHeightFromUint8(x, y);
+            case HeightDataType::Float:
+                return getHeightFromFloat(x, y);
+            default:
+                return INVALID_HEIGHT;
+        }
+    }
     float getMinHeight(float x, float y) const;
     float getMaxHeight(float x, float y) const;
     float getLiquidLevel(float x, float y) const;

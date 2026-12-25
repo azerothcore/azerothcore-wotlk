@@ -49,6 +49,7 @@ jobs:
             compiler:
               CC: clang-18
               CXX: clang++-18
+            pr_testing: true
           - os: ubuntu-26.04
             compiler:
               CC: clang-21
@@ -63,3 +64,4 @@ jobs:
           CC: ${{ matrix.compiler.CC }}
           CXX: ${{ matrix.compiler.CXX }}
           pch: true
+          testing: ${{ matrix.pr_testing || github.event_name != 'pull_request' }}

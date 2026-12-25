@@ -18,7 +18,9 @@
 #include "AccountMgr.h"
 #include "GameTime.h"
 #include "InstancePackets.h"
+#include "Mail.h"
 #include "MapMgr.h"
+#include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
@@ -218,6 +220,7 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 if (!map || map->ToInstanceMap()->Reset(method))
                 {
                     p->SendResetInstanceSuccess(instanceSave->GetMapId());
+                    p->CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     toUnbind.push_back(instanceSave);
                 }
                 else
@@ -253,6 +256,7 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 if (!map || map->ToInstanceMap()->Reset(method))
                 {
                     p->SendResetInstanceSuccess(instanceSave->GetMapId());
+                    p->CancelSummonTo(instanceSave->GetMapId(), instanceSave->GetInstanceId());
                     toUnbind.push_back(instanceSave);
                 }
                 else
@@ -371,10 +375,29 @@ void Player::UpdatePvPFlag(time_t currTime)
     if (!IsPvP())
         return;
 
-    if (pvpInfo.EndTimer == 0 || pvpInfo.IsHostile)
+    if (pvpInfo.EndTimer == 0)
         return;
 
-    if (currTime < (pvpInfo.EndTimer + 300 + 5))
+    bool const isOver = currTime >= pvpInfo.EndTimer + 300 + 5;
+
+    // While the player has PvP turned on, EndTimer only tells how recent the last fight is
+    if (HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+    {
+        if (isOver)
+            pvpInfo.EndTimer = 0;
+
+        return;
+    }
+
+    // The full timer starts when the player leaves the hostile area
+    if (pvpInfo.IsHostile)
+    {
+        pvpInfo.EndTimer = currTime;
+        RemovePlayerFlag(PLAYER_FLAGS_PVP_TIMER);
+        return;
+    }
+
+    if (!isOver)
     {
         if (currTime > (pvpInfo.EndTimer + 4) && !HasPlayerFlag(PLAYER_FLAGS_PVP_TIMER))
             SetPlayerFlag(PLAYER_FLAGS_PVP_TIMER);
@@ -395,11 +418,9 @@ void Player::UpdateFFAPvPFlag(time_t currTime)
     pvpInfo.FFAPvPEndTimer = time_t(0);
     if (HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
     {
-        RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
+        SetPvPStateFlag(UNIT_BYTE2_FLAG_FFA_PVP, false);
         sScriptMgr->OnPlayerFfaPvpStateUpdate(this, false);
     }
-    for (ControlSet::iterator itr = m_Controlled.begin(); itr != m_Controlled.end(); ++itr)
-        (*itr)->RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP);
 
     // xinef: iterate attackers
     AttackerSet toRemove;

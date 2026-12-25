@@ -131,6 +131,7 @@ World::World()
     _nextCalendarOldEventsDeletionTime = 0s;
     _nextGuildReset = 0s;
     _defaultDbcLocale = LOCALE_enUS;
+    _availableDbcLocaleMask = 0;
     _mail_expire_check_timer = 0s;
     _isClosed = false;
     _cleaningFlags = 0;
@@ -588,6 +589,9 @@ void World::SetInitialWorldSettings()
     LOG_INFO("server.loading", "Loading Gameobject Data...");
     sObjectMgr->LoadGameobjects();
 
+    LOG_INFO("server.loading", "Loading Spawn Entries...");
+    sObjectMgr->LoadSpawnEntries();                                // must be after LoadCreatures(), LoadGameobjects()
+
     LOG_INFO("server.loading", "Loading Spawn Group Data...");
     sObjectMgr->LoadSpawnGroups();                                 // must be after LoadCreatures() and LoadGameobjects()
 
@@ -690,6 +694,9 @@ void World::SetInitialWorldSettings()
     LOG_INFO("server.loading", "Loading Enchant Custom Attributes...");
     sSpellMgr->LoadEnchantCustomAttr();
 
+    LOG_INFO("server.loading", "Loading Use Spell Enchantment Spells...");
+    sSpellMgr->LoadUseSpellEnchantmentSpells();
+
     LOG_INFO("server.loading", "Loading linked Spells...");
     sSpellMgr->LoadSpellLinked();
 
@@ -760,11 +767,11 @@ void World::SetInitialWorldSettings()
 
     LOG_INFO("server.loading", "Loading Reserved Names...");
     sObjectMgr->LoadReservedPlayerNamesDB();
-    sObjectMgr->LoadReservedPlayerNamesDBC(); // Needs to be after LoadReservedPlayerNamesDB()
+    sObjectMgr->LoadReservedPlayerNamesDBC();
 
     LOG_INFO("server.loading", "Loading Profanity Names...");
     sObjectMgr->LoadProfanityNamesFromDB();
-    sObjectMgr->LoadProfanityNamesFromDBC(); // Needs to be after LoadProfanityNamesFromDB()
+    sObjectMgr->LoadProfanityNamesFromDBC();
 
     LOG_INFO("server.loading", "Loading Chat Filter...");
     sObjectMgr->LoadChatFilter();
@@ -1256,6 +1263,11 @@ void World::Update(uint32 diff)
     }
 
     sGroupMgr->ProcessPendingEndRolls();
+
+    {
+        METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update groups"));
+        sGroupMgr->Update(diff);
+    }
 
     if (getBoolConfig(CONFIG_AUTOBROADCAST))
     {
@@ -1812,19 +1824,17 @@ void World::InitRandomBGResetTime()
 
 void World::InitCalendarOldEventsDeletionTime()
 {
-    Seconds currentDeletionTime = Seconds(sWorldState->getWorldState(WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME));
-    Seconds nextDeletionTime = currentDeletionTime > 0s ? currentDeletionTime : Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, getIntConfig(CONFIG_CALENDAR_DELETE_OLD_EVENTS_HOUR)));
+    Seconds wstime = Seconds(sWorldState->getWorldState(WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME));
+    _nextCalendarOldEventsDeletionTime = wstime > 0s ? wstime : Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, getIntConfig(CONFIG_CALENDAR_DELETE_OLD_EVENTS_HOUR)));
 
-    if (currentDeletionTime == 0s)
-    {
-        sWorldState->setWorldState(WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME, nextDeletionTime.count());
-    }
+    if (wstime == 0s)
+        sWorldState->setWorldState(WORLD_STATE_CUSTOM_DAILY_CALENDAR_DELETION_OLD_EVENTS_TIME, _nextCalendarOldEventsDeletionTime.count());
 }
 
 void World::InitGuildResetTime()
 {
     Seconds wstime = Seconds(sWorldState->getWorldState(WORLD_STATE_CUSTOM_GUILD_DAILY_RESET_TIME));
-    _nextGuildReset = wstime > 0s ? wstime : Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, 6));
+    _nextGuildReset = wstime > 0s ? wstime : Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, getIntConfig(CONFIG_GUILD_RESET_HOUR)));
 
     if (wstime == 0s)
     {
@@ -1952,7 +1962,7 @@ void World::ResetGuildCap()
 {
     LOG_INFO("server.worldserver", "Guild Daily Cap reset.");
 
-    _nextGuildReset = Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, 6));
+    _nextGuildReset = Seconds(Acore::Time::GetNextTimeWithDayAndHour(-1, getIntConfig(CONFIG_GUILD_RESET_HOUR)));
     sWorldState->setWorldState(WORLD_STATE_CUSTOM_GUILD_DAILY_RESET_TIME, _nextGuildReset.count());
 
     sGuildMgr->ResetTimes();

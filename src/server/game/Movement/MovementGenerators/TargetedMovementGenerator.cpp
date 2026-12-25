@@ -274,7 +274,8 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 
     // periodically check if we're already in the expected range...
     i_recheckDistance.Update(time_diff);
-    if (i_recheckDistance.Passed())
+    bool const recheck = i_recheckDistance.Passed();
+    if (recheck)
     {
         i_recheckDistance.Reset(400); // Sniffed value
 
@@ -321,7 +322,9 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         return true;
 
     // if the target moved, we have to consider whether to adjust
-    if (!_lastTargetPosition || target->GetPosition() != _lastTargetPosition.value() || mutualChase != _mutualChase || !owner->IsWithinLOSInMap(target))
+    // lost sight alone only matters once stopped, a running spline is already heading for the target
+    if (!_lastTargetPosition || target->GetPosition() != _lastTargetPosition.value() || mutualChase != _mutualChase
+        || (recheck && !owner->HasUnitState(UNIT_STATE_CHASE_MOVE) && !owner->IsWithinLOSInMap(target)))
     {
         _lastTargetPosition = target->GetPosition();
         _mutualChase = mutualChase;
@@ -497,8 +500,8 @@ static Optional<float> GetVelocity(Unit* owner, Unit* target, G3D::Vector3 const
 
     bool isPetLike = owner->IsPet() || owner->IsGuardian() || owner->GetGUID() == target->GetCritterGUID() || owner->GetCharmerOrOwnerGUID() == target->GetGUID();
 
-    // For pets/guardians/critters or creature-to-creature follow: sync with target's speed
-    if (isPetLike || (owner->IsCreature() && target->IsCreature()))
+    // For pets/guardians/critters: sync with target's speed
+    if (isPetLike)
     {
         speed = GetTargetSpeedInMotion(target);
 
@@ -512,6 +515,10 @@ static Optional<float> GetVelocity(Unit* owner, Unit* target, G3D::Vector3 const
             }
         }
     }
+    // Creature following another creature: keep the leader's pace only while it moves. A standing leader
+    // would hand out its walk or run speed, so the follower closes in at its own speed instead.
+    else if (owner->IsCreature() && target->IsCreature() && !target->movespline->Finalized())
+        speed = target->movespline->Velocity();
 
     return speed;
 }

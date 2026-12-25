@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "MoveSplineInit.h"
 #include "ScriptedCreature.h"
 #include "SpellAuras.h"
