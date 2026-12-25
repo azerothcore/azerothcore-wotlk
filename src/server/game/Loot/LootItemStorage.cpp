@@ -237,14 +237,15 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
             if (li.needs_quest && !player->HasQuestForItem(li.itemid, 0, false, &showInLoot) && !showInLoot)
                 li.is_counted = false;
 
-            // non-conditional one-player only items are counted here,
+            // non-conditional one-player only items are counted here if the player can loot them,
             // free for all items are counted in FillFFALoot(),
             // non-ffa conditionals are counted in FillNonQuestNonFFAConditionalLoot()
-            if ((!li.needs_quest && li.conditions.empty() && !li.freeforall) || li.is_counted)
-            {
+            if (!li.needs_quest)
+                li.is_counted = li.conditions.empty() && !li.freeforall &&
+                    li.AllowedForPlayer(player, loot->sourceWorldObjectGUID);
+
+            if (li.is_counted)
                 ++loot->unlootedCount;
-                li.is_counted = true;
-            }
 
             if (li.needs_quest)
             {
