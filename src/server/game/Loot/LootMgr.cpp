@@ -827,25 +827,23 @@ static bool IsAllowedForMasterLootCandidate(LootItem const& item, Group const* g
 
 void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
 {
-    if (!group || !lootSource)
+    if (!lootSource)
         return;
-
-    std::vector<Roll const*> const rolls = group->GetRolls();
 
     auto canGroupGet = [&](LootItem const& item, uint32 slot)
     {
-        auto itr = std::ranges::find_if(rolls, [&](Roll const* roll)
-        {
-            return roll->isValid() && roll->getTarget() == this && roll->itemSlot == slot;
-        });
-        bool const isRolledFor = item.is_blocked && itr != rolls.end();
+        // Not from Group::GetRolls: maps are updated in parallel, and another one can be adding a roll to the group
+        Roll const* roll = item.is_blocked ? GetRollFor(slot) : nullptr;
 
         // Someone can still win it
-        if (isRolledFor && (*itr)->totalPass < (*itr)->totalPlayersRolling)
+        if (roll && roll->totalPass < roll->totalPlayersRolling)
             return true;
 
+        if (!group)
+            return false;
+
         // Without a roll, only the master looter can hand out a blocked item
-        bool const isGivenByMaster = item.is_blocked && !isRolledFor;
+        bool const isGivenByMaster = item.is_blocked && !roll;
         if (isGivenByMaster && group->GetLootMethod() != MASTER_LOOT)
             return false;
 
@@ -1161,13 +1159,21 @@ uint32 Loot::GetSlotFor(uint32 slot, ObjectGuid playerGuid) const
 
 bool Loot::IsRolledFor(uint32 slot) const
 {
+    return GetRollFor(slot) != nullptr;
+}
+
+Roll const* Loot::GetRollFor(uint32 slot) const
+{
     // Only rolls are registered as validator references
     RefMgr<Loot, LootValidatorRef> const& rolls = i_LootValidatorRefMgr;
     for (auto const* ref = rolls.getFirst(); ref; ref = ref->next())
-        if (static_cast<Roll const*>(ref)->itemSlot == slot)
-            return true;
+    {
+        auto const* roll = static_cast<Roll const*>(ref);
+        if (roll->itemSlot == slot)
+            return roll;
+    }
 
-    return false;
+    return nullptr;
 }
 
 uint32 Loot::GetMaxSlotInLootFor(Player* player) const
