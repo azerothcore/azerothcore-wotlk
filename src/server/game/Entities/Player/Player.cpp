@@ -14179,7 +14179,7 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
     if (!qitem && !ffaitem && !conditem && !item->rollWinnerGUID && loot->roundRobinPlayer &&
         loot->roundRobinPlayer != GetGUID())
     {
-        // the loot of a creature, or of a chest with a recipient, follows the group it belongs to
+        // the loot of a creature follows the group it belongs to, and so does a chest the player can't open anymore
         Group const* group = GetGroup();
         bool canOpen = true;
         if (Creature const* creature = ObjectAccessor::GetCreature(*this, GetLootGUID()))
