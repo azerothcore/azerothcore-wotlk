@@ -1152,3 +1152,43 @@ TEST_F(MasterLootGiveTest, TurnDoesNotReserveItemsForEverybody)
     EXPECT_NE(Member->StoreLootItem(0, &Corpse->loot, msg), nullptr);
     EXPECT_NE(Member->StoreLootItem(1, &Corpse->loot, msg), nullptr);
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, RollWinnerTakesTheItemOutOfTurn)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    Corpse->loot.roundRobinPlayer = Master->GetGUID();
+    // below the threshold when the creature died, and rolled for because the leader lowered it before the first open
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, false);
+    item.rollWinnerGUID = Member->GetGUID();
+    ASSERT_EQ(LootWindowItems(Member, GROUP_PERMISSION).size(), 1u);
+
+    InventoryResult msg = EQUIP_ERR_OK;
+    EXPECT_EQ(FarMember->StoreLootItem(0, &Corpse->loot, msg), nullptr);
+    EXPECT_FALSE(item.is_looted);
+    EXPECT_NE(Member->StoreLootItem(0, &Corpse->loot, msg), nullptr);
+    EXPECT_TRUE(item.is_looted);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, CreatureLootFollowsTheGroupItBelongsTo)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    sGroupMgr->AddGroup(GroupObj.get());
+    Corpse->SetLootRecipient(Master);
+    Corpse->loot.roundRobinPlayer = FarMember->GetGUID();
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, false);
+    Member->SetLootGUID(Corpse->GetGUID());
+    Member->SetGroup(nullptr);
+
+    InventoryResult msg = EQUIP_ERR_OK;
+    EXPECT_EQ(Member->StoreLootItem(0, &Corpse->loot, msg), nullptr);
+
+    // without the group, the loot is for the recipient
+    sGroupMgr->RemoveGroup(GroupObj.get());
+    Master->SetGroup(nullptr);
+    EXPECT_EQ(Member->StoreLootItem(0, &Corpse->loot, msg), nullptr);
+    EXPECT_FALSE(item.is_looted);
+    EXPECT_NE(Master->StoreLootItem(0, &Corpse->loot, msg), nullptr);
+    EXPECT_TRUE(item.is_looted);
+}

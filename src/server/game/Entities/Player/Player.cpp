@@ -14177,8 +14177,15 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
     // The loot window hides the items reserved for the member whose turn it is, see operator<< for LootView
     if (!qitem && !ffaitem && !conditem && loot->roundRobinPlayer && loot->roundRobinPlayer != GetGUID())
     {
-        LootMethod const lootMethod = GetGroup() ? GetGroup()->GetLootMethod() : FREE_FOR_ALL;
-        if (lootMethod == ROUND_ROBIN || (lootMethod != FREE_FOR_ALL && item->is_underthreshold))
+        // a creature's loot follows the group it belongs to, or only its recipient if that group is gone
+        Creature const* creature = ObjectAccessor::GetCreature(*this, GetLootGUID());
+        Group const* group = creature ? creature->GetLootRecipientGroup() : GetGroup();
+        LootMethod lootMethod = creature && creature->GetLootRecipient() != this ? GROUP_LOOT : FREE_FOR_ALL;
+        if (group)
+            lootMethod = group->GetLootMethod();
+
+        if (lootMethod == ROUND_ROBIN ||
+            (lootMethod != FREE_FOR_ALL && item->is_underthreshold && !item->rollWinnerGUID))
         {
             SendLootRelease(GetLootGUID());
             return nullptr;
