@@ -15,12 +15,23 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Creature.h"
 #include "CreatureScript.h"
+#include "Duration.h"
+#include "EventMap.h"
+#include "Map.h"
+#include "MotionMaster.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SharedDefines.h"
+#include "SpellAuraDefines.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
-#include "SpellInfo.h"
+#include "TemporarySummon.h"
+#include "ThreatManager.h"
+#include "Unit.h"
 #include "halls_of_lightning.h"
 
 enum IonarSpells
@@ -33,37 +44,45 @@ enum IonarSpells
     SPELL_SUMMON_SPARK              = 52746,
     SPELL_SPARK_DESPAWN             = 52776,
 
-    //Spark of Ionar
+    // Spark of Ionar
     SPELL_SPARK_VISUAL_TRIGGER      = 52667,
     SPELL_RANDOM_LIGHTNING          = 52663,
 };
 
-enum IonarOther
+enum IonarNPCs
 {
-    // NPCs
     NPC_SPARK_OF_IONAR              = 28926,
+};
 
-    // Actions
+enum IonarActions
+{
     ACTION_CALLBACK                 = 1,
     ACTION_SPARK_DESPAWN            = 2,
 };
 
-enum Yells
+enum IonarTexts
 {
     SAY_AGGRO                       = 0,
     SAY_SPLIT                       = 1,
     SAY_SLAY                        = 2,
-    SAY_DEATH                       = 3
+    SAY_DEATH                       = 3,
 };
 
 enum IonarEvents
 {
     EVENT_BALL_LIGHTNING            = 1,
     EVENT_STATIC_OVERLOAD           = 2,
-    EVENT_CHECK_HEALTH              = 3,
-    EVENT_CALL_SPARKS               = 4,
-    EVENT_RESTORE                   = 5,
-    EVENT_CHANGE_TARGET             = 6,
+    EVENT_CALL_SPARKS               = 3,
+    EVENT_RESTORE                   = 4,
+
+    // Spark of Ionar
+    EVENT_CHANGE_TARGET             = 5,
+};
+
+enum IonarPhases
+{
+    PHASE_NORMAL                    = 1,
+    PHASE_DISPERSED                 = 2,
 };
 
 struct boss_ionar : public BossAI
@@ -80,24 +99,21 @@ struct boss_ionar : public BossAI
         });
     }
 
-    void ScheduleEvents(bool spark)
+    void ScheduleEvents()
     {
-        events.SetPhase(1);
-        if (!spark)
-            events.RescheduleEvent(EVENT_CHECK_HEALTH, 1s, 0, 1);
-
-        events.RescheduleEvent(EVENT_BALL_LIGHTNING, 7s, 11s, 0, 1);
-        events.RescheduleEvent(EVENT_STATIC_OVERLOAD, 6s, 12s, 0, 1);
+        events.SetPhase(PHASE_NORMAL);
+        events.RescheduleEvent(EVENT_BALL_LIGHTNING, 7s, 11s, 0, PHASE_NORMAL);
+        events.RescheduleEvent(EVENT_STATIC_OVERLOAD, 6s, 12s, 0, PHASE_NORMAL);
     }
 
     void JustEngagedWith(Unit* who) override
     {
         _JustEngagedWith(who);
         Talk(SAY_AGGRO);
-        ScheduleEvents(false);
+        ScheduleEvents();
     }
 
-    void JustDied(Unit*) override
+    void JustDied(Unit* /*killer*/) override
     {
         _JustDied();
         Talk(SAY_DEATH);
@@ -130,16 +146,16 @@ struct boss_ionar : public BossAI
                 spark->SetUnitFlag(UNIT_FLAG_PACIFIED | UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_NON_ATTACKABLE);
                 spark->SetHomePosition(me->GetPosition());
 
-                if (Player* tgt = SelectTargetFromPlayerList(100))
-                    spark->GetMotionMaster()->MoveFollow(tgt, 0.0f, 0.0f, MOTION_SLOT_CONTROLLED);
+                if (Player* target = SelectTargetFromPlayerList(100.0f))
+                    spark->GetMotionMaster()->MoveFollow(target, 0.0f, 0.0f, MOTION_SLOT_CONTROLLED);
             }
         }
 
         me->SetVisible(false);
         me->SetControlled(true, UNIT_STATE_STUNNED);
 
-        events.SetPhase(2);
-        events.ScheduleEvent(EVENT_CALL_SPARKS, 20s, 0, 2);
+        events.SetPhase(PHASE_DISPERSED);
+        events.ScheduleEvent(EVENT_CALL_SPARKS, 20s, 0, PHASE_DISPERSED);
     }
 
     void UpdateAI(uint32 diff) override
@@ -163,20 +179,24 @@ struct boss_ionar : public BossAI
                 events.Repeat(9s, 14s);
                 break;
             case EVENT_CALL_SPARKS:
-                {
-                    EntryCheckPredicate pred(NPC_SPARK_OF_IONAR);
-                    summons.DoAction(ACTION_CALLBACK, pred);
-                    events.ScheduleEvent(EVENT_RESTORE, 5s, 0, 2);
-                    return;
-                }
+            {
+                EntryCheckPredicate pred(NPC_SPARK_OF_IONAR);
+                summons.DoAction(ACTION_CALLBACK, pred);
+                events.ScheduleEvent(EVENT_RESTORE, 5s, 0, PHASE_DISPERSED);
+                return;
+            }
             case EVENT_RESTORE:
+            {
                 EntryCheckPredicate pred(NPC_SPARK_OF_IONAR);
                 summons.DoAction(ACTION_SPARK_DESPAWN, pred);
 
                 me->SetVisible(true);
                 me->SetControlled(false, UNIT_STATE_STUNNED);
-                ScheduleEvents(true);
+                ScheduleEvents();
                 return;
+            }
+            default:
+                break;
         }
 
         DoMeleeAttackIfReady();
@@ -185,40 +205,43 @@ struct boss_ionar : public BossAI
 
 struct npc_spark_of_ionar : public ScriptedAI
 {
-    npc_spark_of_ionar(Creature* creature) : ScriptedAI(creature) { }
+    npc_spark_of_ionar(Creature* creature) : ScriptedAI(creature), _isReturning(false) { }
 
-    void MoveInLineOfSight(Unit*) override { }
-    void AttackStart(Unit*  /*who*/) override { }
+    void MoveInLineOfSight(Unit* /*who*/) override { }
+    void AttackStart(Unit* /*who*/) override { }
 
     void Reset() override
     {
-        returning = false;
-        _events.ScheduleEvent(EVENT_CHANGE_TARGET, 3s);
+        _isReturning = false;
+        events.ScheduleEvent(EVENT_CHANGE_TARGET, 3s);
     }
 
-    void DamageTaken(Unit*, uint32& damage, DamageEffectType, SpellSchoolMask) override
+    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damagetype*/, SpellSchoolMask /*damageSchoolMask*/) override
     {
         damage = 0;
     }
 
     void UpdateAI(uint32 diff) override
     {
-        if (returning)
+        if (_isReturning)
             return;
 
-        _events.Update(diff);
+        events.Update(diff);
 
-        while (uint32 eventId = _events.ExecuteEvent())
+        while (uint32 eventId = events.ExecuteEvent())
         {
             switch (eventId)
             {
                 case EVENT_CHANGE_TARGET:
-                    if (Player* tgt = SelectTargetFromPlayerList(100))
+                    if (Player* target = SelectTargetFromPlayerList(100.0f))
                     {
                         me->GetMotionMaster()->Clear();
-                        me->GetMotionMaster()->MoveFollow(tgt, 0.0f, 0.0f, MOTION_SLOT_CONTROLLED);
+                        me->GetMotionMaster()->MoveFollow(target, 0.0f, 0.0f, MOTION_SLOT_CONTROLLED);
                     }
-                    _events.Repeat(3s);
+
+                    events.Repeat(3s);
+                    break;
+                default:
                     break;
             }
         }
@@ -228,26 +251,25 @@ struct npc_spark_of_ionar : public ScriptedAI
     {
         if (param == ACTION_CALLBACK)
         {
-            _events.Reset();
+            events.Reset();
             me->SetSpeed(MOVE_RUN, 2.5f);
             me->GetThreatMgr().ClearAllThreat();
             me->CombatStop(true);
             me->GetMotionMaster()->MoveTargetedHome();
-            returning = true;
+            _isReturning = true;
         }
         else if (param == ACTION_SPARK_DESPAWN)
         {
             me->GetMotionMaster()->MoveIdle();
 
             me->RemoveAllAuras();
-            me->CastSpell(me, SPELL_SPARK_DESPAWN, true);
+            DoCastSelf(SPELL_SPARK_DESPAWN, true);
             me->DespawnOrUnsummon(1s);
         }
     }
 
-    private:
-        EventMap _events;
-        bool returning;
+private:
+    bool _isReturning;
 };
 
 // 52658, 59795 - Static Overload
@@ -265,9 +287,9 @@ class spell_ionar_static_overload : public AuraScript
         if (GetTargetApplication()->GetRemoveMode() != AURA_REMOVE_BY_EXPIRE)
             return;
 
-        if (Unit* target = GetTarget())
-            if (target->GetMap() && !target->GetMap()->IsHeroic())
-                target->CastSpell(target, SPELL_STATIC_OVERLOAD_KNOCK, true);
+        Unit* target = GetTarget();
+        if (!target->GetMap()->IsHeroic())
+            target->CastSpell(target, SPELL_STATIC_OVERLOAD_KNOCK, true);
     }
 
     void Register() override
