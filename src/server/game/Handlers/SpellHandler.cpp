@@ -661,7 +661,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         if (Unit* target = targets.GetUnitTarget())
             if (mover->IsFriendlyTo(target))
             {
-                SpellInfo const* actualSpellInfo = spellInfo->GetAuraRankForLevel(target->GetLevel());
+                SpellInfo const* actualSpellInfo = spellInfo->GetAuraRankForLevel(target->GetLevelForAuraRank());
 
                 // if rank not found then function return nullptr but in explicit cast case original spell can be casted and later failed with appropriate error message
                 if (actualSpellInfo)
