@@ -38,6 +38,7 @@ class SpellScript;
 class SpellEvent;
 class ByteBuffer;
 class BasicEvent;
+enum InventoryResult : uint8;
 
 namespace Acore
 {
@@ -515,6 +516,7 @@ public:
 
     static void WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo const* spellInfo, uint8 castCount,
         SpellCastResult result, SpellCustomErrors customError, uint32* param1 = nullptr, uint32* param2 = nullptr);
+    static SpellCastResult ReportCreateItemError(Player* caster, uint32 itemId, InventoryResult msg);
     static void SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result,
         SpellCustomErrors customError = SPELL_CUSTOM_ERROR_NONE, uint32* param1 = nullptr, uint32* param2 = nullptr);
     void SendCastResult(SpellCastResult result, uint32* param1 = nullptr, uint32* param2 = nullptr);
@@ -848,6 +850,9 @@ public:
     std::function<void()> _spellGoCallback;
 
     ByteBuffer* m_effectExecuteData[MAX_SPELL_EFFECTS];
+
+ private:
+    uint32 _castResultParam = 0;    // first extra value of a cast result that a script returns
 };
 
 namespace Acore

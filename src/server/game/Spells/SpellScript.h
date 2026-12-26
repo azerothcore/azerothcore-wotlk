@@ -483,6 +483,9 @@ public:
     void Cancel(); // pussywizard
 
     void SetCustomCastResultMessage(SpellCustomErrors result);
+
+    // First extra value of the returned cast result, e.g. the item limit category of SPELL_FAILED_TOO_MANY_OF_ITEM
+    void SetCastResultParam(uint32 param);
 };
 
 // AuraScript interface - enum used for runtime checks of script function calls

@@ -688,6 +688,18 @@ void SpellScript::SetCustomCastResultMessage(SpellCustomErrors result)
     m_spell->m_customError = result;
 }
 
+void SpellScript::SetCastResultParam(uint32 param)
+{
+    if (!IsInCheckCastHook())
+    {
+        LOG_ERROR("spells.scripts", "Script: `{}` Spell: `{}`: function SpellScript::SetCastResultParam was called "
+            "while spell not in check cast phase!", m_scriptName->c_str(), m_scriptSpellId);
+        return;
+    }
+
+    m_spell->_castResultParam = param;
+}
+
 SpellValue const* SpellScript::GetSpellValue()
 {
     return m_spell->m_spellValue;
