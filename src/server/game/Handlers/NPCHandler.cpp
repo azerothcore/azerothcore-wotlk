@@ -613,8 +613,9 @@ void WorldSession::HandleBuyStableSlot(WorldPacket& recvData)
 
     recvData >> npcGUID;
 
-    if (!CheckStableMaster(npcGUID))
+    if (!GetPlayer()->GetNPCIfCanInteractWith(npcGUID, UNIT_NPC_FLAG_STABLEMASTER))
     {
+        LOG_DEBUG("network.opcode", "Stablemaster ({}) not found or you can't interact with him.", npcGUID.ToString());
         SendStableResult(STABLE_ERR_STABLE);
         return;
     }

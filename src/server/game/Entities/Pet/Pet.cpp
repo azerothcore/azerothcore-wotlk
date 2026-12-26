@@ -1595,7 +1595,7 @@ void Pet::_LoadAuras(PreparedQueryResult result, uint32 timediff)
             }
 
             // avoid higher level auras if any, and adjust
-            SpellInfo const* scaledSpellInfo = spellInfo->GetAuraRankForLevel(GetLevel());
+            SpellInfo const* scaledSpellInfo = spellInfo->GetAuraRankForLevel(GetLevelForAuraRank());
             if (scaledSpellInfo != spellInfo)
                 spellInfo = scaledSpellInfo;
 
@@ -2438,13 +2438,7 @@ void Pet::SetActionsDisabled(bool disable)
         return;
 
     _actionsDisabled = disable;
-
-    WorldPackets::Pet::PetMode packet;
-    packet.PetGUID = GetGUID();
-    packet.ReactState = GetReactState();
-    packet.CommandState = GetCharmInfo()->GetCommandState();
-    packet.Flags = disable ? PET_MODE_FLAG_DISABLE_ACTIONS : 0;
-    m_owner->SendDirectMessage(packet.Write());
+    m_owner->SendPetMode(this);
 }
 
 std::string Pet::GenerateActionBarData() const

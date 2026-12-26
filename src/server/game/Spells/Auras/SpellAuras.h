@@ -68,6 +68,7 @@ public:
     bool HasEffect(uint8 effect) const { ASSERT(effect < MAX_SPELL_EFFECTS); return (_flags & (1 << effect)) != 0; }
     bool IsPositive() const { return (_flags & AFLAG_POSITIVE) != 0; }
     bool IsSelfcasted() const { return (_flags & AFLAG_CASTER) != 0; }
+    bool CanBeDispelled(uint32 dispelMask, bool steal = false) const;
     uint8 GetEffectsToApply() const { return _effectsToApply; }
 
     void SetRemoveMode(AuraRemoveMode mode) { _removeMode = mode; }

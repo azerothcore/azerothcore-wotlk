@@ -26,9 +26,11 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "PetDefines.h"
 #include "PetPackets.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellDefines.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -356,13 +358,25 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
 
                 if (guid2)
                     unit_target = ObjectAccessor::GetUnit(*_player, guid2);
-                else if (!spellInfo->IsPositive())
-                    return;
-
-                for (uint32 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                else if (!spellInfo->IsPositive() && spellInfo->NeedsExplicitUnitTarget())
                 {
-                    if (spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_SRC_AREA_ENEMY || spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_DEST_AREA_ENEMY || spellInfo->Effects[i].TargetA.GetTarget() == TARGET_DEST_DYNOBJ_ENEMY)
-                        return;
+                    // One order can go to several units, such as the two spirit wolves
+                    if (pet->GetGUID() == guid1)
+                        pet->SendPetActionFeedback(FEEDBACK_NOTHING_TO_ATT, spellId);
+
+                    return;
+                }
+
+                // The order carries no location, so an area is only possible at a unit target
+                if (!spellInfo->NeedsExplicitUnitTarget())
+                {
+                    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+                    {
+                        Targets const targetA = effect.TargetA.GetTarget();
+                        if (targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY
+                            || targetA == TARGET_DEST_DYNOBJ_ENEMY)
+                            return;
+                    }
                 }
 
                 TriggerCastFlags triggerCastFlags = TRIGGERED_NONE;
@@ -376,10 +390,10 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     bool allow = false;
 
                     // allow casting of spells triggered by clientside periodic trigger auras
-                    if (pet->HasAuraTypeWithTriggerSpell(SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT, spellId))
+                    if (pet->TryConsumeClientPeriodicTrigger(spellId))
                     {
                         allow = true;
-                        triggerCastFlags = TRIGGERED_FULL_MASK;
+                        triggerCastFlags = CLIENT_PERIODIC_TRIGGER_CAST_FLAGS;
                     }
 
                     if (!allow)
@@ -685,11 +699,12 @@ void WorldSession::SendPetNameQuery(ObjectGuid petguid, uint32 petnumber)
 bool WorldSession::CheckStableMaster(ObjectGuid guid)
 {
     // spell case or GM
-    if (guid == GetPlayer()->GetGUID())
+    if (guid.IsEmpty())
     {
         if (!GetPlayer()->IsGameMaster() && !GetPlayer()->HasOpenStableAura())
         {
-            LOG_DEBUG("network.opcode", "Player ({}) attempt open stable in cheating way.", guid.ToString());
+            LOG_DEBUG("network.opcode", "Player ({}) attempt open stable in cheating way.",
+                GetPlayer()->GetGUID().ToString());
             return false;
         }
     }
@@ -1067,11 +1082,14 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // do not cast not learned spells
-    if (!caster->HasSpell(spellId) || spellInfo->IsPassive())
+    if (spellInfo->IsPassive())
+    {
+        recvPacket.rfinish();
         return;
+    }
 
-    if (caster->IsPlayer())
+    bool hasLearnedSpell = caster->HasSpell(spellId);
+    if (hasLearnedSpell && caster->IsPlayer())
     {
         CharmInfo const* charmInfo = caster->GetCharmInfo();
         bool foundOnBar = false;
@@ -1088,8 +1106,27 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
             }
         }
 
-        if (!foundOnBar)
+        hasLearnedSpell = foundOnBar;
+    }
+
+    TriggerCastFlags triggerCastFlags = TRIGGERED_NONE;
+    bool fromClientAura = false;
+
+    // do not cast not learned spells unless triggered by an active client-side periodic aura
+    if (!hasLearnedSpell)
+    {
+        if (caster->TryConsumeClientPeriodicTrigger(spellId))
         {
+            fromClientAura = true;
+            triggerCastFlags = CLIENT_PERIODIC_TRIGGER_CAST_FLAGS;
+        }
+        else
+        {
+            // the aura may have ended while the cast was on its way, the client still waits for an answer
+            WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
+            Spell::WriteCastResultInfo(data, GetPlayer(), spellInfo, castCount, SPELL_FAILED_DONT_REPORT,
+                SPELL_CUSTOM_ERROR_NONE);
+            SendPacket(&data);
             recvPacket.rfinish();
             return;
         }
@@ -1102,7 +1139,7 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     bool SetFollow = caster->HasUnitState(UNIT_STATE_FOLLOW);
     caster->ClearUnitState(UNIT_STATE_FOLLOW);
 
-    Spell* spell = new Spell(caster, spellInfo, TRIGGERED_NONE);
+    Spell* spell = new Spell(caster, spellInfo, triggerCastFlags);
     spell->m_cast_count = castCount;                    // probably pending spell cast
     spell->m_targets = targets;
     spell->LoadScripts();
@@ -1134,7 +1171,7 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     else
     {
         if (!caster->GetCharmInfo() || !caster->GetCharmInfo()->GetForcedSpell())
-            spell->SendPetCastResult(result);
+            spell->SendPetCastResult(fromClientAura ? SPELL_FAILED_DONT_REPORT : result);
 
         if (caster->IsPlayer())
         {

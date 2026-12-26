@@ -33,7 +33,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <openssl/provider.h>
 
 namespace
 {
@@ -49,23 +48,6 @@ constexpr std::array<uint16, 12> CACHE_QUERY_OPCODES =
 constexpr std::array<uint16, 5> OLD_MAP_OPCODES =
 {
     MSG_MOVE_START_FORWARD, CMSG_CAST_SPELL, CMSG_MESSAGECHAT, CMSG_SET_SELECTION, CMSG_GOSSIP_HELLO
-};
-
-class OpenSSLLegacyProviderGuard
-{
-public:
-    OpenSSLLegacyProviderGuard() : _legacy(OSSL_PROVIDER_try_load(nullptr, "legacy", 1)) { }
-
-    ~OpenSSLLegacyProviderGuard()
-    {
-        if (_legacy)
-            OSSL_PROVIDER_unload(_legacy);
-    }
-
-    [[nodiscard]] bool IsLoaded() const { return _legacy != nullptr; }
-
-private:
-    OSSL_PROVIDER* _legacy;
 };
 
 struct LoopbackPair
@@ -253,10 +235,6 @@ TEST_F(FarTeleportSessionTest, InWorldPlayerNeverTimesOut)
 // cppcheck-suppress syntaxError
 TEST_F(FarTeleportSessionTest, DeferredQueriesKeepRecvQueueCountersAndRestoreInOrder)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
     TestPlayer* player = nullptr;
@@ -318,10 +296,6 @@ TEST_F(FarTeleportSessionTest, DeferredQueriesKeepRecvQueueCountersAndRestoreInO
 // cppcheck-suppress syntaxError
 TEST_F(FarTeleportSessionTest, DeferredQueriesRespectPerUpdateBudgetWithoutStarvingLaterPackets)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
     TestPlayer* player = nullptr;

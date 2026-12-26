@@ -1362,6 +1362,9 @@ public:
     // For unit testing - allows populating quest locales without database
     void AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::string title);
     void RemoveQuestLocaleForTest(uint32 entry);
+    // For unit testing - the caller removes the entry before tearing down the fixture
+    void AddCreatureTemplateForTest(CreatureTemplate const& creatureTemplate);
+    void RemoveCreatureTemplateForTest(uint32 entry);
     // For unit testing - the caller owns the quest and removes it before freeing it
     void AddQuestTemplateForTest(Quest* quest);
     void RemoveQuestTemplateForTest(uint32 questId);

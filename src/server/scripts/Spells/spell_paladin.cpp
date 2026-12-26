@@ -22,6 +22,7 @@
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "Unit.h"
 #include "UnitAI.h"
 #include <cmath>
 /*
@@ -1458,8 +1459,9 @@ class spell_pal_hand_of_protection : public SpellScript
     SpellCastResult CheckCast()
     {
         Unit* caster = GetCaster();
+        Unit* target = GetExplTargetUnit();
 
-        if (!caster->GetTarget() || caster->GetTarget() == caster->GetGUID())
+        if (!target || target == caster)
             return SPELL_CAST_OK;
 
         if (caster->HasStunAura())

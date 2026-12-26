@@ -23,6 +23,7 @@ class AuraEffect;
 class Aura;
 class SpellInfo;
 
+#include "Duration.h"
 #include "Spell.h"
 #include "SpellAuras.h"
 
@@ -88,6 +89,8 @@ public:
     int32 GetTotalTicks() const;
     void ResetPeriodic(bool resetPeriodicTimer = false) { if (resetPeriodicTimer) m_periodicTimer = m_amplitude; m_tickNumber = 0;}
     void ResetTicks() { m_tickNumber = 0; }
+    [[nodiscard]] bool TryConsumeClientPeriodicTrigger();
+    [[nodiscard]] bool TryConsumeClientPeriodicTrigger(TimePoint now);
 
     bool IsPeriodic() const { return m_isPeriodic; }
     void SetPeriodic(bool isPeriodic) { m_isPeriodic = isPeriodic; }
@@ -141,6 +144,7 @@ private:
     int32 m_periodicTimer;
     int32 m_amplitude;
     uint32 m_tickNumber;
+    TimePoint _nextClientTriggerTime;
 
     uint8 const m_effIndex;
     bool m_canBeRecalculated;
