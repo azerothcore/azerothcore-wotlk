@@ -3,8 +3,10 @@
 #include "GridDefines.h"
 #include "Log.h"
 #include "MapDefines.h"
+#include <G3D/Plane.h>
 #include <G3D/Ray.h>
 #include <cerrno>
+#include <cmath>
 
 uint16 const holetab_h[4] = { 0x1111, 0x2222, 0x4444, 0x8888 };
 uint16 const holetab_v[4] = { 0x000F, 0x00F0, 0x0F00, 0xF000 };
@@ -49,12 +51,25 @@ TerrainMapDataReadResult GridTerrainData::Load(std::string const& mapFileName)
         return TerrainMapDataReadResult::InvalidHeightData;
 
     // Load liquid data
-    if (header.liquidMapOffset && !loaded.LoadLiquidData(file.get(), header.liquidMapOffset))
-        return TerrainMapDataReadResult::InvalidLiquidData;
+    if (header.liquidMapOffset || header.liquidMapSize)
+    {
+        if (header.liquidMapOffset < sizeof(map_fileheader) ||
+            !loaded.LoadLiquidData(file.get(), header.liquidMapOffset, header.liquidMapSize))
+            return TerrainMapDataReadResult::InvalidLiquidData;
+    }
 
     // Load hole data
     if (header.holesSize && !loaded.LoadHolesData(file.get(), header.holesOffset))
         return TerrainMapDataReadResult::InvalidHoleData;
+
+    // Load impassable chunk bitmask
+    if (header.impassableSize || header.impassableOffset)
+    {
+        if (header.impassableSize != sizeof(ImpassableType) ||
+            header.impassableOffset < sizeof(map_fileheader) ||
+            !loaded.LoadImpassableData(file.get(), header.impassableOffset))
+            return TerrainMapDataReadResult::InvalidImpassableData;
+    }
 
     *this = std::move(loaded);
     return TerrainMapDataReadResult::Success;
@@ -129,101 +144,121 @@ bool GridTerrainData::LoadHeightData(FILE* file, uint32 const offset)
         }
     }
 
-    std::unique_ptr<HeightPlanesType> minHeightPlanes;
+    std::unique_ptr<FlightBounds> flightBounds;
     if (header.flags & MAP_HEIGHT_HAS_FLIGHT_BOUNDS)
     {
-        std::array<int16, 9> maxHeights;
-        std::array<int16, 9> minHeights;
-        if (std::fread(maxHeights.data(), sizeof(maxHeights), 1, file) != 1
-            || std::fread(minHeights.data(), sizeof(minHeights), 1, file) != 1)
+        flightBounds = std::make_unique<FlightBounds>();
+        if (std::fread(flightBounds->maxHeights.data(), sizeof(flightBounds->maxHeights), 1, file) != 1
+            || std::fread(flightBounds->minHeights.data(), sizeof(flightBounds->minHeights), 1, file) != 1)
             return false;
-
-        static uint32 constexpr indices[8][3] =
-        {
-            { 3, 0, 4 },
-            { 0, 1, 4 },
-            { 1, 2, 4 },
-            { 2, 5, 4 },
-            { 5, 8, 4 },
-            { 8, 7, 4 },
-            { 7, 6, 4 },
-            { 6, 3, 4 }
-        };
-
-        static float constexpr boundGridCoords[9][2] =
-        {
-            { 0.0f, 0.0f },
-            { 0.0f, -266.66666f },
-            { 0.0f, -533.33331f },
-            { -266.66666f, 0.0f },
-            { -266.66666f, -266.66666f },
-            { -266.66666f, -533.33331f },
-            { -533.33331f, 0.0f },
-            { -533.33331f, -266.66666f },
-            { -533.33331f, -533.33331f }
-        };
-
-        minHeightPlanes = std::make_unique<HeightPlanesType>();
-        for (uint32 quarterIndex = 0; quarterIndex < minHeightPlanes->size(); ++quarterIndex)
-            (*minHeightPlanes)[quarterIndex] = G3D::Plane(
-                G3D::Vector3(boundGridCoords[indices[quarterIndex][0]][0], boundGridCoords[indices[quarterIndex][0]][1], minHeights[indices[quarterIndex][0]]),
-                G3D::Vector3(boundGridCoords[indices[quarterIndex][1]][0], boundGridCoords[indices[quarterIndex][1]][1], minHeights[indices[quarterIndex][1]]),
-                G3D::Vector3(boundGridCoords[indices[quarterIndex][2]][0], boundGridCoords[indices[quarterIndex][2]][1], minHeights[indices[quarterIndex][2]])
-            );
     }
 
     _gridHeight = header.gridHeight;
     _gridIntHeightMultiplier = multiplier;
     _heightBuffer = std::move(heightBuffer);
-    _minHeightPlanes = std::move(minHeightPlanes);
+    _flightBounds = std::move(flightBounds);
     _heightType = heightType;
     return true;
 }
 
-bool GridTerrainData::LoadLiquidData(FILE* file, uint32 const offset)
+bool GridTerrainData::LoadLiquidData(FILE* file, uint32 const offset, uint32 const size)
 {
+    uint32 remaining = size;
+    if (remaining < sizeof(map_liquidHeader))
+        return false;
+
     if (std::fseek(file, static_cast<long>(offset), SEEK_SET) != 0)
         return false;
 
-    map_liquidHeader header;
+    map_liquidHeader header{};
     if (std::fread(&header, sizeof(header), 1, file) != 1 || header.fourcc != MapLiquidMagic.asUInt)
         return false;
 
-    std::unique_ptr<LiquidCellTypes> cellTypes;
-    if (!(header.flags & MAP_LIQUID_NO_TYPE))
+    remaining -= sizeof(map_liquidHeader);
+
+    if (header.chunkCount > 16 * 16)
+        return false;
+
+    std::unique_ptr<LiquidChunksType> chunks;
+    if (header.chunkCount > 0)
+        chunks = std::make_unique<LiquidChunksType>();
+
+    for (uint16 c = 0; c < header.chunkCount; ++c)
     {
-        cellTypes = std::make_unique<LiquidCellTypes>();
-        if (std::fread(cellTypes->entry.data(), sizeof(cellTypes->entry), 1, file) != 1)
+        if (remaining < sizeof(map_liquidChunkHeader))
             return false;
 
-        if (std::fread(cellTypes->flags.data(), sizeof(cellTypes->flags), 1, file) != 1)
+        map_liquidChunkHeader chunkHeader{};
+        if (std::fread(&chunkHeader, sizeof(chunkHeader), 1, file) != 1)
             return false;
-    }
 
-    bool const hasLiquidMap = !(header.flags & MAP_LIQUID_NO_HEIGHT);
-    std::unique_ptr<float[]> liquidMap;
-    if (hasLiquidMap)
-    {
-        std::size_t const count = static_cast<std::size_t>(header.width) * header.height;
-        if (count > 0)
+        remaining -= sizeof(map_liquidChunkHeader);
+
+        if (chunkHeader.chunkIndex >= 16 * 16 || chunkHeader.layerCount == 0)
+            return false;
+
+        auto chunk = std::make_unique<LiquidChunk>();
+        chunk->deepMask = chunkHeader.deepMask;
+        chunk->fishableMask = chunkHeader.fishableMask;
+        chunk->layers.reserve(chunkHeader.layerCount);
+
+        for (uint16 l = 0; l < chunkHeader.layerCount; ++l)
         {
-            liquidMap = std::make_unique<float[]>(count);
-            if (std::fread(liquidMap.get(), count * sizeof(float), 1, file) != 1)
+            if (remaining < sizeof(map_liquidLayerHeader))
                 return false;
+
+            map_liquidLayerHeader layerHeader{};
+            if (std::fread(&layerHeader, sizeof(layerHeader), 1, file) != 1)
+                return false;
+
+            remaining -= sizeof(map_liquidLayerHeader);
+
+            if (layerHeader.width == 0 || layerHeader.height == 0 ||
+                layerHeader.offsetX + layerHeader.width > 8 ||
+                layerHeader.offsetY + layerHeader.height > 8)
+                return false;
+
+            LiquidLayer layer;
+            layer.existsMask = layerHeader.existsMask;
+            layer.liquidEntry = layerHeader.liquidEntry;
+            layer.liquidFlags = layerHeader.liquidFlags;
+            layer.offsetX = layerHeader.offsetX;
+            layer.offsetY = layerHeader.offsetY;
+            layer.width = layerHeader.width;
+            layer.height = layerHeader.height;
+
+            if (layerHeader.flags & MAP_LIQUID_LAYER_FLAT_HEIGHT)
+            {
+                if (remaining < sizeof(float))
+                    return false;
+
+                if (std::fread(&layer.liquidLevel, sizeof(float), 1, file) != 1)
+                    return false;
+
+                remaining -= sizeof(float);
+            }
+            else
+            {
+                uint32 const vertCount = (static_cast<uint32>(layerHeader.width) + 1) *
+                    (static_cast<uint32>(layerHeader.height) + 1);
+                uint32 const payloadBytes = vertCount * sizeof(float);
+                if (remaining < payloadBytes)
+                    return false;
+
+                layer.heights.resize(vertCount);
+                if (std::fread(layer.heights.data(), payloadBytes, 1, file) != 1)
+                    return false;
+
+                remaining -= payloadBytes;
+            }
+
+            chunk->layers.push_back(std::move(layer));
         }
+
+        (*chunks)[chunkHeader.chunkIndex] = std::move(chunk);
     }
 
-    _liquidGlobalEntry = header.liquidType;
-    _liquidGlobalFlags = header.liquidFlags;
-    _liquidOffX = header.offsetX;
-    _liquidOffY = header.offsetY;
-    _liquidWidth = header.width;
-    _liquidHeight = header.height;
-    _liquidLevel = header.liquidLevel;
-    _liquidCellTypes = std::move(cellTypes);
-    _liquidMap = std::move(liquidMap);
-    _hasLiquidMap = hasLiquidMap;
-    _hasLiquidData = true;
+    _liquidChunks = std::move(chunks);
     return true;
 }
 
@@ -240,6 +275,19 @@ bool GridTerrainData::LoadHolesData(FILE* file, uint32 const offset)
     return true;
 }
 
+bool GridTerrainData::LoadImpassableData(FILE* file, uint32 const offset)
+{
+    if (std::fseek(file, static_cast<long>(offset), SEEK_SET) != 0)
+        return false;
+
+    std::unique_ptr<ImpassableType> impassable = std::make_unique<ImpassableType>();
+    if (std::fread(impassable->data(), sizeof(ImpassableType), 1, file) != 1)
+        return false;
+
+    _impassableData = std::move(impassable);
+    return true;
+}
+
 uint16 GridTerrainData::getArea(float x, float y) const
 {
     if (!_hasAreaData)
@@ -253,6 +301,23 @@ uint16 GridTerrainData::getArea(float x, float y) const
     int lx = (int)x & 15;
     int ly = (int)y & 15;
     return (*_areaMap)[lx * 16 + ly];
+}
+
+float GridTerrainData::getHeightFromFlat(float x, float y) const
+{
+    if (_holes)
+    {
+        x = MAP_RESOLUTION * (32 - x / SIZE_OF_GRIDS);
+        y = MAP_RESOLUTION * (32 - y / SIZE_OF_GRIDS);
+
+        int x_int = (int)x & (MAP_RESOLUTION - 1);
+        int y_int = (int)y & (MAP_RESOLUTION - 1);
+
+        if (isHole(x_int, y_int))
+            return INVALID_HEIGHT;
+    }
+
+    return _gridHeight;
 }
 
 float GridTerrainData::getHeightFromFloat(float x, float y) const
@@ -496,10 +561,32 @@ bool GridTerrainData::isHole(int row, int col) const
     return (hole & holetab_h[holeCol] & holetab_v[holeRow]) != 0;
 }
 
-float GridTerrainData::getMinHeight(float x, float y) const
+float GridTerrainData::getFlightBoundsHeight(float x, float y, std::array<int16, 9> const& heights) const
 {
-    if (!_minHeightPlanes)
-        return MIN_HEIGHT;
+    static uint32 constexpr indices[8][3] =
+    {
+        { 3, 0, 4 },
+        { 0, 1, 4 },
+        { 1, 2, 4 },
+        { 2, 5, 4 },
+        { 5, 8, 4 },
+        { 8, 7, 4 },
+        { 7, 6, 4 },
+        { 6, 3, 4 }
+    };
+
+    static float constexpr boundGridCoords[9][2] =
+    {
+        { 0.0f, 0.0f },
+        { 0.0f, -266.66666f },
+        { 0.0f, -533.33331f },
+        { -266.66666f, 0.0f },
+        { -266.66666f, -266.66666f },
+        { -266.66666f, -533.33331f },
+        { -533.33331f, 0.0f },
+        { -533.33331f, -266.66666f },
+        { -533.33331f, -533.33331f }
+    };
 
     GridCoord gridCoord = Acore::ComputeGridCoordSimple(x, y);
 
@@ -522,31 +609,89 @@ float GridTerrainData::getMinHeight(float x, float y) const
     else
         quarterIndex = gx > gy;
 
-    G3D::Ray ray = G3D::Ray::fromOriginAndDirection(G3D::Vector3(gx, gy, 0.0f), G3D::Vector3::unitZ());
-    return ray.intersection((*_minHeightPlanes)[quarterIndex]).z;
+    uint32 const i0 = indices[quarterIndex][0];
+    uint32 const i1 = indices[quarterIndex][1];
+    uint32 const i2 = indices[quarterIndex][2];
+    G3D::Plane const plane(
+        G3D::Vector3(boundGridCoords[i0][0], boundGridCoords[i0][1], heights[i0]),
+        G3D::Vector3(boundGridCoords[i1][0], boundGridCoords[i1][1], heights[i1]),
+        G3D::Vector3(boundGridCoords[i2][0], boundGridCoords[i2][1], heights[i2])
+    );
+
+    G3D::Ray const ray = G3D::Ray::fromOriginAndDirection(G3D::Vector3(gx, gy, 0.0f), G3D::Vector3::unitZ());
+    return ray.intersection(plane).z;
+}
+
+float GridTerrainData::getMinHeight(float x, float y) const
+{
+    if (!_flightBounds)
+        return MIN_HEIGHT;
+
+    return getFlightBoundsHeight(x, y, _flightBounds->minHeights);
+}
+
+float GridTerrainData::getMaxHeight(float x, float y) const
+{
+    if (!_flightBounds)
+        return MAX_HEIGHT;
+
+    return getFlightBoundsHeight(x, y, _flightBounds->maxHeights);
+}
+
+float GridTerrainData::SampleLayerHeight(LiquidLayer const& layer, uint32 rx, uint32 ry, float fracCol, float fracRow)
+{
+    if (layer.heights.empty())
+        return layer.liquidLevel;
+
+    uint32 const stride = static_cast<uint32>(layer.width) + 1;
+    uint32 const idx = ry * stride + rx;
+    float const h00 = layer.heights[idx];
+    float const h01 = layer.heights[idx + 1];
+    float const h10 = layer.heights[idx + stride];
+    float const h11 = layer.heights[idx + stride + 1];
+
+    float const top = h00 + (h01 - h00) * fracCol;
+    float const bottom = h10 + (h11 - h10) * fracCol;
+    return top + (bottom - top) * fracRow;
 }
 
 float GridTerrainData::getLiquidLevel(float x, float y) const
 {
-    if (!_hasLiquidData)
+    if (!_liquidChunks)
         return INVALID_HEIGHT;
 
-    if (!_hasLiquidMap)
-        return _liquidLevel;
+    float const cx = MAP_RESOLUTION * (32 - x / SIZE_OF_GRIDS);
+    float const cy = MAP_RESOLUTION * (32 - y / SIZE_OF_GRIDS);
+    int const cxFloor = static_cast<int>(std::floor(cx));
+    int const cyFloor = static_cast<int>(std::floor(cy));
+    float const fracRow = cx - static_cast<float>(cxFloor);
+    float const fracCol = cy - static_cast<float>(cyFloor);
+    int const x_int = cxFloor & (MAP_RESOLUTION - 1);
+    int const y_int = cyFloor & (MAP_RESOLUTION - 1);
 
-    x = MAP_RESOLUTION * (32 - x / SIZE_OF_GRIDS);
-    y = MAP_RESOLUTION * (32 - y / SIZE_OF_GRIDS);
-
-    int cx_int = ((int)x & (MAP_RESOLUTION - 1)) - _liquidOffY;
-    int cy_int = ((int)y & (MAP_RESOLUTION - 1)) - _liquidOffX;
-
-    if (cx_int < 0 || cx_int >= _liquidHeight)
+    uint32 const chunkIdx = static_cast<uint32>((x_int >> 3) * 16 + (y_int >> 3));
+    LiquidChunk const* chunk = (*_liquidChunks)[chunkIdx].get();
+    if (!chunk)
         return INVALID_HEIGHT;
 
-    if (cy_int < 0 || cy_int >= _liquidWidth)
-        return INVALID_HEIGHT;
+    uint32 const tileRow = static_cast<uint32>(x_int & 7);
+    uint32 const tileCol = static_cast<uint32>(y_int & 7);
 
-    return _liquidMap ? _liquidMap[cx_int * _liquidWidth + cy_int] : INVALID_HEIGHT;
+    for (LiquidLayer const& layer : chunk->layers)
+    {
+        if (tileCol < layer.offsetX || tileCol >= static_cast<uint32>(layer.offsetX) + layer.width ||
+            tileRow < layer.offsetY || tileRow >= static_cast<uint32>(layer.offsetY) + layer.height)
+            continue;
+
+        uint32 const rx = tileCol - layer.offsetX;
+        uint32 const ry = tileRow - layer.offsetY;
+        if (((layer.existsMask >> (ry * layer.width + rx)) & 1uLL) == 0)
+            continue;
+
+        return SampleLayerHeight(layer, rx, ry, fracCol, fracRow);
+    }
+
+    return INVALID_HEIGHT;
 }
 
 // Get water state on map
@@ -554,27 +699,54 @@ LiquidData const GridTerrainData::GetLiquidData(float x, float y, float z, float
 {
     LiquidData liquidData;
     liquidData.Status = LIQUID_MAP_NO_WATER;
+    liquidData.IsFishable = false;
 
-    if (!_hasLiquidData)
+    if (!_liquidChunks)
         return liquidData;
 
-    // Check water type (if no water return)
-    if (_liquidGlobalFlags || _liquidCellTypes)
+    float const cx = MAP_RESOLUTION * (32 - x / SIZE_OF_GRIDS);
+    float const cy = MAP_RESOLUTION * (32 - y / SIZE_OF_GRIDS);
+    int const cxFloor = static_cast<int>(std::floor(cx));
+    int const cyFloor = static_cast<int>(std::floor(cy));
+    float const fracRow = cx - static_cast<float>(cxFloor);
+    float const fracCol = cy - static_cast<float>(cyFloor);
+    int const x_int = cxFloor & (MAP_RESOLUTION - 1);
+    int const y_int = cyFloor & (MAP_RESOLUTION - 1);
+
+    uint32 const chunkIdx = static_cast<uint32>((x_int >> 3) * 16 + (y_int >> 3));
+    LiquidChunk const* chunk = (*_liquidChunks)[chunkIdx].get();
+    if (!chunk)
+        return liquidData;
+
+    uint32 const tileRow = static_cast<uint32>(x_int & 7);
+    uint32 const tileCol = static_cast<uint32>(y_int & 7);
+    uint64 const tileBit = uint64(1) << (tileRow * 8 + tileCol);
+    bool const isDeepTile = (chunk->deepMask & tileBit) != 0;
+    bool const isFishableTile = (chunk->fishableMask & tileBit) != 0;
+
+    bool groundLoaded = false;
+    float ground_level = INVALID_HEIGHT;
+
+    bool hasBestBelow = false;
+    uint32 bestEntry = 0;
+    uint8 bestType = 0;
+    float bestLevel = INVALID_HEIGHT;
+
+    for (LiquidLayer const& layer : chunk->layers)
     {
-        // Get cell
-        float cx = MAP_RESOLUTION * (32 - x / SIZE_OF_GRIDS);
-        float cy = MAP_RESOLUTION * (32 - y / SIZE_OF_GRIDS);
+        if (tileCol < layer.offsetX || tileCol >= static_cast<uint32>(layer.offsetX) + layer.width ||
+            tileRow < layer.offsetY || tileRow >= static_cast<uint32>(layer.offsetY) + layer.height)
+            continue;
 
-        int x_int = (int)cx & (MAP_RESOLUTION - 1);
-        int y_int = (int)cy & (MAP_RESOLUTION - 1);
+        uint32 const rx = tileCol - layer.offsetX;
+        uint32 const ry = tileRow - layer.offsetY;
+        if (((layer.existsMask >> (ry * layer.width + rx)) & 1uLL) == 0)
+            continue;
 
-        // Check water type in cell
-        int idx = (x_int >> 3) * 16 + (y_int >> 3);
-        uint8 type = _liquidCellTypes ? _liquidCellTypes->flags[idx] : _liquidGlobalFlags;
-        uint32 entry = _liquidCellTypes ? _liquidCellTypes->entry[idx] : _liquidGlobalEntry;
+        uint32 entry = layer.liquidEntry;
+        uint8 type = layer.liquidFlags;
         if (LiquidTypeEntry const* liquidEntry = sLiquidTypeStore.LookupEntry(entry))
         {
-            type &= MAP_LIQUID_TYPE_DARK_WATER;
             uint32 liqTypeIdx = liquidEntry->Type;
             if (entry < 21)
             {
@@ -596,47 +768,76 @@ LiquidData const GridTerrainData::GetLiquidData(float x, float y, float z, float
                 }
             }
 
-            type |= 1 << liqTypeIdx;
+            type = static_cast<uint8>(1u << liqTypeIdx);
         }
 
-        // Check req liquid type mask
-        if (type != 0 && (!ReqLiquidType || (*ReqLiquidType & type) != 0))
+        if ((type & MAP_LIQUID_TYPE_OCEAN) && isDeepTile)
+            type |= MAP_LIQUID_TYPE_DARK_WATER;
+
+        if (type == 0 || (ReqLiquidType && (*ReqLiquidType & type) == 0))
+            continue;
+
+        if (!groundLoaded)
         {
-            // Check water level:
-            // Check water height map
-            int lx_int = x_int - _liquidOffY;
-            int ly_int = y_int - _liquidOffX;
-            if (lx_int >= 0 && lx_int < _liquidHeight && ly_int >= 0 && ly_int < _liquidWidth)
-            {
-                // Get water level
-                float liquid_level = _liquidMap ? _liquidMap[lx_int * _liquidWidth + ly_int] : _liquidLevel;
-                // Get ground level
-                float ground_level = getHeight(x, y);
+            ground_level = getHeight(x, y);
+            groundLoaded = true;
+        }
 
-                // Check water level and ground level (sub 0.2 for fix some errors)
-                if (liquid_level >= ground_level && z >= ground_level - 0.2f)
-                {
-                    // All ok in water -> store data
-                    liquidData.Entry = entry;
-                    liquidData.Flags = type;
-                    liquidData.Level = liquid_level;
-                    liquidData.DepthLevel = ground_level;
+        if (z < ground_level - 0.2f)
+            continue;
 
-                    // For speed check as int values
-                    float delta = liquid_level - z;
+        float const liquid_level = SampleLayerHeight(layer, rx, ry, fracCol, fracRow);
+        if (liquid_level < ground_level)
+            continue;
 
-                    if (delta > collisionHeight)
-                        liquidData.Status = LIQUID_MAP_UNDER_WATER;
-                    else if (delta > 0.0f)
-                        liquidData.Status = LIQUID_MAP_IN_WATER;
-                    else if (delta > -0.1f)
-                        liquidData.Status = LIQUID_MAP_WATER_WALK;
-                    else
-                        liquidData.Status = LIQUID_MAP_ABOVE_WATER;
-                }
-            }
+        // First layer whose surface is above z matches client layer query order.
+        if (liquid_level > z)
+        {
+            bestEntry = entry;
+            bestType = type;
+            bestLevel = liquid_level;
+            hasBestBelow = true;
+            break;
+        }
+
+        if (!hasBestBelow || liquid_level > bestLevel)
+        {
+            bestEntry = entry;
+            bestType = type;
+            bestLevel = liquid_level;
+            hasBestBelow = true;
         }
     }
 
+    if (hasBestBelow)
+    {
+        liquidData.Entry = bestEntry;
+        liquidData.Flags = bestType;
+        liquidData.Level = bestLevel;
+        liquidData.DepthLevel = ground_level;
+        liquidData.IsFishable = isFishableTile;
+
+        float const delta = bestLevel - z;
+        if (delta > collisionHeight)
+            liquidData.Status = LIQUID_MAP_UNDER_WATER;
+        else if (delta > 0.0f)
+            liquidData.Status = LIQUID_MAP_IN_WATER;
+        else if (delta > -0.1f)
+            liquidData.Status = LIQUID_MAP_WATER_WALK;
+        else
+            liquidData.Status = LIQUID_MAP_ABOVE_WATER;
+    }
+
     return liquidData;
+}
+
+bool GridTerrainData::isImpassable(float x, float y) const
+{
+    if (!_impassableData)
+        return false;
+
+    int const lx = static_cast<int>(std::floor(16.0f * (32.0f - x / SIZE_OF_GRIDS))) & 15;
+    int const ly = static_cast<int>(std::floor(16.0f * (32.0f - y / SIZE_OF_GRIDS))) & 15;
+    uint32 const idx = static_cast<uint32>(lx * 16 + ly);
+    return ((*_impassableData)[idx >> 6] & (uint64(1) << (idx & 63))) != 0;
 }
