@@ -44,10 +44,46 @@
 #include "RaceMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSessionMgr.h"
+
+namespace
+{
+    // lower ranks that a higher rank replaced are inactive and don't count
+    uint32 CountLearnedSkillLineSpells(Player const* player, uint32 skillLine, bool recipesOnly)
+    {
+        uint32 spellCount = 0;
+        for (auto const& [spellId, playerSpell] : player->GetSpellMap())
+        {
+            if (playerSpell->State == PLAYERSPELL_REMOVED || !playerSpell->Active)
+                continue;
+
+            if (recipesOnly)
+            {
+                SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellId);
+                if (!spellInfo || !spellInfo->HasAttribute(SPELL_ATTR0_IS_TRADESKILL))
+                    continue;
+            }
+
+            SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellId);
+            for (SkillLineAbilityMap::const_iterator skillIter = bounds.first; skillIter != bounds.second; ++skillIter)
+            {
+                if (skillIter->second->SkillLine == skillLine)
+                {
+                    // the dbc can list a spell twice for the same skill (skill 777 and spell 22717)
+                    ++spellCount;
+                    break;
+                }
+            }
+        }
+
+        return spellCount;
+    }
+}
 
 bool AchievementCriteriaData::IsValid(AchievementCriteriaEntry const* criteria)
 {
@@ -67,6 +103,7 @@ bool AchievementCriteriaData::IsValid(AchievementCriteriaEntry const* criteria)
         case ACHIEVEMENT_CRITERIA_TYPE_CAST_SPELL:
         case ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_ARENA:
         case ACHIEVEMENT_CRITERIA_TYPE_WIN_ARENA:
+        case ACHIEVEMENT_CRITERIA_TYPE_PLAY_ARENA:
         case ACHIEVEMENT_CRITERIA_TYPE_DO_EMOTE:
         case ACHIEVEMENT_CRITERIA_TYPE_SPECIAL_PVP_KILL:
         case ACHIEVEMENT_CRITERIA_TYPE_WIN_DUEL:
@@ -640,7 +677,7 @@ void AchievementMgr::LoadFromDB(PreparedQueryResult achievementResult, PreparedQ
 
             // title achievement rewards are retroactive
             if (AchievementReward const* reward = sAchievementMgr->GetAchievementReward(achievement))
-                if (uint32 titleId = reward->titleId[Player::TeamIdForRace(GetPlayer()->getRace())])
+                if (uint32 titleId = GetRewardTitleId(achievement, reward))
                     if (CharTitlesEntry const* titleEntry = sCharTitlesStore.LookupEntry(titleId))
                         if (!GetPlayer()->HasTitle(titleEntry))
                             GetPlayer()->SetTitle(titleEntry);
@@ -1541,22 +1578,8 @@ void AchievementMgr::UpdateAchievementCriteria(AchievementCriteriaTypes type, ui
                     if (miscValue1 && miscValue1 != achievementCriteria->learn_skillline_spell.skillLine)
                         continue;
 
-                    uint32 spellCount = 0;
-                    for (PlayerSpellMap::const_iterator spellIter = GetPlayer()->GetSpellMap().begin(); spellIter != GetPlayer()->GetSpellMap().end(); ++spellIter)
-                    {
-                        SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellIter->first);
-                        for (SkillLineAbilityMap::const_iterator skillIter = bounds.first; skillIter != bounds.second; ++skillIter)
-                        {
-                            if (skillIter->second->SkillLine == achievementCriteria->learn_skillline_spell.skillLine)
-                            {
-                                // xinef: do not add couter twice if by any chance skill is listed twice in dbc (eg. skill 777 and spell 22717)
-                                ++spellCount;
-                                break;
-                            }
-                        }
-                    }
-
-                    SetCriteriaProgress(achievementCriteria, spellCount);
+                    SetCriteriaProgress(achievementCriteria, CountLearnedSkillLineSpells(GetPlayer(),
+                        achievementCriteria->learn_skillline_spell.skillLine, false));
                     break;
                 }
             case ACHIEVEMENT_CRITERIA_TYPE_WIN_DUEL:
@@ -1606,22 +1629,8 @@ void AchievementMgr::UpdateAchievementCriteria(AchievementCriteriaTypes type, ui
                     if (miscValue1 && miscValue1 != achievementCriteria->learn_skill_line.skillLine)
                         continue;
 
-                    uint32 spellCount = 0;
-                    for (PlayerSpellMap::const_iterator spellIter = GetPlayer()->GetSpellMap().begin(); spellIter != GetPlayer()->GetSpellMap().end(); ++spellIter)
-                    {
-                        SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellIter->first);
-                        for (SkillLineAbilityMap::const_iterator skillIter = bounds.first; skillIter != bounds.second; ++skillIter)
-                        {
-                            if (skillIter->second->SkillLine == achievementCriteria->learn_skill_line.skillLine)
-                            {
-                                // xinef: do not add couter twice if by any chance skill is listed twice in dbc (eg. skill 777 and spell 22717)
-                                ++spellCount;
-                                break;
-                            }
-                        }
-                    }
-
-                    SetCriteriaProgress(achievementCriteria, spellCount);
+                    SetCriteriaProgress(achievementCriteria, CountLearnedSkillLineSpells(GetPlayer(),
+                        achievementCriteria->learn_skill_line.skillLine, true));
                     break;
                 }
             case ACHIEVEMENT_CRITERIA_TYPE_EARN_HONORABLE_KILL:
@@ -1773,14 +1782,16 @@ void AchievementMgr::UpdateAchievementCriteria(AchievementCriteriaTypes type, ui
             case ACHIEVEMENT_CRITERIA_TYPE_PLAY_ARENA:
             case ACHIEVEMENT_CRITERIA_TYPE_WIN_ARENA: // This also behaves like ACHIEVEMENT_CRITERIA_TYPE_WIN_RATED_ARENA
                 {
-                    // those requirements couldn't be found in the dbc
-                    AchievementCriteriaDataSet const* data = sAchievementMgr->GetCriteriaDataSet(achievementCriteria);
-                    if (!data || !data->Meets(GetPlayer(), unit))
+                    // same field for both types, 0 at login
+                    if (!miscValue1 || miscValue1 != achievementCriteria->win_arena.mapID)
                         continue;
 
-                    // Check map id requirement
-                    if (miscValue1 == achievementCriteria->win_arena.mapID)
-                        SetCriteriaProgress(achievementCriteria, 1, PROGRESS_ACCUMULATE);
+                    // the level and the arena type are not in the dbc, statistics per map don't need them
+                    AchievementCriteriaDataSet const* data = sAchievementMgr->GetCriteriaDataSet(achievementCriteria);
+                    if (data && !data->Meets(GetPlayer(), unit))
+                        continue;
+
+                    SetCriteriaProgress(achievementCriteria, 1, PROGRESS_ACCUMULATE);
                     break;
                 }
             case ACHIEVEMENT_CRITERIA_TYPE_OWN_RANK:
@@ -2326,11 +2337,7 @@ void AchievementMgr::CompletedAchievement(AchievementEntry const* achievement)
         return;
 
     // titles
-    //! Currently there's only one achievement that deals with gender-specific titles.
-    //! Since no common attributes were found, (not even in titleRewardFlags field)
-    //! we explicitly check by ID. Maybe in the future we could move the achievement_reward
-    //! condition fields to the condition system.
-    if (uint32 titleId = reward->titleId[achievement->ID == 1793 ? GetPlayer()->getGender() : uint8(GetPlayer()->GetTeamId())])
+    if (uint32 titleId = GetRewardTitleId(achievement, reward))
         if (CharTitlesEntry const* titleEntry = sCharTitlesStore.LookupEntry(titleId))
             GetPlayer()->SetTitle(titleEntry);
 
@@ -2429,6 +2436,20 @@ void AchievementMgr::BuildAllDataPacket(WorldPacket* data) const
 bool AchievementMgr::HasAchieved(uint32 achievementId) const
 {
     return _completedAchievements.find(achievementId) != _completedAchievements.end();
+}
+
+uint32 AchievementMgr::GetRewardTitleId(AchievementEntry const* achievement, AchievementReward const* reward) const
+{
+    //! Currently there's only one achievement that deals with gender-specific titles.
+    //! Since no common attributes were found, (not even in titleRewardFlags field)
+    //! we explicitly check by ID. Maybe in the future we could move the achievement_reward
+    //! condition fields to the condition system.
+    // The gender of the character, a shapeshift form can have another one or none.
+    if (achievement->ID == 1793)
+        return reward->titleId[GetPlayer()->GetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_GENDER)];
+
+    // the team is not set yet when the achievements are loaded
+    return reward->titleId[GetPlayer()->GetTeamId(true)];
 }
 
 bool AchievementMgr::CanUpdateCriteria(AchievementCriteriaEntry const* criteria, AchievementEntry const* achievement)

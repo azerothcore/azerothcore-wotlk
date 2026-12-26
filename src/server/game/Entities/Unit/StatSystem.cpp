@@ -24,6 +24,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "Unit.h"
+#include <algorithm>
 
 inline bool _ModifyUInt32(bool apply, uint32& baseValue, int32& amount)
 {
@@ -103,6 +104,7 @@ bool Player::UpdateStats(Stats stat)
     float value  = GetTotalStatValue(stat);
 
     SetStat(stat, int32(value));
+    UpdateStatBuffMod(stat);
 
     switch (stat)
     {
@@ -221,6 +223,7 @@ bool Player::UpdateAllStats()
     {
         float value = GetTotalStatValue(Stats(i));
         SetStat(Stats(i), int32(value));
+        UpdateStatBuffMod(Stats(i));
     }
 
     UpdateArmor();
@@ -271,9 +274,11 @@ void Player::UpdateResistances(uint32 school)
                 value += int32(GetStat(Stats((*i)->GetMiscValueB())) * (*i)->GetAmount() / 100.0f);
         }
 
+        float const valueBeforePct = value;
         value *= GetPctModifierValue(unitMod, TOTAL_PCT);
 
         SetResistance(SpellSchools(school), int32(value));
+        UpdateResistanceBuffModsMod(SpellSchools(school), valueBeforePct);
     }
     else
         UpdateArmor();
@@ -296,9 +301,11 @@ void Player::UpdateArmor()
             value += CalculatePct(GetStat(Stats((*i)->GetMiscValueB())), (*i)->GetAmount());
     }
 
+    float const valueBeforePct = value;
     value *= GetPctModifierValue(unitMod, TOTAL_PCT);
 
     SetArmor(int32(value));
+    UpdateResistanceBuffModsMod(SPELL_SCHOOL_NORMAL, valueBeforePct);
 
     UpdateAttackPowerAndDamage();                           // armor dependent auras update for SPELL_AURA_MOD_ATTACK_POWER_OF_ARMOR
 }
@@ -334,6 +341,7 @@ void Player::UpdateMaxHealth()
 
     sScriptMgr->OnPlayerAfterUpdateMaxHealth(this, value);
     SetMaxHealth((uint32)value);
+    SetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER, GetPctModifierValue(unitMod, TOTAL_PCT) - 1.0f);
 }
 
 void Player::UpdateMaxPower(Powers power)
@@ -993,10 +1001,13 @@ void Player::UpdateEnergyRegen()
 {
     float regenPerSecond = 10.f;   // +10 energy per second
     regenPerSecond *= GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, POWER_ENERGY);
-    regenPerSecond += static_cast<float>(GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, POWER_ENERGY)) / static_cast<float>((5 * IN_MILLISECONDS));
+    regenPerSecond += GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, POWER_ENERGY) / 5.f; // per 5 seconds
+    regenPerSecond = std::max(regenPerSecond, 0.f);
 
-    SetStatFloatValue(UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER + AsUnderlyingType(POWER_ENERGY), regenPerSecond - 10.f);
-    SetStatFloatValue(UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + AsUnderlyingType(POWER_ENERGY), regenPerSecond - 10.f);
+    // the client adds the 10 energy per second, a slower regeneration is negative here
+    float const modifier = regenPerSecond - 10.f;
+    SetFloatValue(UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER + AsUnderlyingType(POWER_ENERGY), modifier);
+    SetFloatValue(UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + AsUnderlyingType(POWER_ENERGY), modifier);
 }
 
 void Player::UpdateRuneRegen(RuneType rune)
@@ -1079,8 +1090,12 @@ void Creature::UpdateResistances(uint32 school)
 {
     if (school > SPELL_SCHOOL_NORMAL)
     {
-        float value = GetTotalAuraModValue(UnitMods(UNIT_MOD_RESISTANCE_START + school));
+        UnitMods const unitMod = UnitMods(UNIT_MOD_RESISTANCE_START + school);
+        float value = GetTotalAuraModValue(unitMod);
         SetResistance(SpellSchools(school), int32(value));
+        if (IsPet())
+            UpdateResistanceBuffModsMod(SpellSchools(school), GetFlatModifierValue(unitMod, BASE_VALUE)
+                * GetPctModifierValue(unitMod, BASE_PCT) + GetFlatModifierValue(unitMod, TOTAL_VALUE));
     }
     else
         UpdateArmor();
@@ -1216,6 +1231,8 @@ bool Guardian::UpdateStats(Stats stat)
 
     float value = GetTotalStatValue(stat);
     SetStat(stat, int32(value));
+    if (IsPet())
+        UpdateStatBuffMod(stat);
 
     switch (stat)
     {
@@ -1256,8 +1273,11 @@ void Guardian::UpdateArmor()
     value *= GetPctModifierValue(UNIT_MOD_ARMOR, BASE_PCT);
     value += std::max<float>(GetStat(STAT_AGILITY) - GetCreateStat(STAT_AGILITY), 0.0f) * 2.0f;
     value += GetFlatModifierValue(UNIT_MOD_ARMOR, TOTAL_VALUE);
+    float const valueBeforePct = value;
     value *= GetPctModifierValue(UNIT_MOD_ARMOR, TOTAL_PCT);
     SetArmor(int32(value));
+    if (IsPet())
+        UpdateResistanceBuffModsMod(SPELL_SCHOOL_NORMAL, valueBeforePct);
 }
 
 void Guardian::UpdateMaxHealth()
@@ -1303,6 +1323,7 @@ void Guardian::UpdateMaxHealth()
     value *= GetPctModifierValue(unitMod, TOTAL_PCT);
 
     SetMaxHealth((uint32)value);
+    SetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER, GetPctModifierValue(unitMod, TOTAL_PCT) - 1.0f);
 }
 
 void Guardian::UpdateMaxPower(Powers power)

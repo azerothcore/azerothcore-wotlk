@@ -77,9 +77,11 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 
 // Speeds at Rate.MoveSpeed.NPC/Player = 1
@@ -3951,6 +3953,8 @@ void Unit::_DeleteRemovedAuras()
         delete m_removedAuras.front();
         m_removedAuras.pop_front();
     }
+
+    _modAuras.PruneEmpty();
 }
 
 void Unit::_UpdateSpells(uint32 time)
@@ -4948,9 +4952,9 @@ void Unit::_RemoveNoStackAurasDueToAura(Aura* aura, bool owned)
 void Unit::_RegisterAuraEffect(AuraEffect* aurEff, bool apply)
 {
     if (apply)
-        m_modAuras[aurEff->GetAuraType()].push_back(aurEff);
+        _modAuras.Add(aurEff->GetAuraType(), aurEff);
     else
-        m_modAuras[aurEff->GetAuraType()].erase(std::remove(m_modAuras[aurEff->GetAuraType()].begin(), m_modAuras[aurEff->GetAuraType()].end(), aurEff), m_modAuras[aurEff->GetAuraType()].end());
+        _modAuras.Remove(aurEff->GetAuraType(), aurEff);
 }
 
 // All aura base removes should go threw this function!
@@ -5401,10 +5405,11 @@ void Unit::RemoveAurasDueToItemSpell(uint32 spellId, ObjectGuid castItemGuid)
 void Unit::RemoveAurasByType(AuraType auraType, ObjectGuid casterGUID, Aura* except, bool negative, bool positive)
 {
     // simple check if list is empty
-    if (m_modAuras[auraType].empty())
+    if (!HasAuraType(auraType))
         return;
 
-    for (AuraEffectList::iterator iter = m_modAuras[auraType].begin(); iter != m_modAuras[auraType].end();)
+    AuraEffectList const& auraList = GetAuraEffectsByType(auraType);
+    for (AuraEffectList::const_iterator iter = auraList.begin(); iter != auraList.end();)
     {
         Aura* aura = (*iter)->GetBase();
         AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID());
@@ -5416,7 +5421,7 @@ void Unit::RemoveAurasByType(AuraType auraType, ObjectGuid casterGUID, Aura* exc
             uint32 removedAuras = m_removedAurasCount;
             RemoveAura(aurApp);
             if (m_removedAurasCount > removedAuras)
-                iter = m_modAuras[auraType].begin();
+                iter = auraList.begin();
         }
     }
 }
@@ -5967,36 +5972,30 @@ void Unit::GetDispellableAuraList(Unit* caster, uint32 dispelMask, DispelCharges
     Unit::VisibleAuraMap const* visibleAuras = GetVisibleAuras();
     for (Unit::VisibleAuraMap::const_iterator itr = visibleAuras->begin(); itr != visibleAuras->end(); ++itr)
     {
-        Aura* aura = itr->second->GetBase();
-
-        // don't try to remove passive auras
-        if (aura->IsPassive())
+        AuraApplication const* aurApp = itr->second;
+        if (!aurApp->CanBeDispelled(dispelMask))
             continue;
 
-        if (aura->GetSpellInfo()->GetDispelMask() & dispelMask)
+        Aura* aura = aurApp->GetBase();
+        if (aura->GetSpellInfo()->Dispel == DISPEL_MAGIC)
         {
-            if (aura->GetSpellInfo()->Dispel == DISPEL_MAGIC)
-            {
-                // do not remove positive auras if friendly target
-                //               negative auras if non-friendly target
-                if (itr->second->IsPositive() == positive)
-                    continue;
-            }
-
-            // Banish should only be dispelled by Mass Dispel
-            if (aura->GetSpellInfo()->Mechanic == MECHANIC_BANISH && !dispelSpell->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES))
-            {
+            // do not remove positive auras if friendly target
+            //               negative auras if non-friendly target
+            if (aurApp->IsPositive() == positive)
                 continue;
-            }
-
-            // The charges / stack amounts don't count towards the total number of auras that can be dispelled.
-            // Ie: A dispel on a target with 5 stacks of Winters Chill and a Polymorph has 1 / (1 + 1) -> 50% chance to dispell
-            // Polymorph instead of 1 / (5 + 1) -> 16%.
-            bool dispel_charges = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
-            uint8 charges = dispel_charges ? aura->GetCharges() : aura->GetStackAmount();
-            if (charges > 0)
-                dispelList.push_back(std::make_pair(aura, charges));
         }
+
+        // Banish should only be dispelled by Mass Dispel
+        if (aura->GetSpellInfo()->Mechanic == MECHANIC_BANISH && !dispelSpell->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES))
+            continue;
+
+        // The charges / stack amounts don't count towards the total number of auras that can be dispelled.
+        // Ie: A dispel on a target with 5 stacks of Winters Chill and a Polymorph has 1 / (1 + 1) -> 50% chance to
+        // dispel Polymorph instead of 1 / (5 + 1) -> 16%.
+        bool dispel_charges = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
+        uint8 charges = dispel_charges ? aura->GetCharges() : aura->GetStackAmount();
+        if (charges > 0)
+            dispelList.push_back(std::make_pair(aura, charges));
     }
 }
 
@@ -6060,11 +6059,6 @@ bool Unit::HasAura(uint32 spellId, ObjectGuid casterGUID, ObjectGuid itemCasterG
     return false;
 }
 
-bool Unit::HasAuraType(AuraType auraType) const
-{
-    return (!m_modAuras[auraType].empty());
-}
-
 bool Unit::HasAuraTypeWithCaster(AuraType auratype, ObjectGuid caster) const
 {
     AuraEffectList const& mTotalAuraList = GetAuraEffectsByType(auratype);
@@ -6119,6 +6113,25 @@ bool Unit::HasAuraTypeWithTriggerSpell(AuraType auratype, uint32 triggerSpell) c
         {
             return true;
         }
+    }
+
+    return false;
+}
+
+bool Unit::TryConsumeClientPeriodicTrigger(uint32 triggerSpell)
+{
+    SpellInfo const* triggeredSpell = sSpellMgr->GetSpellInfo(triggerSpell);
+    if (!triggeredSpell || triggeredSpell->IsPassive())
+        return false;
+
+    if (!IsAlive() && !triggeredSpell->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD))
+        return false;
+
+    for (AuraEffect* aura : GetAuraEffectsByType(SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT))
+    {
+        if (aura->GetSpellInfo()->Effects[aura->GetEffIndex()].TriggerSpell == triggerSpell
+            && aura->TryConsumeClientPeriodicTrigger())
+            return true;
     }
 
     return false;
@@ -6193,7 +6206,8 @@ uint32 Unit::GetDiseasesByCaster(ObjectGuid casterGUID, uint8 mode)
     uint32 diseases = 0;
     for (uint8 index = 0; diseaseAuraTypes[index] != SPELL_AURA_NONE; ++index)
     {
-        for (AuraEffectList::iterator i = m_modAuras[diseaseAuraTypes[index]].begin(); i != m_modAuras[diseaseAuraTypes[index]].end();)
+        AuraEffectList const& auraList = GetAuraEffectsByType(diseaseAuraTypes[index]);
+        for (AuraEffectList::const_iterator i = auraList.begin(); i != auraList.end();)
         {
             // Get auras with disease dispel type by caster
             if ((*i)->GetSpellInfo()->Dispel == DISPEL_DISEASE
@@ -6204,7 +6218,7 @@ uint32 Unit::GetDiseasesByCaster(ObjectGuid casterGUID, uint8 mode)
                 if (mode == 1)
                 {
                     RemoveAura((*i)->GetId(), (*i)->GetCasterGUID());
-                    i = m_modAuras[diseaseAuraTypes[index]].begin();
+                    i = auraList.begin();
                     continue;
                 }
                 // used for glyph of scourge strike
@@ -6481,83 +6495,108 @@ int32 Unit::GetMaxNegativeAuraModifierByAffectMask(AuraType auraType, SpellInfo 
     });
 }
 
-void Unit::UpdateResistanceBuffModsMod(SpellSchools school)
+namespace
 {
-    float modPos = 0.0f;
-    float modNeg = 0.0f;
-
-    // these auras are always positive
-    modPos = GetMaxPositiveAuraModifierByMiscMask(SPELL_AURA_MOD_RESISTANCE_EXCLUSIVE, 1 << school);
-    modPos += GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    // Adds up the changes of a base value. The client shows total - positive - negative as the base value.
+    struct BuffMods
     {
-        if ((aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() > 0)
-            return true;
-        return false;
+        void Add(float amount)
+        {
+            if (amount > 0.0f)
+                Positive += amount;
+            else if (amount < 0.0f)
+                Reduced = true;
+        }
+
+        // A reduction does not lower the positive part, the negative part is what is left to the total
+        [[nodiscard]] std::pair<int32, int32> Split(int32 base, int32 total) const
+        {
+            int32 const change = total - base;
+            int32 const positive = Reduced ? std::max(int32(Positive), change) : change;
+            return { positive, change - positive };
+        }
+
+        float Positive = 0.0f;
+        bool Reduced = false;
+    };
+}
+
+void Unit::UpdateResistanceBuffModsMod(SpellSchools school, float valueBeforePct)
+{
+    UnitMods const unitMod = static_cast<UnitMods>(UNIT_MOD_RESISTANCE_START + AsUnderlyingType(school));
+
+    // these auras are always positive, they are part of the base value
+    float const exclusive = GetMaxPositiveAuraModifierByMiscMask(SPELL_AURA_MOD_RESISTANCE_EXCLUSIVE, 1 << school)
+        * GetPctModifierValue(unitMod, BASE_PCT);
+
+    float const positive = GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    {
+        return (aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() > 0;
     });
 
-    modNeg = GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    float const negative = GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() < 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() < 0;
     });
 
-    float factor = GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_RESISTANCE_PCT, 1 << school);
-    modPos *= factor;
-    modNeg *= factor;
+    BuffMods mods;
+    mods.Add(exclusive);
+    mods.Add(positive);
+    mods.Add(negative);
+    // no value is left below 0, a reduction by percent would count as positive there
+    mods.Add(std::max(valueBeforePct, 0.0f) * (GetPctModifierValue(unitMod, TOTAL_PCT) - 1.0f));
 
-    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + AsUnderlyingType(school), modPos);
-    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + AsUnderlyingType(school), modNeg);
+    int32 const base = int32(valueBeforePct - exclusive - positive - negative);
+    auto [modPos, modNeg] = mods.Split(base, GetInt32Value(UNIT_FIELD_RESISTANCES + AsUnderlyingType(school)));
+
+    // a pet has only one of them, the sum
+    if (IsPet())
+    {
+        int32 const change = modPos + modNeg;
+        modPos = std::max(change, 0);
+        modNeg = std::min(change, 0);
+    }
+
+    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + AsUnderlyingType(school), float(modPos));
+    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + AsUnderlyingType(school), float(modNeg));
 }
 
 void Unit::UpdateStatBuffMod(Stats stat)
 {
-    float modPos = 0.0f;
-    float modNeg = 0.0f;
-    float factor = 0.0f;
-
     UnitMods const unitMod = static_cast<UnitMods>(UNIT_MOD_STAT_START + AsUnderlyingType(stat));
 
-    // includes value from items and enchantments
-    float modValue = GetFlatModifierValue(unitMod, BASE_VALUE);
-    if (modValue > 0.f)
-        modPos += modValue;
-    else
-        modNeg += modValue;
+    float const items = GetFlatModifierValue(unitMod, BASE_VALUE);
+    float const basePct = GetPctModifierValue(unitMod, BASE_PCT);
 
-    modPos += GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
+    float const positive = GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() > 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() > 0;
     });
 
-    modNeg += GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
+    float const negative = GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() < 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() < 0;
     });
 
-    factor = GetTotalAuraMultiplier(SPELL_AURA_MOD_PERCENT_STAT, [stat](AuraEffect const* aurEff) -> bool
-    {
-        if (aurEff->GetMiscValue() == -1 || aurEff->GetMiscValue() == stat)
-            return true;
-        return false;
-    });
+    // auras, gems and enchantments
+    float const flat = GetFlatModifierValue(unitMod, TOTAL_VALUE);
 
-    factor *= GetTotalAuraMultiplier(SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE, [stat](AuraEffect const* aurEff) -> bool
-    {
-        if (aurEff->GetMiscValue() == -1 || aurEff->GetMiscValue() == stat)
-            return true;
-        return false;
-    });
+    // same order as in GetTotalStatValue
+    float const withItems = GetCreateStat(stat) + items;
+    float const beforeTotalPct = withItems * basePct + flat;
 
-    modPos *= factor;
-    modNeg *= factor;
+    // no value is left below 0, a reduction by percent would count as positive there
+    BuffMods mods;
+    mods.Add(items);
+    mods.Add(std::max(withItems, 0.0f) * (basePct - 1.0f));
+    mods.Add(positive);
+    mods.Add(negative);
+    mods.Add(flat - positive - negative);
+    mods.Add(std::max(beforeTotalPct, 0.0f) * (GetPctModifierValue(unitMod, TOTAL_PCT) - 1.0f));
 
-    SetFloatValue(UNIT_FIELD_POSSTAT0 + AsUnderlyingType(stat), modPos);
-    SetFloatValue(UNIT_FIELD_NEGSTAT0 + AsUnderlyingType(stat), modNeg);
+    auto const [modPos, modNeg] = mods.Split(int32(GetCreateStat(stat)), int32(GetStat(stat)));
+    SetFloatValue(UNIT_FIELD_POSSTAT0 + AsUnderlyingType(stat), float(modPos));
+    SetFloatValue(UNIT_FIELD_NEGSTAT0 + AsUnderlyingType(stat), float(modNeg));
 }
 
 void Unit::_RegisterDynObject(DynamicObject* dynObj)
@@ -7858,6 +7897,12 @@ void Unit::SetOwnerGUID(ObjectGuid owner)
     RemoveFieldNotifyFlag(UF_FLAG_OWNER);
 }
 
+uint8 Unit::GetLevelForAuraRank() const
+{
+    Unit const* owner = GetOwner();
+    return owner ? owner->GetLevel() : GetLevel();
+}
+
 Unit* Unit::GetOwner() const
 {
     if (ObjectGuid ownerGUID = GetOwnerGUID())
@@ -8019,10 +8064,8 @@ void Unit::SetMinion(Minion* minion, bool apply)
             AddGuidValue(UNIT_FIELD_SUMMON, minion->GetGUID());
         }
 
-        if (minion->m_Properties && minion->m_Properties->Type == SUMMON_TYPE_MINIPET)
-        {
+        if (minion->m_Properties && minion->m_Properties->Slot == SUMMON_SLOT_MINIPET)
             SetCritterGUID(minion->GetGUID());
-        }
 
         // PvP, FFAPvP
         minion->SetByteValue(UNIT_FIELD_BYTES_2, 1, GetByteValue(UNIT_FIELD_BYTES_2, 1));
@@ -8068,7 +8111,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
 
         m_Controlled.erase(minion);
 
-        if (minion->m_Properties && minion->m_Properties->Type == SUMMON_TYPE_MINIPET)
+        if (minion->m_Properties && minion->m_Properties->Slot == SUMMON_SLOT_MINIPET)
         {
             if (GetCritterGUID() == minion->GetGUID())
                 SetCritterGUID(ObjectGuid::Empty);
@@ -8089,7 +8132,10 @@ void Unit::SetMinion(Minion* minion, bool apply)
 
             // xinef: clear spell book
             if (m_Controlled.empty())
+            {
+                ToPlayer()->SendDirectMessage(WorldPackets::Pet::PetGUIDs().Write());
                 ToPlayer()->SendRemoveControlBar();
+            }
         }
 
         //if (minion->HasUnitTypeMask(UNIT_MASK_GUARDIAN))
@@ -8097,6 +8143,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
             if (RemoveGuidValue(UNIT_FIELD_SUMMON, minion->GetGUID()))
             {
                 // Check if there is another minion
+                bool hasOtherMinion = false;
                 for (ControlSet::iterator itr = m_Controlled.begin(); itr != m_Controlled.end(); ++itr)
                 {
                     // do not use this check, creature do not have charm guid
@@ -8116,6 +8163,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
                     if (!(*itr)->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
                         continue;
 
+                    hasOtherMinion = true;
                     if (AddGuidValue(UNIT_FIELD_SUMMON, (*itr)->GetGUID()))
                     {
                         // show another pet bar if there is no charm bar
@@ -8129,6 +8177,18 @@ void Unit::SetMinion(Minion* minion, bool apply)
                     }
                     break;
                 }
+
+                // Totems and critters have no bar
+                if (!hasOtherMinion && !m_Controlled.empty() && IsPlayer() && !GetCharmGUID())
+                {
+                    ToPlayer()->SendDirectMessage(WorldPackets::Pet::PetGUIDs().Write());
+                    ToPlayer()->SendRemoveControlBar();
+                }
+            }
+            else if (IsPlayer() && !GetCharmGUID() && minion->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+            {
+                if (Unit* first = GetFirstControlled(); first && first->GetEntry() == minion->GetEntry())
+                    ToPlayer()->SendPetGUIDs();
             }
         }
     }
@@ -12456,20 +12516,26 @@ float Unit::GetWeaponDamageRange(WeaponAttackType attType, WeaponDamageRange typ
 
 void Unit::SetLevel(uint8 lvl, bool showLevelChange)
 {
+    Player* player = ToPlayer();
+    bool const refreshHaste = player && GetLevel() && lvl && GetLevel() != lvl;
+    if (refreshHaste)
+        player->ApplyHasteRatingMods(false);
+
     SetUInt32Value(UNIT_FIELD_LEVEL, lvl);
+
+    if (refreshHaste)
+        player->ApplyHasteRatingMods(true);
 
     // Xinef: unmark field bit update
     if (!showLevelChange)
         _changesMask.UnsetBit(UNIT_FIELD_LEVEL);
 
     // group update
-    if (IsPlayer() && ToPlayer()->GetGroup())
-        ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_LEVEL);
+    if (player && player->GetGroup())
+        player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_LEVEL);
 
-    if (IsPlayer())
-    {
+    if (player)
         sCharacterCache->UpdateCharacterLevel(GetGUID(), lvl);
-    }
 }
 
 void Unit::SetHealth(uint32 val)
@@ -13128,15 +13194,16 @@ Player* Unit::GetSpellModOwner() const
 }
 
 ///----------Pet responses methods-----------------
-void Unit::SendPetActionFeedback(uint8 msg) const
+void Unit::SendPetActionFeedback(uint8 msg, uint32 spellId) const
 {
-    Unit* owner = GetOwner();
+    Unit* owner = GetCharmerOrOwner();
     if (!owner || !owner->IsPlayer())
         return;
 
-    WorldPacket data(SMSG_PET_ACTION_FEEDBACK, 1);
-    data << uint8(msg);
-    owner->ToPlayer()->SendDirectMessage(&data);
+    WorldPackets::Pet::PetActionFeedback feedback;
+    feedback.Response = msg;
+    feedback.SpellID = spellId;
+    owner->ToPlayer()->SendDirectMessage(feedback.Write());
 }
 
 void Unit::SendPetActionSound(PetAction action) const
@@ -16596,7 +16663,8 @@ void Unit::CastDelayedSpellWithPeriodicAmount(Unit* caster, uint32 spellId, Aura
     uint8 effectIndex, TriggerCastFlags extraTriggerFlags)
 {
     AuraEffect* aurEff = nullptr;
-    for (AuraEffectList::iterator i = m_modAuras[auraType].begin(); i != m_modAuras[auraType].end(); ++i)
+    AuraEffectList const& auraList = GetAuraEffectsByType(auraType);
+    for (AuraEffectList::const_iterator i = auraList.begin(); i != auraList.end(); ++i)
     {
         aurEff = *i;
         if (aurEff->GetCasterGUID() != caster->GetGUID() || aurEff->GetId() != spellId || aurEff->GetEffIndex() != effectIndex || !aurEff->GetTotalTicks())
@@ -17163,21 +17231,26 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
     if (plr && plr->IsInSameRaidWith(target))
         visibleFlag |= UF_FLAG_PARTY_MEMBER;
 
-    uint64 cacheKey = static_cast<uint64>(visibleFlag) << 8 | updateType;
-
-    auto cacheIt = _valuesUpdateCache.find(cacheKey);
-    if (cacheIt != _valuesUpdateCache.end())
+    bool const useCache = (_fieldNotifyFlags == UF_FLAG_DYNAMIC);
+    uint64 cacheKey = 0;
+    if (useCache)
     {
-        int32 cachePos = static_cast<int32>(data->wpos());
-        data->append(cacheIt->second.buffer);
+        cacheKey = static_cast<uint64>(visibleFlag) << 8 | updateType;
 
-        BuildValuesCachePosPointers dataAdjustedPos = cacheIt->second.posPointers;
-        if (cachePos)
-            dataAdjustedPos.ApplyOffset(cachePos);
+        auto cacheIt = _valuesUpdateCache.find(cacheKey);
+        if (cacheIt != _valuesUpdateCache.end())
+        {
+            int32 cachePos = static_cast<int32>(data->wpos());
+            data->append(cacheIt->second.buffer);
 
-        PatchValuesUpdate(*data, dataAdjustedPos, target);
+            BuildValuesCachePosPointers dataAdjustedPos = cacheIt->second.posPointers;
+            if (cachePos)
+                dataAdjustedPos.ApplyOffset(cachePos);
 
-        return;
+            PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
+
+            return;
+        }
     }
 
     BuildValuesCachedBuffer cacheValue(500);
@@ -17272,12 +17345,14 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
     if (cachePos)
         dataAdjustedPos.ApplyOffset(cachePos);
 
-    PatchValuesUpdate(*data, dataAdjustedPos, target);
+    PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
 
-    _valuesUpdateCache.insert(std::pair<uint64, BuildValuesCachedBuffer>(cacheKey, std::move(cacheValue)));
+    if (useCache)
+        _valuesUpdateCache.insert(std::pair<uint64, BuildValuesCachedBuffer>(cacheKey, std::move(cacheValue)));
 }
 
-void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target)
+void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
+    uint32 visibleFlag)
 {
     Creature const* creature = ToCreature();
 
@@ -17373,6 +17448,20 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             if (!HasAuraTypeWithCaster(SPELL_AURA_MOD_STALKED, target->GetGUID()))
                 dynamicFlags &= ~UNIT_DYNFLAG_TRACK_UNIT;
 
+        if (!(visibleFlag & UF_FLAG_SPECIAL_INFO))
+            dynamicFlags &= ~UNIT_DYNFLAG_SPECIALINFO;
+
+        if ((dynamicFlags & UNIT_DYNFLAG_REFER_A_FRIEND) && target != this)
+        {
+            Player const* selfPlayer = ToPlayer();
+            WorldSession const* selfSession = selfPlayer ? selfPlayer->GetSession() : nullptr;
+            WorldSession const* targetSession = target->GetSession();
+            if (!selfSession || !targetSession ||
+                !((selfSession->GetRecruiterId() && selfSession->GetRecruiterId() == targetSession->GetAccountId()) ||
+                  (targetSession->GetRecruiterId() && targetSession->GetRecruiterId() == selfSession->GetAccountId())))
+                dynamicFlags &= ~UNIT_DYNFLAG_REFER_A_FRIEND;
+        }
+
         valuesUpdateBuf.put(posPointers.UnitDynamicFlagsPos, dynamicFlags);
     }
 
@@ -17385,7 +17474,8 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             FactionTemplateEntry const* ft2 = target->GetFactionTemplateEntry();
             if (ft1 && ft2 && !ft1->IsFriendlyTo(*ft2))
                 // Allow targetting opposite faction in party when enabled in config
-                valuesUpdateBuf.put(posPointers.UnitFieldBytes2Pos, (m_uint32Values[UNIT_FIELD_BYTES_2] & ((UNIT_BYTE2_FLAG_SANCTUARY /*| UNIT_BYTE2_FLAG_AURAS | UNIT_BYTE2_FLAG_UNK5*/) << 8))); // this flag is at uint8 offset 1 !!
+                valuesUpdateBuf.put(posPointers.UnitFieldBytes2Pos,
+                    m_uint32Values[UNIT_FIELD_BYTES_2] & (~0x0000FF00u | (UNIT_BYTE2_FLAG_SANCTUARY << 8)));
         }// pussywizard / Callmephil
         else if (target->IsSpectator() && target->FindMap() && target->FindMap()->IsBattleArena() &&
                     (this->IsPlayer() || this->IsCreature() || this->IsDynamicObject()))

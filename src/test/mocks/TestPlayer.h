@@ -61,6 +61,8 @@ public:
         _areaId = areaId;
         _updatePositionData = false;
     }
+
+    void SetRegenTimerForTest(uint32 ms) { m_regenTimer = ms; }
 };
 
 #endif //AZEROTHCORE_TEST_PLAYER_H
