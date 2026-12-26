@@ -40,7 +40,6 @@
 #include <boost/asio/ip/address_v4.hpp>
 #include <boost/asio/ip/tcp.hpp>
 #include <memory>
-#include <openssl/provider.h>
 #include <string>
 #include <vector>
 
@@ -65,23 +64,6 @@ constexpr std::array<uint8, 16> WinClientKeySeed =
 constexpr std::array<uint8, 16> WinServerKeySeed =
 {
     0xC2, 0xB7, 0xAD, 0xED, 0xFC, 0xCC, 0xA9, 0xC2, 0xBF, 0xB3, 0xF8, 0x56, 0x02, 0xBA, 0x80, 0x9B
-};
-
-class OpenSSLLegacyProviderGuard
-{
-public:
-    OpenSSLLegacyProviderGuard() : _legacy(OSSL_PROVIDER_try_load(nullptr, "legacy", 1)) { }
-
-    ~OpenSSLLegacyProviderGuard()
-    {
-        if (_legacy)
-            OSSL_PROVIDER_unload(_legacy);
-    }
-
-    bool IsLoaded() const { return _legacy != nullptr; }
-
-private:
-    OSSL_PROVIDER* _legacy;
 };
 
 struct LoopbackPair
@@ -215,10 +197,6 @@ protected:
 
     void SetUp() override
     {
-        _osslGuard = std::make_unique<OpenSSLLegacyProviderGuard>();
-        if (!_osslGuard->IsLoaded())
-            GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
         WardenPacketCapture::EnsureRegistered();
 
         _originalWorld = sWorld.release();
@@ -276,8 +254,6 @@ protected:
             sWorld.reset(_originalWorld);
             _originalWorld = nullptr;
         }
-
-        _osslGuard.reset();
     }
 
     std::vector<uint8> MakeValidHashReply() const
@@ -316,7 +292,6 @@ protected:
     std::unique_ptr<WorldSession> Session;
 
 private:
-    std::unique_ptr<OpenSSLLegacyProviderGuard> _osslGuard;
     IWorld* _originalWorld = nullptr;
 };
 }
