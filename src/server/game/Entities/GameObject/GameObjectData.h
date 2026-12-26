@@ -21,8 +21,8 @@
 #include "SharedDefines.h"
 #include "SpawnData.h"
 #include <array>
-#include <vector>
 #include <string>
+#include <vector>
 
 #define MAX_GAMEOBJECT_QUEST_ITEMS 6
 #define MAX_GO_STATE               3
@@ -453,6 +453,21 @@ struct GameObjectTemplate
             return flagdrop.lockId;
         default:
             return 0;
+        }
+    }
+
+    [[nodiscard]] bool CannotBeUsedUnderImmunity() const
+    {
+        switch (type)
+        {
+            case GAMEOBJECT_TYPE_DOOR:       return door.noDamageImmune != 0;
+            case GAMEOBJECT_TYPE_BUTTON:     return button.noDamageImmune != 0;
+            case GAMEOBJECT_TYPE_QUESTGIVER: return questgiver.noDamageImmune != 0;
+            case GAMEOBJECT_TYPE_CHEST:      return true;
+            case GAMEOBJECT_TYPE_GOOBER:     return goober.noDamageImmune != 0;
+            case GAMEOBJECT_TYPE_FLAGSTAND:  return flagstand.noDamageImmune != 0;
+            case GAMEOBJECT_TYPE_FLAGDROP:   return flagdrop.noDamageImmune != 0;
+            default:                         return false;
         }
     }
 

@@ -14851,9 +14851,9 @@ void Unit::DisableRotate(bool apply)
         return;
 
     if (apply)
-        SetUnitFlag(UNIT_FLAG_POSSESSED);
-    else if (!HasUnitState(UNIT_STATE_POSSESSED))
-        RemoveUnitFlag(UNIT_FLAG_POSSESSED);
+        SetUnitFlag2(UNIT_FLAG2_CANNOT_TURN);
+    else
+        RemoveUnitFlag2(UNIT_FLAG2_CANNOT_TURN);
 }
 
 void Unit::SetFeared(bool apply, Unit* fearedBy /*= nullptr*/, bool isFear /*= false*/)
@@ -16892,7 +16892,7 @@ void Unit::SetInFront(WorldObject const* target)
         return;
 
     // Scripts root a creature and DisableRotate() it to hold its facing through a cast
-    if (HasUnitState(UNIT_STATE_ROOT) && HasUnitFlag(UNIT_FLAG_POSSESSED) && !HasUnitState(UNIT_STATE_POSSESSED))
+    if (HasUnitState(UNIT_STATE_ROOT) && HasUnitFlag2(UNIT_FLAG2_CANNOT_TURN))
         return;
 
     SetOrientation(GetAngle(target));
