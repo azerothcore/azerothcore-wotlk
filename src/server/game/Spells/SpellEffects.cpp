@@ -6106,38 +6106,54 @@ void Spell::EffectActivateRune(SpellEffIndex effIndex)
     // needed later
     m_runesState = unitCaster->ToPlayer()->GetRunesState();
 
-    uint32 count = damage;
-    if (count == 0) count = 1;
-    for (uint32 j = 0; j < MAX_RUNES && count > 0; ++j)
+    // Blood Tap
+    if (m_spellInfo->Id == 45529)
     {
-        if (player->GetRuneCooldown(j) && player->GetCurrentRune(j) == RuneType(m_spellInfo->Effects[effIndex].MiscValue))
+        RuneType const baseRune = RuneType(m_spellInfo->Effects[effIndex].MiscValueB);
+        bool hasReadyBaseRune = false;
+        uint8 spentRune = MAX_RUNES;
+
+        for (uint8 i = 0; i < MAX_RUNES; ++i)
         {
-            if (m_spellInfo->Id == 45529)
-                if (player->GetBaseRune(j) != RuneType(m_spellInfo->Effects[effIndex].MiscValueB))
-                    continue;
-            player->SetRuneCooldown(j, 0);
-            player->SetGracePeriod(j, player->IsInCombat()); // xinef: reset grace period
-            --count;
+            if (player->GetBaseRune(i) != baseRune)
+                continue;
+
+            bool const isConverted = player->GetCurrentRune(i) != baseRune;
+            if (!player->GetRuneCooldown(i))
+            {
+                hasReadyBaseRune |= !isConverted;
+                continue;
+            }
+
+            if (spentRune == MAX_RUNES)
+            {
+                spentRune = i;
+                continue;
+            }
+
+            bool const isSpentRuneConverted = player->GetCurrentRune(spentRune) != baseRune;
+            if (isConverted != isSpentRuneConverted ? isSpentRuneConverted : player->GetRuneCooldown(i) < player->GetRuneCooldown(spentRune))
+                spentRune = i;
+        }
+
+        if (spentRune != MAX_RUNES && (!hasReadyBaseRune || player->GetCurrentRune(spentRune) != baseRune))
+        {
+            player->SetRuneCooldown(spentRune, 0);
+            player->SetGracePeriod(spentRune, player->IsInCombat());
         }
     }
-
-    // Blood Tap
-    if (m_spellInfo->Id == 45529 && count > 0)
+    else
     {
-        for (uint32 l = 0; l < MAX_RUNES && count > 0; ++l)
+        uint32 count = damage;
+        if (count == 0) count = 1;
+        for (uint32 j = 0; j < MAX_RUNES && count > 0; ++j)
         {
-            // Check if both runes are on cd as that is the only time when this needs to come into effect
-            if ((player->GetRuneCooldown(l) && player->GetCurrentRune(l) == RuneType(m_spellInfo->Effects[effIndex].MiscValueB)) && (player->GetRuneCooldown(l + 1) && player->GetCurrentRune(l + 1) == RuneType(m_spellInfo->Effects[effIndex].MiscValueB)))
+            if (player->GetRuneCooldown(j) && player->GetCurrentRune(j) == RuneType(m_spellInfo->Effects[effIndex].MiscValue))
             {
-                // Should always update the rune with the lowest cd
-                if (player->GetRuneCooldown(l) >= player->GetRuneCooldown(l + 1))
-                    l++;
-                player->SetRuneCooldown(l, 0);
-                player->SetGracePeriod(l, player->IsInCombat()); // xinef: reset grace period
+                player->SetRuneCooldown(j, 0);
+                player->SetGracePeriod(j, player->IsInCombat()); // xinef: reset grace period
                 --count;
             }
-            else
-                break;
         }
     }
 
