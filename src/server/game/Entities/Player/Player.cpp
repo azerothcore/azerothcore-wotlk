@@ -44,6 +44,8 @@
 #include "Containers.h"
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "Formulas.h"
 #include "GameEventMgr.h"
@@ -92,6 +94,7 @@
 #include "Transport.h"
 #include "Unit.h"
 #include "UpdateData.h"
+#include "UpdateFields.h"
 #include "Util.h"
 #include "Vehicle.h"
 #include "Weather.h"
@@ -102,6 +105,7 @@
 #include "WorldState.h"
 #include "WorldStateDefines.h"
 #include "WorldStatePackets.h"
+#include <algorithm>
 #include <cmath>
 #include <queue>
 #include <vector>
@@ -4048,6 +4052,22 @@ bool Player::HasActiveSpell(uint32 spell) const
 {
     PlayerSpellMap::const_iterator itr = m_spells.find(spell);
     return (itr != m_spells.end() && itr->second->State != PLAYERSPELL_REMOVED && itr->second->Active && itr->second->IsInSpec(m_activeSpec));
+}
+
+bool Player::HasOverrideSpell(uint32 spell) const
+{
+    if (!spell)
+        return false;
+
+    uint16 overrideId = GetUInt16Value(PLAYER_FIELD_BYTES2, PLAYER_BYTES_2_OVERRIDE_SPELLS_UINT16_OFFSET);
+    if (!overrideId)
+        return false;
+
+    OverrideSpellDataEntry const* overrideSpells = sOverrideSpellDataStore.LookupEntry(overrideId);
+    if (!overrideSpells)
+        return false;
+
+    return std::ranges::find(overrideSpells->spellId, spell) != std::ranges::end(overrideSpells->spellId);
 }
 
 /**
@@ -16265,9 +16285,7 @@ void Player::ActivateSpec(uint8 spec)
 
 void Player::LoadActions(PreparedQueryResult result)
 {
-    if (result)
-        _LoadActions(result);
-
+    _LoadActions(result);
     SendActionButtons(1);
 }
 
