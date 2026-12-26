@@ -11973,6 +11973,8 @@ void Player::SendInitialPacketsAfterAddToMap()
     if (HasAuraType(SPELL_AURA_FEIGN_DEATH))
         UpdateFeignDeathTimer();
 
+    SendInitialRunes();
+
     SendEnchantmentDurations();                             // must be after add to map
     SendItemDurations();                                    // must be after add to map
     SendQuestGiverStatusMultiple();
@@ -14115,6 +14117,20 @@ void Player::AddRunePower(uint8 index)
     WorldPacket data(SMSG_ADD_RUNE_POWER, 4);
     data << uint32(1 << index);                             // mask (0x00-0x3F probably)
     SendDirectMessage(&data);
+}
+
+void Player::SendInitialRunes()
+{
+    if (!IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_ABILITY) || !m_runes)
+        return;
+
+    // the client starts with all runes ready and without death runes
+    if (GetRunesState() != (1 << MAX_RUNES) - 1)
+        ResyncRunes(MAX_RUNES);
+
+    for (uint8 i = 0; i < MAX_RUNES; ++i)
+        if (GetCurrentRune(i) != GetBaseRune(i))
+            ConvertRune(i, GetCurrentRune(i));
 }
 
 static RuneType runeSlotTypes[MAX_RUNES] =
