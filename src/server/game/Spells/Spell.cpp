@@ -24,6 +24,7 @@
 #include "Common.h"
 #include "ConditionMgr.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "DynamicObject.h"
 #include "GameObjectAI.h"
@@ -50,6 +51,7 @@
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
+#include "UpdateFields.h"
 #include "Util.h"
 #include "Vehicle.h"
 #include "VMapFactory.h"
@@ -118,6 +120,46 @@ struct UnseenDestLocDeliverer
     template <class SKIP>
     void Visit(GridRefMgr<SKIP>&) { }
 };
+
+void CalcRuneCost(Unit* unitCaster, SpellInfo const* spellInfo, SpellRuneCostEntry const* runeCostData, Spell* spell,
+    int32 (&runeCost)[NUM_RUNE_TYPES])
+{
+    SpellSchoolMask const schoolMask = spellInfo->GetSchoolMask();
+    int32 modifier = 0;
+    float multiplier = 0.0f;
+    bool found = false;
+    for (uint8 i = 0; i < MAX_SPELL_SCHOOL; ++i)
+    {
+        if (!(schoolMask & (1 << i)))
+            continue;
+
+        int32 const schoolMod = unitCaster->GetInt32Value(static_cast<uint16>(UNIT_FIELD_POWER_COST_MODIFIER) + i);
+        float const schoolMul = unitCaster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + i);
+        if (!found)
+        {
+            modifier = schoolMod;
+            multiplier = schoolMul;
+            found = true;
+        }
+        else
+        {
+            modifier = std::min(modifier, schoolMod);
+            multiplier = std::min(multiplier, schoolMul);
+        }
+    }
+
+    int32 percent = static_cast<int32>(std::lround((100 + modifier) * (1.0f + multiplier)));
+    // runes are only free at exactly zero, items like Robes of Insight go below it
+    if (percent < 0)
+        percent = 100;
+
+    if (Player* modOwner = unitCaster->GetSpellModOwner())
+        modOwner->ApplySpellMod(spellInfo->Id, SPELLMOD_COST, percent, spell);
+
+    // a lower cost only counts when it is zero, a higher one scales the runes
+    for (uint32 i = 0; i < RUNE_DEATH; ++i)
+        runeCost[i] = percent > 0 ? int32(runeCostData->RuneCost[i]) * std::max(percent, 100) / 100 : 0;
+}
 }
 
 SpellDestination::SpellDestination()
@@ -6035,14 +6077,8 @@ SpellCastResult Spell::CheckRuneCost(uint32 RuneCostID)
     if (src->NoRuneCost())
         return SPELL_CAST_OK;
 
-    int32 runeCost[NUM_RUNE_TYPES];                         // blood, frost, unholy, death
-
-    for (uint32 i = 0; i < RUNE_DEATH; ++i)
-    {
-        runeCost[i] = src->RuneCost[i];
-        if (Player* modOwner = unitCaster->GetSpellModOwner())
-            modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_COST, runeCost[i], this);
-    }
+    int32 runeCost[NUM_RUNE_TYPES];                         // blood, unholy, frost, death
+    CalcRuneCost(unitCaster, m_spellInfo, src, this, runeCost);
 
     runeCost[RUNE_DEATH] = MAX_RUNES;                       // calculated later
 
@@ -6079,14 +6115,8 @@ void Spell::TakeRunePower(bool didHit)
     Player* player = unitCaster->ToPlayer();
     m_runesState = player->GetRunesState();                 // store previous state
 
-    int32 runeCost[NUM_RUNE_TYPES];                         // blood, frost, unholy, death
-
-    for (uint32 i = 0; i < RUNE_DEATH; ++i)
-    {
-        runeCost[i] = runeCostData->RuneCost[i];
-        if (Player* modOwner = unitCaster->GetSpellModOwner())
-            modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_COST, runeCost[i], this);
-    }
+    int32 runeCost[NUM_RUNE_TYPES];                         // blood, unholy, frost, death
+    CalcRuneCost(unitCaster, m_spellInfo, runeCostData, this, runeCost);
 
     runeCost[RUNE_DEATH] = 0;                               // calculated later
 

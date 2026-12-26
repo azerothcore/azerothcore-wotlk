@@ -1377,6 +1377,13 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     pCurrChar->PetSpellInitialize();
     pCurrChar->SendTalentsInfoData(true);
 
+    if (pCurrChar->GetComboPoints() > 0)
+        pCurrChar->SendComboPoints();
+
+    if (Pet* pet = pCurrChar->GetPet())
+        if (pet->GetComboPoints() > 0)
+            pet->SendComboPoints();
+
     // show time before shutdown if shutdown planned.
     if (sWorld->IsShuttingDown())
         sWorld->ShutdownMsg(true, pCurrChar);
