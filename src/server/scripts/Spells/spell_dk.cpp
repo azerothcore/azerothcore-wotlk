@@ -1568,8 +1568,9 @@ class spell_dk_death_grip : public SpellScript
             {
                 caster->CastSpell(target, 49560, true);
                 SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(1766); // Rogue kick
+                // a batched spell the target already cast still lands
                 if (!target->IsImmunedToSpellEffect(spellInfo, EFFECT_0))
-                    target->InterruptNonMeleeSpells(true);
+                    target->InterruptNonMeleeSpells(true, 0, true, false, false);
             }
         }
         else

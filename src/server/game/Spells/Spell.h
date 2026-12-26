@@ -497,6 +497,17 @@ public:
     void DelayedChannel();
     uint32 getState() const { return m_spellState; }
     void setState(uint32 state) { m_spellState = state; }
+    // hits wait for the next batch boundary (see SpellBatching.h)
+    bool IsBatched() const { return _batched; }
+    // game time (ms) of the boundary a batched spell's hits resolve on
+    uint64 GetBatchResolveTime() const { return _batchResolveTime; }
+    // the caster's own Sanctuary (Vanish) came before the boundary: the spell ends without its effects
+    void DropBatchedHits() { _batchedHitsDropped = true; }
+    // the hit on this target no longer lands, the others do
+    void DropBatchedHitOn(ObjectGuid targetGuid);
+    // hits resolve later than the cast: travel time or batch; state can change in between
+    bool HasDelayedHit() const { return m_spellInfo->Speed > 0.0f || _batched; }
+
     static constexpr uint32 MISSILE_TRAJECTORY_WAIT_TIMEOUT = 2500;
 
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
@@ -599,6 +610,12 @@ public:
 
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
+    void PrepareBatchDelay();
+    // SPELL_ATTR0_CANCELS_AUTO_ATTACK_COMBAT: drops the caster's melee hits still waiting on the hit targets
+    void DropSwingsOnTargets(Unit* unitCaster) const;
+    // whether the target's Sanctuary (Vanish) absorbs this hostile hit
+    bool IsAbsorbedBySanctuary(Unit const* target, uint64 timeDelay) const;
+    bool AlignBatchDelay(); // true: the batch boundary has already passed
     bool IsNeedSendToClient(bool go) const;
 
     CurrentSpellTypes GetCurrentContainer() const;
@@ -827,6 +844,11 @@ public:
     TriggerCastFlags _triggeredCastFlags;
     bool _fromPreDeathAura{false};
     bool _projectilePositionUpdated{false};
+    bool _batched{false};
+    ObjectGuid _endedDuelOpponentGuid;                  // opponent in the duel that ended with the hit of this proc
+    bool _batchedHitsDropped{false};
+    uint64 _batchResolveTime{0};                        // game time (ms) of the boundary the hits resolve on
+    uint64 _batchCastTime{0};                           // game time (ms) the batched spell was cast
     bool _missileTrajectoryUpdated{false};
     uint32 _missileTrajectoryWaitTimer{0};
 

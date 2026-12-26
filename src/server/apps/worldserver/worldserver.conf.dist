@@ -2397,6 +2397,29 @@ SpellQueue.Enabled = 1
 SpellQueue.Window = 400
 
 #
+#    SpellBatching.Enabled
+#        Description: Resolve the spell hits of players and of their pets and guardians, and player
+#                     melee swings, on a shared batch boundary: a cast completes at once, its effects
+#                     on other units land on the next boundary. Creature drains wait too, other
+#                     creature actions and units a player only controls (vehicles, charmed creatures)
+#                     do not. The table `spell_batching` overrides single spells.
+#                     While enabled, Vanish, DoT munching, spell magnets, delayed charge drops
+#                     (spell_proc attribute 0x200) and the PvP combat timer follow the batch too.
+#        Default:     0 - (Disabled)
+#                     1 - (Enabled)
+
+SpellBatching.Enabled = 0
+
+#
+#    SpellBatching.Window
+#        Description: Batch window in milliseconds. 0 disables batching. A value above 1000 is
+#                     rejected and the default is used.
+#        Range:       0 - 1000
+#        Default:     400 - (400ms)
+
+SpellBatching.Window = 400
+
+#
 ###################################################################################################
 
 ###################################################################################################

@@ -41,6 +41,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
@@ -4104,12 +4105,12 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                     && IsValidAttackTarget(magnet, spellInfo))
             {
                 // Flight time is unavailable during target selection, so use a short queue delay for the charge drop.
-                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect),
-                    magnet->m_Events.CalculateQueueTime(100));
+                // With spell batching it drops on the batch boundary: every spell redirected in that batch is grounded.
+                uint64 queueTime = SpellBatching::CalculateEventTime(magnet->m_Events, 100);
+                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect), queueTime);
 
                 if (magnet->IsTotem())
                 {
-                    uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
                     if (spellInfo->Speed > 0.0f)
                     {
                         float dist = GetDistance(magnet->GetPositionX(), magnet->GetPositionY(), magnet->GetPositionZ());

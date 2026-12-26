@@ -651,6 +651,40 @@ TEST_F(NextMeleeSwingTest, PetKeepsThePowerForTheWaitingSpell)
     EXPECT_EQ(SwingCapture::SpellStarts, 2u);
 }
 
+// With spell batching the spell of the last swing waits for its hit, but it has used its power
+// cppcheck-suppress syntaxError
+TEST_F(NextMeleeSwingTest, PetDoesNotKeepPowerForASpellThatWaitsForItsBatch)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_SPELL_BATCHING_ENABLED)).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SPELL_BATCHING_WINDOW)).WillByDefault(Return(400));
+    Pet* pet = CreatePet(REACT_DEFENSIVE);
+    pet->setPowerType(POWER_FOCUS);
+    pet->SetMaxPower(POWER_FOCUS, 100);
+    pet->SetPower(POWER_FOCUS, 40);
+    ASSERT_TRUE(pet->Attack(Victim, true));
+
+    SpellInfo* waiting = const_cast<SpellInfo*>(sSpellMgr->AssertSpellInfo(NEXT_SWING_SPELL_ID));
+    waiting->Effects[EFFECT_0].Effect = SPELL_EFFECT_SCHOOL_DAMAGE;
+    waiting->PowerType = POWER_FOCUS;
+    waiting->ManaCost = 20;
+    pet->m_autospells.push_back(NEXT_SWING_SPELL_ID);
+    pet->AI()->UpdateAI(100);
+    pet->AttackerStateUpdate(Victim);
+    Spell const* batched = pet->GetCurrentSpell(CURRENT_MELEE_SPELL);
+    ASSERT_NE(batched, nullptr);
+    ASSERT_TRUE(batched->IsBatched());
+
+    std::unique_ptr<SpellInfo> other = CreateNextSwingSpell(0);
+    other->Id = OTHER_SPELL_ID;
+    other->PowerType = POWER_FOCUS;
+    other->ManaCost = 25;
+    sSpellMgr->SetSpellInfoForTest(OTHER_SPELL_ID, other.release());
+    pet->m_autospells.push_back(OTHER_SPELL_ID);
+    pet->SetPower(POWER_FOCUS, 40);
+    pet->AI()->UpdateAI(100);
+    EXPECT_EQ(SwingCapture::SpellStarts, 2u);
+}
+
 // cppcheck-suppress syntaxError
 TEST_F(NextMeleeSwingTest, SwingOfTheSpellThatEndsTheDuelDoesNotKill)
 {

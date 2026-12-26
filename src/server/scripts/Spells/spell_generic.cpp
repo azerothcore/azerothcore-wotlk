@@ -32,6 +32,7 @@
 #include "ReputationMgr.h"
 #include "SkillDiscovery.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -870,7 +871,7 @@ class spell_gen_proc_not_self : public AuraScript
                 {
                     if (Unit *target = ObjectAccessor::GetUnit(*caster, targetGUID))
                         caster->CastSpell(target, spellID, true);
-                }, 100ms);
+                }, SpellBatching::IsEnabled() ? Milliseconds(SpellBatching::GetDelayToNextBatch()) : 100ms);
             }
     }
 

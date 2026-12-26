@@ -148,6 +148,12 @@ public:
         return *this;
     }
 
+    TestSpellEntryHelper& WithSpeed(float speed)
+    {
+        _entry.Speed = speed;
+        return *this;
+    }
+
     TestSpellEntryHelper& WithEffectDieSides(uint8 effIndex, int32 dieSides)
     {
         if (effIndex < MAX_SPELL_EFFECTS)
@@ -280,6 +286,12 @@ public:
     SpellInfoBuilder& WithAttributes(uint32 attr)
     {
         _entryHelper.WithAttributes(attr);
+        return *this;
+    }
+
+    SpellInfoBuilder& WithSpeed(float speed)
+    {
+        _entryHelper.WithSpeed(speed);
         return *this;
     }
 

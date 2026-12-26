@@ -697,7 +697,9 @@ void Pet::Update(uint32 diff)
     {
         case DeathState::Corpse:
             {
-                if (getPetType() != HUNTER_PET || m_corpseRemoveTime <= GameTime::GetGameTime().count())
+                // hits that wait for the spell batch land first (see SpellBatching.h)
+                if ((getPetType() != HUNTER_PET || m_corpseRemoveTime <= GameTime::GetGameTime().count()) &&
+                    !HasBatchedSpells())
                 {
                     Remove(PET_SAVE_NOT_IN_SLOT);               //hunters' pets never get removed because of death, NEVER!
                     return;
@@ -730,7 +732,7 @@ void Pet::Update(uint32 diff)
                 {
                     if (m_duration > _diff)
                         m_duration -= _diff;
-                    else
+                    else if (!HasBatchedSpells())           // they land first, as above
                     {
                         Remove(getPetType() != SUMMON_PET ? PET_SAVE_AS_DELETED : PET_SAVE_NOT_IN_SLOT);
                         return;

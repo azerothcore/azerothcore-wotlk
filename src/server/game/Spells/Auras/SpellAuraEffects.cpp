@@ -3092,7 +3092,8 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
             }
         }
 
-        target->InterruptNonMeleeSpells(true);
+        // a batched spell already cast still lands
+        target->InterruptNonMeleeSpells(true, 0, true, false, false);
 
         // stop handling the effect if it was removed by linked event
         if (aurApp->GetRemoveMode())

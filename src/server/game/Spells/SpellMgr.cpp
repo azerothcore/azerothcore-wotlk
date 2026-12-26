@@ -29,6 +29,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraDefines.h"
+#include "SpellBatching.h"
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
@@ -881,6 +882,18 @@ SpellProcEntry const* SpellMgr::GetSpellProcEntry(uint32 spellId) const
     if (itr != mSpellProcMap.end())
         return &itr->second;
     return nullptr;
+}
+
+uint8 SpellMgr::GetSpellBatchingFlags(uint32 spellId) const
+{
+    auto itr = _spellBatchingFlags.find(spellId);
+    return itr != _spellBatchingFlags.end() ? itr->second : 0;
+}
+
+SpellInfo const* SpellMgr::GetSpellBatchingParent(uint32 spellId) const
+{
+    auto itr = _spellBatchingParents.find(spellId);
+    return itr != _spellBatchingParents.end() ? GetSpellInfo(itr->second) : nullptr;
 }
 
 bool SpellMgr::CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const
@@ -2339,6 +2352,91 @@ void SpellMgr::LoadSpellProcs()
     }
 
     LOG_INFO("server.loading", ">> Generated spell proc data for {} spells in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", " ");
+}
+
+void SpellMgr::LoadSpellBatching()
+{
+    uint32 oldMSTime = getMSTime();
+
+    _spellBatchingFlags.clear();                         // need for reload case
+    _spellBatchingParents.clear();
+
+    // a class spell's trigger effects make it the parent of the spells they cast
+    for (SpellInfo const* spellInfo : mSpellInfoMap)
+    {
+        if (!spellInfo || !spellInfo->SpellFamilyName)
+            continue;
+
+        for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+            if ((effect.Effect == SPELL_EFFECT_TRIGGER_SPELL ||
+                 effect.Effect == SPELL_EFFECT_TRIGGER_MISSILE_SPELL_WITH_VALUE) && GetSpellInfo(effect.TriggerSpell))
+                _spellBatchingParents[effect.TriggerSpell] = spellInfo->Id;
+    }
+
+    // all-rank rows (negative ids) first, so a row for a single rank overrides them
+    //                                                 0        1
+    QueryResult result = WorldDatabase.Query("SELECT SpellId, Flags FROM spell_batching ORDER BY SpellId");
+    if (!result)
+    {
+        LOG_WARN("server.loading", ">> Loaded 0 spell batching overrides. DB table `spell_batching` is empty.");
+        LOG_INFO("server.loading", " ");
+        return;
+    }
+
+    uint32 count = 0;
+    do
+    {
+        Field* fields = result->Fetch();
+
+        int32 const rowId = fields[0].Get<int32>();
+        uint8 flags = fields[1].Get<uint8>();
+
+        // a negative id applies to every rank, as in `spell_proc`
+        bool const allRanks = rowId < 0;
+        uint32 const spellId = uint32(std::abs(int64(rowId)));
+
+        SpellInfo const* spellInfo = GetSpellInfo(spellId);
+        if (!spellInfo)
+        {
+            LOG_ERROR("sql.sql", "Spell {} listed in `spell_batching` does not exist", spellId);
+            continue;
+        }
+
+        if (allRanks && spellInfo->GetFirstRankSpell()->Id != spellId)
+        {
+            LOG_ERROR("sql.sql", "Spell {} listed in `spell_batching` is not first rank of spell.", rowId);
+            continue;
+        }
+
+        if (flags & ~SPELL_BATCHING_FLAG_ALL)
+        {
+            LOG_ERROR("sql.sql", "`spell_batching` entry for SpellId {} has unknown `Flags` {}, ignored.",
+                spellId, flags);
+            continue;
+        }
+
+        if ((flags & (SPELL_BATCHING_FLAG_ALWAYS | SPELL_BATCHING_FLAG_ALWAYS_ANY)) &&
+            (flags & (SPELL_BATCHING_FLAG_NEVER | SPELL_BATCHING_FLAG_NEVER_VS_CREATURE)))
+        {
+            LOG_ERROR("sql.sql", "`spell_batching` entry for SpellId {} has both an ALWAYS and a NEVER flag, ignored.",
+                spellId);
+            continue;
+        }
+
+        while (spellInfo)
+        {
+            _spellBatchingFlags[spellInfo->Id] = flags;
+            ++count;
+
+            if (!allRanks)
+                break;
+
+            spellInfo = spellInfo->GetNextRankSpell();
+        }
+    } while (result->NextRow());
+
+    LOG_INFO("server.loading", ">> Loaded {} spell batching overrides in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 }
 

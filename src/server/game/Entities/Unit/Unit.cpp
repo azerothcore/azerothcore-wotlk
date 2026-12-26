@@ -64,6 +64,7 @@
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellBatching.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -1778,14 +1779,15 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss,
 
 // @todo for melee need create structure as in
 void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType,
-    const bool sittingVictim, Spell* meleeSpell)
+    const bool sittingVictim, Spell* meleeSpell, BatchedSwing const* batchedSwing /*= nullptr*/)
 {
     damageInfo->attacker         = this;
     damageInfo->target           = victim;
 
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
     {
-        damageInfo->damages[i].damageSchoolMask = GetMeleeDamageSchoolMask(attackType, i);
+        damageInfo->damages[i].damageSchoolMask = batchedSwing ? batchedSwing->Weapon[i].SchoolMask :
+            uint32(GetMeleeDamageSchoolMask(attackType, i));
         damageInfo->damages[i].damage = 0;
         damageInfo->damages[i].absorb = 0;
         damageInfo->damages[i].resist = 0;
@@ -1838,7 +1840,12 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     // Part 0 always carries attack power damage, so the swing can only be immune if part 0 is immune.
     // Part 1 then blocks immunity only when it carries damage (0 for an empty slot and for creatures).
     if (immunedMask & (1 << 0) && !(immunedMask & (1 << 1)))
-        CalculateMinMaxDamage(attackType, false, true, minDamage, maxDamage, 1);
+    {
+        if (batchedSwing)
+            maxDamage = batchedSwing->Weapon[1].Damage;
+        else
+            CalculateMinMaxDamage(attackType, false, true, minDamage, maxDamage, 1);
+    }
 
     if (immunedMask & (1 << 0) && (immunedMask & (1 << 1) || maxDamage <= 0))
     {
@@ -1866,7 +1873,8 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         uint32 damage = 0;
         uint8 itemDamagesMask = (IsPlayer()) ? (1 << i) : 0;
 
-        damage += CalculateDamage(damageInfo->attackType, false, addPctMods, itemDamagesMask);
+        damage += batchedSwing ? batchedSwing->Weapon[i].Damage :
+            CalculateDamage(damageInfo->attackType, false, addPctMods, itemDamagesMask);
         // Add melee damage bonus
         damage = MeleeDamageBonusDone(damageInfo->target, damage, damageInfo->attackType, nullptr, schoolMask);
         damage = damageInfo->target->MeleeDamageBonusTaken(this, damage, damageInfo->attackType, nullptr, schoolMask);
@@ -2868,6 +2876,25 @@ void Unit::CalcHealAbsorb(HealInfo& healInfo)
         healInfo.AbsorbHeal(absorbAmount);
 }
 
+class BatchedMeleeHitEvent : public BasicEvent
+{
+public:
+    BatchedMeleeHitEvent(Unit& owner, uint32 swingId) : _owner(owner), _swingId(swingId) { }
+
+    bool Execute(uint64 /*e_time*/, uint32 /*p_time*/) override
+    {
+        if (_owner.ResolveBatchedSwing(_swingId))
+            return true;
+
+        _owner.m_Events.AddEvent(this, _owner.m_Events.CalculateTime(1), false);
+        return false;
+    }
+
+private:
+    Unit& _owner;
+    uint32 _swingId;
+};
+
 void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_ATTACK*/, bool extra /*= false*/, bool ignoreCasting /*= false*/)
 {
     if (HasUnitFlag(UNIT_FLAG_PACIFIED))
@@ -2923,6 +2950,10 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     bool swingStarted = false;
     CalcDamageInfo damageInfo;
 
+    // taken before the cast below: a next-swing spell that fails for rage is finished, but its white hit still
+    // swings without the dual-wield penalty
+    bool const nextSwingQueued = HasQueuedNextSwingSpell();
+
     auto startSwing = [&](Spell* carriedSpell)
     {
         // attack can be redirected to another target, a melee class spell has already done that for both
@@ -2934,23 +2965,15 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         else
             victim = GetMeleeHitRedirectTarget(victim);
 
-        CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim, carriedSpell);
-
-        // Send log damage message to client
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
-        {
-            Unit::DealDamageMods(victim, damageInfo.damages[i].damage, &damageInfo.damages[i].absorb);
-        }
-
-        // Related to sparring system. Allow attack animations even if there are no damages
-        if (victim->CanSparringWith(damageInfo.attacker))
-            damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
-
-        SendAttackStateUpdate(&damageInfo);
+        StartMeleeHit(victim, damageInfo, attType, sittingVictim, carriedSpell);
     };
 
-    // Next melee spells are cast by a main hand swing only
+    // Next melee spells are cast by a main hand swing only. One that already swung and waits for its spell batch is not
+    // cast again
     Spell* meleeSpell = attType == BASE_ATTACK && !extra ? m_currentSpells[CURRENT_MELEE_SPELL] : nullptr;
+    if (meleeSpell && meleeSpell->IsBatched())
+        meleeSpell = nullptr;
+
     bool const replacesSwing = meleeSpell &&
         meleeSpell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
 
@@ -3007,25 +3030,143 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
 
     if (meleeAttack)
     {
+        // a player's swing resolves on the next batch boundary: redirect, hit roll, absorbs, the swing shown and its
+        // procs. Extra attacks come from a swing already on the boundary and resolve at once, as without batching.
+        // So does a swing that went out with a spell: the client expects both together
+        if (!swingStarted && IsPlayer() && !extra && SpellBatching::IsEnabled())
+        {
+            QueueBatchedSwing(victim, attType, sittingVictim, nextSwingQueued);
+            return;
+        }
+
         if (!swingStarted)
             startSwing(nullptr);
 
-        _lastDamagedTargetGuid = victim->GetGUID();
-
-        DealMeleeDamage(&damageInfo, true);
-
-        DamageInfo dmgInfo(damageInfo);
-        Unit::ProcSkillsAndAuras(damageInfo.attacker, damageInfo.target, damageInfo.procAttacker, damageInfo.procVictim, dmgInfo.GetHitMask(), dmgInfo.GetDamage(),
-            damageInfo.attackType, nullptr, nullptr, -1, nullptr, &dmgInfo);
-
-        if (IsPlayer())
-            LOG_DEBUG("entities.unit", "AttackerStateUpdate: (Player) {} attacked {} for {} dmg, absorbed {}, blocked {}, resisted {}.",
-                                 GetGUID().ToString(), victim->GetGUID().ToString(), dmgInfo.GetDamage(), dmgInfo.GetAbsorb(), dmgInfo.GetBlock(), dmgInfo.GetResist());
-        else
-            LOG_DEBUG("entities.unit", "AttackerStateUpdate: (NPC) {} attacked {} for {} dmg, absorbed {}, blocked {}, resisted {}.",
-                                 GetGUID().ToString(), victim->GetGUID().ToString(), dmgInfo.GetDamage(), dmgInfo.GetAbsorb(), dmgInfo.GetBlock(), dmgInfo.GetResist());
-
+        FinishMeleeHit(damageInfo);
     }
+}
+
+void Unit::QueueBatchedSwing(Unit const* victim, WeaponAttackType attType, bool sittingVictim, bool nextSwingQueued)
+{
+    BatchedSwing& swing = _batchedSwings.emplace_back();
+    swing.Id = ++_lastBatchedSwingId;
+    swing.VictimGuid = victim->GetGUID();
+    swing.AttackType = attType;
+    swing.SittingVictim = sittingVictim;
+    swing.NextSwingQueued = nextSwingQueued;
+    swing.SwingTime = GameTime::GetGameTimeMS().count();
+
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+    {
+        swing.Weapon[i].SchoolMask = GetMeleeDamageSchoolMask(attType, i);
+        swing.Weapon[i].Damage = CalculateDamage(attType, false, swing.Weapon[i].SchoolMask & SPELL_SCHOOL_MASK_NORMAL,
+            1 << i);
+    }
+
+    m_Events.AddEvent(new BatchedMeleeHitEvent(*this, swing.Id),
+        m_Events.CalculateTime(SpellBatching::GetDelayToNextBatch()));
+}
+
+bool Unit::ResolveBatchedSwing(uint32 swingId)
+{
+    auto itr = std::find_if(_batchedSwings.begin(), _batchedSwings.end(),
+        [swingId](BatchedSwing const& pending) { return pending.Id == swingId; });
+    if (itr == _batchedSwings.end())
+        return true; // dropped
+
+    // both weapons on one boundary: the client draws one swing animation per frame, so the second swing waits for the
+    // next update pass
+    uint64 const now = GameTime::GetGameTimeMS().count();
+    if (_lastBatchedSwingTime == now)
+        return false;
+
+    BatchedSwing const swing = *itr;
+    _batchedSwings.erase(itr);
+
+    Unit* victim = ObjectAccessor::GetUnit(*this, swing.VictimGuid);
+    if (!victim || !IsAlive() || !victim->IsAlive())
+        return true;
+
+    // the victim's state can change between the swing and the boundary (duel end, evade)
+    if (!IsValidAttackTarget(victim))
+        return true;
+
+    // Sanctuary (Vanish) in the swing's batch or after it absorbs the swing, as it does a spell
+    if (SpellBatching::IsAbsorbedBySanctuary(swing.SwingTime, victim->m_lastSanctuaryTime))
+        return true;
+
+    _lastBatchedSwingTime = now;
+
+    // attack can be redirected to another target; the dual-wield miss penalty follows the swing's state
+    _batchedSwingNextSwingQueued = swing.NextSwingQueued;
+    CalcDamageInfo damageInfo;
+    StartMeleeHit(GetMeleeHitRedirectTarget(victim), damageInfo, swing.AttackType, swing.SittingVictim, nullptr,
+        &swing);
+    FinishMeleeHit(damageInfo);
+    _batchedSwingNextSwingQueued.reset();
+    return true;
+}
+
+void Unit::DropBatchedSwings(ObjectGuid victimGuid)
+{
+    std::erase_if(_batchedSwings, [victimGuid](BatchedSwing const& swing) { return swing.VictimGuid == victimGuid; });
+
+    // a next-swing spell (Raptor Strike) that already swung
+    for (Spell* spell : _batchedSpells)
+        if (spell->IsNextMeleeSwingSpell())
+            spell->DropBatchedHitOn(victimGuid);
+}
+
+void Unit::DropBatchedHostileHits()
+{
+    _batchedSwings.clear();
+
+    for (Spell* spell : _batchedSpells)
+        if (!spell->GetSpellInfo()->IsPositive())
+            spell->DropBatchedHits();
+}
+
+bool Unit::HasQueuedNextSwingSpell() const
+{
+    Spell const* spell = m_currentSpells[CURRENT_MELEE_SPELL];
+    return spell && spell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE) && !spell->IsBatched();
+}
+
+void Unit::StartMeleeHit(Unit* victim, CalcDamageInfo& damageInfo, WeaponAttackType attType, bool sittingVictim,
+    Spell* meleeSpell /*= nullptr*/, BatchedSwing const* batchedSwing /*= nullptr*/)
+{
+    CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim, meleeSpell, batchedSwing);
+
+    // Send log damage message to client
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+    {
+        Unit::DealDamageMods(victim, damageInfo.damages[i].damage, &damageInfo.damages[i].absorb);
+    }
+
+    // Related to sparring system. Allow attack animations even if there are no damages
+    if (victim->CanSparringWith(damageInfo.attacker))
+        damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
+
+    SendAttackStateUpdate(&damageInfo);
+}
+
+void Unit::FinishMeleeHit(CalcDamageInfo& damageInfo)
+{
+    Unit* victim = damageInfo.target;
+    _lastDamagedTargetGuid = victim->GetGUID();
+
+    DealMeleeDamage(&damageInfo, true);
+
+    DamageInfo dmgInfo(damageInfo);
+    Unit::ProcSkillsAndAuras(damageInfo.attacker, damageInfo.target, damageInfo.procAttacker, damageInfo.procVictim, dmgInfo.GetHitMask(), dmgInfo.GetDamage(),
+        damageInfo.attackType, nullptr, nullptr, -1, nullptr, &dmgInfo);
+
+    if (IsPlayer())
+        LOG_DEBUG("entities.unit", "AttackerStateUpdate: (Player) {} attacked {} for {} dmg, absorbed {}, blocked {}, resisted {}.",
+                             GetGUID().ToString(), victim->GetGUID().ToString(), dmgInfo.GetDamage(), dmgInfo.GetAbsorb(), dmgInfo.GetBlock(), dmgInfo.GetResist());
+    else
+        LOG_DEBUG("entities.unit", "AttackerStateUpdate: (NPC) {} attacked {} for {} dmg, absorbed {}, blocked {}, resisted {}.",
+                             GetGUID().ToString(), victim->GetGUID().ToString(), dmgInfo.GetDamage(), dmgInfo.GetAbsorb(), dmgInfo.GetBlock(), dmgInfo.GetResist());
 }
 
 bool Unit::GetMeleeAttackPoint(Unit* attacker, Position& pos)
@@ -4136,10 +4277,10 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
                 // melee spells breaking
                 if (m_currentSpells[CURRENT_MELEE_SPELL])
                 {
-                    // break melee spells if cast time
+                    // break melee spells if cast time; one that already swung lands with its spell batch
                     if (pSpell->GetCastTime() > 0)
                     {
-                        InterruptSpell(CURRENT_MELEE_SPELL);
+                        InterruptSpell(CURRENT_MELEE_SPELL, true, true, false, false);
                     }
                 }
                 if (pSpell->GetCastTime() > 0)
@@ -4203,12 +4344,14 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
     pSpell->m_selfContainer = &(m_currentSpells[pSpell->GetCurrentContainer()]);
 }
 
-void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool withInstant, bool bySelf)
+void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool withInstant, bool bySelf,
+    bool withBatched)
 {
     //LOG_DEBUG("entities.unit", "Interrupt spell for unit {}.", GetEntry());
     Spell* spell = m_currentSpells[spellType];
     if (spell
         && (withDelayed || spell->getState() != SPELL_STATE_DELAYED)
+        && (withBatched || !spell->IsBatched())
         && (withInstant || spell->GetCastTime() > 0 || spell->getState() == SPELL_STATE_CASTING)) // xinef: or spell is in casting state (channeled spells only)
     {
         // for example, do not let self-stun aura interrupt itself
@@ -4274,15 +4417,15 @@ bool Unit::IsNonMeleeSpellCast(bool withDelayed, bool skipChanneled, bool skipAu
     return false;
 }
 
-void Unit::InterruptNonMeleeSpells(bool withDelayed, uint32 spell_id, bool withInstant, bool bySelf)
+void Unit::InterruptNonMeleeSpells(bool withDelayed, uint32 spell_id, bool withInstant, bool bySelf, bool withBatched)
 {
     // generic spells are interrupted if they are not finished or delayed
     if (m_currentSpells[CURRENT_GENERIC_SPELL] && (!spell_id || m_currentSpells[CURRENT_GENERIC_SPELL]->m_spellInfo->Id == spell_id))
-        InterruptSpell(CURRENT_GENERIC_SPELL, withDelayed, withInstant, bySelf);
+        InterruptSpell(CURRENT_GENERIC_SPELL, withDelayed, withInstant, bySelf, withBatched);
 
     // autorepeat spells are interrupted if they are not finished or delayed
     if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL] && (!spell_id || m_currentSpells[CURRENT_AUTOREPEAT_SPELL]->m_spellInfo->Id == spell_id))
-        InterruptSpell(CURRENT_AUTOREPEAT_SPELL, withDelayed, withInstant, bySelf);
+        InterruptSpell(CURRENT_AUTOREPEAT_SPELL, withDelayed, withInstant, bySelf, withBatched);
 
     // channeled spells are interrupted if they are not finished, even if they are delayed
     if (m_currentSpells[CURRENT_CHANNELED_SPELL] && (!spell_id || m_currentSpells[CURRENT_CHANNELED_SPELL]->m_spellInfo->Id == spell_id))
@@ -7546,8 +7689,8 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
             return false;
         }
 
-        // switch target
-        InterruptSpell(CURRENT_MELEE_SPELL, true, true, true);
+        // switch target; a melee spell that already swung lands with its spell batch
+        InterruptSpell(CURRENT_MELEE_SPELL, true, true, true, false);
         if (!meleeAttack)
             ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
     }
@@ -7652,7 +7795,8 @@ bool Unit::AttackStop()
 
     ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
 
-    InterruptSpell(CURRENT_MELEE_SPELL);
+    // a melee spell that already swung lands with its spell batch
+    InterruptSpell(CURRENT_MELEE_SPELL, true, true, false, false);
     ClearCreatureAttackingFlag();
 
     // reset only at real combat stop
@@ -11631,6 +11775,10 @@ void Unit::setDeathState(DeathState s, bool despawn)
             GetCombatManager().RestartPvPCombatTimers();
         }
         CombatStop(false, /*mutualPvP*/ true, /*keepPvPForOthers*/ true);
+        // a melee spell that swung and waits for its spell batch needs a living attacker, as the swing does
+        if (Spell const* meleeSpell = m_currentSpells[CURRENT_MELEE_SPELL])
+            if (meleeSpell->IsBatched())
+                InterruptSpell(CURRENT_MELEE_SPELL);
         ClearComboPointHolders();                           // any combo points pointed to unit lost at it death
 
         if (IsNonMeleeSpellCast(false))
@@ -15612,10 +15760,8 @@ float Unit::MeleeSpellMissChance(Unit const* victim, WeaponAttackType attType, i
     float missChance = victim->GetUnitMissChance(attType);
 
     // Check if dual wielding, add additional miss penalty - when mainhand has on next swing spell, offhand doesnt suffer penalty
-    Spell const* meleeSpell = m_currentSpells[CURRENT_MELEE_SPELL];
-    bool const swingReplaced = meleeSpell &&
-        meleeSpell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
-    if (!spellId && attType != RANGED_ATTACK && HasOffhandWeaponForAttack() && !swingReplaced)
+    if (!spellId && attType != RANGED_ATTACK && HasOffhandWeaponForAttack() &&
+        !_batchedSwingNextSwingQueued.value_or(HasQueuedNextSwingSpell()))
     {
         missChance += 19;
     }
@@ -16686,7 +16832,7 @@ void Unit::CastDelayedSpellWithPeriodicAmount(Unit* caster, uint32 spellId, Aura
             caster->GetGUID());
     else
         caster->m_Events.AddEvent(new AuraMunchingQueue(*caster, GetGUID(), addAmount, spellId, aurEff, auraType,
-            triggerFlags), caster->m_Events.CalculateQueueTime(400));
+            triggerFlags), SpellBatching::CalculateEventTime(caster->m_Events, 400));
 }
 
 void Unit::SendClearTarget()

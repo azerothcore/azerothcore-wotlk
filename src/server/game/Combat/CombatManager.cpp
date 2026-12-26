@@ -27,11 +27,15 @@
 #include "Containers.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "GameTime.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SpellBatching.h"
 #include "ThreatManager.h"
 #include "Unit.h"
 #include "UnitAI.h"
+#include <tuple>
+#include <vector>
 
 /*static*/ bool CombatManager::CanBeginCombat(Unit const* a, Unit const* b)
 {
@@ -142,8 +146,31 @@ void CombatReference::SuppressFor(Unit* who)
             ai->JustExitedCombat();
 }
 
+namespace
+{
+    // retail PvP combat ends on the unit's own regen tick; a pet follows its owner's
+    uint64 GetBatchedPvPCombatEnd(Unit const* unit, uint64 now, uint32 window)
+    {
+        Player const* player = unit->GetCharmerOrOwnerPlayerOrPlayerItself();
+        uint64 const nextRegenTick = player ? player->GetNextRegenTick() : 0;
+        return SpellBatching::GetPvPCombatEnd(now, window, PvPCombatReference::PVP_COMBAT_TIMEOUT,
+            player ? &nextRegenTick : nullptr);
+    }
+}
+
+PvPCombatReference::PvPCombatReference(Unit* first, Unit* second) : CombatReference(first, second, true)
+{
+    RefreshTimer();
+}
+
 bool PvPCombatReference::Update(uint32 tdiff)
 {
+    if (_endFirst)
+    {
+        uint64 const now = GameTime::GetGameTimeMS().count();
+        return now < _endFirst || now < _endSecond;
+    }
+
     if (_combatTimer <= tdiff)
         return false;
     _combatTimer -= tdiff;
@@ -153,6 +180,21 @@ bool PvPCombatReference::Update(uint32 tdiff)
 void PvPCombatReference::RefreshTimer()
 {
     _combatTimer = PVP_COMBAT_TIMEOUT;
+
+    if (uint32 window = SpellBatching::GetWindow())
+    {
+        uint64 const now = GameTime::GetGameTimeMS().count();
+        _endFirst = GetBatchedPvPCombatEnd(first, now, window);
+        _endSecond = GetBatchedPvPCombatEnd(second, now, window);
+    }
+    else
+        _endFirst = _endSecond = 0;
+}
+
+bool PvPCombatReference::HasEndedFor(Unit const* who) const
+{
+    uint64 const end = (who == first) ? _endFirst : _endSecond;
+    return end && uint64(GameTime::GetGameTimeMS().count()) >= end;
 }
 
 CombatManager::~CombatManager()
@@ -177,6 +219,9 @@ void CombatManager::Update(uint32 tdiff)
             _evadeTimer -= tdiff;
     }
 
+    // with spell batching each side leaves on its own regen tick; suppressed after the loop, as that can reach AI
+    std::vector<std::tuple<ObjectGuid, PvPCombatReference*, Unit*>> endedSides;
+
     auto it = _pvpRefs.begin(), end = _pvpRefs.end();
     while (it != end)
     {
@@ -187,8 +232,20 @@ void CombatManager::Update(uint32 tdiff)
             ref->EndCombat(); // this will remove it from the other side
         }
         else
+        {
+            if (ref->first == _owner)
+                for (Unit* side : { ref->first, ref->second })
+                    if (!ref->IsSuppressedFor(side) && ref->HasEndedFor(side))
+                        endedSides.emplace_back(ref->second->GetGUID(), ref, side);
+
             ++it;
+        }
     }
+
+    // a suppression can reach AI that ends combat: only touch references still alive
+    for (auto const& [otherGuid, ref, side] : endedSides)
+        if (Acore::Containers::MapGetValuePtr(_pvpRefs, otherGuid) == ref)
+            ref->SuppressFor(side);
 }
 
 bool CombatManager::HasPvECombat() const

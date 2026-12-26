@@ -1629,7 +1629,16 @@ public:
     void RegenerateAll();
     void Regenerate(Powers power);
     void RegenerateHealth();
-    void setRegenTimerCount(uint32 time) {m_regenTimerCount = time;}
+    void setRegenTimerCount(uint32 time)
+    {
+        m_regenTimerCount = time;
+        _regenTimerCountTime = GameTime::GetGameTimeMS().count();
+    }
+    // game time (ms) of the next 2 s regen tick
+    [[nodiscard]] uint64 GetNextRegenTick() const
+    {
+        return _regenTimerCountTime + 2000 - std::min<uint32>(m_regenTimerCount, 2000);
+    }
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
     void RestartRangedTimer();
 
@@ -3039,6 +3048,7 @@ protected:
     bool m_needZoneUpdate;
 
 private:
+    uint64 _regenTimerCountTime{0}; // game time of the last m_regenTimerCount update
     PartyMemberAuraList _sentPartyAuras;
 
     /// Leaves only the highest known rank active, returns false if the client needs no learn packet
