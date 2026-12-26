@@ -1834,6 +1834,47 @@ void Player::UpdateVisibilityOf(WorldObject* target)
     }
 }
 
+void Player::UpdateVisibilityOf(WorldObject* target, Acore::VisibilityUpdateBatch& batch, bool addPendingUpdate)
+{
+    if (addPendingUpdate)
+        GetMap()->AddObjectToPendingUpdateList(target);
+
+    if (HaveAtClient(target))
+    {
+        if (!CanSeeOrDetect(target, false, true))
+        {
+            if (Creature* creature = target->ToCreature())
+            {
+                if (GetPetGUID() == creature->GetGUID() && creature->IsPet())
+                {
+                    // Flush before pet removal so no observer keeps pending pointers to the pet.
+                    batch.FlushAll();
+                    BeforeVisibilityDestroy<Creature>(creature, this);
+                }
+            }
+
+            if (!addPendingUpdate && (target->IsUnit() || target->IsPlayer()) && InArena())
+            {
+                batch.FlushIfCreated(this, target->GetGUID());
+                target->DestroyForPlayer(this);
+            }
+            else
+                batch.AddOutOfRangeGuid(this, target->GetGUID());
+
+            GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
+        }
+    }
+    else
+    {
+        if (CanSeeOrDetect(target, false, true))
+        {
+            batch.AppendCreate(this, target);
+            GetObjectVisibilityContainer().LinkWorldObjectVisibility(target);
+            batch.FlushIfFull(this);
+        }
+    }
+}
+
 void Player::UpdateTriggerVisibility()
 {
     if (!IsInWorld())

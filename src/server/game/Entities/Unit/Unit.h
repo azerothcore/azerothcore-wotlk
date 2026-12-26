@@ -36,6 +36,7 @@
 #include <boost/container/flat_map.hpp>
 #include <functional>
 #include <utility>
+#include <vector>
 
 #define WORLD_TRIGGER   12999
 
@@ -75,6 +76,11 @@ class Vehicle;
 class TransportBase;
 class SpellCastTargets;
 class AbstractFollower;
+
+namespace Acore
+{
+    class VisibilityUpdateBatch;
+}
 
 typedef std::list<Unit*> UnitList;
 typedef std::list< std::pair<Aura*, uint8> > DispelChargesList;
@@ -2119,7 +2125,9 @@ public:
     void SendClearTarget();
 
     // Misc functions
-    void ExecuteDelayedUnitRelocationEvent();
+    void ExecuteDelayedUnitRelocationEvent(Acore::VisibilityUpdateBatch* batch = nullptr,
+                                           std::vector<Creature*>* relocatedCreatures = nullptr,
+                                           std::vector<Player*>* relocatedPlayers = nullptr);
     void ExecuteDelayedUnitAINotifyEvent();
 
     void BuildHeartBeatMsg(WorldPacket* data) const;

@@ -25,11 +25,13 @@
 
 UpdateData::UpdateData() : m_blockCount(0)
 {
-    m_outOfRangeGUIDs.reserve(15);
 }
 
 void UpdateData::AddOutOfRangeGUID(ObjectGuid guid)
 {
+    if (m_outOfRangeGUIDs.empty())
+        m_outOfRangeGUIDs.reserve(15);
+
     m_outOfRangeGUIDs.push_back(guid);
 }
 

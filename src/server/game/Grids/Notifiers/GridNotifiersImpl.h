@@ -29,7 +29,12 @@ template<class T>
 inline void Acore::VisibleNotifier::Visit(std::vector<T>& m)
 {
     for (typename std::vector<T>::iterator iter = m.begin(); iter != m.end(); ++iter)
-        i_player.UpdateVisibilityOf((*iter), i_data, i_visibleNow);
+    {
+        if (i_batch)
+            i_player.UpdateVisibilityOf(*iter, *i_batch, true);
+        else
+            i_player.UpdateVisibilityOf((*iter), i_data, i_visibleNow);
+    }
 }
 
 template<class T>
@@ -40,7 +45,12 @@ inline void Acore::VisibleNotifier::Visit(GridRefMgr<T>& m)
         return;
 
     for (typename GridRefMgr<T>::iterator iter = m.begin(); iter != m.end(); ++iter)
-        i_player.UpdateVisibilityOf(iter->GetSource(), i_data, i_visibleNow);
+    {
+        if (i_batch)
+            i_player.UpdateVisibilityOf(iter->GetSource(), *i_batch, true);
+        else
+            i_player.UpdateVisibilityOf(iter->GetSource(), i_data, i_visibleNow);
+    }
 }
 
 // SEARCHERS & LIST SEARCHERS & WORKERS

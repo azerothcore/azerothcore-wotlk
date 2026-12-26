@@ -3083,6 +3083,9 @@ void WorldObject::DestroyForVisiblePlayers()
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
     }
+
+    if (visiblePlayerMap.empty() && visiblePlayerMap.bucket_count() > 0)
+        visiblePlayerMap.rehash(0);
 }
 
 void WorldObject::UpdateObjectVisibility(bool /*forced*/, bool /*fromUpdate*/)

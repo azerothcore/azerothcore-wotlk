@@ -22,35 +22,89 @@
 #include "CreatureAI.h"
 #include "DynamicObject.h"
 #include "GameObject.h"
+#include "GridObjectLoader.h"
 #include "Group.h"
 #include "Object.h"
-#include "GridObjectLoader.h"
 #include "Optional.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellMgr.h"
 #include "Unit.h"
 #include "UpdateData.h"
 #include "WorldSession.h"
+#include <algorithm>
+#include <boost/version.hpp>
+#if BOOST_VERSION >= 108100
+#include <boost/unordered/unordered_flat_map.hpp>
+#else
+#include <unordered_map>
+#endif
+#include <cstddef>
 #include <iostream>
-
-#include "SpellMgr.h"
+#include <vector>
 
 class Player;
 //class Map;
 
 namespace Acore
 {
+    class VisibilityUpdateBatch
+    {
+    public:
+        static constexpr std::size_t MAX_UNCOMPRESSED_BATCH_BYTES = 64 * 1024;
+
+        void AppendCreate(Player* observer, WorldObject* target);
+        void AddOutOfRangeGuid(Player* observer, ObjectGuid guid);
+        void FlushIfCreated(Player* observer, ObjectGuid guid);
+        void FlushIfFull(Player* observer);
+        void FlushAll();
+
+        [[nodiscard]] bool Empty() const { return _entries.empty(); }
+
+    private:
+        struct Entry
+        {
+            UpdateData Data;
+            std::vector<Unit*> VisibleNow;
+            std::vector<ObjectGuid> CreatedGuids;
+
+            [[nodiscard]] bool HasCreatedGuid(ObjectGuid guid) const
+            {
+                return std::find(CreatedGuids.begin(), CreatedGuids.end(), guid) != CreatedGuids.end();
+            }
+
+            void Clear()
+            {
+                Data.Clear();
+                VisibleNow.clear();
+                CreatedGuids.clear();
+            }
+        };
+
+#if BOOST_VERSION >= 108100
+        using EntryMap = boost::unordered_flat_map<Player*, Entry>;
+#else
+        using EntryMap = std::unordered_map<Player*, Entry>;
+#endif
+
+        void FlushObserver(Player* observer, Entry& entry);
+
+        EntryMap _entries;
+    };
+
     struct VisibleNotifier
     {
         Player& i_player;
         std::vector<Unit*>& i_visibleNow;
         bool i_gobjOnly;
         UpdateData i_data;
+        VisibilityUpdateBatch* i_batch;
 
-        VisibleNotifier(Player& player, bool gobjOnly) :
-            i_player(player), i_visibleNow(player.m_newVisible), i_gobjOnly(gobjOnly)
+        VisibleNotifier(Player& player, bool gobjOnly, VisibilityUpdateBatch* batch = nullptr) :
+            i_player(player), i_visibleNow(player.m_newVisible), i_gobjOnly(gobjOnly), i_batch(batch)
         {
-            i_visibleNow.clear();
+            if (!i_batch)
+                i_visibleNow.clear();
         }
 
         void Visit(GameObjectMapType&);
@@ -72,7 +126,8 @@ namespace Acore
 
     struct PlayerRelocationNotifier : public VisibleNotifier
     {
-        PlayerRelocationNotifier(Player& player): VisibleNotifier(player, false) { }
+        PlayerRelocationNotifier(Player& player, VisibilityUpdateBatch* batch = nullptr) :
+            VisibleNotifier(player, false, batch) { }
 
         template<class T> void Visit(std::vector<T>& m) { VisibleNotifier::Visit(m); }
         template<class T> void Visit(GridRefMgr<T>& m) { VisibleNotifier::Visit(m); }
@@ -82,7 +137,17 @@ namespace Acore
     struct CreatureRelocationNotifier
     {
         Creature& i_creature;
-        CreatureRelocationNotifier(Creature& c) : i_creature(c) {}
+        VisibilityUpdateBatch* i_batch;
+        CreatureRelocationNotifier(Creature& c, VisibilityUpdateBatch* batch = nullptr) :
+            i_creature(c), i_batch(batch) { }
+        template<class T> void Visit(GridRefMgr<T>&) {}
+        void Visit(PlayerMapType&);
+    };
+
+    struct CreatureAIRelocationNotifier
+    {
+        Creature& i_creature;
+        explicit CreatureAIRelocationNotifier(Creature& c) : i_creature(c) { }
         template<class T> void Visit(GridRefMgr<T>&) {}
         void Visit(PlayerMapType&);
     };
