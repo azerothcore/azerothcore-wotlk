@@ -629,7 +629,7 @@ void WorldSession::HandleLootRoll(WorldPacket& recvData)
     ObjectGuid guid;
     uint32 itemSlot;
     uint8  rollType;
-    recvData >> guid;                  // guid of the item rolled
+    recvData >> guid;                  // guid of the looted object
     recvData >> itemSlot;
     recvData >> rollType;              // 0: pass, 1: need, 2: greed
 
@@ -646,7 +646,7 @@ void WorldSession::HandleLootRoll(WorldPacket& recvData)
         rollType = ROLL_PASS;
     }
 
-    if (!group->CountRollVote(GetPlayer()->GetGUID(), guid, rollType))
+    if (!group->CountRollVote(GetPlayer()->GetGUID(), guid, rollType, itemSlot))
         return;
 
     switch (rollType)

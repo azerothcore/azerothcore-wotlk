@@ -236,9 +236,9 @@ struct npc_pet_dk_ebon_gargoyle : ScriptedAI
         me->DisableSpline();
         me->GetMotionMaster()->Clear(false);
 
-        me->GetMotionMaster()->MoveCharge(x, y, z, 7.0f, 1);
         me->SetCanFly(true);
         me->SetDisableGravity(true);
+        me->GetMotionMaster()->MoveCharge(x, y, z, 7.0f, 1);
 
         _despawning = true;
     }

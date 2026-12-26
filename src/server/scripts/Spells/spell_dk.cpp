@@ -490,8 +490,12 @@ class spell_dk_summon_gargoyle : public SpellScript
 
     void SetDest(SpellDestination& dest)
     {
+        float const x = dest._position.GetPositionX();
+        float const y = dest._position.GetPositionY();
+        float const z = dest._position.GetPositionZ();
+
         // Adjust effect summon position
-        if (GetCaster()->IsWithinLOS(dest._position.GetPositionX(), dest._position.GetPositionY(), dest._position.GetPositionZ() + 15.0f))
+        if (GetCaster()->IsWithinLOS(x, y, z + 15.0f) && GetCaster()->GetMapHeight(x, y, z + 15.0f) <= z + Z_OFFSET_FIND_HEIGHT)
             dest._position.m_positionZ += 15.0f;
     }
 

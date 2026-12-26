@@ -627,9 +627,7 @@ void WorldSession::HandleLoadActionsSwitchSpec(PreparedQueryResult result)
     if (!GetPlayer())
         return;
 
-    if (result)
-        GetPlayer()->_LoadActions(result);
-
+    GetPlayer()->_LoadActions(result);
     GetPlayer()->SendActionButtons(1);
 }
 
@@ -1532,18 +1530,8 @@ void WorldSession::HandleCancelMountAuraOpcode(WorldPacket& /*recv_data*/)
 {
     LOG_DEBUG("network", "WORLD: CMSG_CANCEL_MOUNT_AURA");
 
-    //If player is not mounted, so go out :)
-    if (!_player->IsMounted())                              // not blizz like; no any messages on blizz
-    {
-        ChatHandler(this).SendSysMessage(LANG_CHAR_NON_MOUNTED);
+    if (!_player->IsMounted() || _player->IsInFlight())
         return;
-    }
-
-    if (_player->IsInFlight())                               // not blizz like; no any messages on blizz
-    {
-        ChatHandler(this).SendSysMessage(LANG_YOU_IN_FLIGHT);
-        return;
-    }
 
     _player->Dismount();
     _player->RemoveAurasByType(SPELL_AURA_MOUNTED);
@@ -1586,31 +1574,37 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
+    // Before the movement is processed: an ack whose movement is ignored still answers its change
+    if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
+        _player->SetPendingFlightChange(false);
+
+    Opcodes response;
+    uint32 ackFlag;
+
+    switch (recv_data.GetOpcode())
+    {
+        case CMSG_MOVE_HOVER_ACK: response = MSG_MOVE_HOVER; ackFlag = MOVEMENTFLAG_HOVER; break;
+        case CMSG_MOVE_FEATHER_FALL_ACK: response = MSG_MOVE_FEATHER_FALL; ackFlag = MOVEMENTFLAG_FALLING_SLOW; break;
+        case CMSG_MOVE_WATER_WALK_ACK: response = MSG_MOVE_WATER_WALK; ackFlag = MOVEMENTFLAG_WATERWALKING; break;
+        case CMSG_MOVE_SET_CAN_FLY_ACK: response = MSG_MOVE_UPDATE_CAN_FLY; ackFlag = MOVEMENTFLAG_CAN_FLY; break;
+        case CMSG_MOVE_GRAVITY_DISABLE_ACK:
+        case CMSG_MOVE_GRAVITY_ENABLE_ACK:
+            response = MSG_MOVE_GRAVITY_CHNG;
+            ackFlag = MOVEMENTFLAG_DISABLE_GRAVITY;
+            break;
+        default: return;
+    }
+
     Player* plrMover = mover->ToPlayer();
 
     if (!ProcessMovementInfo(movementInfo, mover, plrMover, recv_data))
     {
         recv_data.rfinish();                     // prevent warnings spam
+        RelayAckDuringTeleport(plrMover, response, movementInfo, ackFlag);
         return;
     }
 
     sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
-
-    if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
-        _player->SetPendingFlightChange(false);
-
-    Opcodes response;
-
-    switch (recv_data.GetOpcode())
-    {
-        case CMSG_MOVE_HOVER_ACK: response = MSG_MOVE_HOVER; break;
-        case CMSG_MOVE_FEATHER_FALL_ACK: response = MSG_MOVE_FEATHER_FALL; break;
-        case CMSG_MOVE_WATER_WALK_ACK: response = MSG_MOVE_WATER_WALK; break;
-        case CMSG_MOVE_SET_CAN_FLY_ACK: response = MSG_MOVE_UPDATE_CAN_FLY; break;
-        case CMSG_MOVE_GRAVITY_DISABLE_ACK: response = MSG_MOVE_GRAVITY_CHNG; break;
-        case CMSG_MOVE_GRAVITY_ENABLE_ACK: response = MSG_MOVE_GRAVITY_CHNG; break;
-        default: return;
-    }
 
     WorldPacket data(response, 8);
     WriteMovementInfo(&data, &movementInfo);

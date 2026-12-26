@@ -480,6 +480,8 @@ public:
     bool VerifyMovementPosition(MovementInfo const& movementInfo, Player* plrMover) const;
     bool VerifyMovementInfo(MovementInfo const& movementInfo, Player* plrMover, Unit* mover, Opcodes opcode) const;
     bool ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, Player* plrMover, WorldPacket& recvData);
+    void RelayAckDuringTeleport(Player* plrMover, Opcodes relayOpcode, MovementInfo const& ack, uint32 ackFlags,
+                                Optional<float> value = {});
 
     void SendPacket(WorldPacket const* packet);
     void SendPetNameInvalid(uint32 error, std::string const& name, DeclinedName* declinedName);
@@ -809,6 +811,9 @@ public:                                                 // opcodes handlers
     void HandleMoveKnockBackAck(WorldPacket& recvPacket);
 
     void HandleMoveTeleportAck(WorldPacket& recvPacket);
+    // Finishes the player's pending near teleport with the MSG_MOVE_TELEPORT_ACK steps, without an ack counter;
+    // does nothing when none is pending. For sessions whose client will not ack it (relogin, headless)
+    void CompleteNearTeleport();
     void HandleForceSpeedChangeAck(WorldPacket& recvData);
 
     void HandleRepopRequestOpcode(WorldPacket& recvPacket);
@@ -1159,8 +1164,8 @@ public:                                                 // opcodes handlers
 
     // Battlefield
     void SendBfInvitePlayerToWar(uint32 battleId, uint32 zoneId, uint32 time);
-    void SendBfInvitePlayerToQueue(uint32 battleId);
-    void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool canQueue = true, bool full = false);
+    void SendBfInvitePlayerToQueue(uint32 battleId, bool warmup);
+    void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool accepted, bool warmup, bool loggingIn);
     void SendBfEntered(uint32 battleId);
     void SendBfLeaveMessage(uint32 battleId, BFLeaveReason reason = BF_LEAVE_REASON_EXITED);
     void HandleBfQueueInviteResponse(WorldPacket& recvData);

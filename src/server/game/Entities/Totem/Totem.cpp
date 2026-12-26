@@ -23,7 +23,6 @@
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
-#include "TotemPackets.h"
 
 Totem::Totem(SummonPropertiesEntry const* properties, ObjectGuid owner) : Minion(properties, owner)
 {
@@ -55,19 +54,13 @@ void Totem::Update(uint32 time)
 
 void Totem::InitStats(uint32 duration)
 {
-    // client requires SMSG_TOTEM_CREATED to be sent before adding to world and before removing old totem
     // Xinef: Set level for Unit totems
     if (Unit* owner = ObjectAccessor::GetUnit(*this, m_owner))
     {
         uint32 slot = m_Properties->Slot;
         if (owner->IsPlayer() && slot >= SUMMON_SLOT_TOTEM_FIRE && slot < MAX_TOTEM_SLOT)
         {
-            WorldPackets::Totem::TotemCreated data;
-            data.Totem = GetGUID();
-            data.Slot = slot - SUMMON_SLOT_TOTEM_FIRE;
-            data.Duration = duration;
-            data.SpellID = GetUInt32Value(UNIT_CREATED_BY_SPELL);
-            owner->ToPlayer()->SendDirectMessage(data.Write());
+            SendTotemCreated(owner->ToPlayer(), duration);
 
             // set display id depending on caster's race
             SetDisplayId(sObjectMgr->GetModelForTotem(SummonSlot(slot), Races(owner->getRace())));

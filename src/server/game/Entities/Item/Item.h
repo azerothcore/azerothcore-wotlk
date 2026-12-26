@@ -132,7 +132,8 @@ enum InventoryResult : uint8
     EQUIP_ERR_SCALING_STAT_ITEM_LEVEL_EXCEEDED           = 86,
     EQUIP_ERR_PURCHASE_LEVEL_TOO_LOW                     = 87,
     EQUIP_ERR_CANT_EQUIP_NEED_TALENT                     = 88,
-    EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED  = 89
+    EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED  = 89,
+    EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP               = 90
 };
 
 // EnumUtils: DESCRIBE THIS
@@ -317,6 +318,7 @@ public:
     // spell charges (signed but stored as unsigned)
     [[nodiscard]] int32 GetSpellCharges(uint8 index/*0..5*/ = 0) const { return GetInt32Value(ITEM_FIELD_SPELL_CHARGES + index); }
     void  SetSpellCharges(uint8 index/*0..5*/, int32 value) { SetInt32Value(ITEM_FIELD_SPELL_CHARGES + index, value); }
+    [[nodiscard]] uint32 GetSellPrice() const; // what a vendor pays for one, before the repair cost
 
     Loot loot;
     bool m_lootGenerated;

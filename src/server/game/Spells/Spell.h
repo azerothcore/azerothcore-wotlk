@@ -25,6 +25,7 @@
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "Unit.h"
+#include <functional>
 
 class Unit;
 class Player;
@@ -52,39 +53,39 @@ namespace Acore
 
 enum SpellCastFlags
 {
-    CAST_FLAG_NONE               = 0x00000000,
-    CAST_FLAG_PENDING            = 0x00000001,              // aoe combat log?
-    CAST_FLAG_HAS_TRAJECTORY     = 0x00000002,
-    CAST_FLAG_UNKNOWN_3          = 0x00000004,
-    CAST_FLAG_UNKNOWN_4          = 0x00000008,              // ignore AOE visual
-    CAST_FLAG_UNKNOWN_5          = 0x00000010,
-    CAST_FLAG_PROJECTILE         = 0x00000020,              // Projectiles visual
-    CAST_FLAG_UNKNOWN_7          = 0x00000040,
-    CAST_FLAG_UNKNOWN_8          = 0x00000080,
-    CAST_FLAG_UNKNOWN_9          = 0x00000100,
-    CAST_FLAG_UNKNOWN_10         = 0x00000200,
-    CAST_FLAG_UNKNOWN_11         = 0x00000400,
-    CAST_FLAG_POWER_LEFT_SELF    = 0x00000800,
-    CAST_FLAG_UNKNOWN_13         = 0x00001000,
-    CAST_FLAG_UNKNOWN_14         = 0x00002000,
-    CAST_FLAG_UNKNOWN_15         = 0x00004000,
-    CAST_FLAG_UNKNOWN_16         = 0x00008000,
-    CAST_FLAG_UNKNOWN_17         = 0x00010000,
-    CAST_FLAG_ADJUST_MISSILE     = 0x00020000,
-    CAST_FLAG_NO_GCD             = 0x00040000,              // no GCD for spell casts from charm/summon (vehicle spells is an example)
-    CAST_FLAG_VISUAL_CHAIN       = 0x00080000,
-    CAST_FLAG_UNKNOWN_21         = 0x00100000,
-    CAST_FLAG_RUNE_LIST          = 0x00200000,
-    CAST_FLAG_UNKNOWN_23         = 0x00400000,
-    CAST_FLAG_UNKNOWN_24         = 0x00800000,
-    CAST_FLAG_UNKNOWN_25         = 0x01000000,
-    CAST_FLAG_UNKNOWN_26         = 0x02000000,
-    CAST_FLAG_IMMUNITY           = 0x04000000,
-    CAST_FLAG_UNKNOWN_28         = 0x08000000,
-    CAST_FLAG_UNKNOWN_29         = 0x10000000,
-    CAST_FLAG_UNKNOWN_30         = 0x20000000,
-    CAST_FLAG_HEAL_PREDICTION    = 0x40000000,              //@todo: Unused on TC 3.3.5a. Defined from TC Master.
-    CAST_FLAG_UNKNOWN_32         = 0x80000000
+    CAST_FLAG_NONE                 = 0x00000000,
+    CAST_FLAG_PENDING              = 0x00000001,            // aoe combat log?
+    CAST_FLAG_HAS_TRAJECTORY       = 0x00000002,
+    CAST_FLAG_UNKNOWN_3            = 0x00000004,
+    CAST_FLAG_UNKNOWN_4            = 0x00000008,            // cast ignores line of sight
+    CAST_FLAG_UNKNOWN_5            = 0x00000010,
+    CAST_FLAG_PROJECTILE           = 0x00000020,            // Projectiles visual
+    CAST_FLAG_UNKNOWN_7            = 0x00000040,
+    CAST_FLAG_UNKNOWN_8            = 0x00000080,
+    CAST_FLAG_UNKNOWN_9            = 0x00000100,
+    CAST_FLAG_UNKNOWN_10           = 0x00000200,            // no target was hit
+    CAST_FLAG_PROCESS_MISSES_FIRST = 0x00000400,            // first target missed, client puts misses before hits
+    CAST_FLAG_POWER_LEFT_SELF      = 0x00000800,
+    CAST_FLAG_UNKNOWN_13           = 0x00001000,
+    CAST_FLAG_UNKNOWN_14           = 0x00002000,
+    CAST_FLAG_UNKNOWN_15           = 0x00004000,
+    CAST_FLAG_UNKNOWN_16           = 0x00008000,
+    CAST_FLAG_UNKNOWN_17           = 0x00010000,
+    CAST_FLAG_ADJUST_MISSILE       = 0x00020000,
+    CAST_FLAG_NO_GCD               = 0x00040000,            // no GCD for spell casts from charm/summon (vehicle spells is an example)
+    CAST_FLAG_VISUAL_CHAIN         = 0x00080000,
+    CAST_FLAG_UNKNOWN_21           = 0x00100000,
+    CAST_FLAG_RUNE_LIST            = 0x00200000,
+    CAST_FLAG_UNKNOWN_23           = 0x00400000,
+    CAST_FLAG_UNKNOWN_24           = 0x00800000,
+    CAST_FLAG_UNKNOWN_25           = 0x01000000,
+    CAST_FLAG_UNKNOWN_26           = 0x02000000,
+    CAST_FLAG_IMMUNITY             = 0x04000000,
+    CAST_FLAG_UNKNOWN_28           = 0x08000000,
+    CAST_FLAG_UNKNOWN_29           = 0x10000000,
+    CAST_FLAG_UNKNOWN_30           = 0x20000000,
+    CAST_FLAG_HEAL_PREDICTION      = 0x40000000,            //@todo: Unused on TC 3.3.5a. Defined from TC Master.
+    CAST_FLAG_UNKNOWN_32           = 0x80000000
 };
 
 //Spells casted on self should not be diminished.
@@ -496,12 +497,14 @@ public:
     void DelayedChannel();
     uint32 getState() const { return m_spellState; }
     void setState(uint32 state) { m_spellState = state; }
+    static constexpr uint32 MISSILE_TRAJECTORY_WAIT_TIMEOUT = 2500;
+
     bool HasUpdatedProjectilePosition() const { return _projectilePositionUpdated; }
     void MarkProjectilePositionUpdated() { _projectilePositionUpdated = true; }
     bool HasUpdatedMissileTrajectory() const { return _missileTrajectoryUpdated; }
     void MarkMissileTrajectoryUpdated() { _missileTrajectoryUpdated = true; }
 
-    void DoCreateItem(uint8 effIndex, uint32 itemId);
+    void DoCreateItem(uint8 effIndex, uint32 itemId, uint32* createdItemId = nullptr);
     void WriteSpellGoTargets(WorldPacket* data);
     void WriteAmmoToPacket(WorldPacket* data);
 
@@ -534,6 +537,8 @@ public:
     void SendInterrupted(uint8 result);
     void SendChannelUpdate(uint32 time);
     void SendChannelStart(uint32 duration);
+    // Shows the cast or channel in progress to a player the caster just became visible to
+    void SendResumeCastBar(Player* viewer);
     void SendResurrectRequest(Player* target);
 
     void HandleEffects(Unit* pUnitTarget, Item* pItemTarget, GameObject* pGOTarget, uint32 i, SpellEffectHandleMode mode);
@@ -621,6 +626,10 @@ public:
     // xinef: moved to public
     void LoadScripts();
     std::list<TargetInfo>* GetUniqueTargetInfo() { return &m_UniqueTargetInfo; }
+    [[nodiscard]] TargetInfo const* GetTargetInfo(ObjectGuid const& target) const;
+
+    // Called by the next cast() right after SMSG_SPELL_GO, and dropped at its end
+    void SetSpellGoCallback(std::function<void()> callback) { _spellGoCallback = std::move(callback); }
 
     // number of units hit by the given effect - only meaningful once targets have been fully selected
     [[nodiscard]] int32 GetUnitTargetCountForEffect(SpellEffIndex effect) const;
@@ -683,6 +692,7 @@ public:
     uint64 m_delayMoment;                               // moment of next delay call, used internally
     uint64 m_delayTrajectory;                           // Xinef: Trajectory delay
     bool m_immediateHandled;                            // were immediate actions handled? (used by delayed spells only)
+    ObjectGuid DuelOpponentGUID;                        // opponent in the duel in which the spell was cast
 
     // These vars are used in both delayed spell system and modified immediate spell system
     bool m_referencedFromCurrentSpell;                  // mark as references to prevent deleted and access by dead pointers
@@ -754,6 +764,7 @@ public:
     void AddDestTarget(SpellDestination const& dest, uint32 effIndex);
 
     void DoAllEffectOnTarget(TargetInfo* target);
+    bool IsCastInEndedDuel(Unit const* target) const;
     SpellMissInfo DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura);
     void DoTriggersOnSpellHit(Unit* unit, uint8 effMask);
     void DoAllEffectOnTarget(GOTargetInfo* target);
@@ -810,12 +821,14 @@ public:
 
     uint32 m_spellState;
     int32 m_timer;
+    GuidSet _resumedCastBarViewers;                     // players who got the cast bar from SendResumeCastBar
 
     SpellEvent* _spellEvent;
     TriggerCastFlags _triggeredCastFlags;
     bool _fromPreDeathAura{false};
     bool _projectilePositionUpdated{false};
     bool _missileTrajectoryUpdated{false};
+    uint32 _missileTrajectoryWaitTimer{0};
 
     // if need this can be replaced by Aura copy
     // we can't store original aura link to prevent access to deleted auras
@@ -828,6 +841,11 @@ public:
 
     // xinef:
     bool _spellTargetsSelected;
+
+    [[nodiscard]] bool CanBeCarriedBySwing() const;
+
+    bool _carriedBySwing = false;   // decided once, in prepare()
+    std::function<void()> _spellGoCallback;
 
     ByteBuffer* m_effectExecuteData[MAX_SPELL_EFFECTS];
 };

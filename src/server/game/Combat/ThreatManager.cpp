@@ -304,7 +304,7 @@ Unit* ThreatManager::GetAnyTarget() const
 bool ThreatManager::IsThreatListEmpty(bool includeOffline) const
 {
     if (includeOffline)
-        return _sortedThreatList->empty();
+        return _myThreatListEntries.empty();
     for (ThreatReference const* ref : *_sortedThreatList)
         if (ref->IsAvailable())
             return false;
@@ -800,16 +800,20 @@ void ThreatManager::ProcessAIUpdates()
 
 /*static*/ float ThreatManager::CalculateModifiedThreat(float threat, Unit const* victim, SpellInfo const* spell)
 {
-    // modifiers by spell
     if (spell)
-    {
         if (SpellThreatEntry const* threatEntry = sSpellMgr->GetSpellThreatEntry(spell->Id))
             if (threatEntry->pctMod != 1.0f) // flat/AP modifiers handled in Spell::HandleThreatSpells
                 threat *= threatEntry->pctMod;
 
+    return ApplyThreatModifiers(threat, victim, spell);
+}
+
+/*static*/ float ThreatManager::ApplyThreatModifiers(float threat, Unit const* victim, SpellInfo const* spell)
+{
+    // modifiers by spell
+    if (spell)
         if (Player* modOwner = victim->GetSpellModOwner())
             modOwner->ApplySpellMod(spell->Id, SPELLMOD_THREAT, threat);
-    }
 
     // modifiers by effect school
     ThreatManager const& victimMgr = victim->GetThreatMgr();

@@ -24,8 +24,8 @@
 #include "Config.h"
 #include "Containers.h"
 #include "CreatureAIFactory.h"
-#include "DBCStructure.h"
 #include "DatabaseEnv.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAIFactory.h"
@@ -5941,6 +5941,25 @@ void ObjectMgr::RemoveQuestLocaleForTest(uint32 entry)
     _questLocaleStore.erase(entry);
 }
 
+void ObjectMgr::AddCreatureTemplateForTest(CreatureTemplate const& creatureTemplate)
+{
+    uint32 entry = creatureTemplate.Entry;
+    CreatureTemplate& stored = _creatureTemplateStore[entry];
+    stored = creatureTemplate;
+    if (_creatureTemplateStoreFast.size() <= entry)
+        _creatureTemplateStoreFast.resize(entry + 1, nullptr);
+
+    _creatureTemplateStoreFast[entry] = &stored;
+}
+
+void ObjectMgr::RemoveCreatureTemplateForTest(uint32 entry)
+{
+    if (entry < _creatureTemplateStoreFast.size())
+        _creatureTemplateStoreFast[entry] = nullptr;
+
+    _creatureTemplateStore.erase(entry);
+}
+
 void ObjectMgr::AddQuestTemplateForTest(Quest* quest)
 {
     uint32 questId = quest->GetQuestId();
@@ -11812,4 +11831,15 @@ uint32 ObjectMgr::GetQuestMoneyReward(uint8 level, uint32 questMoneyDifficulty) 
     }
 
     return 0;
+}
+
+void ObjectMgr::AddQuestMoneyRewardForTest(uint8 level, uint32 questMoneyDifficulty, uint32 money)
+{
+    if (questMoneyDifficulty < MAX_QUEST_MONEY_REWARDS)
+        _questMoneyRewards[level][questMoneyDifficulty] = money;
+}
+
+void ObjectMgr::RemoveQuestMoneyRewardForTest(uint8 level)
+{
+    _questMoneyRewards.erase(level);
 }

@@ -1054,11 +1054,10 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         ///- Leave all channels before player delete...
         _player->CleanupChannels();
 
-        //! Send update to group and reset stored max enchanting level
+        //! Send update to group
         if (Group* group = _player->GetGroup())
         {
             group->SendUpdate();
-            group->ResetMaxEnchantingLevel();
             // In Wintergrasp GetGroup() is the battlefield raid; the player's own group is the original one
             Group* ownGroup = _player->GetOriginalGroup() ? _player->GetOriginalGroup() : group;
 
@@ -1464,16 +1463,21 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
             mi->RemoveMovementFlag((maskToRemove));
 #endif
 
-    /*! This must be a packet spoofing attempt. MOVEMENTFLAG_ROOT sent from the client is not valid
-        in conjunction with any of the moving movement flags such as MOVEMENTFLAG_FORWARD.
-        It will freeze clients that receive this player's movement info.
-    */
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_ROOT),
-        MOVEMENTFLAG_ROOT);
+    // The unit the packet moves carries these flags: the player, or the vehicle or creature it controls
+    Unit const* mover = GetPlayer()->m_mover;
 
     //! Cannot hover without SPELL_AURA_HOVER
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_HOVER) && !GetPlayer()->HasHoverAura(),
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_HOVER) && !mover->HasHoverAura(),
         MOVEMENTFLAG_HOVER);
+
+    /*! A vehicle the server rooted (a cannon, a turret) keeps the root while its driver turns and aims it.
+        In any other case this must be a packet spoofing attempt: together with hovering or with any of the
+        movement flags that change the position, such as MOVEMENTFLAG_FORWARD, MOVEMENTFLAG_ROOT will freeze
+        clients that receive this movement info.
+    */
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_ROOT) && (!mover->IsCreature() || !mover->IsRooted() ||
+        mi->HasMovementFlag(MOVEMENTFLAG_MASK_CHANGING_POSITION | MOVEMENTFLAG_HOVER)),
+        MOVEMENTFLAG_ROOT);
 
     //! Cannot disable gravity unless set by the server
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY) &&
@@ -1502,12 +1506,12 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
 
     //! Cannot walk on water without SPELL_AURA_WATER_WALK
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_WATERWALKING) &&
-        !GetPlayer()->HasWaterWalkAura() &&
-        !GetPlayer()->HasGhostAura(),
+        !mover->HasWaterWalkAura() &&
+        !mover->HasGhostAura(),
         MOVEMENTFLAG_WATERWALKING);
 
     //! Cannot feather fall without SPELL_AURA_FEATHER_FALL
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FALLING_SLOW) && !GetPlayer()->HasFeatherFallAura(),
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FALLING_SLOW) && !mover->HasFeatherFallAura(),
         MOVEMENTFLAG_FALLING_SLOW);
 
     /*! Cannot fly if no fly auras present. Exception is being a GM.
@@ -1519,8 +1523,9 @@ void WorldSession::ReadMovementInfo(WorldPacket& data, MovementInfo* mi)
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY) && GetSecurity() == SEC_PLAYER && !GetPlayer()->m_mover->HasFlyAura() && !GetPlayer()->m_mover->HasIncreaseMountedFlightSpeedAura(),
         MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY);
 
-    //! Cannot fly and fall at the same time
-    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_DISABLE_GRAVITY) && mi->HasMovementFlag(MOVEMENTFLAG_FALLING),
+    //! Cannot fly and fall at the same time. A unit that can fly but isn't flying falls like any other.
+    REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_FLYING | MOVEMENTFLAG_DISABLE_GRAVITY) &&
+        mi->HasMovementFlag(MOVEMENTFLAG_FALLING),
         MOVEMENTFLAG_FALLING);
 
     REMOVE_VIOLATING_FLAGS(mi->HasMovementFlag(MOVEMENTFLAG_SPLINE_ENABLED) &&

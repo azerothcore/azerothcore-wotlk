@@ -274,7 +274,8 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
 
     // periodically check if we're already in the expected range...
     i_recheckDistance.Update(time_diff);
-    if (i_recheckDistance.Passed())
+    bool const recheck = i_recheckDistance.Passed();
+    if (recheck)
     {
         i_recheckDistance.Reset(400); // Sniffed value
 
@@ -321,7 +322,9 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         return true;
 
     // if the target moved, we have to consider whether to adjust
-    if (!_lastTargetPosition || target->GetPosition() != _lastTargetPosition.value() || mutualChase != _mutualChase || !owner->IsWithinLOSInMap(target))
+    // lost sight alone only matters once stopped, a running spline is already heading for the target
+    if (!_lastTargetPosition || target->GetPosition() != _lastTargetPosition.value() || mutualChase != _mutualChase
+        || (recheck && !owner->HasUnitState(UNIT_STATE_CHASE_MOVE) && !owner->IsWithinLOSInMap(target)))
     {
         _lastTargetPosition = target->GetPosition();
         _mutualChase = mutualChase;

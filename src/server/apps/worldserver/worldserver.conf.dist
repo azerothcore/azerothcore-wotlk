@@ -3024,7 +3024,7 @@ Rate.Pickpocketing.DropAmount = 1
 
 #
 #    LootNeedBeforeGreedILvlRestriction
-#        Description: Specify level restriction for items below player's subclass in Need Before Greed loot mode in DF groups
+#        Description: Specify level restriction for items below player's subclass in Need Before Greed loot mode
 #        Default:     70
 #                     0  - Disabled
 
@@ -3502,11 +3502,9 @@ Instance.ResetTimeHour = 4
 
 #
 #    Instance.ResetTimeRelativeTimestamp
-#        Description: Needed for displaying valid instance reset times in ingame calendar.
-#                     This timestamp should be set to a date in the past (midnight) on which
-#                     both 3-day and 7-day raids were reset.
-#        Default:     1135814400 - (Thu, 29 Dec 2005 00:00:00 GMT - meaning that 7-day raid reset falls on Thursdays,
-#                                  while 3-day reset falls on "Thu 29 Dec 2005", "Sun 01 Jan 2006", "Wed 04 Jan 2006", and so on)
+#        Description: Reference date for the raid resets in the ingame calendar. The server sends its real
+#                     reset times relative to this date, so any date more than a week in the past works.
+#        Default:     1135814400 - (Thu, 29 Dec 2005 00:00:00 GMT)
 
 Instance.ResetTimeRelativeTimestamp = 1135814400
 

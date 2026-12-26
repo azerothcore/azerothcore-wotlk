@@ -19,6 +19,7 @@
 #include "AccountMgr.h"
 #include "BattlegroundAV.h"
 #include "CellImpl.h"
+#include "CombatLogPackets.h"
 #include "CreatureAISelector.h"
 #include "DisableMgr.h"
 #include "GameObjectAI.h"
@@ -2638,11 +2639,8 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= nullptr*/
     sScriptMgr->OnGameObjectModifyHealth(this, attackerOrHealer, change, sSpellMgr->GetSpellInfo(spellId));
 
     // if the health isn't being changed, return
-    if (!change)
+    if (!change || !m_allowModifyDestructibleBuilding)
         return;
-
-    if (!m_allowModifyDestructibleBuilding)
-        change = 0;
 
     // prevent double destructions of the same object
     if (change < 0 && !m_goValue.Building.Health)
@@ -2658,20 +2656,16 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= nullptr*/
     // Set the health bar, value = 255 * healthPct;
     SetGoAnimProgress(m_goValue.Building.Health * 255 / m_goValue.Building.MaxHealth);
 
-    Player* player = attackerOrHealer->GetCharmerOrOwnerPlayerOrPlayerItself();
-
-    // dealing damage, send packet
-    /// @todo: is there any packet for healing?
+    Player* player = attackerOrHealer ? attackerOrHealer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     if (player)
     {
-        WorldPacket data(SMSG_DESTRUCTIBLE_BUILDING_DAMAGE, 8 + 8 + 8 + 4 + 4);
-        data << GetPackGUID();
-        data << attackerOrHealer->GetPackGUID();
-        data << player->GetPackGUID();
-        data << uint32(-change);                    // change  < 0 triggers SPELL_BUILDING_HEAL combat log event
-        // change >= 0 triggers SPELL_BUILDING_DAMAGE event
-        data << uint32(spellId);
-        player->SendDirectMessage(&data);
+        WorldPackets::CombatLog::DestructibleBuildingDamage packet;
+        packet.Building = GetGUID();
+        packet.Caster = attackerOrHealer->GetGUID();
+        packet.Owner = player->GetGUID();
+        packet.Damage = -change;
+        packet.SpellId = spellId;
+        SendMessageToSet(packet.Write(), true);
     }
 
     GameObjectDestructibleState newState = GetDestructibleState();
@@ -2684,7 +2678,12 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= nullptr*/
         newState = GO_DESTRUCTIBLE_INTACT;
 
     if (newState == GetDestructibleState())
+    {
+        if (change < 0)
+            ToggleGameObjectFlag(GO_FLAG_IMPACT);
+
         return;
+    }
 
     SetDestructibleState(newState, player, false);
 }
@@ -2693,6 +2692,8 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
 {
     // the user calling this must know he is already operating on destructible gameobject
     ASSERT(GetGoType() == GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING);
+
+    RemoveGameObjectFlag(GO_FLAG_IMPACT);
 
     switch (state)
     {

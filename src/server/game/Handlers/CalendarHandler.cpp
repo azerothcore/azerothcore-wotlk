@@ -147,7 +147,8 @@ void WorldSession::HandleCalendarGetCalendar(WorldPacket& /*recvData*/)
         dataBuffer << int32(mapId);
         time_t period = sInstanceSaveMgr->GetExtendedResetTimeFor(mapId, (Difficulty)PAIR32_HIPART(itr->first)) - itr->second;
         dataBuffer << int32(period); // pussywizard: reset time period
-        dataBuffer << int32(0); // pussywizard: reset time offset, needed for other than 7-day periods if not aligned with relationTime
+        // The client expects a reset at relationTime + offset + N * period
+        dataBuffer << int32((itr->second - relationTime) % period);
         ++boundCounter;
     }
 

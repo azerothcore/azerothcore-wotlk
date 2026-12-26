@@ -1135,6 +1135,11 @@ void GameEventMgr::LoadHolidayDates()
             continue;
         }
 
+        // The calculated dates start at the hour of the latest DBC date
+        uint32 dbcDate = 0;
+        for (uint8 i = 0; i < MAX_HOLIDAY_DATES && entry->Date[i]; ++i)
+            dbcDate = entry->Date[i];
+
         // Generate dates for current year + 2 ahead (year capped at 2030 due to 5-bit client limitation)
         for (int yearOffset = -1; yearOffset <= 2; ++yearOffset)
         {
@@ -1146,7 +1151,7 @@ void GameEventMgr::LoadHolidayDates()
             if (dateId >= MAX_HOLIDAY_DATES)
                 break;
 
-            uint32_t const packedDate = HolidayDateCalculator::GetPackedHolidayDate(rule.holidayId, year);
+            uint32_t const packedDate = HolidayDateCalculator::GetPackedHolidayDate(rule.holidayId, year, dbcDate);
             entry->Date[dateId] = packedDate;
 
             // Debug: decode and log the date

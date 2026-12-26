@@ -93,7 +93,8 @@ void SpellMgr::LoadSpellInfoCorrections()
     // Evergrove Druid Transform Crow
     ApplySpellFix({ 38776 }, [](SpellInfo* spellInfo)
     {
-        spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(4); // 120 seconds
+        // The end of the ride (147 seconds) removes it, this is for a ride cut short
+        spellInfo->DurationEntry = sSpellDurationStore.LookupEntry(25); // 180 seconds
     });
 
     ApplySpellFix({

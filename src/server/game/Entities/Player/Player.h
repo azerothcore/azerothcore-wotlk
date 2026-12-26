@@ -23,8 +23,8 @@
 #include "CharacterCache.h"
 #include "CharmInfo.h"
 #include "CinematicMgr.h"
-#include "DBCStores.h"
 #include "DatabaseEnvFwd.h"
+#include "DBCStores.h"
 #include "EnumFlag.h"
 #include "GameTime.h"
 #include "GroupReference.h"
@@ -42,6 +42,7 @@
 #include "TradeData.h"
 #include "Unit.h"
 #include "WorldSession.h"
+#include <atomic>
 #include <set>
 #include <string>
 #include <vector>
@@ -549,9 +550,10 @@ enum MirrorTimerType
 {
     FATIGUE_TIMER      = 0,
     BREATH_TIMER       = 1,
-    FIRE_TIMER         = 2
+    FEIGN_DEATH_TIMER  = 2,
+    FIRE_TIMER         = 3  // lava damage interval, the client has no bar for it
 };
-#define MAX_TIMERS      3
+#define MAX_TIMERS      4
 #define DISABLED_MIRROR_TIMER   -1
 
 // 2^n values
@@ -1039,15 +1041,16 @@ struct PendingSpellCastRequest
 {
     uint32 spellId;
     uint32 category;
+    uint8 CastCount;
     WorldPacket requestPacket;
     bool isItem = false;
-    bool cancelInProgress = false;
     uint32 ItemEntry = 0;
     SystemTimePoint QueuedTime;
 
-    PendingSpellCastRequest(uint32 spellId, uint32 category, WorldPacket&& packet, bool item = false, bool cancel = false, uint32 itemEntry = 0)
-        : spellId(spellId), category(category), requestPacket(std::move(packet)), isItem(item) , cancelInProgress(cancel), ItemEntry(itemEntry),
-          QueuedTime(GameTime::GetSystemTime()) {}
+    PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet, bool item = false,
+        uint32 itemEntry = 0)
+        : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
+          ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime()) {}
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -1065,12 +1068,8 @@ public:
     void AddToWorld() override;
     void RemoveFromWorld() override;
 
-    void SetObjectScale(float scale) override
-    {
-        Unit::SetObjectScale(scale);
-        SetFloatValue(UNIT_FIELD_BOUNDINGRADIUS, scale * DEFAULT_WORLD_OBJECT_SIZE);
-        SetFloatValue(UNIT_FIELD_COMBATREACH, scale * DEFAULT_COMBAT_REACH);
-    }
+    void SetObjectScale(float scale) override;
+    void SendCollisionHeight();
 
     // instanceId: the dungeon copy the destination must still be in when the client finishes loading (0: any)
     bool TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options = 0, Unit* target = nullptr, bool newInstance = false, uint32 instanceId = 0);
@@ -1124,7 +1123,15 @@ public:
     [[nodiscard]] uint8 GetChatTag() const;
     std::string autoReplyMsg;
 
-    uint32 GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 newfacialhair, BarberShopStyleEntry const* newSkin = nullptr);
+    // Barber shop price as the client shows it: each changed part is priced by its style's cost modifier and rounded.
+    // newHairStyle and newFacialHair must not be null; a null newSkin leaves the skin colour out of the price
+    uint32 GetBarberShopCost(BarberShopStyleEntry const* newHairStyle, uint8 newHairColor,
+                             BarberShopStyleEntry const* newFacialHair,
+                             BarberShopStyleEntry const* newSkin = nullptr) const;
+    // Same, with the hair and facial hair styles given by their data for the player's race and gender;
+    // returns 0xFFFFFFFF when the race and gender have no such style
+    uint32 GetBarberShopCost(uint8 newhairstyle, uint8 newhaircolor, uint8 newfacialhair,
+                             BarberShopStyleEntry const* newSkin = nullptr) const;
 
     PlayerSocial* GetSocial() { return m_social; }
 
@@ -1164,7 +1171,8 @@ public:
     void SetHas310Flyer(bool on) { if (on) m_ExtraFlags |= PLAYER_EXTRA_HAS_310_FLYER; else m_ExtraFlags &= ~PLAYER_EXTRA_HAS_310_FLYER; }
     void SetPvPDeath(bool on) { if (on) m_ExtraFlags |= PLAYER_EXTRA_PVP_DEATH; else m_ExtraFlags &= ~PLAYER_EXTRA_PVP_DEATH; }
 
-    void GiveXP(uint32 xp, Unit* victim, float group_rate = 1.0f, bool isLFGReward = false);
+    // Returns the XP added, with the rested or Recruit-A-Friend bonus
+    uint32 GiveXP(uint32 xp, Unit* victim, float group_rate = 1.0f, bool isLFGReward = false);
     void GiveLevel(uint8 level);
 
     void InitStatsForLevel(bool reapplyMods = false);
@@ -1304,7 +1312,8 @@ public:
     bool IsTotemCategoryCompatiableWith(ItemTemplate const* pProto, uint32 requiredTotemCategoryId) const;
     InventoryResult CanUseItem(ItemTemplate const* pItem) const;
     [[nodiscard]] InventoryResult CanUseAmmo(uint32 item) const;
-    InventoryResult CanRollForItemInLFG(ItemTemplate const* item, WorldObject const* lootedObject) const;
+    // Need Before Greed: whether the player may choose Need for the item
+    InventoryResult CanRollNeedForItem(ItemTemplate const* proto) const;
     Item* StoreNewItem(ItemPosCountVec const& pos, uint32 item, bool update, int32 randomPropertyId = 0, bool refund = false);
     Item* StoreNewItem(ItemPosCountVec const& pos, uint32 item, bool update, int32 randomPropertyId, AllowedLooterSet& allowedLooters, bool refund = false);
     Item* StoreItem(ItemPosCountVec const& pos, Item* pItem, bool update);
@@ -1313,11 +1322,11 @@ public:
     void AutoUnequipOffhandIfNeed(bool force = false);
     bool StoreNewItemInBestSlots(uint32 item_id, uint32 item_count);
     void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr);
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr);
     void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr)
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr)
     {
-        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource);
+        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource, storedItems);
     }
     LootItem* StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg, CharacterDatabaseTransaction trans = nullptr);
     void UpdateLootAchievements(LootItem* item, Loot* loot);
@@ -1472,6 +1481,8 @@ public:
     bool GiveQuestSourceItem(Quest const* quest);
     bool TakeQuestSourceItem(uint32 questId, bool msg);
     uint32 CalculateQuestRewardXP(Quest const* quest);
+    bool IsQuestXPPaidAsMoney();                            // at the max level, or if a script says so
+    int32 GetQuestWindowMoney(Quest const* quest);          // for quest windows: reward or (negative) required money
     [[nodiscard]] bool GetQuestRewardStatus(uint32 quest_id) const;
     [[nodiscard]] QuestStatus GetQuestStatus(uint32 quest_id) const;
     void SetQuestStatus(uint32 questId, QuestStatus status, bool update = true);
@@ -1542,11 +1553,12 @@ public:
     [[nodiscard]] bool HasQuestForGO(int32 GOId) const;
     [[nodiscard]] bool HasQuest(uint32 questId) const;
     void UpdateForQuestWorldObjects();
+    [[nodiscard]] bool CanItemAffectWorldObjects(uint32 itemId) const;
     [[nodiscard]] bool CanShareQuest(uint32 quest_id) const;
 
     void SendQuestComplete(uint32 quest_id);
-    void SendQuestReward(Quest const* quest, uint32 XP);
-    void SendQuestFailed(uint32 questId, InventoryResult reason = EQUIP_ERR_OK);
+    void SendQuestReward(Quest const* quest, uint32 XP, int32 money);
+    void SendQuestFailed(uint32 questId);
     void SendQuestTimerFailed(uint32 quest_id);
     void SendCanTakeQuestResponse(QuestFailedReason msg) const;
     void SendQuestConfirmAccept(Quest const* quest, Player* pReceiver);
@@ -1557,6 +1569,14 @@ public:
 
     ObjectGuid GetDivider() { return m_divider; }
     void SetDivider(ObjectGuid guid = ObjectGuid::Empty) { m_divider = guid; }
+
+    // Quest offered without a quest giver: by a party member who started it, or by a spell (the player is the offerer)
+    void SetQuestOffer(ObjectGuid offerer, uint32 questId) { m_questOfferer = offerer; m_offeredQuestId = questId; }
+    void ClearQuestOffer() { SetQuestOffer(ObjectGuid::Empty, 0); }
+    [[nodiscard]] ObjectGuid GetQuestOfferer(uint32 questId) const
+    {
+        return questId == m_offeredQuestId ? m_questOfferer : ObjectGuid::Empty;
+    }
 
     uint32 GetInGameTime() { return m_ingametime; }
 
@@ -1611,6 +1631,7 @@ public:
     void RegenerateHealth();
     void setRegenTimerCount(uint32 time) {m_regenTimerCount = time;}
     void setWeaponChangeTimer(uint32 time) {m_weaponChangeTimer = time;}
+    void RestartRangedTimer();
 
     [[nodiscard]] uint32 GetMoney() const { return GetUInt32Value(PLAYER_FIELD_COINAGE); }
     bool ModifyMoney(int32 amount, bool sendError = true);
@@ -1698,8 +1719,11 @@ public:
     void PossessSpellInitialize();
     void VehicleSpellInitialize();
     void SendRemoveControlBar();
+    void SendPetGUIDs();
+    void SendPetMode(Unit* pet);
     [[nodiscard]] bool HasSpell(uint32 spell) const override;
     [[nodiscard]] bool HasActiveSpell(uint32 spell) const;            // show in spellbook
+    [[nodiscard]] bool HasOverrideSpell(uint32 spell) const;
     [[nodiscard]] bool IsSpellFitByClassAndRace(uint32 spell_id) const;
     bool IsNeedCastPassiveSpellAtLearn(SpellInfo const* spellInfo) const;
 
@@ -1953,6 +1977,7 @@ public:
     void ApplySpellHealingBonus(int32 amount, bool apply);
     void UpdateSpellDamageAndHealingBonus();
     void ApplyRatingMod(CombatRating cr, int32 value, bool apply);
+    void ApplyHasteRatingMods(bool apply);
     void UpdateRating(CombatRating cr);
     void UpdateAllRatings();
 
@@ -2010,7 +2035,7 @@ public:
     void SendAttackSwingDeadTarget();
     void SendAttackSwingNotInRange();
     void SendAttackSwingBadFacingAttack();
-    void SendAutoRepeatCancel(Unit* target);
+    void ResetSwingErrorMsg() { m_swingErrorMsg = 0; } ///< A new attack reports its first failed swing again
     void SendExplorationExperience(uint32 Area, uint32 Experience);
 
     void SendDungeonDifficulty(bool IsInGroup);
@@ -2041,7 +2066,11 @@ public:
     uint32 GetResurrectionSpellId();
     void ResurrectPlayer(float restore_percent, bool applySickness = false);
     void BuildPlayerRepop();
+    void SendPreResurrect() const;
     void RepopAtGraveyard();
+    // The graveyard a release leads to; callHook: let OnPlayerBeforeChooseGraveyard redirect it
+    [[nodiscard]] GraveyardStruct const* GetReleaseGraveyard(bool callHook = true);
+    void SendDeathReleaseLoc(GraveyardStruct const& graveyard) const;
     [[nodiscard]] bool IsGhouled() const;
     void RemoveGhoul();
 
@@ -2059,9 +2088,11 @@ public:
     {
         StopMirrorTimer(FATIGUE_TIMER);
         StopMirrorTimer(BREATH_TIMER);
-        StopMirrorTimer(FIRE_TIMER);
+        StopMirrorTimer(FEIGN_DEATH_TIMER);
+        m_MirrorTimer[FIRE_TIMER] = DISABLED_MIRROR_TIMER;
     }
-    bool IsMirrorTimerActive(MirrorTimerType type) { return m_MirrorTimer[type] == getMaxTimer(type); }
+    void UpdateFeignDeathTimer();
+    [[nodiscard]] bool IsMirrorTimerActive(MirrorTimerType type) const;
 
     bool CanJoinConstantChannelInZone(ChatChannelsEntry const* channel, AreaTableEntry const* zone);
 
@@ -2083,6 +2114,8 @@ public:
     [[nodiscard]] uint16 GetMaxSkillValue(uint32 skill) const;        // max + perm. bonus + temp bonus
     [[nodiscard]] uint16 GetPureMaxSkillValue(uint32 skill) const;    // max
     [[nodiscard]] uint16 GetSkillValue(uint32 skill) const;           // skill value + perm. bonus + temp bonus
+    // GetSkillValue(SKILL_ENCHANTING) that is safe to read from the update thread of another map
+    [[nodiscard]] uint16 GetEnchantingSkillValue() const { return m_enchantingSkillValue; }
     [[nodiscard]] uint16 GetBaseSkillValue(uint32 skill) const;       // skill value + perm. bonus
     [[nodiscard]] uint16 GetPureSkillValue(uint32 skill) const;       // skill value
     [[nodiscard]] int16 GetSkillPermBonusValue(uint32 skill) const;
@@ -2357,8 +2390,12 @@ public:
         m_lastFallTime = time;
         m_lastFallZ = z;
         m_lastFallFromClient = false;
+        _lastFallServerTime = getMSTime();
+        _clientFallSplineId.reset();
     }
     void HandleFall(MovementInfo const& movementInfo);
+    // The client's last movement status was falling, and no server spline has moved the player since
+    [[nodiscard]] bool IsFallingByClient() const;
 
     [[nodiscard]] bool canFlyInZone(uint32 mapid, uint32 zone, SpellInfo const* bySpell);
 
@@ -2676,6 +2713,13 @@ public:
 
     void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
+    [[nodiscard]] uint32 GetNearTeleportAckCounter() const { return _nearTeleportAckCounter; }
+    static constexpr time_t NEAR_TELEPORT_ACK_TIMEOUT = 10; // seconds
+    void UpdateNearTeleportTimeout();
+    // A teleport is pending, or the server finished a near teleport the client has not acked yet
+    [[nodiscard]] bool IsAwaitingTeleportAck() const { return IsBeingTeleported() || _nearTeleportAckOverdue; }
+    [[nodiscard]] bool IsNearTeleportAckOverdue() const { return _nearTeleportAckOverdue; }
+    void SetNearTeleportAckOverdue(bool overdue) { _nearTeleportAckOverdue = overdue; }
 
     static constexpr uint32 ROOT_ACK_GRACE_MS = 1000;
     static constexpr uint32 ROOT_LANDING_GRACE_MS = 5000;
@@ -2686,6 +2730,8 @@ public:
     [[nodiscard]] bool MatchesPendingRoot(uint32 counter) const { return _pendingRootCounter == counter; }
     [[nodiscard]] bool MatchesPendingUnroot(uint32 counter) const { return _pendingUnrootCounter == counter; }
     void ClearPendingUnroot() { _pendingUnrootCounter.reset(); }
+    void SetPendingKnockback(Optional<uint32> counter);
+    [[nodiscard]] bool MatchesPendingKnockback(uint32 counter) const { return _pendingKnockbackCounter == counter; }
     [[nodiscard]] bool IsRootEnforced() const;
 
     /*********************************************************/
@@ -2699,7 +2745,8 @@ public:
     std::deque<PendingSpellCastRequest> SpellQueue;
     PendingSpellCastRequest const* GetCastRequest(uint32 category) const;
     bool CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry = 0);
-    void ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* castRequest, bool isCancel = false);
+    void ExecuteSpellCastRequest(PendingSpellCastRequest& request);
+    void CancelSpellCastRequests();
     bool CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry = 0);
     [[nodiscard]] Optional<SystemTimePoint> GetQueuedCastEarliestGcdStart() const;
 
@@ -2759,6 +2806,8 @@ protected:
     SeasonalEventQuestMap m_seasonalquests;
 
     ObjectGuid m_divider;
+    ObjectGuid m_questOfferer;
+    uint32 m_offeredQuestId = 0;
     uint32 m_ingametime;
 
     /*********************************************************/
@@ -2822,7 +2871,7 @@ protected:
     /***              ENVIRONMENTAL SYSTEM                 ***/
     /*********************************************************/
     void HandleSobering();
-    void SendMirrorTimer(MirrorTimerType Type, uint32 MaxValue, uint32 CurrentValue, int32 Regen);
+    void SendMirrorTimer(MirrorTimerType Type, uint32 MaxValue, uint32 CurrentValue, int32 Regen, uint32 SpellId = 0);
     void StopMirrorTimer(MirrorTimerType Type);
     void HandleDrowning(uint32 time_diff);
     int32 getMaxTimer(MirrorTimerType timer);
@@ -2862,7 +2911,11 @@ protected:
     QuestStatusSaveMap m_RewardedQuestsSave;
     void SendQuestGiverStatusMultiple();
 
+    void ApplyHasteRatingMod(CombatRating cr, float val, bool apply);
+    void UpdateEnchantingSkillValue();
+
     SkillStatusMap mSkillStatus;
+    std::atomic<uint16> m_enchantingSkillValue{0};
 
     uint32 m_GuildIdInvited;
     uint32 m_ArenaTeamIdInvited;
@@ -2921,6 +2974,7 @@ protected:
 
     uint32 m_drunkTimer;
     uint32 m_weaponChangeTimer;
+    bool RangedTimerRestartPending = false; // a weapon was put into a hand
 
     uint32 m_zoneUpdateId;
     uint32 m_zoneUpdateTimer;
@@ -2988,6 +3042,9 @@ protected:
 private:
     PartyMemberAuraList _sentPartyAuras;
 
+    /// Leaves only the highest known rank active, returns false if the client needs no learn packet
+    bool UpdateActiveSpellRanks(uint32 spellId);
+
     // internal common parts for CanStore/StoreItem functions
     InventoryResult CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool swap, Item* pSrcItem) const;
     InventoryResult CanStoreItem_InBag(uint8 bag, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool merge, bool non_specialized, Item* pSrcItem, uint8 skip_bag, uint8 skip_slot) const;
@@ -3026,6 +3083,8 @@ private:
     uint32 m_lastFallTime;
     float  m_lastFallZ;
     bool   m_lastFallFromClient;
+    uint32 _lastFallServerTime = 0;
+    Optional<uint32> _clientFallSplineId;
 
     int32 m_MirrorTimer[MAX_TIMERS];
     uint8 m_MirrorTimerFlags;
@@ -3078,6 +3137,7 @@ private:
     Optional<float> _farSightDistance = { };
 
     bool _wasOutdoor;
+    bool _worldObjectUpdatePending = false;
 
     PlayerSettingMap m_charSettingsMap;
 
@@ -3088,11 +3148,14 @@ private:
     Optional<bool> _pendingCanFlyResync = { };
     Optional<SystemTimePoint> _executingCastRequestQueuedTime = { };
     uint32 _mapChangeOrderCounter;
+    uint32 _nearTeleportAckCounter = 0;
+    bool _nearTeleportAckOverdue = false;
     Optional<uint32> _rootAppliedTime;
     Optional<uint32> _rootLandingGraceStartTime;
     Optional<uint32> _pendingRootCounter;
     Optional<uint32> _pendingUnrootCounter;
     bool _rootAcked = false;
+    Optional<uint32> _pendingKnockbackCounter;
 
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;

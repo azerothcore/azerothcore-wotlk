@@ -16,14 +16,21 @@
  */
 
 #include "DatabaseEnv.h"
+#include "Field.h"
+#include "Group.h"
 #include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
+#include "QuestDef.h"
+#include "TestPlayer.h"
 #include "WorldPacket.h"
 #include <algorithm>
+#include <cstddef>
 #include <vector>
 
 namespace
@@ -32,6 +39,36 @@ constexpr uint32 CONTAINER_ITEM_ID = 987601;
 constexpr uint32 LOOT_ITEM_ID_A = 987602;
 constexpr uint32 LOOT_ITEM_ID_B = 987603;
 constexpr uint32 FILLER_ITEM_ID = 987604;
+constexpr uint32 QUEST_ID = 987605;
+constexpr uint32 RECIPE_SPELL_ID = 987606;
+
+// quest_template columns the Quest constructor reads
+constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
+
+// Asks for one LOOT_ITEM_ID_A
+class CollectItemQuest : public Quest
+{
+public:
+    explicit CollectItemQuest(std::vector<::Field> fields = std::vector<::Field>(QUEST_TEMPLATE_FIELDS))
+        : Quest(fields.data())
+    {
+        Id = QUEST_ID;
+        RequiredItemId[0] = LOOT_ITEM_ID_A;
+        RequiredItemCount[0] = 1;
+    }
+};
+
+class TestGroup : public Group
+{
+public:
+    explicit TestGroup(std::vector<Player*> const& members)
+    {
+        m_guid = ObjectGuid::Create<HighGuid::Group>(900300);
+        m_groupType = GROUPTYPE_NORMAL;
+        for (Player* member : members)
+            member->SetGroup(this, 0);
+    }
+};
 
 std::vector<uint32> ExtractStatementIndices(TransactionBase const* trans)
 {
@@ -144,6 +181,7 @@ protected:
             sLootItemStorage->RemoveStoredLoot(guid);
         TrackedContainerGuids.clear();
 
+        RemoveContainerLootTemplate();
         DrainQueuedStatements();
 
         IntegrationTestFixture::TearDown();
@@ -185,6 +223,61 @@ protected:
         DrainQueuedStatements();
 
         return container;
+    }
+
+    void AddContainerLootTemplate()
+    {
+        auto* lootTemplate = new LootTemplate();
+        lootTemplate->AddEntry(new LootStoreItem(LOOT_ITEM_ID_A, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, 1, 1));
+        LootTemplates_Item.m_LootTemplates[CONTAINER_ITEM_ID] = lootTemplate;
+    }
+
+    void RemoveContainerLootTemplate()
+    {
+        auto itr = LootTemplates_Item.m_LootTemplates.find(CONTAINER_ITEM_ID);
+        if (itr == LootTemplates_Item.m_LootTemplates.end())
+            return;
+
+        delete itr->second;
+        LootTemplates_Item.m_LootTemplates.erase(itr);
+    }
+
+    // Saves the loot of the container and loads it again.
+    void ReloadContainerLoot(Item* container)
+    {
+        sLootItemStorage->RemoveStoredLoot(container->GetGUID());
+        sLootItemStorage->AddNewStoredLoot(&container->loot, Looter);
+        container->loot.clear();
+        container->loot.containerGUID = container->GetGUID();
+        ASSERT_TRUE(sLootItemStorage->LoadStoredLoot(container, Looter));
+        DrainQueuedStatements();
+    }
+
+    void MakeCurrencyToken(uint32 itemId)
+    {
+        const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(itemId))->BagFamily = BAG_FAMILY_MASK_CURRENCY_TOKENS;
+    }
+
+    // The player can't loot the item: it's a recipe that binds when picked up, and they know it
+    void MakeKnownRecipe(uint32 itemId, Player* player)
+    {
+        auto* proto = const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(itemId));
+        proto->Class = ITEM_CLASS_RECIPE;
+        proto->Bonding = BIND_WHEN_PICKED_UP;
+        proto->Spells[1].SpellId = RECIPE_SPELL_ID;
+
+        auto* spell = new PlayerSpell();
+        spell->State = PLAYERSPELL_UNCHANGED;
+        spell->Active = true;
+        spell->specMask = SPEC_MASK_ALL;
+        player->GetSpellMap()[RECIPE_SPELL_ID] = spell;
+    }
+
+    void AutostoreLootItem(uint8 slot)
+    {
+        WorldPacket pkt(CMSG_AUTOSTORE_LOOT_ITEM, 1);
+        pkt << slot;
+        Looter->GetSession()->HandleAutostoreLootItemOpcode(pkt);
     }
 
     TestPlayer* Looter = nullptr;
@@ -231,6 +324,164 @@ TEST_F(LootItemStorageTest, AutostoreLastContainerItemDeletesContainerInSameTran
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_CHAR_INVENTORY_BY_ITEM));
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEMCONTAINER_CONTAINER));
+}
+
+TEST_F(LootItemStorageTest, LootingReloadedItemSavedAsUncountedDeletesContainer)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70008, INVENTORY_SLOT_ITEM_START, false, 0);
+
+    // Save the row again the way it was saved before AddItem set is_counted.
+    sLootItemStorage->RemoveStoredLoot(container->GetGUID());
+    container->loot.items[0].is_counted = false;
+    sLootItemStorage->AddNewStoredLoot(&container->loot, Looter);
+    container->loot.clear();
+    container->loot.containerGUID = container->GetGUID();
+
+    ASSERT_TRUE(sLootItemStorage->LoadStoredLoot(container, Looter));
+    ASSERT_EQ(container->loot.items.size(), 1u);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+    DrainQueuedStatements();
+
+    Looter->SetLootGUID(container->GetGUID());
+    WorldPacket pkt(CMSG_AUTOSTORE_LOOT_ITEM, 1);
+    pkt << uint8(0);
+    Looter->GetSession()->HandleAutostoreLootItemOpcode(pkt);
+
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, LootingReloadedFreeForAllItemDeletesContainer)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70012, INVENTORY_SLOT_ITEM_START, true, 0);
+    container->loot.items[1].freeforall = true;
+    container->loot.items[1].is_counted = false;
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+
+    Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_FALSE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+
+    AutostoreLootItem(1);
+    batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerWithOnlyFreeForAllItemsCanBeLooted)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70013, INVENTORY_SLOT_ITEM_START, false, 0);
+    container->loot.items[0].freeforall = true;
+    container->loot.items[0].is_counted = false;
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 1u);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+
+    Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, ReloadedLootIsCountedWhenContainerHasMultiDropFlag)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70014, INVENTORY_SLOT_ITEM_START, true, 0);
+    const_cast<ItemTemplate*>(container->GetTemplate())->Flags = ItemFlags(ITEM_FLAG_HAS_LOOT | ITEM_FLAG_MULTI_DROP);
+    for (LootItem& item : container->loot.items)
+        item.is_counted = false;
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerKeepsCurrencyToken)
+{
+    AddContainerLootTemplate();
+    MakeCurrencyToken(LOOT_ITEM_ID_B);
+    Item* container = GivePersistedContainer(70015, INVENTORY_SLOT_ITEM_START, true, 0);
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.items[1].itemid, LOOT_ITEM_ID_B);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerDoesNotKeepCurrencyTokenGivenToPlayer)
+{
+    AddContainerLootTemplate();
+    MakeCurrencyToken(LOOT_ITEM_ID_B);
+    Item* container = GivePersistedContainer(70016, INVENTORY_SLOT_ITEM_START, true, 0);
+    container->loot.items[1].freeforall = true;
+    container->loot.items[1].is_counted = false;
+    container->loot.unlootedCount = 1;
+    container->loot.FillNotNormalLootFor(Looter);
+    ASSERT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_B), 1u);
+    ASSERT_EQ(container->loot.unlootedCount, 1u);
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 1u);
+    EXPECT_EQ(container->loot.items[0].itemid, LOOT_ITEM_ID_A);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+    EXPECT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_B), 1u);
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerKeepsQuestItem)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70017, INVENTORY_SLOT_ITEM_START, true, 0);
+    const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(LOOT_ITEM_ID_B))->FlagsCu = ITEM_FLAGS_CU_IGNORE_QUEST_STATUS;
+    Loot& loot = container->loot;
+    loot.items[1].needs_quest = true;
+    loot.quest_items.push_back(loot.items[1]);
+    loot.items.pop_back();
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(loot.items.size(), 1u);
+    ASSERT_EQ(loot.quest_items.size(), 1u);
+    EXPECT_EQ(loot.quest_items[0].itemid, LOOT_ITEM_ID_B);
+    EXPECT_EQ(loot.unlootedCount, 2u);
+
+    Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_FALSE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+
+    AutostoreLootItem(1);
+    batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+    EXPECT_EQ(Looter->GetItemCount(LOOT_ITEM_ID_B), 1u);
+}
+
+TEST_F(LootItemStorageTest, LootingOneOfTwoEqualItemsRemovesItsOwnStoredEntry)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70018, INVENTORY_SLOT_ITEM_START, true, 0);
+    Loot& loot = container->loot;
+    loot.items[1].itemid = LOOT_ITEM_ID_A;
+    sLootItemStorage->RemoveStoredLoot(container->GetGUID());
+    sLootItemStorage->AddNewStoredLoot(&loot, Looter);
+
+    Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(1);
+
+    loot.clear();
+    loot.containerGUID = container->GetGUID();
+    ASSERT_TRUE(sLootItemStorage->LoadStoredLoot(container, Looter));
+    ASSERT_EQ(loot.items.size(), 1u);
+    EXPECT_EQ(loot.items[0].itemIndex, 0u);
 }
 
 TEST_F(LootItemStorageTest, LootContainerMoneySavesGoldInSameTransaction)
@@ -437,4 +688,74 @@ TEST_F(LootItemStorageTest, AutostoreLastVisibleItemOnUnsavedContainerCleansHidd
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEMCONTAINER_CONTAINER));
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_REP_INVENTORY_ITEM));
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_REP_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, ReloadedQuestItemIsNotCountedWithTheItemsInTheBank)
+{
+    AddContainerLootTemplate();
+    CollectItemQuest quest;
+    sObjectMgr->AddQuestTemplateForTest(&quest);
+    QuestStatusData status;
+    status.Status = QUEST_STATUS_INCOMPLETE;
+    Looter->getQuestStatusMap()[QUEST_ID] = status;
+    Looter->SetQuestSlot(0, QUEST_ID);
+
+    Item* container = GivePersistedContainer(70019, INVENTORY_SLOT_ITEM_START, false, 0);
+    Loot& loot = container->loot;
+    loot.items[0].needs_quest = true;
+    loot.quest_items.push_back(loot.items[0]);
+    loot.items.clear();
+
+    ReloadContainerLoot(container);
+    EXPECT_EQ(loot.unlootedCount, 1u);
+
+    uint16 const bankSlot = (INVENTORY_SLOT_BAG_0 << 8) | BANK_SLOT_ITEM_START;
+    Looter->BankItem({ ItemPosCount(bankSlot, 1) }, Item::CreateItem(LOOT_ITEM_ID_A, 1, Looter), false);
+    ReloadContainerLoot(container);
+    EXPECT_EQ(loot.quest_items.size(), 1u);
+    EXPECT_EQ(loot.unlootedCount, 0u);
+
+    sObjectMgr->RemoveQuestTemplateForTest(QUEST_ID);
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerIsNotKeptByAKnownRecipe)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70020, INVENTORY_SLOT_ITEM_START, true, 0);
+    MakeKnownRecipe(LOOT_ITEM_ID_B, Looter);
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+
+    Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, OtherGroupMembersDoNotCountForAContainer)
+{
+    MakeKnownRecipe(LOOT_ITEM_ID_A, Looter);
+    Player* member = CreateTestPlayer(9602, "GroupMember");
+    TestGroup group({ Looter, member });
+    ObjectAccessor::AddObject<Player>(Looter);
+
+    LootStoreItem const recipe(LOOT_ITEM_ID_A, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, 1, 1);
+    Loot corpseLoot;
+    corpseLoot.lootOwnerGUID = Looter->GetGUID();
+    corpseLoot.AddItem(recipe);
+    EXPECT_EQ(corpseLoot.unlootedCount, 1u);
+
+    Loot containerLoot;
+    containerLoot.lootOwnerGUID = Looter->GetGUID();
+    containerLoot.containerGUID = ObjectGuid::Create<HighGuid::Item>(70021);
+    containerLoot.AddItem(recipe);
+    EXPECT_EQ(containerLoot.items.size(), 1u);
+    EXPECT_EQ(containerLoot.unlootedCount, 0u);
+
+    ObjectAccessor::RemoveObject<Player>(Looter);
+    Looter->SetGroup(nullptr);
+    member->SetGroup(nullptr);
 }
