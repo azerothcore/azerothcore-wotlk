@@ -24,8 +24,11 @@
 #include "Position.h"
 #include "Random.h"
 #include "ScriptedCreature.h"
+#include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "ThreatManager.h"
+#include "Unit.h"
+#include "UnitDefines.h"
 #include "halls_of_lightning.h"
 #include <list>
 
@@ -87,6 +90,14 @@ enum VolkhanTexts
     EMOTE_SHATTER                       = 6,
 };
 
+Position const AnvilPos         = { 1327.0f, -96.0f,  56.7f };
+Position const FarStopNorthPos  = { 1355.0f, -178.0f, 52.5f };
+Position const FarStopSouthPos  = { 1308.0f, -178.0f, 52.5f };
+Position const MidStopNorthPos  = { 1355.0f, -137.0f, 52.5f };
+Position const MidStopSouthPos  = { 1308.0f, -137.0f, 52.5f };
+Position const NearStopNorthPos = { 1343.0f, -123.0f, 56.7f };
+Position const NearStopSouthPos = { 1320.0f, -123.0f, 56.7f };
+
 struct boss_volkhan : public BossAI
 {
     boss_volkhan(Creature* creature) : BossAI(creature, DATA_VOLKHAN), _pointId(POINT_PATH), _shatteredCount(0), _shatteringStompCast(false) { }
@@ -127,16 +138,18 @@ struct boss_volkhan : public BossAI
 
     void GetNextPos()
     {
+        bool const isNorthSide = me->GetPositionX() > 1330.0f;
+
         if (me->GetPositionY() < -180.0f)
-            _destination.Relocate(me->GetPositionX() > 1330.0f ? 1355.0f : 1308.0f, -178.0f, 52.5f);
+            _destination = isNorthSide ? FarStopNorthPos : FarStopSouthPos;
         else if (me->GetPositionY() < -145.0f)
-            _destination.Relocate(me->GetPositionX() > 1330.0f ? 1355.0f : 1308.0f, -137.0f, 52.5f);
+            _destination = isNorthSide ? MidStopNorthPos : MidStopSouthPos;
         else if (me->GetPositionY() < -130.0f)
-            _destination.Relocate(me->GetPositionX() > 1330.0f ? 1343.0f : 1320.0f, -123.0f, 56.7f);
+            _destination = isNorthSide ? NearStopNorthPos : NearStopSouthPos;
         else
         {
             _pointId = POINT_ANVIL;
-            _destination.Relocate(1327.0f, -96.0f, 56.7f);
+            _destination = AnvilPos;
         }
     }
 
