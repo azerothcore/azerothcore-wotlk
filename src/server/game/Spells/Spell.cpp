@@ -1878,11 +1878,6 @@ void Spell::SelectImplicitTargetDestTargets(SpellEffIndex effIndex, SpellImplici
                 dist *= float(rand_norm());
             }
 
-            if (targetType.GetTarget() == TARGET_DEST_TARGET_BACK)
-            {
-                dist += target->GetFloatValue(UNIT_FIELD_BOUNDINGRADIUS);
-            }
-
             Position pos = dest._position;
             target->MovePositionToFirstCollision(pos, dist, angle);
 
@@ -10284,8 +10279,14 @@ namespace Acore
         }
         else
         {
-            Unit* unitCaster = _caster->ToUnit();
-            if ((!unitCaster || !unitCaster->IsWithinBoundaryRadius(target->ToUnit())) && !_caster->isInFront(target, _coneAngle))
+            // Units on top of the caster are hit whatever its facing. Sniffs put the limit between 1.5 and 2 yards, so
+            // IsWithinBoundaryRadius (at least 2 yards) can also hit a rogue landing 2 yards behind the caster.
+            constexpr float ignoreFacingDistance = 1.5f;
+            Unit const* unitTarget = target->ToUnit();
+            bool const ignoreFacing = _caster->IsUnit() && unitTarget
+                && _caster->IsInDist(unitTarget, std::max(unitTarget->GetBoundaryRadius(), ignoreFacingDistance));
+
+            if (!ignoreFacing && !_caster->isInFront(target, _coneAngle))
                 return false;
         }
         return WorldObjectSpellAreaTargetCheck::operator ()(target);
