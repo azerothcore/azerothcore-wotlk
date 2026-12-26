@@ -1030,7 +1030,6 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     if (Group* group = pCurrChar->GetGroup())
     {
         group->SendUpdate();
-        group->ResetMaxEnchantingLevel();
         if (group->GetLeaderGUID() == pCurrChar->GetGUID())
             group->StopLeaderOfflineTimer();
     }

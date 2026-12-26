@@ -1054,11 +1054,10 @@ void WorldSession::LogoutPlayer(bool save, bool redirecting)
         ///- Leave all channels before player delete...
         _player->CleanupChannels();
 
-        //! Send update to group and reset stored max enchanting level
+        //! Send update to group
         if (Group* group = _player->GetGroup())
         {
             group->SendUpdate();
-            group->ResetMaxEnchantingLevel();
             // In Wintergrasp GetGroup() is the battlefield raid; the player's own group is the original one
             Group* ownGroup = _player->GetOriginalGroup() ? _player->GetOriginalGroup() : group;
 
