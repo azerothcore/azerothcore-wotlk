@@ -16,13 +16,23 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field/Optional clash with them
+#include "Creature.h"
+#include "Pet.h"
 #include "Player.h"
 #include "ScriptDefines/PlayerScript.h"
+#include "SharedDefines.h"
+#include "SpellAuraDefines.h"
 #include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
+#include "Unit.h"
+#include "UpdateFields.h"
+#include "Util.h"
 #include "IntegrationTestFixture.h"
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <limits>
+#include <memory>
 
 namespace
 {
@@ -81,6 +91,27 @@ int16 GetAttackPowerModNegField(Unit const* unit, bool ranged = false)
     uint16 field = ranged ? UNIT_FIELD_RANGED_ATTACK_POWER_MODS : UNIT_FIELD_ATTACK_POWER_MODS;
     return static_cast<int16>(unit->GetUInt16Value(field, 1));
 }
+
+class TestStatPet : public Pet
+{
+public:
+    explicit TestStatPet(Player* owner) : Pet(owner, HUNTER_PET) { }
+    ~TestStatPet() override { RemoveAllAuras(); }
+
+    void UpdateObjectVisibility(bool /*forced*/ = true, bool /*fromUpdate*/ = false) override { }
+    void AddToWorld() override { Object::AddToWorld(); }
+    void RemoveFromWorld() override { Object::RemoveFromWorld(); }
+    void CleanupsBeforeDelete(bool /*finalCleanup*/ = true) override { }
+
+    void InitForTest(ObjectGuid::LowType guidLow, CreatureTemplate const* tmpl)
+    {
+        Object::_Create(guidLow, 0, HighGuid::Pet);
+        m_objectType |= TYPEMASK_UNIT;
+        m_objectTypeId = TYPEID_UNIT;
+        m_creatureInfo = tmpl;
+        SetCanModifyStats(true);
+    }
+};
 
 class CharacterSheetStatsTest : public IntegrationTestFixture
 {
@@ -371,4 +402,509 @@ TEST_F(CharacterSheetStatsTest, ArmorFromIntellectAddsNoHolyResistance)
     EXPECT_EQ(player->GetResistance(SPELL_SCHOOL_HOLY), 0u);
 
     fortitude->Remove();
+}
+
+TEST_F(CharacterSheetStatsTest, MaxHealthModifierTracksHealthPercentAuras)
+{
+    TestPlayer* player = CreateTestPlayer();
+    ConfigureWarrior(player, 80);
+    player->SetCreateHealth(8121);
+    player->SetCreateStat(STAT_STAMINA, 200.0f);
+    player->UpdateStats(STAT_STAMINA);
+
+    EXPECT_FLOAT_EQ(player->GetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER), 0.0f);
+    uint32 const baseMaxHealth = player->GetMaxHealth();
+    ASSERT_GT(baseMaxHealth, 0u);
+
+    auto plus30Info = SpellInfoBuilder()
+        .WithId(9050140)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_INCREASE_HEALTH_PERCENT)
+        .WithEffectBasePoints(EFFECT_0, 30)
+        .BuildUnique();
+
+    auto minus10Info = SpellInfoBuilder()
+        .WithId(9050141)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_INCREASE_HEALTH_PERCENT)
+        .WithEffectBasePoints(EFFECT_0, -10)
+        .BuildUnique();
+
+    auto baseHealthPctInfo = SpellInfoBuilder()
+        .WithId(9050142)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_BASE_HEALTH_PCT)
+        .WithEffectBasePoints(EFFECT_0, 5)
+        .BuildUnique();
+
+    Aura* plus30 = player->AddAura(plus30Info.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(plus30, nullptr);
+    EXPECT_NEAR(player->GetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER), 0.30f, 1e-5f);
+
+    Aura* minus10 = player->AddAura(minus10Info.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(minus10, nullptr);
+    EXPECT_NEAR(player->GetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER), 1.30f * 0.90f - 1.0f, 1e-5f);
+
+    plus30->Remove();
+    EXPECT_NEAR(player->GetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER), -0.10f, 1e-5f);
+
+    minus10->Remove();
+    EXPECT_FLOAT_EQ(player->GetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER), 0.0f);
+
+    // Base health percent (Tauren Endurance) does not scale Stamina health and must not change MaxHealthModifier.
+    Aura* basePct = player->AddAura(baseHealthPctInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(basePct, nullptr);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER), 0.0f);
+    basePct->Remove();
+
+    // Pet (Guardian): stacked +5% and +2% health percent auras yield 1.05 * 1.02 - 1 = 0.071.
+    auto petPlus5Info = SpellInfoBuilder()
+        .WithId(9050143)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_INCREASE_HEALTH_PERCENT)
+        .WithEffectBasePoints(EFFECT_0, 5)
+        .BuildUnique();
+
+    auto petPlus2Info = SpellInfoBuilder()
+        .WithId(9050144)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_INCREASE_HEALTH_PERCENT)
+        .WithEffectBasePoints(EFFECT_0, 2)
+        .BuildUnique();
+
+    auto petTemplate = std::make_unique<CreatureTemplate>();
+    auto pet = std::make_unique<TestStatPet>(player);
+    pet->InitForTest(90501, petTemplate.get());
+    pet->SetStatFlatModifier(UNIT_MOD_HEALTH, BASE_VALUE, 5013.0f);
+    pet->SetCreateStat(STAT_STAMINA, 317.0f);
+    pet->UpdateMaxHealth();
+    EXPECT_FLOAT_EQ(pet->GetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER), 0.0f);
+
+    Aura* petPlus5 = pet->AddAura(petPlus5Info.get(), MAX_EFFECT_MASK, pet.get());
+    Aura* petPlus2 = pet->AddAura(petPlus2Info.get(), MAX_EFFECT_MASK, pet.get());
+    ASSERT_NE(petPlus5, nullptr);
+    ASSERT_NE(petPlus2, nullptr);
+    EXPECT_NEAR(pet->GetFloatValue(UNIT_FIELD_MAXHEALTHMODIFIER), 1.05f * 1.02f - 1.0f, 1e-5f);
+    petPlus2->Remove();
+    petPlus5->Remove();
+}
+
+TEST_F(CharacterSheetStatsTest, StatBuffModsIncludeEnchantsAndPercentStatDeltas)
+{
+    TestPlayer* player = CreateTestPlayer();
+    ConfigureWarrior(player, 80);
+    player->SetCreateStat(STAT_STRENGTH, 150.0f);
+    player->SetCreateStat(STAT_INTELLECT, 34.0f);
+    player->UpdateStats(STAT_STRENGTH);
+    player->UpdateStats(STAT_INTELLECT);
+
+    auto bokInfo = SpellInfoBuilder()
+        .WithId(9050150)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE)
+        .WithEffectBasePoints(EFFECT_0, 10)
+        .WithEffectMiscValue(EFFECT_0, -1)
+        .BuildUnique();
+
+    auto minus15Info = SpellInfoBuilder()
+        .WithId(9050151)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE)
+        .WithEffectBasePoints(EFFECT_0, -15)
+        .WithEffectMiscValue(EFFECT_0, -1)
+        .BuildUnique();
+
+    auto resSicknessInfo = SpellInfoBuilder()
+        .WithId(9050152)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_PERCENT_STAT)
+        .WithEffectBasePoints(EFFECT_0, -75)
+        .WithEffectMiscValue(EFFECT_0, -1)
+        .BuildUnique();
+
+    auto flatBuffInfo = SpellInfoBuilder()
+        .WithId(9050153)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_STAT)
+        .WithEffectBasePoints(EFFECT_0, 37)
+        .WithEffectMiscValue(EFFECT_0, STAT_STRENGTH)
+        .BuildUnique();
+
+    auto flatDebuffInfo = SpellInfoBuilder()
+        .WithId(9050154)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_STAT)
+        .WithEffectBasePoints(EFFECT_0, -20)
+        .WithEffectMiscValue(EFFECT_0, STAT_STRENGTH)
+        .BuildUnique();
+
+    // Naked + Blessing of Kings (+10%): base stat stays 150, +15 goes to posStat.
+    Aura* bok = player->AddAura(bokInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(bok, nullptr);
+    EXPECT_EQ(int32(player->GetStat(STAT_STRENGTH)), 165);
+    EXPECT_EQ(int32(player->GetPosStat(STAT_STRENGTH)), 15);
+    EXPECT_EQ(int32(player->GetNegStat(STAT_STRENGTH)), 0);
+    bok->Remove();
+
+    // Item (+315 BASE_VALUE) + gem/enchant (+20 TOTAL_VALUE) without buffs.
+    player->HandleStatFlatModifier(UNIT_MOD_STAT_STRENGTH, BASE_VALUE, 315.0f, true);
+    player->HandleStatFlatModifier(UNIT_MOD_STAT_STRENGTH, TOTAL_VALUE, 20.0f, true);
+    EXPECT_EQ(int32(player->GetStat(STAT_STRENGTH)), 485);
+    EXPECT_EQ(int32(player->GetPosStat(STAT_STRENGTH)), 335);
+    EXPECT_EQ(int32(player->GetNegStat(STAT_STRENGTH)), 0);
+
+    // Item + gem + Blessing of Kings (+10%): 485 * 1.1 = 533.5 -> 533, base = 533 - 383 = 150.
+    bok = player->AddAura(bokInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(bok, nullptr);
+    EXPECT_EQ(int32(player->GetStat(STAT_STRENGTH)), 533);
+    EXPECT_EQ(int32(player->GetPosStat(STAT_STRENGTH)), 383);
+    EXPECT_EQ(int32(player->GetNegStat(STAT_STRENGTH)), 0);
+    bok->Remove();
+
+    // Remove gem, keep item (+315), apply -15% total stat debuff: 465 * 0.85 = 395.25 -> 395.
+    // Retail keeps posStat=315 and puts -70 in negStat so 395 - 315 - (-70) = 150.
+    player->HandleStatFlatModifier(UNIT_MOD_STAT_STRENGTH, TOTAL_VALUE, 20.0f, false);
+    Aura* minus15 = player->AddAura(minus15Info.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(minus15, nullptr);
+    EXPECT_EQ(int32(player->GetStat(STAT_STRENGTH)), 395);
+    EXPECT_EQ(int32(player->GetPosStat(STAT_STRENGTH)), 315);
+    EXPECT_EQ(int32(player->GetNegStat(STAT_STRENGTH)), -70);
+    minus15->Remove();
+
+    // Flat buff (+37) + flat debuff (-20) + gem (+10) + item (+315) -> pos=362, neg=-20, base=150.
+    player->HandleStatFlatModifier(UNIT_MOD_STAT_STRENGTH, TOTAL_VALUE, 10.0f, true);
+    Aura* flatBuff = player->AddAura(flatBuffInfo.get(), MAX_EFFECT_MASK, player);
+    Aura* flatDebuff = player->AddAura(flatDebuffInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(flatBuff, nullptr);
+    ASSERT_NE(flatDebuff, nullptr);
+    EXPECT_EQ(int32(player->GetStat(STAT_STRENGTH)), 492);
+    EXPECT_EQ(int32(player->GetPosStat(STAT_STRENGTH)), 362);
+    EXPECT_EQ(int32(player->GetNegStat(STAT_STRENGTH)), -20);
+    flatBuff->Remove();
+    flatDebuff->Remove();
+    player->HandleStatFlatModifier(UNIT_MOD_STAT_STRENGTH, TOTAL_VALUE, 10.0f, false);
+
+    // Resurrection Sickness (-75% BASE_PCT): naked intellect 34 -> 8, pos=0, neg=-26, base=34.
+    // Geared strength (150 + 315) * 0.25 = 116.25 -> 116, pos=315, neg=-349, base=150.
+    Aura* resSick = player->AddAura(resSicknessInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(resSick, nullptr);
+    EXPECT_EQ(int32(player->GetStat(STAT_INTELLECT)), 8);
+    EXPECT_EQ(int32(player->GetPosStat(STAT_INTELLECT)), 0);
+    EXPECT_EQ(int32(player->GetNegStat(STAT_INTELLECT)), -26);
+    EXPECT_EQ(int32(player->GetStat(STAT_STRENGTH)), 116);
+    EXPECT_EQ(int32(player->GetPosStat(STAT_STRENGTH)), 315);
+    EXPECT_EQ(int32(player->GetNegStat(STAT_STRENGTH)), -349);
+
+    // Combine BASE_PCT (-75%) + TOTAL_PCT (+10%): client base = total - pos - neg must stay exact.
+    bok = player->AddAura(bokInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(bok, nullptr);
+    int32 const combinedTotal = int32(player->GetStat(STAT_STRENGTH));
+    int32 const combinedPos = int32(player->GetPosStat(STAT_STRENGTH));
+    int32 const combinedNeg = int32(player->GetNegStat(STAT_STRENGTH));
+    EXPECT_EQ(combinedTotal - combinedPos - combinedNeg, 150);
+    bok->Remove();
+    resSick->Remove();
+
+    // Pet (Guardian): owner stamina scaling in POSSTAT2, unscaled stats stay POSSTAT=0; BoK adds 10% to POSSTAT.
+    auto ownerStamInfo = SpellInfoBuilder()
+        .WithId(9050155)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_STAT)
+        .WithEffectBasePoints(EFFECT_0, 184)
+        .WithEffectMiscValue(EFFECT_0, STAT_STAMINA)
+        .BuildUnique();
+
+    auto petTemplate = std::make_unique<CreatureTemplate>();
+    auto pet = std::make_unique<TestStatPet>(player);
+    pet->InitForTest(90502, petTemplate.get());
+    pet->SetCreateStat(STAT_STRENGTH, 167.0f);
+    pet->SetCreateStat(STAT_STAMINA, 317.0f);
+    pet->UpdateStats(STAT_STRENGTH);
+    pet->UpdateStats(STAT_STAMINA);
+
+    Aura* ownerStam = pet->AddAura(ownerStamInfo.get(), MAX_EFFECT_MASK, pet.get());
+    ASSERT_NE(ownerStam, nullptr);
+    EXPECT_EQ(int32(pet->GetStat(STAT_STRENGTH)), 167);
+    EXPECT_EQ(int32(pet->GetPosStat(STAT_STRENGTH)), 0);
+    EXPECT_EQ(int32(pet->GetStat(STAT_STAMINA)), 501);
+    EXPECT_EQ(int32(pet->GetPosStat(STAT_STAMINA)), 184);
+
+    Aura* petBok = pet->AddAura(bokInfo.get(), MAX_EFFECT_MASK, pet.get());
+    ASSERT_NE(petBok, nullptr);
+    EXPECT_EQ(int32(pet->GetStat(STAT_STRENGTH)), 183);
+    EXPECT_EQ(int32(pet->GetPosStat(STAT_STRENGTH)), 16);
+    EXPECT_EQ(int32(pet->GetStat(STAT_STAMINA)), 551);
+    EXPECT_EQ(int32(pet->GetPosStat(STAT_STAMINA)), 234);
+    petBok->Remove();
+    ownerStam->Remove();
+}
+
+TEST_F(CharacterSheetStatsTest, ResistanceBuffModsTrackPercentDeltasAndPreserveBaseArmor)
+{
+    TestPlayer* player = CreateTestPlayer();
+    ConfigureWarrior(player, 80);
+    player->SetCreateStat(STAT_AGILITY, 100.0f);
+    player->UpdateStats(STAT_AGILITY); // 200 armor from agility
+    player->HandleStatFlatModifier(UNIT_MOD_ARMOR, BASE_VALUE, 19801.0f, true); // total base armor = 20001
+
+    auto faerieFireInfo = SpellInfoBuilder()
+        .WithId(9050160)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_PCT)
+        .WithEffectBasePoints(EFFECT_0, -5)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+
+    auto sunderInfo = SpellInfoBuilder()
+        .WithId(9050161)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_PCT)
+        .WithEffectBasePoints(EFFECT_0, -20)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+
+    auto devoInfo = SpellInfoBuilder()
+        .WithId(9050162)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE)
+        .WithEffectBasePoints(EFFECT_0, 1205)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+
+    auto unbreakableInfo = SpellInfoBuilder()
+        .WithId(9050163)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_PCT)
+        .WithEffectBasePoints(EFFECT_0, 25)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+
+    auto frostPresenceInfo = SpellInfoBuilder()
+        .WithId(9050164)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_BASE_RESISTANCE_PCT)
+        .WithEffectBasePoints(EFFECT_0, 60)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+
+    auto tameBeastInfo = SpellInfoBuilder()
+        .WithId(9050165)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_PCT)
+        .WithEffectBasePoints(EFFECT_0, -100)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+
+    // Faerie Fire (-5%) on 20001 base armor: 20001 * 0.95 = 19000.95 -> 19000, neg = -1001, base = 20001.
+    Aura* faerie = player->AddAura(faerieFireInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(faerie, nullptr);
+    EXPECT_EQ(player->GetArmor(), 19000u);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 0);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), -1001);
+    faerie->Remove();
+
+    // Devotion Aura (+1205) + Sunder Armor (-20%) on 20000 base armor:
+    // prePct=21205, total=16964, pos=1205, neg=-4241 -> base = 16964 - 1205 - (-4241) = 20000.
+    player->HandleStatFlatModifier(UNIT_MOD_ARMOR, BASE_VALUE, 1.0f, false);
+    Aura* devo = player->AddAura(devoInfo.get(), MAX_EFFECT_MASK, player);
+    Aura* sunder = player->AddAura(sunderInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(devo, nullptr);
+    ASSERT_NE(sunder, nullptr);
+    EXPECT_EQ(player->GetArmor(), 16964u);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 1205);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), -4241);
+    sunder->Remove();
+    devo->Remove();
+
+    // Unbreakable Armor (+25% TOTAL_PCT) puts +5000 in pos; adding Frost Presence (+60% BASE_PCT) updates pos to match
+    // the higher base armor, and removing Unbreakable Armor leaves Frost Presence armor in base (pos=0).
+    Aura* unbreakable = player->AddAura(unbreakableInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(unbreakable, nullptr);
+    EXPECT_EQ(player->GetArmor(), 25000u);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 5000);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), 0);
+
+    Aura* frostPresence = player->AddAura(frostPresenceInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(frostPresence, nullptr);
+    // Base armor = 19800 * 1.6 + 200 = 31880; with +25% = 39850, pos = 7970.
+    EXPECT_EQ(player->GetArmor(), 39850u);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 7970);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), 0);
+
+    unbreakable->Remove();
+    EXPECT_EQ(player->GetArmor(), 31880u);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 0);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), 0);
+    frostPresence->Remove();
+
+    // -100% armor debuff (Tame Beast): total = 0, neg = -20000, base = 20000.
+    Aura* tameBeast = player->AddAura(tameBeastInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(tameBeast, nullptr);
+    EXPECT_EQ(player->GetArmor(), 0u);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 0);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), -20000);
+    tameBeast->Remove();
+
+    // Arcane Fortitude (+150% Int as armor) stays in base armor (pos=0) and is included in Sunder Armor (-20%).
+    player->SetCreateStat(STAT_INTELLECT, 1000.0f);
+    player->UpdateStats(STAT_INTELLECT);
+    auto arcaneFortInfo = SpellInfoBuilder()
+        .WithId(9050169)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_OF_STAT_PERCENT)
+        .WithEffectBasePoints(EFFECT_0, 150)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+    arcaneFortInfo->Effects[EFFECT_0].MiscValueB = STAT_INTELLECT;
+    Aura* arcaneFort = player->AddAura(arcaneFortInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(arcaneFort, nullptr);
+    EXPECT_EQ(player->GetArmor(), 21500u);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 0);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), 0);
+
+    sunder = player->AddAura(sunderInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(sunder, nullptr);
+    EXPECT_EQ(player->GetArmor(), 17200u);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 0);
+    EXPECT_EQ(int32(player->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), -4300);
+    sunder->Remove();
+    arcaneFort->Remove();
+
+    // Magic resistance (Fire): 100 item + 130 exclusive + 100% pct -> total=460, pos=360, neg=0, base=100.
+    player->HandleStatFlatModifier(UNIT_MOD_RESISTANCE_FIRE, BASE_VALUE, 100.0f, true);
+    auto fireResAuraInfo = SpellInfoBuilder()
+        .WithId(9050166)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_EXCLUSIVE)
+        .WithEffectBasePoints(EFFECT_0, 130)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_FIRE)
+        .BuildUnique();
+    auto soulFlameInfo = SpellInfoBuilder()
+        .WithId(9050167)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_PCT)
+        .WithEffectBasePoints(EFFECT_0, 100)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_FIRE)
+        .BuildUnique();
+    Aura* fireResAura = player->AddAura(fireResAuraInfo.get(), MAX_EFFECT_MASK, player);
+    Aura* soulFlame = player->AddAura(soulFlameInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(fireResAura, nullptr);
+    ASSERT_NE(soulFlame, nullptr);
+    uint16 const firePosField = UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + AsUnderlyingType(SPELL_SCHOOL_FIRE);
+    uint16 const fireNegField = UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + AsUnderlyingType(SPELL_SCHOOL_FIRE);
+    EXPECT_EQ(player->GetResistance(SPELL_SCHOOL_FIRE), 460u);
+    EXPECT_EQ(int32(player->GetFloatValue(firePosField)), 360);
+    EXPECT_EQ(int32(player->GetFloatValue(fireNegField)), 0);
+    soulFlame->Remove();
+    fireResAura->Remove();
+
+    // Reductions below 0: nothing is left for the -20%, no part of it may count as positive.
+    auto fireDebuffInfo = SpellInfoBuilder()
+        .WithId(9050169)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE)
+        .WithEffectBasePoints(EFFECT_0, -200)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_FIRE)
+        .BuildUnique();
+    auto fireDebuffPctInfo = SpellInfoBuilder()
+        .WithId(9050170)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE_PCT)
+        .WithEffectBasePoints(EFFECT_0, -20)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_FIRE)
+        .BuildUnique();
+    Aura* fireDebuff = player->AddAura(fireDebuffInfo.get(), MAX_EFFECT_MASK, player);
+    Aura* fireDebuffPct = player->AddAura(fireDebuffPctInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(fireDebuff, nullptr);
+    ASSERT_NE(fireDebuffPct, nullptr);
+    EXPECT_EQ(int32(player->GetFloatValue(firePosField)), 0);
+    EXPECT_EQ(int32(player->GetFloatValue(fireNegField)), int32(player->GetResistance(SPELL_SCHOOL_FIRE)) - 100);
+    fireDebuffPct->Remove();
+    fireDebuff->Remove();
+
+    // Pet: base armor + owner scaling aura + Sunder Armor (-20%), only the sum is shown.
+    auto petArmorScaleInfo = SpellInfoBuilder()
+        .WithId(9050168)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_RESISTANCE)
+        .WithEffectBasePoints(EFFECT_0, 2406)
+        .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_NORMAL)
+        .BuildUnique();
+
+    auto petTemplate = std::make_unique<CreatureTemplate>();
+    auto pet = std::make_unique<TestStatPet>(player);
+    pet->InitForTest(90503, petTemplate.get());
+    pet->SetStatFlatModifier(UNIT_MOD_ARMOR, BASE_VALUE, 7618.0f);
+
+    Aura* petScale = pet->AddAura(petArmorScaleInfo.get(), MAX_EFFECT_MASK, pet.get());
+    Aura* petSunder = pet->AddAura(sunderInfo.get(), MAX_EFFECT_MASK, pet.get());
+    ASSERT_NE(petScale, nullptr);
+    ASSERT_NE(petSunder, nullptr);
+    EXPECT_EQ(pet->GetArmor(), 8019u);
+    EXPECT_EQ(int32(pet->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 401);
+    EXPECT_EQ(int32(pet->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), 0);
+    petScale->Remove();
+    EXPECT_EQ(pet->GetArmor(), 6094u);
+    EXPECT_EQ(int32(pet->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE)), 0);
+    EXPECT_EQ(int32(pet->GetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE)), -1524);
+    petSunder->Remove();
+}
+
+TEST_F(CharacterSheetStatsTest, EnergyRegenAllowsNegativeModifierAndUsesPerFiveSeconds)
+{
+    TestPlayer* player = CreateTestPlayer();
+    player->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_ROGUE);
+    player->SetByteValue(UNIT_FIELD_BYTES_0, 3, POWER_ENERGY);
+    player->SetLevel(80);
+    player->SetCanModifyStats(true);
+    player->SetMaxPower(POWER_ENERGY, 100);
+    player->SetPower(POWER_ENERGY, 20);
+
+    auto zeroPowerInfo = SpellInfoBuilder()
+        .WithId(9050170)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_POWER_REGEN_PERCENT)
+        .WithEffectBasePoints(EFFECT_0, -100)
+        .WithEffectMiscValue(EFFECT_0, POWER_ENERGY)
+        .BuildUnique();
+
+    auto slow50Info = SpellInfoBuilder()
+        .WithId(9050171)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_POWER_REGEN_PERCENT)
+        .WithEffectBasePoints(EFFECT_0, -50)
+        .WithEffectMiscValue(EFFECT_0, POWER_ENERGY)
+        .BuildUnique();
+
+    auto flatRegenInfo = SpellInfoBuilder()
+        .WithId(9050172)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_POWER_REGEN)
+        .WithEffectBasePoints(EFFECT_0, 25)
+        .WithEffectMiscValue(EFFECT_0, POWER_ENERGY)
+        .BuildUnique();
+
+    // -100% energy regen: both modifier fields must be -10.0f so client (10 + field) and server regen drop to 0/s.
+    uint16 const energyFlatField = UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER + AsUnderlyingType(POWER_ENERGY);
+    uint16 const energyIntField = UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + AsUnderlyingType(POWER_ENERGY);
+    Aura* zeroPower = player->AddAura(zeroPowerInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(zeroPower, nullptr);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(energyFlatField), -10.0f);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(energyIntField), -10.0f);
+
+    // Server energy regeneration must stop under -100% energy regen debuff.
+    player->SetRegenTimerForTest(1000);
+    player->Regenerate(POWER_ENERGY);
+    EXPECT_EQ(player->GetPower(POWER_ENERGY), 20u);
+    zeroPower->Remove();
+
+    // -50% energy regen: modifier fields must be -5.0f (5 energy/sec).
+    Aura* slow50 = player->AddAura(slow50Info.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(slow50, nullptr);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(energyFlatField), -5.0f);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(energyIntField), -5.0f);
+    player->SetRegenTimerForTest(1000);
+    player->Regenerate(POWER_ENERGY);
+    EXPECT_EQ(player->GetPower(POWER_ENERGY), 25u);
+    slow50->Remove();
+
+    // Negative flat regen below -10/s must clamp total regen at 0/s (field = -10.0f), never draining energy.
+    auto drainFlatInfo = SpellInfoBuilder()
+        .WithId(9050173)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_POWER_REGEN)
+        .WithEffectBasePoints(EFFECT_0, -75)
+        .WithEffectMiscValue(EFFECT_0, POWER_ENERGY)
+        .BuildUnique();
+    Aura* drainFlat = player->AddAura(drainFlatInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(drainFlat, nullptr);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(energyFlatField), -10.0f);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(energyIntField), -10.0f);
+    player->SetRegenTimerForTest(1000);
+    player->Regenerate(POWER_ENERGY);
+    EXPECT_EQ(player->GetPower(POWER_ENERGY), 25u);
+    drainFlat->Remove();
+
+    // +25 energy per 5 seconds = +5 energy/sec (must divide by 5.0f, not 5 * IN_MILLISECONDS).
+    Aura* flatRegen = player->AddAura(flatRegenInfo.get(), MAX_EFFECT_MASK, player);
+    ASSERT_NE(flatRegen, nullptr);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(energyFlatField), 5.0f);
+    EXPECT_FLOAT_EQ(player->GetFloatValue(energyIntField), 5.0f);
+    player->SetRegenTimerForTest(1000);
+    player->Regenerate(POWER_ENERGY);
+    EXPECT_EQ(player->GetPower(POWER_ENERGY), 40u);
+    flatRegen->Remove();
 }
