@@ -255,3 +255,40 @@ TEST_F(GroundingTotemTargetTest, AreaTrapKeepsOriginalTargetAndGrounding)
     EXPECT_TRUE(_groundingTotem->IsAlive());
 }
 }
+
+// The totem dies 100 ms after the missile hits it, the flight time uses the distance from center to center
+// cppcheck-suppress syntaxError
+TEST_F(GroundingTotemTargetTest, MissileRedirectKillsGroundingTotemAtPointBlankFlightTime)
+{
+    _hunter->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    _shaman->Relocate(1.5f, 0.0f, 0.0f, 0.0f);
+    _groundingTotem->Relocate(1.5f, 0.0f, 0.0f, 0.0f);
+    _freezingTrapInfo->Speed = 24.0f;
+
+    EXPECT_EQ(_hunter->GetMagicHitRedirectTarget(_shaman, _freezingTrapInfo.get()), _groundingTotem);
+
+    _groundingTotem->m_Events.Update(161);
+    EXPECT_TRUE(_groundingTotem->IsAlive());
+
+    _groundingTotem->m_Events.Update(1);
+    EXPECT_FALSE(_groundingTotem->IsAlive());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(GroundingTotemTargetTest, MissileRedirectKillsGroundingTotemAtExactLargeCasterDistance)
+{
+    _hunter->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    _hunter->SetFloatValue(UNIT_FIELD_COMBATREACH, 10.0f);
+    _hunter->SetFloatValue(UNIT_FIELD_BOUNDINGRADIUS, 10.0f);
+    _shaman->Relocate(20.0f, 0.0f, 0.0f, 0.0f);
+    _groundingTotem->Relocate(20.0f, 0.0f, 0.0f, 0.0f);
+    _freezingTrapInfo->Speed = 24.0f;
+
+    EXPECT_EQ(_hunter->GetMagicHitRedirectTarget(_shaman, _freezingTrapInfo.get()), _groundingTotem);
+
+    _groundingTotem->m_Events.Update(932);
+    EXPECT_TRUE(_groundingTotem->IsAlive());
+
+    _groundingTotem->m_Events.Update(1);
+    EXPECT_FALSE(_groundingTotem->IsAlive());
+}

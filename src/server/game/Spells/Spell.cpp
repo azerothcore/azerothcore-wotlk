@@ -617,6 +617,7 @@ class SpellEvent : public BasicEvent
         bool Execute(uint64 e_time, uint32 p_time);
         void Abort(uint64 e_time);
         bool IsDeletable() const;
+        Spell* GetSpell() const { return m_Spell; }
 
     protected:
         Spell* m_Spell;
@@ -1047,6 +1048,31 @@ void Spell::RecalculateDelayMomentForDst()
 {
     m_delayMoment = CalculateDelayMomentForDst();
     m_caster->m_Events.ModifyEventTime(_spellEvent, Milliseconds(GetDelayStart() + m_delayMoment));
+}
+
+uint64 Spell::CalculateMissileFlightTime(float dist, float speed)
+{
+    // at least 1 ms, a m_delayMoment of 0 means not set
+    return std::max<uint64>(1, static_cast<uint64>(std::floor(dist / speed * 1000.0f)));
+}
+
+Spell* Spell::FindDelayedTrajectorySpell(Unit const* caster, uint32 spellId, uint8 castCount)
+{
+    if (!caster)
+        return nullptr;
+
+    BasicEvent* event = caster->m_Events.FindEvent([spellId, castCount](BasicEvent const* e)
+    {
+        SpellEvent const* spellEvent = dynamic_cast<SpellEvent const*>(e);
+        if (!spellEvent)
+            return false;
+
+        Spell const* spell = spellEvent->GetSpell();
+        return spell && spell->m_spellInfo->Id == spellId && spell->m_cast_count == castCount &&
+            spell->getState() == SPELL_STATE_DELAYED && spell->m_targets.HasDst() && spell->m_targets.HasTraj();
+    });
+
+    return event ? static_cast<SpellEvent*>(event)->GetSpell() : nullptr;
 }
 
 void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32& processedEffectMask)
@@ -2061,7 +2087,7 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex, SpellImplicitTarge
         return;
 
     Position srcPos = *m_targets.GetSrcPos();
-    srcPos.SetOrientation(m_caster->GetOrientation());
+    srcPos.SetOrientation(srcPos.GetAngle(m_targets.GetDstPos()));
     float srcToDestDelta = m_targets.GetDstPos()->m_positionZ - srcPos.m_positionZ;
 
     std::list<WorldObject*> targets;
@@ -2070,8 +2096,6 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex, SpellImplicitTarge
     SearchTargets<Acore::WorldObjectListSearcher<Acore::WorldObjectSpellTrajTargetCheck> > (searcher, GRID_MAP_TYPE_MASK_ALL, m_caster, &srcPos, dist2d);
     if (targets.empty())
         return;
-
-    targets.sort(Acore::ObjectDistanceOrderPred(m_caster));
 
     float b = tangent(m_targets.GetElevation());
     float a = (srcToDestDelta - dist2d * b) / (dist2d * dist2d);
@@ -2115,20 +2139,19 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex, SpellImplicitTarge
         if (fabs(dz - height) > size + b / 2.0f + TRAJECTORY_MISSILE_SIZE)
             continue;
 
+        // the nearest one from the source of the shot, which can be away from the caster
         if (distToHitPoint < bestDist)
-        {
             bestDist = distToHitPoint;
-            break;
-        }
     }
 
     if (dist2d > bestDist)
     {
-        float x = m_targets.GetSrcPos()->m_positionX + std::cos(unitCaster->GetOrientation()) * bestDist;
-        float y = m_targets.GetSrcPos()->m_positionY + std::sin(unitCaster->GetOrientation()) * bestDist;
+        float const azimuth = srcPos.GetOrientation();
+        float x = m_targets.GetSrcPos()->m_positionX + std::cos(azimuth) * bestDist;
+        float y = m_targets.GetSrcPos()->m_positionY + std::sin(azimuth) * bestDist;
         float z = m_targets.GetSrcPos()->m_positionZ + bestDist * (a * bestDist + b);
 
-        SpellDestination dest(x, y, z, unitCaster->GetOrientation());
+        SpellDestination dest(x, y, z, azimuth);
         CallScriptDestinationTargetSelectHandlers(dest, effIndex, targetType);
         m_targets.ModDst(dest);
     }
@@ -2590,12 +2613,7 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
     if (m_spellInfo->Speed > 0.0f && m_caster != target)
     {
         // calculate spell incoming interval
-        /// @todo: this is a hack
-        float dist = m_caster->GetDistance(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
-
-        if (dist < 5.0f)
-            dist = 5.0f;
-        targetInfo.timeDelay = (uint64) std::floor(dist / m_spellInfo->Speed * 1000.0f);
+        targetInfo.timeDelay = CalculateMissileFlightTime(m_caster->GetExactDist(target), m_spellInfo->Speed);
 
         // Calculate minimum incoming time
         if (m_delayMoment == 0 || m_delayMoment > targetInfo.timeDelay)
@@ -2692,10 +2710,7 @@ void Spell::AddGOTarget(GameObject* go, uint32 effectMask)
     if (m_spellInfo->Speed > 0.0f)
     {
         // calculate spell incoming interval
-        float dist = m_caster->GetDistance(go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
-        if (dist < 5.0f)
-            dist = 5.0f;
-        target.timeDelay = uint64(std::floor(dist / m_spellInfo->Speed * 1000.0f));
+        target.timeDelay = CalculateMissileFlightTime(m_caster->GetExactDist(go), m_spellInfo->Speed);
         if (m_delayMoment == 0 || m_delayMoment > target.timeDelay)
             m_delayMoment = target.timeDelay;
     }
@@ -10300,7 +10315,7 @@ namespace Acore
     bool WorldObjectSpellTrajTargetCheck::operator()(WorldObject* target)
     {
         // return all targets on missile trajectory (0 - size of a missile)
-        if (!_caster->HasInLine(target, target->GetCombatReach(), TRAJECTORY_MISSILE_SIZE))
+        if (!_position->HasInLine(target, target->GetCombatReach(), TRAJECTORY_MISSILE_SIZE))
             return false;
 
         if (target->GetExactDist2d(_position) > _range)
