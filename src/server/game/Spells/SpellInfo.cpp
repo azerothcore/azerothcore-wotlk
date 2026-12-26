@@ -1933,6 +1933,13 @@ SpellCastResult SpellInfo::CheckExplicitTarget(WorldObject const* caster, WorldO
                     return SPELL_CAST_OK;
             return SPELL_FAILED_BAD_TARGETS;
         }
+
+        // spells for any unit (Dispel Magic, Devour Magic, Death Coil heal) skip the assist check above
+        if (neededTargets & TARGET_FLAG_UNIT
+            && (HasEffect(SPELL_EFFECT_DISPEL) || HasEffect(SPELL_EFFECT_HEAL) || HasEffect(SPELL_EFFECT_HEAL_PCT))
+            && unitCaster && unitCaster->IsFriendlyTo(unitTarget)
+            && unitCaster->IsCrossFactionPvPAssistBlocked(unitTarget))
+            return SPELL_FAILED_BAD_TARGETS;
     }
     return SPELL_CAST_OK;
 }

@@ -874,6 +874,8 @@ public:
     bool IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell = nullptr) const;
     bool _IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, WorldObject const* obj = nullptr) const;
     bool IsAreaEffectPvPBlocked(Unit const* target, SpellInfo const* bySpell) const;
+    // Opposite-faction group member flagged for PvP in the open world, see AllowTwoSide.Interaction.PvP
+    bool IsCrossFactionPvPAssistBlocked(Unit const* target) const;
     bool IsValidAssistTarget(Unit const* target) const;
     bool _IsValidAssistTarget(Unit const* target, SpellInfo const* bySpell) const;
 

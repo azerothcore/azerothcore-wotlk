@@ -10951,6 +10951,21 @@ bool Unit::IsAreaEffectPvPBlocked(Unit const* target, SpellInfo const* bySpell) 
     return !IsPvP();
 }
 
+bool Unit::IsCrossFactionPvPAssistBlocked(Unit const* target) const
+{
+    if (sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_PVP))
+        return false;
+
+    Player const* selfPlayerOwner = GetAffectingPlayer();
+    Player const* targetPlayerOwner = target->GetAffectingPlayer();
+    if (!selfPlayerOwner || !targetPlayerOwner || selfPlayerOwner->GetTeamId() == targetPlayerOwner->GetTeamId())
+        return false;
+
+    // Player::IsPvP() hides the Unit version and is non-const, use the flag check the attack/assist checks use
+    return targetPlayerOwner->Unit::IsPvP() && GetMap()->IsWorldMap()
+        && selfPlayerOwner->IsInRaidWith(targetPlayerOwner);
+}
+
 // function based on function Unit::CanAttack from 13850 client
 bool Unit::_IsValidAttackTarget(Unit const* target, SpellInfo const* bySpell, WorldObject const* obj) const
 {
@@ -11159,6 +11174,11 @@ bool Unit::_IsValidAssistTarget(Unit const* target, SpellInfo const* bySpell) co
                         && targetPlayerOwner->duel)
                     return false;
             }
+
+            // group members always react friendly, so this can't be left to the reaction check above
+            if (IsCrossFactionPvPAssistBlocked(target))
+                return false;
+
             // can't assist player in ffa_pvp zone from outside
             if (target->IsFFAPvP() && !IsFFAPvP())
                 return false;
