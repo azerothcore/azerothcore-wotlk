@@ -16,6 +16,7 @@
  */
 
 #include "ObjectGuid.h"
+#include "ByteBuffer.h"
 #include "Errors.h"
 #include "Log.h"
 #include "TC9Sidecar.h"
@@ -82,7 +83,7 @@ ByteBuffer& operator>>(ByteBuffer& buf, ObjectGuid& guid)
 
 ByteBuffer& operator<<(ByteBuffer& buf, PackedGuid const& guid)
 {
-    buf.append(guid._packedGuid);
+    buf.append(guid._packedGuid.data(), guid._packedSize);
     return buf;
 }
 
