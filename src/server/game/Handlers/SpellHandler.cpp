@@ -669,6 +669,8 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
             }
 
     Spell* spell = new Spell(mover, spellInfo, triggerFlag, ObjectGuid::Empty, false);
+    if (mover == _player)
+        spell->SetFromClient();
 
     sScriptMgr->ValidateSpellAtCastSpellResult(_player, mover, spell, oldSpellId, spellId);
 

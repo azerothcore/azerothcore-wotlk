@@ -5044,7 +5044,7 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     if (result == SPELL_CAST_OK)
         return;
 
-    if (!unitCaster->IsPlayer() || unitCaster->IsCharmed())
+    if (!unitCaster->IsPlayer() || (unitCaster->IsCharmed() && !_fromClient))
         return;
 
     if (unitCaster->ToPlayer()->GetSession()->PlayerLoading())  // don't send cast results at loading time
@@ -6711,6 +6711,21 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     // xinef: do not skip triggered spells if they posses prevention type (eg. Bladestorm vs Hand of Protection)
     if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS) || (m_spellInfo->PreventionType > SPELL_PREVENTION_TYPE_NONE && m_triggeredByAuraSpell && m_triggeredByAuraSpell.spellInfo->IsPositive()))
     {
+        if (_fromClient && unitCaster && unitCaster->IsPlayer() && unitCaster->IsCharmed())
+        {
+            uint32 mechanic = MECHANIC_NONE;
+            if (!CheckSpellCancelsCharm(&mechanic))
+            {
+                if (param1 && mechanic)
+                {
+                    *param1 = mechanic;
+                    return SPELL_FAILED_PREVENTED_BY_MECHANIC;
+                }
+
+                return SPELL_FAILED_CHARMED;
+            }
+        }
+
         uint32 mechanic = MECHANIC_NONE;
         castResult = CheckCasterAuras(HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS), &mechanic);
         if (castResult != SPELL_CAST_OK)
@@ -7682,6 +7697,31 @@ namespace
                 return nullptr;
         }
     }
+}
+
+bool Spell::CheckSpellCancelsCharm(uint32* mechanic /*= nullptr*/) const
+{
+    Unit* unitCaster = m_caster->ToUnit();
+    if (!unitCaster)
+        return false;
+
+    bool hasCharmAura = false;
+    for (AuraType type : { SPELL_AURA_MOD_CHARM, SPELL_AURA_AOE_CHARM, SPELL_AURA_MOD_POSSESS })
+    {
+        for (AuraEffect const* aurEff : unitCaster->GetAuraEffectsByType(type))
+        {
+            hasCharmAura = true;
+            if (!m_spellInfo->CanSpellCastOverrideAuraEffect(aurEff))
+            {
+                if (mechanic)
+                    *mechanic = aurEff->GetSpellInfo()->GetEffectMechanic(aurEff->GetEffIndex());
+
+                return false;
+            }
+        }
+    }
+
+    return hasCharmAura;
 }
 
 SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*= nullptr*/) const

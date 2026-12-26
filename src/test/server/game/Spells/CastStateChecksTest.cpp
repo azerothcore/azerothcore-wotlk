@@ -535,3 +535,142 @@ TEST_F(CastStateChecksTest, MovementCheckAppliesToChannelsAndMoveBreakInstantAur
     _charmer->RemoveUnitMovementFlag(MOVEMENTFLAG_FORWARD);
     _player->RemoveUnitMovementFlag(MOVEMENTFLAG_FORWARD);
 }
+
+TEST_F(CastStateChecksTest, CharmedPlayerClientCastsRequireCharmBreakingSpell)
+{
+    for (uint32 id : { TEST_SPELL_REGULAR, TEST_SPELL_NOT_ATTACK, TEST_SPELL_FEAR_IMMUNE,
+        TEST_SPELL_SCHOOL_IMMUNE, TEST_SPELL_PVP_TRINKET, TEST_SPELL_EMFH, TEST_SPELL_WOTF })
+        LearnActiveSpell(_player, id);
+
+    SpellInfo* possessCharm = Keep(SpellInfoBuilder()
+        .WithId(TEST_SPELL_POSSESS_CHARM)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_POSSESS)
+        .BuildUnique());
+    possessCharm->Mechanic = MECHANIC_CHARM;
+    possessCharm->SchoolMask = SPELL_SCHOOL_MASK_SHADOW;
+    possessCharm->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE_EFF0;
+
+    // Apply possess charm with MECHANIC_CHARM
+    _charmer->AddAura(possessCharm, 1, _player);
+    ASSERT_TRUE(_player->IsCharmed());
+
+    // Regular spell from the player's client fails with PREVENTED_BY_MECHANIC (MECHANIC_CHARM)
+    CastStateFailCapture::Clear();
+    SendClientCast(TEST_SPELL_REGULAR, 1);
+    ASSERT_EQ(CastStateFailCapture::Sent.size(), 1u);
+    EXPECT_EQ(CastStateFailCapture::Sent[0].Reason, uint8(SPELL_FAILED_PREVENTED_BY_MECHANIC));
+    EXPECT_EQ(CastStateFailCapture::Sent[0].Args, std::vector<uint32>{ uint32(MECHANIC_CHARM) });
+
+    // Spell with SPELL_ATTR6_NOT_AN_ATTACK is also refused while charmed
+    CastStateFailCapture::Clear();
+    SendClientCast(TEST_SPELL_NOT_ATTACK, 2);
+    ASSERT_EQ(CastStateFailCapture::Sent.size(), 1u);
+    EXPECT_EQ(CastStateFailCapture::Sent[0].Reason, uint8(SPELL_FAILED_PREVENTED_BY_MECHANIC));
+    EXPECT_EQ(CastStateFailCapture::Sent[0].Args, std::vector<uint32>{ uint32(MECHANIC_CHARM) });
+
+    // Immunity that does not cover charm still fails with MECHANIC_CHARM
+    CastStateFailCapture::Clear();
+    SendClientCast(TEST_SPELL_FEAR_IMMUNE, 3);
+    ASSERT_EQ(CastStateFailCapture::Sent.size(), 1u);
+    EXPECT_EQ(CastStateFailCapture::Sent[0].Reason, uint8(SPELL_FAILED_PREVENTED_BY_MECHANIC));
+    EXPECT_EQ(CastStateFailCapture::Sent[0].Args, std::vector<uint32>{ uint32(MECHANIC_CHARM) });
+
+    // PvP trinket, Every Man for Himself, and Will of the Forsaken are allowed while charmed
+    for (uint32 escapeId : { TEST_SPELL_PVP_TRINKET, TEST_SPELL_EMFH, TEST_SPELL_WOTF })
+    {
+        if (!_player->IsCharmed())
+            _charmer->AddAura(possessCharm, 1, _player);
+
+        ASSERT_TRUE(_player->IsCharmed());
+        CastStateFailCapture::Clear();
+        SendClientCast(escapeId, 3);
+        for (CastFailedPacket const& failed : CastStateFailCapture::Sent)
+        {
+            EXPECT_NE(failed.Reason, uint8(SPELL_FAILED_CHARMED)) << "spell=" << escapeId;
+            EXPECT_NE(failed.Reason, uint8(SPELL_FAILED_PREVENTED_BY_MECHANIC)) << "spell=" << escapeId;
+        }
+    }
+
+    // Server/AI casts on the charmed player are not blocked
+    _player->GetSpellHistory()->ResetAllCooldowns();
+    _player->GetSpellHistory()->CancelGlobalCooldown(sSpellMgr->GetSpellInfo(TEST_SPELL_REGULAR));
+    if (!_player->IsCharmed())
+        _charmer->AddAura(possessCharm, 1, _player);
+
+    ASSERT_TRUE(_player->IsCharmed());
+    Spell serverSpell(_player, sSpellMgr->GetSpellInfo(TEST_SPELL_REGULAR), TRIGGERED_NONE);
+    serverSpell.InitExplicitTargets(SpellCastTargets());
+    EXPECT_EQ(serverSpell.CheckCast(true), SPELL_CAST_OK);
+
+    // Switch to a charm aura with SPELL_ATTR0_NO_IMMUNITIES and no mechanic
+    _player->RemoveAurasDueToSpell(TEST_SPELL_POSSESS_CHARM);
+    ASSERT_FALSE(_player->IsCharmed());
+
+    SpellInfo* noImmuneCharm = Keep(SpellInfoBuilder()
+        .WithId(TEST_SPELL_NO_IMMUNE_CHARM)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_AOE_CHARM)
+        .BuildUnique());
+    noImmuneCharm->Attributes |= SPELL_ATTR0_NO_IMMUNITIES;
+    noImmuneCharm->SchoolMask = SPELL_SCHOOL_MASK_SHADOW;
+    noImmuneCharm->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE_EFF0;
+    _charmer->AddAura(noImmuneCharm, 1, _player);
+    ASSERT_TRUE(_player->IsCharmed());
+
+    for (uint32 id : { TEST_SPELL_REGULAR, TEST_SPELL_PVP_TRINKET, TEST_SPELL_SCHOOL_IMMUNE })
+    {
+        CastStateFailCapture::Clear();
+        SendClientCast(id, 4);
+        ASSERT_EQ(CastStateFailCapture::Sent.size(), 1u) << "spell=" << id;
+        EXPECT_EQ(CastStateFailCapture::Sent[0].Reason, uint8(SPELL_FAILED_CHARMED)) << "spell=" << id;
+        EXPECT_TRUE(CastStateFailCapture::Sent[0].Args.empty()) << "spell=" << id;
+    }
+
+    // Direct charm without a charm aura also refuses immunity spells with SPELL_FAILED_CHARMED
+    _player->RemoveAurasDueToSpell(TEST_SPELL_NO_IMMUNE_CHARM);
+    ASSERT_TRUE(_player->SetCharmedBy(_charmer, CHARM_TYPE_CHARM));
+    CastStateFailCapture::Clear();
+    SendClientCast(TEST_SPELL_PVP_TRINKET, 5);
+    ASSERT_EQ(CastStateFailCapture::Sent.size(), 1u);
+    EXPECT_EQ(CastStateFailCapture::Sent[0].Reason, uint8(SPELL_FAILED_CHARMED));
+    EXPECT_TRUE(CastStateFailCapture::Sent[0].Args.empty());
+    _player->RemoveCharmedBy(_charmer);
+
+    // A unit controlled by the player is not blocked by the player-charm check
+    _charmer->SetCharmerGUID(_player->GetGUID());
+    ASSERT_TRUE(_charmer->IsCharmed());
+    Spell controlledCast(_charmer, sSpellMgr->GetSpellInfo(TEST_SPELL_REGULAR), TRIGGERED_NONE);
+    controlledCast.InitExplicitTargets(SpellCastTargets());
+    EXPECT_EQ(controlledCast.CheckCast(true), SPELL_CAST_OK);
+    _charmer->SetCharmerGUID(ObjectGuid::Empty);
+}
+
+TEST_F(CastStateChecksTest, CharmedPlayerItemUseRequiresCharmBreakingSpell)
+{
+    Item* regularItem = StoreNew(TEST_ITEM_REGULAR_USE);
+    Item* trinketItem = EquipNew(TEST_ITEM_TRINKET_USE, EQUIPMENT_SLOT_TRINKET1);
+
+    SpellInfo* possessCharm = Keep(SpellInfoBuilder()
+        .WithId(TEST_SPELL_POSSESS_CHARM)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_POSSESS)
+        .BuildUnique());
+    possessCharm->Mechanic = MECHANIC_CHARM;
+    possessCharm->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE_EFF0;
+    _charmer->AddAura(possessCharm, 1, _player);
+    ASSERT_TRUE(_player->IsCharmed());
+
+    // Regular on-use item fails with SPELL_FAILED_CHARMED while charmed
+    CastStateFailCapture::Clear();
+    SendClientUseItem(regularItem, TEST_SPELL_REGULAR, 10);
+    ASSERT_EQ(CastStateFailCapture::Sent.size(), 1u);
+    EXPECT_EQ(CastStateFailCapture::Sent[0].Reason, uint8(SPELL_FAILED_CHARMED));
+    EXPECT_TRUE(CastStateFailCapture::Sent[0].Args.empty());
+
+    // Equipped PvP trinket item passes the charm check
+    CastStateFailCapture::Clear();
+    SendClientUseItem(trinketItem, TEST_SPELL_PVP_TRINKET, 12);
+    for (CastFailedPacket const& failed : CastStateFailCapture::Sent)
+    {
+        EXPECT_NE(failed.Reason, uint8(SPELL_FAILED_CHARMED));
+        EXPECT_NE(failed.Reason, uint8(SPELL_FAILED_PREVENTED_BY_MECHANIC));
+    }
+}
