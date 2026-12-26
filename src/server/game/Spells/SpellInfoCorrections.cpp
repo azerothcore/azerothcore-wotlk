@@ -1200,6 +1200,7 @@ void SpellMgr::LoadSpellInfoCorrections()
     ApplySpellFix({ 59653 }, [](SpellInfo* spellInfo)
     {
         spellInfo->DmgClass = SPELL_DAMAGE_CLASS_MAGIC;
+        spellInfo->AttributesEx2 |= SPELL_ATTR2_CANT_CRIT; // damage class none in the DBC, never crits
         spellInfo->SpellLevel = 0;
     });
 
