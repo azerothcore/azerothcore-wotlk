@@ -129,7 +129,9 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
     if (object == _player) // the client accepts a quest offered by a spell with the player's own guid
         offersQuest = _player->GetQuestOfferer(questId) == _player->GetGUID();
     else if (object)
-        offersQuest = object->IsPlayer() ? object->ToPlayer()->CanShareQuest(questId) : object->hasQuest(questId);
+        offersQuest = object->IsPlayer()
+            ? (sharerGuid == guid && object->ToPlayer()->CanShareQuest(questId))
+            : object->hasQuest(questId);
 
     // no or incorrect quest giver
     if (!offersQuest)
