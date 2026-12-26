@@ -4505,7 +4505,9 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
     if (pEnchant->requiredLevel > GetLevel())
         return;
 
-    if (pEnchant->requiredSkill > 0 && pEnchant->requiredSkillValue > GetSkillValue(pEnchant->requiredSkill))
+    // The skill is needed even without a rank, for example for runeforging
+    if (pEnchant->requiredSkill > 0 && (!HasSkill(pEnchant->requiredSkill)
+        || pEnchant->requiredSkillValue > GetSkillValue(pEnchant->requiredSkill)))
         return;
 
     if (!sScriptMgr->OnPlayerCanApplyEnchantment(this, item, slot, apply, apply_dur, ignore_condition))
