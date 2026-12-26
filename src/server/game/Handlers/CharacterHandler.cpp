@@ -58,6 +58,7 @@
 #include "TC9Sidecar.h"
 #include "Tokenize.h"
 #include "Transport.h"
+#include "Unit.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -1370,7 +1371,9 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     pCurrChar->ContinueTaxiFlight();
 
     // send pet data, action bar, talents, etc.
-    pCurrChar->PetSpellInitialize();
+    if (!pCurrChar->GetCharm())
+        pCurrChar->PetSpellInitialize();
+
     pCurrChar->SendTalentsInfoData(true);
 
     // show time before shutdown if shutdown planned.

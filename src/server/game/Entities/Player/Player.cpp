@@ -65,6 +65,7 @@
 #include "MiscPackets.h"
 #include "MovementTypedefs.h"
 #include "MoveSpline.h"
+#include "Object.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvP.h"
@@ -86,6 +87,7 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
+#include "TemporarySummon.h"
 #include "TicketMgr.h"
 #include "Tokenize.h"
 #include "Trainer.h"
@@ -10136,6 +10138,13 @@ void Player::PetSpellInitialize()
 
 namespace
 {
+// Milliseconds until a temporary summon leaves, 0 without a fixed time
+uint32 GetCharmExpirationTime(Unit* charm)
+{
+    TempSummon* summon = charm->ToTempSummon();
+    return summon && summon->GetSummonType() == TEMPSUMMON_TIMED_DESPAWN ? summon->GetTimer() : 0;
+}
+
 // The client highlights the reaction and command buttons from this word
 void AppendCharmModes(WorldPacket& data, Unit const* charm, CharmInfo const* charmInfo)
 {
@@ -10172,7 +10181,7 @@ void Player::PossessSpellInitialize()
     WorldPacket data(SMSG_PET_SPELLS, 8 + 2 + 4 + 4 + 4 * MAX_UNIT_ACTION_BAR_INDEX + 1 + 1);
     data << charm->GetGUID();
     data << uint16(0);
-    data << uint32(0);
+    data << GetCharmExpirationTime(charm);
     AppendCharmModes(data, charm, charmInfo);
 
     charmInfo->BuildActionBar(&data);
@@ -10262,7 +10271,7 @@ void Player::CharmSpellInitialize()
     WorldPacket data(SMSG_PET_SPELLS, 8 + 2 + 4 + 4 + 4 * MAX_UNIT_ACTION_BAR_INDEX + 1 + 4 * addlist + 1);
     data << charm->GetGUID();
     data << uint16(0);
-    data << uint32(0);
+    data << GetCharmExpirationTime(charm);
 
     AppendCharmModes(data, charm, charmInfo);
 
