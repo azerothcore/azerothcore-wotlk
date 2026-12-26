@@ -62,6 +62,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <vector>
 
  /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -1696,7 +1697,7 @@ void Spell::EffectHealthLeech(SpellEffIndex  effIndex)
     //}
 }
 
-void Spell::DoCreateItem(uint8 /*effIndex*/, uint32 itemId)
+void Spell::DoCreateItem(uint8 /*effIndex*/, uint32 itemId, uint32* createdItemId)
 {
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitTarget)
@@ -1811,6 +1812,9 @@ void Spell::DoCreateItem(uint8 /*effIndex*/, uint32 itemId)
             return;
         }
 
+        if (createdItemId)
+            *createdItemId = newitemid;
+
         // set the "Crafted by ..." property of the item
         if (unitCaster && unitCaster->IsPlayer() && pItem->GetTemplate()->HasSignature())
             pItem->SetGuidValue(ITEM_FIELD_CREATOR, player->GetGUID());
@@ -1845,14 +1849,13 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
 
     Player* player = unitTarget->ToPlayer();
     if (!player)
-    {
         return;
-    }
 
     uint32 itemId = m_spellInfo->Effects[effIndex].ItemType;
+    uint32 createdItemId = 0;
 
     if (itemId)
-        DoCreateItem(effIndex, itemId);
+        DoCreateItem(effIndex, itemId, &createdItemId);
 
     // special case: fake item replaced by generate using spell_loot_template
     if (m_spellInfo->IsLootCrafting())
@@ -1865,14 +1868,16 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
             // remove reagent
             uint32 count = 1;
             player->DestroyItemCount(itemId, count, true);
-
-            // create some random items
-            player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell);
         }
-        else
-            player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell);    // create some random items
+
+        // create some random items
+        std::vector<uint32> storedItems;
+        player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell, false, nullptr, &storedItems);
+        for (uint32 storedItemId : storedItems)
+            ExecuteLogEffectCreateItem(effIndex, storedItemId);
     }
-    /// @todo: ExecuteLogEffectCreateItem(i, m_spellInfo->Effects[i].ItemType);
+    else if (createdItemId)
+        ExecuteLogEffectCreateItem(effIndex, createdItemId);
 }
 
 void Spell::EffectCreateRandomItem(SpellEffIndex /*effIndex*/)
@@ -3418,6 +3423,8 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
                 else
                     ++i;
             }
+
+            ExecuteLogEffectSummonObject(effIndex, OldSummon);
             return;
         }
 
@@ -3431,7 +3438,12 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     owner->GetClosePoint(x, y, z, owner->GetObjectSize());
     Pet* pet = owner->SummonPet(petentry, x, y, z, owner->GetOrientation(), SUMMON_PET);
     if (!pet)
+    {
+        if (Pet* loadedPet = owner->GetPet())
+            ExecuteLogEffectSummonObject(effIndex, loadedPet);
+
         return;
+    }
 
     if (unitCaster->IsCreature())
     {
@@ -3455,7 +3467,7 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     // pet should have full health
     pet->SetHealth(pet->GetMaxHealth());
 
-    // ExecuteLogEffectSummonObject(effectInfo->EffectIndex, pet);
+    ExecuteLogEffectSummonObject(effIndex, pet);
 }
 
 void Spell::EffectLearnPetSpell(SpellEffIndex effIndex)
