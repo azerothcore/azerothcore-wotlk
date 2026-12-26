@@ -6455,6 +6455,27 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             return SPELL_FAILED_MOVING;
     }
 
+    // Match the client's movement mask for channels and instant casts whose aura breaks on movement
+    if (unitCaster && unitCaster->IsPlayer() && !IsTriggered())
+    {
+        constexpr uint32 castMovingFlags = MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD |
+            MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT |
+            MOVEMENTFLAG_FALLING | MOVEMENTFLAG_ASCENDING | MOVEMENTFLAG_DESCENDING;
+        constexpr uint32 moveInterruptFlags = AURA_INTERRUPT_FLAG_MOVE | AURA_INTERRUPT_FLAG_TURNING;
+        constexpr uint32 locationTargetMask = TARGET_FLAG_SOURCE_LOCATION | TARGET_FLAG_DEST_LOCATION;
+
+        if (unitCaster->HasUnitMovementFlag(castMovingFlags) && !(m_spellInfo->Targets & locationTargetMask))
+        {
+            if (m_spellInfo->IsChanneled() && (m_spellInfo->ChannelInterruptFlags & moveInterruptFlags))
+                return SPELL_FAILED_MOVING;
+
+            if ((m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT) &&
+                !m_spellInfo->HasAttribute(SPELL_ATTR2_AUTO_REPEAT) &&
+                (m_spellInfo->AuraInterruptFlags & moveInterruptFlags))
+                return SPELL_FAILED_MOVING;
+        }
+    }
+
     Vehicle* vehicle = unitCaster ? unitCaster->GetVehicle() : nullptr;
     if (vehicle && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE))
     {
@@ -8256,8 +8277,17 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
     {
         // Xinef: this is not true in my opinion, in eg bladestorm will not be canceled after disarm
         //if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_EQUIPPED_ITEM_REQUIREMENT))
-        if (unitCaster->IsPlayer() && !unitCaster->ToPlayer()->HasItemFitToSpellRequirements(m_spellInfo))
+        if (unitCaster->IsPlayer() &&
+            !unitCaster->ToPlayer()->HasItemFitToSpellRequirements(m_spellInfo, nullptr, !IsTriggered()))
+        {
+            if (m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_MAIN_HAND_WEAPON))
+                return SPELL_FAILED_EQUIPPED_ITEM_CLASS_MAINHAND;
+
+            if (m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_OFF_HAND_WEAPON))
+                return SPELL_FAILED_EQUIPPED_ITEM_CLASS_OFFHAND;
+
             return SPELL_FAILED_EQUIPPED_ITEM_CLASS;
+        }
     }
 
     // do not take reagents for these item casts
