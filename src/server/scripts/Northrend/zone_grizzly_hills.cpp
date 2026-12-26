@@ -15,10 +15,13 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CharmInfo.h"
 #include "CombatAI.h"
 #include "CreatureScript.h"
 #include "CreatureTextMgr.h"
+#include "ObjectAccessor.h"
 #include "Pet.h"
+#include "PetAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
@@ -1117,6 +1120,210 @@ class spell_q12058_the_runic_prophecies : public SpellScript
     }
 };
 
+/*######
+## Quest 11984: Filling the Cages
+######*/
+
+enum FillingTheCages
+{
+    NPC_DRAKKARI_WARRIOR         = 26425,
+    NPC_DRAKKARI_SHAMAN          = 26447,
+    NPC_BUDD_PET                 = 32663,
+
+    SPELL_BUDDS_ATTENTION_SPAN   = 47014,
+    SPELL_ATTENTION_SPAN         = 47025,
+    SPELL_TAG_TROLL              = 47031,
+    SPELL_BUDDS_SNEAK            = 47032,
+    SPELL_OUT_COLD               = 47035,
+
+    SAY_BUDD_RANDOM              = 0,
+    SAY_BUDD_TAG                 = 1,
+
+    GROUP_BUDD_TAG               = 1
+};
+
+static Creature* GetNearestTrollToTag(Unit* budd)
+{
+    std::list<Creature*> trolls;
+    budd->GetCreatureListWithEntryInGrid(trolls, { NPC_DRAKKARI_WARRIOR, NPC_DRAKKARI_SHAMAN }, 50.0f);
+    trolls.remove_if([](Creature const* troll) { return !troll->IsAlive() || troll->IsInCombat(); });
+    if (trolls.empty())
+        return nullptr;
+
+    trolls.sort(Acore::ObjectDistanceOrderPred(budd));
+    return trolls.front();
+}
+
+// 32663 - Budd
+// PetAI and not SmartAI, which does not handle the commands of the pet bar
+struct npc_budd_pet : public PetAI
+{
+    npc_budd_pet(Creature* creature) : PetAI(creature), _tagged(false) { }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        // Tag Troll is only usable out of combat, so Budd must not join the fights of his owner
+        me->SetReactState(REACT_PASSIVE);
+
+        if (Unit* owner = summoner->ToUnit())
+            DoCast(owner, SPELL_BUDDS_ATTENTION_SPAN);
+
+        DoCastSelf(SPELL_ATTENTION_SPAN);
+        me->DespawnOrUnsummon(10min);
+
+        scheduler.Schedule(5s, [this](TaskContext context)
+        {
+            Talk(SAY_BUDD_RANDOM);
+            context.Repeat(15s);
+        });
+    }
+
+    void SpellHit(Unit* caster, SpellInfo const* spellInfo) override
+    {
+        PetAI::SpellHit(caster, spellInfo);
+
+        if (caster != me)
+            return;
+
+        if (spellInfo->Id == SPELL_TAG_TROLL)
+            StartTag();
+        else if (spellInfo->Id == SPELL_OUT_COLD)
+            FinishTag();
+    }
+
+    void JustDied(Unit* killer) override
+    {
+        PetAI::JustDied(killer);
+        RemoveOwnerAttention();
+    }
+
+    void OnDespawn() override
+    {
+        RemoveOwnerAttention();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!me->IsAlive())
+            return;
+
+        scheduler.Update(diff);
+
+        // PetAI would return him to his owner
+        if (_tagged || _trollGUID)
+            return;
+
+        PetAI::UpdateAI(diff);
+    }
+
+private:
+    void StartTag()
+    {
+        if (_tagged)
+            return;
+
+        Creature* troll = GetNearestTrollToTag(me);
+        if (!troll)
+            return;
+
+        // Set again by the commands of the owner. PetAI also needs them cleared to return him after a cancelled tag
+        CharmInfo* charmInfo = me->GetCharmInfo();
+        charmInfo->SetIsAtStay(false);
+        charmInfo->SetIsCommandFollow(false);
+        charmInfo->SetIsFollowing(false);
+        charmInfo->SetIsReturning(false);
+
+        _trollGUID = troll->GetGUID();
+        DoCastSelf(SPELL_BUDDS_SNEAK, true);
+        me->GetMotionMaster()->Clear();
+        // Not MoveChase, which only moves towards the current victim
+        me->GetMotionMaster()->MoveFollow(troll, 0.0f, float(M_PI), MOTION_SLOT_ACTIVE, false, false);
+
+        scheduler.CancelGroup(GROUP_BUDD_TAG);
+        scheduler.Schedule(500ms, GROUP_BUDD_TAG, [this](TaskContext context)
+        {
+            Creature* troll = ObjectAccessor::GetCreature(*me, _trollGUID);
+
+            // The troll is gone, or the owner gave another command
+            CharmInfo* charmInfo = me->GetCharmInfo();
+            if (!troll || !troll->IsAlive() || me->GetVictim() || charmInfo->IsAtStay() || charmInfo->IsCommandFollow())
+            {
+                _trollGUID.Clear();
+                me->RemoveAurasDueToSpell(SPELL_BUDDS_SNEAK);
+                return;
+            }
+
+            if (me->IsWithinMeleeRange(troll))
+                DoCastSelf(SPELL_OUT_COLD);
+
+            if (!_tagged)
+                context.Repeat();
+        });
+    }
+
+    void FinishTag()
+    {
+        _tagged = true;
+        scheduler.CancelAll();
+        me->RemoveAurasDueToSpell(SPELL_BUDDS_SNEAK);
+        RemoveOwnerAttention();
+        Talk(SAY_BUDD_TAG);
+
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MovePoint(0, me->GetRandomNearPosition(50.0f));
+        me->DespawnOrUnsummon(5s);
+    }
+
+    void RemoveOwnerAttention()
+    {
+        if (Unit* owner = me->GetOwner())
+            owner->RemoveAurasDueToSpell(SPELL_BUDDS_ATTENTION_SPAN, me->GetGUID());
+    }
+
+    ObjectGuid _trollGUID;
+    bool _tagged;
+};
+
+// 47031 - Tag Troll
+class spell_q11984_tag_troll : public SpellScript
+{
+    PrepareSpellScript(spell_q11984_tag_troll);
+
+    SpellCastResult CheckCast()
+    {
+        Unit* caster = GetCaster();
+        if (caster->IsInCombat())
+            return SPELL_FAILED_AFFECTING_COMBAT;
+
+        if (!GetNearestTrollToTag(caster))
+            return SPELL_FAILED_BAD_TARGETS;
+
+        return SPELL_CAST_OK;
+    }
+
+    void Register() override
+    {
+        OnCheckCast += SpellCheckCastFn(spell_q11984_tag_troll::CheckCast);
+    }
+};
+
+// 61544 - Summon Budd PET
+class spell_q11984_summon_budd_pet : public SpellScript
+{
+    PrepareSpellScript(spell_q11984_summon_budd_pet);
+
+    // A new Budd gets no pet bar while another one, or his corpse, is still there
+    void RemoveOldBudd()
+    {
+        GetCaster()->RemoveAllMinionsByEntry(NPC_BUDD_PET);
+    }
+
+    void Register() override
+    {
+        BeforeCast += SpellCastFn(spell_q11984_summon_budd_pet::RemoveOldBudd);
+    }
+};
+
 void AddSC_grizzly_hills()
 {
     new npc_emily();
@@ -1137,4 +1344,7 @@ void AddSC_grizzly_hills()
     RegisterSpellScript(spell_q12227_camera_shake);
     RegisterSpellScript(spell_frog_kiss);
     RegisterSpellScript(spell_q12058_the_runic_prophecies);
+    RegisterCreatureAI(npc_budd_pet);
+    RegisterSpellScript(spell_q11984_tag_troll);
+    RegisterSpellScript(spell_q11984_summon_budd_pet);
 }
