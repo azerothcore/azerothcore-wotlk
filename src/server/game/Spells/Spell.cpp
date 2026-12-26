@@ -4843,7 +4843,17 @@ void Spell::finish(bool ok)
     if (ok)
     {
         if (unitCaster->IsPlayer() && m_spellInfo->IsChanneled() && m_spellInfo->IsCooldownStartedOnEvent())
-            unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
+        {
+            // nobody finished the ritual: the portal would start the cooldown when it despawns
+            if (GameObject* portal = unitCaster->GetGameObject(m_spellInfo->Id))
+                if (portal->GetGoType() == GAMEOBJECT_TYPE_SUMMONING_RITUAL)
+                    unitCaster->RemoveGameObject(portal, true);
+
+            // the client holds the cooldown since the cast, there may be no entry here
+            Player* player = unitCaster->ToPlayer();
+            player->GetSpellHistory()->ResetCooldown(m_spellInfo->Id);
+            player->SendClearCooldown(m_spellInfo->Id, player);
+        }
     }
     else
     {
@@ -6280,7 +6290,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             }
 
             // check if we are using a potion in combat for the 2nd+ time. Cooldown is added only after caster gets out of combat
-            if (unitCaster->ToPlayer()->GetLastPotionId() && m_CastItem && (m_CastItem->IsPotion() || m_spellInfo->IsCooldownStartedOnEvent()))
+            if (unitCaster->ToPlayer()->GetLastPotionId() && m_CastItem && (m_CastItem->IsPotion()
+                || SpellHistory::IsCooldownStartedOnEvent(m_spellInfo, m_CastItem->GetEntry())))
                 return SPELL_FAILED_NOT_READY;
         }
         else if (!IsTriggered() && unitCaster && unitCaster->IsCreature() && m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE

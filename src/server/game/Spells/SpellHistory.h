@@ -153,6 +153,7 @@ public:
     void CancelGlobalCooldown(SpellInfo const* spellInfo);
 
     static void GetCooldownDurations(SpellInfo const* spellInfo, uint32 itemId, int32* cooldown, uint32* categoryId, int32* categoryCooldown);
+    [[nodiscard]] static bool IsCooldownStartedOnEvent(SpellInfo const* spellInfo, uint32 itemId);
 
     [[nodiscard]] CooldownStorageType const& GetSpellCooldowns() const { return _spellCooldowns; }
     [[nodiscard]] CooldownStorageType::size_type GetCooldownsSizeForPacket() const { return _spellCooldowns.size(); }
