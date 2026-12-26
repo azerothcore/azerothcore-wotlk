@@ -2023,7 +2023,7 @@ void Player::Regenerate(Powers power)
                 if (!IsInCombat() && !HasInterruptRegenAura())
                 {
                     float RageDecreaseRate = sWorld->getRate(RATE_POWER_RAGE_LOSS);
-                    addvalue += -20 * RageDecreaseRate;               // 2 rage by tick (= 2 seconds => 1 rage/sec)
+                    addvalue += -25 * RageDecreaseRate;               // 2.5 rage per 2 s tick (-1.25 rage/s)
                 }
             }
             break;
@@ -2042,7 +2042,7 @@ void Player::Regenerate(Powers power)
                 if (!IsInCombat() && !HasInterruptRegenAura())
                 {
                     float RunicPowerDecreaseRate = sWorld->getRate(RATE_POWER_RUNICPOWER_LOSS);
-                    addvalue += -30 * RunicPowerDecreaseRate;         // 3 RunicPower by tick
+                    addvalue += -25 * RunicPowerDecreaseRate;         // 2.5 runic power per 2 s tick (-1.25/s)
                 }
             }
             break;
