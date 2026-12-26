@@ -80,6 +80,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 #include <vector>
 
 // Speeds at Rate.MoveSpeed.NPC/Player = 1
@@ -6481,83 +6482,108 @@ int32 Unit::GetMaxNegativeAuraModifierByAffectMask(AuraType auraType, SpellInfo 
     });
 }
 
-void Unit::UpdateResistanceBuffModsMod(SpellSchools school)
+namespace
 {
-    float modPos = 0.0f;
-    float modNeg = 0.0f;
-
-    // these auras are always positive
-    modPos = GetMaxPositiveAuraModifierByMiscMask(SPELL_AURA_MOD_RESISTANCE_EXCLUSIVE, 1 << school);
-    modPos += GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    // Adds up the changes of a base value. The client shows total - positive - negative as the base value.
+    struct BuffMods
     {
-        if ((aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() > 0)
-            return true;
-        return false;
+        void Add(float amount)
+        {
+            if (amount > 0.0f)
+                Positive += amount;
+            else if (amount < 0.0f)
+                Reduced = true;
+        }
+
+        // A reduction does not lower the positive part, the negative part is what is left to the total
+        [[nodiscard]] std::pair<int32, int32> Split(int32 base, int32 total) const
+        {
+            int32 const change = total - base;
+            int32 const positive = Reduced ? std::max(int32(Positive), change) : change;
+            return { positive, change - positive };
+        }
+
+        float Positive = 0.0f;
+        bool Reduced = false;
+    };
+}
+
+void Unit::UpdateResistanceBuffModsMod(SpellSchools school, float valueBeforePct)
+{
+    UnitMods const unitMod = static_cast<UnitMods>(UNIT_MOD_RESISTANCE_START + AsUnderlyingType(school));
+
+    // these auras are always positive, they are part of the base value
+    float const exclusive = GetMaxPositiveAuraModifierByMiscMask(SPELL_AURA_MOD_RESISTANCE_EXCLUSIVE, 1 << school)
+        * GetPctModifierValue(unitMod, BASE_PCT);
+
+    float const positive = GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    {
+        return (aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() > 0;
     });
 
-    modNeg = GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    float const negative = GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() < 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() < 0;
     });
 
-    float factor = GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_RESISTANCE_PCT, 1 << school);
-    modPos *= factor;
-    modNeg *= factor;
+    BuffMods mods;
+    mods.Add(exclusive);
+    mods.Add(positive);
+    mods.Add(negative);
+    // no value is left below 0, a reduction by percent would count as positive there
+    mods.Add(std::max(valueBeforePct, 0.0f) * (GetPctModifierValue(unitMod, TOTAL_PCT) - 1.0f));
 
-    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + AsUnderlyingType(school), modPos);
-    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + AsUnderlyingType(school), modNeg);
+    int32 const base = int32(valueBeforePct - exclusive - positive - negative);
+    auto [modPos, modNeg] = mods.Split(base, GetInt32Value(UNIT_FIELD_RESISTANCES + AsUnderlyingType(school)));
+
+    // a pet has only one of them, the sum
+    if (IsPet())
+    {
+        int32 const change = modPos + modNeg;
+        modPos = std::max(change, 0);
+        modNeg = std::min(change, 0);
+    }
+
+    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + AsUnderlyingType(school), float(modPos));
+    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + AsUnderlyingType(school), float(modNeg));
 }
 
 void Unit::UpdateStatBuffMod(Stats stat)
 {
-    float modPos = 0.0f;
-    float modNeg = 0.0f;
-    float factor = 0.0f;
-
     UnitMods const unitMod = static_cast<UnitMods>(UNIT_MOD_STAT_START + AsUnderlyingType(stat));
 
-    // includes value from items and enchantments
-    float modValue = GetFlatModifierValue(unitMod, BASE_VALUE);
-    if (modValue > 0.f)
-        modPos += modValue;
-    else
-        modNeg += modValue;
+    float const items = GetFlatModifierValue(unitMod, BASE_VALUE);
+    float const basePct = GetPctModifierValue(unitMod, BASE_PCT);
 
-    modPos += GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
+    float const positive = GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() > 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() > 0;
     });
 
-    modNeg += GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
+    float const negative = GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() < 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() < 0;
     });
 
-    factor = GetTotalAuraMultiplier(SPELL_AURA_MOD_PERCENT_STAT, [stat](AuraEffect const* aurEff) -> bool
-    {
-        if (aurEff->GetMiscValue() == -1 || aurEff->GetMiscValue() == stat)
-            return true;
-        return false;
-    });
+    // auras, gems and enchantments
+    float const flat = GetFlatModifierValue(unitMod, TOTAL_VALUE);
 
-    factor *= GetTotalAuraMultiplier(SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE, [stat](AuraEffect const* aurEff) -> bool
-    {
-        if (aurEff->GetMiscValue() == -1 || aurEff->GetMiscValue() == stat)
-            return true;
-        return false;
-    });
+    // same order as in GetTotalStatValue
+    float const withItems = GetCreateStat(stat) + items;
+    float const beforeTotalPct = withItems * basePct + flat;
 
-    modPos *= factor;
-    modNeg *= factor;
+    // no value is left below 0, a reduction by percent would count as positive there
+    BuffMods mods;
+    mods.Add(items);
+    mods.Add(std::max(withItems, 0.0f) * (basePct - 1.0f));
+    mods.Add(positive);
+    mods.Add(negative);
+    mods.Add(flat - positive - negative);
+    mods.Add(std::max(beforeTotalPct, 0.0f) * (GetPctModifierValue(unitMod, TOTAL_PCT) - 1.0f));
 
-    SetFloatValue(UNIT_FIELD_POSSTAT0 + AsUnderlyingType(stat), modPos);
-    SetFloatValue(UNIT_FIELD_NEGSTAT0 + AsUnderlyingType(stat), modNeg);
+    auto const [modPos, modNeg] = mods.Split(int32(GetCreateStat(stat)), int32(GetStat(stat)));
+    SetFloatValue(UNIT_FIELD_POSSTAT0 + AsUnderlyingType(stat), float(modPos));
+    SetFloatValue(UNIT_FIELD_NEGSTAT0 + AsUnderlyingType(stat), float(modNeg));
 }
 
 void Unit::_RegisterDynObject(DynamicObject* dynObj)
