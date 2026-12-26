@@ -77,6 +77,7 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -17233,21 +17234,26 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
     if (plr && plr->IsInSameRaidWith(target))
         visibleFlag |= UF_FLAG_PARTY_MEMBER;
 
-    uint64 cacheKey = static_cast<uint64>(visibleFlag) << 8 | updateType;
-
-    auto cacheIt = _valuesUpdateCache.find(cacheKey);
-    if (cacheIt != _valuesUpdateCache.end())
+    bool const useCache = (_fieldNotifyFlags == UF_FLAG_DYNAMIC);
+    uint64 cacheKey = 0;
+    if (useCache)
     {
-        int32 cachePos = static_cast<int32>(data->wpos());
-        data->append(cacheIt->second.buffer);
+        cacheKey = static_cast<uint64>(visibleFlag) << 8 | updateType;
 
-        BuildValuesCachePosPointers dataAdjustedPos = cacheIt->second.posPointers;
-        if (cachePos)
-            dataAdjustedPos.ApplyOffset(cachePos);
+        auto cacheIt = _valuesUpdateCache.find(cacheKey);
+        if (cacheIt != _valuesUpdateCache.end())
+        {
+            int32 cachePos = static_cast<int32>(data->wpos());
+            data->append(cacheIt->second.buffer);
 
-        PatchValuesUpdate(*data, dataAdjustedPos, target);
+            BuildValuesCachePosPointers dataAdjustedPos = cacheIt->second.posPointers;
+            if (cachePos)
+                dataAdjustedPos.ApplyOffset(cachePos);
 
-        return;
+            PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
+
+            return;
+        }
     }
 
     BuildValuesCachedBuffer cacheValue(500);
@@ -17342,12 +17348,14 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
     if (cachePos)
         dataAdjustedPos.ApplyOffset(cachePos);
 
-    PatchValuesUpdate(*data, dataAdjustedPos, target);
+    PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
 
-    _valuesUpdateCache.insert(std::pair<uint64, BuildValuesCachedBuffer>(cacheKey, std::move(cacheValue)));
+    if (useCache)
+        _valuesUpdateCache.insert(std::pair<uint64, BuildValuesCachedBuffer>(cacheKey, std::move(cacheValue)));
 }
 
-void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target)
+void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
+    uint32 visibleFlag)
 {
     Creature const* creature = ToCreature();
 
@@ -17443,6 +17451,20 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             if (!HasAuraTypeWithCaster(SPELL_AURA_MOD_STALKED, target->GetGUID()))
                 dynamicFlags &= ~UNIT_DYNFLAG_TRACK_UNIT;
 
+        if (!(visibleFlag & UF_FLAG_SPECIAL_INFO))
+            dynamicFlags &= ~UNIT_DYNFLAG_SPECIALINFO;
+
+        if ((dynamicFlags & UNIT_DYNFLAG_REFER_A_FRIEND) && target != this)
+        {
+            Player const* selfPlayer = ToPlayer();
+            WorldSession const* selfSession = selfPlayer ? selfPlayer->GetSession() : nullptr;
+            WorldSession const* targetSession = target->GetSession();
+            if (!selfSession || !targetSession ||
+                !((selfSession->GetRecruiterId() && selfSession->GetRecruiterId() == targetSession->GetAccountId()) ||
+                  (targetSession->GetRecruiterId() && targetSession->GetRecruiterId() == selfSession->GetAccountId())))
+                dynamicFlags &= ~UNIT_DYNFLAG_REFER_A_FRIEND;
+        }
+
         valuesUpdateBuf.put(posPointers.UnitDynamicFlagsPos, dynamicFlags);
     }
 
@@ -17455,7 +17477,8 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             FactionTemplateEntry const* ft2 = target->GetFactionTemplateEntry();
             if (ft1 && ft2 && !ft1->IsFriendlyTo(*ft2))
                 // Allow targetting opposite faction in party when enabled in config
-                valuesUpdateBuf.put(posPointers.UnitFieldBytes2Pos, (m_uint32Values[UNIT_FIELD_BYTES_2] & ((UNIT_BYTE2_FLAG_SANCTUARY /*| UNIT_BYTE2_FLAG_AURAS | UNIT_BYTE2_FLAG_UNK5*/) << 8))); // this flag is at uint8 offset 1 !!
+                valuesUpdateBuf.put(posPointers.UnitFieldBytes2Pos,
+                    m_uint32Values[UNIT_FIELD_BYTES_2] & (~0x0000FF00u | (UNIT_BYTE2_FLAG_SANCTUARY << 8)));
         }// pussywizard / Callmephil
         else if (target->IsSpectator() && target->FindMap() && target->FindMap()->IsBattleArena() &&
                     (this->IsPlayer() || this->IsCreature() || this->IsDynamicObject()))

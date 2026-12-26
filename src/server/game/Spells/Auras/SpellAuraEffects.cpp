@@ -5788,15 +5788,13 @@ void AuraEffect::HandleAuraEmpathy(AuraApplication const* aurApp, uint8 mode, bo
 
     Unit* target = aurApp->GetTarget();
 
-    if (!apply)
+    if (apply)
     {
-        // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
-        if (target->HasAuraType(GetAuraType()))
-            return;
+        if (target->GetCreatureType() == CREATURE_TYPE_BEAST)
+            target->SetDynamicFlag(UNIT_DYNFLAG_SPECIALINFO);
     }
-
-    if (target->GetCreatureType() == CREATURE_TYPE_BEAST)
-        target->ApplyModUInt32Value(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_SPECIALINFO, apply);
+    else if (!target->HasAuraType(GetAuraType()))
+        target->RemoveDynamicFlag(UNIT_DYNFLAG_SPECIALINFO);
 }
 
 void AuraEffect::HandleAuraModFaction(AuraApplication const* aurApp, uint8 mode, bool apply) const
