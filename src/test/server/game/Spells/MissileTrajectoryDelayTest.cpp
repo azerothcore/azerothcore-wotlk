@@ -107,19 +107,25 @@ public:
     }
 };
 
+// Puts a creature into the grid of the map, so that the spells of others find it
 struct MapGridAccessor : public TestMap
 {
-    using Map::AddToGrid;
-
-    void MarkGridLoaded(GridCoord const& coord)
+    static void AddCreature(TestMap* map, Creature* creature)
     {
-        if (MapGridType* grid = _mapGridManager.GetGrid(coord.x_coord, coord.y_coord))
+        Cell cell(creature->GetPositionX(), creature->GetPositionY());
+        GridCoord coord(cell.GridX(), cell.GridY());
+        map->EnsureGridCreated(coord);
+        if (MapGridType* grid = (map->*&MapGridAccessor::_mapGridManager).GetGrid(coord.x_coord, coord.y_coord))
             grid->SetObjectDataLoaded();
+
+        void (Map::*addToGrid)(Creature*, Cell const&) = &MapGridAccessor::AddToGrid<Creature>;
+        (map->*addToGrid)(creature, cell);
     }
 };
 
 struct SpellFriendAccessor : public Spell
 {
+    using Spell::Spell;
     using Spell::AddGOTarget;
     using Spell::AddUnitTarget;
     using Spell::SelectImplicitTrajTargets;
@@ -449,23 +455,16 @@ TEST_F(MissileTrajectoryDelayTest, SelectImplicitTrajTargetsUsesLaunchAzimuthNot
     auto* creatureTemplate = const_cast<CreatureTemplate*>(obstacle->GetCreatureTemplate());
     creatureTemplate->type_flags = CREATURE_TYPE_FLAG_COLLIDE_WITH_MISSILES;
 
-    // Place obstacle in the map grid so Spell::SearchTargets finds it.
-    Cell cell(20.0f, 0.0f);
-    GridCoord coord(cell.GridX(), cell.GridY());
-    GetTestMap()->EnsureGridCreated(coord);
-    auto* gridMap = static_cast<MapGridAccessor*>(GetTestMap());
-    gridMap->MarkGridLoaded(coord);
-    gridMap->AddToGrid(static_cast<Creature*>(obstacle), cell);
+    MapGridAccessor::AddCreature(GetTestMap(), obstacle);
 
     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID);
-    Spell spell(GetCaster(), spellInfo, TRIGGERED_NONE);
+    SpellFriendAccessor spell(GetCaster(), spellInfo, TRIGGERED_NONE);
     spell.m_targets.SetSrc(0.0f, 0.0f, 0.0f);
     spell.m_targets.SetDst(40.0f, 0.0f, 0.0f, 0.0f);
     spell.m_targets.SetElevation(0.0f);
     spell.m_targets.SetSpeed(65.0f);
 
-    auto* accessor = static_cast<SpellFriendAccessor*>(&spell);
-    accessor->SelectImplicitTrajTargets(EFFECT_0, spellInfo->Effects[EFFECT_0].TargetA);
+    spell.SelectImplicitTrajTargets(EFFECT_0, spellInfo->Effects[EFFECT_0].TargetA);
 
     obstacle->RemoveFromGrid();
     creatureTemplate->type_flags = 0; // all test creatures share the template
@@ -473,6 +472,42 @@ TEST_F(MissileTrajectoryDelayTest, SelectImplicitTrajTargetsUsesLaunchAzimuthNot
     // Destination must be truncated along East (+X) near x = 20 - 1.5 = 18.5, y = 0.
     EXPECT_NEAR(spell.m_targets.GetDstPos()->GetPositionX(), 18.5f, 0.5f);
     EXPECT_NEAR(spell.m_targets.GetDstPos()->GetPositionY(), 0.0f, 0.5f);
+}
+
+// The first obstacle on the way of the shot counts, not the one that is closest to the caster
+TEST_F(MissileTrajectoryDelayTest, SelectImplicitTrajTargetsStopsAtFirstObstacleFromSource)
+{
+    // The shot starts at (0,0,0) and goes East past the caster at x = 30.
+    GetCaster()->Relocate(30.0f, 0.0f, 0.0f, 0.0f);
+
+    std::vector<TestCreature*> obstacles;
+    for (float x : { 10.0f, 25.0f })
+    {
+        TestCreature* obstacle = SpawnEnemyCreature(9711 + obstacles.size(), Position(x, 0.0f, 0.0f, 0.0f));
+        obstacle->SetFloatValue(UNIT_FIELD_COMBATREACH, 1.5f);
+        const_cast<CreatureTemplate*>(obstacle->GetCreatureTemplate())->type_flags =
+            CREATURE_TYPE_FLAG_COLLIDE_WITH_MISSILES;
+
+        MapGridAccessor::AddCreature(GetTestMap(), obstacle);
+        obstacles.push_back(obstacle);
+    }
+
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID);
+    SpellFriendAccessor spell(GetCaster(), spellInfo, TRIGGERED_NONE);
+    spell.m_targets.SetSrc(0.0f, 0.0f, 0.0f);
+    spell.m_targets.SetDst(40.0f, 0.0f, 0.0f, 0.0f);
+    spell.m_targets.SetElevation(0.0f);
+    spell.m_targets.SetSpeed(65.0f);
+
+    spell.SelectImplicitTrajTargets(EFFECT_0, spellInfo->Effects[EFFECT_0].TargetA);
+
+    for (TestCreature* obstacle : obstacles)
+    {
+        obstacle->RemoveFromGrid();
+        const_cast<CreatureTemplate*>(obstacle->GetCreatureTemplate())->type_flags = 0;
+    }
+
+    EXPECT_NEAR(spell.m_targets.GetDstPos()->GetPositionX(), 8.5f, 0.5f);
 }
 
 // The flight time uses the distance from center to center, without a minimum
@@ -485,12 +520,11 @@ TEST_F(MissileTrajectoryDelayTest, UnitMissileDelayUsesExactCenterDistanceWithou
     {
         TestCreature* closeTarget = SpawnEnemyCreature(9720, Position(1.5f, 0.0f, 0.0f, 0.0f));
 
-        Spell spell(GetCaster(), spellInfo, TRIGGERED_NONE);
-        auto* accessor = static_cast<SpellFriendAccessor*>(&spell);
-        accessor->AddUnitTarget(closeTarget, 1u << EFFECT_0, false, false);
+        SpellFriendAccessor spell(GetCaster(), spellInfo, TRIGGERED_NONE);
+        spell.AddUnitTarget(closeTarget, 1u << EFFECT_0, false, false);
 
-        ASSERT_EQ(accessor->m_UniqueTargetInfo.size(), 1u);
-        EXPECT_EQ(accessor->m_UniqueTargetInfo.front().timeDelay, 62u);
+        ASSERT_EQ(spell.m_UniqueTargetInfo.size(), 1u);
+        EXPECT_EQ(spell.m_UniqueTargetInfo.front().timeDelay, 62u);
         EXPECT_EQ(spell.GetDelayMoment(), 62u);
     }
 
@@ -503,12 +537,11 @@ TEST_F(MissileTrajectoryDelayTest, UnitMissileDelayUsesExactCenterDistanceWithou
 
         GetCaster()->Relocate(20.0f, 0.0f, 0.0f, 0.0f);
 
-        Spell spell(bigCaster, spellInfo, TRIGGERED_NONE);
-        auto* accessor = static_cast<SpellFriendAccessor*>(&spell);
-        accessor->AddUnitTarget(GetCaster(), 1u << EFFECT_0, false, false);
+        SpellFriendAccessor spell(bigCaster, spellInfo, TRIGGERED_NONE);
+        spell.AddUnitTarget(GetCaster(), 1u << EFFECT_0, false, false);
 
-        ASSERT_EQ(accessor->m_UniqueTargetInfo.size(), 1u);
-        EXPECT_EQ(accessor->m_UniqueTargetInfo.front().timeDelay, 833u);
+        ASSERT_EQ(spell.m_UniqueTargetInfo.size(), 1u);
+        EXPECT_EQ(spell.m_UniqueTargetInfo.front().timeDelay, 833u);
         EXPECT_EQ(spell.GetDelayMoment(), 833u);
 
         GetCaster()->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
@@ -522,12 +555,7 @@ TEST_F(MissileTrajectoryDelayTest, UnitMissileDelayUsesExactCenterDistanceWithou
         GetTestMap()->GetObjectsStore().Insert<Creature>(samePoint->GetGUID(), samePoint);
         GetTestMap()->GetObjectsStore().Insert<Creature>(farTarget->GetGUID(), farTarget);
 
-        Cell farCell(24.0f, 0.0f);
-        GridCoord farCoord(farCell.GridX(), farCell.GridY());
-        GetTestMap()->EnsureGridCreated(farCoord);
-        auto* gridMap = static_cast<MapGridAccessor*>(GetTestMap());
-        gridMap->MarkGridLoaded(farCoord);
-        gridMap->AddToGrid(static_cast<Creature*>(farTarget), farCell);
+        MapGridAccessor::AddCreature(GetTestMap(), farTarget);
 
         SpellInfo const* multiSpellInfo = sSpellMgr->GetSpellInfo(TEST_MULTI_UNIT_MISSILE_SPELL_ID);
         auto* spell = new Spell(GetCaster(), multiSpellInfo, TRIGGERED_FULL_MASK);
@@ -568,12 +596,11 @@ TEST_F(MissileTrajectoryDelayTest, GameObjectMissileDelayUsesExactCenterDistance
     // 1. Point-blank GO at 2.0 yd: exact delay = floor(2.0 / 20.0 * 1000) = 100 ms.
     {
         MissileTestGameObject* closeGo = SpawnGameObject(1, Position(2.0f, 0.0f, 0.0f, 0.0f));
-        Spell spell(GetCaster(), spellInfo, TRIGGERED_NONE);
-        auto* accessor = static_cast<SpellFriendAccessor*>(&spell);
-        accessor->AddGOTarget(closeGo, 1u << EFFECT_0);
+        SpellFriendAccessor spell(GetCaster(), spellInfo, TRIGGERED_NONE);
+        spell.AddGOTarget(closeGo, 1u << EFFECT_0);
 
-        ASSERT_EQ(accessor->m_UniqueGOTargetInfo.size(), 1u);
-        EXPECT_EQ(accessor->m_UniqueGOTargetInfo.front().timeDelay, 100u);
+        ASSERT_EQ(spell.m_UniqueGOTargetInfo.size(), 1u);
+        EXPECT_EQ(spell.m_UniqueGOTargetInfo.front().timeDelay, 100u);
         EXPECT_EQ(spell.GetDelayMoment(), 100u);
     }
 
@@ -584,12 +611,11 @@ TEST_F(MissileTrajectoryDelayTest, GameObjectMissileDelayUsesExactCenterDistance
         bigCaster->SetFloatValue(UNIT_FIELD_BOUNDINGRADIUS, 10.0f);
 
         MissileTestGameObject* farGo = SpawnGameObject(2, Position(20.0f, 0.0f, 0.0f, 0.0f));
-        Spell spell(bigCaster, spellInfo, TRIGGERED_NONE);
-        auto* accessor = static_cast<SpellFriendAccessor*>(&spell);
-        accessor->AddGOTarget(farGo, 1u << EFFECT_0);
+        SpellFriendAccessor spell(bigCaster, spellInfo, TRIGGERED_NONE);
+        spell.AddGOTarget(farGo, 1u << EFFECT_0);
 
-        ASSERT_EQ(accessor->m_UniqueGOTargetInfo.size(), 1u);
-        EXPECT_EQ(accessor->m_UniqueGOTargetInfo.front().timeDelay, 1000u);
+        ASSERT_EQ(spell.m_UniqueGOTargetInfo.size(), 1u);
+        EXPECT_EQ(spell.m_UniqueGOTargetInfo.front().timeDelay, 1000u);
         EXPECT_EQ(spell.GetDelayMoment(), 1000u);
     }
 
@@ -598,14 +624,13 @@ TEST_F(MissileTrajectoryDelayTest, GameObjectMissileDelayUsesExactCenterDistance
         MissileTestGameObject* samePointGo = SpawnGameObject(3, Position(0.0f, 0.0f, 0.0f, 0.0f));
         MissileTestGameObject* farGo = SpawnGameObject(4, Position(20.0f, 0.0f, 0.0f, 0.0f));
 
-        Spell spell(GetCaster(), spellInfo, TRIGGERED_NONE);
-        auto* accessor = static_cast<SpellFriendAccessor*>(&spell);
-        accessor->AddGOTarget(samePointGo, 1u << EFFECT_0);
-        accessor->AddGOTarget(farGo, 1u << EFFECT_0);
+        SpellFriendAccessor spell(GetCaster(), spellInfo, TRIGGERED_NONE);
+        spell.AddGOTarget(samePointGo, 1u << EFFECT_0);
+        spell.AddGOTarget(farGo, 1u << EFFECT_0);
 
-        ASSERT_EQ(accessor->m_UniqueGOTargetInfo.size(), 2u);
-        EXPECT_EQ(accessor->m_UniqueGOTargetInfo.front().timeDelay, 1u);
-        EXPECT_EQ(accessor->m_UniqueGOTargetInfo.back().timeDelay, 1000u);
+        ASSERT_EQ(spell.m_UniqueGOTargetInfo.size(), 2u);
+        EXPECT_EQ(spell.m_UniqueGOTargetInfo.front().timeDelay, 1u);
+        EXPECT_EQ(spell.m_UniqueGOTargetInfo.back().timeDelay, 1000u);
         EXPECT_EQ(spell.GetDelayMoment(), 1u);
     }
 }

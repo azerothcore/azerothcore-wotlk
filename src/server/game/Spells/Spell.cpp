@@ -2081,8 +2081,6 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex, SpellImplicitTarge
     if (targets.empty())
         return;
 
-    targets.sort(Acore::ObjectDistanceOrderPred(m_caster));
-
     float b = tangent(m_targets.GetElevation());
     float a = (srcToDestDelta - dist2d * b) / (dist2d * dist2d);
     if (a > -0.0001f)
@@ -2125,11 +2123,9 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex, SpellImplicitTarge
         if (fabs(dz - height) > size + b / 2.0f + TRAJECTORY_MISSILE_SIZE)
             continue;
 
+        // the nearest one from the source of the shot, which can be away from the caster
         if (distToHitPoint < bestDist)
-        {
             bestDist = distToHitPoint;
-            break;
-        }
     }
 
     if (dist2d > bestDist)
