@@ -71,6 +71,7 @@
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "PetitionMgr.h"
+#include "PetPackets.h"
 #include "QuestDef.h"
 #include "RBAC.h"
 #include "Realm.h"
@@ -10119,6 +10120,9 @@ void Player::PetSpellInitialize()
 
     pet->GetSpellHistory()->WritePacket<Pet>(data);
 
+    if (!GetCharmGUID())
+        SendPetGUIDs();
+
     SendDirectMessage(&data);
 }
 
@@ -10270,6 +10274,9 @@ void Player::CharmSpellInitialize()
 
     AppendCharmCooldowns(data, charm);
 
+    if (!GetCharmGUID() && charm->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+        SendPetGUIDs();
+
     SendDirectMessage(&data);
 }
 
@@ -10278,6 +10285,59 @@ void Player::SendRemoveControlBar()
     WorldPacket data(SMSG_PET_SPELLS, 8);
     data << uint64(0);
     SendDirectMessage(&data);
+}
+
+void Player::SendPetGUIDs()
+{
+    Unit* first = GetFirstControlled();
+    if (!first)
+        return;
+
+    WorldPackets::Pet::PetGUIDs packet;
+    packet.GUIDs.push_back(first->GetGUID());
+
+    if (!GetCharmGUID() && first->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+    {
+        for (Unit* controlled : m_Controlled)
+        {
+            if (controlled == first || !controlled->IsInWorld() || controlled->GetMap() != GetMap())
+                continue;
+
+            if (!controlled->IsAlive() || controlled->GetEntry() != first->GetEntry())
+                continue;
+
+            if (!controlled->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+                continue;
+
+            packet.GUIDs.push_back(controlled->GetGUID());
+        }
+    }
+
+    SendDirectMessage(packet.Write());
+}
+
+void Player::SendPetMode(Unit* pet)
+{
+    if (!pet)
+        return;
+
+    Unit const* controlled = GetFirstControlled();
+    if (pet != controlled && (controlled || pet != GetPet()))
+        return;
+
+    CharmInfo const* charmInfo = pet->GetCharmInfo();
+    if (!charmInfo)
+        return;
+
+    Creature const* creature = pet->ToCreature();
+    Pet const* asPet = pet->ToPet();
+
+    WorldPackets::Pet::PetMode packet;
+    packet.PetGUID = pet->GetGUID();
+    packet.ReactState = creature ? creature->GetReactState() : charmInfo->GetPlayerReactState();
+    packet.CommandState = charmInfo->GetCommandState();
+    packet.Flags = (asPet && asPet->HasActionsDisabled()) ? PET_MODE_FLAG_DISABLE_ACTIONS : 0;
+    SendDirectMessage(packet.Write());
 }
 
 bool Player::HasSpellMod(SpellModifier* mod, Spell* spell)
@@ -15069,6 +15129,7 @@ void Player::TeleportControllableGuardiansToSelf()
         unit->NearTeleportTo(GetPositionX(), GetPositionY(), GetPositionZ(), unit->GetOrientation());
         unit->GetMotionMaster()->MoveFollow(this, PET_FOLLOW_DIST, unit->GetFollowAngle());
 
+        bool const commandChanged = !charmInfo->HasCommandState(COMMAND_FOLLOW);
         charmInfo->SetCommandState(COMMAND_FOLLOW);
         charmInfo->SetIsCommandAttack(false);
         charmInfo->SetIsAtStay(false);
@@ -15078,6 +15139,9 @@ void Player::TeleportControllableGuardiansToSelf()
         charmInfo->RemoveStayPosition();
         charmInfo->SetForcedSpell(0);
         charmInfo->SetForcedTargetGUID();
+
+        if (commandChanged)
+            SendPetMode(unit);
     }
 }
 

@@ -41,6 +41,7 @@
 #include "Opcodes.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
+#include "PetPackets.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
@@ -6432,6 +6433,10 @@ void Spell::EffectRenamePet(SpellEffIndex /*effIndex*/)
         return;
 
     unitTarget->SetByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
+
+    // Opens the window for the new name
+    if (Player* owner = unitTarget->ToPet()->GetOwner())
+        owner->SendDirectMessage(WorldPackets::Pet::PetRenameable().Write());
 }
 
 void Spell::EffectPlayMusic(SpellEffIndex effIndex)

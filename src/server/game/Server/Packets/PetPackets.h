@@ -143,6 +143,24 @@ namespace WorldPackets
             int32 ModelId = 0;
             G3D::Vector3 ModelPosition;
         };
+
+        class PetGUIDs final : public ServerPacket
+        {
+        public:
+            PetGUIDs() : ServerPacket(SMSG_PET_GUIDS, 4 + 8) { }
+
+            WorldPacket const* Write() override;
+
+            GuidVector GUIDs;
+        };
+
+        class PetRenameable final : public ServerPacket
+        {
+        public:
+            PetRenameable() : ServerPacket(SMSG_PET_RENAMEABLE, 0) { }
+
+            WorldPacket const* Write() override { return &_worldPacket; }
+        };
     }
 }
 

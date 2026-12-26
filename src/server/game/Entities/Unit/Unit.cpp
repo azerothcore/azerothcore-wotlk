@@ -8119,7 +8119,10 @@ void Unit::SetMinion(Minion* minion, bool apply)
 
             // xinef: clear spell book
             if (m_Controlled.empty())
+            {
+                ToPlayer()->SendDirectMessage(WorldPackets::Pet::PetGUIDs().Write());
                 ToPlayer()->SendRemoveControlBar();
+            }
         }
 
         //if (minion->HasUnitTypeMask(UNIT_MASK_GUARDIAN))
@@ -8127,6 +8130,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
             if (RemoveGuidValue(UNIT_FIELD_SUMMON, minion->GetGUID()))
             {
                 // Check if there is another minion
+                bool hasOtherMinion = false;
                 for (ControlSet::iterator itr = m_Controlled.begin(); itr != m_Controlled.end(); ++itr)
                 {
                     // do not use this check, creature do not have charm guid
@@ -8146,6 +8150,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
                     if (!(*itr)->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
                         continue;
 
+                    hasOtherMinion = true;
                     if (AddGuidValue(UNIT_FIELD_SUMMON, (*itr)->GetGUID()))
                     {
                         // show another pet bar if there is no charm bar
@@ -8159,6 +8164,18 @@ void Unit::SetMinion(Minion* minion, bool apply)
                     }
                     break;
                 }
+
+                // Totems and critters have no bar
+                if (!hasOtherMinion && !m_Controlled.empty() && IsPlayer() && !GetCharmGUID())
+                {
+                    ToPlayer()->SendDirectMessage(WorldPackets::Pet::PetGUIDs().Write());
+                    ToPlayer()->SendRemoveControlBar();
+                }
+            }
+            else if (IsPlayer() && !GetCharmGUID() && minion->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+            {
+                if (Unit* first = GetFirstControlled(); first && first->GetEntry() == minion->GetEntry())
+                    ToPlayer()->SendPetGUIDs();
             }
         }
     }
