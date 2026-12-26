@@ -62,6 +62,7 @@ public:
 
     std::string const GetFilename();
     std::string const GetDefaultsFilename();
+    bool HasOverrideFile();
     std::string const GetConfigPath();
     [[nodiscard]] std::vector<std::string> const& GetArguments() const;
     std::vector<std::string> GetKeysByString(std::string const& name);

@@ -38,6 +38,7 @@ namespace
 {
     std::string _filename;
     std::string _defaultsFilename;
+    bool _hasOverrideFile = false;
     std::vector<std::string> _additonalFiles;
     std::vector<std::string> _args;
     std::unordered_map<std::string /*name*/, std::string /*value*/> _configOptions;
@@ -276,6 +277,11 @@ namespace
 
         if (in.fail())
         {
+            // A defaults layer already supplied every option; this file is allowed to not
+            // exist at all (same as existing but overriding nothing).
+            if (allowEmpty)
+                return true;
+
             ConfigSeverity severity = isOptional ? ConfigSeverity::Skip : _policy.missingFileSeverity;
             LogWithSeverity(severity, file, "> Config::LoadFile: Failed open {}file '{}'", isOptional ? "optional " : "", file);
             // Treat SKIP as a successful no-op so the app can proceed
@@ -476,8 +482,12 @@ bool ConfigMgr::LoadInitial(std::string const& file, bool isReload /*= false*/)
 
     _defaultsFilename = hasDefaults ? distFile : std::string();
 
+    std::ifstream fileStream(file);
+    _hasOverrideFile = fileStream.good();
+    fileStream.close();
+
     // When the defaults layer above loaded successfully, the main file is allowed to override
-    // nothing at all (e.g. contain only comments) instead of being treated as an empty config.
+    // nothing at all: missing entirely, or present with only comments/no keys.
     return LoadFile(file, false, isReload, hasDefaults);
 }
 
@@ -726,6 +736,12 @@ std::string const ConfigMgr::GetDefaultsFilename()
 {
     std::lock_guard<std::mutex> lock(_configLock);
     return _defaultsFilename;
+}
+
+bool ConfigMgr::HasOverrideFile()
+{
+    std::lock_guard<std::mutex> lock(_configLock);
+    return _hasOverrideFile;
 }
 
 std::vector<std::string> const& ConfigMgr::GetArguments() const

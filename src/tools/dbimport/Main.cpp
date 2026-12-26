@@ -78,7 +78,11 @@ int main(int argc, char** argv)
             if (std::string const defaultsFile = sConfigMgr->GetDefaultsFilename(); !defaultsFile.empty())
             {
                 LOG_INFO("dbimport", "> Using configuration defaults:   {}", defaultsFile);
-                LOG_INFO("dbimport", "> Using configuration file:       {} (overrides configuration defaults)", sConfigMgr->GetFilename());
+
+                if (sConfigMgr->HasOverrideFile())
+                    LOG_INFO("dbimport", "> Using configuration file:       {} (overrides configuration defaults)", sConfigMgr->GetFilename());
+                else
+                    LOG_INFO("dbimport", "> No configuration file found, using configuration defaults only");
             }
             else
             {
