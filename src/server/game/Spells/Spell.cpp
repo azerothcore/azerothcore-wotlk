@@ -4463,13 +4463,9 @@ void Spell::_cast(bool skipCheck)
             if (target->IsCreature())
                 m_caster->CastSpell(target, 32747, true);
 
-    if (Player* player = m_caster->ToPlayer(); player && player->GetCommandStatus(CHEAT_COOLDOWN))
-    {
-        player->GetSpellHistory()->ResetCooldown(m_spellInfo->Id);
-
-        // The client starts the GCD on its own, so it needs the clear even for spells without a cooldown
-        player->SendClearCooldown(m_spellInfo->Id, player);
-    }
+    if (unitCaster && unitCaster->IsPlayer())
+        if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN))
+            unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
 
     sScriptMgr->OnSpellCast(this, unitCaster, m_spellInfo, skipCheck);
 
@@ -10029,9 +10025,12 @@ void Spell::TriggerGlobalCooldown()
             return;
     }
 
-    if (unitCaster->IsPlayer())
-        if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN))
-            return;
+    if (Player* player = unitCaster->ToPlayer(); player && player->GetCommandStatus(CHEAT_COOLDOWN))
+    {
+        // The client starts the GCD on its own when it sends the cast
+        player->SendClearCooldown(m_spellInfo->Id, player);
+        return;
+    }
 
     // Global cooldown can't leave range 1..1.5 secs
     // There are some spells (mostly not casted directly by player) that have < 1 sec and > 1.5 sec global cooldowns
