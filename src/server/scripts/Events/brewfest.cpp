@@ -1323,9 +1323,7 @@ class spell_brewfest_botm_empty_bottle_throw_resolve : public SpellScript
         if (GetUnitTargetCountForEffect(effIndex))
             return;
 
-        if (WorldLocation const* dest = GetHitDest())
-            GetCaster()->CastSpell(dest->GetPositionX(), dest->GetPositionY(), dest->GetPositionZ(),
-                SPELL_BOTM_EMPTY_BOTTLE_THROW_IMPACT_GROUND, true);
+        GetCaster()->CastSpell(*GetHitDest(), SPELL_BOTM_EMPTY_BOTTLE_THROW_IMPACT_GROUND, true);
     }
 
     void HandleUnitImpact(SpellEffIndex /*effIndex*/)
