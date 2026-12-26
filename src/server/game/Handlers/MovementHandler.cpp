@@ -485,9 +485,9 @@ void WorldSession::HandleMovementOpcodes(WorldPacket& recvData)
         return;
     }
 
-    // Drop own movement while the server has revoked client control
-    if (plrMover == _player &&
-        (_player->IsCharmed() || _player->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED)))
+    // Drop movement while the server has revoked client control
+    if (mover->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) ||
+        (plrMover == _player && _player->IsCharmed()))
     {
         recvData.rfinish();                     // prevent warnings spam
         return;
@@ -811,10 +811,18 @@ bool WorldSession::ProcessMovementInfo(MovementInfo& movementInfo, Unit* mover, 
         return false;
 
     // A rooted creature stays where the server has it. The unroot ack comes while the root flag is still set.
-    if (mover->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || (mover->IsCreature() &&
+    // So does a controlled unit that is feared or confused: the server moves it
+    bool const movedByServer = mover != _player && mover->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED);
+    if (movedByServer || mover->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE) || (mover->IsCreature() &&
         (mover->IsImmobilizedState() || (mover->IsRooted() && opcode != CMSG_FORCE_MOVE_UNROOT_ACK))))
     {
         movementInfo.pos.Relocate(mover->GetPositionX(), mover->GetPositionY(), mover->GetPositionZ());
+
+        if (movedByServer)
+        {
+            movementInfo.pos.SetOrientation(mover->GetOrientation());
+            movementInfo.RemoveMovementFlag(MOVEMENTFLAG_MASK_MOVING_OR_TURN);
+        }
 
         if (mover->IsCreature())
         {
@@ -936,31 +944,33 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
     ReadMovementInfo(recvData, &movementInfo);
     recvData >> newspeed;
 
-    Unit* mover = _player->m_mover;
-
-    // pussywizard: special check, only player mover allowed here
-    if (guid != mover->GetGUID() || guid != _player->GetGUID())
-    {
-        recvData.rfinish(); // prevent warnings spam
-        return;
-    }
-
     // old map - async processing, ignore
     if (counter <= _player->GetMapChangeOrderCounter())
         return;
 
+    Unit* mover = _player->m_mover;
+    bool const isMoverValid = mover && mover->IsInWorld() && !mover->IsDuringRemoveFromWorld() &&
+        guid == mover->GetGUID();
+
     if (opcode == CMSG_MOVE_SET_COLLISION_HGT_ACK)
     {
-        if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
+        if (!isMoverValid)
+        {
+            recvData.rfinish(); // prevent warnings spam
+            return;
+        }
+
+        Player* plrMover = mover->ToPlayer();
+        if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
         {
             recvData.rfinish();                     // prevent warnings spam
-            RelayAckDuringTeleport(_player, MSG_MOVE_SET_COLLISION_HGT, movementInfo, 0, _player->GetCollisionHeight());
+            RelayAckDuringTeleport(plrMover, MSG_MOVE_SET_COLLISION_HGT, movementInfo, 0, mover->GetCollisionHeight());
             return;
         }
 
         WorldPacket data(MSG_MOVE_SET_COLLISION_HGT, 18);
         WriteMovementInfo(&data, &movementInfo);
-        data << _player->GetCollisionHeight(); // the height the server set, not the client's echo
+        data << mover->GetCollisionHeight(); // the height the server set, not the client's echo
         mover->SendMessageToSet(&data, _player);
         return;
     }
@@ -988,39 +998,50 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
             return;
     }
 
+    bool const isSelf = guid == _player->GetGUID();
+
     // skip all forced speed changes except last and unexpected
     // in run/mounted case used one ACK and it must be skipped.m_forced_speed_changes[MOVE_RUN} store both.
-    // Counted before the movement is processed: an ack whose movement is ignored still answers its change
+    // Counted before the mover/movement checks: an ack for the player's own change still answers it
+    // after switching movers
     bool skipSpeedCheck = false;
-    bool const speedChangePending = _player->m_forced_speed_changes[force_move_type] > 0;
+    bool const speedChangePending = isSelf && _player->m_forced_speed_changes[force_move_type] > 0;
     if (speedChangePending)
     {
         --_player->m_forced_speed_changes[force_move_type];
         skipSpeedCheck = _player->m_forced_speed_changes[force_move_type] > 0;
     }
 
-    SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[move_type];
+    if (!isMoverValid)
+    {
+        recvData.rfinish(); // prevent warnings spam
+        return;
+    }
 
-    if (!ProcessMovementInfo(movementInfo, mover, _player, recvData))
+    SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[move_type];
+    Player* plrMover = mover->ToPlayer();
+
+    if (!ProcessMovementInfo(movementInfo, mover, plrMover, recvData))
     {
         recvData.rfinish();                     // prevent warnings spam
 
         // The speed check below does not run for an ignored ack: relay the speed the server set, not the echo
         if (speedChangePending)
-            RelayAckDuringTeleport(_player, speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)],
-                movementInfo, 0, _player->GetSpeed(move_type));
+            RelayAckDuringTeleport(plrMover, speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)],
+                movementInfo, 0, mover->GetSpeed(move_type));
 
         return;
     }
 
-    sScriptMgr->AnticheatSetUnderACKmount(_player);
+    if (isSelf)
+        sScriptMgr->AnticheatSetUnderACKmount(_player);
 
     WorldPacket data(speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)], 18);
     WriteMovementInfo(&data, &movementInfo);
-    data << newspeed;
+    data << (isSelf ? newspeed : mover->GetSpeed(move_type));
     mover->SendMessageToSet(&data, _player);
 
-    if (skipSpeedCheck)
+    if (!isSelf || skipSpeedCheck)
         return;
 
     if (!_player->GetTransport() && std::fabs(_player->GetSpeed(move_type) - newspeed) > 0.01f)
