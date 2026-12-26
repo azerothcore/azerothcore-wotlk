@@ -5819,8 +5819,6 @@ void ObjectMgr::LoadQuests()
 
             if (qinfo->GetNextQuestId())
                 LOG_ERROR("sql.sql", "Quest {} is a breadcrumb quest but also has NextQuestID {} set", qinfo->GetQuestId(), qinfo->GetNextQuestId());
-            if (qinfo->GetExclusiveGroup())
-                LOG_ERROR("sql.sql", "Quest {} is a breadcrumb quest but also has ExclusiveGroup {} set", qinfo->GetQuestId(), qinfo->GetExclusiveGroup());
         }
 
         if (qinfo->TimeAllowed)
