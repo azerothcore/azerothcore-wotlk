@@ -664,8 +664,12 @@ void Player::IncompleteQuest(uint32 quest_id)
 {
     if (quest_id)
     {
-        // Failing a quest takes its items away, it has to stay failed
-        if (GetQuestStatus(quest_id) == QUEST_STATUS_FAILED)
+        // Failing a quest takes its items away, it has to stay failed. A timed quest that was complete in time could
+        // not be completed again
+        Quest const* quest = sObjectMgr->GetQuestTemplate(quest_id);
+        QuestStatus const status = GetQuestStatus(quest_id);
+        if (status == QUEST_STATUS_FAILED || (status == QUEST_STATUS_COMPLETE && quest
+            && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && m_QuestStatus[quest_id].Timer == 0))
             return;
 
         SetQuestStatus(quest_id, QUEST_STATUS_INCOMPLETE);

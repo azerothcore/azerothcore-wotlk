@@ -151,9 +151,15 @@ void Player::Update(uint32 p_time)
             if (q_status.Timer <= p_time)
             {
                 uint32 quest_id = *iter;
-                ++iter; // current iter will be removed in FailQuest
+                ++iter; // current iter will be removed below or in FailQuest
                 q_status.Timer = 0;
                 FailQuest(quest_id);
+                if (m_timedquests.erase(quest_id))
+                {
+                    m_QuestStatusSave[quest_id] = true;
+                    if (uint16 log_slot = FindQuestSlot(quest_id); log_slot < MAX_QUEST_LOG_SIZE)
+                        SetQuestSlotTimer(log_slot, 0);
+                }
             }
             else
             {
