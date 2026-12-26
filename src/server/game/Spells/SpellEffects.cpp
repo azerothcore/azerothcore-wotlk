@@ -32,6 +32,7 @@
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -53,6 +54,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "Totem.h"
@@ -2368,20 +2370,23 @@ void Spell::EffectSummonChangeItem(SpellEffIndex effIndex)
     {
         uint16 dest;
 
-        player->DestroyItem(m_CastItem->GetBagSlot(), m_CastItem->GetSlot(), true);
+        uint8 slot = m_CastItem->GetSlot();
+        player->DestroyItem(m_CastItem->GetBagSlot(), slot, true);
 
-        uint8 msg = player->CanEquipItem(m_CastItem->GetSlot(), dest, pNewItem, true);
+        // prevent crash at access and unexpected charges counting with item update queue corrupt
+        if (m_CastItem == m_targets.GetItemTarget())
+            m_targets.SetItemTarget(nullptr);
 
-        if (msg == EQUIP_ERR_OK || msg == EQUIP_ERR_CANT_DO_RIGHT_NOW)
+        m_CastItem = nullptr;
+        m_castItemGUID.Clear();
+
+        uint8 msg = player->CanEquipItem(slot, dest, pNewItem, true);
+
+        // the old item is already gone and the new one only takes its place
+        if (msg == EQUIP_ERR_OK || msg == EQUIP_ERR_CANT_DO_RIGHT_NOW || msg == EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP)
         {
-            if (msg == EQUIP_ERR_CANT_DO_RIGHT_NOW) dest = EQUIPMENT_SLOT_MAINHAND;
-
-            // prevent crash at access and unexpected charges counting with item update queue corrupt
-            if (m_CastItem == m_targets.GetItemTarget())
-                m_targets.SetItemTarget(nullptr);
-
-            m_CastItem = nullptr;
-            m_castItemGUID.Clear();
+            if (msg != EQUIP_ERR_OK)
+                dest = pos;
 
             player->EquipItem(dest, pNewItem, true);
             player->AutoUnequipOffhandIfNeed();
@@ -5923,24 +5928,17 @@ void Spell::EffectStealBeneficialBuff(SpellEffIndex effIndex)
     for (Unit::AuraMap::const_iterator itr = auras.begin(); itr != auras.end(); ++itr)
     {
         Aura* aura = itr->second;
-        AuraApplication* aurApp = aura->GetApplicationOfTarget(unitTarget->GetGUID());
-        if (!aurApp)
+        AuraApplication const* aurApp = aura->GetApplicationOfTarget(unitTarget->GetGUID());
+        if (!aurApp || !aurApp->CanBeDispelled(dispelMask, true))
             continue;
 
-        if ((aura->GetSpellInfo()->GetDispelMask()) & dispelMask)
-        {
-            // Need check for passive? this
-            if (!aurApp->IsPositive() || aura->IsPassive() || aura->GetSpellInfo()->HasAttribute(SPELL_ATTR4_CANNOT_BE_STOLEN))
-                continue;
-
-            // The charges / stack amounts don't count towards the total number of auras that can be dispelled.
-            // Ie: A dispel on a target with 5 stacks of Winters Chill and a Polymorph has 1 / (1 + 1) -> 50% chance to dispell
-            // Polymorph instead of 1 / (5 + 1) -> 16%.
-            bool dispel_charges = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
-            uint8 charges = dispel_charges ? aura->GetCharges() : aura->GetStackAmount();
-            if (charges > 0)
-                steal_list.push_back(std::make_pair(aura, charges));
-        }
+        // The charges / stack amounts don't count towards the total number of auras that can be dispelled.
+        // Ie: A dispel on a target with 5 stacks of Winters Chill and a Polymorph has 1 / (1 + 1) -> 50% chance to
+        // dispel Polymorph instead of 1 / (5 + 1) -> 16%.
+        bool dispel_charges = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
+        uint8 charges = dispel_charges ? aura->GetCharges() : aura->GetStackAmount();
+        if (charges > 0)
+            steal_list.push_back(std::make_pair(aura, charges));
     }
 
     if (steal_list.empty())
