@@ -3579,6 +3579,13 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].MiscValue = 300;
     });
 
+    // The Sum is Greater than the Parts (13043) - Punch
+    ApplySpellFix({ 56746 }, [](SpellInfo* spellInfo)
+    {
+        // Attackers stop at the sum of both combat reaches, but the area check adds only the target's own reach
+        spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(EFFECT_RADIUS_5_YARDS); // 5yd
+    });
+
     // Not a Bug (13342)
     ApplySpellFix({ 60531 }, [](SpellInfo* spellInfo)
     {
