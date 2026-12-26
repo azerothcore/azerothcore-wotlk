@@ -28,6 +28,8 @@
 #include "Common.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -37,6 +39,7 @@
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "InstanceSaveMgr.h"
+#include "Item.h"
 #include "Language.h"
 #include "LFGMgr.h"
 #include "Log.h"
@@ -65,6 +68,7 @@
 #include "Tokenize.h"
 #include "Transport.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
@@ -1917,6 +1921,10 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
                 if (HasUnitState(UNIT_STATE_STUNNED))
                     return EQUIP_ERR_YOU_ARE_STUNNED;
 
+                if (SpellShapeshiftFormEntry const* ss = sSpellShapeshiftFormStore.LookupEntry(GetShapeshiftForm()))
+                    if (ss->flags1 & SHAPESHIFT_FLAG_CANNOT_CHANGE_EQUIPPED_ITEMS)
+                        return EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP;
+
                 // do not allow equipping gear except weapons, offhands, projectiles, relics in
                 // - combat
                 // - in-progress arenas
@@ -2093,6 +2101,10 @@ InventoryResult Player::CanUnequipItem(uint16 pos, bool swap) const
     // item used
     if (pItem->m_lootGenerated)
         return EQUIP_ERR_ALREADY_LOOTED;
+
+    if (SpellShapeshiftFormEntry const* ss = sSpellShapeshiftFormStore.LookupEntry(GetShapeshiftForm()))
+        if (ss->flags1 & SHAPESHIFT_FLAG_CANNOT_CHANGE_EQUIPPED_ITEMS)
+            return EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP;
 
     // do not allow unequipping gear except weapons, offhands, projectiles, relics in
     // - combat

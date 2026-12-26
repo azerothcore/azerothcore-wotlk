@@ -20,6 +20,7 @@
 #include "ConditionMgr.h"
 #include "Corpse.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "LootMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"
@@ -2910,7 +2911,8 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
     if (AttributesEx4 & SPELL_ATTR4_WEAPON_SPEED_COST_SCALING)
     {
         uint32 speed = 0;
-        if (SpellShapeshiftFormEntry const* ss = sSpellShapeshiftFormStore.LookupEntry(unitCaster->GetShapeshiftForm()))
+        SpellShapeshiftFormEntry const* ss = sSpellShapeshiftFormStore.LookupEntry(unitCaster->GetShapeshiftForm());
+        if (ss && ss->attackSpeed)
             speed = ss->attackSpeed;
         else
         {
@@ -2921,7 +2923,8 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
             speed = unitCaster->GetAttackTime(slot);
         }
 
-        powerCost += speed / 100;
+        // rounded, with haste the attack time can be 1 ms less than the speed of the weapon
+        powerCost += (speed + 50) / 100;
     }
 
     // Apply cost mod by spell

@@ -42,6 +42,7 @@
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -5070,7 +5071,13 @@ void Spell::SendSpellStart()
     {
         schoolImmunityMask = unitCaster->GetSchoolImmunityMask();
         // The client reads only these two bits, to draw the uninterruptible cast bar.
-        mechanicImmunityMask = uint32(unitCaster->GetMechanicImmunityMask() & ((1ULL << MECHANIC_SILENCE) | (1ULL << MECHANIC_INTERRUPT)));
+        mechanicImmunityMask = uint32(unitCaster->GetMechanicImmunityMask() &
+            ((1ULL << MECHANIC_SILENCE) | (1ULL << MECHANIC_INTERRUPT)));
+        if (unitCaster->m_spellImmune[IMMUNITY_EFFECT].count(SPELL_EFFECT_INTERRUPT_CAST) > 0)
+            mechanicImmunityMask |= 1U << MECHANIC_INTERRUPT;
+
+        if (unitCaster->m_spellImmune[IMMUNITY_STATE].count(SPELL_AURA_MOD_SILENCE) > 0)
+            mechanicImmunityMask |= 1U << MECHANIC_SILENCE;
     }
 
     if (schoolImmunityMask || mechanicImmunityMask)
@@ -7222,14 +7229,12 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                     if (!m_targets.GetUnitTarget() || m_targets.GetUnitTarget() == unitCaster)
                         return SPELL_FAILED_BAD_TARGETS;
 
+                    uint32 dispelMask = SpellInfo::GetDispelMask(DispelType(m_spellInfo->Effects[i].MiscValue));
                     bool found = false;
                     Unit::VisibleAuraMap const* visibleAuras = m_targets.GetUnitTarget()->GetVisibleAuras();
-                    for(Unit::VisibleAuraMap::const_iterator itr = visibleAuras->begin(); itr != visibleAuras->end(); ++itr)
+                    for (auto const& [slot, aurApp] : *visibleAuras)
                     {
-                        if (itr->second->GetBase()->IsPassive())
-                            continue;
-
-                        if (!itr->second->IsPositive())
+                        if (!aurApp->CanBeDispelled(dispelMask, true))
                             continue;
 
                         found = true;

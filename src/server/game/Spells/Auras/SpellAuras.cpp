@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "SpellAuras.h"
 #include "ArenaSpectator.h"
 #include "CellImpl.h"
 #include "Common.h"
@@ -26,9 +27,11 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "Unit.h"
@@ -183,6 +186,34 @@ void AuraApplication::_HandleEffect(uint8 effIndex, bool apply)
         aurEff->CleanupTriggeredSpells(GetTarget());
     }
     SetNeedClientUpdate();
+}
+
+bool AuraApplication::CanBeDispelled(uint32 dispelMask, bool steal) const
+{
+    Aura const* aura = GetBase();
+    SpellInfo const* spellInfo = aura->GetSpellInfo();
+
+    if (aura->IsPassive())
+        return false;
+
+    if (!(spellInfo->GetDispelMask() & dispelMask))
+        return false;
+
+    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        if (HasEffect(i) && (spellInfo->Effects[i].IsAreaAuraEffect() ||
+            spellInfo->Effects[i].IsEffect(SPELL_EFFECT_PERSISTENT_AREA_AURA)))
+            return false;
+
+    if (steal)
+    {
+        if (!IsPositive())
+            return false;
+
+        if (spellInfo->IsChanneled() || spellInfo->HasAttribute(SPELL_ATTR4_CANNOT_BE_STOLEN))
+            return false;
+    }
+
+    return true;
 }
 
 uint8 AuraApplication::GetClientFlags() const
