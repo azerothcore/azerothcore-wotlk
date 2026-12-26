@@ -16,9 +16,10 @@
  */
 
 #include "ReputationMgr.h"
-#include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "ObjectMgr.h"
+#include "Optional.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
@@ -311,7 +312,8 @@ bool ReputationMgr::SetReputation(FactionEntry const* factionEntry, float standi
                     {
                         // bonuses are already given, so just modify standing by rate
                         float spilloverRep = standing * repTemplate->faction_rate[i];
-                        SetOneFactionReputation(sFactionStore.LookupEntry(repTemplate->faction[i]), spilloverRep, incremental);
+                        SetOneFactionReputation(sFactionStore.LookupEntry(repTemplate->faction[i]), spilloverRep,
+                            incremental, ReputationRank(repTemplate->faction_rank[i]));
                     }
                 }
             }
@@ -350,7 +352,8 @@ bool ReputationMgr::SetReputation(FactionEntry const* factionEntry, float standi
                             continue;
                         float spilloverRep = spillOverRepOut * factionEntryCalc->spilloverRateIn;
                         if (spilloverRep != 0 || !incremental)
-                            res = SetOneFactionReputation(factionEntryCalc, spilloverRep, incremental);
+                            res = SetOneFactionReputation(factionEntryCalc, spilloverRep, incremental,
+                                ReputationRank(factionEntryCalc->spilloverMaxRankIn));
                     }
                 }
             }
