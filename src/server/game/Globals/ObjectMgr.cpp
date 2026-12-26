@@ -10365,6 +10365,9 @@ SkillRangeType GetSkillRangeType(SkillRaceClassInfoEntry const* rcEntry)
         return SKILL_RANGE_NONE;
     }
 
+    if (skill->categoryId == SKILL_CATEGORY_LANGUAGES)
+        return SKILL_RANGE_LANGUAGE;
+
     if (sSkillTiersStore.LookupEntry(rcEntry->SkillTierID))
     {
         return SKILL_RANGE_RANK;
@@ -10379,8 +10382,6 @@ SkillRangeType GetSkillRangeType(SkillRaceClassInfoEntry const* rcEntry)
     {
         case SKILL_CATEGORY_ARMOR:
             return SKILL_RANGE_MONO;
-        case SKILL_CATEGORY_LANGUAGES:
-            return SKILL_RANGE_LANGUAGE;
     }
 
     return SKILL_RANGE_LEVEL;
