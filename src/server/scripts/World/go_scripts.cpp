@@ -27,6 +27,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "Spell.h"
+#include "SpellDefines.h"
 
 class go_seer_of_zebhalak : public GameObjectScript
 {
@@ -1381,8 +1382,9 @@ public:
                 return true;
             }
 
-            // Cast as the warlock owner so the clicker's trinkets can't proc.
-            owner->CastSpell(player, stoneSpell, true);
+            // The soulwell can't detect stealthed or invisible players, which would fail the cast.
+            player->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_USE);
+            me->CastSpell(player, stoneSpell, true);
 
             // Item has to actually be created to remove a charge on the well.
             if (player->HasItemCount(stoneId))
