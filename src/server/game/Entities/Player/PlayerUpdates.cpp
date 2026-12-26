@@ -1331,6 +1331,55 @@ void Player::UpdateArea(uint32 newArea)
         SetRestFlag(REST_FLAG_IN_FACTION_AREA);
     else
         RemoveRestFlag(REST_FLAG_IN_FACTION_AREA);
+
+    if (UpdateHostileAreaState(area))
+        UpdatePvPFlagState();
+}
+
+bool Player::UpdateHostileAreaState(AreaTableEntry const* area)
+{
+    AreaTableEntry const* zone = sAreaTableStore.LookupEntry(m_zoneUpdateId);
+    if (!zone)
+        return false;
+
+    // in PvP, any not controlled zone (except zone->team == 6, default case)
+    // and any contested area; in PvE, only opposition team capital
+    switch (zone->team)
+    {
+        case AREATEAM_ALLY:
+            pvpInfo.IsInHostileArea =
+                GetTeamId(true) != TEAM_ALLIANCE &&
+                (sWorld->IsPvPRealm() || zone->flags & AREA_FLAG_CAPITAL);
+            break;
+        case AREATEAM_HORDE:
+            pvpInfo.IsInHostileArea =
+                GetTeamId(true) != TEAM_HORDE &&
+                (sWorld->IsPvPRealm() || zone->flags & AREA_FLAG_CAPITAL);
+            break;
+        case AREATEAM_NONE:
+            // overwrite for battlegrounds, maybe batter some zone flags but current
+            // known not 100% fit to this
+            pvpInfo.IsInHostileArea = sWorld->IsPvPRealm() || InBattleground() ||
+                                      zone->flags & AREA_FLAG_WINTERGRASP;
+            break;
+        default: // 6 in fact
+            pvpInfo.IsInHostileArea = false;
+            break;
+    }
+
+    if (sWorld->IsPvPRealm() && area && (area->flags & AREA_FLAG_CONTESTED_AREA))
+        pvpInfo.IsInHostileArea = true;
+
+    bool const wasHostile = pvpInfo.IsHostile;
+
+    // Treat players having a quest flagging for PvP as always in hostile area
+    pvpInfo.IsHostile = pvpInfo.IsInHostileArea || HasPvPForcingQuest();
+
+    // EndTimer isn't updated during a loading screen, so the timer has to start on arrival
+    if (wasHostile && !pvpInfo.IsHostile && pvpInfo.EndTimer != 0 && !HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+        pvpInfo.EndTimer = GameTime::GetGameTime().count();
+
+    return wasHostile != pvpInfo.IsHostile;
 }
 
 void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
@@ -1384,44 +1433,12 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
 
     sScriptMgr->OnPlayerUpdateZone(this, newZone, newArea);
 
-    // in PvP, any not controlled zone (except zone->team == 6, default case)
-    // in PvE, only opposition team capital
-    switch (zone->team)
-    {
-    case AREATEAM_ALLY:
-        pvpInfo.IsInHostileArea =
-            GetTeamId(true) != TEAM_ALLIANCE &&
-            (sWorld->IsPvPRealm() || zone->flags & AREA_FLAG_CAPITAL);
-        break;
-    case AREATEAM_HORDE:
-        pvpInfo.IsInHostileArea =
-            GetTeamId(true) != TEAM_HORDE &&
-            (sWorld->IsPvPRealm() || zone->flags & AREA_FLAG_CAPITAL);
-        break;
-    case AREATEAM_NONE:
-        // overwrite for battlegrounds, maybe batter some zone flags but current
-        // known not 100% fit to this
-        pvpInfo.IsInHostileArea = sWorld->IsPvPRealm() || InBattleground() ||
-                                  zone->flags & AREA_FLAG_WINTERGRASP;
-        break;
-    default: // 6 in fact
-        pvpInfo.IsInHostileArea = false;
-        break;
-    }
-
-    bool const wasHostile = pvpInfo.IsHostile;
-
-    // Treat players having a quest flagging for PvP as always in hostile area
-    pvpInfo.IsHostile = pvpInfo.IsInHostileArea || HasPvPForcingQuest();
-
-    // EndTimer isn't updated during a loading screen, so the timer has to start on arrival
-    if (wasHostile && !pvpInfo.IsHostile && pvpInfo.EndTimer != 0 && !HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
-        pvpInfo.EndTimer = GameTime::GetGameTime().count();
-
     if (zone->flags & AREA_FLAG_CAPITAL) // Is in a capital city
     {
         if (!pvpInfo.IsHostile || zone->IsSanctuary())
             SetRestFlag(REST_FLAG_IN_CITY);
+        else
+            RemoveRestFlag(REST_FLAG_IN_CITY);
 
         pvpInfo.IsInNoPvPArea = true;
     }
@@ -1534,7 +1551,11 @@ void Player::UpdateHomebindTime(uint32 time)
 void Player::UpdatePvPState()
 {
     UpdateFFAPvPState();
+    UpdatePvPFlagState();
+}
 
+void Player::UpdatePvPFlagState()
+{
     if (pvpInfo.IsHostile) // in hostile area
     {
         if (IsInFlight() || !m_taxi.empty()) // on taxi or taxi pending resume after login
