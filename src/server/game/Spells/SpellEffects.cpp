@@ -32,6 +32,7 @@
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -2363,20 +2364,23 @@ void Spell::EffectSummonChangeItem(SpellEffIndex effIndex)
     {
         uint16 dest;
 
-        player->DestroyItem(m_CastItem->GetBagSlot(), m_CastItem->GetSlot(), true);
+        uint8 slot = m_CastItem->GetSlot();
+        player->DestroyItem(m_CastItem->GetBagSlot(), slot, true);
 
-        uint8 msg = player->CanEquipItem(m_CastItem->GetSlot(), dest, pNewItem, true);
+        // prevent crash at access and unexpected charges counting with item update queue corrupt
+        if (m_CastItem == m_targets.GetItemTarget())
+            m_targets.SetItemTarget(nullptr);
 
-        if (msg == EQUIP_ERR_OK || msg == EQUIP_ERR_CANT_DO_RIGHT_NOW)
+        m_CastItem = nullptr;
+        m_castItemGUID.Clear();
+
+        uint8 msg = player->CanEquipItem(slot, dest, pNewItem, true);
+
+        // the old item is already gone and the new one only takes its place
+        if (msg == EQUIP_ERR_OK || msg == EQUIP_ERR_CANT_DO_RIGHT_NOW || msg == EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP)
         {
-            if (msg == EQUIP_ERR_CANT_DO_RIGHT_NOW) dest = EQUIPMENT_SLOT_MAINHAND;
-
-            // prevent crash at access and unexpected charges counting with item update queue corrupt
-            if (m_CastItem == m_targets.GetItemTarget())
-                m_targets.SetItemTarget(nullptr);
-
-            m_CastItem = nullptr;
-            m_castItemGUID.Clear();
+            if (msg != EQUIP_ERR_OK)
+                dest = pos;
 
             player->EquipItem(dest, pNewItem, true);
             player->AutoUnequipOffhandIfNeed();
