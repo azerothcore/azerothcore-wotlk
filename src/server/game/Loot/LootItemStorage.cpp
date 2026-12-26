@@ -202,6 +202,8 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
     if (itr == lootItemStore.end())
         return false;
 
+    loot->clear();
+
     StoredLootItemList& itemList = itr->second;
     for (StoredLootItemList::iterator it2 = itemList.begin(); it2 != itemList.end(); ++it2)
     {

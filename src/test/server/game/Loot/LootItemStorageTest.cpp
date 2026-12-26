@@ -735,6 +735,44 @@ TEST_F(LootItemStorageTest, ReloadedContainerIsNotKeptByAKnownRecipe)
     EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
 }
 
+TEST_F(LootItemStorageTest, OpenedContainerIsCountedForItsNewOwner)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70022, INVENTORY_SLOT_ITEM_START, true, 0);
+    MakeKnownRecipe(LOOT_ITEM_ID_B, Looter);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+
+    // Like the mail, without loading the item again
+    Looter->SetLootGUID(ObjectGuid::Empty);
+    Looter->MoveItemFromInventory(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, true);
+    TestPlayer* newOwner = CreateTestPlayer(9603, "NewOwner");
+    newOwner->VisualizeItem(INVENTORY_SLOT_ITEM_START, container);
+    newOwner->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+}
+
+TEST_F(LootItemStorageTest, OpenedContainerIsNotKeptByARecipeLearnedLater)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70023, INVENTORY_SLOT_ITEM_START, true, 0);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+
+    MakeKnownRecipe(LOOT_ITEM_ID_B, Looter);
+    Looter->SetLootGUID(ObjectGuid::Empty);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+    DrainQueuedStatements();
+
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
 TEST_F(LootItemStorageTest, OtherGroupMembersDoNotCountForAContainer)
 {
     MakeKnownRecipe(LOOT_ITEM_ID_A, Looter);
