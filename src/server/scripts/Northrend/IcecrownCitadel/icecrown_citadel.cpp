@@ -31,10 +31,12 @@
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "ScriptedGossip.h"
-#include "SmartAI.h"
 #include "SpellAuraEffects.h"
 #include "SpellScriptLoader.h"
 #include "Transport.h"
+#include <iterator>
+#include <list>
+#include <vector>
 
 enum Texts
 {
@@ -74,7 +76,6 @@ enum Texts
     EMOTE_DEATH_PLAGUE_WARNING      = 0,
 
     // Sister Svalna
-    SAY_SVALNA_KILL_CAPTAIN         = 1, // happens when she kills a captain
     SAY_SVALNA_KILL                 = 4,
     SAY_SVALNA_CAPTAIN_DEATH        = 5, // happens when a captain resurrected by her dies
     SAY_SVALNA_DEATH                = 6,
@@ -99,6 +100,12 @@ enum Texts
     SAY_CROK_WEAKENING_GAUNTLET     = 6,
     SAY_CROK_WEAKENING_SVALNA       = 7,
     SAY_CROK_DEATH                  = 8,
+
+    // Spire Frostwyrm
+    EMOTE_FROSTWYRM_APPROACH        = 0,
+
+    // Vengeful Fleshreaper
+    SAY_FLESHREAPER_ALARM           = 0,
 };
 
 enum Spells
@@ -131,6 +138,7 @@ enum Spells
     SPELL_IMPALING_SPEAR            = 71443,
     SPELL_AETHER_SHIELD             = 71463,
     SPELL_HURL_SPEAR                = 71466,
+    SPELL_IS_VALKYR                 = 70203,
 
     // Captain Arnath
     SPELL_DOMINATE_MIND             = 14515,
@@ -204,20 +212,73 @@ enum Spells
     SPELL_SHADOWSTEP                = 70431,
     SPELL_BLOOD_SAP                 = 70432,
 
+    // Skybreaker Hierophant
+    SPELL_REGROWTH                  = 69882,
+    SPELL_REJUVENATION              = 69898,
+    SPELL_HEALING_TOUCH             = 69899,
+    SPELL_WRATH                     = 69968,
+
+    // Skybreaker Marksman
+    SPELL_MARKSMAN_SHOOT            = 69974,
+    SPELL_EXPLOSIVE_SHOT            = 69975,
+    SPELL_ARCANE_SHOT               = 69989,
+
+    // Skybreaker Vicar
+    SPELL_PAIN_SUPPRESSION          = 69910,
+    SPELL_GREATER_HEAL              = 69963,
+    SPELL_VICAR_SMITE               = 69967,
+
+    // Skybreaker Luminary
+    SPELL_CHAIN_HEAL                = 69923,
+    SPELL_EARTH_SHIELD              = 69926,
+    SPELL_HEALING_WAVE              = 69958,
+    SPELL_LIGHTNING_BOLT            = 69970,
+
+    // Val'kyr Herald
+    SPELL_SEVERED_ESSENCE           = 71906,
+    SPELL_SEVERED_ESSENCE_25        = 71942,
+    SPELL_MIRROR_IMAGE              = 60352,
+
+    // Vengeful Fleshreaper
+    SPELL_DEVOUR_HUMANOID           = 71163,
+    SPELL_LEAPING_FACE_MAUL         = 71164,
+
     // Nerub'ar Broodkeeper
-    SPELL_DARK_MENDING              = 71020
+    SPELL_CRYPT_SCARABS             = 70965,
+    SPELL_WEB_WRAP                  = 70980,
+    SPELL_WEB_WRAP_STUN             = 71010,
+    SPELL_DARK_MENDING              = 71020,
+
+    // Shattered Bones
+    SPELL_SHATTERED_BONES_TRIGGERED = 70963,
+
+    // Severed Essence
+    SPELL_ESSENCE_BLOODTHIRST       = 71938,
+    SPELL_ESSENCE_CLEANSE           = 57767,
+    SPELL_ESSENCE_CORRUPTION        = 71937,
+    SPELL_ESSENCE_DEATH_GRIP        = 49576,
+    SPELL_ESSENCE_EVISCERATE        = 71933,
+    SPELL_ESSENCE_FIREBALL          = 71928,
+    SPELL_ESSENCE_FLASH_OF_LIGHT    = 71930,
+    SPELL_ESSENCE_FOCUSED_ATTACKS   = 71955,
+    SPELL_ESSENCE_FROST_NOVA        = 71929,
+    SPELL_ESSENCE_GREATER_HEAL      = 71931,
+    SPELL_ESSENCE_HEROIC_LEAP       = 71961,
+    SPELL_ESSENCE_HEROIC_STRIKE     = 53395,
+    SPELL_ESSENCE_LIGHTNING_BOLT    = 71934,
+    SPELL_ESSENCE_MANGLE            = 71925,
+    SPELL_ESSENCE_MULTI_SHOT        = 29576,
+    SPELL_ESSENCE_NECROTIC_STRIKE   = 71951,
+    SPELL_ESSENCE_PLAGUE_STRIKE     = 71924,
+    SPELL_ESSENCE_RADIANCE_AURA     = 71953,
+    SPELL_ESSENCE_RAIN_OF_CHAOS     = 71965,
+    SPELL_ESSENCE_RENEW             = 71932,
+    SPELL_ESSENCE_RIP               = 71926,
+    SPELL_ESSENCE_SERPENT_STING     = 36984,
+    SPELL_ESSENCE_SHADOW_BOLT       = 71936,
+    SPELL_ESSENCE_SHOOT             = 71927,
+    SPELL_ESSENCE_SINISTER_STRIKE   = 57640,
 };
-
-// Helper defines
-// Captain Arnath
-#define SPELL_FLASH_HEAL        (IsUndead ? SPELL_FLASH_HEAL_UNDEAD : SPELL_FLASH_HEAL_NORMAL)
-#define SPELL_POWER_WORD_SHIELD (IsUndead ? SPELL_POWER_WORD_SHIELD_UNDEAD : SPELL_POWER_WORD_SHIELD_NORMAL)
-#define SPELL_SMITE             (IsUndead ? SPELL_SMITE_UNDEAD : SPELL_SMITE_NORMAL)
-
-// Captain Rupert
-#define SPELL_FEL_IRON_BOMB     (IsUndead ? SPELL_FEL_IRON_BOMB_UNDEAD : SPELL_FEL_IRON_BOMB_NORMAL)
-#define SPELL_MACHINE_GUN       (IsUndead ? SPELL_MACHINE_GUN_UNDEAD : SPELL_MACHINE_GUN_NORMAL)
-#define SPELL_ROCKET_LAUNCH     (IsUndead ? SPELL_ROCKET_LAUNCH_UNDEAD : SPELL_ROCKET_LAUNCH_NORMAL)
 
 enum EventTypes
 {
@@ -299,12 +360,72 @@ enum EventTypes
 
     // Invisible Stalker (Float, Uninteractible, LargeAOI)
     EVENT_SOUL_MISSILE                  = 55,
+
+    // Ymirjar Huntress
+    EVENT_HUNTRESS_ICE_TRAP             = 56,
+    EVENT_HUNTRESS_RAPID_SHOT           = 57,
+    EVENT_HUNTRESS_VOLLEY               = 58,
+    EVENT_HUNTRESS_SUMMON_WARHAWK       = 59,
+
+    // Ymirjar Warlord
+    EVENT_WARLORD_WHIRLWIND             = 60,
+
+    // Ymirjar Battle-Maiden
+    EVENT_MAIDEN_BARBARIC_STRIKE        = 61,
+    EVENT_MAIDEN_ADRENALINE_RUSH        = 62,
+
+    // Ymirjar Frostbinder
+    EVENT_FROSTBINDER_ARCTIC_CHILL      = 63,
+    EVENT_FROSTBINDER_FROZEN_ORB        = 64,
+    EVENT_FROSTBINDER_TWISTED_WINDS     = 65,
+
+    // Ymirjar Deathbringer
+    EVENT_DEATHBRINGER_SHADOW_BOLT      = 66,
+    EVENT_DEATHBRINGER_SUMMON_UNDEAD    = 67,
+
+    // Ymirjar Frostbinder and Deathbringer
+    EVENT_SPIRIT_STREAM                 = 68,
+
+    // Skybreaker Hierophant
+    EVENT_HIEROPHANT_HEALING_TOUCH      = 69,
+    EVENT_HIEROPHANT_REGROWTH           = 70,
+    EVENT_HIEROPHANT_REJUVENATION       = 71,
+    EVENT_HIEROPHANT_WRATH              = 72,
+
+    // Skybreaker Marksman
+    EVENT_MARKSMAN_ARCANE_SHOT          = 73,
+    EVENT_MARKSMAN_EXPLOSIVE_SHOT       = 74,
+
+    // Skybreaker Vicar
+    EVENT_VICAR_GREATER_HEAL            = 75,
+    EVENT_VICAR_PAIN_SUPPRESSION        = 76,
+    EVENT_VICAR_SMITE                   = 77,
+
+    // Skybreaker Luminary
+    EVENT_LUMINARY_CHAIN_HEAL           = 78,
+    EVENT_LUMINARY_EARTH_SHIELD         = 79,
+    EVENT_LUMINARY_HEALING_WAVE         = 80,
+    EVENT_LUMINARY_LIGHTNING_BOLT       = 81,
+
+    // Val'kyr Herald
+    EVENT_SEVERED_ESSENCE               = 82,
+
+    // Vengeful Fleshreaper
+    EVENT_LEAPING_FACE_MAUL             = 83,
+
+    // Nerub'ar Broodkeeper
+    EVENT_CRYPT_SCARABS                 = 84,
+    EVENT_DARK_MENDING                  = 85,
+    EVENT_WEB_WRAP                      = 86,
 };
 
 enum DataTypesICC
 {
     DATA_DAMNED_KILLS       = 1,
-    DATA_GUID
+    DATA_GUID,
+
+    // Deathbound Ward, matched by SMART_EVENT_DATA_SET in its SmartAI rows
+    DATA_WARD_ACTIVATED     = 1
 };
 
 enum Actions
@@ -317,7 +438,11 @@ enum Actions
     ACTION_RESET_EVENT          = 5,
     ACTION_SIPHON_INTERRUPTED   = 6,
     ACTION_EVADE                = 7,
-    ACTION_COMBAT               = 8
+    ACTION_COMBAT               = 8,
+
+    // Frost Freeze Trap
+    ACTION_ACTIVATE_TRAP        = 9,
+    ACTION_ACTIVATE_TRAP_LATE   = 10
 };
 
 enum EventIds
@@ -331,6 +456,7 @@ enum EventIds
 enum MovementPoints
 {
     POINT_LAND  = 1,
+    POINT_PIPE  = 2,
 };
 
 enum CrimsonHallTrashGuids
@@ -437,861 +563,792 @@ private:
 };
 
 // at Light's Hammer
-class npc_highlord_tirion_fordring_lh : public CreatureScript
+struct npc_highlord_tirion_fordring_lh : public ScriptedAI
 {
-public:
-    npc_highlord_tirion_fordring_lh() : CreatureScript("npc_highlord_tirion_fordring_lh") { }
-
-    struct npc_highlord_tirion_fordringAI : public ScriptedAI
+    npc_highlord_tirion_fordring_lh(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript())
     {
-        npc_highlord_tirion_fordringAI(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript())
-        {
-        }
-
-        void Reset() override
-        {
-            _events.Reset();
-            _theLichKing.Clear();
-            _bolvarFordragon.Clear();
-            _factionNPC.Clear();
-            _damnedKills = 0;
-        }
-
-        // IMPORTANT NOTE: This is triggered from per-GUID scripts
-        // of The Damned SAI
-        void SetData(uint32 type, uint32 data) override
-        {
-            if (type == DATA_DAMNED_KILLS && data == 1)
-            {
-                if (++_damnedKills == 2)
-                {
-                    if (Creature* theLichKing = me->FindNearestCreature(NPC_THE_LICH_KING_LH, 150.0f))
-                    {
-                        if (Creature* bolvarFordragon = me->FindNearestCreature(NPC_HIGHLORD_BOLVAR_FORDRAGON_LH, 150.0f))
-                        {
-                            if (Creature* factionNPC = me->FindNearestCreature(_instance->GetData(DATA_TEAMID_IN_INSTANCE) == TEAM_HORDE ? NPC_HIGH_OVERLORD_SAURFANG_DUMMY : NPC_MURADIN_BRONZEBEARD_DUMMY, 50.0f))
-                            {
-                                me->setActive(true);
-                                _theLichKing = theLichKing->GetGUID();
-                                theLichKing->setActive(true);
-                                _bolvarFordragon = bolvarFordragon->GetGUID();
-                                bolvarFordragon->setActive(true);
-                                _factionNPC = factionNPC->GetGUID();
-                                factionNPC->setActive(true);
-                            }
-                        }
-                    }
-
-                    if (!_bolvarFordragon || !_theLichKing || !_factionNPC)
-                        return;
-
-                    Talk(SAY_TIRION_INTRO_1);
-                    _events.ScheduleEvent(EVENT_TIRION_INTRO_2, 4s);
-                    _events.ScheduleEvent(EVENT_TIRION_INTRO_3, 14s);
-                    _events.ScheduleEvent(EVENT_TIRION_INTRO_4, 18s);
-                    _events.ScheduleEvent(EVENT_TIRION_INTRO_5, 31s);
-                    _events.ScheduleEvent(EVENT_LK_INTRO_1, 35s);
-                    _events.ScheduleEvent(EVENT_TIRION_INTRO_6, 49s);
-                    _events.ScheduleEvent(EVENT_LK_INTRO_2, 58s);
-                    _events.ScheduleEvent(EVENT_LK_INTRO_3, 74s);
-                    _events.ScheduleEvent(EVENT_LK_INTRO_4, 86s); // sound last 21 seconds (five more)
-                    _events.ScheduleEvent(EVENT_BOLVAR_INTRO_1, 107s);
-                    _events.ScheduleEvent(EVENT_LK_INTRO_5, 113s);
-
-                    if (_instance->GetData(DATA_TEAMID_IN_INSTANCE) == TEAM_HORDE)
-                    {
-                        _events.ScheduleEvent(EVENT_SAURFANG_INTRO_1, 125s);
-                        _events.ScheduleEvent(EVENT_TIRION_INTRO_H_7, 134s);
-                        _events.ScheduleEvent(EVENT_SAURFANG_INTRO_2, 144s);
-                        _events.ScheduleEvent(EVENT_SAURFANG_INTRO_3, 155s);
-                        _events.ScheduleEvent(EVENT_SAURFANG_INTRO_4, 167s);
-                        _events.ScheduleEvent(EVENT_SAURFANG_RUN, 175s);
-                    }
-                    else
-                    {
-                        _events.ScheduleEvent(EVENT_MURADIN_INTRO_1, 125s);
-                        _events.ScheduleEvent(EVENT_MURADIN_INTRO_2, 129s);
-                        _events.ScheduleEvent(EVENT_MURADIN_INTRO_3, 132s);
-                        _events.ScheduleEvent(EVENT_TIRION_INTRO_A_7, 141s);
-                        _events.ScheduleEvent(EVENT_MURADIN_INTRO_4, 149s);
-                        _events.ScheduleEvent(EVENT_MURADIN_INTRO_5, 156s);
-                        _events.ScheduleEvent(EVENT_MURADIN_RUN, 162s);
-                    }
-                }
-            }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (_damnedKills != 2)
-                return;
-
-            _events.Update(diff);
-
-            while (uint32 eventId = _events.ExecuteEvent())
-            {
-                switch (eventId)
-                {
-                    case EVENT_TIRION_INTRO_2:
-                        me->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
-                        break;
-                    case EVENT_TIRION_INTRO_3:
-                        Talk(SAY_TIRION_INTRO_2);
-                        break;
-                    case EVENT_TIRION_INTRO_4:
-                        me->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
-                        break;
-                    case EVENT_TIRION_INTRO_5:
-                        Talk(SAY_TIRION_INTRO_3);
-                        break;
-                    case EVENT_LK_INTRO_1:
-                        me->HandleEmoteCommand(EMOTE_ONESHOT_POINT_NO_SHEATHE);
-                        if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
-                            theLichKing->AI()->Talk(SAY_LK_INTRO_1);
-                        break;
-                    case EVENT_TIRION_INTRO_6:
-                        Talk(SAY_TIRION_INTRO_4);
-                        break;
-                    case EVENT_LK_INTRO_2:
-                        if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
-                            theLichKing->AI()->Talk(SAY_LK_INTRO_2);
-                        break;
-                    case EVENT_LK_INTRO_3:
-                        if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
-                            theLichKing->AI()->Talk(SAY_LK_INTRO_3);
-                        break;
-                    case EVENT_LK_INTRO_4:
-                        if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
-                            theLichKing->AI()->Talk(SAY_LK_INTRO_4);
-                        break;
-                    case EVENT_BOLVAR_INTRO_1:
-                        if (Creature* bolvarFordragon = ObjectAccessor::GetCreature(*me, _bolvarFordragon))
-                        {
-                            bolvarFordragon->AI()->Talk(SAY_BOLVAR_INTRO_1);
-                            bolvarFordragon->setActive(false);
-                        }
-                        break;
-                    case EVENT_LK_INTRO_5:
-                        if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
-                        {
-                            theLichKing->AI()->Talk(SAY_LK_INTRO_5);
-                            theLichKing->setActive(false);
-                        }
-                        break;
-                    case EVENT_SAURFANG_INTRO_1:
-                        if (Creature* saurfang = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            saurfang->AI()->Talk(SAY_SAURFANG_INTRO_1);
-                        break;
-                    case EVENT_TIRION_INTRO_H_7:
-                        Talk(SAY_TIRION_INTRO_H_5);
-                        break;
-                    case EVENT_SAURFANG_INTRO_2:
-                        if (Creature* saurfang = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            saurfang->AI()->Talk(SAY_SAURFANG_INTRO_2);
-                        break;
-                    case EVENT_SAURFANG_INTRO_3:
-                        if (Creature* saurfang = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            saurfang->AI()->Talk(SAY_SAURFANG_INTRO_3);
-                        break;
-                    case EVENT_SAURFANG_INTRO_4:
-                        if (Creature* saurfang = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            saurfang->AI()->Talk(SAY_SAURFANG_INTRO_4);
-                        break;
-                    case EVENT_MURADIN_RUN:
-                    case EVENT_SAURFANG_RUN:
-                        if (Creature* factionNPC = ObjectAccessor::GetCreature(*me, _factionNPC))
-                        {
-                            factionNPC->GetMotionMaster()->MoveWaypoint(factionNPC->GetSpawnId() * 10, false);
-                            factionNPC->DespawnOrUnsummon(46500ms);
-                            std::list<Creature*> followers;
-                            factionNPC->GetCreaturesWithEntryInRange(followers, 30, _instance->GetData(DATA_TEAMID_IN_INSTANCE) == TEAM_HORDE ? NPC_KOR_KRON_GENERAL : NPC_ALLIANCE_COMMANDER);
-                            for (Creature* follower : followers)
-                            {
-                                follower->DespawnOrUnsummon(46500ms);
-                            }
-                        }
-                        me->setActive(false);
-                        _damnedKills = 3;
-                        break;
-                    case EVENT_MURADIN_INTRO_1:
-                        if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            muradin->AI()->Talk(SAY_MURADIN_INTRO_1);
-                        break;
-                    case EVENT_MURADIN_INTRO_2:
-                        if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            muradin->HandleEmoteCommand(EMOTE_ONESHOT_TALK);
-                        break;
-                    case EVENT_MURADIN_INTRO_3:
-                        if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            muradin->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
-                        break;
-                    case EVENT_TIRION_INTRO_A_7:
-                        Talk(SAY_TIRION_INTRO_A_5);
-                        break;
-                    case EVENT_MURADIN_INTRO_4:
-                        if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            muradin->AI()->Talk(SAY_MURADIN_INTRO_2);
-                        break;
-                    case EVENT_MURADIN_INTRO_5:
-                        if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
-                            muradin->AI()->Talk(SAY_MURADIN_INTRO_3);
-                        break;
-                    default:
-                        break;
-                }
-            }
-        }
-
-    private:
-        EventMap _events;
-        InstanceScript* const _instance;
-        ObjectGuid _theLichKing;
-        ObjectGuid _bolvarFordragon;
-        ObjectGuid _factionNPC;
-        uint16 _damnedKills;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_highlord_tirion_fordringAI>(creature);
     }
+
+    void Reset() override
+    {
+        events.Reset();
+        _theLichKing.Clear();
+        _bolvarFordragon.Clear();
+        _factionNPC.Clear();
+        _damnedKills = 0;
+    }
+
+    // IMPORTANT NOTE: This is triggered from per-GUID scripts
+    // of The Damned SAI
+    void SetData(uint32 type, uint32 data) override
+    {
+        if (type == DATA_DAMNED_KILLS && data == 1)
+        {
+            if (++_damnedKills == 2)
+            {
+                if (Creature* theLichKing = me->FindNearestCreature(NPC_THE_LICH_KING_LH, 150.0f))
+                {
+                    if (Creature* bolvarFordragon = me->FindNearestCreature(NPC_HIGHLORD_BOLVAR_FORDRAGON_LH, 150.0f))
+                    {
+                        if (Creature* factionNPC = me->FindNearestCreature(_instance->GetData(DATA_TEAMID_IN_INSTANCE) == TEAM_HORDE ? NPC_HIGH_OVERLORD_SAURFANG_DUMMY : NPC_MURADIN_BRONZEBEARD_DUMMY, 50.0f))
+                        {
+                            me->setActive(true);
+                            _theLichKing = theLichKing->GetGUID();
+                            theLichKing->setActive(true);
+                            _bolvarFordragon = bolvarFordragon->GetGUID();
+                            bolvarFordragon->setActive(true);
+                            _factionNPC = factionNPC->GetGUID();
+                            factionNPC->setActive(true);
+                        }
+                    }
+                }
+
+                if (!_bolvarFordragon || !_theLichKing || !_factionNPC)
+                    return;
+
+                Talk(SAY_TIRION_INTRO_1);
+                events.ScheduleEvent(EVENT_TIRION_INTRO_2, 4s);
+                events.ScheduleEvent(EVENT_TIRION_INTRO_3, 14s);
+                events.ScheduleEvent(EVENT_TIRION_INTRO_4, 18s);
+                events.ScheduleEvent(EVENT_TIRION_INTRO_5, 31s);
+                events.ScheduleEvent(EVENT_LK_INTRO_1, 35s);
+                events.ScheduleEvent(EVENT_TIRION_INTRO_6, 49s);
+                events.ScheduleEvent(EVENT_LK_INTRO_2, 58s);
+                events.ScheduleEvent(EVENT_LK_INTRO_3, 74s);
+                events.ScheduleEvent(EVENT_LK_INTRO_4, 86s); // sound last 21 seconds (five more)
+                events.ScheduleEvent(EVENT_BOLVAR_INTRO_1, 107s);
+                events.ScheduleEvent(EVENT_LK_INTRO_5, 113s);
+
+                if (_instance->GetData(DATA_TEAMID_IN_INSTANCE) == TEAM_HORDE)
+                {
+                    events.ScheduleEvent(EVENT_SAURFANG_INTRO_1, 125s);
+                    events.ScheduleEvent(EVENT_TIRION_INTRO_H_7, 134s);
+                    events.ScheduleEvent(EVENT_SAURFANG_INTRO_2, 144s);
+                    events.ScheduleEvent(EVENT_SAURFANG_INTRO_3, 155s);
+                    events.ScheduleEvent(EVENT_SAURFANG_INTRO_4, 167s);
+                    events.ScheduleEvent(EVENT_SAURFANG_RUN, 175s);
+                }
+                else
+                {
+                    events.ScheduleEvent(EVENT_MURADIN_INTRO_1, 125s);
+                    events.ScheduleEvent(EVENT_MURADIN_INTRO_2, 129s);
+                    events.ScheduleEvent(EVENT_MURADIN_INTRO_3, 132s);
+                    events.ScheduleEvent(EVENT_TIRION_INTRO_A_7, 141s);
+                    events.ScheduleEvent(EVENT_MURADIN_INTRO_4, 149s);
+                    events.ScheduleEvent(EVENT_MURADIN_INTRO_5, 156s);
+                    events.ScheduleEvent(EVENT_MURADIN_RUN, 162s);
+                }
+            }
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_damnedKills != 2)
+            return;
+
+        events.Update(diff);
+
+        while (uint32 eventId = events.ExecuteEvent())
+        {
+            switch (eventId)
+            {
+                case EVENT_TIRION_INTRO_2:
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
+                    break;
+                case EVENT_TIRION_INTRO_3:
+                    Talk(SAY_TIRION_INTRO_2);
+                    break;
+                case EVENT_TIRION_INTRO_4:
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
+                    break;
+                case EVENT_TIRION_INTRO_5:
+                    Talk(SAY_TIRION_INTRO_3);
+                    break;
+                case EVENT_LK_INTRO_1:
+                    me->HandleEmoteCommand(EMOTE_ONESHOT_POINT_NO_SHEATHE);
+                    if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
+                        theLichKing->AI()->Talk(SAY_LK_INTRO_1);
+                    break;
+                case EVENT_TIRION_INTRO_6:
+                    Talk(SAY_TIRION_INTRO_4);
+                    break;
+                case EVENT_LK_INTRO_2:
+                    if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
+                        theLichKing->AI()->Talk(SAY_LK_INTRO_2);
+                    break;
+                case EVENT_LK_INTRO_3:
+                    if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
+                        theLichKing->AI()->Talk(SAY_LK_INTRO_3);
+                    break;
+                case EVENT_LK_INTRO_4:
+                    if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
+                        theLichKing->AI()->Talk(SAY_LK_INTRO_4);
+                    break;
+                case EVENT_BOLVAR_INTRO_1:
+                    if (Creature* bolvarFordragon = ObjectAccessor::GetCreature(*me, _bolvarFordragon))
+                    {
+                        bolvarFordragon->AI()->Talk(SAY_BOLVAR_INTRO_1);
+                        bolvarFordragon->setActive(false);
+                    }
+                    break;
+                case EVENT_LK_INTRO_5:
+                    if (Creature* theLichKing = ObjectAccessor::GetCreature(*me, _theLichKing))
+                    {
+                        theLichKing->AI()->Talk(SAY_LK_INTRO_5);
+                        theLichKing->setActive(false);
+                    }
+                    break;
+                case EVENT_SAURFANG_INTRO_1:
+                    if (Creature* saurfang = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        saurfang->AI()->Talk(SAY_SAURFANG_INTRO_1);
+                    break;
+                case EVENT_TIRION_INTRO_H_7:
+                    Talk(SAY_TIRION_INTRO_H_5);
+                    break;
+                case EVENT_SAURFANG_INTRO_2:
+                    if (Creature* saurfang = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        saurfang->AI()->Talk(SAY_SAURFANG_INTRO_2);
+                    break;
+                case EVENT_SAURFANG_INTRO_3:
+                    if (Creature* saurfang = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        saurfang->AI()->Talk(SAY_SAURFANG_INTRO_3);
+                    break;
+                case EVENT_SAURFANG_INTRO_4:
+                    if (Creature* saurfang = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        saurfang->AI()->Talk(SAY_SAURFANG_INTRO_4);
+                    break;
+                case EVENT_MURADIN_RUN:
+                case EVENT_SAURFANG_RUN:
+                    if (Creature* factionNPC = ObjectAccessor::GetCreature(*me, _factionNPC))
+                    {
+                        factionNPC->GetMotionMaster()->MoveWaypoint(factionNPC->GetSpawnId() * 10, false);
+                        factionNPC->DespawnOrUnsummon(46500ms);
+                        std::list<Creature*> followers;
+                        factionNPC->GetCreaturesWithEntryInRange(followers, 30, _instance->GetData(DATA_TEAMID_IN_INSTANCE) == TEAM_HORDE ? NPC_KOR_KRON_GENERAL : NPC_ALLIANCE_COMMANDER);
+                        for (Creature* follower : followers)
+                        {
+                            follower->DespawnOrUnsummon(46500ms);
+                        }
+                    }
+                    me->setActive(false);
+                    _damnedKills = 3;
+                    break;
+                case EVENT_MURADIN_INTRO_1:
+                    if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        muradin->AI()->Talk(SAY_MURADIN_INTRO_1);
+                    break;
+                case EVENT_MURADIN_INTRO_2:
+                    if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        muradin->HandleEmoteCommand(EMOTE_ONESHOT_TALK);
+                    break;
+                case EVENT_MURADIN_INTRO_3:
+                    if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        muradin->HandleEmoteCommand(EMOTE_ONESHOT_EXCLAMATION);
+                    break;
+                case EVENT_TIRION_INTRO_A_7:
+                    Talk(SAY_TIRION_INTRO_A_5);
+                    break;
+                case EVENT_MURADIN_INTRO_4:
+                    if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        muradin->AI()->Talk(SAY_MURADIN_INTRO_2);
+                    break;
+                case EVENT_MURADIN_INTRO_5:
+                    if (Creature* muradin = ObjectAccessor::GetCreature(*me, _factionNPC))
+                        muradin->AI()->Talk(SAY_MURADIN_INTRO_3);
+                    break;
+                default:
+                    break;
+            }
+        }
+    }
+
+private:
+    InstanceScript* const _instance;
+    ObjectGuid _theLichKing;
+    ObjectGuid _bolvarFordragon;
+    ObjectGuid _factionNPC;
+    uint16 _damnedKills;
 };
 
-class npc_rotting_frost_giant : public CreatureScript
+struct npc_rotting_frost_giant : public ScriptedAI
 {
-public:
-    npc_rotting_frost_giant() : CreatureScript("npc_rotting_frost_giant") { }
-
-    struct npc_rotting_frost_giantAI : public ScriptedAI
+    npc_rotting_frost_giant(Creature* creature) : ScriptedAI(creature)
     {
-        npc_rotting_frost_giantAI(Creature* creature) : ScriptedAI(creature)
-        {
-        }
-
-        void Reset() override
-        {
-            _events.Reset();
-            _events.ScheduleEvent(EVENT_DEATH_PLAGUE, 15s);
-            _events.ScheduleEvent(EVENT_STOMP, 5s, 8s);
-            _events.ScheduleEvent(EVENT_ARCTIC_BREATH, 10s, 15s);
-        }
-
-        void JustDied(Unit* /*killer*/) override
-        {
-            _events.Reset();
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            _events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            if (uint32 eventId = _events.ExecuteEvent())
-            {
-                switch (eventId)
-                {
-                    case EVENT_DEATH_PLAGUE:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false, -SPELL_RECENTLY_INFECTED))
-                        {
-                            Talk(EMOTE_DEATH_PLAGUE_WARNING, target);
-                            DoCast(target, SPELL_DEATH_PLAGUE);
-                        }
-                        _events.ScheduleEvent(EVENT_DEATH_PLAGUE, 15s);
-                        break;
-                    case EVENT_STOMP:
-                        DoCastVictim(SPELL_STOMP);
-                        _events.ScheduleEvent(EVENT_STOMP, 15s, 18s);
-                        break;
-                    case EVENT_ARCTIC_BREATH:
-                        DoCastVictim(SPELL_ARCTIC_BREATH);
-                        _events.ScheduleEvent(EVENT_ARCTIC_BREATH, 26s, 33s);
-                        break;
-                    default:
-                        break;
-                }
-            }
-
-            DoMeleeAttackIfReady();
-        }
-
-    private:
-        EventMap _events;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_rotting_frost_giantAI>(creature);
     }
-};
 
-class npc_frost_freeze_trap : public CreatureScript
-{
-public:
-    npc_frost_freeze_trap() : CreatureScript("npc_frost_freeze_trap") { }
-
-    struct npc_frost_freeze_trapAI: public NullCreatureAI
+    void Reset() override
     {
-        npc_frost_freeze_trapAI(Creature* creature) : NullCreatureAI(creature)
-        {
-            me->SetReactState(REACT_PASSIVE);
-        }
+        events.Reset();
+        events.ScheduleEvent(EVENT_DEATH_PLAGUE, 15s);
+        events.ScheduleEvent(EVENT_STOMP, 5s, 8s);
+        events.ScheduleEvent(EVENT_ARCTIC_BREATH, 10s, 15s);
+    }
 
-        void DoAction(int32 action) override
+    void JustDied(Unit* /*killer*/) override
+    {
+        events.Reset();
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (uint32 eventId = events.ExecuteEvent())
         {
-            switch (action)
+            switch (eventId)
             {
-                case 1000:
-                case 11000:
-                    _events.ScheduleEvent(EVENT_ACTIVATE_TRAP, Milliseconds(action));
+                case EVENT_DEATH_PLAGUE:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false, -SPELL_RECENTLY_INFECTED))
+                    {
+                        Talk(EMOTE_DEATH_PLAGUE_WARNING, target);
+                        DoCast(target, SPELL_DEATH_PLAGUE);
+                    }
+                    events.ScheduleEvent(EVENT_DEATH_PLAGUE, 15s);
+                    break;
+                case EVENT_STOMP:
+                    DoCastVictim(SPELL_STOMP);
+                    events.ScheduleEvent(EVENT_STOMP, 15s, 18s);
+                    break;
+                case EVENT_ARCTIC_BREATH:
+                    DoCastVictim(SPELL_ARCTIC_BREATH);
+                    events.ScheduleEvent(EVENT_ARCTIC_BREATH, 26s, 33s);
                     break;
                 default:
                     break;
             }
         }
 
-        void UpdateAI(uint32 diff) override
-        {
-            if (me->IsInCombat())
-                me->CombatStop(false);
-
-            _events.Update(diff);
-
-            if (_events.ExecuteEvent() == EVENT_ACTIVATE_TRAP)
-                if (InstanceScript* instance = me->GetInstanceScript())
-                    if (instance->GetData(DATA_COLDFLAME_JETS) == IN_PROGRESS)
-                    {
-                        DoCast(me, SPELL_COLDFLAME_JETS);
-                        _events.ScheduleEvent(EVENT_ACTIVATE_TRAP, 22s);
-                    }
-        }
-
-    private:
-        EventMap _events;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_frost_freeze_trapAI>(creature);
+        DoMeleeAttackIfReady();
     }
 };
 
-class npc_crok_scourgebane : public CreatureScript
+struct npc_frost_freeze_trap : public NullCreatureAI
 {
-public:
-    npc_crok_scourgebane() : CreatureScript("npc_crok_scourgebane") { }
-
-    struct npc_crok_scourgebaneAI : public npc_escortAI
+    npc_frost_freeze_trap(Creature* creature) : NullCreatureAI(creature)
     {
-        npc_crok_scourgebaneAI(Creature* creature) : npc_escortAI(creature), _instance(creature->GetInstanceScript())
-        {
-            SetDespawnAtEnd(false);
-            SetDespawnAtFar(false);
-            _isEventDone = _instance->GetBossState(DATA_SISTER_SVALNA) == DONE;
-        }
+        me->SetReactState(REACT_PASSIVE);
+    }
 
-        void Reset() override
+    void DoAction(int32 action) override
+    {
+        switch (action)
         {
-            me->SetReactState(REACT_DEFENSIVE);
-            _didUnderTenPercentText = false;
-            _wipeCheckTimer = 1000;
+            case ACTION_ACTIVATE_TRAP:
+                events.ScheduleEvent(EVENT_ACTIVATE_TRAP, 1s);
+                break;
+            case ACTION_ACTIVATE_TRAP_LATE:
+                events.ScheduleEvent(EVENT_ACTIVATE_TRAP, 11s);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (me->IsInCombat())
+            me->CombatStop(false);
+
+        events.Update(diff);
+
+        if (events.ExecuteEvent() == EVENT_ACTIVATE_TRAP)
+            if (InstanceScript* instance = me->GetInstanceScript())
+                if (instance->GetData(DATA_COLDFLAME_JETS) == IN_PROGRESS)
+                {
+                    DoCast(me, SPELL_COLDFLAME_JETS);
+                    events.ScheduleEvent(EVENT_ACTIVATE_TRAP, 22s);
+                }
+    }
+};
+
+struct npc_crok_scourgebane : public npc_escortAI
+{
+    npc_crok_scourgebane(Creature* creature) : npc_escortAI(creature), _instance(creature->GetInstanceScript()), _currentWPid(0)
+    {
+        SetDespawnAtEnd(false);
+        SetDespawnAtFar(false);
+        _isEventDone = _instance->GetBossState(DATA_SISTER_SVALNA) == DONE;
+    }
+
+    void Reset() override
+    {
+        me->SetReactState(REACT_DEFENSIVE);
+        _didUnderTenPercentText = false;
+        _handledWP4 = false;
+
+        scheduler.CancelAll();
+        ScheduleWipeCheck();
+
+        events.Reset();
+        events.ScheduleEvent(EVENT_SCOURGE_STRIKE, 7500ms, 12s + 500ms);
+        events.ScheduleEvent(EVENT_DEATH_STRIKE, 25s, 30s);
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_START_GAUNTLET)
+        {
+            if (_isEventDone || me->isActiveObject() || !me->IsAlive())
+                return;
+
+            me->setActive(true);
+            me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+            me->SetImmuneToAll(true);
+            if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
+                svalna->AI()->DoAction(ACTION_START_GAUNTLET);
+
+            for (uint32 i = 0; i < 4; ++i)
+                if (Creature* crusader = _instance->GetCreature(DATA_CAPTAIN_ARNATH + i))
+                    crusader->AI()->DoAction(ACTION_START_GAUNTLET);
+
+            Talk(SAY_CROK_INTRO_1);
+            events.ScheduleEvent(EVENT_ARNATH_INTRO_2, 7s);
+            events.ScheduleEvent(EVENT_CROK_INTRO_3, 14s);
+            events.ScheduleEvent(EVENT_START_PATHING, 37s);
+        }
+        else if (action == ACTION_RESET_EVENT)
+        {
+            _isEventDone = _instance->GetBossState(DATA_SISTER_SVALNA) == DONE;
+            me->setActive(false);
+            _aliveTrash.clear();
+            _currentWPid = 0;
             _handledWP4 = false;
 
-            _events.Reset();
-            _events.ScheduleEvent(EVENT_SCOURGE_STRIKE, 7500ms, 12s + 500ms);
-            _events.ScheduleEvent(EVENT_DEATH_STRIKE, 25s, 30s);
+            me->CombatStop();
+            me->GetThreatMgr().ClearAllThreat();
         }
-
-        void DoAction(int32 action) override
-        {
-            if (action == ACTION_START_GAUNTLET)
-            {
-                if (_isEventDone || me->isActiveObject() || !me->IsAlive())
-                    return;
-
-                me->setActive(true);
-                me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                me->SetImmuneToAll(true);
-                if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
-                    svalna->AI()->DoAction(ACTION_START_GAUNTLET);
-
-                for (uint32 i = 0; i < 4; ++i)
-                    if (Creature* crusader = _instance->GetCreature(DATA_CAPTAIN_ARNATH + i))
-                        crusader->AI()->DoAction(ACTION_START_GAUNTLET);
-
-                Talk(SAY_CROK_INTRO_1);
-                _events.ScheduleEvent(EVENT_ARNATH_INTRO_2, 7s);
-                _events.ScheduleEvent(EVENT_CROK_INTRO_3, 14s);
-                _events.ScheduleEvent(EVENT_START_PATHING, 37s);
-            }
-            else if (action == ACTION_RESET_EVENT)
-            {
-                _isEventDone = _instance->GetBossState(DATA_SISTER_SVALNA) == DONE;
-                me->setActive(false);
-                _aliveTrash.clear();
-                _currentWPid = 0;
-                _handledWP4 = false;
-
-                me->CombatStop();
-                me->GetThreatMgr().ClearAllThreat();
-            }
-        }
-
-        void SetGUID(ObjectGuid const& guid, int32 type/* = 0*/) override
-        {
-            if (type == ACTION_VRYKUL_DEATH)
-            {
-                _aliveTrash.erase(guid);
-                if (_aliveTrash.empty())
-                {
-                    SetEscortPaused(false);
-                    if (_currentWPid == 4 && !_handledWP4)
-                    {
-                        _handledWP4 = true;
-                        Talk(SAY_CROK_FINAL_WP);
-                        if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
-                            svalna->AI()->DoAction(ACTION_RESURRECT_CAPTAINS);
-                    }
-                }
-            }
-        }
-
-        using CreatureAI::WaypointReached;
-        void WaypointReached(uint32 waypointId) override
-        {
-            switch (waypointId)
-            {
-                // pause pathing until trash pack is cleared
-                case 0:
-                    Talk(SAY_CROK_COMBAT_WP_0);
-                    if (!_aliveTrash.empty())
-                        SetEscortPaused(true);
-                    break;
-                case 1:
-                    Talk(SAY_CROK_COMBAT_WP_1);
-                    if (!_aliveTrash.empty())
-                        SetEscortPaused(true);
-                    break;
-                case 2:
-                    if (!_aliveTrash.empty())
-                        SetEscortPaused(true);
-                    break;
-                case 4:
-                    if (_aliveTrash.empty() && !_handledWP4)
-                    {
-                        _handledWP4 = true;
-                        Talk(SAY_CROK_FINAL_WP);
-                        if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
-                            svalna->AI()->DoAction(ACTION_RESURRECT_CAPTAINS);
-                    }
-                    break;
-                default:
-                    break;
-            }
-        }
-
-        void WaypointStart(uint32 waypointId) override
-        {
-            _currentWPid = waypointId;
-            float minY = 0.0f;
-            switch (waypointId)
-            {
-                case 0:
-                    minY = 2600.0f;
-                    break;
-                case 1:
-                    minY = 2550.0f;
-                    if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
-                        svalna->AI()->DoAction(ACTION_KILL_CAPTAIN);
-
-                    break;
-                case 2:
-                    minY = 2515.0f;
-                    if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
-                        svalna->AI()->DoAction(ACTION_KILL_CAPTAIN);
-
-                    break;
-                case 4:
-                    minY = 2475.0f;
-                    break;
-                default:
-                    break;
-            }
-
-            if (minY)
-            {
-                // get all nearby vrykul
-                std::list<Creature*> temp;
-                FrostwingVrykulSearcher check(me, 150.0f);
-                Acore::CreatureListSearcher<FrostwingVrykulSearcher> searcher(me, temp, check);
-                Cell::VisitObjects(me, searcher, 150.0f);
-
-                _aliveTrash.clear();
-                for (std::list<Creature*>::iterator itr = temp.begin(); itr != temp.end(); ++itr)
-                    if ((*itr)->GetHomePosition().GetPositionY() > minY)
-                        _aliveTrash.insert((*itr)->GetGUID());
-            }
-        }
-
-        void DamageTaken(Unit*, uint32& damage, DamageEffectType, SpellSchoolMask) override
-        {
-            if (!_wipeCheckTimer)
-            {
-                _wipeCheckTimer = 1000;
-                Player* player = nullptr;
-                Acore::AnyPlayerInObjectRangeCheck check(me, 60.0f);
-                Acore::PlayerSearcher<Acore::AnyPlayerInObjectRangeCheck> searcher(me, player, check);
-                Cell::VisitObjects(me, searcher, 60.0f);
-                // wipe
-                if (!player)
-                {
-                    damage *= 100;
-                    if (damage >= me->GetHealth())
-                    {
-                        FrostwingGauntletRespawner respawner;
-                        Acore::CreatureWorker<FrostwingGauntletRespawner> worker(me, respawner);
-                        Cell::VisitObjects(me, worker, 333.0f);
-                        return;
-                    }
-                }
-            }
-
-            if (HealthBelowPct(10))
-            {
-                if (!_didUnderTenPercentText)
-                {
-                    _didUnderTenPercentText = true;
-                    if (me->GetVictim() && me->GetVictim()->GetEntry() == NPC_SISTER_SVALNA)
-                        Talk(SAY_CROK_WEAKENING_SVALNA);
-                    else
-                        Talk(SAY_CROK_WEAKENING_GAUNTLET);
-                }
-
-                damage = 0;
-                me->CastSpell(me, SPELL_ICEBOUND_ARMOR, true);
-                _events.ScheduleEvent(EVENT_HEALTH_CHECK, 1s);
-            }
-        }
-
-        void UpdateEscortAI(uint32 diff) override
-        {
-            if (_wipeCheckTimer <= diff)
-                _wipeCheckTimer = 0;
-            else
-                _wipeCheckTimer -= diff;
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            npc_escortAI::UpdateAI(diff);
-
-            if (!me->isActiveObject())
-                return;
-
-            UpdateVictim();
-
-            _events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (_events.ExecuteEvent())
-            {
-                case EVENT_ARNATH_INTRO_2:
-                    if (Creature* arnath = _instance->GetCreature(DATA_CAPTAIN_ARNATH))
-                        arnath->AI()->Talk(SAY_ARNATH_INTRO_2);
-
-                    break;
-                case EVENT_CROK_INTRO_3:
-                    Talk(SAY_CROK_INTRO_3);
-                    break;
-                case EVENT_START_PATHING:
-                    me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                    me->SetImmuneToAll(false);
-                    Start(true);
-                    break;
-                case EVENT_SCOURGE_STRIKE:
-                    DoCastVictim(SPELL_SCOURGE_STRIKE);
-                    _events.ScheduleEvent(EVENT_SCOURGE_STRIKE, 10s, 14s);
-                    break;
-                case EVENT_DEATH_STRIKE:
-                    if (HealthBelowPct(20))
-                        DoCastVictim(SPELL_DEATH_STRIKE);
-                    _events.ScheduleEvent(EVENT_DEATH_STRIKE, 5s, 10s);
-                    break;
-                case EVENT_HEALTH_CHECK:
-                    if (HealthAbovePct(25))
-                    {
-                        me->RemoveAurasDueToSpell(SPELL_ICEBOUND_ARMOR);
-                        _didUnderTenPercentText = false;
-                    }
-                    else
-                    {
-                        Unit::DealHeal(me, me, me->CountPctFromMaxHealth(3));
-                        _events.ScheduleEvent(EVENT_HEALTH_CHECK, 1s);
-                    }
-                    break;
-                default:
-                    break;
-            }
-
-            DoMeleeAttackIfReady();
-        }
-
-        bool CanAIAttack(Unit const* target) const override
-        {
-            // do not see targets inside Frostwing Halls when we are not there
-            return (me->GetPositionY() > 2660.0f) == (target->GetPositionY() > 2660.0f);
-        }
-
-    private:
-        EventMap _events;
-        GuidSet _aliveTrash;
-        InstanceScript* _instance;
-        uint32 _currentWPid;
-        uint32 _wipeCheckTimer;
-        bool _handledWP4;
-        bool _isEventDone;
-        bool _didUnderTenPercentText;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_crok_scourgebaneAI>(creature);
     }
+
+    void SetGUID(ObjectGuid const& guid, int32 type/* = 0*/) override
+    {
+        if (type == ACTION_VRYKUL_DEATH)
+        {
+            _aliveTrash.erase(guid);
+            if (_aliveTrash.empty())
+            {
+                SetEscortPaused(false);
+                if (_currentWPid == 4)
+                    HandleFinalWaypoint();
+            }
+        }
+    }
+
+    using CreatureAI::WaypointReached;
+    void WaypointReached(uint32 waypointId) override
+    {
+        switch (waypointId)
+        {
+            // pause pathing until trash pack is cleared
+            case 0:
+                Talk(SAY_CROK_COMBAT_WP_0);
+                if (!_aliveTrash.empty())
+                    SetEscortPaused(true);
+                break;
+            case 1:
+                Talk(SAY_CROK_COMBAT_WP_1);
+                if (!_aliveTrash.empty())
+                    SetEscortPaused(true);
+                break;
+            case 2:
+                if (!_aliveTrash.empty())
+                    SetEscortPaused(true);
+                break;
+            case 4:
+                if (_aliveTrash.empty())
+                    HandleFinalWaypoint();
+
+                break;
+            default:
+                break;
+        }
+    }
+
+    void WaypointStart(uint32 waypointId) override
+    {
+        _currentWPid = waypointId;
+        float minY = 0.0f;
+        switch (waypointId)
+        {
+            case 0:
+                minY = 2600.0f;
+                break;
+            case 1:
+                minY = 2550.0f;
+                if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
+                    svalna->AI()->DoAction(ACTION_KILL_CAPTAIN);
+
+                break;
+            case 2:
+                minY = 2515.0f;
+                if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
+                    svalna->AI()->DoAction(ACTION_KILL_CAPTAIN);
+
+                break;
+            case 4:
+                minY = 2475.0f;
+                break;
+            default:
+                break;
+        }
+
+        if (minY)
+        {
+            // get all nearby vrykul
+            std::list<Creature*> temp;
+            FrostwingVrykulSearcher check(me, 150.0f);
+            Acore::CreatureListSearcher<FrostwingVrykulSearcher> searcher(me, temp, check);
+            Cell::VisitObjects(me, searcher, 150.0f);
+
+            _aliveTrash.clear();
+            for (Creature* vrykul : temp)
+                if (vrykul->GetHomePosition().GetPositionY() > minY)
+                    _aliveTrash.insert(vrykul->GetGUID());
+        }
+    }
+
+    void DamageTaken(Unit*, uint32& damage, DamageEffectType, SpellSchoolMask) override
+    {
+        if (_canCheckWipe)
+        {
+            ScheduleWipeCheck();
+            Player* player = nullptr;
+            Acore::AnyPlayerInObjectRangeCheck check(me, 60.0f);
+            Acore::PlayerSearcher<Acore::AnyPlayerInObjectRangeCheck> searcher(me, player, check);
+            Cell::VisitObjects(me, searcher, 60.0f);
+            // wipe
+            if (!player)
+            {
+                damage *= 100;
+                if (damage >= me->GetHealth())
+                {
+                    FrostwingGauntletRespawner respawner;
+                    Acore::CreatureWorker<FrostwingGauntletRespawner> worker(me, respawner);
+                    Cell::VisitObjects(me, worker, 333.0f);
+                    return;
+                }
+            }
+        }
+
+        if (HealthBelowPct(10))
+        {
+            if (!_didUnderTenPercentText)
+            {
+                _didUnderTenPercentText = true;
+                if (me->GetVictim() && me->GetVictim()->GetEntry() == NPC_SISTER_SVALNA)
+                    Talk(SAY_CROK_WEAKENING_SVALNA);
+                else
+                    Talk(SAY_CROK_WEAKENING_GAUNTLET);
+            }
+
+            damage = 0;
+            DoCastSelf(SPELL_ICEBOUND_ARMOR, true);
+            events.ScheduleEvent(EVENT_HEALTH_CHECK, 1s);
+        }
+    }
+
+    void UpdateEscortAI(uint32 diff) override
+    {
+        scheduler.Update(diff);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        npc_escortAI::UpdateAI(diff);
+
+        if (!me->isActiveObject())
+            return;
+
+        UpdateVictim();
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
+        {
+            case EVENT_ARNATH_INTRO_2:
+                if (Creature* arnath = _instance->GetCreature(DATA_CAPTAIN_ARNATH))
+                    arnath->AI()->Talk(SAY_ARNATH_INTRO_2);
+
+                break;
+            case EVENT_CROK_INTRO_3:
+                Talk(SAY_CROK_INTRO_3);
+                break;
+            case EVENT_START_PATHING:
+                me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+                me->SetImmuneToAll(false);
+                Start(true);
+                break;
+            case EVENT_SCOURGE_STRIKE:
+                DoCastVictim(SPELL_SCOURGE_STRIKE);
+                events.ScheduleEvent(EVENT_SCOURGE_STRIKE, 10s, 14s);
+                break;
+            case EVENT_DEATH_STRIKE:
+                if (HealthBelowPct(20))
+                    DoCastVictim(SPELL_DEATH_STRIKE);
+
+                events.ScheduleEvent(EVENT_DEATH_STRIKE, 5s, 10s);
+                break;
+            case EVENT_HEALTH_CHECK:
+                if (HealthAbovePct(25))
+                {
+                    me->RemoveAurasDueToSpell(SPELL_ICEBOUND_ARMOR);
+                    _didUnderTenPercentText = false;
+                }
+                else
+                {
+                    Unit::DealHeal(me, me, me->CountPctFromMaxHealth(3));
+                    events.ScheduleEvent(EVENT_HEALTH_CHECK, 1s);
+                }
+                break;
+            default:
+                break;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+    bool CanAIAttack(Unit const* target) const override
+    {
+        // do not see targets inside Frostwing Halls when we are not there
+        return (me->GetPositionY() > 2660.0f) == (target->GetPositionY() > 2660.0f);
+    }
+
+private:
+    void HandleFinalWaypoint()
+    {
+        if (_handledWP4)
+            return;
+
+        _handledWP4 = true;
+        Talk(SAY_CROK_FINAL_WP);
+        if (Creature* svalna = _instance->GetCreature(DATA_SISTER_SVALNA))
+            svalna->AI()->DoAction(ACTION_RESURRECT_CAPTAINS);
+    }
+
+    void ScheduleWipeCheck()
+    {
+        _canCheckWipe = false;
+        scheduler.Schedule(1s, [this](TaskContext /*context*/)
+        {
+            _canCheckWipe = true;
+        });
+    }
+
+    GuidSet _aliveTrash;
+    InstanceScript* _instance;
+    uint32 _currentWPid;
+    bool _canCheckWipe;
+    bool _handledWP4;
+    bool _isEventDone;
+    bool _didUnderTenPercentText;
 };
 
-class boss_sister_svalna : public CreatureScript
+struct boss_sister_svalna : public BossAI
 {
-public:
-    boss_sister_svalna() : CreatureScript("boss_sister_svalna") { }
-
-    struct boss_sister_svalnaAI : public BossAI
+    boss_sister_svalna(Creature* creature) : BossAI(creature, DATA_SISTER_SVALNA),
+        _isEventInProgress(false)
     {
-        boss_sister_svalnaAI(Creature* creature) : BossAI(creature, DATA_SISTER_SVALNA),
-            _isEventInProgress(false)
-        {
-        }
+    }
 
-        void InitializeAI() override
+    void InitializeAI() override
+    {
+        if (!me->isDead())
+            Reset();
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void Reset() override
+    {
+        _Reset();
+        me->SetReactState(REACT_DEFENSIVE);
+        _isEventInProgress = false;
+    }
+
+    void JustReachedHome() override
+    {
+        _JustReachedHome();
+        me->SetReactState(REACT_PASSIVE);
+        me->SetDisableGravity(false);
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _JustDied();
+        Talk(SAY_SVALNA_DEATH);
+
+        if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE)) // _isEventDone = true, setActive(false)
+            crok->AI()->DoAction(ACTION_RESET_EVENT);
+
+        Milliseconds delay = 6s;
+        for (uint32 i = 0; i < 4; ++i)
+            if (Creature* crusader = instance->GetCreature(DATA_CAPTAIN_ARNATH + i))
+                if (crusader->IsAlive())
+                {
+                    if (crusader->GetEntry() == crusader->GetCreatureData()->id)
+                    {
+                        crusader->m_Events.AddEventAtOffset(new CaptainSurviveTalk(*crusader), delay);
+                        delay += 6s;
+                    }
+                    else
+                        Unit::Kill(crusader, crusader);
+                }
+    }
+
+    void JustEngagedWith(Unit* who) override
+    {
+        _JustEngagedWith(who);
+        me->LowerPlayerDamageReq(me->GetMaxHealth());
+        if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE))
         {
-            if (!me->isDead())
+            crok->AI()->Talk(SAY_CROK_COMBAT_SVALNA);
+            crok->AI()->AttackStart(me);
+        }
+        events.ScheduleEvent(EVENT_SVALNA_COMBAT, 9s);
+        events.ScheduleEvent(EVENT_IMPALING_SPEAR, 15s, 20s);
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        // Captains speak their own death line, so Svalna only comments on player kills
+        if (victim->IsPlayer())
+            Talk(SAY_SVALNA_KILL);
+    }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_KILL_CAPTAIN:
+                if (me->IsAlive())
+                    me->CastCustomSpell(SPELL_CARESS_OF_DEATH, SPELLVALUE_MAX_TARGETS, 1, me, true);
+                break;
+            case ACTION_START_GAUNTLET:
+                me->setActive(true);
+                me->SetImmuneToAll(true);
+                _isEventInProgress = true;
+                events.ScheduleEvent(EVENT_SVALNA_START, 25s);
+                break;
+            case ACTION_RESURRECT_CAPTAINS:
+                events.RescheduleEvent(EVENT_SVALNA_RESURRECT, 7s);
+                break;
+            case ACTION_CAPTAIN_DIES:
+                Talk(SAY_SVALNA_CAPTAIN_DEATH);
+                break;
+            case ACTION_RESET_EVENT:
+                me->setActive(false);
                 Reset();
-            me->SetReactState(REACT_PASSIVE);
+                break;
+            default:
+                break;
         }
+    }
 
-        void Reset() override
+    void SpellHit(Unit* caster, SpellInfo const* spell) override
+    {
+        if (spell->Id == SPELL_HURL_SPEAR && me->HasAura(SPELL_AETHER_SHIELD))
         {
-            _Reset();
-            me->SetReactState(REACT_DEFENSIVE);
-            _isEventInProgress = false;
+            me->RemoveAurasDueToSpell(SPELL_AETHER_SHIELD);
+            Talk(EMOTE_SVALNA_BROKEN_SHIELD, caster);
         }
+    }
 
-        void JustReachedHome() override
+    void JustExitedCombat() override
+    {
+        if (_isEventInProgress)
+            return;
+        CreatureAI::JustExitedCombat();
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != EFFECT_MOTION_TYPE || id != POINT_LAND)
+            return;
+        _isEventInProgress = false;
+        me->setActive(false);
+        me->SetImmuneToAll(false);
+        me->SetDisableGravity(false);
+    }
+
+    void SpellHitTarget(Unit* target, SpellInfo const* spell) override
+    {
+        switch (spell->Id)
         {
-            _JustReachedHome();
-            me->SetReactState(REACT_PASSIVE);
-            me->SetDisableGravity(false);
+            case SPELL_IMPALING_SPEAR_KILL:
+                Unit::Kill(me, target);
+                break;
+            case SPELL_IMPALING_SPEAR:
+                if (TempSummon* summon = target->SummonCreature(NPC_IMPALING_SPEAR, *target))
+                {
+                    Talk(EMOTE_SVALNA_IMPALE, target);
+                    summon->CastCustomSpell(VEHICLE_SPELL_RIDE_HARDCODED, SPELLVALUE_BASE_POINT0, 1, target, false);
+                    summon->SetUnitFlag2(UNIT_FLAG2_HIDE_BODY | UNIT_FLAG2_ALLOW_ENEMY_INTERACT);
+                }
+                break;
+            default:
+                break;
         }
+    }
 
-        void JustDied(Unit* /*killer*/) override
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim() && !_isEventInProgress)
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = events.ExecuteEvent())
         {
-            _JustDied();
-            Talk(SAY_SVALNA_DEATH);
-
-            if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE)) // _isEventDone = true, setActive(false)
-                crok->AI()->DoAction(ACTION_RESET_EVENT);
-
-            Milliseconds delay = 6s;
-            for (uint32 i = 0; i < 4; ++i)
-                if (Creature* crusader = instance->GetCreature(DATA_CAPTAIN_ARNATH + i))
-                    if (crusader->IsAlive())
+            switch (eventId)
+            {
+                case EVENT_SVALNA_START:
+                    Talk(SAY_SVALNA_EVENT_START);
+                    break;
+                case EVENT_SVALNA_RESURRECT:
+                    Talk(SAY_SVALNA_RESURRECT_CAPTAINS);
+                    DoCastSelf(SPELL_REVIVE_CHAMPION);
+                    break;
+                case EVENT_SVALNA_COMBAT:
+                    me->SetReactState(REACT_DEFENSIVE);
+                    Talk(SAY_SVALNA_AGGRO);
+                    break;
+                case EVENT_IMPALING_SPEAR:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false, -SPELL_IMPALING_SPEAR))
                     {
-                        if (crusader->GetEntry() == crusader->GetCreatureData()->id)
-                        {
-                            crusader->m_Events.AddEventAtOffset(new CaptainSurviveTalk(*crusader), delay);
-                            delay += 6s;
-                        }
-                        else
-                            Unit::Kill(crusader, crusader);
+                        DoCast(me, SPELL_AETHER_SHIELD);
+                        me->AddAura(SPELL_IS_VALKYR, me);
+                        DoCast(target, SPELL_IMPALING_SPEAR);
                     }
-        }
-
-        void JustEngagedWith(Unit* who) override
-        {
-            _JustEngagedWith(who);
-            me->LowerPlayerDamageReq(me->GetMaxHealth());
-            if (Creature* crok = instance->GetCreature(DATA_CROK_SCOURGEBANE))
-            {
-                crok->AI()->Talk(SAY_CROK_COMBAT_SVALNA);
-                crok->AI()->AttackStart(me);
-            }
-            events.ScheduleEvent(EVENT_SVALNA_COMBAT, 9s);
-            events.ScheduleEvent(EVENT_IMPALING_SPEAR, 15s, 20s);
-        }
-
-        void KilledUnit(Unit* victim) override
-        {
-            switch (victim->GetTypeId())
-            {
-                case TYPEID_PLAYER:
-                    Talk(SAY_SVALNA_KILL);
-                    break;
-                /*case TYPEID_UNIT: // captains also say something on death and this causes spam
-                    switch (victim->GetEntry())
-                    {
-                        case NPC_CAPTAIN_ARNATH:
-                        case NPC_CAPTAIN_BRANDON:
-                        case NPC_CAPTAIN_GRONDEL:
-                        case NPC_CAPTAIN_RUPERT:
-                            Talk(SAY_SVALNA_KILL_CAPTAIN);
-                            break;
-                        default:
-                            break;
-                    }
-                    break;*/
-                default:
-                    break;
-            }
-        }
-
-        void DoAction(int32 action) override
-        {
-            switch (action)
-            {
-                case ACTION_KILL_CAPTAIN:
-                    if (me->IsAlive())
-                        me->CastCustomSpell(SPELL_CARESS_OF_DEATH, SPELLVALUE_MAX_TARGETS, 1, me, true);
-                    break;
-                case ACTION_START_GAUNTLET:
-                    me->setActive(true);
-                    me->SetImmuneToAll(true);
-                    _isEventInProgress = true;
-                    events.ScheduleEvent(EVENT_SVALNA_START, 25s);
-                    break;
-                case ACTION_RESURRECT_CAPTAINS:
-                    events.RescheduleEvent(EVENT_SVALNA_RESURRECT, 7s);
-                    break;
-                case ACTION_CAPTAIN_DIES:
-                    Talk(SAY_SVALNA_CAPTAIN_DEATH);
-                    break;
-                case ACTION_RESET_EVENT:
-                    me->setActive(false);
-                    Reset();
+                    events.ScheduleEvent(EVENT_IMPALING_SPEAR, 20s, 25s);
                     break;
                 default:
                     break;
             }
-        }
-
-        void SpellHit(Unit* caster, SpellInfo const* spell) override
-        {
-            if (spell->Id == SPELL_HURL_SPEAR && me->HasAura(SPELL_AETHER_SHIELD))
-            {
-                me->RemoveAurasDueToSpell(SPELL_AETHER_SHIELD);
-                Talk(EMOTE_SVALNA_BROKEN_SHIELD, caster);
-            }
-        }
-
-        void JustExitedCombat() override
-        {
-            if (_isEventInProgress)
-                return;
-            CreatureAI::JustExitedCombat();
-        }
-
-        void MovementInform(uint32 type, uint32 id) override
-        {
-            if (type != EFFECT_MOTION_TYPE || id != POINT_LAND)
-                return;
-            _isEventInProgress = false;
-            me->setActive(false);
-            me->SetImmuneToAll(false);
-            me->SetDisableGravity(false);
-        }
-
-        void SpellHitTarget(Unit* target, SpellInfo const* spell) override
-        {
-            switch (spell->Id)
-            {
-                case SPELL_IMPALING_SPEAR_KILL:
-                    Unit::Kill(me, target);
-                    break;
-                case SPELL_IMPALING_SPEAR:
-                    if (TempSummon* summon = target->SummonCreature(NPC_IMPALING_SPEAR, *target))
-                    {
-                        Talk(EMOTE_SVALNA_IMPALE, target);
-                        summon->CastCustomSpell(VEHICLE_SPELL_RIDE_HARDCODED, SPELLVALUE_BASE_POINT0, 1, target, false);
-                        summon->SetUnitFlag2(UNIT_FLAG2_HIDE_BODY | UNIT_FLAG2_ALLOW_ENEMY_INTERACT);
-                    }
-                    break;
-                default:
-                    break;
-            }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim() && !_isEventInProgress)
-                return;
-
-            events.Update(diff);
 
             if (me->HasUnitState(UNIT_STATE_CASTING))
                 return;
-
-            while (uint32 eventId = events.ExecuteEvent())
-            {
-                switch (eventId)
-                {
-                    case EVENT_SVALNA_START:
-                        Talk(SAY_SVALNA_EVENT_START);
-                        break;
-                    case EVENT_SVALNA_RESURRECT:
-                        Talk(SAY_SVALNA_RESURRECT_CAPTAINS);
-                        me->CastSpell(me, SPELL_REVIVE_CHAMPION, false);
-                        break;
-                    case EVENT_SVALNA_COMBAT:
-                        me->SetReactState(REACT_DEFENSIVE);
-                        Talk(SAY_SVALNA_AGGRO);
-                        break;
-                    case EVENT_IMPALING_SPEAR:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false, -SPELL_IMPALING_SPEAR))
-                        {
-                            DoCast(me, SPELL_AETHER_SHIELD);
-                            me->AddAura(70203, me);
-                            DoCast(target, SPELL_IMPALING_SPEAR);
-                        }
-                        events.ScheduleEvent(EVENT_IMPALING_SPEAR, 20s, 25s);
-                        break;
-                    default:
-                        break;
-                }
-
-                if (me->HasUnitState(UNIT_STATE_CASTING))
-                    return;
-            }
-
-            DoMeleeAttackIfReady();
         }
 
-    private:
-        bool _isEventInProgress;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<boss_sister_svalnaAI>(creature);
+        DoMeleeAttackIfReady();
     }
+
+private:
+    bool _isEventInProgress;
 };
 
 struct npc_argent_captainAI : public ScriptedAI
 {
-public:
     npc_argent_captainAI(Creature* creature) : ScriptedAI(creature), instance(creature->GetInstanceScript())
     {
         FollowAngle = PET_FOLLOW_ANGLE;
@@ -1398,550 +1455,521 @@ public:
     }
 
 protected:
-    EventMap Events;
+    uint32 SelectSpell(uint32 livingSpellId, uint32 undeadSpellId) const
+    {
+        return IsUndead ? undeadSpellId : livingSpellId;
+    }
+
     InstanceScript* instance;
     float FollowAngle;
     float FollowDist;
     bool IsUndead;
 };
 
-class npc_captain_arnath : public CreatureScript
+struct npc_captain_arnath : public npc_argent_captainAI
 {
-public:
-    npc_captain_arnath() : CreatureScript("npc_captain_arnath") { }
-
-    struct npc_captain_arnathAI : public npc_argent_captainAI
+    npc_captain_arnath(Creature* creature) : npc_argent_captainAI(creature)
     {
-        npc_captain_arnathAI(Creature* creature) : npc_argent_captainAI(creature)
+    }
+
+    void Reset() override
+    {
+        npc_argent_captainAI::Reset();
+        events.Reset();
+        events.ScheduleEvent(EVENT_ARNATH_FLASH_HEAL, 4s, 7s);
+        events.ScheduleEvent(EVENT_ARNATH_PW_SHIELD, 8s, 14s);
+        events.ScheduleEvent(EVENT_ARNATH_SMITE, 3s, 6s);
+        if (Is25ManRaid() && IsUndead)
+            events.ScheduleEvent(EVENT_ARNATH_DOMINATE_MIND, 22s, 27s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
         {
+            case EVENT_ARNATH_FLASH_HEAL:
+                if (Creature* target = FindFriendlyCreature())
+                    DoCast(target, SelectSpell(SPELL_FLASH_HEAL_NORMAL, SPELL_FLASH_HEAL_UNDEAD));
+
+                events.ScheduleEvent(EVENT_ARNATH_FLASH_HEAL, 6s, 9s);
+                break;
+            case EVENT_ARNATH_PW_SHIELD:
+                {
+                    uint32 const shieldSpellId = SelectSpell(SPELL_POWER_WORD_SHIELD_NORMAL, SPELL_POWER_WORD_SHIELD_UNDEAD);
+                    std::list<Creature*> targets = DoFindFriendlyMissingBuff(40.0f, shieldSpellId);
+                    if (!targets.empty())
+                        DoCast(Acore::Containers::SelectRandomContainerElement(targets), shieldSpellId);
+
+                    events.ScheduleEvent(EVENT_ARNATH_PW_SHIELD, 15s, 20s);
+                    break;
+                }
+            case EVENT_ARNATH_SMITE:
+                DoCastVictim(SelectSpell(SPELL_SMITE_NORMAL, SPELL_SMITE_UNDEAD));
+                events.ScheduleEvent(EVENT_ARNATH_SMITE, 4s, 7s);
+                break;
+            case EVENT_ARNATH_DOMINATE_MIND:
+                if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false, -SPELL_DOMINATE_MIND))
+                    DoCast(target, SPELL_DOMINATE_MIND);
+
+                events.ScheduleEvent(EVENT_ARNATH_DOMINATE_MIND, 28s, 37s);
+                break;
+            default:
+                break;
         }
 
-        void Reset() override
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    Creature* FindFriendlyCreature() const
+    {
+        Creature* target = nullptr;
+        Acore::MostHPMissingInRange u_check(me, 60.0f, 0);
+        Acore::CreatureLastSearcher<Acore::MostHPMissingInRange> searcher(me, target, u_check);
+        Cell::VisitObjects(me, searcher, 60.0f);
+        return target;
+    }
+};
+
+struct npc_captain_brandon : public npc_argent_captainAI
+{
+    npc_captain_brandon(Creature* creature) : npc_argent_captainAI(creature)
+    {
+    }
+
+    void Reset() override
+    {
+        npc_argent_captainAI::Reset();
+        events.Reset();
+        events.ScheduleEvent(EVENT_BRANDON_CRUSADER_STRIKE, 6s, 10s);
+        events.ScheduleEvent(EVENT_BRANDON_DIVINE_SHIELD, 500ms);
+        events.ScheduleEvent(EVENT_BRANDON_JUDGEMENT_OF_COMMAND, 8s, 13s);
+        if (IsUndead)
+            events.ScheduleEvent(EVENT_BRANDON_HAMMER_OF_BETRAYAL, 25s, 30s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = events.ExecuteEvent())
         {
-            npc_argent_captainAI::Reset();
-            Events.Reset();
-            Events.ScheduleEvent(EVENT_ARNATH_FLASH_HEAL, 4s, 7s);
-            Events.ScheduleEvent(EVENT_ARNATH_PW_SHIELD, 8s, 14s);
-            Events.ScheduleEvent(EVENT_ARNATH_SMITE, 3s, 6s);
-            if (Is25ManRaid() && IsUndead)
-                Events.ScheduleEvent(EVENT_ARNATH_DOMINATE_MIND, 22s, 27s);
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            Events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (Events.ExecuteEvent())
+            switch (eventId)
             {
-                case EVENT_ARNATH_FLASH_HEAL:
-                    if (Creature* target = FindFriendlyCreature())
-                        DoCast(target, SPELL_FLASH_HEAL);
-                    Events.ScheduleEvent(EVENT_ARNATH_FLASH_HEAL, 6s, 9s);
+                case EVENT_BRANDON_CRUSADER_STRIKE:
+                    DoCastVictim(SPELL_CRUSADER_STRIKE);
+                    events.ScheduleEvent(EVENT_BRANDON_CRUSADER_STRIKE, 6s, 12s);
                     break;
-                case EVENT_ARNATH_PW_SHIELD:
-                    {
-                        std::list<Creature*> targets = DoFindFriendlyMissingBuff(40.0f, SPELL_POWER_WORD_SHIELD);
-                        if (!targets.empty())
-                            DoCast(Acore::Containers::SelectRandomContainerElement(targets), SPELL_POWER_WORD_SHIELD);
-                        Events.ScheduleEvent(EVENT_ARNATH_PW_SHIELD, 15s, 20s);
-                        break;
-                    }
-                case EVENT_ARNATH_SMITE:
-                    DoCastVictim(SPELL_SMITE);
-                    Events.ScheduleEvent(EVENT_ARNATH_SMITE, 4s, 7s);
+                case EVENT_BRANDON_DIVINE_SHIELD:
+                    if (HealthBelowPct(20))
+                        DoCast(me, SPELL_DIVINE_SHIELD);
+
+                    events.ScheduleEvent(EVENT_BRANDON_DIVINE_SHIELD, 500ms);
                     break;
-                case EVENT_ARNATH_DOMINATE_MIND:
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false, -SPELL_DOMINATE_MIND))
-                        DoCast(target, SPELL_DOMINATE_MIND);
-                    Events.ScheduleEvent(EVENT_ARNATH_DOMINATE_MIND, 28s, 37s);
+                case EVENT_BRANDON_JUDGEMENT_OF_COMMAND:
+                    DoCastVictim(SPELL_JUDGEMENT_OF_COMMAND);
+                    events.ScheduleEvent(EVENT_BRANDON_JUDGEMENT_OF_COMMAND, 8s, 13s);
+                    break;
+                case EVENT_BRANDON_HAMMER_OF_BETRAYAL:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false))
+                        DoCast(target, SPELL_HAMMER_OF_BETRAYAL);
+
+                    events.ScheduleEvent(EVENT_BRANDON_HAMMER_OF_BETRAYAL, 45s, 60s);
                     break;
                 default:
                     break;
             }
-
-            DoMeleeAttackIfReady();
         }
 
-    private:
-        Creature* FindFriendlyCreature() const
-        {
-            Creature* target = nullptr;
-            Acore::MostHPMissingInRange u_check(me, 60.0f, 0);
-            Acore::CreatureLastSearcher<Acore::MostHPMissingInRange> searcher(me, target, u_check);
-            Cell::VisitObjects(me, searcher, 60.0f);
-            return target;
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_captain_arnathAI>(creature);
+        DoMeleeAttackIfReady();
     }
 };
 
-class npc_captain_brandon : public CreatureScript
+struct npc_captain_grondel : public npc_argent_captainAI
 {
-public:
-    npc_captain_brandon() : CreatureScript("npc_captain_brandon") { }
-
-    struct npc_captain_brandonAI : public npc_argent_captainAI
+    npc_captain_grondel(Creature* creature) : npc_argent_captainAI(creature)
     {
-        npc_captain_brandonAI(Creature* creature) : npc_argent_captainAI(creature)
+    }
+
+    void Reset() override
+    {
+        npc_argent_captainAI::Reset();
+        events.Reset();
+        events.ScheduleEvent(EVENT_GRONDEL_CHARGE_CHECK, 500ms);
+        events.ScheduleEvent(EVENT_GRONDEL_MORTAL_STRIKE, 8s, 14s);
+        events.ScheduleEvent(EVENT_GRONDEL_SUNDER_ARMOR, 3s, 12s);
+        if (IsUndead)
+            events.ScheduleEvent(EVENT_GRONDEL_CONFLAGRATION, 12s, 17s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = events.ExecuteEvent())
         {
-        }
-
-        void Reset() override
-        {
-            npc_argent_captainAI::Reset();
-            Events.Reset();
-            Events.ScheduleEvent(EVENT_BRANDON_CRUSADER_STRIKE, 6s, 10s);
-            Events.ScheduleEvent(EVENT_BRANDON_DIVINE_SHIELD, 500ms);
-            Events.ScheduleEvent(EVENT_BRANDON_JUDGEMENT_OF_COMMAND, 8s, 13s);
-            if (IsUndead)
-                Events.ScheduleEvent(EVENT_BRANDON_HAMMER_OF_BETRAYAL, 25s, 30s);
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            Events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            while (uint32 eventId = Events.ExecuteEvent())
+            switch (eventId)
             {
-                switch (eventId)
-                {
-                    case EVENT_BRANDON_CRUSADER_STRIKE:
-                        DoCastVictim(SPELL_CRUSADER_STRIKE);
-                        Events.ScheduleEvent(EVENT_BRANDON_CRUSADER_STRIKE, 6s, 12s);
-                        break;
-                    case EVENT_BRANDON_DIVINE_SHIELD:
-                        if (HealthBelowPct(20))
-                            DoCast(me, SPELL_DIVINE_SHIELD);
-                        Events.ScheduleEvent(EVENT_BRANDON_DIVINE_SHIELD, 500ms);
-                        break;
-                    case EVENT_BRANDON_JUDGEMENT_OF_COMMAND:
-                        DoCastVictim(SPELL_JUDGEMENT_OF_COMMAND);
-                        Events.ScheduleEvent(EVENT_BRANDON_JUDGEMENT_OF_COMMAND, 8s, 13s);
-                        break;
-                    case EVENT_BRANDON_HAMMER_OF_BETRAYAL:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false))
-                            DoCast(target, SPELL_HAMMER_OF_BETRAYAL);
-                        Events.ScheduleEvent(EVENT_BRANDON_HAMMER_OF_BETRAYAL, 45s, 60s);
-                        break;
-                    default:
-                        break;
-                }
+                case EVENT_GRONDEL_CHARGE_CHECK:
+                    DoCastVictim(SPELL_CHARGE);
+                    events.ScheduleEvent(EVENT_GRONDEL_CHARGE_CHECK, 500ms);
+                    break;
+                case EVENT_GRONDEL_MORTAL_STRIKE:
+                    DoCastVictim(SPELL_MORTAL_STRIKE);
+                    events.ScheduleEvent(EVENT_GRONDEL_MORTAL_STRIKE, 10s, 15s);
+                    break;
+                case EVENT_GRONDEL_SUNDER_ARMOR:
+                    DoCastVictim(SPELL_SUNDER_ARMOR);
+                    events.ScheduleEvent(EVENT_GRONDEL_SUNDER_ARMOR, 5s, 17s);
+                    break;
+                case EVENT_GRONDEL_CONFLAGRATION:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true))
+                        DoCast(target, SPELL_CONFLAGRATION);
+
+                    events.ScheduleEvent(EVENT_GRONDEL_CONFLAGRATION, 10s, 15s);
+                    break;
+                default:
+                    break;
             }
-
-            DoMeleeAttackIfReady();
         }
-    };
 
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_captain_brandonAI>(creature);
+        DoMeleeAttackIfReady();
     }
 };
 
-class npc_captain_grondel : public CreatureScript
+struct npc_captain_rupert : public npc_argent_captainAI
 {
-public:
-    npc_captain_grondel() : CreatureScript("npc_captain_grondel") { }
-
-    struct npc_captain_grondelAI : public npc_argent_captainAI
+    npc_captain_rupert(Creature* creature) : npc_argent_captainAI(creature)
     {
-        npc_captain_grondelAI(Creature* creature) : npc_argent_captainAI(creature)
+    }
+
+    void Reset() override
+    {
+        npc_argent_captainAI::Reset();
+        events.Reset();
+        events.ScheduleEvent(EVENT_RUPERT_FEL_IRON_BOMB, 15s, 20s);
+        events.ScheduleEvent(EVENT_RUPERT_MACHINE_GUN, 25s, 30s);
+        events.ScheduleEvent(EVENT_RUPERT_ROCKET_LAUNCH, 10s, 15s);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        while (uint32 eventId = events.ExecuteEvent())
         {
-        }
-
-        void Reset() override
-        {
-            npc_argent_captainAI::Reset();
-            Events.Reset();
-            Events.ScheduleEvent(EVENT_GRONDEL_CHARGE_CHECK, 500ms);
-            Events.ScheduleEvent(EVENT_GRONDEL_MORTAL_STRIKE, 8s, 14s);
-            Events.ScheduleEvent(EVENT_GRONDEL_SUNDER_ARMOR, 3s, 12s);
-            if (IsUndead)
-                Events.ScheduleEvent(EVENT_GRONDEL_CONFLAGRATION, 12s, 17s);
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            Events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            while (uint32 eventId = Events.ExecuteEvent())
+            switch (eventId)
             {
-                switch (eventId)
-                {
-                    case EVENT_GRONDEL_CHARGE_CHECK:
-                        DoCastVictim(SPELL_CHARGE);
-                        Events.ScheduleEvent(EVENT_GRONDEL_CHARGE_CHECK, 500ms);
-                        break;
-                    case EVENT_GRONDEL_MORTAL_STRIKE:
-                        DoCastVictim(SPELL_MORTAL_STRIKE);
-                        Events.ScheduleEvent(EVENT_GRONDEL_MORTAL_STRIKE, 10s, 15s);
-                        break;
-                    case EVENT_GRONDEL_SUNDER_ARMOR:
-                        DoCastVictim(SPELL_SUNDER_ARMOR);
-                        Events.ScheduleEvent(EVENT_GRONDEL_SUNDER_ARMOR, 5s, 17s);
-                        break;
-                    case EVENT_GRONDEL_CONFLAGRATION:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true))
-                            DoCast(target, SPELL_CONFLAGRATION);
-                        Events.ScheduleEvent(EVENT_GRONDEL_CONFLAGRATION, 10s, 15s);
-                        break;
-                    default:
-                        break;
-                }
+                case EVENT_RUPERT_FEL_IRON_BOMB:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
+                        DoCast(target, SelectSpell(SPELL_FEL_IRON_BOMB_NORMAL, SPELL_FEL_IRON_BOMB_UNDEAD));
+
+                    events.ScheduleEvent(EVENT_RUPERT_FEL_IRON_BOMB, 15s, 20s);
+                    break;
+                case EVENT_RUPERT_MACHINE_GUN:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false, false))
+                        DoCast(target, SelectSpell(SPELL_MACHINE_GUN_NORMAL, SPELL_MACHINE_GUN_UNDEAD));
+
+                    events.ScheduleEvent(EVENT_RUPERT_MACHINE_GUN, 25s, 30s);
+                    break;
+                case EVENT_RUPERT_ROCKET_LAUNCH:
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false, false))
+                        DoCast(target, SelectSpell(SPELL_ROCKET_LAUNCH_NORMAL, SPELL_ROCKET_LAUNCH_UNDEAD));
+
+                    events.ScheduleEvent(EVENT_RUPERT_ROCKET_LAUNCH, 10s, 15s);
+                    break;
+                default:
+                    break;
             }
-
-            DoMeleeAttackIfReady();
         }
-    };
 
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_captain_grondelAI>(creature);
+        DoMeleeAttackIfReady();
     }
 };
 
-class npc_captain_rupert : public CreatureScript
+enum FrostwingVrykul
 {
-public:
-    npc_captain_rupert() : CreatureScript("npc_captain_rupert") { }
+    // Ymirjar Huntress
+    SPELL_ICE_TRAP                      = 71249,
+    SPELL_RAPID_SHOT                    = 71251,
+    SPELL_VOLLEY                        = 71252,
+    SPELL_VOLLEY_DAMAGE                 = 41089,
+    SPELL_HUNTRESS_SHOOT                = 71253,
+    SPELL_SUMMON_WARHAWK                = 71705,
 
-    struct npc_captain_rupertAI : public npc_argent_captainAI
-    {
-        npc_captain_rupertAI(Creature* creature) : npc_argent_captainAI(creature)
-        {
-        }
+    // Ymirjar Warlord
+    SPELL_WHIRLWIND                     = 41056,
 
-        void Reset() override
-        {
-            npc_argent_captainAI::Reset();
-            Events.Reset();
-            Events.ScheduleEvent(EVENT_RUPERT_FEL_IRON_BOMB, 15s, 20s);
-            Events.ScheduleEvent(EVENT_RUPERT_MACHINE_GUN, 25s, 30s);
-            Events.ScheduleEvent(EVENT_RUPERT_ROCKET_LAUNCH, 10s, 15s);
-        }
+    // Ymirjar Battle-Maiden
+    SPELL_BARBARIC_STRIKE               = 71257,
+    SPELL_ADRENALINE_RUSH               = 71258,
 
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
+    // Ymirjar Frostbinder
+    SPELL_ARCTIC_CHILL                  = 71270,
+    SPELL_FROZEN_ORB                    = 71274,
+    SPELL_FROZEN_ORB_MISSILE            = 71285,
+    SPELL_TWISTED_WINDS                 = 71306,
 
-            Events.Update(diff);
+    // Ymirjar Deathbringer
+    SPELL_SUMMON_UNDEAD                 = 69516,
+    SPELL_EMPOWERED_SHADOW_BOLT         = 69528,
+    SPELL_AWAKEN_YMIRJAR_FALLEN         = 71302,
 
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            while (uint32 eventId = Events.ExecuteEvent())
-            {
-                switch (eventId)
-                {
-                    case EVENT_RUPERT_FEL_IRON_BOMB:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
-                            DoCast(target, SPELL_FEL_IRON_BOMB);
-                        Events.ScheduleEvent(EVENT_RUPERT_FEL_IRON_BOMB, 15s, 20s);
-                        break;
-                    case EVENT_RUPERT_MACHINE_GUN:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false, false))
-                            DoCast(target, SPELL_MACHINE_GUN);
-                        Events.ScheduleEvent(EVENT_RUPERT_MACHINE_GUN, 25s, 30s);
-                        break;
-                    case EVENT_RUPERT_ROCKET_LAUNCH:
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false, false))
-                            DoCast(target, SPELL_ROCKET_LAUNCH);
-                        Events.ScheduleEvent(EVENT_RUPERT_ROCKET_LAUNCH, 10s, 15s);
-                        break;
-                    default:
-                        break;
-                }
-            }
-
-            DoMeleeAttackIfReady();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_captain_rupertAI>(creature);
-    }
-};
-
-enum FrostwingVrykl
-{
+    // Ymirjar Frostbinder and Deathbringer
     SPELL_SPIRIT_STREAM                 = 69929,
 
     NPC_INVISIBLE_STALKER_3_0           = 38310
 };
 
-class npc_frostwing_vrykul : public CreatureScript
+struct npc_frostwing_vrykul : public ScriptedAI
 {
-public:
-    npc_frostwing_vrykul() : CreatureScript("npc_frostwing_vrykul") { }
-
-    struct npc_frostwing_vrykulAI : public ScriptedAI
+    npc_frostwing_vrykul(Creature* creature) : ScriptedAI(creature), _summons(me)
     {
-        npc_frostwing_vrykulAI(Creature* creature) : ScriptedAI(creature), summons(me)
-        {
-            if (me->GetEntry() == NPC_YMIRJAR_DEATHBRINGER || me->GetEntry() == NPC_YMIRJAR_FROSTBINDER || me->GetEntry() == NPC_YMIRJAR_HUNTRESS)
-                isRanged = true;
-            else
-                isRanged = false;
-        }
-
-        EventMap events;
-        EventMap events2;
-        SummonList summons;
-        bool isRanged;
-
-        void AttackStart(Unit* victim) override
-        {
-            if (me->GetEntry() == NPC_YMIRJAR_FROSTBINDER)
-                ScriptedAI::AttackStartNoMove(victim);
-            else if (isRanged)
-                ScriptedAI::AttackStartCaster(victim, 16.0f);
-            else
-                ScriptedAI::AttackStart(victim);
-        }
-
-        void JustEngagedWith(Unit* /*who*/) override
-        {
-            me->InterruptNonMeleeSpells(false);
-            me->CallForHelp(8.5f);
-            if (me->GetEntry() == NPC_YMIRJAR_FROSTBINDER)
-                me->SetHover(true);
-        }
-
-        void JustSummoned(Creature* summon) override
-        {
-            summons.Summon(summon);
-        }
-
-        void Reset() override
-        {
-            summons.DespawnAll();
-            events.Reset();
-            events2.Reset();
-            switch (me->GetEntry())
-            {
-                case NPC_YMIRJAR_HUNTRESS:
-                    events.ScheduleEvent(1, 10s, 15s); // Ice Trap
-                    events.ScheduleEvent(2, 8s, 12s); // Rapid Shot
-                    events.ScheduleEvent(3, 6s, 10s); // Volley
-                    if (me->GetMap()->Is25ManRaid())
-                        events.ScheduleEvent(4, 5s); // Summon Warhawk
-                    break;
-                case NPC_YMIRJAR_WARLORD:
-                    events.ScheduleEvent(11, 6s); // Whirlwind
-                    break;
-                case NPC_YMIRJAR_BATTLE_MAIDEN:
-                    events.ScheduleEvent(21, 3s); // Barbaric Strike
-                    events.ScheduleEvent(22, 8s, 12s); // Adrenaline Rush
-                    break;
-                case NPC_YMIRJAR_FROSTBINDER:
-                    events.ScheduleEvent(31, 0ms); // Arctic Chill
-                    events.ScheduleEvent(32, 15s, 25s); // Frozen Orb
-                    events.ScheduleEvent(33, 15s, 30s); // Twisted Winds
-                    events2.ScheduleEvent(100, 0ms); // Spirit Stream
-                    me->SetHover(false);
-                    break;
-                case NPC_YMIRJAR_DEATHBRINGER:
-                    events.ScheduleEvent(41, 2500ms); // Empowered Shadow Bolt
-                    events.ScheduleEvent(42, 5s); // Summon Undead
-                    events2.ScheduleEvent(100, 0ms); // Spirit Stream
-                    break;
-            }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!me->IsInCombat())
-            {
-                events2.Update(diff);
-                switch (events2.ExecuteEvent())
-                {
-                    case 100:
-                        if (Creature* stalker = me->FindNearestCreature(NPC_INVISIBLE_STALKER_3_0, 50.0f))
-                            me->CastSpell(stalker, SPELL_SPIRIT_STREAM, false);
-                        events2.ScheduleEvent(100, 33s);
-                        break;
-                }
-            }
-
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING) || me->HasFearAura() || me->isFrozen() || me->HasUnitState(UNIT_STATE_STUNNED) || me->HasUnitState(UNIT_STATE_CONFUSED) || ((me->GetEntry() == NPC_YMIRJAR_DEATHBRINGER || me->GetEntry() == NPC_YMIRJAR_FROSTBINDER) && me->HasUnitFlag(UNIT_FLAG_SILENCED)))
-                return;
-
-            switch (events.ExecuteEvent())
-            {
-                case 0:
-                    break;
-                case 1: // Ice Trap
-                    me->CastSpell((Unit*)nullptr, 71249, false);
-                    events.Repeat(35s, 40s);
-                    break;
-                case 2: // Rapid Shot
-                    me->CastSpell(me->GetVictim(), 71251, false);
-                    events.Repeat(25s, 30s);
-                    break;
-                case 3: // Volley
-                    {
-                        Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 35.0f, true);
-                        if (target && me->GetDistance(target) > 10.0f)
-                        {
-                            me->CastSpell(target, 71252, false);
-                            events.Repeat(25s, 35s);
-                        }
-                        else
-                            events.Repeat(2500ms);
-                    }
-                    break;
-                case 4: // Summon Warhawk
-                    me->CastSpell(me, 71705, false);
-                    break;
-                case 11: // Whirlwind
-                    me->CastSpell(me->GetVictim(), 41056, false);
-                    events.Repeat(6s);
-                    break;
-                case 21: // Barbaric Strike
-                    me->CastSpell(me->GetVictim(), 71257, false);
-                    events.Repeat(3s);
-                    break;
-                case 22: // Adrenaline Rush
-                    me->CastSpell(me, 71258, false);
-                    events.Repeat(15s, 25s);
-                    break;
-                case 31: // Arctic Chill
-                    me->CastSpell(me, 71270, true);
-                    break;
-                case 32: // Frozen Orb
-                    if (Unit* target = SelectTarget(SelectTargetMethod::MinDistance, 0, 30.0f, true))
-                        me->CastSpell(target, 71274, false);
-                    events.Repeat(40s, 50s);
-                    break;
-                case 33: // Twisted Winds
-                    me->CastSpell((Unit*)nullptr, 71306, false);
-                    events.Repeat(35s, 50s);
-                    break;
-                case 41: // Empowered Shadow Bolt
-                    me->CastSpell(me->GetVictim(), 69528, false);
-                    events.Repeat(2500ms);
-                    break;
-                case 42: // Summon Undead
-                    me->CastSpell(me->GetVictim(), 69516, false);
-                    events.Repeat(45s);
-                    break;
-                default:
-                    break;
-            }
-
-            if (me->GetEntry() == NPC_YMIRJAR_HUNTRESS && me->GetVictim() && me->GetDistance(me->GetVictim()) > 5.0f)
-                DoSpellAttackIfReady(71253); // Shoot
-            else
-                DoMeleeAttackIfReady();
-        }
-
-        void SpellHitTarget(Unit* c, SpellInfo const* spell) override
-        {
-            if (spell->Id == 71306 && c->IsCreature()) // Twisted Winds
-            {
-                Position myPos = me->GetPosition();
-                me->NearTeleportTo(c->GetPositionX(), c->GetPositionY(), c->GetPositionZ(), c->GetOrientation());
-                c->NearTeleportTo(myPos.GetPositionX(), myPos.GetPositionY(), myPos.GetPositionZ(), myPos.GetOrientation());
-
-                // Store threat values before reset
-                std::vector<std::pair<Unit*, float>> myThreats;
-                std::vector<std::pair<Unit*, float>> targetThreats;
-
-                for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
-                    if (Unit* victim = ref->GetVictim())
-                        myThreats.push_back({victim, ref->GetThreat()});
-
-                for (ThreatReference const* ref : c->GetThreatMgr().GetUnsortedThreatList())
-                    if (Unit* victim = ref->GetVictim())
-                        targetThreats.push_back({victim, ref->GetThreat()});
-
-                DoResetThreatList();
-                for (auto const& pair : targetThreats)
-                    me->GetThreatMgr().AddThreat(pair.first, pair.second);
-
-                c->GetThreatMgr().ResetAllThreat();
-                for (auto const& pair : myThreats)
-                    c->GetThreatMgr().AddThreat(pair.first, pair.second);
-            }
-        }
-
-        bool CanAIAttack(Unit const* target) const override
-        {
-            // do not see targets inside Frostwing Halls when we are not there
-            return (me->GetPositionY() > 2660.0f) == (target->GetPositionY() > 2660.0f);
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_frostwing_vrykulAI>(creature);
+        _isRanged = me->GetEntry() == NPC_YMIRJAR_DEATHBRINGER || me->GetEntry() == NPC_YMIRJAR_FROSTBINDER || me->GetEntry() == NPC_YMIRJAR_HUNTRESS;
     }
+
+    void AttackStart(Unit* victim) override
+    {
+        if (me->GetEntry() == NPC_YMIRJAR_FROSTBINDER)
+            ScriptedAI::AttackStartNoMove(victim);
+        else if (_isRanged)
+            ScriptedAI::AttackStartCaster(victim, 16.0f);
+        else
+            ScriptedAI::AttackStart(victim);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        me->InterruptNonMeleeSpells(false);
+        me->CallForHelp(8.5f);
+        if (me->GetEntry() == NPC_YMIRJAR_FROSTBINDER)
+            me->SetHover(true);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+    }
+
+    void Reset() override
+    {
+        _summons.DespawnAll();
+        events.Reset();
+        _outOfCombatEvents.Reset();
+        switch (me->GetEntry())
+        {
+            case NPC_YMIRJAR_HUNTRESS:
+                events.ScheduleEvent(EVENT_HUNTRESS_ICE_TRAP, 10s, 15s);
+                events.ScheduleEvent(EVENT_HUNTRESS_RAPID_SHOT, 8s, 12s);
+                events.ScheduleEvent(EVENT_HUNTRESS_VOLLEY, 6s, 10s);
+                if (Is25ManRaid())
+                    events.ScheduleEvent(EVENT_HUNTRESS_SUMMON_WARHAWK, 5s);
+
+                break;
+            case NPC_YMIRJAR_WARLORD:
+                events.ScheduleEvent(EVENT_WARLORD_WHIRLWIND, 6s);
+                break;
+            case NPC_YMIRJAR_BATTLE_MAIDEN:
+                events.ScheduleEvent(EVENT_MAIDEN_BARBARIC_STRIKE, 3s);
+                events.ScheduleEvent(EVENT_MAIDEN_ADRENALINE_RUSH, 8s, 12s);
+                break;
+            case NPC_YMIRJAR_FROSTBINDER:
+                events.ScheduleEvent(EVENT_FROSTBINDER_ARCTIC_CHILL, 0ms);
+                events.ScheduleEvent(EVENT_FROSTBINDER_FROZEN_ORB, 15s, 25s);
+                events.ScheduleEvent(EVENT_FROSTBINDER_TWISTED_WINDS, 15s, 30s);
+                _outOfCombatEvents.ScheduleEvent(EVENT_SPIRIT_STREAM, 0ms);
+                me->SetHover(false);
+                break;
+            case NPC_YMIRJAR_DEATHBRINGER:
+                events.ScheduleEvent(EVENT_DEATHBRINGER_SHADOW_BOLT, 2500ms);
+                events.ScheduleEvent(EVENT_DEATHBRINGER_SUMMON_UNDEAD, 5s);
+                _outOfCombatEvents.ScheduleEvent(EVENT_SPIRIT_STREAM, 0ms);
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!me->IsInCombat())
+        {
+            _outOfCombatEvents.Update(diff);
+            switch (_outOfCombatEvents.ExecuteEvent())
+            {
+                case EVENT_SPIRIT_STREAM:
+                    if (Creature* stalker = me->FindNearestCreature(NPC_INVISIBLE_STALKER_3_0, 50.0f))
+                        DoCast(stalker, SPELL_SPIRIT_STREAM);
+
+                    _outOfCombatEvents.ScheduleEvent(EVENT_SPIRIT_STREAM, 33s);
+                    break;
+            }
+        }
+
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING) || me->HasFearAura() || me->isFrozen() || me->HasUnitState(UNIT_STATE_STUNNED) || me->HasUnitState(UNIT_STATE_CONFUSED) || ((me->GetEntry() == NPC_YMIRJAR_DEATHBRINGER || me->GetEntry() == NPC_YMIRJAR_FROSTBINDER) && me->HasUnitFlag(UNIT_FLAG_SILENCED)))
+            return;
+
+        switch (events.ExecuteEvent())
+        {
+            case EVENT_HUNTRESS_ICE_TRAP:
+                DoCastAOE(SPELL_ICE_TRAP);
+                events.Repeat(35s, 40s);
+                break;
+            case EVENT_HUNTRESS_RAPID_SHOT:
+                DoCastVictim(SPELL_RAPID_SHOT);
+                events.Repeat(25s, 30s);
+                break;
+            case EVENT_HUNTRESS_VOLLEY:
+                {
+                    Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 35.0f, true);
+                    if (target && me->GetDistance(target) > 10.0f)
+                    {
+                        DoCast(target, SPELL_VOLLEY);
+                        events.Repeat(25s, 35s);
+                    }
+                    else
+                        events.Repeat(2500ms);
+                }
+                break;
+            case EVENT_HUNTRESS_SUMMON_WARHAWK:
+                DoCastSelf(SPELL_SUMMON_WARHAWK);
+                break;
+            case EVENT_WARLORD_WHIRLWIND:
+                DoCastVictim(SPELL_WHIRLWIND);
+                events.Repeat(6s);
+                break;
+            case EVENT_MAIDEN_BARBARIC_STRIKE:
+                DoCastVictim(SPELL_BARBARIC_STRIKE);
+                events.Repeat(3s);
+                break;
+            case EVENT_MAIDEN_ADRENALINE_RUSH:
+                DoCastSelf(SPELL_ADRENALINE_RUSH);
+                events.Repeat(15s, 25s);
+                break;
+            case EVENT_FROSTBINDER_ARCTIC_CHILL:
+                DoCastSelf(SPELL_ARCTIC_CHILL, true);
+                break;
+            case EVENT_FROSTBINDER_FROZEN_ORB:
+                if (Unit* target = SelectTarget(SelectTargetMethod::MinDistance, 0, 30.0f, true))
+                    DoCast(target, SPELL_FROZEN_ORB);
+
+                events.Repeat(40s, 50s);
+                break;
+            case EVENT_FROSTBINDER_TWISTED_WINDS:
+                DoCastAOE(SPELL_TWISTED_WINDS);
+                events.Repeat(35s, 50s);
+                break;
+            case EVENT_DEATHBRINGER_SHADOW_BOLT:
+                DoCastVictim(SPELL_EMPOWERED_SHADOW_BOLT);
+                events.Repeat(2500ms);
+                break;
+            case EVENT_DEATHBRINGER_SUMMON_UNDEAD:
+                DoCastVictim(SPELL_SUMMON_UNDEAD);
+                events.Repeat(45s);
+                break;
+            default:
+                break;
+        }
+
+        if (me->GetEntry() == NPC_YMIRJAR_HUNTRESS && me->GetVictim() && me->GetDistance(me->GetVictim()) > 5.0f)
+            DoSpellAttackIfReady(SPELL_HUNTRESS_SHOOT);
+        else
+            DoMeleeAttackIfReady();
+    }
+
+    void SpellHitTarget(Unit* c, SpellInfo const* spell) override
+    {
+        if (spell->Id == SPELL_TWISTED_WINDS && c->IsCreature())
+        {
+            Position myPos = me->GetPosition();
+            me->NearTeleportTo(c->GetPositionX(), c->GetPositionY(), c->GetPositionZ(), c->GetOrientation());
+            c->NearTeleportTo(myPos.GetPositionX(), myPos.GetPositionY(), myPos.GetPositionZ(), myPos.GetOrientation());
+
+            // Store threat values before reset
+            std::vector<std::pair<Unit*, float>> myThreats;
+            std::vector<std::pair<Unit*, float>> targetThreats;
+
+            for (ThreatReference const* ref : me->GetThreatMgr().GetUnsortedThreatList())
+                if (Unit* victim = ref->GetVictim())
+                    myThreats.push_back({victim, ref->GetThreat()});
+
+            for (ThreatReference const* ref : c->GetThreatMgr().GetUnsortedThreatList())
+                if (Unit* victim = ref->GetVictim())
+                    targetThreats.push_back({victim, ref->GetThreat()});
+
+            DoResetThreatList();
+            for (auto const& pair : targetThreats)
+                me->GetThreatMgr().AddThreat(pair.first, pair.second);
+
+            c->GetThreatMgr().ResetAllThreat();
+            for (auto const& pair : myThreats)
+                c->GetThreatMgr().AddThreat(pair.first, pair.second);
+        }
+    }
+
+    bool CanAIAttack(Unit const* target) const override
+    {
+        // do not see targets inside Frostwing Halls when we are not there
+        return (me->GetPositionY() > 2660.0f) == (target->GetPositionY() > 2660.0f);
+    }
+
+private:
+    EventMap _outOfCombatEvents;
+    SummonList _summons;
+    bool _isRanged;
 };
 
-class npc_impaling_spear : public CreatureScript
+struct npc_impaling_spear : public NullCreatureAI
 {
-public:
-    npc_impaling_spear() : CreatureScript("npc_impaling_spear") { }
-
-    struct npc_impaling_spearAI : public NullCreatureAI
+    npc_impaling_spear(Creature* creature) : NullCreatureAI(creature)
     {
-        npc_impaling_spearAI(Creature* creature) : NullCreatureAI(creature)
-        {
-        }
+    }
 
-        void Reset() override
-        {
-            me->SetReactState(REACT_PASSIVE);
-            _vehicleCheckTimer = 500;
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (_vehicleCheckTimer <= diff)
-            {
-                _vehicleCheckTimer = 500;
-                if (!me->GetVehicle())
-                    me->DespawnOrUnsummon(100ms);
-            }
-            else
-                _vehicleCheckTimer -= diff;
-        }
-
-        uint32 _vehicleCheckTimer;
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
+    void Reset() override
     {
-        return GetIcecrownCitadelAI<npc_impaling_spearAI>(creature);
+        me->SetReactState(REACT_PASSIVE);
+        scheduler.CancelAll();
+        scheduler.Schedule(500ms, [this](TaskContext context)
+        {
+            if (!me->GetVehicle())
+                me->DespawnOrUnsummon(100ms);
+
+            context.Repeat();
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        scheduler.Update(diff);
     }
 };
 
@@ -1973,30 +2001,29 @@ public:
 
         void Reset() override
         {
-            _events.Reset();
+            events.Reset();
             if (_instance->GetBossState(DATA_PROFESSOR_PUTRICIDE) == DONE &&
                     _instance->GetBossState(DATA_BLOOD_QUEEN_LANA_THEL) == DONE &&
                     _instance->GetBossState(DATA_SINDRAGOSA) == DONE)
-                _events.ScheduleEvent(EVENT_SOUL_MISSILE, 1s, 6s);
+                events.ScheduleEvent(EVENT_SOUL_MISSILE, 1s, 6s);
         }
 
         void UpdateAI(uint32 diff) override
         {
-            if (_events.Empty())
+            if (events.Empty())
                 return;
 
-            _events.Update(diff);
+            events.Update(diff);
 
-            if (_events.ExecuteEvent() == EVENT_SOUL_MISSILE)
+            if (events.ExecuteEvent() == EVENT_SOUL_MISSILE)
             {
                 DoCastAOE(SPELL_SOUL_MISSILE);
-                _events.ScheduleEvent(EVENT_SOUL_MISSILE, 5s, 7s);
+                events.ScheduleEvent(EVENT_SOUL_MISSILE, 5s, 7s);
             }
         }
 
     private:
         InstanceScript* _instance;
-        EventMap _events;
     };
 
     CreatureAI* GetAI(Creature* creature) const override
@@ -2010,17 +2037,10 @@ public:
     }
 };
 
-// 10.0f was not a distance problem: GetDistance subtracts both combat reaches,
-// so all four entrance darkfallen are 6.58 to 9.26 yd effective. The advisor
-// (spawn 201479) was lost to cell granularity - Cell::VisitObjects falls back to
-// the standing cell alone when the area collapses to one, and radius 10 leaves
-// only cell (188, 214) while 201479 sits in (187, 214). 15.0f spans both.
-// Do not raise it: the nearest non-pack creature is 18.76 yd after reaches, and
-// the pack one floor up is 7.7 to 8.8 yd out in 2D, excluded only because
-// GetDistance is 3D.
+// At 10.0f Cell::VisitObjects stays in the orb's own cell and misses the advisor standing in the next one.
+// Keep it below 18.0f, the nearest creature outside the pack is 18.76 yd away.
 float const ORB_CONTROLLER_MINION_RANGE = 15.0f;
 
-// Every darkfallen entry carried SMART_ACTION_CALL_FOR_HELP with param1 = 19.
 float const CALL_FOR_HELP_RADIUS = 19.0f;
 
 class ICCOrbControllerMinionSearch
@@ -2053,7 +2073,7 @@ private:
     float _range;
 };
 
-std::vector<uint32> DarkFallensEmotes =
+std::vector<uint32> const DarkFallensEmotes =
 {
     EMOTE_ONESHOT_TALK,
     EMOTE_ONESHOT_EXCLAMATION,
@@ -2070,7 +2090,7 @@ struct npc_icc_orb_controller : public ScriptedAI
 
     void Reset() override
     {
-        _scheduler.Schedule(1s, [this](TaskContext /*initialize*/)
+        scheduler.Schedule(1s, [this](TaskContext /*initialize*/)
             {
                 std::vector<Creature*> creatures;
                 ICCOrbControllerMinionSearch check(me, false, ORB_CONTROLLER_MINION_RANGE);
@@ -2092,7 +2112,7 @@ struct npc_icc_orb_controller : public ScriptedAI
 
     void ScheduleVisualChannel(bool evading)
     {
-        _scheduler.Schedule(evading ? 5s : 1s, [this](TaskContext visual)
+        scheduler.Schedule(evading ? 5s : 1s, [this](TaskContext visual)
             {
                 if (_minionGuids.empty())
                     return;
@@ -2108,22 +2128,11 @@ struct npc_icc_orb_controller : public ScriptedAI
 
     void UpdateValidGuids()
     {
-        for (GuidVector::iterator itr = _minionGuids.begin(); itr != _minionGuids.end();)
+        std::erase_if(_minionGuids, [this](ObjectGuid const& guid)
         {
-            if (Unit* minion = ObjectAccessor::GetUnit(*me, (*itr)))
-            {
-                if (!minion->IsAlive())
-                {
-                    itr = _minionGuids.erase(itr);
-                    continue;
-                }
-
-                ++itr;
-            }
-            // Is not in world anymore
-            else
-                itr = _minionGuids.erase(itr);
-        }
+            Unit* minion = ObjectAccessor::GetUnit(*me, guid);
+            return !minion || !minion->IsAlive();
+        });
     }
 
     void SpellHit(Unit* caster, SpellInfo const* spellInfo) override
@@ -2143,14 +2152,11 @@ struct npc_icc_orb_controller : public ScriptedAI
             return;
 
         _isInCombat = true;
-        _scheduler.CancelAll();
+        scheduler.CancelAll();
         if (_minionGuids.empty())
             return;
 
-        // CreatureAI::DoZoneInCombat() replaces "me" with the creature passed in,
-        // so calling it with the puller only re-engaged the puller and left the
-        // rest of the pack out of combat. Assist on its target instead, the same
-        // way CallOfHelpCreatureInRangeDo does.
+        // DoZoneInCombat(darkfallen) would only engage the puller, so the rest of the pack assists on its target
         Unit* target = darkfallen->GetVictim();
         if (!target)
             target = darkfallen->GetThreatMgr().GetAnyTarget();
@@ -2181,7 +2187,7 @@ struct npc_icc_orb_controller : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
-        _scheduler.Update(diff);
+        scheduler.Update(diff);
 
         if (_isInCombat)
         {
@@ -2192,7 +2198,6 @@ struct npc_icc_orb_controller : public ScriptedAI
     }
 
 private:
-    TaskScheduler _scheduler;
     GuidVector _minionGuids;
     bool _isInCombat;
     bool _isLongRepeat;
@@ -2207,8 +2212,8 @@ struct DarkFallenAI : public ScriptedAI
     void Reset() override
     {
         IsDoingEmotes = me->GetWaypointPath() ? false : true;
-        Scheduler.CancelAll();
-        Scheduler.SetValidator([this]
+        scheduler.CancelAll();
+        scheduler.SetValidator([this]
             {
                 return !me->HasUnitState(UNIT_STATE_CASTING);
             })
@@ -2229,7 +2234,7 @@ struct DarkFallenAI : public ScriptedAI
                             DoCast(friendly, SPELL_POLYMORPH_ALLY);
                         }
                     }
-                    Scheduler.Schedule(1s, [this](TaskContext /*emote*/)
+                    scheduler.Schedule(1s, [this](TaskContext /*emote*/)
                         {
                             me->HandleEmoteCommand(Acore::Containers::SelectRandomContainerElement(DarkFallensEmotes));
                         });
@@ -2256,7 +2261,7 @@ struct DarkFallenAI : public ScriptedAI
     void JustEngagedWith(Unit* /*who*/) override
     {
         IsDoingEmotes = false;
-        Scheduler.CancelAll();
+        scheduler.CancelAll();
         ScheduleSpells();
 
         if (Unit* trigger = ObjectAccessor::GetUnit(*me, TriggerGuid))
@@ -2290,7 +2295,7 @@ struct DarkFallenAI : public ScriptedAI
         if (!UpdateVictim() && !IsDoingEmotes)
             return;
 
-        Scheduler.Update(diff);
+        scheduler.Update(diff);
 
         if (AttackSpellId)
             DoSpellAttackIfReady(AttackSpellId);
@@ -2299,7 +2304,6 @@ struct DarkFallenAI : public ScriptedAI
     }
 
 protected:
-    TaskScheduler Scheduler;
     ObjectGuid TriggerGuid;
     bool IsDoingEmotes;
     uint32 AttackSpellId;
@@ -2311,7 +2315,7 @@ struct npc_darkfallen_blood_knight : public DarkFallenAI
 
     void ScheduleSpells() override
     {
-        Scheduler.Schedule(500ms, [this](TaskContext /*context*/)
+        scheduler.Schedule(500ms, [this](TaskContext /*context*/)
             {
                 DoCastSelf(SPELL_VAMPIRIC_AURA);
             })
@@ -2335,7 +2339,7 @@ struct npc_darkfallen_noble : public DarkFallenAI
     void ScheduleSpells() override
     {
         AttackSpellId = SPELL_SHADOW_BOLT;
-        Scheduler.Schedule(500ms, [this](TaskContext /*context*/)
+        scheduler.Schedule(500ms, [this](TaskContext /*context*/)
             {
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, true, false, -SPELL_CHAINS_OF_SHADOW))
                     DoCast(target, SPELL_CHAINS_OF_SHADOW);
@@ -2359,7 +2363,7 @@ struct npc_vampiric_fiend : public ScriptedAI
     void JustEngagedWith(Unit* /*who*/) override
     {
         DoCastSelf(SPELL_DISEASE_CLOUD);
-        _scheduler.Schedule(9s, [this](TaskContext /*leechingRoot*/)
+        scheduler.Schedule(9s, [this](TaskContext /*leechingRoot*/)
             {
                 DoCastVictim(SPELL_LEECHING_ROOT);
             })
@@ -2371,7 +2375,7 @@ struct npc_vampiric_fiend : public ScriptedAI
 
     void EnterEvadeMode(EvadeReason /*why*/) override
     {
-        _scheduler.CancelAll();
+        scheduler.CancelAll();
         me->DespawnOrUnsummon();
     }
 
@@ -2380,13 +2384,10 @@ struct npc_vampiric_fiend : public ScriptedAI
         if (!UpdateVictim())
             return;
 
-        _scheduler.Update(diff);
+        scheduler.Update(diff);
 
         DoMeleeAttackIfReady();
     }
-
-private:
-    TaskScheduler _scheduler;
 };
 
 // 37664 - Darkfallen Archmage
@@ -2397,7 +2398,7 @@ struct npc_darkfallen_archmage : public DarkFallenAI
     void ScheduleSpells() override
     {
         AttackSpellId = SPELL_FIREBALL;
-        Scheduler.Schedule(1s, [this](TaskContext amplifyMagic)
+        scheduler.Schedule(1s, [this](TaskContext amplifyMagic)
             {
                 if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
                     DoCast(target, SPELL_AMPLIFY_MAGIC);
@@ -2426,7 +2427,7 @@ struct npc_darkfallen_advisor : public DarkFallenAI
 
     void ScheduleSpells() override
     {
-        Scheduler.Schedule(8s, [this](TaskContext lichSlap)
+        scheduler.Schedule(8s, [this](TaskContext lichSlap)
             {
                 DoCastVictim(SPELL_LICH_SLAP);
                 lichSlap.Repeat(12s);
@@ -2448,7 +2449,7 @@ struct npc_darkfallen_tactician : public DarkFallenAI
 
     void ScheduleSpells() override
     {
-        Scheduler.Schedule(8s, [this](TaskContext unholyStrike)
+        scheduler.Schedule(8s, [this](TaskContext unholyStrike)
             {
                 DoCastVictim(SPELL_UNHOLY_STRIKE);
                 unholyStrike.Repeat(8s, 11s);
@@ -2726,7 +2727,7 @@ class spell_icc_stoneform_aura : public AuraScript
             target->SetReactState(REACT_PASSIVE);
             target->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             target->SetImmuneToPC(true);
-            target->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_CUSTOM_SPELL_02);
+            target->SetEmoteState(EMOTE_STATE_CUSTOM_SPELL_02);
         }
     }
 
@@ -2737,7 +2738,7 @@ class spell_icc_stoneform_aura : public AuraScript
             target->SetReactState(REACT_AGGRESSIVE);
             target->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             target->SetImmuneToPC(false);
-            target->SetUInt32Value(UNIT_NPC_EMOTESTATE, 0);
+            target->ClearEmoteState();
         }
     }
 
@@ -2794,13 +2795,13 @@ class spell_icc_sprit_alarm : public SpellScript
         std::list<Creature*> wards;
         caster->GetCreatureListWithEntryInGrid(wards, NPC_DEATHBOUND_WARD, 150.0f);
         wards.sort(Acore::ObjectDistanceOrderPred(caster));
-        for (std::list<Creature*>::iterator itr = wards.begin(); itr != wards.end(); ++itr)
+        for (Creature* ward : wards)
         {
-            if ((*itr)->IsAlive() && (*itr)->HasAura(SPELL_STONEFORM))
+            if (ward->IsAlive() && ward->HasAura(SPELL_STONEFORM))
             {
-                (*itr)->AI()->Talk(SAY_TRAP_ACTIVATE);
-                (*itr)->RemoveAurasDueToSpell(SPELL_STONEFORM);
-                (*itr)->AI()->SetData(1, 1);
+                ward->AI()->Talk(SAY_TRAP_ACTIVATE);
+                ward->RemoveAurasDueToSpell(SPELL_STONEFORM);
+                ward->AI()->SetData(DATA_WARD_ACTIVATED, 1);
                 break;
             }
         }
@@ -2841,7 +2842,7 @@ class spell_icc_geist_alarm : public SpellScript
                     target = l->SelectNearestTarget(120.0f);
                     l->GetMotionMaster()->MoveJump(l->GetPositionX(), l->GetPositionY() + 55.0f, l->GetPositionZ(), 20.0f, 6.0f);
                 }
-                l->AI()->Talk(0);
+                l->AI()->Talk(SAY_FLESHREAPER_ALARM);
                 // The trap triggers on stealthed players the fleshreaper can't detect
                 if (target)
                 {
@@ -2893,8 +2894,8 @@ class spell_frost_giant_death_plague : public SpellScript
         targets.remove_if(Acore::ObjectGUIDCheck(GetCaster()->GetGUID(), true));
 
         bool kill = true;
-        for (std::list<WorldObject*>::const_iterator itr = targets.begin(); itr != targets.end(); ++itr)
-            if (!(*itr)->ToUnit()->HasAura(SPELL_DEATH_PLAGUE_AURA))
+        for (WorldObject* target : targets)
+            if (!target->ToUnit()->HasAura(SPELL_DEATH_PLAGUE_AURA))
             {
                 kill = false;
                 break;
@@ -3053,9 +3054,9 @@ public:
             GetCreatureListWithEntryInGrid(traps, player, NPC_FROST_FREEZE_TRAP, 120.0f);
             traps.sort(Acore::ObjectDistanceOrderPred(player));
             bool instant = false;
-            for (std::list<Creature*>::iterator itr = traps.begin(); itr != traps.end(); ++itr)
+            for (Creature* trap : traps)
             {
-                (*itr)->AI()->DoAction(instant ? 1000 : 11000);
+                trap->AI()->DoAction(instant ? ACTION_ACTIVATE_TRAP : ACTION_ACTIVATE_TRAP_LATE);
                 instant = !instant;
             }
 
@@ -3063,7 +3064,7 @@ public:
             player->GetMap()->PlayerRelocation(player, x, y, z, o);
         }
 
-        player->TeleportTo(631, destPos.GetPositionX(), destPos.GetPositionY(), destPos.GetPositionZ(), destPos.GetOrientation());
+        player->TeleportTo(MAP_ICECROWN_CITADEL, destPos.GetPositionX(), destPos.GetPositionY(), destPos.GetPositionZ(), destPos.GetOrientation());
 
         return true;
     }
@@ -3121,22 +3122,20 @@ public:
     }
 };
 
-// pussywizard below:
-
 class spell_icc_web_wrap_aura : public AuraScript
 {
     PrepareAuraScript(spell_icc_web_wrap_aura);
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ 71010 });
+        return ValidateSpellInfo({ SPELL_WEB_WRAP_STUN });
     }
 
     void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
     {
         Unit* target = GetTarget();
-        if (!target->HasAura(71010))
-            target->CastSpell(target, 71010, true);
+        if (!target->HasAura(SPELL_WEB_WRAP_STUN))
+            target->CastSpell(target, SPELL_WEB_WRAP_STUN, true);
     }
 
     void Register() override
@@ -3170,7 +3169,7 @@ class spell_icc_yf_frozen_orb_aura : public AuraScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ 71285 });
+        return ValidateSpellInfo({ SPELL_FROZEN_ORB_MISSILE });
     }
 
     void HandleEffectPeriodic(AuraEffect const*   /*aurEff*/)
@@ -3178,7 +3177,7 @@ class spell_icc_yf_frozen_orb_aura : public AuraScript
         PreventDefaultAction();
         if (Unit* c = GetCaster())
             if (Unit* t = GetTarget())
-                c->CastSpell(t->GetPositionX(), t->GetPositionY(), t->GetPositionZ(), 71285, true);
+                c->CastSpell(t->GetPositionX(), t->GetPositionY(), t->GetPositionZ(), SPELL_FROZEN_ORB_MISSILE, true);
     }
 
     void Register() override
@@ -3193,7 +3192,7 @@ class spell_icc_yh_volley_aura : public AuraScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ 41089 });
+        return ValidateSpellInfo({ SPELL_VOLLEY_DAMAGE });
     }
 
     void HandleEffectPeriodic(AuraEffect const* aurEff)
@@ -3205,7 +3204,7 @@ class spell_icc_yh_volley_aura : public AuraScript
                 if ((aurEff->GetTickNumber() % 5) == 0)
                     c->SetFacingToObject(t);
                 int32 basepoints1 = aurEff->GetAmount();
-                c->CastCustomSpell(t, 41089, 0, &basepoints1, 0, true);
+                c->CastCustomSpell(t, SPELL_VOLLEY_DAMAGE, 0, &basepoints1, 0, true);
             }
     }
 
@@ -3221,7 +3220,7 @@ class spell_icc_yd_summon_undead : public SpellScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ 71302 });
+        return ValidateSpellInfo({ SPELL_AWAKEN_YMIRJAR_FALLEN });
     }
 
     void HandleDummyLaunch(SpellEffIndex /*effIndex*/)
@@ -3229,7 +3228,7 @@ class spell_icc_yd_summon_undead : public SpellScript
         if (Unit* c = GetCaster())
             if (c->GetMapId() == MAP_ICECROWN_CITADEL)
                 for (uint8 i = 0; i < 5; ++i)
-                    c->CastSpell(c, 71302, true);
+                    c->CastSpell(c, SPELL_AWAKEN_YMIRJAR_FALLEN, true);
     }
 
     void Register() override
@@ -3244,13 +3243,13 @@ class spell_icc_shattered_bones : public SpellScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ 70963 });
+        return ValidateSpellInfo({ SPELL_SHATTERED_BONES_TRIGGERED });
     }
 
     void HandleDummy()
     {
         for (uint8 i = 0; i < 10; ++i)
-            GetCaster()->CastSpell((Unit*)nullptr, 70963, true);
+            GetCaster()->CastSpell((Unit*)nullptr, SPELL_SHATTERED_BONES_TRIGGERED, true);
     }
 
     void Register() override
@@ -3259,491 +3258,420 @@ class spell_icc_shattered_bones : public SpellScript
     }
 };
 
-class npc_icc_skybreaker_hierophant : public CreatureScript
+struct npc_icc_skybreaker_hierophant : public ScriptedAI
 {
-public:
-    npc_icc_skybreaker_hierophant() : CreatureScript("npc_icc_skybreaker_hierophant") { }
+    npc_icc_skybreaker_hierophant(Creature* creature) : ScriptedAI(creature) {}
 
-    struct npc_icc_skybreaker_hierophantAI : public ScriptedAI
+    void Reset() override { events.Reset(); }
+    void AttackStart(Unit* who) override { AttackStartCaster(who, 20.0f); }
+
+    void JustEngagedWith(Unit*  /*who*/) override
     {
-        npc_icc_skybreaker_hierophantAI(Creature* creature) : ScriptedAI(creature) {}
-        EventMap events;
+        events.Reset();
+        events.ScheduleEvent(EVENT_HIEROPHANT_HEALING_TOUCH, 5s, 15s);
+        events.ScheduleEvent(EVENT_HIEROPHANT_REGROWTH, 5s, 15s);
+        events.ScheduleEvent(EVENT_HIEROPHANT_REJUVENATION, 5s, 15s);
+        events.ScheduleEvent(EVENT_HIEROPHANT_WRATH, 1s, 3s);
+    }
 
-        void Reset() override { events.Reset(); }
-        void AttackStart(Unit* who) override { AttackStartCaster(who, 20.0f); }
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
 
-        void JustEngagedWith(Unit*  /*who*/) override
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
         {
-            events.Reset();
-            events.ScheduleEvent(1, 5s, 15s);
-            events.ScheduleEvent(2, 5s, 15s);
-            events.ScheduleEvent(3, 5s, 15s);
-            events.ScheduleEvent(4, 1s, 3s);
+            case EVENT_HIEROPHANT_HEALING_TOUCH:
+                if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
+                    DoCast(target, SPELL_HEALING_TOUCH);
+
+                events.Repeat(10s, 20s);
+                break;
+            case EVENT_HIEROPHANT_REGROWTH:
+                if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
+                    DoCast(target, SPELL_REGROWTH);
+
+                events.Repeat(10s, 20s);
+                break;
+            case EVENT_HIEROPHANT_REJUVENATION:
+                if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
+                    DoCast(target, SPELL_REJUVENATION);
+
+                events.Repeat(10s, 20s);
+                break;
+            case EVENT_HIEROPHANT_WRATH:
+                DoCastVictim(SPELL_WRATH);
+                events.Repeat(2s, 3s);
+                break;
         }
 
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (events.ExecuteEvent())
-            {
-                case 0:
-                    break;
-                case 1:
-                    if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
-                        me->CastSpell(target, 69899, false);
-                    events.Repeat(10s, 20s);
-                    break;
-                case 2:
-                    if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
-                        me->CastSpell(target, 69882, false);
-                    events.Repeat(10s, 20s);
-                    break;
-                case 3:
-                    if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
-                        me->CastSpell(target, 69898, false);
-                    events.Repeat(10s, 20s);
-                    break;
-                case 4:
-                    me->CastSpell(me->GetVictim(), 69968, false);
-                    events.Repeat(2s, 3s);
-                    break;
-            }
-
-            DoMeleeAttackIfReady();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_skybreaker_hierophantAI>(creature);
+        DoMeleeAttackIfReady();
     }
 };
 
-class npc_icc_skybreaker_marksman : public CreatureScript
+struct npc_icc_skybreaker_marksman : public ScriptedAI
 {
-public:
-    npc_icc_skybreaker_marksman() : CreatureScript("npc_icc_skybreaker_marksman") { }
+    npc_icc_skybreaker_marksman(Creature* creature) : ScriptedAI(creature) {}
 
-    struct npc_icc_skybreaker_marksmanAI : public ScriptedAI
+    void Reset() override { events.Reset(); }
+    void AttackStart(Unit* who) override { AttackStartCaster(who, 20.0f); }
+
+    void JustEngagedWith(Unit*  /*who*/) override
     {
-        npc_icc_skybreaker_marksmanAI(Creature* creature) : ScriptedAI(creature) {}
-        EventMap events;
+        events.Reset();
+        events.ScheduleEvent(EVENT_MARKSMAN_ARCANE_SHOT, 5s, 10s);
+        events.ScheduleEvent(EVENT_MARKSMAN_EXPLOSIVE_SHOT, 5s, 15s);
+    }
 
-        void Reset() override { events.Reset(); }
-        void AttackStart(Unit* who) override { AttackStartCaster(who, 20.0f); }
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
 
-        void JustEngagedWith(Unit*  /*who*/) override
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
         {
-            events.Reset();
-            events.ScheduleEvent(1, 5s, 10s);
-            events.ScheduleEvent(2, 5s, 15s);
+            case EVENT_MARKSMAN_ARCANE_SHOT:
+                DoCastVictim(SPELL_ARCANE_SHOT);
+                events.Repeat(5s, 10s);
+                break;
+            case EVENT_MARKSMAN_EXPLOSIVE_SHOT:
+                DoCastVictim(SPELL_EXPLOSIVE_SHOT);
+                events.Repeat(10s, 15s);
+                break;
         }
 
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (events.ExecuteEvent())
-            {
-                case 0:
-                    break;
-                case 1:
-                    me->CastSpell(me->GetVictim(), 69989, false);
-                    events.Repeat(5s, 10s);
-                    break;
-                case 2:
-                    me->CastSpell(me->GetVictim(), 69975, false);
-                    events.Repeat(10s, 15s);
-                    break;
-            }
-
-            DoSpellAttackIfReady(69974);
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_skybreaker_marksmanAI>(creature);
+        DoSpellAttackIfReady(SPELL_MARKSMAN_SHOOT);
     }
 };
 
-class npc_icc_skybreaker_vicar : public CreatureScript
+struct npc_icc_skybreaker_vicar : public ScriptedAI
 {
-public:
-    npc_icc_skybreaker_vicar() : CreatureScript("npc_icc_skybreaker_vicar") { }
+    npc_icc_skybreaker_vicar(Creature* creature) : ScriptedAI(creature) {}
 
-    struct npc_icc_skybreaker_vicarAI : public ScriptedAI
+    void Reset() override { events.Reset(); }
+    void AttackStart(Unit* who) override { AttackStartCaster(who, 20.0f); }
+
+    void JustEngagedWith(Unit*  /*who*/) override
     {
-        npc_icc_skybreaker_vicarAI(Creature* creature) : ScriptedAI(creature) {}
-        EventMap events;
+        events.Reset();
+        events.ScheduleEvent(EVENT_VICAR_GREATER_HEAL, 5s, 15s);
+        events.ScheduleEvent(EVENT_VICAR_PAIN_SUPPRESSION, 5s, 15s);
+        events.ScheduleEvent(EVENT_VICAR_SMITE, 1s, 3s);
+    }
 
-        void Reset() override { events.Reset(); }
-        void AttackStart(Unit* who) override { AttackStartCaster(who, 20.0f); }
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
 
-        void JustEngagedWith(Unit*  /*who*/) override
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
         {
-            events.Reset();
-            events.ScheduleEvent(1, 5s, 15s);
-            events.ScheduleEvent(2, 5s, 15s);
-            events.ScheduleEvent(3, 1s, 3s);
+            case EVENT_VICAR_GREATER_HEAL:
+                if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
+                    DoCast(target, SPELL_GREATER_HEAL);
+
+                events.Repeat(10s, 20s);
+                break;
+            case EVENT_VICAR_PAIN_SUPPRESSION:
+                if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
+                    DoCast(target, SPELL_PAIN_SUPPRESSION);
+
+                events.Repeat(10s, 20s);
+                break;
+            case EVENT_VICAR_SMITE:
+                DoCastVictim(SPELL_VICAR_SMITE);
+                events.Repeat(2s, 3s);
+                break;
         }
 
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (events.ExecuteEvent())
-            {
-                case 0:
-                    break;
-                case 1:
-                    if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
-                        me->CastSpell(target, 69963, false);
-                    events.Repeat(10s, 20s);
-                    break;
-                case 2:
-                    if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
-                        me->CastSpell(target, 69910, false);
-                    events.Repeat(10s, 20s);
-                    break;
-                case 3:
-                    me->CastSpell(me->GetVictim(), 69967, false);
-                    events.Repeat(2s, 3s);
-                    break;
-            }
-
-            DoMeleeAttackIfReady();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_skybreaker_vicarAI>(creature);
+        DoMeleeAttackIfReady();
     }
 };
 
-class npc_icc_skybreaker_luminary : public CreatureScript
+struct npc_icc_skybreaker_luminary : public ScriptedAI
 {
-public:
-    npc_icc_skybreaker_luminary() : CreatureScript("npc_icc_skybreaker_luminary") { }
+    npc_icc_skybreaker_luminary(Creature* creature) : ScriptedAI(creature) {}
 
-    struct npc_icc_skybreaker_luminaryAI : public ScriptedAI
+    void Reset() override { events.Reset(); }
+    void AttackStart(Unit* who) override { AttackStartCaster(who, 20.0f); }
+
+    void JustEngagedWith(Unit*  /*who*/) override
     {
-        npc_icc_skybreaker_luminaryAI(Creature* creature) : ScriptedAI(creature) {}
-        EventMap events;
+        events.Reset();
+        events.ScheduleEvent(EVENT_LUMINARY_CHAIN_HEAL, 5s, 15s);
+        events.ScheduleEvent(EVENT_LUMINARY_EARTH_SHIELD, 5s, 15s);
+        events.ScheduleEvent(EVENT_LUMINARY_HEALING_WAVE, 5s, 15s);
+        events.ScheduleEvent(EVENT_LUMINARY_LIGHTNING_BOLT, 1s, 3s);
+    }
 
-        void Reset() override { events.Reset(); }
-        void AttackStart(Unit* who) override { AttackStartCaster(who, 20.0f); }
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
 
-        void JustEngagedWith(Unit*  /*who*/) override
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
         {
-            events.Reset();
-            events.ScheduleEvent(1, 5s, 15s);
-            events.ScheduleEvent(2, 5s, 15s);
-            events.ScheduleEvent(3, 5s, 15s);
-            events.ScheduleEvent(4, 1s, 3s);
+            case EVENT_LUMINARY_CHAIN_HEAL:
+                if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
+                    DoCast(target, SPELL_CHAIN_HEAL);
+
+                events.Repeat(10s, 20s);
+                break;
+            case EVENT_LUMINARY_EARTH_SHIELD:
+                if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
+                    DoCast(target, SPELL_EARTH_SHIELD);
+
+                events.Repeat(20s, 30s);
+                break;
+            case EVENT_LUMINARY_HEALING_WAVE:
+                if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
+                    DoCast(target, SPELL_HEALING_WAVE);
+
+                events.Repeat(10s, 20s);
+                break;
+            case EVENT_LUMINARY_LIGHTNING_BOLT:
+                DoCastVictim(SPELL_LIGHTNING_BOLT);
+                events.Repeat(3s, 4s);
+                break;
         }
 
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (events.ExecuteEvent())
-            {
-                case 0:
-                    break;
-                case 1:
-                    if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
-                        me->CastSpell(target, 69923, false);
-                    events.Repeat(10s, 20s);
-                    break;
-                case 2:
-                    if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
-                        me->CastSpell(target, 69926, false);
-                    events.Repeat(20s, 30s);
-                    break;
-                case 3:
-                    if (Unit* target = DoSelectLowestHpFriendly(35.0f, 5000))
-                        me->CastSpell(target, 69958, false);
-                    events.Repeat(10s, 20s);
-                    break;
-                case 4:
-                    me->CastSpell(me->GetVictim(), 69970, false);
-                    events.Repeat(3s, 4s);
-                    break;
-            }
-
-            DoMeleeAttackIfReady();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_skybreaker_luminaryAI>(creature);
+        DoMeleeAttackIfReady();
     }
 };
 
-class npc_icc_valkyr_herald : public CreatureScript
+enum SeveredEssence
 {
-public:
-    npc_icc_valkyr_herald() : CreatureScript("npc_icc_valkyr_herald") { }
+    NPC_SEVERED_ESSENCE             = 38410,
 
-    struct npc_icc_valkyr_heraldAI : public ScriptedAI
+    MODEL_CAT_FORM                  = 1933
+};
+
+struct npc_icc_valkyr_herald : public ScriptedAI
+{
+    npc_icc_valkyr_herald(Creature* creature) : ScriptedAI(creature), _summons(me) {}
+
+    void Reset() override { events.Reset(); _summons.DespawnAll(); }
+
+    void JustEngagedWith(Unit* /*who*/) override
     {
-        npc_icc_valkyr_heraldAI(Creature* creature) : ScriptedAI(creature), summons(me) {}
-        EventMap events;
-        SummonList summons;
+        events.Reset();
+        _summons.DespawnAll();
+        me->setActive(true);
+        events.ScheduleEvent(EVENT_SEVERED_ESSENCE, 10s);
+        me->SetInCombatWithZone();
+    }
 
-        void Reset() override { events.Reset(); summons.DespawnAll(); }
+    void JustReachedHome() override
+    {
+        me->setActive(false);
+    }
 
-        void JustEngagedWith(Unit* /*who*/) override
+    void JustSummoned(Creature* s) override
+    {
+        _summons.Summon(s);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (me->IsAlive() && !me->IsInCombat() && who->IsPlayer() && who->GetExactDist2d(me) < 35.0f)
+            AttackStart(who);
+    }
+
+    void SummonedCreatureDespawn(Creature* s) override
+    {
+        _summons.Despawn(s);
+    }
+
+    bool CanAIAttack(Unit const* target) const override
+    {
+        return target->GetExactDist(4357.0f, 2769.0f, 356.0f) < 170.0f;
+    }
+
+    void SpellHitTarget(Unit* target, SpellInfo const* spell) override
+    {
+        if (spell->Id == SPELL_SEVERED_ESSENCE || spell->Id == SPELL_SEVERED_ESSENCE_25)
         {
-            events.Reset();
-            summons.DespawnAll();
-            me->setActive(true);
-            events.ScheduleEvent(1, 10s);
-            me->SetInCombatWithZone();
-        }
-
-        void JustReachedHome() override
-        {
-            me->setActive(false);
-        }
-
-        void JustSummoned(Creature* s) override
-        {
-            summons.Summon(s);
-        }
-
-        void MoveInLineOfSight(Unit* who) override
-        {
-            if (me->IsAlive() && !me->IsInCombat() && who->IsPlayer() && who->GetExactDist2d(me) < 35.0f)
-                AttackStart(who);
-        }
-
-        void SummonedCreatureDespawn(Creature* s) override
-        {
-            summons.Despawn(s);
-        }
-
-        bool CanAIAttack(Unit const* target) const override
-        {
-            return target->GetExactDist(4357.0f, 2769.0f, 356.0f) < 170.0f;
-        }
-
-        void SpellHitTarget(Unit* target, SpellInfo const* spell) override
-        {
-            if (spell->Id == 71906 || spell->Id == 71942)
+            if (Creature* c = me->SummonCreature(NPC_SEVERED_ESSENCE, *target, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000))
             {
-                if (Creature* c = me->SummonCreature(38410, *target, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 30000))
-                {
-                    c->AI()->AttackStart(target);
-                    DoZoneInCombat(c);
-                    if (!target->IsClass(CLASS_DRUID))
-                        if (Player* p = target->ToPlayer())
-                        {
-                            if (Item* i = p->GetWeaponForAttack(BASE_ATTACK))
-                                c->SetVirtualItem(BASE_ATTACK, i->GetEntry());
-                            if (Item* i = p->GetWeaponForAttack(OFF_ATTACK))
-                                c->SetVirtualItem(OFF_ATTACK, i->GetEntry());
-                            if (Item* i = p->GetWeaponForAttack(RANGED_ATTACK))
-                                c->SetVirtualItem(RANGED_ATTACK, i->GetEntry());
-
-                            target->CastSpell(c, 60352, true); // Mirror Image, clone visual appearance
-                        }
-                    c->AI()->DoAction(target->getClass());
-                }
-            }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (events.ExecuteEvent())
-            {
-                case 0:
-                    break;
-                case 1:
+                c->AI()->AttackStart(target);
+                DoZoneInCombat(c);
+                if (!target->IsClass(CLASS_DRUID))
+                    if (Player* p = target->ToPlayer())
                     {
-                        uint8 count = me->GetMap()->Is25ManRaid() ? 4 : 2;
-                        bool casted = false;
-                        for (uint8 i = 0; i < count; ++i)
-                            if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 37.5f, true))
-                            {
-                                casted = true;
-                                me->CastSpell(target, 71906, true); // Severed Essence
-                            }
-                        events.Repeat(casted ? 25s : 5s);
+                        if (Item* i = p->GetWeaponForAttack(BASE_ATTACK))
+                            c->SetVirtualItem(BASE_ATTACK, i->GetEntry());
+                        if (Item* i = p->GetWeaponForAttack(OFF_ATTACK))
+                            c->SetVirtualItem(OFF_ATTACK, i->GetEntry());
+                        if (Item* i = p->GetWeaponForAttack(RANGED_ATTACK))
+                            c->SetVirtualItem(RANGED_ATTACK, i->GetEntry());
+
+                        target->CastSpell(c, SPELL_MIRROR_IMAGE, true); // clone visual appearance
                     }
-                    break;
+                c->AI()->DoAction(target->getClass());
             }
-
-            DoMeleeAttackIfReady();
         }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_valkyr_heraldAI>(creature);
     }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
+        {
+            case EVENT_SEVERED_ESSENCE:
+                {
+                    uint8 count = Is25ManRaid() ? 4 : 2;
+                    bool casted = false;
+                    for (uint8 i = 0; i < count; ++i)
+                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 37.5f, true))
+                        {
+                            casted = true;
+                            DoCast(target, SPELL_SEVERED_ESSENCE, true);
+                        }
+                    events.Repeat(casted ? 25s : 5s);
+                }
+                break;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    SummonList _summons;
 };
 
-class SeveredEssenceSpellInfo
+struct SeveredEssenceSpell
 {
-public:
     uint8 Class;
-    uint32 id;
-    Milliseconds cooldown_ms;
-    uint8 targetType;
-    float range;
+    uint32 SpellId;
+    Milliseconds Cooldown;
+    uint8 TargetType; // 1 is the current victim, anything else the friendly creature missing the most health
+    float Range;
 };
 
-SeveredEssenceSpellInfo sesi_spells[] =
+SeveredEssenceSpell const SeveredEssenceSpells[] =
 {
-    { CLASS_SHAMAN, 71938, 5s, 1, 0.0f },
-    { CLASS_PALADIN, 57767, 8s, 2, 30.0f },
-    { CLASS_WARLOCK, 71937, 10s, 1, 0.0f },
-    { CLASS_DEATH_KNIGHT, 49576, 15s, 1, 30.0f },
-    { CLASS_ROGUE, 71933, 8s, 1, 0.0f },
-    { CLASS_MAGE, 71928, 4s, 1, 40.0f },
-    { CLASS_PALADIN, 71930, 5s, 2, 40.0f },
-    { CLASS_ROGUE, 71955, 40s, 1, 30.0f },
-    { CLASS_PRIEST, 71931, 5s, 2, 40.0f },
-    { CLASS_SHAMAN, 71934, 7s, 1, 0.0f },
-    { CLASS_DRUID, 71925, 5s, 1, 0.0f },
-    { CLASS_DEATH_KNIGHT, 71951, 8s, 1, 0.0f },
-    { CLASS_DEATH_KNIGHT, 71924, 8s, 1, 0.0f },
-    { CLASS_WARLOCK, 71965, 20s, 0, 0.0f },
-    { CLASS_PRIEST, 71932, 8s, 2, 40.0f },
-    { CLASS_DRUID, 71926, 10s, 1, 0.0f },
-    { CLASS_WARLOCK, 71936, 9s, 1, 0.0f },
-    { CLASS_ROGUE, 57640, 3s, 1, 0.0f },
-    { CLASS_WARRIOR, 71961, 5s, 1, 0.0f },
-    { CLASS_MAGE, 71929, 10s, 1, 0.0f },
-    { CLASS_WARRIOR, 53395, 5s, 1, 0.0f },
-    { CLASS_WARRIOR, 71552, 5s, 1, 0.0f },
-    { CLASS_HUNTER, 36984, 7s, 1, 0.0f },
-    { CLASS_HUNTER, 29576, 5s, 1, 0.0f },
-    { 0, 0, 0ms, 0, 0.0f }
+    { CLASS_SHAMAN, SPELL_ESSENCE_BLOODTHIRST, 5s, 1, 0.0f },
+    { CLASS_PALADIN, SPELL_ESSENCE_CLEANSE, 8s, 2, 30.0f },
+    { CLASS_WARLOCK, SPELL_ESSENCE_CORRUPTION, 10s, 1, 0.0f },
+    { CLASS_DEATH_KNIGHT, SPELL_ESSENCE_DEATH_GRIP, 15s, 1, 30.0f },
+    { CLASS_ROGUE, SPELL_ESSENCE_EVISCERATE, 8s, 1, 0.0f },
+    { CLASS_MAGE, SPELL_ESSENCE_FIREBALL, 4s, 1, 40.0f },
+    { CLASS_PALADIN, SPELL_ESSENCE_FLASH_OF_LIGHT, 5s, 2, 40.0f },
+    { CLASS_ROGUE, SPELL_ESSENCE_FOCUSED_ATTACKS, 40s, 1, 30.0f },
+    { CLASS_PRIEST, SPELL_ESSENCE_GREATER_HEAL, 5s, 2, 40.0f },
+    { CLASS_SHAMAN, SPELL_ESSENCE_LIGHTNING_BOLT, 7s, 1, 0.0f },
+    { CLASS_DRUID, SPELL_ESSENCE_MANGLE, 5s, 1, 0.0f },
+    { CLASS_DEATH_KNIGHT, SPELL_ESSENCE_NECROTIC_STRIKE, 8s, 1, 0.0f },
+    { CLASS_DEATH_KNIGHT, SPELL_ESSENCE_PLAGUE_STRIKE, 8s, 1, 0.0f },
+    { CLASS_WARLOCK, SPELL_ESSENCE_RAIN_OF_CHAOS, 20s, 0, 0.0f },
+    { CLASS_PRIEST, SPELL_ESSENCE_RENEW, 8s, 2, 40.0f },
+    { CLASS_DRUID, SPELL_ESSENCE_RIP, 10s, 1, 0.0f },
+    { CLASS_WARLOCK, SPELL_ESSENCE_SHADOW_BOLT, 9s, 1, 0.0f },
+    { CLASS_ROGUE, SPELL_ESSENCE_SINISTER_STRIKE, 3s, 1, 0.0f },
+    { CLASS_WARRIOR, SPELL_ESSENCE_HEROIC_LEAP, 5s, 1, 0.0f },
+    { CLASS_MAGE, SPELL_ESSENCE_FROST_NOVA, 10s, 1, 0.0f },
+    { CLASS_WARRIOR, SPELL_ESSENCE_HEROIC_STRIKE, 5s, 1, 0.0f },
+    { CLASS_WARRIOR, SPELL_MORTAL_STRIKE, 5s, 1, 0.0f },
+    { CLASS_HUNTER, SPELL_ESSENCE_SERPENT_STING, 7s, 1, 0.0f },
+    { CLASS_HUNTER, SPELL_ESSENCE_MULTI_SHOT, 5s, 1, 0.0f },
 };
 
-class npc_icc_severed_essence : public CreatureScript
+struct npc_icc_severed_essence : public ScriptedAI
 {
-public:
-    npc_icc_severed_essence() : CreatureScript("npc_icc_severed_essence") { }
+    npc_icc_severed_essence(Creature* creature) : ScriptedAI(creature), _class(0) {}
 
-    struct npc_icc_severed_essenceAI : public ScriptedAI
+    void DoAction(int32 a) override
     {
-        npc_icc_severed_essenceAI(Creature* creature) : ScriptedAI(creature) {}
-        EventMap events;
-        uint8 Class;
-
-        void DoAction(int32 a) override
+        switch (a)
         {
-            switch (a)
-            {
-                case CLASS_PALADIN:
-                    me->CastSpell(me, 71953, true);
-                    break;
-                case CLASS_DRUID:
-                    //me->CastSpell(me, 57655, true);
-                    me->SetNativeDisplayId(1933);
-                    me->SetDisplayId(1933);
-                    break;
-            }
-
-            Class = a;
-
-            for (uint8 i = 0; ; ++i)
-            {
-                if (sesi_spells[i].id)
-                {
-                    if (Class == sesi_spells[i].Class)
-                        events.ScheduleEvent(i + 1, Milliseconds(sesi_spells[i].cooldown_ms / 4));
-                }
-                else
-                    break;
-            }
+            case CLASS_PALADIN:
+                DoCastSelf(SPELL_ESSENCE_RADIANCE_AURA, true);
+                break;
+            case CLASS_DRUID:
+                me->SetNativeDisplayId(MODEL_CAT_FORM);
+                me->SetDisplayId(MODEL_CAT_FORM);
+                break;
         }
 
-        bool CanAIAttack(Unit const* target) const override
-        {
-            return target->GetExactDist(4357.0f, 2769.0f, 356.0f) < 170.0f;
-        }
+        _class = a;
 
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            if (uint32 e = events.ExecuteEvent())
-            {
-                Unit* target = nullptr;
-                if (sesi_spells[e - 1].targetType == 1)
-                    target = me->GetVictim();
-                else
-                    target = DoSelectLowestHpFriendly(sesi_spells[e - 1].range - 3.0f);
-
-                if (target)
-                    me->CastSpell(target, sesi_spells[e - 1].id, TRIGGERED_IGNORE_SHAPESHIFT);
-
-                events.Repeat(sesi_spells[e - 1].cooldown_ms);
-            }
-
-            if (Class == CLASS_HUNTER)
-            {
-                if (me->isAttackReady() && !me->HasUnitState(UNIT_STATE_CASTING))
-                {
-                    me->CastSpell(me->GetVictim(), 71927, true);
-                    me->resetAttackTimer();
-                }
-            }
-            else
-                DoMeleeAttackIfReady();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_severed_essenceAI>(creature);
+        // Event ids are the table index plus one, 0 means no event
+        for (uint8 i = 0; i < std::size(SeveredEssenceSpells); ++i)
+            if (_class == SeveredEssenceSpells[i].Class)
+                events.ScheduleEvent(i + 1, SeveredEssenceSpells[i].Cooldown / 4);
     }
+
+    bool CanAIAttack(Unit const* target) const override
+    {
+        return target->GetExactDist(4357.0f, 2769.0f, 356.0f) < 170.0f;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        if (uint32 eventId = events.ExecuteEvent())
+        {
+            SeveredEssenceSpell const& spell = SeveredEssenceSpells[eventId - 1];
+            Unit* target = nullptr;
+            if (spell.TargetType == 1)
+                target = me->GetVictim();
+            else
+                target = DoSelectLowestHpFriendly(spell.Range - 3.0f);
+
+            if (target)
+                me->CastSpell(target, spell.SpellId, TRIGGERED_IGNORE_SHAPESHIFT);
+
+            events.Repeat(spell.Cooldown);
+        }
+
+        if (_class == CLASS_HUNTER)
+        {
+            if (me->isAttackReady() && !me->HasUnitState(UNIT_STATE_CASTING))
+            {
+                DoCastVictim(SPELL_ESSENCE_SHOOT, true);
+                me->resetAttackTimer();
+            }
+        }
+        else
+            DoMeleeAttackIfReady();
+    }
+
+private:
+    uint8 _class;
 };
 
 enum SpireFrostwyrm
@@ -3759,7 +3687,7 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
 {
     npc_icc_spire_frostwyrm(Creature* creature) : ScriptedAI(creature)
     {
-        _scheduler.SetValidator([this]
+        scheduler.SetValidator([this]
         {
             return !me->HasUnitState(UNIT_STATE_CASTING);
         });
@@ -3769,20 +3697,20 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
 
     void Reset() override
     {
-        _scheduler.CancelAll();
+        scheduler.CancelAll();
 
         if (!_canResetFlyingEffects)
         {
             me->SetCanFly(false);
             me->SetDisableGravity(false);
             me->SetAnimTier(AnimTier::Ground);
-            me->RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_IMMUNE_TO_PC);
+            me->SetImmuneToPC(false);
         }
     }
 
     void JustEngagedWith(Unit* /*victim*/) override
     {
-        _scheduler.Schedule(15s, 25s, [this](TaskContext context)
+        scheduler.Schedule(15s, 25s, [this](TaskContext context)
         {
             DoCastRandomTarget(SPELL_BLIZZARD);
             context.Repeat(25s, 35s);
@@ -3801,22 +3729,22 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
 
     void DoAction(int32 action) override
     {
-        const Position posHordeMove = { -433.667084f, 2080.347412f, 191.253860f, 3.825093f };
-        const Position posAllianceMove = { -433.589508f, 2344.564697f, 191.253616f, 2.543328f };
+        Position const posHordeMove = { -433.667084f, 2080.347412f, 191.253860f, 3.825093f };
+        Position const posAllianceMove = { -433.589508f, 2344.564697f, 191.253616f, 2.543328f };
 
         bool hordeSide = action == HORDE_AREATRIGGER || action == HORDE_AREATRIGGER + 1;
         Position landingPosition = hordeSide ? posHordeMove : posAllianceMove;
 
         me->SetAnimTier(AnimTier::Fly);
-        me->GetMotionMaster()->MovePoint(1, landingPosition);
+        me->GetMotionMaster()->MovePoint(POINT_LAND, landingPosition);
         me->SetHomePosition(landingPosition);
 
-        Talk(0);
+        Talk(EMOTE_FROSTWYRM_APPROACH);
     }
 
     void MovementInform(uint32 type, uint32 id) override
     {
-        if (type == POINT_MOTION_TYPE && id == 1)
+        if (type == POINT_MOTION_TYPE && id == POINT_LAND)
         {
             me->SetCanFly(false);
             me->SetDisableGravity(false);
@@ -3846,17 +3774,15 @@ struct npc_icc_spire_frostwyrm : public ScriptedAI
         if (!UpdateVictim())
             return;
 
-        _scheduler.Update(diff,
+        scheduler.Update(diff,
             std::bind(&ScriptedAI::DoMeleeAttackIfReady, this));
     }
 
-    private:
-        TaskScheduler _scheduler;
-        bool _canResetFlyingEffects;
+private:
+    bool _canResetFlyingEffects;
 };
 
-#define VENGEFUL_WP_COUNT 8
-const Position VengefulWP[VENGEFUL_WP_COUNT] =
+Position const VengefulWP[] =
 {
     {4432.21f, 3041.5f, 372.783f, 0.0f},
     {4408.67f, 3041.81f, 372.48f, 0.0f},
@@ -3868,140 +3794,132 @@ const Position VengefulWP[VENGEFUL_WP_COUNT] =
     {4281.30f, 3041.77f, 372.78f, 0.0f},
 };
 
-class npc_icc_vengeful_fleshreaper : public CreatureScript
+constexpr uint8 VENGEFUL_WP_COUNT = std::size(VengefulWP);
+
+struct npc_icc_vengeful_fleshreaper : public ScriptedAI
 {
-public:
-    npc_icc_vengeful_fleshreaper() : CreatureScript("npc_icc_vengeful_fleshreaper") { }
-
-    struct npc_icc_vengeful_fleshreaperAI : public ScriptedAI
+    npc_icc_vengeful_fleshreaper(Creature* creature) : ScriptedAI(creature)
     {
-        npc_icc_vengeful_fleshreaperAI(Creature* creature) : ScriptedAI(creature)
+        _currPipeWP = VENGEFUL_WP_COUNT;
+        _forward = true;
+        _needMove = false;
+        Position homePos = me->GetHomePosition();
+        if (homePos.GetPositionZ() > 365.0f)
         {
-            currPipeWP = VENGEFUL_WP_COUNT;
-            forward = true;
-            needMove = false;
-            Position homePos = me->GetHomePosition();
-            if (homePos.GetPositionZ() > 365.0f)
+            _currPipeWP = (homePos.GetPositionX() > 4400.0f ? 0 : 1);
+            _needMove = true;
+        }
+    }
+
+    void Reset() override
+    {
+        me->SetWalk(false);
+        events.Reset();
+        events.ScheduleEvent(EVENT_LEAPING_FACE_MAUL, 3s, 6s);
+        if (_currPipeWP != VENGEFUL_WP_COUNT)
+            _needMove = true;
+    }
+
+    void JustReachedHome() override
+    {
+        if (_currPipeWP != VENGEFUL_WP_COUNT)
+            _needMove = true;
+
+        me->SetWalk(false);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (_currPipeWP != VENGEFUL_WP_COUNT && (type == POINT_MOTION_TYPE || type == EFFECT_MOTION_TYPE) && id)
+            _needMove = true;
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (_currPipeWP == VENGEFUL_WP_COUNT)
+            ScriptedAI::MoveInLineOfSight(who);
+        else
+        {
+            if (!me->IsInCombat() && who->IsPlayer() && me->GetExactDist2dSq(who) < 25.0f * 25.0f && me->CanSeeOrDetect(who) && me->IsValidAttackTarget(who))
+                AttackStart(who);
+        }
+    }
+
+    void AttackStart(Unit* who) override
+    {
+        ScriptedAI::AttackStart(who);
+
+        if (_currPipeWP != VENGEFUL_WP_COUNT)
+        {
+            Position pos = who->GetPosition();
+            float angle = who->GetAngle(me);
+            float dist = 3.0f;
+            pos.m_positionX += cos(angle) * dist;
+            pos.m_positionY += std::sin(angle) * dist;
+            me->GetMotionMaster()->MoveJump(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), 10.0f, 6.0f, 0);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_needMove)
+        {
+            _needMove = false;
+            if (_forward)
             {
-                currPipeWP = (homePos.GetPositionX() > 4400.0f ? 0 : 1);
-                needMove = true;
+                if (_currPipeWP == VENGEFUL_WP_COUNT - 1)
+                {
+                    _forward = false;
+                    --_currPipeWP;
+                }
+                else
+                    ++_currPipeWP;
             }
-        }
-
-        uint8 currPipeWP;
-        bool forward;
-        bool needMove;
-        EventMap events;
-
-        void Reset() override
-        {
-            me->SetWalk(false);
-            events.Reset();
-            events.ScheduleEvent(1, 3s, 6s); // leaping face maul
-            if (currPipeWP != VENGEFUL_WP_COUNT)
-                needMove = true;
-        }
-
-        void JustReachedHome() override
-        {
-            if (currPipeWP != VENGEFUL_WP_COUNT)
-                needMove = true;
-            me->SetWalk(false);
-        }
-
-        void MovementInform(uint32 type, uint32 id) override
-        {
-            if (currPipeWP != VENGEFUL_WP_COUNT && (type == POINT_MOTION_TYPE || type == EFFECT_MOTION_TYPE) && id)
-                needMove = true;
-        }
-
-        void MoveInLineOfSight(Unit* who) override
-        {
-            if (currPipeWP == VENGEFUL_WP_COUNT)
-                ScriptedAI::MoveInLineOfSight(who);
             else
             {
-                if (!me->IsInCombat() && who->IsPlayer() && me->GetExactDist2dSq(who) < 25.0f * 25.0f && me->CanSeeOrDetect(who) && me->IsValidAttackTarget(who))
-                    AttackStart(who);
-            }
-        }
-
-        void AttackStart(Unit* who) override
-        {
-            ScriptedAI::AttackStart(who);
-
-            if (currPipeWP != VENGEFUL_WP_COUNT)
-            {
-                Position pos = who->GetPosition();
-                float angle = who->GetAngle(me);
-                float dist = 3.0f;
-                pos.m_positionX += cos(angle) * dist;
-                pos.m_positionY += std::sin(angle) * dist;
-                me->GetMotionMaster()->MoveJump(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ(), 10.0f, 6.0f, 0);
-            }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (needMove)
-            {
-                needMove = false;
-                if (forward)
+                if (_currPipeWP == 0)
                 {
-                    if (currPipeWP == VENGEFUL_WP_COUNT - 1)
-                    {
-                        forward = false;
-                        --currPipeWP;
-                    }
-                    else
-                        ++currPipeWP;
+                    _forward = true;
+                    ++_currPipeWP;
                 }
                 else
-                {
-                    if (currPipeWP == 0)
-                    {
-                        forward = true;
-                        ++currPipeWP;
-                    }
-                    else
-                        --currPipeWP;
-                }
-                me->SetHomePosition(VengefulWP[currPipeWP].GetPositionX(), VengefulWP[currPipeWP].GetPositionY(), VengefulWP[currPipeWP].GetPositionZ(), me->GetOrientation());
-                if ((forward && currPipeWP == 4) || (!forward && currPipeWP == 3))
-                    me->GetMotionMaster()->MoveJump(VengefulWP[currPipeWP].GetPositionX(), VengefulWP[currPipeWP].GetPositionY(), VengefulWP[currPipeWP].GetPositionZ(), 10.0f, 6.0f, 1);
-                else
-                    me->GetMotionMaster()->MovePoint(1, VengefulWP[currPipeWP].GetPositionX(), VengefulWP[currPipeWP].GetPositionY(), VengefulWP[currPipeWP].GetPositionZ());
+                    --_currPipeWP;
             }
-
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (events.ExecuteEvent())
-            {
-                case 1:
-                    if (me->GetVictim() && !me->GetVictim()->HasAura(71163) && me->GetVictim()->GetDistance(me) > 5.0f && me->GetVictim()->GetDistance(me) < 30.0f)
-                    {
-                        me->CastSpell(me->GetVictim(), 71164, false);
-                        events.Repeat(15s, 20s);
-                    }
-                    else
-                        events.Repeat(3s);
-                    break;
-            }
-
-            DoMeleeAttackIfReady();
+            me->SetHomePosition(VengefulWP[_currPipeWP].GetPositionX(), VengefulWP[_currPipeWP].GetPositionY(), VengefulWP[_currPipeWP].GetPositionZ(), me->GetOrientation());
+            if ((_forward && _currPipeWP == 4) || (!_forward && _currPipeWP == 3))
+                me->GetMotionMaster()->MoveJump(VengefulWP[_currPipeWP].GetPositionX(), VengefulWP[_currPipeWP].GetPositionY(), VengefulWP[_currPipeWP].GetPositionZ(), 10.0f, 6.0f, POINT_PIPE);
+            else
+                me->GetMotionMaster()->MovePoint(POINT_PIPE, VengefulWP[_currPipeWP].GetPositionX(), VengefulWP[_currPipeWP].GetPositionY(), VengefulWP[_currPipeWP].GetPositionZ());
         }
-    };
 
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_vengeful_fleshreaperAI>(creature);
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
+        {
+            case EVENT_LEAPING_FACE_MAUL:
+                if (me->GetVictim() && !me->GetVictim()->HasAura(SPELL_DEVOUR_HUMANOID) && me->GetVictim()->GetDistance(me) > 5.0f && me->GetVictim()->GetDistance(me) < 30.0f)
+                {
+                    DoCastVictim(SPELL_LEAPING_FACE_MAUL);
+                    events.Repeat(15s, 20s);
+                }
+                else
+                    events.Repeat(3s);
+                break;
+        }
+
+        DoMeleeAttackIfReady();
     }
+
+private:
+    uint8 _currPipeWP;
+    bool _forward;
+    bool _needMove;
 };
 
 class npc_icc_buff_switcher : public CreatureScript
@@ -4032,113 +3950,113 @@ public:
     }
 };
 
-class npc_icc_nerubar_broodkeeper : public CreatureScript
+struct npc_icc_nerubar_broodkeeper : public ScriptedAI
 {
-public:
-    npc_icc_nerubar_broodkeeper() : CreatureScript("npc_icc_nerubar_broodkeeper") { }
-
-    struct npc_icc_nerubar_broodkeeperAI : public ScriptedAI
+    npc_icc_nerubar_broodkeeper(Creature* creature) : ScriptedAI(creature)
     {
-        npc_icc_nerubar_broodkeeperAI(Creature* creature) : ScriptedAI(creature)
-        {
-            me->SetDisableGravity(true);
-            _didWebBeam = false;
-            me->m_SightDistance = 100.0f; // for MoveInLineOfSight distance
-        }
-
-        EventMap events;
-        bool _didWebBeam;
-
-        void InitializeAI() override
-        {
-            me->SetDisableGravity(true);
-            me->SetImmuneToAll(true);
-            me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_CUSTOM_SPELL_03);
-        }
-
-        void Reset() override
-        {
-            events.Reset();
-            events.ScheduleEvent(1, 3s, 10s); // Crypt Scarabs
-            events.ScheduleEvent(2, 15s, 25s); // Dark Mending
-            events.ScheduleEvent(3, 8s, 15s); // Web Wrap
-        }
-
-        void MoveInLineOfSight(Unit* who) override
-        {
-            if (!_didWebBeam && who->IsPlayer() && me->GetExactDist2d(who) < 70.0f)
-            {
-                _didWebBeam = true;
-                float nx = me->GetPositionX();
-                float ny = me->GetPositionY();
-                float nz = me->GetFloorZ();
-                DoCastSelf(SPELL_WEB_BEAM);
-                me->SetHomePosition(nx, ny, nz, me->GetOrientation());
-                me->GetMotionMaster()->MoveLand(POINT_LAND, nx, ny, nz, false);
-                me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
-                return;
-            }
-
-            if (me->IsLevitating())
-                return;
-
-            ScriptedAI::MoveInLineOfSight(who);
-        }
-
-        void JustEngagedWith(Unit* /*who*/) override
-        {
-            me->CallForHelp(15.0f);
-        }
-
-        void MovementInform(uint32 type, uint32 id) override
-        {
-            if (type == EFFECT_MOTION_TYPE && id == POINT_LAND)
-            {
-                me->SetImmuneToAll(false);
-                me->SetDisableGravity(false);
-            }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            if (!UpdateVictim())
-                return;
-
-            events.Update(diff);
-
-            if (me->HasUnitState(UNIT_STATE_CASTING))
-                return;
-
-            switch (events.ExecuteEvent())
-            {
-                case 0:
-                    break;
-                case 1:
-                    me->CastSpell(me->GetVictim(), 70965, false);
-                    events.Repeat(20s, 30s);
-                    break;
-                case 2:
-                    if (Unit* target = DoSelectLowestHpFriendly(40.0f))
-                        DoCast(target, SPELL_DARK_MENDING);
-
-                    events.Repeat(20s, 30s);
-                    break;
-                case 3:
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
-                        me->CastSpell(target, 70980, false);
-                    events.Repeat(20s, 30s);
-                    break;
-            }
-
-            DoMeleeAttackIfReady();
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_nerubar_broodkeeperAI>(creature);
+        me->SetDisableGravity(true);
+        _didWebBeam = false;
+        me->m_SightDistance = 100.0f; // for MoveInLineOfSight distance
     }
+
+    void InitializeAI() override
+    {
+        me->SetDisableGravity(true);
+        me->SetImmuneToAll(true);
+        me->SetEmoteState(EMOTE_STATE_CUSTOM_SPELL_03);
+    }
+
+    void Reset() override
+    {
+        events.Reset();
+        events.ScheduleEvent(EVENT_CRYPT_SCARABS, 3s, 10s);
+        events.ScheduleEvent(EVENT_DARK_MENDING, 15s, 25s);
+        events.ScheduleEvent(EVENT_WEB_WRAP, 8s, 15s);
+    }
+
+    void MoveInLineOfSight(Unit* who) override
+    {
+        if (!_didWebBeam && who->IsPlayer() && me->GetExactDist2d(who) < 70.0f)
+        {
+            _didWebBeam = true;
+            float nx = me->GetPositionX();
+            float ny = me->GetPositionY();
+            float nz = me->GetFloorZ();
+            DoCastSelf(SPELL_WEB_BEAM);
+            me->SetHomePosition(nx, ny, nz, me->GetOrientation());
+            me->GetMotionMaster()->MoveLand(POINT_LAND, nx, ny, nz, false);
+            me->ClearEmoteState();
+            return;
+        }
+
+        if (me->IsLevitating())
+            return;
+
+        ScriptedAI::MoveInLineOfSight(who);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        me->CallForHelp(15.0f);
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == EFFECT_MOTION_TYPE && id == POINT_LAND)
+        {
+            me->SetImmuneToAll(false);
+            me->SetDisableGravity(false);
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (!UpdateVictim())
+            return;
+
+        events.Update(diff);
+
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        switch (events.ExecuteEvent())
+        {
+            case EVENT_CRYPT_SCARABS:
+                DoCastVictim(SPELL_CRYPT_SCARABS);
+                events.Repeat(20s, 30s);
+                break;
+            case EVENT_DARK_MENDING:
+                if (Unit* target = DoSelectLowestHpFriendly(40.0f))
+                    DoCast(target, SPELL_DARK_MENDING);
+
+                events.Repeat(20s, 30s);
+                break;
+            case EVENT_WEB_WRAP:
+                if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
+                    DoCast(target, SPELL_WEB_WRAP);
+
+                events.Repeat(20s, 30s);
+                break;
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    bool _didWebBeam;
 };
+
+static bool HasAlivePlayerInRange(Creature const* creature, float range)
+{
+    for (auto const& ref : creature->GetMap()->GetPlayers())
+    {
+        Player const* player = ref.GetSource();
+        if (player->IsAlive() && !player->IsGameMaster() && creature->GetDistance(player) <= range)
+            return true;
+    }
+
+    return false;
+}
 
 enum gauntletEvents
 {
@@ -4152,280 +4070,240 @@ enum gauntletEvents
     EVENT_SUMMON_BROODLING      = 5
 };
 
-class npc_icc_gauntlet_controller : public CreatureScript
+struct npc_icc_gauntlet_controller : public NullCreatureAI
 {
-public:
-    npc_icc_gauntlet_controller() : CreatureScript("npc_icc_gauntlet_controller") { }
-
-    struct npc_icc_gauntlet_controllerAI : public NullCreatureAI
+    npc_icc_gauntlet_controller(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()), _summons(me)
     {
-        npc_icc_gauntlet_controllerAI(Creature* creature) : NullCreatureAI(creature), summons(me)
-        {
-            instance = creature->GetInstanceScript();
-        }
-
-        SummonList summons;
-        InstanceScript* instance;
-        EventMap events;
-
-        void ScheduleBroodlings()
-        {
-            for (uint8 i = 0; i < 30; ++i)
-                events.ScheduleEvent(EVENT_SUMMON_BROODLING, Milliseconds(10000 + i * 350));
-        }
-
-        void SummonBroodling()
-        {
-            float dist = frand(18.0f, 39.0f);
-            float o = rand_norm() * 2 * M_PI;
-            if (Creature* broodling = me->SummonCreature(NPC_NERUBAR_BROODLING, me->GetPositionX() + cos(o) * dist, me->GetPositionY() + std::sin(o) * dist, 250.0f, Position::NormalizeOrientation(o - M_PI)))
-            {
-                broodling->CastSpell(broodling, SPELL_WEB_BEAM2, false);
-                broodling->GetMotionMaster()->MovePoint(POINT_ENTER_COMBAT, broodling->GetPositionX(), broodling->GetPositionY(), 213.03f, FORCED_MOVEMENT_NONE, 0.f, 0.f, false);
-            }
-        }
-
-        void SummonFrostwardens()
-        {
-            for (uint8 i = 0; i < 3; ++i)
-            {
-                me->SummonCreature(i == 1 ? NPC_FROSTWARDEN_SORCERESS : NPC_FROSTWARDEN_WARRIOR, 4173.94f + i * 7.0f, 2409.15f, 211.033f, 1.56f);
-                me->SummonCreature(i == 1 ? NPC_FROSTWARDEN_SORCERESS : NPC_FROSTWARDEN_WARRIOR, 4173.94f + i * 7.0f, 2556.71f, 211.033f, 4.712f);
-            }
-        }
-
-        void SummonSpiders()
-        {
-            me->SummonCreature(NPC_NERUBAR_CHAMPION, 4207.30f, 2532.00f, 256.0, 4.253f);
-            me->SummonCreature(NPC_NERUBAR_WEBWEAVER, 4228.79f, 2510.36f, 256.0f, 3.577f);
-            me->SummonCreature(NPC_NERUBAR_CHAMPION, 4228.34f, 2458.20f, 256.0f, 2.642f);
-            me->SummonCreature(NPC_NERUBAR_WEBWEAVER, 4207.54f, 2437.18f, 256.0f, 2.073f);
-            me->SummonCreature(NPC_NERUBAR_CHAMPION, 4156.20f, 2436.80f, 256.0f, 1.083f);
-            me->SummonCreature(NPC_NERUBAR_WEBWEAVER, 4133.50f, 2459.28f, 256.0f, 0.483f);
-            me->SummonCreature(NPC_NERUBAR_CHAMPION, 4134.28f, 2509.71f, 256.0f, 5.788f);
-            me->SummonCreature(NPC_NERUBAR_WEBWEAVER, 4156.29f, 2532.19f, 256.0f, 5.187f);
-        }
-
-        void SpidersMoveDown()
-        {
-            for (SummonList::const_iterator itr = summons.begin(); itr != summons.end(); ++itr)
-                if (Creature* spider = ObjectAccessor::GetCreature(*me, *itr))
-                    if (spider->GetPositionZ() > 220.0f)
-                    {
-                        spider->CastSpell(spider, SPELL_WEB_BEAM2, false);
-                        spider->GetMotionMaster()->MoveLand(POINT_ENTER_COMBAT, spider->GetPositionX(), spider->GetPositionY(), 213.03f, false);
-                    }
-        }
-
-        void DoAction(int32 param) override
-        {
-            if (param == ACTION_START_GAUNTLET)
-            {
-                Talk(SAY_INIT);
-                me->setActive(true);
-                events.Reset();
-                events.SetPhase(0);
-                events.ScheduleEvent(EVENT_CHECK_FIGHT, 1s);
-                events.ScheduleEvent(EVENT_GAUNTLET_PHASE1, 0ms);
-                instance->SetBossState(DATA_SINDRAGOSA_GAUNTLET, IN_PROGRESS);
-            }
-        }
-
-        void Reset() override
-        {
-            events.Reset();
-            summons.DespawnAll();
-            if (instance->GetBossState(DATA_SINDRAGOSA_GAUNTLET) != DONE)
-            {
-                instance->SetBossState(DATA_SINDRAGOSA_GAUNTLET, NOT_STARTED);
-                SummonSpiders();
-            }
-        }
-
-        void JustReachedHome() override
-        {
-            me->setActive(false);
-        }
-
-        void JustDied(Unit*) override
-        {
-            instance->SetBossState(DATA_SINDRAGOSA_GAUNTLET, DONE);
-        }
-
-        void JustSummoned(Creature* summon) override
-        {
-            summons.Summon(summon);
-            if (summon->GetPositionZ() > 220.0f)
-            {
-                summon->SetDisableGravity(true);
-                summon->SetWalk(true);
-            }
-        }
-
-        void SummonedCreatureDies(Creature* summon, Unit*) override
-        {
-            summons.Despawn(summon);
-            if (summon->GetEntry() != NPC_NERUBAR_BROODLING && summons.GetEntryCount(NPC_NERUBAR_BROODLING) == summons.size())
-            {
-                if (events.GetPhaseMask() == 0)
-                {
-                    events.SetPhase(1);
-                    events.ScheduleEvent(EVENT_GAUNTLET_PHASE2, 0ms);
-                }
-                else if (events.GetPhaseMask() == 1)
-                {
-                    events.SetPhase(2);
-                    events.ScheduleEvent(EVENT_GAUNTLET_PHASE3, 0ms);
-                }
-                else
-                    me->KillSelf();
-            }
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            events.Update(diff);
-            switch (events.ExecuteEvent())
-            {
-                case EVENT_CHECK_FIGHT:
-                    {
-                        Map::PlayerList const& pList = me->GetMap()->GetPlayers();
-                        for (Map::PlayerList::const_iterator itr = pList.begin(); itr != pList.end(); ++itr)
-                        {
-                            if (me->GetDistance(itr->GetSource()) > 100.0f || !itr->GetSource()->IsAlive() || itr->GetSource()->IsGameMaster())
-                                continue;
-
-                            events.ScheduleEvent(EVENT_CHECK_FIGHT, 1s);
-                            return;
-                        }
-
-                        CreatureAI::EnterEvadeMode();
-                        return;
-                    }
-                case EVENT_GAUNTLET_PHASE1:
-                    ScheduleBroodlings();
-                    SpidersMoveDown();
-                    break;
-                case EVENT_GAUNTLET_PHASE2:
-                    ScheduleBroodlings();
-                    SummonFrostwardens();
-                    break;
-                case EVENT_GAUNTLET_PHASE3:
-                    ScheduleBroodlings();
-                    SummonSpiders();
-                    SpidersMoveDown();
-                    break;
-                case EVENT_SUMMON_BROODLING:
-                    SummonBroodling();
-                    break;
-            }
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_gauntlet_controllerAI>(creature);
     }
+
+    void ScheduleBroodlings()
+    {
+        for (uint8 i = 0; i < 30; ++i)
+            events.ScheduleEvent(EVENT_SUMMON_BROODLING, Milliseconds(10000 + i * 350));
+    }
+
+    void SummonBroodling()
+    {
+        float dist = frand(18.0f, 39.0f);
+        float o = rand_norm() * 2 * M_PI;
+        if (Creature* broodling = me->SummonCreature(NPC_NERUBAR_BROODLING, me->GetPositionX() + cos(o) * dist, me->GetPositionY() + std::sin(o) * dist, 250.0f, Position::NormalizeOrientation(o - M_PI)))
+        {
+            broodling->CastSpell(broodling, SPELL_WEB_BEAM2, false);
+            broodling->GetMotionMaster()->MovePoint(POINT_ENTER_COMBAT, broodling->GetPositionX(), broodling->GetPositionY(), 213.03f, FORCED_MOVEMENT_NONE, 0.f, 0.f, false);
+        }
+    }
+
+    void SummonFrostwardens()
+    {
+        for (uint8 i = 0; i < 3; ++i)
+        {
+            me->SummonCreature(i == 1 ? NPC_FROSTWARDEN_SORCERESS : NPC_FROSTWARDEN_WARRIOR, 4173.94f + i * 7.0f, 2409.15f, 211.033f, 1.56f);
+            me->SummonCreature(i == 1 ? NPC_FROSTWARDEN_SORCERESS : NPC_FROSTWARDEN_WARRIOR, 4173.94f + i * 7.0f, 2556.71f, 211.033f, 4.712f);
+        }
+    }
+
+    void SummonSpiders()
+    {
+        me->SummonCreature(NPC_NERUBAR_CHAMPION, 4207.30f, 2532.00f, 256.0, 4.253f);
+        me->SummonCreature(NPC_NERUBAR_WEBWEAVER, 4228.79f, 2510.36f, 256.0f, 3.577f);
+        me->SummonCreature(NPC_NERUBAR_CHAMPION, 4228.34f, 2458.20f, 256.0f, 2.642f);
+        me->SummonCreature(NPC_NERUBAR_WEBWEAVER, 4207.54f, 2437.18f, 256.0f, 2.073f);
+        me->SummonCreature(NPC_NERUBAR_CHAMPION, 4156.20f, 2436.80f, 256.0f, 1.083f);
+        me->SummonCreature(NPC_NERUBAR_WEBWEAVER, 4133.50f, 2459.28f, 256.0f, 0.483f);
+        me->SummonCreature(NPC_NERUBAR_CHAMPION, 4134.28f, 2509.71f, 256.0f, 5.788f);
+        me->SummonCreature(NPC_NERUBAR_WEBWEAVER, 4156.29f, 2532.19f, 256.0f, 5.187f);
+    }
+
+    void SpidersMoveDown()
+    {
+        for (ObjectGuid const& guid : _summons)
+            if (Creature* spider = ObjectAccessor::GetCreature(*me, guid))
+                if (spider->GetPositionZ() > 220.0f)
+                {
+                    spider->CastSpell(spider, SPELL_WEB_BEAM2, false);
+                    spider->GetMotionMaster()->MoveLand(POINT_ENTER_COMBAT, spider->GetPositionX(), spider->GetPositionY(), 213.03f, false);
+                }
+    }
+
+    void DoAction(int32 param) override
+    {
+        if (param == ACTION_START_GAUNTLET)
+        {
+            Talk(SAY_INIT);
+            me->setActive(true);
+            events.Reset();
+            events.SetPhase(0);
+            events.ScheduleEvent(EVENT_CHECK_FIGHT, 1s);
+            events.ScheduleEvent(EVENT_GAUNTLET_PHASE1, 0ms);
+            _instance->SetBossState(DATA_SINDRAGOSA_GAUNTLET, IN_PROGRESS);
+        }
+    }
+
+    void Reset() override
+    {
+        events.Reset();
+        _summons.DespawnAll();
+        if (_instance->GetBossState(DATA_SINDRAGOSA_GAUNTLET) != DONE)
+        {
+            _instance->SetBossState(DATA_SINDRAGOSA_GAUNTLET, NOT_STARTED);
+            SummonSpiders();
+        }
+    }
+
+    void JustReachedHome() override
+    {
+        me->setActive(false);
+    }
+
+    void JustDied(Unit*) override
+    {
+        _instance->SetBossState(DATA_SINDRAGOSA_GAUNTLET, DONE);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        if (summon->GetPositionZ() > 220.0f)
+        {
+            summon->SetDisableGravity(true);
+            summon->SetWalk(true);
+        }
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit*) override
+    {
+        _summons.Despawn(summon);
+        if (summon->GetEntry() != NPC_NERUBAR_BROODLING && _summons.GetEntryCount(NPC_NERUBAR_BROODLING) == _summons.size())
+        {
+            if (events.GetPhaseMask() == 0)
+            {
+                events.SetPhase(1);
+                events.ScheduleEvent(EVENT_GAUNTLET_PHASE2, 0ms);
+            }
+            else if (events.GetPhaseMask() == 1)
+            {
+                events.SetPhase(2);
+                events.ScheduleEvent(EVENT_GAUNTLET_PHASE3, 0ms);
+            }
+            else
+                me->KillSelf();
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        events.Update(diff);
+        switch (events.ExecuteEvent())
+        {
+            case EVENT_CHECK_FIGHT:
+                if (HasAlivePlayerInRange(me, 100.0f))
+                    events.ScheduleEvent(EVENT_CHECK_FIGHT, 1s);
+                else
+                    CreatureAI::EnterEvadeMode();
+
+                break;
+            case EVENT_GAUNTLET_PHASE1:
+                ScheduleBroodlings();
+                SpidersMoveDown();
+                break;
+            case EVENT_GAUNTLET_PHASE2:
+                ScheduleBroodlings();
+                SummonFrostwardens();
+                break;
+            case EVENT_GAUNTLET_PHASE3:
+                ScheduleBroodlings();
+                SummonSpiders();
+                SpidersMoveDown();
+                break;
+            case EVENT_SUMMON_BROODLING:
+                SummonBroodling();
+                break;
+        }
+    }
+
+private:
+    InstanceScript* _instance;
+    SummonList _summons;
 };
 
-class npc_icc_putricades_trap : public CreatureScript
+struct npc_icc_putricades_trap : public NullCreatureAI
 {
-public:
-    npc_icc_putricades_trap() : CreatureScript("npc_icc_putricades_trap") { }
-
-    struct npc_icc_putricades_trapAI : public NullCreatureAI
+    npc_icc_putricades_trap(Creature* creature) : NullCreatureAI(creature), _instance(creature->GetInstanceScript()), _summons(me)
     {
-        npc_icc_putricades_trapAI(Creature* creature) : NullCreatureAI(creature), summons(me)
-        {
-            instance = creature->GetInstanceScript();
-        }
-
-        SummonList summons;
-        InstanceScript* instance;
-        EventMap events;
-
-        void DoAction(int32 param) override
-        {
-            if (param == ACTION_START_GAUNTLET)
-            {
-                me->setActive(true);
-                events.Reset();
-                events.ScheduleEvent(EVENT_CHECK_FIGHT, 1s);
-                instance->SetData(DATA_PUTRICIDE_TRAP_STATE, IN_PROGRESS);
-                me->CastSpell(me, SPELL_GIANT_INSECT_SWARM, true);
-
-                for (uint8 i = 0; i < 60; ++i)
-                    events.ScheduleEvent(EVENT_GAUNTLET_PHASE1, Seconds(i));
-                events.ScheduleEvent(EVENT_GAUNTLET_PHASE2, 1min);
-            }
-        }
-
-        void Reset() override
-        {
-            events.Reset();
-            summons.DespawnAll();
-            if (instance->GetData(DATA_PUTRICIDE_TRAP_STATE) != DONE)
-                instance->SetData(DATA_PUTRICIDE_TRAP_STATE, NOT_STARTED);
-        }
-
-        void JustReachedHome() override
-        {
-            me->setActive(false);
-        }
-
-        void JustSummoned(Creature* summon) override
-        {
-            summons.Summon(summon);
-            summon->CastSpell(summon, SPELL_LEAP_TO_A_RANDOM_LOCATION, true);
-        }
-
-        void SummonedCreatureDies(Creature* summon, Unit*) override
-        {
-            summons.Despawn(summon);
-        }
-
-        void UpdateAI(uint32 diff) override
-        {
-            events.Update(diff);
-            switch (events.ExecuteEvent())
-            {
-                case EVENT_CHECK_FIGHT:
-                    {
-                        Map::PlayerList const& pList = me->GetMap()->GetPlayers();
-                        for (Map::PlayerList::const_iterator itr = pList.begin(); itr != pList.end(); ++itr)
-                        {
-                            if (me->GetDistance(itr->GetSource()) > 100.0f || !itr->GetSource()->IsAlive() || itr->GetSource()->IsGameMaster())
-                                continue;
-
-                            events.ScheduleEvent(EVENT_CHECK_FIGHT, 1s);
-                            return;
-                        }
-
-                        CreatureAI::EnterEvadeMode();
-                        return;
-                    }
-                case EVENT_GAUNTLET_PHASE1:
-                    {
-                        std::list<Creature*> clist;
-                        me->GetCreaturesWithEntryInRange(clist, 80.0f, NPC_INVISIBLE_STALKER);
-                        // xinef: spell: 70484, some hack would be required, skip
-                        for (std::list<Creature*>::const_iterator itr = clist.begin(); itr != clist.end(); ++itr)
-                            me->SummonCreature(NPC_FLASH_EATING_INSECT, **itr, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
-                        break;
-                    }
-                case EVENT_GAUNTLET_PHASE2:
-                    instance->SetData(DATA_PUTRICIDE_TRAP_STATE, DONE);
-                    me->RemoveAllAuras();
-                    me->RemoveAllDynObjects();
-                    break;
-            }
-        }
-    };
-
-    CreatureAI* GetAI(Creature* creature) const override
-    {
-        return GetIcecrownCitadelAI<npc_icc_putricades_trapAI>(creature);
     }
+
+    void DoAction(int32 param) override
+    {
+        if (param == ACTION_START_GAUNTLET)
+        {
+            me->setActive(true);
+            events.Reset();
+            events.ScheduleEvent(EVENT_CHECK_FIGHT, 1s);
+            _instance->SetData(DATA_PUTRICIDE_TRAP_STATE, IN_PROGRESS);
+            DoCastSelf(SPELL_GIANT_INSECT_SWARM, true);
+
+            for (uint8 i = 0; i < 60; ++i)
+                events.ScheduleEvent(EVENT_GAUNTLET_PHASE1, Seconds(i));
+            events.ScheduleEvent(EVENT_GAUNTLET_PHASE2, 1min);
+        }
+    }
+
+    void Reset() override
+    {
+        events.Reset();
+        _summons.DespawnAll();
+        if (_instance->GetData(DATA_PUTRICIDE_TRAP_STATE) != DONE)
+            _instance->SetData(DATA_PUTRICIDE_TRAP_STATE, NOT_STARTED);
+    }
+
+    void JustReachedHome() override
+    {
+        me->setActive(false);
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        _summons.Summon(summon);
+        summon->CastSpell(summon, SPELL_LEAP_TO_A_RANDOM_LOCATION, true);
+    }
+
+    void SummonedCreatureDies(Creature* summon, Unit*) override
+    {
+        _summons.Despawn(summon);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        events.Update(diff);
+        switch (events.ExecuteEvent())
+        {
+            case EVENT_CHECK_FIGHT:
+                if (HasAlivePlayerInRange(me, 100.0f))
+                    events.ScheduleEvent(EVENT_CHECK_FIGHT, 1s);
+                else
+                    CreatureAI::EnterEvadeMode();
+
+                break;
+            case EVENT_GAUNTLET_PHASE1:
+                {
+                    std::list<Creature*> clist;
+                    me->GetCreaturesWithEntryInRange(clist, 80.0f, NPC_INVISIBLE_STALKER);
+                    // xinef: spell: 70484, some hack would be required, skip
+                    for (Creature* stalker : clist)
+                        me->SummonCreature(NPC_FLASH_EATING_INSECT, *stalker, TEMPSUMMON_TIMED_DESPAWN_OUT_OF_COMBAT, 15000);
+                    break;
+                }
+            case EVENT_GAUNTLET_PHASE2:
+                _instance->SetData(DATA_PUTRICIDE_TRAP_STATE, DONE);
+                me->RemoveAllAuras();
+                me->RemoveAllDynObjects();
+                break;
+        }
+    }
+
+private:
+    InstanceScript* _instance;
+    SummonList _summons;
 };
 
 class at_icc_gauntlet_event : public AreaTriggerScript
@@ -4470,8 +4348,8 @@ public:
         if (player->GetInstanceScript()->GetPersistentData(DATA_SPIRE_FROSTWYRM) != DONE)
         {
             player->GetInstanceScript()->StorePersistentData(DATA_SPIRE_FROSTWYRM, DONE);
-            const Position posHordeWyrm = { -375.538879f, 2120.774658f, 242.256775f, 3.714352f };
-            const Position posAllianceWyrm = { -361.154358f, 2305.821289f, 244.771713f, 2.704335f };
+            Position const posHordeWyrm = { -375.538879f, 2120.774658f, 242.256775f, 3.714352f };
+            Position const posAllianceWyrm = { -361.154358f, 2305.821289f, 244.771713f, 2.704335f };
 
             bool hordeSide = areaTrigger->entry == HORDE_AREATRIGGER || areaTrigger->entry == HORDE_AREATRIGGER + 1;
 
@@ -4487,18 +4365,18 @@ public:
 
 void AddSC_icecrown_citadel()
 {
-    new npc_highlord_tirion_fordring_lh();
-    new npc_rotting_frost_giant();
-    new npc_frost_freeze_trap();
+    RegisterIcecrownCitadelCreatureAI(npc_highlord_tirion_fordring_lh);
+    RegisterIcecrownCitadelCreatureAI(npc_rotting_frost_giant);
+    RegisterIcecrownCitadelCreatureAI(npc_frost_freeze_trap);
     new npc_alchemist_adrianna();
-    new boss_sister_svalna();
-    new npc_crok_scourgebane();
-    new npc_captain_arnath();
-    new npc_captain_brandon();
-    new npc_captain_grondel();
-    new npc_captain_rupert();
-    new npc_frostwing_vrykul();
-    new npc_impaling_spear();
+    RegisterIcecrownCitadelCreatureAI(boss_sister_svalna);
+    RegisterIcecrownCitadelCreatureAI(npc_crok_scourgebane);
+    RegisterIcecrownCitadelCreatureAI(npc_captain_arnath);
+    RegisterIcecrownCitadelCreatureAI(npc_captain_brandon);
+    RegisterIcecrownCitadelCreatureAI(npc_captain_grondel);
+    RegisterIcecrownCitadelCreatureAI(npc_captain_rupert);
+    RegisterIcecrownCitadelCreatureAI(npc_frostwing_vrykul);
+    RegisterIcecrownCitadelCreatureAI(npc_impaling_spear);
     new npc_arthas_teleport_visual();
     RegisterIcecrownCitadelCreatureAI(npc_icc_orb_controller);
     RegisterIcecrownCitadelCreatureAI(npc_darkfallen_blood_knight);
@@ -4529,25 +4407,24 @@ void AddSC_icecrown_citadel()
     new at_icc_start_blood_quickening();
     new at_icc_start_frostwing_gauntlet();
 
-    // pussywizard below:
     RegisterSpellScript(spell_icc_web_wrap_aura);
     RegisterSpellScript(spell_stinky_precious_decimate);
     RegisterSpellScript(spell_icc_yf_frozen_orb_aura);
     RegisterSpellScript(spell_icc_yh_volley_aura);
     RegisterSpellScript(spell_icc_yd_summon_undead);
     RegisterSpellScript(spell_icc_shattered_bones);
-    new npc_icc_skybreaker_hierophant();
-    new npc_icc_skybreaker_marksman();
-    new npc_icc_skybreaker_vicar();
-    new npc_icc_skybreaker_luminary();
-    new npc_icc_valkyr_herald();
-    new npc_icc_severed_essence();
+    RegisterIcecrownCitadelCreatureAI(npc_icc_skybreaker_hierophant);
+    RegisterIcecrownCitadelCreatureAI(npc_icc_skybreaker_marksman);
+    RegisterIcecrownCitadelCreatureAI(npc_icc_skybreaker_vicar);
+    RegisterIcecrownCitadelCreatureAI(npc_icc_skybreaker_luminary);
+    RegisterIcecrownCitadelCreatureAI(npc_icc_valkyr_herald);
+    RegisterIcecrownCitadelCreatureAI(npc_icc_severed_essence);
     RegisterIcecrownCitadelCreatureAI(npc_icc_spire_frostwyrm);
-    new npc_icc_vengeful_fleshreaper();
+    RegisterIcecrownCitadelCreatureAI(npc_icc_vengeful_fleshreaper);
     new npc_icc_buff_switcher();
-    new npc_icc_nerubar_broodkeeper();
-    new npc_icc_gauntlet_controller();
-    new npc_icc_putricades_trap();
+    RegisterIcecrownCitadelCreatureAI(npc_icc_nerubar_broodkeeper);
+    RegisterIcecrownCitadelCreatureAI(npc_icc_gauntlet_controller);
+    RegisterIcecrownCitadelCreatureAI(npc_icc_putricades_trap);
     new at_icc_gauntlet_event();
     new at_icc_putricide_trap();
     new at_icc_spire_frostwyrm();
