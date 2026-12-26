@@ -4463,9 +4463,13 @@ void Spell::_cast(bool skipCheck)
             if (target->IsCreature())
                 m_caster->CastSpell(target, 32747, true);
 
-    if (unitCaster && unitCaster->IsPlayer())
-        if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN))
-            unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
+    if (Player* player = m_caster->ToPlayer(); player && player->GetCommandStatus(CHEAT_COOLDOWN))
+    {
+        player->GetSpellHistory()->ResetCooldown(m_spellInfo->Id);
+
+        // The client starts the GCD on its own, so it needs the clear even for spells without a cooldown
+        player->SendClearCooldown(m_spellInfo->Id, player);
+    }
 
     sScriptMgr->OnSpellCast(this, unitCaster, m_spellInfo, skipCheck);
 
