@@ -1976,6 +1976,7 @@ public:
     void ApplySpellHealingBonus(int32 amount, bool apply);
     void UpdateSpellDamageAndHealingBonus();
     void ApplyRatingMod(CombatRating cr, int32 value, bool apply);
+    void ApplyHasteRatingMods(bool apply);
     void UpdateRating(CombatRating cr);
     void UpdateAllRatings();
 
@@ -2909,6 +2910,7 @@ protected:
     QuestStatusSaveMap m_RewardedQuestsSave;
     void SendQuestGiverStatusMultiple();
 
+    void ApplyHasteRatingMod(CombatRating cr, float val, bool apply);
     void UpdateEnchantingSkillValue();
 
     SkillStatusMap mSkillStatus;
