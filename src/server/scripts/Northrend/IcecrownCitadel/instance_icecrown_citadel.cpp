@@ -73,6 +73,7 @@ enum TimedEvents
     EVENT_SAURFANG_CAMP_TENTS           = 16,
     EVENT_SAURFANG_CAMP_VENDORS         = 17,
     EVENT_LICH_KING_WHISPER             = 18,
+    EVENT_RESTORE_FROZEN_THRONE_LIGHT   = 19,
 };
 
 enum Paths
@@ -2100,6 +2101,8 @@ public:
                         if (GameObject* warning = GetGameObject(DATA_FROZEN_THRONE_WARNING))
                             warning->SetGoState(GO_STATE_READY);
 
+                        break;
+                    case EVENT_RESTORE_FROZEN_THRONE_LIGHT:
                         if (Creature* theLichKing = GetCreature(DATA_THE_LICH_KING))
                             theLichKing->AI()->DoAction(ACTION_RESTORE_LIGHT);
 
@@ -2255,11 +2258,14 @@ public:
                         warning->SetGoState(GO_STATE_ACTIVE);
 
                     _events.ScheduleEvent(EVENT_QUAKE_SHATTER, 3500ms, 8s);
+                    _events.ScheduleEvent(EVENT_RESTORE_FROZEN_THRONE_LIGHT, 5600ms);
                     break;
                 case EVENT_SECOND_REMORSELESS_WINTER:
                     if (GameObject* platform = GetGameObject(DATA_ARTHAS_PLATFORM))
                     {
                         platform->SetDestructibleState(GO_DESTRUCTIBLE_DESTROYED);
+                        // the destroyed model still has the whole floor, but the state change disables its collision
+                        platform->EnableCollision(true);
                         _events.ScheduleEvent(EVENT_REBUILD_PLATFORM, 700ms, 5600ms);
                     }
 
