@@ -6882,32 +6882,106 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
 
                         // Targets with an oversized combat reach can stand entirely over unwalkable space
                         // (e.g. Kologarn) so pathing to their center fails or creates a falling shortcut into the void.
-                        // For these targets, fall back to pathing to the nearest walkable point on the melee ring facing the caster.
+                        // Their oversized hitbox can also hover above the floor (e.g. Brain of Yogg-Saron) while still
+                        // being meleeable from it. For both, fall back to pathing to walkable ground.
                         if (target->GetCombatReach() > NOMINAL_MELEE_RANGE &&
                             (pathFailed ||
                              m_preGeneratedPath->IsInvalidDestinationZ(target) ||
                              (m_preGeneratedPath->GetPathType() & (PATHFIND_FARFROMPOLY_END | PATHFIND_NOT_USING_PATH))))
                         {
                             float const targetZ = target->GetPositionZ();
+                            float const targetGroundZ = m_caster->GetMapHeight(target->GetPositionX(),
+                                target->GetPositionY(), targetZ);
+                            bool const targetAboveFloor = targetGroundZ > INVALID_HEIGHT && targetZ - targetGroundZ > 5.0f;
+
                             float const angle = target->GetAngle(m_caster);
                             bool foundWalkable = false;
+
+                            if (targetAboveFloor)
+                            {
+                                // Path to the ground under the target, then stop where the caster enters melee range
+                                // of it, matching the client's own melee range check.
+                                destX = target->GetPositionX();
+                                destY = target->GetPositionY();
+                                destZ = targetGroundZ;
+                                m_caster->UpdateAllowedPositionZ(destX, destY, destZ);
+
+                                bool groundPathOk = m_preGeneratedPath->CalculatePath(destX, destY, destZ, false) &&
+                                    !(m_preGeneratedPath->GetPathType() &
+                                      (PATHFIND_NOPATH | PATHFIND_INCOMPLETE | PATHFIND_SHORT |
+                                       PATHFIND_FARFROMPOLY_END | PATHFIND_NOT_USING_PATH));
+                                if (groundPathOk)
+                                {
+                                    float const stopRange = unitCaster->GetMeleeRange(target) - 0.5f;
+                                    G3D::Vector3 const targetPos(target->GetPositionX(), target->GetPositionY(),
+                                        target->GetPositionZ());
+                                    Movement::PointsArray const& path = m_preGeneratedPath->GetPath();
+
+                                    for (std::size_t i = 1; i < path.size(); ++i)
+                                    {
+                                        G3D::Vector3 const& p0 = path[i - 1];
+                                        G3D::Vector3 const& p1 = path[i];
+                                        float const d0 = (p0 - targetPos).length();
+
+                                        if (d0 < stopRange)
+                                        {
+                                            destX = p0.x;
+                                            destY = p0.y;
+                                            destZ = p0.z;
+                                            foundWalkable = true;
+                                            break;
+                                        }
+
+                                        float const d1 = (p1 - targetPos).length();
+                                        if (d1 >= stopRange)
+                                            continue;
+
+                                        float const dx = p1.x - p0.x;
+                                        float const dy = p1.y - p0.y;
+                                        float const dz = p1.z - p0.z;
+                                        float const rx = p0.x - targetPos.x;
+                                        float const ry = p0.y - targetPos.y;
+                                        float const rz = p0.z - targetPos.z;
+                                        float const a = dx * dx + dy * dy + dz * dz;
+                                        float const b = 2.0f * (rx * dx + ry * dy + rz * dz);
+                                        float const c = rx * rx + ry * ry + rz * rz - stopRange * stopRange;
+                                        float const disc = b * b - 4.0f * a * c;
+                                        float t = 1.0f;
+                                        if (a > 0.0f && disc >= 0.0f)
+                                        {
+                                            float const tEnter = (-b - std::sqrt(disc)) / (2.0f * a);
+                                            if (tEnter >= 0.0f && tEnter <= 1.0f)
+                                                t = tEnter;
+                                        }
+
+                                        destX = p0.x + dx * t;
+                                        destY = p0.y + dy * t;
+                                        destZ = p0.z + dz * t;
+                                        foundWalkable = true;
+                                        break;
+                                    }
+                                }
+                            }
 
                             // Find the nearest point along the melee ring facing the caster that has walkable ground.
                             // For targets standing over a void (e.g. Kologarn), the immediate contact ring (offset 0)
                             // hangs over the chasm, while solid bridge ground begins slightly further out.
-                            for (float distOffset = 0.0f; distOffset <= NOMINAL_MELEE_RANGE; distOffset += 0.5f)
+                            if (!foundWalkable)
                             {
-                                float testX, testY;
-                                target->GetNearPoint2D(m_caster, testX, testY, distOffset, angle);
-                                float groundZ = m_caster->GetMapHeight(testX, testY, targetZ);
-                                if (groundZ > INVALID_HEIGHT && std::abs(groundZ - targetZ) <= 5.0f)
+                                for (float distOffset = 0.0f; distOffset <= NOMINAL_MELEE_RANGE; distOffset += 0.5f)
                                 {
-                                    destX = testX;
-                                    destY = testY;
-                                    destZ = groundZ;
-                                    m_caster->UpdateAllowedPositionZ(destX, destY, destZ);
-                                    foundWalkable = true;
-                                    break;
+                                    float testX, testY;
+                                    target->GetNearPoint2D(m_caster, testX, testY, distOffset, angle);
+                                    float groundZ = m_caster->GetMapHeight(testX, testY, targetZ);
+                                    if (groundZ > INVALID_HEIGHT && std::abs(groundZ - targetZ) <= 5.0f)
+                                    {
+                                        destX = testX;
+                                        destY = testY;
+                                        destZ = groundZ;
+                                        m_caster->UpdateAllowedPositionZ(destX, destY, destZ);
+                                        foundWalkable = true;
+                                        break;
+                                    }
                                 }
                             }
 
