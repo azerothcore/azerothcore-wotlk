@@ -25,6 +25,7 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "TotemPackets.h"
@@ -559,7 +560,8 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         // not have spell in spellbook or spell passive and not casted by client
         if (!mover->ToPlayer()->HasActiveSpell(spellId) || spellInfo->IsPassive())
         {
-            bool allow = false;
+            // the spells of an override bar are not learned
+            bool allow = !spellInfo->IsPassive() && mover->ToPlayer()->HasOverrideSpell(spellId);
 
             // allow casting of unknown spells for special lock cases
             if (GameObject* go = targets.GetGOTarget())
@@ -598,7 +600,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
                     {
                         if (!_player->HasActiveSpell(spellId) || spellInfo->IsPassive())
                         {
-                            bool allow = false;
+                            bool allow = !spellInfo->IsPassive() && _player->HasOverrideSpell(spellId);
 
                             if (GameObject* go = targets.GetGOTarget())
                                 if (go->GetSpellForLock(_player) == spellInfo)
