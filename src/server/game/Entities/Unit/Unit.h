@@ -985,6 +985,7 @@ public:
     [[nodiscard]] bool IsInDuelWith(Unit const* target) const;
     // Extra attacks and procs of the hit that ended a duel are not part of it, even if the players are enemies
     [[nodiscard]] bool HasJustEndedDuelWith(Unit const* target) const;
+    [[nodiscard]] ObjectGuid GetEndedDuelOpponent() const { return _endedDuelOpponentGuid; }
     void SetEndedDuelOpponent(ObjectGuid const& opponentGuid) { _endedDuelOpponentGuid = opponentGuid; }
     // Whether the units of two players can fight each other now, without a look at stealth or range
     [[nodiscard]] bool CanFightPlayerUnit(Unit const* target) const;

@@ -3306,11 +3306,14 @@ bool Spell::IsCastInEndedDuel(Unit const* target) const
     if (unitCaster && IsTriggered() && unitCaster->HasJustEndedDuelWith(target))
         return true;
 
-    if (!DuelOpponentGUID)
+    Player const* opponent = target->GetAffectingPlayer();
+    if (!opponent)
         return false;
 
-    Player const* opponent = target->GetAffectingPlayer();
-    if (!opponent || opponent->GetGUID() != DuelOpponentGUID)
+    if (opponent->GetGUID() == _endedDuelOpponentGuid)
+        return true;
+
+    if (opponent->GetGUID() != DuelOpponentGUID)
         return false;
 
     // Enemies can fight on after their duel
@@ -4418,8 +4421,13 @@ void Spell::_cast(bool skipCheck)
 
     // The duel can end before the spell hits all its targets
     if (Player const* player = m_caster->GetAffectingPlayer())
+    {
         if (player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS)
             DuelOpponentGUID = player->duel->Opponent->GetGUID();
+        // The player has forgotten the duel when a batched proc hits
+        else if (_batched && IsTriggered())
+            _endedDuelOpponentGuid = player->GetEndedDuelOpponent();
+    }
 
     // Okay, everything is prepared. Now we need to distinguish between immediate and evented delayed spells
     if ((m_spellInfo->Speed > 0.0f && !m_spellInfo->IsChanneled()) ||
@@ -5500,7 +5508,9 @@ void Spell::SendSpellGo()
                 notify.Dest = packetDest;
                 notify.Elevation = m_targets.GetElevation();
                 notify.MissileSpeed = m_targets.GetSpeed();
-                notify.Delay = static_cast<uint32>(m_delayTrajectory ? m_delayTrajectory : m_delayMoment);
+                // only the hit of a batched spell waits
+                notify.Delay = _batched ? 0
+                    : static_cast<uint32>(m_delayTrajectory ? m_delayTrajectory : m_delayMoment);
                 notify.MissileCastCount = m_cast_count;
                 WorldPacket const* packet = notify.Write();
 

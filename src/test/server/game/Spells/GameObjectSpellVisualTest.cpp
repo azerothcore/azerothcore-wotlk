@@ -62,6 +62,15 @@ public:
     inline static std::vector<std::pair<WorldSession*, WorldPacket>> Sent;
 };
 
+// Adds a target to a spell before its cast
+struct VisualTestTargetAccess : Spell
+{
+    static void Add(Spell& spell, Unit* target)
+    {
+        (spell.*&VisualTestTargetAccess::AddUnitTarget)(target, 0x1, true, true);
+    }
+};
+
 class GameObjectSpellVisualTest : public IntegrationTestFixture
 {
 protected:
@@ -385,6 +394,31 @@ TEST_F(GameObjectSpellVisualTest, OutOfSightUnitDestLocCastSendsNotifyDestLocToU
 
     EXPECT_TRUE(CollectByOpcode(SMSG_SPELL_GO, UnseenViewer->GetSession()).empty());
     ASSERT_EQ(CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession()).size(), 1u);
+}
+
+// The caster's own client shows the visual at once too, only the hit waits for the spell batch
+TEST_F(GameObjectSpellVisualTest, BatchedSpellSendsNotifyDestLocWithoutDelay)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_SPELL_BATCHING_ENABLED)).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SPELL_BATCHING_WINDOW)).WillByDefault(Return(400));
+    Visual->InstantAreaKit = 9236;
+
+    auto info = MakeSpell();
+    info->Effects[EFFECT_0].Effect = SPELL_EFFECT_SCHOOL_DAMAGE;
+    info->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+    info->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
+    info->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE;
+    Spell spell(Viewer, info.get(), TRIGGERED_NONE);
+    spell.m_targets.SetDst(Position(14.0f, 24.0f, 30.0f));
+    VisualTestTargetAccess::Add(spell, UnseenViewer);
+    spell.PrepareBatchDelay();
+    ASSERT_TRUE(spell.IsBatched());
+    spell.SendSpellGo();
+    Viewer->RemoveBatchedSpell(&spell);
+
+    auto notifies = CollectByOpcode(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, UnseenViewer->GetSession());
+    ASSERT_EQ(notifies.size(), 1u);
+    EXPECT_EQ(notifies[0].read<uint32>(52), 0u);
 }
 
 TEST_F(GameObjectSpellVisualTest, UnseenPlayerOutsideVisibilityRangeDoesNotReceiveNotifyDestLoc)

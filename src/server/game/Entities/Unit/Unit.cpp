@@ -3098,7 +3098,8 @@ bool Unit::ResolveBatchedSwing(uint32 swingId)
     // attack can be redirected to another target; the dual-wield miss penalty follows the swing's state
     _batchedSwingNextSwingQueued = swing.NextSwingQueued;
     CalcDamageInfo damageInfo;
-    StartMeleeHit(GetMeleeHitRedirectTarget(victim), damageInfo, swing.AttackType, swing.SittingVictim, nullptr, &swing);
+    StartMeleeHit(GetMeleeHitRedirectTarget(victim), damageInfo, swing.AttackType, swing.SittingVictim, nullptr,
+        &swing);
     FinishMeleeHit(damageInfo);
     _batchedSwingNextSwingQueued.reset();
     return true;

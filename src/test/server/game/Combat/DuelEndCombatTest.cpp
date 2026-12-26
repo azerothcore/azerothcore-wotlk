@@ -242,7 +242,8 @@ protected:
     }
 
     // Without speed the spell hits at once, first the target, then the others
-    void CastDamageSpell(Unit* caster, Unit* target, float speed, std::vector<Unit*> const& others = {})
+    void CastDamageSpell(Unit* caster, Unit* target, float speed, std::vector<Unit*> const& others = {},
+        uint32 customAttributes = 0)
     {
         _spellRange.RangeMax[0] = _spellRange.RangeMax[1] = 40.0f;
         _castSpellInfo = SpellInfoBuilder()
@@ -253,7 +254,7 @@ protected:
             .BuildUnique();
         _castSpellInfo->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
         _castSpellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
-        _castSpellInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE;
+        _castSpellInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE | customAttributes;
         _castSpellInfo->CastTimeEntry = &_castTime;
         _castSpellInfo->RangeEntry = &_spellRange;
         _castSpellInfo->Speed = speed;
@@ -694,6 +695,27 @@ TEST_F(DuelEndCombatTest, DuelEnd_ProcOfTheDecidingHitDoesNotKillAnEnemy)
 }
 
 // An area spell can hit the opponent first and then the pet
+// The next update forgets the duel, a proc that waited for its spell batch would land after that
+TEST_F(DuelEndCombatTest, DuelEnd_BatchedProcOfTheDecidingHitDoesNotKillAnEnemy)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_SPELL_BATCHING_ENABLED)).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SPELL_BATCHING_WINDOW)).WillByDefault(Return(400));
+    _playerA->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    _playerA->SetPvP(true);
+    StartActiveDuel(_playerA, _playerB);
+
+    Unit::DealDamage(_playerB, _playerA, PlayerMaxHealth, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr,
+        false);
+    ASSERT_EQ(_playerA->duel, nullptr);
+    CastDamageSpell(_playerB, _playerA, 0.0f, {}, SPELL_ATTR0_CU_DIRECT_DAMAGE);
+    _playerB->SetEndedDuelOpponent(ObjectGuid::Empty);
+    LandMissile(_playerB);
+
+    ASSERT_TRUE(_playerB->CanFightPlayerUnit(_playerA));
+    EXPECT_TRUE(_playerA->IsAlive());
+    EXPECT_EQ(_playerA->GetHealth(), 1u);
+}
+
 TEST_F(DuelEndCombatTest, DuelEnd_AreaSpellDoesNotHitNextTarget)
 {
     StartActiveDuel(_playerA, _playerB);

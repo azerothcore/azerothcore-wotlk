@@ -845,6 +845,7 @@ public:
     bool _fromPreDeathAura{false};
     bool _projectilePositionUpdated{false};
     bool _batched{false};
+    ObjectGuid _endedDuelOpponentGuid;                  // opponent in the duel that ended with the hit of this proc
     bool _batchedHitsDropped{false};
     uint64 _batchResolveTime{0};                        // game time (ms) of the boundary the hits resolve on
     uint64 _batchCastTime{0};                           // game time (ms) the batched spell was cast
