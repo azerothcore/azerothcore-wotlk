@@ -75,3 +75,12 @@ WorldPacket const* WorldPackets::Pet::PetDismissSound::Write()
     _worldPacket << float(ModelPosition.z);
     return &_worldPacket;
 }
+
+WorldPacket const* WorldPackets::Pet::PetGUIDs::Write()
+{
+    _worldPacket << uint32(GUIDs.size());
+    for (ObjectGuid const& guid : GUIDs)
+        _worldPacket << guid;
+
+    return &_worldPacket;
+}
