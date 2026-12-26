@@ -1099,6 +1099,68 @@ TEST_F(MasterLootGiveTest, AllowsDungeonMemberInAllowedLooters)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, MasterLooterSeesConditionalItemsOnce)
+{
+    Condition condition;
+    condition.ConditionType = CONDITION_ALIVE;
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, true).conditions.push_back(&condition);
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
+
+    EXPECT_EQ(LootWindowItems(Master, MASTER_PERMISSION),
+              (std::vector<std::pair<uint32, uint8>>{ { TEST_LOOT_ITEM_ID, LOOT_SLOT_TYPE_MASTER } }));
+    EXPECT_EQ(LootWindowItems(Member, RESTRICTED_PERMISSION),
+              (std::vector<std::pair<uint32, uint8>>{ { TEST_LOOT_ITEM_ID, LOOT_SLOT_TYPE_LOCKED } }));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, MasterLooterCanTakeConditionalItemBelowThreshold)
+{
+    Condition condition;
+    condition.ConditionType = CONDITION_ALIVE;
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, false).conditions.push_back(&condition);
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+
+    std::vector<std::pair<uint32, uint8>> const lootable{ { TEST_LOOT_ITEM_ID, LOOT_SLOT_TYPE_ALLOW_LOOT } };
+    EXPECT_EQ(LootWindowItems(Master, MASTER_PERMISSION), lootable);
+
+    // Also when it was another member's turn to loot
+    Corpse->loot.roundRobinPlayer = Member->GetGUID();
+    EXPECT_EQ(LootWindowItems(Master, MASTER_PERMISSION), lootable);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, ConditionalItemIsNotLootableDuringItsRoll)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    Condition condition;
+    condition.ConditionType = CONDITION_ALIVE;
+    AddNormalLootItem(TEST_LOOT_ITEM_ID, true).conditions.push_back(&condition);
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
+
+    EXPECT_EQ(LootWindowItems(Member, GROUP_PERMISSION),
+              (std::vector<std::pair<uint32, uint8>>{ { TEST_LOOT_ITEM_ID, LOOT_SLOT_TYPE_ROLL_ONGOING } }));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(MasterLootGiveTest, OnlyTheRollWinnerSeesAConditionalItemLeftInTheLoot)
+{
+    GroupObj->SetLootMethodForTest(GROUP_LOOT);
+    Condition condition;
+    condition.ConditionType = CONDITION_ALIVE;
+    LootItem& item = AddNormalLootItem(TEST_LOOT_ITEM_ID, false);
+    item.conditions.push_back(&condition);
+    Corpse->loot.FillNotNormalLootFor(Master, Corpse);
+    Corpse->loot.FillNotNormalLootFor(Member, Corpse);
+    // The winner's bags were full
+    item.rollWinnerGUID = Member->GetGUID();
+
+    EXPECT_EQ(LootWindowItems(Member, GROUP_PERMISSION),
+              (std::vector<std::pair<uint32, uint8>>{ { TEST_LOOT_ITEM_ID, LOOT_SLOT_TYPE_OWNER } }));
+    EXPECT_TRUE(LootWindowItems(Master, GROUP_PERMISSION).empty());
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(MasterLootGiveTest, RefusesMemberWithPendingBind)
 {
     GetTestMap()->SetIsDungeon(true);

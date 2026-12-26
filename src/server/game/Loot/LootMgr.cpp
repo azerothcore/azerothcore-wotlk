@@ -1276,6 +1276,9 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
     std::size_t count_pos = b.wpos();                            // pos of item count byte
     b << uint8(0);                                          // item count placeholder
 
+    QuestItemMap const& lootPlayerNonQuestNonFFAConditionalItems = l.GetPlayerNonQuestNonFFAConditionalItems();
+    QuestItemMap::const_iterator nn_itr = lootPlayerNonQuestNonFFAConditionalItems.find(lv.viewer->GetGUID());
+
     switch (lv.permission)
     {
         case GROUP_PERMISSION:
@@ -1288,6 +1291,13 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
                 if (isMasterLooter && lv.permission == MASTER_PERMISSION)
                     lootSource = ObjectAccessor::GetWorldObject(*lv.viewer, l.sourceWorldObjectGUID);
 
+                // Conditional items the viewer has listed are added at the end
+                auto const isListed = [&](uint8 index)
+                {
+                    return nn_itr != lootPlayerNonQuestNonFFAConditionalItems.end() &&
+                        std::ranges::any_of(*nn_itr->second, [&](QuestItem const& qi) { return qi.index == index; });
+                };
+
                 // if you are not the round-robin group looter, you can only see
                 // blocked rolled items and quest items, and !ffa items
                 for (uint8 i = 0; i < l.items.size(); ++i)
@@ -1296,7 +1306,8 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
 
                     // The master looter lists an item they cannot loot (e.g. the other faction's item in a
                     // cross-faction group) only to give it to a candidate who can
-                    if (!item.is_looted && !item.freeforall && (item.conditions.empty() || isMasterLooter) &&
+                    if (!item.is_looted && !item.freeforall &&
+                        (item.conditions.empty() || (isMasterLooter && !isListed(i))) &&
                         (item.AllowedForPlayer(lv.viewer, l.sourceWorldObjectGUID) ||
                          (lootSource && item.is_blocked &&
                           IsAllowedForMasterLootCandidate(item, group, lootSource, l.sourceWorldObjectGUID))))
@@ -1500,46 +1511,46 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
         }
     }
 
-    QuestItemMap const& lootPlayerNonQuestNonFFAConditionalItems = l.GetPlayerNonQuestNonFFAConditionalItems();
-    QuestItemMap::const_iterator nn_itr = lootPlayerNonQuestNonFFAConditionalItems.find(lv.viewer->GetGUID());
     if (nn_itr != lootPlayerNonQuestNonFFAConditionalItems.end())
     {
         QuestItemList* conditional_list = nn_itr->second;
         for (QuestItemList::const_iterator ci = conditional_list->begin(); ci != conditional_list->end(); ++ci)
         {
-            LootItem& item = l.items[ci->index];
-            if (!ci->is_looted && !item.is_looted)
+            LootItem const& item = l.items[ci->index];
+            if (ci->is_looted || item.is_looted)
+                continue;
+
+            LootSlotType conditionalSlotType = slotType;
+            if (item.is_blocked)
             {
-                b << uint8(ci->index);
-                b << item;
-                if (item.follow_loot_rules)
+                switch (lv.permission)
                 {
-                    switch (lv.permission)
-                    {
-                        case MASTER_PERMISSION:
-                            b << uint8(LOOT_SLOT_TYPE_MASTER);
-                            break;
-                        case RESTRICTED_PERMISSION:
-                            b << (item.is_blocked ? uint8(LOOT_SLOT_TYPE_LOCKED) : uint8(slotType));
-                            break;
-                        case GROUP_PERMISSION:
-                        case ROUND_ROBIN_PERMISSION:
-                            if (!item.is_blocked)
-                                b << uint8(LOOT_SLOT_TYPE_ALLOW_LOOT);
-                            else
-                                b << uint8(LOOT_SLOT_TYPE_ROLL_ONGOING);
-                            break;
-                        default:
-                            b << uint8(slotType);
-                            break;
-                    }
+                    case MASTER_PERMISSION:
+                        conditionalSlotType = LOOT_SLOT_TYPE_MASTER;
+                        break;
+                    case RESTRICTED_PERMISSION:
+                        conditionalSlotType = LOOT_SLOT_TYPE_LOCKED;
+                        break;
+                    case GROUP_PERMISSION:
+                    case ROUND_ROBIN_PERMISSION:
+                        conditionalSlotType = LOOT_SLOT_TYPE_ROLL_ONGOING;
+                        break;
+                    default:
+                        break;
                 }
-                else if (!item.freeforall)
-                    b << uint8(partySlotType);
-                else
-                    b << uint8(slotType);
-                ++itemsShown;
             }
+            else if (item.rollWinnerGUID)
+            {
+                if (item.rollWinnerGUID != lv.viewer->GetGUID())
+                    continue;
+
+                conditionalSlotType = LOOT_SLOT_TYPE_OWNER;
+            }
+
+            b << uint8(ci->index);
+            b << item;
+            b << uint8(conditionalSlotType);
+            ++itemsShown;
         }
     }
 
