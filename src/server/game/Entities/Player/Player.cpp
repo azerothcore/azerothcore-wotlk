@@ -5577,6 +5577,8 @@ void Player::ModifySkillBonus(uint32 skillid, int32 val, bool talent)
         SetUInt32Value(bonusIndex, MAKE_SKILL_BONUS(temp_bonus, perm_bonus + val));
     else                                                // temporary/item bonus stored in low part
         SetUInt32Value(bonusIndex, MAKE_SKILL_BONUS(temp_bonus + val, perm_bonus));
+
+    UpdateEnchantingSkillValue();
 }
 
 // This functions sets a skill line value (and adds if doesn't exist yet)
@@ -5602,6 +5604,7 @@ void Player::SetSkill(uint16 id, uint16 step, uint16 newVal, uint16 maxVal)
             SetUInt32Value(PLAYER_SKILL_INDEX(itr->second.pos), MAKE_PAIR32(id, step));
             // update value
             SetUInt32Value(PLAYER_SKILL_VALUE_INDEX(itr->second.pos), MAKE_SKILL_VALUE(newVal, maxVal));
+            UpdateEnchantingSkillValue();
             if (itr->second.uState != SKILL_NEW)
                 itr->second.uState = SKILL_CHANGED;
             learnSkillRewardedSpells(id, newVal);
@@ -5625,6 +5628,7 @@ void Player::SetSkill(uint16 id, uint16 step, uint16 newVal, uint16 maxVal)
                 itr->second.uState = SKILL_DELETED;
             else
                 mSkillStatus.erase(itr);
+            UpdateEnchantingSkillValue();
 
             // remove all spells that related to this skill
             for (SkillLineAbilityEntry const* pAbility : GetSkillLineAbilitiesBySkillLine(id))
@@ -5663,6 +5667,7 @@ void Player::SetSkill(uint16 id, uint16 step, uint16 newVal, uint16 maxVal)
 
                 // apply skill bonuses
                 SetUInt32Value(PLAYER_SKILL_BONUS_INDEX(i), 0);
+                UpdateEnchantingSkillValue();
 
                 // temporary bonuses
                 AuraEffectList const& mModSkill = GetAuraEffectsByType(SPELL_AURA_MOD_SKILL);
@@ -5705,6 +5710,11 @@ uint16 Player::GetSkillStep(uint16 skill) const
         return 0;
 
     return PAIR32_HIPART(GetUInt32Value(PLAYER_SKILL_INDEX(itr->second.pos)));
+}
+
+void Player::UpdateEnchantingSkillValue()
+{
+    m_enchantingSkillValue = GetSkillValue(SKILL_ENCHANTING);
 }
 
 uint16 Player::GetSkillValue(uint32 skill) const
@@ -14479,6 +14489,8 @@ void Player::_LoadSkills(PreparedQueryResult result)
         SetUInt32Value(PLAYER_SKILL_VALUE_INDEX(count), 0);
         SetUInt32Value(PLAYER_SKILL_BONUS_INDEX(count), 0);
     }
+
+    UpdateEnchantingSkillValue();
 }
 
 uint32 Player::GetPhaseMaskForSpawn() const
@@ -16543,6 +16555,8 @@ void Player::RefundItem(Item* item)
         return;
     }
 
+    // There has to be enough bag space for all returned items
+    ItemPosCountVec allDest;
     bool store_error = false;
     for (uint8 i = 0; i < MAX_ITEM_EXTENDED_COST_REQUIREMENTS; ++i)
     {
@@ -16551,8 +16565,7 @@ void Player::RefundItem(Item* item)
 
         if (count && itemid)
         {
-            ItemPosCountVec dest;
-            InventoryResult msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, itemid, count);
+            InventoryResult msg = CanStoreItem(NULL_BAG, NULL_SLOT, allDest, itemid, count, item);
             if (msg != EQUIP_ERR_OK)
             {
                 store_error = true;

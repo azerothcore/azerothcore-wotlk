@@ -42,6 +42,7 @@
 #include "TradeData.h"
 #include "Unit.h"
 #include "WorldSession.h"
+#include <atomic>
 #include <set>
 #include <string>
 #include <vector>
@@ -2109,6 +2110,8 @@ public:
     [[nodiscard]] uint16 GetMaxSkillValue(uint32 skill) const;        // max + perm. bonus + temp bonus
     [[nodiscard]] uint16 GetPureMaxSkillValue(uint32 skill) const;    // max
     [[nodiscard]] uint16 GetSkillValue(uint32 skill) const;           // skill value + perm. bonus + temp bonus
+    // GetSkillValue(SKILL_ENCHANTING) that is safe to read from the update thread of another map
+    [[nodiscard]] uint16 GetEnchantingSkillValue() const { return m_enchantingSkillValue; }
     [[nodiscard]] uint16 GetBaseSkillValue(uint32 skill) const;       // skill value + perm. bonus
     [[nodiscard]] uint16 GetPureSkillValue(uint32 skill) const;       // skill value
     [[nodiscard]] int16 GetSkillPermBonusValue(uint32 skill) const;
@@ -2904,7 +2907,10 @@ protected:
     QuestStatusSaveMap m_RewardedQuestsSave;
     void SendQuestGiverStatusMultiple();
 
+    void UpdateEnchantingSkillValue();
+
     SkillStatusMap mSkillStatus;
+    std::atomic<uint16> m_enchantingSkillValue{0};
 
     uint32 m_GuildIdInvited;
     uint32 m_ArenaTeamIdInvited;
