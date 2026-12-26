@@ -24,8 +24,8 @@
 #include "Config.h"
 #include "Containers.h"
 #include "CreatureAIFactory.h"
-#include "DBCStructure.h"
 #include "DatabaseEnv.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAIFactory.h"
@@ -5939,6 +5939,25 @@ void ObjectMgr::AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::
 void ObjectMgr::RemoveQuestLocaleForTest(uint32 entry)
 {
     _questLocaleStore.erase(entry);
+}
+
+void ObjectMgr::AddCreatureTemplateForTest(CreatureTemplate const& creatureTemplate)
+{
+    uint32 entry = creatureTemplate.Entry;
+    CreatureTemplate& stored = _creatureTemplateStore[entry];
+    stored = creatureTemplate;
+    if (_creatureTemplateStoreFast.size() <= entry)
+        _creatureTemplateStoreFast.resize(entry + 1, nullptr);
+
+    _creatureTemplateStoreFast[entry] = &stored;
+}
+
+void ObjectMgr::RemoveCreatureTemplateForTest(uint32 entry)
+{
+    if (entry < _creatureTemplateStoreFast.size())
+        _creatureTemplateStoreFast[entry] = nullptr;
+
+    _creatureTemplateStore.erase(entry);
 }
 
 void ObjectMgr::AddQuestTemplateForTest(Quest* quest)
