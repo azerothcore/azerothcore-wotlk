@@ -39,7 +39,7 @@ constexpr uint32 TEST_DELAY = 2000;
 constexpr uint32 SPELL_AT_ONCE = 99643;
 constexpr uint32 SPELL_DELAYED = 99644;
 
-// Each test row removes one aura from the invoker, a missing aura shows that its row ran
+// Each test row removes one aura from its target, a missing aura shows that the row ran on the player
 class SmartEventScriptTest : public IntegrationTestFixture
 {
 protected:
@@ -100,7 +100,7 @@ protected:
         sSpellMgr->SetSpellInfoForTest(spellId, spellInfo);
     }
 
-    static void AddRow(uint32 id, uint32 delay, uint32 spellId)
+    static void AddRow(uint32 id, uint32 delay, uint32 spellId, SMARTAI_TARGETS target = SMART_TARGET_ACTION_INVOKER)
     {
         SmartScriptHolder row;
         row.entryOrGuid = TEST_EVENT;
@@ -111,7 +111,7 @@ protected:
         row.event.sendEvent.delay = delay;
         row.action.type = SMART_ACTION_REMOVEAURASFROMSPELL;
         row.action.removeAura.spell = spellId;
-        row.target.type = SMART_TARGET_ACTION_INVOKER;
+        row.target.type = target;
         sSmartScriptMgr->AddScriptForTest(row);
     }
 
@@ -122,6 +122,7 @@ private:
 };
 }
 
+// cppcheck-suppress syntaxError
 TEST_F(SmartEventScriptTest, RowsRunAfterTheirOwnDelay)
 {
     AddRow(0, 0, SPELL_AT_ONCE);
@@ -146,6 +147,19 @@ TEST_F(SmartEventScriptTest, InvokerIsTheBaseObjectWithoutATarget)
     EXPECT_FALSE(Tester->HasAura(SPELL_AT_ONCE));
 }
 
+// Buildings damaged by a script fire events nobody caused
+TEST_F(SmartEventScriptTest, TargetIsTheBaseObjectWithoutAnInvoker)
+{
+    AddRow(0, 0, SPELL_AT_ONCE, SMART_TARGET_SELF);
+    AddRow(1, TEST_DELAY, SPELL_DELAYED, SMART_TARGET_SELF);
+
+    GetTestMap()->TriggerEvent(TEST_EVENT, nullptr, Tester);
+    EXPECT_FALSE(Tester->HasAura(SPELL_AT_ONCE));
+
+    GetTestMap()->Events.Update(TEST_DELAY);
+    EXPECT_FALSE(Tester->HasAura(SPELL_DELAYED));
+}
+
 // The event's rows run, not those of the creature it happened to
 TEST_F(SmartEventScriptTest, CreatureTargetRunsTheRowsOfTheEvent)
 {
@@ -154,6 +168,19 @@ TEST_F(SmartEventScriptTest, CreatureTargetRunsTheRowsOfTheEvent)
 
     GetTestMap()->TriggerEvent(TEST_EVENT, Tester, target);
     EXPECT_FALSE(Tester->HasAura(SPELL_AT_ONCE));
+}
+
+// The test creature is not in the object store of the map, so the delayed run finds it gone
+TEST_F(SmartEventScriptTest, InvokerDoesNotReplaceATargetThatIsGone)
+{
+    AddRow(0, TEST_DELAY, SPELL_AT_ONCE, SMART_TARGET_SELF);
+    AddRow(1, TEST_DELAY, SPELL_DELAYED);
+    TestCreature* target = CreateTestCreature(9823, TEST_CREATURE_ENTRY, TEST_FACTION_HOSTILE_TO_ALL);
+
+    GetTestMap()->TriggerEvent(TEST_EVENT, Tester, target);
+    GetTestMap()->Events.Update(TEST_DELAY);
+    EXPECT_TRUE(Tester->HasAura(SPELL_AT_ONCE));
+    EXPECT_FALSE(Tester->HasAura(SPELL_DELAYED));
 }
 
 TEST_F(SmartEventScriptTest, DelayedRowIsSkippedOnceNobodyIsLeft)

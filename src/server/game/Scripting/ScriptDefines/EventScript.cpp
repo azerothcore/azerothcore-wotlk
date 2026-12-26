@@ -21,7 +21,7 @@
 
 void ScriptMgr::OnEventTrigger(WorldObject* object, WorldObject* invoker, uint32 eventId)
 {
-    ASSERT(invoker);
+    ASSERT(object || invoker);
 
     if (EventScript* script = ScriptRegistry<EventScript>::GetScriptById(sObjectMgr->GetEventScriptId(eventId)))
         script->OnTrigger(object, invoker, eventId);

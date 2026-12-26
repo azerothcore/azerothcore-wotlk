@@ -29,7 +29,7 @@ public:
     [[nodiscard]] bool IsDatabaseBound() const override { return true; }
 
     // Called when a gameobject, a spell effect or a taxi path node fires the event.
-    // object is what the event happened to and can be nullptr, invoker is what caused it.
+    // object is what the event happened to, invoker is what caused it. One of them can be nullptr, never both.
     virtual void OnTrigger(WorldObject* /*object*/, WorldObject* /*invoker*/, uint32 /*eventId*/) { }
 };
 

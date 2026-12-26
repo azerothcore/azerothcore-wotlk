@@ -1641,15 +1641,16 @@ public:
             if (holder.GetEventType() == SMART_EVENT_SEND_EVENT_TRIGGER)
                 delays.insert(holder.event.sendEvent.delay);
 
-        Map* map = invoker->GetMap();
+        Map* map = object ? object->GetMap() : invoker->GetMap();
         ObjectGuid objectGuid = object ? object->GetGUID() : ObjectGuid::Empty;
-        ObjectGuid invokerGuid = invoker->GetGUID();
+        ObjectGuid invokerGuid = invoker ? invoker->GetGUID() : ObjectGuid::Empty;
 
         for (uint32 delay : delays)
             if (delay)
                 map->Events.AddEventAtOffset([map, objectGuid, invokerGuid, eventId, delay]()
                 {
-                    RunRows(FindOnMap(map, objectGuid), FindOnMap(map, invokerGuid), eventId, delay);
+                    WorldObject* foundObject = FindOnMap(map, objectGuid);
+                    RunRows(foundObject, FindOnMap(map, invokerGuid), eventId, delay, objectGuid && !foundObject);
                 }, Milliseconds(delay));
 
         // Last, its actions can remove both objects
@@ -1672,7 +1673,7 @@ private:
         return nullptr;
     }
 
-    static void RunRows(WorldObject* object, WorldObject* invoker, uint32 eventId, uint32 delay)
+    static void RunRows(WorldObject* object, WorldObject* invoker, uint32 eventId, uint32 delay, bool objectGone = false)
     {
         WorldObject* baseObject = object ? object : invoker;
         if (!baseObject)
@@ -1680,6 +1681,11 @@ private:
 
         SmartScript script;
         script.OnInitialize(baseObject, nullptr, eventId);
+
+        // The invoker only owns the script of an event that never had an object
+        if (objectGone)
+            script.ClearBaseObject();
+
         script.ProcessEventsFor(SMART_EVENT_SEND_EVENT_TRIGGER, invoker ? invoker->ToUnit() : nullptr, delay, 0, false, nullptr, invoker ? invoker->ToGameObject() : nullptr);
     }
 };

@@ -73,6 +73,12 @@ public:
             obj = _basePlayer;
         return obj;
     }
+    void ClearBaseObject()
+    {
+        me = nullptr;
+        go = nullptr;
+        _basePlayer = nullptr;
+    }
 
     static bool IsUnit(WorldObject* obj);
     static bool IsPlayer(WorldObject* obj);
@@ -172,7 +178,12 @@ public:
         if (!lookupRoot)
             lookupRoot = go;
 
-        if (lookupRoot)
+        if (_basePlayer)
+        {
+            me = nullptr;
+            go = nullptr;
+        }
+        else if (lookupRoot)
         {
             if (meOrigGUID)
             {

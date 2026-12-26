@@ -6324,8 +6324,15 @@ void ObjectMgr::LoadEventSet()
 
     // Load all possible event ids from gameobjects
     for (auto const& [entry, gameObjectTemplate] : *GetGameObjectTemplates())
+    {
         if (uint32 eventId = gameObjectTemplate.GetEventScriptId())
             _eventStore.insert(eventId);
+
+        if (gameObjectTemplate.type == GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING)
+            for (uint32 eventId : { gameObjectTemplate.building.damagedEvent, gameObjectTemplate.building.destroyedEvent, gameObjectTemplate.building.rebuildingEvent })
+                if (eventId)
+                    _eventStore.insert(eventId);
+    }
 
     // Load all possible event ids from spells
     for (uint32 i = 1; i < sSpellMgr->GetSpellInfoStoreSize(); ++i)
@@ -6356,7 +6363,7 @@ void ObjectMgr::LoadEventScripts()
     for (ScriptMapMap::const_iterator itr = sEventScripts.begin(); itr != sEventScripts.end(); ++itr)
     {
         if (!IsValidEvent(itr->first))
-            LOG_ERROR("sql.sql", "Table `event_scripts` has script (Id: {}) not referring to any gameobject_template type 10 data2 field, type 3 data6 field, type 13 data 2 field or any spell effect {}",
+            LOG_ERROR("sql.sql", "Table `event_scripts` has script (Id: {}) not referring to any gameobject_template (type 3 data6 field, type 10 data2 field, type 13 data2 field, type 33 data9, data14 and data19 fields), any taxi path node or any spell effect {}",
                              itr->first, SPELL_EFFECT_SEND_EVENT);
     }
 

@@ -2709,6 +2709,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             break;
         case GO_DESTRUCTIBLE_DAMAGED:
             {
+                GetMap()->TriggerEvent(m_goInfo->building.damagedEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.damagedEvent);
 
                 sScriptMgr->OnGameObjectDamaged(this, eventInvoker);
@@ -2741,6 +2742,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             {
                 sScriptMgr->OnGameObjectDestroyed(this, eventInvoker);
 
+                GetMap()->TriggerEvent(m_goInfo->building.destroyedEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.destroyedEvent);
 
                 if (BattlegroundMap* bgMap = GetMap()->ToBattlegroundMap())
@@ -2771,6 +2773,7 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
             }
         case GO_DESTRUCTIBLE_REBUILDING:
             {
+                GetMap()->TriggerEvent(m_goInfo->building.rebuildingEvent, eventInvoker, this);
                 EventInform(m_goInfo->building.rebuildingEvent);
                 RemoveGameObjectFlag(GO_FLAG_DAMAGED | GO_FLAG_DESTROYED);
 

@@ -810,7 +810,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             }
 
             // If there is at least 1 failed cast and no successful casts at all, retry again on next loop
-            if (failedSpellCast && !successfulSpellCast)
+            // Event scripts have no next loop
+            if (failedSpellCast && !successfulSpellCast && mScriptType != SMART_SCRIPT_TYPE_EVENT)
             {
                 RetryLater(e, true);
                 // Don't execute linked events
@@ -1317,13 +1318,14 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (me && !me->isDead())
                 {
-                    me->m_Events.AddEventAtOffset([&]
+                    // Must not capture the script, an event script is already destroyed by then
+                    me->m_Events.AddEventAtOffset([creature = me]
                         {
                             // We need to check again to see if we didn't die in the process.
-                            if (me && !me->isDead())
+                            if (!creature->isDead())
                             {
-                                me->KillSelf();
-                                LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_DIE: Creature {}", me->GetGUID().ToString());
+                                creature->KillSelf();
+                                LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_DIE: Creature {}", creature->GetGUID().ToString());
                             }
                         }, Milliseconds(e.action.die.milliseconds));
                 }
@@ -1337,7 +1339,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SET_IN_COMBAT_WITH_ZONE:
         {
-            if (targets.empty())
+            if (!me || targets.empty())
                 break;
 
             if (!me->GetMap()->IsDungeon())
@@ -1612,6 +1614,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 float range = (float)e.target.randomPoint.range;
                 Position randomPoint;
                 Position srcPos = { e.target.x, e.target.y, e.target.z, e.target.o };
+                if (e.target.randomPoint.self > 0 && !GetBaseObject())
+                    break;
+
                 for (uint32 i = 0; i < e.target.randomPoint.amount; i++)
                 {
                     if (e.target.randomPoint.self > 0)
@@ -2534,8 +2539,12 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
     case SMART_ACTION_SUMMON_CREATURE_GROUP:
         {
+            WorldObject* baseObject = GetBaseObject();
+            if (!baseObject || baseObject->IsPlayer())
+                break;
+
             std::list<TempSummon*> summonList;
-            GetBaseObject()->SummonCreatureGroup(e.action.creatureGroup.group, &summonList);
+            baseObject->SummonCreatureGroup(e.action.creatureGroup.group, &summonList);
 
             for (std::list<TempSummon*>::const_iterator itr = summonList.begin(); itr != summonList.end(); ++itr)
             {
@@ -2694,8 +2703,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_ADD_THREAT:
         {
-            if (!me->CanHaveThreatList())
+            if (!me || !me->CanHaveThreatList())
                 break;
+
             for (WorldObject* const target : targets)
                 if (IsUnit(target))
                     me->GetThreatMgr().AddThreat(target->ToUnit(), float(e.action.threat.threatINC) - float(e.action.threat.threatDEC), nullptr, true, true);
@@ -3124,6 +3134,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (Creature* c = target->ToCreature())
                     {
+                        if (!IsSmart(c))
+                            continue;
+
                         CAST_AI(SmartAI, c->AI())->SetCanRespawn(false);
                         if (!e.action.scriptSpawn.dontDespawn)
                             c->DespawnOrUnsummon();
@@ -3137,6 +3150,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (Creature* c = target->ToCreature())
                     {
+                        if (!IsSmart(c))
+                            continue;
+
                         CAST_AI(SmartAI, c->AI())->SetCanRespawn(true);
                         c->Respawn(true);
                         CAST_AI(SmartAI, c->AI())->SetCanRespawn(false);
@@ -3150,6 +3166,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (Creature* c = target->ToCreature())
                     {
+                        if (!IsSmart(c))
+                            continue;
+
                         CAST_AI(SmartAI, c->AI())->SetCanRespawn(true);
 
                         // If 0, respawn immediately
@@ -3361,21 +3380,25 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 case 0: // Reset
                 {
                     for (WorldObject* target : targets)
-                        target->ToCreature()->SetFacingTo((target->ToCreature()->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) && target->ToCreature()->GetTransGUID() ? target->ToCreature()->GetTransportHomePosition() : target->ToCreature()->GetHomePosition()).GetOrientation());
+                        if (IsCreature(target))
+                            target->ToCreature()->SetFacingTo((target->ToCreature()->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) && target->ToCreature()->GetTransGUID() ? target->ToCreature()->GetTransportHomePosition() : target->ToCreature()->GetHomePosition()).GetOrientation());
 
                     break;
                 }
                 case 1: // Target target.o
                 {
                     for (WorldObject* target : targets)
-                        target->ToCreature()->SetFacingTo(e.target.o);
+                        if (IsCreature(target))
+                            target->ToCreature()->SetFacingTo(e.target.o);
 
                     break;
                 }
                 case 2: // Target source
                 {
-                    for (WorldObject* target : targets)
-                        target->ToCreature()->SetFacingToObject(me);
+                    if (WorldObject* baseObject = GetBaseObject())
+                        for (WorldObject* target : targets)
+                            if (IsCreature(target))
+                                target->ToCreature()->SetFacingToObject(baseObject);
 
                     break;
                 }
@@ -3386,7 +3409,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
                     for (WorldObject* facingTarget : facingTargets)
                         for (WorldObject* target : targets)
-                            target->ToCreature()->SetFacingToObject(facingTarget);
+                            if (IsCreature(target))
+                                target->ToCreature()->SetFacingToObject(facingTarget);
 
                     break;
                 }
@@ -3489,7 +3513,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SUMMON_GAMEOBJECT_GROUP:
         {
-            if (!GetBaseObject())
+            if (!GetBaseObject() || GetBaseObject()->IsPlayer())
                 break;
 
             GetBaseObject()->SummonGameObjectGroup(e.action.gameobjectGroup.group);
@@ -4199,10 +4223,10 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
         {
             InstanceScript* instance = nullptr;
 
-            if (e.IsAreatriggerScript() && scriptTrigger)
+            if (baseObject)
+                instance = baseObject->GetInstanceScript();
+            else if (scriptTrigger)
                 instance = scriptTrigger->GetInstanceScript();
-            else
-                instance = GetBaseObject()->GetInstanceScript();
 
             if (!instance)
             {

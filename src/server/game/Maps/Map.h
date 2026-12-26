@@ -351,7 +351,7 @@ public:
     void ScriptCommandStart(ScriptInfo const& script, uint32 delay, Object* source, Object* target);
 
     // Runs everything scripted for an event of a gameobject, a spell effect or a taxi path node.
-    // target is what the event happened to, nullptr if nothing.
+    // target is what the event happened to, invoker is what caused it. One of them can be nullptr, asserts if both are.
     void TriggerEvent(uint32 eventId, WorldObject* invoker, WorldObject* target);
 
     CreatureGroupHolderType CreatureGroupHolder;
