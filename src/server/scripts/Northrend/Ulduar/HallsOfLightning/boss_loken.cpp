@@ -18,6 +18,7 @@
 #include "Creature.h"
 #include "CreatureScript.h"
 #include "DBCEnums.h"
+#include "Define.h"
 #include "Duration.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
