@@ -275,7 +275,20 @@ int main(int argc, char** argv)
         },
         []()
         {
-            LOG_INFO("server.worldserver", "> Using configuration file       {}", sConfigMgr->GetFilename());
+            if (std::string const defaultsFile = sConfigMgr->GetDefaultsFilename(); !defaultsFile.empty())
+            {
+                LOG_INFO("server.worldserver", "> Using configuration defaults   {}", defaultsFile);
+
+                if (sConfigMgr->HasOverrideFile())
+                    LOG_INFO("server.worldserver", "> Using configuration file       {} (overrides configuration defaults)", sConfigMgr->GetFilename());
+                else
+                    LOG_INFO("server.worldserver", "> No configuration file found, using configuration defaults only");
+            }
+            else
+            {
+                LOG_INFO("server.worldserver", "> Using configuration file       {}", sConfigMgr->GetFilename());
+            }
+
             LOG_INFO("server.worldserver", "> Using SSL version:             {} (library: {})", OPENSSL_VERSION_TEXT, OpenSSL_version(OPENSSL_VERSION));
             LOG_INFO("server.worldserver", "> Using Boost version:           {}.{}.{}", BOOST_VERSION / 100000, BOOST_VERSION / 100 % 1000, BOOST_VERSION % 100);
         });

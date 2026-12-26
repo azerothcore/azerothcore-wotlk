@@ -37,6 +37,8 @@
 namespace
 {
     std::string _filename;
+    std::string _defaultsFilename;
+    bool _hasOverrideFile = false;
     std::vector<std::string> _additonalFiles;
     std::vector<std::string> _args;
     std::unordered_map<std::string /*name*/, std::string /*value*/> _configOptions;
@@ -269,12 +271,17 @@ namespace
         _configOptions.emplace(optionName, optionKey);
     }
 
-    bool ParseFile(std::string const& file, bool isOptional, bool isReload)
+    bool ParseFile(std::string const& file, bool isOptional, bool isReload, bool allowEmpty = false)
     {
         std::ifstream in(file);
 
         if (in.fail())
         {
+            // A defaults layer already supplied every option; this file is allowed to not
+            // exist at all (same as existing but overriding nothing).
+            if (allowEmpty)
+                return true;
+
             ConfigSeverity severity = isOptional ? ConfigSeverity::Skip : _policy.missingFileSeverity;
             LogWithSeverity(severity, file, "> Config::LoadFile: Failed open {}file '{}'", isOptional ? "optional " : "", file);
             // Treat SKIP as a successful no-op so the app can proceed
@@ -342,6 +349,11 @@ namespace
         // No lines read
         if (!count)
         {
+            // A defaults layer already supplied every option; this file is allowed to only
+            // contain comments/sections (i.e. override nothing).
+            if (allowEmpty)
+                return true;
+
             ConfigSeverity severity = isOptional ? ConfigSeverity::Skip : _policy.missingFileSeverity;
             LogWithSeverity(severity, file, "> Config::LoadFile: Empty file '{}'", file);
             // Treat SKIP as a successful no-op
@@ -357,11 +369,11 @@ namespace
         return true;
     }
 
-    bool LoadFile(std::string const& file, bool isOptional, bool isReload)
+    bool LoadFile(std::string const& file, bool isOptional, bool isReload, bool allowEmpty = false)
     {
         try
         {
-            return ParseFile(file, isOptional, isReload);
+            return ParseFile(file, isOptional, isReload, allowEmpty);
         }
         catch (std::exception const& e)
         {
@@ -456,7 +468,27 @@ bool ConfigMgr::LoadInitial(std::string const& file, bool isReload /*= false*/)
 {
     std::lock_guard<std::mutex> lock(_configLock);
     _configOptions.clear();
-    return LoadFile(file, false, isReload);
+
+    // Load the shipped reference file first, if present, so it supplies the default value for
+    // every option; the main file below then only needs to contain the options being overridden.
+    std::string const distFile = file + ".dist";
+    std::ifstream distStream(distFile);
+    bool hasDefaults = false;
+    if (distStream.good())
+    {
+        distStream.close();
+        hasDefaults = LoadFile(distFile, false, isReload);
+    }
+
+    _defaultsFilename = hasDefaults ? distFile : std::string();
+
+    std::ifstream fileStream(file);
+    _hasOverrideFile = fileStream.good();
+    fileStream.close();
+
+    // When the defaults layer above loaded successfully, the main file is allowed to override
+    // nothing at all: missing entirely, or present with only comments/no keys.
+    return LoadFile(file, false, isReload, hasDefaults);
 }
 
 bool ConfigMgr::LoadAdditionalFile(std::string file, bool isOptional /*= false*/, bool isReload /*= false*/)
@@ -698,6 +730,18 @@ std::string const ConfigMgr::GetFilename()
 {
     std::lock_guard<std::mutex> lock(_configLock);
     return _filename;
+}
+
+std::string const ConfigMgr::GetDefaultsFilename()
+{
+    std::lock_guard<std::mutex> lock(_configLock);
+    return _defaultsFilename;
+}
+
+bool ConfigMgr::HasOverrideFile()
+{
+    std::lock_guard<std::mutex> lock(_configLock);
+    return _hasOverrideFile;
 }
 
 std::vector<std::string> const& ConfigMgr::GetArguments() const
