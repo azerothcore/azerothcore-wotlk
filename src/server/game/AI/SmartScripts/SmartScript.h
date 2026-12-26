@@ -20,6 +20,7 @@
 
 #include "Creature.h"
 #include "GridNotifiers.h"
+#include "Player.h"
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Unit.h"
@@ -42,7 +43,7 @@ public:
     SmartScript();
     ~SmartScript();
 
-    void OnInitialize(WorldObject* obj, AreaTrigger const* at = nullptr);
+    void OnInitialize(WorldObject* obj, AreaTrigger const* at = nullptr, uint32 eventId = 0);
     void GetScript();
     void FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger const* at);
 
@@ -68,7 +69,17 @@ public:
             obj = me;
         else if (go)
             obj = go;
+        else if (_basePlayer)
+            obj = _basePlayer;
         return obj;
+    }
+    // For event scripts whose object is gone, invoker only tells on which map to look for others
+    void ClearBaseObject(WorldObject* invoker)
+    {
+        me = nullptr;
+        go = nullptr;
+        _basePlayer = nullptr;
+        _lookupObject = invoker;
     }
 
     static bool IsUnit(WorldObject* obj);
@@ -88,7 +99,6 @@ public:
 
     bool IsSmart(Creature* c, bool silent = false) const;
     bool IsSmart(GameObject* g, bool silent = false) const;
-    bool IsSmart(bool silent = false) const;
 
     void StoreTargetList(ObjectVector const& targets, uint32 id)
     {
@@ -169,7 +179,13 @@ public:
         if (!lookupRoot)
             lookupRoot = go;
 
-        if (lookupRoot)
+        // The script did not start with a creature or gameobject
+        if (_basePlayer || _lookupObject || trigger)
+        {
+            me = nullptr;
+            go = nullptr;
+        }
+        else if (lookupRoot)
         {
             if (meOrigGUID)
             {
@@ -229,6 +245,9 @@ private:
     GameObject* go;
     ObjectGuid goOrigGUID;
     AreaTrigger const* trigger;
+    Player* _basePlayer; // only set by event scripts
+    WorldObject* _lookupObject; // only set by event scripts without a base object
+    uint32 _eventId;
     SmartScriptType mScriptType;
     uint32 mEventPhase;
 
