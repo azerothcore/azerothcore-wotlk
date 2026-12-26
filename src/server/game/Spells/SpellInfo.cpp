@@ -2834,10 +2834,6 @@ uint32 SpellInfo::GetMaxTicks() const
     if (DotDuration == 0)
         return 1;
 
-    // 200% limit
-    if (DotDuration > 30000)
-        DotDuration = 30000;
-
     for (uint8 x = 0; x < MAX_SPELL_EFFECTS; x++)
     {
         if (Effects[x].Effect == SPELL_EFFECT_APPLY_AURA)
