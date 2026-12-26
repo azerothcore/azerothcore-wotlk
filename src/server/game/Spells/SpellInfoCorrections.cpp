@@ -1836,6 +1836,14 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
     });
 
+    // Vortex
+    ApplySpellFix({ 55853 }, [](SpellInfo* spellInfo)
+    {
+        // Board the vehicle picked by the instance script, the nearest one is the same for stacked players and only has 5 seats
+        spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_UNIT_TARGET_ANY);
+        spellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
+    });
+
     // Haste (Nexus Lord, increase run Speed of the disk)
     ApplySpellFix({ 57060 }, [](SpellInfo* spellInfo)
     {
