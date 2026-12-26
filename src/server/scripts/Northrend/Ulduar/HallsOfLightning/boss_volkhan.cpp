@@ -190,7 +190,8 @@ struct boss_volkhan : public BossAI
         if (type != POINT_MOTION_TYPE)
             return;
 
-        if (id == POINT_ANVIL)
+        // Casting on the way stops him, and that is reported as an arrival too
+        if (id == POINT_ANVIL && me->IsInDist2d(&AnvilPos, 5.0f))
         {
             me->SetSpeed(MOVE_RUN, 1.2f, true);
             DoCastSelf(SPELL_TEMPER);
@@ -204,7 +205,10 @@ struct boss_volkhan : public BossAI
             me->SetControlled(true, UNIT_STATE_ROOT);
         }
         else
+        {
+            GetNextPos();
             me->GetMotionMaster()->MovePoint(_pointId, _destination);
+        }
     }
 
     void SpellHitTarget(Unit* /*who*/, SpellInfo const* spellInfo) override
