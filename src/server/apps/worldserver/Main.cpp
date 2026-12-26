@@ -82,12 +82,11 @@ int m_ServiceStatus = -1;
 #endif
 
 #ifdef AC_USE_JEMALLOC
-#include <climits>
 #include <cstddef>
 #include <cstdlib>
 #include <jemalloc/jemalloc.h>
 #include <string_view>
-#include <unistd.h>
+#include <system_error>
 #endif
 
 #ifndef _ACORE_CORE_CONFIG
@@ -159,10 +158,9 @@ namespace
             envConf && HasMallocConfKey(envConf, "background_thread"))
             return;
 
-        char linkBuf[PATH_MAX];
-        if (ssize_t linkLen = readlink("/etc/malloc.conf", linkBuf, sizeof(linkBuf));
-            linkLen > 0 &&
-            HasMallocConfKey(std::string_view(linkBuf, static_cast<std::size_t>(linkLen)), "background_thread"))
+        std::error_code ec;
+        if (fs::path linkTarget = fs::read_symlink("/etc/malloc.conf", ec);
+            !ec && HasMallocConfKey(linkTarget.native(), "background_thread"))
             return;
 
         if (malloc_conf && HasMallocConfKey(malloc_conf, "background_thread"))
