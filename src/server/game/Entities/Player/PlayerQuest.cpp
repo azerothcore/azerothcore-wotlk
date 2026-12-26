@@ -1598,6 +1598,13 @@ bool Player::CanShareQuest(uint32 quest_id) const
                 return false;
             }
 
+            // the time left is shared too, in seconds
+            if (qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && itr->second.Timer < IN_MILLISECONDS)
+            {
+                SendPushToPartyResponse(this, QUEST_PARTY_MSG_SHARING_TIMER_EXPIRED);
+                return false;
+            }
+
             return true;
         }
     }
