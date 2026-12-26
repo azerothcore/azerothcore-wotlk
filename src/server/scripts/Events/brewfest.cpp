@@ -1297,6 +1297,51 @@ class spell_brewfest_add_mug : public SpellScript
     }
 };
 
+enum EmptyBottleThrow
+{
+    SPELL_BOTM_EMPTY_BOTTLE_THROW_IMPACT_CREATURE   = 51695, // any unit, players included
+    SPELL_BOTM_EMPTY_BOTTLE_THROW_IMPACT_GROUND     = 51697
+};
+
+// 51694 - BOTM - Empty Bottle Throw - Resolve
+class spell_brewfest_botm_empty_bottle_throw_resolve : public SpellScript
+{
+    PrepareSpellScript(spell_brewfest_botm_empty_bottle_throw_resolve);
+
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo(
+        {
+            SPELL_BOTM_EMPTY_BOTTLE_THROW_IMPACT_CREATURE,
+            SPELL_BOTM_EMPTY_BOTTLE_THROW_IMPACT_GROUND
+        });
+    }
+
+    // OnEffectHitTarget never runs when the bottle lands away from any unit
+    void HandleGroundImpact(SpellEffIndex effIndex)
+    {
+        if (GetUnitTargetCountForEffect(effIndex))
+            return;
+
+        if (WorldLocation const* dest = GetHitDest())
+            GetCaster()->CastSpell(dest->GetPositionX(), dest->GetPositionY(), dest->GetPositionZ(),
+                SPELL_BOTM_EMPTY_BOTTLE_THROW_IMPACT_GROUND, true);
+    }
+
+    void HandleUnitImpact(SpellEffIndex /*effIndex*/)
+    {
+        GetCaster()->CastSpell(GetHitUnit(), SPELL_BOTM_EMPTY_BOTTLE_THROW_IMPACT_CREATURE, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHit += SpellEffectFn(spell_brewfest_botm_empty_bottle_throw_resolve::HandleGroundImpact,
+            EFFECT_0, SPELL_EFFECT_DUMMY);
+        OnEffectHitTarget += SpellEffectFn(spell_brewfest_botm_empty_bottle_throw_resolve::HandleUnitImpact,
+            EFFECT_0, SPELL_EFFECT_DUMMY);
+    }
+};
+
 enum brewBubble
 {
     SPELL_BUBBLE_BUILD_UP           = 49828,
@@ -2004,6 +2049,7 @@ void AddSC_event_brewfest_scripts()
 
     // beer effect
     RegisterCreatureAI(npc_brew_bubble);
+    RegisterSpellScript(spell_brewfest_botm_empty_bottle_throw_resolve);
 
     // Coren Direbrew
     RegisterCreatureAI(npc_coren_direbrew);
