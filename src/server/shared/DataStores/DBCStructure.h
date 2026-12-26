@@ -1794,8 +1794,8 @@ struct SpellCastTimesEntry
 {
     uint32    ID;                                           // 0
     int32     CastTime;                                     // 1
-    //float     CastTimePerLevel;                           // 2 unsure / per skill?
-    //int32     MinCastTime;                                // 3 unsure
+    int32     CastTimePerLevel;                             // 2
+    int32     MinCastTime;                                  // 3
 };
 
 struct SpellCategoryEntry

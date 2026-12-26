@@ -2802,6 +2802,42 @@ int32 SpellInfo::GetMaxDuration() const
     return (DurationEntry->Duration[2] == -1) ? -1 : std::abs(DurationEntry->Duration[2]);
 }
 
+namespace
+{
+int32 GetSpellRank(Unit const* caster, SpellInfo const* spellInfo)
+{
+    int32 rank = 0;
+    if (Player const* player = caster->ToPlayer())
+    {
+        uint32 const raceMask = player->getRaceMask();
+        uint32 const classMask = player->getClassMask();
+        SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellInfo->Id);
+        for (auto itr = bounds.first; itr != bounds.second; ++itr)
+        {
+            SkillLineAbilityEntry const* ability = itr->second;
+            if (ability->RaceMask && !(ability->RaceMask & raceMask))
+                continue;
+
+            if (ability->ClassMask && !(ability->ClassMask & classMask))
+                continue;
+
+            if (!player->HasSkill(ability->SkillLine))
+                continue;
+
+            rank = player->GetSkillValue(ability->SkillLine);
+            break;
+        }
+    }
+    else
+        rank = int32(caster->GetLevel()) * 5;
+
+    if (spellInfo->MaxLevel > 0 && rank > int32(spellInfo->MaxLevel) * 5)
+        rank = int32(spellInfo->MaxLevel) * 5;
+
+    return rank;
+}
+}
+
 uint32 SpellInfo::CalcCastTime(WorldObject* caster, Spell* spell) const
 {
     // not all spells have cast time index and this is all is pasiive abilities
@@ -2809,6 +2845,13 @@ uint32 SpellInfo::CalcCastTime(WorldObject* caster, Spell* spell) const
         return 0;
 
     int32 castTime = CastTimeEntry->CastTime;
+    if (CastTimeEntry->CastTimePerLevel)
+        if (Unit const* unitCaster = caster ? caster->ToUnit() : nullptr)
+            castTime += (GetSpellRank(unitCaster, this) / 5 - int32(BaseLevel)) * CastTimeEntry->CastTimePerLevel;
+
+    if (castTime < CastTimeEntry->MinCastTime)
+        castTime = CastTimeEntry->MinCastTime;
+
     if (HasAttribute(SPELL_ATTR0_USES_RANGED_SLOT) && (!IsAutoRepeatRangedSpell()))
         castTime += 500;
 

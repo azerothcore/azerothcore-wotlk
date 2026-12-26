@@ -6993,6 +6993,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         {
                             return SPELL_FAILED_ALREADY_OPEN;
                         }
+
+                        if (unitCaster->HasUnitFlag(UNIT_FLAG_IMMUNE) && go->GetGOInfo()->CannotBeUsedUnderImmunity())
+                            return SPELL_FAILED_DAMAGE_IMMUNE;
                     }
                     if (m_spellInfo->Id != 1842 || (m_targets.GetGOTarget() &&
                                                     m_targets.GetGOTarget()->GetGOInfo()->type != GAMEOBJECT_TYPE_TRAP))
