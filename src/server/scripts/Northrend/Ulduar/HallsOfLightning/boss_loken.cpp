@@ -28,6 +28,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "halls_of_lightning.h"
 
 enum LokenSpells
