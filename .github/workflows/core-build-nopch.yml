@@ -52,6 +52,7 @@ jobs:
   build-e2e:
     name: ubuntu-24.04-clang-18-nopch
     runs-on: ubuntu-24.04
+    timeout-minutes: 260
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     steps:
       - uses: actions/checkout@v7
@@ -87,6 +88,7 @@ jobs:
               CC: clang-21
               CXX: clang++-21
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 230
     name: ${{ matrix.os }}-${{ matrix.compiler.CC }}-nopch
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     steps:

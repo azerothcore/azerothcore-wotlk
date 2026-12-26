@@ -33,6 +33,7 @@ env:
 jobs:
   build-containers:
     runs-on: "ubuntu-latest"
+    timeout-minutes: 80
     if: |
       github.repository == 'azerothcore/azerothcore-wotlk'
       && !github.event.pull_request.draft

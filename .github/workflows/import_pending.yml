@@ -9,6 +9,7 @@ jobs:
     strategy:
       fail-fast: false
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions: write-all
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
     steps:
