@@ -1026,7 +1026,7 @@ void WorldSession::HandleForceSpeedChangeAck(WorldPacket& recvData)
         recvData.rfinish();                     // prevent warnings spam
 
         // The speed check below does not run for an ignored ack: relay the speed the server set, not the echo
-        if (speedChangePending)
+        if (!isSelf || speedChangePending)
             RelayAckDuringTeleport(plrMover, speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::ACK_RESPONSE)],
                 movementInfo, 0, mover->GetSpeed(move_type));
 

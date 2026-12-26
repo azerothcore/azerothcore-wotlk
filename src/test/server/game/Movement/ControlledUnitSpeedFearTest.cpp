@@ -412,6 +412,29 @@ TEST_F(ControlledUnitSpeedFearTest, MindControlledPlayerSpeedAckRelaysServerSpee
     EXPECT_EQ(Controller->m_forced_speed_changes[MOVE_RUN], 0u);
 }
 
+TEST_F(ControlledUnitSpeedFearTest, MindControlledPlayerSpeedAckRelaysServerSpeedDuringTeleport)
+{
+    ASSERT_TRUE(Victim->SetCharmedBy(Controller, CHARM_TYPE_POSSESS));
+    uint32 const counter = Controller->GetSession()->GetOrderCounter();
+    Victim->SetSpeed(MOVE_RUN, 1.5f, true);
+    float const serverSpeed = Victim->GetSpeed(MOVE_RUN);
+    ASSERT_TRUE(Victim->TeleportTo(Victim->GetMapId(), MovedPos.GetPositionX(), MovedPos.GetPositionY(),
+        MovedPos.GetPositionZ(), MovedPos.GetOrientation(), TELE_TO_NOT_UNSUMMON_PET));
+    ASSERT_TRUE(Victim->IsBeingTeleportedNear());
+    ASSERT_EQ(Controller->m_mover, Victim);
+    ControlledUnitPacketCapture::Clear();
+
+    SendSpeedOrHeightAck(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, Victim, counter, serverSpeed + 25.0f);
+
+    ASSERT_FALSE(ControlledUnitPacketCapture::RelayedValues.empty());
+    for (RelayFloatEvent const& ev : ControlledUnitPacketCapture::RelayedValues)
+    {
+        EXPECT_EQ(ev.Opcode, MSG_MOVE_SET_RUN_SPEED);
+        EXPECT_EQ(ev.UnitGuid, Victim->GetGUID());
+        EXPECT_FLOAT_EQ(ev.Value, serverSpeed);
+    }
+}
+
 TEST_F(ControlledUnitSpeedFearTest, SpeedAckAfterLeavingControlledUnitLeavesCounterZero)
 {
     PossessCreature();
