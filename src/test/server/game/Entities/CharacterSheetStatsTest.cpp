@@ -421,7 +421,8 @@ TEST_F(CharacterSheetStatsTest, PhysicalMagicClassSpellUsesSpellCrit)
         .BuildUnique();
     intercept->SetCritCapable(true);
 
-    float const spellCrit = player->GetFloatValue(static_cast<uint16>(PLAYER_SPELL_CRIT_PERCENTAGE1) + SPELL_SCHOOL_FIRE);
+    float const spellCrit =
+        player->GetFloatValue(static_cast<uint16>(PLAYER_SPELL_CRIT_PERCENTAGE1) + SPELL_SCHOOL_FIRE);
     ASSERT_GE(spellCrit, 25.0f);
     EXPECT_FLOAT_EQ(player->SpellDoneCritChance(nullptr, intercept.get(), SPELL_SCHOOL_MASK_NORMAL, BASE_ATTACK, false),
         spellCrit);

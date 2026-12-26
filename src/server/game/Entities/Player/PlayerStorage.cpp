@@ -8046,7 +8046,8 @@ void Player::_SaveStats(CharacterDatabaseTransaction trans)
     stmt->SetData(index++, GetFloatValue(PLAYER_PARRY_PERCENTAGE));
     stmt->SetData(index++, GetFloatValue(PLAYER_CRIT_PERCENTAGE));
     stmt->SetData(index++, GetFloatValue(PLAYER_RANGED_CRIT_PERCENTAGE));
-    stmt->SetData(index++, GetFloatValue(PLAYER_SPELL_CRIT_PERCENTAGE1));
+    // Can be negative through debuffs, which the table does not allow
+    stmt->SetData(index++, std::max(0.0f, GetFloatValue(PLAYER_SPELL_CRIT_PERCENTAGE1)));
     stmt->SetData(index++, GetUInt32Value(UNIT_FIELD_ATTACK_POWER));
     stmt->SetData(index++, GetUInt32Value(UNIT_FIELD_RANGED_ATTACK_POWER));
     stmt->SetData(index++, GetBaseSpellPowerBonus());
