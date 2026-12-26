@@ -233,10 +233,10 @@ TEST_F(EnchantmentAndDisenchantTest, RequiredSkillWithZeroRankBlocksWithoutSkill
     _player->ApplyEnchantment(weapon, PERM_ENCHANTMENT_SLOT, true);
     EXPECT_EQ(_player->GetUInt16Value(visField, 0), 0u);
 
+    // Learning or losing the skill updates the equipped weapon
     _player->SetSkill(SKILL_RUNEFORGING, 0, 1, 1);
-    _player->ApplyEnchantment(weapon, PERM_ENCHANTMENT_SLOT, true);
     EXPECT_EQ(_player->GetUInt16Value(visField, 0), ENCHANT_STONESKIN_GARGOYLE);
-    _player->ApplyEnchantment(weapon, PERM_ENCHANTMENT_SLOT, false);
+    _player->SetSkill(SKILL_RUNEFORGING, 0, 0, 0);
     EXPECT_EQ(_player->GetUInt16Value(visField, 0), 0u);
 }
 
@@ -298,7 +298,7 @@ TEST_F(EnchantmentAndDisenchantTest, EffectSummonChangeItemCopiesEnchantWithPlay
     EXPECT_EQ(EnchantPacketCapture::Logs[0].EnchantId, ENCHANT_SOLID_STAMINA);
 }
 
-TEST_F(EnchantmentAndDisenchantTest, DisenchantWithInsufficientSkillReturnsCantBeDisenchantedSkill)
+TEST_F(EnchantmentAndDisenchantTest, DisenchantErrorDependsOnSkillAndItem)
 {
     _player->SetSkill(SKILL_ENCHANTING, 1, 100, 150);
     Item* armor = PlaceItem(TEST_DISENCHANT_ENTRY, INVENTORY_SLOT_ITEM_START);
@@ -318,4 +318,11 @@ TEST_F(EnchantmentAndDisenchantTest, DisenchantWithInsufficientSkillReturnsCantB
     EXPECT_EQ(EnchantPacketCapture::CastFails[0].SpellId, SPELL_DISENCHANT);
     EXPECT_EQ(EnchantPacketCapture::CastFails[0].Reason, uint8(SPELL_FAILED_CANT_BE_DISENCHANTED_SKILL));
     EXPECT_FALSE(EnchantPacketCapture::CastFails[0].HasExtraBytes);
+
+    // An item that can never be disenchanted does not ask for more skill
+    _templates[2].DisenchantID = 0;
+    EnchantPacketCapture::Clear();
+    spell = new Spell(_player, disenchantSpell.get(), TRIGGERED_NONE);
+    EXPECT_EQ(spell->prepare(&targets), SPELL_FAILED_CANT_BE_DISENCHANTED);
+    _player->m_Events.Update(1);
 }

@@ -73,6 +73,7 @@
 #include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <algorithm>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -4871,9 +4872,11 @@ void Player::UpdateSkillEnchantments(uint16 skill_id, uint16 curr_value, uint16 
                 if (Enchant->requiredSkill == skill_id)
                 {
                     // Checks if the enchantment needs to be applied or removed
-                    if (curr_value < Enchant->requiredSkillValue && new_value >= Enchant->requiredSkillValue)
+                    // The skill is needed even without a rank, a skill value of 0 means that it is missing
+                    uint32 const requiredValue = std::max<uint32>(Enchant->requiredSkillValue, 1);
+                    if (curr_value < requiredValue && new_value >= requiredValue)
                         ApplyEnchantment(m_items[i], EnchantmentSlot(slot), true);
-                    else if (new_value < Enchant->requiredSkillValue && curr_value >= Enchant->requiredSkillValue)
+                    else if (new_value < requiredValue && curr_value >= requiredValue)
                         ApplyEnchantment(m_items[i], EnchantmentSlot(slot), false);
                 }
 
