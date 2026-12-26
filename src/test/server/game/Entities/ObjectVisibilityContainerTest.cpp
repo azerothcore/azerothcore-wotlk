@@ -20,6 +20,7 @@
 #include "CreatureAI.h"
 #include "GridNotifiers.h"
 #include "MovementGenerator.h"
+#include "ObjectGuid.h"
 #include "ObjectVisibilityContainer.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
@@ -536,17 +537,32 @@ TEST_F(ObjectVisibilityContainerTest, VisibilityUpdateBatchFlushesWhenExceedingC
 
     Acore::VisibilityUpdateBatch batch;
     uint32 flushesObserved = 0;
+    std::size_t pendingBytes = 0;
 
-    // Appending enough creature CREATE blocks exceeds MAX_UNCOMPRESSED_BATCH_BYTES (64 KB)
-    // and triggers at least one intermediate FlushIfFull().
+    // Verify no flush occurs strictly below MAX_UNCOMPRESSED_BATCH_BYTES (64 KB),
+    // and crossing the threshold triggers an immediate intermediate flush.
     for (TestCreature* c : creatures)
     {
+        UpdateData probe;
+        c->BuildCreateUpdateBlockForPlayer(&probe, observer);
+        std::size_t const createBlockBytes = probe.GetDataSize();
+        ASSERT_GT(createBlockBytes, 0u);
+        ASSERT_LT(createBlockBytes, Acore::VisibilityUpdateBatch::MAX_UNCOMPRESSED_BATCH_BYTES);
+
         batch.AppendCreate(observer, c);
         observer->GetObjectVisibilityContainer().LinkWorldObjectVisibility(c);
+        pendingBytes += createBlockBytes;
+
         std::size_t const beforeCount = VisibilityPacketCapture::Packets.size();
         batch.FlushIfFull(observer);
-        if (VisibilityPacketCapture::Packets.size() > beforeCount)
+        if (pendingBytes < Acore::VisibilityUpdateBatch::MAX_UNCOMPRESSED_BATCH_BYTES)
+            EXPECT_EQ(VisibilityPacketCapture::Packets.size(), beforeCount);
+        else
+        {
+            EXPECT_GT(VisibilityPacketCapture::Packets.size(), beforeCount);
             ++flushesObserved;
+            pendingBytes = 0;
+        }
     }
 
     EXPECT_GE(flushesObserved, 1u);
@@ -563,8 +579,48 @@ TEST_F(ObjectVisibilityContainerTest, VisibilityUpdateBatchFlushesWhenExceedingC
             ++attackStartPackets;
     }
 
-    EXPECT_GE(updatePackets, 2u);
+    EXPECT_EQ(updatePackets, flushesObserved + (pendingBytes > 0 ? 1u : 0u));
     EXPECT_EQ(attackStartPackets, COUNT);
+}
+
+TEST_F(ObjectVisibilityContainerTest, VisibilityUpdateBatchFlushesOutOfRangeOnlyAtChunkLimit)
+{
+    TestPlayer* observer = AddPlayer(1, "Observer");
+    VisibilityPacketCapture::Reset();
+
+    // UpdateData::GetDataSize() accounts for the 5-byte OUT_OF_RANGE header plus 9 bytes per GUID.
+    constexpr uint32 OOR_BEFORE_FLUSH =
+        (Acore::VisibilityUpdateBatch::MAX_UNCOMPRESSED_BATCH_BYTES - 1u - 5u) / PACKED_GUID_MIN_BUFFER_SIZE;
+
+    Acore::VisibilityUpdateBatch batch;
+    for (uint32 i = 1; i <= OOR_BEFORE_FLUSH; ++i)
+        batch.AddOutOfRangeGuid(observer, ObjectGuid(HighGuid::Unit, uint32(12345), i));
+
+    // Strictly below 64 KB: no intermediate flush yet.
+    EXPECT_TRUE(VisibilityPacketCapture::Packets.empty());
+
+    // Crossing 64 KB triggers an immediate flush of the OUT_OF_RANGE chunk.
+    batch.AddOutOfRangeGuid(observer, ObjectGuid(HighGuid::Unit, uint32(12345), OOR_BEFORE_FLUSH + 1u));
+    ASSERT_EQ(VisibilityPacketCapture::Packets.size(), 1u);
+    EXPECT_EQ(VisibilityPacketCapture::Packets[0].Opcode, SMSG_UPDATE_OBJECT);
+
+    DecodedUpdateHeader const firstHdr = DecodeUpdatePacketHeader(VisibilityPacketCapture::Packets[0].Packet);
+    EXPECT_EQ(firstHdr.BlockCount, 1u);
+    EXPECT_EQ(firstHdr.FirstBlockType, UPDATETYPE_OUT_OF_RANGE_OBJECTS);
+    EXPECT_EQ(firstHdr.OutOfRangeGuids.size(), OOR_BEFORE_FLUSH + 1u);
+
+    // Remaining GUIDs below 64 KB stay buffered until FlushAll().
+    batch.AddOutOfRangeGuid(observer, ObjectGuid(HighGuid::Unit, uint32(12345), OOR_BEFORE_FLUSH + 2u));
+    batch.AddOutOfRangeGuid(observer, ObjectGuid(HighGuid::Unit, uint32(12345), OOR_BEFORE_FLUSH + 3u));
+    EXPECT_EQ(VisibilityPacketCapture::Packets.size(), 1u);
+
+    batch.FlushAll();
+    ASSERT_EQ(VisibilityPacketCapture::Packets.size(), 2u);
+
+    DecodedUpdateHeader const secondHdr = DecodeUpdatePacketHeader(VisibilityPacketCapture::Packets[1].Packet);
+    EXPECT_EQ(secondHdr.BlockCount, 1u);
+    EXPECT_EQ(secondHdr.FirstBlockType, UPDATETYPE_OUT_OF_RANGE_OBJECTS);
+    EXPECT_EQ(secondHdr.OutOfRangeGuids.size(), 2u);
 }
 
 TEST_F(ObjectVisibilityContainerTest, CoRelocatingPlayerAndCreaturePreserveAINotificationAfterFlush)

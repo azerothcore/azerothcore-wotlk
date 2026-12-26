@@ -42,6 +42,8 @@ void VisibilityUpdateBatch::AddOutOfRangeGuid(Player* observer, ObjectGuid guid)
         FlushObserver(observer, entry);
 
     entry.Data.AddOutOfRangeGUID(guid);
+    if (entry.Data.GetDataSize() >= MAX_UNCOMPRESSED_BATCH_BYTES)
+        FlushObserver(observer, entry);
 }
 
 void VisibilityUpdateBatch::FlushIfCreated(Player* observer, ObjectGuid guid)

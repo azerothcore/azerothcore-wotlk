@@ -147,7 +147,9 @@ namespace Acore
     struct CreatureAIRelocationNotifier
     {
         Creature& i_creature;
-        explicit CreatureAIRelocationNotifier(Creature& c) : i_creature(c) { }
+        explicit CreatureAIRelocationNotifier(Creature& c) : i_creature(c)
+        {
+        }
         template<class T> void Visit(GridRefMgr<T>&) {}
         void Visit(PlayerMapType&);
     };
