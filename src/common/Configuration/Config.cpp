@@ -456,6 +456,17 @@ bool ConfigMgr::LoadInitial(std::string const& file, bool isReload /*= false*/)
 {
     std::lock_guard<std::mutex> lock(_configLock);
     _configOptions.clear();
+
+    // Load the shipped reference file first, if present, so it supplies the default value for
+    // every option; the main file below then only needs to contain the options being overridden.
+    std::string const distFile = file + ".dist";
+    std::ifstream distStream(distFile);
+    if (distStream.good())
+    {
+        distStream.close();
+        LoadFile(distFile, false, isReload);
+    }
+
     return LoadFile(file, false, isReload);
 }
 
