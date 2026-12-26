@@ -15,12 +15,21 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Creature.h"
 #include "CreatureScript.h"
+#include "Duration.h"
+#include "EventMap.h"
+#include "InstanceScript.h"
+#include "MotionMaster.h"
+#include "Position.h"
+#include "Random.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
+#include "ThreatManager.h"
 #include "halls_of_lightning.h"
+#include <list>
 
-enum VolkahnSpells
+enum VolkhanSpells
 {
     // Volkhan
     SPELL_HEAT                          = 52387,
@@ -28,26 +37,29 @@ enum VolkahnSpells
     SPELL_TEMPER                        = 52238,
     SPELL_SUMMON_MOLTEN_GOLEM           = 52405,
 
-    //Molten Golem
+    // Molten Golem
     SPELL_BLAST_WAVE                    = 23113,
     SPELL_COOL_DOWN                     = 52443,
     SPELL_IMMOLATION_STRIKE             = 52433,
     SPELL_SHATTER                       = 52429,
 };
 
-enum VolkhanOther
+enum VolkhanNPCs
 {
-    // NPCs
-    NPC_VOLKHAN_ANVIL                   = 28823,
     NPC_MOLTEN_GOLEM                    = 28695,
     NPC_BRITTLE_GOLEM                   = 28681,
     NPC_SLAG                            = 28585,
+};
 
-    // Misc
+enum VolkhanActions
+{
     ACTION_SHATTER                      = 1,
     ACTION_DESTROYED                    = 2,
+};
 
-    // Point
+enum VolkhanPoints
+{
+    POINT_PATH                          = 0,
     POINT_ANVIL                         = 1,
 };
 
@@ -56,35 +68,36 @@ enum VolkhanEvents
     // Volkhan
     EVENT_HEAT                          = 1,
     EVENT_CHECK_HEALTH                  = 2,
-    EVENT_SHATTER                       = 3,
-    EVENT_POSITION                      = 4,
-    EVENT_MOVE_TO_ANVIL                 = 5,
+    EVENT_POSITION                      = 3,
+    EVENT_MOVE_TO_ANVIL                 = 4,
 
     // Molten Golem
-    EVENT_IMMOLATION_STRIKE             = 12,
-    EVENT_CHANGE_TARGET                 = 13,
+    EVENT_IMMOLATION_STRIKE             = 11,
+    EVENT_CHANGE_TARGET                 = 12,
 };
 
-enum Yells
+enum VolkhanTexts
 {
-    SAY_AGGRO                               = 0,
-    SAY_FORGE                               = 1,
-    SAY_STOMP                               = 2,
-    SAY_SLAY                                = 3,
-    SAY_DEATH                               = 4,
-    EMOTE_TO_ANVIL                          = 5,
-    EMOTE_SHATTER                           = 6,
+    SAY_AGGRO                           = 0,
+    SAY_FORGE                           = 1,
+    SAY_STOMP                           = 2,
+    SAY_SLAY                            = 3,
+    SAY_DEATH                           = 4,
+    EMOTE_TO_ANVIL                      = 5,
+    EMOTE_SHATTER                       = 6,
 };
 
 struct boss_volkhan : public BossAI
 {
-    boss_volkhan(Creature* creature) : BossAI(creature, DATA_VOLKHAN) { }
+    boss_volkhan(Creature* creature) : BossAI(creature, DATA_VOLKHAN), _pointId(POINT_PATH), _shatteredCount(0), _shatteringStompCast(false) { }
 
     void Reset() override
     {
         _Reset();
-        x = y = z = PointID = ShatteredCount = 0;
-        shatteredStompCast = false;
+        _destination = Position();
+        _pointId = POINT_PATH;
+        _shatteredCount = 0;
+        _shatteringStompCast = false;
         me->SetSpeed(MOVE_RUN, 1.2f, true);
         me->SetReactState(REACT_AGGRESSIVE);
         instance->SetData(DATA_VOLKHAN_ACHIEVEMENT, true);
@@ -93,7 +106,6 @@ struct boss_volkhan : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         _JustEngagedWith(who);
-        me->SetInCombatWithZone();
         Talk(SAY_AGGRO);
         events.ScheduleEvent(EVENT_MOVE_TO_ANVIL, randtime(9s, 14s));
         events.ScheduleEvent(EVENT_HEAT, randtime(18s, 38s));
@@ -101,7 +113,7 @@ struct boss_volkhan : public BossAI
         events.ScheduleEvent(EVENT_POSITION, 4s);
     }
 
-    void JustDied(Unit*) override
+    void JustDied(Unit* /*killer*/) override
     {
         _JustDied();
         Talk(SAY_DEATH);
@@ -109,54 +121,22 @@ struct boss_volkhan : public BossAI
         std::list<Creature*> slags;
         GetCreatureListWithEntryInGrid(slags, me, NPC_SLAG, 100.0f);
 
-        if (!slags.empty())
-        {
-            for (Creature* slag : slags)
-            {
-                if (slag)
-                    slag->DespawnOrUnsummon();
-            }
-        }
+        for (Creature* slag : slags)
+            slag->DespawnOrUnsummon();
     }
 
     void GetNextPos()
     {
-        if (me->GetPositionY() < -180)
-        {
-            if (me->GetPositionX() > 1330)
-                x = 1355;
-            else
-                x = 1308;
-
-            y = -178;
-            z = 52.5f;
-        }
-        else if (me->GetPositionY() < -145)
-        {
-            if (me->GetPositionX() > 1330)
-                x = 1355;
-            else
-                x = 1308;
-
-            y = -137;
-            z = 52.5f;
-        }
-        else if (me->GetPositionY() < -130)
-        {
-            if (me->GetPositionX() > 1330)
-                x = 1343;
-            else
-                x = 1320;
-
-            y = -123;
-            z = 56.7f;
-        }
+        if (me->GetPositionY() < -180.0f)
+            _destination.Relocate(me->GetPositionX() > 1330.0f ? 1355.0f : 1308.0f, -178.0f, 52.5f);
+        else if (me->GetPositionY() < -145.0f)
+            _destination.Relocate(me->GetPositionX() > 1330.0f ? 1355.0f : 1308.0f, -137.0f, 52.5f);
+        else if (me->GetPositionY() < -130.0f)
+            _destination.Relocate(me->GetPositionX() > 1330.0f ? 1343.0f : 1320.0f, -123.0f, 56.7f);
         else
         {
-            PointID = POINT_ANVIL;
-            x = 1327;
-            y = -96;
-            z = 56.7f;
+            _pointId = POINT_ANVIL;
+            _destination.Relocate(1327.0f, -96.0f, 56.7f);
         }
     }
 
@@ -184,23 +164,10 @@ struct boss_volkhan : public BossAI
     {
         if (param == ACTION_DESTROYED)
         {
-            ShatteredCount++;
-            if (ShatteredCount > 4)
+            ++_shatteredCount;
+            if (_shatteredCount > 4)
                 instance->SetData(DATA_VOLKHAN_ACHIEVEMENT, false);
         }
-    }
-
-    bool HasActiveGolem()
-    {
-        for (ObjectGuid const& guid : summons)
-        {
-            if (Creature* golem = ObjectAccessor::GetCreature(*me, guid))
-            {
-                if (golem->GetEntry() == NPC_MOLTEN_GOLEM && golem->IsAlive())
-                    return true;
-            }
-        }
-        return false;
     }
 
     void MovementInform(uint32 type, uint32 id) override
@@ -212,7 +179,7 @@ struct boss_volkhan : public BossAI
         {
             me->SetSpeed(MOVE_RUN, 1.2f, true);
             DoCastSelf(SPELL_TEMPER);
-            PointID = 0;
+            _pointId = POINT_PATH;
 
             // update orientation at server
             me->SetOrientation(2.19f);
@@ -222,7 +189,7 @@ struct boss_volkhan : public BossAI
             me->SetControlled(true, UNIT_STATE_ROOT);
         }
         else
-            me->GetMotionMaster()->MovePoint(PointID, x, y, z);
+            me->GetMotionMaster()->MovePoint(_pointId, _destination);
     }
 
     void SpellHitTarget(Unit* /*who*/, SpellInfo const* spellInfo) override
@@ -251,7 +218,7 @@ struct boss_volkhan : public BossAI
             me->GetMotionMaster()->MovementExpired();
 
         GetNextPos();
-        me->GetMotionMaster()->MovePoint(PointID, x, y, z);
+        me->GetMotionMaster()->MovePoint(_pointId, _destination);
     }
 
     void UpdateAI(uint32 diff) override
@@ -267,16 +234,16 @@ struct boss_volkhan : public BossAI
         switch (events.ExecuteEvent())
         {
             case EVENT_HEAT:
-                if (HasActiveGolem())
+                if (summons.IsAnyCreatureWithEntryAlive(NPC_MOLTEN_GOLEM))
                 {
                     DoCastSelf(SPELL_HEAT);
                     events.Repeat(randtime(9s, 24s));
                 }
                 break;
             case EVENT_CHECK_HEALTH:
-                if (!shatteredStompCast && HealthBelowPct(25))
+                if (!_shatteringStompCast && HealthBelowPct(25))
                 {
-                    shatteredStompCast = true;
+                    _shatteringStompCast = true;
                     DoCastAOE(SPELL_SHATTERING_STOMP);
                     Talk(SAY_STOMP);
                     summons.DoAction(ACTION_SHATTER);
@@ -288,29 +255,29 @@ struct boss_volkhan : public BossAI
                 events.Repeat(randtime(30s, 36s));
                 return;
             case EVENT_POSITION:
-                if (me->GetDistance(1331.9f, -106, 56) > 95)
+                if (me->GetDistance(1331.9f, -106.0f, 56.0f) > 95.0f)
                     EnterEvadeMode();
                 else
                     events.Repeat(4s);
+
                 return;
+            default:
+                break;
         }
 
         DoMeleeAttackIfReady();
     }
 
-    private:
-        float x, y, z;
-        uint8 PointID;
-        uint8 ShatteredCount;
-        bool shatteredStompCast;
+private:
+    Position _destination;
+    uint8 _pointId;
+    uint8 _shatteredCount;
+    bool _shatteringStompCast;
 };
 
 struct npc_molten_golem : public ScriptedAI
 {
-    npc_molten_golem(Creature* creature) : ScriptedAI(creature)
-    {
-        m_pInstance = creature->GetInstanceScript();
-    }
+    npc_molten_golem(Creature* creature) : ScriptedAI(creature), _instance(creature->GetInstanceScript()) { }
 
     void Reset() override
     {
@@ -320,17 +287,17 @@ struct npc_molten_golem : public ScriptedAI
         DoCastSelf(SPELL_COOL_DOWN, true);
     }
 
-    void DamageTaken(Unit*, uint32& uiDamage, DamageEffectType, SpellSchoolMask) override
+    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damagetype*/, SpellSchoolMask /*damageSchoolMask*/) override
     {
         if (me->GetEntry() == NPC_BRITTLE_GOLEM)
         {
-            uiDamage = 0;
+            damage = 0;
             return;
         }
 
-        if (uiDamage >= me->GetHealth())
+        if (damage >= me->GetHealth())
         {
-            if (me->GetMap()->IsHeroic())
+            if (IsHeroic())
                 DoCastSelf(SPELL_BLAST_WAVE, true);
 
             me->UpdateEntry(NPC_BRITTLE_GOLEM, 0, false);
@@ -338,7 +305,7 @@ struct npc_molten_golem : public ScriptedAI
             me->SetHealth(me->GetMaxHealth());
             me->RemoveAllAuras();
             me->AttackStop();
-            uiDamage = 0;
+            damage = 0;
 
             if (me->IsNonMeleeSpellCast(false))
                 me->InterruptNonMeleeSpells(false);
@@ -351,17 +318,17 @@ struct npc_molten_golem : public ScriptedAI
     {
         if (me->GetEntry() == NPC_BRITTLE_GOLEM && param == ACTION_SHATTER)
         {
-            if (Creature* volkhan = m_pInstance->GetCreature(DATA_VOLKHAN))
+            if (Creature* volkhan = _instance->GetCreature(DATA_VOLKHAN))
                 volkhan->AI()->DoAction(ACTION_DESTROYED);
 
-            me->CastSpell(me, SPELL_SHATTER, true);
+            DoCastSelf(SPELL_SHATTER, true);
             me->DespawnOrUnsummon(500ms);
         }
     }
 
     void UpdateAI(uint32 diff) override
     {
-        //Return since we have no target or if we are frozen
+        // Brittle golems are frozen and don't act
         if (!UpdateVictim() || me->GetEntry() == NPC_BRITTLE_GOLEM)
             return;
 
@@ -375,6 +342,7 @@ struct npc_molten_golem : public ScriptedAI
             case EVENT_IMMOLATION_STRIKE:
                 if (SelectTarget(SelectTargetMethod::MaxThreat, 0, 0.0f, true, true, -SPELL_IMMOLATION_STRIKE))
                     DoCastVictim(SPELL_IMMOLATION_STRIKE);
+
                 events.Repeat(5s);
                 break;
             case EVENT_CHANGE_TARGET:
@@ -385,13 +353,15 @@ struct npc_molten_golem : public ScriptedAI
                     AttackStart(target);
                 }
                 break;
+            default:
+                break;
         }
 
         DoMeleeAttackIfReady();
     }
+
 private:
-    EventMap events;
-    InstanceScript* m_pInstance;
+    InstanceScript* _instance;
 };
 
 void AddSC_boss_volkhan()
