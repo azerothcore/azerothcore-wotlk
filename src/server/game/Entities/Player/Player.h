@@ -68,6 +68,11 @@ class PlayerSocial;
 class SpellCastTargets;
 class UpdateMask;
 
+namespace Acore
+{
+    class VisibilityUpdateBatch;
+}
+
 typedef std::deque<Mail*> PlayerMails;
 typedef void(*bgZoneRef)(Battleground*, WorldPackets::WorldState::InitWorldStates&);
 
@@ -2446,6 +2451,7 @@ public:
     void UpdateObjectVisibility(bool forced = true, bool fromUpdate = false) override;
     void UpdateVisibilityForPlayer(bool mapChange = false);
     void UpdateVisibilityOf(WorldObject* target);
+    void UpdateVisibilityOf(WorldObject* target, Acore::VisibilityUpdateBatch& batch, bool addPendingUpdate = false);
     void UpdateTriggerVisibility();
 
     template<class T>
