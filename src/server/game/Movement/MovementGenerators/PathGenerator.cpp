@@ -266,7 +266,8 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
 {
     // *** getting start/end poly logic ***
 
-    bool const prevPathReusable = (_type & (PATHFIND_INCOMPLETE | PATHFIND_NOPATH | PATHFIND_SHORTCUT | PATHFIND_SHORT | PATHFIND_NOT_USING_PATH)) == 0;
+    bool const prevPathReusable = (_type & (PATHFIND_INCOMPLETE | PATHFIND_NOPATH | PATHFIND_SHORTCUT
+        | PATHFIND_SHORT | PATHFIND_NOT_USING_PATH)) == 0;
 
     float distToStartPoly, distToEndPoly;
     float startPoint[VERTEX_SIZE] = { startPos.y, startPos.z, startPos.x };
@@ -461,14 +462,16 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
 
             // we need a point on our suffix start poly to generate the suffix poly-path
             float suffixEndPoint[VERTEX_SIZE];
-            bool haveSuffixStart = dtStatusSucceed(_navMeshQuery->closestPointOnPoly(suffixStartPoly, endPoint, suffixEndPoint, nullptr));
+            bool haveSuffixStart = dtStatusSucceed(
+                _navMeshQuery->closestPointOnPoly(suffixStartPoly, endPoint, suffixEndPoint, nullptr));
             if (!haveSuffixStart && prefixPolyLength > 1)
             {
                 // we can hit an offmesh connection as last poly - closestPointOnPoly() does not accept that;
                 // try to recover by stepping back one polygon
                 --prefixPolyLength;
                 suffixStartPoly = _pathPolyRefs[pathStartIndex + prefixPolyLength - 1];
-                haveSuffixStart = dtStatusSucceed(_navMeshQuery->closestPointOnPoly(suffixStartPoly, endPoint, suffixEndPoint, nullptr));
+                haveSuffixStart = dtStatusSucceed(
+                    _navMeshQuery->closestPointOnPoly(suffixStartPoly, endPoint, suffixEndPoint, nullptr));
             }
 
             if (haveSuffixStart)
@@ -493,7 +496,8 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
                     && !dtStatusDetail(dtResult, DT_BUFFER_TOO_SMALL)
                     && !dtStatusDetail(dtResult, DT_OUT_OF_NODES)
                     && _pathPolyRefs[prefixPolyLength + suffixPolyLength - 2] == endPoly
-                    && !(prefixPolyLength >= 2 && suffixPolyLength >= 2 && _pathPolyRefs[prefixPolyLength] == _pathPolyRefs[prefixPolyLength - 2]);
+                    && !(prefixPolyLength >= 2 && suffixPolyLength >= 2
+                        && _pathPolyRefs[prefixPolyLength] == _pathPolyRefs[prefixPolyLength - 2]);
 
                 if (suffixValid)
                 {
@@ -650,7 +654,8 @@ void PathGenerator::BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 con
 
         if (!_polyLength || dtStatusFailed(dtResult))
         {
-            LOG_ERROR("movement", "PathGenerator::BuildPolyPath: {} Path Build failed: 0 length path", _source->GetGUID().ToString());
+            LOG_ERROR("movement", "PathGenerator::BuildPolyPath: {} Path Build failed: 0 length path",
+                _source->GetGUID().ToString());
             BuildShortcut();
             _type = PATHFIND_NOPATH;
             return;

@@ -51,7 +51,8 @@ bool ChaseMovementGenerator<T>::PositionOkay(T* owner, Unit* target, Optional<fl
 }
 
 template<class T>
-bool ChaseMovementGenerator<T>::PositionOkay(T* owner, Unit* target, Optional<float> maxDistance, Optional<ChaseAngle> angle, Optional<bool>& withinLOS)
+bool ChaseMovementGenerator<T>::PositionOkay(T* owner, Unit* target, Optional<float> maxDistance,
+    Optional<ChaseAngle> angle, Optional<bool>& withinLOS)
 {
     float const distSq = owner->GetExactDistSq(target);
 
@@ -358,7 +359,8 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         _mutualChase = mutualChase;
         _fallbackPositioning = false;
         angle = mutualChase ? Optional<ChaseAngle>() : _angle;
-        if (owner->HasUnitState(UNIT_STATE_CHASE_MOVE) || stoppedNotOkay || !PositionOkay(owner, target, maxTarget, angle, withinLOS))
+        if (owner->HasUnitState(UNIT_STATE_CHASE_MOVE) || stoppedNotOkay
+            || !PositionOkay(owner, target, maxTarget, angle, withinLOS))
         {
             // can we get to the target?
             if (cOwner && !target->isInAccessiblePlaceFor(cOwner))
@@ -690,7 +692,8 @@ bool FollowMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     bool isPlayerPet = owner->IsGuardian() && target->IsPlayer();
     bool isFollowingPlayer = target->IsPlayer();
 
-    _repathCooldown.Update(time_diff);
+    if (!_repathCooldown.Passed())
+        _repathCooldown.Update(time_diff);
 
     if (PositionOkay(target, isPlayerPet, targetIsMoving, time_diff))
     {

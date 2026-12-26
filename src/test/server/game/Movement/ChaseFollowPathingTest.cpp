@@ -239,6 +239,14 @@ namespace
             return static_cast<unsigned short>(iz * (GRID_SIZE + 1) + ix);
         };
 
+        auto neighborPoly = [&](int nx, int nz) -> unsigned short
+        {
+            if (nx < 0 || nx >= GRID_SIZE || nz < 0 || nz >= GRID_SIZE || cellToPoly[nz][nx] < 0)
+                return MESH_NULL_IDX;
+
+            return static_cast<unsigned short>(cellToPoly[nz][nx]);
+        };
+
         for (int iz = 0; iz < GRID_SIZE; ++iz)
         {
             for (int ix = 0; ix < GRID_SIZE; ++ix)
@@ -252,10 +260,10 @@ namespace
                 poly[1] = vertIdx(ix, iz + 1);
                 poly[2] = vertIdx(ix + 1, iz + 1);
                 poly[3] = vertIdx(ix + 1, iz);
-                poly[4] = (ix > 0 && cellToPoly[iz][ix - 1] >= 0) ? static_cast<unsigned short>(cellToPoly[iz][ix - 1]) : MESH_NULL_IDX;
-                poly[5] = (iz + 1 < GRID_SIZE && cellToPoly[iz + 1][ix] >= 0) ? static_cast<unsigned short>(cellToPoly[iz + 1][ix]) : MESH_NULL_IDX;
-                poly[6] = (ix + 1 < GRID_SIZE && cellToPoly[iz][ix + 1] >= 0) ? static_cast<unsigned short>(cellToPoly[iz][ix + 1]) : MESH_NULL_IDX;
-                poly[7] = (iz > 0 && cellToPoly[iz - 1][ix] >= 0) ? static_cast<unsigned short>(cellToPoly[iz - 1][ix]) : MESH_NULL_IDX;
+                poly[4] = neighborPoly(ix - 1, iz);
+                poly[5] = neighborPoly(ix, iz + 1);
+                poly[6] = neighborPoly(ix + 1, iz);
+                poly[7] = neighborPoly(ix, iz - 1);
             }
         }
 
@@ -569,7 +577,17 @@ TEST_F(ChaseFollowPathingTest, FollowThrottlesSmoothMovesAndAllowsTeleportOrStop
     _target->RemoveUnitMovementFlag(MOVEMENTFLAG_FORWARD);
     _target->Relocate(34.0f, 0.0f, 0.0f, 0.0f);
     ASSERT_TRUE(_follow->DoUpdate(_chaser, 50));
-    EXPECT_NE(SplineId(), thirdSpline);
+    uint32 const fourthSpline = SplineId();
+    EXPECT_NE(fourthSpline, thirdSpline);
+
+    // Long idle ticks with an already-expired cooldown must not signed-overflow TimeTrackerSmall
+    for (int i = 0; i < 4; ++i)
+        ASSERT_TRUE(_follow->DoUpdate(_chaser, 1000000000u));
+
+    _target->AddUnitMovementFlag(MOVEMENTFLAG_FORWARD);
+    _target->Relocate(39.0f, 0.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(_follow->DoUpdate(_chaser, 50));
+    EXPECT_NE(SplineId(), fourthSpline);
 }
 
 TEST_F(PathGeneratorCorridorTest, ReusesSubpathAndPrefixAndHandlesEdgeCases)

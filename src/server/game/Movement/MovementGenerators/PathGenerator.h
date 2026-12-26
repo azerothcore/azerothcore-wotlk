@@ -145,7 +145,7 @@ class PathGenerator
         bool _slopeCheck;       // when set, it skips paths with too high slopes (doesn't work with _useStraightPath)
         uint32 _pointPathLimit; // limit point path size; min(this, MAX_POINT_PATH_LENGTH)
         bool _useRaycast;       // use raycast if true for a straight line path
-        bool _skipStartNormalization; // skip UpdateAllowedPositionZ on _pathPoints[0] when caller only uses the end point
+        bool _skipStartNormalization; // skip start-point Z normalization when only the end point is used
         Optional<float> _endGroundZ;  // groundZ captured while normalizing _pathPoints.back()
 
         G3D::Vector3 _startPosition;        // {x, y, z} of current location
