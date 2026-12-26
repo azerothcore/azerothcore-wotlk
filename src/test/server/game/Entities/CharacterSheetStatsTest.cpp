@@ -404,6 +404,30 @@ TEST_F(CharacterSheetStatsTest, ArmorFromIntellectAddsNoHolyResistance)
     fortitude->Remove();
 }
 
+// Intercept (20253) deals physical damage but has the magic damage class
+TEST_F(CharacterSheetStatsTest, PhysicalMagicClassSpellUsesSpellCrit)
+{
+    TestPlayer* player = CreateTestPlayer();
+    ConfigureWarrior(player, 80);
+    player->SetUInt32Value(static_cast<uint16>(PLAYER_FIELD_COMBAT_RATING_1) + CR_CRIT_SPELL, 25);
+    player->UpdateAllSpellCritChances();
+    player->SetFloatValue(PLAYER_CRIT_PERCENTAGE, 50.0f);
+
+    auto intercept = SpellInfoBuilder()
+        .WithId(9050135)
+        .WithSchoolMask(SPELL_SCHOOL_MASK_NORMAL)
+        .WithDmgClass(SPELL_DAMAGE_CLASS_MAGIC)
+        .WithEffect(0, SPELL_EFFECT_SCHOOL_DAMAGE)
+        .BuildUnique();
+    intercept->SetCritCapable(true);
+
+    float const spellCrit =
+        player->GetFloatValue(static_cast<uint16>(PLAYER_SPELL_CRIT_PERCENTAGE1) + SPELL_SCHOOL_FIRE);
+    ASSERT_GE(spellCrit, 25.0f);
+    EXPECT_FLOAT_EQ(player->SpellDoneCritChance(nullptr, intercept.get(), SPELL_SCHOOL_MASK_NORMAL, BASE_ATTACK, false),
+        spellCrit);
+}
+
 TEST_F(CharacterSheetStatsTest, MaxHealthModifierTracksHealthPercentAuras)
 {
     TestPlayer* player = CreateTestPlayer();
