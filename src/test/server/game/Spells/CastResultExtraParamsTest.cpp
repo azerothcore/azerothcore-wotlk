@@ -23,6 +23,7 @@
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
+#include "SpellScript.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
@@ -124,6 +125,49 @@ namespace
         inline static bool Capturing = false;
         inline static std::vector<WorldPacket> CastFailed;
         inline static std::vector<WorldPacket> EquipErrors;
+    };
+
+    // Refuses the cast because of an item limit category
+    class ItemLimitScript : public SpellScript
+    {
+        PrepareSpellScript(ItemLimitScript);
+
+    public:
+        explicit ItemLimitScript(uint32 limitCategory) : _limitCategory(limitCategory) { }
+
+    private:
+        SpellCastResult CheckCast()
+        {
+            SetCastResultParam(_limitCategory);
+            return SPELL_FAILED_TOO_MANY_OF_ITEM;
+        }
+
+        void Register() override
+        {
+            OnCheckCast += SpellCheckCastFn(ItemLimitScript::CheckCast);
+        }
+
+        uint32 _limitCategory;
+    };
+
+    class ScriptedSpell : public Spell
+    {
+    public:
+        ScriptedSpell(Unit* caster, SpellInfo const* info) : Spell(caster, info, TRIGGERED_NONE)
+        {
+            LoadScripts();
+        }
+
+        void AddScript(SpellScript* script)
+        {
+            script->_Init(&_scriptName, GetSpellInfo()->Id);
+            script->_Load(this);
+            script->Register();
+            m_loadedScripts.push_back(script);
+        }
+
+    private:
+        std::string _scriptName = "ItemLimitScript";
     };
 
     class CastResultExtraParamsTest : public IntegrationTestFixture
@@ -468,4 +512,27 @@ TEST_F(CastResultExtraParamsTest, CheckItemsLimitCategoryFullBagsSendsInventoryF
     EXPECT_EQ(bankFailed.Reason, uint8(SPELL_FAILED_TOO_MANY_OF_ITEM));
     ASSERT_EQ(bankFailed.Args.size(), 1u);
     EXPECT_EQ(bankFailed.Args[0], LIMIT_CAT_HEALTHSTONE);
+}
+
+// Two scripts refuse the cast: the reason and the extra value both come from the first one.
+TEST_F(CastResultExtraParamsTest, FirstFailingScriptKeepsItsParam)
+{
+    std::unique_ptr<SpellInfo> info = SpellInfoBuilder()
+        .WithId(HEALTHSTONE_SPELL_ID)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_DUMMY)
+        .BuildUnique();
+
+    auto* spell = new ScriptedSpell(Caster, info.get());
+    spell->AddScript(new ItemLimitScript(LIMIT_CAT_HEALTHSTONE));
+    spell->AddScript(new ItemLimitScript(LIMIT_CAT_JEWELERS_GEMS));
+
+    SpellCastTargets targets;
+    targets.SetUnitTarget(Caster);
+    EXPECT_EQ(spell->prepare(&targets), SPELL_FAILED_TOO_MANY_OF_ITEM);
+    Caster->m_Events.Update(1);
+
+    ASSERT_EQ(CastResultPacketCapture::CastFailed.size(), 1u);
+    CastFailedPacket failed = ReadCastFailed(CastResultPacketCapture::CastFailed.front());
+    ASSERT_EQ(failed.Args.size(), 1u);
+    EXPECT_EQ(failed.Args[0], LIMIT_CAT_HEALTHSTONE);
 }

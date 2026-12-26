@@ -9750,9 +9750,13 @@ SpellCastResult Spell::CallScriptCheckCastHandlers()
         std::list<SpellScript::CheckCastHandler>::iterator hookItrEnd = (*scritr)->OnCheckCast.end(), hookItr = (*scritr)->OnCheckCast.begin();
         for (; hookItr != hookItrEnd; ++hookItr)
         {
+            // The first failure counts, with its own extra value
+            uint32 const param = _castResultParam;
             SpellCastResult tempResult = (*hookItr).Call(*scritr);
             if (retVal == SPELL_CAST_OK)
                 retVal = tempResult;
+            else
+                _castResultParam = param;
         }
 
         (*scritr)->_FinishScriptCall();
