@@ -46,6 +46,7 @@
 //  there is probably some underlying problem with imports which should properly addressed
 //  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
+#include <algorithm>
 
 class Aura;
 //
@@ -385,8 +386,9 @@ pAuraEffectHandler AuraEffectHandler[TOTAL_AURAS] =
 AuraEffect::AuraEffect(Aura* base, uint8 effIndex, int32* baseAmount, Unit* caster):
     m_base(base), m_spellInfo(base->GetSpellInfo()),
     m_baseAmount(baseAmount ? * baseAmount : m_spellInfo->Effects[effIndex].BasePoints), m_dieSides(m_spellInfo->Effects[effIndex].DieSides),
-    m_critChance(0), m_pctMods(1.0f), m_oldAmount(0), m_isAuraEnabled(true), m_channelData(nullptr), m_spellmod(nullptr), m_periodicTimer(0), m_amplitude(0), m_tickNumber(0), m_effIndex(effIndex),
-    m_canBeRecalculated(true), m_isPeriodic(false)
+    m_critChance(0), m_pctMods(1.0f), m_oldAmount(0), m_isAuraEnabled(true), m_channelData(nullptr),
+    m_spellmod(nullptr), m_periodicTimer(0), m_amplitude(0), m_tickNumber(0), _nextClientTriggerTime(),
+    m_effIndex(effIndex), m_canBeRecalculated(true), m_isPeriodic(false)
 {
     CalculatePeriodic(caster, true, false);
     CalculatePeriodicData();
@@ -682,6 +684,30 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
             }
         }
     }
+
+    // the client casts the first time after a full period, a refresh does not restart its timer
+    if (_nextClientTriggerTime == TimePoint() && GetAuraType() == SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT)
+        _nextClientTriggerTime = GameTime::Now() + Milliseconds(m_amplitude);
+}
+
+bool AuraEffect::TryConsumeClientPeriodicTrigger()
+{
+    return TryConsumeClientPeriodicTrigger(GameTime::Now());
+}
+
+bool AuraEffect::TryConsumeClientPeriodicTrigger(TimePoint now)
+{
+    if (GetAuraType() != SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT || !m_isAuraEnabled || m_amplitude <= 0)
+        return false;
+
+    // a cast may arrive a little early
+    Milliseconds const tolerance(std::min(m_amplitude / 4, 100));
+    if (now + tolerance < _nextClientTriggerTime)
+        return false;
+
+    // casts that were held up by lag arrive together, accept those of the last second
+    _nextClientTriggerTime = std::max(_nextClientTriggerTime, now - 1s) + Milliseconds(m_amplitude);
+    return true;
 }
 
 void AuraEffect::CalculateSpellMod()

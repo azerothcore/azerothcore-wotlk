@@ -25,6 +25,7 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellDefines.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "TotemPackets.h"
@@ -570,15 +571,12 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
                 }
             }
 
-            /// @todo: Preparation for #23204
             // allow casting of spells triggered by clientside periodic trigger auras
-            /*
-             if (caster->HasAuraTypeWithTriggerSpell(SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT, spellId))
+            if (!allow && !mover->IsCharmed() && mover->TryConsumeClientPeriodicTrigger(spellId))
             {
                 allow = true;
-                triggerFlag = TRIGGERED_FULL_MASK;
+                triggerFlag = CLIENT_PERIODIC_TRIGGER_CAST_FLAGS;
             }
-            */
 
             if (!allow)
             {

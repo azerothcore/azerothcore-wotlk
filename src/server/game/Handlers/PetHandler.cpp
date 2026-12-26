@@ -29,6 +29,7 @@
 #include "PetPackets.h"
 #include "Player.h"
 #include "Spell.h"
+#include "SpellDefines.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
@@ -376,10 +377,10 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     bool allow = false;
 
                     // allow casting of spells triggered by clientside periodic trigger auras
-                    if (pet->HasAuraTypeWithTriggerSpell(SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT, spellId))
+                    if (pet->TryConsumeClientPeriodicTrigger(spellId))
                     {
                         allow = true;
-                        triggerCastFlags = TRIGGERED_FULL_MASK;
+                        triggerCastFlags = CLIENT_PERIODIC_TRIGGER_CAST_FLAGS;
                     }
 
                     if (!allow)
@@ -1067,11 +1068,14 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // do not cast not learned spells
-    if (!caster->HasSpell(spellId) || spellInfo->IsPassive())
+    if (spellInfo->IsPassive())
+    {
+        recvPacket.rfinish();
         return;
+    }
 
-    if (caster->IsPlayer())
+    bool hasLearnedSpell = caster->HasSpell(spellId);
+    if (hasLearnedSpell && caster->IsPlayer())
     {
         CharmInfo const* charmInfo = caster->GetCharmInfo();
         bool foundOnBar = false;
@@ -1088,8 +1092,27 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
             }
         }
 
-        if (!foundOnBar)
+        hasLearnedSpell = foundOnBar;
+    }
+
+    TriggerCastFlags triggerCastFlags = TRIGGERED_NONE;
+    bool fromClientAura = false;
+
+    // do not cast not learned spells unless triggered by an active client-side periodic aura
+    if (!hasLearnedSpell)
+    {
+        if (caster->TryConsumeClientPeriodicTrigger(spellId))
         {
+            fromClientAura = true;
+            triggerCastFlags = CLIENT_PERIODIC_TRIGGER_CAST_FLAGS;
+        }
+        else
+        {
+            // the aura may have ended while the cast was on its way, the client still waits for an answer
+            WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
+            Spell::WriteCastResultInfo(data, GetPlayer(), spellInfo, castCount, SPELL_FAILED_DONT_REPORT,
+                SPELL_CUSTOM_ERROR_NONE);
+            SendPacket(&data);
             recvPacket.rfinish();
             return;
         }
@@ -1102,7 +1125,7 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     bool SetFollow = caster->HasUnitState(UNIT_STATE_FOLLOW);
     caster->ClearUnitState(UNIT_STATE_FOLLOW);
 
-    Spell* spell = new Spell(caster, spellInfo, TRIGGERED_NONE);
+    Spell* spell = new Spell(caster, spellInfo, triggerCastFlags);
     spell->m_cast_count = castCount;                    // probably pending spell cast
     spell->m_targets = targets;
     spell->LoadScripts();
@@ -1134,7 +1157,7 @@ void WorldSession::HandlePetCastSpellOpcode(WorldPacket& recvPacket)
     else
     {
         if (!caster->GetCharmInfo() || !caster->GetCharmInfo()->GetForcedSpell())
-            spell->SendPetCastResult(result);
+            spell->SendPetCastResult(fromClientAura ? SPELL_FAILED_DONT_REPORT : result);
 
         if (caster->IsPlayer())
         {
