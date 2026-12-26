@@ -70,6 +70,20 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 
 namespace
 {
+bool CheckTameableHunterPet(Player* playerCaster, PetStable::PetInfo const& petInfo)
+{
+    CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate(petInfo.CreatureId);
+    if (creatureInfo && creatureInfo->IsTameable(playerCaster->CanTameExoticPets()))
+        return true;
+
+    if (creatureInfo && creatureInfo->IsTameable(true))
+        playerCaster->SendTameFailure(PET_TAME_CANT_CONTROL_EXOTIC);
+    else
+        playerCaster->SendTameFailure(PET_TAME_NOPET_AVAILABLE);
+
+    return false;
+}
+
 struct UnseenDestLocDeliverer
 {
     WorldObject const* Caster;
@@ -6804,6 +6818,12 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                     if (!pet)
                         return SPELL_FAILED_NO_PET;
 
+                    if (!pet->IsAlive())
+                    {
+                        m_caster->ToPlayer()->SendTameFailure(PET_TAME_DEAD);
+                        return SPELL_FAILED_DONT_REPORT;
+                    }
+
                     if (!pet->HaveInDiet(foodItem->GetTemplate()))
                         return SPELL_FAILED_WRONG_PET_FOOD;
 
@@ -6812,6 +6832,29 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
 
                     if (unitCaster->IsInCombat() || pet->IsInCombat())
                         return SPELL_FAILED_AFFECTING_COMBAT;
+
+                    break;
+                }
+            case SPELL_EFFECT_ALLOW_RENAME_PET:
+                {
+                    if (!unitCaster || !unitCaster->IsPlayer())
+                        return SPELL_FAILED_BAD_TARGETS;
+
+                    Pet* pet = unitCaster->ToPlayer()->GetPet();
+                    if (!pet)
+                        return SPELL_FAILED_NO_PET;
+
+                    if (pet->getPetType() != HUNTER_PET)
+                        return SPELL_FAILED_BAD_TARGETS;
+
+                    if (!pet->IsAlive())
+                    {
+                        unitCaster->ToPlayer()->SendTameFailure(PET_TAME_DEAD);
+                        return SPELL_FAILED_DONT_REPORT;
+                    }
+
+                    if (pet->HasByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED))
+                        return SPELL_FAILED_PET_CAN_RENAME;
 
                     break;
                 }
@@ -7044,9 +7087,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                 {
                     Unit* unitCaster = m_caster->ToUnit();
                     if (!unitCaster)
-                    {
                         return SPELL_FAILED_BAD_TARGETS;
-                    }
 
                     Creature* pet = unitCaster->GetGuardianPet();
                     if (pet)
@@ -7058,10 +7099,25 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                     }
                     else if (Player* playerCaster = unitCaster->ToPlayer())
                     {
-                        PetStable& petStable = playerCaster->GetOrInitPetStable();
-                        if (!petStable.CurrentPet && petStable.UnslottedPets.empty())
-                        {
+                        PetStable const* petStable = playerCaster->GetPetStable();
+                        if (!petStable)
                             return SPELL_FAILED_NO_PET;
+
+                        std::pair<PetStable::PetInfo const*, PetSaveMode> info =
+                            Pet::GetLoadPetInfo(*petStable, 0, 0, false);
+                        if (!info.first)
+                            return SPELL_FAILED_NO_PET;
+
+                        if (info.first->Type == HUNTER_PET)
+                        {
+                            if (info.first->Health)
+                            {
+                                playerCaster->SendTameFailure(PET_TAME_NOTDEAD);
+                                return SPELL_FAILED_DONT_REPORT;
+                            }
+
+                            if (!CheckTameableHunterPet(playerCaster, *info.first))
+                                return SPELL_FAILED_DONT_REPORT;
                         }
                     }
 
@@ -7115,31 +7171,24 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         if (Pet* pet = unitCaster->ToPlayer()->GetPet())
                             pet->CastSpell(pet, 32752, true, nullptr, nullptr, pet->GetGUID()); //starting cast, trigger pet stun (cast by pet so it doesn't attack player)
 
-                    Player* playerCaster = unitCaster ? unitCaster->ToPlayer() : nullptr;
-                    if (playerCaster && playerCaster->GetPetStable())
+                    if (Player* playerCaster = unitCaster->ToPlayer())
                     {
-                        std::pair<PetStable::PetInfo const*, PetSaveMode> info = Pet::GetLoadPetInfo(*playerCaster->GetPetStable(), m_spellInfo->Effects[i].MiscValue, 0, false);
-                        if (info.first)
+                        PetStable const* petStable = playerCaster->GetPetStable();
+                        PetStable::PetInfo const* petInfo = petStable
+                            ? Pet::GetLoadPetInfo(*petStable, m_spellInfo->Effects[i].MiscValue, 0, false).first
+                            : nullptr;
+                        if (petInfo)
                         {
-                            if (info.first->Type == HUNTER_PET)
+                            if (petInfo->Type == HUNTER_PET)
                             {
-                                if (!info.first->Health)
+                                if (!petInfo->Health)
                                 {
                                     playerCaster->SendTameFailure(PET_TAME_DEAD);
                                     return SPELL_FAILED_DONT_REPORT;
                                 }
 
-                                CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate(info.first->CreatureId);
-                                if (!creatureInfo || !creatureInfo->IsTameable(playerCaster->CanTameExoticPets()))
-                                {
-                                    // if problem in exotic pet
-                                    if (creatureInfo && creatureInfo->IsTameable(true))
-                                        playerCaster->SendTameFailure(PET_TAME_CANT_CONTROL_EXOTIC);
-                                    else
-                                        playerCaster->SendTameFailure(PET_TAME_NOPET_AVAILABLE);
-
+                                if (!CheckTameableHunterPet(playerCaster, *petInfo))
                                     return SPELL_FAILED_DONT_REPORT;
-                                }
                             }
                         }
                         else if (!m_spellInfo->Effects[i].MiscValue) // when miscvalue is present it is allowed to create new pets

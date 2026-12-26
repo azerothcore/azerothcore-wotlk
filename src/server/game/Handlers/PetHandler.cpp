@@ -685,11 +685,12 @@ void WorldSession::SendPetNameQuery(ObjectGuid petguid, uint32 petnumber)
 bool WorldSession::CheckStableMaster(ObjectGuid guid)
 {
     // spell case or GM
-    if (guid == GetPlayer()->GetGUID())
+    if (guid.IsEmpty())
     {
         if (!GetPlayer()->IsGameMaster() && !GetPlayer()->HasOpenStableAura())
         {
-            LOG_DEBUG("network.opcode", "Player ({}) attempt open stable in cheating way.", guid.ToString());
+            LOG_DEBUG("network.opcode", "Player ({}) attempt open stable in cheating way.",
+                GetPlayer()->GetGUID().ToString());
             return false;
         }
     }
