@@ -3037,6 +3037,9 @@ protected:
 private:
     PartyMemberAuraList _sentPartyAuras;
 
+    /// Leaves only the highest known rank active, returns false if the client needs no learn packet
+    bool UpdateActiveSpellRanks(uint32 spellId);
+
     // internal common parts for CanStore/StoreItem functions
     InventoryResult CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool swap, Item* pSrcItem) const;
     InventoryResult CanStoreItem_InBag(uint8 bag, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool merge, bool non_specialized, Item* pSrcItem, uint8 skip_bag, uint8 skip_slot) const;

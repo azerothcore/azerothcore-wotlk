@@ -307,6 +307,7 @@ public:
     void SendRespondInspectAchievements(Player* player) const;
     [[nodiscard]] bool HasAchieved(uint32 achievementId) const;
     [[nodiscard]] Player* GetPlayer() const { return _player; }
+    [[nodiscard]] uint32 GetRewardTitleId(AchievementEntry const* achievement, AchievementReward const* reward) const;
 
     void Update(uint32 timeDiff);
     void StartTimedAchievement(AchievementCriteriaTimedTypes type, uint32 entry, uint32 timeLost = 0);
