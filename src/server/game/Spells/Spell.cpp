@@ -31,6 +31,7 @@
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "Log.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
@@ -4948,17 +4949,47 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
             }
             break;
         case SPELL_FAILED_TOTEMS:
-            if (spellInfo->Totem[0])
-                data << uint32(spellInfo->Totem[0]);
-            if (spellInfo->Totem[1])
-                data << uint32(spellInfo->Totem[1]);
-            break;
+            {
+                uint32 missingTotem = 0;
+                for (uint32 totem : spellInfo->Totem)
+                {
+                    if (!totem)
+                        continue;
+
+                    if (!missingTotem)
+                        missingTotem = totem;
+
+                    if (caster && !caster->HasItemCount(totem))
+                    {
+                        missingTotem = totem;
+                        break;
+                    }
+                }
+
+                data << uint32(missingTotem);
+                break;
+            }
         case SPELL_FAILED_TOTEM_CATEGORY:
-            if (spellInfo->TotemCategory[0])
-                data << uint32(spellInfo->TotemCategory[0]);
-            if (spellInfo->TotemCategory[1])
-                data << uint32(spellInfo->TotemCategory[1]);
-            break;
+            {
+                uint32 missingTotemCategory = 0;
+                for (uint32 totemCategory : spellInfo->TotemCategory)
+                {
+                    if (!totemCategory)
+                        continue;
+
+                    if (!missingTotemCategory)
+                        missingTotemCategory = totemCategory;
+
+                    if (caster && !caster->HasItemTotemCategory(totemCategory))
+                    {
+                        missingTotemCategory = totemCategory;
+                        break;
+                    }
+                }
+
+                data << uint32(missingTotemCategory);
+                break;
+            }
         case SPELL_FAILED_EQUIPPED_ITEM_CLASS:
         case SPELL_FAILED_EQUIPPED_ITEM_CLASS_MAINHAND:
         case SPELL_FAILED_EQUIPPED_ITEM_CLASS_OFFHAND:
@@ -4967,13 +4998,21 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
             break;
         case SPELL_FAILED_TOO_MANY_OF_ITEM:
             {
-                uint32 item = 0;
-                for (int8 eff = 0; eff < MAX_SPELL_EFFECTS; eff++)
-                    if (spellInfo->Effects[eff].ItemType)
-                        item = spellInfo->Effects[eff].ItemType;
-                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item);
-                if (proto && proto->ItemLimitCategory)
-                    data << uint32(proto->ItemLimitCategory);
+                uint32 limitCategory = param1 ? *param1 : 0;
+                if (!limitCategory)
+                {
+                    uint32 item = 0;
+                    for (int8 eff = 0; eff < MAX_SPELL_EFFECTS; eff++)
+                        if (spellInfo->Effects[eff].ItemType)
+                            item = spellInfo->Effects[eff].ItemType;
+
+                    if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item))
+                        limitCategory = proto->ItemLimitCategory;
+                }
+
+                if (limitCategory)
+                    data << uint32(limitCategory);
+
                 break;
             }
         case SPELL_FAILED_CUSTOM_ERROR:
@@ -5020,6 +5059,15 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
         default:
             break;
     }
+}
+
+SpellCastResult Spell::ReportCreateItemError(Player* caster, uint32 itemId, InventoryResult msg)
+{
+    if (msg == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS || msg == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED)
+        return SPELL_FAILED_TOO_MANY_OF_ITEM;
+
+    caster->SendEquipError(msg, nullptr, nullptr, itemId);
+    return SPELL_FAILED_DONT_REPORT;
 }
 
 void Spell::SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result,
@@ -6715,9 +6763,15 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     }
 
     // script hook
+    _castResultParam = 0;
     castResult = CallScriptCheckCastHandlers();
     if (castResult != SPELL_CAST_OK)
+    {
+        if (param1)
+            *param1 = _castResultParam;
+
         return castResult;
+    }
 
     bool hasDispellableAura = false;
     bool hasNonDispelEffect = false;
@@ -8385,7 +8439,7 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
                             {
                                 // Conjure Food/Water/Refreshment spells
                                 if (m_spellInfo->SpellFamilyName != SPELLFAMILY_MAGE || (!(m_spellInfo->SpellFamilyFlags[0] & 0x40000000)))
-                                    return SPELL_FAILED_TOO_MANY_OF_ITEM;
+                                    return ReportCreateItemError(player, m_spellInfo->Effects[i].ItemType, msg);
                                 else if (!(target->ToPlayer()->HasItemCount(m_spellInfo->Effects[i].ItemType)))
                                 {
                                     player->SendEquipError(msg, nullptr, nullptr, m_spellInfo->Effects[i].ItemType);
