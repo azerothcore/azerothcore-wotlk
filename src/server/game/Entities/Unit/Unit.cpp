@@ -6125,6 +6125,25 @@ bool Unit::HasAuraTypeWithTriggerSpell(AuraType auratype, uint32 triggerSpell) c
     return false;
 }
 
+bool Unit::TryConsumeClientPeriodicTrigger(uint32 triggerSpell)
+{
+    SpellInfo const* triggeredSpell = sSpellMgr->GetSpellInfo(triggerSpell);
+    if (!triggeredSpell || triggeredSpell->IsPassive())
+        return false;
+
+    if (!IsAlive() && !triggeredSpell->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD))
+        return false;
+
+    for (AuraEffect* aura : GetAuraEffectsByType(SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT))
+    {
+        if (aura->GetSpellInfo()->Effects[aura->GetEffIndex()].TriggerSpell == triggerSpell
+            && aura->TryConsumeClientPeriodicTrigger())
+            return true;
+    }
+
+    return false;
+}
+
 bool Unit::HasNegativeAuraWithInterruptFlag(uint32 flag, ObjectGuid guid)
 {
     if (!(m_interruptMask & flag))
