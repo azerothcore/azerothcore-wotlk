@@ -1322,11 +1322,11 @@ public:
     void AutoUnequipOffhandIfNeed(bool force = false);
     bool StoreNewItemInBestSlots(uint32 item_id, uint32 item_count);
     void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr);
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr);
     void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr)
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr)
     {
-        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource);
+        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource, storedItems);
     }
     LootItem* StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg, CharacterDatabaseTransaction trans = nullptr);
     void UpdateLootAchievements(LootItem* item, Loot* loot);

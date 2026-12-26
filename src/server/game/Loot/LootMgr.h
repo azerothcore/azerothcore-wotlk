@@ -237,6 +237,7 @@ public:
 
     friend class LootTemplateCollectItemIdsTest;
     friend class LootItemStorageTest;
+    friend class SpellExecuteLogTest;
 protected:
     uint32 LoadLootTable();
     void Clear();
