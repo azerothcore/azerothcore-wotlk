@@ -122,16 +122,6 @@ bool SmartScript::IsSmart(GameObject* g, bool silent) const
     return smart;
 }
 
-bool SmartScript::IsSmart(bool silent) const
-{
-    if (me)
-        return IsSmart(me, silent);
-    if (go)
-        return IsSmart(go, silent);
-
-    return false;
-}
-
 void SmartScript::OnReset()
 {
     // xinef: check if we allow phase reset
@@ -1096,6 +1086,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CALL_GROUPEVENTHAPPENS:
         {
+            WorldObject* eventObject = Coalesce<WorldObject>(GetBaseObject(), unit);
+
             for (WorldObject* target : targets)
             {
                 if (!IsUnit(target))
@@ -1104,9 +1096,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 Unit* unitTarget = target->ToUnit();
                 // If invoker was pet or charm
                 Player* player = unitTarget->GetCharmerOrOwnerPlayerOrPlayerItself();
-                if (player && GetBaseObject())
+                if (player && eventObject)
                 {
-                    player->GroupEventHappens(e.action.quest.quest, GetBaseObject());
+                    player->GroupEventHappens(e.action.quest.quest, eventObject);
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_CALL_GROUPEVENTHAPPENS: Player {}, group credit for quest {}",
                         player->GetGUID().ToString(), e.action.quest.quest);
                 }
@@ -1118,7 +1110,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     {
                         if (Player* player = ObjectAccessor::GetPlayer(*unitTarget, Seat.second.Passenger.Guid))
                         {
-                            player->GroupEventHappens(e.action.quest.quest, GetBaseObject());
+                            player->GroupEventHappens(e.action.quest.quest, eventObject);
                         }
                     }
                 }
@@ -2123,9 +2115,6 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             break;
         case SMART_ACTION_SET_RANGED_MOVEMENT:
         {
-            if (!IsSmart())
-                break;
-
             float attackDistance = float(e.action.setRangedMovement.distance);
             float attackAngle = float(e.action.setRangedMovement.angle) / 180.0f * float(M_PI);
 
@@ -2799,10 +2788,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_LOAD_GRID:
         {
-            if (me && me->FindMap())
-                me->FindMap()->LoadGrid(e.target.x, e.target.y);
-            else if (go && go->FindMap())
-                go->FindMap()->LoadGrid(e.target.x, e.target.y);
+            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), unit);
+            if (obj && obj->FindMap())
+                obj->FindMap()->LoadGrid(e.target.x, e.target.y);
             break;
         }
         case SMART_ACTION_PLAYER_TALK:

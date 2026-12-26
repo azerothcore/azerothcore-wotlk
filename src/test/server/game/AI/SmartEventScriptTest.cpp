@@ -112,9 +112,10 @@ protected:
         return row;
     }
 
-    static void AddRow(uint32 id, uint32 delay, uint32 spellId, SMARTAI_TARGETS target = SMART_TARGET_ACTION_INVOKER)
+    static void AddRow(uint32 id, uint32 delay, uint32 spellId, SMARTAI_TARGETS target = SMART_TARGET_ACTION_INVOKER, uint32 phaseMask = 0)
     {
         SmartScriptHolder row = CreateRow(id, delay);
+        row.event.event_phase_mask = phaseMask;
         row.action.type = SMART_ACTION_REMOVEAURASFROMSPELL;
         row.action.removeAura.spell = spellId;
         row.target.type = target;
@@ -193,15 +194,9 @@ TEST_F(SmartEventScriptTest, PhasesWorkOnceTheTargetIsGone)
 {
     SmartScriptHolder phaseRow = CreateRow(0, TEST_DELAY);
     phaseRow.action.type = SMART_ACTION_SET_EVENT_PHASE;
-    phaseRow.action.setEventPhase.phase = 1;
+    phaseRow.action.setEventPhase.phase = SMART_EVENT_PHASE_1;
     sSmartScriptMgr->AddScriptForTest(phaseRow);
-
-    SmartScriptHolder rowOfThePhase = CreateRow(1, TEST_DELAY);
-    rowOfThePhase.event.event_phase_mask = SMART_EVENT_PHASE_1;
-    rowOfThePhase.action.type = SMART_ACTION_REMOVEAURASFROMSPELL;
-    rowOfThePhase.action.removeAura.spell = SPELL_DELAYED;
-    rowOfThePhase.target.type = SMART_TARGET_ACTION_INVOKER;
-    sSmartScriptMgr->AddScriptForTest(rowOfThePhase);
+    AddRow(1, TEST_DELAY, SPELL_DELAYED, SMART_TARGET_ACTION_INVOKER, SMART_EVENT_PHASE_1_BIT);
 
     TestCreature* target = CreateTestCreature(9824, TEST_CREATURE_ENTRY, TEST_FACTION_HOSTILE_TO_ALL);
     GetTestMap()->TriggerEvent(TEST_EVENT, Tester, target);

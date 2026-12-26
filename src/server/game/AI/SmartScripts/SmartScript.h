@@ -99,7 +99,6 @@ public:
 
     bool IsSmart(Creature* c, bool silent = false) const;
     bool IsSmart(GameObject* g, bool silent = false) const;
-    bool IsSmart(bool silent = false) const;
 
     void StoreTargetList(ObjectVector const& targets, uint32 id)
     {
@@ -181,7 +180,7 @@ public:
             lookupRoot = go;
 
         // The script did not start with a creature or gameobject
-        if (_basePlayer || _lookupObject)
+        if (_basePlayer || _lookupObject || trigger)
         {
             me = nullptr;
             go = nullptr;
