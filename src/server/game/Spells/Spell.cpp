@@ -57,6 +57,7 @@
 #include <algorithm>
 #include <cmath>
 #include <G3D/g3dmath.h>
+#include <utility>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -4917,9 +4918,16 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
                 case 45373:                                 // Bloodberry Elixir
                     data << uint32(4075);
                     break;
-                default:                                    // default case (don't must be)
-                    data << uint32(0);
+                default:
+                {
+                    uint32 areaId = 0;
+                    if (spellInfo->AreaGroupId > 0)
+                        if (AreaGroupEntry const* groupEntry = sAreaGroupStore.LookupEntry(spellInfo->AreaGroupId))
+                            areaId = groupEntry->AreaId[0];
+
+                    data << areaId;
                     break;
+                }
             }
             break;
         case SPELL_FAILED_TOTEMS:
@@ -6342,6 +6350,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     }
 
     bool reqCombat = true;
+    bool ignoreAuraState = false;
     if (unitCaster)
     {
         Unit::AuraEffectList const& blockSpells = unitCaster->GetAuraEffectsByType(SPELL_AURA_BLOCK_SPELL_FAMILY);
@@ -6354,6 +6363,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
         {
             if ((*j)->IsAffectedOnSpell(m_spellInfo))
             {
+                ignoreAuraState = true;
                 m_needComboPoints = false;
                 if ((*j)->GetMiscValue() == 1)
                 {
@@ -6368,10 +6378,13 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     // not for triggered spells (needed by execute)
     if (unitCaster && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURASTATE))
     {
-        if (m_spellInfo->CasterAuraState && !unitCaster->HasAuraState(AuraStateType(m_spellInfo->CasterAuraState), m_spellInfo, unitCaster))
-            return SPELL_FAILED_CASTER_AURASTATE;
-        if (m_spellInfo->CasterAuraStateNot && unitCaster->HasAuraState(AuraStateType(m_spellInfo->CasterAuraStateNot), m_spellInfo, unitCaster))
-            return SPELL_FAILED_CASTER_AURASTATE;
+        if (!ignoreAuraState)
+        {
+            if (m_spellInfo->CasterAuraState && !unitCaster->HasAuraState(AuraStateType(m_spellInfo->CasterAuraState), m_spellInfo, unitCaster))
+                return SPELL_FAILED_CASTER_AURASTATE;
+            if (m_spellInfo->CasterAuraStateNot && unitCaster->HasAuraState(AuraStateType(m_spellInfo->CasterAuraStateNot), m_spellInfo, unitCaster))
+                return SPELL_FAILED_CASTER_AURASTATE;
+        }
 
         // Note: spell 62473 requres CasterAuraSpell = triggering spell
         if (m_spellInfo->CasterAuraSpell && !unitCaster->HasAura(sSpellMgr->GetSpellIdForDifficulty(m_spellInfo->CasterAuraSpell, m_caster)))
@@ -7482,20 +7495,13 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     // check if caster has at least 1 combo point on target for spells that require combo points
     if (m_needComboPoints)
     {
-        if (m_spellInfo->NeedsExplicitUnitTarget())
-        {
-            if (!unitCaster || !unitCaster->GetComboPoints(m_targets.GetUnitTarget()))
-            {
-                return SPELL_FAILED_NO_COMBO_POINTS;
-            }
-        }
-        else
-        {
-            if (!unitCaster || !unitCaster->GetComboPoints())
-            {
-                return SPELL_FAILED_NO_COMBO_POINTS;
-            }
-        }
+        bool hasComboPoints = unitCaster && (m_spellInfo->NeedsExplicitUnitTarget()
+            ? unitCaster->GetComboPoints(m_targets.GetUnitTarget())
+            : unitCaster->GetComboPoints());
+        if (!hasComboPoints)
+            return unitCaster && unitCaster->IsClass(CLASS_WARRIOR, CLASS_CONTEXT_ABILITY)
+                ? SPELL_FAILED_CASTER_AURASTATE
+                : SPELL_FAILED_NO_COMBO_POINTS;
     }
 
     // xinef: check relic cooldown
@@ -7718,10 +7724,27 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*
         if (school_immune || mechanic_immune || dispel_immune)
         {
             //Checking auras is needed now, because you are prevented by some state but the spell grants immunity.
+            SpellCastResult bestReason = SPELL_CAST_OK;
+            AuraEffect const* bestAura = nullptr;
+            std::pair<uint8, uint8> bestOrder(255, 255);
+
+            // The client goes through the reasons in this order, and through its aura slots for each of them
+            auto consider = [&](AuraEffect const* part, uint8 slot, SpellCastResult reason, uint8 priority)
+            {
+                std::pair<uint8, uint8> const order(priority, slot);
+                if (order < bestOrder)
+                {
+                    bestOrder = order;
+                    bestReason = reason;
+                    bestAura = part;
+                }
+            };
+
             Unit::AuraApplicationMap const& auras = unitCaster->GetAppliedAuras();
             for (Unit::AuraApplicationMap::const_iterator itr = auras.begin(); itr != auras.end(); ++itr)
             {
                 Aura const* aura = itr->second->GetBase();
+                uint8 const slot = itr->second->GetSlot();
                 SpellInfo const* auraInfo = aura->GetSpellInfo();
                 if (auraInfo->GetAllEffectsMechanicMask() & mechanic_immune)
                     continue;
@@ -7749,24 +7772,26 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*
                                         mask |= (1ULL << MECHANIC_SAPPED) | (1ULL << MECHANIC_FEAR);
 
                                     if (!usableInStun || !(auraInfo->GetAllEffectsMechanicMask() & mask))
-                                        return preventedBy(part, SPELL_FAILED_STUNNED);
+                                        consider(part, slot, SPELL_FAILED_STUNNED, 0);
                                     break;
                                 }
-                            case SPELL_AURA_MOD_CONFUSE:
-                                if (!m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_CONFUSED))
-                                    return preventedBy(part, SPELL_FAILED_CONFUSED);
-                                break;
-                            case SPELL_AURA_MOD_FEAR:
-                                if (!m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_FLEEING))
-                                    return preventedBy(part, SPELL_FAILED_FLEEING);
-                                break;
                             case SPELL_AURA_MOD_SILENCE:
                             case SPELL_AURA_MOD_PACIFY:
                             case SPELL_AURA_MOD_PACIFY_SILENCE:
-                                if (m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_PACIFY)
-                                    return preventedBy(part, SPELL_FAILED_PACIFIED);
-                                else if (m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE)
-                                    return preventedBy(part, SPELL_FAILED_SILENCED);
+                                if (part->GetAuraType() != SPELL_AURA_MOD_PACIFY
+                                    && m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE)
+                                    consider(part, slot, SPELL_FAILED_SILENCED, 1);
+                                else if (part->GetAuraType() != SPELL_AURA_MOD_SILENCE
+                                    && m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_PACIFY)
+                                    consider(part, slot, SPELL_FAILED_PACIFIED, 2);
+                                break;
+                            case SPELL_AURA_MOD_FEAR:
+                                if (!m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_FLEEING))
+                                    consider(part, slot, SPELL_FAILED_FLEEING, 3);
+                                break;
+                            case SPELL_AURA_MOD_CONFUSE:
+                                if (!m_spellInfo->HasAttribute(SPELL_ATTR5_ALLOW_WHILE_CONFUSED))
+                                    consider(part, slot, SPELL_FAILED_CONFUSED, 4);
                                 break;
                             default:
                                 break;
@@ -7774,6 +7799,9 @@ SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*
                     }
                 }
             }
+
+            if (bestReason != SPELL_CAST_OK)
+                return preventedBy(bestAura, bestReason);
         }
         // You are prevented from casting and the spell casted does not grant immunity. Return a failed error.
         else
