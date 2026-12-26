@@ -82,10 +82,12 @@ int m_ServiceStatus = -1;
 #endif
 
 #ifdef AC_USE_JEMALLOC
+#include <climits>
 #include <cstddef>
 #include <cstdlib>
 #include <jemalloc/jemalloc.h>
 #include <string_view>
+#include <unistd.h>
 #endif
 
 #ifndef _ACORE_CORE_CONFIG
@@ -151,9 +153,19 @@ namespace
 
     // Enable jemalloc background purging after SetProcessPriority() so background
     // threads inherit configured CPU affinity and never spawn before main().
-    void EnableJemallocBackgroundThreads()
+    void EnableJemallocBackgroundThreads(uint32 processorAffinity)
     {
-        if (char const* envConf = std::getenv("MALLOC_CONF"); envConf && HasMallocConfKey(envConf, "background_thread"))
+        if (char const* envConf = secure_getenv("MALLOC_CONF");
+            envConf && HasMallocConfKey(envConf, "background_thread"))
+            return;
+
+        char linkBuf[PATH_MAX];
+        if (ssize_t linkLen = readlink("/etc/malloc.conf", linkBuf, sizeof(linkBuf));
+            linkLen > 0 &&
+            HasMallocConfKey(std::string_view(linkBuf, static_cast<std::size_t>(linkLen)), "background_thread"))
+            return;
+
+        if (malloc_conf && HasMallocConfKey(malloc_conf, "background_thread"))
             return;
 
         char const* buildConf = nullptr;
@@ -161,6 +173,17 @@ namespace
         if (mallctl("config.malloc_conf", &buildConf, &buildConfLen, nullptr, 0) == 0 && buildConf &&
             HasMallocConfKey(buildConf, "background_thread"))
             return;
+
+        // With per-CPU arenas enabled, jemalloc pins background threads by thread index,
+        // which would override the UseProcessors affinity mask set above.
+        if (processorAffinity > 0)
+        {
+            char const* percpuArena = nullptr;
+            std::size_t percpuArenaLen = sizeof(percpuArena);
+            if (mallctl("opt.percpu_arena", &percpuArena, &percpuArenaLen, nullptr, 0) == 0 && percpuArena &&
+                std::string_view(percpuArena) != "disabled")
+                return;
+        }
 
         bool enable = true;
         if (int err = mallctl("background_thread", nullptr, nullptr, &enable, sizeof(enable)); err != 0)
@@ -319,10 +342,12 @@ int main(int argc, char** argv)
     }
 
     // Set process priority according to configuration settings
-    SetProcessPriority("server.worldserver", sConfigMgr->GetOption<int32>(CONFIG_PROCESSOR_AFFINITY, 0), sConfigMgr->GetOption<bool>(CONFIG_HIGH_PRIORITY, true));
+    uint32 const processorAffinity = static_cast<uint32>(sConfigMgr->GetOption<int32>(CONFIG_PROCESSOR_AFFINITY, 0));
+    SetProcessPriority("server.worldserver", processorAffinity,
+        sConfigMgr->GetOption<bool>(CONFIG_HIGH_PRIORITY, true));
 
 #ifdef AC_USE_JEMALLOC
-    EnableJemallocBackgroundThreads();
+    EnableJemallocBackgroundThreads(processorAffinity);
 #endif
 
     sScriptMgr->SetScriptLoader(AddScripts);
