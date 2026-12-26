@@ -27,7 +27,7 @@
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "Spell.h"
-#include "SpellDefines.h"
+#include "SpellAuraDefines.h"
 
 class go_seer_of_zebhalak : public GameObjectScript
 {
@@ -1382,8 +1382,9 @@ public:
                 return true;
             }
 
-            // The soulwell can't detect stealthed or invisible players, which would fail the cast.
-            player->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_USE);
+            // The cast fails on players the soulwell can't detect: invisible ones and some stealthed ones.
+            player->RemoveAurasByType(SPELL_AURA_MOD_STEALTH);
+            player->RemoveAurasByType(SPELL_AURA_MOD_INVISIBILITY);
             me->CastSpell(player, stoneSpell, true);
 
             // Item has to actually be created to remove a charge on the well.
