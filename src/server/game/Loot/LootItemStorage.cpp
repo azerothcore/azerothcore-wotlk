@@ -105,33 +105,11 @@ void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* player)
         return;
     }
 
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    CharacterDatabasePreparedStatement* stmt = nullptr;
-
     StoredLootItemList& itemList = lootItemStore[loot->containerGUID];
 
     // Gold at first
     if (loot->gold)
-    {
         itemList.emplace_back(0, 0, loot->gold, 0, 0, false, false, false, false, false, false, 0);
-
-        uint8 index = 0;
-        stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM);
-        stmt->SetData(index++, loot->containerGUID.GetCounter());
-        stmt->SetData(index++, 0);
-        stmt->SetData(index++, 0);
-        stmt->SetData(index++, loot->gold);
-        stmt->SetData(index++, 0);
-        stmt->SetData(index++, 0);
-        stmt->SetData(index++, false);
-        stmt->SetData(index++, false);
-        stmt->SetData(index++, false);
-        stmt->SetData(index++, false);
-        stmt->SetData(index++, false);
-        stmt->SetData(index++, false);
-        stmt->SetData(index++, 0);
-        trans->Append(stmt);
-    }
 
     auto storeItems = [&](LootItemList const& lootItems, QuestItemMap const& playerItems)
     {
@@ -158,24 +136,6 @@ void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* player)
             itemList.emplace_back(li.itemid, li.itemIndex, li.count, li.randomPropertyId, li.randomSuffix,
                 li.follow_loot_rules, li.freeforall, li.is_blocked, li.is_counted, li.is_underthreshold, li.needs_quest,
                 conditionLootId);
-
-            uint8 index = 0;
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM);
-            stmt->SetData(index++, loot->containerGUID.GetCounter());
-            stmt->SetData(index++, li.itemid);
-            stmt->SetData(index++, li.itemIndex);
-            stmt->SetData(index++, li.count);
-            stmt->SetData(index++, li.randomPropertyId);
-            stmt->SetData(index++, li.randomSuffix);
-            stmt->SetData(index++, li.follow_loot_rules);
-            stmt->SetData(index++, li.freeforall);
-            stmt->SetData(index++, li.is_blocked);
-            stmt->SetData(index++, li.is_counted);
-            stmt->SetData(index++, li.is_underthreshold);
-            stmt->SetData(index++, li.needs_quest);
-            stmt->SetData(index++, conditionLootId);
-
-            trans->Append(stmt);
         }
     };
 
@@ -186,6 +146,46 @@ void LootItemStorage::AddNewStoredLoot(Loot* loot, Player* player)
         storeItems(loot->quest_items, loot->GetPlayerQuestItems());
     }
 
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    AddEntriesToDB(loot->containerGUID, itemList, trans);
+    CharacterDatabase.CommitTransaction(trans);
+}
+
+void LootItemStorage::AddEntriesToDB(ObjectGuid containerGUID, StoredLootItemList const& itemList,
+    CharacterDatabaseTransaction trans)
+{
+    for (StoredLootItem const& item : itemList)
+    {
+        uint8 index = 0;
+        CharacterDatabasePreparedStatement* stmt =
+            CharacterDatabase.GetPreparedStatement(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM);
+        stmt->SetData(index++, containerGUID.GetCounter());
+        stmt->SetData(index++, item.itemid);
+        stmt->SetData(index++, item.itemIndex);
+        stmt->SetData(index++, item.count);
+        stmt->SetData(index++, item.randomPropertyId);
+        stmt->SetData(index++, item.randomSuffix);
+        stmt->SetData(index++, item.follow_loot_rules);
+        stmt->SetData(index++, item.freeforall);
+        stmt->SetData(index++, item.is_blocked);
+        stmt->SetData(index++, item.is_counted);
+        stmt->SetData(index++, item.is_underthreshold);
+        stmt->SetData(index++, item.needs_quest);
+        stmt->SetData(index++, item.conditionLootId);
+        trans->Append(stmt);
+    }
+}
+
+void LootItemStorage::RestoreStoredLootInDB(ObjectGuid containerGUID)
+{
+    LootItemContainer::const_iterator itr = lootItemStore.find(containerGUID);
+    if (itr == lootItemStore.end())
+        return;
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    // The rows are still there if the player wasn't saved since the container was sold
+    RemoveStoredLootFromDB(containerGUID, trans);
+    AddEntriesToDB(containerGUID, itr->second, trans);
     CharacterDatabase.CommitTransaction(trans);
 }
 
@@ -201,6 +201,8 @@ bool LootItemStorage::LoadStoredLoot(Item* item, Player* player)
     LootItemContainer::iterator itr = lootItemStore.find(loot->containerGUID);
     if (itr == lootItemStore.end())
         return false;
+
+    loot->clear();
 
     StoredLootItemList& itemList = itr->second;
     for (StoredLootItemList::iterator it2 = itemList.begin(); it2 != itemList.end(); ++it2)
@@ -326,7 +328,11 @@ void LootItemStorage::RemoveStoredLootMoney(ObjectGuid containerGUID, Loot* loot
 void LootItemStorage::RemoveStoredLoot(ObjectGuid containerGUID, CharacterDatabaseTransaction trans /*= nullptr*/)
 {
     lootItemStore.erase(containerGUID);
+    RemoveStoredLootFromDB(containerGUID, trans);
+}
 
+void LootItemStorage::RemoveStoredLootFromDB(ObjectGuid containerGUID, CharacterDatabaseTransaction trans /*= nullptr*/)
+{
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEMCONTAINER_CONTAINER);
     stmt->SetData(0, containerGUID.GetCounter());
     CharacterDatabase.ExecuteOrAppend(trans, stmt);

@@ -538,6 +538,51 @@ TEST_F(LootItemStorageTest, BuybackContainerSaveAppendsStoredLootDeleteToTransac
     EXPECT_TRUE(ContainsStatement(stmts, CHAR_DEL_ITEMCONTAINER_CONTAINER));
 }
 
+TEST_F(LootItemStorageTest, BoughtBackContainerKeepsItsStoredLoot)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70024, INVENTORY_SLOT_ITEM_START, true, 500);
+    ObjectGuid const contGuid = container->GetGUID();
+    Looter->RemoveItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, false);
+    Looter->AddItemToBuyBackSlot(container, 10);
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    ASSERT_TRUE(ContainsStatement(ExtractStatementIndices(trans.get()), CHAR_DEL_ITEMCONTAINER_CONTAINER));
+    DrainQueuedStatements();
+
+    EXPECT_TRUE(sLootItemStorage->HasStoredLoot(contGuid));
+    sLootItemStorage->RestoreStoredLootInDB(contGuid);
+
+    // The money and the two items, after deleting what may still be there
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_EQ(batches[0], (std::vector<uint32>{ CHAR_DEL_ITEMCONTAINER_CONTAINER, CHAR_INS_ITEMCONTAINER_SINGLE_ITEM,
+        CHAR_INS_ITEMCONTAINER_SINGLE_ITEM, CHAR_INS_ITEMCONTAINER_SINGLE_ITEM }));
+
+    // As after a relog
+    container->m_lootGenerated = false;
+    container->loot.clear();
+    ASSERT_TRUE(sLootItemStorage->LoadStoredLoot(container, Looter));
+    EXPECT_EQ(container->loot.gold, 500u);
+    EXPECT_EQ(container->loot.items.size(), 2u);
+}
+
+TEST_F(LootItemStorageTest, ContainerThatCannotBeBoughtBackLosesItsStoredLoot)
+{
+    Item* container = GivePersistedContainer(70025, INVENTORY_SLOT_ITEM_START, true, 0);
+    ObjectGuid const contGuid = container->GetGUID();
+    Looter->RemoveItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, false);
+    Looter->AddItemToBuyBackSlot(container, 10);
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    ASSERT_TRUE(sLootItemStorage->HasStoredLoot(contGuid));
+
+    Looter->RemoveItemFromBuyBackSlot(BUYBACK_SLOT_START, true);
+    EXPECT_FALSE(sLootItemStorage->HasStoredLoot(contGuid));
+}
+
 TEST_F(LootItemStorageTest, AutostoreContainerItemWithFullBagsDoesNotMailOrDeleteStoredLoot)
 {
     Item* container = GivePersistedContainer(70006, INVENTORY_SLOT_ITEM_START, true, 0);
@@ -729,6 +774,44 @@ TEST_F(LootItemStorageTest, ReloadedContainerIsNotKeptByAKnownRecipe)
     EXPECT_EQ(container->loot.unlootedCount, 1u);
 
     Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, OpenedContainerIsCountedForItsNewOwner)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70022, INVENTORY_SLOT_ITEM_START, true, 0);
+    MakeKnownRecipe(LOOT_ITEM_ID_B, Looter);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+
+    // Like the mail, without loading the item again
+    Looter->SetLootGUID(ObjectGuid::Empty);
+    Looter->MoveItemFromInventory(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, true);
+    TestPlayer* newOwner = CreateTestPlayer(9603, "NewOwner");
+    newOwner->VisualizeItem(INVENTORY_SLOT_ITEM_START, container);
+    newOwner->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+}
+
+TEST_F(LootItemStorageTest, OpenedContainerIsNotKeptByARecipeLearnedLater)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70023, INVENTORY_SLOT_ITEM_START, true, 0);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+
+    MakeKnownRecipe(LOOT_ITEM_ID_B, Looter);
+    Looter->SetLootGUID(ObjectGuid::Empty);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+    DrainQueuedStatements();
+
     AutostoreLootItem(0);
     auto batches = DrainQueuedStatements();
     ASSERT_EQ(batches.size(), 1u);
