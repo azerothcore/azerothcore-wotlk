@@ -20,6 +20,7 @@
 #include "ItemPackets.h"
 #include "ItemRecovery.h"
 #include "Log.h"
+#include "LootItemStorage.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -824,6 +825,9 @@ void WorldSession::HandleBuybackItem(WorldPackets::Item::BuybackItem& packet)
             _player->ModifyMoney(-(int32)price);
             _player->RemoveItemFromBuyBackSlot(packet.Slot, false);
             _player->ItemAddedQuestCheck(pItem->GetEntry(), pItem->GetCount());
+            // Saving the player removes the stored loot of the containers in the buyback tab from the database
+            if (pItem->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
+                sLootItemStorage->RestoreStoredLootInDB(pItem->GetGUID());
             _player->StoreItem(dest, pItem, true);
         }
         else

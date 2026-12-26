@@ -7516,6 +7516,19 @@ void Player::_SaveAuras(CharacterDatabaseTransaction trans, bool logout)
 void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 {
     CharacterDatabasePreparedStatement* stmt = nullptr;
+
+    // The loot of a container in the buyback tab stays in memory until the player logs out, it can be bought back
+    auto const removeStoredLoot = [&](Item const* item)
+    {
+        if (!item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
+            return;
+
+        if (GetSession()->PlayerLogout())
+            sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
+        else
+            sLootItemStorage->RemoveStoredLootFromDB(item->GetGUID(), trans);
+    };
+
     // force items in buyback slots to new state
     // and remove those that aren't already
     for (uint8 i = BUYBACK_SLOT_START; i < BUYBACK_SLOT_END; ++i)
@@ -7526,10 +7539,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 
         if (item->GetState() == ITEM_NEW)
         {
-            // Xinef: item is removed, remove loot from storage if any
-            if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-                sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
-
+            removeStoredLoot(item);
             continue;
         }
 
@@ -7542,9 +7552,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
         trans->Append(stmt);
         m_items[i]->FSetState(ITEM_NEW);
 
-        // Xinef: item is removed, remove loot from storage if any
-        if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-            sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
+        removeStoredLoot(item);
     }
 
     // Updated played time for refundable items. We don't do this in Player::Update because there's simply no need for it,
