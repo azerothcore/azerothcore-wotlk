@@ -277,8 +277,6 @@ namespace
 
         if (in.fail())
         {
-            // A defaults layer already supplied every option; this file is allowed to not
-            // exist at all (same as existing but overriding nothing).
             if (allowEmpty)
                 return true;
 
@@ -349,8 +347,6 @@ namespace
         // No lines read
         if (!count)
         {
-            // A defaults layer already supplied every option; this file is allowed to only
-            // contain comments/sections (i.e. override nothing).
             if (allowEmpty)
                 return true;
 
@@ -469,15 +465,17 @@ bool ConfigMgr::LoadInitial(std::string const& file, bool isReload /*= false*/)
     std::lock_guard<std::mutex> lock(_configLock);
     _configOptions.clear();
 
-    // Load the shipped reference file first, if present, so it supplies the default value for
-    // every option; the main file below then only needs to contain the options being overridden.
     std::string const distFile = file + ".dist";
     std::ifstream distStream(distFile);
+    bool const distFileExists = distStream.good();
+    distStream.close();
+
     bool hasDefaults = false;
-    if (distStream.good())
+    if (distFileExists)
     {
-        distStream.close();
         hasDefaults = LoadFile(distFile, false, isReload);
+        if (!hasDefaults)
+            return false;
     }
 
     _defaultsFilename = hasDefaults ? distFile : std::string();
@@ -486,8 +484,6 @@ bool ConfigMgr::LoadInitial(std::string const& file, bool isReload /*= false*/)
     _hasOverrideFile = fileStream.good();
     fileStream.close();
 
-    // When the defaults layer above loaded successfully, the main file is allowed to override
-    // nothing at all: missing entirely, or present with only comments/no keys.
     return LoadFile(file, false, isReload, hasDefaults);
 }
 
