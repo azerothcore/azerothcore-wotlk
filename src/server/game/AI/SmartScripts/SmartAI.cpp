@@ -1684,7 +1684,7 @@ private:
 
         // The invoker only owns the script of an event that never had an object
         if (objectGone)
-            script.ClearBaseObject();
+            script.ClearBaseObject(invoker);
 
         script.ProcessEventsFor(SMART_EVENT_SEND_EVENT_TRIGGER, invoker ? invoker->ToUnit() : nullptr, delay, 0, false, nullptr, invoker ? invoker->ToGameObject() : nullptr);
     }

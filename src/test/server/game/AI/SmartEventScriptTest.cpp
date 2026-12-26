@@ -39,7 +39,7 @@ constexpr uint32 TEST_DELAY = 2000;
 constexpr uint32 SPELL_AT_ONCE = 99643;
 constexpr uint32 SPELL_DELAYED = 99644;
 
-// Each test row removes one aura from its target, a missing aura shows that the row ran on the player
+// Rows added by AddRow remove one aura from their target, a missing aura shows that the row ran on the player
 class SmartEventScriptTest : public IntegrationTestFixture
 {
 protected:
@@ -100,7 +100,7 @@ protected:
         sSpellMgr->SetSpellInfoForTest(spellId, spellInfo);
     }
 
-    static void AddRow(uint32 id, uint32 delay, uint32 spellId, SMARTAI_TARGETS target = SMART_TARGET_ACTION_INVOKER)
+    static SmartScriptHolder CreateRow(uint32 id, uint32 delay)
     {
         SmartScriptHolder row;
         row.entryOrGuid = TEST_EVENT;
@@ -109,6 +109,12 @@ protected:
         row.event.type = SMART_EVENT_SEND_EVENT_TRIGGER;
         row.event.event_chance = 100;
         row.event.sendEvent.delay = delay;
+        return row;
+    }
+
+    static void AddRow(uint32 id, uint32 delay, uint32 spellId, SMARTAI_TARGETS target = SMART_TARGET_ACTION_INVOKER)
+    {
+        SmartScriptHolder row = CreateRow(id, delay);
         row.action.type = SMART_ACTION_REMOVEAURASFROMSPELL;
         row.action.removeAura.spell = spellId;
         row.target.type = target;
@@ -180,6 +186,26 @@ TEST_F(SmartEventScriptTest, InvokerDoesNotReplaceATargetThatIsGone)
     GetTestMap()->TriggerEvent(TEST_EVENT, Tester, target);
     GetTestMap()->Events.Update(TEST_DELAY);
     EXPECT_TRUE(Tester->HasAura(SPELL_AT_ONCE));
+    EXPECT_FALSE(Tester->HasAura(SPELL_DELAYED));
+}
+
+TEST_F(SmartEventScriptTest, PhasesWorkOnceTheTargetIsGone)
+{
+    SmartScriptHolder phaseRow = CreateRow(0, TEST_DELAY);
+    phaseRow.action.type = SMART_ACTION_SET_EVENT_PHASE;
+    phaseRow.action.setEventPhase.phase = 1;
+    sSmartScriptMgr->AddScriptForTest(phaseRow);
+
+    SmartScriptHolder rowOfThePhase = CreateRow(1, TEST_DELAY);
+    rowOfThePhase.event.event_phase_mask = SMART_EVENT_PHASE_1;
+    rowOfThePhase.action.type = SMART_ACTION_REMOVEAURASFROMSPELL;
+    rowOfThePhase.action.removeAura.spell = SPELL_DELAYED;
+    rowOfThePhase.target.type = SMART_TARGET_ACTION_INVOKER;
+    sSmartScriptMgr->AddScriptForTest(rowOfThePhase);
+
+    TestCreature* target = CreateTestCreature(9824, TEST_CREATURE_ENTRY, TEST_FACTION_HOSTILE_TO_ALL);
+    GetTestMap()->TriggerEvent(TEST_EVENT, Tester, target);
+    GetTestMap()->Events.Update(TEST_DELAY);
     EXPECT_FALSE(Tester->HasAura(SPELL_DELAYED));
 }
 

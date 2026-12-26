@@ -73,11 +73,13 @@ public:
             obj = _basePlayer;
         return obj;
     }
-    void ClearBaseObject()
+    // For event scripts whose object is gone, invoker only tells on which map to look for others
+    void ClearBaseObject(WorldObject* invoker)
     {
         me = nullptr;
         go = nullptr;
         _basePlayer = nullptr;
+        _lookupObject = invoker;
     }
 
     static bool IsUnit(WorldObject* obj);
@@ -178,7 +180,8 @@ public:
         if (!lookupRoot)
             lookupRoot = go;
 
-        if (_basePlayer)
+        // The script did not start with a creature or gameobject
+        if (_basePlayer || _lookupObject)
         {
             me = nullptr;
             go = nullptr;
@@ -244,6 +247,7 @@ private:
     ObjectGuid goOrigGUID;
     AreaTrigger const* trigger;
     Player* _basePlayer; // only set by event scripts
+    WorldObject* _lookupObject; // only set by event scripts without a base object
     uint32 _eventId;
     SmartScriptType mScriptType;
     uint32 mEventPhase;
