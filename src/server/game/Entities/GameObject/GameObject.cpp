@@ -2044,7 +2044,7 @@ void GameObject::Use(Unit* user)
                     if (info->goober.eventId)
                     {
                         LOG_DEBUG("maps.script", "Goober ScriptStart id {} for GO entry {} (spawnId {}).", info->goober.eventId, GetEntry(), m_spawnId);
-                        GetMap()->ScriptsStart(sEventScripts, info->goober.eventId, player, this);
+                        GetMap()->TriggerEvent(info->goober.eventId, player, this);
                         EventInform(info->goober.eventId);
                     }
 
@@ -2118,7 +2118,7 @@ void GameObject::Use(Unit* user)
 
                 if (info->camera.eventID)
                 {
-                    GetMap()->ScriptsStart(sEventScripts, info->camera.eventID, player, this);
+                    GetMap()->TriggerEvent(info->camera.eventID, player, this);
                     EventInform(info->camera.eventID);
                 }
 

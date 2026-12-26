@@ -223,6 +223,15 @@ void SmartAIMgr::LoadSmartAIFromDB()
                         }
                         break;
                     }
+                case SMART_SCRIPT_TYPE_EVENT:
+                    {
+                        if (!sObjectMgr->IsValidEvent((uint32)temp.entryOrGuid))
+                        {
+                            LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: Event id ({}) is not fired by any gameobject, spell effect or taxi path node, skipped loading.", uint32(temp.entryOrGuid));
+                            continue;
+                        }
+                        break;
+                    }
                 case SMART_SCRIPT_TYPE_TIMED_ACTIONLIST:
                     break;//nothing to check, really
                 default:
@@ -433,6 +442,19 @@ void SmartAIMgr::CheckIfSmartAIInDatabaseExists()
         if (mEventMap[uint32(SmartScriptType::SMART_SCRIPT_TYPE_AREATRIGGER)].find(pair.first) == mEventMap[uint32(SmartScriptType::SMART_SCRIPT_TYPE_AREATRIGGER)].end())
             LOG_ERROR("sql.sql", "AreaTrigger entry ({}) has SmartTrigger enabled but no SmartAI entries in the database.", pair.first);
     }
+
+    // SMART_SCRIPT_TYPE_EVENT
+    uint32 eventScriptId = sObjectMgr->GetScriptId("SmartEventTrigger");
+    SmartAIEventMap const& eventScripts = mEventMap[uint32(SmartScriptType::SMART_SCRIPT_TYPE_EVENT)];
+
+    for (auto const& [eventId, scriptId] : sObjectMgr->GetAllEventScriptData())
+        if (eventScriptId && scriptId == eventScriptId && !eventScripts.contains(eventId))
+            LOG_ERROR("sql.sql", "Event id ({}) has SmartEventTrigger enabled but no SmartAI entries in the database.", eventId);
+
+    // Both ids are 0 when no event used SmartEventTrigger at startup
+    for (auto const& [eventId, events] : eventScripts)
+        if (!eventScriptId || sObjectMgr->GetEventScriptId(eventId) != eventScriptId)
+            LOG_ERROR("sql.sql", "Event id ({}) has SmartAI entries in the database but no SmartEventTrigger in `event_script_names`, they will not run.", eventId);
 }
 
 /*static*/ bool SmartAIMgr::EventHasInvoker(SMART_EVENT event)
@@ -484,6 +506,7 @@ void SmartAIMgr::CheckIfSmartAIInDatabaseExists()
         case SMART_EVENT_SUMMONED_UNIT_EVADE:
         case SMART_EVENT_DATA_SET:
         case SMART_EVENT_IS_IN_MELEE_RANGE:
+        case SMART_EVENT_SEND_EVENT_TRIGGER:
             return true;
         default:
             return false;
@@ -737,6 +760,7 @@ bool SmartAIMgr::CheckUnusedEventParams(SmartScriptHolder const& e)
                 //case SMART_EVENT_SCENE_CANCEL: return sizeof(SmartEvent::raw);
                 //case SMART_EVENT_SCENE_COMPLETE: return sizeof(SmartEvent::raw);
             case SMART_EVENT_SUMMONED_UNIT_DIES: return sizeof(SmartEvent::summoned);
+            case SMART_EVENT_SEND_EVENT_TRIGGER: return sizeof(SmartEvent::sendEvent);
             case SMART_EVENT_NEAR_PLAYERS: return sizeof(SmartEvent::nearPlayer);
             case SMART_EVENT_NEAR_PLAYERS_NEGATION: return sizeof(SmartEvent::nearPlayerNegation);
             case SMART_EVENT_NEAR_UNIT: return sizeof(SmartEvent::nearUnit);
@@ -1084,6 +1108,18 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             LOG_ERROR("sql.sql", "SmartAIMgr: EntryOrGuid {} using event({}) has an action type that is not yet supported on AzerothCore ({}), skipped.",
                              e.entryOrGuid, e.event_id, e.GetActionType());
             return false;
+        case SMART_ACTION_CREATE_TIMED_EVENT:
+        case SMART_ACTION_TRIGGER_TIMED_EVENT:
+        case SMART_ACTION_REMOVE_TIMED_EVENT:
+        case SMART_ACTION_TRIGGER_RANDOM_TIMED_EVENT:
+            // Event scripts end once their rows ran, nothing updates the timers
+            if (e.GetScriptType() == SMART_SCRIPT_TYPE_EVENT)
+            {
+                LOG_ERROR("sql.sql", "SmartAIMgr: EntryOrGuid {} using event({}) has an action type that event scripts can not use ({}), skipped.",
+                                 e.entryOrGuid, e.event_id, e.GetActionType());
+                return false;
+            }
+            break;
         case SMART_ACTION_SPAWN_SPAWNGROUP:
         case SMART_ACTION_DESPAWN_SPAWNGROUP:
         {
@@ -1533,6 +1569,7 @@ bool SmartAIMgr::IsEventValid(SmartScriptHolder& e)
             case SMART_EVENT_ON_SPELLCLICK:
             case SMART_EVENT_WAYPOINT_REACHED:
             case SMART_EVENT_WAYPOINT_ENDED:
+            case SMART_EVENT_SEND_EVENT_TRIGGER:
                 break;
             default:
                 LOG_ERROR("sql.sql", "SmartAIMgr: Not handled event_type({}), Entry {} SourceType {} Event {} Action {}, skipped.", e.GetEventType(), e.entryOrGuid, e.GetScriptType(), e.event_id, e.GetActionType());

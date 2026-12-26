@@ -19,8 +19,8 @@
 #define ACORE_MAP_H
 
 #include "Cell.h"
-#include "DBCStructure.h"
 #include "DataMap.h"
+#include "DBCStructure.h"
 #include "Define.h"
 #include "DynamicTree.h"
 #include "EventProcessor.h"
@@ -349,6 +349,10 @@ public:
     //per-map script storage
     void ScriptsStart(std::map<uint32, std::multimap<uint32, ScriptInfo> > const& scripts, uint32 id, Object* source, Object* target);
     void ScriptCommandStart(ScriptInfo const& script, uint32 delay, Object* source, Object* target);
+
+    // Runs everything scripted for an event of a gameobject, a spell effect or a taxi path node.
+    // target is what the event happened to, nullptr if nothing.
+    void TriggerEvent(uint32 eventId, WorldObject* invoker, WorldObject* target);
 
     CreatureGroupHolderType CreatureGroupHolder;
 

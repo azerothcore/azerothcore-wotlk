@@ -823,7 +823,7 @@ void FlightPathMovementGenerator::DoEventIfAny(Player* player, TaxiPathNodeEntry
     if (uint32 eventid = departure ? node->departureEventID : node->arrivalEventID)
     {
         LOG_DEBUG("maps.script", "Taxi {} event {} of node {} of path {} for player {}", departure ? "departure" : "arrival", eventid, node->index, node->path, player->GetName());
-        player->GetMap()->ScriptsStart(sEventScripts, eventid, player, player);
+        player->GetMap()->TriggerEvent(eventid, player, player);
     }
 }
 

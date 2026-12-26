@@ -758,6 +758,9 @@ public:
 
     typedef std::unordered_map<uint32, uint32> AreaTriggerScriptContainer;
 
+    typedef std::unordered_set<uint32> EventContainer;
+    typedef std::unordered_map<uint32, uint32> EventScriptContainer;
+
     typedef std::unordered_map<uint32, std::unordered_map<uint8, DungeonProgressionRequirements*>> DungeonProgressionRequirementsContainer;
 
     typedef std::unordered_map<uint32, RepRewardRate > RepRewardRateContainer;
@@ -914,6 +917,13 @@ public:
 
     [[nodiscard]] AreaTriggerScriptContainer const& GetAllAreaTriggerScriptData() const { return _areaTriggerScriptStore; }
     uint32 GetAreaTriggerScriptId(uint32 trigger_id);
+    // True if a gameobject, a spell effect or a taxi path node can fire the event
+    [[nodiscard]] bool IsValidEvent(uint32 eventId) const { return _eventStore.contains(eventId); }
+    [[nodiscard]] EventScriptContainer const& GetAllEventScriptData() const { return _eventScriptStore; }
+    [[nodiscard]] uint32 GetEventScriptId(uint32 eventId) const;
+    // For unit testing - allows binding event scripts without database
+    void AddEventScriptForTest(uint32 eventId, uint32 scriptId) { _eventScriptStore[eventId] = scriptId; }
+    void RemoveEventScriptForTest(uint32 eventId) { _eventScriptStore.erase(eventId); }
     SpellScriptsBounds GetSpellScriptsBounds(uint32 spell_id);
 
     [[nodiscard]] RepRewardRate const* GetRepRewardRate(uint32 factionId) const
@@ -1028,6 +1038,7 @@ public:
         return _creatureQuestInvolvedRelations.equal_range(creature_entry);
     }
 
+    void LoadEventSet();
     void LoadEventScripts();
     void LoadSpellScripts();
     void LoadWaypointScripts();
@@ -1617,6 +1628,8 @@ private:
     AreaTriggerContainer _areaTriggerStore;
     AreaTriggerTeleportContainer _areaTriggerTeleportStore;
     AreaTriggerScriptContainer _areaTriggerScriptStore;
+    EventContainer _eventStore;
+    EventScriptContainer _eventScriptStore;
     DungeonProgressionRequirementsContainer _accessRequirementStore;
     DungeonEncounterContainer _dungeonEncounterStore;
 

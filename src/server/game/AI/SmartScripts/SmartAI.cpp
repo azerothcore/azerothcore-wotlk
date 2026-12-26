@@ -18,16 +18,20 @@
 #include "SmartAI.h"
 #include "AreaTriggerScript.h"
 #include "CellImpl.h"
+#include "EventScript.h"
 #include "GridDefines.h"
 #include "GridNotifiers.h"
 #include "Group.h"
+#include "Map.h"
+#include "ObjectAccessor.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
-#include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "ScriptMgr.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
+#include <set>
 
 SmartAI::SmartAI(Creature* c) : CreatureAI(c)
 {
@@ -1625,7 +1629,63 @@ public:
     }
 };
 
+class SmartEventTrigger : public EventScript
+{
+public:
+    SmartEventTrigger() : EventScript("SmartEventTrigger") {}
+
+    void OnTrigger(WorldObject* object, WorldObject* invoker, uint32 eventId) override
+    {
+        std::set<uint32> delays;
+        for (SmartScriptHolder const& holder : sSmartScriptMgr->GetScript(int32(eventId), SMART_SCRIPT_TYPE_EVENT))
+            if (holder.GetEventType() == SMART_EVENT_SEND_EVENT_TRIGGER)
+                delays.insert(holder.event.sendEvent.delay);
+
+        Map* map = invoker->GetMap();
+        ObjectGuid objectGuid = object ? object->GetGUID() : ObjectGuid::Empty;
+        ObjectGuid invokerGuid = invoker->GetGUID();
+
+        for (uint32 delay : delays)
+            if (delay)
+                map->Events.AddEventAtOffset([map, objectGuid, invokerGuid, eventId, delay]()
+                {
+                    RunRows(FindOnMap(map, objectGuid), FindOnMap(map, invokerGuid), eventId, delay);
+                }, Milliseconds(delay));
+
+        // Last, its actions can remove both objects
+        if (delays.contains(0))
+            RunRows(object, invoker, eventId, 0);
+    }
+
+private:
+    static WorldObject* FindOnMap(Map* map, ObjectGuid const& guid)
+    {
+        if (guid.IsPlayer())
+            return ObjectAccessor::GetPlayer(map, guid);
+
+        if (guid.IsAnyTypeCreature())
+            return map->GetCreature(guid);
+
+        if (guid.IsAnyTypeGameObject())
+            return map->GetGameObject(guid);
+
+        return nullptr;
+    }
+
+    static void RunRows(WorldObject* object, WorldObject* invoker, uint32 eventId, uint32 delay)
+    {
+        WorldObject* baseObject = object ? object : invoker;
+        if (!baseObject)
+            return;
+
+        SmartScript script;
+        script.OnInitialize(baseObject, nullptr, eventId);
+        script.ProcessEventsFor(SMART_EVENT_SEND_EVENT_TRIGGER, invoker ? invoker->ToUnit() : nullptr, delay, 0, false, nullptr, invoker ? invoker->ToGameObject() : nullptr);
+    }
+};
+
 void AddSC_SmartScripts()
 {
     new SmartTrigger();
+    new SmartEventTrigger();
 }

@@ -20,6 +20,7 @@
 
 #include "Creature.h"
 #include "GridNotifiers.h"
+#include "Player.h"
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Unit.h"
@@ -42,7 +43,7 @@ public:
     SmartScript();
     ~SmartScript();
 
-    void OnInitialize(WorldObject* obj, AreaTrigger const* at = nullptr);
+    void OnInitialize(WorldObject* obj, AreaTrigger const* at = nullptr, uint32 eventId = 0);
     void GetScript();
     void FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger const* at);
 
@@ -68,6 +69,8 @@ public:
             obj = me;
         else if (go)
             obj = go;
+        else if (_basePlayer)
+            obj = _basePlayer;
         return obj;
     }
 
@@ -229,6 +232,8 @@ private:
     GameObject* go;
     ObjectGuid goOrigGUID;
     AreaTrigger const* trigger;
+    Player* _basePlayer; // only set by event scripts
+    uint32 _eventId;
     SmartScriptType mScriptType;
     uint32 mEventPhase;
 
