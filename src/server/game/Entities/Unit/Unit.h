@@ -22,6 +22,7 @@
 #include "EnumFlag.h"
 #include "EventProcessor.h"
 #include "ItemTemplate.h"
+#include "ModAuraStorage.h"
 #include "MotionMaster.h"
 #include "Object.h"
 #include "PetDefines.h"
@@ -1131,6 +1132,8 @@ public:
     // Unit level methods
     [[nodiscard]] uint8 GetLevel() const { return uint8(GetUInt32Value(UNIT_FIELD_LEVEL)); }
     uint8 getLevelForTarget(WorldObject const* /*target*/) const override { return GetLevel(); }
+    // A buff takes its rank from the level of the owner, the client chooses the rank it sends the same way
+    [[nodiscard]] uint8 GetLevelForAuraRank() const;
     void SetLevel(uint8 lvl, bool showLevelChange = true);
 
     // Health methods
@@ -1236,7 +1239,8 @@ public:
     static float GetEffectiveResistChance(Unit const* owner, SpellSchoolMask schoolMask, Unit const* victim, SpellInfo const* spellInfo = nullptr, uint8 casterLevel = 0);
 
     void SetResistance(SpellSchools school, int32 val) { SetStatInt32Value(static_cast<uint16>(UNIT_FIELD_RESISTANCES) + school, val); }
-    void UpdateResistanceBuffModsMod(SpellSchools school);
+    void UpdateResistanceBuffModsMod(SpellSchools school) { UpdateResistances(school); }
+    void UpdateResistanceBuffModsMod(SpellSchools school, float valueBeforePct);
 
     ////////////    Need triage   ////////////////
     uint16 GetMaxSkillValueForLevel(Unit const* target = nullptr) const { return (target ? getLevelForTarget(target) : GetLevel()) * 5; }
@@ -1468,7 +1472,7 @@ public:
     void _RemoveAllAuraStatMods();
     void _ApplyAllAuraStatMods();
 
-    [[nodiscard]] AuraEffectList const& GetAuraEffectsByType(AuraType type) const { return m_modAuras[type]; }
+    [[nodiscard]] AuraEffectList const& GetAuraEffectsByType(AuraType type) const { return _modAuras.Get(type); }
     AuraList&       GetSingleCastAuras()       { return m_scAuras; }
     [[nodiscard]] AuraList const& GetSingleCastAuras() const { return m_scAuras; }
 
@@ -1534,12 +1538,13 @@ public:
     }
 
     [[nodiscard]] bool HasAura(uint32 spellId, ObjectGuid casterGUID = ObjectGuid::Empty, ObjectGuid itemCasterGUID = ObjectGuid::Empty, uint8 reqEffMask = 0) const;
-    [[nodiscard]] bool HasAuraType(AuraType auraType) const;
+    [[nodiscard]] bool HasAuraType(AuraType auraType) const { return _modAuras.Has(auraType); }
     [[nodiscard]] bool HasAuraTypeWithCaster(AuraType auratype, ObjectGuid caster) const;
     [[nodiscard]] bool HasAuraTypeWithMiscvalue(AuraType auratype, int32 miscvalue) const;
     bool HasAuraTypeWithAffectMask(AuraType auratype, SpellInfo const* affectedSpell) const;
     [[nodiscard]] bool HasAuraTypeWithValue(AuraType auratype, int32 value) const;
     [[nodiscard]] bool HasAuraTypeWithTriggerSpell(AuraType auratype, uint32 triggerSpell) const;
+    [[nodiscard]] bool TryConsumeClientPeriodicTrigger(uint32 triggerSpell);
     bool HasNegativeAuraWithInterruptFlag(uint32 flag, ObjectGuid guid = ObjectGuid::Empty);
     [[nodiscard]] bool HasVisibleAuraType(AuraType auraType) const;
     bool HasNegativeAuraWithAttribute(uint32 flag, ObjectGuid guid = ObjectGuid::Empty);
@@ -2087,7 +2092,7 @@ public:
     void SendPlaySpellVisual(uint32 id);
     void SendPlaySpellImpact(ObjectGuid guid, uint32 id);
 
-    void SendPetActionFeedback(uint8 msg) const;
+    void SendPetActionFeedback(uint8 msg, uint32 spellId = 0) const;
     void SendPetActionSound(PetAction action) const;
     void SendPetDismissSound() const;
     void SendPetAIReaction(ObjectGuid guid) const;
@@ -2229,7 +2234,10 @@ protected:
     std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
     uint32 m_removedAurasCount;
 
-    AuraEffectList m_modAuras[TOTAL_AURAS];
+private:
+    ModAuraStorage _modAuras;
+
+protected:
     AuraList m_scAuras;                        // casted singlecast auras
     AuraApplicationList m_interruptableAuras;  // auras which have interrupt mask applied on unit
     AuraStateAurasMap m_auraStateAuras;        // Used for improve performance of aura state checks on aura apply/remove
@@ -2282,7 +2290,8 @@ private:
     [[nodiscard]] float GetCombatRatingReduction(CombatRating cr) const;
     [[nodiscard]] uint32 GetCombatRatingDamageReduction(CombatRating cr, float rate, float cap, uint32 damage) const;
 
-    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target);
+    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
+        uint32 visibleFlag);
     void InvalidateValuesUpdateCache() { _valuesUpdateCache.clear(); }
 
     [[nodiscard]] float processDummyAuras(float TakenTotalMod) const;

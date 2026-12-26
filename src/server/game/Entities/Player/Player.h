@@ -1322,11 +1322,11 @@ public:
     void AutoUnequipOffhandIfNeed(bool force = false);
     bool StoreNewItemInBestSlots(uint32 item_id, uint32 item_count);
     void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr);
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr);
     void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr)
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr)
     {
-        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource);
+        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource, storedItems);
     }
     LootItem* StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg, CharacterDatabaseTransaction trans = nullptr);
     void UpdateLootAchievements(LootItem* item, Loot* loot);
@@ -1719,6 +1719,8 @@ public:
     void PossessSpellInitialize();
     void VehicleSpellInitialize();
     void SendRemoveControlBar();
+    void SendPetGUIDs();
+    void SendPetMode(Unit* pet);
     [[nodiscard]] bool HasSpell(uint32 spell) const override;
     [[nodiscard]] bool HasActiveSpell(uint32 spell) const;            // show in spellbook
     [[nodiscard]] bool HasOverrideSpell(uint32 spell) const;
@@ -1975,6 +1977,7 @@ public:
     void ApplySpellHealingBonus(int32 amount, bool apply);
     void UpdateSpellDamageAndHealingBonus();
     void ApplyRatingMod(CombatRating cr, int32 value, bool apply);
+    void ApplyHasteRatingMods(bool apply);
     void UpdateRating(CombatRating cr);
     void UpdateAllRatings();
 
@@ -2908,6 +2911,7 @@ protected:
     QuestStatusSaveMap m_RewardedQuestsSave;
     void SendQuestGiverStatusMultiple();
 
+    void ApplyHasteRatingMod(CombatRating cr, float val, bool apply);
     void UpdateEnchantingSkillValue();
 
     SkillStatusMap mSkillStatus;

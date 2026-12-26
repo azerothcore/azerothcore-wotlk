@@ -25,28 +25,10 @@
 #include <chrono>
 #include <cstddef>
 #include <memory>
-#include <openssl/provider.h>
 #include <thread>
 
 namespace
 {
-class OpenSSLLegacyProviderGuard
-{
-public:
-    OpenSSLLegacyProviderGuard() : _legacy(OSSL_PROVIDER_try_load(nullptr, "legacy", 1)) { }
-
-    ~OpenSSLLegacyProviderGuard()
-    {
-        if (_legacy)
-            OSSL_PROVIDER_unload(_legacy);
-    }
-
-    [[nodiscard]] bool IsLoaded() const { return _legacy != nullptr; }
-
-private:
-    OSSL_PROVIDER* _legacy;
-};
-
 class LoopbackTestSocket final : public Socket<LoopbackTestSocket>
 {
 public:
@@ -142,10 +124,6 @@ TEST(PreLoginDeadlineTest, WorldSocketDefaultPreAuthTimeoutIs30Seconds)
 
 TEST(PreLoginDeadlineTest, UnauthedWorldSocketClosesOnPreAuthTimeoutAndReleasesPendingRead)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
     std::weak_ptr<WorldSocket> weakSock = sock;
@@ -175,10 +153,6 @@ TEST(PreLoginDeadlineTest, UnauthedWorldSocketClosesOnPreAuthTimeoutAndReleasesP
 
 TEST(PreLoginDeadlineTest, UnauthedWorldSocketWithDisabledTimeoutStaysOpen)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
 

@@ -25,6 +25,7 @@
 #include "Spell.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellDefines.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
@@ -572,15 +573,12 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
                 }
             }
 
-            /// @todo: Preparation for #23204
             // allow casting of spells triggered by clientside periodic trigger auras
-            /*
-             if (caster->HasAuraTypeWithTriggerSpell(SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT, spellId))
+            if (!allow && !mover->IsCharmed() && mover->TryConsumeClientPeriodicTrigger(spellId))
             {
                 allow = true;
-                triggerFlag = TRIGGERED_FULL_MASK;
+                triggerFlag = CLIENT_PERIODIC_TRIGGER_CAST_FLAGS;
             }
-            */
 
             if (!allow)
             {
@@ -663,7 +661,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         if (Unit* target = targets.GetUnitTarget())
             if (mover->IsFriendlyTo(target))
             {
-                SpellInfo const* actualSpellInfo = spellInfo->GetAuraRankForLevel(target->GetLevel());
+                SpellInfo const* actualSpellInfo = spellInfo->GetAuraRankForLevel(target->GetLevelForAuraRank());
 
                 // if rank not found then function return nullptr but in explicit cast case original spell can be casted and later failed with appropriate error message
                 if (actualSpellInfo)
