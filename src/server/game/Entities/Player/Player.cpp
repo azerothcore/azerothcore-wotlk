@@ -6148,11 +6148,13 @@ void Player::CheckAreaExploreAndOutdoor()
                 }
 
                 sScriptMgr->OnPlayerGiveXP(this, XP, nullptr, PlayerXPSource::XPSOURCE_EXPLORE);
-                GiveXP(XP, nullptr);
-                SendExplorationExperience(areaId, XP);
+                uint32 awardedXP = GiveXP(XP, nullptr);
+                SendExplorationExperience(areaId, awardedXP);
             }
             LOG_DEBUG("entities.player", "Player {} discovered a new area: {}", GetGUID().ToString(), areaId);
         }
+        else if (areaEntry->area_level == 0)
+            SendExplorationExperience(areaId, 0);
     }
 }
 
