@@ -32,6 +32,7 @@
 #include "DatabaseLoader.h"
 #include "GitRevision.h"
 #include "IoContext.h"
+#include "Log.h"
 #include "MapMgr.h"
 #include "Metric.h"
 #include "ModuleMgr.h"
@@ -80,6 +81,13 @@ int m_ServiceStatus = -1;
 #include <timeapi.h>
 #endif
 
+#ifdef AC_USE_JEMALLOC
+#include <cstddef>
+#include <cstdlib>
+#include <jemalloc/jemalloc.h>
+#include <string_view>
+#endif
+
 #ifndef _ACORE_CORE_CONFIG
 #define _ACORE_CORE_CONFIG "worldserver.conf"
 #endif
@@ -118,6 +126,48 @@ Acore::Net::IpAllowList LoadIpAllowList(std::string const& option);
 void ShutdownCLIThread(std::thread* cliThread);
 void WorldUpdateLoop();
 variables_map GetConsoleArguments(int argc, char** argv, fs::path& configFile, [[maybe_unused]] std::string& cfg_service);
+
+#ifdef AC_USE_JEMALLOC
+namespace
+{
+    bool HasMallocConfKey(std::string_view conf, std::string_view key)
+    {
+        std::size_t pos = 0;
+        while (pos < conf.size())
+        {
+            std::size_t end = conf.find(',', pos);
+            std::string_view token = (end == std::string_view::npos) ? conf.substr(pos) : conf.substr(pos, end - pos);
+            if (token.size() > key.size() && token.starts_with(key) && token[key.size()] == ':')
+                return true;
+
+            if (end == std::string_view::npos)
+                break;
+
+            pos = end + 1;
+        }
+
+        return false;
+    }
+
+    // Enable jemalloc background purging after SetProcessPriority() so background
+    // threads inherit configured CPU affinity and never spawn before main().
+    void EnableJemallocBackgroundThreads()
+    {
+        if (char const* envConf = std::getenv("MALLOC_CONF"); envConf && HasMallocConfKey(envConf, "background_thread"))
+            return;
+
+        char const* buildConf = nullptr;
+        std::size_t buildConfLen = sizeof(buildConf);
+        if (mallctl("config.malloc_conf", &buildConf, &buildConfLen, nullptr, 0) == 0 && buildConf &&
+            HasMallocConfKey(buildConf, "background_thread"))
+            return;
+
+        bool enable = true;
+        if (int err = mallctl("background_thread", nullptr, nullptr, &enable, sizeof(enable)); err != 0)
+            LOG_WARN("server.worldserver", "Failed to enable jemalloc background threads (error: {})", err);
+    }
+}
+#endif
 
 /// Launch the Azeroth server
 int main(int argc, char** argv)
@@ -270,6 +320,10 @@ int main(int argc, char** argv)
 
     // Set process priority according to configuration settings
     SetProcessPriority("server.worldserver", sConfigMgr->GetOption<int32>(CONFIG_PROCESSOR_AFFINITY, 0), sConfigMgr->GetOption<bool>(CONFIG_HIGH_PRIORITY, true));
+
+#ifdef AC_USE_JEMALLOC
+    EnableJemallocBackgroundThreads();
+#endif
 
     sScriptMgr->SetScriptLoader(AddScripts);
     sScriptMgr->SetModulesLoader(AddModulesScripts);
