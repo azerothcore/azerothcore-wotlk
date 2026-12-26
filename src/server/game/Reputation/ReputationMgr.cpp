@@ -434,8 +434,7 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, fl
 
             if (new_rank <= REP_HOSTILE)
                 SetAtWar(&itr->second, true);
-
-            if (old_rank <= REP_HOSTILE && new_rank >= REP_UNFRIENDLY && factionEntry->CanBeSetAtWar())
+            else if (new_rank > old_rank)
                 SetAtWar(&itr->second, false);
 
             if (new_rank > old_rank)
@@ -519,8 +518,9 @@ void ReputationMgr::SetAtWar(RepListID repListID, bool on)
 
 void ReputationMgr::SetAtWar(FactionState* faction, bool atWar) const
 {
-    // not allow declare war to own faction
-    if (atWar && (faction->Flags & FACTION_FLAG_PEACE_FORCED))
+    // not allow declare war to own faction, but it is at war from Hostile on like every other faction
+    if (atWar && (faction->Flags & FACTION_FLAG_PEACE_FORCED)
+        && GetRank(sFactionStore.AssertEntry(faction->ID)) > REP_HOSTILE)
         return;
 
     // already set

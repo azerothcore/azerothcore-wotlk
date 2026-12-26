@@ -109,6 +109,59 @@ namespace
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(ReputationMgrTest, AtWarTracksStandingRankChanges)
+{
+    ReputationMgr& rep = _player->GetReputationMgr();
+    FactionEntry const* bootyBay = sFactionStore.AssertEntry(FACTION_ID_BOOTY_BAY);
+    FactionEntry const* gelkis = sFactionStore.AssertEntry(FACTION_ID_GELKIS_CENTAUR);
+    FactionEntry const* aldor = sFactionStore.AssertEntry(FACTION_ID_ALDOR);
+
+    // Booty Bay starts Neutral (500), peaceful: declare war, stay at war within Neutral, clear on Friendly.
+    rep.SetAtWar(bootyBay->reputationListID, true);
+    ASSERT_TRUE(rep.IsAtWar(bootyBay));
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, 1000.0f, false));
+    EXPECT_TRUE(rep.IsAtWar(bootyBay));
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, 3100.0f, false));
+    EXPECT_FALSE(rep.IsAtWar(bootyBay));
+
+    // Rank drop above Hostile keeps At War; forced reaction does not affect standing-driven At War.
+    rep.SetAtWar(bootyBay->reputationListID, true);
+    ASSERT_TRUE(rep.IsAtWar(bootyBay));
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, 1000.0f, false));
+    EXPECT_TRUE(rep.IsAtWar(bootyBay));
+    rep.SetAtWar(bootyBay->reputationListID, false);
+    ASSERT_FALSE(rep.IsAtWar(bootyBay));
+    rep.ApplyForceReaction(FACTION_ID_BOOTY_BAY, REP_HOSTILE, true);
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, 1100.0f, false));
+    EXPECT_FALSE(rep.IsAtWar(bootyBay));
+    rep.ApplyForceReaction(FACTION_ID_BOOTY_BAY, REP_HOSTILE, false);
+
+    // Dropping to Hostile sets At War; Hated -> Hostile keeps it; Hostile -> Unfriendly clears it.
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, -3500.0f, false));
+    EXPECT_TRUE(rep.IsAtWar(bootyBay));
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, -10000.0f, false));
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, -3500.0f, false));
+    EXPECT_TRUE(rep.IsAtWar(bootyBay));
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, -1000.0f, false));
+    EXPECT_FALSE(rep.IsAtWar(bootyBay));
+
+    // Gelkis starts At War at Neutral (2000): same-rank gain keeps At War, reaching Friendly clears it.
+    ASSERT_TRUE(rep.IsAtWar(gelkis));
+    ASSERT_TRUE(rep.ModifyReputation(gelkis, 100.0f, true));
+    EXPECT_TRUE(rep.IsAtWar(gelkis));
+    ASSERT_TRUE(rep.ModifyReputation(gelkis, 1000.0f, true));
+    EXPECT_FALSE(rep.IsAtWar(gelkis));
+
+    // Aldor (PEACE_FORCED, CanBeSetAtWar() == false): manual war blocked, Hostile sets war, Unfriendly clears it.
+    rep.SetAtWar(aldor->reputationListID, true);
+    EXPECT_FALSE(rep.IsAtWar(aldor));
+    ASSERT_TRUE(rep.SetOneFactionReputation(aldor, -3500.0f, false));
+    EXPECT_TRUE(rep.IsAtWar(aldor));
+    ASSERT_TRUE(rep.SetOneFactionReputation(aldor, -1000.0f, false));
+    EXPECT_FALSE(rep.IsAtWar(aldor));
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(ReputationMgrTest, TemplateSpilloverStopsAtMaxRank)
 {
     EXPECT_EQ(ReputationMgr::ReputationRankToStanding(REP_FRIENDLY), 8999);
