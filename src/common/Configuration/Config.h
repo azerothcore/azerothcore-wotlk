@@ -61,6 +61,7 @@ public:
     std::vector<std::string> OverrideWithEnvVariablesIfAny();
 
     std::string const GetFilename();
+    std::string const GetDefaultsFilename();
     std::string const GetConfigPath();
     [[nodiscard]] std::vector<std::string> const& GetArguments() const;
     std::vector<std::string> GetKeysByString(std::string const& name);

@@ -37,6 +37,7 @@
 namespace
 {
     std::string _filename;
+    std::string _defaultsFilename;
     std::vector<std::string> _additonalFiles;
     std::vector<std::string> _args;
     std::unordered_map<std::string /*name*/, std::string /*value*/> _configOptions;
@@ -473,6 +474,8 @@ bool ConfigMgr::LoadInitial(std::string const& file, bool isReload /*= false*/)
         hasDefaults = LoadFile(distFile, false, isReload);
     }
 
+    _defaultsFilename = hasDefaults ? distFile : std::string();
+
     // When the defaults layer above loaded successfully, the main file is allowed to override
     // nothing at all (e.g. contain only comments) instead of being treated as an empty config.
     return LoadFile(file, false, isReload, hasDefaults);
@@ -717,6 +720,12 @@ std::string const ConfigMgr::GetFilename()
 {
     std::lock_guard<std::mutex> lock(_configLock);
     return _filename;
+}
+
+std::string const ConfigMgr::GetDefaultsFilename()
+{
+    std::lock_guard<std::mutex> lock(_configLock);
+    return _defaultsFilename;
 }
 
 std::vector<std::string> const& ConfigMgr::GetArguments() const
