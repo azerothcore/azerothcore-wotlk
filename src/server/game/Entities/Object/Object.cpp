@@ -1640,7 +1640,10 @@ void WorldObject::UpdateAllowedPositionZ(float x, float y, float& z, float* grou
 
             if (max_z > INVALID_HEIGHT)
             {
-                if (canSwim && unit->GetMap()->IsInWater(unit->GetPhaseMask(), x, y, max_z - Z_OFFSET_FIND_HEIGHT, unit->GetCollisionHeight()))
+                // at max_z == ground_z both branches give the same result unless the unit hovers
+                if (canSwim && (max_z != ground_z || unit->IsHovering()) &&
+                    unit->GetMap()->IsInWater(unit->GetPhaseMask(), x, y, max_z - Z_OFFSET_FIND_HEIGHT,
+                        unit->GetCollisionHeight()))
                 {
                     // do not allow creatures to walk on
                     // water level while swimming
