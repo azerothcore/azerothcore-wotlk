@@ -26,6 +26,7 @@
 #include "GridNotifiers.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "OutdoorPvPMgr.h"
@@ -46,6 +47,7 @@
 //  there is probably some underlying problem with imports which should properly addressed
 //  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
+#include <algorithm>
 
 class Aura;
 //
@@ -385,8 +387,9 @@ pAuraEffectHandler AuraEffectHandler[TOTAL_AURAS] =
 AuraEffect::AuraEffect(Aura* base, uint8 effIndex, int32* baseAmount, Unit* caster):
     m_base(base), m_spellInfo(base->GetSpellInfo()),
     m_baseAmount(baseAmount ? * baseAmount : m_spellInfo->Effects[effIndex].BasePoints), m_dieSides(m_spellInfo->Effects[effIndex].DieSides),
-    m_critChance(0), m_pctMods(1.0f), m_oldAmount(0), m_isAuraEnabled(true), m_channelData(nullptr), m_spellmod(nullptr), m_periodicTimer(0), m_amplitude(0), m_tickNumber(0), m_effIndex(effIndex),
-    m_canBeRecalculated(true), m_isPeriodic(false)
+    m_critChance(0), m_pctMods(1.0f), m_oldAmount(0), m_isAuraEnabled(true), m_channelData(nullptr),
+    m_spellmod(nullptr), m_periodicTimer(0), m_amplitude(0), m_tickNumber(0), _nextClientTriggerTime(),
+    m_effIndex(effIndex), m_canBeRecalculated(true), m_isPeriodic(false)
 {
     CalculatePeriodic(caster, true, false);
     CalculatePeriodicData();
@@ -682,6 +685,30 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
             }
         }
     }
+
+    // the client casts the first time after a full period, a refresh does not restart its timer
+    if (_nextClientTriggerTime == TimePoint() && GetAuraType() == SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT)
+        _nextClientTriggerTime = GameTime::Now() + Milliseconds(m_amplitude);
+}
+
+bool AuraEffect::TryConsumeClientPeriodicTrigger()
+{
+    return TryConsumeClientPeriodicTrigger(GameTime::Now());
+}
+
+bool AuraEffect::TryConsumeClientPeriodicTrigger(TimePoint now)
+{
+    if (GetAuraType() != SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT || !m_isAuraEnabled || m_amplitude <= 0)
+        return false;
+
+    // a cast may arrive a little early
+    Milliseconds const tolerance(std::min(m_amplitude / 4, 100));
+    if (now + tolerance < _nextClientTriggerTime)
+        return false;
+
+    // casts that were held up by lag arrive together, accept those of the last second
+    _nextClientTriggerTime = std::max(_nextClientTriggerTime, now - 1s) + Milliseconds(m_amplitude);
+    return true;
 }
 
 void AuraEffect::CalculateSpellMod()
@@ -4142,8 +4169,6 @@ void AuraEffect::HandleAuraModResistanceExclusive(AuraApplication const* aurApp,
             {
                 float value = float(GetAmount() - amount);
                 target->HandleStatFlatModifier(UnitMods(UNIT_MOD_RESISTANCE_START + x), BASE_VALUE, value, apply);
-                if (target->IsPlayer() || target->IsPet())
-                    target->UpdateResistanceBuffModsMod(SpellSchools(x));
             }
         }
     }
@@ -4161,8 +4186,6 @@ void AuraEffect::HandleAuraModResistance(AuraApplication const* aurApp, uint8 mo
         if (GetMiscValue() & int32(1 << x))
         {
             target->HandleStatFlatModifier(UnitMods(UNIT_MOD_RESISTANCE_START + x), TOTAL_VALUE, float(GetAmount()), apply);
-            if (target->IsPlayer() || target->IsPet())
-                target->UpdateResistanceBuffModsMod(SpellSchools(x));
         }
     }
 }
@@ -4204,8 +4227,6 @@ void AuraEffect::HandleModResistancePercent(AuraApplication const* aurApp, uint8
                 continue;
 
             target->SetStatPctModifier(UnitMods(UNIT_MOD_RESISTANCE_START + i), TOTAL_PCT, amount);
-            if (target->IsPlayer() || target->IsPet())
-                target->UpdateResistanceBuffModsMod(SpellSchools(i));
         }
     }
 }
@@ -4273,8 +4294,6 @@ void AuraEffect::HandleAuraModStat(AuraApplication const* aurApp, uint8 mode, bo
                     float(spellGroupVal), !apply);
 
             target->HandleStatFlatModifier(UnitMods(UNIT_MOD_STAT_START + i), TOTAL_VALUE, float(GetAmount()), apply);
-            if (target->IsPlayer() || target->IsPet())
-                target->UpdateStatBuffMod(Stats(i));
         }
     }
 }
@@ -4418,8 +4437,6 @@ void AuraEffect::HandleModTotalPercentStat(AuraApplication const* aurApp, uint8 
                 continue;
 
             target->SetStatPctModifier(UnitMods(UNIT_MOD_STAT_START + i), TOTAL_PCT, amount);
-            if (target->IsPlayer() || target->IsPet())
-                target->UpdateStatBuffMod(Stats(i));
         }
     }
 
@@ -5772,15 +5789,13 @@ void AuraEffect::HandleAuraEmpathy(AuraApplication const* aurApp, uint8 mode, bo
 
     Unit* target = aurApp->GetTarget();
 
-    if (!apply)
+    if (apply)
     {
-        // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
-        if (target->HasAuraType(GetAuraType()))
-            return;
+        if (target->GetCreatureType() == CREATURE_TYPE_BEAST)
+            target->SetDynamicFlag(UNIT_DYNFLAG_SPECIALINFO);
     }
-
-    if (target->GetCreatureType() == CREATURE_TYPE_BEAST)
-        target->ApplyModUInt32Value(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_SPECIALINFO, apply);
+    else if (!target->HasAuraType(GetAuraType()))
+        target->RemoveDynamicFlag(UNIT_DYNFLAG_SPECIALINFO);
 }
 
 void AuraEffect::HandleAuraModFaction(AuraApplication const* aurApp, uint8 mode, bool apply) const
@@ -5913,7 +5928,7 @@ void AuraEffect::HandleAuraOpenStable(AuraApplication const* aurApp, uint8 mode,
         return;
 
     if (apply)
-        target->ToPlayer()->GetSession()->SendStablePet(target->GetGUID());
+        target->ToPlayer()->GetSession()->SendStablePet(ObjectGuid::Empty);
 
     // client auto close stable dialog at !apply aura
 }

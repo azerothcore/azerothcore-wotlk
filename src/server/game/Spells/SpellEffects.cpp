@@ -32,6 +32,7 @@
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -41,6 +42,7 @@
 #include "Opcodes.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
+#include "PetPackets.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
@@ -52,6 +54,7 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "Totem.h"
@@ -62,6 +65,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <vector>
 
  /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -1696,7 +1700,7 @@ void Spell::EffectHealthLeech(SpellEffIndex  effIndex)
     //}
 }
 
-void Spell::DoCreateItem(uint8 /*effIndex*/, uint32 itemId)
+void Spell::DoCreateItem(uint8 /*effIndex*/, uint32 itemId, uint32* createdItemId)
 {
     Unit* unitCaster = m_caster->ToUnit();
     if (!unitTarget)
@@ -1811,6 +1815,9 @@ void Spell::DoCreateItem(uint8 /*effIndex*/, uint32 itemId)
             return;
         }
 
+        if (createdItemId)
+            *createdItemId = newitemid;
+
         // set the "Crafted by ..." property of the item
         if (unitCaster && unitCaster->IsPlayer() && pItem->GetTemplate()->HasSignature())
             pItem->SetGuidValue(ITEM_FIELD_CREATOR, player->GetGUID());
@@ -1845,14 +1852,13 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
 
     Player* player = unitTarget->ToPlayer();
     if (!player)
-    {
         return;
-    }
 
     uint32 itemId = m_spellInfo->Effects[effIndex].ItemType;
+    uint32 createdItemId = 0;
 
     if (itemId)
-        DoCreateItem(effIndex, itemId);
+        DoCreateItem(effIndex, itemId, &createdItemId);
 
     // special case: fake item replaced by generate using spell_loot_template
     if (m_spellInfo->IsLootCrafting())
@@ -1865,14 +1871,16 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
             // remove reagent
             uint32 count = 1;
             player->DestroyItemCount(itemId, count, true);
-
-            // create some random items
-            player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell);
         }
-        else
-            player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell);    // create some random items
+
+        // create some random items
+        std::vector<uint32> storedItems;
+        player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell, false, nullptr, &storedItems);
+        for (uint32 storedItemId : storedItems)
+            ExecuteLogEffectCreateItem(effIndex, storedItemId);
     }
-    /// @todo: ExecuteLogEffectCreateItem(i, m_spellInfo->Effects[i].ItemType);
+    else if (createdItemId)
+        ExecuteLogEffectCreateItem(effIndex, createdItemId);
 }
 
 void Spell::EffectCreateRandomItem(SpellEffIndex /*effIndex*/)
@@ -2362,20 +2370,23 @@ void Spell::EffectSummonChangeItem(SpellEffIndex effIndex)
     {
         uint16 dest;
 
-        player->DestroyItem(m_CastItem->GetBagSlot(), m_CastItem->GetSlot(), true);
+        uint8 slot = m_CastItem->GetSlot();
+        player->DestroyItem(m_CastItem->GetBagSlot(), slot, true);
 
-        uint8 msg = player->CanEquipItem(m_CastItem->GetSlot(), dest, pNewItem, true);
+        // prevent crash at access and unexpected charges counting with item update queue corrupt
+        if (m_CastItem == m_targets.GetItemTarget())
+            m_targets.SetItemTarget(nullptr);
 
-        if (msg == EQUIP_ERR_OK || msg == EQUIP_ERR_CANT_DO_RIGHT_NOW)
+        m_CastItem = nullptr;
+        m_castItemGUID.Clear();
+
+        uint8 msg = player->CanEquipItem(slot, dest, pNewItem, true);
+
+        // the old item is already gone and the new one only takes its place
+        if (msg == EQUIP_ERR_OK || msg == EQUIP_ERR_CANT_DO_RIGHT_NOW || msg == EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP)
         {
-            if (msg == EQUIP_ERR_CANT_DO_RIGHT_NOW) dest = EQUIPMENT_SLOT_MAINHAND;
-
-            // prevent crash at access and unexpected charges counting with item update queue corrupt
-            if (m_CastItem == m_targets.GetItemTarget())
-                m_targets.SetItemTarget(nullptr);
-
-            m_CastItem = nullptr;
-            m_castItemGUID.Clear();
+            if (msg != EQUIP_ERR_OK)
+                dest = pos;
 
             player->EquipItem(dest, pNewItem, true);
             player->AutoUnequipOffhandIfNeed();
@@ -3285,9 +3296,12 @@ void Spell::EffectEnchantItemTmp(SpellEffIndex effIndex)
             item_owner->GetName(), itemTarget->GetTemplate()->Name1, itemTarget->GetEntry());
     }
 
-    item_owner->RemoveTradeableItem(itemTarget);
-    itemTarget->SetNotRefundable(item_owner);
-    itemTarget->ClearSoulboundTradeable(item_owner);
+    // The client warns that trading ends only for an enchant that binds the item, and it keeps offering the refund
+    if (pEnchant->slot & ENCHANTMENT_CAN_SOULBOUND)
+    {
+        item_owner->RemoveTradeableItem(itemTarget);
+        itemTarget->ClearSoulboundTradeable(item_owner);
+    }
 }
 
 void Spell::EffectTameCreature(SpellEffIndex /*effIndex*/)
@@ -3415,6 +3429,8 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
                 else
                     ++i;
             }
+
+            ExecuteLogEffectSummonObject(effIndex, OldSummon);
             return;
         }
 
@@ -3428,7 +3444,12 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     owner->GetClosePoint(x, y, z, owner->GetObjectSize());
     Pet* pet = owner->SummonPet(petentry, x, y, z, owner->GetOrientation(), SUMMON_PET);
     if (!pet)
+    {
+        if (Pet* loadedPet = owner->GetPet())
+            ExecuteLogEffectSummonObject(effIndex, loadedPet);
+
         return;
+    }
 
     if (unitCaster->IsCreature())
     {
@@ -3452,7 +3473,7 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     // pet should have full health
     pet->SetHealth(pet->GetMaxHealth());
 
-    // ExecuteLogEffectSummonObject(effectInfo->EffectIndex, pet);
+    ExecuteLogEffectSummonObject(effIndex, pet);
 }
 
 void Spell::EffectLearnPetSpell(SpellEffIndex effIndex)
@@ -5911,24 +5932,17 @@ void Spell::EffectStealBeneficialBuff(SpellEffIndex effIndex)
     for (Unit::AuraMap::const_iterator itr = auras.begin(); itr != auras.end(); ++itr)
     {
         Aura* aura = itr->second;
-        AuraApplication* aurApp = aura->GetApplicationOfTarget(unitTarget->GetGUID());
-        if (!aurApp)
+        AuraApplication const* aurApp = aura->GetApplicationOfTarget(unitTarget->GetGUID());
+        if (!aurApp || !aurApp->CanBeDispelled(dispelMask, true))
             continue;
 
-        if ((aura->GetSpellInfo()->GetDispelMask()) & dispelMask)
-        {
-            // Need check for passive? this
-            if (!aurApp->IsPositive() || aura->IsPassive() || aura->GetSpellInfo()->HasAttribute(SPELL_ATTR4_CANNOT_BE_STOLEN))
-                continue;
-
-            // The charges / stack amounts don't count towards the total number of auras that can be dispelled.
-            // Ie: A dispel on a target with 5 stacks of Winters Chill and a Polymorph has 1 / (1 + 1) -> 50% chance to dispell
-            // Polymorph instead of 1 / (5 + 1) -> 16%.
-            bool dispel_charges = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
-            uint8 charges = dispel_charges ? aura->GetCharges() : aura->GetStackAmount();
-            if (charges > 0)
-                steal_list.push_back(std::make_pair(aura, charges));
-        }
+        // The charges / stack amounts don't count towards the total number of auras that can be dispelled.
+        // Ie: A dispel on a target with 5 stacks of Winters Chill and a Polymorph has 1 / (1 + 1) -> 50% chance to
+        // dispel Polymorph instead of 1 / (5 + 1) -> 16%.
+        bool dispel_charges = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
+        uint8 charges = dispel_charges ? aura->GetCharges() : aura->GetStackAmount();
+        if (charges > 0)
+            steal_list.push_back(std::make_pair(aura, charges));
     }
 
     if (steal_list.empty())
@@ -6433,6 +6447,10 @@ void Spell::EffectRenamePet(SpellEffIndex /*effIndex*/)
         return;
 
     unitTarget->SetByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
+
+    // Opens the window for the new name
+    if (Player* owner = unitTarget->ToPet()->GetOwner())
+        owner->SendDirectMessage(WorldPackets::Pet::PetRenameable().Write());
 }
 
 void Spell::EffectPlayMusic(SpellEffIndex effIndex)

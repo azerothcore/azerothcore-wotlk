@@ -42,6 +42,7 @@
 #include "TradeData.h"
 #include "Unit.h"
 #include "WorldSession.h"
+#include <atomic>
 #include <set>
 #include <string>
 #include <vector>
@@ -1321,11 +1322,11 @@ public:
     void AutoUnequipOffhandIfNeed(bool force = false);
     bool StoreNewItemInBestSlots(uint32 item_id, uint32 item_count);
     void AutoStoreLoot(uint8 bag, uint8 slot, uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr);
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr);
     void AutoStoreLoot(uint32 loot_id, LootStore const& store, bool broadcast = false,
-        WorldObject* lootSource = nullptr)
+        WorldObject* lootSource = nullptr, std::vector<uint32>* storedItems = nullptr)
     {
-        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource);
+        AutoStoreLoot(NULL_BAG, NULL_SLOT, loot_id, store, broadcast, lootSource, storedItems);
     }
     LootItem* StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg, CharacterDatabaseTransaction trans = nullptr);
     void UpdateLootAchievements(LootItem* item, Loot* loot);
@@ -1727,6 +1728,8 @@ public:
     void PossessSpellInitialize();
     void VehicleSpellInitialize();
     void SendRemoveControlBar();
+    void SendPetGUIDs();
+    void SendPetMode(Unit* pet);
     [[nodiscard]] bool HasSpell(uint32 spell) const override;
     [[nodiscard]] bool HasActiveSpell(uint32 spell) const;            // show in spellbook
     [[nodiscard]] bool IsSpellFitByClassAndRace(uint32 spell_id) const;
@@ -1982,6 +1985,7 @@ public:
     void ApplySpellHealingBonus(int32 amount, bool apply);
     void UpdateSpellDamageAndHealingBonus();
     void ApplyRatingMod(CombatRating cr, int32 value, bool apply);
+    void ApplyHasteRatingMods(bool apply);
     void UpdateRating(CombatRating cr);
     void UpdateAllRatings();
 
@@ -2118,6 +2122,8 @@ public:
     [[nodiscard]] uint16 GetMaxSkillValue(uint32 skill) const;        // max + perm. bonus + temp bonus
     [[nodiscard]] uint16 GetPureMaxSkillValue(uint32 skill) const;    // max
     [[nodiscard]] uint16 GetSkillValue(uint32 skill) const;           // skill value + perm. bonus + temp bonus
+    // GetSkillValue(SKILL_ENCHANTING) that is safe to read from the update thread of another map
+    [[nodiscard]] uint16 GetEnchantingSkillValue() const { return m_enchantingSkillValue; }
     [[nodiscard]] uint16 GetBaseSkillValue(uint32 skill) const;       // skill value + perm. bonus
     [[nodiscard]] uint16 GetPureSkillValue(uint32 skill) const;       // skill value
     [[nodiscard]] int16 GetSkillPermBonusValue(uint32 skill) const;
@@ -2913,7 +2919,11 @@ protected:
     QuestStatusSaveMap m_RewardedQuestsSave;
     void SendQuestGiverStatusMultiple();
 
+    void ApplyHasteRatingMod(CombatRating cr, float val, bool apply);
+    void UpdateEnchantingSkillValue();
+
     SkillStatusMap mSkillStatus;
+    std::atomic<uint16> m_enchantingSkillValue{0};
 
     uint32 m_GuildIdInvited;
     uint32 m_ArenaTeamIdInvited;
@@ -3040,6 +3050,9 @@ protected:
 private:
     uint64 _regenTimerCountTime{0}; // game time of the last m_regenTimerCount update
     PartyMemberAuraList _sentPartyAuras;
+
+    /// Leaves only the highest known rank active, returns false if the client needs no learn packet
+    bool UpdateActiveSpellRanks(uint32 spellId);
 
     // internal common parts for CanStore/StoreItem functions
     InventoryResult CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemPosCountVec& dest, ItemTemplate const* pProto, uint32& count, bool swap, Item* pSrcItem) const;

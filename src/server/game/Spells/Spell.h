@@ -515,7 +515,7 @@ public:
     bool HasUpdatedMissileTrajectory() const { return _missileTrajectoryUpdated; }
     void MarkMissileTrajectoryUpdated() { _missileTrajectoryUpdated = true; }
 
-    void DoCreateItem(uint8 effIndex, uint32 itemId);
+    void DoCreateItem(uint8 effIndex, uint32 itemId, uint32* createdItemId = nullptr);
     void WriteSpellGoTargets(WorldPacket* data);
     void WriteAmmoToPacket(WorldPacket* data);
 

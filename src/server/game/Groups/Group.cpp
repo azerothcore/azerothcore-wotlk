@@ -185,7 +185,7 @@ static bool ShouldMailRollWonItem(Group const* group, Roll const* roll, Inventor
 Group::Group() : m_leaderName(""), m_groupType(GROUPTYPE_NORMAL),
     m_dungeonDifficulty(DUNGEON_DIFFICULTY_NORMAL), m_raidDifficulty(RAID_DIFFICULTY_10MAN_NORMAL),
     m_bfGroup(nullptr), m_bgGroup(nullptr), m_lootMethod(FREE_FOR_ALL), m_lootThreshold(ITEM_QUALITY_UNCOMMON),
-    m_subGroupsCounts(nullptr), m_counter(0), m_maxEnchantingLevel(0), LeaderOffline(false),
+    m_subGroupsCounts(nullptr), m_counter(0), LeaderOffline(false),
     _difficultyChangePreventionTime(0), _difficultyChangePreventionType(DIFFICULTY_PREVENTION_CHANGE_NONE)
 {
     sScriptMgr->OnConstructGroup(this);
@@ -755,9 +755,6 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
 
             player->RemoveFieldNotifyFlag(UF_FLAG_PARTY_MEMBER);
         }
-
-        if (m_maxEnchantingLevel < player->GetSkillValue(SKILL_ENCHANTING))
-            m_maxEnchantingLevel = player->GetSkillValue(SKILL_ENCHANTING);
     }
 
     return true;
@@ -898,12 +895,6 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
             {
                 sCharacterCache->ClearCharacterGroup(guid);
             }
-        }
-
-        // Reevaluate group enchanter if the leaving player had enchanting skill or the player is offline
-        if (!player || player->GetSkillValue(SKILL_ENCHANTING))
-        {
-            ResetMaxEnchantingLevel();
         }
 
         // Pick new leader if necessary
@@ -1354,7 +1345,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
             {
                 r->setLoot(loot);
                 r->itemSlot = itemSlot;
-                if (item->DisenchantID && m_maxEnchantingLevel >= item->RequiredDisenchantSkill)
+                if (CanDisenchant(item))
                     r->rollVoteMask |= ROLL_FLAG_TYPE_DISENCHANT;
 
                 StartLootRoll(r, *i, pLootedObject);
@@ -1466,7 +1457,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
             {
                 r->setLoot(loot);
                 r->itemSlot = itemSlot;
-                if (item->DisenchantID && m_maxEnchantingLevel >= item->RequiredDisenchantSkill)
+                if (CanDisenchant(item))
                     r->rollVoteMask |= ROLL_FLAG_TYPE_DISENCHANT;
 
                 if (item->HasFlag2(ITEM_FLAG2_CAN_ONLY_ROLL_GREED))
@@ -2577,19 +2568,19 @@ void Group::BroadcastGroupUpdate(void)
     }
 }
 
-void Group::ResetMaxEnchantingLevel()
+bool Group::CanDisenchant(ItemTemplate const* item) const
 {
-    m_maxEnchantingLevel = 0;
-    Player* pMember = nullptr;
-    for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
-    {
-        pMember = ObjectAccessor::FindPlayer(citr->guid);
-        if (pMember && pMember->GetSession() && !pMember->GetSession()->IsSocketClosed()
-            && m_maxEnchantingLevel < pMember->GetSkillValue(SKILL_ENCHANTING))
-        {
-            m_maxEnchantingLevel = pMember->GetSkillValue(SKILL_ENCHANTING);
-        }
-    }
+    if (!item->DisenchantID)
+        return false;
+
+    // An item with a required skill of 0 needs an enchanter too
+    uint32 const requiredSkill = std::max<uint32>(item->RequiredDisenchantSkill, 1);
+    for (GroupReference const* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
+        if (Player const* member = itr->GetSource())
+            if (member->GetEnchantingSkillValue() >= requiredSkill)
+                return true;
+
+    return false;
 }
 
 void Group::SetLootMethod(LootMethod method)

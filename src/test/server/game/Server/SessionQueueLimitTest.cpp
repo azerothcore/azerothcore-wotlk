@@ -31,7 +31,6 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
-#include <openssl/provider.h>
 #include <string>
 #include <vector>
 
@@ -41,23 +40,6 @@ using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::ReturnRef;
-
-class OpenSSLLegacyProviderGuard
-{
-public:
-    OpenSSLLegacyProviderGuard() : _legacy(OSSL_PROVIDER_try_load(nullptr, "legacy", 1)) { }
-
-    ~OpenSSLLegacyProviderGuard()
-    {
-        if (_legacy)
-            OSSL_PROVIDER_unload(_legacy);
-    }
-
-    [[nodiscard]] bool IsLoaded() const { return _legacy != nullptr; }
-
-private:
-    OSSL_PROVIDER* _legacy;
-};
 
 template<typename SocketType>
 void DrainWriteQueue(Acore::Asio::IoContext& ioContext, SocketType& sock)
@@ -278,10 +260,6 @@ TEST(SessionQueueLimitTest, SocketWriteQueueClosesWhenOverDefaultCap)
 
 TEST(SessionQueueLimitTest, WorldSocketSendQueueClosesAtConfiguredLimit)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
     sock->SetMaxSendQueueBytes(256);
@@ -305,10 +283,6 @@ TEST(SessionQueueLimitTest, WorldSocketSendQueueClosesAtConfiguredLimit)
 
 TEST(SessionQueueLimitTest, WorldSocketSendQueueDrainsToReadingPeer)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
     sock->SetMaxSendQueueBytes(512);
@@ -334,10 +308,6 @@ TEST(SessionQueueLimitTest, WorldSocketSendQueueDrainsToReadingPeer)
 
 TEST(SessionQueueLimitTest, WorldSocketSendQueueZeroDisablesLimit)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
     sock->SetMaxSendQueueBytes(0);
@@ -355,10 +325,6 @@ TEST(SessionQueueLimitTest, WorldSocketSendQueueZeroDisablesLimit)
 
 TEST(SessionQueueLimitTest, WorldSocketSendQueueClosesWhenOverDefaultCap)
 {
-    OpenSSLLegacyProviderGuard osslGuard;
-    if (!osslGuard.IsLoaded())
-        GTEST_SKIP() << "OpenSSL legacy provider unavailable";
-
     LoopbackPair pair;
     auto sock = std::make_shared<WorldSocket>(std::move(pair.ServerSocket));
 

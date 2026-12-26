@@ -438,14 +438,29 @@ void Minion::setDeathState(DeathState s, bool despawn)
     Creature::setDeathState(s, despawn);
     if (s == DeathState::JustDied && IsGuardianPet())
         if (Unit* owner = GetOwner())
-            if (owner->IsPlayer() && owner->GetMinionGUID() == GetGUID())
-                for (Unit::ControlSet::const_iterator itr = owner->m_Controlled.begin(); itr != owner->m_Controlled.end(); ++itr)
-                    if ((*itr)->IsAlive() && (*itr)->GetEntry() == GetEntry())
+            if (Player* player = owner->ToPlayer())
+            {
+                if (player->GetMinionGUID() == GetGUID())
+                {
+                    for (Unit* controlled : player->m_Controlled)
                     {
-                        owner->SetMinionGUID((*itr)->GetGUID());
-                        owner->SetPetGUID((*itr)->GetGUID());
-                        owner->ToPlayer()->CharmSpellInitialize();
+                        if (controlled->IsAlive() && controlled->GetEntry() == GetEntry())
+                        {
+                            player->SetMinionGUID(controlled->GetGUID());
+                            player->SetPetGUID(controlled->GetGUID());
+                            if (!player->GetCharmGUID())
+                                player->CharmSpellInitialize();
+
+                            break;
+                        }
                     }
+                }
+                else if (!player->GetCharmGUID() && HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+                {
+                    if (Unit* first = player->GetFirstControlled(); first && first->GetEntry() == GetEntry())
+                        player->SendPetGUIDs();
+                }
+            }
 }
 
 std::string Minion::GetDebugInfo() const
@@ -489,11 +504,15 @@ void Guardian::InitSummon()
 {
     TempSummon::InitSummon();
 
-    if (Unit* m_owner = GetOwner())
+    if (Unit* owner = GetOwner())
     {
-        if (m_owner->IsPlayer() && m_owner->GetMinionGUID() == GetGUID() && !m_owner->GetCharmGUID())
+        if (Player* player = owner->ToPlayer(); player && !player->GetCharmGUID())
         {
-            m_owner->ToPlayer()->CharmSpellInitialize();
+            if (player->GetMinionGUID() == GetGUID())
+                player->CharmSpellInitialize();
+            else if (HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+                if (Unit* first = player->GetFirstControlled(); first && first->GetEntry() == GetEntry())
+                    player->SendPetGUIDs();
         }
     }
 }
