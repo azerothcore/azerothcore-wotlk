@@ -166,7 +166,9 @@ protected:
         auto registerSpell = [](SpellEntry* entry)
         {
             sSpellStore.SetEntry(entry->Id, entry);
-            sSpellMgr->SetSpellInfoForTest(entry->Id, new SpellInfo(entry));
+            auto* spellInfo = new SpellInfo(entry);
+            spellInfo->_LoadImmunityInfo();
+            sSpellMgr->SetSpellInfoForTest(entry->Id, spellInfo);
         };
 
         registerSpell(MakeBaseSpellEntry(TEST_SPELL_REGULAR));
@@ -285,6 +287,7 @@ protected:
             _player->RemoveCharmedBy(_player->GetCharmer());
 
         _player->RemoveAllAuras();
+        _player->InterruptSpell(CURRENT_GENERIC_SPELL); // a finished cast stays there until the next unit update
         _player->m_Events.KillAllEvents(true);
         _charmer->RemoveAllAuras();
         _charmer->m_Events.KillAllEvents(true);
@@ -575,20 +578,20 @@ TEST_F(CastStateChecksTest, CharmedPlayerClientCastsRequireCharmBreakingSpell)
     EXPECT_EQ(CastStateFailCapture::Sent[0].Reason, uint8(SPELL_FAILED_PREVENTED_BY_MECHANIC));
     EXPECT_EQ(CastStateFailCapture::Sent[0].Args, std::vector<uint32>{ uint32(MECHANIC_CHARM) });
 
-    // PvP trinket, Every Man for Himself, and Will of the Forsaken are allowed while charmed
+    // PvP trinket, Every Man for Himself, and Will of the Forsaken end the charm
     for (uint32 escapeId : { TEST_SPELL_PVP_TRINKET, TEST_SPELL_EMFH, TEST_SPELL_WOTF })
     {
         if (!_player->IsCharmed())
             _charmer->AddAura(possessCharm, 1, _player);
 
         ASSERT_TRUE(_player->IsCharmed());
+        _player->GetSpellHistory()->ResetAllCooldowns();
+        _player->GetSpellHistory()->CancelGlobalCooldown(sSpellMgr->GetSpellInfo(escapeId));
         CastStateFailCapture::Clear();
         SendClientCast(escapeId, 3);
-        for (CastFailedPacket const& failed : CastStateFailCapture::Sent)
-        {
-            EXPECT_NE(failed.Reason, uint8(SPELL_FAILED_CHARMED)) << "spell=" << escapeId;
-            EXPECT_NE(failed.Reason, uint8(SPELL_FAILED_PREVENTED_BY_MECHANIC)) << "spell=" << escapeId;
-        }
+        EXPECT_TRUE(CastStateFailCapture::Sent.empty()) << "spell=" << escapeId;
+        EXPECT_FALSE(_player->IsCharmed()) << "spell=" << escapeId;
+        _player->RemoveAurasDueToSpell(escapeId); // its immunity would block the next charm
     }
 
     // Server/AI casts on the charmed player are not blocked
@@ -665,12 +668,9 @@ TEST_F(CastStateChecksTest, CharmedPlayerItemUseRequiresCharmBreakingSpell)
     EXPECT_EQ(CastStateFailCapture::Sent[0].Reason, uint8(SPELL_FAILED_CHARMED));
     EXPECT_TRUE(CastStateFailCapture::Sent[0].Args.empty());
 
-    // Equipped PvP trinket item passes the charm check
+    // Equipped PvP trinket item ends the charm
     CastStateFailCapture::Clear();
     SendClientUseItem(trinketItem, TEST_SPELL_PVP_TRINKET, 12);
-    for (CastFailedPacket const& failed : CastStateFailCapture::Sent)
-    {
-        EXPECT_NE(failed.Reason, uint8(SPELL_FAILED_CHARMED));
-        EXPECT_NE(failed.Reason, uint8(SPELL_FAILED_PREVENTED_BY_MECHANIC));
-    }
+    EXPECT_TRUE(CastStateFailCapture::Sent.empty());
+    EXPECT_FALSE(_player->IsCharmed());
 }
