@@ -29,6 +29,12 @@ DoorData const doorData[] =
     { 0,                        0,       DOOR_TYPE_ROOM    }
 };
 
+ObjectData const creatureData[] =
+{
+    { NPC_VOLKHAN, DATA_VOLKHAN },
+    { 0,           0            }
+};
+
 ObjectData const gameObjectData[] =
 {
     { GO_LOKEN_THRONE, DATA_LOKEN_THRONE },
@@ -47,7 +53,7 @@ public:
             SetHeaders(DataHeader);
             SetBossNumber(MAX_ENCOUNTERS);
             LoadDoorData(doorData);
-            LoadObjectData(nullptr, gameObjectData);
+            LoadObjectData(creatureData, gameObjectData);
             _volkhanAchievement = false;
             _bjarngrimAchievement = false;
         };

@@ -45,6 +45,7 @@ enum HoLDataTypes
 
 enum HoLNPCs
 {
+    NPC_VOLKHAN               = 28587,
     NPC_TITANIUM_THUNDERER    = 28965,
     NPC_TITANIUM_SIEGEBREAKER = 28961
 };
