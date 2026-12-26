@@ -8019,10 +8019,8 @@ void Unit::SetMinion(Minion* minion, bool apply)
             AddGuidValue(UNIT_FIELD_SUMMON, minion->GetGUID());
         }
 
-        if (minion->m_Properties && minion->m_Properties->Type == SUMMON_TYPE_MINIPET)
-        {
+        if (minion->m_Properties && minion->m_Properties->Slot == SUMMON_SLOT_MINIPET)
             SetCritterGUID(minion->GetGUID());
-        }
 
         // PvP, FFAPvP
         minion->SetByteValue(UNIT_FIELD_BYTES_2, 1, GetByteValue(UNIT_FIELD_BYTES_2, 1));
@@ -8068,7 +8066,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
 
         m_Controlled.erase(minion);
 
-        if (minion->m_Properties && minion->m_Properties->Type == SUMMON_TYPE_MINIPET)
+        if (minion->m_Properties && minion->m_Properties->Slot == SUMMON_SLOT_MINIPET)
         {
             if (GetCritterGUID() == minion->GetGUID())
                 SetCritterGUID(ObjectGuid::Empty);
