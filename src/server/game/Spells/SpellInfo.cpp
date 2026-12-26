@@ -136,6 +136,8 @@ uint32 SpellImplicitTargetInfo::GetExplicitTargetMask(bool& srcSet, bool& dstSet
         if (!dstSet)
             targetMask |= TARGET_FLAG_DEST_LOCATION;
     }
+    else if (GetTarget() == TARGET_UNIT_TARGET_MINIPET)
+        targetMask = TARGET_FLAG_UNIT_MINIPET;
     else
     {
         switch (GetReferenceType())
@@ -174,13 +176,12 @@ uint32 SpellImplicitTargetInfo::GetExplicitTargetMask(bool& srcSet, bool& dstSet
                                 targetMask = TARGET_FLAG_UNIT_PARTY;
                                 break;
                             case TARGET_CHECK_RAID:
+                            case TARGET_CHECK_RAID_CLASS:
                                 targetMask = TARGET_FLAG_UNIT_RAID;
                                 break;
                             case TARGET_CHECK_PASSENGER:
                                 targetMask = TARGET_FLAG_UNIT_PASSENGER;
                                 break;
-                            case TARGET_CHECK_RAID_CLASS:
-                                [[fallthrough]];
                             default:
                                 targetMask = TARGET_FLAG_UNIT;
                                 break;
@@ -1926,7 +1927,7 @@ SpellCastResult SpellInfo::CheckExplicitTarget(WorldObject const* caster, WorldO
                 if (caster->IsValidAssistTarget(unitTarget, this))
                     return SPELL_CAST_OK;
             if (neededTargets & TARGET_FLAG_UNIT_MINIPET)
-                if (unitCaster && unitTarget->GetGUID() == unitCaster->GetCritterGUID())
+                if (unitTarget->GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET)
                     return SPELL_CAST_OK;
             if (neededTargets & TARGET_FLAG_UNIT_PASSENGER)
                 if (unitCaster && unitTarget->IsOnVehicle(unitCaster))
