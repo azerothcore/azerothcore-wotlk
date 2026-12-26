@@ -16,6 +16,7 @@
  */
 
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "CreatureScript.h"
 #include "Duration.h"
 #include "EventMap.h"
@@ -28,6 +29,7 @@
 #include "SpellInfo.h"
 #include "ThreatManager.h"
 #include "Unit.h"
+#include "UnitAI.h"
 #include "UnitDefines.h"
 #include "halls_of_lightning.h"
 #include <list>
