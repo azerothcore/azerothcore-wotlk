@@ -6,9 +6,10 @@ Run the linter before claiming a change is done: `python apps/codestyle/codestyl
 
 Hard rules (CI builds with `-Werror` and runs `cppcheck`; the linter checks only some of these):
 
-- Allman braces for multi-line bodies, except lambdas: leave `[&] {` as is. Trivial inline header accessors stay on
-  one line as the header writes them (`bool IsX() const { return _x; }`), even when a review bot suggests expanding
-  them. No braces around single-line statements. `if (x)`, never `if(x)` or `if ( x )`.
+- Allman braces for multi-line bodies. Lambdas may open on the same line (`[&] {`) or their own; don't convert existing
+  ones. Trivial inline header accessors stay on one line as the header writes them (`bool IsX() const { return _x; }`),
+  even when a review bot suggests expanding them. No braces around single-line statements. `if (x)`, never `if(x)` or
+  `if ( x )`.
 - `auto const&` (not `const auto&`); `Type const*` (not `const Type*`). `*`/`&` bind to the type: `Unit* target`,
   `WorldPacket& data`, never `Unit * target` / `WorldPacket &data`.
 - Compiler warning → fix its cause; suggest suppressing it (`/wd`, `#pragma`, `-Wno-*`) only when no code fix is
