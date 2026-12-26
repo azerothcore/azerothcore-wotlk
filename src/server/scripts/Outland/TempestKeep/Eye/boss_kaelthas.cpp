@@ -279,6 +279,12 @@ struct boss_kaelthas : public BossAI
         SetRoomState(GO_STATE_READY);
         me->SetDisableGravity(false);
         me->SetWalk(false);
+        me->SetReactState(REACT_AGGRESSIVE);
+        // ExecuteMiddleEvent clears the validator set by BossAI
+        scheduler.SetValidator([this]
+        {
+            return !me->IsActionPreventedByCasting();
+        });
     }
 
     void AttackStart(Unit* who) override
