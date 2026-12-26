@@ -15,9 +15,17 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Creature.h"
 #include "CreatureScript.h"
+#include "Duration.h"
+#include "EventMap.h"
+#include "InstanceScript.h"
+#include "MotionMaster.h"
+#include "ObjectAccessor.h"
+#include "Random.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
+#include "TemporarySummon.h"
 #include "halls_of_lightning.h"
 
 enum BjarngrimSpells
@@ -25,44 +33,47 @@ enum BjarngrimSpells
     // DEFENSIVE STANCE
     SPELL_DEFENSIVE_STANCE              = 53790,
     SPELL_DEFENSIVE_AURA                = 41105,
-    SPELL_BJARNGRIM_REFLETION           = 36096,
-    SPELL_PUMMEL                        = 12555,
+    SPELL_BJARNGRIM_REFLECTION          = 36096,
     SPELL_KNOCK_AWAY                    = 52029,
     SPELL_IRONFORM                      = 52022,
 
     // BERSERKER STANCE
     SPELL_BERSERKER_STANCE              = 53791,
     SPELL_BERSERKER_AURA                = 41107,
-    SPELL_MORTAL_STRIKE                 = 16856,
+    SPELL_INTERCEPT                     = 58769,
+    SPELL_CLEAVE                        = 15284,
     SPELL_WHIRLWIND                     = 52027,
 
     // BATTLE STANCE
     SPELL_BATTLE_STANCE                 = 53792,
     SPELL_BATTLE_AURA                   = 41106,
-    SPELL_INTERCEPT                     = 58769,
-    SPELL_CLEAVE                        = 15284,
+    SPELL_PUMMEL                        = 12555,
+    SPELL_MORTAL_STRIKE                 = 16856,
     SPELL_SLAM                          = 52026,
 
-    //OTHER SPELLS
+    // OTHER SPELLS
     SPELL_CHARGE_UP                     = 52098,      // only used when starting walk from one platform to the other
-    SPELL_TEMPORARY_ELECTRICAL_CHARGE   = 52092,      // triggered part of above
+    SPELL_TEMPORARY_ELECTRICAL_CHARGE   = 52092,
 
     // STORMFORGED LIEUTENANT
     SPELL_ARC_WELD                      = 59085,
     SPELL_RENEW_STEEL                   = 52774,
 };
 
-enum BjarngrimOther
+enum BjarngrimStances
 {
-    // Stances
     STANCE_DEFENSIVE                    = 1,
     STANCE_BERSERKER                    = 2,
     STANCE_BATTLE                       = 3,
+};
 
-    // NPCs
+enum BjarngrimNPCs
+{
     NPC_STORMFORGED_LIEUTENANT          = 29240,
+};
 
-    // Models
+enum BjarngrimEquipment
+{
     EQUIP_SWORD                         = 37871,
     EQUIP_SHIELD                        = 35642,
     EQUIP_MACE                          = 43623,
@@ -74,17 +85,17 @@ enum BjarngrimEvents
 
     // DEFENSIVE STANCE
     EVENT_BJARNGRIM_REFLECTION          = 11,
-    EVENT_BJARNGRIM_PUMMEL              = 12,
-    EVENT_BJARNGRIM_KNOCK               = 13,
-    EVENT_BJARNGRIM_IRONFORM            = 14,
+    EVENT_BJARNGRIM_KNOCK               = 12,
+    EVENT_BJARNGRIM_IRONFORM            = 13,
 
     // BERSERKER STANCE
-    EVENT_BJARNGRIM_MORTAL_STRIKE       = 21,
-    EVENT_BJARNGRIM_WHIRLWIND           = 22,
+    EVENT_BJARNGRIM_INTERCEPT           = 21,
+    EVENT_BJARNGRIM_CLEAVE              = 22,
+    EVENT_BJARNGRIM_WHIRLWIND           = 23,
 
     // BATTLE STANCE
-    EVENT_BJARNGRIM_INTERCEPT           = 31,
-    EVENT_BJARNGRIM_CLEAVE              = 32,
+    EVENT_BJARNGRIM_PUMMEL              = 31,
+    EVENT_BJARNGRIM_MORTAL_STRIKE       = 32,
     EVENT_BJARNGRIM_SLAM                = 33,
 
     // STORMFORGED LIEUTENANT
@@ -95,24 +106,34 @@ enum BjarngrimEvents
     EVENT_CHARGE_UP                     = 51,
 };
 
-enum Yells
+enum BjarngrimWaypoints
 {
-    SAY_AGGRO                               = 0,
-    SAY_DEFENSIVE_STANCE                    = 1,
-    SAY_BATTLE_STANCE                       = 2,
-    SAY_BERSERKER_STANCE                    = 3,
-    SAY_SLAY                                = 4,
-    SAY_DEATH                               = 5,
-    EMOTE_DEFENSIVE_STANCE                  = 6,
-    EMOTE_BATTLE_STANCE                     = 7,
-    EMOTE_BERSEKER_STANCE                   = 8,
+    WAYPOINT_FIRST_CHARGE_UP            = 1,
+    WAYPOINT_FIRST_PLATFORM             = 2,
+    WAYPOINT_FIRST_DISCHARGE            = 3,
+    WAYPOINT_SECOND_CHARGE_UP           = 4,
+    WAYPOINT_SECOND_PLATFORM            = 5,
+    WAYPOINT_SECOND_DISCHARGE           = 6,
+    WAYPOINT_PATH_END                   = 7,
+};
+
+enum BjarngrimTexts
+{
+    SAY_AGGRO                           = 0,
+    SAY_DEFENSIVE_STANCE                = 1,
+    SAY_BATTLE_STANCE                   = 2,
+    SAY_BERSERKER_STANCE                = 3,
+    SAY_SLAY                            = 4,
+    SAY_DEATH                           = 5,
+    EMOTE_DEFENSIVE_STANCE              = 6,
+    EMOTE_BATTLE_STANCE                 = 7,
+    EMOTE_BERSERKER_STANCE              = 8,
 };
 
 struct boss_bjarngrim : public npc_escortAI
 {
-    boss_bjarngrim(Creature* creature) : npc_escortAI(creature), summons(creature), m_uiStance(STANCE_BATTLE)
+    boss_bjarngrim(Creature* creature) : npc_escortAI(creature), _instance(creature->GetInstanceScript()), _summons(creature), _stance(STANCE_BATTLE)
     {
-        m_pInstance = creature->GetInstanceScript();
         InitializeWaypoints();
         me->SetWalk(true);
         Start(true, ObjectGuid::Empty, nullptr, false, true);
@@ -120,13 +141,13 @@ struct boss_bjarngrim : public npc_escortAI
 
     void InitializeWaypoints()
     {
-        AddWaypoint(1, 1262.0f, -26.9f, 33.5f, 10000);
-        AddWaypoint(2, 1262.18f, 99.3f, 33.5f, 10000);
-        AddWaypoint(3, 1262.0f, -26.9f, 33.5f, 0);
-        AddWaypoint(4, 1332.0f, -26.6f, 40.18f, 10000);
-        AddWaypoint(5, 1395.092f, 36.6425f, 50.038f, 10000);
-        AddWaypoint(6, 1332.0f, -26.6f, 40.18f, 0);
-        AddWaypoint(7, 1262.0f, -26.9f, 33.5f, 0);
+        AddWaypoint(WAYPOINT_FIRST_CHARGE_UP, 1262.0f, -26.9f, 33.5f, 10000);
+        AddWaypoint(WAYPOINT_FIRST_PLATFORM, 1262.18f, 99.3f, 33.5f, 10000);
+        AddWaypoint(WAYPOINT_FIRST_DISCHARGE, 1262.0f, -26.9f, 33.5f, 0);
+        AddWaypoint(WAYPOINT_SECOND_CHARGE_UP, 1332.0f, -26.6f, 40.18f, 10000);
+        AddWaypoint(WAYPOINT_SECOND_PLATFORM, 1395.092f, 36.6425f, 50.038f, 10000);
+        AddWaypoint(WAYPOINT_SECOND_DISCHARGE, 1332.0f, -26.6f, 40.18f, 0);
+        AddWaypoint(WAYPOINT_PATH_END, 1262.0f, -26.9f, 33.5f, 0);
     }
 
     void JustRespawned() override
@@ -139,34 +160,35 @@ struct boss_bjarngrim : public npc_escortAI
     void Reset() override
     {
         events.Reset();
-        summons.DespawnAll();
+        _summons.DespawnAll();
 
         for (uint8 i = 0; i < 2; ++i)
+        {
             if (Creature* dwarf = me->SummonCreature(NPC_STORMFORGED_LIEUTENANT, me->GetPositionX() + urand(4, 12), me->GetPositionY() + urand(4, 12), me->GetPositionZ()))
             {
                 float angle = i == 0 ? 2.5f : 3.78f;
                 // Keep following as the default movement when chase/evade movement ends.
-                dwarf->GetMotionMaster()->MoveFollow(me, 3, angle, MOTION_SLOT_IDLE);
-                summons.Summon(dwarf);
+                dwarf->GetMotionMaster()->MoveFollow(me, 3.0f, angle, MOTION_SLOT_IDLE);
+                _summons.Summon(dwarf);
             }
+        }
 
         me->RemoveAllAuras();
 
-        if (m_pInstance)
-            m_pInstance->SetBossState(DATA_BJARNGRIM, NOT_STARTED);
+        _instance->SetBossState(DATA_BJARNGRIM, NOT_STARTED);
 
         DoCastSelf(SPELL_BATTLE_STANCE, true);
         SetEquipmentSlots(false, EQUIP_SWORD, EQUIP_SHIELD, EQUIP_NO_CHANGE);
     }
 
-    void JustEngagedWith(Unit*) override
+    void JustEngagedWith(Unit* /*who*/) override
     {
         me->SetInCombatWithZone();
         Talk(SAY_AGGRO);
 
         RollStance(STANCE_BATTLE);
 
-        events.ScheduleEvent(EVENT_BJARNGRIM_CHANGE_STANCE, 20s, 0);
+        events.ScheduleEvent(EVENT_BJARNGRIM_CHANGE_STANCE, 20s);
 
         // DEFENSIVE STANCE
         events.ScheduleEvent(EVENT_BJARNGRIM_REFLECTION, 8s, STANCE_DEFENSIVE);
@@ -183,11 +205,8 @@ struct boss_bjarngrim : public npc_escortAI
         events.ScheduleEvent(EVENT_BJARNGRIM_MORTAL_STRIKE, 24s, STANCE_BATTLE);
         events.ScheduleEvent(EVENT_BJARNGRIM_SLAM, 30s, STANCE_BATTLE);
 
-        if (m_pInstance)
-        {
-            m_pInstance->SetBossState(DATA_BJARNGRIM, IN_PROGRESS);
-            m_pInstance->SetData(DATA_BJARNGRIM_ACHIEVEMENT, me->HasAura(SPELL_TEMPORARY_ELECTRICAL_CHARGE));
-        }
+        _instance->SetBossState(DATA_BJARNGRIM, IN_PROGRESS);
+        _instance->SetData(DATA_BJARNGRIM_ACHIEVEMENT, me->HasAura(SPELL_TEMPORARY_ELECTRICAL_CHARGE));
     }
 
     void KilledUnit(Unit* victim) override
@@ -198,12 +217,10 @@ struct boss_bjarngrim : public npc_escortAI
         Talk(SAY_SLAY);
     }
 
-    void JustDied(Unit*) override
+    void JustDied(Unit* /*killer*/) override
     {
         Talk(SAY_DEATH);
-
-        if (m_pInstance)
-            m_pInstance->SetBossState(DATA_BJARNGRIM, DONE);
+        _instance->SetBossState(DATA_BJARNGRIM, DONE);
     }
 
     void RemoveStanceAura(uint8 stance)
@@ -222,18 +239,17 @@ struct boss_bjarngrim : public npc_escortAI
                 me->RemoveAura(SPELL_BATTLE_STANCE);
                 me->RemoveAura(SPELL_BATTLE_AURA);
                 break;
+            default:
+                break;
         }
     }
 
-    void RollStance(uint8 stance, uint8 force = 0)
+    void RollStance(uint8 previousStance)
     {
-        if (urand(0, 1))
-            stance = (++stance == 4 ? 1 : stance);
-        else
-            stance = (--stance == 0 ? 3 : stance);
-
-        if (force)
-            stance = force;
+        // Rolls evenly between the two stances other than the previous one
+        uint8 stance = urand(STANCE_DEFENSIVE, STANCE_BERSERKER);
+        if (stance >= previousStance)
+            ++stance;
 
         switch (stance)
         {
@@ -270,39 +286,38 @@ struct boss_bjarngrim : public npc_escortAI
 
                 SetEquipmentSlots(false, EQUIP_MACE, EQUIP_UNEQUIP, EQUIP_NO_CHANGE);
                 break;
+            default:
+                break;
         }
 
-        m_uiStance = stance;
+        _stance = stance;
+    }
+
+    void ChargeUp()
+    {
+        DoCastSelf(SPELL_CHARGE_UP, true);
+        DoCastSelf(SPELL_TEMPORARY_ELECTRICAL_CHARGE, true);
     }
 
     using CreatureAI::WaypointReached;
-    void WaypointReached(uint32 Point) override
+    void WaypointReached(uint32 point) override
     {
-        if (Point == 1)
+        switch (point)
         {
-            events.CancelEvent(EVENT_CHARGE_UP);
-            events.ScheduleEvent(EVENT_CHARGE_UP, 2500ms, 0);
-        }
-        else if (Point == 2)
-        {
-            events.CancelEvent(EVENT_CHARGE_UP);
-        }
-        else if (Point == 3)
-        {
-            me->RemoveAura(SPELL_TEMPORARY_ELECTRICAL_CHARGE);
-        }
-        else if (Point == 4)
-        {
-            events.CancelEvent(EVENT_CHARGE_UP);
-            events.ScheduleEvent(EVENT_CHARGE_UP, 2500ms, 0);
-        }
-        else if (Point == 5)
-        {
-            events.CancelEvent(EVENT_CHARGE_UP);
-        }
-        else if (Point == 6)
-        {
-            me->RemoveAura(SPELL_TEMPORARY_ELECTRICAL_CHARGE);
+            case WAYPOINT_FIRST_CHARGE_UP:
+            case WAYPOINT_SECOND_CHARGE_UP:
+                events.RescheduleEvent(EVENT_CHARGE_UP, 2500ms);
+                break;
+            case WAYPOINT_FIRST_PLATFORM:
+            case WAYPOINT_SECOND_PLATFORM:
+                events.CancelEvent(EVENT_CHARGE_UP);
+                break;
+            case WAYPOINT_FIRST_DISCHARGE:
+            case WAYPOINT_SECOND_DISCHARGE:
+                me->RemoveAura(SPELL_TEMPORARY_ELECTRICAL_CHARGE);
+                break;
+            default:
+                break;
         }
     }
 
@@ -312,19 +327,12 @@ struct boss_bjarngrim : public npc_escortAI
 
         if (!me->IsInCombat())
         {
-            // Handle charge-up only when out of combat
-            if (uint32 eventId = events.ExecuteEvent())
-            {
-                if (eventId == EVENT_CHARGE_UP)
-                {
-                    DoCastSelf(SPELL_CHARGE_UP, true);
-                    DoCastSelf(SPELL_TEMPORARY_ELECTRICAL_CHARGE, true);
-                }
-            }
+            if (events.ExecuteEvent() == EVENT_CHARGE_UP)
+                ChargeUp();
+
             return;
         }
 
-        // Return since we have no target
         if (!UpdateVictim())
         {
             Reset();
@@ -337,25 +345,19 @@ struct boss_bjarngrim : public npc_escortAI
         switch (events.ExecuteEvent())
         {
             case EVENT_BJARNGRIM_CHANGE_STANCE:
-                // roll new stance
-                RemoveStanceAura(m_uiStance);
-                RollStance(m_uiStance);
+                RemoveStanceAura(_stance);
+                RollStance(_stance);
                 events.Repeat(20s);
                 break;
 
             case EVENT_CHARGE_UP:
-                DoCastSelf(SPELL_CHARGE_UP, true);
-                DoCastSelf(SPELL_TEMPORARY_ELECTRICAL_CHARGE, true);
+                ChargeUp();
                 break;
 
             // DEFENSIVE STANCE
             case EVENT_BJARNGRIM_REFLECTION:
-                DoCastSelf(SPELL_BJARNGRIM_REFLETION, true);
+                DoCastSelf(SPELL_BJARNGRIM_REFLECTION, true);
                 events.Repeat(8s, 9s);
-                break;
-            case EVENT_BJARNGRIM_PUMMEL:
-                DoCastVictim(SPELL_PUMMEL);
-                events.Repeat(10s, 11s);
                 break;
             case EVENT_BJARNGRIM_KNOCK:
                 DoCastAOE(SPELL_KNOCK_AWAY);
@@ -367,16 +369,6 @@ struct boss_bjarngrim : public npc_escortAI
                 break;
 
             // BERSERKER STANCE
-            case EVENT_BJARNGRIM_MORTAL_STRIKE:
-                DoCastVictim(SPELL_MORTAL_STRIKE);
-                events.Repeat(10s);
-                break;
-            case EVENT_BJARNGRIM_WHIRLWIND:
-                DoCastSelf(SPELL_WHIRLWIND, true);
-                events.Repeat(25s);
-                break;
-
-            // BATTLE STANCE
             case EVENT_BJARNGRIM_INTERCEPT:
                 DoCastRandomTarget(SPELL_INTERCEPT, 0, 40.0f, false, true);
                 events.Repeat(30s);
@@ -385,20 +377,35 @@ struct boss_bjarngrim : public npc_escortAI
                 DoCastVictim(SPELL_CLEAVE);
                 events.Repeat(25s);
                 break;
+            case EVENT_BJARNGRIM_WHIRLWIND:
+                DoCastSelf(SPELL_WHIRLWIND, true);
+                events.Repeat(25s);
+                break;
+
+            // BATTLE STANCE
+            case EVENT_BJARNGRIM_PUMMEL:
+                DoCastVictim(SPELL_PUMMEL);
+                events.Repeat(10s, 11s);
+                break;
+            case EVENT_BJARNGRIM_MORTAL_STRIKE:
+                DoCastVictim(SPELL_MORTAL_STRIKE);
+                events.Repeat(10s);
+                break;
             case EVENT_BJARNGRIM_SLAM:
                 DoCastVictim(SPELL_SLAM);
                 events.Repeat(10s, 12s);
+                break;
+            default:
                 break;
         }
 
         DoMeleeAttackIfReady();
     }
 
-    private:
-        InstanceScript* m_pInstance;
-        EventMap events;
-        SummonList summons;
-        uint8 m_uiStance;
+private:
+    InstanceScript* _instance;
+    SummonList _summons;
+    uint8 _stance;
 };
 
 struct npc_stormforged_lieutenant : public ScriptedAI
@@ -410,12 +417,12 @@ struct npc_stormforged_lieutenant : public ScriptedAI
         events.Reset();
 
         if (me->IsSummon())
-            BjarngrimGUID = me->ToTempSummon()->GetSummonerGUID();
+            _bjarngrimGUID = me->ToTempSummon()->GetSummonerGUID();
         else
-            BjarngrimGUID.Clear();
+            _bjarngrimGUID.Clear();
     }
 
-    void JustEngagedWith(Unit*) override
+    void JustEngagedWith(Unit* /*who*/) override
     {
         events.ScheduleEvent(EVENT_ARC_WELD, 2s);
         events.ScheduleEvent(EVENT_RENEW_STEEL, 10s, 11s);
@@ -423,7 +430,6 @@ struct npc_stormforged_lieutenant : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
-        //Return since we have no target
         if (!UpdateVictim())
             return;
 
@@ -435,24 +441,25 @@ struct npc_stormforged_lieutenant : public ScriptedAI
         switch (events.ExecuteEvent())
         {
             case EVENT_ARC_WELD:
-                me->CastSpell(me->GetVictim(), SPELL_ARC_WELD, true);
+                DoCastVictim(SPELL_ARC_WELD, true);
                 events.Repeat(20s);
                 break;
             case EVENT_RENEW_STEEL:
-                if (Creature* bjarngrim = ObjectAccessor::GetCreature(*me, BjarngrimGUID))
+                if (Creature* bjarngrim = ObjectAccessor::GetCreature(*me, _bjarngrimGUID))
                     if (bjarngrim->IsAlive())
-                        me->CastSpell(bjarngrim, SPELL_RENEW_STEEL, true);
+                        DoCast(bjarngrim, SPELL_RENEW_STEEL, true);
 
                 events.Repeat(10s, 14s);
+                break;
+            default:
                 break;
         }
 
         DoMeleeAttackIfReady();
     }
 
-    private:
-        EventMap events;
-        ObjectGuid BjarngrimGUID;
+private:
+    ObjectGuid _bjarngrimGUID;
 };
 
 void AddSC_boss_bjarngrim()
