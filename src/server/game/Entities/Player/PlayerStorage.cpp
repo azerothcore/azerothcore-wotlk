@@ -5158,6 +5158,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     bytes0 |= fields[4].Get<uint8>() << 8;                    // class
     bytes0 |= Gender << 16;                                 // gender
     SetUInt32Value(UNIT_FIELD_BYTES_0, bytes0);
+    SetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_GENDER, Gender);
 
     m_realRace = fields[3].Get<uint8>(); // set real race
     m_race = fields[3].Get<uint8>(); // set real race
@@ -5196,7 +5197,6 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     SetByteValue(PLAYER_BYTES_2, 0, fields[13].Get<uint8>());
     SetByteValue(PLAYER_BYTES_2, 2, fields[14].Get<uint8>());
     SetByteValue(PLAYER_BYTES_2, 3, fields[15].Get<uint8>());
-    SetByteValue(PLAYER_BYTES_3, 0, fields[5].Get<uint8>());
     SetByteValue(PLAYER_BYTES_3, 1, fields[54].Get<uint8>());
     ReplaceAllPlayerFlags((PlayerFlags)fields[16].Get<uint32>());
 
