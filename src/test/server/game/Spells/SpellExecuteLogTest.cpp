@@ -541,8 +541,8 @@ TEST_F(SpellExecuteLogTest, SummonPetLogsSummonedPet)
     EXPECT_EQ(packets[0].rpos(), packets[0].size());
 }
 
-// Abyssal Shatter (69412) does not skill up when no loot is created, and skills up once when loot is stored.
-TEST_F(SpellExecuteLogTest, CreateItem2AbyssalShatterUpdatesCraftSkillOnlyWhenLootStored)
+// Abyssal Shatter (69412) skills up once per cast.
+TEST_F(SpellExecuteLogTest, CreateItem2AbyssalShatterUpdatesCraftSkill)
 {
     ScopedCraftDbcData dbc;
     if (!dbc.Load({ SKILL_ENCHANTING }, { SPELL_ABYSSAL_SHATTER }))
@@ -563,16 +563,6 @@ TEST_F(SpellExecuteLogTest, CreateItem2AbyssalShatterUpdatesCraftSkillOnlyWhenLo
 
     Caster->SetSkill(SKILL_ENCHANTING, 6, 375, 450);
 
-    // No loot template -> failed craft, must not call UpdateCraftSkill.
-    {
-        Spell spell(Caster, shatter, TRIGGERED_FULL_MASK);
-        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
-        spell.SendLogExecute();
-    }
-    EXPECT_EQ(CraftSkillCallCounter::Calls, 0u);
-    EXPECT_EQ(Caster->GetPureSkillValue(SKILL_ENCHANTING), 375u);
-
-    // With loot stored -> must call UpdateCraftSkill once and increase Enchanting from 375 to 376.
     AddSpellLoot(SPELL_ABYSSAL_SHATTER, { ITEM_INFINITE_DUST });
     {
         Spell spell(Caster, shatter, TRIGGERED_FULL_MASK);
@@ -618,6 +608,20 @@ TEST_F(SpellExecuteLogTest, CreateItem2ResearchAndPlaceholderLootCraftsUpdateCra
     EXPECT_TRUE(Caster->HasItemCount(ITEM_POTION_OF_SPEED, 1));
     EXPECT_EQ(CraftSkillCallCounter::Calls, 1u);
     EXPECT_EQ(Caster->GetPureSkillValue(SKILL_ALCHEMY), 401u);
+
+    // Same when the created item cannot be stored
+    auto* potion = const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(ITEM_POTION_OF_SPEED));
+    ASSERT_NE(potion, nullptr);
+    potion->MaxCount = 1;
+    CraftSkillCallCounter::Calls = 0;
+    {
+        Spell spell(Caster, research, TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+    EXPECT_FALSE(Caster->HasItemCount(ITEM_POTION_OF_SPEED, 2));
+    EXPECT_EQ(CraftSkillCallCounter::Calls, 1u);
+    EXPECT_EQ(Caster->GetPureSkillValue(SKILL_ALCHEMY), 402u);
 
     CraftSkillCallCounter::Calls = 0;
     SpellInfo const* darkmoon = sSpellMgr->AssertSpellInfo(SPELL_DARKMOON_CARD_NORTH);

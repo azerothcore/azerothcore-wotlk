@@ -1879,7 +1879,7 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
         for (uint32 storedItemId : storedItems)
             ExecuteLogEffectCreateItem(effIndex, storedItemId);
 
-        if (!itemId && !storedItems.empty())
+        if (!itemId)
             player->UpdateCraftSkill(m_spellInfo->Id);
     }
     else if (createdItemId)

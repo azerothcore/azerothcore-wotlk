@@ -103,7 +103,7 @@ ItemTemplate MakeWeaponTemplate(uint32 entry)
 class TestField : public Field
 {
 public:
-    void SetUInt16(uint16 const* ptr, QueryResultFieldMetadata const* fieldMeta)
+    TestField(uint16 const* ptr, QueryResultFieldMetadata const* fieldMeta)
     {
         SetMetadata(fieldMeta);
         SetByteValue(reinterpret_cast<char const*>(ptr), sizeof(uint16));
@@ -136,9 +136,9 @@ public:
         m_rows.resize(_storage.size() * 3);
         for (std::size_t i = 0; i < _storage.size(); ++i)
         {
-            static_cast<TestField&>(m_rows[i * 3 + 0]).SetUInt16(&_storage[i].Skill, &m_fieldMetadata[0]);
-            static_cast<TestField&>(m_rows[i * 3 + 1]).SetUInt16(&_storage[i].Value, &m_fieldMetadata[1]);
-            static_cast<TestField&>(m_rows[i * 3 + 2]).SetUInt16(&_storage[i].Max, &m_fieldMetadata[2]);
+            m_rows[i * 3 + 0] = TestField(&_storage[i].Skill, &m_fieldMetadata[0]);
+            m_rows[i * 3 + 1] = TestField(&_storage[i].Value, &m_fieldMetadata[1]);
+            m_rows[i * 3 + 2] = TestField(&_storage[i].Max, &m_fieldMetadata[2]);
         }
     }
 
