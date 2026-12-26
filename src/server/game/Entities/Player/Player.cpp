@@ -5511,6 +5511,33 @@ float Player::OCTRegenMPPerSpirit()
     return regen;
 }
 
+void Player::ApplyHasteRatingMod(CombatRating cr, float val, bool apply)
+{
+    switch (cr)
+    {
+        case CR_HASTE_MELEE:
+            ApplyAttackTimePercentMod(BASE_ATTACK, val, apply);
+            ApplyAttackTimePercentMod(OFF_ATTACK, val, apply);
+            break;
+        case CR_HASTE_RANGED:
+            ApplyAttackTimePercentMod(RANGED_ATTACK, val, apply);
+            break;
+        case CR_HASTE_SPELL:
+            ApplyCastTimePercentMod(val, apply);
+            break;
+        default:
+            break;
+    }
+}
+
+void Player::ApplyHasteRatingMods(bool apply)
+{
+    static constexpr CombatRating hasteRatings[] = { CR_HASTE_MELEE, CR_HASTE_RANGED, CR_HASTE_SPELL };
+    for (CombatRating cr : hasteRatings)
+        if (m_baseRatingValue[cr])
+            ApplyHasteRatingMod(cr, float(m_baseRatingValue[cr]) * GetRatingMultiplier(cr), apply);
+}
+
 void Player::ApplyRatingMod(CombatRating cr, int32 value, bool apply)
 {
     float oldRating = m_baseRatingValue[cr];
@@ -5519,27 +5546,8 @@ void Player::ApplyRatingMod(CombatRating cr, int32 value, bool apply)
     if (cr == CR_HASTE_MELEE || cr == CR_HASTE_RANGED || cr == CR_HASTE_SPELL)
     {
         float const mult = GetRatingMultiplier(cr);
-        float const oldVal = oldRating * mult;
-        float const newVal = m_baseRatingValue[cr] * mult;
-        switch (cr)
-        {
-            case CR_HASTE_MELEE:
-                ApplyAttackTimePercentMod(BASE_ATTACK, oldVal, false);
-                ApplyAttackTimePercentMod(OFF_ATTACK, oldVal, false);
-                ApplyAttackTimePercentMod(BASE_ATTACK, newVal, true);
-                ApplyAttackTimePercentMod(OFF_ATTACK, newVal, true);
-                break;
-            case CR_HASTE_RANGED:
-                ApplyAttackTimePercentMod(RANGED_ATTACK, oldVal, false);
-                ApplyAttackTimePercentMod(RANGED_ATTACK, newVal, true);
-                break;
-            case CR_HASTE_SPELL:
-                ApplyCastTimePercentMod(oldVal, false);
-                ApplyCastTimePercentMod(newVal, true);
-                break;
-            default:
-                break;
-        }
+        ApplyHasteRatingMod(cr, oldRating * mult, false);
+        ApplyHasteRatingMod(cr, m_baseRatingValue[cr] * mult, true);
     }
 
     UpdateRating(cr);

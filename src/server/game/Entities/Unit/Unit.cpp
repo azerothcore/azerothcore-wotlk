@@ -12459,20 +12459,26 @@ float Unit::GetWeaponDamageRange(WeaponAttackType attType, WeaponDamageRange typ
 
 void Unit::SetLevel(uint8 lvl, bool showLevelChange)
 {
+    Player* player = ToPlayer();
+    bool const refreshHaste = player && GetLevel() && lvl && GetLevel() != lvl;
+    if (refreshHaste)
+        player->ApplyHasteRatingMods(false);
+
     SetUInt32Value(UNIT_FIELD_LEVEL, lvl);
+
+    if (refreshHaste)
+        player->ApplyHasteRatingMods(true);
 
     // Xinef: unmark field bit update
     if (!showLevelChange)
         _changesMask.UnsetBit(UNIT_FIELD_LEVEL);
 
     // group update
-    if (IsPlayer() && ToPlayer()->GetGroup())
-        ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_LEVEL);
+    if (player && player->GetGroup())
+        player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_LEVEL);
 
-    if (IsPlayer())
-    {
+    if (player)
         sCharacterCache->UpdateCharacterLevel(GetGUID(), lvl);
-    }
 }
 
 void Unit::SetHealth(uint32 val)
