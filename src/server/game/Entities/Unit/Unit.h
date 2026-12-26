@@ -2087,7 +2087,7 @@ public:
     void SendPlaySpellVisual(uint32 id);
     void SendPlaySpellImpact(ObjectGuid guid, uint32 id);
 
-    void SendPetActionFeedback(uint8 msg) const;
+    void SendPetActionFeedback(uint8 msg, uint32 spellId = 0) const;
     void SendPetActionSound(PetAction action) const;
     void SendPetDismissSound() const;
     void SendPetAIReaction(ObjectGuid guid) const;

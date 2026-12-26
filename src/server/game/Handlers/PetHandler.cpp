@@ -26,6 +26,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "PetDefines.h"
 #include "PetPackets.h"
 #include "Player.h"
 #include "Spell.h"
@@ -356,13 +357,25 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
 
                 if (guid2)
                     unit_target = ObjectAccessor::GetUnit(*_player, guid2);
-                else if (!spellInfo->IsPositive())
-                    return;
-
-                for (uint32 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                else if (!spellInfo->IsPositive() && spellInfo->NeedsExplicitUnitTarget())
                 {
-                    if (spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_SRC_AREA_ENEMY || spellInfo->Effects[i].TargetA.GetTarget() == TARGET_UNIT_DEST_AREA_ENEMY || spellInfo->Effects[i].TargetA.GetTarget() == TARGET_DEST_DYNOBJ_ENEMY)
-                        return;
+                    // One order can go to several units, such as the two spirit wolves
+                    if (pet->GetGUID() == guid1)
+                        pet->SendPetActionFeedback(FEEDBACK_NOTHING_TO_ATT, spellId);
+
+                    return;
+                }
+
+                // The order carries no location, so an area is only possible at a unit target
+                if (!spellInfo->NeedsExplicitUnitTarget())
+                {
+                    for (SpellEffectInfo const& effect : spellInfo->GetEffects())
+                    {
+                        Targets const targetA = effect.TargetA.GetTarget();
+                        if (targetA == TARGET_UNIT_SRC_AREA_ENEMY || targetA == TARGET_UNIT_DEST_AREA_ENEMY
+                            || targetA == TARGET_DEST_DYNOBJ_ENEMY)
+                            return;
+                    }
                 }
 
                 TriggerCastFlags triggerCastFlags = TRIGGERED_NONE;

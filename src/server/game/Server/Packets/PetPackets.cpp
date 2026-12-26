@@ -16,6 +16,7 @@
  */
 
 #include "PetPackets.h"
+#include "PetDefines.h"
 
 void WorldPackets::Pet::DismissCritter::Read()
 {
@@ -57,6 +58,15 @@ WorldPacket const* WorldPackets::Pet::PetMode::Write()
     _worldPacket << uint8(ReactState);
     _worldPacket << uint8(CommandState);
     _worldPacket << uint16(Flags);
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::Pet::PetActionFeedback::Write()
+{
+    _worldPacket << uint8(Response);
+    if (Response == FEEDBACK_NOTHING_TO_ATT || Response == FEEDBACK_CANT_ATT_TARGET)
+        _worldPacket << uint32(SpellID);
+
     return &_worldPacket;
 }
 
