@@ -1444,13 +1444,20 @@ struct NamesProfanityEntry
     int32            Language;                              // 2
 };
 
+enum OverrideSpellDataFlags : uint32
+{
+    OVERRIDE_SPELL_DATA_FLAG_ALLOW_ITEMS        = 0x00000001,
+    OVERRIDE_SPELL_DATA_FLAG_ALLOW_ATTACK       = 0x00000002,
+    OVERRIDE_SPELL_DATA_FLAG_ALLOW_OTHER_SPELLS = 0x00000004
+};
+
 #define MAX_OVERRIDE_SPELL 10
 
 struct OverrideSpellDataEntry
 {
     uint32      id;                                         // 0
     uint32      spellId[MAX_OVERRIDE_SPELL];                // 1-10
-    //uint32    flags;                                      // 11
+    uint32      flags;                                      // 11
 };
 
 struct PowerDisplayEntry
