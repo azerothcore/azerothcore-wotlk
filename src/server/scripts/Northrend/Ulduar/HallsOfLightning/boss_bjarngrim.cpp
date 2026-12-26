@@ -16,16 +16,19 @@
  */
 
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "CreatureScript.h"
 #include "Duration.h"
 #include "EventMap.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Random.h"
 #include "ScriptedCreature.h"
 #include "ScriptedEscortAI.h"
 #include "TemporarySummon.h"
+#include "Unit.h"
 #include "halls_of_lightning.h"
 
 enum BjarngrimSpells
@@ -53,7 +56,7 @@ enum BjarngrimSpells
 
     // OTHER SPELLS
     SPELL_CHARGE_UP                     = 52098,      // only used when starting walk from one platform to the other
-    SPELL_TEMPORARY_ELECTRICAL_CHARGE   = 52092,
+    SPELL_TEMPORARY_ELECTRICAL_CHARGE   = 52092,      // also cast by spell_linked_spell when Charge Up ends
 
     // STORMFORGED LIEUTENANT
     SPELL_ARC_WELD                      = 59085,
@@ -125,9 +128,6 @@ enum BjarngrimTexts
     SAY_BERSERKER_STANCE                = 3,
     SAY_SLAY                            = 4,
     SAY_DEATH                           = 5,
-    EMOTE_DEFENSIVE_STANCE              = 6,
-    EMOTE_BATTLE_STANCE                 = 7,
-    EMOTE_BERSERKER_STANCE              = 8,
 };
 
 struct boss_bjarngrim : public npc_escortAI
