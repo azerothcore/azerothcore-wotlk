@@ -1878,6 +1878,9 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
         player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell, false, nullptr, &storedItems);
         for (uint32 storedItemId : storedItems)
             ExecuteLogEffectCreateItem(effIndex, storedItemId);
+
+        if (!itemId && !storedItems.empty())
+            player->UpdateCraftSkill(m_spellInfo->Id);
     }
     else if (createdItemId)
         ExecuteLogEffectCreateItem(effIndex, createdItemId);
