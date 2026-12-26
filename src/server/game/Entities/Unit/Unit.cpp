@@ -7858,6 +7858,12 @@ void Unit::SetOwnerGUID(ObjectGuid owner)
     RemoveFieldNotifyFlag(UF_FLAG_OWNER);
 }
 
+uint8 Unit::GetLevelForAuraRank() const
+{
+    Unit const* owner = GetOwner();
+    return owner ? owner->GetLevel() : GetLevel();
+}
+
 Unit* Unit::GetOwner() const
 {
     if (ObjectGuid ownerGUID = GetOwnerGUID())
