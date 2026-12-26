@@ -17,8 +17,10 @@
 
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "Duration.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
 #include "SpellAuras.h"
@@ -70,8 +72,10 @@ enum Texts
     TEXT_SOO_ROO_1                          = 1,
     TEXT_ELDER_KEKEK_1                      = 1,
 
+    TEXT_ALEXSTRASZA_1                      = 1,
     TEXT_ALEXSTRASZA_2                      = 2,
     TEXT_KRASUS_8                           = 8,
+    TEXT_KRASUS_9                           = 9,
 };
 
 enum Quests
@@ -103,6 +107,8 @@ enum Quests
     QUEST_HOME_OF_THE_BEAR_MEN              = 13930,
     QUEST_THE_DRAGON_QUEEN_ORACLE           = 13954,
     QUEST_THE_DRAGON_QUEEN_WOLVAR           = 13955,
+    QUEST_KEY_TO_FOCUSING_IRIS              = 13372,
+    QUEST_HEROIC_KEY_TO_FOCUSING_IRIS       = 13375,
 };
 
 enum Areatriggers
@@ -634,6 +640,10 @@ enum eAlexstrasza
 {
     SPELL_KEY_TO_FOCUSING_IRIS            = 60989,
     SPELL_HEROIC_KEY_TO_FOCUSING_IRIS     = 60992,
+    SPELL_THE_LIFE_BINDING                = 4294,
+
+    PHASE_ORACLE_ORPHAN_REPLY             = 5,
+    PHASE_ORACLE_CREDIT                   = 6,
 };
 
 struct npc_alexstraza_the_lifebinder : public ScriptedAI
@@ -656,6 +666,28 @@ struct npc_alexstraza_the_lifebinder : public ScriptedAI
             default:
                 break;
         }
+    }
+
+    void sQuestReward(Player* player, Quest const* quest, uint32 /*opt*/) override
+    {
+        if (quest->GetQuestId() != QUEST_KEY_TO_FOCUSING_IRIS &&
+            quest->GetQuestId() != QUEST_HEROIC_KEY_TO_FOCUSING_IRIS)
+            return;
+
+        if (Creature* krasus = me->FindNearestCreature(NPC_KRASUS, 10.0f))
+            krasus->AI()->Talk(TEXT_KRASUS_9, player);
+
+        DoCast(player, SPELL_THE_LIFE_BINDING);
+
+        me->m_Events.AddEventAtOffset([this]()
+        {
+            Talk(TEXT_ALEXSTRASZA_1);
+
+            // The channel left her facing the player. Don't turn her back during a later turn-in's channel,
+            // or while the Children's Week scene has her facing the Oracle orphan
+            if (!me->HasSpellFocus() && phase != PHASE_ORACLE_ORPHAN_REPLY && phase != PHASE_ORACLE_CREDIT)
+                me->SetFacingTo(me->GetHomePosition().GetOrientation());
+        }, 6600ms);
     }
 
     void Reset() override
@@ -745,11 +777,11 @@ struct npc_alexstraza_the_lifebinder : public ScriptedAI
                     me->SetFacingToObject(orphan);
                     timer = 5000;
                     break;
-                case 5:
+                case PHASE_ORACLE_ORPHAN_REPLY:
                     orphan->AI()->Talk(TEXT_ORACLE_ORPHAN_14);
                     timer = 5000;
                     break;
-                case 6:
+                case PHASE_ORACLE_CREDIT:
                     me->SetStandState(UNIT_STAND_STATE_STAND);
                     me->SetOrientation(me->GetHomePosition().GetOrientation());
                     player->GroupEventHappens(QUEST_THE_DRAGON_QUEEN_ORACLE, me);
