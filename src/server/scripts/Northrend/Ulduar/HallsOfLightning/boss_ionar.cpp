@@ -29,6 +29,7 @@
 #include "SpellInfo.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "TemporarySummon.h"
 #include "ThreatManager.h"
 #include "Unit.h"
 #include "halls_of_lightning.h"
