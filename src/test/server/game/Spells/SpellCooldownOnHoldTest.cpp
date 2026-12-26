@@ -419,6 +419,23 @@ TEST_F(SpellCooldownOnHoldTest, UnfinishedRitualLeavesNoPortalAndNoCooldown)
     EXPECT_FALSE(player->GetSpellHistory()->HasCooldown(sSpellMgr->AssertSpellInfo(TEST_SPELL_RITUAL)));
     ASSERT_FALSE(CooldownPacketCapture::Sent.empty());
     EXPECT_EQ(CooldownPacketCapture::Sent.back(), SMSG_CLEAR_COOLDOWN);
+
+    // with all participants the portal completes the ritual some seconds later, also without the channel
+    channel = StartRitualChannel();
+    ASSERT_NE(channel, nullptr);
+    GameObject* portal = player->GetGameObject(TEST_SPELL_RITUAL);
+    ASSERT_NE(portal, nullptr);
+    const_cast<GameObjectTemplate*>(portal->GetGOInfo())->summoningRitual.reqParticipants = portal->GetUniqueUseCount();
+    CooldownPacketCapture::Sent.clear();
+
+    channel->finish(true);
+
+    EXPECT_EQ(player->GetGameObject(TEST_SPELL_RITUAL), portal);
+    EXPECT_TRUE(CooldownPacketCapture::Sent.empty());
+
+    player->RemoveGameObject(portal, true);
+    EXPECT_EQ(CooldownPacketCapture::Sent, std::vector<uint16>{ SMSG_COOLDOWN_EVENT });
+    EXPECT_TRUE(player->GetSpellHistory()->HasCooldown(sSpellMgr->AssertSpellInfo(TEST_SPELL_RITUAL)));
 }
 
 // Unit::_UpdateSpells deletes a portal whose time is over without a cooldown message, this also ends the channel

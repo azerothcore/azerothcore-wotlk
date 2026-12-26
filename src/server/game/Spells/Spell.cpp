@@ -4844,15 +4844,22 @@ void Spell::finish(bool ok)
     {
         if (unitCaster->IsPlayer() && m_spellInfo->IsChanneled() && m_spellInfo->IsCooldownStartedOnEvent())
         {
-            // nobody finished the ritual: the portal would start the cooldown when it despawns
-            if (GameObject* portal = unitCaster->GetGameObject(m_spellInfo->Id))
-                if (portal->GetGoType() == GAMEOBJECT_TYPE_SUMMONING_RITUAL)
+            GameObject* portal = unitCaster->GetGameObject(m_spellInfo->Id);
+            if (portal && portal->GetGoType() != GAMEOBJECT_TYPE_SUMMONING_RITUAL)
+                portal = nullptr;
+
+            // with all participants the portal completes the ritual without the channel and starts the cooldown
+            if (!portal || portal->GetUniqueUseCount() < portal->GetGOInfo()->summoningRitual.reqParticipants)
+            {
+                // nobody finished the ritual: the portal would start the cooldown when it despawns
+                if (portal)
                     unitCaster->RemoveGameObject(portal, true);
 
-            // the client holds the cooldown since the cast, there may be no entry here
-            Player* player = unitCaster->ToPlayer();
-            player->GetSpellHistory()->ResetCooldown(m_spellInfo->Id);
-            player->SendClearCooldown(m_spellInfo->Id, player);
+                // the client holds the cooldown since the cast, there may be no entry here
+                Player* player = unitCaster->ToPlayer();
+                player->GetSpellHistory()->ResetCooldown(m_spellInfo->Id);
+                player->SendClearCooldown(m_spellInfo->Id, player);
+            }
         }
     }
     else
