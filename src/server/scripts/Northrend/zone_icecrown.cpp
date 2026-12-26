@@ -30,10 +30,8 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
-#include <G3D/Vector3.h>
 #include <algorithm>
 #include <list>
-#include <vector>
 
 enum eBKG
 {
@@ -1080,6 +1078,7 @@ enum infraGreenBomberQuests
 
     SPELL_CHARGE_SHIELD         = 59061,
     SPELL_INFRA_GREEN_SHIELD    = 59288,
+    SPELL_SHIELD_RECENTLY_HIT   = 59290,
 
     SPELL_BURNING               = 61171,
     SPELL_COSMETIC_FIRE         = 51195,
@@ -1175,16 +1174,43 @@ class spell_charge_shield_bomber_aura : public AuraScript
 {
     PrepareAuraScript(spell_charge_shield_bomber_aura);
 
+    bool Validate(SpellInfo const* /*spellInfo*/) override
+    {
+        return ValidateSpellInfo({ SPELL_SHIELD_RECENTLY_HIT });
+    }
+
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
     {
-        // Unlimited in total, the limit per attack is calculated in Absorb
+        // Unlimited in total, the part of each attack is calculated in Absorb
         amount = -1;
     }
 
-    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& /*dmgInfo*/, uint32& absorbAmount)
+    void Absorb(AuraEffect* /*aurEff*/, DamageInfo& dmgInfo, uint32& absorbAmount)
     {
-        absorbAmount = GetSpellInfo()->Effects[EFFECT_0].CalcValue() * GetStackAmount();
-        ModStackAmount(-1);
+        // Sniffed: 50% up to 25 charges, 60% up to 50, 70% up to 75, then 5% more every 5 charges, 100% from 96
+        uint32 const charges = GetStackAmount();
+        uint32 const absorbPct = charges > 75 ? (charges + 4) / 5 * 5 : 50 + (charges - 1) / 25 * 10;
+        absorbAmount = CalculatePct(dmgInfo.GetDamage(), absorbPct);
+
+        // Fitted to the sniffs: 2 charges for hits of 6,800 to 9,200, 3 for hits of 10,500 to 13,500
+        int32 lostCharges = 1 + int32(dmgInfo.GetDamage() / 5000);
+
+        // Sniffed: one more when the hit visual is shown. When retail shows it is a guess: if it is not active yet
+        Unit* bomber = GetUnitOwner();
+        if (!bomber->HasAura(SPELL_SHIELD_RECENTLY_HIT))
+        {
+            bomber->CastSpell(bomber, SPELL_SHIELD_RECENTLY_HIT, true);
+            ++lostCharges;
+        }
+
+        ModStackAmount(-lostCharges);
+    }
+
+    void HandlePeriodic(AuraEffect const* /*aurEff*/)
+    {
+        // The stations ride the bomber and copy its charges
+        if (!GetUnitOwner()->GetVehicle())
+            ModStackAmount(-1);
     }
 
     void Register() override
@@ -1193,6 +1219,8 @@ class spell_charge_shield_bomber_aura : public AuraScript
         {
             DoEffectCalcAmount += AuraEffectCalcAmountFn(spell_charge_shield_bomber_aura::CalculateAmount, EFFECT_0, SPELL_AURA_SCHOOL_ABSORB);
             OnEffectAbsorb += AuraEffectAbsorbFn(spell_charge_shield_bomber_aura::Absorb, EFFECT_0);
+            OnEffectPeriodic += AuraEffectPeriodicFn(spell_charge_shield_bomber_aura::HandlePeriodic,
+                EFFECT_2, SPELL_AURA_PERIODIC_DUMMY);
         }
     }
 };
@@ -1243,63 +1271,47 @@ class spell_anti_air_rocket_bomber : public SpellScript
 {
     PrepareSpellScript(spell_anti_air_rocket_bomber);
 
-    void StoreEnemies(std::list<WorldObject*>& targets)
+    void StoreDestination()
     {
-        for (WorldObject const* target : targets)
-            _enemies.push_back(target->GetGUID());
+        if (WorldLocation const* dest = GetExplTargetDest())
+            _destination.Relocate(*dest);
+    }
+
+    void SelectEnemy(std::list<WorldObject*>& targets)
+    {
+        if (!targets.empty())
+            _enemyGUID = (*std::min_element(targets.begin(), targets.end(),
+                Acore::ObjectDistanceOrderPred(GetCaster())))->GetGUID();
     }
 
     void HandleDummy(SpellEffIndex effIndex)
     {
         PreventHitDefaultEffect(effIndex);
-        WorldLocation const* loc = GetExplTargetDest();
-        if (!loc)
+        if (!GetExplTargetDest())
             return;
 
+        // The rocket detonates on an enemy in front of the turret. Without one it flies to the destination sent by the
+        // client, which is farther than the 100 yards the core limits the trajectory to.
         Unit* caster = GetCaster();
-        G3D::Vector3 const start(caster->GetPositionX(), caster->GetPositionY(), caster->GetPositionZ());
-        G3D::Vector3 const path = G3D::Vector3(loc->GetPositionX(), loc->GetPositionY(), loc->GetPositionZ()) - start;
-        float const pathLength = path.length();
-        if (pathLength <= 0.0f)
-            return;
+        Position dest = _destination;
+        if (Unit const* enemy = ObjectAccessor::GetUnit(*caster, _enemyGUID))
+            dest = enemy->GetPosition();
 
-        G3D::Vector3 const direction = path / pathLength;
-        float distance = std::min(pathLength, GetSpellInfo()->GetMaxRange());
-
-        // Deviates from the client text, which says the rocket detonates after 100 yards: the enemies attack from
-        // 40 yards or less, where that blast cannot hit them, so explode on the first enemy in the path instead.
-        // The core missile collision skips them, they lack CREATURE_TYPE_FLAG_COLLIDE_WITH_MISSILES.
-        for (ObjectGuid const& guid : _enemies)
-        {
-            Unit const* enemy = ObjectAccessor::GetUnit(*caster, guid);
-            if (!enemy)
-                continue;
-
-            G3D::Vector3 const enemyCenter(enemy->GetPositionX(), enemy->GetPositionY(),
-                enemy->GetPositionZ() + enemy->GetCollisionHeight() / 2.0f);
-            G3D::Vector3 const toEnemy = enemyCenter - start;
-            float const along = toEnemy.dot(direction);
-            if (along <= 0.0f || along >= distance)
-                continue;
-
-            float const size = std::max(enemy->GetCombatReach(), 1.0f);
-            if (toEnemy.squaredLength() - along * along <= size * size)
-                distance = along;
-        }
-
-        G3D::Vector3 const dest = start + direction * distance;
-        caster->CastSpell(dest.x, dest.y, dest.z, GetSpellInfo()->Effects[effIndex].CalcValue(), true);
+        caster->CastSpell(dest.GetPositionX(), dest.GetPositionY(), dest.GetPositionZ(),
+            GetSpellInfo()->Effects[effIndex].CalcValue(), true);
     }
 
     void Register() override
     {
-        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_anti_air_rocket_bomber::StoreEnemies,
+        BeforeCast += SpellCastFn(spell_anti_air_rocket_bomber::StoreDestination);
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_anti_air_rocket_bomber::SelectEnemy,
             EFFECT_1, TARGET_UNIT_CONE_ENEMY_24);
         OnEffectLaunch += SpellEffectFn(spell_anti_air_rocket_bomber::HandleDummy, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
 
 private:
-    std::vector<ObjectGuid> _enemies;
+    Position _destination;
+    ObjectGuid _enemyGUID;
 };
 
 class npc_infra_green_bomber_generic : public CreatureScript
@@ -1341,6 +1353,7 @@ public:
             me->AddUnitMovementFlag(MOVEMENTFLAG_FLYING);
             me->SetSpeed(MOVE_FLIGHT, 0.1f);
             me->SetFaction(player->GetFaction());
+            me->CastCustomSpell(SPELL_INFRA_GREEN_SHIELD, SPELLVALUE_AURA_STACK, 100, me, true);
         }
 
         void DamageTaken(Unit* who, uint32& damage, DamageEffectType, SpellSchoolMask) override
