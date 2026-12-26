@@ -17178,7 +17178,7 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
         if (cachePos)
             dataAdjustedPos.ApplyOffset(cachePos);
 
-        PatchValuesUpdate(*data, dataAdjustedPos, target);
+        PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
 
         return;
     }
@@ -17275,12 +17275,13 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
     if (cachePos)
         dataAdjustedPos.ApplyOffset(cachePos);
 
-    PatchValuesUpdate(*data, dataAdjustedPos, target);
+    PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
 
     _valuesUpdateCache.insert(std::pair<uint64, BuildValuesCachedBuffer>(cacheKey, std::move(cacheValue)));
 }
 
-void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target)
+void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
+    uint32 visibleFlag)
 {
     Creature const* creature = ToCreature();
 
@@ -17375,6 +17376,9 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
         if (dynamicFlags & UNIT_DYNFLAG_TRACK_UNIT)
             if (!HasAuraTypeWithCaster(SPELL_AURA_MOD_STALKED, target->GetGUID()))
                 dynamicFlags &= ~UNIT_DYNFLAG_TRACK_UNIT;
+
+        if (!(visibleFlag & UF_FLAG_SPECIAL_INFO))
+            dynamicFlags &= ~UNIT_DYNFLAG_SPECIALINFO;
 
         valuesUpdateBuf.put(posPointers.UnitDynamicFlagsPos, dynamicFlags);
     }
