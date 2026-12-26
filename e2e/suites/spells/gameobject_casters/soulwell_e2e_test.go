@@ -17,8 +17,10 @@ const (
 	spellCreateFelHealthstone uint32 = 58890
 	itemFelHealthstone        uint32 = 36892
 
-	spellInvisibility     uint32 = 32612
-	spellArenaPreparation uint32 = 32727 // an invisibility aura the core never removes early
+	spellInvisibility uint32 = 32612
+	// An invisibility aura RemoveAurasByType can't remove. Outside an arena its script ends it within
+	// about 3 seconds.
+	spellArenaPreparation uint32 = 32727
 
 	// The healthstone spell reaches 5 yards plus the combat reach of both players.
 	warlockDistance float32 = 25
@@ -69,33 +71,37 @@ func TestAC_29328_SoulwellCastsHealthstone(t *testing.T) {
 		{name: "clicker invisible", aura: spellInvisibility},
 		{name: "clicker in arena preparation", aura: spellArenaPreparation},
 	} {
-		if err := clicker.World.SetTarget(clicker.World.CharGUID()); err != nil {
-			e2eharness.HarnessFailf(t, "%s: target self: %v", tc.name, err)
-		}
-		e2eharness.MustGM(t, clicker.World, fmt.Sprintf(".additem %d -1", itemFelHealthstone))
-		if tc.aura != 0 {
-			e2eharness.MustGM(t, clicker.World, fmt.Sprintf(".aura %d", tc.aura))
-			e2eharness.WaitAura(t, clicker.World, tc.aura, 5*time.Second)
-		}
-		clicker.FlushWorld(t)
-		clicker.DrainItemPushes()
-		watch.forgetCasts(spellCreateFelHealthstone)
+		t.Run(tc.name, func(t *testing.T) {
+			if err := clicker.World.SetTarget(clicker.World.CharGUID()); err != nil {
+				e2eharness.HarnessFailf(t, "target self: %v", err)
+			}
+			e2eharness.MustGM(t, clicker.World, fmt.Sprintf(".additem %d -1", itemFelHealthstone))
+			if tc.aura != 0 {
+				e2eharness.MustGM(t, clicker.World, fmt.Sprintf(".aura %d", tc.aura))
+				defer e2eharness.MustGM(t, clicker.World, fmt.Sprintf(".unaura %d", tc.aura))
+				e2eharness.WaitAura(t, clicker.World, tc.aura, 5*time.Second)
+			}
+			clicker.FlushWorld(t)
+			clicker.DrainItemPushes()
+			watch.forgetCasts(spellCreateFelHealthstone)
 
-		clicker.GameObjectUse(t, soulwell)
-		if _, err := clicker.WaitItemPushEntry(itemFelHealthstone, 5*time.Second); err != nil {
-			e2eharness.ConfirmedBugf(t, 29328, "%s: clicking the Soulwell 0x%X gave no Fel Healthstone (%d): %v",
-				tc.name, soulwell, itemFelHealthstone, err)
-		}
-		if !watch.waitCast(spellCreateFelHealthstone, 2*time.Second) {
-			e2eharness.HarnessFailf(t, "%s: got a stone but saw no SMSG_SPELL_GO for %d", tc.name, spellCreateFelHealthstone)
-		}
-		if caster := watch.lastCaster(spellCreateFelHealthstone); caster != soulwell {
-			e2eharness.Assertf(t, "%s: 0x%X cast the healthstone spell %d, not the Soulwell 0x%X",
-				tc.name, caster, spellCreateFelHealthstone, soulwell)
-		}
-		if tc.aura != 0 {
-			e2eharness.MustGM(t, clicker.World, fmt.Sprintf(".unaura %d", tc.aura))
-		}
-		t.Logf("PASS %s: the Soulwell 0x%X gave a Fel Healthstone", tc.name, soulwell)
+			clicker.GameObjectUse(t, soulwell)
+			if _, err := clicker.WaitItemPushEntry(itemFelHealthstone, 5*time.Second); err != nil {
+				e2eharness.ConfirmedBugf(t, 29328, "clicking the Soulwell 0x%X gave no Fel Healthstone (%d): %v",
+					soulwell, itemFelHealthstone, err)
+			}
+			if tc.aura != 0 && !clicker.HasAura(tc.aura) {
+				e2eharness.Preconditionf(t, "aura %d was gone by the time the stone arrived, so the click may "+
+					"have been judged without it", tc.aura)
+			}
+			if !watch.waitCast(spellCreateFelHealthstone, 2*time.Second) {
+				e2eharness.HarnessFailf(t, "got a stone but saw no SMSG_SPELL_GO for %d", spellCreateFelHealthstone)
+			}
+			if caster := watch.lastCaster(spellCreateFelHealthstone); caster != soulwell {
+				e2eharness.Assertf(t, "0x%X cast the healthstone spell %d, not the Soulwell 0x%X",
+					caster, spellCreateFelHealthstone, soulwell)
+			}
+			t.Logf("PASS the Soulwell 0x%X gave a Fel Healthstone", soulwell)
+		})
 	}
 }
