@@ -269,7 +269,7 @@ namespace
         _configOptions.emplace(optionName, optionKey);
     }
 
-    bool ParseFile(std::string const& file, bool isOptional, bool isReload)
+    bool ParseFile(std::string const& file, bool isOptional, bool isReload, bool allowEmpty = false)
     {
         std::ifstream in(file);
 
@@ -342,6 +342,11 @@ namespace
         // No lines read
         if (!count)
         {
+            // A defaults layer already supplied every option; this file is allowed to only
+            // contain comments/sections (i.e. override nothing).
+            if (allowEmpty)
+                return true;
+
             ConfigSeverity severity = isOptional ? ConfigSeverity::Skip : _policy.missingFileSeverity;
             LogWithSeverity(severity, file, "> Config::LoadFile: Empty file '{}'", file);
             // Treat SKIP as a successful no-op
@@ -357,11 +362,11 @@ namespace
         return true;
     }
 
-    bool LoadFile(std::string const& file, bool isOptional, bool isReload)
+    bool LoadFile(std::string const& file, bool isOptional, bool isReload, bool allowEmpty = false)
     {
         try
         {
-            return ParseFile(file, isOptional, isReload);
+            return ParseFile(file, isOptional, isReload, allowEmpty);
         }
         catch (std::exception const& e)
         {
@@ -461,13 +466,16 @@ bool ConfigMgr::LoadInitial(std::string const& file, bool isReload /*= false*/)
     // every option; the main file below then only needs to contain the options being overridden.
     std::string const distFile = file + ".dist";
     std::ifstream distStream(distFile);
+    bool hasDefaults = false;
     if (distStream.good())
     {
         distStream.close();
-        LoadFile(distFile, false, isReload);
+        hasDefaults = LoadFile(distFile, false, isReload);
     }
 
-    return LoadFile(file, false, isReload);
+    // When the defaults layer above loaded successfully, the main file is allowed to override
+    // nothing at all (e.g. contain only comments) instead of being treated as an empty config.
+    return LoadFile(file, false, isReload, hasDefaults);
 }
 
 bool ConfigMgr::LoadAdditionalFile(std::string file, bool isOptional /*= false*/, bool isReload /*= false*/)
