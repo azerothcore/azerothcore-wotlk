@@ -3951,6 +3951,8 @@ void Unit::_DeleteRemovedAuras()
         delete m_removedAuras.front();
         m_removedAuras.pop_front();
     }
+
+    _modAuras.PruneEmpty();
 }
 
 void Unit::_UpdateSpells(uint32 time)
@@ -4948,9 +4950,9 @@ void Unit::_RemoveNoStackAurasDueToAura(Aura* aura, bool owned)
 void Unit::_RegisterAuraEffect(AuraEffect* aurEff, bool apply)
 {
     if (apply)
-        m_modAuras[aurEff->GetAuraType()].push_back(aurEff);
+        _modAuras.Add(aurEff->GetAuraType(), aurEff);
     else
-        m_modAuras[aurEff->GetAuraType()].erase(std::remove(m_modAuras[aurEff->GetAuraType()].begin(), m_modAuras[aurEff->GetAuraType()].end(), aurEff), m_modAuras[aurEff->GetAuraType()].end());
+        _modAuras.Remove(aurEff->GetAuraType(), aurEff);
 }
 
 // All aura base removes should go threw this function!
@@ -5401,10 +5403,11 @@ void Unit::RemoveAurasDueToItemSpell(uint32 spellId, ObjectGuid castItemGuid)
 void Unit::RemoveAurasByType(AuraType auraType, ObjectGuid casterGUID, Aura* except, bool negative, bool positive)
 {
     // simple check if list is empty
-    if (m_modAuras[auraType].empty())
+    if (!HasAuraType(auraType))
         return;
 
-    for (AuraEffectList::iterator iter = m_modAuras[auraType].begin(); iter != m_modAuras[auraType].end();)
+    AuraEffectList const& auraList = GetAuraEffectsByType(auraType);
+    for (AuraEffectList::const_iterator iter = auraList.begin(); iter != auraList.end();)
     {
         Aura* aura = (*iter)->GetBase();
         AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID());
@@ -5416,7 +5419,7 @@ void Unit::RemoveAurasByType(AuraType auraType, ObjectGuid casterGUID, Aura* exc
             uint32 removedAuras = m_removedAurasCount;
             RemoveAura(aurApp);
             if (m_removedAurasCount > removedAuras)
-                iter = m_modAuras[auraType].begin();
+                iter = auraList.begin();
         }
     }
 }
@@ -6060,11 +6063,6 @@ bool Unit::HasAura(uint32 spellId, ObjectGuid casterGUID, ObjectGuid itemCasterG
     return false;
 }
 
-bool Unit::HasAuraType(AuraType auraType) const
-{
-    return (!m_modAuras[auraType].empty());
-}
-
 bool Unit::HasAuraTypeWithCaster(AuraType auratype, ObjectGuid caster) const
 {
     AuraEffectList const& mTotalAuraList = GetAuraEffectsByType(auratype);
@@ -6193,7 +6191,8 @@ uint32 Unit::GetDiseasesByCaster(ObjectGuid casterGUID, uint8 mode)
     uint32 diseases = 0;
     for (uint8 index = 0; diseaseAuraTypes[index] != SPELL_AURA_NONE; ++index)
     {
-        for (AuraEffectList::iterator i = m_modAuras[diseaseAuraTypes[index]].begin(); i != m_modAuras[diseaseAuraTypes[index]].end();)
+        AuraEffectList const& auraList = GetAuraEffectsByType(diseaseAuraTypes[index]);
+        for (AuraEffectList::const_iterator i = auraList.begin(); i != auraList.end();)
         {
             // Get auras with disease dispel type by caster
             if ((*i)->GetSpellInfo()->Dispel == DISPEL_DISEASE
@@ -6204,7 +6203,7 @@ uint32 Unit::GetDiseasesByCaster(ObjectGuid casterGUID, uint8 mode)
                 if (mode == 1)
                 {
                     RemoveAura((*i)->GetId(), (*i)->GetCasterGUID());
-                    i = m_modAuras[diseaseAuraTypes[index]].begin();
+                    i = auraList.begin();
                     continue;
                 }
                 // used for glyph of scourge strike
@@ -16599,7 +16598,8 @@ void Unit::CastDelayedSpellWithPeriodicAmount(Unit* caster, uint32 spellId, Aura
     uint8 effectIndex, TriggerCastFlags extraTriggerFlags)
 {
     AuraEffect* aurEff = nullptr;
-    for (AuraEffectList::iterator i = m_modAuras[auraType].begin(); i != m_modAuras[auraType].end(); ++i)
+    AuraEffectList const& auraList = GetAuraEffectsByType(auraType);
+    for (AuraEffectList::const_iterator i = auraList.begin(); i != auraList.end(); ++i)
     {
         aurEff = *i;
         if (aurEff->GetCasterGUID() != caster->GetGUID() || aurEff->GetId() != spellId || aurEff->GetEffIndex() != effectIndex || !aurEff->GetTotalTicks())
