@@ -20,6 +20,7 @@
 #include "BattlegroundAB.h"
 #include "BattlegroundMgr.h"
 #include "Corpse.h"
+#include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "GameGraveyard.h"
 #include "MovementGenerator.h"
@@ -28,9 +29,11 @@
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "Spell.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -41,6 +44,8 @@ namespace
 constexpr uint32 TEST_ZONE_ID        = 65001;
 constexpr uint32 TEST_BG_INSTANCE_ID = 9877;
 constexpr uint32 TEST_MODEL_ID       = 98766;
+
+constexpr uint32 REMOVE_INSIGNIA     = 22027;
 
 constexpr uint32 GRAVEYARD_NEAR      = 990001;
 constexpr uint32 GRAVEYARD_FAR       = 990002;
@@ -208,6 +213,17 @@ protected:
         return player;
     }
 
+    bool IsRemoveInsigniaTarget(Corpse* corpse)
+    {
+        std::unique_ptr<SpellInfo> info = SpellInfoBuilder()
+            .WithId(REMOVE_INSIGNIA)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_SKIN_PLAYER_CORPSE)
+            .BuildUnique();
+        Spell spell(Viewer, info.get(), TRIGGERED_NONE);
+        spell.m_targets.SetCorpseTarget(corpse);
+        return spell.CheckEffectTarget(Actor, EFFECT_0);
+    }
+
     void JoinBattleground(std::unique_ptr<Battleground> bg, bool arena, TeamId bgTeamId)
     {
         Bg = std::move(bg);
@@ -343,4 +359,75 @@ TEST_F(PlayerDeathReleaseTest, ResurrectionWithoutReleaseTellsEveryoneToDropMiss
 
     EXPECT_EQ(Sent(Actor, SMSG_PRE_RESURRECT).size(), 1u);
     EXPECT_EQ(Sent(Viewer, SMSG_PRE_RESURRECT).size(), 1u);
+}
+
+// The PvP flags are the state of the owner at the release. The bones keep the flags of the corpse, except for the
+// lootable flag when the insignia was taken.
+TEST_F(PlayerDeathReleaseTest, BonesKeepTheFlagsOfTheCorpse)
+{
+    struct Case
+    {
+        uint8 PvPState;
+        uint32 PlayerFlags;
+        bool Lootable;
+        bool Insignia;
+        uint32 CorpseFlags;
+        uint32 BonesFlags;
+    };
+
+    constexpr uint8 PVP = UNIT_BYTE2_FLAG_PVP;
+    constexpr uint8 FFA = UNIT_BYTE2_FLAG_FFA_PVP;
+    constexpr uint32 HELM = PLAYER_FLAGS_HIDE_HELM;
+    constexpr uint32 CLOAK = PLAYER_FLAGS_HIDE_CLOAK;
+    Case const cases[] =
+    {
+        { 0,         0,            false, false, 0x00, 0x01 },
+        { PVP,       0,            false, false, 0x04, 0x05 },
+        { PVP | FFA, 0,            false, false, 0x44, 0x45 },
+        { 0,         HELM,         false, false, 0x08, 0x09 },
+        { PVP,       CLOAK,        false, false, 0x14, 0x15 },
+        { PVP,       HELM | CLOAK, false, false, 0x1C, 0x1D },
+        { PVP,       0,            true,  false, 0x24, 0x25 },
+        { PVP,       0,            true,  true,  0x24, 0x05 },
+        { PVP,       HELM | CLOAK, true,  true,  0x3C, 0x1D }
+    };
+
+    // Deleting a corpse queues a statement
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    // Corpses are saved to the database elsewhere
+    GetTestMap()->SetMapType(MAP_BATTLEGROUND);
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DEATH_BONES_BG_OR_ARENA)).WillByDefault(Return(true));
+    // Bones only appear in a loaded grid
+    GetTestMap()->LoadGrid(Actor->GetPositionX(), Actor->GetPositionY());
+
+    for (Case const& test : cases)
+    {
+        SCOPED_TRACE(testing::Message() << "corpse flags " << test.CorpseFlags << ", insignia " << test.Insignia);
+        Actor->SetByteValue(UNIT_FIELD_BYTES_2, 1, test.PvPState);
+        Actor->RemovePlayerFlag(PlayerFlags(HELM | CLOAK));
+        Actor->SetPlayerFlag(PlayerFlags(test.PlayerFlags));
+        Die();
+        Actor->BuildPlayerRepop();
+        // Later changes of the owner don't matter
+        Actor->SetByteValue(UNIT_FIELD_BYTES_2, 1, test.PvPState ? 0 : PVP);
+
+        Corpse* corpse = Actor->GetCorpse();
+        ASSERT_NE(corpse, nullptr);
+        // The release sets it in battlegrounds and Wintergrasp
+        if (test.Lootable)
+            corpse->SetFlag(CORPSE_FIELD_FLAGS, CORPSE_FLAG_LOOTABLE);
+        EXPECT_EQ(corpse->GetUInt32Value(CORPSE_FIELD_FLAGS), test.CorpseFlags);
+        EXPECT_EQ(IsRemoveInsigniaTarget(corpse), test.Lootable);
+
+        Corpse* bones = GetTestMap()->ConvertCorpseToBones(Actor->GetGUID(), test.Insignia);
+        ASSERT_NE(bones, nullptr);
+        EXPECT_EQ(bones->GetUInt32Value(CORPSE_FIELD_FLAGS), test.BonesFlags);
+        EXPECT_FALSE(IsRemoveInsigniaTarget(bones));
+
+        GetTestMap()->RemoveCorpse(bones);
+        delete bones;
+    }
+
+    while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+        delete operation;
 }

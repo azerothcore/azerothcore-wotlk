@@ -694,12 +694,14 @@ void FlightPathMovementGenerator::DoInitialize(Player* player)
 
 void FlightPathMovementGenerator::DoFinalize(Player* player)
 {
+    // a teleport or a logout can end the flight, too
+    bool const landed = player->IsInWorld() && player->movespline->Finalized() && !i_path.empty() &&
+        i_currentNode >= i_path.size() - 1;
+
     // remove flag to prevent send object build movement packets for flight state and crash (movement generator already not at top of stack)
     player->ClearUnitState(UNIT_STATE_IN_FLIGHT);
 
-    player->m_taxi.ClearTaxiDestinations();
-    player->Dismount();
-    player->RemoveUnitFlag(UNIT_FLAG_DISABLE_MOVE | UNIT_FLAG_TAXI_FLIGHT);
+    player->CleanupAfterTaxiFlight();
     player->UpdatePvPState(); // to account for cases such as flying into a PvP territory, as it does not flag on the way in
 
     if (player->m_taxi.empty())
@@ -714,6 +716,15 @@ void FlightPathMovementGenerator::DoFinalize(Player* player)
     }
 
     player->RemovePlayerFlag(PLAYER_FLAGS_TAXI_BENCHMARK);
+
+    if (!landed)
+        return;
+
+    if (player->pvpInfo.IsHostile)
+        player->CastSpell(player, 2479, true); // Honorless Target
+
+    // DoUpdate runs the events of the nodes before the last one
+    DoEventIfAny(player, i_path.back(), false);
 }
 
 void FlightPathMovementGenerator::DoReset(Player* player)
@@ -785,7 +796,8 @@ bool FlightPathMovementGenerator::DoUpdate(Player* player, uint32 /*diff*/)
         } while (i_currentNode < i_path.size() - 1);
     }
 
-    return i_currentNode < (i_path.size() - 1);
+    // A flight that is resumed on its last segment starts at the last node, but still has to get there
+    return i_currentNode < (i_path.size() - 1) || !player->movespline->Finalized();
 }
 
 void FlightPathMovementGenerator::SetCurrentNodeAfterTeleport()

@@ -58,6 +58,9 @@ public:
     // Set phase mask for phase checks
     void SetPhase(uint32 phase);
 
+    // Time at which the corpse disappears
+    time_t TestGetCorpseRemoveTime() const { return m_corpseRemoveTime; }
+
     // Set faction for friendliness checks
     // Use hostile factions (14 = hostile monster) for combat tests
     void SetHostileFaction() { SetFaction(14); }

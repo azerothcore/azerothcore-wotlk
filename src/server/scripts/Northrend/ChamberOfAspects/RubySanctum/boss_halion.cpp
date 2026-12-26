@@ -614,6 +614,26 @@ public:
                 _twilightDamage += value;
         }
 
+        uint32 GetData(uint32 worldState) const override
+        {
+            // The check runs only in the last phase, but it stays scheduled when the controller dies with Halion
+            bool const isLastPhase = _instance->GetBossState(DATA_HALION) == IN_PROGRESS &&
+                _events.HasTimeUntilEvent(EVENT_CHECK_CORPOREALITY);
+            uint8 const corporeality = isLastPhase ? _corporeality : CORPOREALITY_NEUTRAL;
+
+            switch (worldState)
+            {
+                case WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_MATERIAL:
+                    return corporeality * 10;
+                case WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TWILIGHT:
+                    return 100 - corporeality * 10;
+                case WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TOGGLE:
+                    return isLastPhase;
+                default:
+                    return 0;
+            }
+        }
+
         void DoAction(int32 action) override
         {
             switch (action)

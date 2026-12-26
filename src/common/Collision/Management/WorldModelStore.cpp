@@ -15,29 +15,30 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "Log.h"
 #include "WorldModelStore.h"
+#include "Log.h"
+#include <mutex>
 
 std::shared_ptr<VMAP::WorldModel> WorldModelStore::AcquireModelInstance(std::string const& basepath, std::string const& filename, uint32 flags/* Only used when creating the model */)
 {
-    //! Critical section, thread safe access
-    std::lock_guard<std::mutex> lock(_lock);
-
-    ModelFileMap::iterator model = _loadedModels.find(filename);
-    if (model == _loadedModels.end())
     {
-        std::shared_ptr<VMAP::WorldModel> worldmodel = std::make_shared<VMAP::WorldModel>();
-        LOG_DEBUG("maps", "WorldModelStore: loading file '{}{}'", basepath, filename);
-        if (!worldmodel->readFile(basepath + filename + ".vmo"))
-        {
-            LOG_ERROR("maps", "WorldModelStore: could not load '{}{}.vmo'", basepath, filename);
-            return nullptr;
-        }
-
-        worldmodel->Flags = flags;
-
-        model = _loadedModels.insert(std::pair<std::string, std::shared_ptr<VMAP::WorldModel>>(filename, worldmodel)).first;
+        std::shared_lock<std::shared_mutex> lock(_lock);
+        if (auto itr = _loadedModels.find(filename); itr != _loadedModels.end())
+            return itr->second;
     }
 
-    return model->second;
+    // Load outside the lock so concurrent map preload threads can read distinct .vmo files in parallel
+    std::shared_ptr<VMAP::WorldModel> worldmodel = std::make_shared<VMAP::WorldModel>();
+    LOG_DEBUG("maps", "WorldModelStore: loading file '{}{}'", basepath, filename);
+    if (!worldmodel->readFile(basepath + filename + ".vmo"))
+    {
+        LOG_ERROR("maps", "WorldModelStore: could not load '{}{}.vmo'", basepath, filename);
+        return nullptr;
+    }
+
+    worldmodel->Flags = flags;
+
+    std::unique_lock<std::shared_mutex> lock(_lock);
+    auto [itr, inserted] = _loadedModels.try_emplace(filename, std::move(worldmodel));
+    return itr->second;
 }

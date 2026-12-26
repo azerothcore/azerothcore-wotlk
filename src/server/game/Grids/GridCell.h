@@ -32,6 +32,7 @@
 #include "Define.h"
 #include "TypeContainer.h"
 #include "TypeContainerVisitor.h"
+#include <memory>
 
 class WorldObject;
 
@@ -62,24 +63,33 @@ public:
     template<class SPECIFIC_OBJECT>
     void AddFarVisibleObject(SPECIFIC_OBJECT* obj)
     {
-        _farVisibleObjects.template Insert<SPECIFIC_OBJECT>(obj);
+        if (!_farVisibleObjects)
+            _farVisibleObjects = std::make_unique<TypeVectorContainer<FAR_VISIBLE_OBJECT_TYPES>>();
+
+        _farVisibleObjects->template Insert<SPECIFIC_OBJECT>(obj);
     }
 
     template<class SPECIFIC_OBJECT>
     void RemoveFarVisibleObject(SPECIFIC_OBJECT* obj)
     {
-        _farVisibleObjects.template Remove<SPECIFIC_OBJECT>(obj);
+        if (!_farVisibleObjects)
+            return;
+
+        _farVisibleObjects->template Remove<SPECIFIC_OBJECT>(obj);
     }
 
     // Visit far objects
     template<class T>
     void Visit(TypeContainerVisitor<T, TypeVectorContainer<FAR_VISIBLE_OBJECT_TYPES>>& visitor)
     {
-        visitor.Visit(_farVisibleObjects);
+        if (!_farVisibleObjects)
+            return;
+
+        visitor.Visit(*_farVisibleObjects);
     }
 
 private:
     TypeMapContainer<GRID_OBJECT_TYPES> _gridObjects;
-    TypeVectorContainer<FAR_VISIBLE_OBJECT_TYPES> _farVisibleObjects;
+    std::unique_ptr<TypeVectorContainer<FAR_VISIBLE_OBJECT_TYPES>> _farVisibleObjects;
 };
 #endif

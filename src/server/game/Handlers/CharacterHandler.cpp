@@ -855,15 +855,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                         break;
                     }
 
-                    Player* plMover = sess->GetPlayer()->m_mover->ToPlayer();
-                    if (!plMover)
-                        break;
-
-                    WorldPacket pkt(MSG_MOVE_TELEPORT_ACK, 20);
-                    pkt << plMover->GetPackGUID();
-                    pkt << uint32(0); // flags
-                    pkt << uint32(0); // time
-                    sess->HandleMoveTeleportAck(pkt);
+                    sess->CompleteNearTeleport();
                 }
             }
             if (!p->FindMap() || !p->IsInWorld() || sess->IsKicked())
@@ -871,6 +863,9 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                 SendCharLoginFailed(LoginFailureReason::DuplicateCharacter);
                 return;
             }
+
+            // The new client has no teleport to ack
+            p->SetNearTeleportAckOverdue(false);
 
             sess->SetPlayer(nullptr);
             SetPlayer(p);
@@ -1248,6 +1243,13 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     // client has no vehicle UI or movement control.
     if (pCurrChar->GetVehicle())
         pCurrChar->ExitVehicle();
+
+    // The attack goes on, but the client has forgotten its swing error
+    pCurrChar->ResetSwingErrorMsg();
+
+    // The client starts in the normal phase, and the phase auras aren't loaded again
+    if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
+        SendSetPhaseShift(pCurrChar->GetPhaseMask());
 
     pCurrChar->SendDungeonDifficulty(false);
 

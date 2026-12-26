@@ -29,19 +29,18 @@
 #include "ModelIgnoreFlags.h"
 #include "ObjectDefines.h"
 #include "ObjectGuid.h"
+#include "ObjectVisibilityContainer.h"
 #include "Optional.h"
 #include "Position.h"
 #include "SpellDefines.h"
 #include "UnitDefines.h"
 #include "UpdateData.h"
+#include "UpdateFields.h"
 #include "UpdateMask.h"
-#include "ObjectVisibilityContainer.h"
 #include <memory>
 #include <set>
 #include <sstream>
 #include <string>
-
-#include "UpdateFields.h"
 
 class ALEEventProcessor;
 
@@ -455,13 +454,13 @@ protected:
 private:
     void SetMapUpdateListOffset(std::size_t const offset)
     {
-        ASSERT(_mapUpdateState == Updating, "Attempted to set update list offset when object is not in map update list");
+        ASSERT(_mapUpdateState != NotUpdating, "Attempted to set update list offset when object is not in map update list");
         _mapUpdateListOffset = offset;
     }
 
     size_t GetMapUpdateListOffset() const
     {
-        ASSERT(_mapUpdateState == Updating, "Attempted to get update list offset when object is not in map update list");
+        ASSERT(_mapUpdateState != NotUpdating, "Attempted to get update list offset when object is not in map update list");
         return _mapUpdateListOffset;
     }
 

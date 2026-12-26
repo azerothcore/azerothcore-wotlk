@@ -24,6 +24,7 @@
 #include "BattlegroundMgr.h"
 #include "CharacterDatabaseCleaner.h"
 #include "Chat.h"
+#include "CombatPackets.h"
 #include "Common.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
@@ -36,8 +37,8 @@
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "InstanceSaveMgr.h"
-#include "LFGMgr.h"
 #include "Language.h"
+#include "LFGMgr.h"
 #include "Log.h"
 #include "LootItemStorage.h"
 #include "MailMgr.h"
@@ -2450,16 +2451,8 @@ InventoryResult Player::CanUseItem(ItemTemplate const* proto) const
     return EQUIP_ERR_OK;
 }
 
-InventoryResult Player::CanRollForItemInLFG(ItemTemplate const* proto, WorldObject const* lootedObject) const
+InventoryResult Player::CanRollNeedForItem(ItemTemplate const* proto) const
 {
-    if (!GetGroup() || !GetGroup()->isLFGGroup(true))
-        return EQUIP_ERR_OK;    // not in LFG group
-
-    // check if looted object is inside the lfg dungeon
-    Map const* map = lootedObject->GetMap();
-    if (!sLFGMgr->inLfgDungeonMap(GetGroup()->GetGUID(), map->GetId(), map->GetDifficulty()))
-        return EQUIP_ERR_OK;
-
     if (!proto)
         return EQUIP_ERR_ITEM_NOT_FOUND;
     // Used by group, function NeedBeforeGreed, to know if a prototype can be used by a player
@@ -2491,8 +2484,10 @@ InventoryResult Player::CanRollForItemInLFG(ItemTemplate const* proto, WorldObje
             return EQUIP_ERR_CANT_EQUIP_SKILL;
     }
 
-    if (proto->Class == ITEM_CLASS_WEAPON && GetSkillValue(item_weapon_skills[proto->SubClass]) == 0)
-        return EQUIP_ERR_NO_REQUIRED_PROFICIENCY;
+    if (proto->Class == ITEM_CLASS_WEAPON)
+        if (uint32 const weaponSkill = item_weapon_skills[proto->SubClass])
+            if (!GetSkillValue(weaponSkill))
+                return EQUIP_ERR_NO_REQUIRED_PROFICIENCY;
 
     if (proto->Class == ITEM_CLASS_ARMOR)
     {
@@ -2843,6 +2838,21 @@ Item* Player::EquipNewItem(uint16 pos, uint32 item, bool update)
     return EquipItem(pos, _item, update);
 }
 
+void Player::RestartRangedTimer()
+{
+    RangedTimerRestartPending = false;
+
+    // The client shows the timer on ranged abilities such as Auto Shot, Shoot, Throw and Deadly Throw
+    WorldPackets::Combat::ResetRangedCombatTimer resetRangedCombatTimer;
+    if (GetWeaponForAttack(RANGED_ATTACK))
+    {
+        resetAttackTimer(RANGED_ATTACK);
+        resetRangedCombatTimer.Timer = getAttackTimer(RANGED_ATTACK);
+    }
+
+    SendDirectMessage(resetRangedCombatTimer.Write());
+}
+
 Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
 {
     AddEnchantmentDurations(pItem);
@@ -2866,6 +2876,17 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
                 AddItemsSetItem(this, pItem);
 
             _ApplyItemMods(pItem, slot, true);
+
+            if (pProto && IsInWorld() && pProto->Class == ITEM_CLASS_WEAPON &&
+                (slot == EQUIPMENT_SLOT_MAINHAND || slot == EQUIPMENT_SLOT_OFFHAND))
+            {
+                // A weapon put into a hand in combat starts with a full swing
+                if (IsInCombat())
+                    resetAttackTimer(slot == EQUIPMENT_SLOT_MAINHAND ? BASE_ATTACK : OFF_ATTACK);
+
+                // The ranged timer restarts out of combat too, in the next update: a swap can change more items
+                RangedTimerRestartPending = true;
+            }
 
             if (pProto && IsInCombat() && (pProto->Class == ITEM_CLASS_WEAPON || pProto->InventoryType == INVTYPE_RELIC) && m_weaponChangeTimer == 0)
             {

@@ -3097,6 +3097,8 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
 
         target->ClearUnitState(UNIT_STATE_DIED);
     }
+
+    target->ToPlayer()->UpdateFeignDeathTimer();
 }
 
 void AuraEffect::HandleModUnattackable(AuraApplication const* aurApp, uint8 mode, bool apply) const

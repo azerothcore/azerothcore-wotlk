@@ -14,13 +14,13 @@
  */
 
 #include "CombatManager.h"
-#include "ThreatManager.h"
 #include "DBCStores.h"
-#include "TestCreature.h"
-#include "TestMap.h"
-#include "WorldMock.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "TestCreature.h"
+#include "TestMap.h"
+#include "ThreatManager.h"
+#include "WorldMock.h"
 
 using namespace testing;
 
@@ -938,6 +938,139 @@ TEST_F(CombatManagerIntegrationTest, InheritCombatStatesFrom_SkipsImmuneTargets)
     creatureC->SetImmuneToNPC(false, false);
     creatureC->CleanupCombatState();
     delete creatureC;
+}
+
+// B's missile is still on its way to A: A is not in combat with B yet, so its helper C isn't either
+TEST_F(CombatManagerIntegrationTest, InheritCombatStatesFrom_SkipsMissileThatHasNotLanded)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90001);
+    TestCreature* creatureD = new TestCreature();
+    creatureD->SetupForCombatTest(_map, 4, 12348);
+    creatureD->SetFaction(90002);
+
+    ASSERT_TRUE(_creatureB->TestGetCombatMgr().SetInCombatWith(_creatureA, true));
+    ASSERT_FALSE(_creatureA->TestGetCombatMgr().HasCombat());
+    ASSERT_TRUE(_creatureA->TestGetCombatMgr().SetInCombatWith(creatureD));
+
+    creatureC->TestGetCombatMgr().InheritCombatStatesFrom(_creatureA);
+
+    EXPECT_TRUE(creatureC->TestGetCombatMgr().IsInCombatWith(creatureD));
+    EXPECT_FALSE(creatureC->TestGetCombatMgr().IsInCombatWith(_creatureB));
+
+    creatureC->CleanupCombatState();
+    creatureD->CleanupCombatState();
+    delete creatureC;
+    delete creatureD;
+}
+
+// A vanished from its fight with B, then fights D: C, who helps A, joins the fight with D only
+TEST_F(CombatManagerIntegrationTest, InheritCombatStatesFrom_SkipsPvPCombatLeftByVanish)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90001);
+    TestCreature* creatureD = new TestCreature();
+    creatureD->SetupForCombatTest(_map, 4, 12348);
+    creatureD->SetFaction(90002);
+    for (TestCreature* creature : { _creatureA, _creatureB, creatureC })
+        creature->SetControlledByPlayer(true);
+
+    ASSERT_TRUE(_creatureA->TestGetCombatMgr().SetInCombatWith(_creatureB));
+    ASSERT_TRUE(_creatureA->TestGetCombatMgr().HasPvPCombat());
+    _creatureA->TestGetCombatMgr().SuppressPvPCombat();
+    ASSERT_FALSE(_creatureA->TestGetCombatMgr().HasCombat());
+    ASSERT_TRUE(_creatureA->TestGetCombatMgr().SetInCombatWith(creatureD));
+
+    creatureC->TestGetCombatMgr().InheritCombatStatesFrom(_creatureA);
+
+    EXPECT_TRUE(creatureC->TestGetCombatMgr().IsInCombatWith(creatureD));
+    EXPECT_FALSE(creatureC->TestGetCombatMgr().IsInCombatWith(_creatureB));
+
+    creatureC->CleanupCombatState();
+    creatureD->CleanupCombatState();
+    delete creatureC;
+    delete creatureD;
+}
+
+// A's missile is still on its way to B: C, who helps A, is in combat, but B isn't yet
+TEST_F(CombatManagerIntegrationTest, InheritCombatStatesFrom_KeepsTargetOfMissileOutOfCombat)
+{
+    TestCreature* creatureC = new TestCreature();
+    creatureC->SetupForCombatTest(_map, 3, 12347);
+    creatureC->SetFaction(90001);
+
+    ASSERT_TRUE(_creatureA->TestGetCombatMgr().SetInCombatWith(_creatureB, true));
+    ASSERT_FALSE(_creatureB->TestGetCombatMgr().HasCombat());
+
+    creatureC->TestGetCombatMgr().InheritCombatStatesFrom(_creatureA);
+
+    EXPECT_TRUE(creatureC->TestGetCombatMgr().HasCombat());
+    EXPECT_FALSE(_creatureB->TestGetCombatMgr().HasCombat());
+
+    creatureC->CleanupCombatState();
+    delete creatureC;
+}
+
+// B vanished from its fight with A: C, who helps A, doesn't bring B back, whether or not C fought B before
+TEST_F(CombatManagerIntegrationTest, InheritCombatStatesFrom_KeepsVanishedEnemyOutOfCombat)
+{
+    for (bool const helperFoughtToo : { false, true })
+    {
+        TestCreature* creatureC = new TestCreature();
+        creatureC->SetupForCombatTest(_map, 3, 12347);
+        creatureC->SetFaction(90001);
+        for (TestCreature* creature : { _creatureA, _creatureB, creatureC })
+            creature->SetControlledByPlayer(true);
+
+        ASSERT_TRUE(_creatureA->TestGetCombatMgr().SetInCombatWith(_creatureB));
+        if (helperFoughtToo)
+        {
+            ASSERT_TRUE(creatureC->TestGetCombatMgr().SetInCombatWith(_creatureB));
+        }
+        _creatureB->TestGetCombatMgr().SuppressPvPCombat();
+        ASSERT_FALSE(_creatureB->TestGetCombatMgr().HasCombat());
+
+        creatureC->TestGetCombatMgr().InheritCombatStatesFrom(_creatureA);
+
+        EXPECT_TRUE(creatureC->TestGetCombatMgr().HasCombat()) << helperFoughtToo;
+        EXPECT_FALSE(_creatureB->TestGetCombatMgr().HasCombat()) << helperFoughtToo;
+
+        _creatureA->TestGetCombatMgr().EndAllCombat();
+        creatureC->CleanupCombatState();
+        delete creatureC;
+    }
+}
+
+// B vanished from its fight with A and C: C helps A and fights on for the full time, whether or not C vanished too
+TEST_F(CombatManagerIntegrationTest, InheritCombatStatesFrom_RefreshesOnlyTheHelper)
+{
+    for (bool const helperVanishedToo : { false, true })
+    {
+        TestCreature* creatureC = new TestCreature();
+        creatureC->SetupForCombatTest(_map, 3, 12347);
+        creatureC->SetFaction(90001);
+        for (TestCreature* creature : { _creatureA, _creatureB, creatureC })
+            creature->SetControlledByPlayer(true);
+
+        ASSERT_TRUE(_creatureA->TestGetCombatMgr().SetInCombatWith(_creatureB));
+        ASSERT_TRUE(creatureC->TestGetCombatMgr().SetInCombatWith(_creatureB));
+        creatureC->TestGetCombatMgr().Update(4000);
+        _creatureB->TestGetCombatMgr().SuppressPvPCombat();
+        if (helperVanishedToo)
+            creatureC->TestGetCombatMgr().SuppressPvPCombat();
+
+        creatureC->TestGetCombatMgr().InheritCombatStatesFrom(_creatureA);
+        creatureC->TestGetCombatMgr().Update(4000);
+
+        EXPECT_TRUE(creatureC->TestGetCombatMgr().HasCombat()) << helperVanishedToo;
+        EXPECT_FALSE(_creatureB->TestGetCombatMgr().HasCombat()) << helperVanishedToo;
+
+        _creatureA->TestGetCombatMgr().EndAllCombat();
+        creatureC->CleanupCombatState();
+        delete creatureC;
+    }
 }
 
 // ============================================================================

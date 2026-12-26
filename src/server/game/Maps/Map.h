@@ -169,6 +169,7 @@ class Map : public GridRefMgr<MapGridType>
 {
     friend class MapReference;
     friend class GridObjectLoader;
+    friend struct Cell;
 public:
     Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent = nullptr);
     ~Map() override;
@@ -318,9 +319,19 @@ public:
     void AddObjectToRemoveList(WorldObject* obj);
     virtual void DelayedUpdate(const uint32 diff);
 
-    void resetMarkedCells() { marked_cells.reset(); }
-    bool isCellMarked(uint32 pCellId) { return marked_cells.test(pCellId); }
-    void markCell(uint32 pCellId) { marked_cells.set(pCellId); }
+    void resetMarkedCells()
+    {
+        if (marked_cells)
+            marked_cells->reset();
+    }
+    bool isCellMarked(uint32 pCellId) const { return marked_cells && marked_cells->test(pCellId); }
+    void markCell(uint32 pCellId)
+    {
+        if (!marked_cells)
+            marked_cells = std::make_unique<MarkedCellsBitset>();
+
+        marked_cells->set(pCellId);
+    }
 
     [[nodiscard]] bool HavePlayers() const { return !m_mapRefMgr.IsEmpty(); }
     // When aliveOnly is true, counts only players that are alive and not in Spirit of Redemption form.
@@ -551,7 +562,7 @@ public:
         _updateObjects.erase(obj);
     }
 
-    size_t GetUpdatableObjectsCount() const { return _updatableObjectList.size(); }
+    size_t GetUpdatableObjectsCount() const { return _updatableCreatures.size() + _updatableGameObjects.size() + _updatableDynamicObjects.size(); }
 
     virtual std::string GetDebugInfo() const;
 
@@ -599,6 +610,11 @@ private:
 
     bool EnsureGridLoaded(Cell const& cell);
     MapGridType* GetMapGrid(uint16 const x, uint16 const y);
+    MapGridType* GetLoadedMapGrid(uint16 const x, uint16 const y) const
+    {
+        MapGridType* grid = _mapGridManager.GetGrid(x, y);
+        return (grid && grid->IsObjectDataLoaded()) ? grid : nullptr;
+    }
 
     void ScriptsProcess();
 
@@ -642,7 +658,8 @@ private:
     //InstanceMaps and BattlegroundMaps...
     Map* m_parentMap;
 
-    std::bitset<TOTAL_NUMBER_OF_CELLS_PER_MAP * TOTAL_NUMBER_OF_CELLS_PER_MAP> marked_cells;
+    using MarkedCellsBitset = std::bitset<TOTAL_NUMBER_OF_CELLS_PER_MAP * TOTAL_NUMBER_OF_CELLS_PER_MAP>;
+    std::unique_ptr<MarkedCellsBitset> marked_cells;
 
     bool i_scriptLock;
     std::unordered_set<WorldObject*> i_objectsToRemove;
@@ -654,6 +671,12 @@ private:
     void DeleteFromWorld(T*);
 
     void UpdateNonPlayerObjects(uint32 const diff);
+    template<class T>
+    void _UpdateTypedObjectList(std::vector<T*>& list, uint32 const diff, bool recheck);
+    template<class T>
+    void _AddToTypedUpdateList(std::vector<T*>& list, T* obj);
+    template<class T>
+    void _RemoveFromTypedUpdateList(std::vector<T*>& list, T* obj);
 
     void _AddObjectToUpdateList(WorldObject* obj);
     void _RemoveObjectFromUpdateList(WorldObject* obj);
@@ -718,8 +741,10 @@ private:
 
     std::unordered_set<Object*> _updateObjects;
 
-    UpdatableObjectList _updatableObjectList;
-    PendingAddUpdatableObjectList _pendingAddUpdatableObjectList;
+    std::vector<Creature*> _updatableCreatures;
+    std::vector<GameObject*> _updatableGameObjects;
+    std::vector<DynamicObject*> _updatableDynamicObjects;
+    std::vector<WorldObject*> _pendingAddUpdatableObjectList;
     IntervalTimer _updatableObjectListRecheckTimer;
     ZoneWideVisibleWorldObjectsMap _zoneWideVisibleWorldObjectsMap;
 
@@ -793,14 +818,8 @@ private:
 template<class T, class CONTAINER>
 inline void Map::Visit(Cell const& cell, TypeContainerVisitor<T, CONTAINER>& visitor)
 {
-    uint32 const grid_x = cell.GridX();
-    uint32 const grid_y = cell.GridY();
-
-    // If grid is not loaded, nothing to visit.
-    if (!IsGridLoaded(GridCoord(grid_x, grid_y)))
-        return;
-
-    GetMapGrid(grid_x, grid_y)->VisitCell(cell.CellX(), cell.CellY(), visitor);
+    if (MapGridType* grid = GetLoadedMapGrid(static_cast<uint16>(cell.GridX()), static_cast<uint16>(cell.GridY())))
+        grid->VisitCell(cell.CellX(), cell.CellY(), visitor);
 }
 
 #endif

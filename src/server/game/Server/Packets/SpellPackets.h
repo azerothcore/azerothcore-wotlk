@@ -20,11 +20,31 @@
 
 #include "ObjectGuid.h"
 #include "Packet.h"
+#include "Position.h"
 
 namespace WorldPackets
 {
     namespace Spells
     {
+        class NotifyDestLocSpellCast final : public ServerPacket
+        {
+        public:
+            NotifyDestLocSpellCast() : ServerPacket(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, 64) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Caster;
+            ObjectGuid DestTransport;
+            uint32 SpellID = 0;
+            Position Start;
+            Position Dest;
+            float Elevation = 0.0f;
+            float MissileSpeed = 0.0f;
+            uint32 Delay = 0;
+            uint8 CastCount = 0;
+            uint8 MissileCastCount = 0;
+        };
+
         class ResumeCastBar final : public ServerPacket
         {
         public:

@@ -466,7 +466,9 @@ bool LootItem::AllowedForPlayer(Player const* player, ObjectGuid source) const
     // check quest requirements
     if (!pProto->HasFlagCu(ITEM_FLAGS_CU_IGNORE_QUEST_STATUS))
     {
-        if (needs_quest && !player->HasQuestForItem(itemid))
+        // For the items a quest requires, HasQuestForItem only counts the bank when it's given this pointer
+        bool showInLoot = true;
+        if (needs_quest && !player->HasQuestForItem(itemid, 0, false, &showInLoot))
             return false;
 
         // Hide quest starter items when quest is already started/rewarded,
@@ -622,7 +624,9 @@ void Loot::AddItem(LootStoreItem const& item)
         bool canSeeItemInLootWindow = false;
         if (auto player = ObjectAccessor::FindPlayer(lootOwnerGUID))
         {
-            if (auto group = player->GetGroup())
+            // Only the owner of a container can loot it, whatever their group
+            Group* group = containerGUID ? nullptr : player->GetGroup();
+            if (group)
             {
                 for (auto itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
                 {
@@ -825,25 +829,23 @@ static bool IsAllowedForMasterLootCandidate(LootItem const& item, Group const* g
 
 void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
 {
-    if (!group || !lootSource)
+    if (!lootSource)
         return;
-
-    std::vector<Roll const*> const rolls = group->GetRolls();
 
     auto canGroupGet = [&](LootItem const& item, uint32 slot)
     {
-        auto itr = std::ranges::find_if(rolls, [&](Roll const* roll)
-        {
-            return roll->isValid() && roll->getTarget() == this && roll->itemSlot == slot;
-        });
-        bool const isRolledFor = item.is_blocked && itr != rolls.end();
+        // Not from Group::GetRolls: maps are updated in parallel, and another one can be adding a roll to the group
+        Roll const* roll = item.is_blocked ? GetRollFor(slot) : nullptr;
 
         // Someone can still win it
-        if (isRolledFor && (*itr)->totalPass < (*itr)->totalPlayersRolling)
+        if (roll && roll->totalPass < roll->totalPlayersRolling)
             return true;
 
+        if (!group)
+            return false;
+
         // Without a roll, only the master looter can hand out a blocked item
-        bool const isGivenByMaster = item.is_blocked && !isRolledFor;
+        bool const isGivenByMaster = item.is_blocked && !roll;
         if (isGivenByMaster && group->GetLootMethod() != MASTER_LOOT)
             return false;
 
@@ -868,6 +870,40 @@ void Loot::CountItemsForGroup(Group const* group, WorldObject const* lootSource)
             item.is_counted = true;
         }
     }
+}
+
+void Loot::UncountUnlistedItem(uint32 slot, Player const* masterLooter)
+{
+    bool const isQuestItem = slot >= items.size();
+    uint32 const index = isQuestItem ? slot - items.size() : slot;
+    LootItem& item = isQuestItem ? quest_items[index] : items[index];
+
+    // Every player sees the other items
+    if (item.is_looted || !item.is_counted || (!isQuestItem && item.conditions.empty()))
+        return;
+
+    for (auto const& [guid, list] : isQuestItem ? PlayerQuestItems : PlayerNonQuestNonFFAConditionalItems)
+        if (std::ranges::any_of(*list, [&](QuestItem const& listed) { return listed.index == index; }))
+            return;
+
+    // The master looter sees conditional items without having them listed, but can't reopen a corpse for them
+    if (masterLooter && !isQuestItem && (sourceGameObject || masterLooter->GetLootGUID() == sourceWorldObjectGUID) &&
+        (!item.rollWinnerGUID || item.rollWinnerGUID == masterLooter->GetGUID()) &&
+        item.AllowedForPlayer(masterLooter, sourceWorldObjectGUID))
+        return;
+
+    LowerUnlootedCount(item);
+    item.is_counted = false;
+}
+
+bool Loot::HasOpenWindow() const
+{
+    // A player who released the loot from too far away is still in PlayersLooting
+    return std::ranges::any_of(PlayersLooting, [&](ObjectGuid const& guid)
+    {
+        Player const* player = ObjectAccessor::FindPlayer(guid);
+        return player && player->GetLootGUID() == sourceWorldObjectGUID;
+    });
 }
 
 QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource)
@@ -1104,6 +1140,42 @@ LootItem* Loot::LootItemInSlot(uint32 lootSlot, Player* player, QuestItem** qite
         return nullptr;
 
     return item;
+}
+
+uint32 Loot::GetSlotFor(uint32 slot, ObjectGuid playerGuid) const
+{
+    QuestItemMap::const_iterator itr = PlayerQuestItems.find(playerGuid);
+    if (slot < items.size() || itr == PlayerQuestItems.end())
+        return slot;
+
+    uint32 const questIndex = slot - items.size();
+    QuestItemList const& listed = *itr->second;
+    // Listed in the order of quest_items
+    auto const next = std::ranges::lower_bound(listed, questIndex, {}, &QuestItem::index);
+    uint32 const listedBefore = std::distance(listed.begin(), next);
+    if (next != listed.end() && next->index == questIndex)
+        return items.size() + listedBefore;
+
+    return items.size() + listed.size() + questIndex - listedBefore;
+}
+
+bool Loot::IsRolledFor(uint32 slot) const
+{
+    return GetRollFor(slot) != nullptr;
+}
+
+Roll const* Loot::GetRollFor(uint32 slot) const
+{
+    // Only rolls are registered as validator references
+    RefMgr<Loot, LootValidatorRef> const& rolls = i_LootValidatorRefMgr;
+    for (auto const* ref = rolls.getFirst(); ref; ref = ref->next())
+    {
+        auto const* roll = static_cast<Roll const*>(ref);
+        if (roll->itemSlot == slot)
+            return roll;
+    }
+
+    return nullptr;
 }
 
 uint32 Loot::GetMaxSlotInLootFor(Player* player) const
@@ -1346,12 +1418,33 @@ ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv)
                 {
                     if (!showInLoot)
                     {
-                        const_cast<QuestItem*>(&(*qi))->is_looted = true;
-                        if (!item.freeforall)
+                        // Free for all items are counted once per player, the others once for everyone. A master
+                        // looter who can't loot the item has it listed too, only to give it to someone else.
+                        bool const isNeededByOthers = !item.freeforall &&
+                            std::ranges::any_of(lootPlayerQuestItems, [&](auto const& playerItems)
+                            {
+                                return playerItems.first != lv.viewer->GetGUID() &&
+                                    item.GetAllowedLooters().contains(playerItems.first) &&
+                                    std::ranges::any_of(*playerItems.second, [&](QuestItem const& listed)
+                                    {
+                                        return listed.index == qi->index && !listed.is_looted;
+                                    });
+                            });
+
+                        // The player has all the items they need, counting the bank: hide it only from them.
+                        // The master looter still sees it while someone who could loot it at the kill has it listed.
+                        if (lv.permission != MASTER_PERMISSION || !isNeededByOthers)
                         {
-                            item.is_looted = true;
+                            const_cast<QuestItem*>(&(*qi))->is_looted = true;
+                            if (!isNeededByOthers)
+                            {
+                                // Nobody who could loot it needs it now, so hide it from the master looter too
+                                l.LowerUnlootedCount(item);
+                                item.is_counted = false;
+                                item.is_looted = !item.freeforall;
+                            }
+                            continue;
                         }
-                        continue;
                     }
 
                     b << uint8(l.items.size() + (qi - q_list->begin()));

@@ -11813,3 +11813,14 @@ uint32 ObjectMgr::GetQuestMoneyReward(uint8 level, uint32 questMoneyDifficulty) 
 
     return 0;
 }
+
+void ObjectMgr::AddQuestMoneyRewardForTest(uint8 level, uint32 questMoneyDifficulty, uint32 money)
+{
+    if (questMoneyDifficulty < MAX_QUEST_MONEY_REWARDS)
+        _questMoneyRewards[level][questMoneyDifficulty] = money;
+}
+
+void ObjectMgr::RemoveQuestMoneyRewardForTest(uint8 level)
+{
+    _questMoneyRewards.erase(level);
+}

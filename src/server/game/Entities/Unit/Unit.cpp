@@ -600,6 +600,7 @@ void Unit::Update(uint32 p_time)
         }
         _lastExtraAttackSpell = 0;
     }
+    _endedDuelOpponentGuid = ObjectGuid::Empty;
 
     // not implemented before 3.0.2
     // xinef: if attack time > 0, reduce by diff
@@ -1043,6 +1044,13 @@ bool ShouldEngageForDamage(Unit const* attacker, Unit const* target, bool isPeri
     // Periodic damage must not create or refresh PvP combat.
     return !isPeriodicDamage || !attacker->IsControlledByPlayer() || !target->IsControlledByPlayer();
 }
+
+// A duel ends for both players at once
+bool IsInDuel(Unit const* unit)
+{
+    Player const* player = unit->GetAffectingPlayer();
+    return player && player->duel;
+}
 }
 
 uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage,
@@ -1100,7 +1108,14 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         if (spellProto)
         {
             if (attacker && damagetype != DOT && spellProto->DmgClass == SPELL_DAMAGE_CLASS_MELEE && !(spellProto->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY))
+            {
+                bool const wasInDuel = IsInDuel(attacker);
                 attacker->DealDamageShieldDamage(victim);
+
+                // The duel ended with the damage shield, so this hit is not part of it
+                if (wasInDuel && !IsInDuel(attacker))
+                    return 0;
+            }
 
             if (!spellProto->HasAttribute(SPELL_ATTR4_DAMAGE_DOESNT_BREAK_AURAS))
                 victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, spellProto->Id, false,
@@ -1761,8 +1776,8 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss,
 }
 
 // @todo for melee need create structure as in
-void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType, const bool sittingVictim,
-    BatchedSwing const* batchedSwing /*= nullptr*/)
+void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType,
+    const bool sittingVictim, Spell* meleeSpell, BatchedSwing const* batchedSwing /*= nullptr*/)
 {
     damageInfo->attacker         = this;
     damageInfo->target           = victim;
@@ -1782,7 +1797,9 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     damageInfo->rageGained       = 0;
 
     damageInfo->TargetState      = 0;
-    damageInfo->HitInfo          = 0;
+    // The spell shows the attack animation
+    damageInfo->HitInfo          = meleeSpell ? HITINFO_NO_ANIMATION : HITINFO_NORMALSWING;
+    damageInfo->meleeSpellId     = meleeSpell ? meleeSpell->GetSpellInfo()->Id : 0;
     damageInfo->procAttacker     = PROC_FLAG_NONE;
     damageInfo->procVictim       = PROC_FLAG_NONE;
     damageInfo->hitOutCome       = MELEE_HIT_EVADE;
@@ -1803,7 +1820,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         case OFF_ATTACK:
             damageInfo->procAttacker = PROC_FLAG_DONE_MELEE_AUTO_ATTACK | PROC_FLAG_DONE_OFFHAND_ATTACK;
             damageInfo->procVictim   = PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK;
-            damageInfo->HitInfo      = HITINFO_OFFHAND;
+            damageInfo->HitInfo     |= HITINFO_OFFHAND;
             break;
         default:
             return;
@@ -1880,10 +1897,20 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         }
     }
 
-    damageInfo->hitOutCome = RollMeleeOutcomeAgainst(damageInfo->target, damageInfo->attackType);
+    if (meleeSpell)
+        damageInfo->hitOutCome = RollMeleeOutcomeWithSpell(damageInfo->target, meleeSpell);
+    else
+        damageInfo->hitOutCome = RollMeleeOutcomeAgainst(damageInfo->target, damageInfo->attackType);
+
+    // The dodge and parry of a melee class spell count for the swing that carries it
+    bool avoidedWithSpell = false;
+    if (meleeSpell && meleeSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+        if (TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(damageInfo->target->GetGUID()))
+            avoidedWithSpell = spellTarget->missCondition == SPELL_MISS_DODGE ||
+                spellTarget->missCondition == SPELL_MISS_PARRY;
 
     // If the victim was a sitting player and we didn't roll a miss, then crit.
-    if (sittingVictim && damageInfo->hitOutCome != MELEE_HIT_MISS)
+    if (sittingVictim && damageInfo->hitOutCome != MELEE_HIT_MISS && !avoidedWithSpell)
     {
         damageInfo->hitOutCome = MELEE_HIT_CRIT;
     }
@@ -2224,8 +2251,8 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         ToPlayer()->CastItemCombatSpell(victim, damageInfo->attackType, damageInfo->procVictim, dmgInfo.GetHitMask());
     }
 
-    // Do effect if any damage done to target
-    if (damageInfo->damages[0].damage + damageInfo->damages[1].damage)
+    // Do effect if any damage done to target, unless a duel ended with this hit
+    if ((damageInfo->damages[0].damage + damageInfo->damages[1].damage) && (!wasInDuel || duelPlayer->duel))
         DealDamageShieldDamage(victim);
 }
 
@@ -2234,6 +2261,7 @@ void Unit::DealDamageShieldDamage(Unit* victim)
     // We're going to call functions which can modify content of the list during iteration over it's elements
     // Let's copy the list so we can prevent iterator invalidation
     AuraEffectList vDamageShieldsCopy(victim->GetAuraEffectsByType(SPELL_AURA_DAMAGE_SHIELD));
+    bool const wasInDuel = IsInDuel(this);
     for (AuraEffectList::const_iterator dmgShieldItr = vDamageShieldsCopy.begin(); dmgShieldItr != vDamageShieldsCopy.end(); ++dmgShieldItr)
     {
         SpellInfo const* i_spellProto = (*dmgShieldItr)->GetSpellInfo();
@@ -2287,6 +2315,10 @@ void Unit::DealDamageShieldDamage(Unit* victim)
         victim->SendMessageToSet(&data, true);
 
         Unit::DealDamage(victim, this, damage, 0, SPELL_DIRECT_DAMAGE, i_spellProto->GetSchoolMask(), i_spellProto, true);
+
+        // One shield can end a duel, the next one is not part of it
+        if (wasInDuel && !IsInDuel(this))
+            break;
     }
 }
 
@@ -2913,18 +2945,44 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     }
 
     bool meleeAttack = true;
+    bool swingStarted = false;
+    CalcDamageInfo damageInfo;
 
     // taken before the cast below: a next-swing spell that fails for rage is finished, but its white hit still
     // swings without the dual-wield penalty
     bool const nextSwingQueued = HasQueuedNextSwingSpell();
 
-    // melee attack spell casted at main hand attack only - no normal melee dmg dealt; one that already swung and waits
-    // for its spell batch is not cast again
-    if (attType == BASE_ATTACK && nextSwingQueued && !extra)
+    auto startSwing = [&](Spell* carriedSpell)
     {
-        meleeAttack = false; // The melee attack is replaced by the melee spell
+        // attack can be redirected to another target, a melee class spell has already done that for both
+        if (carriedSpell && carriedSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+        {
+            if (Unit* target = carriedSpell->m_targets.GetUnitTarget())
+                victim = target;
+        }
+        else
+            victim = GetMeleeHitRedirectTarget(victim);
 
-        Spell* meleeSpell = m_currentSpells[CURRENT_MELEE_SPELL];
+        StartMeleeHit(victim, damageInfo, attType, sittingVictim, carriedSpell);
+    };
+
+    // Next melee spells are cast by a main hand swing only. One that already swung and waits for its spell batch is not
+    // cast again
+    Spell* meleeSpell = attType == BASE_ATTACK && !extra ? m_currentSpells[CURRENT_MELEE_SPELL] : nullptr;
+    if (meleeSpell && meleeSpell->IsBatched())
+        meleeSpell = nullptr;
+
+    bool const replacesSwing = meleeSpell &&
+        meleeSpell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
+
+    // A spell that leaves the damage of the swing goes out only with a swing at its own target
+    if (meleeSpell && !replacesSwing && meleeSpell->m_targets.GetUnitTarget() != victim)
+        meleeSpell = nullptr;
+
+    if (meleeSpell)
+    {
+        meleeAttack = !replacesSwing;
+
         SpellCastResult castResult = meleeSpell->CheckCast(false);
         if (castResult != SPELL_CAST_OK)
         {
@@ -2942,21 +3000,47 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         }
         else
         {
+            // The redirected swing changes the victim
+            Unit const* spellVictim = victim;
+            bool const wasInDuel = IsInDuelWith(spellVictim);
+
+            // The client expects the swing right after the spell that goes out with it
+            meleeSpell->SetSpellGoCallback([&]()
+            {
+                if (replacesSwing)
+                {
+                    Unit* target = meleeSpell->m_targets.GetUnitTarget();
+                    SendReplacedMeleeSwing(target && target != this ? target : victim, meleeSpell);
+                }
+                else
+                {
+                    startSwing(meleeSpell);
+                    swingStarted = true;
+                }
+            });
             meleeSpell->cast(true);
+
+            // The spell ended the duel, the damage of its swing must not kill the loser
+            if (wasInDuel && !IsInDuelWith(spellVictim))
+                return;
         }
     }
+
     if (meleeAttack)
     {
         // a player's swing resolves on the next batch boundary: redirect, hit roll, absorbs, the swing shown and its
-        // procs. Extra attacks come from a swing already on the boundary and resolve at once, as without batching
-        if (IsPlayer() && !extra && SpellBatching::IsEnabled())
+        // procs. Extra attacks come from a swing already on the boundary and resolve at once, as without batching.
+        // So does a swing that went out with a spell: the client expects both together
+        if (!swingStarted && IsPlayer() && !extra && SpellBatching::IsEnabled())
         {
             QueueBatchedSwing(victim, attType, sittingVictim, nextSwingQueued);
             return;
         }
 
-        // attack can be redirected to another target
-        ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), attType, sittingVictim);
+        if (!swingStarted)
+            startSwing(nullptr);
+
+        FinishMeleeHit(damageInfo);
     }
 }
 
@@ -3013,7 +3097,9 @@ bool Unit::ResolveBatchedSwing(uint32 swingId)
 
     // attack can be redirected to another target; the dual-wield miss penalty follows the swing's state
     _batchedSwingNextSwingQueued = swing.NextSwingQueued;
-    ResolveMeleeHit(GetMeleeHitRedirectTarget(victim), swing.AttackType, swing.SittingVictim, &swing);
+    CalcDamageInfo damageInfo;
+    StartMeleeHit(GetMeleeHitRedirectTarget(victim), damageInfo, swing.AttackType, swing.SittingVictim, nullptr, &swing);
+    FinishMeleeHit(damageInfo);
     _batchedSwingNextSwingQueued.reset();
     return true;
 }
@@ -3040,14 +3126,13 @@ void Unit::DropBatchedHostileHits()
 bool Unit::HasQueuedNextSwingSpell() const
 {
     Spell const* spell = m_currentSpells[CURRENT_MELEE_SPELL];
-    return spell && spell->IsNextMeleeSwingSpell() && !spell->IsBatched();
+    return spell && spell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE) && !spell->IsBatched();
 }
 
-void Unit::ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingVictim,
-    BatchedSwing const* batchedSwing /*= nullptr*/)
+void Unit::StartMeleeHit(Unit* victim, CalcDamageInfo& damageInfo, WeaponAttackType attType, bool sittingVictim,
+    Spell* meleeSpell /*= nullptr*/, BatchedSwing const* batchedSwing /*= nullptr*/)
 {
-    CalcDamageInfo damageInfo;
-    CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim, batchedSwing);
+    CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim, meleeSpell, batchedSwing);
 
     // Send log damage message to client
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
@@ -3060,7 +3145,11 @@ void Unit::ResolveMeleeHit(Unit* victim, WeaponAttackType attType, bool sittingV
         damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
 
     SendAttackStateUpdate(&damageInfo);
+}
 
+void Unit::FinishMeleeHit(CalcDamageInfo& damageInfo)
+{
+    Unit* victim = damageInfo.target;
     _lastDamagedTargetGuid = victim->GetGUID();
 
     DealMeleeDamage(&damageInfo, true);
@@ -3171,6 +3260,11 @@ void Unit::HandleProcExtraAttackFor(Unit* victim, uint32 count)
     while (count)
     {
         --count;
+
+        // The hit that granted the attack, or the last extra attack, can have ended a duel
+        if (HasJustEndedDuelWith(victim))
+            break;
+
         AttackerStateUpdate(victim, BASE_ATTACK, true);
     }
 }
@@ -3391,6 +3485,43 @@ MeleeHitOutcome Unit::RollMeleeOutcomeAgainst(Unit const* victim, WeaponAttackTy
 
     LOG_DEBUG("entities.unit", "RollMeleeOutcomeAgainst: NORMAL");
     return MELEE_HIT_NORMAL;
+}
+
+MeleeHitOutcome Unit::RollMeleeOutcomeWithSpell(Unit const* victim, Spell* meleeSpell) const
+{
+    // Only a melee class spell shares its roll with the swing
+    SpellInfo const* spellInfo = meleeSpell->GetSpellInfo();
+    TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(victim->GetGUID());
+    if (!spellTarget || spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MELEE)
+        return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+
+    switch (spellTarget->missCondition)
+    {
+        case SPELL_MISS_MISS:
+            return MELEE_HIT_MISS;
+        case SPELL_MISS_DODGE:
+            return MELEE_HIT_DODGE;
+        case SPELL_MISS_PARRY:
+            return MELEE_HIT_PARRY;
+        case SPELL_MISS_BLOCK:
+            return MELEE_HIT_BLOCK;
+        case SPELL_MISS_NONE:
+            // These spells hit without a roll for dodge and parry
+            if (spellInfo->HasAttribute(SPELL_ATTR3_ALWAYS_HIT) ||
+                spellInfo->HasAttribute(SPELL_ATTR0_NO_ACTIVE_DEFENSE))
+                return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+
+            break;
+        default:
+            // An immune or evaded spell has no roll to share, a resisted one has not rolled dodge or parry
+            return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+    }
+
+    // Low enough that no aura or skill difference brings the outcome back
+    constexpr int32 NO_CHANCE = -100000;
+    int32 const critChance = int32(std::max(GetUnitCriticalChance(BASE_ATTACK, victim), 0.0f) * 100);
+    int32 const blockChance = int32(victim->GetUnitBlockChance() * 100);
+    return RollMeleeOutcomeAgainst(victim, BASE_ATTACK, critChance, NO_CHANCE, NO_CHANCE, NO_CHANCE, blockChance);
 }
 
 uint32 Unit::CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, uint8 itemDamagesMask /*= 0*/)
@@ -4184,7 +4315,7 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
                         }
                     }
 
-                    InterruptSpell(CURRENT_CHANNELED_SPELL, false);
+                    InterruptSpell(CURRENT_GENERIC_SPELL, false);
                 }
                 // special action: set first cast flag
                 m_AutoRepeatFirstCast = true;
@@ -4224,8 +4355,7 @@ void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool wi
 
         // send autorepeat cancel message for autorepeat spells
         if (spellType == CURRENT_AUTOREPEAT_SPELL)
-            if (IsPlayer())
-                ToPlayer()->SendAutoRepeatCancel(this);
+            SendAutoRepeatCancel(this);
 
         if (spell->getState() != SPELL_STATE_FINISHED)
             spell->cancel(bySelf);
@@ -7018,7 +7148,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
 
     data << uint8(damageInfo->TargetState);
     data << uint32(0);  // Unknown attackerstate
-    data << uint32(0);  // Melee spellid
+    data << uint32(damageInfo->meleeSpellId);
 
     if (hitInfo & HITINFO_BLOCK)
         data << uint32(damageInfo->blocked_amount);
@@ -7043,6 +7173,61 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         data << uint32(0);
     }
 
+    SendMessageToSet(&data, true);
+}
+
+// A swing without damage of its own. The client clears its melee error text and lets the victim react to it
+void Unit::SendReplacedMeleeSwing(Unit* victim, Spell* meleeSpell)
+{
+    TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(victim->GetGUID());
+    SpellMissInfo const missInfo = spellTarget ? spellTarget->missCondition : SPELL_MISS_NONE;
+
+    CalcDamageInfo info{};
+    info.attacker = this;
+    info.target = victim;
+    info.damages[0].damageSchoolMask = GetMeleeDamageSchoolMask();
+    info.meleeSpellId = meleeSpell->GetSpellInfo()->Id;
+    info.HitInfo = HITINFO_AFFECTS_VICTIM | HITINFO_NO_FLOATING_TEXT | HITINFO_NO_ANIMATION;
+    info.TargetState = VICTIMSTATE_HIT;
+    switch (missInfo)
+    {
+        case SPELL_MISS_NONE:
+            if (spellTarget && spellTarget->crit)
+                info.HitInfo |= HITINFO_CRITICALHIT;
+            break;
+        case SPELL_MISS_MISS:
+            // A magic class spell misses on its own, not with the swing
+            if (meleeSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+            {
+                info.HitInfo = HITINFO_MISS | HITINFO_NO_ANIMATION;
+                info.TargetState = VICTIMSTATE_INTACT;
+            }
+            break;
+        case SPELL_MISS_DODGE:
+            info.TargetState = VICTIMSTATE_DODGE;
+            break;
+        case SPELL_MISS_PARRY:
+            info.TargetState = VICTIMSTATE_PARRY;
+            break;
+        case SPELL_MISS_EVADE:
+            info.TargetState = VICTIMSTATE_EVADES;
+            break;
+        case SPELL_MISS_IMMUNE:
+        case SPELL_MISS_IMMUNE2:
+            info.HitInfo &= ~HITINFO_AFFECTS_VICTIM;
+            info.TargetState = VICTIMSTATE_IS_IMMUNE;
+            break;
+        default:
+            break;
+    }
+
+    SendAttackStateUpdate(&info);
+}
+
+void Unit::SendAutoRepeatCancel(Unit* target)
+{
+    WorldPacket data(SMSG_CANCEL_AUTO_REPEAT, target->GetPackGUID().size());
+    data << target->GetPackGUID();
     SendMessageToSet(&data, true);
 }
 
@@ -7448,6 +7633,9 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
                 if (!HasUnitState(UNIT_STATE_MELEE_ATTACKING))
                 {
                     AddUnitState(UNIT_STATE_MELEE_ATTACKING);
+                    if (Player* player = ToPlayer())
+                        player->ResetSwingErrorMsg();
+
                     SendMeleeAttackStart(victim);
                     return true;
                 }
@@ -7538,7 +7726,12 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
         setAttackTimer(OFF_ATTACK, std::max(getAttackTimer(OFF_ATTACK), getAttackTimer(BASE_ATTACK) + int32(CalculatePct(GetFloatValue(UNIT_FIELD_BASEATTACKTIME), 50))));
 
     if (meleeAttack)
+    {
+        if (Player* player = ToPlayer())
+            player->ResetSwingErrorMsg();
+
         SendMeleeAttackStart(victim);
+    }
 
     return true;
 }
@@ -8479,12 +8672,12 @@ void Unit::SendEnergizeSpellLog(Unit* victim, uint32 spellID, uint32 damage, Pow
 void Unit::EnergizeBySpell(Unit* victim, uint32 spellID, uint32 damage, Powers powerType, bool sendLog /*= true*/)
 {
     // The client updates the power from the energize log, so without the log it needs a power update
-    victim->ModifyPower(powerType, damage, !sendLog);
+    int32 const gain = victim->ModifyPower(powerType, damage, !sendLog);
 
     // Happiness is internal hunter pet state, not combat assistance — energizing it must not generate threat
     if (powerType != POWER_HAPPINESS)
         if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellID))
-            victim->GetThreatMgr().ForwardThreatForAssistingMe(this, float(damage) / 2.0f, spellInfo, true);
+            victim->GetThreatMgr().ForwardThreatForAssistingMe(this, float(gain) / 2.0f, spellInfo, true);
 
     if (sendLog)
         SendEnergizeSpellLog(victim, spellID, damage, powerType);
@@ -10650,12 +10843,7 @@ void Unit::Mount(uint32 mount, uint32 VehicleId, uint32 creatureEntry)
             if (charm->IsCreature())
                 charm->SetUnitFlag(UNIT_FLAG_STUNNED);
 
-        WorldPacket data(SMSG_MOVE_SET_COLLISION_HGT, GetPackGUID().size() + 4 + 4);
-        data << GetPackGUID();
-        data << player->GetSession()->GetOrderCounter(); // movement counter
-        data << player->GetCollisionHeight();
-        player->SendDirectMessage(&data);
-        player->GetSession()->IncrementOrderCounter();
+        player->SendCollisionHeight();
     }
 
     RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_MOUNT);
@@ -10670,14 +10858,7 @@ void Unit::Dismount()
     RemoveUnitFlag(UNIT_FLAG_MOUNT);
 
     if (Player* player = ToPlayer())
-    {
-        WorldPacket data(SMSG_MOVE_SET_COLLISION_HGT, GetPackGUID().size() + 4 + 4);
-        data << GetPackGUID();
-        data << player->GetSession()->GetOrderCounter(); // movement counter
-        data << player->GetCollisionHeight();
-        player->SendDirectMessage(&data);
-        player->GetSession()->IncrementOrderCounter();
-    }
+        player->SendCollisionHeight();
 
     WorldPacket data(SMSG_DISMOUNT, 8);
     data << GetPackGUID();
@@ -11518,6 +11699,7 @@ void Unit::SendSpeedToController(UnitMoveType mtype, Player* target) const
 void Unit::setDeathState(DeathState s, bool despawn)
 {
     bool const wasAlive = IsAlive();
+    bool const hadAutoRepeat = GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr;
 
     // death state needs to be updated before RemoveAllAurasOnDeath() calls HandleChannelDeathItem(..) so that
     // it can be used to check creation of death items (such as soul shards).
@@ -11548,6 +11730,10 @@ void Unit::setDeathState(DeathState s, bool despawn)
 
     if (s == DeathState::JustDied)
     {
+        // The client expects this for every unit that dies. An active auto repeat spell has sent it above
+        if (!hadAutoRepeat)
+            SendAutoRepeatCancel(this);
+
         // remove aurastates allowing special moves
         ClearAllReactives();
         ClearDiminishings();
@@ -11615,6 +11801,38 @@ void Unit::AddThreat(Unit* victim, float fThreat, SpellSchoolMask /*schoolMask*/
 }
 
 //======================================================================
+
+bool Unit::IsInDuelWith(Unit const* target) const
+{
+    Player const* player = GetAffectingPlayer();
+    return player && player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS &&
+        player->duel->Opponent == target->GetAffectingPlayer();
+}
+
+bool Unit::HasJustEndedDuelWith(Unit const* target) const
+{
+    Player const* player = GetAffectingPlayer();
+    Player const* opponent = target->GetAffectingPlayer();
+    return player && opponent && player->_endedDuelOpponentGuid == opponent->GetGUID();
+}
+
+bool Unit::CanFightPlayerUnit(Unit const* target) const
+{
+    // Some creatures have UNIT_FLAG_PLAYER_CONTROLLED without a player, some summons a player without the flag
+    if (!HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED) || !GetAffectingPlayer())
+        return true;
+
+    if (!target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED) || !target->GetAffectingPlayer())
+        return true;
+
+    if (IsInDuelWith(target))
+        return true;
+
+    if (IsFriendlyTo(target) || target->IsFriendlyTo(this) || IsInSanctuary() || target->IsInSanctuary())
+        return false;
+
+    return target->IsPvP() || (IsFFAPvP() && target->IsFFAPvP());
+}
 
 void Unit::AtTargetAttacked(Unit* target, bool canInitialAggro)
 {
@@ -13120,6 +13338,32 @@ void Unit::StopMoving()
     init.Stop();
 }
 
+// A client that loses control of a unit stops it without a packet: it clears the moving and turning flags, not the ones
+// for swimming, flying and so on. The server has to do the same: it ignores the packets of a charmed, feared or
+// confused player, and nobody turns a cannon that its driver left.
+void Unit::StopClientMovement()
+{
+    uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN;
+
+    bool const onSpline = !movespline->Finalized();
+    if (onSpline) // these two belong to the spline, which clears them when it ends
+        flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
+
+    if (!HasUnitMovementFlag(flags))
+        return;
+
+    RemoveUnitMovementFlag(flags);
+
+    // Other clients keep moving the unit until they are told; the start of a spline already tells them.
+    // Not SendMovementFlagUpdate, which skips rooted units: a rooted unit can turn, and no moving flag is left here
+    if (!onSpline && IsInWorld())
+    {
+        WorldPacket data;
+        BuildHeartBeatMsg(&data);
+        SendMessageToSet(&data, false);
+    }
+}
+
 void Unit::PauseMovement(uint32 timer /* = 0*/, uint8 slot /* = 0*/)
 {
     if (slot >= MAX_MOTION_SLOT)
@@ -14409,6 +14653,16 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
 
         AddUnitState(state);
 
+        // The client leaves its auto attack mode on this message, so send it only when an attack stops
+        auto pauseMeleeAttack = [this]()
+        {
+            if (!HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+                return;
+
+            ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
+            SendMeleeAttackStop(GetVictim());
+        };
+
         // A fear or confuse aura that has to wait for another state starts no movement yet, but the client must know it
         bool waiting = false;
         switch (state)
@@ -14423,8 +14677,7 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             case UNIT_STATE_CONFUSED:
                 if (!HasUnitState(UNIT_STATE_STUNNED))
                 {
-                    ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
-                    SendMeleeAttackStop();
+                    pauseMeleeAttack();
                     // SendAutoRepeatCancel ?
                     SetConfused(true);
                 }
@@ -14435,8 +14688,7 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             case UNIT_STATE_FLEEING:
                 if (!HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED))
                 {
-                    ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
-                    SendMeleeAttackStop();
+                    pauseMeleeAttack();
                     // SendAutoRepeatCancel ?
                     SetFeared(true, source, isFear);
                 }
@@ -15156,6 +15408,14 @@ bool Unit::CreateVehicleKit(uint32 id, uint32 creatureEntry)
     m_vehicleKit = new Vehicle(this, vehInfo, creatureEntry);
     m_updateFlag |= UPDATEFLAG_VEHICLE;
     m_unitTypeMask |= UNIT_MASK_VEHICLE;
+
+    // The client takes both rates from the server. A player that becomes a vehicle keeps its own.
+    if (IsCreature())
+    {
+        m_speed_rate[MOVE_TURN_RATE] = vehInfo->m_turnSpeed / DefaultMoveSpeed[MOVE_TURN_RATE];
+        m_speed_rate[MOVE_PITCH_RATE] = vehInfo->m_pitchSpeed / DefaultMoveSpeed[MOVE_PITCH_RATE];
+    }
+
     return true;
 }
 
@@ -15432,7 +15692,7 @@ float Unit::MeleeSpellMissChance(Unit const* victim, WeaponAttackType attType, i
     float missChance = victim->GetUnitMissChance(attType);
 
     // Check if dual wielding, add additional miss penalty - when mainhand has on next swing spell, offhand doesnt suffer penalty
-    if (!spellId && (attType != RANGED_ATTACK) && HasOffhandWeaponForAttack() &&
+    if (!spellId && attType != RANGED_ATTACK && HasOffhandWeaponForAttack() &&
         !_batchedSwingNextSwingQueued.value_or(HasQueuedNextSwingSpell()))
     {
         missChance += 19;
@@ -15546,16 +15806,11 @@ void Unit::UpdateObjectVisibility(bool forced, bool /*fromUpdate*/)
 
 void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
 {
-    Player* player = ToPlayer();
-    if (!player)
-    {
-        if (Unit* charmer = GetCharmer())
-        {
-            player = charmer->ToPlayer();
-            if (player && player->m_mover != this)
-                player = nullptr;
-        }
-    }
+    // The client that moves the unit launches it. For a player under Mind Control that is the controller's client: the
+    // player's own client would take the control back
+    Player* player = const_cast<Player*>(GetClientControlling());
+    if (player && player != this && player->m_mover != this)
+        player = nullptr;
 
     // While feared/confused the client has no control over the unit,
     // so a SMSG_MOVE_KNOCK_BACK would be ignored or immediately overridden by the server
@@ -15573,9 +15828,11 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         float vcos, vsin;
         GetSinCos(x, y, vsin, vcos);
 
+        uint32 const counter = player->GetSession()->GetOrderCounter();
+
         WorldPacket data(SMSG_MOVE_KNOCK_BACK, (8 + 4 + 4 + 4 + 4 + 4));
         data << GetPackGUID();
-        data << player->GetSession()->GetOrderCounter();        // movement counter
+        data << counter;                                        // movement counter
         data << float(vcos);                                    // x direction
         data << float(vsin);                                    // y direction
         data << float(speedXY);                                 // Horizontal speed
@@ -15584,9 +15841,12 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         player->SendDirectMessage(&data);
         player->GetSession()->IncrementOrderCounter();
 
-        player->SetCanKnockback(true);
+        player->SetPendingKnockback(counter);
         if (Player* self = ToPlayer())
+        {
+            self->SetCanKnockback(true);
             self->OnKnockbackSent();
+        }
     }
 }
 
@@ -17424,27 +17684,23 @@ float Unit::GetCollisionRadius() const
 //! Return collision height sent to client
 float Unit::GetCollisionHeight() const
 {
-    float scaleMod = GetObjectScale(); // 99% sure about this
-    float defaultHeight = DEFAULT_COLLISION_HEIGHT * scaleMod;
+    // The client doesn't shrink the box of a small player
+    float const scaleMod = IsPlayer() ? std::max(GetObjectScale(), 1.0f) : GetObjectScale();
 
     CreatureDisplayInfoEntry const* displayInfo = sCreatureDisplayInfoStore.AssertEntry(GetNativeDisplayId());
     CreatureModelDataEntry const* modelData = sCreatureModelDataStore.AssertEntry(displayInfo->ModelId);
-    float collisionHeight = 0.0f;
+    float collisionHeight = modelData->CollisionHeight;
 
     if (IsMounted())
-    {
         if (CreatureDisplayInfoEntry const* mountDisplayInfo = sCreatureDisplayInfoStore.LookupEntry(GetUInt32Value(UNIT_FIELD_MOUNTDISPLAYID)))
-        {
             if (CreatureModelDataEntry const* mountModelData = sCreatureModelDataStore.LookupEntry(mountDisplayInfo->ModelId))
             {
-                collisionHeight = scaleMod * (mountModelData->MountHeight + modelData->CollisionHeight * modelData->Scale * displayInfo->scale * 0.5f);
+                float const seatHeight = mountModelData->MountHeight * mountDisplayInfo->scale;
+                collisionHeight = std::max(seatHeight + collisionHeight * 0.5f, collisionHeight);
             }
-        }
-    }
-    else
-        collisionHeight = scaleMod * modelData->CollisionHeight * modelData->Scale * displayInfo->scale;
 
-    return collisionHeight == 0.0f ? defaultHeight : collisionHeight;
+    collisionHeight *= scaleMod * modelData->Scale * displayInfo->scale;
+    return collisionHeight == 0.0f ? DEFAULT_COLLISION_HEIGHT * scaleMod : collisionHeight;
 }
 
 void Unit::Talk(std::string_view text, ChatMsg msgType, Language language, float textRange, WorldObject const* target)

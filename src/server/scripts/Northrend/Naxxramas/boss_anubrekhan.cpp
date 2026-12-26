@@ -15,7 +15,10 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "InstanceScript.h"
+#include "Player.h"
 #include "ScriptedCreature.h"
 #include "naxxramas.h"
 
@@ -139,22 +142,28 @@ struct boss_anubrekhan : public BossAI
 
         ScheduleEnrageTimer(SPELL_BERSERK, 10min);
     }
+};
 
-    void MoveInLineOfSight(Unit* who) override
+class at_anubrekhan_entrance : public OnlyOnceAreaTriggerScript
+{
+public:
+    at_anubrekhan_entrance() : OnlyOnceAreaTriggerScript("at_anubrekhan_entrance") { }
+
+    bool _OnTrigger(Player* player, AreaTrigger const* /*trigger*/) override
     {
-        if (!_sayGreet && who->IsPlayer())
-        {
-            Talk(SAY_GREET);
-            _sayGreet = true;
-        }
-        BossAI::MoveInLineOfSight(who);
-    }
+        InstanceScript* instance = player->GetInstanceScript();
+        if (!instance || instance->GetBossState(BOSS_ANUB) != NOT_STARTED)
+            return true;
 
-private:
-    bool _sayGreet{false};
+        if (Creature* anubrekhan = instance->GetCreature(DATA_ANUBREKHAN_BOSS))
+            anubrekhan->AI()->Talk(SAY_GREET);
+
+        return true;
+    }
 };
 
 void AddSC_boss_anubrekhan()
 {
     RegisterNaxxramasCreatureAI(boss_anubrekhan);
+    new at_anubrekhan_entrance();
 }

@@ -28,6 +28,7 @@
 #include "InstanceScript.h"
 #include "Language.h"
 #include "Mail.h"
+#include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
@@ -74,6 +75,9 @@ void Player::Update(uint32 p_time)
 
     // Update cinematic camera (if needed)
     _cinematicMgr.UpdateCinematic(p_time);
+
+    if (RangedTimerRestartPending)
+        RestartRangedTimer();
 
     // used to implement delayed far teleports
     SetMustDelayTeleport(true);
@@ -148,6 +152,7 @@ void Player::Update(uint32 p_time)
             {
                 uint32 quest_id = *iter;
                 ++iter; // current iter will be removed in FailQuest
+                q_status.Timer = 0;
                 FailQuest(quest_id);
             }
             else
@@ -252,8 +257,9 @@ void Player::Update(uint32 p_time)
                 _restTime = currTime;
 
                 float bubble = 0.125f * sWorld->getRate(RATE_REST_INGAME);
+                // Client automatically doubles the value sent so we have to divide it by 2
                 float extraPerSec =
-                    ((float) GetUInt32Value(PLAYER_NEXT_LEVEL_XP) / 72000.0f) *
+                    ((float) GetUInt32Value(PLAYER_NEXT_LEVEL_XP) / 144000.0f) *
                     bubble;
 
                 // speed collect rest bonus (section/in hour)
@@ -423,12 +429,21 @@ void Player::Update(uint32 p_time)
         TeleportTo(teleportStore_dest, teleportStore_options, nullptr, _teleportDestInstanceId);
     }
 
+    UpdateNearTeleportTimeout();
+
     if (!IsBeingTeleported() && bRequestForcedVisibilityUpdate)
     {
         bRequestForcedVisibilityUpdate = false;
         UpdateObjectVisibility(true, true);
         m_delayed_unit_relocation_timer = 0;
         RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
+    }
+
+    // A teleport above can leave the world: the update then waits for the next map
+    if (_worldObjectUpdatePending && IsInWorld())
+    {
+        _worldObjectUpdatePending = false;
+        UpdateForQuestWorldObjects();
     }
 
     // On a flight path, local channels only change once the player has stayed in the same zone for 3 seconds
@@ -2289,21 +2304,44 @@ void Player::UpdateAchievementCriteria(AchievementCriteriaTypes type,
                                                 unit);
 }
 
+void Player::UpdateNearTeleportTimeout()
+{
+    // Until the client acks a near teleport, the server keeps the old position: finish it as the ack would, and
+    // keep ignoring the client's positions until its ack arrives, since they may predate the teleport
+    // Set first: a teleport the completion starts (zone update, delayed operations) replaces the wait
+    if (IsBeingTeleportedNear() && !HasDelayedTeleport() &&
+        GameTime::GetGameTime().count() >= GetSemaphoreTeleportNear() + NEAR_TELEPORT_ACK_TIMEOUT)
+    {
+        SetNearTeleportAckOverdue(true);
+        GetSession()->CompleteNearTeleport();
+    }
+}
+
 void Player::UpdateFallInformationIfNeed(MovementInfo const& minfo,
                                          uint16              opcode)
 {
+    bool const falling = minfo.HasMovementFlag(MOVEMENTFLAG_FALLING);
+
     // A knockback restarts the client fall timer but keeps the fall start, so the timer no longer bounds the fall
     if (opcode == CMSG_MOVE_KNOCK_BACK_ACK)
-    {
         m_lastFallFromClient = false;
-        return;
-    }
-
-    if (m_lastFallTime >= minfo.fallTime ||
-        m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND)
+    // Once a fall is under way, the client fall timer no longer restarts it: a higher position, a landing or the
+    // client's fall reset still do
+    else if ((!(falling && IsFallingByClient()) && m_lastFallTime >= minfo.fallTime) ||
+             m_lastFallZ <= minfo.pos.GetPositionZ() || opcode == MSG_MOVE_FALL_LAND ||
+             opcode == CMSG_MOVE_FALL_RESET)
     {
         SetFallInformation(minfo.fallTime, minfo.pos.GetPositionZ());
         m_lastFallFromClient = true;
+    }
+
+    if (falling)
+        _clientFallSplineId = movespline->GetId();
+    else
+    {
+        _clientFallSplineId.reset();
+        // The start height can be kept from an earlier fall, but the next fall can't have begun before this packet
+        _lastFallServerTime = getMSTime();
     }
 }
 
@@ -2484,47 +2522,50 @@ bool Player::CanRequestSpellCast(SpellInfo const* spellInfo, uint32 itemEntry /*
     return true;
 }
 
-void Player::ExecuteOrCancelSpellCastRequest(PendingSpellCastRequest* request, bool isCancel /* = false*/)
+void Player::ExecuteSpellCastRequest(PendingSpellCastRequest& request)
 {
-    if (isCancel)
-        request->cancelInProgress = true;
-
     if (WorldSession* session = GetSession())
     {
-        _executingCastRequestQueuedTime = request->QueuedTime;
-        if (request->isItem)
-            session->HandleUseItemOpcode(request->requestPacket);
+        _executingCastRequestQueuedTime = request.QueuedTime;
+        if (request.isItem)
+            session->HandleUseItemOpcode(request.requestPacket);
         else
-            session->HandleCastSpellOpcode(request->requestPacket);
+            session->HandleCastSpellOpcode(request.requestPacket);
 
         _executingCastRequestQueuedTime.reset();
     }
+}
+
+void Player::CancelSpellCastRequests()
+{
+    // The client keeps a cast pending, with its action button lit, until the server answers it
+    for (PendingSpellCastRequest const& request : SpellQueue)
+        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(request.spellId))
+            Spell::SendCastResult(this, spellInfo, request.CastCount, SPELL_FAILED_DONT_REPORT);
+
+    SpellQueue.clear();
 }
 
 void Player::ProcessSpellQueue()
 {
     while (!SpellQueue.empty())
     {
-        PendingSpellCastRequest& request = SpellQueue.front(); // Peek at the first spell
-        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(request.spellId);
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SpellQueue.front().spellId); // Peek at the first spell
         if (!spellInfo)
         {
-            LOG_ERROR("entities.player", "Player::ProcessSpellQueue: Invalid spell {}", request.spellId);
+            LOG_ERROR("entities.player", "Player::ProcessSpellQueue: Invalid spell {}", SpellQueue.front().spellId);
             SpellQueue.clear();
             break;
         }
-        if (CanExecutePendingSpellCastRequest(spellInfo, request.ItemEntry))
+        if (CanExecutePendingSpellCastRequest(spellInfo, SpellQueue.front().ItemEntry))
         {
-            ExecuteOrCancelSpellCastRequest(&request);
-
-            // ExecuteOrCancelSpellCastRequest() can lead to clearing the SpellQueue.
+            // Take the request out first: its own cast answers it, and that cast can clear the queue.
             // Example scenario:
             //   Handling a spell → Dealing damage to yourself (e.g., spell_pri_vampiric_touch) →
-            //   Killing yourself → Player::setDeathState() → SpellQueue.clear().
-            // Calling std::deque::pop_front() on an empty deque results in undefined behavior,
-            // so an additional check is added.
-            if (!SpellQueue.empty())
-                SpellQueue.pop_front();
+            //   Killing yourself → Player::setDeathState() → CancelSpellCastRequests().
+            PendingSpellCastRequest request = std::move(SpellQueue.front());
+            SpellQueue.pop_front();
+            ExecuteSpellCastRequest(request);
         }
         else // If the first spell can't execute, stop processing
             break;

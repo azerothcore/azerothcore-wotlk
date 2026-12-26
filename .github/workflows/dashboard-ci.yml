@@ -21,11 +21,37 @@ on:
       - opened
       - reopened
       - synchronize
-    paths-ignore:
-      - '**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/FUNDING.yml'
-      - '.github/labeler.yml'
+    # Only what the acore.sh tooling, its build and its start without config
+    # files depend on. Other PRs, unless docs only, still get the core builds,
+    # which start the servers with config files. The last pattern that matches a
+    # file wins.
+    paths:
+      - 'acore.sh'
+      - 'acore.json'
+      - 'apps/**'
+      - '!apps/ci/**'
+      - '!apps/codestyle/**'
+      - '!apps/docker/**'
+      - 'conf/dist/config.*'
+      - 'CMakeLists.txt'
+      - 'src/CMakeLists.txt'
+      - 'src/cmake/**'
+      - 'deps/**'
+      - 'modules/**'
+      - 'data/sql/create/**'
+      - 'src/common/CMakeLists.txt'
+      - 'src/common/Configuration/**'
+      - 'src/common/Logging/**'
+      # Runs the MySQL client for the database updater.
+      - 'src/common/Utilities/StartProcess.*'
+      - 'src/server/CMakeLists.txt'
+      - 'src/server/apps/**'
+      # Installed here but never read: the servers start without config files.
+      - '!src/server/apps/**/*.conf.dist'
+      - 'src/server/database/**'
+      - '!src/server/database/Database/Implementation/**'
+      - '.github/workflows/dashboard-ci.yml'
+      - '!**/*.md'
   workflow_dispatch:
 
 concurrency:

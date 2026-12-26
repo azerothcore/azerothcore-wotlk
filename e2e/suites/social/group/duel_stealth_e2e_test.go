@@ -23,7 +23,8 @@ const (
 	spellDuel    = 7266
 	spellStealth = 1784
 
-	// Behind both observers, where only combat reach detects stealth, and inside the duel's 50 yard bounds.
+	// Behind both observers, where stealth is only detected closer than 1.5 yards, and inside the duel's
+	// 50 yard bounds.
 	stealthFarYards = 25
 )
 
