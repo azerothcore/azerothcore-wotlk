@@ -44,11 +44,13 @@
 #include "Opcodes.h"
 #include "OutdoorPvP.h"
 #include "Pet.h"
+#include "PetPackets.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "Spell.h"
+#include "Unit.h"
 #include "Vehicle.h"
 #include "WhoListCacheMgr.h"
 #include "World.h"
@@ -1618,9 +1620,7 @@ void WorldSession::HandleRequestPetInfo(WorldPackets::Pet::RequestPetInfo& /*pac
         recv_data.hexlike();
     */
 
-    if (_player->GetPet())
-        _player->PetSpellInitialize();
-    else if (Unit* charm = _player->GetCharm())
+    if (Unit* charm = _player->GetCharm())
     {
         if (charm->HasUnitState(UNIT_STATE_POSSESSED))
             _player->PossessSpellInitialize();
@@ -1629,6 +1629,11 @@ void WorldSession::HandleRequestPetInfo(WorldPackets::Pet::RequestPetInfo& /*pac
         else
             _player->CharmSpellInitialize();
     }
+    else if (_player->GetPet())
+        _player->PetSpellInitialize();
+    else if (Unit* controlled = _player->GetFirstControlled();
+             controlled && !controlled->IsPet() && controlled->IsControllableGuardian())
+        _player->CharmSpellInitialize();
 }
 
 void WorldSession::HandleSetTaxiBenchmarkOpcode(WorldPacket& recv_data)
