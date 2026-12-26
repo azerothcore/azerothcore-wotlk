@@ -11789,9 +11789,15 @@ Unit* Creature::SelectVictim()
     // threat list sorting etc.
 
     Unit* target = nullptr;
+    bool victimValidated = false;
 
     if (CanHaveThreatList())
+    {
+        // ThreatManager::GetCurrentVictim() already validates _IsTargetAcceptable() and CanCreatureAttack()
+        // via ThreatReference::ShouldBeOffline()
         target = m_threatManager.GetCurrentVictim();
+        victimValidated = (target != nullptr);
+    }
     else if (!HasReactState(REACT_PASSIVE))
     {
         // we have player pet probably
@@ -11818,7 +11824,7 @@ Unit* Creature::SelectVictim()
     else
         return nullptr;
 
-    if (target && _IsTargetAcceptable(target) && CanCreatureAttack(target))
+    if (target && (victimValidated || (_IsTargetAcceptable(target) && CanCreatureAttack(target))))
     {
         // The client turns a casting creature to its spell target, and leaves it as it is when that is itself
         Unit const* facingTarget = HasSpellFocus() ? ObjectAccessor::GetUnit(*this, GetTarget()) : target;
@@ -12871,6 +12877,9 @@ void Unit::UpdateCharmAI()
                 i_AI = new PetAI(ToCreature());
         }
     }
+
+    if (IsCreature())
+        ToCreature()->UpdateMoveInLineOfSightState();
 }
 
 CharmInfo* Unit::InitCharmInfo()
