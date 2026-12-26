@@ -35,9 +35,11 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "SocialMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "Unit.h"
 #include "Util.h"
 #include "Warden.h"
 #include "World.h"
@@ -824,10 +826,14 @@ void WorldSession::HandleTextEmoteOpcode(WorldPacket& recvData)
         case EMOTE_STATE_SLEEP:
         case EMOTE_STATE_SIT:
         case EMOTE_STATE_KNEEL:
+        case EMOTE_STATE_STAND:
         case EMOTE_ONESHOT_NONE:
             break;
         case EMOTE_STATE_DANCE:
-            GetPlayer()->SetUInt32Value(UNIT_NPC_EMOTESTATE, emote_anim);
+        case EMOTE_STATE_COWER:
+            if (!GetPlayer()->HasUnitState(UNIT_STATE_DIED))
+                GetPlayer()->SetEmoteState(Emote(emote_anim));
+
             break;
         default:
             // Only allow text-emotes for "dead" entities (feign death included)

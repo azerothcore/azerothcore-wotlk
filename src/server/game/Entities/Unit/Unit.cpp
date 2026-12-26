@@ -13350,11 +13350,7 @@ bool Unit::IsStandState() const
 
 bool Unit::IsStandUpOnMovementState() const
 {
-    uint8 s = getStandState();
-    return
-        s == UNIT_STAND_STATE_SIT_CHAIR || s == UNIT_STAND_STATE_SIT_LOW_CHAIR ||
-        s == UNIT_STAND_STATE_SIT_MEDIUM_CHAIR || s == UNIT_STAND_STATE_SIT_HIGH_CHAIR ||
-        s == UNIT_STAND_STATE_SIT || s == UNIT_STAND_STATE_SLEEP;
+    return !IsStandState();
 }
 
 void Unit::SetStandState(uint8 state)
