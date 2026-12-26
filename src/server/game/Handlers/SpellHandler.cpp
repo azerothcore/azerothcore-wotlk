@@ -18,6 +18,7 @@
 #include "DBCStores.h"
 #include "GameObjectAI.h"
 #include "Log.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -991,8 +992,8 @@ void WorldSession::HandleUpdateProjectilePosition(WorldPacket& recvPacket)
     if (!caster || (caster != _player->m_mover && caster->GetCharmerOrOwnerOrOwnGUID() != _player->GetGUID()))
         return;
 
-    Spell* spell = caster->FindCurrentSpellBySpellId(spellId);
-    if (!spell || spell->getState() != SPELL_STATE_DELAYED || !spell->m_targets.HasDst() || !spell->m_targets.HasTraj())
+    Spell* spell = Spell::FindDelayedTrajectorySpell(caster, spellId, castCount);
+    if (!spell)
         return;
 
     if (spell->HasUpdatedProjectilePosition())
