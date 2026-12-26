@@ -26,6 +26,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellDefines.h"
@@ -775,6 +776,20 @@ void WorldSession::HandlePetCancelAuraOpcode(WorldPacket& recvPacket)
 
 void WorldSession::HandleCancelGrowthAuraOpcode(WorldPacket& /*recvPacket*/)
 {
+    // The player does not fit in here after growing, shrinking effects stay
+    _player->RemoveOwnedAuras([](Aura const* aura)
+    {
+        if (!CanCancelAura(aura->GetSpellInfo()))
+            return false;
+
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect const* effect = aura->GetEffect(i))
+                if ((effect->GetAuraType() == SPELL_AURA_MOD_SCALE || effect->GetAuraType() == SPELL_AURA_MOD_SCALE_2)
+                    && effect->GetAmount() > 0)
+                    return true;
+
+        return false;
+    });
 }
 
 void WorldSession::HandleCancelAutoRepeatSpellOpcode(WorldPacket& /*recvPacket*/)
