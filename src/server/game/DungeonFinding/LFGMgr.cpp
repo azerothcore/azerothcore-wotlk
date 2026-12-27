@@ -27,13 +27,14 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
+#include "Language.h"
 #include "LFGGroupData.h"
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
-#include "Language.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
@@ -43,6 +44,36 @@
 
 namespace lfg
 {
+    namespace
+    {
+        LfgState GetLeaveQueueGroupState(LFGMgr* mgr, ObjectGuid gguid)
+        {
+            LfgState oldState = mgr->GetOldState(gguid);
+            if (oldState == LFG_STATE_DUNGEON || oldState == LFG_STATE_FINISHED_DUNGEON)
+            {
+                Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter());
+                if (group && group->isLFGGroup() && mgr->GetDungeon(gguid))
+                    return oldState;
+            }
+
+            return LFG_STATE_NONE;
+        }
+    }
+
+    uint32 GetDungeonRewardXP(Player* player, Quest const* quest)
+    {
+        uint8 level = player->GetLevel();
+        sScriptMgr->OnPlayerBeforeGetLevelForXPGain(player, level);
+        if (level >= player->GetUInt32Value(PLAYER_FIELD_MAX_LEVEL) || player->IsQuestXPPaidAsMoney())
+            return 0;
+
+        return quest->XPValue(level);
+    }
+
+    LfgPlayerRewardData::LfgPlayerRewardData(Player* player, uint32 random, uint32 current, bool _done, Quest const* _quest):
+        rdungeonEntry(random), sdungeonEntry(current), done(_done), quest(_quest),
+        money(player->GetQuestWindowMoney(_quest)), xp(GetDungeonRewardXP(player, _quest)) { }
+
     LFGMgr::LFGMgr(): m_lfgProposalId(1), m_options(sWorld->getIntConfig(CONFIG_LFG_OPTIONSMASK)), m_Testing(sWorld->getBoolConfig(CONFIG_DEBUG_LFG))
     {
         for (uint8 team = 0; team < 2; ++team)
@@ -893,20 +924,13 @@ namespace lfg
                 {
                     LFGQueue& queue = GetQueue(gguid);
                     queue.RemoveFromQueue(gguid);
-                    uint32 dungeonId = GetDungeon(gguid);
-                    SetState(gguid, LFG_STATE_NONE);
+                    LfgState newState = GetLeaveQueueGroupState(this, gguid);
+                    SetState(gguid, newState);
                     LfgGuidSet const& players = GetPlayers(gguid);
                     for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
                     {
-                        SetState(*it, LFG_STATE_NONE);
+                        SetState(*it, newState);
                         SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
-                    }
-                    if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
-                    {
-                        if (group->isLFGGroup())
-                        {
-                            SetDungeon(gguid, dungeonId);
-                        }
                     }
                 }
                 else
@@ -1458,11 +1482,12 @@ namespace lfg
         {
             if (GetState(gguid) == LFG_STATE_QUEUED)
             {
-                SetState(gguid, LFG_STATE_NONE);
+                LfgState newState = GetLeaveQueueGroupState(this, gguid);
+                SetState(gguid, newState);
                 LfgGuidSet const& players = GetPlayers(gguid);
                 for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
                 {
-                    SetState(*it, LFG_STATE_NONE);
+                    SetState(*it, newState);
                     SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
                 }
             }
@@ -2016,24 +2041,25 @@ namespace lfg
         time_t joinTime = GameTime::GetGameTime().count();
 
         LFGQueue& queue = GetQueue(guid);
-        LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_GROUP_FOUND);
         for (LfgProposalPlayerContainer::const_iterator it = proposal.players.begin(); it != proposal.players.end(); ++it)
         {
             ObjectGuid pguid = it->first;
             ObjectGuid gguid = it->second.group;
-            uint32 dungeonId = (*GetSelectedDungeons(pguid).begin());
+            LfgDungeonSet const& selectedDungeons = GetSelectedDungeons(pguid);
+            uint32 dungeonId = !selectedDungeons.empty() ? *selectedDungeons.begin() : proposal.dungeonId;
             int32 waitTime = -1;
             if (sendUpdate)
                 SendLfgUpdateProposal(pguid, proposal);
 
+            LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_GROUP_FOUND);
             if (gguid)
             {
-                waitTime = int32((joinTime - queue.GetJoinTime(gguid)) / IN_MILLISECONDS);
+                waitTime = int32(joinTime - queue.GetJoinTime(gguid));
                 SendLfgUpdateParty(pguid, updateData);
             }
             else
             {
-                waitTime = int32((joinTime - queue.GetJoinTime(pguid)) / IN_MILLISECONDS);
+                waitTime = int32(joinTime - queue.GetJoinTime(pguid));
                 SendLfgUpdatePlayer(pguid, updateData);
             }
             updateData.updateType = LFG_UPDATETYPE_REMOVED_FROM_QUEUE;
@@ -2245,21 +2271,38 @@ namespace lfg
             return;
 
         boot.votes[guid] = LfgAnswer(accept);
+        CheckBoot(gguid);
+    }
 
-        uint8 votesNum = 0;
+    // Ends the vote once it has passed or cannot pass anymore
+    void LFGMgr::CheckBoot(ObjectGuid gguid)
+    {
+        LfgPlayerBootContainer::iterator itBoot = BootsStore.find(gguid);
+        if (itBoot == BootsStore.end())
+            return;
+
+        LfgPlayerBoot& boot = itBoot->second;
         uint8 agreeNum = 0;
+        uint8 denyNum = 0;
         for (LfgAnswerContainer::const_iterator itVotes = boot.votes.begin(); itVotes != boot.votes.end(); ++itVotes)
         {
-            if (itVotes->second != LFG_ANSWER_PENDING)
+            switch (itVotes->second)
             {
-                ++votesNum;
-                if (itVotes->second == LFG_ANSWER_AGREE)
+                case LFG_ANSWER_PENDING:
+                    break;
+                case LFG_ANSWER_AGREE:
                     ++agreeNum;
+                    break;
+                case LFG_ANSWER_DENY:
+                    ++denyNum;
+                    break;
             }
         }
 
-        // if we don't have enough votes (agree or deny) do nothing
-        if (agreeNum < LFG_GROUP_KICK_VOTES_NEEDED && (votesNum - agreeNum) < LFG_GROUP_KICK_VOTES_NEEDED)
+        // if the vote can still pass and has not passed yet do nothing
+        bool const hasTarget = boot.votes.contains(boot.victim);
+        if (hasTarget && agreeNum < LFG_GROUP_KICK_VOTES_NEEDED &&
+            (boot.votes.size() - denyNum) >= LFG_GROUP_KICK_VOTES_NEEDED)
             return;
 
         // Send update info to all players
@@ -2267,22 +2310,21 @@ namespace lfg
         for (LfgAnswerContainer::const_iterator itVotes = boot.votes.begin(); itVotes != boot.votes.end(); ++itVotes)
         {
             ObjectGuid pguid = itVotes->first;
+            SetState(pguid, LFG_STATE_DUNGEON);
             if (pguid != boot.victim)
-            {
-                SetState(pguid, LFG_STATE_DUNGEON);
                 SendLfgBootProposalUpdate(pguid, boot);
-            }
         }
 
         SetState(gguid, LFG_STATE_DUNGEON);
-        if (agreeNum == LFG_GROUP_KICK_VOTES_NEEDED)           // Vote passed - Kick player
+        ObjectGuid const victim = boot.victim;
+        BootsStore.erase(itBoot);
+        if (hasTarget && agreeNum == LFG_GROUP_KICK_VOTES_NEEDED) // Vote passed - Kick player
         {
             if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
-                Player::RemoveFromGroup(group, boot.victim, GROUP_REMOVEMETHOD_KICK_LFG);
+                Player::RemoveFromGroup(group, victim, GROUP_REMOVEMETHOD_KICK_LFG);
 
             DecreaseKicksLeft(gguid);
         }
-        BootsStore.erase(itBoot);
     }
 
     /**
@@ -2397,6 +2439,18 @@ namespace lfg
             return;
         }
 
+        // An open kick vote ends with the dungeon. Its result would set the old state again
+        if (auto itBoot = BootsStore.find(gguid); itBoot != BootsStore.end())
+        {
+            LfgPlayerBoot& boot = itBoot->second;
+            boot.inProgress = false;
+            for (auto const& [guid, answer] : boot.votes)
+                if (guid != boot.victim)
+                    SendLfgBootProposalUpdate(guid, boot);
+
+            BootsStore.erase(itBoot);
+        }
+
         SetState(gguid, LFG_STATE_FINISHED_DUNGEON);
         _SaveToDB(gguid); // pussywizard
 
@@ -2470,21 +2524,20 @@ namespace lfg
                 continue;
 
             // if we can take the quest, means that we haven't done this kind of "run", IE: First Heroic Random of Day.
-            if (player->CanRewardQuest(quest, false))
-                player->RewardQuest(quest, 0, nullptr, false, true);
-            else
+            if (!player->CanRewardQuest(quest, false))
             {
                 done = true;
                 quest = sObjectMgr->GetQuestTemplate(reward->otherQuest);
                 if (!quest)
                     continue;
-                // we give reward without informing client (retail does this)
-                player->RewardQuest(quest, 0, nullptr, false, true);
             }
+
+            LfgPlayerRewardData data(player, dungeon->Entry(), GetDungeon(gguid, false), done, quest);
+            // we give reward without informing client (retail does this)
+            player->RewardQuest(quest, 0, nullptr, false, true);
 
             // Give rewards
             LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [{}] done dungeon {}, {} previously done.", player->GetGUID().ToString(), GetDungeon(gguid), done ? " " : " not");
-            LfgPlayerRewardData data = LfgPlayerRewardData(dungeon->Entry(), GetDungeon(gguid, false), done, quest);
             player->GetSession()->SendLfgPlayerReward(data);
         }
     }
@@ -2726,6 +2779,7 @@ namespace lfg
     void LFGMgr::RemoveGroupData(ObjectGuid guid)
     {
         LOG_DEBUG("lfg", "LFGMgr::RemoveGroupData: [{}]", guid.ToString());
+        BootsStore.erase(guid);
         LfgGroupDataContainer::iterator it = GroupsStore.find(guid);
         if (it == GroupsStore.end())
             return;
@@ -2753,6 +2807,12 @@ namespace lfg
 
     uint8 LFGMgr::RemovePlayerFromGroup(ObjectGuid gguid, ObjectGuid guid)
     {
+        if (auto boot = BootsStore.find(gguid); boot != BootsStore.end())
+        {
+            boot->second.votes.erase(guid);
+            CheckBoot(gguid);
+        }
+
         return GroupsStore[gguid].RemovePlayer(guid);
     }
 

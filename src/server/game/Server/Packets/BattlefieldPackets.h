@@ -24,6 +24,17 @@ namespace WorldPackets
 {
     namespace Battlefield
     {
+        class BFMgrEjectPending final : public ServerPacket
+        {
+        public:
+            BFMgrEjectPending() : ServerPacket(SMSG_BATTLEFIELD_MGR_EJECT_PENDING, 4 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            uint32 BattleID = 0;
+            bool Remote = false;
+        };
+
         class BFMgrQueueInvite final : public ServerPacket
         {
         public:

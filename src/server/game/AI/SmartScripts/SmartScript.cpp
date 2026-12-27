@@ -28,6 +28,7 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Language.h"
+#include "MotionMaster.h"
 #include "MoveSplineInit.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
@@ -35,6 +36,7 @@
 #include "ScriptedGossip.h"
 #include "SmartAI.h"
 #include "SpellMgr.h"
+#include "UnitDefines.h"
 #include "Vehicle.h"
 #include "WorldState.h"
 
@@ -82,7 +84,29 @@ SmartScript::SmartScript()
     mCurrentPriority = 0;
     mEventSortingRequired = false;
     _allEventFlags = 0;
+    _hasTimedEvents = false;
+    _hasOocTimedEvents = false;
+    _hasPendingEventTimers = false;
     _allowPhaseReset = true;
+}
+
+void SmartScript::RegisterEvent(SmartScriptHolder const& e)
+{
+    _allEventFlags |= e.event.event_flags;
+
+    uint32 const eventType = e.GetEventType();
+    if (eventType < _eventTypeMask.size())
+        _eventTypeMask.set(eventType);
+
+    if (IsTimedEvent(eventType))
+    {
+        _hasTimedEvents = true;
+
+        bool const combatOnly = IsCombatOnlyTimedEvent(eventType) ||
+            (eventType == SMART_EVENT_FRIENDLY_MISSING_BUFF && e.event.missingBuff.onlyInCombat);
+        if (!combatOnly)
+            _hasOocTimedEvents = true;
+    }
 }
 
 SmartScript::~SmartScript()
@@ -150,6 +174,7 @@ void SmartScript::OnReset()
             mEventSortingRequired = true;
         }
     }
+    _hasPendingEventTimers = true;
     ProcessEventsFor(SMART_EVENT_RESET);
     mLastInvoker.Clear();
     mCounterList.clear();
@@ -157,6 +182,9 @@ void SmartScript::OnReset()
 
 void SmartScript::ProcessEventsFor(SMART_EVENT e, Unit* unit, uint32 var0, uint32 var1, bool bvar, SpellInfo const* spell, GameObject* gob)
 {
+    if (e == SMART_EVENT_LINK || !HasEvent(e))
+        return;
+
     for (SmartAIEventList::iterator i = mEvents.begin(); i != mEvents.end(); ++i)
     {
         SMART_EVENT eventType = SMART_EVENT((*i).GetEventType());
@@ -170,13 +198,15 @@ void SmartScript::ProcessEventsFor(SMART_EVENT e, Unit* unit, uint32 var0, uint3
 
             if (sConditionMgr->IsObjectMeetToConditions(info, conds))
             {
+                _hasPendingEventTimers = true;
                 ASSERT(executionStack.empty());
-                executionStack.emplace_back(SmartScriptFrame{ *i, unit, var0, var1, bvar, spell, gob });
+                executionStack.emplace_back(SmartScriptFrame{ &(*i), unit, var0, var1, bvar, spell, gob });
                 while (!executionStack.empty())
                 {
-                    auto [stack_holder , stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob] = executionStack.back();
+                    auto [stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob] =
+                        executionStack.back();
                     executionStack.pop_back();
-                    ProcessEvent(stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob);
+                    ProcessEvent(*stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob);
                 }
             }
         }
@@ -2305,15 +2335,53 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_SET_UNIT_FIELD_BYTES_1:
         {
             for (WorldObject* target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->SetByteFlag(UNIT_FIELD_BYTES_1, e.action.setunitByte.type, e.action.setunitByte.byte1);
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                switch (e.action.setunitByte.type)
+                {
+                    case UNIT_BYTES_1_OFFSET_STAND_STATE:
+                        if (e.action.setunitByte.byte1 <= UNIT_STAND_STATE_SUBMERGED)
+                            target->ToUnit()->SetStandState(e.action.setunitByte.byte1);
+
+                        break;
+                    case UNIT_BYTES_1_OFFSET_VIS_FLAG:
+                        target->ToUnit()->SetStandFlags(e.action.setunitByte.byte1);
+                        break;
+                    case UNIT_BYTES_1_OFFSET_ANIM_TIER:
+                        if (e.action.setunitByte.byte1 < uint32(AnimTier::Max))
+                            target->ToUnit()->SetAnimTier(AnimTier(e.action.setunitByte.byte1));
+
+                        break;
+                    default:
+                        break;
+                }
+            }
             break;
         }
         case SMART_ACTION_REMOVE_UNIT_FIELD_BYTES_1:
         {
             for (WorldObject* target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->RemoveByteFlag(UNIT_FIELD_BYTES_1, e.action.delunitByte.type, e.action.delunitByte.byte1);
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                switch (e.action.delunitByte.type)
+                {
+                    case UNIT_BYTES_1_OFFSET_STAND_STATE:
+                        target->ToUnit()->SetStandState(UNIT_STAND_STATE_STAND);
+                        break;
+                    case UNIT_BYTES_1_OFFSET_VIS_FLAG:
+                        target->ToUnit()->RemoveStandFlags(e.action.delunitByte.byte1);
+                        break;
+                    case UNIT_BYTES_1_OFFSET_ANIM_TIER:
+                        target->ToUnit()->SetAnimTier(AnimTier::Ground);
+                        break;
+                    default:
+                        break;
+                }
+            }
             break;
         }
         case SMART_ACTION_INTERRUPT_SPELL:
@@ -3491,7 +3559,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             auto& linkedEvent = linked.value().get();
             if (linkedEvent.GetEventType() == SMART_EVENT_LINK)
-                executionStack.emplace_back(SmartScriptFrame{ linkedEvent, unit, var0, var1, bvar, spell, gob });
+                executionStack.emplace_back(SmartScriptFrame{ &linkedEvent, unit, var0, var1, bvar, spell, gob });
             else
                 LOG_ERROR("sql.sql", "SmartScript::ProcessAction: Entry {} SourceType {}, Event {}, Link Event {} found but has wrong type (should be 61, is {}).", e.entryOrGuid, e.GetScriptType(), e.event_id, e.link, linkedEvent.GetEventType());
         }
@@ -5140,6 +5208,7 @@ void SmartScript::InitTimer(SmartScriptHolder& e)
             RecalcTimer(e, e.event.nearUnit.timer, e.event.nearUnit.timer);
             break;
         default:
+            e.timer = 0;
             e.active = true;
             break;
     }
@@ -5153,16 +5222,21 @@ void SmartScript::RecalcTimer(SmartScriptHolder& e, uint32 min, uint32 max)
 
 void SmartScript::UpdateTimer(SmartScriptHolder& e, uint32 const diff)
 {
-    if (e.GetEventType() == SMART_EVENT_LINK)
+    uint32 const eventType = e.GetEventType();
+    if (eventType == SMART_EVENT_LINK)
+        return;
+
+    bool const timed = IsTimedEvent(eventType);
+    if (!timed && e.active && e.priority == SmartScriptHolder::DEFAULT_PRIORITY)
         return;
 
     if (e.event.event_phase_mask && !IsInPhase(e.event.event_phase_mask))
         return;
 
-    if (e.GetEventType() == SMART_EVENT_UPDATE_IC && (!me || !me->IsEngaged()))
+    if (eventType == SMART_EVENT_UPDATE_IC && (!me || !me->IsEngaged()))
         return;
 
-    if (e.GetEventType() == SMART_EVENT_UPDATE_OOC && (me && me->IsEngaged()))//can be used with me=nullptr (go script)
+    if (eventType == SMART_EVENT_UPDATE_OOC && (me && me->IsEngaged()))//can be used with me=nullptr (go script)
         return;
 
     if (e.timer < diff)
@@ -5191,57 +5265,30 @@ void SmartScript::UpdateTimer(SmartScriptHolder& e, uint32 const diff)
         } // @TODO: Can't these be handled by the action themselves instead? Less expensive
 
         e.active = true;//activate events with cooldown
-        switch (e.GetEventType())//process ONLY timed events
+        if (timed)//process ONLY timed events
         {
-            case SMART_EVENT_NEAR_PLAYERS:
-            case SMART_EVENT_NEAR_PLAYERS_NEGATION:
-            case SMART_EVENT_NEAR_UNIT:
-            case SMART_EVENT_NEAR_UNIT_NEGATION:
-            case SMART_EVENT_UPDATE:
-            case SMART_EVENT_UPDATE_OOC:
-            case SMART_EVENT_UPDATE_IC:
-            case SMART_EVENT_HEALTH_PCT:
-            case SMART_EVENT_TARGET_HEALTH_PCT:
-            case SMART_EVENT_MANA_PCT:
-            case SMART_EVENT_TARGET_MANA_PCT:
-            case SMART_EVENT_RANGE:
-            case SMART_EVENT_AREA_RANGE:
-            case SMART_EVENT_VICTIM_CASTING:
-            case SMART_EVENT_AREA_CASTING:
-            case SMART_EVENT_FRIENDLY_HEALTH:
-            case SMART_EVENT_FRIENDLY_IS_CC:
-            case SMART_EVENT_FRIENDLY_MISSING_BUFF:
-            case SMART_EVENT_HAS_AURA:
-            case SMART_EVENT_TARGET_BUFFED:
-            case SMART_EVENT_IS_BEHIND_TARGET:
-            case SMART_EVENT_FRIENDLY_HEALTH_PCT:
-            case SMART_EVENT_DISTANCE_CREATURE:
-            case SMART_EVENT_DISTANCE_GAMEOBJECT:
-            case SMART_EVENT_IS_IN_MELEE_RANGE:
+            ASSERT(executionStack.empty());
+            executionStack.emplace_back(SmartScriptFrame{ &e, nullptr, 0, 0, false, nullptr, nullptr });
+            while (!executionStack.empty())
+            {
+                auto [stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob] =
+                    executionStack.back();
+                executionStack.pop_back();
+                ProcessEvent(*stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob);
+            }
+            if (e.GetScriptType() == SMART_SCRIPT_TYPE_TIMED_ACTIONLIST)
+            {
+                e.enableTimed = false;//disable event if it is in an ActionList and was processed once
+                for (SmartAIEventList::iterator i = mTimedActionList.begin(); i != mTimedActionList.end(); ++i)
                 {
-                    ASSERT(executionStack.empty());
-                    executionStack.emplace_back(SmartScriptFrame{ e, nullptr, 0, 0, false, nullptr, nullptr });
-                    while (!executionStack.empty())
+                    //find the first event which is not the current one and enable it
+                    if (i->event_id > e.event_id)
                     {
-                        auto [stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob] = executionStack.back();
-                        executionStack.pop_back();
-                        ProcessEvent(stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob);
+                        i->enableTimed = true;
+                        break;
                     }
-                    if (e.GetScriptType() == SMART_SCRIPT_TYPE_TIMED_ACTIONLIST)
-                    {
-                        e.enableTimed = false;//disable event if it is in an ActionList and was processed once
-                        for (SmartAIEventList::iterator i = mTimedActionList.begin(); i != mTimedActionList.end(); ++i)
-                        {
-                            //find the first event which is not the current one and enable it
-                            if (i->event_id > e.event_id)
-                            {
-                                i->enableTimed = true;
-                                break;
-                            }
-                        }
-                    }
-                    break;
                 }
+            }
         }
 
         if (e.priority != SmartScriptHolder::DEFAULT_PRIORITY)
@@ -5269,10 +5316,22 @@ void SmartScript::InstallEvents()
 {
     if (!mInstallEvents.empty())
     {
+        bool addedLOSEvent = false;
+        mEvents.reserve(mEvents.size() + mInstallEvents.size());
         for (SmartAIEventList::iterator i = mInstallEvents.begin(); i != mInstallEvents.end(); ++i)
+        {
+            RegisterEvent(*i);
+            if (i->GetEventType() == SMART_EVENT_OOC_LOS || i->GetEventType() == SMART_EVENT_IC_LOS)
+                addedLOSEvent = true;
+
             mEvents.push_back(*i);//must be before UpdateTimers
+        }
 
         mInstallEvents.clear();
+        _hasPendingEventTimers = true;
+
+        if (addedLOSEvent && me)
+            me->UpdateMoveInLineOfSightState();
     }
 }
 
@@ -5289,8 +5348,69 @@ void SmartScript::OnUpdate(uint32 const diff)
         mEventSortingRequired = false;
     }
 
-    for (SmartAIEventList::iterator i = mEvents.begin(); i != mEvents.end(); ++i)
-        UpdateTimer(*i, diff);
+    bool engaged = me && me->IsEngaged();
+    if (!mEvents.empty() && (_hasPendingEventTimers || (engaged ? _hasTimedEvents : _hasOocTimedEvents)))
+    {
+        _hasPendingEventTimers = false;
+
+        for (SmartScriptHolder& event : mEvents)
+        {
+            uint32 const eventType = event.GetEventType();
+            if (eventType == SMART_EVENT_LINK)
+                continue;
+
+            if ((event.event.event_flags & SMART_EVENT_FLAG_NOT_REPEATABLE) && event.runOnce &&
+                event.priority == SmartScriptHolder::DEFAULT_PRIORITY)
+                continue;
+
+            if (!IsTimedEvent(eventType))
+            {
+                if (event.active && event.priority == SmartScriptHolder::DEFAULT_PRIORITY)
+                    continue;
+
+                UpdateTimer(event, diff);
+                if (!event.active || event.priority != SmartScriptHolder::DEFAULT_PRIORITY)
+                    _hasPendingEventTimers = true;
+
+                continue;
+            }
+
+            if (!engaged && (IsCombatOnlyTimedEvent(eventType) ||
+                             (eventType == SMART_EVENT_FRIENDLY_MISSING_BUFF && event.event.missingBuff.onlyInCombat)))
+            {
+                if (eventType == SMART_EVENT_UPDATE_IC)
+                    continue;
+
+                if (event.active && event.timer == 0 && event.priority == SmartScriptHolder::DEFAULT_PRIORITY)
+                    continue;
+
+                if (event.event.event_phase_mask && !IsInPhase(event.event.event_phase_mask))
+                    continue;
+
+                if (event.timer >= diff)
+                {
+                    event.timer -= diff;
+                    _hasPendingEventTimers = true;
+                    continue;
+                }
+
+                event.active = true;
+                event.timer = 0;
+                if (event.priority != SmartScriptHolder::DEFAULT_PRIORITY)
+                {
+                    event.priority = SmartScriptHolder::DEFAULT_PRIORITY;
+                    mEventSortingRequired = true;
+                }
+                continue;
+            }
+
+            UpdateTimer(event, diff);
+            engaged = me && me->IsEngaged();
+            if (eventType != SMART_EVENT_UPDATE_IC &&
+                (!event.active || event.timer != 0 || event.priority != SmartScriptHolder::DEFAULT_PRIORITY))
+                _hasPendingEventTimers = true;
+        }
+    }
 
     if (!mStoredEvents.empty())
     {
@@ -5302,9 +5422,9 @@ void SmartScript::OnUpdate(uint32 const diff)
         }
     }
 
-    bool needCleanup = true;
     if (!mTimedActionList.empty())
     {
+        bool needCleanup = true;
         isProcessingTimedActionList = true;
         for (SmartAIEventList::iterator i = mTimedActionList.begin(); i != mTimedActionList.end(); ++i)
         {
@@ -5316,9 +5436,10 @@ void SmartScript::OnUpdate(uint32 const diff)
         }
 
         isProcessingTimedActionList = false;
+
+        if (needCleanup)
+            mTimedActionList.clear();
     }
-    if (needCleanup)
-        mTimedActionList.clear();
 
     if (!mRemIDs.empty())
     {
@@ -5352,6 +5473,7 @@ void SmartScript::SortEvents(SmartAIEventList& events)
 void SmartScript::RaisePriority(SmartScriptHolder& e)
 {
     e.timer = 1200;
+    _hasPendingEventTimers = true;
     // Change priority only if it's set to default, otherwise keep the current order of events
     if (e.priority == SmartScriptHolder::DEFAULT_PRIORITY)
     {
@@ -5371,7 +5493,7 @@ void SmartScript::RetryLater(SmartScriptHolder& e, bool ignoreChanceRoll)
     e.runOnce = false;
 }
 
-void SmartScript::FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger const* at)
+void SmartScript::FillScript(SmartAIEventList const& e, WorldObject* obj, AreaTrigger const* at)
 {
     (void)at; // ensure that the variable is referenced even if extra logs are disabled in order to pass compiler checks
 
@@ -5384,42 +5506,43 @@ void SmartScript::FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger c
             LOG_DEBUG("sql.sql", "SmartScript: EventMap for AreaTrigger {} is empty but is using SmartScript.", at->entry);
         return;
     }
-    for (SmartAIEventList::iterator i = e.begin(); i != e.end(); ++i)
+
+    mEvents.reserve(mEvents.size() + e.size());
+    for (SmartScriptHolder const& holder : e)
     {
 #ifndef ACORE_DEBUG
-        if ((*i).event.event_flags & SMART_EVENT_FLAG_DEBUG_ONLY)
+        if (holder.event.event_flags & SMART_EVENT_FLAG_DEBUG_ONLY)
             continue;
 #endif
 
-        if ((*i).event.event_flags & SMART_EVENT_FLAG_DIFFICULTY_ALL)//if has instance flag add only if in it
+        if (holder.event.event_flags & SMART_EVENT_FLAG_DIFFICULTY_ALL)//if has instance flag add only if in it
         {
             if (!(obj && obj->GetMap()->IsDungeon()))
                 continue;
 
-            if (!((1 << (obj->GetMap()->GetSpawnMode() + 1)) & (*i).event.event_flags))
+            if (!((1 << (obj->GetMap()->GetSpawnMode() + 1)) & holder.event.event_flags))
                 continue;
         }
 
-        _allEventFlags |= (*i).event.event_flags;
-        mEvents.push_back((*i));//NOTE: 'world(0)' events still get processed in ANY instance mode
+        RegisterEvent(holder);
+        mEvents.push_back(holder);//NOTE: 'world(0)' events still get processed in ANY instance mode
     }
 }
 
 void SmartScript::GetScript()
 {
-    SmartAIEventList e;
     if (me)
     {
         bool usingEntryScript = false;
 
-        e = sSmartScriptMgr->GetScript(-((int32)me->GetSpawnId()), mScriptType);
-        if (e.empty())
+        SmartAIEventList const* e = &sSmartScriptMgr->GetScript(-((int32)me->GetSpawnId()), mScriptType);
+        if (e->empty())
         {
-            e = sSmartScriptMgr->GetScript((int32)me->GetEntry(), mScriptType);
+            e = &sSmartScriptMgr->GetScript((int32)me->GetEntry(), mScriptType);
             usingEntryScript = true;
         }
 
-        FillScript(e, me, nullptr);
+        FillScript(*e, me, nullptr);
 
         if (!usingEntryScript)
         {
@@ -5427,22 +5550,23 @@ void SmartScript::GetScript()
             {
                 if (cInfo->HasFlagsExtra(CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI))
                 {
-                    e = sSmartScriptMgr->GetScript((int32)me->GetEntry(), mScriptType);
-                    FillScript(e, me, nullptr);
+                    e = &sSmartScriptMgr->GetScript((int32)me->GetEntry(), mScriptType);
+                    FillScript(*e, me, nullptr);
                 }
             }
         }
     }
     else if (go)
     {
-        e = sSmartScriptMgr->GetScript(-((int32)go->GetSpawnId()), mScriptType);
-        if (e.empty())
-            e = sSmartScriptMgr->GetScript((int32)go->GetEntry(), mScriptType);
-        FillScript(e, go, nullptr);
+        SmartAIEventList const* e = &sSmartScriptMgr->GetScript(-((int32)go->GetSpawnId()), mScriptType);
+        if (e->empty())
+            e = &sSmartScriptMgr->GetScript((int32)go->GetEntry(), mScriptType);
+
+        FillScript(*e, go, nullptr);
     }
     else if (trigger)
     {
-        e = sSmartScriptMgr->GetScript((int32)trigger->entry, mScriptType);
+        SmartAIEventList const& e = sSmartScriptMgr->GetScript((int32)trigger->entry, mScriptType);
         FillScript(e, nullptr, trigger);
     }
 }
@@ -5485,6 +5609,7 @@ void SmartScript::OnInitialize(WorldObject* obj, AreaTrigger const* at)
     for (SmartScriptHolder& event : mEvents)
         InitTimer(event);//calculate timers for first time use
 
+    _hasPendingEventTimers = true;
     ProcessEventsFor(SMART_EVENT_AI_INIT);
     InstallEvents();
     ProcessEventsFor(SMART_EVENT_JUST_CREATED);
@@ -5705,6 +5830,7 @@ void SmartScript::SetPhase(uint32 p)
 
     if (oldPhase != mEventPhase)
     {
+        _hasPendingEventTimers = true;
         ProcessEventsFor(SMART_EVENT_EVENT_PHASE_CHANGE);
     }
 }

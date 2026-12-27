@@ -892,9 +892,6 @@ void Battleground::EndBattleground(PvPTeamId winnerTeamId)
     //we must set it this way, because end time is sent in packet!
     m_EndTime = TIME_TO_AUTOREMOVE;
 
-    WorldPacket pvpLogData;
-    BuildPvPLogDataPacket(pvpLogData);
-
     for (auto const& [playerGuid, player] : m_Players)
     {
         TeamId bgTeamId = player->GetBgTeamId();
@@ -975,7 +972,13 @@ void Battleground::EndBattleground(PvPTeamId winnerTeamId)
         player->CombatStopWithPets(true);
 
         BlockMovement(player);
+    }
 
+    WorldPacket pvpLogData;
+    BuildPvPLogDataPacket(pvpLogData);
+
+    for (auto const& [playerGuid, player] : m_Players)
+    {
         player->SendDirectMessage(&pvpLogData);
 
         if (isBattleground() && sWorld->getBoolConfig(CONFIG_BATTLEGROUND_STORE_STATISTICS_ENABLE))
@@ -985,7 +988,7 @@ void Battleground::EndBattleground(PvPTeamId winnerTeamId)
 
             stmt->SetData(0, battlegroundId);
             stmt->SetData(1, player->GetGUID().GetCounter());
-            stmt->SetData(2, bgTeamId == GetTeamId(winnerTeamId));
+            stmt->SetData(2, player->GetBgTeamId() == GetTeamId(winnerTeamId));
             stmt->SetData(3, score->second->GetKillingBlows());
             stmt->SetData(4, score->second->GetDeaths());
             stmt->SetData(5, score->second->GetHonorableKills());

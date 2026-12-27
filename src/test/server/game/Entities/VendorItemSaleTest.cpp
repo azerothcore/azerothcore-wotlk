@@ -498,3 +498,23 @@ TEST_F(VendorItemSaleTest, RefundIsRefusedWhenReturnedItemsDoNotFit)
     EXPECT_TRUE(item->IsRefundable());
     EXPECT_EQ(Seller->GetItemCount(TEST_COST_ENTRY), 0u);
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(VendorItemSaleTest, SoldItemTakesAFreeBuybackSlot)
+{
+    for (uint8 slot = BUYBACK_SLOT_START; slot < BUYBACK_SLOT_END; ++slot)
+        SendSell(AddToBackpack(TEST_OIL_ENTRY));
+
+    Item* const oldest = Seller->GetItemFromBuyBackSlot(BUYBACK_SLOT_START);
+    ASSERT_NE(oldest, nullptr);
+
+    // Two slots get free, and the next two items sold take them
+    Seller->RemoveItemFromBuyBackSlot(BUYBACK_SLOT_START + 3, true);
+    Seller->RemoveItemFromBuyBackSlot(BUYBACK_SLOT_START + 5, true);
+    SendSell(AddToBackpack(TEST_OIL_ENTRY));
+    SendSell(AddToBackpack(TEST_OIL_ENTRY));
+
+    EXPECT_EQ(Seller->GetItemFromBuyBackSlot(BUYBACK_SLOT_START), oldest);
+    EXPECT_NE(Seller->GetItemFromBuyBackSlot(BUYBACK_SLOT_START + 3), nullptr);
+    EXPECT_NE(Seller->GetItemFromBuyBackSlot(BUYBACK_SLOT_START + 5), nullptr);
+}

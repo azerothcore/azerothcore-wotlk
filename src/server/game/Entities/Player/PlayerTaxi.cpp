@@ -15,11 +15,15 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "PlayerTaxi.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
 #include <cmath>
+#include <fmt/format.h>
+#include <sstream>
+#include <string>
 
 void PlayerTaxi::InitTaxiNodesForLevel(uint32 race, uint32 chrClass, uint8 level)
 {
@@ -194,21 +198,23 @@ bool PlayerTaxi::LoadTaxiDestinationsFromString(std::string const& values, TeamI
 std::string PlayerTaxi::SaveTaxiDestinationsToString()
 {
     if (m_TaxiDestinations.empty())
-    {
         return "";
-    }
 
     ASSERT(m_TaxiDestinations.size() >= 2);
 
-    std::ostringstream ss;
-    ss << m_flightMasterFactionId << ' ';
+    fmt::memory_buffer buf;
+    fmt::format_int factionFmt(m_flightMasterFactionId);
+    buf.append(factionFmt.data(), factionFmt.data() + factionFmt.size());
+    buf.push_back(' ');
 
-    for (std::size_t i = 0; i < m_TaxiDestinations.size(); ++i)
+    for (uint32 dest : m_TaxiDestinations)
     {
-        ss << m_TaxiDestinations[i] << ' ';
+        fmt::format_int destFmt(dest);
+        buf.append(destFmt.data(), destFmt.data() + destFmt.size());
+        buf.push_back(' ');
     }
 
-    return ss.str();
+    return std::string(buf.data(), buf.size());
 }
 
 uint32 PlayerTaxi::GetCurrentTaxiPath() const

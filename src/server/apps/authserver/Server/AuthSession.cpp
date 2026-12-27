@@ -117,7 +117,7 @@ static_assert(sizeof(sAuthReconnectProof_C) == (1 + 16 + 20 + 20 + 1));
 
 std::array<uint8, 16> VersionChallenge = { { 0xBA, 0xA3, 0x1E, 0x99, 0xA0, 0x0B, 0x21, 0x57, 0xFC, 0x37, 0x3F, 0xB3, 0x69, 0xCD, 0xD2, 0xF1 } };
 
-#define MAX_ACCEPTED_CHALLENGE_SIZE (sizeof(AUTH_LOGON_CHALLENGE_C) + 16)
+#define MAX_ACCEPTED_CHALLENGE_SIZE (sizeof(AUTH_LOGON_CHALLENGE_C) + 255)
 
 #define AUTH_LOGON_CHALLENGE_INITIAL_SIZE 4
 #define REALM_LIST_PACKET_SIZE 5
@@ -208,14 +208,12 @@ void AuthSession::CheckIpCallback(PreparedQueryResult result)
     if (result)
     {
         bool banned = false;
+        bool permanentlyBanned = false;
 
         for (auto const& fields : *result)
         {
-            if (fields[0].Get<uint64>() != 0)
-            {
-                banned = true;
-                break;
-            }
+            banned |= fields[0].Get<uint64>() != 0;
+            permanentlyBanned |= fields[1].Get<uint64>() != 0;
         }
 
         if (banned)
@@ -223,11 +221,10 @@ void AuthSession::CheckIpCallback(PreparedQueryResult result)
             ByteBuffer pkt;
             pkt << uint8(AUTH_LOGON_CHALLENGE);
             pkt << uint8(0x00);
-            pkt << uint8(WOW_FAIL_BANNED);
+            pkt << uint8(permanentlyBanned ? WOW_FAIL_BANNED : WOW_FAIL_SUSPENDED);
             SendPacket(pkt);
             LOG_DEBUG("session", "[AuthSession::CheckIpCallback] Banned ip '{}:{}' tries to login!", GetRemoteIpAddress().to_string(), GetRemotePort());
-            DelayedCloseSocket();
-            return;
+            _isRefused = true;
         }
     }
 
@@ -237,6 +234,17 @@ void AuthSession::CheckIpCallback(PreparedQueryResult result)
 SocketReadCallbackResult AuthSession::ReadHandler()
 {
     MessageBuffer& packet = GetReadBuffer();
+
+    // The client closes the connection. When the server does it, the client shows that instead of the reason
+    if (_isRefused)
+    {
+        // Not more than the challenge the client sent before it got the answer
+        if (packet.GetActiveSize() <= MAX_ACCEPTED_CHALLENGE_SIZE)
+            return SocketReadCallbackResult::KeepReading;
+
+        CloseSocket();
+        return SocketReadCallbackResult::Stop;
+    }
 
     while (packet.GetActiveSize())
     {
@@ -694,6 +702,8 @@ void AuthSession::ReconnectChallengeCallback(PreparedQueryResult result)
     {
         pkt << uint8(WOW_FAIL_UNKNOWN_ACCOUNT);
         SendPacket(pkt);
+        // The client waits for a full reply, only the end of the connection stops it
+        DelayedCloseSocket();
         return;
     }
 

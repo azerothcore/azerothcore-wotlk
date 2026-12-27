@@ -246,6 +246,17 @@ TEST_F(PlayerItemEquipAndStorageTest, PredatoryStrikesIncludesHeirloomScalingDps
     int32 const weaponAp = (200 * 14 - 767) + (2000 * 5000) / 10000;
     EXPECT_NEAR(Tester->GetTotalAttackPowerValue(BASE_ATTACK) - baseAp,
         CalculatePct(float(weaponAp), pct), 1.0f);
+
+    // The bonus goes away with the weapon
+    Item* weapon = Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND);
+    Tester->RemoveItem(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND, false);
+    float const unarmedAp = Tester->GetTotalAttackPowerValue(BASE_ATTACK);
+    Tester->UpdateAttackPowerAndDamage();
+    EXPECT_FLOAT_EQ(unarmedAp, Tester->GetTotalAttackPowerValue(BASE_ATTACK));
+    Tester->EquipItem(mhPos, weapon, false);
+    EXPECT_GT(Tester->GetTotalAttackPowerValue(BASE_ATTACK), unarmedAp);
+    Tester->DestroyItem(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_MAINHAND, false);
+    EXPECT_FLOAT_EQ(unarmedAp, Tester->GetTotalAttackPowerValue(BASE_ATTACK));
     Tester->RemoveAllAuras();
 }
 

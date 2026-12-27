@@ -1160,16 +1160,15 @@ void WorldSession::HandleMoveKnockBackAck(WorldPacket& recvData)
 
 void WorldSession::HandleSummonResponseOpcode(WorldPacket& recvData)
 {
-    if (!_player->IsAlive() || _player->IsInCombat())
-        return;
-
     ObjectGuid summoner_guid;
     bool agree;
     recvData >> summoner_guid;
     recvData >> agree;
 
-    // The client only accepts a summon while not stunned, fleeing or confused; the summon stays pending
-    if (agree && _player->HasUnitFlag(UNIT_FLAG_STUNNED | UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED))
+    // The client only accepts a summon while alive, out of combat and not stunned, fleeing or confused; the summon
+    // stays pending. It can always be declined.
+    if (agree && (!_player->IsAlive() || _player->IsInCombat() ||
+        _player->HasUnitFlag(UNIT_FLAG_STUNNED | UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED)))
         return;
 
     if (agree && _player->IsSummonAsSpectator())

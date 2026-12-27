@@ -52,6 +52,7 @@ constexpr uint32 GRAVEYARD_NEAR      = 990001;
 constexpr uint32 GRAVEYARD_FAR       = 990002;
 constexpr uint32 GRAVEYARD_SCRIPTED  = 990003;
 constexpr uint32 GRAVEYARD_HORDE     = 990004;
+constexpr uint32 GRAVEYARD_EBON_HOLD = 1369;
 
 struct SentPacket
 {
@@ -295,9 +296,9 @@ TEST_F(PlayerDeathReleaseTest, AnAreaCanHaveAGraveyardForEachTeam)
     sGraveyard->AddGraveyardLink(GRAVEYARD_FAR, TEST_AREA_ID, TEAM_ALLIANCE, false);
 
     GraveyardStruct const* alliance = sGraveyard->GetClosestGraveyard(0, 100.0f, 100.0f, 0.0f, TEAM_ALLIANCE,
-        TEST_AREA_ID, TEST_ZONE_ID, false);
+        TEST_AREA_ID, TEST_ZONE_ID);
     GraveyardStruct const* horde = sGraveyard->GetClosestGraveyard(0, 100.0f, 100.0f, 0.0f, TEAM_HORDE,
-        TEST_AREA_ID, TEST_ZONE_ID, false);
+        TEST_AREA_ID, TEST_ZONE_ID);
 
     sGraveyard->RemoveGraveyardLink(GRAVEYARD_HORDE, TEST_AREA_ID, TEAM_HORDE, false);
     sGraveyard->RemoveGraveyardLink(GRAVEYARD_FAR, TEST_AREA_ID, TEAM_ALLIANCE, false);
@@ -357,6 +358,19 @@ TEST_F(PlayerDeathReleaseTest, NearCorpseUsesTheAreaOfTheCorpse)
 
     EXPECT_EQ(nearCorpseId, GRAVEYARD_AREA);
     EXPECT_EQ(nearGhostId, GRAVEYARD_SCRIPTED);
+}
+
+// The graveyard on the ground below Acherus is not only for death knights
+TEST_F(PlayerDeathReleaseTest, EveryClassUsesTheEbonHoldGraveyard)
+{
+    AddGraveyard(GRAVEYARD_EBON_HOLD, 120.0f, TEAM_NEUTRAL);
+    ASSERT_NE(Actor->getClass(), CLASS_DEATH_KNIGHT);
+
+    Die();
+
+    std::vector<WorldPacket> const sent = Sent(Actor, SMSG_DEATH_RELEASE_LOC);
+    ASSERT_EQ(sent.size(), 1u);
+    ExpectReleasePosition(sent[0], GRAVEYARD_EBON_HOLD);
 }
 
 TEST_F(PlayerDeathReleaseTest, OnlyTheReleaseAsksTheGraveyardHook)
