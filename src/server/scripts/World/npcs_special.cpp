@@ -25,6 +25,7 @@
 #include "GameEventMgr.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "PassiveAI.h"
 #include "Pet.h"
@@ -322,20 +323,10 @@ struct npc_training_dummy : NullCreatureAI
     {
         damage = 0;
 
-        if (!attacker)
+        if (!attacker || damageType == DOT)
             return;
 
-        // Damage over time does not keep combat up, unless the attacker is channeling it on the dummy
-        if (damageType == DOT && attacker->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT) != me->GetGUID())
-            return;
-
-        _combatTimer[attacker->GetGUID()] = 5s;
-
-        // Pet attacks engage the owner via propagation without firing
-        // JustEnteredCombat here, so track the owner's timer too.
-        if (Unit* owner = attacker->GetCharmerOrOwner())
-            if (me->GetCombatManager().IsInCombatWith(owner))
-                _combatTimer[owner->GetGUID()] = 5s;
+        RefreshCombatTimer(attacker);
     }
 
     void SpellHit(Unit* caster, SpellInfo const* spellInfo) override
@@ -344,17 +335,23 @@ struct npc_training_dummy : NullCreatureAI
         if (!caster || spellInfo->IsPositive())
             return;
 
-        _combatTimer[caster->GetGUID()] = 5s;
+        RefreshCombatTimer(caster);
     }
 
     void UpdateAI(uint32 diff) override
     {
         for (auto itr = _combatTimer.begin(); itr != _combatTimer.end();)
         {
-            itr->second -= Milliseconds(diff);
+            // The 5 seconds only start once the attacker stops channeling on the dummy
+            Unit* attacker = ObjectAccessor::GetUnit(*me, itr->first);
+            if (attacker && attacker->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT) == me->GetGUID())
+                itr->second = 5s;
+            else
+                itr->second -= Milliseconds(diff);
+
             if (itr->second <= 0s)
             {
-                // The attacker has not hit the dummy for over 5 seconds. End combat.
+                // Nothing has refreshed the attacker's timer for 5 seconds. End combat.
                 auto const& pveRefs = me->GetCombatManager().GetPvECombatRefs();
                 auto it = pveRefs.find(itr->first);
                 if (it != pveRefs.end())
@@ -368,6 +365,17 @@ struct npc_training_dummy : NullCreatureAI
     }
 
 private:
+    void RefreshCombatTimer(Unit* attacker)
+    {
+        _combatTimer[attacker->GetGUID()] = 5s;
+
+        // Pet attacks engage the owner via propagation without firing
+        // JustEnteredCombat here, so track the owner's timer too.
+        if (Unit* owner = attacker->GetCharmerOrOwner())
+            if (me->GetCombatManager().IsInCombatWith(owner))
+                _combatTimer[owner->GetGUID()] = 5s;
+    }
+
     std::unordered_map<ObjectGuid, Milliseconds> _combatTimer;
 };
 

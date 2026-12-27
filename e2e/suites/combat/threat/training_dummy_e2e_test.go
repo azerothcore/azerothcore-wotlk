@@ -19,9 +19,9 @@ import (
 // a hit. A warlock that kept casting Drain Soul, which only deals periodic damage, dropped combat, and so
 // did one that channeled a single Drain Soul to the end.
 //
-// Drive: a level 80 warlock recasts Drain Soul on a level 80 dummy every 1.25s for 15s, then channels one
+// Drive: a level 80 warlock recasts Drain Soul on a level 80 dummy every 1.4s for 15s, then channels one
 // Drain Soul for its full 15s.
-// Oracle: the warlock's UNIT_FLAG_IN_COMBAT never clears during either, and clears after the channel ends.
+// Oracle: the warlock's UNIT_FLAG_IN_COMBAT never clears during either, and clears about 5s after the channel ends.
 func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
 	const issue = 19492
 	meta.Begin(t, meta.TestMeta{
@@ -36,14 +36,17 @@ func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
 		// Level 80, so few casts miss. A miss does not restart the dummy's timer, and at this interval
 		// it takes several in a row to let the 5s run out.
 		grandmasterDummy = uint32(31144)
-		castInterval     = 1250 * time.Millisecond
-		castFor          = 15 * time.Second
+		// Must not divide the dummy's 5s: a recast landing as combat drops would hide the drop.
+		castInterval = 1400 * time.Millisecond
+		castFor      = 15 * time.Second
 		// Drain Soul lasts 15s; a channel cut short of this would not outlast the dummy's 5s by enough.
 		minChannel   = 12 * time.Second
 		maxChannel   = 20 * time.Second
 		channelTries = 5
 		// The dummy's 5s plus slack for its update and the combat flag reaching the client.
 		leaveWindow = 8 * time.Second
+		// The 5s start when the channel ends, not at its last tick before that, 3s earlier.
+		minLeave = 4 * time.Second
 	)
 
 	lock := e2eharness.NewSolo(t, e2eharness.ScenarioOpts{
@@ -119,6 +122,11 @@ func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
 	if lock.UnitInCombat(lock.GUID) {
 		e2eharness.Assertf(t, "warlock still in combat with dummy 0x%X %s after its Drain Soul channel ended", dummy, leaveWindow)
 	}
+	left := time.Since(stopped).Round(time.Millisecond)
+	if left < minLeave {
+		e2eharness.Assertf(t, "warlock left combat with dummy 0x%X %s after its Drain Soul channel ended, want at least %s",
+			dummy, left, minLeave)
+	}
 	t.Logf("PASS stayed in combat through %d Drain Souls and a %s channel on dummy 0x%X, left %s after it ended",
-		casts, channeled, dummy, time.Since(stopped).Round(time.Millisecond))
+		casts, channeled, dummy, left)
 }
