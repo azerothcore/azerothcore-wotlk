@@ -12094,8 +12094,7 @@ void Player::SendInitialPacketsAfterAddToMap()
             GetGroup()->SendUpdateToPlayer(GetGUID());
     }
 
-    if (raidDifficulty != GetRaidDifficulty() || GetStoredRaidDifficulty() == MAX_DIFFICULTY)
-        SetStoredRaidDifficulty(raidDifficulty);
+    SetStoredRaidDifficulty(raidDifficulty);
 
     // Re-send any pending group loot rolls to this player when they enter a dungeon/raid.
     if (Map* map = GetMap())

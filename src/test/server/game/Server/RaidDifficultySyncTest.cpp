@@ -212,6 +212,12 @@ TEST_F(RaidDifficultySyncTest, ClientFollowsRaidDifficultyOnLoginReconnectAndMap
     ASSERT_EQ(RaidDifficultyCapture::Difficulties.size(), 1u);
     EXPECT_EQ(RaidDifficultyCapture::Difficulties[0], uint32(RAID_DIFFICULTY_25MAN_NORMAL));
 
+    // The client has it now
+    RaidDifficultyCapture::Clear();
+    SwitchMap(Tester, GetTestMap());
+    Tester->SendInitialPacketsAfterAddToMap();
+    EXPECT_TRUE(RaidDifficultyCapture::Difficulties.empty());
+
     SwitchMap(Tester, DownscaledRaidMap.get());
     Tester->SendInitialPacketsAfterAddToMap();
     RaidDifficultyCapture::Clear();
