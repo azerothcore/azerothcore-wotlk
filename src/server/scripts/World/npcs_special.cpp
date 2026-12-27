@@ -34,6 +34,7 @@
 #include "SmartAI.h"
 #include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "TaskScheduler.h"
 #include "WaypointMgr.h"
 #include "World.h"
@@ -321,7 +322,11 @@ struct npc_training_dummy : NullCreatureAI
     {
         damage = 0;
 
-        if (!attacker || damageType == DOT)
+        if (!attacker)
+            return;
+
+        // Damage over time does not keep combat up, unless the attacker is channeling it on the dummy
+        if (damageType == DOT && attacker->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT) != me->GetGUID())
             return;
 
         _combatTimer[attacker->GetGUID()] = 5s;
@@ -333,6 +338,15 @@ struct npc_training_dummy : NullCreatureAI
                 _combatTimer[owner->GetGUID()] = 5s;
     }
 
+    void SpellHit(Unit* caster, SpellInfo const* spellInfo) override
+    {
+        // Harmful spells without direct damage never reach the timer in DamageTaken
+        if (!caster || spellInfo->IsPositive())
+            return;
+
+        _combatTimer[caster->GetGUID()] = 5s;
+    }
+
     void UpdateAI(uint32 diff) override
     {
         for (auto itr = _combatTimer.begin(); itr != _combatTimer.end();)
@@ -340,7 +354,7 @@ struct npc_training_dummy : NullCreatureAI
             itr->second -= Milliseconds(diff);
             if (itr->second <= 0s)
             {
-                // The attacker has not dealt any damage to the dummy for over 5 seconds. End combat.
+                // The attacker has not hit the dummy for over 5 seconds. End combat.
                 auto const& pveRefs = me->GetCombatManager().GetPvECombatRefs();
                 auto it = pveRefs.find(itr->first);
                 if (it != pveRefs.end())
