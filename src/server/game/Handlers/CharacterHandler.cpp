@@ -537,6 +537,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
                 Field* field = result->Fetch();
                 uint8 accRace = field[1].Get<uint8>();
+                haveSameRace = (createInfo->Race == accRace);
 
                 if (checkDeathKnightReqs)
                 {
