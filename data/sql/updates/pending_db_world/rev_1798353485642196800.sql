@@ -14,3 +14,4 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 
 -- No longer used: tower and Halaa captures are sent as defense messages
 DELETE FROM `acore_string` WHERE (`entry` BETWEEN 10001 AND 10048) OR (`entry` = 10074);
+DELETE FROM `acore_string_locale` WHERE (`entry` BETWEEN 10001 AND 10048) OR (`entry` = 10074);

@@ -14227,6 +14227,8 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     Player* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     Player* killingBlowPlayer = player; // `player` becomes the loot recipient below
     Creature* creature = victim->ToCreature();
+    // Checked before the death removes charm auras
+    bool isPlayerControlled = victim->IsCharmedOwnedByPlayerOrPlayer();
 
     bool isRewardAllowed = true;
     if (creature)
@@ -14461,7 +14463,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         }
 
         // Player pets and totems carry their owner's PvP flag
-        if (killingBlowPlayer && !creature->IsCharmedOwnedByPlayerOrPlayer() && !creature->GetMap()->Instanceable() &&
+        if (killingBlowPlayer && !isPlayerControlled && !creature->GetMap()->Instanceable() &&
             (creature->IsGuard() || creature->IsPvP() || creature->HasUnitFlag(UNIT_FLAG_PVP)))
             creature->SendZoneUnderAttackMessage(killingBlowPlayer);
 
