@@ -27,10 +27,10 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
+#include "Language.h"
 #include "LFGGroupData.h"
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
-#include "Language.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -43,6 +43,22 @@
 
 namespace lfg
 {
+    namespace
+    {
+        LfgState GetLeaveQueueGroupState(LFGMgr* mgr, ObjectGuid gguid)
+        {
+            LfgState oldState = mgr->GetOldState(gguid);
+            if (oldState == LFG_STATE_DUNGEON || oldState == LFG_STATE_FINISHED_DUNGEON)
+            {
+                Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter());
+                if (group && group->isLFGGroup() && mgr->GetDungeon(gguid))
+                    return oldState;
+            }
+
+            return LFG_STATE_NONE;
+        }
+    }
+
     LFGMgr::LFGMgr(): m_lfgProposalId(1), m_options(sWorld->getIntConfig(CONFIG_LFG_OPTIONSMASK)), m_Testing(sWorld->getBoolConfig(CONFIG_DEBUG_LFG))
     {
         for (uint8 team = 0; team < 2; ++team)
@@ -893,20 +909,13 @@ namespace lfg
                 {
                     LFGQueue& queue = GetQueue(gguid);
                     queue.RemoveFromQueue(gguid);
-                    uint32 dungeonId = GetDungeon(gguid);
-                    SetState(gguid, LFG_STATE_NONE);
+                    LfgState newState = GetLeaveQueueGroupState(this, gguid);
+                    SetState(gguid, newState);
                     LfgGuidSet const& players = GetPlayers(gguid);
                     for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
                     {
-                        SetState(*it, LFG_STATE_NONE);
+                        SetState(*it, newState);
                         SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
-                    }
-                    if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
-                    {
-                        if (group->isLFGGroup())
-                        {
-                            SetDungeon(gguid, dungeonId);
-                        }
                     }
                 }
                 else
@@ -1458,11 +1467,12 @@ namespace lfg
         {
             if (GetState(gguid) == LFG_STATE_QUEUED)
             {
-                SetState(gguid, LFG_STATE_NONE);
+                LfgState newState = GetLeaveQueueGroupState(this, gguid);
+                SetState(gguid, newState);
                 LfgGuidSet const& players = GetPlayers(gguid);
                 for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
                 {
-                    SetState(*it, LFG_STATE_NONE);
+                    SetState(*it, newState);
                     SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
                 }
             }
