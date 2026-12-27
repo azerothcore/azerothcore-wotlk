@@ -1736,8 +1736,6 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
         _player->SetByteValue(PLAYER_BYTES, 0, uint8(bs_skinColor->hair_id));
 
     _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_VISIT_BARBER_SHOP, 1);
-
-    _player->SetStandState(0);                              // stand up
 }
 
 void WorldSession::HandleRemoveGlyph(WorldPacket& recvData)
