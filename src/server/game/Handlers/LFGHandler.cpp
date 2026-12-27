@@ -439,8 +439,8 @@ void WorldSession::SendLfgQueueStatus(lfg::LfgQueueStatusData const& queueData)
                    queueData.waitTimeHealer, queueData.waitTimeDps, queueData.queuedTime, queueData.tanks, queueData.healers, queueData.dps);
     WorldPacket data(SMSG_LFG_QUEUE_STATUS, 4 + 4 + 4 + 4 + 4 + 4 + 1 + 1 + 1 + 4);
     data << uint32(queueData.dungeonId);                   // Dungeon
-    data << int32(queueData.waitTimeAvg);                  // Average Wait time
-    data << int32(queueData.waitTime);                     // Wait Time
+    data << int32(queueData.waitTime);                     // Average wait time for the roles of the player (shown)
+    data << int32(queueData.waitTimeAvg);                  // Average wait time
     data << int32(queueData.waitTimeTank);                 // Wait Tanks
     data << int32(queueData.waitTimeHealer);               // Wait Healers
     data << int32(queueData.waitTimeDps);                  // Wait Dps

@@ -2026,24 +2026,25 @@ namespace lfg
         time_t joinTime = GameTime::GetGameTime().count();
 
         LFGQueue& queue = GetQueue(guid);
-        LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_GROUP_FOUND);
         for (LfgProposalPlayerContainer::const_iterator it = proposal.players.begin(); it != proposal.players.end(); ++it)
         {
             ObjectGuid pguid = it->first;
             ObjectGuid gguid = it->second.group;
-            uint32 dungeonId = (*GetSelectedDungeons(pguid).begin());
+            LfgDungeonSet const& selectedDungeons = GetSelectedDungeons(pguid);
+            uint32 dungeonId = !selectedDungeons.empty() ? *selectedDungeons.begin() : proposal.dungeonId;
             int32 waitTime = -1;
             if (sendUpdate)
                 SendLfgUpdateProposal(pguid, proposal);
 
+            LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_GROUP_FOUND);
             if (gguid)
             {
-                waitTime = int32((joinTime - queue.GetJoinTime(gguid)) / IN_MILLISECONDS);
+                waitTime = int32(joinTime - queue.GetJoinTime(gguid));
                 SendLfgUpdateParty(pguid, updateData);
             }
             else
             {
-                waitTime = int32((joinTime - queue.GetJoinTime(pguid)) / IN_MILLISECONDS);
+                waitTime = int32(joinTime - queue.GetJoinTime(pguid));
                 SendLfgUpdatePlayer(pguid, updateData);
             }
             updateData.updateType = LFG_UPDATETYPE_REMOVED_FROM_QUEUE;
