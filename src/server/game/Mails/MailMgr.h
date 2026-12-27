@@ -21,6 +21,7 @@
 #include "DatabaseEnvFwd.h"
 #include "Define.h"
 #include "ObjectGuid.h"
+#include <ctime>
 #include <utility>
 
 /**

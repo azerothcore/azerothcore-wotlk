@@ -143,7 +143,7 @@ std::pair<uint32, uint32> MailMgr::ProcessExpiredMails(bool serverUp, time_t cur
 
         Player* player = nullptr;
         if (serverUp)
-            player = ObjectAccessor::FindPlayerByLowGUID(m->receiver);
+            player = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(m->receiver));
 
         if (player) // don't modify mails of a logged in player
         {

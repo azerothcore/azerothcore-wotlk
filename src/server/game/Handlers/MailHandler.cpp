@@ -998,7 +998,13 @@ void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
                 break;
         }
 
-        data.put<uint32>(4, count);
+        if (count > 0)
+            data.put<uint32>(4, count);
+        else
+        {
+            _player->unReadMails = 0;
+            data.put<float>(0, float(-DAY));
+        }
     }
     else
     {

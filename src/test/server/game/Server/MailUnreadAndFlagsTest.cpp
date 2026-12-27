@@ -33,6 +33,7 @@
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <ctime>
 #include <gtest/gtest.h>
 #include <string>
 #include <vector>
@@ -268,6 +269,18 @@ TEST_F(MailUnreadAndFlagsTest, QueryNextMailTimeDeduplicatesSendersByMessageType
     ASSERT_EQ(resp.Count, 2u);
     ASSERT_EQ(resp.Senders.size(), 2u);
     EXPECT_NE(resp.Senders[0].MessageType, resp.Senders[1].MessageType);
+}
+
+TEST_F(MailUnreadAndFlagsTest, QueryNextMailTimeClearsStaleUnreadWhenMailExpired)
+{
+    AddUnreadMail(Receiver, 8030, MAIL_NORMAL, 1003);
+    Receiver->GetMails().front()->expire_time = GameTime::GetGameTime().count() - 60;
+    ASSERT_EQ(Receiver->unReadMails, 1u);
+
+    NextMailTimePacket resp = QueryNextMailTime(Receiver);
+    EXPECT_LT(resp.NextTime, 0.0f);
+    EXPECT_EQ(resp.Count, 0u);
+    EXPECT_EQ(Receiver->unReadMails, 0u);
 }
 
 TEST_F(MailUnreadAndFlagsTest, BodylessPlayerMailDoesNotSetCopiedFlag)

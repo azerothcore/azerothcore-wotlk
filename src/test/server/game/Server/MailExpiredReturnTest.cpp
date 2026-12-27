@@ -31,6 +31,7 @@
 #include "SQLOperation.h"
 #include "Transaction.h"
 #include <algorithm>
+#include <ctime>
 #include <deque>
 #include <gtest/gtest.h>
 #include <memory>
