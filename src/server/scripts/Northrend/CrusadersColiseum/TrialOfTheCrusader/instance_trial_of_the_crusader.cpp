@@ -1276,10 +1276,7 @@ private:
         player->SendMessageToSet(&data, true);
 
         if (apply)
-        {
-            data.Initialize(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-            player->SendDirectMessage(&data);
-        }
+            player->SendOnCancelExpectedVehicleRideAura();
     }
 
     void SetSnoboldCarriers(bool apply)

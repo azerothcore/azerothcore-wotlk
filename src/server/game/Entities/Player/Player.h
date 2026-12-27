@@ -43,6 +43,8 @@
 #include "Unit.h"
 #include "WorldSession.h"
 #include <atomic>
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -2292,6 +2294,7 @@ public:
     void SendInitWorldStates(uint32 zoneId, uint32 areaId);
     void SendUpdateWorldState(uint32 variable, uint32 value) const;
     void SendDirectMessage(WorldPacket const* data) const;
+    void SendOnCancelExpectedVehicleRideAura() const;
     void SendBGWeekendWorldStates();
     void SendBattlefieldWorldStates();
 
@@ -3055,6 +3058,7 @@ protected:
 
 private:
     PartyMemberAuraList _sentPartyAuras;
+    std::vector<uint64> _deletedEquipmentSets;
 
     /// Leaves only the highest known rank active, returns false if the client needs no learn packet
     bool UpdateActiveSpellRanks(uint32 spellId);
@@ -3150,10 +3154,19 @@ private:
 
     Optional<float> _farSightDistance = { };
 
+    struct DirtySettingState
+    {
+        uint64 DirtyGen = 0;
+        std::shared_ptr<std::atomic<uint64>> SavedGen;
+    };
+
     bool _wasOutdoor;
     bool _worldObjectUpdatePending = false;
+    uint64 _entryPointDirtyGen = 0;
+    std::shared_ptr<std::atomic<uint64>> _entryPointSavedGen;
 
     PlayerSettingMap m_charSettingsMap;
+    std::map<std::string, DirtySettingState> _dirtyCharSettings;
 
     Seconds m_creationTime;
 

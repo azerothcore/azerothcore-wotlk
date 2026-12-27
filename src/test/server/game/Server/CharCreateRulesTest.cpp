@@ -16,16 +16,26 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CharacterCache.h"
+#include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
-#include "DatabaseEnv.h"
+#include "Field.h"
+#include "IdleMovementGenerator.h"
+#include "MapMgr.h"
+#include "MovementGenerator.h"
+#include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "QueryResult.h"
+#include "RaceMgr.h"
 #include "ScriptDefines/AccountScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "Transaction.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include <cstddef>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <string>
@@ -43,12 +53,14 @@ struct CapturedCharPacket
 
 struct TestFactionChangeInfo : public CharacterFactionChangeInfo
 {
-    TestFactionChangeInfo(ObjectGuid guid, std::string name, uint8 race, bool factionChange)
+    TestFactionChangeInfo(ObjectGuid guid, std::string name, uint8 race, bool factionChange,
+        uint8 gender = GENDER_MALE)
     {
         Guid = guid;
         Name = std::move(name);
         Race = race;
         FactionChange = factionChange;
+        Gender = gender;
     }
 };
 
@@ -134,6 +146,119 @@ WorldPacket MakeCreatePacket(std::string const& name, uint8 gender = GENDER_MALE
     return packet;
 }
 
+class TestField : public ::Field
+{
+public:
+    TestField(char const* data, uint32 length, QueryResultFieldMetadata const* fieldMeta)
+    {
+        SetMetadata(fieldMeta);
+        SetByteValue(data, length);
+    }
+};
+
+struct FactionChangeDbRow
+{
+    uint16 AtLogin;
+    std::string Titles;
+    uint32 Money;
+};
+
+class InMemoryFactionChangeResultSet : public PreparedResultSet
+{
+public:
+    explicit InMemoryFactionChangeResultSet(FactionChangeDbRow row)
+        : PreparedResultSet(nullptr, nullptr, 0, 0), _row(std::move(row))
+    {
+        m_fieldCount = 3;
+        m_rowCount = 1;
+        m_rowPosition = 0;
+        m_fieldMetadata.resize(3);
+        m_fieldMetadata[0].Index = 0;
+        m_fieldMetadata[0].Type = DatabaseFieldTypes::Int16;
+        m_fieldMetadata[0].TypeName = "SMALLINT";
+        m_fieldMetadata[1].Index = 1;
+        m_fieldMetadata[1].Type = DatabaseFieldTypes::Binary;
+        m_fieldMetadata[1].TypeName = "TEXT";
+        m_fieldMetadata[2].Index = 2;
+        m_fieldMetadata[2].Type = DatabaseFieldTypes::Int32;
+        m_fieldMetadata[2].TypeName = "INT";
+        m_rows.resize(3);
+        m_rows[0] = TestField(reinterpret_cast<char const*>(&_row.AtLogin), sizeof(uint16), &m_fieldMetadata[0]);
+        m_rows[1] = TestField(_row.Titles.data(), uint32(_row.Titles.size()), &m_fieldMetadata[1]);
+        m_rows[2] = TestField(reinterpret_cast<char const*>(&_row.Money), sizeof(uint32), &m_fieldMetadata[2]);
+    }
+
+private:
+    FactionChangeDbRow _row;
+};
+
+struct CharCreateInfoDbRow
+{
+    uint8 Level;
+    uint8 Race;
+    uint8 Class;
+};
+
+class InMemoryCharCreateInfoResultSet : public PreparedResultSet
+{
+public:
+    explicit InMemoryCharCreateInfoResultSet(std::vector<CharCreateInfoDbRow> rows)
+        : PreparedResultSet(nullptr, nullptr, 0, 0), _rows(std::move(rows))
+    {
+        m_fieldCount = 3;
+        m_rowCount = _rows.size();
+        m_rowPosition = 0;
+        m_fieldMetadata.resize(3);
+        for (uint32 c = 0; c < 3; ++c)
+        {
+            m_fieldMetadata[c].Index = c;
+            m_fieldMetadata[c].Type = DatabaseFieldTypes::Int8;
+            m_fieldMetadata[c].TypeName = "TINYINT";
+        }
+        m_rows.resize(_rows.size() * 3);
+        for (std::size_t i = 0; i < _rows.size(); ++i)
+        {
+            m_rows[i * 3 + 0] = TestField(reinterpret_cast<char const*>(&_rows[i].Level), 1, &m_fieldMetadata[0]);
+            m_rows[i * 3 + 1] = TestField(reinterpret_cast<char const*>(&_rows[i].Race), 1, &m_fieldMetadata[1]);
+            m_rows[i * 3 + 2] = TestField(reinterpret_cast<char const*>(&_rows[i].Class), 1, &m_fieldMetadata[2]);
+        }
+    }
+
+private:
+    std::vector<CharCreateInfoDbRow> _rows;
+};
+
+// Parameter index of `cinematic` in CHAR_INS_CHARACTER (Player::_SaveCharacter)
+constexpr std::size_t CHAR_INS_CINEMATIC_INDEX = 30;
+
+uint8 PopInsertedCinematic()
+{
+    while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
+    {
+        std::unique_ptr<SQLOperation> guard(op);
+        auto* txTask = dynamic_cast<TransactionTask*>(op);
+        if (!txTask || !txTask->GetTransactionForTest())
+            continue;
+
+        for (SQLElementData const& elem : txTask->GetTransactionForTest()->GetQueriesForTest())
+        {
+            if (elem.type != SQL_ELEMENT_PREPARED)
+                continue;
+
+            PreparedStatementBase* stmt = std::get<PreparedStatementBase*>(elem.element);
+            if (!stmt || stmt->GetIndex() != uint32(CHAR_INS_CHARACTER))
+                continue;
+
+            auto const& params = stmt->GetParameters();
+            if (params.size() > CHAR_INS_CINEMATIC_INDEX)
+                return std::get<uint8>(params[CHAR_INS_CINEMATIC_INDEX].data);
+        }
+    }
+
+    return 0xFF;
+}
+}
+
 class CharCreateRulesTest : public IntegrationTestFixture
 {
 protected:
@@ -143,7 +268,10 @@ protected:
         CharCreatePacketCapture::EnsureRegistered();
         CharCreateAccountScript::EnsureRegistered();
 
-        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
+        if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+            (new IdleMovementFactory())->RegisterSelf();
+
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 128);
         LoginDatabase.InitPreparedStatementSizesForTest(MAX_LOGINDATABASE_STATEMENTS, 32);
         DrainQueuedOperations(CharacterDatabase);
         DrainQueuedOperations(LoginDatabase);
@@ -158,14 +286,10 @@ protected:
 
         _savedSections = sCharSectionMap;
         _savedFacialHairs = sCharFacialHairMap;
-        for (uint32 type = 0; type < 4; ++type)
-        {
-            _defaultSections[type] = { RACE_HUMAN, GENDER_MALE, type, SECTION_FLAG_PLAYER, 0, 0 };
-            sCharSectionMap.insert({ type | (GENDER_MALE << 8) | (RACE_HUMAN << 16), &_defaultSections[type] });
-        }
+        RegisterDefaultLook(RACE_HUMAN, GENDER_MALE);
 
-        _defaultFacialHair = { RACE_HUMAN, GENDER_MALE, 0 };
-        sCharFacialHairMap[RACE_HUMAN | (GENDER_MALE << 8)] = &_defaultFacialHair;
+        _prevMaxRaces = sRaceMgr->GetMaxRaces();
+        _hadEmptyPlayerInfo = sObjectMgr->_playerInfo.empty();
 
         CharCreatePacketCapture::Session = nullptr;
         CharCreatePacketCapture::Sent.clear();
@@ -175,6 +299,51 @@ protected:
     {
         sCharSectionMap = std::move(_savedSections);
         sCharFacialHairMap = std::move(_savedFacialHairs);
+        _addedSections.clear();
+        _addedFacialHairs.clear();
+
+        DrainQueuedOperations(CharacterDatabase);
+        DrainQueuedOperations(LoginDatabase);
+
+        for (uint32 mapId : _addedMapIds)
+            sMapMgr->i_maps.erase(mapId);
+
+        _addedMapIds.clear();
+
+        for (auto const& [race, playerClass] : _addedPlayerInfos)
+        {
+            if (race < sObjectMgr->_playerInfo.size() && playerClass < sObjectMgr->_playerInfo[race].size())
+            {
+                if (PlayerInfo* info = sObjectMgr->_playerInfo[race][playerClass])
+                {
+                    delete[] info->levelInfo;
+                    delete info;
+                    sObjectMgr->_playerInfo[race][playerClass] = nullptr;
+                }
+            }
+        }
+        _addedPlayerInfos.clear();
+
+        if (_hadEmptyPlayerInfo)
+            sObjectMgr->_playerInfo.clear();
+
+        sRaceMgr->SetMaxRaces(_prevMaxRaces);
+
+        for (uint8 playerClass : _addedPlayerClassInfos)
+        {
+            if (PlayerClassInfo* classInfo = sObjectMgr->_playerClassInfo[playerClass])
+            {
+                delete[] classInfo->levelInfo;
+                delete classInfo;
+                sObjectMgr->_playerClassInfo[playerClass] = nullptr;
+            }
+        }
+        _addedPlayerClassInfos.clear();
+
+        for (std::string const& name : _reservedNames)
+            sCharacterCache->ReleaseCharacterName(name);
+
+        _reservedNames.clear();
 
         for (uint32 race : _addedRaces)
             sChrRacesStore.SetEntry(race, nullptr);
@@ -188,9 +357,6 @@ protected:
 
         CharCreatePacketCapture::Session = nullptr;
         CharCreatePacketCapture::Sent.clear();
-
-        DrainQueuedOperations(CharacterDatabase);
-        DrainQueuedOperations(LoginDatabase);
 
         for (auto const& [guid, name] : _cachedEntries)
             sCharacterCache->DeleteCharacterCacheEntry(guid, name);
@@ -214,6 +380,66 @@ protected:
     {
         sCharacterCache->AddCharacterCacheEntry(guid, accountId, name, GENDER_MALE, race, CLASS_WARRIOR, 80);
         _cachedEntries.emplace_back(guid, name);
+    }
+
+    void RegisterDefaultLook(uint8 race, uint8 gender)
+    {
+        for (uint32 type = 0; type < 4; ++type)
+        {
+            CharSectionsEntry const& section = _addedSections.emplace_back(
+                CharSectionsEntry{ race, gender, type, SECTION_FLAG_PLAYER, 0, 0 });
+            sCharSectionMap.insert({ type | (uint32(gender) << 8) | (uint32(race) << 16), &section });
+        }
+
+        CharacterFacialHairStylesEntry const& facialHair = _addedFacialHairs.emplace_back(
+            CharacterFacialHairStylesEntry{ race, gender, 0 });
+        sCharFacialHairMap[uint32(race) | (uint32(gender) << 8)] = &facialHair;
+    }
+
+    void RegisterPlayerInfo(uint8 race, uint8 playerClass)
+    {
+        if (sRaceMgr->GetMaxRaces() <= race)
+            sRaceMgr->SetMaxRaces(race + 1);
+
+        if (sObjectMgr->_playerInfo.size() < sRaceMgr->GetMaxRaces())
+        {
+            sObjectMgr->_playerInfo.resize(sRaceMgr->GetMaxRaces());
+            for (auto& classVec : sObjectMgr->_playerInfo)
+                classVec.resize(MAX_CLASSES, nullptr);
+        }
+
+        if (sObjectMgr->_playerInfo[race][playerClass])
+            return;
+
+        auto* info = new PlayerInfo{};
+        info->levelInfo = new PlayerLevelInfo[1]{};
+        sObjectMgr->_playerInfo[race][playerClass] = info;
+        _addedPlayerInfos.emplace_back(race, playerClass);
+    }
+
+    void RegisterPlayerClassInfo(uint8 playerClass)
+    {
+        if (sObjectMgr->_playerClassInfo[playerClass])
+            return;
+
+        auto* classInfo = new PlayerClassInfo{};
+        classInfo->levelInfo = new PlayerClassLevelInfo[1]{};
+        sObjectMgr->_playerClassInfo[playerClass] = classInfo;
+        _addedPlayerClassInfos.push_back(playerClass);
+    }
+
+    void RegisterTestMap(uint32 mapId)
+    {
+        if (sMapMgr->i_maps.contains(mapId))
+            return;
+
+        sMapMgr->i_maps[mapId] = GetTestMap();
+        _addedMapIds.push_back(mapId);
+    }
+
+    void TrackReservedName(std::string name)
+    {
+        _reservedNames.push_back(std::move(name));
     }
 
     static PreparedQueryResult MakeEmptySentinelResult()
@@ -262,10 +488,15 @@ private:
     std::vector<uint32> _addedClasses;
     CharSectionMap _savedSections;
     CharFacialHairMap _savedFacialHairs;
-    CharSectionsEntry _defaultSections[4]{};
-    CharacterFacialHairStylesEntry _defaultFacialHair{};
+    std::deque<CharSectionsEntry> _addedSections;
+    std::deque<CharacterFacialHairStylesEntry> _addedFacialHairs;
+    std::vector<std::pair<uint8, uint8>> _addedPlayerInfos;
+    std::vector<uint8> _addedPlayerClassInfos;
+    std::vector<uint32> _addedMapIds;
+    std::vector<std::string> _reservedNames;
+    uint8 _prevMaxRaces = 0;
+    bool _hadEmptyPlayerInfo = true;
 };
-}
 
 // cppcheck-suppress syntaxError
 TEST_F(CharCreateRulesTest, SecondCreateRefusedWhileFirstIsPending)
@@ -327,16 +558,31 @@ TEST_F(CharCreateRulesTest, RaceChangeRefusesRaceOfLaterExpansion)
 // cppcheck-suppress syntaxError
 TEST_F(CharCreateRulesTest, RaceChangeAllowsRaceOfAccountExpansion)
 {
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHANGE_FACTION_MAX_MONEY)).WillByDefault(Return(1u));
+
     WorldSession* session = MakeCharSelectSession(304, EXPANSION_THE_BURNING_CRUSADE);
     ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9702);
     AddCacheEntry(guid, 304, "Racechangerb", RACE_HUMAN);
+    RegisterPlayerInfo(RACE_DRAENEI, CLASS_WARRIOR);
+    RegisterDefaultLook(RACE_DRAENEI, GENDER_MALE);
 
     auto info = std::make_shared<TestFactionChangeInfo>(guid, "Racechangerb", RACE_DRAENEI, false);
-    session->HandleCharFactionOrRaceChangeCallback(info, MakeEmptySentinelResult());
 
-    // Passes the expansion rule; the unit test world has no race/class data, so it stops there
+    // Passes expansion, race/class and look checks; stops at the missing AT_LOGIN_CHANGE_RACE flag
+    auto missingFlagRow = std::make_shared<InMemoryFactionChangeResultSet>(FactionChangeDbRow{ 0, "", 10 });
+    session->HandleCharFactionOrRaceChangeCallback(info, missingFlagRow);
+
     ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
     EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
+
+    // With the flag set, the same request reaches the gold limit check (proving the look check passed)
+    CharCreatePacketCapture::Sent.clear();
+    auto withFlagRow = std::make_shared<InMemoryFactionChangeResultSet>(
+        FactionChangeDbRow{ uint16(AT_LOGIN_CHANGE_RACE), "", 10 });
+    session->HandleCharFactionOrRaceChangeCallback(info, withFlagRow);
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_CHARACTER_GOLD_LIMIT));
 }
 
 // cppcheck-suppress syntaxError
@@ -371,7 +617,7 @@ TEST_F(CharCreateRulesTest, RaceChangeInsideClosedTeamAllowed)
     session->HandleCharFactionOrRaceChangeCallback(info, MakeEmptySentinelResult());
 
     ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
-    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_RESTRICTED_RACECLASS));
 }
 
 // cppcheck-suppress syntaxError
@@ -516,7 +762,7 @@ TEST_F(CharCreateRulesTest, CreateRefusesLookMissingFromRaceSections)
         { 2, 0, 0 }
     };
 
-    WorldSession* session = MakeCharSelectSession(312);
+    WorldSession* session = MakeCharSelectSession(315);
     for (CreateLookCase const& testCase : cases)
     {
         CharCreatePacketCapture::Sent.clear();
@@ -527,4 +773,72 @@ TEST_F(CharCreateRulesTest, CreateRefusesLookMissingFromRaceSections)
         EXPECT_EQ(LastResponse(SMSG_CHAR_CREATE), uint8(CHAR_CREATE_FAILED));
         EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 0u);
     }
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, RaceChangeRefusesInvalidRaceClassPair)
+{
+    WorldSession* session = MakeCharSelectSession(312);
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9709);
+    AddCacheEntry(guid, 312, "Badpair", RACE_HUMAN);
+
+    // No PlayerInfo entry for (RACE_DWARF, CLASS_WARRIOR): invalid race/class combination
+    auto info = std::make_shared<TestFactionChangeInfo>(guid, "Badpair", RACE_DWARF, false);
+    session->HandleCharFactionOrRaceChangeCallback(info, MakeEmptySentinelResult());
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_RESTRICTED_RACECLASS));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, RaceChangeRefusesSameRace)
+{
+    // Cap money below the row's gold so unfixed code stops cleanly before EscapeString
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHANGE_FACTION_MAX_MONEY)).WillByDefault(Return(50u));
+
+    WorldSession* session = MakeCharSelectSession(313);
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9710);
+    AddCacheEntry(guid, 313, "Samehero", RACE_HUMAN);
+    RegisterPlayerInfo(RACE_HUMAN, CLASS_WARRIOR);
+
+    auto info = std::make_shared<TestFactionChangeInfo>(guid, "Samehero", RACE_HUMAN, false);
+    auto row = std::make_shared<InMemoryFactionChangeResultSet>(
+        FactionChangeDbRow{ uint16(AT_LOGIN_CHANGE_RACE), "", 100 });
+    session->HandleCharFactionOrRaceChangeCallback(info, row);
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_CHARACTER_CHOOSE_RACE));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, SkipCinematicsMatchesFirstAccountCharacter)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHARACTERS_PER_ACCOUNT)).WillByDefault(Return(50u));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHARACTERS_PER_REALM)).WillByDefault(Return(10u));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SKIP_CINEMATICS)).WillByDefault(Return(1u));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_START_PLAYER_LEVEL)).WillByDefault(Return(1u));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_MAX_PLAYER_LEVEL)).WillByDefault(Return(80u));
+
+    RegisterPlayerInfo(RACE_HUMAN, CLASS_PRIEST);
+    RegisterPlayerClassInfo(CLASS_PRIEST);
+    RegisterTestMap(0);
+    TrackReservedName("Secondhuman");
+
+    WorldSession* session = MakeCharSelectSession(314);
+    WorldPacket packet = MakeCreatePacket("Secondhuman");
+    session->HandleCharCreateOpcode(packet);
+
+    EXPECT_EQ(AnswerQueuedQuery(CharacterDatabase, nullptr), uint32(CHAR_SEL_CHECK_NAME));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+    EXPECT_EQ(AnswerQueuedQuery(LoginDatabase, nullptr), uint32(LOGIN_SEL_SUM_REALM_CHARACTERS));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+    EXPECT_EQ(AnswerQueuedQuery(CharacterDatabase, nullptr), uint32(CHAR_SEL_SUM_CHARS));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+
+    auto existingChars = std::make_shared<InMemoryCharCreateInfoResultSet>(
+        std::vector<CharCreateInfoDbRow>{ { 80, RACE_HUMAN, CLASS_PRIEST } });
+    EXPECT_EQ(AnswerQueuedQuery(CharacterDatabase, existingChars), uint32(CHAR_SEL_CHAR_CREATE_INFO));
+    session->GetQueryProcessor().ProcessReadyCallbacks();
+
+    EXPECT_EQ(PopInsertedCinematic(), 1u);
 }

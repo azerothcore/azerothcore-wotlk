@@ -178,6 +178,8 @@ public:
 
     void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override;
 
+    void LinkGraveyard(TeamId teamId);
+
     void UpdateTowerState();
 
     int32 HandleOpenGo(Player* player, GameObject* go) override;

@@ -735,10 +735,12 @@ static constexpr uint32 MAX_QUEST_MONEY_REWARDS = 10;
 typedef std::array<uint32, MAX_QUEST_MONEY_REWARDS> QuestMoneyRewardArray;
 typedef std::unordered_map<uint32, QuestMoneyRewardArray> QuestMoneyRewardStore;
 
+class CharCreateRulesTest;
 class PlayerDumpReader;
 
 class ObjectMgr
 {
+    friend class CharCreateRulesTest;
     friend class PlayerDumpReader;
 
 private:

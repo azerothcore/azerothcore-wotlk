@@ -14,16 +14,20 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CharacterCache.h"
-#include "IntegrationTestFixture.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "QueryResult.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -49,6 +53,7 @@ struct TestCustomizeInfo : public CharacterCustomizeInfo
     {
         Guid = guid;
         Name = std::move(name);
+        Gender = GENDER_MALE;
     }
 };
 
@@ -101,12 +106,26 @@ protected:
             EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
         CharSelectSession->InitRBACDataForTest();
 
+        _savedSections = sCharSectionMap;
+        _savedFacialHairs = sCharFacialHairMap;
+        for (uint32 type = 0; type < 4; ++type)
+        {
+            _defaultSections[type] = { RACE_HUMAN, GENDER_MALE, type, SECTION_FLAG_PLAYER, 0, 0 };
+            sCharSectionMap.insert({ type | (GENDER_MALE << 8) | (RACE_HUMAN << 16), &_defaultSections[type] });
+        }
+
+        _defaultFacialHair = { RACE_HUMAN, GENDER_MALE, 0 };
+        sCharFacialHairMap[RACE_HUMAN | (GENDER_MALE << 8)] = &_defaultFacialHair;
+
         CharScreenPacketCapture::Session = nullptr;
         CharScreenPacketCapture::Sent.clear();
     }
 
     void TearDown() override
     {
+        sCharSectionMap = std::move(_savedSections);
+        sCharFacialHairMap = std::move(_savedFacialHairs);
+
         CharScreenPacketCapture::Session = nullptr;
         CharScreenPacketCapture::Sent.clear();
 
@@ -148,6 +167,10 @@ protected:
 private:
     TestPlayer* _addedToAccessor = nullptr;
     std::vector<std::pair<ObjectGuid, std::string>> _cachedEntries;
+    CharSectionMap _savedSections;
+    CharFacialHairMap _savedFacialHairs;
+    CharSectionsEntry _defaultSections[4]{};
+    CharacterFacialHairStylesEntry _defaultFacialHair{};
 };
 }
 
