@@ -11600,7 +11600,8 @@ void Unit::SendSpeedToController(UnitMoveType mtype, Player* target) const
     SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[mtype];
     uint32 const counter = target->GetSession()->GetOrderCounter();
 
-    ++target->m_forced_speed_changes[mtype];
+    if (this == target)
+        ++target->m_forced_speed_changes[mtype];
 
     WorldPacket data(speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::PC)], 18);
     data << GetPackGUID();
@@ -14619,8 +14620,8 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
         if (state == UNIT_STATE_CONFUSED || state == UNIT_STATE_FLEEING)
             UpdateFearAndConfuseFlags();
 
-        if (waiting && IsPlayer() && m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, false);
+        if (waiting && m_movedByPlayer)
+            m_movedByPlayer->ToPlayer()->SetClientControl(this, false, !IsPlayer());
 
         if (IsPlayer())
         {
@@ -14808,6 +14809,8 @@ void Unit::SendMoveRoot(bool apply)
         else
             m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ROOT);
     }
+    else if (IsPlayer())
+        m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ROOT); // from a fear or confuse: a player's client never sends it
 
     if (!IsInWorld())
     {
@@ -14875,16 +14878,11 @@ void Unit::SetFeared(bool apply, Unit* fearedBy /*= nullptr*/, bool isFear /*= f
     }
 
     // xinef: block / allow control to real mover (eg. charmer)
-    if (IsPlayer())
-    {
-        if (m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply); // verified
-        //else
-        //  ToPlayer()->SetClientControl(this, !apply);
+    if (m_movedByPlayer && (IsPlayer() || apply || (IsAlive() && IsInWorld() && !IsDuringRemoveFromWorld())))
+        m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply, !IsPlayer()); // verified
 
-        if (!apply)
-            ToPlayer()->ResyncCanFlyToClient();
-    }
+    if (IsPlayer() && !apply)
+        ToPlayer()->ResyncCanFlyToClient();
 }
 
 void Unit::SetConfused(bool apply)
@@ -14910,16 +14908,11 @@ void Unit::SetConfused(bool apply)
     }
 
     // xinef: block / allow control to real mover (eg. charmer)
-    if (IsPlayer())
-    {
-        if (m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply); // verified
-        //else
-        //  ToPlayer()->SetClientControl(this, !apply);
+    if (m_movedByPlayer && (IsPlayer() || apply || (IsAlive() && IsInWorld() && !IsDuringRemoveFromWorld())))
+        m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply, !IsPlayer()); // verified
 
-        if (!apply)
-            ToPlayer()->ResyncCanFlyToClient();
-    }
+    if (IsPlayer() && !apply)
+        ToPlayer()->ResyncCanFlyToClient();
 }
 
 bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp)
@@ -17905,8 +17898,10 @@ Player const* Unit::GetClientControlling() const
         // Charm always removes control from original client...
         if (GetCharmerGUID())
         {
-            // ... but if it is a possessing charm, some other client may have control
-            if (HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_POSSESSED))
+            // ... but if it is a possessing charm, some other client may have control,
+            // unless the unit is feared or confused: then the server moves it
+            if (HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_POSSESSED) &&
+                !HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED))
             {
                 Unit const* charmer = GetCharmer();
                 if (charmer && charmer->IsPlayer())

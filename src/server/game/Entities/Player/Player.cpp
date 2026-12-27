@@ -13565,13 +13565,13 @@ void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= 
     data << uint8((allowMove && !target->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED)) ? 1 : 0);
     SendDirectMessage(&data);
 
+    // Not for a creature that can move: it may be falling, and without the falling flag others see it hang in the air
+    if (!allowMove && (target->IsPlayer() ? !packetOnly : target->IsRooted()))
+        target->StopClientMovement();
+
     // We want to set the packet only
     if (packetOnly)
         return;
-
-    // Not for a creature that can move: it may be falling, and without the falling flag others see it hang in the air
-    if (!allowMove && (target->IsPlayer() || target->IsRooted()))
-        target->StopClientMovement();
 
     if (this != target)
         SetViewpoint(target, allowMove);
