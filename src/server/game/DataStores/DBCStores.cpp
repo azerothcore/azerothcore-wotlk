@@ -406,14 +406,14 @@ void LoadDBCStores(std::string const& dataPath)
     for (CharacterFacialHairStylesEntry const* entry : sCharacterFacialHairStylesStore)
     {
         if (ChrRacesEntry const* race = sChrRacesStore.LookupEntry(entry->RaceID))
-            if (!(race->Flags & CHRRACES_FLAGS_NOT_PLAYABLE))
+            if (!race->HasFlag(CHRRACES_FLAGS_NOT_PLAYABLE))
                 sCharFacialHairMap.insert({ entry->RaceID | (entry->SexID << 8) | (entry->VariationID << 16), entry });
     }
 
     for (CharSectionsEntry const* entry : sCharSectionsStore)
     {
         if (ChrRacesEntry const* race = sChrRacesStore.LookupEntry(entry->RaceID))
-            if (!(race->Flags & CHRRACES_FLAGS_NOT_PLAYABLE))
+            if (!race->HasFlag(CHRRACES_FLAGS_NOT_PLAYABLE))
                 sCharSectionMap.insert({ entry->BaseSection | (entry->SexID << 8) | (entry->RaceID << 16), entry });
     }
 
