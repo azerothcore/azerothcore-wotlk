@@ -33,6 +33,7 @@
 #include "Common.h"
 #include "ConditionMgr.h"
 #include "Creature.h"
+#include "CreatureAI.h"
 #include "CreatureAIImpl.h"
 #include "CreatureGroups.h"
 #include "DBCStores.h"
@@ -14412,7 +14413,8 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     {
         Pet* pet = player->GetPet();
         if (pet && pet->IsAlive() && pet->isControlled())
-            pet->AI()->KilledUnit(victim);
+            if (CreatureAI* petAI = pet->AI())
+                petAI->KilledUnit(victim);
     }
 
     // 10% durability loss on death
