@@ -1751,6 +1751,12 @@ void WorldSession::HandleHearthAndResurrect(WorldPacket& /*recv_data*/)
 
     if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(_player->GetZoneId()))
     {
+        if (!_player->IsAlive())
+        {
+            _player->ResurrectPlayer(1.0f);
+            _player->SpawnCorpseBones();
+        }
+
         bf->PlayerAskToLeave(_player);
         return;
     }
