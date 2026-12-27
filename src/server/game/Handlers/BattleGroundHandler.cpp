@@ -16,17 +16,17 @@
  */
 
 #include "AreaDefines.h"
+#include "ArenaSeasonMgr.h"
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
-#include "ArenaSeasonMgr.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"
-#include "LFGMgr.h"
 #include "Language.h"
+#include "LFGMgr.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -307,14 +307,15 @@ void WorldSession::HandleBattlegroundPlayerPositionsOpcode(WorldPacket& /*recvDa
     Player* allianceFlagCarrier = nullptr;
     Player* hordeFlagCarrier = nullptr;
 
-    if (ObjectGuid guid = bg->GetFlagPickerGUID(TEAM_ALLIANCE))
+    ObjectGuid allianceFlagGuid = bg->GetFlagPickerGUID(TEAM_ALLIANCE);
+    if (allianceFlagGuid)
     {
-        allianceFlagCarrier = ObjectAccessor::FindPlayer(guid);
+        allianceFlagCarrier = ObjectAccessor::FindPlayer(allianceFlagGuid);
         if (allianceFlagCarrier)
             ++flagCarrierCount;
     }
 
-    if (ObjectGuid guid = bg->GetFlagPickerGUID(TEAM_HORDE))
+    if (ObjectGuid guid = bg->GetFlagPickerGUID(TEAM_HORDE); guid && guid != allianceFlagGuid)
     {
         hordeFlagCarrier = ObjectAccessor::FindPlayer(guid);
         if (hordeFlagCarrier)
