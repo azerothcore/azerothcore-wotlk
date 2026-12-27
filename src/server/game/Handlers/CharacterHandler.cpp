@@ -27,6 +27,7 @@
 #include "Chat.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "Group.h"
@@ -537,6 +538,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
                 Field* field = result->Fetch();
                 uint8 accRace = field[1].Get<uint8>();
+                haveSameRace = (createInfo->Race == accRace);
 
                 if (checkDeathKnightReqs)
                 {
@@ -1258,6 +1260,8 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
         SendSetPhaseShift(pCurrChar->GetPhaseMask());
 
+    // The client can still have the raid difficulty of another character
+    pCurrChar->SetStoredRaidDifficulty(Difficulty(MAX_DIFFICULTY));
     pCurrChar->SendDungeonDifficulty(false);
 
     WorldPacket data(SMSG_LOGIN_VERIFY_WORLD, 20);
@@ -1736,8 +1740,6 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
         _player->SetByteValue(PLAYER_BYTES, 0, uint8(bs_skinColor->hair_id));
 
     _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_VISIT_BARBER_SHOP, 1);
-
-    _player->SetStandState(0);                              // stand up
 }
 
 void WorldSession::HandleRemoveGlyph(WorldPacket& recvData)
@@ -2103,7 +2105,7 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
             {
                 uint16 _candidatePos;
                 uint32 limitCategory = 0;
-                msg = _player->CanEquipItem(NULL_SLOT, _candidatePos, item, true, true, &limitCategory);
+                msg = _player->CanEquipItem(static_cast<uint8>(i), _candidatePos, item, true, true, &limitCategory);
                 if (msg != EQUIP_ERR_OK)
                 {
                     _player->SendEquipError(msg, item, nullptr, 0, limitCategory);
@@ -2276,7 +2278,7 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
 
     if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass))
     {
-        SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
+        SendCharFactionChange(CHAR_CREATE_RESTRICTED_RACECLASS, factionChangeInfo.get());
         return;
     }
 
@@ -2347,6 +2349,12 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     if (factionChangeInfo->FactionChange == (Player::TeamIdForRace(oldRace) == newTeam))
     {
         SendCharFactionChange(factionChangeInfo->FactionChange ? CHAR_CREATE_CHARACTER_SWAP_FACTION : CHAR_CREATE_CHARACTER_RACE_ONLY, factionChangeInfo.get());
+        return;
+    }
+
+    if (factionChangeInfo->Race == oldRace)
+    {
+        SendCharFactionChange(CHAR_CREATE_CHARACTER_CHOOSE_RACE, factionChangeInfo.get());
         return;
     }
 

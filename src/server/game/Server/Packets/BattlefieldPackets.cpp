@@ -17,6 +17,14 @@
 
 #include "BattlefieldPackets.h"
 
+WorldPacket const* WorldPackets::Battlefield::BFMgrEjectPending::Write()
+{
+    _worldPacket << uint32(BattleID);
+    _worldPacket << uint8(Remote);
+
+    return &_worldPacket;
+}
+
 WorldPacket const* WorldPackets::Battlefield::BFMgrQueueInvite::Write()
 {
     _worldPacket << uint32(BattleID);

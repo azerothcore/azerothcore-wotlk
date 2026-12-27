@@ -74,6 +74,7 @@ public:
 
     void SetScript9(SmartScriptHolder& e, uint32 entry, WorldObject* invoker);
     SmartScript* GetScript() { return &mScript; }
+    SmartScript const* GetScript() const { return &mScript; }
     bool IsEscortInvokerInRange();
 
     // Called when creature is spawned or respawned
@@ -297,6 +298,7 @@ public:
     void InitializeAI() override;
     void Reset() override;
     SmartScript* GetScript() { return &mScript; }
+    SmartScript const* GetScript() const { return &mScript; }
     static int32 Permissible(GameObject const* /*go*/) { return PERMIT_BASE_NO; }
 
     bool GossipHello(Player* player, bool reportUse) override;

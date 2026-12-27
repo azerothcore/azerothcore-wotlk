@@ -30,6 +30,7 @@
 
 class Group;
 class LFGDungeonCooldownTest;
+class LFGProposalAndRewardTest;
 class Player;
 class Quest;
 class WorldLocation;
@@ -341,15 +342,20 @@ namespace lfg
         uint8 dps;
     };
 
+    // Money and XP are the ones for the current level of the player: create it before the player gets the reward
     struct LfgPlayerRewardData
     {
-        LfgPlayerRewardData(uint32 random, uint32 current, bool _done, Quest const* _quest):
-            rdungeonEntry(random), sdungeonEntry(current), done(_done), quest(_quest) { }
+        LfgPlayerRewardData(Player* player, uint32 random, uint32 current, bool _done, Quest const* _quest);
         uint32 rdungeonEntry;
         uint32 sdungeonEntry;
         bool done;
         Quest const* quest;
+        uint32 money;
+        uint32 xp;
     };
+
+    // Shown XP of a dungeon reward: none for a player who gets money instead or is at the level cap of the account
+    uint32 GetDungeonRewardXP(Player* player, Quest const* quest);
 
     // Reward info
     struct LfgReward
@@ -441,6 +447,7 @@ namespace lfg
     {
         friend class LFGQueueJoinTest;
         friend class ::LFGDungeonCooldownTest;
+        friend class ::LFGProposalAndRewardTest;
 
     private:
         LFGMgr();
@@ -634,6 +641,9 @@ namespace lfg
         // Proposals
         void RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdateType type);
         void MakeNewGroup(LfgProposal const& proposal);
+
+        // Vote kick
+        void CheckBoot(ObjectGuid gguid);
 
         // Generic
         LFGQueue& GetQueue(ObjectGuid guid);

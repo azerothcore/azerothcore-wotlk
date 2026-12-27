@@ -74,7 +74,12 @@ public:
     void SetRemoveMode(AuraRemoveMode mode) { _removeMode = mode; }
     AuraRemoveMode GetRemoveMode() const {return _removeMode;}
 
-    void SetNeedClientUpdate() { _needClientUpdate = true;}
+    void SetNeedClientUpdate()
+    {
+        _needClientUpdate = true;
+        if (_slot < MAX_AURAS && _target->GetVisibleAura(_slot) == this)
+            _target->SetVisibleAuraUpdate(_slot);
+    }
     bool IsNeedClientUpdate() const { return _needClientUpdate;}
     // Flags as the client reads them (also in party aura lists): there AFLAG_POSITIVE means "can be cancelled"
     uint8 GetClientFlags() const;
