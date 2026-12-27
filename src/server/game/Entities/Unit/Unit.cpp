@@ -16249,7 +16249,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         }
 
         init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ());
-        init.SetFacing(vehicleBase->GetOrientation());
+        init.SetFacing(pos.GetOrientation());
         init.SetTransportExit();
         init.SetVehicleExitVoluntary(_vehicleExitVoluntary);
         init.Launch();
