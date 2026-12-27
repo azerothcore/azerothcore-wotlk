@@ -1014,7 +1014,6 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         CountTheRoll(RollId.begin());
 
     Player* player;
-    uint32 instanceId = 0;
 
     for (member_citerator citr = m_memberSlots.begin(); citr != m_memberSlots.end(); ++citr)
     {
@@ -1024,11 +1023,6 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         }
 
         player = ObjectAccessor::FindConnectedPlayer(citr->guid);
-
-        if (player && !instanceId && !isBGGroup() && !isBFGroup())
-        {
-            instanceId = player->GetInstanceId();
-        }
 
         _homebindIfInstance(player);
         if (!isBGGroup() && !isBFGroup())
@@ -1097,9 +1091,6 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         stmt->SetData(0, GetGUID().GetCounter());
         CharacterDatabase.Execute(stmt);
     }
-
-    // Cleaning up instance saved data for gameobjects when a group is disbanded
-    sInstanceSaveMgr->DeleteInstanceSavedData(instanceId);
 
     sGroupMgr->RemoveGroup(this);
     delete this;
@@ -2516,8 +2507,6 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
                     {
                         leader->SendResetInstanceFailed(INSTANCE_RESET_FAILED, instanceSave->GetMapId());
                     }
-
-                    sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
                 }
                 for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
                     sInstanceSaveMgr->UnbindAllFor(*itr);
@@ -2545,8 +2534,6 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
                     {
                         leader->SendResetInstanceFailed(INSTANCE_RESET_FAILED, instanceSave->GetMapId());
                     }
-
-                    sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
                 }
                 for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
                     sInstanceSaveMgr->UnbindAllFor(*itr);
