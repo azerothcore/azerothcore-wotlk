@@ -79,7 +79,9 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -3959,44 +3961,80 @@ void Unit::_DeleteRemovedAuras()
 
 void Unit::_UpdateSpells(uint32 time)
 {
-    if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
-        _UpdateAutoRepeatSpell();
-
-    // remove finished spells from current pointers
-    for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
+    if (m_currentSpells[CURRENT_MELEE_SPELL] || m_currentSpells[CURRENT_GENERIC_SPELL] ||
+        m_currentSpells[CURRENT_CHANNELED_SPELL] || m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
     {
-        if (m_currentSpells[i] && m_currentSpells[i]->getState() == SPELL_STATE_FINISHED)
+        if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
+            _UpdateAutoRepeatSpell();
+
+        // remove finished spells from current pointers
+        for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
         {
-            m_currentSpells[i]->SetReferencedFromCurrent(false);
-            m_currentSpells[i] = nullptr;                      // remove pointer
+            if (m_currentSpells[i] && m_currentSpells[i]->getState() == SPELL_STATE_FINISHED)
+            {
+                m_currentSpells[i]->SetReferencedFromCurrent(false);
+                m_currentSpells[i] = nullptr;                      // remove pointer
+            }
         }
     }
 
-    // snapshot - UpdateOwner can mutate the map; pointers stay valid (removed auras
-    // are deleted later in _DeleteRemovedAuras)
-    m_auraUpdateSnapshot.clear();
-    m_auraUpdateSnapshot.reserve(m_ownedAuras.size());
-    for (auto& [id, aura] : m_ownedAuras)
-        m_auraUpdateSnapshot.push_back(aura);
-
-    for (Aura* aura : m_auraUpdateSnapshot)
-        if (!aura->IsRemoved())
-            aura->UpdateOwner(time, this);
-
-    // remove expired auras - do that after updates(used in scripts?)
-    for (AuraMap::iterator i = m_ownedAuras.begin(); i != m_ownedAuras.end();)
+    if (!m_ownedAuras.empty())
     {
-        if (i->second->IsExpired())
-            RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
-        else if (i->second->GetSpellInfo()->IsChanneled() && i->second->GetCasterGUID() != GetGUID() && !ObjectAccessor::GetWorldObject(*this, i->second->GetCasterGUID()))
-            RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
+        // snapshot - UpdateOwner can mutate the map; pointers stay valid (removed auras
+        // are deleted later in _DeleteRemovedAuras)
+        std::size_t const auraCount = m_ownedAuras.size();
+        if (auraCount == 1)
+        {
+            Aura* aura = m_ownedAuras.begin()->second;
+            if (!aura->IsRemoved())
+                aura->UpdateOwner(time, this);
+        }
+        else if (auraCount <= 32)
+        {
+            std::array<Aura*, 32> stackSnapshot;
+            std::size_t idx = 0;
+            for (auto const& pair : m_ownedAuras)
+                stackSnapshot[idx++] = pair.second;
+
+            for (std::size_t i = 0; i < idx; ++i)
+                if (!stackSnapshot[i]->IsRemoved())
+                    stackSnapshot[i]->UpdateOwner(time, this);
+        }
         else
-            ++i;
+        {
+            std::vector<Aura*> heapSnapshot;
+            heapSnapshot.reserve(auraCount);
+            for (auto const& pair : m_ownedAuras)
+                heapSnapshot.push_back(pair.second);
+
+            for (Aura* aura : heapSnapshot)
+                if (!aura->IsRemoved())
+                    aura->UpdateOwner(time, this);
+        }
+
+        // remove expired auras - do that after updates(used in scripts?)
+        for (AuraMap::iterator i = m_ownedAuras.begin(); i != m_ownedAuras.end();)
+        {
+            Aura* aura = i->second;
+            if (aura->IsExpired())
+                RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
+            else if (aura->GetSpellInfo()->IsChanneled() && aura->GetCasterGUID() != GetGUID() &&
+                     !ObjectAccessor::GetWorldObject(*this, aura->GetCasterGUID()))
+                RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
+            else
+                ++i;
+        }
     }
 
-    for (VisibleAuraMap::iterator itr = m_visibleAuras.begin(); itr != m_visibleAuras.end(); ++itr)
-        if (itr->second->IsNeedClientUpdate())
-            itr->second->ClientUpdate();
+    if (m_visibleAuras.HasDirty())
+    {
+        m_visibleAuras.ConsumeDirty([this](uint8 slot)
+        {
+            if (AuraApplication* aurApp = m_visibleAuras.Get(slot))
+                if (aurApp->IsNeedClientUpdate())
+                    aurApp->ClientUpdate();
+        });
+    }
 
     _DeleteRemovedAuras();
 
@@ -4016,6 +4054,24 @@ void Unit::_UpdateSpells(uint32 time)
             ++itr;
         }
     }
+}
+
+void Unit::SetVisibleAura(uint8 slot, AuraApplication* aur)
+{
+    if (!aur)
+    {
+        RemoveVisibleAura(slot);
+        return;
+    }
+
+    m_visibleAuras.Set(slot, aur, aur->IsNeedClientUpdate());
+    UpdateAuraForGroup(slot);
+}
+
+void Unit::RemoveVisibleAura(uint8 slot)
+{
+    m_visibleAuras.Remove(slot);
+    UpdateAuraForGroup(slot);
 }
 
 void Unit::_UpdateAutoRepeatSpell()
