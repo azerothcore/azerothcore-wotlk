@@ -26,6 +26,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellDefines.h"
@@ -67,6 +68,11 @@ bool CanCancelAura(SpellInfo const* spellInfo)
     return !spellInfo->HasAttribute(SPELL_ATTR0_NO_AURA_CANCEL) &&
         spellInfo->IsPositive() &&
         !spellInfo->IsPassive();
+}
+
+bool IsScaleEffect(AuraEffect const* effect)
+{
+    return effect->GetAuraType() == SPELL_AURA_MOD_SCALE || effect->GetAuraType() == SPELL_AURA_MOD_SCALE_2;
 }
 
 // Stances allow every item; other forms only what their flags or the item's flag allow
@@ -812,6 +818,38 @@ void WorldSession::HandlePetCancelAuraOpcode(WorldPacket& recvPacket)
 
 void WorldSession::HandleCancelGrowthAuraOpcode(WorldPacket& /*recvPacket*/)
 {
+    // The player does not fit in here after growing, shrinking effects stay.
+    // An aura with other effects, for example Heroism, only loses its size.
+    for (auto const& [spellId, aura] : _player->GetOwnedAuras())
+    {
+        if (!CanCancelAura(aura->GetSpellInfo()))
+            continue;
+
+        bool hasOtherEffect = false;
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect const* effect = aura->GetEffect(i))
+                hasOtherEffect |= !IsScaleEffect(effect);
+
+        if (!hasOtherEffect)
+            continue;
+
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect* effect = aura->GetEffect(i); effect && IsScaleEffect(effect) && effect->GetAmount() > 0)
+                effect->ChangeAmount(0);
+    }
+
+    _player->RemoveOwnedAuras([](Aura const* aura)
+    {
+        if (!CanCancelAura(aura->GetSpellInfo()))
+            return false;
+
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect const* effect = aura->GetEffect(i))
+                if (IsScaleEffect(effect) && effect->GetAmount() > 0)
+                    return true;
+
+        return false;
+    });
 }
 
 void WorldSession::HandleCancelAutoRepeatSpellOpcode(WorldPacket& /*recvPacket*/)
