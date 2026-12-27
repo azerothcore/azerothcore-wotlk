@@ -545,6 +545,60 @@ TEST_F(ChaseFollowPathingTest, ChaseInsideMaxRangeOutsideMaxTargetDoesNotStopOnR
     EXPECT_EQ(SplineId(), launched);
 }
 
+TEST_F(ChaseFollowPathingTest, StoppedChaserDoesNotRepathForRangeOrAngleWhileInSight)
+{
+    // Out of range while in sight: once stopped, stationary target must not trigger 400 ms repath loops.
+    StartChase();
+    ASSERT_TRUE(_chase->DoUpdate(_chaser, 100));
+    ASSERT_TRUE(IsRunning());
+    uint32 const rangeSpline = SplineId();
+
+    _chaser->movespline->updateState(60000);
+    ASSERT_FALSE(IsRunning());
+    ASSERT_TRUE(_chase->DoUpdate(_chaser, 50));
+    ASSERT_FALSE(_chaser->HasUnitState(UNIT_STATE_CHASE_MOVE));
+
+    for (int i = 0; i < 10; ++i)
+    {
+        ASSERT_TRUE(_chase->DoUpdate(_chaser, 400));
+        EXPECT_FALSE(IsRunning());
+        EXPECT_EQ(SplineId(), rangeSpline);
+    }
+
+    // Moving the target resumes chasing immediately.
+    _target->Relocate(20.0f, 5.0f, 0.0f, 0.0f);
+    ASSERT_TRUE(_chase->DoUpdate(_chaser, 50));
+    EXPECT_TRUE(IsRunning());
+    EXPECT_NE(SplineId(), rangeSpline);
+
+    // Bad angle while in sight (e.g. pet stopped in front of target when behind-angle is blocked):
+    // must not repath every 400 ms while target stands still.
+    _target->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    _chaser->Relocate(2.0f, 0.0f, 0.0f, M_PI);
+    StartChase({}, ChaseAngle(M_PI));
+    ASSERT_TRUE(_chase->DoUpdate(_chaser, 100));
+    ASSERT_TRUE(IsRunning());
+    uint32 const angleSpline = SplineId();
+
+    _chaser->movespline->updateState(60000);
+    ASSERT_FALSE(IsRunning());
+    ASSERT_TRUE(_chase->DoUpdate(_chaser, 50));
+    ASSERT_FALSE(_chaser->HasUnitState(UNIT_STATE_CHASE_MOVE));
+
+    for (int i = 0; i < 10; ++i)
+    {
+        ASSERT_TRUE(_chase->DoUpdate(_chaser, 400));
+        EXPECT_FALSE(IsRunning());
+        EXPECT_EQ(SplineId(), angleSpline);
+    }
+
+    // Target rotating with an active ChaseAngle resumes positioning immediately.
+    _target->SetOrientation(1.5f);
+    ASSERT_TRUE(_chase->DoUpdate(_chaser, 50));
+    EXPECT_TRUE(IsRunning());
+    EXPECT_NE(SplineId(), angleSpline);
+}
+
 TEST_F(ChaseFollowPathingTest, FollowThrottlesSmoothMovesAndAllowsTeleportOrStop)
 {
     _chaser->AttackStop();

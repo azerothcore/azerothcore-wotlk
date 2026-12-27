@@ -345,21 +345,27 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         return true;
 
     // if the target moved, we have to consider whether to adjust
-    // ignore orientation-only changes when no chase angle is enforced; lost sight/range alone only matters once stopped
+    // ignore orientation-only changes when no chase angle is enforced; lost sight alone only matters once stopped
     constexpr float CHASE_TARGET_MOVED_DIST_SQ = 0.04f; // 0.2 yd
     bool const targetMoved = !_lastTargetPosition
         || target->GetExactDistSq(_lastTargetPosition.value()) > CHASE_TARGET_MOVED_DIST_SQ
         || (angle && !G3D::fuzzyEq(target->GetOrientation(), _lastTargetPosition->GetOrientation()));
-    bool const stoppedNotOkay = !targetMoved && mutualChase == _mutualChase && recheck
-        && !owner->HasUnitState(UNIT_STATE_CHASE_MOVE)
-        && !PositionOkay(owner, target, maxTarget, angle, withinLOS);
-    if (targetMoved || mutualChase != _mutualChase || stoppedNotOkay)
+    bool stoppedLostLOS = false;
+    if (!targetMoved && mutualChase == _mutualChase && recheck && !owner->HasUnitState(UNIT_STATE_CHASE_MOVE))
+    {
+        if (!withinLOS)
+            withinLOS = owner->IsWithinLOSInMap(target);
+
+        stoppedLostLOS = !*withinLOS;
+    }
+
+    if (targetMoved || mutualChase != _mutualChase || stoppedLostLOS)
     {
         _lastTargetPosition = target->GetPosition();
         _mutualChase = mutualChase;
         _fallbackPositioning = false;
         angle = mutualChase ? Optional<ChaseAngle>() : _angle;
-        if (owner->HasUnitState(UNIT_STATE_CHASE_MOVE) || stoppedNotOkay
+        if (owner->HasUnitState(UNIT_STATE_CHASE_MOVE) || stoppedLostLOS
             || !PositionOkay(owner, target, maxTarget, angle, withinLOS))
         {
             // can we get to the target?
