@@ -1303,11 +1303,6 @@ bool SpellInfo::IsPositiveEffect(uint8 effIndex) const
     }
 }
 
-bool SpellInfo::IsChanneled() const
-{
-    return (AttributesEx & (SPELL_ATTR1_IS_CHANNELED | SPELL_ATTR1_IS_SELF_CHANNELED));
-}
-
 bool SpellInfo::IsActionAllowedChannel() const
 {
     return IsChanneled() && HasAttribute(SPELL_ATTR5_ALLOW_ACTION_DURING_CHANNEL);
