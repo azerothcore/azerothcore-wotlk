@@ -2763,11 +2763,11 @@ void Group::SetBattlefieldGroup(Battlefield* bg)
 
 void Group::SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags flag)
 {
-    // Assistants, main assistants and main tanks are only available in raid groups
-    if (!isRaidGroup())
+    // Assistants are only available in raid groups
+    if (flag == MEMBER_FLAG_ASSISTANT && !isRaidGroup())
         return;
 
-    // Check if player is really in the raid
+    // Check if player is really in the group
     member_witerator slot = _getMemberWSlot(guid);
     if (slot == m_memberSlots.end())
         return;
@@ -2776,10 +2776,10 @@ void Group::SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags fla
     switch (flag)
     {
         case MEMBER_FLAG_MAINASSIST:
-            RemoveUniqueGroupMemberFlag(MEMBER_FLAG_MAINASSIST);         // Remove main assist flag from current if any.
-            break;
         case MEMBER_FLAG_MAINTANK:
-            RemoveUniqueGroupMemberFlag(MEMBER_FLAG_MAINTANK);           // Remove main tank flag from current if any.
+            if (apply)
+                RemoveUniqueGroupMemberFlag(flag);
+
             break;
         case MEMBER_FLAG_ASSISTANT:
             break;
@@ -2791,12 +2791,15 @@ void Group::SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags fla
     ToggleGroupMemberFlag(slot, flag, apply);
 
     // Preserve the new setting in the db
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
+    if (!isBGGroup() && !isBFGroup())
+    {
+        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
 
-    stmt->SetData(0, slot->flags);
-    stmt->SetData(1, guid.GetCounter());
+        stmt->SetData(0, slot->flags);
+        stmt->SetData(1, guid.GetCounter());
 
-    CharacterDatabase.Execute(stmt);
+        CharacterDatabase.Execute(stmt);
+    }
 
     // Broadcast the changes to the group
     SendUpdate();
@@ -2887,8 +2890,22 @@ void Group::SubGroupCounterDecrease(uint8 subgroup)
 void Group::RemoveUniqueGroupMemberFlag(GroupMemberFlags flag)
 {
     for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
+    {
         if (itr->flags & flag)
+        {
             itr->flags &= ~flag;
+            if (!isBGGroup() && !isBFGroup())
+            {
+                CharacterDatabasePreparedStatement* stmt =
+                    CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
+
+                stmt->SetData(0, itr->flags);
+                stmt->SetData(1, itr->guid.GetCounter());
+
+                CharacterDatabase.Execute(stmt);
+            }
+        }
+    }
 }
 
 void Group::ToggleGroupMemberFlag(member_witerator slot, uint8 flag, bool apply)

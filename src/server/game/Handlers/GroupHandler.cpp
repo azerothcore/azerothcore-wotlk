@@ -823,20 +823,26 @@ void WorldSession::HandlePartyAssignmentOpcode(WorldPacket& recvData)
     recvData >> assignment >> apply;
     recvData >> guid;
 
+    GroupMemberFlags flag;
     switch (assignment)
     {
         case GROUP_ASSIGN_MAINASSIST:
-            group->RemoveUniqueGroupMemberFlag(MEMBER_FLAG_MAINASSIST);
-            group->SetGroupMemberFlag(guid, apply, MEMBER_FLAG_MAINASSIST);
+            flag = MEMBER_FLAG_MAINASSIST;
             break;
         case GROUP_ASSIGN_MAINTANK:
-            group->RemoveUniqueGroupMemberFlag(MEMBER_FLAG_MAINTANK);           // Remove main assist flag from current if any.
-            group->SetGroupMemberFlag(guid, apply, MEMBER_FLAG_MAINTANK);
-        default:
+            flag = MEMBER_FLAG_MAINTANK;
             break;
+        default:
+            return;
     }
 
-    group->SendUpdate();
+    if (!apply && guid.IsEmpty())
+    {
+        group->RemoveUniqueGroupMemberFlag(flag);
+        group->SendUpdate();
+    }
+    else
+        group->SetGroupMemberFlag(guid, apply, flag);
 }
 
 void WorldSession::HandleRaidReadyCheckOpcode(WorldPacket& recvData)
