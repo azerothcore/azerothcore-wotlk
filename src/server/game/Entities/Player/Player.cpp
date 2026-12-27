@@ -8312,9 +8312,11 @@ void Player::RemovedInsignia(Player* looterPlr)
     if (!GetBattlegroundId() && GetZoneId() != AREA_WINTERGRASP)
         return;
 
+    bool releasedSpirit = false;
     // If not released spirit, do it !
     if (m_deathTimer > 0)
     {
+        releasedSpirit = true;
         m_deathTimer = 0;
         BuildPlayerRepop();
         RepopAtGraveyard();
@@ -8327,6 +8329,10 @@ void Player::RemovedInsignia(Player* looterPlr)
     Corpse* bones = GetMap()->ConvertCorpseToBones(GetGUID(), true);
     if (!bones)
         return;
+
+    WorldPackets::Misc::PlayerSkinned playerSkinned;
+    playerSkinned.FreeSpirit = releasedSpirit;
+    SendDirectMessage(playerSkinned.Write());
 
     // Now we must make bones lootable, and send player loot
     bones->SetFlag(CORPSE_FIELD_DYNAMIC_FLAGS, CORPSE_DYNFLAG_LOOTABLE);
