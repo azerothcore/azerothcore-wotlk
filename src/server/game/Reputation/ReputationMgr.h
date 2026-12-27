@@ -139,7 +139,7 @@ private:                                                // internal helper funct
     void Initialize();
     uint32 GetDefaultStateFlags(FactionEntry const* factionEntry) const;
     bool SetReputation(FactionEntry const* factionEntry, float standing, bool incremental, bool noSpillOver = false, Optional<ReputationRank> repMaxCap = { });
-    void SetVisible(FactionState* faction);
+    void SetVisible(FactionState* faction, bool sendPacket = true);
     void SetAtWar(FactionState* faction, bool atWar) const;
     void SetInactive(FactionState* faction, bool inactive) const;
     void SendVisible(FactionState const* faction) const;

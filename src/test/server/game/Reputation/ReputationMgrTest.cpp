@@ -22,10 +22,14 @@
 #include "DBCStructure.h"
 #include "Define.h"
 #include "ObjectMgr.h"
+#include "Opcodes.h"
 #include "ReputationMgr.h"
+#include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "TestPlayer.h"
 #include "UpdateFields.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <cstdlib>
@@ -40,6 +44,32 @@ namespace
     constexpr uint32 FACTION_ID_SCRYERS        = 934;
     constexpr uint32 FACTION_ID_SHATAR         = 935;
     constexpr uint32 FACTION_ID_SHATTRATH      = 936;
+
+    class FactionPacketCapture : public ServerScript
+    {
+    public:
+        FactionPacketCapture() : ServerScript("FactionPacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+        void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+        {
+            uint16 const opcode = packet.GetOpcode();
+            if (session == Session && (opcode == SMSG_SET_FACTION_VISIBLE || opcode == SMSG_SET_FACTION_STANDING))
+                Sent.push_back(opcode);
+        }
+
+        static void Start(WorldSession* session)
+        {
+            if (!Instance)
+                Instance = new FactionPacketCapture();
+
+            Session = session;
+            Sent.clear();
+        }
+
+        inline static FactionPacketCapture* Instance = nullptr;
+        inline static WorldSession* Session = nullptr;
+        inline static std::vector<uint16> Sent;
+    };
 
     // Needs Faction.dbc from the client data (AC_DATA_DIR, set in CI).
     class ReputationMgrTest : public IntegrationTestFixture
@@ -213,4 +243,19 @@ TEST_F(ReputationMgrTest, DbcSpilloverStopsAtMaxRank)
     ASSERT_TRUE(rep.SetOneFactionReputation(shatar, 10000.0f, false));
     ASSERT_TRUE(rep.ModifyReputation(aldor, 250.0f));
     EXPECT_EQ(rep.GetReputation(shatar), 10000);
+}
+
+// The client shows a new faction by itself when it gets the standing, and reports the new rank once
+TEST_F(ReputationMgrTest, FirstReputationWithAFactionSendsOnlyTheStanding)
+{
+    ReputationMgr& rep = _player->GetReputationMgr();
+    FactionEntry const* bootyBay = sFactionStore.AssertEntry(FACTION_ID_BOOTY_BAY);
+    ASSERT_FALSE(rep.GetState(bootyBay)->Flags & FACTION_FLAG_VISIBLE);
+
+    FactionPacketCapture::Start(_player->GetSession());
+    rep.ModifyReputation(bootyBay, 3000.0f, true);
+    FactionPacketCapture::Session = nullptr;
+
+    EXPECT_TRUE(rep.GetState(bootyBay)->Flags & FACTION_FLAG_VISIBLE);
+    EXPECT_EQ(FactionPacketCapture::Sent, std::vector<uint16>{ SMSG_SET_FACTION_STANDING });
 }
