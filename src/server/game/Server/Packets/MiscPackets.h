@@ -279,7 +279,7 @@ namespace WorldPackets
 
             WorldPacket const* Write() override;
 
-            bool FreeSpirit = false;
+            bool FreeSpirit = false; // The spirit was still in the body and got released
         };
     }
 }
