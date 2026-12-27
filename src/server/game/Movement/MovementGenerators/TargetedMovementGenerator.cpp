@@ -331,6 +331,8 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
     if (!owner || !owner->IsAlive())
         return false;
 
+    Creature* cOwner = owner->ToCreature();
+
     if (owner->HasUnitState(UNIT_STATE_NO_COMBAT_MOVEMENT)) // script paused combat movement
     {
         owner->StopMoving();
@@ -338,10 +340,12 @@ bool ChaseMovementGenerator<T>::DoUpdate(T* owner, uint32 time_diff)
         if (i_path)
             i_path->Clear();
 
+        if (cOwner)
+            cOwner->SetCannotReachTarget();
+
         return true;
     }
 
-    Creature* cOwner = owner->ToCreature();
     bool isStoppedBecauseOfCasting = cOwner && cOwner->IsMovementPreventedByCasting();
 
     // the owner might be unable to move (rooted or casting), or we have lost the target, pause movement
