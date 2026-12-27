@@ -375,6 +375,13 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
 
                 trans->Append(stmt);
 
+                // Saving the player removes the containers in the buyback tab from the database, with their loot.
+                // A wrapped container has the entry of the wrapping
+                if (uState == ITEM_NEW)
+                    if (ItemTemplate const* proto = GetTemplate())
+                        if (proto->HasFlag(ITEM_FLAG_HAS_LOOT) || IsWrapped())
+                            sLootItemStorage->SaveStoredLoot(GetGUID(), trans);
+
                 if ((uState == ITEM_CHANGED) && IsWrapped())
                 {
                     stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_GIFT_OWNER);
@@ -398,7 +405,7 @@ void Item::SaveToDB(CharacterDatabaseTransaction trans)
                 }
 
                 if (ItemTemplate const* proto = GetTemplate())
-                    if (proto->HasFlag(ITEM_FLAG_HAS_LOOT))
+                    if (proto->HasFlag(ITEM_FLAG_HAS_LOOT) || IsWrapped())
                         sLootItemStorage->RemoveStoredLoot(GetGUID(), trans);
 
                 if (!isInTransaction)
