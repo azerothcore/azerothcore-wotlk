@@ -1,3 +1,4 @@
+-- DB update 2026_12_27_00 -> 2026_12_27_01
 -- The progress of the skill achievements is the rank of the skill (1 - 6) now, it was its maximum (75 - 450)
 UPDATE `character_achievement_progress` SET `counter` = (`counter` - `counter` % 75) / 75 WHERE `counter` > 6 AND `criteria` IN (
 168, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 626, 835, 836, 837, 838, 839, 840,
