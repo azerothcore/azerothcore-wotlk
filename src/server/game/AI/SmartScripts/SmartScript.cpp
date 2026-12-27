@@ -695,6 +695,10 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     if ((e.action.cast.castFlags & SMARTCAST_TARGET_POWER_MANA) && !target->ToUnit()->GetPower(POWER_MANA))
                         continue;
 
+                    // Interrupts current spellcast
+                    if (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS)
+                        me->InterruptNonMeleeSpells(false);
+
                     SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(e.action.cast.spell);
                     float distanceToTarget = me->GetDistance(target->ToUnit());
                     float spellMaxRange = me->GetSpellMaxRangeForTarget(target->ToUnit(), spellInfo);
@@ -716,9 +720,6 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
                         if (me->IsRooted()) // Rooted inhabit type, never move/reposition
                             continue;
-
-                        if (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS)
-                            me->InterruptNonMeleeSpells(false);
 
                         float minDistance = std::max(meleeRange, spellMinRange) - distanceToTarget + NOMINAL_MELEE_RANGE;
                         CAST_AI(SmartAI, me->AI())->DistanceYourself(std::min(minDistance, spellMaxRange));
@@ -753,10 +754,6 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, true);
                         continue;
                     }
-
-                    // Only once in range and line of sight, or each retry would cancel the current cast for nothing
-                    if (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS)
-                        me->InterruptNonMeleeSpells(false);
 
                     TriggerCastFlags triggerFlags = TRIGGERED_NONE;
                     if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
@@ -4961,6 +4958,7 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             ObjectVector targets;
             GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearPlayer.radius));
 
+            RecalcTimer(e, e.event.nearPlayer.repeatMin, e.event.nearPlayer.repeatMax);
             if (!targets.empty())
             {
                 for (WorldObject* target : targets)
@@ -4970,7 +4968,6 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (playerCount >= e.event.nearPlayer.minCount)
                     ProcessAction(e, unit);
             }
-            RecalcTimer(e, e.event.nearPlayer.repeatMin, e.event.nearPlayer.repeatMax);
             break;
         }
         case SMART_EVENT_NEAR_PLAYERS_NEGATION:
@@ -4979,6 +4976,7 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             ObjectVector targets;
             GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearPlayerNegation.radius));
 
+            RecalcTimer(e, e.event.nearPlayerNegation.repeatMin, e.event.nearPlayerNegation.repeatMax);
             if (!targets.empty())
             {
                 for (WorldObject* target : targets)
@@ -4988,7 +4986,6 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (playerCount < e.event.nearPlayerNegation.maxCount)
                     ProcessAction(e, unit);
             }
-            RecalcTimer(e, e.event.nearPlayerNegation.repeatMin, e.event.nearPlayerNegation.repeatMax);
             break;
         }
         case SMART_EVENT_NEAR_UNIT:
@@ -4997,6 +4994,7 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             ObjectVector targets;
             GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearUnit.range));
 
+            RecalcTimer(e, e.event.nearUnit.timer, e.event.nearUnit.timer);
             if (!targets.empty())
             {
                 if (e.event.nearUnit.type)
@@ -5019,7 +5017,6 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (unitCount >= e.event.nearUnit.count)
                     ProcessAction(e, unit);
             }
-            RecalcTimer(e, e.event.nearUnit.timer, e.event.nearUnit.timer);
             break;
         }
         case SMART_EVENT_NEAR_UNIT_NEGATION:
@@ -5028,6 +5025,7 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             ObjectVector targets;
             GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearUnitNegation.range));
 
+            RecalcTimer(e, e.event.nearUnitNegation.timer, e.event.nearUnitNegation.timer);
             if (!targets.empty())
             {
                 if (e.event.nearUnitNegation.type)
@@ -5050,7 +5048,6 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (unitCount < e.event.nearUnitNegation.count)
                     ProcessAction(e, unit);
             }
-            RecalcTimer(e, e.event.nearUnitNegation.timer, e.event.nearUnitNegation.timer);
             break;
         }
         case SMART_EVENT_AREA_CASTING:
@@ -5177,7 +5174,9 @@ void SmartScript::UpdateTimer(SmartScriptHolder& e, uint32 const diff)
             uint32 flags = (e.GetActionType() == SMART_ACTION_CAST)
                 ? e.action.cast.castFlags
                 : e.action.castCustom.flags;
-            if (!(flags & SMARTCAST_INTERRUPT_PREVIOUS))
+            // Only the first attempt may interrupt: a spell that keeps failing would cancel the current cast on every retry
+            bool const isRetry = e.event.event_flags & SMART_EVENT_FLAG_TEMP_IGNORE_CHANCE_ROLL;
+            if (isRetry || !(flags & SMARTCAST_INTERRUPT_PREVIOUS))
             {
                 if (me && me->IsActionPreventedByCasting())
                 {
