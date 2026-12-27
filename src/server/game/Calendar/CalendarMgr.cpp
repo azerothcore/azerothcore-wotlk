@@ -557,20 +557,20 @@ CalendarInviteStore CalendarMgr::GetPlayerInvites(ObjectGuid guid)
 uint32 CalendarMgr::GetPlayerNumPending(ObjectGuid guid)
 {
     CalendarInviteStore const& invites = GetPlayerInvites(guid);
+    time_t now = GameTime::GetGameTime().count();
 
+    // Only unanswered invites to upcoming, unlocked events still need a response
     uint32 pendingNum = 0;
-    for (CalendarInviteStore::const_iterator itr = invites.begin(); itr != invites.end(); ++itr)
+    for (CalendarInvite const* invite : invites)
     {
-        switch ((*itr)->GetStatus())
-        {
-            case CALENDAR_STATUS_INVITED:
-            case CALENDAR_STATUS_TENTATIVE:
-            case CALENDAR_STATUS_NOT_SIGNED_UP:
-                ++pendingNum;
-                break;
-            default:
-                break;
-        }
+        if (invite->GetStatus() != CALENDAR_STATUS_INVITED)
+            continue;
+
+        CalendarEvent const* event = GetEvent(invite->GetEventId());
+        if (!event || event->GetEventTime() <= now || (event->GetFlags() & CALENDAR_FLAG_INVITES_LOCKED))
+            continue;
+
+        ++pendingNum;
     }
 
     return pendingNum;
