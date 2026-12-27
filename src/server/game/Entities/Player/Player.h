@@ -2290,6 +2290,7 @@ public:
     void SendInitWorldStates(uint32 zoneId, uint32 areaId);
     void SendUpdateWorldState(uint32 variable, uint32 value) const;
     void SendDirectMessage(WorldPacket const* data) const;
+    void SendOnCancelExpectedVehicleRideAura() const;
     void SendBGWeekendWorldStates();
     void SendBattlefieldWorldStates();
 
