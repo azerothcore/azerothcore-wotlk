@@ -51,6 +51,7 @@ constexpr uint32 GRAVEYARD_NEAR      = 990001;
 constexpr uint32 GRAVEYARD_FAR       = 990002;
 constexpr uint32 GRAVEYARD_SCRIPTED  = 990003;
 constexpr uint32 GRAVEYARD_HORDE     = 990004;
+constexpr uint32 GRAVEYARD_EBON_HOLD = 1369;
 
 struct SentPacket
 {
@@ -284,6 +285,19 @@ TEST_F(PlayerDeathReleaseTest, DeathSendsTheReleasePosition)
     ASSERT_EQ(sent.size(), 1u);
     ExpectReleasePosition(sent[0], GRAVEYARD_NEAR);
     EXPECT_TRUE(Sent(Viewer, SMSG_DEATH_RELEASE_LOC).empty());
+}
+
+// The graveyard on the ground below Acherus is not only for death knights
+TEST_F(PlayerDeathReleaseTest, EveryClassUsesTheEbonHoldGraveyard)
+{
+    AddGraveyard(GRAVEYARD_EBON_HOLD, 120.0f, TEAM_NEUTRAL);
+    ASSERT_NE(Actor->getClass(), CLASS_DEATH_KNIGHT);
+
+    Die();
+
+    std::vector<WorldPacket> const sent = Sent(Actor, SMSG_DEATH_RELEASE_LOC);
+    ASSERT_EQ(sent.size(), 1u);
+    ExpectReleasePosition(sent[0], GRAVEYARD_EBON_HOLD);
 }
 
 TEST_F(PlayerDeathReleaseTest, OnlyTheReleaseAsksTheGraveyardHook)
