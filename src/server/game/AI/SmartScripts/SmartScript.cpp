@@ -28,6 +28,7 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Language.h"
+#include "MotionMaster.h"
 #include "MoveSplineInit.h"
 #include "ObjectDefines.h"
 #include "ObjectMgr.h"
@@ -35,6 +36,7 @@
 #include "ScriptedGossip.h"
 #include "SmartAI.h"
 #include "SpellMgr.h"
+#include "UnitDefines.h"
 #include "Vehicle.h"
 #include "WorldState.h"
 
@@ -2333,15 +2335,53 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         case SMART_ACTION_SET_UNIT_FIELD_BYTES_1:
         {
             for (WorldObject* target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->SetByteFlag(UNIT_FIELD_BYTES_1, e.action.setunitByte.type, e.action.setunitByte.byte1);
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                switch (e.action.setunitByte.type)
+                {
+                    case UNIT_BYTES_1_OFFSET_STAND_STATE:
+                        if (e.action.setunitByte.byte1 <= UNIT_STAND_STATE_SUBMERGED)
+                            target->ToUnit()->SetStandState(e.action.setunitByte.byte1);
+
+                        break;
+                    case UNIT_BYTES_1_OFFSET_VIS_FLAG:
+                        target->ToUnit()->SetStandFlags(e.action.setunitByte.byte1);
+                        break;
+                    case UNIT_BYTES_1_OFFSET_ANIM_TIER:
+                        if (e.action.setunitByte.byte1 < uint32(AnimTier::Max))
+                            target->ToUnit()->SetAnimTier(AnimTier(e.action.setunitByte.byte1));
+
+                        break;
+                    default:
+                        break;
+                }
+            }
             break;
         }
         case SMART_ACTION_REMOVE_UNIT_FIELD_BYTES_1:
         {
             for (WorldObject* target : targets)
-                if (IsUnit(target))
-                    target->ToUnit()->RemoveByteFlag(UNIT_FIELD_BYTES_1, e.action.delunitByte.type, e.action.delunitByte.byte1);
+            {
+                if (!IsUnit(target))
+                    continue;
+
+                switch (e.action.delunitByte.type)
+                {
+                    case UNIT_BYTES_1_OFFSET_STAND_STATE:
+                        target->ToUnit()->SetStandState(UNIT_STAND_STATE_STAND);
+                        break;
+                    case UNIT_BYTES_1_OFFSET_VIS_FLAG:
+                        target->ToUnit()->RemoveStandFlags(e.action.delunitByte.byte1);
+                        break;
+                    case UNIT_BYTES_1_OFFSET_ANIM_TIER:
+                        target->ToUnit()->SetAnimTier(AnimTier::Ground);
+                        break;
+                    default:
+                        break;
+                }
+            }
             break;
         }
         case SMART_ACTION_INTERRUPT_SPELL:
