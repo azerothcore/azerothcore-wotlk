@@ -2851,7 +2851,6 @@ void Player::RestartRangedTimer()
 Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
 {
     AddEnchantmentDurations(pItem);
-    AddItemDurations(pItem);
 
     uint8 bag = pos >> 8;
     uint8 slot = pos & 255;
@@ -2908,6 +2907,8 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
             pItem->AddToWorld();
             pItem->SendUpdateToPlayer(this);
         }
+
+        AddItemDurations(pItem);
 
         ApplyEquipCooldown(pItem);
 
@@ -2972,7 +2973,6 @@ void Player::QuickEquipItem(uint16 pos, Item* pItem)
     if (pItem)
     {
         AddEnchantmentDurations(pItem);
-        AddItemDurations(pItem);
 
         uint8 slot = pos & 255;
         VisualizeItem(slot, pItem);
@@ -2982,6 +2982,8 @@ void Player::QuickEquipItem(uint16 pos, Item* pItem)
             pItem->AddToWorld();
             pItem->SendUpdateToPlayer(this);
         }
+
+        AddItemDurations(pItem);
 
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_EQUIP_ITEM, pItem->GetEntry());
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_EQUIP_EPIC_ITEM, pItem->GetEntry(), slot);
