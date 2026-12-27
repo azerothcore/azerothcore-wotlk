@@ -127,31 +127,23 @@ uint8 VisibleAuraStorage::FindFreeHighSlot() const
     return MAX_AURAS;
 }
 
-VisibleAuraStorage::const_iterator VisibleAuraStorage::BeginHigh() const
+uint8 VisibleAuraStorage::FindNextOccupiedHigh(uint8 startSlot) const
 {
-    if (!_high)
-        return end();
+    if (startSlot >= MAX_AURAS || !_high)
+        return MAX_AURAS;
 
-    for (uint8 word = 0; word < 3u; ++word)
+    uint8 word = static_cast<uint8>((startSlot - 64u) >> 6u);
+    uint8 const bitIndex = static_cast<uint8>((startSlot - 64u) & 63u);
+
+    uint64 const mask = _high->Occupied[word] & (~uint64(0) << bitIndex);
+    if (mask != 0)
+        return static_cast<uint8>(64u + word * 64u + std::countr_zero(mask));
+
+    for (++word; word < 3u; ++word)
     {
         if (_high->Occupied[word] != 0)
-            return const_iterator(this, static_cast<uint8>(word + 1u), _high->Occupied[word]);
+            return static_cast<uint8>(64u + word * 64u + std::countr_zero(_high->Occupied[word]));
     }
 
-    return end();
-}
-
-VisibleAuraStorage::const_iterator VisibleAuraStorage::FindHigh(uint8 slot) const
-{
-    if (slot >= MAX_AURAS || !_high)
-        return end();
-
-    uint8 const word = static_cast<uint8>((slot - 64u) >> 6u);
-    uint8 const bitIndex = static_cast<uint8>((slot - 64u) & 63u);
-    uint64 const bit = uint64(1) << bitIndex;
-
-    if ((_high->Occupied[word] & bit) == 0)
-        return end();
-
-    return const_iterator(this, static_cast<uint8>(word + 1u), _high->Occupied[word] & (~uint64(0) << bitIndex));
+    return MAX_AURAS;
 }

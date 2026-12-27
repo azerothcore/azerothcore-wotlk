@@ -326,3 +326,54 @@ TEST(VisibleAuraStorageTest, DirtyMaskConsumeOrderAndReentrancy)
     EXPECT_EQ(secondPass, expectedSecondPass);
     EXPECT_FALSE(storage.HasDirty());
 }
+
+TEST(VisibleAuraStorageTest, LiveIteratorReflectsMutationsDuringIteration)
+{
+    VisibleAuraStorage storage;
+    AuraApplication* const a2 = MakeDummyApp(2);
+    AuraApplication* const a2Replaced = MakeDummyApp(200);
+    AuraApplication* const a5 = MakeDummyApp(5);
+    AuraApplication* const a10 = MakeDummyApp(10);
+    AuraApplication* const a15 = MakeDummyApp(15);
+    AuraApplication* const a64 = MakeDummyApp(64);
+    AuraApplication* const a130 = MakeDummyApp(130);
+
+    storage.Set(2, a2, false);
+    storage.Set(5, a5, false);
+    storage.Set(15, a15, false);
+    storage.Set(64, a64, false);
+    storage.Set(130, a130, false);
+
+    VisibleAuraStorage::const_iterator itr = storage.begin();
+    ASSERT_NE(itr, storage.end());
+    EXPECT_EQ(itr->first, 2u);
+    EXPECT_EQ(itr->second, a2);
+
+    // Replacing the current slot must be reflected immediately on subsequent dereferences
+    storage.Set(2, a2Replaced, false);
+    EXPECT_EQ(itr->second, a2Replaced);
+    EXPECT_EQ((*itr).second, a2Replaced);
+
+    // Removing a later slot in the same 64-bit word (5) and inserting another (10)
+    // must skip the removed slot without yielding {5, nullptr} and visit the new slot
+    storage.Remove(5);
+    storage.Set(10, a10, false);
+
+    // Removing a later high-word slot (64) must also be skipped live
+    storage.Remove(64);
+
+    std::vector<std::pair<uint8, AuraApplication*>> remaining;
+    for (++itr; itr != storage.end(); ++itr)
+    {
+        ASSERT_NE(itr->second, nullptr);
+        remaining.emplace_back(itr->first, itr->second);
+    }
+
+    std::vector<std::pair<uint8, AuraApplication*>> const expectedRemaining =
+    {
+        { uint8(10), a10 },
+        { uint8(15), a15 },
+        { uint8(130), a130 }
+    };
+    EXPECT_EQ(remaining, expectedRemaining);
+}

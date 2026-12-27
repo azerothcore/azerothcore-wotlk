@@ -49,13 +49,24 @@ public:
         using iterator_category = std::input_iterator_tag;
         using value_type = std::pair<uint8, AuraApplication*>;
         using difference_type = std::ptrdiff_t;
-        using pointer = value_type const*;
-        using reference = value_type const&;
+
+        class ArrowProxy
+        {
+        public:
+            explicit ArrowProxy(value_type value) : _value(value) { }
+            [[nodiscard]] value_type const* operator->() const { return &_value; }
+
+        private:
+            value_type _value;
+        };
+
+        using pointer = ArrowProxy;
+        using reference = value_type;
 
         const_iterator() = default;
 
-        [[nodiscard]] reference operator*() const { return _current; }
-        [[nodiscard]] pointer operator->() const { return &_current; }
+        [[nodiscard]] value_type operator*() const { return { _slot, _owner->Get(_slot) }; }
+        [[nodiscard]] ArrowProxy operator->() const { return ArrowProxy(**this); }
 
         const_iterator& operator++()
         {
@@ -72,8 +83,7 @@ public:
 
         [[nodiscard]] bool operator==(const_iterator const& other) const
         {
-            return _wordIndex == other._wordIndex && _wordMask == other._wordMask &&
-                   (_wordMask == 0 || _owner == other._owner);
+            return _slot == other._slot && (_slot == MAX_AURAS || _owner == other._owner);
         }
 
         [[nodiscard]] bool operator!=(const_iterator const& other) const { return !(*this == other); }
@@ -81,47 +91,28 @@ public:
     private:
         friend class VisibleAuraStorage;
 
-        static constexpr uint8 EndWordIndex = 4;
-
-        const_iterator(VisibleAuraStorage const* owner, uint8 wordIndex, uint64 wordMask)
-            : _owner(owner), _wordMask(wordMask), _wordIndex(wordIndex)
+        const_iterator(VisibleAuraStorage const* owner, uint8 slot)
+            : _owner(owner), _slot(slot)
         {
-            if (_wordMask != 0)
+            if (_slot >= MAX_AURAS)
             {
-                uint8 const slot = static_cast<uint8>(_wordIndex * 64u + std::countr_zero(_wordMask));
-                _current = { slot, _owner->_slots[slot] };
+                _owner = nullptr;
+                _slot = MAX_AURAS;
             }
-            else
-                _wordIndex = EndWordIndex;
         }
 
         void Advance()
         {
-            if (_wordIndex >= EndWordIndex)
+            if (_slot >= MAX_AURAS)
                 return;
 
-            _wordMask &= (_wordMask - 1u);
-            while (_wordMask == 0)
-            {
-                ++_wordIndex;
-                if (_wordIndex >= EndWordIndex || !_owner->_high)
-                {
-                    _owner = nullptr;
-                    _wordIndex = EndWordIndex;
-                    return;
-                }
-
-                _wordMask = _owner->_high->Occupied[_wordIndex - 1u];
-            }
-
-            uint8 const slot = static_cast<uint8>(_wordIndex * 64u + std::countr_zero(_wordMask));
-            _current = { slot, _owner->_slots[slot] };
+            _slot = _owner->FindNextOccupied(static_cast<uint8>(_slot + 1u));
+            if (_slot >= MAX_AURAS)
+                _owner = nullptr;
         }
 
         VisibleAuraStorage const* _owner = nullptr;
-        uint64 _wordMask = 0;
-        std::pair<uint8, AuraApplication*> _current{ 0, nullptr };
-        uint8 _wordIndex = EndWordIndex;
+        uint8 _slot = MAX_AURAS;
     };
 
     using iterator = const_iterator;
@@ -137,16 +128,7 @@ public:
     [[nodiscard]] bool empty() const { return (_occupiedLow | _highCount) == 0; }
     [[nodiscard]] size_type size() const { return static_cast<size_type>(std::popcount(_occupiedLow)) + _highCount; }
 
-    [[nodiscard]] const_iterator begin() const
-    {
-        if (_occupiedLow != 0)
-            return const_iterator(this, 0, _occupiedLow);
-
-        if (_highCount == 0)
-            return end();
-
-        return BeginHigh();
-    }
+    [[nodiscard]] const_iterator begin() const { return const_iterator(this, FindNextOccupied(0)); }
 
     [[nodiscard]] const_iterator end() const { return const_iterator(); }
     [[nodiscard]] const_iterator cbegin() const { return begin(); }
@@ -154,16 +136,7 @@ public:
 
     [[nodiscard]] const_iterator find(uint8 slot) const
     {
-        if (slot < 64u)
-        {
-            uint64 const bit = uint64(1) << slot;
-            if ((_occupiedLow & bit) == 0)
-                return end();
-
-            return const_iterator(this, 0, _occupiedLow & (~uint64(0) << slot));
-        }
-
-        return FindHigh(slot);
+        return Get(slot) ? const_iterator(this, slot) : end();
     }
 
     [[nodiscard]] size_type count(uint8 slot) const { return Get(slot) ? 1u : 0u; }
@@ -339,9 +312,28 @@ private:
     void MarkDirtyHigh(uint8 slot);
     void ClearDirtyHigh(uint8 slot);
     void RefreshHighDirty();
+    [[nodiscard]] uint8 FindNextOccupied(uint8 startSlot) const
+    {
+        if (startSlot < 64u)
+        {
+            uint64 const low = _occupiedLow & (~uint64(0) << startSlot);
+            if (low != 0)
+                return static_cast<uint8>(std::countr_zero(low));
+
+            if (_highCount == 0)
+                return MAX_AURAS;
+
+            return FindNextOccupiedHigh(64u);
+        }
+
+        if (_highCount == 0)
+            return MAX_AURAS;
+
+        return FindNextOccupiedHigh(startSlot);
+    }
+
     [[nodiscard]] uint8 FindFreeHighSlot() const;
-    [[nodiscard]] const_iterator BeginHigh() const;
-    [[nodiscard]] const_iterator FindHigh(uint8 slot) const;
+    [[nodiscard]] uint8 FindNextOccupiedHigh(uint8 startSlot) const;
 
     // Hot dirty state placed first so HasDirty() sits in the same cache line as adjacent
     // Unit::_UpdateSpells fields.

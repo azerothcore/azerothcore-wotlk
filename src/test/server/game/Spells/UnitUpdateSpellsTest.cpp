@@ -26,6 +26,7 @@
 #include "SpellInfoTestHelper.h"
 #include "TestCreature.h"
 #include "gtest/gtest.h"
+#include <array>
 #include <memory>
 #include <vector>
 
@@ -203,7 +204,29 @@ TEST_F(UnitUpdateSpellsTest, SnapshotPathsSingleStackAndHeapFallbackAllUpdateAnd
     EXPECT_TRUE(TestUnit->GetVisibleAuras()->empty());
     EXPECT_FALSE(TestUnit->GetVisibleAuras()->HasDirty());
 
-    // 2) Active -> Idle -> Active transition + heap snapshot fallback (> 32 owned auras: 40 auras)
+    // 2) Exact stack-buffer boundary: 32 owned auras (stack path) then 33 owned auras (heap fallback)
+    constexpr std::array<uint32, 2> boundaryCounts = { 32u, 33u };
+    for (uint32 const boundaryCount : boundaryCounts)
+    {
+        for (uint32 i = 0; i < boundaryCount; ++i)
+            ASSERT_NE(ApplyTimed(BuildTimedAura(BASE_TEST_SPELL_ID + boundaryCount * 100u + i), 1000), nullptr);
+
+        EXPECT_EQ(TestUnit->GetOwnedAuras().size(), boundaryCount);
+        EXPECT_EQ(TestUnit->GetVisibleAuras()->size(), boundaryCount);
+        EXPECT_TRUE(TestUnit->GetVisibleAuras()->HasDirty());
+        EXPECT_NE(TestUnit->GetVisibleAura(0), nullptr);
+
+        TestUnit->RunUpdateSpells(500);
+        EXPECT_FALSE(TestUnit->GetVisibleAuras()->HasDirty());
+        EXPECT_EQ(TestUnit->GetOwnedAuras().size(), boundaryCount);
+
+        TestUnit->RunUpdateSpells(600);
+        EXPECT_TRUE(TestUnit->GetOwnedAuras().empty());
+        EXPECT_TRUE(TestUnit->GetVisibleAuras()->empty());
+        EXPECT_FALSE(TestUnit->GetVisibleAuras()->HasDirty());
+    }
+
+    // 3) Active -> Idle -> Active transition + larger heap snapshot fallback (> 32 owned auras: 40 auras)
     for (uint32 i = 0; i < 40u; ++i)
         ASSERT_NE(ApplyTimed(BuildTimedAura(BASE_TEST_SPELL_ID + 100u + i), 1000), nullptr);
 
