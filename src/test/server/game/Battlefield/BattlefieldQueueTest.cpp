@@ -292,6 +292,11 @@ TEST_F(BattlefieldQueueTest, FullBattleSendsEjectPendingAfterQueueInviteOnce)
 
     Field.InvitePlayersInZoneToWar();
     EXPECT_EQ(BattlefieldQueueCapture::Packets.size(), 1u);
+
+    // The teleport is refused here, as the test has no kick position
+    QueuedPlayer->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+    Field.KickPlayerFromBattlefield(QueuedPlayer->GetGUID());
+    EXPECT_EQ(Field.GetPlayersInZoneCount(TEAM_ALLIANCE), 1u);
 }
 
 // cppcheck-suppress syntaxError

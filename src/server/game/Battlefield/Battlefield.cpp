@@ -352,7 +352,10 @@ void Battlefield::KickPlayerFromBattlefield(ObjectGuid guid)
             if (IsWarTime() && player->GetLevel() < MinLevel)
                 player->GetSession()->SendBfLeaveMessage(BattleId, BF_LEAVE_REASON_LOW_LEVEL);
 
-            player->TeleportTo(KickPosition);
+            // After a refused teleport the player stays tracked, so the next sweep warns and kicks again
+            if (!player->TeleportTo(KickPosition))
+                return;
+
             // Eagerly drop zone tracking: the teleport's zone change does not
             // propagate until the next Player::Update, so callers iterating
             // Players[team] in the same tick would otherwise still see them.
