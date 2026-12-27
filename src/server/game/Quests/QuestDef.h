@@ -296,6 +296,7 @@ public:
     [[nodiscard]] bool   IsDFQuest() const { return SpecialFlags & QUEST_SPECIAL_FLAGS_DF_QUEST; }
     [[nodiscard]] bool   IsPVPQuest() const { return Type == QUEST_TYPE_PVP; }
     [[nodiscard]] uint32 CalculateHonorGain(uint8 level) const;
+    [[nodiscard]] uint32 GetRewardReputationMask() const; // bit i: RewardFactionId[i] does not spill over to its allies
 
     // multiple values
     std::string ObjectiveText[QUEST_OBJECTIVES_COUNT];

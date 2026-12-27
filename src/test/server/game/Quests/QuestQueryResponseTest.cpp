@@ -95,6 +95,13 @@ QuestQueryObjectives ReadQuestQueryObjectives(WorldPacket packet)
     return read;
 }
 
+// The mask follows 25 4-byte fields (id to the arena points)
+uint32 ReadReputationMask(WorldPacket packet)
+{
+    packet.read_skip(25 * sizeof(uint32));
+    return packet.read<uint32>();
+}
+
 class QuestQueryResponseTest : public IntegrationTestFixture
 {
 protected:
@@ -152,4 +159,23 @@ TEST_F(QuestQueryResponseTest, SendsItemDropQuantities)
 
     EXPECT_EQ(read.RequiredItems[0], 8050u);
     EXPECT_EQ(read.RequiredItems[1], 1u);
+}
+
+// The client adds the allies of a reward faction to the rewards, unless the bit of that faction is set
+TEST_F(QuestQueryResponseTest, MarksRewardFactionsWithoutSpillover)
+{
+    Player* player = CreateTestPlayer(9201, "Questquery");
+
+    std::vector<::Field> fields(QUEST_TEMPLATE_FIELDS);
+    Quest quest(fields.data());
+    quest.RewardFactionId[0] = 72;
+    quest.RewardFactionId[2] = 47;
+
+    player->PlayerTalkClass->SendQuestQueryResponse(&quest);
+    quest.SetSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER);
+    player->PlayerTalkClass->SendQuestQueryResponse(&quest);
+
+    ASSERT_EQ(QuestQueryPacketCapture::Sent.size(), 2u);
+    EXPECT_EQ(ReadReputationMask(QuestQueryPacketCapture::Sent[0]), 0u);
+    EXPECT_EQ(ReadReputationMask(QuestQueryPacketCapture::Sent[1]), 0b101u);
 }

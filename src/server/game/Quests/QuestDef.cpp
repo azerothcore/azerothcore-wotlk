@@ -329,6 +329,19 @@ uint32 Quest::CalculateHonorGain(uint8 level) const
     return honor;
 }
 
+uint32 Quest::GetRewardReputationMask() const
+{
+    if (!HasSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER))
+        return 0;
+
+    uint32 mask = 0;
+    for (uint32 i = 0; i < QUEST_REPUTATIONS_COUNT; ++i)
+        if (RewardFactionId[i])
+            mask |= 1 << i;
+
+    return mask;
+}
+
 void Quest::InitializeQueryData()
 {
     queryData.Initialize(SMSG_QUEST_QUERY_RESPONSE, 1);
@@ -369,7 +382,7 @@ void Quest::InitializeQueryData()
     queryData << uint32(GetPlayersSlain());               // players slain
     queryData << uint32(GetBonusTalents());               // bonus talents
     queryData << uint32(GetRewArenaPoints());             // bonus arena points
-    queryData << uint32(0);                                      // review rep show mask
+    queryData << uint32(GetRewardReputationMask());       // mask of reward factions without spillover
 
     if (HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
     {

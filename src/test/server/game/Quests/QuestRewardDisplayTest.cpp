@@ -93,6 +93,7 @@ struct ShownReward
     int32 Money = 0;
     uint32 XP = 0;
     uint32 Honor = 0;
+    uint32 ReputationMask = 0;
 };
 
 WorldPacket Captured(uint16 opcode)
@@ -190,6 +191,8 @@ protected:
         packet.read_skip(1 + 4 + 4 + 1);                    // activate accept, flags, suggested players, finished
         ShownReward reward;
         ReadReward(packet, reward);
+        packet.read_skip(6 * 4);                            // honor multiplier to arena points
+        packet >> reward.ReputationMask;
         return reward;
     }
 
@@ -204,6 +207,8 @@ protected:
         packet.read_skip(1 + 4 + 4 + 4);                    // auto finish, flags, suggested players, emote count (0)
         ShownReward reward;
         ReadReward(packet, reward);
+        packet.read_skip(7 * 4);                            // honor multiplier to arena points
+        packet >> reward.ReputationMask;
         return reward;
     }
 
@@ -240,6 +245,17 @@ TEST_F(QuestRewardDisplayTest, CompletionShowsHonorOfPlayerLevel)
 {
     RewardQuest quest(70, 0, 0, 5.0f);
     EXPECT_EQ(ShownAtCompletion(CreatePlayer(80), quest).Honor, 10 * quest.CalculateHonorGain(80));
+}
+
+TEST_F(QuestRewardDisplayTest, WindowsMarkReputationWithoutSpillover)
+{
+    RewardQuest quest(70, 0, 0);
+    quest.RewardFactionId[0] = 72;
+    quest.SetSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER);
+
+    TestPlayer* player = CreatePlayer(80);
+    EXPECT_EQ(ShownInDetails(player, quest).ReputationMask, 1u);
+    EXPECT_EQ(ShownInRewardWindow(player, quest).ReputationMask, 1u);
 }
 
 // The client shows a negative value as required money
