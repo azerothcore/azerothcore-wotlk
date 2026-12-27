@@ -82,6 +82,7 @@ jobs:
           & (Join-Path $dir 'ccache.exe') --version
           if ($LASTEXITCODE -ne 0) { throw 'ccache does not run.' }
           $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "BUILD_START=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       # Cache the fetched Boost + MySQL client so we don't re-download ~350 MB
       # and re-run the Boost installer on every run. The Test-Path guards in
       # "Configure OS" short-circuit the install work when these are restored.
@@ -209,11 +210,12 @@ jobs:
         run: |
           ccache -svv || true
           grep -o 'Result: .*' "$RUNNER_TEMP/ccache.log" | sort | uniq -c | sort -nr || true
-      # Same as in the linux-build action: only what this build used is worth keeping
+      # Files this build used have a newer timestamp than its start, also the restored ones.
+      # Keeping others could fill the cache, and ccache then deletes the precompiled headers.
       - name: Remove unused files from ccache
         if: github.ref == 'refs/heads/master'
         shell: bash
-        run: ccache --evict-older-than 21600s || true
+        run: ccache --evict-older-than "$(($(date +%s) - BUILD_START))s" || true
       - name: Stop cancelled build
         if: cancelled() && github.ref == 'refs/heads/master' && steps.build.outcome != 'skipped'
         shell: pwsh
