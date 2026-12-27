@@ -20,6 +20,7 @@
 
 #include "Define.h"
 #include "LogCommon.h"
+#include <atomic>
 #include <stdexcept>
 #include <string>
 
@@ -47,7 +48,7 @@ private:
 
     uint8 id;
     std::string name;
-    LogLevel level;
+    std::atomic<LogLevel> level;
     AppenderFlags flags;
 };
 
