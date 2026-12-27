@@ -18,10 +18,10 @@
 #ifndef _ARENASEASONMGR_H
 #define _ARENASEASONMGR_H
 
-#include "Common.h"
 #include "ArenaTeamFilter.h"
-#include <vector>
+#include "Common.h"
 #include <unordered_map>
+#include <vector>
 
 enum ArenaSeasonState
 {
@@ -105,6 +105,7 @@ public:
 
     void SetSeasonState(ArenaSeasonState state);
     ArenaSeasonState GetSeasonState() { return _currentSeasonState; }
+    void SetSeasonForTest(uint8 season, ArenaSeasonState state) { _currentSeason = season; _currentSeasonState = state; }
 
     // Season completion functions
     void RewardTeamsForTheSeason(std::shared_ptr<ArenaTeamFilter> teamsFilter);

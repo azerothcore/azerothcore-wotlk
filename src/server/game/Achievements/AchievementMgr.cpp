@@ -708,7 +708,8 @@ void AchievementMgr::LoadFromDB(PreparedQueryResult achievementResult, PreparedQ
                 continue;
             }
 
-            if (criteria->timeLimit && time_t(date + criteria->timeLimit) < GameTime::GetGameTime().count())
+            // The timer is not saved, so a timed criteria starts again from zero
+            if (criteria->timeLimit)
                 continue;
 
             CriteriaProgress& progress = _criteriaProgress[id];
