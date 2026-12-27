@@ -27,7 +27,7 @@
 #include "Transaction.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
-#include "IntegrationTestFixture.h"
+#include "IntegrationTestFixture.h" // last: it has a using namespace testing
 #include <array>
 #include <memory>
 #include <string>
@@ -544,7 +544,6 @@ TEST_F(EquipmentSetHandlersTest, UseSwapsUniqueEquippedRingInSecondFingerSlot)
 
     Tester->SwapItem(ring1->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_FINGER1);
     Tester->SwapItem(ring2->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_FINGER2);
-    EquipmentSetPacketCapture::Clear();
 
     auto slots = MakeIgnoredSlots();
     slots[EQUIPMENT_SLOT_FINGER1] = ring1->GetGUID();
