@@ -10186,9 +10186,12 @@ void Spell::TriggerGlobalCooldown()
             return;
     }
 
-    if (unitCaster->IsPlayer())
-        if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN))
-            return;
+    if (Player* player = unitCaster->ToPlayer(); player && player->GetCommandStatus(CHEAT_COOLDOWN))
+    {
+        // The client starts the GCD on its own when it sends the cast
+        player->SendClearCooldown(m_spellInfo->Id, player);
+        return;
+    }
 
     // Global cooldown can't leave range 1..1.5 secs
     // There are some spells (mostly not casted directly by player) that have < 1 sec and > 1.5 sec global cooldowns
