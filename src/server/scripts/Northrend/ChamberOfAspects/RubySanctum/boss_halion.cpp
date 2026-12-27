@@ -19,9 +19,11 @@
 #include "CreatureScript.h"
 #include "DBCStores.h"
 #include "GameObject.h"
+#include "InstanceScript.h"
 #include "Map.h"
 #include "PassiveAI.h"
 #include "Player.h"
+#include "ruby_sanctum.h"
 #include "ScriptedCreature.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
@@ -30,7 +32,6 @@
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldStateDefines.h"
-#include "ruby_sanctum.h"
 #include <array>
 
 enum Texts
@@ -286,6 +287,9 @@ public:
                 return;
 
             instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, me);
+            if (Creature* twilightHalion = instance->GetCreature(DATA_TWILIGHT_HALION))
+                instance->SendEncounterUnit(ENCOUNTER_FRAME_DISENGAGE, twilightHalion);
+
             if (Creature* controller = instance->GetCreature(DATA_HALION_CONTROLLER))
                 controller->AI()->DoAction(ACTION_RESET_ENCOUNTER);
 
