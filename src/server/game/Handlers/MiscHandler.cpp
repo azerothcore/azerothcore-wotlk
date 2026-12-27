@@ -56,6 +56,7 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <vector>
 #include <zlib.h>
 
@@ -304,8 +305,14 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
     if (levelMax >= MAX_LEVEL)
         levelMax = STRONG_MAX_LEVEL;
 
-    uint32 team = _player->GetTeamId();
-    uint32 gmLevelInWhoList = sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST);
+    uint32 const team = _player->GetTeamId();
+    uint32 const gmLevelInWhoList = sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST);
+    uint32 const maxWhoListReturn = sWorld->getIntConfig(CONFIG_MAX_WHO_LIST_RETURN);
+    bool const allowTwoSideWhoList = HasPermission(rbac::RBAC_PERM_TWO_SIDE_WHO_LIST);
+    bool const seeAllSecLevels = HasPermission(rbac::RBAC_PERM_WHO_SEE_ALL_SEC_LEVELS);
+    AccountTypes const security = GetSecurity();
+    bool const isPlayerAccount = AccountMgr::IsPlayerAccount(security);
+    ObjectGuid const playerGuid = _player->GetGUID();
     uint32 displaycount = 0;
 
     LocaleConstant dbcLocale = GetSessionDbcLocale();
@@ -334,22 +341,23 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
         }
     }
 
-    WorldPacket data(SMSG_WHO, 50);     // guess size
+    WhoListInfoVector const& whoList = sWhoListCacheMgr->GetWhoList();
+    WorldPacket data(SMSG_WHO, 8 + std::min<std::size_t>(maxWhoListReturn, whoList.size()) * 24);
     data << uint32(matchCount);         // placeholder, count of players matching criteria
     data << uint32(displaycount);       // placeholder, count of players displayed
 
-    for (auto const& target : sWhoListCacheMgr->GetWhoList())
+    for (auto const& target : whoList)
     {
-        if (target.GetTeamId() != team && !HasPermission(rbac::RBAC_PERM_TWO_SIDE_WHO_LIST))
+        if (target.GetTeamId() != team && !allowTwoSideWhoList)
             continue;
 
         // player can see MODERATOR, GAME MASTER, ADMINISTRATOR only if CONFIG_GM_IN_WHO_LIST
-        if (!HasPermission(rbac::RBAC_PERM_WHO_SEE_ALL_SEC_LEVELS) && target.GetSecurity() > AccountTypes(gmLevelInWhoList))
+        if (!seeAllSecLevels && target.GetSecurity() > AccountTypes(gmLevelInWhoList))
             continue;
 
         // check if target is globally visible for player
-        if ((_player->GetGUID() != target.GetGuid() && !target.IsVisible()) &&
-            (AccountMgr::IsPlayerAccount(_player->GetSession()->GetSecurity()) || target.GetSecurity() > _player->GetSession()->GetSecurity()))
+        if ((playerGuid != target.GetGuid() && !target.IsVisible()) &&
+            (isPlayerAccount || target.GetSecurity() > security))
         {
             continue;
         }
@@ -438,7 +446,7 @@ void WorldSession::HandleWhoOpcode(WorldPacket& recvData)
         }
 
         // The client displays at most 50 players
-        if ((matchCount++) >= sWorld->getIntConfig(CONFIG_MAX_WHO_LIST_RETURN))
+        if ((matchCount++) >= maxWhoListReturn)
         {
             continue;
         }

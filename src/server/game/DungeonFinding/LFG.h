@@ -143,6 +143,12 @@ namespace lfg
             roles = x.roles ? (new LfgRolesMap(*(x.roles))) : nullptr;
         }
 
+        Lfg5Guids(Lfg5Guids&& x) noexcept : guids(x.guids), roles(x.roles)
+        {
+            x.guids.fill(ObjectGuid::Empty);
+            x.roles = nullptr;
+        }
+
         Lfg5Guids(Lfg5Guids const& x, bool /*copyRoles*/)
         {
             guids = x.guids;
@@ -479,11 +485,28 @@ namespace lfg
             return guids[0] == x.guids[0] && guids[1] == x.guids[1] && guids[2] == x.guids[2] && guids[3] == x.guids[3] && guids[4] == x.guids[4];
         }
 
-        void operator=(Lfg5Guids const& x)
+        Lfg5Guids& operator=(Lfg5Guids const& x)
         {
+            if (this == &x)
+                return *this;
+
             guids = x.guids;
             delete roles;
             roles = x.roles ? (new LfgRolesMap(*(x.roles))) : nullptr;
+            return *this;
+        }
+
+        Lfg5Guids& operator=(Lfg5Guids&& x) noexcept
+        {
+            if (this == &x)
+                return *this;
+
+            guids = x.guids;
+            delete roles;
+            roles = x.roles;
+            x.guids.fill(ObjectGuid::Empty);
+            x.roles = nullptr;
+            return *this;
         }
 
         [[nodiscard]] std::string toString() const // for debugging

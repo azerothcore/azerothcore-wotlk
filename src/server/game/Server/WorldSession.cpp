@@ -52,6 +52,7 @@
 #include "Transport.h"
 #include "Vehicle.h"
 #include "WardenWin.h"
+#include "WhoListCacheMgr.h"
 #include "World.h"
 #include "WorldGlobals.h"
 #include "WorldPacket.h"
@@ -80,7 +81,17 @@ bool MapSessionFilter::Process(WorldPacket* packet)
         return false;
 
     //in Map::Update() we do not process packets where player is not in world!
-    return player->IsInWorld();
+    if (!player->IsInWorld())
+        return false;
+
+    // Defer CMSG_WHO by one tick if the cache became stale mid-tick so the main thread refreshes it safely
+    if (packet->GetOpcode() == CMSG_WHO && sWhoListCacheMgr->NeedsRefresh(GameTime::Now()))
+    {
+        sWhoListCacheMgr->MarkQueryRequested();
+        return false;
+    }
+
+    return true;
 }
 
 //we should process ALL packets when player is not in world/logged in
@@ -374,6 +385,9 @@ void WorldSession::SendPacket(WorldPacket const* packet)
 /// Add an incoming packet to the queue
 void WorldSession::QueuePacket(WorldPacket* new_packet)
 {
+    if (new_packet->GetOpcode() == CMSG_WHO)
+        sWhoListCacheMgr->MarkQueryRequested();
+
     // Increment counters before enqueueing so consumers never observe an item before it is counted.
     _recvQueueCount.fetch_add(1, std::memory_order_relaxed);
     _recvQueueBytes.fetch_add(new_packet->size(), std::memory_order_relaxed);
