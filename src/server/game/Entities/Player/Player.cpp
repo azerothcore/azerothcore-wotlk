@@ -11759,6 +11759,9 @@ WorldLocation Player::GetStartPosition() const
 
 bool Player::HaveAtClient(WorldObject const* u) const
 {
+    if (u == this)
+        return true;
+
     // Motion Transports are always present in player's client
     if (GameObject const* gameobject = u->ToGameObject())
     {
@@ -11766,7 +11769,7 @@ bool Player::HaveAtClient(WorldObject const* u) const
             return true;
     }
 
-    return HaveAtClient(u->GetGUID());
+    return GetObjectVisibilityContainer().GetVisibleWorldObjectsMap()->contains(u->GetGUID());
 }
 
 bool Player::HaveAtClient(ObjectGuid guid) const
@@ -11774,7 +11777,7 @@ bool Player::HaveAtClient(ObjectGuid guid) const
     if (guid == GetGUID())
         return true;
 
-    return GetObjectVisibilityContainer().GetVisibleWorldObjectsMap()->find(guid) != GetObjectVisibilityContainer().GetVisibleWorldObjectsMap()->end();
+    return GetObjectVisibilityContainer().GetVisibleWorldObjectsMap()->contains(guid);
 }
 
 bool Player::IsNeverVisible() const
