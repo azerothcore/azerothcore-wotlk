@@ -220,11 +220,7 @@ void SpellHistory::SaveToDB(CharacterDatabaseTransaction trans)
 
     trans->AddAfterCommit([savedGen = _cooldownsSavedGen, saveGen]
     {
-        uint64 current = savedGen->load(std::memory_order_relaxed);
-        while (current < saveGen && !savedGen->compare_exchange_weak(current, saveGen,
-            std::memory_order_release, std::memory_order_relaxed))
-        {
-        }
+        savedGen->store(saveGen, std::memory_order_release);
     });
 }
 

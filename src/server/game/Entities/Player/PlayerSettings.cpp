@@ -162,24 +162,15 @@ void Player::_SavePlayerSettings(CharacterDatabaseTransaction trans)
 
     std::vector<std::pair<std::shared_ptr<std::atomic<uint64>>, uint64>> pendingAcks;
 
-    for (auto itr = _dirtyCharSettings.begin(); itr != _dirtyCharSettings.end();)
+    for (auto& [source, state] : _dirtyCharSettings)
     {
-        std::string const& source = itr->first;
-        DirtySettingState& state = itr->second;
         uint64 const savedGen = state.SavedGen ? state.SavedGen->load(std::memory_order_acquire) : 0;
-
         if (state.DirtyGen == savedGen)
-        {
-            itr = _dirtyCharSettings.erase(itr);
             continue;
-        }
 
         auto mapIt = m_charSettingsMap.find(source);
         if (mapIt == m_charSettingsMap.end() || mapIt->second.empty())
-        {
-            itr = _dirtyCharSettings.erase(itr);
             continue;
-        }
 
         CharacterDatabasePreparedStatement* stmt =
             PlayerSettingsStore::PrepareReplaceStatement(GetGUID().GetCounter(), source, mapIt->second);
@@ -189,7 +180,6 @@ void Player::_SavePlayerSettings(CharacterDatabaseTransaction trans)
             state.SavedGen = std::make_shared<std::atomic<uint64>>(0);
 
         pendingAcks.emplace_back(state.SavedGen, state.DirtyGen);
-        ++itr;
     }
 
     if (!pendingAcks.empty())
@@ -197,13 +187,7 @@ void Player::_SavePlayerSettings(CharacterDatabaseTransaction trans)
         trans->AddAfterCommit([acks = std::move(pendingAcks)]
         {
             for (auto const& [savedGen, saveGen] : acks)
-            {
-                uint64 current = savedGen->load(std::memory_order_relaxed);
-                while (current < saveGen && !savedGen->compare_exchange_weak(current, saveGen,
-                    std::memory_order_release, std::memory_order_relaxed))
-                {
-                }
-            }
+                savedGen->store(saveGen, std::memory_order_release);
         });
     }
 }

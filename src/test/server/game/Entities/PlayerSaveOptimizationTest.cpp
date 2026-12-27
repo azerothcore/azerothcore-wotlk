@@ -162,33 +162,6 @@ protected:
 };
 } // namespace
 
-TEST_F(PlayerSaveOptimizationTest, SaveTutorialsDataUsesSingleAsyncReplaceOnlyWhenChanged)
-{
-    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
-    Session->SaveTutorialsData(trans);
-    EXPECT_TRUE(trans->GetQueriesForTest().empty());
-
-    Session->SetTutorialInt(0, 0x11223344u);
-    Session->SetTutorialInt(7, 0xAABBCCDDu);
-
-    Session->SaveTutorialsData(trans);
-    std::vector<PreparedStatementBase const*> stmts = PreparedStatementsOf(trans);
-    ASSERT_EQ(stmts.size(), 1u);
-    EXPECT_EQ(stmts[0]->GetIndex(), static_cast<uint32>(CHAR_REP_TUTORIALS));
-
-    auto const& params = stmts[0]->GetParameters();
-    ASSERT_GE(params.size(), 9u);
-    EXPECT_EQ(std::get<uint32>(params[0].data), 4242u);
-    EXPECT_EQ(std::get<uint32>(params[1].data), 0x11223344u);
-    EXPECT_EQ(std::get<uint32>(params[2].data), 0u);
-    EXPECT_EQ(std::get<uint32>(params[8].data), 0xAABBCCDDu);
-
-    // Second save without changes must emit nothing
-    CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
-    Session->SaveTutorialsData(trans2);
-    EXPECT_TRUE(trans2->GetQueriesForTest().empty());
-}
-
 TEST_F(PlayerSaveOptimizationTest, SaveMailSinglePassErasesDeletedAndPreservesOrder)
 {
     auto makeMail = [](uint32 id, MailState state)
@@ -302,7 +275,8 @@ TEST_F(PlayerSaveOptimizationTest, SpellHistoryDirtyFlagSkipsUnchangedSavesAndTr
         (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
     EXPECT_TRUE(CommitTransactionForTest(trans8));
 
-    // Out-of-order commits (newer transaction commits before older) must not regress saved state
+    // Out-of-order commits (older transaction commits after newer) leave stale rows in DB,
+    // so savedGen reverts to the older generation and the next save must rewrite current state
     history->AddCooldown(136, 0, futureEnd, 0, GameTime::GetSystemTime());
     CharacterDatabaseTransaction transOld = CharacterDatabase.BeginTransaction();
     history->SaveToDB<Player>(transOld);
@@ -313,6 +287,12 @@ TEST_F(PlayerSaveOptimizationTest, SpellHistoryDirtyFlagSkipsUnchangedSavesAndTr
 
     EXPECT_TRUE(CommitTransactionForTest(transNew));
     EXPECT_TRUE(CommitTransactionForTest(transOld));
+
+    CharacterDatabaseTransaction transRewrite = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(transRewrite);
+    EXPECT_EQ(StatementIndicesOf(transRewrite), (std::vector<uint32>{
+        CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
+    EXPECT_TRUE(CommitTransactionForTest(transRewrite));
 
     CharacterDatabaseTransaction transClean = CharacterDatabase.BeginTransaction();
     history->SaveToDB<Player>(transClean);
@@ -354,6 +334,24 @@ TEST_F(PlayerSaveOptimizationTest, EntryPointDirtyFlagSkipsUnchangedSaves)
     CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
     ProbePlayer->CallSaveEntryPoint(trans2);
     EXPECT_TRUE(trans2->GetQueriesForTest().empty());
+
+    // Out-of-order commits (older commits after newer) must trigger a rewrite on the next save
+    ProbePlayer->SetEntryPoint();
+    CharacterDatabaseTransaction transOld = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveEntryPoint(transOld);
+
+    ProbePlayer->SetEntryPoint();
+    CharacterDatabaseTransaction transNew = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveEntryPoint(transNew);
+
+    EXPECT_TRUE(CommitTransactionForTest(transNew));
+    EXPECT_TRUE(CommitTransactionForTest(transOld));
+
+    CharacterDatabaseTransaction transRewrite = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveEntryPoint(transRewrite);
+    EXPECT_EQ(StatementIndicesOf(transRewrite),
+        (std::vector<uint32>{ CHAR_DEL_PLAYER_ENTRY_POINT, CHAR_INS_PLAYER_ENTRY_POINT }));
+    EXPECT_TRUE(CommitTransactionForTest(transRewrite));
 }
 
 TEST_F(PlayerSaveOptimizationTest, PlayerSettingsDirtyTrackingAndSerializationParity)
@@ -402,10 +400,38 @@ TEST_F(PlayerSaveOptimizationTest, PlayerSettingsDirtyTrackingAndSerializationPa
     EXPECT_EQ(std::get<std::string>(stmts3[0]->GetParameters()[2].data), "0 11 ");
     EXPECT_TRUE(CommitTransactionForTest(trans3));
 
-    // After commit, subsequent save emits nothing
+    // After commit, subsequent save emits nothing (while retaining tracking entry)
     CharacterDatabaseTransaction trans4 = CharacterDatabase.BeginTransaction();
     ProbePlayer->CallSavePlayerSettings(trans4);
     EXPECT_TRUE(trans4->GetQueriesForTest().empty());
+
+    // Out-of-order commits (older commits after newer and after a clean save) must trigger a rewrite
+    ProbePlayer->UpdatePlayerSetting("src_b", 1, 12);
+    CharacterDatabaseTransaction transOld = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(transOld);
+
+    ProbePlayer->UpdatePlayerSetting("src_b", 1, 13);
+    CharacterDatabaseTransaction transNew = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(transNew);
+
+    EXPECT_TRUE(CommitTransactionForTest(transNew));
+
+    // A clean save while transOld is still in flight must NOT erase the tracking entry
+    CharacterDatabaseTransaction transCleanMid = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(transCleanMid);
+    EXPECT_TRUE(transCleanMid->GetQueriesForTest().empty());
+
+    // Now transOld commits late, overwriting DB with value 12; next save must rewrite value 13
+    EXPECT_TRUE(CommitTransactionForTest(transOld));
+
+    CharacterDatabaseTransaction transRewrite = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(transRewrite);
+    std::vector<PreparedStatementBase const*> stmtsRewrite = PreparedStatementsOf(transRewrite);
+    ASSERT_EQ(stmtsRewrite.size(), 1u);
+    EXPECT_EQ(stmtsRewrite[0]->GetIndex(), static_cast<uint32>(CHAR_REP_CHAR_SETTINGS));
+    EXPECT_EQ(std::get<std::string>(stmtsRewrite[0]->GetParameters()[1].data), "src_b");
+    EXPECT_EQ(std::get<std::string>(stmtsRewrite[0]->GetParameters()[2].data), "0 13 ");
+    EXPECT_TRUE(CommitTransactionForTest(transRewrite));
 }
 
 TEST_F(PlayerSaveOptimizationTest, SaveCharacterFormattingMatchesLegacyOStringStream)

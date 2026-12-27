@@ -15642,11 +15642,7 @@ void Player::_SaveEntryPoint(CharacterDatabaseTransaction trans)
 
     trans->AddAfterCommit([savedGenPtr = _entryPointSavedGen, saveGen]
     {
-        uint64 current = savedGenPtr->load(std::memory_order_relaxed);
-        while (current < saveGen && !savedGenPtr->compare_exchange_weak(current, saveGen,
-            std::memory_order_release, std::memory_order_relaxed))
-        {
-        }
+        savedGenPtr->store(saveGen, std::memory_order_release);
     });
 }
 

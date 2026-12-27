@@ -448,5 +448,21 @@ TEST(TransactionDeadlockRetryTest, AfterCommitCallbacksFireOnlyOnCommitSuccess)
         ScriptedTransactionTask task(trans, [] { return TEST_ER_DUP_ENTRY; });
         EXPECT_FALSE(task.RunExecute());
         EXPECT_EQ(fired, 0);
+        EXPECT_EQ(trans->GetSize(), 0u);
+    }
+
+    {
+        auto trans = std::make_shared<TransactionBase>();
+        trans->Append("UPDATE commit_fail_result SET x = 1");
+        int fired = 0;
+        trans->AddAfterCommit([&fired] { ++fired; });
+
+        ScriptedTransactionWithResultTask task(trans, [] { return -1; });
+        TransactionFuture future = task.GetFuture();
+        EXPECT_FALSE(task.RunExecute());
+        ASSERT_EQ(future.wait_for(0s), std::future_status::ready);
+        EXPECT_FALSE(future.get());
+        EXPECT_EQ(fired, 0);
+        EXPECT_EQ(trans->GetSize(), 0u);
     }
 }
