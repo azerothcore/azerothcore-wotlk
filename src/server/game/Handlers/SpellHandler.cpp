@@ -624,7 +624,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         // if ANYTHING CHANGES in this function, INFORM ME BEFORE applying!!!
         if (Vehicle* veh = mover->GetVehicleKit())
             if (VehicleSeatEntry const* seat = veh->GetSeatForPassenger(_player))
-                if (seat->m_flags & VEHICLE_SEAT_FLAG_CAN_ATTACK || spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_OPEN_LOCK /*allow looting from vehicle, but only if player has required spell (all necessary opening spells are in playercreateinfo_spell)*/)
+                if (spellInfo->IsAllowedInVehicleSeat(seat) || spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_OPEN_LOCK /*allow looting from vehicle, but only if player has required spell (all necessary opening spells are in playercreateinfo_spell)*/)
                     if ((mover->IsCreature() && !mover->ToCreature()->HasSpell(spellId)) || spellInfo->IsPassive()) // the creature can't cast that spell, check player instead
                     {
                         if (!_player->HasActiveSpell(spellId) || spellInfo->IsPassive())
@@ -647,6 +647,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
                         // at this point, player is a valid caster
                         // swapping the mover will stop the check below at IsUnit, so everything works fine
                         mover = _player;
+                        targets.Update(_player);            // items are looked up for a player only
                     }
 
         // not have spell in spellbook or spell passive and not casted by client

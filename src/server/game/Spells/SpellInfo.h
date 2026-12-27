@@ -514,6 +514,7 @@ public:
     bool IsAuraExclusiveBySpecificPerCasterWith(SpellInfo const* spellInfo) const;
 
     SpellCastResult CheckShapeshift(uint32 form) const;
+    [[nodiscard]] bool IsAllowedInVehicleSeat(VehicleSeatEntry const* seat) const; // for the own spells of a player
     SpellCastResult CheckLocation(uint32 map_id, uint32 zone_id, uint32 area_id, Player* player = nullptr, bool strict = true) const;
     SpellCastResult CheckTarget(WorldObject const* caster, WorldObject const* target, bool implicit = true,
         Unit const* originalCaster = nullptr) const;
