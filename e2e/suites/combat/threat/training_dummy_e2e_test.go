@@ -16,13 +16,14 @@ import (
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/19492
 //
 // Training dummies end combat with an attacker 5s after its last hit, but only direct damage counted as
-// a hit. A warlock that kept casting Drain Soul, which only deals periodic damage, dropped combat, and so
-// did one that channeled a single Drain Soul to the end.
+// a hit. A warlock that kept casting spells that only deal periodic damage dropped combat, and so did one
+// that channeled a single Drain Soul to the end.
 //
-// Drive: a level 80 warlock recasts Drain Soul on a level 80 dummy every 1.4s for 15s, then channels one
-// Drain Soul for its full 15s.
-// Oracle: the warlock's UNIT_FLAG_IN_COMBAT never clears during either, and clears about 5s after the channel ends.
-func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
+// Drive: a level 80 warlock recasts Curse of Agony on a level 80 dummy every 1.4s for 15s, then channels one
+// Drain Soul for its full 15s. The curse is not a channel, so only its casts landing can hold combat.
+// Oracle: the warlock's UNIT_FLAG_IN_COMBAT never clears during either, and clears about 5s after the channel
+// ends, while the curse still ticks.
+func TestAC_19492_DummyKeepsCombatOnPeriodicSpells(t *testing.T) {
 	const issue = 19492
 	meta.Begin(t, meta.TestMeta{
 		Tags:     []string{"short", "combat", "issue"},
@@ -32,7 +33,8 @@ func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
 	})
 
 	const (
-		spellDrainSoul = uint32(1120) // rank 1
+		spellCurseOfAgony = uint32(980)  // rank 1
+		spellDrainSoul    = uint32(1120) // rank 1
 		// Level 80, so few casts miss. A miss does not restart the dummy's timer, and at this interval
 		// it takes several in a row to let the 5s run out.
 		grandmasterDummy = uint32(31144)
@@ -55,6 +57,7 @@ func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
 		Class:  e2eharness.ClassWarlock,
 		Level:  80,
 	})
+	lock.Learn(t, spellCurseOfAgony)
 	lock.Learn(t, spellDrainSoul)
 
 	// Orientation 0 is +X, so 5 yd back along X leaves the warlock facing the dummy.
@@ -68,9 +71,9 @@ func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
 	lock.FlushWorld(t)
 
 	if lock.UnitInCombat(lock.GUID) {
-		e2eharness.Preconditionf(t, "warlock 0x%X already in combat before the first Drain Soul", lock.GUID)
+		e2eharness.Preconditionf(t, "warlock 0x%X already in combat before the first Curse of Agony", lock.GUID)
 	}
-	lock.CastMust(t, spellDrainSoul, dummy, 5*time.Second)
+	lock.CastMust(t, spellCurseOfAgony, dummy, 5*time.Second)
 	lock.WaitUnitCombat(t, lock.GUID, 5*time.Second)
 
 	start := time.Now()
@@ -78,12 +81,12 @@ func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
 	for next := start.Add(castInterval); time.Since(start) < castFor; next = next.Add(castInterval) {
 		for time.Now().Before(next) {
 			if !lock.UnitInCombat(lock.GUID) {
-				e2eharness.ConfirmedBugf(t, issue, "warlock left combat with dummy 0x%X %s after the pull, while recasting Drain Soul every %s",
+				e2eharness.ConfirmedBugf(t, issue, "warlock left combat with dummy 0x%X %s after the pull, while recasting Curse of Agony every %s",
 					dummy, time.Since(start).Round(time.Millisecond), castInterval)
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		lock.CastMust(t, spellDrainSoul, dummy, 5*time.Second)
+		lock.CastMust(t, spellCurseOfAgony, dummy, 5*time.Second)
 		casts++
 	}
 
@@ -127,6 +130,6 @@ func TestAC_19492_DummyKeepsCombatOnDrainSoul(t *testing.T) {
 		e2eharness.Assertf(t, "warlock left combat with dummy 0x%X %s after its Drain Soul channel ended, want at least %s",
 			dummy, left, minLeave)
 	}
-	t.Logf("PASS stayed in combat through %d Drain Souls and a %s channel on dummy 0x%X, left %s after it ended",
+	t.Logf("PASS stayed in combat through %d Curses of Agony and a %s Drain Soul channel on dummy 0x%X, left %s after it ended",
 		casts, channeled, dummy, left)
 }
