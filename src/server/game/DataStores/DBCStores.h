@@ -66,6 +66,7 @@ CharStartOutfitEntry const* GetCharStartOutfitEntry(uint8 race, uint8 class_, ui
 
 LFGDungeonEntry const* GetLFGDungeon(uint32 mapId, Difficulty difficulty);
 LFGDungeonExpansionEntry const* GetLFGDungeonExpansion(uint32 lfgId, uint8 expansion);
+void BuildLFGDungeonExpansionIndex();
 LFGDungeonEntry const* GetZoneLFGDungeonEntry(std::string const& zoneName, LocaleConstant locale);
 
 uint32 GetDefaultMapLight(uint32 mapId);

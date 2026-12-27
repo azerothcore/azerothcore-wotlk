@@ -238,9 +238,13 @@ TEST_F(LFGRaidBrowserAndLevelsTest, DungeonExpansionOverridesLevelRangeByAccount
     if (!dungeons.Load((std::string(dataDir) + "/dbc/LFGDungeons.dbc").c_str()))
         GTEST_SKIP() << "no LFGDungeons.dbc in AC_DATA_DIR";
 
-    if (!sLFGDungeonExpansionStore.GetNumRows() &&
-        !sLFGDungeonExpansionStore.Load((std::string(dataDir) + "/dbc/LFGDungeonExpansion.dbc").c_str()))
-        GTEST_SKIP() << "no LFGDungeonExpansion.dbc in AC_DATA_DIR";
+    if (!sLFGDungeonExpansionStore.GetNumRows())
+    {
+        if (!sLFGDungeonExpansionStore.Load((std::string(dataDir) + "/dbc/LFGDungeonExpansion.dbc").c_str()))
+            GTEST_SKIP() << "no LFGDungeonExpansion.dbc in AC_DATA_DIR";
+
+        BuildLFGDungeonExpansionIndex();
+    }
 
     RegisterDungeonsFromDbc(dungeons);
 

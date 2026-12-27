@@ -27,6 +27,7 @@
 #include "TransportMgr.h"
 #include "World.h"
 #include <map>
+#include <utility>
 
 typedef std::tuple<int16, int8, int32> WMOAreaTableKey;
 typedef std::map<WMOAreaTableKey, WMOAreaTableEntry const*> WMOAreaInfoByTripple;
@@ -113,6 +114,8 @@ DBCStorage <ItemRandomSuffixEntry> sItemRandomSuffixStore(ItemRandomSuffixfmt);
 DBCStorage <ItemSetEntry> sItemSetStore(ItemSetEntryfmt);
 
 DBCStorage <LFGDungeonEntry> sLFGDungeonStore(LFGDungeonEntryfmt);
+typedef std::pair<uint32, uint8> LFGDungeonExpansionKey;
+static std::map<LFGDungeonExpansionKey, LFGDungeonExpansionEntry const*> sLFGDungeonExpansionMap;
 DBCStorage <LFGDungeonExpansionEntry> sLFGDungeonExpansionStore(LFGDungeonExpansionEntryfmt);
 DBCStorage <LightEntry> sLightStore(LightEntryfmt);
 DBCStorage <LiquidTypeEntry> sLiquidTypeStore(LiquidTypefmt);
@@ -426,6 +429,8 @@ void LoadDBCStores(std::string const& dataPath)
         EmotesTextSoundKey key(emoteTextSound->EmotesTextId, emoteTextSound->RaceId, emoteTextSound->SexId);
         sEmotesTextSoundMap[key] = emoteTextSound;
     }
+
+    BuildLFGDungeonExpansionIndex();
 
     // fill data
     for (MapDifficultyEntry const* entry : sMapDifficultyStore)
@@ -891,13 +896,17 @@ LFGDungeonEntry const* GetLFGDungeon(uint32 mapId, Difficulty difficulty)
     return nullptr;
 }
 
+void BuildLFGDungeonExpansionIndex()
+{
+    sLFGDungeonExpansionMap.clear();
+    for (LFGDungeonExpansionEntry const* entry : sLFGDungeonExpansionStore)
+        sLFGDungeonExpansionMap.emplace(LFGDungeonExpansionKey(entry->LfgId, uint8(entry->ExpansionLevel)), entry);
+}
+
 LFGDungeonExpansionEntry const* GetLFGDungeonExpansion(uint32 lfgId, uint8 expansion)
 {
-    for (LFGDungeonExpansionEntry const* entry : sLFGDungeonExpansionStore)
-        if (entry->LfgId == lfgId && entry->ExpansionLevel == expansion)
-            return entry;
-
-    return nullptr;
+    auto itr = sLFGDungeonExpansionMap.find(LFGDungeonExpansionKey(lfgId, expansion));
+    return itr != sLFGDungeonExpansionMap.end() ? itr->second : nullptr;
 }
 
 LFGDungeonEntry const* GetZoneLFGDungeonEntry(std::string const& zoneName, LocaleConstant locale)

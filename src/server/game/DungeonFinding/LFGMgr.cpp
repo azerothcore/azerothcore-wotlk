@@ -67,6 +67,30 @@ namespace lfg
 
             return std::make_pair(dungeon.minlevel, dungeon.maxlevel);
         }
+
+        uint32 GetLevelLockStatus(LFGDungeonData const& dungeon, DungeonProgressionRequirements const* ar,
+            uint8 level, uint8 expansion, bool overrideDbcLevel)
+        {
+            if (overrideDbcLevel)
+            {
+                if (ar && ar->levelMin > 0 && ar->levelMin > level)
+                    return LFG_LOCKSTATUS_TOO_LOW_LEVEL;
+
+                if (ar && ar->levelMax > 0 && ar->levelMax < level)
+                    return LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+
+                return 0;
+            }
+
+            auto [minLevel, maxLevel] = GetDungeonLevelRange(dungeon, expansion);
+            if (minLevel > level)
+                return LFG_LOCKSTATUS_TOO_LOW_LEVEL;
+
+            if (maxLevel < level)
+                return LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+
+            return 0;
+        }
     }
 
     uint32 GetDungeonRewardXP(Player* player, Quest const* quest)
@@ -513,7 +537,6 @@ namespace lfg
                 continue;
             MapEntry const* mapEntry = sMapStore.LookupEntry(dungeon->map);
             DungeonProgressionRequirements const* ar = sObjectMgr->GetAccessRequirement(dungeon->map, Difficulty(dungeon->difficulty));
-            auto [minLevel, maxLevel] = GetDungeonLevelRange(*dungeon, expansion);
 
             uint32 lockData = 0;
 
@@ -525,12 +548,8 @@ namespace lfg
                 lockData = LFG_LOCKSTATUS_RAID_LOCKED;
             else if (dungeon->difficulty > DUNGEON_DIFFICULTY_NORMAL && (!mapEntry || !mapEntry->IsRaid()) && sInstanceSaveMgr->PlayerIsPermBoundToInstance(player->GetGUID(), dungeon->map, Difficulty(dungeon->difficulty)))
                 lockData = LFG_LOCKSTATUS_RAID_LOCKED;
-            else if ((!overrideDbcLevel && minLevel > level) ||
-                     (overrideDbcLevel && ar && ar->levelMin > 0 && ar->levelMin > level))
-                lockData = LFG_LOCKSTATUS_TOO_LOW_LEVEL;
-            else if ((!overrideDbcLevel && maxLevel < level) ||
-                     (overrideDbcLevel && ar && ar->levelMax > 0 && ar->levelMax < level))
-                lockData = LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+            else if (uint32 levelLock = GetLevelLockStatus(*dungeon, ar, level, expansion, overrideDbcLevel))
+                lockData = levelLock;
             else if (dungeon->seasonal && !IsSeasonActive(dungeon->id))
                 lockData = LFG_LOCKSTATUS_NOT_IN_SEASON;
             else if (player->IsClass(CLASS_DEATH_KNIGHT) && !player->IsGameMaster() &&!(player->IsQuestRewarded(13188) || player->IsQuestRewarded(13189)))
@@ -3090,10 +3109,13 @@ namespace lfg
         for (lfg::LFGDungeonContainer::const_iterator itr = LfgDungeonStore.begin(); itr != LfgDungeonStore.end(); ++itr)
         {
             lfg::LFGDungeonData const& dungeon = itr->second;
-            auto [minLevel, maxLevel] = GetDungeonLevelRange(dungeon, expansion);
             if ((dungeon.type == lfg::LFG_TYPE_RANDOM || (dungeon.seasonal && sLFGMgr->IsSeasonActive(dungeon.id))) &&
-                dungeon.expansion <= expansion && minLevel <= level && level <= maxLevel)
-                randomDungeons.insert(dungeon.Entry());
+                dungeon.expansion <= expansion)
+            {
+                auto [minLevel, maxLevel] = GetDungeonLevelRange(dungeon, expansion);
+                if (minLevel <= level && level <= maxLevel)
+                    randomDungeons.insert(dungeon.Entry());
+            }
         }
         return randomDungeons;
     }
