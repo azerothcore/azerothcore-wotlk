@@ -178,6 +178,7 @@ private:
     CooldownStorageType::iterator EraseCooldown(CooldownStorageType::iterator itr)
     {
         UnlinkCategoryCooldown(itr->second);
+        _cooldownsDirty = true;
         return _spellCooldowns.erase(itr);
     }
 
@@ -187,6 +188,7 @@ private:
     CategoryCooldownStorageType _categoryCooldowns;
     Clock::time_point _schoolLockouts[MAX_SPELL_SCHOOL];
     GlobalCooldownStorageType _globalCooldowns;
+    bool _cooldownsDirty{false};
 
     template<class T>
     struct PersistenceHelper { };

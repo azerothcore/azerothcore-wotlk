@@ -5034,6 +5034,7 @@ void Player::_LoadEquipmentSets(PreparedQueryResult result)
 
 void Player::_LoadEntryPointData(PreparedQueryResult result)
 {
+    _entryPointDirty = false;
     if (!result)
         return;
 
@@ -5351,6 +5352,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
                 m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[0]);
                 m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[1]);
                 m_entryPointData.ClearTaxiPath();
+                _entryPointDirty = true;
             }
         }
     }
@@ -7723,19 +7725,20 @@ void Player::_SaveMail(CharacterDatabaseTransaction trans)
         }
     }
 
-    //deallocate deleted mails...
-    for (PlayerMails::iterator itr = m_mail.begin(); itr != m_mail.end();)
+    // Deallocate deleted mails in a single pass
+    auto writeItr = m_mail.begin();
+    for (Mail* mail : m_mail)
     {
-        if ((*itr)->state == MAIL_STATE_DELETED)
+        if (mail->state == MAIL_STATE_DELETED)
         {
-            Mail* m = *itr;
-            m_mail.erase(itr);
-            delete m;
-            itr = m_mail.begin();
+            delete mail;
+            continue;
         }
-        else
-            ++itr;
+
+        *writeItr++ = mail;
     }
+
+    m_mail.erase(writeItr, m_mail.end());
 
     m_mailsUpdated = false;
 }

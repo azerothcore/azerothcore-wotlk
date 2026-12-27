@@ -15,10 +15,16 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "PlayerSettings.h"
+#include "CharacterDatabase.h"
+#include "DatabaseEnv.h"
 #include "Player.h"
 #include "StringConvert.h"
 #include "Tokenize.h"
-#include "CharacterDatabase.h"
+#include "World.h"
+#include <fmt/format.h>
+#include <string>
+#include <utility>
 
 /*********************************************************/
 /***              PLAYER SETTINGS SYSTEM               ***/
@@ -48,11 +54,15 @@ namespace PlayerSettingsStore
         if (settings.empty())
             return "";
 
-        std::ostringstream data;
-        data << settings[0].value << ' ';
-        for (size_t i = 1; i < settings.size(); ++i)
-            data << settings[i].value << ' ';
-        return data.str();
+        fmt::memory_buffer buf;
+        for (PlayerSetting const& setting : settings)
+        {
+            fmt::format_int formatted(setting.value);
+            buf.append(formatted.data(), formatted.data() + formatted.size());
+            buf.push_back(' ');
+        }
+
+        return std::string(buf.data(), buf.size());
     }
 
     // helper: load a single source row for a player and parse to vector
@@ -110,6 +120,7 @@ CharacterDatabasePreparedStatement* PlayerSettingsStore::PrepareReplaceStatement
 void Player::_LoadCharacterSettings(PreparedQueryResult result)
 {
     m_charSettingsMap.clear();
+    _dirtyCharSettings.clear();
 
     if (!sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED))
         return;
@@ -143,17 +154,21 @@ PlayerSetting Player::GetPlayerSetting(std::string const& source, uint32 index)
 
 void Player::_SavePlayerSettings(CharacterDatabaseTransaction trans)
 {
-    if (!sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED))
+    if (!sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED) || _dirtyCharSettings.empty())
         return;
 
-    for (auto const& [source, settings] : m_charSettingsMap)
+    for (std::string const& source : _dirtyCharSettings)
     {
-        if (settings.empty())
+        auto it = m_charSettingsMap.find(source);
+        if (it == m_charSettingsMap.end() || it->second.empty())
             continue;
 
-        CharacterDatabasePreparedStatement* stmt = PlayerSettingsStore::PrepareReplaceStatement(GetGUID().GetCounter(), source, settings);
+        CharacterDatabasePreparedStatement* stmt =
+            PlayerSettingsStore::PrepareReplaceStatement(GetGUID().GetCounter(), source, it->second);
         trans->Append(stmt);
     }
+
+    _dirtyCharSettings.clear();
 }
 
 void Player::UpdatePlayerSetting(std::string const& source, uint32 index, uint32 value)
@@ -168,13 +183,25 @@ void Player::UpdatePlayerSetting(std::string const& source, uint32 index, uint32
         settings[index].value = value;
 
         m_charSettingsMap.emplace(source, std::move(settings));
+        _dirtyCharSettings.insert(source);
     }
     else
     {
         PlayerSettingVector& settings = it->second;
+        bool changed = false;
         if (settings.size() < requiredSize)
+        {
             settings.resize(requiredSize); // new elements default to zero
+            changed = true;
+        }
 
-        settings[index].value = value;
+        if (settings[index].value != value)
+        {
+            settings[index].value = value;
+            changed = true;
+        }
+
+        if (changed)
+            _dirtyCharSettings.insert(source);
     }
 }

@@ -110,7 +110,9 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <fmt/format.h>
 #include <queue>
+#include <string_view>
 #include <vector>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
@@ -1797,6 +1799,7 @@ void Player::ProcessDelayedOperations()
             }
             AddAura(m_entryPointData.mountSpell, this);
             m_entryPointData.mountSpell = 0;
+            _entryPointDirty = true;
         }
     }
 
@@ -1807,6 +1810,7 @@ void Player::ProcessDelayedOperations()
             m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[0]);
             m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[1]);
             m_entryPointData.ClearTaxiPath();
+            _entryPointDirty = true;
             ContinueTaxiFlight();
         }
     }
@@ -11623,6 +11627,8 @@ void Player::SetEntryPoint()
 
     if (m_entryPointData.joinPos.m_mapId == MAPID_INVALID)
         m_entryPointData.joinPos = WorldLocation(m_homebindMapId, m_homebindX, m_homebindY, m_homebindZ, 0.0f);
+
+    _entryPointDirty = true;
 }
 
 void Player::LeaveBattleground(Battleground* bg)
@@ -15595,6 +15601,11 @@ void Player::_SaveEquipmentSets(CharacterDatabaseTransaction trans)
 
 void Player::_SaveEntryPoint(CharacterDatabaseTransaction trans)
 {
+    if (!_entryPointDirty)
+        return;
+
+    _entryPointDirty = false;
+
     // xinef: dont save joinpos with invalid mapid
     MapEntry const* mEntry = sMapStore.LookupEntry(m_entryPointData.joinPos.GetMapId());
     if (!mEntry)
@@ -15682,6 +15693,52 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
     uint8 index = 0;
 
     auto finiteAlways = [](float f) { return std::isfinite(f) ? f : 0.0f; };
+    fmt::basic_memory_buffer<char, 1536> buf;
+    auto appendUInt32 = [&buf](uint32 value)
+    {
+        fmt::format_int formatted(value);
+        buf.append(formatted.data(), formatted.data() + formatted.size());
+        buf.push_back(' ');
+    };
+    auto formatTaximask = [&]() -> std::string_view
+    {
+        buf.clear();
+        for (uint32 mask : m_taxi.GetTaxiMask())
+            appendUInt32(mask);
+        return std::string_view(buf.data(), buf.size());
+    };
+    auto formatExploredZones = [&]() -> std::string_view
+    {
+        buf.clear();
+        for (uint32 i = 0; i < PLAYER_EXPLORED_ZONES_SIZE; ++i)
+            appendUInt32(GetUInt32Value(PLAYER_EXPLORED_ZONES_1 + i));
+        return std::string_view(buf.data(), buf.size());
+    };
+    auto formatEquipmentCache = [&]() -> std::string_view
+    {
+        buf.clear();
+        // cache equipment...
+        for (uint32 i = 0; i < EQUIPMENT_SLOT_END * 2; ++i)
+            appendUInt32(GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i));
+
+        // ...and bags for enum opcode
+        for (uint32 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+        {
+            Item* item = GetItemByPos(INVENTORY_SLOT_BAG_0, i);
+            appendUInt32(item ? item->GetEntry() : 0u);
+            buf.push_back('0');
+            buf.push_back(' ');
+        }
+
+        return std::string_view(buf.data(), buf.size());
+    };
+    auto formatKnownTitles = [&]() -> std::string_view
+    {
+        buf.clear();
+        for (uint32 i = 0; i < KNOWN_TITLES_SIZE * 2; ++i)
+            appendUInt32(GetUInt32Value(PLAYER__FIELD_KNOWN_TITLES + i));
+        return std::string_view(buf.data(), buf.size());
+    };
 
     if (create)
     {
@@ -15727,9 +15784,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         }
         stmt->SetData(index++, lowGuidOrSpawnId);
 
-        std::ostringstream ss;
-        ss << m_taxi;
-        stmt->SetData(index++, ss.str());
+        stmt->SetData(index++, formatTaximask());
         stmt->SetData(index++, m_cinematic);
         stmt->SetData(index++, m_Played_time[PLAYED_TIME_TOTAL]);
         stmt->SetData(index++, m_Played_time[PLAYED_TIME_LEVEL]);
@@ -15746,10 +15801,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, GetZoneId());
         stmt->SetData(index++, uint32(m_deathExpireTime));
 
-        ss.str("");
-        ss << m_taxi.SaveTaxiDestinationsToString();
-
-        stmt->SetData(index++, ss.str());
+        stmt->SetData(index++, m_taxi.SaveTaxiDestinationsToString());
         stmt->SetData(index++, GetArenaPoints());
         stmt->SetData(index++, GetHonorPoints());
         stmt->SetData(index++, GetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION));
@@ -15771,34 +15823,10 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, m_specsCount);
         stmt->SetData(index++, m_activeSpec);
 
-        ss.str("");
-        for (uint32 i = 0; i < PLAYER_EXPLORED_ZONES_SIZE; ++i)
-            ss << GetUInt32Value(PLAYER_EXPLORED_ZONES_1 + i) << ' ';
-        stmt->SetData(index++, ss.str());
-
-        ss.str("");
-        // cache equipment...
-        for (uint32 i = 0; i < EQUIPMENT_SLOT_END * 2; ++i)
-            ss << GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i) << ' ';
-
-        // ...and bags for enum opcode
-        for (uint32 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
-        {
-            if (Item* item = GetItemByPos(INVENTORY_SLOT_BAG_0, i))
-                ss << item->GetEntry();
-            else
-                ss << '0';
-            ss << " 0 ";
-        }
-
-        stmt->SetData(index++, ss.str());
+        stmt->SetData(index++, formatExploredZones());
+        stmt->SetData(index++, formatEquipmentCache());
         stmt->SetData(index++, GetUInt32Value(PLAYER_AMMO_ID));
-
-        ss.str("");
-        for (uint32 i = 0; i < KNOWN_TITLES_SIZE * 2; ++i)
-            ss << GetUInt32Value(PLAYER__FIELD_KNOWN_TITLES + i) << ' ';
-
-        stmt->SetData(index++, ss.str());
+        stmt->SetData(index++, formatKnownTitles());
         stmt->SetData(index++, GetByteValue(PLAYER_FIELD_BYTES, 2));
         stmt->SetData(index++, m_grantableLevels);
         stmt->SetData(index++, _innTriggerId);
@@ -15867,9 +15895,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         }
         stmt->SetData(index++, lowGuidOrSpawnId);
 
-        std::ostringstream ss;
-        ss << m_taxi;
-        stmt->SetData(index++, ss.str());
+        stmt->SetData(index++, formatTaximask());
         stmt->SetData(index++, m_cinematic);
         stmt->SetData(index++, m_Played_time[PLAYED_TIME_TOTAL]);
         stmt->SetData(index++, m_Played_time[PLAYED_TIME_LEVEL]);
@@ -15886,10 +15912,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, GetZoneId());
         stmt->SetData(index++, uint32(m_deathExpireTime));
 
-        ss.str("");
-        ss << m_taxi.SaveTaxiDestinationsToString();
-
-        stmt->SetData(index++, ss.str());
+        stmt->SetData(index++, m_taxi.SaveTaxiDestinationsToString());
         stmt->SetData(index++, GetArenaPoints());
         stmt->SetData(index++, GetHonorPoints());
         stmt->SetData(index++, GetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION));
@@ -15911,34 +15934,10 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, m_specsCount);
         stmt->SetData(index++, m_activeSpec);
 
-        ss.str("");
-        for (uint32 i = 0; i < PLAYER_EXPLORED_ZONES_SIZE; ++i)
-            ss << GetUInt32Value(PLAYER_EXPLORED_ZONES_1 + i) << ' ';
-        stmt->SetData(index++, ss.str());
-
-        ss.str("");
-        // cache equipment...
-        for (uint32 i = 0; i < EQUIPMENT_SLOT_END * 2; ++i)
-            ss << GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i) << ' ';
-
-        // ...and bags for enum opcode
-        for (uint32 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
-        {
-            if (Item* item = GetItemByPos(INVENTORY_SLOT_BAG_0, i))
-                ss << item->GetEntry();
-            else
-                ss << '0';
-            ss << " 0 ";
-        }
-
-        stmt->SetData(index++, ss.str());
+        stmt->SetData(index++, formatExploredZones());
+        stmt->SetData(index++, formatEquipmentCache());
         stmt->SetData(index++, GetUInt32Value(PLAYER_AMMO_ID));
-
-        ss.str("");
-        for (uint32 i = 0; i < KNOWN_TITLES_SIZE * 2; ++i)
-            ss << GetUInt32Value(PLAYER__FIELD_KNOWN_TITLES + i) << ' ';
-
-        stmt->SetData(index++, ss.str());
+        stmt->SetData(index++, formatKnownTitles());
         stmt->SetData(index++, GetByteValue(PLAYER_FIELD_BYTES, 2));
         stmt->SetData(index++, m_grantableLevels);
         stmt->SetData(index++, _innTriggerId);

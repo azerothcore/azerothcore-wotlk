@@ -1,0 +1,376 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// Game headers before the fixture: its `using namespace testing` makes Field and Optional ambiguous in them
+#include "CharacterDatabase.h"
+#include "DatabaseEnv.h"
+#include "GameTime.h"
+#include "Mail.h"
+#include "Player.h"
+#include "PlayerSettings.h"
+#include "PlayerTaxi.h"
+#include "PreparedStatement.h"
+#include "SpellHistory.h"
+#include "Transaction.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
+#include "TestPlayer.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include <chrono>
+#include <cstdint>
+#include <sstream>
+#include <string>
+#include <variant>
+#include <vector>
+
+namespace
+{
+using namespace std::chrono_literals;
+
+class SaveProbePlayer : public TestPlayer
+{
+public:
+    using TestPlayer::TestPlayer;
+
+    void CallSaveMail(CharacterDatabaseTransaction trans) { _SaveMail(trans); }
+    void CallSaveEntryPoint(CharacterDatabaseTransaction trans) { _SaveEntryPoint(trans); }
+    void CallSavePlayerSettings(CharacterDatabaseTransaction trans) { _SavePlayerSettings(trans); }
+    void CallSaveCharacter(bool create, CharacterDatabaseTransaction trans) { _SaveCharacter(create, trans); }
+
+    void AddMailForTest(Mail* mail)
+    {
+        m_mail.push_back(mail);
+        m_mailsUpdated = true;
+    }
+
+    PlayerMails const& GetMailsForTest() const { return m_mail; }
+    bool IsMailsUpdatedForTest() const { return m_mailsUpdated; }
+
+    void SetEntryPointRawForTest(WorldLocation const& loc, uint32 taxi0, uint32 taxi1, uint32 mountSpell)
+    {
+        m_entryPointData.joinPos = loc;
+        m_entryPointData.taxiPath[0] = taxi0;
+        m_entryPointData.taxiPath[1] = taxi1;
+        m_entryPointData.mountSpell = mountSpell;
+    }
+
+    PlayerTaxi& GetTaxiForTest() { return m_taxi; }
+};
+
+std::vector<PreparedStatementBase const*> PreparedStatementsOf(CharacterDatabaseTransaction const& trans)
+{
+    std::vector<PreparedStatementBase const*> out;
+    for (SQLElementData const& elem : trans->GetQueriesForTest())
+    {
+        if (elem.type == SQL_ELEMENT_PREPARED)
+            out.push_back(std::get<PreparedStatementBase*>(elem.element));
+    }
+
+    return out;
+}
+
+std::vector<uint32> StatementIndicesOf(CharacterDatabaseTransaction const& trans)
+{
+    std::vector<uint32> out;
+    for (PreparedStatementBase const* stmt : PreparedStatementsOf(trans))
+        out.push_back(stmt->GetIndex());
+
+    return out;
+}
+
+class PlayerSaveOptimizationTest : public IntegrationTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        GameTime::UpdateGameTimers();
+
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 80);
+
+        Session = new WorldSession(4242, "SaveOptAcct", 0, nullptr, SEC_PLAYER, EXPANSION_WRATH_OF_THE_LICH_KING,
+            0, LOCALE_enUS, 0, false, false, 0);
+        Session->InitRBACDataForTest();
+        ProbePlayer = new SaveProbePlayer(Session);
+        ProbePlayer->ForceInitValues(7777);
+        Session->SetPlayer(ProbePlayer);
+        ProbePlayer->SetSession(Session);
+        ProbePlayer->SetName("SaveOpt");
+        ProbePlayer->SetMap(GetTestMap());
+        ProbePlayer->AddToWorld();
+        ProbePlayer->Relocate(10.0f, 20.0f, 30.0f, 1.5f);
+    }
+
+    void TearDown() override
+    {
+        ProbePlayer->RemoveFromWorld();
+        ProbePlayer->ResetMap();
+        ProbePlayer = nullptr;
+        Session = nullptr;
+
+        IntegrationTestFixture::TearDown();
+    }
+
+    SaveProbePlayer* ProbePlayer = nullptr;
+    WorldSession* Session = nullptr;
+};
+} // namespace
+
+TEST_F(PlayerSaveOptimizationTest, SaveTutorialsDataUsesSingleAsyncReplaceOnlyWhenChanged)
+{
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Session->SaveTutorialsData(trans);
+    EXPECT_TRUE(trans->GetQueriesForTest().empty());
+
+    Session->SetTutorialInt(0, 0x11223344u);
+    Session->SetTutorialInt(7, 0xAABBCCDDu);
+
+    Session->SaveTutorialsData(trans);
+    std::vector<PreparedStatementBase const*> stmts = PreparedStatementsOf(trans);
+    ASSERT_EQ(stmts.size(), 1u);
+    EXPECT_EQ(stmts[0]->GetIndex(), static_cast<uint32>(CHAR_REP_TUTORIALS));
+
+    auto const& params = stmts[0]->GetParameters();
+    ASSERT_GE(params.size(), 9u);
+    EXPECT_EQ(std::get<uint32>(params[0].data), 4242u);
+    EXPECT_EQ(std::get<uint32>(params[1].data), 0x11223344u);
+    EXPECT_EQ(std::get<uint32>(params[2].data), 0u);
+    EXPECT_EQ(std::get<uint32>(params[8].data), 0xAABBCCDDu);
+
+    // Second save without changes must emit nothing
+    CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
+    Session->SaveTutorialsData(trans2);
+    EXPECT_TRUE(trans2->GetQueriesForTest().empty());
+}
+
+TEST_F(PlayerSaveOptimizationTest, SaveMailSinglePassErasesDeletedAndPreservesOrder)
+{
+    auto makeMail = [](uint32 id, MailState state)
+    {
+        Mail* mail = new Mail{};
+        mail->messageID = id;
+        mail->state = state;
+        return mail;
+    };
+
+    ProbePlayer->AddMailForTest(makeMail(1, MAIL_STATE_DELETED));
+    ProbePlayer->AddMailForTest(makeMail(2, MAIL_STATE_UNCHANGED));
+    ProbePlayer->AddMailForTest(makeMail(3, MAIL_STATE_DELETED));
+    ProbePlayer->AddMailForTest(makeMail(4, MAIL_STATE_DELETED));
+    ProbePlayer->AddMailForTest(makeMail(5, MAIL_STATE_CHANGED));
+    ProbePlayer->AddMailForTest(makeMail(6, MAIL_STATE_UNCHANGED));
+    ProbePlayer->AddMailForTest(makeMail(7, MAIL_STATE_DELETED));
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveMail(trans);
+
+    EXPECT_FALSE(ProbePlayer->IsMailsUpdatedForTest());
+
+    PlayerMails const& remaining = ProbePlayer->GetMailsForTest();
+    ASSERT_EQ(remaining.size(), 3u);
+    EXPECT_EQ(remaining[0]->messageID, 2u);
+    EXPECT_EQ(remaining[1]->messageID, 5u);
+    EXPECT_EQ(remaining[1]->state, MAIL_STATE_UNCHANGED);
+    EXPECT_EQ(remaining[2]->messageID, 6u);
+}
+
+TEST_F(PlayerSaveOptimizationTest, SpellHistoryDirtyFlagSkipsUnchangedSavesAndTracksAllMutations)
+{
+    SpellHistory* history = ProbePlayer->GetSpellHistory();
+
+    // Fresh SpellHistory is clean
+    CharacterDatabaseTransaction trans0 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans0);
+    EXPECT_TRUE(trans0->GetQueriesForTest().empty());
+
+    // AddCooldown marks dirty
+    auto const futureEnd = GameTime::GetSystemTime() + 60s;
+    history->AddCooldown(133, 0, futureEnd, 0, GameTime::GetSystemTime());
+
+    CharacterDatabaseTransaction trans1 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans1);
+    EXPECT_EQ(StatementIndicesOf(trans1),
+        (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
+
+    // Immediately saving again without mutations skips DELETE + INSERT
+    CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans2);
+    EXPECT_TRUE(trans2->GetQueriesForTest().empty());
+
+    // ModifyCooldown marks dirty
+    history->ModifyCooldown(133, -5000);
+    CharacterDatabaseTransaction trans3 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans3);
+    EXPECT_EQ(StatementIndicesOf(trans3),
+        (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
+
+    // ResetCooldown marks dirty and writes DELETE only
+    history->ResetCooldown(133);
+    CharacterDatabaseTransaction trans4 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans4);
+    EXPECT_EQ(StatementIndicesOf(trans4), (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN }));
+
+    // ResetAllCooldowns on empty storage stays clean
+    history->ResetAllCooldowns();
+    CharacterDatabaseTransaction trans5 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans5);
+    EXPECT_TRUE(trans5->GetQueriesForTest().empty());
+
+    // Expiration via Update() marks dirty
+    history->AddCooldown(134, 0, GameTime::GetSystemTime() - 1s, 0, GameTime::GetSystemTime());
+    CharacterDatabaseTransaction trans6 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans6);
+    EXPECT_FALSE(trans6->GetQueriesForTest().empty());
+
+    history->Update();
+    CharacterDatabaseTransaction trans7 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans7);
+    EXPECT_EQ(StatementIndicesOf(trans7), (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN }));
+
+    // LoadFromDB with empty result must preserve dirty state from cooldowns added earlier during load
+    history->AddCooldown(135, 0, futureEnd, 0, GameTime::GetSystemTime());
+    history->LoadFromDB<Player>(PreparedQueryResult(nullptr));
+    CharacterDatabaseTransaction trans8 = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(trans8);
+    EXPECT_EQ(StatementIndicesOf(trans8),
+        (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
+}
+
+TEST_F(PlayerSaveOptimizationTest, EntryPointDirtyFlagSkipsUnchangedSaves)
+{
+    // Loaded valid entry point without mutations must not rewrite on save
+    ProbePlayer->SetEntryPointRawForTest(WorldLocation(0, 1.0f, 2.0f, 3.0f, 0.5f), 0, 0, 0);
+    CharacterDatabaseTransaction trans0 = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveEntryPoint(trans0);
+    EXPECT_TRUE(trans0->GetQueriesForTest().empty());
+
+    // SetEntryPoint marks dirty
+    ProbePlayer->SetEntryPoint();
+    CharacterDatabaseTransaction trans1 = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveEntryPoint(trans1);
+    EXPECT_EQ(StatementIndicesOf(trans1),
+        (std::vector<uint32>{ CHAR_DEL_PLAYER_ENTRY_POINT, CHAR_INS_PLAYER_ENTRY_POINT }));
+
+    // Second save without changes is skipped
+    CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveEntryPoint(trans2);
+    EXPECT_TRUE(trans2->GetQueriesForTest().empty());
+}
+
+TEST_F(PlayerSaveOptimizationTest, PlayerSettingsDirtyTrackingAndSerializationParity)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED)).WillByDefault(::testing::Return(true));
+
+    // Serialization byte-for-byte parity with legacy ostringstream output
+    EXPECT_EQ(PlayerSettingsStore::SerializeSettingsData({}), "");
+    EXPECT_EQ(PlayerSettingsStore::SerializeSettingsData({ PlayerSetting(0) }), "0 ");
+    EXPECT_EQ(
+        PlayerSettingsStore::SerializeSettingsData(
+            { PlayerSetting(7), PlayerSetting(0), PlayerSetting(4294967295u) }),
+        "7 0 4294967295 ");
+
+    // No settings modified -> clean save
+    CharacterDatabaseTransaction trans0 = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(trans0);
+    EXPECT_TRUE(trans0->GetQueriesForTest().empty());
+
+    // Updating a setting marks only that source dirty
+    ProbePlayer->UpdatePlayerSetting("src_a", 0, 5);
+    ProbePlayer->UpdatePlayerSetting("src_b", 1, 9);
+    CharacterDatabaseTransaction trans1 = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(trans1);
+    EXPECT_EQ(StatementIndicesOf(trans1),
+        (std::vector<uint32>{ CHAR_REP_CHAR_SETTINGS, CHAR_REP_CHAR_SETTINGS }));
+
+    // Re-writing the exact same value leaves settings clean
+    ProbePlayer->UpdatePlayerSetting("src_a", 0, 5);
+    CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(trans2);
+    EXPECT_TRUE(trans2->GetQueriesForTest().empty());
+
+    // Changing only src_b emits a single REPLACE for src_b
+    ProbePlayer->UpdatePlayerSetting("src_b", 1, 11);
+    CharacterDatabaseTransaction trans3 = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(trans3);
+    std::vector<PreparedStatementBase const*> stmts3 = PreparedStatementsOf(trans3);
+    ASSERT_EQ(stmts3.size(), 1u);
+    EXPECT_EQ(stmts3[0]->GetIndex(), static_cast<uint32>(CHAR_REP_CHAR_SETTINGS));
+    EXPECT_EQ(std::get<std::string>(stmts3[0]->GetParameters()[1].data), "src_b");
+    EXPECT_EQ(std::get<std::string>(stmts3[0]->GetParameters()[2].data), "0 11 ");
+}
+
+TEST_F(PlayerSaveOptimizationTest, SaveCharacterFormattingMatchesLegacyOStringStream)
+{
+    PlayerTaxi& taxi = ProbePlayer->GetTaxiForTest();
+    taxi.SetTaximaskNode(2);
+    taxi.SetTaximaskNode(23);
+    taxi.SetTaximaskNode(213);
+    taxi.SetFlightMasterFactionTemplateId(12);
+    taxi.AddTaxiDestination(2);
+    taxi.AddTaxiDestination(23);
+
+    ProbePlayer->SetUInt32Value(PLAYER_EXPLORED_ZONES_1 + 0, 0x00000001u);
+    ProbePlayer->SetUInt32Value(PLAYER_EXPLORED_ZONES_1 + 127, 0xFFFFFFFFu);
+    ProbePlayer->SetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID, 12345u);
+    ProbePlayer->SetUInt32Value(PLAYER__FIELD_KNOWN_TITLES, 0x55AAu);
+
+    // Build expected strings using legacy ostringstream logic
+    std::ostringstream expectedTaximask;
+    expectedTaximask << taxi;
+
+    std::ostringstream expectedExplored;
+    for (uint32 i = 0; i < PLAYER_EXPLORED_ZONES_SIZE; ++i)
+        expectedExplored << ProbePlayer->GetUInt32Value(PLAYER_EXPLORED_ZONES_1 + i) << ' ';
+
+    std::ostringstream expectedEquip;
+    for (uint32 i = 0; i < EQUIPMENT_SLOT_END * 2; ++i)
+        expectedEquip << ProbePlayer->GetUInt32Value(PLAYER_VISIBLE_ITEM_1_ENTRYID + i) << ' ';
+    for (uint32 i = INVENTORY_SLOT_BAG_START; i < INVENTORY_SLOT_BAG_END; ++i)
+        expectedEquip << "0 0 ";
+
+    std::ostringstream expectedTitles;
+    for (uint32 i = 0; i < KNOWN_TITLES_SIZE * 2; ++i)
+        expectedTitles << ProbePlayer->GetUInt32Value(PLAYER__FIELD_KNOWN_TITLES + i) << ' ';
+
+    EXPECT_EQ(taxi.SaveTaxiDestinationsToString(), "12 2 23 ");
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveCharacter(false, trans);
+
+    std::vector<PreparedStatementBase const*> stmts = PreparedStatementsOf(trans);
+    ASSERT_EQ(stmts.size(), 1u);
+    EXPECT_EQ(stmts[0]->GetIndex(), static_cast<uint32>(CHAR_UPD_CHARACTER));
+
+    auto const& params = stmts[0]->GetParameters();
+    // Collect all string parameters emitted by CHAR_UPD_CHARACTER in order:
+    // name, taximask, taxi_path, exploredZones, equipmentCache, knownTitles
+    std::vector<std::string> stringParams;
+    for (PreparedStatementData const& param : params)
+    {
+        if (std::holds_alternative<std::string>(param.data))
+            stringParams.push_back(std::get<std::string>(param.data));
+    }
+
+    ASSERT_EQ(stringParams.size(), 6u);
+    EXPECT_EQ(stringParams[0], "SaveOpt");
+    EXPECT_EQ(stringParams[1], expectedTaximask.str());
+    EXPECT_EQ(stringParams[2], "12 2 23 ");
+    EXPECT_EQ(stringParams[3], expectedExplored.str());
+    EXPECT_EQ(stringParams[4], expectedEquip.str());
+    EXPECT_EQ(stringParams[5], expectedTitles.str());
+}

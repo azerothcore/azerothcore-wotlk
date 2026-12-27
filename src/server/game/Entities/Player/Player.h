@@ -3150,8 +3150,10 @@ private:
 
     bool _wasOutdoor;
     bool _worldObjectUpdatePending = false;
+    bool _entryPointDirty = false;
 
     PlayerSettingMap m_charSettingsMap;
+    std::set<std::string> _dirtyCharSettings;
 
     Seconds m_creationTime;
 

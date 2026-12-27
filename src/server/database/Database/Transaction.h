@@ -89,7 +89,8 @@ public:
 
 protected:
     bool Execute() override;
-    int TryExecute();
+    bool ExecuteWithDeadlockRetry();
+    virtual int TryExecute();
     void CleanupOnFailure();
 
     std::shared_ptr<TransactionBase> m_trans;

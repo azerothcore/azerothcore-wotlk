@@ -17,6 +17,7 @@
 
 #include "ModuleDatabasePool.h"
 #include "AdhocStatement.h"
+#include "Duration.h"
 #include "Errors.h"
 #include "Log.h"
 #include "MySQLConnection.h"
@@ -92,6 +93,7 @@ uint32 ModuleDatabasePool::Open()
     _queue->Cancel();
     _connections[IDX_ASYNC].clear();
     _connections[IDX_SYNCH].clear();
+    _synchConnectionWaiter.Reset();
     _preparedStatementSize.clear();
     _queue->Reset();
 
@@ -275,7 +277,7 @@ void ModuleDatabasePool::DirectExecute(std::string_view sql)
 
     MySQLConnection* conn = GetFreeConnection();
     conn->Execute(sql);
-    conn->Unlock();
+    ReleaseConnection(conn);
 }
 
 void ModuleDatabasePool::DirectExecute(PreparedStatementBase* stmt)
@@ -288,7 +290,7 @@ void ModuleDatabasePool::DirectExecute(PreparedStatementBase* stmt)
 
     MySQLConnection* conn = GetFreeConnection();
     conn->Execute(stmt);
-    conn->Unlock();
+    ReleaseConnection(conn);
 
     delete stmt;
 }
@@ -300,7 +302,7 @@ QueryResult ModuleDatabasePool::Query(std::string_view sql)
 
     MySQLConnection* conn = GetFreeConnection();
     ResultSet* result = conn->Query(sql);
-    conn->Unlock();
+    ReleaseConnection(conn);
 
     // Mirror DatabaseWorkerPool<T>::Query semantics: nullptr for empty results,
     // and the first row loaded before the result is handed out.
@@ -323,7 +325,7 @@ PreparedQueryResult ModuleDatabasePool::Query(PreparedStatementBase* stmt)
 
     MySQLConnection* conn = GetFreeConnection();
     PreparedResultSet* result = conn->Query(stmt);
-    conn->Unlock();
+    ReleaseConnection(conn);
 
     //! Delete proxy-class. Not needed anymore
     delete stmt;
@@ -385,7 +387,7 @@ SQLQueryHolderCallback ModuleDatabasePool::DelayQueryHolder(std::shared_ptr<SQLQ
         MySQLConnection* conn = GetFreeConnection();
         task.SetConnection(conn);
         task.Execute();
-        conn->Unlock();
+        ReleaseConnection(conn);
 
         return { std::move(holder), std::move(result) };
     }
@@ -469,7 +471,7 @@ bool ModuleDatabasePool::TryDirectCommitTransaction(std::shared_ptr<TransactionB
     int errorCode = conn->ExecuteTransaction(transaction);
     if (!errorCode)
     {
-        conn->Unlock();
+        ReleaseConnection(conn);
         return true;
     }
 
@@ -479,18 +481,26 @@ bool ModuleDatabasePool::TryDirectCommitTransaction(std::shared_ptr<TransactionB
     if (errorCode == ER_LOCK_DEADLOCK)
     {
         uint8 constexpr loopBreaker = 5;
+        Milliseconds backoff = 5ms;
         for (uint8 i = 0; i < loopBreaker; ++i)
         {
-            if (!conn->ExecuteTransaction(transaction))
+            std::this_thread::sleep_for(backoff);
+            backoff *= 2;
+
+            errorCode = conn->ExecuteTransaction(transaction);
+            if (!errorCode)
             {
                 committed = true;
                 break;
             }
+
+            if (errorCode != ER_LOCK_DEADLOCK)
+                break;
         }
     }
 
     transaction->Cleanup();
-    conn->Unlock();
+    ReleaseConnection(conn);
     return committed;
 }
 
@@ -501,7 +511,7 @@ void ModuleDatabasePool::KeepAlive()
         if (conn->LockIfReady())
         {
             conn->Ping();
-            conn->Unlock();
+            ReleaseConnection(conn.get());
         }
     }
 
@@ -539,23 +549,18 @@ MySQLConnection* ModuleDatabasePool::GetFreeConnection()
     }
 #endif
 
-    uint8 i = 0;
-    auto const num_cons = _connections[IDX_SYNCH].size();
-    MySQLConnection* connection = nullptr;
-
-    //! Block forever until a connection is free
-    for (;;)
+    return _synchConnectionWaiter.Acquire(_connections[IDX_SYNCH], [](MySQLConnection* candidate)
     {
-        connection = _connections[IDX_SYNCH][++i % num_cons].get();
-        //! Must be matched with connection->Unlock() or you will get deadlocks
-        if (connection->LockIfReady())
-            break;
+        return candidate->LockIfReady();
+    });
+}
 
-        if (i % num_cons == 0)
-            std::this_thread::yield();
-    }
-
-    return connection;
+void ModuleDatabasePool::ReleaseConnection(MySQLConnection* connection)
+{
+    _synchConnectionWaiter.Release([connection]
+    {
+        connection->Unlock();
+    });
 }
 
 MySQLConnectionInfo const* ModuleDatabasePool::GetConnectionInfo() const
