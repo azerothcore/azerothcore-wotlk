@@ -17,6 +17,10 @@
 
 #include "Config.h"
 #include "Creature.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -449,15 +453,39 @@ void Player::UpdateAttackPowerAndDamage(bool ranged)
                                 if (!proto)
                                     continue;
 
-                                uint32 ap = proto->getFeralBonus();
-                                // Get AP Bonuses from weapon
-                                for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
-                                {
-                                    if (i >= proto->StatsCount)
-                                        break;
+                                ScalingStatDistributionEntry const* ssd = proto->ScalingStatDistribution
+                                    ? sScalingStatDistributionStore.LookupEntry(proto->ScalingStatDistribution)
+                                    : nullptr;
+                                uint32 ssdLevel = GetLevel();
+                                if (ssd && ssdLevel > ssd->MaxLevel)
+                                    ssdLevel = ssd->MaxLevel;
 
-                                    if (proto->ItemStat[i].ItemStatType == ITEM_MOD_ATTACK_POWER)
-                                        ap += proto->ItemStat[i].ItemStatValue;
+                                ScalingStatValuesEntry const* ssv = proto->ScalingStatValue
+                                    ? sScalingStatValuesStore.LookupEntry(ssdLevel)
+                                    : nullptr;
+                                int32 dpsMod = ssv ? int32(ssv->getDPSMod(proto->ScalingStatValue)) : 0;
+                                uint32 ap = proto->getFeralBonus(dpsMod);
+
+                                // Get AP Bonuses from weapon
+                                if (ssv && ssd)
+                                {
+                                    uint32 ssdMult = ssv->getssdMultiplier(proto->ScalingStatValue);
+                                    for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+                                    {
+                                        if (ssd->StatMod[i] == int32(ITEM_MOD_ATTACK_POWER))
+                                            ap += (ssdMult * ssd->Modifier[i]) / 10000;
+                                    }
+                                }
+                                else
+                                {
+                                    for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+                                    {
+                                        if (i >= proto->StatsCount)
+                                            break;
+
+                                        if (proto->ItemStat[i].ItemStatType == ITEM_MOD_ATTACK_POWER)
+                                            ap += proto->ItemStat[i].ItemStatValue;
+                                    }
                                 }
 
                                 // Get AP Bonuses from weapon spells
