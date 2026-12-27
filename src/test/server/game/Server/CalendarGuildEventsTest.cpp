@@ -611,16 +611,22 @@ TEST_F(CalendarGuildEventsTest, CopyEventSendsCopyToCopierAfterInvitesAndAllowsM
     CalendarInvite* copiedOldCreator = sCalendarMgr->GetEventInviteForPlayer(header.EventId, Leader->GetGUID());
     ASSERT_NE(copiedOldCreator, nullptr);
     EXPECT_EQ(copiedOldCreator->GetRank(), CALENDAR_RANK_PLAYER);
+    EXPECT_EQ(copiedOldCreator->GetSenderGUID(), Officer->GetGUID());
 
     CalendarInvite* copiedMember = sCalendarMgr->GetEventInviteForPlayer(header.EventId, Member->GetGUID());
     ASSERT_NE(copiedMember, nullptr);
     EXPECT_EQ(copiedMember->GetStatus(), CALENDAR_STATUS_DECLINED);
     EXPECT_EQ(copiedMember->GetStatusTime(), memberStatusTime);
+    EXPECT_EQ(copiedMember->GetSenderGUID(), Officer->GetGUID());
 }
 
 TEST_F(CalendarGuildEventsTest, CopyGuildAnnouncementAndGuildEventAlertGuildAndReplyToCopier)
 {
     CalendarGuildTestGuild* guild = CreateStandardGuild(605);
+    TestPlayer* unsignedMember = CreatePlayerInAccessor(8305, "Calunsigned");
+    guild->AddMemberForTest(unsignedMember->GetGUID(), GR_VETERAN);
+    unsignedMember->SetUInt32Value(PLAYER_GUILDID, guild->GetId());
+
     CalendarEvent* ann = CreateEvent(Leader, CALENDAR_FLAG_WITHOUT_INVITES, guild->GetId(), "Guild Notice");
 
     CalendarGuildPacketCapture::Sent.clear();
@@ -676,14 +682,59 @@ TEST_F(CalendarGuildEventsTest, CopyGuildAnnouncementAndGuildEventAlertGuildAndR
     CalendarInvite* copiedMember = sCalendarMgr->GetEventInviteForPlayer(guildHeader.EventId, Member->GetGUID());
     ASSERT_NE(copiedMember, nullptr);
     EXPECT_EQ(copiedMember->GetStatus(), CALENDAR_STATUS_SIGNED_UP);
+    EXPECT_EQ(copiedMember->GetSenderGUID(), Member->GetGUID());
 
+    // Signed-up guild members receive their own copied invite; unsigned guild members receive Not Signed Up
     auto memberGuildAlerts = PacketsFor(Member, SMSG_CALENDAR_EVENT_INVITE_ALERT);
     ASSERT_EQ(memberGuildAlerts.size(), 1u);
-    EXPECT_EQ(ParseInviteAlert(memberGuildAlerts[0]).Status, CALENDAR_STATUS_NOT_SIGNED_UP);
+    ParsedInviteAlert memberAlert = ParseInviteAlert(memberGuildAlerts[0]);
+    EXPECT_EQ(memberAlert.InviteId, copiedMember->GetInviteId());
+    EXPECT_EQ(memberAlert.Status, CALENDAR_STATUS_SIGNED_UP);
+    EXPECT_EQ(memberAlert.Rank, CALENDAR_RANK_PLAYER);
+    EXPECT_EQ(memberAlert.Sender, Member->GetGUID());
+
+    auto leaderGuildAlerts = PacketsFor(Leader, SMSG_CALENDAR_EVENT_INVITE_ALERT);
+    ASSERT_EQ(leaderGuildAlerts.size(), 1u);
+    ParsedInviteAlert leaderAlert = ParseInviteAlert(leaderGuildAlerts[0]);
+    EXPECT_EQ(leaderAlert.InviteId, copiedOldCreator->GetInviteId());
+    EXPECT_EQ(leaderAlert.Status, CALENDAR_STATUS_CONFIRMED);
+    EXPECT_EQ(leaderAlert.Rank, CALENDAR_RANK_PLAYER);
+
+    auto unsignedAlerts = PacketsFor(unsignedMember, SMSG_CALENDAR_EVENT_INVITE_ALERT);
+    ASSERT_EQ(unsignedAlerts.size(), 1u);
+    ParsedInviteAlert unsignedAlert = ParseInviteAlert(unsignedAlerts[0]);
+    EXPECT_EQ(unsignedAlert.InviteId, 0u);
+    EXPECT_EQ(unsignedAlert.Status, CALENDAR_STATUS_NOT_SIGNED_UP);
+    EXPECT_EQ(unsignedAlert.Rank, CALENDAR_RANK_PLAYER);
 
     auto outsiderGuildAlerts = PacketsFor(Outsider, SMSG_CALENDAR_EVENT_INVITE_ALERT);
     ASSERT_EQ(outsiderGuildAlerts.size(), 1u);
-    EXPECT_EQ(ParseInviteAlert(outsiderGuildAlerts[0]).Status, CALENDAR_STATUS_ACCEPTED);
+    ParsedInviteAlert outsiderAlert = ParseInviteAlert(outsiderGuildAlerts[0]);
+    EXPECT_EQ(outsiderAlert.Status, CALENDAR_STATUS_ACCEPTED);
+    EXPECT_EQ(outsiderAlert.Sender, Officer->GetGUID());
+}
+
+TEST_F(CalendarGuildEventsTest, GuildEventWithMissingGuildDoesNotTreatUnguildedPlayerAsMember)
+{
+    TestPlayer* unguildedGuest = CreatePlayerInAccessor(8306, "Calnoguild");
+    CalendarEvent* orphanGuildEv = CreateEvent(Outsider, CALENDAR_FLAG_GUILD_EVENT, 0, "Orphan Guild Event");
+    AddInvite(orphanGuildEv, Outsider, Outsider, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER);
+
+    CalendarGuildPacketCapture::Sent.clear();
+    CalendarInvite* guestInv = AddInvite(orphanGuildEv, unguildedGuest, Outsider, CALENDAR_STATUS_INVITED,
+        CALENDAR_RANK_PLAYER);
+
+    auto guestAddAlerts = PacketsFor(unguildedGuest, SMSG_CALENDAR_EVENT_INVITE_ALERT);
+    ASSERT_EQ(guestAddAlerts.size(), 1u);
+    EXPECT_EQ(ParseInviteAlert(guestAddAlerts[0]).EventId, orphanGuildEv->GetEventId());
+
+    CalendarGuildPacketCapture::Sent.clear();
+    sCalendarMgr->RemoveInvite(guestInv->GetInviteId(), orphanGuildEv->GetEventId(), Outsider->GetGUID());
+
+    EXPECT_EQ(PacketsFor(unguildedGuest, SMSG_CALENDAR_EVENT_INVITE_REMOVED_ALERT).size(), 1u);
+    auto guestRemovals = PacketsFor(unguildedGuest, SMSG_CALENDAR_EVENT_INVITE_REMOVED);
+    ASSERT_EQ(guestRemovals.size(), 1u);
+    EXPECT_EQ(ParseInviteRemoved(guestRemovals[0]).Flags & CALENDAR_FLAG_GUILD_EVENT, 0u);
 }
 
 TEST_F(CalendarGuildEventsTest, RefusedGuildMasterLeaveKeepsGuildCalendarEventsAndSignups)

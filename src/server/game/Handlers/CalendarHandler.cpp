@@ -549,30 +549,36 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
             if (oldInvites.size() > 1)
                 trans = CharacterDatabase.BeginTransaction();
 
-            bool hasOwnerInvite = false;
+            CalendarInvite* ownerInvite = nullptr;
             for (CalendarInvite const* oldInvite : oldInvites)
             {
                 CalendarInvite* invite = new CalendarInvite(*oldInvite, sCalendarMgr->GetFreeInviteId(),
                     newEvent->GetEventId());
                 if (invite->GetInviteeGUID() == guid)
                 {
-                    hasOwnerInvite = true;
+                    invite->SetSenderGUID(guid);
                     invite->SetStatus(CALENDAR_STATUS_CONFIRMED);
                     invite->SetRank(CALENDAR_RANK_OWNER);
+                    ownerInvite = invite;
+                    continue;
                 }
-                else if (invite->GetRank() == CALENDAR_RANK_OWNER)
+
+                if (!newEvent->IsGuildEvent() || invite->GetSenderGUID() != invite->GetInviteeGUID())
+                    invite->SetSenderGUID(guid);
+
+                if (invite->GetRank() == CALENDAR_RANK_OWNER)
                     invite->SetRank(CALENDAR_RANK_PLAYER);
 
                 sCalendarMgr->AddInvite(newEvent, invite, trans);
             }
 
-            if (!hasOwnerInvite)
-            {
+            if (!ownerInvite)
                 // 946684800 is 01/01/2000 00:00:00 - default response time
-                CalendarInvite* ownerInvite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(),
-                    newEvent->GetEventId(), guid, guid, 946684800, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER, "");
-                sCalendarMgr->AddInvite(newEvent, ownerInvite, trans);
-            }
+                ownerInvite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), newEvent->GetEventId(), guid, guid,
+                    946684800, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER, "");
+
+            // Added last so guild members' copied invites are already stored before the guild alert goes out
+            sCalendarMgr->AddInvite(newEvent, ownerInvite, trans);
 
             if (oldInvites.size() > 1)
                 CharacterDatabase.CommitTransaction(trans);
@@ -708,8 +714,9 @@ void WorldSession::HandleCalendarEventInvite(WorldPacket& recvData)
         }
 
         // 946684800 is 01/01/2000 00:00:00 - default response time
-        CalendarInvite* invite = new CalendarInvite(inviteId, 0, inviteeGuid, playerGuid, 946684800, CALENDAR_STATUS_INVITED, CALENDAR_RANK_PLAYER, "");
-        sCalendarMgr->SendCalendarEventInvite(*invite);
+        CalendarInvite invite(inviteId, 0, inviteeGuid, playerGuid, 946684800, CALENDAR_STATUS_INVITED,
+            CALENDAR_RANK_PLAYER, "");
+        sCalendarMgr->SendCalendarEventInvite(invite);
     }
 }
 
