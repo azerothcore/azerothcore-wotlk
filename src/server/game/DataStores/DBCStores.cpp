@@ -113,6 +113,7 @@ DBCStorage <ItemRandomSuffixEntry> sItemRandomSuffixStore(ItemRandomSuffixfmt);
 DBCStorage <ItemSetEntry> sItemSetStore(ItemSetEntryfmt);
 
 DBCStorage <LFGDungeonEntry> sLFGDungeonStore(LFGDungeonEntryfmt);
+DBCStorage <LFGDungeonExpansionEntry> sLFGDungeonExpansionStore(LFGDungeonExpansionEntryfmt);
 DBCStorage <LightEntry> sLightStore(LightEntryfmt);
 DBCStorage <LiquidTypeEntry> sLiquidTypeStore(LiquidTypefmt);
 DBCStorage <LockEntry> sLockStore(LockEntryfmt);
@@ -339,6 +340,7 @@ void LoadDBCStores(std::string const& dataPath)
     LOAD_DBC(sItemRandomSuffixStore,                "ItemRandomSuffix.dbc",                 "itemrandomsuffix_dbc");
     LOAD_DBC(sItemSetStore,                         "ItemSet.dbc",                          "itemset_dbc");
     LOAD_DBC(sLFGDungeonStore,                      "LFGDungeons.dbc",                      "lfgdungeons_dbc");
+    LOAD_DBC(sLFGDungeonExpansionStore,             "LFGDungeonExpansion.dbc",              nullptr);
     LOAD_DBC(sLightStore,                           "Light.dbc",                            "light_dbc");
     LOAD_DBC(sLiquidTypeStore,                      "LiquidType.dbc",                       "liquidtype_dbc");
     LOAD_DBC(sLockStore,                            "Lock.dbc",                             "lock_dbc");
@@ -885,6 +887,15 @@ LFGDungeonEntry const* GetLFGDungeon(uint32 mapId, Difficulty difficulty)
         if (dungeon->MapID == uint32(mapId) && Difficulty(dungeon->Difficulty) == difficulty)
             return dungeon;
     }
+
+    return nullptr;
+}
+
+LFGDungeonExpansionEntry const* GetLFGDungeonExpansion(uint32 lfgId, uint8 expansion)
+{
+    for (LFGDungeonExpansionEntry const* entry : sLFGDungeonExpansionStore)
+        if (entry->LfgId == lfgId && entry->ExpansionLevel == expansion)
+            return entry;
 
     return nullptr;
 }

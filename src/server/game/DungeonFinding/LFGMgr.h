@@ -30,6 +30,7 @@
 
 class Group;
 class LFGProposalAndRewardTest;
+class LFGRaidBrowserAndLevelsTest;
 class Player;
 class Quest;
 class WorldLocation;
@@ -446,6 +447,7 @@ namespace lfg
     {
         friend class LFGQueueJoinTest;
         friend class ::LFGProposalAndRewardTest;
+        friend class ::LFGRaidBrowserAndLevelsTest;
 
     private:
         LFGMgr();
