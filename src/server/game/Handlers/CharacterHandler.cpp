@@ -537,6 +537,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
                 Field* field = result->Fetch();
                 uint8 accRace = field[1].Get<uint8>();
+                haveSameRace = (createInfo->Race == accRace);
 
                 if (checkDeathKnightReqs)
                 {
@@ -2274,7 +2275,7 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
 
     if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass))
     {
-        SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
+        SendCharFactionChange(CHAR_CREATE_RESTRICTED_RACECLASS, factionChangeInfo.get());
         return;
     }
 
@@ -2345,6 +2346,12 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     if (factionChangeInfo->FactionChange == (Player::TeamIdForRace(oldRace) == newTeam))
     {
         SendCharFactionChange(factionChangeInfo->FactionChange ? CHAR_CREATE_CHARACTER_SWAP_FACTION : CHAR_CREATE_CHARACTER_RACE_ONLY, factionChangeInfo.get());
+        return;
+    }
+
+    if (factionChangeInfo->Race == oldRace)
+    {
+        SendCharFactionChange(CHAR_CREATE_CHARACTER_CHOOSE_RACE, factionChangeInfo.get());
         return;
     }
 
