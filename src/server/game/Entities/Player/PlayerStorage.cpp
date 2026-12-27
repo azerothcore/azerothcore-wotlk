@@ -3072,6 +3072,7 @@ void Player::RemoveItem(uint8 bag, uint8 slot, bool update)
                 if (slot == EQUIPMENT_SLOT_MAINHAND)
                 {
                     UpdateExpertise(BASE_ATTACK);
+                    UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
                 }
                 else if (slot == EQUIPMENT_SLOT_OFFHAND)
                 {
@@ -3227,6 +3228,8 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
             }
 
             m_items[slot] = nullptr;
+            if (slot == EQUIPMENT_SLOT_MAINHAND)
+                UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
         }
         else if (Bag* pBag = GetBagByPos(bag))
             pBag->RemoveItem(slot, update);
