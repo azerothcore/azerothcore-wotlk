@@ -176,7 +176,8 @@ enum QuestSpecialFlags
     QUEST_SPECIAL_FLAGS_SPEAKTO                 = 0x0400,   // Internal flag computed only
     QUEST_SPECIAL_FLAGS_KILL                    = 0x0800,   // Internal flag computed only
     QUEST_SPECIAL_FLAGS_TIMED                   = 0x1000,   // Internal flag computed only
-    QUEST_SPECIAL_FLAGS_PLAYER_KILL             = 0x2000    // Internal flag computed only
+    QUEST_SPECIAL_FLAGS_PLAYER_KILL             = 0x2000,   // Internal flag computed only
+    QUEST_SPECIAL_FLAGS_COMPLETED_AT_START      = 0x4000    // Internal flag computed only
 };
 
 struct QuestLocale
