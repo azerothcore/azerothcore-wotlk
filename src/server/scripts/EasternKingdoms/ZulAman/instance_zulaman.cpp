@@ -20,6 +20,7 @@
 #include "Player.h"
 #include "TemporarySummon.h"
 #include "WorldStateDefines.h"
+#include "WorldStatePackets.h"
 #include "zulaman.h"
 
 enum Misc
@@ -116,6 +117,13 @@ public:
                 RandVendor[i] = NOT_STARTED;
 
             StorePersistentData(DATA_TIMED_RUN, 0);
+        }
+
+        void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
+        {
+            uint32 const timer = GetPersistentData(DATA_TIMED_RUN);
+            packet.Worldstates.emplace_back(WORLD_STATE_ZUL_AMAN_SHOW_TIMER, timer ? 1 : 0);
+            packet.Worldstates.emplace_back(WORLD_STATE_ZUL_AMAN_TIME_TO_SACRIFICE, timer);
         }
 
         void OnPlayerEnter(Player* /*player*/) override

@@ -19,8 +19,9 @@
 #include "InstanceMapScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
-#include "WorldStateDefines.h"
 #include "violet_hold.h"
+#include "WorldStateDefines.h"
+#include "WorldStatePackets.h"
 
 enum VHYells
 {
@@ -453,19 +454,17 @@ public:
             }
         }
 
+        void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
+        {
+            packet.Worldstates.emplace_back(WORLD_STATE_VIOLET_HOLD_SHOW, _encounterStatus == IN_PROGRESS ? 1 : 0);
+            packet.Worldstates.emplace_back(WORLD_STATE_VIOLET_HOLD_PRISON_STATE, _gateHealth);
+            packet.Worldstates.emplace_back(WORLD_STATE_VIOLET_HOLD_WAVE_COUNT, _waveCount);
+        }
+
         void OnPlayerEnter(Player* plr) override
         {
-            if (_encounterStatus == IN_PROGRESS)
-            {
-                if (DoNeedCleanup(plr->IsAlive()))
-                    InstanceCleanup();
-
-                plr->SendUpdateWorldState(WORLD_STATE_VIOLET_HOLD_SHOW, 1);
-                plr->SendUpdateWorldState(WORLD_STATE_VIOLET_HOLD_PRISON_STATE, (uint32)_gateHealth);
-                plr->SendUpdateWorldState(WORLD_STATE_VIOLET_HOLD_WAVE_COUNT, (uint32)_waveCount);
-            }
-            else
-                plr->SendUpdateWorldState(WORLD_STATE_VIOLET_HOLD_SHOW, 0);
+            if (_encounterStatus == IN_PROGRESS && DoNeedCleanup(plr->IsAlive()))
+                InstanceCleanup();
         }
 
         bool DoNeedCleanup(bool enter)

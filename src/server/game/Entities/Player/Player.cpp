@@ -8810,7 +8810,9 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
         packet.Worldstates.emplace_back(WORLD_STATE_OPVP_NA_UI_GUARDS_LEFT, 15);
     }
 
-    if (Player::bgZoneIdToFillWorldStates.find(zoneId) != Player::bgZoneIdToFillWorldStates.end())
+    if (instance)
+        instance->FillInitialWorldStates(packet);
+    else if (Player::bgZoneIdToFillWorldStates.find(zoneId) != Player::bgZoneIdToFillWorldStates.end())
     {
         Player::bgZoneIdToFillWorldStates[zoneId](battleground, packet);
     }
@@ -9326,84 +9328,6 @@ void Player::SendInitWorldStates(uint32 zoneId, uint32 areaId)
                     packet.Worldstates.emplace_back(WORLD_STATE_BATTLEGROUND_IC_WORKSHOP_UNCONTROLLED, 1);
                     packet.Worldstates.emplace_back(WORLD_STATE_BATTLEGROUND_IC_UNK, 1);
                     packet.Worldstates.emplace_back(WORLD_STATE_BATTLEGROUND_IC_HORDE_KEEP_CONTROLLED_H, 1);
-                }
-                break;
-            case AREA_THE_RUBY_SANCTUM:
-                if (instance)
-                    instance->FillInitialWorldStates(packet);
-                else
-                {
-                    packet.Worldstates.reserve(3);
-                    packet.Worldstates.emplace_back(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_MATERIAL, 50);
-                    packet.Worldstates.emplace_back(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TWILIGHT, 50);
-                    packet.Worldstates.emplace_back(WORLD_STATE_RUBY_SANCTUM_CORPOREALITY_TOGGLE, 0);
-                }
-                break;
-            case AREA_ICECROWN_CITADEL:
-                if (instance && mapId == MAP_ICECROWN_CITADEL)
-                    instance->FillInitialWorldStates(packet);
-                else
-                {
-                    packet.Worldstates.reserve(5);
-                    packet.Worldstates.emplace_back(WORLD_STATE_ICECROWN_CITADEL_SHOW_TIMER, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_ICECROWN_CITADEL_EXECUTION_TIME, 30);
-                    packet.Worldstates.emplace_back(WORLD_STATE_ICECROWN_CITADEL_SHOW_ATTEMPTS, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_ICECROWN_CITADEL_ATTEMPTS_REMAINING, 50);
-                    packet.Worldstates.emplace_back(WORLD_STATE_ICECROWN_CITADEL_ATTEMPTS_MAX, 50);
-                }
-                break;
-            case AREA_THE_CULLING_OF_STRATHOLME:
-                if (instance && mapId == MAP_THE_CULLING_OF_STRATHOLME)
-                    instance->FillInitialWorldStates(packet);
-                else
-                {
-                    packet.Worldstates.reserve(5);
-                    packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_SHOW_CRATES, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_CRATES_REVEALED, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_WAVE_COUNT, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_TIME_GUARDIAN, 25);
-                    packet.Worldstates.emplace_back(WORLD_STATE_CULLING_OF_STRATHOLME_TIME_GUARDIAN_SHOW, 0);
-                }
-                break;
-            case AREA_THE_OCULUS:
-                if (instance && mapId == MAP_THE_OCULUS)
-                    instance->FillInitialWorldStates(packet);
-                else
-                {
-                    packet.Worldstates.reserve(2);
-                    packet.Worldstates.emplace_back(WORLD_STATE_OCULUS_CENTRIFUGE_CONSTRUCT_SHOW, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_OCULUS_CENTRIFUGE_CONSTRUCT_AMOUNT, 0);
-                }
-                break;
-            case AREA_ULDUAR:
-                if (instance && mapId == MAP_ULDUAR)
-                    instance->FillInitialWorldStates(packet);
-                else
-                {
-                    packet.Worldstates.reserve(2);
-                    packet.Worldstates.emplace_back(WORLD_STATE_ULDUAR_ALGALON_TIMER_ENABLED, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_ULDUAR_ALGALON_DESPAWN_TIMER, 0);
-                }
-                break;
-            case AREA_THE_VIOLET_HOLD:
-                if (instance)
-                    instance->FillInitialWorldStates(packet);
-                else
-                {
-                    packet.Worldstates.reserve(3);
-                    packet.Worldstates.emplace_back(WORLD_STATE_VIOLET_HOLD_SHOW, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_VIOLET_HOLD_PRISON_STATE, 100);
-                    packet.Worldstates.emplace_back(WORLD_STATE_VIOLET_HOLD_WAVE_COUNT, 0);
-                }
-                break;
-            case AREA_HALLS_OF_REFLECTION:
-                if (instance && mapId == MAP_HALLS_OF_REFLECTION)
-                    instance->FillInitialWorldStates(packet);
-                else
-                {
-                    packet.Worldstates.reserve(2);
-                    packet.Worldstates.emplace_back(WORLD_STATE_HALLS_OF_REFLECTION_WAVES_ENABLED, 0);
-                    packet.Worldstates.emplace_back(WORLD_STATE_HALLS_OF_REFLECTION_WAVE_COUNT, 0);
                 }
                 break;
             case AREA_PLAGUELANDS_THE_SCARLET_ENCLAVE: // (DK starting zone)
