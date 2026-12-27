@@ -16,17 +16,17 @@
  */
 
 #include "AreaDefines.h"
+#include "ArenaSeasonMgr.h"
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
-#include "ArenaSeasonMgr.h"
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "Chat.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"
-#include "LFGMgr.h"
 #include "Language.h"
+#include "LFGMgr.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -416,7 +416,7 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPacket& recvData)
 
     // GetCharm() validates the charmed unit still exists and clears a stale reference,
     // unlike GetCharmGUID(); a despawned vehicle must not permanently block BG entry.
-    if (_player->GetCharm() || _player->IsInCombat())
+    if (action && (_player->GetCharm() || _player->IsInCombat()))
     {
         ChatHandler(_player->GetSession()).SendNotification(LANG_YOU_IN_COMBAT);
         return;
