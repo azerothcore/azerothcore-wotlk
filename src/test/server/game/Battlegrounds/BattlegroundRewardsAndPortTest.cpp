@@ -136,6 +136,15 @@ protected:
         if (q.m_QueuedPlayers.count(TestChar->GetGUID()))
             q.RemovePlayer(TestChar->GetGUID(), true);
 
+        if (Mate)
+        {
+            if (q.m_QueuedPlayers.count(Mate->GetGUID()))
+                q.RemovePlayer(Mate->GetGUID(), true);
+
+            ObjectAccessor::RemoveObject<Player>(Mate);
+            Mate->RemoveFromWorld();
+        }
+
         TestChar->RemoveBattlegroundQueueId(BATTLEGROUND_QUEUE_WS);
         if (InObjectAccessor)
             ObjectAccessor::RemoveObject<Player>(TestChar);
@@ -217,6 +226,7 @@ protected:
     }
 
     TestPlayer* TestChar = nullptr;
+    TestPlayer* Mate = nullptr;
     bool InObjectAccessor = false;
 private:
     IWorld* _originalWorld = nullptr;
@@ -304,4 +314,49 @@ TEST_F(BattlegroundRewardsAndPortTest, BattlefieldPortAllowsLeaveQueueInCombatAn
     EXPECT_FALSE(TestChar->InBattlegroundQueue());
     ASSERT_EQ(BgPacketCapture::Packets.size(), 1u);
     EXPECT_EQ(BgPacketCapture::Packets[0].GetOpcode(), SMSG_BATTLEFIELD_STATUS);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlegroundRewardsAndPortTest, LeaveQueueSendsTheMembersTheirOwnSlot)
+{
+    if (!LoadBattlegroundDBCs())
+        GTEST_SKIP() << "AC_DATA_DIR client DBCs not available";
+
+    Battleground wsgTemplate;
+    RegisterBgTemplate(wsgTemplate, BATTLEGROUND_WS, TEST_WSG_MAP_ID);
+    PvPDifficultyEntry const* bracket = GetBattlegroundBracketByLevel(TEST_WSG_MAP_ID, 80);
+    ASSERT_NE(bracket, nullptr);
+
+    auto* mateSession = new WorldSession(90812, "BgMate", 0, nullptr, SEC_PLAYER,
+        EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
+    mateSession->InitRBACDataForTest();
+    auto* mate = new TestPlayer(mateSession);
+    Mate = mate;
+    mate->ForceInitValues(90812);
+    mateSession->SetPlayer(mate);
+    mate->SetMap(TestChar->GetMap());
+    mate->AddToWorld();
+    ObjectAccessor::AddObject<Player>(mate);
+    ObjectAccessor::AddObject<Player>(TestChar);
+    InObjectAccessor = true;
+
+    auto& queue = sBattlegroundMgr->GetBattlegroundQueue(BATTLEGROUND_QUEUE_WS);
+    GroupQueueInfo* info = queue.AddGroup(TestChar, nullptr, BATTLEGROUND_WS, bracket, 0, false, false, 0, 0);
+    info->Players.insert(mate->GetGUID());
+    queue.m_QueuedPlayers[mate->GetGUID()] = info;
+    ASSERT_EQ(TestChar->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_WS), 0u);
+    ASSERT_EQ(mate->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_AB), 0u);
+    ASSERT_EQ(mate->AddBattlegroundQueueId(BATTLEGROUND_QUEUE_WS), 1u);
+
+    BgPacketCapture::Session = mateSession;
+    SendPort(0);
+
+    EXPECT_FALSE(mate->InBattlegroundQueueForBattlegroundQueueType(BATTLEGROUND_QUEUE_WS));
+    EXPECT_EQ(BgPacketCapture::Packets.size(), 1u);
+    if (!BgPacketCapture::Packets.empty())
+    {
+        uint32 slot = 99;
+        BgPacketCapture::Packets[0] >> slot;
+        EXPECT_EQ(slot, 1u);
+    }
 }
