@@ -4057,16 +4057,21 @@ bool Player::HasActiveSpell(uint32 spell) const
     return (itr != m_spells.end() && itr->second->State != PLAYERSPELL_REMOVED && itr->second->Active && itr->second->IsInSpec(m_activeSpec));
 }
 
+OverrideSpellDataEntry const* Player::GetOverrideSpellData() const
+{
+    uint16 overrideId = GetUInt16Value(PLAYER_FIELD_BYTES2, PLAYER_BYTES_2_OVERRIDE_SPELLS_UINT16_OFFSET);
+    if (!overrideId)
+        return nullptr;
+
+    return sOverrideSpellDataStore.LookupEntry(overrideId);
+}
+
 bool Player::HasOverrideSpell(uint32 spell) const
 {
     if (!spell)
         return false;
 
-    uint16 overrideId = GetUInt16Value(PLAYER_FIELD_BYTES2, PLAYER_BYTES_2_OVERRIDE_SPELLS_UINT16_OFFSET);
-    if (!overrideId)
-        return false;
-
-    OverrideSpellDataEntry const* overrideSpells = sOverrideSpellDataStore.LookupEntry(overrideId);
+    OverrideSpellDataEntry const* overrideSpells = GetOverrideSpellData();
     if (!overrideSpells)
         return false;
 

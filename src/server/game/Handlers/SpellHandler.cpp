@@ -235,6 +235,15 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
         return;
     }
 
+    if (OverrideSpellDataEntry const* overrideSpells = pUser->GetOverrideSpellData())
+    {
+        if (!(overrideSpells->flags & OVERRIDE_SPELL_DATA_FLAG_ALLOW_ITEMS))
+        {
+            pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, pItem, nullptr);
+            return;
+        }
+    }
+
     // some item classes can be used only in equipped state
     if (proto->InventoryType != INVTYPE_NON_EQUIP && !pItem->IsEquipped())
     {
@@ -346,6 +355,16 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
         pUser->SendEquipError(EQUIP_ERR_YOU_ARE_DEAD, item, nullptr);
         pUser->SendLootRelease(item->GetGUID());
         return;
+    }
+
+    if (OverrideSpellDataEntry const* overrideSpells = pUser->GetOverrideSpellData())
+    {
+        if (!(overrideSpells->flags & OVERRIDE_SPELL_DATA_FLAG_ALLOW_ITEMS))
+        {
+            pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+            pUser->SendLootRelease(item->GetGUID());
+            return;
+        }
     }
 
     ItemTemplate const* proto = item->GetTemplate();
@@ -631,6 +650,22 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
             SendUnreportedCastFailure(_player, spellId, castCount);
             recvPacket.rfinish(); // prevent spam at ignore packet
             return;
+        }
+    }
+
+    if (mover == _player && triggerFlag == TRIGGERED_NONE)
+    {
+        if (OverrideSpellDataEntry const* overrideSpells = _player->GetOverrideSpellData())
+        {
+            bool const isAttackSpell = spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_ATTACK
+                || spellInfo->HasAttribute(SPELL_ATTR0_USES_RANGED_SLOT)
+                || spellInfo->HasAttribute(SPELL_ATTR2_AUTO_REPEAT);
+            if (!isAttackSpell && !(overrideSpells->flags & OVERRIDE_SPELL_DATA_FLAG_ALLOW_OTHER_SPELLS)
+                && std::ranges::find(overrideSpells->spellId, spellId) == std::ranges::end(overrideSpells->spellId))
+            {
+                Spell::SendCastResult(_player, spellInfo, castCount, SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW);
+                return;
+            }
         }
     }
 
