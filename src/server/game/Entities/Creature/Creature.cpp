@@ -52,6 +52,9 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSessionMgr.h"
+#include <array>
+#include <mutex>
+#include <unordered_map>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -2944,12 +2947,30 @@ void Creature::LoadSparringPct()
     }
 }
 
-/// Send a message to LocalDefense channel for players opposition team in the zone
+/// Alerts the team opposing the attacker, at most once every 10 seconds per area.
+/// The client shows it in WorldDefense, and in LocalDefense when the player is in the same zone.
 void Creature::SendZoneUnderAttackMessage(Player* attacker)
 {
+    // Shared by all maps, which can update in parallel
+    static std::mutex lastAlertsLock;
+    static std::array<std::unordered_map<uint32, Seconds>, PVP_TEAMS_COUNT> lastAlerts;
+
+    TeamId alertedTeam = attacker->GetTeamId() == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE;
+    uint32 areaId = GetAreaId();
+    Seconds now = GameTime::GetGameTime();
+
+    {
+        std::lock_guard<std::mutex> guard(lastAlertsLock);
+        Seconds& lastAlert = lastAlerts[alertedTeam][areaId];
+        if (lastAlert + 10s > now)
+            return;
+
+        lastAlert = now;
+    }
+
     WorldPacket data(SMSG_ZONE_UNDER_ATTACK, 4);
-    data << (uint32)GetAreaId();
-    sWorldSessionMgr->SendGlobalMessage(&data, nullptr, (attacker->GetTeamId() == TEAM_ALLIANCE ? TEAM_HORDE : TEAM_ALLIANCE));
+    data << areaId;
+    sWorldSessionMgr->SendGlobalMessage(&data, nullptr, alertedTeam);
 }
 
 /**
