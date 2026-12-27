@@ -476,9 +476,10 @@ TEST_F(CastStateChecksTest, MovementCheckAppliesToChannelsAndMoveBreakInstantAur
     channelMove->ChannelInterruptFlags = AURA_INTERRUPT_FLAG_MOVE;
 
     auto check = [](Unit* caster, SpellInfo const* info, TriggerCastFlags flags = TRIGGERED_NONE,
-        SpellCastTargets const& targets = SpellCastTargets())
+        SpellCastTargets const& targets = SpellCastTargets(), bool fromClient = true)
     {
         Spell spell(caster, info, flags);
+        spell.SetFromClient(fromClient);
         spell.InitExplicitTargets(targets);
         return spell.CheckCast(true);
     };
@@ -508,8 +509,12 @@ TEST_F(CastStateChecksTest, MovementCheckAppliesToChannelsAndMoveBreakInstantAur
         _player->RemoveUnitMovementFlag(flag);
     }
 
-    // Triggered casts, location-targeted spells (0x60), auto-repeat spells, and creature casters are exempt
+    // Casts that the server starts, for example from a clicked object, are exempt
     _player->AddUnitMovementFlag(MOVEMENTFLAG_FORWARD);
+    EXPECT_EQ(check(_player, instantMoveAura, TRIGGERED_NONE, SpellCastTargets(), false), SPELL_CAST_OK);
+    EXPECT_EQ(check(_player, channelMove, TRIGGERED_NONE, SpellCastTargets(), false), SPELL_CAST_OK);
+
+    // Triggered casts, location-targeted spells (0x60), auto-repeat spells, and creature casters are exempt
     EXPECT_EQ(check(_player, instantMoveAura, TRIGGERED_FULL_MASK), SPELL_CAST_OK);
     EXPECT_EQ(check(_player, channelMove, TRIGGERED_FULL_MASK), SPELL_CAST_OK);
 
@@ -527,6 +532,7 @@ TEST_F(CastStateChecksTest, MovementCheckAppliesToChannelsAndMoveBreakInstantAur
     {
         Spell autoRepeatSpell(_player, instantMoveAura, TRIGGERED_NONE);
         autoRepeatSpell.SetAutoRepeat(false);
+        autoRepeatSpell.SetFromClient();
         autoRepeatSpell.InitExplicitTargets(SpellCastTargets());
         EXPECT_EQ(autoRepeatSpell.CheckCast(true), SPELL_CAST_OK);
     }

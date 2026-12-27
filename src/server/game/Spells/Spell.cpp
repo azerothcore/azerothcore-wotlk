@@ -6456,7 +6456,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     }
 
     // Match the client's movement mask for channels and instant casts whose aura breaks on movement
-    if (unitCaster && unitCaster->IsPlayer() && !IsTriggered())
+    if (_fromClient && unitCaster && unitCaster->IsPlayer() && !IsTriggered())
     {
         constexpr uint32 castMovingFlags = MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD |
             MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT |
