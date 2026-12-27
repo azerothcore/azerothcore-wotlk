@@ -1584,10 +1584,6 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
 
 void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
 {
-    // pussywizard:
-    if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
-        return;
-
     if (PlayerLoading() || GetPlayer())
     {
         recvData.rfinish();
@@ -1598,10 +1594,19 @@ void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
     ObjectGuid guid;
     recvData >> guid;
 
+    // The client asks again until the names are accepted, so accept them without saving them
+    if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
+    {
+        recvData.rfinish();
+        SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_SUCCESS, guid);
+        return;
+    }
+
     // not accept declined names for unsupported languages
     std::string name;
-    if (!sCharacterCache->GetCharacterNameByGuid(guid, name))
+    if (!IsLegitCharacterForAccount(guid) || !sCharacterCache->GetCharacterNameByGuid(guid, name))
     {
+        recvData.rfinish();
         SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_ERROR, guid);
         return;
     }

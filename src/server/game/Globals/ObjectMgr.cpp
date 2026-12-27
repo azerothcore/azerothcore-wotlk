@@ -56,7 +56,9 @@
 #include "World.h"
 #include <array>
 #include <boost/regex.hpp>
+#include <cstddef>
 #include <numeric>
+#include <string_view>
 
 ScriptMapMap sSpellScripts;
 ScriptMapMap sEventScripts;
@@ -10321,28 +10323,31 @@ void ObjectMgr::ChangeFishingBaseSkillLevel(uint32 entry, int32 skill)
     LOG_INFO("server.loading", " ");
 }
 
-bool ObjectMgr::CheckDeclinedNames(std::wstring w_ownname, DeclinedName const& names)
+bool ObjectMgr::CheckDeclinedNames(std::wstring ownName, DeclinedName const& names)
 {
-    // get main part of the name
-    std::wstring mainpart = GetMainPartOfName(w_ownname, 0);
-    // prepare flags
-    bool x = true;
-    bool y = true;
+    // The client accepts any form that keeps the stem of the name and adds at most 5 letters
+    static constexpr std::size_t MAX_DECLINED_ENDING = 5;
 
-    // check declined names
-    for (uint8 i = 0; i < MAX_DECLINED_NAME_CASES; ++i)
+    wstrToLower(ownName);
+    std::wstring_view const stem = std::wstring_view(ownName).substr(0, GetRussianNameStemLength(ownName));
+
+    for (std::string const& name : names.name)
     {
-        std::wstring wname;
-        if (!Utf8toWStr(names.name[i], wname))
+        std::wstring form;
+        if (!Utf8toWStr(name, form))
             return false;
 
-        if (mainpart != GetMainPartOfName(wname, i + 1))
-            x = false;
+        wstrToLower(form);
+        if (form == ownName)
+            continue;
 
-        if (w_ownname != wname)
-            y = false;
+        if (form.empty() || form.length() > MAX_INTERNAL_PLAYER_NAME ||
+            form.length() > stem.length() + MAX_DECLINED_ENDING || !form.starts_with(stem) ||
+            !isCyrillicString(form, false) || sObjectMgr->IsProfanityName(name, LOCALE_ruRU))
+            return false;
     }
-    return (x || y);
+
+    return true;
 }
 
 uint32 ObjectMgr::GetAreaTriggerScriptId(uint32 trigger_id)
