@@ -35,6 +35,7 @@ Copied events should probably have a new owner
 #include "ArenaTeamMgr.h"
 #include "CalendarMgr.h"
 #include "CalendarPackets.h"
+#include "CharacterCache.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
@@ -69,16 +70,11 @@ void WorldSession::HandleCalendarGetCalendar(WorldPacket& /*recvData*/)
         data << uint8((*itr)->GetStatus());
         data << uint8((*itr)->GetRank());
 
-        if (CalendarEvent* calendarEvent = sCalendarMgr->GetEvent((*itr)->GetEventId()))
-        {
-            data << uint8(calendarEvent->IsGuildEvent());
-            data << calendarEvent->GetCreatorGUID().WriteAsPacked();
-        }
-        else
-        {
-            data << uint8(0);
-            data << (*itr)->GetSenderGUID().WriteAsPacked();
-        }
+        CalendarEvent* calendarEvent = sCalendarMgr->GetEvent((*itr)->GetEventId());
+        bool isGuildSignup = calendarEvent && calendarEvent->IsGuildEvent() &&
+            calendarEvent->GetGuildId() && calendarEvent->GetGuildId() == _player->GetGuildId();
+        data << uint8(isGuildSignup);
+        data << (*itr)->GetSenderGUID().WriteAsPacked();
     }
 
     CalendarEventStore playerEvents = sCalendarMgr->GetPlayerEvents(guid);
@@ -328,8 +324,9 @@ void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
     if (calendarEvent->IsGuildAnnouncement())
     {
         // 946684800 is 01/01/2000 00:00:00 - default response time
-        CalendarInvite* invite = new CalendarInvite(0, calendarEvent->GetEventId(), ObjectGuid::Empty, guid, 946684800, CALENDAR_STATUS_NOT_SIGNED_UP, CALENDAR_RANK_PLAYER, "");
-        sCalendarMgr->AddInvite(calendarEvent, invite);
+        CalendarInvite invite(0, calendarEvent->GetEventId(), ObjectGuid::Empty, guid, 946684800,
+            CALENDAR_STATUS_NOT_SIGNED_UP, CALENDAR_RANK_PLAYER, "");
+        sCalendarMgr->SendCalendarEventInviteAlert(*calendarEvent, invite);
     }
     else
     {
@@ -500,13 +497,13 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
                 return;
             }
         }
-        else
+        else if (!sCalendarMgr->CanEditEvent(*oldEvent, _player))
         {
-            if (oldEvent->GetCreatorGUID() != guid)
-            {
-                sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
-                return;
-            }
+            CalendarError err = sCalendarMgr->CanViewEvent(*oldEvent, _player)
+                ? CALENDAR_ERROR_PERMISSIONS
+                : CALENDAR_ERROR_EVENT_INVALID;
+            sCalendarMgr->SendCalendarCommandResult(guid, err);
+            return;
         }
 
         // Check if the player reached the max number of events allowed to create
@@ -535,20 +532,53 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
         SetCalendarEventCreationCooldown(GameTime::GetGameTime().count() + CALENDAR_CREATE_EVENT_COOLDOWN);
 
         CalendarEvent* newEvent = new CalendarEvent(*oldEvent, sCalendarMgr->GetFreeEventId());
+        newEvent->SetCreatorGUID(guid);
         newEvent->SetEventTime(time_t(eventTime));
+
+        if (newEvent->IsGuildAnnouncement())
+        {
+            // 946684800 is 01/01/2000 00:00:00 - default response time
+            CalendarInvite invite(0, newEvent->GetEventId(), ObjectGuid::Empty, guid, 946684800,
+                CALENDAR_STATUS_NOT_SIGNED_UP, CALENDAR_RANK_PLAYER, "");
+            sCalendarMgr->SendCalendarEventInviteAlert(*newEvent, invite);
+        }
+        else
+        {
+            CalendarInviteStore const& oldInvites = sCalendarMgr->GetEventInvites(eventId);
+            CharacterDatabaseTransaction trans;
+            if (oldInvites.size() > 1)
+                trans = CharacterDatabase.BeginTransaction();
+
+            bool hasOwnerInvite = false;
+            for (CalendarInvite const* oldInvite : oldInvites)
+            {
+                CalendarInvite* invite = new CalendarInvite(*oldInvite, sCalendarMgr->GetFreeInviteId(),
+                    newEvent->GetEventId());
+                if (invite->GetInviteeGUID() == guid)
+                {
+                    hasOwnerInvite = true;
+                    invite->SetStatus(CALENDAR_STATUS_CONFIRMED);
+                    invite->SetRank(CALENDAR_RANK_OWNER);
+                }
+                else if (invite->GetRank() == CALENDAR_RANK_OWNER)
+                    invite->SetRank(CALENDAR_RANK_PLAYER);
+
+                sCalendarMgr->AddInvite(newEvent, invite, trans);
+            }
+
+            if (!hasOwnerInvite)
+            {
+                // 946684800 is 01/01/2000 00:00:00 - default response time
+                CalendarInvite* ownerInvite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(),
+                    newEvent->GetEventId(), guid, guid, 946684800, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER, "");
+                sCalendarMgr->AddInvite(newEvent, ownerInvite, trans);
+            }
+
+            if (oldInvites.size() > 1)
+                CharacterDatabase.CommitTransaction(trans);
+        }
+
         sCalendarMgr->AddEvent(newEvent, CALENDAR_SENDTYPE_COPY);
-
-        CalendarInviteStore invites = sCalendarMgr->GetEventInvites(eventId);
-        CharacterDatabaseTransaction trans;
-        if (invites.size() > 1)
-            trans = CharacterDatabase.BeginTransaction();
-
-        for (CalendarInviteStore::const_iterator itr = invites.begin(); itr != invites.end(); ++itr)
-            sCalendarMgr->AddInvite(newEvent, new CalendarInvite(**itr, sCalendarMgr->GetFreeInviteId(), newEvent->GetEventId()), trans);
-
-        if (invites.size() > 1)
-            CharacterDatabase.CommitTransaction(trans);
-        // should we change owner when somebody makes a copy of event owned by another person?
     }
     else
         sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);
