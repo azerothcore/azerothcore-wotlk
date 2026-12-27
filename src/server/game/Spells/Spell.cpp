@@ -24,6 +24,7 @@
 #include "Common.h"
 #include "ConditionMgr.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "DynamicObject.h"
 #include "GameObjectAI.h"
@@ -31,6 +32,7 @@
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "Log.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
@@ -50,6 +52,7 @@
 #include "SpellScript.h"
 #include "TemporarySummon.h"
 #include "Unit.h"
+#include "UpdateFields.h"
 #include "Util.h"
 #include "Vehicle.h"
 #include "VMapFactory.h"
@@ -118,6 +121,46 @@ struct UnseenDestLocDeliverer
     template <class SKIP>
     void Visit(GridRefMgr<SKIP>&) { }
 };
+
+void CalcRuneCost(Unit* unitCaster, SpellInfo const* spellInfo, SpellRuneCostEntry const* runeCostData, Spell* spell,
+    int32 (&runeCost)[NUM_RUNE_TYPES])
+{
+    SpellSchoolMask const schoolMask = spellInfo->GetSchoolMask();
+    int32 modifier = 0;
+    float multiplier = 0.0f;
+    bool found = false;
+    for (uint8 i = 0; i < MAX_SPELL_SCHOOL; ++i)
+    {
+        if (!(schoolMask & (1 << i)))
+            continue;
+
+        int32 const schoolMod = unitCaster->GetInt32Value(static_cast<uint16>(UNIT_FIELD_POWER_COST_MODIFIER) + i);
+        float const schoolMul = unitCaster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + i);
+        if (!found)
+        {
+            modifier = schoolMod;
+            multiplier = schoolMul;
+            found = true;
+        }
+        else
+        {
+            modifier = std::min(modifier, schoolMod);
+            multiplier = std::min(multiplier, schoolMul);
+        }
+    }
+
+    int32 percent = static_cast<int32>(std::lround((100 + modifier) * (1.0f + multiplier)));
+    // runes are only free at exactly zero, items like Robes of Insight go below it
+    if (percent < 0)
+        percent = 100;
+
+    if (Player* modOwner = unitCaster->GetSpellModOwner())
+        modOwner->ApplySpellMod(spellInfo->Id, SPELLMOD_COST, percent, spell);
+
+    // a lower cost only counts when it is zero, a higher one scales the runes
+    for (uint32 i = 0; i < RUNE_DEATH; ++i)
+        runeCost[i] = percent > 0 ? int32(runeCostData->RuneCost[i]) * std::max(percent, 100) / 100 : 0;
+}
 }
 
 SpellDestination::SpellDestination()
@@ -617,6 +660,7 @@ class SpellEvent : public BasicEvent
         bool Execute(uint64 e_time, uint32 p_time);
         void Abort(uint64 e_time);
         bool IsDeletable() const;
+        Spell* GetSpell() const { return m_Spell; }
 
     protected:
         Spell* m_Spell;
@@ -1047,6 +1091,31 @@ void Spell::RecalculateDelayMomentForDst()
 {
     m_delayMoment = CalculateDelayMomentForDst();
     m_caster->m_Events.ModifyEventTime(_spellEvent, Milliseconds(GetDelayStart() + m_delayMoment));
+}
+
+uint64 Spell::CalculateMissileFlightTime(float dist, float speed)
+{
+    // at least 1 ms, a m_delayMoment of 0 means not set
+    return std::max<uint64>(1, static_cast<uint64>(std::floor(dist / speed * 1000.0f)));
+}
+
+Spell* Spell::FindDelayedTrajectorySpell(Unit const* caster, uint32 spellId, uint8 castCount)
+{
+    if (!caster)
+        return nullptr;
+
+    BasicEvent* event = caster->m_Events.FindEvent([spellId, castCount](BasicEvent const* e)
+    {
+        SpellEvent const* spellEvent = dynamic_cast<SpellEvent const*>(e);
+        if (!spellEvent)
+            return false;
+
+        Spell const* spell = spellEvent->GetSpell();
+        return spell && spell->m_spellInfo->Id == spellId && spell->m_cast_count == castCount &&
+            spell->getState() == SPELL_STATE_DELAYED && spell->m_targets.HasDst() && spell->m_targets.HasTraj();
+    });
+
+    return event ? static_cast<SpellEvent*>(event)->GetSpell() : nullptr;
 }
 
 void Spell::SelectEffectImplicitTargets(SpellEffIndex effIndex, SpellImplicitTargetInfo const& targetType, uint32& processedEffectMask)
@@ -2061,7 +2130,7 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex, SpellImplicitTarge
         return;
 
     Position srcPos = *m_targets.GetSrcPos();
-    srcPos.SetOrientation(m_caster->GetOrientation());
+    srcPos.SetOrientation(srcPos.GetAngle(m_targets.GetDstPos()));
     float srcToDestDelta = m_targets.GetDstPos()->m_positionZ - srcPos.m_positionZ;
 
     std::list<WorldObject*> targets;
@@ -2070,8 +2139,6 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex, SpellImplicitTarge
     SearchTargets<Acore::WorldObjectListSearcher<Acore::WorldObjectSpellTrajTargetCheck> > (searcher, GRID_MAP_TYPE_MASK_ALL, m_caster, &srcPos, dist2d);
     if (targets.empty())
         return;
-
-    targets.sort(Acore::ObjectDistanceOrderPred(m_caster));
 
     float b = tangent(m_targets.GetElevation());
     float a = (srcToDestDelta - dist2d * b) / (dist2d * dist2d);
@@ -2115,20 +2182,19 @@ void Spell::SelectImplicitTrajTargets(SpellEffIndex effIndex, SpellImplicitTarge
         if (fabs(dz - height) > size + b / 2.0f + TRAJECTORY_MISSILE_SIZE)
             continue;
 
+        // the nearest one from the source of the shot, which can be away from the caster
         if (distToHitPoint < bestDist)
-        {
             bestDist = distToHitPoint;
-            break;
-        }
     }
 
     if (dist2d > bestDist)
     {
-        float x = m_targets.GetSrcPos()->m_positionX + std::cos(unitCaster->GetOrientation()) * bestDist;
-        float y = m_targets.GetSrcPos()->m_positionY + std::sin(unitCaster->GetOrientation()) * bestDist;
+        float const azimuth = srcPos.GetOrientation();
+        float x = m_targets.GetSrcPos()->m_positionX + std::cos(azimuth) * bestDist;
+        float y = m_targets.GetSrcPos()->m_positionY + std::sin(azimuth) * bestDist;
         float z = m_targets.GetSrcPos()->m_positionZ + bestDist * (a * bestDist + b);
 
-        SpellDestination dest(x, y, z, unitCaster->GetOrientation());
+        SpellDestination dest(x, y, z, azimuth);
         CallScriptDestinationTargetSelectHandlers(dest, effIndex, targetType);
         m_targets.ModDst(dest);
     }
@@ -2590,12 +2656,7 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
     if (m_spellInfo->Speed > 0.0f && m_caster != target)
     {
         // calculate spell incoming interval
-        /// @todo: this is a hack
-        float dist = m_caster->GetDistance(target->GetPositionX(), target->GetPositionY(), target->GetPositionZ());
-
-        if (dist < 5.0f)
-            dist = 5.0f;
-        targetInfo.timeDelay = (uint64) std::floor(dist / m_spellInfo->Speed * 1000.0f);
+        targetInfo.timeDelay = CalculateMissileFlightTime(m_caster->GetExactDist(target), m_spellInfo->Speed);
 
         // Calculate minimum incoming time
         if (m_delayMoment == 0 || m_delayMoment > targetInfo.timeDelay)
@@ -2692,10 +2753,7 @@ void Spell::AddGOTarget(GameObject* go, uint32 effectMask)
     if (m_spellInfo->Speed > 0.0f)
     {
         // calculate spell incoming interval
-        float dist = m_caster->GetDistance(go->GetPositionX(), go->GetPositionY(), go->GetPositionZ());
-        if (dist < 5.0f)
-            dist = 5.0f;
-        target.timeDelay = uint64(std::floor(dist / m_spellInfo->Speed * 1000.0f));
+        target.timeDelay = CalculateMissileFlightTime(m_caster->GetExactDist(go), m_spellInfo->Speed);
         if (m_delayMoment == 0 || m_delayMoment > target.timeDelay)
             m_delayMoment = target.timeDelay;
     }
@@ -4861,7 +4919,24 @@ void Spell::finish(bool ok)
     if (ok)
     {
         if (unitCaster->IsPlayer() && m_spellInfo->IsChanneled() && m_spellInfo->IsCooldownStartedOnEvent())
-            unitCaster->ToPlayer()->GetSpellHistory()->ResetCooldown(m_spellInfo->Id, true);
+        {
+            GameObject* portal = unitCaster->GetGameObject(m_spellInfo->Id);
+            if (portal && portal->GetGoType() != GAMEOBJECT_TYPE_SUMMONING_RITUAL)
+                portal = nullptr;
+
+            // with all participants the portal completes the ritual without the channel and starts the cooldown
+            if (!portal || portal->GetUniqueUseCount() < portal->GetGOInfo()->summoningRitual.reqParticipants)
+            {
+                // nobody finished the ritual: the portal would start the cooldown when it despawns
+                if (portal)
+                    unitCaster->RemoveGameObject(portal, true);
+
+                // the client holds the cooldown since the cast, there may be no entry here
+                Player* player = unitCaster->ToPlayer();
+                player->GetSpellHistory()->ResetCooldown(m_spellInfo->Id);
+                player->SendClearCooldown(m_spellInfo->Id, player);
+            }
+        }
     }
     else
     {
@@ -4948,17 +5023,47 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
             }
             break;
         case SPELL_FAILED_TOTEMS:
-            if (spellInfo->Totem[0])
-                data << uint32(spellInfo->Totem[0]);
-            if (spellInfo->Totem[1])
-                data << uint32(spellInfo->Totem[1]);
-            break;
+            {
+                uint32 missingTotem = 0;
+                for (uint32 totem : spellInfo->Totem)
+                {
+                    if (!totem)
+                        continue;
+
+                    if (!missingTotem)
+                        missingTotem = totem;
+
+                    if (caster && !caster->HasItemCount(totem))
+                    {
+                        missingTotem = totem;
+                        break;
+                    }
+                }
+
+                data << uint32(missingTotem);
+                break;
+            }
         case SPELL_FAILED_TOTEM_CATEGORY:
-            if (spellInfo->TotemCategory[0])
-                data << uint32(spellInfo->TotemCategory[0]);
-            if (spellInfo->TotemCategory[1])
-                data << uint32(spellInfo->TotemCategory[1]);
-            break;
+            {
+                uint32 missingTotemCategory = 0;
+                for (uint32 totemCategory : spellInfo->TotemCategory)
+                {
+                    if (!totemCategory)
+                        continue;
+
+                    if (!missingTotemCategory)
+                        missingTotemCategory = totemCategory;
+
+                    if (caster && !caster->HasItemTotemCategory(totemCategory))
+                    {
+                        missingTotemCategory = totemCategory;
+                        break;
+                    }
+                }
+
+                data << uint32(missingTotemCategory);
+                break;
+            }
         case SPELL_FAILED_EQUIPPED_ITEM_CLASS:
         case SPELL_FAILED_EQUIPPED_ITEM_CLASS_MAINHAND:
         case SPELL_FAILED_EQUIPPED_ITEM_CLASS_OFFHAND:
@@ -4967,13 +5072,21 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
             break;
         case SPELL_FAILED_TOO_MANY_OF_ITEM:
             {
-                uint32 item = 0;
-                for (int8 eff = 0; eff < MAX_SPELL_EFFECTS; eff++)
-                    if (spellInfo->Effects[eff].ItemType)
-                        item = spellInfo->Effects[eff].ItemType;
-                ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item);
-                if (proto && proto->ItemLimitCategory)
-                    data << uint32(proto->ItemLimitCategory);
+                uint32 limitCategory = param1 ? *param1 : 0;
+                if (!limitCategory)
+                {
+                    uint32 item = 0;
+                    for (int8 eff = 0; eff < MAX_SPELL_EFFECTS; eff++)
+                        if (spellInfo->Effects[eff].ItemType)
+                            item = spellInfo->Effects[eff].ItemType;
+
+                    if (ItemTemplate const* proto = sObjectMgr->GetItemTemplate(item))
+                        limitCategory = proto->ItemLimitCategory;
+                }
+
+                if (limitCategory)
+                    data << uint32(limitCategory);
+
                 break;
             }
         case SPELL_FAILED_CUSTOM_ERROR:
@@ -5022,6 +5135,15 @@ void Spell::WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo con
     }
 }
 
+SpellCastResult Spell::ReportCreateItemError(Player* caster, uint32 itemId, InventoryResult msg)
+{
+    if (msg == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS || msg == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED)
+        return SPELL_FAILED_TOO_MANY_OF_ITEM;
+
+    caster->SendEquipError(msg, nullptr, nullptr, itemId);
+    return SPELL_FAILED_DONT_REPORT;
+}
+
 void Spell::SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result,
     SpellCustomErrors customError /*= SPELL_CUSTOM_ERROR_NONE*/, uint32* param1 /*= nullptr*/,
     uint32* param2 /*= nullptr*/)
@@ -5044,7 +5166,7 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     if (result == SPELL_CAST_OK)
         return;
 
-    if (!unitCaster->IsPlayer() || unitCaster->IsCharmed())
+    if (!unitCaster->IsPlayer() || (unitCaster->IsCharmed() && !_fromClient))
         return;
 
     if (unitCaster->ToPlayer()->GetSession()->PlayerLoading())  // don't send cast results at loading time
@@ -6035,14 +6157,8 @@ SpellCastResult Spell::CheckRuneCost(uint32 RuneCostID)
     if (src->NoRuneCost())
         return SPELL_CAST_OK;
 
-    int32 runeCost[NUM_RUNE_TYPES];                         // blood, frost, unholy, death
-
-    for (uint32 i = 0; i < RUNE_DEATH; ++i)
-    {
-        runeCost[i] = src->RuneCost[i];
-        if (Player* modOwner = unitCaster->GetSpellModOwner())
-            modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_COST, runeCost[i], this);
-    }
+    int32 runeCost[NUM_RUNE_TYPES];                         // blood, unholy, frost, death
+    CalcRuneCost(unitCaster, m_spellInfo, src, this, runeCost);
 
     runeCost[RUNE_DEATH] = MAX_RUNES;                       // calculated later
 
@@ -6079,14 +6195,8 @@ void Spell::TakeRunePower(bool didHit)
     Player* player = unitCaster->ToPlayer();
     m_runesState = player->GetRunesState();                 // store previous state
 
-    int32 runeCost[NUM_RUNE_TYPES];                         // blood, frost, unholy, death
-
-    for (uint32 i = 0; i < RUNE_DEATH; ++i)
-    {
-        runeCost[i] = runeCostData->RuneCost[i];
-        if (Player* modOwner = unitCaster->GetSpellModOwner())
-            modOwner->ApplySpellMod(m_spellInfo->Id, SPELLMOD_COST, runeCost[i], this);
-    }
+    int32 runeCost[NUM_RUNE_TYPES];                         // blood, unholy, frost, death
+    CalcRuneCost(unitCaster, m_spellInfo, runeCostData, this, runeCost);
 
     runeCost[RUNE_DEATH] = 0;                               // calculated later
 
@@ -6311,7 +6421,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             }
 
             // check if we are using a potion in combat for the 2nd+ time. Cooldown is added only after caster gets out of combat
-            if (unitCaster->ToPlayer()->GetLastPotionId() && m_CastItem && (m_CastItem->IsPotion() || m_spellInfo->IsCooldownStartedOnEvent()))
+            if (unitCaster->ToPlayer()->GetLastPotionId() && m_CastItem && (m_CastItem->IsPotion()
+                || SpellHistory::IsCooldownStartedOnEvent(m_spellInfo, m_CastItem->GetEntry())))
                 return SPELL_FAILED_NOT_READY;
         }
         else if (!IsTriggered() && unitCaster && unitCaster->IsCreature() && m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE
@@ -6455,32 +6566,32 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             return SPELL_FAILED_MOVING;
     }
 
+    // Match the client's movement mask for channels and instant casts whose aura breaks on movement
+    if (_fromClient && unitCaster && unitCaster->IsPlayer() && !IsTriggered())
+    {
+        constexpr uint32 castMovingFlags = MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD |
+            MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT |
+            MOVEMENTFLAG_FALLING | MOVEMENTFLAG_ASCENDING | MOVEMENTFLAG_DESCENDING;
+        constexpr uint32 moveInterruptFlags = AURA_INTERRUPT_FLAG_MOVE | AURA_INTERRUPT_FLAG_TURNING;
+        constexpr uint32 locationTargetMask = TARGET_FLAG_SOURCE_LOCATION | TARGET_FLAG_DEST_LOCATION;
+
+        if (unitCaster->HasUnitMovementFlag(castMovingFlags) && !(m_spellInfo->Targets & locationTargetMask))
+        {
+            if (m_spellInfo->IsChanneled() && (m_spellInfo->ChannelInterruptFlags & moveInterruptFlags))
+                return SPELL_FAILED_MOVING;
+
+            if ((m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT) &&
+                !m_spellInfo->HasAttribute(SPELL_ATTR2_AUTO_REPEAT) &&
+                (m_spellInfo->AuraInterruptFlags & moveInterruptFlags))
+                return SPELL_FAILED_MOVING;
+        }
+    }
+
     Vehicle* vehicle = unitCaster ? unitCaster->GetVehicle() : nullptr;
     if (vehicle && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE))
     {
-        uint16 checkMask = 0;
-        for (uint8 effIndex = EFFECT_0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        {
-            SpellEffectInfo const* effInfo = &m_spellInfo->Effects[effIndex];
-            if (effInfo->ApplyAuraName == SPELL_AURA_MOD_SHAPESHIFT)
-            {
-                SpellShapeshiftFormEntry const* shapeShiftEntry = sSpellShapeshiftFormStore.LookupEntry(effInfo->MiscValue);
-                if (shapeShiftEntry && (shapeShiftEntry->flags1 & SHAPESHIFT_FLAG_STANCE) == 0)
-                    checkMask |= VEHICLE_SEAT_FLAG_UNCONTROLLED;
-                break;
-            }
-        }
-
-        if (m_spellInfo->HasAura(SPELL_AURA_MOUNTED))
-            checkMask |= VEHICLE_SEAT_FLAG_CAN_CAST_MOUNT_SPELL;
-
-        if (!checkMask)
-            checkMask = VEHICLE_SEAT_FLAG_CAN_ATTACK;
-
         // All creatures should be able to cast as passengers freely, restriction and attribute are only for players
-        VehicleSeatEntry const* vehicleSeat = vehicle->GetSeatForPassenger(unitCaster);
-        if (!m_spellInfo->HasAttribute(SPELL_ATTR6_ALLOW_WHILE_RIDING_VEHICLE) && !m_spellInfo->HasAttribute(SPELL_ATTR0_ALLOW_WHILE_MOUNTED)
-                && (vehicleSeat->m_flags & checkMask) != checkMask && unitCaster->IsPlayer())
+        if (unitCaster->IsPlayer() && !m_spellInfo->IsAllowedInVehicleSeat(vehicle->GetSeatForPassenger(unitCaster)))
             return SPELL_FAILED_DONT_REPORT;
     }
 
@@ -6612,9 +6723,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             break;
         }
     }
-    // Spell casted only on battleground
+    // Spell casted only on battleground, an arena is none
     if (m_spellInfo->HasAttribute(SPELL_ATTR3_ONLY_BATTLEGROUNDS) && unitCaster && unitCaster->IsPlayer())
-        if (!unitCaster->ToPlayer()->InBattleground())
+        if (!unitCaster->GetMap()->IsBattleground())
             return SPELL_FAILED_ONLY_BATTLEGROUNDS;
 
     // do not allow spells to be cast in arenas
@@ -6690,6 +6801,21 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     // xinef: do not skip triggered spells if they posses prevention type (eg. Bladestorm vs Hand of Protection)
     if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS) || (m_spellInfo->PreventionType > SPELL_PREVENTION_TYPE_NONE && m_triggeredByAuraSpell && m_triggeredByAuraSpell.spellInfo->IsPositive()))
     {
+        if (_fromClient && unitCaster && unitCaster->IsPlayer() && unitCaster->IsCharmed())
+        {
+            uint32 mechanic = MECHANIC_NONE;
+            if (!CheckSpellCancelsCharm(&mechanic))
+            {
+                if (param1 && mechanic)
+                {
+                    *param1 = mechanic;
+                    return SPELL_FAILED_PREVENTED_BY_MECHANIC;
+                }
+
+                return SPELL_FAILED_CHARMED;
+            }
+        }
+
         uint32 mechanic = MECHANIC_NONE;
         castResult = CheckCasterAuras(HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS), &mechanic);
         if (castResult != SPELL_CAST_OK)
@@ -6715,9 +6841,15 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     }
 
     // script hook
+    _castResultParam = 0;
     castResult = CallScriptCheckCastHandlers();
     if (castResult != SPELL_CAST_OK)
+    {
+        if (param1)
+            *param1 = _castResultParam;
+
         return castResult;
+    }
 
     bool hasDispellableAura = false;
     bool hasNonDispelEffect = false;
@@ -7058,6 +7190,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         {
                             return SPELL_FAILED_ALREADY_OPEN;
                         }
+
+                        if (unitCaster->HasUnitFlag(UNIT_FLAG_IMMUNE) && go->GetGOInfo()->CannotBeUsedUnderImmunity())
+                            return SPELL_FAILED_DAMAGE_IMMUNE;
                     }
                     if (m_spellInfo->Id != 1842 || (m_targets.GetGOTarget() &&
                                                     m_targets.GetGOTarget()->GetGOInfo()->type != GAMEOBJECT_TYPE_TRAP))
@@ -7663,6 +7798,31 @@ namespace
     }
 }
 
+bool Spell::CheckSpellCancelsCharm(uint32* mechanic /*= nullptr*/) const
+{
+    Unit* unitCaster = m_caster->ToUnit();
+    if (!unitCaster)
+        return false;
+
+    bool hasCharmAura = false;
+    for (AuraType type : { SPELL_AURA_MOD_CHARM, SPELL_AURA_AOE_CHARM, SPELL_AURA_MOD_POSSESS })
+    {
+        for (AuraEffect const* aurEff : unitCaster->GetAuraEffectsByType(type))
+        {
+            hasCharmAura = true;
+            if (!m_spellInfo->CanSpellCastOverrideAuraEffect(aurEff))
+            {
+                if (mechanic)
+                    *mechanic = aurEff->GetSpellInfo()->GetEffectMechanic(aurEff->GetEffIndex());
+
+                return false;
+            }
+        }
+    }
+
+    return hasCharmAura;
+}
+
 SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*= nullptr*/) const
 {
     Unit* unitCaster = m_caster->ToUnit();
@@ -8256,8 +8416,17 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
     {
         // Xinef: this is not true in my opinion, in eg bladestorm will not be canceled after disarm
         //if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_EQUIPPED_ITEM_REQUIREMENT))
-        if (unitCaster->IsPlayer() && !unitCaster->ToPlayer()->HasItemFitToSpellRequirements(m_spellInfo))
+        if (unitCaster->IsPlayer() &&
+            !unitCaster->ToPlayer()->HasItemFitToSpellRequirements(m_spellInfo, nullptr, !IsTriggered()))
+        {
+            if (m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_MAIN_HAND_WEAPON))
+                return SPELL_FAILED_EQUIPPED_ITEM_CLASS_MAINHAND;
+
+            if (m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_OFF_HAND_WEAPON))
+                return SPELL_FAILED_EQUIPPED_ITEM_CLASS_OFFHAND;
+
             return SPELL_FAILED_EQUIPPED_ITEM_CLASS;
+        }
     }
 
     // do not take reagents for these item casts
@@ -8385,7 +8554,7 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
                             {
                                 // Conjure Food/Water/Refreshment spells
                                 if (m_spellInfo->SpellFamilyName != SPELLFAMILY_MAGE || (!(m_spellInfo->SpellFamilyFlags[0] & 0x40000000)))
-                                    return SPELL_FAILED_TOO_MANY_OF_ITEM;
+                                    return ReportCreateItemError(player, m_spellInfo->Effects[i].ItemType, msg);
                                 else if (!(target->ToPlayer()->HasItemCount(m_spellInfo->Effects[i].ItemType)))
                                 {
                                     player->SendEquipError(msg, nullptr, nullptr, m_spellInfo->Effects[i].ItemType);
@@ -8552,14 +8721,14 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
                     uint32 item_disenchantskilllevel = itemProto->RequiredDisenchantSkill;
                     if (item_disenchantskilllevel == uint32(-1))
                         return SPELL_FAILED_CANT_BE_DISENCHANTED;
-                    if (item_disenchantskilllevel > player->GetSkillValue(SKILL_ENCHANTING))
-                        return SPELL_FAILED_LOW_CASTLEVEL;
                     if (item_quality > 4 || item_quality < 2)
                         return SPELL_FAILED_CANT_BE_DISENCHANTED;
                     if (itemProto->Class != ITEM_CLASS_WEAPON && itemProto->Class != ITEM_CLASS_ARMOR)
                         return SPELL_FAILED_CANT_BE_DISENCHANTED;
                     if (!itemProto->DisenchantID)
                         return SPELL_FAILED_CANT_BE_DISENCHANTED;
+                    if (item_disenchantskilllevel > player->GetSkillValue(SKILL_ENCHANTING))
+                        return SPELL_FAILED_CANT_BE_DISENCHANTED_SKILL;
                     break;
                 }
             case SPELL_EFFECT_PROSPECTING:
@@ -9064,12 +9233,16 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
         case SPELL_EFFECT_SUMMON_RAF_FRIEND:
             if (!unitCaster || !unitCaster->IsPlayer() || !target->IsPlayer())
                 return false;
-            if (unitCaster->ToPlayer()->GetSession()->IsARecruiter() && target->ToPlayer()->GetSession()->GetRecruiterId() != unitCaster->ToPlayer()->GetSession()->GetAccountId())
+
+            // Either of the two can be the recruiter of the other
+            if (target->ToPlayer()->GetSession()->GetRecruiterId() != unitCaster->ToPlayer()->GetSession()->GetAccountId() &&
+                unitCaster->ToPlayer()->GetSession()->GetRecruiterId() != target->ToPlayer()->GetSession()->GetAccountId())
                 return false;
-            if (unitCaster->ToPlayer()->GetSession()->GetRecruiterId() != target->ToPlayer()->GetSession()->GetAccountId() && target->ToPlayer()->GetSession()->IsARecruiter())
+
+            // The client allows a friend of the maximum level
+            if (target->ToPlayer()->GetLevel() > sWorld->getIntConfig(CONFIG_MAX_RECRUIT_A_FRIEND_BONUS_PLAYER_LEVEL))
                 return false;
-            if (target->ToPlayer()->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_RECRUIT_A_FRIEND_BONUS_PLAYER_LEVEL))
-                return false;
+
             break;
         default: // normal case
         {
@@ -9696,9 +9869,13 @@ SpellCastResult Spell::CallScriptCheckCastHandlers()
         std::list<SpellScript::CheckCastHandler>::iterator hookItrEnd = (*scritr)->OnCheckCast.end(), hookItr = (*scritr)->OnCheckCast.begin();
         for (; hookItr != hookItrEnd; ++hookItr)
         {
+            // The first failure counts, with its own extra value
+            uint32 const param = _castResultParam;
             SpellCastResult tempResult = (*hookItr).Call(*scritr);
             if (retVal == SPELL_CAST_OK)
                 retVal = tempResult;
+            else
+                _castResultParam = param;
         }
 
         (*scritr)->_FinishScriptCall();
@@ -9992,9 +10169,12 @@ void Spell::TriggerGlobalCooldown()
             return;
     }
 
-    if (unitCaster->IsPlayer())
-        if (unitCaster->ToPlayer()->GetCommandStatus(CHEAT_COOLDOWN))
-            return;
+    if (Player* player = unitCaster->ToPlayer(); player && player->GetCommandStatus(CHEAT_COOLDOWN))
+    {
+        // The client starts the GCD on its own when it sends the cast
+        player->SendClearCooldown(m_spellInfo->Id, player);
+        return;
+    }
 
     // Global cooldown can't leave range 1..1.5 secs
     // There are some spells (mostly not casted directly by player) that have < 1 sec and > 1.5 sec global cooldowns
@@ -10300,7 +10480,7 @@ namespace Acore
     bool WorldObjectSpellTrajTargetCheck::operator()(WorldObject* target)
     {
         // return all targets on missile trajectory (0 - size of a missile)
-        if (!_caster->HasInLine(target, target->GetCombatReach(), TRAJECTORY_MISSILE_SIZE))
+        if (!_position->HasInLine(target, target->GetCombatReach(), TRAJECTORY_MISSILE_SIZE))
             return false;
 
         if (target->GetExactDist2d(_position) > _range)

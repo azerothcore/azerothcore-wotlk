@@ -679,6 +679,14 @@ SimpleFactionsList const* GetFactionTeamList(uint32 faction)
     return nullptr;
 }
 
+void SetFactionTeamListForTest(uint32 faction, SimpleFactionsList const* list)
+{
+    if (list)
+        sFactionTeamMap[faction] = *list;
+    else
+        sFactionTeamMap.erase(faction);
+}
+
 char const* GetPetName(uint32 petfamily, uint32 dbclang)
 {
     if (!petfamily)

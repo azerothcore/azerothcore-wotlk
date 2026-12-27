@@ -432,8 +432,8 @@ struct Loot
     // Inserts the item into the loot (called by LootTemplate processors)
     void AddItem(LootStoreItem const& item);
 
-    // Lowers unlootedCount for a taken item, unless it was never counted because nobody online could loot it
-    // when the loot was generated
+    // Lowers unlootedCount for a taken item, unless it was never counted because nobody online could loot it when
+    // the loot was generated or loaded. For a container, only its owner is checked
     void LowerUnlootedCount(LootItem const& item);
 
     // Counts the items left that nobody online could loot when the loot was generated, but that a group member

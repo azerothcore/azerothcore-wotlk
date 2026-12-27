@@ -625,7 +625,7 @@ void InstanceSaveMgr::Update()
     while (!m_resetTimeQueue.empty())
     {
         t = m_resetTimeQueue.begin()->first;
-        if (t >= now)
+        if (t > now)
             break;
 
         InstResetEvent& event = m_resetTimeQueue.begin()->second;

@@ -38,6 +38,7 @@ class SpellScript;
 class SpellEvent;
 class ByteBuffer;
 class BasicEvent;
+enum InventoryResult : uint8;
 
 namespace Acore
 {
@@ -489,6 +490,7 @@ public:
     SpellCastResult CheckPower();
     SpellCastResult CheckRuneCost(uint32 RuneCostID);
     SpellCastResult CheckCasterAuras(bool preventionOnly, uint32* mechanic = nullptr) const;
+    bool CheckSpellCancelsCharm(uint32* mechanic = nullptr) const;
 
     int32 CalculateSpellDamage(uint8 i, Unit const* target) const { return m_caster->CalculateSpellDamage(target, m_spellInfo, i, &m_spellValue->EffectBasePoints[i]); }
 
@@ -515,6 +517,7 @@ public:
 
     static void WriteCastResultInfo(WorldPacket& data, Player* caster, SpellInfo const* spellInfo, uint8 castCount,
         SpellCastResult result, SpellCustomErrors customError, uint32* param1 = nullptr, uint32* param2 = nullptr);
+    static SpellCastResult ReportCreateItemError(Player* caster, uint32 itemId, InventoryResult msg);
     static void SendCastResult(Player* caster, SpellInfo const* spellInfo, uint8 castCount, SpellCastResult result,
         SpellCustomErrors customError = SPELL_CUSTOM_ERROR_NONE, uint32* param1 = nullptr, uint32* param2 = nullptr);
     void SendCastResult(SpellCastResult result, uint32* param1 = nullptr, uint32* param2 = nullptr);
@@ -582,6 +585,8 @@ public:
     bool HasTriggeredCastFlag(TriggerCastFlags flag) const { return _triggeredCastFlags & flag; };
     [[nodiscard]] bool IsProcDisabled() const { return HasTriggeredCastFlag(TRIGGERED_DISALLOW_PROC_EVENTS); }
     [[nodiscard]] bool IsFromPreDeathAura() const { return _fromPreDeathAura; }
+    void SetFromClient(bool fromClient = true) { _fromClient = fromClient; }
+    [[nodiscard]] bool IsFromClient() const { return _fromClient; }
     bool IsChannelActive() const { return m_caster->GetUInt32Value(UNIT_CHANNEL_SPELL) != 0; }
     bool IsAutoActionResetSpell() const;
     bool IsIgnoringCooldowns() const;
@@ -599,6 +604,8 @@ public:
 
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
+    static uint64 CalculateMissileFlightTime(float dist, float speed);
+    static Spell* FindDelayedTrajectorySpell(Unit const* caster, uint32 spellId, uint8 castCount);
     bool IsNeedSendToClient(bool go) const;
 
     CurrentSpellTypes GetCurrentContainer() const;
@@ -826,6 +833,7 @@ public:
     SpellEvent* _spellEvent;
     TriggerCastFlags _triggeredCastFlags;
     bool _fromPreDeathAura{false};
+    bool _fromClient{false};
     bool _projectilePositionUpdated{false};
     bool _missileTrajectoryUpdated{false};
     uint32 _missileTrajectoryWaitTimer{0};
@@ -848,6 +856,9 @@ public:
     std::function<void()> _spellGoCallback;
 
     ByteBuffer* m_effectExecuteData[MAX_SPELL_EFFECTS];
+
+ private:
+    uint32 _castResultParam = 0;    // first extra value of a cast result that a script returns
 };
 
 namespace Acore

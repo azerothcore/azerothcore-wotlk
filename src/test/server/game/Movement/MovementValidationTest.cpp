@@ -1760,3 +1760,27 @@ TEST_F(MovementValidationTest, SummonAcceptRefusedWhileStunnedFleeingOrConfused)
     EXPECT_TRUE(PlayerA->IsBeingTeleportedNear());
     EXPECT_EQ(PlayerA->GetSummonExpireTimer(), 0);
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(MovementValidationTest, DeadOrFightingPlayerCanDeclineASummon)
+{
+    auto decline = [this]
+    {
+        PlayerA->SetSummonPoint(PlayerB);
+        WorldPacket packet(CMSG_SUMMON_RESPONSE, 9);
+        packet << PlayerB->GetGUID();
+        packet << uint8(0);
+        PlayerA->GetSession()->HandleSummonResponseOpcode(packet);
+    };
+
+    PlayerA->setDeathState(DeathState::Corpse);
+    decline();
+    EXPECT_EQ(PlayerA->GetSummonExpireTimer(), 0);
+
+    PlayerA->setDeathState(DeathState::Alive);
+    PlayerA->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    ASSERT_TRUE(PlayerA->IsInCombat());
+    decline();
+    EXPECT_EQ(PlayerA->GetSummonExpireTimer(), 0);
+    PlayerA->RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+}

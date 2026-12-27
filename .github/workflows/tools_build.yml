@@ -1,8 +1,7 @@
 name: tools
 on:
-  push:
-    branches:
-      - 'master'
+  # nopch-build runs this on master once its cache is saved, both compile the same files
+  workflow_call:
   pull_request:
     types:
       - labeled
@@ -17,7 +16,8 @@ concurrency:
   #   refs/pull/<N>/merge and the master push on refs/heads/master, so they
   #   never share a group. See the cancel-pr-runs-on-close workflow.
   # - Branch pushes are isolated by ref.
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # not github.workflow: that is the caller's name on master, so this would cancel its caller
+  group: tools-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -44,3 +44,5 @@ jobs:
           CXX: ${{ matrix.compiler.CXX }}
           tools: all
           pch: false
+          # on master nopch-build has already saved one under the same key
+          save-ccache: false

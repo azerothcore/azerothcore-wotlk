@@ -55,6 +55,7 @@
 #include "UpdateMask.h"
 #include "Util.h"
 #include "Vehicle.h"
+#include "VehicleDefines.h"
 #include "World.h"
 #include "WorldPacket.h"
 
@@ -480,11 +481,21 @@ void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
     if (flags & UPDATEFLAG_VEHICLE)
     {
         /// @todo Allow players to aquire this updateflag.
-        *data << uint32(unit->GetVehicleKit()->GetVehicleInfo()->m_ID);
-        if (unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
-            *data << float(unit->GetTransOffsetO());
-        else
-            *data << float(unit->GetOrientation());
+        VehicleEntry const* vehicleInfo = unit->GetVehicleKit()->GetVehicleInfo();
+        *data << uint32(vehicleInfo->m_ID);
+        bool const onTransport = unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+        float orientation = onTransport ? unit->GetTransOffsetO() : unit->GetOrientation();
+
+        // The client takes this angle as the middle of the arc a fixed turret can turn in
+        Creature const* creature = unit->ToCreature();
+        if (creature && (vehicleInfo->m_flags & VEHICLE_FLAG_FIXED_POSITION))
+        {
+            Position const& home = onTransport ? creature->GetTransportHomePosition() : creature->GetHomePosition();
+            if (home != Position())
+                orientation = home.GetOrientation();
+        }
+
+        *data << float(orientation);
     }
 
     // 0x200
@@ -3083,6 +3094,9 @@ void WorldObject::DestroyForVisiblePlayers()
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
     }
+
+    if (visiblePlayerMap.empty() && visiblePlayerMap.bucket_count() > 0)
+        visiblePlayerMap.rehash(0);
 }
 
 void WorldObject::UpdateObjectVisibility(bool /*forced*/, bool /*fromUpdate*/)
@@ -4110,14 +4124,9 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                 if (magnet->IsTotem())
                 {
                     uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
-                    if (spellInfo->Speed > 0.0f)
-                    {
-                        float dist = GetDistance(magnet->GetPositionX(), magnet->GetPositionY(), magnet->GetPositionZ());
-                        if (dist < 5.0f)
-                            dist = 5.0f;
+                    if (spellInfo->Speed > 0.0f) // a bit later than the hit, the missile doesn't hit a dead totem
                         queueTime = magnet->m_Events.CalculateTime(
-                            (uint64)std::floor(dist / spellInfo->Speed * 1000.0f));
-                    }
+                            Spell::CalculateMissileFlightTime(GetExactDist(magnet), spellInfo->Speed) + 100);
 
                     magnet->m_Events.AddEvent(new KillMagnetEvent(*magnet), queueTime);
                 }

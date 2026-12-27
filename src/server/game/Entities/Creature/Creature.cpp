@@ -40,6 +40,7 @@
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
+#include "SmartAI.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
@@ -1011,8 +1012,8 @@ void Creature::Regenerate(Powers power)
     {
         case POWER_FOCUS:
             {
-                // For hunter pets.
-                addvalue = 24 * sWorld->getRate(RATE_POWER_FOCUS);
+                // For hunter pets (20 per 4 s tick = 5 focus/s).
+                addvalue = 20 * sWorld->getRate(RATE_POWER_FOCUS);
                 break;
             }
         case POWER_ENERGY:
@@ -1143,8 +1144,17 @@ bool Creature::AIM_Initialize(CreatureAI* ai)
     delete oldAI;
     IsAIEnabled = true;
     i_AI->InitializeAI();
+    UpdateMoveInLineOfSightState();
 
     return true;
+}
+
+void Creature::SetReactState(ReactStates state)
+{
+    bool const passiveChanged = (m_reactState == REACT_PASSIVE) != (state == REACT_PASSIVE);
+    m_reactState = state;
+    if (passiveChanged && i_AI)
+        UpdateMoveInLineOfSightState();
 }
 
 void Creature::Motion_Initialize()
@@ -2722,31 +2732,73 @@ bool Creature::_IsTargetAcceptable(Unit const* target) const
 
 void Creature::UpdateMoveInLineOfSightState()
 {
-    // xinef: pets, guardians and units with scripts / smartAI should be skipped
+    if (!m_creatureInfo)
+        return;
+
+    // xinef: pets, guardians and units with C++ scripts should be skipped
     if (IsPet() || HasUnitTypeMask(UNIT_MASK_MINION | UNIT_MASK_SUMMON | UNIT_MASK_GUARDIAN | UNIT_MASK_CONTROLLABLE_GUARDIAN) ||
-            GetScriptId() || GetAIName() == "SmartAI")
+            GetScriptId())
     {
         m_moveInLineOfSightStrictlyDisabled = false;
         m_moveInLineOfSightDisabled = false;
         return;
     }
 
-    if (IsTrigger() || IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET || IsCritter() || GetAIName() == "NullCreatureAI")
+    CreatureTemplate const* normalInfo = sObjectMgr->GetCreatureTemplate(GetEntry());
+    std::string const& aiName = normalInfo ? normalInfo->AIName : m_creatureInfo->AIName;
+    if (SmartAI const* smartAI = dynamic_cast<SmartAI const*>(i_AI))
+    {
+        if (smartAI->GetScript()->HasLOSEvent())
+        {
+            m_moveInLineOfSightStrictlyDisabled = false;
+            m_moveInLineOfSightDisabled = false;
+            return;
+        }
+
+        if (HasReactState(REACT_PASSIVE))
+        {
+            m_moveInLineOfSightDisabled = true;
+            m_moveInLineOfSightStrictlyDisabled = true;
+            return;
+        }
+
+        bool const canAssist = (m_creatureInfo->type_flags & CREATURE_TYPE_FLAG_CAN_ASSIST) != 0;
+        if (!canAssist && (IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET || IsNeutralToAll()))
+        {
+            m_moveInLineOfSightDisabled = true;
+            m_moveInLineOfSightStrictlyDisabled = true;
+            return;
+        }
+
+        m_moveInLineOfSightStrictlyDisabled = false;
+        m_moveInLineOfSightDisabled = false;
+        return;
+    }
+    else if (aiName == "SmartAI")
+    {
+        // Before AIM_Initialize() or while temporarily charmed under PetAI/PossessedAI
+        m_moveInLineOfSightStrictlyDisabled = false;
+        m_moveInLineOfSightDisabled = false;
+        return;
+    }
+
+    if (IsTrigger() || IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET ||
+        IsCritter() || aiName == "NullCreatureAI")
     {
         m_moveInLineOfSightDisabled = true;
         m_moveInLineOfSightStrictlyDisabled = true;
         return;
     }
 
+    m_moveInLineOfSightStrictlyDisabled = false;
+
     bool nonHostile = true;
     if (FactionTemplateEntry const* factionTemplate = sFactionTemplateStore.LookupEntry(GetFaction()))
-        if (factionTemplate->hostileMask || factionTemplate->enemyFaction[0] || factionTemplate->enemyFaction[1] || factionTemplate->enemyFaction[2] || factionTemplate->enemyFaction[3])
+        if (factionTemplate->hostileMask || factionTemplate->enemyFaction[0] || factionTemplate->enemyFaction[1] ||
+            factionTemplate->enemyFaction[2] || factionTemplate->enemyFaction[3])
             nonHostile = false;
 
-    if (nonHostile)
-        m_moveInLineOfSightDisabled = true;
-    else
-        m_moveInLineOfSightDisabled = false;
+    m_moveInLineOfSightDisabled = nonHostile;
 }
 
 void Creature::SaveRespawnTime()

@@ -36,7 +36,7 @@ CREATE TABLE `version` (
 LOCK TABLES `version` WRITE;
 /*!40000 ALTER TABLE `version` DISABLE KEYS */;
 INSERT INTO `version` VALUES
-('AzerothCore rev. 8b8ba243d8f7 2026-06-01 22:26:28 +0200 (squashies branch) (Win64, RelWithDebInfo, Static)','8b8ba243d8f7','ACDB 335.16-dev',16);
+('AzerothCore rev. b9d343276428+ 2026-12-26 16:47:14 -0300 (some-easy-fix branch) (Win64, RelWithDebInfo, Static)','b9d343276428+','ACDB 335.17-dev',17);
 /*!40000 ALTER TABLE `version` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -48,4 +48,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:40:50
+-- Dump completed on 2026-12-27  1:39:13

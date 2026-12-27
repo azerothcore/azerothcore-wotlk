@@ -22,9 +22,12 @@
 #include "Opcodes.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "Spell.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -469,4 +472,29 @@ TEST_F(ReferAFriendTest, AcceptRejectsExpiredOffer)
 
     Recruiter->SetGroup(nullptr);
     Recruit->SetGroup(nullptr);
+}
+
+// The client offers Summon Friend up to level 60, and to both sides of a referral
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, SummonFriendReachesEveryLinkedFriendUpToLevelSixty)
+{
+    std::unique_ptr<SpellInfo> summonFriend = SpellInfoBuilder()
+        .WithId(45927)
+        .WithEffect(0, SPELL_EFFECT_SUMMON_RAF_FRIEND)
+        .BuildUnique();
+
+    Recruit->SetLevel(60);
+    Spell fromRecruiter(Recruiter, summonFriend.get(), TRIGGERED_NONE);
+    EXPECT_TRUE(fromRecruiter.CheckEffectTarget(Recruit, EFFECT_0));
+
+    Recruit->SetLevel(61);
+    EXPECT_FALSE(fromRecruiter.CheckEffectTarget(Recruit, EFFECT_0));
+
+    // A recruit who recruited somebody too
+    TestPlayer* middle = CreateRafPlayer(9604, "Middle", 9604, 9601, true);
+    middle->SetLevel(50);
+    Spell fromMiddle(middle, summonFriend.get(), TRIGGERED_NONE);
+    EXPECT_TRUE(fromMiddle.CheckEffectTarget(Recruiter, EFFECT_0));
+    EXPECT_TRUE(fromRecruiter.CheckEffectTarget(middle, EFFECT_0));
+    EXPECT_FALSE(fromMiddle.CheckEffectTarget(OtherRecruit, EFFECT_0));
 }

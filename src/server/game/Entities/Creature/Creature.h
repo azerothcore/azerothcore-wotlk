@@ -96,7 +96,7 @@ public:
     * - Passive : The creature will not attack anyone
     * - Neutral : The creature will attack only if attacked
     */
-    void SetReactState(ReactStates state) { m_reactState = state; }
+    void SetReactState(ReactStates state);
     [[nodiscard]] ReactStates GetReactState() const { return m_reactState; }
     [[nodiscard]] bool HasReactState(ReactStates state) const { return (m_reactState == state); }   /// @brief Check if the creature has the specified ReactState
     void InitializeReactState();
@@ -165,6 +165,7 @@ public:
     void UpdateArmor() override;
     void UpdateMaxHealth() override;
     void UpdateMaxPower(Powers power) override;
+    void UpdateFocusRegen();
     void UpdateAttackPowerAndDamage(bool ranged = false) override;
     void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex) override;
 

@@ -1878,6 +1878,9 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
         player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell, false, nullptr, &storedItems);
         for (uint32 storedItemId : storedItems)
             ExecuteLogEffectCreateItem(effIndex, storedItemId);
+
+        if (!itemId)
+            player->UpdateCraftSkill(m_spellInfo->Id);
     }
     else if (createdItemId)
         ExecuteLogEffectCreateItem(effIndex, createdItemId);
@@ -2319,7 +2322,9 @@ void Spell::EffectSummonChangeItem(SpellEffIndex effIndex)
 
     for (uint8 j = PERM_ENCHANTMENT_SLOT; j <= TEMP_ENCHANTMENT_SLOT; ++j)
         if (m_CastItem->GetEnchantmentId(EnchantmentSlot(j)))
-            pNewItem->SetEnchantment(EnchantmentSlot(j), m_CastItem->GetEnchantmentId(EnchantmentSlot(j)), m_CastItem->GetEnchantmentDuration(EnchantmentSlot(j)), m_CastItem->GetEnchantmentCharges(EnchantmentSlot(j)));
+            pNewItem->SetEnchantment(EnchantmentSlot(j), m_CastItem->GetEnchantmentId(EnchantmentSlot(j)),
+                m_CastItem->GetEnchantmentDuration(EnchantmentSlot(j)),
+                m_CastItem->GetEnchantmentCharges(EnchantmentSlot(j)), player->GetGUID());
 
     if (m_CastItem->GetUInt32Value(ITEM_FIELD_DURABILITY) < m_CastItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY))
     {

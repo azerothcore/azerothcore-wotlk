@@ -44,11 +44,13 @@
 #include "Opcodes.h"
 #include "OutdoorPvP.h"
 #include "Pet.h"
+#include "PetPackets.h"
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "Spell.h"
+#include "Unit.h"
 #include "Vehicle.h"
 #include "WhoListCacheMgr.h"
 #include "World.h"
@@ -878,7 +880,7 @@ void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
     if (decompressedSize == 0)                               // erase
     {
         RecordAccountDataUpload(dataType, now);
-        SetAccountData(dataType, 0, "");
+        SetAccountData(dataType, timestamp, "");
 
         WorldPacket data(SMSG_UPDATE_ACCOUNT_DATA_COMPLETE, 4 + 4);
         data << uint32(type);
@@ -938,7 +940,7 @@ void WorldSession::HandleRequestAccountData(WorldPacket& recv_data)
 
     uint32 size = adata->Data.size();
 
-    uLongf destSize = compressBound(size);
+    uLongf destSize = size ? compressBound(size) : 0;
 
     ByteBuffer dest;
     dest.resize(destSize);
@@ -1334,6 +1336,12 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
     {
         if (group->IsLeader(_player->GetGUID()))
         {
+            if (group->isLFGGroup())
+            {
+                _player->SendDungeonDifficulty(true);
+                return;
+            }
+
             for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
             {
                 Player* groupGuy = itr->GetSource();
@@ -1384,6 +1392,12 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaid
     {
         if (group->IsLeader(_player->GetGUID()))
         {
+            if (group->isLFGGroup())
+            {
+                _player->SendRaidDifficulty(true);
+                return;
+            }
+
             std::set<uint32> foundMaps;
             std::set<Map*> foundMapsPtr;
             Map* currMap = nullptr;
@@ -1618,9 +1632,7 @@ void WorldSession::HandleRequestPetInfo(WorldPackets::Pet::RequestPetInfo& /*pac
         recv_data.hexlike();
     */
 
-    if (_player->GetPet())
-        _player->PetSpellInitialize();
-    else if (Unit* charm = _player->GetCharm())
+    if (Unit* charm = _player->GetCharm())
     {
         if (charm->HasUnitState(UNIT_STATE_POSSESSED))
             _player->PossessSpellInitialize();
@@ -1629,6 +1641,11 @@ void WorldSession::HandleRequestPetInfo(WorldPackets::Pet::RequestPetInfo& /*pac
         else
             _player->CharmSpellInitialize();
     }
+    else if (_player->GetPet())
+        _player->PetSpellInitialize();
+    else if (Unit* controlled = _player->GetFirstControlled();
+             controlled && !controlled->IsPet() && controlled->IsControllableGuardian())
+        _player->CharmSpellInitialize();
 }
 
 void WorldSession::HandleSetTaxiBenchmarkOpcode(WorldPacket& recv_data)
@@ -1746,6 +1763,12 @@ void WorldSession::HandleHearthAndResurrect(WorldPacket& /*recv_data*/)
 
     if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(_player->GetZoneId()))
     {
+        if (!_player->IsAlive())
+        {
+            _player->ResurrectPlayer(1.0f);
+            _player->SpawnCorpseBones();
+        }
+
         bf->PlayerAskToLeave(_player);
         return;
     }

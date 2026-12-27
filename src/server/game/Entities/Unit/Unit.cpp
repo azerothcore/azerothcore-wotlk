@@ -79,7 +79,9 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <utility>
 #include <vector>
@@ -3959,44 +3961,80 @@ void Unit::_DeleteRemovedAuras()
 
 void Unit::_UpdateSpells(uint32 time)
 {
-    if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
-        _UpdateAutoRepeatSpell();
-
-    // remove finished spells from current pointers
-    for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
+    if (m_currentSpells[CURRENT_MELEE_SPELL] || m_currentSpells[CURRENT_GENERIC_SPELL] ||
+        m_currentSpells[CURRENT_CHANNELED_SPELL] || m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
     {
-        if (m_currentSpells[i] && m_currentSpells[i]->getState() == SPELL_STATE_FINISHED)
+        if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
+            _UpdateAutoRepeatSpell();
+
+        // remove finished spells from current pointers
+        for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
         {
-            m_currentSpells[i]->SetReferencedFromCurrent(false);
-            m_currentSpells[i] = nullptr;                      // remove pointer
+            if (m_currentSpells[i] && m_currentSpells[i]->getState() == SPELL_STATE_FINISHED)
+            {
+                m_currentSpells[i]->SetReferencedFromCurrent(false);
+                m_currentSpells[i] = nullptr;                      // remove pointer
+            }
         }
     }
 
-    // snapshot - UpdateOwner can mutate the map; pointers stay valid (removed auras
-    // are deleted later in _DeleteRemovedAuras)
-    m_auraUpdateSnapshot.clear();
-    m_auraUpdateSnapshot.reserve(m_ownedAuras.size());
-    for (auto& [id, aura] : m_ownedAuras)
-        m_auraUpdateSnapshot.push_back(aura);
-
-    for (Aura* aura : m_auraUpdateSnapshot)
-        if (!aura->IsRemoved())
-            aura->UpdateOwner(time, this);
-
-    // remove expired auras - do that after updates(used in scripts?)
-    for (AuraMap::iterator i = m_ownedAuras.begin(); i != m_ownedAuras.end();)
+    if (!m_ownedAuras.empty())
     {
-        if (i->second->IsExpired())
-            RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
-        else if (i->second->GetSpellInfo()->IsChanneled() && i->second->GetCasterGUID() != GetGUID() && !ObjectAccessor::GetWorldObject(*this, i->second->GetCasterGUID()))
-            RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
+        // snapshot - UpdateOwner can mutate the map; pointers stay valid (removed auras
+        // are deleted later in _DeleteRemovedAuras)
+        std::size_t const auraCount = m_ownedAuras.size();
+        if (auraCount == 1)
+        {
+            Aura* aura = m_ownedAuras.begin()->second;
+            if (!aura->IsRemoved())
+                aura->UpdateOwner(time, this);
+        }
+        else if (auraCount <= 32)
+        {
+            std::array<Aura*, 32> stackSnapshot;
+            std::size_t idx = 0;
+            for (auto const& pair : m_ownedAuras)
+                stackSnapshot[idx++] = pair.second;
+
+            for (std::size_t i = 0; i < idx; ++i)
+                if (!stackSnapshot[i]->IsRemoved())
+                    stackSnapshot[i]->UpdateOwner(time, this);
+        }
         else
-            ++i;
+        {
+            std::vector<Aura*> heapSnapshot;
+            heapSnapshot.reserve(auraCount);
+            for (auto const& pair : m_ownedAuras)
+                heapSnapshot.push_back(pair.second);
+
+            for (Aura* aura : heapSnapshot)
+                if (!aura->IsRemoved())
+                    aura->UpdateOwner(time, this);
+        }
+
+        // remove expired auras - do that after updates(used in scripts?)
+        for (AuraMap::iterator i = m_ownedAuras.begin(); i != m_ownedAuras.end();)
+        {
+            Aura* aura = i->second;
+            if (aura->IsExpired())
+                RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
+            else if (aura->GetSpellInfo()->IsChanneled() && aura->GetCasterGUID() != GetGUID() &&
+                     !ObjectAccessor::GetWorldObject(*this, aura->GetCasterGUID()))
+                RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
+            else
+                ++i;
+        }
     }
 
-    for (VisibleAuraMap::iterator itr = m_visibleAuras.begin(); itr != m_visibleAuras.end(); ++itr)
-        if (itr->second->IsNeedClientUpdate())
-            itr->second->ClientUpdate();
+    if (m_visibleAuras.HasDirty())
+    {
+        m_visibleAuras.ConsumeDirty([this](uint8 slot)
+        {
+            if (AuraApplication* aurApp = m_visibleAuras.Get(slot))
+                if (aurApp->IsNeedClientUpdate())
+                    aurApp->ClientUpdate();
+        });
+    }
 
     _DeleteRemovedAuras();
 
@@ -4016,6 +4054,24 @@ void Unit::_UpdateSpells(uint32 time)
             ++itr;
         }
     }
+}
+
+void Unit::SetVisibleAura(uint8 slot, AuraApplication* aur)
+{
+    if (!aur)
+    {
+        RemoveVisibleAura(slot);
+        return;
+    }
+
+    m_visibleAuras.Set(slot, aur, aur->IsNeedClientUpdate());
+    UpdateAuraForGroup(slot);
+}
+
+void Unit::RemoveVisibleAura(uint8 slot)
+{
+    m_visibleAuras.Remove(slot);
+    UpdateAuraForGroup(slot);
 }
 
 void Unit::_UpdateAutoRepeatSpell()
@@ -10735,8 +10791,7 @@ void Unit::Mount(uint32 mount, uint32 VehicleId, uint32 creatureEntry)
                 data << uint32(VehicleId);
                 SendMessageToSet(&data, true);
 
-                data.Initialize(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-                player->SendDirectMessage(&data);
+                player->SendOnCancelExpectedVehicleRideAura();
 
                 // mounts can also have accessories
                 GetVehicleKit()->InstallAllAccessories(false);
@@ -11600,7 +11655,8 @@ void Unit::SendSpeedToController(UnitMoveType mtype, Player* target) const
     SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[mtype];
     uint32 const counter = target->GetSession()->GetOrderCounter();
 
-    ++target->m_forced_speed_changes[mtype];
+    if (this == target)
+        ++target->m_forced_speed_changes[mtype];
 
     WorldPacket data(speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::PC)], 18);
     data << GetPackGUID();
@@ -11789,9 +11845,16 @@ Unit* Creature::SelectVictim()
     // threat list sorting etc.
 
     Unit* target = nullptr;
+    bool victimValidated = false;
 
     if (CanHaveThreatList())
-        target = m_threatManager.GetCurrentVictim();
+    {
+        // ThreatManager::GetCurrentVictim() already validates _IsTargetAcceptable() and CanCreatureAttack()
+        // via ThreatReference::ShouldBeOffline() unless AI callbacks ran after validation
+        bool ranAIUpdates = false;
+        target = m_threatManager.GetCurrentVictim(ranAIUpdates);
+        victimValidated = (target != nullptr) && !ranAIUpdates;
+    }
     else if (!HasReactState(REACT_PASSIVE))
     {
         // we have player pet probably
@@ -11818,7 +11881,7 @@ Unit* Creature::SelectVictim()
     else
         return nullptr;
 
-    if (target && _IsTargetAcceptable(target) && CanCreatureAttack(target))
+    if (target && (victimValidated || (_IsTargetAcceptable(target) && CanCreatureAttack(target))))
     {
         // The client turns a casting creature to its spell target, and leaves it as it is when that is itself
         Unit const* facingTarget = HasSpellFocus() ? ObjectAccessor::GetUnit(*this, GetTarget()) : target;
@@ -12871,6 +12934,9 @@ void Unit::UpdateCharmAI()
                 i_AI = new PetAI(ToCreature());
         }
     }
+
+    if (IsCreature())
+        ToCreature()->UpdateMoveInLineOfSightState();
 }
 
 CharmInfo* Unit::InitCharmInfo()
@@ -13350,11 +13416,7 @@ bool Unit::IsStandState() const
 
 bool Unit::IsStandUpOnMovementState() const
 {
-    uint8 s = getStandState();
-    return
-        s == UNIT_STAND_STATE_SIT_CHAIR || s == UNIT_STAND_STATE_SIT_LOW_CHAIR ||
-        s == UNIT_STAND_STATE_SIT_MEDIUM_CHAIR || s == UNIT_STAND_STATE_SIT_HIGH_CHAIR ||
-        s == UNIT_STAND_STATE_SIT || s == UNIT_STAND_STATE_SLEEP;
+    return !IsStandState();
 }
 
 void Unit::SetStandState(uint8 state)
@@ -14623,8 +14685,8 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
         if (state == UNIT_STATE_CONFUSED || state == UNIT_STATE_FLEEING)
             UpdateFearAndConfuseFlags();
 
-        if (waiting && IsPlayer() && m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, false);
+        if (waiting && m_movedByPlayer)
+            m_movedByPlayer->ToPlayer()->SetClientControl(this, false, !IsPlayer());
 
         if (IsPlayer())
         {
@@ -14812,6 +14874,8 @@ void Unit::SendMoveRoot(bool apply)
         else
             m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ROOT);
     }
+    else if (IsPlayer())
+        m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ROOT); // from a fear or confuse: a player's client never sends it
 
     if (!IsInWorld())
     {
@@ -14851,9 +14915,9 @@ void Unit::DisableRotate(bool apply)
         return;
 
     if (apply)
-        SetUnitFlag(UNIT_FLAG_POSSESSED);
-    else if (!HasUnitState(UNIT_STATE_POSSESSED))
-        RemoveUnitFlag(UNIT_FLAG_POSSESSED);
+        SetUnitFlag2(UNIT_FLAG2_CANNOT_TURN);
+    else
+        RemoveUnitFlag2(UNIT_FLAG2_CANNOT_TURN);
 }
 
 void Unit::SetFeared(bool apply, Unit* fearedBy /*= nullptr*/, bool isFear /*= false*/)
@@ -14879,16 +14943,11 @@ void Unit::SetFeared(bool apply, Unit* fearedBy /*= nullptr*/, bool isFear /*= f
     }
 
     // xinef: block / allow control to real mover (eg. charmer)
-    if (IsPlayer())
-    {
-        if (m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply); // verified
-        //else
-        //  ToPlayer()->SetClientControl(this, !apply);
+    if (m_movedByPlayer && (IsPlayer() || apply || (IsAlive() && IsInWorld() && !IsDuringRemoveFromWorld())))
+        m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply, !IsPlayer()); // verified
 
-        if (!apply)
-            ToPlayer()->ResyncCanFlyToClient();
-    }
+    if (IsPlayer() && !apply)
+        ToPlayer()->ResyncCanFlyToClient();
 }
 
 void Unit::SetConfused(bool apply)
@@ -14914,16 +14973,11 @@ void Unit::SetConfused(bool apply)
     }
 
     // xinef: block / allow control to real mover (eg. charmer)
-    if (IsPlayer())
-    {
-        if (m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply); // verified
-        //else
-        //  ToPlayer()->SetClientControl(this, !apply);
+    if (m_movedByPlayer && (IsPlayer() || apply || (IsAlive() && IsInWorld() && !IsDuringRemoveFromWorld())))
+        m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply, !IsPlayer()); // verified
 
-        if (!apply)
-            ToPlayer()->ResyncCanFlyToClient();
-    }
+    if (IsPlayer() && !apply)
+        ToPlayer()->ResyncCanFlyToClient();
 }
 
 bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp)
@@ -16022,8 +16076,7 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         if (Battleground* bg = player->GetBattleground())
             bg->EventPlayerDroppedFlag(player);
 
-        WorldPacket data(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-        player->SendDirectMessage(&data);
+        player->SendOnCancelExpectedVehicleRideAura();
     }
 
     ASSERT(!m_vehicle);
@@ -16196,7 +16249,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         }
 
         init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ());
-        init.SetFacing(vehicleBase->GetOrientation());
+        init.SetFacing(pos.GetOrientation());
         init.SetTransportExit();
         init.SetVehicleExitVoluntary(_vehicleExitVoluntary);
         init.Launch();
@@ -16774,7 +16827,9 @@ int32 Unit::CalculateAOEDamageReduction(int32 damage, uint32 schoolMask, bool np
     return damage;
 }
 
-void Unit::ExecuteDelayedUnitRelocationEvent()
+void Unit::ExecuteDelayedUnitRelocationEvent(Acore::VisibilityUpdateBatch* batch,
+                                             std::vector<Creature*>* relocatedCreatures,
+                                             std::vector<Player*>* relocatedPlayers)
 {
     this->RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
     if (!this->IsInWorld() || this->IsDuringRemoveFromWorld())
@@ -16809,7 +16864,7 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
                     //active->m_last_notify_position.Relocate(active->GetPositionX(), active->GetPositionY(), active->GetPositionZ());
                 }
 
-                Acore::PlayerRelocationNotifier notifier(*player);
+                Acore::PlayerRelocationNotifier notifier(*player, batch);
                 Cell::VisitObjects(viewPoint, notifier, player->GetSightRange());
                 Cell::VisitFarVisibleObjects(viewPoint, notifier, VISIBILITY_DISTANCE_GIGANTIC);
                 notifier.SendToSelf();
@@ -16846,12 +16901,15 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
 
         GetMap()->LoadGridsInRange(*player, MAX_VISIBILITY_DISTANCE);
 
-        Acore::PlayerRelocationNotifier notifier(*player);
+        Acore::PlayerRelocationNotifier notifier(*player, batch);
         Cell::VisitObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, player->GetSightRange());
         Cell::VisitFarVisibleObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, VISIBILITY_DISTANCE_GIGANTIC);
         notifier.SendToSelf();
 
-        this->AddToNotify(NOTIFY_AI_RELOCATION);
+        if (batch && relocatedPlayers)
+            relocatedPlayers->push_back(player);
+        else
+            this->AddToNotify(NOTIFY_AI_RELOCATION);
     }
     else if (Creature* unit = this->ToCreature())
     {
@@ -16868,10 +16926,13 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
 
         unit->m_last_notify_position.Relocate(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
 
-        Acore::CreatureRelocationNotifier relocate(*unit);
+        Acore::CreatureRelocationNotifier relocate(*unit, batch);
         Cell::VisitObjects(unit, relocate, unit->GetVisibilityRange());
 
-        this->AddToNotify(NOTIFY_AI_RELOCATION);
+        if (batch && relocatedCreatures)
+            relocatedCreatures->push_back(unit);
+        else
+            this->AddToNotify(NOTIFY_AI_RELOCATION);
     }
 }
 
@@ -16892,7 +16953,7 @@ void Unit::SetInFront(WorldObject const* target)
         return;
 
     // Scripts root a creature and DisableRotate() it to hold its facing through a cast
-    if (HasUnitState(UNIT_STATE_ROOT) && HasUnitFlag(UNIT_FLAG_POSSESSED) && !HasUnitState(UNIT_STATE_POSSESSED))
+    if (HasUnitState(UNIT_STATE_ROOT) && HasUnitFlag2(UNIT_FLAG2_CANNOT_TURN))
         return;
 
     SetOrientation(GetAngle(target));
@@ -17294,7 +17355,7 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
                      (index >= UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE  && index <= (UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + 6)) ||
                      (index >= UNIT_FIELD_POSSTAT0   && index <= UNIT_FIELD_POSSTAT4))
             {
-                fieldBuffer << uint32(m_floatValues[index]);
+                fieldBuffer << uint32(int32(m_floatValues[index]));
             }
             // Gamemasters should be always able to select units - remove not selectable flag
             else if (index == UNIT_FIELD_FLAGS)
@@ -17901,8 +17962,10 @@ Player const* Unit::GetClientControlling() const
         // Charm always removes control from original client...
         if (GetCharmerGUID())
         {
-            // ... but if it is a possessing charm, some other client may have control
-            if (HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_POSSESSED))
+            // ... but if it is a possessing charm, some other client may have control,
+            // unless the unit is feared or confused: then the server moves it
+            if (HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_POSSESSED) &&
+                !HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED))
             {
                 Unit const* charmer = GetCharmer();
                 if (charmer && charmer->IsPlayer())

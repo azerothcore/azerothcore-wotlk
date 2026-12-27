@@ -31,6 +31,11 @@ inputs:
     description: Flag to build and run the unit tests
     required: false
     type: boolean
+  save-ccache:
+    default: true
+    description: Flag to save the ccache on master
+    required: false
+    type: boolean
   maxerrors:
     default: 1
     description: Max allowed error count before compilation stops
@@ -266,7 +271,7 @@ runs:
     # Unfinished builds save too: most master runs get cancelled by the next merge,
     # and what they compiled only adds to the restored cache.
     - name: Save ccache
-      if: always() && github.ref == 'refs/heads/master' && steps.build.outcome != 'skipped'
+      if: always() && github.ref == 'refs/heads/master' && inputs.save-ccache == 'true' && steps.build.outcome != 'skipped'
       uses: actions/cache/save@v6
       id: save_ccache
       with:

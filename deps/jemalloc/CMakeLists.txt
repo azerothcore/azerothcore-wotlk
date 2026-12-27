@@ -10,6 +10,7 @@
 # implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 
+include(CheckCSourceCompiles)
 include(CheckSymbolExists)
 
 if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT NOJEM)
@@ -32,13 +33,27 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT NOJEM)
     set(JEM_MADFREE_DEF "#undef")
   endif()
 
-  if(ACORE_SYSTEM_PROCESSOR MATCHES "arm")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm|ARM|aarch|AARCH)")
+    check_c_source_compiles("int main(void) { __asm__ volatile(\"isb\"); return 0; }" HAVE_ARM_ISB)
+    if(HAVE_ARM_ISB)
+      set(JEM_CPU_SPINWAIT "__asm__ volatile(\"isb\")")
+      set(JEM_HAVE_CPU_SPINWAIT 1)
+    else()
+      set(JEM_CPU_SPINWAIT "")
+      set(JEM_HAVE_CPU_SPINWAIT 0)
+    endif()
+  elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(i[3-6]86|x86|x86_64|amd64|AMD64)$")
+    set(JEM_CPU_SPINWAIT "__asm__ volatile(\"pause\")")
+    set(JEM_HAVE_CPU_SPINWAIT 1)
+  else()
     set(JEM_CPU_SPINWAIT "")
     set(JEM_HAVE_CPU_SPINWAIT 0)
-  else()
-    set(JEM_CPU_SPINWAIT "__asm__ volatile\(\"pause\"\)")
-    set(JEM_HAVE_CPU_SPINWAIT 1)
   endif()
+
+  set(JEMALLOC_CONFIG_MALLOC_CONF
+    "dirty_decay_ms:5000,muzzy_decay_ms:5000"
+    CACHE STRING
+    "Default jemalloc config.malloc_conf options (overridable at runtime via MALLOC_CONF)")
 
   # Create the header, so we can use it
   configure_file(
@@ -88,16 +103,18 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT NOJEM)
   add_library(jemalloc STATIC ${jemalloc_STAT_SRC})
 
   target_include_directories(jemalloc
+    PUBLIC
+      ${CMAKE_CURRENT_SOURCE_DIR}/include
     PRIVATE
-      ${BUILDDIR}
-      ${CMAKE_CURRENT_SOURCE_DIR}/include)
+      ${BUILDDIR})
 
   target_compile_definitions(jemalloc
     PUBLIC
+      -DAC_USE_JEMALLOC
       -DNO_BUFFERPOOL
     PRIVATE
       -D_GNU_SOURCE
-      -D_REENTRAN)
+      -D_REENTRANT)
 
   target_link_libraries(jemalloc
     PRIVATE

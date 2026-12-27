@@ -151,9 +151,15 @@ void Player::Update(uint32 p_time)
             if (q_status.Timer <= p_time)
             {
                 uint32 quest_id = *iter;
-                ++iter; // current iter will be removed in FailQuest
+                ++iter; // current iter will be removed below or in FailQuest
                 q_status.Timer = 0;
                 FailQuest(quest_id);
+                if (m_timedquests.erase(quest_id))
+                {
+                    m_QuestStatusSave[quest_id] = true;
+                    if (uint16 log_slot = FindQuestSlot(quest_id); log_slot < MAX_QUEST_LOG_SIZE)
+                        SetQuestSlotTimer(log_slot, 0);
+                }
             }
             else
             {
@@ -771,6 +777,7 @@ bool Player::UpdateSkill(uint32 skill_id, uint32 step)
 
     if (value < max)
     {
+        uint16 currEffective = GetSkillValue(skill_id);
         uint32 new_value = value + step;
         if (new_value > max)
             new_value = max;
@@ -780,7 +787,7 @@ bool Player::UpdateSkill(uint32 skill_id, uint32 step)
         if (itr->second.uState != SKILL_NEW)
             itr->second.uState = SKILL_CHANGED;
 
-        UpdateSkillEnchantments(skill_id, value, new_value);
+        UpdateSkillEnchantments(skill_id, currEffective, GetSkillValue(skill_id));
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_REACH_SKILL_LEVEL,
                                   skill_id);
 
@@ -1014,12 +1021,14 @@ bool Player::UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step)
 
     if (Roll <= Chance)
     {
+        uint16 currEffective = GetSkillValue(SkillId);
         uint32 new_value = SkillValue + step;
         if (new_value > MaxValue)
             new_value = MaxValue;
 
         SetUInt32Value(valueIndex, MAKE_SKILL_VALUE(new_value, MaxValue));
         UpdateEnchantingSkillValue();
+        uint16 newEffective = GetSkillValue(SkillId);
         if (itr->second.uState != SKILL_NEW)
             itr->second.uState = SKILL_CHANGED;
 
@@ -1032,7 +1041,7 @@ bool Player::UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step)
                 break;
             }
         }
-        UpdateSkillEnchantments(SkillId, SkillValue, new_value);
+        UpdateSkillEnchantments(SkillId, currEffective, newEffective);
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_REACH_SKILL_LEVEL,
                                   SkillId);
         LOG_DEBUG("entities.player.skills",
@@ -1331,6 +1340,55 @@ void Player::UpdateArea(uint32 newArea)
         SetRestFlag(REST_FLAG_IN_FACTION_AREA);
     else
         RemoveRestFlag(REST_FLAG_IN_FACTION_AREA);
+
+    if (UpdateHostileAreaState(area))
+        UpdatePvPFlagState();
+}
+
+bool Player::UpdateHostileAreaState(AreaTableEntry const* area)
+{
+    AreaTableEntry const* zone = sAreaTableStore.LookupEntry(m_zoneUpdateId);
+    if (!zone)
+        return false;
+
+    // in PvP, any not controlled zone (except zone->team == 6, default case)
+    // and any contested area; in PvE, only opposition team capital
+    switch (zone->team)
+    {
+        case AREATEAM_ALLY:
+            pvpInfo.IsInHostileArea =
+                GetTeamId(true) != TEAM_ALLIANCE &&
+                (sWorld->IsPvPRealm() || zone->flags & AREA_FLAG_CAPITAL);
+            break;
+        case AREATEAM_HORDE:
+            pvpInfo.IsInHostileArea =
+                GetTeamId(true) != TEAM_HORDE &&
+                (sWorld->IsPvPRealm() || zone->flags & AREA_FLAG_CAPITAL);
+            break;
+        case AREATEAM_NONE:
+            // overwrite for battlegrounds, maybe batter some zone flags but current
+            // known not 100% fit to this
+            pvpInfo.IsInHostileArea = sWorld->IsPvPRealm() || InBattleground() ||
+                                      zone->flags & AREA_FLAG_WINTERGRASP;
+            break;
+        default: // 6 in fact
+            pvpInfo.IsInHostileArea = false;
+            break;
+    }
+
+    if (sWorld->IsPvPRealm() && area && (area->flags & AREA_FLAG_CONTESTED_AREA))
+        pvpInfo.IsInHostileArea = true;
+
+    bool const wasHostile = pvpInfo.IsHostile;
+
+    // Treat players having a quest flagging for PvP as always in hostile area
+    pvpInfo.IsHostile = pvpInfo.IsInHostileArea || HasPvPForcingQuest();
+
+    // EndTimer isn't updated during a loading screen, so the timer has to start on arrival
+    if (wasHostile && !pvpInfo.IsHostile && pvpInfo.EndTimer != 0 && !HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
+        pvpInfo.EndTimer = GameTime::GetGameTime().count();
+
+    return wasHostile != pvpInfo.IsHostile;
 }
 
 void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
@@ -1384,44 +1442,12 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea, bool force)
 
     sScriptMgr->OnPlayerUpdateZone(this, newZone, newArea);
 
-    // in PvP, any not controlled zone (except zone->team == 6, default case)
-    // in PvE, only opposition team capital
-    switch (zone->team)
-    {
-    case AREATEAM_ALLY:
-        pvpInfo.IsInHostileArea =
-            GetTeamId(true) != TEAM_ALLIANCE &&
-            (sWorld->IsPvPRealm() || zone->flags & AREA_FLAG_CAPITAL);
-        break;
-    case AREATEAM_HORDE:
-        pvpInfo.IsInHostileArea =
-            GetTeamId(true) != TEAM_HORDE &&
-            (sWorld->IsPvPRealm() || zone->flags & AREA_FLAG_CAPITAL);
-        break;
-    case AREATEAM_NONE:
-        // overwrite for battlegrounds, maybe batter some zone flags but current
-        // known not 100% fit to this
-        pvpInfo.IsInHostileArea = sWorld->IsPvPRealm() || InBattleground() ||
-                                  zone->flags & AREA_FLAG_WINTERGRASP;
-        break;
-    default: // 6 in fact
-        pvpInfo.IsInHostileArea = false;
-        break;
-    }
-
-    bool const wasHostile = pvpInfo.IsHostile;
-
-    // Treat players having a quest flagging for PvP as always in hostile area
-    pvpInfo.IsHostile = pvpInfo.IsInHostileArea || HasPvPForcingQuest();
-
-    // EndTimer isn't updated during a loading screen, so the timer has to start on arrival
-    if (wasHostile && !pvpInfo.IsHostile && pvpInfo.EndTimer != 0 && !HasPlayerFlag(PLAYER_FLAGS_IN_PVP))
-        pvpInfo.EndTimer = GameTime::GetGameTime().count();
-
     if (zone->flags & AREA_FLAG_CAPITAL) // Is in a capital city
     {
         if (!pvpInfo.IsHostile || zone->IsSanctuary())
             SetRestFlag(REST_FLAG_IN_CITY);
+        else
+            RemoveRestFlag(REST_FLAG_IN_CITY);
 
         pvpInfo.IsInNoPvPArea = true;
     }
@@ -1534,7 +1560,11 @@ void Player::UpdateHomebindTime(uint32 time)
 void Player::UpdatePvPState()
 {
     UpdateFFAPvPState();
+    UpdatePvPFlagState();
+}
 
+void Player::UpdatePvPFlagState()
+{
     if (pvpInfo.IsHostile) // in hostile area
     {
         if (IsInFlight() || !m_taxi.empty()) // on taxi or taxi pending resume after login
@@ -1830,6 +1860,47 @@ void Player::UpdateVisibilityOf(WorldObject* target)
             // client)
             if (target->IsUnit())
                 GetInitialVisiblePackets((Unit*) target);
+        }
+    }
+}
+
+void Player::UpdateVisibilityOf(WorldObject* target, Acore::VisibilityUpdateBatch& batch, bool addPendingUpdate)
+{
+    if (addPendingUpdate)
+        GetMap()->AddObjectToPendingUpdateList(target);
+
+    if (HaveAtClient(target))
+    {
+        if (!CanSeeOrDetect(target, false, true))
+        {
+            if (Creature* creature = target->ToCreature())
+            {
+                if (GetPetGUID() == creature->GetGUID() && creature->IsPet())
+                {
+                    // Flush before pet removal so no observer keeps pending pointers to the pet.
+                    batch.FlushAll();
+                    BeforeVisibilityDestroy<Creature>(creature, this);
+                }
+            }
+
+            if (!addPendingUpdate && (target->IsUnit() || target->IsPlayer()) && InArena())
+            {
+                batch.FlushIfCreated(this, target->GetGUID());
+                target->DestroyForPlayer(this);
+            }
+            else
+                batch.AddOutOfRangeGuid(this, target->GetGUID());
+
+            GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
+        }
+    }
+    else
+    {
+        if (CanSeeOrDetect(target, false, true))
+        {
+            batch.AppendCreate(this, target);
+            GetObjectVisibilityContainer().LinkWorldObjectVisibility(target);
+            batch.FlushIfFull(this);
         }
     }
 }
