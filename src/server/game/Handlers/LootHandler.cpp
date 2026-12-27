@@ -82,7 +82,7 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     else if (lguid.IsCorpse())
     {
         Corpse* bones = ObjectAccessor::GetCorpse(*player, lguid);
-        if (!bones)
+        if (!bones || !bones->IsWithinDistInMap(player, INTERACTION_DISTANCE))
         {
             player->SendLootRelease(lguid);
             return;
