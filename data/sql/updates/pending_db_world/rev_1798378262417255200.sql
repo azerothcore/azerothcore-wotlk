@@ -9,7 +9,7 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (11604, 0, 1, 0, 0, 0, 100, 0, 500, 1000, 600000, 600000, 0, 0, 11, 18968, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Whitewhisker Geomancer - In Combat - Cast \'Fire Shield\''),
 (11604, 0, 2, 0, 2, 0, 100, 1, 0, 15, 0, 0, 0, 0, 25, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 'Whitewhisker Geomancer - Between 0-15% Health - Flee For Assist (No Repeat)'),
 (11657, 0, 0, 0, 0, 0, 100, 0, 0, 0, 3400, 4800, 0, 0, 11, 15537, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Morloch - In Combat - Cast \'Shadow Bolt\''),
-(11657, 0, 1, 0, 0, 0, 100, 0, 6000, 9000, 120000, 130000, 0, 0, 11, 12741, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Morloch - In Combat - Cast \'Curse of Weakness\''),
+(11657, 0, 1, 0, 9, 0, 100, 0, 6000, 9000, 120000, 130000, 0, 26, 11, 12741, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Morloch - Within 0-26 Range - Cast \'Curse of Weakness\''),
 (11657, 0, 2, 0, 0, 0, 100, 0, 11000, 14000, 9000, 15000, 0, 0, 11, 17228, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Morloch - In Combat - Cast \'Shadow Bolt Volley\''),
 (11675, 0, 0, 0, 0, 0, 100, 0, 0, 0, 3400, 4800, 0, 0, 11, 9532, 64, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Snowblind Windcaller - In Combat - Cast \'Lightning Bolt\''),
 (11675, 0, 1, 0, 0, 0, 100, 0, 5000, 8000, 12000, 16000, 0, 0, 11, 6728, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 'Snowblind Windcaller - In Combat - Cast \'Enveloping Winds\''),
