@@ -90,7 +90,7 @@ func assertReputationMask(t *testing.T, message string, questID uint32, got show
 	t.Logf("quest %d %s: mask=%#x faction=%d", questID, message, got.mask, got.faction)
 	// Also proves that the message was read at the right offset.
 	if got.faction != factionStormwind {
-		e2eharness.Preconditionf(t, "quest %d %s has reward faction %d, want Stormwind (%d)",
+		e2eharness.Assertf(t, "quest %d %s has reward faction %d, want Stormwind (%d)",
 			questID, message, got.faction, factionStormwind)
 	}
 	if got.mask != want {
