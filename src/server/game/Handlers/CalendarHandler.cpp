@@ -552,6 +552,9 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
             CalendarInvite* ownerInvite = nullptr;
             for (CalendarInvite const* oldInvite : oldInvites)
             {
+                if (ownerInvite && oldInvite->GetInviteeGUID() == guid)
+                    continue;
+
                 CalendarInvite* invite = new CalendarInvite(*oldInvite, sCalendarMgr->GetFreeInviteId(),
                     newEvent->GetEventId());
                 if (invite->GetInviteeGUID() == guid)

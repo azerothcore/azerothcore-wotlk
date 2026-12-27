@@ -691,7 +691,7 @@ TEST_F(CalendarGuildEventsTest, CopyGuildAnnouncementAndGuildEventAlertGuildAndR
     EXPECT_EQ(memberAlert.InviteId, copiedMember->GetInviteId());
     EXPECT_EQ(memberAlert.Status, CALENDAR_STATUS_SIGNED_UP);
     EXPECT_EQ(memberAlert.Rank, CALENDAR_RANK_PLAYER);
-    EXPECT_EQ(memberAlert.Sender, Member->GetGUID());
+    EXPECT_EQ(memberAlert.Sender, Officer->GetGUID());
 
     auto leaderGuildAlerts = PacketsFor(Leader, SMSG_CALENDAR_EVENT_INVITE_ALERT);
     ASSERT_EQ(leaderGuildAlerts.size(), 1u);
@@ -699,6 +699,7 @@ TEST_F(CalendarGuildEventsTest, CopyGuildAnnouncementAndGuildEventAlertGuildAndR
     EXPECT_EQ(leaderAlert.InviteId, copiedOldCreator->GetInviteId());
     EXPECT_EQ(leaderAlert.Status, CALENDAR_STATUS_CONFIRMED);
     EXPECT_EQ(leaderAlert.Rank, CALENDAR_RANK_PLAYER);
+    EXPECT_EQ(leaderAlert.Sender, Officer->GetGUID());
 
     auto unsignedAlerts = PacketsFor(unsignedMember, SMSG_CALENDAR_EVENT_INVITE_ALERT);
     ASSERT_EQ(unsignedAlerts.size(), 1u);

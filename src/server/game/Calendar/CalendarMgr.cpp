@@ -830,7 +830,7 @@ void CalendarMgr::SendCalendarEventInviteAlert(CalendarEvent const& calendarEven
                 if (memberInvite)
                 {
                     WorldPacket data = buildAlert(memberInvite->GetInviteId(), memberInvite->GetStatus(),
-                        memberInvite->GetRank(), memberInvite->GetSenderGUID());
+                        memberInvite->GetRank(), calendarEvent.GetCreatorGUID());
                     member->SendDirectMessage(&data);
                 }
                 else
