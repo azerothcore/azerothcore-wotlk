@@ -1336,6 +1336,12 @@ void WorldSession::HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetD
     {
         if (group->IsLeader(_player->GetGUID()))
         {
+            if (group->isLFGGroup())
+            {
+                _player->SendDungeonDifficulty(true);
+                return;
+            }
+
             for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
             {
                 Player* groupGuy = itr->GetSource();
@@ -1386,6 +1392,12 @@ void WorldSession::HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaid
     {
         if (group->IsLeader(_player->GetGUID()))
         {
+            if (group->isLFGGroup())
+            {
+                _player->SendRaidDifficulty(true);
+                return;
+            }
+
             std::set<uint32> foundMaps;
             std::set<Map*> foundMapsPtr;
             Map* currMap = nullptr;

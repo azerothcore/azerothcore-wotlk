@@ -27,6 +27,7 @@
 #include "Chat.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "Group.h"
@@ -1259,6 +1260,8 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
         SendSetPhaseShift(pCurrChar->GetPhaseMask());
 
+    // The client can still have the raid difficulty of another character
+    pCurrChar->SetStoredRaidDifficulty(Difficulty(MAX_DIFFICULTY));
     pCurrChar->SendDungeonDifficulty(false);
 
     WorldPacket data(SMSG_LOGIN_VERIFY_WORLD, 20);
