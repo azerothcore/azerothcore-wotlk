@@ -7222,17 +7222,29 @@ bool Player::CheckInstanceLoginValid()
     if (!GetMap()->IsDungeon() || IsGameMaster())
         return true;
 
-    if (GetMap()->IsRaid())
+    // logged out while the homebind timer was running: let the player back in and restart the timer
+    InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(GetGUID(), GetMap()->GetId(), GetMap()->GetDifficulty());
+    if (bind && bind->homebindPending && bind->save->GetInstanceId() == GetMap()->GetInstanceId())
     {
-        // cannot be in raid instance without a group
-        if (!GetGroup() && !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID))
-            return false;
+        bind->homebindPending = false;
+        m_InstanceValid = false;
     }
-    else
+
+    // the group requirements don't apply to a player who is about to be teleported out
+    if (m_InstanceValid)
     {
-        // cannot be in normal instance without a group and more players than 1 in instance
-        if (!GetGroup() && GetMap()->GetPlayersCountExceptGMs() > 1)
-            return false;
+        if (GetMap()->IsRaid())
+        {
+            // cannot be in raid instance without a group
+            if (!GetGroup() && !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID))
+                return false;
+        }
+        else
+        {
+            // cannot be in normal instance without a group and more players than 1 in instance
+            if (!GetGroup() && GetMap()->GetPlayersCountExceptGMs() > 1)
+                return false;
+        }
     }
 
     // pussywizard: check CanEnter for GetMap(), because in PlayerCannotEnter it is called for a map decided before loading screen (can change)

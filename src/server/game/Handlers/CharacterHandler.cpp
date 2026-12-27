@@ -28,6 +28,7 @@
 #include "Common.h"
 #include "DatabaseEnv.h"
 #include "DBCEnums.h"
+#include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "Group.h"
@@ -1005,6 +1006,8 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         AreaTriggerTeleport const* at = sObjectMgr->GetGoBackTrigger(pCurrChar->GetMapId());
         if (at)
             pCurrChar->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+        else if (GraveyardStruct const* graveyard = pCurrChar->GetReleaseGraveyard(false)) // no exit trigger, e.g. The Eye of Eternity
+            pCurrChar->TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
         else
             pCurrChar->TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
 
