@@ -45,6 +45,14 @@ protected:
         sLFGMgr->InitBoot(GroupGuid, Members.front(), Members.back(), "reason");
     }
 
+    // What LFGGroupScript::OnRemoveMember does
+    void LeaveGroup(ObjectGuid guid)
+    {
+        sLFGMgr->LeaveLfg(guid);
+        sLFGMgr->SetGroup(guid, ObjectGuid::Empty);
+        sLFGMgr->RemovePlayerFromGroup(GroupGuid, guid);
+    }
+
     ObjectGuid const GroupGuid = ObjectGuid::Create<HighGuid::Group>(9300);
     std::vector<ObjectGuid> Members;
 };
@@ -69,4 +77,26 @@ TEST_F(LFGVoteKickTest, TargetIsBackInTheDungeonAfterAFailedVote)
     sLFGMgr->UpdateBoot(Members[2], false);
     EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
     EXPECT_EQ(sLFGMgr->GetState(Members.back()), lfg::LFG_STATE_DUNGEON);
+}
+
+TEST_F(LFGVoteKickTest, MemberWhoLeavesIsNotPartOfTheVote)
+{
+    StartVote(5);
+    ObjectGuid const leaver = Members[1];
+    LeaveGroup(leaver);
+    ASSERT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_BOOT);
+
+    // Four are left, so one more vote against it ends the vote
+    sLFGMgr->UpdateBoot(Members[2], false);
+    EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
+    EXPECT_EQ(sLFGMgr->GetState(leaver), lfg::LFG_STATE_NONE);
+}
+
+TEST_F(LFGVoteKickTest, VoteEndsWhenTheTargetLeaves)
+{
+    StartVote(5);
+    LeaveGroup(Members.back());
+    EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
+    EXPECT_EQ(sLFGMgr->GetState(Members[1]), lfg::LFG_STATE_DUNGEON);
+    EXPECT_EQ(sLFGMgr->GetState(Members.back()), lfg::LFG_STATE_NONE);
 }

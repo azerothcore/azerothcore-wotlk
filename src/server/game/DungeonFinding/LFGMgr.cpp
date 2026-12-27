@@ -2245,7 +2245,17 @@ namespace lfg
             return;
 
         boot.votes[guid] = LfgAnswer(accept);
+        CheckBoot(gguid);
+    }
 
+    // Ends the vote once it has passed or cannot pass anymore
+    void LFGMgr::CheckBoot(ObjectGuid gguid)
+    {
+        LfgPlayerBootContainer::iterator itBoot = BootsStore.find(gguid);
+        if (itBoot == BootsStore.end())
+            return;
+
+        LfgPlayerBoot& boot = itBoot->second;
         uint8 agreeNum = 0;
         uint8 denyNum = 0;
         for (LfgAnswerContainer::const_iterator itVotes = boot.votes.begin(); itVotes != boot.votes.end(); ++itVotes)
@@ -2264,7 +2274,9 @@ namespace lfg
         }
 
         // if the vote can still pass and has not passed yet do nothing
-        if (agreeNum < LFG_GROUP_KICK_VOTES_NEEDED && (boot.votes.size() - denyNum) >= LFG_GROUP_KICK_VOTES_NEEDED)
+        bool const hasTarget = boot.votes.contains(boot.victim);
+        if (hasTarget && agreeNum < LFG_GROUP_KICK_VOTES_NEEDED &&
+            (boot.votes.size() - denyNum) >= LFG_GROUP_KICK_VOTES_NEEDED)
             return;
 
         // Send update info to all players
@@ -2278,14 +2290,15 @@ namespace lfg
         }
 
         SetState(gguid, LFG_STATE_DUNGEON);
-        if (agreeNum == LFG_GROUP_KICK_VOTES_NEEDED)           // Vote passed - Kick player
+        ObjectGuid const victim = boot.victim;
+        BootsStore.erase(itBoot);
+        if (hasTarget && agreeNum == LFG_GROUP_KICK_VOTES_NEEDED) // Vote passed - Kick player
         {
             if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
-                Player::RemoveFromGroup(group, boot.victim, GROUP_REMOVEMETHOD_KICK_LFG);
+                Player::RemoveFromGroup(group, victim, GROUP_REMOVEMETHOD_KICK_LFG);
 
             DecreaseKicksLeft(gguid);
         }
-        BootsStore.erase(itBoot);
     }
 
     /**
@@ -2729,6 +2742,7 @@ namespace lfg
     void LFGMgr::RemoveGroupData(ObjectGuid guid)
     {
         LOG_DEBUG("lfg", "LFGMgr::RemoveGroupData: [{}]", guid.ToString());
+        BootsStore.erase(guid);
         LfgGroupDataContainer::iterator it = GroupsStore.find(guid);
         if (it == GroupsStore.end())
             return;
@@ -2756,6 +2770,13 @@ namespace lfg
 
     uint8 LFGMgr::RemovePlayerFromGroup(ObjectGuid gguid, ObjectGuid guid)
     {
+        if (auto boot = BootsStore.find(gguid); boot != BootsStore.end())
+        {
+            boot->second.votes.erase(guid);
+            if (GetState(gguid) == LFG_STATE_BOOT) // the dungeon can be finished while the vote runs
+                CheckBoot(gguid);
+        }
+
         return GroupsStore[gguid].RemovePlayer(guid);
     }
 

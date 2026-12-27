@@ -633,6 +633,9 @@ namespace lfg
         void RemoveProposal(LfgProposalContainer::iterator itProposal, LfgUpdateType type);
         void MakeNewGroup(LfgProposal const& proposal);
 
+        // Vote kick
+        void CheckBoot(ObjectGuid gguid);
+
         // Generic
         LFGQueue& GetQueue(ObjectGuid guid);
         LfgDungeonSet const& GetDungeonsByRandom(uint32 randomdungeon);
