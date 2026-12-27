@@ -1491,7 +1491,9 @@ public:
         }
 
         Player* player = handler->GetSession()->GetPlayer();
-        uint32 zone_id = player->GetZoneId();
+        uint32 zone_id = 0;
+        uint32 area_id = 0;
+        player->GetZoneAndAreaId(zone_id, area_id);
 
         GraveyardStruct const* graveyard = sGraveyard->GetClosestGraveyard(player, teamId);
 
@@ -1499,7 +1501,10 @@ public:
         {
             uint32 graveyardId = graveyard->ID;
 
-            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, zone_id);
+            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, area_id);
+            if (!data || !data->IsNeutralOrFriendlyToTeam(teamId))
+                data = sGraveyard->FindGraveyardData(graveyardId, zone_id);
+
             if (!data)
             {
                 handler->SendErrorMessage(LANG_COMMAND_GRAVEYARDERROR, graveyardId);
