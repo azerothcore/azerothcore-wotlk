@@ -2619,6 +2619,8 @@ public:
 
 private:
     [[nodiscard]] bool AnyVendorOptionAvailable(uint32 menuId, Creature const* creature) const;
+    bool UpdateHostileAreaState(AreaTableEntry const* area);
+    void UpdatePvPFlagState();
 public:
     [[nodiscard]] uint32 GetChampioningFaction() const { return m_ChampioningFaction; }
     void SetChampioningFaction(uint32 faction) { m_ChampioningFaction = faction; }
