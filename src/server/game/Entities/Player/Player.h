@@ -3053,6 +3053,7 @@ protected:
 
 private:
     PartyMemberAuraList _sentPartyAuras;
+    std::vector<uint64> _deletedEquipmentSets;
 
     /// Leaves only the highest known rank active, returns false if the client needs no learn packet
     bool UpdateActiveSpellRanks(uint32 spellId);
