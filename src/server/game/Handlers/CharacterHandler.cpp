@@ -2103,7 +2103,7 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
             {
                 uint16 _candidatePos;
                 uint32 limitCategory = 0;
-                msg = _player->CanEquipItem(NULL_SLOT, _candidatePos, item, true, true, &limitCategory);
+                msg = _player->CanEquipItem(static_cast<uint8>(i), _candidatePos, item, true, true, &limitCategory);
                 if (msg != EQUIP_ERR_OK)
                 {
                     _player->SendEquipError(msg, item, nullptr, 0, limitCategory);
