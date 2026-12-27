@@ -117,3 +117,8 @@ jobs:
     with:
       scope: ${{ inputs.scope || 'full' }}
       artifact_run_id: ${{ github.run_id }}
+
+  tools:
+    needs: build-e2e
+    if: github.repository == 'azerothcore/azerothcore-wotlk' && github.ref == 'refs/heads/master'
+    uses: ./.github/workflows/tools_build.yml
