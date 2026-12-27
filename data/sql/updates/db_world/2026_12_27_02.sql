@@ -1,3 +1,4 @@
+-- DB update 2026_12_27_01 -> 2026_12_27_02
 -- Limits per second for requests that need more work, the packets above the limit are dropped (policy 5)
 DELETE FROM `antidos_opcode_policies` WHERE `Opcode` IN (98, 137, 151, 393, 398, 797, 860, 861, 878, 881, 1006, 1023);
 INSERT INTO `antidos_opcode_policies` (`Opcode`, `Policy`, `MaxAllowedCount`) VALUES

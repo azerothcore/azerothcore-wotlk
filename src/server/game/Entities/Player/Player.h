@@ -43,6 +43,8 @@
 #include "Unit.h"
 #include "WorldSession.h"
 #include <atomic>
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -1949,10 +1951,12 @@ public:
     [[nodiscard]] Difficulty GetDifficulty(bool isRaid) const { return isRaid ? m_raidDifficulty : m_dungeonDifficulty; }
     [[nodiscard]] Difficulty GetDungeonDifficulty() const { return m_dungeonDifficulty; }
     [[nodiscard]] Difficulty GetRaidDifficulty() const { return m_raidDifficulty; }
-    [[nodiscard]] Difficulty GetStoredRaidDifficulty() const { return m_raidMapDifficulty; } // only for use in difficulty packet after exiting to raid map
+    // The one the client got on the last map change, MAX_DIFFICULTY until the first map after a login
+    [[nodiscard]] Difficulty GetStoredRaidDifficulty() const { return m_raidMapDifficulty; }
     void SetDungeonDifficulty(Difficulty dungeon_difficulty) { m_dungeonDifficulty = dungeon_difficulty; }
     void SetRaidDifficulty(Difficulty raid_difficulty) { m_raidDifficulty = raid_difficulty; }
     void StoreRaidMapDifficulty() { m_raidMapDifficulty = GetMap()->GetDifficulty(); }
+    void SetStoredRaidDifficulty(Difficulty difficulty) { m_raidMapDifficulty = difficulty; }
 
     bool UpdateSkill(uint32 skill_id, uint32 step);
     bool UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step);
@@ -3150,10 +3154,19 @@ private:
 
     Optional<float> _farSightDistance = { };
 
+    struct DirtySettingState
+    {
+        uint64 DirtyGen = 0;
+        std::shared_ptr<std::atomic<uint64>> SavedGen;
+    };
+
     bool _wasOutdoor;
     bool _worldObjectUpdatePending = false;
+    uint64 _entryPointDirtyGen = 0;
+    std::shared_ptr<std::atomic<uint64>> _entryPointSavedGen;
 
     PlayerSettingMap m_charSettingsMap;
+    std::map<std::string, DirtySettingState> _dirtyCharSettings;
 
     Seconds m_creationTime;
 
