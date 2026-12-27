@@ -265,9 +265,6 @@ void WorldSession::HandleArenaTeamLeaveOpcode(WorldPacket& recvData)
 
     // Broadcast event
     arenaTeam->BroadcastEvent(ERR_ARENA_TEAM_LEAVE_SS, _player->GetGUID(), 2, _player->GetName().c_str(), arenaTeam->GetName(), "");
-
-    // Inform player who left
-    SendArenaTeamCommandResult(ERR_ARENA_TEAM_QUIT_S, arenaTeam->GetName(), "", 0);
 }
 
 void WorldSession::HandleArenaTeamDisbandOpcode(WorldPacket& recvData)
