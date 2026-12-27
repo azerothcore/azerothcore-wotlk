@@ -119,7 +119,7 @@ Quest::Quest(Field* questRecord)
             ++_reqItemsCount;
     }
 
-    // int8 Unknown0 = questRecord[100].Get<uint8>();
+    RewardReputationMask = questRecord[99].Get<uint32>();
     // int32 VerifiedBuild = questRecord[105].Get<int32>();
 
     for (int i = 0; i < QUEST_EMOTE_COUNT; ++i)
@@ -329,19 +329,6 @@ uint32 Quest::CalculateHonorGain(uint8 level) const
     return honor;
 }
 
-uint32 Quest::GetRewardReputationMask() const
-{
-    if (!HasSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER))
-        return 0;
-
-    uint32 mask = 0;
-    for (uint32 i = 0; i < QUEST_REPUTATIONS_COUNT; ++i)
-        if (RewardFactionId[i])
-            mask |= 1 << i;
-
-    return mask;
-}
-
 void Quest::InitializeQueryData()
 {
     queryData.Initialize(SMSG_QUEST_QUERY_RESPONSE, 1);
@@ -382,7 +369,7 @@ void Quest::InitializeQueryData()
     queryData << uint32(GetPlayersSlain());               // players slain
     queryData << uint32(GetBonusTalents());               // bonus talents
     queryData << uint32(GetRewArenaPoints());             // bonus arena points
-    queryData << uint32(GetRewardReputationMask());       // mask of reward factions without spillover
+    queryData << uint32(GetRewardReputationMask());       // reward factions the client adds no allies of
 
     if (HasFlag(QUEST_FLAGS_HIDDEN_REWARDS))
     {

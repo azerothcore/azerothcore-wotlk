@@ -15,10 +15,12 @@ import (
 )
 
 const (
-	questDonationOfWool    uint32 = 7791 // SpecialFlags 64: the reputation does not spill over
-	questBountyOnMurlocs   uint32 = 46   // Stormwind reputation that does spill over
+	questDonationOfWool    uint32 = 7791 // RewardFactionFlags 1, SpecialFlags 64 (no spillover)
+	questBountyOnMurlocs   uint32 = 46   // RewardFactionFlags 1
+	questTheKillingFields  uint32 = 9    // RewardFactionFlags 0
 	creatureClavicus       uint32 = 14722
 	creatureGuardThomas    uint32 = 261
+	creatureFarmerSaldean  uint32 = 233
 	factionStormwind       uint32 = 72
 	cmsgQuestQuery         uint16 = 0x05C // CMSG_QUEST_QUERY
 	smsgQuestQueryResponse uint16 = 0x05D // SMSG_QUEST_QUERY_RESPONSE
@@ -34,13 +36,13 @@ type shownReputation struct {
 
 // The client adds the allies of a reward faction to the quest's reputation rewards, unless
 // the message sets the bit of that faction. The default 3.3.5a interface never shows that
-// list, but addons read it with GetQuestLogRewardFactionInfo. A Donation of Wool gives
-// Stormwind reputation only, so its bit must be set in the quest info and in the reward
-// window; Bounty on Murlocs shares its reputation with the allies, so its mask stays empty.
-// The quest details window is not driven: every quest without spillover is a hand-in, which
-// opens the item request instead.
+// list, but addons read it with GetQuestLogRewardFactionInfo. The mask is
+// quest_template.RewardFactionFlags, captured from the original server: set for the Stormwind
+// reputation of A Donation of Wool and Bounty on Murlocs, empty for The Killing Fields. It must
+// reach the client in the quest info and in the reward window. The quest details window is
+// not driven; unit tests cover it.
 // Issue: https://github.com/azerothcore/azerothcore-wotlk/issues/29381
-func TestAC_29381_RewardListsOnlyGrantedReputation(t *testing.T) {
+func TestAC_29381_QuestReputationMask(t *testing.T) {
 	meta.Begin(t, meta.TestMeta{
 		Tags:     []string{"short", "quests", "issue", "serial"},
 		Runtime:  "short",
@@ -62,8 +64,9 @@ func TestAC_29381_RewardListsOnlyGrantedReputation(t *testing.T) {
 		giver    uint32
 		wantMask uint32
 	}{
-		{"NoSpillover", questDonationOfWool, creatureClavicus, 1},
-		{"Spillover", questBountyOnMurlocs, creatureGuardThomas, 0},
+		{"MarkedHandIn", questDonationOfWool, creatureClavicus, 1},
+		{"MarkedQuest", questBountyOnMurlocs, creatureGuardThomas, 1},
+		{"Unmarked", questTheKillingFields, creatureFarmerSaldean, 0},
 	}
 	for _, tc := range tests {
 		// Spawned on the parent test: the cleanup needs the world DB handle, which the harness

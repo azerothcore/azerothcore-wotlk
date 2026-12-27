@@ -57,6 +57,15 @@ public:
 // quest_template columns the Quest constructor reads
 constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
 
+class ReputationMaskQuest : public Quest
+{
+public:
+    ReputationMaskQuest(uint32 mask) : Quest(std::vector<::Field>(QUEST_TEMPLATE_FIELDS).data())
+    {
+        RewardReputationMask = mask;
+    }
+};
+
 struct QuestObjective
 {
     uint32 NpcOrGo;
@@ -162,18 +171,14 @@ TEST_F(QuestQueryResponseTest, SendsItemDropQuantities)
 }
 
 // The client adds the allies of a reward faction to the rewards, unless the bit of that faction is set
-TEST_F(QuestQueryResponseTest, MarksRewardFactionsWithoutSpillover)
+TEST_F(QuestQueryResponseTest, SendsReputationMask)
 {
     Player* player = CreateTestPlayer(9201, "Questquery");
 
-    std::vector<::Field> fields(QUEST_TEMPLATE_FIELDS);
-    Quest quest(fields.data());
-    quest.RewardFactionId[0] = 72;
-    quest.RewardFactionId[2] = 47;
-
-    player->PlayerTalkClass->SendQuestQueryResponse(&quest);
-    quest.SetSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER);
-    player->PlayerTalkClass->SendQuestQueryResponse(&quest);
+    ReputationMaskQuest unmarked(0);
+    ReputationMaskQuest marked(0b101);
+    player->PlayerTalkClass->SendQuestQueryResponse(&unmarked);
+    player->PlayerTalkClass->SendQuestQueryResponse(&marked);
 
     ASSERT_EQ(QuestQueryPacketCapture::Sent.size(), 2u);
     EXPECT_EQ(ReadReputationMask(QuestQueryPacketCapture::Sent[0]), 0u);

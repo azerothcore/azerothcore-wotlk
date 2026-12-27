@@ -80,6 +80,8 @@ public:
         RewardKillHonor = killHonor;
     }
 
+    void SetReputationMask(uint32 mask) { RewardReputationMask = mask; }
+
 private:
     static std::vector<::Field>& EmptyFields()
     {
@@ -247,15 +249,14 @@ TEST_F(QuestRewardDisplayTest, CompletionShowsHonorOfPlayerLevel)
     EXPECT_EQ(ShownAtCompletion(CreatePlayer(80), quest).Honor, 10 * quest.CalculateHonorGain(80));
 }
 
-TEST_F(QuestRewardDisplayTest, WindowsMarkReputationWithoutSpillover)
+TEST_F(QuestRewardDisplayTest, WindowsSendReputationMask)
 {
     RewardQuest quest(70, 0, 0);
-    quest.RewardFactionId[0] = 72;
-    quest.SetSpecialFlag(QUEST_SPECIAL_FLAGS_NO_REP_SPILLOVER);
+    quest.SetReputationMask(0b101);
 
     TestPlayer* player = CreatePlayer(80);
-    EXPECT_EQ(ShownInDetails(player, quest).ReputationMask, 1u);
-    EXPECT_EQ(ShownInRewardWindow(player, quest).ReputationMask, 1u);
+    EXPECT_EQ(ShownInDetails(player, quest).ReputationMask, 0b101u);
+    EXPECT_EQ(ShownInRewardWindow(player, quest).ReputationMask, 0b101u);
 }
 
 // The client shows a negative value as required money
