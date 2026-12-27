@@ -109,6 +109,7 @@ public:
     bool CanHaveThreatList() const { return _ownerCanHaveThreatList; }
     // returns the current victim - this can be nullptr if owner's threat list is empty, or has only offline targets
     Unit* GetCurrentVictim();
+    Unit* GetCurrentVictim(bool& ranAIUpdates);
     // const-friendly version that doesn't update, returns cached victim
     Unit* GetLastVictim() const;
     // returns an arbitrary non-offline victim from owner's threat list if one exists, nullptr otherwise
@@ -217,11 +218,11 @@ private:
     std::unique_ptr<Heap> _sortedThreatList;
     std::unordered_map<ObjectGuid, ThreatReference*> _myThreatListEntries;
 
-    void ProcessAIUpdates();
+    bool ProcessAIUpdates();
     void RegisterForAIUpdate(ObjectGuid const& guid) { _needsAIUpdate.push_back(guid); }
     std::vector<ObjectGuid> _needsAIUpdate;
 
-    void UpdateVictim();
+    bool UpdateVictim();
     void FlagVictimUpdateIfOvertaken();
     void UpdateVictimIfChanged();
     ThreatReference const* ReselectVictim();

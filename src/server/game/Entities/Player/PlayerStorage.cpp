@@ -74,6 +74,8 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include <algorithm>
+#include <atomic>
+#include <memory>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -3072,6 +3074,7 @@ void Player::RemoveItem(uint8 bag, uint8 slot, bool update)
                 if (slot == EQUIPMENT_SLOT_MAINHAND)
                 {
                     UpdateExpertise(BASE_ATTACK);
+                    UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
                 }
                 else if (slot == EQUIPMENT_SLOT_OFFHAND)
                 {
@@ -3227,6 +3230,8 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
             }
 
             m_items[slot] = nullptr;
+            if (slot == EQUIPMENT_SLOT_MAINHAND)
+                UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
         }
         else if (Bag* pBag = GetBagByPos(bag))
             pBag->RemoveItem(slot, update);
@@ -5018,6 +5023,14 @@ void Player::_LoadEquipmentSets(PreparedQueryResult result)
 
 void Player::_LoadEntryPointData(PreparedQueryResult result)
 {
+    if (_entryPointDirtyGen != 0)
+    {
+        if (!_entryPointSavedGen)
+            _entryPointSavedGen = std::make_shared<std::atomic<uint64>>(_entryPointDirtyGen);
+        else
+            _entryPointSavedGen->store(_entryPointDirtyGen, std::memory_order_release);
+    }
+
     if (!result)
         return;
 
@@ -5335,6 +5348,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
                 m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[0]);
                 m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[1]);
                 m_entryPointData.ClearTaxiPath();
+                ++_entryPointDirtyGen;
             }
         }
     }
@@ -7707,19 +7721,20 @@ void Player::_SaveMail(CharacterDatabaseTransaction trans)
         }
     }
 
-    //deallocate deleted mails...
-    for (PlayerMails::iterator itr = m_mail.begin(); itr != m_mail.end();)
+    // Deallocate deleted mails in a single pass
+    auto writeItr = m_mail.begin();
+    for (Mail* mail : m_mail)
     {
-        if ((*itr)->state == MAIL_STATE_DELETED)
+        if (mail->state == MAIL_STATE_DELETED)
         {
-            Mail* m = *itr;
-            m_mail.erase(itr);
-            delete m;
-            itr = m_mail.begin();
+            delete mail;
+            continue;
         }
-        else
-            ++itr;
+
+        *writeItr++ = mail;
     }
+
+    m_mail.erase(writeItr, m_mail.end());
 
     m_mailsUpdated = false;
 }

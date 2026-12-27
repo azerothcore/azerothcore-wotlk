@@ -41,6 +41,7 @@ namespace
     constexpr uint32 TEST_ACH_SKILL_LINE_STAT   = 970005;
     constexpr uint32 TEST_ACH_SKILL_LINE_DONE   = 970006;
     constexpr uint32 TEST_ACH_RANKED_SKILL      = 970007;
+    constexpr uint32 TEST_ACH_SKILL_RANK        = 970008;
 
     constexpr uint32 TEST_CRIT_PLAY_MAP_A       = 970101;
     constexpr uint32 TEST_CRIT_PLAY_MAP_B       = 970102;
@@ -50,9 +51,11 @@ namespace
     constexpr uint32 TEST_CRIT_SKILL_LINE_STAT  = 970106;
     constexpr uint32 TEST_CRIT_SKILL_LINE_DONE  = 970107;
     constexpr uint32 TEST_CRIT_RANKED_SKILL     = 970108;
+    constexpr uint32 TEST_CRIT_SKILL_RANK       = 970109;
 
     constexpr uint32 TEST_SKILL_COOKING_LIKE    = 97001;
     constexpr uint32 TEST_SKILL_RANKED_PROF     = 97002;
+    constexpr uint32 TEST_SKILL_WITH_RANKS      = 60003; // Player::SetSkill takes 16 bits
 
     constexpr uint32 TEST_SPELL_RECIPE_1        = 970201;
     constexpr uint32 TEST_SPELL_RECIPE_2        = 970202;
@@ -126,6 +129,8 @@ namespace
         sAchievementStore.SetEntry(TEST_ACH_RANKED_SKILL,
             MakeAchievement(TEST_ACH_RANKED_SKILL, ACHIEVEMENT_FLAG_COUNTER));
 
+        sAchievementStore.SetEntry(TEST_ACH_SKILL_RANK, MakeAchievement(TEST_ACH_SKILL_RANK, 0));
+
         sAchievementCriteriaStore.SetEntry(TEST_CRIT_PLAY_MAP_A,
             MakeCriteria(TEST_CRIT_PLAY_MAP_A, TEST_ACH_PLAY_MAP_A,
                          ACHIEVEMENT_CRITERIA_TYPE_PLAY_ARENA, TEST_ARENA_MAP_A, 0));
@@ -150,6 +155,13 @@ namespace
         sAchievementCriteriaStore.SetEntry(TEST_CRIT_RANKED_SKILL,
             MakeCriteria(TEST_CRIT_RANKED_SKILL, TEST_ACH_RANKED_SKILL,
                          ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILLLINE_SPELLS, TEST_SKILL_RANKED_PROF, 0));
+        sAchievementCriteriaStore.SetEntry(TEST_CRIT_SKILL_RANK,
+            MakeCriteria(TEST_CRIT_SKILL_RANK, TEST_ACH_SKILL_RANK,
+                         ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILL_LEVEL, TEST_SKILL_WITH_RANKS, 3));
+
+        auto* skillLine = new SkillLineEntry{};
+        skillLine->id = TEST_SKILL_WITH_RANKS;
+        sSkillLineStore.SetEntry(TEST_SKILL_WITH_RANKS, skillLine);
 
         sAchievementMgr->LoadAchievementCriteriaList();
 
@@ -299,4 +311,23 @@ TEST_F(AchievementCriteriaCountersTest, AddSpellDeactivatesLowerRankBeforeUpdati
         player->GetAchievementMgr()->GetCriteriaProgress(sAchievementCriteriaStore.LookupEntry(TEST_CRIT_RANKED_SKILL));
     ASSERT_NE(progress, nullptr);
     EXPECT_EQ(progress->counter, 1u);
+}
+
+// The client marks the criteria as done when the progress reaches the rank (1 - 6)
+TEST_F(AchievementCriteriaCountersTest, LearnSkillLevelCountsRanks)
+{
+    TestPlayer* player = CreateTestPlayer(5, "SkillRankTester", SEC_PLAYER);
+    player->SetRaceForTest(RACE_HUMAN);
+    AchievementMgr* mgr = player->GetAchievementMgr();
+
+    player->SetSkill(TEST_SKILL_WITH_RANKS, 2, 1, 150);
+    CriteriaProgress const* progress =
+        mgr->GetCriteriaProgress(sAchievementCriteriaStore.LookupEntry(TEST_CRIT_SKILL_RANK));
+    ASSERT_NE(progress, nullptr);
+    EXPECT_EQ(progress->counter, 2u);
+    EXPECT_FALSE(mgr->HasAchieved(TEST_ACH_SKILL_RANK));
+
+    player->SetSkill(TEST_SKILL_WITH_RANKS, 3, 1, 225);
+    EXPECT_EQ(progress->counter, 3u);
+    EXPECT_TRUE(mgr->HasAchieved(TEST_ACH_SKILL_RANK));
 }

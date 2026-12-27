@@ -25,6 +25,8 @@
 #include "WorldStatePackets.h"
 #include "ZoneScript.h"
 #include <set>
+#include <utility>
+#include <vector>
 
 #define OUT_SAVE_INST_DATA             LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {})", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
 #define OUT_SAVE_INST_DATA_COMPLETE    LOG_DEBUG("scripts.ai", "Saving Instance Data for Instance {} (Map {}, Instance Id {}) completed.", instance->GetMapName(), instance->GetId(), instance->GetInstanceId())
@@ -275,6 +277,7 @@ public:
     uint32 GetCompletedEncounterMask() const { return completedEncounters; }
 
     void SendEncounterUnit(uint32 type, Unit* unit = nullptr, uint8 param1 = 0, uint8 param2 = 0);
+    void SendEncounterUnits(Player* player);
 
     virtual void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& /*packet*/) { }
 
@@ -362,6 +365,7 @@ private:
     uint32 completedEncounters; // completed encounter mask, bit indexes are DungeonEncounter.dbc boss numbers, used for packets
     TeamId _teamIdInInstance;
     std::unordered_set<uint32> _activatedAreaTriggers;
+    std::vector<std::pair<ObjectGuid, uint8>> _encounterUnits;
 };
 
 #endif

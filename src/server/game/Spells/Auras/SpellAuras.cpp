@@ -65,19 +65,7 @@ AuraApplication::AuraApplication(Unit* target, Unit* caster, Aura* aura, uint8 e
             slot = foundAura->GetSlot();
         }
         else
-        {
-            Unit::VisibleAuraMap const* visibleAuras = GetTarget()->GetVisibleAuras();
-            // lookup for free slots in units visibleAuras
-            Unit::VisibleAuraMap::const_iterator itr = visibleAuras->find(0);
-            for (uint32 freeSlot = 0; freeSlot < MAX_AURAS; ++itr, ++freeSlot)
-            {
-                if (itr == visibleAuras->end() || itr->first != freeSlot)
-                {
-                    slot = freeSlot;
-                    break;
-                }
-            }
-        }
+            slot = GetTarget()->GetVisibleAuras()->FindFreeSlot();
 
         // Register Visible Aura
         if (slot < MAX_AURAS)
@@ -266,6 +254,8 @@ void AuraApplication::BuildUpdatePacket(ByteBuffer& data, bool remove) const
 void AuraApplication::ClientUpdate(bool remove)
 {
     _needClientUpdate = false;
+    if (_slot < MAX_AURAS && _target->GetVisibleAura(_slot) == this)
+        _target->ClearVisibleAuraUpdate(_slot);
 
     WorldPacket data(SMSG_AURA_UPDATE);
     data << GetTarget()->GetPackGUID();

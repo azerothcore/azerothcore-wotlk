@@ -22,6 +22,7 @@
 #include "DBCEnums.h"
 #include "GroupRefMgr.h"
 #include "LootMgr.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "QueryResult.h"
 #include "SharedDefines.h"
@@ -287,7 +288,9 @@ public:
 
     void SetBattlegroundGroup(Battleground* bg);
     void SetBattlefieldGroup(Battlefield* bf);
-    GroupJoinBattlegroundResult CanJoinBattlegroundQueue(Battleground const* bgTemplate, BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 MaxPlayerCount, bool isRated, uint32 arenaSlot);
+    GroupJoinBattlegroundResult CanJoinBattlegroundQueue(Battleground const* bgTemplate,
+        BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 MaxPlayerCount, bool isRated,
+        uint32 arenaSlot, ObjectGuid* blockerGuid = nullptr);
 
     void DoMinimapPing(ObjectGuid sourceGuid, float mapX, float mapY);
 

@@ -19,6 +19,7 @@
 #include "DBCStores.h"
 #include "IntegrationTestFixture.h"
 #include "Item.h"
+#include "ItemPackets.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -33,6 +34,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace
@@ -41,6 +43,7 @@ constexpr uint32 TEST_TRADE_ITEM_ENTRY_A = 900401;
 constexpr uint32 TEST_TRADE_ITEM_ENTRY_B = 900402;
 constexpr uint32 TEST_TRADE_UNIQUE_ITEM_ENTRY = 900403;
 constexpr uint32 TEST_TRADE_LIMITCAT_ITEM_ENTRY = 900404;
+constexpr uint32 TEST_TRADE_WRAPPER_ENTRY = 900405;
 constexpr uint32 TEST_TRADE_LIMITCAT_ID = 9004;
 
 struct TradeStatusEvent
@@ -230,6 +233,7 @@ protected:
     {
         IntegrationTestFixture::SetUp();
         TradePacketCapture::EnsureRegistered();
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
 
         _templateA = MakeTradeItemTemplate(TEST_TRADE_ITEM_ENTRY_A, 20);
         _templateB = MakeTradeItemTemplate(TEST_TRADE_ITEM_ENTRY_B, 20);
@@ -237,18 +241,21 @@ protected:
         _templateUnique.MaxCount = 1;
         _templateLimitCat = MakeTradeItemTemplate(TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
         _templateLimitCat.ItemLimitCategory = TEST_TRADE_LIMITCAT_ID;
+        _templateWrapper = MakeTradeItemTemplate(TEST_TRADE_WRAPPER_ENTRY, 20);
+        _templateWrapper.Flags = ITEM_FLAG_IS_WRAPPER;
 
         EnsureTradeLimitCategoryEntry();
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_TRADE_LIMITCAT_ITEM_ENTRY)
-            templates->resize(TEST_TRADE_LIMITCAT_ITEM_ENTRY + 1);
+        if (templates->size() <= TEST_TRADE_WRAPPER_ENTRY)
+            templates->resize(TEST_TRADE_WRAPPER_ENTRY + 1);
 
         (*templates)[TEST_TRADE_ITEM_ENTRY_A] = &_templateA;
         (*templates)[TEST_TRADE_ITEM_ENTRY_B] = &_templateB;
         (*templates)[TEST_TRADE_UNIQUE_ITEM_ENTRY] = &_templateUnique;
         (*templates)[TEST_TRADE_LIMITCAT_ITEM_ENTRY] = &_templateLimitCat;
+        (*templates)[TEST_TRADE_WRAPPER_ENTRY] = &_templateWrapper;
 
         PlayerA = CreateTestPlayer(9501, "TradePlayerA");
         PlayerB = CreateTestPlayer(9502, "TradePlayerB");
@@ -293,6 +300,7 @@ protected:
         (*templates)[TEST_TRADE_ITEM_ENTRY_B] = nullptr;
         (*templates)[TEST_TRADE_UNIQUE_ITEM_ENTRY] = nullptr;
         (*templates)[TEST_TRADE_LIMITCAT_ITEM_ENTRY] = nullptr;
+        (*templates)[TEST_TRADE_WRAPPER_ENTRY] = nullptr;
         templates->resize(_oldTemplateSize);
 
         IntegrationTestFixture::TearDown();
@@ -392,6 +400,7 @@ private:
     ItemTemplate _templateB{};
     ItemTemplate _templateUnique{};
     ItemTemplate _templateLimitCat{};
+    ItemTemplate _templateWrapper{};
     size_t _oldTemplateSize = 0;
 };
 }
@@ -781,7 +790,6 @@ TEST_F(TradeAcceptChecksTest, CloseWindowFlagForBagFullPreserved)
 // cppcheck-suppress syntaxError
 TEST_F(TradeAcceptChecksTest, CrossrealmTradeSavesEachRealmInOneTransaction)
 {
-    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
     MoveToRealm(PlayerA, 1);
     MoveToRealm(PlayerB, 2);
     sToCloud9Sidecar->SetCrossrealmForTest(true);
@@ -831,4 +839,48 @@ TEST_F(TradeAcceptChecksTest, CrossrealmTradeSavesEachRealmInOneTransaction)
         EXPECT_TRUE(HasStatement(statements, CHAR_REP_ITEM_INSTANCE));
         EXPECT_TRUE(HasStatement(statements, CHAR_UDP_CHAR_MONEY));
     }
+}
+
+// The gift creator is the player who wrapped the item, a trade does not change it.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, TradeKeepsGiftCreator)
+{
+    ObjectGuid const giver = ObjectGuid::Create<HighGuid::Player>(9503);
+    Item* gift = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    Item* plain = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_B, 1);
+    ASSERT_NE(gift, nullptr);
+    ASSERT_NE(plain, nullptr);
+    gift->SetGuidValue(ITEM_FIELD_GIFTCREATOR, giver);
+    gift->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_WRAPPED);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, gift);
+    SendSetTradeItem(PlayerB, 0, plain);
+    SendAcceptTrade(PlayerA, 2);
+    SendAcceptTrade(PlayerB, 2);
+
+    ASSERT_EQ(gift->GetOwnerGUID(), PlayerB->GetGUID());
+    ASSERT_EQ(plain->GetOwnerGUID(), PlayerA->GetGUID());
+    EXPECT_EQ(gift->GetGuidValue(ITEM_FIELD_GIFTCREATOR), giver);
+    EXPECT_EQ(plain->GetGuidValue(ITEM_FIELD_GIFTCREATOR), ObjectGuid::Empty);
+}
+
+// Items from older trades still have a gift creator in the database, but only the flag says that an item is wrapped.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, ItemWithGiftCreatorButNotWrappedCanBeWrapped)
+{
+    Item* item = AddItemToBackpack(PlayerA, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
+    Item* paper = AddItemToBackpack(PlayerA, TEST_TRADE_WRAPPER_ENTRY, 2);
+    ASSERT_NE(item, nullptr);
+    ASSERT_NE(paper, nullptr);
+    item->SetGuidValue(ITEM_FIELD_GIFTCREATOR, PlayerB->GetGUID());
+
+    WorldPacket pkt(CMSG_WRAP_ITEM, 4);
+    pkt << paper->GetBagSlot() << paper->GetSlot() << item->GetBagSlot() << item->GetSlot();
+    WorldPackets::Item::WrapItem wrap(std::move(pkt));
+    wrap.Read();
+    PlayerA->GetSession()->HandleWrapItemOpcode(wrap);
+
+    EXPECT_TRUE(item->IsWrapped());
+    EXPECT_EQ(item->GetGuidValue(ITEM_FIELD_GIFTCREATOR), PlayerA->GetGUID());
 }

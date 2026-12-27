@@ -89,8 +89,11 @@ function comp_configure() {
       darwin*)
         OSOPTIONS=" -DMYSQL_ADD_INCLUDE_PATH=/usr/local/include -DMYSQL_LIBRARY=/usr/local/lib/libmysqlclient.dylib -DREADLINE_INCLUDE_DIR=/usr/local/opt/readline/include -DREADLINE_LIBRARY=/usr/local/opt/readline/lib/libreadline.dylib -DOPENSSL_INCLUDE_DIR=/usr/local/opt/openssl@3/include -DOPENSSL_SSL_LIBRARIES=/usr/local/opt/openssl@3/lib/libssl.dylib -DOPENSSL_CRYPTO_LIBRARIES=/usr/local/opt/openssl@3/lib/libcrypto.dylib "
         ;;
-      msys*)
-        OSOPTIONS=" -DMYSQL_INCLUDE_DIR=C:\tools\mysql\current\include -DMYSQL_LIBRARY=C:\tools\mysql\current\lib\mysqlclient.lib "
+      msys*|cygwin*)
+        # CMake searches for MySQL itself when it isn't in the chocolatey folder
+        if [[ -f "C:/tools/mysql/current/lib/mysqlclient.lib" ]]; then
+          OSOPTIONS=" -DMYSQL_INCLUDE_DIR=C:/tools/mysql/current/include -DMYSQL_LIBRARY=C:/tools/mysql/current/lib/mysqlclient.lib "
+        fi
         ;;
     esac
 
@@ -130,7 +133,7 @@ function comp_compile() {
 
   echo "Platform: $OSTYPE"
   case "$OSTYPE" in
-    msys*)
+    msys*|cygwin*)
       cmake --install . --config $CTYPE
 
       popd >> /dev/null || exit 1
