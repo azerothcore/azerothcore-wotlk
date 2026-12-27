@@ -84,6 +84,7 @@ jobs:
       # The key is unique per run because a cache can't be overwritten, see the
       # linux-build action.
       - name: Restore ccache
+        id: restore_ccache
         uses: actions/cache/restore@v6
         with:
           path: ${{ github.workspace }}/var/ccache
@@ -108,14 +109,15 @@ jobs:
           push: ${{ env.RUNNING_ON_PRIMARY_BRANCH }}
 
       # master only and also for unfinished builds (see the linux-build action).
-      # Skipped if the old ccache never reached the builder, as an unfinished build
-      # would then replace it with a much smaller one.
+      # Needs the old ccache in the builder or a finished build, as an unfinished one
+      # would otherwise replace the old ccache with a much smaller one.
       - name: Copy ccache out of the builder
         id: extract_ccache
         if: |
           always() && github.ref == 'refs/heads/master'
           && steps.inject_ccache.outcome == 'success'
           && steps.build_worldserver.outcome != 'skipped'
+          && (steps.restore_ccache.outputs.cache-matched-key != '' || steps.build_worldserver.outcome == 'success')
         continue-on-error: true
         run: bash apps/ci/ci-docker-ccache.sh extract "$GITHUB_WORKSPACE/var/ccache"
 
