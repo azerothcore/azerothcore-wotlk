@@ -1,3 +1,4 @@
+-- DB update 2026_12_27_06 -> 2026_12_27_07
 -- Magregan Deepshadow (2932): patrol path (build 3.4.2.50664)
 UPDATE `creature` SET `MovementType` = 2 WHERE `guid` = 8194 AND `id` = 2932;
 UPDATE `creature_addon` SET `path_id` = 81940 WHERE `guid` = 8194;
