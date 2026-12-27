@@ -19,6 +19,7 @@
 #include "Battleground.h"
 #include "BattlegroundAB.h"
 #include "BattlegroundMgr.h"
+#include "CellImpl.h"
 #include "Corpse.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
@@ -91,6 +92,21 @@ public:
 
     inline static bool Active = false;
     inline static uint32 Calls = 0;
+};
+
+// Collects the bones in the visited cells
+struct BonesCollector
+{
+    std::vector<Corpse*> Bones;
+
+    void Visit(CorpseMapType& corpses)
+    {
+        for (GridReference<Corpse>& ref : corpses)
+            Bones.push_back(ref.GetSource());
+    }
+
+    template<class T>
+    void Visit(GridRefMgr<T>&) { }
 };
 
 class PlayerDeathReleaseTest : public IntegrationTestFixture
@@ -175,6 +191,8 @@ protected:
             Graveyards().erase(id);
         }
 
+        const_cast<MapEntry*>(GetTestMap()->GetEntry())->linked_zone = 0;
+        sAreaTableStore.SetEntry(TEST_ZONE_ID, nullptr);
         IntegrationTestFixture::TearDown();
     }
 
@@ -211,6 +229,40 @@ protected:
         // Relocate marks the zone as outdated
         player->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
         return player;
+    }
+
+    void ExpectReleaseLeavesNoBones()
+    {
+        // Deleting a corpse queues a statement
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+        // Corpses are saved to the database elsewhere
+        GetTestMap()->SetMapType(MAP_BATTLEGROUND);
+        ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DEATH_BONES_BG_OR_ARENA)).WillByDefault(Return(true));
+        // Bones only appear in a loaded grid
+        GetTestMap()->LoadGrid(Actor->GetPositionX(), Actor->GetPositionY());
+        // The map has no terrain to read the zone from
+        const_cast<MapEntry*>(GetTestMap()->GetEntry())->linked_zone = TEST_ZONE_ID;
+
+        Die();
+        Actor->BuildPlayerRepop();
+        ASSERT_NE(Actor->GetCorpse(), nullptr);
+        WorldLocation const place = Actor->GetWorldLocation();
+
+        Actor->RepopAtGraveyard();
+        EXPECT_TRUE(Actor->IsAlive());
+
+        BonesCollector collector;
+        Cell::VisitObjects(place.GetPositionX(), place.GetPositionY(), GetTestMap(), collector, 1.0f);
+        EXPECT_TRUE(collector.Bones.empty());
+
+        for (Corpse* bones : collector.Bones)
+        {
+            GetTestMap()->RemoveCorpse(bones);
+            delete bones;
+        }
+
+        while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+            delete operation;
     }
 
     bool IsRemoveInsigniaTarget(Corpse* corpse)
@@ -350,6 +402,25 @@ TEST_F(PlayerDeathReleaseTest, ReleaseTellsObserversToDropMissiles)
     sent[0] >> guid.ReadAsPacked();
     EXPECT_EQ(guid, Actor->GetGUID());
     EXPECT_EQ(Sent(Actor, SMSG_PRE_RESURRECT).size(), 1u);
+}
+
+TEST_F(PlayerDeathReleaseTest, ReleaseInAnUnreachableAreaLeavesNoBones)
+{
+    auto* area = new AreaTableEntry{};
+    area->ID = TEST_ZONE_ID;
+    area->flags = AREA_FLAG_NEED_FLY;
+    area->area_name[LOCALE_enUS] = "";
+    sAreaTableStore.SetEntry(TEST_ZONE_ID, area);
+
+    ExpectReleaseLeavesNoBones();
+}
+
+TEST_F(PlayerDeathReleaseTest, ReleaseBelowTheMapLeavesNoBones)
+{
+    Actor->Relocate(100.0f, 100.0f, -1000.0f, 0.0f);
+    Actor->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+
+    ExpectReleaseLeavesNoBones();
 }
 
 TEST_F(PlayerDeathReleaseTest, ResurrectionWithoutReleaseTellsEveryoneToDropMissiles)
