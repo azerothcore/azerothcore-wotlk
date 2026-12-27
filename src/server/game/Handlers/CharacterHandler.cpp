@@ -1060,6 +1060,9 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     // Place character in world (and load zone) before some object loading
     pCurrChar->LoadCorpse(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CORPSE_LOCATION));
 
+    int32 corpseReclaimDelay = pCurrChar->CalculateCorpseReclaimDelay(true);
+    pCurrChar->SendCorpseReclaimDelay(corpseReclaimDelay > 0 ? uint32(corpseReclaimDelay) : 0);
+
     // Set FFA PvP for non GM in non-rest mode
     if (sWorld->IsFFAPvPRealm() && !pCurrChar->IsGameMaster() && !pCurrChar->HasPlayerFlag(PLAYER_FLAGS_RESTING))
         if (!pCurrChar->HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
@@ -1314,6 +1317,8 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
 
     pCurrChar->CleanupChannels();
     pCurrChar->SendInitialPacketsAfterAddToMap();
+    int32 corpseReclaimDelay = pCurrChar->CalculateCorpseReclaimDelay(true);
+    pCurrChar->SendCorpseReclaimDelay(corpseReclaimDelay > 0 ? uint32(corpseReclaimDelay) : 0);
     sBattlefieldMgr->SendQueueStatusOnLogin(pCurrChar);
     uint32 currZone, currArea;
     pCurrChar->GetZoneAndAreaId(currZone, currArea);
