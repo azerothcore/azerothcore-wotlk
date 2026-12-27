@@ -22,7 +22,7 @@ DROP TABLE IF EXISTS `rbac_permissions`;
 /*!50503 SET character_set_client = utf8mb4 */;
 CREATE TABLE `rbac_permissions` (
   `id` int unsigned NOT NULL DEFAULT '0' COMMENT 'Permission id',
-  `name` varchar(100) COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Permission name',
+  `name` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL COMMENT 'Permission name',
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Permission List';
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -85,6 +85,7 @@ INSERT INTO `rbac_permissions` VALUES
 (51,'Allow trading between factions'),
 (52,'No battleground deserter debuff'),
 (53,'Can be AFK on the battleground'),
+(54,'Summon non-GM players into instances'),
 (192,'Role: Sec Level Administrator'),
 (193,'Role: Sec Level Gamemaster'),
 (194,'Role: Sec Level Moderator'),
@@ -667,7 +668,31 @@ INSERT INTO `rbac_permissions` VALUES
 (922,'Command: pet rename'),
 (923,'Command: chatfilter list'),
 (924,'Command: chatfilter add'),
-(925,'Command: chatfilter remove');
+(925,'Command: chatfilter remove'),
+(926,'Command: autobroadcast list'),
+(927,'Command: autobroadcast add'),
+(928,'Command: autobroadcast locale'),
+(929,'Command: autobroadcast remove'),
+(930,'Command: mail list'),
+(931,'Command: mail return'),
+(932,'Command: npc load'),
+(933,'Command: pool info'),
+(934,'Command: pool lookup'),
+(935,'Command: spellinfo attributes'),
+(936,'Command: spellinfo effects'),
+(937,'Command: spellinfo targets'),
+(938,'Command: spellinfo all'),
+(939,'Command: server set security'),
+(940,'Command: group invites'),
+(941,'Command: account flag'),
+(942,'Command: account flag list'),
+(943,'Command: account flag add'),
+(944,'Command: account flag remove'),
+(945,'Command: account info'),
+(946,'Command: instance bind'),
+(947,'Command: bg template list'),
+(948,'Command: bg template show'),
+(949,'Command: bg template set');
 /*!40000 ALTER TABLE `rbac_permissions` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -679,4 +704,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:41:24
+-- Dump completed on 2026-12-27  1:39:45

@@ -49,7 +49,6 @@ INSERT INTO `spell_group_stack_rules` VALUES
 (1010,2,'Blessings'),
 (1011,2,'Warrior Shouts'),
 (1015,3,'Major Armor Debuffs'),
-(1016,3,'Faerie Fire'),
 (1019,3,'Minor Armor Debuffs'),
 (1022,3,'Melee Haste Buffs'),
 (1023,4,'Leader of the Pack'),
@@ -115,4 +114,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:40:38
+-- Dump completed on 2026-12-27  1:38:57
