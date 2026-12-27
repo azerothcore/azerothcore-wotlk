@@ -19,6 +19,7 @@
 #include "Chat.h"
 #include "ConditionMgr.h"
 #include "Corpse.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "LootMgr.h"
@@ -1475,6 +1476,33 @@ bool SpellInfo::IsAuraExclusiveBySpecificPerCasterWith(SpellInfo const* spellInf
         default:
             return false;
     }
+}
+
+bool SpellInfo::IsAllowedInVehicleSeat(VehicleSeatEntry const* seat) const
+{
+    if (HasAttribute(SPELL_ATTR6_ALLOW_WHILE_RIDING_VEHICLE) || HasAttribute(SPELL_ATTR0_ALLOW_WHILE_MOUNTED))
+        return true;
+
+    uint32 checkMask = 0;
+    for (SpellEffectInfo const& effect : Effects)
+    {
+        if (effect.ApplyAuraName == SPELL_AURA_MOD_SHAPESHIFT)
+        {
+            SpellShapeshiftFormEntry const* shapeShiftEntry = sSpellShapeshiftFormStore.LookupEntry(effect.MiscValue);
+            if (shapeShiftEntry && (shapeShiftEntry->flags1 & SHAPESHIFT_FLAG_STANCE) == 0)
+                checkMask |= VEHICLE_SEAT_FLAG_UNCONTROLLED;
+
+            break;
+        }
+    }
+
+    if (HasAura(SPELL_AURA_MOUNTED))
+        checkMask |= VEHICLE_SEAT_FLAG_CAN_CAST_MOUNT_SPELL;
+
+    if (!checkMask)
+        checkMask = VEHICLE_SEAT_FLAG_CAN_ATTACK;
+
+    return seat && (seat->m_flags & checkMask) == checkMask;
 }
 
 SpellCastResult SpellInfo::CheckShapeshift(uint32 form) const
