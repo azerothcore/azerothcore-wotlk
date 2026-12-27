@@ -1378,7 +1378,7 @@ bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
             continue;
         }
 
-        SpellItemEnchantmentEntry const* enchant = nullptr;
+        uint32 enchantAuraId = 0;
 
         Optional<uint32> enchants = {};
         if ((visualBase + 1) < equipment.size())
@@ -1403,16 +1403,19 @@ bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
                 continue;
             }
 
-            enchant = sSpellItemEnchantmentStore.LookupEntry(enchantId);
-            if (enchant)
+            if (SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(enchantId))
             {
-                break;
+                if (enchant->aura_id)
+                {
+                    enchantAuraId = enchant->aura_id;
+                    break;
+                }
             }
         }
 
         *data << uint32(proto->DisplayInfoID);
         *data << uint8(proto->InventoryType);
-        *data << uint32(enchant ? enchant->aura_id : 0);
+        *data << uint32(enchantAuraId);
     }
 
     return true;
