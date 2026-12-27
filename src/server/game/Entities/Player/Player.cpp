@@ -12096,6 +12096,8 @@ void Player::SendInitialPacketsAfterAddToMap()
             if (Group* group = GetGroup())
                 group->SendPendingRollsToPlayer(this, map);
 
+    if (InstanceScript* instance = GetInstanceScript())
+        instance->SendEncounterUnits(this);
 }
 
 void Player::SendUpdateToOutOfRangeGroupMembers()
