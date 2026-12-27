@@ -305,8 +305,11 @@ void DatabaseWorkerPool<T>::DirectCommitTransaction(SQLTransaction<T>& transacti
     if (!errorCode)
     {
         ReleaseConnection(connection);      // OK, operation succesful
+        transaction->NotifyCommitted();
         return;
     }
+
+    bool committed = false;
 
     //! Handle MySQL Errno 1213 without extending deadlock to the core itself
     /// @todo More elegant way
@@ -322,9 +325,22 @@ void DatabaseWorkerPool<T>::DirectCommitTransaction(SQLTransaction<T>& transacti
             backoff *= 2;
 
             errorCode = connection->ExecuteTransaction(transaction);
+            if (!errorCode)
+            {
+                committed = true;
+                break;
+            }
+
             if (errorCode != ER_LOCK_DEADLOCK)
                 break;
         }
+    }
+
+    if (committed)
+    {
+        ReleaseConnection(connection);
+        transaction->NotifyCommitted();
+        return;
     }
 
     //! Clean up now.

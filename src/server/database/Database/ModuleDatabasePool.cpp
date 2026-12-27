@@ -472,6 +472,7 @@ bool ModuleDatabasePool::TryDirectCommitTransaction(std::shared_ptr<TransactionB
     if (!errorCode)
     {
         ReleaseConnection(conn);
+        transaction->NotifyCommitted();
         return true;
     }
 
@@ -499,9 +500,16 @@ bool ModuleDatabasePool::TryDirectCommitTransaction(std::shared_ptr<TransactionB
         }
     }
 
+    if (committed)
+    {
+        ReleaseConnection(conn);
+        transaction->NotifyCommitted();
+        return true;
+    }
+
     transaction->Cleanup();
     ReleaseConnection(conn);
-    return committed;
+    return false;
 }
 
 void ModuleDatabasePool::KeepAlive()

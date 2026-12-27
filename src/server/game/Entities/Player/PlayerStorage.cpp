@@ -74,6 +74,8 @@
 #include "World.h"
 #include "WorldPacket.h"
 #include <algorithm>
+#include <atomic>
+#include <memory>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -5034,7 +5036,14 @@ void Player::_LoadEquipmentSets(PreparedQueryResult result)
 
 void Player::_LoadEntryPointData(PreparedQueryResult result)
 {
-    _entryPointDirty = false;
+    if (_entryPointDirtyGen != 0)
+    {
+        if (!_entryPointSavedGen)
+            _entryPointSavedGen = std::make_shared<std::atomic<uint64>>(_entryPointDirtyGen);
+        else
+            _entryPointSavedGen->store(_entryPointDirtyGen, std::memory_order_release);
+    }
+
     if (!result)
         return;
 
@@ -5352,7 +5361,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
                 m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[0]);
                 m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[1]);
                 m_entryPointData.ClearTaxiPath();
-                _entryPointDirty = true;
+                ++_entryPointDirtyGen;
             }
         }
     }

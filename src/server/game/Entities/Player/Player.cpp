@@ -108,9 +108,11 @@
 #include "WorldStateDefines.h"
 #include "WorldStatePackets.h"
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <fmt/format.h>
+#include <memory>
 #include <queue>
 #include <string_view>
 #include <vector>
@@ -1799,7 +1801,7 @@ void Player::ProcessDelayedOperations()
             }
             AddAura(m_entryPointData.mountSpell, this);
             m_entryPointData.mountSpell = 0;
-            _entryPointDirty = true;
+            ++_entryPointDirtyGen;
         }
     }
 
@@ -1810,7 +1812,7 @@ void Player::ProcessDelayedOperations()
             m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[0]);
             m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[1]);
             m_entryPointData.ClearTaxiPath();
-            _entryPointDirty = true;
+            ++_entryPointDirtyGen;
             ContinueTaxiFlight();
         }
     }
@@ -11628,7 +11630,7 @@ void Player::SetEntryPoint()
     if (m_entryPointData.joinPos.m_mapId == MAPID_INVALID)
         m_entryPointData.joinPos = WorldLocation(m_homebindMapId, m_homebindX, m_homebindY, m_homebindZ, 0.0f);
 
-    _entryPointDirty = true;
+    ++_entryPointDirtyGen;
 }
 
 void Player::LeaveBattleground(Battleground* bg)
@@ -15601,15 +15603,23 @@ void Player::_SaveEquipmentSets(CharacterDatabaseTransaction trans)
 
 void Player::_SaveEntryPoint(CharacterDatabaseTransaction trans)
 {
-    if (!_entryPointDirty)
+    uint64 const savedGen = _entryPointSavedGen ? _entryPointSavedGen->load(std::memory_order_acquire) : 0;
+    if (_entryPointDirtyGen == savedGen)
         return;
 
-    _entryPointDirty = false;
+    uint64 const saveGen = _entryPointDirtyGen;
 
     // xinef: dont save joinpos with invalid mapid
     MapEntry const* mEntry = sMapStore.LookupEntry(m_entryPointData.joinPos.GetMapId());
     if (!mEntry)
+    {
+        if (!_entryPointSavedGen)
+            _entryPointSavedGen = std::make_shared<std::atomic<uint64>>(saveGen);
+        else
+            _entryPointSavedGen->store(saveGen, std::memory_order_release);
+
         return;
+    }
 
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_PLAYER_ENTRY_POINT);
     stmt->SetData(0, GetGUID().GetRawValue());
@@ -15626,6 +15636,18 @@ void Player::_SaveEntryPoint(CharacterDatabaseTransaction trans)
     stmt->SetData(7, m_entryPointData.taxiPath[1]);
     stmt->SetData(8, m_entryPointData.mountSpell);
     trans->Append(stmt);
+
+    if (!_entryPointSavedGen)
+        _entryPointSavedGen = std::make_shared<std::atomic<uint64>>(0);
+
+    trans->AddAfterCommit([savedGenPtr = _entryPointSavedGen, saveGen]
+    {
+        uint64 current = savedGenPtr->load(std::memory_order_relaxed);
+        while (current < saveGen && !savedGenPtr->compare_exchange_weak(current, saveGen,
+            std::memory_order_release, std::memory_order_relaxed))
+        {
+        }
+    });
 }
 
 void Player::DeleteEquipmentSet(uint64 setGuid)

@@ -22,9 +22,12 @@
 #include "StringConvert.h"
 #include "Tokenize.h"
 #include "World.h"
+#include <atomic>
 #include <fmt/format.h>
+#include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 /*********************************************************/
 /***              PLAYER SETTINGS SYSTEM               ***/
@@ -157,18 +160,52 @@ void Player::_SavePlayerSettings(CharacterDatabaseTransaction trans)
     if (!sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED) || _dirtyCharSettings.empty())
         return;
 
-    for (std::string const& source : _dirtyCharSettings)
+    std::vector<std::pair<std::shared_ptr<std::atomic<uint64>>, uint64>> pendingAcks;
+
+    for (auto itr = _dirtyCharSettings.begin(); itr != _dirtyCharSettings.end();)
     {
-        auto it = m_charSettingsMap.find(source);
-        if (it == m_charSettingsMap.end() || it->second.empty())
+        std::string const& source = itr->first;
+        DirtySettingState& state = itr->second;
+        uint64 const savedGen = state.SavedGen ? state.SavedGen->load(std::memory_order_acquire) : 0;
+
+        if (state.DirtyGen == savedGen)
+        {
+            itr = _dirtyCharSettings.erase(itr);
             continue;
+        }
+
+        auto mapIt = m_charSettingsMap.find(source);
+        if (mapIt == m_charSettingsMap.end() || mapIt->second.empty())
+        {
+            itr = _dirtyCharSettings.erase(itr);
+            continue;
+        }
 
         CharacterDatabasePreparedStatement* stmt =
-            PlayerSettingsStore::PrepareReplaceStatement(GetGUID().GetCounter(), source, it->second);
+            PlayerSettingsStore::PrepareReplaceStatement(GetGUID().GetCounter(), source, mapIt->second);
         trans->Append(stmt);
+
+        if (!state.SavedGen)
+            state.SavedGen = std::make_shared<std::atomic<uint64>>(0);
+
+        pendingAcks.emplace_back(state.SavedGen, state.DirtyGen);
+        ++itr;
     }
 
-    _dirtyCharSettings.clear();
+    if (!pendingAcks.empty())
+    {
+        trans->AddAfterCommit([acks = std::move(pendingAcks)]
+        {
+            for (auto const& [savedGen, saveGen] : acks)
+            {
+                uint64 current = savedGen->load(std::memory_order_relaxed);
+                while (current < saveGen && !savedGen->compare_exchange_weak(current, saveGen,
+                    std::memory_order_release, std::memory_order_relaxed))
+                {
+                }
+            }
+        });
+    }
 }
 
 void Player::UpdatePlayerSetting(std::string const& source, uint32 index, uint32 value)
@@ -183,7 +220,7 @@ void Player::UpdatePlayerSetting(std::string const& source, uint32 index, uint32
         settings[index].value = value;
 
         m_charSettingsMap.emplace(source, std::move(settings));
-        _dirtyCharSettings.insert(source);
+        ++_dirtyCharSettings[source].DirtyGen;
     }
     else
     {
@@ -202,6 +239,6 @@ void Player::UpdatePlayerSetting(std::string const& source, uint32 index, uint32
         }
 
         if (changed)
-            _dirtyCharSettings.insert(source);
+            ++_dirtyCharSettings[source].DirtyGen;
     }
 }

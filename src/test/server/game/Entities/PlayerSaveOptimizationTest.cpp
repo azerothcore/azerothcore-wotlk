@@ -33,14 +33,45 @@
 #include "gtest/gtest.h"
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
 namespace
 {
 using namespace std::chrono_literals;
+
+class MockCommitTransactionTask : public TransactionTask
+{
+public:
+    MockCommitTransactionTask(std::shared_ptr<TransactionBase> trans, int errorCode)
+        : TransactionTask(std::move(trans)), _errorCode(errorCode)
+    {
+    }
+
+    bool RunExecute()
+    {
+        return Execute();
+    }
+
+protected:
+    int TryExecute() override
+    {
+        return _errorCode;
+    }
+
+private:
+    int _errorCode;
+};
+
+bool CommitTransactionForTest(CharacterDatabaseTransaction const& trans, int errorCode = 0)
+{
+    MockCommitTransactionTask task(trans, errorCode);
+    return task.RunExecute();
+}
 
 class SaveProbePlayer : public TestPlayer
 {
@@ -207,23 +238,41 @@ TEST_F(PlayerSaveOptimizationTest, SpellHistoryDirtyFlagSkipsUnchangedSavesAndTr
     EXPECT_EQ(StatementIndicesOf(trans1),
         (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
 
-    // Immediately saving again without mutations skips DELETE + INSERT
+    // A failed commit must preserve dirty state so the next save retries
+    EXPECT_FALSE(CommitTransactionForTest(trans1, 1062));
+    CharacterDatabaseTransaction transRetry = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(transRetry);
+    EXPECT_EQ(StatementIndicesOf(transRetry),
+        (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
+    EXPECT_TRUE(CommitTransactionForTest(transRetry));
+
+    // After a successful commit, saving again without mutations skips DELETE + INSERT
     CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
     history->SaveToDB<Player>(trans2);
     EXPECT_TRUE(trans2->GetQueriesForTest().empty());
 
-    // ModifyCooldown marks dirty
+    // A mutation during an in-flight save must stay dirty after the earlier save commits
     history->ModifyCooldown(133, -5000);
+    CharacterDatabaseTransaction transInFlight = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(transInFlight);
+    EXPECT_EQ(StatementIndicesOf(transInFlight),
+        (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
+
+    history->ModifyCooldown(133, -2000);
+    EXPECT_TRUE(CommitTransactionForTest(transInFlight));
+
     CharacterDatabaseTransaction trans3 = CharacterDatabase.BeginTransaction();
     history->SaveToDB<Player>(trans3);
     EXPECT_EQ(StatementIndicesOf(trans3),
         (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
+    EXPECT_TRUE(CommitTransactionForTest(trans3));
 
     // ResetCooldown marks dirty and writes DELETE only
     history->ResetCooldown(133);
     CharacterDatabaseTransaction trans4 = CharacterDatabase.BeginTransaction();
     history->SaveToDB<Player>(trans4);
     EXPECT_EQ(StatementIndicesOf(trans4), (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN }));
+    EXPECT_TRUE(CommitTransactionForTest(trans4));
 
     // ResetAllCooldowns on empty storage stays clean
     history->ResetAllCooldowns();
@@ -236,11 +285,13 @@ TEST_F(PlayerSaveOptimizationTest, SpellHistoryDirtyFlagSkipsUnchangedSavesAndTr
     CharacterDatabaseTransaction trans6 = CharacterDatabase.BeginTransaction();
     history->SaveToDB<Player>(trans6);
     EXPECT_FALSE(trans6->GetQueriesForTest().empty());
+    EXPECT_TRUE(CommitTransactionForTest(trans6));
 
     history->Update();
     CharacterDatabaseTransaction trans7 = CharacterDatabase.BeginTransaction();
     history->SaveToDB<Player>(trans7);
     EXPECT_EQ(StatementIndicesOf(trans7), (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN }));
+    EXPECT_TRUE(CommitTransactionForTest(trans7));
 
     // LoadFromDB with empty result must preserve dirty state from cooldowns added earlier during load
     history->AddCooldown(135, 0, futureEnd, 0, GameTime::GetSystemTime());
@@ -249,6 +300,23 @@ TEST_F(PlayerSaveOptimizationTest, SpellHistoryDirtyFlagSkipsUnchangedSavesAndTr
     history->SaveToDB<Player>(trans8);
     EXPECT_EQ(StatementIndicesOf(trans8),
         (std::vector<uint32>{ CHAR_DEL_CHAR_SPELL_COOLDOWN, CHAR_INS_CHAR_SPELL_COOLDOWN }));
+    EXPECT_TRUE(CommitTransactionForTest(trans8));
+
+    // Out-of-order commits (newer transaction commits before older) must not regress saved state
+    history->AddCooldown(136, 0, futureEnd, 0, GameTime::GetSystemTime());
+    CharacterDatabaseTransaction transOld = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(transOld);
+
+    history->ModifyCooldown(136, -1000);
+    CharacterDatabaseTransaction transNew = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(transNew);
+
+    EXPECT_TRUE(CommitTransactionForTest(transNew));
+    EXPECT_TRUE(CommitTransactionForTest(transOld));
+
+    CharacterDatabaseTransaction transClean = CharacterDatabase.BeginTransaction();
+    history->SaveToDB<Player>(transClean);
+    EXPECT_TRUE(transClean->GetQueriesForTest().empty());
 }
 
 TEST_F(PlayerSaveOptimizationTest, EntryPointDirtyFlagSkipsUnchangedSaves)
@@ -259,12 +327,28 @@ TEST_F(PlayerSaveOptimizationTest, EntryPointDirtyFlagSkipsUnchangedSaves)
     ProbePlayer->CallSaveEntryPoint(trans0);
     EXPECT_TRUE(trans0->GetQueriesForTest().empty());
 
-    // SetEntryPoint marks dirty
+    // SetEntryPoint marks dirty; a failed commit preserves dirty state for retry
     ProbePlayer->SetEntryPoint();
     CharacterDatabaseTransaction trans1 = CharacterDatabase.BeginTransaction();
     ProbePlayer->CallSaveEntryPoint(trans1);
     EXPECT_EQ(StatementIndicesOf(trans1),
         (std::vector<uint32>{ CHAR_DEL_PLAYER_ENTRY_POINT, CHAR_INS_PLAYER_ENTRY_POINT }));
+    EXPECT_FALSE(CommitTransactionForTest(trans1, 1062));
+
+    CharacterDatabaseTransaction transRetry = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveEntryPoint(transRetry);
+    EXPECT_EQ(StatementIndicesOf(transRetry),
+        (std::vector<uint32>{ CHAR_DEL_PLAYER_ENTRY_POINT, CHAR_INS_PLAYER_ENTRY_POINT }));
+
+    // Mutation during an in-flight save remains dirty after the earlier save commits
+    ProbePlayer->SetEntryPoint();
+    EXPECT_TRUE(CommitTransactionForTest(transRetry));
+
+    CharacterDatabaseTransaction transAfterMut = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSaveEntryPoint(transAfterMut);
+    EXPECT_EQ(StatementIndicesOf(transAfterMut),
+        (std::vector<uint32>{ CHAR_DEL_PLAYER_ENTRY_POINT, CHAR_INS_PLAYER_ENTRY_POINT }));
+    EXPECT_TRUE(CommitTransactionForTest(transAfterMut));
 
     // Second save without changes is skipped
     CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
@@ -289,22 +373,26 @@ TEST_F(PlayerSaveOptimizationTest, PlayerSettingsDirtyTrackingAndSerializationPa
     ProbePlayer->CallSavePlayerSettings(trans0);
     EXPECT_TRUE(trans0->GetQueriesForTest().empty());
 
-    // Updating a setting marks only that source dirty
+    // Updating a setting marks only that source dirty; failed commit keeps it dirty
     ProbePlayer->UpdatePlayerSetting("src_a", 0, 5);
     ProbePlayer->UpdatePlayerSetting("src_b", 1, 9);
     CharacterDatabaseTransaction trans1 = CharacterDatabase.BeginTransaction();
     ProbePlayer->CallSavePlayerSettings(trans1);
     EXPECT_EQ(StatementIndicesOf(trans1),
         (std::vector<uint32>{ CHAR_REP_CHAR_SETTINGS, CHAR_REP_CHAR_SETTINGS }));
+    EXPECT_FALSE(CommitTransactionForTest(trans1, 1062));
 
-    // Re-writing the exact same value leaves settings clean
-    ProbePlayer->UpdatePlayerSetting("src_a", 0, 5);
-    CharacterDatabaseTransaction trans2 = CharacterDatabase.BeginTransaction();
-    ProbePlayer->CallSavePlayerSettings(trans2);
-    EXPECT_TRUE(trans2->GetQueriesForTest().empty());
+    CharacterDatabaseTransaction transRetry = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(transRetry);
+    EXPECT_EQ(StatementIndicesOf(transRetry),
+        (std::vector<uint32>{ CHAR_REP_CHAR_SETTINGS, CHAR_REP_CHAR_SETTINGS }));
 
-    // Changing only src_b emits a single REPLACE for src_b
+    // Mutate src_b while transRetry is in flight; src_a becomes clean on commit while src_b stays dirty
     ProbePlayer->UpdatePlayerSetting("src_b", 1, 11);
+    EXPECT_TRUE(CommitTransactionForTest(transRetry));
+
+    // Re-writing src_a with the same value leaves src_a clean; only src_b is saved
+    ProbePlayer->UpdatePlayerSetting("src_a", 0, 5);
     CharacterDatabaseTransaction trans3 = CharacterDatabase.BeginTransaction();
     ProbePlayer->CallSavePlayerSettings(trans3);
     std::vector<PreparedStatementBase const*> stmts3 = PreparedStatementsOf(trans3);
@@ -312,6 +400,12 @@ TEST_F(PlayerSaveOptimizationTest, PlayerSettingsDirtyTrackingAndSerializationPa
     EXPECT_EQ(stmts3[0]->GetIndex(), static_cast<uint32>(CHAR_REP_CHAR_SETTINGS));
     EXPECT_EQ(std::get<std::string>(stmts3[0]->GetParameters()[1].data), "src_b");
     EXPECT_EQ(std::get<std::string>(stmts3[0]->GetParameters()[2].data), "0 11 ");
+    EXPECT_TRUE(CommitTransactionForTest(trans3));
+
+    // After commit, subsequent save emits nothing
+    CharacterDatabaseTransaction trans4 = CharacterDatabase.BeginTransaction();
+    ProbePlayer->CallSavePlayerSettings(trans4);
+    EXPECT_TRUE(trans4->GetQueriesForTest().empty());
 }
 
 TEST_F(PlayerSaveOptimizationTest, SaveCharacterFormattingMatchesLegacyOStringStream)

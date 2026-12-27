@@ -26,6 +26,7 @@
 #include <mysqld_error.h>
 #include <sstream>
 #include <thread>
+#include <utility>
 
 std::mutex TransactionTask::_deadlockLock;
 
@@ -51,11 +52,27 @@ void TransactionBase::AppendPreparedStatement(PreparedStatementBase* stmt)
     m_queries.emplace_back(data);
 }
 
+void TransactionBase::AddAfterCommit(std::function<void()> callback)
+{
+    if (callback)
+        _afterCommitCallbacks.push_back(std::move(callback));
+}
+
+void TransactionBase::NotifyCommitted()
+{
+    std::vector<std::function<void()>> callbacks;
+    callbacks.swap(_afterCommitCallbacks);
+    for (std::function<void()>& callback : callbacks)
+        callback();
+}
+
 void TransactionBase::Cleanup()
 {
     // This might be called by explicit calls to Cleanup or by the auto-destructor
     if (_cleanedUp)
         return;
+
+    _afterCommitCallbacks.clear();
 
     for (SQLElementData& data : m_queries)
     {
@@ -100,7 +117,10 @@ void TransactionBase::Cleanup()
 bool TransactionTask::Execute()
 {
     if (ExecuteWithDeadlockRetry())
+    {
+        NotifyCommitted();
         return true;
+    }
 
     // Clean up now.
     CleanupOnFailure();
@@ -159,6 +179,11 @@ int TransactionTask::TryExecute()
     return m_conn->ExecuteTransaction(m_trans);
 }
 
+void TransactionTask::NotifyCommitted()
+{
+    m_trans->NotifyCommitted();
+}
+
 void TransactionTask::CleanupOnFailure()
 {
     m_trans->Cleanup();
@@ -167,7 +192,9 @@ void TransactionTask::CleanupOnFailure()
 bool TransactionWithResultTask::Execute()
 {
     bool const success = ExecuteWithDeadlockRetry();
-    if (!success)
+    if (success)
+        NotifyCommitted();
+    else
         CleanupOnFailure();
 
     m_result.set_value(success);

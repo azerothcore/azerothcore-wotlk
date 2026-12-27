@@ -28,6 +28,8 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include <algorithm>
+#include <atomic>
+#include <memory>
 #include <set>
 
 SpellHistory::Clock::duration const SpellHistory::InfinityCooldownDelay = std::chrono::duration_cast<SpellHistory::Clock::duration>(std::chrono::seconds(MONTH));
@@ -134,7 +136,7 @@ void SpellHistory::LoadFromDB(PreparedQueryResult cooldownsResult)
 {
     typedef PersistenceHelper<OwnerType> StatementInfo;
 
-    bool needsResave = _cooldownsDirty;
+    bool needsResave = IsCooldownsDirty();
 
     if (cooldownsResult)
     {
@@ -166,14 +168,24 @@ void SpellHistory::LoadFromDB(PreparedQueryResult cooldownsResult)
         } while (cooldownsResult->NextRow());
     }
 
-    _cooldownsDirty = needsResave;
+    if (needsResave)
+        ++_cooldownsDirtyGen;
+    else if (_cooldownsDirtyGen != 0)
+    {
+        if (!_cooldownsSavedGen)
+            _cooldownsSavedGen = std::make_shared<std::atomic<uint64>>(_cooldownsDirtyGen);
+        else
+            _cooldownsSavedGen->store(_cooldownsDirtyGen, std::memory_order_release);
+    }
 }
 
 template<class OwnerType>
 void SpellHistory::SaveToDB(CharacterDatabaseTransaction trans)
 {
-    if (!_cooldownsDirty)
+    if (!IsCooldownsDirty())
         return;
+
+    uint64 const saveGen = _cooldownsDirtyGen;
 
     typedef PersistenceHelper<OwnerType> StatementInfo;
 
@@ -203,7 +215,17 @@ void SpellHistory::SaveToDB(CharacterDatabaseTransaction trans)
         trans->Append(stmt);
     }
 
-    _cooldownsDirty = false;
+    if (!_cooldownsSavedGen)
+        _cooldownsSavedGen = std::make_shared<std::atomic<uint64>>(0);
+
+    trans->AddAfterCommit([savedGen = _cooldownsSavedGen, saveGen]
+    {
+        uint64 current = savedGen->load(std::memory_order_relaxed);
+        while (current < saveGen && !savedGen->compare_exchange_weak(current, saveGen,
+            std::memory_order_release, std::memory_order_relaxed))
+        {
+        }
+    });
 }
 
 void SpellHistory::Update()
@@ -593,7 +615,7 @@ void SpellHistory::ModifyCooldown(uint32 spellId, int32 cooldownModMs)
         if (itr->second.CooldownEnd + offset > now)
         {
             itr->second.CooldownEnd += offset;
-            _cooldownsDirty = true;
+            ++_cooldownsDirtyGen;
             if (itr->second.CategoryId && itr->second.CategoryEnd > now)
             {
                 UnlinkCategoryCooldown(itr->second);
@@ -667,7 +689,7 @@ void SpellHistory::ResetAllCooldowns()
     }
 
     if (!_spellCooldowns.empty())
-        _cooldownsDirty = true;
+        ++_cooldownsDirtyGen;
 
     _categoryCooldowns.clear();
     _spellCooldowns.clear();
@@ -710,7 +732,7 @@ uint64 SpellHistory::CategoryKey(uint32 categoryId, uint32 spellId, uint32 itemI
 SpellHistory::CooldownEntry& SpellHistory::GetOrAddCooldown(SpellCooldownKey const& key)
 {
     _owner->SetSpellHistoryNeedsUpdate(true);
-    _cooldownsDirty = true;
+    ++_cooldownsDirtyGen;
     return _spellCooldowns[key];
 }
 
@@ -891,7 +913,7 @@ void SpellHistory::LockSpellSchool(SpellSchoolMask schoolMask, uint32 lockoutTim
             {
                 itr->second.CooldownEnd = lockoutEnd;
                 itr->second.SpectatorDuration = 0;
-                _cooldownsDirty = true;
+                ++_cooldownsDirtyGen;
             }
             else
                 AddCooldown(spellId, 0, lockoutEnd, 0, now);

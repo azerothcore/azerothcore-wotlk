@@ -26,7 +26,6 @@
 #include <future>
 #include <memory>
 #include <mutex>
-#include <mysqld_error.h>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -38,6 +37,9 @@
 namespace
 {
 using namespace std::chrono_literals;
+
+constexpr int TEST_ER_DUP_ENTRY = 1062;
+constexpr int TEST_ER_LOCK_DEADLOCK = 1213;
 
 struct FakeSynchConnection
 {
@@ -305,7 +307,7 @@ TEST(TransactionDeadlockRetryTest, NonDeadlockErrorFailsImmediatelyAndCleansUp)
     auto trans = std::make_shared<TransactionBase>();
     trans->Append("INSERT INTO dummy VALUES (1)");
 
-    ScriptedTransactionTask task(trans, [] { return ER_DUP_ENTRY; });
+    ScriptedTransactionTask task(trans, [] { return TEST_ER_DUP_ENTRY; });
     EXPECT_FALSE(task.RunExecute());
     EXPECT_EQ(task.Attempts.load(), 1);
     EXPECT_EQ(trans->GetSize(), 0u);
@@ -321,7 +323,7 @@ TEST(TransactionDeadlockRetryTest, DeadlockRetriesWithBackoffAndSucceeds)
 
     ScriptedTransactionTask task(trans, [&]
     {
-        return call.fetch_add(1) < 3 ? static_cast<int>(ER_LOCK_DEADLOCK) : 0;
+        return call.fetch_add(1) < 3 ? TEST_ER_LOCK_DEADLOCK : 0;
     });
 
     EXPECT_TRUE(task.RunExecute());
@@ -340,7 +342,7 @@ TEST(TransactionDeadlockRetryTest, DeadlockStopsWhenRetryHitsNonDeadlockError)
     std::atomic<int> call{0};
     ScriptedTransactionTask task(trans, [&]
     {
-        return call.fetch_add(1) == 0 ? static_cast<int>(ER_LOCK_DEADLOCK) : static_cast<int>(ER_DUP_ENTRY);
+        return call.fetch_add(1) == 0 ? TEST_ER_LOCK_DEADLOCK : TEST_ER_DUP_ENTRY;
     });
 
     EXPECT_FALSE(task.RunExecute());
@@ -364,13 +366,13 @@ TEST(TransactionDeadlockRetryTest, BackoffReleasesDeadlockLockForUnrelatedRetry)
         if (n >= 2 && taskBCompleted.load(std::memory_order_acquire))
             return 0;
 
-        return static_cast<int>(ER_LOCK_DEADLOCK);
+        return TEST_ER_LOCK_DEADLOCK;
     });
 
     std::atomic<int> taskBCalls{0};
     ScriptedTransactionTask taskB(transB, [&]
     {
-        return taskBCalls.fetch_add(1) == 0 ? static_cast<int>(ER_LOCK_DEADLOCK) : 0;
+        return taskBCalls.fetch_add(1) == 0 ? TEST_ER_LOCK_DEADLOCK : 0;
     });
 
     std::thread threadA([&] { EXPECT_TRUE(taskA.RunExecute()); });
@@ -396,7 +398,7 @@ TEST(TransactionDeadlockRetryTest, TransactionWithResultTaskSetsFutureOnSuccessA
 
         ScriptedTransactionWithResultTask task(trans, [&]
         {
-            return call.fetch_add(1) == 0 ? static_cast<int>(ER_LOCK_DEADLOCK) : 0;
+            return call.fetch_add(1) == 0 ? TEST_ER_LOCK_DEADLOCK : 0;
         });
 
         TransactionFuture future = task.GetFuture();
@@ -410,11 +412,41 @@ TEST(TransactionDeadlockRetryTest, TransactionWithResultTaskSetsFutureOnSuccessA
         auto trans = std::make_shared<TransactionBase>();
         trans->Append("UPDATE fail SET x = 1");
 
-        ScriptedTransactionWithResultTask task(trans, [] { return ER_DUP_ENTRY; });
+        ScriptedTransactionWithResultTask task(trans, [] { return TEST_ER_DUP_ENTRY; });
         TransactionFuture future = task.GetFuture();
         EXPECT_FALSE(task.RunExecute());
         ASSERT_EQ(future.wait_for(0s), std::future_status::ready);
         EXPECT_FALSE(future.get());
         EXPECT_EQ(trans->GetSize(), 0u);
+    }
+}
+
+TEST(TransactionDeadlockRetryTest, AfterCommitCallbacksFireOnlyOnCommitSuccess)
+{
+    {
+        auto trans = std::make_shared<TransactionBase>();
+        trans->Append("UPDATE ok SET x = 1");
+        int fired = 0;
+        trans->AddAfterCommit([&fired] { ++fired; });
+
+        std::atomic<int> call{0};
+        ScriptedTransactionTask task(trans, [&]
+        {
+            return call.fetch_add(1) == 0 ? TEST_ER_LOCK_DEADLOCK : 0;
+        });
+
+        EXPECT_TRUE(task.RunExecute());
+        EXPECT_EQ(fired, 1);
+    }
+
+    {
+        auto trans = std::make_shared<TransactionBase>();
+        trans->Append("UPDATE fail SET x = 1");
+        int fired = 0;
+        trans->AddAfterCommit([&fired] { ++fired; });
+
+        ScriptedTransactionTask task(trans, [] { return TEST_ER_DUP_ENTRY; });
+        EXPECT_FALSE(task.RunExecute());
+        EXPECT_EQ(fired, 0);
     }
 }
