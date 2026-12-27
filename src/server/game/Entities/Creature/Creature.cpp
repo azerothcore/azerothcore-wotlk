@@ -2732,8 +2732,7 @@ bool Creature::_IsTargetAcceptable(Unit const* target) const
 
 void Creature::UpdateMoveInLineOfSightState()
 {
-    CreatureTemplate const* cInfo = m_creatureInfo ? m_creatureInfo : sObjectMgr->GetCreatureTemplate(GetEntry());
-    if (!cInfo)
+    if (!m_creatureInfo)
         return;
 
     // xinef: pets, guardians and units with C++ scripts should be skipped
@@ -2745,6 +2744,8 @@ void Creature::UpdateMoveInLineOfSightState()
         return;
     }
 
+    CreatureTemplate const* normalInfo = sObjectMgr->GetCreatureTemplate(GetEntry());
+    std::string const& aiName = normalInfo ? normalInfo->AIName : m_creatureInfo->AIName;
     if (SmartAI const* smartAI = dynamic_cast<SmartAI const*>(i_AI))
     {
         if (smartAI->GetScript()->HasLOSEvent())
@@ -2761,8 +2762,8 @@ void Creature::UpdateMoveInLineOfSightState()
             return;
         }
 
-        bool const canAssist = (cInfo->type_flags & CREATURE_TYPE_FLAG_CAN_ASSIST) != 0;
-        if (!canAssist && (IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET))
+        bool const canAssist = (m_creatureInfo->type_flags & CREATURE_TYPE_FLAG_CAN_ASSIST) != 0;
+        if (!canAssist && (IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET || IsNeutralToAll()))
         {
             m_moveInLineOfSightDisabled = true;
             m_moveInLineOfSightStrictlyDisabled = true;
@@ -2770,24 +2771,10 @@ void Creature::UpdateMoveInLineOfSightState()
         }
 
         m_moveInLineOfSightStrictlyDisabled = false;
-
-        bool nonHostile = true;
-        if (FactionTemplateEntry const* factionTemplate = sFactionTemplateStore.LookupEntry(GetFaction()))
-        {
-            if (factionTemplate->hostileMask || factionTemplate->enemyFaction[0] || factionTemplate->enemyFaction[1] ||
-                factionTemplate->enemyFaction[2] || factionTemplate->enemyFaction[3] ||
-                (factionTemplate->factionFlags & (FACTION_TEMPLATE_FLAG_ATTACK_PVP_ACTIVE_PLAYERS |
-                                                  FACTION_TEMPLATE_FLAG_HATES_ALL_EXCEPT_FRIENDS)))
-                nonHostile = false;
-            else if (FactionEntry const* faction = sFactionStore.LookupEntry(factionTemplate->faction))
-                if (faction->CanHaveReputation())
-                    nonHostile = false;
-        }
-
-        m_moveInLineOfSightDisabled = nonHostile && !canAssist;
+        m_moveInLineOfSightDisabled = false;
         return;
     }
-    else if (cInfo->AIName == "SmartAI")
+    else if (aiName == "SmartAI")
     {
         // Before AIM_Initialize() or while temporarily charmed under PetAI/PossessedAI
         m_moveInLineOfSightStrictlyDisabled = false;
@@ -2796,7 +2783,7 @@ void Creature::UpdateMoveInLineOfSightState()
     }
 
     if (IsTrigger() || IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET ||
-        IsCritter() || cInfo->AIName == "NullCreatureAI")
+        IsCritter() || aiName == "NullCreatureAI")
     {
         m_moveInLineOfSightDisabled = true;
         m_moveInLineOfSightStrictlyDisabled = true;

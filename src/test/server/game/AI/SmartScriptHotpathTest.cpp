@@ -15,9 +15,16 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Creature.h"
 #include "CreatureAI.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
+#include "GridDefines.h"
+#include "GridNotifiers.h"
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
+#include "ObjectMgr.h"
+#include "PassiveAI.h"
 #include "SmartAI.h"
 #include "SmartScript.h"
 #include "SmartScriptMgr.h"
@@ -37,6 +44,7 @@ constexpr uint32 TEST_FACTION_REPUTATION_NEUTRAL = 90012;
 constexpr uint32 TEST_FACTION_ENTRY_REPUTABLE = 90012;
 constexpr uint32 TEST_FACTION_FRIENDLY_ALLY = 90013;
 constexpr uint32 TEST_FACTION_ENTRY_NON_REPUTABLE = 90013;
+constexpr uint32 TEST_FACTION_NEUTRAL_TO_ALL = 90014;
 
 class SmartHotpathTestCreature : public TestCreature
 {
@@ -94,6 +102,9 @@ protected:
         for (SmartHotpathTestCreature* creature : _customCreatures)
         {
             GetTestMap()->GetObjectsStore().Remove<Creature>(creature->GetGUID());
+            if (creature->IsInGrid())
+                creature->RemoveFromGrid();
+
             if (creature->IsInWorld())
                 creature->RemoveFromWorld();
 
@@ -101,6 +112,11 @@ protected:
         }
         _customCreatures.clear();
         _customTemplates.clear();
+
+        for (uint32 entry : _registeredTemplateEntries)
+            sObjectMgr->RemoveCreatureTemplateForTest(entry);
+
+        _registeredTemplateEntries.clear();
 
         IntegrationTestFixture::TearDown();
     }
@@ -137,6 +153,7 @@ protected:
 
         auto* creature = new SmartHotpathTestCreature();
         creature->ForceInitValues(guidLow, entry);
+        creature->SetEntry(entry);
         creature->SetCustomTemplate(rawTmpl);
         creature->SetTestMap(GetTestMap());
         creature->SetInWorld(true);
@@ -174,7 +191,7 @@ protected:
 
         auto* guardFt = new FactionTemplateEntry();
         guardFt->ID = TEST_FACTION_CONTESTED_GUARD;
-        guardFt->faction = 0;
+        guardFt->faction = TEST_FACTION_ENTRY_NON_REPUTABLE;
         guardFt->factionFlags = FACTION_TEMPLATE_FLAG_ATTACK_PVP_ACTIVE_PLAYERS;
         guardFt->ourMask = FACTION_MASK_PLAYER;
         guardFt->friendlyMask = FACTION_MASK_PLAYER;
@@ -224,6 +241,20 @@ protected:
         }
         sFactionTemplateStore.SetEntry(TEST_FACTION_FRIENDLY_ALLY, allyFt);
 
+        auto* neutralAllFt = new FactionTemplateEntry();
+        neutralAllFt->ID = TEST_FACTION_NEUTRAL_TO_ALL;
+        neutralAllFt->faction = TEST_FACTION_ENTRY_NON_REPUTABLE;
+        neutralAllFt->factionFlags = 0;
+        neutralAllFt->ourMask = 0;
+        neutralAllFt->friendlyMask = 0;
+        neutralAllFt->hostileMask = 0;
+        for (uint32 i = 0; i < MAX_FACTION_RELATIONS; ++i)
+        {
+            neutralAllFt->enemyFaction[i] = 0;
+            neutralAllFt->friendFaction[i] = 0;
+        }
+        sFactionTemplateStore.SetEntry(TEST_FACTION_NEUTRAL_TO_ALL, neutralAllFt);
+
         if (!sCreatureModelDataStore.LookupEntry(1))
         {
             auto* md = new CreatureModelDataEntry();
@@ -244,8 +275,19 @@ protected:
         }
     }
 
+    void RegisterNormalTemplate(uint32 entry, std::string const& aiName)
+    {
+        CreatureTemplate normalTmpl{};
+        normalTmpl.Entry = entry;
+        normalTmpl.AIName = aiName;
+        normalTmpl.ScriptID = 0;
+        sObjectMgr->AddCreatureTemplateForTest(normalTmpl);
+        _registeredTemplateEntries.push_back(entry);
+    }
+
     std::vector<std::unique_ptr<CreatureTemplate>> _customTemplates;
     std::vector<SmartHotpathTestCreature*> _customCreatures;
+    std::vector<uint32> _registeredTemplateEntries;
 };
 }
 
@@ -662,11 +704,18 @@ TEST_F(SmartScriptHotpathTest, SmartAILineOfSightOptInAndStateTransitions)
     EXPECT_FALSE(critter->IsMoveInLineOfSightStrictlyDisabled());
     EXPECT_FALSE(critter->IsMoveInLineOfSightDisabled());
 
-    // 6. Friendly non-civilian SmartAI without CAN_ASSIST -> disabled (not strictly), CAN_ASSIST -> enabled
+    // 6. IsNeutralToAll() SmartAI without CAN_ASSIST -> strictly disabled; CAN_ASSIST -> enabled
     SmartHotpathTestCreature* friendly = CreateSmartCreature(205, 99205, TEST_FACTION_FRIENDLY_PASSIVE);
     friendly->AIM_Initialize(new SmartAI(friendly));
-    EXPECT_FALSE(friendly->IsMoveInLineOfSightStrictlyDisabled());
+    ASSERT_TRUE(friendly->IsNeutralToAll());
+    EXPECT_TRUE(friendly->IsMoveInLineOfSightStrictlyDisabled());
     EXPECT_TRUE(friendly->IsMoveInLineOfSightDisabled());
+
+    SmartHotpathTestCreature* neutralAll = CreateSmartCreature(210, 99210, TEST_FACTION_NEUTRAL_TO_ALL);
+    neutralAll->AIM_Initialize(new SmartAI(neutralAll));
+    ASSERT_TRUE(neutralAll->IsNeutralToAll());
+    EXPECT_TRUE(neutralAll->IsMoveInLineOfSightStrictlyDisabled());
+    EXPECT_TRUE(neutralAll->IsMoveInLineOfSightDisabled());
 
     SmartHotpathTestCreature* guard = CreateSmartCreature(206, 99206, TEST_FACTION_FRIENDLY_PASSIVE,
                                                           0, CREATURE_TYPE_HUMANOID, CREATURE_TYPE_FLAG_CAN_ASSIST);
@@ -674,16 +723,25 @@ TEST_F(SmartScriptHotpathTest, SmartAILineOfSightOptInAndStateTransitions)
     EXPECT_FALSE(guard->IsMoveInLineOfSightStrictlyDisabled());
     EXPECT_FALSE(guard->IsMoveInLineOfSightDisabled());
 
-    // 7. Neutral-template factions that can be hostile (contested PvP guard, reputation At-War) stay enabled
+    // 7. Non-IsNeutralToAll() neutral-template factions (contested PvP guard, reputation At-War,
+    //    or friendly-mask factions targetable by SPELL_AURA_FORCE_REACTION) stay enabled
     SmartHotpathTestCreature* pvpGuard = CreateSmartCreature(207, 99207, TEST_FACTION_CONTESTED_GUARD);
     pvpGuard->AIM_Initialize(new SmartAI(pvpGuard));
+    ASSERT_FALSE(pvpGuard->IsNeutralToAll());
     EXPECT_FALSE(pvpGuard->IsMoveInLineOfSightStrictlyDisabled());
     EXPECT_FALSE(pvpGuard->IsMoveInLineOfSightDisabled());
 
     SmartHotpathTestCreature* repNpc = CreateSmartCreature(208, 99208, TEST_FACTION_REPUTATION_NEUTRAL);
     repNpc->AIM_Initialize(new SmartAI(repNpc));
+    ASSERT_FALSE(repNpc->IsNeutralToAll());
     EXPECT_FALSE(repNpc->IsMoveInLineOfSightStrictlyDisabled());
     EXPECT_FALSE(repNpc->IsMoveInLineOfSightDisabled());
+
+    SmartHotpathTestCreature* forceReactionNpc = CreateSmartCreature(211, 99211, TEST_FACTION_FRIENDLY_ALLY);
+    forceReactionNpc->AIM_Initialize(new SmartAI(forceReactionNpc));
+    ASSERT_FALSE(forceReactionNpc->IsNeutralToAll());
+    EXPECT_FALSE(forceReactionNpc->IsMoveInLineOfSightStrictlyDisabled());
+    EXPECT_FALSE(forceReactionNpc->IsMoveInLineOfSightDisabled());
 
     // 8. Active SmartAI with LOS event stays enabled even if template swaps to a non-SmartAI civilian template
     SmartHotpathTestCreature* morphed = CreateSmartCreature(209, 99209, TEST_FACTION_FRIENDLY_PASSIVE);
@@ -817,8 +875,9 @@ TEST_F(SmartScriptHotpathTest, FriendlyMaskSmartAIPreservesNormalAssistRange)
     ally->AIM_Initialize(new SmartAI(ally));
     attacker->AIM_Initialize(new SmartAI(attacker));
 
-    // Friendly-mask-only SmartAI without CAN_ASSIST has IsMoveInLineOfSightDisabled() == true
-    ASSERT_TRUE(helper->IsMoveInLineOfSightDisabled());
+    // Friendly-mask-only SmartAI is not IsNeutralToAll(), so LOS stays enabled
+    ASSERT_FALSE(helper->IsNeutralToAll());
+    ASSERT_FALSE(helper->IsMoveInLineOfSightDisabled());
     ASSERT_FALSE(helper->IsMoveInLineOfSightStrictlyDisabled());
 
     // Out-of-combat attacker at 10 yd is ignored
@@ -830,4 +889,68 @@ TEST_F(SmartScriptHotpathTest, FriendlyMaskSmartAIPreservesNormalAssistRange)
     ASSERT_TRUE(attacker->IsInCombat());
     helper->AI()->MoveInLineOfSight_Safe(attacker);
     EXPECT_EQ(helper->GetVictim(), attacker);
+}
+
+TEST_F(SmartScriptHotpathTest, HeroicDifficultyTemplateReadsNormalModeAIName)
+{
+    // Heroic / 25-player difficulty templates leave AIName empty; normal mode entry holds it.
+    RegisterNormalTemplate(99341, "NullCreatureAI");
+    SmartHotpathTestCreature* heroicNull = CreateSmartCreature(341, 99341, TEST_FACTION_HOSTILE_TO_ALL,
+                                                               0, CREATURE_TYPE_HUMANOID, 0, "");
+    heroicNull->AIM_Initialize(new NullCreatureAI(heroicNull));
+    EXPECT_TRUE(heroicNull->IsMoveInLineOfSightStrictlyDisabled());
+    EXPECT_TRUE(heroicNull->IsMoveInLineOfSightDisabled());
+
+    // Before SmartAI is installed (or while temporarily charmed), heroic SmartAI creature must
+    // still recognize "SmartAI" from the normal-mode template rather than disabling LOS as civilian.
+    RegisterNormalTemplate(99342, "SmartAI");
+    SmartHotpathTestCreature* heroicSmart = CreateSmartCreature(342, 99342, TEST_FACTION_FRIENDLY_PASSIVE,
+                                                                CREATURE_FLAG_EXTRA_CIVILIAN,
+                                                                CREATURE_TYPE_HUMANOID, 0, "");
+    heroicSmart->UpdateMoveInLineOfSightState();
+    EXPECT_FALSE(heroicSmart->IsMoveInLineOfSightStrictlyDisabled());
+    EXPECT_FALSE(heroicSmart->IsMoveInLineOfSightDisabled());
+}
+
+TEST_F(SmartScriptHotpathTest, AIRelocationNotifierStillNotifiesNeighborsForLOSDisabledSpawn)
+{
+    // Newly loaded civilian SmartAI has LOS strictly disabled, while an idle hostile neighbor has LOS enabled
+    SmartHotpathTestCreature* civilian = CreateSmartCreature(351, 99351, TEST_FACTION_FRIENDLY_ALLY,
+                                                             CREATURE_FLAG_EXTRA_CIVILIAN);
+    SmartHotpathTestCreature* hostile = CreateSmartCreature(352, 99352, TEST_FACTION_HOSTILE_TO_ALL);
+    civilian->SetIsCombatDisallowed(false);
+    hostile->SetIsCombatDisallowed(false);
+    hostile->m_SightDistance = 50.0f;
+    civilian->Relocate(0.0f, 0.0f, 0.0f);
+    hostile->Relocate(0.0f, 5.0f, 0.0f);
+    hostile->RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED | NOTIFY_AI_RELOCATION);
+    civilian->AIM_Initialize(new SmartAI(civilian));
+    hostile->AIM_Initialize(new SmartAI(hostile));
+
+    ASSERT_TRUE(civilian->IsMoveInLineOfSightDisabled());
+    ASSERT_TRUE(civilian->IsMoveInLineOfSightStrictlyDisabled());
+    ASSERT_FALSE(hostile->IsMoveInLineOfSightStrictlyDisabled());
+
+    // Register a SMART_EVENT_OOC_LOS on the neighbor to verify it receives MoveInLineOfSight_Safe(civilian)
+    SmartScript* hostileScript = CAST_AI(SmartAI, hostile->AI())->GetScript();
+    SmartScriptHolder oocLos = MakeHolder(0, SMART_EVENT_OOC_LOS, SMART_ACTION_SET_COUNTER);
+    oocLos.event.los.hostilityMode = 2; // all units
+    oocLos.event.los.maxDist = 30;
+    oocLos.event.los.cooldownMin = 0;
+    oocLos.event.los.cooldownMax = 0;
+    oocLos.action.setCounter.counterId = 9;
+    oocLos.action.setCounter.value = 1;
+    SmartAIEventList list;
+    list.push_back(oocLos);
+    hostileScript->FillScript(list, hostile, nullptr);
+
+    CreatureMapType gridCreatures;
+    hostile->AddToGrid(gridCreatures);
+    civilian->AddToGrid(gridCreatures);
+
+    Acore::AIRelocationNotifier notifier(*civilian);
+    notifier.Visit(gridCreatures);
+
+    EXPECT_EQ(hostileScript->GetCounterValue(9), 1u);
+    EXPECT_EQ(civilian->GetVictim(), nullptr);
 }
