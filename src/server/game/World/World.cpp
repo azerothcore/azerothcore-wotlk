@@ -1170,17 +1170,11 @@ void World::Update(uint32 diff)
 
     auto refreshWhoListCacheIfNeeded = []()
     {
-        if (!sWhoListCacheMgr->IsQueryRequested())
-            return;
-
-        TimePoint const now = GameTime::Now();
-        if (sWhoListCacheMgr->NeedsRefresh(now))
+        if (sWhoListCacheMgr->IsQueryRequested())
         {
             METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update who list"));
-            sWhoListCacheMgr->UpdateIfRequested(now);
+            sWhoListCacheMgr->UpdateIfRequested(GameTime::Now());
         }
-        else
-            sWhoListCacheMgr->UpdateIfRequested(now);
     };
 
     ///- Lazily update Who List Cache only when queried and stale

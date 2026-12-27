@@ -110,7 +110,6 @@ namespace lfg
 
     class Lfg5Guids;
 
-    typedef std::list<Lfg5Guids> Lfg5GuidsList;
     typedef std::set<uint32> LfgDungeonSet;
     typedef std::map<uint32, uint32> LfgLockMap;
     typedef std::map<ObjectGuid, LfgLockMap> LfgLockPartyMap;

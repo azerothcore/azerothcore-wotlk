@@ -447,7 +447,12 @@ void AuctionHouseMgr::Update(uint32 const diff)
     if (timerPassed || _hasPendingExpirations)
     {
         if (timerPassed)
+        {
             sScriptMgr->OnBeforeAuctionHouseMgrUpdate();
+            _hordeAuctions.RebuildExpiryHeap();
+            _allianceAuctions.RebuildExpiryHeap();
+            _neutralAuctions.RebuildExpiryHeap();
+        }
 
         _hordeAuctions.Update();
         _allianceAuctions.Update();
@@ -540,6 +545,9 @@ void AuctionHouseObject::PushExpiry(AuctionEntry const* auction)
 void AuctionHouseObject::RebuildExpiryHeap()
 {
     _expiryHeap.clear();
+    if (_auctionsMap.empty())
+        return;
+
     _expiryHeap.reserve(_auctionsMap.size());
     for (auto const& [id, auction] : _auctionsMap)
         _expiryHeap.push_back({ auction->expire_time, id });

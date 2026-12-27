@@ -62,13 +62,40 @@ protected:
         }
     }
 
-    static lfg::LfgQueueDataContainer& GetQueueData(lfg::LFGQueue& queue) { return queue.QueueDataStore; }
-    static lfg::LfgCompatibleContainer& GetCompatibles(lfg::LFGQueue& queue) { return queue.CompatibleList; }
-    static bool NeedsBestCompatibleScan(lfg::LFGQueue const& queue) { return queue._needsBestCompatibleScan; }
-    static bool HasEmptyCompatibles(lfg::LFGQueue const& queue) { return queue._hasEmptyCompatibles; }
-    static bool HasUnresolvedEmptyBest(lfg::LFGQueue const& queue) { return queue._hasUnresolvedEmptyBestCompatible; }
-    static uint64 GetCompatiblesGeneration(lfg::LFGQueue const& queue) { return queue._compatiblesGeneration; }
-    static uint64 GetLastCheckedGeneration(lfg::LFGQueue const& queue) { return queue._lastCheckedGeneration; }
+    static lfg::LfgQueueDataContainer& GetQueueData(lfg::LFGQueue& queue)
+    {
+        return queue.QueueDataStore;
+    }
+
+    static lfg::LfgCompatibleContainer& GetCompatibles(lfg::LFGQueue& queue)
+    {
+        return queue.CompatibleList;
+    }
+
+    static bool NeedsBestCompatibleScan(lfg::LFGQueue const& queue)
+    {
+        return queue._needsBestCompatibleScan;
+    }
+
+    static bool HasEmptyCompatibles(lfg::LFGQueue const& queue)
+    {
+        return queue._hasEmptyCompatibles;
+    }
+
+    static bool HasUnresolvedEmptyBest(lfg::LFGQueue const& queue)
+    {
+        return queue._hasUnresolvedEmptyBestCompatible;
+    }
+
+    static uint64 GetCompatiblesGeneration(lfg::LFGQueue const& queue)
+    {
+        return queue._compatiblesGeneration;
+    }
+
+    static uint64 GetLastCheckedGeneration(lfg::LFGQueue const& queue)
+    {
+        return queue._lastCheckedGeneration;
+    }
 };
 
 class LFGDungeonCooldownTest : public ::testing::Test
@@ -107,8 +134,15 @@ protected:
         _manager->DungeonCooldownStore[guid][dungeonId] = completionTime;
     }
 
-    std::size_t CooldownPlayerCount() const { return _manager->DungeonCooldownStore.size(); }
-    uint32 CleanupTimer() const { return _manager->_dungeonCooldownCleanupTimer; }
+    std::size_t CooldownPlayerCount() const
+    {
+        return _manager->DungeonCooldownStore.size();
+    }
+
+    uint32 CleanupTimer() const
+    {
+        return _manager->_dungeonCooldownCleanupTimer;
+    }
 
     IWorld* _originalWorld = nullptr;
     NiceMock<WorldMock>* _worldMock = nullptr;

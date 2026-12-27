@@ -547,12 +547,6 @@ void AuctionHouseSearcher::NotifyAllWorkers(std::shared_ptr<AuctionSearcherUpdat
         workerThread->AddAuctionSearchUpdateToQueue(auctionSearchUpdate);
 }
 
-void AuctionHouseSearcher::NotifyOneWorker(std::shared_ptr<AuctionSearcherUpdate> const auctionSearchUpdate)
-{
-    // Just notify the first worker in the list, no big deal which
-    (*_workerThreads.begin())->AddAuctionSearchUpdateToQueue(auctionSearchUpdate);
-}
-
 void SearchableAuctionEntry::BuildAuctionInfo(WorldPacket& data) const
 {
     data << uint32(Id);

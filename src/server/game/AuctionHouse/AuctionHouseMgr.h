@@ -160,6 +160,7 @@ public:
 
     void Update();
     uint32 UpdateExpired(uint32 maxExpired);
+    void RebuildExpiryHeap();
     [[nodiscard]] bool HasPendingExpirations(time_t checkTime) const;
 
 private:
@@ -178,7 +179,6 @@ private:
     };
 
     void PushExpiry(AuctionEntry const* auction);
-    void RebuildExpiryHeap();
     void CompactExpiryHeapIfNeeded();
     [[nodiscard]] AuctionEntry* PopNextExpiredAuction(time_t checkTime);
 

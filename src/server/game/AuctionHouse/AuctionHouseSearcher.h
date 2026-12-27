@@ -306,7 +306,6 @@ public:
     void UpdateBid(AuctionEntry const* auctionEntry);
 
     void NotifyAllWorkers(std::shared_ptr<AuctionSearcherUpdate> const auctionSearchUpdate);
-    void NotifyOneWorker(std::shared_ptr<AuctionSearcherUpdate> const auctionSearchUpdate);
 
 private:
     ProducerConsumerQueue<AuctionSearcherRequest*> _requestQueue;

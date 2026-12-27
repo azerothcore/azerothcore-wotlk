@@ -274,6 +274,70 @@ TEST_F(AuctionHousePerfTest, ExpiryMinHeapOrderingLazySkipCapAndCompaction)
     EXPECT_LE(HeapSize(house), house.Getcount() * 2 + 1024);
 }
 
+TEST_F(AuctionHousePerfTest, RebuildExpiryHeapPicksUpEarlierInPlaceMutationsWithPerTickCap)
+{
+    AuctionHouseObject house;
+    house.RebuildExpiryHeap();
+    EXPECT_EQ(HeapSize(house), 0u);
+
+    constexpr uint32 totalAuctions = 600;
+    constexpr uint32 mutatedCount = 550;
+    constexpr time_t checkTime = 1000;
+
+    for (uint32 id = 1; id <= totalAuctions; ++id)
+        AddDirect(house, id, 4000);
+
+    EXPECT_FALSE(house.HasPendingExpirations(checkTime));
+
+    // Simulate a module mutating expire_time earlier directly on AuctionEntry (e.g. ahexpire)
+    for (uint32 id = 1; id <= mutatedCount; ++id)
+        house.GetAuction(id)->expire_time = checkTime - 100;
+
+    EXPECT_FALSE(house.HasPendingExpirations(checkTime));
+
+    // One-minute timer rebuilds the heap and picks up all earlier expire_time mutations
+    house.RebuildExpiryHeap();
+    EXPECT_EQ(HeapSize(house), totalAuctions);
+    EXPECT_TRUE(house.HasPendingExpirations(checkTime));
+
+    // Continuation ticks drain without rebuilding, preserving the 250/tick cap
+    std::vector<uint32> batchCounts;
+    std::vector<uint32> expiredIds;
+    expiredIds.reserve(mutatedCount);
+
+    while (house.HasPendingExpirations(checkTime))
+    {
+        uint32 popped = 0;
+        while (popped < AuctionHouseObject::MAX_EXPIRED_AUCTIONS_PER_UPDATE)
+        {
+            AuctionEntry* next = PopNextExpired(house, checkTime);
+            if (!next)
+                break;
+
+            expiredIds.push_back(next->Id);
+            EraseDirect(house, next->Id);
+            ++popped;
+        }
+
+        batchCounts.push_back(popped);
+    }
+
+    std::vector<uint32> const expectedBatches{ 250, 250, 50 };
+    EXPECT_EQ(batchCounts, expectedBatches);
+    ASSERT_EQ(expiredIds.size(), mutatedCount);
+    for (uint32 i = 0; i < mutatedCount; ++i)
+        EXPECT_EQ(expiredIds[i], i + 1);
+
+    EXPECT_FALSE(house.HasPendingExpirations(checkTime));
+    EXPECT_EQ(house.Getcount(), totalAuctions - mutatedCount);
+    for (uint32 id = mutatedCount + 1; id <= totalAuctions; ++id)
+    {
+        AuctionEntry* remaining = house.GetAuction(id);
+        ASSERT_NE(remaining, nullptr);
+        EXPECT_EQ(remaining->expire_time, 4000);
+    }
+}
+
 TEST(AuctionHouseSearcherPerfTest, OwnerAndBidderSecondaryIndexesStayConsistentAcrossLifecycle)
 {
     GameTime::UpdateGameTimers();

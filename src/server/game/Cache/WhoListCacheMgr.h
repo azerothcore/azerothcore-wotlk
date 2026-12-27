@@ -105,6 +105,8 @@ public:
         return !_hasUpdated || now < _lastUpdateTime || (now - _lastUpdateTime) >= UPDATE_INTERVAL;
     }
 
+    // Returns the last built snapshot, which may be empty or stale until a query
+    // triggers a refresh on a subsequent world update tick.
     WhoListInfoVector const& GetWhoList() const
     {
         _queryRequested.store(true, std::memory_order_relaxed);
