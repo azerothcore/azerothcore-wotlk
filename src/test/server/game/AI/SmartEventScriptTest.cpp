@@ -22,6 +22,7 @@
 #include "ScriptDefines/EventScript.h"
 #include "ScriptMgr.h"
 #include "SmartScriptMgr.h"
+#include "SpellAuras.h"
 #include "SpellMgr.h"
 // After game headers: IntegrationTestFixture.h pulls in using namespace testing (clashes with Field).
 #include "IntegrationTestFixture.h"
@@ -38,6 +39,7 @@ constexpr uint32 TEST_DELAY = 2000;
 
 constexpr uint32 SPELL_AT_ONCE = 99643;
 constexpr uint32 SPELL_DELAYED = 99644;
+constexpr uint32 SPELL_FROM_PLAYER = 99645;
 
 // Rows added by AddRow remove one aura from their target, a missing aura shows that the row ran on the player
 class SmartEventScriptTest : public IntegrationTestFixture
@@ -52,6 +54,7 @@ protected:
 
         AddAuraSpell(SPELL_AT_ONCE);
         AddAuraSpell(SPELL_DELAYED);
+        AddAuraSpell(SPELL_FROM_PLAYER);
 
         Tester = CreateTestPlayer(9821, "EventTester");
         Tester->SetMaxHealth(1000);
@@ -69,7 +72,7 @@ protected:
         ObjectAccessor::RemoveObject<Player>(Tester);
         Tester->RemoveAllAuras();
 
-        for (uint32 spellId : { SPELL_AT_ONCE, SPELL_DELAYED })
+        for (uint32 spellId : { SPELL_AT_ONCE, SPELL_DELAYED, SPELL_FROM_PLAYER })
             sSpellMgr->SetSpellInfoForTest(spellId, nullptr);
 
         sSmartScriptMgr->RemoveScriptForTest(TEST_EVENT, SMART_SCRIPT_TYPE_EVENT);
@@ -152,6 +155,20 @@ TEST_F(SmartEventScriptTest, InvokerIsTheBaseObjectWithoutATarget)
 
     GetTestMap()->TriggerEvent(TEST_EVENT, Tester, nullptr);
     EXPECT_FALSE(Tester->HasAura(SPELL_AT_ONCE));
+}
+
+TEST_F(SmartEventScriptTest, PlayerOwnerCastsTheSpell)
+{
+    SmartScriptHolder row = CreateRow(0, 0);
+    row.action.type = SMART_ACTION_CAST;
+    row.action.cast.spell = SPELL_FROM_PLAYER;
+    row.action.cast.castFlags = SMARTCAST_TRIGGERED;
+    row.target.type = SMART_TARGET_SELF;
+    sSmartScriptMgr->AddScriptForTest(row);
+
+    GetTestMap()->TriggerEvent(TEST_EVENT, Tester, nullptr);
+    ASSERT_TRUE(Tester->HasAura(SPELL_FROM_PLAYER));
+    EXPECT_EQ(Tester->GetAura(SPELL_FROM_PLAYER)->GetCasterGUID(), Tester->GetGUID());
 }
 
 // Buildings damaged by a script fire events nobody caused

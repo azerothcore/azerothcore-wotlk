@@ -26,6 +26,7 @@
 #include "ObjectMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellMgr.h"
+#include <algorithm>
 
 bool SmartAIMgr::IsCreatureValid(SmartScriptHolder const& e, uint32 entry)
 {
@@ -448,8 +449,14 @@ void SmartAIMgr::CheckIfSmartAIInDatabaseExists()
     SmartAIEventMap const& eventScripts = mEventMap[uint32(SmartScriptType::SMART_SCRIPT_TYPE_EVENT)];
 
     for (auto const& [eventId, scriptId] : sObjectMgr->GetAllEventScriptData())
-        if (eventScriptId && scriptId == eventScriptId && !eventScripts.contains(eventId))
-            LOG_ERROR("sql.sql", "Event id ({}) has SmartEventTrigger enabled but no SmartAI entries in the database.", eventId);
+    {
+        if (!eventScriptId || scriptId != eventScriptId)
+            continue;
+
+        SmartAIEventList const& events = GetScript(int32(eventId), SMART_SCRIPT_TYPE_EVENT);
+        if (std::none_of(events.begin(), events.end(), [](SmartScriptHolder const& e) { return e.GetEventType() == SMART_EVENT_SEND_EVENT_TRIGGER; }))
+            LOG_ERROR("sql.sql", "Event id ({}) has SmartEventTrigger enabled but no SmartAI entries with event type {} in the database.", eventId, uint32(SMART_EVENT_SEND_EVENT_TRIGGER));
+    }
 
     // Both ids are 0 when no event used SmartEventTrigger at startup
     for (auto const& [eventId, events] : eventScripts)

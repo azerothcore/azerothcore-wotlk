@@ -6392,7 +6392,8 @@ void ObjectMgr::LoadEventScripts()
     uint32 oldMSTime = getMSTime();
 
     _eventScriptStore.clear();                              // need for reload case
-    QueryResult result = WorldDatabase.Query("SELECT Id, ScriptName FROM event_script_names");
+    WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_EVENT_SCRIPT_NAMES);
+    PreparedQueryResult result = WorldDatabase.Query(stmt);
 
     if (!result)
     {

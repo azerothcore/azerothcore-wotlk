@@ -680,13 +680,23 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             if (targets.empty())
                 break;
 
-            Unit* caster = me;
+            WorldObject* baseObject = GetBaseObject();
+            Unit* caster = baseObject ? baseObject->ToUnit() : nullptr;
             // Areatrigger Cast!
             if (e.IsAreatriggerScript())
                 caster = unit->SummonTrigger(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetOrientation(), 5000);
 
             if (e.action.cast.targetsLimit)
                 Acore::Containers::RandomResize(targets, e.action.cast.targetsLimit);
+
+            TriggerCastFlags triggerFlags = TRIGGERED_NONE;
+            if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
+            {
+                if (e.action.cast.triggerFlags)
+                    triggerFlags = TriggerCastFlags(e.action.cast.triggerFlags);
+                else
+                    triggerFlags = TRIGGERED_FULL_MASK;
+            }
 
             bool failedSpellCast = false, successfulSpellCast = false;
 
@@ -699,9 +709,15 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsUnit(target))
                     continue;
 
-                if (caster && caster != me) // Areatrigger cast
+                if (caster && caster != me) // Areatrigger or player cast
                 {
-                    caster->CastSpell(target->ToUnit(), e.action.cast.spell, (e.action.cast.castFlags & SMARTCAST_TRIGGERED));
+                    if ((e.action.cast.castFlags & SMARTCAST_AURA_NOT_PRESENT) && target->ToUnit()->HasAura(e.action.cast.spell))
+                        continue;
+
+                    if (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS)
+                        caster->InterruptNonMeleeSpells(false);
+
+                    caster->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlags);
                 }
                 else if (me)
                 {
@@ -783,15 +799,6 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         }
 
                         continue;
-                    }
-
-                    TriggerCastFlags triggerFlags = TRIGGERED_NONE;
-                    if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
-                    {
-                        if (e.action.cast.triggerFlags)
-                            triggerFlags = TriggerCastFlags(e.action.cast.triggerFlags);
-                        else
-                            triggerFlags = TRIGGERED_FULL_MASK;
                     }
 
                     SpellCastResult result = me->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlags);
@@ -1116,7 +1123,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CALL_GROUPEVENTHAPPENS:
         {
-            WorldObject* eventObject = Coalesce<WorldObject>(GetBaseObject(), unit);
+            WorldObject* eventObject = Coalesce<WorldObject>(GetBaseObject(), invoker);
 
             for (WorldObject* target : targets)
             {
@@ -1258,7 +1265,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             WorldObject* obj = GetBaseObject();
             if (!obj)
-                obj = unit;
+                obj = invoker;
 
             if (!obj)
                 break;
@@ -1293,7 +1300,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             WorldObject* obj = GetBaseObject();
             if (!obj)
-                obj = unit;
+                obj = invoker;
 
             if (!obj)
                 break;
@@ -1610,7 +1617,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             EnumFlag<SmartActionSummonCreatureFlags> flags(static_cast<SmartActionSummonCreatureFlags>(e.action.summonCreature.flags));
             bool preferUnit = flags.HasFlag(SmartActionSummonCreatureFlags::PreferUnit);
-            WorldObject* scriptOwner = Coalesce<WorldObject>(GetBaseObject(), unit);
+            WorldObject* scriptOwner = Coalesce<WorldObject>(GetBaseObject(), invoker);
             WorldObject* summoner = preferUnit ? unit : scriptOwner;
             if (!summoner)
                 break;
@@ -1675,7 +1682,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SUMMON_GO:
         {
-            WorldObject* summoner = Coalesce<WorldObject>(GetBaseObject(), unit);
+            WorldObject* summoner = Coalesce<WorldObject>(GetBaseObject(), invoker);
             if (!summoner)
                 break;
 
@@ -2466,7 +2473,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             WorldObject* ref = GetBaseObject();
 
             if (!ref)
-                ref = unit;
+                ref = invoker;
 
             if (!ref)
                 break;
@@ -2856,7 +2863,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_LOAD_GRID:
         {
-            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), unit);
+            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), invoker);
             if (obj && obj->FindMap())
                 obj->FindMap()->LoadGrid(e.target.x, e.target.y);
             break;
@@ -2874,7 +2881,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CUSTOM_CAST:
         {
-            if (!me)
+            WorldObject* baseObject = GetBaseObject();
+            Unit* caster = baseObject ? baseObject->ToUnit() : nullptr;
+            if (!caster)
                 break;
 
             for (WorldObject* target : targets)
@@ -2883,7 +2892,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (e.action.castCustom.flags & SMARTCAST_INTERRUPT_PREVIOUS)
                     {
-                        me->InterruptNonMeleeSpells(false);
+                        caster->InterruptNonMeleeSpells(false);
                     }
 
                     if (!(e.action.castCustom.flags & SMARTCAST_AURA_NOT_PRESENT) || !target->ToUnit()->HasAura(e.action.castCustom.spell))
@@ -2896,11 +2905,11 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             values.AddSpellMod(SPELLVALUE_BASE_POINT1, e.action.castCustom.bp2);
                         if (e.action.castCustom.bp3)
                             values.AddSpellMod(SPELLVALUE_BASE_POINT2, e.action.castCustom.bp3);
-                        SpellCastResult result = me->CastCustomSpell(spellInfo, values, target->ToUnit(), (e.action.castCustom.flags & SMARTCAST_TRIGGERED) ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
+                        SpellCastResult result = caster->CastCustomSpell(spellInfo, values, target->ToUnit(), (e.action.castCustom.flags & SMARTCAST_TRIGGERED) ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
 
-                        float spellMaxRange = me->GetSpellMaxRangeForTarget(target->ToUnit(), spellInfo);
-                        // nullptr when an event script runs on a creature without SmartAI
-                        SmartAI* smartAI = CAST_AI(SmartAI, me->AI());
+                        float spellMaxRange = caster->GetSpellMaxRangeForTarget(target->ToUnit(), spellInfo);
+                        // nullptr when an event script runs on a player or a creature without SmartAI
+                        SmartAI* smartAI = me ? CAST_AI(SmartAI, me->AI()) : nullptr;
                         if (smartAI && (e.action.castCustom.flags & SMARTCAST_COMBAT_MOVE))
                         {
                             if (result == SPELL_CAST_OK || result == SPELL_FAILED_SPELL_IN_PROGRESS)
@@ -3060,9 +3069,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     instanceScript = baseObj->GetInstanceScript();
                 }
                     // Area triggers and event scripts whose object is gone
-                else if (unit)
+                else if (invoker)
                 {
-                    instanceScript = unit->GetInstanceScript();
+                    instanceScript = invoker->GetInstanceScript();
                 }
 
                 if (instanceScript)
@@ -3121,7 +3130,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SPAWN_SPAWNGROUP:
         {
-            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), unit);
+            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), invoker);
             if (!obj)
                 break;
 
@@ -3132,7 +3141,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_DESPAWN_SPAWNGROUP:
         {
-            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), unit);
+            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), invoker);
             if (!obj)
                 break;
 
