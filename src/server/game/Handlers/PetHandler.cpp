@@ -929,30 +929,27 @@ void WorldSession::HandlePetRename(WorldPacket& recvData)
     petStable->CurrentPet->WasRenamed = true;
 
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_DECLINEDNAME);
+    stmt->SetData(0, pet->GetCharmInfo()->GetPetNumber());
+    trans->Append(stmt);
+
     bool const declinedNamesUsed = sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED);
-    if (declinedNamesUsed)
+    if (declinedNamesUsed && isdeclined)
     {
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_CHAR_PET_DECLINEDNAME);
+        stmt = CharacterDatabase.GetPreparedStatement(CHAR_ADD_CHAR_PET_DECLINEDNAME);
         stmt->SetData(0, pet->GetCharmInfo()->GetPetNumber());
+        stmt->SetData(1, _player->GetGUID().GetCounter());
+
+        for (uint8 i = 0; i < MAX_DECLINED_NAME_CASES; ++i)
+            stmt->SetData(i + 2, declinedname.name[i]);
+
         trans->Append(stmt);
-
-        if (isdeclined)
-        {
-            stmt = CharacterDatabase.GetPreparedStatement(CHAR_ADD_CHAR_PET_DECLINEDNAME);
-            stmt->SetData(0, pet->GetCharmInfo()->GetPetNumber());
-            stmt->SetData(1, _player->GetGUID().GetCounter());
-
-            for (uint8 i = 0; i < MAX_DECLINED_NAME_CASES; ++i)
-                stmt->SetData(i + 2, declinedname.name[i]);
-
-            trans->Append(stmt);
-        }
     }
 
     // The client asks for the names again right away
     pet->SetDeclinedNames(declinedNamesUsed && isdeclined ? &declinedname : nullptr);
 
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_NAME);
+    stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_NAME);
     stmt->SetData(0, name);
     stmt->SetData(1, _player->GetGUID().GetCounter());
     stmt->SetData(2, pet->GetCharmInfo()->GetPetNumber());

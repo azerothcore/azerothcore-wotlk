@@ -24,6 +24,7 @@
 #include "Transaction.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <variant>
 #include <vector>
 
@@ -161,6 +162,33 @@ protected:
 private:
     CreatureTemplate* _petTemplate = nullptr;
 };
+
+std::vector<uint32> PopQueuedPreparedStatementIndices()
+{
+    std::vector<uint32> indices;
+    while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+    {
+        if (auto* task = dynamic_cast<TransactionTask*>(operation))
+        {
+            for (SQLElementData const& elem : task->GetTransactionForTest()->GetQueriesForTest())
+            {
+                if (elem.type != SQL_ELEMENT_PREPARED)
+                    continue;
+
+                indices.push_back(std::get<PreparedStatementBase*>(elem.element)->GetIndex());
+            }
+        }
+
+        delete operation;
+    }
+
+    return indices;
+}
+
+bool HasQueuedPreparedStatement(std::vector<uint32> const& statements, uint32 index)
+{
+    return std::find(statements.begin(), statements.end(), index) != statements.end();
+}
 }
 
 // cppcheck-suppress syntaxError
@@ -292,23 +320,29 @@ TEST_F(PetAbandonTest, RenameWithoutDeclinedFormsClearsOldForms)
     EXPECT_EQ(HunterPet->GetName(), "Волк");
     EXPECT_EQ(HunterPet->GetDeclinedNames(), nullptr);
 
-    bool deletedDeclinedNames = false;
-    while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
-    {
-        if (auto* task = dynamic_cast<TransactionTask*>(operation))
-        {
-            for (SQLElementData const& elem : task->GetTransactionForTest()->GetQueriesForTest())
-            {
-                if (elem.type != SQL_ELEMENT_PREPARED)
-                    continue;
+    std::vector<uint32> statements = PopQueuedPreparedStatementIndices();
+    EXPECT_TRUE(HasQueuedPreparedStatement(statements, CHAR_DEL_CHAR_PET_DECLINEDNAME));
+}
 
-                if (std::get<PreparedStatementBase*>(elem.element)->GetIndex() == CHAR_DEL_CHAR_PET_DECLINEDNAME)
-                    deletedDeclinedNames = true;
-            }
-        }
+// cppcheck-suppress syntaxError
+TEST_F(PetAbandonTest, RenameWithDeclinedNamesDisabledDeletesOldFormsWithoutInserting)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DECLINED_NAMES_USED)).WillByDefault(testing::Return(false));
 
-        delete operation;
-    }
+    DeclinedName oldForms = {{ "Волка", "Волку", "Волка", "Волком", "Волке" }};
+    HunterPet->SetDeclinedNames(&oldForms);
+    HunterPet->SetByteFlag(UNIT_FIELD_BYTES_2, 2, UNIT_CAN_BE_RENAMED);
 
-    EXPECT_TRUE(deletedDeclinedNames);
+    WorldPacket packet(CMSG_PET_RENAME, 64);
+    packet << HunterPet->GetGUID() << "Арта" << uint8(1);
+    packet << "Арты" << "Арте" << "Арту" << "Артой" << "Арте";
+    Owner->GetSession()->HandlePetRename(packet);
+
+    EXPECT_EQ(HunterPet->GetName(), "Арта");
+    EXPECT_EQ(HunterPet->GetDeclinedNames(), nullptr);
+
+    std::vector<uint32> statements = PopQueuedPreparedStatementIndices();
+    EXPECT_TRUE(HasQueuedPreparedStatement(statements, CHAR_DEL_CHAR_PET_DECLINEDNAME));
+    EXPECT_FALSE(HasQueuedPreparedStatement(statements, CHAR_ADD_CHAR_PET_DECLINEDNAME));
 }
