@@ -70,6 +70,7 @@
 #include "Object.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
+#include "Opcodes.h"
 #include "OutdoorPvP.h"
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
@@ -6022,6 +6023,12 @@ void Player::SendMessageToSet(WorldPacket const* data, Player const* skipped_rcv
 void Player::SendDirectMessage(WorldPacket const* data) const
 {
     m_session->SendPacket(data);
+}
+
+void Player::SendOnCancelExpectedVehicleRideAura() const
+{
+    WorldPacket data(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
+    SendDirectMessage(&data);
 }
 
 void Player::SetObjectScale(float scale)
@@ -12062,6 +12069,8 @@ void Player::SendInitialPacketsAfterAddToMap()
             if (Group* group = GetGroup())
                 group->SendPendingRollsToPlayer(this, map);
 
+    if (InstanceScript* instance = GetInstanceScript())
+        instance->SendEncounterUnits(this);
 }
 
 void Player::SendUpdateToOutOfRangeGroupMembers()
@@ -15530,7 +15539,8 @@ void Player::SetEquipmentSet(uint32 index, EquipmentSet eqset)
 
         for (EquipmentSets::iterator itr = m_EquipmentSets.begin(); itr != m_EquipmentSets.end(); ++itr)
         {
-            if ((itr->second.Guid == eqset.Guid) && (itr->first == index))
+            if (itr->second.Guid == eqset.Guid && itr->first == index &&
+                itr->second.state != EQUIPMENT_SET_DELETED)
             {
                 found = true;
                 break;
@@ -15547,6 +15557,11 @@ void Player::SetEquipmentSet(uint32 index, EquipmentSet eqset)
     EquipmentSet& eqslot = m_EquipmentSets[index];
 
     EquipmentSetUpdateState old_state = eqslot.state;
+    if (!eqset.Guid && old_state != EQUIPMENT_SET_NEW)      // replaces a set that is in the database
+    {
+        _deletedEquipmentSets.push_back(eqslot.Guid);
+        old_state = EQUIPMENT_SET_NEW;
+    }
 
     eqslot = eqset;
 
@@ -15565,6 +15580,14 @@ void Player::SetEquipmentSet(uint32 index, EquipmentSet eqset)
 
 void Player::_SaveEquipmentSets(CharacterDatabaseTransaction trans)
 {
+    for (uint64 setGuid : _deletedEquipmentSets)
+    {
+        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_EQUIP_SET);
+        stmt->SetData(0, setGuid);
+        trans->Append(stmt);
+    }
+    _deletedEquipmentSets.clear();
+
     for (EquipmentSets::iterator itr = m_EquipmentSets.begin(); itr != m_EquipmentSets.end();)
     {
         uint32 index = itr->first;

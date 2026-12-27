@@ -417,7 +417,7 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPacket& recvData)
 
     // GetCharm() validates the charmed unit still exists and clears a stale reference,
     // unlike GetCharmGUID(); a despawned vehicle must not permanently block BG entry.
-    if (_player->GetCharm() || _player->IsInCombat())
+    if (action && (_player->GetCharm() || _player->IsInCombat()))
     {
         ChatHandler(_player->GetSession()).SendNotification(LANG_YOU_IN_COMBAT);
         return;
@@ -593,10 +593,17 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPacket& recvData)
             if (!player)
                 continue;
 
+            // The members of a group can have this queue in different slots
+            uint32 memberSlot = player->GetBattlegroundQueueIndex(bgQueueTypeId);
+
+            // The first removal already took the others of a rated group out of the queue and told them
+            if (memberSlot >= PLAYER_MAX_BATTLEGROUND_QUEUES)
+                continue;
+
             bgQueue.RemovePlayer(playerGuid, true);
             player->RemoveBattlegroundQueueId(bgQueueTypeId);
 
-            sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, queueSlot, STATUS_NONE, 0, 0, 0, TEAM_NEUTRAL);
+            sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, bg, memberSlot, STATUS_NONE, 0, 0, 0, TEAM_NEUTRAL);
             player->SendDirectMessage(&data);
 
             LOG_DEBUG("bg.battleground", "Battleground: player {} {} left queue for bgtype {}, queue type {}.", player->GetName(), playerGuid.ToString(), bg->GetBgTypeID(), bgQueueTypeId);

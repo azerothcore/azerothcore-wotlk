@@ -527,6 +527,12 @@ namespace lfg
         {
             LfgQueueData& queueinfo = itQueue->second;
             uint32 dungeonId = (*queueinfo.dungeons.begin());
+            if (!sLFGMgr->IsLfgGroup(itQueue->first) && !queueinfo.roles.empty())
+            {
+                LfgDungeonSet const& selectedDungeons = sLFGMgr->GetSelectedDungeons(queueinfo.roles.begin()->first);
+                if (!selectedDungeons.empty())
+                    dungeonId = *selectedDungeons.begin();
+            }
             uint32 queuedTime = uint32(currTime - queueinfo.joinTime);
             uint8 role = PLAYER_ROLE_NONE;
             int32 waitTime = -1;

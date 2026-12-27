@@ -55,6 +55,7 @@
 #include "UpdateMask.h"
 #include "Util.h"
 #include "Vehicle.h"
+#include "VehicleDefines.h"
 #include "World.h"
 #include "WorldPacket.h"
 
@@ -480,11 +481,21 @@ void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
     if (flags & UPDATEFLAG_VEHICLE)
     {
         /// @todo Allow players to aquire this updateflag.
-        *data << uint32(unit->GetVehicleKit()->GetVehicleInfo()->m_ID);
-        if (unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
-            *data << float(unit->GetTransOffsetO());
-        else
-            *data << float(unit->GetOrientation());
+        VehicleEntry const* vehicleInfo = unit->GetVehicleKit()->GetVehicleInfo();
+        *data << uint32(vehicleInfo->m_ID);
+        bool const onTransport = unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+        float orientation = onTransport ? unit->GetTransOffsetO() : unit->GetOrientation();
+
+        // The client takes this angle as the middle of the arc a fixed turret can turn in
+        Creature const* creature = unit->ToCreature();
+        if (creature && (vehicleInfo->m_flags & VEHICLE_FLAG_FIXED_POSITION))
+        {
+            Position const& home = onTransport ? creature->GetTransportHomePosition() : creature->GetHomePosition();
+            if (home != Position())
+                orientation = home.GetOrientation();
+        }
+
+        *data << float(orientation);
     }
 
     // 0x200

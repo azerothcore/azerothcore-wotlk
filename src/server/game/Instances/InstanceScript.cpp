@@ -25,6 +25,7 @@
 #include "LFGMgr.h"
 #include "Log.h"
 #include "Map.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
@@ -33,6 +34,7 @@
 #include "Spell.h"
 #include "TC9Sidecar.h"
 #include "WorldSession.h"
+#include <algorithm>
 
 BossBoundaryData::~BossBoundaryData()
 {
@@ -789,9 +791,31 @@ void InstanceScript::SendEncounterUnit(uint32 type, Unit* unit /*= nullptr*/, ui
         case ENCOUNTER_FRAME_ENGAGE:
         case ENCOUNTER_FRAME_DISENGAGE:
         case ENCOUNTER_FRAME_UPDATE_PRIORITY:
+        {
+            if (!unit)
+                return;
+
+            ObjectGuid const guid = unit->GetGUID();
+            auto itr = std::find_if(_encounterUnits.begin(), _encounterUnits.end(),
+                [guid](auto const& entry) { return entry.first == guid; });
+
+            if (type == ENCOUNTER_FRAME_ENGAGE)
+            {
+                if (itr == _encounterUnits.end())
+                    _encounterUnits.emplace_back(guid, param1);
+            }
+            else if (type == ENCOUNTER_FRAME_DISENGAGE)
+            {
+                if (itr != _encounterUnits.end())
+                    _encounterUnits.erase(itr);
+            }
+            else if (itr != _encounterUnits.end())
+                itr->second = param1;
+
             data << unit->GetPackGUID();
             data << uint8(param1);
             break;
+        }
         case ENCOUNTER_FRAME_ADD_TIMER:
         case ENCOUNTER_FRAME_ENABLE_OBJECTIVE:
         case ENCOUNTER_FRAME_DISABLE_OBJECTIVE:
@@ -807,6 +831,33 @@ void InstanceScript::SendEncounterUnit(uint32 type, Unit* unit /*= nullptr*/, ui
     }
 
     instance->SendToPlayers(&data);
+}
+
+void InstanceScript::SendEncounterUnits(Player* player)
+{
+    if (!player || !player->IsInWorld() || _encounterUnits.empty())
+        return;
+
+    for (auto itr = _encounterUnits.begin(); itr != _encounterUnits.end();)
+    {
+        Unit* unit = ObjectAccessor::GetUnit(*player, itr->first);
+        if (!unit || !unit->IsInWorld())
+        {
+            itr = _encounterUnits.erase(itr);
+            continue;
+        }
+
+        // The client shows the frame only for a unit that it already knows
+        if (!player->HaveAtClient(unit))
+            player->UpdateVisibilityOf(unit);
+
+        WorldPacket data(SMSG_UPDATE_INSTANCE_ENCOUNTER_UNIT, 15);
+        data << uint32(ENCOUNTER_FRAME_ENGAGE);
+        data << unit->GetPackGUID();
+        data << uint8(itr->second);
+        player->SendDirectMessage(&data);
+        ++itr;
+    }
 }
 
 void InstanceScript::LoadInstanceSavedGameobjectStateData()

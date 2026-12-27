@@ -78,6 +78,14 @@ void WorldSession::SendBfEntered(uint32 battleId)
     SendPacket(&data);
 }
 
+void WorldSession::SendBfEjectPending(uint32 battleId, bool remote)
+{
+    WorldPackets::Battlefield::BFMgrEjectPending packet;
+    packet.BattleID = battleId;
+    packet.Remote = remote;
+    SendPacket(packet.Write());
+}
+
 void WorldSession::SendBfLeaveMessage(uint32 battleId, BFLeaveReason reason)
 {
     WorldPacket data(SMSG_BATTLEFIELD_MGR_EJECTED, 7);
@@ -119,10 +127,7 @@ void WorldSession::HandleBfEntryInviteResponse(WorldPacket& recvData)
     if (accepted)
         bf->PlayerAcceptInviteToWar(_player);
     else
-    {
-        if (_player->GetZoneId() == bf->GetZoneId())
-            bf->KickPlayerFromBattlefield(_player->GetGUID());
-    }
+        bf->PlayerDeclineInviteToWar(_player);
 }
 
 void WorldSession::HandleBfExitRequest(WorldPacket& recvData)
