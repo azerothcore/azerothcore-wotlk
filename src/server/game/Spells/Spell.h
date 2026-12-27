@@ -599,6 +599,8 @@ public:
 
     uint64 CalculateDelayMomentForDst() const;
     void RecalculateDelayMomentForDst();
+    static uint64 CalculateMissileFlightTime(float dist, float speed);
+    static Spell* FindDelayedTrajectorySpell(Unit const* caster, uint32 spellId, uint8 castCount);
     bool IsNeedSendToClient(bool go) const;
 
     CurrentSpellTypes GetCurrentContainer() const;
