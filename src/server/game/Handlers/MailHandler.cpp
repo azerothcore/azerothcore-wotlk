@@ -74,13 +74,6 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
     recvData >> receiver;
 
     recvData >> subject;
-
-    // prevent client crash
-    if (subject.find("| |") != std::string::npos || body.find("| |") != std::string::npos)
-    {
-        return;
-    }
-
     recvData >> body;
 
     recvData >> unk1;                                      // stationery?
@@ -117,6 +110,13 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
         return;
 
     Player* player = _player;
+
+    // prevent client crash
+    if (subject.find("| |") != std::string::npos || body.find("| |") != std::string::npos)
+    {
+        player->SendMailResult(0, MAIL_SEND, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
 
     if (sWorld->getBoolConfig(CONFIG_TRIAL_RESTRICTION_MAIL) && IsTrialAccount())
     {
