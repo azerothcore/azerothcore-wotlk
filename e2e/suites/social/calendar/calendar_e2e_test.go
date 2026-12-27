@@ -17,10 +17,12 @@ import (
 const (
 	issuePendingCount = 29383
 
+	opGetCalendar      = 0x429 // CMSG_CALENDAR_GET_CALENDAR
 	opAddEvent         = 0x42D // CMSG_CALENDAR_ADD_EVENT
 	opUpdateEvent      = 0x42E // CMSG_CALENDAR_UPDATE_EVENT
 	opRemoveEvent      = 0x42F // CMSG_CALENDAR_REMOVE_EVENT
 	opEventRsvp        = 0x432 // CMSG_CALENDAR_EVENT_RSVP
+	opSendCalendar     = 0x436 // SMSG_CALENDAR_SEND_CALENDAR
 	opSendEvent        = 0x437 // SMSG_CALENDAR_SEND_EVENT
 	opEventStatus      = 0x43C // SMSG_CALENDAR_EVENT_STATUS
 	opInviteAlert      = 0x440 // SMSG_CALENDAR_EVENT_INVITE_ALERT
@@ -98,10 +100,29 @@ func packGUID(guid uint64) []byte {
 	return out
 }
 
-// packTime encodes local time the way ByteBuffer::ReadPackedTime reads it.
+// packTime encodes a wall clock time the way ByteBuffer::ReadPackedTime reads it.
 func packTime(at time.Time) uint32 {
 	return uint32(at.Year()-2000)<<24 | uint32(at.Month()-1)<<20 | uint32(at.Day()-1)<<14 |
 		uint32(at.Weekday())<<11 | uint32(at.Hour())<<6 | uint32(at.Minute())
+}
+
+// serverTime returns the server's wall clock, which it reads event times in. bot must have an empty calendar.
+func serverTime(t *testing.T, bot *e2eharness.ScenarioBot) time.Time {
+	t.Helper()
+	wait := arm(t, bot, opSendCalendar)
+	send(t, bot, opGetCalendar)
+	data := wait()
+
+	// invite count, event count, Unix time, packed local time
+	if len(data) < 4*4 {
+		e2eharness.HarnessFailf(t, "short calendar reply: % X", data)
+	}
+	if binary.LittleEndian.Uint64(data) != 0 {
+		e2eharness.Preconditionf(t, "%s: calendar is not empty", bot.Name)
+	}
+	packed := binary.LittleEndian.Uint32(data[12:])
+	return time.Date(int(packed>>24&0x1F)+2000, time.Month(packed>>20&0xF)+1, int(packed>>14&0x3F)+1,
+		int(packed>>6&0x1F), int(packed&0x3F), 0, 0, time.UTC)
 }
 
 // numPending asks for the count the client uses to light up the calendar button at login.
@@ -173,9 +194,11 @@ func TestAC_29383_PendingCountOnlyOpenInvites(t *testing.T) {
 		e2eharness.Preconditionf(t, "new character already has %d pending invites", got)
 	}
 
-	// Wide margins, so a server whose local clock is within 12 hours agrees on what is past. It refuses events over a day old.
-	future := time.Now().AddDate(0, 0, 7)
-	past := time.Now().Add(-12 * time.Hour)
+	// Set by the server's clock, so the test machine's time zone doesn't matter.
+	// The server refuses events over a day old.
+	now := serverTime(t, guest)
+	future := now.AddDate(0, 0, 7)
+	past := now.Add(-12 * time.Hour)
 
 	eventID, inviteID := createEvent(t, owner, guest, future)
 	t.Cleanup(func() {
