@@ -2272,11 +2272,9 @@ namespace lfg
         for (LfgAnswerContainer::const_iterator itVotes = boot.votes.begin(); itVotes != boot.votes.end(); ++itVotes)
         {
             ObjectGuid pguid = itVotes->first;
+            SetState(pguid, LFG_STATE_DUNGEON);
             if (pguid != boot.victim)
-            {
-                SetState(pguid, LFG_STATE_DUNGEON);
                 SendLfgBootProposalUpdate(pguid, boot);
-            }
         }
 
         SetState(gguid, LFG_STATE_DUNGEON);

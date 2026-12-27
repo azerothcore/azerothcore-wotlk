@@ -59,3 +59,14 @@ TEST_F(LFGVoteKickTest, VoteOfFourEndsWhenItCannotPassAnymore)
     sLFGMgr->UpdateBoot(Members[1], false);
     EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
 }
+
+TEST_F(LFGVoteKickTest, TargetIsBackInTheDungeonAfterAFailedVote)
+{
+    StartVote(5);
+    sLFGMgr->UpdateBoot(Members[1], false);
+    ASSERT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_BOOT);
+
+    sLFGMgr->UpdateBoot(Members[2], false);
+    EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
+    EXPECT_EQ(sLFGMgr->GetState(Members.back()), lfg::LFG_STATE_DUNGEON);
+}
