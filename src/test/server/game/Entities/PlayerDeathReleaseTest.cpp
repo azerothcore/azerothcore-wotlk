@@ -345,6 +345,8 @@ TEST_F(PlayerDeathReleaseTest, NearCorpseUsesTheAreaOfTheCorpse)
 
     GraveyardStruct const* nearCorpse = sGraveyard->GetClosestGraveyard(Actor, TEAM_ALLIANCE, true);
     GraveyardStruct const* nearGhost = sGraveyard->GetClosestGraveyard(Actor, TEAM_ALLIANCE, false);
+    uint32 const nearCorpseId = nearCorpse ? nearCorpse->ID : 0;
+    uint32 const nearGhostId = nearGhost ? nearGhost->ID : 0;
 
     sMapMgr->UnloadAll();
     mapEntry->map_type = oldMapType;
@@ -353,10 +355,8 @@ TEST_F(PlayerDeathReleaseTest, NearCorpseUsesTheAreaOfTheCorpse)
     sGraveyard->RemoveGraveyardLink(GRAVEYARD_AREA, TEST_AREA_ID, TEAM_ALLIANCE, false);
     Graveyards().erase(GRAVEYARD_AREA);
 
-    ASSERT_NE(nearCorpse, nullptr);
-    EXPECT_EQ(nearCorpse->ID, GRAVEYARD_AREA);
-    ASSERT_NE(nearGhost, nullptr);
-    EXPECT_EQ(nearGhost->ID, GRAVEYARD_SCRIPTED);
+    EXPECT_EQ(nearCorpseId, GRAVEYARD_AREA);
+    EXPECT_EQ(nearGhostId, GRAVEYARD_SCRIPTED);
 }
 
 TEST_F(PlayerDeathReleaseTest, OnlyTheReleaseAsksTheGraveyardHook)

@@ -1501,9 +1501,13 @@ public:
         {
             uint32 graveyardId = graveyard->ID;
 
-            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, area_id);
+            uint32 linkedId = area_id;
+            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, linkedId);
             if (!data || !data->IsNeutralOrFriendlyToTeam(teamId))
-                data = sGraveyard->FindGraveyardData(graveyardId, zone_id);
+            {
+                linkedId = zone_id;
+                data = sGraveyard->FindGraveyardData(graveyardId, linkedId);
+            }
 
             if (!data)
             {
@@ -1526,7 +1530,7 @@ public:
                 team_name = handler->GetAcoreString(LANG_COMMAND_GRAVEYARD_ALLIANCE);
             }
 
-            handler->PSendSysMessage(LANG_COMMAND_GRAVEYARDNEAREST, graveyardId, team_name, zone_id);
+            handler->PSendSysMessage(LANG_COMMAND_GRAVEYARDNEAREST, graveyardId, team_name, linkedId);
         }
         else
         {
