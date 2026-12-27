@@ -120,12 +120,8 @@ void CharmInfo::InitCharmCreateSpells()
         }
         else
         {
-            _charmspells[i].SetActionAndType(spellId, ACT_DISABLED);
-
             ActiveStates newstate = spellInfo->IsAutocastable() ? ACT_ENABLED : ACT_PASSIVE;
-
-            if (newstate == ACT_ENABLED)
-                ToggleCreatureAutocast(spellInfo, true);
+            _charmspells[i].SetActionAndType(spellId, newstate);
 
             AddSpellToActionBar(spellInfo, newstate);
         }

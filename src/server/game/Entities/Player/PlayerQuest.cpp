@@ -664,6 +664,14 @@ void Player::IncompleteQuest(uint32 quest_id)
 {
     if (quest_id)
     {
+        // Failing a quest takes its items away, it has to stay failed. A timed quest that was complete in time could
+        // not be completed again
+        Quest const* quest = sObjectMgr->GetQuestTemplate(quest_id);
+        QuestStatus const status = GetQuestStatus(quest_id);
+        if (status == QUEST_STATUS_FAILED || (status == QUEST_STATUS_COMPLETE && quest
+            && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && m_QuestStatus[quest_id].Timer == 0))
+            return;
+
         SetQuestStatus(quest_id, QUEST_STATUS_INCOMPLETE);
 
         uint16 log_slot = FindQuestSlot(quest_id);
@@ -920,8 +928,13 @@ void Player::FailQuest(uint32 questId)
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
     {
         QuestStatus qStatus = GetQuestStatus(questId);
+        // a timed quest that was complete from the start fails when its time runs out
+        bool const startedComplete = qStatus == QUEST_STATUS_COMPLETE && m_QuestStatus[questId].Timer == 0
+            && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED)
+            && quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_COMPLETED_AT_START);
         // xinef: if quest is marked as failed, dont do it again
-        if ((qStatus != QUEST_STATUS_INCOMPLETE) && (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_CAN_FAIL_IN_ANY_STATE)))
+        if ((qStatus != QUEST_STATUS_INCOMPLETE) && !startedComplete
+            && (!quest->HasSpecialFlag(QUEST_SPECIAL_FLAGS_CAN_FAIL_IN_ANY_STATE)))
             return;
 
         SetQuestStatus(questId, QUEST_STATUS_FAILED);
@@ -931,6 +944,7 @@ void Player::FailQuest(uint32 questId)
         if (log_slot < MAX_QUEST_LOG_SIZE)
         {
             SetQuestSlotTimer(log_slot, 1);
+            RemoveQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
             SetQuestSlotState(log_slot, QUEST_STATE_FAIL);
         }
 
@@ -1581,6 +1595,13 @@ bool Player::CanShareQuest(uint32 quest_id) const
             if (sPoolMgr->IsPartOfAPool<Quest>(quest_id) && !sPoolMgr->IsSpawnedObject<Quest>(quest_id))
             {
                 SendPushToPartyResponse(this, QUEST_PARTY_MSG_CANT_BE_SHARED_TODAY);
+                return false;
+            }
+
+            // the time left is shared too, in seconds
+            if (qInfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED) && itr->second.Timer < IN_MILLISECONDS)
+            {
+                SendPushToPartyResponse(this, QUEST_PARTY_MSG_SHARING_TIMER_EXPIRED);
                 return false;
             }
 

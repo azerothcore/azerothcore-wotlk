@@ -37,7 +37,7 @@ LOCK TABLES `spell_threat` WRITE;
 /*!40000 ALTER TABLE `spell_threat` DISABLE KEYS */;
 INSERT INTO `spell_threat` VALUES
 (78,5,1,0),
-(284,10,1,0),
+(284,28,1,0),
 (285,16,1,0),
 (498,0,0,0),
 (779,0,1.5,0),
@@ -153,4 +153,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:40:41
+-- Dump completed on 2026-12-27  1:39:02

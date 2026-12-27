@@ -129,7 +129,9 @@ void WorldSession::HandleQuestgiverAcceptQuestOpcode(WorldPacket& recvData)
     if (object == _player) // the client accepts a quest offered by a spell with the player's own guid
         offersQuest = _player->GetQuestOfferer(questId) == _player->GetGUID();
     else if (object)
-        offersQuest = object->IsPlayer() ? object->ToPlayer()->CanShareQuest(questId) : object->hasQuest(questId);
+        offersQuest = object->IsPlayer()
+            ? (sharerGuid == guid && object->ToPlayer()->CanShareQuest(questId))
+            : object->hasQuest(questId);
 
     // no or incorrect quest giver
     if (!offersQuest)
@@ -220,6 +222,9 @@ void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket& recvData)
         return;
     }
 
+    if (!_player->CanInteractWithQuestGiver(object))
+        return;
+
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
     {
         // not sure here what should happen to quests with QUEST_FLAGS_AUTOCOMPLETE
@@ -228,7 +233,7 @@ void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket& recvData)
         if (!_player->CanTakeQuest(quest, true))
             return;
 
-        if (quest->IsAutoAccept() && _player->CanAddQuest(quest, true))
+        if (quest->IsAutoAccept() && object->hasQuest(questId) && _player->CanAddQuest(quest, true))
             _player->AddQuestAndCheckCompletion(quest, object);
 
         if (quest->IsAutoComplete() || !quest->GetQuestMethod())
@@ -276,8 +281,9 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
 
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
     {
-        if ((!_player->CanSeeStartQuest(quest) &&  _player->GetQuestStatus(questId) == QUEST_STATUS_NONE) ||
-                (_player->GetQuestStatus(questId) != QUEST_STATUS_COMPLETE && !quest->IsAutoComplete() && quest->GetQuestMethod()))
+        QuestStatus const status = _player->GetQuestStatus(questId);
+        if ((status == QUEST_STATUS_NONE && !_player->CanTakeQuest(quest, false)) ||
+            (status != QUEST_STATUS_COMPLETE && !quest->IsAutoComplete() && quest->GetQuestMethod()))
         {
             LOG_ERROR("network.opcode", "HACK ALERT: Player {} ({}) is trying to complete quest (id: {}) but he has no right to do it!",
                            _player->GetName(), _player->GetGUID().ToString(), questId);
@@ -507,7 +513,7 @@ void WorldSession::HandleQuestgiverCompleteQuest(WorldPacket& recvData)
 
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
     {
-        if (!_player->CanSeeStartQuest(quest) && _player->GetQuestStatus(questId) == QUEST_STATUS_NONE)
+        if (_player->GetQuestStatus(questId) == QUEST_STATUS_NONE && !_player->CanTakeQuest(quest, false))
         {
             LOG_ERROR("network.opcode", "Possible hacking attempt: Player {} [{}] tried to complete quest [entry: {}] without being in possession of the quest!",
                            _player->GetName(), _player->GetGUID().ToString(), questId);

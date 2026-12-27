@@ -22,6 +22,8 @@
 #include "CellImpl.h"
 #include "CharmInfo.h"
 #include "Common.h"
+#include "Creature.h"
+#include "CreatureData.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
@@ -35,9 +37,11 @@
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "SpellAuraDefines.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Unit.h"
+#include "UpdateFields.h"
 #include "Util.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
@@ -4061,6 +4065,51 @@ void AuraEffect::HandleAuraModStateImmunity(AuraApplication const* aurApp, uint8
         target->RemoveAurasByType(AuraType(GetMiscValue()), ObjectGuid::Empty, GetBase());
 }
 
+namespace
+{
+bool SetsDamageImmuneFlag(AuraEffect const* aurEff)
+{
+    if (!(aurEff->GetMiscValue() & SPELL_SCHOOL_MASK_NORMAL))
+        return false;
+
+    SpellInfo const* spellInfo = aurEff->GetSpellInfo();
+    return spellInfo->Mechanic == MECHANIC_IMMUNE_SHIELD || !spellInfo->HasAura(SPELL_AURA_MOD_STUN);
+}
+
+bool HasDamageImmuneAura(Unit const* target, AuraEffect const* exclude)
+{
+    for (AuraEffect const* aurEff : target->GetAuraEffectsByType(SPELL_AURA_SCHOOL_IMMUNITY))
+        if (aurEff != exclude && SetsDamageImmuneFlag(aurEff))
+            return true;
+
+    return false;
+}
+
+bool HasTemplateImmuneFlag(Unit const* target)
+{
+    Creature const* creature = target->ToCreature();
+    if (!creature)
+        return false;
+
+    if (CreatureData const* data = creature->GetCreatureData(); data && data->unit_flags)
+        return (data->unit_flags & UNIT_FLAG_IMMUNE) != 0;
+
+    CreatureTemplate const* cInfo = creature->GetCreatureTemplate();
+    return cInfo && (cInfo->unit_flags & UNIT_FLAG_IMMUNE) != 0;
+}
+
+void UpdateDamageImmuneFlag(Unit* target, AuraEffect const* aurEff, bool apply)
+{
+    if (!SetsDamageImmuneFlag(aurEff))
+        return;
+
+    if (apply)
+        target->SetUnitFlag(UNIT_FLAG_IMMUNE);
+    else if (!HasDamageImmuneAura(target, aurEff) && !HasTemplateImmuneFlag(target))
+        target->RemoveUnitFlag(UNIT_FLAG_IMMUNE);
+}
+}
+
 void AuraEffect::HandleAuraModSchoolImmunity(AuraApplication const* aurApp, uint8 mode, bool apply) const
 {
     if (!(mode & AURA_EFFECT_HANDLE_REAL))
@@ -4069,6 +4118,7 @@ void AuraEffect::HandleAuraModSchoolImmunity(AuraApplication const* aurApp, uint
     Unit* target = aurApp->GetTarget();
 
     target->ApplySpellImmune(GetId(), IMMUNITY_SCHOOL, GetMiscValue(), (apply));
+    UpdateDamageImmuneFlag(target, this, apply);
 
     if (apply)
         target->GetThreatMgr().EvaluateSuppressed();
@@ -4491,6 +4541,14 @@ void AuraEffect::HandleModPowerRegen(AuraApplication const* aurApp, uint8 mode, 
 
     Unit* target = aurApp->GetTarget();
 
+    if (target->IsCreature())
+    {
+        if (GetMiscValue() == POWER_FOCUS)
+            target->ToCreature()->UpdateFocusRegen();
+
+        return;
+    }
+
     if (!target->IsPlayer())
         return;
 
@@ -4499,6 +4557,8 @@ void AuraEffect::HandleModPowerRegen(AuraApplication const* aurApp, uint8 mode, 
         target->ToPlayer()->UpdateManaRegen();
     else if (GetMiscValue() == POWER_ENERGY)
         target->ToPlayer()->UpdateEnergyRegen();
+    else if (GetMiscValue() == POWER_RAGE || GetMiscValue() == POWER_RUNIC_POWER)
+        target->ToPlayer()->UpdatePowerRegenFlatModifier(Powers(GetMiscValue()));
     else if (GetMiscValue() == POWER_RUNE)
         target->ToPlayer()->UpdateRuneRegen(RuneType(GetMiscValueB()));
     // other powers are not immediate effects - implemented in Player::Regenerate, Creature::Regenerate
@@ -5952,27 +6012,21 @@ void AuraEffect::HandleAuraOverrideSpells(AuraApplication const* aurApp, uint8 m
         return;
 
     Player* target = aurApp->GetTarget()->ToPlayer();
-
-    if (!target || !target->IsInWorld())
+    if (!target)
         return;
 
-    uint32 overrideId = uint32(GetMiscValue());
-
+    // The client builds the bar from this field and OverrideSpellData.dbc, the spells are not learned
     if (apply)
     {
-        target->SetUInt16Value(PLAYER_FIELD_BYTES2, PLAYER_BYTES_2_OVERRIDE_SPELLS_UINT16_OFFSET, overrideId);
-        if (OverrideSpellDataEntry const* overrideSpells = sOverrideSpellDataStore.LookupEntry(overrideId))
-            for (uint8 i = 0; i < MAX_OVERRIDE_SPELL; ++i)
-                if (uint32 spellId = overrideSpells->spellId[i])
-                    target->_addSpell(spellId, SPEC_MASK_ALL, true);
+        target->SetUInt16Value(PLAYER_FIELD_BYTES2, PLAYER_BYTES_2_OVERRIDE_SPELLS_UINT16_OFFSET,
+            uint16(GetMiscValue()));
     }
     else
     {
-        target->SetUInt16Value(PLAYER_FIELD_BYTES2, PLAYER_BYTES_2_OVERRIDE_SPELLS_UINT16_OFFSET, 0);
-        if (OverrideSpellDataEntry const* overrideSpells = sOverrideSpellDataStore.LookupEntry(overrideId))
-            for (uint8 i = 0; i < MAX_OVERRIDE_SPELL; ++i)
-                if (uint32 spellId = overrideSpells->spellId[i])
-                    target->removeSpell(spellId, SPEC_MASK_ALL, true);
+        // this aura is no longer in the list, another one may still need its bar
+        Unit::AuraEffectList const& overrideAuras = target->GetAuraEffectsByType(SPELL_AURA_OVERRIDE_SPELLS);
+        uint16 overrideId = overrideAuras.empty() ? 0 : uint16(overrideAuras.back()->GetMiscValue());
+        target->SetUInt16Value(PLAYER_FIELD_BYTES2, PLAYER_BYTES_2_OVERRIDE_SPELLS_UINT16_OFFSET, overrideId);
     }
 }
 

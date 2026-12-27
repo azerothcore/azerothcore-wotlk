@@ -159,6 +159,7 @@ protected:
 
     void SetByteValue(char const* newValue, uint32 length);
     void SetStructuredValue(char const* newValue, uint32 length);
+    void SetMetadata(QueryResultFieldMetadata const* fieldMeta);
     [[nodiscard]] bool IsType(DatabaseFieldTypes type) const;
     [[nodiscard]] bool IsNumeric() const;
 
@@ -172,7 +173,6 @@ private:
 
     QueryResultFieldMetadata const* meta;
     void LogWrongType(std::string_view getter, std::string_view typeName) const;
-    void SetMetadata(QueryResultFieldMetadata const* fieldMeta);
     void GetBinarySizeChecked(uint8* buf, std::size_t size) const;
 };
 

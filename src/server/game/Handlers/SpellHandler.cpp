@@ -16,8 +16,11 @@
  */
 
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "GameObjectAI.h"
+#include "Item.h"
 #include "Log.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -26,14 +29,18 @@
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellDefines.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "SpellPackets.h"
 #include "TemporarySummon.h"
 #include "TotemPackets.h"
 #include "Vehicle.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 
 namespace
 {
@@ -228,6 +235,15 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
         return;
     }
 
+    if (OverrideSpellDataEntry const* overrideSpells = pUser->GetOverrideSpellData())
+    {
+        if (!(overrideSpells->flags & OVERRIDE_SPELL_DATA_FLAG_ALLOW_ITEMS))
+        {
+            pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, pItem, nullptr);
+            return;
+        }
+    }
+
     // some item classes can be used only in equipped state
     if (proto->InventoryType != INVTYPE_NON_EQUIP && !pItem->IsEquipped())
     {
@@ -339,6 +355,16 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
         pUser->SendEquipError(EQUIP_ERR_YOU_ARE_DEAD, item, nullptr);
         pUser->SendLootRelease(item->GetGUID());
         return;
+    }
+
+    if (OverrideSpellDataEntry const* overrideSpells = pUser->GetOverrideSpellData())
+    {
+        if (!(overrideSpells->flags & OVERRIDE_SPELL_DATA_FLAG_ALLOW_ITEMS))
+        {
+            pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+            pUser->SendLootRelease(item->GetGUID());
+            return;
+        }
     }
 
     ItemTemplate const* proto = item->GetTemplate();
@@ -560,7 +586,8 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         // not have spell in spellbook or spell passive and not casted by client
         if (!mover->ToPlayer()->HasActiveSpell(spellId) || spellInfo->IsPassive())
         {
-            bool allow = false;
+            // the spells of an override bar are not learned
+            bool allow = !spellInfo->IsPassive() && mover->ToPlayer()->HasOverrideSpell(spellId);
 
             // allow casting of unknown spells for special lock cases
             if (GameObject* go = targets.GetGOTarget())
@@ -596,7 +623,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
                     {
                         if (!_player->HasActiveSpell(spellId) || spellInfo->IsPassive())
                         {
-                            bool allow = false;
+                            bool allow = !spellInfo->IsPassive() && _player->HasOverrideSpell(spellId);
 
                             if (GameObject* go = targets.GetGOTarget())
                                 if (go->GetSpellForLock(_player) == spellInfo)
@@ -623,6 +650,22 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
             SendUnreportedCastFailure(_player, spellId, castCount);
             recvPacket.rfinish(); // prevent spam at ignore packet
             return;
+        }
+    }
+
+    if (mover == _player && triggerFlag == TRIGGERED_NONE)
+    {
+        if (OverrideSpellDataEntry const* overrideSpells = _player->GetOverrideSpellData())
+        {
+            bool const isAttackSpell = spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_ATTACK
+                || spellInfo->HasAttribute(SPELL_ATTR0_USES_RANGED_SLOT)
+                || spellInfo->HasAttribute(SPELL_ATTR2_AUTO_REPEAT);
+            if (!isAttackSpell && !(overrideSpells->flags & OVERRIDE_SPELL_DATA_FLAG_ALLOW_OTHER_SPELLS)
+                && std::ranges::find(overrideSpells->spellId, spellId) == std::ranges::end(overrideSpells->spellId))
+            {
+                Spell::SendCastResult(_player, spellInfo, castCount, SPELL_FAILED_CANT_DO_THAT_RIGHT_NOW);
+                return;
+            }
         }
     }
 
@@ -667,6 +710,8 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
             }
 
     Spell* spell = new Spell(mover, spellInfo, triggerFlag, ObjectGuid::Empty, false);
+    if (mover == _player)
+        spell->SetFromClient();
 
     sScriptMgr->ValidateSpellAtCastSpellResult(_player, mover, spell, oldSpellId, spellId);
 
@@ -893,78 +938,73 @@ void WorldSession::HandleMirrorImageDataRequest(WorldPacket& recvData)
     if (!creator)
         return;
 
-    WorldPacket data(SMSG_MIRRORIMAGE_DATA, 68);
-    data << guid;
-    data << uint32(creator->GetDisplayId());
-    data << uint8(creator->getRace());
-    data << uint8(creator->getGender());
-    data << uint8(creator->getClass());
+    uint32 const displayId = unit->GetDisplayId();
 
-    if (creator->IsPlayer())
+    WorldPackets::Spells::MirrorImageData mirrorImageData;
+    mirrorImageData.UnitGUID = guid;
+    mirrorImageData.DisplayID = displayId;
+
+    if (Player const* player = creator->ToPlayer())
     {
-        Player* player = creator->ToPlayer();
-        data << uint8(player->GetByteValue(PLAYER_BYTES, 0));   // skin
-        data << uint8(player->GetByteValue(PLAYER_BYTES, 1));   // face
-        data << uint8(player->GetByteValue(PLAYER_BYTES, 2));   // hair
-        data << uint8(player->GetByteValue(PLAYER_BYTES, 3));   // haircolor
-        data << uint8(player->GetByteValue(PLAYER_BYTES_2, 0)); // facialhair
-        data << uint32(player->GetGuildId());                   // unk
-
-        static EquipmentSlots const itemSlots[] =
+        CreatureDisplayInfoExtraEntry const* displayExtra = nullptr;
+        if (displayId != player->GetNativeDisplayId())
         {
-            EQUIPMENT_SLOT_HEAD,
-            EQUIPMENT_SLOT_SHOULDERS,
-            EQUIPMENT_SLOT_BODY,
-            EQUIPMENT_SLOT_CHEST,
-            EQUIPMENT_SLOT_WAIST,
-            EQUIPMENT_SLOT_LEGS,
-            EQUIPMENT_SLOT_FEET,
-            EQUIPMENT_SLOT_WRISTS,
-            EQUIPMENT_SLOT_HANDS,
-            EQUIPMENT_SLOT_BACK,
-            EQUIPMENT_SLOT_TABARD,
-            EQUIPMENT_SLOT_END
-        };
+            if (CreatureDisplayInfoEntry const* displayInfo = sCreatureDisplayInfoStore.LookupEntry(displayId))
+                displayExtra = sCreatureDisplayInfoExtraStore.LookupEntry(displayInfo->ExtendedDisplayInfoID);
+        }
 
-        // Display items in visible slots
-        for (EquipmentSlots const* itr = &itemSlots[0]; *itr != EQUIPMENT_SLOT_END; ++itr)
+        // Only the player's own model and racial illusions (Flags & 1) wear the player's gear
+        if (displayId == player->GetNativeDisplayId() || (displayExtra && (displayExtra->Flags & 1)))
         {
-            if (*itr == EQUIPMENT_SLOT_HEAD && player->HasPlayerFlag(PLAYER_FLAGS_HIDE_HELM))
-                data << uint32(0);
-            else if (*itr == EQUIPMENT_SLOT_BACK && player->HasPlayerFlag(PLAYER_FLAGS_HIDE_CLOAK))
-                data << uint32(0);
-            else if (Item const* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, *itr))
+            mirrorImageData.RaceID = displayExtra ? uint8(displayExtra->DisplayRaceID) : player->getRace();
+            // getGender() follows the current display of the player
+            mirrorImageData.Gender = displayExtra ? uint8(displayExtra->DisplaySexID)
+                : player->GetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_GENDER);
+            mirrorImageData.ClassID = player->getClass();
+            mirrorImageData.SkinColor = player->GetByteValue(PLAYER_BYTES, 0);
+            mirrorImageData.Face = player->GetByteValue(PLAYER_BYTES, 1);
+            mirrorImageData.HairStyle = player->GetByteValue(PLAYER_BYTES, 2);
+            mirrorImageData.HairColor = player->GetByteValue(PLAYER_BYTES, 3);
+            mirrorImageData.FacialHair = player->GetByteValue(PLAYER_BYTES_2, 0);
+            mirrorImageData.GuildID = player->GetGuildId();
+
+            static constexpr std::array itemSlots =
             {
-                uint32 displayInfoId = item->GetTemplate()->DisplayInfoID;
+                EQUIPMENT_SLOT_HEAD,
+                EQUIPMENT_SLOT_SHOULDERS,
+                EQUIPMENT_SLOT_BODY,
+                EQUIPMENT_SLOT_CHEST,
+                EQUIPMENT_SLOT_WAIST,
+                EQUIPMENT_SLOT_LEGS,
+                EQUIPMENT_SLOT_FEET,
+                EQUIPMENT_SLOT_WRISTS,
+                EQUIPMENT_SLOT_HANDS,
+                EQUIPMENT_SLOT_BACK,
+                EQUIPMENT_SLOT_TABARD
+            };
+            static_assert(itemSlots.size() == WorldPackets::Spells::MirrorImageData::VisibleItemCount);
 
-                sScriptMgr->OnGlobalMirrorImageDisplayItem(item, displayInfoId);
+            // Display items in visible slots
+            for (std::size_t i = 0; i < itemSlots.size(); ++i)
+            {
+                EquipmentSlots const slot = itemSlots[i];
+                if (slot == EQUIPMENT_SLOT_HEAD && player->HasPlayerFlag(PLAYER_FLAGS_HIDE_HELM))
+                    mirrorImageData.ItemDisplayIDs[i] = 0;
+                else if (slot == EQUIPMENT_SLOT_BACK && player->HasPlayerFlag(PLAYER_FLAGS_HIDE_CLOAK))
+                    mirrorImageData.ItemDisplayIDs[i] = 0;
+                else if (Item const* item = player->GetItemByPos(INVENTORY_SLOT_BAG_0, slot))
+                {
+                    uint32 displayInfoId = item->GetTemplate()->DisplayInfoID;
 
-                data << uint32(displayInfoId);
+                    sScriptMgr->OnGlobalMirrorImageDisplayItem(item, displayInfoId);
+
+                    mirrorImageData.ItemDisplayIDs[i] = displayInfoId;
+                }
             }
-            else
-                data << uint32(0);
         }
     }
-    else
-    {
-        // Skip player data for creatures
-        data << uint8(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-        data << uint32(0);
-    }
 
-    SendPacket(&data);
+    SendPacket(mirrorImageData.Write());
 }
 
 void WorldSession::HandleUpdateProjectilePosition(WorldPacket& recvPacket)
@@ -990,8 +1030,8 @@ void WorldSession::HandleUpdateProjectilePosition(WorldPacket& recvPacket)
     if (!caster || (caster != _player->m_mover && caster->GetCharmerOrOwnerOrOwnGUID() != _player->GetGUID()))
         return;
 
-    Spell* spell = caster->FindCurrentSpellBySpellId(spellId);
-    if (!spell || spell->getState() != SPELL_STATE_DELAYED || !spell->m_targets.HasDst() || !spell->m_targets.HasTraj())
+    Spell* spell = Spell::FindDelayedTrajectorySpell(caster, spellId, castCount);
+    if (!spell)
         return;
 
     if (spell->HasUpdatedProjectilePosition())

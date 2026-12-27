@@ -24,8 +24,12 @@ CREATE TABLE `uptime` (
   `realmid` int unsigned NOT NULL,
   `starttime` int unsigned NOT NULL DEFAULT '0',
   `uptime` int unsigned NOT NULL DEFAULT '0',
+  `EndTime` int unsigned DEFAULT NULL,
   `maxplayers` smallint unsigned NOT NULL DEFAULT '0',
   `revision` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'AzerothCore',
+  `ShutdownType` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '0 = unknown, 1 = shutdown, 2 = restart, 3 = error',
+  `ExitCode` tinyint unsigned DEFAULT NULL,
+  `ShutdownReason` varchar(255) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
   PRIMARY KEY (`realmid`,`starttime`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='Uptime system';
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -37,7 +41,8 @@ CREATE TABLE `uptime` (
 LOCK TABLES `uptime` WRITE;
 /*!40000 ALTER TABLE `uptime` DISABLE KEYS */;
 INSERT INTO `uptime` VALUES
-(1,1780345921,0,0,'AzerothCore rev. 8b8ba243d8f7 2026-06-01 22:26:28 +0200 (master branch) (Win64, RelWithDebInfo, Static)');
+(1,1780345921,0,1780345921,0,'AzerothCore rev. 8b8ba243d8f7 2026-06-01 22:26:28 +0200 (master branch) (Win64, RelWithDebInfo, Static)',0,NULL,''),
+(1,1798331255,254,1798331509,0,'AzerothCore rev. b9d343276428+ 2026-12-26 16:47:14 -0300 (some-easy-fix branch) (Win64, RelWithDebInfo, Static)',1,0,'');
 /*!40000 ALTER TABLE `uptime` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -49,4 +54,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:41:25
+-- Dump completed on 2026-12-27  1:39:46

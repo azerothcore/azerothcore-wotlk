@@ -135,6 +135,9 @@ namespace
         if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
             return false;
 
+        if (player->HasUnitFlag(UNIT_FLAG_IMMUNE) && go->GetGOInfo()->CannotBeUsedUnderImmunity())
+            return false;
+
         if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules && !go->IsLootAllowedFor(player))
             return false;
 

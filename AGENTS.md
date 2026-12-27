@@ -7,7 +7,7 @@ AzerothCore is a C++ MMORPG server emulator for World of Warcraft 3.3.5a (WotLK)
 - **Do not configure or build unless explicitly asked.** Builds are slow and rarely needed for code changes.
 - **Never edit SQL files outside `data/sql/updates/pending_db_*/` unless explicitly requested.** `data/sql/base/`,
   `data/sql/archive/` and `data/sql/updates/db_*/` are immutable.
-- Formatting follows `.editorconfig`: UTF-8, LF, max 120 cols, trailing newline, no trailing whitespace; 4-space indent
+- Formatting follows `.editorconfig`: UTF-8, LF, trailing newline, no trailing whitespace; 4-space indent
   for C++ (tabs forbidden), 2-space for JSON/YAML/sh/ts/js.
 - **Do not write live-stack e2e tests unless the user explicitly asks**, nor `e2e/local/` scratch tests to validate a
   fix; don't mention missing coverage unless asked. Existing `e2e/` tests that break after a change may be updated.

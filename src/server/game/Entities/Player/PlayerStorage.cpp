@@ -73,6 +73,7 @@
 #include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <algorithm>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -4505,7 +4506,9 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
     if (pEnchant->requiredLevel > GetLevel())
         return;
 
-    if (pEnchant->requiredSkill > 0 && pEnchant->requiredSkillValue > GetSkillValue(pEnchant->requiredSkill))
+    // The skill is needed even without a rank, for example for runeforging
+    if (pEnchant->requiredSkill > 0 && (!HasSkill(pEnchant->requiredSkill)
+        || pEnchant->requiredSkillValue > GetSkillValue(pEnchant->requiredSkill)))
         return;
 
     if (!sScriptMgr->OnPlayerCanApplyEnchantment(this, item, slot, apply, apply_dur, ignore_condition))
@@ -4854,7 +4857,7 @@ void Player::UpdateSkillEnchantments(uint16 skill_id, uint16 curr_value, uint16 
 {
     for (uint8 i = 0; i < INVENTORY_SLOT_BAG_END; ++i)
     {
-        if (m_items[i])
+        if (m_items[i] && !m_items[i]->IsBroken())
         {
             for (uint8 slot = 0; slot < MAX_ENCHANTMENT_SLOT; ++slot)
             {
@@ -4864,14 +4867,16 @@ void Player::UpdateSkillEnchantments(uint16 skill_id, uint16 curr_value, uint16 
 
                 SpellItemEnchantmentEntry const* Enchant = sSpellItemEnchantmentStore.LookupEntry(ench_id);
                 if (!Enchant)
-                    return;
+                    continue;
 
                 if (Enchant->requiredSkill == skill_id)
                 {
                     // Checks if the enchantment needs to be applied or removed
-                    if (curr_value < Enchant->requiredSkillValue && new_value >= Enchant->requiredSkillValue)
+                    // The skill is needed even without a rank, a skill value of 0 means that it is missing
+                    uint32 const requiredValue = std::max<uint32>(Enchant->requiredSkillValue, 1);
+                    if (curr_value < requiredValue && new_value >= requiredValue)
                         ApplyEnchantment(m_items[i], EnchantmentSlot(slot), true);
-                    else if (new_value < Enchant->requiredSkillValue && curr_value >= Enchant->requiredSkillValue)
+                    else if (new_value < requiredValue && curr_value >= requiredValue)
                         ApplyEnchantment(m_items[i], EnchantmentSlot(slot), false);
                 }
 
@@ -7516,6 +7521,19 @@ void Player::_SaveAuras(CharacterDatabaseTransaction trans, bool logout)
 void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 {
     CharacterDatabasePreparedStatement* stmt = nullptr;
+
+    // The loot of a container in the buyback tab stays in memory until the player logs out, it can be bought back
+    auto const removeStoredLoot = [&](Item const* item)
+    {
+        if (!item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
+            return;
+
+        if (GetSession()->PlayerLogout())
+            sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
+        else
+            sLootItemStorage->RemoveStoredLootFromDB(item->GetGUID(), trans);
+    };
+
     // force items in buyback slots to new state
     // and remove those that aren't already
     for (uint8 i = BUYBACK_SLOT_START; i < BUYBACK_SLOT_END; ++i)
@@ -7526,10 +7544,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 
         if (item->GetState() == ITEM_NEW)
         {
-            // Xinef: item is removed, remove loot from storage if any
-            if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-                sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
-
+            removeStoredLoot(item);
             continue;
         }
 
@@ -7542,9 +7557,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
         trans->Append(stmt);
         m_items[i]->FSetState(ITEM_NEW);
 
-        // Xinef: item is removed, remove loot from storage if any
-        if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-            sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
+        removeStoredLoot(item);
     }
 
     // Updated played time for refundable items. We don't do this in Player::Update because there's simply no need for it,
