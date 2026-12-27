@@ -504,6 +504,57 @@ void Player::CleanupsBeforeDelete(bool finalCleanup)
     Unit::CleanupsBeforeDelete(finalCleanup);
 }
 
+bool Player::ValidateAppearance(uint8 race, uint8 class_, uint8 gender, uint8 hairID, uint8 hairColor,
+                                uint8 faceID, uint8 facialHair, uint8 skinColor, bool create /*= false*/)
+{
+    if (!IsValidGender(gender))
+        return false;
+
+    auto validateCharSection = [class_, create](CharSectionsEntry const* entry) -> bool
+    {
+        if (!entry || entry->HasFlag(SECTION_FLAG_NPC))
+            return false;
+
+        if (create ? !entry->HasFlag(SECTION_FLAG_PLAYER)
+                   : !(entry->HasFlag(SECTION_FLAG_PLAYER) || entry->HasFlag(SECTION_FLAG_BARBER)))
+            return false;
+
+        if (class_ == CLASS_DEATH_KNIGHT)
+            return entry->HasFlag(SECTION_FLAG_DEATH_KNIGHT) || entry->HasFlag(SECTION_FLAG_DEATH_KNIGHT_SHARED);
+
+        return !entry->HasFlag(SECTION_FLAG_DEATH_KNIGHT);
+    };
+
+    // For skin, variation index is always 0
+    CharSectionsEntry const* skinEntry = GetCharSectionEntry(race, SECTION_TYPE_SKIN, gender, 0, skinColor);
+    if (!validateCharSection(skinEntry))
+        return false;
+
+    // Face color matches skin color
+    CharSectionsEntry const* faceEntry = GetCharSectionEntry(race, SECTION_TYPE_FACE, gender, faceID, skinColor);
+    if (!validateCharSection(faceEntry))
+        return false;
+
+    CharSectionsEntry const* hairEntry = GetCharSectionEntry(race, SECTION_TYPE_HAIR, gender, hairID, hairColor);
+    if (!validateCharSection(hairEntry))
+        return false;
+
+    // Validate facial hair texture section when the race and gender have section entries
+    uint32 const facialHairKey = uint32(SECTION_TYPE_FACIAL_HAIR) | (uint32(gender) << 8) | (uint32(race) << 16);
+    if (sCharSectionMap.contains(facialHairKey))
+    {
+        CharSectionsEntry const* facialHairEntry =
+            GetCharSectionEntry(race, SECTION_TYPE_FACIAL_HAIR, gender, facialHair, hairColor);
+        if (!validateCharSection(facialHairEntry))
+            return false;
+    }
+
+    if (!GetCharFacialHairEntry(race, gender, facialHair))
+        return false;
+
+    return true;
+}
+
 bool Player::Create(ObjectGuid::LowType guidlow, CharacterCreateInfo* createInfo)
 {
     // FIXME: outfitId not used in player creating

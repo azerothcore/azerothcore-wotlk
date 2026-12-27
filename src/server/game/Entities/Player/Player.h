@@ -1605,6 +1605,8 @@ public:
     static bool   LoadPositionFromDB(uint32& mapid, float& x, float& y, float& z, float& o, bool& in_flight, ObjectGuid::LowType guid);
 
     static bool IsValidGender(uint8 Gender) { return Gender <= GENDER_FEMALE; }
+    static bool ValidateAppearance(uint8 race, uint8 class_, uint8 gender, uint8 hairID, uint8 hairColor,
+                                   uint8 faceID, uint8 facialHair, uint8 skinColor, bool create = false);
 
     /*********************************************************/
     /***                   SAVE SYSTEM                     ***/
