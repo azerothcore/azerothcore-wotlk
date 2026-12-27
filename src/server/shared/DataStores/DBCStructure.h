@@ -787,7 +787,7 @@ struct CreatureFamilyEntry
     uint32  skillLine[2];                                   // 5-6      m_skillLine
     uint32  petFoodMask;                                    // 7        m_petFoodMask
     int32   petTalentType;                                  // 8        m_petTalentType
-    // 9        m_categoryEnumID
+    int32   CategoryEnumID;                                 // 9        m_categoryEnumID
     char const*   Name[16];                                 // 10-25    m_name_lang
     // 26 string flags
     // 27       m_iconFile
@@ -1976,7 +1976,7 @@ struct TalentEntry
     // uint32 preReqRank[2]                                 // 17-18 not used
     uint32    addToSpellBook;                               // 19  also need disable higest ranks on reset talent tree
     //uint32  requiredSpellID;                              // 20, all 0
-    //uint64  categoryMask[2];                              // 21-22 its a 64 bit mask for pet 1<<m_categoryEnumID in CreatureFamily.dbc
+    std::array<uint32, 2> CategoryMask;                     // 21-22 pet family category bitmask
 };
 
 struct TalentTabEntry
