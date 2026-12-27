@@ -11866,3 +11866,13 @@ void ObjectMgr::RemoveQuestMoneyRewardForTest(uint8 level)
 {
     _questMoneyRewards.erase(level);
 }
+
+void ObjectMgr::AddRepSpilloverTemplateForTest(uint32 factionId, RepSpilloverTemplate const& repTemplate)
+{
+    _repSpilloverTemplateStore[factionId] = repTemplate;
+}
+
+void ObjectMgr::RemoveRepSpilloverTemplateForTest(uint32 factionId)
+{
+    _repSpilloverTemplateStore.erase(factionId);
+}

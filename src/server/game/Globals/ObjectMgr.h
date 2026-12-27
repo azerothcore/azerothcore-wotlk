@@ -944,6 +944,9 @@ public:
         return nullptr;
     }
 
+    void AddRepSpilloverTemplateForTest(uint32 factionId, RepSpilloverTemplate const& repTemplate);
+    void RemoveRepSpilloverTemplateForTest(uint32 factionId);
+
     [[nodiscard]] PointOfInterest const* GetPointOfInterest(uint32 id) const
     {
         PointOfInterestContainer::const_iterator itr = _pointsOfInterestStore.find(id);
