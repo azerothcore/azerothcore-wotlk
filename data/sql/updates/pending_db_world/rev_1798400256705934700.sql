@@ -735,5 +735,5 @@ INSERT INTO `npc_vendor` (`entry`, `slot`, `item`, `maxcount`, `incrtime`, `Exte
 -- Season 7 vendors of Gadgetzan and Area 52 without a shop (UNIT_NPC_FLAG_VENDOR)
 UPDATE `creature_template` SET `npcflag` = `npcflag` | 128 WHERE `entry` IN (33929, 33930, 33932);
 
--- Season 6 Blood Guard Zar'shi can repair (UNIT_NPC_FLAG_REPAIR)
-UPDATE `creature_template` SET `npcflag` = `npcflag` | 4096 WHERE `entry` = 34061;
+-- Season 6 Sergeant Thunderhorn and Blood Guard Zar'shi can repair (UNIT_NPC_FLAG_REPAIR)
+UPDATE `creature_template` SET `npcflag` = `npcflag` | 4096 WHERE `entry` IN (34036, 34061);
