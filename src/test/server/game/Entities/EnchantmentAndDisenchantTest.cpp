@@ -32,6 +32,7 @@
 #include "Spell.h"
 #include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
+#include "SpellMgr.h"
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -45,8 +46,9 @@
 namespace
 {
 constexpr uint32 ENCHANT_SHARPENED = 40, ENCHANT_INSTANT_POISON = 323, ENCHANT_SOLID_STAMINA = 3532;
-constexpr uint32 ENCHANT_STONESKIN_GARGOYLE = 3847;
+constexpr uint32 ENCHANT_STONESKIN_GARGOYLE = 3847, ENCHANT_FALLEN_CRUSADER = 3368;
 constexpr uint32 SPELL_DISENCHANT = 13262, SPELL_CHANGE_ITEM = 23041;
+constexpr uint32 SPELL_UNHOLY_STRENGTH = 53365;
 constexpr uint32 TEST_WEAPON_ENTRY = 900602;
 constexpr uint32 TEST_CONVERTED_ENTRY = 900603, TEST_DISENCHANT_ENTRY = 900604;
 
@@ -119,7 +121,7 @@ protected:
             GTEST_SKIP() << "no client data in " << dbcDir;
 
         for (uint32 id : { ENCHANT_SHARPENED, ENCHANT_INSTANT_POISON, ENCHANT_SOLID_STAMINA,
-                           ENCHANT_STONESKIN_GARGOYLE })
+                           ENCHANT_STONESKIN_GARGOYLE, ENCHANT_FALLEN_CRUSADER })
         {
             sSpellItemEnchantmentStore.SetEntry(id, new SpellItemEnchantmentEntry(*_enchantStorage.AssertEntry(id)));
             _loadedEnchantIds.push_back(id);
@@ -238,6 +240,33 @@ TEST_F(EnchantmentAndDisenchantTest, RequiredSkillWithZeroRankBlocksWithoutSkill
     EXPECT_EQ(_player->GetUInt16Value(visField, 0), ENCHANT_STONESKIN_GARGOYLE);
     _player->SetSkill(SKILL_RUNEFORGING, 0, 0, 0);
     EXPECT_EQ(_player->GetUInt16Value(visField, 0), 0u);
+}
+
+TEST_F(EnchantmentAndDisenchantTest, CombatEnchantProcsOnlyWithRequiredSkill)
+{
+    auto* enchant = new SpellItemEnchantmentEntry(*_enchantStorage.AssertEntry(ENCHANT_FALLEN_CRUSADER));
+    enchant->amount[0] = 100; // proc chance
+    sSpellItemEnchantmentStore.SetEntry(ENCHANT_FALLEN_CRUSADER, enchant);
+    sSpellMgr->SetSpellInfoForTest(SPELL_UNHOLY_STRENGTH, SpellInfoBuilder()
+        .WithId(SPELL_UNHOLY_STRENGTH).WithEffect(EFFECT_0, SPELL_EFFECT_DUMMY).BuildUnique().release());
+
+    Item* weapon = PlaceItem(TEST_WEAPON_ENTRY, EQUIPMENT_SLOT_MAINHAND);
+    weapon->SetEnchantment(PERM_ENCHANTMENT_SLOT, ENCHANT_FALLEN_CRUSADER, 0, 5);
+    auto hit = [&]
+    {
+        _player->CastItemCombatSpell(_player, BASE_ATTACK, PROC_FLAG_TAKEN_DAMAGE, PROC_EX_NORMAL_HIT, weapon,
+            weapon->GetTemplate());
+        return weapon->GetEnchantmentCharges(PERM_ENCHANTMENT_SLOT); // a proc uses one charge
+    };
+
+    EXPECT_EQ(hit(), 5u);
+    _player->SetSkill(SKILL_RUNEFORGING, 0, 1, 1);
+    EXPECT_EQ(hit(), 4u);
+    _player->SetSkill(SKILL_RUNEFORGING, 0, 0, 0);
+    EXPECT_EQ(hit(), 4u);
+
+    _player->m_Events.KillAllEvents(true);
+    sSpellMgr->SetSpellInfoForTest(SPELL_UNHOLY_STRENGTH, nullptr);
 }
 
 TEST_F(EnchantmentAndDisenchantTest, ClearEnchantmentSendsEnchantRemovedLogForInspectedSlot)

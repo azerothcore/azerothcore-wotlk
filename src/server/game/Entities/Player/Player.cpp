@@ -7816,6 +7816,11 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
         if (!pEnchant)
             continue;
 
+        // The skill is needed even without a rank, for example for runeforging
+        if (pEnchant->requiredSkill > 0 && (!HasSkill(pEnchant->requiredSkill)
+            || pEnchant->requiredSkillValue > GetSkillValue(pEnchant->requiredSkill)))
+            continue;
+
         for (uint8 s = 0; s < MAX_SPELL_ITEM_ENCHANTMENT_EFFECTS; ++s)
         {
             if (pEnchant->type[s] != ITEM_ENCHANTMENT_TYPE_COMBAT_SPELL)
