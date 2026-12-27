@@ -397,6 +397,13 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         }
     }
 
+    if (!Player::ValidateAppearance(createInfo->Race, createInfo->Class, createInfo->Gender,
+        createInfo->HairStyle, createInfo->HairColor, createInfo->Face, createInfo->FacialHair, createInfo->Skin, true))
+    {
+        SendCharCreate(CHAR_CREATE_FAILED);
+        return;
+    }
+
     // prevent character creating with invalid name
     if (!normalizePlayerName(createInfo->Name))
     {
@@ -2290,6 +2297,14 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     }
 
     if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass))
+    {
+        SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
+        return;
+    }
+
+    if (!Player::ValidateAppearance(factionChangeInfo->Race, playerClass, factionChangeInfo->Gender,
+        factionChangeInfo->HairStyle, factionChangeInfo->HairColor, factionChangeInfo->Face,
+        factionChangeInfo->FacialHair, factionChangeInfo->Skin))
     {
         SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
         return;

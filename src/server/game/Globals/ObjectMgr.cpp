@@ -11718,6 +11718,19 @@ PlayerInfo const* ObjectMgr::GetPlayerInfo(uint32 race, uint32 class_) const
     return info;
 }
 
+void ObjectMgr::SetPlayerInfoForTest(uint32 race, uint32 class_, PlayerInfo* info)
+{
+    if (class_ >= MAX_CLASSES)
+        return;
+
+    // GetPlayerInfo looks up every race below GetMaxRaces()
+    std::size_t const races = std::max<std::size_t>(race + 1, sRaceMgr->GetMaxRaces());
+    if (_playerInfo.size() < races)
+        _playerInfo.resize(races, std::vector<PlayerInfo*>(MAX_CLASSES, nullptr));
+
+    _playerInfo[race][class_] = info;
+}
+
 void ObjectMgr::LoadGameObjectQuestItems()
 {
     uint32 oldMSTime = getMSTime();

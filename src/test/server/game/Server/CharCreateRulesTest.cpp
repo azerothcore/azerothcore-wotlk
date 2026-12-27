@@ -17,6 +17,7 @@
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CharacterCache.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DatabaseEnv.h"
 #include "Opcodes.h"
 #include "QueryResult.h"
@@ -124,12 +125,12 @@ uint32 AnswerQueuedQuery(DatabaseWorkerPool<T>& db, PreparedQueryResult result)
     return task->GetStatementForTest()->GetIndex();
 }
 
-WorldPacket MakeCreatePacket(std::string const& name)
+WorldPacket MakeCreatePacket(std::string const& name, uint8 gender = GENDER_MALE, uint8 skin = 0, uint8 hairStyle = 0)
 {
     WorldPacket packet(CMSG_CHAR_CREATE, 32);
     packet << name;
-    packet << uint8(RACE_HUMAN) << uint8(CLASS_PRIEST) << uint8(GENDER_MALE);
-    packet << uint8(0) << uint8(0) << uint8(0) << uint8(0) << uint8(0) << uint8(0);
+    packet << uint8(RACE_HUMAN) << uint8(CLASS_PRIEST) << gender;
+    packet << skin << uint8(0) << hairStyle << uint8(0) << uint8(0) << uint8(0);
     return packet;
 }
 
@@ -155,12 +156,26 @@ protected:
         SetClass(CLASS_WARRIOR);
         SetClass(CLASS_PRIEST);
 
+        _savedSections = sCharSectionMap;
+        _savedFacialHairs = sCharFacialHairMap;
+        for (uint32 type = 0; type < 4; ++type)
+        {
+            _defaultSections[type] = { RACE_HUMAN, GENDER_MALE, type, SECTION_FLAG_PLAYER, 0, 0 };
+            sCharSectionMap.insert({ type | (GENDER_MALE << 8) | (RACE_HUMAN << 16), &_defaultSections[type] });
+        }
+
+        _defaultFacialHair = { RACE_HUMAN, GENDER_MALE, 0 };
+        sCharFacialHairMap[RACE_HUMAN | (GENDER_MALE << 8)] = &_defaultFacialHair;
+
         CharCreatePacketCapture::Session = nullptr;
         CharCreatePacketCapture::Sent.clear();
     }
 
     void TearDown() override
     {
+        sCharSectionMap = std::move(_savedSections);
+        sCharFacialHairMap = std::move(_savedFacialHairs);
+
         for (uint32 race : _addedRaces)
             sChrRacesStore.SetEntry(race, nullptr);
 
@@ -245,6 +260,10 @@ private:
     std::vector<std::pair<ObjectGuid, std::string>> _cachedEntries;
     std::vector<uint32> _addedRaces;
     std::vector<uint32> _addedClasses;
+    CharSectionMap _savedSections;
+    CharFacialHairMap _savedFacialHairs;
+    CharSectionsEntry _defaultSections[4]{};
+    CharacterFacialHairStylesEntry _defaultFacialHair{};
 };
 }
 
@@ -470,4 +489,42 @@ TEST_F(CharCreateRulesTest, FactionChangeRefusedWhenTeamQueryFails)
     ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
     EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
     EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, CreateRefusesLookMissingFromRaceSections)
+{
+    // Add a barbershop-only hair section alongside the default player creation sections
+    CharSectionsEntry barberHair{ RACE_HUMAN, GENDER_MALE, SECTION_TYPE_HAIR, SECTION_FLAG_BARBER, 12, 0 };
+    uint32 const hairKey = uint32(SECTION_TYPE_HAIR) | (uint32(GENDER_MALE) << 8) | (uint32(RACE_HUMAN) << 16);
+    sCharSectionMap.insert({ hairKey, &barberHair });
+
+    struct CreateLookCase
+    {
+        uint8 Gender;
+        uint8 Skin;
+        uint8 HairStyle;
+    };
+
+    CreateLookCase const cases[] =
+    {
+        // Skin does not exist for the race
+        { GENDER_MALE, 12, 0 },
+        // Barbershop hairstyle is not offered at creation
+        { GENDER_MALE, 0, 12 },
+        // Gender does not exist
+        { 2, 0, 0 }
+    };
+
+    WorldSession* session = MakeCharSelectSession(312);
+    for (CreateLookCase const& testCase : cases)
+    {
+        CharCreatePacketCapture::Sent.clear();
+        WorldPacket packet = MakeCreatePacket("Newhero", testCase.Gender, testCase.Skin, testCase.HairStyle);
+        session->HandleCharCreateOpcode(packet);
+
+        ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+        EXPECT_EQ(LastResponse(SMSG_CHAR_CREATE), uint8(CHAR_CREATE_FAILED));
+        EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 0u);
+    }
 }
