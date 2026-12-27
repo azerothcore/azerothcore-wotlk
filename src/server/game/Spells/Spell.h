@@ -490,6 +490,7 @@ public:
     SpellCastResult CheckPower();
     SpellCastResult CheckRuneCost(uint32 RuneCostID);
     SpellCastResult CheckCasterAuras(bool preventionOnly, uint32* mechanic = nullptr) const;
+    bool CheckSpellCancelsCharm(uint32* mechanic = nullptr) const;
 
     int32 CalculateSpellDamage(uint8 i, Unit const* target) const { return m_caster->CalculateSpellDamage(target, m_spellInfo, i, &m_spellValue->EffectBasePoints[i]); }
 
@@ -584,6 +585,8 @@ public:
     bool HasTriggeredCastFlag(TriggerCastFlags flag) const { return _triggeredCastFlags & flag; };
     [[nodiscard]] bool IsProcDisabled() const { return HasTriggeredCastFlag(TRIGGERED_DISALLOW_PROC_EVENTS); }
     [[nodiscard]] bool IsFromPreDeathAura() const { return _fromPreDeathAura; }
+    void SetFromClient(bool fromClient = true) { _fromClient = fromClient; }
+    [[nodiscard]] bool IsFromClient() const { return _fromClient; }
     bool IsChannelActive() const { return m_caster->GetUInt32Value(UNIT_CHANNEL_SPELL) != 0; }
     bool IsAutoActionResetSpell() const;
     bool IsIgnoringCooldowns() const;
@@ -830,6 +833,7 @@ public:
     SpellEvent* _spellEvent;
     TriggerCastFlags _triggeredCastFlags;
     bool _fromPreDeathAura{false};
+    bool _fromClient{false};
     bool _projectilePositionUpdated{false};
     bool _missileTrajectoryUpdated{false};
     uint32 _missileTrajectoryWaitTimer{0};

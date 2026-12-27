@@ -5166,7 +5166,7 @@ void Spell::SendCastResult(SpellCastResult result, uint32* param1 /*= nullptr*/,
     if (result == SPELL_CAST_OK)
         return;
 
-    if (!unitCaster->IsPlayer() || unitCaster->IsCharmed())
+    if (!unitCaster->IsPlayer() || (unitCaster->IsCharmed() && !_fromClient))
         return;
 
     if (unitCaster->ToPlayer()->GetSession()->PlayerLoading())  // don't send cast results at loading time
@@ -6566,6 +6566,27 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             return SPELL_FAILED_MOVING;
     }
 
+    // Match the client's movement mask for channels and instant casts whose aura breaks on movement
+    if (_fromClient && unitCaster && unitCaster->IsPlayer() && !IsTriggered())
+    {
+        constexpr uint32 castMovingFlags = MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD |
+            MOVEMENTFLAG_STRAFE_LEFT | MOVEMENTFLAG_STRAFE_RIGHT |
+            MOVEMENTFLAG_FALLING | MOVEMENTFLAG_ASCENDING | MOVEMENTFLAG_DESCENDING;
+        constexpr uint32 moveInterruptFlags = AURA_INTERRUPT_FLAG_MOVE | AURA_INTERRUPT_FLAG_TURNING;
+        constexpr uint32 locationTargetMask = TARGET_FLAG_SOURCE_LOCATION | TARGET_FLAG_DEST_LOCATION;
+
+        if (unitCaster->HasUnitMovementFlag(castMovingFlags) && !(m_spellInfo->Targets & locationTargetMask))
+        {
+            if (m_spellInfo->IsChanneled() && (m_spellInfo->ChannelInterruptFlags & moveInterruptFlags))
+                return SPELL_FAILED_MOVING;
+
+            if ((m_spellInfo->InterruptFlags & SPELL_INTERRUPT_FLAG_MOVEMENT) &&
+                !m_spellInfo->HasAttribute(SPELL_ATTR2_AUTO_REPEAT) &&
+                (m_spellInfo->AuraInterruptFlags & moveInterruptFlags))
+                return SPELL_FAILED_MOVING;
+        }
+    }
+
     Vehicle* vehicle = unitCaster ? unitCaster->GetVehicle() : nullptr;
     if (vehicle && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE))
     {
@@ -6801,6 +6822,21 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     // xinef: do not skip triggered spells if they posses prevention type (eg. Bladestorm vs Hand of Protection)
     if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS) || (m_spellInfo->PreventionType > SPELL_PREVENTION_TYPE_NONE && m_triggeredByAuraSpell && m_triggeredByAuraSpell.spellInfo->IsPositive()))
     {
+        if (_fromClient && unitCaster && unitCaster->IsPlayer() && unitCaster->IsCharmed())
+        {
+            uint32 mechanic = MECHANIC_NONE;
+            if (!CheckSpellCancelsCharm(&mechanic))
+            {
+                if (param1 && mechanic)
+                {
+                    *param1 = mechanic;
+                    return SPELL_FAILED_PREVENTED_BY_MECHANIC;
+                }
+
+                return SPELL_FAILED_CHARMED;
+            }
+        }
+
         uint32 mechanic = MECHANIC_NONE;
         castResult = CheckCasterAuras(HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURAS), &mechanic);
         if (castResult != SPELL_CAST_OK)
@@ -7783,6 +7819,31 @@ namespace
     }
 }
 
+bool Spell::CheckSpellCancelsCharm(uint32* mechanic /*= nullptr*/) const
+{
+    Unit* unitCaster = m_caster->ToUnit();
+    if (!unitCaster)
+        return false;
+
+    bool hasCharmAura = false;
+    for (AuraType type : { SPELL_AURA_MOD_CHARM, SPELL_AURA_AOE_CHARM, SPELL_AURA_MOD_POSSESS })
+    {
+        for (AuraEffect const* aurEff : unitCaster->GetAuraEffectsByType(type))
+        {
+            hasCharmAura = true;
+            if (!m_spellInfo->CanSpellCastOverrideAuraEffect(aurEff))
+            {
+                if (mechanic)
+                    *mechanic = aurEff->GetSpellInfo()->GetEffectMechanic(aurEff->GetEffIndex());
+
+                return false;
+            }
+        }
+    }
+
+    return hasCharmAura;
+}
+
 SpellCastResult Spell::CheckCasterAuras(bool preventionOnly, uint32* mechanic /*= nullptr*/) const
 {
     Unit* unitCaster = m_caster->ToUnit();
@@ -8376,8 +8437,17 @@ SpellCastResult Spell::CheckItems(uint32* param1, uint32* param2)
     {
         // Xinef: this is not true in my opinion, in eg bladestorm will not be canceled after disarm
         //if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_EQUIPPED_ITEM_REQUIREMENT))
-        if (unitCaster->IsPlayer() && !unitCaster->ToPlayer()->HasItemFitToSpellRequirements(m_spellInfo))
+        if (unitCaster->IsPlayer() &&
+            !unitCaster->ToPlayer()->HasItemFitToSpellRequirements(m_spellInfo, nullptr, !IsTriggered()))
+        {
+            if (m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_MAIN_HAND_WEAPON))
+                return SPELL_FAILED_EQUIPPED_ITEM_CLASS_MAINHAND;
+
+            if (m_spellInfo->HasAttribute(SPELL_ATTR3_REQUIRES_OFF_HAND_WEAPON))
+                return SPELL_FAILED_EQUIPPED_ITEM_CLASS_OFFHAND;
+
             return SPELL_FAILED_EQUIPPED_ITEM_CLASS;
+        }
     }
 
     // do not take reagents for these item casts
