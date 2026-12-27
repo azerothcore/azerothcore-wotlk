@@ -22,6 +22,7 @@
 #include "Opcodes.h"
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
+#include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
@@ -46,6 +47,7 @@ constexpr uint32 SPELL_GROWTH_NO_CANCEL = 99505;
 constexpr uint32 SPELL_GROWTH_PASSIVE = 99506;
 constexpr uint32 SPELL_GROWTH_DEBUFF = 99507;
 constexpr uint32 SPELL_NON_SCALE_BUFF = 99509;
+constexpr uint32 SPELL_GROWTH_AND_HASTE = 99510;
 
 class CancelGrowthAuraTest : public IntegrationTestFixture
 {
@@ -71,6 +73,8 @@ protected:
         _player = CreateTestPlayer(1, "ScaleTester");
         _player->SetNativeDisplayId(TEST_DISPLAY_ID);
         _player->SetDisplayId(TEST_DISPLAY_ID);
+        _player->SetAttackTime(BASE_ATTACK, BASE_ATTACK_TIME);
+        _player->SetAttackTime(OFF_ATTACK, BASE_ATTACK_TIME);
     }
 
     void TearDown() override
@@ -86,6 +90,25 @@ protected:
 
         sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, nullptr);
         sCreatureModelDataStore.SetEntry(TEST_DISPLAY_ID, nullptr);
+    }
+
+    // Like Heroism: haste and size in one aura
+    Aura* AddGrowthWithHaste(int32 haste, int32 growth)
+    {
+        std::unique_ptr<SpellInfo> info = SpellInfoBuilder()
+            .WithId(SPELL_GROWTH_AND_HASTE)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_MELEE_HASTE)
+            .WithEffectImplicitTargets(EFFECT_0, TARGET_UNIT_CASTER)
+            .WithEffectBasePoints(EFFECT_0, haste)
+            .WithEffect(EFFECT_1, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_SCALE)
+            .WithEffectImplicitTargets(EFFECT_1, TARGET_UNIT_CASTER)
+            .WithEffectBasePoints(EFFECT_1, growth)
+            .BuildUnique();
+        info->DurationEntry = &_permanentDuration;
+
+        SpellInfo* raw = info.get();
+        _ownedSpells.push_back(std::move(info));
+        return _player->AddAura(raw, 0x3, _player);
     }
 
     Aura* AddAuraSpell(Unit* target, uint32 id, int32 amount, uint32 attr0 = 0, uint32 attrCu = 0,
@@ -155,4 +178,19 @@ TEST_F(CancelGrowthAuraTest, RemovesOnlyCancelablePositiveScaleAuras)
 
     EXPECT_TRUE(controlled->HasAura(SPELL_GROWTH_SCALE));
     EXPECT_FLOAT_EQ(controlled->GetObjectScale(), 1.5f);
+}
+
+TEST_F(CancelGrowthAuraTest, AuraWithOtherEffectsOnlyLosesItsSize)
+{
+    TestPlayer* player = GetPlayer();
+    Aura* aura = AddGrowthWithHaste(30, 30);
+    ASSERT_NE(aura, nullptr);
+    ASSERT_FLOAT_EQ(player->GetObjectScale(), 1.3f);
+
+    WorldPacket pkt(CMSG_CANCEL_GROWTH_AURA, 0);
+    player->GetSession()->HandleCancelGrowthAuraOpcode(pkt);
+
+    ASSERT_TRUE(player->HasAura(SPELL_GROWTH_AND_HASTE));
+    EXPECT_EQ(aura->GetEffect(EFFECT_0)->GetAmount(), 30);
+    EXPECT_FLOAT_EQ(player->GetObjectScale(), 1.0f);
 }
