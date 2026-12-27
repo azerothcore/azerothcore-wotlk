@@ -1,5 +1,5 @@
 -- The progress of the skill achievements is the rank of the skill (1 - 6) now, it was its maximum (75 - 450)
-UPDATE `character_achievement_progress` SET `counter` = (`counter` - `counter` % 75) / 75 WHERE `counter` >= 75 AND `criteria` IN (
+UPDATE `character_achievement_progress` SET `counter` = (`counter` - `counter` % 75) / 75 WHERE `counter` > 6 AND `criteria` IN (
 168, 612, 613, 614, 615, 616, 617, 618, 619, 620, 621, 622, 623, 624, 625, 626, 835, 836, 837, 838, 839, 840,
 841, 842, 843, 844, 848, 849, 850, 851, 852, 853, 854, 855, 856, 857, 858, 859, 860, 861, 862, 863, 864, 865,
 866, 867, 868, 869, 870, 871, 872, 873, 874, 875, 876, 877, 878, 879, 880, 881, 882, 883, 884, 885, 886, 887,
