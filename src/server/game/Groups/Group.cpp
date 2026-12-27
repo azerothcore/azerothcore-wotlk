@@ -2778,7 +2778,7 @@ void Group::SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags fla
         case MEMBER_FLAG_MAINASSIST:
         case MEMBER_FLAG_MAINTANK:
             if (apply)
-                RemoveUniqueGroupMemberFlag(flag);
+                RemoveUniqueGroupMemberFlag(flag, guid);
 
             break;
         case MEMBER_FLAG_ASSISTANT:
@@ -2887,11 +2887,11 @@ void Group::SubGroupCounterDecrease(uint8 subgroup)
         --m_subGroupsCounts[subgroup];
 }
 
-void Group::RemoveUniqueGroupMemberFlag(GroupMemberFlags flag)
+void Group::RemoveUniqueGroupMemberFlag(GroupMemberFlags flag, ObjectGuid except)
 {
     for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
     {
-        if (itr->flags & flag)
+        if ((itr->flags & flag) && itr->guid != except)
         {
             itr->flags &= ~flag;
             if (!isBGGroup() && !isBFGroup())

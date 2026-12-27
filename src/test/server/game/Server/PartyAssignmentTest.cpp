@@ -204,6 +204,24 @@ TEST_F(PartyAssignmentTest, ReassignAndClearPersistMemberFlagRemovalToDatabase)
     EXPECT_EQ(CountAndDrainQueuedCharacterOperations(), 1u);
 }
 
+// Assigning Main Tank to its holder again must not queue a clear next to the set of the same row
+// cppcheck-suppress syntaxError
+TEST_F(PartyAssignmentTest, AssigningTheHolderAgainWritesTheFlagOnce)
+{
+    PartyAssignmentTestGroup grp(GROUPTYPE_RAID, 91105, Leader);
+    grp.AddTestMember(Leader);
+    grp.AddTestMember(MemberA);
+
+    for (int i = 0; i < 2; ++i)
+    {
+        CountAndDrainQueuedCharacterOperations();
+        WorldPacket assign = MakePartyAssignment(GROUP_ASSIGN_MAINTANK, true, MemberA->GetGUID());
+        Leader->GetSession()->HandlePartyAssignmentOpcode(assign);
+        EXPECT_EQ(grp.GetTestMemberFlags(MemberA->GetGUID()), uint8(MEMBER_FLAG_MAINTANK));
+        EXPECT_EQ(CountAndDrainQueuedCharacterOperations(), 1u);
+    }
+}
+
 // Clearing Main Tank on a member who is not Main Tank must leave the actual Main Tank intact
 // cppcheck-suppress syntaxError
 TEST_F(PartyAssignmentTest, ClearingNonHolderDoesNotStripActualMainTank)
