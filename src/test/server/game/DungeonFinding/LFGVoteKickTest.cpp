@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DatabaseEnv.h"
 #include "LFGMgr.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
@@ -25,8 +26,17 @@ namespace
 class LFGVoteKickTest : public IntegrationTestFixture
 {
 protected:
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    }
+
     void TearDown() override
     {
+        while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+            delete operation;
+
         sLFGMgr->RemoveGroupData(GroupGuid);
         IntegrationTestFixture::TearDown();
     }
@@ -99,4 +109,18 @@ TEST_F(LFGVoteKickTest, VoteEndsWhenTheTargetLeaves)
     EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
     EXPECT_EQ(sLFGMgr->GetState(Members[1]), lfg::LFG_STATE_DUNGEON);
     EXPECT_EQ(sLFGMgr->GetState(Members.back()), lfg::LFG_STATE_NONE);
+}
+
+TEST_F(LFGVoteKickTest, OpenVoteEndsWithTheDungeon)
+{
+    StartVote(5);
+    sLFGMgr->FinishDungeon(GroupGuid, sLFGMgr->GetDungeon(GroupGuid), nullptr);
+    ASSERT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_FINISHED_DUNGEON);
+
+    // Would have ended the vote
+    sLFGMgr->UpdateBoot(Members[1], false);
+    sLFGMgr->UpdateBoot(Members[2], false);
+    EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_FINISHED_DUNGEON);
+    for (ObjectGuid const& member : Members)
+        EXPECT_EQ(sLFGMgr->GetState(member), lfg::LFG_STATE_FINISHED_DUNGEON);
 }

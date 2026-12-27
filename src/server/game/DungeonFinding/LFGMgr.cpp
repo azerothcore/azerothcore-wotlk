@@ -2413,6 +2413,18 @@ namespace lfg
             return;
         }
 
+        // An open kick vote ends with the dungeon. Its result would set the old state again
+        if (auto itBoot = BootsStore.find(gguid); itBoot != BootsStore.end())
+        {
+            LfgPlayerBoot& boot = itBoot->second;
+            boot.inProgress = false;
+            for (auto const& [guid, answer] : boot.votes)
+                if (guid != boot.victim)
+                    SendLfgBootProposalUpdate(guid, boot);
+
+            BootsStore.erase(itBoot);
+        }
+
         SetState(gguid, LFG_STATE_FINISHED_DUNGEON);
         _SaveToDB(gguid); // pussywizard
 
@@ -2773,8 +2785,7 @@ namespace lfg
         if (auto boot = BootsStore.find(gguid); boot != BootsStore.end())
         {
             boot->second.votes.erase(guid);
-            if (GetState(gguid) == LFG_STATE_BOOT) // the dungeon can be finished while the vote runs
-                CheckBoot(gguid);
+            CheckBoot(gguid);
         }
 
         return GroupsStore[gguid].RemovePlayer(guid);
