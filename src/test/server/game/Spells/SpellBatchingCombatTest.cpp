@@ -15,15 +15,18 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CombatManager.h"
 #include "GameTime.h"
 #include "IntegrationTestFixture.h"
 #include "MovementGenerator.h"
+#include "ObjectAccessor.h"
 #include "Spell.h"
 #include "SpellBatching.h"
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "gtest/gtest.h"
+#include <memory>
 #include <thread>
 
 namespace
@@ -523,6 +526,45 @@ TEST_F(SpellBatchingCombatTest, AVanishDropsTheAttackersOwnHits)
         PassBoundary(_player);
         ASSERT_FALSE(VictimWasHit()) << "swing " << i;
     }
+}
+
+// Players of the two factions stay hostile to each other after their duel
+TEST_F(SpellBatchingCombatTest, TheEndOfADuelDropsTheSwingsOfIt)
+{
+    EnableBatching();
+    TestPlayer* opponent = CreateTestPlayer(2, "Opponent");
+    opponent->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_WARRIOR);
+    opponent->SetNativeDisplayId(TEST_DISPLAY_ID);
+    opponent->SetDisplayId(TEST_DISPLAY_ID);
+    opponent->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    opponent->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+    opponent->SetPhaseMask(1, false);
+    opponent->SetLevel(1);
+    opponent->SetMaxHealth(MAX_TEST_HEALTH);
+    opponent->SetHealth(MAX_TEST_HEALTH);
+    opponent->SetIsCombatDisallowed(false);
+    opponent->SetPvP(true);
+    opponent->m_Controlled.insert(_victim);
+    ObjectAccessor::AddObject<Player>(opponent);
+    _player->duel = std::make_unique<DuelInfo>(opponent, _player, false);
+    opponent->duel = std::make_unique<DuelInfo>(_player, _player, false);
+    _player->duel->State = opponent->duel->State = DUEL_STATE_IN_PROGRESS;
+
+    WaitForAnEarlyBatch();
+    Swing();
+    _player->AttackerStateUpdate(opponent, BASE_ATTACK);
+    opponent->DuelComplete(DUEL_FLED);
+    EXPECT_EQ(_player->duel, nullptr);
+    EXPECT_TRUE(_player->CanFightPlayerUnit(opponent));
+    PassBoundary(_player);
+    PassBoundary(_player);
+
+    EXPECT_FALSE(VictimWasHit());
+    EXPECT_EQ(opponent->GetHealth(), MAX_TEST_HEALTH);
+
+    opponent->m_Controlled.clear();
+    opponent->GetCombatManager().EndAllCombat();
+    ObjectAccessor::RemoveObject<Player>(opponent);
 }
 
 TEST_F(SpellBatchingCombatTest, ASwingKeepsTheWeaponItWasMadeWith)

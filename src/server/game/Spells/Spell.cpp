@@ -3314,7 +3314,9 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
 bool Spell::IsCastInEndedDuel(Unit const* target) const
 {
-    if (m_spellInfo->IsPositive())
+    // A dispel counts as positive, but can be aimed at the opponent
+    bool const waitingDispel = _batched && !IsTriggered() && m_spellInfo->HasEffect(SPELL_EFFECT_DISPEL);
+    if (m_spellInfo->IsPositive() && !waitingDispel)
         return false;
 
     // A proc of the hit that ended the duel
@@ -3332,9 +3334,9 @@ bool Spell::IsCastInEndedDuel(Unit const* target) const
     if (opponent->GetGUID() != DuelOpponentGUID)
         return false;
 
-    // Enemies can fight on after their duel
+    // Enemies can fight on after their duel, but a hit that waited for its batch belongs to the duel
     Player const* player = m_caster->GetAffectingPlayer();
-    return player && !player->CanFightPlayerUnit(target);
+    return player && (!player->CanFightPlayerUnit(target) || (_batched && !player->IsInDuelWith(target)));
 }
 
 SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleAura)

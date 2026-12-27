@@ -6826,10 +6826,13 @@ void Player::EndDuelCombat()
         }
     };
 
-    auto stopCombatAgainst = [](Player* side, Player const* otherSide)
+    auto stopCombatAgainst = [](Player* side, Player* otherSide)
     {
         for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
         {
+            // Swings that wait for their batch must not land after the duel
+            otherSide->DropBatchedSwings(unitGuid);
+
             Unit* unit = GetDuelSideUnit(side, unitGuid);
             if (!unit)
                 continue;
