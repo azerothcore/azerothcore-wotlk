@@ -6412,7 +6412,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_AURASTATE) && unitCaster->ToPlayer()->HasPlayerFlag(PLAYER_ALLOW_ONLY_ABILITY) && !IsNextMeleeSwingSpell())
                 return SPELL_FAILED_SPELL_IN_PROGRESS;
 
-            if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD) && !unitCaster->GetSpellHistory()->IsReady(m_spellInfo, m_CastItem ? m_CastItem->GetEntry() : 0))
+            if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_SPELL_AND_CATEGORY_CD) && unitCaster->HasSpellHistory()
+                && !unitCaster->GetSpellHistory()->IsReady(m_spellInfo, m_CastItem ? m_CastItem->GetEntry() : 0))
             {
                 if (m_triggeredByAuraSpell)
                     return SPELL_FAILED_DONT_REPORT;
@@ -6426,7 +6427,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                 return SPELL_FAILED_NOT_READY;
         }
         else if (!IsTriggered() && unitCaster && unitCaster->IsCreature() && m_spellInfo->PreventionType == SPELL_PREVENTION_TYPE_SILENCE
-                 && unitCaster->GetSpellHistory()->IsSchoolLocked(m_spellInfo->GetSchoolMask()))
+                 && unitCaster->HasSpellHistory() && unitCaster->GetSpellHistory()->IsSchoolLocked(m_spellInfo->GetSchoolMask()))
             return SPELL_FAILED_NOT_READY;
     }
 
@@ -7697,7 +7698,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
 
     // xinef: check relic cooldown
     if (m_CastItem && m_CastItem->GetTemplate()->InventoryType == INVTYPE_RELIC && m_triggeredByAuraSpell)
-        if (unitCaster && unitCaster->GetSpellHistory()->HasCooldown(SPELL_RELIC_COOLDOWN) && !unitCaster->GetSpellHistory()->HasItemCooldown(SPELL_RELIC_COOLDOWN, m_CastItem->GetEntry()))
+        if (unitCaster && unitCaster->HasSpellHistory() && unitCaster->GetSpellHistory()->HasCooldown(SPELL_RELIC_COOLDOWN)
+            && !unitCaster->GetSpellHistory()->HasItemCooldown(SPELL_RELIC_COOLDOWN, m_CastItem->GetEntry()))
             return SPELL_FAILED_NOT_READY;
 
     // all ok
@@ -7740,7 +7742,7 @@ SpellCastResult Spell::CheckPetCast(Unit* target)
 
     // Check if spell is affected by GCD
     if (m_spellInfo->StartRecoveryCategory > 0)
-        if (unitCaster->GetCharmInfo() && unitCaster->GetSpellHistory()->HasGlobalCooldown(m_spellInfo))
+        if (unitCaster->GetCharmInfo() && unitCaster->HasSpellHistory() && unitCaster->GetSpellHistory()->HasGlobalCooldown(m_spellInfo))
             return SPELL_FAILED_NOT_READY;
 
     return CheckCast(true);
@@ -10150,7 +10152,7 @@ bool Spell::HasGlobalCooldown() const
     if (!unitCaster->GetCharmInfo() && !unitCaster->IsPlayer())
         return false;
 
-    return unitCaster->GetSpellHistory()->HasGlobalCooldown(m_spellInfo);
+    return unitCaster->HasSpellHistory() && unitCaster->GetSpellHistory()->HasGlobalCooldown(m_spellInfo);
 }
 
 void Spell::TriggerGlobalCooldown()
@@ -10221,7 +10223,7 @@ void Spell::CancelGlobalCooldown()
         return;
 
     // Only players or controlled units have global cooldown
-    if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
+    if ((unitCaster->GetCharmInfo() || unitCaster->IsPlayer()) && unitCaster->HasSpellHistory())
         unitCaster->GetSpellHistory()->CancelGlobalCooldown(m_spellInfo);
 }
 

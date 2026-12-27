@@ -255,11 +255,11 @@ void PetAI::UpdateAI(uint32 diff)
             if (!spellInfo)
                 continue;
 
-            if (me->GetSpellHistory()->HasGlobalCooldown(spellInfo))
+            if (me->HasSpellHistory() && me->GetSpellHistory()->HasGlobalCooldown(spellInfo))
                 continue;
 
             // check spell cooldown, this should be checked in CheckCast...
-            if (me->GetSpellHistory()->HasCooldown(spellInfo->Id))
+            if (me->HasSpellHistory() && me->GetSpellHistory()->HasCooldown(spellInfo->Id))
                 continue;
 
             // A spell that waits for the next swing is not cast again, and the others leave the power it needs.
