@@ -173,7 +173,7 @@ func TestAC_29383_PendingCountOnlyOpenInvites(t *testing.T) {
 		e2eharness.Preconditionf(t, "new character already has %d pending invites", got)
 	}
 
-	// Wide margins, so a server in another time zone agrees on what is past. It refuses events over a day old.
+	// Wide margins, so a server whose local clock is within 12 hours agrees on what is past. It refuses events over a day old.
 	future := time.Now().AddDate(0, 0, 7)
 	past := time.Now().Add(-12 * time.Hour)
 
