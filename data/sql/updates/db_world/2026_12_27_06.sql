@@ -1,3 +1,4 @@
+-- DB update 2026_12_27_05 -> 2026_12_27_06
 -- Zangarmarsh: Zabra'jin belongs to the Horde and Telredor to the Alliance
 DELETE FROM `graveyard_zone` WHERE `GhostZone` = 3521 AND `ID` IN (928, 970);
 INSERT INTO `graveyard_zone` (`ID`, `GhostZone`, `Faction`, `Comment`) VALUES
