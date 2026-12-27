@@ -68,10 +68,10 @@ INSERT INTO `game_event` VALUES
 (24,NULL,NULL,525600,21600,372,2,'Brewfest',0,2),
 (25,'2015-07-29 21:00:00','2030-12-31 12:00:00',1440,540,0,0,'Pyrewood Village',0,2),
 (26,NULL,NULL,525600,10080,404,1,'Pilgrim\'s Bounty',0,2),
-(27,'2008-03-24 12:00:00','2030-12-31 12:00:00',86400,21600,0,0,'Edge of Madness, Gri\'lek',0,2),
-(28,'2008-04-07 12:00:00','2030-12-31 12:00:00',86400,21600,0,0,'Edge of Madness, Hazza\'rah',0,2),
-(29,'2008-04-21 12:00:00','2030-12-31 12:00:00',86400,21600,0,0,'Edge of Madness, Renataki',0,2),
-(30,'2008-05-05 12:00:00','2030-12-31 12:00:00',86400,21600,0,0,'Edge of Madness, Wushoolay',0,2),
+(27,'2008-07-14 12:00:00','2030-12-31 12:00:00',80640,20160,0,0,'Edge of Madness, Gri\'lek',0,2),
+(28,'2008-07-28 12:00:00','2030-12-31 12:00:00',80640,20160,0,0,'Edge of Madness, Hazza\'rah',0,2),
+(29,'2008-08-11 12:00:00','2030-12-31 12:00:00',80640,20160,0,0,'Edge of Madness, Renataki',0,2),
+(30,'2008-08-25 12:00:00','2030-12-31 12:00:00',80640,20160,0,0,'Edge of Madness, Wushoolay',0,2),
 (31,'2000-01-01 14:00:00','2000-01-01 14:00:00',5184000,2592000,0,0,'Arena Tournament',0,2),
 (32,'2008-07-31 12:00:00','2008-08-05 12:00:00',60,5,0,0,'L70ETC BlizzCon Concert',0,2),
 (33,'2011-03-22 06:10:00','2030-12-31 12:00:00',30,5,0,0,'Dalaran: Minigob',0,2),
@@ -113,7 +113,7 @@ INSERT INTO `game_event` VALUES
 (69,'2010-01-02 06:10:00','2030-12-31 12:00:00',60,5,0,0,'AT Event Trigger (Alliance Event)',0,2),
 (70,NULL,NULL,525600,4320,372,1,'Brewfest Building (Ironforge)',0,2),
 (71,NULL,NULL,131040,4320,375,1,'Darkmoon Faire Building (Mulgore)',0,2),
-(72,NULL,NULL,525600,1080,62,0,'Fireworks Spectacular',0,2),
+(72,NULL,NULL,525600,1080,62,1,'Fireworks Spectacular',0,2),
 (73,'2010-01-01 01:00:00','2030-01-01 01:00:00',60,1,0,0,'Hourly Bells',0,2),
 (74,'2022-01-01 07:00:00','2030-01-01 08:00:00',1440,60,0,0,'Children of Goldshire',0,2),
 (75,'2000-01-01 14:00:00','2000-01-01 14:00:00',5184000,2592000,0,0,'Arena Season 1',0,2),
@@ -131,6 +131,7 @@ INSERT INTO `game_event` VALUES
 (89,'2016-10-28 20:00:00','2030-12-30 23:00:00',1440,600,0,0,'Leprithus',0,2),
 (90,'2016-10-30 14:00:00','2030-12-31 07:00:00',10080,180,0,0,'Stranglethorn Fishing Extravaganza - Turn-ins',0,2),
 (91,NULL,NULL,525600,4320,372,1,'Brewfest Building (Orgrimmar)',0,2),
+(92,'2000-01-01 00:00:00',NULL,60,30,0,0,'What the Cold Wind Brings...',0,2),
 (97,NULL,NULL,5184000,2592000,0,0,'Terokk Boss Event',0,2),
 (98,NULL,NULL,5184000,15,0,0,'Steel Gate Gargoyle Attack',0,2),
 (101,'2000-01-01 14:00:00','2000-01-01 14:00:00',5184000,2592000,0,0,'Sun\'s Reach Reclamation Phase 1',5,2),
@@ -234,4 +235,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:39:50
+-- Dump completed on 2026-12-27  1:37:39

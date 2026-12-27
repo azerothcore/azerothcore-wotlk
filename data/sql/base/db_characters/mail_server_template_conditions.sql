@@ -29,7 +29,7 @@ CREATE TABLE `mail_server_template_conditions` (
   PRIMARY KEY (`id`),
   KEY `fk_mail_template_conditions` (`templateID`),
   CONSTRAINT `fk_mail_template_conditions` FOREIGN KEY (`templateID`) REFERENCES `mail_server_template` (`id`) ON DELETE CASCADE
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+) ENGINE=InnoDB AUTO_INCREMENT=27 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -38,6 +38,33 @@ CREATE TABLE `mail_server_template_conditions` (
 
 LOCK TABLES `mail_server_template_conditions` WRITE;
 /*!40000 ALTER TABLE `mail_server_template_conditions` DISABLE KEYS */;
+INSERT INTO `mail_server_template_conditions` VALUES
+(1,14646,'Race',1,0),
+(2,14646,'Class',1503,0),
+(3,14646,'AccountFlags',4,0),
+(4,14647,'Race',68,0),
+(5,14647,'Class',1503,0),
+(6,14647,'AccountFlags',4,0),
+(7,14648,'Race',8,0),
+(8,14648,'Class',1503,0),
+(9,14648,'AccountFlags',4,0),
+(10,14649,'Race',130,0),
+(11,14649,'Class',1503,0),
+(12,14649,'AccountFlags',4,0),
+(13,14650,'Race',32,0),
+(14,14650,'Class',1503,0),
+(15,14650,'AccountFlags',4,0),
+(16,14651,'Race',16,0),
+(17,14651,'Class',1503,0),
+(18,14651,'AccountFlags',4,0),
+(19,20938,'Race',512,0),
+(20,20938,'Class',1503,0),
+(21,20938,'AccountFlags',4,0),
+(22,22888,'Race',1024,0),
+(23,22888,'Class',1503,0),
+(24,22888,'AccountFlags',4,0),
+(25,39713,'Class',32,0),
+(26,39713,'AccountFlags',4,0);
 /*!40000 ALTER TABLE `mail_server_template_conditions` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -49,4 +76,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:41:15
+-- Dump completed on 2026-12-27  1:39:37
