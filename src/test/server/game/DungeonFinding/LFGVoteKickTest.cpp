@@ -1,0 +1,61 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+#include "LFGMgr.h"
+#include "IntegrationTestFixture.h"
+#include "gtest/gtest.h"
+#include <vector>
+
+namespace
+{
+class LFGVoteKickTest : public IntegrationTestFixture
+{
+protected:
+    void TearDown() override
+    {
+        sLFGMgr->RemoveGroupData(GroupGuid);
+        IntegrationTestFixture::TearDown();
+    }
+
+    // The first member starts the vote, the last one is the target
+    void StartVote(uint8 memberCount)
+    {
+        for (uint8 i = 0; i < memberCount; ++i)
+        {
+            ObjectGuid const guid = ObjectGuid::Create<HighGuid::Player>(9301 + i);
+            sLFGMgr->SetGroup(guid, GroupGuid);
+            sLFGMgr->AddPlayerToGroup(GroupGuid, guid);
+            Members.push_back(guid);
+        }
+
+        sLFGMgr->InitBoot(GroupGuid, Members.front(), Members.back(), "reason");
+    }
+
+    ObjectGuid const GroupGuid = ObjectGuid::Create<HighGuid::Group>(9300);
+    std::vector<ObjectGuid> Members;
+};
+}
+
+TEST_F(LFGVoteKickTest, VoteOfFourEndsWhenItCannotPassAnymore)
+{
+    StartVote(4);
+    ASSERT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_BOOT);
+
+    // Three of four must agree, and the target never does
+    sLFGMgr->UpdateBoot(Members[1], false);
+    EXPECT_EQ(sLFGMgr->GetState(GroupGuid), lfg::LFG_STATE_DUNGEON);
+}
