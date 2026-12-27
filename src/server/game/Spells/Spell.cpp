@@ -23,6 +23,7 @@
 #include "CharmInfo.h"
 #include "Common.h"
 #include "ConditionMgr.h"
+#include "CreatureAI.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "DisableMgr.h"
@@ -4204,7 +4205,8 @@ void Spell::_cast(bool skipCheck)
                 for (Unit::ControlSet::iterator itr = playerCaster->m_Controlled.begin(); itr != playerCaster->m_Controlled.end(); ++itr)
                     if (Unit* pet = *itr)
                         if (pet->IsAlive() && pet->IsCreature())
-                            pet->ToCreature()->AI()->OwnerAttacked(m_targets.GetUnitTarget());
+                            if (CreatureAI* controlledAI = pet->ToCreature()->AI())
+                                controlledAI->OwnerAttacked(m_targets.GetUnitTarget());
     }
 
     SetExecutedCurrently(true);
