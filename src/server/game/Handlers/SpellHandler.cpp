@@ -89,13 +89,10 @@ bool CanUseItemInShapeshiftForm(Player const* player, ItemTemplate const* proto)
 // Items in arenas follow the rules of the client
 bool CanUseItemInArena(ItemTemplate const* proto)
 {
-    if (proto->HasFlag(ITEM_FLAG_NOT_USEABLE_IN_ARENA))
-        return false;
-
     if (proto->HasFlag(ITEM_FLAG_IGNORE_DEFAULT_ARENA_RESTRICTIONS))
         return true;
 
-    if (proto->Bonding == BIND_QUEST_ITEM)
+    if (proto->HasFlag(ITEM_FLAG_NOT_USEABLE_IN_ARENA) || proto->Bonding == BIND_QUEST_ITEM)
         return false;
 
     for (_Spell const& itemSpell : proto->Spells)

@@ -6642,9 +6642,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             break;
         }
     }
-    // Spell casted only on battleground
+    // Spell casted only on battleground, an arena is none
     if (m_spellInfo->HasAttribute(SPELL_ATTR3_ONLY_BATTLEGROUNDS) && unitCaster && unitCaster->IsPlayer())
-        if (!unitCaster->ToPlayer()->InBattleground())
+        if (!unitCaster->GetMap()->IsBattleground())
             return SPELL_FAILED_ONLY_BATTLEGROUNDS;
 
     // do not allow spells to be cast in arenas

@@ -19,6 +19,7 @@
 #include "Battleground.h"
 #include "BattlegroundMgr.h"
 #include "Common.h"
+#include "DBCEnums.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectGuid.h"
@@ -30,9 +31,12 @@
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#include "Spell.h"
+#include "SpellDefines.h"
 #include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
+#include "TestMap.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -48,6 +52,7 @@ constexpr uint32 TEST_ARENA_ID = 909501;
 constexpr uint32 TEST_ITEM_ID = 99511;
 constexpr uint32 SHORT_SPELL_ID = 99513;
 constexpr uint32 LONG_SPELL_ID = 99514;
+constexpr uint32 BATTLEGROUND_SPELL_ID = 99515;
 constexpr int32 MAX_ARENA_CD = 15 * MINUTE * IN_MILLISECONDS;
 
 bool gCapturing = false;
@@ -181,6 +186,14 @@ protected:
         }
     }
 
+    SpellCastResult CheckBattlegroundSpell(uint32 mapType)
+    {
+        GetTestMap()->SetMapType(mapType);
+        std::unique_ptr<SpellInfo> info = SpellInfoBuilder().WithId(BATTLEGROUND_SPELL_ID).BuildUnique();
+        info->AttributesEx3 = SPELL_ATTR3_ONLY_BATTLEGROUNDS;
+        return Spell(_player, info.get(), TRIGGERED_FULL_MASK).CheckCast(true);
+    }
+
     ItemTemplate Tmpl{};
 
 private:
@@ -196,8 +209,10 @@ private:
 TEST_F(UseItemArenaTest, ArenaItemUseChecksFlagsChargesBondingAndCooldowns)
 {
     UseAndExpect(true);
-    Tmpl.Flags = ItemFlags(ITEM_FLAG_NOT_USEABLE_IN_ARENA | ITEM_FLAG_IGNORE_DEFAULT_ARENA_RESTRICTIONS);
+    Tmpl.Flags = ITEM_FLAG_NOT_USEABLE_IN_ARENA;
     UseAndExpect(false);
+    Tmpl.Flags = ItemFlags(ITEM_FLAG_NOT_USEABLE_IN_ARENA | ITEM_FLAG_IGNORE_DEFAULT_ARENA_RESTRICTIONS);
+    UseAndExpect(true);
     Tmpl.Flags = ItemFlags(0);
     Tmpl.Class = ITEM_CLASS_TRADE_GOODS;
     Tmpl.Spells[0].SpellCharges = -1;
@@ -224,4 +239,10 @@ TEST_F(UseItemArenaTest, ArenaItemUseChecksFlagsChargesBondingAndCooldowns)
     UseAndExpect(false);
     Tmpl.Spells[1] = { static_cast<int32>(LONG_SPELL_ID), ITEM_SPELLTRIGGER_ON_USE, 0, 0.0f, -1, 0, -1 };
     UseAndExpect(false, LONG_SPELL_ID);
+}
+
+TEST_F(UseItemArenaTest, SpellForBattlegroundsFailsInArena)
+{
+    EXPECT_EQ(CheckBattlegroundSpell(MAP_ARENA), SPELL_FAILED_ONLY_BATTLEGROUNDS);
+    EXPECT_EQ(CheckBattlegroundSpell(MAP_BATTLEGROUND), SPELL_CAST_OK);
 }
