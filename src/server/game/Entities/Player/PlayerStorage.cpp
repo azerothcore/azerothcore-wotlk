@@ -5490,7 +5490,6 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     }
 
     SetMap(map);
-    StoreRaidMapDifficulty();
 
     UpdatePositionData();
 
