@@ -1499,7 +1499,10 @@ public:
         {
             uint32 graveyardId = graveyard->ID;
 
-            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, zone_id);
+            GraveyardData const* data = sGraveyard->FindGraveyardData(graveyardId, player->GetAreaId());
+            if (!data || !data->IsNeutralOrFriendlyToTeam(teamId))
+                data = sGraveyard->FindGraveyardData(graveyardId, zone_id);
+
             if (!data)
             {
                 handler->SendErrorMessage(LANG_COMMAND_GRAVEYARDERROR, graveyardId);
