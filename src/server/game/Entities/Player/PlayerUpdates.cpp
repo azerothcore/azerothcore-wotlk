@@ -24,6 +24,11 @@
 #include "Formulas.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+/// @todo: this import is not necessary for compilation and marked as unused by the IDE
+//  however, for some reasons removing it would cause a damn linking issue
+//  there is probably some underlying problem with imports which should properly addressed
+//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Guild.h"
 #include "InstanceScript.h"
@@ -53,12 +58,6 @@
 #include <mutex>
 #include <utility>
 #include <vector>
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
 
 // Zone Interval should be 1 second
 constexpr auto ZONE_UPDATE_INTERVAL = 1000;
@@ -602,8 +601,13 @@ void Player::UpdateLocalChannels(uint32 newZone)
         return;
 
     if (highUsedChannels.size() > 1)
+    {
         std::sort(highUsedChannels.begin(), highUsedChannels.end(),
-            [](auto const& lhs, auto const& rhs) { return lhs.first < rhs.first; });
+            [](auto const& lhs, auto const& rhs)
+            {
+                return lhs.first < rhs.first;
+            });
+    }
 
     // pussywizard: mutex needed (tc changed opcode to THREAD UNSAFE)
     static std::mutex channelsLock;

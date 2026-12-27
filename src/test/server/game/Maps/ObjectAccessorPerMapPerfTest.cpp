@@ -26,6 +26,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Pet.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SpellAuraDefines.h"
@@ -49,6 +50,9 @@
 namespace
 {
     constexpr uint32 TEST_BUFF_SPELL_ID = 91401;
+    constexpr uint32 TEST_BUFF_SPELL_ID_B = 91402;
+    constexpr uint32 TEST_PET_BUFF_SPELL_ID_A = 91403;
+    constexpr uint32 TEST_PET_BUFF_SPELL_ID_B = 91404;
     constexpr uint32 TEST_CH_GENERAL = 1;
     constexpr uint32 TEST_CH_TRADE = 2;
     constexpr uint32 TEST_CH_LOCAL_DEFENSE = 22;
@@ -105,6 +109,35 @@ namespace
         inline static PerfPacketCapture* Instance = nullptr;
         inline static bool Capturing = false;
         inline static std::vector<CapturedPacket> Packets;
+    };
+
+    class PerfTestPet : public Pet
+    {
+    public:
+        explicit PerfTestPet(Player* owner) : Pet(owner, SUMMON_PET) { }
+
+        void UpdateObjectVisibility(bool /*forced*/ = true, bool /*fromUpdate*/ = false) override { }
+        void AddToWorld() override { Object::AddToWorld(); }
+        void RemoveFromWorld() override { Object::RemoveFromWorld(); }
+        void CleanupsBeforeDelete(bool /*finalCleanup*/ = true) override { }
+
+        void ForceInitValues(ObjectGuid::LowType guidLow, CreatureTemplate const* tmpl)
+        {
+            Object::_Create(guidLow, 0, HighGuid::Pet);
+            m_objectType |= TYPEMASK_UNIT;
+            m_objectTypeId = TYPEID_UNIT;
+            m_creatureInfo = tmpl;
+            SetLevel(80);
+            SetMaxHealth(1000);
+            SetHealth(1000);
+            GetCharmInfo()->SetPetNumber(guidLow, false);
+        }
+
+        void FlushAuras()
+        {
+            RemoveAllAuras();
+            _DeleteRemovedAuras();
+        }
     };
 
     class PerfTestGroup : public Group
@@ -276,6 +309,13 @@ namespace
 
             _registeredPlayers.clear();
             IntegrationTestFixture::TearDown();
+            _ownedSpellInfos.clear();
+        }
+
+        SpellInfo* AddOwnedSpellInfo(std::unique_ptr<SpellInfo> info)
+        {
+            _ownedSpellInfos.push_back(std::move(info));
+            return _ownedSpellInfos.back().get();
         }
 
         TestPlayer* CreateRegisteredPlayer(ObjectGuid::LowType guidLow, std::string const& name)
@@ -288,7 +328,9 @@ namespace
             return player;
         }
 
+    private:
         std::vector<Player*> _registeredPlayers;
+        std::vector<std::unique_ptr<SpellInfo>> _ownedSpellInfos;
     };
 }
 
@@ -441,10 +483,10 @@ TEST_F(ObjectAccessorPerMapPerfTest, PerMapLookupConcurrentReadersAndWriters)
 TEST_F(ObjectAccessorPerMapPerfTest, UpdatePlayerOutOfRangeLazilyBuildsPacket)
 {
     TestMap otherMap;
-    std::unique_ptr<SpellInfo> buff = SpellInfoBuilder()
+    SpellInfo* buff = AddOwnedSpellInfo(SpellInfoBuilder()
         .WithId(TEST_BUFF_SPELL_ID)
         .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
-        .BuildUnique();
+        .BuildUnique());
 
     TestPlayer* mover = CreateRegisteredPlayer(95301, "OorMover");
     TestPlayer* nearMember = CreateRegisteredPlayer(95302, "OorNear");
@@ -456,13 +498,12 @@ TEST_F(ObjectAccessorPerMapPerfTest, UpdatePlayerOutOfRangeLazilyBuildsPacket)
     farMember->Relocate(500.0f, 0.0f, 0.0f, 0.0f);
     ScopedMapSwitch crossMapGuard(crossMapMember, &otherMap);
 
-    // Case 1: Only in-range member present -> 0 packets built/sent and SentPartyAuras untouched
+    // Case 1: Only in-range member present -> 0 packets sent (lazy skip) while SentPartyAuras stays synced
     PerfTestGroup nearGroup;
     nearGroup.AddSlot(mover->GetGUID(), mover->GetName(), 0, 0, 0, mover);
     nearGroup.AddSlot(nearMember->GetGUID(), nearMember->GetName(), 0, 0, 0, nearMember);
 
-    mover->AddAura(buff.get(), 1, mover);
-    PartyMemberAuraList const beforeAuras = mover->GetSentPartyAuras();
+    mover->AddAura(buff, 1, mover);
     mover->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_CUR_HP);
 
     PerfPacketCapture::Reset(true);
@@ -470,7 +511,7 @@ TEST_F(ObjectAccessorPerMapPerfTest, UpdatePlayerOutOfRangeLazilyBuildsPacket)
     PerfPacketCapture::Capturing = false;
 
     EXPECT_TRUE(PerfPacketCapture::Packets.empty());
-    EXPECT_EQ(mover->GetSentPartyAuras(), beforeAuras);
+    EXPECT_EQ(mover->GetSentPartyAuras()[0].SpellId, TEST_BUFF_SPELL_ID);
 
     // Case 2: GROUP_UPDATE_FLAG_NONE with out-of-range members -> 0 packets sent
     mover->SetGroup(nullptr);
@@ -513,6 +554,137 @@ TEST_F(ObjectAccessorPerMapPerfTest, UpdatePlayerOutOfRangeLazilyBuildsPacket)
 
     EXPECT_TRUE(sawFar);
     EXPECT_TRUE(sawCross);
+}
+
+TEST_F(ObjectAccessorPerMapPerfTest, UpdatePlayerOutOfRangeKeepsAuraBaselineAcrossInRangeCycle)
+{
+    SpellInfo* buffA = AddOwnedSpellInfo(SpellInfoBuilder()
+        .WithId(TEST_BUFF_SPELL_ID)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
+        .BuildUnique());
+    SpellInfo* buffB = AddOwnedSpellInfo(SpellInfoBuilder()
+        .WithId(TEST_BUFF_SPELL_ID_B)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
+        .BuildUnique());
+    SpellInfo* petBuffA = AddOwnedSpellInfo(SpellInfoBuilder()
+        .WithId(TEST_PET_BUFF_SPELL_ID_A)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
+        .BuildUnique());
+    SpellInfo* petBuffB = AddOwnedSpellInfo(SpellInfoBuilder()
+        .WithId(TEST_PET_BUFF_SPELL_ID_B)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
+        .BuildUnique());
+
+    TestPlayer* caster = CreateRegisteredPlayer(95351, "AuraCycleCaster");
+    TestPlayer* memberX = CreateRegisteredPlayer(95352, "AuraCycleMemX");
+    TestPlayer* memberY = CreateRegisteredPlayer(95353, "AuraCycleMemY");
+
+    CreatureTemplate petTmpl{};
+    petTmpl.Entry = 95359;
+    petTmpl.faction = TEST_FACTION_HOSTILE_TO_MONSTERS;
+    petTmpl.minlevel = 80;
+    petTmpl.maxlevel = 80;
+    petTmpl.unit_class = CLASS_WARRIOR;
+    petTmpl.DamageModifier = 1.0f;
+    petTmpl.BaseAttackTime = 2000;
+    petTmpl.RangeAttackTime = 2000;
+    petTmpl.BaseVariance = 1.0f;
+    petTmpl.RangeVariance = 1.0f;
+    petTmpl.ModHealth = 1.0f;
+
+    auto* pet = new PerfTestPet(caster);
+    pet->ForceInitValues(95359, &petTmpl);
+    pet->SetMap(GetTestMap());
+    GetTestMap()->GetObjectsStore().Insert<Creature>(pet->GetGUID(), pet);
+    pet->AddToWorld();
+    caster->SetMinion(pet, true);
+
+    struct PetCleanupGuard
+    {
+        TestPlayer* Owner;
+        PerfTestPet* PetPtr;
+        Map* TestMapPtr;
+
+        ~PetCleanupGuard()
+        {
+            PetPtr->FlushAuras();
+            if (Owner->GetPetGUID() == PetPtr->GetGUID())
+                Owner->SetMinion(PetPtr, false);
+
+            TestMapPtr->GetObjectsStore().Remove<Creature>(PetPtr->GetGUID());
+            if (PetPtr->IsInWorld())
+                PetPtr->RemoveFromWorld();
+
+            PetPtr->ResetMap();
+            delete PetPtr;
+        }
+    } petGuard{ caster, pet, GetTestMap() };
+
+    PerfTestGroup group;
+    group.AddSlot(caster->GetGUID(), caster->GetName(), 0, 0, 0, caster);
+    group.AddSlot(memberX->GetGUID(), memberX->GetName(), 0, 0, 0, memberX);
+    group.AddSlot(memberY->GetGUID(), memberY->GetName(), 0, 0, 0, memberY);
+
+    // Tick 1: memberX is out of range; player & pet have buff B -> baseline becomes B
+    caster->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
+    memberX->Relocate(500.0f, 0.0f, 0.0f, 0.0f);
+    memberY->Relocate(5.0f, 0.0f, 0.0f, 0.0f);
+
+    caster->AddAura(buffB, 1, caster);
+    pet->AddAura(petBuffB, 1, pet);
+    caster->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
+    caster->SendUpdateToOutOfRangeGroupMembers();
+    EXPECT_EQ(caster->GetSentPartyAuras()[0].SpellId, TEST_BUFF_SPELL_ID_B);
+    EXPECT_EQ(pet->GetSentPartyAuras()[0].SpellId, TEST_PET_BUFF_SPELL_ID_B);
+
+    // Tick 2: everyone is in range; auras switch B -> A -> 0 packets sent, baseline updated to A
+    memberX->Relocate(5.0f, 0.0f, 0.0f, 0.0f);
+    caster->RemoveAurasDueToSpell(TEST_BUFF_SPELL_ID_B);
+    caster->AddAura(buffA, 1, caster);
+    pet->RemoveAurasDueToSpell(TEST_PET_BUFF_SPELL_ID_B);
+    pet->AddAura(petBuffA, 1, pet);
+    caster->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
+
+    PerfPacketCapture::Reset(true);
+    caster->SendUpdateToOutOfRangeGroupMembers();
+    PerfPacketCapture::Capturing = false;
+    EXPECT_TRUE(PerfPacketCapture::Packets.empty());
+    EXPECT_EQ(caster->GetSentPartyAuras()[0].SpellId, TEST_BUFF_SPELL_ID);
+    EXPECT_EQ(pet->GetSentPartyAuras()[0].SpellId, TEST_PET_BUFF_SPELL_ID_A);
+
+    // Tick 3: memberY moves out of range (holding A); auras switch A -> B -> delta MUST include slot 0 = B
+    memberY->Relocate(500.0f, 0.0f, 0.0f, 0.0f);
+    caster->RemoveAurasDueToSpell(TEST_BUFF_SPELL_ID);
+    caster->AddAura(buffB, 1, caster);
+    pet->RemoveAurasDueToSpell(TEST_PET_BUFF_SPELL_ID_A);
+    pet->AddAura(petBuffB, 1, pet);
+    caster->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
+
+    PerfPacketCapture::Reset(true);
+    caster->SendUpdateToOutOfRangeGroupMembers();
+    PerfPacketCapture::Capturing = false;
+
+    ASSERT_EQ(PerfPacketCapture::Packets.size(), 1u);
+    EXPECT_EQ(PerfPacketCapture::Packets[0].Session, memberY->GetSession());
+    EXPECT_EQ(PerfPacketCapture::Packets[0].Opcode, SMSG_PARTY_MEMBER_STATS);
+
+    ByteBuffer pkt;
+    pkt.append(PerfPacketCapture::Packets[0].Bytes.data(), PerfPacketCapture::Packets[0].Bytes.size());
+    ObjectGuid packedGuid;
+    pkt >> packedGuid.ReadAsPacked();
+    uint32 const updateMask = pkt.read<uint32>();
+    EXPECT_EQ(updateMask, uint32(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS));
+
+    uint64 const playerAuraMask = pkt.read<uint64>();
+    ASSERT_TRUE((playerAuraMask & 1ULL) != 0);
+    EXPECT_EQ(pkt.read<uint32>(), TEST_BUFF_SPELL_ID_B);
+    pkt.read_skip<uint8>();
+
+    uint64 const petAuraMask = pkt.read<uint64>();
+    ASSERT_TRUE((petAuraMask & 1ULL) != 0);
+    EXPECT_EQ(pkt.read<uint32>(), TEST_PET_BUFF_SPELL_ID_B);
+    pkt.read_skip<uint8>();
+    EXPECT_EQ(pkt.rpos(), pkt.size());
 }
 
 TEST_F(ObjectAccessorPerMapPerfTest, GroupSendUpdateSingleMemberAndAllOffline)

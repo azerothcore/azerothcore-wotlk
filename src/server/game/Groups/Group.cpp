@@ -2248,6 +2248,9 @@ void Group::UpdatePlayerOutOfRange(Player* player)
             member->SendDirectMessage(&data);
         }
     }
+
+    if (!packetBuilt)
+        SyncSentPartyAuras(player);
 }
 
 void Group::BroadcastPacket(WorldPacket const* packet, bool ignorePlayersInBGRaid, int group, ObjectGuid ignore)
