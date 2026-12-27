@@ -356,8 +356,10 @@ void ArenaTeam::DelMember(ObjectGuid guid, bool cleanDb)
                         if (!ginfo.IsInvitedToBGInstanceGUID)
                         {
                             WorldPacket data;
+                            uint32 queueSlot = playerMember->GetBattlegroundQueueIndex(bgQueue);
                             playerMember->RemoveBattlegroundQueueId(bgQueue);
-                            sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, nullptr, playerMember->GetBattlegroundQueueIndex(bgQueue), STATUS_NONE, 0, 0, 0, TEAM_NEUTRAL);
+                            sBattlegroundMgr->BuildBattlegroundStatusPacket(&data, nullptr, queueSlot, STATUS_NONE,
+                                0, 0, 0, TEAM_NEUTRAL);
                             queue.RemovePlayer(playerMember->GetGUID(), true);
                             playerMember->SendDirectMessage(&data);
                         }
@@ -395,15 +397,13 @@ void ArenaTeam::DelMember(ObjectGuid guid, bool cleanDb)
 
 void ArenaTeam::Disband(WorldSession* session)
 {
+    // Broadcast update
+    if (session)
+        BroadcastEvent(ERR_ARENA_TEAM_DISBANDED_S, ObjectGuid::Empty, 2, session->GetPlayerName(), GetName(), "");
+
     // Remove all members from arena team
     while (!Members.empty())
         DelMember(Members.front().Guid, false);
-
-    // Broadcast update
-    if (session)
-    {
-        BroadcastEvent(ERR_ARENA_TEAM_DISBANDED_S, ObjectGuid::Empty, 2, session->GetPlayerName(), GetName(), "");
-    }
 
     // Update database
     CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
