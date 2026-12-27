@@ -345,7 +345,14 @@ struct npc_training_dummy : NullCreatureAI
             // The 5 seconds only start once the attacker stops channeling on the dummy
             Unit* attacker = ObjectAccessor::GetUnit(*me, itr->first);
             if (attacker && attacker->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT) == me->GetGUID())
+            {
                 itr->second = 5s;
+
+                // A pet's channel holds its owner too. Only update an existing timer: adding one could invalidate itr
+                if (Unit* owner = attacker->GetCharmerOrOwner())
+                    if (auto ownerItr = _combatTimer.find(owner->GetGUID()); ownerItr != _combatTimer.end())
+                        ownerItr->second = 5s;
+            }
             else
                 itr->second -= Milliseconds(diff);
 
