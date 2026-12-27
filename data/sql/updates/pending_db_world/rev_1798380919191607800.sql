@@ -18,3 +18,9 @@ DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 22 AND `SourceEntry` 
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (22, 5, 22979, 0, 0, 21, 1, 2184, 0, 0, 1, 0, 0, '', 'Wild Sparrowhawk - Only flee if not stunned, fleeing or confused'),
 (22, 8, 22979, 0, 0, 21, 1, 3208, 0, 0, 1, 0, 0, '', 'Wild Sparrowhawk - Only evade if not stunned, fleeing, confused or rooted');
+
+-- Fly-only creatures get no ground path, and fleeing rejects the straight line they get instead, so they stand still
+UPDATE `creature_template_movement` SET `Ground` = 1 WHERE `CreatureId` = 22979;
+
+-- This spawn hovered 17.7 yards above the ground (228.11), out of reach of the ground path
+UPDATE `creature` SET `position_z` = 228.11 WHERE `guid` = 90500 AND `id` = 22979;
