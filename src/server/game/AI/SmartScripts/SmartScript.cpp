@@ -5308,7 +5308,7 @@ void SmartScript::OnUpdate(uint32 const diff)
         mEventSortingRequired = false;
     }
 
-    bool const engaged = me && me->IsEngaged();
+    bool engaged = me && me->IsEngaged();
     if (!mEvents.empty() && (_hasPendingEventTimers || (engaged ? _hasTimedEvents : _hasOocTimedEvents)))
     {
         _hasPendingEventTimers = false;
@@ -5365,6 +5365,7 @@ void SmartScript::OnUpdate(uint32 const diff)
             }
 
             UpdateTimer(event, diff);
+            engaged = me && me->IsEngaged();
             if (eventType != SMART_EVENT_UPDATE_IC &&
                 (!event.active || event.timer != 0 || event.priority != SmartScriptHolder::DEFAULT_PRIORITY))
                 _hasPendingEventTimers = true;

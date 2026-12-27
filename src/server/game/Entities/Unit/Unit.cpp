@@ -11794,9 +11794,10 @@ Unit* Creature::SelectVictim()
     if (CanHaveThreatList())
     {
         // ThreatManager::GetCurrentVictim() already validates _IsTargetAcceptable() and CanCreatureAttack()
-        // via ThreatReference::ShouldBeOffline()
-        target = m_threatManager.GetCurrentVictim();
-        victimValidated = (target != nullptr);
+        // via ThreatReference::ShouldBeOffline() unless AI callbacks ran after validation
+        bool ranAIUpdates = false;
+        target = m_threatManager.GetCurrentVictim(ranAIUpdates);
+        victimValidated = (target != nullptr) && !ranAIUpdates;
     }
     else if (!HasReactState(REACT_PASSIVE))
     {

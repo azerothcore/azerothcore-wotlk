@@ -35,6 +35,8 @@ constexpr uint32 TEST_FACTION_FRIENDLY_PASSIVE = 90010;
 constexpr uint32 TEST_FACTION_CONTESTED_GUARD = 90011;
 constexpr uint32 TEST_FACTION_REPUTATION_NEUTRAL = 90012;
 constexpr uint32 TEST_FACTION_ENTRY_REPUTABLE = 90012;
+constexpr uint32 TEST_FACTION_FRIENDLY_ALLY = 90013;
+constexpr uint32 TEST_FACTION_ENTRY_NON_REPUTABLE = 90013;
 
 class SmartHotpathTestCreature : public TestCreature
 {
@@ -85,6 +87,13 @@ protected:
     {
         for (SmartHotpathTestCreature* creature : _customCreatures)
         {
+            creature->AttackStop();
+            creature->RemoveAllAttackers();
+        }
+
+        for (SmartHotpathTestCreature* creature : _customCreatures)
+        {
+            GetTestMap()->GetObjectsStore().Remove<Creature>(creature->GetGUID());
             if (creature->IsInWorld())
                 creature->RemoveFromWorld();
 
@@ -137,6 +146,8 @@ protected:
         creature->SetLevel(80);
         creature->SetMaxHealth(10000);
         creature->SetHealth(10000);
+        creature->SetUInt32Value(UNIT_FIELD_NATIVEDISPLAYID, 1);
+        creature->SetUInt32Value(UNIT_FIELD_DISPLAYID, 1);
         creature->InitializeThreatManager();
         _customCreatures.push_back(creature);
         return creature;
@@ -193,6 +204,44 @@ protected:
             repFt->friendFaction[i] = 0;
         }
         sFactionTemplateStore.SetEntry(TEST_FACTION_REPUTATION_NEUTRAL, repFt);
+
+        auto* nonRepFaction = new FactionEntry();
+        nonRepFaction->ID = TEST_FACTION_ENTRY_NON_REPUTABLE;
+        nonRepFaction->reputationListID = -1;
+        sFactionStore.SetEntry(TEST_FACTION_ENTRY_NON_REPUTABLE, nonRepFaction);
+
+        auto* allyFt = new FactionTemplateEntry();
+        allyFt->ID = TEST_FACTION_FRIENDLY_ALLY;
+        allyFt->faction = TEST_FACTION_ENTRY_NON_REPUTABLE;
+        allyFt->factionFlags = 0;
+        allyFt->ourMask = FACTION_MASK_PLAYER;
+        allyFt->friendlyMask = FACTION_MASK_PLAYER;
+        allyFt->hostileMask = 0;
+        for (uint32 i = 0; i < MAX_FACTION_RELATIONS; ++i)
+        {
+            allyFt->enemyFaction[i] = 0;
+            allyFt->friendFaction[i] = 0;
+        }
+        sFactionTemplateStore.SetEntry(TEST_FACTION_FRIENDLY_ALLY, allyFt);
+
+        if (!sCreatureModelDataStore.LookupEntry(1))
+        {
+            auto* md = new CreatureModelDataEntry();
+            md->Id = 1;
+            md->Scale = 1.0f;
+            md->CollisionWidth = 1.0f;
+            md->CollisionHeight = 2.0f;
+            sCreatureModelDataStore.SetEntry(1, md);
+        }
+
+        if (!sCreatureDisplayInfoStore.LookupEntry(1))
+        {
+            auto* di = new CreatureDisplayInfoEntry();
+            di->Displayid = 1;
+            di->ModelId = 1;
+            di->scale = 1.0f;
+            sCreatureDisplayInfoStore.SetEntry(1, di);
+        }
     }
 
     std::vector<std::unique_ptr<CreatureTemplate>> _customTemplates;
@@ -675,4 +724,110 @@ TEST_F(SmartScriptHotpathTest, SelectVictimValidatesAndDropsOfflineTarget)
     // Making the victim dead causes ThreatManager::GetCurrentVictim() -> ShouldBeOffline() to drop it
     victim->SetAlive(false);
     EXPECT_EQ(attacker->SelectVictim(), nullptr);
+}
+
+TEST_F(SmartScriptHotpathTest, OnUpdateRefreshesEngagementAfterOOCAttackStart)
+{
+    SmartHotpathTestCreature* creature = CreateSmartCreature(311, 99311, TEST_FACTION_HOSTILE_TO_ALL);
+    SmartHotpathTestCreature* enemy = CreateSmartCreature(312, 99312, TEST_FACTION_HOSTILE_TO_MONSTERS);
+    creature->SetIsCombatDisallowed(false);
+    enemy->SetIsCombatDisallowed(false);
+    GetTestMap()->GetObjectsStore().Insert<Creature>(creature->GetGUID(), creature);
+    GetTestMap()->GetObjectsStore().Insert<Creature>(enemy->GetGUID(), enemy);
+    creature->AIM_Initialize(new SmartAI(creature));
+    SmartScript* script = CAST_AI(SmartAI, creature->AI())->GetScript();
+
+    ObjectVector stored;
+    stored.push_back(enemy);
+    script->StoreTargetList(stored, 1);
+
+    // Event 0: OOC update engages enemy synchronously via SMART_ACTION_ATTACK_START
+    SmartScriptHolder oocAttack = MakeHolder(0, SMART_EVENT_UPDATE_OOC, SMART_ACTION_ATTACK_START);
+    oocAttack.event.minMaxRepeat.min = 0;
+    oocAttack.event.minMaxRepeat.max = 0;
+    oocAttack.event.minMaxRepeat.repeatMin = 1000;
+    oocAttack.event.minMaxRepeat.repeatMax = 1000;
+    oocAttack.target.type = SMART_TARGET_STORED;
+    oocAttack.target.stored.id = 1;
+    SmartScript::InitTimer(oocAttack);
+
+    // Event 1: ready IC update in the same OnUpdate tick must see the updated engaged state
+    SmartScriptHolder icEvent = MakeHolder(1, SMART_EVENT_UPDATE_IC, SMART_ACTION_SET_COUNTER);
+    icEvent.event.minMaxRepeat.min = 0;
+    icEvent.event.minMaxRepeat.max = 0;
+    icEvent.event.minMaxRepeat.repeatMin = 1000;
+    icEvent.event.minMaxRepeat.repeatMax = 1000;
+    icEvent.action.setCounter.counterId = 7;
+    icEvent.action.setCounter.value = 1;
+    SmartScript::InitTimer(icEvent);
+
+    SmartAIEventList list;
+    list.push_back(oocAttack);
+    list.push_back(icEvent);
+    script->FillScript(list, creature, nullptr);
+
+    ASSERT_FALSE(creature->IsEngaged());
+    script->OnUpdate(50);
+
+    EXPECT_TRUE(creature->IsEngaged());
+    EXPECT_EQ(script->GetCounterValue(7), 1u);
+}
+
+TEST_F(SmartScriptHotpathTest, SelectVictimRevalidatesAfterProcessAIUpdatesCallback)
+{
+    SmartHotpathTestCreature* npc = CreateSmartCreature(321, 99321, TEST_FACTION_HOSTILE_TO_ALL);
+    SmartHotpathTestCreature* enemy = CreateSmartCreature(322, 99322, TEST_FACTION_HOSTILE_TO_MONSTERS);
+    npc->SetIsCombatDisallowed(false);
+    enemy->SetIsCombatDisallowed(false);
+    npc->AIM_Initialize(new SmartAI(npc));
+    CAST_AI(SmartAI, npc->AI())->SetSuppressEvade(true);
+    SmartScript* script = CAST_AI(SmartAI, npc->AI())->GetScript();
+
+    // On aggro callback, switch NPC to friendly faction so enemy is no longer acceptable
+    SmartScriptHolder aggroEv = MakeHolder(0, SMART_EVENT_AGGRO, SMART_ACTION_SET_FACTION);
+    aggroEv.action.faction.factionID = TEST_FACTION_FRIENDLY_PASSIVE;
+    SmartAIEventList list;
+    list.push_back(aggroEv);
+    script->FillScript(list, npc, nullptr);
+
+    // Add threat while enemy is offline (untargetable) so no victim is selected and aggro has not fired
+    enemy->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+    npc->GetThreatMgr().AddThreat(enemy, 100.0f, nullptr, true, true);
+    ASSERT_FALSE(npc->IsEngaged());
+
+    // Bring enemy back online: GetCurrentVictim() selects enemy, then ProcessAIUpdates() runs
+    // SMART_EVENT_AGGRO -> SMART_ACTION_SET_FACTION, so SelectVictim() must revalidate and reject it
+    enemy->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+    EXPECT_EQ(npc->SelectVictim(), nullptr);
+    EXPECT_EQ(npc->GetFaction(), TEST_FACTION_FRIENDLY_PASSIVE);
+}
+
+TEST_F(SmartScriptHotpathTest, FriendlyMaskSmartAIPreservesNormalAssistRange)
+{
+    SmartHotpathTestCreature* helper = CreateSmartCreature(331, 99331, TEST_FACTION_FRIENDLY_ALLY);
+    SmartHotpathTestCreature* ally = CreateSmartCreature(332, 99332, TEST_FACTION_FRIENDLY_ALLY);
+    SmartHotpathTestCreature* attacker = CreateSmartCreature(333, 99333, TEST_FACTION_HOSTILE_TO_ALL);
+    helper->SetIsCombatDisallowed(false);
+    ally->SetIsCombatDisallowed(false);
+    attacker->SetIsCombatDisallowed(false);
+    helper->Relocate(0.0f, 0.0f, 0.0f);
+    ally->Relocate(0.0f, 10.0f, 0.0f);
+    attacker->Relocate(0.0f, 10.0f, 0.0f);
+    helper->AIM_Initialize(new SmartAI(helper));
+    ally->AIM_Initialize(new SmartAI(ally));
+    attacker->AIM_Initialize(new SmartAI(attacker));
+
+    // Friendly-mask-only SmartAI without CAN_ASSIST has IsMoveInLineOfSightDisabled() == true
+    ASSERT_TRUE(helper->IsMoveInLineOfSightDisabled());
+    ASSERT_FALSE(helper->IsMoveInLineOfSightStrictlyDisabled());
+
+    // Out-of-combat attacker at 10 yd is ignored
+    helper->AI()->MoveInLineOfSight_Safe(attacker);
+    EXPECT_EQ(helper->GetVictim(), nullptr);
+
+    // Attacker fighting ally at 10 yd (> 5 yd ATTACK_DISTANCE, within aggro range) triggers normal assist
+    attacker->Attack(ally, true);
+    ASSERT_TRUE(attacker->IsInCombat());
+    helper->AI()->MoveInLineOfSight_Safe(attacker);
+    EXPECT_EQ(helper->GetVictim(), attacker);
 }
