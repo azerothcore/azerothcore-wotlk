@@ -31,6 +31,7 @@
 #include "Log.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -2266,8 +2267,21 @@ void Group::UpdateLooterGuid(WorldObject* pLootedObject, bool ifneed)
     }
 }
 
-GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* bgTemplate, BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 /*MaxPlayerCount*/, bool isRated, uint32 arenaSlot)
+GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* bgTemplate,
+    BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 /*MaxPlayerCount*/, bool isRated,
+    uint32 arenaSlot, ObjectGuid* blockerGuid /*= nullptr*/)
 {
+    auto fail = [blockerGuid](GroupJoinBattlegroundResult result, ObjectGuid guid)
+    {
+        if (blockerGuid)
+            *blockerGuid = guid;
+
+        return result;
+    };
+
+    if (blockerGuid)
+        *blockerGuid = ObjectGuid::Empty;
+
     // check if this group is LFG group
     if (isLFGGroup())
         return ERR_LFG_CANT_USE_BATTLEGROUND;
@@ -2287,10 +2301,15 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
 
     PvPDifficultyEntry const* bracketEntry = GetBattlegroundBracketByLevel(bgTemplate->GetMapId(), reference->GetLevel());
     if (!bracketEntry)
-        return ERR_BATTLEGROUND_JOIN_FAILED;
+        return fail(ERR_BATTLEGROUND_JOIN_FAILED, reference->GetGUID());
 
-    uint32 arenaTeamId = reference->GetArenaTeamId(arenaSlot);
-    TeamId teamId = reference->GetTeamId();
+    // The member that differs from the leader is the one to name, not the first one of the list
+    Player* leader = ObjectAccessor::FindConnectedPlayer(GetLeaderGUID());
+    if (!leader || leader->GetGroup() != this)
+        leader = reference;
+
+    uint32 arenaTeamId = leader->GetArenaTeamId(arenaSlot);
+    TeamId teamId = leader->GetTeamId();
 
     BattlegroundQueueTypeId bgQueueTypeIdRandom = BattlegroundMgr::BGQueueTypeId(BATTLEGROUND_RB, 0);
 
@@ -2305,15 +2324,15 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
             return ERR_BATTLEGROUND_JOIN_FAILED;
 
         if (!sScriptMgr->CanGroupJoinBattlegroundQueue(this, member, bgTemplate, MinPlayerCount, isRated, arenaSlot))
-            return ERR_BATTLEGROUND_JOIN_FAILED;
+            return fail(ERR_BATTLEGROUND_JOIN_FAILED, member->GetGUID());
 
         // don't allow cross-faction groups to join queue
         if (member->GetTeamId() != teamId && !sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP))
-            return ERR_BATTLEGROUND_JOIN_TIMED_OUT;
+            return fail(ERR_BATTLEGROUND_JOIN_TIMED_OUT, member->GetGUID());
 
         // don't let join rated matches if the arena team id doesn't match
         if (isRated && member->GetArenaTeamId(arenaSlot) != arenaTeamId)
-            return ERR_BATTLEGROUND_JOIN_FAILED;
+            return fail(ERR_BATTLEGROUND_JOIN_FAILED, member->GetGUID());
 
         // not in the same battleground level braket, don't let join
         PvPDifficultyEntry const* memberBracketEntry = GetBattlegroundBracketByLevel(bracketEntry->mapId, member->GetLevel());
@@ -2331,7 +2350,7 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
 
         // pussywizard: prevent joining when any member is in bg/arena
         if (member->InBattleground())
-            return ERR_BATTLEGROUND_JOIN_FAILED;
+            return fail(ERR_BATTLEGROUND_JOIN_FAILED, member->GetGUID());
 
         // pussywizard: check for free slot, this is actually ensured before calling this function, but just in case
         if (!member->HasFreeBattlegroundQueueId())
@@ -2339,7 +2358,7 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
 
         // don't let join if someone from the group is already in that bg queue
         if (member->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeId))
-            return ERR_BATTLEGROUND_JOIN_FAILED;
+            return fail(ERR_BATTLEGROUND_JOIN_FAILED, member->GetGUID());
 
         // don't let join if someone from the group is in bg queue random
         if (member->InBattlegroundQueueForBattlegroundQueueType(bgQueueTypeIdRandom))
@@ -2354,7 +2373,7 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
             return ERR_GROUP_JOIN_BATTLEGROUND_FAIL;
 
         if (!member->GetBGAccessByLevel(bgTemplate->GetBgTypeID()))
-            return ERR_BATTLEGROUND_JOIN_TIMED_OUT;
+            return fail(ERR_BATTLEGROUND_JOIN_TIMED_OUT, member->GetGUID());
 
         if (member->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME)) // Assumed to only apply to full restriction rather than partial
             return ERR_GROUP_JOIN_BATTLEGROUND_FAIL; // ERR_ARENA_EXPIRED_CAIS does not seem to be a result, so using this error instead
@@ -2382,13 +2401,13 @@ GroupJoinBattlegroundResult Group::CanJoinBattlegroundQueue(Battleground const* 
                     if (queue.GetPlayerGroupInfoData(teamMember->GetGUID(), &ginfo))
                     {
                         if (ginfo.IsRated)
-                            return ERR_BATTLEGROUND_JOIN_FAILED;
+                            return fail(ERR_BATTLEGROUND_JOIN_FAILED, teamMember->GetGUID());
                     }
                 }
                 //are they currently in an arena match?
                 Battleground* bg = teamMember->GetBattleground(false);
                 if (bg && bg->isRated() && bg->GetMinPlayersPerTeam() == MinPlayerCount)
-                    return ERR_BATTLEGROUND_JOIN_FAILED;
+                    return fail(ERR_BATTLEGROUND_JOIN_FAILED, teamMember->GetGUID());
             }
         }
     }
