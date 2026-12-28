@@ -1272,6 +1272,7 @@ struct BG_AV_PatrolInfo
 
 BG_AV_PatrolInfo const BG_AV_Patrols[] =
 {
+    { 63,  1205101 }, // Frostwolf Legionnaire, Frostwolf Village
     { 68,  1212701 }, // Stormpike Guardsman, road to the bridge
     { 71,  1212702 }, // Stormpike Guardsman, Stonehearth road
     { 76,  1212703 }, // Stormpike Guardsman, Dun Baldar slope
