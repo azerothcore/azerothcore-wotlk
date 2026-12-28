@@ -351,6 +351,20 @@ Creature* BattlegroundAV::AddAVCreature(uint16 cinfoid, uint16 type)
         creature->GetMotionMaster()->Initialize();
     }
 
+    if (isStatic)
+    {
+        for (BG_AV_PatrolInfo const& patrol : BG_AV_Patrols)
+        {
+            if (patrol.StaticPlace == type)
+            {
+                creature->LoadPath(patrol.PathId);
+                creature->SetDefaultMovementType(WAYPOINT_MOTION_TYPE);
+                creature->GetMotionMaster()->Initialize();
+                break;
+            }
+        }
+    }
+
     uint32 triggerSpawnID = 0;
     uint32 newFaction = 0;
     if (creature->GetEntry() == BG_AV_CreatureInfo[AV_NPC_A_CAPTAIN])
