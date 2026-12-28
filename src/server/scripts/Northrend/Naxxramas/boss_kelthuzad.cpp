@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameTime.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
@@ -30,11 +31,10 @@ enum Yells
     SAY_SLAY                                = 8,
     SAY_DEATH                               = 9,
     SAY_CHAIN                               = 10,
-    SAY_FROST_BLAST                         = 11,
+    // groups 11 (Frost Blast) and 15 (Detonate Mana) are never said in the sniffs
     SAY_REQUEST_AID                         = 12,
     EMOTE_PHASE_TWO                         = 13,
     SAY_SUMMON_MINIONS                      = 14,
-    SAY_SPECIAL                             = 15,
 
     EMOTE_GUARDIAN_FLEE                     = 0,
     EMOTE_GUARDIAN_APPEAR                   = 1
@@ -50,14 +50,17 @@ enum Spells
     SPELL_DETONATE_MANA                     = 27819,
     SPELL_MANA_DETONATION_DAMAGE            = 27820,
     SPELL_FROST_BLAST                       = 27808,
-    SPELL_CHAINS_OF_KELTHUZAD               = 28410, // 28408 script effect
+    SPELL_CHAINS_OF_KELTHUZAD_SCRIPT        = 28408,
+    SPELL_CHAINS_OF_KELTHUZAD               = 28410,
     SPELL_BERSERK                           = 28498,
     SPELL_KELTHUZAD_CHANNEL                 = 29423,
+    SPELL_TRANSFORM_VISUAL                  = 24085,
 
     // Minions
     SPELL_FRENZY                            = 28468,
     SPELL_MORTAL_WOUND                      = 28467,
-    SPELL_BLOOD_TAP                         = 28470
+    SPELL_BLOOD_TAP                         = 28470,
+    SPELL_CLEAR_ALL                         = 28471
 };
 
 enum Misc
@@ -67,10 +70,15 @@ enum Misc
     NPC_SOUL_WEAVER                         = 16429,
     NPC_GUARDIAN_OF_ICECROWN                = 16441,
 
-    ACTION_CALL_HELP_ON                     = 1,
-    ACTION_CALL_HELP_OFF                    = 2,
+    // phase 1 packs in the alcoves
+    NPC_PACK_SOLDIER_OF_THE_FROZEN_WASTES   = 23561,
+    NPC_PACK_UNSTOPPABLE_ABOMINATION        = 23562,
+    NPC_PACK_SOUL_WEAVER                    = 23563,
+
     ACTION_SECOND_PHASE                     = 3,
-    ACTION_GUARDIANS_OFF                    = 4
+    ACTION_GUARDIANS_OFF                    = 4,
+
+    GROUP_PACKS                             = 1
 };
 
 enum Event
@@ -91,7 +99,7 @@ enum Event
     EVENT_SUMMON_GUARDIAN_OF_ICECROWN       = 13,
     EVENT_FLOOR_CHANGE                      = 14,
     EVENT_ENRAGE                            = 15,
-    EVENT_SPAWN_POOL                        = 16,
+    EVENT_AGGRO_YELL                        = 16,
 
     // Minions
     EVENT_MINION_FRENZY                     = 17,
@@ -99,35 +107,56 @@ enum Event
     EVENT_MINION_BLOOD_TAP                  = 19
 };
 
-const Position SummonGroups[12] =
+// The 6 alcoves and the gate, where the phase 1 waves come in
+Position const WaveSpawnPositions[7] =
 {
-    // Portals
-    {3783.272705f, -5062.697266f, 143.711203f, 3.617599f}, // LEFT_FAR
-    {3730.291260f, -5027.239258f, 143.956909f, 4.461900f}, // LEFT_MIDDLE
-    {3683.868652f, -5057.281250f, 143.183884f, 5.237086f}, // LEFT_NEAR
-    {3759.355225f, -5174.128418f, 143.802383f, 2.170104f}, // RIGHT_FAR
-    {3700.724365f, -5185.123047f, 143.928024f, 1.309310f}, // RIGHT_MIDDLE
-    {3665.121094f, -5138.679199f, 143.183212f, 0.604023f}, // RIGHT_NEAR
-
-    // Middle
-    {3769.34f, -5071.80f, 143.2082f, 3.658f},
-    {3729.78f, -5043.56f, 143.3867f, 4.475f},
-    {3682.75f, -5055.26f, 143.1848f, 5.295f},
-    {3752.58f, -5161.82f, 143.2944f, 2.126f},
-    {3702.83f, -5171.70f, 143.4356f, 1.305f},
-    {3665.30f, -5141.55f, 143.1846f, 0.566f}
+    {3768.8533f, -5071.804f,  143.362f,   1.5358897f},
+    {3729.4475f, -5043.6807f, 143.56613f, 4.4777617f},
+    {3682.8013f, -5053.784f,  143.40967f, 5.2786970f},
+    {3653.5088f, -5093.391f,  143.51831f, 6.1316462f},
+    {3664.2449f, -5140.7153f, 143.35222f, 1.8325957f},
+    {3703.9653f, -5170.636f,  143.56581f, 1.4083306f},
+    {3751.1172f, -5159.2383f, 143.38483f, 2.2400470f}
 };
 
-const Position SpawnPool[7] =
+Position const GuardianSpawnPositions[4] =
 {
-    // Portals
-    {3783.272705f, -5062.697266f, 143.711203f, 3.617599f}, // LEFT_FAR
-    {3730.291260f, -5027.239258f, 143.956909f, 4.461900f}, // LEFT_MIDDLE
-    {3683.868652f, -5057.281250f, 143.183884f, 5.237086f}, // LEFT_NEAR
-    {3759.355225f, -5174.128418f, 143.802383f, 2.170104f}, // RIGHT_FAR
-    {3700.724365f, -5185.123047f, 143.928024f, 1.309310f}, // RIGHT_MIDDLE
-    {3665.121094f, -5138.679199f, 143.183212f, 0.604023f}, // RIGHT_NEAR
-    {3651.729980f, -5092.620117f, 143.380005f, 6.050000f} // GATE
+    {3759.6204f, -5172.7856f, 143.91783f, 5.1487212f},
+    {3777.2131f, -5066.177f,  143.72453f, 4.0936856f},
+    {3700.7004f, -5182.3716f, 144.00056f, 1.4947373f},
+    {3732.5977f, -5028.0303f, 144.11754f, 4.5832615f}
+};
+
+static constexpr uint8 WaveSoldierCount       = 71;
+// creature_summon_groups 1-21: 7 alcoves x (soldiers, abominations, weaver)
+static constexpr uint8 PackSummonGroupCount   = 21;
+static constexpr uint8 PackBatchCount         = 4;
+static constexpr Milliseconds PackBatchGap    = 5300ms;
+
+// Gap after each wave soldier, the same in every sniffed kill:
+// 7 x 5 s, 4.45 s, 9 x 4 s, 3.45 s, 12 x 3 s, 3.45 s, then 2 s
+Milliseconds GetSoldierGap(uint8 soldiersSummoned)
+{
+    if (soldiersSummoned <= 7)
+        return 5000ms;
+    if (soldiersSummoned == 8)
+        return 4450ms;
+    if (soldiersSummoned <= 17)
+        return 4000ms;
+    if (soldiersSummoned == 18)
+        return 3450ms;
+    if (soldiersSummoned <= 30)
+        return 3000ms;
+    if (soldiersSummoned == 31)
+        return 3450ms;
+    return 2000ms;
+}
+
+// Abominations and Soul Weavers: each on its own timer, first one of these after the first soldier, then the gaps below
+std::array<Milliseconds, 6> const AbominationWeaverFirst = { 9200ms, 14500ms, 19700ms, 25000ms, 30300ms, 35500ms };
+std::array<Milliseconds, 8> const AbominationWeaverGaps =
+{
+    30000ms, 30000ms, 20600ms, 20000ms, 20000ms, 20000ms, 16000ms, 15000ms
 };
 
 class boss_kelthuzad : public CreatureScript
@@ -142,81 +171,41 @@ public:
 
     struct boss_kelthuzadAI : public BossAI
     {
-        explicit boss_kelthuzadAI(Creature* c) : BossAI(c, BOSS_KELTHUZAD), summons(me)
+        explicit boss_kelthuzadAI(Creature* c) : BossAI(c, BOSS_KELTHUZAD)
         {}
 
-        EventMap events;
-        SummonList summons;
-
-        float NormalizeOrientation(float o)
+        void SummonWaveAdd(uint32 entry)
         {
-            return std::fmod(o, 2.0f * static_cast<float>(M_PI)); // Only positive values will be passed
+            Position const& pos = WaveSpawnPositions[urand(0, 6)];
+            if (Creature* cr = me->SummonCreature(entry, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 3000))
+                if (Unit* target = SelectTargetFromPlayerList(100.0f))
+                    cr->AI()->AttackStart(target);
         }
 
-        void SpawnHelpers()
+        void SummonPack(uint8 group)
         {
-            // spawn at gate
-            me->SummonCreature(NPC_UNSTOPPABLE_ABOMINATION, 3656.19f, -5093.78f, 143.33f, 6.08, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000);// abo center
-            me->SummonCreature(NPC_UNSTOPPABLE_ABOMINATION, 3657.94f, -5087.68f, 143.60f, 6.08, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000);// abo left
-            me->SummonCreature(NPC_UNSTOPPABLE_ABOMINATION, 3655.48f, -5100.05f, 143.53f, 6.08, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000);// abo right
-            me->SummonCreature(NPC_SOUL_WEAVER, 3651.73f, -5092.62f, 143.38f, 6.05, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // soul behind
-            me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES, 3660.17f, -5092.45f, 143.37f, 6.07, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // ske front left
-            me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES, 3659.39f, -5096.21f, 143.29f, 6.07, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // ske front right
-            me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES, 3659.29f, -5090.19f, 143.48f, 6.07, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // ske left left
-            me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES, 3657.43f, -5098.03f, 143.41f, 6.07, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // ske right right
-            me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES, 3654.36f, -5090.51f, 143.48f, 6.09, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // ske behind left
-            me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES, 3653.35f, -5095.91f, 143.41f, 6.09, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 2000); // ske right right
-
-            // 6 rooms, 8 soldiers, 3 abominations and 1 weaver in each room | middle positions in table starts from 6
-            for (uint8 i = 6; i < 12; ++i)
-            {
-                for (uint8 j = 0; j < 8; ++j)
-                {
-                    float angle = M_PI * 2 / 8 * j;
-                    me->SummonCreature(NPC_SOLDIER_OF_THE_FROZEN_WASTES, SummonGroups[i].GetPositionX() + 6 * cos(angle), SummonGroups[i].GetPositionY() + 6 * std::sin(angle), SummonGroups[i].GetPositionZ(), SummonGroups[i].GetOrientation(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20000);
-                }
-            }
-            for (uint8 i = 6; i < 12; ++i)
-            {
-                for (uint8 j = 1; j < 4; ++j)
-                {
-                    float dist = j == 2 ? 0.0f : 8.0f; // second in middle
-                    float angle = SummonGroups[i].GetOrientation() + M_PI * 2 / 4 * j;
-                    me->SummonCreature(NPC_UNSTOPPABLE_ABOMINATION, SummonGroups[i].GetPositionX() + dist * cos(angle), SummonGroups[i].GetPositionY() + dist * std::sin(angle), SummonGroups[i].GetPositionZ(), SummonGroups[i].GetOrientation(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20000);
-                }
-            }
-            for (uint8 i = 6; i < 12; ++i)
-            {
-                for (uint8 j = 0; j < 1; ++j)
-                {
-                    float angle = SummonGroups[i].GetOrientation() + M_PI;
-                    me->SummonCreature(NPC_SOUL_WEAVER, SummonGroups[i].GetPositionX() + 6 * cos(angle), SummonGroups[i].GetPositionY() + 6 * std::sin(angle), SummonGroups[i].GetPositionZ() + 0.5f, SummonGroups[i].GetOrientation(), TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20000);
-                }
-            }
-        }
-
-        void SummonHelper(uint32 entry, uint32 count)
-        {
-            for (uint8 i = 0; i < count; ++i)
-            {
-                if (Creature* cr = me->SummonCreature(entry, SpawnPool[urand(0, 6)], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 20000))
-                {
-                    if (Unit* target = SelectTargetFromPlayerList(100.0f))
-                    {
-                        cr->AI()->DoAction(ACTION_CALL_HELP_OFF);
-                        cr->AI()->AttackStart(target);
-                    }
-                }
-            }
+            std::list<TempSummon*> pack;
+            me->SummonCreatureGroup(group, &pack);
+            _packAlive[group - 1] = uint8(pack.size());
+            for (TempSummon* summon : pack)
+                _packGroups[summon->GetGUID()] = group;
         }
 
         void Reset() override
         {
             BossAI::Reset();
-            events.Reset();
-            summons.DespawnAll();
-            me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_DISABLE_MOVE);
-            me->SetReactState(REACT_AGGRESSIVE);
+            _phaseTwo = false;
+            _soldiersSummoned = 0;
+            _abominationsSummoned = 0;
+            _weaversSummoned = 0;
+            _guardiansSummoned = 0;
+            _lastFissureOrFrostBlast = 0ms;
+            _packGroups.clear();
+            _packAlive.fill(0);
+            // can't be targeted or attacked until phase 2
+            me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+            me->SetImmuneToPC(true);
+            me->SetReactState(REACT_PASSIVE);
             if (GameObject* go = instance->GetGameObject(DATA_KELTHUZAD_FLOOR))
             {
                 go->SetPhaseMask(1, true);
@@ -236,12 +225,6 @@ public:
                 go->SetGoState(GO_STATE_READY);
         }
 
-        void EnterEvadeMode(EvadeReason why) override
-        {
-            me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_DISABLE_MOVE);
-            ScriptedAI::EnterEvadeMode(why);
-        }
-
         void KilledUnit(Unit* who) override
         {
             if (!who->IsPlayer())
@@ -253,36 +236,38 @@ public:
 
         void JustDied(Unit*  killer) override
         {
+            // every Guardian flees; take them off the summon list so they aren't despawned with the rest
+            auto isGuardian = [](ObjectGuid const& guid) { return guid.GetEntry() == NPC_GUARDIAN_OF_ICECROWN; };
+            summons.DoAction(ACTION_GUARDIANS_OFF, isGuardian);
+            summons.RemoveIf(isGuardian);
             BossAI::JustDied(killer);
-            summons.DoAction(ACTION_GUARDIANS_OFF);
-            if (Creature* guardian = summons.GetCreatureWithEntry(NPC_GUARDIAN_OF_ICECROWN))
-            {
-                guardian->AI()->Talk(EMOTE_GUARDIAN_FLEE);
-            }
             Talk(SAY_DEATH);
         }
 
         void MoveInLineOfSight(Unit* who) override
         {
-            if (!me->IsInCombat() && who->IsPlayer() && who->IsAlive() && me->GetDistance(who) <= 50.0f)
-                AttackStart(who);
+            if (!me->IsEngaged() && who->IsPlayer() && who->IsAlive() && me->GetDistance(who) <= 50.0f)
+                DoZoneInCombat();
         }
 
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);
             Talk(SAY_SUMMON_MINIONS);
-            me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_DISABLE_MOVE);
-            me->RemoveAllAttackers();
-            me->SetTarget();
-            me->SetReactState(REACT_PASSIVE);
             me->CastSpell(me, SPELL_KELTHUZAD_CHANNEL, false);
-            events.ScheduleEvent(EVENT_SPAWN_POOL, 5s);
-            events.ScheduleEvent(EVENT_SUMMON_SOLDIER, 6400ms);
-            events.ScheduleEvent(EVENT_SUMMON_UNSTOPPABLE_ABOMINATION, 10s);
-            events.ScheduleEvent(EVENT_SUMMON_SOUL_WEAVER, 12s);
-            events.ScheduleEvent(EVENT_PHASE_2, 228s);
+            events.ScheduleEvent(EVENT_SUMMON_SOLDIER, 5100ms, 23400ms);
             events.ScheduleEvent(EVENT_ENRAGE, 15min);
+
+            // each alcove's soldiers, abominations and weaver come in one of 4 batches, 5.3 s apart
+            Milliseconds const firstBatch = randtime(500ms, 2200ms);
+            for (uint8 group = 1; group <= PackSummonGroupCount; ++group)
+            {
+                Milliseconds const batch = firstBatch + PackBatchGap * urand(0, PackBatchCount - 1);
+                scheduler.Schedule(batch, GROUP_PACKS, [this, group](TaskContext /*context*/)
+                {
+                    SummonPack(group);
+                });
+            }
 
             if (GameObject* go = instance->GetGameObject(DATA_KELTHUZAD_FLOOR))
             {
@@ -294,14 +279,35 @@ public:
         void JustSummoned(Creature* cr) override
         {
             summons.Summon(cr);
-            if (!cr->IsInCombat())
+            switch (cr->GetEntry())
             {
-                cr->GetMotionMaster()->MoveRandom(5);
+                case NPC_PACK_SOLDIER_OF_THE_FROZEN_WASTES:
+                case NPC_PACK_UNSTOPPABLE_ABOMINATION:
+                case NPC_PACK_SOUL_WEAVER:
+                    cr->GetMotionMaster()->MoveRandom(3.0f);
+                    break;
+                case NPC_GUARDIAN_OF_ICECROWN:
+                    cr->SetHomePosition(cr->GetPosition());
+                    break;
+                default:
+                    break;
             }
-            if (cr->GetEntry() == NPC_GUARDIAN_OF_ICECROWN)
-            {
-                cr->SetHomePosition(cr->GetPositionX(), cr->GetPositionY(), cr->GetPositionZ(), cr->GetOrientation());
-            }
+        }
+
+        void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
+        {
+            auto itr = _packGroups.find(summon->GetGUID());
+            if (itr == _packGroups.end())
+                return;
+
+            uint8 const group = itr->second;
+            _packGroups.erase(itr);
+            // once a whole group is dead, it comes back in full
+            if (--_packAlive[group - 1] == 0)
+                scheduler.Schedule(10100ms, 16600ms, GROUP_PACKS, [this, group](TaskContext /*context*/)
+                {
+                    SummonPack(group);
+                });
         }
 
         void UpdateAI(uint32 diff) override
@@ -310,12 +316,9 @@ public:
                 return;
 
             events.Update(diff);
-            if (!me->HasAura(SPELL_KELTHUZAD_CHANNEL))
-            {
-                if (me->HasUnitState(UNIT_STATE_CASTING))
-                    return;
-            }
+            scheduler.Update(diff);
 
+            // Kel'Thuzad's instants cut his Frostbolt short, so nothing here waits for a cast to end
             switch (events.ExecuteEvent())
             {
                 case EVENT_FLOOR_CHANGE:
@@ -326,77 +329,93 @@ public:
                         go->SetPhaseMask(2, true);
                     }
                     break;
-                case EVENT_SPAWN_POOL:
-                    SpawnHelpers();
-                    break;
                 case EVENT_SUMMON_SOLDIER:
-                    SummonHelper(NPC_SOLDIER_OF_THE_FROZEN_WASTES, 1);
-                    events.Repeat(3100ms);
+                    SummonWaveAdd(NPC_SOLDIER_OF_THE_FROZEN_WASTES);
+                    if (++_soldiersSummoned == 1)
+                    {
+                        events.ScheduleEvent(EVENT_SUMMON_UNSTOPPABLE_ABOMINATION,
+                            Acore::Containers::SelectRandomContainerElement(AbominationWeaverFirst));
+                        events.ScheduleEvent(EVENT_SUMMON_SOUL_WEAVER,
+                            Acore::Containers::SelectRandomContainerElement(AbominationWeaverFirst));
+                    }
+
+                    if (_soldiersSummoned < WaveSoldierCount)
+                        events.Repeat(GetSoldierGap(_soldiersSummoned));
+                    else
+                        events.ScheduleEvent(EVENT_AGGRO_YELL, 900ms, 1200ms);
                     break;
                 case EVENT_SUMMON_UNSTOPPABLE_ABOMINATION:
-                    SummonHelper(NPC_UNSTOPPABLE_ABOMINATION, 1);
-                    events.Repeat(18s + 500ms);
+                    SummonWaveAdd(NPC_UNSTOPPABLE_ABOMINATION);
+                    if (_abominationsSummoned < AbominationWeaverGaps.size())
+                        events.Repeat(AbominationWeaverGaps[_abominationsSummoned++]);
                     break;
                 case EVENT_SUMMON_SOUL_WEAVER:
-                    SummonHelper(NPC_SOUL_WEAVER, 1);
-                    events.Repeat(30s);
+                    SummonWaveAdd(NPC_SOUL_WEAVER);
+                    if (_weaversSummoned < AbominationWeaverGaps.size())
+                        events.Repeat(AbominationWeaverGaps[_weaversSummoned++]);
+                    break;
+                case EVENT_AGGRO_YELL:
+                    Talk(SAY_AGGRO);
+                    scheduler.CancelGroup(GROUP_PACKS);
+                    summons.DespawnEntry(NPC_PACK_SOLDIER_OF_THE_FROZEN_WASTES);
+                    summons.DespawnEntry(NPC_PACK_UNSTOPPABLE_ABOMINATION);
+                    summons.DespawnEntry(NPC_PACK_SOUL_WEAVER);
+                    _packGroups.clear();
+                    events.ScheduleEvent(EVENT_PHASE_2, 14800ms, 16000ms);
                     break;
                 case EVENT_PHASE_2:
                     Talk(EMOTE_PHASE_TWO);
-                    Talk(SAY_AGGRO);
                     events.Reset();
                     summons.DoAction(ACTION_SECOND_PHASE);
-                    me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_DISABLE_MOVE);
-                    me->GetMotionMaster()->MoveChase(me->GetVictim());
+                    _phaseTwo = true;
                     me->RemoveAura(SPELL_KELTHUZAD_CHANNEL);
+                    me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+                    me->SetImmuneToPC(false);
                     me->SetReactState(REACT_AGGRESSIVE);
-                    events.ScheduleEvent(EVENT_FROST_BOLT_SINGLE, 2s, 10s);
-                    events.ScheduleEvent(EVENT_FROST_BOLT_MULTI, 15s, 30s);
-                    events.ScheduleEvent(EVENT_DETONATE_MANA, 30s);
+                    events.ScheduleEvent(EVENT_FROST_BOLT_SINGLE, 5600ms, 15300ms);
+                    events.ScheduleEvent(EVENT_FROST_BOLT_MULTI, 15800ms);
+                    events.ScheduleEvent(EVENT_DETONATE_MANA, RAID_MODE(31500ms, 20600ms), RAID_MODE(54200ms, 35200ms));
                     events.ScheduleEvent(EVENT_PHASE_3, 1s);
-                    events.ScheduleEvent(EVENT_SHADOW_FISSURE, 25s);
-                    events.ScheduleEvent(EVENT_FROST_BLAST, 45s);
+                    events.ScheduleEvent(EVENT_SHADOW_FISSURE, 10500ms, 14100ms);
+                    events.ScheduleEvent(EVENT_FROST_BLAST, RAID_MODE(37200ms, 30400ms), RAID_MODE(49300ms, 68000ms));
                     if (Is25ManRaid())
                     {
-                        events.ScheduleEvent(EVENT_CHAINS, 90s);
+                        events.ScheduleEvent(EVENT_CHAINS, 24200ms, 94700ms);
                     }
                     break;
                 case EVENT_ENRAGE:
                     me->CastSpell(me, SPELL_BERSERK, true);
                     break;
                 case EVENT_FROST_BOLT_SINGLE:
-                    me->CastSpell(me->GetVictim(), SPELL_FROST_BOLT_SINGLE, false);
-                    events.Repeat(2s, 10s);
+                    DoCastVictim(SPELL_FROST_BOLT_SINGLE);
+                    events.Repeat(2400ms, 4800ms);
                     break;
                 case EVENT_FROST_BOLT_MULTI:
-                    me->CastSpell(me, SPELL_FROST_BOLT_MULTI, false);
-                    events.Repeat(15s, 30s);
+                    // on a fixed cadence, but skipped when Shadow Fissure or Frost Blast went out in the last 5 s
+                    if (GameTime::GetGameTimeMS() - _lastFissureOrFrostBlast >= 5s)
+                        me->CastSpell(me, SPELL_FROST_BOLT_MULTI, false);
+                    events.Repeat(15800ms);
                     break;
                 case EVENT_SHADOW_FISSURE:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true))
                     {
                         me->CastSpell(target, SPELL_SHADOW_FISURE, false);
+                        _lastFissureOrFrostBlast = GameTime::GetGameTimeMS();
                     }
-                    events.Repeat(25s);
+                    events.Repeat(10900ms, 19400ms);
                     break;
                 case EVENT_FROST_BLAST:
-                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0, true, RAID_MODE(false, true)))
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0, true, false))
                     {
                         me->CastSpell(target, SPELL_FROST_BLAST, false);
+                        _lastFissureOrFrostBlast = GameTime::GetGameTimeMS();
                     }
-                    Talk(SAY_FROST_BLAST);
-                    events.Repeat(45s);
+                    events.Repeat(30300ms, RAID_MODE(55800ms, 66800ms));
                     break;
                 case EVENT_CHAINS:
-                    for (uint8 i = 0; i < 3; ++i)
-                    {
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 200, true, false, -SPELL_CHAINS_OF_KELTHUZAD))
-                        {
-                            me->CastSpell(target, SPELL_CHAINS_OF_KELTHUZAD, true);
-                        }
-                    }
+                    DoCastSelf(SPELL_CHAINS_OF_KELTHUZAD_SCRIPT);
                     Talk(SAY_CHAIN);
-                    events.Repeat(90s);
+                    events.Repeat(64300ms, 146900ms);
                     break;
                 case EVENT_DETONATE_MANA:
                     {
@@ -418,17 +437,16 @@ public:
                             auto itr = unitList.begin();
                             advance(itr, urand(0, unitList.size() - 1));
                             me->CastSpell(*itr, SPELL_DETONATE_MANA, false);
-                            Talk(SAY_SPECIAL);
                         }
-                        events.Repeat(30s);
+                        events.Repeat(RAID_MODE(30300ms, 20600ms), RAID_MODE(44900ms, 35200ms));
                         break;
                     }
                 case EVENT_PHASE_3:
                     if (me->HealthBelowPct(45))
                     {
+                        DoCastSelf(SPELL_TRANSFORM_VISUAL, true);
                         Talk(SAY_REQUEST_AID);
-                        events.DelayEvents(5500ms);
-                        events.ScheduleEvent(EVENT_P3_LICH_KING_SAY, 5s);
+                        events.ScheduleEvent(EVENT_P3_LICH_KING_SAY, 3200ms, 4700ms);
                         if (GameObject* go = instance->GetGameObject(DATA_KELTHUZAD_PORTAL_1))
                             go->SetGoState(GO_STATE_ACTIVE);
 
@@ -446,26 +464,39 @@ public:
                     events.Repeat(1s);
                     break;
                 case EVENT_P3_LICH_KING_SAY:
-                {
                     if (Creature* cr = instance->GetCreature(DATA_LICH_KING_BOSS))
                         cr->AI()->Talk(SAY_ANSWER_REQUEST);
 
-                    for (uint8 i = 0 ; i < RAID_MODE(2, 4); ++i)
-                        events.ScheduleEvent(EVENT_SUMMON_GUARDIAN_OF_ICECROWN, Milliseconds(10000 + (i * 5000)));
-
+                    events.ScheduleEvent(EVENT_SUMMON_GUARDIAN_OF_ICECROWN, 5000ms, 11400ms);
                     break;
-                }
                 case EVENT_SUMMON_GUARDIAN_OF_ICECROWN:
-                    if (Creature* cr = me->SummonCreature(NPC_GUARDIAN_OF_ICECROWN, SpawnPool[RAND(0, 1, 3, 4)]))
+                {
+                    Position const& pos = GuardianSpawnPositions[urand(0, 3)];
+                    if (Creature* cr = me->SummonCreature(NPC_GUARDIAN_OF_ICECROWN, pos))
                     {
                         cr->AI()->Talk(EMOTE_GUARDIAN_APPEAR);
                         cr->AI()->AttackStart(me->GetVictim());
                     }
+
+                    if (++_guardiansSummoned < RAID_MODE(2, 4))
+                        events.Repeat(6300ms, 6650ms);
                     break;
+                }
             }
-            if (!me->HasUnitFlag(UNIT_FLAG_DISABLE_MOVE))
+
+            if (_phaseTwo)
                 DoMeleeAttackIfReady();
         }
+
+    private:
+        bool _phaseTwo;
+        uint8 _soldiersSummoned;
+        uint8 _abominationsSummoned;
+        uint8 _weaversSummoned;
+        uint8 _guardiansSummoned;
+        Milliseconds _lastFissureOrFrostBlast;
+        std::unordered_map<ObjectGuid, uint8> _packGroups;
+        std::array<uint8, PackSummonGroupCount> _packAlive;
     };
 };
 
@@ -484,26 +515,21 @@ public:
         explicit boss_kelthuzad_minionAI(Creature* c) : ScriptedAI(c) { }
 
         EventMap events;
-        bool callHelp{};
+
+        bool IsAbomination() const
+        {
+            return me->GetEntry() == NPC_UNSTOPPABLE_ABOMINATION || me->GetEntry() == NPC_PACK_UNSTOPPABLE_ABOMINATION;
+        }
 
         void Reset() override
         {
             me->SetNoCallAssistance(true);
-            callHelp = true;
             events.Reset();
         }
 
         void DoAction(int32 param) override
         {
-            if (param == ACTION_CALL_HELP_ON)
-            {
-                callHelp = true;
-            }
-            else if (param == ACTION_CALL_HELP_OFF)
-            {
-                callHelp = false;
-            }
-            else if (param == ACTION_SECOND_PHASE)
+            if (param == ACTION_SECOND_PHASE)
             {
                 if (!me->IsInCombat())
                 {
@@ -512,11 +538,14 @@ public:
             }
             if (param == ACTION_GUARDIANS_OFF)
             {
-                me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+                // flees to where it came in, then vanishes
                 me->RemoveAllAuras();
-                EnterEvadeMode();
-                me->SetPosition(me->GetHomePosition());
+                DoCastSelf(SPELL_CLEAR_ALL, true);
+                Talk(EMOTE_GUARDIAN_FLEE);
+                me->SetReactState(REACT_PASSIVE);
+                me->SetImmuneToPC(true);
+                me->GetMotionMaster()->MovePoint(0, me->GetHomePosition());
+                me->DespawnOrUnsummon(7s);
             }
         }
 
@@ -530,28 +559,14 @@ public:
 
         void JustDied(Unit* /*killer*/) override
         {
-            if (me->GetEntry() == NPC_UNSTOPPABLE_ABOMINATION)
+            if (IsAbomination())
                 me->GetInstanceScript()->SetData(DATA_ABOMINATION_KILLED, 0);
         }
 
         void AttackStart(Unit* who) override
         {
             ScriptedAI::AttackStart(who);
-            if (callHelp)
-            {
-                std::list<Creature*> targets;
-                me->GetCreaturesWithEntryInRange(targets, 15.0f, me->GetEntry());
-                for (std::list<Creature*>::const_iterator itr = targets.begin(); itr != targets.end(); ++itr)
-                {
-                    if ((*itr)->GetGUID() != me->GetGUID())
-                    {
-                        (*itr)->ToCreature()->AI()->DoAction(ACTION_CALL_HELP_OFF);
-                        (*itr)->ToCreature()->AI()->AttackStart(who);
-                    }
-                }
-            }
-
-            if (me->GetEntry() != NPC_UNSTOPPABLE_ABOMINATION && me->GetEntry() != NPC_GUARDIAN_OF_ICECROWN)
+            if (!IsAbomination() && me->GetEntry() != NPC_GUARDIAN_OF_ICECROWN)
             {
                 me->AddThreat(who, 1000000.0f);
             }
@@ -560,14 +575,14 @@ public:
         void JustEngagedWith(Unit*  /*who*/) override
         {
             me->SetInCombatWithZone();
-            if (me->GetEntry() == NPC_UNSTOPPABLE_ABOMINATION)
+            if (IsAbomination())
             {
                 events.ScheduleEvent(EVENT_MINION_FRENZY, 1s);
-                events.ScheduleEvent(EVENT_MINION_MORTAL_WOUND, 5s);
+                events.ScheduleEvent(EVENT_MINION_MORTAL_WOUND, 1200ms, 4800ms);
             }
             else if (me->GetEntry() == NPC_GUARDIAN_OF_ICECROWN)
             {
-                events.ScheduleEvent(EVENT_MINION_BLOOD_TAP, 15s);
+                events.ScheduleEvent(EVENT_MINION_BLOOD_TAP, 1s, 11s);
             }
         }
 
@@ -575,14 +590,6 @@ public:
         {
             if (who->IsPlayer())
                 me->GetInstanceScript()->StorePersistentData(PERSISTENT_DATA_IMMORTAL_FAIL, 1);
-        }
-
-        void JustReachedHome() override
-        {
-            if (me->GetEntry() == NPC_GUARDIAN_OF_ICECROWN)
-            {
-                me->DespawnOrUnsummon();
-            }
         }
 
         void UpdateAI(uint32 diff) override
@@ -598,7 +605,7 @@ public:
             {
                 case EVENT_MINION_MORTAL_WOUND:
                     me->CastSpell(me->GetVictim(), SPELL_MORTAL_WOUND, false);
-                    events.Repeat(15s);
+                    events.Repeat(8100ms, 11400ms);
                     break;
                 case EVENT_MINION_FRENZY:
                     if (me->HealthBelowPct(35))
@@ -610,12 +617,41 @@ public:
                     break;
                 case EVENT_MINION_BLOOD_TAP:
                     me->CastSpell(me->GetVictim(), SPELL_BLOOD_TAP, false);
-                    events.Repeat(15s);
+                    events.Repeat(15500ms, 23s);
                     break;
             }
             DoMeleeAttackIfReady();
         }
     };
+};
+
+// 28408 - Chains of Kel'Thuzad
+class spell_kelthuzad_chains_of_kelthuzad : public SpellScript
+{
+    PrepareSpellScript(spell_kelthuzad_chains_of_kelthuzad);
+
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_CHAINS_OF_KELTHUZAD });
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Creature* caster = GetCaster()->ToCreature();
+        if (!caster || !caster->IsAIEnabled)
+            return;
+
+        // two players, never the tank
+        std::list<Unit*> targets;
+        caster->AI()->SelectTargetList(targets, 2, SelectTargetMethod::Random, 0, 200.0f, true, false, -SPELL_CHAINS_OF_KELTHUZAD);
+        for (Unit* target : targets)
+            caster->CastSpell(target, SPELL_CHAINS_OF_KELTHUZAD, true);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_kelthuzad_chains_of_kelthuzad::HandleScript, EFFECT_0, SPELL_EFFECT_SCRIPT_EFFECT);
+    }
 };
 
 class spell_kelthuzad_frost_blast : public SpellScript
@@ -707,6 +743,7 @@ void AddSC_boss_kelthuzad()
 {
     new boss_kelthuzad();
     new boss_kelthuzad_minion();
+    RegisterSpellScript(spell_kelthuzad_chains_of_kelthuzad);
     RegisterSpellScript(spell_kelthuzad_frost_blast);
     RegisterSpellScript(spell_kelthuzad_detonate_mana_aura);
     RegisterSpellScript(spell_kelthuzad_void_blast);

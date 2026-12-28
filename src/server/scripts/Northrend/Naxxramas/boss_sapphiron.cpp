@@ -40,6 +40,7 @@ enum Spells
     SPELL_SUMMON_BLIZZARD           = 28560,
     SPELL_LIFE_DRAIN                = 28542,
     SPELL_BERSERK                   = 26662,
+    SPELL_ACHIEVEMENT_CHECK         = 60539,
 
     // Ice block
     SPELL_ICEBOLT_CAST              = 28526,
@@ -75,7 +76,9 @@ enum Events
     EVENT_FLIGHT_SPELL_EXPLOSION    = 10,
     EVENT_LAND                      = 11,
     EVENT_GROUND                    = 12,
-    EVENT_HUNDRED_CLUB              = 13
+    EVENT_HUNDRED_CLUB              = 13,
+    EVENT_FLIGHT_AIR_EMOTE          = 14,
+    EVENT_FLIGHT_BREATH_EMOTE       = 15
 };
 
 class boss_sapphiron : public CreatureScript
@@ -93,14 +96,20 @@ public:
         explicit boss_sapphironAI(Creature* c) : BossAI(c, BOSS_SAPPHIRON)
         {}
 
-        EventMap events;
         uint8 iceboltCount{};
         uint32 spawnTimer{};
+        uint32 birthDelay{};
         GuidList blockList;
-        ObjectGuid currentTarget;
 
         void InitializeAI() override
         {
+            // already killed: no birth when the instance is loaded again
+            if (instance->GetBossState(BOSS_SAPPHIRON) == DONE)
+            {
+                ScriptedAI::InitializeAI();
+                return;
+            }
+
             me->SummonGameObject(GO_SAPPHIRON_BIRTH, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), 0, 0, 0, 0, 0, 0);
             me->SetVisible(false);
             me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
@@ -124,10 +133,8 @@ public:
             if (me->IsVisible())
                 me->SetReactState(REACT_AGGRESSIVE);
 
-            events.Reset();
             iceboltCount = 0;
             spawnTimer = 0;
-            currentTarget.Clear();
             blockList.clear();
             instance->DoRemoveAurasDueToSpellOnPlayers(SPELL_ICEBOLT_IMMUNITY);
 
@@ -179,12 +186,18 @@ public:
             EnterCombatSelfFunction();
             me->CastSpell(me, SPELL_FROST_AURA, true);
             events.ScheduleEvent(EVENT_BERSERK, 15min);
-            events.ScheduleEvent(EVENT_CLEAVE, 5s);
-            events.ScheduleEvent(EVENT_TAIL_SWEEP, 10s);
-            events.ScheduleEvent(EVENT_LIFE_DRAIN, 17s);
-            events.ScheduleEvent(EVENT_BLIZZARD, 17s);
-            events.ScheduleEvent(EVENT_FLIGHT_START, 45s);
-            events.ScheduleEvent(EVENT_HUNDRED_CLUB, 5s);
+            events.ScheduleEvent(EVENT_CLEAVE, 5700ms, 7500ms);
+            events.ScheduleEvent(EVENT_TAIL_SWEEP, RAID_MODE(8100ms, 6200ms), RAID_MODE(11600ms, 14200ms));
+            events.ScheduleEvent(EVENT_LIFE_DRAIN, RAID_MODE(10000ms, 11300ms), RAID_MODE(11700ms, 12300ms));
+            events.ScheduleEvent(EVENT_BLIZZARD, RAID_MODE(16100ms, 10100ms), RAID_MODE(16500ms, 11100ms));
+            ScheduleFlight();
+            events.ScheduleEvent(EVENT_HUNDRED_CLUB, 5000ms, 6500ms);
+        }
+
+        // the walk to the center is part of the sniffed ground phase (47-66 s from the pull or landing to the emote)
+        void ScheduleFlight()
+        {
+            events.ScheduleEvent(EVENT_FLIGHT_START, 45s, RAID_MODE(62s, 58s));
         }
 
         void JustDied(Unit*  killer) override
@@ -198,6 +211,7 @@ public:
             if (param == ACTION_SAPPHIRON_BIRTH)
             {
                 spawnTimer = 1;
+                birthDelay = urand(19700, 24700);
             }
         }
 
@@ -205,7 +219,7 @@ public:
         {
             if (type == POINT_MOTION_TYPE && id == POINT_CENTER)
             {
-                events.ScheduleEvent(EVENT_FLIGHT_LIFTOFF, 500ms);
+                events.ScheduleEvent(EVENT_FLIGHT_LIFTOFF, 1600ms);
             }
         }
 
@@ -214,6 +228,17 @@ public:
             if (spellInfo->Id == SPELL_ICEBOLT_CAST)
             {
                 me->CastSpell(target, SPELL_ICEBOLT_TRIGGER, true);
+                // the ice block forms a moment after the hit
+                ObjectGuid const targetGUID = target->GetGUID();
+                scheduler.Schedule(1700ms, 2000ms, [this, targetGUID](TaskContext /*context*/)
+                {
+                    if (Unit* frozen = ObjectAccessor::GetUnit(*me, targetGUID))
+                    {
+                        frozen->CastSpell(frozen, SPELL_ICEBOLT_IMMUNITY, true);
+                        me->SummonGameObject(GO_ICE_BLOCK, frozen->GetPositionX(), frozen->GetPositionY(),
+                            frozen->GetPositionZ(), frozen->GetOrientation(), 0.0f, 0.0f, 0.0f, 0.0f, 0);
+                    }
+                });
             }
         }
 
@@ -228,7 +253,7 @@ public:
             if (spawnTimer)
             {
                 spawnTimer += diff;
-                if (spawnTimer >= 21500)
+                if (spawnTimer >= birthDelay)
                 {
                     me->SetVisible(true);
                     me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
@@ -245,6 +270,7 @@ public:
                 return;
 
             events.Update(diff);
+            scheduler.Update(diff);
             if (me->HasUnitState(UNIT_STATE_CASTING))
                 return;
 
@@ -256,41 +282,31 @@ public:
                     return;
                 case EVENT_CLEAVE:
                     me->CastSpell(me->GetVictim(), SPELL_CLEAVE, false);
-                    events.Repeat(10s);
+                    events.Repeat(RAID_MODE(6400ms, 6000ms), RAID_MODE(9700ms, 8500ms));
                     return;
                 case EVENT_TAIL_SWEEP:
                     me->CastSpell(me, SPELL_TAIL_SWEEP, false);
-                    events.Repeat(10s);
+                    events.Repeat(RAID_MODE(6400ms, 8500ms), RAID_MODE(11300ms, 11000ms));
                     return;
                 case EVENT_LIFE_DRAIN:
                     me->CastCustomSpell(SPELL_LIFE_DRAIN, SPELLVALUE_MAX_TARGETS, RAID_MODE(2, 5), me, false);
-                    events.Repeat(24s);
+                    events.Repeat(20600ms, RAID_MODE(29100ms, 26700ms));
                     return;
                 case EVENT_BLIZZARD:
-                    {
-                        Creature* cr;
-                        if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 40.0f, true))
-                        {
-                            cr = me->SummonCreature(NPC_BLIZZARD, *target, TEMPSUMMON_TIMED_DESPAWN, 16000);
-                        }
-                        else
-                        {
-                            cr = me->SummonCreature(NPC_BLIZZARD, *me, TEMPSUMMON_TIMED_DESPAWN, 16000);
-                        }
-                        if (cr)
-                        {
-                            cr->GetMotionMaster()->MoveRandom(40);
-                        }
-                        events.Repeat(RAID_MODE(8000ms, 6500ms));
-                        return;
-                    }
+                    DoCastAOE(SPELL_SUMMON_BLIZZARD);
+                    events.Repeat(RAID_MODE(21000ms, 15800ms));
+                    return;
                 case EVENT_FLIGHT_START:
                     if (me->HealthBelowPct(11))
                     {
                         return;
                     }
-                    events.Repeat(45s);
-                    events.DelayEvents(35s);
+                    // the ground spells start over after landing
+                    events.CancelEvent(EVENT_CLEAVE);
+                    events.CancelEvent(EVENT_TAIL_SWEEP);
+                    events.CancelEvent(EVENT_LIFE_DRAIN);
+                    events.CancelEvent(EVENT_BLIZZARD);
+                    events.CancelEvent(EVENT_HUNDRED_CLUB);
                     me->SetReactState(REACT_PASSIVE);
                     me->AttackStop();
                     float x, y, z, o;
@@ -298,27 +314,20 @@ public:
                     me->GetMotionMaster()->MovePoint(POINT_CENTER, x, y, z, FORCED_MOVEMENT_NONE, 0.f, o);
                     return;
                 case EVENT_FLIGHT_LIFTOFF:
-                    Talk(EMOTE_AIR_PHASE);
                     me->GetMotionMaster()->MoveIdle();
                     me->SendMeleeAttackStop(me->GetVictim());
                     me->HandleEmoteCommand(EMOTE_ONESHOT_LIFTOFF);
                     me->SetDisableGravity(true);
                     me->SetHover(true);
-                    currentTarget.Clear();
-                    events.ScheduleEvent(EVENT_FLIGHT_ICEBOLT, 3s);
+                    events.ScheduleEvent(EVENT_FLIGHT_AIR_EMOTE, 300ms);
+                    return;
+                case EVENT_FLIGHT_AIR_EMOTE:
+                    Talk(EMOTE_AIR_PHASE);
+                    events.ScheduleEvent(EVENT_FLIGHT_ICEBOLT, RAID_MODE(3000ms, 3450ms));
                     iceboltCount = RAID_MODE(2, 3);
                     return;
                 case EVENT_FLIGHT_ICEBOLT:
                     {
-                        if (currentTarget)
-                        {
-                            if (Unit* target = ObjectAccessor::GetUnit(*me, currentTarget))
-                            {
-                                target->CastSpell(target, SPELL_ICEBOLT_IMMUNITY, true);
-                                me->SummonGameObject(GO_ICE_BLOCK, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ(), target->GetOrientation(), 0.0f, 0.0f, 0.0f, 0.0f, 0);
-                            }
-                        }
-
                         std::vector<Unit*> targets;
                         auto i = me->GetThreatMgr().GetUnsortedThreatList().begin();
                         for (; i != me->GetThreatMgr().GetUnsortedThreatList().end(); ++i)
@@ -350,21 +359,23 @@ public:
                             advance(itr, urand(0, targets.size() - 1));
                             me->CastSpell(*itr, SPELL_ICEBOLT_CAST, false);
                             blockList.push_back((*itr)->GetGUID());
-                            currentTarget = (*itr)->GetGUID();
                             --iceboltCount;
-                            events.ScheduleEvent(EVENT_FLIGHT_ICEBOLT, Seconds(uint32(me->GetExactDist(*itr) / 13.0f)));
                         }
+
+                        if (!targets.empty() && iceboltCount)
+                            events.ScheduleEvent(EVENT_FLIGHT_ICEBOLT, RAID_MODE(3230ms, 3640ms));
                         else
-                        {
-                            events.ScheduleEvent(EVENT_FLIGHT_BREATH, 1s);
-                        }
+                            events.ScheduleEvent(EVENT_FLIGHT_BREATH_EMOTE, RAID_MODE(3300ms, 3600ms),
+                                RAID_MODE(4700ms, 3900ms));
                         return;
                     }
-                case EVENT_FLIGHT_BREATH:
-                    currentTarget.Clear();
+                case EVENT_FLIGHT_BREATH_EMOTE:
                     Talk(EMOTE_BREATH);
+                    events.ScheduleEvent(EVENT_FLIGHT_BREATH, RAID_MODE(3000ms, 2200ms));
+                    return;
+                case EVENT_FLIGHT_BREATH:
                     me->CastSpell(me, SPELL_FROST_MISSILE, false);
-                    events.ScheduleEvent(EVENT_FLIGHT_SPELL_EXPLOSION, 8500ms);
+                    events.ScheduleEvent(EVENT_FLIGHT_SPELL_EXPLOSION, RAID_MODE(8100ms, 7300ms));
                     return;
                 case EVENT_FLIGHT_SPELL_EXPLOSION:
                     me->CastSpell(me, SPELL_FROST_EXPLOSION, true);
@@ -383,32 +394,30 @@ public:
                     blockList.clear();
                     me->RemoveAllGameObjects();
                     events.ScheduleEvent(EVENT_LAND, 3250ms);
+                    // lands 3.25 s after the explosion and fights again 6.7 s (10) / 7.5 s (25) after it
+                    events.ScheduleEvent(EVENT_GROUND, RAID_MODE(6700ms, 7500ms));
                     return;
                 case EVENT_LAND:
                     me->HandleEmoteCommand(EMOTE_ONESHOT_LAND);
                     me->SetDisableGravity(false);
                     me->SetHover(false);
-                    events.ScheduleEvent(EVENT_GROUND, 1500ms);
                     return;
                 case EVENT_GROUND:
+                    DoCastAOE(SPELL_SUMMON_BLIZZARD);
                     Talk(EMOTE_GROUND_PHASE);
                     me->SetReactState(REACT_AGGRESSIVE);
                     me->SetInCombatWithZone();
+                    events.ScheduleEvent(EVENT_CLEAVE, 0ms, 3s);
+                    events.ScheduleEvent(EVENT_TAIL_SWEEP, 0ms, 4600ms);
+                    events.ScheduleEvent(EVENT_LIFE_DRAIN, 0ms, 3s);
+                    events.ScheduleEvent(EVENT_BLIZZARD, RAID_MODE(21000ms, 15800ms));
+                    events.ScheduleEvent(EVENT_HUNDRED_CLUB, 1000ms, 1400ms);
+                    ScheduleFlight();
                     return;
                 case EVENT_HUNDRED_CLUB:
-                    {
-                        Map::PlayerList const& pList = me->GetMap()->GetPlayers();
-                        for (auto const& itr : pList)
-                        {
-                            if (itr.GetSource()->GetResistance(SPELL_SCHOOL_FROST) > 100)
-                            {
-                                instance->SetData(DATA_HUNDRED_CLUB, 0);
-                                return;
-                            }
-                        }
-                        events.Repeat(5s);
-                        return;
-                    }
+                    DoCastAOE(SPELL_ACHIEVEMENT_CHECK, true);
+                    events.Repeat(30300ms, 31200ms);
+                    return;
             }
             DoMeleeAttackIfReady();
         }
@@ -440,8 +449,103 @@ class spell_sapphiron_frost_explosion : public SpellScript
     }
 };
 
+struct npc_sapphiron_blizzard : public ScriptedAI
+{
+    npc_sapphiron_blizzard(Creature* creature) : ScriptedAI(creature) { }
+
+    void Reset() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+    }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        _summonerGUID = summoner->GetGUID();
+        // Chill at once, then every 3 s
+        DoCastSelf(me->m_spells[0]);
+        _scheduler.Schedule(3s, [this](TaskContext context)
+        {
+            DoCastSelf(me->m_spells[0]);
+            context.Repeat();
+        });
+        // follows someone in the fight, and switches to someone else every so often
+        _scheduler.Schedule(1800ms, 9800ms, [this](TaskContext context)
+        {
+            if (Creature* sapphiron = ObjectAccessor::GetCreature(*me, _summonerGUID))
+                if (sapphiron->IsAIEnabled)
+                    if (Unit* target = sapphiron->AI()->SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false))
+                        me->GetMotionMaster()->MoveFollow(target, 0.0f, 0.0f);
+            context.Repeat(1800ms, 9800ms);
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    ObjectGuid _summonerGUID;
+    TaskScheduler _scheduler;
+};
+
+// 28560 - Summon Blizzard
+class spell_sapphiron_summon_blizzard : public SpellScript
+{
+    PrepareSpellScript(spell_sapphiron_summon_blizzard);
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Acore::Containers::RandomResize(targets, 1);
+    }
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Unit* target = GetHitUnit();
+        if (!target)
+            return;
+
+        if (Creature* blizzard = GetCaster()->SummonCreature(NPC_BLIZZARD, *target, TEMPSUMMON_TIMED_DESPAWN,
+            urand(30300, 31400)))
+            blizzard->GetMotionMaster()->MoveFollow(target, 0.0f, 0.0f);
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_sapphiron_summon_blizzard::FilterTargets,
+            EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
+        OnEffectHitTarget += SpellEffectFn(spell_sapphiron_summon_blizzard::HandleScript, EFFECT_0,
+            SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
+// 60539 - Sapphiron Achievement Check
+class spell_sapphiron_achievement_check : public SpellScript
+{
+    PrepareSpellScript(spell_sapphiron_achievement_check);
+
+    void HandleScript(SpellEffIndex /*effIndex*/)
+    {
+        Player* player = GetHitPlayer();
+        if (!player || player->GetResistance(SPELL_SCHOOL_FROST) <= 100)
+            return;
+
+        if (InstanceScript* instance = player->GetInstanceScript())
+            instance->SetData(DATA_HUNDRED_CLUB, 0);
+    }
+
+    void Register() override
+    {
+        OnEffectHitTarget += SpellEffectFn(spell_sapphiron_achievement_check::HandleScript, EFFECT_0,
+            SPELL_EFFECT_SCRIPT_EFFECT);
+    }
+};
+
 void AddSC_boss_sapphiron()
 {
     new boss_sapphiron();
+    RegisterNaxxramasCreatureAI(npc_sapphiron_blizzard);
     RegisterSpellScript(spell_sapphiron_frost_explosion);
+    RegisterSpellScript(spell_sapphiron_summon_blizzard);
+    RegisterSpellScript(spell_sapphiron_achievement_check);
 }
