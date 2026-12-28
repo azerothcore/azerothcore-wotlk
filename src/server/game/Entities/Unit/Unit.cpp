@@ -4806,15 +4806,22 @@ AuraApplication* Unit::_CreateAuraApplication(Aura* aura, uint8 effMask)
     return aurApp;
 }
 
+static bool ShouldWaitForCasterAuraState(Unit const* target, Aura const* aura)
+{
+    uint32 const casterAuraState = aura->GetSpellInfo()->CasterAuraState;
+    return casterAuraState && aura->IsPassive() && aura->GetOwner() == target &&
+        !target->HasAuraState(AuraStateType(casterAuraState));
+}
+
 void Unit::_ApplyAuraEffect(Aura* aura, uint8 effIndex)
 {
     ASSERT(aura);
     ASSERT(aura->HasEffect(effIndex));
     AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID());
     ASSERT(aurApp);
-    if (!aurApp->GetEffectMask())
+    if (!aurApp->_isApplied)
         _ApplyAura(aurApp, 1 << effIndex);
-    else
+    else if (!ShouldWaitForCasterAuraState(this, aura))
         aurApp->_HandleEffect(effIndex, true);
 }
 
@@ -4853,13 +4860,19 @@ void Unit::_ApplyAura(AuraApplication* aurApp, uint8 effMask)
     if (aurApp->GetRemoveMode())
         return;
 
+    aurApp->_isApplied = true;
     aura->HandleAuraSpecificMods(aurApp, caster, true, false);
 
-    // apply effects of the aura
-    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+    // Passive spells gated by a caster aura state stay on the owner without
+    // active effects until ModifyAuraState activates that state.
+    if (!ShouldWaitForCasterAuraState(this, aura))
     {
-        if (effMask & 1 << i && (!aurApp->GetRemoveMode()))
-            aurApp->_HandleEffect(i, true);
+        // apply effects of the aura
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        {
+            if (effMask & 1 << i && (!aurApp->GetRemoveMode()))
+                aurApp->_HandleEffect(i, true);
+        }
     }
 
     sScriptMgr->OnAuraApply(this, aura);
@@ -5875,16 +5888,35 @@ void Unit::DelayOwnedAuras(uint32 spellId, ObjectGuid caster, int32 delaytime)
     }
 }
 
+static void HandleActiveAuraStatMods(Unit::AuraApplicationMap& appliedAuras, bool apply)
+{
+    for (auto const& entry : appliedAuras)
+    {
+        AuraApplication* aurApp = entry.second;
+        if (!aurApp->GetEffectMask())
+            continue;
+
+        Aura* aura = aurApp->GetBase();
+        ASSERT(!aura->IsRemoved());
+        for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+        {
+            if (!aurApp->HasEffect(eff) || aura->IsRemoved())
+                continue;
+
+            if (AuraEffect* aurEff = aura->GetEffect(eff))
+                aurEff->HandleEffect(aurApp, AURA_EFFECT_HANDLE_STAT, apply);
+        }
+    }
+}
+
 void Unit::_RemoveAllAuraStatMods()
 {
-    for (AuraApplicationMap::iterator i = m_appliedAuras.begin(); i != m_appliedAuras.end(); ++i)
-        (*i).second->GetBase()->HandleAllEffects(i->second, AURA_EFFECT_HANDLE_STAT, false);
+    HandleActiveAuraStatMods(m_appliedAuras, false);
 }
 
 void Unit::_ApplyAllAuraStatMods()
 {
-    for (AuraApplicationMap::iterator i = m_appliedAuras.begin(); i != m_appliedAuras.end(); ++i)
-        (*i).second->GetBase()->HandleAllEffects(i->second, AURA_EFFECT_HANDLE_STAT, true);
+    HandleActiveAuraStatMods(m_appliedAuras, true);
 }
 
 AuraEffect* Unit::GetAuraEffect(uint32 spellId, uint8 effIndex, ObjectGuid caster) const
@@ -7860,12 +7892,22 @@ void Unit::ModifyAuraState(AuraStateType flag, bool apply)
             Unit::AuraMap& tAuras = GetOwnedAuras();
             for (Unit::AuraMap::iterator itr = tAuras.begin(); itr != tAuras.end(); ++itr)
             {
-                if ((*itr).second->IsRemoved())
+                Aura* aura = itr->second;
+                if (aura->IsRemoved() || !aura->IsPassive())
                     continue;
 
-                if ((*itr).second->GetSpellInfo()->CasterAuraState == flag )
-                    if (AuraApplication* aurApp = (*itr).second->GetApplicationOfTarget(GetGUID()))
-                        (*itr).second->HandleAllEffects(aurApp, AURA_EFFECT_HANDLE_REAL, true);
+                if (aura->GetSpellInfo()->CasterAuraState == flag)
+                {
+                    if (AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID()))
+                    {
+                        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                        {
+                            if ((aurApp->GetEffectsToApply() & (1 << i)) && !aurApp->HasEffect(i) &&
+                                !aurApp->GetRemoveMode() && !aura->IsRemoved() && aura->HasEffect(i))
+                                aurApp->_HandleEffect(i, true);
+                        }
+                    }
+                }
             }
         }
     }
@@ -7874,15 +7916,23 @@ void Unit::ModifyAuraState(AuraStateType flag, bool apply)
         if (HasFlag(UNIT_FIELD_AURASTATE, 1 << (flag - 1)))
         {
             RemoveFlag(UNIT_FIELD_AURASTATE, 1 << (flag - 1));
-
-            if (flag != AURA_STATE_ENRAGE)                  // enrage aura state triggering continues auras
+            Unit::AuraMap& tAuras = GetOwnedAuras();
+            for (Unit::AuraMap::iterator itr = tAuras.begin(); itr != tAuras.end(); ++itr)
             {
-                Unit::AuraMap& tAuras = GetOwnedAuras();
-                for (Unit::AuraMap::iterator itr = tAuras.begin(); itr != tAuras.end(); ++itr)
+                Aura* aura = itr->second;
+                if (aura->IsRemoved() || !aura->IsPassive())
+                    continue;
+
+                if (aura->GetSpellInfo()->CasterAuraState == flag)
                 {
-                    if ((*itr).second->GetSpellInfo()->CasterAuraState == flag )
-                        if (AuraApplication* aurApp = (*itr).second->GetApplicationOfTarget(GetGUID()))
-                            (*itr).second->HandleAllEffects(aurApp, AURA_EFFECT_HANDLE_REAL, false);
+                    if (AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID()))
+                    {
+                        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                        {
+                            if (aurApp->HasEffect(i) && !aurApp->GetRemoveMode() && !aura->IsRemoved())
+                                aurApp->_HandleEffect(i, false);
+                        }
+                    }
                 }
             }
         }
