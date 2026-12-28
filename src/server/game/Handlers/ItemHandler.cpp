@@ -490,33 +490,15 @@ void WorldSession::HandleItemQuerySingleOpcode(WorldPacket& recvData)
 
         for (int s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
         {
-            // use `item_template` or if not set then only use spell cooldowns; a category the item
-            // sets for its on-use spell is kept, as SpellHistory::GetCooldownDurations keeps it
-            SpellInfo const* spell = sSpellMgr->GetSpellInfo(pProto->Spells[s].SpellId);
-            if (spell)
+            // Send the item's own cooldown fields; the client falls back to Spell.dbc when a field is unset
+            if (sSpellMgr->GetSpellInfo(pProto->Spells[s].SpellId))
             {
-                bool db_data = pProto->Spells[s].SpellCooldown >= 0 || pProto->Spells[s].SpellCategoryCooldown >= 0;
-
                 queryData << pProto->Spells[s].SpellId;
                 queryData << pProto->Spells[s].SpellTrigger;
                 queryData << int32(pProto->Spells[s].SpellCharges);
-
-                if (db_data)
-                {
-                    queryData << uint32(pProto->Spells[s].SpellCooldown);
-                    queryData << uint32(pProto->Spells[s].SpellCategory);
-                    queryData << uint32(pProto->Spells[s].SpellCategoryCooldown);
-                }
-                else
-                {
-                    uint32 category = pProto->Spells[s].SpellCategory;
-                    if (!category || pProto->Spells[s].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-                        category = spell->GetCategory();
-
-                    queryData << uint32(spell->RecoveryTime);
-                    queryData << category;
-                    queryData << uint32(spell->CategoryRecoveryTime);
-                }
+                queryData << int32(pProto->Spells[s].SpellCooldown);
+                queryData << uint32(pProto->Spells[s].SpellCategory);
+                queryData << int32(pProto->Spells[s].SpellCategoryCooldown);
             }
             else
             {
