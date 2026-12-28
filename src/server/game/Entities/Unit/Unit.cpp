@@ -7482,30 +7482,26 @@ ReputationRank Unit::GetReactionTo(Unit const* target, bool checkOriginalFaction
             // check FFA_PVP
             if (IsFFAPvP() && target->IsFFAPvP())
                 return REP_HOSTILE;
+        }
 
-            if (selfPlayerOwner)
+        if (selfPlayerOwner && !selfPlayerOwner->HasUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION))
+        {
+            if (FactionTemplateEntry const* targetFactionTemplate = target->GetFactionTemplateEntry())
             {
-                if (FactionTemplateEntry const* targetFactionTemplateEntry = target->GetFactionTemplateEntry())
+                if (FactionEntry const* targetFaction = sFactionStore.LookupEntry(targetFactionTemplate->faction))
                 {
-                    if (ReputationRank const* repRank = selfPlayerOwner->GetReputationMgr().GetForcedRankIfAny(targetFactionTemplateEntry))
-                        return *repRank;
-                    if (!selfPlayerOwner->HasUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION))
+                    if (targetFaction->CanHaveReputation())
                     {
-                        if (FactionEntry const* targetFactionEntry = sFactionStore.LookupEntry(targetFactionTemplateEntry->faction))
-                        {
-                            if (targetFactionEntry->CanHaveReputation())
-                            {
-                                // check contested flags
-                                if (targetFactionTemplateEntry->factionFlags & FACTION_TEMPLATE_FLAG_ATTACK_PVP_ACTIVE_PLAYERS
-                                        && selfPlayerOwner->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP))
-                                    return REP_HOSTILE;
+                        // check contested flags
+                        if ((targetFactionTemplate->factionFlags & FACTION_TEMPLATE_FLAG_ATTACK_PVP_ACTIVE_PLAYERS)
+                            && selfPlayerOwner->HasPlayerFlag(PLAYER_FLAGS_CONTESTED_PVP))
+                            return REP_HOSTILE;
 
-                                // if faction has reputation, hostile state depends only from AtWar state
-                                if (selfPlayerOwner->GetReputationMgr().IsAtWar(targetFactionEntry))
-                                    return REP_HOSTILE;
-                                return REP_FRIENDLY;
-                            }
-                        }
+                        // if faction has reputation, hostile state depends only from AtWar state
+                        if (selfPlayerOwner->GetReputationMgr().IsAtWar(targetFaction))
+                            return REP_HOSTILE;
+
+                        return REP_FRIENDLY;
                     }
                 }
             }

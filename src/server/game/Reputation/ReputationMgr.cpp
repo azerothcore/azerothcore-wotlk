@@ -288,7 +288,11 @@ void ReputationMgr::Initialize()
             if (newFaction.Flags & FACTION_FLAG_VISIBLE)
                 ++_visibleFactionCount;
 
-            UpdateRankCounters(REP_HOSTILE, GetBaseRank(factionEntry));
+            ReputationRank baseRank = GetBaseRank(factionEntry);
+            if (baseRank <= REP_HOSTILE)
+                newFaction.Flags |= FACTION_FLAG_AT_WAR;
+
+            UpdateRankCounters(REP_HOSTILE, baseRank);
 
             _factions[newFaction.ReputationListID] = newFaction;
         }
