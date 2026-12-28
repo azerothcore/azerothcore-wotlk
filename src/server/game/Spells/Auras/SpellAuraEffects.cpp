@@ -1326,6 +1326,14 @@ bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventIn
             }
             break;
         }
+        case SPELL_AURA_RAID_PROC_FROM_CHARGE_WITH_VALUE:
+        {
+            DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+            if (damageInfo && !damageInfo->GetDamage() && damageInfo->GetAbsorb())
+                return false;
+
+            break;
+        }
         default:
             break;
     }

@@ -3175,6 +3175,14 @@ void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
     mSpellInfoMap[spellId] = spellInfo;
 }
 
+void SpellMgr::SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry)
+{
+    if (procEntry)
+        mSpellProcMap[spellId] = *procEntry;
+    else
+        mSpellProcMap.erase(spellId);
+}
+
 void SpellMgr::UnloadSpellInfoStore()
 {
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)

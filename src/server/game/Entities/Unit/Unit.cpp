@@ -156,8 +156,7 @@ DamageInfo::DamageInfo(CalcDamageInfo const& dmgInfo, uint8 damageIndex)
     if (m_block)
         m_hitMask |= PROC_HIT_BLOCK;
 
-    bool const damageNullified = (dmgInfo.HitInfo & (HITINFO_FULL_ABSORB | HITINFO_FULL_RESIST)) != 0
-        || (m_hitMask & (PROC_HIT_IMMUNE | PROC_HIT_FULL_BLOCK)) != 0;
+    bool const damageNullified = (m_hitMask & (PROC_HIT_FULL_RESIST | PROC_HIT_IMMUNE | PROC_HIT_FULL_BLOCK)) != 0;
 
     switch (dmgInfo.hitOutCome)
     {
@@ -6942,6 +6941,12 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
             spellTypeMask = PROC_SPELL_TYPE_HEAL;
         else if (damageInfo && (damageInfo->GetDamage() || damageInfo->GetAbsorb()))
             spellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+        else if (procSpellInfo &&
+                 (procExtra & (PROC_HIT_DODGE | PROC_HIT_PARRY | PROC_HIT_BLOCK)))
+        {
+            // Avoided and fully blocked abilities deal no damage or heal of their own
+            spellTypeMask = PROC_SPELL_TYPE_MASK_ALL;
+        }
         else if (procSpellInfo)
             spellTypeMask = PROC_SPELL_TYPE_NO_DMG_HEAL;
 
@@ -13192,7 +13197,12 @@ void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std
     }
 
     // prepare data for target trigger
-    ProcEventInfo targetProcEventInfo = ProcEventInfo(this, actionTarget, this, typeMaskActionTarget, spellTypeMask, spellPhaseMask, hitMask, spell, damageInfo, healInfo);
+    uint32 targetHitMask = hitMask;
+    if (damageInfo && !damageInfo->GetSpellInfo() && !damageInfo->GetDamage() && damageInfo->GetAbsorb())
+        targetHitMask &= ~(PROC_HIT_NORMAL | PROC_HIT_CRITICAL);
+
+    ProcEventInfo targetProcEventInfo = ProcEventInfo(this, actionTarget, this, typeMaskActionTarget, spellTypeMask,
+        spellPhaseMask, targetHitMask, spell, damageInfo, healInfo);
     AuraApplicationProcContainer targetAurasTriggeringProc;
     if (typeMaskActionTarget && actionTarget)
         actionTarget->GetProcAurasTriggeredOnEvent(targetAurasTriggeringProc, targetProcAuras, targetProcEventInfo);
