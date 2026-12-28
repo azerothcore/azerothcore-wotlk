@@ -27,6 +27,8 @@
 #include "SpellMgr.h"
 #include "World.h"
 
+UnitAI::~UnitAI() = default;
+
 void UnitAI::AttackStart(Unit* victim)
 {
     if (victim && me->Attack(victim, true))

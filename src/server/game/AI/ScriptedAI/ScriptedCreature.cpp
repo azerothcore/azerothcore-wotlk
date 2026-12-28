@@ -15,13 +15,13 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "ScriptedCreature.h"
 #include "Cell.h"
 #include "CellImpl.h"
 #include "Containers.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
-#include "ScriptedCreature.h"
 #include "Spell.h"
 #include "TemporarySummon.h"
 
@@ -215,6 +215,8 @@ ScriptedAI::ScriptedAI(Creature* creature) : CreatureAI(creature),
     _invincible = false;
     _canAutoAttack = true;
 }
+
+ScriptedAI::~ScriptedAI() = default;
 
 void ScriptedAI::AttackStartNoMove(Unit* who)
 {
@@ -632,6 +634,8 @@ BossAI::BossAI(Creature* creature, uint32 bossId) : ScriptedAI(creature),
     });
 }
 
+BossAI::~BossAI() = default;
+
 bool BossAI::CanRespawn()
 {
     if (instance)
@@ -881,6 +885,8 @@ WorldBossAI::WorldBossAI(Creature* creature) :
     summons(creature)
 {
 }
+
+WorldBossAI::~WorldBossAI() = default;
 
 void WorldBossAI::_Reset()
 {
