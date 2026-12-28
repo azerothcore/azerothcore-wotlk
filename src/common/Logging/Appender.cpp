@@ -17,8 +17,6 @@
 
 #include "Appender.h"
 #include "LogMessage.h"
-#include "StringFormat.h"
-#include <sstream>
 
 Appender::Appender(uint8 _id, std::string const& _name, LogLevel _level /* = LOG_LEVEL_DISABLED */, AppenderFlags _flags /* = APPENDER_FLAGS_NONE */):
     id(_id), name(_name), level(_level), flags(_flags) { }
@@ -37,7 +35,7 @@ std::string const& Appender::getName() const
 
 LogLevel Appender::getLogLevel() const
 {
-    return level;
+    return level.load(std::memory_order_relaxed);
 }
 
 AppenderFlags Appender::getFlags() const
@@ -47,34 +45,41 @@ AppenderFlags Appender::getFlags() const
 
 void Appender::setLogLevel(LogLevel _level)
 {
-    level = _level;
+    level.store(_level, std::memory_order_release);
 }
 
 void Appender::write(LogMessage* message)
 {
-    if (!level || level < message->level)
-    {
+    LogLevel const currentLevel = level.load(std::memory_order_relaxed);
+    if (!currentLevel || currentLevel < message->level)
         return;
-    }
 
-    std::ostringstream ss;
+    message->prefix.clear();
 
-    if (flags & APPENDER_FLAGS_PREFIX_TIMESTAMP)
+    if (flags & (APPENDER_FLAGS_PREFIX_TIMESTAMP | APPENDER_FLAGS_PREFIX_LOGLEVEL | APPENDER_FLAGS_PREFIX_LOGFILTERTYPE))
     {
-        ss << message->getTimeStr() << ' ';
+        message->prefix.reserve(64);
+
+        if (flags & APPENDER_FLAGS_PREFIX_TIMESTAMP)
+        {
+            message->prefix.append(message->getTimeStr());
+            message->prefix.push_back(' ');
+        }
+
+        if (flags & APPENDER_FLAGS_PREFIX_LOGLEVEL)
+        {
+            message->prefix.append(Appender::getLogLevelString(message->level));
+            message->prefix.push_back(' ');
+        }
+
+        if (flags & APPENDER_FLAGS_PREFIX_LOGFILTERTYPE)
+        {
+            message->prefix.push_back('[');
+            message->prefix.append(message->type);
+            message->prefix.append("] ");
+        }
     }
 
-    if (flags & APPENDER_FLAGS_PREFIX_LOGLEVEL)
-    {
-        ss << Acore::StringFormat("{} ", Appender::getLogLevelString(message->level));
-    }
-
-    if (flags & APPENDER_FLAGS_PREFIX_LOGFILTERTYPE)
-    {
-        ss << '[' << message->type << "] ";
-    }
-
-    message->prefix = ss.str();
     _write(message);
 }
 
