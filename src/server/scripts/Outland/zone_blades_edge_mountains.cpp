@@ -1162,7 +1162,8 @@ enum BloodmaulBrutebaneStout
     // Read by the SmartAI of the ogres
     DATA_BREW                                   = 1,
     DATA_BREW_PLACED                            = 1,
-    TARGET_LIST_BREW_OWNER                      = 1
+    TARGET_LIST_BREW_OWNER                      = 1,
+    TARGET_LIST_BREW_TRIGGER                    = 2
 };
 
 struct npc_bloodmaul_brutebane_stout_trigger : public ScriptedAI
@@ -1208,6 +1209,7 @@ private:
             brewOwner.push_back(summoner);
 
         ogreAI->GetScript()->StoreTargetList(brewOwner, TARGET_LIST_BREW_OWNER);
+        ogreAI->GetScript()->StoreTargetList({ me }, TARGET_LIST_BREW_TRIGGER);
         ogreAI->SetData(DATA_BREW, DATA_BREW_PLACED, me);
         return true;
     }
