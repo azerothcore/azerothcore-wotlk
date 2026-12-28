@@ -1141,7 +1141,7 @@ enum FillingTheCages
     GROUP_BUDD_TAG               = 1
 };
 
-// An evading troll is immune to Out Cold, a stunned one is already tagged
+// Out Cold would be wasted on an evading or an already stunned troll. Its conditions have the same check
 static bool CanBeStunned(Creature const* troll)
 {
     return troll->IsAlive() && !troll->IsInEvadeMode() && !troll->HasUnitState(UNIT_STATE_STUNNED);
@@ -1234,7 +1234,6 @@ private:
         // Set again by the commands of the owner. PetAI also needs them cleared to return him after a cancelled tag
         CharmInfo* charmInfo = me->GetCharmInfo();
         charmInfo->SetIsAtStay(false);
-        charmInfo->SetIsCommandFollow(false);
         charmInfo->SetIsFollowing(false);
         charmInfo->SetIsReturning(false);
 

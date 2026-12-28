@@ -21,12 +21,14 @@ INSERT INTO `creature_text_locale` (`CreatureID`, `GroupID`, `ID`, `Locale`, `Te
 (32663, 1, 0, 'koKR', '이제 됐습니다, 형제여!'),
 (32663, 1, 0, 'zhCN', '兄弟，来吧！');
 
--- Out Cold stuns only Drakkari trolls, Assemble Cage needs a troll stunned by it
+-- Out Cold stuns only Drakkari trolls that are not stunned or evading (UNIT_STATE_STUNNED | UNIT_STATE_EVADE), Assemble Cage needs a troll stunned by it
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 13 AND `SourceEntry` = 47035;
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = 17 AND `SourceEntry` = 47042;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 1, 47035, 0, 0, 31, 0, 3, 26425, 0, 0, 0, 0, '', 'Spell Out Cold (effect 0) targets Drakkari Warrior'),
+(13, 1, 47035, 0, 0, 21, 0, 4194312, 0, 0, 1, 0, 0, '', 'Spell Out Cold (effect 0) does not target a stunned or evading Drakkari Warrior'),
 (13, 1, 47035, 0, 1, 31, 0, 3, 26447, 0, 0, 0, 0, '', 'Spell Out Cold (effect 0) targets Drakkari Shaman'),
+(13, 1, 47035, 0, 1, 21, 0, 4194312, 0, 0, 1, 0, 0, '', 'Spell Out Cold (effect 0) does not target a stunned or evading Drakkari Shaman'),
 (17, 0, 47042, 0, 0, 1, 1, 47035, 0, 0, 0, 0, 0, '', 'Spell Assemble Cage requires a target stunned by Out Cold'),
 (17, 0, 47042, 0, 0, 31, 1, 3, 26425, 0, 0, 0, 0, '', 'Spell Assemble Cage can only be cast on Drakkari Warrior'),
 (17, 0, 47042, 0, 1, 1, 1, 47035, 0, 0, 0, 0, 0, '', 'Spell Assemble Cage requires a target stunned by Out Cold'),
