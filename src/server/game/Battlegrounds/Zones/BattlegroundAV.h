@@ -1259,6 +1259,11 @@ enum BG_AV_CreatureIds
     AV_NPC_INFO_MAX        = 48
 };
 
+enum BG_AV_WildCreatures
+{
+    NPC_AV_SNOWBLIND_AMBUSHER       = 11678
+};
+
 const uint32 BG_AV_CreatureInfo[AV_NPC_INFO_MAX] =
 {
     12050, // Stormpike Defender
