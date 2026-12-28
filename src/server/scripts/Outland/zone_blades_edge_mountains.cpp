@@ -20,8 +20,10 @@
 #include "CreatureScript.h"
 #include "GameObjectScript.h"
 #include "GridNotifiers.h"
+#include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SmartAI.h"
 #include "SpellAuraEffects.h"
 #include "SpellInfo.h"
 #include "SpellScript.h"
@@ -1143,6 +1145,74 @@ class spell_oscillating_field : public SpellScript
     }
 };
 
+enum BloodmaulBrutebaneStout
+{
+    SPELL_BLOODMAUL_INTOXICATION                = 35240,
+
+    NPC_BLADESPIRE_BRUTE                        = 19995,
+    NPC_BLADESPIRE_SHAMAN                       = 19998,
+    NPC_BLADESPIRE_COOK                         = 20334,
+    NPC_KORGAAH                                 = 20723,
+    NPC_MUGDORG                                 = 20726,
+    NPC_GLUMDOR                                 = 20730,
+    NPC_DROGGAM                                 = 20731,
+    NPC_GORRDIM                                 = 20732,
+    NPC_BLADESPIRE_CHAMPION                     = 21296,
+
+    // Read by the SmartAI of the ogres
+    DATA_BREW                                   = 1,
+    DATA_BREW_PLACED                            = 1,
+    TARGET_LIST_BREW_OWNER                      = 1
+};
+
+struct npc_bloodmaul_brutebane_stout_trigger : public ScriptedAI
+{
+    npc_bloodmaul_brutebane_stout_trigger(Creature* creature) : ScriptedAI(creature) { }
+
+    void IsSummonedBy(WorldObject* summoner) override
+    {
+        scheduler.Schedule(1s, [this, summonerGuid = summoner->GetGUID()](TaskContext context)
+        {
+            if (!LureClosestOgre(summonerGuid))
+                context.Repeat(5s);
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        scheduler.Update(diff);
+    }
+
+private:
+    bool LureClosestOgre(ObjectGuid const& summonerGuid)
+    {
+        std::list<Creature*> ogres;
+        me->GetCreatureListWithEntryInGrid(ogres, { NPC_BLADESPIRE_BRUTE, NPC_BLADESPIRE_SHAMAN, NPC_BLADESPIRE_COOK, NPC_KORGAAH, NPC_MUGDORG,
+            NPC_GLUMDOR, NPC_DROGGAM, NPC_GORRDIM, NPC_BLADESPIRE_CHAMPION }, 30.0f);
+        ogres.remove_if([](Creature const* ogre)
+        {
+            return !ogre->IsAlive() || ogre->HasAura(SPELL_BLOODMAUL_INTOXICATION);
+        });
+
+        if (ogres.empty())
+            return false;
+
+        ogres.sort(Acore::ObjectDistanceOrderPred(me));
+
+        SmartAI* ogreAI = CAST_AI(SmartAI, ogres.front()->AI());
+        if (!ogreAI)
+            return false;
+
+        ObjectVector brewOwner;
+        if (WorldObject* summoner = ObjectAccessor::GetWorldObject(*me, summonerGuid))
+            brewOwner.push_back(summoner);
+
+        ogreAI->GetScript()->StoreTargetList(brewOwner, TARGET_LIST_BREW_OWNER);
+        ogreAI->SetData(DATA_BREW, DATA_BREW_PLACED, me);
+        return true;
+    }
+};
+
 void AddSC_blades_edge_mountains()
 {
     new npc_deaths_door_fell_cannon_target_bunny();
@@ -1155,4 +1225,5 @@ void AddSC_blades_edge_mountains()
     new go_apexis_relic();
     new npc_oscillating_frequency_scanner_master_bunny();
     RegisterSpellScript(spell_oscillating_field);
+    RegisterCreatureAI(npc_bloodmaul_brutebane_stout_trigger);
 }
