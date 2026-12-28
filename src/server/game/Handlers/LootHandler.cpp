@@ -25,13 +25,37 @@
 #include "LootMgr.h"
 #include "Object.h"
 #include "ObjectAccessor.h"
+#include "ObjectDefines.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "World.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
+
+namespace
+{
+constexpr uint32 SPELL_REMOVE_INSIGNIA = 22027;
+
+// Remove Insignia opens the loot of a corpse, so the loot can be taken from everywhere the spell can be used
+bool IsWithinCorpseLootRange(Player const* player, Corpse const* corpse)
+{
+    SpellInfo const* removeInsignia = sSpellMgr->GetSpellInfo(SPELL_REMOVE_INSIGNIA);
+    if (!removeInsignia)
+        return player->IsWithinDistInMap(corpse, INTERACTION_DISTANCE);
+
+    // the tolerance and the leeway of Spell::CheckRange
+    float range = removeInsignia->GetMaxRange(false);
+    range += std::min(3.0f, range * 0.1f) + LEEWAY_BONUS_RANGE;
+
+    // the spell uses the reach of the dead player, the corpse itself is smaller
+    return player->IsWithinDistInMap(corpse, range + DEFAULT_COMBAT_REACH, true, true, false);
+}
+} // namespace
 
 void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
 {
@@ -82,7 +106,7 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     else if (lguid.IsCorpse())
     {
         Corpse* bones = ObjectAccessor::GetCorpse(*player, lguid);
-        if (!bones || !bones->IsWithinDistInMap(player, INTERACTION_DISTANCE))
+        if (!bones || !IsWithinCorpseLootRange(player, bones))
         {
             player->SendLootRelease(lguid);
             return;
@@ -160,7 +184,7 @@ void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
             {
                 Corpse* bones = ObjectAccessor::GetCorpse(*player, guid);
 
-                if (bones && bones->IsWithinDistInMap(player, INTERACTION_DISTANCE))
+                if (bones && IsWithinCorpseLootRange(player, bones))
                 {
                     loot = &bones->loot;
                     shareMoney = false;
@@ -430,7 +454,7 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
     else if (lguid.IsCorpse())        // ONLY remove insignia at BG
     {
         Corpse* corpse = ObjectAccessor::GetCorpse(*player, lguid);
-        if (!corpse || !corpse->IsWithinDistInMap(_player, INTERACTION_DISTANCE))
+        if (!corpse)
             return;
 
         loot = &corpse->loot;

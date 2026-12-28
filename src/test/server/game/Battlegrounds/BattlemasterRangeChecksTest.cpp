@@ -31,9 +31,12 @@
 #include "ScriptDefines/ArenaTeamScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include <vector>
 
 extern DBCStorage<PvPDifficultyEntry> sPvPDifficultyStore;
@@ -47,6 +50,7 @@ constexpr uint32 TEST_BATTLEMASTER_ENTRY = 90853;
 constexpr uint32 TEST_SPIRIT_GUIDE_ENTRY = 31842;
 constexpr uint32 TEST_SPIRIT_HEALER_ENTRY = 6491;
 constexpr uint32 TEST_INSIGNIA_ITEM_ID = 90854;
+constexpr uint32 TEST_REMOVE_INSIGNIA_SPELL_ID = 22027;
 
 class RangeCheckPacketCapture : public ServerScript
 {
@@ -134,10 +138,19 @@ protected:
         Actor->SetLevel(80);
         Actor->SetMaxHealth(1000);
         Actor->SetHealth(1000);
+        Actor->SetObjectScale(1.0f);
         Actor->Relocate(100.0f, 100.0f, 0.0f, 0.0f);
         ObjectAccessor::AddObject<Player>(Actor);
 
         sPvPDifficultyStore.SetEntry(TEST_ARENA_BRACKET_ID, new PvPDifficultyEntry(TEST_ARENA_MAP_ID, 7, 80, 80, 0));
+
+        _removeInsigniaRange = {};
+        _removeInsigniaRange.ID = 7;
+        _removeInsigniaRange.RangeMax[0] = 10.0f;
+        _removeInsigniaRange.RangeMax[1] = 10.0f;
+        SpellInfo* removeInsignia = SpellInfoBuilder().WithId(TEST_REMOVE_INSIGNIA_SPELL_ID).Build();
+        removeInsignia->RangeEntry = &_removeInsigniaRange;
+        sSpellMgr->SetSpellInfoForTest(TEST_REMOVE_INSIGNIA_SPELL_ID, removeInsignia);
 
         _insigniaTemplate.ItemId = TEST_INSIGNIA_ITEM_ID;
         _insigniaTemplate.Class = ITEM_CLASS_TRADE_GOODS;
@@ -182,6 +195,7 @@ protected:
         }
         _npcs.clear();
 
+        sSpellMgr->SetSpellInfoForTest(TEST_REMOVE_INSIGNIA_SPELL_ID, nullptr);
         sPvPDifficultyStore.SetEntry(TEST_ARENA_BRACKET_ID, nullptr);
 
         IntegrationTestFixture::TearDown();
@@ -203,7 +217,7 @@ protected:
         return npc;
     }
 
-    Corpse* SpawnLootableCorpse(ObjectGuid::LowType guidLow, float x, float y)
+    Corpse* SpawnLootableCorpse(ObjectGuid::LowType guidLow, float x, float y, uint32 gold = 0)
     {
         auto* corpse = new Corpse(CORPSE_BONES);
         EXPECT_TRUE(corpse->Create(guidLow, Actor));
@@ -213,6 +227,7 @@ protected:
         corpse->SetFlag(CORPSE_FIELD_DYNAMIC_FLAGS, CORPSE_DYNFLAG_LOOTABLE);
         corpse->loot.clear();
         corpse->loot.loot_type = LOOT_CORPSE;
+        corpse->loot.gold = gold;
         corpse->loot.unlootedCount = 1;
 
         LootItem item{};
@@ -255,12 +270,26 @@ protected:
         Actor->GetSession()->HandleAutostoreLootItemOpcode(pkt);
     }
 
+    void SendLootMoney()
+    {
+        WorldPacket pkt(CMSG_LOOT_MONEY, 0);
+        Actor->GetSession()->HandleLootMoneyOpcode(pkt);
+    }
+
+    void SendLootRelease(ObjectGuid guid)
+    {
+        WorldPacket pkt(CMSG_LOOT_RELEASE, 8);
+        pkt << guid;
+        Actor->GetSession()->HandleLootReleaseOpcode(pkt);
+    }
+
     TestPlayer* Actor = nullptr;
 
 private:
     std::vector<TestInteractNpc*> _npcs;
     Corpse* _corpse = nullptr;
     ItemTemplate _insigniaTemplate{};
+    SpellRangeEntry _removeInsigniaRange{};
     std::size_t _oldTemplateSize = 0;
 };
 } // namespace
@@ -368,9 +397,9 @@ TEST_F(BattlemasterRangeChecksTest, AreaSpiritHealerQueryRequiresGhostAndFriendl
 }
 
 // cppcheck-suppress syntaxError
-TEST_F(BattlemasterRangeChecksTest, CorpseAutostoreLootRequiresInteractionDistance)
+TEST_F(BattlemasterRangeChecksTest, CorpseAutostoreLootUsesRemoveInsigniaRange)
 {
-    Corpse* corpse = SpawnLootableCorpse(90868, 120.0f, 100.0f);
+    Corpse* corpse = SpawnLootableCorpse(90868, 130.0f, 100.0f);
     Actor->SetLootGUID(corpse->GetGUID());
 
     RangeCheckPacketCapture::Reset(Actor->GetSession(), SMSG_LOOT_RELEASE_RESPONSE);
@@ -379,8 +408,44 @@ TEST_F(BattlemasterRangeChecksTest, CorpseAutostoreLootRequiresInteractionDistan
     EXPECT_EQ(RangeCheckPacketCapture::Packets.size(), 1u);
 
     RangeCheckPacketCapture::Packets.clear();
-    corpse->Relocate(102.0f, 100.0f, 0.0f, 0.0f);
+    corpse->Relocate(112.0f, 100.0f, 0.0f, 0.0f);
     SendAutostoreLootItem(0);
     EXPECT_TRUE(Actor->HasItemCount(TEST_INSIGNIA_ITEM_ID, 1));
     EXPECT_TRUE(RangeCheckPacketCapture::Packets.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlemasterRangeChecksTest, CorpseLootMoneyUsesRemoveInsigniaRange)
+{
+    Corpse* corpse = SpawnLootableCorpse(90869, 130.0f, 100.0f, 500);
+    Actor->SetMoney(0);
+    Actor->SetLootGUID(corpse->GetGUID());
+
+    RangeCheckPacketCapture::Reset(Actor->GetSession(), SMSG_LOOT_MONEY_NOTIFY);
+    SendLootMoney();
+    EXPECT_EQ(Actor->GetMoney(), 0u);
+    EXPECT_EQ(corpse->loot.gold, 500u);
+    EXPECT_TRUE(RangeCheckPacketCapture::Packets.empty());
+
+    corpse->Relocate(112.0f, 100.0f, 0.0f, 0.0f);
+    SendLootMoney();
+    EXPECT_EQ(Actor->GetMoney(), 500u);
+    EXPECT_EQ(corpse->loot.gold, 0u);
+    EXPECT_EQ(RangeCheckPacketCapture::Packets.size(), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlemasterRangeChecksTest, CorpseLootReleaseClearsLootAtAnyDistance)
+{
+    Corpse* corpse = SpawnLootableCorpse(90870, 130.0f, 100.0f, 500);
+    Actor->SetLootGUID(corpse->GetGUID());
+    corpse->loot.AddLooter(Actor->GetGUID());
+
+    RangeCheckPacketCapture::Reset(Actor->GetSession(), SMSG_LOOT_RELEASE_RESPONSE);
+    SendLootRelease(corpse->GetGUID());
+    EXPECT_TRUE(Actor->GetLootGUID().IsEmpty());
+    EXPECT_EQ(RangeCheckPacketCapture::Packets.size(), 1u);
+    EXPECT_TRUE(corpse->loot.empty());
+    EXPECT_FALSE(corpse->HasFlag(CORPSE_FIELD_DYNAMIC_FLAGS, CORPSE_DYNFLAG_LOOTABLE));
+    EXPECT_FALSE(corpse->loot.HasLooter(Actor->GetGUID()));
 }
