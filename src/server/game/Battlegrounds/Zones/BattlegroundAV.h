@@ -1296,8 +1296,6 @@ BG_AV_PatrolCompanionInfo const BG_AV_PatrolCompanions[] =
     { 112, 114 }  // Stormpike Owl, Dun Baldar entrance
 };
 
-constexpr uint32 AV_PATROL_CHECK_TIMER = 1000;
-
 const uint32 BG_AV_CreatureInfo[AV_NPC_INFO_MAX] =
 {
     12050, // Stormpike Defender
@@ -1890,7 +1888,6 @@ private:
     int32 m_Mine_Timer; //ticks for both teams
     uint32 m_Mine_Reclaim_Timer[2] {};
     uint32 m_CaptainBuffTimer[2] {};
-    uint32 _patrolCheckTimer = AV_PATROL_CHECK_TIMER;
     bool m_CaptainAlive[2] {};
 
     uint32 _reputationTower = 0; // 12, 18

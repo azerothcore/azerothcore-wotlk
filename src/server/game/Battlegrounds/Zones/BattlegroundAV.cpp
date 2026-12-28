@@ -17,12 +17,15 @@
 
 #include "BattlegroundAV.h"
 #include "BattlegroundMgr.h"
+#include "Creature.h"
 #include "CreatureTextMgr.h"
 #include "Formulas.h"
 #include "GameEventMgr.h"
 #include "GameGraveyard.h"
 #include "GameObject.h"
+#include "MotionMaster.h"
 #include "Player.h"
+#include "Position.h"
 #include "SpellAuras.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
@@ -426,12 +429,25 @@ void BattlegroundAV::UpdatePatrols()
     {
         Creature* follower = GetBGCreature(AV_CPLACE_MAX + companion.StaticPlace);
         Creature* leader = GetBGCreature(AV_CPLACE_MAX + companion.LeaderPlace);
-        if (!follower || !leader || returnToPostIfDead(follower, companion.StaticPlace))
+        if (!follower || !leader)
             continue;
 
+        // The guard walks even with no player around, so keep the companion updating too
+        follower->setActive(true);
+
+        if (returnToPostIfDead(follower, companion.StaticPlace))
+            continue;
+
+        if (!leader->IsAlive() || follower->IsInCombat() || follower->IsInEvadeMode() || follower->IsCharmed())
+            continue;
+
+        // SmartAI gives the bloodhounds a random movement, and they would evade to its last point
+        MotionMaster* motionMaster = follower->GetMotionMaster();
+        if (motionMaster->GetMotionSlotType(MOTION_SLOT_IDLE) != IDLE_MOTION_TYPE)
+            motionMaster->MoveIdle();
+
         // Combat, evade and respawn drop the formation movement, so start it again once they are over
-        if (!leader->IsAlive() || follower->IsInCombat() || follower->IsInEvadeMode() ||
-            follower->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_ACTIVE) != NULL_MOTION_TYPE)
+        if (motionMaster->GetMotionSlotType(MOTION_SLOT_ACTIVE) != NULL_MOTION_TYPE)
             continue;
 
         // Keep the place next to the leader that the posts of both give
@@ -441,19 +457,14 @@ void BattlegroundAV::UpdatePatrols()
         float const offsetY = followerPost[1] - leaderPost[1];
         float const distance = std::hypot(offsetX, offsetY);
         float const angle = Position::NormalizeOrientation(std::atan2(offsetY, offsetX) - leaderPost[3]);
-        follower->GetMotionMaster()->MoveFormation(leader, distance, angle, 0, 0, MOTION_SLOT_ACTIVE);
+        motionMaster->MoveFormation(leader, distance, angle, 0, 0, MOTION_SLOT_ACTIVE);
     }
 }
 
 void BattlegroundAV::PostUpdateImpl(uint32 diff)
 {
-    if (_patrolCheckTimer <= diff)
-    {
-        _patrolCheckTimer = AV_PATROL_CHECK_TIMER;
-        UpdatePatrols();
-    }
-    else
-        _patrolCheckTimer -= diff;
+    // Battleground::Update calls this once per second
+    UpdatePatrols();
 
     if (GetStatus() == STATUS_IN_PROGRESS)
     {
