@@ -16,10 +16,12 @@
  */
 
 #include "GridNotifiers.h"
+#include "Item.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -2150,13 +2152,31 @@ class spell_sha_windfury_weapon : public AuraScript
         if (!item)
             return;
 
+        uint32 enchantId = item->GetEnchantmentId(TEMP_ENCHANTMENT_SLOT);
+        if (!enchantId)
+            return;
+
+        int32 extraAttackPower = 0;
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(SPELL_SHAMAN_WINDFURY_WEAPON_R1);
+        while (spellInfo)
+        {
+            if (static_cast<uint32>(spellInfo->Effects[EFFECT_0].MiscValue) == enchantId)
+            {
+                extraAttackPower = spellInfo->Effects[EFFECT_1].CalcValue(player);
+                break;
+            }
+
+            spellInfo = spellInfo->GetNextRankSpell();
+        }
+
+        if (!extraAttackPower)
+            return;
+
         uint8 slot = item->GetSlot();
         bool mainHand = slot == EQUIPMENT_SLOT_MAINHAND;
+        WeaponAttackType attType = mainHand ? BASE_ATTACK : OFF_ATTACK;
         uint32 spellId = mainHand ? SPELL_SHAMAN_WINDFURY_ATTACK_MH : SPELL_SHAMAN_WINDFURY_ATTACK_OH;
-
-        SpellInfo const* windfurySpellInfo = sSpellMgr->GetSpellInfo(SPELL_SHAMAN_WINDFURY_WEAPON_R1);
-        int32 bonus = windfurySpellInfo ? windfurySpellInfo->Effects[EFFECT_1].CalcValue(player) : 0;
-        bonus = int32(bonus * player->GetAttackTime(mainHand ? BASE_ATTACK : OFF_ATTACK) / 1000.f);
+        int32 bonus = int32(extraAttackPower / 14.0f * player->GetAttackTime(attType) / 1000.0f);
 
         player->CastCustomSpell(spellId, SPELLVALUE_BASE_POINT0, bonus, target, true, item, aurEff);
         player->CastCustomSpell(spellId, SPELLVALUE_BASE_POINT0, bonus, target, true, item, aurEff);
