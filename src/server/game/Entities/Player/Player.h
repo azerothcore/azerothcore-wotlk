@@ -2070,7 +2070,7 @@ public:
     void SendTeleportAckPacket();
 
     [[nodiscard]] Corpse* GetCorpse() const;
-    void SpawnCorpseBones(bool triggerSave = true);
+    void SpawnCorpseBones(bool triggerSave = true, bool leaveBones = true);
     Corpse* CreateCorpse();
     void RemoveCorpse();
     void KillPlayer();
