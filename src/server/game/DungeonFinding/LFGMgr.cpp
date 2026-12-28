@@ -20,6 +20,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "Common.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
@@ -173,7 +174,11 @@ namespace lfg
 
             if (!maxLevel || maxLevel > sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL))
             {
-                LOG_ERROR("lfg", "Level {} specified for dungeon {} in table `lfg_dungeon_rewards` can never be reached!", maxLevel, dungeonId);
+                if (!maxLevel || maxLevel > MAX_LEVEL)
+                    LOG_ERROR("lfg", "Level {} specified for dungeon {} in table `lfg_dungeon_rewards` can never be reached!", maxLevel, dungeonId);
+                else
+                    LOG_DEBUG("lfg", "Level {} specified for dungeon {} in table `lfg_dungeon_rewards` is above MaxPlayerLevel, using MaxPlayerLevel instead.", maxLevel, dungeonId);
+
                 maxLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
             }
 
