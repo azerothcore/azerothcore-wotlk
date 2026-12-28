@@ -107,13 +107,13 @@ public:
         }
 
         std::size_t pos = 0;
-        while (pos < _count && _inline[pos].first < group)
+        while (pos < _count && _inlineEntries[pos].first < group)
             ++pos;
 
-        if (pos < _count && _inline[pos].first == group)
+        if (pos < _count && _inlineEntries[pos].first == group)
         {
-            if (std::abs(static_cast<int64>(_inline[pos].second)) < std::abs(static_cast<int64>(amount)))
-                _inline[pos].second = amount;
+            if (std::abs(static_cast<int64>(_inlineEntries[pos].second)) < std::abs(static_cast<int64>(amount)))
+                _inlineEntries[pos].second = amount;
 
             return;
         }
@@ -121,14 +121,14 @@ public:
         if (_count < InlineCapacity)
         {
             for (std::size_t i = _count; i > pos; --i)
-                _inline[i] = _inline[i - 1];
+                _inlineEntries[i] = _inlineEntries[i - 1];
 
-            _inline[pos] = { group, amount };
+            _inlineEntries[pos] = { group, amount };
             ++_count;
             return;
         }
 
-        _overflow = std::make_unique<std::map<SpellGroup, int32>>(_inline.begin(), _inline.begin() + _count);
+        _overflow = std::make_unique<std::map<SpellGroup, int32>>(_inlineEntries.begin(), _inlineEntries.begin() + _count);
         _overflow->emplace(group, amount);
     }
 
@@ -144,11 +144,11 @@ public:
         }
 
         for (std::size_t i = 0; i < _count; ++i)
-            fn(_inline[i].second);
+            fn(_inlineEntries[i].second);
     }
 
 private:
-    std::array<std::pair<SpellGroup, int32>, InlineCapacity> _inline{};
+    std::array<std::pair<SpellGroup, int32>, InlineCapacity> _inlineEntries{};
     std::size_t _count = 0;
     std::unique_ptr<std::map<SpellGroup, int32>> _overflow;
 };

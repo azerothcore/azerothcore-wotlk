@@ -60,13 +60,13 @@ public:
 
         if (_count < InlineCapacity)
         {
-            _inline[_count++] = group;
+            _inlineGroups[_count++] = group;
             return;
         }
 
         _overflow = std::make_unique<std::vector<SpellGroup>>();
         _overflow->reserve(InlineCapacity * 2);
-        _overflow->insert(_overflow->end(), _inline.begin(), _inline.begin() + _count);
+        _overflow->insert(_overflow->end(), _inlineGroups.begin(), _inlineGroups.begin() + _count);
         _overflow->push_back(group);
     }
 
@@ -82,25 +82,25 @@ public:
         }
 
         std::size_t pos = 0;
-        while (pos < _count && _inline[pos] < group)
+        while (pos < _count && _inlineGroups[pos] < group)
             ++pos;
 
-        if (pos < _count && _inline[pos] == group)
+        if (pos < _count && _inlineGroups[pos] == group)
             return;
 
         if (_count < InlineCapacity)
         {
             for (std::size_t i = _count; i > pos; --i)
-                _inline[i] = _inline[i - 1];
+                _inlineGroups[i] = _inlineGroups[i - 1];
 
-            _inline[pos] = group;
+            _inlineGroups[pos] = group;
             ++_count;
             return;
         }
 
         _overflow = std::make_unique<std::vector<SpellGroup>>();
         _overflow->reserve(InlineCapacity * 2);
-        _overflow->insert(_overflow->end(), _inline.begin(), _inline.begin() + _count);
+        _overflow->insert(_overflow->end(), _inlineGroups.begin(), _inlineGroups.begin() + _count);
         _overflow->insert(_overflow->begin() + static_cast<std::ptrdiff_t>(pos), group);
     }
 
@@ -112,17 +112,17 @@ public:
             return std::find(_overflow->begin(), _overflow->end(), group) != _overflow->end();
 
         for (std::size_t i = 0; i < _count; ++i)
-            if (_inline[i] == group)
+            if (_inlineGroups[i] == group)
                 return true;
 
         return false;
     }
 
-    [[nodiscard]] SpellGroup const* begin() const { return _overflow ? _overflow->data() : _inline.data(); }
-    [[nodiscard]] SpellGroup const* end() const { return _overflow ? (_overflow->data() + _overflow->size()) : (_inline.data() + _count); }
+    [[nodiscard]] SpellGroup const* begin() const { return _overflow ? _overflow->data() : _inlineGroups.data(); }
+    [[nodiscard]] SpellGroup const* end() const { return _overflow ? (_overflow->data() + _overflow->size()) : (_inlineGroups.data() + _count); }
 
 private:
-    std::array<SpellGroup, InlineCapacity> _inline{};
+    std::array<SpellGroup, InlineCapacity> _inlineGroups{};
     std::size_t _count = 0;
     std::unique_ptr<std::vector<SpellGroup>> _overflow;
 };
