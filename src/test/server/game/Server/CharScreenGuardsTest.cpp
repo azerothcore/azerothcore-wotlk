@@ -155,6 +155,28 @@ protected:
         _cachedEntries.emplace_back(guid, name);
     }
 
+    void SendDeclinedNames(ObjectGuid guid)
+    {
+        WorldPacket packet(CMSG_SET_PLAYER_DECLINED_NAMES, 64);
+        packet << guid << "Арта" << "Арты" << "Арте" << "Арту" << "Артой" << "Арте";
+
+        CharSelectSession->HandleSetPlayerDeclinedNames(packet);
+        EXPECT_EQ(packet.rpos(), packet.size());
+    }
+
+    static void ExpectDeclinedNamesResult(DeclinedNameResult result, ObjectGuid guid)
+    {
+        ASSERT_EQ(CharScreenPacketCapture::Sent.size(), 1u);
+
+        CapturedCharPacket const& sent = CharScreenPacketCapture::Sent[0];
+        EXPECT_EQ(sent.Opcode, SMSG_SET_PLAYER_DECLINED_NAMES_RESULT);
+
+        ByteBuffer reply;
+        reply.append(sent.Body.data(), sent.Body.size());
+        EXPECT_EQ(reply.read<uint32>(), uint32(result));
+        EXPECT_EQ(reply.read<uint64>(), guid.GetRawValue());
+    }
+
     static PreparedQueryResult MakeEmptySentinelResult()
     {
         // Non-null PreparedQueryResult with 0 rows; Fetch() asserts if reached.
@@ -267,6 +289,33 @@ TEST_F(CharScreenGuardsTest, DeclinedNamesRefusedWhenSessionHasPlayer)
     reply >> result >> replyGuid;
     EXPECT_EQ(result, uint32(DECLINED_NAMES_RESULT_ERROR));
     EXPECT_EQ(replyGuid, ObjectGuid::Empty);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharScreenGuardsTest, DeclinedNamesAreAcceptedWhenTheyAreNotUsed)
+{
+    CharScreenPacketCapture::Session = CharSelectSession;
+
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DECLINED_NAMES_USED)).WillByDefault(Return(false));
+
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9994);
+    SendDeclinedNames(guid);
+
+    ExpectDeclinedNamesResult(DECLINED_NAMES_RESULT_SUCCESS, guid);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharScreenGuardsTest, DeclinedNamesNeedACharacterOfTheAccount)
+{
+    CharScreenPacketCapture::Session = CharSelectSession;
+
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DECLINED_NAMES_USED)).WillByDefault(Return(true));
+
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9995);
+    AddCacheEntry(guid, 303, "Арта");
+    SendDeclinedNames(guid);
+
+    ExpectDeclinedNamesResult(DECLINED_NAMES_RESULT_ERROR, guid);
 }
 
 // cppcheck-suppress syntaxError

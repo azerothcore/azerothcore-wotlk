@@ -25,9 +25,11 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cstddef>
 #include <list>
 #include <map>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Searcher for map of structs
@@ -348,7 +350,8 @@ inline wchar_t wcharToLower(wchar_t wchar)
 void wstrToUpper(std::wstring& str);
 void wstrToLower(std::wstring& str);
 
-std::wstring GetMainPartOfName(std::wstring const& wname, uint32 declension);
+// Number of letters of a Russian name (in lower case) that all its declined forms start with
+AC_COMMON_API std::size_t GetRussianNameStemLength(std::wstring_view name);
 
 AC_COMMON_API bool utf8ToConsole(std::string_view utf8str, std::string& conStr);
 AC_COMMON_API bool consoleToUtf8(std::string_view conStr, std::string& utf8str);
