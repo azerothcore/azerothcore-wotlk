@@ -11,10 +11,10 @@ DELETE FROM `spell_custom_attr` WHERE `spell_id` = 47014;
 INSERT INTO `spell_custom_attr` (`spell_id`, `attributes`) VALUES
 (47014, 16777216);
 
--- He says this line when he tags a troll, not at random
+-- He yells this line when he tags a troll, and does not say it at random
 DELETE FROM `creature_text` WHERE `CreatureID` = 32663 AND ((`GroupID` = 0 AND `ID` = 2) OR `GroupID` = 1);
 INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
-(32663, 1, 0, 'You be it now, brudda!', 12, 0, 100, 0, 0, 0, 25668, 0, 'Budd - SAY_BUDD_TAG');
+(32663, 1, 0, 'You be it now, brudda!', 14, 0, 100, 0, 0, 0, 25668, 0, 'Budd - SAY_BUDD_TAG');
 
 DELETE FROM `creature_text_locale` WHERE `CreatureID` = 32663 AND ((`GroupID` = 0 AND `ID` = 2) OR `GroupID` = 1);
 INSERT INTO `creature_text_locale` (`CreatureID`, `GroupID`, `ID`, `Locale`, `Text`) VALUES
