@@ -5398,16 +5398,37 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
                 // Xinef: if stealer has same aura
                 Aura* curAura = stealer->GetAura(aura->GetId());
                 if (!curAura || (!curAura->IsPermanent() && curAura->GetDuration() < (int32)dur))
-                    if (Aura* newAura = Aura::TryRefreshStackOrCreate(aura->GetSpellInfo(), effMask, stealer, nullptr, &baseDamage[0], nullptr, stealer->GetGUID()))
+                {
+                    bool refresh = false;
+                    if (Aura* newAura = Aura::TryRefreshStackOrCreate(aura->GetSpellInfo(), effMask, stealer, nullptr,
+                        &baseDamage[0], nullptr, stealer->GetGUID(), &refresh))
                     {
                         // created aura must not be single target aura,, so stealer won't loose it on recast
                         if (newAura->IsSingleTarget())
                             newAura->UnregisterSingleTarget();
 
-                        // Keep the original caster's amounts: recalculating them with the stealer as caster would apply
-                        // the stealer's spell mods and bonuses (e.g. Magic Attunement on a stolen Dampen Magic)
-                        newAura->SetLoadedState(int32(dur), int32(dur),
-                            stealCharge ? 1 : aura->GetCharges(), 1, 0, &damage[0]);
+                        if (refresh)
+                        {
+                            newAura->SetMaxDuration(int32(dur));
+                            newAura->SetDuration(int32(dur));
+                            newAura->SetCharges(stealCharge ? 1 : aura->GetCharges());
+                            // Keep the original caster's amounts: refresh recalculated them with the stealer as caster
+                            for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                            {
+                                if (AuraEffect* aurEff = newAura->GetEffect(i))
+                                {
+                                    aurEff->SetCanBeRecalculated(false);
+                                    aurEff->ChangeAmount(damage[i]);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            // Keep the original caster's amounts: recalculating them with the stealer as caster would
+                            // apply the stealer's spell mods and bonuses (e.g. Magic Attunement on Dampen Magic)
+                            newAura->SetLoadedState(int32(dur), int32(dur),
+                                stealCharge ? 1 : aura->GetCharges(), 1, 0, &damage[0]);
+                        }
 
                         // Reset periodic timers so stolen HoTs tick properly
                         // For stolen auras we need fresh tick counters since no ticks have occurred yet
@@ -5417,6 +5438,7 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
 
                         newAura->ApplyForTargets();
                     }
+                }
 
                 // Bring back the old aura's single target status even when no copy was made, else its caster could
                 // cast it on a second target. Only while the caster is reachable: Unit::_AddAura keeps flag and
