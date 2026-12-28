@@ -15502,11 +15502,23 @@ void Unit::RemoveCharmedBy(Unit* charmer)
                 SendSpeedToController(UnitMoveType(i), targetPlayer);
     }
 
-    // a guardian should always have charminfo
-    if (playerCharmer && this != charmer->GetFirstControlled())
-        playerCharmer->SendRemoveControlBar();
+    if (playerCharmer)
+    {
+        Unit* controlled = playerCharmer->GetFirstControlled();
+        if (!controlled)
+            playerCharmer->SendRemoveControlBar();
+        else if (controlled != this)
+        {
+            if (controlled->IsPet())
+                playerCharmer->PetSpellInitialize();
+            else if (controlled->IsControllableGuardian())
+                playerCharmer->CharmSpellInitialize();
+            else
+                playerCharmer->SendRemoveControlBar();
+        }
+    }
 
-    // xinef: Always delete charm info (restores react state)
+    // xinef: Always delete charm info (restores react state); a guardian should always keep its charm info
     if (IsPlayer() || (IsCreature() && !ToCreature()->IsGuardian()))
         DeleteCharmInfo();
 }
