@@ -207,6 +207,15 @@ public:
             return me->CastSpell(target, spellId, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
         }
 
+        // Shadow Fissure, Frost Blast and Chains wait until 6 s after a Shadow Fissure or Frost Blast and 8.4 s after
+        // a Frostbolt Volley, as in the sniffs
+        Milliseconds GetSpacingWait() const
+        {
+            Milliseconds const now = GameTime::GetGameTimeMS();
+            Milliseconds const ready = std::max(_lastFissureOrFrostBlast + 6s, _lastVolley + 8400ms);
+            return ready > now ? ready - now : 0ms;
+        }
+
         void Reset() override
         {
             BossAI::Reset();
@@ -217,6 +226,7 @@ public:
             _weaversSummoned = 0;
             _guardiansSummoned = 0;
             _lastFissureOrFrostBlast = 0ms;
+            _lastVolley = 0ms;
             _packGroups.clear();
             _packAlive.fill(0);
             // can't be targeted or attacked until phase 2
@@ -426,12 +436,19 @@ public:
                     events.Repeat(2400ms, 4800ms);
                     break;
                 case EVENT_FROST_BOLT_MULTI:
-                    // on a fixed cadence, but skipped when Shadow Fissure or Frost Blast went out in the last 5 s
-                    if (GameTime::GetGameTimeMS() - _lastFissureOrFrostBlast >= 5s)
-                        CastInstant(me, SPELL_FROST_BOLT_MULTI);
+                    // on a fixed cadence, but skipped when Shadow Fissure or Frost Blast went out in the last 6 s
+                    if (GameTime::GetGameTimeMS() - _lastFissureOrFrostBlast >= 6s
+                        && CastInstant(me, SPELL_FROST_BOLT_MULTI) == SPELL_CAST_OK)
+                        _lastVolley = GameTime::GetGameTimeMS();
                     events.Repeat(15800ms);
                     break;
                 case EVENT_SHADOW_FISSURE:
+                    if (Milliseconds const wait = GetSpacingWait(); wait > 0ms)
+                    {
+                        events.Repeat(wait);
+                        break;
+                    }
+
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true))
                     {
                         CastInstant(target, SPELL_SHADOW_FISURE);
@@ -440,14 +457,26 @@ public:
                     events.Repeat(10900ms, 19400ms);
                     break;
                 case EVENT_FROST_BLAST:
+                    if (Milliseconds const wait = GetSpacingWait(); wait > 0ms)
+                    {
+                        events.Repeat(wait);
+                        break;
+                    }
+
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0, true, false))
                     {
                         CastInstant(target, SPELL_FROST_BLAST);
                         _lastFissureOrFrostBlast = GameTime::GetGameTimeMS();
                     }
-                    events.Repeat(30300ms, RAID_MODE(55800ms, 66800ms));
+                    events.Repeat(30300ms, RAID_MODE(46000ms, 66800ms));
                     break;
                 case EVENT_CHAINS:
+                    if (Milliseconds const wait = GetSpacingWait(); wait > 0ms)
+                    {
+                        events.Repeat(wait);
+                        break;
+                    }
+
                     if (CastInstant(me, SPELL_CHAINS_OF_KELTHUZAD_SCRIPT) == SPELL_CAST_OK)
                         Talk(SAY_CHAIN);
                     events.Repeat(64300ms, 146900ms);
@@ -531,6 +560,7 @@ public:
         uint8 _weaversSummoned;
         uint8 _guardiansSummoned;
         Milliseconds _lastFissureOrFrostBlast;
+        Milliseconds _lastVolley;
         Milliseconds _firstPackTick;
         std::unordered_map<ObjectGuid, uint8> _packGroups;
         std::array<uint8, PackSummonGroupCount> _packAlive;
