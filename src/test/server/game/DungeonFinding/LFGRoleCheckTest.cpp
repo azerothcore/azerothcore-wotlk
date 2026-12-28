@@ -22,9 +22,11 @@
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
+#include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
-#include "gtest/gtest.h"
+#include <gtest/gtest.h>
 #include <vector>
 
 namespace
@@ -90,6 +92,13 @@ uint8 RoleCheckBeginning(SentPacket const& packet)
     return packet.Data[4];
 }
 
+// SMSG_LFG_ROLE_CHOSEN: ObjectGuid (8), uint8 ready (1), uint32 roles (4)
+uint32 RoleChosenRoles(SentPacket const& packet)
+{
+    return uint32(packet.Data[9]) | uint32(packet.Data[10]) << 8 | uint32(packet.Data[11]) << 16
+        | uint32(packet.Data[12]) << 24;
+}
+
 class LFGRoleCheckTest : public IntegrationTestFixture
 {
 protected:
@@ -99,8 +108,11 @@ protected:
         RoleCheckPacketCapture::EnsureRegistered();
 
         Leader = CreateTestPlayer(9101, "Rolecheckleader");
+        Leader->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_MAGE);
         Tank = CreateTestPlayer(9102, "Rolechecktank");
+        Tank->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_WARRIOR);
         Healer = CreateTestPlayer(9103, "Rolecheckhealer");
+        Healer->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_PRIEST);
         for (Player* player : { Leader, Tank, Healer })
         {
             ObjectAccessor::AddObject(player);
@@ -249,4 +261,34 @@ TEST_F(LFGRoleCheckTest, UnansweredRoleCheckFailsAfter45Seconds)
     RoleCheckPacketCapture::Sent.clear();
     sLFGMgr->RemoveObsoleteRoleChecks(now + 46);
     EXPECT_TRUE(RoleCheckPacketCapture::Sent.empty());
+}
+
+TEST_F(LFGRoleCheckTest, UpdateRoleCheckFiltersRolesByClass)
+{
+    sLFGMgr->BeginRoleCheck(GroupGuid, Leader->GetGUID(), lfg::PLAYER_ROLE_LEADER | lfg::PLAYER_ROLE_DAMAGE, Members,
+        Dungeons, 0);
+
+    // Warrior selecting healer + tank keeps tank only in the chosen-role broadcast.
+    RoleCheckPacketCapture::Sent.clear();
+    sLFGMgr->UpdateRoleCheck(GroupGuid, Tank->GetGUID(), lfg::PLAYER_ROLE_HEALER | lfg::PLAYER_ROLE_TANK);
+
+    std::vector<SentPacket> chosen = SentWithOpcode(SMSG_LFG_ROLE_CHOSEN);
+    ASSERT_EQ(chosen.size(), 3u);
+    for (SentPacket const& packet : chosen)
+    {
+        ASSERT_GE(packet.Data.size(), 13u);
+        EXPECT_EQ(RoleChosenRoles(packet), uint32(lfg::PLAYER_ROLE_TANK));
+    }
+
+    // Priest selecting tank alone leaves no valid role and ends the role check with NO_ROLE.
+    RoleCheckPacketCapture::Sent.clear();
+    sLFGMgr->UpdateRoleCheck(GroupGuid, Healer->GetGUID(), lfg::PLAYER_ROLE_TANK);
+
+    std::vector<SentPacket> updates = SentWithOpcode(SMSG_LFG_ROLE_CHECK_UPDATE);
+    ASSERT_EQ(updates.size(), 3u);
+    for (SentPacket const& update : updates)
+    {
+        ASSERT_GE(update.Data.size(), 5u);
+        EXPECT_EQ(RoleCheckState(update), uint32(lfg::LFG_ROLECHECK_NO_ROLE));
+    }
 }

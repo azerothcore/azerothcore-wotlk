@@ -612,6 +612,8 @@ namespace lfg
         bool AllQueued(Lfg5Guids const& check);
         /// Checks if given roles match, modifies given roles map with new roles
         static uint8 CheckGroupRoles(LfgRolesMap& groles);
+        /// Removes the roles that the class of the player can't have
+        static uint8 FilterClassRoles(Player const* player, uint8 roles);
         /// Checks if given players are ignoring each other
         static bool HasIgnore(ObjectGuid guid1, ObjectGuid guid2);
         /// Sends queue status to player

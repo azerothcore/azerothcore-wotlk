@@ -14972,6 +14972,24 @@ void Player::LearnTalent(uint32 talentId, uint32 talentRank, bool command /*= fa
     sScriptMgr->OnPlayerLearnTalents(this, talentId, talentRank, spellId);
 }
 
+namespace
+{
+    bool IsPetTalentAvailableForFamily(TalentEntry const* talentInfo, CreatureFamilyEntry const* petFamily)
+    {
+        if (!talentInfo->CategoryMask[0] && !talentInfo->CategoryMask[1])
+            return true;
+
+        if (petFamily->CategoryEnumID < 0)
+            return true;
+
+        uint32 const category = uint32(petFamily->CategoryEnumID);
+        if (category >= 64)
+            return false;
+
+        return (talentInfo->CategoryMask[category / 32] & (1u << (category % 32))) != 0;
+    }
+}
+
 void Player::LearnPetTalent(ObjectGuid petGuid, uint32 talentId, uint32 talentRank)
 {
     Pet* pet = GetPet();
@@ -15015,6 +15033,9 @@ void Player::LearnPetTalent(ObjectGuid petGuid, uint32 talentId, uint32 talentRa
 
     // prevent learn talent for different family (cheating)
     if (!((1 << pet_family->petTalentType) & talentTabInfo->petTalentMask))
+        return;
+
+    if (!IsPetTalentAvailableForFamily(talentInfo, pet_family))
         return;
 
     // find current max talent rank (0~5)
