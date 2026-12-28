@@ -38,6 +38,7 @@
 #include "SpellScriptLoader.h"
 #include "Unit.h"
 #include "Vehicle.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <list>
@@ -4416,7 +4417,7 @@ class spell_gen_replenishment_aura : public AuraScript
 
     bool Load() override
     {
-        return GetUnitOwner()->GetPower(POWER_MANA);
+        return GetUnitOwner()->GetMaxPower(POWER_MANA) > 0;
     }
 
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
@@ -5358,7 +5359,7 @@ class spell_gen_sober_up : public AuraScript
     void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
         Unit* target = GetTarget();
-        if (!target && !target->ToPlayer())
+        if (!target)
             return;
 
         SpellEffIndex InebriateEffIndex = EFFECT_0;
@@ -5374,8 +5375,10 @@ class spell_gen_sober_up : public AuraScript
                     break;
             }
 
-            uint16 level = aurEff->GetSpellInfo()->Effects[InebriateEffIndex].CalcValue();
-            player->SetDrunkValue(player->GetDrunkValue() - (level > 100 ? 100 : level)); // Some (maybe it's only 29690) spells can have over 100 inebriate points
+            // Some (maybe it's only 29690) spells can have over 100 inebriate points,
+            // and the player sobers up during the aura
+            int32 const level = aurEff->GetSpellInfo()->Effects[InebriateEffIndex].CalcValue();
+            player->SetDrunkValue(static_cast<uint8>(std::max<int32>(player->GetDrunkValue() - level, 0)));
         }
     }
 
