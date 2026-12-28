@@ -787,6 +787,7 @@ private:
 public:
     // For unit testing - registers a SpellInfo entry without database; SpellMgr takes ownership and deletes any previous entry.
     void SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo);
+    void SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry);
 
     // Loading data at server startup
     void UnloadSpellInfoChains();
