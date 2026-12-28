@@ -7470,7 +7470,8 @@ ReputationRank Unit::GetReactionTo(Unit const* target, bool checkOriginalFaction
                 return REP_HOSTILE;
         }
 
-        if (selfPlayerOwner && !selfPlayerOwner->HasUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION))
+        // A charmed unit has the reputation of its charmer, that says nothing about its original faction
+        if (!checkOriginalFaction && selfPlayerOwner && !selfPlayerOwner->HasUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION))
         {
             if (FactionTemplateEntry const* targetFactionTemplate = target->GetFactionTemplateEntry())
             {

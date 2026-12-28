@@ -614,9 +614,7 @@ void ReputationMgr::LoadFromDB(PreparedQueryResult result)
                     SetAtWar(faction, bool(!(dbFactionFlags & FACTION_FLAG_HIDDEN) || GetRank(factionEntry) < REP_NEUTRAL)); // have internal checks for FACTION_FLAG_PEACE_FORCED
                 }
                 else                                        // DB not at war
-                {
                     SetAtWar(faction, false);
-                }
 
                 // set atWar for hostile
                 if (GetRank(factionEntry) <= REP_HOSTILE)
