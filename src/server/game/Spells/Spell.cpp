@@ -6081,10 +6081,10 @@ void Spell::TakePower()
         return;
     }
 
-    if (hit)
+    if (hit || !m_spellInfo->HasAttribute(SPELL_ATTR1_DISCOUNT_POWER_ON_MISS))
         unitCaster->ModifyPower(PowerType, -m_powerCost);
     else
-        unitCaster->ModifyPower(PowerType, -irand(0, m_powerCost / 4));
+        unitCaster->ModifyPower(PowerType, -CalculatePct(m_powerCost, 20)); // a missed ability costs one fifth
 
     // Set the five second timer
     if (PowerType == POWER_MANA && m_powerCost > 0)
