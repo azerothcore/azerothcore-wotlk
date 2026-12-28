@@ -172,7 +172,10 @@ public:
     struct boss_kelthuzadAI : public BossAI
     {
         explicit boss_kelthuzadAI(Creature* c) : BossAI(c, BOSS_KELTHUZAD)
-        {}
+        {
+            // the packs come in while he channels all through phase 1
+            scheduler.ClearValidator();
+        }
 
         void SummonWaveAdd(uint32 entry)
         {
@@ -479,7 +482,7 @@ public:
                     }
 
                     if (++_guardiansSummoned < RAID_MODE(2, 4))
-                        events.Repeat(6300ms, 6650ms);
+                        events.Repeat(6050ms, 6650ms);
                     break;
                 }
             }

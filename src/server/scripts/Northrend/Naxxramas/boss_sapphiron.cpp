@@ -94,7 +94,10 @@ public:
     struct boss_sapphironAI : public BossAI
     {
         explicit boss_sapphironAI(Creature* c) : BossAI(c, BOSS_SAPPHIRON)
-        {}
+        {
+            // ice blocks form while she casts the next Icebolt
+            scheduler.ClearValidator();
+        }
 
         uint8 iceboltCount{};
         uint32 spawnTimer{};
