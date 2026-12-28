@@ -1,5 +1,5 @@
 -- Pool the chests of Kalimdor, at most one chest per camp (Mulgore and Durotar already have camp pools)
--- Camps and spawns ported from cMaNGOS classic-db, coordinates of the new spawns from cMaNGOS tbc-db or wotlk-db
+-- Camps and spawns ported from cMaNGOS classic-db, coordinates of the new spawns from cMaNGOS tbc-db or wotlk-db (height of 2835: classic-db)
 
 -- Replaced pools
 DELETE FROM `pool_template` WHERE `entry` IN (376, 379, 11650, 11651, 11656, 11658, 11659);
@@ -642,7 +642,7 @@ INSERT INTO `gameobject` (`guid`, `id`, `map`, `spawnMask`, `phaseMask`, `positi
 (@OGUID + 8, 4149, 1, 1, 1, -4294.94970703125, -3006.74755859375, 34.6152496337890625, 1.29154360294342041, 0, 0, 0.601814985275268554, 0.798635542392730712, 600, 100, 1), -- Dustwallow Marsh (The Den of Flame)
 (@OGUID + 9, 2857, 1, 1, 1, -2817.18994140625, -2582.320068359375, 33.24359893798828, -0.4886910021305084, 0, 0, -0.24192099273204803, 0.9702960252761841, 600, 100, 1), -- Dustwallow Marsh (Darkmist Cavern)
 (@OGUID + 10, 2857, 1, 1, 1, -2757.037353515625, -2596.206298828125, 28.89898109436035156, 5.811946868896484375, 0, 0, -0.2334451675415039, 0.972369968891143798, 600, 100, 1), -- Dustwallow Marsh (Darkmist Cavern)
-(@OGUID + 11, 4149, 1, 1, 1, -4606.16015625, -3779.072509765625, 34.7462921142578125, 3.141592741012573242, 0, 0, -1, 0, 600, 100, 1), -- Dustwallow Marsh (Wyrmbog)
+(@OGUID + 11, 4149, 1, 1, 1, -4606.16015625, -3779.072509765625, 38.6056, 3.141592741012573242, 0, 0, -1, 0, 600, 100, 1), -- Dustwallow Marsh (Wyrmbog)
 (@OGUID + 12, 4149, 1, 1, 1, -4470.8193359375, -2962.085205078125, 26.49689102172851562, 5.375615119934082031, 0, 0, -0.4383707046508789, 0.898794233798980712, 600, 100, 1); -- Dustwallow Marsh
 
 -- Existing spawns
