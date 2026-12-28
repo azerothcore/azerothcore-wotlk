@@ -535,7 +535,7 @@ enum ServerConfigs : uint32
     MAX_NUM_SERVER_CONFIGS
 };
 
-class WorldConfig : public ConfigValueCache<ServerConfigs>
+class WorldConfig final : public ConfigValueCache<ServerConfigs>
 {
 public:
     WorldConfig() : ConfigValueCache(MAX_NUM_SERVER_CONFIGS) { }
