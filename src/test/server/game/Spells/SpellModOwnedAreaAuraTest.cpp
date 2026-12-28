@@ -15,6 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Define.h"
 #include "IntegrationTestFixture.h"
 #include "Player.h"
 #include "SharedDefines.h"
@@ -26,6 +27,7 @@
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
 #include "TestPlayer.h"
+#include "Util.h"
 #include "gtest/gtest.h"
 
 namespace
