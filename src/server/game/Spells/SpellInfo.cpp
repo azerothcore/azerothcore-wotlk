@@ -1741,7 +1741,7 @@ SpellCastResult SpellInfo::CheckTarget(WorldObject const* caster, WorldObject co
         Unit const* assistingUnit = originalCaster ? originalCaster : unitCaster;
         if (unitCaster && unitCaster != unitTarget && !HasAura(SPELL_AURA_CONTROL_VEHICLE))
             if (Player const* targetPlayerOwner = unitTarget->GetAffectingPlayer())
-                if (targetPlayerOwner->duel)
+                if (targetPlayerOwner->duel && targetPlayerOwner->duel->State == DUEL_STATE_IN_PROGRESS)
                     if (Player const* casterPlayerOwner = assistingUnit->GetAffectingPlayer())
                         if (casterPlayerOwner != targetPlayerOwner
                                 && !unitCaster->IsValidAttackTarget(unitTarget, this))
