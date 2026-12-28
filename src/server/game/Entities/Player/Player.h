@@ -41,7 +41,7 @@
 #include "SpellInfo.h"
 #include "TradeData.h"
 #include "Unit.h"
-#include "WorldSession.h"
+#include "WorldPacket.h"
 #include <atomic>
 #include <map>
 #include <memory>
@@ -50,6 +50,7 @@
 #include <vector>
 
 struct AreaTrigger;
+struct CharacterCustomizeInfo;
 struct CreatureTemplate;
 struct Mail;
 struct TrainerSpell;
@@ -2492,7 +2493,7 @@ public:
     void SetTemporaryUnsummonedPetNumber(uint32 petnumber) { m_temporaryUnsummonedPetNumber = petnumber; }
     void UnsummonPetTemporaryIfAny();
     void ResummonPetTemporaryUnSummonedIfAny();
-    [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const { return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() || IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported(); }
+    [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const;
     bool CanResummonPet(uint32 spellid);
     void TeleportControllableGuardiansToSelf();
 
@@ -2734,7 +2735,7 @@ public:
     void ClearPendingCanFlyResync() { _pendingCanFlyResync.reset(); }
     void ResyncCanFlyToClient();
 
-    void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
+    void SetMapChangeOrderCounter();
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
     [[nodiscard]] uint32 GetNearTeleportAckCounter() const { return _nearTeleportAckCounter; }
     static constexpr time_t NEAR_TELEPORT_ACK_TIMEOUT = 10; // seconds

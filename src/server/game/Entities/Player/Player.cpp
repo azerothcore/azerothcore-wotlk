@@ -1516,6 +1516,11 @@ uint8 Player::GetChatTag() const
     return tag;
 }
 
+void Player::SetMapChangeOrderCounter()
+{
+    _mapChangeOrderCounter = GetSession()->GetOrderCounter();
+}
+
 void Player::SendTeleportAckPacket()
 {
     // A new near teleport replaces one the client has not acked yet: its pending state now holds movement back
@@ -15221,6 +15226,12 @@ void Player::UnsummonPetTemporaryIfAny()
     }
 
     RemovePet(pet, PET_SAVE_AS_CURRENT);
+}
+
+bool Player::IsPetNeedBeTemporaryUnsummoned() const
+{
+    return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() ||
+        IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported();
 }
 
 void Player::ResummonPetTemporaryUnSummonedIfAny()
