@@ -345,10 +345,11 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                             // Send next quest
                             if (Quest const* nextQuest = _player->GetNextQuest(guid, quest))
                             {
-                                if (_player->CanAddQuest(nextQuest, false) && _player->CanTakeQuest(nextQuest, false))
+                                if (_player->CanTakeQuest(nextQuest, false))
                                 {
-                                    if (nextQuest->IsAutoAccept())
+                                    if (nextQuest->IsAutoAccept() && _player->CanAddQuest(nextQuest, true))
                                         _player->AddQuestAndCheckCompletion(nextQuest, object);
+
                                     _player->PlayerTalkClass->SendQuestGiverQuestDetails(nextQuest, guid, true);
                                 }
                             }
