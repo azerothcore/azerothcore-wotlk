@@ -1,5 +1,5 @@
 -- Pool the chests of the Eastern Kingdoms, at most one chest per camp (Badlands excluded)
--- Camps and spawns ported from cMaNGOS classic-db, coordinates of the new spawns from cMaNGOS tbc-db or wotlk-db
+-- Camps and spawns ported from cMaNGOS classic-db, coordinates of the new spawns from cMaNGOS tbc-db or wotlk-db (height of 2162: classic-db)
 
 -- Replaced pools
 DELETE FROM `pool_template` WHERE `entry` IN (143, 11639, 11640, 11641, 11652, 11654, 11655, 11657);
