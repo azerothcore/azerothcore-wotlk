@@ -1259,6 +1259,10 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     // The attack goes on, but the client has forgotten its swing error
     pCurrChar->ResetSwingErrorMsg();
 
+    // The new client doesn't show the homebind timer: UpdateHomebindTime restarts and sends it
+    if (!pCurrChar->m_InstanceValid)
+        pCurrChar->m_HomebindTimer = 0;
+
     // The client starts in the normal phase, and the phase auras aren't loaded again
     if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
         SendSetPhaseShift(pCurrChar->GetPhaseMask());
