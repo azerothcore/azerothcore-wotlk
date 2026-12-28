@@ -524,6 +524,14 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
             }
         }
 
+        if (!oldEvent->IsGuildAnnouncement() &&
+            sCalendarMgr->GetEventInvites(eventId).size() >= CALENDAR_MAX_INVITES &&
+            !sCalendarMgr->GetEventInviteForPlayer(eventId, guid))
+        {
+            sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INVITES_EXCEEDED);
+            return;
+        }
+
         if (GetCalendarEventCreationCooldown() > GameTime::GetGameTime().count())
         {
             sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
@@ -535,6 +543,7 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
         newEvent->SetCreatorGUID(guid);
         newEvent->SetEventTime(time_t(eventTime));
 
+        CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
         if (newEvent->IsGuildAnnouncement())
         {
             // 946684800 is 01/01/2000 00:00:00 - default response time
@@ -545,10 +554,6 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
         else
         {
             CalendarInviteStore const& oldInvites = sCalendarMgr->GetEventInvites(eventId);
-            CharacterDatabaseTransaction trans;
-            if (oldInvites.size() > 1)
-                trans = CharacterDatabase.BeginTransaction();
-
             CalendarInvite* ownerInvite = nullptr;
             for (CalendarInvite const* oldInvite : oldInvites)
             {
@@ -582,12 +587,10 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
 
             // Added last so guild members' copied invites are already stored before the guild alert goes out
             sCalendarMgr->AddInvite(newEvent, ownerInvite, trans);
-
-            if (oldInvites.size() > 1)
-                CharacterDatabase.CommitTransaction(trans);
         }
 
-        sCalendarMgr->AddEvent(newEvent, CALENDAR_SENDTYPE_COPY);
+        sCalendarMgr->AddEvent(newEvent, CALENDAR_SENDTYPE_COPY, trans);
+        CharacterDatabase.CommitTransaction(trans);
     }
     else
         sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_INVALID);

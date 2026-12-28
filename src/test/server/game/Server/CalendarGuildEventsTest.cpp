@@ -160,10 +160,16 @@ public:
     }
 };
 
-void DrainQueuedCharacterOperations()
+uint32 DrainQueuedCharacterOperations()
 {
+    uint32 count = 0;
     while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
+    {
         delete op;
+        ++count;
+    }
+
+    return count;
 }
 
 std::vector<ParsedSendCalendarInvite> ParseSendCalendarInvites(WorldPacket const& pkt)
@@ -258,6 +264,19 @@ ParsedSendEventHeader ParseSendEventHeader(WorldPacket const& pkt)
     copy.read_skip<uint32>(); // guildId
     copy >> header.InviteCount;
     return header;
+}
+
+uint32 ParseCommandResult(WorldPacket const& pkt)
+{
+    ByteBuffer copy(pkt);
+    copy.read_skip<uint32>();
+    copy.read_skip<uint8>();
+    std::string param;
+    copy >> param;
+    uint32 err = 0;
+    copy >> err;
+    EXPECT_EQ(copy.rpos(), copy.size());
+    return err;
 }
 
 class CalendarGuildEventsTest : public IntegrationTestFixture
@@ -754,4 +773,117 @@ TEST_F(CalendarGuildEventsTest, RefusedGuildMasterLeaveKeepsGuildCalendarEventsA
     EXPECT_NE(sCalendarMgr->GetEvent(guildEvId), nullptr);
     EXPECT_NE(sCalendarMgr->GetEvent(guildAnnId), nullptr);
     EXPECT_NE(sCalendarMgr->GetEventInvite(guildEvId, leaderInvId), nullptr);
+}
+
+TEST_F(CalendarGuildEventsTest, SendEventInviteDoesNotMarkFormerGuildMemberAsSignup)
+{
+    CalendarGuildTestGuild* guild = CreateStandardGuild(607);
+    CalendarEvent* guildEv = CreateEvent(Leader, CALENDAR_FLAG_GUILD_EVENT, guild->GetId(), "Former Member Signup");
+    AddInvite(guildEv, Leader, Leader, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER);
+    CalendarInvite* memberInv = AddInvite(guildEv, Member, Member, CALENDAR_STATUS_SIGNED_UP,
+        CALENDAR_RANK_PLAYER, GameTime::GetGameTime().count());
+
+    Member->SetUInt32Value(PLAYER_GUILDID, 0);
+
+    CalendarGuildPacketCapture::Sent.clear();
+    sCalendarMgr->SendCalendarEventInvite(*memberInv);
+
+    auto memberInvites = PacketsFor(Member, SMSG_CALENDAR_EVENT_INVITE);
+    ASSERT_EQ(memberInvites.size(), 1u);
+    ParsedInvitePacket pkt = ParseInvitePacket(memberInvites[0]);
+    EXPECT_EQ(pkt.Invitee, Member->GetGUID());
+    EXPECT_EQ(pkt.InviteType, 0u);
+    EXPECT_EQ(pkt.ClearPending, 1u);
+}
+
+TEST_F(CalendarGuildEventsTest, CopyFullGuildEventRefusesOfficerWithoutInviteBeforeCooldown)
+{
+    CalendarGuildTestGuild* guild = CreateStandardGuild(608);
+    CalendarEvent* fullEv = CreateEvent(Leader, CALENDAR_FLAG_GUILD_EVENT, guild->GetId(), "Full Guild Raid");
+    AddInvite(fullEv, Leader, Leader, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER);
+    for (uint32 i = 1; i < CALENDAR_MAX_INVITES; ++i)
+    {
+        ObjectGuid guestGuid = ObjectGuid::Create<HighGuid::Player>(8400 + i);
+        auto* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), fullEv->GetEventId(),
+            guestGuid, Leader->GetGUID(), 946684800, CALENDAR_STATUS_INVITED, CALENDAR_RANK_PLAYER, "");
+        sCalendarMgr->AddInvite(fullEv, invite);
+    }
+
+    Officer->GetSession()->SetCalendarEventCreationCooldown(0);
+    std::size_t eventCountBefore = sCalendarMgr->GetEvents().size();
+    CalendarGuildPacketCapture::Sent.clear();
+
+    WorldPacket copyFull(CMSG_CALENDAR_COPY_EVENT, 20);
+    copyFull << uint64(fullEv->GetEventId());
+    copyFull << uint64(0);
+    copyFull.AppendPackedTime(GameTime::GetGameTime().count() + 172800);
+    Officer->GetSession()->HandleCalendarCopyEvent(copyFull);
+    TrackNewEvents();
+
+    EXPECT_TRUE(PacketsFor(Officer, SMSG_CALENDAR_SEND_EVENT).empty());
+    auto results = PacketsFor(Officer, SMSG_CALENDAR_COMMAND_RESULT);
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(ParseCommandResult(results[0]), uint32(CALENDAR_ERROR_INVITES_EXCEEDED));
+    EXPECT_EQ(sCalendarMgr->GetEvents().size(), eventCountBefore);
+    EXPECT_EQ(Officer->GetSession()->GetCalendarEventCreationCooldown(), 0);
+
+    // An officer who already has an invite on a full event can still copy it without exceeding the cap
+    CalendarEvent* fullWithOfficer = CreateEvent(Leader, CALENDAR_FLAG_GUILD_EVENT, guild->GetId(),
+        "Full With Officer");
+    AddInvite(fullWithOfficer, Leader, Leader, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER);
+    AddInvite(fullWithOfficer, Officer, Officer, CALENDAR_STATUS_SIGNED_UP, CALENDAR_RANK_PLAYER);
+    for (uint32 i = 2; i < CALENDAR_MAX_INVITES; ++i)
+    {
+        ObjectGuid guestGuid = ObjectGuid::Create<HighGuid::Player>(8500 + i);
+        auto* invite = new CalendarInvite(sCalendarMgr->GetFreeInviteId(), fullWithOfficer->GetEventId(),
+            guestGuid, Leader->GetGUID(), 946684800, CALENDAR_STATUS_INVITED, CALENDAR_RANK_PLAYER, "");
+        sCalendarMgr->AddInvite(fullWithOfficer, invite);
+    }
+
+    CalendarGuildPacketCapture::Sent.clear();
+    WorldPacket copyAllowed(CMSG_CALENDAR_COPY_EVENT, 20);
+    copyAllowed << uint64(fullWithOfficer->GetEventId());
+    copyAllowed << uint64(0);
+    copyAllowed.AppendPackedTime(GameTime::GetGameTime().count() + 259200);
+    Officer->GetSession()->HandleCalendarCopyEvent(copyAllowed);
+    TrackNewEvents();
+
+    EXPECT_TRUE(PacketsFor(Officer, SMSG_CALENDAR_COMMAND_RESULT).empty());
+    auto sent = PacketsFor(Officer, SMSG_CALENDAR_SEND_EVENT);
+    ASSERT_EQ(sent.size(), 1u);
+    EXPECT_EQ(ParseSendEventHeader(sent[0]).InviteCount, uint32(CALENDAR_MAX_INVITES));
+}
+
+TEST_F(CalendarGuildEventsTest, CopyEventPersistsEventAndInvitesInSingleTransaction)
+{
+    CalendarGuildTestGuild* guild = CreateStandardGuild(609);
+    CalendarEvent* guildEv = CreateEvent(Leader, CALENDAR_FLAG_GUILD_EVENT, guild->GetId(), "Single Tx Copy");
+    AddInvite(guildEv, Leader, Leader, CALENDAR_STATUS_CONFIRMED, CALENDAR_RANK_OWNER);
+
+    // Exactly one old invite still writes two invites plus the event in one transaction
+    Officer->GetSession()->SetCalendarEventCreationCooldown(0);
+    DrainQueuedCharacterOperations();
+
+    WorldPacket copyOne(CMSG_CALENDAR_COPY_EVENT, 20);
+    copyOne << uint64(guildEv->GetEventId());
+    copyOne << uint64(0);
+    copyOne.AppendPackedTime(GameTime::GetGameTime().count() + 172800);
+    Officer->GetSession()->HandleCalendarCopyEvent(copyOne);
+    TrackNewEvents();
+
+    EXPECT_EQ(DrainQueuedCharacterOperations(), 1u);
+
+    // Multiple old invites also write all invites and the event in one transaction
+    AddInvite(guildEv, Member, Member, CALENDAR_STATUS_SIGNED_UP, CALENDAR_RANK_PLAYER);
+    Officer->GetSession()->SetCalendarEventCreationCooldown(0);
+    DrainQueuedCharacterOperations();
+
+    WorldPacket copyMany(CMSG_CALENDAR_COPY_EVENT, 20);
+    copyMany << uint64(guildEv->GetEventId());
+    copyMany << uint64(0);
+    copyMany.AppendPackedTime(GameTime::GetGameTime().count() + 259200);
+    Officer->GetSession()->HandleCalendarCopyEvent(copyMany);
+    TrackNewEvents();
+
+    EXPECT_EQ(DrainQueuedCharacterOperations(), 1u);
 }

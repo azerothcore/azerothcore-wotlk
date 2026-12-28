@@ -177,10 +177,11 @@ void CalendarMgr::LoadFromDB()
             _freeInviteIds.push_back(i);
 }
 
-void CalendarMgr::AddEvent(CalendarEvent* calendarEvent, CalendarSendEventType sendType)
+void CalendarMgr::AddEvent(CalendarEvent* calendarEvent, CalendarSendEventType sendType,
+    CharacterDatabaseTransaction trans)
 {
     _events.insert(calendarEvent);
-    UpdateEvent(calendarEvent);
+    UpdateEvent(calendarEvent, trans);
     SendCalendarEvent(calendarEvent->GetCreatorGUID(), *calendarEvent, sendType);
 }
 
@@ -307,7 +308,7 @@ void CalendarMgr::RemoveInvite(uint64 inviteId, uint64 eventId, ObjectGuid remov
     _invites[eventId].erase(itr);
 }
 
-void CalendarMgr::UpdateEvent(CalendarEvent* calendarEvent)
+void CalendarMgr::UpdateEvent(CalendarEvent* calendarEvent, CharacterDatabaseTransaction trans)
 {
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_CALENDAR_EVENT);
     stmt->SetData(0, calendarEvent->GetEventId());
@@ -319,7 +320,7 @@ void CalendarMgr::UpdateEvent(CalendarEvent* calendarEvent)
     stmt->SetData(6, uint32(calendarEvent->GetEventTime()));
     stmt->SetData(7, calendarEvent->GetFlags());
     stmt->SetData(8, (int64)calendarEvent->GetTimeZoneTime()); // correct?
-    CharacterDatabase.Execute(stmt);
+    CharacterDatabase.ExecuteOrAppend(trans, stmt);
 }
 
 void CalendarMgr::UpdateInvite(CalendarInvite* invite, CharacterDatabaseTransaction trans)
@@ -691,7 +692,7 @@ void CalendarMgr::SendCalendarEventInvite(CalendarInvite const& invite)
     if (calendarEvent->GetCreatorGUID() == invitee)
         return;
 
-    bool isGuildSignup = calendarEvent->IsGuildEvent() && invite.GetSenderGUID() == invitee;
+    bool isGuildSignup = invite.GetSenderGUID() == invitee && IsEventGuildMember(*calendarEvent, invitee);
     Player* specialPlayer = isGuildSignup ? player : ObjectAccessor::FindConnectedPlayer(invite.GetSenderGUID());
     if (specialPlayer)
     {

@@ -320,10 +320,11 @@ public:
 
     uint32 GetPlayerNumPending(ObjectGuid guid);
 
-    void AddEvent(CalendarEvent* calendarEvent, CalendarSendEventType sendType);
+    void AddEvent(CalendarEvent* calendarEvent, CalendarSendEventType sendType,
+        CharacterDatabaseTransaction trans = nullptr);
     CalendarEventStore::iterator RemoveEvent(uint64 eventId, ObjectGuid remover);
     CalendarEventStore::iterator RemoveEvent(CalendarEvent* calendarEvent, ObjectGuid remover, CalendarEventStore::const_iterator* currIt = nullptr);
-    void UpdateEvent(CalendarEvent* calendarEvent);
+    void UpdateEvent(CalendarEvent* calendarEvent, CharacterDatabaseTransaction trans = nullptr);
 
     void AddInvite(CalendarEvent* calendarEvent, CalendarInvite* invite, CharacterDatabaseTransaction trans = nullptr);
     void RemoveInvite(uint64 inviteId, uint64 eventId, ObjectGuid remover);
