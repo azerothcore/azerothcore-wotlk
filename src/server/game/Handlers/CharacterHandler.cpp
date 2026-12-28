@@ -34,6 +34,7 @@
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "InstanceSaveMgr.h"
+#include "ItemTemplate.h"
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -882,7 +883,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
             p->SetSession(this);
             delete p->PlayerTalkClass;
             p->PlayerTalkClass = new PlayerMenu(p->GetSession());
-            HandlePlayerLoginToCharInWorld(p);
+            HandlePlayerLoginToCharInWorld(p, sess);
             return;
         }
     }
@@ -1248,10 +1249,42 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     METRIC_EVENT("player_events", "Login", pCurrChar->GetName());
 }
 
-void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
+void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSession* oldSession /*= nullptr*/)
 {
     ChatHandler chH = ChatHandler(this);
     m_playerLoading = true;
+
+    // Keep per-character account data and tutorial flags from the disconnected session
+    if (oldSession && oldSession != this)
+    {
+        for (uint32 i = 0; i < NUM_ACCOUNT_DATA_TYPES; ++i)
+        {
+            if (PER_CHARACTER_CACHE_MASK & (1 << i))
+            {
+                m_accountData[i] = oldSession->m_accountData[i];
+                _lastAccountDataUploadTime[i].reset();
+            }
+        }
+
+        bool tutorialsDiffer = false;
+        for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
+        {
+            if (m_Tutorials[i] != oldSession->m_Tutorials[i])
+            {
+                m_Tutorials[i] = oldSession->m_Tutorials[i];
+                tutorialsDiffer = true;
+            }
+        }
+
+        if (tutorialsDiffer)
+            SendTutorialsData();
+
+        if (oldSession->m_TutorialsChanged)
+        {
+            m_TutorialsChanged = true;
+            oldSession->m_TutorialsChanged = false;
+        }
+    }
 
     // Exit vehicle on reconnect - the client has fully reset so
     // the player can no longer control the vehicle. Without this
@@ -1297,10 +1330,23 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
         LOG_DEBUG("network.opcode", "WORLD: Sent server info");
     }
 
+    if (!sToCloud9Sidecar->ClusterModeEnabled())
+    {
+        if (Guild* guild = pCurrChar->GetGuild())
+            guild->SendLoginInfo(this, true);
+    }
+
     data.Initialize(SMSG_LEARNED_DANCE_MOVES, 4 + 4);
     data << uint32(0);
     data << uint32(0);
     SendPacket(&data);
+
+    // The client clears weapon and armor proficiencies on entering the world
+    if (uint32 weaponProficiency = pCurrChar->GetWeaponProficiency())
+        pCurrChar->SendProficiency(ITEM_CLASS_WEAPON, weaponProficiency);
+
+    if (uint32 armorProficiency = pCurrChar->GetArmorProficiency())
+        pCurrChar->SendProficiency(ITEM_CLASS_ARMOR, armorProficiency);
 
     // Xinef: fix possible problem with flag UNIT_FLAG_STUNNED added during logout
     if (pCurrChar->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
