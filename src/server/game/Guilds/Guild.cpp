@@ -2005,7 +2005,7 @@ void Guild::SendMoneyInfo(WorldSession* session) const
     LOG_DEBUG("guild", "MSG_GUILD_BANK_MONEY_WITHDRAWN [{}] Money: {}", session->GetPlayerInfo(), amount);
 }
 
-void Guild::SendLoginInfo(WorldSession* session)
+void Guild::SendLoginInfo(WorldSession* session, bool reconnect /*= false*/)
 {
     WorldPackets::Guild::GuildEvent motd;
     motd.Type = GE_MOTD;
@@ -2014,9 +2014,12 @@ void Guild::SendLoginInfo(WorldSession* session)
 
     LOG_DEBUG("guild", "SMSG_GUILD_EVENT [{}] MOTD", session->GetPlayerInfo());
 
-    Player* player = session->GetPlayer();
-
     HandleRoster(session);
+
+    if (reconnect)
+        return;
+
+    Player* player = session->GetPlayer();
     _BroadcastEvent(GE_SIGNED_ON, player->GetGUID(), player->GetName());
 
     if (Member* member = GetMember(player->GetGUID()))

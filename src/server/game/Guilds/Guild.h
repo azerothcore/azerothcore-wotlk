@@ -744,7 +744,7 @@ public:
     void SendBankTabText(WorldSession* session, uint8 tabId) const;
     void SendPermissions(WorldSession* session);
     void SendMoneyInfo(WorldSession* session) const;
-    void SendLoginInfo(WorldSession* session);
+    void SendLoginInfo(WorldSession* session, bool reconnect = false);
 
     // Load from DB
     bool LoadFromDB(Field* fields);
