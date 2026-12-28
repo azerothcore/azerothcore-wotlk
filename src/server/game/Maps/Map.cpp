@@ -38,6 +38,7 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
+#include "Player.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
 #include "TC9Sidecar.h"
@@ -47,6 +48,8 @@
 #include "VMapMgr2.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
+#include <mutex>
+#include <shared_mutex>
 #include <vector>
 
 #define MAP_INVALID_ZONE        0xFFFFFFFF
@@ -2624,6 +2627,30 @@ DynamicObject* Map::GetDynamicObject(ObjectGuid const& guid)
     return _objectsStore.Find<DynamicObject>(guid);
 }
 
+Player* Map::GetPlayer(ObjectGuid const& guid) const
+{
+    if (!guid.IsPlayer())
+        return nullptr;
+
+    std::shared_lock<std::shared_mutex> lock(_playersLock);
+    auto itr = _playersByGuid.find(guid);
+    return (itr != _playersByGuid.end()) ? itr->second : nullptr;
+}
+
+void Map::AddPlayerToStore(Player* player)
+{
+    std::unique_lock<std::shared_mutex> lock(_playersLock);
+    _playersByGuid[player->GetGUID()] = player;
+}
+
+void Map::RemovePlayerFromStore(Player* player)
+{
+    std::unique_lock<std::shared_mutex> lock(_playersLock);
+    auto itr = _playersByGuid.find(player->GetGUID());
+    if (itr != _playersByGuid.end() && itr->second == player)
+        _playersByGuid.erase(itr);
+}
+
 void Map::UpdateIteratorBack(Player* player)
 {
     if (m_mapRefIter == player->GetMapRef())
@@ -3519,7 +3546,7 @@ void Map::RemoveCorpse(Corpse* corpse)
         _corpseBones.erase(corpse);
 }
 
-Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*= false*/)
+Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*= false*/, bool leaveBones /*= true*/)
 {
     Corpse* corpse = GetCorpseByPlayer(ownerGuid);
     if (!corpse)
@@ -3536,8 +3563,8 @@ Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*=
 
     // create the bones only if the map and the grid is loaded at the corpse's location
     // ignore bones creating option in case insignia
-    if ((insignia ||
-        (IsBattlegroundOrArena() ? sWorld->getBoolConfig(CONFIG_DEATH_BONES_BG_OR_ARENA) : sWorld->getBoolConfig(CONFIG_DEATH_BONES_WORLD))) &&
+    if ((insignia || (leaveBones &&
+        (IsBattlegroundOrArena() ? sWorld->getBoolConfig(CONFIG_DEATH_BONES_BG_OR_ARENA) : sWorld->getBoolConfig(CONFIG_DEATH_BONES_WORLD)))) &&
         IsGridLoaded(corpse->GetPositionX(), corpse->GetPositionY()))
     {
         // Create bones, don't change Corpse

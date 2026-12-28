@@ -27,6 +27,7 @@
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "MovementPacketBuilder.h"
@@ -159,6 +160,10 @@ void Object::AddToWorld()
 
     m_inWorld = true;
 
+    if (Player* player = ToPlayer())
+        if (Map* map = player->FindMap())
+            map->AddPlayerToStore(player);
+
     // synchronize values mirror with values array (changes will send in updatecreate opcode any way
     ASSERT(!m_objectUpdated);
     ClearUpdateMask(false);
@@ -168,6 +173,10 @@ void Object::RemoveFromWorld()
 {
     if (!m_inWorld)
         return;
+
+    if (Player* player = ToPlayer())
+        if (Map* map = player->FindMap())
+            map->RemovePlayerFromStore(player);
 
     m_inWorld = false;
 

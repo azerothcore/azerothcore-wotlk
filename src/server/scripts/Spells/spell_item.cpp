@@ -2618,7 +2618,6 @@ enum Shadowmourne
     SPELL_SHADOWMOURNE_VISUAL_LOW           = 72521,
     SPELL_SHADOWMOURNE_VISUAL_HIGH          = 72523,
     SPELL_SHADOWMOURNE_CHAOS_BANE_BUFF      = 73422,
-    SPELL_BLOOD_PLAGUE                      = 55078,
 };
 
 // 71903 - Item - Shadowmourne Legendary
@@ -2636,7 +2635,7 @@ class spell_item_shadowmourne : public AuraScript
             });
     }
 
-    bool CheckProc(ProcEventInfo& eventInfo)
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
     {
         if (GetTarget()->HasAura(SPELL_SHADOWMOURNE_CHAOS_BANE_BUFF)) // cant collect shards while under effect of Chaos Bane buff
             return false;
@@ -2645,26 +2644,17 @@ class spell_item_shadowmourne : public AuraScript
         /*if (!GetTarget()->FindMap() || GetTarget()->FindMap()->IsBattlegroundOrArena())
             return false;*/
 
-        if (SpellInfo const* procSpell = eventInfo.GetSpellInfo())
-        {
-            if (eventInfo.GetDamageInfo() && !eventInfo.GetDamageInfo()->GetDamage())
-            {
-                if (!procSpell->SpellFamilyFlags.HasFlag(0x2 | 0x20 | 0x4000, 0x0, 0x0))
-                    return false;
-            }
-            else if (procSpell->SpellFamilyName == SPELLFAMILY_DEATHKNIGHT)
-            {
-                if (procSpell->Id != SPELL_BLOOD_PLAGUE)
-                    return false;
-            }
-        }
-
         return true;
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
+
+        // Blood-Caked Blade may have started Chaos Bane with the same hit
+        if (GetTarget()->HasAura(SPELL_SHADOWMOURNE_CHAOS_BANE_BUFF))
+            return;
+
         GetTarget()->CastSpell(GetTarget(), SPELL_SHADOWMOURNE_SOUL_FRAGMENT, true, nullptr, aurEff);
 
         // this can't be handled in AuraScript of SoulFragments because we need to know victim

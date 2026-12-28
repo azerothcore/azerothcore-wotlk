@@ -91,10 +91,25 @@ void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
     if (!result)
         return;
 
-    std::map<uint32 /*messageId*/, MailItemInfoVec> itemsCache;
     stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_EXPIRED_MAIL_ITEMS);
     stmt->SetData(0, uint32(curTime));
-    if (PreparedQueryResult items = CharacterDatabase.Query(stmt))
+    PreparedQueryResult items = CharacterDatabase.Query(stmt);
+
+    auto [deletedCount, returnedCount] = ProcessExpiredMails(serverUp, curTime, result, items);
+
+    LOG_INFO("server.loading", ">> Processed {} expired mails: {} deleted and {} returned in {} ms",
+        deletedCount + returnedCount, deletedCount, returnedCount, GetMSTimeDiffToNow(oldMSTime));
+    LOG_INFO("server.loading", " ");
+}
+
+std::pair<uint32, uint32> MailMgr::ProcessExpiredMails(bool serverUp, time_t curTime,
+    PreparedQueryResult result, PreparedQueryResult items)
+{
+    if (!result)
+        return { 0, 0 };
+
+    std::map<uint32 /*messageId*/, MailItemInfoVec> itemsCache;
+    if (items)
     {
         MailItemInfo item;
         do
@@ -107,6 +122,7 @@ void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
         } while (items->NextRow());
     }
 
+    CharacterDatabasePreparedStatement* stmt = nullptr;
     uint32 deletedCount = 0;
     uint32 returnedCount = 0;
     do
@@ -123,10 +139,11 @@ void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
         m->stationery     = fields[6].Get<uint8>();
         m->checked        = fields[7].Get<uint8>();
         m->mailTemplateId = fields[8].Get<int16>();
+        m->money          = fields[9].Get<uint32>();
 
         Player* player = nullptr;
         if (serverUp)
-            player = ObjectAccessor::FindPlayerByLowGUID(m->receiver);
+            player = ObjectAccessor::FindConnectedPlayer(ObjectGuid::Create<HighGuid::Player>(m->receiver));
 
         if (player) // don't modify mails of a logged in player
         {
@@ -138,24 +155,28 @@ void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
         CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
 
         // Delete or return mail
-        if (has_items)
+        if (has_items || m->money > 0)
         {
             // read items from cache
-            m->items.swap(itemsCache[m->messageID]);
+            if (has_items)
+                m->items.swap(itemsCache[m->messageID]);
 
             // If it is mail from non-player, or if it's already return mail, it shouldn't be returned, but deleted
             if (!m->IsSentByPlayer() || m->IsSentByGM() || (m->IsCODPayment() || m->IsReturnedMail()))
             {
-                for (auto const& mailedItem : m->items)
+                if (has_items)
                 {
-                    stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_INSTANCE);
-                    stmt->SetData(0, mailedItem.item_guid);
+                    for (auto const& mailedItem : m->items)
+                    {
+                        stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_ITEM_INSTANCE);
+                        stmt->SetData(0, mailedItem.item_guid);
+                        trans->Append(stmt);
+                    }
+
+                    stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_MAIL_ITEM_BY_ID);
+                    stmt->SetData(0, m->messageID);
                     trans->Append(stmt);
                 }
-
-                stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_MAIL_ITEM_BY_ID);
-                stmt->SetData(0, m->messageID);
-                trans->Append(stmt);
             }
             else
             {
@@ -204,6 +225,5 @@ void MailMgr::ReturnOrDeleteOldMails(bool serverUp)
         ++deletedCount;
     } while (result->NextRow());
 
-    LOG_INFO("server.loading", ">> Processed {} expired mails: {} deleted and {} returned in {} ms", deletedCount + returnedCount, deletedCount, returnedCount, GetMSTimeDiffToNow(oldMSTime));
-    LOG_INFO("server.loading", " ");
+    return { deletedCount, returnedCount };
 }

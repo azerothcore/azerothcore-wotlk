@@ -27,12 +27,13 @@
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "TestPlayer.h"
+#include "UnitDefines.h"
 #include "UpdateFields.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "gtest/gtest.h"
 #include <cstdlib>
+#include <gtest/gtest.h>
 #include <string>
 #include <vector>
 
@@ -243,6 +244,53 @@ TEST_F(ReputationMgrTest, DbcSpilloverStopsAtMaxRank)
     ASSERT_TRUE(rep.SetOneFactionReputation(shatar, 10000.0f, false));
     ASSERT_TRUE(rep.ModifyReputation(aldor, 250.0f));
     EXPECT_EQ(rep.GetReputation(shatar), 10000);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReputationMgrTest, PeaceRequiresAboveHostileAndOutOfCombat)
+{
+    ReputationMgr& rep = _player->GetReputationMgr();
+    FactionEntry const* bootyBay = sFactionStore.AssertEntry(FACTION_ID_BOOTY_BAY);
+
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, 3500.0f, false));
+    rep.SetAtWar(bootyBay->reputationListID, true);
+    ASSERT_TRUE(rep.IsAtWar(bootyBay));
+
+    // Peace is ignored in combat, allowed out of combat; declaring war works in combat.
+    _player->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    rep.SetAtWar(bootyBay->reputationListID, false);
+    EXPECT_TRUE(rep.IsAtWar(bootyBay));
+    _player->RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+
+    rep.SetAtWar(bootyBay->reputationListID, false);
+    EXPECT_FALSE(rep.IsAtWar(bootyBay));
+
+    _player->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    rep.SetAtWar(bootyBay->reputationListID, true);
+    EXPECT_TRUE(rep.IsAtWar(bootyBay));
+    _player->RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+
+    // Peace is ignored at Hostile or Hated even out of combat.
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, -3500.0f, false));
+    ASSERT_TRUE(rep.IsAtWar(bootyBay));
+    rep.SetAtWar(bootyBay->reputationListID, false);
+    EXPECT_TRUE(rep.IsAtWar(bootyBay));
+
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, -10000.0f, false));
+    rep.SetAtWar(bootyBay->reputationListID, false);
+    EXPECT_TRUE(rep.IsAtWar(bootyBay));
+
+    // A standing rise above Hostile still clears At War, even in combat.
+    _player->SetUnitFlag(UNIT_FLAG_IN_COMBAT);
+    ASSERT_TRUE(rep.SetOneFactionReputation(bootyBay, -1000.0f, false));
+    EXPECT_FALSE(rep.IsAtWar(bootyBay));
+    _player->RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+
+    // Out of combat at Unfriendly, peace is allowed.
+    rep.SetAtWar(bootyBay->reputationListID, true);
+    ASSERT_TRUE(rep.IsAtWar(bootyBay));
+    rep.SetAtWar(bootyBay->reputationListID, false);
+    EXPECT_FALSE(rep.IsAtWar(bootyBay));
 }
 
 // The client shows a new faction by itself when it gets the standing, and reports the new rank once

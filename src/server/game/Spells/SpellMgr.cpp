@@ -2016,11 +2016,14 @@ bool InitTriggerAuraData()
     isTriggerAura[SPELL_AURA_PROC_TRIGGER_SPELL] = true;
     isTriggerAura[SPELL_AURA_PROC_TRIGGER_DAMAGE] = true;
     isTriggerAura[SPELL_AURA_MOD_CASTING_SPEED_NOT_STACK] = true;
+    isTriggerAura[SPELL_AURA_MOD_BLOCK_PERCENT] = true;
     isTriggerAura[SPELL_AURA_MOD_POWER_COST_SCHOOL_PCT] = true;
     isTriggerAura[SPELL_AURA_MOD_POWER_COST_SCHOOL] = true;
     isTriggerAura[SPELL_AURA_REFLECT_SPELLS_SCHOOL] = true;
+    isTriggerAura[SPELL_AURA_MOD_DAMAGE_PERCENT_DONE] = true;
     isTriggerAura[SPELL_AURA_MOD_DAMAGE_PERCENT_TAKEN] = true;
     isTriggerAura[SPELL_AURA_MOD_ATTACK_POWER] = true;
+    isTriggerAura[SPELL_AURA_MOD_ATTACK_POWER_PCT] = true;
     isTriggerAura[SPELL_AURA_ADD_CASTER_HIT_TRIGGER] = true;
     isTriggerAura[SPELL_AURA_OVERRIDE_CLASS_SCRIPTS] = true;
     isTriggerAura[SPELL_AURA_MOD_MELEE_HASTE] = true;
@@ -2053,11 +2056,17 @@ bool InitTriggerAuraData()
     return true;
 }
 
-void SpellMgr::LoadSpellProcs()
+void SpellMgr::LoadSpellProcs(bool loadFromDB)
 {
     uint32 oldMSTime = getMSTime();
 
     mSpellProcMap.clear();                             // need for reload case
+
+    if (!loadFromDB)
+    {
+        GenerateDefaultSpellProcs();
+        return;
+    }
 
     //                                                 0        1           2                3                 4                 5                 6          7              8              9         10              11                  12             13      14        15
     QueryResult result = WorldDatabase.Query("SELECT SpellId, SchoolMask, SpellFamilyName, SpellFamilyMask0, SpellFamilyMask1, SpellFamilyMask2, ProcFlags, SpellTypeMask, SpellPhaseMask, HitMask, AttributesMask, DisableEffectsMask, ProcsPerMinute, Chance, Cooldown, Charges FROM spell_proc");
@@ -2206,11 +2215,16 @@ void SpellMgr::LoadSpellProcs()
     LOG_INFO("server.loading", ">> Loaded {} spell proc conditions and data in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
 
+    GenerateDefaultSpellProcs();
+}
+
+void SpellMgr::GenerateDefaultSpellProcs()
+{
     // Generate default procs for spells with proc flags but no explicit spell_proc entry
     // This ensures backward compatibility and covers spells that rely on DBC data
     LOG_INFO("server.loading", "Generating spell proc data from SpellMap...");
-    count = 0;
-    oldMSTime = getMSTime();
+    uint32 count = 0;
+    uint32 oldMSTime = getMSTime();
 
     for (SpellInfo const* spellInfo : mSpellInfoMap)
     {
@@ -2288,12 +2302,18 @@ void SpellMgr::LoadSpellProcs()
         procEntry.SpellPhaseMask  = PROC_SPELL_PHASE_HIT;
         procEntry.HitMask         = PROC_HIT_NONE; // uses default proc @see SpellMgr::CanSpellTriggerProcOnEvent
 
-        // Reflect auras should only proc off reflects
+        // Reflect and block-chance auras should only proc off their matching combat outcome
         for (uint32 i = 0; i < MAX_SPELL_EFFECTS; ++i)
         {
             if (spellInfo->Effects[i].IsAura(SPELL_AURA_REFLECT_SPELLS) || spellInfo->Effects[i].IsAura(SPELL_AURA_REFLECT_SPELLS_SCHOOL))
             {
                 procEntry.HitMask = PROC_HIT_REFLECT;
+                break;
+            }
+
+            if (spellInfo->Effects[i].IsAura(SPELL_AURA_MOD_BLOCK_PERCENT))
+            {
+                procEntry.HitMask = PROC_HIT_BLOCK;
                 break;
             }
         }
@@ -3173,6 +3193,14 @@ void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
 
     delete mSpellInfoMap[spellId];
     mSpellInfoMap[spellId] = spellInfo;
+}
+
+void SpellMgr::SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry)
+{
+    if (procEntry)
+        mSpellProcMap[spellId] = *procEntry;
+    else
+        mSpellProcMap.erase(spellId);
 }
 
 void SpellMgr::UnloadSpellInfoStore()

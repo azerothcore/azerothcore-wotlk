@@ -14,16 +14,20 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CharacterCache.h"
-#include "IntegrationTestFixture.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "QueryResult.h"
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -49,6 +53,7 @@ struct TestCustomizeInfo : public CharacterCustomizeInfo
     {
         Guid = guid;
         Name = std::move(name);
+        Gender = GENDER_MALE;
     }
 };
 
@@ -101,12 +106,26 @@ protected:
             EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
         CharSelectSession->InitRBACDataForTest();
 
+        _savedSections = sCharSectionMap;
+        _savedFacialHairs = sCharFacialHairMap;
+        for (uint32 type = 0; type < 4; ++type)
+        {
+            _defaultSections[type] = { RACE_HUMAN, GENDER_MALE, type, SECTION_FLAG_PLAYER, 0, 0 };
+            sCharSectionMap.insert({ type | (GENDER_MALE << 8) | (RACE_HUMAN << 16), &_defaultSections[type] });
+        }
+
+        _defaultFacialHair = { RACE_HUMAN, GENDER_MALE, 0 };
+        sCharFacialHairMap[RACE_HUMAN | (GENDER_MALE << 8)] = &_defaultFacialHair;
+
         CharScreenPacketCapture::Session = nullptr;
         CharScreenPacketCapture::Sent.clear();
     }
 
     void TearDown() override
     {
+        sCharSectionMap = std::move(_savedSections);
+        sCharFacialHairMap = std::move(_savedFacialHairs);
+
         CharScreenPacketCapture::Session = nullptr;
         CharScreenPacketCapture::Sent.clear();
 
@@ -136,6 +155,28 @@ protected:
         _cachedEntries.emplace_back(guid, name);
     }
 
+    void SendDeclinedNames(ObjectGuid guid)
+    {
+        WorldPacket packet(CMSG_SET_PLAYER_DECLINED_NAMES, 64);
+        packet << guid << "Арта" << "Арты" << "Арте" << "Арту" << "Артой" << "Арте";
+
+        CharSelectSession->HandleSetPlayerDeclinedNames(packet);
+        EXPECT_EQ(packet.rpos(), packet.size());
+    }
+
+    static void ExpectDeclinedNamesResult(DeclinedNameResult result, ObjectGuid guid)
+    {
+        ASSERT_EQ(CharScreenPacketCapture::Sent.size(), 1u);
+
+        CapturedCharPacket const& sent = CharScreenPacketCapture::Sent[0];
+        EXPECT_EQ(sent.Opcode, SMSG_SET_PLAYER_DECLINED_NAMES_RESULT);
+
+        ByteBuffer reply;
+        reply.append(sent.Body.data(), sent.Body.size());
+        EXPECT_EQ(reply.read<uint32>(), uint32(result));
+        EXPECT_EQ(reply.read<uint64>(), guid.GetRawValue());
+    }
+
     static PreparedQueryResult MakeEmptySentinelResult()
     {
         // Non-null PreparedQueryResult with 0 rows; Fetch() asserts if reached.
@@ -148,6 +189,10 @@ protected:
 private:
     TestPlayer* _addedToAccessor = nullptr;
     std::vector<std::pair<ObjectGuid, std::string>> _cachedEntries;
+    CharSectionMap _savedSections;
+    CharFacialHairMap _savedFacialHairs;
+    CharSectionsEntry _defaultSections[4]{};
+    CharacterFacialHairStylesEntry _defaultFacialHair{};
 };
 }
 
@@ -244,6 +289,33 @@ TEST_F(CharScreenGuardsTest, DeclinedNamesRefusedWhenSessionHasPlayer)
     reply >> result >> replyGuid;
     EXPECT_EQ(result, uint32(DECLINED_NAMES_RESULT_ERROR));
     EXPECT_EQ(replyGuid, ObjectGuid::Empty);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharScreenGuardsTest, DeclinedNamesAreAcceptedWhenTheyAreNotUsed)
+{
+    CharScreenPacketCapture::Session = CharSelectSession;
+
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DECLINED_NAMES_USED)).WillByDefault(Return(false));
+
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9994);
+    SendDeclinedNames(guid);
+
+    ExpectDeclinedNamesResult(DECLINED_NAMES_RESULT_SUCCESS, guid);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharScreenGuardsTest, DeclinedNamesNeedACharacterOfTheAccount)
+{
+    CharScreenPacketCapture::Session = CharSelectSession;
+
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DECLINED_NAMES_USED)).WillByDefault(Return(true));
+
+    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9995);
+    AddCacheEntry(guid, 303, "Арта");
+    SendDeclinedNames(guid);
+
+    ExpectDeclinedNamesResult(DECLINED_NAMES_RESULT_ERROR, guid);
 }
 
 // cppcheck-suppress syntaxError

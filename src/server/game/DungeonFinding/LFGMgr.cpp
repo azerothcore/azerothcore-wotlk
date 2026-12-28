@@ -31,6 +31,7 @@
 #include "LFGGroupData.h"
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -232,6 +233,7 @@ namespace lfg
     void LFGMgr::ClearDungeonCooldowns()
     {
         DungeonCooldownStore.clear();
+        _dungeonCooldownCleanupTimer = 0;
     }
 
     Seconds LFGMgr::GetDungeonCooldownDuration() const
@@ -423,8 +425,14 @@ namespace lfg
                 }
             }
 
-            // Cleanup expired dungeon cooldowns
-            CleanupDungeonCooldowns();
+            // Cleanup expired dungeon cooldowns periodically (FilterCooldownDungeons checks expiry directly)
+            _dungeonCooldownCleanupTimer += tdiff;
+            if (_dungeonCooldownCleanupTimer >= DUNGEON_COOLDOWN_CLEANUP_INTERVAL)
+            {
+                _dungeonCooldownCleanupTimer = 0;
+                if (!DungeonCooldownStore.empty())
+                    CleanupDungeonCooldowns();
+            }
         }
         else if (task == 1)
         {
@@ -620,6 +628,11 @@ namespace lfg
         bool isContinue = grp && grp->isLFGGroup() && GetState(gguid) != LFG_STATE_FINISHED_DUNGEON;
 
         if (grp && (grp->isBGGroup() || grp->isBFGroup()))
+            return;
+
+        roles = FilterClassRoles(player, roles);
+        // The role check of a group refuses a missing role itself, and its leader needs none in the raid browser
+        if (!grp && !(roles & (PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE)))
             return;
 
         if (!sScriptMgr->OnPlayerCanJoinLfg(player, roles, dungeons, comment))
@@ -1573,6 +1586,9 @@ namespace lfg
         // The first update, from BeginRoleCheck, carries the leader's roles
         bool firstUpdate = roleCheck.state == LFG_ROLECHECK_DEFAULT;
 
+        if (Player* player = guid ? ObjectAccessor::FindConnectedPlayer(guid) : nullptr)
+            roles = FilterClassRoles(player, roles);
+
         if (!guid)
             roleCheck.state = LFG_ROLECHECK_ABORTED;
         else if (roles < PLAYER_ROLE_TANK)                            // Player selected no role.
@@ -1746,6 +1762,23 @@ namespace lfg
         if ((tank + healer + damage) == uint8(groles.size()))
             return (8 * tank + 4 * healer + damage);
         return 0;
+    }
+
+    uint8 LFGMgr::FilterClassRoles(Player const* player, uint8 roles)
+    {
+        constexpr uint32 tankClasses = (1 << (CLASS_WARRIOR - 1)) | (1 << (CLASS_PALADIN - 1))
+            | (1 << (CLASS_DEATH_KNIGHT - 1)) | (1 << (CLASS_DRUID - 1));
+        constexpr uint32 healerClasses = (1 << (CLASS_PALADIN - 1)) | (1 << (CLASS_PRIEST - 1))
+            | (1 << (CLASS_SHAMAN - 1)) | (1 << (CLASS_DRUID - 1));
+
+        roles &= PLAYER_ROLE_LEADER | PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE;
+        if (!(player->getClassMask() & tankClasses))
+            roles &= ~PLAYER_ROLE_TANK;
+
+        if (!(player->getClassMask() & healerClasses))
+            roles &= ~PLAYER_ROLE_HEALER;
+
+        return roles;
     }
 
     /**

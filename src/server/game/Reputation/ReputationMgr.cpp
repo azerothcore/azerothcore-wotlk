@@ -515,6 +515,9 @@ void ReputationMgr::SetAtWar(RepListID repListID, bool on)
     if (itr->second.Flags & (FACTION_FLAG_INVISIBLE_FORCED | FACTION_FLAG_HIDDEN))
         return;
 
+    if (!on && (_player->IsInCombat() || GetRank(sFactionStore.AssertEntry(itr->second.ID)) <= REP_HOSTILE))
+        return;
+
     SetAtWar(&itr->second, on);
 }
 

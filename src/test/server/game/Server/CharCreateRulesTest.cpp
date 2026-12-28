@@ -18,10 +18,13 @@
 #include "CharacterCache.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "Field.h"
 #include "IdleMovementGenerator.h"
+#include "ItemTemplate.h"
 #include "MapMgr.h"
 #include "MovementGenerator.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -29,13 +32,17 @@
 #include "RaceMgr.h"
 #include "ScriptDefines/AccountScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "Transaction.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include <array>
 #include <cstddef>
+#include <deque>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <variant>
@@ -51,12 +58,14 @@ struct CapturedCharPacket
 
 struct TestFactionChangeInfo : public CharacterFactionChangeInfo
 {
-    TestFactionChangeInfo(ObjectGuid guid, std::string name, uint8 race, bool factionChange)
+    TestFactionChangeInfo(ObjectGuid guid, std::string name, uint8 race, bool factionChange,
+        uint8 gender = GENDER_MALE)
     {
         Guid = guid;
         Name = std::move(name);
         Race = race;
         FactionChange = factionChange;
+        Gender = gender;
     }
 };
 
@@ -133,12 +142,12 @@ uint32 AnswerQueuedQuery(DatabaseWorkerPool<T>& db, PreparedQueryResult result)
     return task->GetStatementForTest()->GetIndex();
 }
 
-WorldPacket MakeCreatePacket(std::string const& name)
+WorldPacket MakeCreatePacket(std::string const& name, uint8 gender = GENDER_MALE, uint8 skin = 0, uint8 hairStyle = 0)
 {
     WorldPacket packet(CMSG_CHAR_CREATE, 32);
     packet << name;
-    packet << uint8(RACE_HUMAN) << uint8(CLASS_PRIEST) << uint8(GENDER_MALE);
-    packet << uint8(0) << uint8(0) << uint8(0) << uint8(0) << uint8(0) << uint8(0);
+    packet << uint8(RACE_HUMAN) << uint8(CLASS_PRIEST) << gender;
+    packet << skin << uint8(0) << hairStyle << uint8(0) << uint8(0) << uint8(0);
     return packet;
 }
 
@@ -253,6 +262,157 @@ uint8 PopInsertedCinematic()
 
     return 0xFF;
 }
+
+struct CharEnumDbRow
+{
+    uint32 Guid = 500;
+    std::string Name = "GlowHero";
+    uint8 Race = RACE_HUMAN;
+    uint8 Class = CLASS_PRIEST;
+    uint8 Gender = GENDER_MALE;
+    uint8 Skin = 0;
+    uint8 Face = 0;
+    uint8 HairStyle = 0;
+    uint8 HairColor = 0;
+    uint8 FacialStyle = 0;
+    uint8 Level = 80;
+    uint16 Zone = 12;
+    uint16 Map = 0;
+    float PosX = 0.0f;
+    float PosY = 0.0f;
+    float PosZ = 0.0f;
+    uint32 GuildId = 0;
+    uint32 PlayerFlags = 0;
+    uint16 AtLogin = 0;
+    uint32 PetEntry = 0;
+    uint32 PetModelId = 0;
+    uint16 PetLevel = 0;
+    std::string EquipmentCache;
+    uint32 BannedGuid = 0;
+    uint16 ExtraFlags = 0;
+    std::string DeclinedGenitive;
+};
+
+class InMemoryCharEnumResultSet : public PreparedResultSet
+{
+public:
+    explicit InMemoryCharEnumResultSet(CharEnumDbRow row)
+        : PreparedResultSet(nullptr, nullptr, 0, 0), _row(std::move(row))
+    {
+        m_fieldCount = 26;
+        m_rowCount = 1;
+        m_rowPosition = 0;
+        m_fieldMetadata.resize(26);
+        m_rows.resize(26);
+
+        SetInt32(0, _row.Guid);
+        SetString(1, _row.Name);
+        SetInt8(2, _row.Race);
+        SetInt8(3, _row.Class);
+        SetInt8(4, _row.Gender);
+        SetInt8(5, _row.Skin);
+        SetInt8(6, _row.Face);
+        SetInt8(7, _row.HairStyle);
+        SetInt8(8, _row.HairColor);
+        SetInt8(9, _row.FacialStyle);
+        SetInt8(10, _row.Level);
+        SetInt16(11, _row.Zone);
+        SetInt16(12, _row.Map);
+        SetFloat(13, _row.PosX);
+        SetFloat(14, _row.PosY);
+        SetFloat(15, _row.PosZ);
+        SetInt32(16, _row.GuildId);
+        SetInt32(17, _row.PlayerFlags);
+        SetInt16(18, _row.AtLogin);
+        SetInt32(19, _row.PetEntry);
+        SetInt32(20, _row.PetModelId);
+        SetInt16(21, _row.PetLevel);
+        SetString(22, _row.EquipmentCache);
+        SetInt32(23, _row.BannedGuid);
+        SetInt16(24, _row.ExtraFlags);
+        SetString(25, _row.DeclinedGenitive);
+    }
+
+private:
+    void SetInt8(uint32 idx, uint8 const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Int8, "TINYINT", reinterpret_cast<char const*>(&val), sizeof(uint8));
+    }
+
+    void SetInt16(uint32 idx, uint16 const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Int16, "SMALLINT", reinterpret_cast<char const*>(&val), sizeof(uint16));
+    }
+
+    void SetInt32(uint32 idx, uint32 const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Int32, "INT", reinterpret_cast<char const*>(&val), sizeof(uint32));
+    }
+
+    void SetFloat(uint32 idx, float const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Float, "FLOAT", reinterpret_cast<char const*>(&val), sizeof(float));
+    }
+
+    void SetString(uint32 idx, std::string const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Binary, "TEXT", val.data(), uint32(val.size()));
+    }
+
+    void SetValue(uint32 idx, DatabaseFieldTypes type, char const* typeName, char const* data, uint32 size)
+    {
+        m_fieldMetadata[idx].Index = idx;
+        m_fieldMetadata[idx].Type = type;
+        m_fieldMetadata[idx].TypeName = typeName;
+        m_rows[idx] = TestField(data, size, &m_fieldMetadata[idx]);
+    }
+
+    CharEnumDbRow _row;
+};
+
+struct EnumEquipmentSlot
+{
+    uint32 DisplayId = 0;
+    uint8 InventoryType = 0;
+    uint32 EnchantVisual = 0;
+};
+
+std::array<EnumEquipmentSlot, INVENTORY_SLOT_BAG_END> ReadEnumEquipment(WorldPacket& data)
+{
+    ObjectGuid guid;
+    std::string name;
+    uint8 race = 0;
+    uint8 playerClass = 0;
+    uint8 gender = 0;
+    uint8 skin = 0;
+    uint8 face = 0;
+    uint8 hairStyle = 0;
+    uint8 hairColor = 0;
+    uint8 facialStyle = 0;
+    uint8 level = 0;
+    uint32 zone = 0;
+    uint32 map = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    uint32 guildId = 0;
+    uint32 charFlags = 0;
+    uint32 customizeFlags = 0;
+    uint8 firstLogin = 0;
+    uint32 petDisplayId = 0;
+    uint32 petLevel = 0;
+    uint32 petFamily = 0;
+
+    data >> guid >> name >> race >> playerClass >> gender >> skin >> face >> hairStyle >> hairColor >> facialStyle
+         >> level >> zone >> map >> x >> y >> z >> guildId >> charFlags >> customizeFlags >> firstLogin
+         >> petDisplayId >> petLevel >> petFamily;
+
+    std::array<EnumEquipmentSlot, INVENTORY_SLOT_BAG_END> slots{};
+    for (uint8 slot = 0; slot < INVENTORY_SLOT_BAG_END; ++slot)
+        data >> slots[slot].DisplayId >> slots[slot].InventoryType >> slots[slot].EnchantVisual;
+
+    return slots;
+}
 }
 
 class CharCreateRulesTest : public IntegrationTestFixture
@@ -280,6 +440,10 @@ protected:
         SetClass(CLASS_WARRIOR);
         SetClass(CLASS_PRIEST);
 
+        _savedSections = sCharSectionMap;
+        _savedFacialHairs = sCharFacialHairMap;
+        RegisterDefaultLook(RACE_HUMAN, GENDER_MALE);
+
         _prevMaxRaces = sRaceMgr->GetMaxRaces();
         _hadEmptyPlayerInfo = sObjectMgr->_playerInfo.empty();
 
@@ -289,6 +453,11 @@ protected:
 
     void TearDown() override
     {
+        sCharSectionMap = std::move(_savedSections);
+        sCharFacialHairMap = std::move(_savedFacialHairs);
+        _addedSections.clear();
+        _addedFacialHairs.clear();
+
         DrainQueuedOperations(CharacterDatabase);
         DrainQueuedOperations(LoginDatabase);
 
@@ -367,6 +536,20 @@ protected:
     {
         sCharacterCache->AddCharacterCacheEntry(guid, accountId, name, GENDER_MALE, race, CLASS_WARRIOR, 80);
         _cachedEntries.emplace_back(guid, name);
+    }
+
+    void RegisterDefaultLook(uint8 race, uint8 gender)
+    {
+        for (uint32 type = 0; type < 4; ++type)
+        {
+            CharSectionsEntry const& section = _addedSections.emplace_back(
+                CharSectionsEntry{ race, gender, type, SECTION_FLAG_PLAYER, 0, 0 });
+            sCharSectionMap.insert({ type | (uint32(gender) << 8) | (uint32(race) << 16), &section });
+        }
+
+        CharacterFacialHairStylesEntry const& facialHair = _addedFacialHairs.emplace_back(
+            CharacterFacialHairStylesEntry{ race, gender, 0 });
+        sCharFacialHairMap[uint32(race) | (uint32(gender) << 8)] = &facialHair;
     }
 
     void RegisterPlayerInfo(uint8 race, uint8 playerClass)
@@ -459,6 +642,10 @@ private:
     std::vector<std::pair<ObjectGuid, std::string>> _cachedEntries;
     std::vector<uint32> _addedRaces;
     std::vector<uint32> _addedClasses;
+    CharSectionMap _savedSections;
+    CharFacialHairMap _savedFacialHairs;
+    std::deque<CharSectionsEntry> _addedSections;
+    std::deque<CharacterFacialHairStylesEntry> _addedFacialHairs;
     std::vector<std::pair<uint8, uint8>> _addedPlayerInfos;
     std::vector<uint8> _addedPlayerClassInfos;
     std::vector<uint32> _addedMapIds;
@@ -527,18 +714,31 @@ TEST_F(CharCreateRulesTest, RaceChangeRefusesRaceOfLaterExpansion)
 // cppcheck-suppress syntaxError
 TEST_F(CharCreateRulesTest, RaceChangeAllowsRaceOfAccountExpansion)
 {
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHANGE_FACTION_MAX_MONEY)).WillByDefault(Return(1u));
+
     WorldSession* session = MakeCharSelectSession(304, EXPANSION_THE_BURNING_CRUSADE);
     ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9702);
     AddCacheEntry(guid, 304, "Racechangerb", RACE_HUMAN);
     RegisterPlayerInfo(RACE_DRAENEI, CLASS_WARRIOR);
+    RegisterDefaultLook(RACE_DRAENEI, GENDER_MALE);
 
     auto info = std::make_shared<TestFactionChangeInfo>(guid, "Racechangerb", RACE_DRAENEI, false);
-    auto row = std::make_shared<InMemoryFactionChangeResultSet>(FactionChangeDbRow{ 0, "", 0 });
-    session->HandleCharFactionOrRaceChangeCallback(info, row);
 
-    // Passes expansion and race/class checks; stops at the missing AT_LOGIN_CHANGE_RACE flag
+    // Passes expansion, race/class and look checks; stops at the missing AT_LOGIN_CHANGE_RACE flag
+    auto missingFlagRow = std::make_shared<InMemoryFactionChangeResultSet>(FactionChangeDbRow{ 0, "", 10 });
+    session->HandleCharFactionOrRaceChangeCallback(info, missingFlagRow);
+
     ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
     EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
+
+    // With the flag set, the same request reaches the gold limit check (proving the look check passed)
+    CharCreatePacketCapture::Sent.clear();
+    auto withFlagRow = std::make_shared<InMemoryFactionChangeResultSet>(
+        FactionChangeDbRow{ uint16(AT_LOGIN_CHANGE_RACE), "", 10 });
+    session->HandleCharFactionOrRaceChangeCallback(info, withFlagRow);
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_CHARACTER_GOLD_LIMIT));
 }
 
 // cppcheck-suppress syntaxError
@@ -694,6 +894,44 @@ TEST_F(CharCreateRulesTest, FactionChangeRefusedWhenTeamQueryFails)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, CreateRefusesLookMissingFromRaceSections)
+{
+    // Add a barbershop-only hair section alongside the default player creation sections
+    CharSectionsEntry barberHair{ RACE_HUMAN, GENDER_MALE, SECTION_TYPE_HAIR, SECTION_FLAG_BARBER, 12, 0 };
+    uint32 const hairKey = uint32(SECTION_TYPE_HAIR) | (uint32(GENDER_MALE) << 8) | (uint32(RACE_HUMAN) << 16);
+    sCharSectionMap.insert({ hairKey, &barberHair });
+
+    struct CreateLookCase
+    {
+        uint8 Gender;
+        uint8 Skin;
+        uint8 HairStyle;
+    };
+
+    CreateLookCase const cases[] =
+    {
+        // Skin does not exist for the race
+        { GENDER_MALE, 12, 0 },
+        // Barbershop hairstyle is not offered at creation
+        { GENDER_MALE, 0, 12 },
+        // Gender does not exist
+        { 2, 0, 0 }
+    };
+
+    WorldSession* session = MakeCharSelectSession(315);
+    for (CreateLookCase const& testCase : cases)
+    {
+        CharCreatePacketCapture::Sent.clear();
+        WorldPacket packet = MakeCreatePacket("Newhero", testCase.Gender, testCase.Skin, testCase.HairStyle);
+        session->HandleCharCreateOpcode(packet);
+
+        ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+        EXPECT_EQ(LastResponse(SMSG_CHAR_CREATE), uint8(CHAR_CREATE_FAILED));
+        EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 0u);
+    }
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(CharCreateRulesTest, RaceChangeRefusesInvalidRaceClassPair)
 {
     WorldSession* session = MakeCharSelectSession(312);
@@ -759,4 +997,89 @@ TEST_F(CharCreateRulesTest, SkipCinematicsMatchesFirstAccountCharacter)
     session->GetQueryProcessor().ProcessReadyCallbacks();
 
     EXPECT_EQ(PopInsertedCinematic(), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, CharEnumFallsBackToTempEnchantWhenPermEnchantHasNoVisual)
+{
+    constexpr uint32 TEST_WEAPON_ENTRY = 990001;
+    constexpr uint32 TEST_WEAPON_DISPLAY_ID = 44444;
+    constexpr uint32 TEST_PERM_ENCHANT_NO_VISUAL = 60001;
+    constexpr uint32 TEST_TEMP_ENCHANT_WITH_VISUAL = 60002;
+    constexpr uint32 TEST_PERM_ENCHANT_WITH_VISUAL = 60003;
+    constexpr uint32 TEST_TEMP_VISUAL_ID = 32;
+    constexpr uint32 TEST_PERM_VISUAL_ID = 178;
+
+    RegisterPlayerInfo(RACE_HUMAN, CLASS_PRIEST);
+
+    ItemTemplate weaponTemplate{};
+    weaponTemplate.ItemId = TEST_WEAPON_ENTRY;
+    weaponTemplate.DisplayInfoID = TEST_WEAPON_DISPLAY_ID;
+    weaponTemplate.InventoryType = INVTYPE_WEAPON;
+
+    auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+    std::size_t const prevTemplateSize = templates->size();
+    if (templates->size() <= TEST_WEAPON_ENTRY)
+        templates->resize(TEST_WEAPON_ENTRY + 1, nullptr);
+
+    ItemTemplate* const prevTemplate = (*templates)[TEST_WEAPON_ENTRY];
+    (*templates)[TEST_WEAPON_ENTRY] = &weaponTemplate;
+
+    auto makeEnchant = [](uint32 id, uint32 auraId)
+    {
+        auto* entry = new SpellItemEnchantmentEntry{};
+        entry->ID = id;
+        entry->aura_id = auraId;
+        sSpellItemEnchantmentStore.SetEntry(id, entry);
+    };
+
+    makeEnchant(TEST_PERM_ENCHANT_NO_VISUAL, 0);
+    makeEnchant(TEST_TEMP_ENCHANT_WITH_VISUAL, TEST_TEMP_VISUAL_ID);
+    makeEnchant(TEST_PERM_ENCHANT_WITH_VISUAL, TEST_PERM_VISUAL_ID);
+
+    std::array<std::pair<uint32, uint32>, INVENTORY_SLOT_BAG_END> eq{};
+    // Main hand: permanent enchant without a visual + glowing temporary enchant -> uses temporary visual.
+    eq[EQUIPMENT_SLOT_MAINHAND] = {
+        TEST_WEAPON_ENTRY,
+        TEST_PERM_ENCHANT_NO_VISUAL | (TEST_TEMP_ENCHANT_WITH_VISUAL << 16)
+    };
+    // Off hand: glowing permanent enchant + glowing temporary enchant -> keeps permanent visual.
+    eq[EQUIPMENT_SLOT_OFFHAND] = {
+        TEST_WEAPON_ENTRY,
+        TEST_PERM_ENCHANT_WITH_VISUAL | (TEST_TEMP_ENCHANT_WITH_VISUAL << 16)
+    };
+    // Ranged: permanent enchant without a visual and no temporary enchant -> sends 0.
+    eq[EQUIPMENT_SLOT_RANGED] = {
+        TEST_WEAPON_ENTRY,
+        TEST_PERM_ENCHANT_NO_VISUAL
+    };
+
+    std::ostringstream ss;
+    for (uint8 slot = 0; slot < INVENTORY_SLOT_BAG_END; ++slot)
+        ss << eq[slot].first << ' ' << eq[slot].second << ' ';
+
+    CharEnumDbRow row;
+    row.EquipmentCache = ss.str();
+    PreparedQueryResult result = std::make_shared<InMemoryCharEnumResultSet>(std::move(row));
+
+    WorldPacket data(SMSG_CHAR_ENUM, 256);
+    bool const built = Player::BuildEnumData(result, &data);
+
+    sSpellItemEnchantmentStore.SetEntry(TEST_PERM_ENCHANT_NO_VISUAL, nullptr);
+    sSpellItemEnchantmentStore.SetEntry(TEST_TEMP_ENCHANT_WITH_VISUAL, nullptr);
+    sSpellItemEnchantmentStore.SetEntry(TEST_PERM_ENCHANT_WITH_VISUAL, nullptr);
+    (*templates)[TEST_WEAPON_ENTRY] = prevTemplate;
+    templates->resize(prevTemplateSize);
+
+    ASSERT_TRUE(built);
+
+    auto slots = ReadEnumEquipment(data);
+    EXPECT_EQ(data.rpos(), data.size());
+
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_MAINHAND].DisplayId, TEST_WEAPON_DISPLAY_ID);
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_MAINHAND].InventoryType, uint8(INVTYPE_WEAPON));
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_MAINHAND].EnchantVisual, TEST_TEMP_VISUAL_ID);
+
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_OFFHAND].EnchantVisual, TEST_PERM_VISUAL_ID);
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_RANGED].EnchantVisual, 0u);
 }

@@ -218,7 +218,7 @@ void Channel::JoinChannel(Player* player, std::string const& pass)
 
     PlayerInfo pinfo;
     pinfo.player = guid;
-    pinfo.flags = MEMBER_FLAG_NONE;
+    pinfo.flags = MEMBER_FLAG_VOICED;
     pinfo.plrPtr = player;
 
     playersStore[guid] = pinfo;
@@ -454,6 +454,11 @@ void Channel::KickOrBan(Player const* player, std::string const& badname, bool b
     {
         playersStore.erase(victim);
         bad->LeftChannel(this);
+
+        WorldPacket data;
+        MakeYouLeft(&data);
+        SendToOne(&data, victim);
+
         RemoveWatching(bad);
         LeaveNotify(bad);
     }
@@ -498,16 +503,19 @@ void Channel::UnBan(Player const* player, std::string const& badname)
         return;
     }
 
-    ObjectGuid victim;
-    if (ObjectGuid guid = sCharacterCache->GetCharacterGuidByName(badname))
-    {
-        victim = guid;
-    }
-
-    if (!victim || !IsBanned(victim))
+    ObjectGuid victim = sCharacterCache->GetCharacterGuidByName(badname);
+    if (!victim)
     {
         WorldPacket data;
         MakePlayerNotFound(&data, badname);
+        SendToOne(&data, good);
+        return;
+    }
+
+    if (!IsBanned(victim))
+    {
+        WorldPacket data;
+        MakePlayerNotBanned(&data, badname);
         SendToOne(&data, good);
         return;
     }
@@ -704,7 +712,7 @@ void Channel::SendWhoOwner(ObjectGuid guid)
     player->SendDirectMessage(&data);
 }
 
-void Channel::List(Player const* player)
+void Channel::List(Player const* player, bool isDisplay)
 {
     ObjectGuid guid = player->GetGUID();
 
@@ -718,7 +726,7 @@ void Channel::List(Player const* player)
 
     LOG_DEBUG("chat.system", "SMSG_CHANNEL_LIST {} Channel: {}", player->GetSession()->GetPlayerInfo(), GetName());
     WorldPacket data(SMSG_CHANNEL_LIST, 1 + (GetName().size() + 1) + 1 + 4 + playersStore.size() * (8 + 1));
-    data << uint8(1);                                   // channel type?
+    data << uint8(isDisplay ? 1 : 0);                   // display in channel pane (1) or print to chat (0)
     data << GetName();                                  // channel name
     data << uint8(GetFlags());                          // channel flags?
 
