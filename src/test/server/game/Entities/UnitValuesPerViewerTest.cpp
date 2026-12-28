@@ -28,6 +28,7 @@
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cstring>

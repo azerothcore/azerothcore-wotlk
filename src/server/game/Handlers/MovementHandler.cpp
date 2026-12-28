@@ -40,6 +40,7 @@
 #include "UpdateData.h"
 #include "Vehicle.h"
 #include "WaypointMovementGenerator.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 

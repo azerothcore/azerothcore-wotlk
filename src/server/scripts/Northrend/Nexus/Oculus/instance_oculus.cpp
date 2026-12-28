@@ -21,6 +21,7 @@
 #include "oculus.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "WorldConfig.h"
 #include "WorldStateDefines.h"
 #include "WorldStatePackets.h"
 

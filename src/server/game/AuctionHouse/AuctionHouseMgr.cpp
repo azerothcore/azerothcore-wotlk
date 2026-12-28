@@ -28,6 +28,7 @@
 #include "ScriptMgr.h"
 #include "UpdateTime.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include <algorithm>
 #include <functional>

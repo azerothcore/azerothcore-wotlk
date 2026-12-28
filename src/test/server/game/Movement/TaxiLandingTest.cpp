@@ -24,6 +24,7 @@
 #include "Player.h"
 #include "SpellAuras.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 // After game headers: IntegrationTestFixture.h pulls in using namespace testing (clashes with Field).
 #include "IntegrationTestFixture.h"

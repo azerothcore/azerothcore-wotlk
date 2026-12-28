@@ -34,6 +34,7 @@
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <cmath>
 
 enum eWGqueuenpctext

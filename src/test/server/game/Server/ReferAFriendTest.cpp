@@ -27,6 +27,7 @@
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
+#include "WorldConfig.h"
 #include <memory>
 #include <string>
 #include <utility>

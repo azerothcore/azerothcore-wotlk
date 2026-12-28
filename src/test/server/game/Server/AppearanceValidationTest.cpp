@@ -33,6 +33,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "WorldConfig.h"
 #include <cstdlib>
 #include <initializer_list>
 #include <memory>

@@ -35,6 +35,7 @@
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <boost/iterator/counting_iterator.hpp>

@@ -31,6 +31,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "WorldConfig.h"
 #include "gtest/gtest.h"
 #include <memory>
 #include <string>

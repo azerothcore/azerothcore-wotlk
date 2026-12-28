@@ -23,6 +23,7 @@
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
+#include "WorldConfig.h"
 #include "gtest/gtest.h"
 #include <vector>
 

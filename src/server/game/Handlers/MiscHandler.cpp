@@ -54,6 +54,7 @@
 #include "Vehicle.h"
 #include "WhoListCacheMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>

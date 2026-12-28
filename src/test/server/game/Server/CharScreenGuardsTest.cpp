@@ -25,6 +25,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "WorldConfig.h"
 #include <memory>
 #include <string>
 #include <utility>

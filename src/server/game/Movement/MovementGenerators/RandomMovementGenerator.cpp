@@ -26,6 +26,7 @@
 #include "Spell.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 template<class T>
 RandomMovementGenerator<T>::~RandomMovementGenerator() { }

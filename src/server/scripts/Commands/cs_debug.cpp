@@ -44,6 +44,7 @@
 #include "SpellHistory.h"
 #include "Transport.h"
 #include "Warden.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <fstream>
 #include <map>

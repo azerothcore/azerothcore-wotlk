@@ -41,6 +41,7 @@
 #include "SharedDefines.h"
 #include "SocialMgr.h"
 #include "SpellAuras.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 namespace lfg

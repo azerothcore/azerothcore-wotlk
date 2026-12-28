@@ -33,6 +33,7 @@
 #include "RBAC.h"
 #include "TargetedMovementGenerator.h"                      // for HandleNpcUnFollowCommand
 #include "Transport.h"
+#include "WorldConfig.h"
 #include <string>
 #include <unordered_set>
 

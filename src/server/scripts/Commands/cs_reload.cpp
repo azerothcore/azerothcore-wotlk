@@ -44,6 +44,7 @@
 #include "Tokenize.h"
 #include "WardenCheckMgr.h"
 #include "WaypointMgr.h"
+#include "WorldConfig.h"
 #include "WorldGlobals.h"
 
 using namespace Acore::ChatCommands;

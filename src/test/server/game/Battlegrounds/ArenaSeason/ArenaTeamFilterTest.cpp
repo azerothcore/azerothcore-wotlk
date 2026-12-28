@@ -21,6 +21,7 @@
 #include "ArenaTeamFilter.h"
 #include "ArenaTeamMgr.h"
 #include "ArenaTeam.h"
+#include "WorldConfig.h"
 #include <memory>
 #include "WorldMock.h"
 

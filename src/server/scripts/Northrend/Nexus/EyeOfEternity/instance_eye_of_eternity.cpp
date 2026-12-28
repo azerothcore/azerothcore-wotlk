@@ -19,6 +19,7 @@
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "Vehicle.h"
+#include "WorldConfig.h"
 #include "eye_of_eternity.h"
 
 ObjectData const creatureData[] =

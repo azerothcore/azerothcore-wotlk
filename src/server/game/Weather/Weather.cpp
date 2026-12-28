@@ -26,6 +26,7 @@
 #include "ScriptMgr.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 /// Create the Weather object
 Weather::Weather(Map* map, uint32 zone, WeatherData const* weatherChances)

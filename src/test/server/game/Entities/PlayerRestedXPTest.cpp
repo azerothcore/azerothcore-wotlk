@@ -21,6 +21,7 @@
 #include "MovementGenerator.h"
 #include "Player.h"
 #include "IntegrationTestFixture.h"
+#include "WorldConfig.h"
 
 namespace
 {

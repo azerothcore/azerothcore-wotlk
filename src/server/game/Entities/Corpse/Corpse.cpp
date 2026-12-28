@@ -26,6 +26,7 @@
 #include "Player.h"
 #include "UpdateMask.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 Corpse::Corpse(CorpseType type) : WorldObject(), m_type(type)
 {

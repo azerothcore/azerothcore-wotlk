@@ -30,6 +30,7 @@
 #include "TemporarySummon.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "ZoneScript.h"
 #include <functional>
 

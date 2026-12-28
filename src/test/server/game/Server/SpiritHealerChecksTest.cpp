@@ -30,6 +30,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <vector>
 

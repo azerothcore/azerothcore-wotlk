@@ -27,6 +27,7 @@
 #include "SharedDefines.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 
 using namespace Acore::ChatCommands;
 

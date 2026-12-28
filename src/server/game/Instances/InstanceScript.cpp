@@ -33,6 +33,8 @@
 #include "ScriptMgr.h"
 #include "Spell.h"
 #include "TC9Sidecar.h"
+#include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include <algorithm>
 
@@ -723,6 +725,11 @@ void InstanceScript::DoCastSpellOnPlayers(uint32 spell)
     {
         player->CastSpell(player, spell, true);
     });
+}
+
+bool InstanceScript::ServerAllowsTwoSideGroups()
+{
+    return sWorld->getBoolConfig(CONFIG_ALLOW_TWO_SIDE_INTERACTION_GROUP);
 }
 
 void InstanceScript::DoCastSpellOnPlayer(Player* player, uint32 spell, bool includePets /*= false*/, bool includeControlled /*= false*/)

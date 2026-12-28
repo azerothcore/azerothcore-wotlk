@@ -20,7 +20,7 @@
 
 #include "ConfigValueCache.h"
 
-enum ServerConfigs
+enum ServerConfigs : uint32
 {
     CONFIG_DURABILITY_LOSS_IN_PVP = 0,
     CONFIG_ADDON_CHANNEL,

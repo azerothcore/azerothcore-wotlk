@@ -31,6 +31,7 @@
 #include "SpellMgr.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>

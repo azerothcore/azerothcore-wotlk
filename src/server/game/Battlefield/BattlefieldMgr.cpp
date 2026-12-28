@@ -18,6 +18,7 @@
 #include "BattlefieldMgr.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "Zones/BattlefieldWG.h"
 
 BattlefieldMgr::BattlefieldMgr() : _updateTimer(0)

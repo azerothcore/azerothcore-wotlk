@@ -29,6 +29,7 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "WorldConfig.h"
 #include <cstdint>
 #include <string>
 #include <vector>

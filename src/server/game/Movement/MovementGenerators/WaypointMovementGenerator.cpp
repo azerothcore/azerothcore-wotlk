@@ -29,6 +29,7 @@
 #include "Spell.h"
 #include "Transport.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 inline G3D::Vector3 PositionToVector3(Position const& p) { return { p.GetPositionX(), p.GetPositionY(), p.GetPositionZ() }; }
 

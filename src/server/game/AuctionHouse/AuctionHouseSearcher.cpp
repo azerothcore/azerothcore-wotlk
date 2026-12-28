@@ -22,6 +22,7 @@
 #include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "WorldConfig.h"
 #include <algorithm>
 
 namespace

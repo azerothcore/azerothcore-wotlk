@@ -22,6 +22,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
+#include "WorldConfig.h"
 #include <vector>
 
 namespace

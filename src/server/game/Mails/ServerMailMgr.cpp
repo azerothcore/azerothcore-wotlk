@@ -28,6 +28,7 @@
 #include "RaceMgr.h"
 #include "SharedDefines.h"
 #include "Timer.h"
+#include "WorldConfig.h"
 
 ServerMailMgr* ServerMailMgr::instance()
 {
