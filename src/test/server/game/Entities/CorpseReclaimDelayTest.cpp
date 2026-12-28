@@ -23,10 +23,10 @@
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SocialMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "WorldConfig.h"
 #include "gtest/gtest.h"
 #include <chrono>
 #include <thread>

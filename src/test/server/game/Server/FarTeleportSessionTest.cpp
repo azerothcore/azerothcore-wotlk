@@ -22,11 +22,11 @@
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptDefines/SessionScript.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSocket.h"
 #include "IntegrationTestFixture.h"
-#include "WorldConfig.h"
 #include "gtest/gtest.h"
 #include <array>
 #include <boost/asio/ip/address_v4.hpp>

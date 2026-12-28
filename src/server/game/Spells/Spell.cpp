@@ -33,6 +33,7 @@
 #include "Group.h"
 #include "InstanceScript.h"
 #include "Item.h"
+#include "IVMapMgr.h"
 #include "Log.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
@@ -56,6 +57,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "VMapFactory.h"
+#include "VMapMgr2.h"
 #include "World.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
@@ -70,8 +72,6 @@
 //  there is probably some underlying problem with imports which should properly addressed
 //  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
-#include "IVMapMgr.h"
-#include "VMapMgr2.h"
 
 extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 

@@ -20,8 +20,8 @@
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
 #include "Player.h"
-#include "IntegrationTestFixture.h"
 #include "WorldConfig.h"
+#include "IntegrationTestFixture.h"
 
 namespace
 {

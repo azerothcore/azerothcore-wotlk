@@ -23,10 +23,10 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "WorldConfig.h"
 #include <string>
 #include <vector>
 

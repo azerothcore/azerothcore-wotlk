@@ -25,9 +25,9 @@
 #include "Opcodes.h"
 #include "QuestDef.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
-#include "WorldConfig.h"
 #include "gtest/gtest.h"
 #include <array>
 #include <memory>

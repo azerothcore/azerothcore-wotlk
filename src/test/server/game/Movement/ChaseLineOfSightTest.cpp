@@ -22,9 +22,9 @@
 #include "Random.h"
 #include "TargetedMovementGenerator.h"
 #include "VMapDefinitions.h"
+#include "WorldConfig.h"
 #include "WorldModel.h"
 #include "IntegrationTestFixture.h"
-#include "WorldConfig.h"
 #include "gtest/gtest.h"
 #include <filesystem>
 #include <fstream>

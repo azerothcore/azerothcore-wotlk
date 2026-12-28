@@ -25,8 +25,8 @@
 #include "PathGenerator.h"
 #include "Random.h"
 #include "TargetedMovementGenerator.h"
-#include "IntegrationTestFixture.h"
 #include "WorldConfig.h"
+#include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <array>
 #include <cmath>

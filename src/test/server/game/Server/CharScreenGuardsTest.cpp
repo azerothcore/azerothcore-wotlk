@@ -22,10 +22,10 @@
 #include "Opcodes.h"
 #include "QueryResult.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "WorldConfig.h"
 #include <memory>
 #include <string>
 #include <utility>

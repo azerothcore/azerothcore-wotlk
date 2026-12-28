@@ -27,10 +27,10 @@
 #include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "WorldConfig.h"
 #include <algorithm>
 #include <vector>
 

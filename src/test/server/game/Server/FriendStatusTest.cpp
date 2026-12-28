@@ -22,10 +22,10 @@
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SocialMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "WorldConfig.h"
 #include <string>
 #include <utility>
 #include <vector>

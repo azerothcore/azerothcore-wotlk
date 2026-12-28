@@ -17,8 +17,8 @@
 
 #include "Corpse.h"
 #include "CharacterCache.h"
-#include "DBCStores.h"
 #include "Common.h"
+#include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Log.h"

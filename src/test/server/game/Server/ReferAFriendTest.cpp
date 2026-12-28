@@ -23,11 +23,11 @@
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
-#include "WorldConfig.h"
 #include <memory>
 #include <string>
 #include <utility>
