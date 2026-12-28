@@ -22,7 +22,6 @@
 #include "SpellDefines.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
-#include "UnitDefines.h"
 #include "UpdateFields.h"
 #include "Util.h"
 #include "IntegrationTestFixture.h"
@@ -139,11 +138,45 @@ TEST_F(SpellModOrderTest, EffectPercentModifierAppliesAfterFlatModifier)
 // Threat percent reductions totaling below -100% clamp the multiplier at zero
 TEST_F(SpellModOrderTest, NegativePercentModifierClampsToZeroForNonCritMods)
 {
-    AddSpellMod(SPELLMOD_THREAT, SPELLMOD_PCT, -100);
-    AddSpellMod(SPELLMOD_THREAT, SPELLMOD_PCT, -30);
+    AddSpellMod(SPELLMOD_THREAT, SPELLMOD_PCT, -70);
+    AddSpellMod(SPELLMOD_THREAT, SPELLMOD_PCT, -60);
 
     float threat = 100.0f;
     Caster()->ApplySpellMod(TEST_SPELL_ID, SPELLMOD_THREAT, threat);
 
     EXPECT_FLOAT_EQ(threat, 0.0f);
+}
+
+// Holy Light (1274 mana) under Divine Illumination (-50%) with Soul Preserver (-800) or Libram of Renewal (-113)
+TEST_F(SpellModOrderTest, SchoolCostMultiplierAppliesBeforeFlatSpellCostMod)
+{
+    TestSpell->PowerType = POWER_MANA;
+    TestSpell->ManaCost = 1274;
+    TestSpell->SchoolMask = SPELL_SCHOOL_MASK_HOLY;
+    Caster()->SetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + SPELL_SCHOOL_HOLY, -0.5f);
+
+    AddSpellMod(SPELLMOD_COST, SPELLMOD_FLAT, -800);
+    EXPECT_EQ(TestSpell->CalcPowerCost(Caster(), SPELL_SCHOOL_MASK_HOLY), 0);
+
+    ClearSpellMods();
+    AddSpellMod(SPELLMOD_COST, SPELLMOD_FLAT, -113);
+    EXPECT_EQ(TestSpell->CalcPowerCost(Caster(), SPELL_SCHOOL_MASK_HOLY), 524);
+}
+
+// Multi-school spell (Fire | Frost) picks the lowest school flat modifier and school multiplier across its school mask
+TEST_F(SpellModOrderTest, MultiSchoolCostUsesMinimumSchoolModifierAndMultiplier)
+{
+    TestSpell->PowerType = POWER_MANA;
+    TestSpell->ManaCost = 457;
+    TestSpell->SchoolMask = SPELL_SCHOOL_MASK_FIRE | SPELL_SCHOOL_MASK_FROST;
+
+    Caster()->SetInt32Value(static_cast<uint16>(UNIT_FIELD_POWER_COST_MODIFIER) + SPELL_SCHOOL_FROST, -100);
+    Caster()->SetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + SPELL_SCHOOL_FROST, -0.5f);
+
+    // (457 - 100) * 0.5 = 178.5, the client rounds halves to the even number
+    EXPECT_EQ(TestSpell->CalcPowerCost(Caster(), TestSpell->GetSchoolMask()), 178);
+
+    // (459 - 100) * 0.5 = 179.5
+    TestSpell->ManaCost = 459;
+    EXPECT_EQ(TestSpell->CalcPowerCost(Caster(), TestSpell->GetSchoolMask()), 180);
 }
