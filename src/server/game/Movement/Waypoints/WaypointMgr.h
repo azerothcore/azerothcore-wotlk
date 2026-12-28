@@ -33,8 +33,9 @@ public:
     // Loads all paths from database, replacing the loaded ones. If the query returns nothing, keeps them and returns false
     bool Load();
 
-    // Loads additional path data for waypoints from database. Should only be called right after Load().
-    void LoadWaypointAddons();
+    // Loads additional path data for waypoints from database, for all paths or only for the given id.
+    // Adds to what the paths already have, so it should only be called right after loading them
+    void LoadWaypointAddons(uint32 id = 0);
 
     // Returns the path from a given id. A reload frees it: use GetSharedPath to keep it for later
     WaypointPath const* GetPath(uint32 id) const

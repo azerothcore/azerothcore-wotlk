@@ -99,12 +99,12 @@ bool WaypointMgr::Load()
     return true;
 }
 
-void WaypointMgr::LoadWaypointAddons()
+void WaypointMgr::LoadWaypointAddons(uint32 id /*= 0*/)
 {
     uint32 oldMSTime = getMSTime();
 
     //                                               0       1        2                 3          4          5
-    QueryResult result = WorldDatabase.Query("SELECT PathID, PointID, SplinePointIndex, PositionX, PositionY, PositionZ FROM waypoint_data_addon ORDER BY PathID, PointID, SplinePointIndex");
+    QueryResult result = WorldDatabase.Query("SELECT PathID, PointID, SplinePointIndex, PositionX, PositionY, PositionZ FROM waypoint_data_addon WHERE {0} = 0 OR PathID = {0} ORDER BY PathID, PointID, SplinePointIndex", id);
 
     if (!result)
     {
@@ -213,4 +213,5 @@ void WaypointMgr::ReloadPath(uint32 id)
     } while (result->NextRow());
 
     _waypointStore[id] = std::make_shared<WaypointPath>(id, std::move(values));
+    LoadWaypointAddons(id);
 }
