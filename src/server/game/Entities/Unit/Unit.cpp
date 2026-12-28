@@ -3515,7 +3515,12 @@ bool Unit::isSpellBlocked(Unit* victim, SpellInfo const* spellProto, WeaponAttac
             return false;
 
         float blockChance = victim->GetUnitBlockChance();
-        blockChance += (int32(GetWeaponSkillValue(attackType)) - int32(victim->GetMaxSkillValueForLevel())) * 0.04f;
+        if (blockChance <= 0.0f)
+            return false;
+
+        int32 const skillDiff = int32(GetWeaponSkillValue(attackType, victim)) -
+            int32(victim->GetMaxSkillValueForLevel(this));
+        blockChance -= skillDiff * 0.04f;
 
         // xinef: cant block while casting or while stunned
         if (blockChance < 0.0f || victim->IsNonMeleeSpellCast(false, false, true) || victim->HasUnitState(UNIT_STATE_CONTROLLED))
@@ -3714,7 +3719,10 @@ SpellMissInfo Unit::MeleeSpellHitResult(Unit* victim, SpellInfo const* spellInfo
 
     if (canBlock)
     {
-        int32 blockChance = int32(victim->GetUnitBlockChance() * 100.0f) - skillDiff * 4;
+        int32 blockChance = int32(victim->GetUnitBlockChance() * 100.0f);
+        // The skill difference only counts for units that can block
+        if (blockChance > 0)
+            blockChance -= skillDiff * 4;
 
         // xinef: cant block while casting or while stunned
         if (blockChance < 0 || victim->IsNonMeleeSpellCast(false, false, true) || victim->HasUnitState(UNIT_STATE_CONTROLLED))
@@ -9226,14 +9234,9 @@ uint32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, ui
     if (TakenAdvertisedBenefit)
     {
         if (coeff <= 0.0f)
-        {
-            if (caster)
-                coeff = caster->CalculateDefaultCoefficient(spellProto, damagetype) * int32(stack);
-            else
-                coeff = CalculateDefaultCoefficient(spellProto, damagetype) * int32(stack);
-        }
+            coeff = (caster ? caster : this)->CalculateDefaultCoefficient(spellProto, damagetype);
 
-        float factorMod = CalculateLevelPenalty(spellProto) * stack;
+        float factorMod = (caster ? caster->CalculateLevelPenalty(spellProto) : 1.0f) * stack;
         TakenTotal += int32(TakenAdvertisedBenefit * coeff * factorMod);
     }
 
@@ -9532,7 +9535,7 @@ float Unit::SpellTakenCritChance(Unit const* caster, SpellInfo const* spellProto
                             if (spellProto->SpellFamilyFlags[0] & 0x40000000)
                             {
                                 // Sacred Shield
-                                if (AuraEffect const* aura = GetAuraEffect(58597, 1, GetGUID()))
+                                if (AuraEffect const* aura = GetAuraEffect(58597, 1, caster->GetGUID()))
                                     crit_chance += aura->GetAmount();
                                 break;
                             }
@@ -10011,11 +10014,12 @@ uint32 Unit::SpellHealingBonusTaken(Unit* caster, SpellInfo const* spellProto, u
     if (TakenAdvertisedBenefit)
     {
         float TakenCoeff = 0.0f;
+        // Healing coefficient: (Cast Time / 3.5) * 1.88
         if (coeff <= 0)
-            coeff = CalculateDefaultCoefficient(spellProto, damagetype) * int32(stack) * 1.88f;  // As wowwiki says: C = (Cast Time / 3.5) * 1.88 (for healing spells)
+            coeff = (caster ? caster : this)->CalculateDefaultCoefficient(spellProto, damagetype) * 1.88f;
 
-        factorMod *= CalculateLevelPenalty(spellProto) * int32(stack);
-        if (Player* modOwner = GetSpellModOwner())
+        factorMod *= (caster ? caster->CalculateLevelPenalty(spellProto) : 1.0f) * stack;
+        if (Player* modOwner = caster ? caster->GetSpellModOwner() : nullptr)
         {
             coeff *= 100.0f;
             modOwner->ApplySpellMod(spellProto->Id, SPELLMOD_BONUS_MULTIPLIER, coeff);
