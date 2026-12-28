@@ -3055,23 +3055,32 @@ void Group::SubGroupCounterDecrease(uint8 subgroup)
 
 void Group::RemoveUniqueGroupMemberFlag(GroupMemberFlags flag)
 {
+    CharacterDatabaseTransaction trans;
+    bool const persist = !isBGGroup() && !isBFGroup();
+
     for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
     {
         if (itr->flags & flag)
         {
             itr->flags &= ~flag;
-            if (!isBGGroup() && !isBFGroup())
+            if (persist)
             {
+                if (!trans)
+                    trans = CharacterDatabase.BeginTransaction();
+
                 CharacterDatabasePreparedStatement* stmt =
                     CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
 
                 stmt->SetData(0, itr->flags);
                 stmt->SetData(1, itr->guid.GetCounter());
 
-                CharacterDatabase.Execute(stmt);
+                trans->Append(stmt);
             }
         }
     }
+
+    if (trans)
+        CharacterDatabase.CommitTransaction(trans);
 }
 
 void Group::ToggleGroupMemberFlag(member_witerator slot, uint8 flag, bool apply)

@@ -21,25 +21,44 @@
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "Transaction.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace
 {
-uint32 CountAndDrainQueuedCharacterOperations()
+struct QueuedCharacterOperations
 {
-    uint32 count = 0;
+    uint32 Operations = 0;
+    std::vector<std::size_t> TransactionSizes;
+};
+
+QueuedCharacterOperations DrainQueuedCharacterOperations()
+{
+    QueuedCharacterOperations result;
     while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
     {
+        if (TransactionTask const* txTask = dynamic_cast<TransactionTask const*>(op))
+        {
+            TransactionBase const* tx = txTask->GetTransactionForTest();
+            result.TransactionSizes.push_back(tx ? tx->GetSize() : 0u);
+        }
+
         delete op;
-        ++count;
+        ++result.Operations;
     }
 
-    return count;
+    return result;
+}
+
+uint32 CountAndDrainQueuedCharacterOperations()
+{
+    return DrainQueuedCharacterOperations().Operations;
 }
 
 class PartyAssignmentTestGroup : public Group
@@ -197,12 +216,20 @@ TEST_F(PartyAssignmentTest, MultipleMainTanksAndClearAllPersistToDatabase)
     EXPECT_EQ(grp.GetTestMemberFlags(MemberB->GetGUID()), uint8(MEMBER_FLAG_MAINTANK));
     EXPECT_EQ(CountAndDrainQueuedCharacterOperations(), 1u);
 
-    // Clearing with an empty guid removes Main Tank from every holder and persists each clear
+    // Clearing with an empty guid removes Main Tank from every holder in one transaction
     WorldPacket clearAll = MakePartyAssignment(GROUP_ASSIGN_MAINTANK, false, ObjectGuid::Empty);
     Leader->GetSession()->HandlePartyAssignmentOpcode(clearAll);
     EXPECT_EQ(grp.GetTestMemberFlags(MemberA->GetGUID()), 0u);
     EXPECT_EQ(grp.GetTestMemberFlags(MemberB->GetGUID()), 0u);
-    EXPECT_EQ(CountAndDrainQueuedCharacterOperations(), 2u);
+    QueuedCharacterOperations clearOps = DrainQueuedCharacterOperations();
+    EXPECT_EQ(clearOps.Operations, 1u);
+    ASSERT_EQ(clearOps.TransactionSizes.size(), 1u);
+    EXPECT_EQ(clearOps.TransactionSizes[0], 2u);
+
+    // Clearing again when no member holds Main Tank queues nothing
+    WorldPacket clearNone = MakePartyAssignment(GROUP_ASSIGN_MAINTANK, false, ObjectGuid::Empty);
+    Leader->GetSession()->HandlePartyAssignmentOpcode(clearNone);
+    EXPECT_EQ(CountAndDrainQueuedCharacterOperations(), 0u);
 }
 
 // Assigning multiple Main Assists keeps earlier holders, and clearing all Main Assists leaves Main Tanks intact
@@ -233,7 +260,10 @@ TEST_F(PartyAssignmentTest, MultipleMainAssistsAndClearAllPersistToDatabase)
     EXPECT_EQ(grp.GetTestMemberFlags(MemberA->GetGUID()), 0u);
     EXPECT_EQ(grp.GetTestMemberFlags(MemberB->GetGUID()), 0u);
     EXPECT_EQ(grp.GetTestMemberFlags(Leader->GetGUID()), uint8(MEMBER_FLAG_MAINTANK));
-    EXPECT_EQ(CountAndDrainQueuedCharacterOperations(), 2u);
+    QueuedCharacterOperations clearOps = DrainQueuedCharacterOperations();
+    EXPECT_EQ(clearOps.Operations, 1u);
+    ASSERT_EQ(clearOps.TransactionSizes.size(), 1u);
+    EXPECT_EQ(clearOps.TransactionSizes[0], 2u);
 }
 
 // Switching a member between Main Tank and Main Assist clears the opposite role while preserving Raid Assistant
@@ -334,5 +364,10 @@ TEST_F(PartyAssignmentTest, BattlegroundGroupSkipsMemberFlagDatabaseWrites)
     WorldPacket assignA = MakePartyAssignment(GROUP_ASSIGN_MAINTANK, true, MemberA->GetGUID());
     Leader->GetSession()->HandlePartyAssignmentOpcode(assignA);
     EXPECT_EQ(grp.GetTestMemberFlags(MemberA->GetGUID()), uint8(MEMBER_FLAG_MAINTANK));
+    EXPECT_EQ(CountAndDrainQueuedCharacterOperations(), 0u);
+
+    WorldPacket clearAll = MakePartyAssignment(GROUP_ASSIGN_MAINTANK, false, ObjectGuid::Empty);
+    Leader->GetSession()->HandlePartyAssignmentOpcode(clearAll);
+    EXPECT_EQ(grp.GetTestMemberFlags(MemberA->GetGUID()), 0u);
     EXPECT_EQ(CountAndDrainQueuedCharacterOperations(), 0u);
 }
