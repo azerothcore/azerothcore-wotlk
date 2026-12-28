@@ -65,7 +65,8 @@ void WaypointMovementGenerator<Creature>::DoInitialize(Creature* creature)
         {
             default:
             case PathSource::WAYPOINT_MGR:
-                i_path = sWaypointMgr->GetPath(_pathId);
+                _sharedPath = sWaypointMgr->GetSharedPath(_pathId);
+                i_path = _sharedPath.get();
                 break;
             case PathSource::SMART_WAYPOINT_MGR:
                 i_path = sSmartWaypointMgr->GetPath(_pathId);

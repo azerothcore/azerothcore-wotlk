@@ -25,6 +25,7 @@
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Unit.h"
+#include <memory>
 
 enum SmartEscortState
 {
@@ -246,6 +247,7 @@ private:
     void UpdatePath(const uint32 diff);
     SmartScript mScript;
     WaypointPath const* mWayPoints;
+    std::shared_ptr<WaypointPath const> _sharedWayPoints; // keeps mWayPoints alive when the path is reloaded
     uint32 mEscortState;
     uint32 mCurrentWPID;
     bool mWPReached;

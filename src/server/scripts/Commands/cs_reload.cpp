@@ -1042,6 +1042,7 @@ public:
     {
         LOG_INFO("server.loading", "Reloading Waypoints data from 'waypoints_data'");
         sWaypointMgr->Load();
+        sWaypointMgr->LoadWaypointAddons();
         handler->SendGlobalGMSysMessage("DB Table 'waypoint_data' reloaded.");
 
         return true;

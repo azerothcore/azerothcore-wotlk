@@ -43,6 +43,7 @@ void WaypointMgr::Load()
     }
 
     uint32 count = 0;
+    std::unordered_map<uint32, std::shared_ptr<WaypointPath>> waypointStore;
 
     do
     {
@@ -81,11 +82,17 @@ void WaypointMgr::Load()
         waypoint.EventId = fields[10].Get<uint32>();
         waypoint.EventChance = fields[11].Get<int16>();
 
-        WaypointPath& path = _waypointStore[pathId];
-        path.Id = pathId;
-        path.Nodes.push_back(std::move(waypoint));
+        std::shared_ptr<WaypointPath>& path = waypointStore[pathId];
+        if (!path)
+        {
+            path = std::make_shared<WaypointPath>();
+            path->Id = pathId;
+        }
+        path->Nodes.push_back(std::move(waypoint));
         ++count;
     } while (result->NextRow());
+
+    _waypointStore = std::move(waypointStore);
 
     LOG_INFO("server.loading", ">> Loaded {} waypoints in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
@@ -119,7 +126,7 @@ void WaypointMgr::LoadWaypointAddons()
             continue;
         }
 
-        WaypointPath& path = it->second;
+        WaypointPath& path = *it->second;
         uint32 pointId = fields[1].Get<uint32>();
 
         auto itr = std::find_if(path.Nodes.begin(), path.Nodes.end(), [pointId](WaypointNode const& node)
@@ -204,5 +211,5 @@ void WaypointMgr::ReloadPath(uint32 id)
         values.push_back(std::move(waypoint));
     } while (result->NextRow());
 
-    _waypointStore[id] = WaypointPath(id, std::move(values));
+    _waypointStore[id] = std::make_shared<WaypointPath>(id, std::move(values));
 }
