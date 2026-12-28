@@ -2061,6 +2061,7 @@ public:
     [[nodiscard]] float GetCollisionHeight() const override;
     [[nodiscard]] float GetCollisionWidth() const override;
     [[nodiscard]] float GetCollisionRadius() const override;
+    void InvalidateCollisionCache() { _cachedCollisionHeight = -1.0f; _cachedCollisionWidth = -1.0f; }
 
     void UpdateOrientation(float orientation);
 
@@ -2312,6 +2313,7 @@ private:
     bool _flightSplineSyncDue = false;                  // set by Heartbeat(), sent after the spline update
     bool _disableGravity = false;                       // server-set gravity state for client-controlled units
     bool _spellHistoryNeedsUpdate = false;
+    mutable float _cachedCollisionHeight = -1.0f;
 
     Diminishing m_Diminishing;
 
@@ -2319,6 +2321,7 @@ private:
 
     Unit* m_comboTarget;
     int8 m_comboPoints;
+    mutable float _cachedCollisionWidth = -1.0f;
     std::unordered_set<Unit*> m_ComboPointHolders;
 
     bool m_cleanupDone; // lock made to not add stuff after cleanup before delete
