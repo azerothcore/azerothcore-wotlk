@@ -29,6 +29,7 @@
 #include "SpellMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <cmath>
 
 void WorldSession::HandleSplitItemOpcode(WorldPackets::Item::SplitItem& packet)
@@ -701,13 +702,14 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                         }
 
                         uint32 dmultiplier = dcost->multiplier[ItemSubClassToDurabilityMultiplierId(pProto->Class, pProto->SubClass)];
-                        uint32 refund = uint32(std::ceil(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod)));
 
-                        if (!refund)
-                            refund = 1;
+                        // Same rounding as the sell price the client shows: float, then half away from zero, min 1
+                        float const baseCost = float(
+                            LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
+                        uint32 refund = std::max(uint32(double(baseCost) + 0.5), 1u);
 
-                        //starter items can cost more to refund than vendorprice
-                        if (refund > money)
+                        // starter items can cost more to refund than vendorprice
+                        if (refund >= money)
                             money = 1;
                         else
                             money -= refund;
