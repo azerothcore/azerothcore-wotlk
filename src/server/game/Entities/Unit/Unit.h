@@ -1778,6 +1778,10 @@ public:
 
     [[nodiscard]] virtual bool CanEnterWater() const = 0;
     [[nodiscard]] virtual bool CanSwim() const;
+    // Client swim state used for water aura interrupts.
+    [[nodiscard]] bool IsDeepEnoughToSwim(LiquidData const& liquidData, float z) const;
+    [[nodiscard]] bool IsSwimmingInClientState(MovementInfo const& movementInfo, LiquidData const& liquidData, float z,
+                                               bool onTransport, bool allowFallingFromWater = true) const;
     [[nodiscard]] bool CanFreeMove() const
     {
         return !HasUnitState(UNIT_STATE_CONFUSED | UNIT_STATE_FLEEING | UNIT_STATE_IN_FLIGHT |

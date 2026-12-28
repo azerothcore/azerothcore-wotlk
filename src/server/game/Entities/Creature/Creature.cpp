@@ -3445,6 +3445,9 @@ bool Creature::SetSwim(bool enable)
  */
 bool Creature::CanSwim() const
 {
+    if (HasUnitFlag(UNIT_FLAG_CANNOT_SWIM))
+        return false;
+
     if (Unit::CanSwim() || (!Unit::CanSwim() && !CanFly()))
         return true;
 
@@ -3566,22 +3569,8 @@ void Creature::UpdateMovementFlags()
     if (!isInAir)
         RemoveUnitMovementFlag(MOVEMENTFLAG_FALLING);
 
-    bool Swim = false;
     LiquidData const& liquidData = GetLiquidData();
-    switch (liquidData.Status)
-    {
-        case LIQUID_MAP_WATER_WALK:
-        case LIQUID_MAP_IN_WATER:
-            Swim = GetPositionZ() - liquidData.DepthLevel > GetCollisionHeight() * 0.75f; // Shallow water at ~75% of collision height
-            break;
-        case LIQUID_MAP_UNDER_WATER:
-            Swim = true;
-            break;
-        default:
-            break;
-    }
-
-    SetSwim(CanSwim() && Swim);
+    SetSwim(CanSwim() && GetTransGUID().IsEmpty() && IsDeepEnoughToSwim(liquidData, GetPositionZ()));
 }
 
 float Creature::GetNativeObjectScale() const
