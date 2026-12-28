@@ -2,10 +2,14 @@
 UPDATE `creature_template` SET `AIName` = '', `ScriptName` = 'npc_budd_pet' WHERE `entry` = 32663;
 DELETE FROM `smart_scripts` WHERE `entryorguid` = 32663 AND `source_type` = 0;
 
-DELETE FROM `spell_script_names` WHERE `spell_id` IN (47031, 61544);
+DELETE FROM `spell_script_names` WHERE `spell_id` = 47031;
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
-(47031, 'spell_q11984_tag_troll'),
-(61544, 'spell_q11984_summon_budd_pet');
+(47031, 'spell_q11984_tag_troll');
+
+-- Budd's Attention Span: not saved, Budd does not return after a relog (SPELL_ATTR0_CU_AURA_CANNOT_BE_SAVED)
+DELETE FROM `spell_custom_attr` WHERE `spell_id` = 47014;
+INSERT INTO `spell_custom_attr` (`spell_id`, `attributes`) VALUES
+(47014, 16777216);
 
 -- He says this line when he tags a troll, not at random
 DELETE FROM `creature_text` WHERE `CreatureID` = 32663 AND ((`GroupID` = 0 AND `ID` = 2) OR `GroupID` = 1);

@@ -1128,7 +1128,6 @@ enum FillingTheCages
 {
     NPC_DRAKKARI_WARRIOR         = 26425,
     NPC_DRAKKARI_SHAMAN          = 26447,
-    NPC_BUDD_PET                 = 32663,
 
     SPELL_BUDDS_ATTENTION_SPAN   = 47014,
     SPELL_ATTENTION_SPAN         = 47025,
@@ -1142,11 +1141,17 @@ enum FillingTheCages
     GROUP_BUDD_TAG               = 1
 };
 
+// An evading troll is immune to Out Cold, a stunned one is already tagged
+static bool CanBeStunned(Creature const* troll)
+{
+    return troll->IsAlive() && !troll->IsInEvadeMode() && !troll->HasUnitState(UNIT_STATE_STUNNED);
+}
+
 static Creature* GetNearestTrollToTag(Unit* budd)
 {
     std::list<Creature*> trolls;
     budd->GetCreatureListWithEntryInGrid(trolls, { NPC_DRAKKARI_WARRIOR, NPC_DRAKKARI_SHAMAN }, 50.0f);
-    trolls.remove_if([](Creature const* troll) { return !troll->IsAlive() || troll->IsInCombat(); });
+    trolls.remove_if([](Creature const* troll) { return !CanBeStunned(troll) || troll->IsInCombat(); });
     if (trolls.empty())
         return nullptr;
 
@@ -1244,9 +1249,10 @@ private:
         {
             Creature* troll = ObjectAccessor::GetCreature(*me, _trollGUID);
 
-            // The troll is gone, or the owner gave another command
+            // The troll can no longer be stunned, or the owner gave another command.
+            // Follow sets IsReturning, which becomes IsFollowing once Budd reaches his owner
             CharmInfo* charmInfo = me->GetCharmInfo();
-            if (!troll || !troll->IsAlive() || me->GetVictim() || charmInfo->IsAtStay() || charmInfo->IsCommandFollow())
+            if (!troll || !CanBeStunned(troll) || me->GetVictim() || charmInfo->IsAtStay() || charmInfo->IsReturning() || charmInfo->IsFollowing())
             {
                 _trollGUID.Clear();
                 me->RemoveAurasDueToSpell(SPELL_BUDDS_SNEAK);
@@ -1307,23 +1313,6 @@ class spell_q11984_tag_troll : public SpellScript
     }
 };
 
-// 61544 - Summon Budd PET
-class spell_q11984_summon_budd_pet : public SpellScript
-{
-    PrepareSpellScript(spell_q11984_summon_budd_pet);
-
-    // A new Budd gets no pet bar while another one, or his corpse, is still there
-    void RemoveOldBudd()
-    {
-        GetCaster()->RemoveAllMinionsByEntry(NPC_BUDD_PET);
-    }
-
-    void Register() override
-    {
-        BeforeCast += SpellCastFn(spell_q11984_summon_budd_pet::RemoveOldBudd);
-    }
-};
-
 void AddSC_grizzly_hills()
 {
     new npc_emily();
@@ -1346,5 +1335,4 @@ void AddSC_grizzly_hills()
     RegisterSpellScript(spell_q12058_the_runic_prophecies);
     RegisterCreatureAI(npc_budd_pet);
     RegisterSpellScript(spell_q11984_tag_troll);
-    RegisterSpellScript(spell_q11984_summon_budd_pet);
 }
