@@ -20,9 +20,15 @@
 #include "CellImpl.h"
 #include "Channel.h"
 #include "ChannelMgr.h"
+#include "DBCStores.h"
 #include "Formulas.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+/// @todo: this import is not necessary for compilation and marked as unused by the IDE
+//  however, for some reasons removing it would cause a damn linking issue
+//  there is probably some underlying problem with imports which should properly addressed
+//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
+#include "GridNotifiersImpl.h"
 #include "Group.h"
 #include "Guild.h"
 #include "InstanceScript.h"
@@ -46,12 +52,12 @@
 #include "WeatherMgr.h"
 #include "WorldState.h"
 #include "WorldStatePackets.h"
-
-/// @todo: this import is not necessary for compilation and marked as unused by the IDE
-//  however, for some reasons removing it would cause a damn linking issue
-//  there is probably some underlying problem with imports which should properly addressed
-//  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
-#include "GridNotifiersImpl.h"
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <mutex>
+#include <utility>
+#include <vector>
 
 // Zone Interval should be 1 second
 constexpr auto ZONE_UPDATE_INTERVAL = 1000;
@@ -483,6 +489,9 @@ void Player::UpdateNextMailTimeAndUnreads()
 
     for (Mail const* mail : GetMails())
     {
+        if (mail->state == MAIL_STATE_DELETED)
+            continue;
+
         if (mail->deliver_time > cTime)
         {
             if (!m_nextMailDelivereTime || m_nextMailDelivereTime > mail->deliver_time)
@@ -542,112 +551,149 @@ void Player::UpdateLFGChannel()
 
 void Player::UpdateLocalChannels(uint32 newZone)
 {
-    // pussywizard: mutex needed (tc changed opcode to THREAD UNSAFE)
-    static std::mutex           channelsLock;
-    std::lock_guard<std::mutex> guard(channelsLock);
-
     if (GetSession()->PlayerLoading() && !IsBeingTeleportedFar())
-        return; // The client handles it automatically after loading, but not
-                // after teleporting
+        return; // The client handles it automatically after loading, but not after teleporting
 
     AreaTableEntry const* current_zone = sAreaTableStore.LookupEntry(newZone);
     if (!current_zone)
+        return;
+
+    // Only built-in channels the player is currently in or has marked as joined can change on a zone transition.
+    uint32 candidateMask = _builtInChannelMask;
+    std::array<Channel*, 32> usedById{};
+    std::vector<std::pair<uint32, Channel*>> highUsedChannels;
+
+    for (Channel* ch : m_channels)
+    {
+        if (!ch)
+            continue;
+
+        uint32 const channelId = ch->GetChannelId();
+        if (!channelId)
+            continue;
+
+        if (channelId <= 32)
+        {
+            uint32 const index = channelId - 1;
+            candidateMask |= (1u << index);
+            if (!usedById[index])
+                usedById[index] = ch;
+        }
+        else
+        {
+            bool seen = false;
+            for (auto const& [id, existing] : highUsedChannels)
+            {
+                if (id == channelId)
+                {
+                    seen = true;
+                    break;
+                }
+            }
+
+            if (!seen)
+                highUsedChannels.emplace_back(channelId, ch);
+        }
+    }
+
+    if (!candidateMask && highUsedChannels.empty())
         return;
 
     ChannelMgr* cMgr = ChannelMgr::forTeam(GetTeamId());
     if (!cMgr)
         return;
 
-    std::string current_zone_name =
-        current_zone->area_name[GetSession()->GetSessionDbcLocale()];
-
-    for (uint32 i = 0; i < sChatChannelsStore.GetNumRows(); ++i)
+    if (highUsedChannels.size() > 1)
     {
-        if (ChatChannelsEntry const* channel =
-                sChatChannelsStore.LookupEntry(i))
-        {
-            Channel* usedChannel = nullptr;
-
-            for (Channel* ch : m_channels)
+        std::sort(highUsedChannels.begin(), highUsedChannels.end(),
+            [](auto const& lhs, auto const& rhs)
             {
-                if (ch && ch->GetChannelId() == channel->ChannelID)
-                {
-                    usedChannel = ch;
-                    break;
-                }
-            }
-
-            if (!usedChannel && !HasBuiltInChannelJoined(channel->ChannelID))
-                continue;
-
-            Channel* removeChannel = nullptr;
-            Channel* joinChannel   = nullptr;
-            bool     sendRemove    = true;
-            bool     suspendRemove = false;
-
-            if ((channel->flags & CHANNEL_DBC_FLAG_LFG) &&
-                sWorld->getBoolConfig(CONFIG_RESTRICTED_LFG_CHANNEL) && !IsUsingLfg())
-            {
-                removeChannel = usedChannel;
-                suspendRemove = true;
-            }
-            else if (CanJoinConstantChannelInZone(channel, current_zone))
-            {
-                if (!(channel->flags & CHANNEL_DBC_FLAG_GLOBAL))
-                {
-                    if (channel->flags & CHANNEL_DBC_FLAG_CITY_ONLY &&
-                        usedChannel)
-                        continue; // Already on the channel, as city channel
-                                  // names are not changing
-
-                    char        new_channel_name_buf[128];
-                    std::string currentNameExt;
-
-                    if (channel->flags & CHANNEL_DBC_FLAG_CITY_ONLY)
-                        currentNameExt = sObjectMgr->GetAcoreStringForDBCLocale(LANG_CHANNEL_CITY);
-                    else
-                        currentNameExt = current_zone_name;
-
-                    snprintf(new_channel_name_buf, sizeof(new_channel_name_buf),
-                             channel->pattern[m_session->GetSessionDbcLocale()],
-                             currentNameExt.c_str());
-
-                    joinChannel = cMgr->GetJoinChannel(new_channel_name_buf,
-                                                       channel->ChannelID);
-                    if (usedChannel)
-                    {
-                        if (joinChannel != usedChannel)
-                        {
-                            removeChannel = usedChannel;
-                            sendRemove    = false; // Do not send leave channel, it
-                                                   // already replaced at client
-                        }
-                        else
-                            joinChannel = nullptr;
-                    }
-                }
-                else if (!usedChannel)
-                    joinChannel = cMgr->GetJoinChannel(
-                        channel->pattern[m_session->GetSessionDbcLocale()],
-                        channel->ChannelID);
-            }
-            else
-            {
-                removeChannel = usedChannel;
-                suspendRemove = true;
-            }
-
-            if (joinChannel)
-                joinChannel->JoinChannel(
-                    this, ""); // Changed Channel: ... or Joined Channel: ...
-
-            if (removeChannel)
-            {
-                removeChannel->LeaveChannel(this, sendRemove, suspendRemove); // Leave old channel
-                LeftChannel(removeChannel); // Remove from player's channel list
-            }
-        }
+                return lhs.first < rhs.first;
+            });
     }
+
+    // pussywizard: mutex needed (tc changed opcode to THREAD UNSAFE)
+    static std::mutex channelsLock;
+    std::lock_guard<std::mutex> guard(channelsLock);
+
+    LocaleConstant const locale = GetSession()->GetSessionDbcLocale();
+    char const* currentZoneName = current_zone->area_name[locale] ? current_zone->area_name[locale] : "";
+
+    auto processChannel = [&](uint32 channelId, Channel* usedChannel)
+    {
+        ChatChannelsEntry const* channel = sChatChannelsStore.LookupEntry(channelId);
+        if (!channel)
+            return;
+
+        Channel* removeChannel = nullptr;
+        Channel* joinChannel   = nullptr;
+        bool     sendRemove    = true;
+        bool     suspendRemove = false;
+
+        if ((channel->flags & CHANNEL_DBC_FLAG_LFG) &&
+            sWorld->getBoolConfig(CONFIG_RESTRICTED_LFG_CHANNEL) && !IsUsingLfg())
+        {
+            removeChannel = usedChannel;
+            suspendRemove = true;
+        }
+        else if (CanJoinConstantChannelInZone(channel, current_zone))
+        {
+            if (!(channel->flags & CHANNEL_DBC_FLAG_GLOBAL))
+            {
+                if ((channel->flags & CHANNEL_DBC_FLAG_CITY_ONLY) && usedChannel)
+                    return; // Already on the channel, as city channel names are not changing
+
+                char newChannelNameBuf[128];
+                std::string cityNameExt;
+                char const* currentNameExt = currentZoneName;
+                if (channel->flags & CHANNEL_DBC_FLAG_CITY_ONLY)
+                {
+                    cityNameExt = sObjectMgr->GetAcoreStringForDBCLocale(LANG_CHANNEL_CITY);
+                    currentNameExt = cityNameExt.c_str();
+                }
+
+                snprintf(newChannelNameBuf, sizeof(newChannelNameBuf),
+                    channel->pattern[locale], currentNameExt);
+
+                joinChannel = cMgr->GetJoinChannel(newChannelNameBuf, channel->ChannelID);
+                if (usedChannel)
+                {
+                    if (joinChannel != usedChannel)
+                    {
+                        removeChannel = usedChannel;
+                        sendRemove    = false; // Do not send leave channel, it already replaced at client
+                    }
+                    else
+                        joinChannel = nullptr;
+                }
+            }
+            else if (!usedChannel)
+                joinChannel = cMgr->GetJoinChannel(channel->pattern[locale], channel->ChannelID);
+        }
+        else
+        {
+            removeChannel = usedChannel;
+            suspendRemove = true;
+        }
+
+        if (joinChannel)
+            joinChannel->JoinChannel(this, ""); // Changed Channel: ... or Joined Channel: ...
+
+        if (removeChannel)
+        {
+            removeChannel->LeaveChannel(this, sendRemove, suspendRemove); // Leave old channel
+            LeftChannel(removeChannel); // Remove from player's channel list
+        }
+    };
+
+    for (uint32 mask = candidateMask; mask; mask &= mask - 1)
+    {
+        uint32 const index = static_cast<uint32>(std::countr_zero(mask));
+        processChannel(index + 1, usedById[index]);
+    }
+
+    for (auto const& [channelId, usedChannel] : highUsedChannels)
+        processChannel(channelId, usedChannel);
 }
 
 void Player::UpdateDefense()

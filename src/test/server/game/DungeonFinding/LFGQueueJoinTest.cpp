@@ -18,10 +18,13 @@
 #include "GameTime.h"
 #include "Group.h"
 #include "LFGMgr.h"
-#include "IntegrationTestFixture.h"
 #include "RBAC.h"
+#include "SharedDefines.h"
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
+#include "UpdateFields.h"
+#include "IntegrationTestFixture.h"
+#include <gtest/gtest.h>
 
 #ifndef TEST_F
 #define TEST_F(fixture, name) void fixture##_##name()
@@ -33,6 +36,7 @@ namespace
 {
 constexpr uint32 SPECIFIC_DUNGEON = 900001;
 constexpr uint32 RANDOM_DUNGEON = 900002;
+constexpr uint32 RAID_DUNGEON = 900003;
 
 class QueueTestGroup : public Group
 {
@@ -66,6 +70,9 @@ protected:
         dungeon.id = RANDOM_DUNGEON;
         dungeon.type = LFG_TYPE_RANDOM;
         _manager->LfgDungeonStore.emplace(dungeon.id, dungeon);
+        dungeon.id = RAID_DUNGEON;
+        dungeon.type = LFG_TYPE_RAID;
+        _manager->LfgDungeonStore.emplace(dungeon.id, dungeon);
         _manager->CachedDungeonMapStore[0].insert(SPECIFIC_DUNGEON);
         _cooldownSpell = SpellInfoBuilder().WithId(LFG_SPELL_DUNGEON_COOLDOWN)
             .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY).BuildUnique();
@@ -83,9 +90,11 @@ protected:
         IntegrationTestFixture::TearDown();
     }
 
-    TestPlayer* NewPlayer()
+    TestPlayer* NewPlayer(uint8 playerClass = CLASS_WARRIOR)
     {
         TestPlayer* player = CreateTestPlayer(900001 + _players.size());
+        player->setTeamId(TEAM_ALLIANCE);
+        player->SetByteValue(UNIT_FIELD_BYTES_0, 1, playerClass);
         player->SetMaxHealth(100);
         player->SetHealth(100);
         // Seed this session only, without changing the global permission store or accessing the DB.
@@ -130,10 +139,15 @@ protected:
         _manager->RemoveProposal(itr, reason);
     }
 
-    LfgState Join(Player* player, uint32 dungeon)
+    void EnableRaidBrowser()
+    {
+        _manager->m_options |= LFG_OPTION_ENABLE_RAID_BROWSER;
+    }
+
+    LfgState Join(Player* player, uint32 dungeon, uint8 roles = PLAYER_ROLE_DAMAGE)
     {
         LfgDungeonSet dungeons{ dungeon };
-        _manager->JoinLfg(player, PLAYER_ROLE_DAMAGE, dungeons, "");
+        _manager->JoinLfg(player, roles, dungeons, "");
         return _manager->GetState(player->GetGUID());
     }
 
@@ -249,5 +263,44 @@ TEST_F(LFGQueueJoinTest, QueueStateResetDoesNotClearDeclinePenalty)
     _manager->LeaveLfg(player->GetGUID());
     EXPECT_EQ(Join(player, SPECIFIC_DUNGEON), LFG_STATE_NONE);
     EXPECT_TRUE(HasDeclineCooldown(player, GameTime::GetGameTime().count()));
+}
+
+TEST_F(LFGQueueJoinTest, JoinFiltersRolesByClass)
+{
+    Player* mage = NewPlayer(CLASS_MAGE);
+    EXPECT_EQ(Join(mage, SPECIFIC_DUNGEON, PLAYER_ROLE_TANK), LFG_STATE_NONE);
+    EXPECT_EQ(Join(mage, SPECIFIC_DUNGEON, PLAYER_ROLE_LEADER), LFG_STATE_NONE);
+    EXPECT_EQ(Join(mage, SPECIFIC_DUNGEON,
+        PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE | 0x80), LFG_STATE_QUEUED);
+    EXPECT_EQ(_manager->GetRoles(mage->GetGUID()), uint8(PLAYER_ROLE_DAMAGE));
+    _manager->LeaveLfg(mage->GetGUID());
+
+    Player* priest = NewPlayer(CLASS_PRIEST);
+    EXPECT_EQ(Join(priest, SPECIFIC_DUNGEON,
+        PLAYER_ROLE_LEADER | PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE), LFG_STATE_QUEUED);
+    EXPECT_EQ(_manager->GetRoles(priest->GetGUID()),
+        uint8(PLAYER_ROLE_LEADER | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE));
+    _manager->LeaveLfg(priest->GetGUID());
+
+    Player* paladin = NewPlayer(CLASS_PALADIN);
+    EXPECT_EQ(Join(paladin, SPECIFIC_DUNGEON,
+        PLAYER_ROLE_LEADER | PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE), LFG_STATE_QUEUED);
+    EXPECT_EQ(_manager->GetRoles(paladin->GetGUID()),
+        uint8(PLAYER_ROLE_LEADER | PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE));
+    _manager->LeaveLfg(paladin->GetGUID());
+}
+
+TEST_F(LFGQueueJoinTest, RaidBrowserFiltersSoloRolesAndKeepsGroupLeaderJoin)
+{
+    EnableRaidBrowser();
+
+    Player* soloMage = NewPlayer(CLASS_MAGE);
+    EXPECT_EQ(Join(soloMage, RAID_DUNGEON, PLAYER_ROLE_TANK), LFG_STATE_NONE);
+
+    Player* leader = NewPlayer(CLASS_MAGE);
+    Player* member = NewPlayer(CLASS_PRIEST);
+    MakeGroup(leader, member);
+    EXPECT_EQ(Join(leader, RAID_DUNGEON, PLAYER_ROLE_LEADER), LFG_STATE_RAIDBROWSER);
+    _manager->LeaveLfg(leader->GetGUID());
 }
 }

@@ -20,6 +20,7 @@
 #include "DBCFileLoader.h"
 #include "DBCfmt.h"
 #include "Errors.h"
+#include "IteratorPair.h"
 #include "LFGMgr.h"
 #include "Log.h"
 #include "SharedDefines.h"
@@ -44,10 +45,13 @@ DBCStorage <AuctionHouseEntry> sAuctionHouseStore(AuctionHouseEntryfmt);
 DBCStorage <BankBagSlotPricesEntry> sBankBagSlotPricesStore(BankBagSlotPricesEntryfmt);
 DBCStorage <BattlemasterListEntry> sBattlemasterListStore(BattlemasterListEntryfmt);
 DBCStorage <BarberShopStyleEntry> sBarberShopStyleStore(BarberShopStyleEntryfmt);
+DBCStorage <CharacterFacialHairStylesEntry> sCharacterFacialHairStylesStore(CharacterFacialHairStylesfmt);
+CharFacialHairMap sCharFacialHairMap;
 DBCStorage <CharStartOutfitEntry> sCharStartOutfitStore(CharStartOutfitEntryfmt);
 std::map<uint32, CharStartOutfitEntry const*> sCharStartOutfitMap;
 
 DBCStorage <CharSectionsEntry> sCharSectionsStore(CharSectionsEntryfmt);
+CharSectionMap sCharSectionMap;
 
 DBCStorage <CharTitlesEntry> sCharTitlesStore(CharTitlesEntryfmt);
 DBCStorage <ChatChannelsEntry> sChatChannelsStore(ChatChannelsEntryfmt);
@@ -287,6 +291,7 @@ void LoadDBCStores(std::string const& dataPath)
     LOAD_DBC(sBankBagSlotPricesStore,               "BankBagSlotPrices.dbc",                "bankbagslotprices_dbc");
     LOAD_DBC(sBattlemasterListStore,                "BattlemasterList.dbc",                 "battlemasterlist_dbc");
     LOAD_DBC(sBarberShopStyleStore,                 "BarberShopStyle.dbc",                  "barbershopstyle_dbc");
+    LOAD_DBC(sCharacterFacialHairStylesStore,       "CharacterFacialHairStyles.dbc",        nullptr);
     LOAD_DBC(sCharStartOutfitStore,                 "CharStartOutfit.dbc",                  "charstartoutfit_dbc");
     LOAD_DBC(sCharSectionsStore,                    "CharSections.dbc",                     "charsections_dbc");
     LOAD_DBC(sCharTitlesStore,                      "CharTitles.dbc",                       "chartitles_dbc");
@@ -397,6 +402,20 @@ void LoadDBCStores(std::string const& dataPath)
 
     for (CharStartOutfitEntry const* outfit : sCharStartOutfitStore)
         sCharStartOutfitMap[outfit->Race | (outfit->Class << 8) | (outfit->Gender << 16)] = outfit;
+
+    for (CharacterFacialHairStylesEntry const* entry : sCharacterFacialHairStylesStore)
+    {
+        if (ChrRacesEntry const* race = sChrRacesStore.LookupEntry(entry->RaceID))
+            if (!race->HasFlag(CHRRACES_FLAGS_NOT_PLAYABLE))
+                sCharFacialHairMap.insert({ entry->RaceID | (entry->SexID << 8) | (entry->VariationID << 16), entry });
+    }
+
+    for (CharSectionsEntry const* entry : sCharSectionsStore)
+    {
+        if (ChrRacesEntry const* race = sChrRacesStore.LookupEntry(entry->RaceID))
+            if (!race->HasFlag(CHRRACES_FLAGS_NOT_PLAYABLE))
+                sCharSectionMap.insert({ entry->BaseSection | (entry->SexID << 8) | (entry->RaceID << 16), entry });
+    }
 
     for (FactionEntry const* faction : sFactionStore)
     {
@@ -871,6 +890,28 @@ CharStartOutfitEntry const* GetCharStartOutfitEntry(uint8 race, uint8 class_, ui
         return nullptr;
 
     return itr->second;
+}
+
+CharacterFacialHairStylesEntry const* GetCharFacialHairEntry(uint8 race, uint8 gender, uint8 facialHairID)
+{
+    auto itr = sCharFacialHairMap.find(uint32(race) | (uint32(gender) << 8) | (uint32(facialHairID) << 16));
+    if (itr == sCharFacialHairMap.end())
+        return nullptr;
+
+    return itr->second;
+}
+
+CharSectionsEntry const* GetCharSectionEntry(uint8 race, CharSectionType genType, uint8 gender, uint8 type,
+                                             uint8 color)
+{
+    uint32 const key = uint32(genType) | (uint32(gender) << 8) | (uint32(race) << 16);
+    for (auto const& section : Acore::Containers::MapEqualRange(sCharSectionMap, key))
+    {
+        if (section.second->VariationIndex == type && section.second->ColorIndex == color)
+            return section.second;
+    }
+
+    return nullptr;
 }
 
 /// Returns LFGDungeonEntry for a specific map and difficulty. Will return first found entry if multiple dungeons use the same map (such as Scarlet Monastery)

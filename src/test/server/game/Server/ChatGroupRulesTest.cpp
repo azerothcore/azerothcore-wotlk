@@ -21,8 +21,12 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
+#include "WorldConfig.h"
+#include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "gmock/gmock.h"
 #include <string>
 #include <vector>
 
@@ -146,10 +150,29 @@ public:
         for (Player* p : _linkedCurrent)
             p->SetGroup(nullptr);
 
+        for (Player* p : _linkedOriginal)
+            p->SetOriginalGroup(nullptr);
+
         m_bgGroup = nullptr;
     }
 
     void AddTestMember(Player* player, uint8 subgroup, uint8 flags = 0)
+    {
+        AddSlot(player, subgroup, flags);
+        player->SetGroup(this, int8(subgroup));
+        _linkedCurrent.push_back(player);
+    }
+
+    // A player whose current group is the one of the battleground
+    void AddOriginalMember(Player* player)
+    {
+        AddSlot(player, 0, 0);
+        player->SetOriginalGroup(this, 0);
+        _linkedOriginal.push_back(player);
+    }
+
+private:
+    void AddSlot(Player* player, uint8 subgroup, uint8 flags)
     {
         MemberSlot slot;
         slot.guid = player->GetGUID();
@@ -158,13 +181,10 @@ public:
         slot.flags = flags;
         slot.roles = 0;
         m_memberSlots.push_back(slot);
-
-        player->SetGroup(this, int8(subgroup));
-        _linkedCurrent.push_back(player);
     }
 
-private:
     std::vector<Player*> _linkedCurrent;
+    std::vector<Player*> _linkedOriginal;
 };
 
 class ChatGroupRulesTest : public IntegrationTestFixture
@@ -230,6 +250,58 @@ TEST_F(ChatGroupRulesTest, BattlegroundRaidLeaderAndAssistantCanSendRaidWarning)
     Member->GetSession()->HandleMessagechatOpcode(memberPkt);
 
     EXPECT_TRUE(ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT).empty());
+}
+
+// The client sends the messages of the battleground leader to the own party as those of a party leader
+// cppcheck-suppress syntaxError
+TEST_F(ChatGroupRulesTest, BattlegroundLeaderWritesToTheOwnPartyAsMember)
+{
+    TestGroup party(GROUPTYPE_NORMAL, Member, false);
+    party.AddOriginalMember(Member);
+    party.AddOriginalMember(Leader);
+    TestGroup bgRaid(GROUPTYPE_BGRAID, Leader, true);
+    bgRaid.AddTestMember(Leader, 0);
+    bgRaid.AddTestMember(Assistant, 0);
+    bgRaid.AddTestMember(Member, 0);
+
+    WorldPacket pkt = MakeClientChatPacket(CHAT_MSG_PARTY_LEADER, LANG_ZOMBIE, "Take the flag");
+    Leader->GetSession()->HandleMessagechatOpcode(pkt);
+
+    auto const received = ChatPacketCapture::ForSession(Member->GetSession(), SMSG_MESSAGECHAT);
+    ASSERT_EQ(received.size(), 1u);
+    DecodedChat const chat = DecodeGenericChatPacket(received[0]);
+    EXPECT_EQ(chat.ChatType, uint8(CHAT_MSG_PARTY));
+    EXPECT_EQ(chat.SenderGuid, Leader->GetGUID());
+    EXPECT_EQ(chat.Text, "Take the flag");
+    EXPECT_TRUE(ChatPacketCapture::ForSession(Assistant->GetSession(), SMSG_MESSAGECHAT).empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ChatGroupRulesTest, PartyLeaderKeepsTheMarkInABattleground)
+{
+    TestGroup party(GROUPTYPE_NORMAL, Member, false);
+    party.AddOriginalMember(Member);
+    party.AddOriginalMember(Leader);
+    TestGroup bgRaid(GROUPTYPE_BGRAID, Leader, true);
+    bgRaid.AddTestMember(Leader, 0);
+    bgRaid.AddTestMember(Member, 0);
+
+    WorldPacket pkt = MakeClientChatPacket(CHAT_MSG_PARTY, LANG_ZOMBIE, "Follow me");
+    Member->GetSession()->HandleMessagechatOpcode(pkt);
+
+    auto const received = ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT);
+    ASSERT_EQ(received.size(), 1u);
+    EXPECT_EQ(DecodeGenericChatPacket(received[0]).ChatType, uint8(CHAT_MSG_PARTY_LEADER));
+
+    // An addon message of the same player stays a party message
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_ADDON_CHANNEL)).WillByDefault(testing::Return(true));
+    ChatPacketCapture::Packets.clear();
+    WorldPacket addonPkt = MakeClientChatPacket(CHAT_MSG_PARTY, uint32(LANG_ADDON), "Prefix\tText");
+    Member->GetSession()->HandleMessagechatOpcode(addonPkt);
+
+    auto const addon = ChatPacketCapture::ForSession(Leader->GetSession(), SMSG_MESSAGECHAT);
+    ASSERT_EQ(addon.size(), 1u);
+    EXPECT_EQ(DecodeGenericChatPacket(addon[0]).ChatType, uint8(CHAT_MSG_PARTY));
 }
 
 TEST_F(ChatGroupRulesTest, PartyRaidWarningSendsNotInParty)

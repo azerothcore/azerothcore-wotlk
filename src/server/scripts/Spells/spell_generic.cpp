@@ -848,39 +848,6 @@ class spell_gen_proc_on_self : public AuraScript
     }
 };
 
-// 70803 - Item - Rogue T10 4P Bonus
-class spell_gen_proc_not_self : public AuraScript
-{
-    PrepareAuraScript(spell_gen_proc_not_self);
-
-    bool CheckProc(ProcEventInfo& eventInfo)
-    {
-        return eventInfo.GetActor() != eventInfo.GetActionTarget();
-    }
-
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
-    {
-        PreventDefaultAction();
-        if (Unit* caster = GetCaster())
-            if (Unit* target = eventInfo.GetActionTarget())
-            {
-                ObjectGuid targetGUID = target->GetGUID();
-                uint32 spellID = aurEff->GetSpellInfo()->Effects[aurEff->GetEffIndex()].TriggerSpell;
-                caster->m_Events.AddEventAtOffset([caster, targetGUID, spellID]()
-                {
-                    if (Unit *target = ObjectAccessor::GetUnit(*caster, targetGUID))
-                        caster->CastSpell(target, spellID, true);
-                }, 100ms);
-            }
-    }
-
-    void Register() override
-    {
-        DoCheckProc += AuraCheckProcFn(spell_gen_proc_not_self::CheckProc);
-        OnEffectProc += AuraEffectProcFn(spell_gen_proc_not_self::HandleProc, EFFECT_0, SPELL_AURA_PROC_TRIGGER_SPELL);
-    }
-};
-
 // 24983 - Baby Murloc Passive
 class spell_gen_baby_murloc_passive : public AuraScript
 {
@@ -6302,7 +6269,6 @@ void AddSC_generic_spell_scripts()
     RegisterSpellScript(spell_gen_proc_from_direct_damage);
     RegisterSpellScript(spell_gen_no_offhand_proc);
     RegisterSpellScript(spell_gen_proc_on_self);
-    RegisterSpellScript(spell_gen_proc_not_self);
     RegisterSpellScript(spell_gen_baby_murloc_passive);
     RegisterSpellScript(spell_gen_baby_murloc);
     RegisterSpellAndAuraScriptPair(spell_gen_fixate, spell_gen_fixate_aura);

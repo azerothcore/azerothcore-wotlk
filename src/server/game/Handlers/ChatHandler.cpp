@@ -500,8 +500,10 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                         return;
                 }
 
-                if (type == CHAT_MSG_PARTY_LEADER && !group->IsLeader(sender->GetGUID()))
-                    return;
+                // In a battleground the client goes by the leader of the raid, not by the one of the own party.
+                // It only knows addon messages of the type CHAT_MSG_PARTY.
+                if (lang != LANG_ADDON)
+                    type = group->IsLeader(sender->GetGUID()) ? CHAT_MSG_PARTY_LEADER : CHAT_MSG_PARTY;
 
                 if (!sScriptMgr->OnPlayerCanUseChat(GetPlayer(), type, lang, msg, group))
                     return;

@@ -1607,6 +1607,8 @@ public:
     static bool   LoadPositionFromDB(uint32& mapid, float& x, float& y, float& z, float& o, bool& in_flight, ObjectGuid::LowType guid);
 
     static bool IsValidGender(uint8 Gender) { return Gender <= GENDER_FEMALE; }
+    static bool ValidateAppearance(uint8 race, uint8 class_, uint8 gender, uint8 hairID, uint8 hairColor,
+                                   uint8 faceID, uint8 facialHair, uint8 skinColor, bool create = false);
 
     /*********************************************************/
     /***                   SAVE SYSTEM                     ***/
@@ -1923,11 +1925,15 @@ public:
     void SetInGuild(uint32 GuildId)
     {
         SetUInt32Value(PLAYER_GUILDID, GuildId);
+        if (!GuildId)
+            SetUInt32Value(PLAYER_GUILD_TIMESTAMP, 0);
+
         // xinef: update global storage
         sCharacterCache->UpdateCharacterGuildId(GetGUID(), GetGuildId());
     }
     void SetRank(uint8 rankId) { SetUInt32Value(PLAYER_GUILDRANK, rankId); }
     [[nodiscard]] uint8 GetRank() const { return uint8(GetUInt32Value(PLAYER_GUILDRANK)); }
+    void SetGuildTimestamp(uint32 timestamp) { SetUInt32Value(PLAYER_GUILD_TIMESTAMP, timestamp); }
     void SetGuildIdInvited(uint32 GuildId) { m_GuildIdInvited = GuildId; }
     [[nodiscard]] uint32 GetGuildId() const { return GetUInt32Value(PLAYER_GUILDID);  }
     [[nodiscard]] Guild* GetGuild() const;
@@ -2068,7 +2074,7 @@ public:
     void SendTeleportAckPacket();
 
     [[nodiscard]] Corpse* GetCorpse() const;
-    void SpawnCorpseBones(bool triggerSave = true);
+    void SpawnCorpseBones(bool triggerSave = true, bool leaveBones = true);
     Corpse* CreateCorpse();
     void RemoveCorpse();
     void KillPlayer();

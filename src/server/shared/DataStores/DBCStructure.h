@@ -614,6 +614,14 @@ struct BattlemasterListEntry
     //uint32 SomeLevel;                                     // 31, may be max level
 };
 
+struct CharacterFacialHairStylesEntry
+{
+    uint32 RaceID;                                          // 0
+    uint32 SexID;                                           // 1
+    uint32 VariationID;                                     // 2
+    //uint32 Geoset[5];                                     // 3-7
+};
+
 #define MAX_OUTFIT_ITEMS 24
 
 struct CharStartOutfitEntry
@@ -630,8 +638,11 @@ struct CharStartOutfitEntry
 
 enum CharSectionFlags
 {
-    SECTION_FLAG_PLAYER         = 0x01,
-    SECTION_FLAG_DEATH_KNIGHT   = 0x04
+    SECTION_FLAG_PLAYER              = 0x01,
+    SECTION_FLAG_BARBER              = 0x02,
+    SECTION_FLAG_DEATH_KNIGHT        = 0x04,
+    SECTION_FLAG_NPC                 = 0x08,
+    SECTION_FLAG_DEATH_KNIGHT_SHARED = 0x10
 };
 
 enum CharSectionType
@@ -653,6 +664,8 @@ struct CharSectionsEntry
     uint32 Flags;                                           // 7, CharSectionFlags
     uint32 VariationIndex;                                  // 8
     uint32 ColorIndex;                                      // 9
+
+    [[nodiscard]] bool HasFlag(CharSectionFlags flag) const { return (Flags & flag) != 0; }
 };
 
 struct CharTitlesEntry
@@ -787,7 +800,7 @@ struct CreatureFamilyEntry
     uint32  skillLine[2];                                   // 5-6      m_skillLine
     uint32  petFoodMask;                                    // 7        m_petFoodMask
     int32   petTalentType;                                  // 8        m_petTalentType
-    // 9        m_categoryEnumID
+    int32   CategoryEnumID;                                 // 9        m_categoryEnumID
     char const*   Name[16];                                 // 10-25    m_name_lang
     // 26 string flags
     // 27       m_iconFile
@@ -1976,7 +1989,7 @@ struct TalentEntry
     // uint32 preReqRank[2]                                 // 17-18 not used
     uint32    addToSpellBook;                               // 19  also need disable higest ranks on reset talent tree
     //uint32  requiredSpellID;                              // 20, all 0
-    //uint64  categoryMask[2];                              // 21-22 its a 64 bit mask for pet 1<<m_categoryEnumID in CreatureFamily.dbc
+    std::array<uint32, 2> CategoryMask;                     // 21-22 pet family category bitmask
 };
 
 struct TalentTabEntry

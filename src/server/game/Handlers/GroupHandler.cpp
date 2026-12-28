@@ -823,20 +823,26 @@ void WorldSession::HandlePartyAssignmentOpcode(WorldPacket& recvData)
     recvData >> assignment >> apply;
     recvData >> guid;
 
+    GroupMemberFlags flag;
     switch (assignment)
     {
         case GROUP_ASSIGN_MAINASSIST:
-            group->RemoveUniqueGroupMemberFlag(MEMBER_FLAG_MAINASSIST);
-            group->SetGroupMemberFlag(guid, apply, MEMBER_FLAG_MAINASSIST);
+            flag = MEMBER_FLAG_MAINASSIST;
             break;
         case GROUP_ASSIGN_MAINTANK:
-            group->RemoveUniqueGroupMemberFlag(MEMBER_FLAG_MAINTANK);           // Remove main assist flag from current if any.
-            group->SetGroupMemberFlag(guid, apply, MEMBER_FLAG_MAINTANK);
-        default:
+            flag = MEMBER_FLAG_MAINTANK;
             break;
+        default:
+            return;
     }
 
-    group->SendUpdate();
+    if (!apply && guid.IsEmpty())
+    {
+        group->RemoveUniqueGroupMemberFlag(flag);
+        group->SendUpdate();
+    }
+    else
+        group->SetGroupMemberFlag(guid, apply, flag);
 }
 
 void WorldSession::HandleRaidReadyCheckOpcode(WorldPacket& recvData)
@@ -1055,6 +1061,17 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
         else
             *data << uint32(0);
     }
+}
+
+void Group::SyncSentPartyAuras(Player* player)
+{
+    uint32 const mask = player->GetGroupUpdateFlag();
+    if (mask & GROUP_UPDATE_FLAG_AURAS)
+        player->SetSentPartyAuras(BuildPartyMemberAuraList(player));
+
+    if (mask & GROUP_UPDATE_FLAG_PET_AURAS)
+        if (Pet* pet = player->GetPet())
+            pet->SetSentPartyAuras(BuildPartyMemberAuraList(pet));
 }
 
 /*this procedure handles clients CMSG_REQUEST_PARTY_MEMBER_STATS request*/

@@ -30,6 +30,8 @@
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
+#include <algorithm>
+#include <cmath>
 
 uint32 GetTargetFlagMask(SpellTargetObjectTypes objType)
 {
@@ -2975,10 +2977,6 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
                 return 0;
         }
     }
-    SpellSchools school = GetFirstSchoolInMask(schoolMask);
-    // Flat mod from caster auras by spell school
-    powerCost += unitCaster->GetInt32Value(static_cast<uint16>(UNIT_FIELD_POWER_COST_MODIFIER) + school);
-
     // Shiv - costs 20 + weaponSpeed*10 energy (apply only to non-triggered spell with energy cost)
     if (AttributesEx4 & SPELL_ATTR4_WEAPON_SPEED_COST_SCALING)
     {
@@ -2999,6 +2997,32 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
         powerCost += (speed + 50) / 100;
     }
 
+    // Flat and percent mods from caster auras by spell school (minimum across all schools in schoolMask)
+    int32 schoolMod = 0;
+    float schoolMul = 0.0f;
+    bool foundSchool = false;
+    for (uint8 i = 0; i < MAX_SPELL_SCHOOL; ++i)
+    {
+        if (!(schoolMask & (1 << i)))
+            continue;
+
+        int32 const mod = unitCaster->GetInt32Value(static_cast<uint16>(UNIT_FIELD_POWER_COST_MODIFIER) + i);
+        float const mul = unitCaster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + i);
+        if (!foundSchool)
+        {
+            schoolMod = mod;
+            schoolMul = mul;
+            foundSchool = true;
+        }
+        else
+        {
+            schoolMod = std::min(schoolMod, mod);
+            schoolMul = std::min(schoolMul, mul);
+        }
+    }
+
+    powerCost = static_cast<int32>(std::lrint(static_cast<float>(powerCost + schoolMod) * (1.0f + schoolMul)));
+
     // Apply cost mod by spell
     if (Player* modOwner = unitCaster->GetSpellModOwner())
         modOwner->ApplySpellMod(Id, SPELLMOD_COST, powerCost, spell);
@@ -3014,10 +3038,9 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
         }
     }
 
-    // PCT mod from user auras by school
-    powerCost = int32(powerCost * (1.0f + unitCaster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + school)));
     if (powerCost < 0)
         powerCost = 0;
+
     return powerCost;
 }
 

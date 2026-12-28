@@ -19,10 +19,12 @@
 #include "Battleground.h"
 #include "BattlegroundAB.h"
 #include "BattlegroundMgr.h"
+#include "CellImpl.h"
 #include "Corpse.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "GameGraveyard.h"
+#include "MapMgr.h"
 #include "MovementGenerator.h"
 #include "Opcodes.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
@@ -92,6 +94,21 @@ public:
 
     inline static bool Active = false;
     inline static uint32 Calls = 0;
+};
+
+// Collects the bones in the visited cells
+struct BonesCollector
+{
+    std::vector<Corpse*> Bones;
+
+    void Visit(CorpseMapType& corpses)
+    {
+        for (GridReference<Corpse>& ref : corpses)
+            Bones.push_back(ref.GetSource());
+    }
+
+    template<class T>
+    void Visit(GridRefMgr<T>&) { }
 };
 
 class PlayerDeathReleaseTest : public IntegrationTestFixture
@@ -176,6 +193,8 @@ protected:
             Graveyards().erase(id);
         }
 
+        const_cast<MapEntry*>(GetTestMap()->GetEntry())->linked_zone = 0;
+        sAreaTableStore.SetEntry(TEST_ZONE_ID, nullptr);
         IntegrationTestFixture::TearDown();
     }
 
@@ -212,6 +231,40 @@ protected:
         // Relocate marks the zone as outdated
         player->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
         return player;
+    }
+
+    void ExpectReleaseLeavesNoBones()
+    {
+        // Deleting a corpse queues a statement
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+        // Corpses are saved to the database elsewhere
+        GetTestMap()->SetMapType(MAP_BATTLEGROUND);
+        ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_DEATH_BONES_BG_OR_ARENA)).WillByDefault(Return(true));
+        // Bones only appear in a loaded grid
+        GetTestMap()->LoadGrid(Actor->GetPositionX(), Actor->GetPositionY());
+        // The map has no terrain to read the zone from
+        const_cast<MapEntry*>(GetTestMap()->GetEntry())->linked_zone = TEST_ZONE_ID;
+
+        Die();
+        Actor->BuildPlayerRepop();
+        ASSERT_NE(Actor->GetCorpse(), nullptr);
+        WorldLocation const place = Actor->GetWorldLocation();
+
+        Actor->RepopAtGraveyard();
+        EXPECT_TRUE(Actor->IsAlive());
+
+        BonesCollector collector;
+        Cell::VisitObjects(place.GetPositionX(), place.GetPositionY(), GetTestMap(), collector, 1.0f);
+        EXPECT_TRUE(collector.Bones.empty());
+
+        for (Corpse* bones : collector.Bones)
+        {
+            GetTestMap()->RemoveCorpse(bones);
+            delete bones;
+        }
+
+        while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+            delete operation;
     }
 
     bool IsRemoveInsigniaTarget(Corpse* corpse)
@@ -285,6 +338,78 @@ TEST_F(PlayerDeathReleaseTest, DeathSendsTheReleasePosition)
     ASSERT_EQ(sent.size(), 1u);
     ExpectReleasePosition(sent[0], GRAVEYARD_NEAR);
     EXPECT_TRUE(Sent(Viewer, SMSG_DEATH_RELEASE_LOC).empty());
+}
+
+// An area can have a graveyard for each team, in any order
+TEST_F(PlayerDeathReleaseTest, AnAreaCanHaveAGraveyardForEachTeam)
+{
+    constexpr uint32 TEST_AREA_ID = 990010;
+    sGraveyard->AddGraveyardLink(GRAVEYARD_HORDE, TEST_AREA_ID, TEAM_HORDE, false);
+    sGraveyard->AddGraveyardLink(GRAVEYARD_FAR, TEST_AREA_ID, TEAM_ALLIANCE, false);
+
+    GraveyardStruct const* alliance = sGraveyard->GetClosestGraveyard(0, 100.0f, 100.0f, 0.0f, TEAM_ALLIANCE,
+        TEST_AREA_ID, TEST_ZONE_ID);
+    GraveyardStruct const* horde = sGraveyard->GetClosestGraveyard(0, 100.0f, 100.0f, 0.0f, TEAM_HORDE,
+        TEST_AREA_ID, TEST_ZONE_ID);
+
+    sGraveyard->RemoveGraveyardLink(GRAVEYARD_HORDE, TEST_AREA_ID, TEAM_HORDE, false);
+    sGraveyard->RemoveGraveyardLink(GRAVEYARD_FAR, TEST_AREA_ID, TEAM_ALLIANCE, false);
+
+    ASSERT_NE(alliance, nullptr);
+    EXPECT_EQ(alliance->ID, GRAVEYARD_FAR);
+    ASSERT_NE(horde, nullptr);
+    EXPECT_EQ(horde->ID, GRAVEYARD_HORDE);
+}
+
+// nearCorpse takes zone and area from the corpse's position, not the ghost's
+TEST_F(PlayerDeathReleaseTest, NearCorpseUsesTheAreaOfTheCorpse)
+{
+    constexpr uint32 TEST_AREA_ID = 65002;
+    constexpr uint32 GRAVEYARD_AREA = 990005;
+
+    auto* area = new AreaTableEntry{};
+    area->ID = TEST_AREA_ID;
+    area->zone = TEST_ZONE_ID;
+    sAreaTableStore.SetEntry(TEST_AREA_ID, area);
+
+    GraveyardStruct& areaGraveyard = Graveyards()[GRAVEYARD_AREA];
+    areaGraveyard.ID = GRAVEYARD_AREA;
+    areaGraveyard.Map = 0;
+    areaGraveyard.x = 800.0f;
+    areaGraveyard.y = 100.0f;
+    areaGraveyard.z = 5.0f;
+    sGraveyard->AddGraveyardLink(GRAVEYARD_AREA, TEST_AREA_ID, TEAM_ALLIANCE, false);
+
+    // Map::GetAreaId falls back to linked_zone without map files; instanceable skips DB loads in CreateBaseMap
+    MapEntry* mapEntry = const_cast<MapEntry*>(sMapStore.LookupEntry(0));
+    uint32 const oldMapType = mapEntry->map_type;
+    uint32 const oldLinkedZone = mapEntry->linked_zone;
+    mapEntry->map_type = MAP_BATTLEGROUND;
+    mapEntry->linked_zone = TEST_AREA_ID;
+
+    // Corpses are saved to the database elsewhere
+    GetTestMap()->SetMapType(MAP_BATTLEGROUND);
+    Die();
+    Actor->BuildPlayerRepop();
+
+    // Move the ghost out of the area into the surrounding zone
+    Actor->Relocate(500.0f, 100.0f, 0.0f, 0.0f);
+    Actor->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+
+    GraveyardStruct const* nearCorpse = sGraveyard->GetClosestGraveyard(Actor, TEAM_ALLIANCE, true);
+    GraveyardStruct const* nearGhost = sGraveyard->GetClosestGraveyard(Actor, TEAM_ALLIANCE, false);
+    uint32 const nearCorpseId = nearCorpse ? nearCorpse->ID : 0;
+    uint32 const nearGhostId = nearGhost ? nearGhost->ID : 0;
+
+    sMapMgr->UnloadAll();
+    mapEntry->map_type = oldMapType;
+    mapEntry->linked_zone = oldLinkedZone;
+    sAreaTableStore.SetEntry(TEST_AREA_ID, nullptr);
+    sGraveyard->RemoveGraveyardLink(GRAVEYARD_AREA, TEST_AREA_ID, TEAM_ALLIANCE, false);
+    Graveyards().erase(GRAVEYARD_AREA);
+
+    EXPECT_EQ(nearCorpseId, GRAVEYARD_AREA);
+    EXPECT_EQ(nearGhostId, GRAVEYARD_SCRIPTED);
 }
 
 // The graveyard on the ground below Acherus is not only for death knights
@@ -364,6 +489,25 @@ TEST_F(PlayerDeathReleaseTest, ReleaseTellsObserversToDropMissiles)
     sent[0] >> guid.ReadAsPacked();
     EXPECT_EQ(guid, Actor->GetGUID());
     EXPECT_EQ(Sent(Actor, SMSG_PRE_RESURRECT).size(), 1u);
+}
+
+TEST_F(PlayerDeathReleaseTest, ReleaseInAnUnreachableAreaLeavesNoBones)
+{
+    auto* area = new AreaTableEntry{};
+    area->ID = TEST_ZONE_ID;
+    area->flags = AREA_FLAG_NEED_FLY;
+    area->area_name[LOCALE_enUS] = "";
+    sAreaTableStore.SetEntry(TEST_ZONE_ID, area);
+
+    ExpectReleaseLeavesNoBones();
+}
+
+TEST_F(PlayerDeathReleaseTest, ReleaseBelowTheMapLeavesNoBones)
+{
+    Actor->Relocate(100.0f, 100.0f, -1000.0f, 0.0f);
+    Actor->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+
+    ExpectReleaseLeavesNoBones();
 }
 
 TEST_F(PlayerDeathReleaseTest, ResurrectionWithoutReleaseTellsEveryoneToDropMissiles)

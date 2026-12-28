@@ -29,6 +29,7 @@
 #include <utility>
 
 class Group;
+class LFGDungeonCooldownTest;
 class LFGProposalAndRewardTest;
 class Player;
 class Quest;
@@ -445,6 +446,7 @@ namespace lfg
     class LFGMgr
     {
         friend class LFGQueueJoinTest;
+        friend class ::LFGDungeonCooldownTest;
         friend class ::LFGProposalAndRewardTest;
 
     private:
@@ -612,6 +614,8 @@ namespace lfg
         bool AllQueued(Lfg5Guids const& check);
         /// Checks if given roles match, modifies given roles map with new roles
         static uint8 CheckGroupRoles(LfgRolesMap& groles);
+        /// Removes the roles that the class of the player can't have
+        static uint8 FilterClassRoles(Player const* player, uint8 roles);
         /// Checks if given players are ignoring each other
         static bool HasIgnore(ObjectGuid guid1, ObjectGuid guid2);
         /// Sends queue status to player
@@ -687,7 +691,9 @@ namespace lfg
         // Dungeon cooldown system - prevents same dungeon being assigned in a row
         typedef std::unordered_map<uint32 /*dungeonId*/, TimePoint /*completionTime*/> LfgDungeonCooldownMap;
         typedef std::unordered_map<ObjectGuid /*playerGuid*/, LfgDungeonCooldownMap> LfgDungeonCooldownContainer;
+        static constexpr uint32 DUNGEON_COOLDOWN_CLEANUP_INTERVAL = MINUTE * IN_MILLISECONDS;
         LfgDungeonCooldownContainer DungeonCooldownStore;  ///< Stores dungeon cooldowns per player
+        uint32 _dungeonCooldownCleanupTimer{0};
         void AddDungeonCooldown(ObjectGuid guid, uint32 dungeonId);
         void CleanupDungeonCooldowns();
         [[nodiscard]] Seconds GetDungeonCooldownDuration() const;

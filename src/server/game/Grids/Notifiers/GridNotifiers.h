@@ -1104,11 +1104,17 @@ namespace Acore
         AnyGroupedUnitInObjectRangeCheck(WorldObject const* obj, Unit const* funit, float range, bool raid) : _source(obj), _refUnit(funit), _range(range), _raid(raid) {}
         bool operator()(Unit* u)
         {
+            if (!u->IsAlive())
+                return false;
+
             if (u->IsCreature() && u->IsVehicle())
                 return false;
 
             // Totems only carry their own area aura, which the caller adds outside this search
             if (u->IsTotem())
+                return false;
+
+            if (!_source->IsWithinDistInMap(u, _range))
                 return false;
 
             if (_raid)
@@ -1119,7 +1125,7 @@ namespace Acore
             else if (!_refUnit->IsInPartyWith(u))
                 return false;
 
-            return !_refUnit->IsHostileTo(u) && u->IsAlive() && _source->IsWithinDistInMap(u, _range);
+            return !_refUnit->IsHostileTo(u);
         }
 
     private:
@@ -1176,38 +1182,25 @@ namespace Acore
         AnyAoETargetUnitInObjectRangeCheck(WorldObject const* obj, Unit const* funit, float range)
             : i_obj(obj), i_funit(funit), _spellInfo(nullptr), i_range(range)
         {
-            Unit const* check = i_funit;
-            Unit const* owner = i_funit->GetOwner();
-            if (owner)
-                check = owner;
-            i_targetForPlayer = (check->IsPlayer());
             if (i_obj->IsDynamicObject())
                 _spellInfo = sSpellMgr->GetSpellInfo(((DynamicObject*)i_obj)->GetSpellId());
         }
         bool operator()(Unit* u)
         {
             // Check contains checks for: live, non-selectable, non-attackable flags, flight check and GM check, ignore totems
+            if (!u->IsAlive() && (!_spellInfo || !_spellInfo->IsAllowingDeadTarget()))
+                return false;
+
             if (Creature* creature = u->ToCreature())
             {
-                if (creature->IsTotem())
-                {
+                if (creature->IsTotem() || creature->IsAvoidingAOE())
                     return false;
-                }
-
-                if (creature->IsAvoidingAOE())
-                {
-                    return false;
-                }
             }
 
-            if (i_funit->_IsValidAttackTarget(u, _spellInfo, i_obj->IsDynamicObject() ? i_obj : nullptr) && i_obj->IsWithinDistInMap(u, i_range,true,false, true))
-
-                return true;
-
-            return false;
+            return i_obj->IsWithinDistInMap(u, i_range, true, false, true) &&
+                i_funit->_IsValidAttackTarget(u, _spellInfo, i_obj->IsDynamicObject() ? i_obj : nullptr);
         }
     private:
-        bool i_targetForPlayer;
         WorldObject const* i_obj;
         Unit const* i_funit;
         SpellInfo const* _spellInfo;
