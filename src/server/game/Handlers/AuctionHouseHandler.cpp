@@ -419,7 +419,7 @@ void WorldSession::HandleAuctionSellItem(WorldPacket& recvData)
                 }
                 else // Item stack count is bigger than required count, update item stack count and save to database - cloned item will be used for auction
                 {
-                    _player->ItemRemovedQuestCheck(item2->GetEntry(), count[j]);
+                    _player->ItemRemovedQuestCheck(item2->GetEntry(), _player->IsBankPos(item2->GetPos()) ? 0 : count[j]);
                     item2->SetCount(item2->GetCount() - count[j]);
                     item2->SetState(ITEM_CHANGED, _player);
                     item2->SendUpdateToPlayer(_player);

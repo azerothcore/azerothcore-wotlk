@@ -1547,7 +1547,8 @@ public:
     void AreaExploredOrEventHappens(uint32 questId);
     void GroupEventHappens(uint32 questId, WorldObject const* pEventObject);
     void ItemAddedQuestCheck(uint32 entry, uint32 count);
-    // Call before the items leave the inventory or their stack shrinks: the carried items are counted here
+    // Call before the items leave the inventory or their stack shrinks: the carried items are counted here. Pass a count
+    // of 0 for items in the bank, which are not in the quest counts
     void ItemRemovedQuestCheck(uint32 entry, uint32 count);
     // Recounts the required items of every quest in the log from the carried items (the bank does not count). Call it
     // after the items have moved. It can reward a tracking quest, so Item pointers held by the caller are not valid

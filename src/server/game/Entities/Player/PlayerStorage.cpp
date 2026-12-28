@@ -3114,7 +3114,7 @@ void Player::MoveItemFromInventory(uint8 bag, uint8 slot, bool update)
 {
     if (Item* it = GetItemByPos(bag, slot))
     {
-        ItemRemovedQuestCheck(it->GetEntry(), it->GetCount());
+        ItemRemovedQuestCheck(it->GetEntry(), IsBankPos(bag, slot) ? 0 : it->GetCount());
         RemoveItem(bag, slot, update);
         UpdateTitansGrip();
         it->SetNotRefundable(this, false);

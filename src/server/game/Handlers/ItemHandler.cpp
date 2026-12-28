@@ -748,7 +748,7 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
 
                     pNewItem->SetUInt32Value(ITEM_FIELD_DURABILITY, pItem->GetUInt32Value(ITEM_FIELD_DURABILITY));
 
-                    _player->ItemRemovedQuestCheck(pItem->GetEntry(), packet.Count);
+                    _player->ItemRemovedQuestCheck(pItem->GetEntry(), _player->IsBankPos(pItem->GetPos()) ? 0 : packet.Count);
                     pItem->SetCount(pItem->GetCount() - packet.Count);
                     if (_player->IsInWorld())
                         pItem->SendUpdateToPlayer(_player);
@@ -762,7 +762,7 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                 }
                 else
                 {
-                    _player->ItemRemovedQuestCheck(pItem->GetEntry(), pItem->GetCount());
+                    _player->ItemRemovedQuestCheck(pItem->GetEntry(), _player->IsBankPos(pItem->GetPos()) ? 0 : pItem->GetCount());
                     _player->RemoveItem(pItem->GetBagSlot(), pItem->GetSlot(), true);
                     pItem->RemoveFromUpdateQueueOf(_player);
                     _player->AddItemToBuyBackSlot(pItem, money);
