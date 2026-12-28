@@ -80,9 +80,11 @@
 #include "WorldSession.h"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -668,6 +670,8 @@ void Unit::Update(uint32 p_time)
     GetMotionMaster()->UpdateMotion(p_time);
 
     InvalidateValuesUpdateCache();
+    if (_valuesUpdateCache.capacity() > 0 && GetObjectVisibilityContainer().GetVisiblePlayersMap().size() <= 1)
+        ValuesUpdateCache().swap(_valuesUpdateCache);
 }
 
 bool Unit::haveOffhandWeapon() const
@@ -17431,6 +17435,12 @@ void Unit::SendMovementHover(Player* sendTo)
     sendTo->SendDirectMessage(&data);
 }
 
+void Unit::BuildUpdate(UpdateDataMapType& data_map)
+{
+    WorldObject::BuildUpdate(data_map);
+    InvalidateValuesUpdateCache();
+}
+
 void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
 {
     if (!target)
@@ -17453,128 +17463,195 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
     if (plr && plr->IsInSameRaidWith(target))
         visibleFlag |= UF_FLAG_PARTY_MEMBER;
 
-    bool const useCache = (_fieldNotifyFlags == UF_FLAG_DYNAMIC);
+    bool const useCache = (_fieldNotifyFlags == UF_FLAG_DYNAMIC) &&
+        !(visibleFlag & (UF_FLAG_PRIVATE | UF_FLAG_OWNER)) &&
+        GetObjectVisibilityContainer().GetVisiblePlayersMap().size() > 1;
+
     uint64 cacheKey = 0;
     if (useCache)
     {
-        cacheKey = static_cast<uint64>(visibleFlag) << 8 | updateType;
+        cacheKey = (static_cast<uint64>(visibleFlag) << 8) | updateType;
 
-        auto cacheIt = _valuesUpdateCache.find(cacheKey);
-        if (cacheIt != _valuesUpdateCache.end())
+        for (auto const& [key, cached] : _valuesUpdateCache)
         {
-            int32 cachePos = static_cast<int32>(data->wpos());
-            data->append(cacheIt->second.buffer);
-
-            BuildValuesCachePosPointers dataAdjustedPos = cacheIt->second.posPointers;
-            if (cachePos)
-                dataAdjustedPos.ApplyOffset(cachePos);
-
-            PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
-
-            return;
-        }
-    }
-
-    BuildValuesCachedBuffer cacheValue(500);
-
-    ByteBuffer fieldBuffer(400);
-
-    UpdateMask updateMask;
-    updateMask.SetCount(m_valuesCount);
-
-    for (uint16 index = 0; index < m_valuesCount; ++index)
-    {
-        if (_fieldNotifyFlags & flags[index] ||
-                ((flags[index] & visibleFlag) & UF_FLAG_SPECIAL_INFO) ||
-                ((updateType == UPDATETYPE_VALUES ? _changesMask.GetBit(index) : m_uint32Values[index]) && (flags[index] & visibleFlag)) ||
-                (index == UNIT_FIELD_AURASTATE && HasFlag(UNIT_FIELD_AURASTATE, PER_CASTER_AURA_STATE_MASK)))
-        {
-            updateMask.SetBit(index);
-
-            if (index == UNIT_NPC_FLAGS)
+            if (key == cacheKey)
             {
-                cacheValue.posPointers.UnitNPCFlagsPos = int32(fieldBuffer.wpos());
-                fieldBuffer << m_uint32Values[UNIT_NPC_FLAGS];
-            }
-            else if (index == UNIT_FIELD_AURASTATE)
-            {
-                cacheValue.posPointers.UnitFieldAuraStatePos = int32(fieldBuffer.wpos());
-                fieldBuffer << uint32(0); // Fill in later.
-            }
-            // FIXME: Some values at server stored in float format but must be sent to client in uint32 format
-            else if (index >= UNIT_FIELD_BASEATTACKTIME && index <= UNIT_FIELD_RANGEDATTACKTIME)
-            {
-                // convert from float to uint32 and send
-                fieldBuffer << uint32(m_floatValues[index] < 0 ? 0 : m_floatValues[index]);
-            }
-            // there are some float values which may be negative or can't get negative due to other checks
-            else if ((index >= UNIT_FIELD_NEGSTAT0   && index <= UNIT_FIELD_NEGSTAT4) ||
-                     (index >= UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE  && index <= (UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + 6)) ||
-                     (index >= UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE  && index <= (UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + 6)) ||
-                     (index >= UNIT_FIELD_POSSTAT0   && index <= UNIT_FIELD_POSSTAT4))
-            {
-                fieldBuffer << uint32(int32(m_floatValues[index]));
-            }
-            // Gamemasters should be always able to select units - remove not selectable flag
-            else if (index == UNIT_FIELD_FLAGS)
-            {
-                cacheValue.posPointers.UnitFieldFlagsPos = int32(fieldBuffer.wpos());
-                fieldBuffer << m_uint32Values[UNIT_FIELD_FLAGS];
-            }
-            // use modelid_a if not gm, _h if gm for CREATURE_FLAG_EXTRA_TRIGGER creatures
-            else if (index == UNIT_FIELD_DISPLAYID)
-            {
-                cacheValue.posPointers.UnitFieldDisplayPos = int32(fieldBuffer.wpos());
-                fieldBuffer << m_uint32Values[UNIT_FIELD_DISPLAYID];
-            }
-            else if (index == UNIT_DYNAMIC_FLAGS)
-            {
-                cacheValue.posPointers.UnitDynamicFlagsPos = int32(fieldBuffer.wpos());
-                uint32 dynamicFlags = m_uint32Values[UNIT_DYNAMIC_FLAGS] & ~(UNIT_DYNFLAG_TAPPED | UNIT_DYNFLAG_TAPPED_BY_PLAYER);
-                fieldBuffer << dynamicFlags;
-            }
-            else if (index == UNIT_FIELD_BYTES_2)
-            {
-                cacheValue.posPointers.UnitFieldBytes2Pos = int32(fieldBuffer.wpos());
-                fieldBuffer << m_uint32Values[index];
-            }
-            else if (index == UNIT_FIELD_FACTIONTEMPLATE)
-            {
-                cacheValue.posPointers.UnitFieldFactionTemplatePos = int32(fieldBuffer.wpos());
-                fieldBuffer << m_uint32Values[index];
-            }
-            else
-            {
-                if (sScriptMgr->ShouldTrackValuesUpdatePosByIndex(this, updateType, index))
-                    cacheValue.posPointers.other[index] = static_cast<uint32>(fieldBuffer.wpos());
-
-                // send in current format (float as float, uint32 as uint32)
-                fieldBuffer << m_uint32Values[index];
+                uint32 const cachePos = static_cast<uint32>(data->wpos());
+                data->append(cached.buffer);
+                PatchValuesUpdate(*data, cached.posPointers, cachePos, target, visibleFlag);
+                return;
             }
         }
     }
 
-    cacheValue.buffer << uint8(updateMask.GetBlockCount());
-    updateMask.AppendToPacket(&cacheValue.buffer);
-    int32 fieldBufferPos = static_cast<int32>(cacheValue.buffer.wpos());
-    cacheValue.buffer.append(fieldBuffer);
-    cacheValue.posPointers.ApplyOffset(fieldBufferPos);
+    ASSERT(m_valuesCount <= PLAYER_END);
+    static constexpr uint32 MAX_UNIT_MASK_BLOCKS = ((PLAYER_END - 1) / UpdateMask::CLIENT_UPDATE_MASK_BITS) + 1;
+    uint32 const blockCount = m_valuesCount ? ((m_valuesCount - 1) / UpdateMask::CLIENT_UPDATE_MASK_BITS) + 1 : 0;
 
-    int32 cachePos = static_cast<int32>(data->wpos());
-    data->append(cacheValue.buffer);
+    std::array<UpdateMask::ClientUpdateMaskType, MAX_UNIT_MASK_BLOCKS> maskBlocks{};
 
-    BuildValuesCachePosPointers dataAdjustedPos = cacheValue.posPointers;
-    if (cachePos)
-        dataAdjustedPos.ApplyOffset(cachePos);
-
-    PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
+    std::optional<BuildValuesCachedBuffer> cacheValue;
+    BuildValuesCachePosPointers localPosPointers;
+    ByteBuffer* dst = data;
+    BuildValuesCachePosPointers* posPointers = &localPosPointers;
 
     if (useCache)
-        _valuesUpdateCache.insert(std::pair<uint64, BuildValuesCachedBuffer>(cacheKey, std::move(cacheValue)));
+    {
+        uint32 const headerSize = 1 + blockCount * sizeof(UpdateMask::ClientUpdateMaskType);
+        uint32 const estimatedPayload = (updateType == UPDATETYPE_VALUES) ? 64u : (IsPlayer() ? 600u : 200u);
+        cacheValue.emplace(headerSize + estimatedPayload);
+        dst = &cacheValue->buffer;
+        posPointers = &cacheValue->posPointers;
+    }
+
+    *dst << uint8(blockCount);
+    std::size_t const maskBlocksPos = dst->wpos();
+    if (blockCount)
+        dst->append(maskBlocks.data(), blockCount);
+
+    bool const hasTrackPosHook = sScriptMgr->HasEnabledShouldTrackValuesUpdatePosByIndex();
+    bool const hasPerCasterAuraState = m_valuesCount > UNIT_FIELD_AURASTATE &&
+        HasFlag(UNIT_FIELD_AURASTATE, PER_CASTER_AURA_STATE_MASK);
+
+    auto emitField = [&](uint16 index)
+    {
+        maskBlocks[index >> 5] |= (UpdateMask::ClientUpdateMaskType(1) << (index & 31));
+
+        if (index == UNIT_NPC_FLAGS)
+        {
+            posPointers->UnitNPCFlagsPos = static_cast<int32>(dst->wpos());
+            *dst << m_uint32Values[UNIT_NPC_FLAGS];
+        }
+        else if (index == UNIT_FIELD_AURASTATE)
+        {
+            posPointers->UnitFieldAuraStatePos = static_cast<int32>(dst->wpos());
+            *dst << uint32(0); // Fill in later.
+        }
+        // FIXME: Some values at server stored in float format but must be sent to client in uint32 format
+        else if (index >= UNIT_FIELD_BASEATTACKTIME && index <= UNIT_FIELD_RANGEDATTACKTIME)
+        {
+            // convert from float to uint32 and send
+            *dst << uint32(m_floatValues[index] < 0 ? 0 : m_floatValues[index]);
+        }
+        // there are some float values which may be negative or can't get negative due to other checks
+        else if ((index >= UNIT_FIELD_NEGSTAT0 && index <= UNIT_FIELD_NEGSTAT4) ||
+                 (index >= UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE && index <= (UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + 6)) ||
+                 (index >= UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE && index <= (UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + 6)) ||
+                 (index >= UNIT_FIELD_POSSTAT0 && index <= UNIT_FIELD_POSSTAT4))
+        {
+            *dst << uint32(int32(m_floatValues[index]));
+        }
+        // Gamemasters should be always able to select units - remove not selectable flag
+        else if (index == UNIT_FIELD_FLAGS)
+        {
+            posPointers->UnitFieldFlagsPos = static_cast<int32>(dst->wpos());
+            *dst << m_uint32Values[UNIT_FIELD_FLAGS];
+        }
+        // use modelid_a if not gm, _h if gm for CREATURE_FLAG_EXTRA_TRIGGER creatures
+        else if (index == UNIT_FIELD_DISPLAYID)
+        {
+            posPointers->UnitFieldDisplayPos = static_cast<int32>(dst->wpos());
+            *dst << m_uint32Values[UNIT_FIELD_DISPLAYID];
+        }
+        else if (index == UNIT_DYNAMIC_FLAGS)
+        {
+            posPointers->UnitDynamicFlagsPos = static_cast<int32>(dst->wpos());
+            uint32 dynamicFlags = m_uint32Values[UNIT_DYNAMIC_FLAGS] & ~(UNIT_DYNFLAG_TAPPED | UNIT_DYNFLAG_TAPPED_BY_PLAYER);
+            *dst << dynamicFlags;
+        }
+        else if (index == UNIT_FIELD_BYTES_2)
+        {
+            posPointers->UnitFieldBytes2Pos = static_cast<int32>(dst->wpos());
+            *dst << m_uint32Values[index];
+        }
+        else if (index == UNIT_FIELD_FACTIONTEMPLATE)
+        {
+            posPointers->UnitFieldFactionTemplatePos = static_cast<int32>(dst->wpos());
+            *dst << m_uint32Values[index];
+        }
+        else
+        {
+            if (hasTrackPosHook && sScriptMgr->ShouldTrackValuesUpdatePosByIndex(this, updateType, index))
+                posPointers->other[index] = static_cast<uint32>(dst->wpos());
+
+            // send in current format (float as float, uint32 as uint32)
+            *dst << m_uint32Values[index];
+        }
+    };
+
+    // In UnitUpdateFieldFlags, only UNIT_DYNAMIC_FLAGS and UNIT_NPC_FLAGS carry UF_FLAG_DYNAMIC,
+    // both in the same 32-bit block. Sparse bit-scan visits only set words in _changesMask plus forced fields.
+    static_assert((UNIT_DYNAMIC_FLAGS >> 5) == (UNIT_NPC_FLAGS >> 5), "UNIT_DYNAMIC_FLAGS and UNIT_NPC_FLAGS must share a mask block");
+    if (updateType == UPDATETYPE_VALUES && (_fieldNotifyFlags & ~UF_FLAG_DYNAMIC) == 0 && !(visibleFlag & UF_FLAG_SPECIAL_INFO))
+    {
+        UpdateMask::ClientUpdateMaskType const* changesBlocks = _changesMask.GetBlocks();
+        bool const notifyDynamic = (_fieldNotifyFlags & UF_FLAG_DYNAMIC) != 0;
+
+        for (uint32 block = 0; block < blockCount; ++block)
+        {
+            UpdateMask::ClientUpdateMaskType forcedBits = 0;
+            if (notifyDynamic && block == (UNIT_DYNAMIC_FLAGS >> 5))
+                forcedBits |= (UpdateMask::ClientUpdateMaskType(1) << (UNIT_DYNAMIC_FLAGS & 31)) |
+                              (UpdateMask::ClientUpdateMaskType(1) << (UNIT_NPC_FLAGS & 31));
+
+            if (hasPerCasterAuraState && block == (UNIT_FIELD_AURASTATE >> 5))
+                forcedBits |= (UpdateMask::ClientUpdateMaskType(1) << (UNIT_FIELD_AURASTATE & 31));
+
+            UpdateMask::ClientUpdateMaskType word = changesBlocks[block] | forcedBits;
+            uint32 const baseIndex = block << 5;
+            while (word)
+            {
+                uint32 const bit = static_cast<uint32>(std::countr_zero(word));
+                word &= word - 1;
+
+                uint16 const index = static_cast<uint16>(baseIndex + bit);
+                if (index >= m_valuesCount)
+                    break;
+
+                if ((forcedBits & (UpdateMask::ClientUpdateMaskType(1) << bit)) || (flags[index] & visibleFlag))
+                    emitField(index);
+            }
+        }
+    }
+    else
+    {
+        for (uint16 index = 0; index < m_valuesCount; ++index)
+        {
+            if (_fieldNotifyFlags & flags[index] ||
+                ((flags[index] & visibleFlag) & UF_FLAG_SPECIAL_INFO) ||
+                ((updateType == UPDATETYPE_VALUES ? _changesMask.GetBit(index) : m_uint32Values[index]) && (flags[index] & visibleFlag)) ||
+                (index == UNIT_FIELD_AURASTATE && hasPerCasterAuraState))
+            {
+                emitField(index);
+            }
+        }
+    }
+
+    if (blockCount)
+    {
+#if ACORE_ENDIAN == ACORE_BIGENDIAN
+        for (uint32 i = 0; i < blockCount; ++i)
+            dst->put<UpdateMask::ClientUpdateMaskType>(maskBlocksPos + i * sizeof(UpdateMask::ClientUpdateMaskType), maskBlocks[i]);
+#else
+        dst->put(maskBlocksPos, reinterpret_cast<uint8 const*>(maskBlocks.data()), blockCount * sizeof(UpdateMask::ClientUpdateMaskType));
+#endif
+    }
+
+    if (useCache)
+    {
+        uint32 const cachePos = static_cast<uint32>(data->wpos());
+        data->append(*dst);
+        PatchValuesUpdate(*data, *posPointers, cachePos, target, visibleFlag);
+        _valuesUpdateCache.emplace_back(cacheKey, std::move(*cacheValue));
+    }
+    else
+    {
+        PatchValuesUpdate(*data, *posPointers, 0, target, visibleFlag);
+    }
 }
 
-void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
-    uint32 visibleFlag)
+void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers const& posPointers, uint32 posOffset,
+    Player* target, uint32 visibleFlag)
 {
     Creature const* creature = ToCreature();
 
@@ -17598,12 +17675,12 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
         if (!target->CanSeeTrainer(creature))
             appendValue &= ~UNIT_NPC_FLAG_TRAINER;
 
-        valuesUpdateBuf.put(posPointers.UnitNPCFlagsPos, appendValue);
+        valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitNPCFlagsPos) + posOffset, appendValue);
     }
 
     // UNIT_FIELD_AURASTATE
     if (posPointers.UnitFieldAuraStatePos >= 0)
-        valuesUpdateBuf.put(posPointers.UnitFieldAuraStatePos, uint32(BuildAuraStateUpdateForTarget(target)));
+        valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitFieldAuraStatePos) + posOffset, uint32(BuildAuraStateUpdateForTarget(target)));
 
     // UNIT_FIELD_FLAGS
     if (posPointers.UnitFieldFlagsPos >= 0)
@@ -17612,7 +17689,7 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
         if (target->IsGameMaster() && target->GetSession()->IsGMAccount())
             appendValue &= ~UNIT_FLAG_NOT_SELECTABLE;
 
-        valuesUpdateBuf.put(posPointers.UnitFieldFlagsPos, appendValue);
+        valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitFieldFlagsPos) + posOffset, appendValue);
     }
 
     // UNIT_FIELD_DISPLAYID
@@ -17643,7 +17720,7 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             }
         }
 
-        valuesUpdateBuf.put(posPointers.UnitFieldDisplayPos, uint32(displayId));
+        valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitFieldDisplayPos) + posOffset, uint32(displayId));
     }
 
     // UNIT_DYNAMIC_FLAGS
@@ -17684,7 +17761,7 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
                 dynamicFlags &= ~UNIT_DYNFLAG_REFER_A_FRIEND;
         }
 
-        valuesUpdateBuf.put(posPointers.UnitDynamicFlagsPos, dynamicFlags);
+        valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitDynamicFlagsPos) + posOffset, dynamicFlags);
     }
 
     // UNIT_FIELD_BYTES_2
@@ -17696,13 +17773,13 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             FactionTemplateEntry const* ft2 = target->GetFactionTemplateEntry();
             if (ft1 && ft2 && !ft1->IsFriendlyTo(*ft2))
                 // Allow targetting opposite faction in party when enabled in config
-                valuesUpdateBuf.put(posPointers.UnitFieldBytes2Pos,
+                valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitFieldBytes2Pos) + posOffset,
                     m_uint32Values[UNIT_FIELD_BYTES_2] & (~0x0000FF00u | (UNIT_BYTE2_FLAG_SANCTUARY << 8)));
         }// pussywizard / Callmephil
         else if (target->IsSpectator() && target->FindMap() && target->FindMap()->IsBattleArena() &&
                     (this->IsPlayer() || this->IsCreature() || this->IsDynamicObject()))
         {
-                valuesUpdateBuf.put(posPointers.UnitFieldBytes2Pos, (m_uint32Values[UNIT_FIELD_BYTES_2] & 0xFFFFF2FF)); // clear UNIT_BYTE2_FLAG_PVP, UNIT_BYTE2_FLAG_FFA_PVP, UNIT_BYTE2_FLAG_SANCTUARY
+            valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitFieldBytes2Pos) + posOffset, (m_uint32Values[UNIT_FIELD_BYTES_2] & 0xFFFFF2FF)); // clear UNIT_BYTE2_FLAG_PVP, UNIT_BYTE2_FLAG_FFA_PVP, UNIT_BYTE2_FLAG_SANCTUARY
         }
     }
 
@@ -17715,20 +17792,27 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             FactionTemplateEntry const* ft2 = target->GetFactionTemplateEntry();
             if (ft1 && ft2 && !ft1->IsFriendlyTo(*ft2))
                 // pretend that all other HOSTILE players have own faction, to allow follow, heal, rezz (trade wont work)
-                valuesUpdateBuf.put(posPointers.UnitFieldFactionTemplatePos, uint32(target->GetFaction()));
+                valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitFieldFactionTemplatePos) + posOffset, uint32(target->GetFaction()));
         }// pussywizard / Callmephil
         else if (target->IsSpectator() && target->FindMap() && target->FindMap()->IsBattleArena() &&
                     (this->IsPlayer() || this->IsCreature() || this->IsDynamicObject()))
         {
-            valuesUpdateBuf.put(posPointers.UnitFieldFactionTemplatePos, uint32(target->GetFaction()));
+            valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitFieldFactionTemplatePos) + posOffset, uint32(target->GetFaction()));
         }
         else if (target->IsGMSpectator() && IsControlledByPlayer())
         {
-            valuesUpdateBuf.put(posPointers.UnitFieldFactionTemplatePos, uint32(target->GetFaction()));
+            valuesUpdateBuf.put(static_cast<std::size_t>(posPointers.UnitFieldFactionTemplatePos) + posOffset, uint32(target->GetFaction()));
         }
     }
 
-    sScriptMgr->OnPatchValuesUpdate(this, valuesUpdateBuf, posPointers, target);
+    if (sScriptMgr->HasEnabledOnPatchValuesUpdate())
+    {
+        BuildValuesCachePosPointers adjustedPos = posPointers;
+        if (posOffset)
+            adjustedPos.ApplyOffset(posOffset);
+
+        sScriptMgr->OnPatchValuesUpdate(this, valuesUpdateBuf, adjustedPos, target);
+    }
 }
 
 void Unit::BuildCooldownPacket(WorldPacket& data, uint8 flags, uint32 spellId, uint32 cooldown)

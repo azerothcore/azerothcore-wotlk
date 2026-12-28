@@ -431,15 +431,22 @@ bool Map::AddToMap(Transport* obj, bool /*checkTransport*/)
     // Skip players that are not in world. Sending the create to their loading client
     // could materialize a lingering transport on whatever map they are teleporting to.
     // They get the correct transport list from SendInitTransports when added to their new map
+    WorldPacket packet;
+    bool hasPacket = false;
     for (Map::PlayerList::const_iterator itr = GetPlayers().begin(); itr != GetPlayers().end(); ++itr)
     {
-        if (itr->GetSource()->IsInWorld() && itr->GetSource()->GetTransport() != obj)
+        Player* player = itr->GetSource();
+        if (player->IsInWorld() && player->GetTransport() != obj)
         {
-            UpdateData data;
-            obj->BuildCreateUpdateBlockForPlayer(&data, itr->GetSource());
-            WorldPacket packet;
-            data.BuildPacket(packet);
-            itr->GetSource()->SendDirectMessage(&packet);
+            if (!hasPacket)
+            {
+                UpdateData data;
+                obj->BuildCreateUpdateBlockForPlayer(&data, player);
+                data.BuildPacket(packet);
+                hasPacket = true;
+            }
+
+            player->SendDirectMessage(&packet);
         }
     }
 
