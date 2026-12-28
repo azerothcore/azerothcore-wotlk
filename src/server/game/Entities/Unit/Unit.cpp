@@ -460,6 +460,7 @@ Unit::Unit() : WorldObject(),
     _isCombatDisallowed = false;
 
     _lastExtraAttackSpell = 0;
+    _procAurasGeneration = sSpellMgr->GetSpellProcGeneration();
 
     _spellHistory = new SpellHistory(this);
 }
@@ -512,6 +513,7 @@ Unit::~Unit()
 
     ASSERT(m_Controlled.empty());
     ASSERT(m_appliedAuras.empty());
+    ASSERT(_procAuras.empty());
     ASSERT(m_ownedAuras.empty());
     ASSERT(m_removedAuras.empty());
     ASSERT(m_gameObj.empty());
@@ -4791,6 +4793,19 @@ AuraApplication* Unit::_CreateAuraApplication(Aura* aura, uint8 effMask)
     AuraApplication* aurApp = new AuraApplication(this, caster, aura, effMask);
     m_appliedAuras.insert(AuraApplicationMap::value_type(aurId, aurApp));
 
+    uint32 const procGeneration = sSpellMgr->GetSpellProcGeneration();
+    if (_procAurasGeneration != procGeneration)
+        RebuildProcAuras(procGeneration);
+    else if (SpellProcEntry const* procEntry = aurSpellInfo->GetProcEntry())
+    {
+        auto insertPos = std::upper_bound(_procAuras.begin(), _procAuras.end(), aurId,
+            [](uint32 id, AuraApplication const* existing) { return id < existing->GetBase()->GetId(); });
+        _procAuras.insert(insertPos, aurApp);
+        _procFlagsMask |= procEntry->ProcFlags;
+        if (aurSpellInfo->HasAttribute(SPELL_ATTR2_PROC_COOLDOWN_ON_FAILURE))
+            _hasProcCooldownOnFailure = true;
+    }
+
     // xinef: do not insert our application to interruptible list if application target is not the owner (area auras)
     // xinef: even if it gets removed, it will be reapplied in a second
     if (aurSpellInfo->AuraInterruptFlags && this == aura->GetOwner())
@@ -4886,6 +4901,19 @@ void Unit::_UnapplyAura(AuraApplicationMap::iterator& i, AuraRemoveMode removeMo
 
     // Remove all pointers from lists here to prevent possible pointer invalidation on spellcast/auraapply/auraremove
     m_appliedAuras.erase(i);
+
+    uint32 const procGeneration = sSpellMgr->GetSpellProcGeneration();
+    if (_procAurasGeneration != procGeneration)
+        RebuildProcAuras(procGeneration);
+    else if (!_procAuras.empty() && aura->GetSpellInfo()->GetProcEntry())
+    {
+        auto itr = std::find(_procAuras.begin(), _procAuras.end(), aurApp);
+        if (itr != _procAuras.end())
+        {
+            _procAuras.erase(itr);
+            UpdateProcFlagsMask();
+        }
+    }
 
     // xinef: do not insert our application to interruptible list if application target is not the owner (area auras)
     // xinef: event if it gets removed, it will be reapplied in a second
@@ -13124,12 +13152,75 @@ void Unit::ProcSkillsAndReactives(bool isVictim, Unit* target, uint32 procFlag, 
     // Aura procs are now handled by TriggerAurasProcOnEvent called from ProcSkillsAndAuras
 }
 
+void Unit::SyncProcAuras()
+{
+    uint32 const generation = sSpellMgr->GetSpellProcGeneration();
+    if (_procAurasGeneration != generation)
+        RebuildProcAuras(generation);
+}
+
+void Unit::RebuildProcAuras(uint32 generation)
+{
+    _procAuras.clear();
+    _procFlagsMask = 0;
+    _hasProcCooldownOnFailure = false;
+    _procAurasGeneration = generation;
+
+    for (auto const& [spellId, aurApp] : m_appliedAuras)
+    {
+        SpellInfo const* spellInfo = aurApp->GetBase()->GetSpellInfo();
+        if (SpellProcEntry const* procEntry = spellInfo->GetProcEntry())
+        {
+            _procAuras.push_back(aurApp);
+            _procFlagsMask |= procEntry->ProcFlags;
+            if (spellInfo->HasAttribute(SPELL_ATTR2_PROC_COOLDOWN_ON_FAILURE))
+                _hasProcCooldownOnFailure = true;
+        }
+    }
+}
+
+void Unit::UpdateProcFlagsMask()
+{
+    uint32 mask = 0;
+    bool hasCooldownOnFailure = false;
+    for (AuraApplication const* aurApp : _procAuras)
+    {
+        SpellInfo const* spellInfo = aurApp->GetBase()->GetSpellInfo();
+        if (SpellProcEntry const* procEntry = spellInfo->GetProcEntry())
+        {
+            mask |= procEntry->ProcFlags;
+            if (spellInfo->HasAttribute(SPELL_ATTR2_PROC_COOLDOWN_ON_FAILURE))
+                hasCooldownOnFailure = true;
+        }
+    }
+
+    _procFlagsMask = mask;
+    _hasProcCooldownOnFailure = hasCooldownOnFailure;
+}
+
 void Unit::GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTriggeringProc, std::list<AuraApplication*>* procAuras, ProcEventInfo eventInfo)
 {
-    TimePoint now = std::chrono::steady_clock::now();
+    TimePoint now;
+    bool hasNow = false;
+    GetProcAurasTriggeredOnEvent(aurasTriggeringProc, procAuras, eventInfo, now, hasNow);
+}
+
+void Unit::GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTriggeringProc, std::list<AuraApplication*>* procAuras, ProcEventInfo eventInfo, TimePoint& cachedNow, bool& hasNow)
+{
+    auto getNow = [&]() -> TimePoint
+    {
+        if (!hasNow)
+        {
+            cachedNow = std::chrono::steady_clock::now();
+            hasNow = true;
+        }
+
+        return cachedNow;
+    };
 
     auto processAuraApplication = [&](AuraApplication* aurApp)
     {
+        TimePoint const now = getNow();
         if (uint8 procEffectMask = aurApp->GetBase()->GetProcEffectMask(aurApp, eventInfo, now))
         {
             aurApp->GetBase()->PrepareProcToTrigger(aurApp, eventInfo, now);
@@ -13138,7 +13229,7 @@ void Unit::GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTrigg
         else
         {
             if (aurApp->GetBase()->GetSpellInfo()->HasAttribute(SPELL_ATTR2_PROC_COOLDOWN_ON_FAILURE))
-                if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(aurApp->GetBase()->GetId()))
+                if (SpellProcEntry const* procEntry = aurApp->GetBase()->GetSpellInfo()->GetProcEntry())
                     aurApp->GetBase()->AddProcCooldown(procEntry, now);
         }
     };
@@ -13153,11 +13244,61 @@ void Unit::GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTrigg
                 processAuraApplication(*itr);
         }
     }
-    // or generate one on our own
+    // or use the unit's indexed proc auras
     else
     {
-        for (AuraApplicationMap::iterator itr = GetAppliedAuras().begin(); itr != GetAppliedAuras().end(); ++itr)
-            processAuraApplication(itr->second);
+        SyncProcAuras();
+
+        uint32 const typeMask = eventInfo.GetTypeMask();
+        if (!(_procFlagsMask & typeMask) && !_hasProcCooldownOnFailure)
+            return;
+
+        std::size_t const procCount = _procAuras.size();
+        constexpr std::size_t STACK_SNAPSHOT_SIZE = 32;
+        std::array<AuraApplication*, STACK_SNAPSHOT_SIZE> stackSnapshot;
+        std::vector<AuraApplication*> heapSnapshot;
+        AuraApplication* const* snapshotData = nullptr;
+        std::size_t snapshotCount = 0;
+
+        auto collectCandidates = [&](auto&& pushFn)
+        {
+            for (AuraApplication* aurApp : _procAuras)
+            {
+                SpellInfo const* spellInfo = aurApp->GetBase()->GetSpellInfo();
+                SpellProcEntry const* procEntry = spellInfo->GetProcEntry();
+                if (!procEntry)
+                    continue;
+
+                if ((procEntry->ProcFlags & typeMask) || spellInfo->HasAttribute(SPELL_ATTR2_PROC_COOLDOWN_ON_FAILURE))
+                    pushFn(aurApp);
+            }
+        };
+
+        if (procCount <= STACK_SNAPSHOT_SIZE)
+        {
+            collectCandidates([&](AuraApplication* aurApp)
+            {
+                stackSnapshot[snapshotCount++] = aurApp;
+            });
+            snapshotData = stackSnapshot.data();
+        }
+        else
+        {
+            heapSnapshot.reserve(procCount);
+            collectCandidates([&](AuraApplication* aurApp)
+            {
+                heapSnapshot.push_back(aurApp);
+            });
+            snapshotData = heapSnapshot.data();
+            snapshotCount = heapSnapshot.size();
+        }
+
+        for (std::size_t i = 0; i < snapshotCount; ++i)
+        {
+            AuraApplication* aurApp = snapshotData[i];
+            if (!aurApp->GetRemoveMode())
+                processAuraApplication(aurApp);
+        }
     }
 }
 
@@ -13169,25 +13310,32 @@ void Unit::TriggerAurasProcOnEvent(CalcDamageInfo& damageInfo)
 
 void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo)
 {
+    TimePoint cachedNow;
+    bool hasNow = false;
+
     // prepare data for self trigger
     ProcEventInfo myProcEventInfo = ProcEventInfo(this, actionTarget, actionTarget, typeMaskActor, spellTypeMask, spellPhaseMask, hitMask, spell, damageInfo, healInfo);
     AuraApplicationProcContainer myAurasTriggeringProc;
-    GetProcAurasTriggeredOnEvent(myAurasTriggeringProc, myProcAuras, myProcEventInfo);
+    GetProcAurasTriggeredOnEvent(myAurasTriggeringProc, myProcAuras, myProcEventInfo, cachedNow, hasNow);
 
     // needed for example for Cobra Strikes, pet does the attack, but aura is on owner
-    if (Player* modOwner = GetSpellModOwner())
+    if (spell && !spell->m_appliedMods.empty())
     {
-        if (modOwner != this && spell)
+        if (Player* modOwner = GetSpellModOwner())
         {
-            std::list<AuraApplication*> modAuras;
-            for (auto itr = modOwner->GetAppliedAuras().begin(); itr != modOwner->GetAppliedAuras().end(); ++itr)
+            if (modOwner != this)
             {
-                if (spell->m_appliedMods.count(itr->second->GetBase()) != 0)
-                    modAuras.push_back(itr->second);
-            }
+                modOwner->SyncProcAuras();
+                std::list<AuraApplication*> modAuras;
+                for (AuraApplication* aurApp : modOwner->_procAuras)
+                {
+                    if (spell->m_appliedMods.count(aurApp->GetBase()) != 0)
+                        modAuras.push_back(aurApp);
+                }
 
-            if (!modAuras.empty())
-                modOwner->GetProcAurasTriggeredOnEvent(myAurasTriggeringProc, &modAuras, myProcEventInfo);
+                if (!modAuras.empty())
+                    modOwner->GetProcAurasTriggeredOnEvent(myAurasTriggeringProc, &modAuras, myProcEventInfo, cachedNow, hasNow);
+            }
         }
     }
 
@@ -13195,11 +13343,12 @@ void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std
     ProcEventInfo targetProcEventInfo = ProcEventInfo(this, actionTarget, this, typeMaskActionTarget, spellTypeMask, spellPhaseMask, hitMask, spell, damageInfo, healInfo);
     AuraApplicationProcContainer targetAurasTriggeringProc;
     if (typeMaskActionTarget && actionTarget)
-        actionTarget->GetProcAurasTriggeredOnEvent(targetAurasTriggeringProc, targetProcAuras, targetProcEventInfo);
+        actionTarget->GetProcAurasTriggeredOnEvent(targetAurasTriggeringProc, targetProcAuras, targetProcEventInfo, cachedNow, hasNow);
 
-    TriggerAurasProcOnEvent(myProcEventInfo, myAurasTriggeringProc);
+    if (!myAurasTriggeringProc.empty())
+        TriggerAurasProcOnEvent(myProcEventInfo, myAurasTriggeringProc);
 
-    if (typeMaskActionTarget && actionTarget)
+    if (typeMaskActionTarget && actionTarget && !targetAurasTriggeringProc.empty())
         actionTarget->TriggerAurasProcOnEvent(targetProcEventInfo, targetAurasTriggeringProc);
 }
 
@@ -15940,7 +16089,7 @@ bool Unit::HandleSpellClick(Unit* clicker, int8 seatId)
             continue;
 
         //! Check database conditions
-        ConditionList conds = sConditionMgr->GetConditionsForSpellClickEvent(spellClickEntry, itr->second.spellId);
+        ConditionList const& conds = sConditionMgr->GetConditionsForSpellClickEvent(spellClickEntry, itr->second.spellId);
         ConditionSourceInfo info = ConditionSourceInfo(clicker, this);
         if (!sConditionMgr->IsObjectMeetToConditions(info, conds))
             continue;

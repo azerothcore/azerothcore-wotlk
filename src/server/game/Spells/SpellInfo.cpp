@@ -872,6 +872,7 @@ SpellInfo::SpellInfo(SpellEntry const* spellEntry)
         Effects[i] = SpellEffectInfo(spellEntry, this, i);
 
     ChainEntry = nullptr;
+    _procEntry = nullptr;
     ExplicitTargetMask = 0;
 
     // Mine

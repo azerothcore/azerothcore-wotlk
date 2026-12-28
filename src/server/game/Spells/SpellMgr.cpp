@@ -877,9 +877,13 @@ SpellGroupStackRule SpellMgr::GetSpellGroupStackRule(SpellGroup group) const
 
 SpellProcEntry const* SpellMgr::GetSpellProcEntry(uint32 spellId) const
 {
+    if (SpellInfo const* spellInfo = GetSpellInfo(spellId))
+        return spellInfo->GetProcEntry();
+
     SpellProcMap::const_iterator itr = mSpellProcMap.find(spellId);
     if (itr != mSpellProcMap.end())
         return &itr->second;
+
     return nullptr;
 }
 
@@ -2057,12 +2061,17 @@ void SpellMgr::LoadSpellProcs()
 {
     uint32 oldMSTime = getMSTime();
 
+    for (SpellInfo* spellInfo : mSpellInfoMap)
+        if (spellInfo)
+            spellInfo->_procEntry = nullptr;
+
     mSpellProcMap.clear();                             // need for reload case
 
     //                                                 0        1           2                3                 4                 5                 6          7              8              9         10              11                  12             13      14        15
     QueryResult result = WorldDatabase.Query("SELECT SpellId, SchoolMask, SpellFamilyName, SpellFamilyMask0, SpellFamilyMask1, SpellFamilyMask2, ProcFlags, SpellTypeMask, SpellPhaseMask, HitMask, AttributesMask, DisableEffectsMask, ProcsPerMinute, Chance, Cooldown, Charges FROM spell_proc");
     if (!result)
     {
+        _spellProcGeneration.fetch_add(1, std::memory_order_relaxed);
         LOG_WARN("server.loading", ">> Loaded 0 Spell Proc Conditions And Data. DB table `spell_proc` Is Empty.");
         LOG_INFO("server.loading", " ");
         return;
@@ -2337,6 +2346,14 @@ void SpellMgr::LoadSpellProcs()
         mSpellProcMap[spellInfo->Id] = procEntry;
         ++count;
     }
+
+    for (auto const& [id, entry] : mSpellProcMap)
+    {
+        if (id < mSpellInfoMap.size() && mSpellInfoMap[id])
+            mSpellInfoMap[id]->_procEntry = &entry;
+    }
+
+    _spellProcGeneration.fetch_add(1, std::memory_order_relaxed);
 
     LOG_INFO("server.loading", ">> Generated spell proc data for {} spells in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
@@ -3173,6 +3190,32 @@ void SpellMgr::SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo)
 
     delete mSpellInfoMap[spellId];
     mSpellInfoMap[spellId] = spellInfo;
+
+    if (spellInfo)
+    {
+        SpellProcMap::const_iterator itr = mSpellProcMap.find(spellId);
+        spellInfo->_procEntry = itr != mSpellProcMap.end() ? &itr->second : nullptr;
+    }
+}
+
+void SpellMgr::SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry)
+{
+    SpellInfo* spellInfo = spellId < mSpellInfoMap.size() ? mSpellInfoMap[spellId] : nullptr;
+    if (procEntry)
+    {
+        auto [itr, inserted] = mSpellProcMap.insert_or_assign(spellId, *procEntry);
+        if (spellInfo)
+            spellInfo->_procEntry = &itr->second;
+    }
+    else
+    {
+        if (spellInfo)
+            spellInfo->_procEntry = nullptr;
+
+        mSpellProcMap.erase(spellId);
+    }
+
+    _spellProcGeneration.fetch_add(1, std::memory_order_relaxed);
 }
 
 void SpellMgr::UnloadSpellInfoStore()

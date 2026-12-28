@@ -24,6 +24,7 @@
 #include "Log.h"
 #include "SharedDefines.h"
 #include "Unit.h"
+#include <atomic>
 #include <bitset>
 #include <vector>
 
@@ -710,6 +711,7 @@ public:
 
     // Spell proc table
     [[nodiscard]] SpellProcEntry const* GetSpellProcEntry(uint32 spellId) const;
+    [[nodiscard]] uint32 GetSpellProcGeneration() const { return _spellProcGeneration.load(std::memory_order_relaxed); }
     bool CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
 
     // Spell bonus data table
@@ -787,6 +789,7 @@ private:
 public:
     // For unit testing - registers a SpellInfo entry without database; SpellMgr takes ownership and deletes any previous entry.
     void SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo);
+    void SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry);
 
     // Loading data at server startup
     void UnloadSpellInfoChains();
@@ -836,6 +839,7 @@ private:
     SameEffectStackMap         mSpellSameEffectStack;
     SameEffectStackSharedMiscMap mSpellSameEffectSharedMisc;
     SpellProcMap               mSpellProcMap;
+    std::atomic<uint32>        _spellProcGeneration{0};
     CreatureImmunitiesMap      mCreatureImmunities;
     SpellBonusMap              mSpellBonusMap;
     SpellThreatMap             mSpellThreatMap;
