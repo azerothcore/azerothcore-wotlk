@@ -2964,10 +2964,10 @@ void WorldSession::SendCharFactionChange(ResponseCodes result, CharacterFactionC
         data << factionChangeInfo->Name;
         data << uint8(factionChangeInfo->Gender);
         data << uint8(factionChangeInfo->Skin);
-        data << uint8(factionChangeInfo->Face);
-        data << uint8(factionChangeInfo->HairStyle);
         data << uint8(factionChangeInfo->HairColor);
+        data << uint8(factionChangeInfo->HairStyle);
         data << uint8(factionChangeInfo->FacialHair);
+        data << uint8(factionChangeInfo->Face);
         data << uint8(factionChangeInfo->Race);
     }
     SendPacket(&data);
@@ -2986,10 +2986,10 @@ void WorldSession::SendCharCustomize(ResponseCodes result, CharacterCustomizeInf
         data << customizeInfo->Name;
         data << uint8(customizeInfo->Gender);
         data << uint8(customizeInfo->Skin);
-        data << uint8(customizeInfo->Face);
-        data << uint8(customizeInfo->HairStyle);
         data << uint8(customizeInfo->HairColor);
+        data << uint8(customizeInfo->HairStyle);
         data << uint8(customizeInfo->FacialHair);
+        data << uint8(customizeInfo->Face);
     }
     SendPacket(&data);
 }

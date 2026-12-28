@@ -21,8 +21,10 @@
 #include "DBCStructure.h"
 #include "Field.h"
 #include "IdleMovementGenerator.h"
+#include "ItemTemplate.h"
 #include "MapMgr.h"
 #include "MovementGenerator.h"
+#include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
@@ -30,14 +32,17 @@
 #include "RaceMgr.h"
 #include "ScriptDefines/AccountScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "Transaction.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include <array>
 #include <cstddef>
 #include <deque>
 #include <limits>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <variant>
@@ -256,6 +261,157 @@ uint8 PopInsertedCinematic()
     }
 
     return 0xFF;
+}
+
+struct CharEnumDbRow
+{
+    uint32 Guid = 500;
+    std::string Name = "GlowHero";
+    uint8 Race = RACE_HUMAN;
+    uint8 Class = CLASS_PRIEST;
+    uint8 Gender = GENDER_MALE;
+    uint8 Skin = 0;
+    uint8 Face = 0;
+    uint8 HairStyle = 0;
+    uint8 HairColor = 0;
+    uint8 FacialStyle = 0;
+    uint8 Level = 80;
+    uint16 Zone = 12;
+    uint16 Map = 0;
+    float PosX = 0.0f;
+    float PosY = 0.0f;
+    float PosZ = 0.0f;
+    uint32 GuildId = 0;
+    uint32 PlayerFlags = 0;
+    uint16 AtLogin = 0;
+    uint32 PetEntry = 0;
+    uint32 PetModelId = 0;
+    uint16 PetLevel = 0;
+    std::string EquipmentCache;
+    uint32 BannedGuid = 0;
+    uint16 ExtraFlags = 0;
+    std::string DeclinedGenitive;
+};
+
+class InMemoryCharEnumResultSet : public PreparedResultSet
+{
+public:
+    explicit InMemoryCharEnumResultSet(CharEnumDbRow row)
+        : PreparedResultSet(nullptr, nullptr, 0, 0), _row(std::move(row))
+    {
+        m_fieldCount = 26;
+        m_rowCount = 1;
+        m_rowPosition = 0;
+        m_fieldMetadata.resize(26);
+        m_rows.resize(26);
+
+        SetInt32(0, _row.Guid);
+        SetString(1, _row.Name);
+        SetInt8(2, _row.Race);
+        SetInt8(3, _row.Class);
+        SetInt8(4, _row.Gender);
+        SetInt8(5, _row.Skin);
+        SetInt8(6, _row.Face);
+        SetInt8(7, _row.HairStyle);
+        SetInt8(8, _row.HairColor);
+        SetInt8(9, _row.FacialStyle);
+        SetInt8(10, _row.Level);
+        SetInt16(11, _row.Zone);
+        SetInt16(12, _row.Map);
+        SetFloat(13, _row.PosX);
+        SetFloat(14, _row.PosY);
+        SetFloat(15, _row.PosZ);
+        SetInt32(16, _row.GuildId);
+        SetInt32(17, _row.PlayerFlags);
+        SetInt16(18, _row.AtLogin);
+        SetInt32(19, _row.PetEntry);
+        SetInt32(20, _row.PetModelId);
+        SetInt16(21, _row.PetLevel);
+        SetString(22, _row.EquipmentCache);
+        SetInt32(23, _row.BannedGuid);
+        SetInt16(24, _row.ExtraFlags);
+        SetString(25, _row.DeclinedGenitive);
+    }
+
+private:
+    void SetInt8(uint32 idx, uint8 const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Int8, "TINYINT", reinterpret_cast<char const*>(&val), sizeof(uint8));
+    }
+
+    void SetInt16(uint32 idx, uint16 const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Int16, "SMALLINT", reinterpret_cast<char const*>(&val), sizeof(uint16));
+    }
+
+    void SetInt32(uint32 idx, uint32 const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Int32, "INT", reinterpret_cast<char const*>(&val), sizeof(uint32));
+    }
+
+    void SetFloat(uint32 idx, float const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Float, "FLOAT", reinterpret_cast<char const*>(&val), sizeof(float));
+    }
+
+    void SetString(uint32 idx, std::string const& val)
+    {
+        SetValue(idx, DatabaseFieldTypes::Binary, "TEXT", val.data(), uint32(val.size()));
+    }
+
+    void SetValue(uint32 idx, DatabaseFieldTypes type, char const* typeName, char const* data, uint32 size)
+    {
+        m_fieldMetadata[idx].Index = idx;
+        m_fieldMetadata[idx].Type = type;
+        m_fieldMetadata[idx].TypeName = typeName;
+        m_rows[idx] = TestField(data, size, &m_fieldMetadata[idx]);
+    }
+
+    CharEnumDbRow _row;
+};
+
+struct EnumEquipmentSlot
+{
+    uint32 DisplayId = 0;
+    uint8 InventoryType = 0;
+    uint32 EnchantVisual = 0;
+};
+
+std::array<EnumEquipmentSlot, INVENTORY_SLOT_BAG_END> ReadEnumEquipment(WorldPacket& data)
+{
+    ObjectGuid guid;
+    std::string name;
+    uint8 race = 0;
+    uint8 playerClass = 0;
+    uint8 gender = 0;
+    uint8 skin = 0;
+    uint8 face = 0;
+    uint8 hairStyle = 0;
+    uint8 hairColor = 0;
+    uint8 facialStyle = 0;
+    uint8 level = 0;
+    uint32 zone = 0;
+    uint32 map = 0;
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    uint32 guildId = 0;
+    uint32 charFlags = 0;
+    uint32 customizeFlags = 0;
+    uint8 firstLogin = 0;
+    uint32 petDisplayId = 0;
+    uint32 petLevel = 0;
+    uint32 petFamily = 0;
+
+    data >> guid >> name >> race >> playerClass >> gender >> skin >> face >> hairStyle >> hairColor >> facialStyle
+         >> level >> zone >> map >> x >> y >> z >> guildId >> charFlags >> customizeFlags >> firstLogin
+         >> petDisplayId >> petLevel >> petFamily;
+
+    std::array<EnumEquipmentSlot, INVENTORY_SLOT_BAG_END> slots{};
+    for (uint8 slot = 0; slot < INVENTORY_SLOT_BAG_END; ++slot)
+        data >> slots[slot].DisplayId >> slots[slot].InventoryType >> slots[slot].EnchantVisual;
+
+    return slots;
 }
 }
 
@@ -841,4 +997,89 @@ TEST_F(CharCreateRulesTest, SkipCinematicsMatchesFirstAccountCharacter)
     session->GetQueryProcessor().ProcessReadyCallbacks();
 
     EXPECT_EQ(PopInsertedCinematic(), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, CharEnumFallsBackToTempEnchantWhenPermEnchantHasNoVisual)
+{
+    constexpr uint32 TEST_WEAPON_ENTRY = 990001;
+    constexpr uint32 TEST_WEAPON_DISPLAY_ID = 44444;
+    constexpr uint32 TEST_PERM_ENCHANT_NO_VISUAL = 60001;
+    constexpr uint32 TEST_TEMP_ENCHANT_WITH_VISUAL = 60002;
+    constexpr uint32 TEST_PERM_ENCHANT_WITH_VISUAL = 60003;
+    constexpr uint32 TEST_TEMP_VISUAL_ID = 32;
+    constexpr uint32 TEST_PERM_VISUAL_ID = 178;
+
+    RegisterPlayerInfo(RACE_HUMAN, CLASS_PRIEST);
+
+    ItemTemplate weaponTemplate{};
+    weaponTemplate.ItemId = TEST_WEAPON_ENTRY;
+    weaponTemplate.DisplayInfoID = TEST_WEAPON_DISPLAY_ID;
+    weaponTemplate.InventoryType = INVTYPE_WEAPON;
+
+    auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
+    std::size_t const prevTemplateSize = templates->size();
+    if (templates->size() <= TEST_WEAPON_ENTRY)
+        templates->resize(TEST_WEAPON_ENTRY + 1, nullptr);
+
+    ItemTemplate* const prevTemplate = (*templates)[TEST_WEAPON_ENTRY];
+    (*templates)[TEST_WEAPON_ENTRY] = &weaponTemplate;
+
+    auto makeEnchant = [](uint32 id, uint32 auraId)
+    {
+        auto* entry = new SpellItemEnchantmentEntry{};
+        entry->ID = id;
+        entry->aura_id = auraId;
+        sSpellItemEnchantmentStore.SetEntry(id, entry);
+    };
+
+    makeEnchant(TEST_PERM_ENCHANT_NO_VISUAL, 0);
+    makeEnchant(TEST_TEMP_ENCHANT_WITH_VISUAL, TEST_TEMP_VISUAL_ID);
+    makeEnchant(TEST_PERM_ENCHANT_WITH_VISUAL, TEST_PERM_VISUAL_ID);
+
+    std::array<std::pair<uint32, uint32>, INVENTORY_SLOT_BAG_END> eq{};
+    // Main hand: permanent enchant without a visual + glowing temporary enchant -> uses temporary visual.
+    eq[EQUIPMENT_SLOT_MAINHAND] = {
+        TEST_WEAPON_ENTRY,
+        TEST_PERM_ENCHANT_NO_VISUAL | (TEST_TEMP_ENCHANT_WITH_VISUAL << 16)
+    };
+    // Off hand: glowing permanent enchant + glowing temporary enchant -> keeps permanent visual.
+    eq[EQUIPMENT_SLOT_OFFHAND] = {
+        TEST_WEAPON_ENTRY,
+        TEST_PERM_ENCHANT_WITH_VISUAL | (TEST_TEMP_ENCHANT_WITH_VISUAL << 16)
+    };
+    // Ranged: permanent enchant without a visual and no temporary enchant -> sends 0.
+    eq[EQUIPMENT_SLOT_RANGED] = {
+        TEST_WEAPON_ENTRY,
+        TEST_PERM_ENCHANT_NO_VISUAL
+    };
+
+    std::ostringstream ss;
+    for (uint8 slot = 0; slot < INVENTORY_SLOT_BAG_END; ++slot)
+        ss << eq[slot].first << ' ' << eq[slot].second << ' ';
+
+    CharEnumDbRow row;
+    row.EquipmentCache = ss.str();
+    PreparedQueryResult result = std::make_shared<InMemoryCharEnumResultSet>(std::move(row));
+
+    WorldPacket data(SMSG_CHAR_ENUM, 256);
+    bool const built = Player::BuildEnumData(result, &data);
+
+    sSpellItemEnchantmentStore.SetEntry(TEST_PERM_ENCHANT_NO_VISUAL, nullptr);
+    sSpellItemEnchantmentStore.SetEntry(TEST_TEMP_ENCHANT_WITH_VISUAL, nullptr);
+    sSpellItemEnchantmentStore.SetEntry(TEST_PERM_ENCHANT_WITH_VISUAL, nullptr);
+    (*templates)[TEST_WEAPON_ENTRY] = prevTemplate;
+    templates->resize(prevTemplateSize);
+
+    ASSERT_TRUE(built);
+
+    auto slots = ReadEnumEquipment(data);
+    EXPECT_EQ(data.rpos(), data.size());
+
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_MAINHAND].DisplayId, TEST_WEAPON_DISPLAY_ID);
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_MAINHAND].InventoryType, uint8(INVTYPE_WEAPON));
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_MAINHAND].EnchantVisual, TEST_TEMP_VISUAL_ID);
+
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_OFFHAND].EnchantVisual, TEST_PERM_VISUAL_ID);
+    EXPECT_EQ(slots[EQUIPMENT_SLOT_RANGED].EnchantVisual, 0u);
 }
