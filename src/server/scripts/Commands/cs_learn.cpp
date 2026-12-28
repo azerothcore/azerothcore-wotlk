@@ -103,6 +103,9 @@ public:
         HandleLearnAllMyTrainerSpellsCommand(handler);
         HandleLearnAllMyTalentsCommand(handler);
         HandleLearnAllMyQuestSpells(handler);
+
+        // some trainer spells require a spell from a quest, like the stances of warriors
+        LearnTrainerSpells(handler->GetPlayer());
         return true;
     }
 
@@ -119,12 +122,8 @@ public:
         return true;
     }
 
-    static bool HandleLearnAllMyTrainerSpellsCommand(ChatHandler* handler)
+    static void LearnTrainerSpells(Player* player)
     {
-        if (!sChrClassesStore.LookupEntry(handler->GetSession()->GetPlayer()->getClass()))
-            return true;
-
-        Player* player = handler->GetPlayer();
         std::vector<Trainer::Trainer const*> const& trainers = sObjectMgr->GetClassTrainers(player->getClass());
 
         bool hadNew;
@@ -153,7 +152,14 @@ public:
                 }
             }
         } while (hadNew);
+    }
 
+    static bool HandleLearnAllMyTrainerSpellsCommand(ChatHandler* handler)
+    {
+        if (!sChrClassesStore.LookupEntry(handler->GetSession()->GetPlayer()->getClass()))
+            return true;
+
+        LearnTrainerSpells(handler->GetPlayer());
         handler->SendSysMessage(LANG_COMMAND_LEARN_CLASS_SPELLS);
         return true;
     }
