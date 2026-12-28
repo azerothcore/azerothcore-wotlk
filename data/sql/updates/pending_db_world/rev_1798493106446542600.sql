@@ -131,7 +131,8 @@ INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 -- Summoned by Summon Blizzard, follows someone in the fight
 UPDATE `creature_template` SET `ScriptName` = 'npc_sapphiron_blizzard' WHERE (`entry` = 16474);
 -- Summon Blizzard, Sapphiron Achievement Check (Spell 28560, 60539)
-DELETE FROM `spell_script_names` WHERE (`spell_id` IN (28560, 60539)) AND (`ScriptName` IN ('spell_sapphiron_summon_blizzard', 'spell_sapphiron_achievement_check'));
+DELETE FROM `spell_script_names` WHERE (`spell_id` = 28560) AND (`ScriptName` = 'spell_sapphiron_summon_blizzard');
+DELETE FROM `spell_script_names` WHERE (`spell_id` = 60539) AND (`ScriptName` = 'spell_sapphiron_achievement_check');
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (28560, 'spell_sapphiron_summon_blizzard'),
 (60539, 'spell_sapphiron_achievement_check');
