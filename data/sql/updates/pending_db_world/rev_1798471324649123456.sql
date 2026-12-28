@@ -122,12 +122,12 @@ DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13) AND (`SourceGrou
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 1, 25715, 0, 0, 31, 0, 3, 30924, 0, 0, 0, 0, '', 'Not-So-Honorable Combat: Summon Lady Nightswood\'s Moveto Target Bunny - Target Possessed Iskalder'),
 (13, 1, 25727, 0, 0, 31, 0, 3, 30924, 0, 0, 0, 0, '', 'Not-So-Honorable Combat: Summon Lady Nightswood - Target Possessed Iskalder'),
-(13, 1, 25745, 0, 0, 31, 0, 3, 30945, 0, 0, 0, 0, '', 'Possession - Target Vardmadra'),
-(13, 1, 25745, 0, 0, 33, 1, 0, 5, 0, 0, 0, 0, '', 'Possession - Caster created by target (own event\'s Vardmadra)');
-DELETE FROM `spell_script_names` WHERE (`spell_id` IN (25715, 25727));
+(13, 1, 25745, 0, 0, 31, 0, 3, 30945, 0, 0, 0, 0, '', 'Possession - Target Vardmadra');
+DELETE FROM `spell_script_names` WHERE (`spell_id` IN (25715, 25727, 25745));
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (25715, 'spell_not_so_honorable_combat_summon_bunny'),
-(25727, 'spell_not_so_honorable_combat_summon_lady_nightswood');
+(25727, 'spell_not_so_honorable_combat_summon_lady_nightswood'),
+(25745, 'spell_not_so_honorable_combat_possession');
 -- Vardmadra (Entry 30945): event phase from her summoner's state when she spawns
 DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 22) AND (`SourceEntry` = 30945) AND (`SourceId` = 0);
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES

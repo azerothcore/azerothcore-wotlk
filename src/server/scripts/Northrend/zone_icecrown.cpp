@@ -2157,6 +2157,27 @@ private:
     float _zOffset;
 };
 
+// 25745 - Possession
+// Lady Nightswood possesses the Vardmadra that summoned her, not the nearest one: a second event can run beside the
+// first. Her summon is wild, so it has no creator for a condition to check.
+class spell_not_so_honorable_combat_possession : public SpellScript
+{
+    PrepareSpellScript(spell_not_so_honorable_combat_possession);
+
+    void SelectTarget(WorldObject*& target)
+    {
+        if (TempSummon* nightswood = GetCaster()->ToTempSummon())
+            if (Unit* vardmadra = nightswood->GetSummonerUnit())
+                target = vardmadra;
+    }
+
+    void Register() override
+    {
+        OnObjectTargetSelect += SpellObjectTargetSelectFn(spell_not_so_honorable_combat_possession::SelectTarget,
+            EFFECT_0, TARGET_UNIT_NEARBY_ENTRY);
+    }
+};
+
 /*######
 ## Quest 13279/13295 "Basic Chemistry" and its repeatables 13281/13297 "Neutralizing the Plague" -
 ## the plague cauldrons of Mord'rethar
@@ -2598,6 +2619,7 @@ void AddSC_icecrown()
         NotSoHonorableBunnyHeight);
     RegisterSpellScriptWithArgs(spell_not_so_honorable_combat_summon,
         "spell_not_so_honorable_combat_summon_lady_nightswood", -NotSoHonorableNightswoodDepth);
+    RegisterSpellScript(spell_not_so_honorable_combat_possession);
     RegisterCreatureAI(npc_plague_cauldron_target);
     RegisterCreatureAI(npc_plague_cauldron_bunny);
     RegisterCreatureAI(npc_plague_cauldron_ghoul);
