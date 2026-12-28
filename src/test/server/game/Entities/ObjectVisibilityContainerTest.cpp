@@ -16,6 +16,8 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "Battleground.h"
+#include "BattlegroundMgr.h"
 #include "CellImpl.h"
 #include "CreatureAI.h"
 #include "GridNotifiers.h"
@@ -23,13 +25,17 @@
 #include "ObjectGuid.h"
 #include "ObjectVisibilityContainer.h"
 #include "Opcodes.h"
+#include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "ScriptMgr.h"
+#include "SpellInfoTestHelper.h"
 #include "UpdateData.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <boost/version.hpp>
 #include <cstddef>
+#include <memory>
 #include <set>
 #include <string>
 #include <utility>
@@ -56,7 +62,8 @@ public:
 
         uint16 const opcode = packet.GetOpcode();
         if (opcode != SMSG_UPDATE_OBJECT && opcode != SMSG_AURA_UPDATE_ALL &&
-            opcode != SMSG_ATTACKSTART && opcode != SMSG_DESTROY_OBJECT)
+            opcode != SMSG_ATTACKSTART && opcode != SMSG_DESTROY_OBJECT &&
+            opcode != SMSG_ARENA_UNIT_DESTROYED)
             return;
 
         CapturedPacket entry;
@@ -654,4 +661,234 @@ TEST_F(ObjectVisibilityContainerTest, CoRelocatingPlayerAndCreaturePreserveAINot
     ASSERT_EQ(trackerAI->SightLog.size(), 1u);
     EXPECT_EQ(trackerAI->SightLog[0].Seen, player);
     EXPECT_GE(trackerAI->SightLog[0].PacketsFlushedBeforeSight, 1u);
+}
+
+namespace
+{
+class ArenaVisibilityScope
+{
+public:
+    ArenaVisibilityScope(TestMap* map, uint32 instanceId) : _instanceId(instanceId)
+    {
+        ScriptRegistry<BGScript>::InitEnabledHooksIfNeeded(ALLBATTLEGROUNDHOOK_END);
+        _arena = std::make_unique<Battleground>();
+        _arena->SetBgTypeID(BATTLEGROUND_AA);
+        _arena->SetInstanceID(_instanceId);
+        _arena->SetArenaorBGType(true);
+        _arena->SetBgMap(reinterpret_cast<BattlegroundMap*>(map));
+        sBattlegroundMgr->AddBattleground(_arena.get());
+    }
+
+    ~ArenaVisibilityScope()
+    {
+        for (TestPlayer* player : _players)
+            player->SetBattlegroundId(0, BATTLEGROUND_TYPE_NONE, PLAYER_MAX_BATTLEGROUND_QUEUES,
+                                      false, false, TEAM_NEUTRAL);
+
+        _arena->SetBgMap(nullptr);
+        _arena.reset();
+    }
+
+    void AddPlayer(TestPlayer* player, TeamId team)
+    {
+        player->SetBattlegroundId(_instanceId, BATTLEGROUND_AA, 0, false, false, team);
+        _players.push_back(player);
+    }
+
+private:
+    uint32 _instanceId = 0;
+    std::unique_ptr<Battleground> _arena;
+    std::vector<TestPlayer*> _players;
+};
+}
+
+TEST_F(ObjectVisibilityContainerTest, ArenaOpponentStealthSendsOutOfRangeReappearsWithAurasAndLeaveDestroys)
+{
+    ArenaVisibilityScope arena(GetTestMap(), 907301);
+
+    TestPlayer* observer = AddPlayer(701, "ArenaObserver");
+    TestPlayer* rogue = AddPlayer(702, "ArenaRogue");
+    observer->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+    rogue->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    observer->SetPhaseMask(1, false);
+    rogue->SetPhaseMask(1, false);
+    observer->setDeathState(DeathState::Alive);
+    rogue->setDeathState(DeathState::Alive);
+    observer->Relocate(10.0f, 10.0f, 0.0f, 0.0f);
+    rogue->Relocate(35.0f, 10.0f, 0.0f, 3.14f);
+    arena.AddPlayer(observer, TEAM_ALLIANCE);
+    arena.AddPlayer(rogue, TEAM_HORDE);
+
+    ASSERT_TRUE(observer->InArena());
+
+    auto buffInfo = SpellInfoBuilder()
+        .WithId(907301)
+        .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
+        .BuildUnique();
+    ASSERT_NE(rogue->AddAura(buffInfo.get(), MAX_EFFECT_MASK, rogue), nullptr);
+
+    // Opponent starts visible to observer.
+    observer->UpdateVisibilityOf(rogue);
+    ASSERT_TRUE(observer->HaveAtClient(rogue));
+
+    // Opponent enters stealth: single-target UpdateVisibilityOf runs from VisibleChangesNotifier.
+    rogue->m_stealth.AddFlag(STEALTH_GENERAL);
+    rogue->m_stealth.AddValue(STEALTH_GENERAL, 1000);
+    ASSERT_FALSE(observer->CanSeeOrDetect(rogue, false, true));
+
+    VisibilityPacketCapture::Reset();
+    observer->UpdateVisibilityOf(rogue);
+
+    EXPECT_FALSE(observer->HaveAtClient(rogue));
+    ASSERT_EQ(VisibilityPacketCapture::Packets.size(), 1u);
+    EXPECT_EQ(VisibilityPacketCapture::Packets[0].Opcode, SMSG_UPDATE_OBJECT);
+
+    DecodedUpdateHeader const oorHdr = DecodeUpdatePacketHeader(VisibilityPacketCapture::Packets[0].Packet);
+    EXPECT_EQ(oorHdr.BlockCount, 1u);
+    EXPECT_EQ(oorHdr.FirstBlockType, UPDATETYPE_OUT_OF_RANGE_OBJECTS);
+    ASSERT_EQ(oorHdr.OutOfRangeGuids.size(), 1u);
+    EXPECT_EQ(oorHdr.OutOfRangeGuids[0], rogue->GetGUID());
+
+    // Opponent breaks stealth: recreated immediately with active auras.
+    rogue->m_stealth.DelFlag(STEALTH_GENERAL);
+    rogue->m_stealth.AddValue(STEALTH_GENERAL, -1000);
+    ASSERT_TRUE(observer->CanSeeOrDetect(rogue, false, true));
+
+    VisibilityPacketCapture::Reset();
+    observer->UpdateVisibilityOf(rogue);
+
+    EXPECT_TRUE(observer->HaveAtClient(rogue));
+    ASSERT_EQ(VisibilityPacketCapture::Packets.size(), 2u);
+    EXPECT_EQ(VisibilityPacketCapture::Packets[0].Opcode, SMSG_UPDATE_OBJECT);
+    DecodedUpdateHeader const createHdr = DecodeUpdatePacketHeader(VisibilityPacketCapture::Packets[0].Packet);
+    EXPECT_EQ(createHdr.BlockCount, 1u);
+    EXPECT_TRUE(createHdr.FirstBlockType == UPDATETYPE_CREATE_OBJECT ||
+                createHdr.FirstBlockType == UPDATETYPE_CREATE_OBJECT2);
+    EXPECT_EQ(VisibilityPacketCapture::Packets[1].Opcode, SMSG_AURA_UPDATE_ALL);
+
+    // Real leave/despawn in the arena still sends SMSG_ARENA_UNIT_DESTROYED and SMSG_DESTROY_OBJECT.
+    VisibilityPacketCapture::Reset();
+    rogue->DestroyForVisiblePlayers();
+
+    EXPECT_FALSE(observer->HaveAtClient(rogue));
+    bool sawArenaDestroyed = false;
+    bool sawDestroyObject = false;
+    for (CapturedPacket const& cap : VisibilityPacketCapture::Packets)
+    {
+        if (cap.Opcode == SMSG_ARENA_UNIT_DESTROYED)
+        {
+            WorldPacket copy(cap.Packet);
+            copy.rpos(0);
+            ObjectGuid guid;
+            copy >> guid;
+            if (guid == rogue->GetGUID())
+                sawArenaDestroyed = true;
+        }
+        else if (cap.Opcode == SMSG_DESTROY_OBJECT)
+            sawDestroyObject = true;
+    }
+
+    EXPECT_TRUE(sawArenaDestroyed);
+    EXPECT_TRUE(sawDestroyObject);
+
+    rogue->RemoveAllAuras();
+}
+
+TEST_F(ObjectVisibilityContainerTest, ArenaBatchedOpponentStealthSendsOutOfRangeNotArenaDestroyed)
+{
+    ArenaVisibilityScope arena(GetTestMap(), 907302);
+
+    TestPlayer* observer = AddPlayer(703, "ArenaObserver");
+    TestPlayer* rogue = AddPlayer(704, "ArenaRogue");
+    observer->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+    rogue->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    observer->SetPhaseMask(1, false);
+    rogue->SetPhaseMask(1, false);
+    observer->setDeathState(DeathState::Alive);
+    rogue->setDeathState(DeathState::Alive);
+    observer->Relocate(10.0f, 10.0f, 0.0f, 0.0f);
+    rogue->Relocate(35.0f, 10.0f, 0.0f, 3.14f);
+    arena.AddPlayer(observer, TEAM_ALLIANCE);
+    arena.AddPlayer(rogue, TEAM_HORDE);
+
+    observer->UpdateVisibilityOf(rogue);
+    ASSERT_TRUE(observer->HaveAtClient(rogue));
+
+    rogue->m_stealth.AddFlag(STEALTH_GENERAL);
+    rogue->m_stealth.AddValue(STEALTH_GENERAL, 1000);
+    ASSERT_FALSE(observer->CanSeeOrDetect(rogue, false, true));
+
+    VisibilityPacketCapture::Reset();
+    Acore::VisibilityUpdateBatch batch;
+    observer->UpdateVisibilityOf(rogue, batch, false);
+    batch.FlushAll();
+
+    EXPECT_FALSE(observer->HaveAtClient(rogue));
+    ASSERT_EQ(VisibilityPacketCapture::Packets.size(), 1u);
+    EXPECT_EQ(VisibilityPacketCapture::Packets[0].Opcode, SMSG_UPDATE_OBJECT);
+
+    DecodedUpdateHeader const oorHdr = DecodeUpdatePacketHeader(VisibilityPacketCapture::Packets[0].Packet);
+    EXPECT_EQ(oorHdr.BlockCount, 1u);
+    EXPECT_EQ(oorHdr.FirstBlockType, UPDATETYPE_OUT_OF_RANGE_OBJECTS);
+    ASSERT_EQ(oorHdr.OutOfRangeGuids.size(), 1u);
+    EXPECT_EQ(oorHdr.OutOfRangeGuids[0], rogue->GetGUID());
+}
+
+TEST_F(ObjectVisibilityContainerTest, ArenaProwlingPetSendsOutOfRangeNotArenaDestroyed)
+{
+    ArenaVisibilityScope arena(GetTestMap(), 907303);
+
+    TestPlayer* observer = AddPlayer(705, "ArenaObserver");
+    TestCreature* pet = AddCreature(706);
+    observer->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+    observer->SetPhaseMask(1, false);
+    observer->setDeathState(DeathState::Alive);
+    observer->Relocate(10.0f, 10.0f, 0.0f, 0.0f);
+    pet->Relocate(35.0f, 10.0f, 0.0f, 3.14f);
+    arena.AddPlayer(observer, TEAM_ALLIANCE);
+
+    // Single-target path (pet casts Prowl).
+    observer->UpdateVisibilityOf(pet);
+    ASSERT_TRUE(observer->HaveAtClient(pet));
+
+    pet->m_stealth.AddFlag(STEALTH_GENERAL);
+    pet->m_stealth.AddValue(STEALTH_GENERAL, 1000);
+    ASSERT_FALSE(observer->CanSeeOrDetect(pet, false, true));
+
+    VisibilityPacketCapture::Reset();
+    observer->UpdateVisibilityOf(pet);
+
+    EXPECT_FALSE(observer->HaveAtClient(pet));
+    ASSERT_EQ(VisibilityPacketCapture::Packets.size(), 1u);
+    EXPECT_EQ(VisibilityPacketCapture::Packets[0].Opcode, SMSG_UPDATE_OBJECT);
+
+    DecodedUpdateHeader const singleHdr = DecodeUpdatePacketHeader(VisibilityPacketCapture::Packets[0].Packet);
+    EXPECT_EQ(singleHdr.BlockCount, 1u);
+    EXPECT_EQ(singleHdr.FirstBlockType, UPDATETYPE_OUT_OF_RANGE_OBJECTS);
+    ASSERT_EQ(singleHdr.OutOfRangeGuids.size(), 1u);
+    EXPECT_EQ(singleHdr.OutOfRangeGuids[0], pet->GetGUID());
+
+    // Batched relocation path (prowling pet moves out of detection range).
+    pet->m_stealth.DelFlag(STEALTH_GENERAL);
+    pet->m_stealth.AddValue(STEALTH_GENERAL, -1000);
+    observer->UpdateVisibilityOf(pet);
+    ASSERT_TRUE(observer->HaveAtClient(pet));
+
+    pet->m_stealth.AddFlag(STEALTH_GENERAL);
+    pet->m_stealth.AddValue(STEALTH_GENERAL, 1000);
+
+    VisibilityPacketCapture::Reset();
+    Acore::VisibilityUpdateBatch batch;
+    observer->UpdateVisibilityOf(pet, batch, false);
+    batch.FlushAll();
+
+    EXPECT_FALSE(observer->HaveAtClient(pet));
+    ASSERT_EQ(VisibilityPacketCapture::Packets.size(), 1u);
+    EXPECT_EQ(VisibilityPacketCapture::Packets[0].Opcode, SMSG_UPDATE_OBJECT);
+
+    DecodedUpdateHeader const batchHdr = DecodeUpdatePacketHeader(VisibilityPacketCapture::Packets[0].Packet);
+    EXPECT_EQ(batchHdr.BlockCount, 1u);
+    EXPECT_EQ(batchHdr.FirstBlockType, UPDATETYPE_OUT_OF_RANGE_OBJECTS);
+    ASSERT_EQ(batchHdr.OutOfRangeGuids.size(), 1u);
+    EXPECT_EQ(batchHdr.OutOfRangeGuids[0], pet->GetGUID());
 }
