@@ -259,13 +259,14 @@ public:
         ThreatReference const* _current;
 
         friend ThreatManager;
+        ThreatListIterator() : _current(nullptr) {}
         explicit ThreatListIterator(std::function<ThreatReference const* ()>&& generator)
             : _generator(std::move(generator)), _current(_generator()) {}
 
     public:
         ThreatReference const* operator*() const { return _current; }
         ThreatReference const* operator->() const { return _current; }
-        ThreatListIterator& operator++() { _current = _generator(); return *this; }
+        ThreatListIterator& operator++() { _current = _generator ? _generator() : nullptr; return *this; }
         bool operator==(ThreatListIterator const& o) const { return _current == o._current; }
         bool operator!=(ThreatListIterator const& o) const { return _current != o._current; }
         bool operator==(std::nullptr_t) const { return _current == nullptr; }

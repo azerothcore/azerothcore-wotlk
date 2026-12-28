@@ -270,20 +270,30 @@ TEST_F(LazyEntityColdFieldsIntegrationTest, ThreatManagerStaysUnallocatedOOCAndR
     EXPECT_TRUE(mgr.GetModifiableThreatList().empty());
 
     uint32 unsortedCount = 0;
-    for (ThreatReference const* ref : mgr.GetUnsortedThreatList())
+    auto emptyUnsorted = mgr.GetUnsortedThreatList();
+    for (ThreatReference const* ref : emptyUnsorted)
     {
         (void)ref;
         ++unsortedCount;
     }
     EXPECT_EQ(unsortedCount, 0u);
+    auto emptyUnsortedIt = emptyUnsorted.begin();
+    EXPECT_EQ(emptyUnsortedIt, nullptr);
+    ++emptyUnsortedIt;
+    EXPECT_EQ(emptyUnsortedIt, nullptr);
 
     uint32 sortedCount = 0;
-    for (ThreatReference const* ref : mgr.GetSortedThreatList())
+    auto emptySorted = mgr.GetSortedThreatList();
+    for (ThreatReference const* ref : emptySorted)
     {
         (void)ref;
         ++sortedCount;
     }
     EXPECT_EQ(sortedCount, 0u);
+    auto emptySortedIt = emptySorted.begin();
+    EXPECT_EQ(emptySortedIt, nullptr);
+    ++emptySortedIt;
+    EXPECT_EQ(emptySortedIt, nullptr);
 
     mgr.ResetAllThreat();
     mgr.ClearAllThreat();

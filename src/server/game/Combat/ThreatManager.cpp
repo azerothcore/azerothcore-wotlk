@@ -390,13 +390,7 @@ uint32 ThreatManager::GetThreatListPlayerCount(bool includeOffline/* = false*/) 
 Acore::IteratorPair<ThreatManager::ThreatListIterator> ThreatManager::GetUnsortedThreatList() const
 {
     if (!_threatList || _threatList->Entries.empty())
-    {
-        return
-        {
-            ThreatListIterator{ []() -> ThreatReference const* { return nullptr; } },
-            ThreatListIterator{ []() -> ThreatReference const* { return nullptr; } }
-        };
-    }
+        return { ThreatListIterator{}, ThreatListIterator{} };
 
     auto itr = _threatList->Entries.begin();
     auto end = _threatList->Entries.end();
@@ -407,20 +401,13 @@ Acore::IteratorPair<ThreatManager::ThreatListIterator> ThreatManager::GetUnsorte
 
         return (itr++)->second;
     };
-    std::function<ThreatReference const* ()> endGenerator = []() -> ThreatReference const* { return nullptr; };
-    return { ThreatListIterator{ std::move(generator) }, ThreatListIterator{ std::move(endGenerator) } };
+    return { ThreatListIterator{ std::move(generator) }, ThreatListIterator{} };
 }
 
 Acore::IteratorPair<ThreatManager::ThreatListIterator> ThreatManager::GetSortedThreatList() const
 {
     if (!_threatList || _threatList->Sorted.empty())
-    {
-        return
-        {
-            ThreatListIterator{ []() -> ThreatReference const* { return nullptr; } },
-            ThreatListIterator{ []() -> ThreatReference const* { return nullptr; } }
-        };
-    }
+        return { ThreatListIterator{}, ThreatListIterator{} };
 
     auto itr = _threatList->Sorted.ordered_begin();
     auto end = _threatList->Sorted.ordered_end();
@@ -431,8 +418,7 @@ Acore::IteratorPair<ThreatManager::ThreatListIterator> ThreatManager::GetSortedT
 
         return *(itr++);
     };
-    std::function<ThreatReference const* ()> endGenerator = []() -> ThreatReference const* { return nullptr; };
-    return { ThreatListIterator{ std::move(generator) }, ThreatListIterator{ std::move(endGenerator) } };
+    return { ThreatListIterator{ std::move(generator) }, ThreatListIterator{} };
 }
 
 std::vector<ThreatReference*> ThreatManager::GetModifiableThreatList()
