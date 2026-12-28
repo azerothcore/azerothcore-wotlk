@@ -37,7 +37,6 @@
 #include "PlayerTaxi.h"
 #include "QuestDef.h"
 #include "SpellAuras.h"
-#include "SpellInfo.h"
 #include "TradeData.h"
 #include "Unit.h"
 #include "WorldPacket.h"
@@ -68,6 +67,7 @@ class Pet;
 class PlayerMenu;
 class PlayerSocial;
 class SpellCastTargets;
+class SpellInfo;
 class UpdateMask;
 
 namespace Acore
