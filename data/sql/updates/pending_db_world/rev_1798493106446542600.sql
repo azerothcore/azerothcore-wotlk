@@ -114,7 +114,7 @@ INSERT INTO `creature_summon_groups` (`summonerId`, `summonerType`, `groupId`, `
 (15990, 0, 21, 23563, 3750.655, -5162.9395, 143.43379, 4.689489364624023437, 6, 3000, 'Kel''Thuzad - Alcove 7 - Soul Weaver');
 -- Soldier of the Frozen Wastes, Unstoppable Abomination, Soul Weaver (Entry 23561, 23562, 23563)
 -- Alcove packs use the phase 1 minion script; soldiers and weavers carry Dark Blast and Wail of Souls
-UPDATE `creature_template` SET `ScriptName` = 'boss_kelthuzad_minion', `VerifiedBuild` = 47168 WHERE (`entry` IN (23561, 23562, 23563));
+UPDATE `creature_template` SET `ScriptName` = 'boss_kelthuzad_minion' WHERE (`entry` IN (23561, 23562, 23563));
 
 DELETE FROM `creature_template_addon` WHERE (`entry` IN (23561, 23563, 30016, 30047));
 INSERT INTO `creature_template_addon` (`entry`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
@@ -129,7 +129,7 @@ INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (28408, 'spell_kelthuzad_chains_of_kelthuzad');
 -- Blizzard (Entry 16474)
 -- Summoned by Summon Blizzard, follows someone in the fight
-UPDATE `creature_template` SET `ScriptName` = 'npc_sapphiron_blizzard', `VerifiedBuild` = 47168 WHERE (`entry` = 16474);
+UPDATE `creature_template` SET `ScriptName` = 'npc_sapphiron_blizzard' WHERE (`entry` = 16474);
 -- Summon Blizzard, Sapphiron Achievement Check (Spell 28560, 60539)
 DELETE FROM `spell_script_names` WHERE (`spell_id` IN (28560, 60539)) AND (`ScriptName` IN ('spell_sapphiron_summon_blizzard', 'spell_sapphiron_achievement_check'));
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES

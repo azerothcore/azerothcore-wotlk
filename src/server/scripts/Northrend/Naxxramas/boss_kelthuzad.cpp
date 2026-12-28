@@ -130,12 +130,15 @@ Position const GuardianSpawnPositions[4] =
 static constexpr uint8 WaveSoldierCount       = 71;
 // creature_summon_groups 1-21: 7 alcoves x (soldiers, abominations, weaver)
 static constexpr uint8 PackSummonGroupCount   = 21;
-static constexpr uint8 PackBatchCount         = 4;
-static constexpr Milliseconds PackBatchGap    = 5300ms;
+// the packs come on a 5.25 s spawner tick: 7 groups on each of the first 3 ticks, sometimes the last one on the 4th
+static constexpr uint8 PackGroupsPerBatch     = 7;
+static constexpr Milliseconds PackTick        = 5250ms;
+// a wiped group comes back on the first tick at least this long after its last add died
+static constexpr Milliseconds PackRefillDelay = 9200ms;
 
 // Gap after each wave soldier, the same in every sniffed kill:
 // 7 x 5 s, 4.45 s, 9 x 4 s, 3.45 s, 12 x 3 s, 3.45 s, then 2 s
-Milliseconds GetSoldierGap(uint8 soldiersSummoned)
+static Milliseconds GetSoldierGap(uint8 soldiersSummoned)
 {
     if (soldiersSummoned <= 7)
         return 5000ms;
@@ -152,8 +155,12 @@ Milliseconds GetSoldierGap(uint8 soldiersSummoned)
     return 2000ms;
 }
 
-// Abominations and Soul Weavers: each on its own timer, first one of these after the first soldier, then the gaps below
-std::array<Milliseconds, 6> const AbominationWeaverFirst = { 9200ms, 14500ms, 19700ms, 25000ms, 30300ms, 35500ms };
+// Abominations and Soul Weavers: each on its own timer, first one of these after the first soldier,
+// then the gaps below, the last one repeating until the aggro yell
+std::array<Milliseconds, 7> const AbominationWeaverFirst =
+{
+    9200ms, 14500ms, 19700ms, 25000ms, 30300ms, 35500ms, 40800ms
+};
 std::array<Milliseconds, 8> const AbominationWeaverGaps =
 {
     30000ms, 30000ms, 20600ms, 20000ms, 20000ms, 20000ms, 16000ms, 15000ms
@@ -194,10 +201,17 @@ public:
                 _packGroups[summon->GetGUID()] = group;
         }
 
+        // his instants go off during his Frostbolt without cutting it short
+        SpellCastResult CastInstant(Unit* target, uint32 spellId)
+        {
+            return me->CastSpell(target, spellId, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
+        }
+
         void Reset() override
         {
             BossAI::Reset();
             _phaseTwo = false;
+            _firstPackTick = 0ms;
             _soldiersSummoned = 0;
             _abominationsSummoned = 0;
             _weaversSummoned = 0;
@@ -258,15 +272,24 @@ public:
             BossAI::JustEngagedWith(who);
             Talk(SAY_SUMMON_MINIONS);
             me->CastSpell(me, SPELL_KELTHUZAD_CHANNEL, false);
-            events.ScheduleEvent(EVENT_SUMMON_SOLDIER, 5100ms, 23400ms);
+            events.ScheduleEvent(EVENT_SUMMON_SOLDIER, RAID_MODE(5100ms, 6300ms), RAID_MODE(12200ms, 23500ms));
             events.ScheduleEvent(EVENT_ENRAGE, 15min);
 
-            // each alcove's soldiers, abominations and weaver come in one of 4 batches, 5.3 s apart
             Milliseconds const firstBatch = randtime(RAID_MODE(500ms, 900ms), RAID_MODE(2200ms, 4700ms));
-            for (uint8 group = 1; group <= PackSummonGroupCount; ++group)
+            _firstPackTick = GameTime::GetGameTimeMS() + firstBatch;
+            std::array<uint8, PackSummonGroupCount> groups;
+            for (uint8 i = 0; i < PackSummonGroupCount; ++i)
+                groups[i] = i + 1;
+
+            Acore::Containers::RandomShuffle(groups);
+            for (uint8 i = 0; i < PackSummonGroupCount; ++i)
             {
-                Milliseconds const batch = firstBatch + PackBatchGap * urand(0, PackBatchCount - 1);
-                scheduler.Schedule(batch, GROUP_PACKS, [this, group](TaskContext /*context*/)
+                uint8 batch = i / PackGroupsPerBatch;
+                if (i == PackSummonGroupCount - 1 && roll_chance_i(75))
+                    batch = PackSummonGroupCount / PackGroupsPerBatch;
+
+                uint8 const group = groups[i];
+                scheduler.Schedule(firstBatch + PackTick * batch, GROUP_PACKS, [this, group](TaskContext /*context*/)
                 {
                     SummonPack(group);
                 });
@@ -306,11 +329,17 @@ public:
             uint8 const group = itr->second;
             _packGroups.erase(itr);
             // once a whole group is dead, it comes back in full
-            if (--_packAlive[group - 1] == 0)
-                scheduler.Schedule(10100ms, 16600ms, GROUP_PACKS, [this, group](TaskContext /*context*/)
-                {
-                    SummonPack(group);
-                });
+            if (--_packAlive[group - 1] != 0)
+                return;
+
+            Milliseconds const now = GameTime::GetGameTimeMS();
+            Milliseconds const earliest = now + PackRefillDelay - _firstPackTick;
+            int64 const ticks = (earliest.count() + PackTick.count() - 1) / PackTick.count();
+            Milliseconds const refill = _firstPackTick + PackTick * ticks;
+            scheduler.Schedule(refill - now, GROUP_PACKS, [this, group](TaskContext /*context*/)
+            {
+                SummonPack(group);
+            });
         }
 
         void UpdateAI(uint32 diff) override
@@ -321,7 +350,7 @@ public:
             events.Update(diff);
             scheduler.Update(diff);
 
-            // Kel'Thuzad's instants cut his Frostbolt short, so nothing here waits for a cast to end
+            // his instants don't wait for his Frostbolt (see CastInstant), so nothing here waits for a cast to end
             switch (events.ExecuteEvent())
             {
                 case EVENT_FLOOR_CHANGE:
@@ -349,16 +378,18 @@ public:
                     break;
                 case EVENT_SUMMON_UNSTOPPABLE_ABOMINATION:
                     SummonWaveAdd(NPC_UNSTOPPABLE_ABOMINATION);
-                    if (_abominationsSummoned < AbominationWeaverGaps.size())
-                        events.Repeat(AbominationWeaverGaps[_abominationsSummoned++]);
+                    events.Repeat(AbominationWeaverGaps[std::min<std::size_t>(_abominationsSummoned++,
+                        AbominationWeaverGaps.size() - 1)]);
                     break;
                 case EVENT_SUMMON_SOUL_WEAVER:
                     SummonWaveAdd(NPC_SOUL_WEAVER);
-                    if (_weaversSummoned < AbominationWeaverGaps.size())
-                        events.Repeat(AbominationWeaverGaps[_weaversSummoned++]);
+                    events.Repeat(AbominationWeaverGaps[std::min<std::size_t>(_weaversSummoned++,
+                        AbominationWeaverGaps.size() - 1)]);
                     break;
                 case EVENT_AGGRO_YELL:
                     Talk(SAY_AGGRO);
+                    events.CancelEvent(EVENT_SUMMON_UNSTOPPABLE_ABOMINATION);
+                    events.CancelEvent(EVENT_SUMMON_SOUL_WEAVER);
                     scheduler.CancelGroup(GROUP_PACKS);
                     summons.DespawnEntry(NPC_PACK_SOLDIER_OF_THE_FROZEN_WASTES);
                     summons.DespawnEntry(NPC_PACK_UNSTOPPABLE_ABOMINATION);
@@ -375,7 +406,8 @@ public:
                     me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
                     me->SetImmuneToPC(false);
                     me->SetReactState(REACT_AGGRESSIVE);
-                    events.ScheduleEvent(EVENT_FROST_BOLT_SINGLE, 5600ms, 15300ms);
+                    events.ScheduleEvent(EVENT_FROST_BOLT_SINGLE, RAID_MODE(5600ms, 6000ms),
+                        RAID_MODE(15400ms, 11000ms));
                     events.ScheduleEvent(EVENT_FROST_BOLT_MULTI, 15800ms);
                     events.ScheduleEvent(EVENT_DETONATE_MANA, RAID_MODE(31500ms, 20600ms), RAID_MODE(54200ms, 35200ms));
                     events.ScheduleEvent(EVENT_PHASE_3, 1s);
@@ -396,13 +428,13 @@ public:
                 case EVENT_FROST_BOLT_MULTI:
                     // on a fixed cadence, but skipped when Shadow Fissure or Frost Blast went out in the last 5 s
                     if (GameTime::GetGameTimeMS() - _lastFissureOrFrostBlast >= 5s)
-                        me->CastSpell(me, SPELL_FROST_BOLT_MULTI, false);
+                        CastInstant(me, SPELL_FROST_BOLT_MULTI);
                     events.Repeat(15800ms);
                     break;
                 case EVENT_SHADOW_FISSURE:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 100.0f, true))
                     {
-                        me->CastSpell(target, SPELL_SHADOW_FISURE, false);
+                        CastInstant(target, SPELL_SHADOW_FISURE);
                         _lastFissureOrFrostBlast = GameTime::GetGameTimeMS();
                     }
                     events.Repeat(10900ms, 19400ms);
@@ -410,14 +442,14 @@ public:
                 case EVENT_FROST_BLAST:
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0, true, false))
                     {
-                        me->CastSpell(target, SPELL_FROST_BLAST, false);
+                        CastInstant(target, SPELL_FROST_BLAST);
                         _lastFissureOrFrostBlast = GameTime::GetGameTimeMS();
                     }
                     events.Repeat(30300ms, RAID_MODE(55800ms, 66800ms));
                     break;
                 case EVENT_CHAINS:
-                    DoCastSelf(SPELL_CHAINS_OF_KELTHUZAD_SCRIPT);
-                    Talk(SAY_CHAIN);
+                    if (CastInstant(me, SPELL_CHAINS_OF_KELTHUZAD_SCRIPT) == SPELL_CAST_OK)
+                        Talk(SAY_CHAIN);
                     events.Repeat(64300ms, 146900ms);
                     break;
                 case EVENT_DETONATE_MANA:
@@ -439,7 +471,7 @@ public:
                         {
                             auto itr = unitList.begin();
                             advance(itr, urand(0, unitList.size() - 1));
-                            me->CastSpell(*itr, SPELL_DETONATE_MANA, false);
+                            CastInstant(*itr, SPELL_DETONATE_MANA);
                         }
                         events.Repeat(RAID_MODE(30300ms, 20600ms), RAID_MODE(44900ms, 35200ms));
                         break;
@@ -447,7 +479,7 @@ public:
                 case EVENT_PHASE_3:
                     if (me->HealthBelowPct(45))
                     {
-                        DoCastSelf(SPELL_TRANSFORM_VISUAL, true);
+                        CastInstant(me, SPELL_TRANSFORM_VISUAL);
                         Talk(SAY_REQUEST_AID);
                         events.ScheduleEvent(EVENT_P3_LICH_KING_SAY, 3200ms, 4700ms);
                         if (GameObject* go = instance->GetGameObject(DATA_KELTHUZAD_PORTAL_1))
@@ -470,7 +502,8 @@ public:
                     if (Creature* cr = instance->GetCreature(DATA_LICH_KING_BOSS))
                         cr->AI()->Talk(SAY_ANSWER_REQUEST);
 
-                    events.ScheduleEvent(EVENT_SUMMON_GUARDIAN_OF_ICECROWN, 5000ms, 11400ms);
+                    events.ScheduleEvent(EVENT_SUMMON_GUARDIAN_OF_ICECROWN, RAID_MODE(7100ms, 5000ms),
+                        RAID_MODE(11400ms, 9300ms));
                     break;
                 case EVENT_SUMMON_GUARDIAN_OF_ICECROWN:
                 {
@@ -482,7 +515,7 @@ public:
                     }
 
                     if (++_guardiansSummoned < RAID_MODE(2, 4))
-                        events.Repeat(6050ms, 6650ms);
+                        events.Repeat(6050ms, 6700ms);
                     break;
                 }
             }
@@ -498,6 +531,7 @@ public:
         uint8 _weaversSummoned;
         uint8 _guardiansSummoned;
         Milliseconds _lastFissureOrFrostBlast;
+        Milliseconds _firstPackTick;
         std::unordered_map<ObjectGuid, uint8> _packGroups;
         std::array<uint8, PackSummonGroupCount> _packAlive;
     };
@@ -539,7 +573,7 @@ public:
                     me->DespawnOrUnsummon(500ms);
                 }
             }
-            if (param == ACTION_GUARDIANS_OFF)
+            if (param == ACTION_GUARDIANS_OFF && me->IsAlive())
             {
                 // flees to where it came in, then vanishes
                 me->RemoveAllAuras();
@@ -620,7 +654,7 @@ public:
                     break;
                 case EVENT_MINION_BLOOD_TAP:
                     me->CastSpell(me->GetVictim(), SPELL_BLOOD_TAP, false);
-                    events.Repeat(15500ms, 23s);
+                    events.Repeat(RAID_MODE(16100ms, 15500ms), RAID_MODE(27500ms, 20700ms));
                     break;
             }
             DoMeleeAttackIfReady();

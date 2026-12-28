@@ -771,7 +771,10 @@ public:
                 if (GetBossState(BOSS_KELTHUZAD) != DONE)
                     _events.ScheduleEvent(EVENT_KELTHUZAD_LICH_KING_TALK1, 5400ms, 5500ms);
                 else
+                {
                     _kelThuzadDialogRunning = false;
+                    SetGoState(DATA_KELTHUZAD_GATE, GO_STATE_ACTIVE);
+                }
 
                 break;
             case EVENT_KELTHUZAD_LICH_KING_TALK1:
