@@ -608,13 +608,14 @@ void ReputationMgr::LoadFromDB(PreparedQueryResult result)
                 if (dbFactionFlags & FACTION_FLAG_INACTIVE)
                     SetInactive(faction, true);              // have internal checks for visibility requirement
 
+                // The saved state replaces the one of a new character
+                SetAtWar(faction, false);
+
                 if (dbFactionFlags & FACTION_FLAG_AT_WAR)  // DB at war
                 {
                     // Xinef: dont set at war for friendly hidden reputations
                     SetAtWar(faction, bool(!(dbFactionFlags & FACTION_FLAG_HIDDEN) || GetRank(factionEntry) < REP_NEUTRAL)); // have internal checks for FACTION_FLAG_PEACE_FORCED
                 }
-                else                                        // DB not at war
-                    SetAtWar(faction, false);
 
                 // set atWar for hostile
                 if (GetRank(factionEntry) <= REP_HOSTILE)

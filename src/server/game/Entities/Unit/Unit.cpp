@@ -7469,7 +7469,14 @@ ReputationRank Unit::GetReactionTo(Unit const* target, bool checkOriginalFaction
             if (IsFFAPvP() && target->IsFFAPvP())
                 return REP_HOSTILE;
         }
+    }
 
+    ReputationRank repRank = REP_HATED;
+    if (!sScriptMgr->IfNormalReaction(this, target, repRank))
+        return repRank;
+
+    if (HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED))
+    {
         // A charmed unit has the reputation of its charmer, that says nothing about its original faction
         if (!checkOriginalFaction && selfPlayerOwner && !selfPlayerOwner->HasUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION))
         {
@@ -7493,12 +7500,6 @@ ReputationRank Unit::GetReactionTo(Unit const* target, bool checkOriginalFaction
                 }
             }
         }
-    }
-
-    ReputationRank repRank = REP_HATED;
-    if (!sScriptMgr->IfNormalReaction(this, target, repRank))
-    {
-        return ReputationRank(repRank);
     }
 
     FactionTemplateEntry const* factionTemplateEntry = nullptr;
