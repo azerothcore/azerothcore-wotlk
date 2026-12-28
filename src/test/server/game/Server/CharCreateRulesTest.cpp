@@ -18,6 +18,7 @@
 #include "CharacterCache.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "Field.h"
 #include "IdleMovementGenerator.h"
 #include "MapMgr.h"
@@ -34,6 +35,7 @@
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <cstddef>
+#include <deque>
 #include <limits>
 #include <memory>
 #include <string>
@@ -51,12 +53,14 @@ struct CapturedCharPacket
 
 struct TestFactionChangeInfo : public CharacterFactionChangeInfo
 {
-    TestFactionChangeInfo(ObjectGuid guid, std::string name, uint8 race, bool factionChange)
+    TestFactionChangeInfo(ObjectGuid guid, std::string name, uint8 race, bool factionChange,
+        uint8 gender = GENDER_MALE)
     {
         Guid = guid;
         Name = std::move(name);
         Race = race;
         FactionChange = factionChange;
+        Gender = gender;
     }
 };
 
@@ -133,12 +137,12 @@ uint32 AnswerQueuedQuery(DatabaseWorkerPool<T>& db, PreparedQueryResult result)
     return task->GetStatementForTest()->GetIndex();
 }
 
-WorldPacket MakeCreatePacket(std::string const& name)
+WorldPacket MakeCreatePacket(std::string const& name, uint8 gender = GENDER_MALE, uint8 skin = 0, uint8 hairStyle = 0)
 {
     WorldPacket packet(CMSG_CHAR_CREATE, 32);
     packet << name;
-    packet << uint8(RACE_HUMAN) << uint8(CLASS_PRIEST) << uint8(GENDER_MALE);
-    packet << uint8(0) << uint8(0) << uint8(0) << uint8(0) << uint8(0) << uint8(0);
+    packet << uint8(RACE_HUMAN) << uint8(CLASS_PRIEST) << gender;
+    packet << skin << uint8(0) << hairStyle << uint8(0) << uint8(0) << uint8(0);
     return packet;
 }
 
@@ -280,6 +284,10 @@ protected:
         SetClass(CLASS_WARRIOR);
         SetClass(CLASS_PRIEST);
 
+        _savedSections = sCharSectionMap;
+        _savedFacialHairs = sCharFacialHairMap;
+        RegisterDefaultLook(RACE_HUMAN, GENDER_MALE);
+
         _prevMaxRaces = sRaceMgr->GetMaxRaces();
         _hadEmptyPlayerInfo = sObjectMgr->_playerInfo.empty();
 
@@ -289,6 +297,11 @@ protected:
 
     void TearDown() override
     {
+        sCharSectionMap = std::move(_savedSections);
+        sCharFacialHairMap = std::move(_savedFacialHairs);
+        _addedSections.clear();
+        _addedFacialHairs.clear();
+
         DrainQueuedOperations(CharacterDatabase);
         DrainQueuedOperations(LoginDatabase);
 
@@ -367,6 +380,20 @@ protected:
     {
         sCharacterCache->AddCharacterCacheEntry(guid, accountId, name, GENDER_MALE, race, CLASS_WARRIOR, 80);
         _cachedEntries.emplace_back(guid, name);
+    }
+
+    void RegisterDefaultLook(uint8 race, uint8 gender)
+    {
+        for (uint32 type = 0; type < 4; ++type)
+        {
+            CharSectionsEntry const& section = _addedSections.emplace_back(
+                CharSectionsEntry{ race, gender, type, SECTION_FLAG_PLAYER, 0, 0 });
+            sCharSectionMap.insert({ type | (uint32(gender) << 8) | (uint32(race) << 16), &section });
+        }
+
+        CharacterFacialHairStylesEntry const& facialHair = _addedFacialHairs.emplace_back(
+            CharacterFacialHairStylesEntry{ race, gender, 0 });
+        sCharFacialHairMap[uint32(race) | (uint32(gender) << 8)] = &facialHair;
     }
 
     void RegisterPlayerInfo(uint8 race, uint8 playerClass)
@@ -459,6 +486,10 @@ private:
     std::vector<std::pair<ObjectGuid, std::string>> _cachedEntries;
     std::vector<uint32> _addedRaces;
     std::vector<uint32> _addedClasses;
+    CharSectionMap _savedSections;
+    CharFacialHairMap _savedFacialHairs;
+    std::deque<CharSectionsEntry> _addedSections;
+    std::deque<CharacterFacialHairStylesEntry> _addedFacialHairs;
     std::vector<std::pair<uint8, uint8>> _addedPlayerInfos;
     std::vector<uint8> _addedPlayerClassInfos;
     std::vector<uint32> _addedMapIds;
@@ -527,18 +558,31 @@ TEST_F(CharCreateRulesTest, RaceChangeRefusesRaceOfLaterExpansion)
 // cppcheck-suppress syntaxError
 TEST_F(CharCreateRulesTest, RaceChangeAllowsRaceOfAccountExpansion)
 {
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_CHANGE_FACTION_MAX_MONEY)).WillByDefault(Return(1u));
+
     WorldSession* session = MakeCharSelectSession(304, EXPANSION_THE_BURNING_CRUSADE);
     ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(9702);
     AddCacheEntry(guid, 304, "Racechangerb", RACE_HUMAN);
     RegisterPlayerInfo(RACE_DRAENEI, CLASS_WARRIOR);
+    RegisterDefaultLook(RACE_DRAENEI, GENDER_MALE);
 
     auto info = std::make_shared<TestFactionChangeInfo>(guid, "Racechangerb", RACE_DRAENEI, false);
-    auto row = std::make_shared<InMemoryFactionChangeResultSet>(FactionChangeDbRow{ 0, "", 0 });
-    session->HandleCharFactionOrRaceChangeCallback(info, row);
 
-    // Passes expansion and race/class checks; stops at the missing AT_LOGIN_CHANGE_RACE flag
+    // Passes expansion, race/class and look checks; stops at the missing AT_LOGIN_CHANGE_RACE flag
+    auto missingFlagRow = std::make_shared<InMemoryFactionChangeResultSet>(FactionChangeDbRow{ 0, "", 10 });
+    session->HandleCharFactionOrRaceChangeCallback(info, missingFlagRow);
+
     ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
     EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
+
+    // With the flag set, the same request reaches the gold limit check (proving the look check passed)
+    CharCreatePacketCapture::Sent.clear();
+    auto withFlagRow = std::make_shared<InMemoryFactionChangeResultSet>(
+        FactionChangeDbRow{ uint16(AT_LOGIN_CHANGE_RACE), "", 10 });
+    session->HandleCharFactionOrRaceChangeCallback(info, withFlagRow);
+
+    ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+    EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_CHARACTER_GOLD_LIMIT));
 }
 
 // cppcheck-suppress syntaxError
@@ -691,6 +735,44 @@ TEST_F(CharCreateRulesTest, FactionChangeRefusedWhenTeamQueryFails)
     ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
     EXPECT_EQ(LastResponse(SMSG_CHAR_FACTION_CHANGE), uint8(CHAR_CREATE_ERROR));
     EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 0u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(CharCreateRulesTest, CreateRefusesLookMissingFromRaceSections)
+{
+    // Add a barbershop-only hair section alongside the default player creation sections
+    CharSectionsEntry barberHair{ RACE_HUMAN, GENDER_MALE, SECTION_TYPE_HAIR, SECTION_FLAG_BARBER, 12, 0 };
+    uint32 const hairKey = uint32(SECTION_TYPE_HAIR) | (uint32(GENDER_MALE) << 8) | (uint32(RACE_HUMAN) << 16);
+    sCharSectionMap.insert({ hairKey, &barberHair });
+
+    struct CreateLookCase
+    {
+        uint8 Gender;
+        uint8 Skin;
+        uint8 HairStyle;
+    };
+
+    CreateLookCase const cases[] =
+    {
+        // Skin does not exist for the race
+        { GENDER_MALE, 12, 0 },
+        // Barbershop hairstyle is not offered at creation
+        { GENDER_MALE, 0, 12 },
+        // Gender does not exist
+        { 2, 0, 0 }
+    };
+
+    WorldSession* session = MakeCharSelectSession(315);
+    for (CreateLookCase const& testCase : cases)
+    {
+        CharCreatePacketCapture::Sent.clear();
+        WorldPacket packet = MakeCreatePacket("Newhero", testCase.Gender, testCase.Skin, testCase.HairStyle);
+        session->HandleCharCreateOpcode(packet);
+
+        ASSERT_EQ(CharCreatePacketCapture::Sent.size(), 1u);
+        EXPECT_EQ(LastResponse(SMSG_CHAR_CREATE), uint8(CHAR_CREATE_FAILED));
+        EXPECT_EQ(DrainQueuedOperations(CharacterDatabase), 0u);
+    }
 }
 
 // cppcheck-suppress syntaxError

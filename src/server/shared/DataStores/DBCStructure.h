@@ -614,6 +614,14 @@ struct BattlemasterListEntry
     //uint32 SomeLevel;                                     // 31, may be max level
 };
 
+struct CharacterFacialHairStylesEntry
+{
+    uint32 RaceID;                                          // 0
+    uint32 SexID;                                           // 1
+    uint32 VariationID;                                     // 2
+    //uint32 Geoset[5];                                     // 3-7
+};
+
 #define MAX_OUTFIT_ITEMS 24
 
 struct CharStartOutfitEntry
@@ -630,8 +638,11 @@ struct CharStartOutfitEntry
 
 enum CharSectionFlags
 {
-    SECTION_FLAG_PLAYER         = 0x01,
-    SECTION_FLAG_DEATH_KNIGHT   = 0x04
+    SECTION_FLAG_PLAYER              = 0x01,
+    SECTION_FLAG_BARBER              = 0x02,
+    SECTION_FLAG_DEATH_KNIGHT        = 0x04,
+    SECTION_FLAG_NPC                 = 0x08,
+    SECTION_FLAG_DEATH_KNIGHT_SHARED = 0x10
 };
 
 enum CharSectionType
@@ -653,6 +664,8 @@ struct CharSectionsEntry
     uint32 Flags;                                           // 7, CharSectionFlags
     uint32 VariationIndex;                                  // 8
     uint32 ColorIndex;                                      // 9
+
+    [[nodiscard]] bool HasFlag(CharSectionFlags flag) const { return (Flags & flag) != 0; }
 };
 
 struct CharTitlesEntry
