@@ -28,6 +28,7 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
+#include "WaypointMgr.h"
 
 SmartAI::SmartAI(Creature* c) : CreatureAI(c)
 {
