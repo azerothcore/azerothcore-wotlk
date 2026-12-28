@@ -798,7 +798,7 @@ public:
     void LoadSpellCones();
     void LoadSpellGroups();
     void LoadSpellGroupStackRules();
-    void LoadSpellProcs();
+    void LoadSpellProcs(bool loadFromDB = true);
     void LoadSpellBonuses();
     void LoadSpellThreats();
     void LoadSpellMixology();
@@ -823,6 +823,8 @@ public:
     void LoadSpellJumpDistances();
 
 private:
+    void GenerateDefaultSpellProcs();
+
     SpellDifficultySearcherMap mSpellDifficultySearcherMap;
     SpellChainMap              mSpellChains;
     SpellsRequiringSpellMap    mSpellsReqSpell;
