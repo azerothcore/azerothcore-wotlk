@@ -23,14 +23,14 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (30924, 0, 7, 8, 7, 0, 100, 0, 0, 0, 0, 0, 0, 0, 45, 2, 2, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Evade - Set Data 2 2 (Vardmadra)'),
 (30924, 0, 8, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Link - Despawn Instant'),
 (30924, 0, 9, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Just Summoned - Set Event Phase 1'),
-(30924, 0, 10, 0, 6, 1, 100, 0, 0, 0, 0, 0, 0, 0, 12, 30945, 3, 180000, 0, 0, 0, 8, 0, 0, 0, 0, 7157.1426, 3639.4443, 867.5984, 0.154008, 'Possessed Iskalder - On Just Died - Summon Creature \'Vardmadra\' (Phase 1)'),
+(30924, 0, 10, 0, 6, 1, 100, 0, 0, 0, 0, 0, 0, 0, 12, 30945, 3, 600000, 0, 0, 0, 8, 0, 0, 0, 0, 7157.1426, 3639.4443, 867.5984, 0.154008, 'Possessed Iskalder - On Just Died - Summon Creature \'Vardmadra\' (Phase 1)'),
 (30924, 0, 11, 0, 17, 0, 100, 0, 30945, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Summoned Unit \'Vardmadra\' - Store Target');
 
 DELETE FROM `smart_scripts` WHERE (`entryorguid` = 3092400) AND (`source_type` = 9);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (3092400, 9, 0, 0, 0, 0, 100, 0, 4422, 4422, 0, 0, 0, 0, 19, 256, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Actionlist - Remove Flag Immune To Players'),
 (3092400, 9, 1, 0, 0, 0, 100, 0, 1631, 1631, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Actionlist - Set Event Phase 2'),
-(3092400, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 30945, 3, 180000, 0, 0, 0, 8, 0, 0, 0, 0, 7157.1426, 3639.4443, 867.5984, 0.154008, 'Possessed Iskalder - Actionlist - Summon Creature \'Vardmadra\'');
+(3092400, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 12, 30945, 3, 600000, 0, 0, 0, 8, 0, 0, 0, 0, 7157.1426, 3639.4443, 867.5984, 0.154008, 'Possessed Iskalder - Actionlist - Summon Creature \'Vardmadra\'');
 -- Vardmadra (Entry 30945)
 UPDATE `creature_template` SET `VerifiedBuild` = 46368 WHERE (`entry` = 30945);
 UPDATE `creature_template_model` SET `VerifiedBuild` = 46368 WHERE (`CreatureID` = 30945) AND (`Idx` = 0);
