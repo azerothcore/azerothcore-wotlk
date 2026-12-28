@@ -25,8 +25,8 @@
 #include "CinematicMgr.h"
 #include "DatabaseEnvFwd.h"
 #include "DBCStores.h"
+#include "Duration.h"
 #include "EnumFlag.h"
-#include "GameTime.h"
 #include "GroupReference.h"
 #include "InstanceSaveMgr.h"
 #include "Item.h"
@@ -1056,9 +1056,7 @@ struct PendingSpellCastRequest
     SystemTimePoint QueuedTime;
 
     PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet, bool item = false,
-        uint32 itemEntry = 0)
-        : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
-          ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime()) {}
+        uint32 itemEntry = 0);
 };
 
 class Player : public Unit, public GridObject<Player>
