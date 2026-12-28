@@ -124,7 +124,7 @@ public:
 
     void OnAuraApply(Unit* unit, Aura* aura) override
     {
-        if (unit == Target && aura && aura->GetId() == SpellId)
+        if (unit->GetGUID() == Target && aura && aura->GetId() == SpellId)
             ++Count;
     }
 
@@ -133,20 +133,20 @@ public:
         if (!Instance)
             Instance = new AuraApplyCounter();
 
-        Target = target;
+        Target = target->GetGUID();
         SpellId = spellId;
         Count = 0;
     }
 
     static void Stop()
     {
-        Target = nullptr;
+        Target.Clear();
         SpellId = 0;
         Count = 0;
     }
 
     inline static AuraApplyCounter* Instance = nullptr;
-    inline static Unit* Target = nullptr;
+    inline static ObjectGuid Target;
     inline static uint32 SpellId = 0;
     inline static uint32 Count = 0;
 };
@@ -163,7 +163,12 @@ class HealthStateTestPet : public Pet
 {
 public:
     explicit HealthStateTestPet(Player* owner) : Pet(owner, HUNTER_PET) { }
-    ~HealthStateTestPet() override { RemoveAllAuras(); }
+    ~HealthStateTestPet() override
+    {
+        RemoveAllAuras();
+        if (IsInWorld())
+            RemoveFromWorld();
+    }
 
     void UpdateObjectVisibility(bool /*forced*/ = true, bool /*fromUpdate*/ = false) override { }
     void AddToWorld() override { Object::AddToWorld(); }
@@ -526,8 +531,6 @@ TEST_F(HealthStatePassiveAuraTest, PetLowHealthPassiveTogglesCleanly)
         EXPECT_FLOAT_EQ(DamageDoneMult(pet.get()), 1.0f);
         EXPECT_EQ(pet->GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_SPELL_AND_WEAPON_CRIT_CHANCE), 0);
     }
-
-    pet->RemoveFromWorld();
 }
 
 TEST_F(HealthStatePassiveAuraTest, RegainingEnrageStateDoesNotDoubleApplyContinuousAura)
