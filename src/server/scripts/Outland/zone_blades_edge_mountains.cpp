@@ -20,6 +20,7 @@
 #include "CreatureScript.h"
 #include "GameObjectScript.h"
 #include "GridNotifiers.h"
+#include "MotionMaster.h"
 #include "ObjectAccessor.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
@@ -1200,9 +1201,14 @@ private:
 
         ogres.sort(Acore::ObjectDistanceOrderPred(me));
 
-        SmartAI* ogreAI = CAST_AI(SmartAI, ogres.front()->AI());
+        Creature* ogre = ogres.front();
+        SmartAI* ogreAI = CAST_AI(SmartAI, ogre->AI());
         if (!ogreAI)
             return false;
+
+        // Stop a run to another keg, so that reaching it no longer counts as an arrival
+        if (!ogre->IsInCombat() && ogre->GetMotionMaster()->GetMotionSlotType(MOTION_SLOT_ACTIVE) == POINT_MOTION_TYPE)
+            ogre->PauseMovement(0, MOTION_SLOT_ACTIVE);
 
         ObjectVector brewOwner;
         if (WorldObject* summoner = ObjectAccessor::GetWorldObject(*me, summonerGuid))
