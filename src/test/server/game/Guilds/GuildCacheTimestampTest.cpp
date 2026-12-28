@@ -46,10 +46,13 @@ public:
         m_ranks.emplace_back(m_id, rankId, name, rights, 0);
     }
 
-    void AddMemberForTest(ObjectGuid guid, uint8 rankId)
+    void AddMemberForTest(Player* player, uint8 rankId)
     {
-        m_members.emplace(std::piecewise_construct, std::forward_as_tuple(guid.GetCounter()),
-            std::forward_as_tuple(m_id, guid, rankId));
+        ObjectGuid const guid = player->GetGUID();
+        auto itr = m_members.emplace(std::piecewise_construct, std::forward_as_tuple(guid.GetCounter()),
+            std::forward_as_tuple(m_id, guid, rankId)).first;
+        itr->second.SetStats(player);
+        itr->second.UpdateLogoutTime();
 
         if (rankId == GR_GUILDMASTER)
             m_leaderGuid = guid;
@@ -112,8 +115,8 @@ protected:
         guild.AddRankForTest(GR_VETERAN, "Veteran", GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK);
         guild.AddRankForTest(GR_MEMBER, "Member", GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK);
         guild.AddRankForTest(GR_INITIATE, "Initiate", GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK);
-        guild.AddMemberForTest(Leader->GetGUID(), GR_GUILDMASTER);
-        guild.AddMemberForTest(Member->GetGUID(), GR_MEMBER);
+        guild.AddMemberForTest(Leader, GR_GUILDMASTER);
+        guild.AddMemberForTest(Member, GR_MEMBER);
         Leader->SetInGuild(guild.GetId());
         Member->SetInGuild(guild.GetId());
         guild.SendLoginInfo(Leader->GetSession());
