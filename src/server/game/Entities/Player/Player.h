@@ -19,7 +19,6 @@
 #define _PLAYER_H
 
 #include "ArenaTeam.h"
-#include "Battleground.h"
 #include "CharmInfo.h"
 #include "CinematicMgr.h"
 #include "DatabaseEnvFwd.h"
@@ -36,6 +35,7 @@
 #include "PlayerSettings.h"
 #include "PlayerTaxi.h"
 #include "QuestDef.h"
+#include "SharedDefines.h"
 #include "SpellAuras.h"
 #include "TradeData.h"
 #include "Unit.h"
@@ -50,16 +50,19 @@
 struct AreaTrigger;
 struct CharacterCustomizeInfo;
 struct CreatureTemplate;
+struct GraveyardStruct;
 struct Mail;
 struct TrainerSpell;
 struct VendorItem;
 
 class AchievementMgr;
+class Battleground;
 class ReputationMgr;
 class Channel;
 class CharacterCreateInfo;
 class Creature;
 class DynamicObject;
+class GameObject;
 class Group;
 class Guild;
 class OutdoorPvP;
@@ -73,6 +76,11 @@ class UpdateMask;
 namespace Acore
 {
     class VisibilityUpdateBatch;
+}
+
+namespace WorldPackets::WorldState
+{
+    class InitWorldStates;
 }
 
 typedef std::deque<Mail*> PlayerMails;
