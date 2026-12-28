@@ -55,6 +55,15 @@
 
 namespace
 {
+    uint64 ClampCriteriaCounter(AchievementCriteriaEntry const* criteria, uint64 value)
+    {
+        // The client shows a higher amount of money as a negative one
+        if (criteria->flags & ACHIEVEMENT_CRITERIA_FLAG_MONEY_COUNTER)
+            return std::min<uint64>(value, std::numeric_limits<int32>::max());
+
+        return value;
+    }
+
     // lower ranks that a higher rank replaced are inactive and don't count
     uint32 CountLearnedSkillLineSpells(Player const* player, uint32 skillLine, bool recipesOnly)
     {
@@ -715,7 +724,7 @@ void AchievementMgr::LoadFromDB(PreparedQueryResult achievementResult, PreparedQ
                 continue;
 
             CriteriaProgress& progress = _criteriaProgress[id];
-            progress.counter = counter;
+            progress.counter = ClampCriteriaCounter(criteria, counter);
             progress.date    = date;
             progress.changed = false;
         } while (criteriaResult->NextRow());
@@ -2149,7 +2158,7 @@ void AchievementMgr::SetCriteriaProgress(AchievementCriteriaEntry const* entry, 
             return;
 
         progress = &_criteriaProgress[entry->ID];
-        progress->counter = changeValue;
+        progress->counter = ClampCriteriaCounter(entry, changeValue);
     }
     else
     {
@@ -2162,18 +2171,17 @@ void AchievementMgr::SetCriteriaProgress(AchievementCriteriaEntry const* entry, 
                 break;
             case PROGRESS_ACCUMULATE:
                 {
-                    newValue = progress->counter + changeValue;
-
-                    // The client shows a higher amount of money as a negative one
-                    if (entry->flags & ACHIEVEMENT_CRITERIA_FLAG_MONEY_COUNTER)
-                        newValue = std::min<uint64>(newValue, std::numeric_limits<int32>::max());
-
+                    // avoid overflow
+                    uint64 const maxValue = std::numeric_limits<uint64>::max();
+                    newValue = maxValue - progress->counter > changeValue ? progress->counter + changeValue : maxValue;
                     break;
                 }
             case PROGRESS_HIGHEST:
                 newValue = progress->counter < changeValue ? changeValue : progress->counter;
                 break;
         }
+
+        newValue = ClampCriteriaCounter(entry, newValue);
 
         // not update (not mark as changed) if counter will have same value
         if (ptype != PROGRESS_RESET && progress->counter == newValue && !entry->timeLimit)

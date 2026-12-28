@@ -640,3 +640,51 @@ TEST_F(AchievementCriteriaCountersTest, SummAchievementDoesNotTruncate64BitCount
     truncPlayer->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_TOTAL_HEALING_RECEIVED, 1u);
     EXPECT_TRUE(truncMgr->HasAchieved(TEST_ACH_SUMM_TRUNC));
 }
+
+TEST_F(AchievementCriteriaCountersTest, StoredMoneyStatisticIsCappedOnLoad)
+{
+    TestPlayer* player = CreateTestPlayer(11, "MoneyLoadTester", SEC_PLAYER);
+    player->SetRaceForTest(RACE_HUMAN);
+    AchievementMgr* mgr = player->GetAchievementMgr();
+
+    uint32 const savedAt = uint32(GameTime::GetGameTime().count());
+    uint64 const aboveLimit = uint64(std::numeric_limits<int32>::max()) + 1000ULL;
+    mgr->LoadFromDB(nullptr, std::make_shared<CounterProgressResultSet>(TEST_CRIT_GOLD_STAT, aboveLimit, savedAt),
+                    nullptr);
+
+    CriteriaProgress const* gold = mgr->GetCriteriaProgress(sAchievementCriteriaStore.LookupEntry(TEST_CRIT_GOLD_STAT));
+    ASSERT_NE(gold, nullptr);
+    EXPECT_EQ(gold->counter, uint64(std::numeric_limits<int32>::max()));
+}
+
+TEST_F(AchievementCriteriaCountersTest, FirstMoneyStatisticAmountIsCapped)
+{
+    TestPlayer* player = CreateTestPlayer(12, "FirstMoneyTester", SEC_PLAYER);
+    player->SetRaceForTest(RACE_HUMAN);
+    AchievementMgr* mgr = player->GetAchievementMgr();
+
+    uint32 const aboveLimit = uint32(std::numeric_limits<int32>::max()) + 1000u;
+    player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LOOT_MONEY, aboveLimit);
+
+    CriteriaProgress const* gold = mgr->GetCriteriaProgress(sAchievementCriteriaStore.LookupEntry(TEST_CRIT_GOLD_STAT));
+    ASSERT_NE(gold, nullptr);
+    EXPECT_EQ(gold->counter, uint64(std::numeric_limits<int32>::max()));
+}
+
+TEST_F(AchievementCriteriaCountersTest, StatisticCounterStopsAtMaximumWithoutWrapping)
+{
+    TestPlayer* player = CreateTestPlayer(13, "MaxCounterTester", SEC_PLAYER);
+    player->SetRaceForTest(RACE_HUMAN);
+    AchievementMgr* mgr = player->GetAchievementMgr();
+
+    uint32 const savedAt = uint32(GameTime::GetGameTime().count());
+    uint64 const maxCounter = std::numeric_limits<uint64>::max();
+    mgr->LoadFromDB(nullptr, std::make_shared<CounterProgressResultSet>(TEST_CRIT_DMG_STAT, maxCounter, savedAt),
+                    nullptr);
+
+    player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_DAMAGE_DONE, 100u);
+
+    CriteriaProgress const* dmg = mgr->GetCriteriaProgress(sAchievementCriteriaStore.LookupEntry(TEST_CRIT_DMG_STAT));
+    ASSERT_NE(dmg, nullptr);
+    EXPECT_EQ(dmg->counter, maxCounter);
+}
