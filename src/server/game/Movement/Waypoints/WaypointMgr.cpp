@@ -103,12 +103,14 @@ void WaypointMgr::LoadWaypointAddons(uint32 id /*= 0*/)
 {
     uint32 oldMSTime = getMSTime();
 
-    //                                               0       1        2                 3          4          5
-    QueryResult result = WorldDatabase.Query("SELECT PathID, PointID, SplinePointIndex, PositionX, PositionY, PositionZ FROM waypoint_data_addon WHERE {0} = 0 OR PathID = {0} ORDER BY PathID, PointID, SplinePointIndex", id);
+    WorldDatabasePreparedStatement* stmt = WorldDatabase.GetPreparedStatement(WORLD_SEL_WAYPOINT_DATA_ADDON);
+    stmt->SetData(0, id);
+    stmt->SetData(1, id);
+    PreparedQueryResult result = WorldDatabase.Query(stmt);
 
     if (!result)
     {
-        LOG_INFO("server.loading", ">> Loaded 0 waypoint addon data. DB table `waypoint_data_addon` is empty!");
+        LOG_INFO("server.loading", ">> Loaded 0 waypoint addon data.");
         LOG_INFO("server.loading", " ");
         return;
     }
