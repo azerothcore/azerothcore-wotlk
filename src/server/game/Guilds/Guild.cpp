@@ -1587,14 +1587,15 @@ void Guild::HandleLeaveMember(WorldSession* session)
     if (_IsLeader(player))
     {
         if (m_members.size() > 1)
+        {
             // Leader cannot leave if he is not the last member
             SendCommandResult(session, GUILD_COMMAND_QUIT, ERR_GUILD_LEADER_LEAVE);
-        else
-        {
-            // Guild is disbanded if leader leaves.
-            Disband();
-            disband = true;
+            return;
         }
+
+        // Guild is disbanded if leader leaves.
+        Disband();
+        disband = true;
     }
     else
     {
