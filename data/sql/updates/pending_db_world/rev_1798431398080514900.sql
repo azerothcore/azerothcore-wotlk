@@ -105,7 +105,7 @@ DELETE FROM `spell_script_names` WHERE (`spell_id` = 4307);
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (4307, 'spell_safirdrangs_chill_aura');
 
-UPDATE `creature` SET `wander_distance` = 0, `MovementType` = 0, `VerifiedBuild` = 46902 WHERE (`id` = 31077);
+UPDATE `creature` SET `wander_distance` = 0, `MovementType` = 0, `VerifiedBuild` = 46902 WHERE (`id` = 31077) AND (`guid` IN (122466, 122467, 122468, 122469, 122470, 122471, 122472, 122475, 122476, 122477, 122478, 122479, 122480, 122481));
 
 DELETE FROM `creature` WHERE (`guid` BETWEEN 100236 AND 100239) AND (`id` = 31077);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`) VALUES
