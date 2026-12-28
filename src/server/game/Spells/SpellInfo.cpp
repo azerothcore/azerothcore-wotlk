@@ -879,6 +879,7 @@ SpellInfo::SpellInfo(SpellEntry const* spellEntry)
     _isSpellValid = true;
     _isCritCapable = false;
     _requireCooldownInfo = false;
+    _hasSpellGroup = false;
     JumpDistance = 0.0f;
 }
 
