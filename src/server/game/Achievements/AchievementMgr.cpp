@@ -2076,6 +2076,7 @@ bool AchievementMgr::IsCompletedAchievement(AchievementEntry const* entry)
     AchievementCriteriaEntryList const* cList = sAchievementMgr->GetAchievementCriteriaByAchievement(achievmentForTestId);
     if (!cList)
         return false;
+
     uint64 count = 0;
 
     // For SUMM achievements, we have to count the progress of each criteria of the achievement.
