@@ -3220,6 +3220,23 @@ void Unit::HandleProcExtraAttackFor(Unit* victim, uint32 count)
     }
 }
 
+bool Unit::CanProcExtraAttacks(SpellInfo const* spellInfo) const
+{
+    if (!_lastExtraAttackSpell || !spellInfo || !spellInfo->HasEffect(SPELL_EFFECT_ADD_EXTRA_ATTACKS))
+        return true;
+
+    // Patch 1.12.0(?) extra attack abilities can no longer chain proc themselves
+    if (_lastExtraAttackSpell == spellInfo->Id)
+        return false;
+
+    // Patch 2.2.0 Sword Specialization (Warrior, Rogue) extra attack can no longer proc additional extra attacks
+    // 3.3.5 Sword Specialization (Warrior), Hack and Slash (Rogue)
+    if (_lastExtraAttackSpell == SPELL_SWORD_SPECIALIZATION || _lastExtraAttackSpell == SPELL_HACK_AND_SLASH)
+        return false;
+
+    return true;
+}
+
 void Unit::AddExtraAttacks(uint32 count)
 {
     ObjectGuid targetGUID = _lastDamagedTargetGuid;
@@ -10861,15 +10878,17 @@ void Unit::ApplySpellImmune(uint32 spellId, uint32 op, uint32 type, bool apply, 
     }
 }
 
-float Unit::GetWeaponProcChance() const
+float Unit::GetWeaponProcChance(WeaponAttackType attType) const
 {
-    // normalized proc chance for weapon attack speed
-    // (odd formula...)
-    if (isAttackReady(BASE_ATTACK))
-        return (GetAttackTime(BASE_ATTACK) * 1.8f / 1000.0f);
-    else if (HasOffhandWeaponForAttack() && isAttackReady(OFF_ATTACK))
-        return (GetAttackTime(OFF_ATTACK) * 1.6f / 1000.0f);
-    return 0;
+    switch (attType)
+    {
+        case BASE_ATTACK:
+            return GetAttackTime(BASE_ATTACK) * 1.8f / 1000.0f;
+        case OFF_ATTACK:
+            return HasOffhandWeaponForAttack() ? GetAttackTime(OFF_ATTACK) * 1.6f / 1000.0f : 0.0f;
+        default:
+            return 0.0f;
+    }
 }
 
 float Unit::GetPPMProcChance(uint32 WeaponSpeed, float PPM, SpellInfo const* spellProto) const
