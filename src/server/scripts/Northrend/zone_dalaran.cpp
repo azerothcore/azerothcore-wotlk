@@ -189,24 +189,42 @@ public:
         void JustSummoned(Creature* image) override
         {
             _summonGUID = image->GetGUID();
-            UpdateImageChannel(image);
+            StartImageChannel(image);
         }
 
-        // The image channels on the bunny and keeps it as its target, so it turns to face
-        // the bunny as it flies its loop.
-        void UpdateImageChannel(Creature* image)
+        // The image channels on a bunny and keeps it as its target, so it turns to face the bunny
+        // as it flies its loop. A channel starts on the caster's next update, so the bunny it picked
+        // is only known from then on: UpdateAI sets the target once it is.
+        void StartImageChannel(Creature* image)
         {
             if (!image->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
                 image->CastSpell(image, SPELL_NORTHREND_HEROIC_IMAGE_CHANNEL, false);
 
+            _imageNeedsTarget = true;
+        }
+
+        // Returns false while the channel is still starting
+        bool UpdateImageTarget(Creature* image)
+        {
             ObjectGuid const bunnyGUID = image->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT);
-            if (bunnyGUID && image->GetTarget() != bunnyGUID)
+            if (!bunnyGUID)
+                return !image->GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+
+            if (image->GetTarget() != bunnyGUID)
                 image->SetTarget(bunnyGUID);
+
+            return true;
         }
 
         void UpdateAI(uint32 diff) override
         {
             ScriptedAI::UpdateAI(diff);
+
+            if (_imageNeedsTarget)
+            {
+                Creature* image = ObjectAccessor::GetCreature(*me, _summonGUID);
+                _imageNeedsTarget = image && !UpdateImageTarget(image);
+            }
 
             _switchImageTimer += diff;
             if (_switchImageTimer > MINUTE * IN_MILLISECONDS)
@@ -232,13 +250,14 @@ public:
                         me->SummonCreature(newEntry, flying ? LandalockFlyingImagePos : LandalockImagePos);
                     }
                     else if (image)
-                        UpdateImageChannel(image);
+                        StartImageChannel(image);
                 }
             }
         }
     private:
         uint32 _switchImageTimer;
         ObjectGuid _summonGUID;
+        bool _imageNeedsTarget = false;
     };
 };
 
