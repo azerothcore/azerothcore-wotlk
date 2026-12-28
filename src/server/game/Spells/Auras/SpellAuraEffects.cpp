@@ -658,8 +658,16 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
 
     if (load) // aura loaded from db
     {
-        m_tickNumber = m_amplitude ? GetBase()->GetDuration() / m_amplitude : 0;
-        m_periodicTimer = m_amplitude ? GetBase()->GetDuration() % m_amplitude : 0;
+        m_tickNumber = 0;
+        m_periodicTimer = m_amplitude;
+        if (m_amplitude > 0 && !GetBase()->IsPermanent())
+        {
+            // The timer counts down to the next tick
+            int32 const elapsed = std::max(0, GetBase()->GetMaxDuration() - GetBase()->GetDuration());
+            m_tickNumber = elapsed / m_amplitude;
+            m_periodicTimer -= elapsed % m_amplitude;
+        }
+
         if (m_spellInfo->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD))
             ++m_tickNumber;
     }
