@@ -2125,6 +2125,39 @@ class spell_crashing_wave : public SpellScript
 };
 
 /*######
+## Quest 13137 "Not-So-Honorable Combat"
+######*/
+
+float const NotSoHonorableBunnyHeight     = 6.08333f;
+float const NotSoHonorableNightswoodDepth = 3.91667f;
+
+// 25715 - Not-So-Honorable Combat: Summon Lady Nightswood's Moveto Target Bunny
+// 25727 - Not-So-Honorable Combat: Summon Lady Nightswood
+// Both summon at Possessed Iskalder's corpse: Lady Nightswood under it, to rise out of the ground, and her
+// move-to bunny above it.
+class spell_not_so_honorable_combat_summon : public SpellScript
+{
+    PrepareSpellScript(spell_not_so_honorable_combat_summon);
+
+public:
+    spell_not_so_honorable_combat_summon(float zOffset) : SpellScript(), _zOffset(zOffset) { }
+
+    void SetDest(SpellDestination& dest)
+    {
+        dest.RelocateOffset({ 0.0f, 0.0f, _zOffset, 0.0f });
+    }
+
+    void Register() override
+    {
+        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_not_so_honorable_combat_summon::SetDest,
+            EFFECT_0, TARGET_DEST_NEARBY_ENTRY);
+    }
+
+private:
+    float _zOffset;
+};
+
+/*######
 ## Quest 13279/13295 "Basic Chemistry" and its repeatables 13281/13297 "Neutralizing the Plague" -
 ## the plague cauldrons of Mord'rethar
 ######*/
@@ -2561,6 +2594,10 @@ void AddSC_icecrown()
     new npc_blessed_banner();
     new npc_frostbrood_skytalon();
     RegisterSpellScript(spell_crashing_wave);
+    RegisterSpellScriptWithArgs(spell_not_so_honorable_combat_summon, "spell_not_so_honorable_combat_summon_bunny",
+        NotSoHonorableBunnyHeight);
+    RegisterSpellScriptWithArgs(spell_not_so_honorable_combat_summon,
+        "spell_not_so_honorable_combat_summon_lady_nightswood", -NotSoHonorableNightswoodDepth);
     RegisterCreatureAI(npc_plague_cauldron_target);
     RegisterCreatureAI(npc_plague_cauldron_bunny);
     RegisterCreatureAI(npc_plague_cauldron_ghoul);
