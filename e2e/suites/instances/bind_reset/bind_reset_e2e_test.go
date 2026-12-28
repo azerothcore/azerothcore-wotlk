@@ -353,10 +353,10 @@ const (
 	kickTimerMs       uint32 = 60000
 )
 
-// armKickTimer delivers the milliseconds of every SMSG_RAID_GROUP_ONLY bot receives.
-func armKickTimer(bot *e2eharness.ScenarioBot) (ch <-chan uint32, cancel func()) {
+// armKickTimer delivers the milliseconds of every SMSG_RAID_GROUP_ONLY w receives.
+func armKickTimer(w *client.WorldClient) (ch <-chan uint32, cancel func()) {
 	c := make(chan uint32, 8)
-	cancel = bot.World.AddPacketHook(func(opcode uint16, data []byte) {
+	cancel = w.AddPacketHook(func(opcode uint16, data []byte) {
 		if opcode != smsgRaidGroupOnly || len(data) < 4 {
 			return
 		}
@@ -366,6 +366,72 @@ func armKickTimer(bot *e2eharness.ScenarioBot) (ch <-chan uint32, cancel func())
 		}
 	})
 	return c, cancel
+}
+
+// relogArmed is ScenarioBot.Relog with the kick timer hook armed before the connection opens:
+// the server sends the timer right after the login, before Relog returns.
+func relogArmed(t *testing.T, bot *e2eharness.ScenarioBot) (timer <-chan uint32) {
+	t.Helper()
+	if err := bot.World.SendLogout(); err != nil {
+		e2eharness.HarnessFailf(t, "%s logout: %v", bot.Name, err)
+	}
+	if err := bot.World.WaitForLogout(30 * time.Second); err != nil {
+		e2eharness.Preconditionf(t, "%s did not log out: %v", bot.Name, err)
+	}
+	bot.Close()
+
+	// A logon proof read can time out under load; the harness's own login retries the same way.
+	var auth *client.AuthClient
+	var realms []client.RealmInfo
+	var err error
+	for attempt := 1; attempt <= 3; attempt++ {
+		auth = client.NewAuthClient(bot.User, e2eharness.DefaultPassword)
+		if realms, err = auth.Authenticate(e2eharness.AuthAddr); err == nil && len(realms) > 0 {
+			break
+		}
+		time.Sleep(time.Duration(attempt) * 300 * time.Millisecond)
+	}
+	if err != nil || len(realms) == 0 {
+		e2eharness.HarnessFailf(t, "%s relog auth: %d realms, err=%v", bot.Name, len(realms), err)
+	}
+
+	w := client.NewWorldClient(bot.User, auth.SessionKey(), func(string, ...interface{}) {})
+	t.Cleanup(w.Close)
+	w.SetCharRace(bot.Ident.Race)
+	timer, _ = armKickTimer(w)
+	// The server only lets a session log in characters it has listed.
+	listed := make(chan struct{}, 1)
+	w.OnCharList = func([]client.CharEnumEntry) {
+		select {
+		case listed <- struct{}{}:
+		default:
+		}
+	}
+	if err := w.Connect(realms[0].Address); err != nil {
+		e2eharness.HarnessFailf(t, "%s relog connect: %v", bot.Name, err)
+	}
+	go func() { _ = w.Run() }()
+	if err := w.WaitForSessionPhase(client.PhaseAuthed, 20*time.Second); err != nil {
+		e2eharness.HarnessFailf(t, "%s relog world auth: %v", bot.Name, err)
+	}
+	for _, send := range []func() error{w.SendReadyForAccountDataTimes, w.SendRealmSplit, w.RequestCharList} {
+		if err := send(); err != nil {
+			e2eharness.HarnessFailf(t, "%s relog character list: %v", bot.Name, err)
+		}
+	}
+	select {
+	case <-listed:
+	case <-time.After(15 * time.Second):
+		e2eharness.HarnessFailf(t, "%s relog: no character list within 15s", bot.Name)
+	}
+	if err := w.LoginCharacter(bot.GUID); err != nil {
+		e2eharness.HarnessFailf(t, "%s relog login: %v", bot.Name, err)
+	}
+	if err := w.WaitForLogin(60 * time.Second); err != nil {
+		e2eharness.HarnessFailf(t, "%s relog login: %v", bot.Name, err)
+	}
+	bot.Session = &e2eharness.Session{World: w, GUID: bot.GUID, Name: bot.Name, User: bot.User}
+	return timer
 }
 
 // Logging out while the instance kick timer runs must keep the player in the instance with
@@ -402,9 +468,8 @@ func TestAC_19515_RelogKeepsKickTimer(t *testing.T) {
 }
 
 // relogDuringKickTimer has leaver, inside the Stockade, leave the party and relog, then lets
-// inviter take them back. The server restarts the timer on the first update after the login,
-// before a hook can be armed on the new session, so the re-invite is the oracle: the server
-// hides the timer only if it was running and leaver is still in the copy they are bound to.
+// inviter take them back. The new session must get a full timer, and the re-invite must hide
+// it, which the server does only if leaver is still in the copy they are bound to.
 func relogDuringKickTimer(t *testing.T, leaver, inviter *e2eharness.ScenarioBot) {
 	t.Helper()
 	if _, _, _, m := leaver.Pos(); m != stockadeInterior.Map {
@@ -414,7 +479,7 @@ func relogDuringKickTimer(t *testing.T, leaver, inviter *e2eharness.ScenarioBot)
 	leaver.GM(t, ".gm off")
 	leaver.FlushWorld(t)
 
-	started, cancelStarted := armKickTimer(leaver)
+	started, cancelStarted := armKickTimer(leaver.World)
 	defer cancelStarted()
 	leaver.LeaveGroup(t)
 	select {
@@ -427,28 +492,29 @@ func relogDuringKickTimer(t *testing.T, leaver, inviter *e2eharness.ScenarioBot)
 	}
 
 	leaver.CombatStop(t) // combat refuses the logout
-	leaver.Relog(t)
+	timer := relogArmed(t, leaver)
 	if _, _, _, m := leaver.Pos(); m != stockadeInterior.Map {
 		e2eharness.ConfirmedBugf(t, 19515, "%s logged out during the kick timer and logged in on map %d, want Stockade map %d",
 			leaver.Name, m, stockadeInterior.Map)
 	}
 
-	timer, cancelTimer := armKickTimer(leaver)
-	defer cancelTimer()
-	e2eharness.FormParty(t, inviter, leaver)
-	deadline := time.After(10 * time.Second)
-	for hidden := false; !hidden; {
-		select {
-		case ms := <-timer:
-			// A non-zero value is the restart itself, when the hook was armed in time to see it.
-			if ms != 0 && ms != kickTimerMs {
-				e2eharness.ConfirmedBugf(t, 19515, "%s kick timer restarted at %d ms, want %d", leaver.Name, ms, kickTimerMs)
-			}
-			hidden = ms == 0
-		case <-deadline:
-			_, _, _, m := leaver.Pos()
-			e2eharness.ConfirmedBugf(t, 19515, "%s had no kick timer to cancel on re-invite after the relog (map %d)", leaver.Name, m)
+	select {
+	case ms := <-timer:
+		if ms != kickTimerMs {
+			e2eharness.ConfirmedBugf(t, 19515, "%s kick timer restarted at %d ms after the relog, want %d", leaver.Name, ms, kickTimerMs)
 		}
+	case <-time.After(10 * time.Second):
+		e2eharness.ConfirmedBugf(t, 19515, "%s got no kick timer within 10s of the relog", leaver.Name)
+	}
+
+	e2eharness.FormParty(t, inviter, leaver)
+	select {
+	case ms := <-timer:
+		if ms != 0 {
+			e2eharness.Assertf(t, "%s got a %d ms kick timer on re-invite, want it hidden", leaver.Name, ms)
+		}
+	case <-time.After(10 * time.Second):
+		e2eharness.Assertf(t, "%s kick timer still running 10s after the re-invite", leaver.Name)
 	}
 	if _, _, _, m := leaver.Pos(); m != stockadeInterior.Map {
 		e2eharness.ConfirmedBugf(t, 19515, "%s is on map %d after the re-invite, want Stockade map %d", leaver.Name, m, stockadeInterior.Map)
