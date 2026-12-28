@@ -614,8 +614,12 @@ class spell_sha_earth_shield : public AuraScript
         }
     }
 
-    bool CheckProc(ProcEventInfo&  /*eventInfo*/)
+    bool CheckProc(ProcEventInfo& eventInfo)
     {
+        DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+        if (damageInfo && !damageInfo->GetDamage() && damageInfo->GetAbsorb())
+            return false;
+
         return !GetTarget()->GetSpellHistory()->HasCooldown(SPELL_SHAMAN_EARTH_SHIELD_HEAL);
     }
 

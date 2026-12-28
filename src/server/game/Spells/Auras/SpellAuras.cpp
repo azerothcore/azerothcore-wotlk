@@ -392,8 +392,8 @@ Aura::Aura(SpellInfo const* spellproto, WorldObject* owner, Unit* caster, Item* 
     m_spellInfo(spellproto), m_casterGuid(casterGUID ? casterGUID : (caster ? caster->GetGUID() : ObjectGuid::Empty)),
     m_castItemGuid(itemGUID ? itemGUID : castItem ? castItem->GetGUID() : ObjectGuid::Empty), m_castItemEntry(castItem ? castItem->GetEntry() : 0), m_applyTime(GameTime::GetGameTime().count()),
     m_refreshTime(GameTime::GetGameTimeMS()), m_owner(owner), m_timeCla(0), m_updateTargetMapInterval(0),
-    m_casterLevel(caster ? caster->GetLevel() : m_spellInfo->SpellLevel), m_procCharges(0), m_stackAmount(1),
-    m_isRemoved(false), m_isSingleTarget(false), m_isUsingCharges(false), m_triggeredByAuraSpellInfo(nullptr)
+    m_casterLevel(caster ? caster->GetLevel() : m_spellInfo->SpellLevel), m_procCharges(0), m_stackAmount(1), PeriodicEffectMask(0),
+    m_isRemoved(false), m_isSingleTarget(false), m_isUsingCharges(false), Channeled(m_spellInfo->IsChanneled()), HasRemovedApplications(false), m_triggeredByAuraSpellInfo(nullptr)
 {
     if ((m_spellInfo->ManaPerSecond || m_spellInfo->ManaPerSecondPerLevel) && !m_spellInfo->HasAttribute(SPELL_ATTR2_NO_TARGET_PER_SECOND_COST))
         m_timeCla = 1 * IN_MILLISECONDS;
@@ -512,6 +512,7 @@ void Aura::_UnapplyForTarget(Unit* target, Unit* caster, AuraApplication* auraAp
     m_applications.erase(itr);
 
     m_removedApplications.push_back(auraApp);
+    HasRemovedApplications = true;
 
     // reset cooldown state for spells
     // note: item based cooldowns and cooldown spell mods with charges ignored (unknown existed cases)
@@ -801,39 +802,67 @@ void Aura::UpdateOwner(uint32 diff, WorldObject* owner)
         ABORT();
     }
 
-    Unit* caster = GetCaster();
+    Unit* caster = nullptr;
+    bool casterResolved = false;
+    auto resolveCaster = [this, &caster, &casterResolved]() -> Unit*
+    {
+        if (!casterResolved)
+        {
+            caster = GetCaster();
+            casterResolved = true;
+        }
+        return caster;
+    };
+
     // Apply spellmods for channeled auras
     // used for example when triggered spell of spell:10 is modded
     Spell* modSpell = nullptr;
     Player* modOwner = nullptr;
-    if (caster)
+    if (Channeled)
     {
-        modOwner = caster->GetSpellModOwner();
-        if (modOwner)
+        if (Unit* channelCaster = resolveCaster())
         {
-            modSpell = modOwner->FindCurrentSpellBySpellId(GetId());
-            if (modSpell)
-                modOwner->SetSpellModTakingSpell(modSpell, true);
+            modOwner = channelCaster->GetSpellModOwner();
+            if (modOwner)
+            {
+                modSpell = modOwner->FindCurrentSpellBySpellId(GetId());
+                if (modSpell)
+                    modOwner->SetSpellModTakingSpell(modSpell, true);
+            }
         }
     }
 
-    Update(diff, caster);
+    if (m_duration > 0)
+    {
+        Unit* updateCaster = (m_timeCla && m_timeCla <= int32(diff)) ? resolveCaster() : caster;
+        Update(diff, updateCaster);
+    }
 
     if (m_updateTargetMapInterval <= int32(diff))
-        UpdateTargetMap(caster);
+        UpdateTargetMap(resolveCaster());
     else
         m_updateTargetMapInterval -= diff;
 
-    // update aura effects
-    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
-        if (m_effects[i])
-            m_effects[i]->Update(diff, caster);
+    // update periodic aura effects
+    if (PeriodicEffectMask)
+    {
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        {
+            if (PeriodicEffectMask & (uint8(1) << i))
+            {
+                AuraEffect* effect = m_effects[i];
+                Unit* effectCaster = effect->GetPeriodicTimer() <= int32(diff) ? resolveCaster() : caster;
+                effect->Update(diff, effectCaster);
+            }
+        }
+    }
 
     // remove spellmods after effects update
     if (modSpell)
         modOwner->SetSpellModTakingSpell(modSpell, false);
 
-    _DeleteRemovedApplications();
+    if (HasRemovedApplications)
+        _DeleteRemovedApplications();
 }
 
 void Aura::Update(uint32 diff, Unit* caster)
@@ -2475,6 +2504,8 @@ void Aura::_DeleteRemovedApplications()
         delete m_removedApplications.front();
         m_removedApplications.pop_front();
     }
+
+    HasRemovedApplications = false;
 }
 
 void Aura::LoadScripts()

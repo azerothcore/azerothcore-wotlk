@@ -882,5 +882,8 @@ private:
     void _SendBankList(WorldSession* session = nullptr, uint8 tabId = 0, bool sendFullSlots = false, SlotIds* slots = nullptr) const;
 
     void _BroadcastEvent(GuildEvents guildEvent, ObjectGuid guid = ObjectGuid::Empty, Optional<std::string_view> param1 = {}, Optional<std::string_view> param2 = {}, Optional<std::string_view> param3 = {}) const;
+    void _UpdateTimestamp();
+
+    uint32 _timestamp = 0; // Of the last change of the name, emblem or ranks, 0 when nothing changed since the start
 };
 #endif

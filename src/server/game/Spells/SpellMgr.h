@@ -796,6 +796,7 @@ private:
 public:
     // For unit testing - registers a SpellInfo entry without database; SpellMgr takes ownership and deletes any previous entry.
     void SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo);
+    void SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry);
 
     // Loading data at server startup
     void UnloadSpellInfoChains();
@@ -810,7 +811,7 @@ public:
     // For unit testing - populates spell group / stack rule tables without a database connection
     void LoadSpellGroupsForTest(std::vector<std::pair<uint32, int32>> const& entries);
     void LoadSpellGroupStackRulesForTest(std::vector<std::pair<uint32, uint8>> const& entries);
-    void LoadSpellProcs();
+    void LoadSpellProcs(bool loadFromDB = true);
     void LoadSpellBonuses();
     void LoadSpellThreats();
     void LoadSpellMixology();
@@ -835,6 +836,8 @@ public:
     void LoadSpellJumpDistances();
 
 private:
+    void GenerateDefaultSpellProcs();
+
     SpellDifficultySearcherMap mSpellDifficultySearcherMap;
     SpellChainMap              mSpellChains;
     SpellsRequiringSpellMap    mSpellsReqSpell;

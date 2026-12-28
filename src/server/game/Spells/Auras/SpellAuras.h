@@ -94,6 +94,7 @@ public:
 
 class Aura
 {
+    friend class AuraEffect;
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
 public:
     typedef std::map<ObjectGuid, AuraApplication*> ApplicationMap;
@@ -170,6 +171,7 @@ public:
     bool IsRemovedOnShapeLost(Unit* target) const;
     bool CanBeSaved() const;
     bool IsRemoved() const { return m_isRemoved; }
+    [[nodiscard]] bool IsChanneled() const { return Channeled; }
     bool CanBeSentToClient() const;
     // Single cast aura helpers
     bool IsSingleTarget() const {return m_isSingleTarget; }
@@ -261,6 +263,14 @@ public:
 
 private:
     void _DeleteRemovedApplications();
+    void _SetPeriodicEffect(uint8 effIndex, bool isPeriodic)
+    {
+        ASSERT(effIndex < MAX_SPELL_EFFECTS);
+        if (isPeriodic)
+            PeriodicEffectMask |= (uint8(1) << effIndex);
+        else
+            PeriodicEffectMask &= ~(uint8(1) << effIndex);
+    }
 
 protected:
     SpellInfo const* const m_spellInfo;
@@ -279,13 +289,16 @@ protected:
     uint8 const m_casterLevel;                          // Aura level (store caster level for correct show level dep amount)
     uint8 m_procCharges;                                // Aura charges (0 for infinite)
     uint8 m_stackAmount;                                // Aura stack amount
-
-    AuraEffect* m_effects[3];
-    ApplicationMap m_applications;
+    uint8 PeriodicEffectMask;                           // Bitmask of effects with m_isPeriodic == true
 
     bool m_isRemoved: 1;
     bool m_isSingleTarget: 1;                       // true if it's a single target spell and registered at caster - can change at spell steal for example
     bool m_isUsingCharges: 1;
+    bool Channeled: 1;
+    bool HasRemovedApplications: 1;
+
+    AuraEffect* m_effects[3];
+    ApplicationMap m_applications;
 
     TimePoint m_procCooldown;
 
