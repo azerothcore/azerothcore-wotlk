@@ -1057,6 +1057,17 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
     }
 }
 
+void Group::SyncSentPartyAuras(Player* player)
+{
+    uint32 const mask = player->GetGroupUpdateFlag();
+    if (mask & GROUP_UPDATE_FLAG_AURAS)
+        player->SetSentPartyAuras(BuildPartyMemberAuraList(player));
+
+    if (mask & GROUP_UPDATE_FLAG_PET_AURAS)
+        if (Pet* pet = player->GetPet())
+            pet->SetSentPartyAuras(BuildPartyMemberAuraList(pet));
+}
+
 /*this procedure handles clients CMSG_REQUEST_PARTY_MEMBER_STATS request*/
 void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
 {
