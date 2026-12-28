@@ -34,6 +34,7 @@
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "InstanceSaveMgr.h"
+#include "ItemTemplate.h"
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -1246,7 +1247,7 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
     ChatHandler chH = ChatHandler(this);
     m_playerLoading = true;
 
-    // Keep per-character account data and unsaved tutorial flags from the disconnected session
+    // Keep per-character account data and tutorial flags from the disconnected session
     if (oldSession && oldSession != this)
     {
         for (uint32 i = 0; i < NUM_ACCOUNT_DATA_TYPES; ++i)
@@ -1258,14 +1259,23 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
             }
         }
 
+        bool tutorialsDiffer = false;
+        for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
+        {
+            if (m_Tutorials[i] != oldSession->m_Tutorials[i])
+            {
+                m_Tutorials[i] = oldSession->m_Tutorials[i];
+                tutorialsDiffer = true;
+            }
+        }
+
+        if (tutorialsDiffer)
+            SendTutorialsData();
+
         if (oldSession->m_TutorialsChanged)
         {
-            for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
-                m_Tutorials[i] = oldSession->m_Tutorials[i];
-
             m_TutorialsChanged = true;
             oldSession->m_TutorialsChanged = false;
-            SendTutorialsData();
         }
     }
 

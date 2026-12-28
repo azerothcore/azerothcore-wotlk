@@ -13,19 +13,26 @@
  * this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Common.h"
+#include "Define.h"
 #include "Guild.h"
 #include "GuildMgr.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
+#include "ObjectGuid.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
 #include "SocialMgr.h"
+#include "TestPlayer.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "gtest/gtest.h"
+#include "IntegrationTestFixture.h"
 #include <array>
-#include <cstdint>
+#include <cstddef>
+#include <ctime>
 #include <map>
 #include <memory>
 #include <string>
@@ -116,21 +123,18 @@ public:
         m_ranks.emplace_back(m_id, rankId, name, rights, 0);
     }
 
-    void AddMemberForTest(ObjectGuid guid, uint8 rankId)
+    void AddMemberForTest(Player* player, uint8 rankId)
     {
-        m_members.emplace(std::piecewise_construct, std::forward_as_tuple(guid.GetCounter()),
-            std::forward_as_tuple(m_id, guid, rankId));
+        ObjectGuid const guid = player->GetGUID();
+        Member& member = m_members.emplace(std::piecewise_construct, std::forward_as_tuple(guid.GetCounter()),
+            std::forward_as_tuple(m_id, guid, rankId)).first->second;
+        member.SetStats(player);
+        member.UpdateLogoutTime();
 
         if (rankId == GR_GUILDMASTER)
             m_leaderGuid = guid;
     }
 };
-
-std::unique_ptr<WorldSession> CreateFreshSession(uint32 accountId, std::string name)
-{
-    return std::make_unique<WorldSession>(accountId, std::move(name), 0, nullptr, SEC_PLAYER,
-        EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0);
-}
 
 class LoginToCharInWorldTest : public IntegrationTestFixture
 {
@@ -168,7 +172,18 @@ protected:
             Reconnecting->SetSocialForTest(nullptr);
         }
 
+        for (std::unique_ptr<WorldSession>& session : ExtraSessions)
+            session->SetPlayer(nullptr);
+
+        ExtraSessions.clear();
+
         IntegrationTestFixture::TearDown();
+    }
+
+    WorldSession* CreateFreshSession(uint32 accountId, std::string name)
+    {
+        return ExtraSessions.emplace_back(std::make_unique<WorldSession>(accountId, std::move(name), 0, nullptr,
+            SEC_PLAYER, EXPANSION_WRATH_OF_THE_LICH_KING, 0, LOCALE_enUS, 0, false, false, 0)).get();
     }
 
     void ReconnectWith(WorldSession* targetSession, WorldSession* previousSession)
@@ -184,6 +199,7 @@ protected:
     WorldSession* OriginalSession = nullptr;
     std::vector<TestPlayer*> AddedPlayers;
     std::vector<uint32> RegisteredGuilds;
+    std::vector<std::unique_ptr<WorldSession>> ExtraSessions;
 };
 } // namespace
 
@@ -205,17 +221,17 @@ TEST_F(LoginToCharInWorldTest, PerCharacterAccountDataSurvivesReconnect)
         slot->Data = (type == PER_CHARACTER_MACROS_CACHE) ? macroPayload : "entry=1\n";
     }
 
-    std::unique_ptr<WorldSession> newSession = CreateFreshSession(1, "reconnected");
+    WorldSession* newSession = CreateFreshSession(1, "reconnected");
     AccountData* globalSlot = newSession->GetAccountData(GLOBAL_MACROS_CACHE);
     globalSlot->Time = 1700000999;
     globalSlot->Data = "global-macro-from-db";
 
-    ReconnectWith(newSession.get(), OriginalSession);
+    ReconnectWith(newSession, OriginalSession);
 
     bool foundTimes = false;
     for (CapturedPacket const& cap : ReconnectLoginPacketCapture::Packets)
     {
-        if (cap.Session != newSession.get() || cap.Opcode != SMSG_ACCOUNT_DATA_TIMES)
+        if (cap.Session != newSession || cap.Opcode != SMSG_ACCOUNT_DATA_TIMES)
             continue;
 
         WorldPacket packet = ReconnectLoginPacketCapture::ToWorldPacket(cap);
@@ -247,7 +263,7 @@ TEST_F(LoginToCharInWorldTest, PerCharacterAccountDataSurvivesReconnect)
     bool foundUpdate = false;
     for (CapturedPacket const& cap : ReconnectLoginPacketCapture::Packets)
     {
-        if (cap.Session != newSession.get() || cap.Opcode != SMSG_UPDATE_ACCOUNT_DATA)
+        if (cap.Session != newSession || cap.Opcode != SMSG_UPDATE_ACCOUNT_DATA)
             continue;
 
         WorldPacket packet = ReconnectLoginPacketCapture::ToWorldPacket(cap);
@@ -263,8 +279,6 @@ TEST_F(LoginToCharInWorldTest, PerCharacterAccountDataSurvivesReconnect)
         foundUpdate = true;
     }
     EXPECT_TRUE(foundUpdate);
-
-    newSession->SetPlayer(nullptr);
 }
 
 TEST_F(LoginToCharInWorldTest, UnsavedTutorialFlagsSurviveReconnect)
@@ -272,8 +286,8 @@ TEST_F(LoginToCharInWorldTest, UnsavedTutorialFlagsSurviveReconnect)
     OriginalSession->SetTutorialInt(0, 0x0000002Au);
     OriginalSession->SetTutorialInt(3, 0x80000001u);
 
-    std::unique_ptr<WorldSession> secondSession = CreateFreshSession(1, "reconnect-1");
-    ReconnectWith(secondSession.get(), OriginalSession);
+    WorldSession* secondSession = CreateFreshSession(1, "reconnect-1");
+    ReconnectWith(secondSession, OriginalSession);
 
     EXPECT_EQ(secondSession->GetTutorialInt(0), 0x0000002Au);
     EXPECT_EQ(secondSession->GetTutorialInt(3), 0x80000001u);
@@ -281,7 +295,7 @@ TEST_F(LoginToCharInWorldTest, UnsavedTutorialFlagsSurviveReconnect)
     std::size_t tutorialPackets = 0;
     for (CapturedPacket const& cap : ReconnectLoginPacketCapture::Packets)
     {
-        if (cap.Session != secondSession.get() || cap.Opcode != SMSG_TUTORIAL_FLAGS)
+        if (cap.Session != secondSession || cap.Opcode != SMSG_TUTORIAL_FLAGS)
             continue;
 
         WorldPacket packet = ReconnectLoginPacketCapture::ToWorldPacket(cap);
@@ -297,32 +311,54 @@ TEST_F(LoginToCharInWorldTest, UnsavedTutorialFlagsSurviveReconnect)
 
     // A second reconnect before any DB save still carries and resends the unsaved flags
     ReconnectLoginPacketCapture::Packets.clear();
-    std::unique_ptr<WorldSession> thirdSession = CreateFreshSession(1, "reconnect-2");
-    ReconnectWith(thirdSession.get(), secondSession.get());
+    WorldSession* thirdSession = CreateFreshSession(1, "reconnect-2");
+    ReconnectWith(thirdSession, secondSession);
 
     EXPECT_EQ(thirdSession->GetTutorialInt(0), 0x0000002Au);
     EXPECT_EQ(thirdSession->GetTutorialInt(3), 0x80000001u);
 
     std::size_t chainedPackets = 0;
     for (CapturedPacket const& cap : ReconnectLoginPacketCapture::Packets)
-        if (cap.Session == thirdSession.get() && cap.Opcode == SMSG_TUTORIAL_FLAGS)
+        if (cap.Session == thirdSession && cap.Opcode == SMSG_TUTORIAL_FLAGS)
             ++chainedPackets;
 
     EXPECT_EQ(chainedPackets, 1u);
 
+    // Old session already saved (m_TutorialsChanged false) after new session loaded stale flags from DB
+    ReconnectLoginPacketCapture::Packets.clear();
+    WorldSession* staleNew = CreateFreshSession(1, "stale-db-new");
+    ReconnectWith(staleNew, OriginalSession);
+
+    EXPECT_EQ(staleNew->GetTutorialInt(0), 0x0000002Au);
+    EXPECT_EQ(staleNew->GetTutorialInt(3), 0x80000001u);
+
+    std::size_t savedPackets = 0;
+    for (CapturedPacket const& cap : ReconnectLoginPacketCapture::Packets)
+    {
+        if (cap.Session != staleNew || cap.Opcode != SMSG_TUTORIAL_FLAGS)
+            continue;
+
+        WorldPacket packet = ReconnectLoginPacketCapture::ToWorldPacket(cap);
+        std::array<uint32, MAX_ACCOUNT_TUTORIAL_VALUES> flags{};
+        for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
+            packet >> flags[i];
+
+        EXPECT_EQ(flags[0], 0x0000002Au);
+        EXPECT_EQ(flags[3], 0x80000001u);
+        ++savedPackets;
+    }
+    EXPECT_EQ(savedPackets, 1u);
+    // m_TutorialsChanged stays false (returns early without touching DB)
+    staleNew->SaveTutorialsData(nullptr);
+
     // An unchanged session does not resend tutorial flags
     ReconnectLoginPacketCapture::Packets.clear();
-    std::unique_ptr<WorldSession> cleanOld = CreateFreshSession(1, "clean-old");
-    std::unique_ptr<WorldSession> cleanNew = CreateFreshSession(1, "clean-new");
-    ReconnectWith(cleanNew.get(), cleanOld.get());
+    WorldSession* cleanOld = CreateFreshSession(1, "clean-old");
+    WorldSession* cleanNew = CreateFreshSession(1, "clean-new");
+    ReconnectWith(cleanNew, cleanOld);
 
     for (CapturedPacket const& cap : ReconnectLoginPacketCapture::Packets)
         EXPECT_NE(cap.Opcode, SMSG_TUTORIAL_FLAGS);
-
-    secondSession->SetPlayer(nullptr);
-    thirdSession->SetPlayer(nullptr);
-    cleanOld->SetPlayer(nullptr);
-    cleanNew->SetPlayer(nullptr);
 }
 
 TEST_F(LoginToCharInWorldTest, GuildMotdAndRosterAreSentOnReconnectWithoutSignOnBroadcast)
@@ -337,8 +373,8 @@ TEST_F(LoginToCharInWorldTest, GuildMotdAndRosterAreSentOnReconnectWithoutSignOn
     TestReconnectGuild guild(9901, "Raid starts at 20:00");
     guild.AddRankForTest(GR_GUILDMASTER, "Guild Master", GR_RIGHT_ALL);
     guild.AddRankForTest(GR_OFFICER, "Member", GR_RIGHT_GCHATLISTEN | GR_RIGHT_GCHATSPEAK);
-    guild.AddMemberForTest(Reconnecting->GetGUID(), GR_GUILDMASTER);
-    guild.AddMemberForTest(guildmate->GetGUID(), GR_OFFICER);
+    guild.AddMemberForTest(Reconnecting, GR_GUILDMASTER);
+    guild.AddMemberForTest(guildmate, GR_OFFICER);
     Reconnecting->SetInGuild(guild.GetId());
     Reconnecting->SetRank(GR_GUILDMASTER);
     guildmate->SetInGuild(guild.GetId());
@@ -346,8 +382,8 @@ TEST_F(LoginToCharInWorldTest, GuildMotdAndRosterAreSentOnReconnectWithoutSignOn
     sGuildMgr->AddGuild(&guild);
     RegisteredGuilds.push_back(guild.GetId());
 
-    std::unique_ptr<WorldSession> newSession = CreateFreshSession(1, "guild-reconnect");
-    ReconnectWith(newSession.get(), OriginalSession);
+    WorldSession* newSession = CreateFreshSession(1, "guild-reconnect");
+    ReconnectWith(newSession, OriginalSession);
 
     bool foundMotd = false;
     bool foundRoster = false;
@@ -361,7 +397,7 @@ TEST_F(LoginToCharInWorldTest, GuildMotdAndRosterAreSentOnReconnectWithoutSignOn
             packet >> eventType >> stringCount;
 
             EXPECT_NE(eventType, uint8(GE_SIGNED_ON));
-            if (cap.Session == newSession.get() && eventType == uint8(GE_MOTD))
+            if (cap.Session == newSession && eventType == uint8(GE_MOTD))
             {
                 ASSERT_EQ(stringCount, 1u);
                 std::string motd;
@@ -370,7 +406,7 @@ TEST_F(LoginToCharInWorldTest, GuildMotdAndRosterAreSentOnReconnectWithoutSignOn
                 foundMotd = true;
             }
         }
-        else if (cap.Session == newSession.get() && cap.Opcode == SMSG_GUILD_ROSTER)
+        else if (cap.Session == newSession && cap.Opcode == SMSG_GUILD_ROSTER)
         {
             WorldPacket packet = ReconnectLoginPacketCapture::ToWorldPacket(cap);
             uint32 memberCount = 0;
@@ -385,8 +421,6 @@ TEST_F(LoginToCharInWorldTest, GuildMotdAndRosterAreSentOnReconnectWithoutSignOn
 
     EXPECT_TRUE(foundMotd);
     EXPECT_TRUE(foundRoster);
-
-    newSession->SetPlayer(nullptr);
 }
 
 TEST_F(LoginToCharInWorldTest, WeaponAndArmorProficienciesAreResentOnReconnect)
