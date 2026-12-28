@@ -28,7 +28,7 @@ WaypointMgr* WaypointMgr::instance()
     return &instance;
 }
 
-void WaypointMgr::Load()
+bool WaypointMgr::Load()
 {
     uint32 oldMSTime = getMSTime();
 
@@ -37,10 +37,9 @@ void WaypointMgr::Load()
 
     if (!result)
     {
-        _waypointStore.clear();
         LOG_WARN("server.loading", ">> Loaded 0 waypoints. DB table `waypoint_data` is empty!");
         LOG_INFO("server.loading", " ");
-        return;
+        return false;
     }
 
     uint32 count = 0;
@@ -97,6 +96,7 @@ void WaypointMgr::Load()
 
     LOG_INFO("server.loading", ">> Loaded {} waypoints in {} ms", count, GetMSTimeDiffToNow(oldMSTime));
     LOG_INFO("server.loading", " ");
+    return true;
 }
 
 void WaypointMgr::LoadWaypointAddons()

@@ -30,8 +30,8 @@ public:
     // Attempts to reload a single path from database
     void ReloadPath(uint32 id);
 
-    // Loads all paths from database, replacing the loaded ones
-    void Load();
+    // Loads all paths from database, replacing the loaded ones. If the query returns nothing, keeps them and returns false
+    bool Load();
 
     // Loads additional path data for waypoints from database. Should only be called right after Load().
     void LoadWaypointAddons();
