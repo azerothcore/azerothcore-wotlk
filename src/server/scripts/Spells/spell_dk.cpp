@@ -1440,10 +1440,15 @@ class spell_dk_death_coil : public SpellScript
         Unit* caster = GetCaster();
         if (Unit* target = GetExplTargetUnit())
         {
-            if (!caster->IsFriendlyTo(target) && !caster->isInFront(target))
-                return SPELL_FAILED_UNIT_NOT_INFRONT;
+            if (!caster->IsFriendlyTo(target))
+            {
+                if (!caster->IsValidAttackTarget(target))
+                    return SPELL_FAILED_BAD_TARGETS;
 
-            if (target->IsFriendlyTo(caster) && target->GetCreatureType() != CREATURE_TYPE_UNDEAD)
+                if (!caster->isInFront(target))
+                    return SPELL_FAILED_UNIT_NOT_INFRONT;
+            }
+            else if (target->GetCreatureType() != CREATURE_TYPE_UNDEAD || !caster->IsValidAssistTarget(target))
                 return SPELL_FAILED_BAD_TARGETS;
         }
         else

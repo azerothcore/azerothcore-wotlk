@@ -22,16 +22,25 @@
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "Define.h"
+#include "Field.h"
 #include "ObjectAccessor.h"
+#include "Player.h"
+#include "QueryResult.h"
 #include "ReputationMgr.h"
 #include "SharedDefines.h"
+#include "SpellAuraDefines.h"
+#include "SpellAuras.h"
+#include "SpellInfo.h"
 #include "TestCreature.h"
 #include "TestPlayer.h"
+#include "Unit.h"
 #include "UnitDefines.h"
 #include "UpdateFields.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include <cstdlib>
 #include <gtest/gtest.h>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -48,6 +57,44 @@ namespace
     constexpr uint32 FACTION_TEMPLATE_THRALLMAR_GUARD = 1668;
     constexpr uint32 FACTION_TEMPLATE_SPOREGGAR_NPC = 1707;
     constexpr uint32 FACTION_TEMPLATE_DARKMOON_GUARD = 1896;
+
+    constexpr uint32 SPELL_TEST_DISPEL_MAGIC = 527;
+    constexpr uint32 SPELL_TEST_MAGIC_BUFF = 99751;
+
+    class ReputationField : public ::Field
+    {
+    public:
+        ReputationField(void const* data, uint32 length, QueryResultFieldMetadata const* metadata)
+        {
+            SetMetadata(metadata);
+            SetByteValue(static_cast<char const*>(data), length);
+        }
+    };
+
+    // One row of character_reputation: faction, standing, flags
+    class ReputationRowResultSet : public PreparedResultSet
+    {
+    public:
+        ReputationRowResultSet(uint16 faction, int32 standing, uint16 flags)
+            : PreparedResultSet(nullptr, nullptr, 0, 0), _faction(faction), _standing(standing), _flags(flags)
+        {
+            m_fieldCount = 3;
+            m_rowCount = 1;
+            m_fieldMetadata.resize(3);
+            m_fieldMetadata[0].Type = DatabaseFieldTypes::Int16;
+            m_fieldMetadata[1].Type = DatabaseFieldTypes::Int32;
+            m_fieldMetadata[2].Type = DatabaseFieldTypes::Int16;
+            m_rows.resize(3);
+            m_rows[0] = ReputationField(&_faction, sizeof(_faction), &m_fieldMetadata[0]);
+            m_rows[1] = ReputationField(&_standing, sizeof(_standing), &m_fieldMetadata[1]);
+            m_rows[2] = ReputationField(&_flags, sizeof(_flags), &m_fieldMetadata[2]);
+        }
+
+    private:
+        uint16 _faction;
+        int32 _standing;
+        uint16 _flags;
+    };
 
     // Needs Faction.dbc and FactionTemplate.dbc from the client data (AC_DATA_DIR, set in CI).
     class PlayerNpcReactionTest : public IntegrationTestFixture
@@ -239,4 +286,94 @@ TEST_F(PlayerNpcReactionTest, PlayerOwnedCreatureUsesOwnerReputationReaction)
     _player->GetReputationMgr().SetAtWar(bootyBay->reputationListID, true);
     EXPECT_EQ(pet->GetReactionTo(npc), REP_HOSTILE);
     EXPECT_TRUE(pet->IsValidAttackTarget(npc));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(PlayerNpcReactionTest, LoadFromDBClearsInitialAtWarForHiddenFactionAboveHostile)
+{
+    ReputationMgr& rep = _player->GetReputationMgr();
+    FactionEntry const* thrallmar = sFactionStore.AssertEntry(FACTION_ID_THRALLMAR);
+    TestCreature* thrallmarGrunt = CreateTestCreature(9818, 16580, FACTION_TEMPLATE_THRALLMAR_GUARD);
+
+    // Thrallmar starts Hated (-42000) and hidden; a saved row above Hostile with not-at-war must win over Initialize.
+    rep.LoadFromDB(std::make_shared<ReputationRowResultSet>(uint16(FACTION_ID_THRALLMAR), 42000, uint16(0)));
+    EXPECT_FALSE(rep.IsAtWar(thrallmar));
+    EXPECT_EQ(_player->GetReactionTo(thrallmarGrunt), REP_FRIENDLY);
+
+    // A saved row still at Hostile or lower keeps At War forced on.
+    rep.LoadFromDB(std::make_shared<ReputationRowResultSet>(uint16(FACTION_ID_THRALLMAR), 0, uint16(0)));
+    EXPECT_TRUE(rep.IsAtWar(thrallmar));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(PlayerNpcReactionTest, IgnoreReputationMakesNeutralReputationNpcAttackable)
+{
+    TestCreature* bootyBayNpc = CreateTestCreature(9819, 2858, FACTION_TEMPLATE_BOOTY_BAY_NPC);
+    TestCreature* pet = CreateTestCreature(9820, 416, FACTION_TEMPLATE_HUMAN);
+    pet->SetOwnerGUID(_player->GetGUID());
+    pet->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+    pet->SetControlledByPlayer(true);
+
+    EXPECT_FALSE(_player->IsValidAttackTarget(bootyBayNpc));
+    EXPECT_FALSE(bootyBayNpc->IsValidAttackTarget(_player));
+    EXPECT_FALSE(pet->IsValidAttackTarget(bootyBayNpc));
+
+    _player->SetUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION);
+    EXPECT_EQ(_player->GetReactionTo(bootyBayNpc), REP_NEUTRAL);
+    EXPECT_TRUE(_player->IsValidAttackTarget(bootyBayNpc));
+    EXPECT_TRUE(bootyBayNpc->IsValidAttackTarget(_player));
+    EXPECT_TRUE(pet->IsValidAttackTarget(bootyBayNpc));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(PlayerNpcReactionTest, DispellableAuraListFollowsPlayerReputationReaction)
+{
+    SpellDurationEntry duration{};
+    duration.Duration[0] = 30000;
+    duration.Duration[1] = 30000;
+    duration.Duration[2] = 30000;
+
+    std::unique_ptr<SpellInfo> dispelInfo = SpellInfoBuilder()
+        .WithId(SPELL_TEST_DISPEL_MAGIC)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_DISPEL)
+        .WithEffectImplicitTargets(EFFECT_0, TARGET_UNIT_TARGET_ANY)
+        .WithEffectMiscValue(EFFECT_0, DISPEL_MAGIC)
+        .BuildUnique();
+
+    std::unique_ptr<SpellInfo> magicBuff = SpellInfoBuilder()
+        .WithId(SPELL_TEST_MAGIC_BUFF)
+        .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY)
+        .BuildUnique();
+    magicBuff->Dispel = DISPEL_MAGIC;
+    magicBuff->DurationEntry = &duration;
+
+    TestCreature* sporeggarNpc = CreateTestCreature(9821, 17923, FACTION_TEMPLATE_SPOREGGAR_NPC);
+    TestCreature* bootyBayNpc = CreateTestCreature(9822, 2858, FACTION_TEMPLATE_BOOTY_BAY_NPC);
+    ASSERT_NE(sporeggarNpc->AddAura(magicBuff.get(), 1, sporeggarNpc), nullptr);
+    ASSERT_NE(bootyBayNpc->AddAura(magicBuff.get(), 1, bootyBayNpc), nullptr);
+
+    // Peaceful Unfriendly reputation NPC is treated as friendly: positive magic buffs are not dispellable.
+    DispelChargesList list;
+    sporeggarNpc->GetDispellableAuraList(_player, SpellInfo::GetDispelMask(DISPEL_MAGIC), list, dispelInfo.get());
+    EXPECT_TRUE(list.empty());
+
+    // Declaring war makes the Unfriendly reputation NPC hostile: positive magic buffs become dispellable.
+    FactionEntry const* sporeggar = sFactionStore.AssertEntry(FACTION_ID_SPOREGGAR);
+    _player->GetReputationMgr().SetAtWar(sporeggar->reputationListID, true);
+    list.clear();
+    sporeggarNpc->GetDispellableAuraList(_player, SpellInfo::GetDispelMask(DISPEL_MAGIC), list, dispelInfo.get());
+    EXPECT_EQ(list.size(), 1u);
+
+    // Ignoring reputation treats a neutral reputation NPC as non-friendly for dispel too.
+    list.clear();
+    bootyBayNpc->GetDispellableAuraList(_player, SpellInfo::GetDispelMask(DISPEL_MAGIC), list, dispelInfo.get());
+    EXPECT_TRUE(list.empty());
+
+    _player->SetUnitFlag2(UNIT_FLAG2_IGNORE_REPUTATION);
+    list.clear();
+    bootyBayNpc->GetDispellableAuraList(_player, SpellInfo::GetDispelMask(DISPEL_MAGIC), list, dispelInfo.get());
+    EXPECT_EQ(list.size(), 1u);
+
+    sporeggarNpc->RemoveAllAuras();
+    bootyBayNpc->RemoveAllAuras();
 }

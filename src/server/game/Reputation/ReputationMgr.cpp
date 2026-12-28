@@ -615,9 +615,7 @@ void ReputationMgr::LoadFromDB(PreparedQueryResult result)
                 }
                 else                                        // DB not at war
                 {
-                    // allow remove if visible (and then not FACTION_FLAG_INVISIBLE_FORCED or FACTION_FLAG_HIDDEN)
-                    if (faction->Flags & FACTION_FLAG_VISIBLE)
-                        SetAtWar(faction, false);            // have internal checks for FACTION_FLAG_PEACE_FORCED
+                    SetAtWar(faction, false);
                 }
 
                 // set atWar for hostile
