@@ -18,6 +18,8 @@
 #include "AreaDefines.h"
 #include "CombatAI.h"
 #include "CreatureScript.h"
+#include "GameObjectAI.h"
+#include "GameObjectScript.h"
 #include "MoveSplineInit.h"
 #include "PassiveAI.h"
 #include "Player.h"
@@ -28,6 +30,8 @@
 #include "SpellAuras.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "TaskScheduler.h"
+#include "TemporarySummon.h"
 #include "Vehicle.h"
 
 enum eBKG
@@ -2541,6 +2545,1176 @@ class spell_cauldron_fluid_timer_aura : public AuraScript
     }
 };
 
+/*######
+## Banshee's Revenge (Quest 13142) - Overthane Balargarde outdoor encounter.
+##
+## The War Horn of Jotunheim owns the encounter: it summons Possessed Vardmadra, every participant registers with it,
+## and they resolve each other through it rather than by proximity. Vardmadra dies mid-event, so she cannot own it.
+## While the encounter runs the horn is not selectable, so a second player cannot start a second one beside it.
+######*/
+enum BansheesRevenge
+{
+    NPC_BALARGARDE                  = 31016,
+    NPC_POSSESSED_VARDMADRA         = 31029,
+    NPC_BALARGARDE_ELITE            = 31030,
+    NPC_SAFIRDRANG                  = 31050,
+    NPC_LICH_KING                   = 31083,
+    NPC_LADY_NIGHTSWOOD             = 31087,
+    NPC_HORN_BUNNY                  = 24110,
+
+    SOUND_WAR_HORN_OF_JOTUNHEIM     = 14969,
+    SOUND_LICH_KING_LAUGH           = 15714,
+    SOUND_PROTO_DRAKE_ROAR          = 13753,
+
+    EVENT_WAR_HORN_OF_JOTUNHEIM     = 20108,
+
+    QUEST_BANSHEES_REVENGE          = 13142,
+
+    SPELL_HEROIC_LEAP               = 60108,
+    SPELL_WHIRLWIND                 = 61076,
+    SPELL_FROSTBOLT                 = 15043,
+    SPELL_BLIZZARD                  = 61085,
+    SPELL_CAPTURE_GUID              = 52353,
+    SPELL_ATTACK_CAPTURED_GUID      = 52354,
+
+    SPELL_SAFIRDRANGS_CHILL         = 4020,
+    SPELL_SAFIRDRANGS_CHILL_AURA    = 4307,
+    SPELL_ETHEREAL_TELEPORT         = 34427,
+    SPELL_ICEBOUND_VISAGE           = 53274,
+    SPELL_SUICIDE                   = 51744,
+    SPELL_LK_SPECIAL_2H             = 42904,
+    SPELL_SUMMON_LADY_NIGHTSWOOD    = 58359,
+
+    SAY_BALARGARDE_TO_SAFIRDRANG    = 1,
+    SAY_BALARGARDE_TO_VARDMADRA_1   = 2,
+    SAY_BALARGARDE_TO_VARDMADRA_2   = 3,
+    SAY_BALARGARDE_CHILL            = 4,
+    SAY_BALARGARDE_KNEEL            = 5,
+    SAY_BALARGARDE_MY_LORD          = 6,
+    SAY_BALARGARDE_DIE_DOGS         = 7,
+    SAY_VARDMADRA_ARRIVE            = 0,
+    SAY_VARDMADRA_CHALLENGE         = 1,
+    SAY_VARDMADRA_MY_LORD           = 2,
+    SAY_VARDMADRA_BUT               = 3,
+    SAY_LK_HONOR_GUARD              = 0,
+    SAY_LK_VARDMADRA                = 1,
+    SAY_LK_DISGUISE                 = 2,
+    SAY_LK_CONTINUE                 = 3,
+    SAY_LK_FINISH_THEM              = 4,
+    SAY_LK_BESTED                   = 5,
+    SAY_LK_FROZEN_HEART             = 6,
+    SAY_NIGHTSWOOD_EMOTE            = 0,
+
+    // creature_summon_groups
+    GROUP_HORN_VARDMADRA            = 0,
+    GROUP_VARDMADRA_SAFIRDRANG      = 0,
+    GROUP_BALARGARDE_LICH_KING      = 0,
+
+    ACTION_START                    = 1,
+    ACTION_SAFIRDRANG_CHILL         = 2,
+    ACTION_SAFIRDRANG_DEPART        = 3,
+    ACTION_BALARGARDE_EXIT_VEHICLE  = 4,
+    ACTION_BALARGARDE_SALUTE        = 5,
+    ACTION_BALARGARDE_RESUME        = 6,
+    ACTION_LK_FINALE                = 7,
+    ACTION_VARDMADRA_KNEEL          = 8,
+    ACTION_VARDMADRA_REVEAL         = 9,
+    ACTION_NIGHTSWOOD_WATCH         = 10,
+    ACTION_NIGHTSWOOD_EXIT          = 11,
+    ACTION_CLEANUP_ENCOUNTER        = 12,
+    ACTION_WATCHERS_START           = 13,
+    ACTION_WATCHERS_TURN            = 14,
+
+    POINT_LK_CONFRONT               = 1,
+    POINT_LK_RETURN                 = 2,
+    POINT_LK_BODY                   = 3,
+    POINT_NIGHTSWOOD_WATCH          = 4,
+    POINT_SAFIRDRANG_ASCEND         = 5,
+    POINT_VARDMADRA_LAND            = 6,
+    POINT_VARDMADRA_INTRO           = 7,
+
+    GROUP_COMBAT                    = 1,
+    GROUP_WATCH                     = 2
+};
+
+// Registry slots on the horn, addressed through SetGUID / GetGUID.
+enum BansheesData
+{
+    DATA_HORN                       = 1,
+    DATA_SUMMONER                   = 2,
+    DATA_VARDMADRA                  = 3,
+    DATA_SAFIRDRANG                 = 4,
+    DATA_BALARGARDE                 = 5,
+    DATA_LICH_KING                  = 6,
+    DATA_NIGHTSWOOD                 = 7,
+    DATA_ADD_SUMMON                 = 8,
+    DATA_ELITE_INDEX                = 9,
+    DATA_WATCHER                    = 10
+};
+
+enum BansheesPaths
+{
+    PATH_SAFIRDRANG_INTRO           = 3105000,
+    PATH_SAFIRDRANG_DEPART          = 3105001,
+    PATH_LADY_NIGHTSWOOD            = 3108700,
+    PATH_ELITE_BASE                 = 3103000
+};
+
+// Copy of the creature_summon_groups row (31016, group 0): the Lich King walks back to where he appeared.
+Position const LichKingSpawnPos      = { 7088.768f, 4385.59f, 872.44836f, 4.468043f };
+Position const LichKingConfrontPos   = { 7094.104f, 4331.2217f, 871.60175f };
+Position const VardmadraIntroPos     = { 7094.5923f, 4326.246f, 879.7935f };
+Position const VardmadraLandPos      = { 7094.5923f, 4326.246f, 871.53937f };
+float const VardmadraIntroSpeed      = 12.0f;
+Position const NightswoodWatchPos    = { 7079.6f, 4301.017f, 874.3565f, 1.500983f };
+float const NightswoodWatchSpeed     = 16.0f;
+// She is summoned out of sight, under the floor beneath the body, until she rises to watch the duel.
+float const NightswoodSummonDepth    = 7.917f;
+float const LichKingCorpseDistance   = 8.0f;
+float const SafirdrangAscendHeight   = 10.0f;
+// Where he lands (vehicle_seat_addon of seat 2423), and the longest his dismount jump may take (VehicleSeat.dbc).
+Position const BalargardeLandPos     = { 7089.222f, 4354.0015f, 871.7763f, 4.563851f };
+float const BalargardeDismountTime   = 1.0f;
+// Long enough for one salute to play before his emote state is cleared.
+Milliseconds const SaluteDuration    = 1500ms;
+// Overthane's place on the saddle. The seat's own offset is zero (the client draws him on the saddle attachment),
+// which would leave his server position inside the drake and start his dismount from there.
+Position const BalargardeSeatOffset  = { 0.664071f, 0.1071015f, 10.393898f, 0.0f };
+uint8 const EliteCount               = 6;
+float const HornBunnyRange           = 10.0f;
+// The arena itself. Decides who counts as taking part, so that a player passing overhead neither holds the
+// encounter open nor gets dragged into it.
+float const EncounterRadius          = 60.0f;
+// Abandonment watchdog: no player this close for this many ticks, and the encounter tears itself down.
+float const AbandonRadius            = 200.0f;
+uint8 const AbandonTicksToCleanup    = 4;
+
+static Creature* BansheesGetParticipant(WorldObject const* me, ObjectGuid const& hornGuid, int32 id)
+{
+    if (GameObject* horn = ObjectAccessor::GetGameObject(*me, hornGuid))
+        return ObjectAccessor::GetCreature(*me, horn->AI()->GetGUID(id));
+
+    return nullptr;
+}
+
+/*######
+## Banshee's Revenge: go_war_horn_of_jotunheim (193028) - starts and owns the encounter
+######*/
+struct go_war_horn_of_jotunheim : public GameObjectAI
+{
+    go_war_horn_of_jotunheim(GameObject* go) : GameObjectAI(go) { }
+
+    bool GossipHello(Player* player, bool /*reportUse*/) override
+    {
+        if (_inProgress)
+            return true;
+
+        _summonerGuid = player->GetGUID();
+        return false;
+    }
+
+    void EventInform(uint32 eventId) override
+    {
+        if (eventId != EVENT_WAR_HORN_OF_JOTUNHEIM || _inProgress)
+            return;
+
+        _inProgress = true;
+        me->SetGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
+
+        // The horn blast plays from the bunny standing beside the horn.
+        _scheduler.Schedule(400ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* bunny = me->FindNearestCreature(NPC_HORN_BUNNY, HornBunnyRange))
+                bunny->PlayDistanceSound(SOUND_WAR_HORN_OF_JOTUNHEIM);
+        }).Schedule(800ms, [this](TaskContext /*context*/)
+        {
+            std::list<TempSummon*> summons;
+            me->SummonCreatureGroup(GROUP_HORN_VARDMADRA, &summons);
+            // Nothing else would make the horn usable again while players stay nearby.
+            if (summons.empty())
+            {
+                CleanupEncounter();
+                return;
+            }
+
+            for (TempSummon* vardmadra : summons)
+            {
+                Register(vardmadra, DATA_VARDMADRA);
+                vardmadra->AI()->DoAction(ACTION_START);
+            }
+        });
+
+        ScheduleAbandonWatchdog();
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        switch (id)
+        {
+            case DATA_VARDMADRA:  _vardmadraGuid = guid;        break;
+            case DATA_SAFIRDRANG: _safirdrangGuid = guid;       break;
+            case DATA_BALARGARDE: _balargardeGuid = guid;       break;
+            case DATA_LICH_KING:  _lichKingGuid = guid;         break;
+            case DATA_NIGHTSWOOD: _nightswoodGuid = guid;       break;
+            case DATA_ADD_SUMMON: _summonGuids.push_back(guid); break;
+            case DATA_WATCHER:    _watcherGuids.push_back(guid); break;
+            default: break;
+        }
+    }
+
+    ObjectGuid GetGUID(int32 id) const override
+    {
+        switch (id)
+        {
+            case DATA_HORN:       return me->GetGUID();
+            case DATA_SUMMONER:   return _summonerGuid;
+            case DATA_VARDMADRA:  return _vardmadraGuid;
+            case DATA_SAFIRDRANG: return _safirdrangGuid;
+            case DATA_BALARGARDE: return _balargardeGuid;
+            case DATA_LICH_KING:  return _lichKingGuid;
+            case DATA_NIGHTSWOOD: return _nightswoodGuid;
+            default: break;
+        }
+
+        return ObjectGuid::Empty;
+    }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_CLEANUP_ENCOUNTER:
+                CleanupEncounter();
+                break;
+            case ACTION_WATCHERS_START:
+                // One clock for every onlooker, so they all turn together.
+                _scheduler.Schedule(1700ms, GROUP_WATCH, [this](TaskContext context)
+                {
+                    TurnWatchers();
+                    context.Repeat(3200ms);
+                });
+                break;
+            case ACTION_WATCHERS_TURN:
+                TurnWatchers();
+                break;
+            default:
+                break;
+        }
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    // File a participant under `id` (0 for the elites, only ever addressed as a group) and hand it the horn. Active,
+    // because the flight paths and the Lich King interlude run well past the grids the players keep loaded.
+    void Register(Creature* summon, int32 id)
+    {
+        if (id)
+            SetGUID(summon->GetGUID(), id);
+
+        SetGUID(summon->GetGUID(), DATA_ADD_SUMMON);
+        summon->setActive(true);
+        summon->AI()->SetGUID(me->GetGUID(), DATA_HORN);
+    }
+
+    // Balargarde holds the floor, except while the Lich King interrupts the duel and once Balargarde has fallen.
+    // Onlookers still in flight, or kneeling, are left alone.
+    void TurnWatchers()
+    {
+        Creature* balargarde = ObjectAccessor::GetCreature(*me, _balargardeGuid);
+        Creature* lichKing = ObjectAccessor::GetCreature(*me, _lichKingGuid);
+        Creature* target = balargarde;
+        if (lichKing && (!balargarde || !balargarde->IsAlive() || balargarde->HasUnitFlag(UNIT_FLAG_IMMUNE)))
+            target = lichKing;
+
+        if (!target)
+            return;
+
+        for (ObjectGuid const& guid : _watcherGuids)
+            if (Creature* watcher = ObjectAccessor::GetCreature(*me, guid))
+                if (watcher->IsAlive() && !watcher->isMoving() && watcher->getStandState() == UNIT_STAND_STATE_STAND)
+                    watcher->SetFacingToObject(target);
+    }
+
+    void CleanupEncounter()
+    {
+        _scheduler.CancelAll();
+
+        for (ObjectGuid const& guid : _summonGuids)
+            if (Creature* summon = ObjectAccessor::GetCreature(*me, guid))
+            {
+                summon->setActive(false);
+                summon->DespawnOrUnsummon();
+            }
+
+        _summonGuids.clear();
+        _watcherGuids.clear();
+        _vardmadraGuid.Clear();
+        _safirdrangGuid.Clear();
+        _balargardeGuid.Clear();
+        _lichKingGuid.Clear();
+        _nightswoodGuid.Clear();
+        _summonerGuid.Clear();
+
+        me->RemoveGameObjectFlag(GO_FLAG_NOT_SELECTABLE);
+        me->ResetDoorOrButton();
+        _inProgress = false;
+    }
+
+    // Nothing else tears the cast down if the players simply walk away: Balargarde is immune to them for the whole
+    // intro, so he never engages and never evades, and the summons carry no despawn timer of their own.
+    void ScheduleAbandonWatchdog()
+    {
+        _abandonTicks = 0;
+        _scheduler.Schedule(30s, [this](TaskContext context)
+        {
+            if (me->SelectNearestPlayer(AbandonRadius))
+                _abandonTicks = 0;
+            else if (++_abandonTicks >= AbandonTicksToCleanup)
+            {
+                CleanupEncounter();
+                return;
+            }
+
+            context.Repeat();
+        });
+    }
+
+    TaskScheduler _scheduler;
+    ObjectGuid _summonerGuid;
+    ObjectGuid _vardmadraGuid;
+    ObjectGuid _safirdrangGuid;
+    ObjectGuid _balargardeGuid;
+    ObjectGuid _lichKingGuid;
+    ObjectGuid _nightswoodGuid;
+    GuidVector _summonGuids;
+    GuidVector _watcherGuids;
+    bool _inProgress = false;
+    uint8 _abandonTicks = 0;
+};
+
+// Shared plumbing: which horn this creature belongs to, and how to reach the rest of the encounter.
+struct BansheesParticipantAI : public ScriptedAI
+{
+    BansheesParticipantAI(Creature* creature) : ScriptedAI(creature) { }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        if (id == DATA_HORN)
+            _hornGuid = guid;
+    }
+
+    ObjectGuid GetGUID(int32 id) const override
+    {
+        return id == DATA_HORN ? _hornGuid : ObjectGuid::Empty;
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        scheduler.Update(diff);
+    }
+
+protected:
+    Creature* GetParticipant(int32 id) const { return BansheesGetParticipant(me, _hornGuid, id); }
+
+    Player* GetSummoner() const
+    {
+        if (GameObject* horn = ObjectAccessor::GetGameObject(*me, _hornGuid))
+            return ObjectAccessor::GetPlayer(*me, horn->AI()->GetGUID(DATA_SUMMONER));
+
+        return nullptr;
+    }
+
+    void NotifyHorn(int32 action) const
+    {
+        if (GameObject* horn = ObjectAccessor::GetGameObject(*me, _hornGuid))
+            horn->AI()->DoAction(action);
+    }
+
+    // Join the horn's shared facing clock.
+    void JoinWatchers() const
+    {
+        if (GameObject* horn = ObjectAccessor::GetGameObject(*me, _hornGuid))
+            horn->AI()->SetGUID(me->GetGUID(), DATA_WATCHER);
+    }
+
+    // File a summon with the horn under `id` (0 for the elites) and hand it the horn.
+    void RegisterSummon(Creature* summon, int32 id = 0) const
+    {
+        GameObject* horn = ObjectAccessor::GetGameObject(*me, _hornGuid);
+        if (!horn)
+            return;
+
+        if (id)
+            horn->AI()->SetGUID(summon->GetGUID(), id);
+
+        horn->AI()->SetGUID(summon->GetGUID(), DATA_ADD_SUMMON);
+        summon->setActive(true);
+        summon->AI()->SetGUID(_hornGuid, DATA_HORN);
+    }
+
+    void FaceParticipant(int32 id)
+    {
+        if (Creature* target = GetParticipant(id))
+            me->SetFacingToObject(target);
+    }
+
+    // The onlookers keep turning to whoever holds the floor, roughly every three seconds.
+    void StartWatching()
+    {
+        scheduler.Schedule(0s, [this](TaskContext context)
+        {
+            if (Creature* target = GetParticipant(GetWatchTarget()))
+                me->SetFacingToObject(target);
+
+            context.Repeat(3200ms);
+        });
+    }
+
+    // Balargarde holds the floor, except while the Lich King interrupts the duel and once Balargarde has fallen.
+    int32 GetWatchTarget() const
+    {
+        Creature* balargarde = GetParticipant(DATA_BALARGARDE);
+        bool lichKingHasFloor = !balargarde || !balargarde->IsAlive() || balargarde->HasUnitFlag(UNIT_FLAG_IMMUNE);
+        return lichKingHasFloor && GetParticipant(DATA_LICH_KING) ? DATA_LICH_KING : DATA_BALARGARDE;
+    }
+
+    ObjectGuid _hornGuid;
+};
+
+/*######
+## Banshee's Revenge: npc_bansheesrevenge_vardmadra (31029) - announces the challenge, kneels to the Lich King
+######*/
+struct npc_bansheesrevenge_vardmadra : public BansheesParticipantAI
+{
+    npc_bansheesrevenge_vardmadra(Creature* creature) : BansheesParticipantAI(creature) { }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_START:
+                StartIntro();
+                break;
+            case ACTION_VARDMADRA_KNEEL:
+                scheduler.CancelAll();
+                FaceParticipant(DATA_LICH_KING);
+                me->GetMotionMaster()->MovePoint(POINT_VARDMADRA_LAND, VardmadraLandPos, FORCED_MOVEMENT_WALK);
+                break;
+            case ACTION_VARDMADRA_REVEAL:
+                // The body stays until the Lich King leaves, well past the default corpse decay.
+                me->SetCorpseDelay(DAY);
+                DoCastSelf(SPELL_SUMMON_LADY_NIGHTSWOOD, true);
+                Talk(SAY_VARDMADRA_BUT);
+                DoCastSelf(SPELL_SUICIDE, true);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        switch (summon->GetEntry())
+        {
+            case NPC_SAFIRDRANG:
+                RegisterSummon(summon, DATA_SAFIRDRANG);
+                summon->AI()->DoAction(ACTION_START);
+                break;
+            case NPC_LADY_NIGHTSWOOD:
+                RegisterSummon(summon, DATA_NIGHTSWOOD);
+                break;
+            default:
+                RegisterSummon(summon);
+                break;
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type != POINT_MOTION_TYPE)
+            return;
+
+        if (id == POINT_VARDMADRA_INTRO)
+        {
+            JoinWatchers();
+            NotifyHorn(ACTION_WATCHERS_START);
+        }
+        else if (id == POINT_VARDMADRA_LAND)
+        {
+            me->SetDisableGravity(false);
+            me->SetAnimTier(AnimTier::Ground);
+            me->SetStandState(UNIT_STAND_STATE_KNEEL);
+            // She faces the Lich King again on landing and holds it, kneeling, until she dies.
+            FaceParticipant(DATA_LICH_KING);
+        }
+    }
+
+private:
+    void StartIntro()
+    {
+        me->GetMotionMaster()->MovePoint(POINT_VARDMADRA_INTRO, VardmadraIntroPos, FORCED_MOVEMENT_NONE,
+            VardmadraIntroSpeed);
+        me->SummonCreatureGroup(GROUP_VARDMADRA_SAFIRDRANG);
+        LaunchElite(6);
+
+        scheduler.Schedule(2500ms, [this](TaskContext /*context*/)
+        {
+            LaunchElite(1);
+            LaunchElite(2);
+        }).Schedule(4s, [this](TaskContext /*context*/)
+        {
+            LaunchElite(3);
+            LaunchElite(4);
+            Talk(SAY_VARDMADRA_ARRIVE);
+        }).Schedule(12200ms, [this](TaskContext /*context*/)
+        {
+            LaunchElite(5);
+        });
+    }
+
+    // Elite n is creature_summon_groups group n and flies path PATH_ELITE_BASE + n.
+    void LaunchElite(uint8 index)
+    {
+        std::list<TempSummon*> summons;
+        me->SummonCreatureGroup(index, &summons);
+        for (TempSummon* elite : summons)
+            elite->AI()->SetData(DATA_ELITE_INDEX, index);
+    }
+};
+
+/*######
+## Banshee's Revenge: npc_bansheesrevenge_overthane (31016)
+######*/
+struct npc_bansheesrevenge_overthane : public BansheesParticipantAI
+{
+    npc_bansheesrevenge_overthane(Creature* creature) : BansheesParticipantAI(creature)
+    {
+        scheduler.SetValidator([this]
+        {
+            return !me->HasUnitState(UNIT_STATE_CASTING);
+        });
+    }
+
+    void InitializeAI() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        BansheesParticipantAI::InitializeAI();
+    }
+
+    void Reset() override
+    {
+        scheduler.CancelGroup(GROUP_COMBAT);
+        _chillYelled = false;
+    }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_START:
+                if (Player* summoner = GetSummoner())
+                    DoCast(summoner, SPELL_CAPTURE_GUID, true);
+                break;
+            case ACTION_BALARGARDE_EXIT_VEHICLE:
+                // vehicle_seat_addon puts him on the arena floor.
+                Dismount();
+                Talk(SAY_BALARGARDE_TO_VARDMADRA_2);
+                RunPreFight();
+                break;
+            case ACTION_BALARGARDE_SALUTE:
+                // Retail sends a one-shot emote, which the 3.3.5a client does not play on a unit flagged immune; the
+                // emote state it does play, so set it for one salute.
+                _kneeling = false;
+                me->SetStandState(UNIT_STAND_STATE_STAND);
+                me->SetEmoteState(EMOTE_ONESHOT_SALUTE);
+                _sceneScheduler.Schedule(SaluteDuration, [this](TaskContext /*context*/)
+                {
+                    me->ClearEmoteState();
+                });
+                break;
+            case ACTION_BALARGARDE_RESUME:
+                ResumeCombat();
+                break;
+            default:
+                break;
+        }
+    }
+
+    void JustSummoned(Creature* summon) override
+    {
+        if (summon->GetEntry() == NPC_LICH_KING)
+            RegisterSummon(summon, DATA_LICH_KING);
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        ScheduleCombatEvents(false);
+    }
+
+    void DamageTaken(Unit* /*attacker*/, uint32& damage, DamageEffectType /*damageType*/,
+                     SpellSchoolMask /*damageSchoolMask*/) override
+    {
+        if (_interludeStarted)
+            return;
+
+        uint32 const minHealth = me->CountPctFromMaxHealth(50);
+        if (me->GetHealth() > minHealth && damage >= me->GetHealth() - minHealth)
+        {
+            damage = me->GetHealth() - minHealth;
+            StartInterlude();
+        }
+    }
+
+    void JustDied(Unit* /*killer*/) override
+    {
+        _phaseInterlude = false;
+        scheduler.CancelAll();
+        _sceneScheduler.CancelAll();
+
+        if (Creature* lichKing = GetParticipant(DATA_LICH_KING))
+            lichKing->AI()->DoAction(ACTION_LK_FINALE);
+
+        NotifyHorn(ACTION_WATCHERS_TURN);
+
+        if (Creature* safirdrang = GetParticipant(DATA_SAFIRDRANG))
+            safirdrang->AI()->DoAction(ACTION_SAFIRDRANG_DEPART);
+
+        if (Creature* nightswood = GetParticipant(DATA_NIGHTSWOOD))
+            nightswood->AI()->DoAction(ACTION_NIGHTSWOOD_EXIT);
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        if (_phaseInterlude)
+            return;
+
+        if (RepullNearbyPlayers())
+            return;
+
+        ScriptedAI::EnterEvadeMode(why);
+        NotifyHorn(ACTION_CLEANUP_ENCOUNTER);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        scheduler.Update(diff);
+        _sceneScheduler.Update(diff);
+
+        // Spells landing on him stand him up; he stays down until the salute.
+        if (_kneeling && me->getStandState() != UNIT_STAND_STATE_KNEEL)
+            me->SetStandState(UNIT_STAND_STATE_KNEEL);
+
+        if (_phaseInterlude || !UpdateVictim())
+            return;
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    // AC times the exit spline at his run speed, close to three seconds from the saddle. Retail's has no duration
+    // and leaves the jump to the client, which the seat caps at a second: run fast enough for the exit spline to fit
+    // that second, then back to his own speed.
+    void Dismount()
+    {
+        float const speedRate = me->GetSpeedRate(MOVE_RUN);
+        float const dismountSpeed = me->GetExactDist(&BalargardeLandPos) / BalargardeDismountTime;
+        me->SetSpeedRate(MOVE_RUN, dismountSpeed / baseMoveSpeed[MOVE_RUN]);
+        me->ExitVehicle(nullptr, true);
+        me->SetSpeedRate(MOVE_RUN, speedRate);
+    }
+
+    void RunPreFight()
+    {
+        scheduler.Schedule(1600ms, [this](TaskContext /*context*/)
+        {
+            FaceParticipant(DATA_VARDMADRA);
+        }).Schedule(4850ms, [this](TaskContext /*context*/)
+        {
+            me->HandleEmoteCommand(EMOTE_ONESHOT_TALK_NO_SHEATHE);
+        }).Schedule(11350ms, [this](TaskContext /*context*/)
+        {
+            me->HandleEmoteCommand(EMOTE_ONESHOT_ROAR);
+        }).Schedule(13400ms, [this](TaskContext /*context*/)
+        {
+            Engage();
+        });
+    }
+
+    // 52354 attacks whoever 52353 captured on spawn: the player who blew the horn.
+    void Engage()
+    {
+        DoCastSelf(SPELL_ATTACK_CAPTURED_GUID, true);
+        me->SetHomePosition(me->GetPosition());
+        me->SetImmuneToPC(false);
+        me->SetReactState(REACT_AGGRESSIVE);
+
+        Player* target = GetSummoner();
+        if (!target || !target->IsAlive() || !me->IsWithinDistInMap(target, EncounterRadius))
+            target = me->SelectNearestPlayer(EncounterRadius);
+
+        if (target)
+            AttackStart(target);
+    }
+
+    void ScheduleCombatEvents(bool resumed)
+    {
+        scheduler.CancelGroup(GROUP_COMBAT);
+
+        scheduler.Schedule(resumed ? 0s : 13s, GROUP_COMBAT, [this](TaskContext context)
+        {
+            DoCastSelf(SPELL_WHIRLWIND);
+            context.Repeat(30s);
+        }).Schedule(resumed ? 0s : 10s, GROUP_COMBAT, [this](TaskContext context)
+        {
+            DoCastVictim(SPELL_HEROIC_LEAP);
+            context.Repeat(10s);
+        }).Schedule(resumed ? 1700ms : 6500ms, GROUP_COMBAT, [this](TaskContext context)
+        {
+            DoCastVictim(SPELL_FROSTBOLT);
+            context.Repeat(8s);
+        }).Schedule(resumed ? 8s : 7s, GROUP_COMBAT, [this](TaskContext context)
+        {
+            if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0))
+                DoCast(target, SPELL_BLIZZARD);
+
+            context.Repeat(15s);
+        }).Schedule(resumed ? 6500ms : 9500ms, GROUP_COMBAT, [this](TaskContext context)
+        {
+            if (!_chillYelled)
+            {
+                _chillYelled = true;
+                Talk(SAY_BALARGARDE_CHILL);
+            }
+
+            if (Creature* safirdrang = GetParticipant(DATA_SAFIRDRANG))
+                safirdrang->AI()->DoAction(ACTION_SAFIRDRANG_CHILL);
+
+            context.Repeat(13s, 14s);
+        });
+    }
+
+    void StartInterlude()
+    {
+        _interludeStarted = true;
+        _phaseInterlude = true;
+        scheduler.CancelGroup(GROUP_COMBAT);
+
+        // Whirlwind keeps spinning through the interlude; only the attack stops.
+        me->AttackStop();
+        me->GetMotionMaster()->Clear();
+        me->GetMotionMaster()->MoveIdle();
+        me->SetReactState(REACT_PASSIVE);
+        // The flag is what the client shows (sniffed); the school immunity is what makes him take no damage.
+        me->SetUnitFlag(UNIT_FLAG_IMMUNE);
+        me->ApplySpellImmune(0, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_ALL, true);
+        Talk(SAY_BALARGARDE_KNEEL);
+
+        std::list<TempSummon*> summons;
+        me->SummonCreatureGroup(GROUP_BALARGARDE_LICH_KING, &summons);
+        if (summons.empty())
+        {
+            // Without the Lich King nothing ever advances the interlude, and EnterEvadeMode short-circuits on it: the
+            // boss would sit at 50% immune to everything. Undo it and carry on fighting instead.
+            ResumeCombat();
+            return;
+        }
+
+        for (TempSummon* lichKing : summons)
+            lichKing->AI()->DoAction(ACTION_START);
+
+        // He kneels to the Lich King and holds it until his salute (video from the era; the one sniff, a later
+        // client, stands him straight back up). On its own scheduler: the combat one waits out any cast.
+        _sceneScheduler.Schedule(2550ms, [this](TaskContext /*context*/)
+        {
+            FaceParticipant(DATA_LICH_KING);
+            _kneeling = true;
+            me->SetStandState(UNIT_STAND_STATE_KNEEL);
+        });
+    }
+
+    void ResumeCombat()
+    {
+        _phaseInterlude = false;
+        _kneeling = false;
+        me->SetStandState(UNIT_STAND_STATE_STAND);
+        me->RemoveUnitFlag(UNIT_FLAG_IMMUNE);
+        me->ApplySpellImmune(0, IMMUNITY_SCHOOL, SPELL_SCHOOL_MASK_ALL, false);
+        me->SetReactState(REACT_AGGRESSIVE);
+        Talk(SAY_BALARGARDE_DIE_DOGS);
+
+        RepullNearbyPlayers();
+        if (Unit* target = SelectTarget(SelectTargetMethod::MaxThreat, 0))
+            AttackStart(target);
+
+        ScheduleCombatEvents(true);
+    }
+
+    // Only players actually taking part keep the encounter alive. Anyone else in range - someone questing at
+    // Jotunheim, a flyer passing over - would take threat and block the reset for good.
+    bool RepullNearbyPlayers()
+    {
+        std::vector<Player*> participants;
+        Map::PlayerList const& players = me->GetMap()->GetPlayers();
+        for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+            if (Player* player = itr->GetSource())
+                if (player->IsAlive() && !player->IsGameMaster() && me->IsValidAttackTarget(player)
+                    && me->IsWithinDistInMap(player, EncounterRadius)
+                    && (player->GetQuestStatus(QUEST_BANSHEES_REVENGE) == QUEST_STATUS_INCOMPLETE
+                        || player->IsInCombatWith(me)))
+                    participants.push_back(player);
+
+        if (participants.empty())
+            return false;
+
+        me->SetHomePosition(me->GetPosition());
+        for (Player* player : participants)
+            DoAddThreat(player, 5.0f);
+
+        return true;
+    }
+
+    bool _interludeStarted = false;
+    bool _phaseInterlude = false;
+    bool _chillYelled = false;
+    bool _kneeling = false;
+    // The scripted scene, apart from the combat rotation and its wait on casts.
+    TaskScheduler _sceneScheduler;
+};
+
+/*######
+## Banshee's Revenge: npc_bansheesrevenge_safirdrang (31050) - proto-drake that carries Overthane
+######*/
+struct npc_bansheesrevenge_safirdrang : public BansheesParticipantAI
+{
+    npc_bansheesrevenge_safirdrang(Creature* creature) : BansheesParticipantAI(creature) { }
+
+    // Overthane rides in as this vehicle's accessory; whichever of the two arrives last files him with the horn.
+    void PassengerBoarded(Unit* passenger, int8 /*seatId*/, bool apply) override
+    {
+        if (!apply || passenger->GetEntry() != NPC_BALARGARDE)
+            return;
+
+        passenger->m_movementInfo.transport.pos.Relocate(BalargardeSeatOffset);
+        if (Vehicle* vehicle = me->GetVehicleKit())
+            vehicle->RelocatePassengers();
+
+        _balargardeGuid = passenger->GetGUID();
+        RegisterBalargarde();
+    }
+
+    void SetGUID(ObjectGuid const& guid, int32 id) override
+    {
+        BansheesParticipantAI::SetGUID(guid, id);
+        RegisterBalargarde();
+    }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_START:
+                if (Player* summoner = GetSummoner())
+                    DoCast(summoner, SPELL_CAPTURE_GUID, true);
+
+                scheduler.Schedule(7300ms, [this](TaskContext /*context*/)
+                {
+                    me->GetMotionMaster()->MoveWaypoint(PATH_SAFIRDRANG_INTRO, false);
+                });
+                break;
+            case ACTION_SAFIRDRANG_CHILL:
+                DoCastAOE(SPELL_SAFIRDRANGS_CHILL);
+                break;
+            case ACTION_SAFIRDRANG_DEPART:
+                scheduler.CancelAll();
+                me->PlayDistanceSound(SOUND_PROTO_DRAKE_ROAR);
+                me->GetMotionMaster()->MoveWaypoint(PATH_SAFIRDRANG_DEPART, false);
+                break;
+            default:
+                break;
+        }
+    }
+
+    void WaypointPathEnded(uint32 /*nodeId*/, uint32 pathId) override
+    {
+        if (pathId == PATH_SAFIRDRANG_INTRO)
+            RunIntroDialogue();
+        else if (pathId == PATH_SAFIRDRANG_DEPART)
+            me->DespawnOrUnsummon();
+    }
+
+private:
+    void RegisterBalargarde()
+    {
+        if (!_balargardeGuid || !_hornGuid)
+            return;
+
+        if (Creature* balargarde = ObjectAccessor::GetCreature(*me, _balargardeGuid))
+        {
+            RegisterSummon(balargarde, DATA_BALARGARDE);
+            balargarde->AI()->DoAction(ACTION_START);
+        }
+
+        _balargardeGuid.Clear();
+    }
+
+    void RunIntroDialogue()
+    {
+        scheduler.Schedule(700ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
+                balargarde->AI()->Talk(SAY_BALARGARDE_TO_SAFIRDRANG);
+        }).Schedule(7600ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* vardmadra = GetParticipant(DATA_VARDMADRA))
+                vardmadra->AI()->Talk(SAY_VARDMADRA_CHALLENGE);
+        }).Schedule(13600ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
+                balargarde->AI()->Talk(SAY_BALARGARDE_TO_VARDMADRA_1);
+        }).Schedule(20100ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
+                balargarde->AI()->DoAction(ACTION_BALARGARDE_EXIT_VEHICLE);
+        }).Schedule(25400ms, [this](TaskContext /*context*/)
+        {
+            me->GetMotionMaster()->MovePoint(POINT_SAFIRDRANG_ASCEND, me->GetPositionX(), me->GetPositionY(),
+                me->GetPositionZ() + SafirdrangAscendHeight, FORCED_MOVEMENT_WALK);
+            me->SetHomePosition(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + SafirdrangAscendHeight,
+                me->GetOrientation());
+            StartWatching();
+        });
+    }
+
+    ObjectGuid _balargardeGuid;
+};
+
+/*######
+## Banshee's Revenge: npc_bansheesrevenge_elite (31030) - vrykul elite, flies up to watch the fight
+######*/
+struct npc_bansheesrevenge_elite : public BansheesParticipantAI
+{
+    npc_bansheesrevenge_elite(Creature* creature) : BansheesParticipantAI(creature) { }
+
+    void SetData(uint32 type, uint32 data) override
+    {
+        if (type == DATA_ELITE_INDEX && data >= 1 && data <= EliteCount)
+            me->GetMotionMaster()->MoveWaypoint(PATH_ELITE_BASE + data, false);
+    }
+
+    void WaypointPathEnded(uint32 /*nodeId*/, uint32 /*pathId*/) override
+    {
+        JoinWatchers();
+    }
+};
+
+/*######
+## Banshee's Revenge: npc_bansheesrevenge_nightswood (31087) - the banshee unmasked, flees once Balargarde falls
+######*/
+struct npc_bansheesrevenge_nightswood : public BansheesParticipantAI
+{
+    npc_bansheesrevenge_nightswood(Creature* creature) : BansheesParticipantAI(creature) { }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_NIGHTSWOOD_WATCH:
+                me->GetMotionMaster()->MovePoint(POINT_NIGHTSWOOD_WATCH, NightswoodWatchPos, FORCED_MOVEMENT_NONE,
+                    NightswoodWatchSpeed);
+                break;
+            case ACTION_NIGHTSWOOD_EXIT:
+                Talk(SAY_NIGHTSWOOD_EMOTE);
+                scheduler.Schedule(2900ms, [this](TaskContext /*context*/)
+                {
+                    me->GetMotionMaster()->MoveWaypoint(PATH_LADY_NIGHTSWOOD, false);
+                });
+                break;
+            default:
+                break;
+        }
+    }
+
+    void WaypointPathEnded(uint32 /*nodeId*/, uint32 pathId) override
+    {
+        if (pathId == PATH_LADY_NIGHTSWOOD)
+            me->DespawnOrUnsummon();
+    }
+};
+
+/*######
+## Banshee's Revenge: npc_bansheesrevenge_lich_king (31083) - drives the interlude and the closing scene
+######*/
+struct npc_bansheesrevenge_lich_king : public BansheesParticipantAI
+{
+    npc_bansheesrevenge_lich_king(Creature* creature) : BansheesParticipantAI(creature) { }
+
+    void InitializeAI() override
+    {
+        me->SetReactState(REACT_PASSIVE);
+        BansheesParticipantAI::InitializeAI();
+    }
+
+    void DoAction(int32 action) override
+    {
+        switch (action)
+        {
+            case ACTION_START:
+                RunInterlude();
+                break;
+            case ACTION_LK_FINALE:
+                RunFinale();
+                break;
+            default:
+                break;
+        }
+    }
+
+    void MovementInform(uint32 type, uint32 id) override
+    {
+        if (type == POINT_MOTION_TYPE && id == POINT_LK_BODY)
+            RunOutro();
+    }
+
+private:
+    void RunInterlude()
+    {
+        DoCastSelf(SPELL_ETHEREAL_TELEPORT, true);
+        Talk(SAY_LK_HONOR_GUARD, 7400ms);
+        Talk(SAY_LK_CONTINUE, 43050ms);
+        Talk(SAY_LK_FINISH_THEM, 49550ms);
+
+        scheduler.Schedule(950ms, [this](TaskContext /*context*/)
+        {
+            DoCastSelf(SPELL_ICEBOUND_VISAGE, true);
+        }).Schedule(2750ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* vardmadra = GetParticipant(DATA_VARDMADRA))
+                vardmadra->AI()->DoAction(ACTION_VARDMADRA_KNEEL);
+
+            NotifyHorn(ACTION_WATCHERS_TURN);
+        }).Schedule(13900ms, [this](TaskContext /*context*/)
+        {
+            Talk(SAY_LK_VARDMADRA);
+            me->GetMotionMaster()->MovePoint(POINT_LK_CONFRONT, LichKingConfrontPos, FORCED_MOVEMENT_WALK);
+        }).Schedule(23650ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* vardmadra = GetParticipant(DATA_VARDMADRA))
+                vardmadra->AI()->Talk(SAY_VARDMADRA_MY_LORD);
+        }).Schedule(26850ms, [this](TaskContext /*context*/)
+        {
+            FaceParticipant(DATA_VARDMADRA);
+            Talk(SAY_LK_DISGUISE);
+        }).Schedule(33350ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* vardmadra = GetParticipant(DATA_VARDMADRA))
+                DoCast(vardmadra, SPELL_LK_SPECIAL_2H, true);
+        }).Schedule(34550ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* vardmadra = GetParticipant(DATA_VARDMADRA))
+                vardmadra->AI()->DoAction(ACTION_VARDMADRA_REVEAL);
+        }).Schedule(38150ms, [this](TaskContext /*context*/)
+        {
+            me->HandleEmoteCommand(EMOTE_ONESHOT_LAUGH);
+            me->PlayDistanceSound(SOUND_LICH_KING_LAUGH);
+        }).Schedule(41450ms, [this](TaskContext /*context*/)
+        {
+            FaceParticipant(DATA_BALARGARDE);
+        }).Schedule(46250ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
+                balargarde->AI()->Talk(SAY_BALARGARDE_MY_LORD);
+        }).Schedule(52800ms, [this](TaskContext /*context*/)
+        {
+            me->HandleEmoteCommand(EMOTE_ONESHOT_ROAR);
+        }).Schedule(56000ms, [this](TaskContext /*context*/)
+        {
+            me->GetMotionMaster()->MovePoint(POINT_LK_RETURN, LichKingSpawnPos, FORCED_MOVEMENT_WALK);
+        }).Schedule(60800ms, [this](TaskContext /*context*/)
+        {
+            if (Creature* nightswood = GetParticipant(DATA_NIGHTSWOOD))
+                nightswood->AI()->DoAction(ACTION_NIGHTSWOOD_WATCH);
+
+            if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
+                balargarde->AI()->DoAction(ACTION_BALARGARDE_SALUTE);
+        }).Schedule(64s, [this](TaskContext /*context*/)
+        {
+            if (Creature* balargarde = GetParticipant(DATA_BALARGARDE))
+                balargarde->AI()->DoAction(ACTION_BALARGARDE_RESUME);
+        });
+    }
+
+    // He walks to wherever Balargarde fell and stops short of the body.
+    void RunFinale()
+    {
+        scheduler.CancelAll();
+
+        Creature* corpse = GetParticipant(DATA_BALARGARDE);
+        if (!corpse)
+        {
+            RunOutro();
+            return;
+        }
+
+        Position pos = corpse->GetPosition();
+        corpse->MovePosition(pos, LichKingCorpseDistance, corpse->GetRelativeAngle(me));
+        me->GetMotionMaster()->MovePoint(POINT_LK_BODY, pos, FORCED_MOVEMENT_WALK);
+    }
+
+    void RunOutro()
+    {
+        if (Player* player = me->SelectNearestPlayer(EncounterRadius))
+            me->SetFacingToObject(player);
+
+        Talk(SAY_LK_BESTED);
+        Talk(SAY_LK_FROZEN_HEART, 8050ms);
+        scheduler.Schedule(16100ms, [this](TaskContext /*context*/)
+        {
+            DoCastSelf(SPELL_ETHEREAL_TELEPORT, true);
+        }).Schedule(17800ms, [this](TaskContext /*context*/)
+        {
+            // The horn resets and despawns everything still standing, this creature included.
+            NotifyHorn(ACTION_CLEANUP_ENCOUNTER);
+        });
+    }
+};
+
+// 4307 - Safirdrang's Chill: the frozen ground slows players only.
+class spell_safirdrangs_chill_aura : public AuraScript
+{
+    PrepareAuraScript(spell_safirdrangs_chill_aura);
+
+    bool CheckAreaTarget(Unit* target)
+    {
+        return target->IsPlayer();
+    }
+
+    void Register() override
+    {
+        DoCheckAreaTarget += AuraCheckAreaTargetFn(spell_safirdrangs_chill_aura::CheckAreaTarget);
+    }
+};
+
+// 58359 - Banshee's Revenge: Summon Lady Nightswood
+class spell_summon_lady_nightswood : public SpellScript
+{
+    PrepareSpellScript(spell_summon_lady_nightswood);
+
+    void SetDest(SpellDestination& dest)
+    {
+        dest.RelocateOffset({ 0.0f, 0.0f, -NightswoodSummonDepth, 0.0f });
+    }
+
+    void Register() override
+    {
+        OnDestinationTargetSelect += SpellDestinationTargetSelectFn(spell_summon_lady_nightswood::SetDest, EFFECT_0,
+            TARGET_DEST_CASTER);
+    }
+};
+
 void AddSC_icecrown()
 {
     new npc_black_knight_graveyard();
@@ -2566,4 +3740,13 @@ void AddSC_icecrown()
     RegisterCreatureAI(npc_plague_cauldron_ghoul);
     RegisterSpellScript(spell_cauldron_event_timer_aura);
     RegisterSpellScript(spell_cauldron_fluid_timer_aura);
+    RegisterGameObjectAI(go_war_horn_of_jotunheim);
+    RegisterCreatureAI(npc_bansheesrevenge_vardmadra);
+    RegisterCreatureAI(npc_bansheesrevenge_overthane);
+    RegisterCreatureAI(npc_bansheesrevenge_safirdrang);
+    RegisterCreatureAI(npc_bansheesrevenge_elite);
+    RegisterCreatureAI(npc_bansheesrevenge_nightswood);
+    RegisterCreatureAI(npc_bansheesrevenge_lich_king);
+    RegisterSpellScript(spell_safirdrangs_chill_aura);
+    RegisterSpellScript(spell_summon_lady_nightswood);
 }
