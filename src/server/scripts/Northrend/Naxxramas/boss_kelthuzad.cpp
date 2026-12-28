@@ -262,7 +262,7 @@ public:
             events.ScheduleEvent(EVENT_ENRAGE, 15min);
 
             // each alcove's soldiers, abominations and weaver come in one of 4 batches, 5.3 s apart
-            Milliseconds const firstBatch = randtime(500ms, 2200ms);
+            Milliseconds const firstBatch = randtime(RAID_MODE(500ms, 900ms), RAID_MODE(2200ms, 4700ms));
             for (uint8 group = 1; group <= PackSummonGroupCount; ++group)
             {
                 Milliseconds const batch = firstBatch + PackBatchGap * urand(0, PackBatchCount - 1);
