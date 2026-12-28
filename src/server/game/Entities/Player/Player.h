@@ -20,7 +20,6 @@
 
 #include "ArenaTeam.h"
 #include "Battleground.h"
-#include "CharacterCache.h"
 #include "CharmInfo.h"
 #include "CinematicMgr.h"
 #include "DatabaseEnvFwd.h"
@@ -1921,15 +1920,7 @@ public:
     void RemoveFromGroup(RemoveMethod method = GROUP_REMOVEMETHOD_DEFAULT) { RemoveFromGroup(GetGroup(), GetGUID(), method); }
     void SendUpdateToOutOfRangeGroupMembers();
 
-    void SetInGuild(uint32 GuildId)
-    {
-        SetUInt32Value(PLAYER_GUILDID, GuildId);
-        if (!GuildId)
-            SetUInt32Value(PLAYER_GUILD_TIMESTAMP, 0);
-
-        // xinef: update global storage
-        sCharacterCache->UpdateCharacterGuildId(GetGUID(), GetGuildId());
-    }
+    void SetInGuild(uint32 GuildId);
     void SetRank(uint8 rankId) { SetUInt32Value(PLAYER_GUILDRANK, rankId); }
     [[nodiscard]] uint8 GetRank() const { return uint8(GetUInt32Value(PLAYER_GUILDRANK)); }
     void SetGuildTimestamp(uint32 timestamp) { SetUInt32Value(PLAYER_GUILD_TIMESTAMP, timestamp); }

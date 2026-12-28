@@ -17108,6 +17108,16 @@ bool Player::IsInWhisperWhiteList(ObjectGuid guid)
     return false;
 }
 
+void Player::SetInGuild(uint32 GuildId)
+{
+    SetUInt32Value(PLAYER_GUILDID, GuildId);
+    if (!GuildId)
+        SetUInt32Value(PLAYER_GUILD_TIMESTAMP, 0);
+
+    // xinef: update global storage
+    sCharacterCache->UpdateCharacterGuildId(GetGUID(), GetGuildId());
+}
+
 Guild* Player::GetGuild() const
 {
     uint32 guildId = GetGuildId();
