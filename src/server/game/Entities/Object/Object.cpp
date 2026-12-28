@@ -81,7 +81,8 @@ namespace
 {
     inline void InvalidateUnitCollisionCacheIfNeeded(Object* obj, uint16 index, uint32 oldval, uint32 newval)
     {
-        if (index == UNIT_FIELD_NATIVEDISPLAYID || index == UNIT_FIELD_MOUNTDISPLAYID ||
+        if (index == OBJECT_FIELD_SCALE_X || index == UNIT_FIELD_COMBATREACH ||
+            index == UNIT_FIELD_NATIVEDISPLAYID || index == UNIT_FIELD_MOUNTDISPLAYID ||
             (index == UNIT_FIELD_FLAGS && ((oldval ^ newval) & UNIT_FLAG_MOUNT)))
             if (Unit* unit = obj->ToUnit())
                 unit->InvalidateCollisionCache();

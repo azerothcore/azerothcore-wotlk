@@ -39,6 +39,7 @@
 #include "gtest/gtest.h"
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -669,6 +670,19 @@ TEST_F(RelocationVmapTrimTest, CollisionCacheParityAndInvalidationAcrossAllMutat
     EXPECT_NE(creature->GetCollisionWidth(), widthBeforeReach);
     assertParity(creature);
     creature->SetFloatValue(UNIT_FIELD_COMBATREACH, DEFAULT_WORLD_OBJECT_SIZE * creature->GetObjectScale());
+    assertParity(creature);
+
+    // 2b. Raw integer writes (e.g. .debug setvalue) to OBJECT_FIELD_SCALE_X and UNIT_FIELD_COMBATREACH
+    float const heightBeforeRawScale = creature->GetCollisionHeight();
+    creature->SetUInt32Value(OBJECT_FIELD_SCALE_X, std::bit_cast<uint32>(1.5f));
+    EXPECT_NE(creature->GetCollisionHeight(), heightBeforeRawScale);
+    assertParity(creature);
+    float const widthBeforeRawReach = creature->GetCollisionWidth();
+    creature->SetUInt32Value(UNIT_FIELD_COMBATREACH, std::bit_cast<uint32>(5.25f));
+    EXPECT_FLOAT_EQ(creature->GetCollisionWidth(), 5.25f);
+    EXPECT_NE(creature->GetCollisionWidth(), widthBeforeRawReach);
+    assertParity(creature);
+    creature->UpdateUInt32Value(UNIT_FIELD_COMBATREACH, std::bit_cast<uint32>(DEFAULT_WORLD_OBJECT_SIZE * creature->GetObjectScale()));
     assertParity(creature);
 
     // 3. SetNativeDisplayId and direct SetUInt32Value/SetInt32Value on UNIT_FIELD_NATIVEDISPLAYID
