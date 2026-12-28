@@ -803,21 +803,24 @@ struct npc_power_spark : public NullCreatureAI
         _instance = me->GetInstanceScript();
         _checkTimer = 1000;
         _moveTimer = 0;
+        _stopped = false;
     }
 
     InstanceScript* _instance;
     uint16 _checkTimer;
     uint16 _moveTimer;
+    bool _stopped;
 
     void DoAction(int32 param) override
     {
         switch (param)
         {
         case ACTION_POWER_SPARK_FOLLOW:
+            _stopped = false;
             _moveTimer = 1;
             break;
         case ACTION_POWER_SPARK_STOP:
-            _moveTimer = 0;
+            _stopped = true;
             me->GetMotionMaster()->MoveIdle();
             me->DisableSpline();
             me->GetMotionMaster()->MovePoint(0, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 0.05f, FORCED_MOVEMENT_NONE, 7.0f);
@@ -868,19 +871,15 @@ struct npc_power_spark : public NullCreatureAI
         else
             _checkTimer -= diff;
 
+        if (_stopped)
+            return;
+
         if (_moveTimer <= diff)
         {
             if (_instance)
                 if (Creature* malygos = _instance->GetCreature(DATA_MALYGOS))
-                {
-                    if (malygos->HasAura(SPELL_VORTEX_1))
-                    {
-                        me->GetMotionMaster()->MoveIdle();
-                        _moveTimer = 2000;
-                        return;
-                    }
                     me->GetMotionMaster()->MovePoint(0, *malygos);
-                }
+
             _moveTimer = 2000;
         }
         else
