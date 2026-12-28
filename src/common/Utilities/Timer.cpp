@@ -54,7 +54,10 @@ namespace
         if (len > 0)
             return std::string(stackBuf, len);
 
-        std::size_t const maxBufSize = std::max<std::size_t>(4096, fmt.size() * 8 + 128);
+        constexpr std::size_t maxCap = 1024 * 1024;
+        std::size_t const maxBufSize = (fmt.size() >= maxCap / 64)
+            ? maxCap
+            : std::max<std::size_t>(65536, fmt.size() * 64 + 256);
         for (std::size_t bufSize = 256; bufSize <= maxBufSize; bufSize *= 2)
         {
             std::string out(bufSize, '\0');

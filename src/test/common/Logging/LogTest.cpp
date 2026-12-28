@@ -21,6 +21,7 @@
 #include <atomic>
 #include <boost/filesystem.hpp>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -173,9 +174,19 @@ TEST_F(LogFastPathTest, CloseResetsHighestLogLevel)
 
 TEST_F(LogFastPathTest, AppenderPrefixFormatting)
 {
+#ifdef PERFORMANCE_PROFILING
+    GTEST_SKIP() << "Logging macros are disabled under PERFORMANCE_PROFILING";
+#endif
+
     boost::filesystem::path const tempDir = boost::filesystem::temp_directory_path();
     std::string const fileName = boost::filesystem::unique_path("ac_log_out_%%%%-%%%%.log").string();
-    _logFilePath = (tempDir / fileName).string();
+
+    // Ensure an environment-overridden AC_LOGS_DIR exists before AppenderFile opens the file.
+    if (char const* envLogsDir = std::getenv("AC_LOGS_DIR"); envLogsDir && envLogsDir[0] != '\0')
+    {
+        boost::system::error_code ec;
+        boost::filesystem::create_directories(envLogsDir, ec);
+    }
 
     // Flags: 1 (timestamp) | 2 (loglevel) | 4 (filtertype) = 7
     LoadConfigText(
@@ -183,6 +194,8 @@ TEST_F(LogFastPathTest, AppenderPrefixFormatting)
         "Appender.TestFile = 2,6,7," + fileName + ",w\n"
         "Logger.root = 4,TestFile\n"
     );
+
+    _logFilePath = sLog->GetLogsDir() + fileName;
 
     LOG_INFO("entities.unit.ai", "hello {}", 42);
     LOG_DEBUG("entities.unit.ai", "suppressed {}", 99);

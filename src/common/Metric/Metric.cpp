@@ -94,8 +94,15 @@ bool Metric::Connect()
 
 void Metric::LoadFromConfigs()
 {
-    uint64 const generation = _configGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
     bool const newEnabled = sConfigMgr->GetOption<bool>("Metric.Enable", false);
+    uint64 generation = 0;
+    {
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        generation = _configGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
+        if (!newEnabled)
+            _enabled.store(false, std::memory_order_release);
+    }
+
     int32 updateInterval = sConfigMgr->GetOption<int32>("Metric.Interval", 1);
 
     if (updateInterval < 1)
@@ -126,7 +133,11 @@ void Metric::LoadFromConfigs()
 
     auto disableOnStrand = [this, generation]()
     {
-        _enabled.store(false, std::memory_order_release);
+        {
+            std::lock_guard<std::mutex> lock(_stateMutex);
+            _enabled.store(false, std::memory_order_release);
+        }
+
         if (_initialized && _strand && _ioContext && _batchTimer && !Acore::Asio::get_io_context(*_batchTimer).stopped())
         {
             Acore::Asio::post(*_ioContext, Acore::Asio::bind_executor(*_strand, [this, generation]()
@@ -134,7 +145,14 @@ void Metric::LoadFromConfigs()
                 if (generation != _configGeneration.load(std::memory_order_acquire))
                     return;
 
-                _enabled.store(false, std::memory_order_release);
+                {
+                    std::lock_guard<std::mutex> lock(_stateMutex);
+                    if (generation != _configGeneration.load(std::memory_order_acquire))
+                        return;
+
+                    _enabled.store(false, std::memory_order_release);
+                }
+
                 if (_batchTimer)
                     _batchTimer->cancel();
 
@@ -217,6 +235,13 @@ void Metric::LoadFromConfigs()
         if (_enabled.load(std::memory_order_acquire))
             return;
 
+        if (_dataStream)
+            static_cast<boost::asio::ip::tcp::iostream&>(GetDataStream()).close();
+
+        MetricData* staleData;
+        while (_queuedData.Dequeue(staleData))
+            delete staleData;
+
         _useV2 = cfg.UseV2;
         _hostname = std::move(cfg.Hostname);
         _port = std::move(cfg.Port);
@@ -225,8 +250,28 @@ void Metric::LoadFromConfigs()
         _bucket = std::move(cfg.Bucket);
         _token = std::move(cfg.Token);
 
-        _enabled.store(true, std::memory_order_release);
-        Connect();
+        if (!Connect())
+        {
+            ScheduleSend();
+            return;
+        }
+
+        bool committed = false;
+        {
+            std::lock_guard<std::mutex> lock(_stateMutex);
+            if (generation == _configGeneration.load(std::memory_order_acquire))
+            {
+                _enabled.store(true, std::memory_order_release);
+                committed = true;
+            }
+        }
+
+        if (!committed)
+        {
+            ScheduleSend();
+            return;
+        }
+
         ScheduleSend();
         ScheduleOverallStatusLog();
     };
@@ -401,8 +446,14 @@ void Metric::ScheduleSend()
 
 void Metric::Unload()
 {
-    uint64 const generation = _configGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
-    bool const wasEnabled = _enabled.exchange(false, std::memory_order_acq_rel);
+    uint64 generation = 0;
+    bool wasEnabled = false;
+    {
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        generation = _configGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
+        wasEnabled = _enabled.exchange(false, std::memory_order_acq_rel);
+    }
+
     _initialized = false;
 
     if (!_batchTimer)
@@ -434,7 +485,14 @@ void Metric::Unload()
             if (generation != _configGeneration.load(std::memory_order_acquire))
                 return;
 
-            _enabled.store(false, std::memory_order_release);
+            {
+                std::lock_guard<std::mutex> lock(_stateMutex);
+                if (generation != _configGeneration.load(std::memory_order_acquire))
+                    return;
+
+                _enabled.store(false, std::memory_order_release);
+            }
+
             if (_batchTimer)
                 _batchTimer->cancel();
 

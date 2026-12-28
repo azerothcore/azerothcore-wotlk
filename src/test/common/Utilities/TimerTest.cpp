@@ -15,8 +15,11 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Define.h"
+#include "Duration.h"
 #include "Timer.h"
 #include "gtest/gtest.h"
+#include <cstddef>
 #include <ctime>
 #include <iomanip>
 #include <limits>
@@ -73,6 +76,26 @@ TEST(TimerFormatTest, LongFormatFallsBackBeyondStackBuffer)
     Seconds const sample(1709164800);
     EXPECT_EQ(Acore::Time::TimeToTimestampStr(sample, longFmt),
         ReferenceFormatLocalTime(sample, longFmt.c_str()));
+
+    // Expanded output exceeding 4096 bytes must not be truncated or dropped;
+    // build expected output from std::strftime so Windows MSVC std::put_time %c differences do not skew the size check.
+    std::string const single = Acore::Time::TimeToTimestampStr(sample, "%c");
+    ASSERT_FALSE(single.empty());
+
+    std::size_t const repeatCount = (4096 / single.size()) + 10;
+    std::string hugeFmt;
+    std::string expected;
+    hugeFmt.reserve(repeatCount * 2);
+    expected.reserve(repeatCount * single.size());
+    for (std::size_t i = 0; i < repeatCount; ++i)
+    {
+        hugeFmt += "%c";
+        expected += single;
+    }
+
+    ASSERT_GT(expected.size(), 4096u);
+    EXPECT_EQ(Acore::Time::TimeToTimestampStr(sample, hugeFmt), expected);
+    EXPECT_EQ(Acore::Time::TimeToHumanReadable(sample, hugeFmt), expected);
 }
 
 TEST(TimerFormatTest, OutOfRangeTimestampHandledSafely)

@@ -373,13 +373,15 @@ TEST_F(MetricFastPathTest, ConcurrentProducersAndReloadToggle)
     sMetric->LoadFromConfigs();
     EXPECT_FALSE(Metric::IsEnabled());
 
-    std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    WriteAndLoadConfig(enabledCfg);
-    sMetric->LoadFromConfigs();
-
-    std::this_thread::sleep_for(std::chrono::milliseconds(15));
-    WriteAndLoadConfig(disabledCfg);
-    sMetric->LoadFromConfigs();
+    // Rapid enable immediately followed by disable must never leave metrics enabled
+    for (int r = 0; r < 5; ++r)
+    {
+        WriteAndLoadConfig(enabledCfg);
+        sMetric->LoadFromConfigs();
+        WriteAndLoadConfig(disabledCfg);
+        sMetric->LoadFromConfigs();
+        EXPECT_FALSE(Metric::IsEnabled());
+    }
 
     stopProducers.store(true, std::memory_order_release);
     for (std::thread& p : producers)

@@ -26,6 +26,7 @@
 #include <functional>
 #include <iosfwd>
 #include <memory> // NOTE: this import is NEEDED (even though some IDEs report it as unused)
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -89,6 +90,7 @@ private:
     static std::atomic<bool> _enabled;
     std::atomic<bool> _overallStatusTimerTriggered{ false };
     std::atomic<uint64> _configGeneration{ 0 };
+    std::mutex _stateMutex;
     bool _initialized = false;
     std::string _hostname;
     std::string _port;
