@@ -23,7 +23,7 @@
 #include "CharmInfo.h"
 #include "CinematicMgr.h"
 #include "DatabaseEnvFwd.h"
-#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "Duration.h"
 #include "EnumFlag.h"
 #include "GroupReference.h"

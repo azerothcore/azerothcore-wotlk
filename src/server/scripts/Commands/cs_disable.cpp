@@ -17,6 +17,7 @@
 
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DBCStores.h"
 #include "DisableMgr.h"
 #include "Language.h"
 #include "ObjectMgr.h"

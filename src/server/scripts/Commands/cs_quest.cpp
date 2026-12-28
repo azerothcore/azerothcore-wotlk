@@ -19,6 +19,7 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "ConditionMgr.h"
+#include "DBCStores.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "ObjectMgr.h"

@@ -16,6 +16,7 @@
  */
 
 #include "QuestDef.h"
+#include "DBCStores.h"
 #include "Formulas.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"

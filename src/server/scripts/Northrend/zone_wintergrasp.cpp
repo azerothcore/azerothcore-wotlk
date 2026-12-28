@@ -21,6 +21,7 @@
 #include "BattlefieldWG.h"
 #include "CombatAI.h"
 #include "CreatureScript.h"
+#include "DBCStores.h"
 #include "GameGraveyard.h"
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"

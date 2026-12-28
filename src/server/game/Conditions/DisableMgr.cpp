@@ -16,6 +16,7 @@
  */
 
 #include "DisableMgr.h"
+#include "DBCStores.h"
 #include "GameEventMgr.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvP.h"

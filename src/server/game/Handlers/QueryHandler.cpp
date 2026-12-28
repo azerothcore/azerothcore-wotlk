@@ -17,6 +17,7 @@
 
 #include "CharacterCache.h"
 #include "Common.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "Log.h"
 #include "MapMgr.h"
