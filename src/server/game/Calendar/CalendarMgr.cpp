@@ -177,6 +177,12 @@ void CalendarMgr::LoadFromDB()
             _freeInviteIds.push_back(i);
 }
 
+bool CalendarMgr::IsGuildSignup(CalendarEvent const& calendarEvent, CalendarInvite const& invite)
+{
+    return invite.GetSenderGUID() == invite.GetInviteeGUID() &&
+        IsEventGuildMember(calendarEvent, invite.GetInviteeGUID());
+}
+
 void CalendarMgr::AddEvent(CalendarEvent* calendarEvent, CalendarSendEventType sendType,
     CharacterDatabaseTransaction trans)
 {
@@ -692,7 +698,7 @@ void CalendarMgr::SendCalendarEventInvite(CalendarInvite const& invite)
     if (calendarEvent->GetCreatorGUID() == invitee)
         return;
 
-    bool isGuildSignup = invite.GetSenderGUID() == invitee && IsEventGuildMember(*calendarEvent, invitee);
+    bool isGuildSignup = IsGuildSignup(*calendarEvent, invite);
     Player* specialPlayer = isGuildSignup ? player : ObjectAccessor::FindConnectedPlayer(invite.GetSenderGUID());
     if (specialPlayer)
     {

@@ -320,6 +320,9 @@ public:
 
     uint32 GetPlayerNumPending(ObjectGuid guid);
 
+    // A member of the guild of the event signed up without being invited by somebody else
+    static bool IsGuildSignup(CalendarEvent const& calendarEvent, CalendarInvite const& invite);
+
     void AddEvent(CalendarEvent* calendarEvent, CalendarSendEventType sendType,
         CharacterDatabaseTransaction trans = nullptr);
     CalendarEventStore::iterator RemoveEvent(uint64 eventId, ObjectGuid remover);

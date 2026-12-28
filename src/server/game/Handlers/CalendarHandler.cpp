@@ -571,7 +571,7 @@ void WorldSession::HandleCalendarCopyEvent(WorldPacket& recvData)
                     continue;
                 }
 
-                if (!newEvent->IsGuildEvent() || invite->GetSenderGUID() != invite->GetInviteeGUID())
+                if (!CalendarMgr::IsGuildSignup(*newEvent, *invite))
                     invite->SetSenderGUID(guid);
 
                 if (invite->GetRank() == CALENDAR_RANK_OWNER)

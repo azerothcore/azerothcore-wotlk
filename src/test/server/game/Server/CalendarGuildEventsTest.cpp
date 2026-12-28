@@ -794,6 +794,22 @@ TEST_F(CalendarGuildEventsTest, SendEventInviteDoesNotMarkFormerGuildMemberAsSig
     EXPECT_EQ(pkt.Invitee, Member->GetGUID());
     EXPECT_EQ(pkt.InviteType, 0u);
     EXPECT_EQ(pkt.ClearPending, 1u);
+
+    // In a copy of the event the player is invited by the one who copies it
+    Officer->GetSession()->SetCalendarEventCreationCooldown(0);
+    WorldPacket copy(CMSG_CALENDAR_COPY_EVENT, 20);
+    copy << uint64(guildEv->GetEventId());
+    copy << uint64(0);
+    copy.AppendPackedTime(GameTime::GetGameTime().count() + 172800);
+    Officer->GetSession()->HandleCalendarCopyEvent(copy);
+    TrackNewEvents();
+
+    auto copies = PacketsFor(Officer, SMSG_CALENDAR_SEND_EVENT);
+    ASSERT_EQ(copies.size(), 1u);
+    CalendarInvite* copiedInvite = sCalendarMgr->GetEventInviteForPlayer(ParseSendEventHeader(copies[0]).EventId,
+        Member->GetGUID());
+    ASSERT_NE(copiedInvite, nullptr);
+    EXPECT_EQ(copiedInvite->GetSenderGUID(), Officer->GetGUID());
 }
 
 TEST_F(CalendarGuildEventsTest, CopyFullGuildEventRefusesOfficerWithoutInviteBeforeCooldown)
