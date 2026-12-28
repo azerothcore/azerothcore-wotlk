@@ -290,10 +290,15 @@ TEST_F(PetAIUpdateAlliesTest, LeavingTwoPlayerPartyClearsExMemberAndRestoresOwne
     // Disband the party and refresh allies while solo
     group.ClearMembers();
     AllyPet->m_autospells.push_back(ALLY_BUFF_SPELL_ID);
-    AllyPet->AI()->UpdateAI(ALLY_REFRESH_MS);
 
-    EXPECT_TRUE(Owner->HasAura(ALLY_BUFF_SPELL_ID));
+    // The owner has the buff already, so only the ex-member could get it
+    ASSERT_NE(AllyPet->AddAura(ALLY_BUFF_SPELL_ID, Owner), nullptr);
+    AllyPet->AI()->UpdateAI(ALLY_REFRESH_MS);
     EXPECT_FALSE(Teammate->HasAura(ALLY_BUFF_SPELL_ID));
+
+    Owner->RemoveAurasDueToSpell(ALLY_BUFF_SPELL_ID);
+    AllyPet->AI()->UpdateAI(ALLY_REFRESH_MS);
+    EXPECT_TRUE(Owner->HasAura(ALLY_BUFF_SPELL_ID));
 }
 
 // cppcheck-suppress syntaxError
