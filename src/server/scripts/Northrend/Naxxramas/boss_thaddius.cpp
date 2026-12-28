@@ -157,6 +157,7 @@ public:
             summons.DespawnAll();
             me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             me->SetImmuneToPC(false);
+            me->SetReactState(REACT_AGGRESSIVE);
             me->SetControlled(true, UNIT_STATE_ROOT);
             summonTimer = 0;
             reviveTimer = 0;
