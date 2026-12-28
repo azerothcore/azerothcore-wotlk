@@ -26,6 +26,7 @@
 #include "SpellInfo.h"
 #include "Unit.h"
 #include <functional>
+#include <optional>
 
 class Unit;
 class Player;
@@ -851,6 +852,7 @@ public:
     bool _spellTargetsSelected;
 
     [[nodiscard]] bool CanBeCarriedBySwing() const;
+    bool CheckEffectTarget(Unit const* target, uint32 eff, std::optional<bool>& defaultLosCache) const;
 
     bool _carriedBySwing = false;   // decided once, in prepare()
     std::function<void()> _spellGoCallback;

@@ -61,6 +61,7 @@
 #include <algorithm>
 #include <cmath>
 #include <G3D/g3dmath.h>
+#include <optional>
 #include <utility>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
@@ -2580,9 +2581,16 @@ int32 Spell::GetUnitTargetIndexForEffect(ObjectGuid const& target, SpellEffIndex
 void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*= true*/, bool implicit /*= true*/)
 {
     Unit* unitCaster = m_caster->ToUnit();
+    std::optional<bool> defaultLosCache;
     for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if (!m_spellInfo->Effects[effIndex].IsEffect() || !CheckEffectTarget(target, effIndex))
-            effectMask &= ~(1 << effIndex);
+    {
+        uint32 const effBit = 1u << effIndex;
+        if (!(effectMask & effBit))
+            continue;
+
+        if (!m_spellInfo->Effects[effIndex].IsEffect() || !CheckEffectTarget(target, effIndex, defaultLosCache))
+            effectMask &= ~effBit;
+    }
 
     // no effects left
     if (!effectMask)
@@ -2598,8 +2606,11 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
 
     // Check for effect immune skip if immuned
     for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if (target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
-            effectMask &= ~(1 << effIndex);
+    {
+        uint32 const effBit = 1u << effIndex;
+        if ((effectMask & effBit) && target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
+            effectMask &= ~effBit;
+    }
 
     ObjectGuid targetGUID = target->GetGUID();
 
@@ -9144,6 +9155,12 @@ CurrentSpellTypes Spell::GetCurrentContainer() const
 
 bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
 {
+    std::optional<bool> defaultLosCache;
+    return CheckEffectTarget(target, eff, defaultLosCache);
+}
+
+bool Spell::CheckEffectTarget(Unit const* target, uint32 eff, std::optional<bool>& defaultLosCache) const
+{
     Unit* unitCaster = m_caster->ToUnit();
     switch (m_spellInfo->Effects[eff].ApplyAuraName)
     {
@@ -9246,6 +9263,9 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
             break;
         default: // normal case
         {
+            if (defaultLosCache.has_value())
+                return *defaultLosCache;
+
             uint32 losChecks = LINEOFSIGHT_ALL_CHECKS;
             if (GameObject const* gobCaster = GetGameObjectCaster())
             {
@@ -9254,6 +9274,7 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
                 if (gobCaster->GetGOInfo()->IsIgnoringLOSChecks() ||
                     (gobCaster->GetGoType() == GAMEOBJECT_TYPE_TRAP && !gobCaster->GetOwnerGUID()))
                 {
+                    defaultLosCache = true;
                     return true;
                 }
 
@@ -9271,14 +9292,18 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
 
                     if (!target->IsWithinLOS(x, y, z, VMAP::ModelIgnoreFlags::M2, LineOfSightChecks(losChecks)))
                     {
+                        defaultLosCache = false;
                         return false;
                     }
                 }
                 else if (!m_caster->IsWithinLOSInMap(target, VMAP::ModelIgnoreFlags::M2, LineOfSightChecks(losChecks), GetLOSCollisionHeight()))
                 {
+                    defaultLosCache = false;
                     return false;
                 }
             }
+
+            defaultLosCache = true;
             break;
         }
     }
