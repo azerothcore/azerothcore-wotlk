@@ -93,7 +93,8 @@ enum Events
     EVENT_THADDIUS_ENTER_COMBAT         = 6,
     EVENT_THADDIUS_CHAIN_LIGHTNING      = 7,
     EVENT_THADDIUS_POLARITY_SHIFT       = 8,
-    EVENT_ALLOW_BALL_LIGHTNING          = 9
+    EVENT_ALLOW_BALL_LIGHTNING          = 9,
+    EVENT_THADDIUS_DESPAWN_COILS        = 10
 };
 
 enum Misc
@@ -154,7 +155,8 @@ public:
             BossAI::Reset();
             events.Reset();
             summons.DespawnAll();
-            me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+            me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+            me->SetImmuneToPC(false);
             me->SetControlled(true, UNIT_STATE_ROOT);
             summonTimer = 0;
             reviveTimer = 0;
@@ -242,21 +244,18 @@ public:
             if (reviveTimer)
             {
                 reviveTimer += diff;
-                if (reviveTimer >= 12000)
+                if (reviveTimer >= 11000)
                 {
-                    summons.DoForAllSummons([this](WorldObject* summon)
+                    summons.DoForAllSummons([](WorldObject* summon)
                     {
                         if (summon->GetEntry() == NPC_TESLA_COIL)
-                        {
                             summon->ToCreature()->AI()->Talk(EMOTE_TESLA_OVERLOAD);
-                            summon->ToCreature()->CastSpell(me, SPELL_SHOCK_VISUAL, true);
-                        }
                         else // Stalagg and Feugen only feign death; the overload finishes them off
                             summon->ToCreature()->KillSelf();
                     });
 
                     reviveTimer = 0;
-                    events.ScheduleEvent(EVENT_THADDIUS_INIT, 750ms);
+                    events.ScheduleEvent(EVENT_THADDIUS_INIT, 2200ms, 3500ms);
                 }
                 return;
             }
@@ -279,14 +278,27 @@ public:
             switch (events.ExecuteEvent())
             {
                 case EVENT_THADDIUS_INIT:
-                {
-                    me->RemoveAllAuras();
-                    me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                    summons.DoForAllSummons([](WorldObject* summon)
+                    summons.DoForAllSummons([this](WorldObject* summon)
                     {
                         if (summon->GetEntry() == NPC_TESLA_COIL)
-                            summon->ToCreature()->KillSelf();
+                            summon->ToCreature()->CastSpell(me, SPELL_SHOCK_VISUAL, true);
                     });
+
+                    me->RemoveAllAuras();
+                    // stays unselectable until he engages, and immune to players once the stun is gone; passive and
+                    // keeping combat so the threat entries this takes offline don't make him evade meanwhile
+                    me->SetReactState(REACT_PASSIVE);
+                    me->SetImmuneToPC(true, true);
+                    DoCastSelf(SPELL_THADDIUS_VISUAL_LIGHTNING, true);
+                    events.ScheduleEvent(EVENT_THADDIUS_ENTER_COMBAT, 1600ms);
+                    break;
+                case EVENT_THADDIUS_ENTER_COMBAT:
+                    Talk(SAY_AGGRO);
+                    me->SetReactState(REACT_AGGRESSIVE);
+                    me->SetControlled(false, UNIT_STATE_STUNNED);
+                    me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+                    me->SetImmuneToPC(false);
+                    me->SetControlled(false, UNIT_STATE_ROOT);
 
                     if (GameObject* go = me->FindNearestGameObject(GO_TESLA_COIL_LEFT, 100.0f))
                         go->SetGoState(GO_STATE_READY);
@@ -294,21 +306,15 @@ public:
                     if (GameObject* go = me->FindNearestGameObject(GO_TESLA_COIL_RIGHT, 100.0f))
                         go->SetGoState(GO_STATE_READY);
 
-                    DoCastSelf(SPELL_THADDIUS_VISUAL_LIGHTNING, true);
-                    events.ScheduleEvent(EVENT_THADDIUS_ENTER_COMBAT, 1s);
-                    break;
-                }
-                case EVENT_THADDIUS_ENTER_COMBAT:
-                    Talk(SAY_AGGRO);
-                    me->SetReactState(REACT_AGGRESSIVE);
-                    me->SetControlled(false, UNIT_STATE_STUNNED);
-                    me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-                    me->SetControlled(false, UNIT_STATE_ROOT);
-                    events.ScheduleEvent(EVENT_THADDIUS_CHAIN_LIGHTNING, 14s);
-                    events.ScheduleEvent(EVENT_THADDIUS_POLARITY_SHIFT, 20s);
+                    events.ScheduleEvent(EVENT_THADDIUS_DESPAWN_COILS, 5200ms);
+                    events.ScheduleEvent(EVENT_THADDIUS_CHAIN_LIGHTNING, 3600ms, 8500ms);
+                    events.ScheduleEvent(EVENT_THADDIUS_POLARITY_SHIFT, 10900ms);
                     events.ScheduleEvent(EVENT_ALLOW_BALL_LIGHTNING, 5s);
                     ScheduleEnrageTimer(SPELL_BERSERK, 6min);
                     return;
+                case EVENT_THADDIUS_DESPAWN_COILS:
+                    summons.DespawnEntry(NPC_TESLA_COIL);
+                    break;
                 case EVENT_THADDIUS_CHAIN_LIGHTNING:
                     if (me->HasUnitState(UNIT_STATE_CASTING))
                     {
@@ -317,9 +323,11 @@ public:
                         return;
                     }
 
-                    DoCastVictim(SPELL_CHAIN_LIGHTNING);
+                    if (Unit* target = SelectTarget(SelectTargetMethod::Random))
+                        DoCast(target, SPELL_CHAIN_LIGHTNING);
+
                     events.ScheduleEvent(EVENT_ALLOW_BALL_LIGHTNING, 1s);
-                    events.Repeat(15s);
+                    events.Repeat(3600ms, 10900ms);
                     break;
                 case EVENT_THADDIUS_POLARITY_SHIFT:
                     if (me->HasUnitState(UNIT_STATE_CASTING))
@@ -331,7 +339,7 @@ public:
 
                     DoCastAOE(SPELL_POLARITY_SHIFT);
                     events.ScheduleEvent(EVENT_ALLOW_BALL_LIGHTNING, 3s);
-                    events.Repeat(30s);
+                    events.Repeat(29s, 33s);
                     break;
                 case EVENT_ALLOW_BALL_LIGHTNING:
                     ballLightningEnabled = true;
