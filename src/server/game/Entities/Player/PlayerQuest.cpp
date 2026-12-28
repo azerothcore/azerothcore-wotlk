@@ -36,6 +36,7 @@
 #include "SpellMgr.h"
 #include "WorldSession.h"
 #include <algorithm>
+#include <cmath>
 #include <iterator>
 
 /*********************************************************/
@@ -1518,7 +1519,8 @@ uint32 Player::CalculateQuestRewardXP(Quest const* quest)
     uint32 xp = uint32(quest->XPValue(level) * GetQuestRate(quest->IsDFQuest()));
 
     // handle SPELL_AURA_MOD_XP_QUEST_PCT auras
-    xp *= GetTotalAuraMultiplier(SPELL_AURA_MOD_XP_QUEST_PCT);
+    if (int32 pct = GetTotalAuraModifier(SPELL_AURA_MOD_XP_QUEST_PCT))
+        xp = uint32(std::nearbyint(float(xp) * std::max(0.0f, 1.0f + float(pct) * 0.01f)));
 
     return xp;
 }
