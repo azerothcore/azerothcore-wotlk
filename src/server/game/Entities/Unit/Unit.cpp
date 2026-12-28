@@ -2519,9 +2519,13 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
         dmgInfo.ResistDamage(uint32(damageResisted));
     }
 
+    AuraEffectList const& schoolAbsorbs = victim->GetAuraEffectsByType(SPELL_AURA_SCHOOL_ABSORB);
+    bool const hasSchoolAbsorb = !schoolAbsorbs.empty();
+    bool const hasManaShield = victim->HasAuraType(SPELL_AURA_MANA_SHIELD);
+
     // Ignore Absorption Auras
-    float auraAbsorbMod = 0;
-    if (attacker)
+    float auraAbsorbMod = 0.0f;
+    if (attacker && dmgInfo.GetDamage() > 0 && (hasSchoolAbsorb || hasManaShield))
     {
         auraAbsorbMod = attacker->GetMaxPositiveAuraModifierByMiscMask(SPELL_AURA_MOD_TARGET_ABSORB_SCHOOL, schoolMask);
         auraAbsorbMod = std::max(auraAbsorbMod, float(attacker->GetMaxPositiveAuraModifier(SPELL_AURA_MOD_TARGET_ABILITY_ABSORB_SCHOOL, [spellInfo, schoolMask](AuraEffect const* aurEff)
@@ -2537,21 +2541,15 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
         RoundToInterval(auraAbsorbMod, 0.0f, 100.0f);
     }
 
-    // We're going to call functions which can modify content of the list during iteration over it's elements
-    // Let's copy the list so we can prevent iterator invalidation
-    AuraEffectList vSchoolAbsorbCopy(victim->GetAuraEffectsByType(SPELL_AURA_SCHOOL_ABSORB));
-    std::sort(vSchoolAbsorbCopy.begin(), vSchoolAbsorbCopy.end(), Acore::AbsorbAuraOrderPred());
-
-    // absorb without mana cost
-    for (AuraEffectList::iterator itr = vSchoolAbsorbCopy.begin(); (itr != vSchoolAbsorbCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
+    auto processSchoolAbsorb = [&](AuraEffect* absorbAurEff)
     {
-        AuraEffect* absorbAurEff = *itr;
         // Check if aura was removed during iteration - we don't need to work on such auras
         AuraApplication const* aurApp = absorbAurEff->GetBase()->GetApplicationOfTarget(victim->GetGUID());
         if (!aurApp)
-            continue;
+            return;
+
         if (!(absorbAurEff->GetMiscValue() & schoolMask))
-            continue;
+            return;
 
         // get amount which can be still absorbed by the aura
         int32 currentAbsorb = absorbAurEff->GetAmount();
@@ -2567,7 +2565,7 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
         currentAbsorb = tempAbsorb;
 
         if (defaultPrevented)
-            continue;
+            return;
 
         // absorb must be smaller than the damage itself
         currentAbsorb = RoundToInterval(currentAbsorb, 0, int32(dmgInfo.GetDamage()));
@@ -2589,219 +2587,309 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
             if (absorbAurEff->GetAmount() <= 0)
                 absorbAurEff->GetBase()->Remove(AURA_REMOVE_BY_ENEMY_SPELL);
         }
+    };
+
+    // absorb without mana cost
+    if (hasSchoolAbsorb && dmgInfo.GetDamage() > 0)
+    {
+        std::size_t const absorbCount = schoolAbsorbs.size();
+        if (absorbCount == 1)
+        {
+            processSchoolAbsorb(schoolAbsorbs.front());
+        }
+        else if (absorbCount <= 8)
+        {
+            std::array<AuraEffect*, 8> stackAbsorbs;
+            std::copy(schoolAbsorbs.begin(), schoolAbsorbs.end(), stackAbsorbs.begin());
+            std::sort(stackAbsorbs.begin(), stackAbsorbs.begin() + absorbCount, Acore::AbsorbAuraOrderPred());
+
+            for (std::size_t i = 0; i < absorbCount && dmgInfo.GetDamage() > 0; ++i)
+                processSchoolAbsorb(stackAbsorbs[i]);
+        }
+        else
+        {
+            // We're going to call functions which can modify content of the list during iteration over its elements
+            // Let's copy the list so we can prevent iterator invalidation
+            AuraEffectList vSchoolAbsorbCopy(schoolAbsorbs);
+            std::sort(vSchoolAbsorbCopy.begin(), vSchoolAbsorbCopy.end(), Acore::AbsorbAuraOrderPred());
+
+            for (AuraEffect* absorbAurEff : vSchoolAbsorbCopy)
+            {
+                if (dmgInfo.GetDamage() == 0)
+                    break;
+
+                processSchoolAbsorb(absorbAurEff);
+            }
+        }
     }
 
     // absorb by mana cost
-    AuraEffectList vManaShieldCopy(victim->GetAuraEffectsByType(SPELL_AURA_MANA_SHIELD));
-    for (AuraEffectList::const_iterator itr = vManaShieldCopy.begin(); (itr != vManaShieldCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
+    if (dmgInfo.GetDamage() > 0)
     {
-        AuraEffect* absorbAurEff = *itr;
-        // Check if aura was removed during iteration - we don't need to work on such auras
-        AuraApplication const* aurApp = absorbAurEff->GetBase()->GetApplicationOfTarget(victim->GetGUID());
-        if (!aurApp)
-            continue;
-        // check damage school mask
-        if (!(absorbAurEff->GetMiscValue() & schoolMask))
-            continue;
-
-        // get amount which can be still absorbed by the aura
-        int32 currentAbsorb = absorbAurEff->GetAmount();
-        // aura with infinite absorb amount - let the scripts handle absorbtion amount, set here to 0 for safety
-        if (currentAbsorb < 0)
-            currentAbsorb = 0;
-
-        uint32 tempAbsorb = currentAbsorb;
-
-        bool defaultPrevented = false;
-
-        absorbAurEff->GetBase()->CallScriptEffectManaShieldHandlers(absorbAurEff, aurApp, dmgInfo, tempAbsorb, defaultPrevented);
-        currentAbsorb = tempAbsorb;
-
-        if (defaultPrevented)
-            continue;
-
-        // absorb must be smaller than the damage itself
-        currentAbsorb = RoundToInterval(currentAbsorb, 0, int32(dmgInfo.GetDamage()));
-
-        // xinef: do this after absorb is rounded to damage...
-        AddPct(currentAbsorb, -auraAbsorbMod);
-
-        int32 manaReduction = currentAbsorb;
-
-        // lower absorb amount by talents
-        if (float manaMultiplier = absorbAurEff->GetSpellInfo()->Effects[absorbAurEff->GetEffIndex()].CalcValueMultiplier(absorbAurEff->GetCaster()))
-            manaReduction = int32(float(manaReduction) * manaMultiplier);
-
-        int32 manaTaken = -victim->ModifyPower(POWER_MANA, -manaReduction);
-
-        // take case when mana has ended up into account
-        currentAbsorb = currentAbsorb ? int32(float(currentAbsorb) * (float(manaTaken) / float(manaReduction))) : 0;
-
-        dmgInfo.AbsorbDamage(currentAbsorb);
-
-        tempAbsorb = currentAbsorb;
-        absorbAurEff->GetBase()->CallScriptEffectAfterManaShieldHandlers(absorbAurEff, aurApp, dmgInfo, tempAbsorb);
-
-        // Check if our aura is using amount to count damage
-        if (absorbAurEff->GetAmount() >= 0)
+        AuraEffectList const& manaShields = victim->GetAuraEffectsByType(SPELL_AURA_MANA_SHIELD);
+        if (!manaShields.empty())
         {
-            absorbAurEff->SetAmount(absorbAurEff->GetAmount() - currentAbsorb);
-            if ((absorbAurEff->GetAmount() <= 0))
-                absorbAurEff->GetBase()->Remove(AURA_REMOVE_BY_ENEMY_SPELL);
+            auto processManaShield = [&](AuraEffect* absorbAurEff)
+            {
+                // Check if aura was removed during iteration - we don't need to work on such auras
+                AuraApplication const* aurApp = absorbAurEff->GetBase()->GetApplicationOfTarget(victim->GetGUID());
+                if (!aurApp)
+                    return;
+
+                // check damage school mask
+                if (!(absorbAurEff->GetMiscValue() & schoolMask))
+                    return;
+
+                // get amount which can be still absorbed by the aura
+                int32 currentAbsorb = absorbAurEff->GetAmount();
+                // aura with infinite absorb amount - let the scripts handle absorbtion amount, set here to 0 for safety
+                if (currentAbsorb < 0)
+                    currentAbsorb = 0;
+
+                uint32 tempAbsorb = currentAbsorb;
+
+                bool defaultPrevented = false;
+
+                absorbAurEff->GetBase()->CallScriptEffectManaShieldHandlers(absorbAurEff, aurApp, dmgInfo, tempAbsorb, defaultPrevented);
+                currentAbsorb = tempAbsorb;
+
+                if (defaultPrevented)
+                    return;
+
+                // absorb must be smaller than the damage itself
+                currentAbsorb = RoundToInterval(currentAbsorb, 0, int32(dmgInfo.GetDamage()));
+
+                // xinef: do this after absorb is rounded to damage...
+                AddPct(currentAbsorb, -auraAbsorbMod);
+
+                int32 manaReduction = currentAbsorb;
+
+                // lower absorb amount by talents
+                if (float manaMultiplier = absorbAurEff->GetSpellInfo()->Effects[absorbAurEff->GetEffIndex()].CalcValueMultiplier(absorbAurEff->GetCaster()))
+                    manaReduction = int32(float(manaReduction) * manaMultiplier);
+
+                int32 manaTaken = -victim->ModifyPower(POWER_MANA, -manaReduction);
+
+                // take case when mana has ended up into account
+                currentAbsorb = currentAbsorb ? int32(float(currentAbsorb) * (float(manaTaken) / float(manaReduction))) : 0;
+
+                dmgInfo.AbsorbDamage(currentAbsorb);
+
+                tempAbsorb = currentAbsorb;
+                absorbAurEff->GetBase()->CallScriptEffectAfterManaShieldHandlers(absorbAurEff, aurApp, dmgInfo, tempAbsorb);
+
+                // Check if our aura is using amount to count damage
+                if (absorbAurEff->GetAmount() >= 0)
+                {
+                    absorbAurEff->SetAmount(absorbAurEff->GetAmount() - currentAbsorb);
+                    if ((absorbAurEff->GetAmount() <= 0))
+                        absorbAurEff->GetBase()->Remove(AURA_REMOVE_BY_ENEMY_SPELL);
+                }
+            };
+
+            std::size_t const manaShieldCount = manaShields.size();
+            if (manaShieldCount == 1)
+            {
+                processManaShield(manaShields.front());
+            }
+            else if (manaShieldCount <= 8)
+            {
+                std::array<AuraEffect*, 8> stackManaShields;
+                std::copy(manaShields.begin(), manaShields.end(), stackManaShields.begin());
+                for (std::size_t i = 0; i < manaShieldCount && dmgInfo.GetDamage() > 0; ++i)
+                    processManaShield(stackManaShields[i]);
+            }
+            else
+            {
+                AuraEffectList vManaShieldCopy(manaShields);
+                for (AuraEffect* absorbAurEff : vManaShieldCopy)
+                {
+                    if (dmgInfo.GetDamage() == 0)
+                        break;
+
+                    processManaShield(absorbAurEff);
+                }
+            }
         }
     }
 
     // split damage auras - only when not damaging self
     // Xinef: not true - Warlock Hellfire
-    if (/*victim != attacker &&*/ !Splited)
+    if (/*victim != attacker &&*/ !Splited && dmgInfo.GetDamage() > 0)
     {
-        // We're going to call functions which can modify content of the list during iteration over it's elements
-        // Let's copy the list so we can prevent iterator invalidation
-        AuraEffectList vSplitDamageFlatCopy(victim->GetAuraEffectsByType(SPELL_AURA_SPLIT_DAMAGE_FLAT)); // Not used by any spell
-        for (AuraEffectList::iterator itr = vSplitDamageFlatCopy.begin(); (itr != vSplitDamageFlatCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
+        AuraEffectList const& splitDamageFlat = victim->GetAuraEffectsByType(SPELL_AURA_SPLIT_DAMAGE_FLAT); // Not used by any spell
+        if (!splitDamageFlat.empty())
         {
-            // Check if aura was removed during iteration - we don't need to work on such auras
-            if (!((*itr)->GetBase()->IsAppliedOnTarget(victim->GetGUID())))
-                continue;
-            // check damage school mask
-            if (!((*itr)->GetMiscValue() & schoolMask))
-                continue;
-
-            // Damage can be splitted only if aura has an alive caster
-            Unit* caster = (*itr)->GetCaster();
-            if (!caster || (caster == victim) || !caster->IsInWorld() || !caster->IsAlive())
-                continue;
-
-            SpellInfo const* splitSpellInfo = (*itr)->GetSpellInfo();
-            int32 splitDamage = (*itr)->GetAmount();
-
-            // absorb must be smaller than the damage itself
-            splitDamage = RoundToInterval(splitDamage, 0, int32(dmgInfo.GetDamage()));
-
-            dmgInfo.AbsorbDamage(splitDamage);
-
-            uint32 splitted = splitDamage;
-            uint32 splitted_absorb = 0;
-            uint32 splitted_resist = 0;
-
-            uint32 procAttacker = 0, procVictim = 0;
-            DamageInfo splittedDmgInfo(attacker, caster, splitted, spellInfo, schoolMask, dmgInfo.GetDamageType());
-            splittedDmgInfo.AddHitMask(PROC_HIT_NORMAL);
-            if (caster->IsImmunedToDamageOrSchool(schoolMask))
+            // We're going to call functions which can modify content of the list during iteration over its elements
+            // Let's copy the list so we can prevent iterator invalidation
+            AuraEffectList vSplitDamageFlatCopy(splitDamageFlat);
+            for (AuraEffectList::iterator itr = vSplitDamageFlatCopy.begin(); (itr != vSplitDamageFlatCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
             {
-                splittedDmgInfo.AddHitMask(PROC_HIT_IMMUNE);
-                splittedDmgInfo.AbsorbDamage(splitted);
+                // Check if aura was removed during iteration - we don't need to work on such auras
+                if (!((*itr)->GetBase()->IsAppliedOnTarget(victim->GetGUID())))
+                    continue;
+                // check damage school mask
+                if (!((*itr)->GetMiscValue() & schoolMask))
+                    continue;
+
+                // Damage can be splitted only if aura has an alive caster
+                Unit* caster = (*itr)->GetCaster();
+                if (!caster || (caster == victim) || !caster->IsInWorld() || !caster->IsAlive())
+                    continue;
+
+                SpellInfo const* splitSpellInfo = (*itr)->GetSpellInfo();
+                int32 splitDamage = (*itr)->GetAmount();
+
+                // absorb must be smaller than the damage itself
+                splitDamage = RoundToInterval(splitDamage, 0, int32(dmgInfo.GetDamage()));
+
+                dmgInfo.AbsorbDamage(splitDamage);
+
+                uint32 splitted = splitDamage;
+                uint32 splitted_absorb = 0;
+                uint32 splitted_resist = 0;
+
+                uint32 procAttacker = 0, procVictim = 0;
+                DamageInfo splittedDmgInfo(attacker, caster, splitted, spellInfo, schoolMask, dmgInfo.GetDamageType());
+                splittedDmgInfo.AddHitMask(PROC_HIT_NORMAL);
+                if (caster->IsImmunedToDamageOrSchool(schoolMask))
+                {
+                    splittedDmgInfo.AddHitMask(PROC_HIT_IMMUNE);
+                    splittedDmgInfo.AbsorbDamage(splitted);
+                }
+                else
+                {
+                    Unit::CalcAbsorbResist(splittedDmgInfo, true, casterLevel);
+                    Unit::DealDamageMods(caster, splitted, &splitted_absorb);
+                }
+
+                splitted_absorb = splittedDmgInfo.GetAbsorb();
+                splitted_resist = splittedDmgInfo.GetResist();
+                splitted = splittedDmgInfo.GetDamage();
+
+                // Add absorb to hitMask if damage was absorbed
+                if (splittedDmgInfo.GetAbsorb())
+                    splittedDmgInfo.AddHitMask(PROC_HIT_ABSORB);
+
+                // create procs
+                createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
+                caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted, nullptr, -1, nullptr, &splittedDmgInfo);
+
+                // The victim passes the damage on, with or without an attacker
+                victim->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, schoolMask, splitted_absorb,
+                    splitted_resist, false, 0, false, true);
+
+                CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
+
+                // Split damage is a hostile interaction for its recipient too.
+                if (splitDamage && attacker && !attacker->IsFriendlyTo(caster) && !skipCombat &&
+                    ShouldEngageForDamage(attacker, caster, isPeriodicDamage))
+                    attacker->AtTargetAttacked(caster, !spellInfo || spellInfo->HasInitialAggro());
+
+                Unit::DealDamage(attacker, caster, splitted, &cleanDamage, DIRECT_DAMAGE, schoolMask, splitSpellInfo,
+                    false, false, nullptr, skipCombat, isPeriodicDamage);
             }
-            else
-            {
-                Unit::CalcAbsorbResist(splittedDmgInfo, true, casterLevel);
-                Unit::DealDamageMods(caster, splitted, &splitted_absorb);
-            }
-
-            splitted_absorb = splittedDmgInfo.GetAbsorb();
-            splitted_resist = splittedDmgInfo.GetResist();
-            splitted = splittedDmgInfo.GetDamage();
-
-            // Add absorb to hitMask if damage was absorbed
-            if (splittedDmgInfo.GetAbsorb())
-                splittedDmgInfo.AddHitMask(PROC_HIT_ABSORB);
-
-            // create procs
-            createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
-            caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted, nullptr, -1, nullptr, &splittedDmgInfo);
-
-            // The victim passes the damage on, with or without an attacker
-            victim->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, schoolMask, splitted_absorb,
-                splitted_resist, false, 0, false, true);
-
-            CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
-
-            // Split damage is a hostile interaction for its recipient too.
-            if (splitDamage && attacker && !attacker->IsFriendlyTo(caster) && !skipCombat &&
-                ShouldEngageForDamage(attacker, caster, isPeriodicDamage))
-                attacker->AtTargetAttacked(caster, !spellInfo || spellInfo->HasInitialAggro());
-
-            Unit::DealDamage(attacker, caster, splitted, &cleanDamage, DIRECT_DAMAGE, schoolMask, splitSpellInfo,
-                false, false, nullptr, skipCombat, isPeriodicDamage);
         }
 
-        // We're going to call functions which can modify content of the list during iteration over it's elements
-        // Let's copy the list so we can prevent iterator invalidation
-        AuraEffectList vSplitDamagePctCopy(victim->GetAuraEffectsByType(SPELL_AURA_SPLIT_DAMAGE_PCT));
-        for (AuraEffectList::iterator itr = vSplitDamagePctCopy.begin(); (itr != vSplitDamagePctCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
+        if (dmgInfo.GetDamage() > 0)
         {
-            // Check if aura was removed during iteration - we don't need to work on such auras
-            AuraApplication const* aurApp = (*itr)->GetBase()->GetApplicationOfTarget(victim->GetGUID());
-            if (!aurApp)
-                continue;
-
-            // check damage school mask
-            if (!((*itr)->GetMiscValue() & schoolMask))
-                continue;
-
-            // Damage can be splitted only if aura has an alive caster
-            Unit* caster = (*itr)->GetCaster();
-            if (!caster || (caster == victim) || !caster->IsInWorld() || !caster->IsAlive())
-                continue;
-
-            SpellInfo const* splitSpellInfo = (*itr)->GetSpellInfo();
-            uint32 splitDamage = CalculatePct(dmgInfo.GetDamage(), (*itr)->GetAmount());
-            SpellSchoolMask splitSchoolMask  = schoolMask;
-
-            (*itr)->GetBase()->CallScriptEffectSplitHandlers(*itr, aurApp, dmgInfo, splitDamage);
-
-            // absorb must be smaller than the damage itself
-            splitDamage = RoundToInterval(splitDamage, uint32(0), uint32(dmgInfo.GetDamage()));
-
-            // Roar of Sacrifice, dont absorb it
-            if (splitSpellInfo->Id != 53480)
-                dmgInfo.AbsorbDamage(splitDamage);
-            else
-                splitSchoolMask = SPELL_SCHOOL_MASK_NATURE;
-
-            uint32 splitted = splitDamage;
-            uint32 splitted_absorb = 0;
-            uint32 splitted_resist = 0;
-
-            uint32 procAttacker = 0, procVictim = 0;
-            DamageInfo splittedDmgInfo(attacker, caster, splitted, spellInfo, splitSchoolMask, dmgInfo.GetDamageType());
-            splittedDmgInfo.AddHitMask(PROC_HIT_NORMAL);
-            if (caster->IsImmunedToDamageOrSchool(schoolMask))
+            AuraEffectList const& splitDamagePct = victim->GetAuraEffectsByType(SPELL_AURA_SPLIT_DAMAGE_PCT);
+            if (!splitDamagePct.empty())
             {
-                splittedDmgInfo.AddHitMask(PROC_HIT_IMMUNE);
-                splittedDmgInfo.AbsorbDamage(splitted);
+                auto processSplitDamagePct = [&](AuraEffect* splitAurEff)
+                {
+                    // Check if aura was removed during iteration - we don't need to work on such auras
+                    AuraApplication const* aurApp = splitAurEff->GetBase()->GetApplicationOfTarget(victim->GetGUID());
+                    if (!aurApp)
+                        return;
+
+                    // check damage school mask
+                    if (!(splitAurEff->GetMiscValue() & schoolMask))
+                        return;
+
+                    // Damage can be splitted only if aura has an alive caster
+                    Unit* caster = splitAurEff->GetCaster();
+                    if (!caster || (caster == victim) || !caster->IsInWorld() || !caster->IsAlive())
+                        return;
+
+                    SpellInfo const* splitSpellInfo = splitAurEff->GetSpellInfo();
+                    uint32 splitDamage = CalculatePct(dmgInfo.GetDamage(), splitAurEff->GetAmount());
+                    SpellSchoolMask splitSchoolMask = schoolMask;
+
+                    splitAurEff->GetBase()->CallScriptEffectSplitHandlers(splitAurEff, aurApp, dmgInfo, splitDamage);
+
+                    // absorb must be smaller than the damage itself
+                    splitDamage = RoundToInterval(splitDamage, uint32(0), uint32(dmgInfo.GetDamage()));
+
+                    // Roar of Sacrifice, dont absorb it
+                    if (splitSpellInfo->Id != 53480)
+                        dmgInfo.AbsorbDamage(splitDamage);
+                    else
+                        splitSchoolMask = SPELL_SCHOOL_MASK_NATURE;
+
+                    uint32 splitted = splitDamage;
+                    uint32 splitted_absorb = 0;
+                    uint32 splitted_resist = 0;
+
+                    uint32 procAttacker = 0, procVictim = 0;
+                    DamageInfo splittedDmgInfo(attacker, caster, splitted, spellInfo, splitSchoolMask, dmgInfo.GetDamageType());
+                    splittedDmgInfo.AddHitMask(PROC_HIT_NORMAL);
+                    if (caster->IsImmunedToDamageOrSchool(schoolMask))
+                    {
+                        splittedDmgInfo.AddHitMask(PROC_HIT_IMMUNE);
+                        splittedDmgInfo.AbsorbDamage(splitted);
+                    }
+                    else
+                    {
+                        Unit::CalcAbsorbResist(splittedDmgInfo, true, casterLevel);
+                        Unit::DealDamageMods(caster, splitted, &splitted_absorb);
+                    }
+
+                    splitted_absorb = splittedDmgInfo.GetAbsorb();
+                    splitted_resist = splittedDmgInfo.GetResist();
+                    splitted = splittedDmgInfo.GetDamage();
+
+                    // Add absorb to hitMask if damage was absorbed
+                    if (splittedDmgInfo.GetAbsorb())
+                        splittedDmgInfo.AddHitMask(PROC_HIT_ABSORB);
+
+                    // create procs
+                    createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
+                    caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted);
+
+                    // The victim passes the damage on, with or without an attacker
+                    victim->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, splitSchoolMask, splitted_absorb,
+                        splitted_resist, false, 0, false, true);
+
+                    CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
+
+                    // Split damage is a hostile interaction for its recipient too.
+                    if (splitDamage && attacker && !attacker->IsFriendlyTo(caster) && !skipCombat &&
+                        ShouldEngageForDamage(attacker, caster, isPeriodicDamage))
+                        attacker->AtTargetAttacked(caster, !spellInfo || spellInfo->HasInitialAggro());
+
+                    Unit::DealDamage(attacker, caster, splitted, &cleanDamage, DIRECT_DAMAGE, splitSchoolMask, splitSpellInfo,
+                        false, false, nullptr, skipCombat, isPeriodicDamage);
+                };
+
+                if (splitDamagePct.size() == 1)
+                {
+                    processSplitDamagePct(splitDamagePct.front());
+                }
+                else
+                {
+                    // We're going to call functions which can modify content of the list during iteration over its elements
+                    // Let's copy the list so we can prevent iterator invalidation
+                    AuraEffectList vSplitDamagePctCopy(splitDamagePct);
+                    for (AuraEffect* splitAurEff : vSplitDamagePctCopy)
+                    {
+                        if (dmgInfo.GetDamage() == 0)
+                            break;
+
+                        processSplitDamagePct(splitAurEff);
+                    }
+                }
             }
-            else
-            {
-                Unit::CalcAbsorbResist(splittedDmgInfo, true, casterLevel);
-                Unit::DealDamageMods(caster, splitted, &splitted_absorb);
-            }
-
-            splitted_absorb = splittedDmgInfo.GetAbsorb();
-            splitted_resist = splittedDmgInfo.GetResist();
-            splitted = splittedDmgInfo.GetDamage();
-
-            // Add absorb to hitMask if damage was absorbed
-            if (splittedDmgInfo.GetAbsorb())
-                splittedDmgInfo.AddHitMask(PROC_HIT_ABSORB);
-
-            // create procs
-            createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
-            caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted);
-
-            // The victim passes the damage on, with or without an attacker
-            victim->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, splitSchoolMask, splitted_absorb,
-                splitted_resist, false, 0, false, true);
-
-            CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
-
-            // Split damage is a hostile interaction for its recipient too.
-            if (splitDamage && attacker && !attacker->IsFriendlyTo(caster) && !skipCombat &&
-                ShouldEngageForDamage(attacker, caster, isPeriodicDamage))
-                attacker->AtTargetAttacked(caster, !spellInfo || spellInfo->HasInitialAggro());
-
-            Unit::DealDamage(attacker, caster, splitted, &cleanDamage, DIRECT_DAMAGE, splitSchoolMask, splitSpellInfo,
-                false, false, nullptr, skipCombat, isPeriodicDamage);
         }
     }
 }
@@ -4025,7 +4113,7 @@ void Unit::_UpdateSpells(uint32 time)
             Aura* aura = i->second;
             if (aura->IsExpired())
                 RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
-            else if (aura->GetSpellInfo()->IsChanneled() && aura->GetCasterGUID() != GetGUID() &&
+            else if (aura->IsChanneled() && aura->GetCasterGUID() != GetGUID() &&
                      !ObjectAccessor::GetWorldObject(*this, aura->GetCasterGUID()))
                 RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
             else
