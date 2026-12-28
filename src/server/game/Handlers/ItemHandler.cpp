@@ -295,6 +295,9 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
         // Xinef: Call this here after all needed items are equipped
         _player->RemoveItemDependentAurasAndCasts((Item*)nullptr);
     }
+
+    if (_player->IsBankPos(src))
+        _player->UpdateQuestItemCounts();
 }
 
 void WorldSession::HandleDestroyItemOpcode(WorldPackets::Item::DestroyItem& packet)
@@ -745,8 +748,8 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
 
                     pNewItem->SetUInt32Value(ITEM_FIELD_DURABILITY, pItem->GetUInt32Value(ITEM_FIELD_DURABILITY));
 
-                    pItem->SetCount(pItem->GetCount() - packet.Count);
                     _player->ItemRemovedQuestCheck(pItem->GetEntry(), packet.Count);
+                    pItem->SetCount(pItem->GetCount() - packet.Count);
                     if (_player->IsInWorld())
                         pItem->SendUpdateToPlayer(_player);
                     pItem->SetState(ITEM_CHANGED, _player);
@@ -1054,6 +1057,9 @@ void WorldSession::HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBag
     _player->RemoveItem(packet.SourceBag, packet.SourceSlot, true);
     _player->StoreItem(dest, pItem, true);
     _player->UpdateTitansGrip();
+
+    if (_player->IsBankPos(src) || _player->IsBankPos(packet.DestinationBag, NULL_SLOT))
+        _player->UpdateQuestItemCounts();
 }
 
 void WorldSession::HandleSetAmmoOpcode(WorldPacket& recvData)

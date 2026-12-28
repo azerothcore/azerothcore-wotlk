@@ -794,6 +794,7 @@ void Guild::PlayerMoveItemData::RemoveItem(CharacterDatabaseTransaction trans, M
 {
     if (splitedAmount)
     {
+        m_pPlayer->ItemRemovedQuestCheck(m_pItem->GetEntry(), splitedAmount);
         m_pItem->SetCount(m_pItem->GetCount() - splitedAmount);
         m_pItem->SetState(ITEM_CHANGED, m_pPlayer);
         m_pPlayer->SaveInventoryAndGoldToDB(trans);

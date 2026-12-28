@@ -3187,7 +3187,8 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
 
         ApplyItemObtainSpells(pItem, false);
 
-        ItemRemovedQuestCheck(pItem->GetEntry(), pItem->GetCount());
+        // The quest counts leave the bank out, but world objects that depend on its items still need the update
+        ItemRemovedQuestCheck(pItem->GetEntry(), IsBankPos(bag, slot) ? 0 : pItem->GetCount());
 
         sScriptMgr->OnItemRemove(this, pItem);
 
@@ -3393,7 +3394,7 @@ void Player::DestroyItemCount(uint32 itemEntry, uint32 count, bool update, bool 
                 }
                 else
                 {
-                    ItemRemovedQuestCheck(item->GetEntry(), count - remcount);
+                    ItemRemovedQuestCheck(item->GetEntry(), 0);
                     item->SetCount(item->GetCount() - count + remcount);
                     if (IsInWorld() && update)
                         item->SendUpdateToPlayer(this);
@@ -3426,7 +3427,7 @@ void Player::DestroyItemCount(uint32 itemEntry, uint32 count, bool update, bool 
                         }
                         else
                         {
-                            ItemRemovedQuestCheck(item->GetEntry(), count - remcount);
+                            ItemRemovedQuestCheck(item->GetEntry(), 0);
                             item->SetCount(item->GetCount() - count + remcount);
                             if (IsInWorld() && update)
                                 item->SendUpdateToPlayer(this);
@@ -3540,7 +3541,7 @@ void Player::DestroyItemCount(Item* pItem, uint32& count, bool update)
     }
     else
     {
-        ItemRemovedQuestCheck(pItem->GetEntry(), count);
+        ItemRemovedQuestCheck(pItem->GetEntry(), IsBankPos(pItem->GetPos()) ? 0 : count);
         pItem->SetCount(pItem->GetCount() - count);
         count = 0;
         if (IsInWorld() && update)
@@ -3663,6 +3664,9 @@ void Player::SplitItem(uint16 src, uint16 dst, uint32 count)
         EquipItem(dest, pNewItem, true);
         AutoUnequipOffhandIfNeed();
     }
+
+    if (IsBankPos(src) || IsBankPos(dst))
+        UpdateQuestItemCounts();
 }
 
 void Player::SwapItem(uint16 src, uint16 dst)
@@ -3676,6 +3680,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
     Item* pSrcItem = GetItemByPos(srcbag, srcslot);
     Item* pDstItem = GetItemByPos(dstbag, dstslot);
 
+    bool const involvesBank = IsBankPos(src) || IsBankPos(dst);
     bool isUnequipingItem = false;
 
     if (!pSrcItem)
@@ -3776,8 +3781,6 @@ void Player::SwapItem(uint16 src, uint16 dst)
             RemoveItem(srcbag, srcslot, true);
             StoreItem(dest, pSrcItem, true);
             UpdateTitansGrip();
-            if (IsBankPos(src))
-                ItemAddedQuestCheck(pSrcItem->GetEntry(), pSrcItem->GetCount());
         }
         else if (IsBankPos(dst))
         {
@@ -3792,7 +3795,6 @@ void Player::SwapItem(uint16 src, uint16 dst)
             RemoveItem(srcbag, srcslot, true);
             BankItem(dest, pSrcItem, true);
             UpdateTitansGrip();
-            ItemRemovedQuestCheck(pSrcItem->GetEntry(), pSrcItem->GetCount());
         }
         else if (IsEquipmentPos(dst))
         {
@@ -3812,6 +3814,9 @@ void Player::SwapItem(uint16 src, uint16 dst)
 
         if (isUnequipingItem)
             sScriptMgr->OnPlayerUnequip(this, pSrcItem);
+
+        if (involvesBank)
+            UpdateQuestItemCounts();
 
         return;
     }
@@ -3861,6 +3866,10 @@ void Player::SwapItem(uint16 src, uint16 dst)
                 }
             }
             SendRefundInfo(pDstItem);
+
+            if (involvesBank)
+                UpdateQuestItemCounts();
+
             return;
         }
     }
@@ -4072,6 +4081,9 @@ void Player::SwapItem(uint16 src, uint16 dst)
     }
 
     AutoUnequipOffhandIfNeed();
+
+    if (involvesBank)
+        UpdateQuestItemCounts();
 }
 
 void Player::AddItemToBuyBackSlot(Item* pItem, uint32 money)
@@ -6516,7 +6528,7 @@ void Player::_LoadQuestStatus(PreparedQueryResult result)
                     AddTimedQuest(quest_id);
 
                     if (quest_time <= GameTime::GetGameTime().count())
-                        questStatusData.Timer = 1;
+                        questStatusData.Timer = 0;
                     else
                         questStatusData.Timer = uint32((quest_time - GameTime::GetGameTime().count()) * IN_MILLISECONDS);
                 }
