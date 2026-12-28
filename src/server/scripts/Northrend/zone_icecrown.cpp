@@ -2555,8 +2555,6 @@ class spell_cauldron_fluid_timer_aura : public AuraScript
 enum BansheesRevenge
 {
     NPC_BALARGARDE                  = 31016,
-    NPC_POSSESSED_VARDMADRA         = 31029,
-    NPC_BALARGARDE_ELITE            = 31030,
     NPC_SAFIRDRANG                  = 31050,
     NPC_LICH_KING                   = 31083,
     NPC_LADY_NIGHTSWOOD             = 31087,
@@ -2578,7 +2576,6 @@ enum BansheesRevenge
     SPELL_ATTACK_CAPTURED_GUID      = 52354,
 
     SPELL_SAFIRDRANGS_CHILL         = 4020,
-    SPELL_SAFIRDRANGS_CHILL_AURA    = 4307,
     SPELL_ETHEREAL_TELEPORT         = 34427,
     SPELL_ICEBOUND_VISAGE           = 53274,
     SPELL_SUICIDE                   = 51744,
@@ -2688,6 +2685,16 @@ float const EncounterRadius          = 60.0f;
 // Abandonment watchdog: no player this close for this many ticks, and the encounter tears itself down.
 float const AbandonRadius            = 200.0f;
 uint8 const AbandonTicksToCleanup    = 4;
+
+// On the quest, or already fighting Overthane: a player taking part in the encounter rather than passing by.
+static bool BansheesIsTakingPart(Player const* player, Creature const* balargarde)
+{
+    if (!player->IsAlive() || player->IsGameMaster())
+        return false;
+
+    return player->GetQuestStatus(QUEST_BANSHEES_REVENGE) == QUEST_STATUS_INCOMPLETE
+        || (balargarde && player->IsInCombatWith(balargarde));
+}
 
 static Creature* BansheesGetParticipant(WorldObject const* me, ObjectGuid const& hornGuid, int32 id)
 {
@@ -2864,14 +2871,15 @@ private:
         _inProgress = false;
     }
 
-    // Nothing else tears the cast down if the players simply walk away: Balargarde is immune to them for the whole
-    // intro, so he never engages and never evades, and the summons carry no despawn timer of their own.
+    // Nothing else tears the encounter down if the players simply walk away: Balargarde is immune to them for the
+    // whole intro, so he never engages and never evades, and the summons carry no despawn timer of their own. Only
+    // players taking part keep it alive, so someone merely passing nearby cannot hold the horn.
     void ScheduleAbandonWatchdog()
     {
         _abandonTicks = 0;
         _scheduler.Schedule(30s, [this](TaskContext context)
         {
-            if (me->SelectNearestPlayer(AbandonRadius))
+            if (HasPlayerTakingPart())
                 _abandonTicks = 0;
             else if (++_abandonTicks >= AbandonTicksToCleanup)
             {
@@ -2881,6 +2889,18 @@ private:
 
             context.Repeat();
         });
+    }
+
+    bool HasPlayerTakingPart() const
+    {
+        Creature const* balargarde = ObjectAccessor::GetCreature(*me, _balargardeGuid);
+        Map::PlayerList const& players = me->GetMap()->GetPlayers();
+        for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
+            if (Player* player = itr->GetSource())
+                if (me->IsWithinDistInMap(player, AbandonRadius) && BansheesIsTakingPart(player, balargarde))
+                    return true;
+
+        return false;
     }
 
     TaskScheduler _scheduler;
@@ -3361,10 +3381,8 @@ private:
         Map::PlayerList const& players = me->GetMap()->GetPlayers();
         for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
             if (Player* player = itr->GetSource())
-                if (player->IsAlive() && !player->IsGameMaster() && me->IsValidAttackTarget(player)
-                    && me->IsWithinDistInMap(player, EncounterRadius)
-                    && (player->GetQuestStatus(QUEST_BANSHEES_REVENGE) == QUEST_STATUS_INCOMPLETE
-                        || player->IsInCombatWith(me)))
+                if (me->IsWithinDistInMap(player, EncounterRadius) && BansheesIsTakingPart(player, me)
+                    && me->CanCreatureAttack(player, true))
                     participants.push_back(player);
 
         if (participants.empty())
