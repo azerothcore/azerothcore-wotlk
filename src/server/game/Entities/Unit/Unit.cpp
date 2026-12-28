@@ -14075,7 +14075,22 @@ float Unit::GetAPMultiplier(WeaponAttackType attType, bool normalized)
 
 bool Unit::IsUnderLastManaUseEffect() const
 {
-    return  getMSTimeDiff(m_lastManaUse, GameTime::GetGameTimeMS().count()) < 5000;
+    if (getMSTimeDiff(m_lastManaUse, GameTime::GetGameTimeMS().count()) < 5000)
+        return true;
+
+    Spell const* channelSpell = GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (!channelSpell || channelSpell->getState() != SPELL_STATE_CASTING)
+        return false;
+
+    // cast for free
+    if (channelSpell->HasTriggeredCastFlag(TRIGGERED_IGNORE_POWER_AND_REAGENT_COST)
+        || channelSpell->GetTriggeredByAuraSpellInfo())
+        return false;
+
+    SpellInfo const* spellInfo = channelSpell->GetSpellInfo();
+    return spellInfo->PowerType == POWER_MANA
+        && channelSpell->GetPowerCost() > 0
+        && !spellInfo->HasAttribute(SPELL_ATTR2_DONT_BLOCK_MANA_REGEN);
 }
 
 void Unit::SetContestedPvP(Player* attackedPlayer, bool lookForNearContestedGuards)
