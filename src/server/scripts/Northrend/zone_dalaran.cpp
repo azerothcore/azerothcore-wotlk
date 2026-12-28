@@ -124,6 +124,17 @@ enum ArchmageLandalockImages
     NPC_LORD_MARROWGAR_IMAGE            = 37864
 };
 
+enum ArchmageLandalockSpells
+{
+    // Channeled by the image on a Northrend Daily Dungeon Image Bunny (conditions pick the bunny)
+    SPELL_NORTHREND_HEROIC_IMAGE_CHANNEL = 60316
+};
+
+// Sniffed Lord Marrowgar Image spawn; the flying bosses hover higher, at the sniffed
+// Ley-Guardian Eregos Image height from the heroic daily images at the same spot.
+Position const LandalockImagePos       = { 5703.0747f, 583.9792f, 654.91754f, 3.9095376f };
+Position const LandalockFlyingImagePos = { 5703.0747f, 583.9792f, 656.7774f, 3.9095376f };
+
 class npc_archmage_landalock : public CreatureScript
 {
 public:
@@ -177,10 +188,20 @@ public:
 
         void JustSummoned(Creature* image) override
         {
-            // xinef: screams like a baby
-            if (image->GetEntry() != NPC_ANUBREKHAN_IMAGE)
-                image->SetUnitMovementFlags(MOVEMENTFLAG_RIGHT);
             _summonGUID = image->GetGUID();
+            UpdateImageChannel(image);
+        }
+
+        // The image channels on the bunny and keeps it as its target, so it turns to face
+        // the bunny as it flies its loop.
+        void UpdateImageChannel(Creature* image)
+        {
+            if (!image->GetCurrentSpell(CURRENT_CHANNELED_SPELL))
+                image->CastSpell(image, SPELL_NORTHREND_HEROIC_IMAGE_CHANNEL, false);
+
+            ObjectGuid const bunnyGUID = image->GetGuidValue(UNIT_FIELD_CHANNEL_OBJECT);
+            if (bunnyGUID && image->GetTarget() != bunnyGUID)
+                image->SetTarget(bunnyGUID);
         }
 
         void UpdateAI(uint32 diff) override
@@ -200,16 +221,18 @@ public:
                         continue;
 
                     uint32 newEntry = GetImageEntry(questId);
+                    Creature* image = ObjectAccessor::GetCreature(*me, _summonGUID);
                     if (_summonGUID.GetEntry() != newEntry)
                     {
-                        if (Creature* image = ObjectAccessor::GetCreature(*me, _summonGUID))
+                        if (image)
                             image->DespawnOrUnsummon();
 
-                        float z = 653.622f;
-                        if (newEntry == NPC_MALYGOS_IMAGE || newEntry == NPC_RAZORSCALE_IMAGE || newEntry == NPC_SARTHARION_IMAGE)
-                            z += 3.0f;
-                        me->SummonCreature(newEntry, 5703.077f, 583.9757f, z, 3.926991f);
+                        bool const flying = newEntry == NPC_MALYGOS_IMAGE || newEntry == NPC_RAZORSCALE_IMAGE ||
+                                            newEntry == NPC_SARTHARION_IMAGE;
+                        me->SummonCreature(newEntry, flying ? LandalockFlyingImagePos : LandalockImagePos);
                     }
+                    else if (image)
+                        UpdateImageChannel(image);
                 }
             }
         }
