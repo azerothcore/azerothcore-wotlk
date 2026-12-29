@@ -418,6 +418,9 @@ public:
     uint32 SchoolMask;
     std::array<SpellEffectInfo, MAX_SPELL_EFFECTS> Effects;
     uint32 ExplicitTargetMask;
+private:
+    bool _hasSpellGroup;
+public:
     SpellChainNode const* ChainEntry;
 
     // Mine
@@ -564,6 +567,7 @@ public:
     bool IsRankOf(SpellInfo const* spellInfo) const;
     bool IsDifferentRankOf(SpellInfo const* spellInfo) const;
     bool IsHighRankOf(SpellInfo const* spellInfo) const;
+    [[nodiscard]] bool HasSpellGroup() const { return _hasSpellGroup; }
 
     std::array<SpellEffectInfo, MAX_SPELL_EFFECTS> const& GetEffects() const { return Effects; }
     SpellEffectInfo const& GetEffect(SpellEffIndex index) const { ASSERT(index < Effects.size()); return Effects[index]; }

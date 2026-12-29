@@ -41,14 +41,14 @@ public:
 class ProgressResultSet : public PreparedResultSet
 {
 public:
-    ProgressResultSet(uint16 criteria, uint32 counter, uint32 date)
+    ProgressResultSet(uint16 criteria, uint64 counter, uint32 date)
         : PreparedResultSet(nullptr, nullptr, 0, 0), _criteria(criteria), _counter(counter), _date(date)
     {
         m_fieldCount = 3;
         m_rowCount = 1;
         m_fieldMetadata.resize(3);
         m_fieldMetadata[0].Type = DatabaseFieldTypes::Int16;
-        m_fieldMetadata[1].Type = DatabaseFieldTypes::Int32;
+        m_fieldMetadata[1].Type = DatabaseFieldTypes::Int64;
         m_fieldMetadata[2].Type = DatabaseFieldTypes::Int32;
         m_rows.resize(3);
         m_rows[0] = ProgressField(&_criteria, sizeof(_criteria), &m_fieldMetadata[0]);
@@ -58,7 +58,7 @@ public:
 
 private:
     uint16 _criteria;
-    uint32 _counter;
+    uint64 _counter;
     uint32 _date;
 };
 
@@ -88,7 +88,7 @@ TEST_F(TimedCriteriaLoadTest, ProgressOfATimedCriteriaIsNotLoaded)
     AchievementMgr* mgr = CreateTestPlayer(1, "TimedTester")->GetAchievementMgr();
     uint32 const savedAt = uint32(GameTime::GetGameTime().count());
 
-    mgr->LoadFromDB(nullptr, std::make_shared<ProgressResultSet>(TEST_CRITERIA, 1u, savedAt), nullptr);
+    mgr->LoadFromDB(nullptr, std::make_shared<ProgressResultSet>(TEST_CRITERIA, 1ull, savedAt), nullptr);
 
     EXPECT_EQ(mgr->GetCriteriaProgress(sAchievementCriteriaStore.LookupEntry(TEST_CRITERIA)), nullptr);
 }
