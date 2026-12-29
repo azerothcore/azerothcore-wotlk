@@ -493,9 +493,9 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
             go->UseDoorOrButton();
         }
         else if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && !go->GetGOInfo()->IsDespawnAtAction() &&
-                 go->GetGOInfo()->chest.chestRestockTime > 0 && !loot->HasLooter(player->GetGUID()))
+                 go->GetGOInfo()->chest.chestRestockTime > 0 && loot->loot_type == LOOT_NONE)
         {
-            // The loot this player opened is already gone, deactivating the chest again would restart the restock timer
+            // The loot is already cleared, deactivating the chest again would restart the restock timer
         }
         else if (loot->isLooted() || go->GetGoType() == GAMEOBJECT_TYPE_FISHINGNODE)
         {

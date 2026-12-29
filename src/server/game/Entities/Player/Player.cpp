@@ -8496,7 +8496,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
         }
 
         // An emptied chest has no loot until it restocks
-        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->getLootState() == GO_NOT_READY)
+        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && (go->getLootState() == GO_NOT_READY || go->getLootState() == GO_JUST_DEACTIVATED))
         {
             go->ForceValuesUpdateAtIndex(GAMEOBJECT_BYTES_1);
             SendLootRelease(guid);
