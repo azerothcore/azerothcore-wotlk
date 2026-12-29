@@ -1532,6 +1532,8 @@ struct npc_eoe_wyrmrest_skytalon : public VehicleAI
     npc_eoe_wyrmrest_skytalon(Creature* creature) : VehicleAI(creature), _energyTimer(0)
     {
         me->SetAnimTier(AnimTier::Fly);
+        // Without the flying flag the rider's client shows the drake standing in the air until it ascends
+        me->AddUnitMovementFlag(MOVEMENTFLAG_CAN_FLY | MOVEMENTFLAG_FLYING | MOVEMENTFLAG_DISABLE_GRAVITY);
         // Energy comes back smoothly, 10 per second as sniffed, not in the creature's 2 s steps
         me->SetRegeneratingPower(false);
     }
@@ -1567,13 +1569,14 @@ struct npc_eoe_wyrmrest_skytalon : public VehicleAI
     {
         if (apply)
         {
-            // Tells the rider's client that the drake is in the air already
-            me->SetDisableGravity(true);
-
             // As sniffed: the drake's Flight (triple flight speed) and the rider's Gear Scaling
             DoCastSelf(SPELL_SKYTALON_FLIGHT, true);
             if (pass && pass->IsPlayer())
                 pass->CastSpell(me, SPELL_GEAR_SCALING, true);
+
+            // Tells the rider's client, too, that the drake is flying already
+            me->AddUnitMovementFlag(MOVEMENTFLAG_FLYING);
+            me->SendMovementFlagUpdate(true);
         }
         else if (pass && pass->IsPlayer() && me->IsAlive())
         {
