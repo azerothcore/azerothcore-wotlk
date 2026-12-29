@@ -11974,7 +11974,10 @@ void Player::SendInitialPacketsBeforeAddToMap()
     /// Pass 'this' as argument because we're not stored in ObjectAccessor yet
     GetSocial()->SendSocialList(this, SOCIAL_FLAG_ALL);
 
-    // guild bank list?
+    // The client forgets its guild bank tabs while it loads the world.
+    if (Guild* guild = GetGuild())
+        if (Guild::Member* member = guild->GetMember(GetGUID()))
+            member->ResetSyncedBankTabs();
 
     // Homebind
     WorldPacket data(SMSG_BINDPOINTUPDATE, 5 * 4);
