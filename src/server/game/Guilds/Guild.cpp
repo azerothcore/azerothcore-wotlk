@@ -2373,7 +2373,15 @@ bool Guild::AddMember(ObjectGuid guid, uint8 rankId)
         player->SetGuildIdInvited(0);
         player->SetRank(rankId);
         member.SetStats(player);
-        SendLoginInfo(player->GetSession());
+        member.AddFlag(GUILDMEMBER_STATUS_ONLINE);
+        if (player->isAFK())
+            member.AddFlag(GUILDMEMBER_STATUS_AFK);
+
+        if (player->isDND())
+            member.AddFlag(GUILDMEMBER_STATUS_DND);
+
+        // Skip the signed-on notice; the join notice is broadcast below.
+        SendLoginInfo(player->GetSession(), true);
         name = player->GetName();
     }
     else
