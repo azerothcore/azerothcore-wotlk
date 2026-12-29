@@ -1,3 +1,4 @@
+-- DB update 2026_12_28_01 -> 2026_12_29_00
 --
 ALTER TABLE `guild`
     MODIFY COLUMN `EmblemStyle` INT NOT NULL DEFAULT -1,
