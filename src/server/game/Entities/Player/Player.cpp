@@ -8421,7 +8421,7 @@ void Player::RemovedInsignia(Player* looterPlr)
     // We store the level of our player in the gold field
     // We retrieve this information at Player::SendLoot()
     bones->loot.gold = GetLevel();
-    bones->lootRecipient = looterPlr;
+    bones->lootRecipient = looterPlr->GetGUID();
     looterPlr->SendLoot(bones->GetGUID(), LOOT_INSIGNIA);
 }
 
@@ -8638,6 +8638,18 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             return;
         }
 
+        if (loot_type == LOOT_CORPSE && !bones->IsWithinDistInMap(this, INTERACTION_DISTANCE))
+        {
+            SendLootRelease(guid);
+            return;
+        }
+
+        if (bones->lootRecipient != GetGUID())
+        {
+            SendLootError(guid, LOOT_ERROR_DIDNT_KILL);
+            return;
+        }
+
         loot = &bones->loot;
 
         if (loot->loot_type == LOOT_NONE)
@@ -8652,10 +8664,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             bones->loot.gold = uint32(urand(50, 150) * 0.016f * pow(float(pLevel) / 5.76f, 2.5f) * sWorld->getRate(RATE_DROP_MONEY));
         }
 
-        if (bones->lootRecipient != this)
-            permission = NONE_PERMISSION;
-        else
-            permission = OWNER_PERMISSION;
+        permission = OWNER_PERMISSION;
     }
     else
     {
