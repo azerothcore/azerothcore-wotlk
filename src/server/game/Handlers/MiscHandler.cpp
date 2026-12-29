@@ -543,13 +543,15 @@ void WorldSession::HandleLogoutCancelOpcode(WorldPackets::Character::LogoutCance
 
     SendPacket(WorldPackets::Character::LogoutCancelAck().Write());
 
-    // not remove flags if can't free move - its not set in Logout request code.
-    if (GetPlayer()->CanFreeMove())
+    if (GetPlayer()->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
     {
         GetPlayer()->SetRooted(false, true, true);
 
-        GetPlayer()->SetStandState(UNIT_STAND_STATE_STAND);
-        GetPlayer()->RemoveUnitFlag(UNIT_FLAG_STUNNED);
+        if (GetPlayer()->getStandState() == UNIT_STAND_STATE_SIT)
+            GetPlayer()->SetStandState(UNIT_STAND_STATE_STAND);
+
+        if (!GetPlayer()->HasUnitState(UNIT_STATE_STUNNED))
+            GetPlayer()->RemoveUnitFlag(UNIT_FLAG_STUNNED);
     }
 }
 

@@ -15136,7 +15136,7 @@ void Unit::SetStunned(bool apply)
             if (!charmer || !charmer->IsPlayer() || !charmer->IsMounted())
                 RemoveUnitFlag(UNIT_FLAG_STUNNED);
         }
-        else
+        else if (!HasUnitState(UNIT_STATE_LOGOUT_TIMER))
             RemoveUnitFlag(UNIT_FLAG_STUNNED);
 
         if (!HasUnitState(UNIT_STATE_ROOT))         // prevent moving if it also has root effect
