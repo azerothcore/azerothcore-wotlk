@@ -1,0 +1,295 @@
+/*
+ * This file is part of the AzerothCore Project. See AUTHORS file for Copyright information
+ *
+ * This program is free software; you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation; either version 2 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful, but WITHOUT
+ * ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+ * FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
+ * more details.
+ *
+ * You should have received a copy of the GNU General Public License along
+ * with this program. If not, see <http://www.gnu.org/licenses/>.
+ */
+
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field clashes with Field.h
+#include "DBCfmt.h"
+#include "DBCStores.h"
+#include "Group.h"
+#include "GroupMgr.h"
+#include "LFGMgr.h"
+#include "ObjectAccessor.h"
+#include "Opcodes.h"
+#include "Player.h"
+#include "RBAC.h"
+#include "ScriptDefines/ServerScript.h"
+#include "WorldPacket.h"
+#include "WorldSession.h"
+#include "IntegrationTestFixture.h"
+#include <cstdlib>
+#include <gtest/gtest.h>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+constexpr uint32 TEST_RAID_DUNGEON = 900301;
+constexpr uint32 RANDOM_CLASSIC_DUNGEON = 258;
+constexpr uint32 RANDOM_TBC_DUNGEON = 259;
+constexpr uint32 BRD_PRISON_DUNGEON = 30;
+constexpr uint32 SCHOLOMANCE_DUNGEON = 2;
+constexpr uint32 HELLFIRE_RAMPARTS_DUNGEON = 136;
+
+struct RaidBrowserPacketCapture : ServerScript
+{
+    RaidBrowserPacketCapture() : ServerScript("RaidBrowserPacketCapture", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+    void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
+    {
+        if (Capturing && session && session->GetPlayer())
+            Sent.emplace_back(session->GetPlayer()->GetGUID(), packet);
+    }
+
+    inline static bool Capturing = false;
+    inline static std::vector<std::pair<ObjectGuid, WorldPacket>> Sent;
+};
+
+struct RaidBrowserTestGroup : Group
+{
+    RaidBrowserTestGroup(uint32 id, std::vector<Player*> const& members)
+    {
+        m_guid = ObjectGuid::Create<HighGuid::Group>(id);
+        m_leaderGuid = members.front()->GetGUID();
+        m_groupType = GROUPTYPE_NORMAL;
+        for (Player* member : members)
+        {
+            m_memberSlots.push_back({ member->GetGUID(), member->GetName(), 0, 0, 0 });
+            member->SetGroup(this, 0);
+        }
+    }
+};
+
+std::vector<WorldPacket> PacketsFor(ObjectGuid guid, uint16 opcode)
+{
+    std::vector<WorldPacket> out;
+    for (auto const& [receiver, packet] : RaidBrowserPacketCapture::Sent)
+    {
+        if (receiver == guid && packet.GetOpcode() == opcode)
+            out.push_back(packet);
+    }
+    return out;
+}
+}
+
+class LFGRaidBrowserAndLevelsTest : public IntegrationTestFixture
+{
+protected:
+    void SetUp() override
+    {
+        IntegrationTestFixture::SetUp();
+        [[maybe_unused]] static RaidBrowserPacketCapture* capture = new RaidBrowserPacketCapture();
+        _savedOptions = sLFGMgr->GetOptions();
+        sLFGMgr->SetOptions(lfg::LFG_OPTION_ENABLE_DUNGEON_FINDER | lfg::LFG_OPTION_ENABLE_RAID_BROWSER);
+
+        lfg::LFGDungeonData& raid = sLFGMgr->LfgDungeonStore[TEST_RAID_DUNGEON];
+        raid.id = TEST_RAID_DUNGEON;
+        raid.type = lfg::LFG_TYPE_RAID;
+        raid.minlevel = 1;
+        raid.maxlevel = 80;
+        _addedDungeons.push_back(TEST_RAID_DUNGEON);
+
+        RaidBrowserPacketCapture::Sent.clear();
+        RaidBrowserPacketCapture::Capturing = true;
+    }
+
+    void TearDown() override
+    {
+        RaidBrowserPacketCapture::Capturing = false;
+        RaidBrowserPacketCapture::Sent.clear();
+        sLFGMgr->SetOptions(_savedOptions);
+
+        for (uint32 id : _addedDungeons)
+        {
+            sLFGMgr->LfgDungeonStore.erase(id);
+            sLFGMgr->CachedDungeonMapStore[0].erase(id);
+        }
+
+        for (auto& group : _groups)
+        {
+            sLFGMgr->GroupsStore.erase(group->GetGUID());
+            sGroupMgr->RemoveGroup(group.get());
+        }
+
+        for (Player* player : _players)
+        {
+            sLFGMgr->LeaveRaidBrowser(player->GetGUID());
+            player->SetGroup(nullptr);
+            sLFGMgr->PlayersStore.erase(player->GetGUID());
+            ObjectAccessor::RemoveObject(player);
+            if (player->IsInWorld())
+                player->RemoveFromWorld();
+        }
+
+        IntegrationTestFixture::TearDown();
+    }
+
+    Player* AddPlayer(ObjectGuid::LowType guidLow, uint8 level, uint8 expansion = EXPANSION_WRATH_OF_THE_LICH_KING)
+    {
+        auto* session = new WorldSession(guidLow, "LfgRb" + std::to_string(guidLow), 0, nullptr, SEC_PLAYER,
+            expansion, 0, LOCALE_enUS, 0, false, false, 0);
+        session->InitRBACDataForTest();
+        auto& permissions = const_cast<rbac::RBACPermissionContainer&>(session->GetRBACData()->GetPermissions());
+        permissions.insert(rbac::RBAC_PERM_JOIN_DUNGEON_FINDER);
+
+        auto* player = new TestPlayer(session);
+        player->ForceInitValues(guidLow);
+        session->SetPlayer(player);
+        player->SetSession(session);
+        player->SetMap(GetTestMap());
+        player->AddToWorld();
+        player->SetLevel(level);
+        player->setTeamId(TEAM_ALLIANCE);
+        Player* basePlayer = player;
+        ObjectAccessor::AddObject(basePlayer);
+        _players.push_back(basePlayer);
+        return basePlayer;
+    }
+
+    Group* AddGroup(uint32 id, std::vector<Player*> const& members)
+    {
+        RaidBrowserTestGroup* group = _groups.emplace_back(std::make_unique<RaidBrowserTestGroup>(id, members)).get();
+        sGroupMgr->AddGroup(group);
+        for (Player* member : members)
+        {
+            sLFGMgr->SetGroup(member->GetGUID(), group->GetGUID());
+            sLFGMgr->AddPlayerToGroup(group->GetGUID(), member->GetGUID());
+        }
+        return group;
+    }
+
+    void RegisterDungeonsFromDbc(DBCStorage<LFGDungeonEntry> const& dungeons)
+    {
+        for (uint32 id : { RANDOM_CLASSIC_DUNGEON, RANDOM_TBC_DUNGEON, BRD_PRISON_DUNGEON,
+                           SCHOLOMANCE_DUNGEON, HELLFIRE_RAMPARTS_DUNGEON })
+        {
+            LFGDungeonEntry const* entry = dungeons.LookupEntry(id);
+            ASSERT_NE(entry, nullptr);
+            sLFGMgr->LfgDungeonStore[id] = lfg::LFGDungeonData(entry);
+            sLFGMgr->CachedDungeonMapStore[0].insert(id);
+            _addedDungeons.push_back(id);
+        }
+    }
+
+private:
+    uint32 _savedOptions = 0;
+    std::vector<uint32> _addedDungeons;
+    std::vector<Player*> _players;
+    std::vector<std::unique_ptr<RaidBrowserTestGroup>> _groups;
+};
+
+TEST_F(LFGRaidBrowserAndLevelsTest, RaidBrowserPartyJoinAndLeaveUpdates)
+{
+    Player* leader = AddPlayer(9301, 80);
+    Player* member = AddPlayer(9302, 80);
+    AddGroup(9300, { leader, member });
+
+    lfg::LfgDungeonSet raids{ TEST_RAID_DUNGEON };
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->JoinLfg(leader, lfg::PLAYER_ROLE_LEADER, raids, "LFM");
+
+    std::vector<WorldPacket> partyJoin = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(partyJoin.size(), 1u);
+    EXPECT_EQ(partyJoin[0].read<uint8>(0), uint8(lfg::LFG_UPDATETYPE_JOIN_RAIDBROWSER));
+    EXPECT_EQ(partyJoin[0].read<uint8>(1), 1u);
+    EXPECT_EQ(partyJoin[0].read<uint8>(2), 1u);
+    EXPECT_EQ(partyJoin[0].read<uint8>(3), 0u);
+
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->LeaveLfg(leader->GetGUID());
+
+    std::vector<WorldPacket> partyLeave = PacketsFor(leader->GetGUID(), SMSG_LFG_UPDATE_PARTY);
+    ASSERT_EQ(partyLeave.size(), 1u);
+    EXPECT_EQ(partyLeave[0].read<uint8>(0), uint8(lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+    EXPECT_EQ(partyLeave[0].read<uint8>(1), 0u);
+
+    Player* solo = AddPlayer(9303, 80);
+    sLFGMgr->JoinLfg(solo, lfg::PLAYER_ROLE_DAMAGE, raids, "LFG");
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->LeaveLfg(solo->GetGUID());
+
+    std::vector<WorldPacket> soloLeave = PacketsFor(solo->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(soloLeave.size(), 1u);
+    EXPECT_EQ(soloLeave[0].read<uint8>(0), uint8(lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+    EXPECT_EQ(soloLeave[0].read<uint8>(1), 0u);
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, DungeonExpansionOverridesLevelRangeByAccountExpansion)
+{
+    char const* dataDir = std::getenv("AC_DATA_DIR");
+    if (!dataDir)
+        GTEST_SKIP() << "AC_DATA_DIR is not set";
+
+    DBCStorage<LFGDungeonEntry> dungeons(LFGDungeonEntryfmt);
+    if (!dungeons.Load((std::string(dataDir) + "/dbc/LFGDungeons.dbc").c_str()))
+        GTEST_SKIP() << "no LFGDungeons.dbc in AC_DATA_DIR";
+
+    if (!sLFGDungeonExpansionStore.GetNumRows())
+    {
+        if (!sLFGDungeonExpansionStore.Load((std::string(dataDir) + "/dbc/LFGDungeonExpansion.dbc").c_str()))
+            GTEST_SKIP() << "no LFGDungeonExpansion.dbc in AC_DATA_DIR";
+
+        BuildLFGDungeonExpansionIndex();
+    }
+
+    RegisterDungeonsFromDbc(dungeons);
+
+    uint32 const randomClassicEntry = dungeons.LookupEntry(RANDOM_CLASSIC_DUNGEON)->Entry();
+    uint32 const randomTbcEntry = dungeons.LookupEntry(RANDOM_TBC_DUNGEON)->Entry();
+    uint32 const brdPrisonEntry = dungeons.LookupEntry(BRD_PRISON_DUNGEON)->Entry();
+    uint32 const scholoEntry = dungeons.LookupEntry(SCHOLOMANCE_DUNGEON)->Entry();
+    uint32 const rampartsEntry = dungeons.LookupEntry(HELLFIRE_RAMPARTS_DUNGEON)->Entry();
+
+    // Classic-capped account at level 60: Random Classic (15..60) and BRD Prison (47..60) are unlocked
+    Player* classic60 = AddPlayer(9310, 60, EXPANSION_CLASSIC);
+    sLFGMgr->InitializeLockedDungeons(classic60, nullptr);
+    lfg::LfgLockMap const& classic60Locks = sLFGMgr->GetLockedDungeons(classic60->GetGUID());
+    EXPECT_EQ(classic60Locks.count(randomClassicEntry), 0u);
+    EXPECT_EQ(classic60Locks.count(brdPrisonEntry), 0u);
+    EXPECT_EQ(sLFGMgr->GetRandomAndSeasonalDungeons(60, EXPANSION_CLASSIC).count(randomClassicEntry), 1u);
+
+    // WotLK account at level 60: Random Classic stays capped at 58
+    Player* wotlk60 = AddPlayer(9311, 60, EXPANSION_WRATH_OF_THE_LICH_KING);
+    sLFGMgr->InitializeLockedDungeons(wotlk60, nullptr);
+    lfg::LfgLockMap const& wotlk60Locks = sLFGMgr->GetLockedDungeons(wotlk60->GetGUID());
+    ASSERT_EQ(wotlk60Locks.count(randomClassicEntry), 1u);
+    EXPECT_EQ(wotlk60Locks.at(randomClassicEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_HIGH_LEVEL));
+    lfg::LfgDungeonSet const wotlk60Random =
+        sLFGMgr->GetRandomAndSeasonalDungeons(60, EXPANSION_WRATH_OF_THE_LICH_KING);
+    EXPECT_EQ(wotlk60Random.count(randomClassicEntry), 0u);
+
+    // TBC-capped account at level 70: Random TBC (59..70) and Hellfire Ramparts (58..70) are unlocked
+    Player* tbc70 = AddPlayer(9312, 70, EXPANSION_THE_BURNING_CRUSADE);
+    sLFGMgr->InitializeLockedDungeons(tbc70, nullptr);
+    lfg::LfgLockMap const& tbc70Locks = sLFGMgr->GetLockedDungeons(tbc70->GetGUID());
+    EXPECT_EQ(tbc70Locks.count(randomTbcEntry), 0u);
+    EXPECT_EQ(tbc70Locks.count(rampartsEntry), 0u);
+    EXPECT_EQ(sLFGMgr->GetRandomAndSeasonalDungeons(70, EXPANSION_THE_BURNING_CRUSADE).count(randomTbcEntry), 1u);
+
+    // Raised HardLevelMin overrides on Classic (Scholomance 57) and TBC (Hellfire Ramparts 58)
+    Player* classic56 = AddPlayer(9313, 56, EXPANSION_CLASSIC);
+    sLFGMgr->InitializeLockedDungeons(classic56, nullptr);
+    lfg::LfgLockMap const& classic56Locks = sLFGMgr->GetLockedDungeons(classic56->GetGUID());
+    ASSERT_EQ(classic56Locks.count(scholoEntry), 1u);
+    EXPECT_EQ(classic56Locks.at(scholoEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+
+    Player* tbc57 = AddPlayer(9314, 57, EXPANSION_THE_BURNING_CRUSADE);
+    sLFGMgr->InitializeLockedDungeons(tbc57, nullptr);
+    lfg::LfgLockMap const& tbc57Locks = sLFGMgr->GetLockedDungeons(tbc57->GetGUID());
+    ASSERT_EQ(tbc57Locks.count(rampartsEntry), 1u);
+    EXPECT_EQ(tbc57Locks.at(rampartsEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+}
