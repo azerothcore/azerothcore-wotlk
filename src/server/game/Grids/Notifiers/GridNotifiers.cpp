@@ -46,13 +46,6 @@ void VisibilityUpdateBatch::AddOutOfRangeGuid(Player* observer, ObjectGuid guid)
         FlushObserver(observer, entry);
 }
 
-void VisibilityUpdateBatch::FlushIfCreated(Player* observer, ObjectGuid guid)
-{
-    auto itr = _entries.find(observer);
-    if (itr != _entries.end() && !itr->second.CreatedGuids.empty() && itr->second.HasCreatedGuid(guid))
-        FlushObserver(observer, itr->second);
-}
-
 void VisibilityUpdateBatch::FlushIfFull(Player* observer)
 {
     auto itr = _entries.find(observer);
