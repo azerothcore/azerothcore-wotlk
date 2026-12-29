@@ -3141,13 +3141,17 @@ void Player::RemoveMail(uint32 id)
 
 void Player::SendMailResult(uint32 mailId, MailResponseType mailAction, MailResponseResult mailError, uint32 equipError, ObjectGuid::LowType item_guid, uint32 item_count)
 {
-    WorldPacket data(SMSG_SEND_MAIL_RESULT, (4 + 4 + 4 + (mailError == MAIL_ERR_EQUIP_ERROR ? 4 : (mailAction == MAIL_ITEM_TAKEN ? 4 + 4 : 0))));
+    // the client reads the item only when it is taken or gone
+    bool const hasItem = mailAction == MAIL_ITEM_TAKEN &&
+        (mailError == MAIL_OK || mailError == MAIL_ERR_ITEM_HAS_EXPIRED);
+
+    WorldPacket data(SMSG_SEND_MAIL_RESULT, 4 + 4 + 4 + (mailError == MAIL_ERR_EQUIP_ERROR ? 4 : (hasItem ? 4 + 4 : 0)));
     data << (uint32) mailId;
     data << (uint32) mailAction;
     data << (uint32) mailError;
     if (mailError == MAIL_ERR_EQUIP_ERROR)
         data << (uint32) equipError;
-    else if (mailAction == MAIL_ITEM_TAKEN)
+    else if (hasItem)
     {
         data << (uint32) item_guid;                         // item guid low?
         data << (uint32) item_count;                        // item count?
