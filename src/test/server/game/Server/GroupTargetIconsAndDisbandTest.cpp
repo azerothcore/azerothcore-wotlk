@@ -24,6 +24,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -88,6 +89,43 @@ void DrainQueuedCharacterOperations()
 {
     while (SQLOperation* op = CharacterDatabase.PopQueuedOperationForTest())
         delete op;
+}
+
+// Checks that the player got one raid or party list, and that it is the list of this group
+void ExpectOnlyGroupList(Player* player, Group const& group)
+{
+    auto const lists = GroupPacketCapture::ForSession(player->GetSession(), SMSG_GROUP_LIST);
+    ASSERT_EQ(lists.size(), 1u);
+
+    ByteBuffer data(lists[0].Body.size());
+    data.append(lists[0].Body.data(), lists[0].Body.size());
+    uint8 groupType = 0;
+    uint8 subgroup = 0;
+    uint8 flags = 0;
+    uint8 roles = 0;
+    ObjectGuid groupGuid;
+    uint32 counter = 0;
+    uint32 otherMembers = 0;
+    data >> groupType >> subgroup >> flags >> roles >> groupGuid >> counter >> otherMembers;
+
+    EXPECT_EQ(groupType, uint8(group.GetGroupType()));
+    EXPECT_EQ(groupGuid, group.GetGUID());
+
+    std::set<ObjectGuid> members{ player->GetGUID() };
+    for (uint32 i = 0; i < otherMembers; ++i)
+    {
+        std::string name;
+        ObjectGuid guid;
+        uint32 stateGroupFlagsRoles = 0;
+        data >> name >> guid >> stateGroupFlagsRoles;
+        members.insert(guid);
+    }
+
+    std::set<ObjectGuid> expected;
+    for (Group::MemberSlot const& slot : group.GetMemberSlots())
+        expected.insert(slot.guid);
+
+    EXPECT_EQ(members, expected);
 }
 
 class TestGroup : public Group
@@ -311,8 +349,8 @@ TEST_F(GroupTargetIconsAndDisbandTest, DisbandingBattlefieldRaidPreservesOrigina
     EXPECT_TRUE(GroupPacketCapture::ForSession(Leader->GetSession(), SMSG_GROUP_DESTROYED).empty());
     EXPECT_TRUE(GroupPacketCapture::ForSession(MemberA->GetSession(), SMSG_GROUP_DESTROYED).empty());
 
-    EXPECT_EQ(GroupPacketCapture::ForSession(Leader->GetSession(), SMSG_GROUP_LIST).size(), 1u);
-    EXPECT_EQ(GroupPacketCapture::ForSession(MemberA->GetSession(), SMSG_GROUP_LIST).size(), 1u);
+    ExpectOnlyGroupList(Leader, origParty);
+    ExpectOnlyGroupList(MemberA, origParty);
     EXPECT_TRUE(GroupPacketCapture::ForSession(MemberB->GetSession(), SMSG_GROUP_LIST).empty());
 }
 
@@ -344,8 +382,8 @@ TEST_F(GroupTargetIconsAndDisbandTest, DisbandingOriginalPartyInsideBattlefieldR
     EXPECT_TRUE(GroupPacketCapture::ForSession(Leader->GetSession(), SMSG_GROUP_DESTROYED).empty());
     EXPECT_TRUE(GroupPacketCapture::ForSession(MemberA->GetSession(), SMSG_GROUP_DESTROYED).empty());
 
-    EXPECT_EQ(GroupPacketCapture::ForSession(Leader->GetSession(), SMSG_GROUP_LIST).size(), 1u);
-    EXPECT_EQ(GroupPacketCapture::ForSession(MemberA->GetSession(), SMSG_GROUP_LIST).size(), 1u);
+    ExpectOnlyGroupList(Leader, bfRaid);
+    ExpectOnlyGroupList(MemberA, bfRaid);
     EXPECT_TRUE(GroupPacketCapture::ForSession(Outsider->GetSession(), SMSG_GROUP_LIST).empty());
 }
 
@@ -369,7 +407,7 @@ TEST_F(GroupTargetIconsAndDisbandTest, KickFromOriginalPartyInsideBattlefieldRai
     EXPECT_EQ(MemberA->GetGroup(), &bfRaid);
     EXPECT_EQ(MemberA->GetOriginalGroup(), nullptr);
     EXPECT_TRUE(GroupPacketCapture::ForSession(MemberA->GetSession(), SMSG_GROUP_UNINVITE).empty());
-    EXPECT_EQ(GroupPacketCapture::ForSession(MemberA->GetSession(), SMSG_GROUP_LIST).size(), 1u);
+    ExpectOnlyGroupList(MemberA, bfRaid);
 }
 
 // A group member who is temporarily hostile (such as during Mind Control or a duel) can still receive a target icon,
