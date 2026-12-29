@@ -1628,6 +1628,9 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
 
     sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
 
+    if (!_player->m_mover->HasBroadcastRecipients(_player))
+        return;
+
     WorldPacket data(response, 8);
     WriteMovementInfo(&data, &movementInfo);
     _player->m_mover->SendMessageToSet(&data, _player);

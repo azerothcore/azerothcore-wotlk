@@ -20,6 +20,7 @@
 
 #include "SharedDefines.h"
 #include "SpawnData.h"
+#include <G3D/Quat.h>
 #include <array>
 #include <string>
 #include <vector>

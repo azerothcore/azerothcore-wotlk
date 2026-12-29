@@ -648,8 +648,6 @@ Unit::Unit() : WorldObject(),
     _isCombatDisallowed = false;
 
     _lastExtraAttackSpell = 0;
-
-    _spellHistory = new SpellHistory(this);
 }
 
 ////////////////////////////////////////////////////////////
@@ -681,7 +679,6 @@ Unit::~Unit()
     delete i_motionMaster;
     delete m_charmInfo;
     delete movespline;
-    delete _spellHistory;
 
     ASSERT(!m_duringRemoveFromWorld);
     ASSERT(!m_attacking);
@@ -750,7 +747,7 @@ void Unit::Update(uint32 p_time)
     }
 
     _UpdateSpells( p_time );
-    if (_spellHistoryNeedsUpdate)
+    if (_spellHistoryNeedsUpdate && _spellHistory)
         _spellHistory->Update();
 
     // update combat timer only for players and pets (only pets with PetAI)
@@ -2530,7 +2527,8 @@ bool Unit::IsDamageReducedByArmor(SpellSchoolMask schoolMask, SpellInfo const* s
     return !spellInfo || !spellInfo->HasAttribute(SPELL_ATTR0_CU_IGNORE_ARMOR);
 }
 
-uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, const uint32 damage, SpellInfo const* spellInfo, uint8 attackerLevel, WeaponAttackType /*attackType*/)
+uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, const uint32 damage,
+    SpellInfo const* spellInfo, uint8 attackerLevel, WeaponAttackType attackType)
 {
     float armor = float(victim->GetArmor());
 
@@ -2553,7 +2551,8 @@ uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, co
         if (attacker->IsPlayer())
         {
             float bonusPct = 0;
-            bonusPct += GetTotalAuraModifierImpl(attacker, SPELL_AURA_MOD_ARMOR_PENETRATION_PCT, [spellInfo, attacker](AuraEffect const* aurEff)
+            bonusPct += GetTotalAuraModifierImpl(attacker, SPELL_AURA_MOD_ARMOR_PENETRATION_PCT,
+                [spellInfo, attacker, attackType](AuraEffect const* aurEff)
             {
                 if (aurEff->GetSpellInfo()->EquippedItemClass == -1)
                 {
@@ -2564,7 +2563,7 @@ uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, co
                 }
                 else
                 {
-                    if (attacker->ToPlayer()->HasItemFitToSpellRequirements(aurEff->GetSpellInfo()))
+                    if (attacker->CheckAttackFitToAuraRequirement(attackType, aurEff))
                         return true;
                 }
                 return false;
@@ -6783,22 +6782,6 @@ uint32 Unit::GetDiseasesByCaster(ObjectGuid casterGUID, uint8 mode)
                     i = auraList.begin();
                     continue;
                 }
-                // used for glyph of scourge strike
-                else if (mode == 2)
-                {
-                    Aura* aura = (*i)->GetBase();
-                    uint32 countMin = aura->GetMaxDuration();
-                    uint32 countMax = aura->GetSpellInfo()->GetMaxDuration() + 9000;
-
-                    if (AuraEffect const* epidemic = (*i)->GetCaster()->GetAuraEffectOfRankedSpell(49036, EFFECT_0))
-                        countMax += epidemic->GetAmount();
-
-                    if (countMin < countMax)
-                    {
-                        aura->SetDuration(uint32(aura->GetDuration() + 3000));
-                        aura->SetMaxDuration(countMin + 3000);
-                    }
-                }
             }
             ++i;
         }
@@ -10529,6 +10512,9 @@ int32 Unit::SpellBaseHealingBonusDone(SpellSchoolMask schoolMask)
 
 uint32 Unit::GetSchoolImmunityMask() const
 {
+    if (m_spellImmune.IsEmpty(IMMUNITY_SCHOOL))
+        return 0;
+
     uint32 mask = 0;
     for (auto const& [immunitySchoolMask, _] : m_spellImmune[IMMUNITY_SCHOOL])
         mask |= immunitySchoolMask;
@@ -10538,6 +10524,9 @@ uint32 Unit::GetSchoolImmunityMask() const
 
 uint64 Unit::GetMechanicImmunityMask() const
 {
+    if (m_spellImmune.IsEmpty(IMMUNITY_MECHANIC))
+        return 0;
+
     uint64 mask = 0;
     for (auto const& [mechanic, _] : m_spellImmune[IMMUNITY_MECHANIC])
         mask |= 1ULL << mechanic;
@@ -10547,10 +10536,13 @@ uint64 Unit::GetMechanicImmunityMask() const
 
 uint32 Unit::GetDamageImmunityMask() const
 {
+    if (m_spellImmune.IsEmpty(IMMUNITY_DAMAGE))
+        return 0;
+
     uint32 mask = 0;
-    SpellImmuneContainer const& damageList = m_spellImmune[IMMUNITY_DAMAGE];
-    for (auto const& [immunitySchoolMask, _] : damageList)
+    for (auto const& [immunitySchoolMask, _] : m_spellImmune[IMMUNITY_DAMAGE])
         mask |= immunitySchoolMask;
+
     return mask;
 }
 
@@ -10568,7 +10560,7 @@ bool Unit::IgnoresSchoolImmunityFromFriendlyCaster(Unit const* caster, uint32 im
 
 bool Unit::HasSchoolImmunityForMask(SpellSchoolMask schoolMask, Unit const* caster, SpellInfo const* spellInfo) const
 {
-    if (schoolMask == SPELL_SCHOOL_MASK_NONE)
+    if (schoolMask == SPELL_SCHOOL_MASK_NONE || m_spellImmune.IsEmpty(IMMUNITY_SCHOOL))
         return false;
 
     uint32 accumulatedMask = 0;
@@ -10599,22 +10591,31 @@ bool Unit::IsImmunedToDamage(SpellSchoolMask schoolMask) const
         return false;
 
     // If m_immuneToSchool type contains all requested schools, IMMUNE damage.
-    SpellImmuneContainer const& schoolList = m_spellImmune[IMMUNITY_SCHOOL];
-    for (auto const& itr : schoolList)
-        if (IsImmuneMaskFully(SpellSchoolMask(itr.first), schoolMask))
-            return true;
+    if (m_spellImmune.HasAny(IMMUNITY_SCHOOL))
+    {
+        for (auto const& itr : m_spellImmune[IMMUNITY_SCHOOL])
+            if (IsImmuneMaskFully(SpellSchoolMask(itr.first), schoolMask))
+                return true;
+    }
 
     // If m_immuneToDamage type contains all requested schools, IMMUNE damage.
-    SpellImmuneContainer const& damageList = m_spellImmune[IMMUNITY_DAMAGE];
-    return std::ranges::any_of(damageList, [schoolMask](auto const& immune)
+    if (m_spellImmune.HasAny(IMMUNITY_DAMAGE))
     {
-        return Unit::IsImmuneMaskFully(SpellSchoolMask(immune.first), schoolMask);
-    });
+        return std::ranges::any_of(m_spellImmune[IMMUNITY_DAMAGE], [schoolMask](auto const& immune)
+        {
+            return Unit::IsImmuneMaskFully(SpellSchoolMask(immune.first), schoolMask);
+        });
+    }
+
+    return false;
 }
 
 bool Unit::IsImmunedToDamage(Unit const* caster, SpellInfo const* spellInfo) const
 {
     if (!spellInfo)
+        return false;
+
+    if (m_spellImmune.IsEmpty(IMMUNITY_SCHOOL) && m_spellImmune.IsEmpty(IMMUNITY_DAMAGE))
         return false;
 
     if (spellInfo->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES) || spellInfo->HasAttribute(SPELL_ATTR2_NO_SCHOOL_IMMUNITIES))
@@ -10624,7 +10625,7 @@ bool Unit::IsImmunedToDamage(Unit const* caster, SpellInfo const* spellInfo) con
     if (schoolMask == SPELL_SCHOOL_MASK_NONE)
         return false;
 
-    auto hasImmunity = [&](SpellImmuneContainer const& container)
+    auto hasImmunity = [&](SpellImmuneStorage::SlotView container)
     {
         uint32 schoolImmunityMask = 0;
         for (auto const& [immunitySchoolMask, immunityAuraId] : container)
@@ -10644,11 +10645,11 @@ bool Unit::IsImmunedToDamage(Unit const* caster, SpellInfo const* spellInfo) con
     };
 
     // If m_immuneToSchool type contain this school type, IMMUNE damage.
-    if (hasImmunity(m_spellImmune[IMMUNITY_SCHOOL]))
+    if (m_spellImmune.HasAny(IMMUNITY_SCHOOL) && hasImmunity(m_spellImmune[IMMUNITY_SCHOOL]))
         return true;
 
     // If m_immuneToDamage type contain magic, IMMUNE damage.
-    if (hasImmunity(m_spellImmune[IMMUNITY_DAMAGE]))
+    if (m_spellImmune.HasAny(IMMUNITY_DAMAGE) && hasImmunity(m_spellImmune[IMMUNITY_DAMAGE]))
         return true;
 
     return false;
@@ -10656,13 +10657,12 @@ bool Unit::IsImmunedToDamage(Unit const* caster, SpellInfo const* spellInfo) con
 
 bool Unit::IsImmunedToSchool(SpellSchoolMask schoolMask) const
 {
-    if (schoolMask == SPELL_SCHOOL_MASK_NONE)
+    if (schoolMask == SPELL_SCHOOL_MASK_NONE || m_spellImmune.IsEmpty(IMMUNITY_SCHOOL))
         return false;
 
     // Check IMMUNITY_SCHOOL: returns true if ALL schools in the mask are covered by at least one immunity
     // (e.g., Anti-Magic Shell provides school immunity to all magic schools)
-    SpellImmuneContainer const& schoolList = m_spellImmune[IMMUNITY_SCHOOL];
-    return std::ranges::any_of(schoolList, [schoolMask](auto const& immune)
+    return std::ranges::any_of(m_spellImmune[IMMUNITY_SCHOOL], [schoolMask](auto const& immune)
     {
         return (immune.first & schoolMask) == schoolMask;
     });
@@ -10678,7 +10678,7 @@ bool Unit::IsImmunedToDamageOrSchool(SpellSchoolMask schoolMask) const
 
 bool Unit::IsImmunedToAuraPeriodicTick(Unit const* caster, SpellInfo const* spellInfo) const
 {
-    if (!spellInfo)
+    if (!spellInfo || m_spellImmune.IsEmpty(IMMUNITY_SCHOOL))
         return false;
 
     if (spellInfo->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES) || spellInfo->HasAttribute(SPELL_ATTR2_NO_SCHOOL_IMMUNITIES))
@@ -10688,7 +10688,7 @@ bool Unit::IsImmunedToAuraPeriodicTick(Unit const* caster, SpellInfo const* spel
     if (schoolMask == SPELL_SCHOOL_MASK_NONE)
         return false;
 
-    auto hasImmunity = [&](SpellImmuneContainer const& container)
+    auto hasImmunity = [&](SpellImmuneStorage::SlotView container)
     {
         uint32 schoolImmunityMask = 0;
         for (auto const& [immunitySchoolMask, immunityAuraId] : container)
@@ -10722,16 +10722,15 @@ bool Unit::IsImmunedToSpell(SpellInfo const* spellInfo, Unit const* caster, Spel
         return false;
 
     // Single spell immunity.
-    SpellImmuneContainer const& idList = m_spellImmune[IMMUNITY_ID];
-    if (idList.count(spellInfo->Id) > 0)
+    if (m_spellImmune.Has(IMMUNITY_ID, spellInfo->Id))
         return true;
 
     // xinef: my special immunity, if spellid is not on this list it means npc is immune
-    SpellImmuneContainer const& allowIdList = m_spellImmune[IMMUNITY_ALLOW_ID];
-    if (!allowIdList.empty())
+    if (m_spellImmune.HasAny(IMMUNITY_ALLOW_ID))
     {
-        if (allowIdList.count(spellInfo->Id) == 0)
+        if (!m_spellImmune.Has(IMMUNITY_ALLOW_ID, spellInfo->Id))
             return true;
+
         return false;
     }
 
@@ -10739,22 +10738,13 @@ bool Unit::IsImmunedToSpell(SpellInfo const* spellInfo, Unit const* caster, Spel
         return false;
 
     if (uint32 dispel = spellInfo->Dispel)
-    {
-        SpellImmuneContainer const& dispelList = m_spellImmune[IMMUNITY_DISPEL];
-        if (dispelList.count(dispel) > 0)
+        if (m_spellImmune.Has(IMMUNITY_DISPEL, dispel))
             return true;
-    }
 
     // Spells that don't have effectMechanics.
     if (uint32 mechanic = spellInfo->Mechanic)
-    {
-        if (!spellInfo->HasAttribute(SPELL_ATTR0_CU_BYPASS_MECHANIC_IMMUNITY))
-        {
-            SpellImmuneContainer const& mechanicList = m_spellImmune[IMMUNITY_MECHANIC];
-            if (mechanicList.count(mechanic) > 0)
-                return true;
-        }
-    }
+        if (!spellInfo->HasAttribute(SPELL_ATTR0_CU_BYPASS_MECHANIC_IMMUNITY) && m_spellImmune.Has(IMMUNITY_MECHANIC, mechanic))
+            return true;
 
     bool immuneToAllEffects = true;
     for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
@@ -10769,6 +10759,7 @@ bool Unit::IsImmunedToSpell(SpellInfo const* spellInfo, Unit const* caster, Spel
         {
             if (spellInfo->HasAura(SPELL_AURA_TRANSFORM))
                 return true;
+
             continue;
         }
 
@@ -10779,10 +10770,8 @@ bool Unit::IsImmunedToSpell(SpellInfo const* spellInfo, Unit const* caster, Spel
         return true;
 
     if (!spellInfo->HasAttribute(SPELL_ATTR2_NO_SCHOOL_IMMUNITIES))
-    {
         if (HasSchoolImmunityForMask(spellSchoolMask, caster, spellInfo))
             return true;
-    }
 
     return false;
 }
@@ -10815,35 +10804,31 @@ bool Unit::IsImmunedToSpellEffect(SpellInfo const* spellInfo, uint32 index, Worl
     static constexpr uint32 SPELL_AURA_OF_DESPAIR_2 = 64848;
 
     //If m_immuneToEffect type contain this effect type, IMMUNE effect.
-    uint32 effect = spellInfo->Effects[index].Effect;
-    SpellImmuneContainer const& effectList = m_spellImmune[IMMUNITY_EFFECT];
-    for (SpellImmuneContainer::const_iterator itr = effectList.begin(); itr != effectList.end(); ++itr)
+    if (m_spellImmune.HasAny(IMMUNITY_EFFECT))
     {
-        if (itr->first == effect && (itr->second != SPELL_AURA_OF_DESPAIR_1 || (spellInfo->Effects[index].MiscValue == POWER_MANA && !CanRestoreMana(spellInfo))))
+        uint32 effect = spellInfo->Effects[index].Effect;
+        for (auto const& [immuneEffect, immuneSpellId] : m_spellImmune[IMMUNITY_EFFECT])
         {
-            return true;
+            if (immuneEffect == effect && (immuneSpellId != SPELL_AURA_OF_DESPAIR_1 || (spellInfo->Effects[index].MiscValue == POWER_MANA && !CanRestoreMana(spellInfo))))
+                return true;
         }
     }
 
     if (uint32 mechanic = spellInfo->Effects[index].Mechanic)
-    {
-        if (!spellInfo->HasAttribute(SPELL_ATTR0_CU_BYPASS_MECHANIC_IMMUNITY))
-        {
-            auto const& mechanicList = m_spellImmune[IMMUNITY_MECHANIC];
-            if (mechanicList.count(mechanic) > 0)
-                return true;
-        }
-    }
+        if (!spellInfo->HasAttribute(SPELL_ATTR0_CU_BYPASS_MECHANIC_IMMUNITY) && m_spellImmune.Has(IMMUNITY_MECHANIC, mechanic))
+            return true;
 
     if (!spellInfo->HasAttribute(SPELL_ATTR3_ALWAYS_HIT))
     {
         if (uint32 aura = spellInfo->Effects[index].ApplyAuraName)
         {
-            SpellImmuneContainer const& list = m_spellImmune[IMMUNITY_STATE];
-            for (SpellImmuneContainer::const_iterator itr = list.begin(); itr != list.end(); ++itr)
+            if (m_spellImmune.HasAny(IMMUNITY_STATE))
             {
-                if (itr->first == aura && (itr->second != SPELL_AURA_OF_DESPAIR_2 || (spellInfo->Effects[index].MiscValue == POWER_MANA && !CanRestoreMana(spellInfo))))
-                    return true;
+                for (auto const& [immuneAura, immuneSpellId] : m_spellImmune[IMMUNITY_STATE])
+                {
+                    if (immuneAura == aura && (immuneSpellId != SPELL_AURA_OF_DESPAIR_2 || (spellInfo->Effects[index].MiscValue == POWER_MANA && !CanRestoreMana(spellInfo))))
+                        return true;
+                }
             }
 
             if (!spellInfo->HasAttribute(SPELL_ATTR2_NO_SCHOOL_IMMUNITIES))
@@ -11146,35 +11131,24 @@ uint32 Unit::MeleeDamageBonusTaken(Unit* attacker, uint32 pdamage, WeaponAttackT
     return uint32(std::max(tmpDamage, 0.0f));
 }
 
+SpellHistory* Unit::CreateSpellHistory()
+{
+    _spellHistory = std::make_unique<SpellHistory>(this);
+    return _spellHistory.get();
+}
+
+SpellHistory const* Unit::GetEmptySpellHistory()
+{
+    static SpellHistory const empty(nullptr);
+    return &empty;
+}
+
 void Unit::ApplySpellImmune(uint32 spellId, uint32 op, uint32 type, bool apply, SpellImmuneBlockType /*blockType*/)
 {
     if (apply)
-    {
-        // Immunities with spellId 0 are applied by scripts and are meant to exist only once per type.
-        if (!spellId)
-        {
-            auto bounds = m_spellImmune[op].equal_range(type);
-            for (auto itr = bounds.first; itr != bounds.second; ++itr)
-                if (!itr->second)
-                    return;
-        }
-
-        m_spellImmune[op].emplace(type, spellId);
-    }
+        m_spellImmune.Apply(op, type, spellId);
     else
-    {
-        // Remove a single entry: the same spell can be applied by several casters at once (e.g. the four
-        // Magic Barrier channels on Lady Vashj), and each removal must drop only the application it belongs to.
-        auto bounds = m_spellImmune[op].equal_range(type);
-        for (auto itr = bounds.first; itr != bounds.second; ++itr)
-        {
-            if (itr->second == spellId)
-            {
-                m_spellImmune[op].erase(itr);
-                break;
-            }
-        }
-    }
+        m_spellImmune.Remove(op, type, spellId);
 }
 
 float Unit::GetWeaponProcChance(WeaponAttackType attType) const
@@ -14758,6 +14732,8 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     Player* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
     Player* killingBlowPlayer = player; // `player` becomes the loot recipient below
     Creature* creature = victim->ToCreature();
+    // Checked before the death removes charm auras
+    bool isPlayerControlled = victim->IsCharmedOwnedByPlayerOrPlayer();
 
     bool isRewardAllowed = true;
     if (creature)
@@ -14990,6 +14966,11 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
                 creature->AllLootRemovedFromCorpse();
             }
         }
+
+        // Player pets and totems carry their owner's PvP flag
+        if (killingBlowPlayer && !isPlayerControlled && !creature->GetMap()->Instanceable() &&
+            (creature->IsGuard() || creature->IsPvP() || creature->HasUnitFlag(UNIT_FLAG_PVP)))
+            creature->SendZoneUnderAttackMessage(killingBlowPlayer);
 
         // Call KilledUnit for creatures, this needs to be called after the lootable flag is set
         if (killer && killer->IsCreature() && killer->IsAIEnabled)
@@ -17902,7 +17883,7 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
         }
 
         if (!target->CanSeeTrainer(creature))
-            appendValue &= ~UNIT_NPC_FLAG_TRAINER;
+            appendValue &= ~(UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_CLASS | UNIT_NPC_FLAG_TRAINER_PROFESSION);
 
         valuesUpdateBuf.put(posPointers.UnitNPCFlagsPos, appendValue);
     }
@@ -18114,6 +18095,9 @@ float Unit::GetCollisionWidth() const
     if (IsPlayer())
         return GetObjectSize();
 
+    if (_cachedCollisionWidth >= 0.0f)
+        return _cachedCollisionWidth;
+
     float scaleMod = GetObjectScale(); // 99% sure about this
     float objectSize = GetObjectSize();
     float defaultSize = DEFAULT_WORLD_OBJECT_SIZE * scaleMod;
@@ -18136,7 +18120,11 @@ float Unit::GetCollisionWidth() const
 
     float collisionWidth = scaleMod * modelData->CollisionWidth * modelData->Scale * displayInfo->scale * 2;
     // if the objectSize is the default value or the creature is mounted and we have a DBC value, then we can retrieve DBC value instead
-    return G3D::fuzzyGt(collisionWidth, 0.0f) && (G3D::fuzzyEq(objectSize,defaultSize) || IsMounted())  ? collisionWidth : objectSize;
+    float const result = G3D::fuzzyGt(collisionWidth, 0.0f) && (G3D::fuzzyEq(objectSize, defaultSize) || IsMounted()) ? collisionWidth : objectSize;
+    if (result >= 0.0f)
+        _cachedCollisionWidth = result;
+
+    return result;
 }
 
 /**
@@ -18154,6 +18142,9 @@ float Unit::GetCollisionRadius() const
 //! Return collision height sent to client
 float Unit::GetCollisionHeight() const
 {
+    if (_cachedCollisionHeight >= 0.0f)
+        return _cachedCollisionHeight;
+
     // The client doesn't shrink the box of a small player
     float const scaleMod = IsPlayer() ? std::max(GetObjectScale(), 1.0f) : GetObjectScale();
 
@@ -18170,7 +18161,11 @@ float Unit::GetCollisionHeight() const
             }
 
     collisionHeight *= scaleMod * modelData->Scale * displayInfo->scale;
-    return collisionHeight == 0.0f ? DEFAULT_COLLISION_HEIGHT * scaleMod : collisionHeight;
+    float const result = collisionHeight == 0.0f ? DEFAULT_COLLISION_HEIGHT * scaleMod : collisionHeight;
+    if (result >= 0.0f)
+        _cachedCollisionHeight = result;
+
+    return result;
 }
 
 void Unit::Talk(std::string_view text, ChatMsg msgType, Language language, float textRange, WorldObject const* target)

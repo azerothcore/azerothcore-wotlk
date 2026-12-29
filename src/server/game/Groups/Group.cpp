@@ -1427,7 +1427,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                 if (!playerToRoll || !playerToRoll->GetSession())
                     continue;
 
-                bool canLoot = playerToRoll->IsAtGroupRewardDistance(lootedObject);
+                bool canLoot = playerToRoll->IsAtLootRewardDistance(lootedObject);
                 if (!canLoot && !lootedObject->GetAllowedLooters().empty())
                     canLoot = lootedObject->HasAllowedLooter(playerToRoll->GetGUID());
 
@@ -1483,7 +1483,11 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
             if (!playerToRoll || !playerToRoll->GetSession())
                 continue;
 
-            if (playerToRoll->IsAtGroupRewardDistance(lootedObject))
+            bool canLoot = playerToRoll->IsAtLootRewardDistance(lootedObject);
+            if (!canLoot && !lootedObject->GetAllowedLooters().empty())
+                canLoot = lootedObject->HasAllowedLooter(playerToRoll->GetGUID());
+
+            if (canLoot)
             {
                 r->totalPlayersRolling++;
 

@@ -18,6 +18,7 @@
 #include "halls_of_reflection.h"
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "InstanceScript.h"
 #include "MotionMaster.h"
 #include "PassiveAI.h"

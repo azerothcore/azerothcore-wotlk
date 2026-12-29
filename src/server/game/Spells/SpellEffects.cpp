@@ -3424,7 +3424,9 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
 
             OldSummon->SetHealth(OldSummon->GetMaxHealth());
             OldSummon->SetPower(OldSummon->getPowerType(), OldSummon->GetMaxPower(OldSummon->getPowerType()));
-            OldSummon->GetSpellHistory()->ResetAllCooldowns();
+            if (OldSummon->HasSpellHistory())
+                OldSummon->GetSpellHistory()->ResetAllCooldowns();
+
             Unit::AuraApplicationMap& myAuras = OldSummon->GetAppliedAuras();
             for (Unit::AuraApplicationMap::iterator i = myAuras.begin(); i != myAuras.end();)
             {
@@ -3469,7 +3471,9 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     // Reset cooldowns
     if (!owner->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET))
     {
-        pet->GetSpellHistory()->ResetAllCooldowns();
+        if (pet->HasSpellHistory())
+            pet->GetSpellHistory()->ResetAllCooldowns();
+
         owner->PetSpellInitialize();
     }
 

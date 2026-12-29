@@ -32,11 +32,11 @@ WorldPacket const* WorldPackets::Guild::QueryGuildInfoResponse::Write()
     for (std::string const& rankName : Info.Ranks)
         _worldPacket << rankName;
 
-    _worldPacket << uint32(Info.EmblemStyle);
-    _worldPacket << uint32(Info.EmblemColor);
-    _worldPacket << uint32(Info.BorderStyle);
-    _worldPacket << uint32(Info.BorderColor);
-    _worldPacket << uint32(Info.BackgroundColor);
+    _worldPacket << int32(Info.EmblemStyle);
+    _worldPacket << int32(Info.EmblemColor);
+    _worldPacket << int32(Info.BorderStyle);
+    _worldPacket << int32(Info.BorderColor);
+    _worldPacket << int32(Info.BackgroundColor);
     _worldPacket << uint32(Info.RankCount);
 
     return &_worldPacket;

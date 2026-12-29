@@ -18,6 +18,7 @@
 #include "WorldConfig.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "World.h"
 #include <cmath>
 
 void WorldConfig::BuildConfigCache()
