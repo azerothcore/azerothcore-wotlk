@@ -1912,12 +1912,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
     });
 
-    //Alexstrasza - Gift
-    ApplySpellFix({ 61028 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->Effects[EFFECT_0].TargetA = SpellImplicitTargetInfo(TARGET_DEST_DEST);
-    });
-
     // Meeting Stone Summon
     ApplySpellFix({ 23598 }, [](SpellInfo* spellInfo)
     {
