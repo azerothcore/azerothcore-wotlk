@@ -3744,8 +3744,8 @@ void Map::SetZoneMusic(uint32 zoneId, uint32 musicId)
 {
     _zoneDynamicInfo[zoneId].MusicId = musicId;
 
-    WorldPackets::Misc::PlayMusic playMusic(musicId);
-    SendZoneMessage(zoneId, WorldPackets::Misc::PlayMusic(musicId).Write());
+    // Only a negative ID gives the music of the zone back to the client, 0 leaves it silent
+    SendZoneMessage(zoneId, WorldPackets::Misc::PlayMusic(musicId ? musicId : uint32(-1)).Write());
 }
 
 Weather* Map::GetOrGenerateZoneDefaultWeather(uint32 zoneId)
