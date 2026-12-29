@@ -207,6 +207,7 @@ public:
 
     bool FinishWeek(); // returns true if arena team played this week
     void FinishGame(int32 mod, Map const* bgMap);
+    void UpdateRank();
 
     void SetPreviousOpponents(uint32 arenaTeamId) { PreviousOpponents = arenaTeamId; }
     uint32 GetPreviousOpponents() { return PreviousOpponents; }

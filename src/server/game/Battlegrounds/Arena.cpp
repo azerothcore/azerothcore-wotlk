@@ -331,6 +331,9 @@ void Arena::EndBattleground(TeamId winnerTeamId)
                 _arenaTeamScores[PVP_TEAM_ALLIANCE].Assign(loserTeamRating, loserArenaTeam->GetRating(),
                     loserMatchmakerRating, loserArenaTeam->GetName());
             }
+
+            // The rank was taken while the other team still had its old rating
+            winnerArenaTeam->UpdateRank();
         }
 
         SaveArenaLogs();

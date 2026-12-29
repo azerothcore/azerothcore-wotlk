@@ -390,6 +390,30 @@ TEST_F(ArenaLogDataTest, DrawAssignsTeamsToOwnSlotsAndClampsRatingAtZero)
     EXPECT_TRUE(sawAlliance);
 }
 
+TEST_F(ArenaLogDataTest, DrawRanksTeamsByNewRatings)
+{
+    ArenaTeam* hordeTeam = AddTeam(HORDE_TEAM_ID, "Green Team", 1500);
+    ArenaTeam* allianceTeam = AddTeam(ALLIANCE_TEAM_ID, "Gold Team", 1500);
+
+    RunRatedMatch(TEAM_NEUTRAL, HORDE_MMR, ALLIANCE_MMR);
+
+    EXPECT_EQ(hordeTeam->GetRating(), allianceTeam->GetRating());
+    EXPECT_EQ(hordeTeam->GetStats().Rank, 1u);
+    EXPECT_EQ(allianceTeam->GetStats().Rank, 1u);
+}
+
+TEST_F(ArenaLogDataTest, WinnerRanksAboveBeatenTeam)
+{
+    ArenaTeam* hordeTeam = AddTeam(HORDE_TEAM_ID, "Green Team", 1520);
+    ArenaTeam* allianceTeam = AddTeam(ALLIANCE_TEAM_ID, "Gold Team", 1500);
+
+    RunRatedMatch(TEAM_ALLIANCE, HORDE_MMR, ALLIANCE_MMR);
+
+    ASSERT_GT(allianceTeam->GetRating(), hordeTeam->GetRating());
+    EXPECT_EQ(allianceTeam->GetStats().Rank, 1u);
+    EXPECT_EQ(hordeTeam->GetStats().Rank, 2u);
+}
+
 TEST_F(ArenaLogDataTest, ShortMatchKeepsWinnerRatingUnchanged)
 {
     ArenaTeam* hordeTeam = AddTeam(HORDE_TEAM_ID, "Green Team", 1500);
