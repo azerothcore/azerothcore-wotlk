@@ -142,6 +142,7 @@ void SmartScript::OnReset()
         {
             InitTimer((*i));
             (*i).runOnce = false;
+            (*i).event.event_flags &= ~SMART_EVENT_FLAG_TEMP_IGNORE_CHANCE_ROLL;
         }
 
         if ((*i).priority != SmartScriptHolder::DEFAULT_PRIORITY)
