@@ -76,6 +76,11 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 
 namespace
 {
+bool CanSpellReflectOntoCaster(SpellInfo const* spellInfo)
+{
+    return !spellInfo->HasAttribute(SPELL_ATTR7_REFLECTION_ONLY_DEFENDS);
+}
+
 bool CheckTameableHunterPet(Player* playerCaster, PetStable::PetInfo const& petInfo)
 {
     CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate(petInfo.CreatureId);
@@ -2679,18 +2684,26 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
     // If target reflect spell back to caster
     if (targetInfo.missCondition == SPELL_MISS_REFLECT)
     {
+        bool const reflectsOntoCaster = CanSpellReflectOntoCaster(m_spellInfo);
+
         // Calculate reflected spell result on caster
-        targetInfo.reflectResult = unitCaster ? unitCaster->SpellHitResult(unitCaster, this, m_canReflect) : SPELL_MISS_NONE;
+        targetInfo.reflectResult = SPELL_MISS_NONE;
+        if (unitCaster && reflectsOntoCaster)
+            targetInfo.reflectResult = unitCaster->SpellHitResult(unitCaster, this, m_canReflect);
 
         if (targetInfo.reflectResult == SPELL_MISS_REFLECT)     // Impossible reflect again, so simply deflect spell
             targetInfo.reflectResult = SPELL_MISS_PARRY;
 
-        // Increase time interval for reflected spells by 1.5
         if (unitCaster)
             unitCaster->m_Events.AddEventAtOffset(new ReflectEvent(unitCaster, targetInfo.targetGUID, m_spellInfo), Milliseconds(targetInfo.timeDelay));
-        targetInfo.timeDelay += targetInfo.timeDelay >> 1;
 
-        m_spellFlags |= SPELL_FLAG_REFLECTED;
+        if (reflectsOntoCaster)
+        {
+            // Increase time interval for reflected spells by 1.5
+            targetInfo.timeDelay += targetInfo.timeDelay >> 1;
+
+            m_spellFlags |= SPELL_FLAG_REFLECTED;
+        }
 
         // HACK: workaround check for succubus seduction case
         /// @todo: seduction should be casted only on humanoids (not demons)
@@ -2909,6 +2922,8 @@ void Spell::DoAllEffectOnTarget(TargetInfo* target)
 
     if (missInfo == SPELL_MISS_NONE)                          // In case spell hit target, do all effect on that target
         spellHitTarget = unitTarget;
+    else if (missInfo == SPELL_MISS_REFLECT && !CanSpellReflectOntoCaster(m_spellInfo))
+        canEffectTrigger = false;                           // Only stopped, ReflectEvent does the reflect proc
     else if (missInfo == SPELL_MISS_REFLECT)                // In case spell reflect from target, do all effect on caster (if hit)
     {
         missInfo = target->reflectResult;
@@ -9611,8 +9626,10 @@ void Spell::DoAllEffectOnLaunchTarget(TargetInfo& targetInfo, float* multiplier)
         unit = m_caster->GetGUID() == targetInfo.targetGUID ? unitCaster : ObjectAccessor::GetUnit(*m_caster, targetInfo.targetGUID);
     // In case spell reflect from target, do all effect on caster (if hit)
     // gameobject casts bounce onto the original caster (e.g. a reflected trap spell freezes the trap owner)
-    else if (targetInfo.missCondition == SPELL_MISS_REFLECT && targetInfo.reflectResult == SPELL_MISS_NONE)
+    else if (targetInfo.missCondition == SPELL_MISS_REFLECT && targetInfo.reflectResult == SPELL_MISS_NONE &&
+             CanSpellReflectOntoCaster(m_spellInfo))
         unit = unitCaster ? unitCaster : m_originalCaster;
+
     if (!unit)
         return;
 
