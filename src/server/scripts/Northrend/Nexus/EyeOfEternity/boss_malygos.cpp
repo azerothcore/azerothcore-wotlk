@@ -229,7 +229,11 @@ enum MalygosLightOverrides
 
 struct boss_malygos : public BossAI
 {
-    boss_malygos(Creature* creature) : BossAI(creature, DATA_MALYGOS) { }
+    boss_malygos(Creature* creature) : BossAI(creature, DATA_MALYGOS)
+    {
+        // before the fight he yells, and ends his Portal Beam, while he channels it
+        scheduler.ClearValidator();
+    }
 
     ObjectGuid _introPortalGUID;
     bool bLockHealthCheck;
