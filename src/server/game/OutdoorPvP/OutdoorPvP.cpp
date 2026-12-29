@@ -17,6 +17,7 @@
 
 #include "OutdoorPvP.h"
 #include "CellImpl.h"
+#include "DBCStores.h"
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "Map.h"
@@ -24,8 +25,8 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "OutdoorPvPMgr.h"
-#include "WorldPacket.h"
 #include "World.h"
+#include "WorldPacket.h"
 
 OPvPCapturePoint::OPvPCapturePoint(OutdoorPvP* pvp) :
     _pvp(pvp)

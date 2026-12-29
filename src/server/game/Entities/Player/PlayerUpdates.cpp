@@ -2590,6 +2590,13 @@ Optional<SystemTimePoint> Player::GetQueuedCastEarliestGcdStart() const
     return std::max(*_executingCastRequestQueuedTime, GameTime::GetSystemTime() - Milliseconds(GetSpellQueueWindow()));
 }
 
+PendingSpellCastRequest::PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet,
+    bool item /*= false*/, uint32 itemEntry /*= 0*/)
+    : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
+      ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime())
+{
+}
+
 bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
 {
     if (GetSpellHistory()->HasGlobalCooldown(spellInfo))
