@@ -16,3 +16,6 @@ UPDATE `creature_template_addon` SET `auras` = '55949' WHERE (`entry` = 30118);
 DELETE FROM `spell_script_names` WHERE (`spell_id` = 56046) AND (`ScriptName` = 'spell_eoe_portal_open_visual');
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (56046, 'spell_eoe_portal_open_visual');
+-- Malygos (Entry 28859, GUID 132313)
+-- Appears high above the platform center
+UPDATE `creature` SET `position_x` = 754.9, `position_y` = 1301.2, `position_z` = 319.9 WHERE (`guid` = 132313) AND (`id` = 28859);

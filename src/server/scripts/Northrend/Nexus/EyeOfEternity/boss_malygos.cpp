@@ -107,6 +107,7 @@ enum MalygosEvents
     EVENT_INTRO_MOVE_CENTER = 1,
     EVENT_INTRO_LAND,
     EVENT_START_FIGHT,
+    EVENT_HIDE_IRIS,
     EVENT_BERSERK,
 
     // Phase 1:
@@ -116,6 +117,8 @@ enum MalygosEvents
     EVENT_START_VORTEX_0,
     EVENT_VORTEX_FLY_TO_CENTER,
     EVENT_START_VORTEX_REAL,
+    EVENT_VORTEX_SEAT_PLAYERS,
+    EVENT_VORTEX_DROP_PLAYERS,
     EVENT_VORTEX_LAND_0,
     EVENT_VORTEX_LAND_1,
     EVENT_VORTEX_RESUME_POWER_SPARKS,
@@ -239,6 +242,7 @@ struct boss_malygos : public BossAI
     bool bLockHealthCheck;
     bool _executingVortex;
     bool _sparkAfterVortex;
+    bool _playersInVortex;
     ObjectGuid _surgeTargetGUID[NUM_MAX_SURGE_TARGETS];
 
     void Reset() override
@@ -249,6 +253,7 @@ struct boss_malygos : public BossAI
         bLockHealthCheck = false;
         _executingVortex = false;
         _sparkAfterVortex = false;
+        _playersInVortex = false;
         for (uint8 i = 0; i < NUM_MAX_SURGE_TARGETS; ++i)
             _surgeTargetGUID[i].Clear();
 
@@ -318,7 +323,7 @@ struct boss_malygos : public BossAI
             break;
         case MI_POINT_VORTEX_CENTER:
             me->GetMotionMaster()->MoveIdle();
-            events.RescheduleEvent(EVENT_START_VORTEX_REAL, 0ms, 1);
+            events.RescheduleEvent(EVENT_START_VORTEX_REAL, 3300ms, 1);
             break;
         case MI_POINT_CENTER_GROUND_PH_2:
             events.RescheduleEvent(EVENT_START_PHASE_2_FLY_UP, 0ms, 1);
@@ -338,7 +343,7 @@ struct boss_malygos : public BossAI
             break;
         case MI_POINT_VORTEX_LAND:
             me->SetDisableGravity(false);
-            events.RescheduleEvent(EVENT_VORTEX_LAND_1, 0ms, 1);
+            events.RescheduleEvent(EVENT_VORTEX_LAND_1, 450ms, 1);
             break;
         case MI_POINT_CENTER_AIR_PH_2:
             me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_ARCANE_RUNES, 5s);
@@ -354,11 +359,12 @@ struct boss_malygos : public BossAI
         if (spell->Id != SPELL_RANDOM_PORTAL || me->IsInCombat())
             return;
 
-        // Stop short of the portal, on the line from where Malygos is
+        // Stop short of the portal, on the line from where Malygos is (above it on the flight from his spawn)
         _introPortalGUID = target->GetGUID();
-        float angle = target->GetAngle(me);
-        Position dest(target->GetPositionX() + std::cos(angle) * IntroPortalDistance,
-                      target->GetPositionY() + std::sin(angle) * IntroPortalDistance, target->GetPositionZ());
+        float ratio = IntroPortalDistance / std::max(target->GetExactDist(me), IntroPortalDistance);
+        Position dest(target->GetPositionX() + (me->GetPositionX() - target->GetPositionX()) * ratio,
+                      target->GetPositionY() + (me->GetPositionY() - target->GetPositionY()) * ratio,
+                      target->GetPositionZ() + (me->GetPositionZ() - target->GetPositionZ()) * ratio);
         scheduler.Schedule(400ms, [this, dest](TaskContext)
         {
             me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_PORTAL, dest, FORCED_MOVEMENT_RUN);
@@ -385,6 +391,8 @@ struct boss_malygos : public BossAI
         events.Reset();
         Talk(SAY_PHASE_1);
         events.RescheduleEvent(EVENT_INTRO_MOVE_CENTER, 0ms, 1);
+        // The Iris goes on its own timer, not with the landing
+        events.RescheduleEvent(EVENT_HIDE_IRIS, 7s);
         // The first spark comes 30 s after the aggro yell, however long the landing takes
         events.RescheduleEvent(EVENT_SUMMON_POWER_SPARK, 30s, 1);
     }
@@ -454,12 +462,13 @@ struct boss_malygos : public BossAI
             break;
         }
         case EVENT_INTRO_LAND:
-            me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_LAND, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ(), FORCED_MOVEMENT_RUN, 0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Ground);
+            me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_LAND, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ(), FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Ground);
+            break;
+        case EVENT_HIDE_IRIS:
+            instance->SetData(DATA_HIDE_IRIS, 0);
             break;
         case EVENT_START_FIGHT:
         {
-            instance->SetData(DATA_HIDE_IRIS_AND_PORTAL, 0);
-
             instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT); // just in case at reset some players already left the instance
             instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT);
 
@@ -472,9 +481,9 @@ struct boss_malygos : public BossAI
 
             events.SetPhase(PHASE_ONE);
             events.RescheduleEvent(EVENT_BERSERK, 10min, 0);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_BREATH, 9s, 12s, 1);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_BREATH, 9s, 14s, 1);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 2s, 5s, 1);
-            events.RescheduleEvent(EVENT_START_VORTEX_0, 30s, 1);
+            events.RescheduleEvent(EVENT_START_VORTEX_0, 29s, 34s, 1);
             break;
         }
         case EVENT_SPELL_ARCANE_BREATH:
@@ -484,7 +493,7 @@ struct boss_malygos : public BossAI
                 break;
             }
             me->CastSpell(me->GetVictim(), SPELL_ARCANE_BREATH, false);
-            events.Repeat(12s, 15s);
+            events.Repeat(17s, 22s);
             break;
         case EVENT_SPELL_ARCANE_STORM:
             if (_executingVortex)
@@ -493,7 +502,10 @@ struct boss_malygos : public BossAI
                 break;
             }
             me->CastCustomSpell(SPELL_ARCANE_STORM, SPELLVALUE_MAX_TARGETS, DUNGEON_MODE(5, 12), me, true);
-            events.Repeat(10s, 15s);
+            if (events.IsInPhase(PHASE_ONE))
+                events.Repeat(10500ms, 12s);
+            else
+                events.Repeat(10s, 15s);
             break;
         case EVENT_SUMMON_POWER_SPARK:
             // A spark due during a Vortex comes right after the landing
@@ -522,7 +534,7 @@ struct boss_malygos : public BossAI
             me->GetMotionMaster()->MoveIdle();
             me->StopMoving();
             me->SetDisableGravity(true);
-            me->GetMotionMaster()->MovePoint(MI_POINT_VORTEX_TAKEOFF, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, 0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
+            me->GetMotionMaster()->MovePoint(MI_POINT_VORTEX_TAKEOFF, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
 
             // The spark timer keeps running through the Vortex
             Milliseconds sparkIn = events.GetTimeUntilEvent(EVENT_SUMMON_POWER_SPARK);
@@ -540,17 +552,26 @@ struct boss_malygos : public BossAI
         case EVENT_START_VORTEX_REAL:
         {
             me->SendMeleeAttackStop(me->GetVictim());
-            me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_STATE_CUSTOM_SPELL_01);
-            me->HandleEmoteCommand(EMOTE_STATE_CUSTOM_SPELL_01);
 
+            // 56237 gives him his pose until he starts down
             // Not fully triggered: the client hides triggered casts from the combat log
             me->CastSpell(me, SPELL_VORTEX_1, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
             me->CastSpell(me, SPELL_VORTEX_VISUAL, true);
-            me->CastSpell(me, SPELL_VORTEX_DUMMY, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
+            events.RescheduleEvent(EVENT_VORTEX_SEAT_PLAYERS, 1200ms, 1);
             break;
         }
+        case EVENT_VORTEX_SEAT_PLAYERS:
+            _playersInVortex = true;
+            me->CastSpell(me, SPELL_VORTEX_DUMMY, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
+            events.RescheduleEvent(EVENT_VORTEX_DROP_PLAYERS, 10050ms, 1);
+            break;
+        case EVENT_VORTEX_DROP_PLAYERS:
+            DropVortexPlayers();
+            events.RescheduleEvent(EVENT_VORTEX_LAND_0, 3300ms, 1);
+            break;
         case EVENT_VORTEX_LAND_0:
-            me->GetMotionMaster()->MovePoint(MI_POINT_VORTEX_LAND, CenterPos, FORCED_MOVEMENT_RUN, 0.f, true, true, AnimTier::Ground);
+            me->RemoveAura(SPELL_VORTEX_1);
+            me->GetMotionMaster()->MoveLand(MI_POINT_VORTEX_LAND, VortexLandPos, TakeoffLandSpeed);
             break;
         case EVENT_VORTEX_LAND_1:
         {
@@ -559,11 +580,14 @@ struct boss_malygos : public BossAI
             me->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
             me->SetReactState(REACT_AGGRESSIVE);
             me->ResumeChasingVictim();
-            events.RescheduleEvent(EVENT_START_VORTEX_0, 60s, 1);
+            // His timers start over with each landing
+            events.RescheduleEvent(EVENT_START_VORTEX_0, 43s, 45s, 1);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 7300ms, 8600ms, 1);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_BREATH, 7300ms, 9700ms, 1);
             if (_sparkAfterVortex)
             {
                 _sparkAfterVortex = false;
-                events.RescheduleEvent(EVENT_SUMMON_POWER_SPARK, 400ms, 1);
+                events.RescheduleEvent(EVENT_SUMMON_POWER_SPARK, 0ms, 1);
             }
             break;
         }
@@ -857,8 +881,25 @@ struct boss_malygos : public BossAI
 
     void MoveInLineOfSight(Unit*  /*who*/) override {}
 
+    void DropVortexPlayers()
+    {
+        if (!_playersInVortex)
+            return;
+
+        _playersInVortex = false;
+        if (Creature* trigger = ObjectAccessor::GetCreature(*me, instance->GetGuidData(DATA_VORTEX_TRIGGER)))
+        {
+            me->GetMap()->DoForAllPlayers([&](Player* player)
+            {
+                if (player->IsAlive() && !player->IsGameMaster())
+                    trigger->CastSpell(player, SPELL_VORTEX_TELEPORT, true);
+            });
+        }
+    }
+
     void EnterEvadeMode(EvadeReason why) override
     {
+        DropVortexPlayers();
         me->SetDisableGravity(true);
         me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_GET_DEFAULT_FOR_MAP, 1s);
 
@@ -1489,51 +1530,6 @@ private:
     GuidVector _players;
 };
 
-// 55873 - Vortex
-class spell_malygos_vortex_visual : public AuraScript
-{
-    PrepareAuraScript(spell_malygos_vortex_visual);
-
-    bool Load() override
-    {
-        return GetCaster()->IsCreature();
-    }
-
-    bool Validate(SpellInfo const* /*spell*/) override
-    {
-        return ValidateSpellInfo({ SPELL_VORTEX_1, SPELL_VORTEX_TELEPORT });
-    }
-
-    void OnRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
-    {
-        Creature* caster = GetCaster()->ToCreature();
-        if (!caster)
-            return;
-
-        if (InstanceScript* instance = caster->GetInstanceScript())
-        {
-            if (Creature* trigger = ObjectAccessor::GetCreature(*caster, instance->GetGuidData(DATA_VORTEX_TRIGGER)))
-            {
-                caster->GetMap()->DoForAllPlayers([&](Player* player)
-                {
-                    if (player->IsAlive() && !player->IsGameMaster())
-                        trigger->CastSpell(player, SPELL_VORTEX_TELEPORT, true);
-                });
-            }
-        }
-
-        caster->GetMotionMaster()->MoveLand(MI_POINT_VORTEX_LAND, VortexLandPos);
-        caster->RemoveAura(SPELL_VORTEX_1);
-    }
-
-    void Register() override
-    {
-        AfterEffectRemove += AuraEffectRemoveFn(
-            spell_malygos_vortex_visual::OnRemove,
-            EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
-    }
-};
-
 // 57407 - Surge of Power (Phase 3 - 10-man)
 class spell_eoe_ph3_surge_of_power : public SpellScript
 {
@@ -1712,5 +1708,4 @@ void AddSC_boss_malygos()
     RegisterSpellScript(spell_malygos_surge_of_power_25);
     RegisterSpellScript(spell_eoe_portal_open_visual);
     RegisterSpellScript(spell_malygos_vortex_dummy);
-    RegisterSpellScript(spell_malygos_vortex_visual);
 }

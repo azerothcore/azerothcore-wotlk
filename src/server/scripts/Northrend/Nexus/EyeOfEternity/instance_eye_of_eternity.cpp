@@ -136,13 +136,14 @@ struct instance_eye_of_eternity : public InstanceScript
                     if (Creature* trigger = iris->SummonCreature(NPC_WORLD_TRIGGER_LAOI, *iris, TEMPSUMMON_TIMED_DESPAWN, 10000))
                         trigger->CastSpell(trigger, SPELL_IRIS_ACTIVATED, true);
                 }
-                break;
-            }
-            case DATA_HIDE_IRIS_AND_PORTAL:
-                if (GameObject* iris = GetGameObject(DATA_IRIS))
-                    iris->SetPhaseMask(2, true);
+                // The exit portal goes as the fight starts, the Iris later
                 if (GameObject* portal = GetGameObject(DATA_EXIT_PORTAL))
                     portal->SetPhaseMask(2, true);
+                break;
+            }
+            case DATA_HIDE_IRIS:
+                if (GameObject* iris = GetGameObject(DATA_IRIS))
+                    iris->SetPhaseMask(2, true);
                 break;
         }
     }

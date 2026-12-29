@@ -12,3 +12,6 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 (13, 1, 61073, 0, 0, 31, 0, 3, 30090, 132307, 0, 0, 0, '', 'Vortex (25) - target Vortex GUID 132307'),
 (13, 1, 61074, 0, 0, 31, 0, 3, 30090, 132305, 0, 0, 0, '', 'Vortex (25) - target Vortex GUID 132305'),
 (13, 1, 61075, 0, 0, 31, 0, 3, 30090, 132308, 0, 0, 0, '', 'Vortex (25) - target Vortex GUID 132308');
+-- Vortex (55873)
+-- Malygos' script now drops the players and lands him
+DELETE FROM `spell_script_names` WHERE (`spell_id` = 55873) AND (`ScriptName` = 'spell_malygos_vortex_visual');

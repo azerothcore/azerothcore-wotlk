@@ -61,7 +61,7 @@ enum Data
     DATA_NEXUS_PLATFORM,
     DATA_IRIS_ACTIVATED,
     DATA_SET_IRIS_INACTIVE,
-    DATA_HIDE_IRIS_AND_PORTAL,
+    DATA_HIDE_IRIS,
     DATA_VORTEX_TRIGGER,
     DATA_ALEXSTRASZA_INVISIBLE,
 };
@@ -213,8 +213,9 @@ const Position ScionDiskPath[NUM_SCION_DISKS][NUM_SCION_DISK_PATH_POINTS] =
      {754.442f, 1330.6407f, 282.16525f}, {764.1949f, 1328.9452f, 282.16525f}, {772.5555f, 1323.7712f, 282.16525f}},
 };
 float const ScionDiskSpeed[NUM_SCION_DISKS] = {2.574f, 2.503f, 2.580f, 2.506f, 2.491f, 2.507f, 2.493f, 2.527f};
-const Position VortexPos = {754.393f, 1301.27f, 292.91f, 0.0f};
-const Position VortexLandPos = {754.362f, 1301.61f, 266.17f, 0.0f};
+const Position VortexPos = {754.0f, 1302.0f, 286.0f, 0.0f};
+const Position VortexLandPos = {754.0f, 1302.0f, 266.20786f, 0.0f};
+float const TakeoffLandSpeed = 10.0f; // yd/s, both ways in phase 1
 
 float const IntroCenterAirZ = 288.17f;
 
