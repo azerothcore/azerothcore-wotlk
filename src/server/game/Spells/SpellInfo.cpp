@@ -882,6 +882,8 @@ SpellInfo::SpellInfo(SpellEntry const* spellEntry)
     _isCritCapable = false;
     _requireCooldownInfo = false;
     _hasSpellGroup = false;
+    _spellSpecific = SPELL_SPECIFIC_NORMAL;
+    _auraState = AURA_STATE_NONE;
     JumpDistance = 0.0f;
 }
 
