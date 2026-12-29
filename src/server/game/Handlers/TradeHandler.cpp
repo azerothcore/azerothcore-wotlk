@@ -109,7 +109,7 @@ void WorldSession::SendUpdateTrade(bool trader_data /*= true*/)
                 data << uint32(item->GetEnchantmentId(EnchantmentSlot(enchant_slot)));
             // creator
             data << item->GetGuidValue(ITEM_FIELD_CREATOR);
-            data << uint32(item->GetSpellCharges());        // charges
+            data << uint32(item->GetOnUseSpellCharges());   // charges
             data << uint32(item->GetItemSuffixFactor());    // SuffixFactor
             data << int32(item->GetItemRandomPropertyId()); // random properties id
             data << uint32(item->GetTemplate()->LockID);       // lock id
