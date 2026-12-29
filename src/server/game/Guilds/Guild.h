@@ -316,7 +316,7 @@ public: // pussywizard: public class Member
             m_flags(GUILDMEMBER_STATUS_NONE),
             m_accountId(0),
             m_rankId(rankId),
-            receiveGuildBankUpdatePackets(false)
+            _syncedBankTabs(0)
         {
         }
 
@@ -363,9 +363,16 @@ public: // pussywizard: public class Member
 
         inline Player* FindPlayer() const { return ObjectAccessor::FindConnectedPlayer(m_guid); }
 
-        void SubscribeToGuildBankUpdatePackets() { receiveGuildBankUpdatePackets = true; }
-        void UnsubscribeFromGuildBankUpdatePackets() { receiveGuildBankUpdatePackets = false; }
-        [[nodiscard]] bool ShouldReceiveBankPartialUpdatePackets() const { return receiveGuildBankUpdatePackets; }
+        void SetBankTabSynced(uint8 tabId)
+        {
+            if (tabId < GUILD_BANK_MAX_TABS)
+                _syncedBankTabs |= uint8(1u << tabId);
+        }
+        void ResetSyncedBankTabs() { _syncedBankTabs = 0; }
+        [[nodiscard]] bool IsBankTabSynced(uint8 tabId) const
+        {
+            return tabId < GUILD_BANK_MAX_TABS && (_syncedBankTabs & uint8(1u << tabId)) != 0;
+        }
 
     private:
         uint32 m_guildId;
@@ -386,7 +393,7 @@ public: // pussywizard: public class Member
 
         std::array<int32, GUILD_BANK_MAX_TABS + 1> m_bankWithdraw = {};
 
-        bool receiveGuildBankUpdatePackets;
+        uint8 _syncedBankTabs;
     };
 
     // pussywizard: public GetMember
@@ -741,7 +748,7 @@ public:
     void SendEventLog(WorldSession* session) const;
     void SendBankLog(WorldSession* session, uint8 tabId) const;
     void SendBankTabsInfo(WorldSession* session, bool showTabs = false);
-    void SendBankTabData(WorldSession* session, uint8 tabId, bool sendAllSlots) const;
+    void SendBankTabData(WorldSession* session, uint8 tabId, bool sendAllSlots);
     void SendBankTabText(WorldSession* session, uint8 tabId) const;
     void SendPermissions(WorldSession* session);
     void SendMoneyInfo(WorldSession* session) const;
@@ -875,11 +882,12 @@ private:
     void _MoveItems(MoveItemData* pSrc, MoveItemData* pDest, uint32 splitedAmount);
     bool _DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError, uint32 splitedAmount = 0);
 
-    void _SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlots) const;
-    void _SendBankMoneyUpdate(WorldSession* session) const;
-    void _SendBankContentUpdate(MoveItemData* pSrc, MoveItemData* pDest) const;
-    void _SendBankContentUpdate(uint8 tabId, SlotIds slots) const;
-    void _SendBankList(WorldSession* session = nullptr, uint8 tabId = 0, bool sendFullSlots = false, SlotIds* slots = nullptr) const;
+    void _SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlots);
+    void _SendBankMoneyUpdate(WorldSession* session);
+    void _SendBankContentUpdate(MoveItemData* pSrc, MoveItemData* pDest);
+    void _SendBankContentUpdate(uint8 tabId, SlotIds slots);
+    void _SendBankList(WorldSession* session = nullptr, uint8 tabId = 0, bool sendFullSlots = false,
+        SlotIds* slots = nullptr);
 
     void _BroadcastEvent(GuildEvents guildEvent, ObjectGuid guid = ObjectGuid::Empty, Optional<std::string_view> param1 = {}, Optional<std::string_view> param2 = {}, Optional<std::string_view> param3 = {}) const;
     void _UpdateTimestamp();
