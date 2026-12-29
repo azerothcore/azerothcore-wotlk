@@ -33,3 +33,7 @@ if(WITH_COREDEBUG)
       -g)
   message(STATUS "ICC: Debug-flag set (-g)")
 endif()
+
+if(WITH_COVERAGE)
+  message(FATAL_ERROR "ICC: WITH_COVERAGE is only supported with GCC and Clang")
+endif()

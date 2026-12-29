@@ -22,6 +22,10 @@ else()
   message(STATUS "MSVC: Minimum version required is ${MSVC_EXPECTED_VERSION}, found ${CMAKE_CXX_COMPILER_VERSION} - ok!")
 endif()
 
+if(WITH_COVERAGE)
+  message(FATAL_ERROR "MSVC: WITH_COVERAGE is only supported with GCC and Clang")
+endif()
+
 # CMake sets warning flags by default, however we manage it manually
 # for different core and dependency targets
 string(REGEX REPLACE "/W[0-4] " "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")

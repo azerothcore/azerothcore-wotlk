@@ -447,7 +447,9 @@ TEST_F(AuraUpdateFastpathTest, AbsorbAuraOrderPredSatisfiesStrictWeakOrdering)
         for (std::size_t j = 0; j < effects.size(); ++j)
         {
             if (pred(effects[i], effects[j]))
+            {
                 EXPECT_FALSE(pred(effects[j], effects[i]));
+            }
         }
     }
 
@@ -460,10 +462,14 @@ TEST_F(AuraUpdateFastpathTest, AbsorbAuraOrderPredSatisfiesStrictWeakOrdering)
             for (AuraEffect const* c : effects)
             {
                 if (pred(a, b) && pred(b, c))
+                {
                     EXPECT_TRUE(pred(a, c));
+                }
 
                 if (equiv(a, b) && equiv(b, c))
+                {
                     EXPECT_TRUE(equiv(a, c));
+                }
             }
         }
     }
