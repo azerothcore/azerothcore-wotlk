@@ -4740,6 +4740,9 @@ class spell_gen_arcane_charge : public SpellScript
 
     SpellCastResult CheckRequirement()
     {
+        if (GetCaster() && GetCaster()->IsPlayer() && !GetCaster()->IsInFlight())
+            return SPELL_FAILED_NOT_ON_GROUND;
+
         if (Unit* target = GetExplTargetUnit())
         {
             if (target->GetCreatureType() != CREATURE_TYPE_DEMON && target->GetCreatureType() != CREATURE_TYPE_UNDEAD)
