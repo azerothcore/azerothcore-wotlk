@@ -8495,6 +8495,14 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             return;
         }
 
+        // An emptied chest has no loot until it restocks
+        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->getLootState() == GO_NOT_READY)
+        {
+            go->ForceValuesUpdateAtIndex(GAMEOBJECT_BYTES_1);
+            SendLootRelease(guid);
+            return;
+        }
+
         loot = &go->loot;
 
         // Xinef: loot was generated and respawntime has passed since then, allow to recreate loot

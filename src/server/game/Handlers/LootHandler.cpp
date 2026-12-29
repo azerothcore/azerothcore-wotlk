@@ -492,9 +492,10 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
             // locked doors are opened with spelleffect openlock, prevent remove its as looted
             go->UseDoorOrButton();
         }
-        else if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->getLootState() == GO_NOT_READY)
+        else if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && !go->GetGOInfo()->IsDespawnAtAction() &&
+                 go->GetGOInfo()->chest.chestRestockTime > 0 && !loot->HasLooter(player->GetGUID()))
         {
-            // The chest is already emptied and waiting to restock, deactivating it again would restart the timer
+            // The loot this player opened is already gone, deactivating the chest again would restart the restock timer
         }
         else if (loot->isLooted() || go->GetGoType() == GAMEOBJECT_TYPE_FISHINGNODE)
         {
