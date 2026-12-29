@@ -490,8 +490,12 @@ class spell_dk_summon_gargoyle : public SpellScript
 
     void SetDest(SpellDestination& dest)
     {
+        float const x = dest._position.GetPositionX();
+        float const y = dest._position.GetPositionY();
+        float const z = dest._position.GetPositionZ();
+
         // Adjust effect summon position
-        if (GetCaster()->IsWithinLOS(dest._position.GetPositionX(), dest._position.GetPositionY(), dest._position.GetPositionZ() + 15.0f))
+        if (GetCaster()->IsWithinLOS(x, y, z + 15.0f) && GetCaster()->GetMapHeight(x, y, z + 15.0f) <= z + Z_OFFSET_FIND_HEIGHT)
             dest._position.m_positionZ += 15.0f;
     }
 
@@ -2320,22 +2324,6 @@ class spell_dk_scourge_strike : public SpellScript
         {
             int32 bp = GetHitDamage() * multiplier;
             caster->CastCustomSpell(unitTarget, SPELL_DK_SCOURGE_STRIKE_TRIGGERED, &bp, nullptr, nullptr, true);
-
-            // Xinef: Shadowmourne hack (scourge strike trigger proc disabled...)
-            if (roll_chance_i(75) && caster->FindMap() && !caster->FindMap()->IsBattlegroundOrArena() && caster->HasAura(71903) && !caster->HasAura(SPELL_SHADOWMOURNE_CHAOS_BANE_BUFF))
-            {
-                caster->CastSpell(caster, SPELL_SHADOWMOURNE_SOUL_FRAGMENT, true);
-
-                // this can't be handled in AuraScript of SoulFragments because we need to know victim
-                if (Aura* soulFragments = caster->GetAura(SPELL_SHADOWMOURNE_SOUL_FRAGMENT))
-                {
-                    if (soulFragments->GetStackAmount() >= 10)
-                    {
-                        caster->CastSpell(caster, SPELL_SHADOWMOURNE_CHAOS_BANE_DAMAGE, true, nullptr);
-                        soulFragments->Remove();
-                    }
-                }
-            }
         }
     }
 

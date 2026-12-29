@@ -83,6 +83,7 @@ protected:
     CombatReference(Unit* a, Unit* b, bool pvp = false) : first(a), second(b), _isPvP(pvp) { }
 
     void Refresh();
+    void RefreshFor(Unit* who);
     void Suppress(Unit* who) { (who == first ? _suppressFirst : _suppressSecond) = true; }
 
     bool _suppressFirst = false;

@@ -59,6 +59,20 @@ namespace WorldPackets
             uint32 BreakingSpellId = 0;
             std::vector<BrokenAura> Auras;
         };
+
+        class DestructibleBuildingDamage final : public ServerPacket
+        {
+        public:
+            DestructibleBuildingDamage() : ServerPacket(SMSG_DESTRUCTIBLE_BUILDING_DAMAGE, 9 + 9 + 9 + 4 + 4) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Building;
+            ObjectGuid Caster;
+            ObjectGuid Owner;                               // only this player sees the amount over the building
+            int32 Damage = 0;                               // logged as a heal unless it is above 0
+            uint32 SpellId = 0;                             // nothing is logged without a valid spell
+        };
     }
 }
 

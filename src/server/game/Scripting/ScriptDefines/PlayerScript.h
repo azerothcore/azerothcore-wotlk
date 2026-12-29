@@ -18,9 +18,9 @@
 #ifndef SCRIPT_OBJECT_PLAYER_SCRIPT_H_
 #define SCRIPT_OBJECT_PLAYER_SCRIPT_H_
 
+#include "DBCStructure.h"
 #include "ScriptObject.h"
 #include "SharedDefines.h"
-#include "DBCStructure.h"
 #include <vector>
 
 // TODO to remove
@@ -992,7 +992,7 @@ public:
      *
      * Returning false greys out the Need button for that player and rejects a Need vote from them;
      * Greed, Disenchant and Pass stay available. Not called for players who auto-pass, nor for players
-     * whose Need the LFG usability check (Player::CanRollForItemInLFG) has already blocked.
+     * whose Need the Need Before Greed check (Player::CanRollNeedForItem) has already blocked.
      *
      * @param player Contains information about the Player
      * @param proto The template of the rolled item

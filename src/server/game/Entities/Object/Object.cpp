@@ -27,6 +27,7 @@
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Log.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "MovementPacketBuilder.h"
@@ -55,6 +56,7 @@
 #include "UpdateMask.h"
 #include "Util.h"
 #include "Vehicle.h"
+#include "VehicleDefines.h"
 #include "World.h"
 #include "WorldPacket.h"
 
@@ -74,7 +76,7 @@ constexpr float VisibilityDistances[AsUnderlyingType(VisibilityDistanceType::Max
     VISIBILITY_DISTANCE_INFINITE
 };
 
-Object::Object() : m_PackGUID(sizeof(uint64) + 1)
+Object::Object()
 {
     m_objectTypeId      = TYPEID_OBJECT;
     m_objectType        = TYPEMASK_OBJECT;
@@ -158,6 +160,10 @@ void Object::AddToWorld()
 
     m_inWorld = true;
 
+    if (Player* player = ToPlayer())
+        if (Map* map = player->FindMap())
+            map->AddPlayerToStore(player);
+
     // synchronize values mirror with values array (changes will send in updatecreate opcode any way
     ASSERT(!m_objectUpdated);
     ClearUpdateMask(false);
@@ -167,6 +173,10 @@ void Object::RemoveFromWorld()
 {
     if (!m_inWorld)
         return;
+
+    if (Player* player = ToPlayer())
+        if (Map* map = player->FindMap())
+            map->RemovePlayerFromStore(player);
 
     m_inWorld = false;
 
@@ -480,11 +490,21 @@ void Object::BuildMovementUpdate(ByteBuffer* data, uint16 flags) const
     if (flags & UPDATEFLAG_VEHICLE)
     {
         /// @todo Allow players to aquire this updateflag.
-        *data << uint32(unit->GetVehicleKit()->GetVehicleInfo()->m_ID);
-        if (unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
-            *data << float(unit->GetTransOffsetO());
-        else
-            *data << float(unit->GetOrientation());
+        VehicleEntry const* vehicleInfo = unit->GetVehicleKit()->GetVehicleInfo();
+        *data << uint32(vehicleInfo->m_ID);
+        bool const onTransport = unit->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+        float orientation = onTransport ? unit->GetTransOffsetO() : unit->GetOrientation();
+
+        // The client takes this angle as the middle of the arc a fixed turret can turn in
+        Creature const* creature = unit->ToCreature();
+        if (creature && (vehicleInfo->m_flags & VEHICLE_FLAG_FIXED_POSITION))
+        {
+            Position const& home = onTransport ? creature->GetTransportHomePosition() : creature->GetHomePosition();
+            if (home != Position())
+                orientation = home.GetOrientation();
+        }
+
+        *data << float(orientation);
     }
 
     // 0x200
@@ -2068,8 +2088,9 @@ bool WorldObject::CanDetectInvisibilityOf(WorldObject const* obj) const
 
 bool WorldObject::CanDetectStealthOf(WorldObject const* obj, bool checkAlert) const
 {
-    // Combat reach is the minimal distance (both in front and behind),
-    //   and it is also used in the range calculation.
+    // A target closer than 1.5 yards is always detected, in front or behind, whatever the combat reach.
+    // This is an approximation, based on measurements from WoW Classic.
+    // Combat reach is only used in the range calculation, for targets in front.
     // One stealth point increases the visibility range by 0.3 yard.
 
     if (!obj->m_stealth.GetFlags())
@@ -2086,7 +2107,8 @@ bool WorldObject::CanDetectStealthOf(WorldObject const* obj, bool checkAlert) co
     if (IsUnit())
         combatReach = ((Unit*)this)->GetCombatReach();
 
-    if (distance < combatReach)
+    constexpr float alwaysDetectDistance = 1.5f;
+    if (IsUnit() && distance < alwaysDetectDistance)
         return true;
 
     // Only check back for units, it does not make sense for gameobjects
@@ -3081,6 +3103,9 @@ void WorldObject::DestroyForVisiblePlayers()
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
     }
+
+    if (visiblePlayerMap.empty() && visiblePlayerMap.bucket_count() > 0)
+        visiblePlayerMap.rehash(0);
 }
 
 void WorldObject::UpdateObjectVisibility(bool /*forced*/, bool /*fromUpdate*/)
@@ -3862,6 +3887,30 @@ void WorldObject::SendSpellMiss(Unit* target, uint32 spellID, SpellMissInfo miss
     SendMessageToSet(&data, true);
 }
 
+void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMissInfo missInfo)
+{
+    // The client logs a miss in SMSG_SPELL_GO as SPELL_MISSED, but one in SMSG_SPELLLOGMISS as DAMAGE_SHIELD_MISSED
+    uint32 castFlags = CAST_FLAG_PENDING | CAST_FLAG_UNKNOWN_9 | CAST_FLAG_UNKNOWN_10 | CAST_FLAG_PROCESS_MISSES_FIRST;
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellID);
+    if (spellInfo && spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT))
+        castFlags |= CAST_FLAG_UNKNOWN_4;
+
+    WorldPacket data(SMSG_SPELL_GO, 9 + 9 + 1 + 4 + 4 + 4 + 1 + 1 + 8 + 1 + 4 + 9);
+    data << GetPackGUID();
+    data << GetPackGUID();
+    data << uint8(0);                                       // cast count
+    data << uint32(spellID);
+    data << uint32(castFlags);
+    data << uint32(GameTime::GetGameTimeMS().count());
+    data << uint8(0);                                       // hit count
+    data << uint8(1);                                       // miss count
+    data << target->GetGUID();
+    data << uint8(missInfo);
+    data << uint32(TARGET_FLAG_UNIT);
+    data << target->GetPackGUID();
+    SendMessageToSet(&data, true);
+}
+
 void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist)
 {
     // in cheat mode swap absorb with damage, this way damage stays visible while the hp bar will not drop
@@ -3881,7 +3930,7 @@ void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spel
     data << uint8(schoolMask);
     data << uint32(absorb);
     data << uint32(resist);
-    data << uint8(0);  // physicalLog - 0: target suffers x school damage from caster's spell
+    data << uint8(0);  // periodic
     data << uint8(0);  // unused
     data << uint32(0); // blocked
     data << uint32(0); // HitInfo
@@ -4084,14 +4133,9 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                 if (magnet->IsTotem())
                 {
                     uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
-                    if (spellInfo->Speed > 0.0f)
-                    {
-                        float dist = GetDistance(magnet->GetPositionX(), magnet->GetPositionY(), magnet->GetPositionZ());
-                        if (dist < 5.0f)
-                            dist = 5.0f;
+                    if (spellInfo->Speed > 0.0f) // a bit later than the hit, the missile doesn't hit a dead totem
                         queueTime = magnet->m_Events.CalculateTime(
-                            (uint64)std::floor(dist / spellInfo->Speed * 1000.0f));
-                    }
+                            Spell::CalculateMissileFlightTime(GetExactDist(magnet), spellInfo->Speed) + 100);
 
                     magnet->m_Events.AddEvent(new KillMagnetEvent(*magnet), queueTime);
                 }

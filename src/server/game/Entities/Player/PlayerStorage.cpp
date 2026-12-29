@@ -24,9 +24,12 @@
 #include "BattlegroundMgr.h"
 #include "CharacterDatabaseCleaner.h"
 #include "Chat.h"
+#include "CombatPackets.h"
 #include "Common.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"
@@ -36,8 +39,9 @@
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "InstanceSaveMgr.h"
-#include "LFGMgr.h"
+#include "Item.h"
 #include "Language.h"
+#include "LFGMgr.h"
 #include "Log.h"
 #include "LootItemStorage.h"
 #include "MailMgr.h"
@@ -64,10 +68,14 @@
 #include "Tokenize.h"
 #include "Transport.h"
 #include "Unit.h"
+#include "UnitDefines.h"
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include <algorithm>
+#include <atomic>
+#include <memory>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -1279,24 +1287,6 @@ InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& des
                         *no_space_count = count + no_similar_count;
                     return EQUIP_ERR_CANT_CARRY_MORE_OF_THIS;
                 }
-
-                res = CanStoreItem_InInventorySlots(CURRENCYTOKEN_SLOT_START, CURRENCYTOKEN_SLOT_END, dest, pProto, count, false, pItem, bag, slot);
-                if (res != EQUIP_ERR_OK)
-                {
-                    if (no_space_count)
-                        *no_space_count = count + no_similar_count;
-                    return res;
-                }
-
-                if (count == 0)
-                {
-                    if (no_similar_count == 0)
-                        return EQUIP_ERR_OK;
-
-                    if (no_space_count)
-                        *no_space_count = count + no_similar_count;
-                    return EQUIP_ERR_CANT_CARRY_MORE_OF_THIS;
-                }
             }
             else if (pProto->IsCurrencyToken())
             {
@@ -1916,6 +1906,10 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
                 if (HasUnitState(UNIT_STATE_STUNNED))
                     return EQUIP_ERR_YOU_ARE_STUNNED;
 
+                if (SpellShapeshiftFormEntry const* ss = sSpellShapeshiftFormStore.LookupEntry(GetShapeshiftForm()))
+                    if (ss->flags1 & SHAPESHIFT_FLAG_CANNOT_CHANGE_EQUIPPED_ITEMS)
+                        return EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP;
+
                 // do not allow equipping gear except weapons, offhands, projectiles, relics in
                 // - combat
                 // - in-progress arenas
@@ -1944,7 +1938,7 @@ InventoryResult Player::CanEquipItem(uint8 slot, uint16& dest, Item* pItem, bool
             ScalingStatDistributionEntry const* ssd = pProto->ScalingStatDistribution ? sScalingStatDistributionStore.LookupEntry(pProto->ScalingStatDistribution) : 0;
             // check allowed level (extend range to upper values if MaxLevel more or equal max player level, this let GM set high level with 1...max range items)
             if (ssd && ssd->MaxLevel < DEFAULT_MAX_LEVEL && ssd->MaxLevel < GetLevel())
-                return EQUIP_ERR_ITEM_CANT_BE_EQUIPPED;
+                return EQUIP_ERR_SCALING_STAT_ITEM_LEVEL_EXCEEDED;
 
             uint8 eslot = FindEquipSlot(pProto, slot, swap);
             if (eslot == NULL_SLOT)
@@ -2092,6 +2086,10 @@ InventoryResult Player::CanUnequipItem(uint16 pos, bool swap) const
     // item used
     if (pItem->m_lootGenerated)
         return EQUIP_ERR_ALREADY_LOOTED;
+
+    if (SpellShapeshiftFormEntry const* ss = sSpellShapeshiftFormStore.LookupEntry(GetShapeshiftForm()))
+        if (ss->flags1 & SHAPESHIFT_FLAG_CANNOT_CHANGE_EQUIPPED_ITEMS)
+            return EQUIP_ERR_SHAPESHIFT_FORM_CANNOT_EQUIP;
 
     // do not allow unequipping gear except weapons, offhands, projectiles, relics in
     // - combat
@@ -2450,16 +2448,8 @@ InventoryResult Player::CanUseItem(ItemTemplate const* proto) const
     return EQUIP_ERR_OK;
 }
 
-InventoryResult Player::CanRollForItemInLFG(ItemTemplate const* proto, WorldObject const* lootedObject) const
+InventoryResult Player::CanRollNeedForItem(ItemTemplate const* proto) const
 {
-    if (!GetGroup() || !GetGroup()->isLFGGroup(true))
-        return EQUIP_ERR_OK;    // not in LFG group
-
-    // check if looted object is inside the lfg dungeon
-    Map const* map = lootedObject->GetMap();
-    if (!sLFGMgr->inLfgDungeonMap(GetGroup()->GetGUID(), map->GetId(), map->GetDifficulty()))
-        return EQUIP_ERR_OK;
-
     if (!proto)
         return EQUIP_ERR_ITEM_NOT_FOUND;
     // Used by group, function NeedBeforeGreed, to know if a prototype can be used by a player
@@ -2491,8 +2481,10 @@ InventoryResult Player::CanRollForItemInLFG(ItemTemplate const* proto, WorldObje
             return EQUIP_ERR_CANT_EQUIP_SKILL;
     }
 
-    if (proto->Class == ITEM_CLASS_WEAPON && GetSkillValue(item_weapon_skills[proto->SubClass]) == 0)
-        return EQUIP_ERR_NO_REQUIRED_PROFICIENCY;
+    if (proto->Class == ITEM_CLASS_WEAPON)
+        if (uint32 const weaponSkill = item_weapon_skills[proto->SubClass])
+            if (!GetSkillValue(weaponSkill))
+                return EQUIP_ERR_NO_REQUIRED_PROFICIENCY;
 
     if (proto->Class == ITEM_CLASS_ARMOR)
     {
@@ -2843,10 +2835,24 @@ Item* Player::EquipNewItem(uint16 pos, uint32 item, bool update)
     return EquipItem(pos, _item, update);
 }
 
+void Player::RestartRangedTimer()
+{
+    RangedTimerRestartPending = false;
+
+    // The client shows the timer on ranged abilities such as Auto Shot, Shoot, Throw and Deadly Throw
+    WorldPackets::Combat::ResetRangedCombatTimer resetRangedCombatTimer;
+    if (GetWeaponForAttack(RANGED_ATTACK))
+    {
+        resetAttackTimer(RANGED_ATTACK);
+        resetRangedCombatTimer.Timer = getAttackTimer(RANGED_ATTACK);
+    }
+
+    SendDirectMessage(resetRangedCombatTimer.Write());
+}
+
 Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
 {
     AddEnchantmentDurations(pItem);
-    AddItemDurations(pItem);
 
     uint8 bag = pos >> 8;
     uint8 slot = pos & 255;
@@ -2866,6 +2872,17 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
                 AddItemsSetItem(this, pItem);
 
             _ApplyItemMods(pItem, slot, true);
+
+            if (pProto && IsInWorld() && pProto->Class == ITEM_CLASS_WEAPON &&
+                (slot == EQUIPMENT_SLOT_MAINHAND || slot == EQUIPMENT_SLOT_OFFHAND))
+            {
+                // A weapon put into a hand in combat starts with a full swing
+                if (IsInCombat())
+                    resetAttackTimer(slot == EQUIPMENT_SLOT_MAINHAND ? BASE_ATTACK : OFF_ATTACK);
+
+                // The ranged timer restarts out of combat too, in the next update: a swap can change more items
+                RangedTimerRestartPending = true;
+            }
 
             if (pProto && IsInCombat() && (pProto->Class == ITEM_CLASS_WEAPON || pProto->InventoryType == INVTYPE_RELIC) && m_weaponChangeTimer == 0)
             {
@@ -2892,6 +2909,8 @@ Item* Player::EquipItem(uint16 pos, Item* pItem, bool update)
             pItem->AddToWorld();
             pItem->SendUpdateToPlayer(this);
         }
+
+        AddItemDurations(pItem);
 
         ApplyEquipCooldown(pItem);
 
@@ -2956,7 +2975,6 @@ void Player::QuickEquipItem(uint16 pos, Item* pItem)
     if (pItem)
     {
         AddEnchantmentDurations(pItem);
-        AddItemDurations(pItem);
 
         uint8 slot = pos & 255;
         VisualizeItem(slot, pItem);
@@ -2966,6 +2984,8 @@ void Player::QuickEquipItem(uint16 pos, Item* pItem)
             pItem->AddToWorld();
             pItem->SendUpdateToPlayer(this);
         }
+
+        AddItemDurations(pItem);
 
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_EQUIP_ITEM, pItem->GetEntry());
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_EQUIP_EPIC_ITEM, pItem->GetEntry(), slot);
@@ -3054,6 +3074,7 @@ void Player::RemoveItem(uint8 bag, uint8 slot, bool update)
                 if (slot == EQUIPMENT_SLOT_MAINHAND)
                 {
                     UpdateExpertise(BASE_ATTACK);
+                    UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
                 }
                 else if (slot == EQUIPMENT_SLOT_OFFHAND)
                 {
@@ -3209,6 +3230,8 @@ void Player::DestroyItem(uint8 bag, uint8 slot, bool update)
             }
 
             m_items[slot] = nullptr;
+            if (slot == EQUIPMENT_SLOT_MAINHAND)
+                UpdateAttackPowerAndDamage(); // Predatory Strikes counts the weapon in this slot
         }
         else if (Bag* pBag = GetBagByPos(bag))
             pBag->RemoveItem(slot, update);
@@ -4067,7 +4090,7 @@ void Player::AddItemToBuyBackSlot(Item* pItem, uint32 money)
                 // found empty
                 if (!m_items[i])
                 {
-                    slot = i;
+                    oldest_slot = i;
                     break;
                 }
 
@@ -4472,7 +4495,9 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
     if (pEnchant->requiredLevel > GetLevel())
         return;
 
-    if (pEnchant->requiredSkill > 0 && pEnchant->requiredSkillValue > GetSkillValue(pEnchant->requiredSkill))
+    // The skill is needed even without a rank, for example for runeforging
+    if (pEnchant->requiredSkill > 0 && (!HasSkill(pEnchant->requiredSkill)
+        || pEnchant->requiredSkillValue > GetSkillValue(pEnchant->requiredSkill)))
         return;
 
     if (!sScriptMgr->OnPlayerCanApplyEnchantment(this, item, slot, apply, apply_dur, ignore_condition))
@@ -4597,27 +4622,22 @@ void Player::ApplyEnchantment(Item* item, EnchantmentSlot slot, bool apply, bool
                         case ITEM_MOD_AGILITY:
                             LOG_DEBUG("entities.player.items", "+ {} AGILITY", enchant_amount);
                             HandleStatFlatModifier(UNIT_MOD_STAT_AGILITY, TOTAL_VALUE, float(enchant_amount), apply);
-                            UpdateStatBuffMod(STAT_AGILITY);
                             break;
                         case ITEM_MOD_STRENGTH:
                             LOG_DEBUG("entities.player.items", "+ {} STRENGTH", enchant_amount);
                             HandleStatFlatModifier(UNIT_MOD_STAT_STRENGTH, TOTAL_VALUE, float(enchant_amount), apply);
-                            UpdateStatBuffMod(STAT_STRENGTH);
                             break;
                         case ITEM_MOD_INTELLECT:
                             LOG_DEBUG("entities.player.items", "+ {} INTELLECT", enchant_amount);
                             HandleStatFlatModifier(UNIT_MOD_STAT_INTELLECT, TOTAL_VALUE, float(enchant_amount), apply);
-                            UpdateStatBuffMod(STAT_INTELLECT);
                             break;
                         case ITEM_MOD_SPIRIT:
                             LOG_DEBUG("entities.player.items", "+ {} SPIRIT", enchant_amount);
                             HandleStatFlatModifier(UNIT_MOD_STAT_SPIRIT, TOTAL_VALUE, float(enchant_amount), apply);
-                            UpdateStatBuffMod(STAT_SPIRIT);
                             break;
                         case ITEM_MOD_STAMINA:
                             LOG_DEBUG("entities.player.items", "+ {} STAMINA", enchant_amount);
                             HandleStatFlatModifier(UNIT_MOD_STAT_STAMINA, TOTAL_VALUE, float(enchant_amount), apply);
-                            UpdateStatBuffMod(STAT_STAMINA);
                             break;
                         case ITEM_MOD_DEFENSE_SKILL_RATING:
                             ApplyRatingMod(CR_DEFENSE_SKILL, enchant_amount, apply);
@@ -4826,7 +4846,7 @@ void Player::UpdateSkillEnchantments(uint16 skill_id, uint16 curr_value, uint16 
 {
     for (uint8 i = 0; i < INVENTORY_SLOT_BAG_END; ++i)
     {
-        if (m_items[i])
+        if (m_items[i] && !m_items[i]->IsBroken())
         {
             for (uint8 slot = 0; slot < MAX_ENCHANTMENT_SLOT; ++slot)
             {
@@ -4836,14 +4856,16 @@ void Player::UpdateSkillEnchantments(uint16 skill_id, uint16 curr_value, uint16 
 
                 SpellItemEnchantmentEntry const* Enchant = sSpellItemEnchantmentStore.LookupEntry(ench_id);
                 if (!Enchant)
-                    return;
+                    continue;
 
                 if (Enchant->requiredSkill == skill_id)
                 {
                     // Checks if the enchantment needs to be applied or removed
-                    if (curr_value < Enchant->requiredSkillValue && new_value >= Enchant->requiredSkillValue)
+                    // The skill is needed even without a rank, a skill value of 0 means that it is missing
+                    uint32 const requiredValue = std::max<uint32>(Enchant->requiredSkillValue, 1);
+                    if (curr_value < requiredValue && new_value >= requiredValue)
                         ApplyEnchantment(m_items[i], EnchantmentSlot(slot), true);
-                    else if (new_value < Enchant->requiredSkillValue && curr_value >= Enchant->requiredSkillValue)
+                    else if (new_value < requiredValue && curr_value >= requiredValue)
                         ApplyEnchantment(m_items[i], EnchantmentSlot(slot), false);
                 }
 
@@ -5001,6 +5023,14 @@ void Player::_LoadEquipmentSets(PreparedQueryResult result)
 
 void Player::_LoadEntryPointData(PreparedQueryResult result)
 {
+    if (_entryPointDirtyGen != 0)
+    {
+        if (!_entryPointSavedGen)
+            _entryPointSavedGen = std::make_shared<std::atomic<uint64>>(_entryPointDirtyGen);
+        else
+            _entryPointSavedGen->store(_entryPointDirtyGen, std::memory_order_release);
+    }
+
     if (!result)
         return;
 
@@ -5130,6 +5160,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     bytes0 |= fields[4].Get<uint8>() << 8;                    // class
     bytes0 |= Gender << 16;                                 // gender
     SetUInt32Value(UNIT_FIELD_BYTES_0, bytes0);
+    SetByteValue(PLAYER_BYTES_3, PLAYER_BYTES_3_OFFSET_GENDER, Gender);
 
     m_realRace = fields[3].Get<uint8>(); // set real race
     m_race = fields[3].Get<uint8>(); // set real race
@@ -5168,7 +5199,6 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     SetByteValue(PLAYER_BYTES_2, 0, fields[13].Get<uint8>());
     SetByteValue(PLAYER_BYTES_2, 2, fields[14].Get<uint8>());
     SetByteValue(PLAYER_BYTES_2, 3, fields[15].Get<uint8>());
-    SetByteValue(PLAYER_BYTES_3, 0, fields[5].Get<uint8>());
     SetByteValue(PLAYER_BYTES_3, 1, fields[54].Get<uint8>());
     ReplaceAllPlayerFlags((PlayerFlags)fields[16].Get<uint32>());
 
@@ -5318,6 +5348,7 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
                 m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[0]);
                 m_taxi.AddTaxiDestination(m_entryPointData.taxiPath[1]);
                 m_entryPointData.ClearTaxiPath();
+                ++_entryPointDirtyGen;
             }
         }
     }
@@ -5462,7 +5493,6 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     }
 
     SetMap(map);
-    StoreRaidMapDifficulty();
 
     UpdatePositionData();
 
@@ -5760,29 +5790,12 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     // Init charm info
     PrepareCharmAISpells();
 
-    // Fix aurastate auras, depending on health!
-    // Set aurastate manualy, prevents aura switching
-    if (HealthBelowPct(20))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTHLESS_20_PERCENT - 1));
-    if (HealthBelowPct(35))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTHLESS_35_PERCENT - 1));
-    if (HealthAbovePct(75))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTH_ABOVE_75_PERCENT - 1));
-
-    // unapply aura stats if dont meet requirements
-    AuraApplicationMap const& Auras = GetAppliedAuras();
-    for (AuraApplicationMap::const_iterator itr = Auras.begin(); itr != Auras.end(); ++itr)
+    // Apply health aura states and activate any matching passive auras
+    if (IsAlive())
     {
-        // we assume that all auras are applied now, aurastate was modfied MANUALY preventing any apply/unapply state switching
-        Aura* aura = itr->second->GetBase();
-        SpellInfo const* m_spellInfo = aura->GetSpellInfo();
-        if (m_spellInfo->CasterAuraState != AURA_STATE_HEALTHLESS_20_PERCENT &&
-            m_spellInfo->CasterAuraState != AURA_STATE_HEALTHLESS_35_PERCENT &&
-            m_spellInfo->CasterAuraState != AURA_STATE_HEALTH_ABOVE_75_PERCENT)
-            continue;
-
-        if (!HasAuraState((AuraStateType)m_spellInfo->CasterAuraState))
-            aura->HandleAllEffects(itr->second, AURA_EFFECT_HANDLE_REAL, false);
+        ModifyAuraState(AURA_STATE_HEALTHLESS_20_PERCENT, HealthBelowPct(20));
+        ModifyAuraState(AURA_STATE_HEALTHLESS_35_PERCENT, HealthBelowPct(35));
+        ModifyAuraState(AURA_STATE_HEALTH_ABOVE_75_PERCENT, HealthAbovePct(75));
     }
     return true;
 }
@@ -7488,6 +7501,19 @@ void Player::_SaveAuras(CharacterDatabaseTransaction trans, bool logout)
 void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 {
     CharacterDatabasePreparedStatement* stmt = nullptr;
+
+    // The loot of a container in the buyback tab stays in memory until the player logs out, it can be bought back
+    auto const removeStoredLoot = [&](Item const* item)
+    {
+        if (!item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
+            return;
+
+        if (GetSession()->PlayerLogout())
+            sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
+        else
+            sLootItemStorage->RemoveStoredLootFromDB(item->GetGUID(), trans);
+    };
+
     // force items in buyback slots to new state
     // and remove those that aren't already
     for (uint8 i = BUYBACK_SLOT_START; i < BUYBACK_SLOT_END; ++i)
@@ -7498,10 +7524,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
 
         if (item->GetState() == ITEM_NEW)
         {
-            // Xinef: item is removed, remove loot from storage if any
-            if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-                sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
-
+            removeStoredLoot(item);
             continue;
         }
 
@@ -7514,9 +7537,7 @@ void Player::_SaveInventory(CharacterDatabaseTransaction trans)
         trans->Append(stmt);
         m_items[i]->FSetState(ITEM_NEW);
 
-        // Xinef: item is removed, remove loot from storage if any
-        if (item->GetTemplate()->HasFlag(ITEM_FLAG_HAS_LOOT))
-            sLootItemStorage->RemoveStoredLoot(item->GetGUID(), trans);
+        removeStoredLoot(item);
     }
 
     // Updated played time for refundable items. We don't do this in Player::Update because there's simply no need for it,
@@ -7682,19 +7703,20 @@ void Player::_SaveMail(CharacterDatabaseTransaction trans)
         }
     }
 
-    //deallocate deleted mails...
-    for (PlayerMails::iterator itr = m_mail.begin(); itr != m_mail.end();)
+    // Deallocate deleted mails in a single pass
+    auto writeItr = m_mail.begin();
+    for (Mail* mail : m_mail)
     {
-        if ((*itr)->state == MAIL_STATE_DELETED)
+        if (mail->state == MAIL_STATE_DELETED)
         {
-            Mail* m = *itr;
-            m_mail.erase(itr);
-            delete m;
-            itr = m_mail.begin();
+            delete mail;
+            continue;
         }
-        else
-            ++itr;
+
+        *writeItr++ = mail;
     }
+
+    m_mail.erase(writeItr, m_mail.end());
 
     m_mailsUpdated = false;
 }

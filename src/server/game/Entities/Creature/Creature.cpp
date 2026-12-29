@@ -40,6 +40,7 @@
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
 #include "ScriptedGossip.h"
+#include "SmartAI.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
@@ -607,6 +608,10 @@ bool Creature::UpdateEntry(uint32 Entry, CreatureData const* data, bool changele
     if (IsInCombat())
         unit_flags |= UNIT_FLAG_IN_COMBAT;
 
+    // The same for the attack, which does not need combat
+    if (IsInCombat() || GetVictim())
+        unit_flags |= GetUnitFlags() & UNIT_FLAG_PET_IN_COMBAT;
+
     ReplaceAllUnitFlags(UnitFlags(unit_flags));
     ReplaceAllUnitFlags2(UnitFlags2(cInfo->unit_flags2));
 
@@ -744,6 +749,9 @@ void Creature::Update(uint32 diff)
             // deathstate changed on spells update, prevent problems
             if (m_deathState != DeathState::Corpse)
                 break;
+
+            if (loot.FinishedByRoll)
+                FinishLootAfterRoll();
 
             if (m_groupLootTimer && lootingGroupLowGUID)
             {
@@ -1004,8 +1012,8 @@ void Creature::Regenerate(Powers power)
     {
         case POWER_FOCUS:
             {
-                // For hunter pets.
-                addvalue = 24 * sWorld->getRate(RATE_POWER_FOCUS);
+                // For hunter pets (20 per 4 s tick = 5 focus/s).
+                addvalue = 20 * sWorld->getRate(RATE_POWER_FOCUS);
                 break;
             }
         case POWER_ENERGY:
@@ -1136,8 +1144,17 @@ bool Creature::AIM_Initialize(CreatureAI* ai)
     delete oldAI;
     IsAIEnabled = true;
     i_AI->InitializeAI();
+    UpdateMoveInLineOfSightState();
 
     return true;
+}
+
+void Creature::SetReactState(ReactStates state)
+{
+    bool const passiveChanged = (m_reactState == REACT_PASSIVE) != (state == REACT_PASSIVE);
+    m_reactState = state;
+    if (passiveChanged && i_AI)
+        UpdateMoveInLineOfSightState();
 }
 
 void Creature::Motion_Initialize()
@@ -1435,6 +1452,10 @@ void Creature::SaveToDB(uint32 mapid, uint8 spawnMask, uint32 phaseMask)
 
         if (npcflag == cinfo->npcflag)
             npcflag = 0;
+
+        // attacks set and remove this flag, so take it from the data of the spawn
+        uint32 const spawnFlags = data.unit_flags ? data.unit_flags : cinfo->unit_flags;
+        unit_flags = (unit_flags & ~UNIT_FLAG_PET_IN_COMBAT) | (spawnFlags & UNIT_FLAG_PET_IN_COMBAT);
 
         if (unit_flags == cinfo->unit_flags)
             unit_flags = 0;
@@ -2540,6 +2561,16 @@ void Creature::SendAIReaction(AiReaction reactionType)
     LOG_DEBUG("network", "WORLD: Sent SMSG_AI_REACTION, type {}.", reactionType);
 }
 
+void Creature::SendAggroReaction()
+{
+    // A target switch or a new attack in the same fight stays silent
+    if (IsEngaged() && _aggroReactionSent)
+        return;
+
+    SendAIReaction(AI_REACTION_HOSTILE);
+    _aggroReactionSent = true;
+}
+
 void Creature::CallAssistance(Unit* target /*= nullptr*/)
 {
     if (!target)
@@ -2701,31 +2732,73 @@ bool Creature::_IsTargetAcceptable(Unit const* target) const
 
 void Creature::UpdateMoveInLineOfSightState()
 {
-    // xinef: pets, guardians and units with scripts / smartAI should be skipped
+    if (!m_creatureInfo)
+        return;
+
+    // xinef: pets, guardians and units with C++ scripts should be skipped
     if (IsPet() || HasUnitTypeMask(UNIT_MASK_MINION | UNIT_MASK_SUMMON | UNIT_MASK_GUARDIAN | UNIT_MASK_CONTROLLABLE_GUARDIAN) ||
-            GetScriptId() || GetAIName() == "SmartAI")
+            GetScriptId())
     {
         m_moveInLineOfSightStrictlyDisabled = false;
         m_moveInLineOfSightDisabled = false;
         return;
     }
 
-    if (IsTrigger() || IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET || IsCritter() || GetAIName() == "NullCreatureAI")
+    CreatureTemplate const* normalInfo = sObjectMgr->GetCreatureTemplate(GetEntry());
+    std::string const& aiName = normalInfo ? normalInfo->AIName : m_creatureInfo->AIName;
+    if (SmartAI const* smartAI = dynamic_cast<SmartAI const*>(i_AI))
+    {
+        if (smartAI->GetScript()->HasLOSEvent())
+        {
+            m_moveInLineOfSightStrictlyDisabled = false;
+            m_moveInLineOfSightDisabled = false;
+            return;
+        }
+
+        if (HasReactState(REACT_PASSIVE))
+        {
+            m_moveInLineOfSightDisabled = true;
+            m_moveInLineOfSightStrictlyDisabled = true;
+            return;
+        }
+
+        bool const canAssist = (m_creatureInfo->type_flags & CREATURE_TYPE_FLAG_CAN_ASSIST) != 0;
+        if (!canAssist && (IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET || IsNeutralToAll()))
+        {
+            m_moveInLineOfSightDisabled = true;
+            m_moveInLineOfSightStrictlyDisabled = true;
+            return;
+        }
+
+        m_moveInLineOfSightStrictlyDisabled = false;
+        m_moveInLineOfSightDisabled = false;
+        return;
+    }
+    else if (aiName == "SmartAI")
+    {
+        // Before AIM_Initialize() or while temporarily charmed under PetAI/PossessedAI
+        m_moveInLineOfSightStrictlyDisabled = false;
+        m_moveInLineOfSightDisabled = false;
+        return;
+    }
+
+    if (IsTrigger() || IsCivilian() || GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET ||
+        IsCritter() || aiName == "NullCreatureAI")
     {
         m_moveInLineOfSightDisabled = true;
         m_moveInLineOfSightStrictlyDisabled = true;
         return;
     }
 
+    m_moveInLineOfSightStrictlyDisabled = false;
+
     bool nonHostile = true;
     if (FactionTemplateEntry const* factionTemplate = sFactionTemplateStore.LookupEntry(GetFaction()))
-        if (factionTemplate->hostileMask || factionTemplate->enemyFaction[0] || factionTemplate->enemyFaction[1] || factionTemplate->enemyFaction[2] || factionTemplate->enemyFaction[3])
+        if (factionTemplate->hostileMask || factionTemplate->enemyFaction[0] || factionTemplate->enemyFaction[1] ||
+            factionTemplate->enemyFaction[2] || factionTemplate->enemyFaction[3])
             nonHostile = false;
 
-    if (nonHostile)
-        m_moveInLineOfSightDisabled = true;
-    else
-        m_moveInLineOfSightDisabled = false;
+    m_moveInLineOfSightDisabled = nonHostile;
 }
 
 void Creature::SaveRespawnTime()
@@ -2942,6 +3015,8 @@ void Creature::SetInCombatWithZone()
 
 void Creature::AtEngage(Unit* target)
 {
+    _aggroReactionSent = false;
+
     Unit::AtEngage(target);
 
     if (!IsStandState())
@@ -3131,6 +3206,22 @@ void Creature::AllLootRemovedFromCorpse()
     {
         m_corpseRemoveTime -= diff;
     }
+}
+
+void Creature::FinishLootAfterRoll()
+{
+    // Closing the window finishes the corpse
+    if (loot.HasOpenWindow())
+        return;
+
+    loot.FinishedByRoll = false;
+    loot.CountItemsForGroup(GetLootRecipientGroup(), this);
+    if (!loot.isLooted())
+        return;
+
+    AllLootRemovedFromCorpse();
+    RemoveDynamicFlag(UNIT_DYNFLAG_LOOTABLE);
+    loot.clear();
 }
 
 uint8 Creature::getLevelForTarget(WorldObject const* target) const
@@ -3558,7 +3649,7 @@ bool Creature::HasSpellFocus(Spell const* focusSpell) const
         return false;
     }
 
-    return focusSpell ? (focusSpell == _spellFocusInfo.Spell) : (_spellFocusInfo.Spell || _spellFocusInfo.Delay);
+    return focusSpell ? focusSpell == _focusSpell : _focusSpell != nullptr;
 }
 
 void Creature::ReleaseFocus(Spell const* focusSpell)
@@ -3626,11 +3717,7 @@ bool Creature::IsMovementPreventedByCasting() const
         return false;
     }
 
-    if (HasSpellFocus())
-    {
-        return true;
-    }
-
+    // Not HasSpellFocus: scripts clear UNIT_STATE_CASTING so that a focused channel follows its target
     if (HasUnitState(UNIT_STATE_CASTING))
     {
         return true;

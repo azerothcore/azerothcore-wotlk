@@ -92,6 +92,12 @@ void BattlefieldMgr::HandlePlayerLeaveZone(Player* player, uint32 zoneId)
     LOG_DEBUG("bg.battlefield", "Player {} left outdoorpvp id {}", player->GetGUID().ToString(), itr->second->GetTypeId());
 }
 
+void BattlefieldMgr::SendQueueStatusOnLogin(Player* player) const
+{
+    for (Battlefield* bf : _battlefieldSet)
+        bf->SendQueueStatusOnLogin(player);
+}
+
 Battlefield* BattlefieldMgr::GetBattlefieldToZoneId(uint32 zoneId)
 {
     auto itr = _battlefieldMap.find(zoneId);

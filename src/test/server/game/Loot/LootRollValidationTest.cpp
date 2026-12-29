@@ -440,6 +440,48 @@ TEST_F(LootRollValidationTest, PerPlayerNeedRestrictionRefusesNeedAndPreservesPe
     EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ROLL_WON), 1u);
 }
 
+TEST_F(LootRollValidationTest, NeedWinLowersUnlootedCountOnlyForCountedItem)
+{
+    // The first item was never counted, the second one was.
+    _loot.items.push_back(_loot.items[0]);
+    _loot.items[1].is_counted = true;
+
+    for (uint8 slot = 0; slot < 2; ++slot)
+    {
+        ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(905010 + slot);
+        _group->AddRollForTest(rollGuid, &_loot, slot, ROLL_ALL_TYPE_NO_DISENCHANT,
+                               { { _playerA->GetGUID(), NOT_EMITED_YET } });
+
+        WorldPacket vote = BuildLootRollPacket(rollGuid, slot, ROLL_NEED);
+        _playerA->GetSession()->HandleLootRoll(vote);
+
+        EXPECT_TRUE(_group->GetRolls().empty());
+        EXPECT_TRUE(_loot.items[slot].is_looted);
+        EXPECT_EQ(_loot.unlootedCount, slot == 0 ? 1u : 0u);
+    }
+}
+
+TEST_F(LootRollValidationTest, GreedWinLowersUnlootedCountOnlyForCountedItem)
+{
+    // The first item was never counted, the second one was.
+    _loot.items.push_back(_loot.items[0]);
+    _loot.items[1].is_counted = true;
+
+    for (uint8 slot = 0; slot < 2; ++slot)
+    {
+        ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(905020 + slot);
+        _group->AddRollForTest(rollGuid, &_loot, slot, ROLL_ALL_TYPE_NO_DISENCHANT,
+                               { { _playerA->GetGUID(), NOT_EMITED_YET } });
+
+        WorldPacket vote = BuildLootRollPacket(rollGuid, slot, ROLL_GREED);
+        _playerA->GetSession()->HandleLootRoll(vote);
+
+        EXPECT_TRUE(_group->GetRolls().empty());
+        EXPECT_TRUE(_loot.items[slot].is_looted);
+        EXPECT_EQ(_loot.unlootedCount, slot == 0 ? 1u : 0u);
+    }
+}
+
 TEST_F(LootRollValidationTest, QuestItemOnlyRollAcceptsVotesAndSettles)
 {
     Loot questOnlyLoot;

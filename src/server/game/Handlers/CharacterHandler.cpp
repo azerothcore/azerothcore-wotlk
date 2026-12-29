@@ -19,6 +19,7 @@
 #include "AreaDefines.h"
 #include "ArenaTeamMgr.h"
 #include "AuctionHouseMgr.h"
+#include "BattlefieldMgr.h"
 #include "Battleground.h"
 #include "CalendarMgr.h"
 #include "CharacterCache.h"
@@ -26,12 +27,14 @@
 #include "Chat.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "Group.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "InstanceSaveMgr.h"
+#include "ItemTemplate.h"
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -57,6 +60,7 @@
 #include "TC9Sidecar.h"
 #include "Tokenize.h"
 #include "Transport.h"
+#include "Unit.h"
 #include "Util.h"
 #include "World.h"
 #include "WorldPacket.h"
@@ -395,6 +399,13 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
         }
     }
 
+    if (!Player::ValidateAppearance(createInfo->Race, createInfo->Class, createInfo->Gender,
+        createInfo->HairStyle, createInfo->HairColor, createInfo->Face, createInfo->FacialHair, createInfo->Skin, true))
+    {
+        SendCharCreate(CHAR_CREATE_FAILED);
+        return;
+    }
+
     // prevent character creating with invalid name
     if (!normalizePlayerName(createInfo->Name))
     {
@@ -535,6 +546,7 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
 
                 Field* field = result->Fetch();
                 uint8 accRace = field[1].Get<uint8>();
+                haveSameRace = (createInfo->Race == accRace);
 
                 if (checkDeathKnightReqs)
                 {
@@ -854,15 +866,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                         break;
                     }
 
-                    Player* plMover = sess->GetPlayer()->m_mover->ToPlayer();
-                    if (!plMover)
-                        break;
-
-                    WorldPacket pkt(MSG_MOVE_TELEPORT_ACK, 20);
-                    pkt << plMover->GetPackGUID();
-                    pkt << uint32(0); // flags
-                    pkt << uint32(0); // time
-                    sess->HandleMoveTeleportAck(pkt);
+                    sess->CompleteNearTeleport();
                 }
             }
             if (!p->FindMap() || !p->IsInWorld() || sess->IsKicked())
@@ -871,12 +875,15 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
                 return;
             }
 
+            // The new client has no teleport to ack
+            p->SetNearTeleportAckOverdue(false);
+
             sess->SetPlayer(nullptr);
             SetPlayer(p);
             p->SetSession(this);
             delete p->PlayerTalkClass;
             p->PlayerTalkClass = new PlayerMenu(p->GetSession());
-            HandlePlayerLoginToCharInWorld(p);
+            HandlePlayerLoginToCharInWorld(p, sess);
             return;
         }
     }
@@ -1014,6 +1021,7 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     }
 
     pCurrChar->SendInitialPacketsAfterAddToMap();
+    sBattlefieldMgr->SendQueueStatusOnLogin(pCurrChar);
 
     if (!sToCloud9Sidecar->ClusterModeEnabled())
     {
@@ -1033,7 +1041,6 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     if (Group* group = pCurrChar->GetGroup())
     {
         group->SendUpdate();
-        group->ResetMaxEnchantingLevel();
         if (group->GetLeaderGUID() == pCurrChar->GetGUID())
             group->StopLeaderOfflineTimer();
     }
@@ -1062,6 +1069,9 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
 
     // Place character in world (and load zone) before some object loading
     pCurrChar->LoadCorpse(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_CORPSE_LOCATION));
+
+    int32 corpseReclaimDelay = pCurrChar->CalculateCorpseReclaimDelay(true);
+    pCurrChar->SendCorpseReclaimDelay(corpseReclaimDelay > 0 ? uint32(corpseReclaimDelay) : 0);
 
     // Set FFA PvP for non GM in non-rest mode
     if (sWorld->IsFFAPvPRealm() && !pCurrChar->IsGameMaster() && !pCurrChar->HasPlayerFlag(PLAYER_FLAGS_RESTING))
@@ -1171,6 +1181,10 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     // Handle Login-Achievements (should be handled after loading)
     _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ON_LOGIN, 1);
 
+    // saved counters of known recipes can be too high
+    pCurrChar->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILLLINE_SPELLS);
+    pCurrChar->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_LEARN_SKILL_LINE);
+
     // Xinef: fix vendors falling of player vehicle, due to isBeingLoaded checks
     if (pCurrChar->IsInWorld())
     {
@@ -1235,10 +1249,42 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     METRIC_EVENT("player_events", "Login", pCurrChar->GetName());
 }
 
-void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
+void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSession* oldSession /*= nullptr*/)
 {
     ChatHandler chH = ChatHandler(this);
     m_playerLoading = true;
+
+    // Keep per-character account data and tutorial flags from the disconnected session
+    if (oldSession && oldSession != this)
+    {
+        for (uint32 i = 0; i < NUM_ACCOUNT_DATA_TYPES; ++i)
+        {
+            if (PER_CHARACTER_CACHE_MASK & (1 << i))
+            {
+                m_accountData[i] = oldSession->m_accountData[i];
+                _lastAccountDataUploadTime[i].reset();
+            }
+        }
+
+        bool tutorialsDiffer = false;
+        for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
+        {
+            if (m_Tutorials[i] != oldSession->m_Tutorials[i])
+            {
+                m_Tutorials[i] = oldSession->m_Tutorials[i];
+                tutorialsDiffer = true;
+            }
+        }
+
+        if (tutorialsDiffer)
+            SendTutorialsData();
+
+        if (oldSession->m_TutorialsChanged)
+        {
+            m_TutorialsChanged = true;
+            oldSession->m_TutorialsChanged = false;
+        }
+    }
 
     // Exit vehicle on reconnect - the client has fully reset so
     // the player can no longer control the vehicle. Without this
@@ -1247,6 +1293,15 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     if (pCurrChar->GetVehicle())
         pCurrChar->ExitVehicle();
 
+    // The attack goes on, but the client has forgotten its swing error
+    pCurrChar->ResetSwingErrorMsg();
+
+    // The client starts in the normal phase, and the phase auras aren't loaded again
+    if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
+        SendSetPhaseShift(pCurrChar->GetPhaseMask());
+
+    // The client can still have the raid difficulty of another character
+    pCurrChar->SetStoredRaidDifficulty(Difficulty(MAX_DIFFICULTY));
     pCurrChar->SendDungeonDifficulty(false);
 
     WorldPacket data(SMSG_LOGIN_VERIFY_WORLD, 20);
@@ -1275,10 +1330,23 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
         LOG_DEBUG("network.opcode", "WORLD: Sent server info");
     }
 
+    if (!sToCloud9Sidecar->ClusterModeEnabled())
+    {
+        if (Guild* guild = pCurrChar->GetGuild())
+            guild->SendLoginInfo(this, true);
+    }
+
     data.Initialize(SMSG_LEARNED_DANCE_MOVES, 4 + 4);
     data << uint32(0);
     data << uint32(0);
     SendPacket(&data);
+
+    // The client clears weapon and armor proficiencies on entering the world
+    if (uint32 weaponProficiency = pCurrChar->GetWeaponProficiency())
+        pCurrChar->SendProficiency(ITEM_CLASS_WEAPON, weaponProficiency);
+
+    if (uint32 armorProficiency = pCurrChar->GetArmorProficiency())
+        pCurrChar->SendProficiency(ITEM_CLASS_ARMOR, armorProficiency);
 
     // Xinef: fix possible problem with flag UNIT_FLAG_STUNNED added during logout
     if (pCurrChar->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
@@ -1306,6 +1374,9 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
 
     pCurrChar->CleanupChannels();
     pCurrChar->SendInitialPacketsAfterAddToMap();
+    int32 corpseReclaimDelay = pCurrChar->CalculateCorpseReclaimDelay(true);
+    pCurrChar->SendCorpseReclaimDelay(corpseReclaimDelay > 0 ? uint32(corpseReclaimDelay) : 0);
+    sBattlefieldMgr->SendQueueStatusOnLogin(pCurrChar);
     uint32 currZone, currArea;
     pCurrChar->GetZoneAndAreaId(currZone, currArea);
     pCurrChar->SendInitWorldStates(currZone, currArea);
@@ -1366,8 +1437,17 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
     pCurrChar->ContinueTaxiFlight();
 
     // send pet data, action bar, talents, etc.
-    pCurrChar->PetSpellInitialize();
+    if (!pCurrChar->GetCharm())
+        pCurrChar->PetSpellInitialize();
+
     pCurrChar->SendTalentsInfoData(true);
+
+    if (pCurrChar->GetComboPoints() > 0)
+        pCurrChar->SendComboPoints();
+
+    if (Pet* pet = pCurrChar->GetPet())
+        if (pet->GetComboPoints() > 0)
+            pet->SendComboPoints();
 
     // show time before shutdown if shutdown planned.
     if (sWorld->IsShuttingDown())
@@ -1561,10 +1641,6 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
 
 void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
 {
-    // pussywizard:
-    if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
-        return;
-
     if (PlayerLoading() || GetPlayer())
     {
         recvData.rfinish();
@@ -1575,10 +1651,19 @@ void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
     ObjectGuid guid;
     recvData >> guid;
 
+    // The client asks again until the names are accepted, so accept them without saving them
+    if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
+    {
+        recvData.rfinish();
+        SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_SUCCESS, guid);
+        return;
+    }
+
     // not accept declined names for unsupported languages
     std::string name;
-    if (!sCharacterCache->GetCharacterNameByGuid(guid, name))
+    if (!IsLegitCharacterForAccount(guid) || !sCharacterCache->GetCharacterNameByGuid(guid, name))
     {
+        recvData.rfinish();
         SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_ERROR, guid);
         return;
     }
@@ -1667,6 +1752,13 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
     if (bs_skinColor && (bs_skinColor->type != 3 || bs_skinColor->race != _player->getRace() || bs_skinColor->gender != _player->getGender()))
         return;
 
+    uint8 const skinColor = bs_skinColor ? bs_skinColor->hair_id
+        : _player->GetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_SKIN_ID);
+    if (Color > std::numeric_limits<uint8>::max() || !Player::ValidateAppearance(_player->getRace(),
+        _player->getClass(), _player->getGender(), bs_hair->hair_id, Color,
+        _player->GetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_FACE_ID), bs_facialHair->hair_id, skinColor))
+        return;
+
     GameObject* go = _player->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_BARBER_CHAIR, 5.0f);
     if (!go)
     {
@@ -1684,7 +1776,7 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
         return;
     }
 
-    uint32 cost = _player->GetBarberShopCost(bs_hair->hair_id, Color, bs_facialHair->hair_id, bs_skinColor);
+    uint32 cost = _player->GetBarberShopCost(bs_hair, Color, bs_facialHair, bs_skinColor);
 
     // 0 - ok
     // 1, 3 - not enough money
@@ -1713,8 +1805,6 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
         _player->SetByteValue(PLAYER_BYTES, 0, uint8(bs_skinColor->hair_id));
 
     _player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_VISIT_BARBER_SHOP, 1);
-
-    _player->SetStandState(0);                              // stand up
 }
 
 void WorldSession::HandleRemoveGlyph(WorldPacket& recvData)
@@ -1822,6 +1912,14 @@ void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomiz
     // get the players old (at this moment current) race
     CharacterCacheEntry const* playerData = sCharacterCache->GetCharacterCacheByGuid(customizeInfo->Guid);
     if (!playerData)
+    {
+        SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
+        return;
+    }
+
+    if (!Player::ValidateAppearance(playerData->Race, playerData->Class, customizeInfo->Gender,
+        customizeInfo->HairStyle, customizeInfo->HairColor, customizeInfo->Face, customizeInfo->FacialHair,
+        customizeInfo->Skin))
     {
         SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
         return;
@@ -2080,7 +2178,7 @@ void WorldSession::HandleEquipmentSetUse(WorldPacket& recvData)
             {
                 uint16 _candidatePos;
                 uint32 limitCategory = 0;
-                msg = _player->CanEquipItem(NULL_SLOT, _candidatePos, item, true, true, &limitCategory);
+                msg = _player->CanEquipItem(static_cast<uint8>(i), _candidatePos, item, true, true, &limitCategory);
                 if (msg != EQUIP_ERR_OK)
                 {
                     _player->SendEquipError(msg, item, nullptr, 0, limitCategory);
@@ -2253,6 +2351,14 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
 
     if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass))
     {
+        SendCharFactionChange(CHAR_CREATE_RESTRICTED_RACECLASS, factionChangeInfo.get());
+        return;
+    }
+
+    if (!Player::ValidateAppearance(factionChangeInfo->Race, playerClass, factionChangeInfo->Gender,
+        factionChangeInfo->HairStyle, factionChangeInfo->HairColor, factionChangeInfo->Face,
+        factionChangeInfo->FacialHair, factionChangeInfo->Skin))
+    {
         SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
         return;
     }
@@ -2324,6 +2430,12 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     if (factionChangeInfo->FactionChange == (Player::TeamIdForRace(oldRace) == newTeam))
     {
         SendCharFactionChange(factionChangeInfo->FactionChange ? CHAR_CREATE_CHARACTER_SWAP_FACTION : CHAR_CREATE_CHARACTER_RACE_ONLY, factionChangeInfo.get());
+        return;
+    }
+
+    if (factionChangeInfo->Race == oldRace)
+    {
+        SendCharFactionChange(CHAR_CREATE_CHARACTER_CHOOSE_RACE, factionChangeInfo.get());
         return;
     }
 
@@ -2903,10 +3015,10 @@ void WorldSession::SendCharFactionChange(ResponseCodes result, CharacterFactionC
         data << factionChangeInfo->Name;
         data << uint8(factionChangeInfo->Gender);
         data << uint8(factionChangeInfo->Skin);
-        data << uint8(factionChangeInfo->Face);
-        data << uint8(factionChangeInfo->HairStyle);
         data << uint8(factionChangeInfo->HairColor);
+        data << uint8(factionChangeInfo->HairStyle);
         data << uint8(factionChangeInfo->FacialHair);
+        data << uint8(factionChangeInfo->Face);
         data << uint8(factionChangeInfo->Race);
     }
     SendPacket(&data);
@@ -2925,10 +3037,10 @@ void WorldSession::SendCharCustomize(ResponseCodes result, CharacterCustomizeInf
         data << customizeInfo->Name;
         data << uint8(customizeInfo->Gender);
         data << uint8(customizeInfo->Skin);
-        data << uint8(customizeInfo->Face);
-        data << uint8(customizeInfo->HairStyle);
         data << uint8(customizeInfo->HairColor);
+        data << uint8(customizeInfo->HairStyle);
         data << uint8(customizeInfo->FacialHair);
+        data << uint8(customizeInfo->Face);
     }
     SendPacket(&data);
 }

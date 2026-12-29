@@ -25,9 +25,10 @@
 #include "GameTime.h"
 #include "Geometry.h"
 #include "GridNotifiers.h"
+#include "GridTerrainLoader.h"
 #include "Group.h"
-#include "IVMapMgr.h"
 #include "InstanceScript.h"
+#include "IVMapMgr.h"
 #include "LFGMgr.h"
 #include "MapGrid.h"
 #include "MapInstanced.h"
@@ -37,15 +38,19 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
+#include "Player.h"
 #include "PoolMgr.h"
 #include "ScriptMgr.h"
 #include "TC9Sidecar.h"
 #include "Transport.h"
+#include "Vehicle.h"
 #include "VMapFactory.h"
 #include "VMapMgr2.h"
-#include "Vehicle.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
+#include <mutex>
+#include <shared_mutex>
+#include <vector>
 
 #define MAP_INVALID_ZONE        0xFFFFFFFF
 
@@ -221,9 +226,40 @@ void Map::LoadGrid(float x, float y)
 
 void Map::LoadAllGrids()
 {
-    for (uint32 cellX = 0; cellX < TOTAL_NUMBER_OF_CELLS_PER_MAP; cellX++)
-        for (uint32 cellY = 0; cellY < TOTAL_NUMBER_OF_CELLS_PER_MAP; cellY++)
-            LoadGrid((cellX + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL, (cellY + 0.5f - CENTER_GRID_CELL_ID) * SIZE_OF_GRID_CELL);
+    GridTerrainLoader::GridTileBitset gridsToLoad;
+    if (!GridTerrainLoader::GetAvailableTilesForMap(GetId(), gridsToLoad))
+        gridsToLoad.set();
+
+    CellObjectGuidsMap const& mapObjectGuids = sObjectMgr->GetMapObjectGuids(GetId(), GetSpawnMode());
+    for (auto const& [gridId, cellGuids] : mapObjectGuids)
+    {
+        if (gridId < gridsToLoad.size() && (!cellGuids.creatures.empty() || !cellGuids.gameobjects.empty()))
+            gridsToLoad.set(gridId);
+    }
+
+    for (auto const& [gridId, corpses] : _corpsesByGrid)
+    {
+        if (gridId < gridsToLoad.size() && !corpses.empty())
+            gridsToLoad.set(gridId);
+    }
+
+    bool anyLoaded = false;
+    for (uint16 gy = 0; gy < MAX_NUMBER_OF_GRIDS; ++gy)
+    {
+        uint32 const rowOffset = static_cast<uint32>(gy) * MAX_NUMBER_OF_GRIDS;
+        for (uint16 gx = 0; gx < MAX_NUMBER_OF_GRIDS; ++gx)
+        {
+            if (!gridsToLoad.test(rowOffset + gx))
+                continue;
+
+            EnsureGridCreated(GridCoord(gx, gy));
+            if (_mapGridManager.LoadGrid(gx, gy))
+                anyLoaded = true;
+        }
+    }
+
+    if (anyLoaded)
+        Balance();
 }
 
 void Map::LoadGridsInRange(Position const& center, float radius)
@@ -242,18 +278,24 @@ void Map::LoadGridsInRange(Position const& center, float radius)
         radius = SIZE_OF_GRIDS;
 
     CellArea area = Cell::CalculateCellArea(x, y, radius);
-    if (!area)
-        return;
+    uint16 const lowGx = static_cast<uint16>(area.low_bound.x_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const highGx = static_cast<uint16>(area.high_bound.x_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const lowGy = static_cast<uint16>(area.low_bound.y_coord / MAX_NUMBER_OF_CELLS);
+    uint16 const highGy = static_cast<uint16>(area.high_bound.y_coord / MAX_NUMBER_OF_CELLS);
 
-    for (uint32 x = area.low_bound.x_coord; x <= area.high_bound.x_coord; ++x)
+    bool anyLoaded = false;
+    for (uint16 gx = lowGx; gx <= highGx; ++gx)
     {
-        for (uint32 y = area.low_bound.y_coord; y <= area.high_bound.y_coord; ++y)
+        for (uint16 gy = lowGy; gy <= highGy; ++gy)
         {
-            CellCoord cellCoord(x, y);
-            Cell cell(cellCoord);
-            EnsureGridLoaded(cell);
+            EnsureGridCreated(GridCoord(gx, gy));
+            if (_mapGridManager.LoadGrid(gx, gy))
+                anyLoaded = true;
         }
     }
+
+    if (anyLoaded)
+        Balance();
 }
 
 bool Map::AddPlayerToMap(Player* player)
@@ -483,7 +525,9 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
     }
 
     _updatableObjectListRecheckTimer.Update(t_diff);
-    resetMarkedCells();
+    bool const recheckUpdatableObjects = _updatableObjectListRecheckTimer.Passed();
+    if (recheckUpdatableObjects)
+        resetMarkedCells();
 
     // Update players
     for (m_mapRefIter = m_mapRefMgr.begin(); m_mapRefIter != m_mapRefMgr.end(); ++m_mapRefIter)
@@ -495,7 +539,7 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
 
         player->Update(s_diff);
 
-        if (_updatableObjectListRecheckTimer.Passed())
+        if (recheckUpdatableObjects)
         {
             MarkNearbyCellsOf(player);
 
@@ -544,17 +588,31 @@ void Map::Update(const uint32 t_diff, const uint32 s_diff, bool  /*thread*/)
         METRIC_TAG("map_instanceid", std::to_string(GetInstanceId())));
 }
 
-void Map::UpdateNonPlayerObjects(uint32 const diff)
+namespace
 {
-    for (WorldObject* obj : _pendingAddUpdatableObjectList)
-        _AddObjectToUpdateList(obj);
-    _pendingAddUpdatableObjectList.clear();
-
-    if (_updatableObjectListRecheckTimer.Passed())
+    UpdatableMapObject* ToUpdatableMapObject(WorldObject* obj)
     {
-        for (uint32 i = 0; i < _updatableObjectList.size();)
+        if (Creature* creature = obj->ToCreature())
+            return creature;
+
+        if (GameObject* go = obj->ToGameObject())
+            return go;
+
+        if (DynamicObject* dynObj = obj->ToDynObject())
+            return dynObj;
+
+        return nullptr;
+    }
+}
+
+template<class T>
+void Map::_UpdateTypedObjectList(std::vector<T*>& list, uint32 const diff, bool recheck)
+{
+    if (recheck)
+    {
+        for (std::size_t i = 0; i < list.size();)
         {
-            WorldObject* obj = _updatableObjectList[i];
+            T* obj = list[i];
             if (!obj->IsInWorld())
             {
                 ++i;
@@ -565,20 +623,19 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
 
             if (!obj->IsUpdateNeeded())
             {
-                _RemoveObjectFromUpdateList(obj);
+                _RemoveFromTypedUpdateList(list, obj);
                 // Intentional no iteration here, obj is swapped with last element in
-                // _updatableObjectList so next loop will update that object at the same index
+                // list so next loop will update that object at the same index
             }
             else
                 ++i;
         }
-        _updatableObjectListRecheckTimer.Reset();
     }
     else
     {
-        for (uint32 i = 0; i < _updatableObjectList.size(); ++i)
+        for (std::size_t i = 0; i < list.size(); ++i)
         {
-            WorldObject* obj = _updatableObjectList[i];
+            T* obj = list[i];
             if (!obj->IsInWorld())
                 continue;
 
@@ -587,54 +644,106 @@ void Map::UpdateNonPlayerObjects(uint32 const diff)
     }
 }
 
+template<class T>
+void Map::_AddToTypedUpdateList(std::vector<T*>& list, T* obj)
+{
+    UpdatableMapObject* mapUpdatableObject = obj;
+    ASSERT(mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd);
+
+    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::Updating);
+    mapUpdatableObject->SetMapUpdateListOffset(list.size());
+    list.push_back(obj);
+}
+
+template<class T>
+void Map::_RemoveFromTypedUpdateList(std::vector<T*>& list, T* obj)
+{
+    UpdatableMapObject* mapUpdatableObject = obj;
+    ASSERT(mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating);
+
+    std::size_t const offset = mapUpdatableObject->GetMapUpdateListOffset();
+    if (obj != list.back())
+    {
+        T* backObj = list.back();
+        static_cast<UpdatableMapObject*>(backObj)->SetMapUpdateListOffset(offset);
+        list[offset] = backObj;
+    }
+
+    list.pop_back();
+    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::NotUpdating);
+}
+
+void Map::UpdateNonPlayerObjects(uint32 const diff)
+{
+    if (!_pendingAddUpdatableObjectList.empty())
+    {
+        for (WorldObject* obj : _pendingAddUpdatableObjectList)
+            _AddObjectToUpdateList(obj);
+
+        _pendingAddUpdatableObjectList.clear();
+    }
+
+    bool const recheck = _updatableObjectListRecheckTimer.Passed();
+    _UpdateTypedObjectList(_updatableCreatures, diff, recheck);
+    _UpdateTypedObjectList(_updatableGameObjects, diff, recheck);
+    _UpdateTypedObjectList(_updatableDynamicObjects, diff, recheck);
+
+    if (recheck)
+        _updatableObjectListRecheckTimer.Reset();
+}
+
 void Map::AddObjectToPendingUpdateList(WorldObject* obj)
 {
-    if (!obj->CanBeAddedToMapUpdateList())
-        return;
-
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
+    UpdatableMapObject* mapUpdatableObject = ToUpdatableMapObject(obj);
     if (!mapUpdatableObject || mapUpdatableObject->GetUpdateState() != UpdatableMapObject::UpdateState::NotUpdating)
         return;
 
-    _pendingAddUpdatableObjectList.insert(obj);
     mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::PendingAdd);
+    mapUpdatableObject->SetMapUpdateListOffset(_pendingAddUpdatableObjectList.size());
+    _pendingAddUpdatableObjectList.push_back(obj);
 }
 
 // Internal use only
 void Map::_AddObjectToUpdateList(WorldObject* obj)
 {
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
-    ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd);
-
-    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::Updating);
-    mapUpdatableObject->SetMapUpdateListOffset(_updatableObjectList.size());
-    _updatableObjectList.push_back(obj);
+    if (Creature* creature = obj->ToCreature())
+        _AddToTypedUpdateList(_updatableCreatures, creature);
+    else if (GameObject* go = obj->ToGameObject())
+        _AddToTypedUpdateList(_updatableGameObjects, go);
+    else if (DynamicObject* dynObj = obj->ToDynObject())
+        _AddToTypedUpdateList(_updatableDynamicObjects, dynObj);
 }
 
 // Internal use only
 void Map::_RemoveObjectFromUpdateList(WorldObject* obj)
 {
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
-    ASSERT(mapUpdatableObject && mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating);
-
-    if (obj != _updatableObjectList.back())
-    {
-        dynamic_cast<UpdatableMapObject*>(_updatableObjectList.back())->SetMapUpdateListOffset(mapUpdatableObject->GetMapUpdateListOffset());
-        std::swap(_updatableObjectList[mapUpdatableObject->GetMapUpdateListOffset()], _updatableObjectList.back());
-    }
-
-    _updatableObjectList.pop_back();
-    mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::NotUpdating);
+    if (Creature* creature = obj->ToCreature())
+        _RemoveFromTypedUpdateList(_updatableCreatures, creature);
+    else if (GameObject* go = obj->ToGameObject())
+        _RemoveFromTypedUpdateList(_updatableGameObjects, go);
+    else if (DynamicObject* dynObj = obj->ToDynObject())
+        _RemoveFromTypedUpdateList(_updatableDynamicObjects, dynObj);
 }
 
 void Map::RemoveObjectFromMapUpdateList(WorldObject* obj)
 {
-    if (!obj->CanBeAddedToMapUpdateList())
+    UpdatableMapObject* mapUpdatableObject = ToUpdatableMapObject(obj);
+    if (!mapUpdatableObject)
         return;
 
-    UpdatableMapObject* mapUpdatableObject = dynamic_cast<UpdatableMapObject*>(obj);
     if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::PendingAdd)
-        _pendingAddUpdatableObjectList.erase(obj);
+    {
+        std::size_t const offset = mapUpdatableObject->GetMapUpdateListOffset();
+        if (obj != _pendingAddUpdatableObjectList.back())
+        {
+            WorldObject* backObj = _pendingAddUpdatableObjectList.back();
+            ToUpdatableMapObject(backObj)->SetMapUpdateListOffset(offset);
+            _pendingAddUpdatableObjectList[offset] = backObj;
+        }
+
+        _pendingAddUpdatableObjectList.pop_back();
+        mapUpdatableObject->SetUpdateState(UpdatableMapObject::UpdateState::NotUpdating);
+    }
     else if (mapUpdatableObject->GetUpdateState() == UpdatableMapObject::UpdateState::Updating)
         _RemoveObjectFromUpdateList(obj);
 }
@@ -706,9 +815,39 @@ void Map::HandleDelayedVisibility()
 {
     if (i_objectsForDelayedVisibility.empty())
         return;
-    for (std::unordered_set<Unit*>::iterator itr = i_objectsForDelayedVisibility.begin(); itr != i_objectsForDelayedVisibility.end(); ++itr)
-        (*itr)->ExecuteDelayedUnitRelocationEvent();
+
+    Acore::VisibilityUpdateBatch batch;
+    std::vector<Creature*> relocatedCreatures;
+    std::vector<Player*> relocatedPlayers;
+
+    for (Unit* unit : i_objectsForDelayedVisibility)
+        unit->ExecuteDelayedUnitRelocationEvent(&batch, &relocatedCreatures, &relocatedPlayers);
+
     i_objectsForDelayedVisibility.clear();
+
+    batch.FlushAll();
+
+    for (Creature* creature : relocatedCreatures)
+    {
+        if (!creature->IsInWorld() || creature->IsDuringRemoveFromWorld())
+            continue;
+
+        if (!creature->IsMoveInLineOfSightStrictlyDisabled())
+        {
+            Acore::CreatureAIRelocationNotifier notifier(*creature);
+            Cell::VisitObjects(creature, notifier, creature->GetVisibilityRange());
+        }
+
+        creature->AddToNotify(NOTIFY_AI_RELOCATION);
+    }
+
+    // Arm player AI relocation after creature AI relocation so co-relocating pairs
+    // are not skipped by CreatureAIRelocationNotifier and then skipped again later.
+    for (Player* player : relocatedPlayers)
+    {
+        if (player->IsInWorld() && !player->IsDuringRemoveFromWorld())
+            player->AddToNotify(NOTIFY_AI_RELOCATION);
+    }
 }
 
 struct ResetNotifier
@@ -1746,6 +1885,9 @@ void Map::SendRemoveTransports(Player* player)
 
 void Map::SendObjectUpdates()
 {
+    if (_updateObjects.empty())
+        return;
+
     UpdateDataMapType update_players;
 
     while (!_updateObjects.empty())
@@ -2483,6 +2625,30 @@ Transport* Map::GetTransport(ObjectGuid const& guid)
 DynamicObject* Map::GetDynamicObject(ObjectGuid const& guid)
 {
     return _objectsStore.Find<DynamicObject>(guid);
+}
+
+Player* Map::GetPlayer(ObjectGuid const& guid) const
+{
+    if (!guid.IsPlayer())
+        return nullptr;
+
+    std::shared_lock<std::shared_mutex> lock(_playersLock);
+    auto itr = _playersByGuid.find(guid);
+    return (itr != _playersByGuid.end()) ? itr->second : nullptr;
+}
+
+void Map::AddPlayerToStore(Player* player)
+{
+    std::unique_lock<std::shared_mutex> lock(_playersLock);
+    _playersByGuid[player->GetGUID()] = player;
+}
+
+void Map::RemovePlayerFromStore(Player* player)
+{
+    std::unique_lock<std::shared_mutex> lock(_playersLock);
+    auto itr = _playersByGuid.find(player->GetGUID());
+    if (itr != _playersByGuid.end() && itr->second == player)
+        _playersByGuid.erase(itr);
 }
 
 void Map::UpdateIteratorBack(Player* player)
@@ -3380,7 +3546,7 @@ void Map::RemoveCorpse(Corpse* corpse)
         _corpseBones.erase(corpse);
 }
 
-Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*= false*/)
+Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*= false*/, bool leaveBones /*= true*/)
 {
     Corpse* corpse = GetCorpseByPlayer(ownerGuid);
     if (!corpse)
@@ -3397,8 +3563,8 @@ Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*=
 
     // create the bones only if the map and the grid is loaded at the corpse's location
     // ignore bones creating option in case insignia
-    if ((insignia ||
-        (IsBattlegroundOrArena() ? sWorld->getBoolConfig(CONFIG_DEATH_BONES_BG_OR_ARENA) : sWorld->getBoolConfig(CONFIG_DEATH_BONES_WORLD))) &&
+    if ((insignia || (leaveBones &&
+        (IsBattlegroundOrArena() ? sWorld->getBoolConfig(CONFIG_DEATH_BONES_BG_OR_ARENA) : sWorld->getBoolConfig(CONFIG_DEATH_BONES_WORLD)))) &&
         IsGridLoaded(corpse->GetPositionX(), corpse->GetPositionY()))
     {
         // Create bones, don't change Corpse
@@ -3412,7 +3578,11 @@ Corpse* Map::ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia /*=
         bones->Relocate(corpse->GetPositionX(), corpse->GetPositionY(), corpse->GetPositionZ(), corpse->GetOrientation());
         bones->SetPhaseMask(corpse->GetPhaseMask(), false);
 
-        bones->SetUInt32Value(CORPSE_FIELD_FLAGS, CORPSE_FLAG_UNK2 | CORPSE_FLAG_BONES);
+        // The flags of the corpse are kept, but the insignia can only be taken once
+        bones->SetFlag(CORPSE_FIELD_FLAGS, CORPSE_FLAG_BONES);
+        if (insignia)
+            bones->RemoveFlag(CORPSE_FIELD_FLAGS, CORPSE_FLAG_LOOTABLE);
+
         bones->SetGuidValue(CORPSE_FIELD_OWNER, corpse->GetOwnerGUID());
 
         for (uint8 i = 0; i < EQUIPMENT_SLOT_END; ++i)
@@ -3727,17 +3897,17 @@ bool Map::CheckCollisionAndGetValidCoords(WorldObject const* source, float start
         return false;
     }
 
-    bool isWaterNext = IsInWater(source->GetPhaseMask(), destX, destY, destZ, source->GetCollisionHeight());
-
     PathGenerator path(source);
 
     // Use a detour raycast to get our first collision point
     path.SetUseRaycast(true);
+    path.SetSkipStartNormalization(true);
     bool result = path.CalculatePath(startX, startY, startZ, destX, destY, destZ, false);
 
     Unit const* unit = source->ToUnit();
-    bool notOnGround = path.GetPathType() & PATHFIND_NOT_USING_PATH
-        || isWaterNext || (unit && unit->IsFlying());
+    bool notOnGround = (path.GetPathType() & PATHFIND_NOT_USING_PATH)
+        || (unit && unit->IsFlying())
+        || IsInWater(source->GetPhaseMask(), destX, destY, destZ, source->GetCollisionHeight());
 
     // Check for valid path types before we proceed
     if (!result || (!notOnGround && path.GetPathType() & ~(PATHFIND_NORMAL | PATHFIND_SHORTCUT | PATHFIND_INCOMPLETE | PATHFIND_FARFROMPOLY_END)))
@@ -3759,35 +3929,38 @@ bool Map::CheckCollisionAndGetValidCoords(WorldObject const* source, float start
     // Unit is not on the ground, check for potential collision via vmaps
     if (notOnGround)
     {
-        bool col = _mapCollisionData.GetStaticTree().GetObjectHitPos(startX, startY, startZ + halfHeight,
+        float hitX, hitY, hitZ;
+        if (_mapCollisionData.GetStaticTree().GetObjectHitPos(startX, startY, startZ + halfHeight,
             destX, destY, destZ + halfHeight,
-            destX, destY, destZ, -CONTACT_DISTANCE);
-
-        destZ -= halfHeight;
-
-        // Collided with static LOS object, move back to collision point
-        if (col)
+            hitX, hitY, hitZ, -CONTACT_DISTANCE))
         {
+            destX = hitX;
+            destY = hitY;
+            destZ = hitZ - halfHeight;
             collided = true;
         }
     }
 
     // check dynamic collision
-    bool col = _mapCollisionData.GetDynamicTree().GetObjectHitPos(source->GetPhaseMask(),
-        startX, startY, startZ + halfHeight,
-        destX, destY, destZ + halfHeight,
-        destX, destY, destZ, -CONTACT_DISTANCE);
-
-    destZ -= halfHeight;
-
-    // Collided with a gameobject, move back to collision point
-    if (col)
     {
-        collided = true;
+        float hitX, hitY, hitZ;
+        if (_mapCollisionData.GetDynamicTree().GetObjectHitPos(source->GetPhaseMask(),
+            startX, startY, startZ + halfHeight,
+            destX, destY, destZ + halfHeight,
+            hitX, hitY, hitZ, -CONTACT_DISTANCE))
+        {
+            destX = hitX;
+            destY = hitY;
+            destZ = hitZ - halfHeight;
+            collided = true;
+        }
     }
 
     float groundZ = VMAP_INVALID_HEIGHT_VALUE;
-    source->UpdateAllowedPositionZ(destX, destY, destZ, &groundZ);
+    if (!collided && path.GetEndGroundZ())
+        groundZ = *path.GetEndGroundZ();
+    else
+        source->UpdateAllowedPositionZ(destX, destY, destZ, &groundZ);
 
     // position has no ground under it (or is too far away)
     if (groundZ <= INVALID_HEIGHT && unit && !unit->CanFly())

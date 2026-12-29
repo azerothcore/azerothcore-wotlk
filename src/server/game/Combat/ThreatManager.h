@@ -109,6 +109,7 @@ public:
     bool CanHaveThreatList() const { return _ownerCanHaveThreatList; }
     // returns the current victim - this can be nullptr if owner's threat list is empty, or has only offline targets
     Unit* GetCurrentVictim();
+    Unit* GetCurrentVictim(bool& ranAIUpdates);
     // const-friendly version that doesn't update, returns cached victim
     Unit* GetLastVictim() const;
     // returns an arbitrary non-offline victim from owner's threat list if one exists, nullptr otherwise
@@ -145,6 +146,8 @@ public:
 
     ///== AFFECT MY THREAT LIST ==
     void AddThreat(Unit* target, float amount, SpellInfo const* spell = nullptr, bool ignoreModifiers = false, bool ignoreRedirects = false);
+    // Applies the victim's own threat modifiers (SPELLMOD_THREAT and SPELL_AURA_MOD_THREAT)
+    static float ApplyThreatModifiers(float threat, Unit const* victim, SpellInfo const* spell);
     void ScaleThreat(Unit* target, float factor);
     // Modify target's threat by +percent%
     void ModifyThreatByPercent(Unit* target, int32 percent) { if (percent) ScaleThreat(target, 0.01f * float(100 + percent)); }
@@ -198,6 +201,7 @@ private:
 
     static const CompareThreatLessThan CompareThreat;
     static bool CompareReferencesLT(ThreatReference const* a, ThreatReference const* b, float aWeight);
+    // spell_threat multiplier and threat modifiers
     static float CalculateModifiedThreat(float threat, Unit const* victim, SpellInfo const* spell);
 
     void SendClearAllThreatToClients() const;
@@ -214,11 +218,11 @@ private:
     std::unique_ptr<Heap> _sortedThreatList;
     std::unordered_map<ObjectGuid, ThreatReference*> _myThreatListEntries;
 
-    void ProcessAIUpdates();
+    bool ProcessAIUpdates();
     void RegisterForAIUpdate(ObjectGuid const& guid) { _needsAIUpdate.push_back(guid); }
     std::vector<ObjectGuid> _needsAIUpdate;
 
-    void UpdateVictim();
+    bool UpdateVictim();
     void FlagVictimUpdateIfOvertaken();
     void UpdateVictimIfChanged();
     ThreatReference const* ReselectVictim();

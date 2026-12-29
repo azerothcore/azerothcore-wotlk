@@ -33,6 +33,7 @@ public:
 
     // functions overwrite Map versions
     void Update(const uint32, const uint32, bool thread = true) override;
+    [[nodiscard]] bool HasPartialUpdateWork() const override;
     void DelayedUpdate(const uint32 diff) override;
     //void RelocationNotify();
     void UnloadAll() override;

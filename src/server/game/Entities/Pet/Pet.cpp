@@ -1595,7 +1595,7 @@ void Pet::_LoadAuras(PreparedQueryResult result, uint32 timediff)
             }
 
             // avoid higher level auras if any, and adjust
-            SpellInfo const* scaledSpellInfo = spellInfo->GetAuraRankForLevel(GetLevel());
+            SpellInfo const* scaledSpellInfo = spellInfo->GetAuraRankForLevel(GetLevelForAuraRank());
             if (scaledSpellInfo != spellInfo)
                 spellInfo = scaledSpellInfo;
 
@@ -1830,18 +1830,6 @@ bool Pet::addSpell(uint32 spellId, ActiveStates active /*= ACT_DECIDE*/, PetSpel
         CastSpell(this, spellId, true);
     else
         m_charmInfo->AddSpellToActionBar(spellInfo, newspell.active);
-
-    // unapply aura stats if dont meet requirements
-    if (Aura* aura = GetAura(spellId))
-    {
-        if (aura->GetSpellInfo()->CasterAuraState == AURA_STATE_HEALTHLESS_35_PERCENT ||
-                aura->GetSpellInfo()->CasterAuraState == AURA_STATE_HEALTH_ABOVE_75_PERCENT ||
-                aura->GetSpellInfo()->CasterAuraState == AURA_STATE_HEALTHLESS_20_PERCENT )
-            if (!HasAuraState((AuraStateType)aura->GetSpellInfo()->CasterAuraState))
-            {
-                aura->HandleAllEffects(aura->GetApplicationOfTarget(GetGUID()), AURA_EFFECT_HANDLE_REAL, false);
-            }
-    }
 
     ToggleAutocast(spellInfo, (newspell.active == ACT_ENABLED));
 
@@ -2438,13 +2426,7 @@ void Pet::SetActionsDisabled(bool disable)
         return;
 
     _actionsDisabled = disable;
-
-    WorldPackets::Pet::PetMode packet;
-    packet.PetGUID = GetGUID();
-    packet.ReactState = GetReactState();
-    packet.CommandState = GetCharmInfo()->GetCommandState();
-    packet.Flags = disable ? PET_MODE_FLAG_DISABLE_ACTIONS : 0;
-    m_owner->SendDirectMessage(packet.Write());
+    m_owner->SendPetMode(this);
 }
 
 std::string Pet::GenerateActionBarData() const

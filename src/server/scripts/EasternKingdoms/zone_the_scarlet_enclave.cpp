@@ -1762,7 +1762,7 @@ struct npc_highlord_darion_mograine : public ScriptedAI
 
     void DoAction(int32 param) override
     {
-        if (param == ACTION_START_EVENT && !startTimeRemaining && events.Empty())
+        if (param == ACTION_START_EVENT && !startTimeRemaining && !battleStarted && events.Empty())
         {
             Talk(SAY_LIGHT_OF_DAWN01);
 
@@ -2080,23 +2080,23 @@ struct npc_highlord_darion_mograine : public ScriptedAI
         switch (eventId)
         {
             case EVENT_START_COUNTDOWN_1:
-                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, 4);
+                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, --startTimeRemaining);
                 break;
             case EVENT_START_COUNTDOWN_2:
-                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, 3);
+                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, --startTimeRemaining);
                 break;
             case EVENT_START_COUNTDOWN_3:
-                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, 2);
+                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, --startTimeRemaining);
                 break;
             case EVENT_START_COUNTDOWN_4:
                 Talk(SAY_LIGHT_OF_DAWN02);
-                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, 1);
+                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, --startTimeRemaining);
                 break;
             case EVENT_START_COUNTDOWN_5:
                 battleStarted = ENCOUNTER_STATE_FIGHT;
                 me->ReplaceAllNpcFlags(UNIT_NPC_FLAG_NONE);
                 Talk(SAY_LIGHT_OF_DAWN04); // Wrong order in DB!
-                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, 0);
+                SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_TIME, --startTimeRemaining);
                 SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_COUNTDOWN_ENABLE, 0);
                 SendUpdateWorldState(WORLD_STATE_BATTLE_FOR_LIGHTS_HOPE_EVENT_BEGIN_ENABLE, 1);
                 break;

@@ -19,8 +19,8 @@
 #define ACORE_MAP_H
 
 #include "Cell.h"
-#include "DBCStructure.h"
 #include "DataMap.h"
+#include "DBCStructure.h"
 #include "Define.h"
 #include "DynamicTree.h"
 #include "EventProcessor.h"
@@ -40,10 +40,15 @@
 #include "Timer.h"
 #include <array>
 #include <bitset>
+#include <boost/version.hpp>
+#if BOOST_VERSION >= 108100
+#include <boost/unordered/unordered_flat_map.hpp>
+#endif
 #include <list>
 #include <memory>
 #include <set>
 #include <shared_mutex>
+#include <unordered_map>
 
 class Unit;
 class WorldPacket;
@@ -169,6 +174,8 @@ class Map : public GridRefMgr<MapGridType>
 {
     friend class MapReference;
     friend class GridObjectLoader;
+    friend class Object;
+    friend struct Cell;
 public:
     Map(uint32 id, uint32 InstanceId, uint8 SpawnMode, Map* _parent = nullptr);
     ~Map() override;
@@ -197,6 +204,11 @@ public:
     void MarkNearbyCellsOf(WorldObject* obj);
 
     virtual void Update(const uint32, const uint32, bool thread = true);
+    // False only when Update() with a zero t_diff would do nothing
+    [[nodiscard]] virtual bool HasPartialUpdateWork() const
+    {
+        return HavePlayers() || Events.HasEvents() || !i_objectsForDelayedVisibility.empty();
+    }
 
     [[nodiscard]] float GetVisibilityRange() const { return m_VisibleDistance; }
     void SetVisibilityRange(float range) { m_VisibleDistance = range; }
@@ -318,9 +330,19 @@ public:
     void AddObjectToRemoveList(WorldObject* obj);
     virtual void DelayedUpdate(const uint32 diff);
 
-    void resetMarkedCells() { marked_cells.reset(); }
-    bool isCellMarked(uint32 pCellId) { return marked_cells.test(pCellId); }
-    void markCell(uint32 pCellId) { marked_cells.set(pCellId); }
+    void resetMarkedCells()
+    {
+        if (marked_cells)
+            marked_cells->reset();
+    }
+    bool isCellMarked(uint32 pCellId) const { return marked_cells && marked_cells->test(pCellId); }
+    void markCell(uint32 pCellId)
+    {
+        if (!marked_cells)
+            marked_cells = std::make_unique<MarkedCellsBitset>();
+
+        marked_cells->set(pCellId);
+    }
 
     [[nodiscard]] bool HavePlayers() const { return !m_mapRefMgr.IsEmpty(); }
     // When aliveOnly is true, counts only players that are alive and not in Spirit of Redemption form.
@@ -356,6 +378,7 @@ public:
     Transport* GetTransport(ObjectGuid const& guid);
     DynamicObject* GetDynamicObject(ObjectGuid const& guid);
     Pet* GetPet(ObjectGuid const& guid);
+    [[nodiscard]] Player* GetPlayer(ObjectGuid const& guid) const;
 
     MapStoredObjectTypesContainer& GetObjectsStore() { return _objectsStore; }
 
@@ -496,7 +519,7 @@ public:
     void DeleteCorpseData();
     void AddCorpse(Corpse* corpse);
     void RemoveCorpse(Corpse* corpse);
-    Corpse* ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia = false);
+    Corpse* ConvertCorpseToBones(ObjectGuid const& ownerGuid, bool insignia = false, bool leaveBones = true);
     void RemoveOldCorpses();
 
     static void DeleteRespawnTimesInDB(uint16 mapId, uint32 instanceId);
@@ -551,7 +574,7 @@ public:
         _updateObjects.erase(obj);
     }
 
-    size_t GetUpdatableObjectsCount() const { return _updatableObjectList.size(); }
+    size_t GetUpdatableObjectsCount() const { return _updatableCreatures.size() + _updatableGameObjects.size() + _updatableDynamicObjects.size(); }
 
     virtual std::string GetDebugInfo() const;
 
@@ -599,6 +622,11 @@ private:
 
     bool EnsureGridLoaded(Cell const& cell);
     MapGridType* GetMapGrid(uint16 const x, uint16 const y);
+    MapGridType* GetLoadedMapGrid(uint16 const x, uint16 const y) const
+    {
+        MapGridType* grid = _mapGridManager.GetGrid(x, y);
+        return (grid && grid->IsObjectDataLoaded()) ? grid : nullptr;
+    }
 
     void ScriptsProcess();
 
@@ -642,7 +670,8 @@ private:
     //InstanceMaps and BattlegroundMaps...
     Map* m_parentMap;
 
-    std::bitset<TOTAL_NUMBER_OF_CELLS_PER_MAP * TOTAL_NUMBER_OF_CELLS_PER_MAP> marked_cells;
+    using MarkedCellsBitset = std::bitset<TOTAL_NUMBER_OF_CELLS_PER_MAP * TOTAL_NUMBER_OF_CELLS_PER_MAP>;
+    std::unique_ptr<MarkedCellsBitset> marked_cells;
 
     bool i_scriptLock;
     std::unordered_set<WorldObject*> i_objectsToRemove;
@@ -654,9 +683,18 @@ private:
     void DeleteFromWorld(T*);
 
     void UpdateNonPlayerObjects(uint32 const diff);
+    template<class T>
+    void _UpdateTypedObjectList(std::vector<T*>& list, uint32 const diff, bool recheck);
+    template<class T>
+    void _AddToTypedUpdateList(std::vector<T*>& list, T* obj);
+    template<class T>
+    void _RemoveFromTypedUpdateList(std::vector<T*>& list, T* obj);
 
     void _AddObjectToUpdateList(WorldObject* obj);
     void _RemoveObjectFromUpdateList(WorldObject* obj);
+
+    void AddPlayerToStore(Player* player);
+    void RemovePlayerFromStore(Player* player);
 
     std::unordered_map<ObjectGuid::LowType /*dbGUID*/, time_t> _creatureRespawnTimes;
     std::unordered_set<ObjectGuid::LowType> _forcedCreatureRespawns;
@@ -710,6 +748,13 @@ private:
 
     std::map<HighGuid, std::unique_ptr<ObjectGuidGeneratorBase>> _guidGenerators;
     MapStoredObjectTypesContainer _objectsStore;
+#if BOOST_VERSION >= 108100
+    using PlayersByGuidMap = boost::unordered_flat_map<ObjectGuid, Player*, std::hash<ObjectGuid>>;
+#else
+    using PlayersByGuidMap = std::unordered_map<ObjectGuid, Player*>;
+#endif
+    mutable std::shared_mutex _playersLock;
+    PlayersByGuidMap _playersByGuid;
     CreatureBySpawnIdContainer _creatureBySpawnIdStore;
     GameObjectBySpawnIdContainer _gameobjectBySpawnIdStore;
     std::unordered_map<uint32/*gridId*/, std::unordered_set<Corpse*>> _corpsesByGrid;
@@ -718,8 +763,10 @@ private:
 
     std::unordered_set<Object*> _updateObjects;
 
-    UpdatableObjectList _updatableObjectList;
-    PendingAddUpdatableObjectList _pendingAddUpdatableObjectList;
+    std::vector<Creature*> _updatableCreatures;
+    std::vector<GameObject*> _updatableGameObjects;
+    std::vector<DynamicObject*> _updatableDynamicObjects;
+    std::vector<WorldObject*> _pendingAddUpdatableObjectList;
     IntervalTimer _updatableObjectListRecheckTimer;
     ZoneWideVisibleWorldObjectsMap _zoneWideVisibleWorldObjectsMap;
 
@@ -793,14 +840,8 @@ private:
 template<class T, class CONTAINER>
 inline void Map::Visit(Cell const& cell, TypeContainerVisitor<T, CONTAINER>& visitor)
 {
-    uint32 const grid_x = cell.GridX();
-    uint32 const grid_y = cell.GridY();
-
-    // If grid is not loaded, nothing to visit.
-    if (!IsGridLoaded(GridCoord(grid_x, grid_y)))
-        return;
-
-    GetMapGrid(grid_x, grid_y)->VisitCell(cell.CellX(), cell.CellY(), visitor);
+    if (MapGridType* grid = GetLoadedMapGrid(static_cast<uint16>(cell.GridX()), static_cast<uint16>(cell.GridY())))
+        grid->VisitCell(cell.CellX(), cell.CellY(), visitor);
 }
 
 #endif

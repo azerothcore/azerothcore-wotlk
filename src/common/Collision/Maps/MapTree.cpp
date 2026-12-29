@@ -20,12 +20,11 @@
 #include "Log.h"
 #include "Metric.h"
 #include "ModelInstance.h"
+#include "StringFormat.h"
 #include "VMapDefinitions.h"
 #include "VMapMgr2.h"
 #include "WorldModelStore.h"
-#include <iomanip>
 #include <limits>
-#include <sstream>
 #include <string>
 
 using G3D::Vector3;
@@ -76,12 +75,7 @@ namespace VMAP
 
     std::string StaticMapTree::getTileFileName(uint32 mapID, uint32 tileX, uint32 tileY)
     {
-        std::stringstream tilefilename;
-        tilefilename.fill('0');
-        tilefilename << std::setw(3) << mapID << '_';
-        //tilefilename << std::setw(2) << tileX << '_' << std::setw(2) << tileY << ".vmtile";
-        tilefilename << std::setw(2) << tileY << '_' << std::setw(2) << tileX << ".vmtile";
-        return tilefilename.str();
+        return Acore::StringFormat("{:03}_{:02}_{:02}.vmtile", mapID, tileY, tileX);
     }
 
     bool StaticMapTree::GetLocationInfo(Vector3 const& pos, LocationInfo& info) const
@@ -321,18 +315,22 @@ namespace VMAP
 
     void StaticMapTree::UnloadMap()
     {
-        iLoadedTiles.clear();
+        iLoadedTiles.reset();
     }
 
     //=========================================================
 
     bool StaticMapTree::LoadMapTile(uint32 tileX, uint32 tileY)
     {
+        if (tileX >= MAX_NUMBER_OF_GRIDS || tileY >= MAX_NUMBER_OF_GRIDS)
+            return false;
+
+        std::size_t const bitIdx = TileBitIndex(tileX, tileY);
         if (!iIsTiled)
         {
             // currently, core creates grids for all maps, whether it has terrain tiles or not
             // so we need "fake" tile loads to know when we can unload map geometry
-            iLoadedTiles[packTileID(tileX, tileY)] = false;
+            iLoadedTiles.set(bitIdx);
             return true;
         }
         if (!iTreeValues)
@@ -410,12 +408,12 @@ namespace VMAP
                     }
                 }
             }
-            iLoadedTiles[packTileID(tileX, tileY)] = true;
+            iLoadedTiles.set(bitIdx);
             fclose(tf);
         }
         else
         {
-            iLoadedTiles[packTileID(tileX, tileY)] = false;
+            iLoadedTiles.set(bitIdx);
         }
 
         METRIC_EVENT("map_events", "LoadMapTile",
@@ -428,14 +426,20 @@ namespace VMAP
 
     void StaticMapTree::UnloadMapTile(uint32 tileX, uint32 tileY)
     {
-        uint32 tileID = packTileID(tileX, tileY);
-        loadedTileMap::iterator tile = iLoadedTiles.find(tileID);
-        if (tile == iLoadedTiles.end())
+        if (tileX >= MAX_NUMBER_OF_GRIDS || tileY >= MAX_NUMBER_OF_GRIDS)
+        {
+            LOG_ERROR("maps", "StaticMapTree::UnloadMapTile() : invalid tile coords - Map:{} X:{} Y:{}", iMapID, tileX, tileY);
+            return;
+        }
+
+        std::size_t const bitIdx = TileBitIndex(tileX, tileY);
+        if (!iLoadedTiles.test(bitIdx))
         {
             LOG_ERROR("maps", "StaticMapTree::UnloadMapTile() : trying to unload non-loaded tile - Map:{} X:{} Y:{}", iMapID, tileX, tileY);
             return;
         }
-        iLoadedTiles.erase(tile);
+
+        iLoadedTiles.reset(bitIdx);
 
         METRIC_EVENT("map_events", "UnloadMapTile",
             "Map: " + std::to_string(iMapID) + " TileX: " + std::to_string(tileX) + " TileY: " + std::to_string(tileY));

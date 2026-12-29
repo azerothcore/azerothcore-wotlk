@@ -18,9 +18,10 @@
 #include "EventMap.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
+#include "old_hillsbrad.h"
 #include "Player.h"
 #include "WorldStateDefines.h"
-#include "old_hillsbrad.h"
+#include "WorldStatePackets.h"
 
 static Position const instancePositions[INSTANCE_POSITIONS_COUNT] =
 {
@@ -65,13 +66,16 @@ public:
             _events.Reset();
         }
 
-        void OnPlayerEnter(Player* player) override
+        void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
+        {
+            packet.Worldstates.emplace_back(WORLD_STATE_OLD_HILLSBRAD_BARRELS_PLANTED,
+                _encounterProgress < ENCOUNTER_PROGRESS_BARRELS ? _barrelCount : 0);
+        }
+
+        void OnPlayerEnter(Player* /*player*/) override
         {
             if (instance->GetPlayersCountExceptGMs() <= 1)
                 CleanupInstance();
-
-            if (_encounterProgress < ENCOUNTER_PROGRESS_BARRELS)
-                player->SendUpdateWorldState(WORLD_STATE_OLD_HILLSBRAD_BARRELS_PLANTED, _barrelCount);
         }
 
         void CleanupInstance()

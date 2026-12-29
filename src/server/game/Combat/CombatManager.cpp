@@ -122,6 +122,18 @@ void CombatReference::Refresh()
         CombatManager::NotifyAICombat(second, first);
 }
 
+// brings only one side back into combat
+void CombatReference::RefreshFor(Unit* who)
+{
+    bool& suppressed = who == first ? _suppressFirst : _suppressSecond;
+    if (!suppressed)
+        return;
+
+    suppressed = false;
+    if (who->GetCombatManager().UpdateOwnerCombatState())
+        CombatManager::NotifyAICombat(who, GetOther(who));
+}
+
 void CombatReference::SuppressFor(Unit* who)
 {
     Suppress(who);
@@ -276,25 +288,44 @@ bool CombatManager::IsInCombatWith(Unit const* who) const
 
 void CombatManager::InheritCombatStatesFrom(Unit const* who)
 {
+    // who is not in combat through its suppressed refs, so there is nothing to inherit from them. The target can be out
+    // of that combat too (it vanished, or a missile has not reached it yet), and the help must not bring it in
     CombatManager const& mgr = who->GetCombatManager();
     for (auto& ref : mgr._pveRefs)
     {
-        if (!IsInCombatWith(ref.first))
+        if (!ref.second->IsSuppressedFor(who) && !IsInCombatWith(ref.first))
         {
             Unit* target = ref.second->GetOther(who);
             if ((_owner->IsImmuneToPC() && target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)) ||
                 (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
                 continue;
-            SetInCombatWith(target);
+            SetInCombatWith(target, ref.second->IsSuppressedFor(target));
         }
     }
     for (auto& ref : mgr._pvpRefs)
     {
+        if (ref.second->IsSuppressedFor(who))
+            continue;
+
         Unit* target = ref.second->GetOther(who);
         if ((_owner->IsImmuneToPC() && target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)) ||
             (_owner->IsImmuneToNPC() && !target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED)))
             continue;
-        SetInCombatWith(target);
+
+        // the target stays out of combat: refresh the existing ref for our side only
+        bool const targetSuppressed = ref.second->IsSuppressedFor(target);
+        PvPCombatReference* ownRef = Acore::Containers::MapGetValuePtr(_pvpRefs, ref.first);
+        if (targetSuppressed && ownRef && ownRef->IsSuppressedFor(target))
+        {
+            if (_owner->IsAlive() && target->IsAlive())
+            {
+                ownRef->RefreshTimer();
+                ownRef->RefreshFor(_owner);
+            }
+            continue;
+        }
+
+        SetInCombatWith(target, targetSuppressed);
     }
 }
 

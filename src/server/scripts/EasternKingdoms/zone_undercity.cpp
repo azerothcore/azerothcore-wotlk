@@ -25,6 +25,7 @@
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "WorldStateDefines.h"
+#include <unordered_map>
 
 /*######
 ## npc_lady_sylvanas_windrunner
@@ -840,6 +841,47 @@ static LocationXYZO ThrallSpawn[] =
 #define GOSSIP_WRYNN      "Reporting for duty, your majesty! Let the assault begin!"
 #define GOSSIP_THRALL     "I am ready, Warchief."
 
+// Keeps the world states of the battle that its leader sent, for players who log in
+struct UndercityBattleLeaderAI : public npc_escortAI
+{
+    UndercityBattleLeaderAI(Creature* creature) : npc_escortAI(creature) { }
+
+    // Also runs when the leader despawns alive
+    void CorpseRemoved(uint32& /*respawnDelay*/) override
+    {
+        ClearWorldStates();
+    }
+
+    uint32 GetData(uint32 worldState) const override
+    {
+        auto const itr = _worldStates.find(worldState);
+        return itr != _worldStates.end() ? itr->second : 0;
+    }
+
+    void UpdateWorldState(Map* map, uint32 id, uint32 state)
+    {
+        _worldStates[id] = state;
+
+        for (auto const& ref : map->GetPlayers())
+            if (Player* player = ref.GetSource())
+                player->SendUpdateWorldState(id, state);
+    }
+
+    void ClearWorldStates()
+    {
+        scheduler.CancelAll();
+
+        for (auto const& [id, state] : _worldStates)
+            if (state)
+                UpdateWorldState(me->GetMap(), id, 0);
+
+        _worldStates.clear();
+    }
+
+private:
+    std::unordered_map<uint32, uint32> _worldStates;
+};
+
 /*######
 ## ALLIANCE
 #######*/
@@ -892,9 +934,9 @@ public:
         return true;
     }
 
-    struct npc_varian_wrynnAI : public npc_escortAI
+    struct npc_varian_wrynnAI : public UndercityBattleLeaderAI
     {
-        npc_varian_wrynnAI(Creature* creature) : npc_escortAI(creature)
+        npc_varian_wrynnAI(Creature* creature) : UndercityBattleLeaderAI(creature)
         {
             allianceGuardsGUID.clear();
         }
@@ -951,6 +993,7 @@ public:
                 step = 0;
                 phaseTimer = 0;
                 jainaGUID.Clear();
+                ClearWorldStates();
                 _events.ScheduleEvent(EVENT_WHIRLWIND, 5s);
                 _events.ScheduleEvent(EVENT_HEROIC_LEAP, 10s);
                 _events.ScheduleEvent(EVENT_AGGRO_JAINA, 2s);
@@ -1053,20 +1096,6 @@ public:
                     break;
                 default:
                     break;
-            }
-        }
-
-        void UpdateWorldState(Map* map, uint32 id, uint32 state)
-        {
-            Map::PlayerList const& players = map->GetPlayers();
-
-            if (!players.IsEmpty())
-            {
-                for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                {
-                    if (Player* player = itr->GetSource())
-                        player->SendUpdateWorldState(id, state);
-                }
             }
         }
 
@@ -1449,6 +1478,7 @@ public:
                         case 0:
                             me->setActive(true);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_COUNTDOWN_A, 1);
+                            UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_MINUTES_A, 1);
                             Talk(WRYNN_SAY_PREP_1);
                             JumpToNextStep(10 * IN_MILLISECONDS);
                             break;
@@ -1465,6 +1495,7 @@ public:
                             JumpToNextStep(20 * IN_MILLISECONDS);
                             break;
                         case 4:
+                            UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_MINUTES_A, 0);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_COUNTDOWN_A, 0);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_MANHUNT_STARTS_A, 1);
                             Talk(WRYNN_SAY_PREP_5);
@@ -2225,9 +2256,9 @@ public:
         return true;
     }
 
-    struct npc_thrall_bfuAI : public npc_escortAI
+    struct npc_thrall_bfuAI : public UndercityBattleLeaderAI
     {
-        npc_thrall_bfuAI(Creature* creature) : npc_escortAI(creature)
+        npc_thrall_bfuAI(Creature* creature) : UndercityBattleLeaderAI(creature)
         {
             hordeGuardsGUID.clear();
         }
@@ -2284,6 +2315,7 @@ public:
                 step = 0;
                 phaseTimer = 0;
                 sylvanasfollowGUID.Clear();
+                ClearWorldStates();
                 _events.ScheduleEvent(EVENT_CHAIN_LIGHTNING, 3s);
                 _events.ScheduleEvent(EVENT_LAVA_BURST, 5s);
                 _events.ScheduleEvent(EVENT_THUNDER, 8s);
@@ -2432,20 +2464,6 @@ public:
                     }
                 default:
                     break;
-            }
-        }
-
-        void UpdateWorldState(Map* map, uint32 id, uint32 state)
-        {
-            Map::PlayerList const& players = map->GetPlayers();
-
-            if (!players.IsEmpty())
-            {
-                for (Map::PlayerList::const_iterator itr = players.begin(); itr != players.end(); ++itr)
-                {
-                    if (Player* player = itr->GetSource())
-                        player->SendUpdateWorldState(id, state);
-                }
             }
         }
 
@@ -2860,6 +2878,7 @@ public:
         void UpdateAI(uint32 diff) override
         {
             npc_escortAI::UpdateAI(diff);
+            scheduler.Update(diff);
 
             if (bStepping)
             {
@@ -2874,6 +2893,16 @@ public:
                             break;
                         case 1:
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_H, 1);
+                            // The battle begins in 133 seconds (step 11), the line shows full minutes rounded up
+                            UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 3);
+                            scheduler.Schedule(13s, [this](TaskContext)
+                            {
+                                UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 2);
+                            });
+                            scheduler.Schedule(73s, [this](TaskContext)
+                            {
+                                UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 1);
+                            });
                             Talk(THRALL_SAY_PREP_1);
                             JumpToNextStep(6 * IN_MILLISECONDS);
                             break;
@@ -2917,6 +2946,7 @@ public:
                             break;
                         // Start Event
                         case 11:
+                            UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_MINUTES_H, 0);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_COUNTDOWN_H, 0);
                             UpdateWorldState(me->GetMap(), WORLD_STATE_BATTLE_FOR_UNDERCITY_START_H, 1);
                             Talk(THRALL_SAY_PREP_8);

@@ -96,7 +96,7 @@ public:
     * - Passive : The creature will not attack anyone
     * - Neutral : The creature will attack only if attacked
     */
-    void SetReactState(ReactStates state) { m_reactState = state; }
+    void SetReactState(ReactStates state);
     [[nodiscard]] ReactStates GetReactState() const { return m_reactState; }
     [[nodiscard]] bool HasReactState(ReactStates state) const { return (m_reactState == state); }   /// @brief Check if the creature has the specified ReactState
     void InitializeReactState();
@@ -146,14 +146,6 @@ public:
     bool SetSwim(bool enable) override;
     bool HasSpellFocus(Spell const* focusSpell = nullptr) const;
 
-    struct
-    {
-        ::Spell const* Spell = nullptr;
-        uint32 Delay = 0;         // ms until the creature's target should snap back (0 = no snapback scheduled)
-        ObjectGuid Target;        // the creature's "real" target while casting
-        float Orientation = 0.0f; // the creature's "real" orientation while casting
-    } _spellFocusInfo;
-
     [[nodiscard]] uint32 GetShieldBlockValue() const override
     {
         return (GetLevel() / 2 + uint32(GetStat(STAT_STRENGTH) / 20));
@@ -173,6 +165,7 @@ public:
     void UpdateArmor() override;
     void UpdateMaxHealth() override;
     void UpdateMaxPower(Powers power) override;
+    void UpdateFocusRegen();
     void UpdateAttackPowerAndDamage(bool ranged = false) override;
     void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex) override;
 
@@ -232,6 +225,8 @@ public:
 
     void SetLootRecipient (Unit* unit, bool withGroup = true);
     void AllLootRemovedFromCorpse();
+    // Finishes a corpse whose last item was settled by a roll after the loot window was closed
+    void FinishLootAfterRoll();
 
     [[nodiscard]] uint16 GetLootMode() const { return m_LootMode; }
     [[nodiscard]] bool HasLootMode(uint16 lootMode) const { return m_LootMode & lootMode; }
@@ -251,6 +246,7 @@ public:
     [[nodiscard]] float GetDetectionRange() const { return m_detectionDistance; }
 
     void SendAIReaction(AiReaction reactionType);
+    void SendAggroReaction(); // once per fight
 
     [[nodiscard]] Unit* SelectNearestTarget(float dist = 0, bool playerOnly = false) const;
     [[nodiscard]] Unit* SelectNearestTargetInAttackDistance(float dist) const;
@@ -544,6 +540,7 @@ private:
     ObjectGuid m_cannotReachTarget;
 
     Spell const* _focusSpell;   ///> Locks the target during spell cast for proper facing
+    bool _aggroReactionSent = false; ///> The aggro sound of the current fight was played
     ObjectGuid _spellFocusTarget; ///> Saved target during spell focus for restoration
 
     CreatureTextRepeatGroup m_textRepeat;

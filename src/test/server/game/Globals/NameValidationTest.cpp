@@ -20,6 +20,8 @@
 #include "Util.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"
+#include <string>
+#include <utility>
 
 namespace
 {
@@ -408,4 +410,29 @@ TEST_F(NameValidationTest, LocaleListsAreJudgedAgainstEnUSList)
     // A module locale has no list and uses the zhCN list
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Arthas", true, static_cast<LocaleConstant>(9)), CHAR_NAME_PROFANE);
     EXPECT_EQ(ObjectMgr::CheckPlayerName("Durak", true, static_cast<LocaleConstant>(9)), CHAR_NAME_SUCCESS);
+}
+
+TEST_F(NameValidationTest, DeclinedNamesFollowTheRulesOfTheClient)
+{
+    // Each name with a set of declined forms that the client offers for it
+    std::pair<std::wstring, DeclinedName> const names[] =
+    {
+        { L"Тёмный",  { { "Тёмного", "Тёмному", "Тёмного", "Тёмным", "Тёмном" } } },
+        { L"Синий",   { { "Синего", "Синему", "Синего", "Синим", "Синем" } } },
+        { L"Ветерок", { { "Ветерка", "Ветерку", "Ветерка", "Ветерком", "Ветерке" } } },
+        { L"Боец",    { { "Бойца", "Бойцу", "Бойца", "Бойцем", "Бойце" } } },
+        { L"Огонь",   { { "Огня", "Огню", "Огня", "Огнем", "Огне" } } },
+        { L"Тёмная",  { { "Тёмной", "Тёмной", "Тёмную", "Тёмной", "Тёмной" } } }
+    };
+
+    for (auto const& [name, forms] : names)
+        EXPECT_TRUE(ObjectMgr::CheckDeclinedNames(name, forms)) << forms.name[0];
+}
+
+TEST_F(NameValidationTest, DeclinedNamesUseTheProfanityFilter)
+{
+    AddProfanityDbc(1, "\\<арты\\>", -1);
+    sObjectMgr->LoadProfanityNamesFromDBC();
+
+    EXPECT_FALSE(ObjectMgr::CheckDeclinedNames(L"Арта", { { "Арты", "Арте", "Арту", "Артой", "Арте" } }));
 }

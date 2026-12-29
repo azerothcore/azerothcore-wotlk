@@ -507,7 +507,10 @@ struct boss_flame_leviathan : public BossAI
         {
             if (me->IsWithinCombatRange(me->GetVictim(), 15.0f))
             {
+                // The spell waits for a swing, but here it takes the place of the swing
                 me->CastSpell(me->GetVictim(), SPELL_BATTERING_RAM, false);
+                if (Spell* batteringRam = me->GetCurrentSpell(CURRENT_MELEE_SPELL))
+                    batteringRam->cast(true);
                 me->resetAttackTimer();
             }
         }

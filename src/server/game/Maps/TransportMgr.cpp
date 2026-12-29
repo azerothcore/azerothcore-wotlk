@@ -99,6 +99,9 @@ void TransportMgr::LoadTransportTemplates()
     LOG_INFO("server.loading", " ");
 }
 
+// The client measures its transport paths with this many chords per segment
+constexpr int TRANSPORT_SPLINE_STEPS_PER_SEGMENT = 20;
+
 class SplineRawInitializer
 {
 public:
@@ -199,20 +202,17 @@ void TransportMgr::GeneratePath(GameObjectTemplate const* goInfo, TransportTempl
     transport->accelTime = speed / accel;
     transport->accelDist = accel_dist;
 
-    int32 firstStop = -1;
-    int32 lastStop = -1;
-
     // first cell is arrived at by teleportation :S
     keyFrames[0].DistFromPrev = 0;
     keyFrames[0].Index = 1;
-    if (keyFrames[0].IsStopFrame())
-    {
-        firstStop = 0;
-        lastStop = 0;
-    }
 
     // find the rest of the distances between key points
     // Every path segment has its own spline
+    auto getNodePosition = [&path](uint32 index)
+    {
+        return G3D::Vector3(path[index]->x, path[index]->y, path[index]->z);
+    };
+
     std::size_t start = 0;
     for (std::size_t i = 1; i < keyFrames.size(); ++i)
     {
@@ -220,7 +220,16 @@ void TransportMgr::GeneratePath(GameObjectTemplate const* goInfo, TransportTempl
         {
             std::size_t extra = !keyFrames[i - 1].Teleport ? 1 : 0;
             TransportSpline* spline = new TransportSpline();
-            spline->init_spline(&splinePath[start], i - start + extra, Movement::SplineBase::ModeCatmullrom);
+            // The nodes around the leg shape its ends: the client uses them as control points and never reaches them
+            Movement::PointsArray legPoints;
+            legPoints.reserve(i - start + extra + 2);
+            legPoints.push_back(getNodePosition(keyFrames[start].Node->index - 1));
+            legPoints.insert(legPoints.end(), splinePath.begin() + start, splinePath.begin() + i + extra);
+            legPoints.push_back(getNodePosition(keyFrames[i + extra - 1].Node->index + 1));
+
+            SplineRawInitializer legInitializer(legPoints);
+            spline->set_steps_per_segment(TRANSPORT_SPLINE_STEPS_PER_SEGMENT);
+            spline->init_spline_custom(legInitializer);
             spline->initLengths();
             for (std::size_t j = start; j < i + extra; ++j)
             {
@@ -241,43 +250,38 @@ void TransportMgr::GeneratePath(GameObjectTemplate const* goInfo, TransportTempl
 
             start = i;
         }
-
-        if (keyFrames[i].IsStopFrame())
-        {
-            // remember first stop frame
-            if (firstStop == -1)
-                firstStop = i;
-            lastStop = i;
-        }
     }
 
     keyFrames.back().NextDistFromPrev = keyFrames.front().DistFromPrev;
 
-    if (firstStop == -1 || lastStop == -1)
-        firstStop = lastStop = 0;
+    // The client times every leg on its own: the transport starts it at full speed and doesn't brake for its end.
+    // This is the same as a stop far enough from both ends of the leg to reach full speed.
+    float const legEndDist = 2.0f * accel_dist;
+    float const legEndTime = 1.5f * transport->accelTime; // time to cover legEndDist from or to a stop
 
     // at stopping keyframes, we define distSinceStop == 0,
     // and distUntilStop is to the next stopping keyframe.
     // this is required to properly handle cases of two stopping frames in a row (yes they do exist)
-    float tmpDist = 0.0f;
     for (std::size_t i = 0; i < keyFrames.size(); ++i)
     {
-        int32 j = (i + lastStop) % keyFrames.size();
-        if (keyFrames[j].IsStopFrame() || j == lastStop)
-            tmpDist = 0.0f;
+        if (keyFrames[i].IsStopFrame())
+            keyFrames[i].DistSinceStop = 0.0f;
+        else if (!i || keyFrames[i - 1].Teleport)
+            keyFrames[i].DistSinceStop = legEndDist;
         else
-            tmpDist += keyFrames[j].DistFromPrev;
-        keyFrames[j].DistSinceStop = tmpDist;
+            keyFrames[i].DistSinceStop = keyFrames[i - 1].DistSinceStop + keyFrames[i].DistFromPrev;
     }
 
-    tmpDist = 0.0f;
-    for (int32 i = int32(keyFrames.size()) - 1; i >= 0; i--)
+    for (std::size_t i = keyFrames.size(); i-- > 0;)
     {
-        int32 j = (i + firstStop) % keyFrames.size();
-        tmpDist += keyFrames[(j + 1) % keyFrames.size()].DistFromPrev;
-        keyFrames[j].DistUntilStop = tmpDist;
-        if (keyFrames[j].IsStopFrame() || j == firstStop)
-            tmpDist = 0.0f;
+        if (keyFrames[i].Teleport)
+            keyFrames[i].DistUntilStop = legEndDist;
+        else
+        {
+            keyFrames[i].DistUntilStop = keyFrames[i + 1].DistFromPrev;
+            if (!keyFrames[i + 1].IsStopFrame())
+                keyFrames[i].DistUntilStop += keyFrames[i + 1].DistUntilStop;
+        }
     }
 
     for (std::size_t i = 0; i < keyFrames.size(); ++i)
@@ -312,38 +316,44 @@ void TransportMgr::GeneratePath(GameObjectTemplate const* goInfo, TransportTempl
     float segmentTime = 0.0f;
     for (std::size_t i = 0; i < keyFrames.size(); ++i)
     {
-        int32 j = (i + lastStop) % keyFrames.size();
-        if (keyFrames[j].IsStopFrame() || j == lastStop)
-            segmentTime = keyFrames[j].TimeTo;
-        keyFrames[j].TimeFrom = segmentTime - keyFrames[j].TimeTo;
+        if (keyFrames[i].IsStopFrame())
+            segmentTime = keyFrames[i].TimeTo;
+        else if (!i || keyFrames[i - 1].Teleport)
+            segmentTime = legEndTime + keyFrames[i].TimeTo;
+        keyFrames[i].TimeFrom = segmentTime - keyFrames[i].TimeTo;
     }
 
     // calculate path times
-    keyFrames[0].ArriveTime = 0;
-    float curPathTime = 0.0f;
-    if (keyFrames[0].IsStopFrame())
+    uint32 segmentStart = 0;        // departure from the last stop or start of the leg
+    float segmentStartFrom = 0.0f;  // TimeFrom at that moment
+    for (std::size_t i = 0; i < keyFrames.size(); ++i)
     {
-        curPathTime = float(keyFrames[0].Node->delay);
-        keyFrames[0].DepartureTime = uint32(curPathTime * IN_MILLISECONDS);
-    }
-
-    for (std::size_t i = 1; i < keyFrames.size(); ++i)
-    {
-        curPathTime += keyFrames[i - 1].TimeTo;
-        if (keyFrames[i].IsStopFrame())
+        KeyFrame& frame = keyFrames[i];
+        if (!i || keyFrames[i - 1].Teleport)
         {
-            keyFrames[i].ArriveTime = uint32(curPathTime * IN_MILLISECONDS);
-            keyFrames[i - 1].NextArriveTime = keyFrames[i].ArriveTime;
-            curPathTime += float(keyFrames[i].Node->delay);
-            keyFrames[i].DepartureTime = uint32(curPathTime * IN_MILLISECONDS);
+            // reached by teleportation, at the end of the previous leg
+            frame.ArriveTime = i ? keyFrames[i - 1].DepartureTime : 0;
+            segmentStart = frame.ArriveTime;
+            segmentStartFrom = frame.TimeFrom;
         }
         else
         {
-            curPathTime -= keyFrames[i].TimeTo;
-            keyFrames[i].ArriveTime = uint32(curPathTime * IN_MILLISECONDS);
-            keyFrames[i - 1].NextArriveTime = keyFrames[i].ArriveTime;
-            keyFrames[i].DepartureTime = keyFrames[i].ArriveTime;
+            float timeFrom = frame.TimeFrom;
+            if (frame.IsStopFrame())
+                timeFrom = keyFrames[i - 1].TimeFrom + keyFrames[i - 1].TimeTo;
+            frame.ArriveTime = segmentStart + uint32(std::lround((timeFrom - segmentStartFrom) * IN_MILLISECONDS));
         }
+
+        frame.DepartureTime = frame.ArriveTime;
+        if (frame.IsStopFrame())
+        {
+            frame.DepartureTime += frame.Node->delay * IN_MILLISECONDS;
+            segmentStart = frame.DepartureTime;
+            segmentStartFrom = 0.0f;
+        }
+
+        if (i)
+            keyFrames[i - 1].NextArriveTime = frame.ArriveTime;
     }
 
     keyFrames.back().NextArriveTime = keyFrames.back().DepartureTime;

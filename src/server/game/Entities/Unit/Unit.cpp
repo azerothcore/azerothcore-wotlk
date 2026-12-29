@@ -77,10 +77,202 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
+#include <map>
+#include <memory>
+#include <utility>
 #include <vector>
+
+namespace
+{
+class SameEffectGroupAccumulator
+{
+public:
+    static constexpr std::size_t InlineCapacity = 8;
+
+    void Add(SpellGroup group, int32 amount)
+    {
+        if (_overflow)
+        {
+            auto [itr, inserted] = _overflow->emplace(group, amount);
+            if (!inserted && std::abs(static_cast<int64>(itr->second)) < std::abs(static_cast<int64>(amount)))
+                itr->second = amount;
+
+            return;
+        }
+
+        std::size_t pos = 0;
+        while (pos < _count && _inlineEntries[pos].first < group)
+            ++pos;
+
+        if (pos < _count && _inlineEntries[pos].first == group)
+        {
+            if (std::abs(static_cast<int64>(_inlineEntries[pos].second)) < std::abs(static_cast<int64>(amount)))
+                _inlineEntries[pos].second = amount;
+
+            return;
+        }
+
+        if (_count < InlineCapacity)
+        {
+            for (std::size_t i = _count; i > pos; --i)
+                _inlineEntries[i] = _inlineEntries[i - 1];
+
+            _inlineEntries[pos] = { group, amount };
+            ++_count;
+            return;
+        }
+
+        _overflow = std::make_unique<std::map<SpellGroup, int32>>(_inlineEntries.begin(), _inlineEntries.begin() + _count);
+        _overflow->emplace(group, amount);
+    }
+
+    template <typename Fn>
+    void ForEach(Fn&& fn) const
+    {
+        if (_overflow)
+        {
+            for (auto const& [_, amount] : *_overflow)
+                fn(amount);
+
+            return;
+        }
+
+        for (std::size_t i = 0; i < _count; ++i)
+            fn(_inlineEntries[i].second);
+    }
+
+private:
+    std::array<std::pair<SpellGroup, int32>, InlineCapacity> _inlineEntries{};
+    std::size_t _count = 0;
+    std::unique_ptr<std::map<SpellGroup, int32>> _overflow;
+};
+
+template <typename Predicate>
+int32 GetTotalAuraModifierImpl(Unit const* unit, AuraType auraType, Predicate&& predicate)
+{
+    Unit::AuraEffectList const& totalAuraList = unit->GetAuraEffectsByType(auraType);
+    if (totalAuraList.empty())
+        return 0;
+
+    int32 modifier = 0;
+    if (!sSpellMgr->HasSameEffectStackRuleForAuraType(auraType))
+    {
+        for (AuraEffect const* aurEff : totalAuraList)
+            if (predicate(aurEff))
+                modifier += aurEff->GetAmount();
+
+        return modifier;
+    }
+
+    SameEffectGroupAccumulator sameEffectSpellGroup;
+    for (AuraEffect const* aurEff : totalAuraList)
+    {
+        if (!predicate(aurEff))
+            continue;
+
+        SpellInfo const* spellInfo = aurEff->GetSpellInfo();
+        if (!spellInfo->HasSpellGroup())
+        {
+            modifier += aurEff->GetAmount();
+            continue;
+        }
+
+        SpellGroup const group = sSpellMgr->GetSameEffectStackRuleSpellGroup(spellInfo, static_cast<uint32>(auraType), aurEff->GetMiscValue());
+        if (group == SPELL_GROUP_NONE)
+            modifier += aurEff->GetAmount();
+        else
+            sameEffectSpellGroup.Add(group, aurEff->GetAmount());
+    }
+
+    sameEffectSpellGroup.ForEach([&modifier](int32 amount)
+    {
+        modifier += amount;
+    });
+
+    return modifier;
+}
+
+template <typename Predicate>
+float GetTotalAuraMultiplierImpl(Unit const* unit, AuraType auraType, Predicate&& predicate)
+{
+    Unit::AuraEffectList const& totalAuraList = unit->GetAuraEffectsByType(auraType);
+    if (totalAuraList.empty())
+        return 1.0f;
+
+    float multiplier = 1.0f;
+    if (!sSpellMgr->HasSameEffectStackRuleForAuraType(auraType))
+    {
+        for (AuraEffect const* aurEff : totalAuraList)
+            if (predicate(aurEff))
+                AddPct(multiplier, aurEff->GetAmount());
+
+        return multiplier;
+    }
+
+    SameEffectGroupAccumulator sameEffectSpellGroup;
+    for (AuraEffect const* aurEff : totalAuraList)
+    {
+        if (!predicate(aurEff))
+            continue;
+
+        SpellInfo const* spellInfo = aurEff->GetSpellInfo();
+        if (!spellInfo->HasSpellGroup())
+        {
+            AddPct(multiplier, aurEff->GetAmount());
+            continue;
+        }
+
+        SpellGroup const group = sSpellMgr->GetSameEffectStackRuleSpellGroup(spellInfo, static_cast<uint32>(auraType), aurEff->GetMiscValue());
+        if (group == SPELL_GROUP_NONE)
+            AddPct(multiplier, aurEff->GetAmount());
+        else
+            sameEffectSpellGroup.Add(group, aurEff->GetAmount());
+    }
+
+    sameEffectSpellGroup.ForEach([&multiplier](int32 amount)
+    {
+        AddPct(multiplier, amount);
+    });
+
+    return multiplier;
+}
+
+template <typename Predicate>
+int32 GetMaxPositiveAuraModifierImpl(Unit const* unit, AuraType auraType, Predicate&& predicate)
+{
+    Unit::AuraEffectList const& totalAuraList = unit->GetAuraEffectsByType(auraType);
+    if (totalAuraList.empty())
+        return 0;
+
+    int32 modifier = 0;
+    for (AuraEffect const* aurEff : totalAuraList)
+        if (predicate(aurEff))
+            modifier = std::max(modifier, aurEff->GetAmount());
+
+    return modifier;
+}
+
+template <typename Predicate>
+int32 GetMaxNegativeAuraModifierImpl(Unit const* unit, AuraType auraType, Predicate&& predicate)
+{
+    Unit::AuraEffectList const& totalAuraList = unit->GetAuraEffectsByType(auraType);
+    if (totalAuraList.empty())
+        return 0;
+
+    int32 modifier = 0;
+    for (AuraEffect const* aurEff : totalAuraList)
+        if (predicate(aurEff))
+            modifier = std::min(modifier, aurEff->GetAmount());
+
+    return modifier;
+}
+} // namespace
 
 // Speeds at Rate.MoveSpeed.NPC/Player = 1
 static constexpr std::array<float, MAX_MOVE_TYPE> DefaultMoveSpeed =
@@ -152,8 +344,7 @@ DamageInfo::DamageInfo(CalcDamageInfo const& dmgInfo, uint8 damageIndex)
     if (m_block)
         m_hitMask |= PROC_HIT_BLOCK;
 
-    bool const damageNullified = (dmgInfo.HitInfo & (HITINFO_FULL_ABSORB | HITINFO_FULL_RESIST)) != 0
-        || (m_hitMask & (PROC_HIT_IMMUNE | PROC_HIT_FULL_BLOCK)) != 0;
+    bool const damageNullified = (m_hitMask & (PROC_HIT_FULL_RESIST | PROC_HIT_IMMUNE | PROC_HIT_FULL_BLOCK)) != 0;
 
     switch (dmgInfo.hitOutCome)
     {
@@ -262,7 +453,7 @@ DamageInfo::DamageInfo(SpellNonMeleeDamage const& spellNonMeleeDamage, DamageEff
 
 void DamageInfo::ModifyDamage(int32 amount)
 {
-    amount = std::min(amount, int32(GetDamage()));
+    amount = std::max(amount, -static_cast<int32>(GetDamage()));
     m_damage += amount;
 }
 
@@ -558,7 +749,8 @@ void Unit::Update(uint32 p_time)
     }
 
     _UpdateSpells( p_time );
-    _spellHistory->Update();
+    if (_spellHistoryNeedsUpdate)
+        _spellHistory->Update();
 
     // update combat timer only for players and pets (only pets with PetAI)
     if (IsInCombat() && (IsPlayer() || ((IsPet() || HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN)) && IsControlledByPlayer())))
@@ -598,6 +790,7 @@ void Unit::Update(uint32 p_time)
         }
         _lastExtraAttackSpell = 0;
     }
+    _endedDuelOpponentGuid = ObjectGuid::Empty;
 
     // not implemented before 3.0.2
     // xinef: if attack time > 0, reduce by diff
@@ -1041,6 +1234,13 @@ bool ShouldEngageForDamage(Unit const* attacker, Unit const* target, bool isPeri
     // Periodic damage must not create or refresh PvP combat.
     return !isPeriodicDamage || !attacker->IsControlledByPlayer() || !target->IsControlledByPlayer();
 }
+
+// A duel ends for both players at once
+bool IsInDuel(Unit const* unit)
+{
+    Player const* player = unit->GetAffectingPlayer();
+    return player && player->duel;
+}
 }
 
 uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage const* cleanDamage,
@@ -1098,7 +1298,14 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
         if (spellProto)
         {
             if (attacker && damagetype != DOT && spellProto->DmgClass == SPELL_DAMAGE_CLASS_MELEE && !(spellProto->GetSchoolMask() & SPELL_SCHOOL_MASK_HOLY))
+            {
+                bool const wasInDuel = IsInDuel(attacker);
                 attacker->DealDamageShieldDamage(victim);
+
+                // The duel ended with the damage shield, so this hit is not part of it
+                if (wasInDuel && !IsInDuel(attacker))
+                    return 0;
+            }
 
             if (!spellProto->HasAttribute(SPELL_ATTR4_DAMAGE_DOESNT_BREAK_AURAS))
                 victim->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TAKE_DAMAGE, spellProto->Id, false,
@@ -1160,7 +1367,8 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
 
             if (attacker && shareDamageTarget->IsPlayer())
             {
-                attacker->SendSpellNonMeleeDamageLog(shareDamageTarget, spell, shareDamage, damageSchoolMask, shareAbsorb, 0, damagetype == DIRECT_DAMAGE, 0, false, true);
+                attacker->SendSpellNonMeleeDamageLog(shareDamageTarget, spell, shareDamage, damageSchoolMask,
+                    shareAbsorb, 0, false, 0, false, true);
             }
 
             // Shared damage is a hostile interaction for its recipient too.
@@ -1213,35 +1421,49 @@ uint32 Unit::DealDamage(Unit* attacker, Unit* victim, uint32 damage, CleanDamage
     // duel ends when player has 1 or less hp
     bool duel_hasEnded = false;
     bool duel_wasMounted = false;
-    if (victim->IsPlayer() && victim->ToPlayer()->duel && damage >= (health - 1))
+
+    // a duel that hasn't started yet doesn't protect its players
+    auto isDuelInProgress = [](Player const* player)
+    {
+        return player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS;
+    };
+
+    // only a hit by the opponent or an opponent controlled creature ends the duel
+    auto isHitByOpponentOf = [attacker, victim](Player const* player)
+    {
+        Player* opponent = player->duel->Opponent;
+        return opponent == attacker ||
+            (attacker != victim && opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself());
+    };
+
+    if (victim->IsPlayer() && isDuelInProgress(victim->ToPlayer()) && damage >= (health - 1))
     {
         // xinef: situation not possible earlier, just return silently.
         if (!attacker)
             return 0;
 
-        // prevent kill only if killed in duel and killed by opponent or opponent controlled creature
-        Player* opponent = victim->ToPlayer()->duel->Opponent;
-        if (opponent == attacker || (attacker != victim && opponent == attacker->GetCharmerOrOwnerPlayerOrPlayerItself()))
+        if (isHitByOpponentOf(victim->ToPlayer()))
+        {
             damage = health - 1;
-
-        duel_hasEnded = true;
+            duel_hasEnded = true;
+        }
     }
     else if (victim->IsVehicle() && damage >= (health - 1) && victim->GetCharmer() && victim->GetCharmer()->IsPlayer())
     {
         Player* victimRider = victim->GetCharmer()->ToPlayer();
 
-        if (victimRider && victimRider->duel && victimRider->duel->IsMounted)
+        if (victimRider && isDuelInProgress(victimRider) && victimRider->duel->IsMounted)
         {
             // xinef: situation not possible earlier, just return silently.
             if (!attacker)
                 return 0;
 
-            // prevent kill only if killed in duel and killed by opponent or opponent controlled creature
-            if (victimRider->duel->Opponent == attacker || victimRider->duel->Opponent->GetGUID() == attacker->GetCharmerGUID())
+            if (isHitByOpponentOf(victimRider))
+            {
                 damage = health - 1;
-
-            duel_wasMounted = true;
-            duel_hasEnded = true;
+                duel_wasMounted = true;
+                duel_hasEnded = true;
+            }
         }
     }
 
@@ -1744,7 +1966,8 @@ void Unit::DealSpellDamage(SpellNonMeleeDamage* damageInfo, bool durabilityLoss,
 }
 
 // @todo for melee need create structure as in
-void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType, const bool sittingVictim)
+void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, WeaponAttackType attackType,
+    const bool sittingVictim, Spell* meleeSpell)
 {
     damageInfo->attacker         = this;
     damageInfo->target           = victim;
@@ -1763,7 +1986,9 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
     damageInfo->rageGained       = 0;
 
     damageInfo->TargetState      = 0;
-    damageInfo->HitInfo          = 0;
+    // The spell shows the attack animation
+    damageInfo->HitInfo          = meleeSpell ? HITINFO_NO_ANIMATION : HITINFO_NORMALSWING;
+    damageInfo->meleeSpellId     = meleeSpell ? meleeSpell->GetSpellInfo()->Id : 0;
     damageInfo->procAttacker     = PROC_FLAG_NONE;
     damageInfo->procVictim       = PROC_FLAG_NONE;
     damageInfo->hitOutCome       = MELEE_HIT_EVADE;
@@ -1784,7 +2009,7 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         case OFF_ATTACK:
             damageInfo->procAttacker = PROC_FLAG_DONE_MELEE_AUTO_ATTACK | PROC_FLAG_DONE_OFFHAND_ATTACK;
             damageInfo->procVictim   = PROC_FLAG_TAKEN_MELEE_AUTO_ATTACK;
-            damageInfo->HitInfo      = HITINFO_OFFHAND;
+            damageInfo->HitInfo     |= HITINFO_OFFHAND;
             break;
         default:
             return;
@@ -1855,17 +2080,28 @@ void Unit::CalculateMeleeDamage(Unit* victim, CalcDamageInfo* damageInfo, Weapon
         }
     }
 
-    damageInfo->hitOutCome = RollMeleeOutcomeAgainst(damageInfo->target, damageInfo->attackType);
+    if (meleeSpell)
+        damageInfo->hitOutCome = RollMeleeOutcomeWithSpell(damageInfo->target, meleeSpell);
+    else
+        damageInfo->hitOutCome = RollMeleeOutcomeAgainst(damageInfo->target, damageInfo->attackType);
+
+    // The dodge and parry of a melee class spell count for the swing that carries it
+    bool avoidedWithSpell = false;
+    if (meleeSpell && meleeSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+        if (TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(damageInfo->target->GetGUID()))
+            avoidedWithSpell = spellTarget->missCondition == SPELL_MISS_DODGE ||
+                spellTarget->missCondition == SPELL_MISS_PARRY;
 
     // If the victim was a sitting player and we didn't roll a miss, then crit.
-    if (sittingVictim && damageInfo->hitOutCome != MELEE_HIT_MISS)
+    if (sittingVictim && damageInfo->hitOutCome != MELEE_HIT_MISS && !avoidedWithSpell)
     {
         damageInfo->hitOutCome = MELEE_HIT_CRIT;
     }
     switch (damageInfo->hitOutCome)
     {
         case MELEE_HIT_EVADE:
-            damageInfo->HitInfo        |= HITINFO_MISS | HITINFO_SWINGNOHITSOUND;
+            // No HITINFO_MISS: the client would log the swing as a miss instead of an evade
+            damageInfo->HitInfo        |= HITINFO_SWINGNOHITSOUND;
             damageInfo->TargetState     = VICTIMSTATE_EVADES;
 
             for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
@@ -2108,12 +2344,6 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         return;
     }
 
-    // Hmmmm dont like this emotes client must by self do all animations
-    if (damageInfo->HitInfo & HITINFO_CRITICALHIT)
-        victim->HandleEmoteCommand(EMOTE_ONESHOT_WOUND_CRITICAL);
-    if (damageInfo->blocked_amount && damageInfo->TargetState != VICTIMSTATE_BLOCKS)
-        victim->HandleEmoteCommand(EMOTE_ONESHOT_PARRY_SHIELD);
-
     // Parry haste is enabled if it's not a creature or if the creature doesn't have the NO_PARRY_HASTEN flag.
     bool isParryHasteEnabled = !victim->IsCreature() ||
         !victim->ToCreature()->GetCreatureTemplate()->HasFlagsExtra(CREATURE_FLAG_EXTRA_NO_PARRY_HASTEN);
@@ -2149,8 +2379,16 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         }
     }
 
+    // The first damage can end a duel, the second one must not kill the loser
+    Unit* duelist = victim->IsPlayer() ? victim : victim->GetCharmer();
+    Player* duelPlayer = duelist ? duelist->ToPlayer() : nullptr;
+    bool const wasInDuel = duelPlayer && duelPlayer->duel;
+
     for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
     {
+        if (wasInDuel && !duelPlayer->duel)
+            break;
+
         if (!canTakeMeleeDamage() || (!damageInfo->damages[i].damage && !damageInfo->damages[i].absorb && !damageInfo->damages[i].resist))
         {
             continue;
@@ -2196,8 +2434,8 @@ void Unit::DealMeleeDamage(CalcDamageInfo* damageInfo, bool durabilityLoss)
         ToPlayer()->CastItemCombatSpell(victim, damageInfo->attackType, damageInfo->procVictim, dmgInfo.GetHitMask());
     }
 
-    // Do effect if any damage done to target
-    if (damageInfo->damages[0].damage + damageInfo->damages[1].damage)
+    // Do effect if any damage done to target, unless a duel ended with this hit
+    if ((damageInfo->damages[0].damage + damageInfo->damages[1].damage) && (!wasInDuel || duelPlayer->duel))
         DealDamageShieldDamage(victim);
 }
 
@@ -2206,6 +2444,7 @@ void Unit::DealDamageShieldDamage(Unit* victim)
     // We're going to call functions which can modify content of the list during iteration over it's elements
     // Let's copy the list so we can prevent iterator invalidation
     AuraEffectList vDamageShieldsCopy(victim->GetAuraEffectsByType(SPELL_AURA_DAMAGE_SHIELD));
+    bool const wasInDuel = IsInDuel(this);
     for (AuraEffectList::const_iterator dmgShieldItr = vDamageShieldsCopy.begin(); dmgShieldItr != vDamageShieldsCopy.end(); ++dmgShieldItr)
     {
         SpellInfo const* i_spellProto = (*dmgShieldItr)->GetSpellInfo();
@@ -2259,6 +2498,10 @@ void Unit::DealDamageShieldDamage(Unit* victim)
         victim->SendMessageToSet(&data, true);
 
         Unit::DealDamage(victim, this, damage, 0, SPELL_DIRECT_DAMAGE, i_spellProto->GetSchoolMask(), i_spellProto, true);
+
+        // One shield can end a duel, the next one is not part of it
+        if (wasInDuel && !IsInDuel(this))
+            break;
     }
 }
 
@@ -2302,7 +2545,7 @@ uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, co
         if (attacker->IsPlayer())
         {
             float bonusPct = 0;
-            bonusPct += attacker->GetTotalAuraModifier(SPELL_AURA_MOD_ARMOR_PENETRATION_PCT, [spellInfo,attacker](AuraEffect const* aurEff)
+            bonusPct += GetTotalAuraModifierImpl(attacker, SPELL_AURA_MOD_ARMOR_PENETRATION_PCT, [spellInfo, attacker](AuraEffect const* aurEff)
             {
                 if (aurEff->GetSpellInfo()->EquippedItemClass == -1)
                 {
@@ -2438,7 +2681,7 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
         {
             if (attacker)
             {
-                float mult = attacker->GetTotalAuraMultiplier(SPELL_AURA_MOD_ABILITY_IGNORE_TARGET_RESIST, [schoolMask, spellInfo](AuraEffect const* aurEff)
+                float mult = GetTotalAuraMultiplierImpl(attacker, SPELL_AURA_MOD_ABILITY_IGNORE_TARGET_RESIST, [schoolMask, spellInfo](AuraEffect const* aurEff)
                 {
                     if (!(aurEff->GetMiscValue() & schoolMask))
                         return false;
@@ -2464,9 +2707,13 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
         dmgInfo.ResistDamage(uint32(damageResisted));
     }
 
+    AuraEffectList const& schoolAbsorbs = victim->GetAuraEffectsByType(SPELL_AURA_SCHOOL_ABSORB);
+    bool const hasSchoolAbsorb = !schoolAbsorbs.empty();
+    bool const hasManaShield = victim->HasAuraType(SPELL_AURA_MANA_SHIELD);
+
     // Ignore Absorption Auras
-    float auraAbsorbMod = 0;
-    if (attacker)
+    float auraAbsorbMod = 0.0f;
+    if (attacker && dmgInfo.GetDamage() > 0 && (hasSchoolAbsorb || hasManaShield))
     {
         auraAbsorbMod = attacker->GetMaxPositiveAuraModifierByMiscMask(SPELL_AURA_MOD_TARGET_ABSORB_SCHOOL, schoolMask);
         auraAbsorbMod = std::max(auraAbsorbMod, float(attacker->GetMaxPositiveAuraModifier(SPELL_AURA_MOD_TARGET_ABILITY_ABSORB_SCHOOL, [spellInfo, schoolMask](AuraEffect const* aurEff)
@@ -2482,21 +2729,15 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
         RoundToInterval(auraAbsorbMod, 0.0f, 100.0f);
     }
 
-    // We're going to call functions which can modify content of the list during iteration over it's elements
-    // Let's copy the list so we can prevent iterator invalidation
-    AuraEffectList vSchoolAbsorbCopy(victim->GetAuraEffectsByType(SPELL_AURA_SCHOOL_ABSORB));
-    std::sort(vSchoolAbsorbCopy.begin(), vSchoolAbsorbCopy.end(), Acore::AbsorbAuraOrderPred());
-
-    // absorb without mana cost
-    for (AuraEffectList::iterator itr = vSchoolAbsorbCopy.begin(); (itr != vSchoolAbsorbCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
+    auto processSchoolAbsorb = [&](AuraEffect* absorbAurEff)
     {
-        AuraEffect* absorbAurEff = *itr;
         // Check if aura was removed during iteration - we don't need to work on such auras
         AuraApplication const* aurApp = absorbAurEff->GetBase()->GetApplicationOfTarget(victim->GetGUID());
         if (!aurApp)
-            continue;
+            return;
+
         if (!(absorbAurEff->GetMiscValue() & schoolMask))
-            continue;
+            return;
 
         // get amount which can be still absorbed by the aura
         int32 currentAbsorb = absorbAurEff->GetAmount();
@@ -2512,7 +2753,7 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
         currentAbsorb = tempAbsorb;
 
         if (defaultPrevented)
-            continue;
+            return;
 
         // absorb must be smaller than the damage itself
         currentAbsorb = RoundToInterval(currentAbsorb, 0, int32(dmgInfo.GetDamage()));
@@ -2534,221 +2775,309 @@ void Unit::CalcAbsorbResist(DamageInfo& dmgInfo, bool Splited, uint8 casterLevel
             if (absorbAurEff->GetAmount() <= 0)
                 absorbAurEff->GetBase()->Remove(AURA_REMOVE_BY_ENEMY_SPELL);
         }
+    };
+
+    // absorb without mana cost
+    if (hasSchoolAbsorb && dmgInfo.GetDamage() > 0)
+    {
+        std::size_t const absorbCount = schoolAbsorbs.size();
+        if (absorbCount == 1)
+        {
+            processSchoolAbsorb(schoolAbsorbs.front());
+        }
+        else if (absorbCount <= 8)
+        {
+            std::array<AuraEffect*, 8> stackAbsorbs;
+            std::copy(schoolAbsorbs.begin(), schoolAbsorbs.end(), stackAbsorbs.begin());
+            std::sort(stackAbsorbs.begin(), stackAbsorbs.begin() + absorbCount, Acore::AbsorbAuraOrderPred());
+
+            for (std::size_t i = 0; i < absorbCount && dmgInfo.GetDamage() > 0; ++i)
+                processSchoolAbsorb(stackAbsorbs[i]);
+        }
+        else
+        {
+            // We're going to call functions which can modify content of the list during iteration over its elements
+            // Let's copy the list so we can prevent iterator invalidation
+            AuraEffectList vSchoolAbsorbCopy(schoolAbsorbs);
+            std::sort(vSchoolAbsorbCopy.begin(), vSchoolAbsorbCopy.end(), Acore::AbsorbAuraOrderPred());
+
+            for (AuraEffect* absorbAurEff : vSchoolAbsorbCopy)
+            {
+                if (dmgInfo.GetDamage() == 0)
+                    break;
+
+                processSchoolAbsorb(absorbAurEff);
+            }
+        }
     }
 
     // absorb by mana cost
-    AuraEffectList vManaShieldCopy(victim->GetAuraEffectsByType(SPELL_AURA_MANA_SHIELD));
-    for (AuraEffectList::const_iterator itr = vManaShieldCopy.begin(); (itr != vManaShieldCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
+    if (dmgInfo.GetDamage() > 0)
     {
-        AuraEffect* absorbAurEff = *itr;
-        // Check if aura was removed during iteration - we don't need to work on such auras
-        AuraApplication const* aurApp = absorbAurEff->GetBase()->GetApplicationOfTarget(victim->GetGUID());
-        if (!aurApp)
-            continue;
-        // check damage school mask
-        if (!(absorbAurEff->GetMiscValue() & schoolMask))
-            continue;
-
-        // get amount which can be still absorbed by the aura
-        int32 currentAbsorb = absorbAurEff->GetAmount();
-        // aura with infinite absorb amount - let the scripts handle absorbtion amount, set here to 0 for safety
-        if (currentAbsorb < 0)
-            currentAbsorb = 0;
-
-        uint32 tempAbsorb = currentAbsorb;
-
-        bool defaultPrevented = false;
-
-        absorbAurEff->GetBase()->CallScriptEffectManaShieldHandlers(absorbAurEff, aurApp, dmgInfo, tempAbsorb, defaultPrevented);
-        currentAbsorb = tempAbsorb;
-
-        if (defaultPrevented)
-            continue;
-
-        // absorb must be smaller than the damage itself
-        currentAbsorb = RoundToInterval(currentAbsorb, 0, int32(dmgInfo.GetDamage()));
-
-        // xinef: do this after absorb is rounded to damage...
-        AddPct(currentAbsorb, -auraAbsorbMod);
-
-        int32 manaReduction = currentAbsorb;
-
-        // lower absorb amount by talents
-        if (float manaMultiplier = absorbAurEff->GetSpellInfo()->Effects[absorbAurEff->GetEffIndex()].CalcValueMultiplier(absorbAurEff->GetCaster()))
-            manaReduction = int32(float(manaReduction) * manaMultiplier);
-
-        int32 manaTaken = -victim->ModifyPower(POWER_MANA, -manaReduction);
-
-        // take case when mana has ended up into account
-        currentAbsorb = currentAbsorb ? int32(float(currentAbsorb) * (float(manaTaken) / float(manaReduction))) : 0;
-
-        dmgInfo.AbsorbDamage(currentAbsorb);
-
-        tempAbsorb = currentAbsorb;
-        absorbAurEff->GetBase()->CallScriptEffectAfterManaShieldHandlers(absorbAurEff, aurApp, dmgInfo, tempAbsorb);
-
-        // Check if our aura is using amount to count damage
-        if (absorbAurEff->GetAmount() >= 0)
+        AuraEffectList const& manaShields = victim->GetAuraEffectsByType(SPELL_AURA_MANA_SHIELD);
+        if (!manaShields.empty())
         {
-            absorbAurEff->SetAmount(absorbAurEff->GetAmount() - currentAbsorb);
-            if ((absorbAurEff->GetAmount() <= 0))
-                absorbAurEff->GetBase()->Remove(AURA_REMOVE_BY_ENEMY_SPELL);
+            auto processManaShield = [&](AuraEffect* absorbAurEff)
+            {
+                // Check if aura was removed during iteration - we don't need to work on such auras
+                AuraApplication const* aurApp = absorbAurEff->GetBase()->GetApplicationOfTarget(victim->GetGUID());
+                if (!aurApp)
+                    return;
+
+                // check damage school mask
+                if (!(absorbAurEff->GetMiscValue() & schoolMask))
+                    return;
+
+                // get amount which can be still absorbed by the aura
+                int32 currentAbsorb = absorbAurEff->GetAmount();
+                // aura with infinite absorb amount - let the scripts handle absorbtion amount, set here to 0 for safety
+                if (currentAbsorb < 0)
+                    currentAbsorb = 0;
+
+                uint32 tempAbsorb = currentAbsorb;
+
+                bool defaultPrevented = false;
+
+                absorbAurEff->GetBase()->CallScriptEffectManaShieldHandlers(absorbAurEff, aurApp, dmgInfo, tempAbsorb, defaultPrevented);
+                currentAbsorb = tempAbsorb;
+
+                if (defaultPrevented)
+                    return;
+
+                // absorb must be smaller than the damage itself
+                currentAbsorb = RoundToInterval(currentAbsorb, 0, int32(dmgInfo.GetDamage()));
+
+                // xinef: do this after absorb is rounded to damage...
+                AddPct(currentAbsorb, -auraAbsorbMod);
+
+                int32 manaReduction = currentAbsorb;
+
+                // lower absorb amount by talents
+                if (float manaMultiplier = absorbAurEff->GetSpellInfo()->Effects[absorbAurEff->GetEffIndex()].CalcValueMultiplier(absorbAurEff->GetCaster()))
+                    manaReduction = int32(float(manaReduction) * manaMultiplier);
+
+                int32 manaTaken = -victim->ModifyPower(POWER_MANA, -manaReduction);
+
+                // take case when mana has ended up into account
+                currentAbsorb = currentAbsorb ? int32(float(currentAbsorb) * (float(manaTaken) / float(manaReduction))) : 0;
+
+                dmgInfo.AbsorbDamage(currentAbsorb);
+
+                tempAbsorb = currentAbsorb;
+                absorbAurEff->GetBase()->CallScriptEffectAfterManaShieldHandlers(absorbAurEff, aurApp, dmgInfo, tempAbsorb);
+
+                // Check if our aura is using amount to count damage
+                if (absorbAurEff->GetAmount() >= 0)
+                {
+                    absorbAurEff->SetAmount(absorbAurEff->GetAmount() - currentAbsorb);
+                    if ((absorbAurEff->GetAmount() <= 0))
+                        absorbAurEff->GetBase()->Remove(AURA_REMOVE_BY_ENEMY_SPELL);
+                }
+            };
+
+            std::size_t const manaShieldCount = manaShields.size();
+            if (manaShieldCount == 1)
+            {
+                processManaShield(manaShields.front());
+            }
+            else if (manaShieldCount <= 8)
+            {
+                std::array<AuraEffect*, 8> stackManaShields;
+                std::copy(manaShields.begin(), manaShields.end(), stackManaShields.begin());
+                for (std::size_t i = 0; i < manaShieldCount && dmgInfo.GetDamage() > 0; ++i)
+                    processManaShield(stackManaShields[i]);
+            }
+            else
+            {
+                AuraEffectList vManaShieldCopy(manaShields);
+                for (AuraEffect* absorbAurEff : vManaShieldCopy)
+                {
+                    if (dmgInfo.GetDamage() == 0)
+                        break;
+
+                    processManaShield(absorbAurEff);
+                }
+            }
         }
     }
 
     // split damage auras - only when not damaging self
     // Xinef: not true - Warlock Hellfire
-    if (/*victim != attacker &&*/ !Splited)
+    if (/*victim != attacker &&*/ !Splited && dmgInfo.GetDamage() > 0)
     {
-        // We're going to call functions which can modify content of the list during iteration over it's elements
-        // Let's copy the list so we can prevent iterator invalidation
-        AuraEffectList vSplitDamageFlatCopy(victim->GetAuraEffectsByType(SPELL_AURA_SPLIT_DAMAGE_FLAT)); // Not used by any spell
-        for (AuraEffectList::iterator itr = vSplitDamageFlatCopy.begin(); (itr != vSplitDamageFlatCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
+        AuraEffectList const& splitDamageFlat = victim->GetAuraEffectsByType(SPELL_AURA_SPLIT_DAMAGE_FLAT); // Not used by any spell
+        if (!splitDamageFlat.empty())
         {
-            // Check if aura was removed during iteration - we don't need to work on such auras
-            if (!((*itr)->GetBase()->IsAppliedOnTarget(victim->GetGUID())))
-                continue;
-            // check damage school mask
-            if (!((*itr)->GetMiscValue() & schoolMask))
-                continue;
-
-            // Damage can be splitted only if aura has an alive caster
-            Unit* caster = (*itr)->GetCaster();
-            if (!caster || (caster == victim) || !caster->IsInWorld() || !caster->IsAlive())
-                continue;
-
-            SpellInfo const* splitSpellInfo = (*itr)->GetSpellInfo();
-            int32 splitDamage = (*itr)->GetAmount();
-
-            // absorb must be smaller than the damage itself
-            splitDamage = RoundToInterval(splitDamage, 0, int32(dmgInfo.GetDamage()));
-
-            dmgInfo.AbsorbDamage(splitDamage);
-
-            uint32 splitted = splitDamage;
-            uint32 splitted_absorb = 0;
-            uint32 splitted_resist = 0;
-
-            uint32 procAttacker = 0, procVictim = 0;
-            DamageInfo splittedDmgInfo(attacker, caster, splitted, spellInfo, schoolMask, dmgInfo.GetDamageType());
-            splittedDmgInfo.AddHitMask(PROC_HIT_NORMAL);
-            if (caster->IsImmunedToDamageOrSchool(schoolMask))
+            // We're going to call functions which can modify content of the list during iteration over its elements
+            // Let's copy the list so we can prevent iterator invalidation
+            AuraEffectList vSplitDamageFlatCopy(splitDamageFlat);
+            for (AuraEffectList::iterator itr = vSplitDamageFlatCopy.begin(); (itr != vSplitDamageFlatCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
             {
-                splittedDmgInfo.AddHitMask(PROC_HIT_IMMUNE);
-                splittedDmgInfo.AbsorbDamage(splitted);
+                // Check if aura was removed during iteration - we don't need to work on such auras
+                if (!((*itr)->GetBase()->IsAppliedOnTarget(victim->GetGUID())))
+                    continue;
+                // check damage school mask
+                if (!((*itr)->GetMiscValue() & schoolMask))
+                    continue;
+
+                // Damage can be splitted only if aura has an alive caster
+                Unit* caster = (*itr)->GetCaster();
+                if (!caster || (caster == victim) || !caster->IsInWorld() || !caster->IsAlive())
+                    continue;
+
+                SpellInfo const* splitSpellInfo = (*itr)->GetSpellInfo();
+                int32 splitDamage = (*itr)->GetAmount();
+
+                // absorb must be smaller than the damage itself
+                splitDamage = RoundToInterval(splitDamage, 0, int32(dmgInfo.GetDamage()));
+
+                dmgInfo.AbsorbDamage(splitDamage);
+
+                uint32 splitted = splitDamage;
+                uint32 splitted_absorb = 0;
+                uint32 splitted_resist = 0;
+
+                uint32 procAttacker = 0, procVictim = 0;
+                DamageInfo splittedDmgInfo(attacker, caster, splitted, spellInfo, schoolMask, dmgInfo.GetDamageType());
+                splittedDmgInfo.AddHitMask(PROC_HIT_NORMAL);
+                if (caster->IsImmunedToDamageOrSchool(schoolMask))
+                {
+                    splittedDmgInfo.AddHitMask(PROC_HIT_IMMUNE);
+                    splittedDmgInfo.AbsorbDamage(splitted);
+                }
+                else
+                {
+                    Unit::CalcAbsorbResist(splittedDmgInfo, true, casterLevel);
+                    Unit::DealDamageMods(caster, splitted, &splitted_absorb);
+                }
+
+                splitted_absorb = splittedDmgInfo.GetAbsorb();
+                splitted_resist = splittedDmgInfo.GetResist();
+                splitted = splittedDmgInfo.GetDamage();
+
+                // Add absorb to hitMask if damage was absorbed
+                if (splittedDmgInfo.GetAbsorb())
+                    splittedDmgInfo.AddHitMask(PROC_HIT_ABSORB);
+
+                // create procs
+                createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
+                caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted, nullptr, -1, nullptr, &splittedDmgInfo);
+
+                // The victim passes the damage on, with or without an attacker
+                victim->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, schoolMask, splitted_absorb,
+                    splitted_resist, false, 0, false, true);
+
+                CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
+
+                // Split damage is a hostile interaction for its recipient too.
+                if (splitDamage && attacker && !attacker->IsFriendlyTo(caster) && !skipCombat &&
+                    ShouldEngageForDamage(attacker, caster, isPeriodicDamage))
+                    attacker->AtTargetAttacked(caster, !spellInfo || spellInfo->HasInitialAggro());
+
+                Unit::DealDamage(attacker, caster, splitted, &cleanDamage, DIRECT_DAMAGE, schoolMask, splitSpellInfo,
+                    false, false, nullptr, skipCombat, isPeriodicDamage);
             }
-            else
-            {
-                Unit::CalcAbsorbResist(splittedDmgInfo, true, casterLevel);
-                Unit::DealDamageMods(caster, splitted, &splitted_absorb);
-            }
-
-            splitted_absorb = splittedDmgInfo.GetAbsorb();
-            splitted_resist = splittedDmgInfo.GetResist();
-            splitted = splittedDmgInfo.GetDamage();
-
-            // Add absorb to hitMask if damage was absorbed
-            if (splittedDmgInfo.GetAbsorb())
-                splittedDmgInfo.AddHitMask(PROC_HIT_ABSORB);
-
-            // create procs
-            createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
-            caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted, nullptr, -1, nullptr, &splittedDmgInfo);
-
-            if (attacker)
-            {
-                attacker->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, schoolMask, splitted_absorb, splitted_resist, false, 0, false, true);
-            }
-
-            CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
-
-            // Split damage is a hostile interaction for its recipient too.
-            if (splitDamage && attacker && !attacker->IsFriendlyTo(caster) && !skipCombat &&
-                ShouldEngageForDamage(attacker, caster, isPeriodicDamage))
-                attacker->AtTargetAttacked(caster, !spellInfo || spellInfo->HasInitialAggro());
-
-            Unit::DealDamage(attacker, caster, splitted, &cleanDamage, DIRECT_DAMAGE, schoolMask, splitSpellInfo,
-                false, false, nullptr, skipCombat, isPeriodicDamage);
         }
 
-        // We're going to call functions which can modify content of the list during iteration over it's elements
-        // Let's copy the list so we can prevent iterator invalidation
-        AuraEffectList vSplitDamagePctCopy(victim->GetAuraEffectsByType(SPELL_AURA_SPLIT_DAMAGE_PCT));
-        for (AuraEffectList::iterator itr = vSplitDamagePctCopy.begin(); (itr != vSplitDamagePctCopy.end()) && (dmgInfo.GetDamage() > 0); ++itr)
+        if (dmgInfo.GetDamage() > 0)
         {
-            // Check if aura was removed during iteration - we don't need to work on such auras
-            AuraApplication const* aurApp = (*itr)->GetBase()->GetApplicationOfTarget(victim->GetGUID());
-            if (!aurApp)
-                continue;
-
-            // check damage school mask
-            if (!((*itr)->GetMiscValue() & schoolMask))
-                continue;
-
-            // Damage can be splitted only if aura has an alive caster
-            Unit* caster = (*itr)->GetCaster();
-            if (!caster || (caster == victim) || !caster->IsInWorld() || !caster->IsAlive())
-                continue;
-
-            SpellInfo const* splitSpellInfo = (*itr)->GetSpellInfo();
-            uint32 splitDamage = CalculatePct(dmgInfo.GetDamage(), (*itr)->GetAmount());
-            SpellSchoolMask splitSchoolMask  = schoolMask;
-
-            (*itr)->GetBase()->CallScriptEffectSplitHandlers(*itr, aurApp, dmgInfo, splitDamage);
-
-            // absorb must be smaller than the damage itself
-            splitDamage = RoundToInterval(splitDamage, uint32(0), uint32(dmgInfo.GetDamage()));
-
-            // Roar of Sacrifice, dont absorb it
-            if (splitSpellInfo->Id != 53480)
-                dmgInfo.AbsorbDamage(splitDamage);
-            else
-                splitSchoolMask = SPELL_SCHOOL_MASK_NATURE;
-
-            uint32 splitted = splitDamage;
-            uint32 splitted_absorb = 0;
-            uint32 splitted_resist = 0;
-
-            uint32 procAttacker = 0, procVictim = 0;
-            DamageInfo splittedDmgInfo(attacker, caster, splitted, spellInfo, splitSchoolMask, dmgInfo.GetDamageType());
-            splittedDmgInfo.AddHitMask(PROC_HIT_NORMAL);
-            if (caster->IsImmunedToDamageOrSchool(schoolMask))
+            AuraEffectList const& splitDamagePct = victim->GetAuraEffectsByType(SPELL_AURA_SPLIT_DAMAGE_PCT);
+            if (!splitDamagePct.empty())
             {
-                splittedDmgInfo.AddHitMask(PROC_HIT_IMMUNE);
-                splittedDmgInfo.AbsorbDamage(splitted);
+                auto processSplitDamagePct = [&](AuraEffect* splitAurEff)
+                {
+                    // Check if aura was removed during iteration - we don't need to work on such auras
+                    AuraApplication const* aurApp = splitAurEff->GetBase()->GetApplicationOfTarget(victim->GetGUID());
+                    if (!aurApp)
+                        return;
+
+                    // check damage school mask
+                    if (!(splitAurEff->GetMiscValue() & schoolMask))
+                        return;
+
+                    // Damage can be splitted only if aura has an alive caster
+                    Unit* caster = splitAurEff->GetCaster();
+                    if (!caster || (caster == victim) || !caster->IsInWorld() || !caster->IsAlive())
+                        return;
+
+                    SpellInfo const* splitSpellInfo = splitAurEff->GetSpellInfo();
+                    uint32 splitDamage = CalculatePct(dmgInfo.GetDamage(), splitAurEff->GetAmount());
+                    SpellSchoolMask splitSchoolMask = schoolMask;
+
+                    splitAurEff->GetBase()->CallScriptEffectSplitHandlers(splitAurEff, aurApp, dmgInfo, splitDamage);
+
+                    // absorb must be smaller than the damage itself
+                    splitDamage = RoundToInterval(splitDamage, uint32(0), uint32(dmgInfo.GetDamage()));
+
+                    // Roar of Sacrifice, dont absorb it
+                    if (splitSpellInfo->Id != 53480)
+                        dmgInfo.AbsorbDamage(splitDamage);
+                    else
+                        splitSchoolMask = SPELL_SCHOOL_MASK_NATURE;
+
+                    uint32 splitted = splitDamage;
+                    uint32 splitted_absorb = 0;
+                    uint32 splitted_resist = 0;
+
+                    uint32 procAttacker = 0, procVictim = 0;
+                    DamageInfo splittedDmgInfo(attacker, caster, splitted, spellInfo, splitSchoolMask, dmgInfo.GetDamageType());
+                    splittedDmgInfo.AddHitMask(PROC_HIT_NORMAL);
+                    if (caster->IsImmunedToDamageOrSchool(schoolMask))
+                    {
+                        splittedDmgInfo.AddHitMask(PROC_HIT_IMMUNE);
+                        splittedDmgInfo.AbsorbDamage(splitted);
+                    }
+                    else
+                    {
+                        Unit::CalcAbsorbResist(splittedDmgInfo, true, casterLevel);
+                        Unit::DealDamageMods(caster, splitted, &splitted_absorb);
+                    }
+
+                    splitted_absorb = splittedDmgInfo.GetAbsorb();
+                    splitted_resist = splittedDmgInfo.GetResist();
+                    splitted = splittedDmgInfo.GetDamage();
+
+                    // Add absorb to hitMask if damage was absorbed
+                    if (splittedDmgInfo.GetAbsorb())
+                        splittedDmgInfo.AddHitMask(PROC_HIT_ABSORB);
+
+                    // create procs
+                    createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
+                    caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted);
+
+                    // The victim passes the damage on, with or without an attacker
+                    victim->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, splitSchoolMask, splitted_absorb,
+                        splitted_resist, false, 0, false, true);
+
+                    CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
+
+                    // Split damage is a hostile interaction for its recipient too.
+                    if (splitDamage && attacker && !attacker->IsFriendlyTo(caster) && !skipCombat &&
+                        ShouldEngageForDamage(attacker, caster, isPeriodicDamage))
+                        attacker->AtTargetAttacked(caster, !spellInfo || spellInfo->HasInitialAggro());
+
+                    Unit::DealDamage(attacker, caster, splitted, &cleanDamage, DIRECT_DAMAGE, splitSchoolMask, splitSpellInfo,
+                        false, false, nullptr, skipCombat, isPeriodicDamage);
+                };
+
+                if (splitDamagePct.size() == 1)
+                {
+                    processSplitDamagePct(splitDamagePct.front());
+                }
+                else
+                {
+                    // We're going to call functions which can modify content of the list during iteration over its elements
+                    // Let's copy the list so we can prevent iterator invalidation
+                    AuraEffectList vSplitDamagePctCopy(splitDamagePct);
+                    for (AuraEffect* splitAurEff : vSplitDamagePctCopy)
+                    {
+                        if (dmgInfo.GetDamage() == 0)
+                            break;
+
+                        processSplitDamagePct(splitAurEff);
+                    }
+                }
             }
-            else
-            {
-                Unit::CalcAbsorbResist(splittedDmgInfo, true, casterLevel);
-                Unit::DealDamageMods(caster, splitted, &splitted_absorb);
-            }
-
-            splitted_absorb = splittedDmgInfo.GetAbsorb();
-            splitted_resist = splittedDmgInfo.GetResist();
-            splitted = splittedDmgInfo.GetDamage();
-
-            // Add absorb to hitMask if damage was absorbed
-            if (splittedDmgInfo.GetAbsorb())
-                splittedDmgInfo.AddHitMask(PROC_HIT_ABSORB);
-
-            // create procs
-            createProcFlags(spellInfo, BASE_ATTACK, false, procAttacker, procVictim);
-            caster->ProcSkillsAndReactives(true, attacker, procVictim, splittedDmgInfo.GetHitMask(), BASE_ATTACK, spellInfo, splitted);
-
-            if (attacker)
-            {
-                attacker->SendSpellNonMeleeDamageLog(caster, splitSpellInfo, splitted, splitSchoolMask, splitted_absorb, splitted_resist, false, 0, false, true);
-            }
-
-            CleanDamage cleanDamage = CleanDamage(splitted, 0, BASE_ATTACK, MELEE_HIT_NORMAL);
-
-            // Split damage is a hostile interaction for its recipient too.
-            if (splitDamage && attacker && !attacker->IsFriendlyTo(caster) && !skipCombat &&
-                ShouldEngageForDamage(attacker, caster, isPeriodicDamage))
-                attacker->AtTargetAttacked(caster, !spellInfo || spellInfo->HasInitialAggro());
-
-            Unit::DealDamage(attacker, caster, splitted, &cleanDamage, DIRECT_DAMAGE, splitSchoolMask, splitSpellInfo,
-                false, false, nullptr, skipCombat, isPeriodicDamage);
         }
     }
 }
@@ -2868,13 +3197,48 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
     }
 
     bool meleeAttack = true;
+    bool swingStarted = false;
+    CalcDamageInfo damageInfo;
 
-    // melee attack spell casted at main hand attack only - no normal melee dmg dealt
-    if (attType == BASE_ATTACK && m_currentSpells[CURRENT_MELEE_SPELL] && !extra)
+    auto startSwing = [&](Spell* carriedSpell)
     {
-        meleeAttack = false; // The melee attack is replaced by the melee spell
+        // attack can be redirected to another target, a melee class spell has already done that for both
+        if (carriedSpell && carriedSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+        {
+            if (Unit* target = carriedSpell->m_targets.GetUnitTarget())
+                victim = target;
+        }
+        else
+            victim = GetMeleeHitRedirectTarget(victim);
 
-        Spell* meleeSpell = m_currentSpells[CURRENT_MELEE_SPELL];
+        CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim, carriedSpell);
+
+        // Send log damage message to client
+        for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
+        {
+            Unit::DealDamageMods(victim, damageInfo.damages[i].damage, &damageInfo.damages[i].absorb);
+        }
+
+        // Related to sparring system. Allow attack animations even if there are no damages
+        if (victim->CanSparringWith(damageInfo.attacker))
+            damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
+
+        SendAttackStateUpdate(&damageInfo);
+    };
+
+    // Next melee spells are cast by a main hand swing only
+    Spell* meleeSpell = attType == BASE_ATTACK && !extra ? m_currentSpells[CURRENT_MELEE_SPELL] : nullptr;
+    bool const replacesSwing = meleeSpell &&
+        meleeSpell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
+
+    // A spell that leaves the damage of the swing goes out only with a swing at its own target
+    if (meleeSpell && !replacesSwing && meleeSpell->m_targets.GetUnitTarget() != victim)
+        meleeSpell = nullptr;
+
+    if (meleeSpell)
+    {
+        meleeAttack = !replacesSwing;
+
         SpellCastResult castResult = meleeSpell->CheckCast(false);
         if (castResult != SPELL_CAST_OK)
         {
@@ -2892,27 +3256,36 @@ void Unit::AttackerStateUpdate(Unit* victim, WeaponAttackType attType /*= BASE_A
         }
         else
         {
+            // The redirected swing changes the victim
+            Unit const* spellVictim = victim;
+            bool const wasInDuel = IsInDuelWith(spellVictim);
+
+            // The client expects the swing right after the spell that goes out with it
+            meleeSpell->SetSpellGoCallback([&]()
+            {
+                if (replacesSwing)
+                {
+                    Unit* target = meleeSpell->m_targets.GetUnitTarget();
+                    SendReplacedMeleeSwing(target && target != this ? target : victim, meleeSpell);
+                }
+                else
+                {
+                    startSwing(meleeSpell);
+                    swingStarted = true;
+                }
+            });
             meleeSpell->cast(true);
+
+            // The spell ended the duel, the damage of its swing must not kill the loser
+            if (wasInDuel && !IsInDuelWith(spellVictim))
+                return;
         }
     }
+
     if (meleeAttack)
     {
-        // attack can be redirected to another target
-        victim = GetMeleeHitRedirectTarget(victim);
-        CalcDamageInfo damageInfo;
-        CalculateMeleeDamage(victim, &damageInfo, attType, sittingVictim);
-
-        // Send log damage message to client
-        for (uint8 i = 0; i < MAX_ITEM_PROTO_DAMAGES; ++i)
-        {
-            Unit::DealDamageMods(victim, damageInfo.damages[i].damage, &damageInfo.damages[i].absorb);
-        }
-
-        // Related to sparring system. Allow attack animations even if there are no damages
-        if (victim->CanSparringWith(damageInfo.attacker))
-            damageInfo.HitInfo |= HITINFO_FAKE_DAMAGE;
-
-        SendAttackStateUpdate(&damageInfo);
+        if (!swingStarted)
+            startSwing(nullptr);
 
         _lastDamagedTargetGuid = victim->GetGUID();
 
@@ -3026,8 +3399,30 @@ void Unit::HandleProcExtraAttackFor(Unit* victim, uint32 count)
     while (count)
     {
         --count;
+
+        // The hit that granted the attack, or the last extra attack, can have ended a duel
+        if (HasJustEndedDuelWith(victim))
+            break;
+
         AttackerStateUpdate(victim, BASE_ATTACK, true);
     }
+}
+
+bool Unit::CanProcExtraAttacks(SpellInfo const* spellInfo) const
+{
+    if (!_lastExtraAttackSpell || !spellInfo || !spellInfo->HasEffect(SPELL_EFFECT_ADD_EXTRA_ATTACKS))
+        return true;
+
+    // Patch 1.12.0(?) extra attack abilities can no longer chain proc themselves
+    if (_lastExtraAttackSpell == spellInfo->Id)
+        return false;
+
+    // Patch 2.2.0 Sword Specialization (Warrior, Rogue) extra attack can no longer proc additional extra attacks
+    // 3.3.5 Sword Specialization (Warrior), Hack and Slash (Rogue)
+    if (_lastExtraAttackSpell == SPELL_SWORD_SPECIALIZATION || _lastExtraAttackSpell == SPELL_HACK_AND_SLASH)
+        return false;
+
+    return true;
 }
 
 void Unit::AddExtraAttacks(uint32 count)
@@ -3248,6 +3643,43 @@ MeleeHitOutcome Unit::RollMeleeOutcomeAgainst(Unit const* victim, WeaponAttackTy
     return MELEE_HIT_NORMAL;
 }
 
+MeleeHitOutcome Unit::RollMeleeOutcomeWithSpell(Unit const* victim, Spell* meleeSpell) const
+{
+    // Only a melee class spell shares its roll with the swing
+    SpellInfo const* spellInfo = meleeSpell->GetSpellInfo();
+    TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(victim->GetGUID());
+    if (!spellTarget || spellInfo->DmgClass != SPELL_DAMAGE_CLASS_MELEE)
+        return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+
+    switch (spellTarget->missCondition)
+    {
+        case SPELL_MISS_MISS:
+            return MELEE_HIT_MISS;
+        case SPELL_MISS_DODGE:
+            return MELEE_HIT_DODGE;
+        case SPELL_MISS_PARRY:
+            return MELEE_HIT_PARRY;
+        case SPELL_MISS_BLOCK:
+            return MELEE_HIT_BLOCK;
+        case SPELL_MISS_NONE:
+            // These spells hit without a roll for dodge and parry
+            if (spellInfo->HasAttribute(SPELL_ATTR3_ALWAYS_HIT) ||
+                spellInfo->HasAttribute(SPELL_ATTR0_NO_ACTIVE_DEFENSE))
+                return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+
+            break;
+        default:
+            // An immune or evaded spell has no roll to share, a resisted one has not rolled dodge or parry
+            return RollMeleeOutcomeAgainst(victim, BASE_ATTACK);
+    }
+
+    // Low enough that no aura or skill difference brings the outcome back
+    constexpr int32 NO_CHANCE = -100000;
+    int32 const critChance = int32(std::max(GetUnitCriticalChance(BASE_ATTACK, victim), 0.0f) * 100);
+    int32 const blockChance = int32(victim->GetUnitBlockChance() * 100);
+    return RollMeleeOutcomeAgainst(victim, BASE_ATTACK, critChance, NO_CHANCE, NO_CHANCE, NO_CHANCE, blockChance);
+}
+
 uint32 Unit::CalculateDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, uint8 itemDamagesMask /*= 0*/)
 {
     float minDamage = 0.0f;
@@ -3375,7 +3807,12 @@ bool Unit::isSpellBlocked(Unit* victim, SpellInfo const* spellProto, WeaponAttac
             return false;
 
         float blockChance = victim->GetUnitBlockChance();
-        blockChance += (int32(GetWeaponSkillValue(attackType)) - int32(victim->GetMaxSkillValueForLevel())) * 0.04f;
+        if (blockChance <= 0.0f)
+            return false;
+
+        int32 const skillDiff = int32(GetWeaponSkillValue(attackType, victim)) -
+            int32(victim->GetMaxSkillValueForLevel(this));
+        blockChance -= skillDiff * 0.04f;
 
         // xinef: cant block while casting or while stunned
         if (blockChance < 0.0f || victim->IsNonMeleeSpellCast(false, false, true) || victim->HasUnitState(UNIT_STATE_CONTROLLED))
@@ -3574,7 +4011,10 @@ SpellMissInfo Unit::MeleeSpellHitResult(Unit* victim, SpellInfo const* spellInfo
 
     if (canBlock)
     {
-        int32 blockChance = int32(victim->GetUnitBlockChance() * 100.0f) - skillDiff * 4;
+        int32 blockChance = int32(victim->GetUnitBlockChance() * 100.0f);
+        // The skill difference only counts for units that can block
+        if (blockChance > 0)
+            blockChance -= skillDiff * 4;
 
         // xinef: cant block while casting or while stunned
         if (blockChance < 0 || victim->IsNonMeleeSpellCast(false, false, true) || victim->HasUnitState(UNIT_STATE_CONTROLLED))
@@ -3727,7 +4167,7 @@ float Unit::GetUnitCriticalChance(WeaponAttackType attackType, Unit const* victi
     else
         crit += victim->GetTotalAuraModifier(SPELL_AURA_MOD_ATTACKER_MELEE_CRIT_CHANCE);
 
-    crit += victim->GetTotalAuraModifier(SPELL_AURA_MOD_CRIT_CHANCE_FOR_CASTER, [this](AuraEffect const* aurEff)
+    crit += GetTotalAuraModifierImpl(victim, SPELL_AURA_MOD_CRIT_CHANCE_FOR_CASTER, [this](AuraEffect const* aurEff)
     {
        return GetGUID() == aurEff->GetCasterGUID();
     });
@@ -3815,48 +4255,86 @@ void Unit::_DeleteRemovedAuras()
         delete m_removedAuras.front();
         m_removedAuras.pop_front();
     }
+
+    _modAuras.PruneEmpty();
 }
 
 void Unit::_UpdateSpells(uint32 time)
 {
-    if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
-        _UpdateAutoRepeatSpell();
-
-    // remove finished spells from current pointers
-    for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
+    if (m_currentSpells[CURRENT_MELEE_SPELL] || m_currentSpells[CURRENT_GENERIC_SPELL] ||
+        m_currentSpells[CURRENT_CHANNELED_SPELL] || m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
     {
-        if (m_currentSpells[i] && m_currentSpells[i]->getState() == SPELL_STATE_FINISHED)
+        if (m_currentSpells[CURRENT_AUTOREPEAT_SPELL])
+            _UpdateAutoRepeatSpell();
+
+        // remove finished spells from current pointers
+        for (uint32 i = 0; i < CURRENT_MAX_SPELL; ++i)
         {
-            m_currentSpells[i]->SetReferencedFromCurrent(false);
-            m_currentSpells[i] = nullptr;                      // remove pointer
+            if (m_currentSpells[i] && m_currentSpells[i]->getState() == SPELL_STATE_FINISHED)
+            {
+                m_currentSpells[i]->SetReferencedFromCurrent(false);
+                m_currentSpells[i] = nullptr;                      // remove pointer
+            }
         }
     }
 
-    // snapshot - UpdateOwner can mutate the map; pointers stay valid (removed auras
-    // are deleted later in _DeleteRemovedAuras)
-    m_auraUpdateSnapshot.clear();
-    m_auraUpdateSnapshot.reserve(m_ownedAuras.size());
-    for (auto& [id, aura] : m_ownedAuras)
-        m_auraUpdateSnapshot.push_back(aura);
-
-    for (Aura* aura : m_auraUpdateSnapshot)
-        if (!aura->IsRemoved())
-            aura->UpdateOwner(time, this);
-
-    // remove expired auras - do that after updates(used in scripts?)
-    for (AuraMap::iterator i = m_ownedAuras.begin(); i != m_ownedAuras.end();)
+    if (!m_ownedAuras.empty())
     {
-        if (i->second->IsExpired())
-            RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
-        else if (i->second->GetSpellInfo()->IsChanneled() && i->second->GetCasterGUID() != GetGUID() && !ObjectAccessor::GetWorldObject(*this, i->second->GetCasterGUID()))
-            RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
+        // snapshot - UpdateOwner can mutate the map; pointers stay valid (removed auras
+        // are deleted later in _DeleteRemovedAuras)
+        std::size_t const auraCount = m_ownedAuras.size();
+        if (auraCount == 1)
+        {
+            Aura* aura = m_ownedAuras.begin()->second;
+            if (!aura->IsRemoved())
+                aura->UpdateOwner(time, this);
+        }
+        else if (auraCount <= 32)
+        {
+            std::array<Aura*, 32> stackSnapshot;
+            std::size_t idx = 0;
+            for (auto const& pair : m_ownedAuras)
+                stackSnapshot[idx++] = pair.second;
+
+            for (std::size_t i = 0; i < idx; ++i)
+                if (!stackSnapshot[i]->IsRemoved())
+                    stackSnapshot[i]->UpdateOwner(time, this);
+        }
         else
-            ++i;
+        {
+            std::vector<Aura*> heapSnapshot;
+            heapSnapshot.reserve(auraCount);
+            for (auto const& pair : m_ownedAuras)
+                heapSnapshot.push_back(pair.second);
+
+            for (Aura* aura : heapSnapshot)
+                if (!aura->IsRemoved())
+                    aura->UpdateOwner(time, this);
+        }
+
+        // remove expired auras - do that after updates(used in scripts?)
+        for (AuraMap::iterator i = m_ownedAuras.begin(); i != m_ownedAuras.end();)
+        {
+            Aura* aura = i->second;
+            if (aura->IsExpired())
+                RemoveOwnedAura(i, AURA_REMOVE_BY_EXPIRE);
+            else if (aura->IsChanneled() && aura->GetCasterGUID() != GetGUID() &&
+                     !ObjectAccessor::GetWorldObject(*this, aura->GetCasterGUID()))
+                RemoveOwnedAura(i, AURA_REMOVE_BY_CANCEL); // remove channeled auras when caster is not on the same map
+            else
+                ++i;
+        }
     }
 
-    for (VisibleAuraMap::iterator itr = m_visibleAuras.begin(); itr != m_visibleAuras.end(); ++itr)
-        if (itr->second->IsNeedClientUpdate())
-            itr->second->ClientUpdate();
+    if (m_visibleAuras.HasDirty())
+    {
+        m_visibleAuras.ConsumeDirty([this](uint8 slot)
+        {
+            if (AuraApplication* aurApp = m_visibleAuras.Get(slot))
+                if (aurApp->IsNeedClientUpdate())
+                    aurApp->ClientUpdate();
+        });
+    }
 
     _DeleteRemovedAuras();
 
@@ -3876,6 +4354,24 @@ void Unit::_UpdateSpells(uint32 time)
             ++itr;
         }
     }
+}
+
+void Unit::SetVisibleAura(uint8 slot, AuraApplication* aur)
+{
+    if (!aur)
+    {
+        RemoveVisibleAura(slot);
+        return;
+    }
+
+    m_visibleAuras.Set(slot, aur, aur->IsNeedClientUpdate());
+    UpdateAuraForGroup(slot);
+}
+
+void Unit::RemoveVisibleAura(uint8 slot)
+{
+    m_visibleAuras.Remove(slot);
+    UpdateAuraForGroup(slot);
 }
 
 void Unit::_UpdateAutoRepeatSpell()
@@ -4039,7 +4535,7 @@ void Unit::SetCurrentCastedSpell(Spell* pSpell)
                         }
                     }
 
-                    InterruptSpell(CURRENT_CHANNELED_SPELL, false);
+                    InterruptSpell(CURRENT_GENERIC_SPELL, false);
                 }
                 // special action: set first cast flag
                 m_AutoRepeatFirstCast = true;
@@ -4077,8 +4573,7 @@ void Unit::InterruptSpell(CurrentSpellTypes spellType, bool withDelayed, bool wi
 
         // send autorepeat cancel message for autorepeat spells
         if (spellType == CURRENT_AUTOREPEAT_SPELL)
-            if (IsPlayer())
-                ToPlayer()->SendAutoRepeatCancel(this);
+            SendAutoRepeatCancel(this);
 
         if (spell->getState() != SPELL_STATE_FINISHED)
             spell->cancel(bySelf);
@@ -4391,6 +4886,9 @@ void Unit::DeMorph()
 
 int32 Unit::GetHighestExclusiveSameEffectSpellGroupValue(AuraEffect const* aurEff, AuraType auraType, bool checkMiscValue /*= false*/, int32 miscValue /*= 0*/) const
 {
+    if (!aurEff->GetSpellInfo()->HasSpellGroup())
+        return 0;
+
     int32 val = 0;
     SpellSpellGroupMapBounds spellGroup = sSpellMgr->GetSpellSpellGroupMapBounds(aurEff->GetSpellInfo()->GetFirstRankSpell()->Id);
     for (SpellSpellGroupMap::const_iterator itr = spellGroup.first; itr != spellGroup.second ; ++itr)
@@ -4415,6 +4913,9 @@ int32 Unit::GetHighestExclusiveSameEffectSpellGroupValue(AuraEffect const* aurEf
 
 bool Unit::IsHighestExclusiveAura(Aura const* aura, bool removeOtherAuraApplications /*= false*/)
 {
+    if (!aura->GetSpellInfo()->HasSpellGroup())
+        return true;
+
     for (uint32 i = 0 ; i < MAX_SPELL_EFFECTS; ++i)
         if (AuraEffect const* aurEff = aura->GetEffect(i))
             if (!IsHighestExclusiveAuraEffect(aura->GetSpellInfo(), aurEff->GetAuraType(), aurEff->GetAmount(), aura->GetEffectMask(), removeOtherAuraApplications))
@@ -4425,6 +4926,9 @@ bool Unit::IsHighestExclusiveAura(Aura const* aura, bool removeOtherAuraApplicat
 
 bool Unit::IsHighestExclusiveAuraEffect(SpellInfo const* spellInfo, AuraType auraType, int32 effectAmount, uint8 auraEffectMask, bool removeOtherAuraApplications /*= false*/)
 {
+    if (!spellInfo->HasSpellGroup())
+        return true;
+
     AuraEffectList const& auras = GetAuraEffectsByType(auraType);
     for (Unit::AuraEffectList::const_iterator itr = auras.begin(); itr != auras.end();)
     {
@@ -4611,15 +5115,22 @@ AuraApplication* Unit::_CreateAuraApplication(Aura* aura, uint8 effMask)
     return aurApp;
 }
 
+static bool ShouldWaitForCasterAuraState(Unit const* target, Aura const* aura)
+{
+    uint32 const casterAuraState = aura->GetSpellInfo()->CasterAuraState;
+    return casterAuraState && aura->IsPassive() && aura->GetOwner() == target &&
+        !target->HasAuraState(AuraStateType(casterAuraState));
+}
+
 void Unit::_ApplyAuraEffect(Aura* aura, uint8 effIndex)
 {
     ASSERT(aura);
     ASSERT(aura->HasEffect(effIndex));
     AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID());
     ASSERT(aurApp);
-    if (!aurApp->GetEffectMask())
+    if (!aurApp->_isApplied)
         _ApplyAura(aurApp, 1 << effIndex);
-    else
+    else if (!ShouldWaitForCasterAuraState(this, aura))
         aurApp->_HandleEffect(effIndex, true);
 }
 
@@ -4658,13 +5169,19 @@ void Unit::_ApplyAura(AuraApplication* aurApp, uint8 effMask)
     if (aurApp->GetRemoveMode())
         return;
 
+    aurApp->_isApplied = true;
     aura->HandleAuraSpecificMods(aurApp, caster, true, false);
 
-    // apply effects of the aura
-    for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+    // Passive spells gated by a caster aura state stay on the owner without
+    // active effects until ModifyAuraState activates that state.
+    if (!ShouldWaitForCasterAuraState(this, aura))
     {
-        if (effMask & 1 << i && (!aurApp->GetRemoveMode()))
-            aurApp->_HandleEffect(i, true);
+        // apply effects of the aura
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+        {
+            if (effMask & 1 << i && (!aurApp->GetRemoveMode()))
+                aurApp->_HandleEffect(i, true);
+        }
     }
 
     sScriptMgr->OnAuraApply(this, aura);
@@ -4813,9 +5330,9 @@ void Unit::_RemoveNoStackAurasDueToAura(Aura* aura, bool owned)
 void Unit::_RegisterAuraEffect(AuraEffect* aurEff, bool apply)
 {
     if (apply)
-        m_modAuras[aurEff->GetAuraType()].push_back(aurEff);
+        _modAuras.Add(aurEff->GetAuraType(), aurEff);
     else
-        m_modAuras[aurEff->GetAuraType()].erase(std::remove(m_modAuras[aurEff->GetAuraType()].begin(), m_modAuras[aurEff->GetAuraType()].end(), aurEff), m_modAuras[aurEff->GetAuraType()].end());
+        _modAuras.Remove(aurEff->GetAuraType(), aurEff);
 }
 
 // All aura base removes should go threw this function!
@@ -5196,16 +5713,37 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
                 // Xinef: if stealer has same aura
                 Aura* curAura = stealer->GetAura(aura->GetId());
                 if (!curAura || (!curAura->IsPermanent() && curAura->GetDuration() < (int32)dur))
-                    if (Aura* newAura = Aura::TryRefreshStackOrCreate(aura->GetSpellInfo(), effMask, stealer, nullptr, &baseDamage[0], nullptr, stealer->GetGUID()))
+                {
+                    bool refresh = false;
+                    if (Aura* newAura = Aura::TryRefreshStackOrCreate(aura->GetSpellInfo(), effMask, stealer, nullptr,
+                        &baseDamage[0], nullptr, stealer->GetGUID(), &refresh))
                     {
                         // created aura must not be single target aura,, so stealer won't loose it on recast
                         if (newAura->IsSingleTarget())
                             newAura->UnregisterSingleTarget();
 
-                        // Keep the original caster's amounts: recalculating them with the stealer as caster would apply
-                        // the stealer's spell mods and bonuses (e.g. Magic Attunement on a stolen Dampen Magic)
-                        newAura->SetLoadedState(int32(dur), int32(dur),
-                            stealCharge ? 1 : aura->GetCharges(), 1, 0, &damage[0]);
+                        if (refresh)
+                        {
+                            newAura->SetMaxDuration(int32(dur));
+                            newAura->SetDuration(int32(dur));
+                            newAura->SetCharges(stealCharge ? 1 : aura->GetCharges());
+                            // Keep the original caster's amounts: refresh recalculated them with the stealer as caster
+                            for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                            {
+                                if (AuraEffect* aurEff = newAura->GetEffect(i))
+                                {
+                                    aurEff->SetCanBeRecalculated(false);
+                                    aurEff->ChangeAmount(damage[i]);
+                                }
+                            }
+                        }
+                        else
+                        {
+                            // Keep the original caster's amounts: recalculating them with the stealer as caster would
+                            // apply the stealer's spell mods and bonuses (e.g. Magic Attunement on Dampen Magic)
+                            newAura->SetLoadedState(int32(dur), int32(dur),
+                                stealCharge ? 1 : aura->GetCharges(), 1, 0, &damage[0]);
+                        }
 
                         // Reset periodic timers so stolen HoTs tick properly
                         // For stolen auras we need fresh tick counters since no ticks have occurred yet
@@ -5215,6 +5753,7 @@ void Unit::RemoveAurasDueToSpellBySteal(uint32 spellId, ObjectGuid casterGUID, U
 
                         newAura->ApplyForTargets();
                     }
+                }
 
                 // Bring back the old aura's single target status even when no copy was made, else its caster could
                 // cast it on a second target. Only while the caster is reachable: Unit::_AddAura keeps flag and
@@ -5266,10 +5805,11 @@ void Unit::RemoveAurasDueToItemSpell(uint32 spellId, ObjectGuid castItemGuid)
 void Unit::RemoveAurasByType(AuraType auraType, ObjectGuid casterGUID, Aura* except, bool negative, bool positive)
 {
     // simple check if list is empty
-    if (m_modAuras[auraType].empty())
+    if (!HasAuraType(auraType))
         return;
 
-    for (AuraEffectList::iterator iter = m_modAuras[auraType].begin(); iter != m_modAuras[auraType].end();)
+    AuraEffectList const& auraList = GetAuraEffectsByType(auraType);
+    for (AuraEffectList::const_iterator iter = auraList.begin(); iter != auraList.end();)
     {
         Aura* aura = (*iter)->GetBase();
         AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID());
@@ -5281,7 +5821,7 @@ void Unit::RemoveAurasByType(AuraType auraType, ObjectGuid casterGUID, Aura* exc
             uint32 removedAuras = m_removedAurasCount;
             RemoveAura(aurApp);
             if (m_removedAurasCount > removedAuras)
-                iter = m_modAuras[auraType].begin();
+                iter = auraList.begin();
         }
     }
 }
@@ -5679,16 +6219,35 @@ void Unit::DelayOwnedAuras(uint32 spellId, ObjectGuid caster, int32 delaytime)
     }
 }
 
+static void HandleActiveAuraStatMods(Unit::AuraApplicationMap& appliedAuras, bool apply)
+{
+    for (auto const& entry : appliedAuras)
+    {
+        AuraApplication* aurApp = entry.second;
+        if (!aurApp->GetEffectMask())
+            continue;
+
+        Aura* aura = aurApp->GetBase();
+        ASSERT(!aura->IsRemoved());
+        for (uint8 eff = 0; eff < MAX_SPELL_EFFECTS; ++eff)
+        {
+            if (!aurApp->HasEffect(eff) || aura->IsRemoved())
+                continue;
+
+            if (AuraEffect* aurEff = aura->GetEffect(eff))
+                aurEff->HandleEffect(aurApp, AURA_EFFECT_HANDLE_STAT, apply);
+        }
+    }
+}
+
 void Unit::_RemoveAllAuraStatMods()
 {
-    for (AuraApplicationMap::iterator i = m_appliedAuras.begin(); i != m_appliedAuras.end(); ++i)
-        (*i).second->GetBase()->HandleAllEffects(i->second, AURA_EFFECT_HANDLE_STAT, false);
+    HandleActiveAuraStatMods(m_appliedAuras, false);
 }
 
 void Unit::_ApplyAllAuraStatMods()
 {
-    for (AuraApplicationMap::iterator i = m_appliedAuras.begin(); i != m_appliedAuras.end(); ++i)
-        (*i).second->GetBase()->HandleAllEffects(i->second, AURA_EFFECT_HANDLE_STAT, true);
+    HandleActiveAuraStatMods(m_appliedAuras, true);
 }
 
 AuraEffect* Unit::GetAuraEffect(uint32 spellId, uint8 effIndex, ObjectGuid caster) const
@@ -5832,36 +6391,30 @@ void Unit::GetDispellableAuraList(Unit* caster, uint32 dispelMask, DispelCharges
     Unit::VisibleAuraMap const* visibleAuras = GetVisibleAuras();
     for (Unit::VisibleAuraMap::const_iterator itr = visibleAuras->begin(); itr != visibleAuras->end(); ++itr)
     {
-        Aura* aura = itr->second->GetBase();
-
-        // don't try to remove passive auras
-        if (aura->IsPassive())
+        AuraApplication const* aurApp = itr->second;
+        if (!aurApp->CanBeDispelled(dispelMask))
             continue;
 
-        if (aura->GetSpellInfo()->GetDispelMask() & dispelMask)
+        Aura* aura = aurApp->GetBase();
+        if (aura->GetSpellInfo()->Dispel == DISPEL_MAGIC)
         {
-            if (aura->GetSpellInfo()->Dispel == DISPEL_MAGIC)
-            {
-                // do not remove positive auras if friendly target
-                //               negative auras if non-friendly target
-                if (itr->second->IsPositive() == positive)
-                    continue;
-            }
-
-            // Banish should only be dispelled by Mass Dispel
-            if (aura->GetSpellInfo()->Mechanic == MECHANIC_BANISH && !dispelSpell->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES))
-            {
+            // do not remove positive auras if friendly target
+            //               negative auras if non-friendly target
+            if (aurApp->IsPositive() == positive)
                 continue;
-            }
-
-            // The charges / stack amounts don't count towards the total number of auras that can be dispelled.
-            // Ie: A dispel on a target with 5 stacks of Winters Chill and a Polymorph has 1 / (1 + 1) -> 50% chance to dispell
-            // Polymorph instead of 1 / (5 + 1) -> 16%.
-            bool dispel_charges = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
-            uint8 charges = dispel_charges ? aura->GetCharges() : aura->GetStackAmount();
-            if (charges > 0)
-                dispelList.push_back(std::make_pair(aura, charges));
         }
+
+        // Banish should only be dispelled by Mass Dispel
+        if (aura->GetSpellInfo()->Mechanic == MECHANIC_BANISH && !dispelSpell->HasAttribute(SPELL_ATTR0_NO_IMMUNITIES))
+            continue;
+
+        // The charges / stack amounts don't count towards the total number of auras that can be dispelled.
+        // Ie: A dispel on a target with 5 stacks of Winters Chill and a Polymorph has 1 / (1 + 1) -> 50% chance to
+        // dispel Polymorph instead of 1 / (5 + 1) -> 16%.
+        bool dispel_charges = aura->GetSpellInfo()->HasAttribute(SPELL_ATTR7_DISPEL_REMOVES_CHARGES);
+        uint8 charges = dispel_charges ? aura->GetCharges() : aura->GetStackAmount();
+        if (charges > 0)
+            dispelList.push_back(std::make_pair(aura, charges));
     }
 }
 
@@ -5925,11 +6478,6 @@ bool Unit::HasAura(uint32 spellId, ObjectGuid casterGUID, ObjectGuid itemCasterG
     return false;
 }
 
-bool Unit::HasAuraType(AuraType auraType) const
-{
-    return (!m_modAuras[auraType].empty());
-}
-
 bool Unit::HasAuraTypeWithCaster(AuraType auratype, ObjectGuid caster) const
 {
     AuraEffectList const& mTotalAuraList = GetAuraEffectsByType(auratype);
@@ -5984,6 +6532,25 @@ bool Unit::HasAuraTypeWithTriggerSpell(AuraType auratype, uint32 triggerSpell) c
         {
             return true;
         }
+    }
+
+    return false;
+}
+
+bool Unit::TryConsumeClientPeriodicTrigger(uint32 triggerSpell)
+{
+    SpellInfo const* triggeredSpell = sSpellMgr->GetSpellInfo(triggerSpell);
+    if (!triggeredSpell || triggeredSpell->IsPassive())
+        return false;
+
+    if (!IsAlive() && !triggeredSpell->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD))
+        return false;
+
+    for (AuraEffect* aura : GetAuraEffectsByType(SPELL_AURA_PERIODIC_TRIGGER_SPELL_FROM_CLIENT))
+    {
+        if (aura->GetSpellInfo()->Effects[aura->GetEffIndex()].TriggerSpell == triggerSpell
+            && aura->TryConsumeClientPeriodicTrigger())
+            return true;
     }
 
     return false;
@@ -6058,7 +6625,8 @@ uint32 Unit::GetDiseasesByCaster(ObjectGuid casterGUID, uint8 mode)
     uint32 diseases = 0;
     for (uint8 index = 0; diseaseAuraTypes[index] != SPELL_AURA_NONE; ++index)
     {
-        for (AuraEffectList::iterator i = m_modAuras[diseaseAuraTypes[index]].begin(); i != m_modAuras[diseaseAuraTypes[index]].end();)
+        AuraEffectList const& auraList = GetAuraEffectsByType(diseaseAuraTypes[index]);
+        for (AuraEffectList::const_iterator i = auraList.begin(); i != auraList.end();)
         {
             // Get auras with disease dispel type by caster
             if ((*i)->GetSpellInfo()->Dispel == DISPEL_DISEASE
@@ -6069,7 +6637,7 @@ uint32 Unit::GetDiseasesByCaster(ObjectGuid casterGUID, uint8 mode)
                 if (mode == 1)
                 {
                     RemoveAura((*i)->GetId(), (*i)->GetCasterGUID());
-                    i = m_modAuras[diseaseAuraTypes[index]].begin();
+                    i = auraList.begin();
                     continue;
                 }
                 // used for glyph of scourge strike
@@ -6120,309 +6688,242 @@ uint32 Unit::GetDoTsByCaster(ObjectGuid casterGUID) const
 
 int32 Unit::GetTotalAuraModifier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const
 {
-    AuraEffectList const& mTotalAuraList = GetAuraEffectsByType(auraType);
-    if (mTotalAuraList.empty())
-        return 0;
-
-    std::map<SpellGroup, int32> sameEffectSpellGroup;
-    int32 modifier = 0;
-
-    for (AuraEffect const* aurEff : mTotalAuraList)
-    {
-        if (predicate(aurEff))
-        {
-            // Check if the Aura Effect has a the Same Effect Stack Rule and if so, use the highest amount of that SpellGroup
-            // If the Aura Effect does not have this Stack Rule, it returns false so we can add to the multiplier as usual
-            if (!sSpellMgr->AddSameEffectStackRuleSpellGroups(aurEff->GetSpellInfo(), static_cast<uint32>(auraType),
-                aurEff->GetMiscValue(), aurEff->GetAmount(), sameEffectSpellGroup))
-                modifier += aurEff->GetAmount();
-        }
-    }
-
-    // Add the highest of the Same Effect Stack Rule SpellGroups to the accumulator
-    for (auto const& [_, amount] : sameEffectSpellGroup)
-        modifier += amount;
-
-    return modifier;
+    return GetTotalAuraModifierImpl(this, auraType, predicate);
 }
 
 float Unit::GetTotalAuraMultiplier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const
 {
-    AuraEffectList const& mTotalAuraList = GetAuraEffectsByType(auraType);
-    if (mTotalAuraList.empty())
-        return 1.0f;
-
-    std::map<SpellGroup, int32> sameEffectSpellGroup;
-    float multiplier = 1.0f;
-
-    for (AuraEffect const* aurEff : mTotalAuraList)
-    {
-        if (predicate(aurEff))
-        {
-            // Check if the Aura Effect has a the Same Effect Stack Rule and if so, use the highest amount of that SpellGroup
-            // If the Aura Effect does not have this Stack Rule, it returns false so we can add to the multiplier as usual
-            if (!sSpellMgr->AddSameEffectStackRuleSpellGroups(aurEff->GetSpellInfo(), static_cast<uint32>(auraType),
-                aurEff->GetMiscValue(), aurEff->GetAmount(), sameEffectSpellGroup))
-                AddPct(multiplier, aurEff->GetAmount());
-        }
-    }
-
-    // Add the highest of the Same Effect Stack Rule SpellGroups to the multiplier
-    for (auto itr = sameEffectSpellGroup.begin(); itr != sameEffectSpellGroup.end(); ++itr)
-        AddPct(multiplier, itr->second);
-
-    return multiplier;
+    return GetTotalAuraMultiplierImpl(this, auraType, predicate);
 }
 
 int32 Unit::GetMaxPositiveAuraModifier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const
 {
-    AuraEffectList const& mTotalAuraList = GetAuraEffectsByType(auraType);
-    if (mTotalAuraList.empty())
-        return 0;
-
-    int32 modifier = 0;
-    for (AuraEffect const* aurEff : mTotalAuraList)
-    {
-        if (predicate(aurEff))
-            modifier = std::max(modifier, aurEff->GetAmount());
-    }
-
-    return modifier;
+    return GetMaxPositiveAuraModifierImpl(this, auraType, predicate);
 }
 
 int32 Unit::GetMaxNegativeAuraModifier(AuraType auraType, std::function<bool(AuraEffect const*)> const& predicate) const
 {
-    AuraEffectList const& mTotalAuraList = GetAuraEffectsByType(auraType);
-    if (mTotalAuraList.empty())
-        return 0;
-
-    int32 modifier = 0;
-    for (AuraEffect const* aurEff : mTotalAuraList)
-    {
-        if (predicate(aurEff))
-            modifier = std::min(modifier, aurEff->GetAmount());
-    }
-
-    return modifier;
+    return GetMaxNegativeAuraModifierImpl(this, auraType, predicate);
 }
 
 int32 Unit::GetTotalAuraModifier(AuraType auraType) const
 {
-    return GetTotalAuraModifier(auraType, [](AuraEffect const* /*aurEff*/) { return true; });
+    return GetTotalAuraModifierImpl(this, auraType, [](AuraEffect const* /*aurEff*/) { return true; });
 }
 
 float Unit::GetTotalAuraMultiplier(AuraType auraType) const
 {
-    return GetTotalAuraMultiplier(auraType, [](AuraEffect const* /*aurEff*/) { return true; });
+    return GetTotalAuraMultiplierImpl(this, auraType, [](AuraEffect const* /*aurEff*/) { return true; });
 }
 
 int32 Unit::GetMaxPositiveAuraModifier(AuraType auraType) const
 {
-    return GetMaxPositiveAuraModifier(auraType, [](AuraEffect const* /*aurEff*/) { return true; });
+    return GetMaxPositiveAuraModifierImpl(this, auraType, [](AuraEffect const* /*aurEff*/) { return true; });
 }
 
 int32 Unit::GetMaxNegativeAuraModifier(AuraType auraType) const
 {
-    return GetMaxNegativeAuraModifier(auraType, [](AuraEffect const* /*aurEff*/) { return true; });
+    return GetMaxNegativeAuraModifierImpl(this, auraType, [](AuraEffect const* /*aurEff*/) { return true; });
 }
 
 int32 Unit::GetTotalAuraModifierByMiscMask(AuraType auraType, uint32 miscMask) const
 {
-    return GetTotalAuraModifier(auraType, [miscMask](AuraEffect const* aurEff) -> bool
+    return GetTotalAuraModifierImpl(this, auraType, [miscMask](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() & miscMask) != 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() & miscMask) != 0;
     });
 }
 
 float Unit::GetTotalAuraMultiplierByMiscMask(AuraType auraType, uint32 miscMask) const
 {
-    return GetTotalAuraMultiplier(auraType, [miscMask](AuraEffect const* aurEff) -> bool
+    return GetTotalAuraMultiplierImpl(this, auraType, [miscMask](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() & miscMask) != 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() & miscMask) != 0;
     });
 }
 
 int32 Unit::GetMaxPositiveAuraModifierByMiscMask(AuraType auraType, uint32 miscMask, AuraEffect const* except /*= nullptr*/) const
 {
-    return GetMaxPositiveAuraModifier(auraType, [miscMask, except](AuraEffect const* aurEff) -> bool
+    return GetMaxPositiveAuraModifierImpl(this, auraType, [miscMask, except](AuraEffect const* aurEff) -> bool
     {
-        if (except != aurEff && (aurEff->GetMiscValue() & miscMask) != 0)
-            return true;
-        return false;
+        return except != aurEff && (aurEff->GetMiscValue() & miscMask) != 0;
     });
 }
 
 int32 Unit::GetMaxNegativeAuraModifierByMiscMask(AuraType auraType, uint32 miscMask) const
 {
-    return GetMaxNegativeAuraModifier(auraType, [miscMask](AuraEffect const* aurEff) -> bool
+    return GetMaxNegativeAuraModifierImpl(this, auraType, [miscMask](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() & miscMask) != 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() & miscMask) != 0;
     });
 }
 
 int32 Unit::GetTotalAuraModifierByMiscValue(AuraType auraType, int32 miscValue) const
 {
-    return GetTotalAuraModifier(auraType, [miscValue](AuraEffect const* aurEff) -> bool
+    return GetTotalAuraModifierImpl(this, auraType, [miscValue](AuraEffect const* aurEff) -> bool
     {
-        if (aurEff->GetMiscValue() == miscValue)
-            return true;
-        return false;
+        return aurEff->GetMiscValue() == miscValue;
     });
 }
 
 float Unit::GetTotalAuraMultiplierByMiscValue(AuraType auraType, int32 miscValue) const
 {
-    return GetTotalAuraMultiplier(auraType, [miscValue](AuraEffect const* aurEff) -> bool
+    return GetTotalAuraMultiplierImpl(this, auraType, [miscValue](AuraEffect const* aurEff) -> bool
     {
-        if (aurEff->GetMiscValue() == miscValue)
-            return true;
-        return false;
+        return aurEff->GetMiscValue() == miscValue;
     });
 }
 
 int32 Unit::GetMaxPositiveAuraModifierByMiscValue(AuraType auraType, int32 miscValue) const
 {
-    return GetMaxPositiveAuraModifier(auraType, [miscValue](AuraEffect const* aurEff) -> bool
+    return GetMaxPositiveAuraModifierImpl(this, auraType, [miscValue](AuraEffect const* aurEff) -> bool
     {
-        if (aurEff->GetMiscValue() == miscValue)
-            return true;
-        return false;
+        return aurEff->GetMiscValue() == miscValue;
     });
 }
 
 int32 Unit::GetMaxNegativeAuraModifierByMiscValue(AuraType auraType, int32 miscValue) const
 {
-    return GetMaxNegativeAuraModifier(auraType, [miscValue](AuraEffect const* aurEff) -> bool
+    return GetMaxNegativeAuraModifierImpl(this, auraType, [miscValue](AuraEffect const* aurEff) -> bool
     {
-        if (aurEff->GetMiscValue() == miscValue)
-            return true;
-        return false;
+        return aurEff->GetMiscValue() == miscValue;
     });
 }
 
 int32 Unit::GetTotalAuraModifierByAffectMask(AuraType auraType, SpellInfo const* affectedSpell) const
 {
-    return GetTotalAuraModifier(auraType, [affectedSpell](AuraEffect const* aurEff) -> bool
+    return GetTotalAuraModifierImpl(this, auraType, [affectedSpell](AuraEffect const* aurEff) -> bool
     {
-        if (aurEff->IsAffectedOnSpell(affectedSpell))
-            return true;
-        return false;
+        return aurEff->IsAffectedOnSpell(affectedSpell);
     });
 }
 
 float Unit::GetTotalAuraMultiplierByAffectMask(AuraType auraType, SpellInfo const* affectedSpell) const
 {
-    return GetTotalAuraMultiplier(auraType, [affectedSpell](AuraEffect const* aurEff) -> bool
+    return GetTotalAuraMultiplierImpl(this, auraType, [affectedSpell](AuraEffect const* aurEff) -> bool
     {
-        if (aurEff->IsAffectedOnSpell(affectedSpell))
-            return true;
-        return false;
+        return aurEff->IsAffectedOnSpell(affectedSpell);
     });
 }
 
 int32 Unit::GetMaxPositiveAuraModifierByAffectMask(AuraType auraType, SpellInfo const* affectedSpell) const
 {
-    return GetMaxPositiveAuraModifier(auraType, [affectedSpell](AuraEffect const* aurEff) -> bool
+    return GetMaxPositiveAuraModifierImpl(this, auraType, [affectedSpell](AuraEffect const* aurEff) -> bool
     {
-        if (aurEff->IsAffectedOnSpell(affectedSpell))
-            return true;
-        return false;
+        return aurEff->IsAffectedOnSpell(affectedSpell);
     });
 }
 
 int32 Unit::GetMaxNegativeAuraModifierByAffectMask(AuraType auraType, SpellInfo const* affectedSpell) const
 {
-    return GetMaxNegativeAuraModifier(auraType, [affectedSpell](AuraEffect const* aurEff) -> bool
+    return GetMaxNegativeAuraModifierImpl(this, auraType, [affectedSpell](AuraEffect const* aurEff) -> bool
     {
-        if (aurEff->IsAffectedOnSpell(affectedSpell))
-            return true;
-        return false;
+        return aurEff->IsAffectedOnSpell(affectedSpell);
     });
 }
 
-void Unit::UpdateResistanceBuffModsMod(SpellSchools school)
+namespace
 {
-    float modPos = 0.0f;
-    float modNeg = 0.0f;
-
-    // these auras are always positive
-    modPos = GetMaxPositiveAuraModifierByMiscMask(SPELL_AURA_MOD_RESISTANCE_EXCLUSIVE, 1 << school);
-    modPos += GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    // Adds up the changes of a base value. The client shows total - positive - negative as the base value.
+    struct BuffMods
     {
-        if ((aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() > 0)
-            return true;
-        return false;
+        void Add(float amount)
+        {
+            if (amount > 0.0f)
+                Positive += amount;
+            else if (amount < 0.0f)
+                Reduced = true;
+        }
+
+        // A reduction does not lower the positive part, the negative part is what is left to the total
+        [[nodiscard]] std::pair<int32, int32> Split(int32 base, int32 total) const
+        {
+            int32 const change = total - base;
+            int32 const positive = Reduced ? std::max(int32(Positive), change) : change;
+            return { positive, change - positive };
+        }
+
+        float Positive = 0.0f;
+        bool Reduced = false;
+    };
+}
+
+void Unit::UpdateResistanceBuffModsMod(SpellSchools school, float valueBeforePct)
+{
+    UnitMods const unitMod = static_cast<UnitMods>(UNIT_MOD_RESISTANCE_START + AsUnderlyingType(school));
+
+    // these auras are always positive, they are part of the base value
+    float const exclusive = GetMaxPositiveAuraModifierByMiscMask(SPELL_AURA_MOD_RESISTANCE_EXCLUSIVE, 1 << school)
+        * GetPctModifierValue(unitMod, BASE_PCT);
+
+    float const positive = GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    {
+        return (aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() > 0;
     });
 
-    modNeg = GetTotalAuraModifier(SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
+    float const negative = GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_RESISTANCE, [school](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() < 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() & (1 << school)) && aurEff->GetAmount() < 0;
     });
 
-    float factor = GetTotalAuraMultiplierByMiscMask(SPELL_AURA_MOD_RESISTANCE_PCT, 1 << school);
-    modPos *= factor;
-    modNeg *= factor;
+    BuffMods mods;
+    mods.Add(exclusive);
+    mods.Add(positive);
+    mods.Add(negative);
+    // no value is left below 0, a reduction by percent would count as positive there
+    mods.Add(std::max(valueBeforePct, 0.0f) * (GetPctModifierValue(unitMod, TOTAL_PCT) - 1.0f));
 
-    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + AsUnderlyingType(school), modPos);
-    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + AsUnderlyingType(school), modNeg);
+    int32 const base = int32(valueBeforePct - exclusive - positive - negative);
+    auto [modPos, modNeg] = mods.Split(base, GetInt32Value(UNIT_FIELD_RESISTANCES + AsUnderlyingType(school)));
+
+    // a pet has only one of them, the sum
+    if (IsPet())
+    {
+        int32 const change = modPos + modNeg;
+        modPos = std::max(change, 0);
+        modNeg = std::min(change, 0);
+    }
+
+    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSPOSITIVE + AsUnderlyingType(school), float(modPos));
+    SetFloatValue(UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + AsUnderlyingType(school), float(modNeg));
 }
 
 void Unit::UpdateStatBuffMod(Stats stat)
 {
-    float modPos = 0.0f;
-    float modNeg = 0.0f;
-    float factor = 0.0f;
-
     UnitMods const unitMod = static_cast<UnitMods>(UNIT_MOD_STAT_START + AsUnderlyingType(stat));
 
-    // includes value from items and enchantments
-    float modValue = GetFlatModifierValue(unitMod, BASE_VALUE);
-    if (modValue > 0.f)
-        modPos += modValue;
-    else
-        modNeg += modValue;
+    float const items = GetFlatModifierValue(unitMod, BASE_VALUE);
+    float const basePct = GetPctModifierValue(unitMod, BASE_PCT);
 
-    modPos += GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
+    float const positive = GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() > 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() > 0;
     });
 
-    modNeg += GetTotalAuraModifier(SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
+    float const negative = GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_STAT, [stat](AuraEffect const* aurEff) -> bool
     {
-        if ((aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() < 0)
-            return true;
-        return false;
+        return (aurEff->GetMiscValue() < 0 || aurEff->GetMiscValue() == stat) && aurEff->GetAmount() < 0;
     });
 
-    factor = GetTotalAuraMultiplier(SPELL_AURA_MOD_PERCENT_STAT, [stat](AuraEffect const* aurEff) -> bool
-    {
-        if (aurEff->GetMiscValue() == -1 || aurEff->GetMiscValue() == stat)
-            return true;
-        return false;
-    });
+    // auras, gems and enchantments
+    float const flat = GetFlatModifierValue(unitMod, TOTAL_VALUE);
 
-    factor *= GetTotalAuraMultiplier(SPELL_AURA_MOD_TOTAL_STAT_PERCENTAGE, [stat](AuraEffect const* aurEff) -> bool
-    {
-        if (aurEff->GetMiscValue() == -1 || aurEff->GetMiscValue() == stat)
-            return true;
-        return false;
-    });
+    // same order as in GetTotalStatValue
+    float const withItems = GetCreateStat(stat) + items;
+    float const beforeTotalPct = withItems * basePct + flat;
 
-    modPos *= factor;
-    modNeg *= factor;
+    // no value is left below 0, a reduction by percent would count as positive there
+    BuffMods mods;
+    mods.Add(items);
+    mods.Add(std::max(withItems, 0.0f) * (basePct - 1.0f));
+    mods.Add(positive);
+    mods.Add(negative);
+    mods.Add(flat - positive - negative);
+    mods.Add(std::max(beforeTotalPct, 0.0f) * (GetPctModifierValue(unitMod, TOTAL_PCT) - 1.0f));
 
-    SetFloatValue(UNIT_FIELD_POSSTAT0 + AsUnderlyingType(stat), modPos);
-    SetFloatValue(UNIT_FIELD_NEGSTAT0 + AsUnderlyingType(stat), modNeg);
+    auto const [modPos, modNeg] = mods.Split(int32(GetCreateStat(stat)), int32(GetStat(stat)));
+    SetFloatValue(UNIT_FIELD_POSSTAT0 + AsUnderlyingType(stat), float(modPos));
+    SetFloatValue(UNIT_FIELD_NEGSTAT0 + AsUnderlyingType(stat), float(modNeg));
 }
 
 void Unit::_RegisterDynObject(DynamicObject* dynObj)
@@ -6611,39 +7112,7 @@ void Unit::RemoveAllGameObjects()
     }
 }
 
-void Unit::SendSpellNonMeleeReflectLog(SpellNonMeleeDamage* log, Unit* attacker)
-{
-    // Xinef: function for players only, placed in unit because of cosmetics
-    if (!IsPlayer())
-        return;
-
-    WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1)); // we guess size
-    // If we are in cheat mode we swap absorb with damage and set damage to 0, this way we can still debug damage but our HP bar will not drop
-    uint32 damage = log->damage;
-    uint32 absorb = log->absorb;
-    if (log->target->IsPlayer() && log->target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
-    {
-        absorb = damage;
-        damage = 0;
-    }
-    data << log->target->GetPackGUID();
-    data << attacker->GetPackGUID();
-    data << uint32(log->spellInfo->Id);
-    data << uint32(damage);                                 // damage amount
-    int32 overkill = damage - log->target->GetHealth();
-    data << uint32(overkill > 0 ? overkill : 0);            // overkill
-    data << uint8 (log->schoolMask);                        // damage school
-    data << uint32(absorb);                                 // AbsorbedDamage
-    data << uint32(log->resist);                            // resist
-    data << uint8 (log->physicalLog);                       // if 1, then client show spell name (example: %s's ranged shot hit %s for %u school or %s suffers %u school damage from %s's spell_name
-    data << uint8 (log->unused);                            // unused
-    data << uint32(log->blocked);                           // blocked
-    data << uint32(log->HitInfo);
-    data << uint8 (0);                                      // flag to use extend data
-    ToPlayer()->SendDirectMessage(&data);
-}
-
-void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log)
+void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log, Unit* reflector /*= nullptr*/)
 {
     WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1)); // we guess size
     //IF we are in cheat mode we swap absorb with damage and set damage to 0, this way we can still debug damage but our hp bar will not drop
@@ -6655,7 +7124,7 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log)
         damage = 0;
     }
     data << log->target->GetPackGUID();
-    data << log->attacker->GetPackGUID();
+    data << (reflector ? reflector : log->attacker)->GetPackGUID();
     data << uint32(log->spellInfo->Id);
     data << uint32(damage);                                 // damage amount
     int32 overkill = damage - log->target->GetHealth();
@@ -6663,10 +7132,11 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log)
     data << uint8 (log->schoolMask);                        // damage school
     data << uint32(absorb);                                 // AbsorbedDamage
     data << uint32(log->resist);                            // resist
-    data << uint8 (log->physicalLog);                       // if 1, then client show spell name (example: %s's ranged shot hit %s for %u school or %s suffers %u school damage from %s's spell_name
+    data << uint8 (log->periodicLog);                       // if 1, the client logs periodic damage, else a direct hit
     data << uint8 (log->unused);                            // unused
     data << uint32(log->blocked);                           // blocked
-    data << uint32(log->HitInfo);
+    // The client logs the target as the attacker, but shows the damage number to the reflecting player
+    data << uint32(log->HitInfo | (reflector ? SPELL_HIT_TYPE_VICTIM_IS_ATTACKER : 0));
     data << uint8(log->HitInfo & (SPELL_HIT_TYPE_CRIT_DEBUG | SPELL_HIT_TYPE_HIT_DEBUG | SPELL_HIT_TYPE_ATTACK_TABLE_DEBUG));
     //if (log->HitInfo & SPELL_HIT_TYPE_CRIT_DEBUG)
     //{
@@ -6688,15 +7158,21 @@ void Unit::SendSpellNonMeleeDamageLog(SpellNonMeleeDamage* log)
     //    data << float(log->CrushChance);
     //}
     SendMessageToSet(&data, true);
+
+    // The reflecting player may not see the caster, e.g. the owner of a trap
+    if (reflector && reflector->IsPlayer() && !reflector->ToPlayer()->HaveAtClient(this))
+        reflector->ToPlayer()->SendDirectMessage(&data);
 }
 
-void Unit::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 Damage, SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool PhysicalDamage, uint32 Blocked, bool CriticalHit /*= false*/, bool Split /*= false*/)
+void Unit::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 Damage,
+    SpellSchoolMask damageSchoolMask, uint32 AbsorbedDamage, uint32 Resist, bool isPeriodic, uint32 Blocked,
+    bool CriticalHit /*= false*/, bool Split /*= false*/)
 {
     SpellNonMeleeDamage log(this, target, spellInfo, damageSchoolMask);
     log.damage = Damage;
     log.absorb = AbsorbedDamage;
     log.resist = Resist;
-    log.physicalLog = PhysicalDamage;
+    log.periodicLog = isPeriodic;
     log.blocked = Blocked;
     log.HitInfo = 0;
     if (CriticalHit)
@@ -6737,6 +7213,12 @@ void Unit::ProcSkillsAndAuras(Unit* actor, Unit* victim, uint32 procAttacker, ui
             spellTypeMask = PROC_SPELL_TYPE_HEAL;
         else if (damageInfo && (damageInfo->GetDamage() || damageInfo->GetAbsorb()))
             spellTypeMask = PROC_SPELL_TYPE_DAMAGE;
+        else if (procSpellInfo &&
+                 (procExtra & (PROC_HIT_DODGE | PROC_HIT_PARRY | PROC_HIT_BLOCK)))
+        {
+            // Avoided and fully blocked abilities deal no damage or heal of their own
+            spellTypeMask = PROC_SPELL_TYPE_MASK_ALL;
+        }
         else if (procSpellInfo)
             spellTypeMask = PROC_SPELL_TYPE_NO_DMG_HEAL;
 
@@ -6810,13 +7292,13 @@ void Unit::SendSpellDamageResist(Unit* target, uint32 spellId)
     SendMessageToSet(&data, true);
 }
 
-void Unit::SendSpellDamageImmune(Unit* target, uint32 spellId)
+void Unit::SendSpellDamageImmune(Unit* target, uint32 spellId, bool isPeriodic /*= false*/)
 {
     WorldPacket data(SMSG_SPELLORDAMAGE_IMMUNE, 8 + 8 + 4 + 1);
     data << GetGUID();
     data << target->GetGUID();
     data << uint32(spellId);
-    data << uint8(0); // bool - log format: 0-default, 1-debug
+    data << uint8(isPeriodic); // logged as SPELL_PERIODIC_MISSED, else as DAMAGE_SHIELD_MISSED
     SendMessageToSet(&data, true);
 }
 
@@ -6833,10 +7315,27 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         tmpAbsorb[i] = damageInfo->damages[i].absorb;
         if (damageInfo->target->IsPlayer() && damageInfo->target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
         {
-            tmpAbsorb[i] = tmpDamage[i];
+            tmpAbsorb[i] += tmpDamage[i];
             tmpDamage[i] = 0;
         }
     }
+
+    // The client logs a hit without damage only when it is flagged as fully absorbed or resisted, and reads the
+    // amounts only when a flag is set, so the flags follow the totals of both damage parts
+    uint32 const totalDamage = tmpDamage[0] + tmpDamage[1];
+    uint32 const totalAbsorb = tmpAbsorb[0] + tmpAbsorb[1];
+    uint32 const totalResist = damageInfo->damages[0].resist + damageInfo->damages[1].resist;
+    uint32 hitInfo = damageInfo->HitInfo &
+        ~(HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB | HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST);
+    if (totalAbsorb)
+        hitInfo |= totalDamage ? HITINFO_PARTIAL_ABSORB : HITINFO_FULL_ABSORB;
+
+    if (totalResist)
+        hitInfo |= totalDamage || totalAbsorb ? HITINFO_PARTIAL_RESIST : HITINFO_FULL_RESIST;
+
+    // The victim does not flinch from a fully absorbed swing
+    if (hitInfo & HITINFO_FULL_ABSORB)
+        hitInfo &= ~HITINFO_AFFECTS_VICTIM;
 
     uint32 count = 1;
     if (tmpDamage[1] || tmpAbsorb[1] || damageInfo->damages[1].resist)
@@ -6846,11 +7345,11 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
 
     std::size_t const maxsize = 4 + 5 + 5 + 4 + 4 + 1 + count * (4 + 4 + 4 + 4 + 4) + 1 + 4 + 4 + 4 + 4 + 4 * 12;
     WorldPacket data(SMSG_ATTACKERSTATEUPDATE, maxsize);            // we guess size
-    data << uint32(damageInfo->HitInfo);
+    data << uint32(hitInfo);
     data << damageInfo->attacker->GetPackGUID();
     data << damageInfo->target->GetPackGUID();
-    data << uint32(tmpDamage[0] + tmpDamage[1]);                    // Full damage
-    int32 overkill = tmpDamage[0] + tmpDamage[1] - damageInfo->target->GetHealth();
+    data << uint32(totalDamage);                                    // Full damage
+    int32 overkill = totalDamage - damageInfo->target->GetHealth();
     data << uint32(overkill < 0 ? 0 : overkill);                    // Overkill
     data << uint8(count);                                           // Sub damage count
 
@@ -6861,7 +7360,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         data << uint32(tmpDamage[i]);                               // Sub Damage
     }
 
-    if (damageInfo->HitInfo & (HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB))
+    if (hitInfo & (HITINFO_FULL_ABSORB | HITINFO_PARTIAL_ABSORB))
     {
         for (uint32 i = 0; i < count; ++i)
         {
@@ -6869,7 +7368,7 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         }
     }
 
-    if (damageInfo->HitInfo & (HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST))
+    if (hitInfo & (HITINFO_FULL_RESIST | HITINFO_PARTIAL_RESIST))
     {
         for (uint32 i = 0; i < count; ++i)
         {
@@ -6879,16 +7378,16 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
 
     data << uint8(damageInfo->TargetState);
     data << uint32(0);  // Unknown attackerstate
-    data << uint32(0);  // Melee spellid
+    data << uint32(damageInfo->meleeSpellId);
 
-    if (damageInfo->HitInfo & HITINFO_BLOCK)
+    if (hitInfo & HITINFO_BLOCK)
         data << uint32(damageInfo->blocked_amount);
 
-    if (damageInfo->HitInfo & HITINFO_RAGE_GAIN)
+    if (hitInfo & HITINFO_RAGE_GAIN)
         data << uint32(damageInfo->rageGained);
 
     //! Probably used for debugging purposes, as it is not known to appear on retail servers
-    if (damageInfo->HitInfo & HITINFO_DEBUG)
+    if (hitInfo & HITINFO_DEBUG)
     {
         data << uint32(0);
         data << float(0);
@@ -6904,6 +7403,61 @@ void Unit::SendAttackStateUpdate(CalcDamageInfo* damageInfo)
         data << uint32(0);
     }
 
+    SendMessageToSet(&data, true);
+}
+
+// A swing without damage of its own. The client clears its melee error text and lets the victim react to it
+void Unit::SendReplacedMeleeSwing(Unit* victim, Spell* meleeSpell)
+{
+    TargetInfo const* spellTarget = meleeSpell->GetTargetInfo(victim->GetGUID());
+    SpellMissInfo const missInfo = spellTarget ? spellTarget->missCondition : SPELL_MISS_NONE;
+
+    CalcDamageInfo info{};
+    info.attacker = this;
+    info.target = victim;
+    info.damages[0].damageSchoolMask = GetMeleeDamageSchoolMask();
+    info.meleeSpellId = meleeSpell->GetSpellInfo()->Id;
+    info.HitInfo = HITINFO_AFFECTS_VICTIM | HITINFO_NO_FLOATING_TEXT | HITINFO_NO_ANIMATION;
+    info.TargetState = VICTIMSTATE_HIT;
+    switch (missInfo)
+    {
+        case SPELL_MISS_NONE:
+            if (spellTarget && spellTarget->crit)
+                info.HitInfo |= HITINFO_CRITICALHIT;
+            break;
+        case SPELL_MISS_MISS:
+            // A magic class spell misses on its own, not with the swing
+            if (meleeSpell->GetSpellInfo()->DmgClass == SPELL_DAMAGE_CLASS_MELEE)
+            {
+                info.HitInfo = HITINFO_MISS | HITINFO_NO_ANIMATION;
+                info.TargetState = VICTIMSTATE_INTACT;
+            }
+            break;
+        case SPELL_MISS_DODGE:
+            info.TargetState = VICTIMSTATE_DODGE;
+            break;
+        case SPELL_MISS_PARRY:
+            info.TargetState = VICTIMSTATE_PARRY;
+            break;
+        case SPELL_MISS_EVADE:
+            info.TargetState = VICTIMSTATE_EVADES;
+            break;
+        case SPELL_MISS_IMMUNE:
+        case SPELL_MISS_IMMUNE2:
+            info.HitInfo &= ~HITINFO_AFFECTS_VICTIM;
+            info.TargetState = VICTIMSTATE_IS_IMMUNE;
+            break;
+        default:
+            break;
+    }
+
+    SendAttackStateUpdate(&info);
+}
+
+void Unit::SendAutoRepeatCancel(Unit* target)
+{
+    WorldPacket data(SMSG_CANCEL_AUTO_REPEAT, target->GetPackGUID().size());
+    data << target->GetPackGUID();
     SendMessageToSet(&data, true);
 }
 
@@ -7309,6 +7863,9 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
                 if (!HasUnitState(UNIT_STATE_MELEE_ATTACKING))
                 {
                     AddUnitState(UNIT_STATE_MELEE_ATTACKING);
+                    if (Player* player = ToPlayer())
+                        player->ResetSwingErrorMsg();
+
                     SendMeleeAttackStart(victim);
                     return true;
                 }
@@ -7376,7 +7933,11 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
 
         if (!IsControlledByPlayer())
         {
-            creature->SendAIReaction(AI_REACTION_HOSTILE);
+            creature->SendAggroReaction();
+
+            // On a creature this flag means that it attacks, being in combat is not enough
+            if (GetVictim())
+                SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
             /// @todo: Implement aggro range, detection range and assistance range templates
             if (!(creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_DONT_CALL_ASSISTANCE)))
@@ -7395,7 +7956,12 @@ bool Unit::Attack(Unit* victim, bool meleeAttack)
         setAttackTimer(OFF_ATTACK, std::max(getAttackTimer(OFF_ATTACK), getAttackTimer(BASE_ATTACK) + int32(CalculatePct(GetFloatValue(UNIT_FIELD_BASEATTACKTIME), 50))));
 
     if (meleeAttack)
+    {
+        if (Player* player = ToPlayer())
+            player->ResetSwingErrorMsg();
+
         SendMeleeAttackStart(victim);
+    }
 
     return true;
 }
@@ -7420,6 +7986,7 @@ bool Unit::AttackStop()
     ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
 
     InterruptSpell(CURRENT_MELEE_SPELL);
+    ClearCreatureAttackingFlag();
 
     // reset only at real combat stop
     if (Creature* creature = ToCreature())
@@ -7503,6 +8070,10 @@ void Unit::UpdatePetCombatState()
 {
     ASSERT(!IsPet()); // player pets do not use UNIT_FLAG_PET_IN_COMBAT for this purpose
 
+    // On a creature the flag shows its own attack only
+    if (IsCreature() && !IsControlledByPlayer())
+        return;
+
     bool state = false;
     for (Unit* minion : m_Controlled)
         if (minion->IsInCombat())
@@ -7517,8 +8088,16 @@ void Unit::UpdatePetCombatState()
         RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 }
 
+// A creature keeps the flag while it has no target for a moment (stun, fear), until it is out of combat
+void Unit::ClearCreatureAttackingFlag()
+{
+    if (IsCreature() && !IsControlledByPlayer() && !GetVictim() && !IsInCombat())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+}
+
 void Unit::AtExitCombat()
 {
+    ClearCreatureAttackingFlag();
     RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LEAVE_COMBAT);
     sScriptMgr->OnUnitExitCombat(this);
 }
@@ -7558,12 +8137,22 @@ void Unit::ModifyAuraState(AuraStateType flag, bool apply)
             Unit::AuraMap& tAuras = GetOwnedAuras();
             for (Unit::AuraMap::iterator itr = tAuras.begin(); itr != tAuras.end(); ++itr)
             {
-                if ((*itr).second->IsRemoved())
+                Aura* aura = itr->second;
+                if (aura->IsRemoved() || !aura->IsPassive())
                     continue;
 
-                if ((*itr).second->GetSpellInfo()->CasterAuraState == flag )
-                    if (AuraApplication* aurApp = (*itr).second->GetApplicationOfTarget(GetGUID()))
-                        (*itr).second->HandleAllEffects(aurApp, AURA_EFFECT_HANDLE_REAL, true);
+                if (aura->GetSpellInfo()->CasterAuraState == flag)
+                {
+                    if (AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID()))
+                    {
+                        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                        {
+                            if ((aurApp->GetEffectsToApply() & (1 << i)) && !aurApp->HasEffect(i) &&
+                                !aurApp->GetRemoveMode() && !aura->IsRemoved() && aura->HasEffect(i))
+                                aurApp->_HandleEffect(i, true);
+                        }
+                    }
+                }
             }
         }
     }
@@ -7572,15 +8161,23 @@ void Unit::ModifyAuraState(AuraStateType flag, bool apply)
         if (HasFlag(UNIT_FIELD_AURASTATE, 1 << (flag - 1)))
         {
             RemoveFlag(UNIT_FIELD_AURASTATE, 1 << (flag - 1));
-
-            if (flag != AURA_STATE_ENRAGE)                  // enrage aura state triggering continues auras
+            Unit::AuraMap& tAuras = GetOwnedAuras();
+            for (Unit::AuraMap::iterator itr = tAuras.begin(); itr != tAuras.end(); ++itr)
             {
-                Unit::AuraMap& tAuras = GetOwnedAuras();
-                for (Unit::AuraMap::iterator itr = tAuras.begin(); itr != tAuras.end(); ++itr)
+                Aura* aura = itr->second;
+                if (aura->IsRemoved() || !aura->IsPassive())
+                    continue;
+
+                if (aura->GetSpellInfo()->CasterAuraState == flag)
                 {
-                    if ((*itr).second->GetSpellInfo()->CasterAuraState == flag )
-                        if (AuraApplication* aurApp = (*itr).second->GetApplicationOfTarget(GetGUID()))
-                            (*itr).second->HandleAllEffects(aurApp, AURA_EFFECT_HANDLE_REAL, false);
+                    if (AuraApplication* aurApp = aura->GetApplicationOfTarget(GetGUID()))
+                    {
+                        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+                        {
+                            if (aurApp->HasEffect(i) && !aurApp->GetRemoveMode() && !aura->IsRemoved())
+                                aurApp->_HandleEffect(i, false);
+                        }
+                    }
                 }
             }
         }
@@ -7649,6 +8246,12 @@ void Unit::SetOwnerGUID(ObjectGuid owner)
     player->SendDirectMessage(&packet);
 
     RemoveFieldNotifyFlag(UF_FLAG_OWNER);
+}
+
+uint8 Unit::GetLevelForAuraRank() const
+{
+    Unit const* owner = GetOwner();
+    return owner ? owner->GetLevel() : GetLevel();
 }
 
 Unit* Unit::GetOwner() const
@@ -7812,10 +8415,8 @@ void Unit::SetMinion(Minion* minion, bool apply)
             AddGuidValue(UNIT_FIELD_SUMMON, minion->GetGUID());
         }
 
-        if (minion->m_Properties && minion->m_Properties->Type == SUMMON_TYPE_MINIPET)
-        {
+        if (minion->m_Properties && minion->m_Properties->Slot == SUMMON_SLOT_MINIPET)
             SetCritterGUID(minion->GetGUID());
-        }
 
         // PvP, FFAPvP
         minion->SetByteValue(UNIT_FIELD_BYTES_2, 1, GetByteValue(UNIT_FIELD_BYTES_2, 1));
@@ -7861,7 +8462,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
 
         m_Controlled.erase(minion);
 
-        if (minion->m_Properties && minion->m_Properties->Type == SUMMON_TYPE_MINIPET)
+        if (minion->m_Properties && minion->m_Properties->Slot == SUMMON_SLOT_MINIPET)
         {
             if (GetCritterGUID() == minion->GetGUID())
                 SetCritterGUID(ObjectGuid::Empty);
@@ -7882,7 +8483,10 @@ void Unit::SetMinion(Minion* minion, bool apply)
 
             // xinef: clear spell book
             if (m_Controlled.empty())
+            {
+                ToPlayer()->SendDirectMessage(WorldPackets::Pet::PetGUIDs().Write());
                 ToPlayer()->SendRemoveControlBar();
+            }
         }
 
         //if (minion->HasUnitTypeMask(UNIT_MASK_GUARDIAN))
@@ -7890,6 +8494,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
             if (RemoveGuidValue(UNIT_FIELD_SUMMON, minion->GetGUID()))
             {
                 // Check if there is another minion
+                bool hasOtherMinion = false;
                 for (ControlSet::iterator itr = m_Controlled.begin(); itr != m_Controlled.end(); ++itr)
                 {
                     // do not use this check, creature do not have charm guid
@@ -7909,6 +8514,7 @@ void Unit::SetMinion(Minion* minion, bool apply)
                     if (!(*itr)->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
                         continue;
 
+                    hasOtherMinion = true;
                     if (AddGuidValue(UNIT_FIELD_SUMMON, (*itr)->GetGUID()))
                     {
                         // show another pet bar if there is no charm bar
@@ -7922,6 +8528,18 @@ void Unit::SetMinion(Minion* minion, bool apply)
                     }
                     break;
                 }
+
+                // Totems and critters have no bar
+                if (!hasOtherMinion && !m_Controlled.empty() && IsPlayer() && !GetCharmGUID())
+                {
+                    ToPlayer()->SendDirectMessage(WorldPackets::Pet::PetGUIDs().Write());
+                    ToPlayer()->SendRemoveControlBar();
+                }
+            }
+            else if (IsPlayer() && !GetCharmGUID() && minion->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
+            {
+                if (Unit* first = GetFirstControlled(); first && first->GetEntry() == minion->GetEntry())
+                    ToPlayer()->SendPetGUIDs();
             }
         }
     }
@@ -8319,16 +8937,18 @@ void Unit::SendEnergizeSpellLog(Unit* victim, uint32 spellID, uint32 damage, Pow
     SendMessageToSet(&data, true);
 }
 
-void Unit::EnergizeBySpell(Unit* victim, uint32 spellID, uint32 damage, Powers powerType)
+void Unit::EnergizeBySpell(Unit* victim, uint32 spellID, uint32 damage, Powers powerType, bool sendLog /*= true*/)
 {
-    victim->ModifyPower(powerType, damage, false);
+    // The client updates the power from the energize log, so without the log it needs a power update
+    int32 const gain = victim->ModifyPower(powerType, damage, !sendLog);
 
     // Happiness is internal hunter pet state, not combat assistance — energizing it must not generate threat
     if (powerType != POWER_HAPPINESS)
         if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(spellID))
-            victim->GetThreatMgr().ForwardThreatForAssistingMe(this, float(damage) / 2.0f, spellInfo, true);
+            victim->GetThreatMgr().ForwardThreatForAssistingMe(this, float(gain) / 2.0f, spellInfo, true);
 
-    SendEnergizeSpellLog(victim, spellID, damage, powerType);
+    if (sendLog)
+        SendEnergizeSpellLog(victim, spellID, damage, powerType);
 }
 
 float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, DamageEffectType damagetype)
@@ -8359,7 +8979,7 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
     // Done total percent damage auras
     float DoneTotalMod = 1.0f;
 
-    DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, [spellProto, this, damagetype](AuraEffect const* aurEff)
+    DoneTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, [spellProto, this, damagetype](AuraEffect const* aurEff)
     {
         // prevent apply mods from weapon specific case to non weapon specific spells (Example: thunder clap and two-handed weapon specialization)
         if (spellProto->EquippedItemClass == -1 && aurEff->GetSpellInfo()->EquippedItemClass != -1 &&
@@ -8384,13 +9004,13 @@ float Unit::SpellPctDamageModsDone(Unit* victim, SpellInfo const* spellProto, Da
     });
 
     uint32 creatureTypeMask = victim->GetCreatureTypeMask();
-    DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_DONE_VERSUS, [creatureTypeMask, spellProto, damagetype, this](AuraEffect const* aurEff)
+    DoneTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_DONE_VERSUS, [creatureTypeMask, spellProto, damagetype, this](AuraEffect const* aurEff)
     {
         return creatureTypeMask & aurEff->GetMiscValue() && spellProto->ValidateAttribute6SpellDamageMods(this, aurEff, damagetype == DOT);
     });
 
     // bonus against aurastate
-    DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_DONE_VERSUS_AURASTATE, [victim, spellProto, damagetype, this](AuraEffect const* aurEff)
+    DoneTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_DONE_VERSUS_AURASTATE, [victim, spellProto, damagetype, this](AuraEffect const* aurEff)
     {
         return victim->HasAuraState(AuraStateType(aurEff->GetMiscValue())) && spellProto->ValidateAttribute6SpellDamageMods(this, aurEff, damagetype == DOT);
     });
@@ -8704,7 +9324,7 @@ uint32 Unit::SpellDamageBonusDone(Unit* victim, SpellInfo const* spellProto, uin
     // done scripted mod (take it from owner)
     Unit* owner = GetOwner() ? GetOwner() : this;
     int32 DoneAdvertisedBenefit = 0;
-    DoneAdvertisedBenefit += owner->GetTotalAuraModifier(SPELL_AURA_OVERRIDE_CLASS_SCRIPTS, [spellProto](AuraEffect const* aurEff)
+    DoneAdvertisedBenefit += GetTotalAuraModifierImpl(owner, SPELL_AURA_OVERRIDE_CLASS_SCRIPTS, [spellProto](AuraEffect const* aurEff)
     {
         if (!aurEff->IsAffectedOnSpell(spellProto))
             return false;
@@ -8850,7 +9470,7 @@ uint32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, ui
     // From caster spells
     if (caster)
     {
-        TakenTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_FROM_CASTER, [caster, spellProto](AuraEffect const* aurEff) -> bool
+        TakenTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_FROM_CASTER, [caster, spellProto](AuraEffect const* aurEff) -> bool
         {
             if (aurEff->GetCasterGUID() == caster->GetGUID() && aurEff->IsAffectedOnSpell(spellProto))
                 return true;
@@ -8901,14 +9521,9 @@ uint32 Unit::SpellDamageBonusTaken(Unit* caster, SpellInfo const* spellProto, ui
     if (TakenAdvertisedBenefit)
     {
         if (coeff <= 0.0f)
-        {
-            if (caster)
-                coeff = caster->CalculateDefaultCoefficient(spellProto, damagetype) * int32(stack);
-            else
-                coeff = CalculateDefaultCoefficient(spellProto, damagetype) * int32(stack);
-        }
+            coeff = (caster ? caster : this)->CalculateDefaultCoefficient(spellProto, damagetype);
 
-        float factorMod = CalculateLevelPenalty(spellProto) * stack;
+        float factorMod = (caster ? caster->CalculateLevelPenalty(spellProto) : 1.0f) * stack;
         TakenTotal += int32(TakenAdvertisedBenefit * coeff * factorMod);
     }
 
@@ -8972,7 +9587,7 @@ float Unit::processDummyAuras(float TakenTotalMod) const
 
 int32 Unit::SpellBaseDamageBonusDone(SpellSchoolMask schoolMask)
 {
-    int32 DoneAdvertisedBenefit = GetTotalAuraModifier(SPELL_AURA_MOD_DAMAGE_DONE, [schoolMask](AuraEffect const* aurEff)
+    int32 DoneAdvertisedBenefit = GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_DAMAGE_DONE, [schoolMask](AuraEffect const* aurEff)
     {
        return aurEff->GetMiscValue() & schoolMask &&
                 // -1 == any item class (not wand then)
@@ -9006,7 +9621,7 @@ int32 Unit::SpellBaseDamageBonusDone(SpellSchoolMask schoolMask)
 
 int32 Unit::SpellBaseDamageBonusTaken(SpellSchoolMask schoolMask, bool isDoT)
 {
-    return GetTotalAuraModifier(SPELL_AURA_MOD_DAMAGE_TAKEN, [schoolMask, isDoT](AuraEffect const* aurEff)
+    return GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_DAMAGE_TAKEN, [schoolMask, isDoT](AuraEffect const* aurEff)
     {
         return (aurEff->GetMiscValue() & schoolMask) != 0
             // Xinef: if we have DoT damage type and aura has charges, check if it affects DoTs
@@ -9207,7 +9822,7 @@ float Unit::SpellTakenCritChance(Unit const* caster, SpellInfo const* spellProto
                             if (spellProto->SpellFamilyFlags[0] & 0x40000000)
                             {
                                 // Sacred Shield
-                                if (AuraEffect const* aura = GetAuraEffect(58597, 1, GetGUID()))
+                                if (AuraEffect const* aura = GetAuraEffect(58597, 1, caster->GetGUID()))
                                     crit_chance += aura->GetAmount();
                                 break;
                             }
@@ -9308,7 +9923,7 @@ float Unit::SpellTakenCritChance(Unit const* caster, SpellInfo const* spellProto
 
     if (caster)
     {
-        crit_chance += GetTotalAuraModifier(SPELL_AURA_MOD_CRIT_CHANCE_FOR_CASTER, [caster](AuraEffect const* aurEff)
+        crit_chance += GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_CRIT_CHANCE_FOR_CASTER, [caster](AuraEffect const* aurEff)
         {
             return caster->GetGUID() == aurEff->GetCasterGUID();
         });
@@ -9686,11 +10301,12 @@ uint32 Unit::SpellHealingBonusTaken(Unit* caster, SpellInfo const* spellProto, u
     if (TakenAdvertisedBenefit)
     {
         float TakenCoeff = 0.0f;
+        // Healing coefficient: (Cast Time / 3.5) * 1.88
         if (coeff <= 0)
-            coeff = CalculateDefaultCoefficient(spellProto, damagetype) * int32(stack) * 1.88f;  // As wowwiki says: C = (Cast Time / 3.5) * 1.88 (for healing spells)
+            coeff = (caster ? caster : this)->CalculateDefaultCoefficient(spellProto, damagetype) * 1.88f;
 
-        factorMod *= CalculateLevelPenalty(spellProto) * int32(stack);
-        if (Player* modOwner = GetSpellModOwner())
+        factorMod *= (caster ? caster->CalculateLevelPenalty(spellProto) : 1.0f) * stack;
+        if (Player* modOwner = caster ? caster->GetSpellModOwner() : nullptr)
         {
             coeff *= 100.0f;
             modOwner->ApplySpellMod(spellProto->Id, SPELLMOD_BONUS_MULTIPLIER, coeff);
@@ -9702,7 +10318,7 @@ uint32 Unit::SpellHealingBonusTaken(Unit* caster, SpellInfo const* spellProto, u
 
     if (caster)
     {
-        TakenTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_HEALING_RECEIVED, [caster, spellProto](AuraEffect const* aurEff)
+        TakenTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_HEALING_RECEIVED, [caster, spellProto](AuraEffect const* aurEff)
         {
            return caster->GetGUID() == aurEff->GetCasterGUID() && aurEff->IsAffectedOnSpell(spellProto);
         });
@@ -9740,7 +10356,7 @@ int32 Unit::SpellBaseHealingBonusDone(SpellSchoolMask schoolMask)
 {
     int32 AdvertisedBenefit = 0;
 
-    AdvertisedBenefit += GetTotalAuraModifier(SPELL_AURA_MOD_HEALING_DONE, [schoolMask](AuraEffect const* aurEff)
+    AdvertisedBenefit += GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_HEALING_DONE, [schoolMask](AuraEffect const* aurEff)
     {
         return !aurEff->GetMiscValue() || (aurEff->GetMiscValue() & schoolMask) != 0;
     });
@@ -10168,7 +10784,7 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
     if (!(damageSchoolMask & SPELL_SCHOOL_MASK_NORMAL))
     {
         // Some spells don't benefit from pct done mods
-        DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, [spellProto, this, damageSchoolMask](AuraEffect const* aurEff)
+        DoneTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, [spellProto, this, damageSchoolMask](AuraEffect const* aurEff)
             {
             if (!spellProto || (spellProto->ValidateAttribute6SpellDamageMods(this, aurEff, false)))
             {
@@ -10186,13 +10802,13 @@ uint32 Unit::MeleeDamageBonusDone(Unit* victim, uint32 pdamage, WeaponAttackType
         });
     }
 
-    DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_DONE_VERSUS, [creatureTypeMask, spellProto, this](AuraEffect const* aurEff)
+    DoneTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_DONE_VERSUS, [creatureTypeMask, spellProto, this](AuraEffect const* aurEff)
     {
         return (creatureTypeMask & aurEff->GetMiscValue() && (!spellProto || spellProto->ValidateAttribute6SpellDamageMods(this, aurEff, false)));
     });
 
     // bonus against aurastate
-    DoneTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_DONE_VERSUS_AURASTATE, [victim, spellProto, this](AuraEffect const* aurEff)
+    DoneTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_DONE_VERSUS_AURASTATE, [victim, spellProto, this](AuraEffect const* aurEff)
     {
         return (victim->HasAuraState(AuraStateType(aurEff->GetMiscValue())) && (!spellProto || spellProto->ValidateAttribute6SpellDamageMods(this, aurEff, false)));
     });
@@ -10318,7 +10934,7 @@ uint32 Unit::MeleeDamageBonusTaken(Unit* attacker, uint32 pdamage, WeaponAttackT
     if (spellProto)
     {
         // From caster spells
-        TakenTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_FROM_CASTER, [attacker, spellProto](AuraEffect const* aurEff)
+        TakenTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_FROM_CASTER, [attacker, spellProto](AuraEffect const* aurEff)
         {
             return attacker->GetGUID() == aurEff->GetCasterGUID() && aurEff->IsAffectedOnSpell(spellProto);
         });
@@ -10332,7 +10948,7 @@ uint32 Unit::MeleeDamageBonusTaken(Unit* attacker, uint32 pdamage, WeaponAttackT
 
         if (mechanicMask)
         {
-            TakenTotalMod *= GetTotalAuraMultiplier(SPELL_AURA_MOD_MECHANIC_DAMAGE_TAKEN_PERCENT, [mechanicMask](AuraEffect const* aurEff) -> bool
+            TakenTotalMod *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_MECHANIC_DAMAGE_TAKEN_PERCENT, [mechanicMask](AuraEffect const* aurEff) -> bool
             {
                 if (mechanicMask & (1ULL << (aurEff->GetMiscValue())))
                     return true;
@@ -10417,15 +11033,17 @@ void Unit::ApplySpellImmune(uint32 spellId, uint32 op, uint32 type, bool apply, 
     }
 }
 
-float Unit::GetWeaponProcChance() const
+float Unit::GetWeaponProcChance(WeaponAttackType attType) const
 {
-    // normalized proc chance for weapon attack speed
-    // (odd formula...)
-    if (isAttackReady(BASE_ATTACK))
-        return (GetAttackTime(BASE_ATTACK) * 1.8f / 1000.0f);
-    else if (HasOffhandWeaponForAttack() && isAttackReady(OFF_ATTACK))
-        return (GetAttackTime(OFF_ATTACK) * 1.6f / 1000.0f);
-    return 0;
+    switch (attType)
+    {
+        case BASE_ATTACK:
+            return GetAttackTime(BASE_ATTACK) * 1.8f / 1000.0f;
+        case OFF_ATTACK:
+            return HasOffhandWeaponForAttack() ? GetAttackTime(OFF_ATTACK) * 1.6f / 1000.0f : 0.0f;
+        default:
+            return 0.0f;
+    }
 }
 
 float Unit::GetPPMProcChance(uint32 WeaponSpeed, float PPM, SpellInfo const* spellProto) const
@@ -10466,8 +11084,7 @@ void Unit::Mount(uint32 mount, uint32 VehicleId, uint32 creatureEntry)
                 data << uint32(VehicleId);
                 SendMessageToSet(&data, true);
 
-                data.Initialize(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-                player->SendDirectMessage(&data);
+                player->SendOnCancelExpectedVehicleRideAura();
 
                 // mounts can also have accessories
                 GetVehicleKit()->InstallAllAccessories(false);
@@ -10491,12 +11108,7 @@ void Unit::Mount(uint32 mount, uint32 VehicleId, uint32 creatureEntry)
             if (charm->IsCreature())
                 charm->SetUnitFlag(UNIT_FLAG_STUNNED);
 
-        WorldPacket data(SMSG_MOVE_SET_COLLISION_HGT, GetPackGUID().size() + 4 + 4);
-        data << GetPackGUID();
-        data << player->GetSession()->GetOrderCounter(); // movement counter
-        data << player->GetCollisionHeight();
-        player->SendDirectMessage(&data);
-        player->GetSession()->IncrementOrderCounter();
+        player->SendCollisionHeight();
     }
 
     RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_MOUNT);
@@ -10511,14 +11123,7 @@ void Unit::Dismount()
     RemoveUnitFlag(UNIT_FLAG_MOUNT);
 
     if (Player* player = ToPlayer())
-    {
-        WorldPacket data(SMSG_MOVE_SET_COLLISION_HGT, GetPackGUID().size() + 4 + 4);
-        data << GetPackGUID();
-        data << player->GetSession()->GetOrderCounter(); // movement counter
-        data << player->GetCollisionHeight();
-        player->SendDirectMessage(&data);
-        player->GetSession()->IncrementOrderCounter();
-    }
+        player->SendCollisionHeight();
 
     WorldPacket data(SMSG_DISMOUNT, 8);
     data << GetPackGUID();
@@ -10614,7 +11219,11 @@ void Unit::ClearInCombat(bool keepPvPForOthers)
     // If flag is still set (e.g. set by old code path without CombatReference),
     // remove it directly.
     if (IsInCombat())
+    {
         RemoveUnitFlag(UNIT_FLAG_IN_COMBAT);
+        if (Player* player = ToPlayer())
+            sScriptMgr->OnPlayerLeaveCombat(player);
+    }
 
     // Player's state will be cleared in Player::UpdateContestedPvP
     if (Creature* creature = ToCreature())
@@ -10639,11 +11248,6 @@ void Unit::ClearInCombat(bool keepPvPForOthers)
             for (uint8 i = 0; i < MAX_RUNES; ++i)
                 player->SetGracePeriod(i, 0);
     }
-
-    if (Player* player = this->ToPlayer())
-    {
-        sScriptMgr->OnPlayerLeaveCombat(player);
-    }
 }
 
 void Unit::ClearInPetCombat()
@@ -10652,7 +11256,8 @@ void Unit::ClearInPetCombat()
     RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_LEAVE_COMBAT);
     if (Unit* owner = GetOwner())
     {
-        owner->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+        if (!owner->IsCreature() || owner->IsControlledByPlayer())
+            owner->RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
     }
 }
 
@@ -11343,7 +11948,8 @@ void Unit::SendSpeedToController(UnitMoveType mtype, Player* target) const
     SpeedOpcodePair const& speedOpcodes = SetSpeed2Opc_table[mtype];
     uint32 const counter = target->GetSession()->GetOrderCounter();
 
-    ++target->m_forced_speed_changes[mtype];
+    if (this == target)
+        ++target->m_forced_speed_changes[mtype];
 
     WorldPacket data(speedOpcodes[static_cast<size_t>(SpeedOpcodeIndex::PC)], 18);
     data << GetPackGUID();
@@ -11359,6 +11965,7 @@ void Unit::SendSpeedToController(UnitMoveType mtype, Player* target) const
 void Unit::setDeathState(DeathState s, bool despawn)
 {
     bool const wasAlive = IsAlive();
+    bool const hadAutoRepeat = GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) != nullptr;
 
     // death state needs to be updated before RemoveAllAurasOnDeath() calls HandleChannelDeathItem(..) so that
     // it can be used to check creation of death items (such as soul shards).
@@ -11385,6 +11992,10 @@ void Unit::setDeathState(DeathState s, bool despawn)
 
     if (s == DeathState::JustDied)
     {
+        // The client expects this for every unit that dies. An active auto repeat spell has sent it above
+        if (!hadAutoRepeat)
+            SendAutoRepeatCancel(this);
+
         // remove aurastates allowing special moves
         ClearAllReactives();
         ClearDiminishings();
@@ -11453,6 +12064,38 @@ void Unit::AddThreat(Unit* victim, float fThreat, SpellSchoolMask /*schoolMask*/
 
 //======================================================================
 
+bool Unit::IsInDuelWith(Unit const* target) const
+{
+    Player const* player = GetAffectingPlayer();
+    return player && player->duel && player->duel->State == DUEL_STATE_IN_PROGRESS &&
+        player->duel->Opponent == target->GetAffectingPlayer();
+}
+
+bool Unit::HasJustEndedDuelWith(Unit const* target) const
+{
+    Player const* player = GetAffectingPlayer();
+    Player const* opponent = target->GetAffectingPlayer();
+    return player && opponent && player->_endedDuelOpponentGuid == opponent->GetGUID();
+}
+
+bool Unit::CanFightPlayerUnit(Unit const* target) const
+{
+    // Some creatures have UNIT_FLAG_PLAYER_CONTROLLED without a player, some summons a player without the flag
+    if (!HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED) || !GetAffectingPlayer())
+        return true;
+
+    if (!target->HasUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED) || !target->GetAffectingPlayer())
+        return true;
+
+    if (IsInDuelWith(target))
+        return true;
+
+    if (IsFriendlyTo(target) || target->IsFriendlyTo(this) || IsInSanctuary() || target->IsInSanctuary())
+        return false;
+
+    return target->IsPvP() || (IsFFAPvP() && target->IsFFAPvP());
+}
+
 void Unit::AtTargetAttacked(Unit* target, bool canInitialAggro)
 {
     if (!target->IsEngaged() && !canInitialAggro)
@@ -11495,9 +12138,16 @@ Unit* Creature::SelectVictim()
     // threat list sorting etc.
 
     Unit* target = nullptr;
+    bool victimValidated = false;
 
     if (CanHaveThreatList())
-        target = m_threatManager.GetCurrentVictim();
+    {
+        // ThreatManager::GetCurrentVictim() already validates _IsTargetAcceptable() and CanCreatureAttack()
+        // via ThreatReference::ShouldBeOffline() unless AI callbacks ran after validation
+        bool ranAIUpdates = false;
+        target = m_threatManager.GetCurrentVictim(ranAIUpdates);
+        victimValidated = (target != nullptr) && !ranAIUpdates;
+    }
     else if (!HasReactState(REACT_PASSIVE))
     {
         // we have player pet probably
@@ -11524,10 +12174,13 @@ Unit* Creature::SelectVictim()
     else
         return nullptr;
 
-    if (target && _IsTargetAcceptable(target) && CanCreatureAttack(target))
+    if (target && (victimValidated || (_IsTargetAcceptable(target) && CanCreatureAttack(target))))
     {
-        if (!HasSpellFocus())
-            SetInFront(target);
+        // The client turns a casting creature to its spell target, and leaves it as it is when that is itself
+        Unit const* facingTarget = HasSpellFocus() ? ObjectAccessor::GetUnit(*this, GetTarget()) : target;
+        if (facingTarget)
+            SetInFront(facingTarget);
+
         return target;
     }
 
@@ -11995,7 +12648,7 @@ void Unit::UpdateDamageDoneMods(WeaponAttackType attackType, int32 /*skipEnchant
             break;
     }
 
-    float amount = GetTotalAuraModifier(SPELL_AURA_MOD_DAMAGE_DONE, [&](AuraEffect const* aurEff) -> bool
+    float amount = GetTotalAuraModifierImpl(this, SPELL_AURA_MOD_DAMAGE_DONE, [this, attackType](AuraEffect const* aurEff) -> bool
     {
         if (!(aurEff->GetMiscValue() & SPELL_SCHOOL_MASK_NORMAL))
             return false;
@@ -12036,7 +12689,7 @@ void Unit::UpdateDamagePctDoneMods(WeaponAttackType attackType)
             break;
     }
 
-    factor *= GetTotalAuraMultiplier(SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, [attackType, this](AuraEffect const* aurEff) -> bool
+    factor *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_DAMAGE_PERCENT_DONE, [attackType, this](AuraEffect const* aurEff) -> bool
     {
         if (!(aurEff->GetMiscValue() & SPELL_SCHOOL_MASK_NORMAL))
             return false;
@@ -12045,7 +12698,12 @@ void Unit::UpdateDamagePctDoneMods(WeaponAttackType attackType)
     });
 
     if (attackType == OFF_ATTACK)
-        factor *= GetTotalAuraMultiplier(SPELL_AURA_MOD_OFFHAND_DAMAGE_PCT, std::bind(&Unit::CheckAttackFitToAuraRequirement, this, attackType, std::placeholders::_1));
+    {
+        factor *= GetTotalAuraMultiplierImpl(this, SPELL_AURA_MOD_OFFHAND_DAMAGE_PCT, [attackType, this](AuraEffect const* aurEff) -> bool
+        {
+            return CheckAttackFitToAuraRequirement(attackType, aurEff);
+        });
+    }
 
     SetStatPctModifier(unitMod, TOTAL_PCT, factor);
 }
@@ -12222,20 +12880,26 @@ float Unit::GetWeaponDamageRange(WeaponAttackType attType, WeaponDamageRange typ
 
 void Unit::SetLevel(uint8 lvl, bool showLevelChange)
 {
+    Player* player = ToPlayer();
+    bool const refreshHaste = player && GetLevel() && lvl && GetLevel() != lvl;
+    if (refreshHaste)
+        player->ApplyHasteRatingMods(false);
+
     SetUInt32Value(UNIT_FIELD_LEVEL, lvl);
+
+    if (refreshHaste)
+        player->ApplyHasteRatingMods(true);
 
     // Xinef: unmark field bit update
     if (!showLevelChange)
         _changesMask.UnsetBit(UNIT_FIELD_LEVEL);
 
     // group update
-    if (IsPlayer() && ToPlayer()->GetGroup())
-        ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_LEVEL);
+    if (player && player->GetGroup())
+        player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_LEVEL);
 
-    if (IsPlayer())
-    {
+    if (player)
         sCharacterCache->UpdateCharacterLevel(GetGUID(), lvl);
-    }
 }
 
 void Unit::SetHealth(uint32 val)
@@ -12568,6 +13232,9 @@ void Unit::UpdateCharmAI()
                 i_AI = new PetAI(ToCreature());
         }
     }
+
+    if (IsCreature())
+        ToCreature()->UpdateMoveInLineOfSightState();
 }
 
 CharmInfo* Unit::InitCharmInfo()
@@ -12823,7 +13490,12 @@ void Unit::TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std
     }
 
     // prepare data for target trigger
-    ProcEventInfo targetProcEventInfo = ProcEventInfo(this, actionTarget, this, typeMaskActionTarget, spellTypeMask, spellPhaseMask, hitMask, spell, damageInfo, healInfo);
+    uint32 targetHitMask = hitMask;
+    if (damageInfo && !damageInfo->GetSpellInfo() && !damageInfo->GetDamage() && damageInfo->GetAbsorb())
+        targetHitMask &= ~(PROC_HIT_NORMAL | PROC_HIT_CRITICAL);
+
+    ProcEventInfo targetProcEventInfo = ProcEventInfo(this, actionTarget, this, typeMaskActionTarget, spellTypeMask,
+        spellPhaseMask, targetHitMask, spell, damageInfo, healInfo);
     AuraApplicationProcContainer targetAurasTriggeringProc;
     if (typeMaskActionTarget && actionTarget)
         actionTarget->GetProcAurasTriggeredOnEvent(targetAurasTriggeringProc, targetProcAuras, targetProcEventInfo);
@@ -12894,15 +13566,16 @@ Player* Unit::GetSpellModOwner() const
 }
 
 ///----------Pet responses methods-----------------
-void Unit::SendPetActionFeedback(uint8 msg) const
+void Unit::SendPetActionFeedback(uint8 msg, uint32 spellId) const
 {
-    Unit* owner = GetOwner();
+    Unit* owner = GetCharmerOrOwner();
     if (!owner || !owner->IsPlayer())
         return;
 
-    WorldPacket data(SMSG_PET_ACTION_FEEDBACK, 1);
-    data << uint8(msg);
-    owner->ToPlayer()->SendDirectMessage(&data);
+    WorldPackets::Pet::PetActionFeedback feedback;
+    feedback.Response = msg;
+    feedback.SpellID = spellId;
+    owner->ToPlayer()->SendDirectMessage(feedback.Write());
 }
 
 void Unit::SendPetActionSound(PetAction action) const
@@ -12952,6 +13625,32 @@ void Unit::StopMoving()
 
     Movement::MoveSplineInit init(this);
     init.Stop();
+}
+
+// A client that loses control of a unit stops it without a packet: it clears the moving and turning flags, not the ones
+// for swimming, flying and so on. The server has to do the same: it ignores the packets of a charmed, feared or
+// confused player, and nobody turns a cannon that its driver left.
+void Unit::StopClientMovement()
+{
+    uint32 flags = MOVEMENTFLAG_MASK_MOVING_OR_TURN;
+
+    bool const onSpline = !movespline->Finalized();
+    if (onSpline) // these two belong to the spline, which clears them when it ends
+        flags &= ~(MOVEMENTFLAG_FORWARD | MOVEMENTFLAG_BACKWARD);
+
+    if (!HasUnitMovementFlag(flags))
+        return;
+
+    RemoveUnitMovementFlag(flags);
+
+    // Other clients keep moving the unit until they are told; the start of a spline already tells them.
+    // Not SendMovementFlagUpdate, which skips rooted units: a rooted unit can turn, and no moving flag is left here
+    if (!onSpline && IsInWorld())
+    {
+        WorldPacket data;
+        BuildHeartBeatMsg(&data);
+        SendMessageToSet(&data, false);
+    }
 }
 
 void Unit::PauseMovement(uint32 timer /* = 0*/, uint8 slot /* = 0*/)
@@ -13020,11 +13719,7 @@ bool Unit::IsStandState() const
 
 bool Unit::IsStandUpOnMovementState() const
 {
-    uint8 s = getStandState();
-    return
-        s == UNIT_STAND_STATE_SIT_CHAIR || s == UNIT_STAND_STATE_SIT_LOW_CHAIR ||
-        s == UNIT_STAND_STATE_SIT_MEDIUM_CHAIR || s == UNIT_STAND_STATE_SIT_HIGH_CHAIR ||
-        s == UNIT_STAND_STATE_SIT || s == UNIT_STAND_STATE_SLEEP;
+    return !IsStandState();
 }
 
 void Unit::SetStandState(uint8 state)
@@ -13559,7 +14254,22 @@ float Unit::GetAPMultiplier(WeaponAttackType attType, bool normalized)
 
 bool Unit::IsUnderLastManaUseEffect() const
 {
-    return  getMSTimeDiff(m_lastManaUse, GameTime::GetGameTimeMS().count()) < 5000;
+    if (getMSTimeDiff(m_lastManaUse, GameTime::GetGameTimeMS().count()) < 5000)
+        return true;
+
+    Spell const* channelSpell = GetCurrentSpell(CURRENT_CHANNELED_SPELL);
+    if (!channelSpell || channelSpell->getState() != SPELL_STATE_CASTING)
+        return false;
+
+    // cast for free
+    if (channelSpell->HasTriggeredCastFlag(TRIGGERED_IGNORE_POWER_AND_REAGENT_COST)
+        || channelSpell->GetTriggeredByAuraSpellInfo())
+        return false;
+
+    SpellInfo const* spellInfo = channelSpell->GetSpellInfo();
+    return spellInfo->PowerType == POWER_MANA
+        && channelSpell->GetPowerCost() > 0
+        && !spellInfo->HasAttribute(SPELL_ATTR2_DONT_BLOCK_MANA_REGEN);
 }
 
 void Unit::SetContestedPvP(Player* attackedPlayer, bool lookForNearContestedGuards)
@@ -13898,6 +14608,7 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
 
     // find player: owner of controlled `this` or `this` itself maybe
     Player* player = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+    Player* killingBlowPlayer = player; // `player` becomes the loot recipient below
     Creature* creature = victim->ToCreature();
 
     bool isRewardAllowed = true;
@@ -13932,18 +14643,25 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     // call kill spell proc event (before real die and combat stop to triggering auras removed at death/combat stop)
     if (isRewardAllowed && player && player != victim)
     {
-        WorldPacket data(SMSG_PARTYKILLLOG, (8 + 8)); // send event PARTY_KILL
-        data << player->GetGUID(); // player with killing blow
-        data << victim->GetGUID(); // victim
-
         Player* looter = player;
         Group* group = player->GetGroup();
         bool hasLooterGuid = false;
 
+        // Sent to the killer's subgroup, and only when the loot recipient or their group landed the killing blow
+        if (killingBlowPlayer && (killingBlowPlayer == player || (group && killingBlowPlayer->GetGroup() == group)))
+        {
+            WorldPacket data(SMSG_PARTYKILLLOG, (8 + 8)); // send event PARTY_KILL
+            data << killingBlowPlayer->GetGUID(); // player with killing blow
+            data << victim->GetGUID(); // victim
+
+            if (group)
+                group->BroadcastPacket(&data, false, group->GetMemberGroup(killingBlowPlayer->GetGUID()));
+            else
+                killingBlowPlayer->SendDirectMessage(&data);
+        }
+
         if (group)
         {
-            group->BroadcastPacket(&data, group->GetMemberGroup(player->GetGUID()));
-
             if (creature)
             {
                 group->UpdateLooterGuid(creature, true);
@@ -13960,8 +14678,6 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
         }
         else
         {
-            player->SendDirectMessage(&data);
-
             if (creature)
             {
                 WorldPacket data2(SMSG_LOOT_LIST, 8 + 1 + 1);
@@ -14237,6 +14953,16 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
 
         AddUnitState(state);
 
+        // The client leaves its auto attack mode on this message, so send it only when an attack stops
+        auto pauseMeleeAttack = [this]()
+        {
+            if (!HasUnitState(UNIT_STATE_MELEE_ATTACKING))
+                return;
+
+            ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
+            SendMeleeAttackStop(GetVictim());
+        };
+
         // A fear or confuse aura that has to wait for another state starts no movement yet, but the client must know it
         bool waiting = false;
         switch (state)
@@ -14251,8 +14977,7 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             case UNIT_STATE_CONFUSED:
                 if (!HasUnitState(UNIT_STATE_STUNNED))
                 {
-                    ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
-                    SendMeleeAttackStop();
+                    pauseMeleeAttack();
                     // SendAutoRepeatCancel ?
                     SetConfused(true);
                 }
@@ -14263,8 +14988,7 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
             case UNIT_STATE_FLEEING:
                 if (!HasUnitState(UNIT_STATE_STUNNED | UNIT_STATE_CONFUSED))
                 {
-                    ClearUnitState(UNIT_STATE_MELEE_ATTACKING);
-                    SendMeleeAttackStop();
+                    pauseMeleeAttack();
                     // SendAutoRepeatCancel ?
                     SetFeared(true, source, isFear);
                 }
@@ -14279,8 +15003,8 @@ void Unit::SetControlled(bool apply, UnitState state, Unit* source /*= nullptr*/
         if (state == UNIT_STATE_CONFUSED || state == UNIT_STATE_FLEEING)
             UpdateFearAndConfuseFlags();
 
-        if (waiting && IsPlayer() && m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, false);
+        if (waiting && m_movedByPlayer)
+            m_movedByPlayer->ToPlayer()->SetClientControl(this, false, !IsPlayer());
 
         if (IsPlayer())
         {
@@ -14468,6 +15192,8 @@ void Unit::SendMoveRoot(bool apply)
         else
             m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ROOT);
     }
+    else if (IsPlayer())
+        m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ROOT); // from a fear or confuse: a player's client never sends it
 
     if (!IsInWorld())
     {
@@ -14507,9 +15233,9 @@ void Unit::DisableRotate(bool apply)
         return;
 
     if (apply)
-        SetUnitFlag(UNIT_FLAG_POSSESSED);
-    else if (!HasUnitState(UNIT_STATE_POSSESSED))
-        RemoveUnitFlag(UNIT_FLAG_POSSESSED);
+        SetUnitFlag2(UNIT_FLAG2_CANNOT_TURN);
+    else
+        RemoveUnitFlag2(UNIT_FLAG2_CANNOT_TURN);
 }
 
 void Unit::SetFeared(bool apply, Unit* fearedBy /*= nullptr*/, bool isFear /*= false*/)
@@ -14535,16 +15261,11 @@ void Unit::SetFeared(bool apply, Unit* fearedBy /*= nullptr*/, bool isFear /*= f
     }
 
     // xinef: block / allow control to real mover (eg. charmer)
-    if (IsPlayer())
-    {
-        if (m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply); // verified
-        //else
-        //  ToPlayer()->SetClientControl(this, !apply);
+    if (m_movedByPlayer && (IsPlayer() || apply || (IsAlive() && IsInWorld() && !IsDuringRemoveFromWorld())))
+        m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply, !IsPlayer()); // verified
 
-        if (!apply)
-            ToPlayer()->ResyncCanFlyToClient();
-    }
+    if (IsPlayer() && !apply)
+        ToPlayer()->ResyncCanFlyToClient();
 }
 
 void Unit::SetConfused(bool apply)
@@ -14570,16 +15291,11 @@ void Unit::SetConfused(bool apply)
     }
 
     // xinef: block / allow control to real mover (eg. charmer)
-    if (IsPlayer())
-    {
-        if (m_movedByPlayer)
-            m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply); // verified
-        //else
-        //  ToPlayer()->SetClientControl(this, !apply);
+    if (m_movedByPlayer && (IsPlayer() || apply || (IsAlive() && IsInWorld() && !IsDuringRemoveFromWorld())))
+        m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply, !IsPlayer()); // verified
 
-        if (!apply)
-            ToPlayer()->ResyncCanFlyToClient();
-    }
+    if (IsPlayer() && !apply)
+        ToPlayer()->ResyncCanFlyToClient();
 }
 
 bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp)
@@ -14632,6 +15348,8 @@ bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* au
 
     CastStop();
     AttackStop();
+    if (IsCreature() && !IsControlledByPlayer())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
     Player* playerCharmer = charmer->ToPlayer();
 
@@ -14738,6 +15456,14 @@ bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* au
                 playerCharmer->VehicleSpellInitialize();
                 break;
             case CHARM_TYPE_POSSESS:
+                // The pet no longer attacks, and the client lights the Attack button by this flag
+                if (IsPet())
+                {
+                    RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+                    if (Unit* owner = GetOwner())
+                        owner->UpdatePetCombatState();
+                }
+
                 AddUnitState(UNIT_STATE_POSSESSED);
                 AddUnitState(UNIT_STATE_NO_ENVIRONMENT_UPD);
                 SetUnitFlag(UNIT_FLAG_POSSESSED);
@@ -14853,6 +15579,10 @@ void Unit::RemoveCharmedBy(Unit* charmer)
 
     // End stale combat refs between now-friendly units after faction restore
     GetCombatManager().RevalidateCombat();
+
+    // Set by minions during the control, an attack of its own sets it again
+    if (IsCreature() && !IsControlledByPlayer())
+        RemoveUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
     Player* playerCharmer = charmer->ToPlayer();
     if (playerCharmer)
@@ -14970,6 +15700,14 @@ bool Unit::CreateVehicleKit(uint32 id, uint32 creatureEntry)
     m_vehicleKit = new Vehicle(this, vehInfo, creatureEntry);
     m_updateFlag |= UPDATEFLAG_VEHICLE;
     m_unitTypeMask |= UNIT_MASK_VEHICLE;
+
+    // The client takes both rates from the server. A player that becomes a vehicle keeps its own.
+    if (IsCreature())
+    {
+        m_speed_rate[MOVE_TURN_RATE] = vehInfo->m_turnSpeed / DefaultMoveSpeed[MOVE_TURN_RATE];
+        m_speed_rate[MOVE_PITCH_RATE] = vehInfo->m_pitchSpeed / DefaultMoveSpeed[MOVE_PITCH_RATE];
+    }
+
     return true;
 }
 
@@ -15246,7 +15984,10 @@ float Unit::MeleeSpellMissChance(Unit const* victim, WeaponAttackType attType, i
     float missChance = victim->GetUnitMissChance(attType);
 
     // Check if dual wielding, add additional miss penalty - when mainhand has on next swing spell, offhand doesnt suffer penalty
-    if (!spellId && (attType != RANGED_ATTACK) && HasOffhandWeaponForAttack() && (!m_currentSpells[CURRENT_MELEE_SPELL] || !m_currentSpells[CURRENT_MELEE_SPELL]->IsNextMeleeSwingSpell()))
+    Spell const* meleeSpell = m_currentSpells[CURRENT_MELEE_SPELL];
+    bool const swingReplaced = meleeSpell &&
+        meleeSpell->GetSpellInfo()->HasAttribute(SPELL_ATTR0_ON_NEXT_SWING_NO_DAMAGE);
+    if (!spellId && attType != RANGED_ATTACK && HasOffhandWeaponForAttack() && !swingReplaced)
     {
         missChance += 19;
     }
@@ -15359,16 +16100,11 @@ void Unit::UpdateObjectVisibility(bool forced, bool /*fromUpdate*/)
 
 void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
 {
-    Player* player = ToPlayer();
-    if (!player)
-    {
-        if (Unit* charmer = GetCharmer())
-        {
-            player = charmer->ToPlayer();
-            if (player && player->m_mover != this)
-                player = nullptr;
-        }
-    }
+    // The client that moves the unit launches it. For a player under Mind Control that is the controller's client: the
+    // player's own client would take the control back
+    Player* player = const_cast<Player*>(GetClientControlling());
+    if (player && player != this && player->m_mover != this)
+        player = nullptr;
 
     // While feared/confused the client has no control over the unit,
     // so a SMSG_MOVE_KNOCK_BACK would be ignored or immediately overridden by the server
@@ -15386,9 +16122,11 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         float vcos, vsin;
         GetSinCos(x, y, vsin, vcos);
 
+        uint32 const counter = player->GetSession()->GetOrderCounter();
+
         WorldPacket data(SMSG_MOVE_KNOCK_BACK, (8 + 4 + 4 + 4 + 4 + 4));
         data << GetPackGUID();
-        data << player->GetSession()->GetOrderCounter();        // movement counter
+        data << counter;                                        // movement counter
         data << float(vcos);                                    // x direction
         data << float(vsin);                                    // y direction
         data << float(speedXY);                                 // Horizontal speed
@@ -15397,9 +16135,12 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         player->SendDirectMessage(&data);
         player->GetSession()->IncrementOrderCounter();
 
-        player->SetCanKnockback(true);
+        player->SetPendingKnockback(counter);
         if (Player* self = ToPlayer())
+        {
+            self->SetCanKnockback(true);
             self->OnKnockbackSent();
+        }
     }
 }
 
@@ -15653,8 +16394,7 @@ void Unit::_EnterVehicle(Vehicle* vehicle, int8 seatId, AuraApplication const* a
         if (Battleground* bg = player->GetBattleground())
             bg->EventPlayerDroppedFlag(player);
 
-        WorldPacket data(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-        player->SendDirectMessage(&data);
+        player->SendOnCancelExpectedVehicleRideAura();
     }
 
     ASSERT(!m_vehicle);
@@ -15740,12 +16480,22 @@ void Unit::_ExitVehicle(Position const* exitPosition)
 
     Player* player = ToPlayer();
 
-    // If player is on mouted duel and exits the mount should immediatly lose the duel
-    if (player && player->duel && player->duel->IsMounted)
-        player->DuelComplete(DUEL_FLED);
-
     Vehicle* vehicle = m_vehicle;
     Unit* vehicleBase = m_vehicle->GetBase();
+
+    // If player is on mounted duel and exits the mount should immediately lose the duel.
+    // The death of the rider or of the mount cancels the duel.
+    if (player && player->duel && player->duel->IsMounted)
+    {
+        if (player->IsAlive() && (!vehicleBase || vehicleBase->IsAlive()))
+            player->DuelComplete(DUEL_FLED);
+        else
+        {
+            player->EndDuelCombat();
+            player->DuelComplete(DUEL_INTERRUPTED);
+        }
+    }
+
     m_vehicle = nullptr;
 
     if (!vehicleBase)
@@ -15817,7 +16567,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         }
 
         init.MoveTo(pos.GetPositionX(), pos.GetPositionY(), pos.GetPositionZ());
-        init.SetFacing(vehicleBase->GetOrientation());
+        init.SetFacing(pos.GetOrientation());
         init.SetTransportExit();
         init.SetVehicleExitVoluntary(_vehicleExitVoluntary);
         init.Launch();
@@ -15963,9 +16713,10 @@ bool Unit::CanSwim() const
         return true;
     if (HasUnitFlag2(UNIT_FLAG2_UNUSED_6))
         return false;
-    if (HasUnitFlag(UNIT_FLAG_PET_IN_COMBAT))
+    // An attack of its own must not let a flying creature into water
+    if (HasUnitFlag(UNIT_FLAG_PET_IN_COMBAT) && (!IsCreature() || IsControlledByPlayer()))
         return true;
-    return HasUnitFlag(UNIT_FLAG_RENAME | UNIT_FLAG_SWIMMING);
+    return HasUnitFlag(UNIT_FLAG_EVADING_HOME | UNIT_FLAG_SWIMMING);
 }
 
 void Unit::NearTeleportTo(Position& pos, bool casting /*= false*/, bool vehicleTeleport /*= false*/, bool withPet /*= false*/, bool removeTransport /*= false*/, bool transportTeleport /*= false*/)
@@ -16286,7 +17037,8 @@ void Unit::CastDelayedSpellWithPeriodicAmount(Unit* caster, uint32 spellId, Aura
     uint8 effectIndex, TriggerCastFlags extraTriggerFlags)
 {
     AuraEffect* aurEff = nullptr;
-    for (AuraEffectList::iterator i = m_modAuras[auraType].begin(); i != m_modAuras[auraType].end(); ++i)
+    AuraEffectList const& auraList = GetAuraEffectsByType(auraType);
+    for (AuraEffectList::const_iterator i = auraList.begin(); i != auraList.end(); ++i)
     {
         aurEff = *i;
         if (aurEff->GetCasterGUID() != caster->GetGUID() || aurEff->GetId() != spellId || aurEff->GetEffIndex() != effectIndex || !aurEff->GetTotalTicks())
@@ -16393,7 +17145,9 @@ int32 Unit::CalculateAOEDamageReduction(int32 damage, uint32 schoolMask, bool np
     return damage;
 }
 
-void Unit::ExecuteDelayedUnitRelocationEvent()
+void Unit::ExecuteDelayedUnitRelocationEvent(Acore::VisibilityUpdateBatch* batch,
+                                             std::vector<Creature*>* relocatedCreatures,
+                                             std::vector<Player*>* relocatedPlayers)
 {
     this->RemoveFromNotify(NOTIFY_VISIBILITY_CHANGED);
     if (!this->IsInWorld() || this->IsDuringRemoveFromWorld())
@@ -16428,7 +17182,7 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
                     //active->m_last_notify_position.Relocate(active->GetPositionX(), active->GetPositionY(), active->GetPositionZ());
                 }
 
-                Acore::PlayerRelocationNotifier notifier(*player);
+                Acore::PlayerRelocationNotifier notifier(*player, batch);
                 Cell::VisitObjects(viewPoint, notifier, player->GetSightRange());
                 Cell::VisitFarVisibleObjects(viewPoint, notifier, VISIBILITY_DISTANCE_GIGANTIC);
                 notifier.SendToSelf();
@@ -16465,12 +17219,15 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
 
         GetMap()->LoadGridsInRange(*player, MAX_VISIBILITY_DISTANCE);
 
-        Acore::PlayerRelocationNotifier notifier(*player);
+        Acore::PlayerRelocationNotifier notifier(*player, batch);
         Cell::VisitObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, player->GetSightRange());
         Cell::VisitFarVisibleObjects(player->GetSightPosition().GetPositionX(), player->GetSightPosition().GetPositionY(), player->GetMap(), notifier, VISIBILITY_DISTANCE_GIGANTIC);
         notifier.SendToSelf();
 
-        this->AddToNotify(NOTIFY_AI_RELOCATION);
+        if (batch && relocatedPlayers)
+            relocatedPlayers->push_back(player);
+        else
+            this->AddToNotify(NOTIFY_AI_RELOCATION);
     }
     else if (Creature* unit = this->ToCreature())
     {
@@ -16487,10 +17244,13 @@ void Unit::ExecuteDelayedUnitRelocationEvent()
 
         unit->m_last_notify_position.Relocate(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ());
 
-        Acore::CreatureRelocationNotifier relocate(*unit);
+        Acore::CreatureRelocationNotifier relocate(*unit, batch);
         Cell::VisitObjects(unit, relocate, unit->GetVisibilityRange());
 
-        this->AddToNotify(NOTIFY_AI_RELOCATION);
+        if (batch && relocatedCreatures)
+            relocatedCreatures->push_back(unit);
+        else
+            this->AddToNotify(NOTIFY_AI_RELOCATION);
     }
 }
 
@@ -16511,7 +17271,7 @@ void Unit::SetInFront(WorldObject const* target)
         return;
 
     // Scripts root a creature and DisableRotate() it to hold its facing through a cast
-    if (HasUnitState(UNIT_STATE_ROOT) && HasUnitFlag(UNIT_FLAG_POSSESSED) && !HasUnitState(UNIT_STATE_POSSESSED))
+    if (HasUnitState(UNIT_STATE_ROOT) && HasUnitFlag2(UNIT_FLAG2_CANNOT_TURN))
         return;
 
     SetOrientation(GetAngle(target));
@@ -16853,21 +17613,26 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
     if (plr && plr->IsInSameRaidWith(target))
         visibleFlag |= UF_FLAG_PARTY_MEMBER;
 
-    uint64 cacheKey = static_cast<uint64>(visibleFlag) << 8 | updateType;
-
-    auto cacheIt = _valuesUpdateCache.find(cacheKey);
-    if (cacheIt != _valuesUpdateCache.end())
+    bool const useCache = (_fieldNotifyFlags == UF_FLAG_DYNAMIC);
+    uint64 cacheKey = 0;
+    if (useCache)
     {
-        int32 cachePos = static_cast<int32>(data->wpos());
-        data->append(cacheIt->second.buffer);
+        cacheKey = static_cast<uint64>(visibleFlag) << 8 | updateType;
 
-        BuildValuesCachePosPointers dataAdjustedPos = cacheIt->second.posPointers;
-        if (cachePos)
-            dataAdjustedPos.ApplyOffset(cachePos);
+        auto cacheIt = _valuesUpdateCache.find(cacheKey);
+        if (cacheIt != _valuesUpdateCache.end())
+        {
+            int32 cachePos = static_cast<int32>(data->wpos());
+            data->append(cacheIt->second.buffer);
 
-        PatchValuesUpdate(*data, dataAdjustedPos, target);
+            BuildValuesCachePosPointers dataAdjustedPos = cacheIt->second.posPointers;
+            if (cachePos)
+                dataAdjustedPos.ApplyOffset(cachePos);
 
-        return;
+            PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
+
+            return;
+        }
     }
 
     BuildValuesCachedBuffer cacheValue(500);
@@ -16908,7 +17673,7 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
                      (index >= UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE  && index <= (UNIT_FIELD_RESISTANCEBUFFMODSNEGATIVE + 6)) ||
                      (index >= UNIT_FIELD_POSSTAT0   && index <= UNIT_FIELD_POSSTAT4))
             {
-                fieldBuffer << uint32(m_floatValues[index]);
+                fieldBuffer << uint32(int32(m_floatValues[index]));
             }
             // Gamemasters should be always able to select units - remove not selectable flag
             else if (index == UNIT_FIELD_FLAGS)
@@ -16962,12 +17727,14 @@ void Unit::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* target)
     if (cachePos)
         dataAdjustedPos.ApplyOffset(cachePos);
 
-    PatchValuesUpdate(*data, dataAdjustedPos, target);
+    PatchValuesUpdate(*data, dataAdjustedPos, target, visibleFlag);
 
-    _valuesUpdateCache.insert(std::pair<uint64, BuildValuesCachedBuffer>(cacheKey, std::move(cacheValue)));
+    if (useCache)
+        _valuesUpdateCache.insert(std::pair<uint64, BuildValuesCachedBuffer>(cacheKey, std::move(cacheValue)));
 }
 
-void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target)
+void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
+    uint32 visibleFlag)
 {
     Creature const* creature = ToCreature();
 
@@ -17063,6 +17830,20 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             if (!HasAuraTypeWithCaster(SPELL_AURA_MOD_STALKED, target->GetGUID()))
                 dynamicFlags &= ~UNIT_DYNFLAG_TRACK_UNIT;
 
+        if (!(visibleFlag & UF_FLAG_SPECIAL_INFO))
+            dynamicFlags &= ~UNIT_DYNFLAG_SPECIALINFO;
+
+        if ((dynamicFlags & UNIT_DYNFLAG_REFER_A_FRIEND) && target != this)
+        {
+            Player const* selfPlayer = ToPlayer();
+            WorldSession const* selfSession = selfPlayer ? selfPlayer->GetSession() : nullptr;
+            WorldSession const* targetSession = target->GetSession();
+            if (!selfSession || !targetSession ||
+                !((selfSession->GetRecruiterId() && selfSession->GetRecruiterId() == targetSession->GetAccountId()) ||
+                  (targetSession->GetRecruiterId() && targetSession->GetRecruiterId() == selfSession->GetAccountId())))
+                dynamicFlags &= ~UNIT_DYNFLAG_REFER_A_FRIEND;
+        }
+
         valuesUpdateBuf.put(posPointers.UnitDynamicFlagsPos, dynamicFlags);
     }
 
@@ -17075,7 +17856,8 @@ void Unit::PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPoi
             FactionTemplateEntry const* ft2 = target->GetFactionTemplateEntry();
             if (ft1 && ft2 && !ft1->IsFriendlyTo(*ft2))
                 // Allow targetting opposite faction in party when enabled in config
-                valuesUpdateBuf.put(posPointers.UnitFieldBytes2Pos, (m_uint32Values[UNIT_FIELD_BYTES_2] & ((UNIT_BYTE2_FLAG_SANCTUARY /*| UNIT_BYTE2_FLAG_AURAS | UNIT_BYTE2_FLAG_UNK5*/) << 8))); // this flag is at uint8 offset 1 !!
+                valuesUpdateBuf.put(posPointers.UnitFieldBytes2Pos,
+                    m_uint32Values[UNIT_FIELD_BYTES_2] & (~0x0000FF00u | (UNIT_BYTE2_FLAG_SANCTUARY << 8)));
         }// pussywizard / Callmephil
         else if (target->IsSpectator() && target->FindMap() && target->FindMap()->IsBattleArena() &&
                     (this->IsPlayer() || this->IsCreature() || this->IsDynamicObject()))
@@ -17226,27 +18008,23 @@ float Unit::GetCollisionRadius() const
 //! Return collision height sent to client
 float Unit::GetCollisionHeight() const
 {
-    float scaleMod = GetObjectScale(); // 99% sure about this
-    float defaultHeight = DEFAULT_COLLISION_HEIGHT * scaleMod;
+    // The client doesn't shrink the box of a small player
+    float const scaleMod = IsPlayer() ? std::max(GetObjectScale(), 1.0f) : GetObjectScale();
 
     CreatureDisplayInfoEntry const* displayInfo = sCreatureDisplayInfoStore.AssertEntry(GetNativeDisplayId());
     CreatureModelDataEntry const* modelData = sCreatureModelDataStore.AssertEntry(displayInfo->ModelId);
-    float collisionHeight = 0.0f;
+    float collisionHeight = modelData->CollisionHeight;
 
     if (IsMounted())
-    {
         if (CreatureDisplayInfoEntry const* mountDisplayInfo = sCreatureDisplayInfoStore.LookupEntry(GetUInt32Value(UNIT_FIELD_MOUNTDISPLAYID)))
-        {
             if (CreatureModelDataEntry const* mountModelData = sCreatureModelDataStore.LookupEntry(mountDisplayInfo->ModelId))
             {
-                collisionHeight = scaleMod * (mountModelData->MountHeight + modelData->CollisionHeight * modelData->Scale * displayInfo->scale * 0.5f);
+                float const seatHeight = mountModelData->MountHeight * mountDisplayInfo->scale;
+                collisionHeight = std::max(seatHeight + collisionHeight * 0.5f, collisionHeight);
             }
-        }
-    }
-    else
-        collisionHeight = scaleMod * modelData->CollisionHeight * modelData->Scale * displayInfo->scale;
 
-    return collisionHeight == 0.0f ? defaultHeight : collisionHeight;
+    collisionHeight *= scaleMod * modelData->Scale * displayInfo->scale;
+    return collisionHeight == 0.0f ? DEFAULT_COLLISION_HEIGHT * scaleMod : collisionHeight;
 }
 
 void Unit::Talk(std::string_view text, ChatMsg msgType, Language language, float textRange, WorldObject const* target)
@@ -17502,8 +18280,10 @@ Player const* Unit::GetClientControlling() const
         // Charm always removes control from original client...
         if (GetCharmerGUID())
         {
-            // ... but if it is a possessing charm, some other client may have control
-            if (HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_POSSESSED))
+            // ... but if it is a possessing charm, some other client may have control,
+            // unless the unit is feared or confused: then the server moves it
+            if (HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_POSSESSED) &&
+                !HasFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_FLEEING | UNIT_FLAG_CONFUSED))
             {
                 Unit const* charmer = GetCharmer();
                 if (charmer && charmer->IsPlayer())

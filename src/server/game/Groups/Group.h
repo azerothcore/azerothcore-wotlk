@@ -18,10 +18,12 @@
 #ifndef AZEROTHCORE_GROUP_H
 #define AZEROTHCORE_GROUP_H
 
-#include "DBCEnums.h"
 #include "DataMap.h"
+#include "DBCEnums.h"
 #include "GroupRefMgr.h"
 #include "LootMgr.h"
+#include "ObjectGuid.h"
+#include "Optional.h"
 #include "QueryResult.h"
 #include "SharedDefines.h"
 #include "Timer.h"
@@ -41,6 +43,7 @@ class WorldPacket;
 class WorldSession;
 class ToCloud9GroupHooks;
 
+struct ItemTemplate;
 struct MapEntry;
 
 #define MAXGROUPSIZE 5
@@ -162,13 +165,17 @@ public:
 
     void DisallowNeed(ObjectGuid playerGuid) { _disallowedNeedPlayers.insert(playerGuid); }
     [[nodiscard]] bool CanPlayerNeed(ObjectGuid playerGuid) const { return !_disallowedNeedPlayers.contains(playerGuid); }
+    // itemSlot as the player's client knows it, see Loot::GetSlotFor
+    [[nodiscard]] uint32 GetSlotFor(ObjectGuid playerGuid) const;
+    [[nodiscard]] bool IsVotePending(ObjectGuid playerGuid) const;
     [[nodiscard]] bool IsVoteAllowed(ObjectGuid playerGuid, uint8 choice) const;
 
     void UpdateTimeout(uint32 diff) { _timeoutTimer.Update(diff); }
     [[nodiscard]] bool IsTimedOut() const { return _timeoutTimer.Passed(); }
     [[nodiscard]] uint32 GetTimeLeft() const { return IsTimedOut() ? 0 : uint32(_timeoutTimer.GetExpiry()); }
 
-    ObjectGuid itemGUID;
+    ObjectGuid itemGUID;                                // made-up item guid, unique for each roll
+    ObjectGuid lootedGUID;                              // corpse or chest, shared by all its rolls; the one clients get
     uint32 itemid;
     int32  itemRandomPropId;
     uint32 itemRandomSuffix;
@@ -281,7 +288,9 @@ public:
 
     void SetBattlegroundGroup(Battleground* bg);
     void SetBattlefieldGroup(Battlefield* bf);
-    GroupJoinBattlegroundResult CanJoinBattlegroundQueue(Battleground const* bgTemplate, BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 MaxPlayerCount, bool isRated, uint32 arenaSlot);
+    GroupJoinBattlegroundResult CanJoinBattlegroundQueue(Battleground const* bgTemplate,
+        BattlegroundQueueTypeId bgQueueTypeId, uint32 MinPlayerCount, uint32 MaxPlayerCount, bool isRated,
+        uint32 arenaSlot, ObjectGuid* blockerGuid = nullptr);
 
     void DoMinimapPing(ObjectGuid sourceGuid, float mapX, float mapY);
 
@@ -326,18 +335,16 @@ public:
     void NeedBeforeGreed(Loot* loot, WorldObject* pLootedObject);
     void MasterLoot(Loot* loot, WorldObject* pLootedObject);
     [[nodiscard]] bool IsMasterLootCandidate(Player const* player, WorldObject const* lootSource) const;
-    Rolls::iterator GetRoll(ObjectGuid Guid);
     void CountTheRoll(Rolls::iterator roll);
-    bool CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choise);
+    // Guid is Roll::itemGUID or Roll::lootedGUID. With lootedGUID, itemSlot is the slot the player's client got for the
+    // roll; without it, the vote counts for the first roll on that object the player has not voted on yet.
+    bool CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choise, Optional<uint32> itemSlot = std::nullopt);
     void EndRoll(Loot* loot);
     void EndRoll(ObjectGuid lootSourceGuid);
     void RemovePlayerFromRolls(ObjectGuid guid);
 
     // Snapshot of the active rolls, roll is deleted after a roll finishes. Do not cache the pointers across ticks.
     [[nodiscard]] std::vector<Roll const*> GetRolls() const { return { RollId.begin(), RollId.end() }; }
-
-    // related to disenchant rolls
-    void ResetMaxEnchantingLevel();
 
     void LinkMember(GroupReference* pRef);
 
@@ -377,8 +384,13 @@ protected:
 
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);
+    // Sends the passes and starts the roll. When everybody passed, it ends (and deletes) the roll instead.
+    void StartLootRoll(Roll* roll, LootItem& item, WorldObject* lootedObject);
+    Rolls::iterator GetRoll(ObjectGuid Guid, ObjectGuid playerGUID, Optional<uint32> itemSlot);
     void FinishRollOnTimeout(Rolls::iterator itr);
     void UpdateLootRolls(uint32 diff);
+    // Whether a member's Enchanting skill is high enough to offer Disenchant in the roll for the item
+    [[nodiscard]] bool CanDisenchant(ItemTemplate const* item) const;
 
     MemberSlotList      m_memberSlots;
     GroupRefMgr     m_memberMgr;
@@ -399,7 +411,6 @@ protected:
     uint8*              m_subGroupsCounts;
     ObjectGuid          m_guid;
     uint32              m_counter;                      // used only in SMSG_GROUP_LIST
-    uint32              m_maxEnchantingLevel;
     uint8               m_lfgGroupFlags;
     bool                LeaderOffline;
     TimeTrackerSmall    LeaderOfflineTimer;
@@ -407,5 +418,8 @@ protected:
     // Xinef: change difficulty prevention
     uint32 _difficultyChangePreventionTime;
     DifficultyPreventionChangeType _difficultyChangePreventionType;
+
+private:
+    static void SyncSentPartyAuras(Player* player);
 };
 #endif

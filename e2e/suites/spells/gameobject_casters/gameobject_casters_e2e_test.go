@@ -30,6 +30,7 @@ const (
 
 	targetFlagGameObject uint32 = 0x800
 	spellEffectSummon    uint32 = 28
+	spellEffectTransDoor uint32 = 50 // summons a gameobject
 
 	npcSalvagedChopper  uint32 = 33062
 	goRepairStationTrap uint32 = 194262 // RX-214 Repair-o-matic Station TRAP
@@ -155,15 +156,7 @@ func TestGameObjectCaster_LandMineSummonsBunny(t *testing.T) {
 		e2eharness.Preconditionf(t, "the Land Mine never detonated (%d) under the bot within %s",
 			spellLandMine, landMineArmingWindow)
 	}
-	ok := watch.waitFor(2*time.Second, func(w *spellWatch) bool {
-		for _, guid := range w.summoned[spellLandMine] {
-			if entryOf(guid) == npcLandMineBunny {
-				return true
-			}
-		}
-		return false
-	})
-	if !ok {
+	if watch.waitSummoned(spellLandMine, npcLandMineBunny, 2*time.Second) == 0 {
 		e2eharness.Assertf(t, "Detonation (%d) went off but summoned no Land Mine Bunny (%d); "+
 			"the mine has no owner to summon its guardian for", spellLandMine, npcLandMineBunny)
 	}
@@ -186,12 +179,16 @@ func watchAsGM(t *testing.T, prefix string) *spellWatch {
 type spellWatch struct {
 	mu        sync.Mutex
 	gos       map[uint32]int
+	casters   map[uint32]uint64 // who cast the latest SMSG_SPELL_GO of each spell
 	energized map[uint32][]uint64
 	summoned  map[uint32][]uint64
 }
 
 func watchSpells(t *testing.T, bot *e2eharness.ScenarioBot) *spellWatch {
-	w := &spellWatch{gos: map[uint32]int{}, energized: map[uint32][]uint64{}, summoned: map[uint32][]uint64{}}
+	w := &spellWatch{
+		gos: map[uint32]int{}, casters: map[uint32]uint64{},
+		energized: map[uint32][]uint64{}, summoned: map[uint32][]uint64{},
+	}
 	cancel := bot.World.AddPacketHook(func(opcode uint16, data []byte) {
 		r := bytes.NewReader(data)
 		switch opcode {
@@ -200,7 +197,8 @@ func watchSpells(t *testing.T, bot *e2eharness.ScenarioBot) *spellWatch {
 			if _, err := readPackedGUID(r); err != nil {
 				return
 			}
-			if _, err := readPackedGUID(r); err != nil {
+			caster, err := readPackedGUID(r)
+			if err != nil {
 				return
 			}
 			var head struct {
@@ -212,6 +210,7 @@ func watchSpells(t *testing.T, bot *e2eharness.ScenarioBot) *spellWatch {
 			}
 			w.mu.Lock()
 			w.gos[head.Spell]++
+			w.casters[head.Spell] = caster
 			w.mu.Unlock()
 		case smsgSpellEnergizeLog:
 			// victim and caster packed GUIDs, then the spell id
@@ -241,7 +240,8 @@ func watchSpells(t *testing.T, bot *e2eharness.ScenarioBot) *spellWatch {
 			}
 			for i := uint32(0); i < head.Effects; i++ {
 				var effect struct{ Effect, Targets uint32 }
-				if binary.Read(r, binary.LittleEndian, &effect) != nil || effect.Effect != spellEffectSummon {
+				if binary.Read(r, binary.LittleEndian, &effect) != nil ||
+					(effect.Effect != spellEffectSummon && effect.Effect != spellEffectTransDoor) {
 					return
 				}
 				for j := uint32(0); j < effect.Targets; j++ {
@@ -280,6 +280,20 @@ func (w *spellWatch) waitCast(spell uint32, timeout time.Duration) bool {
 	return w.waitFor(timeout, func(w *spellWatch) bool { return w.gos[spell] > 0 })
 }
 
+// forgetCasts drops the casts of spell seen so far, so the next waitCast only counts a new one.
+func (w *spellWatch) forgetCasts(spell uint32) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.gos, spell)
+	delete(w.casters, spell)
+}
+
+func (w *spellWatch) lastCaster(spell uint32) uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.casters[spell]
+}
+
 func (w *spellWatch) waitEnergized(spell uint32, victim uint64, timeout time.Duration) bool {
 	return w.waitFor(timeout, func(w *spellWatch) bool {
 		for _, v := range w.energized[spell] {
@@ -296,6 +310,21 @@ func gmOff(t *testing.T, bot *e2eharness.ScenarioBot) {
 	t.Helper()
 	e2eharness.MustGM(t, bot.World, ".gm off")
 	bot.FlushWorld(t)
+}
+
+// waitSummoned returns the first object of that entry that spell summons, or 0 after timeout.
+func (w *spellWatch) waitSummoned(spell, entry uint32, timeout time.Duration) uint64 {
+	var found uint64
+	w.waitFor(timeout, func(w *spellWatch) bool {
+		for _, guid := range w.summoned[spell] {
+			if entryOf(guid) == entry {
+				found = guid
+				return true
+			}
+		}
+		return false
+	})
+	return found
 }
 
 func entryOf(guid uint64) uint32 { return uint32((guid >> 24) & 0xFFFFFF) }

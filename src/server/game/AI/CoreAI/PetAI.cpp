@@ -222,7 +222,9 @@ void PetAI::UpdateAI(uint32 diff)
     {
         if (owner && owner->IsPlayer() && me->GetCharmInfo()->GetForcedSpell() && me->GetCharmInfo()->GetForcedTarget())
         {
-            owner->ToPlayer()->GetSession()->HandlePetActionHelper(me, me->GetGUID(), std::abs(me->GetCharmInfo()->GetForcedSpell()), ACT_ENABLED, me->GetCharmInfo()->GetForcedTarget());
+            owner->ToPlayer()->GetSession()->HandlePetActionHelper(me, me->GetGUID(),
+                std::abs(me->GetCharmInfo()->GetForcedSpell()), ACT_ENABLED, me->GetCharmInfo()->GetForcedTarget(),
+                true);
 
             // xinef: if spell was casted properly and we are in passive mode, handle return
             if (!me->GetCharmInfo()->GetForcedSpell() && me->HasReactState(REACT_PASSIVE))
@@ -261,6 +263,23 @@ void PetAI::UpdateAI(uint32 diff)
             // check spell cooldown, this should be checked in CheckCast...
             if (me->GetSpellHistory()->HasCooldown(spellInfo->Id))
                 continue;
+
+            // A spell that waits for the next swing is not cast again, and the others leave the power it needs.
+            // The spell of the last swing stays here until the next update
+            Spell* meleeSpell = me->GetCurrentSpell(CURRENT_MELEE_SPELL);
+            if (meleeSpell && meleeSpell->getState() != SPELL_STATE_FINISHED)
+            {
+                if (meleeSpell->GetSpellInfo() == spellInfo)
+                    continue;
+
+                if (meleeSpell->GetSpellInfo()->PowerType == spellInfo->PowerType)
+                {
+                    int32 const cost = spellInfo->CalcPowerCost(me, spellInfo->GetSchoolMask());
+                    int32 const power = int32(me->GetPower(Powers(spellInfo->PowerType)));
+                    if (cost > 0 && power < cost + meleeSpell->GetPowerCost())
+                        continue;
+                }
+            }
 
             if (spellInfo->IsPositive())
             {
@@ -398,15 +417,9 @@ void PetAI::UpdateAllies()
     else if (owner->IsPlayer())
         group = owner->ToPlayer()->GetGroup();
 
-    //only pet and owner/not in group->ok
-    if (m_AllySet.size() == 2 && !group)
-        return;
-    //owner is in group; group members filled in already (no raid -> subgroupcount = whole count)
-    if (group && !group->isRaidGroup() && m_AllySet.size() == (group->GetMembersCount() + 2))
-        return;
-
     m_AllySet.clear();
     m_AllySet.insert(me->GetGUID());
+    m_AllySet.insert(owner->GetGUID());
     if (group)                                              //add group
     {
         for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
@@ -415,14 +428,9 @@ void PetAI::UpdateAllies()
             if (!Target || !Target->IsInMap(owner) || !group->SameSubGroup(owner->ToPlayer(), Target))
                 continue;
 
-            if (Target->GetGUID() == owner->GetGUID())
-                continue;
-
             m_AllySet.insert(Target->GetGUID());
         }
     }
-    else                                                    //remove group
-        m_AllySet.insert(owner->GetGUID());
 }
 
 void PetAI::KilledUnit(Unit* victim)
@@ -646,7 +654,8 @@ void PetAI::DoAttack(Unit* target, bool chase)
     {
         // xinef: properly fix fake combat after pet is sent to attack
         if (Unit* owner = me->GetOwner())
-            owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
+            if (!owner->IsCreature() || owner->IsControlledByPlayer())
+                owner->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 
         me->SetUnitFlag(UNIT_FLAG_PET_IN_COMBAT);
 

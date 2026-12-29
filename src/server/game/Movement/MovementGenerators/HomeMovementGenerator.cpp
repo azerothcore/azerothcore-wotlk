@@ -25,6 +25,14 @@
 void HomeMovementGenerator<Creature>::DoInitialize(Creature* owner)
 {
     owner->GetCombatManager().SetEvadeState(EVADE_STATE_HOME);
+
+    // Some spawns carry the flag all the time: only a flag set here is removed again
+    if (owner->IsInEvadeMode() && !owner->HasUnitFlag(UNIT_FLAG_EVADING_HOME))
+    {
+        owner->SetUnitFlag(UNIT_FLAG_EVADING_HOME);
+        _evadeFlagSet = true;
+    }
+
     _setTargetLocation(owner);
 }
 
@@ -32,9 +40,20 @@ void HomeMovementGenerator<Creature>::DoFinalize(Creature* owner)
 {
     owner->GetCombatManager().SetEvadeState(EVADE_STATE_NONE);
     owner->ClearUnitState(UNIT_STATE_EVADE);
+    if (_evadeFlagSet)
+        owner->RemoveUnitFlag(UNIT_FLAG_EVADING_HOME);
+
     if (arrived)
     {
         owner->LoadCreaturesAddon(true);
+
+        // Home again, a creature is back at full health at once instead of regenerating it tick by tick
+        if (owner->IsAlive() && !owner->IsInCombat() && owner->isRegeneratingHealth())
+        {
+            owner->SetFullHealth();
+            owner->ResetPlayerDamageReq();
+        }
+
         owner->AI()->JustReachedHome();
     }
 

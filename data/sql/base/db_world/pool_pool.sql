@@ -41,26 +41,6 @@ INSERT INTO `pool_pool` VALUES
 (391,394,55,'Brontus Kodo Pack Combo 1 -- 4 Barrens Kodo Pack'),
 (392,394,30,'Brontus Kodo Pack Combo 2 -- Mixed Kodo Pack'),
 (393,394,15,'Brontus Kodo Pack Combo 3 -- Brontus Pack'),
-(449,448,6,'ZG Entrance Snake as 3 Pack 1/8'),
-(450,448,6,'ZG Entrance Snake as 3 Pack 2/8'),
-(451,448,6,'ZG Entrance Snake as 3 Pack 3/8'),
-(452,448,7,'ZG Entrance Snake as 3 Pack 4/8'),
-(453,448,6,'ZG Entrance Snake as 3 Pack 5/8'),
-(454,448,6,'ZG Entrance Snake as 3 Pack 6/8'),
-(455,448,6,'ZG Entrance Snake as 3 Pack 7/8'),
-(456,448,7,'ZG Entrance Snake as 3 Pack 8/8'),
-(457,448,5,'ZG Entrance Snake as 4 Pack 1/12'),
-(458,448,4,'ZG Entrance Snake as 4 Pack 2/12'),
-(459,448,4,'ZG Entrance Snake as 4 Pack 3/12'),
-(460,448,4,'ZG Entrance Snake as 4 Pack 4/12'),
-(461,448,4,'ZG Entrance Snake as 4 Pack 5/12'),
-(462,448,5,'ZG Entrance Snake as 4 Pack 6/12'),
-(463,448,4,'ZG Entrance Snake as 4 Pack 7/12'),
-(464,448,4,'ZG Entrance Snake as 4 Pack 8/12'),
-(465,448,4,'ZG Entrance Snake as 4 Pack 9/12'),
-(466,448,4,'ZG Entrance Snake as 4 Pack 10/12'),
-(467,448,4,'ZG Entrance Snake as 4 Pack 11/12'),
-(468,448,4,'ZG Entrance Snake as 4 Pack 12/12'),
 (470,469,50,'ZG Before Bats 5 Pack of Zulian Crocs 1/1'),
 (471,469,10,'ZG Before Bats 4 Pack of Zulian Crocs 1/5'),
 (472,469,10,'ZG Before Bats 4 Pack of Zulian Crocs 2/5'),
@@ -77,7 +57,6 @@ INSERT INTO `pool_pool` VALUES
 (486,484,25,'Squealer 2'),
 (487,484,25,'Squealer 3'),
 (488,484,25,'Squealer 4'),
-(4508,11650,0,'Minerals - Rolands Doom - Duskwood'),
 (8057,8061,0,'Zangarmarsh - Fel Iron Deposit - Small Lakes'),
 (8058,8061,0,'Zangarmarsh - Fel Iron Deposit - Small Lakes'),
 (8059,8061,0,'Zangarmarsh - Fel Iron Deposit - Small Lakes'),
@@ -6509,9 +6488,9 @@ INSERT INTO `pool_pool` VALUES
 (31623,17125,0,'IcecrownMisc - Rich Saronite Deposit / Saronite Deposit / Titanium Vein'),
 (31624,17125,0,'IcecrownMisc - Rich Saronite Deposit / Saronite Deposit / Titanium Vein'),
 (32492,32491,0,'Time-Lost Proto Drake / Vyragosa - Path 1'),
-(32493,32491,0,'Time-Lost Proto Drake / Vyragosa - Path 2'),
 (32494,32491,0,'Time-Lost Proto Drake / Vyragosa - Path 3'),
-(32495,32491,0,'Time-Lost Proto Drake / Vyragosa - Path 4');
+(32495,32491,0,'Time-Lost Proto Drake / Vyragosa - Path 4'),
+(32496,32491,0,'Time-Lost Proto Drake / Vyragosa - Path 5 (Ulduar)');
 /*!40000 ALTER TABLE `pool_pool` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -6523,4 +6502,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:40:23
+-- Dump completed on 2026-12-27  1:38:33

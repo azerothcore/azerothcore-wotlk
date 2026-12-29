@@ -22,6 +22,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
+  actions: write
   contents: read
 
 env:
@@ -80,12 +81,60 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      # The key is unique per run because a cache can't be overwritten, see the
+      # linux-build action.
+      - name: Restore ccache
+        id: restore_ccache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ github.workspace }}/var/ccache
+          key: ccache:docker:${{ github.ref_name }}-${{ github.run_id }}
+          restore-keys: |
+            ccache:docker:
+
+      # A broken cache only makes the build slower, so it must not stop the images
+      # from being published.
+      - name: Copy ccache into the builder
+        id: inject_ccache
+        continue-on-error: true
+        run: bash apps/ci/ci-docker-ccache.sh inject "$GITHUB_WORKSPACE/var/ccache"
+
+      # Compiles everything, the images after it reuse its build stage.
       - name: build worldserver
+        id: build_worldserver
         uses: ./.github/actions/docker-tag-and-build
         with:
           component-name: worldserver
           version: ${{ steps.version.outputs.version }}
           push: ${{ env.RUNNING_ON_PRIMARY_BRANCH }}
+
+      # master only and also for unfinished builds (see the linux-build action).
+      # Needs the old ccache in the builder or a finished build, as an unfinished one
+      # would otherwise replace the old ccache with a much smaller one.
+      - name: Copy ccache out of the builder
+        id: extract_ccache
+        if: |
+          always() && github.ref == 'refs/heads/master'
+          && steps.inject_ccache.outcome == 'success'
+          && steps.build_worldserver.outcome != 'skipped'
+          && (steps.restore_ccache.outputs.cache-matched-key != '' || steps.build_worldserver.outcome == 'success')
+        continue-on-error: true
+        run: bash apps/ci/ci-docker-ccache.sh extract "$GITHUB_WORKSPACE/var/ccache"
+
+      - name: Save ccache
+        id: save_ccache
+        if: always() && steps.extract_ccache.outcome == 'success'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ github.workspace }}/var/ccache
+          key: ccache:docker:${{ github.ref_name }}-${{ github.run_id }}
+
+      - name: Delete old ccache
+        if: always() && steps.save_ccache.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CACHE_KEY: ccache:docker:${{ github.ref_name }}-${{ github.run_id }}
+        run: bash apps/ci/ci-delete-old-ccache.sh
 
       - name: build authserver
         uses: ./.github/actions/docker-tag-and-build
@@ -195,7 +244,7 @@ jobs:
           # modules). AutoSetup creates the acore_* databases. On master this is
           # the image pushed earlier in this same job; on a labeled PR it is the
           # current published :master, validating the pipeline mechanics (per-PR
-          # SQL content is already covered by dashboard-ci's dry-run).
+          # SQL content is already covered by the core builds' dry runs).
           docker pull "acore/ac-wotlk-db-import:master"
           DB_IMPORT_DIGEST="$(docker image inspect -f '{{index .RepoDigests 0}}' \
             acore/ac-wotlk-db-import:master)"
