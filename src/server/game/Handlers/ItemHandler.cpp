@@ -87,20 +87,15 @@ void WorldSession::HandleSwapInvItemOpcode(WorldPackets::Item::SwapInventoryItem
         return;
     }
 
-    if (_player->IsBankPos(INVENTORY_SLOT_BAG_0, packet.SourceSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapInvItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
-    if (_player->IsBankPos(INVENTORY_SLOT_BAG_0, packet.DestinationSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapInvItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
     uint16 src = ((INVENTORY_SLOT_BAG_0 << 8) | packet.SourceSlot);
     uint16 dst = ((INVENTORY_SLOT_BAG_0 << 8) | packet.DestinationSlot);
+
+    if ((_player->IsBankPos(src) || _player->IsBankPos(dst)) && !CanUseBank())
+    {
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK,
+                                _player->GetItemByPos(src), _player->GetItemByPos(dst));
+        return;
+    }
 
     _player->SwapItem(src, dst);
 }
@@ -149,15 +144,10 @@ void WorldSession::HandleSwapItem(WorldPackets::Item::SwapItem& packet)
         return;
     }
 
-    if (_player->IsBankPos(packet.SourceBag, packet.SourceSlot) && !CanUseBank())
+    if ((_player->IsBankPos(src) || _player->IsBankPos(dst)) && !CanUseBank())
     {
-        //LOG_DEBUG("network", "WORLD: HandleSwapItem - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
-    if (_player->IsBankPos(packet.DestinationBag, packet.DestinationSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapItem - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK,
+                                _player->GetItemByPos(src), _player->GetItemByPos(dst));
         return;
     }
 
