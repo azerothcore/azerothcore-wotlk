@@ -20,14 +20,17 @@
 #include "Group.h"
 #include "IntegrationTestFixture.h"
 #include "ObjectAccessor.h"
+#include "ObjectMgr.h"
 #include "SpellAuraDefines.h"
 #include "SpellAuras.h"
 #include "SpellInfo.h"
 #include "SpellInfoTestHelper.h"
+#include "Trainer.h"
 #include "Unit.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cstring>
@@ -41,6 +44,11 @@ constexpr uint32 TEST_FACTION_ALLIANCE = 90501;
 constexpr uint32 TEST_FACTION_HORDE    = 90502;
 constexpr uint32 TEST_EMPATHY_SPELL_1  = 90511;
 constexpr uint32 TEST_EMPATHY_SPELL_2  = 90512;
+constexpr uint32 TEST_PROFESSION_SPELL = 90513;
+constexpr uint32 TEST_CLASS_TRAINER_ENTRY = 95610;
+constexpr uint32 TEST_CLASS_TRAINER_ID    = 95611;
+constexpr uint32 TEST_PROF_TRAINER_ENTRY  = 95620;
+constexpr uint32 TEST_PROF_TRAINER_ID     = 95621;
 
 class BeastTestCreature : public TestCreature
 {
@@ -103,6 +111,9 @@ protected:
 
     void TearDown() override
     {
+        sObjectMgr->RemoveTrainerForTest(TEST_CLASS_TRAINER_ENTRY, TEST_CLASS_TRAINER_ID);
+        sObjectMgr->RemoveTrainerForTest(TEST_PROF_TRAINER_ENTRY, TEST_PROF_TRAINER_ID);
+
         for (TestPlayer* player : _extraPlayers)
         {
             player->SetGroup(nullptr);
@@ -391,4 +402,55 @@ TEST_F(UnitValuesPerViewerTest, ForcedFieldNotifyDoesNotPoisonValuesUpdateCache)
     ASSERT_TRUE(normalToViewer.contains(UNIT_FIELD_POWER1));
     EXPECT_EQ(normalToViewer.at(UNIT_FIELD_POWER1), 250u);
     EXPECT_FALSE(normalToViewer.contains(UNIT_FIELD_LEVEL));
+}
+
+TEST_F(UnitValuesPerViewerTest, UnavailableClassTrainerClearsMinimapTrackingFlags)
+{
+    TestPlayer* warrior = CreatePlayerWithSession(9561, "WarriorViewer", 9561);
+    TestPlayer* mage = CreatePlayerWithSession(9562, "MageViewer", 9562);
+    warrior->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_WARRIOR);
+    mage->SetByteValue(UNIT_FIELD_BYTES_0, 1, CLASS_MAGE);
+
+    sObjectMgr->AddTrainerForTest(TEST_CLASS_TRAINER_ENTRY, TEST_CLASS_TRAINER_ID, Trainer::Type::Class, CLASS_MAGE);
+
+    BeastTestCreature* trainer = CreateBeastCreature(9563, TEST_CLASS_TRAINER_ENTRY);
+    trainer->SetEntry(TEST_CLASS_TRAINER_ENTRY);
+    trainer->ReplaceAllNpcFlags(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_CLASS);
+
+    // Populate the values update cache with an ineligible viewer first, then check an eligible viewer.
+    FieldMap toWarrior = ReadValuesUpdateFields(trainer, warrior);
+    ASSERT_TRUE(toWarrior.contains(UNIT_NPC_FLAGS));
+    EXPECT_EQ(toWarrior.at(UNIT_NPC_FLAGS), static_cast<uint32>(UNIT_NPC_FLAG_GOSSIP));
+
+    FieldMap toMage = ReadValuesUpdateFields(trainer, mage);
+    ASSERT_TRUE(toMage.contains(UNIT_NPC_FLAGS));
+    EXPECT_EQ(toMage.at(UNIT_NPC_FLAGS),
+        static_cast<uint32>(UNIT_NPC_FLAG_GOSSIP | UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_CLASS));
+}
+
+TEST_F(UnitValuesPerViewerTest, UnavailableProfessionTrainerClearsAndRestoresMinimapTrackingFlags)
+{
+    TestPlayer* viewer = CreatePlayerWithSession(9564, "ProfessionViewer", 9564);
+
+    sObjectMgr->AddTrainerForTest(TEST_PROF_TRAINER_ENTRY, TEST_PROF_TRAINER_ID,
+        Trainer::Type::Tradeskill, TEST_PROFESSION_SPELL);
+
+    BeastTestCreature* trainer = CreateBeastCreature(9565, TEST_PROF_TRAINER_ENTRY);
+    trainer->SetEntry(TEST_PROF_TRAINER_ENTRY);
+    trainer->ReplaceAllNpcFlags(UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_PROFESSION);
+
+    FieldMap beforeLearn = ReadValuesUpdateFields(trainer, viewer);
+    ASSERT_TRUE(beforeLearn.contains(UNIT_NPC_FLAGS));
+    EXPECT_EQ(beforeLearn.at(UNIT_NPC_FLAGS), 0u);
+
+    auto* learnedSpell = new PlayerSpell{ PLAYERSPELL_UNCHANGED, true, SPEC_MASK_ALL };
+    viewer->GetSpellMap()[TEST_PROFESSION_SPELL] = learnedSpell;
+
+    FieldMap afterLearn = ReadValuesUpdateFields(trainer, viewer);
+    ASSERT_TRUE(afterLearn.contains(UNIT_NPC_FLAGS));
+    EXPECT_EQ(afterLearn.at(UNIT_NPC_FLAGS),
+        static_cast<uint32>(UNIT_NPC_FLAG_TRAINER | UNIT_NPC_FLAG_TRAINER_PROFESSION));
+
+    viewer->GetSpellMap().erase(TEST_PROFESSION_SPELL);
+    delete learnedSpell;
 }

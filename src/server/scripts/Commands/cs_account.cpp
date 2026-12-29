@@ -35,6 +35,7 @@
 #include "StringConvert.h"
 #include "TOTP.h"
 #include "Util.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 #include <unordered_map>

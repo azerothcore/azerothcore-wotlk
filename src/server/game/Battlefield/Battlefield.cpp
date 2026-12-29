@@ -32,6 +32,7 @@
 #include "ScriptMgr.h"
 #include "Transport.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSessionMgr.h"
 

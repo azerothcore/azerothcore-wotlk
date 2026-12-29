@@ -16,11 +16,13 @@
  */
 
 #include "QuestDef.h"
+#include "DBCStores.h"
 #include "Formulas.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 Quest::Quest(Field* questRecord)
 {

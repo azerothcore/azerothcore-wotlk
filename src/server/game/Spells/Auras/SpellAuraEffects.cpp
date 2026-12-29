@@ -881,10 +881,11 @@ void AuraEffect::ApplySpellMod(Unit* target, bool apply)
         case SPELLMOD_EFFECT3:
             {
                 ObjectGuid guid = target->GetGUID();
-                Unit::AuraApplicationMap& auras = target->GetAppliedAuras();
-                for (Unit::AuraApplicationMap::iterator iter = auras.begin(); iter != auras.end(); ++iter)
+                // Owned instead of applied, area auras have no targets while Cyclone or Banish is on their owner
+                Unit::AuraMap& auras = target->GetOwnedAuras();
+                for (Unit::AuraMap::iterator iter = auras.begin(); iter != auras.end(); ++iter)
                 {
-                    Aura* aura = iter->second->GetBase();
+                    Aura* aura = iter->second;
                     // only passive and permament auras-active auras should have amount set on spellcast and not be affected
                     // if aura is casted by others, it will not be affected
                     if ((aura->IsPassive() || aura->IsPermanent()) && aura->GetCasterGUID() == guid &&
@@ -922,10 +923,11 @@ void AuraEffect::ApplySpellMod(Unit* target, bool apply)
                     break;
 
                 ObjectGuid petguid = pet->GetGUID();
-                Unit::AuraApplicationMap& petauras = pet->GetAppliedAuras();
-                for (Unit::AuraApplicationMap::iterator iter = petauras.begin(); iter != petauras.end(); ++iter)
+                // Owned instead of applied, Soul Link belongs to the pet but it is only applied to the owner
+                Unit::AuraMap& petauras = pet->GetOwnedAuras();
+                for (Unit::AuraMap::iterator iter = petauras.begin(); iter != petauras.end(); ++iter)
                 {
-                    Aura* aura = iter->second->GetBase();
+                    Aura* aura = iter->second;
                     // only passive auras-active auras should have amount set on spellcast and not be affected
                     // if aura is casted by others, it will not be affected
                     if ((aura->IsPassive() || aura->IsPermanent()) && aura->GetCasterGUID() == petguid && aura->GetSpellInfo()->IsAffectedBySpellMod(m_spellmod))

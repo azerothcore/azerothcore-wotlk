@@ -24,6 +24,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -574,4 +575,64 @@ TEST_F(LootRollStartTest, NeedBeforeGreedOutsideTheDungeonFinderOffersNeedForSui
         EXPECT_EQ((started[i].VoteMask & ROLL_FLAG_TYPE_NEED) != 0, warriorCanNeed[i]) << "slot " << i;
         EXPECT_NE(started[i].VoteMask & ROLL_FLAG_TYPE_GREED, 0) << "slot " << i;
     }
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedSkipsMembersOutsideAllowedLooters)
+{
+    Corpse->AddAllowedLooter(Warrior->GetGUID());
+    AddLoot(TEST_ITEM_ID);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 2u);
+    for (Roll const* roll : rolls)
+    {
+        EXPECT_EQ(roll->totalPlayersRolling, 1u);
+        EXPECT_TRUE(roll->playerVote.contains(Warrior->GetGUID()));
+        EXPECT_FALSE(roll->playerVote.contains(Priest->GetGUID()));
+    }
+
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedSkipsMembersWithPendingBind)
+{
+    Priest->SetPendingBind(1, 60000);
+    AddLoot(TEST_ITEM_ID);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 2u);
+    for (Roll const* roll : rolls)
+    {
+        EXPECT_EQ(roll->totalPlayersRolling, 1u);
+        EXPECT_TRUE(roll->playerVote.contains(Warrior->GetGUID()));
+        EXPECT_FALSE(roll->playerVote.contains(Priest->GetGUID()));
+    }
+
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedIncludesAllowedLooterOutOfRangeForQuestItem)
+{
+    Corpse->AddAllowedLooter(Warrior->GetGUID());
+    Corpse->AddAllowedLooter(Priest->GetGUID());
+    Priest->Relocate(100.0f, 0.0f, 0.0f, 0.0f);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 1u);
+    EXPECT_EQ(rolls[0]->totalPlayersRolling, 2u);
+    EXPECT_TRUE(rolls[0]->playerVote.contains(Warrior->GetGUID()));
+    EXPECT_TRUE(rolls[0]->playerVote.contains(Priest->GetGUID()));
+    EXPECT_EQ(Sent(SMSG_LOOT_START_ROLL).size(), 1u);
 }

@@ -1290,6 +1290,18 @@ struct ItemSetEntry
     uint32    required_skill_value;                         // 52       m_requiredSkillRank
 };
 
+struct LFGDungeonExpansionEntry
+{
+    uint32 ID;                                              // 0
+    uint32 LfgId;                                           // 1
+    uint32 ExpansionLevel;                                  // 2
+    //uint32 RandomId;                                      // 3
+    uint32 HardLevelMin;                                    // 4
+    uint32 HardLevelMax;                                    // 5
+    //uint32 TargetLevelMin;                                // 6
+    //uint32 TargetLevelMax;                                // 7
+};
+
 struct LFGDungeonEntry
 {
     uint32 ID;                                              // 0

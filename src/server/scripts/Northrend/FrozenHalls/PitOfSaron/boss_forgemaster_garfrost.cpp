@@ -17,6 +17,7 @@
 
 #include "CreatureGroups.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SharedDefines.h"
