@@ -850,9 +850,12 @@ struct boss_malygos : public BossAI
         _JustDied();
         Talk(SAY_DEATH);
 
-        // As sniffed: unrooted, then gravity back on. No fall is sent, the client drops the corpse itself
+        // As sniffed: unrooted, then gravity back on
         me->SetControlled(false, UNIT_STATE_ROOT);
         me->SetDisableGravity(false);
+        // Not sniffed: the 3.3.5 client does not drop the corpse by itself. Without the falling movement flag,
+        // so that he keeps his death animation
+        me->GetMotionMaster()->MoveFall();
         me->DespawnOrUnsummon(4s);
     }
 
