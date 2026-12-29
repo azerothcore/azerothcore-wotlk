@@ -52,6 +52,9 @@
 //  see: https://github.com/azerothcore/azerothcore-wotlk/issues/9766
 #include "GridNotifiersImpl.h"
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <vector>
 
 class Aura;
 //
@@ -632,6 +635,7 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
     }
 
     GetBase()->CallScriptEffectCalcPeriodicHandlers(this, m_isPeriodic, m_amplitude);
+    SetPeriodic(m_isPeriodic);
 
     if (!m_isPeriodic)
         return;
@@ -658,8 +662,16 @@ void AuraEffect::CalculatePeriodic(Unit* caster, bool create, bool load)
 
     if (load) // aura loaded from db
     {
-        m_tickNumber = m_amplitude ? GetBase()->GetDuration() / m_amplitude : 0;
-        m_periodicTimer = m_amplitude ? GetBase()->GetDuration() % m_amplitude : 0;
+        m_tickNumber = 0;
+        m_periodicTimer = m_amplitude;
+        if (m_amplitude > 0 && !GetBase()->IsPermanent())
+        {
+            // The timer counts down to the next tick
+            int32 const elapsed = std::max(0, GetBase()->GetMaxDuration() - GetBase()->GetDuration());
+            m_tickNumber = elapsed / m_amplitude;
+            m_periodicTimer -= elapsed % m_amplitude;
+        }
+
         if (m_spellInfo->HasAttribute(SPELL_ATTR5_EXTRA_INITIAL_PERIOD))
             ++m_tickNumber;
     }
@@ -953,30 +965,61 @@ void AuraEffect::ApplySpellMod(Unit* target, bool apply)
 
 void AuraEffect::Update(uint32 diff, Unit* caster)
 {
-    if (m_isPeriodic && (GetBase()->GetDuration() >= 0 || GetBase()->IsPassive() || GetBase()->IsPermanent()))
+    if (!m_isPeriodic || (GetBase()->GetDuration() < 0 && !GetBase()->IsPassive() && !GetBase()->IsPermanent()))
+        return;
+
+    m_periodicTimer -= int32(diff);
+    if (m_periodicTimer > 0)
+        return;
+
+    uint32 const totalTicks = GetTotalTicks();
+    while (m_periodicTimer <= 0)
     {
-        uint32 totalTicks = GetTotalTicks();
-
-        m_periodicTimer -= int32(diff);
-        while (m_periodicTimer <= 0)
+        if (!GetBase()->IsPermanent() && (m_tickNumber + 1) > totalTicks)
         {
-            if (!GetBase()->IsPermanent() && (m_tickNumber + 1) > totalTicks)
+            break;
+        }
+
+        ++m_tickNumber;
+
+        // update before tick (aura can be removed in TriggerSpell or PeriodicTick calls)
+        m_periodicTimer += m_amplitude;
+        UpdatePeriodic(caster);
+
+        Aura::ApplicationMap const& targetMap = GetBase()->GetApplicationMap();
+        std::size_t const appCount = targetMap.size();
+        if (appCount == 1)
+        {
+            AuraApplication* aurApp = targetMap.begin()->second;
+            if (aurApp->HasEffect(GetEffIndex()))
+                PeriodicTick(aurApp, caster);
+        }
+        else if (appCount > 1)
+        {
+            if (appCount <= 32)
             {
-                break;
+                std::array<AuraApplication*, 32> effectApplications;
+                std::size_t count = 0;
+                for (auto const& [guid, aurApp] : targetMap)
+                    if (aurApp->HasEffect(GetEffIndex()))
+                        effectApplications[count++] = aurApp;
+
+                for (std::size_t i = 0; i < count; ++i)
+                    if (effectApplications[i]->HasEffect(GetEffIndex()))
+                        PeriodicTick(effectApplications[i], caster);
             }
+            else
+            {
+                std::vector<AuraApplication*> effectApplications;
+                effectApplications.reserve(appCount);
+                for (auto const& [guid, aurApp] : targetMap)
+                    if (aurApp->HasEffect(GetEffIndex()))
+                        effectApplications.push_back(aurApp);
 
-            ++m_tickNumber;
-
-            // update before tick (aura can be removed in TriggerSpell or PeriodicTick calls)
-            m_periodicTimer += m_amplitude;
-            UpdatePeriodic(caster);
-
-            std::list<AuraApplication*> effectApplications;
-            GetApplicationList(effectApplications);
-            // tick on targets of effects
-            for (std::list<AuraApplication*>::const_iterator apptItr = effectApplications.begin(); apptItr != effectApplications.end(); ++apptItr)
-                if ((*apptItr)->HasEffect(GetEffIndex()))
-                    PeriodicTick(*apptItr, caster);
+                for (AuraApplication* aurApp : effectApplications)
+                    if (aurApp->HasEffect(GetEffIndex()))
+                        PeriodicTick(aurApp, caster);
+            }
         }
     }
 }
@@ -1015,7 +1058,7 @@ void AuraEffect::UpdatePeriodic(Unit* caster)
                             {
                                 if (aurEff->GetAuraType() != SPELL_AURA_MOD_POWER_REGEN)
                                 {
-                                    m_isPeriodic = false;
+                                    SetPeriodic(false);
                                     LOG_ERROR("spells.aura.effect", "Aura {} structure has been changed - first aura is no longer SPELL_AURA_MOD_POWER_REGEN", GetId());
                                 }
                                 else
@@ -1024,7 +1067,7 @@ void AuraEffect::UpdatePeriodic(Unit* caster)
                                     if (!caster->ToPlayer()->InArena())
                                     {
                                         aurEff->ChangeAmount(GetAmount());
-                                        m_isPeriodic = false;
+                                        SetPeriodic(false);
                                     }
                                     else
                                     {
@@ -1051,7 +1094,7 @@ void AuraEffect::UpdatePeriodic(Unit* caster)
                                             default:  // 100% - normal regen
                                                 aurEff->ChangeAmount(GetAmount());
                                                 // No need to update after 4th tick
-                                                m_isPeriodic = false;
+                                                SetPeriodic(false);
                                                 break;
                                         }
                                     }
@@ -1308,22 +1351,18 @@ bool AuraEffect::CheckEffectProc(AuraApplication* aurApp, ProcEventInfo& eventIn
         {
             // Don't proc extra attacks while already processing extra attack spell
             uint32 triggerSpellId = m_spellInfo->Effects[GetEffIndex()].TriggerSpell;
-            if (SpellInfo const* triggeredSpellInfo = sSpellMgr->GetSpellInfo(triggerSpellId))
-            {
-                if (triggeredSpellInfo->HasEffect(SPELL_EFFECT_ADD_EXTRA_ATTACKS))
-                {
-                    uint32 lastExtraAttackSpell = eventInfo.GetActor()->GetLastExtraAttackSpell();
+            Unit const* actor = eventInfo.GetActor();
+            if (actor && !actor->CanProcExtraAttacks(sSpellMgr->GetSpellInfo(triggerSpellId)))
+                return false;
 
-                    // Patch 1.12.0(?) extra attack abilities can no longer chain proc themselves
-                    if (lastExtraAttackSpell == triggerSpellId)
-                        return false;
+            break;
+        }
+        case SPELL_AURA_RAID_PROC_FROM_CHARGE_WITH_VALUE:
+        {
+            DamageInfo const* damageInfo = eventInfo.GetDamageInfo();
+            if (damageInfo && !damageInfo->GetDamage() && damageInfo->GetAbsorb())
+                return false;
 
-                    // Patch 2.2.0 Sword Specialization (Warrior, Rogue) extra attack can no longer proc additional extra attacks
-                    // 3.3.5 Sword Specialization (Warrior), Hack and Slash (Rogue)
-                    if (lastExtraAttackSpell == SPELL_SWORD_SPECIALIZATION || lastExtraAttackSpell == SPELL_HACK_AND_SLASH)
-                        return false;
-                }
-            }
             break;
         }
         default:

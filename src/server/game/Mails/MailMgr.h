@@ -18,8 +18,11 @@
 #ifndef _MAILMGR_H
 #define _MAILMGR_H
 
+#include "DatabaseEnvFwd.h"
 #include "Define.h"
 #include "ObjectGuid.h"
+#include <ctime>
+#include <utility>
 
 /**
  * @brief Owns the mail lifecycle bookkeeping that lives outside a single player
@@ -76,10 +79,21 @@ public:
     void DeleteEmptyExpiredMail(uint32 mailId, ObjectGuid::LowType receiverLow);
 
     /**
-     * @brief Returns expired mail with items to the sender and deletes the rest.
+     * @brief Returns expired mail with items or money to the sender and deletes the rest.
      * @param serverUp When true, receivers that are currently online are skipped.
      */
     void ReturnOrDeleteOldMails(bool serverUp);
+
+    /**
+     * @brief Processes pre-fetched expired mail and item rows, returning eligible mail and deleting the rest.
+     * @param serverUp When true, receivers that are currently online are skipped.
+     * @param curTime Current game time used for returned mail timestamps.
+     * @param result Result set matching CHAR_SEL_EXPIRED_MAIL.
+     * @param items Result set matching CHAR_SEL_EXPIRED_MAIL_ITEMS (may be empty).
+     * @return Pair of {deletedCount, returnedCount}.
+     */
+    std::pair<uint32, uint32> ProcessExpiredMails(bool serverUp, time_t curTime,
+        PreparedQueryResult result, PreparedQueryResult items);
 };
 
 #define sMailMgr MailMgr::instance()

@@ -233,6 +233,7 @@ namespace lfg
     void LFGMgr::ClearDungeonCooldowns()
     {
         DungeonCooldownStore.clear();
+        _dungeonCooldownCleanupTimer = 0;
     }
 
     Seconds LFGMgr::GetDungeonCooldownDuration() const
@@ -424,8 +425,14 @@ namespace lfg
                 }
             }
 
-            // Cleanup expired dungeon cooldowns
-            CleanupDungeonCooldowns();
+            // Cleanup expired dungeon cooldowns periodically (FilterCooldownDungeons checks expiry directly)
+            _dungeonCooldownCleanupTimer += tdiff;
+            if (_dungeonCooldownCleanupTimer >= DUNGEON_COOLDOWN_CLEANUP_INTERVAL)
+            {
+                _dungeonCooldownCleanupTimer = 0;
+                if (!DungeonCooldownStore.empty())
+                    CleanupDungeonCooldowns();
+            }
         }
         else if (task == 1)
         {

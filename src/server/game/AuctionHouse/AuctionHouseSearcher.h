@@ -24,10 +24,14 @@
 #include "LockedQueue.h"
 #include "MPSCQueue.h"
 #include "PCQueue.h"
+#include <atomic>
 #include <memory>
+#include <optional>
+#include <string>
 #include <thread>
 #include <unordered_map>
 #include <unordered_set>
+#include <vector>
 
 struct ItemTemplate;
 
@@ -243,7 +247,8 @@ private:
 class AuctionHouseWorkerThread
 {
 public:
-    AuctionHouseWorkerThread(ProducerConsumerQueue<AuctionSearcherRequest*>* requestQueue, MPSCQueue<AuctionSearcherResponse>* responseQueue);
+    AuctionHouseWorkerThread(ProducerConsumerQueue<AuctionSearcherRequest*>* requestQueue,
+        MPSCQueue<AuctionSearcherResponse>* responseQueue, bool sharedEntries = false);
 
     void Stop();
 
@@ -264,9 +269,18 @@ private:
 
     void BuildListAuctionItems(AuctionSearchListRequest const& searchRequest, SortableAuctionEntriesList& auctionEntries, SearchableAuctionEntriesMap const& auctionMap) const;
 
+    typedef std::unordered_map<ObjectGuid, std::unordered_set<uint32>> AuctionOwnerIndexMap;
+    typedef std::unordered_map<uint32, ObjectGuid> AuctionBidderIndexMap;
+
+    static void IndexAdd(AuctionOwnerIndexMap& index, ObjectGuid guid, uint32 auctionId);
+    static void IndexRemove(AuctionOwnerIndexMap& index, ObjectGuid guid, uint32 auctionId);
+
     SearchableAuctionEntriesMap& GetSearchableAuctionMap(AuctionHouseFaction faction) { return _searchableAuctionMap[static_cast<uint8>(faction)]; };
 
     SearchableAuctionEntriesMap _searchableAuctionMap[MAX_AUCTION_HOUSE_FACTIONS];
+    AuctionOwnerIndexMap _ownerAuctionMap[MAX_AUCTION_HOUSE_FACTIONS];
+    AuctionOwnerIndexMap _bidderAuctionMap[MAX_AUCTION_HOUSE_FACTIONS];
+    AuctionBidderIndexMap _auctionBidderIndex[MAX_AUCTION_HOUSE_FACTIONS];
     LockedQueue<std::shared_ptr<AuctionSearcherUpdate>> _auctionUpdatesQueue;
 
     ProducerConsumerQueue<AuctionSearcherRequest*>* _requestQueue;
@@ -274,6 +288,7 @@ private:
 
     std::thread _workerThread;
     std::atomic<bool> _stopped;
+    bool _sharedEntries;
 };
 
 class AuctionHouseSearcher
@@ -291,7 +306,6 @@ public:
     void UpdateBid(AuctionEntry const* auctionEntry);
 
     void NotifyAllWorkers(std::shared_ptr<AuctionSearcherUpdate> const auctionSearchUpdate);
-    void NotifyOneWorker(std::shared_ptr<AuctionSearcherUpdate> const auctionSearchUpdate);
 
 private:
     ProducerConsumerQueue<AuctionSearcherRequest*> _requestQueue;

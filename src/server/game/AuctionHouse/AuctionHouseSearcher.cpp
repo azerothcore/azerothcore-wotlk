@@ -22,13 +22,23 @@
 #include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include <algorithm>
 
-AuctionHouseWorkerThread::AuctionHouseWorkerThread(ProducerConsumerQueue<AuctionSearcherRequest*>* requestQueue, MPSCQueue<AuctionSearcherResponse>* responseQueue)
+namespace
+{
+    constexpr std::size_t PARTIAL_SORT_CUTOFF = 256;
+}
+
+AuctionHouseWorkerThread::AuctionHouseWorkerThread(
+    ProducerConsumerQueue<AuctionSearcherRequest*>* requestQueue,
+    MPSCQueue<AuctionSearcherResponse>* responseQueue,
+    bool sharedEntries /*= false*/) :
+    _requestQueue(requestQueue),
+    _responseQueue(responseQueue),
+    _stopped(false),
+    _sharedEntries(sharedEntries)
 {
     _workerThread = std::thread(&AuctionHouseWorkerThread::Run, this);
-    _requestQueue = requestQueue;
-    _responseQueue = responseQueue;
-    _stopped = false;
 }
 
 void AuctionHouseWorkerThread::Stop()
@@ -84,27 +94,110 @@ void AuctionHouseWorkerThread::ProcessSearchUpdates()
     }
 }
 
+void AuctionHouseWorkerThread::IndexAdd(AuctionOwnerIndexMap& index, ObjectGuid guid, uint32 auctionId)
+{
+    if (!guid)
+        return;
+
+    index[guid].insert(auctionId);
+}
+
+void AuctionHouseWorkerThread::IndexRemove(AuctionOwnerIndexMap& index, ObjectGuid guid, uint32 auctionId)
+{
+    if (!guid)
+        return;
+
+    AuctionOwnerIndexMap::iterator itr = index.find(guid);
+    if (itr == index.end())
+        return;
+
+    itr->second.erase(auctionId);
+    if (itr->second.empty())
+        index.erase(itr);
+}
+
 void AuctionHouseWorkerThread::SearchUpdateAdd(AuctionSearchAdd const& auctionAdd)
 {
-    SearchableAuctionEntriesMap& searchableAuctionMap = GetSearchableAuctionMap(auctionAdd.listFaction);
-    searchableAuctionMap.insert(std::make_pair(auctionAdd.searchableAuctionEntry->Id, auctionAdd.searchableAuctionEntry));
+    uint8 const factionIdx = static_cast<uint8>(auctionAdd.listFaction);
+    SearchableAuctionEntriesMap& searchableAuctionMap = _searchableAuctionMap[factionIdx];
+    std::shared_ptr<SearchableAuctionEntry> const& entry = auctionAdd.searchableAuctionEntry;
+    uint32 const auctionId = entry->Id;
+
+    if (auto existing = searchableAuctionMap.find(auctionId); existing != searchableAuctionMap.end())
+    {
+        IndexRemove(_ownerAuctionMap[factionIdx], existing->second->ownerGuid, auctionId);
+        if (auto bidderItr = _auctionBidderIndex[factionIdx].find(auctionId);
+            bidderItr != _auctionBidderIndex[factionIdx].end())
+        {
+            IndexRemove(_bidderAuctionMap[factionIdx], bidderItr->second, auctionId);
+            _auctionBidderIndex[factionIdx].erase(bidderItr);
+        }
+    }
+
+    searchableAuctionMap[auctionId] = entry;
+    IndexAdd(_ownerAuctionMap[factionIdx], entry->ownerGuid, auctionId);
+    if (entry->bidderGuid)
+    {
+        IndexAdd(_bidderAuctionMap[factionIdx], entry->bidderGuid, auctionId);
+        _auctionBidderIndex[factionIdx][auctionId] = entry->bidderGuid;
+    }
 }
 
 void AuctionHouseWorkerThread::SearchUpdateRemove(AuctionSearchRemove const& auctionRemove)
 {
-    SearchableAuctionEntriesMap& searchableAuctionMap = GetSearchableAuctionMap(auctionRemove.listFaction);
-    searchableAuctionMap.erase(auctionRemove.auctionId);
+    uint8 const factionIdx = static_cast<uint8>(auctionRemove.listFaction);
+    SearchableAuctionEntriesMap& searchableAuctionMap = _searchableAuctionMap[factionIdx];
+    SearchableAuctionEntriesMap::iterator itr = searchableAuctionMap.find(auctionRemove.auctionId);
+    if (itr == searchableAuctionMap.end())
+        return;
+
+    IndexRemove(_ownerAuctionMap[factionIdx], itr->second->ownerGuid, auctionRemove.auctionId);
+    if (auto bidderItr = _auctionBidderIndex[factionIdx].find(auctionRemove.auctionId);
+        bidderItr != _auctionBidderIndex[factionIdx].end())
+    {
+        IndexRemove(_bidderAuctionMap[factionIdx], bidderItr->second, auctionRemove.auctionId);
+        _auctionBidderIndex[factionIdx].erase(bidderItr);
+    }
+
+    searchableAuctionMap.erase(itr);
 }
 
 void AuctionHouseWorkerThread::SearchUpdateBid(AuctionSearchUpdateBid const& auctionUpdateBid)
 {
-    SearchableAuctionEntriesMap const& searchableAuctionMap = GetSearchableAuctionMap(auctionUpdateBid.listFaction);
-    SearchableAuctionEntriesMap::const_iterator itr = searchableAuctionMap.find(auctionUpdateBid.auctionId);
-    if (itr != searchableAuctionMap.end())
+    uint8 const factionIdx = static_cast<uint8>(auctionUpdateBid.listFaction);
+    SearchableAuctionEntriesMap& searchableAuctionMap = _searchableAuctionMap[factionIdx];
+    SearchableAuctionEntriesMap::iterator itr = searchableAuctionMap.find(auctionUpdateBid.auctionId);
+    if (itr == searchableAuctionMap.end())
+        return;
+
+    AuctionBidderIndexMap& bidderIndex = _auctionBidderIndex[factionIdx];
+    AuctionBidderIndexMap::iterator bidderItr = bidderIndex.find(auctionUpdateBid.auctionId);
+    if (bidderItr != bidderIndex.end())
     {
-        itr->second->bid = auctionUpdateBid.bid;
-        itr->second->bidderGuid = auctionUpdateBid.bidderGuid;
+        if (bidderItr->second != auctionUpdateBid.bidderGuid)
+        {
+            IndexRemove(_bidderAuctionMap[factionIdx], bidderItr->second, auctionUpdateBid.auctionId);
+            if (auctionUpdateBid.bidderGuid)
+            {
+                bidderItr->second = auctionUpdateBid.bidderGuid;
+                IndexAdd(_bidderAuctionMap[factionIdx], auctionUpdateBid.bidderGuid, auctionUpdateBid.auctionId);
+            }
+            else
+                bidderIndex.erase(bidderItr);
+        }
     }
+    else if (auctionUpdateBid.bidderGuid)
+    {
+        bidderIndex.emplace(auctionUpdateBid.auctionId, auctionUpdateBid.bidderGuid);
+        IndexAdd(_bidderAuctionMap[factionIdx], auctionUpdateBid.bidderGuid, auctionUpdateBid.auctionId);
+    }
+
+    // Copy-on-write when multiple worker threads share entries so concurrent workers never race on bid fields
+    if (_sharedEntries)
+        itr->second = std::make_shared<SearchableAuctionEntry>(*itr->second);
+
+    itr->second->bid = auctionUpdateBid.bid;
+    itr->second->bidderGuid = auctionUpdateBid.bidderGuid;
 }
 
 void AuctionHouseWorkerThread::ProcessSearchRequests()
@@ -112,6 +205,9 @@ void AuctionHouseWorkerThread::ProcessSearchRequests()
     AuctionSearcherRequest* searchRequest;
     while (_requestQueue->Pop(searchRequest))
     {
+        if (!_auctionUpdatesQueue.empty())
+            ProcessSearchUpdates();
+
         switch (searchRequest->requestType)
         {
         case AuctionSearcherRequest::Type::LIST:
@@ -155,30 +251,41 @@ void AuctionHouseWorkerThread::SearchListRequest(AuctionSearchListRequest const&
         SortableAuctionEntriesList auctionEntries;
         BuildListAuctionItems(searchListRequest, auctionEntries, searchableAuctionMap);
 
-        if (!searchListRequest.searchInfo.sorting.empty() && auctionEntries.size() > MAX_AUCTIONS_PER_PAGE)
+        std::size_t const totalEntries = auctionEntries.size();
+        std::size_t const start = searchListRequest.searchInfo.listfrom;
+        if (start < totalEntries)
         {
-            AuctionSorter sorter(&searchListRequest.searchInfo.sorting, searchListRequest.playerInfo.loc_idx);
-            std::sort(auctionEntries.begin(), auctionEntries.end(), sorter);
+            std::size_t const end = std::min<std::size_t>(totalEntries, start + MAX_AUCTIONS_PER_PAGE);
+            if (!searchListRequest.searchInfo.sorting.empty() && totalEntries > MAX_AUCTIONS_PER_PAGE)
+            {
+                AuctionSorter sorter(&searchListRequest.searchInfo.sorting, searchListRequest.playerInfo.loc_idx);
+                if (end <= PARTIAL_SORT_CUTOFF)
+                {
+                    std::partial_sort(auctionEntries.begin(), auctionEntries.begin() + end,
+                        auctionEntries.end(), sorter);
+                }
+                else
+                {
+                    if (start > 0)
+                        std::nth_element(auctionEntries.begin(), auctionEntries.begin() + start,
+                            auctionEntries.end(), sorter);
+
+                    if (end < totalEntries)
+                        std::nth_element(auctionEntries.begin() + start, auctionEntries.begin() + end,
+                            auctionEntries.end(), sorter);
+
+                    std::sort(auctionEntries.begin() + start, auctionEntries.begin() + end, sorter);
+                }
+            }
+
+            for (std::size_t i = start; i < end; ++i)
+            {
+                auctionEntries[i]->BuildAuctionInfo(searchResponse->packet);
+                ++count;
+            }
         }
 
-        SortableAuctionEntriesList::const_iterator itr = auctionEntries.begin();
-        if (searchListRequest.searchInfo.listfrom)
-        {
-            if (searchListRequest.searchInfo.listfrom > auctionEntries.size())
-                itr = auctionEntries.end();
-            else
-                itr += searchListRequest.searchInfo.listfrom;
-        }
-
-        for (; itr != auctionEntries.end(); ++itr)
-        {
-            (*itr)->BuildAuctionInfo(searchResponse->packet);
-
-            if (++count >= MAX_AUCTIONS_PER_PAGE)
-                break;
-        }
-
-        totalCount = auctionEntries.size();
+        totalCount = static_cast<uint32>(totalEntries);
     }
     else
     {
@@ -205,7 +312,9 @@ void AuctionHouseWorkerThread::SearchListRequest(AuctionSearchListRequest const&
 
 void AuctionHouseWorkerThread::SearchOwnerListRequest(AuctionSearchOwnerListRequest const& searchOwnerListRequest)
 {
-    SearchableAuctionEntriesMap const& searchableAuctionMap = GetSearchableAuctionMap(searchOwnerListRequest.listFaction);
+    uint8 const factionIdx = static_cast<uint8>(searchOwnerListRequest.listFaction);
+    SearchableAuctionEntriesMap const& searchableAuctionMap = _searchableAuctionMap[factionIdx];
+    AuctionOwnerIndexMap const& ownerAuctionMap = _ownerAuctionMap[factionIdx];
 
     AuctionSearcherResponse* searchResponse = new AuctionSearcherResponse();
     searchResponse->playerGuid = searchOwnerListRequest.ownerGuid;
@@ -215,15 +324,18 @@ void AuctionHouseWorkerThread::SearchOwnerListRequest(AuctionSearchOwnerListRequ
     uint32 count = 0;
     uint32 totalcount = 0;
 
-    for (auto const& pair : searchableAuctionMap)
+    if (auto ownerItr = ownerAuctionMap.find(searchOwnerListRequest.ownerGuid); ownerItr != ownerAuctionMap.end())
     {
-        if (pair.second->ownerGuid != searchOwnerListRequest.ownerGuid)
-            continue;
+        for (uint32 const auctionId : ownerItr->second)
+        {
+            SearchableAuctionEntriesMap::const_iterator itr = searchableAuctionMap.find(auctionId);
+            if (itr == searchableAuctionMap.end())
+                continue;
 
-        std::shared_ptr<SearchableAuctionEntry> const& auctionEntry = pair.second;
-        auctionEntry->BuildAuctionInfo(searchResponse->packet);
-        ++count;
-        ++totalcount;
+            itr->second->BuildAuctionInfo(searchResponse->packet);
+            ++count;
+            ++totalcount;
+        }
     }
 
     searchResponse->packet.put<uint32>(0, count);
@@ -235,7 +347,9 @@ void AuctionHouseWorkerThread::SearchOwnerListRequest(AuctionSearchOwnerListRequ
 
 void AuctionHouseWorkerThread::SearchBidderListRequest(AuctionSearchBidderListRequest const& searchBidderListRequest)
 {
-    SearchableAuctionEntriesMap const& searchableAuctionMap = GetSearchableAuctionMap(searchBidderListRequest.listFaction);
+    uint8 const factionIdx = static_cast<uint8>(searchBidderListRequest.listFaction);
+    SearchableAuctionEntriesMap const& searchableAuctionMap = _searchableAuctionMap[factionIdx];
+    AuctionOwnerIndexMap const& bidderAuctionMap = _bidderAuctionMap[factionIdx];
 
     AuctionSearcherResponse* searchResponse = new AuctionSearcherResponse();
     searchResponse->playerGuid = searchBidderListRequest.ownerGuid;
@@ -257,15 +371,18 @@ void AuctionHouseWorkerThread::SearchBidderListRequest(AuctionSearchBidderListRe
         ++totalcount;
     }
 
-    for (auto const& pair : searchableAuctionMap)
+    if (auto bidderItr = bidderAuctionMap.find(searchBidderListRequest.ownerGuid); bidderItr != bidderAuctionMap.end())
     {
-        if (pair.second->bidderGuid != searchBidderListRequest.ownerGuid)
-            continue;
+        for (uint32 const auctionId : bidderItr->second)
+        {
+            SearchableAuctionEntriesMap::const_iterator itr = searchableAuctionMap.find(auctionId);
+            if (itr == searchableAuctionMap.end())
+                continue;
 
-        std::shared_ptr<SearchableAuctionEntry> const& auctionEntry = pair.second;
-        auctionEntry->BuildAuctionInfo(searchResponse->packet);
-        ++count;
-        ++totalcount;
+            itr->second->BuildAuctionInfo(searchResponse->packet);
+            ++count;
+            ++totalcount;
+        }
     }
 
     searchResponse->packet.put<uint32>(0, count);                           // add count to placeholder
@@ -283,6 +400,7 @@ void AuctionHouseWorkerThread::BuildListAuctionItems(AuctionSearchListRequest co
         && searchRequest.searchInfo.levelmin == 0x00 && searchRequest.searchInfo.levelmax == 0x00
         && searchRequest.searchInfo.usable == 0x00 && searchRequest.searchInfo.wsearchedname.empty())
     {
+        auctionEntries.reserve(auctionMap.size());
         for (auto const& pair : auctionMap)
             auctionEntries.push_back(pair.second.get());
 
@@ -337,8 +455,11 @@ void AuctionHouseWorkerThread::BuildListAuctionItems(AuctionSearchListRequest co
 
 AuctionHouseSearcher::AuctionHouseSearcher()
 {
-    for (uint32 i = 0; i < sWorld->getIntConfig(CONFIG_AUCTIONHOUSE_WORKERTHREADS); ++i)
-        _workerThreads.push_back(std::make_unique<AuctionHouseWorkerThread>(&_requestQueue, &_responseQueue));
+    uint32 const workerCount = sWorld->getIntConfig(CONFIG_AUCTIONHOUSE_WORKERTHREADS);
+    bool const sharedEntries = workerCount > 1;
+    for (uint32 i = 0; i < workerCount; ++i)
+        _workerThreads.push_back(
+            std::make_unique<AuctionHouseWorkerThread>(&_requestQueue, &_responseQueue, sharedEntries));
 }
 
 AuctionHouseSearcher::~AuctionHouseSearcher()
@@ -415,21 +536,15 @@ void AuctionHouseSearcher::RemoveAuction(AuctionEntry const* auctionEntry)
 
 void AuctionHouseSearcher::UpdateBid(AuctionEntry const* auctionEntry)
 {
-    // Updating bids is a bit unique, we really only need to update a single worker as every worker thread contains
-    // a map of shared pointers to the same SearchableAuctionEntry's, so updating one will update them all.
-    NotifyOneWorker(std::make_shared<AuctionSearchUpdateBid>(auctionEntry->Id, auctionEntry->GetFactionId(), auctionEntry->bid, auctionEntry->bidder));
+    // Notify all workers so every worker keeps its bidder secondary index and copy-on-write bid fields in sync.
+    NotifyAllWorkers(std::make_shared<AuctionSearchUpdateBid>(auctionEntry->Id, auctionEntry->GetFactionId(),
+        auctionEntry->bid, auctionEntry->bidder));
 }
 
 void AuctionHouseSearcher::NotifyAllWorkers(std::shared_ptr<AuctionSearcherUpdate> const auctionSearchUpdate)
 {
     for (std::unique_ptr<AuctionHouseWorkerThread> const& workerThread : _workerThreads)
         workerThread->AddAuctionSearchUpdateToQueue(auctionSearchUpdate);
-}
-
-void AuctionHouseSearcher::NotifyOneWorker(std::shared_ptr<AuctionSearcherUpdate> const auctionSearchUpdate)
-{
-    // Just notify the first worker in the list, no big deal which
-    (*_workerThreads.begin())->AddAuctionSearchUpdateToQueue(auctionSearchUpdate);
 }
 
 void SearchableAuctionEntry::BuildAuctionInfo(WorldPacket& data) const
@@ -657,7 +772,8 @@ bool AuctionSorter::operator()(SearchableAuctionEntry const* auc1, SearchableAuc
         return (res < 0) == itr->isDesc;
     }
 
-    return false;                                           // "equal" by all sorts
+    // Deterministic tie-breaker so partial_sort / nth_element match full std::sort across all pages
+    return auc1->Id < auc2->Id;
 }
 
 // Slightly simplified version of Player::CanUseItem. Only checks relevant to auctionhouse items
