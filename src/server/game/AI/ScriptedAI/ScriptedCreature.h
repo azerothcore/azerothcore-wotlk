@@ -202,7 +202,7 @@ public:
 struct ScriptedAI : public CreatureAI
 {
     explicit ScriptedAI(Creature* creature);
-    ~ScriptedAI() override {}
+    ~ScriptedAI() override;
 
     // *************
     //CreatureAI Functions
@@ -497,7 +497,7 @@ class BossAI : public ScriptedAI
 {
 public:
     BossAI(Creature* creature, uint32 bossId);
-    ~BossAI() override {}
+    ~BossAI() override;
 
     float callForHelpRange;
 
@@ -561,7 +561,7 @@ class WorldBossAI : public ScriptedAI
 {
 public:
     WorldBossAI(Creature* creature);
-    ~WorldBossAI() override {}
+    ~WorldBossAI() override;
 
     void JustSummoned(Creature* summon) override;
     void SummonedCreatureDespawn(Creature* summon) override;

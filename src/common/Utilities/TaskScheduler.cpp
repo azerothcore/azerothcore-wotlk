@@ -18,6 +18,13 @@
 #include "TaskScheduler.h"
 #include "Errors.h"
 
+TaskScheduler::TaskScheduler()
+    : self_reference(this, [](TaskScheduler const*) { }), _now(clock_t::now()), _predicate(EmptyValidator)
+{
+}
+
+TaskScheduler::~TaskScheduler() = default;
+
 TaskScheduler& TaskScheduler::ClearValidator()
 {
     _predicate = EmptyValidator;

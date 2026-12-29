@@ -608,6 +608,8 @@ public:
 
 private:
 
+    [[nodiscard]] uint32 ResolveAreaId(uint32 phaseMask, float x, float y, float z, VMAP::AreaAndLiquidData const& staticVmapData, GridTerrainData* gmap) const;
+
     template<class T> void InitializeObject(T* obj);
     void AddCreatureToMoveList(Creature* c);
     void RemoveCreatureFromMoveList(Creature* c);

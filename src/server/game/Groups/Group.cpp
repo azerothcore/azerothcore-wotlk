@@ -1427,7 +1427,7 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
                 if (!playerToRoll || !playerToRoll->GetSession())
                     continue;
 
-                bool canLoot = playerToRoll->IsAtGroupRewardDistance(lootedObject);
+                bool canLoot = playerToRoll->IsAtLootRewardDistance(lootedObject);
                 if (!canLoot && !lootedObject->GetAllowedLooters().empty())
                     canLoot = lootedObject->HasAllowedLooter(playerToRoll->GetGUID());
 
@@ -1483,7 +1483,11 @@ void Group::NeedBeforeGreed(Loot* loot, WorldObject* lootedObject)
             if (!playerToRoll || !playerToRoll->GetSession())
                 continue;
 
-            if (playerToRoll->IsAtGroupRewardDistance(lootedObject))
+            bool canLoot = playerToRoll->IsAtLootRewardDistance(lootedObject);
+            if (!canLoot && !lootedObject->GetAllowedLooters().empty())
+                canLoot = lootedObject->HasAllowedLooter(playerToRoll->GetGUID());
+
+            if (canLoot)
             {
                 r->totalPlayersRolling++;
 
@@ -2934,13 +2938,17 @@ void Group::SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags fla
     if (slot == m_memberSlots.end())
         return;
 
-    // Do flag specific actions, e.g ensure uniqueness
+    // A member can hold at most one of Main Tank or Main Assist
     switch (flag)
     {
         case MEMBER_FLAG_MAINASSIST:
+            if (apply)
+                ToggleGroupMemberFlag(slot, MEMBER_FLAG_MAINTANK, false);
+
+            break;
         case MEMBER_FLAG_MAINTANK:
             if (apply)
-                RemoveUniqueGroupMemberFlag(flag, guid);
+                ToggleGroupMemberFlag(slot, MEMBER_FLAG_MAINASSIST, false);
 
             break;
         case MEMBER_FLAG_ASSISTANT:
@@ -3049,25 +3057,34 @@ void Group::SubGroupCounterDecrease(uint8 subgroup)
         --m_subGroupsCounts[subgroup];
 }
 
-void Group::RemoveUniqueGroupMemberFlag(GroupMemberFlags flag, ObjectGuid except)
+void Group::RemoveUniqueGroupMemberFlag(GroupMemberFlags flag)
 {
+    CharacterDatabaseTransaction trans;
+    bool const persist = !isBGGroup() && !isBFGroup();
+
     for (member_witerator itr = m_memberSlots.begin(); itr != m_memberSlots.end(); ++itr)
     {
-        if ((itr->flags & flag) && itr->guid != except)
+        if (itr->flags & flag)
         {
             itr->flags &= ~flag;
-            if (!isBGGroup() && !isBFGroup())
+            if (persist)
             {
+                if (!trans)
+                    trans = CharacterDatabase.BeginTransaction();
+
                 CharacterDatabasePreparedStatement* stmt =
                     CharacterDatabase.GetPreparedStatement(CHAR_UPD_GROUP_MEMBER_FLAG);
 
                 stmt->SetData(0, itr->flags);
                 stmt->SetData(1, itr->guid.GetCounter());
 
-                CharacterDatabase.Execute(stmt);
+                trans->Append(stmt);
             }
         }
     }
+
+    if (trans)
+        CharacterDatabase.CommitTransaction(trans);
 }
 
 void Group::ToggleGroupMemberFlag(member_witerator slot, uint8 flag, bool apply)

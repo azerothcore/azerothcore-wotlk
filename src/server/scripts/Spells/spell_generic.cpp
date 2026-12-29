@@ -23,6 +23,7 @@
 #include "Cell.h"
 #include "CellImpl.h"
 #include "Chat.h"
+#include "DBCStores.h"
 #include "Duration.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"

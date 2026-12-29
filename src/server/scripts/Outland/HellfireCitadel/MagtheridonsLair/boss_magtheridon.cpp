@@ -16,14 +16,15 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObjectData.h"
 #include "GameObjectScript.h"
+#include "magtheridons_lair.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
+#include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "TaskScheduler.h"
-#include "magtheridons_lair.h"
-#include "SpellScript.h"
 
 enum Yells
 {

@@ -46,3 +46,19 @@ if(WITH_COREDEBUG)
       -g3)
   message(STATUS "GCC: Debug-flags set (-g3)")
 endif()
+
+if(WITH_COVERAGE)
+  target_compile_options(acore-core-interface
+    INTERFACE
+      -fprofile-arcs
+      -ftest-coverage
+      -fno-inline
+      -fno-inline-small-functions
+      $<$<COMPILE_LANGUAGE:CXX>:-fno-default-inline>)
+
+  target_link_libraries(acore-core-interface
+    INTERFACE
+      --coverage)
+
+  message(STATUS "GCC: Enabled code coverage instrumentation")
+endif()

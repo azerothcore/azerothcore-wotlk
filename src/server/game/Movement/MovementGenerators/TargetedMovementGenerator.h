@@ -20,10 +20,16 @@
 
 #include "AbstractFollower.h"
 #include "MovementGenerator.h"
+#include "ObjectDefines.h"
 #include "Optional.h"
 #include "PathGenerator.h"
 #include "Timer.h"
 #include "Unit.h"
+
+namespace G3D
+{
+    class Vector3;
+}
 
 enum ChaseMovementMode
 {
@@ -66,6 +72,13 @@ private:
     bool PositionOkay(T* owner, Unit* target, Optional<float> maxDistance, Optional<ChaseAngle> angle,
         Optional<bool>& withinLOS);
 
+    bool IsMeleeChase() const { return !_range || _range->MaxRange <= CONTACT_DISTANCE; }
+    bool IsTargetInReachFrom(Creature const* owner, G3D::Vector3 const& pos) const;
+    bool IsDeadEnd(Creature const* owner, G3D::Vector3 const& pos) const;
+    bool NeedsOnlyPath(Creature const* owner) const;
+    void SetTargetUnreachable(Creature* owner);
+    void UpdateReachabilityOnArrival(Creature* owner);
+
     TimeTrackerSmall i_leashExtensionTimer;
     std::unique_ptr<PathGenerator> i_path;
     TimeTrackerSmall i_recheckDistance;
@@ -77,6 +90,7 @@ private:
     bool _movingTowards = true;
     bool _mutualChase = true;
     bool _fallbackPositioning = false;
+    bool _firstPath = true;
 
     ChaseMovementMode m_currentMode;
 };
