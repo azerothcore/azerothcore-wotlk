@@ -21,6 +21,7 @@
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemTemplate.h"
+#include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -1055,7 +1056,8 @@ TEST_F(TradeAcceptChecksTest, EarlyCloseWindowAcceptChecksClearTradeWithoutSpuri
     OpenTrade(PlayerA, PlayerB);
     SendSetTradeItem(PlayerA, 0, itemA);
     itemA->SetBinding(true);
-    itemA->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_BOP_TRADEABLE);
+    AllowedLooterSet noLooters;
+    itemA->SetSoulboundTradeable(noLooters);
     TradePacketCapture::Clear();
     SendAcceptTrade(PlayerA, 1);
 
@@ -1111,8 +1113,8 @@ TEST_F(TradeAcceptChecksTest, ItemThatBecameSoulboundCancelsTheTradeOnce)
         TradePacketCapture::Clear();
         SendAcceptTrade(accepting, accepting == PlayerA ? 1 : 2);
 
-        EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
-        EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+        EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED), 1u);
+        EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED), 1u);
         EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
         EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
 
