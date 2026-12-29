@@ -42,8 +42,49 @@ public:
         return commandTable;
     }
 
-    static bool HandleSettingsAnnouncerFlags(ChatHandler* handler, std::string type, bool on)
+    static bool ShowAnnouncerSettings(ChatHandler* handler, std::string_view type)
     {
+        struct AnnouncerType
+        {
+            std::string_view Name;
+            uint32 Flag;
+            char const* Label;
+        };
+
+        static constexpr AnnouncerType announcerTypes[] =
+        {
+            { "bg",            ANNOUNCER_FLAG_DISABLE_BG_QUEUE,      "battleground queue" },
+            { "arena",         ANNOUNCER_FLAG_DISABLE_ARENA_QUEUE,   "arena queue"        },
+            { "pvpstart",      ANNOUNCER_FLAG_DISABLE_PVP_START,     "PvP start"          },
+            { "autobroadcast", ANNOUNCER_FLAG_DISABLE_AUTOBROADCAST, "autobroadcast"      },
+        };
+
+        PlayerSetting const setting = handler->GetPlayer()->GetPlayerSetting(AzerothcorePSSource, SETTING_ANNOUNCER_FLAGS);
+
+        // The flags have no effect while player settings are disabled
+        bool const settingsEnabled = sWorld->getBoolConfig(CONFIG_PLAYER_SETTINGS_ENABLED);
+        bool found = false;
+
+        for (AnnouncerType const& announcer : announcerTypes)
+        {
+            // pvpall has no state of its own, so it lists the types it covers
+            if (type != announcer.Name && !(type == "pvpall" && (announcer.Flag & ANNOUNCER_FLAG_DISABLE_PVP_ALL)))
+                continue;
+
+            bool const disabled = settingsEnabled && setting.HasFlag(announcer.Flag);
+            handler->PSendSysMessage(disabled ? LANG_CMD_SETTINGS_ANNOUNCER_IS_OFF : LANG_CMD_SETTINGS_ANNOUNCER_IS_ON, announcer.Label);
+            found = true;
+        }
+
+        return found;
+    }
+
+    static bool HandleSettingsAnnouncerFlags(ChatHandler* handler, std::string type, Optional<bool> enable)
+    {
+        if (!enable)
+            return ShowAnnouncerSettings(handler, type);
+
+        bool const on = *enable;
         Player* player = handler->GetPlayer();
 
         PlayerSetting setting;
