@@ -923,10 +923,11 @@ void AuraEffect::ApplySpellMod(Unit* target, bool apply)
                     break;
 
                 ObjectGuid petguid = pet->GetGUID();
-                Unit::AuraApplicationMap& petauras = pet->GetAppliedAuras();
-                for (Unit::AuraApplicationMap::iterator iter = petauras.begin(); iter != petauras.end(); ++iter)
+                // Owned instead of applied, Soul Link belongs to the pet but it is only applied to the owner
+                Unit::AuraMap& petauras = pet->GetOwnedAuras();
+                for (Unit::AuraMap::iterator iter = petauras.begin(); iter != petauras.end(); ++iter)
                 {
-                    Aura* aura = iter->second->GetBase();
+                    Aura* aura = iter->second;
                     // only passive auras-active auras should have amount set on spellcast and not be affected
                     // if aura is casted by others, it will not be affected
                     if ((aura->IsPassive() || aura->IsPermanent()) && aura->GetCasterGUID() == petguid && aura->GetSpellInfo()->IsAffectedBySpellMod(m_spellmod))
