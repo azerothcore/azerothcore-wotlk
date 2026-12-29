@@ -1154,11 +1154,7 @@ void WorldSession::HandleMoveKnockBackAck(WorldPacket& recvData)
     }
 
     if (plrMover)
-    {
         plrMover->SetCanTeleport(true);
-        if (plrMover->IsFreeFlying())
-            plrMover->SetCanFly(true);
-    }
 
     if (mover->HasBroadcastRecipients(_player))
     {
@@ -1172,6 +1168,10 @@ void WorldSession::HandleMoveKnockBackAck(WorldPacket& recvData)
 
         mover->SendMessageToSet(&data, _player);
     }
+
+    // The client can't fly any more after a knockback until the server allows it again
+    if (mover->HasFlyAura() || mover->HasIncreaseMountedFlightSpeedAura() || (!plrMover && mover->IsFlightEnabled()))
+        mover->SetCanFly(true);
 }
 
 void WorldSession::HandleSummonResponseOpcode(WorldPacket& recvData)

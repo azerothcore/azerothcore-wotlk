@@ -22,9 +22,14 @@
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SpellAuraDefines.h"
+#include "UnitDefines.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
+#include <memory>
 #include <vector>
 
 /*
@@ -37,6 +42,7 @@ namespace
     constexpr uint32 TEST_DISPLAY_ID = 90160;
     constexpr uint32 TEST_MODEL_ID = 90160;
     constexpr uint32 TEST_CREATURE_ENTRY = 90161;
+    constexpr uint32 TEST_FLY_SPELL_ID = 90162;
     constexpr uint32 TIME_SKIPPED = 750;
 
     Position const UnitPos(10.0f, 20.0f, 30.0f, 1.0f);
@@ -51,30 +57,43 @@ namespace
 
         void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
         {
-            if (!Opcode || packet.GetOpcode() != Opcode)
+            uint16 const opcode = packet.GetOpcode();
+            if (!Opcode || (opcode != Opcode && opcode != SecondOpcode))
                 return;
 
             WorldPacket copy(packet);
             uint64 guid = 0;
             copy.readPackGUID(guid);
+            uint32 flags = 0;
+            if (opcode == MSG_MOVE_HEARTBEAT)
+                copy >> flags;
+
+            Opcodes.push_back(opcode);
             Units.push_back(ObjectGuid(guid));
             Receivers.push_back(session->GetPlayer());
+            MoveFlags.push_back(flags);
         }
 
-        static void Watch(uint16 opcode)
+        static void Watch(uint16 opcode, uint16 secondOpcode = 0)
         {
             if (!Instance)
                 Instance = new ControlledMoverRelayCapture();
 
             Opcode = opcode;
+            SecondOpcode = secondOpcode;
+            Opcodes.clear();
             Units.clear();
             Receivers.clear();
+            MoveFlags.clear();
         }
 
         inline static ControlledMoverRelayCapture* Instance = nullptr;
         inline static uint16 Opcode = 0;
+        inline static uint16 SecondOpcode = 0;
+        inline static std::vector<uint16> Opcodes;
         inline static std::vector<ObjectGuid> Units;
         inline static std::vector<Player*> Receivers;
+        inline static std::vector<uint32> MoveFlags;
     };
 
     class ControlledMoverRelayTest : public IntegrationTestFixture
@@ -110,6 +129,11 @@ namespace
         {
             IntegrationTestFixture::SetUp();
 
+            FlySpell = SpellInfoBuilder()
+                .WithId(TEST_FLY_SPELL_ID)
+                .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_FLY)
+                .BuildUnique();
+
             Controller = CreatePlayer(9811, "Controller", FarPos);
             Victim = CreatePlayer(9812, "Victim", UnitPos);
             NearUnit = CreatePlayer(9813, "Nearunit", UnitPos);
@@ -131,12 +155,15 @@ namespace
         void TearDown() override
         {
             ControlledMoverRelayCapture::Watch(0);
+            Pet->RemoveAllAuras();
             Victim->RemoveCharmedBy(nullptr);
             Controller->SetMover(Controller);
             for (Unit* unit : std::vector<Unit*>{ Controller, Victim, NearUnit, NearController, Pet })
                 unit->GetObjectVisibilityContainer().CleanVisibilityReferences();
             for (Player* player : { Controller, Victim, NearUnit, NearController })
                 ObjectAccessor::RemoveObject<Player>(player);
+
+            FlySpell.reset();
 
             IntegrationTestFixture::TearDown();
         }
@@ -193,11 +220,27 @@ namespace
             Controller->GetSession()->HandleMoveKnockBackAck(packet);
         }
 
+        // The controller's client reports a heartbeat for its current mover
+        void SendHeartbeat(Unit const* unit, uint32 moveFlags)
+        {
+            WorldPacket packet(MSG_MOVE_HEARTBEAT, 48);
+            packet << unit->GetPackGUID();
+            packet << moveFlags;
+            packet << uint16(0);                                    // movement flags 2
+            packet << uint32(1000);                                 // client time
+            packet << unit->GetPositionX() << unit->GetPositionY() << unit->GetPositionZ() << unit->GetOrientation();
+            if (moveFlags & (MOVEMENTFLAG_SWIMMING | MOVEMENTFLAG_FLYING))
+                packet << float(0.0f);                              // pitch
+            packet << uint32(0);                                    // fall time
+            Controller->GetSession()->HandleMovementOpcodes(packet);
+        }
+
         TestPlayer* Controller = nullptr;
         TestPlayer* Victim = nullptr;
         TestPlayer* NearUnit = nullptr;
         TestPlayer* NearController = nullptr;
         TestCreature* Pet = nullptr;
+        std::unique_ptr<SpellInfo> FlySpell;
     };
 }
 
@@ -257,4 +300,70 @@ TEST_F(ControlledMoverRelayTest, SkippedTimeOfPossessedCreatureSentAroundTheCrea
 
     EXPECT_EQ(ControlledMoverRelayCapture::Receivers, std::vector<Player*>{ NearUnit });
     EXPECT_EQ(ControlledMoverRelayCapture::Units, std::vector<ObjectGuid>{ Pet->GetGUID() });
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ControlledMoverRelayTest, KnockbackOfFlyingCreatureRestoresFlightAfterRelay)
+{
+    Pet->SetCanFly(true);
+    PossessPet();
+
+    uint32 const counter = KnockBack(Pet);
+    uint32 const expectedFlightCounter = Controller->GetSession()->GetOrderCounter();
+    ControlledMoverRelayCapture::Watch(MSG_MOVE_KNOCK_BACK, SMSG_MOVE_SET_CAN_FLY);
+    SendKnockBackAck(Pet, counter);
+
+    EXPECT_EQ(ControlledMoverRelayCapture::Opcodes,
+        (std::vector<uint16>{ MSG_MOVE_KNOCK_BACK, SMSG_MOVE_SET_CAN_FLY }));
+    EXPECT_EQ(ControlledMoverRelayCapture::Receivers, (std::vector<Player*>{ NearUnit, Controller }));
+    EXPECT_EQ(ControlledMoverRelayCapture::Units, (std::vector<ObjectGuid>{ Pet->GetGUID(), Pet->GetGUID() }));
+    EXPECT_EQ(Controller->GetPendingFlightChange(), expectedFlightCounter);
+
+    // If the server revoked flight before the knockback ack arrives, flight is not restored
+    uint32 const revokedCounter = KnockBack(Pet);
+    Pet->SetCanFly(false);
+    ControlledMoverRelayCapture::Watch(SMSG_MOVE_SET_CAN_FLY);
+    SendKnockBackAck(Pet, revokedCounter);
+
+    EXPECT_TRUE(ControlledMoverRelayCapture::Receivers.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ControlledMoverRelayTest, KnockbackOfFlyAuraCreatureRestoresFlightToController)
+{
+    PossessPet();
+    ASSERT_NE(Pet->AddAura(FlySpell.get(), MAX_EFFECT_MASK, Pet), nullptr);
+
+    uint32 const counter = KnockBack(Pet);
+    uint32 const expectedFlightCounter = Controller->GetSession()->GetOrderCounter();
+    ControlledMoverRelayCapture::Watch(SMSG_MOVE_SET_CAN_FLY);
+    SendKnockBackAck(Pet, counter);
+
+    EXPECT_EQ(ControlledMoverRelayCapture::Receivers, std::vector<Player*>{ Controller });
+    EXPECT_EQ(ControlledMoverRelayCapture::Units, std::vector<ObjectGuid>{ Pet->GetGUID() });
+    EXPECT_EQ(Controller->GetPendingFlightChange(), expectedFlightCounter);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ControlledMoverRelayTest, NormalPlayerMovementOnFlyingVehicleKeepsFlightFlagsForObservers)
+{
+    ASSERT_EQ(Controller->GetSession()->GetSecurity(), SEC_PLAYER);
+    Pet->SetCanFly(true);
+    PossessPet();
+
+    uint32 const flightFlags = MOVEMENTFLAG_FLYING | MOVEMENTFLAG_CAN_FLY;
+    ControlledMoverRelayCapture::Watch(MSG_MOVE_HEARTBEAT);
+    SendHeartbeat(Pet, flightFlags);
+
+    ASSERT_EQ(ControlledMoverRelayCapture::Receivers, std::vector<Player*>{ NearUnit });
+    EXPECT_EQ(ControlledMoverRelayCapture::Units, std::vector<ObjectGuid>{ Pet->GetGUID() });
+    EXPECT_EQ(ControlledMoverRelayCapture::MoveFlags[0] & flightFlags, flightFlags);
+
+    // Moving the player themselves without a flight aura still strips the flight flags
+    Controller->SetMover(Controller);
+    ControlledMoverRelayCapture::Watch(MSG_MOVE_HEARTBEAT);
+    SendHeartbeat(Controller, flightFlags);
+
+    ASSERT_EQ(ControlledMoverRelayCapture::Receivers, std::vector<Player*>{ NearController });
+    EXPECT_EQ(ControlledMoverRelayCapture::MoveFlags[0] & flightFlags, 0u);
 }
