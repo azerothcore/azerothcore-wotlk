@@ -56,9 +56,11 @@ struct instance_eye_of_eternity : public InstanceScript
         LoadSummonData(summonData);
         Initialize();
         _pokeAchievementValid = false;
+        _lowerExitPortalSummoned = false;
     }
 
     bool _pokeAchievementValid = false;
+    bool _lowerExitPortalSummoned = false;
     GuidVector _vortexTriggers;
 
     void OnCreatureCreate(Creature* creature) override
@@ -81,10 +83,21 @@ struct instance_eye_of_eternity : public InstanceScript
         return InstanceScript::GetGuidData(data);
     }
 
+    void SummonLowerExitPortal()
+    {
+        if (_lowerExitPortalSummoned)
+            return;
+
+        _lowerExitPortalSummoned = true;
+        instance->SummonGameObject(GO_EXIT_PORTAL, LowerExitPortalPos, 0.0f, 0.0f, -0.544639f, 0.838671f, 0);
+    }
+
     void OnPlayerEnter(Player* player) override
     {
         if (!player || !IsBossDone(DATA_MALYGOS))
             return;
+
+        SummonLowerExitPortal();
 
         if (player->IsAlive())
         {
@@ -114,7 +127,7 @@ struct instance_eye_of_eternity : public InstanceScript
 
         if (IsBossDone(DATA_MALYGOS))
         {
-            if (entry == GO_IRIS_N || entry == GO_IRIS_H)
+            if (entry == GO_IRIS_N || entry == GO_IRIS_H || (entry == GO_EXIT_PORTAL && gameobject->GetSpawnId()))
                 gameobject->SetPhaseMask(2, true);
             else if (entry == GO_NEXUS_PLATFORM)
             {
@@ -178,8 +191,10 @@ struct instance_eye_of_eternity : public InstanceScript
                 break;
             case DONE:
                 _pokeAchievementValid = false;
-                if (GameObject* portal = GetGameObject(DATA_EXIT_PORTAL))
-                    portal->SetPhaseMask(1, true);
+                scheduler.Schedule(11s, [this](TaskContext)
+                {
+                    SummonLowerExitPortal();
+                });
                 if (Creature* malygos = GetCreature(DATA_MALYGOS))
                     malygos->SummonCreature(NPC_ALEXSTRASZA, 798.0f, 1268.0f, 299.0f, 2.45f, TEMPSUMMON_MANUAL_DESPAWN);
                 break;

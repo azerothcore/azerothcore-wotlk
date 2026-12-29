@@ -224,6 +224,9 @@ const Position Phase3TransitionPos = {754.544f, 1301.71f, 320.0f, 0.0f};
 float const Phase3DescentOffset = 3.49f; // from Phase3TransitionPos, in a random direction
 float const Phase3FightZ = 220.06091f;
 
+// After the kill the exit portal stands where the drakes fight, below the platform
+const Position LowerExitPortalPos = {724.66498f, 1332.97f, 220.0f, 5.131269f};
+
 const Position AlexstraszaGiftPos = {773.98f, 1285.97f, 266.254f, 0.0f};
 const Position HeartOfMagicPos = {773.98f, 1275.97f, 266.254f, 0.0f};
 

@@ -56,6 +56,7 @@ enum MalygosSpells
     SPELL_BERSERK                       = 64238,
     SPELL_ARCANE_BREATH                 = 56272,
     SPELL_ARCANE_STORM                  = 61693,
+    SPELL_PH3_ARCANE_STORM              = 57459,
     SPELL_SUMMON_POWER_SPARK            = 56140,
 
     SPELL_VORTEX_1                      = 56237,
@@ -165,7 +166,7 @@ enum Texts
     SAY_DEEP_BREATH,
     SAY_SLAY_P1,
     SAY_END_P1,
-    SAY_PHASE_2,
+    SAY_PHASE_2, // unused, he never says it
     SAY_ANTIMAGIC_SHELL,
     SAY_MAGIC_BLAST,
     SAY_SLAY_P2,
@@ -259,6 +260,7 @@ struct boss_malygos : public BossAI
 
         SetInvincibility(true);
         me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
+        me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
         me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_PACIFIED);
         me->SetControlled(false, UNIT_STATE_ROOT);
         me->SetDisableGravity(true);
@@ -501,9 +503,12 @@ struct boss_malygos : public BossAI
                 events.Repeat(10s, 15s);
                 break;
             }
-            me->CastCustomSpell(SPELL_ARCANE_STORM, SPELLVALUE_MAX_TARGETS, DUNGEON_MODE(5, 12), me, true);
+            me->CastCustomSpell(events.IsInPhase(PHASE_THREE) ? SPELL_PH3_ARCANE_STORM : SPELL_ARCANE_STORM,
+                SPELLVALUE_MAX_TARGETS, DUNGEON_MODE(4, 10), me, true);
             if (events.IsInPhase(PHASE_ONE))
                 events.Repeat(10500ms, 12s);
+            else if (events.IsInPhase(PHASE_THREE))
+                events.Repeat(6s, 11s);
             else
                 events.Repeat(10s, 15s);
             break;
@@ -617,8 +622,7 @@ struct boss_malygos : public BossAI
             events.RescheduleEvent(EVENT_START_PHASE_2_MOVE_TO_SIDE, 22s + 500ms, 1);
             break;
         case EVENT_START_PHASE_2_MOVE_TO_SIDE:
-            Talk(SAY_PHASE_2);
-            me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_PACIFIED);
+            me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_PACIFIED);
             me->GetMotionMaster()->MovePoint(MI_POINT_CIRCLE_OUTSIDE_PH_2, Phase2NorthPos);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 12s, 15s, 1);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 8s, 1);
@@ -777,26 +781,36 @@ struct boss_malygos : public BossAI
             DoCastSelf(SPELL_CLEAR_ALL_DEBUFFS, true);
             DoCastSelf(SPELL_IMMUNE_CURSES, true);
             me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_ARCANE_RUNES, 1s);
-            me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+            me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             me->SetUnitFlag(UNIT_FLAG_PACIFIED);
             if (Unit* target = me->GetVictim())
                 AttackStart(target);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_PULSE, 0ms, 1);
-            events.RescheduleEvent(EVENT_SPELL_STATIC_FIELD, 1s, 4s, 1);
-            events.RescheduleEvent(EVENT_SPELL_PH3_SURGE_OF_POWER, 4s, 7s, 1);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 12s, 15s, 1);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_PULSE, 2400ms, 1);
+            events.RescheduleEvent(EVENT_SPELL_STATIC_FIELD, 15800ms, 20s, 1);
+            events.RescheduleEvent(EVENT_SPELL_PH3_SURGE_OF_POWER, 2400ms, 1);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 6s, 11s, 1);
             break;
         case EVENT_SPELL_ARCANE_PULSE:
-            me->CastSpell(me, SPELL_ARCANE_PULSE, true);
-            events.Repeat(3s);
+        {
+            // Only while a player is within the spell's 30 yd
+            bool playerNear = false;
+            me->GetMap()->DoForAllPlayers([&](Player* player)
+            {
+                if (player->IsAlive() && !player->IsGameMaster() && me->GetExactDist(player) <= 30.0f)
+                    playerNear = true;
+            });
+            if (playerNear)
+                me->CastSpell(me, SPELL_ARCANE_PULSE, true);
+            events.Repeat(2400ms);
             break;
+        }
         case EVENT_SPELL_STATIC_FIELD:
             if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 200.0f, false))
             {
                 me->SetFacingToObject(target);
                 me->CastSpell(target, SPELL_STATIC_FIELD_MAIN, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
             }
-            events.Repeat(12s);
+            events.Repeat(15800ms, 20s);
             break;
         case EVENT_SPELL_PH3_SURGE_OF_POWER:
         {
@@ -806,10 +820,7 @@ struct boss_malygos : public BossAI
                     _surgeTargetGUID[i].Clear();
 
                 DoCastAOE(SPELL_SURGE_OF_POWER_WARN_SELECTOR_25, true);
-                me->m_Events.AddEventAtOffset([this]
-                {
-                    DoCastAOE(SPELL_PH3_SURGE_OF_POWER_25, true);
-                }, 3s);
+                DoCastAOE(SPELL_PH3_SURGE_OF_POWER_25);
             }
             else
             {
@@ -824,13 +835,10 @@ struct boss_malygos : public BossAI
                                 Talk(EMOTE_SURGE_OF_POWER_WARNING_P3, player);
 
                     SetGUID(target->GetGUID(), DATA_FIRST_SURGE_TARGET_GUID);
-                    me->m_Events.AddEventAtOffset([this]
-                    {
-                        DoCastAOE(SPELL_PH3_SURGE_OF_POWER, true);
-                    }, 3s);
+                    DoCastAOE(SPELL_PH3_SURGE_OF_POWER);
                 }
             }
-            events.Repeat(7s);
+            events.Repeat(7300ms, 9700ms);
             break;
         }
         }
@@ -843,9 +851,9 @@ struct boss_malygos : public BossAI
         _JustDied();
         Talk(SAY_DEATH);
 
-        // Still rooted when Creature::setDeathState ran, so the corpse was not dropped there
+        // As sniffed: unrooted, then gravity back on. No fall is sent, the client drops the corpse itself
         me->SetControlled(false, UNIT_STATE_ROOT);
-        me->GetMotionMaster()->MoveFall(0, true);
+        me->SetDisableGravity(false);
         me->DespawnOrUnsummon(4s);
     }
 
@@ -1406,8 +1414,8 @@ struct npc_eoe_wyrmrest_skytalon : public VehicleAI
     {
         if (apply)
         {
-            me->SetDisableGravity(false);
-            me->SendMovementFlagUpdate();
+            // Tells the rider's client that the drake is in the air already
+            me->SetDisableGravity(true);
 
             // As sniffed: the drake's Flight (triple flight speed) and the rider's Gear Scaling
             DoCastSelf(SPELL_SKYTALON_FLIGHT, true);
