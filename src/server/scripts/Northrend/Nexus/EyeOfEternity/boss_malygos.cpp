@@ -899,8 +899,13 @@ struct boss_malygos : public BossAI
             init.SetFly();
             init.SetVelocity(40.0f);
             init.Launch();
-            me->SendPlaySpellImpact(me->GetGUID(), VisualKitFallingDragon);
         }, 500ms);
+        // Played once, it ends on the ground pose, so it starts again until he is gone
+        for (Milliseconds delay = 500ms; delay < 4s; delay += 500ms)
+            me->m_Events.AddEventAtOffset([this]
+            {
+                me->SendPlaySpellImpact(me->GetGUID(), VisualKitFallingDragon);
+            }, delay);
         me->DespawnOrUnsummon(4s);
     }
 
