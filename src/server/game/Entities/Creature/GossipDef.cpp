@@ -573,7 +573,7 @@ void PlayerMenu::SendQuestQueryResponse(Quest const* quest) const
     data << uint32(quest->GetRewHonorAddition());
     data << float(quest->GetRewHonorMultiplier());
     data << uint32(quest->GetSrcItemId());                  // source item id
-    data << uint32(quest->GetFlags() & 0xFFFF);             // quest flags
+    data << uint32(quest->GetFlags() & (0xFFFF | QUEST_FLAGS_DISPLAY_ITEM_IN_TRACKER | QUEST_FLAGS_OBJ_TEXT));
     data << uint32(quest->GetCharTitleId());                // CharTitleId, new 2.4.0, player gets this title (id from CharTitles)
     data << uint32(quest->GetPlayersSlain());               // players slain
     data << uint32(quest->GetBonusTalents());               // bonus talents
@@ -644,6 +644,22 @@ void PlayerMenu::SendQuestQueryResponse(Quest const* quest) const
 
     _session->SendPacket(&data);
     LOG_DEBUG("network", "WORLD: Sent SMSG_QUEST_QUERY_RESPONSE questid={}", quest->GetQuestId());
+}
+
+void PlayerMenu::SendQuestQueryEmptyResponse(uint32 questId) const
+{
+    // The client always unpacks the full record and denies the quest when the title is empty
+    constexpr std::size_t emptyQuestQuerySize =
+        65 * sizeof(uint32) + 5 +
+        (QUEST_OBJECTIVES_COUNT * 4 + QUEST_ITEM_OBJECTIVES_COUNT * 2) * sizeof(uint32) +
+        QUEST_OBJECTIVES_COUNT;
+
+    WorldPacket data(SMSG_QUEST_QUERY_RESPONSE, emptyQuestQuerySize);
+    data.resize(emptyQuestQuerySize);
+    data.put<uint32>(0, questId);
+
+    _session->SendPacket(&data);
+    LOG_DEBUG("network", "WORLD: Sent empty SMSG_QUEST_QUERY_RESPONSE questid={}", questId);
 }
 
 void PlayerMenu::SendQuestGiverOfferReward(Quest const* quest, ObjectGuid npcGUID, bool enableNext) const
