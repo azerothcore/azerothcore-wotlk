@@ -174,7 +174,7 @@ enum Texts
     SAY_INTRO_PHASE_3,
     SAY_PHASE_3,
     EMOTE_SURGE_OF_POWER_WARNING_P2,
-    SAY_SURGE_OF_POWER,
+    SAY_SURGE_OF_POWER, // unused, he never says it
     SAY_BUFFED_BY_SPARK,
     SAY_SLAY_P3,
     SAY_SPELL_CASTING_P3,
@@ -682,7 +682,6 @@ struct boss_malygos : public BossAI
         case EVENT_SPELL_SURGE_OF_POWER:
             if (Creature* surge = me->SummonCreature(NPC_SURGE_OF_POWER, CenterPos, TEMPSUMMON_TIMED_DESPAWN, 10000))
                 me->CastSpell(surge, SPELL_SURGE_OF_POWER, false);
-            Talk(SAY_SURGE_OF_POWER);
             events.RescheduleEvent(EVENT_CLEAR_TARGET, 10s, 1);
             events.RescheduleEvent(EVENT_RESUME_FLYING_CIRCLES_PH_2, 10s, 1);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 17s, 25s, 1);
