@@ -18,6 +18,7 @@
 #include "Creature.h"
 #include "Define.h"
 #include "IntegrationTestFixture.h"
+#include "Mail.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
 #include "Opcodes.h"
@@ -140,6 +141,21 @@ TEST_F(MailOutOfReachTest, OutOfReachMailboxRepliesForPendingHandlersOnly)
 {
     ObjectGuid const mailboxGuid = Mailbox->GetGUID();
 
+    // Every mail exists and could be used at a mailbox in reach.
+    for (uint32 mailId = 42; mailId <= 47; ++mailId)
+    {
+        Mail* mail = new Mail();
+        mail->messageID = mailId;
+        mail->messageType = MAIL_NORMAL;
+        mail->sender = 1;
+        mail->receiver = Sender->GetGUID().GetCounter();
+        mail->body = "Body";
+        mail->money = 100;
+        mail->state = MAIL_STATE_UNCHANGED;
+        mail->AddItem(100, 1);
+        Sender->AddMail(mail);
+    }
+
     {
         WorldPacket pkt(CMSG_GET_MAIL_LIST);
         pkt << mailboxGuid;
@@ -196,6 +212,16 @@ TEST_F(MailOutOfReachTest, OutOfReachMailboxRepliesForPendingHandlersOnly)
         pkt << mailboxGuid << uint32(47);
         Sender->GetSession()->HandleMailMarkAsRead(pkt);
         EXPECT_TRUE(MailOutOfReachPacketCapture::Results.empty());
+    }
+
+    EXPECT_EQ(Sender->GetMoney(), 1000u);
+    for (uint32 mailId = 42; mailId <= 47; ++mailId)
+    {
+        Mail const* mail = Sender->GetMail(mailId);
+        ASSERT_NE(mail, nullptr);
+        EXPECT_EQ(mail->state, MAIL_STATE_UNCHANGED);
+        EXPECT_EQ(mail->money, 100u);
+        EXPECT_EQ(mail->items.size(), 1u);
     }
 }
 
