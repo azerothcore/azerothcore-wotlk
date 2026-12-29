@@ -315,7 +315,9 @@ public: // pussywizard: public class Member
             m_zoneId(0),
             m_level(0),
             m_class(0),
+            m_gender(0),
             m_flags(GUILDMEMBER_STATUS_NONE),
+            m_logoutTime(0),
             m_accountId(0),
             m_rankId(rankId),
             _syncedBankTabs(0)
