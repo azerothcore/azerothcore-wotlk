@@ -1115,6 +1115,8 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
 
         if (petType == HUNTER_PET || petType == SUMMON_PET)
         {
+            // The client plays the walk animation up to twice the walk speed, so a fast template walk hides the run
+            SetSpeed(MOVE_WALK, 1.0f);
             SetSpeed(MOVE_RUN, 1.15f);
         }
     }
