@@ -702,11 +702,20 @@ void EmblemInfo::ReadPacket(WorldPackets::Guild::SaveGuildEmblem& packet)
 
 void EmblemInfo::LoadFromDB(Field* fields)
 {
-    m_style             = fields[3].Get<uint8>();
-    m_color             = fields[4].Get<uint8>();
-    m_borderStyle       = fields[5].Get<uint8>();
-    m_borderColor       = fields[6].Get<uint8>();
-    m_backgroundColor   = fields[7].Get<uint8>();
+    m_style             = fields[3].Get<int32>();
+    m_color             = fields[4].Get<int32>();
+    m_borderStyle       = fields[5].Get<int32>();
+    m_borderColor       = fields[6].Get<int32>();
+    m_backgroundColor   = fields[7].Get<int32>();
+}
+
+bool EmblemInfo::ValidateEmblemColors() const
+{
+    return m_style >= 0 && m_style < 170
+        && m_color >= 0 && m_color < 17
+        && m_borderStyle >= 0 && m_borderStyle < 6
+        && m_borderColor >= 0 && m_borderColor < 17
+        && m_backgroundColor >= 0 && m_backgroundColor < 51;
 }
 
 void EmblemInfo::SaveToDB(uint32 guildId) const
@@ -1339,6 +1348,8 @@ void Guild::HandleSetEmblem(WorldSession* session, EmblemInfo const& emblemInfo)
     Player* player = session->GetPlayer();
     if (!_IsLeader(player))
         SendSaveEmblemResult(session, ERR_GUILDEMBLEM_NOTGUILDMASTER); // "Only guild leaders can create emblems."
+    else if (!emblemInfo.ValidateEmblemColors())
+        SendSaveEmblemResult(session, ERR_GUILDEMBLEM_INVALID_TABARD_COLORS); // "Invalid guild emblem colors."
     else if (!player->HasEnoughMoney(EMBLEM_PRICE))
         SendSaveEmblemResult(session, ERR_GUILDEMBLEM_NOTENOUGHMONEY); // "You can't afford to do that."
     else

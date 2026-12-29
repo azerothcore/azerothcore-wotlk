@@ -247,8 +247,8 @@ enum GuildMemberFlags
 class EmblemInfo
 {
 public:
-    explicit EmblemInfo(uint32 style = 0, uint32 color = 0, uint32 borderStyle = 0, uint32 borderColor = 0,
-        uint32 backgroundColor = 0) :
+    explicit EmblemInfo(int32 style = -1, int32 color = -1, int32 borderStyle = -1, int32 borderColor = -1,
+        int32 backgroundColor = -1) :
         m_style(style), m_color(color), m_borderStyle(borderStyle), m_borderColor(borderColor),
         m_backgroundColor(backgroundColor) { }
 
@@ -256,18 +256,20 @@ public:
     void SaveToDB(uint32 guildId) const;
     void ReadPacket(WorldPackets::Guild::SaveGuildEmblem& packet);
 
-    uint32 GetStyle() const { return m_style; }
-    uint32 GetColor() const { return m_color; }
-    uint32 GetBorderStyle() const { return m_borderStyle; }
-    uint32 GetBorderColor() const { return m_borderColor; }
-    uint32 GetBackgroundColor() const { return m_backgroundColor; }
+    int32 GetStyle() const { return m_style; }
+    int32 GetColor() const { return m_color; }
+    int32 GetBorderStyle() const { return m_borderStyle; }
+    int32 GetBorderColor() const { return m_borderColor; }
+    int32 GetBackgroundColor() const { return m_backgroundColor; }
+
+    bool ValidateEmblemColors() const;
 
 private:
-    uint32 m_style;
-    uint32 m_color;
-    uint32 m_borderStyle;
-    uint32 m_borderColor;
-    uint32 m_backgroundColor;
+    int32 m_style;
+    int32 m_color;
+    int32 m_borderStyle;
+    int32 m_borderColor;
+    int32 m_backgroundColor;
 };
 
 // Structure for storing guild bank rights and remaining slots together.
