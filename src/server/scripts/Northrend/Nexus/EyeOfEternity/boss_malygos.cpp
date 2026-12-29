@@ -838,10 +838,7 @@ struct boss_malygos : public BossAI
         }
         case EVENT_SPELL_STATIC_FIELD:
             if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 200.0f, false))
-            {
-                me->SetFacingToObject(target);
                 me->CastSpell(target, SPELL_STATIC_FIELD_MAIN, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
-            }
             events.Repeat(DUNGEON_MODE(15800ms, 10900ms), DUNGEON_MODE(22000ms, 17000ms));
             break;
         case EVENT_SPELL_PH3_SURGE_OF_POWER:
@@ -852,6 +849,9 @@ struct boss_malygos : public BossAI
                     _surgeTargetGUID[i].Clear();
 
                 DoCastAOE(SPELL_SURGE_OF_POWER_WARN_SELECTOR_25, true);
+                // Sniffed: he turns for a Surge of Power, and for nothing else in this phase
+                if (Creature* target = ObjectAccessor::GetCreature(*me, _surgeTargetGUID[0]))
+                    me->SetFacingToObject(target);
                 DoCastAOE(SPELL_PH3_SURGE_OF_POWER_25);
             }
             else
@@ -867,6 +867,7 @@ struct boss_malygos : public BossAI
                                 Talk(EMOTE_SURGE_OF_POWER_WARNING_P3, player);
 
                     SetGUID(target->GetGUID(), DATA_FIRST_SURGE_TARGET_GUID);
+                    me->SetFacingToObject(target);
                     DoCastAOE(SPELL_PH3_SURGE_OF_POWER);
                 }
             }
@@ -900,8 +901,8 @@ struct boss_malygos : public BossAI
             init.SetVelocity(40.0f);
             init.Launch();
         }, 500ms);
-        // Played once, it ends on the ground pose, so it starts again until he is gone
-        for (Milliseconds delay = 500ms; delay < 4s; delay += 500ms)
+        // Played once, it ends on the ground pose, so it starts again until he is gone. It is 1334 ms long
+        for (Milliseconds delay = 500ms; delay < 4s; delay += 1300ms)
             me->m_Events.AddEventAtOffset([this]
             {
                 me->SendPlaySpellImpact(me->GetGUID(), VisualKitFallingDragon);
