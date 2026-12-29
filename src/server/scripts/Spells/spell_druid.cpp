@@ -20,6 +20,7 @@
 #include "GridNotifiers.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
+#include "Random.h"
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
@@ -1527,8 +1528,8 @@ class spell_dru_eclipse : public AuraScript
         if (target->HasAura(SPELL_DRUID_ECLIPSE_LUNAR) || target->HasAura(SPELL_DRUID_ECLIPSE_SOLAR))
             return false;
 
-        // Check proc chance (60% for Wrath, 100% for Starfire)
-        if (!roll_chance_f(GetSpellInfo()->ProcChance * (isWrathSpell ? 0.6f : 1.0f)))
+        // The proc system rolls the chance of the talent, Wrath has 60% of it
+        if (isWrathSpell && !roll_chance_i(60))
             return false;
 
         return true;
