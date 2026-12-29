@@ -380,6 +380,8 @@ struct boss_malygos : public BossAI
     {
         _JustEngagedWith(who);
         scheduler.CancelAll();
+        // the events below wait out any cast, and the Portal Beam never ends by itself
+        me->InterruptNonMeleeSpells(true);
         events.Reset();
         Talk(SAY_PHASE_1);
         events.RescheduleEvent(EVENT_INTRO_MOVE_CENTER, 0ms, 1);
