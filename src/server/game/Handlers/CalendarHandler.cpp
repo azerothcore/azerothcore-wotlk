@@ -61,24 +61,10 @@ namespace
 constexpr std::size_t CALENDAR_MAX_TITLE_LENGTH = 31;
 constexpr std::size_t CALENDAR_MAX_DESCRIPTION_LENGTH = 255;
 
-bool ValidateCalendarText(WorldPacket& recvData, std::string const& text, std::size_t maxChars,
-    char const* action, ObjectGuid playerGUID)
+// Reading the text from the packet has already refused invalid UTF-8
+bool IsCalendarTextTooLong(std::string const& text, std::size_t maxChars)
 {
-    if (!utf8::is_valid(text.begin(), text.end()))
-    {
-        LOG_INFO("network.opcode", "CalendarHandler: Player ({}) attempt to {} an event with invalid "
-            "name or description (packet modification)", playerGUID.ToString(), action);
-        recvData.rfinish();
-        return false;
-    }
-
-    if (static_cast<std::size_t>(utf8::distance(text.begin(), text.end())) > maxChars)
-    {
-        recvData.rfinish();
-        return false;
-    }
-
-    return true;
+    return static_cast<std::size_t>(utf8::distance(text.begin(), text.end())) > maxChars;
 }
 } // namespace
 
@@ -273,9 +259,10 @@ void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
     recvData >> flags;
 
     // The client limits titles to 31 and descriptions to 255 UTF-8 characters
-    if (!ValidateCalendarText(recvData, title, CALENDAR_MAX_TITLE_LENGTH, "create", guid) ||
-        !ValidateCalendarText(recvData, description, CALENDAR_MAX_DESCRIPTION_LENGTH, "create", guid))
+    if (IsCalendarTextTooLong(title, CALENDAR_MAX_TITLE_LENGTH) ||
+        IsCalendarTextTooLong(description, CALENDAR_MAX_DESCRIPTION_LENGTH))
     {
+        recvData.rfinish();
         sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
         return;
     }
@@ -418,9 +405,10 @@ void WorldSession::HandleCalendarUpdateEvent(WorldPacket& recvData)
     recvData >> flags;
 
     // The client limits titles to 31 and descriptions to 255 UTF-8 characters
-    if (!ValidateCalendarText(recvData, title, CALENDAR_MAX_TITLE_LENGTH, "update", guid) ||
-        !ValidateCalendarText(recvData, description, CALENDAR_MAX_DESCRIPTION_LENGTH, "update", guid))
+    if (IsCalendarTextTooLong(title, CALENDAR_MAX_TITLE_LENGTH) ||
+        IsCalendarTextTooLong(description, CALENDAR_MAX_DESCRIPTION_LENGTH))
     {
+        recvData.rfinish();
         sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
         return;
     }
