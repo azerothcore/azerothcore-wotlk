@@ -18,11 +18,13 @@
 #include "Chat.h"
 #include "GameTime.h"
 #include "Language.h"
+#include "Log.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "TicketMgr.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <zlib.h>

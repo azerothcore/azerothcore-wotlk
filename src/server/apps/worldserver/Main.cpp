@@ -52,6 +52,7 @@
 #include "Systemd.h"
 #include "TC9Sidecar.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include "WorldSocket.h"
 #include "WorldSocketMgr.h"

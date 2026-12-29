@@ -34,6 +34,7 @@
 #include "TC9Sidecar.h"
 #include "Transport.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include <utility>
 #include <vector>

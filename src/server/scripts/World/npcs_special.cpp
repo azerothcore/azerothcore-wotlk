@@ -37,6 +37,7 @@
 #include "TaskScheduler.h"
 #include "WaypointMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldState.h"
 #include "WorldStateDefines.h"
 

@@ -24,6 +24,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "WorldConfig.h"
 #include <unordered_map>
 
 using namespace Acore::ChatCommands;

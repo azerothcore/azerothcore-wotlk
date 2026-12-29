@@ -27,6 +27,7 @@
 #include "SpellMgr.h"
 #include "TransportMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <map>
 #include <utility>
 

@@ -32,6 +32,7 @@
 #include "SpellInfo.h"
 #include "Tokenize.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

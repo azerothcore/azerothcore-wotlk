@@ -54,6 +54,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <array>
 #include <boost/regex.hpp>
 #include <cstddef>

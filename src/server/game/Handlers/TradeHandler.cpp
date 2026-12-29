@@ -29,6 +29,7 @@
 #include "SpellMgr.h"
 #include "TC9Sidecar.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 

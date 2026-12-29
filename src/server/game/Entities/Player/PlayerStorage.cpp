@@ -72,6 +72,7 @@
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include <algorithm>
 #include <atomic>

@@ -32,6 +32,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"

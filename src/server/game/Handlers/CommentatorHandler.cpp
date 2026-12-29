@@ -23,6 +23,7 @@
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 void WorldSession::HandleCommentatorEnableOpcode(WorldPackets::Commentator::CommentatorEnable& packet)

@@ -26,11 +26,12 @@
 #include "ScriptDefines/AllItemScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SpellHistory.h"
-#include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
+#include "SpellInfoTestHelper.h"
 #include "gtest/gtest.h"
 #include <memory>
 #include <string>

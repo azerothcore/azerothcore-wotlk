@@ -44,6 +44,7 @@
 #include "Transport.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
 #include <algorithm>
@@ -244,6 +245,13 @@ Battleground::~Battleground()
 
     for (auto const& itr : PlayerScores)
         delete itr.second;
+}
+
+bool Battleground::isMaxLevel() const
+{
+    // NOTE: this only works when the BG is not a template but the real BG
+    auto maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+    return GetMinLevel() <= maxPlayerLevel && maxPlayerLevel <= GetMaxLevel();
 }
 
 uint32 Battleground::GetMinPlayersPerTeam() const
