@@ -25,9 +25,12 @@
 #include <boost/core/demangle.hpp>
 #include <cctype>
 #include <cstdarg>
+#include <cstddef>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utf8.h>
+#include <utility>
 
 void stripLineInvisibleChars(std::string& str)
 {
@@ -383,65 +386,42 @@ void wstrToLower(std::wstring& str) { std::transform(std::begin(str), std::end(s
 void strToUpper(std::string& str) { std::transform(std::begin(str), std::end(str), std::begin(str), charToUpper); }
 void strToLower(std::string& str) { std::transform(std::begin(str), std::end(str), std::begin(str), charToLower); }
 
-std::wstring GetMainPartOfName(std::wstring const& wname, uint32_t declension)
+std::size_t GetRussianNameStemLength(std::wstring_view name)
 {
-    // supported only Cyrillic cases
-    if (wname.empty() || !isCyrillicCharacter(wname[0]) || declension > 5)
+    // Endings, longest first, with the number of letters that the declined forms replace
+    static constexpr std::pair<std::wstring_view, std::size_t> endings[] =
     {
-        return wname;
-    }
-
-    // Important: end length must be <= MAX_INTERNAL_PLAYER_NAME-MAX_PLAYER_NAME (3 currently)
-    static std::wstring const a_End    = L"\u0430";
-    static std::wstring const o_End    = L"\u043E";
-    static std::wstring const ya_End   = L"\u044F";
-    static std::wstring const ie_End   = L"\u0435";
-    static std::wstring const i_End    = L"\u0438";
-    static std::wstring const yeru_End = L"\u044B";
-    static std::wstring const u_End    = L"\u0443";
-    static std::wstring const yu_End   = L"\u044E";
-    static std::wstring const oj_End   = L"\u043E\u0439";
-    static std::wstring const ie_j_End = L"\u0435\u0439";
-    static std::wstring const io_j_End = L"\u0451\u0439";
-    static std::wstring const o_m_End  = L"\u043E\u043C";
-    static std::wstring const io_m_End = L"\u0451\u043C";
-    static std::wstring const ie_m_End = L"\u0435\u043C";
-    static std::wstring const soft_End = L"\u044C";
-    static std::wstring const j_End    = L"\u0439";
-
-    static std::array<std::array<std::wstring const*, 7>, 6> const dropEnds = {{
-            { &a_End,  &o_End,    &ya_End,   &ie_End,  &soft_End, &j_End,    nullptr },
-            { &a_End,  &ya_End,   &yeru_End, &i_End,   nullptr,   nullptr,   nullptr },
-            { &ie_End, &u_End,    &yu_End,   &i_End,   nullptr,   nullptr,   nullptr },
-            { &u_End,  &yu_End,   &o_End,    &ie_End,  &soft_End, &ya_End,   &a_End  },
-            { &oj_End, &io_j_End, &ie_j_End, &o_m_End, &io_m_End, &ie_m_End, &yu_End },
-            { &ie_End, &i_End,    nullptr,   nullptr,  nullptr,   nullptr,   nullptr }
-        }
+        { L"\u0438\u0439\u0441\u044F", 4 }, { L"\u0435\u0435\u0441\u044F", 4 },
+        { L"\u0430\u044F\u0441\u044F", 4 }, { L"\u0438\u0435\u0441\u044F", 4 },
+        { L"\u0435\u043D\u044C", 3 }, { L"\u0451\u043D\u044C", 3 }, { L"\u043E\u0442\u044C", 3 },
+        { L"\u043E\u043A", 2 }, { L"\u0435\u0446", 2 }, { L"\u0451\u0446", 2 },
+        { L"\u043E\u0439", 2 }, { L"\u044B\u0439", 2 }, { L"\u0438\u0439", 2 },
+        { L"\u0430\u044F", 2 }, { L"\u044F\u044F", 2 }, { L"\u043E\u0435", 2 }, { L"\u0435\u0435", 2 },
+        { L"\u0430\u0439", 1 }, { L"\u0435\u0439", 1 }, { L"\u0443\u0439", 1 }, { L"\u044D\u0439", 1 },
+        { L"\u044E\u0439", 1 }, { L"\u044F\u0439", 1 }, { L"\u0451\u0439", 1 }, { L"\u0430\u0430", 0 },
+        { L"\u0430", 1 }, { L"\u044F", 1 }, { L"\u043E", 1 }, { L"\u0435", 1 }, { L"\u0451", 1 }, { L"\u044C", 1 },
+        { L"\u0438", 0 }, { L"\u0443", 0 }, { L"\u044B", 0 }, { L"\u044D", 0 }, { L"\u044E", 0 },
+        { L"\u0447", 0 }, { L"\u0449", 0 }, { L"\u0436", 0 }, { L"\u0448", 0 }
     };
 
-    std::size_t const thisLen = wname.length();
-    std::array<std::wstring const*, 7> const& endings = dropEnds[declension];
-    for (std::wstring const* endingPtr : endings)
+    std::size_t stem = name.length();
+    // Position of a vowel that the declined forms can drop
+    std::size_t vowel = stem > 2 ? stem - 2 : 0;
+
+    for (auto const& [ending, replaced] : endings)
     {
-        if (endingPtr == nullptr)
+        if (name.ends_with(ending))
         {
+            stem -= replaced;
+            vowel = ending == L"\u044C" && name.length() > 3 ? name.length() - 3 : 0;
             break;
-        }
-
-        std::wstring const& ending = *endingPtr;
-        std::size_t const endLen = ending.length();
-        if (endLen > thisLen)
-        {
-            continue;
-        }
-
-        if (wname.compare(thisLen - endLen, endLen, ending) == 0)
-        {
-            return wname.substr(0, thisLen - endLen);
         }
     }
 
-    return wname;
+    if (vowel && std::wstring_view(L"\u0435\u043E\u0451").find(name[vowel]) != std::wstring_view::npos)
+        return vowel;
+
+    return stem;
 }
 
 bool utf8ToConsole(std::string_view utf8str, std::string& conStr)

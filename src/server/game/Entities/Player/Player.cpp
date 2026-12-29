@@ -116,6 +116,7 @@
 #include <memory>
 #include <queue>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
@@ -292,6 +293,8 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     m_canBlock = false;
     m_canTitanGrip = false;
     m_ammoDPS = 0.0f;
+    m_Expertise = 0.0f;
+    m_OffhandExpertise = 0.0f;
 
     m_temporaryUnsummonedPetNumber = 0;
     //cache for UNIT_CREATED_BY_SPELL to allow
@@ -1429,7 +1432,7 @@ bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
             continue;
         }
 
-        SpellItemEnchantmentEntry const* enchant = nullptr;
+        uint32 enchantAuraId = 0;
 
         Optional<uint32> enchants = {};
         if ((visualBase + 1) < equipment.size())
@@ -1454,16 +1457,19 @@ bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
                 continue;
             }
 
-            enchant = sSpellItemEnchantmentStore.LookupEntry(enchantId);
-            if (enchant)
+            if (SpellItemEnchantmentEntry const* enchant = sSpellItemEnchantmentStore.LookupEntry(enchantId))
             {
-                break;
+                if (enchant->aura_id)
+                {
+                    enchantAuraId = enchant->aura_id;
+                    break;
+                }
             }
         }
 
         *data << uint32(proto->DisplayInfoID);
         *data << uint8(proto->InventoryType);
-        *data << uint32(enchant ? enchant->aura_id : 0);
+        *data << uint32(enchantAuraId);
     }
 
     return true;
@@ -3518,18 +3524,6 @@ bool Player::_addSpell(uint32 spellId, uint8 addSpecMask, bool temporary, bool l
         return false;
     }
 
-    // xinef: unapply aura stats if dont meet requirements
-    // xinef: handle only if player is not loaded, loading is handled in loadfromdb
-    if (!isBeingLoaded())
-        if (Aura* aura = GetAura(spellId))
-        {
-            if (aura->GetSpellInfo()->CasterAuraState == AURA_STATE_HEALTHLESS_35_PERCENT ||
-                    aura->GetSpellInfo()->CasterAuraState == AURA_STATE_HEALTH_ABOVE_75_PERCENT ||
-                    aura->GetSpellInfo()->CasterAuraState == AURA_STATE_HEALTHLESS_20_PERCENT )
-                if (!HasAuraState((AuraStateType)aura->GetSpellInfo()->CasterAuraState))
-                    aura->HandleAllEffects(aura->GetApplicationOfTarget(GetGUID()), AURA_EFFECT_HANDLE_REAL, false);
-        }
-
     // pussywizard: update free primary prof points
     if (uint32 freeProfs = GetFreePrimaryProfessionPoints())
     {
@@ -4903,10 +4897,10 @@ void Player::RemoveCorpse()
     _corpseLocation.WorldRelocate();
 }
 
-void Player::SpawnCorpseBones(bool triggerSave /*= true*/)
+void Player::SpawnCorpseBones(bool triggerSave /*= true*/, bool leaveBones /*= true*/)
 {
     _corpseLocation.WorldRelocate();
-    if (GetMap()->ConvertCorpseToBones(GetGUID()))
+    if (GetMap()->ConvertCorpseToBones(GetGUID(), false, leaveBones) || !leaveBones)
         if (triggerSave && !GetSession()->PlayerLogoutWithSave())   // at logout we will already store the player
         {
             // prevent loading as ghost without corpse
@@ -5214,8 +5208,12 @@ void Player::RepopAtGraveyard()
     // Xinef: Get Transport Check is not needed
     if ((!IsAlive() && zone && zone->flags & AREA_FLAG_NEED_FLY) /*|| GetTransport()*/ || GetPositionZ() < GetMap()->GetMinHeight(GetPositionX(), GetPositionY()))
     {
+        // A release at such a place leaves no bones, but a ghost that got here has its corpse elsewhere
+        Corpse const* corpse = GetCorpse();
+        bool const releasedHere = corpse && corpse->GetExactDist(this) < 1.0f;
+
         ResurrectPlayer(0.5f);
-        SpawnCorpseBones();
+        SpawnCorpseBones(true, !releasedHere);
     }
 
     GraveyardStruct const* ClosestGrave = GetReleaseGraveyard();
@@ -7869,6 +7867,9 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
                 continue;
             }
 
+            if (!CanProcExtraAttacks(spellInfo))
+                continue;
+
             float chance = (float)spellInfo->ProcChance;
 
             if (spellData.SpellPPMRate)
@@ -7878,7 +7879,7 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
             }
             else if (chance > 100.0f)
             {
-                chance = GetWeaponProcChance();
+                chance = GetWeaponProcChance(attType);
             }
 
             if (roll_chance_f(chance) && sScriptMgr->OnCastItemCombatSpell(this, target, spellInfo, item))
@@ -7944,6 +7945,9 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
                 continue;
             }
 
+            if (!CanProcExtraAttacks(spellInfo))
+                continue;
+
             if (entry && (entry->attributeMask & ENCHANT_PROC_ATTR_EXCLUSIVE) != 0)
             {
                 Unit* checkTarget = spellInfo->IsPositive() ? this : target;
@@ -7953,7 +7957,7 @@ void Player::CastItemCombatSpell(Unit* target, WeaponAttackType attType, uint32 
                 }
             }
 
-            float chance = pEnchant->amount[s] != 0 ? float(pEnchant->amount[s]) : GetWeaponProcChance();
+            float chance = pEnchant->amount[s] != 0 ? float(pEnchant->amount[s]) : GetWeaponProcChance(attType);
 
             if (entry)
             {
@@ -10517,10 +10521,17 @@ void Player::ApplySpellMod(uint32 spellId, SpellModOp op, T& basevalue, Spell* s
         calculateSpellMod(mod);
     }
 
-    if (op == SPELLMOD_CASTING_TIME || op == SPELLMOD_DURATION || op == SPELLMOD_COST || op == SPELLMOD_COOLDOWN)
-        basevalue = (basevalue + totalflat) > 0 ? (basevalue + totalflat) * totalmul : 0;
-    else
-        basevalue = (basevalue * totalmul) + totalflat;
+    // Keep negative totalmul for crit chance so Surge of Light (-10000%) still suppresses target-taken crit bonuses
+    if (op != SPELLMOD_CRITICAL_CHANCE && totalmul < 0.0f)
+        totalmul = 0.0f;
+
+    // float on purpose: 1000 - 30 % is 699.99999 with double and would lose one when it is cut to an integer
+    float modified = (static_cast<float>(basevalue) + static_cast<float>(totalflat)) * totalmul;
+    if (std::is_unsigned_v<T> || op == SPELLMOD_CASTING_TIME || op == SPELLMOD_DURATION || op == SPELLMOD_COST
+        || op == SPELLMOD_COOLDOWN)
+        modified = std::max(modified, 0.0f);
+
+    basevalue = static_cast<T>(modified);
 }
 
 template AC_GAME_API void Player::ApplySpellMod(uint32 spellId, SpellModOp op, int32& basevalue, Spell* spell, bool temporaryPet);

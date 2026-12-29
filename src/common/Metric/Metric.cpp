@@ -17,12 +17,32 @@
 
 #include "Metric.h"
 #include "Config.h"
+#include "IoContext.h"
 #include "Log.h"
 #include "SteadyTimer.h"
 #include "Strand.h"
 #include "Tokenize.h"
 #include <boost/algorithm/string/replace.hpp>
 #include <boost/asio/ip/tcp.hpp>
+#include <cstring>
+#include <fmt/format.h>
+#include <iterator>
+
+namespace
+{
+    struct MetricConnectionConfig
+    {
+        std::string Hostname;
+        std::string Port;
+        std::string DatabaseName;
+        bool UseV2 = false;
+        std::string Org;
+        std::string Bucket;
+        std::string Token;
+    };
+}
+
+std::atomic<bool> Metric::_enabled{ false };
 
 Metric::Metric()
 {
@@ -42,10 +62,15 @@ void Metric::Initialize(std::string const& realmName, Acore::Asio::IoContext& io
 {
     _dataStream = std::make_unique<boost::asio::ip::tcp::iostream>();
     _realmName = FormatInfluxDBTagValue(realmName);
+    _ioContext = &ioContext;
+    _strand = std::make_unique<Acore::Asio::Strand>(ioContext);
     _batchTimer = std::make_unique<boost::asio::steady_timer>(ioContext);
     _overallStatusTimer = std::make_unique<boost::asio::steady_timer>(ioContext);
-    _overallStatusLogger = overallStatusLogger;
+    _overallStatusLogger = std::move(overallStatusLogger);
+    _overallStatusTimerTriggered.store(false, std::memory_order_release);
+    _initialized = false;
     LoadFromConfigs();
+    _initialized = true;
 }
 
 bool Metric::Connect()
@@ -59,7 +84,7 @@ bool Metric::Connect()
         LOG_ERROR("metric", "Error connecting to '{}:{}', disabling Metric. Error message: {}",
             _hostname, _port, error.message());
 
-        _enabled = false;
+        _enabled.store(false, std::memory_order_release);
         return false;
     }
 
@@ -69,22 +94,33 @@ bool Metric::Connect()
 
 void Metric::LoadFromConfigs()
 {
-    bool previousValue = _enabled;
-    _enabled = sConfigMgr->GetOption<bool>("Metric.Enable", false);
-    _updateInterval = sConfigMgr->GetOption<int32>("Metric.Interval", 1);
-
-    if (_updateInterval < 1)
+    bool const newEnabled = sConfigMgr->GetOption<bool>("Metric.Enable", false);
+    uint64 generation = 0;
     {
-        LOG_ERROR("metric", "'Metric.Interval' config set to {}, overriding to 1.", _updateInterval);
-        _updateInterval = 1;
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        generation = _configGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
+        if (!newEnabled)
+            _enabled.store(false, std::memory_order_release);
     }
 
-    _overallStatusTimerInterval = sConfigMgr->GetOption<int32>("Metric.OverallStatusInterval", 1);
-    if (_overallStatusTimerInterval < 1)
+    int32 updateInterval = sConfigMgr->GetOption<int32>("Metric.Interval", 1);
+
+    if (updateInterval < 1)
     {
-        LOG_ERROR("metric", "'Metric.OverallStatusInterval' config set to {}, overriding to 1.", _overallStatusTimerInterval);
-        _overallStatusTimerInterval = 1;
+        LOG_ERROR("metric", "'Metric.Interval' config set to {}, overriding to 1.", updateInterval);
+        updateInterval = 1;
     }
+
+    _updateInterval.store(updateInterval, std::memory_order_relaxed);
+
+    int32 overallStatusTimerInterval = sConfigMgr->GetOption<int32>("Metric.OverallStatusInterval", 1);
+    if (overallStatusTimerInterval < 1)
+    {
+        LOG_ERROR("metric", "'Metric.OverallStatusInterval' config set to {}, overriding to 1.", overallStatusTimerInterval);
+        overallStatusTimerInterval = 1;
+    }
+
+    _overallStatusTimerInterval.store(overallStatusTimerInterval, std::memory_order_relaxed);
 
     _thresholds.clear();
     std::vector<std::string> thresholdSettings = sConfigMgr->GetKeysByString("Metric.Threshold.");
@@ -95,75 +131,173 @@ void Metric::LoadFromConfigs()
         _thresholds[thresholdName] = thresholdValue;
     }
 
-    // Schedule a send at this point only if the config changed from Disabled to Enabled.
-    // Cancel any scheduled operation if the config changed from Enabled to Disabled.
-    if (_enabled && !previousValue)
+    auto disableOnStrand = [this, generation]()
     {
-        std::string connectionInfo = sConfigMgr->GetOption<std::string>("Metric.InfluxDB.Connection", "");
-        if (connectionInfo.empty())
         {
-            LOG_ERROR("metric", "Metric.InfluxDB.Connection not specified in configuration file.");
-            return;
+            std::lock_guard<std::mutex> lock(_stateMutex);
+            _enabled.store(false, std::memory_order_release);
         }
 
-        std::vector<std::string_view> tokens = Acore::Tokenize(connectionInfo, ';', true);
-        _useV2 = sConfigMgr->GetOption<bool>("Metric.InfluxDB.v2", false);
-        if (_useV2)
+        if (_initialized && _strand && _ioContext && _batchTimer && !Acore::Asio::get_io_context(*_batchTimer).stopped())
         {
-            if (tokens.size() != 2)
+            Acore::Asio::post(*_ioContext, Acore::Asio::bind_executor(*_strand, [this, generation]()
             {
-                LOG_ERROR("metric", "Metric.InfluxDB.Connection specified with wrong format in configuration file. (hostname;port)");
-                return;
-            }
+                if (generation != _configGeneration.load(std::memory_order_acquire))
+                    return;
 
-            _hostname.assign(tokens[0]);
-            _port.assign(tokens[1]);
-            _org = sConfigMgr->GetOption<std::string>("Metric.InfluxDB.Org", "");
-            _bucket = sConfigMgr->GetOption<std::string>("Metric.InfluxDB.Bucket", "");
-            _token = sConfigMgr->GetOption<std::string>("Metric.InfluxDB.Token", "");
+                {
+                    std::lock_guard<std::mutex> lock(_stateMutex);
+                    if (generation != _configGeneration.load(std::memory_order_acquire))
+                        return;
 
-            if (_org.empty() || _bucket.empty() || _token.empty())
-            {
-                LOG_ERROR("metric", "InfluxDB v2 parameters missing: org, bucket, or token.");
-                return;
-            }
+                    _enabled.store(false, std::memory_order_release);
+                }
+
+                if (_batchTimer)
+                    _batchTimer->cancel();
+
+                if (_overallStatusTimer)
+                    _overallStatusTimer->cancel();
+
+                ScheduleSend();
+            }));
         }
         else
         {
-            if (tokens.size() != 3)
-            {
-                LOG_ERROR("metric", "Metric.InfluxDB.Connection specified with wrong format in configuration file. (hostname;port;database)");
-                return;
-            }
+            if (_batchTimer)
+                _batchTimer->cancel();
 
-            _hostname.assign(tokens[0]);
-            _port.assign(tokens[1]);
-            _databaseName.assign(tokens[2]);
+            if (_overallStatusTimer)
+                _overallStatusTimer->cancel();
+        }
+    };
+
+    if (!newEnabled)
+    {
+        if (_initialized || _enabled.load(std::memory_order_acquire))
+            disableOnStrand();
+
+        return;
+    }
+
+    MetricConnectionConfig cfg;
+    std::string connectionInfo = sConfigMgr->GetOption<std::string>("Metric.InfluxDB.Connection", "");
+    if (connectionInfo.empty())
+    {
+        LOG_ERROR("metric", "Metric.InfluxDB.Connection not specified in configuration file.");
+        disableOnStrand();
+        return;
+    }
+
+    std::vector<std::string_view> tokens = Acore::Tokenize(connectionInfo, ';', true);
+    cfg.UseV2 = sConfigMgr->GetOption<bool>("Metric.InfluxDB.v2", false);
+    if (cfg.UseV2)
+    {
+        if (tokens.size() != 2)
+        {
+            LOG_ERROR("metric", "Metric.InfluxDB.Connection specified with wrong format in configuration file. (hostname;port)");
+            disableOnStrand();
+            return;
         }
 
-        Connect();
+        cfg.Hostname.assign(tokens[0]);
+        cfg.Port.assign(tokens[1]);
+        cfg.Org = sConfigMgr->GetOption<std::string>("Metric.InfluxDB.Org", "");
+        cfg.Bucket = sConfigMgr->GetOption<std::string>("Metric.InfluxDB.Bucket", "");
+        cfg.Token = sConfigMgr->GetOption<std::string>("Metric.InfluxDB.Token", "");
+
+        if (cfg.Org.empty() || cfg.Bucket.empty() || cfg.Token.empty())
+        {
+            LOG_ERROR("metric", "InfluxDB v2 parameters missing: org, bucket, or token.");
+            disableOnStrand();
+            return;
+        }
+    }
+    else
+    {
+        if (tokens.size() != 3)
+        {
+            LOG_ERROR("metric", "Metric.InfluxDB.Connection specified with wrong format in configuration file. (hostname;port;database)");
+            disableOnStrand();
+            return;
+        }
+
+        cfg.Hostname.assign(tokens[0]);
+        cfg.Port.assign(tokens[1]);
+        cfg.DatabaseName.assign(tokens[2]);
+    }
+
+    auto applyEnable = [this, generation, cfg = std::move(cfg)]() mutable
+    {
+        if (generation != _configGeneration.load(std::memory_order_acquire))
+            return;
+
+        if (_enabled.load(std::memory_order_acquire))
+            return;
+
+        if (_dataStream)
+            static_cast<boost::asio::ip::tcp::iostream&>(GetDataStream()).close();
+
+        MetricData* staleData;
+        while (_queuedData.Dequeue(staleData))
+            delete staleData;
+
+        _useV2 = cfg.UseV2;
+        _hostname = std::move(cfg.Hostname);
+        _port = std::move(cfg.Port);
+        _databaseName = std::move(cfg.DatabaseName);
+        _org = std::move(cfg.Org);
+        _bucket = std::move(cfg.Bucket);
+        _token = std::move(cfg.Token);
+
+        if (!Connect())
+        {
+            ScheduleSend();
+            return;
+        }
+
+        bool committed = false;
+        {
+            std::lock_guard<std::mutex> lock(_stateMutex);
+            if (generation == _configGeneration.load(std::memory_order_acquire))
+            {
+                _enabled.store(true, std::memory_order_release);
+                committed = true;
+            }
+        }
+
+        if (!committed)
+        {
+            ScheduleSend();
+            return;
+        }
+
         ScheduleSend();
         ScheduleOverallStatusLog();
-    }
+    };
+
+    // During Initialize() no metric timers are active yet; during live reload serialize onto _strand.
+    if (_initialized && _strand && _ioContext && _batchTimer && !Acore::Asio::get_io_context(*_batchTimer).stopped())
+        Acore::Asio::post(*_ioContext, Acore::Asio::bind_executor(*_strand, std::move(applyEnable)));
+    else
+        applyEnable();
 }
 
 void Metric::Update()
 {
-    if (_overallStatusTimerTriggered)
+    if (_overallStatusTimerTriggered.load(std::memory_order_relaxed) &&
+        _overallStatusTimerTriggered.exchange(false, std::memory_order_acq_rel))
     {
-        _overallStatusTimerTriggered = false;
-        _overallStatusLogger();
+        if (_overallStatusLogger)
+            _overallStatusLogger();
     }
 }
 
-bool Metric::ShouldLog(std::string const& category, int64 value) const
+bool Metric::ShouldLog(std::string_view category, int64 value) const
 {
     auto threshold = _thresholds.find(category);
-
     if (threshold == _thresholds.end())
-    {
         return false;
-    }
 
     return value >= threshold->second;
 }
@@ -186,49 +320,52 @@ void Metric::SendBatch()
 {
     using namespace std::chrono;
 
-    std::stringstream batchedData;
+    fmt::memory_buffer batchedData;
     MetricData* data;
     bool firstLoop = true;
 
     while (_queuedData.Dequeue(data))
     {
         if (!firstLoop)
-            batchedData << "\n";
+            batchedData.push_back('\n');
 
-        batchedData << data->Category;
+        fmt::format_to(std::back_inserter(batchedData), "{}", data->Category);
         if (!_realmName.empty())
-            batchedData << ",realm=" << _realmName;
+            fmt::format_to(std::back_inserter(batchedData), ",realm={}", _realmName);
 
         for (MetricTag const& tag : data->Tags)
-            batchedData << "," << tag.first << "=" << FormatInfluxDBTagValue(tag.second);
+            fmt::format_to(std::back_inserter(batchedData), ",{}={}", tag.first, FormatInfluxDBTagValue(tag.second));
 
-        batchedData << " ";
+        batchedData.push_back(' ');
 
         switch (data->Type)
         {
             case METRIC_DATA_VALUE:
-                batchedData << "value=" << data->Value;
+                fmt::format_to(std::back_inserter(batchedData), "value={}", data->Value);
                 break;
             case METRIC_DATA_EVENT:
-                batchedData << "title=\"" << data->Title << "\",text=\"" << data->Text << "\"";
+                fmt::format_to(std::back_inserter(batchedData), "title=\"{}\",text=\"{}\"", data->Title, data->Text);
                 break;
         }
 
-        batchedData << " " << std::to_string(duration_cast<nanoseconds>(data->Timestamp.time_since_epoch()).count());
+        fmt::format_to(std::back_inserter(batchedData), " {}", duration_cast<nanoseconds>(data->Timestamp.time_since_epoch()).count());
 
         firstLoop = false;
         delete data;
     }
 
     // Check if there's any data to send
-    if (batchedData.tellp() == std::streampos(0))
+    if (batchedData.size() == 0)
     {
         ScheduleSend();
         return;
     }
 
     if (!GetDataStream().good() && !Connect())
+    {
+        ScheduleSend();
         return;
+    }
 
     if (_useV2)
     {
@@ -246,8 +383,9 @@ void Metric::SendBatch()
     GetDataStream() << "Content-Type: application/octet-stream\r\n";
     GetDataStream() << "Content-Transfer-Encoding: binary\r\n";
 
-    GetDataStream() << "Content-Length: " << std::to_string(batchedData.tellp()) << "\r\n\r\n";
-    GetDataStream() << batchedData.rdbuf();
+    GetDataStream() << "Content-Length: " << batchedData.size() << "\r\n\r\n";
+    GetDataStream().write(batchedData.data(), static_cast<std::streamsize>(batchedData.size()));
+    GetDataStream().flush();
 
     std::string http_version;
     GetDataStream() >> http_version;
@@ -279,47 +417,109 @@ void Metric::SendBatch()
 
 void Metric::ScheduleSend()
 {
-    if (_enabled)
+    if (_enabled.load(std::memory_order_acquire))
     {
-        _batchTimer->expires_at(Acore::Asio::SteadyTimer::GetExpirationTime(_updateInterval));
-        _batchTimer->async_wait(std::bind(&Metric::SendBatch, this));
+        if (!_batchTimer || !_strand)
+            return;
+
+        _batchTimer->expires_at(Acore::Asio::SteadyTimer::GetExpirationTime(_updateInterval.load(std::memory_order_relaxed)));
+        _batchTimer->async_wait(Acore::Asio::bind_executor(*_strand, [this](boost::system::error_code const& ec)
+        {
+            if (!ec && _enabled.load(std::memory_order_acquire))
+                SendBatch();
+            else if (!_enabled.load(std::memory_order_acquire))
+                ScheduleSend();
+        }));
     }
     else
     {
-        static_cast<boost::asio::ip::tcp::iostream&>(GetDataStream()).close();
+        if (_dataStream)
+            static_cast<boost::asio::ip::tcp::iostream&>(GetDataStream()).close();
+
         MetricData* data;
 
         // Clear the queue
         while (_queuedData.Dequeue(data))
-        {
             delete data;
-        }
     }
 }
 
 void Metric::Unload()
 {
-    // Send what's queued only if IoContext is stopped (so only on shutdown)
-    if (_enabled && Acore::Asio::get_io_context(*_batchTimer).stopped())
+    uint64 generation = 0;
+    bool wasEnabled = false;
     {
-        _enabled = false;
-        SendBatch();
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        generation = _configGeneration.fetch_add(1, std::memory_order_acq_rel) + 1;
+        wasEnabled = _enabled.exchange(false, std::memory_order_acq_rel);
     }
 
-    _batchTimer->cancel();
-    _overallStatusTimer->cancel();
+    _initialized = false;
+
+    if (!_batchTimer)
+        return;
+
+    // Send what's queued only if IoContext is stopped (so only on shutdown)
+    if (Acore::Asio::get_io_context(*_batchTimer).stopped())
+    {
+        if (wasEnabled)
+            SendBatch();
+        else
+            ScheduleSend();
+
+        _batchTimer->cancel();
+        if (_overallStatusTimer)
+            _overallStatusTimer->cancel();
+
+        _batchTimer.reset();
+        _overallStatusTimer.reset();
+        _strand.reset();
+        _dataStream.reset();
+        _overallStatusLogger = nullptr;
+        _ioContext = nullptr;
+    }
+    else if (_strand && _ioContext)
+    {
+        Acore::Asio::post(*_ioContext, Acore::Asio::bind_executor(*_strand, [this, generation]()
+        {
+            if (generation != _configGeneration.load(std::memory_order_acquire))
+                return;
+
+            {
+                std::lock_guard<std::mutex> lock(_stateMutex);
+                if (generation != _configGeneration.load(std::memory_order_acquire))
+                    return;
+
+                _enabled.store(false, std::memory_order_release);
+            }
+
+            if (_batchTimer)
+                _batchTimer->cancel();
+
+            if (_overallStatusTimer)
+                _overallStatusTimer->cancel();
+
+            ScheduleSend();
+        }));
+    }
 }
 
 void Metric::ScheduleOverallStatusLog()
 {
-    if (_enabled)
+    if (_enabled.load(std::memory_order_acquire))
     {
-        _overallStatusTimer->expires_at(Acore::Asio::SteadyTimer::GetExpirationTime(_overallStatusTimerInterval));
-        _overallStatusTimer->async_wait([this](boost::system::error_code const&)
+        if (!_overallStatusTimer || !_strand)
+            return;
+
+        _overallStatusTimer->expires_at(Acore::Asio::SteadyTimer::GetExpirationTime(_overallStatusTimerInterval.load(std::memory_order_relaxed)));
+        _overallStatusTimer->async_wait(Acore::Asio::bind_executor(*_strand, [this](boost::system::error_code const& ec)
         {
-            _overallStatusTimerTriggered = true;
+            if (ec || !_enabled.load(std::memory_order_acquire))
+                return;
+
+            _overallStatusTimerTriggered.store(true, std::memory_order_release);
             ScheduleOverallStatusLog();
-        });
+        }));
     }
 }
 
@@ -357,6 +557,9 @@ std::string Metric::FormatInfluxDBValue(float value)
 std::string Metric::FormatInfluxDBTagValue(std::string const& value)
 {
     /// @todo: should handle '=' and ',' characters too
+    if (value.find(' ') == std::string::npos)
+        return value;
+
     return boost::replace_all_copy(value, " ", "\\ ");
 }
 
