@@ -1,3 +1,4 @@
+-- DB update 2026_12_29_04 -> 2026_12_29_05
 -- Alterac Valley creatures: SmartAI difficulty flags only load in dungeons and raids, not battlegrounds
 DELETE FROM `smart_scripts` WHERE `source_type` = 0 AND `entryorguid` IN (11600, 11604, 11657, 11675, 11677, 13078, 13079, 13080, 13081, 13086, 13087, 13096, 13097, 13098, 13099, 13236, 13317, 13331, 13332, 13358, 13359, 13396, 13397);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
