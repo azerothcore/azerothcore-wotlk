@@ -21,6 +21,9 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13) AND (`SourceEntry` = 61028);
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 1, 61028, 0, 0, 31, 0, 3, 32448, 0, 0, 0, 0, '', 'Alexstrasza''s Gift - target Alexstrasza''s Gift');
+-- Alexstrasza the Life-Binder (Entry 32295)
+-- Her lines after the kill reach the whole raid, also players who cannot see her
+UPDATE `creature_text` SET `TextRange` = 3 WHERE (`CreatureID` = 32295);
 -- Alexstrasza the Life-Binder (Entry 31253, GUID 132302)
 -- Invisible stand-in at the platform center that destroys the platform
 UPDATE `creature` SET `position_x` = 754.255, `position_y` = 1301.72, `position_z` = 266.25336, `orientation` = 1.239183783531188964, `VerifiedBuild` = 48019, `CreateObject` = 1 WHERE (`guid` = 132302) AND (`id` = 31253);
