@@ -2133,8 +2133,8 @@ float const NotSoHonorableNightswoodDepth = 3.91667f;
 
 // 25715 - Not-So-Honorable Combat: Summon Lady Nightswood's Moveto Target Bunny
 // 25727 - Not-So-Honorable Combat: Summon Lady Nightswood
-// Both summon at Possessed Iskalder's corpse: Lady Nightswood under it, to rise out of the ground, and her
-// move-to bunny above it.
+// Both summon at the corpse of the Possessed Iskalder that summoned Vardmadra, not the nearest one: corpses of earlier
+// events can lie closer to her. Lady Nightswood spawns under it, to rise out of the ground, and her move-to bunny above.
 class spell_not_so_honorable_combat_summon : public SpellScript
 {
     PrepareSpellScript(spell_not_so_honorable_combat_summon);
@@ -2144,6 +2144,10 @@ public:
 
     void SetDest(SpellDestination& dest)
     {
+        if (TempSummon* vardmadra = GetCaster()->ToTempSummon())
+            if (Unit* iskalder = vardmadra->GetSummonerUnit())
+                dest.Relocate(*iskalder);
+
         dest.RelocateOffset({ 0.0f, 0.0f, _zOffset, 0.0f });
     }
 
