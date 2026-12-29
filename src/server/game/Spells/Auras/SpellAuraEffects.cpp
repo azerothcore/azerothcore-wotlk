@@ -881,10 +881,11 @@ void AuraEffect::ApplySpellMod(Unit* target, bool apply)
         case SPELLMOD_EFFECT3:
             {
                 ObjectGuid guid = target->GetGUID();
-                Unit::AuraApplicationMap& auras = target->GetAppliedAuras();
-                for (Unit::AuraApplicationMap::iterator iter = auras.begin(); iter != auras.end(); ++iter)
+                // Owned instead of applied, area auras have no targets while Cyclone or Banish is on their owner
+                Unit::AuraMap& auras = target->GetOwnedAuras();
+                for (Unit::AuraMap::iterator iter = auras.begin(); iter != auras.end(); ++iter)
                 {
-                    Aura* aura = iter->second->GetBase();
+                    Aura* aura = iter->second;
                     // only passive and permament auras-active auras should have amount set on spellcast and not be affected
                     // if aura is casted by others, it will not be affected
                     if ((aura->IsPassive() || aura->IsPermanent()) && aura->GetCasterGUID() == guid &&
