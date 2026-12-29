@@ -31,3 +31,5 @@ UPDATE `creature` SET `position_x` = 754.255, `position_y` = 1301.72, `position_
 -- Wyrmrest Skytalon (Entry 30161, 31752)
 -- Walk and run 20 yd/s in both sizes
 UPDATE `creature_template` SET `speed_walk` = 8, `speed_run` = 2.85714 WHERE (`entry` IN (30161, 31752));
+-- Flight (57403) is no button on the bar: the script casts the drake's Flight (60534) as the rider boards
+DELETE FROM `creature_template_spell` WHERE (`CreatureID` IN (30161, 31752)) AND (`Index` = 6) AND (`Spell` = 57403);
