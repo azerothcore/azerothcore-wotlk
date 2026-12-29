@@ -692,7 +692,7 @@ struct boss_malygos : public BossAI
         case EVENT_DESTROY_PLATFORM_0:
             DoCastSelf(SPELL_DESTROY_PLATFORM_CHANNEL);
 
-            // Queued outside the EventMap, which does not run while the channel above lasts
+            // Timed from the cast above, which is a 6 s aura and not a channel
             me->m_Events.AddEventAtOffset([this]
             {
                 // Cast by an invisible Alexstrasza at the platform center
@@ -704,7 +704,7 @@ struct boss_malygos : public BossAI
                 me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_SPACE, 1s);
             }, 3650ms);
 
-            // The Arcane Overloads go 4 s into the channel
+            // The Arcane Overloads go 4 s after that cast
             me->m_Events.AddEventAtOffset([this]
             {
                 summons.DespawnEntry(NPC_ARCANE_OVERLOAD);
@@ -968,6 +968,11 @@ struct npc_nexus_lord : public ScriptedAI
     {
         me->SetReactState(REACT_PASSIVE);
         timer = 0;
+        // A spell due during a Dummy Nuke waits for its end
+        scheduler.SetValidator([this]
+        {
+            return !me->HasUnitState(UNIT_STATE_CASTING);
+        });
         // The Lord is in combat, with a threat table, from its spawn
         ScheduleUniqueTimedEvent(0s, [&]
         {
@@ -1043,10 +1048,7 @@ struct npc_nexus_lord : public ScriptedAI
                     timer -= diff;
             }
 
-        scheduler.Update(diff, [this]
-        {
-            return me->HasUnitState(UNIT_STATE_CASTING);
-        });
+        scheduler.Update(diff);
 
         DoMeleeAttackIfReady();
     }
@@ -1112,10 +1114,7 @@ struct npc_scion_of_eternity : public ScriptedAI
 
     void UpdateAI(uint32 diff) override
     {
-        scheduler.Update(diff, [this]
-        {
-            return me->HasUnitState(UNIT_STATE_CASTING);
-        });
+        scheduler.Update(diff);
     }
 
     void JustDied(Unit* killer) override
