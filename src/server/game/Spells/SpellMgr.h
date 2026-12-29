@@ -797,8 +797,6 @@ public:
     // For unit testing - registers a SpellInfo entry without database; SpellMgr takes ownership and deletes any previous entry.
     void SetSpellInfoForTest(uint32 spellId, SpellInfo* spellInfo);
     void SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* procEntry);
-    // For unit testing - puts a spell into a spell group with a stack rule without database.
-    void SetSpellGroupForTest(uint32 spellId, SpellGroup group, SpellGroupStackRule rule);
 
     // Loading data at server startup
     void UnloadSpellInfoChains();

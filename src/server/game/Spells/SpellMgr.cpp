@@ -3437,12 +3437,6 @@ void SpellMgr::SetSpellProcEntryForTest(uint32 spellId, SpellProcEntry const* pr
         mSpellProcMap.erase(spellId);
 }
 
-void SpellMgr::SetSpellGroupForTest(uint32 spellId, SpellGroup group, SpellGroupStackRule rule)
-{
-    mSpellSpellGroup.emplace(spellId, group);
-    mSpellGroupStack[group] = rule;
-}
-
 void SpellMgr::UnloadSpellInfoStore()
 {
     for (uint32 i = 0; i < GetSpellInfoStoreSize(); ++i)
