@@ -1,3 +1,4 @@
+-- DB update 2026_12_29_01 -> 2026_12_29_02
 -- Druid (TrainerId 33): Bear Form (5487) and Cat Form (768) prerequisites
 -- matching spell_required so the trainer window displays the requirement and keeps these spells unavailable
 UPDATE `trainer_spell` SET `ReqAbility1` = 5487 WHERE `TrainerId` = 33 AND `SpellId` IN (99, 779, 5209, 5211, 5229, 22842, 33745, 62600);
