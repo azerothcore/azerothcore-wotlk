@@ -336,6 +336,27 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
         }
     }
 
+    // A driver's seat may not allow the item's spells (Spell::CheckCast): refuse before the item is bound
+    if (pUser->m_mover != pUser)
+    {
+        Vehicle* vehicle = pUser->GetVehicle();
+        VehicleSeatEntry const* seat = vehicle ? vehicle->GetSeatForPassenger(pUser) : nullptr;
+        for (int i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+        {
+            if (proto->Spells[i].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+                continue;
+
+            if (SpellInfo const* itemSpell = sSpellMgr->GetSpellInfo(proto->Spells[i].SpellId))
+            {
+                if (!itemSpell->IsAllowedInVehicleSeat(seat))
+                {
+                    SendUnreportedCastFailure(pUser, spellId, castCount);
+                    return;
+                }
+            }
+        }
+    }
+
     // check also  BIND_WHEN_PICKED_UP and BIND_QUEST_ITEM for .additem or .additemset case by GM (not binded at adding to inventory)
     if (pItem->GetTemplate()->Bonding == BIND_WHEN_USE || pItem->GetTemplate()->Bonding == BIND_WHEN_PICKED_UP || pItem->GetTemplate()->Bonding == BIND_QUEST_ITEM)
     {
