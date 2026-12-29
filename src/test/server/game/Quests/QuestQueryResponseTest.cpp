@@ -57,6 +57,15 @@ public:
 // quest_template columns the Quest constructor reads
 constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
 
+class ReputationMaskQuest : public Quest
+{
+public:
+    ReputationMaskQuest(uint32 mask) : Quest(std::vector<::Field>(QUEST_TEMPLATE_FIELDS).data())
+    {
+        RewardReputationMask = mask;
+    }
+};
+
 struct QuestObjective
 {
     uint32 NpcOrGo;
@@ -93,6 +102,13 @@ QuestQueryObjectives ReadQuestQueryObjectives(WorldPacket packet)
 
     read.ReadToEnd = packet.rpos() == packet.size();
     return read;
+}
+
+// The mask follows 25 4-byte fields (id to the arena points)
+uint32 ReadReputationMask(WorldPacket packet)
+{
+    packet.read_skip(25 * sizeof(uint32));
+    return packet.read<uint32>();
 }
 
 class QuestQueryResponseTest : public IntegrationTestFixture
@@ -152,4 +168,19 @@ TEST_F(QuestQueryResponseTest, SendsItemDropQuantities)
 
     EXPECT_EQ(read.RequiredItems[0], 8050u);
     EXPECT_EQ(read.RequiredItems[1], 1u);
+}
+
+// The client adds the allies of a reward faction to the rewards, unless the bit of that faction is set
+TEST_F(QuestQueryResponseTest, SendsReputationMask)
+{
+    Player* player = CreateTestPlayer(9201, "Questquery");
+
+    ReputationMaskQuest unmarked(0);
+    ReputationMaskQuest marked(0b101);
+    player->PlayerTalkClass->SendQuestQueryResponse(&unmarked);
+    player->PlayerTalkClass->SendQuestQueryResponse(&marked);
+
+    ASSERT_EQ(QuestQueryPacketCapture::Sent.size(), 2u);
+    EXPECT_EQ(ReadReputationMask(QuestQueryPacketCapture::Sent[0]), 0u);
+    EXPECT_EQ(ReadReputationMask(QuestQueryPacketCapture::Sent[1]), 0b101u);
 }
