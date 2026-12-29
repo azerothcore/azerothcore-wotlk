@@ -195,3 +195,12 @@ WorldPacket const* WorldPackets::Misc::PlayerSkinned::Write()
 
     return &_worldPacket;
 }
+
+WorldPacket const* WorldPackets::Misc::DefenseMessage::Write()
+{
+    _worldPacket << ZoneID;
+    _worldPacket << uint32(MessageText.length() + 1); // counts the null terminator
+    _worldPacket << MessageText;
+
+    return &_worldPacket;
+}

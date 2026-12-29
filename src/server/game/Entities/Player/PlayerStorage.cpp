@@ -77,6 +77,7 @@
 #include <algorithm>
 #include <atomic>
 #include <memory>
+#include <utility>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -5679,7 +5680,8 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     // has to be called after last Relocate() in Player::LoadFromDB
     SetFallInformation(GameTime::GetGameTime().count(), GetPositionZ());
 
-    GetSpellHistory()->LoadFromDB<Player>(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SPELL_COOLDOWNS));
+    if (PreparedQueryResult cooldownsResult = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SPELL_COOLDOWNS))
+        GetSpellHistory()->LoadFromDB<Player>(std::move(cooldownsResult));
 
     // Spell code allow apply any auras to dead character in load time in aura/spell/item loading
     // Do now before stats re-calculation cleanup for ghost state unexpected auras
@@ -5791,29 +5793,12 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     // Init charm info
     PrepareCharmAISpells();
 
-    // Fix aurastate auras, depending on health!
-    // Set aurastate manualy, prevents aura switching
-    if (HealthBelowPct(20))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTHLESS_20_PERCENT - 1));
-    if (HealthBelowPct(35))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTHLESS_35_PERCENT - 1));
-    if (HealthAbovePct(75))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTH_ABOVE_75_PERCENT - 1));
-
-    // unapply aura stats if dont meet requirements
-    AuraApplicationMap const& Auras = GetAppliedAuras();
-    for (AuraApplicationMap::const_iterator itr = Auras.begin(); itr != Auras.end(); ++itr)
+    // Apply health aura states and activate any matching passive auras
+    if (IsAlive())
     {
-        // we assume that all auras are applied now, aurastate was modfied MANUALY preventing any apply/unapply state switching
-        Aura* aura = itr->second->GetBase();
-        SpellInfo const* m_spellInfo = aura->GetSpellInfo();
-        if (m_spellInfo->CasterAuraState != AURA_STATE_HEALTHLESS_20_PERCENT &&
-            m_spellInfo->CasterAuraState != AURA_STATE_HEALTHLESS_35_PERCENT &&
-            m_spellInfo->CasterAuraState != AURA_STATE_HEALTH_ABOVE_75_PERCENT)
-            continue;
-
-        if (!HasAuraState((AuraStateType)m_spellInfo->CasterAuraState))
-            aura->HandleAllEffects(itr->second, AURA_EFFECT_HANDLE_REAL, false);
+        ModifyAuraState(AURA_STATE_HEALTHLESS_20_PERCENT, HealthBelowPct(20));
+        ModifyAuraState(AURA_STATE_HEALTHLESS_35_PERCENT, HealthBelowPct(35));
+        ModifyAuraState(AURA_STATE_HEALTH_ABOVE_75_PERCENT, HealthAbovePct(75));
     }
     return true;
 }
@@ -7361,7 +7346,9 @@ void Player::SaveToDB(CharacterDatabaseTransaction trans, bool create, bool logo
     _SaveMonthlyQuestStatus(trans);
     _SaveTalents(trans);
     _SaveSpells(trans);
-    GetSpellHistory()->SaveToDB<Player>(trans);
+    if (HasSpellHistory())
+        GetSpellHistory()->SaveToDB<Player>(trans);
+
     _SaveActions(trans);
     _SaveAuras(trans, logout);
     _SaveSkills(trans);

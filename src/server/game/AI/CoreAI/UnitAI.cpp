@@ -28,6 +28,8 @@
 #include "World.h"
 #include "WorldConfig.h"
 
+UnitAI::~UnitAI() = default;
+
 void UnitAI::AttackStart(Unit* victim)
 {
     if (victim && me->Attack(victim, true))

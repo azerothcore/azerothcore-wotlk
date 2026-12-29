@@ -16,12 +16,13 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
+#include "Group.h"
 #include "InstanceMapScript.h"
-#include "ScriptedCreature.h"
-#include "TaskScheduler.h"
 #include "nexus.h"
 #include "Player.h"
-#include "Group.h"
+#include "ScriptedCreature.h"
+#include "TaskScheduler.h"
 
 DoorData const doorData[] =
 {

@@ -20,6 +20,7 @@
 #include "Common.h"
 #include "DBCStores.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
@@ -35,7 +36,6 @@ Corpse::Corpse(CorpseType type) : WorldObject(), m_type(type)
     m_updateFlag = (UPDATEFLAG_LOWGUID | UPDATEFLAG_STATIONARY_POSITION | UPDATEFLAG_POSITION);
     m_valuesCount = CORPSE_END;
     m_time = GameTime::GetGameTime().count();
-    lootRecipient = nullptr;
 }
 
 Corpse::~Corpse()
@@ -257,6 +257,14 @@ void Corpse::BuildValuesUpdate(uint8 updateType, ByteBuffer* data, Player* targe
                 {
                     fieldBuffer << m_uint32Values[index];
                 }
+            }
+            else if (index == CORPSE_FIELD_DYNAMIC_FLAGS)
+            {
+                uint32 dynamicFlags = m_uint32Values[CORPSE_FIELD_DYNAMIC_FLAGS];
+                if (lootRecipient != target->GetGUID())
+                    dynamicFlags &= ~CORPSE_DYNFLAG_LOOTABLE;
+
+                fieldBuffer << dynamicFlags;
             }
             else
             {

@@ -1497,6 +1497,8 @@ public:
     bool DeleteGameTele(std::string_view name);
 
     Trainer::Trainer* GetTrainer(uint32 creatureId);
+    void AddTrainerForTest(uint32 creatureId, uint32 trainerId, Trainer::Type type, uint32 requirement);
+    void RemoveTrainerForTest(uint32 creatureId, uint32 trainerId);
     std::vector<Trainer::Trainer const*> const& GetClassTrainers(uint8 classId) const { return _classTrainers.at(classId); }
 
     [[nodiscard]] VendorItemData const* GetNpcVendorItemList(uint32 entry) const

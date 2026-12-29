@@ -60,8 +60,8 @@ protected:
     virtual bool _Validate(SpellInfo const* entry);
 
 public:
-    _SpellScript() : m_currentScriptState(SPELL_SCRIPT_STATE_NONE), m_scriptName(nullptr), m_scriptSpellId(0) {}
-    virtual ~_SpellScript() {}
+    _SpellScript();
+    virtual ~_SpellScript();
     virtual void _Register();
     virtual void _Unload();
     virtual void _Init(std::string const* scriptname, uint32 spellId);
@@ -295,6 +295,8 @@ public:
 
 #define PrepareSpellScript(CLASSNAME) SPELLSCRIPT_FUNCTION_TYPE_DEFINES(CLASSNAME) SPELLSCRIPT_FUNCTION_CAST_DEFINES(CLASSNAME)
 public:
+    SpellScript();
+    ~SpellScript() override;
     bool _Validate(SpellInfo const* entry) override;
     bool _Load(Spell* spell);
     void _InitHit();
@@ -696,8 +698,8 @@ public:
 #define PrepareAuraScript(CLASSNAME) AURASCRIPT_FUNCTION_TYPE_DEFINES(CLASSNAME) AURASCRIPT_FUNCTION_CAST_DEFINES(CLASSNAME)
 
 public:
-    AuraScript() : _SpellScript(), m_aura(nullptr), m_auraApplication(nullptr), m_defaultActionPrevented(false)
-    {}
+    AuraScript();
+    ~AuraScript() override;
     bool _Validate(SpellInfo const* entry) override;
     bool _Load(Aura* aura);
     void _PrepareScriptCall(AuraScriptHookType hookType, AuraApplication const* aurApp = nullptr);

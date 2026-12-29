@@ -44,6 +44,17 @@ BossBoundaryData::~BossBoundaryData()
         delete it->boundary;
 }
 
+InstanceScript::InstanceScript(Map* map) : instance(map), completedEncounters(0), _teamIdInInstance(TEAM_NEUTRAL)
+{
+}
+
+InstanceScript::~InstanceScript() = default;
+
+void InstanceScript::SetBossNumber(uint32 number)
+{
+    bosses.resize(number);
+}
+
 void InstanceScript::SaveToDB()
 {
     if (sToCloud9Sidecar->ClusterModeEnabled() && !sToCloud9Sidecar->IsMapAssigned(instance->GetEntry()->MapID))

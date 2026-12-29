@@ -36,7 +36,6 @@
 enum DeathKnightSpells
 {
     SPELL_DK_DEATH_AND_DECAY_TRIGGER            = 52212,
-    SPELL_DK_GLYPH_OF_SCOURGE_STRIKE            = 58642,
     SPELL_DK_WANDERING_PLAGUE_TRIGGER           = 50526,
     SPELL_DK_GLYPH_OF_THE_GHOUL                 = 58686,
     SPELL_SHADOWMOURNE_CHAOS_BANE_DAMAGE        = 71904,
@@ -2305,14 +2304,13 @@ class spell_dk_scourge_strike : public SpellScript
         Unit* caster = GetCaster();
         if (Unit* unitTarget = GetHitUnit())
         {
-            uint8 mode = caster->GetAuraEffectDummy(SPELL_DK_GLYPH_OF_SCOURGE_STRIKE) ? 2 : 0;
             float disease_amt = GetEffectValue();
 
             // Death Knight T8 Melee 4P Bonus
             if (AuraEffect const* aurEff = caster->GetAuraEffect(SPELL_DK_ITEM_T8_MELEE_4P_BONUS, EFFECT_0))
                 AddPct(disease_amt, aurEff->GetAmount());
 
-            multiplier = disease_amt * unitTarget->GetDiseasesByCaster(caster->GetGUID(), mode) / 100.0f;
+            multiplier = disease_amt * unitTarget->GetDiseasesByCaster(caster->GetGUID()) / 100.0f;
             guid = unitTarget->GetGUID();
         }
     }
@@ -2967,16 +2965,18 @@ class spell_dk_glyph_of_scourge_strike_script : public SpellScript
 
     void HandleScriptEffect(SpellEffIndex /*effIndex*/)
     {
-        Unit* caster = GetCaster();
-        Unit* target = GetHitUnit();
+        // Frost Fever and Blood Plague, then Crypt Fever and Ebon Plague
+        ExtendDiseases(SPELL_AURA_PERIODIC_DAMAGE);
+        ExtendDiseases(SPELL_AURA_LINKED);
+    }
 
-        Unit::AuraEffectList const& mPeriodic = target->GetAuraEffectsByType(SPELL_AURA_PERIODIC_DAMAGE);
-        for (Unit::AuraEffectList::const_iterator i = mPeriodic.begin(); i != mPeriodic.end(); ++i)
+    void ExtendDiseases(AuraType type)
+    {
+        Unit* caster = GetCaster();
+        for (AuraEffect const* aurEff : GetHitUnit()->GetAuraEffectsByType(type))
         {
-            AuraEffect const* aurEff = *i;
             SpellInfo const* spellInfo = aurEff->GetSpellInfo();
-            // Search Blood Plague and Frost Fever on target
-            if (spellInfo->SpellFamilyName == SPELLFAMILY_DEATHKNIGHT && (spellInfo->SpellFamilyFlags[2] & 0x2) &&
+            if (spellInfo->SpellFamilyName == SPELLFAMILY_DEATHKNIGHT && spellInfo->Dispel == DISPEL_DISEASE &&
                 aurEff->GetCasterGUID() == caster->GetGUID())
             {
                 uint32 countMin = aurEff->GetBase()->GetMaxDuration();

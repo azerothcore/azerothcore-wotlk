@@ -21,6 +21,7 @@
 #include "BattlefieldWG.h"
 #include "CombatAI.h"
 #include "CreatureScript.h"
+#include "DBCStores.h"
 #include "GameGraveyard.h"
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
@@ -35,6 +36,7 @@
 #include "Vehicle.h"
 #include "World.h"
 #include "WorldConfig.h"
+#include "WorldSession.h"
 #include <cmath>
 
 enum eWGqueuenpctext

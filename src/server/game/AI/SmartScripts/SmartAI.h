@@ -222,6 +222,9 @@ public:
     // Xinef
     void SetWPPauseTimer(uint32 time) { mWPPauseTimer = time; }
 
+    // the main spell stays set while the range mode is off (e.g. silenced or out of mana)
+    [[nodiscard]] bool IsRangedUnit() const override { return _mainSpellId != 0; }
+
     void DistancingEnded() override;
 
     bool IsMainSpellPrevented(SpellInfo const* spellInfo) const;

@@ -17,11 +17,12 @@
 
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
-#include "SpellScriptLoader.h"
 #include "shattered_halls.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
 
 enum Texts
 {

@@ -29,6 +29,7 @@
 #include "SharedDefines.h"
 #include "Timer.h"
 #include "WorldConfig.h"
+#include "WorldSession.h"
 
 ServerMailMgr* ServerMailMgr::instance()
 {

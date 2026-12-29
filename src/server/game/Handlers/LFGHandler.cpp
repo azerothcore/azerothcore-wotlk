@@ -324,6 +324,7 @@ void WorldSession::SendLfgUpdateParty(lfg::LfgUpdateData const& updateData)
             queued = true;
             [[fallthrough]];
         case lfg::LFG_UPDATETYPE_PROPOSAL_BEGIN:
+        case lfg::LFG_UPDATETYPE_JOIN_RAIDBROWSER:
             join = true;
             break;
         case lfg::LFG_UPDATETYPE_UPDATE_STATUS:
