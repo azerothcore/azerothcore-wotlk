@@ -24,6 +24,7 @@
 ObjectData const creatureData[] =
 {
     { NPC_MALYGOS, DATA_MALYGOS },
+    { NPC_ALEXSTRASZA_INVISIBLE, DATA_ALEXSTRASZA_INVISIBLE },
     { 0, 0 }
 };
 
@@ -81,8 +82,26 @@ struct instance_eye_of_eternity : public InstanceScript
 
     void OnPlayerEnter(Player* player) override
     {
-        if (player && player->IsAlive() && IsBossDone(DATA_MALYGOS))
+        if (!player || !IsBossDone(DATA_MALYGOS))
+            return;
+
+        if (player->IsAlive())
+        {
             player->CastSpell(player, SPELL_SUMMON_RED_DRAGON_BUDDY, true);
+            return;
+        }
+
+        // A player who died at the kill is resurrected only after entering, and the platform is gone
+        uint32 instanceId = instance->GetInstanceId();
+        player->m_Events.AddEventAtOffset([player, instanceId]
+        {
+            if (!player->IsAlive() || !player->IsInWorld() || player->GetInstanceId() != instanceId)
+                return;
+
+            if (InstanceScript* instance = player->GetInstanceScript())
+                if (instance->IsBossDone(DATA_MALYGOS))
+                    player->CastSpell(player, SPELL_SUMMON_RED_DRAGON_BUDDY, true);
+        }, 0ms);
     }
 
     void OnGameObjectCreate(GameObject* gameobject) override

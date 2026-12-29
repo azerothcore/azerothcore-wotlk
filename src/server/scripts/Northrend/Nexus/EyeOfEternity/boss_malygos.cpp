@@ -49,8 +49,6 @@ enum MovementInformPoints
 
     MI_POINT_START_PH_3,
     MI_POINT_PH_3_FIGHT_POSITION,
-
-    MI_POINT_SCION,
 };
 
 enum MalygosSpells
@@ -150,7 +148,7 @@ enum MalygosEvents
     EVENT_SCION_OF_ETERNITY_ARCANE_BARRAGE,
     EVENT_NEXUS_LORD_ARCANE_SHOCK,
     EVENT_NEXUS_LORD_HASTE,
-    EVENT_DISK_MOVE_NEXT_POINT,
+    EVENT_DISK_SCION_LOOP,
     EVENT_DISK_NEXUS_LORD_DESCEND,
     EVENT_DISK_NEXUS_LORD_ARRIVED,
 };
@@ -192,6 +190,7 @@ enum MalygosData
     NUM_MAX_SURGE_TARGETS        = 3,
     NUM_VORTEX_SEATS             = 5,
     DATA_NEXUS_LORD_DISK_PATH    = 15,
+    DATA_SCION_DISK_PATH         = 16,
 };
 
 enum Phases
@@ -598,17 +597,13 @@ struct boss_malygos : public BossAI
             for (uint8 i = 0; i < MAX_NEXUS_LORDS; ++i)
                 if (Creature* disk = me->SummonCreature(NPC_HOVER_DISK_NEXUS_LORD, NexusLordDiskPos[i]))
                     disk->AI()->SetData(DATA_NEXUS_LORD_DISK_PATH, i);
-            for (int i = 0; i < MAX_SCIONS_OF_ETERNITY; i++)
-            {
-                float dist = 30.0f;
-                float angle = 0.0f + ((float)i / MAX_SCIONS_OF_ETERNITY) * 2 * M_PI;
-                if (Creature* disk = me->SummonCreature(NPC_HOVER_DISK, CenterPos.GetPositionX() + cos(angle) * dist, CenterPos.GetPositionY() + std::sin(angle) * dist, CenterPos.GetPositionZ() + 30.0f, 0.0f, TEMPSUMMON_MANUAL_DESPAWN, 0))
+            for (uint8 i = 0; i < MAX_SCIONS_OF_ETERNITY; ++i)
+                if (Creature* disk = me->SummonCreature(NPC_HOVER_DISK, ScionDiskPos[i], TEMPSUMMON_MANUAL_DESPAWN, 0))
                     if (Creature* scion = me->SummonCreature(NPC_SCION_OF_ETERNITY, *disk, TEMPSUMMON_MANUAL_DESPAWN, 0))
                     {
                         scion->EnterVehicle(disk, 0);
-                        disk->AI()->DoAction(ACTION_DISK_START_MOVING);
+                        disk->AI()->SetData(DATA_SCION_DISK_PATH, i);
                     }
-            }
 
             break;
         case EVENT_SPELL_ARCANE_OVERLOAD:
@@ -671,7 +666,9 @@ struct boss_malygos : public BossAI
                 me->SendMeleeAttackStop();
                 me->SetTarget();
                 events.CancelEventGroup(1);
-                summons.DespawnAll();
+                // Only the disks go now: the corpses keep their own timers, the Arcane Overloads go with the platform
+                summons.DespawnEntry(NPC_HOVER_DISK);
+                summons.DespawnEntry(NPC_HOVER_DISK_NEXUS_LORD);
                 // start phase 3
                 Talk(SAY_END_P2);
                 me->GetMotionMaster()->Clear();
@@ -690,15 +687,20 @@ struct boss_malygos : public BossAI
             // Queued outside the EventMap, which does not run while the channel above lasts
             me->m_Events.AddEventAtOffset([this]
             {
-                if (Creature* trigger = me->SummonCreature(NPC_WORLD_TRIGGER_LAOI, CenterPos, TEMPSUMMON_TIMED_DESPAWN,
-                                                           3000))
+                // Cast by an invisible Alexstrasza at the platform center
+                if (Creature* alexstrasza = instance->GetCreature(DATA_ALEXSTRASZA_INVISIBLE))
                 {
-                    trigger->SetFaction(me->GetFaction());
-                    trigger->CastSpell(trigger, SPELL_DESTROY_PLATFORM_VISUAL, true);
-                    trigger->CastSpell(trigger, SPELL_DESTROY_PLATFORM_EFFECT, false);
+                    alexstrasza->CastSpell(alexstrasza, SPELL_DESTROY_PLATFORM_VISUAL, true);
+                    alexstrasza->CastSpell(alexstrasza, SPELL_DESTROY_PLATFORM_EFFECT, false);
                 }
                 me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_SPACE, 1s);
             }, 3650ms);
+
+            // The Arcane Overloads go 4 s into the channel
+            me->m_Events.AddEventAtOffset([this]
+            {
+                summons.DespawnEntry(NPC_ARCANE_OVERLOAD);
+            }, 4s);
 
             me->m_Events.AddEventAtOffset([this]
             {
@@ -958,9 +960,11 @@ struct npc_nexus_lord : public ScriptedAI
     {
         me->SetReactState(REACT_PASSIVE);
         timer = 0;
+        // The Lord is in combat, with a threat table, from its spawn
         ScheduleUniqueTimedEvent(0s, [&]
         {
             DoCastSelf(SPELL_TELEPORT_VISUAL, true);
+            DoZoneInCombat();
         }, EVENT_TELEPORT_VISUAL);
     }
 
@@ -969,15 +973,40 @@ struct npc_nexus_lord : public ScriptedAI
     void JustEngagedWith(Unit*  /*who*/) override
     {
         DoZoneInCombat();
-        ScheduleTimedEvent(3s, 10s, [&]
+
+        // Every 1.2 s: Align Disk Aggro on its disk, and Dummy Nuke (no damage) on its target while it cannot melee
+        scheduler.Schedule(1500ms, [this](TaskContext context)
         {
-            if (Unit* victim = me->GetVictim())
-                me->CastSpell(victim, SPELL_ARCANE_SHOCK);
-        }, 10s, 15s);
-        ScheduleTimedEvent(8s, 14s, [&]
+            if (Unit* disk = me->GetVehicleBase())
+                DoCast(disk, SPELL_ALIGN_DISK_AGGRO, true);
+
+            Unit* target = me->GetVictim();
+            if (!target)
+                target = SelectTarget(SelectTargetMethod::MaxThreat, 0, 0.0f, true);
+            if (target && !me->IsWithinMeleeRange(target))
+                DoCast(target, SPELL_DUMMY_NUKE);
+
+            context.Repeat(1210ms);
+        });
+
+        // Timed from the spawn; Arcane Shock waits for its target in melee range
+        scheduler.Schedule(11s, 20s, [this](TaskContext context)
         {
-            me->CastSpell(me, SPELL_HASTE);
-        }, 20s, 30s);
+            Unit* victim = me->GetVictim();
+            if (!victim || !me->IsWithinMeleeRange(victim))
+            {
+                context.Repeat(1210ms);
+                return;
+            }
+
+            DoCastVictim(SPELL_ARCANE_SHOCK);
+            context.Repeat(7s, 12s);
+        });
+        scheduler.Schedule(12s, 23s, [this](TaskContext context)
+        {
+            DoCastSelf(SPELL_HASTE);
+            context.Repeat(33s, 39s);
+        });
     }
 
     void AttackStart(Unit* victim) override
@@ -1033,19 +1062,45 @@ struct npc_scion_of_eternity : public ScriptedAI
         {
             DoCastSelf(SPELL_TELEPORT_VISUAL, true);
         }, EVENT_TELEPORT_VISUAL);
-        ScheduleTimedEvent(20s, 25s, [&]
+
+        // Every 1.2 s from 2.4 s after the spawn: Align Disk Aggro on its disk. Arcane Barrage comes on a tick: at the
+        // tenth tick at the earliest, then with a 30% chance on each tick from the third after the last one
+        _ticksUntilBarrage = 10;
+        scheduler.Schedule(2400ms, [this](TaskContext context)
         {
+            context.Repeat(1210ms);
+
+            if (Unit* disk = me->GetVehicleBase())
+                DoCast(disk, SPELL_ALIGN_DISK_AGGRO, true);
+
+            if (_ticksUntilBarrage > 1)
+            {
+                --_ticksUntilBarrage;
+                return;
+            }
+
+            if (!roll_chance_i(30))
+                return;
+
+            // A random target, never a player who drives a disk
             GuidVector guids;
             me->GetMap()->DoForAllPlayers([&](Player* player)
             {
                 if (player->IsAlive() && !player->GetVehicle())
                     guids.push_back(player->GetGUID());
             });
-            if (!guids.empty())
-                if (Player* player = ObjectAccessor::GetPlayer(*me, guids.at(urand(0, guids.size() - 1))))
-                    me->CastSpell(player, SPELL_SCION_ARCANE_BARRAGE);
-        }, 5s, 8s);
+            if (guids.empty())
+                return;
+
+            if (Player* player = ObjectAccessor::GetPlayer(*me, Acore::Containers::SelectRandomContainerElement(guids)))
+            {
+                me->CastSpell(player, SPELL_SCION_ARCANE_BARRAGE);
+                _ticksUntilBarrage = 3;
+            }
+        });
     }
+
+    uint8 _ticksUntilBarrage;
 
     void UpdateAI(uint32 diff) override
     {
@@ -1075,14 +1130,14 @@ struct npc_scion_of_eternity : public ScriptedAI
 
 struct npc_hover_disk : public VehicleAI
 {
-    npc_hover_disk(Creature* creature) : VehicleAI(creature), _nexusLordPath(0)
+    npc_hover_disk(Creature* creature) : VehicleAI(creature), _path(0)
     {
         events.Reset();
         me->SetAnimTier(AnimTier::Fly);
     }
 
     EventMap events;
-    uint8 _nexusLordPath;
+    uint8 _path;
 
     void PassengerBoarded(Unit* who, int8  /*seat*/, bool apply) override
     {
@@ -1133,22 +1188,35 @@ struct npc_hover_disk : public VehicleAI
         }
     }
 
-    void MovementInform(uint32 type, uint32 id) override
-    {
-        if (type != POINT_MOTION_TYPE)
-            return;
-
-        if (id == MI_POINT_SCION)
-            events.RescheduleEvent(EVENT_DISK_MOVE_NEXT_POINT, 0ms);
-    }
-
     void SetData(uint32 type, uint32 value) override
     {
-        if (type != DATA_NEXUS_LORD_DISK_PATH || value >= NUM_NEXUS_LORD_DISKS)
-            return;
+        if (type == DATA_NEXUS_LORD_DISK_PATH && value < NUM_NEXUS_LORD_DISKS)
+        {
+            _path = value;
+            events.ScheduleEvent(EVENT_DISK_NEXUS_LORD_DESCEND, 2800ms);
+        }
+        else if (type == DATA_SCION_DISK_PATH && value < NUM_SCION_DISKS)
+        {
+            _path = value;
+            events.ScheduleEvent(EVENT_DISK_SCION_LOOP, 2400ms);
+        }
+    }
 
-        _nexusLordPath = value;
-        events.ScheduleEvent(EVENT_DISK_NEXUS_LORD_DESCEND, 2800ms);
+    // One endless loop, the same for each spawn in every capture; the spawn point is the leg into it
+    void StartScionLoop()
+    {
+        Movement::PointsArray path;
+        path.emplace_back(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
+        for (Position const& point : ScionDiskPath[_path])
+            path.emplace_back(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ());
+
+        Movement::MoveSplineInit init(me);
+        init.MovebyPath(path);
+        init.SetFly();
+        init.SetSmooth();
+        init.SetCyclic();
+        init.SetVelocity(ScionDiskSpeed[_path]);
+        init.Launch();
     }
 
     // The same 4-point descent to the platform in every capture
@@ -1156,7 +1224,7 @@ struct npc_hover_disk : public VehicleAI
     {
         Movement::PointsArray path;
         path.emplace_back(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
-        for (Position const& point : NexusLordDiskPath[_nexusLordPath])
+        for (Position const& point : NexusLordDiskPath[_path])
             path.emplace_back(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ());
 
         Movement::MoveSplineInit init(me);
@@ -1172,32 +1240,14 @@ struct npc_hover_disk : public VehicleAI
             if (Unit* passenger = vehicle->GetPassenger(0))
                 if (Creature* creature = passenger->ToCreature())
                 {
+                    // Its target is the top of its threat table
                     creature->SetReactState(REACT_AGGRESSIVE);
-                    if (Player* player = creature->SelectNearestPlayer(100.0f))
-                        creature->AI()->AttackStart(player);
+                    Unit* target = creature->AI()->SelectTarget(SelectTargetMethod::MaxThreat, 0, 0.0f, true);
+                    if (!target)
+                        target = creature->SelectNearestPlayer(100.0f);
+                    if (target)
+                        creature->AI()->AttackStart(target);
                 }
-    }
-
-    void DoAction(int32 param) override
-    {
-        if (param != ACTION_DISK_START_MOVING)
-            return;
-
-        if (Vehicle* vehicle = me->GetVehicleKit())
-            if (Unit* pass = vehicle->GetPassenger(0))
-            {
-                if (pass->GetEntry() == NPC_SCION_OF_ETERNITY)
-                {
-                    float angle = CenterPos.GetAngle(me);
-                    float newangle = angle - 0.3f;
-                    if (newangle < 0.0f)
-                        newangle += 2 * M_PI;
-                    float newz = me->GetPositionZ() - 2.0f;
-                    if (newz < CenterPos.GetPositionZ() + 20.0f)
-                        newz = CenterPos.GetPositionZ() + 20.0f;
-                    me->GetMotionMaster()->MovePoint(MI_POINT_SCION, CenterPos.GetPositionX() + cos(newangle) * 30.0f, CenterPos.GetPositionY() + std::sin(newangle) * 30.0f, newz);
-                }
-            }
     }
 
     void UpdateAI(uint32 diff) override
@@ -1206,8 +1256,8 @@ struct npc_hover_disk : public VehicleAI
 
         switch (events.ExecuteEvent())
         {
-        case EVENT_DISK_MOVE_NEXT_POINT:
-            DoAction(ACTION_DISK_START_MOVING);
+        case EVENT_DISK_SCION_LOOP:
+            StartScionLoop();
             break;
         case EVENT_DISK_NEXUS_LORD_DESCEND:
             DescendToPlatform();
@@ -1284,7 +1334,7 @@ struct npc_eoe_wyrmrest_skytalon : public VehicleAI
         me->m_Events.AddEventAtOffset([summonerGUID, this] {
             if (Player* rider = ObjectAccessor::GetPlayer(*me, summonerGUID))
                 DoCast(rider, SPELL_RIDE_RED_DRAGON, true);
-        }, 2s);
+        }, 1200ms);
     }
 
     void PassengerBoarded(Unit* pass, int8  /*seat*/, bool apply) override
