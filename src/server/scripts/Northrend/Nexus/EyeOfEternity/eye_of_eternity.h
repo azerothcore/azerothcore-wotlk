@@ -115,9 +115,10 @@ enum EoEActions
 enum AlexstraszaEvents
 {
     EVENT_ALEXSTRASZA_GIFT      = 1,
-    EVENT_ALEXSTRASZA_SAY_TWO   = 2,
-    EVENT_ALEXSTRASZA_SAY_THREE = 3,
-    EVENT_ALEXSTRASZA_SAY_FOUR  = 4,
+    EVENT_ALEXSTRASZA_SAY_ONE   = 2,
+    EVENT_ALEXSTRASZA_SAY_TWO   = 3,
+    EVENT_ALEXSTRASZA_SAY_THREE = 4,
+    EVENT_ALEXSTRASZA_SAY_FOUR  = 5,
 };
 
 /*** POSITIONS/WAYPOINTS BELOW ***/
@@ -219,7 +220,20 @@ float const TakeoffLandSpeed = 10.0f; // yd/s, both ways in phase 1
 
 float const IntroCenterAirZ = 288.17f;
 
-const Position Phase2NorthPos = {837.22f, 1301.676f, 296.10f, M_PI};
+const Position Phase2SidePos = {828.996f, 1298.84f, 300.0f, 0.0f};
+float const Phase2SurgeZ = 316.95f;
+// The loop he flies in phase 2, clockwise and the same in every capture
+uint8 const NUM_PHASE_2_CIRCLE_POINTS = 16;
+float const Phase2CircleSpeed = 20.0f;
+const Position Phase2CirclePath[NUM_PHASE_2_CIRCLE_POINTS] =
+{
+    {839.923f, 1245.245f, 283.276f}, {827.346f, 1221.818f, 283.276f}, {803.273f, 1203.851f, 283.276f},
+    {772.937f, 1197.981f, 283.276f}, {732.114f, 1200.647f, 283.276f}, {693.876f, 1217.995f, 283.276f},
+    {664.504f, 1256.539f, 283.276f}, {650.150f, 1303.485f, 283.276f}, {662.911f, 1350.291f, 283.276f},
+    {677.639f, 1377.607f, 283.276f}, {704.820f, 1401.162f, 283.276f}, {755.264f, 1417.100f, 283.276f},
+    {812.730f, 1391.672f, 283.276f}, {848.291f, 1358.610f, 283.276f}, {853.923f, 1307.911f, 283.276f},
+    {847.144f, 1265.538f, 283.276f},
+};
 const Position Phase3TransitionPos = {754.544f, 1301.71f, 320.0f, 0.0f};
 float const Phase3DescentOffset = 3.49f; // from Phase3TransitionPos, in a random direction
 float const Phase3FightZ = 220.06091f;
@@ -227,8 +241,11 @@ float const Phase3FightZ = 220.06091f;
 // After the kill the exit portal stands where the drakes fight, below the platform
 const Position LowerExitPortalPos = {724.66498f, 1332.97f, 220.0f, 5.131269f};
 
-const Position AlexstraszaGiftPos = {773.98f, 1285.97f, 266.254f, 0.0f};
-const Position HeartOfMagicPos = {773.98f, 1275.97f, 266.254f, 0.0f};
+const Position AlexstraszaSpawnPos = {854.548f, 1225.3f, 300.08334f, 2.4783676f};
+const Position AlexstraszaGiftCastPos = {788.073f, 1276.091f, 246.906f, 0.0f};
+const Position AlexstraszaGiftPos = {754.544f, 1301.71f, 220.0f, 0.0f};
+const Position HeartOfMagicPos = {755.351f, 1298.31f, 223.909f, 0.0f};
+const Position VortexVisualPos = {754.40f, 1301.27f, 266.25f, 0.0f};
 
 float const IntroPortalDistance = 30.0f; // Malygos stops this far from the portal he flies to
 

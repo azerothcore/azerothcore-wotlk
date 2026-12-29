@@ -191,12 +191,15 @@ struct instance_eye_of_eternity : public InstanceScript
                 break;
             case DONE:
                 _pokeAchievementValid = false;
-                scheduler.Schedule(11s, [this](TaskContext)
+                scheduler.Schedule(3700ms, [this](TaskContext)
+                {
+                    instance->SummonCreature(NPC_ALEXSTRASZA, AlexstraszaSpawnPos);
+                });
+                // Together with Alexstrasza's gift
+                scheduler.Schedule(11800ms, [this](TaskContext)
                 {
                     SummonLowerExitPortal();
                 });
-                if (Creature* malygos = GetCreature(DATA_MALYGOS))
-                    malygos->SummonCreature(NPC_ALEXSTRASZA, 798.0f, 1268.0f, 299.0f, 2.45f, TEMPSUMMON_MANUAL_DESPAWN);
                 break;
             default:
                 break;

@@ -137,11 +137,9 @@ enum MalygosEvents
     //EVENT_SPELL_ARCANE_STORM,
     EVENT_RESUME_FLYING_CIRCLES_PH_2,
     EVENT_MOVE_TO_SURGE_OF_POWER,
-    EVENT_SURGE_OF_POWER_WARNING,
     EVENT_SPELL_SURGE_OF_POWER,
 
     // Phase 3:
-    EVENT_LIGHT_DIMENSION_CHANGE,
     EVENT_DESTROY_PLATFORM_0,
     EVENT_MOVE_TO_PHASE_3_POSITION,
     EVENT_ROOT_PHASE_3,
@@ -331,11 +329,8 @@ struct boss_malygos : public BossAI
         case MI_POINT_CENTER_GROUND_PH_2:
             events.RescheduleEvent(EVENT_START_PHASE_2_FLY_UP, 0ms, 1);
             break;
-        case MI_POINT_CIRCLE_OUTSIDE_PH_2:
-            events.RescheduleEvent(EVENT_RESUME_FLYING_CIRCLES_PH_2, 0ms, 1);
-            break;
         case MI_POINT_SURGE_OF_POWER_CENTER:
-            events.RescheduleEvent(EVENT_SURGE_OF_POWER_WARNING, 0ms, 1);
+            events.RescheduleEvent(EVENT_SPELL_SURGE_OF_POWER, 0ms, 1);
             break;
         case MI_POINT_INTRO_LAND:
             me->SetDisableGravity(false);
@@ -352,6 +347,7 @@ struct boss_malygos : public BossAI
             me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_ARCANE_RUNES, 5s);
             break;
         case MI_POINT_START_PH_3:
+            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_SPACE, 1s);
             events.RescheduleEvent(EVENT_DESTROY_PLATFORM_0, 4400ms, 1);
             break;
         }
@@ -560,7 +556,9 @@ struct boss_malygos : public BossAI
             // 56237 gives him his pose until he starts down
             // Not fully triggered: the client hides triggered casts from the combat log
             me->CastSpell(me, SPELL_VORTEX_1, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
-            me->CastSpell(me, SPELL_VORTEX_VISUAL, true);
+            // The visual comes from a trigger on the platform, not from him
+            if (Creature* trigger = me->SummonCreature(NPC_WORLD_TRIGGER_LAOI, VortexVisualPos, TEMPSUMMON_TIMED_DESPAWN, 15000))
+                trigger->CastSpell(trigger, SPELL_VORTEX_VISUAL, true);
             events.RescheduleEvent(EVENT_VORTEX_SEAT_PLAYERS, 1200ms, 1);
             break;
         }
@@ -621,12 +619,12 @@ struct boss_malygos : public BossAI
             events.RescheduleEvent(EVENT_START_PHASE_2_MOVE_TO_SIDE, 20600ms, 1);
             break;
         case EVENT_START_PHASE_2_MOVE_TO_SIDE:
-            me->GetMotionMaster()->MovePoint(MI_POINT_CIRCLE_OUTSIDE_PH_2, Phase2NorthPos);
+            me->GetMotionMaster()->MovePoint(MI_POINT_CIRCLE_OUTSIDE_PH_2, Phase2SidePos);
             // Sniffed: he can be attacked until 6.4-7.3 s after the adds spawn
             events.RescheduleEvent(EVENT_PHASE_2_NOT_SELECTABLE, 6500ms);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 12s, 15s, 1);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 8s, 1);
-            events.RescheduleEvent(EVENT_MOVE_TO_SURGE_OF_POWER, 55s, 1);
+            // He waits at the side, and circles from the first Arcane Overload on
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 6500ms, 1);
+            events.RescheduleEvent(EVENT_MOVE_TO_SURGE_OF_POWER, 66500ms, 1);
             events.RescheduleEvent(EVENT_CHECK_TRASH_DEAD, 3s, 1);
 
             // The disk seats its Nexus Lord itself (vehicle accessory)
@@ -655,41 +653,32 @@ struct boss_malygos : public BossAI
             float posy = CenterPos.GetPositionY() + std::sin(angle) * dist;
             me->SetFacingTo(me->GetAngle(posx, posy));
             me->CastSpell(posx, posy, CenterPos.GetPositionZ() + 1.5f, SPELL_ARCANE_OVERLOAD, true);
-            events.Repeat(15s);
-            events.RescheduleEvent(EVENT_RESUME_FLYING_CIRCLES_PH_2, 3s, 1);
+            events.Repeat(15800ms);
+            events.RescheduleEvent(EVENT_RESUME_FLYING_CIRCLES_PH_2, 1200ms, 1);
         }
         break;
         case EVENT_RESUME_FLYING_CIRCLES_PH_2:
-        {
-            float angle = CenterPos.GetAngle(me);
-            float dist = Phase2NorthPos.GetExactDist2d(&CenterPos);
-            float newangle = angle + 0.5f;
-            if (newangle >= 2 * M_PI) newangle -= 2 * M_PI;
-            me->GetMotionMaster()->MovePoint(MI_POINT_CIRCLE_OUTSIDE_PH_2, CenterPos.GetPositionX() + cos(newangle) * dist, CenterPos.GetPositionY() + std::sin(newangle) * dist, Phase2NorthPos.GetPositionZ());
-        }
-        break;
+            StartPhase2Circle();
+            break;
         case EVENT_MOVE_TO_SURGE_OF_POWER:
         {
             Talk(SAY_DEEP_BREATH);
             float angle = CenterPos.GetAngle(me);
             me->GetMotionMaster()->MoveIdle();
             me->StopMoving();
-            me->GetMotionMaster()->MovePoint(MI_POINT_SURGE_OF_POWER_CENTER, CenterPos.GetPositionX() + cos(angle) * 10.0f, CenterPos.GetPositionY() + std::sin(angle) * 10.0f, Phase2NorthPos.GetPositionZ());
+            me->GetMotionMaster()->MovePoint(MI_POINT_SURGE_OF_POWER_CENTER, CenterPos.GetPositionX() + cos(angle) * 10.0f, CenterPos.GetPositionY() + std::sin(angle) * 10.0f, Phase2SurgeZ);
             events.CancelEventGroup(1); // everything beside berserk
         }
         break;
-        case EVENT_SURGE_OF_POWER_WARNING:
-            Talk(EMOTE_SURGE_OF_POWER_WARNING_P2);
-            events.RescheduleEvent(EVENT_SPELL_SURGE_OF_POWER, 1500ms, 1);
-            break;
         case EVENT_SPELL_SURGE_OF_POWER:
+            // The warning goes out with the start of the 3 s cast; the 5 s channel follows
+            Talk(EMOTE_SURGE_OF_POWER_WARNING_P2);
             if (Creature* surge = me->SummonCreature(NPC_SURGE_OF_POWER, CenterPos, TEMPSUMMON_TIMED_DESPAWN, 10000))
                 me->CastSpell(surge, SPELL_SURGE_OF_POWER, false);
-            events.RescheduleEvent(EVENT_CLEAR_TARGET, 10s, 1);
-            events.RescheduleEvent(EVENT_RESUME_FLYING_CIRCLES_PH_2, 10s, 1);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 17s, 25s, 1);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 16s, 1);
-            events.RescheduleEvent(EVENT_MOVE_TO_SURGE_OF_POWER, 65s, 1);
+            events.RescheduleEvent(EVENT_CLEAR_TARGET, 8500ms, 1);
+            events.RescheduleEvent(EVENT_RESUME_FLYING_CIRCLES_PH_2, 8500ms, 1);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 9700ms, 1);
+            events.RescheduleEvent(EVENT_MOVE_TO_SURGE_OF_POWER, 56800ms, 1);
             events.RescheduleEvent(EVENT_CHECK_TRASH_DEAD, 3s, 1);
             break;
         case EVENT_CLEAR_TARGET:
@@ -713,11 +702,8 @@ struct boss_malygos : public BossAI
                 me->GetMotionMaster()->MoveIdle();
                 me->StopMoving();
                 me->GetMotionMaster()->MovePoint(MI_POINT_START_PH_3, Phase3TransitionPos);
-                events.RescheduleEvent(EVENT_LIGHT_DIMENSION_CHANGE, 1s, 1);
+                me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_CHANGE_DIMENSIONS, 2s);
             }
-            break;
-        case EVENT_LIGHT_DIMENSION_CHANGE:
-            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_CHANGE_DIMENSIONS, 2s);
             break;
         case EVENT_DESTROY_PLATFORM_0:
             DoCastSelf(SPELL_DESTROY_PLATFORM_CHANNEL);
@@ -731,7 +717,6 @@ struct boss_malygos : public BossAI
                     alexstrasza->CastSpell(alexstrasza, SPELL_DESTROY_PLATFORM_VISUAL, true);
                     alexstrasza->CastSpell(alexstrasza, SPELL_DESTROY_PLATFORM_EFFECT, false);
                 }
-                me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_SPACE, 1s);
             }, 3650ms);
 
             // The Arcane Overloads go 4 s after that cast
@@ -853,6 +838,10 @@ struct boss_malygos : public BossAI
         _JustDied();
         Talk(SAY_DEATH);
 
+        Map* map = me->GetMap();
+        if (GameObject* heart = map->SummonGameObject(HEART_OF_MAGIC, HeartOfMagicPos, 0.0f, 0.0f, 0.0f, 0.0f, 0))
+            heart->SetLootRecipient(map);
+
         // As sniffed: unrooted, then gravity back on
         me->SetControlled(false, UNIT_STATE_ROOT);
         me->SetDisableGravity(false);
@@ -887,12 +876,37 @@ struct boss_malygos : public BossAI
             summon->DespawnOrUnsummon(45s);
             break;
         case NPC_STATIC_FIELD:
-            summon->DespawnOrUnsummon(20s);
+            summon->DespawnOrUnsummon(30s);
             break;
         }
     }
 
     void MoveInLineOfSight(Unit*  /*who*/) override {}
+
+    void StartPhase2Circle()
+    {
+        // Joins the loop at the point after the nearest one
+        uint8 nearest = 0;
+        for (uint8 i = 1; i < NUM_PHASE_2_CIRCLE_POINTS; ++i)
+            if (me->GetExactDist2d(&Phase2CirclePath[i]) < me->GetExactDist2d(&Phase2CirclePath[nearest]))
+                nearest = i;
+
+        Movement::PointsArray path;
+        path.emplace_back(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
+        for (uint8 i = 1; i <= NUM_PHASE_2_CIRCLE_POINTS; ++i)
+        {
+            Position const& point = Phase2CirclePath[(nearest + i) % NUM_PHASE_2_CIRCLE_POINTS];
+            path.emplace_back(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ());
+        }
+
+        Movement::MoveSplineInit init(me);
+        init.MovebyPath(path);
+        init.SetFly();
+        init.SetSmooth();
+        init.SetCyclic();
+        init.SetVelocity(Phase2CircleSpeed);
+        init.Launch();
+    }
 
     void DropVortexPlayers()
     {
@@ -927,6 +941,7 @@ struct npc_power_spark : public NullCreatureAI
     {
         _instance = me->GetInstanceScript();
         _checkTimer = 250;
+        _dropTimer = 0;
         _moveTimer = 0;
         _stopped = false;
         _arrived = false;
@@ -934,13 +949,16 @@ struct npc_power_spark : public NullCreatureAI
 
     InstanceScript* _instance;
     uint16 _checkTimer;
+    uint16 _dropTimer;
     uint16 _moveTimer;
     bool _stopped;
     bool _arrived;
 
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
-        DoAction(ACTION_POWER_SPARK_FOLLOW);
+        // It hangs at the portal, drops 20 yd, and only then heads for Malygos
+        _dropTimer = 2500;
+        _moveTimer = 4600;
         Talk(EMOTE_POWER_SPARK);
     }
 
@@ -950,6 +968,7 @@ struct npc_power_spark : public NullCreatureAI
         {
         case ACTION_POWER_SPARK_FOLLOW:
             _stopped = false;
+            _dropTimer = 0;
             _moveTimer = 1;
             break;
         case ACTION_POWER_SPARK_STOP:
@@ -1009,6 +1028,17 @@ struct npc_power_spark : public NullCreatureAI
 
         if (_stopped)
             return;
+
+        if (_dropTimer)
+        {
+            if (_dropTimer <= diff)
+            {
+                _dropTimer = 0;
+                me->GetMotionMaster()->MovePoint(0, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() - 20.0f, FORCED_MOVEMENT_NONE, 12.0f);
+            }
+            else
+                _dropTimer -= diff;
+        }
 
         if (_moveTimer <= diff)
         {
@@ -1354,28 +1384,34 @@ struct npc_alexstrasza : public ScriptedAI
         me->SetCanFly(true);
         me->SetDisableGravity(true);
 
-        ScheduleUniqueTimedEvent(9s, [&]
+        me->m_Events.AddEventAtOffset([this]
         {
+            me->GetMotionMaster()->MovePoint(0, AlexstraszaGiftCastPos, FORCED_MOVEMENT_NONE, 20.0f);
+        }, 2040ms);
+
+        ScheduleUniqueTimedEvent(8100ms, [&]
+        {
+            me->SetFacingTo(me->GetAngle(&AlexstraszaGiftPos));
             me->CastSpell(AlexstraszaGiftPos.GetPositionX(), AlexstraszaGiftPos.GetPositionY(), AlexstraszaGiftPos.GetPositionZ(), SPELL_ALEXSTRASZA_GIFT, true);
             if (GameObject* chest = me->SummonGameObject(ALEXSTRASZA_GIFT, AlexstraszaGiftPos.GetPositionX(), AlexstraszaGiftPos.GetPositionY(), AlexstraszaGiftPos.GetPositionZ(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0))
                 chest->SetLootRecipient(me->GetMap());
 
-            if (GameObject* heart = me->SummonGameObject(HEART_OF_MAGIC, HeartOfMagicPos.GetPositionX(), HeartOfMagicPos.GetPositionY(), HeartOfMagicPos.GetPositionZ(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0))
-                heart->SetLootRecipient(me->GetMap());
-
-            Talk(SAY_ALEXSTRASZA_ONE);
-            ScheduleUniqueTimedEvent(6s, [&]
+            ScheduleUniqueTimedEvent(5s, [&]
             {
-                Talk(SAY_ALEXSTRASZA_TWO);
-                ScheduleUniqueTimedEvent(5s, [&]
+                Talk(SAY_ALEXSTRASZA_ONE);
+                ScheduleUniqueTimedEvent(6s, [&]
                 {
-                    Talk(SAY_ALEXSTRASZA_THREE);
-                    ScheduleUniqueTimedEvent(22s, [&]
+                    Talk(SAY_ALEXSTRASZA_TWO);
+                    ScheduleUniqueTimedEvent(5s, [&]
                     {
-                        Talk(SAY_ALEXSTRASZA_FOUR);
-                    }, EVENT_ALEXSTRASZA_SAY_FOUR);
-                }, EVENT_ALEXSTRASZA_SAY_THREE);
-            }, EVENT_ALEXSTRASZA_SAY_TWO);
+                        Talk(SAY_ALEXSTRASZA_THREE);
+                        ScheduleUniqueTimedEvent(23s, [&]
+                        {
+                            Talk(SAY_ALEXSTRASZA_FOUR);
+                        }, EVENT_ALEXSTRASZA_SAY_FOUR);
+                    }, EVENT_ALEXSTRASZA_SAY_THREE);
+                }, EVENT_ALEXSTRASZA_SAY_TWO);
+            }, EVENT_ALEXSTRASZA_SAY_ONE);
         }, EVENT_ALEXSTRASZA_GIFT);
     }
 
