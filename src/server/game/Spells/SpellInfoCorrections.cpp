@@ -1830,6 +1830,15 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx3 |= SPELL_ATTR3_DOT_STACKING_RULE;
     });
 
+    // Malygos picks one of his four portals
+    ApplySpellFix({
+        56047,  // Random Portal
+        56140   // Summon Power Spark
+        }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->MaxAffectedTargets = 1;
+    });
+
     // Vortex (Control Vehicle)
     ApplySpellFix({ 56263, 61072, 61073, 61074, 61075 }, [](SpellInfo* spellInfo)
     {
