@@ -105,9 +105,7 @@ public:
             || opcode == SMSG_GUILD_BANK_LIST
             || opcode == SMSG_MAIL_LIST_RESULT
             || opcode == SMSG_TRADE_STATUS_EXTENDED)
-        {
             Packets.emplace_back(session, WorldPacket(packet));
-        }
     }
 
     static void EnsureRegistered()
@@ -214,6 +212,9 @@ protected:
         _tmplSlot0.Spells[0].SpellId = SPELL_ON_USE;
         _tmplSlot0.Spells[0].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
         _tmplSlot0.Spells[0].SpellCharges = 5;
+        _tmplSlot0.Spells[2].SpellId = SPELL_ON_USE;
+        _tmplSlot0.Spells[2].SpellTrigger = ITEM_SPELLTRIGGER_ON_USE;
+        _tmplSlot0.Spells[2].SpellCharges = 7;
 
         _tmplSlot1 = MakeItemTemplate(ENTRY_SLOT1_CHARGES, "Slot1Charged");
         _tmplSlot1.Spells[0].SpellId = SPELL_ON_EQUIP;
