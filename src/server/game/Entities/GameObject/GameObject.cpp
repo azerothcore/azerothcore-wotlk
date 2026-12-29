@@ -3058,6 +3058,11 @@ void GameObject::SetLootRecipient(Map* map)
 
 bool GameObject::IsLootAllowedFor(Player const* player) const
 {
+    if (player->HasPendingBind())
+    {
+        return false;
+    }
+
     if (!m_lootRecipient && !m_lootRecipientGroup)
     {
         return true;
@@ -3066,11 +3071,6 @@ bool GameObject::IsLootAllowedFor(Player const* player) const
     if (player->GetGUID() == m_lootRecipient)
     {
         return true;
-    }
-
-    if (player->HasPendingBind())
-    {
-        return false;
     }
 
     // if we dont have a group we arent the recipient

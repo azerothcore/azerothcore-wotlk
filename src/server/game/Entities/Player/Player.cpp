@@ -8487,6 +8487,13 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             return;
         }
 
+        if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules &&
+            !go->IsLootAllowedFor(this))
+        {
+            SendLootError(guid, LOOT_ERROR_DIDNT_KILL);
+            return;
+        }
+
         loot = &go->loot;
 
         // Xinef: loot was generated and respawntime has passed since then, allow to recreate loot
@@ -8743,6 +8750,12 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
             // anyone can skin a looted corpse, even if the player who looted it is offline
             if (loot_type != LOOT_SKINNING && !recipient && !recipientGroup)
                 return;
+
+            if (loot_type != LOOT_SKINNING && HasPendingBind())
+            {
+                SendLootError(guid, LOOT_ERROR_DIDNT_KILL);
+                return;
+            }
 
             if (loot->loot_type == LOOT_NONE)
             {
