@@ -1026,7 +1026,7 @@ bool SpellMgr::CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcE
 
     // check XP or honor target requirement
     if (procEntry.AttributesMask & PROC_ATTR_REQ_EXP_OR_HONOR)
-        if (Player* actor = eventInfo.GetActor()->ToPlayer())
+        if (Player* actor = eventInfo.GetActor() ? eventInfo.GetActor()->ToPlayer() : nullptr)
             if (eventInfo.GetActionTarget() && !actor->isHonorOrXPTarget(eventInfo.GetActionTarget()))
                 return false;
 

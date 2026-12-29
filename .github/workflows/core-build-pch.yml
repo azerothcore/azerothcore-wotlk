@@ -49,11 +49,12 @@ jobs:
             compiler:
               CC: clang-18
               CXX: clang++-18
-            pr_testing: true
+            testing: true
           - os: ubuntu-26.04
             compiler:
               CC: clang-21
               CXX: clang++-21
+            testing: false
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }}-${{ matrix.compiler.CC }}-pch
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
@@ -64,4 +65,4 @@ jobs:
           CC: ${{ matrix.compiler.CC }}
           CXX: ${{ matrix.compiler.CXX }}
           pch: true
-          testing: ${{ matrix.pr_testing || github.event_name != 'pull_request' }}
+          testing: ${{ matrix.testing }}

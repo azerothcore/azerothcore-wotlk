@@ -57,6 +57,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -1299,8 +1300,22 @@ void Player::UpdateSkillsToMaxSkillsForLevel()
 bool Player::UpdatePosition(float x, float y, float z, float orientation,
                             bool teleport)
 {
+    bool const relocated = teleport ||
+        std::fabs(GetPositionX() - x) > 0.001f ||
+        std::fabs(GetPositionY() - y) > 0.001f ||
+        std::fabs(GetPositionZ() - z) > 0.001f;
+    bool phaseChanged = GetLastPositionDataPhaseMask() != GetPhaseMask();
+
     if (!Unit::UpdatePosition(x, y, z, orientation, teleport))
         return false;
+
+    if (GetLastPositionDataPhaseMask() != GetPhaseMask())
+    {
+        phaseChanged = true;
+        UpdatePositionData();
+    }
+
+    bool const needZoneUpdate = m_needZoneUpdate;
 
     // Update player zone if needed
     if (m_needZoneUpdate)
@@ -1311,10 +1326,11 @@ bool Player::UpdatePosition(float x, float y, float z, float orientation,
         m_needZoneUpdate = false;
     }
 
-    if (GetGroup())
+    if (relocated && GetGroup())
         SetGroupUpdateFlag(GROUP_UPDATE_FLAG_POSITION);
 
-    CheckAreaExploreAndOutdoor();
+    if (relocated || needZoneUpdate || phaseChanged || IsPositionDataUpdatePending() || _wasOutdoor != IsOutdoors())
+        CheckAreaExploreAndOutdoor();
 
     return true;
 }
@@ -2588,6 +2604,13 @@ Optional<SystemTimePoint> Player::GetQueuedCastEarliestGcdStart() const
 
     // Bounded by the queue window too, so a replay after a long world update still gets most of its GCD
     return std::max(*_executingCastRequestQueuedTime, GameTime::GetSystemTime() - Milliseconds(GetSpellQueueWindow()));
+}
+
+PendingSpellCastRequest::PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet,
+    bool item /*= false*/, uint32 itemEntry /*= 0*/)
+    : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
+      ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime())
+{
 }
 
 bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)

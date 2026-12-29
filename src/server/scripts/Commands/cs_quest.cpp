@@ -15,9 +15,11 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "ConditionMgr.h"
+#include "DBCStores.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "ObjectMgr.h"

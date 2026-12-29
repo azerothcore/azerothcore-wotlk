@@ -17,6 +17,7 @@
 
 #include "AreaDefines.h"
 #include "Chat.h"
+#include "GameObject.h"
 #include "hyjal.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"

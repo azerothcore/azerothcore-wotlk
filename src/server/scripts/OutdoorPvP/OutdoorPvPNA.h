@@ -22,6 +22,15 @@
 
 /// @todo: "sometimes" set to neutral
 
+enum OutdoorPvPNABroadcastTexts
+{
+    TEXT_HALAA_TAKEN_ALLIANCE           = 15018,
+    TEXT_HALAA_TAKEN_HORDE              = 15019,
+    TEXT_HALAA_DEFENSELESS              = 15020,
+    TEXT_HALAA_GAINING_CONTROL_HORDE    = 15493,
+    TEXT_HALAA_GAINING_CONTROL_ALLIANCE = 15494
+};
+
 enum OutdoorPvPNASpells
 {
     NA_KILL_TOKEN_ALLIANCE = 33005,
