@@ -1,3 +1,4 @@
+-- DB update 2026_12_28_02 -> 2026_12_29_00
 -- Zones without a graveyard, and dungeons with a wrong one
 DELETE FROM `graveyard_zone` WHERE `GhostZone` IN (2257, 4258, 3455, 2037, 3979, 721, 1584, 2717, 491, 722, 2017, 209, 3429);
 INSERT INTO `graveyard_zone` (`ID`, `GhostZone`, `Faction`, `Comment`) VALUES
