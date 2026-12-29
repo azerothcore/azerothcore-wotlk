@@ -54,6 +54,7 @@
 #include "Vehicle.h"
 #include "WhoListCacheMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -1628,6 +1629,9 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
 
     sScriptMgr->AnticheatSetCanFlybyServer(_player, movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY));
 
+    if (!_player->m_mover->HasBroadcastRecipients(_player))
+        return;
+
     WorldPacket data(response, 8);
     WriteMovementInfo(&data, &movementInfo);
     _player->m_mover->SendMessageToSet(&data, _player);
@@ -1720,19 +1724,21 @@ void WorldSession::HandleAreaSpiritHealerQueryOpcode(WorldPacket& recv_data)
 {
     LOG_DEBUG("network", "WORLD: CMSG_AREA_SPIRIT_HEALER_QUERY");
 
-    Battleground* bg = _player->GetBattleground();
-
     ObjectGuid guid;
     recv_data >> guid;
+
+    if (!_player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+        return;
 
     Creature* unit = GetPlayer()->GetMap()->GetCreature(guid);
     if (!unit)
         return;
 
-    if (!unit->IsSpiritService())                            // it's not spirit service
+    if (!unit->IsSpiritGuide() || !unit->IsFriendlyTo(_player) ||
+        !unit->IsWithinDistInMap(_player, AREA_SPIRIT_HEALER_RANGE))
         return;
 
-    if (bg)
+    if (Battleground* bg = _player->GetBattleground())
         sBattlegroundMgr->SendAreaSpiritHealerQueryOpcode(_player, bg, guid);
 
     if (Battlefield* bf = sBattlefieldMgr->GetBattlefieldToZoneId(_player->GetZoneId()))

@@ -21,6 +21,7 @@
 #include "Opcodes.h"
 #include "ScriptDefines/GuildScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include <string>
 #include <string_view>

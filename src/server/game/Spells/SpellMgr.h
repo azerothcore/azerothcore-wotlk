@@ -23,8 +23,12 @@
 #include "IteratorPair.h"
 #include "Log.h"
 #include "SharedDefines.h"
+#include "SpellAuraDefines.h"
 #include "Unit.h"
 #include <bitset>
+#include <set>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 class SpellInfo;
@@ -703,6 +707,11 @@ public:
     void GetSetOfSpellsInSpellGroup(SpellGroup group_id, std::set<uint32>& foundSpells, std::set<SpellGroup>& usedGroups) const;
 
     // Spell Group Stack Rules table
+    [[nodiscard]] bool HasSameEffectStackRuleForAuraType(AuraType auraType) const
+    {
+        return static_cast<uint32>(auraType) < TOTAL_AURAS && _sameEffectStackAuraTypes.test(static_cast<uint32>(auraType));
+    }
+    [[nodiscard]] SpellGroup GetSameEffectStackRuleSpellGroup(SpellInfo const* spellInfo, uint32 auraType, int32 miscValue) const;
     bool AddSameEffectStackRuleSpellGroups(SpellInfo const* spellInfo, uint32 auraType, int32 miscValue,
         int32 amount, std::map<SpellGroup, int32>& groups) const;
     SpellGroupStackRule CheckSpellGroupStackRules(SpellInfo const* spellInfo1, SpellInfo const* spellInfo2) const;
@@ -799,6 +808,9 @@ public:
     void LoadSpellCones();
     void LoadSpellGroups();
     void LoadSpellGroupStackRules();
+    // For unit testing - populates spell group / stack rule tables without a database connection
+    void LoadSpellGroupsForTest(std::vector<std::pair<uint32, int32>> const& entries);
+    void LoadSpellGroupStackRulesForTest(std::vector<std::pair<uint32, uint8>> const& entries);
     void LoadSpellProcs(bool loadFromDB = true);
     void LoadSpellBonuses();
     void LoadSpellThreats();
@@ -833,11 +845,21 @@ private:
     SpellLearnSkillMap         mSpellLearnSkills;
     SpellTargetPositionMap     mSpellTargetPositions;
     SpellConeMap               mSpellCones;
+    struct SameEffectStackEntry
+    {
+        std::vector<uint32> AuraTypes;
+        std::vector<std::pair<uint32, int32>> SharedMisc;
+    };
+
+    uint32 FinalizeSpellGroups(std::set<uint32> const& groups);
+    uint32 FinalizeSpellGroupStackRules(std::vector<uint32> const& sameEffectGroups);
+    void RebuildSameEffectStackRules();
+
     SpellSpellGroupMap         mSpellSpellGroup;
     SpellGroupSpellMap         mSpellGroupSpell;
     SpellGroupStackMap         mSpellGroupStack;
-    SameEffectStackMap         mSpellSameEffectStack;
-    SameEffectStackSharedMiscMap mSpellSameEffectSharedMisc;
+    std::unordered_map<SpellGroup, SameEffectStackEntry> _sameEffectStackEntries;
+    std::bitset<TOTAL_AURAS>   _sameEffectStackAuraTypes;
     SpellProcMap               mSpellProcMap;
     CreatureImmunitiesMap      mCreatureImmunities;
     SpellBonusMap              mSpellBonusMap;

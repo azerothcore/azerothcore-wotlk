@@ -54,11 +54,9 @@ public:
     [[nodiscard]] uint16 GetTotalAvailableHooks() { return _totalAvailableHooks; }
 
 protected:
-    ScriptObject(char const* name, uint16 totalAvailableHooks = 0) : _name(std::string(name)), _totalAvailableHooks(totalAvailableHooks)
-    {
-    }
+    ScriptObject(char const* name, uint16 totalAvailableHooks = 0);
 
-    virtual ~ScriptObject() = default;
+    virtual ~ScriptObject();
 
 private:
     const std::string _name;

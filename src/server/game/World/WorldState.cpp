@@ -28,8 +28,10 @@
 #include "TC9Sidecar.h"
 #include "UnitAI.h"
 #include "Weather.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldStateDefines.h"
+#include "WorldStatePackets.h"
 #include <chrono>
 
 WorldState* WorldState::instance()

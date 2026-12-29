@@ -24,6 +24,7 @@
 #include "Log.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
@@ -34,6 +35,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -714,7 +716,7 @@ void WorldSession::HandleRaidTargetUpdateOpcode(WorldPacket& recvData)
         ObjectGuid guid;
         recvData >> guid;
 
-        if (guid.IsPlayer())
+        if (guid.IsPlayer() && !group->IsMember(guid))
         {
             Player* target = ObjectAccessor::FindConnectedPlayer(guid);
 

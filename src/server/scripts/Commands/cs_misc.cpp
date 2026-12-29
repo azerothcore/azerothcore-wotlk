@@ -56,6 +56,7 @@
 #include "Tokenize.h"
 #include "Transport.h"
 #include "WeatherMgr.h"
+#include "WorldConfig.h"
 #include "WorldSessionMgr.h"
 #include <unordered_set>
 

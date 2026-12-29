@@ -297,7 +297,7 @@ public:
     void ChangeMembersGroup(ObjectGuid guid, uint8 group);
     void SetTargetIcon(uint8 id, ObjectGuid whoGuid, ObjectGuid targetGuid);
     void SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags flag);
-    void RemoveUniqueGroupMemberFlag(GroupMemberFlags flag, ObjectGuid except = ObjectGuid::Empty);
+    void RemoveUniqueGroupMemberFlag(GroupMemberFlags flag);
     [[nodiscard]] ObjectGuid GetTargetIcon(uint8 id) const { return id < TARGETICONCOUNT ? m_targetIcons[id] : ObjectGuid::Empty; }
 
     Difficulty GetDifficulty(bool isRaid) const;

@@ -35,6 +35,7 @@
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <boost/iterator/counting_iterator.hpp>
@@ -702,11 +703,20 @@ void EmblemInfo::ReadPacket(WorldPackets::Guild::SaveGuildEmblem& packet)
 
 void EmblemInfo::LoadFromDB(Field* fields)
 {
-    m_style             = fields[3].Get<uint8>();
-    m_color             = fields[4].Get<uint8>();
-    m_borderStyle       = fields[5].Get<uint8>();
-    m_borderColor       = fields[6].Get<uint8>();
-    m_backgroundColor   = fields[7].Get<uint8>();
+    m_style             = fields[3].Get<int32>();
+    m_color             = fields[4].Get<int32>();
+    m_borderStyle       = fields[5].Get<int32>();
+    m_borderColor       = fields[6].Get<int32>();
+    m_backgroundColor   = fields[7].Get<int32>();
+}
+
+bool EmblemInfo::ValidateEmblemColors() const
+{
+    return m_style >= 0 && m_style < 170
+        && m_color >= 0 && m_color < 17
+        && m_borderStyle >= 0 && m_borderStyle < 6
+        && m_borderColor >= 0 && m_borderColor < 17
+        && m_backgroundColor >= 0 && m_backgroundColor < 51;
 }
 
 void EmblemInfo::SaveToDB(uint32 guildId) const
@@ -1339,6 +1349,8 @@ void Guild::HandleSetEmblem(WorldSession* session, EmblemInfo const& emblemInfo)
     Player* player = session->GetPlayer();
     if (!_IsLeader(player))
         SendSaveEmblemResult(session, ERR_GUILDEMBLEM_NOTGUILDMASTER); // "Only guild leaders can create emblems."
+    else if (!emblemInfo.ValidateEmblemColors())
+        SendSaveEmblemResult(session, ERR_GUILDEMBLEM_INVALID_TABARD_COLORS); // "Invalid guild emblem colors."
     else if (!player->HasEnoughMoney(EMBLEM_PRICE))
         SendSaveEmblemResult(session, ERR_GUILDEMBLEM_NOTENOUGHMONEY); // "You can't afford to do that."
     else
@@ -1493,13 +1505,7 @@ void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
 
     _CreateNewBankTab();
     _BroadcastEvent(GE_BANK_TAB_PURCHASED);
-
-    // SendPermissions() unsubscribes from bank updates, meant for a /reload. The buyer's client keeps its bank state,
-    // so it would miss every change until it opens the bank again, like an item deposited into the new tab.
-    bool const receivesBankUpdates = member->ShouldReceiveBankPartialUpdatePackets();
     SendPermissions(session); /// Hack to force client to update permissions
-    if (receivesBankUpdates)
-        member->SubscribeToGuildBankUpdatePackets();
 }
 
 void Guild::HandleInviteMember(WorldSession* session, std::string const& name)
@@ -1947,7 +1953,7 @@ void Guild::SendBankLog(WorldSession* session, uint8 tabId) const
     }
 }
 
-void Guild::SendBankTabData(WorldSession* session, uint8 tabId, bool sendAllSlots) const
+void Guild::SendBankTabData(WorldSession* session, uint8 tabId, bool sendAllSlots)
 {
     if (tabId < _GetPurchasedTabsSize())
         _SendBankContent(session, tabId, sendAllSlots);
@@ -1955,11 +1961,8 @@ void Guild::SendBankTabData(WorldSession* session, uint8 tabId, bool sendAllSlot
 
 void Guild::SendBankTabsInfo(WorldSession* session, bool sendAllSlots /*= false*/)
 {
-    Member* member = GetMember(session->GetPlayer()->GetGUID());
-    if (!member)
+    if (!GetMember(session->GetPlayer()->GetGUID()))
         return;
-
-    member->SubscribeToGuildBankUpdatePackets();
 
     _SendBankList(session, 0, sendAllSlots);
 }
@@ -1978,11 +1981,6 @@ void Guild::SendPermissions(WorldSession* session)
     Member* member = GetMember(session->GetPlayer()->GetGUID());
     if (!member)
         return;
-
-    // We are unsubscribing here since it is the only reliable way to handle /reload from player as
-    // GuildPermissionsQuery is sent on each reload, and we don't want to send partial changes while client
-    // doesn't know the full state
-    member->UnsubscribeFromGuildBankUpdatePackets();
 
     uint8 rankId = member->GetRankId();
 
@@ -2373,7 +2371,15 @@ bool Guild::AddMember(ObjectGuid guid, uint8 rankId)
         player->SetGuildIdInvited(0);
         player->SetRank(rankId);
         member.SetStats(player);
-        SendLoginInfo(player->GetSession());
+        member.AddFlag(GUILDMEMBER_STATUS_ONLINE);
+        if (player->isAFK())
+            member.AddFlag(GUILDMEMBER_STATUS_AFK);
+
+        if (player->isDND())
+            member.AddFlag(GUILDMEMBER_STATUS_DND);
+
+        // Skip the signed-on notice; the join notice is broadcast below.
+        SendLoginInfo(player->GetSession(), true);
         name = player->GetName();
     }
     else
@@ -2926,7 +2932,7 @@ bool Guild::_DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError
     return true;
 }
 
-void Guild::_SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlots) const
+void Guild::_SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlots)
 {
     ObjectGuid guid = session->GetPlayer()->GetGUID();
     if (!_MemberHasTabRights(guid, tabId, GUILD_BANK_RIGHT_VIEW_TAB))
@@ -2935,12 +2941,12 @@ void Guild::_SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlo
     _SendBankList(session, tabId, sendAllSlots);
 }
 
-void Guild::_SendBankMoneyUpdate(WorldSession* session) const
+void Guild::_SendBankMoneyUpdate(WorldSession* session)
 {
     _SendBankList(session);
 }
 
-void Guild::_SendBankContentUpdate(MoveItemData* pSrc, MoveItemData* pDest) const
+void Guild::_SendBankContentUpdate(MoveItemData* pSrc, MoveItemData* pDest)
 {
     ASSERT(pSrc->IsBank() || pDest->IsBank());
 
@@ -2972,7 +2978,7 @@ void Guild::_SendBankContentUpdate(MoveItemData* pSrc, MoveItemData* pDest) cons
     _SendBankContentUpdate(tabId, slots);
 }
 
-void Guild::_SendBankContentUpdate(uint8 tabId, SlotIds slots) const
+void Guild::_SendBankContentUpdate(uint8 tabId, SlotIds slots)
 {
     _SendBankList(nullptr, tabId, false, &slots);
 }
@@ -3011,7 +3017,8 @@ void Guild::_UpdateTimestamp()
             player->SetGuildTimestamp(_timestamp);
 }
 
-void Guild::_SendBankList(WorldSession* session /* = nullptr*/, uint8 tabId /*= 0*/, bool sendAllSlots /*= false*/, SlotIds *slots /*= nullptr*/) const
+void Guild::_SendBankList(WorldSession* session /*= nullptr*/, uint8 tabId /*= 0*/, bool sendAllSlots /*= false*/,
+    SlotIds* slots /*= nullptr*/)
 {
     if (!sScriptMgr->CanGuildSendBankList(this, session, tabId, sendAllSlots))
         return;
@@ -3087,8 +3094,12 @@ void Guild::_SendBankList(WorldSession* session /* = nullptr*/, uint8 tabId /*= 
 
     if (session)
     {
-        if (Member const* member = GetMember(session->GetPlayer()->GetGUID()))
+        if (Member* member = GetMember(session->GetPlayer()->GetGUID()))
+        {
             packet.WithdrawalsRemaining = _GetMemberRemainingSlots(*member, tabId);
+            if (sendAllSlots)
+                member->SetBankTabSynced(tabId);
+        }
 
         session->SendPacket(packet.Write());
         LOG_DEBUG("guild", "SMSG_GUILD_BANK_LIST [{}]: TabId: {}, FullSlots: {}, slots: {}",
@@ -3099,7 +3110,7 @@ void Guild::_SendBankList(WorldSession* session /* = nullptr*/, uint8 tabId /*= 
         packet.Write();
         for (auto const& [guid, member] : m_members)
         {
-            if (!member.ShouldReceiveBankPartialUpdatePackets())
+            if (!member.IsBankTabSynced(tabId))
                 continue;
 
             if (!_MemberHasTabRights(member.GetGUID(), tabId, GUILD_BANK_RIGHT_VIEW_TAB))

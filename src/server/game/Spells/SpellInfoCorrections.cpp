@@ -929,13 +929,6 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->Effects[EFFECT_0].ApplyAuraName = SPELL_AURA_ADD_PCT_MODIFIER;
     });
 
-    ApplySpellFix({ 45297, 45284 }, [](SpellInfo* spellInfo)
-    {
-        spellInfo->CategoryRecoveryTime = 0;
-        spellInfo->RecoveryTime = 0;
-        spellInfo->AttributesEx6 |= SPELL_ATTR6_IGNORE_CASTER_DAMAGE_MODIFIERS;
-    });
-
     // Improved Earth Shield
     ApplySpellFix({ 51560, 51561 }, [](SpellInfo* spellInfo)
     {

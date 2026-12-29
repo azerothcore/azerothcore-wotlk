@@ -17,6 +17,7 @@
 
 #include "AreaDefines.h"
 #include "CellImpl.h"
+#include "DBCStores.h"
 #include "GridNotifiers.h"
 #include "ObjectAccessor.h"
 #include "SpellAuraEffects.h"

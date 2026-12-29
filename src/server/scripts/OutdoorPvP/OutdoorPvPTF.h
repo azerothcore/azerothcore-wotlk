@@ -32,6 +32,14 @@ const uint32 OutdoorPvPTFBuffZones[OutdoorPvPTFBuffZonesNum] =
     AREA_AUCHENAI_CRYPTS,
 };
 
+enum OutdoorPvPTFBroadcastTexts
+{
+    TEXT_SPIRIT_TOWER_TAKEN_ALLIANCE = 18285,
+    TEXT_SPIRIT_TOWER_TAKEN_HORDE    = 18286,
+    TEXT_SPIRIT_TOWER_LOST_HORDE     = 18287,
+    TEXT_SPIRIT_TOWER_LOST_ALLIANCE  = 18288
+};
+
 // locked for 6 hours after capture
 const uint32 TF_LOCK_TIME = 6 * HOUR * IN_MILLISECONDS;
 

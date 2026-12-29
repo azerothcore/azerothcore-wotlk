@@ -15,12 +15,14 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "Group.h"
 #include "InstanceMapScript.h"
 #include "LFGMgr.h"
 #include "oculus.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "WorldConfig.h"
 #include "WorldStateDefines.h"
 #include "WorldStatePackets.h"
 

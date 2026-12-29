@@ -54,6 +54,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <array>
 #include <boost/regex.hpp>
 #include <cstddef>
@@ -5106,8 +5107,8 @@ void ObjectMgr::LoadQuests()
                          "ItemDrop1, ItemDrop2, ItemDrop3, ItemDrop4, ItemDropQuantity1, ItemDropQuantity2, ItemDropQuantity3, ItemDropQuantity4, "
                          //      87               88               89               90               91               92                93                  94                  95                  96                  97                  98
                          "RequiredItemId1, RequiredItemId2, RequiredItemId3, RequiredItemId4, RequiredItemId5, RequiredItemId6, RequiredItemCount1, RequiredItemCount2, RequiredItemCount3, RequiredItemCount4, RequiredItemCount5, RequiredItemCount6, "
-                         //  99           100             101             102             103
-                         "Unknown0, ObjectiveText1, ObjectiveText2, ObjectiveText3, ObjectiveText4"
+                         //  99                 100             101             102             103
+                         "RewardFactionFlags, ObjectiveText1, ObjectiveText2, ObjectiveText3, ObjectiveText4"
                          " FROM quest_template");
     if (!result)
     {
@@ -7595,7 +7596,7 @@ void ObjectMgr::LoadAccessRequirements()
 }
 
 /*
- * Searches for the areatrigger which teleports players out of the given map with instance_template.parent field support
+ * Searches for the areatrigger which teleports players out of the given map: to instance_template.parent if possible, else to the entrance map
  */
 AreaTriggerTeleport const* ObjectMgr::GetGoBackTrigger(uint32 Map) const
 {
@@ -7616,15 +7617,26 @@ AreaTriggerTeleport const* ObjectMgr::GetGoBackTrigger(uint32 Map) const
         useParentDbValue = true;
     }
 
+    // Used when no exit leads to the parent map: the parent can be another instance or not match the exit
+    AreaTriggerTeleport const* entranceMapTrigger = nullptr;
     uint32 entrance_map = uint32(mapEntry->entrance_map);
     for (AreaTriggerTeleportContainer::const_iterator itr = _areaTriggerTeleportStore.begin(); itr != _areaTriggerTeleportStore.end(); ++itr)
-        if ((!useParentDbValue && itr->second.target_mapId == entrance_map) || (useParentDbValue && itr->second.target_mapId == parentId))
-        {
-            AreaTrigger const* atEntry = GetAreaTrigger(itr->first);
-            if (atEntry && atEntry->map == Map)
-                return &itr->second;
-        }
-    return nullptr;
+    {
+        bool const leadsToParent = useParentDbValue && itr->second.target_mapId == parentId;
+        if (!leadsToParent && (entranceMapTrigger || itr->second.target_mapId != entrance_map))
+            continue;
+
+        AreaTrigger const* atEntry = GetAreaTrigger(itr->first);
+        if (!atEntry || atEntry->map != Map)
+            continue;
+
+        if (leadsToParent)
+            return &itr->second;
+
+        entranceMapTrigger = &itr->second;
+    }
+
+    return entranceMapTrigger;
 }
 
 /**
@@ -11893,4 +11905,18 @@ void ObjectMgr::AddRepSpilloverTemplateForTest(uint32 factionId, RepSpilloverTem
 void ObjectMgr::RemoveRepSpilloverTemplateForTest(uint32 factionId)
 {
     _repSpilloverTemplateStore.erase(factionId);
+}
+
+void ObjectMgr::AddTrainerForTest(uint32 creatureId, uint32 trainerId, Trainer::Type type, uint32 requirement)
+{
+    _trainers.erase(trainerId);
+    _trainers.emplace(std::piecewise_construct, std::forward_as_tuple(trainerId),
+        std::forward_as_tuple(trainerId, type, requirement, std::string(), std::vector<Trainer::Spell>()));
+    _creatureDefaultTrainers[creatureId] = trainerId;
+}
+
+void ObjectMgr::RemoveTrainerForTest(uint32 creatureId, uint32 trainerId)
+{
+    _creatureDefaultTrainers.erase(creatureId);
+    _trainers.erase(trainerId);
 }

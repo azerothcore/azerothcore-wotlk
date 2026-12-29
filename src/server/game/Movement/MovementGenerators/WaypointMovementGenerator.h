@@ -28,6 +28,7 @@
 #include "MovementGenerator.h"
 #include "WaypointMgr.h"
 #include <deque>
+#include <memory>
 #include <optional>
 
 class Creature;
@@ -94,6 +95,7 @@ private:
     bool _hasBeenStalled;
     bool _done;
     PathSource _pathSource;
+    std::shared_ptr<WaypointPath const> _sharedPath; // keeps i_path alive when the path is reloaded
     bool _smoothSplineLaunched;
     int32 _lastPassedSplineIdx;
 };

@@ -16,10 +16,13 @@
  */
 
 #include "GridNotifiers.h"
+#include "Item.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -44,7 +47,6 @@ enum ShamanSpells
     SPELL_SHAMAN_EXHAUSTION                     = 57723,
     SPELL_SHAMAN_FIRE_NOVA_R1                   = 1535,
     SPELL_SHAMAN_FIRE_NOVA_TRIGGERED_R1         = 8349,
-    SPELL_SHAMAN_GLYPH_OF_EARTH_SHIELD          = 63279,
     SPELL_SHAMAN_GLYPH_OF_HEALING_STREAM_TOTEM  = 55456,
     SPELL_SHAMAN_GLYPH_OF_MANA_TIDE             = 55441,
     SPELL_SHAMAN_GLYPH_OF_STONECLAW_TOTEM       = 63298,
@@ -68,7 +70,6 @@ enum ShamanSpells
     SPELL_SHAMAN_BLESSING_OF_THE_ETERNALS_R1    = 51554,
     SPELL_SHAMAN_STORMSTRIKE                    = 17364,
     SPELL_SHAMAN_LAVA_LASH                      = 60103,
-    SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD        = 45284,
     SPELL_SHAMAN_TOTEMIC_MASTERY                = 38437,
     SPELL_SHAMAN_TIDAL_FORCE_CRIT               = 55166,
     SPELL_SHAMAN_TOTEMIC_POWER_MP5              = 28824,
@@ -92,6 +93,7 @@ enum ShamanSpells
 enum ShamanSpellIcons
 {
     SHAMAN_ICON_ID_RESTORATIVE_TOTEMS           = 338,
+    SHAMAN_ICON_ID_FLAMETONGUE_WEAPON           = 688,
     SHAMAN_ICON_ID_SHAMAN_LAVA_FLOW             = 3087,
     SHAMAN_ICON_FROZEN_POWER                    = 3780,
     SHAMAN_ICON_LIGHTNING_OVERLOAD              = 2018,
@@ -586,7 +588,7 @@ class spell_sha_earth_shield : public AuraScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_EARTH_SHIELD_HEAL, SPELL_SHAMAN_GLYPH_OF_EARTH_SHIELD });
+        return ValidateSpellInfo({ SPELL_SHAMAN_EARTH_SHIELD_HEAL });
     }
 
     void CalculateAmount(AuraEffect const* aurEff, int32& amount, bool& /*canBeRecalculated*/)
@@ -597,12 +599,6 @@ class spell_sha_earth_shield : public AuraScript
             amount = caster->SpellHealingBonusDone(GetUnitOwner(), GetSpellInfo(), amount, HEAL, aurEff->GetEffIndex());
             // xinef: taken should be calculated at every heal
             //amount = GetUnitOwner()->SpellHealingBonusTaken(caster, GetSpellInfo(), amount, HEAL);
-
-            // Glyph of Earth Shield
-            //! WORKAROUND
-            //! this glyphe is a proc
-            if (AuraEffect* glyphe = caster->GetAuraEffect(SPELL_SHAMAN_GLYPH_OF_EARTH_SHIELD, EFFECT_0))
-                AddPct(amount, glyphe->GetAmount());
 
             // xinef: Improved Shields
             if ((baseAmount = amount - baseAmount))
@@ -1037,32 +1033,42 @@ class spell_sha_item_t10_elemental_2p_bonus : public AuraScript
 // 60103 - Lava Lash
 class spell_sha_lava_lash : public SpellScript
 {
-    PrepareSpellScript(spell_sha_lava_lash)
+    PrepareSpellScript(spell_sha_lava_lash);
 
     bool Load() override
     {
         return GetCaster()->IsPlayer();
     }
 
-    void HandleDummy(SpellEffIndex /*effIndex*/)
+    void HandleHit()
     {
-        if (Player* caster = GetCaster()->ToPlayer())
+        int32 hitDamage = GetHitDamage();
+        if (hitDamage <= 0)
+            return;
+
+        Player* caster = GetCaster()->ToPlayer();
+        Item const* offhand = caster->GetWeaponForAttack(OFF_ATTACK, true);
+        if (!offhand)
+            return;
+
+        // Damage is increased by 25% (35% with Glyph of Lava Lash) if the off-hand weapon has Flametongue.
+        for (AuraEffect const* aurEff : caster->GetAuraEffectsByType(SPELL_AURA_DUMMY))
         {
-            int32 damage = GetEffectValue();
-            int32 hitDamage = GetHitDamage();
-            if (caster->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+            SpellInfo const* auraSpell = aurEff->GetSpellInfo();
+            if (auraSpell->SpellFamilyName == SPELLFAMILY_SHAMAN &&
+                auraSpell->SpellIconID == SHAMAN_ICON_ID_FLAMETONGUE_WEAPON &&
+                aurEff->GetBase()->GetCastItemGUID() == offhand->GetGUID())
             {
-                // Damage is increased by 25% if your off-hand weapon is enchanted with Flametongue.
-                if (caster->GetAuraEffect(SPELL_AURA_DUMMY, SPELLFAMILY_SHAMAN, 0x200000, 0, 0))
-                    AddPct(hitDamage, damage);
+                AddPct(hitDamage, GetSpellInfo()->Effects[EFFECT_1].CalcValue(caster));
                 SetHitDamage(hitDamage);
+                break;
             }
         }
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_sha_lava_lash::HandleDummy, EFFECT_1, SPELL_EFFECT_DUMMY);
+        OnHit += SpellHitFn(spell_sha_lava_lash::HandleHit);
     }
 };
 
@@ -1441,19 +1447,9 @@ class spell_sha_lightning_overload : public AuraScript
             return;
 
         uint32 spell = (procSpell->SpellFamilyFlags[0] & 0x2) ? SPELL_SHAMAN_LIGHTNING_OVERLOAD_CL : SPELL_SHAMAN_LIGHTNING_OVERLOAD_LB;
+        spell = sSpellMgr->GetSpellWithRank(spell, procSpell->GetRank());
 
-        DamageInfo* damageInfo = eventInfo.GetDamageInfo();
-        if (!damageInfo)
-            return;
-
-        int32 damage = damageInfo->GetDamage();
-        // Half damage for critical hits
-        if (eventInfo.GetHitMask() & PROC_EX_CRITICAL_HIT)
-            damage /= 2;
-        // Half damage overall
-        damage /= 2;
-
-        GetTarget()->CastCustomSpell(spell, SPELLVALUE_BASE_POINT0, damage, target, true, nullptr, aurEff);
+        GetTarget()->CastSpell(target, spell, true, nullptr, aurEff);
     }
 
     void Register() override
@@ -2016,7 +2012,7 @@ class spell_sha_t8_elemental_4p_bonus : public AuraScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_SHAMAN_ELECTRIFIED });
+        return ValidateSpellInfo({ SPELL_SHAMAN_ELECTRIFIED, SPELL_SHAMAN_LIGHTNING_OVERLOAD_LB });
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
@@ -2029,10 +2025,8 @@ class spell_sha_t8_elemental_4p_bonus : public AuraScript
 
         // Do not proc from Lightning Overload (patch 3.1~)
         if (SpellInfo const* spellInfo = eventInfo.GetSpellInfo())
-        {
-            if (spellInfo->Id == SPELL_SHAMAN_LIGHTNING_BOLT_OVERLOAD)
+            if (spellInfo->IsRankOf(sSpellMgr->AssertSpellInfo(SPELL_SHAMAN_LIGHTNING_OVERLOAD_LB)))
                 return;
-        }
 
         SpellInfo const* electrifiedDot = sSpellMgr->AssertSpellInfo(SPELL_SHAMAN_ELECTRIFIED);
         int32 amount = CalculatePct(static_cast<int32>(damageInfo->GetDamage()), aurEff->GetAmount());

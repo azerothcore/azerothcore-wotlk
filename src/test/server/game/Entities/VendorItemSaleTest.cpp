@@ -31,6 +31,8 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <array>
+#include <memory>
+#include <utility>
 #include <vector>
 
 namespace
@@ -40,6 +42,10 @@ constexpr uint32 TEST_OIL_ENTRY           = 904202;
 constexpr uint32 TEST_CHEAP_CHARGES_ENTRY = 904203;
 constexpr uint32 TEST_BAG_ENTRY           = 904204;
 constexpr uint32 TEST_COST_ENTRY          = 904205; // and the next two
+constexpr uint32 TEST_DAMAGED_RARE_ENTRY  = 904208;
+constexpr uint32 TEST_DAMAGED_VEST_ENTRY  = 904209;
+constexpr uint32 TEST_DAMAGED_STARTER_ENTRY = 904210;
+constexpr uint32 TEST_DAMAGED_EXACT_ENTRY = 904212;
 constexpr uint32 TEST_VENDOR_ENTRY        = 904211;
 
 constexpr uint32 TEST_SPELL_ID            = 904221;
@@ -142,6 +148,7 @@ protected:
         DrainCharacterQueue();
         EnsureEnchantments();
         EnsureExtendedCosts();
+        SetDurabilityCosts();
 
         _weaponTemplate = MakeTemplate(TEST_WEAPON_ENTRY, WEAPON_SELL_PRICE, 0);
         _oilTemplate = MakeTemplate(TEST_OIL_ENTRY, OIL_SELL_PRICE, OIL_CHARGES);
@@ -149,11 +156,25 @@ protected:
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() < TEST_COST_ENTRY + _costTemplates.size())
-            templates->resize(TEST_COST_ENTRY + _costTemplates.size());
+        if (templates->size() <= TEST_DAMAGED_EXACT_ENTRY)
+            templates->resize(TEST_DAMAGED_EXACT_ENTRY + 1);
+
         (*templates)[TEST_WEAPON_ENTRY] = &_weaponTemplate;
         (*templates)[TEST_OIL_ENTRY] = &_oilTemplate;
         (*templates)[TEST_CHEAP_CHARGES_ENTRY] = &_cheapTemplate;
+
+        _damagedRareTemplate = MakeArmorTemplate(TEST_DAMAGED_RARE_ENTRY, ITEM_SUBCLASS_ARMOR_LEATHER,
+            ITEM_QUALITY_RARE, 28, 35, 1070);
+        _damagedVestTemplate = MakeArmorTemplate(TEST_DAMAGED_VEST_ENTRY, ITEM_SUBCLASS_ARMOR_CLOTH,
+            ITEM_QUALITY_NORMAL, 22, 60, 454);
+        _damagedStarterTemplate = MakeArmorTemplate(TEST_DAMAGED_STARTER_ENTRY, ITEM_SUBCLASS_ARMOR_CLOTH,
+            ITEM_QUALITY_POOR, 1, 25, 1);
+        _damagedExactTemplate = MakeArmorTemplate(TEST_DAMAGED_EXACT_ENTRY, ITEM_SUBCLASS_ARMOR_CLOTH,
+            ITEM_QUALITY_NORMAL, 10, 35, 56);
+        (*templates)[TEST_DAMAGED_RARE_ENTRY] = &_damagedRareTemplate;
+        (*templates)[TEST_DAMAGED_VEST_ENTRY] = &_damagedVestTemplate;
+        (*templates)[TEST_DAMAGED_STARTER_ENTRY] = &_damagedStarterTemplate;
+        (*templates)[TEST_DAMAGED_EXACT_ENTRY] = &_damagedExactTemplate;
 
         _bagTemplate = MakeTemplate(TEST_BAG_ENTRY, 0, 0);
         _bagTemplate.Class = ITEM_CLASS_CONTAINER;
@@ -202,9 +223,18 @@ protected:
         (*templates)[TEST_OIL_ENTRY] = nullptr;
         (*templates)[TEST_CHEAP_CHARGES_ENTRY] = nullptr;
         (*templates)[TEST_BAG_ENTRY] = nullptr;
+        (*templates)[TEST_DAMAGED_RARE_ENTRY] = nullptr;
+        (*templates)[TEST_DAMAGED_VEST_ENTRY] = nullptr;
+        (*templates)[TEST_DAMAGED_STARTER_ENTRY] = nullptr;
+        (*templates)[TEST_DAMAGED_EXACT_ENTRY] = nullptr;
         for (uint32 i = 0; i < _costTemplates.size(); ++i)
             (*templates)[TEST_COST_ENTRY + i] = nullptr;
         templates->resize(_oldTemplateSize);
+
+        for (auto& [id, entry] : _oldCosts)
+            sDurabilityCostsStore.SetEntry(id, entry.release());
+        for (auto& [id, entry] : _oldQualities)
+            sDurabilityQualityStore.SetEntry(id, entry.release());
     }
 
     Item* AddToBackpack(uint32 entry)
@@ -337,10 +367,65 @@ private:
         }
     }
 
+    static ItemTemplate MakeArmorTemplate(uint32 entry, uint32 subClass, uint32 quality,
+                                          uint32 itemLevel, uint32 maxDurability, uint32 sellPrice)
+    {
+        ItemTemplate tmpl = MakeTemplate(entry, sellPrice, 0);
+        tmpl.Class = ITEM_CLASS_ARMOR;
+        tmpl.SubClass = subClass;
+        tmpl.InventoryType = INVTYPE_CHEST;
+        tmpl.Quality = quality;
+        tmpl.ItemLevel = itemLevel;
+        tmpl.MaxDurability = maxDurability;
+        return tmpl;
+    }
+
+    // Repair costs of the test items; TearDown() puts the old entries back
+    void SetDurabilityCosts()
+    {
+        SetCost(1, ITEM_SUBCLASS_ARMOR_CLOTH, 1);
+        SetCost(10, ITEM_SUBCLASS_ARMOR_CLOTH, 2);
+        SetCost(22, ITEM_SUBCLASS_ARMOR_CLOTH, 5);
+        SetCost(28, ITEM_SUBCLASS_ARMOR_LEATHER, 7);
+
+        SetQuality(ITEM_QUALITY_POOR, 0.6f);
+        SetQuality(ITEM_QUALITY_NORMAL, 0.8f);
+        SetQuality(ITEM_QUALITY_RARE, 1.25f);
+    }
+
+    void SetCost(uint32 itemLevel, uint32 subClass, uint32 multiplier)
+    {
+        DurabilityCostsEntry const* old = sDurabilityCostsStore.LookupEntry(itemLevel);
+        _oldCosts.emplace_back(itemLevel, old ? std::make_unique<DurabilityCostsEntry>(*old) : nullptr);
+
+        auto entry = std::make_unique<DurabilityCostsEntry>();
+        entry->Itemlvl = itemLevel;
+        entry->multiplier[ItemSubClassToDurabilityMultiplierId(ITEM_CLASS_ARMOR, subClass)] = multiplier;
+        sDurabilityCostsStore.SetEntry(itemLevel, entry.release());
+    }
+
+    void SetQuality(uint32 quality, float modifier)
+    {
+        uint32 const id = (quality + 1) * 2;
+        DurabilityQualityEntry const* old = sDurabilityQualityStore.LookupEntry(id);
+        _oldQualities.emplace_back(id, old ? std::make_unique<DurabilityQualityEntry>(*old) : nullptr);
+
+        auto entry = std::make_unique<DurabilityQualityEntry>();
+        entry->Id = id;
+        entry->quality_mod = modifier;
+        sDurabilityQualityStore.SetEntry(id, entry.release());
+    }
+
+    std::vector<std::pair<uint32, std::unique_ptr<DurabilityCostsEntry>>> _oldCosts;
+    std::vector<std::pair<uint32, std::unique_ptr<DurabilityQualityEntry>>> _oldQualities;
     ItemTemplate _weaponTemplate{};
     ItemTemplate _oilTemplate{};
     ItemTemplate _cheapTemplate{};
     ItemTemplate _bagTemplate{};
+    ItemTemplate _damagedRareTemplate{};
+    ItemTemplate _damagedVestTemplate{};
+    ItemTemplate _damagedStarterTemplate{};
+    ItemTemplate _damagedExactTemplate{};
     std::array<ItemTemplate, 3> _costTemplates{};
     std::size_t _oldTemplateSize = 0;
 };
@@ -517,4 +602,70 @@ TEST_F(VendorItemSaleTest, SoldItemTakesAFreeBuybackSlot)
     EXPECT_EQ(Seller->GetItemFromBuyBackSlot(BUYBACK_SLOT_START), oldest);
     EXPECT_NE(Seller->GetItemFromBuyBackSlot(BUYBACK_SLOT_START + 3), nullptr);
     EXPECT_NE(Seller->GetItemFromBuyBackSlot(BUYBACK_SLOT_START + 5), nullptr);
+}
+
+// Damaged gear deducts repair cost rounded half away from zero, matching the sell price the client shows:
+// rare leather 35 x 7 x 1.25 = 306.25 -> 306 (1070 - 306 = 764);
+// common cloth 60 x 5 x 0.8f = 240.0000036 -> 240 (454 - 240 = 214);
+// common cloth with 1 lost durability 1 x 2 x 0.8f = 1.6 -> 2 (56 - 2 = 54).
+// cppcheck-suppress syntaxError
+TEST_F(VendorItemSaleTest, DamagedItemSellPriceRoundsRepairCostToNearest)
+{
+    Item* rare = AddToBackpack(TEST_DAMAGED_RARE_ENTRY);
+    ASSERT_NE(rare, nullptr);
+    rare->SetUInt32Value(ITEM_FIELD_DURABILITY, 0);
+
+    SendSell(rare);
+
+    EXPECT_EQ(Seller->GetMoney(), 764u);
+    EXPECT_EQ(Seller->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1), 764u);
+
+    Seller->SetMoney(0);
+
+    Item* vest = AddToBackpack(TEST_DAMAGED_VEST_ENTRY);
+    ASSERT_NE(vest, nullptr);
+    vest->SetUInt32Value(ITEM_FIELD_DURABILITY, 0);
+
+    SendSell(vest);
+
+    EXPECT_EQ(Seller->GetMoney(), 214u);
+    EXPECT_EQ(Seller->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1 + 1), 214u);
+
+    Seller->SetMoney(0);
+
+    Item* scratched = AddToBackpack(TEST_DAMAGED_EXACT_ENTRY);
+    ASSERT_NE(scratched, nullptr);
+    scratched->SetUInt32Value(ITEM_FIELD_DURABILITY, 34);
+
+    SendSell(scratched);
+
+    EXPECT_EQ(Seller->GetMoney(), 54u);
+    EXPECT_EQ(Seller->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1 + 2), 54u);
+}
+
+// A damaged item whose repair cost equals its sell price still sells for 1 copper, matching the tooltip:
+// starter 1c cloth with 1 lost durability (1 x 1 x 0.6f -> 1 == 1);
+// common 56c cloth at 0 durability (35 x 2 x 0.8f -> 56 == 56).
+// cppcheck-suppress syntaxError
+TEST_F(VendorItemSaleTest, DamagedItemSellsForOneCopperWhenRepairEqualsSellPrice)
+{
+    Item* starter = AddToBackpack(TEST_DAMAGED_STARTER_ENTRY);
+    ASSERT_NE(starter, nullptr);
+    starter->SetUInt32Value(ITEM_FIELD_DURABILITY, 24);
+
+    SendSell(starter);
+
+    EXPECT_EQ(Seller->GetMoney(), 1u);
+    EXPECT_EQ(Seller->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1), 1u);
+
+    Seller->SetMoney(0);
+
+    Item* exact = AddToBackpack(TEST_DAMAGED_EXACT_ENTRY);
+    ASSERT_NE(exact, nullptr);
+    exact->SetUInt32Value(ITEM_FIELD_DURABILITY, 0);
+
+    SendSell(exact);
+
+    EXPECT_EQ(Seller->GetMoney(), 1u);
+    EXPECT_EQ(Seller->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1 + 1), 1u);
 }

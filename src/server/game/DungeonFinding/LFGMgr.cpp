@@ -41,7 +41,9 @@
 #include "SharedDefines.h"
 #include "SocialMgr.h"
 #include "SpellAuras.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
+#include <utility>
 
 namespace lfg
 {
@@ -58,6 +60,38 @@ namespace lfg
             }
 
             return LFG_STATE_NONE;
+        }
+
+        std::pair<uint8, uint8> GetDungeonLevelRange(LFGDungeonData const& dungeon, uint8 expansion)
+        {
+            if (LFGDungeonExpansionEntry const* expansionEntry = GetLFGDungeonExpansion(dungeon.id, expansion))
+                return std::make_pair(uint8(expansionEntry->HardLevelMin), uint8(expansionEntry->HardLevelMax));
+
+            return std::make_pair(dungeon.minlevel, dungeon.maxlevel);
+        }
+
+        uint32 GetLevelLockStatus(LFGDungeonData const& dungeon, DungeonProgressionRequirements const* ar,
+            uint8 level, uint8 expansion, bool overrideDbcLevel)
+        {
+            if (overrideDbcLevel)
+            {
+                if (ar && ar->levelMin > 0 && ar->levelMin > level)
+                    return LFG_LOCKSTATUS_TOO_LOW_LEVEL;
+
+                if (ar && ar->levelMax > 0 && ar->levelMax < level)
+                    return LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+
+                return 0;
+            }
+
+            auto [minLevel, maxLevel] = GetDungeonLevelRange(dungeon, expansion);
+            if (minLevel > level)
+                return LFG_LOCKSTATUS_TOO_LOW_LEVEL;
+
+            if (maxLevel < level)
+                return LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+
+            return 0;
         }
     }
 
@@ -502,6 +536,8 @@ namespace lfg
         bool onlySeasonalBosses = m_options == LFG_OPTION_ENABLE_SEASONAL_BOSSES;
 
         float avgItemLevel = player->GetAverageItemLevelForDF();
+        bool const overrideDbcLevel =
+            sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE);
 
         for (LfgDungeonSet::const_iterator it = dungeons.begin(); it != dungeons.end(); ++it)
         {
@@ -521,10 +557,8 @@ namespace lfg
                 lockData = LFG_LOCKSTATUS_RAID_LOCKED;
             else if (dungeon->difficulty > DUNGEON_DIFFICULTY_NORMAL && (!mapEntry || !mapEntry->IsRaid()) && sInstanceSaveMgr->PlayerIsPermBoundToInstance(player->GetGUID(), dungeon->map, Difficulty(dungeon->difficulty)))
                 lockData = LFG_LOCKSTATUS_RAID_LOCKED;
-            else if ((dungeon->minlevel > level && !sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE)) || (sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE) && ar && ar->levelMin > 0 && ar->levelMin > level))
-                lockData = LFG_LOCKSTATUS_TOO_LOW_LEVEL;
-            else if ((dungeon->maxlevel < level && !sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE)) || (sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE) && ar && ar->levelMax > 0 && ar->levelMax < level))
-                lockData = LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+            else if (uint32 levelLock = GetLevelLockStatus(*dungeon, ar, level, expansion, overrideDbcLevel))
+                lockData = levelLock;
             else if (dungeon->seasonal && !IsSeasonActive(dungeon->id))
                 lockData = LFG_LOCKSTATUS_NOT_IN_SEASON;
             else if (player->IsClass(CLASS_DEATH_KNIGHT) && !player->IsGameMaster() &&!(player->IsQuestRewarded(13188) || player->IsQuestRewarded(13189)))
@@ -993,8 +1027,8 @@ namespace lfg
                 SetCanOverrideRBState(guid, true);
                 SetState(guid, LFG_STATE_NONE);
                 SetCanOverrideRBState(guid, false);
-                SendLfgUpdatePlayer(guid, LfgUpdateData(LFG_UPDATETYPE_LEAVE_RAIDBROWSER));
-                SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_LEAVE_RAIDBROWSER));
+                SendLfgUpdatePlayer(guid, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+                SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
                 break;
         }
     }
@@ -3109,9 +3143,13 @@ namespace lfg
         for (lfg::LFGDungeonContainer::const_iterator itr = LfgDungeonStore.begin(); itr != LfgDungeonStore.end(); ++itr)
         {
             lfg::LFGDungeonData const& dungeon = itr->second;
-            if ((dungeon.type == lfg::LFG_TYPE_RANDOM || (dungeon.seasonal && sLFGMgr->IsSeasonActive(dungeon.id)))
-                    && dungeon.expansion <= expansion && dungeon.minlevel <= level && level <= dungeon.maxlevel)
-                randomDungeons.insert(dungeon.Entry());
+            if ((dungeon.type == lfg::LFG_TYPE_RANDOM || (dungeon.seasonal && sLFGMgr->IsSeasonActive(dungeon.id))) &&
+                dungeon.expansion <= expansion)
+            {
+                auto [minLevel, maxLevel] = GetDungeonLevelRange(dungeon, expansion);
+                if (minLevel <= level && level <= maxLevel)
+                    randomDungeons.insert(dungeon.Entry());
+            }
         }
         return randomDungeons;
     }

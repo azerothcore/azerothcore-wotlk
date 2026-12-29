@@ -55,7 +55,6 @@ namespace Acore
 
         void AppendCreate(Player* observer, WorldObject* target);
         void AddOutOfRangeGuid(Player* observer, ObjectGuid guid);
-        void FlushIfCreated(Player* observer, ObjectGuid guid);
         void FlushIfFull(Player* observer);
         void FlushAll();
 

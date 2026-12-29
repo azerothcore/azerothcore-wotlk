@@ -22,6 +22,7 @@
 #include "StringConvert.h"
 #include "Tokenize.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 ChannelMgr::~ChannelMgr()
 {

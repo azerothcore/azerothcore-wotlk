@@ -43,6 +43,7 @@
 #include "Util.h"
 #include "Warden.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -526,6 +527,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                         guild->BroadcastToGuild(this, false, msg, lang == LANG_ADDON ? LANG_ADDON : LANG_UNIVERSAL);
                     }
                 }
+                else if (lang != LANG_ADDON)
+                    Guild::SendCommandResult(this, GUILD_COMMAND_GUILD_CHAT, ERR_GUILD_PLAYER_NOT_IN_GUILD);
             }
             break;
         case CHAT_MSG_OFFICER:
@@ -540,6 +543,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                         guild->BroadcastToGuild(this, true, msg, lang == LANG_ADDON ? LANG_ADDON : LANG_UNIVERSAL);
                     }
                 }
+                else if (lang != LANG_ADDON)
+                    Guild::SendCommandResult(this, GUILD_COMMAND_GUILD_CHAT, ERR_GUILD_PLAYER_NOT_IN_GUILD);
             }
             break;
         case CHAT_MSG_RAID:

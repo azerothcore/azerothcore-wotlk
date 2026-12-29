@@ -17,6 +17,7 @@
 
 #include "AreaDefines.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "PassiveAI.h"
 #include "Pet.h"
 #include "Player.h"

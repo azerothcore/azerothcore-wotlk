@@ -44,5 +44,6 @@ jobs:
           CXX: ${{ matrix.compiler.CXX }}
           tools: all
           pch: false
+          testing: false
           # on master nopch-build has already saved one under the same key
           save-ccache: false

@@ -34,6 +34,7 @@
 #include "ScriptMgr.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <iterator>
@@ -991,19 +992,47 @@ void Player::FailQuestsOnDeath()
     }
 }
 
+namespace
+{
+bool IsItemNeededByOtherLoggedQuest(Player const* player, uint32 itemId, uint32 excludeQuestId)
+{
+    for (uint8 i = 0; i < MAX_QUEST_LOG_SIZE; ++i)
+    {
+        uint32 otherQuestId = player->GetQuestSlotQuestId(i);
+        if (!otherQuestId || otherQuestId == excludeQuestId)
+            continue;
+
+        Quest const* otherQuest = sObjectMgr->GetQuestTemplate(otherQuestId);
+        if (!otherQuest)
+            continue;
+
+        if (otherQuest->GetSrcItemId() == itemId)
+            return true;
+
+        for (uint8 j = 0; j < QUEST_ITEM_OBJECTIVES_COUNT; ++j)
+            if (otherQuest->RequiredItemId[j] == itemId)
+                return true;
+    }
+
+    return false;
+}
+}
+
 void Player::AbandonQuest(uint32 questId)
 {
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
     {
-        // It will Destroy quest items on quests abandons.
+        // Destroy quest items on quest abandon unless another logged quest needs them.
         for (uint8 i = 0; i < QUEST_ITEM_OBJECTIVES_COUNT; ++i)
             if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(quest->RequiredItemId[i]))
-                if (quest->RequiredItemCount[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM)
+                if (quest->RequiredItemCount[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM &&
+                    !IsItemNeededByOtherLoggedQuest(this, quest->RequiredItemId[i], questId))
                     DestroyItemCount(quest->RequiredItemId[i], quest->RequiredItemCount[i], true);
 
         for (uint8 i = 0; i < QUEST_SOURCE_ITEM_IDS_COUNT; ++i)
             if (ItemTemplate const* itemTemplate = sObjectMgr->GetItemTemplate(quest->ItemDrop[i]))
-                if (quest->ItemDropQuantity[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM)
+                if (quest->ItemDropQuantity[i] > 0 && itemTemplate->Bonding == BIND_QUEST_ITEM &&
+                    !IsItemNeededByOtherLoggedQuest(this, quest->ItemDrop[i], questId))
                     DestroyItemCount(quest->ItemDrop[i], quest->ItemDropQuantity[i], true);
     }
 }
@@ -1478,7 +1507,7 @@ bool Player::TakeQuestSourceItem(uint32 questId, bool msg)
         uint32 srcItemId = quest->GetSrcItemId();
         ItemTemplate const* item = sObjectMgr->GetItemTemplate(srcItemId);
 
-        if (srcItemId > 0)
+        if (srcItemId > 0 && !IsItemNeededByOtherLoggedQuest(this, srcItemId, questId))
         {
             uint32 count = quest->GetSrcItemCount();
             if (count <= 0)

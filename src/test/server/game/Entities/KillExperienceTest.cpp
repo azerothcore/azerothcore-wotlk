@@ -21,6 +21,7 @@
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"

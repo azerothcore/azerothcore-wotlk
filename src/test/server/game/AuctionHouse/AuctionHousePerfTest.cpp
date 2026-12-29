@@ -19,6 +19,9 @@
 #include "AuctionHouseSearcher.h"
 #include "GameTime.h"
 #include "ItemTemplate.h"
+#include "WorldConfig.h"
+#include "WorldMock.h"
+#include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include <algorithm>
 #include <chrono>
@@ -559,4 +562,181 @@ TEST(AuctionHouseSearcherPerfTest, MultiWorkerSharedEntriesBidUpdateIsSafeAndCon
         ParsedAuctionPacket const parsedOld = ParseAuctionListPacket(resp->packet);
         EXPECT_EQ(parsedOld.count, 0u);
     }
+}
+
+namespace
+{
+class ScopedAuctionWorldMock
+{
+public:
+    explicit ScopedAuctionWorldMock(uint32 workerThreads)
+    {
+        _originalWorld = sWorld.release();
+        _worldMock = new ::testing::NiceMock<WorldMock>();
+        sWorld.reset(_worldMock);
+
+        ON_CALL(*_worldMock, getIntConfig(::testing::_)).WillByDefault(::testing::Return(0));
+        ON_CALL(*_worldMock, getIntConfig(CONFIG_AUCTIONHOUSE_WORKERTHREADS)).WillByDefault(::testing::Return(workerThreads));
+    }
+
+    ~ScopedAuctionWorldMock()
+    {
+        IWorld* currentWorld = sWorld.release();
+        delete currentWorld;
+        sWorld.reset(_originalWorld);
+    }
+
+private:
+    IWorld* _originalWorld = nullptr;
+    ::testing::NiceMock<WorldMock>* _worldMock = nullptr;
+};
+}
+
+TEST(AuctionHouseSearcherLimitsTest, GetAllCooldownMatchesClientWindowAndDoesNotResetOnReject)
+{
+    ScopedAuctionWorldMock worldGuard(0);
+    AuctionHouseSearcher searcher;
+
+    ObjectGuid const playerA = ObjectGuid::Create<HighGuid::Player>(1001);
+    ObjectGuid const playerB = ObjectGuid::Create<HighGuid::Player>(1002);
+    auto const t0 = std::chrono::steady_clock::now();
+
+    EXPECT_TRUE(searcher.TryBeginGetAllQuery(playerA, t0));
+    EXPECT_FALSE(searcher.TryBeginGetAllQuery(playerA, t0));
+    EXPECT_FALSE(searcher.TryBeginGetAllQuery(playerA, t0 + std::chrono::minutes(10)));
+
+    // Still rejected 1 second before the cooldown expires, and does not push out the original window.
+    EXPECT_FALSE(searcher.TryBeginGetAllQuery(playerA, t0 + AuctionHouseSearcher::GETALL_COOLDOWN - std::chrono::seconds(1)));
+
+    // Another player is independent.
+    EXPECT_TRUE(searcher.TryBeginGetAllQuery(playerB, t0 + std::chrono::seconds(1)));
+    EXPECT_FALSE(searcher.TryBeginGetAllQuery(playerB, t0 + std::chrono::seconds(2)));
+
+    // Allowed once GETALL_COOLDOWN (15 min minus grace) elapses from t0, well before the client's 15:00 mark.
+    EXPECT_TRUE(searcher.TryBeginGetAllQuery(playerA, t0 + AuctionHouseSearcher::GETALL_COOLDOWN));
+    EXPECT_FALSE(searcher.TryBeginGetAllQuery(playerA, t0 + AuctionHouseSearcher::GETALL_COOLDOWN + std::chrono::seconds(1)));
+}
+
+TEST(AuctionHouseSearcherLimitsTest, PerPlayerInFlightCapBoundsRequestsIndependentlyByTypeAndReleases)
+{
+    ScopedAuctionWorldMock worldGuard(0);
+    AuctionHouseSearcher searcher;
+
+    ObjectGuid const playerA = ObjectGuid::Create<HighGuid::Player>(2001);
+    ObjectGuid const playerB = ObjectGuid::Create<HighGuid::Player>(2002);
+
+    // Queue beyond the per-type cap for LIST; excess requests must be dropped without growing count.
+    for (int i = 0; i < 10; ++i)
+    {
+        searcher.QueueSearchRequest(new AuctionSearchListRequest(AuctionHouseFaction::Alliance,
+            MakeDefaultSearchInfo(0, {}), MakePlayerInfo(playerA)));
+    }
+
+    EXPECT_EQ(searcher.GetInFlightCount(playerA, AuctionSearcherRequest::Type::LIST),
+        AuctionHouseSearcher::MAX_IN_FLIGHT_REQUESTS_PER_TYPE);
+    EXPECT_FALSE(searcher.HasInFlightCapacity(playerA, AuctionSearcherRequest::Type::LIST));
+
+    // Other request types for the same player and requests for other players keep independent capacity.
+    EXPECT_TRUE(searcher.HasInFlightCapacity(playerA, AuctionSearcherRequest::Type::OWNER_LIST));
+    EXPECT_TRUE(searcher.HasInFlightCapacity(playerA, AuctionSearcherRequest::Type::BIDDER_LIST));
+    EXPECT_TRUE(searcher.HasInFlightCapacity(playerB, AuctionSearcherRequest::Type::LIST));
+
+    searcher.QueueSearchRequest(new AuctionSearchOwnerListRequest(AuctionHouseFaction::Alliance, playerA));
+    searcher.QueueSearchRequest(new AuctionSearchBidderListRequest(AuctionHouseFaction::Alliance, {}, playerA));
+    EXPECT_EQ(searcher.GetInFlightCount(playerA, AuctionSearcherRequest::Type::OWNER_LIST), 1u);
+    EXPECT_EQ(searcher.GetInFlightCount(playerA, AuctionSearcherRequest::Type::BIDDER_LIST), 1u);
+
+    // Verify with a real worker that completing responses releases in-flight counts back to 0.
+    ScopedAuctionWorldMock liveWorldGuard(1);
+    AuctionHouseSearcher liveSearcher;
+    liveSearcher.QueueSearchRequest(new AuctionSearchOwnerListRequest(AuctionHouseFaction::Alliance, playerB));
+    liveSearcher.QueueSearchRequest(new AuctionSearchBidderListRequest(AuctionHouseFaction::Alliance, {}, playerB));
+
+    auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now() < deadline &&
+        (liveSearcher.GetInFlightCount(playerB, AuctionSearcherRequest::Type::OWNER_LIST) > 0 ||
+            liveSearcher.GetInFlightCount(playerB, AuctionSearcherRequest::Type::BIDDER_LIST) > 0))
+    {
+        liveSearcher.Update();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+
+    EXPECT_EQ(liveSearcher.GetInFlightCount(playerB, AuctionSearcherRequest::Type::OWNER_LIST), 0u);
+    EXPECT_EQ(liveSearcher.GetInFlightCount(playerB, AuctionSearcherRequest::Type::BIDDER_LIST), 0u);
+}
+
+TEST(AuctionHouseSearcherLimitsTest, RequestConstructorsMovePayloadsWithoutCopying)
+{
+    AuctionHouseSearchInfo searchInfo = MakeDefaultSearchInfo(0, {});
+    searchInfo.wsearchedname = L"this is a long auction search string that avoids small string optimization";
+    wchar_t const* const originalNamePtr = searchInfo.wsearchedname.data();
+
+    AuctionHousePlayerInfo playerInfo = MakePlayerInfo(ObjectGuid::Create<HighGuid::Player>(3001));
+    AuctionHouseUsablePlayerInfo usable;
+    usable.classMask = 1;
+    usable.raceMask = 1;
+    usable.level = 80;
+    for (uint32 spell = 1; spell <= 64; ++spell)
+        usable.spells.insert(spell);
+
+    playerInfo.usablePlayerInfo = std::move(usable);
+    AuctionSearchListRequest listReq(AuctionHouseFaction::Alliance, std::move(searchInfo), std::move(playerInfo));
+    EXPECT_EQ(listReq.searchInfo.wsearchedname.data(), originalNamePtr);
+    EXPECT_TRUE(listReq.playerInfo.usablePlayerInfo.has_value());
+    EXPECT_EQ(listReq.playerInfo.usablePlayerInfo->spells.size(), 64u);
+
+    std::vector<uint32> outbidded{ 10, 20, 30, 40, 50 };
+    uint32 const* const originalVecPtr = outbidded.data();
+    AuctionSearchBidderListRequest bidderReq(AuctionHouseFaction::Alliance, std::move(outbidded),
+        ObjectGuid::Create<HighGuid::Player>(3001));
+    EXPECT_EQ(bidderReq.outbiddedAuctionIds.data(), originalVecPtr);
+    EXPECT_EQ(bidderReq.outbiddedAuctionIds.size(), 5u);
+}
+
+TEST(AuctionHouseSearcherLimitsTest, GetAllAndOwnerListResponsesExactSizeWithoutOvergrowth)
+{
+    GameTime::UpdateGameTimers();
+    time_t const futureExpire = GameTime::GetGameTime().count() + 3600;
+
+    ItemTemplate proto{};
+    proto.ItemId = 4306;
+    proto.Class = ITEM_CLASS_TRADE_GOODS;
+    proto.InventoryType = INVTYPE_NON_EQUIP;
+    proto.Quality = ITEM_QUALITY_NORMAL;
+    proto.RequiredLevel = 1;
+
+    ObjectGuid const owner = ObjectGuid::Create<HighGuid::Player>(4001);
+    ObjectGuid const searcher = ObjectGuid::Create<HighGuid::Player>(4002);
+
+    ProducerConsumerQueue<AuctionSearcherRequest*> requestQueue;
+    MPSCQueue<AuctionSearcherResponse> responseQueue;
+    AuctionHouseWorkerThread worker(&requestQueue, &responseQueue);
+    ScopedAuctionWorkers workerGuard(requestQueue);
+    workerGuard.Register(worker);
+
+    constexpr uint32 AUCTION_COUNT = 250;
+    for (uint32 id = 1; id <= AUCTION_COUNT; ++id)
+    {
+        worker.AddAuctionSearchUpdateToQueue(std::make_shared<AuctionSearchAdd>(
+            MakeSearchableEntry(id, AuctionHouseFaction::Alliance, owner, ObjectGuid::Empty, 100, 0, 500,
+                futureExpire, &proto, L"silk cloth", "Owner")));
+    }
+
+    AuctionHouseSearchInfo getAllSearch = MakeDefaultSearchInfo(0, {});
+    getAllSearch.getAll = true;
+    requestQueue.Push(new AuctionSearchListRequest(AuctionHouseFaction::Alliance,
+        std::move(getAllSearch), MakePlayerInfo(searcher)));
+
+    std::unique_ptr<AuctionSearcherResponse> getAllResp(WaitForResponse(responseQueue));
+    ASSERT_NE(getAllResp, nullptr);
+    EXPECT_EQ(getAllResp->requestType, AuctionSearcherRequest::Type::LIST);
+    EXPECT_EQ(getAllResp->packet.size(), 12u + AUCTION_COUNT * 148u);
+    EXPECT_EQ(getAllResp->packet.capacity(), 12u + AUCTION_COUNT * 148u);
+
+    requestQueue.Push(new AuctionSearchOwnerListRequest(AuctionHouseFaction::Alliance, owner));
+    std::unique_ptr<AuctionSearcherResponse> ownerResp(WaitForResponse(responseQueue));
+    ASSERT_NE(ownerResp, nullptr);
+    EXPECT_EQ(ownerResp->requestType, AuctionSearcherRequest::Type::OWNER_LIST);
+    EXPECT_EQ(ownerResp->packet.size(), 12u + AUCTION_COUNT * 148u);
+    EXPECT_EQ(ownerResp->packet.capacity(), 12u + AUCTION_COUNT * 148u);
 }

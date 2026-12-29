@@ -19,14 +19,12 @@
 #define _PLAYER_H
 
 #include "ArenaTeam.h"
-#include "Battleground.h"
-#include "CharacterCache.h"
 #include "CharmInfo.h"
 #include "CinematicMgr.h"
 #include "DatabaseEnvFwd.h"
-#include "DBCStores.h"
+#include "DBCStructure.h"
+#include "Duration.h"
 #include "EnumFlag.h"
-#include "GameTime.h"
 #include "GroupReference.h"
 #include "InstanceSaveMgr.h"
 #include "Item.h"
@@ -37,11 +35,11 @@
 #include "PlayerSettings.h"
 #include "PlayerTaxi.h"
 #include "QuestDef.h"
+#include "SharedDefines.h"
 #include "SpellAuras.h"
-#include "SpellInfo.h"
 #include "TradeData.h"
 #include "Unit.h"
-#include "WorldSession.h"
+#include "WorldPacket.h"
 #include <atomic>
 #include <map>
 #include <memory>
@@ -50,17 +48,21 @@
 #include <vector>
 
 struct AreaTrigger;
+struct CharacterCustomizeInfo;
 struct CreatureTemplate;
+struct GraveyardStruct;
 struct Mail;
 struct TrainerSpell;
 struct VendorItem;
 
 class AchievementMgr;
+class Battleground;
 class ReputationMgr;
 class Channel;
 class CharacterCreateInfo;
 class Creature;
 class DynamicObject;
+class GameObject;
 class Group;
 class Guild;
 class OutdoorPvP;
@@ -68,11 +70,17 @@ class Pet;
 class PlayerMenu;
 class PlayerSocial;
 class SpellCastTargets;
+class SpellInfo;
 class UpdateMask;
 
 namespace Acore
 {
     class VisibilityUpdateBatch;
+}
+
+namespace WorldPackets::WorldState
+{
+    class InitWorldStates;
 }
 
 typedef std::deque<Mail*> PlayerMails;
@@ -1055,9 +1063,7 @@ struct PendingSpellCastRequest
     SystemTimePoint QueuedTime;
 
     PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet, bool item = false,
-        uint32 itemEntry = 0)
-        : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
-          ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime()) {}
+        uint32 itemEntry = 0);
 };
 
 class Player : public Unit, public GridObject<Player>
@@ -1922,15 +1928,7 @@ public:
     void RemoveFromGroup(RemoveMethod method = GROUP_REMOVEMETHOD_DEFAULT) { RemoveFromGroup(GetGroup(), GetGUID(), method); }
     void SendUpdateToOutOfRangeGroupMembers();
 
-    void SetInGuild(uint32 GuildId)
-    {
-        SetUInt32Value(PLAYER_GUILDID, GuildId);
-        if (!GuildId)
-            SetUInt32Value(PLAYER_GUILD_TIMESTAMP, 0);
-
-        // xinef: update global storage
-        sCharacterCache->UpdateCharacterGuildId(GetGUID(), GetGuildId());
-    }
+    void SetInGuild(uint32 GuildId);
     void SetRank(uint8 rankId) { SetUInt32Value(PLAYER_GUILDRANK, rankId); }
     [[nodiscard]] uint8 GetRank() const { return uint8(GetUInt32Value(PLAYER_GUILDRANK)); }
     void SetGuildTimestamp(uint32 timestamp) { SetUInt32Value(PLAYER_GUILD_TIMESTAMP, timestamp); }
@@ -2071,6 +2069,7 @@ public:
     void SendMessageToSet(WorldPacket const* data, bool self) const override;
     void SendMessageToSetInRange(WorldPacket const* data, float dist, bool self) const override;
     void SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const override;
+    [[nodiscard]] bool HasBroadcastRecipients(Player const* skipped_rcvr) const override;
     void SendTeleportAckPacket();
 
     [[nodiscard]] Corpse* GetCorpse() const;
@@ -2492,7 +2491,7 @@ public:
     void SetTemporaryUnsummonedPetNumber(uint32 petnumber) { m_temporaryUnsummonedPetNumber = petnumber; }
     void UnsummonPetTemporaryIfAny();
     void ResummonPetTemporaryUnSummonedIfAny();
-    [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const { return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() || IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported(); }
+    [[nodiscard]] bool IsPetNeedBeTemporaryUnsummoned() const;
     bool CanResummonPet(uint32 spellid);
     void TeleportControllableGuardiansToSelf();
 
@@ -2734,7 +2733,7 @@ public:
     void ClearPendingCanFlyResync() { _pendingCanFlyResync.reset(); }
     void ResyncCanFlyToClient();
 
-    void SetMapChangeOrderCounter() { _mapChangeOrderCounter = GetSession()->GetOrderCounter(); }
+    void SetMapChangeOrderCounter();
     uint32 GetMapChangeOrderCounter() { return _mapChangeOrderCounter; }
     [[nodiscard]] uint32 GetNearTeleportAckCounter() const { return _nearTeleportAckCounter; }
     static constexpr time_t NEAR_TELEPORT_ACK_TIMEOUT = 10; // seconds

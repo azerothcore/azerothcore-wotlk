@@ -16,6 +16,7 @@
  */
 
 #include "AreaBoundary.h"
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
