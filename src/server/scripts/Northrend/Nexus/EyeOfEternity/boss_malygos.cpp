@@ -796,8 +796,8 @@ struct boss_malygos : public BossAI
             float angle = frand(0.0f, 2 * M_PI);
             float x = Phase3TransitionPos.GetPositionX() + std::cos(angle) * Phase3DescentOffset;
             float y = Phase3TransitionPos.GetPositionY() + std::sin(angle) * Phase3DescentOffset;
-            me->GetMotionMaster()->MovePoint(MI_POINT_PH_3_FIGHT_POSITION, x, y, Phase3FightZ, FORCED_MOVEMENT_RUN, 0.f, 0.f,
-                                             true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
+            me->GetMotionMaster()->MovePoint(MI_POINT_PH_3_FIGHT_POSITION, x, y, Phase3FightZ, FORCED_MOVEMENT_RUN,
+                0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
 
             events.RescheduleEvent(EVENT_ROOT_PHASE_3, 6080ms, 1);
         }
@@ -832,7 +832,7 @@ struct boss_malygos : public BossAI
                     playerNear = true;
             });
             if (playerNear)
-                me->CastSpell(me, SPELL_ARCANE_PULSE, true);
+                DoCastSelf(SPELL_ARCANE_PULSE, true);
             events.Repeat(2400ms);
             break;
         }
@@ -1043,7 +1043,6 @@ struct npc_power_spark : public NullCreatureAI
     {
         _instance = me->GetInstanceScript();
         _checkTimer = 250;
-        _dropTimer = 0;
         _moveTimer = 0;
         _stopped = false;
         _arrived = false;
@@ -1051,7 +1050,6 @@ struct npc_power_spark : public NullCreatureAI
 
     InstanceScript* _instance;
     uint16 _checkTimer;
-    uint16 _dropTimer;
     uint16 _moveTimer;
     bool _stopped;
     bool _arrived;
@@ -1059,7 +1057,11 @@ struct npc_power_spark : public NullCreatureAI
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
         // It hangs at the portal, drops 20 yd, and only then heads for Malygos
-        _dropTimer = 2500;
+        scheduler.Schedule(2500ms, [this](TaskContext /*context*/)
+        {
+            me->GetMotionMaster()->MovePoint(0, me->GetPositionX(), me->GetPositionY(),
+                me->GetPositionZ() - 20.0f, FORCED_MOVEMENT_NONE, 12.0f);
+        });
         _moveTimer = 4600;
         Talk(EMOTE_POWER_SPARK);
     }
@@ -1070,7 +1072,7 @@ struct npc_power_spark : public NullCreatureAI
         {
         case ACTION_POWER_SPARK_FOLLOW:
             _stopped = false;
-            _dropTimer = 0;
+            scheduler.CancelAll();
             _moveTimer = 1;
             break;
         case ACTION_POWER_SPARK_STOP:
@@ -1131,17 +1133,7 @@ struct npc_power_spark : public NullCreatureAI
         if (_stopped)
             return;
 
-        if (_dropTimer)
-        {
-            if (_dropTimer <= diff)
-            {
-                _dropTimer = 0;
-                me->GetMotionMaster()->MovePoint(0, me->GetPositionX(), me->GetPositionY(),
-                    me->GetPositionZ() - 20.0f, FORCED_MOVEMENT_NONE, 12.0f);
-            }
-            else
-                _dropTimer -= diff;
-        }
+        scheduler.Update(diff);
 
         if (_moveTimer <= diff)
         {
@@ -1531,7 +1523,7 @@ struct npc_alexstrasza : public ScriptedAI
             if (Creature* gift = me->SummonCreature(NPC_ALEXSTRASZA_GIFT, AlexstraszaGiftPos))
             {
                 gift->CastSpell(gift, SPELL_ALEXSTRASZA_GIFT_VISUAL, true);
-                me->CastSpell(gift, SPELL_ALEXSTRASZA_GIFT, true);
+                DoCast(gift, SPELL_ALEXSTRASZA_GIFT, true);
             }
             if (GameObject* chest = me->SummonGameObject(ALEXSTRASZA_GIFT, AlexstraszaGiftPos.GetPositionX(), AlexstraszaGiftPos.GetPositionY(), AlexstraszaGiftPos.GetPositionZ(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0))
                 chest->SetLootRecipient(me->GetMap());

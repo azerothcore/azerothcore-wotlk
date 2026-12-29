@@ -9,7 +9,7 @@ UPDATE `creature_template` SET `ScriptName` = 'npc_hover_disk' WHERE (`entry` = 
 UPDATE `vehicle_template_accessory` SET `minion` = 0, `summontimer` = 5700 WHERE (`entry` = 30234) AND (`accessory_entry` = 30245);
 -- Malygos (Entry 31734, 25 player)
 -- Same speeds as 10 player: walk 10 and run 20 yd/s in both sizes
-UPDATE `creature_template` SET `speed_walk` = 4, `speed_run` = 2.85714 WHERE (`entry` = 31734);
+UPDATE `creature_template` SET `speed_walk` = 4, `speed_run` = 2.85714, `VerifiedBuild` = 46368 WHERE (`entry` = 31734);
 -- Align Disk Aggro (61210)
 -- Each Scion of Eternity and Nexus Lord casts it on the disk it rides
 DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13) AND (`SourceEntry` = 61210);
@@ -30,6 +30,6 @@ UPDATE `creature` SET `position_x` = 754.255, `position_y` = 1301.72, `position_
 
 -- Wyrmrest Skytalon (Entry 30161, 31752)
 -- Walk and run 20 yd/s in both sizes
-UPDATE `creature_template` SET `speed_walk` = 8, `speed_run` = 2.85714 WHERE (`entry` IN (30161, 31752));
+UPDATE `creature_template` SET `speed_walk` = 8, `speed_run` = 2.85714, `VerifiedBuild` = 47168 WHERE (`entry` IN (30161, 31752));
 -- Flight (57403) is no button on the bar: the script casts the drake's Flight (60534) as the rider boards
 DELETE FROM `creature_template_spell` WHERE (`CreatureID` IN (30161, 31752)) AND (`Index` = 6) AND (`Spell` = 57403);
