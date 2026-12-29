@@ -271,6 +271,10 @@ public:
     // Called when an aura is removed or expires.
     virtual void OnAuraRemove(AuraApplication* /*aurApp*/, AuraRemoveMode /*mode*/) { }
 
+    // Whether the creature fights at range, even while it is temporarily chasing into melee.
+    // False by default: AIs that switch from a ranged chase to a melee one should override it.
+    [[nodiscard]] virtual bool IsRangedUnit() const { return false; }
+
     virtual void DistancingStarted() {}
     virtual void DistancingEnded() {}
 
