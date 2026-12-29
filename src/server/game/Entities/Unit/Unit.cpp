@@ -2522,7 +2522,8 @@ bool Unit::IsDamageReducedByArmor(SpellSchoolMask schoolMask, SpellInfo const* s
     return !spellInfo || !spellInfo->HasAttribute(SPELL_ATTR0_CU_IGNORE_ARMOR);
 }
 
-uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, const uint32 damage, SpellInfo const* spellInfo, uint8 attackerLevel, WeaponAttackType /*attackType*/)
+uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, const uint32 damage,
+    SpellInfo const* spellInfo, uint8 attackerLevel, WeaponAttackType attackType)
 {
     float armor = float(victim->GetArmor());
 
@@ -2545,7 +2546,8 @@ uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, co
         if (attacker->IsPlayer())
         {
             float bonusPct = 0;
-            bonusPct += GetTotalAuraModifierImpl(attacker, SPELL_AURA_MOD_ARMOR_PENETRATION_PCT, [spellInfo, attacker](AuraEffect const* aurEff)
+            bonusPct += GetTotalAuraModifierImpl(attacker, SPELL_AURA_MOD_ARMOR_PENETRATION_PCT,
+                [spellInfo, attacker, attackType](AuraEffect const* aurEff)
             {
                 if (aurEff->GetSpellInfo()->EquippedItemClass == -1)
                 {
@@ -2556,7 +2558,7 @@ uint32 Unit::CalcArmorReducedDamage(Unit const* attacker, Unit const* victim, co
                 }
                 else
                 {
-                    if (attacker->ToPlayer()->HasItemFitToSpellRequirements(aurEff->GetSpellInfo()))
+                    if (attacker->CheckAttackFitToAuraRequirement(attackType, aurEff))
                         return true;
                 }
                 return false;
