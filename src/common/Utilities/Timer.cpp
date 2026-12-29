@@ -17,8 +17,61 @@
 
 #include "Timer.h"
 #include "StringFormat.h"
-#include <iomanip>
+#include <algorithm>
+#include <cstring>
+#include <ctime>
 #include <sstream>
+
+namespace
+{
+    std::string FormatLocalTime(Seconds time, std::string_view fmt, char const* defaultFmt)
+    {
+        time_t const t = time.count();
+        std::tm localTm{};
+        if (!localtime_r(&t, &localTm))
+            return {};
+
+        char fmtStack[128];
+        std::string fmtHeap;
+        char const* fmtPtr = defaultFmt;
+        if (!fmt.empty())
+        {
+            if (fmt.size() < sizeof(fmtStack))
+            {
+                std::memcpy(fmtStack, fmt.data(), fmt.size());
+                fmtStack[fmt.size()] = '\0';
+                fmtPtr = fmtStack;
+            }
+            else
+            {
+                fmtHeap.assign(fmt);
+                fmtPtr = fmtHeap.c_str();
+            }
+        }
+
+        char stackBuf[128];
+        std::size_t len = std::strftime(stackBuf, sizeof(stackBuf), fmtPtr, &localTm);
+        if (len > 0)
+            return std::string(stackBuf, len);
+
+        constexpr std::size_t maxCap = 1024 * 1024;
+        std::size_t const maxBufSize = (fmt.size() >= maxCap / 64)
+            ? maxCap
+            : std::max<std::size_t>(65536, fmt.size() * 64 + 256);
+        for (std::size_t bufSize = 256; bufSize <= maxBufSize; bufSize *= 2)
+        {
+            std::string out(bufSize, '\0');
+            len = std::strftime(out.data(), out.size(), fmtPtr, &localTm);
+            if (len > 0)
+            {
+                out.resize(len);
+                return out;
+            }
+        }
+
+        return {};
+    }
+}
 
 namespace Acore::TimeDiff // in us
 {
@@ -225,8 +278,7 @@ std::string Acore::Time::ToTimeString(Microseconds durationTime, TimeOutput time
 #if AC_PLATFORM == AC_PLATFORM_WINDOWS
 struct tm* localtime_r(time_t const* time, struct tm* result)
 {
-    localtime_s(result, time);
-    return result;
+    return localtime_s(result, time) == 0 ? result : nullptr;
 }
 #endif
 
@@ -271,32 +323,12 @@ time_t Acore::Time::GetLocalHourTimestamp(time_t time, uint8 hour, bool onlyAfte
 
 std::string Acore::Time::TimeToTimestampStr(Seconds time /*= 0s*/, std::string_view fmt /*= {}*/)
 {
-    std::stringstream ss;
-    std::string format{ fmt };
-    time_t t = time.count();
-
-    if (format.empty())
-    {
-        format = "%Y-%m-%d %X";
-    }
-
-    ss << std::put_time(std::localtime(&t), format.c_str());
-    return ss.str();
+    return FormatLocalTime(time, fmt, "%Y-%m-%d %X");
 }
 
 std::string Acore::Time::TimeToHumanReadable(Seconds time /*= 0s*/, std::string_view fmt /*= {}*/)
 {
-    std::stringstream ss;
-    std::string format{ fmt };
-    time_t t = time.count();
-
-    if (format.empty())
-    {
-        format = "%a %b %d %Y %X";
-    }
-
-    ss << std::put_time(std::localtime(&t), format.c_str());
-    return ss.str();
+    return FormatLocalTime(time, fmt, "%a %b %d %Y %X");
 }
 
 time_t Acore::Time::GetNextTimeWithDayAndHour(int8 dayOfWeek, int8 hour)

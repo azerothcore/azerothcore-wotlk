@@ -16,11 +16,15 @@
  */
 
 #include "Battlefield.h"
-#include "IntegrationTestFixture.h"
+#include "BattlefieldMgr.h"
+#include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/ServerScript.h"
+#include "Unit.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <vector>
 
 namespace
@@ -35,7 +39,9 @@ public:
 
     void OnPacketSent(WorldSession* /*session*/, WorldPacket const& packet) override
     {
-        if (Active && (packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_ENTRY_INVITE
+        if (Active && (packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_EJECT_PENDING
+            || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_EJECTED
+            || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_ENTRY_INVITE
             || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_QUEUE_INVITE
             || packet.GetOpcode() == SMSG_BATTLEFIELD_MGR_QUEUE_REQUEST_RESPONSE))
             Packets.push_back(packet);
@@ -79,15 +85,36 @@ protected:
         BattlefieldQueueCapture::EnsureRegistered();
         QueuedPlayer = CreateTestPlayer(90201, "Queued");
         QueuedPlayer->setTeamId(TEAM_ALLIANCE);
+        ObjectAccessor::AddObject(static_cast<Player*>(QueuedPlayer));
         BattlefieldQueueCapture::Packets.clear();
         BattlefieldQueueCapture::Active = true;
     }
 
     void TearDown() override
     {
+        GetRegisteredBattlefield().ToggleBattlefield(false);
         BattlefieldQueueCapture::Active = false;
         BattlefieldQueueCapture::Packets.clear();
+        ObjectAccessor::RemoveObject(static_cast<Player*>(QueuedPlayer));
         IntegrationTestFixture::TearDown();
+    }
+
+    static TestBattlefield& GetRegisteredBattlefield()
+    {
+        static TestBattlefield field;
+        return field;
+    }
+
+    static void ExpectEjected(uint8 reason)
+    {
+        ASSERT_EQ(BattlefieldQueueCapture::Packets.size(), 1u);
+        WorldPacket& data = BattlefieldQueueCapture::Packets[0];
+        ASSERT_EQ(data.GetOpcode(), SMSG_BATTLEFIELD_MGR_EJECTED);
+        ASSERT_EQ(data.size(), 7u);
+        EXPECT_EQ(data.read<uint32>(), TEST_BATTLE_ID);
+        EXPECT_EQ(data.read<uint8>(), reason) << "reason";
+        EXPECT_EQ(data.read<uint8>(), 2u) << "battle status";
+        EXPECT_EQ(data.read<uint8>(), 0u) << "relocated";
     }
 
     static void ExpectInvite(bool warmup)
@@ -222,4 +249,128 @@ TEST_F(BattlefieldQueueTest, AcceptIsRefusedWhileDisabled)
     Field.PlayerAcceptInviteToQueue(QueuedPlayer);
     EXPECT_TRUE(Field.GetPlayersQueueSet(QueuedPlayer->GetTeamId()).empty());
     ExpectAnswer(false, false, false);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, LowLevelKickSendsLowLevelEjectReason)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    Field.SetMinLevel(QueuedPlayer->GetLevel() + 1);
+    QueuedPlayer->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+
+    Field.InvitePlayerToWar(QueuedPlayer);
+    Field.KickPlayerFromBattlefield(QueuedPlayer->GetGUID());
+    ExpectEjected(10u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, FullBattleSendsEjectPendingAfterQueueInviteOnce)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(0);
+    Field.HandlePlayerEnterZone(QueuedPlayer, TEST_ZONE_ID);
+
+    ASSERT_EQ(BattlefieldQueueCapture::Packets.size(), 2u);
+    EXPECT_EQ(BattlefieldQueueCapture::Packets[0].GetOpcode(), SMSG_BATTLEFIELD_MGR_QUEUE_INVITE);
+    WorldPacket& pending = BattlefieldQueueCapture::Packets[1];
+    ASSERT_EQ(pending.GetOpcode(), SMSG_BATTLEFIELD_MGR_EJECT_PENDING);
+    ASSERT_EQ(pending.size(), 5u);
+    EXPECT_EQ(pending.read<uint32>(), TEST_BATTLE_ID);
+    EXPECT_EQ(pending.read<uint8>(), 0u);
+
+    Field.InvitePlayersInZoneToWar();
+    EXPECT_EQ(BattlefieldQueueCapture::Packets.size(), 2u);
+
+    Field.SetWarTime(false);
+    Field.HandlePlayerEnterZone(QueuedPlayer, TEST_ZONE_ID);
+    BattlefieldQueueCapture::Packets.clear();
+    Field.SetWarTime(true);
+    Field.InvitePlayersInZoneToWar();
+    ASSERT_EQ(BattlefieldQueueCapture::Packets.size(), 1u);
+    EXPECT_EQ(BattlefieldQueueCapture::Packets[0].GetOpcode(), SMSG_BATTLEFIELD_MGR_EJECT_PENDING);
+
+    Field.InvitePlayersInZoneToWar();
+    EXPECT_EQ(BattlefieldQueueCapture::Packets.size(), 1u);
+
+    // The teleport is refused here, as the test has no kick position
+    QueuedPlayer->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+    Field.KickPlayerFromBattlefield(QueuedPlayer->GetGUID());
+    EXPECT_EQ(Field.GetPlayersInZoneCount(TEAM_ALLIANCE), 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, LowLevelPlayerIsNotQueuedForAFullBattle)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(0);
+    Field.SetMinLevel(QueuedPlayer->GetLevel() + 1);
+
+    Field.HandlePlayerEnterZone(QueuedPlayer, TEST_ZONE_ID);
+    Field.InvitePlayersInZoneToWar();
+    EXPECT_TRUE(BattlefieldQueueCapture::Packets.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, EndOfTheBattleClosesOpenInvites)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    TeamId const team = QueuedPlayer->GetTeamId();
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetPlayersInWarCount(team), 1u);
+    BattlefieldQueueCapture::Packets.clear();
+
+    Field.EndBattle(true);
+    EXPECT_EQ(Field.GetPlayersInWarCount(team), 0u);
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, DecliningWarInviteFreesSlotAndClosesStatus)
+{
+    Field.SetWarTime(true);
+    Field.SetMaxPlayer(1);
+    TeamId const team = QueuedPlayer->GetTeamId();
+
+    Field.PlayerDeclineInviteToWar(QueuedPlayer);
+    EXPECT_TRUE(BattlefieldQueueCapture::Packets.empty());
+
+    Field.InvitePlayerToWar(QueuedPlayer);
+    ASSERT_EQ(Field.GetPlayersInWarCount(team), 1u);
+    BattlefieldQueueCapture::Packets.clear();
+
+    Field.PlayerDeclineInviteToWar(QueuedPlayer);
+    EXPECT_TRUE(Field.GetInvitedPlayersMap(team).empty());
+    EXPECT_EQ(Field.GetPlayersInWarCount(team), 0u);
+    ExpectEjected(BF_LEAVE_REASON_CLOSE);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(BattlefieldQueueTest, HearthAndResurrectRevivesDeadPlayerInBattlefield)
+{
+    TestBattlefield& field = GetRegisteredBattlefield();
+    field.ToggleBattlefield(true);
+    sBattlefieldMgr->AddZone(TEST_ZONE_ID, &field);
+
+    QueuedPlayer->SetZoneAndAreaForTest(TEST_ZONE_ID, TEST_ZONE_ID);
+    QueuedPlayer->m_homebindMapId = 0;
+    QueuedPlayer->m_homebindX = 10.0f;
+    QueuedPlayer->m_homebindY = 20.0f;
+    QueuedPlayer->m_homebindZ = 30.0f;
+    QueuedPlayer->SetMaxHealth(1000);
+    QueuedPlayer->SetHealth(1);
+    QueuedPlayer->setDeathState(DeathState::Dead);
+    QueuedPlayer->SetPlayerFlag(PLAYER_FLAGS_GHOST);
+
+    WorldPacket data(CMSG_HEARTH_AND_RESURRECT, 0);
+    QueuedPlayer->GetSession()->HandleHearthAndResurrect(data);
+    EXPECT_TRUE(QueuedPlayer->IsAlive());
+    EXPECT_EQ(QueuedPlayer->GetHealth(), 1000u);
+    EXPECT_TRUE(QueuedPlayer->IsBeingTeleportedNear());
+
+    QueuedPlayer->SetHealth(500);
+    QueuedPlayer->GetSession()->HandleHearthAndResurrect(data);
+    EXPECT_TRUE(QueuedPlayer->IsAlive());
+    EXPECT_EQ(QueuedPlayer->GetHealth(), 500u);
 }

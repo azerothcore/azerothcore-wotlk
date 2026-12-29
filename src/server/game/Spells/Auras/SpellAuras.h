@@ -40,6 +40,7 @@ class AuraApplication
     friend void Unit::_ApplyAura(AuraApplication* aurApp, uint8 effMask);
     friend void Unit::_UnapplyAura(AuraApplicationMap::iterator& i, AuraRemoveMode removeMode);
     friend void Unit::_ApplyAuraEffect(Aura* aura, uint8 effIndex);
+    friend void Unit::ModifyAuraState(AuraStateType flag, bool apply);
     friend void Unit::RemoveAura(AuraApplication* aurApp, AuraRemoveMode mode);
     friend AuraApplication* Unit::_CreateAuraApplication(Aura* aura, uint8 effMask);
 private:
@@ -50,6 +51,7 @@ private:
     uint8 _flags;                                  // Aura info flag
     uint8 _effectsToApply;                         // Used only at spell hit to determine which effect should be applied
     bool _needClientUpdate: 1;
+    bool _isApplied: 1;
 
     // xinef: stacking
     uint8 _disableMask;
@@ -75,7 +77,12 @@ public:
     void SetRemoveMode(AuraRemoveMode mode) { _removeMode = mode; }
     AuraRemoveMode GetRemoveMode() const {return _removeMode;}
 
-    void SetNeedClientUpdate() { _needClientUpdate = true;}
+    void SetNeedClientUpdate()
+    {
+        _needClientUpdate = true;
+        if (_slot < MAX_AURAS && _target->GetVisibleAura(_slot) == this)
+            _target->SetVisibleAuraUpdate(_slot);
+    }
     bool IsNeedClientUpdate() const { return _needClientUpdate;}
     // Flags as the client reads them (also in party aura lists): there AFLAG_POSITIVE means "can be cancelled"
     uint8 GetClientFlags() const;
@@ -91,6 +98,7 @@ public:
 class Aura
 {
     friend class AuraChargeResetTest;
+    friend class AuraEffect;
     friend Aura* Unit::_TryStackingOrRefreshingExistingAura(SpellInfo const* newAura, uint8 effMask, Unit* caster, int32* baseAmount, Item* castItem, ObjectGuid casterGUID, bool noPeriodicReset);
 public:
     typedef std::map<ObjectGuid, AuraApplication*> ApplicationMap;
@@ -168,6 +176,7 @@ public:
     bool IsRemovedOnShapeLost(Unit* target) const;
     bool CanBeSaved() const;
     bool IsRemoved() const { return m_isRemoved; }
+    [[nodiscard]] bool IsChanneled() const { return Channeled; }
     bool CanBeSentToClient() const;
     // Single cast aura helpers
     bool IsSingleTarget() const {return m_isSingleTarget; }
@@ -262,6 +271,14 @@ private:
     bool DelaysChargeDrop(SpellProcEntry const* procEntry) const;
     void SetPendingDropTime(Spell const* consumingSpell);
     void DropPendingCharges();
+    void _SetPeriodicEffect(uint8 effIndex, bool isPeriodic)
+    {
+        ASSERT(effIndex < MAX_SPELL_EFFECTS);
+        if (isPeriodic)
+            PeriodicEffectMask |= (uint8(1) << effIndex);
+        else
+            PeriodicEffectMask &= ~(uint8(1) << effIndex);
+    }
 
 protected:
     SpellInfo const* const m_spellInfo;
@@ -280,13 +297,16 @@ protected:
     uint8 const m_casterLevel;                          // Aura level (store caster level for correct show level dep amount)
     uint8 m_procCharges;                                // Aura charges (0 for infinite)
     uint8 m_stackAmount;                                // Aura stack amount
-
-    AuraEffect* m_effects[3];
-    ApplicationMap m_applications;
+    uint8 PeriodicEffectMask;                           // Bitmask of effects with m_isPeriodic == true
 
     bool m_isRemoved: 1;
     bool m_isSingleTarget: 1;                       // true if it's a single target spell and registered at caster - can change at spell steal for example
     bool m_isUsingCharges: 1;
+    bool Channeled: 1;
+    bool HasRemovedApplications: 1;
+
+    AuraEffect* m_effects[3];
+    ApplicationMap m_applications;
 
     TimePoint m_procCooldown;
 

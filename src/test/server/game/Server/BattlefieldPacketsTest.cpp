@@ -16,7 +16,26 @@
  */
 
 #include "BattlefieldPackets.h"
+#include "Opcodes.h"
+#include "WorldPacket.h"
 #include "gtest/gtest.h"
+
+// cppcheck-suppress syntaxError
+TEST(BattlefieldPacketsTest, EjectPendingWritesEveryField)
+{
+    for (bool remote : { false, true })
+    {
+        WorldPackets::Battlefield::BFMgrEjectPending packet;
+        packet.BattleID = 0x01020304;
+        packet.Remote = remote;
+
+        WorldPacket data(*packet.Write());
+        EXPECT_EQ(data.GetOpcode(), SMSG_BATTLEFIELD_MGR_EJECT_PENDING);
+        ASSERT_EQ(data.size(), 5u);
+        EXPECT_EQ(data.read<uint32>(), 0x01020304u);
+        EXPECT_EQ(data.read<uint8>(), remote ? 1u : 0u);
+    }
+}
 
 // cppcheck-suppress syntaxError
 TEST(BattlefieldPacketsTest, QueueInviteWritesEveryField)

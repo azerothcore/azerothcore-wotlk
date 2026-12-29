@@ -61,7 +61,13 @@ public:
     GraveyardStruct const* GetClosestGraveyard(Player* player, TeamId teamId, bool nearCorpse = false,
         bool callHook = true);
     GraveyardStruct const* GetClosestGraveyard(uint32 mapId, float x, float y, float z, TeamId teamId,
-        uint32 areaId, uint32 zoneId, bool isDeathKnight);
+        uint32 areaId, uint32 zoneId);
+    // Kept for modules, the class makes no difference
+    GraveyardStruct const* GetClosestGraveyard(uint32 mapId, float x, float y, float z, TeamId teamId,
+        uint32 areaId, uint32 zoneId, bool /*isDeathKnight*/)
+    {
+        return GetClosestGraveyard(mapId, x, y, z, teamId, areaId, zoneId);
+    }
     GraveyardData const* FindGraveyardData(uint32 id, uint32 zone);
     GraveyardContainer const& GetGraveyardData() const { return _graveyardStore; }
     bool AddGraveyardLink(uint32 id, uint32 zoneId, TeamId teamId, bool persist = true);

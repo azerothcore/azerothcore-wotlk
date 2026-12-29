@@ -15,6 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "DBCEnums.h"
+#include "DBCStructure.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -59,6 +61,35 @@ bool CanSwitchToSeat(Unit const* vehicleBase, Unit const* target, int8 seatId)
     return seat != vehicle->Seats.end() && seat->second.IsEmpty() &&
            (seat->second.SeatInfo->m_flags & VEHICLE_SEAT_FLAG_CAN_SWITCH);
 }
+
+int8 GetNextSwitchableEmptySeat(Vehicle const* vehicle, int8 seatId, bool next)
+{
+    auto seat = vehicle->Seats.find(seatId);
+    if (seat == vehicle->Seats.end())
+        return -1;
+
+    do
+    {
+        if (next)
+        {
+            ++seat;
+            if (seat == vehicle->Seats.end())
+                seat = vehicle->Seats.begin();
+        }
+        else
+        {
+            if (seat == vehicle->Seats.begin())
+                seat = vehicle->Seats.end();
+
+            --seat;
+        }
+
+        if (seat->first == seatId)
+            return -1;
+    } while (!seat->second.IsEmpty() || !seat->second.SeatInfo->CanSwitchFromSeat());
+
+    return seat->first;
+}
 }
 
 void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
@@ -88,6 +119,7 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
     if (guid != _player->m_mover->GetGUID())
     {
         recvData.rfinish(); // prevent warnings spam
+        _player->SendOnCancelExpectedVehicleRideAura();
         return;
     }
 
@@ -110,6 +142,7 @@ void WorldSession::HandleDismissControlledVehicle(WorldPacket& recvData)
     {
         LOG_ERROR("network.opcode", "Player {} tried to dismiss vehicle {}, but seatflags {} don't permit leaving it.",
             _player->GetGUID().ToString(), vehicle->GetBase()->GetGUID().ToString(), seat ? seat->m_flags : 0);
+        _player->SendOnCancelExpectedVehicleRideAura();
         return;
     }
 
@@ -127,22 +160,30 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
         return;
     }
 
-    VehicleSeatEntry const* seat = GetPlayer()->GetVehicle()->GetSeatForPassenger(GetPlayer());
+    Vehicle* vehicle = GetPlayer()->GetVehicle();
+    VehicleSeatEntry const* seat = vehicle->GetSeatForPassenger(GetPlayer());
     if (!seat->CanSwitchFromSeat())
     {
         recvData.rfinish();                                // prevent warnings spam
         LOG_ERROR("network.opcode", "HandleChangeSeatsOnControlledVehicle, Opcode: {}, Player {} tried to switch seats but current seatflags {} don't permit that.",
                        recvData.GetOpcode(), GetPlayer()->GetGUID().ToString(), seat->m_flags);
+        if (recvData.GetOpcode() == CMSG_CHANGE_SEATS_ON_CONTROLLED_VEHICLE)
+            GetPlayer()->SendOnCancelExpectedVehicleRideAura();
+
         return;
     }
 
     switch (recvData.GetOpcode())
     {
         case CMSG_REQUEST_VEHICLE_PREV_SEAT:
-            GetPlayer()->ChangeSeat(-1, false);
+            if (int8 nextSeat = GetNextSwitchableEmptySeat(vehicle, GetPlayer()->GetTransSeat(), false); nextSeat >= 0)
+                GetPlayer()->ChangeSeat(nextSeat);
+
             break;
         case CMSG_REQUEST_VEHICLE_NEXT_SEAT:
-            GetPlayer()->ChangeSeat(-1, true);
+            if (int8 nextSeat = GetNextSwitchableEmptySeat(vehicle, GetPlayer()->GetTransSeat(), true); nextSeat >= 0)
+                GetPlayer()->ChangeSeat(nextSeat);
+
             break;
         case CMSG_CHANGE_SEATS_ON_CONTROLLED_VEHICLE:
             {
@@ -153,6 +194,7 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 if (vehicle_base->GetGUID() != guid || vehicle_base != GetPlayer()->m_mover)
                 {
                     recvData.rfinish(); // prevent warnings spam
+                    GetPlayer()->SendOnCancelExpectedVehicleRideAura();
                     return;
                 }
 
@@ -176,16 +218,28 @@ void WorldSession::HandleChangeSeatsOnControlledVehicle(WorldPacket& recvData)
                 recvData >> seatId;
 
                 if (!accessory)
-                    GetPlayer()->ChangeSeat(-1, seatId > 0); // prev/next
+                {
+                    int8 const nextSeat = GetNextSwitchableEmptySeat(vehicle, GetPlayer()->GetTransSeat(), seatId > 0);
+                    if (nextSeat >= 0)
+                        GetPlayer()->ChangeSeat(nextSeat);
+                    else
+                        GetPlayer()->SendOnCancelExpectedVehicleRideAura();
+                }
                 else if (accessory == vehicle_base->GetGUID())
                 {
                     if (CanSwitchToSeat(vehicle_base, vehicle_base, seatId))
                         GetPlayer()->ChangeSeat(seatId);
+                    else
+                        GetPlayer()->SendOnCancelExpectedVehicleRideAura();
                 }
-                else if (Unit* vehUnit = ObjectAccessor::GetUnit(*GetPlayer(), accessory))
+                else
                 {
-                    if (CanSwitchToSeat(vehicle_base, vehUnit, seatId))
+                    Unit* vehUnit = ObjectAccessor::GetUnit(*GetPlayer(), accessory);
+                    if (vehUnit && CanSwitchToSeat(vehicle_base, vehUnit, seatId))
                         vehUnit->HandleSpellClick(GetPlayer(), seatId);
+
+                    if (!vehUnit || GetPlayer()->GetVehicleBase() != vehUnit)
+                        GetPlayer()->SendOnCancelExpectedVehicleRideAura();
                 }
                 break;
             }

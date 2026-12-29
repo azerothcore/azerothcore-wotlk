@@ -32,6 +32,7 @@
 #include "ThreatManager.h"
 #include "UnitDefines.h"
 #include "UnitUtils.h"
+#include "VisibleAuraStorage.h"
 #include <array>
 #include <boost/container/flat_map.hpp>
 #include <functional>
@@ -717,7 +718,7 @@ public:
     typedef std::list<DiminishingReturn> Diminishing;
     typedef GuidUnorderedSet ComboPointHolderSet;
 
-    typedef std::map<uint8, AuraApplication*> VisibleAuraMap;
+    typedef VisibleAuraStorage VisibleAuraMap;
 
     ~Unit() override;
 
@@ -1069,6 +1070,7 @@ public:
     void HandleProcExtraAttackFor(Unit* victim, uint32 count);
     void SetLastExtraAttackSpell(uint32 spellId) { _lastExtraAttackSpell = spellId; }
     [[nodiscard]] uint32 GetLastExtraAttackSpell() const { return _lastExtraAttackSpell; }
+    [[nodiscard]] bool CanProcExtraAttacks(SpellInfo const* spellInfo) const;
     void AddExtraAttacks(uint32 count);
 
     // Combot points system
@@ -1621,16 +1623,12 @@ public:
     int32 GetMaxPositiveAuraModifierByAffectMask(AuraType auratype, SpellInfo const* affectedSpell) const;
     int32 GetMaxNegativeAuraModifierByAffectMask(AuraType auratype, SpellInfo const* affectedSpell) const;
 
-    VisibleAuraMap const* GetVisibleAuras() { return &m_visibleAuras; }
-    AuraApplication* GetVisibleAura(uint8 slot)
-    {
-        VisibleAuraMap::iterator itr = m_visibleAuras.find(slot);
-        if (itr != m_visibleAuras.end())
-            return itr->second;
-        return nullptr;
-    }
-    void SetVisibleAura(uint8 slot, AuraApplication* aur) { m_visibleAuras[slot] = aur; UpdateAuraForGroup(slot);}
-    void RemoveVisibleAura(uint8 slot) { m_visibleAuras.erase(slot); UpdateAuraForGroup(slot);}
+    [[nodiscard]] VisibleAuraMap const* GetVisibleAuras() const { return &m_visibleAuras; }
+    [[nodiscard]] AuraApplication* GetVisibleAura(uint8 slot) const { return m_visibleAuras.Get(slot); }
+    void SetVisibleAura(uint8 slot, AuraApplication* aur);
+    void RemoveVisibleAura(uint8 slot);
+    void SetVisibleAuraUpdate(uint8 slot) { m_visibleAuras.MarkDirty(slot); }
+    void ClearVisibleAuraUpdate(uint8 slot) { m_visibleAuras.ClearDirty(slot); }
 
     void ModifyAuraState(AuraStateType flag, bool apply);
     uint32 BuildAuraStateUpdateForTarget(Unit* target) const;
@@ -1651,7 +1649,7 @@ public:
     void TriggerAurasProcOnEvent(std::list<AuraApplication*>* myProcAuras, std::list<AuraApplication*>* targetProcAuras, Unit* actionTarget, uint32 typeMaskActor, uint32 typeMaskActionTarget, uint32 spellTypeMask, uint32 spellPhaseMask, uint32 hitMask, Spell* spell, DamageInfo* damageInfo, HealInfo* healInfo);
     void TriggerAurasProcOnEvent(ProcEventInfo& eventInfo, AuraApplicationProcContainer& procAuras);
 
-    [[nodiscard]] float GetWeaponProcChance() const;
+    [[nodiscard]] float GetWeaponProcChance(WeaponAttackType attType = BASE_ATTACK) const;
     float GetPPMProcChance(uint32 WeaponSpeed, float PPM,  SpellInfo const* spellProto) const;
 
     /*********************************************************/
@@ -2264,22 +2262,22 @@ protected:
     typedef std::list<DynamicObject*> DynObjectList;
     DynObjectList m_dynObj;
 
+    // Hot spell/aura update state checked every tick in Unit::_UpdateSpells
+    Spell* m_currentSpells[CURRENT_MAX_SPELL];
+    AuraMap m_ownedAuras;
+    VisibleAuraMap m_visibleAuras;
+    AuraList m_removedAuras;
     typedef GuidList GameObjectList;
     GameObjectList m_gameObj;
-    uint32 m_transform;
-
-    Spell* m_currentSpells[CURRENT_MAX_SPELL];
-
-    AuraMap m_ownedAuras;
-    AuraApplicationMap m_appliedAuras;
-    AuraList m_removedAuras;
-    std::vector<Aura*> m_auraUpdateSnapshot; // _UpdateSpells scratch buffer
-    uint32 m_removedAurasCount;
 
 private:
     ModAuraStorage _modAuras;
 
 protected:
+    AuraApplicationMap m_appliedAuras;
+    uint32 m_transform;
+    uint32 m_removedAurasCount;
+
     AuraList m_scAuras;                        // casted singlecast auras
     AuraApplicationList m_interruptableAuras;  // auras which have interrupt mask applied on unit
     AuraStateAurasMap m_auraStateAuras;        // Used for improve performance of aura state checks on aura apply/remove
@@ -2289,7 +2287,6 @@ protected:
     float m_auraPctModifiersGroup[UNIT_MOD_END][MODIFIER_TYPE_PCT_END];
     float m_weaponDamage[MAX_ATTACK][MAX_WEAPON_DAMAGE_RANGE][MAX_ITEM_PROTO_DAMAGES];
     bool m_canModifyStats;
-    VisibleAuraMap m_visibleAuras;
 
     float m_speed_rate[MAX_MOVE_TYPE];
 

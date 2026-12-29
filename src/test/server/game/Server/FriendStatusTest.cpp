@@ -632,3 +632,57 @@ TEST_F(FriendStatusTest, AddAndRemoveFriendUpdateBroadcastIndexAndSkipGMAccount)
     gmFriend->UpdateZone(1519, 1519);
     EXPECT_TRUE(FindPackets(lister->GetSession(), SMSG_FRIEND_STATUS).empty());
 }
+
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, GMAccountLoginAndLogoutDoNotBroadcastFriendStatus)
+{
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST)).WillByDefault(Return(SEC_ADMINISTRATOR));
+
+    TestPlayer* playerLister = CreateSocialTestPlayer(9277, "GmListerPlr", 1017, 0, false, SEC_PLAYER);
+    TestPlayer* gmLister = CreateSocialTestPlayer(9278, "GmListerGm", 1018, 0, false, SEC_GAMEMASTER);
+    TestPlayer* gmTarget = CreateSocialTestPlayer(9279, "GmTarget", 1019, 0, false, SEC_GAMEMASTER);
+
+    playerLister->GetSocial()->SetSocialEntryForTest(gmTarget->GetGUID(), SOCIAL_FLAG_FRIEND, "");
+    gmLister->GetSocial()->SetSocialEntryForTest(gmTarget->GetGUID(), SOCIAL_FLAG_FRIEND, "");
+
+    FriendStatusCapture::Sent.clear();
+    sSocialMgr->SendFriendStatus(gmTarget, FRIEND_ONLINE, gmTarget->GetGUID(), true);
+    EXPECT_TRUE(FindPackets(playerLister->GetSession(), SMSG_FRIEND_STATUS).empty());
+    EXPECT_TRUE(FindPackets(gmLister->GetSession(), SMSG_FRIEND_STATUS).empty());
+
+    FriendStatusCapture::Sent.clear();
+    sSocialMgr->SendFriendStatus(gmTarget, FRIEND_OFFLINE, gmTarget->GetGUID(), true);
+    EXPECT_TRUE(FindPackets(playerLister->GetSession(), SMSG_FRIEND_STATUS).empty());
+    EXPECT_TRUE(FindPackets(gmLister->GetSession(), SMSG_FRIEND_STATUS).empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(FriendStatusTest, AddHiddenModeratorFriendSendsAddedOffline)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_ALLOW_GM_FRIEND)).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST)).WillByDefault(Return(SEC_PLAYER));
+    Viewer->setTeamId(TEAM_ALLIANCE);
+
+    TestPlayer* modFriend = CreateSocialTestPlayer(9280, "Hiddenmod", 1020, 0, false, SEC_MODERATOR);
+    RegisterCharacterCache(modFriend->GetGUID(), 1020, "Hiddenmod", RACE_HUMAN);
+
+    FriendStatusCapture::Sent.clear();
+    WorldPacket recv(CMSG_ADD_FRIEND, 32);
+    recv << std::string("Hiddenmod") << std::string("mod note");
+
+    Viewer->GetSession()->HandleAddFriendOpcode(recv);
+
+    auto const pkts = FindPackets(Viewer->GetSession(), SMSG_FRIEND_STATUS);
+    ASSERT_EQ(pkts.size(), 1u);
+
+    WorldPacket response(pkts[0].Packet);
+    uint8 status = 0;
+    ObjectGuid guid;
+    std::string note;
+    response >> status >> guid >> note;
+
+    EXPECT_EQ(status, uint8(FRIEND_ADDED_OFFLINE));
+    EXPECT_EQ(guid, modFriend->GetGUID());
+    EXPECT_EQ(note, "mod note");
+    EXPECT_EQ(response.rpos(), response.size());
+}
