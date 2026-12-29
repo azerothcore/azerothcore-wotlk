@@ -23,6 +23,7 @@
 #include "MMapMgr.h"
 #include "MapDefines.h"
 #include "MoveSplineInitArgs.h"
+#include "Optional.h"
 #include "SharedDefines.h"
 #include <G3D/Vector3.h>
 
@@ -81,11 +82,13 @@ class PathGenerator
         void SetUseStraightPath(bool useStraightPath) { _useStraightPath = useStraightPath; }
         void SetPathLengthLimit(float distance) { _pointPathLimit = std::min<uint32>(uint32(distance/SMOOTH_PATH_STEP_SIZE), MAX_POINT_PATH_LENGTH); }
         void SetUseRaycast(bool useRaycast) { _useRaycast = useRaycast; }
+        void SetSkipStartNormalization(bool skip) { _skipStartNormalization = skip; }
 
         // result getters
         [[nodiscard]] G3D::Vector3 const& GetStartPosition() const { return _startPosition; }
         [[nodiscard]] G3D::Vector3 const& GetEndPosition() const { return _endPosition; }
         [[nodiscard]] G3D::Vector3 const& GetActualEndPosition() const { return _actualEndPosition; }
+        [[nodiscard]] Optional<float> GetEndGroundZ() const { return _endGroundZ; }
 
         [[nodiscard]] Movement::PointsArray const& GetPath() const { return _pathPoints; }
 
@@ -124,12 +127,15 @@ class PathGenerator
         void Clear()
         {
             _polyLength = 0;
+            _corridorReuseCount = 0;
+            _endGroundZ.reset();
             _pathPoints.clear();
         }
 
     private:
         dtPolyRef _pathPolyRefs[MAX_PATH_LENGTH];   // array of detour polygon references
         uint32 _polyLength;                         // number of polygons in the path
+        uint8 _corridorReuseCount;                  // consecutive suffix-stitch reuses since last full findPath
 
         Movement::PointsArray _pathPoints;  // our actual (x,y,z) path to the target
         PathType _type;                     // tells what kind of path this is
@@ -139,6 +145,8 @@ class PathGenerator
         bool _slopeCheck;       // when set, it skips paths with too high slopes (doesn't work with _useStraightPath)
         uint32 _pointPathLimit; // limit point path size; min(this, MAX_POINT_PATH_LENGTH)
         bool _useRaycast;       // use raycast if true for a straight line path
+        bool _skipStartNormalization; // skip start-point Z normalization when only the end point is used
+        Optional<float> _endGroundZ;  // groundZ captured while normalizing _pathPoints.back()
 
         G3D::Vector3 _startPosition;        // {x, y, z} of current location
         G3D::Vector3 _endPosition;          // {x, y, z} of the destination
@@ -163,7 +171,7 @@ class PathGenerator
         dtPolyRef GetPolyByLocation(float const* Point, float* Distance) const;
         [[nodiscard]] bool HaveTile(G3D::Vector3 const& p) const;
 
-        void BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 const& endPos);
+        void BuildPolyPath(G3D::Vector3 const& startPos, G3D::Vector3 const& endPos, bool allowPrefixReuse = true);
         void BuildPointPath(float const* startPoint, float const* endPoint);
         void BuildShortcut();
 

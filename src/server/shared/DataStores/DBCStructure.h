@@ -614,6 +614,14 @@ struct BattlemasterListEntry
     //uint32 SomeLevel;                                     // 31, may be max level
 };
 
+struct CharacterFacialHairStylesEntry
+{
+    uint32 RaceID;                                          // 0
+    uint32 SexID;                                           // 1
+    uint32 VariationID;                                     // 2
+    //uint32 Geoset[5];                                     // 3-7
+};
+
 #define MAX_OUTFIT_ITEMS 24
 
 struct CharStartOutfitEntry
@@ -630,8 +638,11 @@ struct CharStartOutfitEntry
 
 enum CharSectionFlags
 {
-    SECTION_FLAG_PLAYER         = 0x01,
-    SECTION_FLAG_DEATH_KNIGHT   = 0x04
+    SECTION_FLAG_PLAYER              = 0x01,
+    SECTION_FLAG_BARBER              = 0x02,
+    SECTION_FLAG_DEATH_KNIGHT        = 0x04,
+    SECTION_FLAG_NPC                 = 0x08,
+    SECTION_FLAG_DEATH_KNIGHT_SHARED = 0x10
 };
 
 enum CharSectionType
@@ -653,6 +664,8 @@ struct CharSectionsEntry
     uint32 Flags;                                           // 7, CharSectionFlags
     uint32 VariationIndex;                                  // 8
     uint32 ColorIndex;                                      // 9
+
+    [[nodiscard]] bool HasFlag(CharSectionFlags flag) const { return (Flags & flag) != 0; }
 };
 
 struct CharTitlesEntry
@@ -766,14 +779,14 @@ struct CreatureDisplayInfoExtraEntry
 {
     //uint32 ID;                                            // 0
     uint32 DisplayRaceID;                                   // 1
-    //uint32 DisplaySexID;                                  // 2
+    uint32 DisplaySexID;                                    // 2
     //uint32 SkinID;                                        // 3
     //uint32 FaceID;                                        // 4
     //uint32 HairStyleID;                                   // 5
     //uint32 HairColorID;                                   // 6
     //uint32 FacialHairID;                                  // 7
     //uint32 NPCItemDisplay[11];                            // 8-18
-    //uint32 Flags;                                         // 19
+    uint32 Flags;                                           // 19
     //char const* BakeName;                                 // 20
 };
 
@@ -787,7 +800,7 @@ struct CreatureFamilyEntry
     uint32  skillLine[2];                                   // 5-6      m_skillLine
     uint32  petFoodMask;                                    // 7        m_petFoodMask
     int32   petTalentType;                                  // 8        m_petTalentType
-    // 9        m_categoryEnumID
+    int32   CategoryEnumID;                                 // 9        m_categoryEnumID
     char const*   Name[16];                                 // 10-25    m_name_lang
     // 26 string flags
     // 27       m_iconFile
@@ -1277,6 +1290,18 @@ struct ItemSetEntry
     uint32    required_skill_value;                         // 52       m_requiredSkillRank
 };
 
+struct LFGDungeonExpansionEntry
+{
+    uint32 ID;                                              // 0
+    uint32 LfgId;                                           // 1
+    uint32 ExpansionLevel;                                  // 2
+    //uint32 RandomId;                                      // 3
+    uint32 HardLevelMin;                                    // 4
+    uint32 HardLevelMax;                                    // 5
+    //uint32 TargetLevelMin;                                // 6
+    //uint32 TargetLevelMax;                                // 7
+};
+
 struct LFGDungeonEntry
 {
     uint32 ID;                                              // 0
@@ -1444,13 +1469,20 @@ struct NamesProfanityEntry
     int32            Language;                              // 2
 };
 
+enum OverrideSpellDataFlags : uint32
+{
+    OVERRIDE_SPELL_DATA_FLAG_ALLOW_ITEMS        = 0x00000001,
+    OVERRIDE_SPELL_DATA_FLAG_ALLOW_ATTACK       = 0x00000002,
+    OVERRIDE_SPELL_DATA_FLAG_ALLOW_OTHER_SPELLS = 0x00000004
+};
+
 #define MAX_OVERRIDE_SPELL 10
 
 struct OverrideSpellDataEntry
 {
     uint32      id;                                         // 0
     uint32      spellId[MAX_OVERRIDE_SPELL];                // 1-10
-    //uint32    flags;                                      // 11
+    uint32      flags;                                      // 11
 };
 
 struct PowerDisplayEntry
@@ -1794,8 +1826,8 @@ struct SpellCastTimesEntry
 {
     uint32    ID;                                           // 0
     int32     CastTime;                                     // 1
-    //float     CastTimePerLevel;                           // 2 unsure / per skill?
-    //int32     MinCastTime;                                // 3 unsure
+    int32     CastTimePerLevel;                             // 2
+    int32     MinCastTime;                                  // 3
 };
 
 struct SpellCategoryEntry
@@ -1969,7 +2001,7 @@ struct TalentEntry
     // uint32 preReqRank[2]                                 // 17-18 not used
     uint32    addToSpellBook;                               // 19  also need disable higest ranks on reset talent tree
     //uint32  requiredSpellID;                              // 20, all 0
-    //uint64  categoryMask[2];                              // 21-22 its a 64 bit mask for pet 1<<m_categoryEnumID in CreatureFamily.dbc
+    std::array<uint32, 2> CategoryMask;                     // 21-22 pet family category bitmask
 };
 
 struct TalentTabEntry

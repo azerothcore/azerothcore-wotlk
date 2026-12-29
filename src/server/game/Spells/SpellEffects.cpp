@@ -63,6 +63,7 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <vector>
@@ -1878,6 +1879,9 @@ void Spell::EffectCreateItem2(SpellEffIndex effIndex)
         player->AutoStoreLoot(m_spellInfo->Id, LootTemplates_Spell, false, nullptr, &storedItems);
         for (uint32 storedItemId : storedItems)
             ExecuteLogEffectCreateItem(effIndex, storedItemId);
+
+        if (!itemId)
+            player->UpdateCraftSkill(m_spellInfo->Id);
     }
     else if (createdItemId)
         ExecuteLogEffectCreateItem(effIndex, createdItemId);
@@ -2319,7 +2323,9 @@ void Spell::EffectSummonChangeItem(SpellEffIndex effIndex)
 
     for (uint8 j = PERM_ENCHANTMENT_SLOT; j <= TEMP_ENCHANTMENT_SLOT; ++j)
         if (m_CastItem->GetEnchantmentId(EnchantmentSlot(j)))
-            pNewItem->SetEnchantment(EnchantmentSlot(j), m_CastItem->GetEnchantmentId(EnchantmentSlot(j)), m_CastItem->GetEnchantmentDuration(EnchantmentSlot(j)), m_CastItem->GetEnchantmentCharges(EnchantmentSlot(j)));
+            pNewItem->SetEnchantment(EnchantmentSlot(j), m_CastItem->GetEnchantmentId(EnchantmentSlot(j)),
+                m_CastItem->GetEnchantmentDuration(EnchantmentSlot(j)),
+                m_CastItem->GetEnchantmentCharges(EnchantmentSlot(j)), player->GetGUID());
 
     if (m_CastItem->GetUInt32Value(ITEM_FIELD_DURABILITY) < m_CastItem->GetUInt32Value(ITEM_FIELD_MAXDURABILITY))
     {
@@ -3419,7 +3425,9 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
 
             OldSummon->SetHealth(OldSummon->GetMaxHealth());
             OldSummon->SetPower(OldSummon->getPowerType(), OldSummon->GetMaxPower(OldSummon->getPowerType()));
-            OldSummon->GetSpellHistory()->ResetAllCooldowns();
+            if (OldSummon->HasSpellHistory())
+                OldSummon->GetSpellHistory()->ResetAllCooldowns();
+
             Unit::AuraApplicationMap& myAuras = OldSummon->GetAppliedAuras();
             for (Unit::AuraApplicationMap::iterator i = myAuras.begin(); i != myAuras.end();)
             {
@@ -3464,7 +3472,9 @@ void Spell::EffectSummonPet(SpellEffIndex effIndex)
     // Reset cooldowns
     if (!owner->IsClass(CLASS_HUNTER, CLASS_CONTEXT_PET))
     {
-        pet->GetSpellHistory()->ResetAllCooldowns();
+        if (pet->HasSpellHistory())
+            pet->GetSpellHistory()->ResetAllCooldowns();
+
         owner->PetSpellInitialize();
     }
 
@@ -3667,9 +3677,6 @@ void Spell::EffectWeaponDmg(SpellEffIndex effIndex)
                 // Stormstrike
                 if (AuraEffect* aurEff = unitCaster->IsScriptOverriden(m_spellInfo, 5634))
                     unitCaster->CastSpell(unitCaster, 38430, true, nullptr, aurEff);
-                // Lava lash damage increased by Flametongue weapon
-                if (unitCaster->GetAuraEffect(SPELL_AURA_DUMMY, SPELLFAMILY_SHAMAN, 688, EFFECT_0))
-                    AddPct(totalDamagePercentMod, 25.0f);
                 break;
             }
         case SPELLFAMILY_DRUID:
@@ -5170,6 +5177,14 @@ void Spell::EffectCharge(SpellEffIndex /*effIndex*/)
     Unit* unitCaster = GetUnitCasterForEffectHandlers();
     if (!unitCaster)
         return;
+
+    if (effectHandleMode == SPELL_EFFECT_HANDLE_LAUNCH)
+    {
+        if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR && unitCaster->IsScriptOverriden(m_spellInfo, 6953))
+            unitCaster->RemoveMovementImpairingAuras(true);
+
+        return;
+    }
 
     if (effectHandleMode == SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
     {

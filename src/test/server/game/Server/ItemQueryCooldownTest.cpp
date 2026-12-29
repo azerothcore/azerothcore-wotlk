@@ -160,8 +160,8 @@ protected:
 };
 }
 
-// Razorthorn Flayer Gland: item (-1, 24, -1), its spell has no category. The client must be told the category the
-// server blocks the item by
+// Razorthorn Flayer Gland: item (-1, 24, -1), its spell has no category. The item's raw fields keep the category
+// while leaving cooldowns unset so the client falls back to the spell's cooldowns
 TEST_F(ItemQueryCooldownTest, ItemCategoryKeptWhenBothCooldownsUnset)
 {
     SetSpell(1500, 0, 2000);
@@ -169,25 +169,26 @@ TEST_F(ItemQueryCooldownTest, ItemCategoryKeptWhenBothCooldownsUnset)
 
     QueryCooldowns q = Query();
     ASSERT_TRUE(q.Found);
-    EXPECT_EQ(q.Cooldown, 1500);
+    EXPECT_EQ(q.Cooldown, -1);
     EXPECT_EQ(q.CategoryId, 24u);
-    EXPECT_EQ(q.CategoryCooldown, 2000);
+    EXPECT_EQ(q.CategoryCooldown, -1);
 
     uint32 categoryId = 0;
     SpellHistory::GetCooldownDurations(_spell, TEST_ITEM_ID, nullptr, &categoryId, nullptr);
     EXPECT_EQ(categoryId, q.CategoryId);
 }
 
-TEST_F(ItemQueryCooldownTest, SpellValuesWhenItemSetsNothing)
+// Hearthstone: item (-1, 0, -1), spell (0, 1176, 1800000). Sending -1/-1 lets the client show the spell's cooldown
+TEST_F(ItemQueryCooldownTest, UnsetCooldownsSentRawWhenItemSetsNothing)
 {
-    SetSpell(1500, 11, 2000);
+    SetSpell(0, 1176, 1800000);
     SetItem(-1, 0, -1);
 
     QueryCooldowns q = Query();
     ASSERT_TRUE(q.Found);
-    EXPECT_EQ(q.Cooldown, 1500);
-    EXPECT_EQ(q.CategoryId, 11u);
-    EXPECT_EQ(q.CategoryCooldown, 2000);
+    EXPECT_EQ(q.Cooldown, -1);
+    EXPECT_EQ(q.CategoryId, 0u);
+    EXPECT_EQ(q.CategoryCooldown, -1);
 }
 
 TEST_F(ItemQueryCooldownTest, ItemValuesAsStoredWhenItemSetsACooldown)
@@ -202,8 +203,8 @@ TEST_F(ItemQueryCooldownTest, ItemValuesAsStoredWhenItemSetsACooldown)
     EXPECT_EQ(q.CategoryCooldown, 180000);
 }
 
-// Only the on-use spell keeps the item's category; the client takes no cooldown from other item spells
-TEST_F(ItemQueryCooldownTest, EquipSpellSendsSpellCategoryWhenBothCooldownsUnset)
+// The item query sends the item's raw fields even for non-on-use spells; SpellHistory still uses the spell's category
+TEST_F(ItemQueryCooldownTest, EquipSpellSendsRawItemValuesWhenBothCooldownsUnset)
 {
     SetSpell(1500, 11, 2000);
     SetItem(-1, 1141, -1);
@@ -211,11 +212,11 @@ TEST_F(ItemQueryCooldownTest, EquipSpellSendsSpellCategoryWhenBothCooldownsUnset
 
     QueryCooldowns q = Query();
     ASSERT_TRUE(q.Found);
-    EXPECT_EQ(q.Cooldown, 1500);
-    EXPECT_EQ(q.CategoryId, 11u);
-    EXPECT_EQ(q.CategoryCooldown, 2000);
+    EXPECT_EQ(q.Cooldown, -1);
+    EXPECT_EQ(q.CategoryId, 1141u);
+    EXPECT_EQ(q.CategoryCooldown, -1);
 
     uint32 categoryId = 0;
     SpellHistory::GetCooldownDurations(_spell, TEST_ITEM_ID, nullptr, &categoryId, nullptr);
-    EXPECT_EQ(categoryId, q.CategoryId);
+    EXPECT_EQ(categoryId, 11u);
 }

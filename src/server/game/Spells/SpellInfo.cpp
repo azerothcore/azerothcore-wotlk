@@ -19,6 +19,7 @@
 #include "Chat.h"
 #include "ConditionMgr.h"
 #include "Corpse.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "LootMgr.h"
@@ -29,6 +30,8 @@
 #include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
+#include <algorithm>
+#include <cmath>
 
 uint32 GetTargetFlagMask(SpellTargetObjectTypes objType)
 {
@@ -136,6 +139,8 @@ uint32 SpellImplicitTargetInfo::GetExplicitTargetMask(bool& srcSet, bool& dstSet
         if (!dstSet)
             targetMask |= TARGET_FLAG_DEST_LOCATION;
     }
+    else if (GetTarget() == TARGET_UNIT_TARGET_MINIPET)
+        targetMask = TARGET_FLAG_UNIT_MINIPET;
     else
     {
         switch (GetReferenceType())
@@ -174,13 +179,12 @@ uint32 SpellImplicitTargetInfo::GetExplicitTargetMask(bool& srcSet, bool& dstSet
                                 targetMask = TARGET_FLAG_UNIT_PARTY;
                                 break;
                             case TARGET_CHECK_RAID:
+                            case TARGET_CHECK_RAID_CLASS:
                                 targetMask = TARGET_FLAG_UNIT_RAID;
                                 break;
                             case TARGET_CHECK_PASSENGER:
                                 targetMask = TARGET_FLAG_UNIT_PASSENGER;
                                 break;
-                            case TARGET_CHECK_RAID_CLASS:
-                                [[fallthrough]];
                             default:
                                 targetMask = TARGET_FLAG_UNIT;
                                 break;
@@ -877,6 +881,7 @@ SpellInfo::SpellInfo(SpellEntry const* spellEntry)
     _isSpellValid = true;
     _isCritCapable = false;
     _requireCooldownInfo = false;
+    _hasSpellGroup = false;
     JumpDistance = 0.0f;
 }
 
@@ -1302,11 +1307,6 @@ bool SpellInfo::IsPositiveEffect(uint8 effIndex) const
     }
 }
 
-bool SpellInfo::IsChanneled() const
-{
-    return (AttributesEx & (SPELL_ATTR1_IS_CHANNELED | SPELL_ATTR1_IS_SELF_CHANNELED));
-}
-
 bool SpellInfo::IsActionAllowedChannel() const
 {
     return IsChanneled() && HasAttribute(SPELL_ATTR5_ALLOW_ACTION_DURING_CHANNEL);
@@ -1474,6 +1474,33 @@ bool SpellInfo::IsAuraExclusiveBySpecificPerCasterWith(SpellInfo const* spellInf
         default:
             return false;
     }
+}
+
+bool SpellInfo::IsAllowedInVehicleSeat(VehicleSeatEntry const* seat) const
+{
+    if (HasAttribute(SPELL_ATTR6_ALLOW_WHILE_RIDING_VEHICLE) || HasAttribute(SPELL_ATTR0_ALLOW_WHILE_MOUNTED))
+        return true;
+
+    uint32 checkMask = 0;
+    for (SpellEffectInfo const& effect : Effects)
+    {
+        if (effect.ApplyAuraName == SPELL_AURA_MOD_SHAPESHIFT)
+        {
+            SpellShapeshiftFormEntry const* shapeShiftEntry = sSpellShapeshiftFormStore.LookupEntry(effect.MiscValue);
+            if (shapeShiftEntry && (shapeShiftEntry->flags1 & SHAPESHIFT_FLAG_STANCE) == 0)
+                checkMask |= VEHICLE_SEAT_FLAG_UNCONTROLLED;
+
+            break;
+        }
+    }
+
+    if (HasAura(SPELL_AURA_MOUNTED))
+        checkMask |= VEHICLE_SEAT_FLAG_CAN_CAST_MOUNT_SPELL;
+
+    if (!checkMask)
+        checkMask = VEHICLE_SEAT_FLAG_CAN_ATTACK;
+
+    return seat && (seat->m_flags & checkMask) == checkMask;
 }
 
 SpellCastResult SpellInfo::CheckShapeshift(uint32 form) const
@@ -1926,7 +1953,7 @@ SpellCastResult SpellInfo::CheckExplicitTarget(WorldObject const* caster, WorldO
                 if (caster->IsValidAssistTarget(unitTarget, this))
                     return SPELL_CAST_OK;
             if (neededTargets & TARGET_FLAG_UNIT_MINIPET)
-                if (unitCaster && unitTarget->GetGUID() == unitCaster->GetCritterGUID())
+                if (unitTarget->GetCreatureType() == CREATURE_TYPE_NON_COMBAT_PET)
                     return SPELL_CAST_OK;
             if (neededTargets & TARGET_FLAG_UNIT_PASSENGER)
                 if (unitCaster && unitTarget->IsOnVehicle(unitCaster))
@@ -2812,6 +2839,42 @@ int32 SpellInfo::GetMaxDuration() const
     return (DurationEntry->Duration[2] == -1) ? -1 : std::abs(DurationEntry->Duration[2]);
 }
 
+namespace
+{
+int32 GetSpellRank(Unit const* caster, SpellInfo const* spellInfo)
+{
+    int32 rank = 0;
+    if (Player const* player = caster->ToPlayer())
+    {
+        uint32 const raceMask = player->getRaceMask();
+        uint32 const classMask = player->getClassMask();
+        SkillLineAbilityMapBounds bounds = sSpellMgr->GetSkillLineAbilityMapBounds(spellInfo->Id);
+        for (auto itr = bounds.first; itr != bounds.second; ++itr)
+        {
+            SkillLineAbilityEntry const* ability = itr->second;
+            if (ability->RaceMask && !(ability->RaceMask & raceMask))
+                continue;
+
+            if (ability->ClassMask && !(ability->ClassMask & classMask))
+                continue;
+
+            if (!player->HasSkill(ability->SkillLine))
+                continue;
+
+            rank = player->GetSkillValue(ability->SkillLine);
+            break;
+        }
+    }
+    else
+        rank = int32(caster->GetLevel()) * 5;
+
+    if (spellInfo->MaxLevel > 0 && rank > int32(spellInfo->MaxLevel) * 5)
+        rank = int32(spellInfo->MaxLevel) * 5;
+
+    return rank;
+}
+}
+
 uint32 SpellInfo::CalcCastTime(WorldObject* caster, Spell* spell) const
 {
     // not all spells have cast time index and this is all is pasiive abilities
@@ -2819,6 +2882,13 @@ uint32 SpellInfo::CalcCastTime(WorldObject* caster, Spell* spell) const
         return 0;
 
     int32 castTime = CastTimeEntry->CastTime;
+    if (CastTimeEntry->CastTimePerLevel)
+        if (Unit const* unitCaster = caster ? caster->ToUnit() : nullptr)
+            castTime += (GetSpellRank(unitCaster, this) / 5 - int32(BaseLevel)) * CastTimeEntry->CastTimePerLevel;
+
+    if (castTime < CastTimeEntry->MinCastTime)
+        castTime = CastTimeEntry->MinCastTime;
+
     if (HasAttribute(SPELL_ATTR0_USES_RANGED_SLOT) && (!IsAutoRepeatRangedSpell()))
         castTime += 500;
 
@@ -2833,10 +2903,6 @@ uint32 SpellInfo::GetMaxTicks() const
     int32 DotDuration = GetDuration();
     if (DotDuration == 0)
         return 1;
-
-    // 200% limit
-    if (DotDuration > 30000)
-        DotDuration = 30000;
 
     for (uint8 x = 0; x < MAX_SPELL_EFFECTS; x++)
     {
@@ -2912,10 +2978,6 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
                 return 0;
         }
     }
-    SpellSchools school = GetFirstSchoolInMask(schoolMask);
-    // Flat mod from caster auras by spell school
-    powerCost += unitCaster->GetInt32Value(static_cast<uint16>(UNIT_FIELD_POWER_COST_MODIFIER) + school);
-
     // Shiv - costs 20 + weaponSpeed*10 energy (apply only to non-triggered spell with energy cost)
     if (AttributesEx4 & SPELL_ATTR4_WEAPON_SPEED_COST_SCALING)
     {
@@ -2936,6 +2998,32 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
         powerCost += (speed + 50) / 100;
     }
 
+    // Flat and percent mods from caster auras by spell school (minimum across all schools in schoolMask)
+    int32 schoolMod = 0;
+    float schoolMul = 0.0f;
+    bool foundSchool = false;
+    for (uint8 i = 0; i < MAX_SPELL_SCHOOL; ++i)
+    {
+        if (!(schoolMask & (1 << i)))
+            continue;
+
+        int32 const mod = unitCaster->GetInt32Value(static_cast<uint16>(UNIT_FIELD_POWER_COST_MODIFIER) + i);
+        float const mul = unitCaster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + i);
+        if (!foundSchool)
+        {
+            schoolMod = mod;
+            schoolMul = mul;
+            foundSchool = true;
+        }
+        else
+        {
+            schoolMod = std::min(schoolMod, mod);
+            schoolMul = std::min(schoolMul, mul);
+        }
+    }
+
+    powerCost = static_cast<int32>(std::lrint(static_cast<float>(powerCost + schoolMod) * (1.0f + schoolMul)));
+
     // Apply cost mod by spell
     if (Player* modOwner = unitCaster->GetSpellModOwner())
         modOwner->ApplySpellMod(Id, SPELLMOD_COST, powerCost, spell);
@@ -2951,10 +3039,9 @@ int32 SpellInfo::CalcPowerCost(WorldObject const* caster, SpellSchoolMask school
         }
     }
 
-    // PCT mod from user auras by school
-    powerCost = int32(powerCost * (1.0f + unitCaster->GetFloatValue(static_cast<uint16>(UNIT_FIELD_POWER_COST_MULTIPLIER) + school)));
     if (powerCost < 0)
         powerCost = 0;
+
     return powerCost;
 }
 

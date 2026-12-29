@@ -17,6 +17,10 @@
 
 #include "Config.h"
 #include "Creature.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
+#include "Item.h"
+#include "ItemTemplate.h"
 #include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
@@ -24,6 +28,8 @@
 #include "SpellAuraEffects.h"
 #include "SpellMgr.h"
 #include "Unit.h"
+#include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 
 inline bool _ModifyUInt32(bool apply, uint32& baseValue, int32& amount)
@@ -241,6 +247,8 @@ bool Player::UpdateAllStats()
     UpdateShieldBlockValue();
     UpdateSpellDamageAndHealingBonus();
     UpdateManaRegen();
+    UpdatePowerRegenFlatModifier(POWER_RAGE);
+    UpdatePowerRegenFlatModifier(POWER_RUNIC_POWER);
     UpdateExpertise(BASE_ATTACK);
     UpdateExpertise(OFF_ATTACK);
     RecalculateRating(CR_ARMOR_PENETRATION);
@@ -445,15 +453,39 @@ void Player::UpdateAttackPowerAndDamage(bool ranged)
                                 if (!proto)
                                     continue;
 
-                                uint32 ap = proto->getFeralBonus();
-                                // Get AP Bonuses from weapon
-                                for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
-                                {
-                                    if (i >= proto->StatsCount)
-                                        break;
+                                ScalingStatDistributionEntry const* ssd = proto->ScalingStatDistribution
+                                    ? sScalingStatDistributionStore.LookupEntry(proto->ScalingStatDistribution)
+                                    : nullptr;
+                                uint32 ssdLevel = GetLevel();
+                                if (ssd && ssdLevel > ssd->MaxLevel)
+                                    ssdLevel = ssd->MaxLevel;
 
-                                    if (proto->ItemStat[i].ItemStatType == ITEM_MOD_ATTACK_POWER)
-                                        ap += proto->ItemStat[i].ItemStatValue;
+                                ScalingStatValuesEntry const* ssv = proto->ScalingStatValue
+                                    ? sScalingStatValuesStore.LookupEntry(ssdLevel)
+                                    : nullptr;
+                                int32 dpsMod = ssv ? int32(ssv->getDPSMod(proto->ScalingStatValue)) : 0;
+                                uint32 ap = proto->getFeralBonus(dpsMod);
+
+                                // Get AP Bonuses from weapon
+                                if (ssv && ssd)
+                                {
+                                    uint32 ssdMult = ssv->getssdMultiplier(proto->ScalingStatValue);
+                                    for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+                                    {
+                                        if (ssd->StatMod[i] == int32(ITEM_MOD_ATTACK_POWER))
+                                            ap += (ssdMult * ssd->Modifier[i]) / 10000;
+                                    }
+                                }
+                                else
+                                {
+                                    for (uint8 i = 0; i < MAX_ITEM_PROTO_STATS; ++i)
+                                    {
+                                        if (i >= proto->StatsCount)
+                                            break;
+
+                                        if (proto->ItemStat[i].ItemStatType == ITEM_MOD_ATTACK_POWER)
+                                            ap += proto->ItemStat[i].ItemStatValue;
+                                    }
                                 }
 
                                 // Get AP Bonuses from weapon spells
@@ -1017,6 +1049,23 @@ void Player::UpdateEnergyRegen()
     SetFloatValue(UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + AsUnderlyingType(POWER_ENERGY), modifier);
 }
 
+void Player::UpdatePowerRegenFlatModifier(Powers power)
+{
+    if (power != POWER_RAGE && power != POWER_RUNIC_POWER)
+        return;
+
+    float const rate = power == POWER_RAGE
+        ? sWorld->getRate(RATE_POWER_RAGE_LOSS)
+        : sWorld->getRate(RATE_POWER_RUNICPOWER_LOSS);
+    float const mult = GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, power);
+    float const flatPerSecond = GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, power) / 5.0f;
+
+    // Client base rates are -12.5 tenths/s out of combat and 0 in combat; Butchery applies in combat only.
+    float const outOfCombatMod = -12.5f * rate * mult + (power == POWER_RAGE ? flatPerSecond : 0.0f) + 12.5f;
+    SetFloatValue(UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER + AsUnderlyingType(power), outOfCombatMod);
+    SetFloatValue(UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + AsUnderlyingType(power), flatPerSecond);
+}
+
 void Player::UpdateRuneRegen(RuneType rune)
 {
     if (rune >= NUM_RUNE_TYPES)
@@ -1126,6 +1175,18 @@ void Creature::UpdateMaxPower(Powers power)
 
     float value  = GetTotalAuraModValue(unitMod);
     SetMaxPower(power, uint32(value));
+}
+
+void Creature::UpdateFocusRegen()
+{
+    float regenPerSecond = 5.0f * sWorld->getRate(RATE_POWER_FOCUS);
+    regenPerSecond *= GetTotalAuraMultiplierByMiscValue(SPELL_AURA_MOD_POWER_REGEN_PERCENT, POWER_FOCUS);
+    regenPerSecond += GetTotalAuraModifierByMiscValue(SPELL_AURA_MOD_POWER_REGEN, POWER_FOCUS) / 5.0f;
+
+    // The client adds its base +5 focus/s in and out of combat.
+    float const modifier = regenPerSecond - 5.0f;
+    SetFloatValue(UNIT_FIELD_POWER_REGEN_FLAT_MODIFIER + AsUnderlyingType(POWER_FOCUS), modifier);
+    SetFloatValue(UNIT_FIELD_POWER_REGEN_INTERRUPTED_FLAT_MODIFIER + AsUnderlyingType(POWER_FOCUS), modifier);
 }
 
 void Creature::UpdateAttackPowerAndDamage(bool ranged)
@@ -1269,6 +1330,9 @@ bool Guardian::UpdateAllStats()
 
     for (uint8 i = POWER_MANA; i < MAX_POWERS; ++i)
         UpdateMaxPower(Powers(i));
+
+    if (getPowerType() == POWER_FOCUS)
+        UpdateFocusRegen();
 
     UpdateAllResistances();
     return true;

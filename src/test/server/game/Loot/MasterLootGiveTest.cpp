@@ -28,6 +28,7 @@
 #include "Opcodes.h"
 #include "ScriptDefines/AllGameObjectScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <utility>
@@ -719,12 +720,21 @@ TEST_F(MasterLootGiveTest, OnlyLootersTakeItemsAndMoney)
         Member->GetSession()->HandleLootMoneyOpcode(moneyPacket);
     };
 
-    takeAll();
+    WorldPacket itemPacket(CMSG_AUTOSTORE_LOOT_ITEM, 1);
+    itemPacket << uint8(0);
+    Member->GetSession()->HandleAutostoreLootItemOpcode(itemPacket);
     EXPECT_FALSE(item.is_looted);
     EXPECT_EQ(Member->GetItemCount(TEST_LOOT_ITEM_ID), 0u);
+    EXPECT_TRUE(Member->GetLootGUID().IsEmpty());
+
+    Member->SetLootGUID(Corpse->GetGUID());
+    WorldPacket moneyPacket(CMSG_LOOT_MONEY, 0);
+    Member->GetSession()->HandleLootMoneyOpcode(moneyPacket);
     EXPECT_EQ(Corpse->loot.gold, 100u);
     EXPECT_EQ(Member->GetMoney(), 0u);
+    EXPECT_TRUE(Member->GetLootGUID().IsEmpty());
 
+    Member->SetLootGUID(Corpse->GetGUID());
     Corpse->loot.AddLooter(Member->GetGUID());
     takeAll();
     EXPECT_TRUE(item.is_looted);

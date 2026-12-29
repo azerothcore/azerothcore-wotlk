@@ -16,6 +16,9 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
+#include "DBCStores.h"
+#include "MotionMaster.h"
+#include "MovementGenerator.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SpellAuraEffects.h"
@@ -43,6 +46,7 @@ namespace
     constexpr uint32 DRAIN_MANA_SPELL_ID   = 5138;
     constexpr uint32 NO_BREAK_DMG_SPELL_ID = 20001;
     constexpr uint32 ARENA_PREP_SPELL_ID   = 32727;
+    constexpr uint32 TEST_MODEL_ID         = 99602;
 
     struct BrokenAuraEntry
     {
@@ -105,6 +109,32 @@ namespace
     class SpellBreakLogTest : public IntegrationTestFixture
     {
     protected:
+        // Fear movement reads the target's collision height and falls back to idle movement when it ends
+        static void SetUpTestSuite()
+        {
+            if (!sMovementGeneratorRegistry->HasItem(IDLE_MOTION_TYPE))
+                (new IdleMovementFactory())->RegisterSelf();
+
+            auto* modelData = new CreatureModelDataEntry{};
+            modelData->Id = TEST_MODEL_ID;
+            modelData->Scale = 1.0f;
+            modelData->CollisionWidth = 1.0f;
+            modelData->CollisionHeight = 2.0f;
+            sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, modelData);
+
+            auto* displayInfo = new CreatureDisplayInfoEntry{};
+            displayInfo->Displayid = TEST_MODEL_ID;
+            displayInfo->ModelId = TEST_MODEL_ID;
+            displayInfo->scale = 1.0f;
+            sCreatureDisplayInfoStore.SetEntry(TEST_MODEL_ID, displayInfo);
+        }
+
+        static void TearDownTestSuite()
+        {
+            sCreatureDisplayInfoStore.SetEntry(TEST_MODEL_ID, nullptr);
+            sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, nullptr);
+        }
+
         void SetUp() override
         {
             IntegrationTestFixture::SetUp();
@@ -191,6 +221,8 @@ namespace
             TestCreature* creature = CreateTestCreature(guidLow, 6, TEST_FACTION_HOSTILE_TO_ALL);
             creature->SetMaxHealth(5000);
             creature->SetHealth(5000);
+            creature->SetDisplayId(TEST_MODEL_ID);
+            creature->SetNativeDisplayId(TEST_MODEL_ID);
             GetTestMap()->GetObjectsStore().Insert<Creature>(creature->GetGUID(), creature);
             if (observer)
                 observer->GetObjectVisibilityContainer().LinkWorldObjectVisibility(creature);
@@ -205,6 +237,8 @@ namespace
             player->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
             player->SetMaxHealth(5000);
             player->SetHealth(5000);
+            player->SetDisplayId(TEST_MODEL_ID);
+            player->SetNativeDisplayId(TEST_MODEL_ID);
             return player;
         }
 

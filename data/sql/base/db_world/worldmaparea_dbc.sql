@@ -42,6 +42,9 @@ CREATE TABLE `worldmaparea_dbc` (
 
 LOCK TABLES `worldmaparea_dbc` WRITE;
 /*!40000 ALTER TABLE `worldmaparea_dbc` DISABLE KEYS */;
+INSERT INTO `worldmaparea_dbc` VALUES
+(1000,530,3479,'TheVeiledSea',-10075,-14570.8,-758.333,-5508.33,1,0,0),
+(1001,530,3455,'TheNorthSea',-4487.5,-9412.5,13568.8,6066.67,0,0,0);
 /*!40000 ALTER TABLE `worldmaparea_dbc` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -53,4 +56,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:40:52
+-- Dump completed on 2026-12-27  1:39:15

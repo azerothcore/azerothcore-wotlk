@@ -16,20 +16,28 @@
  */
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "ByteBuffer.h"
 #include "CreatureAI.h"
+#include "DBCEnums.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
+#include "gtest/gtest.h"
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
 #include "ScriptDefines/MovementHandlerScript.h"
+#include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "SpellAuras.h"
+#include "SpellInfoTestHelper.h"
+#include "SpellMgr.h"
+#include "UpdateData.h"
 #include "Vehicle.h"
+#include "VehicleDefines.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
-#include "SpellInfoTestHelper.h"
-#include "gtest/gtest.h"
 #include <memory>
 #include <vector>
 
@@ -49,8 +57,47 @@ namespace
     constexpr uint32 TEST_EJECT_SEAT_ID = 90150;
     constexpr uint32 TEST_EJECT_VEHICLE_ID = 90151;
     constexpr uint32 TEST_EJECT_CARRIER_ID = 90152;
+    constexpr uint32 TEST_SKIP_VEHICLE_ID = 90155;
+    constexpr uint32 TEST_FIXED_TURRET_VEHICLE_ID = 90158;
+    constexpr uint32 ALLOW_VEHICLE_SPELL_ID = 90159;
+    constexpr uint32 DISALLOWED_VEHICLE_SPELL_ID = 90160;
 
     Position const VehiclePos(10.0f, 20.0f, 30.0f, 1.0f);
+
+    class VehiclePacketSpy : public ServerScript
+    {
+    public:
+        VehiclePacketSpy() : ServerScript("VehicleSeatChecksPacketSpy", { SERVERHOOK_ON_PACKET_SENT }) { }
+
+        void OnPacketSent(WorldSession* /*session*/, WorldPacket const& packet) override
+        {
+            if (!Capturing)
+                return;
+
+            if (packet.GetOpcode() == SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA)
+                ++CancelExpectedRideCount;
+            else if (packet.GetOpcode() == SMSG_CAST_FAILED)
+                ++CastFailedCount;
+        }
+
+        static void Reset(bool capturing)
+        {
+            Capturing = capturing;
+            CancelExpectedRideCount = 0;
+            CastFailedCount = 0;
+        }
+
+        inline static bool Capturing = false;
+        inline static uint32 CancelExpectedRideCount = 0;
+        inline static uint32 CastFailedCount = 0;
+    };
+
+    class MovementBlockCreature : public TestCreature
+    {
+    public:
+        using Object::BuildMovementUpdate;
+        using TestCreature::TestCreature;
+    };
 
     // Counts the spellclicks that reach the creature (Unit::HandleSpellClick asks its AI first) and stops them there.
     class SpellClickSpyAI : public CreatureAI
@@ -142,10 +189,25 @@ namespace
             ejectCarrier->m_seatID[0] = TEST_SWITCH_SEAT_ID;
             ejectCarrier->m_seatID[1] = TEST_EJECT_SEAT_ID;
             sVehicleStore.SetEntry(TEST_EJECT_CARRIER_ID, ejectCarrier);
+
+            auto* skipVehicle = new VehicleEntry{};
+            skipVehicle->m_ID = TEST_SKIP_VEHICLE_ID;
+            skipVehicle->m_seatID[0] = TEST_SWITCH_SEAT_ID;
+            skipVehicle->m_seatID[1] = TEST_LOCKED_SEAT_ID;
+            skipVehicle->m_seatID[2] = TEST_SWITCH_SEAT_ID;
+            sVehicleStore.SetEntry(TEST_SKIP_VEHICLE_ID, skipVehicle);
+
+            auto* fixedTurret = new VehicleEntry{};
+            fixedTurret->m_ID = TEST_FIXED_TURRET_VEHICLE_ID;
+            fixedTurret->m_flags = VEHICLE_FLAG_FIXED_POSITION;
+            fixedTurret->m_seatID[0] = TEST_SWITCH_SEAT_ID;
+            sVehicleStore.SetEntry(TEST_FIXED_TURRET_VEHICLE_ID, fixedTurret);
         }
 
         static void TearDownTestSuite()
         {
+            sVehicleStore.SetEntry(TEST_FIXED_TURRET_VEHICLE_ID, nullptr);
+            sVehicleStore.SetEntry(TEST_SKIP_VEHICLE_ID, nullptr);
             sVehicleStore.SetEntry(TEST_EJECT_CARRIER_ID, nullptr);
             sVehicleStore.SetEntry(TEST_EJECT_VEHICLE_ID, nullptr);
             sVehicleStore.SetEntry(TEST_NO_EXIT_VEHICLE_ID, nullptr);
@@ -161,6 +223,20 @@ namespace
         void SetUp() override
         {
             IntegrationTestFixture::SetUp();
+
+            static VehiclePacketSpy* spy = new VehiclePacketSpy();
+            (void)spy;
+
+            SpellInfo* allowedSpell = SpellInfoBuilder()
+                .WithId(ALLOW_VEHICLE_SPELL_ID)
+                .WithEffect(0, SPELL_EFFECT_DUMMY)
+                .Build();
+            allowedSpell->AttributesEx6 = SPELL_ATTR6_ALLOW_WHILE_RIDING_VEHICLE;
+            sSpellMgr->SetSpellInfoForTest(ALLOW_VEHICLE_SPELL_ID, allowedSpell);
+            sSpellMgr->SetSpellInfoForTest(DISALLOWED_VEHICLE_SPELL_ID, SpellInfoBuilder()
+                .WithId(DISALLOWED_VEHICLE_SPELL_ID)
+                .WithEffect(0, SPELL_EFFECT_DUMMY)
+                .Build());
 
             _durationEntry = {};
             _durationEntry.Duration[0] = -1;
@@ -186,10 +262,16 @@ namespace
 
             _player = CreateSessionPlayer(9861, "Rider");
             _player->Relocate(VehiclePos);
+            uint8 const specMask = uint8(1u << _player->GetActiveSpec());
+            _player->GetSpellMap()[ALLOW_VEHICLE_SPELL_ID] = new PlayerSpell{ PLAYERSPELL_UNCHANGED, true, specMask };
+            _player->GetSpellMap()[DISALLOWED_VEHICLE_SPELL_ID] =
+                new PlayerSpell{ PLAYERSPELL_UNCHANGED, true, specMask };
+            VehiclePacketSpy::Reset(true);
         }
 
         void TearDown() override
         {
+            VehiclePacketSpy::Reset(false);
             if (_player && _player->GetVehicle())
                 _player->_ExitVehicle();
 
@@ -213,6 +295,8 @@ namespace
             }
 
             IntegrationTestFixture::TearDown();
+            sSpellMgr->SetSpellInfoForTest(ALLOW_VEHICLE_SPELL_ID, nullptr);
+            sSpellMgr->SetSpellInfoForTest(DISALLOWED_VEHICLE_SPELL_ID, nullptr);
         }
 
         TestPlayer* CreateSessionPlayer(ObjectGuid::LowType guidLow, std::string const& name)
@@ -585,4 +669,86 @@ TEST_F(VehicleSeatChecksTest, CreatureVehicleHasDbcTurnAndPitchRate)
     ASSERT_TRUE(_player->CreateVehicleKit(TEST_EJECT_CARRIER_ID, 0));
     EXPECT_FLOAT_EQ(_player->GetSpeed(MOVE_TURN_RATE), playerTurnRate);
     _player->RemoveVehicleKit();
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, DriverCastsAllowedOwnSpellWithoutCanAttackSeat)
+{
+    TestCreature* vehicle = SpawnVehicle(9881, TEST_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+    Drive(vehicle);
+    VehiclePacketSpy::Reset(true);
+
+    WorldPacket allowed(CMSG_CAST_SPELL, 10);
+    allowed << uint8(1) << ALLOW_VEHICLE_SPELL_ID << uint8(0) << uint32(TARGET_FLAG_NONE);
+    _player->GetSession()->HandleCastSpellOpcode(allowed);
+    EXPECT_EQ(VehiclePacketSpy::CastFailedCount, 0u);
+
+    WorldPacket blocked(CMSG_CAST_SPELL, 10);
+    blocked << uint8(2) << DISALLOWED_VEHICLE_SPELL_ID << uint8(0) << uint32(TARGET_FLAG_NONE);
+    _player->GetSession()->HandleCastSpellOpcode(blocked);
+    EXPECT_EQ(VehiclePacketSpy::CastFailedCount, 1u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, NextSeatSkipsSeatsWithoutCanSwitchFlag)
+{
+    TestCreature* vehicle = SpawnVehicle(9884, TEST_SKIP_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+    Drive(vehicle);
+
+    SendChangeSeats(vehicle, MOVEMENTFLAG_NONE, ObjectGuid::Empty, 1);
+    EXPECT_EQ(vehicle->GetVehicleKit()->GetPassenger(1), nullptr);
+    EXPECT_EQ(vehicle->GetVehicleKit()->GetPassenger(2), _player);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, RefusedDriverRequestsSendCancelExpectedRideAura)
+{
+    TestCreature* vehicle = SpawnVehicle(9885, TEST_NO_EXIT_VEHICLE_ID, VehiclePos);
+    Board(_player, vehicle, 0);
+    Drive(vehicle);
+    VehiclePacketSpy::Reset(true);
+
+    SendChangeSeats(vehicle, MOVEMENTFLAG_NONE, ObjectGuid::Empty, 1);
+    EXPECT_EQ(VehiclePacketSpy::CancelExpectedRideCount, 1u);
+
+    SendChangeSeats(vehicle, MOVEMENTFLAG_NONE, vehicle->GetGUID(), 1);
+    EXPECT_EQ(VehiclePacketSpy::CancelExpectedRideCount, 2u);
+
+    SendDismiss(vehicle->GetGUID(), vehicle);
+    EXPECT_EQ(VehiclePacketSpy::CancelExpectedRideCount, 3u);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(VehicleSeatChecksTest, FixedPositionTurretSendsHomeOrientationInVehicleBlock)
+{
+    MovementBlockCreature turret;
+    turret.ForceInitValues(9886, TEST_VEHICLE_ENTRY);
+    turret.SetTestMap(GetTestMap());
+    turret.SetUInt32Value(UNIT_FIELD_DISPLAYID, TEST_DISPLAY_ID);
+    ASSERT_TRUE(turret.CreateVehicleKit(TEST_FIXED_TURRET_VEHICLE_ID, TEST_VEHICLE_ENTRY));
+    turret.SetHomePosition(10.0f, 20.0f, 30.0f, 1.25f);
+    turret.SetOrientation(2.40f);
+
+    ByteBuffer worldBuf;
+    turret.BuildMovementUpdate(&worldBuf, UPDATEFLAG_VEHICLE);
+    uint16 updateFlags = 0;
+    uint32 vehicleId = 0;
+    float orientation = 0.0f;
+    worldBuf >> updateFlags >> vehicleId >> orientation;
+    EXPECT_EQ(updateFlags, UPDATEFLAG_VEHICLE);
+    EXPECT_EQ(vehicleId, TEST_FIXED_TURRET_VEHICLE_ID);
+    EXPECT_FLOAT_EQ(orientation, 1.25f);
+
+    turret.AddUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
+    turret.m_movementInfo.transport.guid = ObjectGuid::Create<HighGuid::Mo_Transport>(1);
+    turret.SetTransportHomePosition(1.0f, 2.0f, 3.0f, 0.75f);
+    turret.m_movementInfo.transport.pos.Relocate(1.0f, 2.0f, 3.0f, 2.10f);
+
+    ByteBuffer transBuf;
+    turret.BuildMovementUpdate(&transBuf, UPDATEFLAG_VEHICLE);
+    transBuf >> updateFlags >> vehicleId >> orientation;
+    EXPECT_FLOAT_EQ(orientation, 0.75f);
+    turret.RemoveVehicleKit();
 }

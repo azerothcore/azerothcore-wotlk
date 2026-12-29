@@ -16,7 +16,12 @@
  */
 
 #include "SpellPackets.h"
+#include "ObjectGuid.h"
+#include "Opcodes.h"
+#include "Position.h"
+#include "WorldPacket.h"
 #include "gtest/gtest.h"
+#include <array>
 
 // SMSG_RESUME_CAST_BAR: the client reads packed caster guid, packed target guid, uint32 spell, uint32 time left and
 // uint32 total time, and draws the bar from (now + time left - total time) to (now + time left).
@@ -99,5 +104,75 @@ TEST(SpellPacketsTest, NotifyDestLocSpellCastWritesExpectedLayout)
     EXPECT_EQ(read.read<uint8>(), 9u);
     EXPECT_EQ(read.read<uint16>(), 0u);
     EXPECT_EQ(read.read<uint32>(), 0u);
+    EXPECT_EQ(read.rpos(), read.size());
+}
+
+// SMSG_MIRRORIMAGE_DATA with RaceID == 0: 13 bytes (guid, display id, zero race) and no trailing player fields.
+TEST(SpellPacketsTest, MirrorImageDataWritesShortLayoutWhenRaceIsZero)
+{
+    ObjectGuid const unitGuid = ObjectGuid::Create<HighGuid::Unit>(31216, 77);
+
+    WorldPackets::Spells::MirrorImageData packet;
+    packet.UnitGUID = unitGuid;
+    packet.DisplayID = 4620;
+    packet.RaceID = 0;
+    packet.Gender = 1;
+    packet.ClassID = 8;
+    packet.GuildID = 999;
+    packet.ItemDisplayIDs[0] = 12345;
+    WorldPacket const* data = packet.Write();
+
+    ASSERT_EQ(data->GetOpcode(), SMSG_MIRRORIMAGE_DATA);
+    ASSERT_EQ(data->size(), 13u);
+
+    WorldPacket read(*data);
+    EXPECT_EQ(read.read<ObjectGuid>(), unitGuid);
+    EXPECT_EQ(read.read<uint32>(), 4620u);
+    EXPECT_EQ(read.read<uint8>(), 0u);
+    EXPECT_EQ(read.rpos(), read.size());
+}
+
+// SMSG_MIRRORIMAGE_DATA with RaceID != 0: 68 bytes (guid, display id, appearance, guild id, and 11 visible item slots).
+TEST(SpellPacketsTest, MirrorImageDataWritesFullPlayerLayoutWhenRaceIsNonZero)
+{
+    ObjectGuid const unitGuid = ObjectGuid::Create<HighGuid::Unit>(31216, 88);
+    std::array<uint32, WorldPackets::Spells::MirrorImageData::VisibleItemCount> const expectedItems =
+    {
+        101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111
+    };
+
+    WorldPackets::Spells::MirrorImageData packet;
+    packet.UnitGUID = unitGuid;
+    packet.DisplayID = 20581;
+    packet.RaceID = 7;
+    packet.Gender = 1;
+    packet.ClassID = 8;
+    packet.SkinColor = 2;
+    packet.Face = 3;
+    packet.HairStyle = 4;
+    packet.HairColor = 5;
+    packet.FacialHair = 6;
+    packet.GuildID = 4242;
+    packet.ItemDisplayIDs = expectedItems;
+    WorldPacket const* data = packet.Write();
+
+    ASSERT_EQ(data->GetOpcode(), SMSG_MIRRORIMAGE_DATA);
+    ASSERT_EQ(data->size(), 68u);
+
+    WorldPacket read(*data);
+    EXPECT_EQ(read.read<ObjectGuid>(), unitGuid);
+    EXPECT_EQ(read.read<uint32>(), 20581u);
+    EXPECT_EQ(read.read<uint8>(), 7u);
+    EXPECT_EQ(read.read<uint8>(), 1u);
+    EXPECT_EQ(read.read<uint8>(), 8u);
+    EXPECT_EQ(read.read<uint8>(), 2u);
+    EXPECT_EQ(read.read<uint8>(), 3u);
+    EXPECT_EQ(read.read<uint8>(), 4u);
+    EXPECT_EQ(read.read<uint8>(), 5u);
+    EXPECT_EQ(read.read<uint8>(), 6u);
+    EXPECT_EQ(read.read<uint32>(), 4242u);
+    for (uint32 expectedItem : expectedItems)
+        EXPECT_EQ(read.read<uint32>(), expectedItem);
+
     EXPECT_EQ(read.rpos(), read.size());
 }

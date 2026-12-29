@@ -15,11 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "ScriptMgr.h"
-#include "ScriptDefines/ArenaScript.h"
-#include "ScriptDefines/AllBattlegroundScript.h"
 #include "ArenaTeam.h"
 #include "ObjectGuid.h"
+#include "ScriptDefines/AllBattlegroundScript.h"
+#include "ScriptDefines/ArenaScript.h"
+#include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldMock.h"
 #include "gtest/gtest.h"
 

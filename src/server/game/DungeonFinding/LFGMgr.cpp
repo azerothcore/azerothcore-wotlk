@@ -27,22 +27,88 @@
 #include "Group.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
+#include "Language.h"
 #include "LFGGroupData.h"
 #include "LFGPlayerData.h"
 #include "LFGQueue.h"
-#include "Language.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SocialMgr.h"
 #include "SpellAuras.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
+#include <utility>
 
 namespace lfg
 {
+    namespace
+    {
+        LfgState GetLeaveQueueGroupState(LFGMgr* mgr, ObjectGuid gguid)
+        {
+            LfgState oldState = mgr->GetOldState(gguid);
+            if (oldState == LFG_STATE_DUNGEON || oldState == LFG_STATE_FINISHED_DUNGEON)
+            {
+                Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter());
+                if (group && group->isLFGGroup() && mgr->GetDungeon(gguid))
+                    return oldState;
+            }
+
+            return LFG_STATE_NONE;
+        }
+
+        std::pair<uint8, uint8> GetDungeonLevelRange(LFGDungeonData const& dungeon, uint8 expansion)
+        {
+            if (LFGDungeonExpansionEntry const* expansionEntry = GetLFGDungeonExpansion(dungeon.id, expansion))
+                return std::make_pair(uint8(expansionEntry->HardLevelMin), uint8(expansionEntry->HardLevelMax));
+
+            return std::make_pair(dungeon.minlevel, dungeon.maxlevel);
+        }
+
+        uint32 GetLevelLockStatus(LFGDungeonData const& dungeon, DungeonProgressionRequirements const* ar,
+            uint8 level, uint8 expansion, bool overrideDbcLevel)
+        {
+            if (overrideDbcLevel)
+            {
+                if (ar && ar->levelMin > 0 && ar->levelMin > level)
+                    return LFG_LOCKSTATUS_TOO_LOW_LEVEL;
+
+                if (ar && ar->levelMax > 0 && ar->levelMax < level)
+                    return LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+
+                return 0;
+            }
+
+            auto [minLevel, maxLevel] = GetDungeonLevelRange(dungeon, expansion);
+            if (minLevel > level)
+                return LFG_LOCKSTATUS_TOO_LOW_LEVEL;
+
+            if (maxLevel < level)
+                return LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+
+            return 0;
+        }
+    }
+
+    uint32 GetDungeonRewardXP(Player* player, Quest const* quest)
+    {
+        uint8 level = player->GetLevel();
+        sScriptMgr->OnPlayerBeforeGetLevelForXPGain(player, level);
+        if (level >= player->GetUInt32Value(PLAYER_FIELD_MAX_LEVEL) || player->IsQuestXPPaidAsMoney())
+            return 0;
+
+        return quest->XPValue(level);
+    }
+
+    LfgPlayerRewardData::LfgPlayerRewardData(Player* player, uint32 random, uint32 current, bool _done, Quest const* _quest):
+        rdungeonEntry(random), sdungeonEntry(current), done(_done), quest(_quest),
+        money(player->GetQuestWindowMoney(_quest)), xp(GetDungeonRewardXP(player, _quest)) { }
+
     LFGMgr::LFGMgr(): m_lfgProposalId(1), m_options(sWorld->getIntConfig(CONFIG_LFG_OPTIONSMASK)), m_Testing(sWorld->getBoolConfig(CONFIG_DEBUG_LFG))
     {
         for (uint8 team = 0; team < 2; ++team)
@@ -201,6 +267,7 @@ namespace lfg
     void LFGMgr::ClearDungeonCooldowns()
     {
         DungeonCooldownStore.clear();
+        _dungeonCooldownCleanupTimer = 0;
     }
 
     Seconds LFGMgr::GetDungeonCooldownDuration() const
@@ -392,8 +459,14 @@ namespace lfg
                 }
             }
 
-            // Cleanup expired dungeon cooldowns
-            CleanupDungeonCooldowns();
+            // Cleanup expired dungeon cooldowns periodically (FilterCooldownDungeons checks expiry directly)
+            _dungeonCooldownCleanupTimer += tdiff;
+            if (_dungeonCooldownCleanupTimer >= DUNGEON_COOLDOWN_CLEANUP_INTERVAL)
+            {
+                _dungeonCooldownCleanupTimer = 0;
+                if (!DungeonCooldownStore.empty())
+                    CleanupDungeonCooldowns();
+            }
         }
         else if (task == 1)
         {
@@ -463,6 +536,8 @@ namespace lfg
         bool onlySeasonalBosses = m_options == LFG_OPTION_ENABLE_SEASONAL_BOSSES;
 
         float avgItemLevel = player->GetAverageItemLevelForDF();
+        bool const overrideDbcLevel =
+            sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE);
 
         for (LfgDungeonSet::const_iterator it = dungeons.begin(); it != dungeons.end(); ++it)
         {
@@ -482,10 +557,8 @@ namespace lfg
                 lockData = LFG_LOCKSTATUS_RAID_LOCKED;
             else if (dungeon->difficulty > DUNGEON_DIFFICULTY_NORMAL && (!mapEntry || !mapEntry->IsRaid()) && sInstanceSaveMgr->PlayerIsPermBoundToInstance(player->GetGUID(), dungeon->map, Difficulty(dungeon->difficulty)))
                 lockData = LFG_LOCKSTATUS_RAID_LOCKED;
-            else if ((dungeon->minlevel > level && !sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE)) || (sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE) && ar && ar->levelMin > 0 && ar->levelMin > level))
-                lockData = LFG_LOCKSTATUS_TOO_LOW_LEVEL;
-            else if ((dungeon->maxlevel < level && !sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE)) || (sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE) && ar && ar->levelMax > 0 && ar->levelMax < level))
-                lockData = LFG_LOCKSTATUS_TOO_HIGH_LEVEL;
+            else if (uint32 levelLock = GetLevelLockStatus(*dungeon, ar, level, expansion, overrideDbcLevel))
+                lockData = levelLock;
             else if (dungeon->seasonal && !IsSeasonActive(dungeon->id))
                 lockData = LFG_LOCKSTATUS_NOT_IN_SEASON;
             else if (player->IsClass(CLASS_DEATH_KNIGHT) && !player->IsGameMaster() &&!(player->IsQuestRewarded(13188) || player->IsQuestRewarded(13189)))
@@ -589,6 +662,11 @@ namespace lfg
         bool isContinue = grp && grp->isLFGGroup() && GetState(gguid) != LFG_STATE_FINISHED_DUNGEON;
 
         if (grp && (grp->isBGGroup() || grp->isBFGroup()))
+            return;
+
+        roles = FilterClassRoles(player, roles);
+        // The role check of a group refuses a missing role itself, and its leader needs none in the raid browser
+        if (!grp && !(roles & (PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE)))
             return;
 
         if (!sScriptMgr->OnPlayerCanJoinLfg(player, roles, dungeons, comment))
@@ -893,20 +971,13 @@ namespace lfg
                 {
                     LFGQueue& queue = GetQueue(gguid);
                     queue.RemoveFromQueue(gguid);
-                    uint32 dungeonId = GetDungeon(gguid);
-                    SetState(gguid, LFG_STATE_NONE);
+                    LfgState newState = GetLeaveQueueGroupState(this, gguid);
+                    SetState(gguid, newState);
                     LfgGuidSet const& players = GetPlayers(gguid);
                     for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
                     {
-                        SetState(*it, LFG_STATE_NONE);
+                        SetState(*it, newState);
                         SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
-                    }
-                    if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
-                    {
-                        if (group->isLFGGroup())
-                        {
-                            SetDungeon(gguid, dungeonId);
-                        }
                     }
                 }
                 else
@@ -956,8 +1027,8 @@ namespace lfg
                 SetCanOverrideRBState(guid, true);
                 SetState(guid, LFG_STATE_NONE);
                 SetCanOverrideRBState(guid, false);
-                SendLfgUpdatePlayer(guid, LfgUpdateData(LFG_UPDATETYPE_LEAVE_RAIDBROWSER));
-                SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_LEAVE_RAIDBROWSER));
+                SendLfgUpdatePlayer(guid, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
+                SendLfgUpdateParty(guid, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
                 break;
         }
     }
@@ -1458,11 +1529,12 @@ namespace lfg
         {
             if (GetState(gguid) == LFG_STATE_QUEUED)
             {
-                SetState(gguid, LFG_STATE_NONE);
+                LfgState newState = GetLeaveQueueGroupState(this, gguid);
+                SetState(gguid, newState);
                 LfgGuidSet const& players = GetPlayers(gguid);
                 for (LfgGuidSet::const_iterator it = players.begin(); it != players.end(); ++it)
                 {
-                    SetState(*it, LFG_STATE_NONE);
+                    SetState(*it, newState);
                     SendLfgUpdateParty(*it, LfgUpdateData(LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
                 }
             }
@@ -1547,6 +1619,9 @@ namespace lfg
         LfgRoleCheck& roleCheck = itRoleCheck->second;
         // The first update, from BeginRoleCheck, carries the leader's roles
         bool firstUpdate = roleCheck.state == LFG_ROLECHECK_DEFAULT;
+
+        if (Player* player = guid ? ObjectAccessor::FindConnectedPlayer(guid) : nullptr)
+            roles = FilterClassRoles(player, roles);
 
         if (!guid)
             roleCheck.state = LFG_ROLECHECK_ABORTED;
@@ -1721,6 +1796,23 @@ namespace lfg
         if ((tank + healer + damage) == uint8(groles.size()))
             return (8 * tank + 4 * healer + damage);
         return 0;
+    }
+
+    uint8 LFGMgr::FilterClassRoles(Player const* player, uint8 roles)
+    {
+        constexpr uint32 tankClasses = (1 << (CLASS_WARRIOR - 1)) | (1 << (CLASS_PALADIN - 1))
+            | (1 << (CLASS_DEATH_KNIGHT - 1)) | (1 << (CLASS_DRUID - 1));
+        constexpr uint32 healerClasses = (1 << (CLASS_PALADIN - 1)) | (1 << (CLASS_PRIEST - 1))
+            | (1 << (CLASS_SHAMAN - 1)) | (1 << (CLASS_DRUID - 1));
+
+        roles &= PLAYER_ROLE_LEADER | PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE;
+        if (!(player->getClassMask() & tankClasses))
+            roles &= ~PLAYER_ROLE_TANK;
+
+        if (!(player->getClassMask() & healerClasses))
+            roles &= ~PLAYER_ROLE_HEALER;
+
+        return roles;
     }
 
     /**
@@ -2016,24 +2108,25 @@ namespace lfg
         time_t joinTime = GameTime::GetGameTime().count();
 
         LFGQueue& queue = GetQueue(guid);
-        LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_GROUP_FOUND);
         for (LfgProposalPlayerContainer::const_iterator it = proposal.players.begin(); it != proposal.players.end(); ++it)
         {
             ObjectGuid pguid = it->first;
             ObjectGuid gguid = it->second.group;
-            uint32 dungeonId = (*GetSelectedDungeons(pguid).begin());
+            LfgDungeonSet const& selectedDungeons = GetSelectedDungeons(pguid);
+            uint32 dungeonId = !selectedDungeons.empty() ? *selectedDungeons.begin() : proposal.dungeonId;
             int32 waitTime = -1;
             if (sendUpdate)
                 SendLfgUpdateProposal(pguid, proposal);
 
+            LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_GROUP_FOUND);
             if (gguid)
             {
-                waitTime = int32((joinTime - queue.GetJoinTime(gguid)) / IN_MILLISECONDS);
+                waitTime = int32(joinTime - queue.GetJoinTime(gguid));
                 SendLfgUpdateParty(pguid, updateData);
             }
             else
             {
-                waitTime = int32((joinTime - queue.GetJoinTime(pguid)) / IN_MILLISECONDS);
+                waitTime = int32(joinTime - queue.GetJoinTime(pguid));
                 SendLfgUpdatePlayer(pguid, updateData);
             }
             updateData.updateType = LFG_UPDATETYPE_REMOVED_FROM_QUEUE;
@@ -2245,21 +2338,38 @@ namespace lfg
             return;
 
         boot.votes[guid] = LfgAnswer(accept);
+        CheckBoot(gguid);
+    }
 
-        uint8 votesNum = 0;
+    // Ends the vote once it has passed or cannot pass anymore
+    void LFGMgr::CheckBoot(ObjectGuid gguid)
+    {
+        LfgPlayerBootContainer::iterator itBoot = BootsStore.find(gguid);
+        if (itBoot == BootsStore.end())
+            return;
+
+        LfgPlayerBoot& boot = itBoot->second;
         uint8 agreeNum = 0;
+        uint8 denyNum = 0;
         for (LfgAnswerContainer::const_iterator itVotes = boot.votes.begin(); itVotes != boot.votes.end(); ++itVotes)
         {
-            if (itVotes->second != LFG_ANSWER_PENDING)
+            switch (itVotes->second)
             {
-                ++votesNum;
-                if (itVotes->second == LFG_ANSWER_AGREE)
+                case LFG_ANSWER_PENDING:
+                    break;
+                case LFG_ANSWER_AGREE:
                     ++agreeNum;
+                    break;
+                case LFG_ANSWER_DENY:
+                    ++denyNum;
+                    break;
             }
         }
 
-        // if we don't have enough votes (agree or deny) do nothing
-        if (agreeNum < LFG_GROUP_KICK_VOTES_NEEDED && (votesNum - agreeNum) < LFG_GROUP_KICK_VOTES_NEEDED)
+        // if the vote can still pass and has not passed yet do nothing
+        bool const hasTarget = boot.votes.contains(boot.victim);
+        if (hasTarget && agreeNum < LFG_GROUP_KICK_VOTES_NEEDED &&
+            (boot.votes.size() - denyNum) >= LFG_GROUP_KICK_VOTES_NEEDED)
             return;
 
         // Send update info to all players
@@ -2267,22 +2377,21 @@ namespace lfg
         for (LfgAnswerContainer::const_iterator itVotes = boot.votes.begin(); itVotes != boot.votes.end(); ++itVotes)
         {
             ObjectGuid pguid = itVotes->first;
+            SetState(pguid, LFG_STATE_DUNGEON);
             if (pguid != boot.victim)
-            {
-                SetState(pguid, LFG_STATE_DUNGEON);
                 SendLfgBootProposalUpdate(pguid, boot);
-            }
         }
 
         SetState(gguid, LFG_STATE_DUNGEON);
-        if (agreeNum == LFG_GROUP_KICK_VOTES_NEEDED)           // Vote passed - Kick player
+        ObjectGuid const victim = boot.victim;
+        BootsStore.erase(itBoot);
+        if (hasTarget && agreeNum == LFG_GROUP_KICK_VOTES_NEEDED) // Vote passed - Kick player
         {
             if (Group* group = sGroupMgr->GetGroupByGUID(gguid.GetCounter()))
-                Player::RemoveFromGroup(group, boot.victim, GROUP_REMOVEMETHOD_KICK_LFG);
+                Player::RemoveFromGroup(group, victim, GROUP_REMOVEMETHOD_KICK_LFG);
 
             DecreaseKicksLeft(gguid);
         }
-        BootsStore.erase(itBoot);
     }
 
     /**
@@ -2397,6 +2506,18 @@ namespace lfg
             return;
         }
 
+        // An open kick vote ends with the dungeon. Its result would set the old state again
+        if (auto itBoot = BootsStore.find(gguid); itBoot != BootsStore.end())
+        {
+            LfgPlayerBoot& boot = itBoot->second;
+            boot.inProgress = false;
+            for (auto const& [guid, answer] : boot.votes)
+                if (guid != boot.victim)
+                    SendLfgBootProposalUpdate(guid, boot);
+
+            BootsStore.erase(itBoot);
+        }
+
         SetState(gguid, LFG_STATE_FINISHED_DUNGEON);
         _SaveToDB(gguid); // pussywizard
 
@@ -2470,21 +2591,20 @@ namespace lfg
                 continue;
 
             // if we can take the quest, means that we haven't done this kind of "run", IE: First Heroic Random of Day.
-            if (player->CanRewardQuest(quest, false))
-                player->RewardQuest(quest, 0, nullptr, false, true);
-            else
+            if (!player->CanRewardQuest(quest, false))
             {
                 done = true;
                 quest = sObjectMgr->GetQuestTemplate(reward->otherQuest);
                 if (!quest)
                     continue;
-                // we give reward without informing client (retail does this)
-                player->RewardQuest(quest, 0, nullptr, false, true);
             }
+
+            LfgPlayerRewardData data(player, dungeon->Entry(), GetDungeon(gguid, false), done, quest);
+            // we give reward without informing client (retail does this)
+            player->RewardQuest(quest, 0, nullptr, false, true);
 
             // Give rewards
             LOG_DEBUG("lfg", "LFGMgr::FinishDungeon: [{}] done dungeon {}, {} previously done.", player->GetGUID().ToString(), GetDungeon(gguid), done ? " " : " not");
-            LfgPlayerRewardData data = LfgPlayerRewardData(dungeon->Entry(), GetDungeon(gguid, false), done, quest);
             player->GetSession()->SendLfgPlayerReward(data);
         }
     }
@@ -2726,6 +2846,7 @@ namespace lfg
     void LFGMgr::RemoveGroupData(ObjectGuid guid)
     {
         LOG_DEBUG("lfg", "LFGMgr::RemoveGroupData: [{}]", guid.ToString());
+        BootsStore.erase(guid);
         LfgGroupDataContainer::iterator it = GroupsStore.find(guid);
         if (it == GroupsStore.end())
             return;
@@ -2753,6 +2874,12 @@ namespace lfg
 
     uint8 LFGMgr::RemovePlayerFromGroup(ObjectGuid gguid, ObjectGuid guid)
     {
+        if (auto boot = BootsStore.find(gguid); boot != BootsStore.end())
+        {
+            boot->second.votes.erase(guid);
+            CheckBoot(gguid);
+        }
+
         return GroupsStore[gguid].RemovePlayer(guid);
     }
 
@@ -3016,9 +3143,13 @@ namespace lfg
         for (lfg::LFGDungeonContainer::const_iterator itr = LfgDungeonStore.begin(); itr != LfgDungeonStore.end(); ++itr)
         {
             lfg::LFGDungeonData const& dungeon = itr->second;
-            if ((dungeon.type == lfg::LFG_TYPE_RANDOM || (dungeon.seasonal && sLFGMgr->IsSeasonActive(dungeon.id)))
-                    && dungeon.expansion <= expansion && dungeon.minlevel <= level && level <= dungeon.maxlevel)
-                randomDungeons.insert(dungeon.Entry());
+            if ((dungeon.type == lfg::LFG_TYPE_RANDOM || (dungeon.seasonal && sLFGMgr->IsSeasonActive(dungeon.id))) &&
+                dungeon.expansion <= expansion)
+            {
+                auto [minLevel, maxLevel] = GetDungeonLevelRange(dungeon, expansion);
+                if (minLevel <= level && level <= maxLevel)
+                    randomDungeons.insert(dungeon.Entry());
+            }
         }
         return randomDungeons;
     }

@@ -36,7 +36,7 @@ LOCK TABLES `worldstates` WRITE;
 /*!40000 ALTER TABLE `worldstates` DISABLE KEYS */;
 INSERT INTO `worldstates` VALUES
 (1,0,NULL),
-(2,0,NULL),
+(2,1798331255,NULL),
 (3,0,NULL),
 (4,0,NULL),
 (5,0,NULL),
@@ -86,7 +86,7 @@ INSERT INTO `worldstates` VALUES
 (49,0,NULL),
 (50,0,NULL),
 (51,0,NULL),
-(52,0,NULL),
+(52,1798331255,NULL),
 (53,0,NULL),
 (54,0,NULL),
 (55,0,NULL),
@@ -225,21 +225,21 @@ INSERT INTO `worldstates` VALUES
 (188,0,NULL),
 (189,0,NULL),
 (190,0,NULL),
-(197,0,'Fishing Extravaganza - STV_FISHING_PREV_WIN_TIME'),
-(198,0,'Fishing Extravaganza - STV_FISHING_HAS_WINNER'),
-(199,0,'Fishing Extravaganza - STV_FISHING_ANNOUNCE_EVENT_BEGIN'),
-(200,0,'Fishing Extravaganza - STV_FISHING_ANNOUNCE_POOLS_DESPAN'),
 (3781,8939814,NULL),
 (3801,0,NULL),
 (3802,1,NULL),
 (20001,1454691600,'NextArenaPointDistributionTime'),
-(20002,1780545600,'NextWeeklyQuestResetTime'),
-(20003,1780372800,'NextBGRandomDailyResetTime'),
+(20002,1798693200,'NextWeeklyQuestResetTime'),
+(20003,1798434000,'NextBGRandomDailyResetTime'),
 (20004,0,'cleaning_flags'),
-(20005,1780372800,'NextDailyQuestResetTime'),
-(20006,1780372800,'NextGuildDailyResetTime'),
-(20007,1782878400,'NextMonthlyQuestResetTime'),
-(20008,1780372800,NULL);
+(20005,1798434000,'NextDailyQuestResetTime'),
+(20006,1798434000,'NextGuildDailyResetTime'),
+(20007,1798779600,'NextMonthlyQuestResetTime'),
+(20008,1798434000,NULL),
+(20009,0,'Fishing Extravaganza - STV_FISHING_PREV_WIN_TIME'),
+(20010,0,'Fishing Extravaganza - STV_FISHING_HAS_WINNER'),
+(20011,0,'Fishing Extravaganza - STV_FISHING_ANNOUNCE_EVENT_BEGIN'),
+(20012,0,'Fishing Extravaganza - STV_FISHING_ANNOUNCE_POOLS_DESPAN');
 /*!40000 ALTER TABLE `worldstates` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -251,4 +251,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:41:20
+-- Dump completed on 2026-12-27  1:39:41

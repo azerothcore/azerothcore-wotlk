@@ -1699,13 +1699,13 @@ INSERT INTO `achievement_criteria_data` VALUES
 (10069,12,1,0,''),
 (10072,12,1,0,''),
 (10073,12,0,0,''),
-(10074,11,0,0,'achievement_xt002_nerf_engineering'),
+(10074,11,0,0,'achievement_nerf_engineering'),
 (10074,12,0,0,''),
-(10075,11,0,0,'achievement_xt002_nerf_engineering'),
+(10075,11,0,0,'achievement_nerf_engineering'),
 (10075,12,1,0,''),
-(10077,11,0,0,'achievement_xt002_nerf_gravity_bombs'),
+(10077,11,0,0,'achievement_nerf_gravity_bombs'),
 (10077,12,0,0,''),
-(10079,11,0,0,'achievement_xt002_nerf_gravity_bombs'),
+(10079,11,0,0,'achievement_nerf_gravity_bombs'),
 (10079,12,1,0,''),
 (10080,12,0,0,''),
 (10081,12,1,0,''),
@@ -1752,8 +1752,10 @@ INSERT INTO `achievement_criteria_data` VALUES
 (10219,11,0,0,'achievement_flame_leviathan_orbituary'),
 (10219,12,1,0,''),
 (10220,7,64193,1,''),
+(10220,11,0,0,'achievement_heartbreaker'),
 (10220,12,1,0,''),
 (10221,7,65737,1,''),
+(10221,11,0,0,'achievement_heartbreaker'),
 (10221,12,0,0,''),
 (10223,11,0,0,'achievement_staying_buffed_all_winter_10'),
 (10223,12,0,0,''),
@@ -2864,4 +2866,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:39:26
+-- Dump completed on 2026-12-27  1:37:09

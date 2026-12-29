@@ -164,11 +164,11 @@ class Channel
             if (state) flags |= MEMBER_FLAG_MODERATOR;
             else flags &= ~MEMBER_FLAG_MODERATOR;
         }
-        [[nodiscard]] bool IsMuted() const { return flags & MEMBER_FLAG_MUTED; }
+        [[nodiscard]] bool IsMuted() const { return !HasFlag(MEMBER_FLAG_VOICED); }
         void SetMuted(bool state)
         {
-            if (state) flags |= MEMBER_FLAG_MUTED;
-            else flags &= ~MEMBER_FLAG_MUTED;
+            if (state) flags &= ~MEMBER_FLAG_VOICED;
+            else flags |= MEMBER_FLAG_VOICED;
         }
     private:
         bool _gmStatus = false;
@@ -205,7 +205,7 @@ public:
     void UnsetModerator(Player const* player, std::string const& newname) { SetMode(player, newname, true, false); }
     void SetMute(Player const* player, std::string const& newname) { SetMode(player, newname, false, true); }
     void UnsetMute(Player const* player, std::string const& newname) { SetMode(player, newname, false, false); }
-    void List(Player const* player);
+    void List(Player const* player, bool isDisplay = true);
     void Announce(Player const* player);
     void Say(ObjectGuid guid, std::string const& what, uint32 lang);
     void Invite(Player const* player, std::string const& newp);
@@ -310,6 +310,8 @@ private:
             WorldPacket data;
             MakeModeChange(&data, guid, oldFlag);
             SendToAll(&data);
+
+            FlagsNotify(pinfo.plrPtr);
         }
     }
 

@@ -24,7 +24,14 @@ CREATE TABLE `recovery_item` (
   `Id` int unsigned NOT NULL AUTO_INCREMENT,
   `Guid` int unsigned NOT NULL DEFAULT '0',
   `ItemEntry` int unsigned DEFAULT '0',
+  `ItemGuid` int unsigned NOT NULL DEFAULT '0' COMMENT 'item_instance guid of the lost item',
   `Count` int unsigned NOT NULL DEFAULT '0',
+  `Source` tinyint unsigned NOT NULL DEFAULT '0' COMMENT '0 destroyed, 1 vendored, 2 disenchanted',
+  `Money` int unsigned NOT NULL DEFAULT '0' COMMENT 'Copper paid by the vendor',
+  `RandomPropertyId` int NOT NULL DEFAULT '0',
+  `Enchantments` varchar(512) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '' COMMENT 'Same format as item_instance.enchantments',
+  `CreatorGuid` int unsigned NOT NULL DEFAULT '0',
+  `Bound` tinyint unsigned NOT NULL DEFAULT '0',
   `DeleteDate` int unsigned DEFAULT NULL,
   PRIMARY KEY (`Id`),
   KEY `idx_guid` (`Guid`)
@@ -48,4 +55,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:41:18
+-- Dump completed on 2026-12-27  1:39:40

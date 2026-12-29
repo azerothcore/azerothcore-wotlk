@@ -282,7 +282,7 @@ enum BFLeaveReason
     //BF_LEAVE_REASON_UNK1      = 0x00000002, (not used)
     //BF_LEAVE_REASON_UNK2      = 0x00000004, (not used)
     BF_LEAVE_REASON_EXITED    = 0x00000008,
-    BF_LEAVE_REASON_LOW_LEVEL = 0x00000010,
+    BF_LEAVE_REASON_LOW_LEVEL = 10,
 };
 
 enum ChatRestrictionType
@@ -732,13 +732,7 @@ public:
         else
             m_timeOutTime -= diff;
     }
-    void ResetTimeOutTime(bool onlyActive)
-    {
-        if (GetPlayer())
-            m_timeOutTime = int32(sWorld->getIntConfig(CONFIG_SOCKET_TIMEOUTTIME_ACTIVE));
-        else if (!onlyActive)
-            m_timeOutTime = int32(sWorld->getIntConfig(CONFIG_SOCKET_TIMEOUTTIME));
-    }
+    void ResetTimeOutTime(bool onlyActive);
     bool IsConnectionIdle() const
     {
         return (m_timeOutTime <= 0 && !m_inQueue);
@@ -771,7 +765,7 @@ public:                                                 // opcodes handlers
     void HandlePlayerLoginOpcode(WorldPacket& recvPacket);
     void HandleCharEnum(PreparedQueryResult result);
     void HandlePlayerLoginFromDB(LoginQueryHolder const& holder);
-    void HandlePlayerLoginToCharInWorld(Player* pCurrChar);
+    void HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSession* oldSession = nullptr);
     void HandlePlayerLoginToCharOutOfWorld(Player* pCurrChar);
     void HandleCharFactionOrRaceChange(WorldPacket& recvData);
     void HandleCharFactionOrRaceChangeCallback(std::shared_ptr<CharacterFactionChangeInfo> factionChangeInfo, PreparedQueryResult result);
@@ -1107,7 +1101,8 @@ public:                                                 // opcodes handlers
     //Pet
     void HandlePetAction(WorldPacket& recvData);
     void HandlePetStopAttack(WorldPackets::Pet::PetStopAttack& packet);
-    void HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellid, uint16 flag, ObjectGuid guid2);
+    void HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spellid, uint16 flag, ObjectGuid guid2,
+        bool fromAI = false);
     void HandlePetNameQuery(WorldPacket& recvData);
     void HandlePetSetAction(WorldPacket& recvData);
     void HandlePetAbandon(WorldPackets::Pet::PetAbandon& packet);
@@ -1167,6 +1162,7 @@ public:                                                 // opcodes handlers
     void SendBfInvitePlayerToQueue(uint32 battleId, bool warmup);
     void SendBfQueueInviteResponse(uint32 battleId, uint32 zoneId, bool accepted, bool warmup, bool loggingIn);
     void SendBfEntered(uint32 battleId);
+    void SendBfEjectPending(uint32 battleId, bool remote = false);
     void SendBfLeaveMessage(uint32 battleId, BFLeaveReason reason = BF_LEAVE_REASON_EXITED);
     void HandleBfQueueInviteResponse(WorldPacket& recvData);
     void HandleBfEntryInviteResponse(WorldPacket& recvData);

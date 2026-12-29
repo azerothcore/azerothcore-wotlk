@@ -19,7 +19,9 @@
 #include "DBCStores.h"
 #include "IntegrationTestFixture.h"
 #include "Item.h"
+#include "ItemPackets.h"
 #include "ItemTemplate.h"
+#include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -33,6 +35,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <utility>
 #include <vector>
 
 namespace
@@ -41,6 +44,7 @@ constexpr uint32 TEST_TRADE_ITEM_ENTRY_A = 900401;
 constexpr uint32 TEST_TRADE_ITEM_ENTRY_B = 900402;
 constexpr uint32 TEST_TRADE_UNIQUE_ITEM_ENTRY = 900403;
 constexpr uint32 TEST_TRADE_LIMITCAT_ITEM_ENTRY = 900404;
+constexpr uint32 TEST_TRADE_WRAPPER_ENTRY = 900405;
 constexpr uint32 TEST_TRADE_LIMITCAT_ID = 9004;
 
 struct TradeStatusEvent
@@ -230,6 +234,7 @@ protected:
     {
         IntegrationTestFixture::SetUp();
         TradePacketCapture::EnsureRegistered();
+        CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
 
         _templateA = MakeTradeItemTemplate(TEST_TRADE_ITEM_ENTRY_A, 20);
         _templateB = MakeTradeItemTemplate(TEST_TRADE_ITEM_ENTRY_B, 20);
@@ -237,18 +242,21 @@ protected:
         _templateUnique.MaxCount = 1;
         _templateLimitCat = MakeTradeItemTemplate(TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
         _templateLimitCat.ItemLimitCategory = TEST_TRADE_LIMITCAT_ID;
+        _templateWrapper = MakeTradeItemTemplate(TEST_TRADE_WRAPPER_ENTRY, 20);
+        _templateWrapper.Flags = ITEM_FLAG_IS_WRAPPER;
 
         EnsureTradeLimitCategoryEntry();
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         _oldTemplateSize = templates->size();
-        if (templates->size() <= TEST_TRADE_LIMITCAT_ITEM_ENTRY)
-            templates->resize(TEST_TRADE_LIMITCAT_ITEM_ENTRY + 1);
+        if (templates->size() <= TEST_TRADE_WRAPPER_ENTRY)
+            templates->resize(TEST_TRADE_WRAPPER_ENTRY + 1);
 
         (*templates)[TEST_TRADE_ITEM_ENTRY_A] = &_templateA;
         (*templates)[TEST_TRADE_ITEM_ENTRY_B] = &_templateB;
         (*templates)[TEST_TRADE_UNIQUE_ITEM_ENTRY] = &_templateUnique;
         (*templates)[TEST_TRADE_LIMITCAT_ITEM_ENTRY] = &_templateLimitCat;
+        (*templates)[TEST_TRADE_WRAPPER_ENTRY] = &_templateWrapper;
 
         PlayerA = CreateTestPlayer(9501, "TradePlayerA");
         PlayerB = CreateTestPlayer(9502, "TradePlayerB");
@@ -293,6 +301,7 @@ protected:
         (*templates)[TEST_TRADE_ITEM_ENTRY_B] = nullptr;
         (*templates)[TEST_TRADE_UNIQUE_ITEM_ENTRY] = nullptr;
         (*templates)[TEST_TRADE_LIMITCAT_ITEM_ENTRY] = nullptr;
+        (*templates)[TEST_TRADE_WRAPPER_ENTRY] = nullptr;
         templates->resize(_oldTemplateSize);
 
         IntegrationTestFixture::TearDown();
@@ -360,6 +369,12 @@ protected:
         player->GetSession()->HandleAcceptTradeOpcode(pkt);
     }
 
+    void SendCancelTrade(TestPlayer* player)
+    {
+        WorldPacket pkt(CMSG_CANCEL_TRADE, 0);
+        player->GetSession()->HandleCancelTradeOpcode(pkt);
+    }
+
     void OpenTrade(TestPlayer* initiator, TestPlayer* target)
     {
         SendInitiateTrade(initiator, target);
@@ -392,6 +407,7 @@ private:
     ItemTemplate _templateB{};
     ItemTemplate _templateUnique{};
     ItemTemplate _templateLimitCat{};
+    ItemTemplate _templateWrapper{};
     size_t _oldTemplateSize = 0;
 };
 }
@@ -781,7 +797,6 @@ TEST_F(TradeAcceptChecksTest, CloseWindowFlagForBagFullPreserved)
 // cppcheck-suppress syntaxError
 TEST_F(TradeAcceptChecksTest, CrossrealmTradeSavesEachRealmInOneTransaction)
 {
-    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
     MoveToRealm(PlayerA, 1);
     MoveToRealm(PlayerB, 2);
     sToCloud9Sidecar->SetCrossrealmForTest(true);
@@ -830,5 +845,282 @@ TEST_F(TradeAcceptChecksTest, CrossrealmTradeSavesEachRealmInOneTransaction)
         EXPECT_TRUE(HasStatement(statements, CHAR_REP_INVENTORY_ITEM));
         EXPECT_TRUE(HasStatement(statements, CHAR_REP_ITEM_INSTANCE));
         EXPECT_TRUE(HasStatement(statements, CHAR_UDP_CHAR_MONEY));
+    }
+}
+
+// The gift creator is the player who wrapped the item, a trade does not change it.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, TradeKeepsGiftCreator)
+{
+    ObjectGuid const giver = ObjectGuid::Create<HighGuid::Player>(9503);
+    Item* gift = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    Item* plain = AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_B, 1);
+    ASSERT_NE(gift, nullptr);
+    ASSERT_NE(plain, nullptr);
+    gift->SetGuidValue(ITEM_FIELD_GIFTCREATOR, giver);
+    gift->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_WRAPPED);
+
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, gift);
+    SendSetTradeItem(PlayerB, 0, plain);
+    SendAcceptTrade(PlayerA, 2);
+    SendAcceptTrade(PlayerB, 2);
+
+    ASSERT_EQ(gift->GetOwnerGUID(), PlayerB->GetGUID());
+    ASSERT_EQ(plain->GetOwnerGUID(), PlayerA->GetGUID());
+    EXPECT_EQ(gift->GetGuidValue(ITEM_FIELD_GIFTCREATOR), giver);
+    EXPECT_EQ(plain->GetGuidValue(ITEM_FIELD_GIFTCREATOR), ObjectGuid::Empty);
+}
+
+// Items from older trades still have a gift creator in the database, but only the flag says that an item is wrapped.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, ItemWithGiftCreatorButNotWrappedCanBeWrapped)
+{
+    Item* item = AddItemToBackpack(PlayerA, TEST_TRADE_LIMITCAT_ITEM_ENTRY, 1);
+    Item* paper = AddItemToBackpack(PlayerA, TEST_TRADE_WRAPPER_ENTRY, 2);
+    ASSERT_NE(item, nullptr);
+    ASSERT_NE(paper, nullptr);
+    item->SetGuidValue(ITEM_FIELD_GIFTCREATOR, PlayerB->GetGUID());
+
+    WorldPacket pkt(CMSG_WRAP_ITEM, 4);
+    pkt << paper->GetBagSlot() << paper->GetSlot() << item->GetBagSlot() << item->GetSlot();
+    WorldPackets::Item::WrapItem wrap(std::move(pkt));
+    wrap.Read();
+    PlayerA->GetSession()->HandleWrapItemOpcode(wrap);
+
+    EXPECT_TRUE(item->IsWrapped());
+    EXPECT_EQ(item->GetGuidValue(ITEM_FIELD_GIFTCREATOR), PlayerA->GetGUID());
+}
+
+// When an accepted trade fails due to full bags (accepting side or partner side), both players'
+// trade state is cleared immediately so the clients' follow-up CMSG_CANCEL_TRADE sends nothing.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, FullBagsCloseWindowClearsTradeInBothDirections)
+{
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(itemA, nullptr);
+
+    for (uint8 slot = INVENTORY_SLOT_ITEM_START; slot < INVENTORY_SLOT_ITEM_END; ++slot)
+        ASSERT_NE(AddItemToBackpack(PlayerB, TEST_TRADE_ITEM_ENTRY_B, 20), nullptr);
+
+    // Direction 1: accepting player (PlayerB) has full bags (myCanCompleteInfo branch).
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, itemA);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 1);
+    SendAcceptTrade(PlayerB, 2);
+
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_CLOSE_WINDOW));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+    EXPECT_FALSE(itemA->IsInTrade());
+
+    TradePacketCapture::Clear();
+    SendCancelTrade(PlayerB);
+    SendCancelTrade(PlayerA);
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+
+    // Direction 2: partner (PlayerB) has full bags when PlayerA completes accept (hisCanCompleteInfo branch).
+    OpenTrade(PlayerA, PlayerB);
+    ASSERT_NE(PlayerA->GetTradeData(), nullptr);
+    ASSERT_NE(PlayerB->GetTradeData(), nullptr);
+    SendSetTradeItem(PlayerA, 0, itemA);
+
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerB, 2);
+    SendAcceptTrade(PlayerA, 1);
+
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_CLOSE_WINDOW));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+    EXPECT_FALSE(itemA->IsInTrade());
+
+    TradePacketCapture::Clear();
+    SendCancelTrade(PlayerA);
+    SendCancelTrade(PlayerB);
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+
+    // A fresh trade between the two players opens cleanly afterwards.
+    OpenTrade(PlayerA, PlayerB);
+    EXPECT_NE(PlayerA->GetTradeData(), nullptr);
+    EXPECT_NE(PlayerB->GetTradeData(), nullptr);
+}
+
+// Early TRADE_STATUS_CLOSE_WINDOW rejections in HandleAcceptTradeOpcode (money and bind checks)
+// clear both players' trade state and cancel the partner without sending a spurious cancel back.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, EarlyCloseWindowAcceptChecksClearTradeWithoutSpuriousCancel)
+{
+    // 1. Accepting player exceeds MAX_MONEY_AMOUNT.
+    PlayerA->SetMoney(MAX_MONEY_AMOUNT);
+    PlayerB->SetMoney(100);
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeGold(PlayerB, 100);
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 2);
+
+    TradeStatusEvent const* statusA = TradePacketCapture::LastStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(statusA, nullptr);
+    EXPECT_EQ(statusA->Result, uint32(EQUIP_ERR_TOO_MUCH_GOLD));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+
+    TradePacketCapture::Clear();
+    SendCancelTrade(PlayerA);
+    SendCancelTrade(PlayerB);
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+
+    // 2. Partner exceeds MAX_MONEY_AMOUNT.
+    PlayerA->SetMoney(100);
+    PlayerB->SetMoney(MAX_MONEY_AMOUNT);
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeGold(PlayerA, 100);
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 1);
+
+    TradeStatusEvent const* statusB = TradePacketCapture::LastStatus(PlayerB->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(statusB, nullptr);
+    EXPECT_EQ(statusB->Result, uint32(EQUIP_ERR_TOO_MUCH_GOLD));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_BACK_TO_TRADE));
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+
+    TradePacketCapture::Clear();
+    SendCancelTrade(PlayerB);
+    SendCancelTrade(PlayerA);
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+
+    // 3. Accepting player no longer has offered money.
+    PlayerA->SetMoney(500);
+    PlayerB->SetMoney(0);
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeGold(PlayerA, 500);
+    PlayerA->SetMoney(0);
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 1);
+
+    statusA = TradePacketCapture::LastStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(statusA, nullptr);
+    EXPECT_EQ(statusA->Result, uint32(EQUIP_ERR_NOT_ENOUGH_MONEY));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+
+    TradePacketCapture::Clear();
+    SendCancelTrade(PlayerA);
+    SendCancelTrade(PlayerB);
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+
+    // 4. Partner no longer has offered money.
+    PlayerA->SetMoney(0);
+    PlayerB->SetMoney(500);
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeGold(PlayerB, 500);
+    PlayerB->SetMoney(0);
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 2);
+
+    statusB = TradePacketCapture::LastStatus(PlayerB->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(statusB, nullptr);
+    EXPECT_EQ(statusB->Result, uint32(EQUIP_ERR_NOT_ENOUGH_MONEY));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+
+    TradePacketCapture::Clear();
+    SendCancelTrade(PlayerB);
+    SendCancelTrade(PlayerA);
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+
+    // 5. Offered BoP-tradable item is not eligible for partner.
+    Item* itemA = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(itemA, nullptr);
+    OpenTrade(PlayerA, PlayerB);
+    SendSetTradeItem(PlayerA, 0, itemA);
+    itemA->SetBinding(true);
+    AllowedLooterSet noLooters;
+    itemA->SetSoulboundTradeable(noLooters);
+    TradePacketCapture::Clear();
+    SendAcceptTrade(PlayerA, 1);
+
+    statusA = TradePacketCapture::LastStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(statusA, nullptr);
+    EXPECT_EQ(statusA->Result, uint32(EQUIP_ERR_CANNOT_TRADE_THAT));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+
+    TradePacketCapture::Clear();
+    SendCancelTrade(PlayerA);
+    SendCancelTrade(PlayerB);
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, OfferingTooMuchMoneyEndsTheTrade)
+{
+    PlayerA->SetMoney(100);
+    OpenTrade(PlayerA, PlayerB);
+    TradePacketCapture::Clear();
+    SendSetTradeGold(PlayerA, 500);
+
+    TradeStatusEvent const* status = TradePacketCapture::LastStatus(PlayerA->GetSession(), TRADE_STATUS_CLOSE_WINDOW);
+    ASSERT_NE(status, nullptr);
+    EXPECT_EQ(status->Result, uint32(EQUIP_ERR_NOT_ENOUGH_MONEY));
+    EXPECT_FALSE(TradePacketCapture::HasStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_TRUE(TradePacketCapture::HasStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED));
+    EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+    EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+
+    TradePacketCapture::Clear();
+    SendCancelTrade(PlayerA);
+    SendCancelTrade(PlayerB);
+    EXPECT_TRUE(TradePacketCapture::Statuses.empty());
+}
+
+// An offered item can become soulbound before the trade is accepted, on either side.
+// cppcheck-suppress syntaxError
+TEST_F(TradeAcceptChecksTest, ItemThatBecameSoulboundCancelsTheTradeOnce)
+{
+    Item* item = AddItemToBackpack(PlayerA, TEST_TRADE_ITEM_ENTRY_A, 1);
+    ASSERT_NE(item, nullptr);
+
+    for (TestPlayer* accepting : { PlayerA, PlayerB })
+    {
+        item->SetBinding(false);
+        OpenTrade(PlayerA, PlayerB);
+        SendSetTradeItem(PlayerA, 0, item);
+        item->SetBinding(true);
+        TradePacketCapture::Clear();
+        SendAcceptTrade(accepting, accepting == PlayerA ? 1 : 2);
+
+        EXPECT_EQ(TradePacketCapture::CountStatus(PlayerA->GetSession(), TRADE_STATUS_TRADE_CANCELED), 1u);
+        EXPECT_EQ(TradePacketCapture::CountStatus(PlayerB->GetSession(), TRADE_STATUS_TRADE_CANCELED), 1u);
+        EXPECT_EQ(PlayerA->GetTradeData(), nullptr);
+        EXPECT_EQ(PlayerB->GetTradeData(), nullptr);
+
+        TradePacketCapture::Clear();
+        SendCancelTrade(PlayerA);
+        SendCancelTrade(PlayerB);
+        EXPECT_TRUE(TradePacketCapture::Statuses.empty());
     }
 }

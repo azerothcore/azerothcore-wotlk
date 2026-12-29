@@ -21,6 +21,7 @@
 #include "ObjectGuid.h"
 #include "Packet.h"
 #include "Weather.h"
+#include <string>
 
 enum WeatherState : uint32;
 
@@ -270,6 +271,27 @@ namespace WorldPackets
 
             uint32 Flag = 0; // PlayTimeFlag mask, set by WorldSession::SendPlayTimeWarning
             int32 PlayTimeRemaining = 0;
+        };
+
+        class PlayerSkinned final : public ServerPacket
+        {
+        public:
+            PlayerSkinned() : ServerPacket(SMSG_PLAYER_SKINNED, 1) { }
+
+            WorldPacket const* Write() override;
+
+            bool FreeSpirit = false; // The spirit was still in the body and got released
+        };
+
+        class DefenseMessage final : public ServerPacket
+        {
+        public:
+            DefenseMessage() : ServerPacket(SMSG_DEFENSE_MESSAGE, 4 + 4 + 64) {}
+
+            WorldPacket const* Write() override;
+
+            uint32 ZoneID = 0;
+            std::string MessageText;
         };
     }
 }

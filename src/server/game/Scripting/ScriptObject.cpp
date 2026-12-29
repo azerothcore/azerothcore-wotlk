@@ -19,15 +19,12 @@
 #include "DBCStores.h"
 #include "Log.h"
 
-//ScriptObject::ScriptObject(char const* name) : _name(name)
-//{
-//    sScriptMgr->IncreaseScriptCount();
-//}
-//
-//ScriptObject::~ScriptObject()
-//{
-//    sScriptMgr->DecreaseScriptCount();
-//}
+ScriptObject::ScriptObject(char const* name, uint16 totalAvailableHooks) : _name(name),
+    _totalAvailableHooks(totalAvailableHooks)
+{
+}
+
+ScriptObject::~ScriptObject() = default;
 
 template<class TMap>
 void MapScript<TMap>::checkMap()

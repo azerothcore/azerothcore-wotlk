@@ -15,22 +15,29 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CreatureData.h"
+#include "DBCfmt.h"
+#include "DBCStore.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <initializer_list>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace
@@ -38,20 +45,23 @@ namespace
 constexpr uint32 SPELL_BOLD_BLOODSTONE = 53831;
 constexpr uint32 SPELL_DARKMOON_CARD_NORTH = 59504;
 constexpr uint32 SPELL_NORTHREND_ALCHEMY_RESEARCH = 60893;
+constexpr uint32 SPELL_ABYSSAL_SHATTER = 69412;
 constexpr uint32 SPELL_SUMMON_IMP = 688;
 
 constexpr uint32 ENTRY_IMP = 416;
 constexpr uint32 TEST_DISPLAY_ID = 49;
 constexpr uint32 TOTEM_CATEGORY_VIRTUOSO_INKING_SET = 121;
 
+constexpr uint32 ITEM_INFINITE_DUST = 34054;
 constexpr uint32 ITEM_BOLD_BLOODSTONE = 39900;
 constexpr uint32 ITEM_DARKMOON_PLACEHOLDER = 44318;
 constexpr uint32 ITEM_ACE_OF_NOBLES = 44268;
 constexpr uint32 ITEM_POTION_OF_SPEED = 40211;
 constexpr uint32 ITEM_ELIXIR_OF_ACCURACY = 44325;
 
-constexpr std::array<uint32, 5> TEST_ITEM_IDS =
+constexpr std::array<uint32, 6> TEST_ITEM_IDS =
 {
+    ITEM_INFINITE_DUST,
     ITEM_BOLD_BLOODSTONE,
     ITEM_DARKMOON_PLACEHOLDER,
     ITEM_ACE_OF_NOBLES,
@@ -100,6 +110,114 @@ public:
     inline static ExecuteLogPacketCapture* Instance = nullptr;
     inline static bool Capturing = false;
     inline static std::vector<WorldPacket> Sent;
+};
+
+class CraftSkillCallCounter : public PlayerScript
+{
+public:
+    CraftSkillCallCounter() : PlayerScript("CraftSkillCallCounter", { PLAYERHOOK_ON_UPDATE_CRAFTING_SKILL }) { }
+
+    void OnPlayerUpdateCraftingSkill(Player* player, SkillLineAbilityEntry const* /*skill*/,
+        uint32 /*currentSkill*/, uint32& /*gain*/) override
+    {
+        if (Target && player == Target)
+            ++Calls;
+    }
+
+    static void EnsureRegistered()
+    {
+        if (!Instance)
+            Instance = new CraftSkillCallCounter();
+    }
+
+    inline static CraftSkillCallCounter* Instance = nullptr;
+    inline static Player* Target = nullptr;
+    inline static uint32 Calls = 0;
+};
+
+class ScopedCraftDbcData
+{
+public:
+    bool Load(std::initializer_list<uint32> skillIds, std::initializer_list<uint32> spellIds)
+    {
+        char const* dataDir = std::getenv("AC_DATA_DIR");
+        if (!dataDir)
+            return false;
+
+        std::string const dbcDir = std::string(dataDir) + "/dbc/";
+        if (!_skillLines.Load((dbcDir + "SkillLine.dbc").c_str())
+            || !_skillLineAbilities.Load((dbcDir + "SkillLineAbility.dbc").c_str())
+            || !_spells.Load((dbcDir + "Spell.dbc").c_str()))
+            return false;
+
+        for (uint32 skillId : skillIds)
+        {
+            if (SkillLineEntry const* entry = _skillLines.LookupEntry(skillId))
+                if (!sSkillLineStore.LookupEntry(skillId))
+                {
+                    sSkillLineStore.SetEntry(skillId, new SkillLineEntry(*entry));
+                    _loadedSkillLines.push_back(skillId);
+                }
+        }
+
+        for (uint32 spellId : spellIds)
+        {
+            if (SpellEntry const* se = _spells.LookupEntry(spellId))
+                if (!sSpellStore.LookupEntry(spellId))
+                {
+                    auto* copy = new SpellEntry(*se);
+                    sSpellStore.SetEntry(spellId, copy);
+                    sSpellMgr->SetSpellInfoForTest(spellId, new SpellInfo(copy));
+                    _loadedSpells.push_back(spellId);
+                }
+        }
+
+        for (SkillLineAbilityEntry const* sla : _skillLineAbilities)
+        {
+            if (!sla)
+                continue;
+
+            bool wanted = false;
+            for (uint32 spellId : spellIds)
+                if (sla->Spell == spellId)
+                    wanted = true;
+
+            if (wanted && !sSkillLineAbilityStore.LookupEntry(sla->ID))
+            {
+                sSkillLineAbilityStore.SetEntry(sla->ID, new SkillLineAbilityEntry(*sla));
+                _loadedAbilities.push_back(sla->ID);
+            }
+        }
+
+        sSpellMgr->LoadSkillLineAbilityMap();
+        return true;
+    }
+
+    ~ScopedCraftDbcData()
+    {
+        for (uint32 abilityId : _loadedAbilities)
+            sSkillLineAbilityStore.SetEntry(abilityId, nullptr);
+
+        if (!_loadedAbilities.empty())
+            sSpellMgr->LoadSkillLineAbilityMap();
+
+        for (uint32 spellId : _loadedSpells)
+        {
+            sSpellMgr->SetSpellInfoForTest(spellId, nullptr);
+            sSpellStore.SetEntry(spellId, nullptr);
+        }
+
+        for (uint32 skillId : _loadedSkillLines)
+            sSkillLineStore.SetEntry(skillId, nullptr);
+    }
+
+private:
+    DBCStorage<SkillLineEntry> _skillLines{ SkillLinefmt };
+    DBCStorage<SkillLineAbilityEntry> _skillLineAbilities{ SkillLineAbilityfmt };
+    DBCStorage<SpellEntry> _spells{ SpellEntryfmt };
+    std::vector<uint32> _loadedSkillLines;
+    std::vector<uint32> _loadedSpells;
+    std::vector<uint32> _loadedAbilities;
 };
 
 class ExecuteLogTestPet : public Pet
@@ -186,6 +304,8 @@ protected:
     {
         ExecuteLogPacketCapture::Capturing = false;
         ExecuteLogPacketCapture::Sent.clear();
+        CraftSkillCallCounter::Target = nullptr;
+        CraftSkillCallCounter::Calls = 0;
 
         if (_testPet)
         {
@@ -419,4 +539,105 @@ TEST_F(SpellExecuteLogTest, SummonPetLogsSummonedPet)
     EXPECT_EQ(targetCount, 1u);
     EXPECT_EQ(petGuid, pet->GetGUID());
     EXPECT_EQ(packets[0].rpos(), packets[0].size());
+}
+
+// Abyssal Shatter (69412) skills up once per cast.
+TEST_F(SpellExecuteLogTest, CreateItem2AbyssalShatterUpdatesCraftSkill)
+{
+    ScopedCraftDbcData dbc;
+    if (!dbc.Load({ SKILL_ENCHANTING }, { SPELL_ABYSSAL_SHATTER }))
+        GTEST_SKIP() << "AC_DATA_DIR is not set or missing DBC files";
+
+    CraftSkillCallCounter::EnsureRegistered();
+    CraftSkillCallCounter::Target = Caster;
+    CraftSkillCallCounter::Calls = 0;
+
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SKILL_CHANCE_ORANGE)).WillByDefault(Return(100));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SKILL_CHANCE_GREY)).WillByDefault(Return(0));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SKILL_GAIN_CRAFTING)).WillByDefault(Return(1));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_TRIAL_TRADE_SKILL_CAP)).WillByDefault(Return(0));
+
+    SpellInfo const* shatter = sSpellMgr->AssertSpellInfo(SPELL_ABYSSAL_SHATTER);
+    ASSERT_TRUE(shatter->IsLootCrafting());
+    ASSERT_EQ(shatter->Effects[EFFECT_0].ItemType, 0u);
+
+    Caster->SetSkill(SKILL_ENCHANTING, 6, 375, 450);
+
+    AddSpellLoot(SPELL_ABYSSAL_SHATTER, { ITEM_INFINITE_DUST });
+    {
+        Spell spell(Caster, shatter, TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+    EXPECT_TRUE(Caster->HasItemCount(ITEM_INFINITE_DUST, 1));
+    EXPECT_EQ(CraftSkillCallCounter::Calls, 1u);
+    EXPECT_EQ(Caster->GetPureSkillValue(SKILL_ENCHANTING), 376u);
+
+    CraftSkillCallCounter::Target = nullptr;
+}
+
+// ItemType == 0 research spells get their single skill-up chance from EffectCreateItem2,
+// and ItemType != 0 placeholder loot crafts still get only one.
+TEST_F(SpellExecuteLogTest, CreateItem2ResearchAndPlaceholderLootCraftsUpdateCraftSkillOnce)
+{
+    ScopedCraftDbcData dbc;
+    if (!dbc.Load({ SKILL_ALCHEMY, SKILL_INSCRIPTION },
+            { SPELL_NORTHREND_ALCHEMY_RESEARCH, SPELL_DARKMOON_CARD_NORTH }))
+        GTEST_SKIP() << "AC_DATA_DIR is not set or missing DBC files";
+
+    CraftSkillCallCounter::EnsureRegistered();
+    CraftSkillCallCounter::Target = Caster;
+    CraftSkillCallCounter::Calls = 0;
+
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SKILL_CHANCE_ORANGE)).WillByDefault(Return(100));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SKILL_CHANCE_GREY)).WillByDefault(Return(0));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SKILL_GAIN_CRAFTING)).WillByDefault(Return(1));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_TRIAL_TRADE_SKILL_CAP)).WillByDefault(Return(0));
+
+    SpellInfo const* research = sSpellMgr->AssertSpellInfo(SPELL_NORTHREND_ALCHEMY_RESEARCH);
+    ASSERT_TRUE(research->IsLootCrafting());
+    ASSERT_EQ(research->Effects[EFFECT_0].ItemType, 0u);
+
+    Caster->SetSkill(SKILL_ALCHEMY, 6, 400, 450);
+    AddSpellLoot(SPELL_NORTHREND_ALCHEMY_RESEARCH, { ITEM_POTION_OF_SPEED });
+    {
+        Spell spell(Caster, research, TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+    EXPECT_TRUE(Caster->HasItemCount(ITEM_POTION_OF_SPEED, 1));
+    EXPECT_EQ(CraftSkillCallCounter::Calls, 1u);
+    EXPECT_EQ(Caster->GetPureSkillValue(SKILL_ALCHEMY), 401u);
+
+    // Same when the created item cannot be stored
+    auto* potion = const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(ITEM_POTION_OF_SPEED));
+    ASSERT_NE(potion, nullptr);
+    potion->MaxCount = 1;
+    CraftSkillCallCounter::Calls = 0;
+    {
+        Spell spell(Caster, research, TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+    EXPECT_FALSE(Caster->HasItemCount(ITEM_POTION_OF_SPEED, 2));
+    EXPECT_EQ(CraftSkillCallCounter::Calls, 1u);
+    EXPECT_EQ(Caster->GetPureSkillValue(SKILL_ALCHEMY), 402u);
+
+    CraftSkillCallCounter::Calls = 0;
+    SpellInfo const* darkmoon = sSpellMgr->AssertSpellInfo(SPELL_DARKMOON_CARD_NORTH);
+    ASSERT_TRUE(darkmoon->IsLootCrafting());
+    ASSERT_EQ(darkmoon->Effects[EFFECT_0].ItemType, ITEM_DARKMOON_PLACEHOLDER);
+
+    Caster->SetSkill(SKILL_INSCRIPTION, 6, 400, 450);
+    AddSpellLoot(SPELL_DARKMOON_CARD_NORTH, { ITEM_ACE_OF_NOBLES });
+    {
+        Spell spell(Caster, darkmoon, TRIGGERED_FULL_MASK);
+        spell.HandleEffects(Caster, nullptr, nullptr, EFFECT_0, SPELL_EFFECT_HANDLE_HIT_TARGET);
+        spell.SendLogExecute();
+    }
+    EXPECT_TRUE(Caster->HasItemCount(ITEM_ACE_OF_NOBLES, 1));
+    EXPECT_EQ(CraftSkillCallCounter::Calls, 1u);
+    EXPECT_EQ(Caster->GetPureSkillValue(SKILL_INSCRIPTION), 401u);
+
+    CraftSkillCallCounter::Target = nullptr;
 }
