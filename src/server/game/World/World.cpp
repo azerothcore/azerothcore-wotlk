@@ -934,8 +934,6 @@ void World::SetInitialWorldSettings()
     // our speed up
     _timers[WUPDATE_5_SECS].SetInterval(5 * IN_MILLISECONDS);
 
-    _timers[WUPDATE_WHO_LIST].SetInterval(5 * IN_MILLISECONDS); // update who list cache every 5 seconds
-
     _mail_expire_check_timer = GameTime::GetGameTime() + 6h;
 
     ///- Initialize MapMgr
@@ -1170,13 +1168,17 @@ void World::Update(uint32 diff)
         CharacterDatabase.Execute(stmt);
     }
 
-    ///- Update Who List Cache
-    if (_timers[WUPDATE_WHO_LIST].Passed())
+    auto refreshWhoListCacheIfNeeded = []()
     {
-        METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update who list"));
-        _timers[WUPDATE_WHO_LIST].Reset();
-        sWhoListCacheMgr->Update();
-    }
+        if (sWhoListCacheMgr->IsQueryRequested())
+        {
+            METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update who list"));
+            sWhoListCacheMgr->UpdateIfRequested(GameTime::Now());
+        }
+    };
+
+    ///- Lazily update Who List Cache only when queried and stale
+    refreshWhoListCacheIfNeeded();
 
     {
         METRIC_TIMER("world_update_time", METRIC_TAG("type", "Check quest reset times"));
@@ -1255,6 +1257,8 @@ void World::Update(uint32 diff)
         METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update LFG 0"));
         sLFGMgr->Update(diff, 0); // pussywizard: remove obsolete stuff before finding compatibility during map update
     }
+
+    refreshWhoListCacheIfNeeded();
 
     {
         ///- Update objects when the timer has passed (maps, transport, creatures, ...)

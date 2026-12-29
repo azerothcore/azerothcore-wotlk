@@ -15,23 +15,67 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "IntegrationTestFixture.h"
+#include "DatabaseEnv.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
+#include "Player.h"
+#include "PreparedStatement.h"
 #include "ScriptDefines/ServerScript.h"
+#include "Transaction.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h" // last: it has a using namespace testing
 #include <array>
+#include <memory>
 #include <string>
+#include <utility>
+#include <variant>
 #include <vector>
 
 namespace
 {
 constexpr uint32 TEST_EQSET_TRINKET_ENTRY = 900501;
 constexpr uint32 TEST_EQSET_HEAD_ENTRY    = 900502;
+constexpr uint32 TEST_EQSET_RING_ENTRY    = 900503;
+constexpr uint32 TEST_EQSET_UNIQUE_RING   = 900504;
+
+struct EquipmentSetAccessor : public Player
+{
+    static void Save(Player* p, CharacterDatabaseTransaction tx)
+    {
+        (p->*(&EquipmentSetAccessor::_SaveEquipmentSets))(tx);
+    }
+};
+
+std::vector<std::pair<uint32, uint64>> ExtractEquipmentSetStmts(TransactionBase const* trans)
+{
+    std::vector<std::pair<uint32, uint64>> result;
+    for (SQLElementData const& elem : trans->GetQueriesForTest())
+    {
+        if (elem.type != SQL_ELEMENT_PREPARED)
+            continue;
+
+        PreparedStatementBase* stmt = std::get<PreparedStatementBase*>(elem.element);
+        if (!stmt)
+            continue;
+
+        uint32 const idx = stmt->GetIndex();
+        uint64 guid = 0;
+        if (idx == CHAR_DEL_EQUIP_SET)
+            guid = std::get<uint64>(stmt->GetParameters()[0].data);
+        else if (idx == CHAR_INS_EQUIP_SET)
+            guid = std::get<uint64>(stmt->GetParameters()[1].data);
+        else if (idx == CHAR_UPD_EQUIP_SET)
+            guid = std::get<uint64>(stmt->GetParameters()[23].data);
+
+        result.emplace_back(idx, guid);
+    }
+
+    return result;
+}
 
 struct EquipmentSetSavedEvent
 {
@@ -184,14 +228,19 @@ protected:
 
         TrinketTemplate = MakeArmorTemplate(TEST_EQSET_TRINKET_ENTRY, ITEM_SUBCLASS_ARMOR_MISC, INVTYPE_TRINKET, 80);
         HeadTemplate = MakeArmorTemplate(TEST_EQSET_HEAD_ENTRY, ITEM_SUBCLASS_ARMOR_MISC, INVTYPE_HEAD, 1);
+        RingTemplate = MakeArmorTemplate(TEST_EQSET_RING_ENTRY, ITEM_SUBCLASS_ARMOR_MISC, INVTYPE_FINGER, 1);
+        UniqueRingTemplate = MakeArmorTemplate(TEST_EQSET_UNIQUE_RING, ITEM_SUBCLASS_ARMOR_MISC, INVTYPE_FINGER, 1);
+        UniqueRingTemplate.Flags = ITEM_FLAG_UNIQUE_EQUIPPABLE;
 
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         OldTemplateSize = templates->size();
-        if (templates->size() <= TEST_EQSET_HEAD_ENTRY)
-            templates->resize(TEST_EQSET_HEAD_ENTRY + 1);
+        if (templates->size() <= TEST_EQSET_UNIQUE_RING)
+            templates->resize(TEST_EQSET_UNIQUE_RING + 1);
 
         (*templates)[TEST_EQSET_TRINKET_ENTRY] = &TrinketTemplate;
         (*templates)[TEST_EQSET_HEAD_ENTRY] = &HeadTemplate;
+        (*templates)[TEST_EQSET_RING_ENTRY] = &RingTemplate;
+        (*templates)[TEST_EQSET_UNIQUE_RING] = &UniqueRingTemplate;
 
         Tester = CreateTestPlayer(9601, "EqSetTester");
         Tester->SetName("EqSetTester");
@@ -218,6 +267,8 @@ protected:
         auto* templates = const_cast<std::vector<ItemTemplate*>*>(sObjectMgr->GetItemTemplateStoreFast());
         (*templates)[TEST_EQSET_TRINKET_ENTRY] = nullptr;
         (*templates)[TEST_EQSET_HEAD_ENTRY] = nullptr;
+        (*templates)[TEST_EQSET_RING_ENTRY] = nullptr;
+        (*templates)[TEST_EQSET_UNIQUE_RING] = nullptr;
         templates->resize(OldTemplateSize);
 
         IntegrationTestFixture::TearDown();
@@ -235,6 +286,8 @@ protected:
     TestPlayer* Tester = nullptr;
     ItemTemplate TrinketTemplate{};
     ItemTemplate HeadTemplate{};
+    ItemTemplate RingTemplate{};
+    ItemTemplate UniqueRingTemplate{};
     std::size_t OldTemplateSize = 0;
 };
 }
@@ -324,12 +377,14 @@ TEST_F(EquipmentSetHandlersTest, UseReportsFailureWhenItemRequiresHigherLevel)
     EXPECT_EQ(EquipmentSetPacketCapture::EquipErrors.back(), uint8(EQUIP_ERR_CANT_EQUIP_LEVEL_I));
 }
 
-// When SwapItem fails after CanEquipItem(NULL_SLOT) passes (wrong target slot), result must be non-zero, non-4.
+// When SwapItem fails for an item worn in another slot (no CanEquipItem check), result must be non-zero, non-4.
 // cppcheck-suppress syntaxError
 TEST_F(EquipmentSetHandlersTest, UseReportsFailureWhenSwapItemFails)
 {
     Item* helm = AddItemToBackpack(TEST_EQSET_HEAD_ENTRY);
     ASSERT_NE(helm, nullptr);
+    Tester->SwapItem(helm->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_HEAD);
+    ASSERT_TRUE(helm->IsEquipped());
 
     auto slots = MakeIgnoredSlots();
     slots[EQUIPMENT_SLOT_CHEST] = helm->GetGUID();
@@ -437,4 +492,66 @@ TEST_F(EquipmentSetHandlersTest, UseReportsSuccessWhenSwapCompletes)
     ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
     EXPECT_EQ(EquipmentSetPacketCapture::UseResults[0], 0u);
     EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_TRINKET1), trinket);
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EquipmentSetHandlersTest, DeleteAndRecreateAtSameIndexDeletesOldAndInsertsNew)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS, 32);
+
+    auto sendSave = [&](uint64 guid, char const* name)
+    {
+        WorldPacket pkt = BuildEquipmentSetSavePacket(guid, 0, name, "INV_Misc_QuestionMark");
+        Tester->GetSession()->HandleEquipmentSetSave(pkt);
+    };
+    auto sendDel = [&](uint64 guid)
+    {
+        WorldPacket pkt(CMSG_DELETEEQUIPMENT_SET);
+        pkt.appendPackGUID(guid);
+        Tester->GetSession()->HandleEquipmentSetDelete(pkt);
+    };
+
+    sendSave(0, "SetA");
+    ASSERT_EQ(EquipmentSetPacketCapture::SavedEvents.size(), 1u);
+    uint64 const guidA = EquipmentSetPacketCapture::SavedEvents[0].SetGuid;
+
+    auto tx1 = std::make_shared<Transaction<CharacterDatabaseConnection>>();
+    EquipmentSetAccessor::Save(Tester, tx1);
+    ASSERT_EQ(ExtractEquipmentSetStmts(tx1.get()).size(), 1u);
+
+    sendDel(guidA);
+    sendSave(0, "SetB");
+    ASSERT_EQ(EquipmentSetPacketCapture::SavedEvents.size(), 2u);
+    sendDel(EquipmentSetPacketCapture::SavedEvents[1].SetGuid);
+    sendSave(0, "SetC");
+    ASSERT_EQ(EquipmentSetPacketCapture::SavedEvents.size(), 3u);
+
+    auto tx2 = std::make_shared<Transaction<CharacterDatabaseConnection>>();
+    EquipmentSetAccessor::Save(Tester, tx2);
+    auto stmts = ExtractEquipmentSetStmts(tx2.get());
+    ASSERT_EQ(stmts.size(), 2u);
+    EXPECT_EQ(stmts[0], std::make_pair(uint32(CHAR_DEL_EQUIP_SET), guidA));
+    EXPECT_EQ(stmts[1], std::make_pair(uint32(CHAR_INS_EQUIP_SET), EquipmentSetPacketCapture::SavedEvents[2].SetGuid));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(EquipmentSetHandlersTest, UseSwapsUniqueEquippedRingInSecondFingerSlot)
+{
+    Item* ring1 = AddItemToBackpack(TEST_EQSET_RING_ENTRY);
+    Item* ring2 = AddItemToBackpack(TEST_EQSET_UNIQUE_RING);
+    Item* replacement = AddItemToBackpack(TEST_EQSET_UNIQUE_RING);
+    ASSERT_TRUE(ring1 && ring2 && replacement);
+
+    Tester->SwapItem(ring1->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_FINGER1);
+    Tester->SwapItem(ring2->GetPos(), (INVENTORY_SLOT_BAG_0 << 8) | EQUIPMENT_SLOT_FINGER2);
+
+    auto slots = MakeIgnoredSlots();
+    slots[EQUIPMENT_SLOT_FINGER1] = ring1->GetGUID();
+    slots[EQUIPMENT_SLOT_FINGER2] = replacement->GetGUID();
+    WorldPacket usePkt = BuildEquipmentSetUsePacket(slots);
+    Tester->GetSession()->HandleEquipmentSetUse(usePkt);
+
+    ASSERT_EQ(EquipmentSetPacketCapture::UseResults.size(), 1u);
+    EXPECT_EQ(EquipmentSetPacketCapture::UseResults[0], 0u);
+    EXPECT_EQ(Tester->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_FINGER2), replacement);
 }

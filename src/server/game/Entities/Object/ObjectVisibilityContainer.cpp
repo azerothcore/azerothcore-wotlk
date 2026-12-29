@@ -16,6 +16,7 @@
  */
 
 #include "ObjectVisibilityContainer.h"
+#include "GameObject.h"
 #include "Object.h"
 #include "Player.h"
 #include <iterator>

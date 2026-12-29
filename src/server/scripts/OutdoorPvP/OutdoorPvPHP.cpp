@@ -16,6 +16,7 @@
  */
 
 #include "OutdoorPvPHP.h"
+#include "GameObject.h"
 #include "MapMgr.h"
 #include "OutdoorPvP.h"
 #include "OutdoorPvPScript.h"

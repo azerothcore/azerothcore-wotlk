@@ -18,6 +18,7 @@
 #include "AreaTriggerScript.h"
 #include "CreatureAI.h"
 #include "EventMap.h"
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Player.h"

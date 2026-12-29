@@ -430,7 +430,8 @@ bool ReputationMgr::SetOneFactionReputation(FactionEntry const* factionEntry, fl
             itr->second.needSend = true;
             itr->second.needSave = true;
 
-            SetVisible(&itr->second);
+            // The client shows the faction when it gets the standing, and then reports its rank only once
+            SetVisible(&itr->second, (itr->second.Flags & FACTION_FLAG_HIDDEN) != 0);
 
             if (new_rank <= REP_HOSTILE)
                 SetAtWar(&itr->second, true);
@@ -483,7 +484,7 @@ void ReputationMgr::SetVisible(FactionEntry const* factionEntry)
     SetVisible(&itr->second);
 }
 
-void ReputationMgr::SetVisible(FactionState* faction)
+void ReputationMgr::SetVisible(FactionState* faction, bool sendPacket /*= true*/)
 {
     // always invisible or hidden faction can't be make visible
     // except if faction has FACTION_FLAG_SPECIAL
@@ -500,7 +501,8 @@ void ReputationMgr::SetVisible(FactionState* faction)
 
     ++_visibleFactionCount;
 
-    SendVisible(faction);
+    if (sendPacket)
+        SendVisible(faction);
 }
 
 void ReputationMgr::SetAtWar(RepListID repListID, bool on)
@@ -511,6 +513,9 @@ void ReputationMgr::SetAtWar(RepListID repListID, bool on)
 
     // always invisible or hidden faction can't change war state
     if (itr->second.Flags & (FACTION_FLAG_INVISIBLE_FORCED | FACTION_FLAG_HIDDEN))
+        return;
+
+    if (!on && (_player->IsInCombat() || GetRank(sFactionStore.AssertEntry(itr->second.ID)) <= REP_HOSTILE))
         return;
 
     SetAtWar(&itr->second, on);

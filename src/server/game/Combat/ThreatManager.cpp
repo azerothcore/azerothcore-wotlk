@@ -280,8 +280,16 @@ void ThreatManager::Update(uint32 tdiff)
 
 Unit* ThreatManager::GetCurrentVictim()
 {
+    bool ranAIUpdates = false;
+    return GetCurrentVictim(ranAIUpdates);
+}
+
+Unit* ThreatManager::GetCurrentVictim(bool& ranAIUpdates)
+{
+    ranAIUpdates = false;
     if (!_currentVictimRef || _currentVictimRef->ShouldBeOffline())
-        UpdateVictim();
+        ranAIUpdates = UpdateVictim();
+
     ASSERT(!_currentVictimRef || _currentVictimRef->IsAvailable());
     return _currentVictimRef ? _currentVictimRef->GetVictim() : nullptr;
 }
@@ -670,7 +678,7 @@ Unit* ThreatManager::GetFixateTarget() const
         return nullptr;
 }
 
-void ThreatManager::UpdateVictim()
+bool ThreatManager::UpdateVictim()
 {
     ThreatReference const* const newVictim = ReselectVictim();
     bool const newHighest = newVictim && (newVictim != _currentVictimRef);
@@ -683,7 +691,7 @@ void ThreatManager::UpdateVictim()
         _needClientUpdate = false;
     }
 
-    ProcessAIUpdates();
+    return ProcessAIUpdates();
 }
 
 // runs on every threat change, so it only compares against the top of the list and leaves the reselect to Update():
@@ -777,15 +785,22 @@ ThreatReference const* ThreatManager::ReselectVictim()
     return nullptr;
 }
 
-void ThreatManager::ProcessAIUpdates()
+bool ThreatManager::ProcessAIUpdates()
 {
     CreatureAI* ai = ASSERT_NOTNULL(_owner->ToCreature())->AI();
     std::vector<ObjectGuid> v(std::move(_needsAIUpdate)); // _needsAIUpdate is now empty in case this triggers a recursive call
     if (!ai)
-        return;
+        return false;
+
+    bool ranCallbacks = false;
     for (ObjectGuid const& guid : v)
         if (ThreatReference const* ref = Acore::Containers::MapGetValuePtr(_myThreatListEntries, guid))
+        {
             ai->JustStartedThreateningMe(ref->GetVictim());
+            ranCallbacks = true;
+        }
+
+    return ranCallbacks;
 }
 
 // returns true if a is LOWER on the threat list than b

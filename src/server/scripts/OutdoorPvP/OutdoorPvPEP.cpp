@@ -320,10 +320,12 @@ void OPvPCapturePointEP_CGT::ChangeState()
     if (_oldState == OBJECTIVESTATE_ALLIANCE && _oldState != _state)
     {
         ((OutdoorPvPEP*)_pvp)->SetControlledState(EP_CGT, TEAM_NEUTRAL);
+        LinkGraveyard(TEAM_NEUTRAL);
     }
     else if (_oldState == OBJECTIVESTATE_HORDE && _oldState != _state)
     {
         ((OutdoorPvPEP*)_pvp)->SetControlledState(EP_CGT, TEAM_NEUTRAL);
+        LinkGraveyard(TEAM_NEUTRAL);
     }
 
     uint32 artkit = 21;
@@ -429,7 +431,9 @@ void OPvPCapturePointEP_CGT::LinkGraveyard(TeamId teamId)
     if (m_GraveyardSide != teamId)
     {
         sGraveyard->RemoveGraveyardLink(EP_GraveyardId, EP_GraveyardZone, m_GraveyardSide, false);
-        sGraveyard->AddGraveyardLink(EP_GraveyardId, EP_GraveyardZone, teamId, false);
+        if (teamId != TEAM_NEUTRAL)
+            sGraveyard->AddGraveyardLink(EP_GraveyardId, EP_GraveyardZone, teamId, false);
+
         m_GraveyardSide = teamId;
     }
 }
@@ -632,6 +636,9 @@ bool OutdoorPvPEP::SetupOutdoorPvP()
     AddCapturePoint(new OPvPCapturePointEP_PWT(this));
     AddCapturePoint(new OPvPCapturePointEP_CGT(this));
     AddCapturePoint(new OPvPCapturePointEP_NPT(this));
+
+    // Nobody can use the graveyard until the tower is captured
+    sGraveyard->RemoveGraveyardLink(EP_GraveyardId, EP_GraveyardZone, TEAM_NEUTRAL, false);
 
     return true;
 }

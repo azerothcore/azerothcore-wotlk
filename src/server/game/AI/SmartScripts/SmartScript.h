@@ -23,13 +23,14 @@
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Unit.h"
-#include <deque>
+#include <bitset>
+#include <vector>
 
 class SmartScript
 {
     struct SmartScriptFrame
     {
-        SmartScriptHolder& holder;
+        SmartScriptHolder* holder;
         Unit* unit;
         uint32 var0;
         uint32 var1;
@@ -44,7 +45,7 @@ public:
 
     void OnInitialize(WorldObject* obj, AreaTrigger const* at = nullptr);
     void GetScript();
-    void FillScript(SmartAIEventList e, WorldObject* obj, AreaTrigger const* at);
+    void FillScript(SmartAIEventList const& e, WorldObject* obj, AreaTrigger const* at);
 
     void ProcessEventsFor(SMART_EVENT e, Unit* unit = nullptr, uint32 var0 = 0, uint32 var1 = 0, bool bvar = false, SpellInfo const* spell = nullptr, GameObject* gob = nullptr);
     void ProcessEvent(SmartScriptHolder& e, Unit* unit = nullptr, uint32 var0 = 0, uint32 var1 = 0, bool bvar = false, SpellInfo const* spell = nullptr, GameObject* gob = nullptr);
@@ -209,8 +210,70 @@ public:
 
     SmartAIEventList const& GetEvents() const { return mEvents; }
     bool HasAnyEventWithFlag(uint32 flag) const { return _allEventFlags & flag; }
+    bool HasEvent(SMART_EVENT e) const
+    {
+        auto const idx = static_cast<std::size_t>(e);
+        return idx < _eventTypeMask.size() && _eventTypeMask.test(idx);
+    }
+    bool HasLOSEvent() const { return HasEvent(SMART_EVENT_OOC_LOS) || HasEvent(SMART_EVENT_IC_LOS); }
+    static constexpr bool IsTimedEvent(uint32 eventType)
+    {
+        switch (eventType)
+        {
+            case SMART_EVENT_NEAR_PLAYERS:
+            case SMART_EVENT_NEAR_PLAYERS_NEGATION:
+            case SMART_EVENT_NEAR_UNIT:
+            case SMART_EVENT_NEAR_UNIT_NEGATION:
+            case SMART_EVENT_UPDATE:
+            case SMART_EVENT_UPDATE_OOC:
+            case SMART_EVENT_UPDATE_IC:
+            case SMART_EVENT_HEALTH_PCT:
+            case SMART_EVENT_TARGET_HEALTH_PCT:
+            case SMART_EVENT_MANA_PCT:
+            case SMART_EVENT_TARGET_MANA_PCT:
+            case SMART_EVENT_RANGE:
+            case SMART_EVENT_AREA_RANGE:
+            case SMART_EVENT_VICTIM_CASTING:
+            case SMART_EVENT_AREA_CASTING:
+            case SMART_EVENT_FRIENDLY_HEALTH:
+            case SMART_EVENT_FRIENDLY_IS_CC:
+            case SMART_EVENT_FRIENDLY_MISSING_BUFF:
+            case SMART_EVENT_HAS_AURA:
+            case SMART_EVENT_TARGET_BUFFED:
+            case SMART_EVENT_IS_BEHIND_TARGET:
+            case SMART_EVENT_FRIENDLY_HEALTH_PCT:
+            case SMART_EVENT_DISTANCE_CREATURE:
+            case SMART_EVENT_DISTANCE_GAMEOBJECT:
+            case SMART_EVENT_IS_IN_MELEE_RANGE:
+                return true;
+            default:
+                return false;
+        }
+    }
+    static constexpr bool IsCombatOnlyTimedEvent(uint32 eventType)
+    {
+        switch (eventType)
+        {
+            case SMART_EVENT_UPDATE_IC:
+            case SMART_EVENT_HEALTH_PCT:
+            case SMART_EVENT_TARGET_HEALTH_PCT:
+            case SMART_EVENT_MANA_PCT:
+            case SMART_EVENT_TARGET_MANA_PCT:
+            case SMART_EVENT_RANGE:
+            case SMART_EVENT_AREA_RANGE:
+            case SMART_EVENT_VICTIM_CASTING:
+            case SMART_EVENT_AREA_CASTING:
+            case SMART_EVENT_FRIENDLY_HEALTH:
+            case SMART_EVENT_FRIENDLY_IS_CC:
+            case SMART_EVENT_FRIENDLY_HEALTH_PCT:
+                return true;
+            default:
+                return false;
+        }
+    }
 
 private:
+    void RegisterEvent(SmartScriptHolder const& e);
     void IncPhase(uint32 p);
     void DecPhase(uint32 p);
     void SetPhase(uint32 p);
@@ -245,6 +308,10 @@ private:
     bool mEventSortingRequired;
 
     uint32 _allEventFlags;
+    std::bitset<SMART_EVENT_AC_END> _eventTypeMask;
+    bool _hasTimedEvents;
+    bool _hasOocTimedEvents;
+    bool _hasPendingEventTimers;
 
     // Xinef: misc
     bool _allowPhaseReset;
@@ -286,7 +353,7 @@ private:
 
     GuidUnorderedSet _summonList;
 
-    std::deque<SmartScriptFrame> executionStack;
+    std::vector<SmartScriptFrame> executionStack;
 };
 
 #endif

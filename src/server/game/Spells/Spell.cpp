@@ -61,6 +61,7 @@
 #include <algorithm>
 #include <cmath>
 #include <G3D/g3dmath.h>
+#include <optional>
 #include <utility>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
@@ -2580,9 +2581,16 @@ int32 Spell::GetUnitTargetIndexForEffect(ObjectGuid const& target, SpellEffIndex
 void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*= true*/, bool implicit /*= true*/)
 {
     Unit* unitCaster = m_caster->ToUnit();
+    std::optional<bool> defaultLosCache;
     for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if (!m_spellInfo->Effects[effIndex].IsEffect() || !CheckEffectTarget(target, effIndex))
-            effectMask &= ~(1 << effIndex);
+    {
+        uint32 const effBit = 1u << effIndex;
+        if (!(effectMask & effBit))
+            continue;
+
+        if (!m_spellInfo->Effects[effIndex].IsEffect() || !CheckEffectTarget(target, effIndex, defaultLosCache))
+            effectMask &= ~effBit;
+    }
 
     // no effects left
     if (!effectMask)
@@ -2598,8 +2606,11 @@ void Spell::AddUnitTarget(Unit* target, uint32 effectMask, bool checkIfValid /*=
 
     // Check for effect immune skip if immuned
     for (uint32 effIndex = 0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        if (target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
-            effectMask &= ~(1 << effIndex);
+    {
+        uint32 const effBit = 1u << effIndex;
+        if ((effectMask & effBit) && target->IsImmunedToSpellEffect(m_spellInfo, effIndex, unitCaster))
+            effectMask &= ~effBit;
+    }
 
     ObjectGuid targetGUID = target->GetGUID();
 
@@ -3519,12 +3530,6 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
                 positive = aurApp->IsPositive();
 
             duration = caster->ModSpellDuration(aurSpellInfo, unit, duration, positive, effectMask);
-
-            // xinef: haste affects duration of those spells twice
-            if (m_originalCaster
-                && (m_originalCaster->HasAuraTypeWithAffectMask(SPELL_AURA_PERIODIC_HASTE, aurSpellInfo)
-                || m_spellInfo->HasAttribute(SPELL_ATTR5_SPELL_HASTE_AFFECTS_PERIODIC)))
-                duration = int32(duration * m_originalCaster->GetFloatValue(UNIT_MOD_CAST_SPEED));
 
             if (m_spellValue->AuraDuration != 0)
             {
@@ -6081,10 +6086,10 @@ void Spell::TakePower()
         return;
     }
 
-    if (hit)
+    if (hit || !m_spellInfo->HasAttribute(SPELL_ATTR1_DISCOUNT_POWER_ON_MISS))
         unitCaster->ModifyPower(PowerType, -m_powerCost);
     else
-        unitCaster->ModifyPower(PowerType, -irand(0, m_powerCost / 4));
+        unitCaster->ModifyPower(PowerType, -CalculatePct(m_powerCost, 20)); // a missed ability costs one fifth
 
     // Set the five second timer
     if (PowerType == POWER_MANA && m_powerCost > 0)
@@ -6590,29 +6595,8 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     Vehicle* vehicle = unitCaster ? unitCaster->GetVehicle() : nullptr;
     if (vehicle && !HasTriggeredCastFlag(TRIGGERED_IGNORE_CASTER_MOUNTED_OR_ON_VEHICLE))
     {
-        uint16 checkMask = 0;
-        for (uint8 effIndex = EFFECT_0; effIndex < MAX_SPELL_EFFECTS; ++effIndex)
-        {
-            SpellEffectInfo const* effInfo = &m_spellInfo->Effects[effIndex];
-            if (effInfo->ApplyAuraName == SPELL_AURA_MOD_SHAPESHIFT)
-            {
-                SpellShapeshiftFormEntry const* shapeShiftEntry = sSpellShapeshiftFormStore.LookupEntry(effInfo->MiscValue);
-                if (shapeShiftEntry && (shapeShiftEntry->flags1 & SHAPESHIFT_FLAG_STANCE) == 0)
-                    checkMask |= VEHICLE_SEAT_FLAG_UNCONTROLLED;
-                break;
-            }
-        }
-
-        if (m_spellInfo->HasAura(SPELL_AURA_MOUNTED))
-            checkMask |= VEHICLE_SEAT_FLAG_CAN_CAST_MOUNT_SPELL;
-
-        if (!checkMask)
-            checkMask = VEHICLE_SEAT_FLAG_CAN_ATTACK;
-
         // All creatures should be able to cast as passengers freely, restriction and attribute are only for players
-        VehicleSeatEntry const* vehicleSeat = vehicle->GetSeatForPassenger(unitCaster);
-        if (!m_spellInfo->HasAttribute(SPELL_ATTR6_ALLOW_WHILE_RIDING_VEHICLE) && !m_spellInfo->HasAttribute(SPELL_ATTR0_ALLOW_WHILE_MOUNTED)
-                && (vehicleSeat->m_flags & checkMask) != checkMask && unitCaster->IsPlayer())
+        if (unitCaster->IsPlayer() && !m_spellInfo->IsAllowedInVehicleSeat(vehicle->GetSeatForPassenger(unitCaster)))
             return SPELL_FAILED_DONT_REPORT;
     }
 
@@ -6744,9 +6728,9 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
             break;
         }
     }
-    // Spell casted only on battleground
+    // Spell casted only on battleground, an arena is none
     if (m_spellInfo->HasAttribute(SPELL_ATTR3_ONLY_BATTLEGROUNDS) && unitCaster && unitCaster->IsPlayer())
-        if (!unitCaster->ToPlayer()->InBattleground())
+        if (!unitCaster->GetMap()->IsBattleground())
             return SPELL_FAILED_ONLY_BATTLEGROUNDS;
 
     // do not allow spells to be cast in arenas
@@ -9165,6 +9149,12 @@ CurrentSpellTypes Spell::GetCurrentContainer() const
 
 bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
 {
+    std::optional<bool> defaultLosCache;
+    return CheckEffectTarget(target, eff, defaultLosCache);
+}
+
+bool Spell::CheckEffectTarget(Unit const* target, uint32 eff, std::optional<bool>& defaultLosCache) const
+{
     Unit* unitCaster = m_caster->ToUnit();
     switch (m_spellInfo->Effects[eff].ApplyAuraName)
     {
@@ -9254,15 +9244,22 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
         case SPELL_EFFECT_SUMMON_RAF_FRIEND:
             if (!unitCaster || !unitCaster->IsPlayer() || !target->IsPlayer())
                 return false;
-            if (unitCaster->ToPlayer()->GetSession()->IsARecruiter() && target->ToPlayer()->GetSession()->GetRecruiterId() != unitCaster->ToPlayer()->GetSession()->GetAccountId())
+
+            // Either of the two can be the recruiter of the other
+            if (target->ToPlayer()->GetSession()->GetRecruiterId() != unitCaster->ToPlayer()->GetSession()->GetAccountId() &&
+                unitCaster->ToPlayer()->GetSession()->GetRecruiterId() != target->ToPlayer()->GetSession()->GetAccountId())
                 return false;
-            if (unitCaster->ToPlayer()->GetSession()->GetRecruiterId() != target->ToPlayer()->GetSession()->GetAccountId() && target->ToPlayer()->GetSession()->IsARecruiter())
+
+            // The client allows a friend of the maximum level
+            if (target->ToPlayer()->GetLevel() > sWorld->getIntConfig(CONFIG_MAX_RECRUIT_A_FRIEND_BONUS_PLAYER_LEVEL))
                 return false;
-            if (target->ToPlayer()->GetLevel() >= sWorld->getIntConfig(CONFIG_MAX_RECRUIT_A_FRIEND_BONUS_PLAYER_LEVEL))
-                return false;
+
             break;
         default: // normal case
         {
+            if (defaultLosCache.has_value())
+                return *defaultLosCache;
+
             uint32 losChecks = LINEOFSIGHT_ALL_CHECKS;
             if (GameObject const* gobCaster = GetGameObjectCaster())
             {
@@ -9271,6 +9268,7 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
                 if (gobCaster->GetGOInfo()->IsIgnoringLOSChecks() ||
                     (gobCaster->GetGoType() == GAMEOBJECT_TYPE_TRAP && !gobCaster->GetOwnerGUID()))
                 {
+                    defaultLosCache = true;
                     return true;
                 }
 
@@ -9288,14 +9286,18 @@ bool Spell::CheckEffectTarget(Unit const* target, uint32 eff) const
 
                     if (!target->IsWithinLOS(x, y, z, VMAP::ModelIgnoreFlags::M2, LineOfSightChecks(losChecks)))
                     {
+                        defaultLosCache = false;
                         return false;
                     }
                 }
                 else if (!m_caster->IsWithinLOSInMap(target, VMAP::ModelIgnoreFlags::M2, LineOfSightChecks(losChecks), GetLOSCollisionHeight()))
                 {
+                    defaultLosCache = false;
                     return false;
                 }
             }
+
+            defaultLosCache = true;
             break;
         }
     }

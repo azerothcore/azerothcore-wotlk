@@ -15,20 +15,25 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "Common.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "GameObjectAI.h"
 #include "Item.h"
+#include "ItemTemplate.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "Spell.h"
+#include "SpellAuraDefines.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
 #include "SpellDefines.h"
+#include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellPackets.h"
@@ -69,6 +74,11 @@ bool CanCancelAura(SpellInfo const* spellInfo)
         !spellInfo->IsPassive();
 }
 
+bool IsScaleEffect(AuraEffect const* effect)
+{
+    return effect->GetAuraType() == SPELL_AURA_MOD_SCALE || effect->GetAuraType() == SPELL_AURA_MOD_SCALE_2;
+}
+
 // Stances allow every item; other forms only what their flags or the item's flag allow
 bool CanUseItemInShapeshiftForm(Player const* player, ItemTemplate const* proto)
 {
@@ -80,6 +90,35 @@ bool CanUseItemInShapeshiftForm(Player const* player, ItemTemplate const* proto)
         return true;
 
     return proto->HasFlag(ITEM_FLAG_USE_WHEN_SHAPESHIFTED);
+}
+
+// Items in arenas follow the rules of the client
+bool CanUseItemInArena(ItemTemplate const* proto)
+{
+    if (proto->HasFlag(ITEM_FLAG_IGNORE_DEFAULT_ARENA_RESTRICTIONS))
+        return true;
+
+    if (proto->HasFlag(ITEM_FLAG_NOT_USEABLE_IN_ARENA) || proto->Bonding == BIND_QUEST_ITEM)
+        return false;
+
+    for (_Spell const& itemSpell : proto->Spells)
+    {
+        if (itemSpell.SpellId <= 0 || itemSpell.SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
+            continue;
+
+        if (itemSpell.SpellCharges < 0)
+            return false;
+
+        int32 cooldown = 0;
+        int32 categoryCooldown = 0;
+        if (SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(itemSpell.SpellId))
+            SpellHistory::GetCooldownDurations(spellInfo, proto->ItemId, &cooldown, nullptr, &categoryCooldown);
+
+        int32 constexpr maxCooldown = 15 * MINUTE * IN_MILLISECONDS;
+        return cooldown <= maxCooldown && categoryCooldown <= maxCooldown;
+    }
+
+    return true;
 }
 
 // Ends the cast in the client without an error message. The client keeps every cast it sent pending, with its action
@@ -264,15 +303,7 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // only allow conjured consumable, bandage, poisons (all should have the 2^21 item flag set in DB)
-    if (proto->Class == ITEM_CLASS_CONSUMABLE && !proto->HasFlag(ITEM_FLAG_IGNORE_DEFAULT_ARENA_RESTRICTIONS) && pUser->InArena())
-    {
-        pUser->SendEquipError(EQUIP_ERR_NOT_DURING_ARENA_MATCH, pItem, nullptr);
-        return;
-    }
-
-    // don't allow items banned in arena
-    if (proto->HasFlag(ITEM_FLAG_NOT_USEABLE_IN_ARENA) && pUser->InArena())
+    if (pUser->InArena() && !CanUseItemInArena(proto))
     {
         pUser->SendEquipError(EQUIP_ERR_NOT_DURING_ARENA_MATCH, pItem, nullptr);
         return;
@@ -618,7 +649,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
         // if ANYTHING CHANGES in this function, INFORM ME BEFORE applying!!!
         if (Vehicle* veh = mover->GetVehicleKit())
             if (VehicleSeatEntry const* seat = veh->GetSeatForPassenger(_player))
-                if (seat->m_flags & VEHICLE_SEAT_FLAG_CAN_ATTACK || spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_OPEN_LOCK /*allow looting from vehicle, but only if player has required spell (all necessary opening spells are in playercreateinfo_spell)*/)
+                if (spellInfo->IsAllowedInVehicleSeat(seat) || spellInfo->Effects[EFFECT_0].Effect == SPELL_EFFECT_OPEN_LOCK /*allow looting from vehicle, but only if player has required spell (all necessary opening spells are in playercreateinfo_spell)*/)
                     if ((mover->IsCreature() && !mover->ToCreature()->HasSpell(spellId)) || spellInfo->IsPassive()) // the creature can't cast that spell, check player instead
                     {
                         if (!_player->HasActiveSpell(spellId) || spellInfo->IsPassive())
@@ -641,6 +672,7 @@ void WorldSession::HandleCastSpellOpcode(WorldPacket& recvPacket)
                         // at this point, player is a valid caster
                         // swapping the mover will stop the check below at IsUnit, so everything works fine
                         mover = _player;
+                        targets.Update(_player);            // items are looked up for a player only
                     }
 
         // not have spell in spellbook or spell passive and not casted by client
@@ -812,6 +844,38 @@ void WorldSession::HandlePetCancelAuraOpcode(WorldPacket& recvPacket)
 
 void WorldSession::HandleCancelGrowthAuraOpcode(WorldPacket& /*recvPacket*/)
 {
+    // The player does not fit in here after growing, shrinking effects stay.
+    // An aura with other effects, for example Heroism, only loses its size.
+    for (auto const& [spellId, aura] : _player->GetOwnedAuras())
+    {
+        if (!CanCancelAura(aura->GetSpellInfo()))
+            continue;
+
+        bool hasOtherEffect = false;
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect const* effect = aura->GetEffect(i))
+                hasOtherEffect |= !IsScaleEffect(effect);
+
+        if (!hasOtherEffect)
+            continue;
+
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect* effect = aura->GetEffect(i); effect && IsScaleEffect(effect) && effect->GetAmount() > 0)
+                effect->ChangeAmount(0);
+    }
+
+    _player->RemoveOwnedAuras([](Aura const* aura)
+    {
+        if (!CanCancelAura(aura->GetSpellInfo()))
+            return false;
+
+        for (uint8 i = 0; i < MAX_SPELL_EFFECTS; ++i)
+            if (AuraEffect const* effect = aura->GetEffect(i))
+                if (IsScaleEffect(effect) && effect->GetAmount() > 0)
+                    return true;
+
+        return false;
+    });
 }
 
 void WorldSession::HandleCancelAutoRepeatSpellOpcode(WorldPacket& /*recvPacket*/)

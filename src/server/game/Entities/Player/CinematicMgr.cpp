@@ -16,6 +16,7 @@
  */
 
 #include "CinematicMgr.h"
+#include "DBCStores.h"
 #include "M2Stores.h"
 #include "Player.h"
 

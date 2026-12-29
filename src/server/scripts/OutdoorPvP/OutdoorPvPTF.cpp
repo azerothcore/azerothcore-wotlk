@@ -16,6 +16,7 @@
  */
 
 #include "OutdoorPvPTF.h"
+#include "GameObject.h"
 #include "GameTime.h"
 #include "MapMgr.h"
 #include "ObjectAccessor.h"

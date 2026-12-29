@@ -17,6 +17,7 @@
 
 #include "OutdoorPvP.h"
 #include "CellImpl.h"
+#include "DBCStores.h"
 #include "GridNotifiers.h"
 #include "Group.h"
 #include "Log.h"
