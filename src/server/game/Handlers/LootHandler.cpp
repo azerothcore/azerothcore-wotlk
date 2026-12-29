@@ -57,6 +57,14 @@ bool IsWithinCorpseLootRange(Player const* player, Corpse const* corpse)
     return player->IsWithinDistInMap(corpse, range + DEFAULT_COMBAT_REACH, true, true, false);
 }
 
+// Only closes the window, the loot stays as it is
+void CloseLootWindow(Player* player, ObjectGuid guid)
+{
+    player->SetLootGUID(ObjectGuid::Empty);
+    player->SendLootRelease(guid);
+    player->RemoveUnitFlag(UNIT_FLAG_LOOTING);
+}
+
 void ReleaseCreatureLootWindow(WorldSession* session, Player* player, Creature* creature, ObjectGuid guid)
 {
     if (creature && creature->loot.HasLooter(player->GetGUID()))
@@ -65,9 +73,7 @@ void ReleaseCreatureLootWindow(WorldSession* session, Player* player, Creature* 
         return;
     }
 
-    player->SetLootGUID(ObjectGuid::Empty);
-    player->SendLootRelease(guid);
-    player->RemoveUnitFlag(UNIT_FLAG_LOOTING);
+    CloseLootWindow(player, guid);
 }
 } // namespace
 
@@ -125,7 +131,7 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
         Corpse* bones = ObjectAccessor::GetCorpse(*player, lguid);
         if (!bones || !IsWithinCorpseLootRange(player, bones))
         {
-            DoLootRelease(lguid);
+            CloseLootWindow(player, lguid);
             return;
         }
 
@@ -212,7 +218,7 @@ void WorldSession::HandleLootMoneyOpcode(WorldPacket& /*recvData*/)
                     shareMoney = false;
                 }
                 else
-                    DoLootRelease(guid);
+                    CloseLootWindow(player, guid);
 
                 break;
             }

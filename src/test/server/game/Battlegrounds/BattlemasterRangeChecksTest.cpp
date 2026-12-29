@@ -410,15 +410,6 @@ TEST_F(BattlemasterRangeChecksTest, CorpseAutostoreLootUsesRemoveInsigniaRange)
 
     RangeCheckPacketCapture::Packets.clear();
     corpse->Relocate(112.0f, 100.0f, 0.0f, 0.0f);
-    corpse->SetFlag(CORPSE_FIELD_DYNAMIC_FLAGS, CORPSE_DYNFLAG_LOOTABLE);
-    corpse->loot.loot_type = LOOT_CORPSE;
-    corpse->loot.unlootedCount = 1;
-    LootItem item{};
-    item.itemid = TEST_INSIGNIA_ITEM_ID;
-    item.itemIndex = 0;
-    item.count = 1;
-    item.is_counted = true;
-    corpse->loot.items.push_back(item);
     Actor->SetLootGUID(corpse->GetGUID());
     SendAutostoreLootItem(0);
     EXPECT_TRUE(Actor->HasItemCount(TEST_INSIGNIA_ITEM_ID, 1));
@@ -435,12 +426,11 @@ TEST_F(BattlemasterRangeChecksTest, CorpseLootMoneyUsesRemoveInsigniaRange)
     RangeCheckPacketCapture::Reset(Actor->GetSession(), SMSG_LOOT_MONEY_NOTIFY);
     SendLootMoney();
     EXPECT_EQ(Actor->GetMoney(), 0u);
+    EXPECT_EQ(corpse->loot.gold, 500u);
     EXPECT_TRUE(Actor->GetLootGUID().IsEmpty());
     EXPECT_TRUE(RangeCheckPacketCapture::Packets.empty());
 
     corpse->Relocate(112.0f, 100.0f, 0.0f, 0.0f);
-    corpse->loot.loot_type = LOOT_CORPSE;
-    corpse->loot.gold = 500;
     Actor->SetLootGUID(corpse->GetGUID());
     SendLootMoney();
     EXPECT_EQ(Actor->GetMoney(), 500u);
