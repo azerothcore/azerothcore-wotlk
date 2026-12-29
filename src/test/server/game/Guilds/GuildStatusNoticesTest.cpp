@@ -135,9 +135,7 @@ public:
             copy >> sent.GuildEventType;
         }
         else if (packet.GetOpcode() == SMSG_GUILD_ROSTER)
-        {
             sent.Roster = ParseRosterPacket(packet);
-        }
 
         Packets.push_back(std::move(sent));
     }
