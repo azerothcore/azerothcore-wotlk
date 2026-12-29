@@ -343,7 +343,10 @@ struct boss_malygos : public BossAI
             break;
         case MI_POINT_INTRO_LAND:
             me->SetDisableGravity(false);
-            events.RescheduleEvent(EVENT_START_FIGHT, 0ms, 1);
+            instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT); // just in case at reset some players already left the instance
+            instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT);
+            // Sniffed: he stands still for a moment before he attacks
+            events.RescheduleEvent(EVENT_START_FIGHT, 2400ms, 1);
             break;
         case MI_POINT_VORTEX_TAKEOFF:
             events.RescheduleEvent(EVENT_VORTEX_FLY_TO_CENTER, 0ms, 1);
@@ -395,7 +398,7 @@ struct boss_malygos : public BossAI
         // the events below wait out any cast, and the Portal Beam never ends by itself
         me->InterruptNonMeleeSpells(true);
         events.Reset();
-        // Attackable from the pull on. He stays pacified, and does not chase, until he has landed
+        // Attackable from the pull on. He stays pacified, and does not chase, until shortly after he has landed
         me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
         bLockHealthCheck = true;
         Talk(SAY_PHASE_1);
@@ -488,9 +491,6 @@ struct boss_malygos : public BossAI
             break;
         case EVENT_START_FIGHT:
         {
-            instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT); // just in case at reset some players already left the instance
-            instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT);
-
             me->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
             bLockHealthCheck = false;
             if (Unit* target = me->SelectNearestTarget(250.0f))
@@ -501,9 +501,9 @@ struct boss_malygos : public BossAI
 
             events.SetPhase(PHASE_ONE);
             events.RescheduleEvent(EVENT_BERSERK, 10min, 0);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_BREATH, 9s, 14s, 1);
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 2s, 5s, 1);
-            events.RescheduleEvent(EVENT_START_VORTEX_0, 29s, 34s, 1);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_BREATH, 6600ms, 11600ms, 1);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 1200ms, 3600ms, 1);
+            events.RescheduleEvent(EVENT_START_VORTEX_0, 26600ms, 31600ms, 1);
             break;
         }
         case EVENT_SPELL_ARCANE_BREATH:
