@@ -92,7 +92,22 @@ void WorldSession::HandlePetAction(WorldPacket& recvData)
         || (spell && spell->HasAttribute(SPELL_ATTR0_ALLOW_CAST_WHILE_DEAD));
 
     if (!pet->IsAlive() && !allowWhileDead)
+    {
+        if (spell && !spell->IsPassive() && pet->HasSpell(spellId))
+        {
+            WorldPacket data(SMSG_PET_CAST_FAILED, 1 + 4 + 1);
+            Spell::WriteCastResultInfo(data, _player, spell, 0, SPELL_FAILED_CASTER_DEAD, SPELL_CUSTOM_ERROR_NONE);
+            SendPacket(&data);
+        }
+        else if ((flag == ACT_REACTION && spellId <= REACT_AGGRESSIVE) ||
+                 (flag == ACT_COMMAND && spellId <= COMMAND_ATTACK))
+        {
+            pet->SendPetActionFeedback(FEEDBACK_PET_DEAD);
+            _player->SendPetMode(pet);
+        }
+
         return;
+    }
 
     // Xinef: allow to controll players
     if (pet->IsPlayer() && flag != ACT_COMMAND && flag != ACT_REACTION)
@@ -332,6 +347,9 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                     pet->AttackStop();
                     if (pet->ToPet())
                         pet->ToPet()->ClearCastWhenWillAvailable();
+
+                    charmInfo->SetForcedSpell(0);
+                    charmInfo->SetForcedTargetGUID();
                     pet->ClearInPetCombat();
                     [[fallthrough]]; /// @todo: Not sure whether the fallthrough was a mistake (forgetting a break) or intended. This should be double-checked.
 
@@ -489,7 +507,7 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                         }
                     }
 
-                    if (!fromAI)
+                    if (!fromAI && pet->GetGUID() == guid1)
                     {
                         if (pet->isPossessed() || pet->IsVehicle())
                             Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
@@ -614,7 +632,7 @@ void WorldSession::HandlePetActionHelper(Unit* pet, ObjectGuid guid1, uint32 spe
                 else
                 {
                     // dont spam alerts
-                    if (!fromAI)
+                    if (!fromAI && pet->GetGUID() == guid1)
                     {
                         if (pet->isPossessed() || pet->IsVehicle())
                             Spell::SendCastResult(GetPlayer(), spellInfo, 0, result);
