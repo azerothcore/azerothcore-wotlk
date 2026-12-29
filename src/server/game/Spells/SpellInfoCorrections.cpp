@@ -1831,7 +1831,7 @@ void SpellMgr::LoadSpellInfoCorrections()
     });
 
     // Vortex (Control Vehicle)
-    ApplySpellFix({ 56263 }, [](SpellInfo* spellInfo)
+    ApplySpellFix({ 56263, 61072, 61073, 61074, 61075 }, [](SpellInfo* spellInfo)
     {
         spellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
     });

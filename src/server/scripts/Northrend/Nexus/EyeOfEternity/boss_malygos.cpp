@@ -22,20 +22,19 @@
 #include "GameObjectScript.h"
 #include "PassiveAI.h"
 #include "Player.h"
+#include "Random.h"
 #include "ScriptMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
 #include "eye_of_eternity.h"
+#include <algorithm>
+#include <array>
 
 enum MovementInformPoints
 {
-    MI_POINT_INTRO_SIDE_0 = 0,
-    MI_POINT_INTRO_SIDE_1 = 1,
-    MI_POINT_INTRO_SIDE_2 = 2,
-    MI_POINT_INTRO_SIDE_3 = 3,
-
+    MI_POINT_INTRO_PORTAL,
     MI_POINT_INTRO_CENTER_AIR,
     MI_POINT_INTRO_LAND,
     MI_POINT_VORTEX_TAKEOFF,
@@ -59,12 +58,19 @@ enum MalygosSpells
     SPELL_BERSERK                       = 64238,
     SPELL_ARCANE_BREATH                 = 56272,
     SPELL_ARCANE_STORM                  = 61693,
+    SPELL_SUMMON_POWER_SPARK            = 56140,
 
     SPELL_VORTEX_1                      = 56237,
     SPELL_VORTEX_VISUAL                 = 55873,
     SPELL_VORTEX_DUMMY                  = 56105,
     SPELL_VORTEX_TELEPORT               = 73040,
-    SPELL_VORTEX_CONTROL_VEHICLE        = 56263,
+    SPELL_VORTEX_CONTROL_VEHICLE_10_1   = 55853,
+    SPELL_VORTEX_CONTROL_VEHICLE_10_2   = 56263,
+    SPELL_VORTEX_CONTROL_VEHICLE_25_1   = 61071,
+    SPELL_VORTEX_CONTROL_VEHICLE_25_2   = 61072,
+    SPELL_VORTEX_CONTROL_VEHICLE_25_3   = 61073,
+    SPELL_VORTEX_CONTROL_VEHICLE_25_4   = 61074,
+    SPELL_VORTEX_CONTROL_VEHICLE_25_5   = 61075,
 
     SPELL_ARCANE_OVERLOAD               = 56430,
     SPELL_ARCANE_OVERLOAD_SUMMON        = 56429,
@@ -76,8 +82,12 @@ enum MalygosSpells
     SPELL_SURGE_OF_POWER                = 56505,
     SPELL_SURGE_OF_POWER_DMG            = 56548,
 
+    SPELL_DESTROY_PLATFORM_CHANNEL      = 58842,
     SPELL_DESTROY_PLATFORM_EFFECT       = 59099,
     SPELL_DESTROY_PLATFORM_VISUAL       = 59084,
+
+    SPELL_CLEAR_ALL_DEBUFFS             = 34098,
+    SPELL_IMMUNE_CURSES                 = 64515,
 
     SPELL_ARCANE_PULSE                  = 57432,
     SPELL_PH3_SURGE_OF_POWER            = 57407,
@@ -108,6 +118,7 @@ enum MalygosEvents
     EVENT_START_VORTEX_REAL,
     EVENT_VORTEX_LAND_0,
     EVENT_VORTEX_LAND_1,
+    EVENT_VORTEX_RESUME_POWER_SPARKS,
 
     // Phase 2:
     EVENT_START_PHASE_2,
@@ -128,8 +139,8 @@ enum MalygosEvents
     EVENT_LIGHT_DIMENSION_CHANGE,
     EVENT_DESTROY_PLATFORM_0,
     EVENT_MOVE_TO_PHASE_3_POSITION,
+    EVENT_ROOT_PHASE_3,
     EVENT_START_PHASE_3,
-    EVENT_SAY_PHASE_3_INTRO,
     EVENT_SPELL_ARCANE_PULSE,
     EVENT_SPELL_STATIC_FIELD,
     EVENT_SPELL_PH3_SURGE_OF_POWER,
@@ -177,6 +188,7 @@ enum MalygosData
 {
     DATA_FIRST_SURGE_TARGET_GUID = 14,
     NUM_MAX_SURGE_TARGETS        = 3,
+    NUM_VORTEX_SEATS             = 5,
 };
 
 enum Phases
@@ -185,6 +197,18 @@ enum Phases
     PHASE_ONE,
     PHASE_TWO,
     PHASE_THREE
+};
+
+// Each spell seats its caster on one Vortex (conditions bind it to the spawn); five seats per Vortex
+std::array<uint32, 2> const VortexControlVehicleSpells10 =
+{
+    SPELL_VORTEX_CONTROL_VEHICLE_10_1, SPELL_VORTEX_CONTROL_VEHICLE_10_2
+};
+
+std::array<uint32, 5> const VortexControlVehicleSpells25 =
+{
+    SPELL_VORTEX_CONTROL_VEHICLE_25_1, SPELL_VORTEX_CONTROL_VEHICLE_25_2, SPELL_VORTEX_CONTROL_VEHICLE_25_3,
+    SPELL_VORTEX_CONTROL_VEHICLE_25_4, SPELL_VORTEX_CONTROL_VEHICLE_25_5
 };
 
 #define MAX_NEXUS_LORDS                 DUNGEON_MODE(2, 4)
@@ -203,8 +227,7 @@ struct boss_malygos : public BossAI
 {
     boss_malygos(Creature* creature) : BossAI(creature, DATA_MALYGOS) { }
 
-    uint32 timer1, timer2;
-    uint8 IntroCounter;
+    ObjectGuid _introPortalGUID;
     bool bLockHealthCheck;
     bool _executingVortex;
     ObjectGuid _surgeTargetGUID[NUM_MAX_SURGE_TARGETS];
@@ -213,9 +236,7 @@ struct boss_malygos : public BossAI
     {
         _Reset();
 
-        timer1 = MalygosIntroIntervals[4];
-        timer2 = INTRO_MOVEMENT_INTERVAL;
-        IntroCounter = 0;
+        _introPortalGUID.Clear();
         bLockHealthCheck = false;
         _executingVortex = false;
         for (uint8 i = 0; i < NUM_MAX_SURGE_TARGETS; ++i)
@@ -224,11 +245,22 @@ struct boss_malygos : public BossAI
         SetInvincibility(true);
         me->SetUInt32Value(UNIT_NPC_EMOTESTATE, EMOTE_ONESHOT_NONE);
         me->SetUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_PACIFIED);
-        me->RemoveUnitFlag(UNIT_FLAG_DISABLE_MOVE);
+        me->SetControlled(false, UNIT_STATE_ROOT);
         me->SetDisableGravity(true);
         me->SetAnimTier(AnimTier::Fly);
 
         instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT);
+
+        // Until the Iris is used: fly from portal to portal, and yell now and then
+        scheduler.Schedule(0s, [this](TaskContext)
+        {
+            DoCastSelf(SPELL_RANDOM_PORTAL);
+        });
+        scheduler.Schedule(60s, 120s, [this](TaskContext context)
+        {
+            Talk(SAY_INTRO);
+            context.Repeat(60s, 120s);
+        });
     }
 
     void SetGUID(ObjectGuid const& guid, int32 id) override
@@ -251,18 +283,25 @@ struct boss_malygos : public BossAI
 
         switch (id)
         {
-        case MI_POINT_INTRO_SIDE_0:
-        case MI_POINT_INTRO_SIDE_1:
-        case MI_POINT_INTRO_SIDE_2:
-        case MI_POINT_INTRO_SIDE_3:
-        {
-            float angle = me->GetOrientation();
-            float dist = 75.0f;
-            if (Creature* portal = me->SummonCreature(NPC_PORTAL, me->GetPositionX() + cos(angle) * dist, me->GetPositionY() + std::sin(angle) * dist, me->GetPositionZ(), FourSidesPos[id].GetOrientation(), TEMPSUMMON_TIMED_DESPAWN, 13000))
-                me->CastSpell(portal, SPELL_PORTAL_BEAM, false);
-            timer2 = INTRO_MOVEMENT_INTERVAL - 10000;
-        }
-        break;
+        case MI_POINT_INTRO_PORTAL:
+            if (me->IsInCombat())
+                break;
+
+            if (Creature* portal = ObjectAccessor::GetCreature(*me, _introPortalGUID))
+            {
+                me->SetFacingToObject(portal);
+                DoCast(portal, SPELL_PORTAL_BEAM);
+            }
+
+            scheduler.Schedule(10930ms, [this](TaskContext context)
+            {
+                me->InterruptSpell(CURRENT_CHANNELED_SPELL);
+                context.Schedule(2430ms, [this](TaskContext)
+                {
+                    DoCastSelf(SPELL_RANDOM_PORTAL);
+                });
+            });
+            break;
 
         case MI_POINT_INTRO_CENTER_AIR:
             events.RescheduleEvent(EVENT_INTRO_LAND, 0ms, 1);
@@ -294,10 +333,26 @@ struct boss_malygos : public BossAI
         case MI_POINT_CENTER_AIR_PH_2:
             me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_ARCANE_RUNES, 5s);
             break;
-        case MI_POINT_PH_3_FIGHT_POSITION:
-            events.RescheduleEvent(EVENT_START_PHASE_3, 6s, 1);
+        case MI_POINT_START_PH_3:
+            events.RescheduleEvent(EVENT_DESTROY_PLATFORM_0, 4400ms, 1);
             break;
         }
+    }
+
+    void SpellHitTarget(Unit* target, SpellInfo const* spell) override
+    {
+        if (spell->Id != SPELL_RANDOM_PORTAL || me->IsInCombat())
+            return;
+
+        // Stop short of the portal, on the line from where Malygos is
+        _introPortalGUID = target->GetGUID();
+        float angle = target->GetAngle(me);
+        Position dest(target->GetPositionX() + std::cos(angle) * IntroPortalDistance,
+                      target->GetPositionY() + std::sin(angle) * IntroPortalDistance, target->GetPositionZ());
+        scheduler.Schedule(400ms, [this, dest](TaskContext)
+        {
+            me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_PORTAL, dest, FORCED_MOVEMENT_RUN);
+        });
     }
 
     void SpellHit(Unit* /*caster*/, SpellInfo const* spell) override
@@ -314,6 +369,7 @@ struct boss_malygos : public BossAI
     void JustEngagedWith(Unit* who) override
     {
         _JustEngagedWith(who);
+        scheduler.CancelAll();
         events.Reset();
         Talk(SAY_PHASE_1);
         events.RescheduleEvent(EVENT_INTRO_MOVE_CENTER, 0ms, 1);
@@ -351,7 +407,7 @@ struct boss_malygos : public BossAI
 
     void UpdateAI(uint32 diff) override
     {
-        HandleIntroSpeech(diff);
+        scheduler.Update(diff);
 
         if (!UpdateVictim())
             return;
@@ -378,7 +434,7 @@ struct boss_malygos : public BossAI
             float angle = CenterPos.GetAngle(me);
             float x = CenterPos.GetPositionX() + cos(angle) * 35.0f;
             float y = CenterPos.GetPositionY() + std::sin(angle) * 35.0f;
-            float z = FourSidesPos[0].GetPositionZ();
+            float z = IntroCenterAirZ;
             me->RemoveUnitMovementFlag(MOVEMENTFLAG_WALKING);
             me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_CENTER_AIR, x, y, z);
             break;
@@ -427,19 +483,10 @@ struct boss_malygos : public BossAI
             events.Repeat(10s, 15s);
             break;
         case EVENT_SUMMON_POWER_SPARK:
-        {
-            uint8 random = urand(0, 3);
-            if (Creature* portal = me->SummonCreature(NPC_PORTAL, FourSidesPos[random], TEMPSUMMON_TIMED_DESPAWN, 6000))
-                portal->CastSpell(portal, SPELL_PORTAL_BEAM, false);
-            if (Creature* spark = me->SummonCreature(NPC_POWER_SPARK, FourSidesPos[random], TEMPSUMMON_MANUAL_DESPAWN, 0))
-            {
-                spark->AI()->DoAction(ACTION_POWER_SPARK_FOLLOW);
-                spark->AI()->Talk(EMOTE_POWER_SPARK);
-            }
-
+            // A random portal opens (61236) and summons the spark (56142)
+            DoCastSelf(SPELL_SUMMON_POWER_SPARK);
             events.Repeat(20s, 30s);
-        }
-        break;
+            break;
         case EVENT_START_VORTEX_0:
         {
             _executingVortex = true;
@@ -458,6 +505,7 @@ struct boss_malygos : public BossAI
             me->GetMotionMaster()->MovePoint(MI_POINT_VORTEX_TAKEOFF, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, 0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
 
             events.DelayEvents(25s, 1); // don't delay berserk (group 0)
+            events.RescheduleEvent(EVENT_VORTEX_RESUME_POWER_SPARKS, 16s, 1);
         }
         break;
         case EVENT_VORTEX_FLY_TO_CENTER:
@@ -484,12 +532,16 @@ struct boss_malygos : public BossAI
         {
             _executingVortex = false;
             bLockHealthCheck = false;
-            EntryCheckPredicate pred(NPC_POWER_SPARK);
-            summons.DoAction(ACTION_POWER_SPARK_FOLLOW, pred);
             me->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
             me->SetReactState(REACT_AGGRESSIVE);
             me->ResumeChasingVictim();
             events.RescheduleEvent(EVENT_START_VORTEX_0, 60s, 1);
+            break;
+        }
+        case EVENT_VORTEX_RESUME_POWER_SPARKS:
+        {
+            EntryCheckPredicate pred(NPC_POWER_SPARK);
+            summons.DoAction(ACTION_POWER_SPARK_FOLLOW, pred);
             break;
         }
         case EVENT_START_PHASE_2:
@@ -610,54 +662,74 @@ struct boss_malygos : public BossAI
                 me->GetMotionMaster()->Clear();
                 me->GetMotionMaster()->MoveIdle();
                 me->StopMoving();
-                me->GetMotionMaster()->MovePoint(MI_POINT_START_PH_3, CenterPos.GetPositionX(), CenterPos.GetPositionY(), CenterPos.GetPositionZ() + 70.0f);
+                me->GetMotionMaster()->MovePoint(MI_POINT_START_PH_3, Phase3TransitionPos);
                 events.RescheduleEvent(EVENT_LIGHT_DIMENSION_CHANGE, 1s, 1);
-                events.RescheduleEvent(EVENT_DESTROY_PLATFORM_0, 10s, 1);
             }
             break;
         case EVENT_LIGHT_DIMENSION_CHANGE:
             me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_CHANGE_DIMENSIONS, 2s);
             break;
         case EVENT_DESTROY_PLATFORM_0:
-            if (Creature* trigger = me->SummonCreature(NPC_WORLD_TRIGGER_LAOI, CenterPos, TEMPSUMMON_TIMED_DESPAWN, 3000))
+            DoCastSelf(SPELL_DESTROY_PLATFORM_CHANNEL);
+
+            // Queued outside the EventMap, which does not run while the channel above lasts
+            me->m_Events.AddEventAtOffset([this]
             {
-                trigger->SetFaction(me->GetFaction());
-                trigger->CastSpell(trigger, SPELL_DESTROY_PLATFORM_VISUAL, true);
-                trigger->CastSpell(trigger, SPELL_DESTROY_PLATFORM_EFFECT, false);
-            }
-            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_SPACE, 1s);
-            events.RescheduleEvent(EVENT_MOVE_TO_PHASE_3_POSITION, 2s, 1);
+                if (Creature* trigger = me->SummonCreature(NPC_WORLD_TRIGGER_LAOI, CenterPos, TEMPSUMMON_TIMED_DESPAWN,
+                                                           3000))
+                {
+                    trigger->SetFaction(me->GetFaction());
+                    trigger->CastSpell(trigger, SPELL_DESTROY_PLATFORM_VISUAL, true);
+                    trigger->CastSpell(trigger, SPELL_DESTROY_PLATFORM_EFFECT, false);
+                }
+                me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_SPACE, 1s);
+            }, 3650ms);
+
+            me->m_Events.AddEventAtOffset([this]
+            {
+                // players on vehicle are unattackable -> leads to EnterEvadeMode() because target is not acceptable!
+                me->GetThreatMgr().ClearAllThreat();
+
+                me->GetMap()->DoForAllPlayers([&](Player* player)
+                {
+                    if (player->IsAlive() && !player->IsGameMaster())
+                    {
+                        sScriptMgr->AnticheatSetUnderACKmount(player);
+                        player->CastSpell(player, SPELL_SUMMON_RED_DRAGON_BUDDY, true);
+                    }
+                });
+
+                DoZoneInCombat();
+            }, 5260ms);
+
+            events.RescheduleEvent(EVENT_MOVE_TO_PHASE_3_POSITION, 10930ms, 1);
             break;
         case EVENT_MOVE_TO_PHASE_3_POSITION:
         {
             me->SendMeleeAttackStop(me->GetVictim());
-            me->GetMotionMaster()->MovePoint(MI_POINT_PH_3_FIGHT_POSITION, CenterPos.GetPositionX(), CenterPos.GetPositionY(), CenterPos.GetPositionZ() - 5.0f, FORCED_MOVEMENT_RUN, 0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
+            Talk(SAY_INTRO_PHASE_3);
 
-            me->GetThreatMgr().ClearAllThreat(); // players on vehicle are unattackable -> leads to EnterEvadeMode() because target is not acceptable!
+            float angle = frand(0.0f, 2 * M_PI);
+            float x = Phase3TransitionPos.GetPositionX() + std::cos(angle) * Phase3DescentOffset;
+            float y = Phase3TransitionPos.GetPositionY() + std::sin(angle) * Phase3DescentOffset;
+            me->GetMotionMaster()->MovePoint(MI_POINT_PH_3_FIGHT_POSITION, x, y, Phase3FightZ, FORCED_MOVEMENT_RUN, 0.f, 0.f,
+                                             true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
 
-            me->GetMap()->DoForAllPlayers([&](Player* player)
-            {
-                if (player->IsAlive() && !player->IsGameMaster())
-                {
-                    sScriptMgr->AnticheatSetUnderACKmount(player);
-                    player->CastSpell(player, SPELL_SUMMON_RED_DRAGON_BUDDY, true);
-                }
-            });
-
-            DoZoneInCombat();
-
-            events.RescheduleEvent(EVENT_SAY_PHASE_3_INTRO, 3s, 1);
+            events.RescheduleEvent(EVENT_ROOT_PHASE_3, 6080ms, 1);
         }
         break;
-        case EVENT_SAY_PHASE_3_INTRO:
-            Talk(SAY_INTRO_PHASE_3);
+        case EVENT_ROOT_PHASE_3:
+            me->SetControlled(true, UNIT_STATE_ROOT);
+            events.RescheduleEvent(EVENT_START_PHASE_3, 6080ms, 1);
             break;
         case EVENT_START_PHASE_3:
             events.SetPhase(PHASE_THREE);
             SetInvincibility(false);
+            DoCastSelf(SPELL_CLEAR_ALL_DEBUFFS, true);
+            DoCastSelf(SPELL_IMMUNE_CURSES, true);
             me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_ARCANE_RUNES, 1s);
             me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
-            me->SetUnitFlag(UNIT_FLAG_PACIFIED | UNIT_FLAG_DISABLE_MOVE);
+            me->SetUnitFlag(UNIT_FLAG_PACIFIED);
             if (Unit* target = me->GetVictim())
                 AttackStart(target);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_PULSE, 0ms, 1);
@@ -721,6 +793,11 @@ struct boss_malygos : public BossAI
     {
         _JustDied();
         Talk(SAY_DEATH);
+
+        // Still rooted when Creature::setDeathState ran, so the corpse was not dropped there
+        me->SetControlled(false, UNIT_STATE_ROOT);
+        me->GetMotionMaster()->MoveFall(0, true);
+        me->DespawnOrUnsummon(4s);
     }
 
     void KilledUnit(Unit* victim) override
@@ -760,39 +837,8 @@ struct boss_malygos : public BossAI
         me->SetDisableGravity(true);
         me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_GET_DEFAULT_FOR_MAP, 1s);
 
-        me->RemoveUnitFlag(UNIT_FLAG_DISABLE_MOVE);
+        me->SetControlled(false, UNIT_STATE_ROOT);
         ScriptedAI::EnterEvadeMode(why);
-    }
-
-    void HandleIntroSpeech(const uint32 diff)
-    {
-        if (me->IsInCombat() || me->isDead())
-            return;
-
-        // speech timer
-        if (timer1 <= diff)
-        {
-            Talk(SAY_INTRO);
-            timer1 = MalygosIntroIntervals[IntroCounter];
-            if (++IntroCounter >= 5)
-                IntroCounter = 0;
-        }
-        else
-            timer1 -= diff;
-
-        // movement timer
-        if (timer2)
-        {
-            if (timer2 <= diff)
-            {
-                timer2 = 0;
-                uint32 tmp = urand(0, 3);
-                me->RemoveUnitMovementFlag(MOVEMENTFLAG_WALKING);
-                me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_SIDE_0 + tmp, FourSidesPos[tmp]);
-            }
-            else
-                timer2 -= diff;
-        }
     }
 };
 
@@ -803,24 +849,32 @@ struct npc_power_spark : public NullCreatureAI
         _instance = me->GetInstanceScript();
         _checkTimer = 1000;
         _moveTimer = 0;
+        _stopped = false;
     }
 
     InstanceScript* _instance;
     uint16 _checkTimer;
     uint16 _moveTimer;
+    bool _stopped;
+
+    void IsSummonedBy(WorldObject* /*summoner*/) override
+    {
+        DoAction(ACTION_POWER_SPARK_FOLLOW);
+        Talk(EMOTE_POWER_SPARK);
+    }
 
     void DoAction(int32 param) override
     {
         switch (param)
         {
         case ACTION_POWER_SPARK_FOLLOW:
+            _stopped = false;
             _moveTimer = 1;
             break;
         case ACTION_POWER_SPARK_STOP:
-            _moveTimer = 0;
-            me->GetMotionMaster()->MoveIdle();
-            me->DisableSpline();
-            me->GetMotionMaster()->MovePoint(0, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 0.05f, FORCED_MOVEMENT_NONE, 7.0f);
+            _stopped = true;
+            me->GetMotionMaster()->Clear();
+            me->StopMoving();
             break;
         }
     }
@@ -868,19 +922,14 @@ struct npc_power_spark : public NullCreatureAI
         else
             _checkTimer -= diff;
 
+        if (_stopped)
+            return;
+
         if (_moveTimer <= diff)
         {
             if (_instance)
                 if (Creature* malygos = _instance->GetCreature(DATA_MALYGOS))
-                {
-                    if (malygos->HasAura(SPELL_VORTEX_1))
-                    {
-                        me->GetMotionMaster()->MoveIdle();
-                        _moveTimer = 2000;
-                        return;
-                    }
                     me->GetMotionMaster()->MovePoint(0, *malygos);
-                }
             _moveTimer = 2000;
         }
         else
@@ -934,7 +983,7 @@ struct npc_nexus_lord : public ScriptedAI
                         float x, y, z;
                         victim->GetClosePoint(x, y, z, 0.0f, 1.5f, me->GetAngle(victim));
                         if (Unit* v = me->GetVehicleBase())
-                            v->GetMotionMaster()->MovePoint(0, x, y, z);
+                            v->GetMotionMaster()->MovePoint(0, x, y, NexusLordDiskZ);
                     }
                     timer = 1000;
                 }
@@ -992,6 +1041,10 @@ struct npc_scion_of_eternity : public ScriptedAI
     {
         if (Vehicle* vehicle = me->GetVehicle())
             vehicle->RemoveAllPassengers();
+
+        // Creature::setDeathState skips the fall while the corpse still rides the disk
+        me->GetMotionMaster()->MoveFall(0, true);
+        me->DespawnOrUnsummon(5800ms);
 
         if (killer)
             if (Player* player = killer->GetCharmerOrOwnerPlayerOrPlayerItself())
@@ -1098,8 +1151,8 @@ struct npc_hover_disk : public VehicleAI
                     if (newangle < 0.0f)
                         newangle += 2 * M_PI;
                     float newz = me->GetPositionZ() - 4.0f;
-                    if (newz < CenterPos.GetPositionZ())
-                        newz = CenterPos.GetPositionZ();
+                    if (newz < NexusLordDiskZ)
+                        newz = NexusLordDiskZ;
                     me->GetMotionMaster()->MovePoint(MI_POINT_NEXUS_LORD, CenterPos.GetPositionX() + cos(newangle) * 22.0f, CenterPos.GetPositionY() + std::sin(newangle) * 22.0f, newz);
                 }
                 else if (pass->GetEntry() == NPC_SCION_OF_ETERNITY)
@@ -1209,6 +1262,36 @@ struct npc_eoe_wyrmrest_skytalon : public VehicleAI
     }
 };
 
+// 56046 - Portal Beam
+// 61236 - Portal Opened Visual
+class spell_eoe_portal_open_visual : public AuraScript
+{
+    PrepareAuraScript(spell_eoe_portal_open_visual);
+
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_PORTAL_VISUAL_CLOSED });
+    }
+
+    void HandleApply(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        GetTarget()->RemoveAurasDueToSpell(SPELL_PORTAL_VISUAL_CLOSED);
+    }
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        Unit* target = GetTarget();
+        if (target->IsInWorld() && target->IsAlive())
+            target->CastSpell(target, SPELL_PORTAL_VISUAL_CLOSED, true);
+    }
+
+    void Register() override
+    {
+        AfterEffectApply += AuraEffectApplyFn(spell_eoe_portal_open_visual::HandleApply, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+        AfterEffectRemove += AuraEffectRemoveFn(spell_eoe_portal_open_visual::HandleRemove, EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 // 56105 - Vortex
 class spell_malygos_vortex_dummy : public SpellScript
 {
@@ -1219,20 +1302,51 @@ class spell_malygos_vortex_dummy : public SpellScript
         return GetCaster()->IsCreature();
     }
 
+    bool Validate(SpellInfo const* /*spell*/) override
+    {
+        return ValidateSpellInfo({ SPELL_VORTEX_CONTROL_VEHICLE_10_1, SPELL_VORTEX_CONTROL_VEHICLE_10_2,
+            SPELL_VORTEX_CONTROL_VEHICLE_25_1, SPELL_VORTEX_CONTROL_VEHICLE_25_2, SPELL_VORTEX_CONTROL_VEHICLE_25_3,
+            SPELL_VORTEX_CONTROL_VEHICLE_25_4, SPELL_VORTEX_CONTROL_VEHICLE_25_5 });
+    }
+
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        // Only players are swept up; they board in GUID order, five to a Vortex
+        targets.remove_if([](WorldObject* target) { return !target->IsPlayer(); });
+        targets.sort([](WorldObject const* a, WorldObject const* b) { return a->GetGUID() < b->GetGUID(); });
+
+        for (WorldObject* target : targets)
+            _players.push_back(target->GetGUID());
+    }
+
     void HandleScript(SpellEffIndex /*effIndex*/)
     {
-        Creature* caster = GetCaster()->ToCreature();
-        if (!caster)
+        Player* player = GetHitPlayer();
+        if (!player)
             return;
 
-        if (InstanceScript* instance = caster->GetInstanceScript())
-            instance->SetData(DATA_VORTEX_HANDLING, 0);
+        auto itr = std::find(_players.begin(), _players.end(), player->GetGUID());
+        if (itr == _players.end())
+            return;
+
+        std::size_t vortex = std::distance(_players.begin(), itr) / NUM_VORTEX_SEATS;
+        if (GetCaster()->GetMap()->Is25ManRaid())
+        {
+            if (vortex < VortexControlVehicleSpells25.size())
+                player->CastSpell(player, VortexControlVehicleSpells25[vortex], true);
+        }
+        else if (vortex < VortexControlVehicleSpells10.size())
+            player->CastSpell(player, VortexControlVehicleSpells10[vortex], true);
     }
 
     void Register() override
     {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_malygos_vortex_dummy::FilterTargets, EFFECT_0, TARGET_UNIT_SRC_AREA_ENEMY);
         OnEffectHitTarget += SpellEffectFn(spell_malygos_vortex_dummy::HandleScript, EFFECT_0, SPELL_EFFECT_DUMMY);
     }
+
+private:
+    GuidVector _players;
 };
 
 // 55873 - Vortex
@@ -1456,6 +1570,7 @@ void AddSC_boss_malygos()
     RegisterSpellScript(spell_eoe_ph3_surge_of_power);
     RegisterSpellScript(spell_malygos_surge_of_power_warning_selector_25);
     RegisterSpellScript(spell_malygos_surge_of_power_25);
+    RegisterSpellScript(spell_eoe_portal_open_visual);
     RegisterSpellScript(spell_malygos_vortex_dummy);
     RegisterSpellScript(spell_malygos_vortex_visual);
 }

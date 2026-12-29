@@ -27,6 +27,13 @@ ObjectData const creatureData[] =
     { 0, 0 }
 };
 
+// Power Sparks are summoned by the portals
+ObjectData const summonData[] =
+{
+    { NPC_POWER_SPARK, DATA_MALYGOS },
+    { 0, 0 }
+};
+
 ObjectData const gameobjectData[] =
 {
     { GO_IRIS_N,         DATA_IRIS           },
@@ -43,6 +50,7 @@ struct instance_eye_of_eternity : public InstanceScript
         SetHeaders(DataHeader);
         SetBossNumber(EncounterCount);
         LoadObjectData(creatureData, gameobjectData);
+        LoadSummonData(summonData);
         Initialize();
         _pokeAchievementValid = false;
     }
@@ -68,26 +76,6 @@ struct instance_eye_of_eternity : public InstanceScript
             return !_vortexTriggers.empty() ? _vortexTriggers.front() : ObjectGuid::Empty;
 
         return InstanceScript::GetGuidData(data);
-    }
-
-    void VortexHandling()
-    {
-        if (_vortexTriggers.empty())
-            return;
-
-        size_t triggerIndex = 0;
-        size_t triggerCount = _vortexTriggers.size();
-
-        instance->DoForAllPlayers([&](Player* player)
-        {
-            if (!player->IsAlive() || player->IsGameMaster())
-                return;
-
-            if (Creature* trigger = instance->GetCreature(_vortexTriggers[triggerIndex]))
-                player->CastSpell(trigger, SPELL_VORTEX_4, true);
-
-            triggerIndex = (triggerIndex + 1) % triggerCount;
-        });
     }
 
     void OnPlayerEnter(Player* player) override
@@ -133,9 +121,6 @@ struct instance_eye_of_eternity : public InstanceScript
                     iris->SetPhaseMask(2, true);
                 if (GameObject* portal = GetGameObject(DATA_EXIT_PORTAL))
                     portal->SetPhaseMask(2, true);
-                break;
-            case DATA_VORTEX_HANDLING:
-                VortexHandling();
                 break;
         }
     }

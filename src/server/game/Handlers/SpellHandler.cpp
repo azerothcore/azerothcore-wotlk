@@ -217,8 +217,9 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
 
     recvPacket >> bagIndex >> slot >> castCount >> spellId >> itemGUID >> glyphIndex >> castFlags;
 
-    // ignore for remote control state
-    if (pUser->m_mover != pUser)
+    // ignore for remote control state, but let a player who drives a vehicle use items:
+    // Spell::CheckCast refuses the item's spell if the player's seat does not allow it
+    if (pUser->m_mover != pUser && pUser->m_mover != pUser->GetVehicleBase())
     {
         SendUnreportedCastFailure(pUser, spellId, castCount);
         recvPacket.rfinish(); // prevent spam at ignore packet

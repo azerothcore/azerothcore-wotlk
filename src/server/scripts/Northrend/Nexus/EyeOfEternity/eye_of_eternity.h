@@ -38,7 +38,6 @@ enum Objects
 enum NPCs
 {
     NPC_MALYGOS                 = 28859,
-    NPC_PORTAL                  = 30118,
     NPC_WORLD_TRIGGER_LAOI      = 22517,
     NPC_POWER_SPARK             = 30084,
     NPC_VORTEX                  = 30090,
@@ -61,13 +60,14 @@ enum Data
     DATA_IRIS_ACTIVATED,
     DATA_SET_IRIS_INACTIVE,
     DATA_HIDE_IRIS_AND_PORTAL,
-    DATA_VORTEX_HANDLING,
     DATA_VORTEX_TRIGGER,
 };
 
 enum eSpells
 {
     SPELL_PORTAL_BEAM                   = 56046,
+    SPELL_RANDOM_PORTAL                 = 56047,
+    SPELL_PORTAL_VISUAL_CLOSED          = 55949,
     SPELL_IRIS_ACTIVATED                = 61012,
     SPELL_POWER_SPARK_VISUAL            = 55845,
     SPELL_POWER_SPARK_GROUND_BUFF       = 55852,
@@ -82,8 +82,6 @@ enum eSpells
     SPELL_ALEXSTRASZA_GIFT              = 61028,
     SPELL_SUMMON_RED_DRAGON_BUDDY       = 56070,
     SPELL_RIDE_RED_DRAGON               = 56072,
-
-    SPELL_VORTEX_4                      = 55853,
 };
 
 enum eAchiev
@@ -101,7 +99,6 @@ enum EoEMisc : uint32
     EVENT_DESTROY_PLATFORM                  = 20158,
     EVENT_IRIS_ACTIVATED                    = 20711,
     PLATFORM_DESTROY_DAMAGE                 = 6500000,
-    INTRO_MOVEMENT_INTERVAL                 = 25000,
 };
 
 enum EoEActions
@@ -122,23 +119,21 @@ enum AlexstraszaEvents
 /*** POSITIONS/WAYPOINTS BELOW ***/
 
 const Position CenterPos = {754.395f, 1301.27f, 266.10f, 0.0f};
+float const NexusLordDiskZ = 267.208f; // platform floor (266.208) + 1
 const Position VortexPos = {754.393f, 1301.27f, 292.91f, 0.0f};
 const Position VortexLandPos = {754.362f, 1301.61f, 266.17f, 0.0f};
 
-const Position FourSidesPos[] =
-{
-    {686.417f, 1235.52f, 288.17f, M_PI / 4},
-    {828.182f, 1379.05f, 288.17f, 5 * M_PI / 4},
-    {681.278f, 1375.796f, 288.17f, 7 * M_PI / 4},
-    {821.182f, 1235.42f, 288.17f, 3 * M_PI / 4},
-};
+float const IntroCenterAirZ = 288.17f;
 
 const Position Phase2NorthPos = {837.22f, 1301.676f, 296.10f, M_PI};
+const Position Phase3TransitionPos = {754.544f, 1301.71f, 320.0f, 0.0f};
+float const Phase3DescentOffset = 3.49f; // from Phase3TransitionPos, in a random direction
+float const Phase3FightZ = 220.06091f;
 
 const Position AlexstraszaGiftPos = {773.98f, 1285.97f, 266.254f, 0.0f};
 const Position HeartOfMagicPos = {773.98f, 1275.97f, 266.254f, 0.0f};
 
-const uint32 MalygosIntroIntervals[] = {18000, 19000, 21000, 18000, 15000};
+float const IntroPortalDistance = 30.0f; // Malygos stops this far from the portal he flies to
 
 template <class AI, class T>
 inline AI* GetEyeOfEternityAI(T* obj)
