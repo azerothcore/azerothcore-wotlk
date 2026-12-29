@@ -171,8 +171,9 @@ Map::EnterState MapMgr::PlayerCannotEnter(uint32 mapid, Player* player, bool log
     Group* group = player->GetGroup();
     if (entry->IsRaid())
     {
-        // can only enter in a raid group
-        if ((!group || !group->isRaidGroup()) && !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID))
+        // can only enter in a raid group, unless logging in with the homebind timer pending
+        bool const homebindPending = loginCheck && !player->m_InstanceValid;
+        if (!homebindPending && (!group || !group->isRaidGroup()) && !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID))
         {
             // probably there must be special opcode, because client has this string constant in GlobalStrings.lua
             /// @todo: this is not a good place to send the message

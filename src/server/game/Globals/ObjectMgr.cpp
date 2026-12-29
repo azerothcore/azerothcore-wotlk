@@ -7596,7 +7596,7 @@ void ObjectMgr::LoadAccessRequirements()
 }
 
 /*
- * Searches for the areatrigger which teleports players out of the given map with instance_template.parent field support
+ * Searches for the areatrigger which teleports players out of the given map: to instance_template.parent if possible, else to the entrance map
  */
 AreaTriggerTeleport const* ObjectMgr::GetGoBackTrigger(uint32 Map) const
 {
@@ -7617,15 +7617,26 @@ AreaTriggerTeleport const* ObjectMgr::GetGoBackTrigger(uint32 Map) const
         useParentDbValue = true;
     }
 
+    // Used when no exit leads to the parent map: the parent can be another instance or not match the exit
+    AreaTriggerTeleport const* entranceMapTrigger = nullptr;
     uint32 entrance_map = uint32(mapEntry->entrance_map);
     for (AreaTriggerTeleportContainer::const_iterator itr = _areaTriggerTeleportStore.begin(); itr != _areaTriggerTeleportStore.end(); ++itr)
-        if ((!useParentDbValue && itr->second.target_mapId == entrance_map) || (useParentDbValue && itr->second.target_mapId == parentId))
-        {
-            AreaTrigger const* atEntry = GetAreaTrigger(itr->first);
-            if (atEntry && atEntry->map == Map)
-                return &itr->second;
-        }
-    return nullptr;
+    {
+        bool const leadsToParent = useParentDbValue && itr->second.target_mapId == parentId;
+        if (!leadsToParent && (entranceMapTrigger || itr->second.target_mapId != entrance_map))
+            continue;
+
+        AreaTrigger const* atEntry = GetAreaTrigger(itr->first);
+        if (!atEntry || atEntry->map != Map)
+            continue;
+
+        if (leadsToParent)
+            return &itr->second;
+
+        entranceMapTrigger = &itr->second;
+    }
+
+    return entranceMapTrigger;
 }
 
 /**

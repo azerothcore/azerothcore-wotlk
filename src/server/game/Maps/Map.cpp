@@ -2262,14 +2262,18 @@ Map::EnterState InstanceMap::CannotEnter(Player* player, bool loginCheck)
             }
 
     // cannot enter if instance is in use by another party/soloer that have a permanent save in the same instance id
+    // a player logging in with the homebind timer pending is let in, the timer teleports them out
+    bool const homebindPending = loginCheck && !player->m_InstanceValid;
     PlayerList const& playerList = GetPlayers();
-    if (!playerList.IsEmpty())
+    if (!homebindPending && !playerList.IsEmpty())
         for (PlayerList::const_iterator i = playerList.begin(); i != playerList.end(); ++i)
             if (Player* iPlayer = i->GetSource())
             {
                 if (iPlayer == player) // login case, player already added to map
                     continue;
                 if (iPlayer->IsGameMaster()) // bypass GMs
+                    continue;
+                if (player->GetGroup() && !iPlayer->m_InstanceValid) // a former member waiting for the homebind timer must not lock the group out
                     continue;
                 if (!player->GetGroup()) // player has not group and there is someone inside, deny entry
                 {
