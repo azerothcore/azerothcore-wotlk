@@ -17,10 +17,12 @@
 
 #include "Chat.h"
 #include "CommandScript.h"
+#include "Optional.h"
 #include "Player.h"
 #include "PlayerSettings.h"
 #include "RBAC.h"
 #include "WorldConfig.h"
+#include <string_view>
 
 using namespace Acore::ChatCommands;
 
