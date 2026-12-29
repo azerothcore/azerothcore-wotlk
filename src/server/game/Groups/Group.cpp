@@ -663,12 +663,6 @@ bool Group::AddMember(Player* player, uint8 roles /* = 0 */)
     // if the same group invites the player back, cancel the homebind timer
     _cancelHomebindIfInstance(player);
 
-    if (!isRaidGroup())                                      // reset targetIcons for non-raid-groups
-    {
-        for (uint8 i = 0; i < TARGETICONCOUNT; ++i)
-            m_targetIcons[i].Clear();
-    }
-
     if (!isBGGroup() && !isBFGroup())
     {
         CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_REP_GROUP_MEMBER);
@@ -854,21 +848,20 @@ bool Group::RemoveMember(ObjectGuid guid, RemoveMethod const& method /*= GROUP_R
             // so their removal packets must not be delegated to the group service.
             if (!sToCloud9Sidecar->ClusterModeEnabled() || isBGGroup() || isBFGroup())
             {
-                WorldPacket data;
-
-                if (method == GROUP_REMOVEMETHOD_KICK || method == GROUP_REMOVEMETHOD_KICK_LFG)
-                {
-                    data.Initialize(SMSG_GROUP_UNINVITE, 0);
-                    player->GetSession()->SendPacket(&data);
-                }
-
                 // The player may still be in a group: the battleground or battlefield raid when removed from the
-                // original group, or the original group when removed from the raid. Send it instead of an empty
-                // list, which would clear that group on the client
+                // original group, or the original group when removed from the raid. Send it instead of an uninvite
+                // or empty list, which would clear that group on the client
                 if (Group* group = player->GetGroup())
                     group->SendUpdateToPlayer(player->GetGUID());
                 else
                 {
+                    WorldPacket data;
+                    if (method == GROUP_REMOVEMETHOD_KICK || method == GROUP_REMOVEMETHOD_KICK_LFG)
+                    {
+                        data.Initialize(SMSG_GROUP_UNINVITE, 0);
+                        player->GetSession()->SendPacket(&data);
+                    }
+
                     // Do we really need to send this opcode?
                     data.Initialize(SMSG_GROUP_LIST, 1 + 1 + 1 + 1 + 8 + 4 + 4 + 8);
                     data << uint8(0x10) << uint8(0) << uint8(0) << uint8(0);
@@ -1053,20 +1046,19 @@ void Group::ForcedDisband(bool hideDestroy /* = false */)
         if (isRaidGroup())
             player->UpdateForQuestWorldObjects();
 
-        WorldPacket data;
-        if (!hideDestroy)
-        {
-            data.Initialize(SMSG_GROUP_DESTROYED, 0);
-            player->SendDirectMessage(&data);
-        }
-
-        //we already removed player from group and in player->GetGroup() is his original group, send update
+        // The player may still belong to another group (original group after a BG/BF raid ends, or BG/BF raid after
+        // the original group ends). Refresh only this player and skip SMSG_GROUP_DESTROYED so the client keeps it.
         if (Group* group = player->GetGroup())
-        {
-            group->SendUpdate();
-        }
+            group->SendUpdateToPlayer(player->GetGUID());
         else
         {
+            WorldPacket data;
+            if (!hideDestroy)
+            {
+                data.Initialize(SMSG_GROUP_DESTROYED, 0);
+                player->SendDirectMessage(&data);
+            }
+
             data.Initialize(SMSG_GROUP_LIST, 1 + 1 + 1 + 1 + 8 + 4 + 4 + 8);
             data << uint8(0x10) << uint8(0) << uint8(0) << uint8(0);
             data << m_guid << uint32(m_counter) << uint32(0) << uint64(0);
