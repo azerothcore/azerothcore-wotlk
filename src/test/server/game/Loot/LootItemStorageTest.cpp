@@ -17,14 +17,17 @@
 
 #include "DatabaseEnv.h"
 #include "Field.h"
+#include "Group.h"
 #include "IntegrationTestFixture.h"
 #include "Item.h"
 #include "LootItemStorage.h"
 #include "LootMgr.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
 #include "QuestDef.h"
+#include "TestPlayer.h"
 #include "WorldPacket.h"
 #include <algorithm>
 #include <cstddef>
@@ -37,6 +40,7 @@ constexpr uint32 LOOT_ITEM_ID_A = 987602;
 constexpr uint32 LOOT_ITEM_ID_B = 987603;
 constexpr uint32 FILLER_ITEM_ID = 987604;
 constexpr uint32 QUEST_ID = 987605;
+constexpr uint32 RECIPE_SPELL_ID = 987606;
 
 // quest_template columns the Quest constructor reads
 constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
@@ -51,6 +55,18 @@ public:
         Id = QUEST_ID;
         RequiredItemId[0] = LOOT_ITEM_ID_A;
         RequiredItemCount[0] = 1;
+    }
+};
+
+class TestGroup : public Group
+{
+public:
+    explicit TestGroup(std::vector<Player*> const& members)
+    {
+        m_guid = ObjectGuid::Create<HighGuid::Group>(900300);
+        m_groupType = GROUPTYPE_NORMAL;
+        for (Player* member : members)
+            member->SetGroup(this, 0);
     }
 };
 
@@ -240,6 +256,21 @@ protected:
     void MakeCurrencyToken(uint32 itemId)
     {
         const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(itemId))->BagFamily = BAG_FAMILY_MASK_CURRENCY_TOKENS;
+    }
+
+    // The player can't loot the item: it's a recipe that binds when picked up, and they know it
+    void MakeKnownRecipe(uint32 itemId, Player* player)
+    {
+        auto* proto = const_cast<ItemTemplate*>(sObjectMgr->GetItemTemplate(itemId));
+        proto->Class = ITEM_CLASS_RECIPE;
+        proto->Bonding = BIND_WHEN_PICKED_UP;
+        proto->Spells[1].SpellId = RECIPE_SPELL_ID;
+
+        auto* spell = new PlayerSpell();
+        spell->State = PLAYERSPELL_UNCHANGED;
+        spell->Active = true;
+        spell->specMask = SPEC_MASK_ALL;
+        player->GetSpellMap()[RECIPE_SPELL_ID] = spell;
     }
 
     void AutostoreLootItem(uint8 slot)
@@ -507,6 +538,91 @@ TEST_F(LootItemStorageTest, BuybackContainerSaveAppendsStoredLootDeleteToTransac
     EXPECT_TRUE(ContainsStatement(stmts, CHAR_DEL_ITEMCONTAINER_CONTAINER));
 }
 
+TEST_F(LootItemStorageTest, BoughtBackContainerKeepsItsStoredLoot)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70024, INVENTORY_SLOT_ITEM_START, true, 500);
+    ObjectGuid const contGuid = container->GetGUID();
+    Looter->RemoveItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, false);
+    Looter->AddItemToBuyBackSlot(container, 10);
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    ASSERT_TRUE(ContainsStatement(ExtractStatementIndices(trans.get()), CHAR_DEL_ITEMCONTAINER_CONTAINER));
+    DrainQueuedStatements();
+
+    EXPECT_TRUE(sLootItemStorage->HasStoredLoot(contGuid));
+    Looter->RemoveItemFromBuyBackSlot(BUYBACK_SLOT_START, false);
+    Looter->StoreItem({ ItemPosCount((INVENTORY_SLOT_BAG_0 << 8) | INVENTORY_SLOT_ITEM_START, 1) }, container, true);
+
+    // Nothing is written until the container is saved too
+    EXPECT_TRUE(DrainQueuedStatements().empty());
+
+    trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    EXPECT_TRUE(DrainQueuedStatements().empty());
+
+    // The money and the two items
+    std::vector<uint32> const stmts = ExtractStatementIndices(trans.get());
+    EXPECT_TRUE(ContainsStatement(stmts, CHAR_REP_ITEM_INSTANCE));
+    EXPECT_EQ(std::ranges::count(stmts, uint32(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM)), 3);
+
+    // As after a relog
+    container->m_lootGenerated = false;
+    container->loot.clear();
+    ASSERT_TRUE(sLootItemStorage->LoadStoredLoot(container, Looter));
+    EXPECT_EQ(container->loot.gold, 500u);
+    EXPECT_EQ(container->loot.items.size(), 2u);
+}
+
+TEST_F(LootItemStorageTest, NewContainerOpenedBeforeTheSaveHasItsStoredLootOnce)
+{
+    Item* container = GivePersistedContainer(70026, INVENTORY_SLOT_ITEM_START, true, 0);
+    container->SetState(ITEM_NEW, Looter);
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+
+    // Opening it already wrote the rows, and the table has no key
+    std::vector<uint32> const stmts = ExtractStatementIndices(trans.get());
+    EXPECT_EQ(std::ranges::count(stmts, uint32(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM)), 2);
+    EXPECT_LT(std::ranges::find(stmts, uint32(CHAR_DEL_ITEMCONTAINER_CONTAINER)),
+        std::ranges::find(stmts, uint32(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM)));
+}
+
+TEST_F(LootItemStorageTest, WrappedContainerKeepsItsStoredLootUntilItIsDestroyed)
+{
+    Item* container = GivePersistedContainer(70027, INVENTORY_SLOT_ITEM_START, true, 0);
+    ObjectGuid const contGuid = container->GetGUID();
+    container->SetState(ITEM_NEW, Looter);
+    container->SetEntry(LOOT_ITEM_ID_A);
+    container->SetFlag(ITEM_FIELD_FLAGS, ITEM_FIELD_FLAG_WRAPPED);
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    EXPECT_EQ(std::ranges::count(ExtractStatementIndices(trans.get()), uint32(CHAR_INS_ITEMCONTAINER_SINGLE_ITEM)), 2);
+
+    Looter->DestroyItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, false);
+    trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    EXPECT_FALSE(sLootItemStorage->HasStoredLoot(contGuid));
+}
+
+TEST_F(LootItemStorageTest, ContainerThatCannotBeBoughtBackLosesItsStoredLoot)
+{
+    Item* container = GivePersistedContainer(70025, INVENTORY_SLOT_ITEM_START, true, 0);
+    ObjectGuid const contGuid = container->GetGUID();
+    Looter->RemoveItem(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, false);
+    Looter->AddItemToBuyBackSlot(container, 10);
+
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    Looter->SaveInventoryAndGoldToDB(trans);
+    ASSERT_TRUE(sLootItemStorage->HasStoredLoot(contGuid));
+
+    Looter->RemoveItemFromBuyBackSlot(BUYBACK_SLOT_START, true);
+    EXPECT_FALSE(sLootItemStorage->HasStoredLoot(contGuid));
+}
+
 TEST_F(LootItemStorageTest, AutostoreContainerItemWithFullBagsDoesNotMailOrDeleteStoredLoot)
 {
     Item* container = GivePersistedContainer(70006, INVENTORY_SLOT_ITEM_START, true, 0);
@@ -685,4 +801,84 @@ TEST_F(LootItemStorageTest, ReloadedQuestItemIsNotCountedWithTheItemsInTheBank)
     EXPECT_EQ(loot.unlootedCount, 0u);
 
     sObjectMgr->RemoveQuestTemplateForTest(QUEST_ID);
+}
+
+TEST_F(LootItemStorageTest, ReloadedContainerIsNotKeptByAKnownRecipe)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70020, INVENTORY_SLOT_ITEM_START, true, 0);
+    MakeKnownRecipe(LOOT_ITEM_ID_B, Looter);
+
+    ReloadContainerLoot(container);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+
+    Looter->SetLootGUID(container->GetGUID());
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, OpenedContainerIsCountedForItsNewOwner)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70022, INVENTORY_SLOT_ITEM_START, true, 0);
+    MakeKnownRecipe(LOOT_ITEM_ID_B, Looter);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+
+    // Like the mail, without loading the item again
+    Looter->SetLootGUID(ObjectGuid::Empty);
+    Looter->MoveItemFromInventory(INVENTORY_SLOT_BAG_0, INVENTORY_SLOT_ITEM_START, true);
+    TestPlayer* newOwner = CreateTestPlayer(9603, "NewOwner");
+    newOwner->VisualizeItem(INVENTORY_SLOT_ITEM_START, container);
+    newOwner->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+}
+
+TEST_F(LootItemStorageTest, OpenedContainerIsNotKeptByARecipeLearnedLater)
+{
+    AddContainerLootTemplate();
+    Item* container = GivePersistedContainer(70023, INVENTORY_SLOT_ITEM_START, true, 0);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    EXPECT_EQ(container->loot.unlootedCount, 2u);
+
+    MakeKnownRecipe(LOOT_ITEM_ID_B, Looter);
+    Looter->SetLootGUID(ObjectGuid::Empty);
+    Looter->SendLoot(container->GetGUID(), LOOT_CORPSE);
+    ASSERT_EQ(container->loot.items.size(), 2u);
+    EXPECT_EQ(container->loot.unlootedCount, 1u);
+    DrainQueuedStatements();
+
+    AutostoreLootItem(0);
+    auto batches = DrainQueuedStatements();
+    ASSERT_EQ(batches.size(), 1u);
+    EXPECT_TRUE(ContainsStatement(batches[0], CHAR_DEL_ITEM_INSTANCE));
+}
+
+TEST_F(LootItemStorageTest, OtherGroupMembersDoNotCountForAContainer)
+{
+    MakeKnownRecipe(LOOT_ITEM_ID_A, Looter);
+    Player* member = CreateTestPlayer(9602, "GroupMember");
+    TestGroup group({ Looter, member });
+    ObjectAccessor::AddObject<Player>(Looter);
+
+    LootStoreItem const recipe(LOOT_ITEM_ID_A, 0, 100.0f, false, LOOT_MODE_DEFAULT, 0, 1, 1);
+    Loot corpseLoot;
+    corpseLoot.lootOwnerGUID = Looter->GetGUID();
+    corpseLoot.AddItem(recipe);
+    EXPECT_EQ(corpseLoot.unlootedCount, 1u);
+
+    Loot containerLoot;
+    containerLoot.lootOwnerGUID = Looter->GetGUID();
+    containerLoot.containerGUID = ObjectGuid::Create<HighGuid::Item>(70021);
+    containerLoot.AddItem(recipe);
+    EXPECT_EQ(containerLoot.items.size(), 1u);
+    EXPECT_EQ(containerLoot.unlootedCount, 0u);
+
+    ObjectAccessor::RemoveObject<Player>(Looter);
+    Looter->SetGroup(nullptr);
+    member->SetGroup(nullptr);
 }

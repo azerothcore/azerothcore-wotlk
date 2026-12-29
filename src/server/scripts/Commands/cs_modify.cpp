@@ -17,6 +17,7 @@
 
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DBCStores.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"

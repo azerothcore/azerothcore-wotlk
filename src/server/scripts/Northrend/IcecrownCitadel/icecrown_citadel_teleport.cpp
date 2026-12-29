@@ -16,12 +16,13 @@
  */
 
 #include "AreaTriggerScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
+#include "icecrown_citadel.h"
 #include "InstanceScript.h"
 #include "Player.h"
 #include "ScriptedGossip.h"
 #include "Spell.h"
-#include "icecrown_citadel.h"
 #include "SpellMgr.h"
 
 #define GOSSIP_SENDER_ICC_PORT 631

@@ -18,7 +18,7 @@ source "$AC_PATH_SHARED/common.sh"
 
 acore_common_loadConfig
 
-if [[ "$OSTYPE" = "msys" ]]; then
+if [[ "$OSTYPE" == "msys"* || "$OSTYPE" == "cygwin"* ]]; then
     AC_BINPATH_FULL="$BINPATH"
 else
     export AC_BINPATH_FULL="$BINPATH/bin"

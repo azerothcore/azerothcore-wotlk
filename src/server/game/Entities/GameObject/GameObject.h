@@ -223,6 +223,7 @@ public:
     bool HasGameObjectFlag(GameObjectFlags flags) const { return HasFlag(GAMEOBJECT_FLAGS, flags) != 0; }
     void SetGameObjectFlag(GameObjectFlags flags) { SetFlag(GAMEOBJECT_FLAGS, flags); }
     void RemoveGameObjectFlag(GameObjectFlags flags) { RemoveFlag(GAMEOBJECT_FLAGS, flags); }
+    void ToggleGameObjectFlag(GameObjectFlags flags) { ToggleFlag(GAMEOBJECT_FLAGS, flags); }
     void ReplaceAllGameObjectFlags(GameObjectFlags flags) { SetUInt32Value(GAMEOBJECT_FLAGS, flags); }
 
     [[nodiscard]] bool CanBeUsedDirectlyBy(Player* player) const;

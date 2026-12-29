@@ -343,12 +343,7 @@ public:
     [[nodiscard]] uint32 GetMaxLevel() const          { return m_LevelMax; }
 
     [[nodiscard]] bool isTemplate() const             { return m_IsTemplate; }
-    [[nodiscard]] bool isMaxLevel() const
-    {
-        // NOTE: this only works when the BG is not a template but the real BG
-        auto maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
-        return GetMinLevel() <= maxPlayerLevel && maxPlayerLevel <= GetMaxLevel();
-    }
+    [[nodiscard]] bool isMaxLevel() const;
 
     [[nodiscard]] uint32 GetMaxPlayersPerTeam() const { return m_MaxPlayersPerTeam; }
     [[nodiscard]] uint32 GetMinPlayersPerTeam() const;

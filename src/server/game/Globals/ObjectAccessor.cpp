@@ -243,11 +243,7 @@ Pet* ObjectAccessor::GetPet(WorldObject const& u, ObjectGuid const& guid)
 
 Player* ObjectAccessor::GetPlayer(Map const* m, ObjectGuid const& guid)
 {
-    if (Player * player = HashMapHolder<Player>::Find(guid))
-        if (player->IsInWorld() && player->GetMap() == m)
-            return player;
-
-    return nullptr;
+    return m ? m->GetPlayer(guid) : nullptr;
 }
 
 Player* ObjectAccessor::GetPlayer(WorldObject const& u, ObjectGuid const& guid)

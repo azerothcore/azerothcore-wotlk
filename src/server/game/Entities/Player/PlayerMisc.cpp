@@ -24,6 +24,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 /*********************************************************/
@@ -157,13 +158,6 @@ void Player::SendAttackSwingBadFacingAttack()
     SendDirectMessage(&data);
 }
 
-void Player::SendAutoRepeatCancel(Unit* target)
-{
-    WorldPacket data(SMSG_CANCEL_AUTO_REPEAT, target->GetPackGUID().size());
-    data << target->GetPackGUID();                  // may be it's target guid
-    SendMessageToSet(&data, true);
-}
-
 void Player::SendExplorationExperience(uint32 Area, uint32 Experience)
 {
     WorldPacket data(SMSG_EXPLORATION_EXPERIENCE, 8);
@@ -227,8 +221,6 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 {
                     p->SendResetInstanceFailed(INSTANCE_RESET_FAILED, instanceSave->GetMapId());
                 }
-
-                sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
             }
             for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
             {
@@ -263,8 +255,6 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                 {
                     p->SendResetInstanceFailed(INSTANCE_RESET_FAILED, instanceSave->GetMapId());
                 }
-
-                sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
             }
             for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
                 sInstanceSaveMgr->UnbindAllFor(*itr);
@@ -292,8 +282,6 @@ void Player::ResetInstances(ObjectGuid guid, uint8 method, bool isRaid)
                     }
                     //else
                     //  p->SendResetInstanceFailed(0, instanceSave->GetMapId());
-
-                    sInstanceSaveMgr->DeleteInstanceSavedData(instanceSave->GetInstanceId());
                 }
                 for (std::vector<InstanceSave*>::const_iterator itr = toUnbind.begin(); itr != toUnbind.end(); ++itr)
                     sInstanceSaveMgr->PlayerUnbindInstance(p->GetGUID(), (*itr)->GetMapId(), (*itr)->GetDifficulty(), true, p);

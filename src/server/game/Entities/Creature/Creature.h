@@ -96,7 +96,7 @@ public:
     * - Passive : The creature will not attack anyone
     * - Neutral : The creature will attack only if attacked
     */
-    void SetReactState(ReactStates state) { m_reactState = state; }
+    void SetReactState(ReactStates state);
     [[nodiscard]] ReactStates GetReactState() const { return m_reactState; }
     [[nodiscard]] bool HasReactState(ReactStates state) const { return (m_reactState == state); }   /// @brief Check if the creature has the specified ReactState
     void InitializeReactState();
@@ -157,6 +157,7 @@ public:
     [[nodiscard]] bool HasSpell(uint32 spellID) const override;
 
     void UpdateMovementFlags();
+    [[nodiscard]] Position const& GetLastMovementFlagsPos() const { return LastMovementFlagsPos; }
     bool UpdateEntry(uint32 entry, CreatureData const* data = nullptr, bool changelevel = true, bool updateAI = false);
     bool UpdateEntry(uint32 entry, bool updateAI) { return UpdateEntry(entry, nullptr, true, updateAI); }
     bool UpdateStats(Stats stat) override;
@@ -165,6 +166,7 @@ public:
     void UpdateArmor() override;
     void UpdateMaxHealth() override;
     void UpdateMaxPower(Powers power) override;
+    void UpdateFocusRegen();
     void UpdateAttackPowerAndDamage(bool ranged = false) override;
     void CalculateMinMaxDamage(WeaponAttackType attType, bool normalized, bool addTotalPct, float& minDamage, float& maxDamage, uint8 damageIndex) override;
 
@@ -495,7 +497,7 @@ protected:
 
     Position m_homePosition;
     Position m_transportHomePosition;
-    Position LastMovementFlagsPos; // where UpdateMovementFlags() last ran while wandering (swim/fly flag refresh cadence)
+    Position LastMovementFlagsPos{INVALID_HEIGHT, INVALID_HEIGHT, INVALID_HEIGHT}; // where UpdateMovementFlags() last ran (swim/fly flag refresh cadence)
 
     bool DisableReputationReward;
     bool DisableLootReward;

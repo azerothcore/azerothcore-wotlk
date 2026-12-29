@@ -234,10 +234,17 @@ enum CrystalSpireOfKarabor
 
 enum SunwellExaltedNeck
 {
-    SPELL_LIGHTS_WRATH      = 45479,
+    FACTION_THE_ALDOR       = 932,
+    FACTION_THE_SCRYERS     = 934,
+
+    SPELL_ARCANE_STRIKE     = 45428,
     SPELL_ARCANE_BOLT       = 45429,
-    SPELL_LIGHTS_STRENGTH   = 45480,
-    SPELL_LIGHTS_WARD       = 45432
+    SPELL_ARCANE_SURGE      = 45430,
+    SPELL_ARCANE_INSIGHT    = 45431,
+    SPELL_LIGHTS_WARD       = 45432,
+    SPELL_LIGHTS_SALVATION  = 45478,
+    SPELL_LIGHTS_WRATH      = 45479,
+    SPELL_LIGHTS_STRENGTH   = 45480
 };
 
 enum SwiftHandOfJustice
@@ -2618,7 +2625,6 @@ enum Shadowmourne
     SPELL_SHADOWMOURNE_VISUAL_LOW           = 72521,
     SPELL_SHADOWMOURNE_VISUAL_HIGH          = 72523,
     SPELL_SHADOWMOURNE_CHAOS_BANE_BUFF      = 73422,
-    SPELL_BLOOD_PLAGUE                      = 55078,
 };
 
 // 71903 - Item - Shadowmourne Legendary
@@ -2636,7 +2642,7 @@ class spell_item_shadowmourne : public AuraScript
             });
     }
 
-    bool CheckProc(ProcEventInfo& eventInfo)
+    bool CheckProc(ProcEventInfo& /*eventInfo*/)
     {
         if (GetTarget()->HasAura(SPELL_SHADOWMOURNE_CHAOS_BANE_BUFF)) // cant collect shards while under effect of Chaos Bane buff
             return false;
@@ -2645,26 +2651,17 @@ class spell_item_shadowmourne : public AuraScript
         /*if (!GetTarget()->FindMap() || GetTarget()->FindMap()->IsBattlegroundOrArena())
             return false;*/
 
-        if (SpellInfo const* procSpell = eventInfo.GetSpellInfo())
-        {
-            if (eventInfo.GetDamageInfo() && !eventInfo.GetDamageInfo()->GetDamage())
-            {
-                if (!procSpell->SpellFamilyFlags.HasFlag(0x2 | 0x20 | 0x4000, 0x0, 0x0))
-                    return false;
-            }
-            else if (procSpell->SpellFamilyName == SPELLFAMILY_DEATHKNIGHT)
-            {
-                if (procSpell->Id != SPELL_BLOOD_PLAGUE)
-                    return false;
-            }
-        }
-
         return true;
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
+
+        // Blood-Caked Blade may have started Chaos Bane with the same hit
+        if (GetTarget()->HasAura(SPELL_SHADOWMOURNE_CHAOS_BANE_BUFF))
+            return;
+
         GetTarget()->CastSpell(GetTarget(), SPELL_SHADOWMOURNE_SOUL_FRAGMENT, true, nullptr, aurEff);
 
         // this can't be handled in AuraScript of SoulFragments because we need to know victim
@@ -5815,87 +5812,79 @@ class spell_item_crystal_spire_of_karabor : public AuraScript
 };
 
 // 45481 - Sunwell Exalted Caster Neck
-class spell_item_sunwell_exalted_caster_neck : public AuraScript
+// 45482 - Sunwell Exalted Melee Neck
+// 45483 - Sunwell Exalted Tank Neck
+// 45484 - Sunwell Exalted Healer Neck
+class spell_item_sunwell_exalted_neck : public AuraScript
 {
-    PrepareAuraScript(spell_item_sunwell_exalted_caster_neck);
+    PrepareAuraScript(spell_item_sunwell_exalted_neck);
+
+public:
+    spell_item_sunwell_exalted_neck(uint32 aldorSpellId, uint32 scryersSpellId, bool scryersSelfTarget)
+        : AuraScript(), _aldorSpellId(aldorSpellId), _scryersSpellId(scryersSpellId),
+          _scryersSelfTarget(scryersSelfTarget) { }
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_LIGHTS_WRATH, SPELL_ARCANE_BOLT });
+        return ValidateSpellInfo({ _aldorSpellId, _scryersSpellId });
     }
-
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
-    {
-        PreventDefaultAction();
-        Unit* caster = eventInfo.GetActor();
-        uint32 spellId = caster->getClass() == CLASS_PALADIN ? SPELL_LIGHTS_WRATH : SPELL_ARCANE_BOLT;
-        caster->CastSpell(eventInfo.GetProcTarget(), spellId, true, nullptr, aurEff);
-    }
-
-    void Register() override
-    {
-        OnEffectProc += AuraEffectProcFn(spell_item_sunwell_exalted_caster_neck::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
-    }
-};
-
-// 45482 - Sunwell Exalted Healer Neck
-class spell_item_sunwell_exalted_healer_neck : public AuraScript
-{
-    PrepareAuraScript(spell_item_sunwell_exalted_healer_neck);
 
     bool CheckProc(ProcEventInfo& eventInfo)
     {
-        return eventInfo.GetHealInfo() && eventInfo.GetHealInfo()->GetHeal();
-    }
+        Player const* player = GetTarget()->ToPlayer();
+        if (!player)
+            return false;
 
-    void Register() override
-    {
-        DoCheckProc += AuraCheckProcFn(spell_item_sunwell_exalted_healer_neck::CheckProc);
-    }
-};
+        if (player->GetReputationRank(FACTION_THE_ALDOR) == REP_EXALTED)
+            return true;
 
-// 45483 - Sunwell Exalted Melee Neck
-class spell_item_sunwell_exalted_melee_neck : public AuraScript
-{
-    PrepareAuraScript(spell_item_sunwell_exalted_melee_neck);
+        if (player->GetReputationRank(FACTION_THE_SCRYERS) == REP_EXALTED)
+        {
+            if (_scryersSelfTarget)
+                return true;
 
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_LIGHTS_STRENGTH });
-    }
+            Unit const* target = eventInfo.GetProcTarget();
+            if (!target || !target->IsAlive())
+                return false;
 
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
-    {
-        PreventDefaultAction();
-        eventInfo.GetActor()->CastSpell(nullptr, SPELL_LIGHTS_STRENGTH, true, nullptr, aurEff);
-    }
+            // The damage goes to an enemy, never to the player
+            return sSpellMgr->AssertSpellInfo(_scryersSpellId)->IsPositive() || player->IsValidAttackTarget(target);
+        }
 
-    void Register() override
-    {
-        OnEffectProc += AuraEffectProcFn(spell_item_sunwell_exalted_melee_neck::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
-    }
-};
-
-// 45484 - Sunwell Exalted Tank Neck
-class spell_item_sunwell_exalted_tank_neck : public AuraScript
-{
-    PrepareAuraScript(spell_item_sunwell_exalted_tank_neck);
-
-    bool Validate(SpellInfo const* /*spellInfo*/) override
-    {
-        return ValidateSpellInfo({ SPELL_LIGHTS_WARD });
+        return false;
     }
 
     void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
     {
         PreventDefaultAction();
-        eventInfo.GetActor()->CastSpell(nullptr, SPELL_LIGHTS_WARD, true, nullptr, aurEff);
+
+        Player* player = GetTarget()->ToPlayer();
+        if (!player)
+            return;
+
+        if (player->GetReputationRank(FACTION_THE_ALDOR) == REP_EXALTED)
+        {
+            player->CastSpell(player, _aldorSpellId, true, nullptr, aurEff);
+            return;
+        }
+
+        if (player->GetReputationRank(FACTION_THE_SCRYERS) == REP_EXALTED)
+        {
+            Unit* target = _scryersSelfTarget ? player : eventInfo.GetProcTarget();
+            player->CastSpell(target, _scryersSpellId, true, nullptr, aurEff);
+        }
     }
 
     void Register() override
     {
-        OnEffectProc += AuraEffectProcFn(spell_item_sunwell_exalted_tank_neck::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
+        DoCheckProc += AuraCheckProcFn(spell_item_sunwell_exalted_neck::CheckProc);
+        OnEffectProc += AuraEffectProcFn(spell_item_sunwell_exalted_neck::HandleProc, EFFECT_0, SPELL_AURA_DUMMY);
     }
+
+private:
+    uint32 _aldorSpellId;
+    uint32 _scryersSpellId;
+    bool _scryersSelfTarget;
 };
 
 // 59906 - Swift Hand of Justice Dummy
@@ -6386,10 +6375,14 @@ void AddSC_item_spell_scripts()
     RegisterSpellScript(spell_item_unstable_power);
     RegisterSpellScript(spell_item_proc_below_pct_damaged);
     RegisterSpellScript(spell_item_crystal_spire_of_karabor);
-    RegisterSpellScript(spell_item_sunwell_exalted_caster_neck);
-    RegisterSpellScript(spell_item_sunwell_exalted_healer_neck);
-    RegisterSpellScript(spell_item_sunwell_exalted_melee_neck);
-    RegisterSpellScript(spell_item_sunwell_exalted_tank_neck);
+    RegisterSpellScriptWithArgs(spell_item_sunwell_exalted_neck, "spell_item_sunwell_exalted_caster_neck",
+        SPELL_LIGHTS_WRATH, SPELL_ARCANE_BOLT, false);
+    RegisterSpellScriptWithArgs(spell_item_sunwell_exalted_neck, "spell_item_sunwell_exalted_melee_neck",
+        SPELL_LIGHTS_STRENGTH, SPELL_ARCANE_STRIKE, false);
+    RegisterSpellScriptWithArgs(spell_item_sunwell_exalted_neck, "spell_item_sunwell_exalted_tank_neck",
+        SPELL_LIGHTS_WARD, SPELL_ARCANE_INSIGHT, true);
+    RegisterSpellScriptWithArgs(spell_item_sunwell_exalted_neck, "spell_item_sunwell_exalted_healer_neck",
+        SPELL_LIGHTS_SALVATION, SPELL_ARCANE_SURGE, false);
     RegisterSpellScript(spell_item_swift_hand_justice_dummy);
     RegisterSpellScript(spell_item_tiny_abomination_in_a_jar);
     RegisterSpellScript(spell_item_tiny_abomination_in_a_jar_hero);

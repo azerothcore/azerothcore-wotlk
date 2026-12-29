@@ -188,3 +188,19 @@ WorldPacket const* WorldPackets::Misc::PlayTimeWarning::Write()
 
     return &_worldPacket;
 }
+
+WorldPacket const* WorldPackets::Misc::PlayerSkinned::Write()
+{
+    _worldPacket << uint8(FreeSpirit);
+
+    return &_worldPacket;
+}
+
+WorldPacket const* WorldPackets::Misc::DefenseMessage::Write()
+{
+    _worldPacket << ZoneID;
+    _worldPacket << uint32(MessageText.length() + 1); // counts the null terminator
+    _worldPacket << MessageText;
+
+    return &_worldPacket;
+}

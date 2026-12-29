@@ -189,6 +189,7 @@ jobs:
           CC: clang-18
           CXX: clang++-18
           pch: false
+          testing: false
 
       # linux-build only clones ac-data (DBC). Real worldserver needs maps/vmaps/mmaps.
       - name: Client-data (dispatch / no artifact)
@@ -248,6 +249,9 @@ jobs:
             [[ -f "${etc}/${n}.conf" ]] || cp -v "${etc}/${n}.conf.dist" "${etc}/${n}.conf"
           done
           mkdir -p env/dist/bin env/dist/data
+          # The base DB resets the weekly raids on Saturday at 04:00 UTC, which throws the tests out of
+          # their raid. Without these rows, the first boot sets new times that are hours or days away.
+          echo 'DELETE FROM instance_reset;' > data/sql/custom/db_characters/e2e_instance_reset.sql
           logs_dir="$(cd env/dist/bin && pwd)"
           data_dir="$(cd env/dist/data && pwd)"
           {

@@ -27,6 +27,7 @@
 #include "Formulas.h"
 #include "GameEventMgr.h"
 #include "GameGraveyard.h"
+#include "GameObjectData.h"
 #include "GridNotifiersImpl.h"
 #include "GroupMgr.h"
 #include "MapMgr.h"
@@ -39,11 +40,13 @@
 #include "Realm.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
+#include "SharedDefines.h"
 #include "SpellAuras.h"
 #include "TC9Sidecar.h"
 #include "Transport.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldStatePackets.h"
 #include <algorithm>
@@ -244,6 +247,13 @@ Battleground::~Battleground()
 
     for (auto const& itr : PlayerScores)
         delete itr.second;
+}
+
+bool Battleground::isMaxLevel() const
+{
+    // NOTE: this only works when the BG is not a template but the real BG
+    auto maxPlayerLevel = sWorld->getIntConfig(CONFIG_MAX_PLAYER_LEVEL);
+    return GetMinLevel() <= maxPlayerLevel && maxPlayerLevel <= GetMaxLevel();
 }
 
 uint32 Battleground::GetMinPlayersPerTeam() const
@@ -892,9 +902,6 @@ void Battleground::EndBattleground(PvPTeamId winnerTeamId)
     //we must set it this way, because end time is sent in packet!
     m_EndTime = TIME_TO_AUTOREMOVE;
 
-    WorldPacket pvpLogData;
-    BuildPvPLogDataPacket(pvpLogData);
-
     for (auto const& [playerGuid, player] : m_Players)
     {
         TeamId bgTeamId = player->GetBgTeamId();
@@ -975,7 +982,13 @@ void Battleground::EndBattleground(PvPTeamId winnerTeamId)
         player->CombatStopWithPets(true);
 
         BlockMovement(player);
+    }
 
+    WorldPacket pvpLogData;
+    BuildPvPLogDataPacket(pvpLogData);
+
+    for (auto const& [playerGuid, player] : m_Players)
+    {
         player->SendDirectMessage(&pvpLogData);
 
         if (isBattleground() && sWorld->getBoolConfig(CONFIG_BATTLEGROUND_STORE_STATISTICS_ENABLE))
@@ -985,7 +998,7 @@ void Battleground::EndBattleground(PvPTeamId winnerTeamId)
 
             stmt->SetData(0, battlegroundId);
             stmt->SetData(1, player->GetGUID().GetCounter());
-            stmt->SetData(2, bgTeamId == GetTeamId(winnerTeamId));
+            stmt->SetData(2, player->GetBgTeamId() == GetTeamId(winnerTeamId));
             stmt->SetData(3, score->second->GetKillingBlows());
             stmt->SetData(4, score->second->GetDeaths());
             stmt->SetData(5, score->second->GetHonorableKills());
@@ -1607,7 +1620,14 @@ void Battleground::SpawnBGObject(uint32 type, uint32 respawntime, uint32 forceRe
         if (GameObject* obj = map->GetGameObject(BgObjects[type]))
         {
             if (respawntime)
+            {
                 obj->SetLootState(GO_JUST_DEACTIVATED);
+
+                // Sent before AddToMap hides the object from the players, GameObject::Update is too late
+                if (GameObjectTemplateAddon const* addon = obj->GetTemplateAddon())
+                    if (addon->flags & GO_FLAG_NODESPAWN)
+                        obj->SendObjectDeSpawnAnim(obj->GetGUID());
+            }
             else if (obj->getLootState() == GO_JUST_DEACTIVATED)
                 // Change state from GO_JUST_DEACTIVATED to GO_READY in case battleground is starting again
                 obj->SetLootState(GO_READY);

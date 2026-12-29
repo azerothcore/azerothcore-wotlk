@@ -20,6 +20,7 @@
 
 #include "ByteBuffer.h"
 #include "ObjectGuid.h"
+#include <cstddef>
 
 class WorldPacket;
 
@@ -58,6 +59,13 @@ public:
     void AddUpdateBlock(UpdateData const& block);
     bool BuildPacket(WorldPacket& packet);
     [[nodiscard]] bool HasData() const { return m_blockCount > 0 || !m_outOfRangeGUIDs.empty(); }
+    [[nodiscard]] std::size_t GetDataSize() const
+    {
+        std::size_t const oorBytes = m_outOfRangeGUIDs.empty()
+            ? 0
+            : (1 + 4 + m_outOfRangeGUIDs.size() * PACKED_GUID_MIN_BUFFER_SIZE);
+        return m_data.wpos() + oorBytes;
+    }
     void Clear();
 
 protected:

@@ -31,6 +31,7 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "Trainer.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <cmath>
@@ -613,8 +614,9 @@ void WorldSession::HandleBuyStableSlot(WorldPacket& recvData)
 
     recvData >> npcGUID;
 
-    if (!CheckStableMaster(npcGUID))
+    if (!GetPlayer()->GetNPCIfCanInteractWith(npcGUID, UNIT_NPC_FLAG_STABLEMASTER))
     {
+        LOG_DEBUG("network.opcode", "Stablemaster ({}) not found or you can't interact with him.", npcGUID.ToString());
         SendStableResult(STABLE_ERR_STABLE);
         return;
     }

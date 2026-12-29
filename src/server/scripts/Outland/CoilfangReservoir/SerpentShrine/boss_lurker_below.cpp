@@ -16,13 +16,14 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "GameObjectScript.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
-#include "SpellScriptLoader.h"
 #include "serpent_shrine.h"
 #include "SpellAuraEffects.h"
 #include "SpellScript.h"
+#include "SpellScriptLoader.h"
 
 enum Spells
 {

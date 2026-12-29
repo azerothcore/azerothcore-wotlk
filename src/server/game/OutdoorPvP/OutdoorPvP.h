@@ -19,8 +19,8 @@
 #define OUTDOOR_PVP_H_
 
 #include "SharedDefines.h"
-#include "ZoneScript.h"
 #include "WorldStatePackets.h"
+#include "ZoneScript.h"
 #include <array>
 
 class GameObject;
@@ -223,6 +223,9 @@ public:
 
     // send world state update to all players present
     void SendUpdateWorldState(uint32 field, uint32 value);
+
+    // shows a broadcast_text in the LocalDefense and WorldDefense channels of the players in the zone
+    void SendDefenseMessage(uint32 zoneId, uint32 broadcastTextId) const;
 
     // called by OutdoorPvPMgr, updates the objectives and if needed, sends new worldstateui information
     virtual bool Update(uint32 diff);

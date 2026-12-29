@@ -27,7 +27,7 @@ CREATE TABLE `warden_checks` (
   `str` varchar(170) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `address` int unsigned DEFAULT NULL,
   `length` tinyint unsigned DEFAULT NULL,
-  `result` varchar(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `result` varchar(48) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `comment` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=812 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -832,7 +832,10 @@ INSERT INTO `warden_checks` VALUES
 (791,139,NULL,'local f=DEFAULT_CHAT_FRAME for i=1,f:GetNumMessages() do if (f:GetMessageInfo(i)):find(\"|cFF32CD32EWT|r\") then return true end end',NULL,NULL,NULL,'Detects EWT'),
 (792,139,NULL,'local f=DEFAULT_CHAT_FRAME for i=1,f:GetNumMessages() do if (f:GetMessageInfo(i)):find(\"|cFFFF4400WoWPlus|r\") then return true end end',NULL,NULL,NULL,'Detects WoWPlus'),
 (795,139,NULL,'local f=DEFAULT_CHAT_FRAME for i=1,f:GetNumMessages() do if (f:GetMessageInfo(i)):find(\"Rotation Mode Disable\") then return true end end',NULL,NULL,NULL,'Detects PQR'),
-(796,139,NULL,'local f=DEFAULT_CHAT_FRAME for i=1,f:GetNumMessages() do if (f:GetMessageInfo(i)):find(\"Rotation Mode Enable\") then return true end end',NULL,NULL,NULL,'Detects PQR');
+(796,139,NULL,'local f=DEFAULT_CHAT_FRAME for i=1,f:GetNumMessages() do if (f:GetMessageInfo(i)):find(\"Rotation Mode Enable\") then return true end end',NULL,NULL,NULL,'Detects PQR'),
+(797,243,'','',8491536,16,'558BEC518305A013D40001A19C13D400','FrameScript::Execute'),
+(798,243,'','',8714336,15,'558BEC8B4D108B450C83EC0883F903','FrameScript::lua_loadbuffer'),
+(799,243,'','',5316832,16,'56E88A973000E8B5BA1000E8D0A90D00','LoadScriptFunctions');
 /*!40000 ALTER TABLE `warden_checks` ENABLE KEYS */;
 UNLOCK TABLES;
 
@@ -844,4 +847,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:40:50
+-- Dump completed on 2026-12-27  1:39:14

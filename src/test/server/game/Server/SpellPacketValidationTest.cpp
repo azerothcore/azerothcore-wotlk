@@ -17,6 +17,7 @@
 
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "CharmInfo.h"
+#include "DBCStores.h"
 #include "GameObject.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -39,6 +40,7 @@
 namespace
 {
 constexpr uint32 TEST_RANGE_30YD_ID = 995;
+constexpr uint32 TEST_CAST_TIME_500MS_ID = 995;
 constexpr uint32 TEST_DISPLAY_ID = 90025;
 constexpr uint32 TEST_MODEL_ID = 90025;
 
@@ -52,6 +54,8 @@ constexpr uint32 TEST_PET_TOGGLE_SPELL_ID = 99507;
 constexpr uint32 TEST_GO_ITEM_LOCK_SPELL_ID = 99508;
 constexpr uint32 TEST_LOCK_KEY_SPELL_ID = 99509;
 constexpr uint32 TEST_TRAJ_TARGETB_SPELL_ID = 99510;
+constexpr uint32 TEST_DELAYED_NON_TRAJ_SPELL_ID = 99511;
+constexpr uint32 TEST_CAST_TRAJ_SPELL_ID = 99512;
 
 constexpr uint32 TEST_LOCK_KEY_AND_SKILL_ZERO = 99501;
 constexpr uint32 TEST_LOCK_SPELL_KEY_ONLY = 99502;
@@ -269,6 +273,11 @@ protected:
         range30->RangeMax[1] = 30.0f;
         sSpellRangeStore.SetEntry(TEST_RANGE_30YD_ID, range30);
 
+        auto* cast500 = new SpellCastTimesEntry{};
+        cast500->ID = TEST_CAST_TIME_500MS_ID;
+        cast500->CastTime = 500;
+        sSpellCastTimesStore.SetEntry(TEST_CAST_TIME_500MS_ID, cast500);
+
         auto registerSpell = [](SpellEntry* entry) -> SpellInfo*
         {
             sSpellStore.SetEntry(entry->Id, entry);
@@ -293,7 +302,8 @@ protected:
         trajSpell->Speed = 20.0f;
         trajSpell->Effect[0] = SPELL_EFFECT_TRIGGER_MISSILE;
         trajSpell->EffectImplicitTargetA[0] = TARGET_DEST_TRAJ;
-        registerSpell(trajSpell);
+        SpellInfo* trajSpellInfo = registerSpell(trajSpell);
+        trajSpellInfo->ExplicitTargetMask = TARGET_FLAG_SOURCE_LOCATION | TARGET_FLAG_DEST_LOCATION;
 
         // Trajectory missile spell (TARGET_DEST_TRAJ on TargetB).
         SpellEntry* trajSpellB = MakeBaseSpellEntry(TEST_TRAJ_TARGETB_SPELL_ID);
@@ -303,6 +313,27 @@ protected:
         trajSpellB->EffectImplicitTargetA[0] = TARGET_UNIT_CASTER;
         trajSpellB->EffectImplicitTargetB[0] = TARGET_DEST_TRAJ;
         registerSpell(trajSpellB);
+
+        // Delayed non-trajectory missile spell (has speed and destination, no trajectory flag).
+        SpellEntry* delayedNonTraj = MakeBaseSpellEntry(TEST_DELAYED_NON_TRAJ_SPELL_ID);
+        delayedNonTraj->RangeIndex = TEST_RANGE_30YD_ID;
+        delayedNonTraj->Targets = TARGET_FLAG_DEST_LOCATION;
+        delayedNonTraj->Speed = 20.0f;
+        delayedNonTraj->Effect[0] = SPELL_EFFECT_TRIGGER_MISSILE;
+        delayedNonTraj->EffectImplicitTargetA[0] = TARGET_DEST_DEST;
+        SpellInfo* delayedNonTrajInfo = registerSpell(delayedNonTraj);
+        delayedNonTrajInfo->ExplicitTargetMask = TARGET_FLAG_DEST_LOCATION;
+
+        // Cast-time trajectory missile spell (stays in SPELL_STATE_PREPARING until cast finishes).
+        SpellEntry* castTraj = MakeBaseSpellEntry(TEST_CAST_TRAJ_SPELL_ID);
+        castTraj->CastingTimeIndex = TEST_CAST_TIME_500MS_ID;
+        castTraj->Targets = TARGET_FLAG_DEST_LOCATION;
+        castTraj->Speed = 20.0f;
+        castTraj->Effect[0] = SPELL_EFFECT_TRIGGER_MISSILE;
+        castTraj->EffectImplicitTargetA[0] = TARGET_DEST_TRAJ;
+        SpellInfo* castTrajInfo = registerSpell(castTraj);
+        castTrajInfo->CastTimeEntry = cast500;
+        castTrajInfo->ExplicitTargetMask = TARGET_FLAG_SOURCE_LOCATION | TARGET_FLAG_DEST_LOCATION;
 
         // Self-buff spell known by a charmed player victim.
         SpellEntry* victimSpell = MakeBaseSpellEntry(TEST_VICTIM_SPELL_ID);
@@ -375,7 +406,8 @@ protected:
     static void TearDownTestSuite()
     {
         uint32 const spellIds[] = {
-            TEST_GROUND_AOE_SPELL_ID, TEST_TRAJ_SPELL_ID, TEST_TRAJ_TARGETB_SPELL_ID, TEST_VICTIM_SPELL_ID,
+            TEST_GROUND_AOE_SPELL_ID, TEST_TRAJ_SPELL_ID, TEST_TRAJ_TARGETB_SPELL_ID,
+            TEST_DELAYED_NON_TRAJ_SPELL_ID, TEST_CAST_TRAJ_SPELL_ID, TEST_VICTIM_SPELL_ID,
             TEST_PET_DEBUFF_SPELL_ID, TEST_PET_NO_CANCEL_SPELL_ID, TEST_PET_PASSIVE_SPELL_ID,
             TEST_PET_TOGGLE_SPELL_ID, TEST_GO_ITEM_LOCK_SPELL_ID, TEST_LOCK_KEY_SPELL_ID
         };
@@ -386,6 +418,7 @@ protected:
         }
 
         sSpellRangeStore.SetEntry(TEST_RANGE_30YD_ID, nullptr);
+        sSpellCastTimesStore.SetEntry(TEST_CAST_TIME_500MS_ID, nullptr);
         sLockStore.SetEntry(TEST_LOCK_KEY_AND_SKILL_ZERO, nullptr);
         sLockStore.SetEntry(TEST_LOCK_SPELL_KEY_ONLY, nullptr);
         sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, nullptr);
@@ -441,7 +474,10 @@ protected:
         _petTemplate = nullptr;
 
         if (Caster)
+        {
+            Caster->m_Events.KillAllEvents(true);
             Caster->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, nullptr);
+        }
 
         if (Other)
         {
@@ -538,6 +574,23 @@ protected:
         _activeSpell->setState(state);
         Caster->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, _activeSpell.get());
         return _activeSpell.get();
+    }
+
+    Spell* InstallDelayedProjectileSpell(uint8 castCount, float elevation = 0.4f)
+    {
+        SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(TEST_TRAJ_SPELL_ID);
+        auto* spell = new Spell(Caster, spellInfo, TRIGGERED_FULL_MASK);
+        spell->m_cast_count = castCount;
+
+        SpellCastTargets targets;
+        targets.SetSrc(0.0f, 0.0f, 0.0f);
+        targets.SetDst(40.0f, 0.0f, 0.0f, 0.0f);
+        targets.SetElevation(elevation);
+        targets.SetSpeed(20.0f);
+
+        spell->prepare(&targets);
+        Caster->m_Events.Update(1);
+        return spell;
     }
 
     static WorldPacket BuildProjectilePosPacket(ObjectGuid casterGuid, uint32 spellId, uint8 castCount,
@@ -756,7 +809,7 @@ TEST_F(SpellPacketValidationTest, CastSpellIgnoresTrajectoryFlagForNonTrajSpell)
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsOtherPlayersMissile)
 {
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true);
+    Spell* spell = InstallDelayedProjectileSpell(1);
     Caster->ClearBroadcasts();
 
     WorldPacket packet = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 1, 20.0f, 0.0f, 0.0f);
@@ -770,13 +823,24 @@ TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsOtherPlayersMissile)
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsNonTrajectorySpell)
 {
-    Spell* spell = InstallCurrentSpell(TEST_GROUND_AOE_SPELL_ID, false);
+    SpellInfo const* spellInfo = sSpellMgr->GetSpellInfo(TEST_DELAYED_NON_TRAJ_SPELL_ID);
+    auto* spell = new Spell(Caster, spellInfo, TRIGGERED_FULL_MASK);
+    spell->m_cast_count = 1;
+
+    SpellCastTargets targets;
+    targets.SetDst(25.0f, 0.0f, 0.0f, 0.0f);
+
+    spell->prepare(&targets);
+    Caster->m_Events.Update(1);
+    ASSERT_EQ(spell->getState(), SPELL_STATE_DELAYED);
+    ASSERT_FALSE(spell->m_targets.HasTraj());
     Caster->ClearBroadcasts();
 
-    WorldPacket packet = BuildProjectilePosPacket(Caster->GetGUID(), TEST_GROUND_AOE_SPELL_ID, 1, 20.0f, 0.0f, 0.0f);
+    WorldPacket packet = BuildProjectilePosPacket(Caster->GetGUID(), TEST_DELAYED_NON_TRAJ_SPELL_ID, 1,
+        12.5f, 0.0f, 0.0f);
     Caster->GetSession()->HandleUpdateProjectilePosition(packet);
 
-    EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
+    EXPECT_FLOAT_EQ(spell->m_targets.GetDstPos()->GetPositionX(), 25.0f);
     EXPECT_TRUE(Caster->Broadcasts().empty());
 }
 
@@ -784,7 +848,7 @@ TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsNonTrajectorySpell)
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsInvalidCoords)
 {
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true);
+    Spell* spell = InstallDelayedProjectileSpell(1);
     Caster->ClearBroadcasts();
 
     WorldPacket packet = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 1, 1e20f, 0.0f, 0.0f);
@@ -798,7 +862,7 @@ TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsInvalidCoords)
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsOffSegmentPoint)
 {
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true);
+    Spell* spell = InstallDelayedProjectileSpell(1);
     Caster->ClearBroadcasts();
 
     // 30 yd laterally off the (0,0,0) -> (40,0,0) segment.
@@ -825,15 +889,31 @@ TEST_F(SpellPacketValidationTest, ProjectilePositionRejectsOffSegmentPoint)
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, ProjectilePositionAcceptsOwnOnSegmentPointOnceWhileDelayed)
 {
-    Spell* prepSpell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_PREPARING);
+    SpellInfo const* castTrajInfo = sSpellMgr->GetSpellInfo(TEST_CAST_TRAJ_SPELL_ID);
+    auto* prepSpell = new Spell(Caster, castTrajInfo, TRIGGERED_NONE);
+    prepSpell->m_cast_count = 7;
+
+    SpellCastTargets prepTargets;
+    prepTargets.SetSrc(0.0f, 0.0f, 0.0f);
+    prepTargets.SetDst(40.0f, 0.0f, 0.0f, 0.0f);
+    prepTargets.SetElevation(0.4f);
+    prepTargets.SetSpeed(20.0f);
+
+    prepSpell->prepare(&prepTargets);
+    ASSERT_EQ(prepSpell->getState(), SPELL_STATE_PREPARING);
+    ASSERT_TRUE(prepSpell->m_targets.HasTraj());
+    ASSERT_TRUE(Caster->m_Events.HasEvents());
     Caster->ClearBroadcasts();
 
-    WorldPacket prepPkt = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 7, 20.0f, 1.0f, 5.0f);
+    WorldPacket prepPkt = BuildProjectilePosPacket(Caster->GetGUID(), TEST_CAST_TRAJ_SPELL_ID, 7, 20.0f, 1.0f, 5.0f);
     Caster->GetSession()->HandleUpdateProjectilePosition(prepPkt);
     EXPECT_FLOAT_EQ(prepSpell->m_targets.GetDstPos()->GetPositionX(), 40.0f);
     EXPECT_TRUE(Caster->Broadcasts().empty());
 
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_DELAYED);
+    Caster->m_Events.KillAllEvents(true);
+    Caster->SetCurrentSpellForTest(CURRENT_GENERIC_SPELL, nullptr);
+
+    Spell* spell = InstallDelayedProjectileSpell(7);
     Caster->ClearBroadcasts();
 
     WorldPacket first = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 7, 20.0f, 1.0f, 5.0f);
@@ -857,8 +937,7 @@ TEST_F(SpellPacketValidationTest, ProjectilePositionAcceptsOwnOnSegmentPointOnce
 // cppcheck-suppress syntaxError
 TEST_F(SpellPacketValidationTest, ProjectilePositionAcceptsSteepArcCollision)
 {
-    Spell* spell = InstallCurrentSpell(TEST_TRAJ_SPELL_ID, true, SPELL_STATE_DELAYED);
-    spell->m_targets.SetElevation(1.4f);
+    Spell* spell = InstallDelayedProjectileSpell(8, 1.4f);
     Caster->ClearBroadcasts();
 
     WorldPacket steep = BuildProjectilePosPacket(Caster->GetGUID(), TEST_TRAJ_SPELL_ID, 8, 20.0f, 0.0f, 57.98f);

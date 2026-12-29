@@ -18,8 +18,9 @@
 #include "InstanceMapScript.h"
 #include "InstanceScript.h"
 #include "Player.h"
-#include "WorldStateDefines.h"
 #include "the_black_morass.h"
+#include "WorldStateDefines.h"
+#include "WorldStatePackets.h"
 
 const Position PortalLocation[4] =
 {
@@ -175,16 +176,19 @@ public:
             return true;
         }
 
-        void OnPlayerEnter(Player* player) override
+        void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
+        {
+            packet.Worldstates.emplace_back(WORLD_STATE_BLACK_MORASS, _eventStatus);
+            packet.Worldstates.emplace_back(WORLD_STATE_BLACK_MORASS_SHIELD, _shieldPercent);
+            packet.Worldstates.emplace_back(WORLD_STATE_BLACK_MORASS_RIFT, _currentRift);
+        }
+
+        void OnPlayerEnter(Player* /*player*/) override
         {
             if (instance->GetPlayersCountExceptGMs() <= 1 && GetBossState(DATA_AEONUS) != DONE && _eventStatus != EVENT_IN_PROGRESS)
             {
                 CleanupInstance();
             }
-
-            player->SendUpdateWorldState(WORLD_STATE_BLACK_MORASS, _eventStatus);
-            player->SendUpdateWorldState(WORLD_STATE_BLACK_MORASS_SHIELD, _shieldPercent);
-            player->SendUpdateWorldState(WORLD_STATE_BLACK_MORASS_RIFT, _currentRift);
         }
 
         void ScheduleNextPortal(Milliseconds time, Position lastPosition)

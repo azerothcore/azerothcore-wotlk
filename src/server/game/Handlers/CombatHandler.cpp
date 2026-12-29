@@ -17,6 +17,7 @@
 
 #include "CombatPackets.h"
 #include "CreatureAI.h"
+#include "DBCStructure.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -46,6 +47,15 @@ void WorldSession::HandleAttackSwingOpcode(WorldPacket& recvData)
         // stop attack state at client
         _player->SendMeleeAttackStop(pEnemy);
         return;
+    }
+
+    if (OverrideSpellDataEntry const* overrideSpells = _player->GetOverrideSpellData())
+    {
+        if (!(overrideSpells->flags & OVERRIDE_SPELL_DATA_FLAG_ALLOW_ATTACK))
+        {
+            _player->SendMeleeAttackStop(pEnemy);
+            return;
+        }
     }
 
     //! Client explicitly checks the following before sending CMSG_ATTACKSWING packet,

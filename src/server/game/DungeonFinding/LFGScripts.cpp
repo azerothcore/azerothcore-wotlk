@@ -26,6 +26,8 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
+#include "WorldConfig.h"
+#include "WorldSession.h"
 
 namespace lfg
 {
@@ -226,6 +228,8 @@ namespace lfg
         sLFGMgr->LeaveLfg(guid);
         sLFGMgr->LeaveAllLfgQueues(guid, true, gguid);
         sLFGMgr->SetGroup(guid, ObjectGuid::Empty);
+        // The group left the queue above and is in its dungeon again, but not this player
+        sLFGMgr->LeaveLfg(guid);
         uint8 players = sLFGMgr->RemovePlayerFromGroup(gguid, guid);
 
         // pussywizard: after all necessary actions handle raid browser

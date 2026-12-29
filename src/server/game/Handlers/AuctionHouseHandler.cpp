@@ -27,8 +27,21 @@
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+
+namespace
+{
+    void SendEmptyAuctionListResult(WorldSession* session)
+    {
+        WorldPacket data(SMSG_AUCTION_LIST_RESULT, 4 + 4 + 4);
+        data << uint32(0);
+        data << uint32(0);
+        data << uint32(AUCTION_SEARCH_DELAY);
+        session->SendPacket(&data);
+    }
+}
 
 //void called when player click on auctioneer npc
 void WorldSession::HandleAuctionHelloOpcode(WorldPacket& recvData)
@@ -747,6 +760,14 @@ void WorldSession::HandleAuctionListBidderItems(WorldPacket& recvData)
     if (!ahEntry)
         return;
 
+    AuctionHouseSearcher* searcher = sAuctionMgr->GetAuctionHouseSearcher();
+    ObjectGuid const playerGuid = GetPlayer()->GetGUID();
+    if (!searcher->HasInFlightCapacity(playerGuid, AuctionSearcherRequest::Type::BIDDER_LIST))
+    {
+        recvData.rfinish();
+        return;
+    }
+
     AuctionHouseFaction auctionHouseFaction = AuctionHouseMgr::GetAuctionHouseFactionFromHouseId(AuctionHouseId(ahEntry->houseId));
 
     // Client sends this list, which I'm honestly not entirely sure why?
@@ -760,7 +781,7 @@ void WorldSession::HandleAuctionListBidderItems(WorldPacket& recvData)
         auctionIds.push_back(outbiddedAuctionId);
     }
 
-    sAuctionMgr->GetAuctionHouseSearcher()->QueueSearchRequest(new AuctionSearchBidderListRequest(auctionHouseFaction, std::move(auctionIds), GetPlayer()->GetGUID()));
+    searcher->QueueSearchRequest(new AuctionSearchBidderListRequest(auctionHouseFaction, std::move(auctionIds), playerGuid));
 }
 
 //this void sends player info about his auctions
@@ -784,9 +805,14 @@ void WorldSession::HandleAuctionListOwnerItems(WorldPacket& recvData)
     if (!ahEntry)
         return;
 
+    AuctionHouseSearcher* searcher = sAuctionMgr->GetAuctionHouseSearcher();
+    ObjectGuid const playerGuid = GetPlayer()->GetGUID();
+    if (!searcher->HasInFlightCapacity(playerGuid, AuctionSearcherRequest::Type::OWNER_LIST))
+        return;
+
     AuctionHouseFaction auctionHouseFaction = AuctionHouseMgr::GetAuctionHouseFactionFromHouseId(AuctionHouseId(ahEntry->houseId));
 
-    sAuctionMgr->GetAuctionHouseSearcher()->QueueSearchRequest(new AuctionSearchOwnerListRequest(auctionHouseFaction, GetPlayer()->GetGUID()));
+    searcher->QueueSearchRequest(new AuctionSearchOwnerListRequest(auctionHouseFaction, playerGuid));
 }
 
 //this void is called when player clicks on search button
@@ -847,6 +873,17 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
     if (!ahEntry)
         return;
 
+    AuctionHouseSearcher* searcher = sAuctionMgr->GetAuctionHouseSearcher();
+    ObjectGuid const playerGuid = GetPlayer()->GetGUID();
+    if (!searcher->HasInFlightCapacity(playerGuid, AuctionSearcherRequest::Type::LIST))
+        return;
+
+    if (getAll && !searcher->TryBeginGetAllQuery(playerGuid))
+    {
+        SendEmptyAuctionListResult(this);
+        return;
+    }
+
     AuctionHouseFaction auctionHouseFaction = AuctionHouseMgr::GetAuctionHouseFactionFromHouseId(AuctionHouseId(ahEntry->houseId));
 
     AuctionHouseSearchInfo ahSearchInfo;
@@ -863,7 +900,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
     ahSearchInfo.sorting = std::move(sortOrder);
 
     AuctionHousePlayerInfo ahPlayerInfo;
-    ahPlayerInfo.playerGuid = GetPlayer()->GetGUID();
+    ahPlayerInfo.playerGuid = playerGuid;
     ahPlayerInfo.faction = GetPlayer()->GetFaction();
     ahPlayerInfo.loc_idx = GetPlayer()->GetSession()->GetSessionDbLocaleIndex();
     ahPlayerInfo.locdbc_idx = GetPlayer()->GetSession()->GetSessionDbcLocale();
@@ -887,7 +924,7 @@ void WorldSession::HandleAuctionListItems(WorldPacket& recvData)
         ahPlayerInfo.usablePlayerInfo = std::move(usablePlayerInfo);
     }
 
-    sAuctionMgr->GetAuctionHouseSearcher()->QueueSearchRequest(new AuctionSearchListRequest(auctionHouseFaction, std::move(ahSearchInfo), std::move(ahPlayerInfo)));
+    searcher->QueueSearchRequest(new AuctionSearchListRequest(auctionHouseFaction, std::move(ahSearchInfo), std::move(ahPlayerInfo)));
 }
 
 void WorldSession::HandleAuctionListPendingSales(WorldPacket& recvData)

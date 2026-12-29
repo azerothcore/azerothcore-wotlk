@@ -15,14 +15,16 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "GameObject.h"
 #include "Group.h"
 #include "InstanceMapScript.h"
 #include "LFGMgr.h"
+#include "oculus.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "WorldConfig.h"
 #include "WorldStateDefines.h"
 #include "WorldStatePackets.h"
-#include "oculus.h"
 
 class instance_oculus : public InstanceMapScript
 {
@@ -113,18 +115,12 @@ public:
             }
         }
 
-        void OnPlayerEnter(Player* player) override
+        void FillInitialWorldStates(WorldPackets::WorldState::InitWorldStates& packet) override
         {
-            if (m_auiEncounter[DATA_DRAKOS] == DONE && m_auiEncounter[DATA_VAROS] != DONE)
-            {
-                player->SendUpdateWorldState(WORLD_STATE_OCULUS_CENTRIFUGE_CONSTRUCT_SHOW, 1);
-                player->SendUpdateWorldState(WORLD_STATE_OCULUS_CENTRIFUGE_CONSTRUCT_AMOUNT, 10 - CentrifugeCount);
-            }
-            else
-            {
-                player->SendUpdateWorldState(WORLD_STATE_OCULUS_CENTRIFUGE_CONSTRUCT_SHOW, 0);
-                player->SendUpdateWorldState(WORLD_STATE_OCULUS_CENTRIFUGE_CONSTRUCT_AMOUNT, 0);
-            }
+            bool const show = m_auiEncounter[DATA_DRAKOS] == DONE && m_auiEncounter[DATA_VAROS] != DONE;
+            packet.Worldstates.emplace_back(WORLD_STATE_OCULUS_CENTRIFUGE_CONSTRUCT_SHOW, show ? 1 : 0);
+            packet.Worldstates.emplace_back(WORLD_STATE_OCULUS_CENTRIFUGE_CONSTRUCT_AMOUNT,
+                show && CentrifugeCount < 10 ? 10 - CentrifugeCount : 0);
         }
 
         void OnUnitDeath(Unit* unit) override

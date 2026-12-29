@@ -30,6 +30,7 @@
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "Timer.h"
+#include <ctime>
 
 using namespace Acore::ChatCommands;
 
@@ -374,9 +375,16 @@ public:
         {
             // Drop the mail from the session's loaded state if present.
             // RemoveMail only erases from the deque, it does not delete the object.
-            Mail* m = player->GetMail(mailId);
-            player->RemoveMail(mailId);
-            delete m;
+            if (Mail* m = player->GetMail(mailId))
+            {
+                time_t curTime = GameTime::GetGameTime().count();
+                if (m->state != MAIL_STATE_DELETED && !(m->checked & MAIL_CHECK_MASK_READ)
+                    && curTime >= m->deliver_time && curTime <= m->expire_time && player->unReadMails)
+                    --player->unReadMails;
+
+                player->RemoveMail(mailId);
+                delete m;
+            }
         }
 
         for (auto const& [item, loadedFromDb] : attachments)

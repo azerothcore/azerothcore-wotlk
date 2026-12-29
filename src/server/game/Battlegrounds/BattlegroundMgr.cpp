@@ -33,6 +33,7 @@
 #include "BattlegroundWS.h"
 #include "Chat.h"
 #include "Common.h"
+#include "DBCStores.h"
 #include "DisableMgr.h"
 #include "Formulas.h"
 #include "GameEventMgr.h"
@@ -47,9 +48,11 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldState.h"
 #include "WorldStateDefines.h"
+#include <algorithm>
 #include <unordered_map>
 
 bool BattlegroundTemplate::IsArena() const
@@ -259,12 +262,14 @@ void BattlegroundMgr::BuildBattlegroundStatusPacket(WorldPacket* data, Battlegro
     }
 }
 
-void BattlegroundMgr::BuildGroupJoinedBattlegroundPacket(WorldPacket* data, GroupJoinBattlegroundResult result)
+void BattlegroundMgr::BuildGroupJoinedBattlegroundPacket(WorldPacket* data, GroupJoinBattlegroundResult result,
+    ObjectGuid blockerGuid /*= ObjectGuid::Empty*/)
 {
-    data->Initialize(SMSG_GROUP_JOINED_BATTLEGROUND, 4);
+    bool const hasGuid = result == ERR_BATTLEGROUND_JOIN_TIMED_OUT || result == ERR_BATTLEGROUND_JOIN_FAILED;
+    data->Initialize(SMSG_GROUP_JOINED_BATTLEGROUND, hasGuid ? 12 : 4);
     *data << int32(result);
-    if (result == ERR_BATTLEGROUND_JOIN_TIMED_OUT || result == ERR_BATTLEGROUND_JOIN_FAILED)
-        *data << uint64(0);                                 // player guid
+    if (hasGuid)
+        *data << blockerGuid;                               // player guid
 }
 
 void BattlegroundMgr::BuildPlayerLeftBattlegroundPacket(WorldPacket* data, ObjectGuid guid)
@@ -600,19 +605,39 @@ void BattlegroundMgr::BuildBattlegroundListPacket(WorldPacket* data, ObjectGuid 
     if (!player)
         return;
 
-    uint32 winner_kills = player->GetRandomWinner() ? sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_HONOR_LAST) : sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_HONOR_FIRST);
-    uint32 winner_arena = player->GetRandomWinner() ? sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_ARENA_LAST) : sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_ARENA_FIRST);
-    uint32 loser_kills = player->GetRandomWinner() ? sWorld->getIntConfig(CONFIG_BG_REWARD_LOSER_HONOR_LAST) : sWorld->getIntConfig(CONFIG_BG_REWARD_LOSER_HONOR_FIRST);
+    auto const& it = bgDataStore.find(bgTypeId);
+    PvPDifficultyEntry const* bracketEntry = nullptr;
+    if (it != bgDataStore.end() && !it->second._Battlegrounds.empty())
+    {
+        uint32 mapId = it->second._Battlegrounds.begin()->second->GetMapId();
+        bracketEntry = GetBattlegroundBracketByLevel(mapId, player->GetLevel());
+    }
 
-    winner_kills = Acore::Honor::hk_honor_at_level(player->GetLevel(), float(winner_kills));
-    loser_kills = Acore::Honor::hk_honor_at_level(player->GetLevel(), float(loser_kills));
+    uint32 winner_kills = player->GetRandomWinner()
+        ? sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_HONOR_LAST)
+        : sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_HONOR_FIRST);
+    uint32 winner_arena = 0;
+    if (player->GetLevel() >= sWorld->getIntConfig(CONFIG_DAILY_RBG_MIN_LEVEL_AP_REWARD))
+    {
+        winner_arena = player->GetRandomWinner()
+            ? sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_ARENA_LAST)
+            : sWorld->getIntConfig(CONFIG_BG_REWARD_WINNER_ARENA_FIRST);
+    }
+
+    uint32 loser_kills = player->GetRandomWinner()
+        ? sWorld->getIntConfig(CONFIG_BG_REWARD_LOSER_HONOR_LAST)
+        : sWorld->getIntConfig(CONFIG_BG_REWARD_LOSER_HONOR_FIRST);
+
+    uint32 honorLevel = bracketEntry ? std::min<uint32>(bracketEntry->maxLevel, 80U) : player->GetLevel();
+    winner_kills = Acore::Honor::hk_honor_at_level(honorLevel, float(winner_kills));
+    loser_kills = Acore::Honor::hk_honor_at_level(honorLevel, float(loser_kills));
 
     data->Initialize(SMSG_BATTLEFIELD_LIST);
     *data << guid;                                          // battlemaster guid
     *data << uint8(fromWhere);                              // from where you joined
     *data << uint32(bgTypeId);                              // battleground id
-    *data << uint8(0);                                      // unk
-    *data << uint8(0);                                      // unk
+    *data << uint8(bracketEntry ? bracketEntry->minLevel : 0);
+    *data << uint8(bracketEntry ? bracketEntry->maxLevel : 0);
 
     // Rewards
     *data << uint8(player->GetRandomWinner());              // 3.3.3 hasWin
@@ -639,24 +664,19 @@ void BattlegroundMgr::BuildBattlegroundListPacket(WorldPacket* data, ObjectGuid 
         std::size_t count_pos = data->wpos();
         *data << uint32(0);                                 // number of bg instances
 
-        auto const& it = bgDataStore.find(bgTypeId);
-        if (it != bgDataStore.end())
+        if (bracketEntry)
         {
-            // expected bracket entry
-            if (PvPDifficultyEntry const* bracketEntry = GetBattlegroundBracketByLevel(it->second._Battlegrounds.begin()->second->GetMapId(), player->GetLevel()))
+            uint32 count = 0;
+            BattlegroundBracketId bracketId = bracketEntry->GetBracketId();
+            BattlegroundClientIdsContainer& clientIds = it->second._ClientBattlegroundIds[bracketId];
+
+            for (auto const& itr : clientIds)
             {
-                uint32 count = 0;
-                BattlegroundBracketId bracketId = bracketEntry->GetBracketId();
-                BattlegroundClientIdsContainer& clientIds = it->second._ClientBattlegroundIds[bracketId];
-
-                for (auto const& itr : clientIds)
-                {
-                    *data << uint32(itr);
-                    ++count;
-                }
-
-                data->put<uint32>(count_pos, count);
+                *data << uint32(itr);
+                ++count;
             }
+
+            data->put<uint32>(count_pos, count);
         }
     }
 }

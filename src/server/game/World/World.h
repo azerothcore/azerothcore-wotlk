@@ -31,12 +31,14 @@
 #include <atomic>
 #include <list>
 #include <map>
+#include <memory>
 #include <unordered_map>
 
 class Object;
 class WorldPacket;
 class WorldSocket;
 class SystemMgr;
+class WorldConfig;
 
 struct Realm;
 
@@ -65,7 +67,6 @@ enum WorldTimers
     WUPDATE_MAILBOXQUEUE,
     WUPDATE_PINGDB,
     WUPDATE_5_SECS,
-    WUPDATE_WHO_LIST,
     WUPDATE_COUNT
 };
 
@@ -176,11 +177,7 @@ public:
     [[nodiscard]] Seconds GetNextRandomBGResetTime() const override { return _nextRandomBGReset; }
 
     /// Get the maximum skill level a player can reach
-    [[nodiscard]] uint16 GetConfigMaxSkillValue() const override
-    {
-        uint16 lvl = uint16(getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
-        return lvl > 60 ? 300 + ((lvl - 60) * 75) / 10 : lvl * 5;
-    }
+    [[nodiscard]] uint16 GetConfigMaxSkillValue() const override;
 
     void SetInitialWorldSettings() override;
     void LoadConfigSettings(bool reload = false) override;
@@ -272,7 +269,7 @@ protected:
     void CalendarDeleteOldEvents();
     void ResetGuildCap();
 private:
-    WorldConfig _worldConfig;
+    std::unique_ptr<WorldConfig> _worldConfig;
 
     static std::atomic_long _stopEvent;
     static std::atomic<uint8> _exitCode;

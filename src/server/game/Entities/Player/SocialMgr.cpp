@@ -24,6 +24,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "Util.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -79,6 +80,9 @@ WorldPacket BuildFriendStatusPacket(FriendsResult result, ObjectGuid const& frie
 template <typename Fn>
 void ForEachVisibleFriendLister(std::unordered_set<ObjectGuid> const& listers, Player* player, Fn&& fn)
 {
+    if (player->GetSession()->IsGMAccount())
+        return;
+
     TeamId const teamId = player->GetTeamId();
     AccountTypes const gmLevelInWhoList = AccountTypes(sWorld->getIntConfig(CONFIG_GM_LEVEL_IN_WHO_LIST));
 
@@ -408,12 +412,13 @@ void SocialMgr::SendFriendStatus(Player* player, FriendsResult result, ObjectGui
         FriendInfo fi;
         GetFriendInfo(player, friendGuid, fi);
 
-        if ((result == FRIEND_FLAGS_CHANGED || result == FRIEND_AREA_CHANGED) && fi.Status == FRIEND_STATUS_OFFLINE)
+        if ((result == FRIEND_ONLINE || result == FRIEND_FLAGS_CHANGED || result == FRIEND_AREA_CHANGED) &&
+            fi.Status == FRIEND_STATUS_OFFLINE)
             return;
 
         WorldPacket basePacket = BuildFriendStatusPacket(result, friendGuid, fi);
 
-        if ((result == FRIEND_ONLINE || result == FRIEND_FLAGS_CHANGED) && fi.Status != FRIEND_STATUS_OFFLINE)
+        if (result == FRIEND_ONLINE || result == FRIEND_FLAGS_CHANGED)
         {
             Optional<WorldPacket> rafPacket;
             ForEachVisibleFriendLister(listerItr->second, player, [&](Player* lister)

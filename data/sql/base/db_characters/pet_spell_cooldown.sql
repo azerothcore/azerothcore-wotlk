@@ -23,8 +23,9 @@ DROP TABLE IF EXISTS `pet_spell_cooldown`;
 CREATE TABLE `pet_spell_cooldown` (
   `guid` int unsigned NOT NULL DEFAULT '0' COMMENT 'Global Unique Identifier, Low part',
   `spell` int unsigned NOT NULL DEFAULT '0' COMMENT 'Spell Identifier',
-  `category` int unsigned DEFAULT '0',
   `time` int unsigned NOT NULL DEFAULT '0',
+  `categoryId` int unsigned NOT NULL DEFAULT '0',
+  `categoryEnd` int unsigned NOT NULL DEFAULT '0',
   PRIMARY KEY (`guid`,`spell`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -46,4 +47,4 @@ UNLOCK TABLES;
 /*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;
 /*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;
 
--- Dump completed on 2026-06-01 22:41:16
+-- Dump completed on 2026-12-27  1:39:38

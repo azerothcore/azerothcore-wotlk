@@ -18,6 +18,7 @@
 #include "LFGGroupData.h"
 #include "LFG.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 namespace lfg
 {

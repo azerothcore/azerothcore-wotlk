@@ -24,8 +24,8 @@
 #include "Config.h"
 #include "Containers.h"
 #include "CreatureAIFactory.h"
-#include "DBCStructure.h"
 #include "DatabaseEnv.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAIFactory.h"
@@ -54,9 +54,12 @@
 #include "Util.h"
 #include "Vehicle.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <array>
 #include <boost/regex.hpp>
+#include <cstddef>
 #include <numeric>
+#include <string_view>
 
 ScriptMapMap sSpellScripts;
 ScriptMapMap sEventScripts;
@@ -5827,6 +5830,28 @@ void ObjectMgr::LoadQuests()
             qinfo->SetSpecialFlag(QUEST_SPECIAL_FLAGS_TIMED);
         if (qinfo->RequiredPlayerKills)
             qinfo->SetSpecialFlag(QUEST_SPECIAL_FLAGS_PLAYER_KILL);
+
+        // Mark quests that are complete from the start, a timed one fails when its time runs out
+        if (!qinfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_KILL | QUEST_SPECIAL_FLAGS_CAST | QUEST_SPECIAL_FLAGS_SPEAKTO
+            | QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT | QUEST_SPECIAL_FLAGS_PLAYER_KILL))
+        {
+            bool addFlag = true;
+            if (qinfo->HasSpecialFlag(QUEST_SPECIAL_FLAGS_DELIVER))
+            {
+                for (uint8 j = 0; j < QUEST_ITEM_OBJECTIVES_COUNT; ++j)
+                {
+                    if (qinfo->RequiredItemId[j] != 0 && (qinfo->RequiredItemId[j] != qinfo->GetSrcItemId()
+                        || qinfo->RequiredItemCount[j] > qinfo->GetSrcItemCount()))
+                    {
+                        addFlag = false;
+                        break;
+                    }
+                }
+            }
+
+            if (addFlag)
+                qinfo->SetSpecialFlag(QUEST_SPECIAL_FLAGS_COMPLETED_AT_START);
+        }
     }
 
     for (auto const& [questId, quest] : _questTemplates)
@@ -5939,6 +5964,25 @@ void ObjectMgr::AddQuestLocaleForTest(uint32 entry, LocaleConstant locale, std::
 void ObjectMgr::RemoveQuestLocaleForTest(uint32 entry)
 {
     _questLocaleStore.erase(entry);
+}
+
+void ObjectMgr::AddCreatureTemplateForTest(CreatureTemplate const& creatureTemplate)
+{
+    uint32 entry = creatureTemplate.Entry;
+    CreatureTemplate& stored = _creatureTemplateStore[entry];
+    stored = creatureTemplate;
+    if (_creatureTemplateStoreFast.size() <= entry)
+        _creatureTemplateStoreFast.resize(entry + 1, nullptr);
+
+    _creatureTemplateStoreFast[entry] = &stored;
+}
+
+void ObjectMgr::RemoveCreatureTemplateForTest(uint32 entry)
+{
+    if (entry < _creatureTemplateStoreFast.size())
+        _creatureTemplateStoreFast[entry] = nullptr;
+
+    _creatureTemplateStore.erase(entry);
 }
 
 void ObjectMgr::AddQuestTemplateForTest(Quest* quest)
@@ -7552,7 +7596,7 @@ void ObjectMgr::LoadAccessRequirements()
 }
 
 /*
- * Searches for the areatrigger which teleports players out of the given map with instance_template.parent field support
+ * Searches for the areatrigger which teleports players out of the given map: to instance_template.parent if possible, else to the entrance map
  */
 AreaTriggerTeleport const* ObjectMgr::GetGoBackTrigger(uint32 Map) const
 {
@@ -7573,15 +7617,26 @@ AreaTriggerTeleport const* ObjectMgr::GetGoBackTrigger(uint32 Map) const
         useParentDbValue = true;
     }
 
+    // Used when no exit leads to the parent map: the parent can be another instance or not match the exit
+    AreaTriggerTeleport const* entranceMapTrigger = nullptr;
     uint32 entrance_map = uint32(mapEntry->entrance_map);
     for (AreaTriggerTeleportContainer::const_iterator itr = _areaTriggerTeleportStore.begin(); itr != _areaTriggerTeleportStore.end(); ++itr)
-        if ((!useParentDbValue && itr->second.target_mapId == entrance_map) || (useParentDbValue && itr->second.target_mapId == parentId))
-        {
-            AreaTrigger const* atEntry = GetAreaTrigger(itr->first);
-            if (atEntry && atEntry->map == Map)
-                return &itr->second;
-        }
-    return nullptr;
+    {
+        bool const leadsToParent = useParentDbValue && itr->second.target_mapId == parentId;
+        if (!leadsToParent && (entranceMapTrigger || itr->second.target_mapId != entrance_map))
+            continue;
+
+        AreaTrigger const* atEntry = GetAreaTrigger(itr->first);
+        if (!atEntry || atEntry->map != Map)
+            continue;
+
+        if (leadsToParent)
+            return &itr->second;
+
+        entranceMapTrigger = &itr->second;
+    }
+
+    return entranceMapTrigger;
 }
 
 /**
@@ -10280,28 +10335,31 @@ void ObjectMgr::ChangeFishingBaseSkillLevel(uint32 entry, int32 skill)
     LOG_INFO("server.loading", " ");
 }
 
-bool ObjectMgr::CheckDeclinedNames(std::wstring w_ownname, DeclinedName const& names)
+bool ObjectMgr::CheckDeclinedNames(std::wstring ownName, DeclinedName const& names)
 {
-    // get main part of the name
-    std::wstring mainpart = GetMainPartOfName(w_ownname, 0);
-    // prepare flags
-    bool x = true;
-    bool y = true;
+    // The client accepts any form that keeps the stem of the name and adds at most 5 letters
+    static constexpr std::size_t MAX_DECLINED_ENDING = 5;
 
-    // check declined names
-    for (uint8 i = 0; i < MAX_DECLINED_NAME_CASES; ++i)
+    wstrToLower(ownName);
+    std::wstring_view const stem = std::wstring_view(ownName).substr(0, GetRussianNameStemLength(ownName));
+
+    for (std::string const& name : names.name)
     {
-        std::wstring wname;
-        if (!Utf8toWStr(names.name[i], wname))
+        std::wstring form;
+        if (!Utf8toWStr(name, form))
             return false;
 
-        if (mainpart != GetMainPartOfName(wname, i + 1))
-            x = false;
+        wstrToLower(form);
+        if (form == ownName)
+            continue;
 
-        if (w_ownname != wname)
-            y = false;
+        if (form.empty() || form.length() > MAX_INTERNAL_PLAYER_NAME ||
+            form.length() > stem.length() + MAX_DECLINED_ENDING || !form.starts_with(stem) ||
+            !isCyrillicString(form, false) || sObjectMgr->IsProfanityName(name, LOCALE_ruRU))
+            return false;
     }
-    return (x || y);
+
+    return true;
 }
 
 uint32 ObjectMgr::GetAreaTriggerScriptId(uint32 trigger_id)
@@ -10346,6 +10404,9 @@ SkillRangeType GetSkillRangeType(SkillRaceClassInfoEntry const* rcEntry)
         return SKILL_RANGE_NONE;
     }
 
+    if (skill->categoryId == SKILL_CATEGORY_LANGUAGES)
+        return SKILL_RANGE_LANGUAGE;
+
     if (sSkillTiersStore.LookupEntry(rcEntry->SkillTierID))
     {
         return SKILL_RANGE_RANK;
@@ -10360,8 +10421,6 @@ SkillRangeType GetSkillRangeType(SkillRaceClassInfoEntry const* rcEntry)
     {
         case SKILL_CATEGORY_ARMOR:
             return SKILL_RANGE_MONO;
-        case SKILL_CATEGORY_LANGUAGES:
-            return SKILL_RANGE_LANGUAGE;
     }
 
     return SKILL_RANGE_LEVEL;
@@ -11676,6 +11735,19 @@ PlayerInfo const* ObjectMgr::GetPlayerInfo(uint32 race, uint32 class_) const
     return info;
 }
 
+void ObjectMgr::SetPlayerInfoForTest(uint32 race, uint32 class_, PlayerInfo* info)
+{
+    if (class_ >= MAX_CLASSES)
+        return;
+
+    // GetPlayerInfo looks up every race below GetMaxRaces()
+    std::size_t const races = std::max<std::size_t>(race + 1, sRaceMgr->GetMaxRaces());
+    if (_playerInfo.size() < races)
+        _playerInfo.resize(races, std::vector<PlayerInfo*>(MAX_CLASSES, nullptr));
+
+    _playerInfo[race][class_] = info;
+}
+
 void ObjectMgr::LoadGameObjectQuestItems()
 {
     uint32 oldMSTime = getMSTime();
@@ -11823,4 +11895,28 @@ void ObjectMgr::AddQuestMoneyRewardForTest(uint8 level, uint32 questMoneyDifficu
 void ObjectMgr::RemoveQuestMoneyRewardForTest(uint8 level)
 {
     _questMoneyRewards.erase(level);
+}
+
+void ObjectMgr::AddRepSpilloverTemplateForTest(uint32 factionId, RepSpilloverTemplate const& repTemplate)
+{
+    _repSpilloverTemplateStore[factionId] = repTemplate;
+}
+
+void ObjectMgr::RemoveRepSpilloverTemplateForTest(uint32 factionId)
+{
+    _repSpilloverTemplateStore.erase(factionId);
+}
+
+void ObjectMgr::AddTrainerForTest(uint32 creatureId, uint32 trainerId, Trainer::Type type, uint32 requirement)
+{
+    _trainers.erase(trainerId);
+    _trainers.emplace(std::piecewise_construct, std::forward_as_tuple(trainerId),
+        std::forward_as_tuple(trainerId, type, requirement, std::string(), std::vector<Trainer::Spell>()));
+    _creatureDefaultTrainers[creatureId] = trainerId;
+}
+
+void ObjectMgr::RemoveTrainerForTest(uint32 creatureId, uint32 trainerId)
+{
+    _creatureDefaultTrainers.erase(creatureId);
+    _trainers.erase(trainerId);
 }

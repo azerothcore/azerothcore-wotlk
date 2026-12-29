@@ -38,6 +38,7 @@
 #include "Transport.h"
 #include "UpdateFieldFlags.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <G3D/Box.h>
 #include <G3D/CoordinateFrame.h>
 #include <G3D/Quat.h>
@@ -133,6 +134,9 @@ namespace
             return false;
 
         if (go->HasGameObjectFlag(GO_FLAG_NOT_SELECTABLE))
+            return false;
+
+        if (player->HasUnitFlag(UNIT_FLAG_IMMUNE) && go->GetGOInfo()->CannotBeUsedUnderImmunity())
             return false;
 
         if (go->GetGoType() == GAMEOBJECT_TYPE_CHEST && go->GetGOInfo()->chest.groupLootRules && !go->IsLootAllowedFor(player))
@@ -2678,7 +2682,12 @@ void GameObject::ModifyHealth(int32 change, Unit* attackerOrHealer /*= nullptr*/
         newState = GO_DESTRUCTIBLE_INTACT;
 
     if (newState == GetDestructibleState())
+    {
+        if (change < 0)
+            ToggleGameObjectFlag(GO_FLAG_IMPACT);
+
         return;
+    }
 
     SetDestructibleState(newState, player, false);
 }
@@ -2687,6 +2696,8 @@ void GameObject::SetDestructibleState(GameObjectDestructibleState state, Player*
 {
     // the user calling this must know he is already operating on destructible gameobject
     ASSERT(GetGoType() == GAMEOBJECT_TYPE_DESTRUCTIBLE_BUILDING);
+
+    RemoveGameObjectFlag(GO_FLAG_IMPACT);
 
     switch (state)
     {

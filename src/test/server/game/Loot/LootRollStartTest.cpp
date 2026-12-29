@@ -24,11 +24,13 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
 #include <iterator>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace
@@ -40,7 +42,9 @@ constexpr uint32 TEST_PLATE_ID = 900703;
 constexpr uint32 TEST_SPELL_POWER_PLATE_ID = 900704;
 constexpr uint32 TEST_SHIELD_ID = 900705;
 constexpr uint32 TEST_WEAPON_WITHOUT_SKILL_ID = 900706;
-constexpr uint32 TEST_ITEM_ID_END = 900707;
+constexpr uint32 TEST_DISENCHANT_225_ID = 900707;
+constexpr uint32 TEST_DISENCHANT_0_ID = 900708;
+constexpr uint32 TEST_ITEM_ID_END = 900709;
 
 struct RollPacket
 {
@@ -172,6 +176,11 @@ protected:
         orc->TeamID = 1;
         sChrRacesStore.SetEntry(RACE_ORC, orc);
 
+        // Player::SetSkill ignores a skill without an entry
+        auto* enchanting = new SkillLineEntry();
+        enchanting->id = SKILL_ENCHANTING;
+        sSkillLineStore.SetEntry(SKILL_ENCHANTING, enchanting);
+
         AddTemplate(TEST_ITEM_ID, ITEM_CLASS_TRADE_GOODS, 0);
         // The group is Alliance, so nobody in it can loot this one
         AddTemplate(TEST_HORDE_ITEM_ID, ITEM_CLASS_TRADE_GOODS, 0).Flags2 = ITEM_FLAG2_FACTION_HORDE;
@@ -184,6 +193,13 @@ protected:
         spellPowerPlate.ItemStat[0].ItemStatValue = 50;
         AddTemplate(TEST_SHIELD_ID, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_SHIELD);
         AddTemplate(TEST_WEAPON_WITHOUT_SKILL_ID, ITEM_CLASS_WEAPON, ITEM_SUBCLASS_WEAPON_MISC);
+        for (auto const& [itemId, requiredSkill] : { std::pair(TEST_DISENCHANT_225_ID, 225u),
+                                                     std::pair(TEST_DISENCHANT_0_ID, 0u) })
+        {
+            ItemTemplate& disenchantable = AddTemplate(itemId, ITEM_CLASS_ARMOR, ITEM_SUBCLASS_ARMOR_PLATE);
+            disenchantable.DisenchantID = 1;
+            disenchantable.RequiredDisenchantSkill = requiredSkill;
+        }
 
         Warrior = CreateMember(907001, CLASS_WARRIOR);
         Priest = CreateMember(907002, CLASS_PRIEST);
@@ -215,6 +231,7 @@ protected:
 
         templates->resize(_oldTemplateSize);
         sChrRacesStore.SetEntry(RACE_ORC, nullptr);
+        sSkillLineStore.SetEntry(SKILL_ENCHANTING, nullptr);
 
         IntegrationTestFixture::TearDown();
     }
@@ -266,6 +283,19 @@ protected:
         Corpse->loot.FillNotNormalLootFor(Warrior, Corpse);
         Corpse->loot.FillNotNormalLootFor(Priest, Corpse);
         Corpse->loot.AddLooter(Warrior->GetGUID());
+    }
+
+    // Whether the roll window for a new corpse with this item has the Disenchant button
+    bool IsDisenchantOffered(LootMethod method, uint32 itemId)
+    {
+        LootRollStartCapture::Packets.clear();
+        Corpse->loot.items.clear();
+        AddLoot(itemId);
+        GroupObj->StartRolls(method, Corpse);
+
+        std::vector<RollPacket> const started = Sent(SMSG_LOOT_START_ROLL);
+        EXPECT_EQ(started.size(), 1u);
+        return !started.empty() && (started[0].VoteMask & ROLL_FLAG_TYPE_DISENCHANT) != 0;
     }
 
     static std::vector<uint32> SentSlots(uint16 opcode)
@@ -499,6 +529,31 @@ TEST_P(LootRollStartMethodTest, NoRollForAQuestItemWithoutASlotInTheLootWindow)
     EXPECT_TRUE(LootRollStartCapture::Packets.empty());
 }
 
+TEST_P(LootRollStartMethodTest, DisenchantFollowsTheEnchantingSkillOfTheGroup)
+{
+    Priest->SetSkill(SKILL_ENCHANTING, 3, 225, 225);
+    EXPECT_TRUE(IsDisenchantOffered(GetParam(), TEST_DISENCHANT_225_ID));
+}
+
+TEST_P(LootRollStartMethodTest, DisenchantFollowsASkillUpInTheGroup)
+{
+    Priest->SetSkill(SKILL_ENCHANTING, 3, 224, 225);
+    ASSERT_TRUE(Priest->UpdateSkill(SKILL_ENCHANTING, 1));
+    EXPECT_TRUE(IsDisenchantOffered(GetParam(), TEST_DISENCHANT_225_ID));
+}
+
+TEST_P(LootRollStartMethodTest, DisenchantCountsTheEnchantingBonus)
+{
+    Priest->SetSkill(SKILL_ENCHANTING, 3, 215, 225);
+    Priest->ModifySkillBonus(SKILL_ENCHANTING, 10, true);
+    EXPECT_TRUE(IsDisenchantOffered(GetParam(), TEST_DISENCHANT_225_ID));
+}
+
+TEST_P(LootRollStartMethodTest, DisenchantWithoutRequiredSkillStillNeedsAnEnchanter)
+{
+    EXPECT_FALSE(IsDisenchantOffered(GetParam(), TEST_DISENCHANT_0_ID));
+}
+
 TEST_F(LootRollStartTest, NeedBeforeGreedOutsideTheDungeonFinderOffersNeedForSuitableGearOnly)
 {
     for (uint32 itemId : { TEST_CLOTH_ID, TEST_PLATE_ID, TEST_SPELL_POWER_PLATE_ID, TEST_SHIELD_ID,
@@ -520,4 +575,64 @@ TEST_F(LootRollStartTest, NeedBeforeGreedOutsideTheDungeonFinderOffersNeedForSui
         EXPECT_EQ((started[i].VoteMask & ROLL_FLAG_TYPE_NEED) != 0, warriorCanNeed[i]) << "slot " << i;
         EXPECT_NE(started[i].VoteMask & ROLL_FLAG_TYPE_GREED, 0) << "slot " << i;
     }
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedSkipsMembersOutsideAllowedLooters)
+{
+    Corpse->AddAllowedLooter(Warrior->GetGUID());
+    AddLoot(TEST_ITEM_ID);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 2u);
+    for (Roll const* roll : rolls)
+    {
+        EXPECT_EQ(roll->totalPlayersRolling, 1u);
+        EXPECT_TRUE(roll->playerVote.contains(Warrior->GetGUID()));
+        EXPECT_FALSE(roll->playerVote.contains(Priest->GetGUID()));
+    }
+
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedSkipsMembersWithPendingBind)
+{
+    Priest->SetPendingBind(1, 60000);
+    AddLoot(TEST_ITEM_ID);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 2u);
+    for (Roll const* roll : rolls)
+    {
+        EXPECT_EQ(roll->totalPlayersRolling, 1u);
+        EXPECT_TRUE(roll->playerVote.contains(Warrior->GetGUID()));
+        EXPECT_FALSE(roll->playerVote.contains(Priest->GetGUID()));
+    }
+
+    EXPECT_TRUE(Sent(SMSG_LOOT_START_ROLL).empty());
+}
+
+TEST_F(LootRollStartTest, NeedBeforeGreedIncludesAllowedLooterOutOfRangeForQuestItem)
+{
+    Corpse->AddAllowedLooter(Warrior->GetGUID());
+    Corpse->AddAllowedLooter(Priest->GetGUID());
+    Priest->Relocate(100.0f, 0.0f, 0.0f, 0.0f);
+    AddLoot(TEST_ITEM_ID, true);
+
+    LootRollStartCapture::Start(Priest->GetSession());
+    GroupObj->StartRolls(NEED_BEFORE_GREED, Corpse);
+
+    std::vector<Roll const*> const rolls = GroupObj->GetRolls();
+    ASSERT_EQ(rolls.size(), 1u);
+    EXPECT_EQ(rolls[0]->totalPlayersRolling, 2u);
+    EXPECT_TRUE(rolls[0]->playerVote.contains(Warrior->GetGUID()));
+    EXPECT_TRUE(rolls[0]->playerVote.contains(Priest->GetGUID()));
+    EXPECT_EQ(Sent(SMSG_LOOT_START_ROLL).size(), 1u);
 }

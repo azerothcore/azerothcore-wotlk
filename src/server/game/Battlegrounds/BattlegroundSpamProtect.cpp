@@ -21,6 +21,7 @@
 #include "ObjectGuid.h"
 #include "Player.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 namespace
 {

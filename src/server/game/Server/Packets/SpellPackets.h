@@ -20,11 +20,56 @@
 
 #include "ObjectGuid.h"
 #include "Packet.h"
+#include "Position.h"
+#include <array>
+#include <cstddef>
 
 namespace WorldPackets
 {
     namespace Spells
     {
+        class MirrorImageData final : public ServerPacket
+        {
+        public:
+            static constexpr std::size_t VisibleItemCount = 11;
+
+            MirrorImageData() : ServerPacket(SMSG_MIRRORIMAGE_DATA, 8 + 4 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid UnitGUID;
+            uint32 DisplayID = 0;
+            uint8 RaceID = 0;
+            uint8 Gender = 0;
+            uint8 ClassID = 0;
+            uint8 SkinColor = 0;
+            uint8 Face = 0;
+            uint8 HairStyle = 0;
+            uint8 HairColor = 0;
+            uint8 FacialHair = 0;
+            uint32 GuildID = 0;
+            std::array<uint32, VisibleItemCount> ItemDisplayIDs = {};
+        };
+
+        class NotifyDestLocSpellCast final : public ServerPacket
+        {
+        public:
+            NotifyDestLocSpellCast() : ServerPacket(SMSG_NOTIFY_DEST_LOC_SPELL_CAST, 64) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid Caster;
+            ObjectGuid DestTransport;
+            uint32 SpellID = 0;
+            Position Start;
+            Position Dest;
+            float Elevation = 0.0f;
+            float MissileSpeed = 0.0f;
+            uint32 Delay = 0;
+            uint8 CastCount = 0;
+            uint8 MissileCastCount = 0;
+        };
+
         class ResumeCastBar final : public ServerPacket
         {
         public:

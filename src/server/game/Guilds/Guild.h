@@ -187,7 +187,8 @@ enum PetitionSigns
     PETITION_SIGN_ALREADY_SIGNED        = 1,
     PETITION_SIGN_ALREADY_IN_GUILD      = 2,
     PETITION_SIGN_CANT_SIGN_OWN         = 3,
-    PETITION_SIGN_NOT_SERVER            = 4
+    PETITION_SIGN_NOT_SERVER            = 5,
+    PETITION_SIGN_FULL                  = 8
 };
 
 enum GuildBankRights
@@ -246,8 +247,8 @@ enum GuildMemberFlags
 class EmblemInfo
 {
 public:
-    explicit EmblemInfo(uint32 style = 0, uint32 color = 0, uint32 borderStyle = 0, uint32 borderColor = 0,
-        uint32 backgroundColor = 0) :
+    explicit EmblemInfo(int32 style = -1, int32 color = -1, int32 borderStyle = -1, int32 borderColor = -1,
+        int32 backgroundColor = -1) :
         m_style(style), m_color(color), m_borderStyle(borderStyle), m_borderColor(borderColor),
         m_backgroundColor(backgroundColor) { }
 
@@ -255,18 +256,20 @@ public:
     void SaveToDB(uint32 guildId) const;
     void ReadPacket(WorldPackets::Guild::SaveGuildEmblem& packet);
 
-    uint32 GetStyle() const { return m_style; }
-    uint32 GetColor() const { return m_color; }
-    uint32 GetBorderStyle() const { return m_borderStyle; }
-    uint32 GetBorderColor() const { return m_borderColor; }
-    uint32 GetBackgroundColor() const { return m_backgroundColor; }
+    int32 GetStyle() const { return m_style; }
+    int32 GetColor() const { return m_color; }
+    int32 GetBorderStyle() const { return m_borderStyle; }
+    int32 GetBorderColor() const { return m_borderColor; }
+    int32 GetBackgroundColor() const { return m_backgroundColor; }
+
+    bool ValidateEmblemColors() const;
 
 private:
-    uint32 m_style;
-    uint32 m_color;
-    uint32 m_borderStyle;
-    uint32 m_borderColor;
-    uint32 m_backgroundColor;
+    int32 m_style;
+    int32 m_color;
+    int32 m_borderStyle;
+    int32 m_borderColor;
+    int32 m_backgroundColor;
 };
 
 // Structure for storing guild bank rights and remaining slots together.
@@ -315,7 +318,7 @@ public: // pussywizard: public class Member
             m_flags(GUILDMEMBER_STATUS_NONE),
             m_accountId(0),
             m_rankId(rankId),
-            receiveGuildBankUpdatePackets(false)
+            _syncedBankTabs(0)
         {
         }
 
@@ -362,9 +365,16 @@ public: // pussywizard: public class Member
 
         inline Player* FindPlayer() const { return ObjectAccessor::FindConnectedPlayer(m_guid); }
 
-        void SubscribeToGuildBankUpdatePackets() { receiveGuildBankUpdatePackets = true; }
-        void UnsubscribeFromGuildBankUpdatePackets() { receiveGuildBankUpdatePackets = false; }
-        [[nodiscard]] bool ShouldReceiveBankPartialUpdatePackets() const { return receiveGuildBankUpdatePackets; }
+        void SetBankTabSynced(uint8 tabId)
+        {
+            if (tabId < GUILD_BANK_MAX_TABS)
+                _syncedBankTabs |= uint8(1u << tabId);
+        }
+        void ResetSyncedBankTabs() { _syncedBankTabs = 0; }
+        [[nodiscard]] bool IsBankTabSynced(uint8 tabId) const
+        {
+            return tabId < GUILD_BANK_MAX_TABS && (_syncedBankTabs & uint8(1u << tabId)) != 0;
+        }
 
     private:
         uint32 m_guildId;
@@ -385,7 +395,7 @@ public: // pussywizard: public class Member
 
         std::array<int32, GUILD_BANK_MAX_TABS + 1> m_bankWithdraw = {};
 
-        bool receiveGuildBankUpdatePackets;
+        uint8 _syncedBankTabs;
     };
 
     // pussywizard: public GetMember
@@ -740,11 +750,11 @@ public:
     void SendEventLog(WorldSession* session) const;
     void SendBankLog(WorldSession* session, uint8 tabId) const;
     void SendBankTabsInfo(WorldSession* session, bool showTabs = false);
-    void SendBankTabData(WorldSession* session, uint8 tabId, bool sendAllSlots) const;
+    void SendBankTabData(WorldSession* session, uint8 tabId, bool sendAllSlots);
     void SendBankTabText(WorldSession* session, uint8 tabId) const;
     void SendPermissions(WorldSession* session);
     void SendMoneyInfo(WorldSession* session) const;
-    void SendLoginInfo(WorldSession* session);
+    void SendLoginInfo(WorldSession* session, bool reconnect = false);
 
     // Load from DB
     bool LoadFromDB(Field* fields);
@@ -874,12 +884,16 @@ private:
     void _MoveItems(MoveItemData* pSrc, MoveItemData* pDest, uint32 splitedAmount);
     bool _DoItemsMove(MoveItemData* pSrc, MoveItemData* pDest, bool sendError, uint32 splitedAmount = 0);
 
-    void _SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlots) const;
-    void _SendBankMoneyUpdate(WorldSession* session) const;
-    void _SendBankContentUpdate(MoveItemData* pSrc, MoveItemData* pDest) const;
-    void _SendBankContentUpdate(uint8 tabId, SlotIds slots) const;
-    void _SendBankList(WorldSession* session = nullptr, uint8 tabId = 0, bool sendFullSlots = false, SlotIds* slots = nullptr) const;
+    void _SendBankContent(WorldSession* session, uint8 tabId, bool sendAllSlots);
+    void _SendBankMoneyUpdate(WorldSession* session);
+    void _SendBankContentUpdate(MoveItemData* pSrc, MoveItemData* pDest);
+    void _SendBankContentUpdate(uint8 tabId, SlotIds slots);
+    void _SendBankList(WorldSession* session = nullptr, uint8 tabId = 0, bool sendFullSlots = false,
+        SlotIds* slots = nullptr);
 
     void _BroadcastEvent(GuildEvents guildEvent, ObjectGuid guid = ObjectGuid::Empty, Optional<std::string_view> param1 = {}, Optional<std::string_view> param2 = {}, Optional<std::string_view> param3 = {}) const;
+    void _UpdateTimestamp();
+
+    uint32 _timestamp = 0; // Of the last change of the name, emblem or ranks, 0 when nothing changed since the start
 };
 #endif

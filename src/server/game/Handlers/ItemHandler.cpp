@@ -27,8 +27,10 @@
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <cmath>
 
 void WorldSession::HandleSplitItemOpcode(WorldPackets::Item::SplitItem& packet)
@@ -490,33 +492,15 @@ void WorldSession::HandleItemQuerySingleOpcode(WorldPacket& recvData)
 
         for (int s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
         {
-            // use `item_template` or if not set then only use spell cooldowns; a category the item
-            // sets for its on-use spell is kept, as SpellHistory::GetCooldownDurations keeps it
-            SpellInfo const* spell = sSpellMgr->GetSpellInfo(pProto->Spells[s].SpellId);
-            if (spell)
+            // Send the item's own cooldown fields; the client falls back to Spell.dbc when a field is unset
+            if (sSpellMgr->GetSpellInfo(pProto->Spells[s].SpellId))
             {
-                bool db_data = pProto->Spells[s].SpellCooldown >= 0 || pProto->Spells[s].SpellCategoryCooldown >= 0;
-
                 queryData << pProto->Spells[s].SpellId;
                 queryData << pProto->Spells[s].SpellTrigger;
                 queryData << int32(pProto->Spells[s].SpellCharges);
-
-                if (db_data)
-                {
-                    queryData << uint32(pProto->Spells[s].SpellCooldown);
-                    queryData << uint32(pProto->Spells[s].SpellCategory);
-                    queryData << uint32(pProto->Spells[s].SpellCategoryCooldown);
-                }
-                else
-                {
-                    uint32 category = pProto->Spells[s].SpellCategory;
-                    if (!category || pProto->Spells[s].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-                        category = spell->GetCategory();
-
-                    queryData << uint32(spell->RecoveryTime);
-                    queryData << category;
-                    queryData << uint32(spell->CategoryRecoveryTime);
-                }
+                queryData << int32(pProto->Spells[s].SpellCooldown);
+                queryData << uint32(pProto->Spells[s].SpellCategory);
+                queryData << int32(pProto->Spells[s].SpellCategoryCooldown);
             }
             else
             {
@@ -655,11 +639,17 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
             return;
         }
 
-        // prevent selling item for sellprice when the item is still refundable
-        // this probably happens when right clicking a refundable item, the client sends both
-        // CMSG_SELL_ITEM and CMSG_REFUND_ITEM (unverified)
+        // the client offers a normal sale again as soon as the refund time is over
         if (pItem->IsRefundable())
-            return; // Therefore, no feedback to client
+            pItem->UpdatePlayedTime(_player);
+
+        // prevent selling item for sellprice when the item is still refundable
+        if (pItem->IsRefundable())
+        {
+            // the client keeps the item locked until it gets an answer; this one shows no error text
+            _player->SendSellError(SELL_ERR_UNK, creature, packet.ItemGuid, 0);
+            return;
+        }
 
         // special case at auto sell (sell all)
         if (packet.Count == 0)
@@ -679,7 +669,7 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
         {
             if (pProto->SellPrice > 0)
             {
-                uint32 money = pProto->SellPrice * packet.Count;
+                uint32 money = pItem->GetSellPrice() * packet.Count;
                 if (_player->GetMoney() >= MAX_MONEY_AMOUNT - money)               // prevent exceeding gold limit
                 {
                     _player->SendEquipError(EQUIP_ERR_TOO_MUCH_GOLD, nullptr, nullptr);
@@ -713,13 +703,14 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                         }
 
                         uint32 dmultiplier = dcost->multiplier[ItemSubClassToDurabilityMultiplierId(pProto->Class, pProto->SubClass)];
-                        uint32 refund = uint32(std::ceil(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod)));
 
-                        if (!refund)
-                            refund = 1;
+                        // Same rounding as the sell price the client shows: float, then half away from zero, min 1
+                        float const baseCost = float(
+                            LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
+                        uint32 refund = std::max(uint32(double(baseCost) + 0.5), 1u);
 
-                        //starter items can cost more to refund than vendorprice
-                        if (refund > money)
+                        // starter items can cost more to refund than vendorprice
+                        if (refund >= money)
                             money = 1;
                         else
                             money -= refund;
@@ -1167,7 +1158,7 @@ void WorldSession::HandleWrapItemOpcode(WorldPackets::Item::WrapItem& packet)
         return;
     }
 
-    if (item->GetGuidValue(ITEM_FIELD_GIFTCREATOR))        // HasFlag(ITEM_FIELD_FLAGS, ITEM_FLAGS_WRAPPED);
+    if (item->IsWrapped())
     {
         _player->SendEquipError(EQUIP_ERR_WRAPPED_CANT_BE_WRAPPED, item, nullptr);
         return;

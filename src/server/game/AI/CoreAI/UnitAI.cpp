@@ -26,6 +26,9 @@
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
+
+UnitAI::~UnitAI() = default;
 
 void UnitAI::AttackStart(Unit* victim)
 {
