@@ -8328,12 +8328,36 @@ Unit* Unit::GetCharm() const
     return nullptr;
 }
 
+void Unit::SetPvP(bool state)
+{
+    bool const wasPvP = IsPvP();
+    if (state)
+        SetByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP);
+    else
+        RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_PVP);
+
+    if (wasPvP != state)
+        if (Player* player = ToPlayer())
+            if (player->GetGroup())
+                player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
+
+    if (IsTotem())
+        for (Unit* controlled : m_Controlled)
+            controlled->SetPvP(state);
+}
+
 void Unit::SetPvPStateFlag(UnitPVPStateFlags flag, bool state)
 {
+    uint8 const prevPvPStatus = GetByteValue(UNIT_FIELD_BYTES_2, 1) & (UNIT_BYTE2_FLAG_PVP | UNIT_BYTE2_FLAG_FFA_PVP);
     if (state)
         SetByteFlag(UNIT_FIELD_BYTES_2, 1, flag);
     else
         RemoveByteFlag(UNIT_FIELD_BYTES_2, 1, flag);
+
+    if ((GetByteValue(UNIT_FIELD_BYTES_2, 1) & (UNIT_BYTE2_FLAG_PVP | UNIT_BYTE2_FLAG_FFA_PVP)) != prevPvPStatus)
+        if (Player* player = ToPlayer())
+            if (player->GetGroup())
+                player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
 
     if (!IsPlayer() && !IsTotem())
         return;
@@ -8575,7 +8599,12 @@ void Unit::SetCharm(Unit* charm, bool apply)
         }
 
         // PvP, FFAPvP
-        charm->SetByteValue(UNIT_FIELD_BYTES_2, 1, GetByteValue(UNIT_FIELD_BYTES_2, 1));
+        uint8 const pvpFlags = GetByteValue(UNIT_FIELD_BYTES_2, 1);
+        if (Player* player = charm->ToPlayer())
+            if (player->GetGroup() && player->GetByteValue(UNIT_FIELD_BYTES_2, 1) != pvpFlags)
+                player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
+
+        charm->SetByteValue(UNIT_FIELD_BYTES_2, 1, pvpFlags);
 
         if (!charm->AddGuidValue(UNIT_FIELD_CHARMEDBY, GetGUID()))
             LOG_FATAL("entities.unit", "Unit {} is being charmed, but it already has a charmer {}", charm->GetEntry(), charm->GetCharmerGUID().ToString());

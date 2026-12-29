@@ -28,8 +28,6 @@
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
-namespace
-{
 bool AreAccountsRafLinked(WorldSession const* first, WorldSession const* second)
 {
     uint32 const firstAccountId = first->GetAccountId();
@@ -40,6 +38,8 @@ bool AreAccountsRafLinked(WorldSession const* first, WorldSession const* second)
            (firstRecruiterId && firstRecruiterId == secondAccountId);
 }
 
+namespace
+{
 WorldPacket BuildFriendStatusPacket(FriendsResult result, ObjectGuid const& friendGuid, FriendInfo const& fi)
 {
     WorldPacket data(SMSG_FRIEND_STATUS, 9);
