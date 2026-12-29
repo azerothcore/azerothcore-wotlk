@@ -29,6 +29,7 @@
 #include <utility>
 
 class Group;
+class LFGDungeonCooldownTest;
 class LFGProposalAndRewardTest;
 class Player;
 class Quest;
@@ -445,6 +446,7 @@ namespace lfg
     class LFGMgr
     {
         friend class LFGQueueJoinTest;
+        friend class ::LFGDungeonCooldownTest;
         friend class ::LFGProposalAndRewardTest;
 
     private:
@@ -689,7 +691,9 @@ namespace lfg
         // Dungeon cooldown system - prevents same dungeon being assigned in a row
         typedef std::unordered_map<uint32 /*dungeonId*/, TimePoint /*completionTime*/> LfgDungeonCooldownMap;
         typedef std::unordered_map<ObjectGuid /*playerGuid*/, LfgDungeonCooldownMap> LfgDungeonCooldownContainer;
+        static constexpr uint32 DUNGEON_COOLDOWN_CLEANUP_INTERVAL = MINUTE * IN_MILLISECONDS;
         LfgDungeonCooldownContainer DungeonCooldownStore;  ///< Stores dungeon cooldowns per player
+        uint32 _dungeonCooldownCleanupTimer{0};
         void AddDungeonCooldown(ObjectGuid guid, uint32 dungeonId);
         void CleanupDungeonCooldowns();
         [[nodiscard]] Seconds GetDungeonCooldownDuration() const;

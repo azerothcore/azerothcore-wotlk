@@ -1483,7 +1483,7 @@ public:
     // highest quest RequiredSkillPoints that is valid data, independent of a lowered MaxPlayerLevel
     static uint32 GetMaxQuestRequiredSkillPoints();
 
-    static bool CheckDeclinedNames(std::wstring w_ownname, DeclinedName const& names);
+    static bool CheckDeclinedNames(std::wstring ownName, DeclinedName const& names);
 
     [[nodiscard]] GameTele const* GetGameTele(uint32 id) const
     {

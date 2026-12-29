@@ -18,7 +18,9 @@
 #include "ChannelMgr.h"
 #include "Language.h"
 #include "ObjectMgr.h"                                      // for normalizePlayerName
+#include "Opcodes.h"
 #include "Player.h"
+#include "WorldSession.h"
 #include <cctype>
 #include <cstring>
 #include <string_view>
@@ -170,7 +172,7 @@ void WorldSession::HandleChannelList(WorldPacket& recvPacket)
                    GetPlayerInfo(), channelName);
     if (ChannelMgr* cMgr = ChannelMgr::forTeam(GetPlayer()->GetTeamId()))
         if (Channel* channel = cMgr->GetChannel(channelName, GetPlayer()))
-            channel->List(GetPlayer());
+            channel->List(GetPlayer(), recvPacket.GetOpcode() == CMSG_CHANNEL_DISPLAY_LIST);
 }
 
 void WorldSession::HandleChannelPassword(WorldPacket& recvPacket)

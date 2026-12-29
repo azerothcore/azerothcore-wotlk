@@ -22,6 +22,7 @@
 #include "DatabaseEnvFwd.h"
 #include "PetDefines.h"
 #include "TemporarySummon.h"
+#include <memory>
 
 constexpr auto PET_LOSE_HAPPINES_INTERVAL = 7500;
 constexpr auto HAPPINESS_LEVEL_SIZE = 333000;
@@ -151,6 +152,10 @@ public:
     void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
 
     DeclinedName const* GetDeclinedNames() const { return m_declinedname.get(); }
+    void SetDeclinedNames(DeclinedName const* names)
+    {
+        m_declinedname = names ? std::make_unique<DeclinedName>(*names) : nullptr;
+    }
 
     bool m_removed; // prevent overwrite pet state in DB at next Pet::Update if pet already removed(saved)
 
