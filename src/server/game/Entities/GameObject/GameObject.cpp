@@ -1653,6 +1653,10 @@ bool GameObject::ActivateToQuest(Player* target) const
             }
         case GAMEOBJECT_TYPE_CHEST:
             {
+                // Chests become inactive while not ready to be looted
+                if (getLootState() == GO_NOT_READY)
+                    return false;
+
                 // scan GO chest with loot including quest items
                 if (target->GetQuestStatus(GetGOInfo()->chest.questId) == QUEST_STATUS_INCOMPLETE || LootTemplates_Gameobject.HaveQuestLootForPlayer(GetGOInfo()->GetLootId(), target))
                 {
