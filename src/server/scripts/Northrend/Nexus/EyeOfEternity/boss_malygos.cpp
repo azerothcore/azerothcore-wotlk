@@ -236,6 +236,9 @@ enum MalygosLightOverrides
 // As sniffed, the raw value of every light change in the fight
 constexpr Milliseconds LightFadeInTime = 5ms;
 
+// SpellVisualKit.dbc: plays FlyDeathLoop (470), as Falling Dragon (55788) does
+constexpr uint32 VisualKitFallingDragon = 11265;
+
 struct boss_malygos : public BossAI
 {
     boss_malygos(Creature* creature) : BossAI(creature, DATA_MALYGOS)
@@ -887,8 +890,8 @@ struct boss_malygos : public BossAI
         // As sniffed: unrooted, then gravity back on
         me->SetControlled(false, UNIT_STATE_ROOT);
         me->SetDisableGravity(false);
-        // Not sniffed: the 3.3.5 client does not drop the corpse by itself. A fall sent with the death makes it lie as
-        // if on the ground, so he goes down as a flier, once his death animation has started
+        // Not sniffed: the 3.3.5 client does not drop the corpse by itself, and shows a corpse that is moved as if it
+        // lay on the ground. So the animation of a dragon falling dead is played on him as he goes down
         me->m_Events.AddEventAtOffset([this]
         {
             Movement::MoveSplineInit init(me);
@@ -896,6 +899,7 @@ struct boss_malygos : public BossAI
             init.SetFly();
             init.SetVelocity(40.0f);
             init.Launch();
+            me->SendPlaySpellImpact(me->GetGUID(), VisualKitFallingDragon);
         }, 500ms);
         me->DespawnOrUnsummon(4s);
     }
