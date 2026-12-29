@@ -46,10 +46,12 @@
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
+#include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "Vehicle.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
+#include "WorldPacket.h"
 #include "WorldState.h"
 #include "WorldStatePackets.h"
 #include <algorithm>
@@ -1890,7 +1892,11 @@ void Player::UpdateVisibilityOf(WorldObject* target)
             if (target->IsCreature())
                 BeforeVisibilityDestroy<Creature>(target->ToCreature(), this);
 
-            target->DestroyForPlayer(this);
+            UpdateData data;
+            target->BuildOutOfRangeUpdateBlock(&data);
+            WorldPacket packet;
+            data.BuildPacket(packet);
+            SendDirectMessage(&packet);
             GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
         }
     }
@@ -1929,14 +1935,7 @@ void Player::UpdateVisibilityOf(WorldObject* target, Acore::VisibilityUpdateBatc
                 }
             }
 
-            if (!addPendingUpdate && (target->IsUnit() || target->IsPlayer()) && InArena())
-            {
-                batch.FlushIfCreated(this, target->GetGUID());
-                target->DestroyForPlayer(this);
-            }
-            else
-                batch.AddOutOfRangeGuid(this, target->GetGUID());
-
+            batch.AddOutOfRangeGuid(this, target->GetGUID());
             GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
         }
     }
