@@ -45,6 +45,7 @@ enum MovementInformPoints
     MI_POINT_RISE_PH_2,
     MI_POINT_CENTER_AIR_PH_2,
     MI_POINT_CIRCLE_OUTSIDE_PH_2,
+    MI_POINT_APPROACH_PLAYER_PH_2,
     MI_POINT_SURGE_OF_POWER_CENTER,
 
     MI_POINT_START_PH_3,
@@ -346,7 +347,8 @@ struct boss_malygos : public BossAI
             break;
         case MI_POINT_INTRO_LAND:
             me->SetDisableGravity(false);
-            instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT); // just in case at reset some players already left the instance
+            // just in case at reset some players already left the instance
+            instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT);
             instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT);
             // Sniffed: he stands still for a moment before he attacks
             events.RescheduleEvent(EVENT_START_FIGHT, 2400ms, 1);
@@ -487,7 +489,9 @@ struct boss_malygos : public BossAI
             break;
         }
         case EVENT_INTRO_LAND:
-            me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_LAND, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ(), FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Ground);
+            me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_LAND, me->GetPositionX(), me->GetPositionY(),
+                CenterPos.GetPositionZ(), FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true, MOTION_SLOT_ACTIVE,
+                AnimTier::Ground);
             break;
         case EVENT_HIDE_IRIS:
             instance->SetData(DATA_HIDE_IRIS, 0);
@@ -560,7 +564,9 @@ struct boss_malygos : public BossAI
             me->GetMotionMaster()->MoveIdle();
             me->StopMoving();
             me->SetDisableGravity(true);
-            me->GetMotionMaster()->MovePoint(MI_POINT_VORTEX_TAKEOFF, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
+            me->GetMotionMaster()->MovePoint(MI_POINT_VORTEX_TAKEOFF, me->GetPositionX(), me->GetPositionY(),
+                CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true,
+                MOTION_SLOT_ACTIVE, AnimTier::Fly);
 
             // The spark timer keeps running through the Vortex
             Milliseconds sparkIn = events.GetTimeUntilEvent(EVENT_SUMMON_POWER_SPARK);
@@ -639,11 +645,14 @@ struct boss_malygos : public BossAI
             me->GetMotionMaster()->MoveIdle();
             me->StopMoving();
             me->SetDisableGravity(true);
-            me->GetMotionMaster()->MovePoint(MI_POINT_RISE_PH_2, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
+            me->GetMotionMaster()->MovePoint(MI_POINT_RISE_PH_2, me->GetPositionX(), me->GetPositionY(),
+                CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true,
+                MOTION_SLOT_ACTIVE, AnimTier::Fly);
             events.RescheduleEvent(EVENT_START_PHASE_2_MOVE_TO_SIDE, 20600ms, 1);
             break;
         case EVENT_START_PHASE_2_FLY_TO_CENTER:
-            me->GetMotionMaster()->MovePoint(MI_POINT_CENTER_AIR_PH_2, CenterPos.GetPositionX(), CenterPos.GetPositionY(), Phase2SidePos.GetPositionZ());
+            me->GetMotionMaster()->MovePoint(MI_POINT_CENTER_AIR_PH_2, CenterPos.GetPositionX(),
+                CenterPos.GetPositionY(), Phase2SidePos.GetPositionZ());
             break;
         case EVENT_START_PHASE_2_MOVE_TO_SIDE:
             me->GetMotionMaster()->MovePoint(MI_POINT_CIRCLE_OUTSIDE_PH_2, Phase2SidePos);
@@ -675,7 +684,8 @@ struct boss_malygos : public BossAI
             events.RescheduleEvent(EVENT_PHASE_2_NOT_SELECTABLE, 1200ms);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 1200ms, 1);
             if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 200.0f, true))
-                me->GetMotionMaster()->MovePoint(0, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() + 8.0f);
+                me->GetMotionMaster()->MovePoint(MI_POINT_APPROACH_PLAYER_PH_2, target->GetPositionX(),
+                    target->GetPositionY(), target->GetPositionZ() + 8.0f);
             break;
         case EVENT_SPELL_ARCANE_OVERLOAD:
         {
@@ -700,7 +710,9 @@ struct boss_malygos : public BossAI
             float angle = CenterPos.GetAngle(me);
             me->GetMotionMaster()->MoveIdle();
             me->StopMoving();
-            me->GetMotionMaster()->MovePoint(MI_POINT_SURGE_OF_POWER_CENTER, CenterPos.GetPositionX() + cos(angle) * 10.0f, CenterPos.GetPositionY() + std::sin(angle) * 10.0f, Phase2SurgeZ);
+            me->GetMotionMaster()->MovePoint(MI_POINT_SURGE_OF_POWER_CENTER,
+                CenterPos.GetPositionX() + cos(angle) * 10.0f, CenterPos.GetPositionY() + std::sin(angle) * 10.0f,
+                Phase2SurgeZ);
             events.CancelEventGroup(1); // everything beside berserk
         }
         break;
@@ -725,7 +737,8 @@ struct boss_malygos : public BossAI
             CheckAddsDead();
             break;
         case EVENT_END_PHASE_2:
-            // Waits out a Surge of Power, unlike the yell
+            // Waits out a Surge of Power, unlike the yell. He may have reached a phase 2 point since the yell
+            events.CancelEventGroup(1);
             me->SendMeleeAttackStop();
             me->SetTarget();
             me->GetMotionMaster()->Clear();
@@ -801,7 +814,8 @@ struct boss_malygos : public BossAI
             if (Unit* target = me->GetVictim())
                 AttackStart(target);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_PULSE, 2400ms, 1);
-            events.RescheduleEvent(EVENT_SPELL_STATIC_FIELD, DUNGEON_MODE(15800ms, 10900ms), DUNGEON_MODE(22000ms, 17000ms), 1);
+            events.RescheduleEvent(EVENT_SPELL_STATIC_FIELD, DUNGEON_MODE(15800ms, 10900ms),
+                DUNGEON_MODE(22000ms, 17000ms), 1);
             events.RescheduleEvent(EVENT_SPELL_PH3_SURGE_OF_POWER, 2400ms, 1);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 6s, 11s, 1);
             break;
@@ -922,7 +936,8 @@ struct boss_malygos : public BossAI
         if (_addsDead || !events.IsInPhase(PHASE_TWO))
             return;
 
-        if (me->FindNearestCreature(NPC_SCION_OF_ETERNITY, 250.0f, true) || me->FindNearestCreature(NPC_NEXUS_LORD, 250.0f, true))
+        if (me->FindNearestCreature(NPC_SCION_OF_ETERNITY, 250.0f, true) ||
+            me->FindNearestCreature(NPC_NEXUS_LORD, 250.0f, true))
             return;
 
         _addsDead = true;
@@ -1111,7 +1126,8 @@ struct npc_power_spark : public NullCreatureAI
             if (_dropTimer <= diff)
             {
                 _dropTimer = 0;
-                me->GetMotionMaster()->MovePoint(0, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() - 20.0f, FORCED_MOVEMENT_NONE, 12.0f);
+                me->GetMotionMaster()->MovePoint(0, me->GetPositionX(), me->GetPositionY(),
+                    me->GetPositionZ() - 20.0f, FORCED_MOVEMENT_NONE, 12.0f);
             }
             else
                 _dropTimer -= diff;
