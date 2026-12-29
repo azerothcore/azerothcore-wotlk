@@ -16,10 +16,13 @@
  */
 
 #include "GridNotifiers.h"
+#include "Item.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "SpellAuraEffects.h"
+#include "SpellAuras.h"
 #include "SpellHistory.h"
+#include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
@@ -92,6 +95,7 @@ enum ShamanSpells
 enum ShamanSpellIcons
 {
     SHAMAN_ICON_ID_RESTORATIVE_TOTEMS           = 338,
+    SHAMAN_ICON_ID_FLAMETONGUE_WEAPON           = 688,
     SHAMAN_ICON_ID_SHAMAN_LAVA_FLOW             = 3087,
     SHAMAN_ICON_FROZEN_POWER                    = 3780,
     SHAMAN_ICON_LIGHTNING_OVERLOAD              = 2018,
@@ -1037,32 +1041,42 @@ class spell_sha_item_t10_elemental_2p_bonus : public AuraScript
 // 60103 - Lava Lash
 class spell_sha_lava_lash : public SpellScript
 {
-    PrepareSpellScript(spell_sha_lava_lash)
+    PrepareSpellScript(spell_sha_lava_lash);
 
     bool Load() override
     {
         return GetCaster()->IsPlayer();
     }
 
-    void HandleDummy(SpellEffIndex /*effIndex*/)
+    void HandleHit()
     {
-        if (Player* caster = GetCaster()->ToPlayer())
+        int32 hitDamage = GetHitDamage();
+        if (hitDamage <= 0)
+            return;
+
+        Player* caster = GetCaster()->ToPlayer();
+        Item const* offhand = caster->GetWeaponForAttack(OFF_ATTACK, true);
+        if (!offhand)
+            return;
+
+        // Damage is increased by 25% (35% with Glyph of Lava Lash) if the off-hand weapon has Flametongue.
+        for (AuraEffect const* aurEff : caster->GetAuraEffectsByType(SPELL_AURA_DUMMY))
         {
-            int32 damage = GetEffectValue();
-            int32 hitDamage = GetHitDamage();
-            if (caster->GetItemByPos(INVENTORY_SLOT_BAG_0, EQUIPMENT_SLOT_OFFHAND))
+            SpellInfo const* auraSpell = aurEff->GetSpellInfo();
+            if (auraSpell->SpellFamilyName == SPELLFAMILY_SHAMAN &&
+                auraSpell->SpellIconID == SHAMAN_ICON_ID_FLAMETONGUE_WEAPON &&
+                aurEff->GetBase()->GetCastItemGUID() == offhand->GetGUID())
             {
-                // Damage is increased by 25% if your off-hand weapon is enchanted with Flametongue.
-                if (caster->GetAuraEffect(SPELL_AURA_DUMMY, SPELLFAMILY_SHAMAN, 0x200000, 0, 0))
-                    AddPct(hitDamage, damage);
+                AddPct(hitDamage, GetSpellInfo()->Effects[EFFECT_1].CalcValue(caster));
                 SetHitDamage(hitDamage);
+                break;
             }
         }
     }
 
     void Register() override
     {
-        OnEffectHitTarget += SpellEffectFn(spell_sha_lava_lash::HandleDummy, EFFECT_1, SPELL_EFFECT_DUMMY);
+        OnHit += SpellHitFn(spell_sha_lava_lash::HandleHit);
     }
 };
 
