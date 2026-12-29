@@ -44,6 +44,7 @@ enum NPCs
     NPC_NEXUS_LORD              = 30245,
     NPC_SCION_OF_ETERNITY       = 30249,
     NPC_HOVER_DISK              = 30248,
+    NPC_HOVER_DISK_NEXUS_LORD   = 30234,
     NPC_ARCANE_OVERLOAD         = 30282,
     NPC_SURGE_OF_POWER          = 30334,
     NPC_STATIC_FIELD            = 30592,
@@ -120,6 +121,28 @@ enum AlexstraszaEvents
 
 const Position CenterPos = {754.395f, 1301.27f, 266.10f, 0.0f};
 float const NexusLordDiskZ = 267.208f; // platform floor (266.208) + 1
+
+// Nexus Lord disks: spawn, then the descent each one flies; 10 player uses the first two
+uint8 const NUM_NEXUS_LORD_DISKS = 4;
+uint8 const NUM_NEXUS_LORD_DISK_PATH_POINTS = 4;
+const Position NexusLordDiskPos[NUM_NEXUS_LORD_DISKS] =
+{
+    {754.46173f, 1283.8591f, 285.05225f, 2.8623400f},
+    {753.9635f, 1319.0034f, 285.05225f, 1.7104226f},
+    {736.4914f, 1301.6832f, 285.05225f, 4.8345618f},
+    {771.7864f, 1301.8525f, 285.05225f, 5.3581610f},
+};
+const Position NexusLordDiskPath[NUM_NEXUS_LORD_DISKS][NUM_NEXUS_LORD_DISK_PATH_POINTS] =
+{
+    {{766.2931f, 1312.9039f, 277.05505f}, {754.3397f, 1319.759f, 274.0536f}, {742.1018f, 1312.7145f, 270.1367f},
+     {735.6851f, 1301.4225f, 266.72083f}},
+    {{742.2078f, 1290.5182f, 276.2484f}, {754.5398f, 1284.3f, 273.5815f}, {766.5588f, 1290.3447f, 269.66553f},
+     {773.4768f, 1301.4741f, 266.58203f}},
+    {{766.1189f, 1290.1967f, 276.94363f}, {771.95074f, 1301.6019f, 273.97122f}, {766.1253f, 1313.4506f, 270.499f},
+     {754.5378f, 1319.399f, 266.66528f}},
+    {{742.62573f, 1313.4703f, 275.9713f}, {736.8845f, 1301.9208f, 274.02637f}, {742.6632f, 1289.9498f, 269.8603f},
+     {754.36816f, 1283.9424f, 266.60983f}},
+};
 const Position VortexPos = {754.393f, 1301.27f, 292.91f, 0.0f};
 const Position VortexLandPos = {754.362f, 1301.61f, 266.17f, 0.0f};
 

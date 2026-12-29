@@ -20,6 +20,7 @@
 #include "CreatureScript.h"
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
+#include "MoveSplineInit.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "Random.h"
@@ -50,7 +51,6 @@ enum MovementInformPoints
     MI_POINT_PH_3_FIGHT_POSITION,
 
     MI_POINT_SCION,
-    MI_POINT_NEXUS_LORD,
 };
 
 enum MalygosSpells
@@ -151,6 +151,8 @@ enum MalygosEvents
     EVENT_NEXUS_LORD_ARCANE_SHOCK,
     EVENT_NEXUS_LORD_HASTE,
     EVENT_DISK_MOVE_NEXT_POINT,
+    EVENT_DISK_NEXUS_LORD_DESCEND,
+    EVENT_DISK_NEXUS_LORD_ARRIVED,
 };
 
 enum Texts
@@ -189,6 +191,7 @@ enum MalygosData
     DATA_FIRST_SURGE_TARGET_GUID = 14,
     NUM_MAX_SURGE_TARGETS        = 3,
     NUM_VORTEX_SEATS             = 5,
+    DATA_NEXUS_LORD_DISK_PATH    = 15,
 };
 
 enum Phases
@@ -230,6 +233,7 @@ struct boss_malygos : public BossAI
     ObjectGuid _introPortalGUID;
     bool bLockHealthCheck;
     bool _executingVortex;
+    bool _sparkAfterVortex;
     ObjectGuid _surgeTargetGUID[NUM_MAX_SURGE_TARGETS];
 
     void Reset() override
@@ -239,6 +243,7 @@ struct boss_malygos : public BossAI
         _introPortalGUID.Clear();
         bLockHealthCheck = false;
         _executingVortex = false;
+        _sparkAfterVortex = false;
         for (uint8 i = 0; i < NUM_MAX_SURGE_TARGETS; ++i)
             _surgeTargetGUID[i].Clear();
 
@@ -373,6 +378,8 @@ struct boss_malygos : public BossAI
         events.Reset();
         Talk(SAY_PHASE_1);
         events.RescheduleEvent(EVENT_INTRO_MOVE_CENTER, 0ms, 1);
+        // The first spark comes 30 s after the aggro yell, however long the landing takes
+        events.RescheduleEvent(EVENT_SUMMON_POWER_SPARK, 30s, 1);
     }
 
     void AttackStart(Unit* victim) override
@@ -460,7 +467,6 @@ struct boss_malygos : public BossAI
             events.RescheduleEvent(EVENT_BERSERK, 10min, 0);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_BREATH, 9s, 12s, 1);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 2s, 5s, 1);
-            events.RescheduleEvent(EVENT_SUMMON_POWER_SPARK, 10s, 15s, 1);
             events.RescheduleEvent(EVENT_START_VORTEX_0, 30s, 1);
             break;
         }
@@ -483,9 +489,16 @@ struct boss_malygos : public BossAI
             events.Repeat(10s, 15s);
             break;
         case EVENT_SUMMON_POWER_SPARK:
+            // A spark due during a Vortex comes right after the landing
+            if (_executingVortex)
+            {
+                _sparkAfterVortex = true;
+                break;
+            }
+
             // A random portal opens (61236) and summons the spark (56142)
             DoCastSelf(SPELL_SUMMON_POWER_SPARK);
-            events.Repeat(20s, 30s);
+            events.Repeat(30s);
             break;
         case EVENT_START_VORTEX_0:
         {
@@ -504,7 +517,11 @@ struct boss_malygos : public BossAI
             me->SetDisableGravity(true);
             me->GetMotionMaster()->MovePoint(MI_POINT_VORTEX_TAKEOFF, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, 0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
 
+            // The spark timer keeps running through the Vortex
+            Milliseconds sparkIn = events.GetTimeUntilEvent(EVENT_SUMMON_POWER_SPARK);
             events.DelayEvents(25s, 1); // don't delay berserk (group 0)
+            if (sparkIn != Milliseconds::max())
+                events.RescheduleEvent(EVENT_SUMMON_POWER_SPARK, sparkIn, 1);
             events.RescheduleEvent(EVENT_VORTEX_RESUME_POWER_SPARKS, 16s, 1);
         }
         break;
@@ -536,6 +553,11 @@ struct boss_malygos : public BossAI
             me->SetReactState(REACT_AGGRESSIVE);
             me->ResumeChasingVictim();
             events.RescheduleEvent(EVENT_START_VORTEX_0, 60s, 1);
+            if (_sparkAfterVortex)
+            {
+                _sparkAfterVortex = false;
+                events.RescheduleEvent(EVENT_SUMMON_POWER_SPARK, 400ms, 1);
+            }
             break;
         }
         case EVENT_VORTEX_RESUME_POWER_SPARKS:
@@ -572,17 +594,10 @@ struct boss_malygos : public BossAI
             events.RescheduleEvent(EVENT_MOVE_TO_SURGE_OF_POWER, 55s, 1);
             events.RescheduleEvent(EVENT_CHECK_TRASH_DEAD, 3s, 1);
 
-            for (int i = 0; i < MAX_NEXUS_LORDS; i++)
-            {
-                float dist = 22.0f;
-                float angle = M_PI / 2 + ((float)i / MAX_NEXUS_LORDS) * 2 * M_PI;
-                if (Creature* disk = me->SummonCreature(NPC_HOVER_DISK, CenterPos.GetPositionX() + cos(angle) * dist, CenterPos.GetPositionY() + std::sin(angle) * dist, CenterPos.GetPositionZ() + 30.0f, 0.0f, TEMPSUMMON_MANUAL_DESPAWN, 0))
-                    if (Creature* lord = me->SummonCreature(NPC_NEXUS_LORD, *disk, TEMPSUMMON_MANUAL_DESPAWN, 0))
-                    {
-                        lord->EnterVehicle(disk, 0);
-                        disk->AI()->DoAction(ACTION_DISK_START_MOVING);
-                    }
-            }
+            // The disk seats its Nexus Lord itself (vehicle accessory)
+            for (uint8 i = 0; i < MAX_NEXUS_LORDS; ++i)
+                if (Creature* disk = me->SummonCreature(NPC_HOVER_DISK_NEXUS_LORD, NexusLordDiskPos[i]))
+                    disk->AI()->SetData(DATA_NEXUS_LORD_DISK_PATH, i);
             for (int i = 0; i < MAX_SCIONS_OF_ETERNITY; i++)
             {
                 float dist = 30.0f;
@@ -1003,6 +1018,9 @@ struct npc_nexus_lord : public ScriptedAI
     {
         if (Vehicle* vehicle = me->GetVehicle())
             vehicle->RemoveAllPassengers();
+
+        // Creature::setDeathState skips the fall while the corpse still rides the disk
+        me->GetMotionMaster()->MoveFall(0, true);
     }
 };
 
@@ -1057,13 +1075,14 @@ struct npc_scion_of_eternity : public ScriptedAI
 
 struct npc_hover_disk : public VehicleAI
 {
-    npc_hover_disk(Creature* creature) : VehicleAI(creature)
+    npc_hover_disk(Creature* creature) : VehicleAI(creature), _nexusLordPath(0)
     {
         events.Reset();
         me->SetAnimTier(AnimTier::Fly);
     }
 
     EventMap events;
+    uint8 _nexusLordPath;
 
     void PassengerBoarded(Unit* who, int8  /*seat*/, bool apply) override
     {
@@ -1084,9 +1103,8 @@ struct npc_hover_disk : public VehicleAI
             }
             else if (who->GetEntry() == NPC_NEXUS_LORD)
             {
+                // The disk keeps its template speed (7 yd/s)
                 who->CastSpell(who, SPELL_TELEPORT_VISUAL);
-                me->SetSpeed(MOVE_RUN, 1.5f);
-                me->SetSpeed(MOVE_FLIGHT, 1.5f);
                 me->SetCanFly(true);
             }
             else
@@ -1120,20 +1138,44 @@ struct npc_hover_disk : public VehicleAI
         if (type != POINT_MOTION_TYPE)
             return;
 
-        if (id == MI_POINT_NEXUS_LORD)
-        {
-            if (me->GetPositionZ() > CenterPos.GetPositionZ() + 2.0f)
-                events.RescheduleEvent(EVENT_DISK_MOVE_NEXT_POINT, 0ms);
-            else if (Vehicle* vehicle = me->GetVehicleKit())
-                if (Unit* passenger = vehicle->GetPassenger(0))
-                    if (Creature* creature = passenger->ToCreature())
-                    {
-                        creature->SetReactState(REACT_AGGRESSIVE);
-                        if (Player* player = creature->SelectNearestPlayer(100.0f))
-                            creature->AI()->AttackStart(player);
-                    }
-        } else if (id == MI_POINT_SCION)
+        if (id == MI_POINT_SCION)
             events.RescheduleEvent(EVENT_DISK_MOVE_NEXT_POINT, 0ms);
+    }
+
+    void SetData(uint32 type, uint32 value) override
+    {
+        if (type != DATA_NEXUS_LORD_DISK_PATH || value >= NUM_NEXUS_LORD_DISKS)
+            return;
+
+        _nexusLordPath = value;
+        events.ScheduleEvent(EVENT_DISK_NEXUS_LORD_DESCEND, 2800ms);
+    }
+
+    // The same 4-point descent to the platform in every capture
+    void DescendToPlatform()
+    {
+        Movement::PointsArray path;
+        path.emplace_back(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
+        for (Position const& point : NexusLordDiskPath[_nexusLordPath])
+            path.emplace_back(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ());
+
+        Movement::MoveSplineInit init(me);
+        init.MovebyPath(path);
+        init.SetFly();
+        init.SetSmooth();
+        events.ScheduleEvent(EVENT_DISK_NEXUS_LORD_ARRIVED, Milliseconds(init.Launch()));
+    }
+
+    void StartNexusLordAttack()
+    {
+        if (Vehicle* vehicle = me->GetVehicleKit())
+            if (Unit* passenger = vehicle->GetPassenger(0))
+                if (Creature* creature = passenger->ToCreature())
+                {
+                    creature->SetReactState(REACT_AGGRESSIVE);
+                    if (Player* player = creature->SelectNearestPlayer(100.0f))
+                        creature->AI()->AttackStart(player);
+                }
     }
 
     void DoAction(int32 param) override
@@ -1144,18 +1186,7 @@ struct npc_hover_disk : public VehicleAI
         if (Vehicle* vehicle = me->GetVehicleKit())
             if (Unit* pass = vehicle->GetPassenger(0))
             {
-                if (pass->GetEntry() == NPC_NEXUS_LORD)
-                {
-                    float angle = CenterPos.GetAngle(me);
-                    float newangle = angle - 0.5f;
-                    if (newangle < 0.0f)
-                        newangle += 2 * M_PI;
-                    float newz = me->GetPositionZ() - 4.0f;
-                    if (newz < NexusLordDiskZ)
-                        newz = NexusLordDiskZ;
-                    me->GetMotionMaster()->MovePoint(MI_POINT_NEXUS_LORD, CenterPos.GetPositionX() + cos(newangle) * 22.0f, CenterPos.GetPositionY() + std::sin(newangle) * 22.0f, newz);
-                }
-                else if (pass->GetEntry() == NPC_SCION_OF_ETERNITY)
+                if (pass->GetEntry() == NPC_SCION_OF_ETERNITY)
                 {
                     float angle = CenterPos.GetAngle(me);
                     float newangle = angle - 0.3f;
@@ -1173,9 +1204,24 @@ struct npc_hover_disk : public VehicleAI
     {
         events.Update(diff);
 
-        if (events.ExecuteEvent() == EVENT_DISK_MOVE_NEXT_POINT)
+        switch (events.ExecuteEvent())
+        {
+        case EVENT_DISK_MOVE_NEXT_POINT:
             DoAction(ACTION_DISK_START_MOVING);
+            break;
+        case EVENT_DISK_NEXUS_LORD_DESCEND:
+            DescendToPlatform();
+            break;
+        case EVENT_DISK_NEXUS_LORD_ARRIVED:
+            StartNexusLordAttack();
+            break;
+        default:
+            break;
+        }
     }
+
+    // Players who ride a disk keep their own action bar, item uses included
+    bool CanDriverUseItems(Player const* /*driver*/) const override { return true; }
 
     void MoveInLineOfSight(Unit*  /*who*/) override {}
     void AttackStart(Unit*  /*who*/) override {}

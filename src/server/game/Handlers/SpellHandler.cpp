@@ -16,6 +16,7 @@
  */
 
 #include "Common.h"
+#include "CreatureAI.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "GameObjectAI.h"
@@ -204,6 +205,17 @@ void WorldSession::HandleClientCastFlags(WorldPacket& recvPacket, uint8 castFlag
     }
 }
 
+// The vehicle the player drives lets them use items; Spell::CheckCast still applies the seat rules
+static bool CanDriverUseItems(Player* player)
+{
+    Unit* mover = player->m_mover;
+    if (mover != player->GetVehicleBase())
+        return false;
+
+    Creature* vehicle = mover->ToCreature();
+    return vehicle && vehicle->IsAIEnabled && vehicle->AI()->CanDriverUseItems(player);
+}
+
 void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
 {
     /// @todo: add targets.read() check
@@ -217,9 +229,8 @@ void WorldSession::HandleUseItemOpcode(WorldPacket& recvPacket)
 
     recvPacket >> bagIndex >> slot >> castCount >> spellId >> itemGUID >> glyphIndex >> castFlags;
 
-    // ignore for remote control state, but let a player who drives a vehicle use items:
-    // Spell::CheckCast refuses the item's spell if the player's seat does not allow it
-    if (pUser->m_mover != pUser && pUser->m_mover != pUser->GetVehicleBase())
+    // ignore for remote control state, unless the vehicle the player drives allows items
+    if (pUser->m_mover != pUser && !CanDriverUseItems(pUser))
     {
         SendUnreportedCastFailure(pUser, spellId, castCount);
         recvPacket.rfinish(); // prevent spam at ignore packet

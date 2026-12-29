@@ -27,10 +27,11 @@ ObjectData const creatureData[] =
     { 0, 0 }
 };
 
-// Power Sparks are summoned by the portals
+// Power Sparks are summoned by the portals, Nexus Lords by their disks
 ObjectData const summonData[] =
 {
     { NPC_POWER_SPARK, DATA_MALYGOS },
+    { NPC_NEXUS_LORD, DATA_MALYGOS },
     { 0, 0 }
 };
 
