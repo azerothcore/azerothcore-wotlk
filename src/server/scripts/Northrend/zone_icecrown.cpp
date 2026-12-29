@@ -2170,9 +2170,8 @@ class spell_not_so_honorable_combat_possession : public SpellScript
 
     void SelectTarget(WorldObject*& target)
     {
-        if (TempSummon* nightswood = GetCaster()->ToTempSummon())
-            if (Unit* vardmadra = nightswood->GetSummonerUnit())
-                target = vardmadra;
+        TempSummon* nightswood = GetCaster()->ToTempSummon();
+        target = nightswood ? nightswood->GetSummonerUnit() : nullptr;
     }
 
     void Register() override

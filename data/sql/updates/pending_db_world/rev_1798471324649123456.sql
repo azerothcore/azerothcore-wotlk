@@ -25,7 +25,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (30924, 0, 9, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Just Summoned - Set Event Phase 1'),
 (30924, 0, 10, 0, 6, 1, 100, 0, 0, 0, 0, 0, 0, 0, 12, 30945, 3, 600000, 0, 0, 0, 8, 0, 0, 0, 0, 7157.1426, 3639.4443, 867.5984, 0.154008, 'Possessed Iskalder - On Just Died - Summon Creature \'Vardmadra\' (Phase 1)'),
 (30924, 0, 11, 0, 17, 0, 100, 0, 30945, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Summoned Unit \'Vardmadra\' - Store Target'),
-(30924, 0, 12, 0, 9, 0, 100, 0, 13000, 13000, 45000, 45000, 8, 25, 11, 60108, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Within 8-25 Range - Cast \'Heroic Leap\'');
+(30924, 0, 12, 0, 9, 0, 100, 0, 13000, 13000, 45000, 45000, 8, 25, 11, 60108, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Within 8-25 Range - Cast \'Heroic Leap\''),
+(30924, 0, 13, 0, 35, 0, 100, 0, 30945, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Summoned Unit \'Vardmadra\' Despawned - Set Event Phase 1');
 
 DELETE FROM `smart_scripts` WHERE (`entryorguid` = 3092400) AND (`source_type` = 9);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -57,23 +58,24 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (30945, 0, 10, 0, 109, 0, 100, 0, 0, 3094501, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Path 3094501 Finished - Set Orientation Summoner'),
 (30945, 0, 11, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Just Summoned - Set Event Phase 1 (Possessed Iskalder Alive)'),
 (30945, 0, 12, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Just Summoned - Set Event Phase 2 (Possessed Iskalder Dead)'),
-(30945, 0, 13, 0, 109, 2, 100, 0, 0, 3094501, 0, 0, 0, 0, 80, 3094500, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Path 3094501 Finished - Run Script (Phase 2)');
+(30945, 0, 13, 0, 109, 2, 100, 0, 0, 3094501, 0, 0, 0, 0, 80, 3094500, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Path 3094501 Finished - Run Script (Phase 2)'),
+(30945, 0, 14, 0, 34, 0, 100, 0, 8, 1, 0, 0, 0, 0, 80, 3094503, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Point 1 Reached - Run Script');
 
-DELETE FROM `smart_scripts` WHERE (`entryorguid` IN (3094500, 3094501, 3094502)) AND (`source_type` = 9);
+DELETE FROM `smart_scripts` WHERE (`entryorguid` IN (3094500, 3094501, 3094502, 3094503)) AND (`source_type` = 9);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (3094500, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Set Event Phase 2'),
 (3094500, 9, 1, 0, 0, 0, 100, 0, 2850, 2850, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Say Line 1'),
 (3094500, 9, 2, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 59, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Set Run On'),
 (3094500, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 69, 1, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, -6.3113, 0.5562, 4.8849, 0, 'Vardmadra - Actionlist - Move To Point 1 (Possessed Iskalder\'s Corpse)'),
-(3094500, 9, 4, 0, 0, 0, 100, 0, 3258, 3258, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Set Orientation Summoner'),
-(3094500, 9, 5, 0, 0, 0, 100, 0, 1656, 1656, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Say Line 2'),
-(3094500, 9, 6, 0, 0, 0, 100, 0, 3240, 3240, 0, 0, 0, 0, 11, 25715, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Cast \'Not-So-Honorable Combat: Summon Lady Nightswood\'s Moveto Target Bunny\''),
-(3094500, 9, 7, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 25727, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Cast \'Not-So-Honorable Combat: Summon Lady Nightswood\''),
-(3094500, 9, 8, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 28, 58102, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Remove Aura \'Possession\' (Summoner)'),
 (3094501, 9, 0, 0, 0, 0, 100, 0, 100, 100, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Say Line 3'),
 (3094501, 9, 1, 0, 0, 0, 100, 0, 300, 300, 0, 0, 0, 0, 69, 2, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, -1.6983, -0.8867, 4.8849, 0, 'Vardmadra - Actionlist - Move To Point 2 (Possessed Iskalder\'s Corpse)'),
 (3094502, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 4, 0, 1, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Say Line 4 (Invoker)'),
-(3094502, 9, 1, 0, 0, 0, 100, 0, 3282, 3282, 0, 0, 0, 0, 232, 3094503, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Start Path 3094503');
+(3094502, 9, 1, 0, 0, 0, 100, 0, 3282, 3282, 0, 0, 0, 0, 232, 3094503, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Start Path 3094503'),
+(3094503, 9, 0, 0, 0, 0, 100, 0, 824, 824, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Set Orientation Summoner'),
+(3094503, 9, 1, 0, 0, 0, 100, 0, 1656, 1656, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Say Line 2'),
+(3094503, 9, 2, 0, 0, 0, 100, 0, 3240, 3240, 0, 0, 0, 0, 11, 25715, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Cast \'Not-So-Honorable Combat: Summon Lady Nightswood\'s Moveto Target Bunny\''),
+(3094503, 9, 3, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 11, 25727, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Cast \'Not-So-Honorable Combat: Summon Lady Nightswood\''),
+(3094503, 9, 4, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 28, 58102, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - Actionlist - Remove Aura \'Possession\' (Summoner)');
 
 DELETE FROM `waypoint_data` WHERE (`id` IN (3094501, 3094502, 3094503));
 INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `velocity`, `delay`, `smoothTransition`, `move_type`, `action`, `action_chance`, `wpguid`) VALUES
