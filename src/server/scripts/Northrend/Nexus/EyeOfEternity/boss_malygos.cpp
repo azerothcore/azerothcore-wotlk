@@ -380,8 +380,6 @@ struct boss_malygos : public BossAI
 
         if (!bLockHealthCheck)
             Talk(SAY_BUFFED_BY_SPARK);
-        else
-            me->RemoveAura(SPELL_POWER_SPARK_MALYGOS_BUFF);
     }
 
     void JustEngagedWith(Unit* who) override
@@ -923,15 +921,17 @@ struct npc_power_spark : public NullCreatureAI
     npc_power_spark(Creature* creature) : NullCreatureAI(creature)
     {
         _instance = me->GetInstanceScript();
-        _checkTimer = 1000;
+        _checkTimer = 250;
         _moveTimer = 0;
         _stopped = false;
+        _arrived = false;
     }
 
     InstanceScript* _instance;
     uint16 _checkTimer;
     uint16 _moveTimer;
     bool _stopped;
+    bool _arrived;
 
     void IsSummonedBy(WorldObject* /*summoner*/) override
     {
@@ -961,7 +961,7 @@ struct npc_power_spark : public NullCreatureAI
             return;
 
         damage = 0;
-        if (me->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE))
+        if (_arrived || me->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE))
             return;
 
         _moveTimer = 0;
@@ -976,7 +976,7 @@ struct npc_power_spark : public NullCreatureAI
 
     void UpdateAI(uint32 diff) override
     {
-        if (me->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE))
+        if (_arrived || me->HasUnitFlag(UNIT_FLAG_NON_ATTACKABLE))
             return;
 
         if (_checkTimer <= diff)
@@ -985,15 +985,19 @@ struct npc_power_spark : public NullCreatureAI
             {
                 if (Creature* malygos = _instance->GetCreature(DATA_MALYGOS))
                 {
-                    if (me->IsWithinDist3d(malygos, 12.0f))
+                    // Sniffed: it stops 10 yd from him, and is removed 1.2-1.7 s after the buff
+                    if (me->IsWithinDist3d(malygos, 10.5f))
                     {
+                        _arrived = true;
+                        me->GetMotionMaster()->Clear();
+                        me->StopMoving();
                         me->CastSpell(malygos, SPELL_POWER_SPARK_MALYGOS_BUFF, true);
-                        me->DespawnOrUnsummon();
+                        me->DespawnOrUnsummon(1300ms);
                         return;
                     }
                 }
             }
-            _checkTimer = 1000;
+            _checkTimer = 250;
         }
         else
             _checkTimer -= diff;
