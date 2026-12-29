@@ -129,6 +129,7 @@ enum MalygosEvents
     EVENT_START_PHASE_2_FLY_UP,
     EVENT_START_PHASE_2_FLY_UP_2,
     EVENT_START_PHASE_2_MOVE_TO_SIDE,
+    EVENT_PHASE_2_NOT_SELECTABLE,
     EVENT_CHECK_TRASH_DEAD,
     EVENT_CLEAR_TARGET,
 
@@ -616,12 +617,13 @@ struct boss_malygos : public BossAI
             me->GetMotionMaster()->MoveIdle();
             me->DisableSpline();
             me->SetDisableGravity(true);
-            me->GetMotionMaster()->MovePoint(MI_POINT_CENTER_AIR_PH_2, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 32.0f, FORCED_MOVEMENT_RUN, 0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
-            events.RescheduleEvent(EVENT_START_PHASE_2_MOVE_TO_SIDE, 22s + 500ms, 1);
+            me->GetMotionMaster()->MovePoint(MI_POINT_CENTER_AIR_PH_2, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 33.8f, FORCED_MOVEMENT_RUN, 0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
+            events.RescheduleEvent(EVENT_START_PHASE_2_MOVE_TO_SIDE, 20600ms, 1);
             break;
         case EVENT_START_PHASE_2_MOVE_TO_SIDE:
-            me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_PACIFIED);
             me->GetMotionMaster()->MovePoint(MI_POINT_CIRCLE_OUTSIDE_PH_2, Phase2NorthPos);
+            // Sniffed: he can be attacked until 6.4-7.3 s after the adds spawn
+            events.RescheduleEvent(EVENT_PHASE_2_NOT_SELECTABLE, 6500ms);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 12s, 15s, 1);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 8s, 1);
             events.RescheduleEvent(EVENT_MOVE_TO_SURGE_OF_POWER, 55s, 1);
@@ -639,6 +641,9 @@ struct boss_malygos : public BossAI
                         disk->AI()->SetData(DATA_SCION_DISK_PATH, i);
                     }
 
+            break;
+        case EVENT_PHASE_2_NOT_SELECTABLE:
+            me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             break;
         case EVENT_SPELL_ARCANE_OVERLOAD:
         {
@@ -1298,6 +1303,9 @@ struct npc_hover_disk : public VehicleAI
 
     void StartNexusLordAttack()
     {
+        // The descent ends lower than they fight; the first move after it always goes up to this height
+        me->GetMotionMaster()->MovePoint(0, me->GetPositionX(), me->GetPositionY(), NexusLordDiskZ);
+
         if (Vehicle* vehicle = me->GetVehicleKit())
             if (Unit* passenger = vehicle->GetPassenger(0))
                 if (Creature* creature = passenger->ToCreature())
