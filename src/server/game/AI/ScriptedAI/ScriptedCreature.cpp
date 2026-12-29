@@ -217,6 +217,8 @@ ScriptedAI::ScriptedAI(Creature* creature) : CreatureAI(creature),
     _canAutoAttack = true;
 }
 
+ScriptedAI::~ScriptedAI() = default;
+
 void ScriptedAI::AttackStartNoMove(Unit* who)
 {
     if (!who)
@@ -633,6 +635,8 @@ BossAI::BossAI(Creature* creature, uint32 bossId) : ScriptedAI(creature),
     });
 }
 
+BossAI::~BossAI() = default;
+
 bool BossAI::CanRespawn()
 {
     if (instance)
@@ -882,6 +886,8 @@ WorldBossAI::WorldBossAI(Creature* creature) :
     summons(creature)
 {
 }
+
+WorldBossAI::~WorldBossAI() = default;
 
 void WorldBossAI::_Reset()
 {

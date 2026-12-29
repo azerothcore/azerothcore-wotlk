@@ -97,9 +97,9 @@ public:
 
     WorldObject* GetSummoner() const;
 
-    explicit CreatureAI(Creature* creature) : UnitAI(creature), me(creature), _boundary(nullptr), _negateBoundary(false), _isEngaged(false), m_MoveInLineOfSight_locked(false) { }
+    explicit CreatureAI(Creature* creature);
 
-    ~CreatureAI() override {}
+    ~CreatureAI() override;
 
     /// @brief Check if creature is currently engaged in combat
     bool IsEngaged() const { return _isEngaged; }
