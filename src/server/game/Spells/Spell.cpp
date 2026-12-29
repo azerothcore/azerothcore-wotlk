@@ -734,7 +734,7 @@ Spell::Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags trigge
     m_referencedFromCurrentSpell = false;
     m_executedCurrently = false;
     m_needComboPoints = m_spellInfo->NeedsComboPoints();
-    m_launchComboPoints = -1;
+    LaunchComboPoints = -1;
     m_comboPointGain = 0;
     m_comboTarget = nullptr;
     m_delayStart = 0;
@@ -3522,9 +3522,9 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
             int32 duration = m_spellAura->GetMaxDuration();
 
             // The combo points a traveling finisher took at its cast set its duration
-            if (m_launchComboPoints > 0 && m_originalCaster && aurSpellInfo->GetDuration() != -1)
+            if (LaunchComboPoints > 0 && m_originalCaster && aurSpellInfo->GetDuration() != -1)
             {
-                duration = m_originalCaster->CalcSpellDuration(aurSpellInfo, m_launchComboPoints);
+                duration = m_originalCaster->CalcSpellDuration(aurSpellInfo, LaunchComboPoints);
                 sScriptMgr->OnCalcMaxDuration(m_spellAura, duration);
                 if (Player* modOwner = m_originalCaster->GetSpellModOwner())
                     modOwner->ApplySpellMod(aurSpellInfo->Id, SPELLMOD_DURATION, duration);
@@ -4443,7 +4443,7 @@ void Spell::_cast(bool skipCheck)
                 [comboTargetGUID](TargetInfo const& info) { return info.targetGUID == comboTargetGUID; });
             if (itr == m_UniqueTargetInfo.end() || itr->missCondition == SPELL_MISS_NONE)
             {
-                m_launchComboPoints = int8(unitCaster->GetComboPoints());
+                LaunchComboPoints = int8(unitCaster->GetComboPoints());
                 unitCaster->ClearComboPoints();
                 m_needComboPoints = false;
             }

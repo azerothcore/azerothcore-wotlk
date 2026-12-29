@@ -1096,7 +1096,7 @@ struct npc_scion_of_eternity : public ScriptedAI
 
             if (Player* player = ObjectAccessor::GetPlayer(*me, Acore::Containers::SelectRandomContainerElement(guids)))
             {
-                me->CastSpell(player, SPELL_SCION_ARCANE_BARRAGE);
+                DoCast(player, SPELL_SCION_ARCANE_BARRAGE);
                 _ticksUntilBarrage = 3;
             }
         });

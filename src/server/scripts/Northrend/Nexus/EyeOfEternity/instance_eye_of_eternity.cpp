@@ -16,6 +16,7 @@
  */
 
 #include "InstanceMapScript.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "Vehicle.h"
@@ -93,9 +94,10 @@ struct instance_eye_of_eternity : public InstanceScript
 
         // A player who died at the kill is resurrected only after entering, and the platform is gone
         uint32 instanceId = instance->GetInstanceId();
-        player->m_Events.AddEventAtOffset([player, instanceId]
+        player->m_Events.AddEventAtOffset([playerGUID = player->GetGUID(), instanceId]
         {
-            if (!player->IsAlive() || !player->IsInWorld() || player->GetInstanceId() != instanceId)
+            Player* player = ObjectAccessor::FindPlayer(playerGUID);
+            if (!player || !player->IsAlive() || player->GetInstanceId() != instanceId)
                 return;
 
             if (InstanceScript* instance = player->GetInstanceScript())
