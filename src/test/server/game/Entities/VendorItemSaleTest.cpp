@@ -606,7 +606,8 @@ TEST_F(VendorItemSaleTest, SoldItemTakesAFreeBuybackSlot)
 
 // Damaged gear deducts repair cost rounded half away from zero, matching the sell price the client shows:
 // rare leather 35 x 7 x 1.25 = 306.25 -> 306 (1070 - 306 = 764);
-// common cloth 60 x 5 x 0.8f = 240.0000036 -> 240 (454 - 240 = 214).
+// common cloth 60 x 5 x 0.8f = 240.0000036 -> 240 (454 - 240 = 214);
+// common cloth with 1 lost durability 1 x 2 x 0.8f = 1.6 -> 2 (56 - 2 = 54).
 // cppcheck-suppress syntaxError
 TEST_F(VendorItemSaleTest, DamagedItemSellPriceRoundsRepairCostToNearest)
 {
@@ -629,6 +630,17 @@ TEST_F(VendorItemSaleTest, DamagedItemSellPriceRoundsRepairCostToNearest)
 
     EXPECT_EQ(Seller->GetMoney(), 214u);
     EXPECT_EQ(Seller->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1 + 1), 214u);
+
+    Seller->SetMoney(0);
+
+    Item* scratched = AddToBackpack(TEST_DAMAGED_EXACT_ENTRY);
+    ASSERT_NE(scratched, nullptr);
+    scratched->SetUInt32Value(ITEM_FIELD_DURABILITY, 34);
+
+    SendSell(scratched);
+
+    EXPECT_EQ(Seller->GetMoney(), 54u);
+    EXPECT_EQ(Seller->GetUInt32Value(PLAYER_FIELD_BUYBACK_PRICE_1 + 2), 54u);
 }
 
 // A damaged item whose repair cost equals its sell price still sells for 1 copper, matching the tooltip:
