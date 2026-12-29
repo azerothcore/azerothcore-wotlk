@@ -23,6 +23,7 @@
 #include "CharmInfo.h"
 #include "Common.h"
 #include "ConditionMgr.h"
+#include "Creature.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "DisableMgr.h"
@@ -76,6 +77,26 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 
 namespace
 {
+bool CanClearRootWithMovementImpairingRemoval(Unit const* caster)
+{
+    if (caster->GetVehicle())
+        return false;
+
+    if (Creature const* creature = caster->ToCreature())
+        if (creature->GetMovementTemplate().IsRooted())
+            return false;
+
+    Unit::AuraEffectList const& rootAuras = caster->GetAuraEffectsByType(SPELL_AURA_MOD_ROOT);
+    if (rootAuras.empty())
+        return false;
+
+    constexpr uint64 removableMask = (1ULL << MECHANIC_ROOT) | (1ULL << MECHANIC_SNARE);
+    return std::all_of(rootAuras.begin(), rootAuras.end(), [](AuraEffect const* aurEff)
+    {
+        return (aurEff->GetSpellInfo()->GetAllEffectsMechanicMask() & removableMask) != 0;
+    });
+}
+
 bool CheckTameableHunterPet(Player* playerCaster, PetStable::PetInfo const& petInfo)
 {
     CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate(petInfo.CreatureId);
@@ -7034,19 +7055,15 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_DONT_REPORT;
                     }
 
-                    if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR)
-                    {
-                        // Warbringer - can't be handled in proc system - should be done before checkcast root check and charge effect process
-                        if (strict && unitCaster && unitCaster->IsScriptOverriden(m_spellInfo, 6953))
-                            unitCaster->RemoveMovementImpairingAuras(true);
-                    }
                     if (unitCaster && unitCaster->HasUnitState(UNIT_STATE_ROOT))
                     {
-                        // Exception for Master's Call
-                        if (m_spellInfo->Id != 54216)
-                        {
+                        // Master's Call removes roots with its own effects; Warbringer removes them on charge launch
+                        bool const bypassRoot = m_spellInfo->Id == 54216 ||
+                            (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR &&
+                             unitCaster->IsScriptOverriden(m_spellInfo, 6953) &&
+                             CanClearRootWithMovementImpairingRemoval(unitCaster));
+                        if (!bypassRoot)
                             return SPELL_FAILED_ROOTED;
-                        }
                     }
                     if (unitCaster && unitCaster->IsPlayer())
                         if (Unit* target = m_targets.GetUnitTarget())
