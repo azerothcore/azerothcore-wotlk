@@ -1400,7 +1400,8 @@ struct npc_hover_disk : public VehicleAI
             me->StopMoving();
             me->SetDisableGravity(false);
             me->SetCanFly(false);
-            me->GetMotionMaster()->MoveLand(0, me->GetPositionX(), me->GetPositionY(), 267.24f, 10.0f);
+            // As sniffed: falls to the floor below it, which is not level
+            me->GetMotionMaster()->MoveFall();
             me->SetImmuneToNPC(true);
             me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             me->SetFaction(FACTION_FRIENDLY);
