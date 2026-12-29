@@ -685,6 +685,16 @@ void BossAI::_JustDied()
 
 void BossAI::_JustEngagedWith(Unit* who)
 {
+    if (instance)
+    {
+        // bosses do not respawn, check only on enter combat
+        if (!instance->CheckRequiredBosses(_bossId, who ? who->ToPlayer() : nullptr))
+        {
+            EnterEvadeMode(EVADE_REASON_SEQUENCE_BREAK);
+            return;
+        }
+    }
+
     me->SetCombatPulseDelay(5);
     me->setActive(true);
     DoZoneInCombat();
@@ -697,15 +707,7 @@ void BossAI::_JustEngagedWith(Unit* who)
         }, 2s);
     }
     if (instance)
-    {
-        // bosses do not respawn, check only on enter combat
-        if (!instance->CheckRequiredBosses(_bossId, who ? who->ToPlayer() : nullptr))
-        {
-            EnterEvadeMode();
-            return;
-        }
         instance->SetBossState(_bossId, IN_PROGRESS);
-    }
 }
 
 void BossAI::_EnterEvadeMode(EvadeReason why)
