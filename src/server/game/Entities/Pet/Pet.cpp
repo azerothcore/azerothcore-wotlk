@@ -38,6 +38,7 @@
 #include "Util.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <utility>
 
 Pet::Pet(Player* owner, PetType type) : Guardian(nullptr, owner ? owner->GetGUID() : ObjectGuid::Empty),
     m_usedTalentCount(0),
@@ -436,7 +437,9 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         {
             _LoadSpells(holder.GetPreparedResult(PetLoadQueryHolder::SPELLS));
             InitTalentForLevel(); // re-init to check talent count
-            GetSpellHistory()->LoadFromDB<Pet>(holder.GetPreparedResult(PetLoadQueryHolder::COOLDOWNS));
+            if (PreparedQueryResult cooldownsResult = holder.GetPreparedResult(PetLoadQueryHolder::COOLDOWNS))
+                GetSpellHistory()->LoadFromDB<Pet>(std::move(cooldownsResult));
+
             LearnPetPassives();
             InitLevelupSpellsForLevel();
             if (GetMap()->IsBattleArena())
@@ -554,7 +557,9 @@ void Pet::SavePetToDB(PetSaveMode mode)
         RemoveAllAuras();
 
     _SaveSpells(trans);
-    GetSpellHistory()->SaveToDB<Pet>(trans);
+    if (HasSpellHistory())
+        GetSpellHistory()->SaveToDB<Pet>(trans);
+
     CharacterDatabase.CommitTransaction(trans);
 
     // current/stable/not_in_slot
@@ -1115,6 +1120,8 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
 
         if (petType == HUNTER_PET || petType == SUMMON_PET)
         {
+            // The client plays the walk animation up to twice the walk speed, so a fast template walk hides the run
+            SetSpeed(MOVE_WALK, 1.0f);
             SetSpeed(MOVE_RUN, 1.15f);
         }
     }
@@ -1651,7 +1658,7 @@ void Pet::_SaveAuras(CharacterDatabaseTransaction trans)
             continue;
 
         Aura* aura = itr->second;
-        if (aura->GetDuration() < 60 * IN_MILLISECONDS)
+        if (aura->IsExpired() || (!aura->IsPermanent() && aura->GetDuration() < 60 * IN_MILLISECONDS))
             continue;
 
         // dont save infinite negative auras! (lavas, transformations etc)

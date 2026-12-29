@@ -70,6 +70,8 @@ namespace
             _skipped.push_back(skipped_rcvr);
         }
 
+        bool HasBroadcastRecipients(Player const* /*skipped_rcvr*/) const override { return true; }
+
         void ClearSentPackets()
         {
             _sent.clear();

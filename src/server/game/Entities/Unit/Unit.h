@@ -29,6 +29,7 @@
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "SpellDefines.h"
+#include "SpellImmuneStorage.h"
 #include "ThreatManager.h"
 #include "UnitDefines.h"
 #include "UnitUtils.h"
@@ -36,6 +37,7 @@
 #include <array>
 #include <boost/container/flat_map.hpp>
 #include <functional>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -137,7 +139,7 @@ enum UnitModifierFlatType
 {
     BASE_VALUE = 0,
     TOTAL_VALUE = 1,
-    MODIFIER_TYPE_FLAT_END = 3
+    MODIFIER_TYPE_FLAT_END = 2
 };
 
 enum UnitModifierPctType
@@ -1389,8 +1391,9 @@ public:
     /*********************************************************/
     /***          METHODS RELATED TO COOLDOWNS             ***/
     /*********************************************************/
-    SpellHistory* GetSpellHistory() { return _spellHistory; }
-    [[nodiscard]] SpellHistory const* GetSpellHistory() const { return _spellHistory; }
+    SpellHistory* GetSpellHistory() { return _spellHistory ? _spellHistory.get() : CreateSpellHistory(); }
+    [[nodiscard]] SpellHistory const* GetSpellHistory() const { return _spellHistory ? _spellHistory.get() : GetEmptySpellHistory(); }
+    [[nodiscard]] bool HasSpellHistory() const { return _spellHistory != nullptr; }
     // lets Update() skip the separately allocated SpellHistory of a unit without cooldowns
     void SetSpellHistoryNeedsUpdate(bool apply) { _spellHistoryNeedsUpdate = apply; }
     [[nodiscard]] bool SpellHistoryNeedsUpdate() const { return _spellHistoryNeedsUpdate; }
@@ -2061,6 +2064,7 @@ public:
     [[nodiscard]] float GetCollisionHeight() const override;
     [[nodiscard]] float GetCollisionWidth() const override;
     [[nodiscard]] float GetCollisionRadius() const override;
+    void InvalidateCollisionCache() { _cachedCollisionHeight = -1.0f; _cachedCollisionWidth = -1.0f; }
 
     void UpdateOrientation(float orientation);
 
@@ -2153,8 +2157,7 @@ public:
 
     float m_modAttackSpeedPct[3];
 
-    typedef std::unordered_multimap<uint32 /*type*/, uint32 /*spellId*/> SpellImmuneContainer;
-    SpellImmuneContainer m_spellImmune[MAX_SPELL_IMMUNITY];
+    SpellImmuneStorage m_spellImmune;
     uint32 m_lastSanctuaryTime;
 
     // Spell id and effect index, resolved through SpellMgr on use: `.reload spell_pet_auras` frees every PetAura
@@ -2312,6 +2315,7 @@ private:
     bool _flightSplineSyncDue = false;                  // set by Heartbeat(), sent after the spline update
     bool _disableGravity = false;                       // server-set gravity state for client-controlled units
     bool _spellHistoryNeedsUpdate = false;
+    mutable float _cachedCollisionHeight = -1.0f;
 
     Diminishing m_Diminishing;
 
@@ -2319,6 +2323,7 @@ private:
 
     Unit* m_comboTarget;
     int8 m_comboPoints;
+    mutable float _cachedCollisionWidth = -1.0f;
     std::unordered_set<Unit*> m_ComboPointHolders;
 
     bool m_cleanupDone; // lock made to not add stuff after cleanup before delete
@@ -2335,7 +2340,10 @@ private:
     ObjectGuid _endedDuelOpponentGuid; ///< set until the next update when a duel ends
     std::optional<float> _displayScale; ///< scale passed with the current display, empty = native scale
 
-    SpellHistory* _spellHistory;
+    SpellHistory* CreateSpellHistory();
+    [[nodiscard]] static SpellHistory const* GetEmptySpellHistory();
+
+    std::unique_ptr<SpellHistory> _spellHistory;
 
     typedef std::unordered_map<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>  ValuesUpdateCache;
     ValuesUpdateCache _valuesUpdateCache;

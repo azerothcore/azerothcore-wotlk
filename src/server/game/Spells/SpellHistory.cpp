@@ -708,6 +708,9 @@ bool SpellHistory::HasCooldown(SpellInfo const* spellInfo, uint32 itemId /*= 0*/
 
 SpellHistory::CooldownEntry const* SpellHistory::GetBlockingCategoryCooldown(SpellInfo const* spellInfo, uint32 itemId) const
 {
+    if (_categoryCooldowns.empty())
+        return nullptr;
+
     uint32 category = 0;
     GetCooldownDurations(spellInfo, itemId, nullptr, &category, nullptr);
     if (!category)
@@ -775,6 +778,9 @@ void SpellHistory::UnlinkCategoryCooldown(CooldownEntry const& entry)
 
 SpellHistory::CooldownEntry const* SpellHistory::FindSpellCooldown(uint32 spellId, uint32 itemId) const
 {
+    if (_spellCooldowns.empty())
+        return nullptr;
+
     auto itemItr = _spellCooldowns.find(SpellCooldownKey{ spellId, itemId });
     auto spellItr = _spellCooldowns.find(SpellCooldownKey{ spellId, 0 });
 
@@ -947,12 +953,18 @@ void SpellHistory::ResetSchoolLockouts()
 
 bool SpellHistory::HasGlobalCooldown(SpellInfo const* spellInfo) const
 {
+    if (_globalCooldowns.empty())
+        return false;
+
     auto itr = _globalCooldowns.find(spellInfo->StartRecoveryCategory);
     return itr != _globalCooldowns.end() && itr->second > GameTime::GetSystemTime();
 }
 
 uint32 SpellHistory::GetRemainingGlobalCooldown(SpellInfo const* spellInfo) const
 {
+    if (_globalCooldowns.empty())
+        return 0;
+
     auto itr = _globalCooldowns.find(spellInfo->StartRecoveryCategory);
     if (itr == _globalCooldowns.end())
         return 0;

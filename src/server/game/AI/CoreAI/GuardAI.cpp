@@ -16,7 +16,7 @@
  */
 
 #include "GuardAI.h"
-#include "Player.h"
+#include "Creature.h"
 
 int32 GuardAI::Permissible(Creature const* creature)
 {
@@ -33,13 +33,4 @@ GuardAI::GuardAI(Creature* creature) : ScriptedAI(creature)
 void GuardAI::Reset()
 {
     ScriptedAI::Reset();
-}
-
-void GuardAI::JustDied(Unit* killer)
-{
-    if (!killer)
-        return;
-
-    if (Player* player = killer->GetCharmerOrOwnerPlayerOrPlayerItself())
-        me->SendZoneUnderAttackMessage(player);
 }

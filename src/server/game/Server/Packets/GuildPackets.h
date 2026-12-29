@@ -45,11 +45,11 @@ namespace WorldPackets
             std::array<std::string, GUILD_RANKS_MAX_COUNT> Ranks;
             uint32 RankCount = 0;
 
-            uint32 EmblemStyle = 0;
-            uint32 EmblemColor = 0;
-            uint32 BorderStyle = 0;
-            uint32 BorderColor = 0;
-            uint32 BackgroundColor = 0;
+            int32 EmblemStyle = -1;
+            int32 EmblemColor = -1;
+            int32 BorderStyle = -1;
+            int32 BorderColor = -1;
+            int32 BackgroundColor = -1;
         };
 
         class QueryGuildInfoResponse final : public ServerPacket

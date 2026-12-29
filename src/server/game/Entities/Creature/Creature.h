@@ -157,6 +157,7 @@ public:
     [[nodiscard]] bool HasSpell(uint32 spellID) const override;
 
     void UpdateMovementFlags();
+    [[nodiscard]] Position const& GetLastMovementFlagsPos() const { return LastMovementFlagsPos; }
     bool UpdateEntry(uint32 entry, CreatureData const* data = nullptr, bool changelevel = true, bool updateAI = false);
     bool UpdateEntry(uint32 entry, bool updateAI) { return UpdateEntry(entry, nullptr, true, updateAI); }
     bool UpdateStats(Stats stat) override;
@@ -496,7 +497,7 @@ protected:
 
     Position m_homePosition;
     Position m_transportHomePosition;
-    Position LastMovementFlagsPos; // where UpdateMovementFlags() last ran while wandering (swim/fly flag refresh cadence)
+    Position LastMovementFlagsPos{INVALID_HEIGHT, INVALID_HEIGHT, INVALID_HEIGHT}; // where UpdateMovementFlags() last ran (swim/fly flag refresh cadence)
 
     bool DisableReputationReward;
     bool DisableLootReward;
