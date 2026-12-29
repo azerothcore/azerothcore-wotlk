@@ -541,7 +541,8 @@ void Guild::Member::SetStats(Player* player)
     m_accountId = player->GetSession()->GetAccountId();
 }
 
-void Guild::Member::SetStats(std::string_view name, uint8 level, uint8 _class, uint8 gender, uint32 zoneId, uint32 accountId)
+void Guild::Member::SetStats(std::string_view name, uint8 level, uint8 _class, uint8 gender, uint32 zoneId, uint32 accountId,
+    uint64 logoutTime)
 {
     m_name      = name;
     m_level     = level;
@@ -549,6 +550,7 @@ void Guild::Member::SetStats(std::string_view name, uint8 level, uint8 _class, u
     m_gender    = gender;
     m_zoneId    = zoneId;
     m_accountId = accountId;
+    m_logoutTime = logoutTime;
 }
 
 void Guild::Member::SetPublicNote(std::string_view publicNote)
@@ -623,8 +625,8 @@ bool Guild::Member::LoadFromDB(Field* fields)
              fields[14].Get<uint8>(),                         // characters.class
              fields[15].Get<uint8>(),                         // characters.gender
              fields[16].Get<uint16>(),                        // characters.zone
-             fields[17].Get<uint32>());                       // characters.account
-    m_logoutTime = fields[18].Get<uint32>();                  // characters.logout_time
+             fields[17].Get<uint32>(),                        // characters.account
+             fields[18].Get<uint32>());                       // characters.logout_time
 
     if (!CheckStats())
         return false;
@@ -2429,7 +2431,8 @@ bool Guild::AddMember(ObjectGuid guid, uint8 rankId)
                 fields[2].Get<uint8>(),
                 fields[3].Get<uint8>(),
                 fields[4].Get<uint16>(),
-                fields[5].Get<uint32>());
+                fields[5].Get<uint32>(),
+                fields[6].Get<uint32>());
 
             ok = member.CheckStats();
         }

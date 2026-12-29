@@ -325,7 +325,8 @@ public: // pussywizard: public class Member
         }
 
         void SetStats(Player* player);
-        void SetStats(std::string_view name, uint8 level, uint8 _class, uint8 gender, uint32 zoneId, uint32 accountId);
+        void SetStats(std::string_view name, uint8 level, uint8 _class, uint8 gender, uint32 zoneId, uint32 accountId,
+            uint64 logoutTime);
         bool CheckStats() const;
 
         void SetPublicNote(std::string_view publicNote);
