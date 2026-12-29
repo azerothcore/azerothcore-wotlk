@@ -23,6 +23,7 @@
 #include "SpellMgr.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <map>
 
 struct SkillDiscoveryEntry

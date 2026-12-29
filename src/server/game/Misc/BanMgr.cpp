@@ -25,6 +25,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 

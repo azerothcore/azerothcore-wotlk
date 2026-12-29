@@ -31,6 +31,7 @@
 #include "Player.h"
 #include "QuestDef.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"

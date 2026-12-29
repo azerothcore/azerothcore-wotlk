@@ -24,6 +24,7 @@
 #include "Player.h"
 #include "SocialMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 

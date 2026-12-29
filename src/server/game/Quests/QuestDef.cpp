@@ -22,6 +22,7 @@
 #include "Opcodes.h"
 #include "Player.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 Quest::Quest(Field* questRecord)
 {

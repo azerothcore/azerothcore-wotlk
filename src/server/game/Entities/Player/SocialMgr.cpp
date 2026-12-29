@@ -24,6 +24,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "Util.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 

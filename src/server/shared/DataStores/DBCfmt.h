@@ -82,6 +82,7 @@ char constexpr ItemLimitCategoryEntryfmt[] = "nxxxxxxxxxxxxxxxxxii";
 char constexpr ItemRandomPropertiesfmt[] = "nxiiiiissssssssssssssssx";
 char constexpr ItemRandomSuffixfmt[] = "nssssssssssssssssxxiiiiiiiiii";
 char constexpr ItemSetEntryfmt[] = "dssssssssssssssssxiiiiiiiiiixxxxxxxiiiiiiiiiiiiiiiiii";
+char constexpr LFGDungeonExpansionEntryfmt[] = "niixiixx";
 char constexpr LFGDungeonEntryfmt[] = "nssssssssssssssssxiiiiiiiiixxixixxxxxxxxxxxxxxxxx";
 char constexpr LightEntryfmt[] = "nifffxxxxxxxxxx";
 char constexpr LiquidTypefmt[] = "nxxixixxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";

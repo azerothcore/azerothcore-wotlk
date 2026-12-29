@@ -23,6 +23,7 @@
 #include "ObjectMgr.h"
 #include "Spell.h"
 #include "SpellInfoTestHelper.h"
+#include "WorldConfig.h"
 
 class WandTestSpell : public Spell
 {

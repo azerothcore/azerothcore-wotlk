@@ -28,6 +28,7 @@
 #include "Common.h"
 #include "DatabaseEnv.h"
 #include "DBCEnums.h"
+#include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "Group.h"
@@ -63,6 +64,7 @@
 #include "Unit.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
@@ -1013,6 +1015,8 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         AreaTriggerTeleport const* at = sObjectMgr->GetGoBackTrigger(pCurrChar->GetMapId());
         if (at)
             pCurrChar->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+        else if (GraveyardStruct const* graveyard = pCurrChar->GetReleaseGraveyard(false)) // no exit trigger, e.g. The Eye of Eternity
+            pCurrChar->TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
         else
             pCurrChar->TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
 
@@ -1295,6 +1299,10 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
 
     // The attack goes on, but the client has forgotten its swing error
     pCurrChar->ResetSwingErrorMsg();
+
+    // The new client doesn't show the homebind timer: UpdateHomebindTime restarts and sends it
+    if (!pCurrChar->m_InstanceValid)
+        pCurrChar->m_HomebindTimer = 0;
 
     // The client starts in the normal phase, and the phase auras aren't loaded again
     if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)

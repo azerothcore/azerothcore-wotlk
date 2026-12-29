@@ -25,6 +25,7 @@
 #include "ScriptedCreature.h"
 #include "TaskScheduler.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <array>
 

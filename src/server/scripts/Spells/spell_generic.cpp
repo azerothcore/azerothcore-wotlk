@@ -39,6 +39,7 @@
 #include "SpellScriptLoader.h"
 #include "Unit.h"
 #include "Vehicle.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <array>
 #include <cmath>

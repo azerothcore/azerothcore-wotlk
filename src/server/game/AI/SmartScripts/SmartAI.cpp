@@ -28,6 +28,7 @@
 #include "SpellHistory.h"
 #include "SpellMgr.h"
 #include "Vehicle.h"
+#include "WaypointMgr.h"
 
 SmartAI::SmartAI(Creature* c) : CreatureAI(c)
 {
@@ -286,7 +287,8 @@ bool SmartAI::LoadPath(uint32 entry, PathSource pathSource)
         }
         case PathSource::WAYPOINT_MGR:
         {
-            mWayPoints = sWaypointMgr->GetPath(entry);
+            _sharedWayPoints = sWaypointMgr->GetSharedPath(entry);
+            mWayPoints = _sharedWayPoints.get();
             if (!mWayPoints)
             {
                 GetScript()->SetPathId(0);

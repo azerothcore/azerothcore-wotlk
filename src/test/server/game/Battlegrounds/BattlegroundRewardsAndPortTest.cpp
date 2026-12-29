@@ -39,6 +39,7 @@
 #include "TestMap.h"
 #include "TestPlayer.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"

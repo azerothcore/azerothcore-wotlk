@@ -25,6 +25,7 @@
 #include "QuestDef.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"

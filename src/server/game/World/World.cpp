@@ -95,6 +95,7 @@
 #include "WaypointMovementGenerator.h"
 #include "WeatherMgr.h"
 #include "WhoListCacheMgr.h"
+#include "WorldConfig.h"
 #include "WorldGlobals.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -117,7 +118,7 @@ float World::_maxVisibleDistanceInBGArenas   = DEFAULT_VISIBILITY_BGARENAS;
 Realm realm;
 
 /// World constructor
-World::World()
+World::World() : _worldConfig(std::make_unique<WorldConfig>())
 {
     _allowedSecurityLevel = SEC_PLAYER;
     _allowMovement = true;
@@ -193,7 +194,7 @@ void World::LoadConfigSettings(bool reload)
     ///- Read the player limit from the config file
     sWorldSessionMgr->SetPlayerAmountLimit(sConfigMgr->GetOption<int32>("PlayerLimit", 1000));
 
-    _worldConfig.Initialize(reload);
+    _worldConfig->Initialize(reload);
 
     ApplyMoveSpeedRates(getRate(RATE_MOVESPEED_NPC), getRate(RATE_MOVESPEED_PLAYER));
 
@@ -213,7 +214,7 @@ void World::LoadConfigSettings(bool reload)
 
     if (getIntConfig(CONFIG_CLIENTCACHE_VERSION) == 0)
     {
-        _worldConfig.OverwriteConfigValue<uint32>(CONFIG_CLIENTCACHE_VERSION, _dbClientCacheVersion);
+        _worldConfig->OverwriteConfigValue<uint32>(CONFIG_CLIENTCACHE_VERSION, _dbClientCacheVersion);
         LOG_INFO("server.loading", "Client cache version set to: {}", _dbClientCacheVersion);
     }
 
@@ -1400,6 +1401,12 @@ void World::Update(uint32 diff)
     }
 }
 
+uint16 World::GetConfigMaxSkillValue() const
+{
+    uint16 lvl = uint16(getIntConfig(CONFIG_MAX_PLAYER_LEVEL));
+    return lvl > 60 ? 300 + ((lvl - 60) * 75) / 10 : lvl * 5;
+}
+
 // Internally uses setFloatConfig. Retained for backwards compatibility
 void World::setRate(ServerConfigs index, float value)
 {
@@ -1414,42 +1421,42 @@ float World::getRate(ServerConfigs index) const
 
 void World::setBoolConfig(ServerConfigs index, bool value)
 {
-    _worldConfig.OverwriteConfigValue<bool>(index, value);
+    _worldConfig->OverwriteConfigValue<bool>(index, value);
 }
 
 bool World::getBoolConfig(ServerConfigs index) const
 {
-    return _worldConfig.GetConfigValue<bool>(index);
+    return _worldConfig->GetConfigValue<bool>(index);
 }
 
 void World::setFloatConfig(ServerConfigs index, float value)
 {
-    _worldConfig.OverwriteConfigValue<float>(index, value);
+    _worldConfig->OverwriteConfigValue<float>(index, value);
 }
 
 float World::getFloatConfig(ServerConfigs index) const
 {
-    return _worldConfig.GetConfigValue<float>(index);
+    return _worldConfig->GetConfigValue<float>(index);
 }
 
 void World::setIntConfig(ServerConfigs index, uint32 value)
 {
-    _worldConfig.OverwriteConfigValue<uint32>(index, value);
+    _worldConfig->OverwriteConfigValue<uint32>(index, value);
 }
 
 uint32 World::getIntConfig(ServerConfigs index) const
 {
-    return _worldConfig.GetConfigValue<uint32>(index);
+    return _worldConfig->GetConfigValue<uint32>(index);
 }
 
 void World::setStringConfig(ServerConfigs index, std::string const& value)
 {
-    _worldConfig.OverwriteConfigValue<std::string>(index, value);
+    _worldConfig->OverwriteConfigValue<std::string>(index, value);
 }
 
 std::string_view World::getStringConfig(ServerConfigs index) const
 {
-    return _worldConfig.GetConfigValue(index);
+    return _worldConfig->GetConfigValue(index);
 }
 
 void World::ForceGameEventUpdate()
