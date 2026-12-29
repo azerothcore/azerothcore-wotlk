@@ -19,6 +19,10 @@
 #define _LFGQUEUE_H
 
 #include "LFG.h"
+#include <optional>
+#include <vector>
+
+class LFGQueueTest;
 
 namespace lfg
 {
@@ -65,13 +69,15 @@ namespace lfg
 
     typedef std::map<uint32, LfgWaitTime> LfgWaitTimesContainer;
     typedef std::map<ObjectGuid, LfgQueueData> LfgQueueDataContainer;
-    typedef std::list<Lfg5Guids> LfgCompatibleContainer;
+    typedef std::vector<Lfg5Guids> LfgCompatibleContainer;
 
     /**
         Stores all data related to queue
     */
     class LFGQueue
     {
+        friend class ::LFGQueueTest;
+
     public:
         // Add/Remove from queue
         void AddToQueue(ObjectGuid guid, bool failedProposal = false);
@@ -100,6 +106,7 @@ namespace lfg
 
         void RemoveFromCompatibles(ObjectGuid guid);
         void AddToCompatibles(Lfg5Guids const& key);
+        void CompactCompatibles();
 
         uint32 FindBestCompatibleInQueue(LfgQueueDataContainer::iterator itrQueue);
         void UpdateBestCompatibleInQueue(LfgQueueDataContainer::iterator itrQueue, Lfg5Guids const& key);
@@ -108,7 +115,13 @@ namespace lfg
         LfgCompatibility CheckCompatibility(Lfg5Guids const& checkWith, ObjectGuid const& newGuid, uint64& foundMask, uint32& foundCount, std::set<Lfg5Guids> const& currentCompatibles);
 
         // Queue
-        uint32 m_QueueStatusTimer;                         // used to check interval of sending queue status
+        uint32 m_QueueStatusTimer{0};                      // used to check interval of sending queue status
+        uint64 _compatiblesGeneration{0};
+        uint64 _lastCheckedGeneration{0};
+        std::optional<time_t> _earliestJoinTime;
+        bool _hasEmptyCompatibles{false};
+        bool _needsBestCompatibleScan{false};
+        bool _hasUnresolvedEmptyBestCompatible{false};
         LfgQueueDataContainer QueueDataStore;              // Queued groups
         LfgCompatibleContainer CompatibleList;             // Compatible dungeons
         LfgCompatibleContainer CompatibleTempList;         // new compatibles are added to this container while main one is being iterated

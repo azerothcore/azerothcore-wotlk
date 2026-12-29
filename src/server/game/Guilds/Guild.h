@@ -187,7 +187,8 @@ enum PetitionSigns
     PETITION_SIGN_ALREADY_SIGNED        = 1,
     PETITION_SIGN_ALREADY_IN_GUILD      = 2,
     PETITION_SIGN_CANT_SIGN_OWN         = 3,
-    PETITION_SIGN_NOT_SERVER            = 4
+    PETITION_SIGN_NOT_SERVER            = 5,
+    PETITION_SIGN_FULL                  = 8
 };
 
 enum GuildBankRights
@@ -744,7 +745,7 @@ public:
     void SendBankTabText(WorldSession* session, uint8 tabId) const;
     void SendPermissions(WorldSession* session);
     void SendMoneyInfo(WorldSession* session) const;
-    void SendLoginInfo(WorldSession* session);
+    void SendLoginInfo(WorldSession* session, bool reconnect = false);
 
     // Load from DB
     bool LoadFromDB(Field* fields);
@@ -881,5 +882,8 @@ private:
     void _SendBankList(WorldSession* session = nullptr, uint8 tabId = 0, bool sendFullSlots = false, SlotIds* slots = nullptr) const;
 
     void _BroadcastEvent(GuildEvents guildEvent, ObjectGuid guid = ObjectGuid::Empty, Optional<std::string_view> param1 = {}, Optional<std::string_view> param2 = {}, Optional<std::string_view> param3 = {}) const;
+    void _UpdateTimestamp();
+
+    uint32 _timestamp = 0; // Of the last change of the name, emblem or ranks, 0 when nothing changed since the start
 };
 #endif

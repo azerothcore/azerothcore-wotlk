@@ -33,6 +33,8 @@
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <set>
+#include <utility>
 
 #define MAX_INBOX_CLIENT_CAPACITY 50
 
@@ -369,7 +371,8 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
     draft
     .AddMoney(money)
     .AddCOD(COD)
-    .SendMailTo(trans, MailReceiver(receive, receiverGuid.GetCounter()), MailSender(player), body.empty() ? MAIL_CHECK_MASK_COPIED : MAIL_CHECK_MASK_HAS_BODY, deliver_delay);
+    .SendMailTo(trans, MailReceiver(receive, receiverGuid.GetCounter()), MailSender(player),
+        body.empty() ? MAIL_CHECK_MASK_NONE : MAIL_CHECK_MASK_HAS_BODY, deliver_delay);
 
     player->SaveInventoryAndGoldToDB(trans);
     CharacterDatabase.CommitTransaction(trans);
@@ -426,6 +429,11 @@ void WorldSession::HandleMailDelete(WorldPacket& recvData)
             return;
         }
 
+        time_t curTime = GameTime::GetGameTime().count();
+        if (!(m->checked & MAIL_CHECK_MASK_READ) && curTime >= m->deliver_time && curTime <= m->expire_time
+            && player->unReadMails)
+            --player->unReadMails;
+
         m->state = MAIL_STATE_DELETED;
 
         sMailMgr->OnMailDeleted(player->GetGUID().GetCounter());
@@ -446,8 +454,9 @@ void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
         return;
 
     Player* player = _player;
+    time_t curTime = GameTime::GetGameTime().count();
     Mail* m = player->GetMail(mailId);
-    if (!m || m->state == MAIL_STATE_DELETED || m->deliver_time > GameTime::GetGameTime().count())
+    if (!m || m->state == MAIL_STATE_DELETED || m->deliver_time > curTime)
     {
         player->SendMailResult(mailId, MAIL_RETURNED_TO_SENDER, MAIL_ERR_INTERNAL_ERROR);
         return;
@@ -484,6 +493,8 @@ void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
     trans->Append(stmt);
 
     player->RemoveMail(mailId);
+    if (!(m->checked & MAIL_CHECK_MASK_READ) && curTime <= m->expire_time && player->unReadMails)
+        --player->unReadMails;
 
     // only return mail if the player exists (and delete if not existing)
     if (m->messageType == MAIL_NORMAL && m->sender)
@@ -958,9 +969,12 @@ void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
 
         uint32 count = 0;
         time_t now = GameTime::GetGameTime().count();
-        std::set<uint32> sentSenders;
+        std::set<std::pair<uint8, uint32>> sentSenders;
         for (Mail const* mail : _player->GetMails())
         {
+            if (mail->state == MAIL_STATE_DELETED)
+                continue;
+
             // must be not checked yet
             if (mail->checked & MAIL_CHECK_MASK_READ)
                 continue;
@@ -970,7 +984,7 @@ void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
                 continue;
 
             // only send each mail sender once
-            if (sentSenders.count(mail->sender))
+            if (!sentSenders.emplace(mail->messageType, mail->sender).second)
                 continue;
 
             data << (mail->messageType == MAIL_NORMAL ? ObjectGuid::Create<HighGuid::Player>(mail->sender) : ObjectGuid::Empty);  // player guid
@@ -979,13 +993,18 @@ void WorldSession::HandleQueryNextMailTime(WorldPacket& /*recvData*/)
             data << uint32(mail->stationery);
             data << float(mail->deliver_time - now);
 
-            sentSenders.insert(mail->sender);
             ++count;
             if (count == 2)                                  // do not display more than 2 mails
                 break;
         }
 
-        data.put<uint32>(4, count);
+        if (count > 0)
+            data.put<uint32>(4, count);
+        else
+        {
+            _player->unReadMails = 0;
+            data.put<float>(0, float(-DAY));
+        }
     }
     else
     {

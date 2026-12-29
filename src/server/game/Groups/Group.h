@@ -418,5 +418,8 @@ protected:
     // Xinef: change difficulty prevention
     uint32 _difficultyChangePreventionTime;
     DifficultyPreventionChangeType _difficultyChangePreventionType;
+
+private:
+    static void SyncSentPartyAuras(Player* player);
 };
 #endif

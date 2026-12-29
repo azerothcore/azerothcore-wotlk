@@ -36,6 +36,7 @@
 #include "SocialMgr.h"
 #include "World.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <boost/iterator/counting_iterator.hpp>
 
 #define MAX_GUILD_BANK_TAB_TEXT_LEN 500
@@ -1212,6 +1213,7 @@ bool Guild::SetName(std::string_view const& name)
     stmt->SetData(0, m_name);
     stmt->SetData(1, GetId());
     CharacterDatabase.Execute(stmt);
+    _UpdateTimestamp();
     return true;
 }
 
@@ -1355,6 +1357,7 @@ void Guild::HandleSetEmblem(EmblemInfo const& emblemInfo)
 {
     m_emblemInfo = emblemInfo;
     m_emblemInfo.SaveToDB(m_id);
+    _UpdateTimestamp();
 }
 
 void Guild::HandleSetLeader(WorldSession* session, std::string_view name)
@@ -1417,6 +1420,7 @@ void Guild::HandleSetRankInfo(WorldSession* session, uint8 rankId, std::string_v
         SendCommandResult(session, GUILD_COMMAND_CHANGE_RANK, ERR_GUILD_PERMISSIONS);
     else if (RankInfo* rankInfo = GetRankInfo(rankId))
     {
+        bool const nameChanged = rankInfo->GetName() != name;
         rankInfo->SetName(name);
         rankInfo->SetRights(rights);
         _SetRankBankMoneyPerDay(rankId, moneyPerDay);
@@ -1425,6 +1429,8 @@ void Guild::HandleSetRankInfo(WorldSession* session, uint8 rankId, std::string_v
             _SetRankBankTabRightsAndSlots(rankId, rightsAndSlot);
 
         _BroadcastEvent(GE_RANK_UPDATED, ObjectGuid::Empty, std::to_string(rankId), rankInfo->GetName(), std::to_string(m_ranks.size()));
+        if (nameChanged)
+            _UpdateTimestamp();
 
         LOG_DEBUG("guild", "Changed RankName to '{}', rights to 0x{:08X}", rankInfo->GetName(), rights);
     }
@@ -1440,6 +1446,7 @@ void Guild::HandleSetRankInfo(uint8 rankId, Optional<std::string_view> name, Opt
     if (!name && !rights && !moneyPerDay)
         return;
 
+    bool const nameChanged = name && rankInfo->GetName() != *name;
     if (name)
         rankInfo->SetName(*name);
 
@@ -1451,6 +1458,8 @@ void Guild::HandleSetRankInfo(uint8 rankId, Optional<std::string_view> name, Opt
 
     _BroadcastEvent(GE_RANK_UPDATED, ObjectGuid::Empty, std::to_string(rankId), rankInfo->GetName(),
         std::to_string(m_ranks.size()));
+    if (nameChanged)
+        _UpdateTimestamp();
 }
 
 void Guild::HandleBuyBankTab(WorldSession* session, uint8 tabId)
@@ -1587,14 +1596,15 @@ void Guild::HandleLeaveMember(WorldSession* session)
     if (_IsLeader(player))
     {
         if (m_members.size() > 1)
+        {
             // Leader cannot leave if he is not the last member
             SendCommandResult(session, GUILD_COMMAND_QUIT, ERR_GUILD_LEADER_LEAVE);
-        else
-        {
-            // Guild is disbanded if leader leaves.
-            Disband();
-            disband = true;
+            return;
         }
+
+        // Guild is disbanded if leader leaves.
+        Disband();
+        disband = true;
     }
     else
     {
@@ -1710,6 +1720,7 @@ void Guild::HandleAddNewRank(WorldSession* session, std::string_view name)
         {
             CharacterDatabase.CommitTransaction(trans);
             _BroadcastEvent(GE_RANK_UPDATED, ObjectGuid::Empty, std::to_string(size), name, std::to_string(m_ranks.size()));
+            _UpdateTimestamp();
         }
     }
 }
@@ -1740,6 +1751,7 @@ void Guild::HandleRemoveRank(WorldSession* session, uint8 rankId)
     m_ranks.erase(m_ranks.begin() + rankId, m_ranks.end());
 
     _BroadcastEvent(GE_RANK_DELETED, ObjectGuid::Empty, std::to_string(m_ranks.size()));
+    _UpdateTimestamp();
 }
 
 void Guild::HandleMemberDepositMoney(WorldSession* session, uint32 amount)
@@ -2005,18 +2017,22 @@ void Guild::SendMoneyInfo(WorldSession* session) const
     LOG_DEBUG("guild", "MSG_GUILD_BANK_MONEY_WITHDRAWN [{}] Money: {}", session->GetPlayerInfo(), amount);
 }
 
-void Guild::SendLoginInfo(WorldSession* session)
+void Guild::SendLoginInfo(WorldSession* session, bool reconnect /*= false*/)
 {
     WorldPackets::Guild::GuildEvent motd;
     motd.Type = GE_MOTD;
     motd.Params.emplace_back(m_motd);
     session->SendPacket(motd.Write());
+    session->GetPlayer()->SetGuildTimestamp(_timestamp);
 
     LOG_DEBUG("guild", "SMSG_GUILD_EVENT [{}] MOTD", session->GetPlayerInfo());
 
-    Player* player = session->GetPlayer();
-
     HandleRoster(session);
+
+    if (reconnect)
+        return;
+
+    Player* player = session->GetPlayer();
     _BroadcastEvent(GE_SIGNED_ON, player->GetGUID(), player->GetName());
 
     if (Member* member = GetMember(player->GetGUID()))
@@ -2983,6 +2999,16 @@ void Guild::_BroadcastEvent(GuildEvents guildEvent, ObjectGuid guid,
     event.Guid = guid;
     BroadcastPacket(event.Write());
     LOG_DEBUG("guild", "SMSG_GUILD_EVENT [Broadcast] Event: {}", guildEvent);
+}
+
+void Guild::_UpdateTimestamp()
+{
+    // Two changes within a second must not get the same value
+    _timestamp = std::max(uint32(GameTime::GetGameTime().count()), _timestamp + 1);
+
+    for (auto const& [guid, member] : m_members)
+        if (Player* player = member.FindPlayer())
+            player->SetGuildTimestamp(_timestamp);
 }
 
 void Guild::_SendBankList(WorldSession* session /* = nullptr*/, uint8 tabId /*= 0*/, bool sendAllSlots /*= false*/, SlotIds *slots /*= nullptr*/) const
