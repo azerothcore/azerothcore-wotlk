@@ -60,8 +60,8 @@ jobs:
           CC: clang-18
           CXX: clang++-18
           pch: false
-          # On PRs the clang-18 pch build runs the unit tests
-          testing: ${{ github.event_name != 'pull_request' }}
+          # The clang-18 pch build runs the unit tests
+          testing: false
       - name: Upload server binaries for e2e
         uses: actions/upload-artifact@v4
         with:
@@ -82,10 +82,13 @@ jobs:
             compiler:
               CC: gcc-15
               CXX: g++-15
+            # The only gcc build of the unit tests, too slow to run on PRs
+            testing: true
           - os: ubuntu-26.04
             compiler:
               CC: clang-21
               CXX: clang++-21
+            testing: false
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }}-${{ matrix.compiler.CC }}-nopch
     if: github.repository == 'azerothcore/azerothcore-wotlk' && !github.event.pull_request.draft
@@ -96,8 +99,7 @@ jobs:
           CC: ${{ matrix.compiler.CC }}
           CXX: ${{ matrix.compiler.CXX }}
           pch: false
-          # On PRs the clang-18 pch build runs the unit tests
-          testing: ${{ github.event_name != 'pull_request' }}
+          testing: ${{ matrix.testing && github.event_name != 'pull_request' }}
 
   e2e:
     name: e2e ${{ inputs.scope || 'full' }}

@@ -26,6 +26,7 @@
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"
+#include "Guild.h"
 #include "Language.h"
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
@@ -658,6 +659,11 @@ void WorldSession::HandleBattlefieldLeaveOpcode(WorldPacket& recvData)
 
 void WorldSession::HandleBattlefieldStatusOpcode(WorldPacket& /*recvData*/)
 {
+    // The client also forgets its guild bank tabs on a UI reload and asks for this right after.
+    if (Guild* guild = _player->GetGuild())
+        if (Guild::Member* member = guild->GetMember(_player->GetGUID()))
+            member->ResetSyncedBankTabs();
+
     // requested at login and on map change
     // send status for current queues and current bg
 

@@ -144,9 +144,9 @@ typedef std::map<ObjectGuid::LowType /*spawnId*/, uint8 /*state*/> ObjectStateMa
 class InstanceScript : public ZoneScript
 {
 public:
-    explicit InstanceScript(Map* map) : instance(map), completedEncounters(0), _teamIdInInstance(TEAM_NEUTRAL) {}
+    explicit InstanceScript(Map* map);
 
-    ~InstanceScript() override {}
+    ~InstanceScript() override;
 
     Map* instance;
 
@@ -311,7 +311,7 @@ public:
     TaskScheduler scheduler;
 protected:
     void SetHeaders(std::string const& dataHeaders);
-    void SetBossNumber(uint32 number) { bosses.resize(number); }
+    void SetBossNumber(uint32 number);
     void SetPersistentDataCount(uint32 number) { persistentData.resize(number); }
     void LoadBossBoundaries(BossBoundaryData const& data);
     void LoadDoorData(DoorData const* data);
