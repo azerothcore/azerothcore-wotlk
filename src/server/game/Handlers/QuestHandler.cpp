@@ -394,6 +394,10 @@ void WorldSession::HandleQuestgiverRequestRewardOpcode(WorldPacket& recvData)
         if (!_player->CanCompleteRepeatableQuest(quest))
             return;
 
+        // scripts can still refuse the quest here, like in Player::CompleteQuest
+        if (!sScriptMgr->OnPlayerBeforeQuestComplete(_player, questId))
+            return;
+
         _player->PlayerTalkClass->SendQuestGiverOfferReward(quest, guid, true);
         return;
     }
