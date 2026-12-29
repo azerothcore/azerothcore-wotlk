@@ -336,7 +336,7 @@ struct boss_malygos : public BossAI
             events.RescheduleEvent(EVENT_START_PHASE_2_FLY_TO_CENTER, 400ms, 1);
             break;
         case MI_POINT_CIRCLE_OUTSIDE_PH_2:
-            events.RescheduleEvent(EVENT_PHASE_2_APPROACH_PLAYER, 1200ms, 1);
+            events.RescheduleEvent(EVENT_PHASE_2_APPROACH_PLAYER, 1400ms, 2200ms, 1);
             break;
         case MI_POINT_SURGE_OF_POWER_CENTER:
             events.RescheduleEvent(EVENT_SPELL_SURGE_OF_POWER, 500ms, 1);
@@ -644,10 +644,10 @@ struct boss_malygos : public BossAI
             break;
         case EVENT_START_PHASE_2_MOVE_TO_SIDE:
             me->GetMotionMaster()->MovePoint(MI_POINT_CIRCLE_OUTSIDE_PH_2, Phase2SidePos);
-            // Sniffed: he can be attacked until 6.4-7.3 s after the adds spawn
-            events.RescheduleEvent(EVENT_PHASE_2_NOT_SELECTABLE, 6500ms);
-            // He circles from the first Arcane Overload on
-            events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 6500ms, 1);
+            // Sniffed: he can be attacked until his first Arcane Overload, 6.4-7.3 s after the adds spawn, and circles
+            // from then on. Both are timed again when he starts to approach a player
+            events.RescheduleEvent(EVENT_PHASE_2_NOT_SELECTABLE, 7200ms);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 7200ms, 1);
             events.RescheduleEvent(EVENT_MOVE_TO_SURGE_OF_POWER, 66500ms, 1);
             events.RescheduleEvent(EVENT_CHECK_TRASH_DEAD, 3s, 1);
 
@@ -668,7 +668,9 @@ struct boss_malygos : public BossAI
             me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             break;
         case EVENT_PHASE_2_APPROACH_PLAYER:
-            // The first Arcane Overload stops him on the way
+            // The first Arcane Overload stops him on the way, after 1.2 s
+            events.RescheduleEvent(EVENT_PHASE_2_NOT_SELECTABLE, 1200ms);
+            events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 1200ms, 1);
             if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 200.0f, true))
                 me->GetMotionMaster()->MovePoint(0, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() + 8.0f);
             break;
