@@ -91,8 +91,9 @@ enum ConditionTypes
     CONDITION_AI_DATA                  = 104,           // dataId           value          0                  true if AI::GetData returns value
     CONDITION_PLAYER_QUEUED_RANDOM_DUNGEON = 105,       // checkDifficulty  difficulty     0                  true if player is queued for a random dungeon via RDF
     CONDITION_UNIT_IN_COMBAT           = 106,           // 0                0              0                  true if unit is engaged in combat
+    CONDITION_MAP_TYPE                 = 107,           // MapTypes         0              0                  true if in a map of that type
 
-    CONDITION_AC_END                   = 107            // placeholder
+    CONDITION_AC_END                   = 108            // placeholder
 };
 
 /*! Documentation on implementing a new ConditionSourceType:
