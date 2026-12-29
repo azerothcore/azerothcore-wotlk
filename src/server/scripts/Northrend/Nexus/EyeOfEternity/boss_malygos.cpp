@@ -236,7 +236,7 @@ enum MalygosLightOverrides
 // As sniffed, the raw value of every light change in the fight
 constexpr Milliseconds LightFadeInTime = 5ms;
 
-// SpellVisualKit.dbc: plays FlyDeathLoop (470), as Falling Dragon (55788) does
+// SpellVisualKit.dbc: plays FlyDeathLoop (470), a dragon falling dead
 constexpr uint32 VisualKitFallingDragon = 11265;
 
 struct boss_malygos : public BossAI
