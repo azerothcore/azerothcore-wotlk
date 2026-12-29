@@ -1,6 +1,7 @@
 #include "BattlegroundUtils.h"
 #include "BattlegroundMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 
 static bool IsMaxLevelBracket(PvPDifficultyEntry const* bracketEntry)

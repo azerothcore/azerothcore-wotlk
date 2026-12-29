@@ -27,6 +27,7 @@
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 

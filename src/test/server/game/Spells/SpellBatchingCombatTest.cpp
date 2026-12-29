@@ -26,6 +26,7 @@
 #include "SpellMgr.h"
 #include "TemporarySummon.h"
 #include "gtest/gtest.h"
+#include "WorldConfig.h"
 #include <memory>
 #include <thread>
 

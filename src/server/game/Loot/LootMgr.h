@@ -23,13 +23,14 @@
 #include "ObjectGuid.h"
 #include "RefMgr.h"
 #include "SharedDefines.h"
-#include "WorldConfig.h"
 #include <list>
 #include <map>
 #include <memory>
 #include <set>
 #include <unordered_map>
 #include <vector>
+
+enum ServerConfigs : uint32;
 
 enum RollType
 {

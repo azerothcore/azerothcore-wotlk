@@ -20,7 +20,7 @@
 
 #include "ConfigValueCache.h"
 
-enum ServerConfigs
+enum ServerConfigs : uint32
 {
     CONFIG_DURABILITY_LOSS_IN_PVP = 0,
     CONFIG_ADDON_CHANNEL,
@@ -537,7 +537,7 @@ enum ServerConfigs
     MAX_NUM_SERVER_CONFIGS
 };
 
-class WorldConfig : public ConfigValueCache<ServerConfigs>
+class WorldConfig final : public ConfigValueCache<ServerConfigs>
 {
 public:
     WorldConfig() : ConfigValueCache(MAX_NUM_SERVER_CONFIGS) { }

@@ -51,6 +51,7 @@
 #include "Vehicle.h"
 #include "WaypointMovementGenerator.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSessionMgr.h"
 #include <array>

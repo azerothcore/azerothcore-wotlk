@@ -21,6 +21,7 @@
 #include "SpellInfo.h"
 #include "Unit.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 
 uint32 SpellBatching::GetDelayToNextBatch(uint64 nowMs, uint32 window)

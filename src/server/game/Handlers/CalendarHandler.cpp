@@ -50,6 +50,7 @@ Copied events should probably have a new owner
 #include "Player.h"
 #include "SocialMgr.h"
 #include "StringFormat.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include <utf8.h>
 

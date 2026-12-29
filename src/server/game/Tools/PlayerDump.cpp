@@ -25,6 +25,7 @@
 #include "Player.h"
 #include "StringConvert.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <filesystem>
 #include <fstream>
 #include <sstream>

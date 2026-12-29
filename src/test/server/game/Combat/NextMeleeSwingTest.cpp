@@ -25,6 +25,7 @@
 #include "SpellHistory.h"
 #include "SpellInfoTestHelper.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 // Last: the fixture opens the testing namespace, whose Optional and Field clash with those of the core headers
 #include "IntegrationTestFixture.h"

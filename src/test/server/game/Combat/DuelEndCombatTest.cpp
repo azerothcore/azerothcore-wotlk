@@ -26,6 +26,7 @@
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
 #include "ThreatManager.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>

@@ -15,14 +15,15 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "Define.h"
-#include "gmock/gmock.h"
-#include "gtest/gtest.h"
+#include "ArenaTeam.h"
 #include "ArenaTeamFilter.h"
 #include "ArenaTeamMgr.h"
-#include "ArenaTeam.h"
-#include <memory>
+#include "Define.h"
+#include "WorldConfig.h"
 #include "WorldMock.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include <memory>
 
 // Used to expose Type property.
 class ArenaTeamTest : public ArenaTeam

@@ -22,6 +22,7 @@
 #include "PreparedStatement.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Transaction.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>

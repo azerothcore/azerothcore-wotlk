@@ -18,6 +18,7 @@
 #include "Corpse.h"
 #include "CharacterCache.h"
 #include "Common.h"
+#include "DBCStores.h"
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "GameTime.h"
@@ -26,6 +27,7 @@
 #include "Player.h"
 #include "UpdateMask.h"
 #include "World.h"
+#include "WorldConfig.h"
 
 Corpse::Corpse(CorpseType type) : WorldObject(), m_type(type)
 {
