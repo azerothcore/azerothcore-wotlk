@@ -876,19 +876,26 @@ struct boss_malygos : public BossAI
 
     void KilledUnit(Unit* victim) override
     {
-        if (victim && victim->GetGUID() == me->GetGUID())
+        if (_slayYellOnCooldown || !victim || victim->GetGUID() == me->GetGUID())
             return;
 
-        if (events.IsInPhase(PHASE_ONE))
-            Talk(SAY_SLAY_P1);
-        else if (events.IsInPhase(PHASE_TWO))
-            Talk(SAY_SLAY_P2);
-        else if (!_slayYellOnCooldown)
+        // Sniffed: never less than 3 s between two of these lines, 10 s in phase 3
+        Milliseconds cooldown = 3s;
+        if (events.IsInPhase(PHASE_ONE) || events.IsInPhase(PHASE_TWO))
+        {
+            if (!victim->IsPlayer())
+                return;
+
+            Talk(events.IsInPhase(PHASE_ONE) ? SAY_SLAY_P1 : SAY_SLAY_P2);
+        }
+        else
         {
             Talk(SAY_SLAY_P3);
-            _slayYellOnCooldown = true;
-            me->m_Events.AddEventAtOffset([this] { _slayYellOnCooldown = false; }, 10s);
+            cooldown = 10s;
         }
+
+        _slayYellOnCooldown = true;
+        me->m_Events.AddEventAtOffset([this] { _slayYellOnCooldown = false; }, cooldown);
     }
 
     void DoAction(int32 param) override
