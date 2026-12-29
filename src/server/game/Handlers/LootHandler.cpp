@@ -341,8 +341,14 @@ void WorldSession::HandleLootOpcode(WorldPacket& recvData)
     Player* player = GetPlayer();
 
     // Check possible cheat
-    if (!player->IsAlive() || !guid.IsCreatureOrVehicle())
+    if (!guid.IsCreatureOrVehicle() && !guid.IsCorpse())
         return;
+
+    if (!player->IsAlive())
+    {
+        player->SendLootRelease(guid);
+        return;
+    }
 
     if (player->HasUnitFlag(UNIT_FLAG_STUNNED))
     {
@@ -352,7 +358,10 @@ void WorldSession::HandleLootOpcode(WorldPacket& recvData)
 
     if (player->IsCharmed() || player->HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED) ||
         player->m_mover != player || player->Unit::IsFalling())
+    {
+        player->SendLootRelease(guid);
         return;
+    }
 
     if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
     {
@@ -463,6 +472,7 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
         //if (loot->isLooted())
         {
             loot->clear();
+            corpse->lootRecipient.Clear();
             corpse->RemoveFlag(CORPSE_FIELD_DYNAMIC_FLAGS, CORPSE_DYNFLAG_LOOTABLE);
         }
     }
