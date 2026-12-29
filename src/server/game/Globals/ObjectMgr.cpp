@@ -11894,3 +11894,17 @@ void ObjectMgr::RemoveRepSpilloverTemplateForTest(uint32 factionId)
 {
     _repSpilloverTemplateStore.erase(factionId);
 }
+
+void ObjectMgr::AddTrainerForTest(uint32 creatureId, uint32 trainerId, Trainer::Type type, uint32 requirement)
+{
+    _trainers.erase(trainerId);
+    _trainers.emplace(std::piecewise_construct, std::forward_as_tuple(trainerId),
+        std::forward_as_tuple(trainerId, type, requirement, std::string(), std::vector<Trainer::Spell>()));
+    _creatureDefaultTrainers[creatureId] = trainerId;
+}
+
+void ObjectMgr::RemoveTrainerForTest(uint32 creatureId, uint32 trainerId)
+{
+    _creatureDefaultTrainers.erase(creatureId);
+    _trainers.erase(trainerId);
+}
