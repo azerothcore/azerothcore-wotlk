@@ -424,6 +424,7 @@ TEST_F(ArenaLogDataTest, ShortMatchKeepsWinnerRatingUnchanged)
     ParsedArenaLog log = ParsePvPLogData(packet);
 
     EXPECT_EQ(allianceTeam->GetRating(), 1500u);
+    EXPECT_EQ(allianceTeam->GetStats().Rank, 0u);
     EXPECT_EQ(log.Teams[PVP_TEAM_ALLIANCE].OldRating, 1500u);
     EXPECT_EQ(log.Teams[PVP_TEAM_ALLIANCE].NewRating, 1500u);
     EXPECT_EQ(log.Teams[PVP_TEAM_HORDE].OldRating, 1500u);

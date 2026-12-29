@@ -333,7 +333,8 @@ void Arena::EndBattleground(TeamId winnerTeamId)
             }
 
             // The rank was taken while the other team still had its old rating
-            winnerArenaTeam->UpdateRank();
+            if (winnerTeamId == TEAM_NEUTRAL || bValidArena)
+                winnerArenaTeam->UpdateRank();
         }
 
         SaveArenaLogs();
