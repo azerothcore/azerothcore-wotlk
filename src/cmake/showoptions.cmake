@@ -64,6 +64,18 @@ else()
   message("* Build unit tests                : No  (default)")
 endif()
 
+if( WITH_COVERAGE )
+  message("* Code coverage                   : Yes")
+else()
+  message("* Code coverage                   : No  (default)")
+endif()
+
+if( WITH_LTO )
+  message("* Link-Time Optimization (LTO)    : Yes")
+else()
+  message("* Link-Time Optimization (LTO)    : No  (default)")
+endif()
+
 if( USE_COREPCH )
   message("* Build core w/PCH                : Yes (default)")
 else()

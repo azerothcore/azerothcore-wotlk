@@ -46,10 +46,12 @@
 #include "SpellAuraEffects.h"
 #include "SpellHistory.h"
 #include "SpellMgr.h"
+#include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "Vehicle.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
+#include "WorldPacket.h"
 #include "WorldState.h"
 #include "WorldStatePackets.h"
 #include <algorithm>
@@ -1335,8 +1337,6 @@ void Player::UpdateHonorFields()
             SetUInt32Value(PLAYER_FIELD_YESTERDAY_CONTRIBUTION,
                            GetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION));
 
-            // this is the first update today, reset today's contribution
-            SetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, 0);
             SetUInt32Value(PLAYER_FIELD_KILLS, MAKE_PAIR32(0, kills_today));
         }
         else
@@ -1345,6 +1345,9 @@ void Player::UpdateHonorFields()
             SetUInt32Value(PLAYER_FIELD_YESTERDAY_CONTRIBUTION, 0);
             SetUInt32Value(PLAYER_FIELD_KILLS, 0);
         }
+
+        // this is the first update today, reset today's contribution
+        SetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, 0);
     }
 
     m_lastHonorUpdateTime = now;
@@ -1890,7 +1893,11 @@ void Player::UpdateVisibilityOf(WorldObject* target)
             if (target->IsCreature())
                 BeforeVisibilityDestroy<Creature>(target->ToCreature(), this);
 
-            target->DestroyForPlayer(this);
+            UpdateData data;
+            target->BuildOutOfRangeUpdateBlock(&data);
+            WorldPacket packet;
+            data.BuildPacket(packet);
+            SendDirectMessage(&packet);
             GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
         }
     }
@@ -1929,14 +1936,7 @@ void Player::UpdateVisibilityOf(WorldObject* target, Acore::VisibilityUpdateBatc
                 }
             }
 
-            if (!addPendingUpdate && (target->IsUnit() || target->IsPlayer()) && InArena())
-            {
-                batch.FlushIfCreated(this, target->GetGUID());
-                target->DestroyForPlayer(this);
-            }
-            else
-                batch.AddOutOfRangeGuid(this, target->GetGUID());
-
+            batch.AddOutOfRangeGuid(this, target->GetGUID());
             GetObjectVisibilityContainer().UnlinkWorldObjectVisibility(target);
         }
     }
@@ -2588,6 +2588,13 @@ Optional<SystemTimePoint> Player::GetQueuedCastEarliestGcdStart() const
 
     // Bounded by the queue window too, so a replay after a long world update still gets most of its GCD
     return std::max(*_executingCastRequestQueuedTime, GameTime::GetSystemTime() - Milliseconds(GetSpellQueueWindow()));
+}
+
+PendingSpellCastRequest::PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet,
+    bool item /*= false*/, uint32 itemEntry /*= 0*/)
+    : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
+      ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime())
+{
 }
 
 bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)
