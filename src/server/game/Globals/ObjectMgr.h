@@ -828,6 +828,7 @@ public:
     void GetPlayerClassLevelInfo(uint32 class_, uint8 level, PlayerClassLevelInfo* info) const;
 
     [[nodiscard]] PlayerInfo const* GetPlayerInfo(uint32 race, uint32 class_) const;
+    void SetPlayerInfoForTest(uint32 race, uint32 class_, PlayerInfo* info);
 
     void GetPlayerLevelInfo(uint32 race, uint32 class_, uint8 level, PlayerLevelInfo* info) const;
 
@@ -1493,7 +1494,7 @@ public:
     // highest quest RequiredSkillPoints that is valid data, independent of a lowered MaxPlayerLevel
     static uint32 GetMaxQuestRequiredSkillPoints();
 
-    static bool CheckDeclinedNames(std::wstring w_ownname, DeclinedName const& names);
+    static bool CheckDeclinedNames(std::wstring ownName, DeclinedName const& names);
 
     [[nodiscard]] GameTele const* GetGameTele(uint32 id) const
     {
@@ -1507,6 +1508,8 @@ public:
     bool DeleteGameTele(std::string_view name);
 
     Trainer::Trainer* GetTrainer(uint32 creatureId);
+    void AddTrainerForTest(uint32 creatureId, uint32 trainerId, Trainer::Type type, uint32 requirement);
+    void RemoveTrainerForTest(uint32 creatureId, uint32 trainerId);
     std::vector<Trainer::Trainer const*> const& GetClassTrainers(uint8 classId) const { return _classTrainers.at(classId); }
 
     [[nodiscard]] VendorItemData const* GetNpcVendorItemList(uint32 entry) const

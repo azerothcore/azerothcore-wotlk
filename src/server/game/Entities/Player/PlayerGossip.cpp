@@ -23,6 +23,7 @@
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 
 /*********************************************************/

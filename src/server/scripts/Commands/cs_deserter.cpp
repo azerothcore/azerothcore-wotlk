@@ -22,6 +22,7 @@
 * This file contains the CommandScripts for all deserter sub-commands
 */
 
+#include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
 #include "GroupMgr.h"

@@ -19,6 +19,7 @@
 #define ACORE_WAYPOINTMANAGER_H
 
 #include "WaypointDefines.h"
+#include <memory>
 #include <unordered_map>
 
 class WaypointMgr
@@ -29,18 +30,29 @@ public:
     // Attempts to reload a single path from database
     void ReloadPath(uint32 id);
 
-    // Loads all paths from database, should only run on startup
-    void Load();
+    // Loads all paths from database, replacing the loaded ones. If the query returns nothing, keeps them and returns false
+    bool Load();
 
-    // Loads additional path data for waypoints from database. Should only be called on startup.
-    void LoadWaypointAddons();
+    // Loads additional path data for waypoints from database, for all paths or only for the given id.
+    // Adds to what the paths already have, so it should only be called right after loading them
+    void LoadWaypointAddons(uint32 id = 0);
 
-    // Returns the path from a given id
+    // Returns the path from a given id. A reload frees it: use GetSharedPath to keep it for later
     WaypointPath const* GetPath(uint32 id) const
     {
         auto itr = _waypointStore.find(id);
         if (itr != _waypointStore.end())
-            return &itr->second;
+            return itr->second.get();
+
+        return nullptr;
+    }
+
+    // Returns the path from a given id, which stays valid and unchanged after a reload
+    std::shared_ptr<WaypointPath const> GetSharedPath(uint32 id) const
+    {
+        auto itr = _waypointStore.find(id);
+        if (itr != _waypointStore.end())
+            return itr->second;
 
         return nullptr;
     }
@@ -48,7 +60,7 @@ public:
 private:
     WaypointMgr() { }
 
-    std::unordered_map<uint32, WaypointPath> _waypointStore;
+    std::unordered_map<uint32, std::shared_ptr<WaypointPath>> _waypointStore;
 };
 
 #define sWaypointMgr WaypointMgr::instance()

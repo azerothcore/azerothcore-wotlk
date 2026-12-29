@@ -51,6 +51,7 @@
 #include "Opcodes.h"
 #include "OutdoorPvP.h"
 #include "Pet.h"
+#include "PetitionMgr.h"
 #include "Player.h"
 #include "QueryHolder.h"
 #include "QuestDef.h"
@@ -72,10 +73,12 @@
 #include "UpdateFieldFlags.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include <algorithm>
 #include <atomic>
 #include <memory>
+#include <utility>
 
 /// @todo: this import is not necessary for compilation and marked as unused by the IDE
 //  however, for some reasons removing it would cause a damn linking issue
@@ -4357,6 +4360,10 @@ void Player::UpdateEnchantTime(uint32 time)
 
 void Player::AddEnchantmentDurations(Item* item)
 {
+    // The duration of a charter's enchantment is its number of signatures
+    if (item->GetTemplate()->HasFlag(ITEM_FLAG_PETITION))
+        return;
+
     for (int x = 0; x < MAX_ENCHANTMENT_SLOT; ++x)
     {
         if (!item->GetEnchantmentId(EnchantmentSlot(x)))
@@ -5678,7 +5685,8 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     // has to be called after last Relocate() in Player::LoadFromDB
     SetFallInformation(GameTime::GetGameTime().count(), GetPositionZ());
 
-    GetSpellHistory()->LoadFromDB<Player>(holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SPELL_COOLDOWNS));
+    if (PreparedQueryResult cooldownsResult = holder.GetPreparedResult(PLAYER_LOGIN_QUERY_LOAD_SPELL_COOLDOWNS))
+        GetSpellHistory()->LoadFromDB<Player>(std::move(cooldownsResult));
 
     // Spell code allow apply any auras to dead character in load time in aura/spell/item loading
     // Do now before stats re-calculation cleanup for ghost state unexpected auras
@@ -5790,29 +5798,12 @@ bool Player::LoadFromDB(ObjectGuid playerGuid, CharacterDatabaseQueryHolder cons
     // Init charm info
     PrepareCharmAISpells();
 
-    // Fix aurastate auras, depending on health!
-    // Set aurastate manualy, prevents aura switching
-    if (HealthBelowPct(20))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTHLESS_20_PERCENT - 1));
-    if (HealthBelowPct(35))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTHLESS_35_PERCENT - 1));
-    if (HealthAbovePct(75))
-        SetFlag(UNIT_FIELD_AURASTATE, 1 << (AURA_STATE_HEALTH_ABOVE_75_PERCENT - 1));
-
-    // unapply aura stats if dont meet requirements
-    AuraApplicationMap const& Auras = GetAppliedAuras();
-    for (AuraApplicationMap::const_iterator itr = Auras.begin(); itr != Auras.end(); ++itr)
+    // Apply health aura states and activate any matching passive auras
+    if (IsAlive())
     {
-        // we assume that all auras are applied now, aurastate was modfied MANUALY preventing any apply/unapply state switching
-        Aura* aura = itr->second->GetBase();
-        SpellInfo const* m_spellInfo = aura->GetSpellInfo();
-        if (m_spellInfo->CasterAuraState != AURA_STATE_HEALTHLESS_20_PERCENT &&
-            m_spellInfo->CasterAuraState != AURA_STATE_HEALTHLESS_35_PERCENT &&
-            m_spellInfo->CasterAuraState != AURA_STATE_HEALTH_ABOVE_75_PERCENT)
-            continue;
-
-        if (!HasAuraState((AuraStateType)m_spellInfo->CasterAuraState))
-            aura->HandleAllEffects(itr->second, AURA_EFFECT_HANDLE_REAL, false);
+        ModifyAuraState(AURA_STATE_HEALTHLESS_20_PERCENT, HealthBelowPct(20));
+        ModifyAuraState(AURA_STATE_HEALTHLESS_35_PERCENT, HealthBelowPct(35));
+        ModifyAuraState(AURA_STATE_HEALTH_ABOVE_75_PERCENT, HealthAbovePct(75));
     }
     return true;
 }
@@ -6282,6 +6273,9 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
                     }
                 }
             }
+
+            if (!remove && proto->HasFlag(ITEM_FLAG_PETITION))
+                sPetitionMgr->SyncCharterSignatures(item, this);
         }
         else
         {
@@ -7222,17 +7216,29 @@ bool Player::CheckInstanceLoginValid()
     if (!GetMap()->IsDungeon() || IsGameMaster())
         return true;
 
-    if (GetMap()->IsRaid())
+    // logged out while the homebind timer was running: let the player back in and restart the timer
+    InstancePlayerBind* bind = sInstanceSaveMgr->PlayerGetBoundInstance(GetGUID(), GetMap()->GetId(), GetMap()->GetDifficulty());
+    if (bind && bind->homebindPending && bind->save->GetInstanceId() == GetMap()->GetInstanceId())
     {
-        // cannot be in raid instance without a group
-        if (!GetGroup() && !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID))
-            return false;
+        bind->homebindPending = false;
+        m_InstanceValid = false;
     }
-    else
+
+    // the group requirements don't apply to a player who is about to be teleported out
+    if (m_InstanceValid)
     {
-        // cannot be in normal instance without a group and more players than 1 in instance
-        if (!GetGroup() && GetMap()->GetPlayersCountExceptGMs() > 1)
-            return false;
+        if (GetMap()->IsRaid())
+        {
+            // cannot be in raid instance without a group
+            if (!GetGroup() && !sWorld->getBoolConfig(CONFIG_INSTANCE_IGNORE_RAID))
+                return false;
+        }
+        else
+        {
+            // cannot be in normal instance without a group and more players than 1 in instance
+            if (!GetGroup() && GetMap()->GetPlayersCountExceptGMs() > 1)
+                return false;
+        }
     }
 
     // pussywizard: check CanEnter for GetMap(), because in PlayerCannotEnter it is called for a map decided before loading screen (can change)
@@ -7360,7 +7366,9 @@ void Player::SaveToDB(CharacterDatabaseTransaction trans, bool create, bool logo
     _SaveMonthlyQuestStatus(trans);
     _SaveTalents(trans);
     _SaveSpells(trans);
-    GetSpellHistory()->SaveToDB<Player>(trans);
+    if (HasSpellHistory())
+        GetSpellHistory()->SaveToDB<Player>(trans);
+
     _SaveActions(trans);
     _SaveAuras(trans, logout);
     _SaveSkills(trans);

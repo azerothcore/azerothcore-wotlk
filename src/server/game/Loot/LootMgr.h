@@ -23,11 +23,14 @@
 #include "ObjectGuid.h"
 #include "RefMgr.h"
 #include "SharedDefines.h"
-#include "WorldConfig.h"
 #include <list>
 #include <map>
+#include <memory>
+#include <set>
 #include <unordered_map>
 #include <vector>
+
+enum ServerConfigs : uint32;
 
 enum RollType
 {
@@ -357,18 +360,14 @@ struct Loot
 {
     friend ByteBuffer& operator<<(ByteBuffer& b, LootView const& lv);
 
-    [[nodiscard]] QuestItemMap const& GetPlayerQuestItems() const { return PlayerQuestItems; }
-    [[nodiscard]] QuestItemMap const& GetPlayerFFAItems() const { return PlayerFFAItems; }
-    [[nodiscard]] QuestItemMap const& GetPlayerNonQuestNonFFAConditionalItems() const { return PlayerNonQuestNonFFAConditionalItems; }
+    [[nodiscard]] QuestItemMap const& GetPlayerQuestItems() const { return _lootingState ? _lootingState->PlayerQuestItems : _emptyQuestItemMap; }
+    [[nodiscard]] QuestItemMap const& GetPlayerFFAItems() const { return _lootingState ? _lootingState->PlayerFFAItems : _emptyQuestItemMap; }
+    [[nodiscard]] QuestItemMap const& GetPlayerNonQuestNonFFAConditionalItems() const { return _lootingState ? _lootingState->PlayerNonQuestNonFFAConditionalItems : _emptyQuestItemMap; }
 
     std::vector<LootItem> items;
     std::vector<LootItem> quest_items;
-    uint32 gold;
-    uint8 unlootedCount{0};
     ObjectGuid roundRobinPlayer;        // GUID of the player having the Round-Robin ownership for the loot. If 0, round robin owner has released.
     ObjectGuid lootOwnerGUID;
-    LootType loot_type{LOOT_NONE};      // required for achievement system
-    bool FinishedByRoll{false};         // a roll settled the last item on a corpse, Creature::Update finishes it
 
     // GUID of container that holds this loot (item_instance.entry), set for items that can be looted
     ObjectGuid containerGUID;
@@ -378,38 +377,37 @@ struct Loot
     // Rate.<Profession>.DropAmount resolved once per FillLoot, applied to every stack count in
     // AddItem. 1.0f for loot that is not profession loot.
     float professionDropRate{1.0f};
+    uint32 gold;
+    LootType loot_type{LOOT_NONE};      // required for achievement system
+    uint8 unlootedCount{0};
+    bool FinishedByRoll{false};         // a roll settled the last item on a corpse, Creature::Update finishes it
 
     Loot(uint32 _gold = 0) : gold(_gold) { }
-    ~Loot() { clear(); }
+    ~Loot() = default;
+
+    Loot(Loot const&) = delete;
+    Loot& operator=(Loot const&) = delete;
+    Loot(Loot&&) = delete;
+    Loot& operator=(Loot&&) = delete;
 
     // if loot becomes invalid this reference is used to inform the listener
     void addLootValidatorRef(LootValidatorRef* pLootValidatorRef)
     {
-        i_LootValidatorRefMgr.insertFirst(pLootValidatorRef);
+        EnsureLootingState().ValidatorRefMgr.insertFirst(pLootValidatorRef);
     }
 
-    // void clear();
     void clear()
     {
-        for (QuestItemMap::const_iterator itr = PlayerQuestItems.begin(); itr != PlayerQuestItems.end(); ++itr)
-            delete itr->second;
-        PlayerQuestItems.clear();
+        _lootingState.reset();
+        if (items.capacity())
+            LootItemList().swap(items);
 
-        for (QuestItemMap::const_iterator itr = PlayerFFAItems.begin(); itr != PlayerFFAItems.end(); ++itr)
-            delete itr->second;
-        PlayerFFAItems.clear();
+        if (quest_items.capacity())
+            LootItemList().swap(quest_items);
 
-        for (QuestItemMap::const_iterator itr = PlayerNonQuestNonFFAConditionalItems.begin(); itr != PlayerNonQuestNonFFAConditionalItems.end(); ++itr)
-            delete itr->second;
-        PlayerNonQuestNonFFAConditionalItems.clear();
-
-        PlayersLooting.clear();
-        items.clear();
-        quest_items.clear();
         gold = 0;
         unlootedCount = 0;
         roundRobinPlayer.Clear();
-        i_LootValidatorRefMgr.clearReferences();
         loot_type = LOOT_NONE;
         FinishedByRoll = false;
         professionDropRate = 1.0f;
@@ -421,10 +419,15 @@ struct Loot
     void NotifyItemRemoved(uint8 lootIndex);
     void NotifyQuestItemRemoved(uint8 questIndex);
     void NotifyMoneyRemoved();
-    void AddLooter(ObjectGuid GUID) { PlayersLooting.insert(GUID); }
-    void RemoveLooter(ObjectGuid GUID) { PlayersLooting.erase(GUID); }
+    void AddLooter(ObjectGuid GUID) { EnsureLootingState().PlayersLooting.insert(GUID); }
+    void RemoveLooter(ObjectGuid GUID)
+    {
+        if (_lootingState)
+            _lootingState->PlayersLooting.erase(GUID);
+    }
     // clear() empties the list too, so a player has to open the loot again after it
-    [[nodiscard]] bool HasLooter(ObjectGuid guid) const { return PlayersLooting.contains(guid); }
+    [[nodiscard]] bool HasLooter(ObjectGuid guid) const { return _lootingState && _lootingState->PlayersLooting.contains(guid); }
+    [[nodiscard]] bool HasLootingState() const { return _lootingState != nullptr; }
 
     void generateMoneyLoot(uint32 minAmount, uint32 maxAmount);
     bool FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bool personal, bool noEmptyError = false, uint16 lootMode = LOOT_MODE_DEFAULT, WorldObject* lootSource = nullptr);
@@ -475,13 +478,41 @@ private:
     [[nodiscard]] Roll const* GetRollFor(uint32 slot) const;
 
     typedef GuidSet PlayersLootingSet;
-    PlayersLootingSet PlayersLooting;
-    QuestItemMap PlayerQuestItems;
-    QuestItemMap PlayerFFAItems;
-    QuestItemMap PlayerNonQuestNonFFAConditionalItems;
 
-    // All rolls are registered here. They need to know, when the loot is not valid anymore
-    LootValidatorRefMgr i_LootValidatorRefMgr;
+    struct LootingState
+    {
+        PlayersLootingSet PlayersLooting;
+        QuestItemMap PlayerQuestItems;
+        QuestItemMap PlayerFFAItems;
+        QuestItemMap PlayerNonQuestNonFFAConditionalItems;
+
+        // All rolls are registered here. They need to know, when the loot is not valid anymore
+        LootValidatorRefMgr ValidatorRefMgr;
+
+        ~LootingState()
+        {
+            for (auto const& [guid, list] : PlayerQuestItems)
+                delete list;
+
+            for (auto const& [guid, list] : PlayerFFAItems)
+                delete list;
+
+            for (auto const& [guid, list] : PlayerNonQuestNonFFAConditionalItems)
+                delete list;
+        }
+    };
+
+    LootingState& EnsureLootingState()
+    {
+        if (!_lootingState)
+            _lootingState = std::make_unique<LootingState>();
+
+        return *_lootingState;
+    }
+
+    static QuestItemMap const _emptyQuestItemMap;
+
+    std::unique_ptr<LootingState> _lootingState;
 };
 
 struct LootView

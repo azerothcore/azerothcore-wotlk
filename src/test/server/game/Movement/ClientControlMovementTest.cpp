@@ -57,6 +57,8 @@ namespace
             _sent.push_back(*data);
         }
 
+        bool HasBroadcastRecipients(Player const* /*skipped_rcvr*/) const override { return true; }
+
         // The movement flags in the last movement packet other players got for this player
         std::optional<uint32> LastFlagsSeenByOthers() const
         {

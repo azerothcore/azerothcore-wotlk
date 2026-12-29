@@ -28,12 +28,14 @@
 #include "Common.h"
 #include "DatabaseEnv.h"
 #include "DBCEnums.h"
+#include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "Group.h"
 #include "Guild.h"
 #include "GuildMgr.h"
 #include "InstanceSaveMgr.h"
+#include "ItemTemplate.h"
 #include "Language.h"
 #include "Log.h"
 #include "MapMgr.h"
@@ -62,6 +64,7 @@
 #include "Unit.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
@@ -396,6 +399,13 @@ void WorldSession::HandleCharCreateOpcode(WorldPacket& recvData)
             SendCharCreate(CHAR_CREATE_DISABLED);
             return;
         }
+    }
+
+    if (!Player::ValidateAppearance(createInfo->Race, createInfo->Class, createInfo->Gender,
+        createInfo->HairStyle, createInfo->HairColor, createInfo->Face, createInfo->FacialHair, createInfo->Skin, true))
+    {
+        SendCharCreate(CHAR_CREATE_FAILED);
+        return;
     }
 
     // prevent character creating with invalid name
@@ -875,7 +885,7 @@ void WorldSession::HandlePlayerLoginOpcode(WorldPacket& recvData)
             p->SetSession(this);
             delete p->PlayerTalkClass;
             p->PlayerTalkClass = new PlayerMenu(p->GetSession());
-            HandlePlayerLoginToCharInWorld(p);
+            HandlePlayerLoginToCharInWorld(p, sess);
             return;
         }
     }
@@ -1005,6 +1015,8 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         AreaTriggerTeleport const* at = sObjectMgr->GetGoBackTrigger(pCurrChar->GetMapId());
         if (at)
             pCurrChar->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+        else if (GraveyardStruct const* graveyard = pCurrChar->GetReleaseGraveyard(false)) // no exit trigger, e.g. The Eye of Eternity
+            pCurrChar->TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
         else
             pCurrChar->TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
 
@@ -1241,10 +1253,42 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
     METRIC_EVENT("player_events", "Login", pCurrChar->GetName());
 }
 
-void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
+void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSession* oldSession /*= nullptr*/)
 {
     ChatHandler chH = ChatHandler(this);
     m_playerLoading = true;
+
+    // Keep per-character account data and tutorial flags from the disconnected session
+    if (oldSession && oldSession != this)
+    {
+        for (uint32 i = 0; i < NUM_ACCOUNT_DATA_TYPES; ++i)
+        {
+            if (PER_CHARACTER_CACHE_MASK & (1 << i))
+            {
+                m_accountData[i] = oldSession->m_accountData[i];
+                _lastAccountDataUploadTime[i].reset();
+            }
+        }
+
+        bool tutorialsDiffer = false;
+        for (uint8 i = 0; i < MAX_ACCOUNT_TUTORIAL_VALUES; ++i)
+        {
+            if (m_Tutorials[i] != oldSession->m_Tutorials[i])
+            {
+                m_Tutorials[i] = oldSession->m_Tutorials[i];
+                tutorialsDiffer = true;
+            }
+        }
+
+        if (tutorialsDiffer)
+            SendTutorialsData();
+
+        if (oldSession->m_TutorialsChanged)
+        {
+            m_TutorialsChanged = true;
+            oldSession->m_TutorialsChanged = false;
+        }
+    }
 
     // Exit vehicle on reconnect - the client has fully reset so
     // the player can no longer control the vehicle. Without this
@@ -1255,6 +1299,10 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
 
     // The attack goes on, but the client has forgotten its swing error
     pCurrChar->ResetSwingErrorMsg();
+
+    // The new client doesn't show the homebind timer: UpdateHomebindTime restarts and sends it
+    if (!pCurrChar->m_InstanceValid)
+        pCurrChar->m_HomebindTimer = 0;
 
     // The client starts in the normal phase, and the phase auras aren't loaded again
     if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
@@ -1290,10 +1338,23 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar)
         LOG_DEBUG("network.opcode", "WORLD: Sent server info");
     }
 
+    if (!sToCloud9Sidecar->ClusterModeEnabled())
+    {
+        if (Guild* guild = pCurrChar->GetGuild())
+            guild->SendLoginInfo(this, true);
+    }
+
     data.Initialize(SMSG_LEARNED_DANCE_MOVES, 4 + 4);
     data << uint32(0);
     data << uint32(0);
     SendPacket(&data);
+
+    // The client clears weapon and armor proficiencies on entering the world
+    if (uint32 weaponProficiency = pCurrChar->GetWeaponProficiency())
+        pCurrChar->SendProficiency(ITEM_CLASS_WEAPON, weaponProficiency);
+
+    if (uint32 armorProficiency = pCurrChar->GetArmorProficiency())
+        pCurrChar->SendProficiency(ITEM_CLASS_ARMOR, armorProficiency);
 
     // Xinef: fix possible problem with flag UNIT_FLAG_STUNNED added during logout
     if (pCurrChar->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
@@ -1588,10 +1649,6 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
 
 void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
 {
-    // pussywizard:
-    if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
-        return;
-
     if (PlayerLoading() || GetPlayer())
     {
         recvData.rfinish();
@@ -1602,10 +1659,19 @@ void WorldSession::HandleSetPlayerDeclinedNames(WorldPacket& recvData)
     ObjectGuid guid;
     recvData >> guid;
 
+    // The client asks again until the names are accepted, so accept them without saving them
+    if (!sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
+    {
+        recvData.rfinish();
+        SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_SUCCESS, guid);
+        return;
+    }
+
     // not accept declined names for unsupported languages
     std::string name;
-    if (!sCharacterCache->GetCharacterNameByGuid(guid, name))
+    if (!IsLegitCharacterForAccount(guid) || !sCharacterCache->GetCharacterNameByGuid(guid, name))
     {
+        recvData.rfinish();
         SendSetPlayerDeclinedNamesResult(DECLINED_NAMES_RESULT_ERROR, guid);
         return;
     }
@@ -1692,6 +1758,13 @@ void WorldSession::HandleAlterAppearance(WorldPacket& recvData)
     BarberShopStyleEntry const* bs_skinColor = sBarberShopStyleStore.LookupEntry(SkinColor);
 
     if (bs_skinColor && (bs_skinColor->type != 3 || bs_skinColor->race != _player->getRace() || bs_skinColor->gender != _player->getGender()))
+        return;
+
+    uint8 const skinColor = bs_skinColor ? bs_skinColor->hair_id
+        : _player->GetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_SKIN_ID);
+    if (Color > std::numeric_limits<uint8>::max() || !Player::ValidateAppearance(_player->getRace(),
+        _player->getClass(), _player->getGender(), bs_hair->hair_id, Color,
+        _player->GetByteValue(PLAYER_BYTES, PLAYER_BYTES_OFFSET_FACE_ID), bs_facialHair->hair_id, skinColor))
         return;
 
     GameObject* go = _player->FindNearestGameObjectOfType(GAMEOBJECT_TYPE_BARBER_CHAIR, 5.0f);
@@ -1847,6 +1920,14 @@ void WorldSession::HandleCharCustomizeCallback(std::shared_ptr<CharacterCustomiz
     // get the players old (at this moment current) race
     CharacterCacheEntry const* playerData = sCharacterCache->GetCharacterCacheByGuid(customizeInfo->Guid);
     if (!playerData)
+    {
+        SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
+        return;
+    }
+
+    if (!Player::ValidateAppearance(playerData->Race, playerData->Class, customizeInfo->Gender,
+        customizeInfo->HairStyle, customizeInfo->HairColor, customizeInfo->Face, customizeInfo->FacialHair,
+        customizeInfo->Skin))
     {
         SendCharCustomize(CHAR_CREATE_ERROR, customizeInfo.get());
         return;
@@ -2279,6 +2360,14 @@ void WorldSession::HandleCharFactionOrRaceChangeCallback(std::shared_ptr<Charact
     if (!sObjectMgr->GetPlayerInfo(factionChangeInfo->Race, playerClass))
     {
         SendCharFactionChange(CHAR_CREATE_RESTRICTED_RACECLASS, factionChangeInfo.get());
+        return;
+    }
+
+    if (!Player::ValidateAppearance(factionChangeInfo->Race, playerClass, factionChangeInfo->Gender,
+        factionChangeInfo->HairStyle, factionChangeInfo->HairColor, factionChangeInfo->Face,
+        factionChangeInfo->FacialHair, factionChangeInfo->Skin))
+    {
+        SendCharFactionChange(CHAR_CREATE_ERROR, factionChangeInfo.get());
         return;
     }
 
@@ -2934,10 +3023,10 @@ void WorldSession::SendCharFactionChange(ResponseCodes result, CharacterFactionC
         data << factionChangeInfo->Name;
         data << uint8(factionChangeInfo->Gender);
         data << uint8(factionChangeInfo->Skin);
-        data << uint8(factionChangeInfo->Face);
-        data << uint8(factionChangeInfo->HairStyle);
         data << uint8(factionChangeInfo->HairColor);
+        data << uint8(factionChangeInfo->HairStyle);
         data << uint8(factionChangeInfo->FacialHair);
+        data << uint8(factionChangeInfo->Face);
         data << uint8(factionChangeInfo->Race);
     }
     SendPacket(&data);
@@ -2956,10 +3045,10 @@ void WorldSession::SendCharCustomize(ResponseCodes result, CharacterCustomizeInf
         data << customizeInfo->Name;
         data << uint8(customizeInfo->Gender);
         data << uint8(customizeInfo->Skin);
-        data << uint8(customizeInfo->Face);
-        data << uint8(customizeInfo->HairStyle);
         data << uint8(customizeInfo->HairColor);
+        data << uint8(customizeInfo->HairStyle);
         data << uint8(customizeInfo->FacialHair);
+        data << uint8(customizeInfo->Face);
     }
     SendPacket(&data);
 }

@@ -48,6 +48,7 @@
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldState.h"
 #include "WorldStateDefines.h"

@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -513,6 +514,9 @@ void ReputationMgr::SetAtWar(RepListID repListID, bool on)
 
     // always invisible or hidden faction can't change war state
     if (itr->second.Flags & (FACTION_FLAG_INVISIBLE_FORCED | FACTION_FLAG_HIDDEN))
+        return;
+
+    if (!on && (_player->IsInCombat() || GetRank(sFactionStore.AssertEntry(itr->second.ID)) <= REP_HOSTILE))
         return;
 
     SetAtWar(&itr->second, on);

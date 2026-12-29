@@ -25,6 +25,7 @@
 #include "QuestDef.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
@@ -80,6 +81,8 @@ public:
         RewardKillHonor = killHonor;
     }
 
+    void SetReputationMask(uint32 mask) { RewardReputationMask = mask; }
+
 private:
     static std::vector<::Field>& EmptyFields()
     {
@@ -93,6 +96,7 @@ struct ShownReward
     int32 Money = 0;
     uint32 XP = 0;
     uint32 Honor = 0;
+    uint32 ReputationMask = 0;
 };
 
 WorldPacket Captured(uint16 opcode)
@@ -190,6 +194,8 @@ protected:
         packet.read_skip(1 + 4 + 4 + 1);                    // activate accept, flags, suggested players, finished
         ShownReward reward;
         ReadReward(packet, reward);
+        packet.read_skip(6 * 4);                            // honor multiplier to arena points
+        packet >> reward.ReputationMask;
         return reward;
     }
 
@@ -204,6 +210,8 @@ protected:
         packet.read_skip(1 + 4 + 4 + 4);                    // auto finish, flags, suggested players, emote count (0)
         ShownReward reward;
         ReadReward(packet, reward);
+        packet.read_skip(7 * 4);                            // honor multiplier to arena points
+        packet >> reward.ReputationMask;
         return reward;
     }
 
@@ -240,6 +248,16 @@ TEST_F(QuestRewardDisplayTest, CompletionShowsHonorOfPlayerLevel)
 {
     RewardQuest quest(70, 0, 0, 5.0f);
     EXPECT_EQ(ShownAtCompletion(CreatePlayer(80), quest).Honor, 10 * quest.CalculateHonorGain(80));
+}
+
+TEST_F(QuestRewardDisplayTest, WindowsSendReputationMask)
+{
+    RewardQuest quest(70, 0, 0);
+    quest.SetReputationMask(0b101);
+
+    TestPlayer* player = CreatePlayer(80);
+    EXPECT_EQ(ShownInDetails(player, quest).ReputationMask, 0b101u);
+    EXPECT_EQ(ShownInRewardWindow(player, quest).ReputationMask, 0b101u);
 }
 
 // The client shows a negative value as required money

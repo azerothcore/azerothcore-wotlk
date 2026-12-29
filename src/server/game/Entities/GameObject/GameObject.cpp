@@ -38,6 +38,7 @@
 #include "Transport.h"
 #include "UpdateFieldFlags.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <G3D/Box.h>
 #include <G3D/CoordinateFrame.h>
 #include <G3D/Quat.h>
@@ -3060,6 +3061,11 @@ void GameObject::SetLootRecipient(Map* map)
 
 bool GameObject::IsLootAllowedFor(Player const* player) const
 {
+    if (player->HasPendingBind())
+    {
+        return false;
+    }
+
     if (!m_lootRecipient && !m_lootRecipientGroup)
     {
         return true;
@@ -3068,11 +3074,6 @@ bool GameObject::IsLootAllowedFor(Player const* player) const
     if (player->GetGUID() == m_lootRecipient)
     {
         return true;
-    }
-
-    if (player->HasPendingBind())
-    {
-        return false;
     }
 
     // if we dont have a group we arent the recipient

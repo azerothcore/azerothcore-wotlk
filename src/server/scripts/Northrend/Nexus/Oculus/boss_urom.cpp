@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameEventMgr.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
 #include "oculus.h"
@@ -31,6 +32,7 @@ enum Spells
     SPELL_FROSTBOMB                             = 51103,
     SPELL_TIME_BOMB                             = 51121,
     SPELL_EMPOWERED_ARCANE_EXPLOSION            = 51110,
+    SPELL_WEAR_CHRISTMAS_HAT                    = 61401,
 };
 
 enum UromNPCs
@@ -130,6 +132,7 @@ public:
                     me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
             }
 
+            WearWinterHat();
             me->CastSpell(me, SPELL_EVOCATION, true);
             events.Reset();
             lock = false;
@@ -205,9 +208,16 @@ public:
                     pSummon->AI()->AttackStart(v);
         }
 
+        void WearWinterHat()
+        {
+            if (IsHolidayActive(HOLIDAY_FEAST_OF_WINTER_VEIL) && !me->HasAura(SPELL_WEAR_CHRISTMAS_HAT))
+                me->AddAura(SPELL_WEAR_CHRISTMAS_HAT, me);
+        }
+
         void LeaveCombat()
         {
             me->RemoveAllAuras();
+            WearWinterHat();
             me->GetThreatMgr().ClearAllThreat();
             me->CombatStop(true);
             me->LoadCreaturesAddon(true);

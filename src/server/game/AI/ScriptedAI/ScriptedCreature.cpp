@@ -15,13 +15,14 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "ScriptedCreature.h"
 #include "Cell.h"
 #include "CellImpl.h"
 #include "Containers.h"
+#include "DBCStores.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
-#include "ScriptedCreature.h"
 #include "Spell.h"
 #include "TemporarySummon.h"
 
@@ -215,6 +216,8 @@ ScriptedAI::ScriptedAI(Creature* creature) : CreatureAI(creature),
     _invincible = false;
     _canAutoAttack = true;
 }
+
+ScriptedAI::~ScriptedAI() = default;
 
 void ScriptedAI::AttackStartNoMove(Unit* who)
 {
@@ -632,6 +635,8 @@ BossAI::BossAI(Creature* creature, uint32 bossId) : ScriptedAI(creature),
     });
 }
 
+BossAI::~BossAI() = default;
+
 bool BossAI::CanRespawn()
 {
     if (instance)
@@ -680,6 +685,16 @@ void BossAI::_JustDied()
 
 void BossAI::_JustEngagedWith(Unit* who)
 {
+    if (instance)
+    {
+        // bosses do not respawn, check only on enter combat
+        if (!instance->CheckRequiredBosses(_bossId, who ? who->ToPlayer() : nullptr))
+        {
+            EnterEvadeMode(EVADE_REASON_SEQUENCE_BREAK);
+            return;
+        }
+    }
+
     me->SetCombatPulseDelay(5);
     me->setActive(true);
     DoZoneInCombat();
@@ -692,15 +707,7 @@ void BossAI::_JustEngagedWith(Unit* who)
         }, 2s);
     }
     if (instance)
-    {
-        // bosses do not respawn, check only on enter combat
-        if (!instance->CheckRequiredBosses(_bossId, who ? who->ToPlayer() : nullptr))
-        {
-            EnterEvadeMode();
-            return;
-        }
         instance->SetBossState(_bossId, IN_PROGRESS);
-    }
 }
 
 void BossAI::_EnterEvadeMode(EvadeReason why)
@@ -881,6 +888,8 @@ WorldBossAI::WorldBossAI(Creature* creature) :
     summons(creature)
 {
 }
+
+WorldBossAI::~WorldBossAI() = default;
 
 void WorldBossAI::_Reset()
 {

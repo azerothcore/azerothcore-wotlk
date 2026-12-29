@@ -16,11 +16,13 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
+#include "WorldConfig.h"
 #include "utgarde_pinnacle.h"
 
 enum Misc

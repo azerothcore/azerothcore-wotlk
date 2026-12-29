@@ -22,6 +22,7 @@
 #include "QueryResult.h"
 #include "SpellMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldStateDefines.h"
 
 void CharacterDatabaseCleaner::CleanDatabase()

@@ -25,6 +25,7 @@
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Unit.h"
+#include <memory>
 
 enum SmartEscortState
 {
@@ -222,6 +223,9 @@ public:
     // Xinef
     void SetWPPauseTimer(uint32 time) { mWPPauseTimer = time; }
 
+    // the main spell stays set while the range mode is off (e.g. silenced or out of mana)
+    [[nodiscard]] bool IsRangedUnit() const override { return _mainSpellId != 0; }
+
     void DistancingEnded() override;
 
     bool IsMainSpellPrevented(SpellInfo const* spellInfo) const;
@@ -246,6 +250,7 @@ private:
     void UpdatePath(const uint32 diff);
     SmartScript mScript;
     WaypointPath const* mWayPoints;
+    std::shared_ptr<WaypointPath const> _sharedWayPoints; // keeps mWayPoints alive when the path is reloaded
     uint32 mEscortState;
     uint32 mCurrentWPID;
     bool mWPReached;

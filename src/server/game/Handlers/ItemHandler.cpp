@@ -27,8 +27,10 @@
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <cmath>
 
 void WorldSession::HandleSplitItemOpcode(WorldPackets::Item::SplitItem& packet)
@@ -85,20 +87,15 @@ void WorldSession::HandleSwapInvItemOpcode(WorldPackets::Item::SwapInventoryItem
         return;
     }
 
-    if (_player->IsBankPos(INVENTORY_SLOT_BAG_0, packet.SourceSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapInvItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
-    if (_player->IsBankPos(INVENTORY_SLOT_BAG_0, packet.DestinationSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapInvItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
     uint16 src = ((INVENTORY_SLOT_BAG_0 << 8) | packet.SourceSlot);
     uint16 dst = ((INVENTORY_SLOT_BAG_0 << 8) | packet.DestinationSlot);
+
+    if ((_player->IsBankPos(src) || _player->IsBankPos(dst)) && !CanUseBank())
+    {
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK,
+                                _player->GetItemByPos(src), _player->GetItemByPos(dst));
+        return;
+    }
 
     _player->SwapItem(src, dst);
 }
@@ -147,15 +144,10 @@ void WorldSession::HandleSwapItem(WorldPackets::Item::SwapItem& packet)
         return;
     }
 
-    if (_player->IsBankPos(packet.SourceBag, packet.SourceSlot) && !CanUseBank())
+    if ((_player->IsBankPos(src) || _player->IsBankPos(dst)) && !CanUseBank())
     {
-        //LOG_DEBUG("network", "WORLD: HandleSwapItem - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
-    if (_player->IsBankPos(packet.DestinationBag, packet.DestinationSlot) && !CanUseBank())
-    {
-        //LOG_DEBUG("network", "WORLD: HandleSwapItem - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK,
+                                _player->GetItemByPos(src), _player->GetItemByPos(dst));
         return;
     }
 
@@ -490,33 +482,15 @@ void WorldSession::HandleItemQuerySingleOpcode(WorldPacket& recvData)
 
         for (int s = 0; s < MAX_ITEM_PROTO_SPELLS; ++s)
         {
-            // use `item_template` or if not set then only use spell cooldowns; a category the item
-            // sets for its on-use spell is kept, as SpellHistory::GetCooldownDurations keeps it
-            SpellInfo const* spell = sSpellMgr->GetSpellInfo(pProto->Spells[s].SpellId);
-            if (spell)
+            // Send the item's own cooldown fields; the client falls back to Spell.dbc when a field is unset
+            if (sSpellMgr->GetSpellInfo(pProto->Spells[s].SpellId))
             {
-                bool db_data = pProto->Spells[s].SpellCooldown >= 0 || pProto->Spells[s].SpellCategoryCooldown >= 0;
-
                 queryData << pProto->Spells[s].SpellId;
                 queryData << pProto->Spells[s].SpellTrigger;
                 queryData << int32(pProto->Spells[s].SpellCharges);
-
-                if (db_data)
-                {
-                    queryData << uint32(pProto->Spells[s].SpellCooldown);
-                    queryData << uint32(pProto->Spells[s].SpellCategory);
-                    queryData << uint32(pProto->Spells[s].SpellCategoryCooldown);
-                }
-                else
-                {
-                    uint32 category = pProto->Spells[s].SpellCategory;
-                    if (!category || pProto->Spells[s].SpellTrigger != ITEM_SPELLTRIGGER_ON_USE)
-                        category = spell->GetCategory();
-
-                    queryData << uint32(spell->RecoveryTime);
-                    queryData << category;
-                    queryData << uint32(spell->CategoryRecoveryTime);
-                }
+                queryData << int32(pProto->Spells[s].SpellCooldown);
+                queryData << uint32(pProto->Spells[s].SpellCategory);
+                queryData << int32(pProto->Spells[s].SpellCategoryCooldown);
             }
             else
             {
@@ -719,13 +693,14 @@ void WorldSession::HandleSellItemOpcode(WorldPackets::Item::SellItem& packet)
                         }
 
                         uint32 dmultiplier = dcost->multiplier[ItemSubClassToDurabilityMultiplierId(pProto->Class, pProto->SubClass)];
-                        uint32 refund = uint32(std::ceil(LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod)));
 
-                        if (!refund)
-                            refund = 1;
+                        // Same rounding as the sell price the client shows: float, then half away from zero, min 1
+                        float const baseCost = float(
+                            LostDurability * dmultiplier * double(dQualitymodEntry->quality_mod));
+                        uint32 refund = std::max(uint32(double(baseCost) + 0.5), 1u);
 
-                        //starter items can cost more to refund than vendorprice
-                        if (refund > money)
+                        // starter items can cost more to refund than vendorprice
+                        if (refund >= money)
                             money = 1;
                         else
                             money -= refund;

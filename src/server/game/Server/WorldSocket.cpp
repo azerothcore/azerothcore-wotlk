@@ -32,8 +32,10 @@
 #include "ServerPktHeader.h"
 #include "TC9Sidecar.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
+#include <algorithm>
 #include <chrono>
 #include <list>
 #include <memory>
@@ -44,7 +46,10 @@ using boost::asio::ip::tcp;
 
 namespace
 {
-    constexpr std::size_t MIN_SERVER_PACKET_HEADER_SIZE = 4;
+    constexpr std::size_t ServerPacketWireSize(std::size_t payloadSize)
+    {
+        return payloadSize + (payloadSize > 0x7FFD ? 5u : 4u);
+    }
 
     // zlib allocates about 260 KB per stream, so it is kept between packets
     class DeflateStream
@@ -218,12 +223,13 @@ bool WorldSocket::Update()
     EncryptableAndCompressiblePacket* queued;
     if (_bufferQueue.Dequeue(queued))
     {
-        // Allocate buffer only when it's needed but not on every Update() call.
-        MessageBuffer buffer(_sendBufferSize);
+        // Allocate lazily after compression/header sizing so each flush buffer matches
+        // what is actually queued (capped at _sendBufferSize for multi-packet batches).
+        MessageBuffer buffer(0);
         std::size_t currentPacketSize;
         do
         {
-            _bufferQueueBytes.fetch_sub(queued->size() + MIN_SERVER_PACKET_HEADER_SIZE, std::memory_order_relaxed);
+            _bufferQueueBytes.fetch_sub(ServerPacketWireSize(queued->size()), std::memory_order_relaxed);
             queued->CompressIfNeeded();
             ServerPktHeader header(queued->size() + 2, queued->GetOpcode());
             if (queued->NeedsEncryption())
@@ -231,38 +237,32 @@ bool WorldSocket::Update()
 
             currentPacketSize = queued->size() + header.getHeaderLength();
 
-            if (buffer.GetRemainingSpace() < currentPacketSize && buffer.GetActiveSize() > 0)
+            if (buffer.GetRemainingSpace() < currentPacketSize)
             {
-                QueuePacket(std::move(buffer));
-                if (IsClosed())
+                if (buffer.GetActiveSize() > 0)
                 {
-                    delete queued;
-                    Cancel();
-                    return false;
+                    QueuePacket(std::move(buffer));
+                    if (IsClosed())
+                    {
+                        delete queued;
+                        Cancel();
+                        return false;
+                    }
                 }
 
-                buffer.Resize(_sendBufferSize);
+                std::size_t const bufferSize = (currentPacketSize > _sendBufferSize)
+                    ? currentPacketSize
+                    : std::min(currentPacketSize + GetBufferQueueBytes(), _sendBufferSize);
+                buffer = MessageBuffer(bufferSize);
             }
 
-            if (buffer.GetRemainingSpace() >= currentPacketSize)
-            {
-                buffer.Write(header.header, header.getHeaderLength());
-                if (!queued->empty())
-                    buffer.Write(queued->contents(), queued->size());
-            }
-            else    // Single packet larger than current buffer size
-            {
-                // Resize buffer to fit current packet
-                buffer.Resize(currentPacketSize);
+            // Grow future buffer cap to current packet size if still below limit
+            if (currentPacketSize > _sendBufferSize && currentPacketSize <= 65536)
+                _sendBufferSize = currentPacketSize;
 
-                // Grow future buffers to current packet size if still below limit
-                if (currentPacketSize <= 65536)
-                    _sendBufferSize = currentPacketSize;
-
-                buffer.Write(header.header, header.getHeaderLength());
-                if (!queued->empty())
-                    buffer.Write(queued->contents(), queued->size());
-            }
+            buffer.Write(header.header, header.getHeaderLength());
+            if (!queued->empty())
+                buffer.Write(queued->contents(), queued->size());
 
             delete queued;
         } while (_bufferQueue.Dequeue(queued));
@@ -606,7 +606,7 @@ void WorldSocket::SendPacket(WorldPacket const& packet)
         return;
 
     // Increment before enqueueing so Update() never subtracts before the packet is accounted for.
-    std::size_t const packetBytes = packet.size() + MIN_SERVER_PACKET_HEADER_SIZE;
+    std::size_t const packetBytes = ServerPacketWireSize(packet.size());
     if (_maxSendQueueBytes > 0)
     {
         std::size_t const prevBufferBytes = _bufferQueueBytes.fetch_add(packetBytes, std::memory_order_relaxed);
