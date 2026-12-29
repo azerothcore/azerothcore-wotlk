@@ -1205,8 +1205,6 @@ class spell_warl_drain_soul : public AuraScript
     {
         return ValidateSpellInfo(
         {
-            SPELL_WARLOCK_IMPROVED_DRAIN_SOUL_R1,
-            SPELL_WARLOCK_IMPROVED_DRAIN_SOUL_PROC,
             SPELL_WARLOCK_CREATE_SOULSHARD,
             SPELL_WARLOCK_GLYPH_OF_DRAIN_SOUL_AURA,
             SPELL_WARLOCK_GLYPH_OF_DRAIN_SOUL_PROC
@@ -1220,37 +1218,6 @@ class spell_warl_drain_soul : public AuraScript
         if (!(GetTargetApplication()->GetRemoveMode() == AURA_REMOVE_BY_DEATH && caster && target && caster->IsPlayer() && caster->ToPlayer()->isHonorOrXPTarget(target)))
         {
             PreventDefaultAction();
-        }
-    }
-
-    bool CheckProc(ProcEventInfo& eventInfo)
-    {
-        // Drain Soul's proc tries to happen each time the warlock lands a killing blow on a unit while channeling.
-        // Make sure that the dying unit is afflicted by the caster's Drain Soul debuff in order to avoid a false positive.
-
-        Unit* caster = GetCaster();
-        Unit* victim = eventInfo.GetProcTarget();
-
-        if (caster && victim)
-        {
-            return victim->GetAuraApplicationOfRankedSpell(SPELL_WARLOCK_DRAIN_SOUL_R1, caster->GetGUID()) != 0;
-        }
-
-        return false;
-    }
-
-    void HandleProc(AuraEffect const* aurEff, ProcEventInfo& eventInfo)
-    {
-        PreventDefaultAction();
-
-        if (Unit* caster = eventInfo.GetActor())
-        {
-            // Improved Drain Soul.
-            if (Aura const* impDrainSoul = caster->GetAuraOfRankedSpell(SPELL_WARLOCK_IMPROVED_DRAIN_SOUL_R1, caster->GetGUID()))
-            {
-                int32 amount = CalculatePct(caster->GetMaxPower(POWER_MANA), impDrainSoul->GetSpellInfo()->Effects[EFFECT_2].CalcValue());
-                caster->CastCustomSpell(SPELL_WARLOCK_IMPROVED_DRAIN_SOUL_PROC, SPELLVALUE_BASE_POINT0, amount, caster, true, nullptr, aurEff, caster->GetGUID());
-            }
         }
     }
 
@@ -1279,9 +1246,7 @@ class spell_warl_drain_soul : public AuraScript
     void Register() override
     {
         OnEffectRemove += AuraEffectRemoveFn(spell_warl_drain_soul::RemoveEffect, EFFECT_0, SPELL_AURA_CHANNEL_DEATH_ITEM, AURA_EFFECT_HANDLE_REAL);
-        DoCheckProc += AuraCheckProcFn(spell_warl_drain_soul::CheckProc);
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_warl_drain_soul::HandleTick, EFFECT_1, SPELL_AURA_PERIODIC_DAMAGE);
-        OnEffectProc += AuraEffectProcFn(spell_warl_drain_soul::HandleProc, EFFECT_2, SPELL_AURA_PROC_TRIGGER_SPELL);
     }
 };
 
@@ -1523,6 +1488,9 @@ class spell_warl_improved_drain_soul : public AuraScript
         // Make sure that dying unit is afflicted by the caster's Drain Soul debuff
         Unit* caster = eventInfo.GetActor();
         Unit* victim = eventInfo.GetActionTarget();
+        if (!caster || !victim)
+            return false;
+
         return victim->GetAuraApplicationOfRankedSpell(SPELL_WARLOCK_DRAIN_SOUL_R1, caster->GetGUID()) != nullptr;
     }
 
