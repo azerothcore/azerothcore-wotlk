@@ -51,6 +51,7 @@
 #include "Opcodes.h"
 #include "OutdoorPvP.h"
 #include "Pet.h"
+#include "PetitionMgr.h"
 #include "Player.h"
 #include "QueryHolder.h"
 #include "QuestDef.h"
@@ -4359,6 +4360,10 @@ void Player::UpdateEnchantTime(uint32 time)
 
 void Player::AddEnchantmentDurations(Item* item)
 {
+    // The duration of a charter's enchantment is its number of signatures
+    if (item->GetTemplate()->HasFlag(ITEM_FLAG_PETITION))
+        return;
+
     for (int x = 0; x < MAX_ENCHANTMENT_SLOT; ++x)
     {
         if (!item->GetEnchantmentId(EnchantmentSlot(x)))
@@ -6268,6 +6273,9 @@ Item* Player::_LoadItem(CharacterDatabaseTransaction trans, uint32 zoneId, uint3
                     }
                 }
             }
+
+            if (!remove && proto->HasFlag(ITEM_FLAG_PETITION))
+                sPetitionMgr->SyncCharterSignatures(item, this);
         }
         else
         {

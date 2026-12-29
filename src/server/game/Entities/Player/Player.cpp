@@ -59,6 +59,7 @@
 #include "GuildMgr.h"
 #include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
+#include "Item.h"
 #include "ItemRecovery.h"
 #include "LFGMgr.h"
 #include "Log.h"
@@ -10778,9 +10779,13 @@ void Player::RemovePetitionsAndSigns(ObjectGuid guid, uint32 type)
             itr->second.signatureMap.erase(signItr);
 
             // send update if charter owner in game
-            Player* owner = ObjectAccessor::FindConnectedPlayer(petition->ownerGuid);
-            if (owner)
+            if (Player* owner = ObjectAccessor::FindConnectedPlayer(petition->ownerGuid))
+            {
+                if (Item* item = owner->GetItemByGuid(petition->petitionGuid))
+                    sPetitionMgr->SyncCharterSignatures(item, owner);
+
                 owner->GetSession()->SendPetitionQueryOpcode(petition->petitionGuid);
+            }
         }
     }
 

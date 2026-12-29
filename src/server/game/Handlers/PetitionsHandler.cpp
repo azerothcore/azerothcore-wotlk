@@ -19,7 +19,9 @@
 #include "ArenaTeamMgr.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "Item.h"
 #include "Log.h"
+#include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "PetitionMgr.h"
@@ -544,14 +546,14 @@ void WorldSession::HandlePetitionSignOpcode(WorldPacket& recvData)
     // close at signer side
     SendPacket(&data);
 
-    // update signs count on charter, required testing...
-    //Item* item = _player->GetItemByGuid(petitionguid));
-    //if (item)
-    //    item->SetUInt32Value(ITEM_FIELD_ENCHANTMENT_1_1+1, signs);
-
     // update for owner if online
     if (Player* owner = ObjectAccessor::FindConnectedPlayer(petition->ownerGuid))
+    {
+        if (Item* item = owner->GetItemByGuid(petitionGuid))
+            sPetitionMgr->SyncCharterSignatures(item, owner);
+
         owner->SendDirectMessage(&data);
+    }
 }
 
 void WorldSession::HandlePetitionDeclineOpcode(WorldPacket& recvData)
