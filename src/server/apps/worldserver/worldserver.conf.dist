@@ -374,8 +374,10 @@ Network.OutKBuff = -1
 
 #
 #    Network.OutUBuff
-#        Description: Amount of memory (in bytes) reserved initially in the user space per
-#                     connection for output buffering.
+#        Description: Size (in bytes) of the output buffer in the user space per connection.
+#                     It grows to fit a larger packet, up to 65536. Above 4096, less may be
+#                     allocated when little is queued. The network does not start with
+#                     0 or less.
 #         Default:    4096
 
 Network.OutUBuff = 4096
