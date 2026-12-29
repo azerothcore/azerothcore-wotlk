@@ -1337,8 +1337,6 @@ void Player::UpdateHonorFields()
             SetUInt32Value(PLAYER_FIELD_YESTERDAY_CONTRIBUTION,
                            GetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION));
 
-            // this is the first update today, reset today's contribution
-            SetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, 0);
             SetUInt32Value(PLAYER_FIELD_KILLS, MAKE_PAIR32(0, kills_today));
         }
         else
@@ -1347,6 +1345,9 @@ void Player::UpdateHonorFields()
             SetUInt32Value(PLAYER_FIELD_YESTERDAY_CONTRIBUTION, 0);
             SetUInt32Value(PLAYER_FIELD_KILLS, 0);
         }
+
+        // this is the first update today, reset today's contribution
+        SetUInt32Value(PLAYER_FIELD_TODAY_CONTRIBUTION, 0);
     }
 
     m_lastHonorUpdateTime = now;
