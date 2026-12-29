@@ -3416,12 +3416,19 @@ void AuraEffect::HandleAuraModStalked(AuraApplication const* aurApp, uint8 mode,
 
     // used by spells: Hunter's Mark, Mind Vision, Syndicate Tracker (MURP) DND
     if (apply)
-        target->SetDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+    {
+        if (target->HasDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT))
+            target->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
+        else
+            target->SetDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+    }
     else
     {
         // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
         if (!target->HasAuraType(GetAuraType()))
             target->RemoveDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+        else
+            target->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
     }
 
     // call functions which may have additional effects after chainging state of unit
