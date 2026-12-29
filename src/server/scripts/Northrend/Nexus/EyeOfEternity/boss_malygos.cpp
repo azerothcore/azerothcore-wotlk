@@ -232,6 +232,9 @@ enum MalygosLightOverrides
     LIGHT_OBSCURE_ARCANE_RUNES       = 1825,
 };
 
+// As sniffed, the raw value of every light change in the fight
+constexpr Milliseconds LightFadeInTime = 5ms;
+
 struct boss_malygos : public BossAI
 {
     boss_malygos(Creature* creature) : BossAI(creature, DATA_MALYGOS)
@@ -356,10 +359,10 @@ struct boss_malygos : public BossAI
             events.RescheduleEvent(EVENT_VORTEX_LAND_1, 450ms, 1);
             break;
         case MI_POINT_CENTER_AIR_PH_2:
-            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_ARCANE_RUNES, 5s);
+            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_ARCANE_RUNES, LightFadeInTime);
             break;
         case MI_POINT_START_PH_3:
-            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_SPACE, 1s);
+            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_SPACE, LightFadeInTime);
             events.RescheduleEvent(EVENT_DESTROY_PLATFORM_0, 4400ms, 1);
             break;
         }
@@ -792,7 +795,7 @@ struct boss_malygos : public BossAI
             SetInvincibility(false);
             DoCastSelf(SPELL_CLEAR_ALL_DEBUFFS, true);
             DoCastSelf(SPELL_IMMUNE_CURSES, true);
-            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_ARCANE_RUNES, 1s);
+            me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_OBSCURE_ARCANE_RUNES, LightFadeInTime);
             me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
             me->SetUnitFlag(UNIT_FLAG_PACIFIED);
             if (Unit* target = me->GetVictim())
@@ -870,9 +873,16 @@ struct boss_malygos : public BossAI
         // As sniffed: unrooted, then gravity back on
         me->SetControlled(false, UNIT_STATE_ROOT);
         me->SetDisableGravity(false);
-        // Not sniffed: the 3.3.5 client does not drop the corpse by itself. Without the falling movement flag,
-        // so that he keeps his death animation
-        me->GetMotionMaster()->MoveFall();
+        // Not sniffed: the 3.3.5 client does not drop the corpse by itself. A fall sent with the death makes it lie as
+        // if on the ground, so he goes down as a flier, once his death animation has started
+        me->m_Events.AddEventAtOffset([this]
+        {
+            Movement::MoveSplineInit init(me);
+            init.MoveTo(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() - 160.0f);
+            init.SetFly();
+            init.SetVelocity(40.0f);
+            init.Launch();
+        }, 500ms);
         me->DespawnOrUnsummon(4s);
     }
 
@@ -921,7 +931,7 @@ struct boss_malygos : public BossAI
         summons.DespawnEntry(NPC_HOVER_DISK);
         summons.DespawnEntry(NPC_HOVER_DISK_NEXUS_LORD);
         Talk(SAY_END_P2);
-        me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_CHANGE_DIMENSIONS, 2s);
+        me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_CHANGE_DIMENSIONS, LightFadeInTime);
         events.RescheduleEvent(EVENT_END_PHASE_2, 100ms, 1);
     }
 
@@ -995,7 +1005,7 @@ struct boss_malygos : public BossAI
     {
         DropVortexPlayers();
         me->SetDisableGravity(true);
-        me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_GET_DEFAULT_FOR_MAP, 1s);
+        me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_GET_DEFAULT_FOR_MAP, 1ms);
 
         me->SetControlled(false, UNIT_STATE_ROOT);
         ScriptedAI::EnterEvadeMode(why);
