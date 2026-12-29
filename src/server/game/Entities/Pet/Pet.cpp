@@ -1651,7 +1651,7 @@ void Pet::_SaveAuras(CharacterDatabaseTransaction trans)
             continue;
 
         Aura* aura = itr->second;
-        if (aura->GetDuration() < 60 * IN_MILLISECONDS)
+        if (aura->IsExpired() || (!aura->IsPermanent() && aura->GetDuration() < 60 * IN_MILLISECONDS))
             continue;
 
         // dont save infinite negative auras! (lavas, transformations etc)
