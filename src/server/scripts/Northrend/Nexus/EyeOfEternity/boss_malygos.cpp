@@ -93,6 +93,8 @@ enum MalygosSpells
     SPELL_SURGE_OF_POWER_WARN_SELECTOR_25 = 60939,
 
     SPELL_RIDE_RED_DRAGON_BUDDY         = 56071,
+    SPELL_SKYTALON_FLIGHT               = 60534,
+    SPELL_GEAR_SCALING                  = 66668,
 
     SPELL_STATIC_FIELD_MAIN             = 57430,
     SPELL_STATIC_FIELD_SUMMON           = 57431,
@@ -1320,9 +1322,24 @@ struct npc_alexstrasza : public ScriptedAI
 
 struct npc_eoe_wyrmrest_skytalon : public VehicleAI
 {
-    npc_eoe_wyrmrest_skytalon(Creature* creature) : VehicleAI(creature)
+    npc_eoe_wyrmrest_skytalon(Creature* creature) : VehicleAI(creature), _energyTimer(0)
     {
         me->SetAnimTier(AnimTier::Fly);
+        // Energy comes back smoothly, 10 per second as sniffed, not in the creature's 2 s steps
+        me->SetRegeneratingPower(false);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _energyTimer += diff;
+        if (uint32 const gain = _energyTimer / 100)
+        {
+            _energyTimer %= 100;
+            if (me->GetPower(POWER_ENERGY) < me->GetMaxPower(POWER_ENERGY))
+                me->ModifyPower(POWER_ENERGY, int32(gain));
+        }
+
+        VehicleAI::UpdateAI(diff);
     }
 
     void IsSummonedBy(WorldObject* summoner) override
@@ -1343,11 +1360,28 @@ struct npc_eoe_wyrmrest_skytalon : public VehicleAI
         {
             me->SetDisableGravity(false);
             me->SendMovementFlagUpdate();
+
+            // As sniffed: the drake's Flight (triple flight speed) and the rider's Gear Scaling
+            DoCastSelf(SPELL_SKYTALON_FLIGHT, true);
+            if (pass && pass->IsPlayer())
+                pass->CastSpell(me, SPELL_GEAR_SCALING, true);
         }
         else if (pass && pass->IsPlayer() && me->IsAlive())
         {
-            me->SetDisplayId(11686); // prevents nasty falling animation at despawn
-            me->DespawnOrUnsummon(1ms);
+            // Left alone, it flies 30 yd forward and up after 0.4 s and is removed 2 s after its rider left
+            me->SetDisableGravity(true);
+            me->SendMovementFlagUpdate();
+            me->m_Events.AddEventAtOffset([this]
+            {
+                float const dist = 21.21f;
+                Movement::MoveSplineInit init(me);
+                init.MoveTo(me->GetPositionX() + std::cos(me->GetOrientation()) * dist,
+                    me->GetPositionY() + std::sin(me->GetOrientation()) * dist, me->GetPositionZ() + dist);
+                init.SetFly();
+                init.SetVelocity(30.0f);
+                init.Launch();
+            }, 400ms);
+            me->DespawnOrUnsummon(2s);
         }
     }
 
@@ -1356,6 +1390,9 @@ struct npc_eoe_wyrmrest_skytalon : public VehicleAI
         me->SetDisplayId(11686); // prevents nasty falling animation at despawn
         me->DespawnOrUnsummon(1ms);
     }
+
+private:
+    uint32 _energyTimer;
 };
 
 // 56046 - Portal Beam

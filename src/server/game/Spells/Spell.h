@@ -706,6 +706,7 @@ public:
     bool m_referencedFromCurrentSpell;                  // mark as references to prevent deleted and access by dead pointers
     bool m_executedCurrently;                           // mark as executed to prevent deleted and access by dead pointers
     bool m_needComboPoints;
+    int8 m_launchComboPoints;                           // taken at the cast by a traveling finisher (-1: none)
     uint8 m_applyMultiplierMask;
     float m_damageMultipliers[3];
 

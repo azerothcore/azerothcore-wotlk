@@ -734,6 +734,7 @@ Spell::Spell(WorldObject* caster, SpellInfo const* info, TriggerCastFlags trigge
     m_referencedFromCurrentSpell = false;
     m_executedCurrently = false;
     m_needComboPoints = m_spellInfo->NeedsComboPoints();
+    m_launchComboPoints = -1;
     m_comboPointGain = 0;
     m_comboTarget = nullptr;
     m_delayStart = 0;
@@ -3519,6 +3520,15 @@ SpellMissInfo Spell::DoSpellHitOnUnit(Unit* unit, uint32 effectMask, bool scaleA
 
             // Now Reduce spell duration using data received at spell hit
             int32 duration = m_spellAura->GetMaxDuration();
+
+            // The combo points a traveling finisher took at its cast set its duration
+            if (m_launchComboPoints > 0 && m_originalCaster && aurSpellInfo->GetDuration() != -1)
+            {
+                duration = m_originalCaster->CalcSpellDuration(aurSpellInfo, m_launchComboPoints);
+                sScriptMgr->OnCalcMaxDuration(m_spellAura, duration);
+                if (Player* modOwner = m_originalCaster->GetSpellModOwner())
+                    modOwner->ApplySpellMod(aurSpellInfo->Id, SPELLMOD_DURATION, duration);
+            }
             if (m_originalCaster)
                 diminishTarget->ApplyDiminishingToDuration(m_diminishGroup, duration, m_originalCaster, m_diminishLevel,
                     limitduration);
@@ -4423,6 +4433,21 @@ void Spell::_cast(bool skipCheck)
         m_immediateHandled = false;
         m_spellState = SPELL_STATE_DELAYED;
         SetDelayStart(0);
+
+        // A traveling finisher takes its combo points at the cast, so new ones built while it flies are kept; its
+        // aura still lasts as long as the points it was cast with give. A main target that already missed keeps them.
+        if (m_needComboPoints && unitCaster)
+        {
+            ObjectGuid const comboTargetGUID = m_targets.GetUnitTargetGUID();
+            auto itr = std::find_if(m_UniqueTargetInfo.begin(), m_UniqueTargetInfo.end(),
+                [comboTargetGUID](TargetInfo const& info) { return info.targetGUID == comboTargetGUID; });
+            if (itr == m_UniqueTargetInfo.end() || itr->missCondition == SPELL_MISS_NONE)
+            {
+                m_launchComboPoints = int8(unitCaster->GetComboPoints());
+                unitCaster->ClearComboPoints();
+                m_needComboPoints = false;
+            }
+        }
 
         if (unitCaster && unitCaster->HasUnitState(UNIT_STATE_CASTING) && !unitCaster->IsNonMeleeSpellCast(false, false, true))
             unitCaster->ClearUnitState(UNIT_STATE_CASTING);

@@ -19,3 +19,7 @@ INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry
 -- Alexstrasza the Life-Binder (Entry 31253, GUID 132302)
 -- Invisible stand-in at the platform center that destroys the platform
 UPDATE `creature` SET `position_x` = 754.255, `position_y` = 1301.72, `position_z` = 266.25336, `orientation` = 1.239183783531188964, `VerifiedBuild` = 48019, `CreateObject` = 1 WHERE (`guid` = 132302) AND (`id` = 31253);
+
+-- Wyrmrest Skytalon (Entry 30161, 31752)
+-- Walk and run 20 yd/s in both sizes
+UPDATE `creature_template` SET `speed_walk` = 8, `speed_run` = 2.85714 WHERE (`entry` IN (30161, 31752));

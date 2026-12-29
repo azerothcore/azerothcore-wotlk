@@ -785,7 +785,8 @@ public:
     // Spell calculations usable by any WorldObject caster. Unit-specific
     // bonuses apply when the caster is (or is owned by) a Unit.
     int32 CalculateSpellDamage(Unit const* target, SpellInfo const* spellProto, uint8 effect_index, int32 const* basePoints = nullptr) const;
-    int32 CalcSpellDuration(SpellInfo const* spellProto) const;
+    // comboPointsUsed: the combo points to count (-1: the caster's current ones)
+    int32 CalcSpellDuration(SpellInfo const* spellProto, int8 comboPointsUsed = -1) const;
     int32 ModSpellDuration(SpellInfo const* spellProto, Unit const* target, int32 duration, bool positive, uint32 effectMask) const;
     void ModSpellCastTime(SpellInfo const* spellProto, int32& castTime, Spell* spell = nullptr) const;
 

@@ -3413,10 +3413,12 @@ int32 WorldObject::CalculateSpellDamage(Unit const* target, SpellInfo const* spe
     return spellProto->Effects[effect_index].CalcValue(this, basePoints, target);
 }
 
-int32 WorldObject::CalcSpellDuration(SpellInfo const* spellProto) const
+int32 WorldObject::CalcSpellDuration(SpellInfo const* spellProto, int8 comboPointsUsed /*= -1*/) const
 {
     uint8 comboPoints = 0;
-    if (Unit const* unitCaster = ToUnit())
+    if (comboPointsUsed >= 0)
+        comboPoints = uint8(comboPointsUsed);
+    else if (Unit const* unitCaster = ToUnit())
         comboPoints = unitCaster->GetComboPoints();
 
     int32 minduration = spellProto->GetDuration();
