@@ -6088,6 +6088,16 @@ void Player::SendMessageToSet(WorldPacket const* data, Player const* skipped_rcv
     notifier.Visit(GetObjectVisibilityContainer().GetVisiblePlayersMap());
 }
 
+bool Player::HasBroadcastRecipients(Player const* skipped_rcvr) const
+{
+    // Player::SendMessageToSet(data, skipped_rcvr) always sends directly to this player when skipped_rcvr != this
+    // (e.g., Mind Control where the controller is moving another player).
+    if (skipped_rcvr != this)
+        return true;
+
+    return WorldObject::HasBroadcastRecipients(skipped_rcvr);
+}
+
 void Player::SendDirectMessage(WorldPacket const* data) const
 {
     m_session->SendPacket(data);

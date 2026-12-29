@@ -2069,6 +2069,7 @@ public:
     void SendMessageToSet(WorldPacket const* data, bool self) const override;
     void SendMessageToSetInRange(WorldPacket const* data, float dist, bool self) const override;
     void SendMessageToSet(WorldPacket const* data, Player const* skipped_rcvr) const override;
+    [[nodiscard]] bool HasBroadcastRecipients(Player const* skipped_rcvr) const override;
     void SendTeleportAckPacket();
 
     [[nodiscard]] Corpse* GetCorpse() const;

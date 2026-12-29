@@ -51,6 +51,7 @@
 #include "Totem.h"
 #include "TotemAI.h"
 #include "Transport.h"
+#include "Unit.h"
 #include "UpdateData.h"
 #include "UpdateFieldFlags.h"
 #include "UpdateMask.h"
@@ -75,6 +76,18 @@ constexpr float VisibilityDistances[AsUnderlyingType(VisibilityDistanceType::Max
     VISIBILITY_DISTANCE_GIGANTIC,
     VISIBILITY_DISTANCE_INFINITE
 };
+
+namespace
+{
+    inline void InvalidateUnitCollisionCacheIfNeeded(Object* obj, uint16 index, uint32 oldval, uint32 newval)
+    {
+        if (index == OBJECT_FIELD_SCALE_X || index == UNIT_FIELD_COMBATREACH ||
+            index == UNIT_FIELD_NATIVEDISPLAYID || index == UNIT_FIELD_MOUNTDISPLAYID ||
+            (index == UNIT_FIELD_FLAGS && ((oldval ^ newval) & UNIT_FLAG_MOUNT)))
+            if (Unit* unit = obj->ToUnit())
+                unit->InvalidateCollisionCache();
+    }
+}
 
 Object::Object()
 {
@@ -648,6 +661,9 @@ bool Object::_LoadIntoDataField(std::string const& data, uint32 startOffset, uin
         _changesMask.SetBit(startOffset + index);
     }
 
+    if (Unit* unit = ToUnit())
+        unit->InvalidateCollisionCache();
+
     return true;
 }
 
@@ -657,8 +673,11 @@ void Object::SetInt32Value(uint16 index, int32 value)
 
     if (m_int32Values[index] != value)
     {
+        uint32 const oldval = static_cast<uint32>(m_int32Values[index]);
         m_int32Values[index] = value;
         _changesMask.SetBit(index);
+
+        InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, static_cast<uint32>(value));
 
         AddToObjectUpdateIfNeeded();
     }
@@ -670,8 +689,11 @@ void Object::SetUInt32Value(uint16 index, uint32 value)
 
     if (m_uint32Values[index] != value)
     {
+        uint32 const oldval = m_uint32Values[index];
         m_uint32Values[index] = value;
         _changesMask.SetBit(index);
+
+        InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, value);
 
         AddToObjectUpdateIfNeeded();
     }
@@ -681,8 +703,11 @@ void Object::UpdateUInt32Value(uint16 index, uint32 value)
 {
     ASSERT(index < m_valuesCount || PrintIndexError(index, true));
 
+    uint32 const oldval = m_uint32Values[index];
     m_uint32Values[index] = value;
     _changesMask.SetBit(index);
+
+    InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, value);
 }
 
 void Object::SetUInt64Value(uint16 index, uint64 value)
@@ -759,6 +784,10 @@ void Object::SetFloatValue(uint16 index, float value)
     {
         m_floatValues[index] = value;
         _changesMask.SetBit(index);
+
+        if (index == OBJECT_FIELD_SCALE_X || index == UNIT_FIELD_COMBATREACH)
+            if (Unit* unit = ToUnit())
+                unit->InvalidateCollisionCache();
 
         AddToObjectUpdateIfNeeded();
     }
@@ -863,6 +892,8 @@ void Object::SetFlag(uint16 index, uint32 newFlag)
         m_uint32Values[index] = newval;
         _changesMask.SetBit(index);
 
+        InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, newval);
+
         AddToObjectUpdateIfNeeded();
     }
 }
@@ -879,6 +910,8 @@ void Object::RemoveFlag(uint16 index, uint32 oldFlag)
     {
         m_uint32Values[index] = newval;
         _changesMask.SetBit(index);
+
+        InvalidateUnitCollisionCacheIfNeeded(this, index, oldval, newval);
 
         AddToObjectUpdateIfNeeded();
     }
@@ -1082,7 +1115,7 @@ void MovementInfo::OutDebug()
 }
 
 WorldObject::WorldObject() : WorldLocation(),
-    LastUsedScriptID(0), m_name(""), m_isActive(false), _visibilityDistanceOverrideType(VisibilityDistanceType::Normal), m_zoneScript(nullptr),
+    LastUsedScriptID(0), m_name(""), m_isActive(false), _visibilityDistanceOverrideType(VisibilityDistanceType::Normal), _lastPositionDataPhaseMask(0), m_zoneScript(nullptr),
     _zoneId(0), _areaId(0), _floorZ(INVALID_HEIGHT), _outdoors(false), _liquidData(), _updatePositionData(false), m_transport(nullptr),
     m_currMap(nullptr), _heartbeatTimer(HEARTBEAT_INTERVAL), m_InstanceId(0), m_phaseMask(PHASEMASK_NORMAL), m_useCombinedPhases(true),
     m_notifyflags(0), m_executed_notifies(0), _objectVisibilityContainer(this)
@@ -1195,18 +1228,19 @@ void WorldObject::_Create(ObjectGuid::LowType guidlow, HighGuid guidhigh, uint32
     SetPhaseMask(phaseMask, false);
 }
 
-void WorldObject::SetPositionDataUpdate()
+void WorldObject::SetPositionDataUpdate(bool updateCharmed /*= true*/)
 {
     _updatePositionData = true;
 
     // Calls immediately for charmed units
-    if (IsCreature() && ToUnit()->IsCharmedOwnedByPlayerOrPlayer())
+    if (updateCharmed && IsCreature() && ToUnit()->IsCharmedOwnedByPlayerOrPlayer())
         UpdatePositionData();
 }
 
 void WorldObject::UpdatePositionData()
 {
     _updatePositionData = false;
+    _lastPositionDataPhaseMask = GetPhaseMask();
 
     PositionFullTerrainStatus data;
     GetMap()->GetFullTerrainStatusForPosition(GetPhaseMask(), GetPositionX(), GetPositionY(), GetPositionZ(), GetCollisionHeight(), data);
@@ -2212,6 +2246,18 @@ void WorldObject::SendMessageToSet(WorldPacket const* data, Player const* skippe
 {
     Acore::MessageDistDeliverer notifier(this, data, 0.0f, Acore::TeamFilter::All, skipped_rcvr);
     notifier.Visit(GetObjectVisibilityContainer().GetVisiblePlayersMap());
+}
+
+bool WorldObject::HasBroadcastRecipients(Player const* skipped_rcvr) const
+{
+    VisiblePlayersMap const& visiblePlayers = GetObjectVisibilityContainer().GetVisiblePlayersMap();
+    if (visiblePlayers.empty())
+        return false;
+
+    if (visiblePlayers.size() == 1 && visiblePlayers.begin()->second == skipped_rcvr)
+        return false;
+
+    return true;
 }
 
 void WorldObject::SendObjectDeSpawnAnim(ObjectGuid guid)

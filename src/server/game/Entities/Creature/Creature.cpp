@@ -64,8 +64,8 @@
 #include "GridNotifiersImpl.h"
 
 // How far (yards, squared) a wandering creature may travel between refreshes of its swim / fly / hover
-// movement flags. Combat / cell-change / zone-wide-visible creatures refresh immediately in
-// Map::CreatureRelocation() and never use this.
+// movement flags. Combat, evading, and player-charmed/owned creatures use a tighter 1-yard spline
+// cadence in Map::CreatureRelocation(); cell-change and zone-wide-visible creatures refresh immediately.
 constexpr float CREATURE_MOVEMENT_FLAGS_REFRESH_DIST_SQ = 2.0f * 2.0f;
 
 CreatureMovementData::CreatureMovementData() : Ground(CreatureGroundMovementType::Run), Flight(CreatureFlightMovementType::None),
@@ -786,14 +786,13 @@ void Creature::Update(uint32 diff)
                 break;
 
             // Swim / fly / hover flags are only refreshed inside UpdatePositionData(), which
-            // Map::CreatureRelocation() throttles for a plain wandering creature. Drive them here: as
-            // soon as it comes to rest, or once it has moved far enough that its liquid / floor state
-            // could have changed. (Creatures in combat, changing grid cell, or zone-wide visible
-            // re-derive immediately in CreatureRelocation and never reach this.)
+            // Map::CreatureRelocation() throttles while a creature moves on a spline. Drive them
+            // here: as soon as it comes to rest, or once it has moved far enough that its liquid /
+            // floor state could have changed.
             if (IsPositionDataUpdatePending() &&
                 (!isMoving() || GetExactDistSq(LastMovementFlagsPos) >= CREATURE_MOVEMENT_FLAGS_REFRESH_DIST_SQ))
             {
-                UpdatePositionData(); // -> ProcessTerrainStatusUpdate() -> UpdateMovementFlags() re-baselines m_lastMovementFlagsPos
+                UpdatePositionData(); // -> ProcessTerrainStatusUpdate() -> UpdateMovementFlags() re-baselines LastMovementFlagsPos
             }
 
             GetThreatMgr().Update(diff);
@@ -3541,8 +3540,8 @@ float Creature::GetAggroRange(Unit const* target) const
 
 void Creature::UpdateMovementFlags()
 {
-    // Track where the flags were last evaluated - Creature::Update() uses this as the throttle
-    // baseline for a wandering creature (see Map::CreatureRelocation).
+    // Track where the flags were last evaluated - Map::CreatureRelocation() and Creature::Update()
+    // use this as the distance throttle baseline for swim / fly / hover refreshes.
     LastMovementFlagsPos.Relocate(GetPositionX(), GetPositionY(), GetPositionZ());
 
     // Do not update movement flags if creature is controlled by a player (charm/vehicle)
