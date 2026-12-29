@@ -19,6 +19,7 @@
 #include "PlayerScript.h"
 #include "QueryResult.h"
 #include "ServerMailMgr.h"
+#include "WorldSession.h"
 
 class ServerMailReward : public PlayerScript
 {

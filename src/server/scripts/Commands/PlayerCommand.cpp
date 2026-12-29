@@ -16,6 +16,7 @@
  */
 
 #include "PlayerCommand.h"
+#include "DBCStores.h"
 #include "Group.h"
 #include "InstanceSaveMgr.h"
 #include "Language.h"

@@ -21,6 +21,7 @@
 #include "ObjectGuid.h"
 #include "Packet.h"
 #include "Weather.h"
+#include <string>
 
 enum WeatherState : uint32;
 
@@ -280,6 +281,17 @@ namespace WorldPackets
             WorldPacket const* Write() override;
 
             bool FreeSpirit = false; // The spirit was still in the body and got released
+        };
+
+        class DefenseMessage final : public ServerPacket
+        {
+        public:
+            DefenseMessage() : ServerPacket(SMSG_DEFENSE_MESSAGE, 4 + 4 + 64) {}
+
+            WorldPacket const* Write() override;
+
+            uint32 ZoneID = 0;
+            std::string MessageText;
         };
     }
 }

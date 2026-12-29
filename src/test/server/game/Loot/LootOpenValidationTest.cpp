@@ -40,18 +40,30 @@ public:
 
     void OnPacketSent(WorldSession* session, WorldPacket const& packet) override
     {
-        if (!Capturing || session != Session || packet.GetOpcode() != SMSG_LOOT_RESPONSE)
+        if (!Capturing || session != Session)
             return;
 
-        WorldPacket copy(packet);
-        ObjectGuid guid;
-        uint8 lootType = 0;
-        copy >> guid >> lootType;
-        uint8 error = 0;
-        if (lootType == LOOT_NONE && copy.rpos() < copy.size())
-            copy >> error;
+        if (packet.GetOpcode() == SMSG_LOOT_RESPONSE)
+        {
+            WorldPacket copy(packet);
+            ObjectGuid guid;
+            uint8 lootType = 0;
+            copy >> guid >> lootType;
+            uint8 error = 0;
+            if (lootType == LOOT_NONE && copy.rpos() < copy.size())
+                copy >> error;
 
-        Responses.push_back({ guid, lootType, error });
+            Responses.push_back({ guid, lootType, error });
+        }
+        else if (packet.GetOpcode() == SMSG_LOOT_RELEASE_RESPONSE)
+        {
+            WorldPacket copy(packet);
+            ObjectGuid guid;
+            uint8 released = 0;
+            copy >> guid >> released;
+            if (released)
+                Releases.push_back(guid);
+        }
     }
 
     static void EnsureRegistered()
@@ -64,6 +76,7 @@ public:
     inline static WorldSession* Session = nullptr;
     inline static bool Capturing = false;
     inline static std::vector<LootResponseEvent> Responses;
+    inline static std::vector<ObjectGuid> Releases;
 };
 
 class LootOpenValidationTest : public IntegrationTestFixture
@@ -94,6 +107,7 @@ protected:
 
         LootOpenPacketCapture::Session = Looter->GetSession();
         LootOpenPacketCapture::Responses.clear();
+        LootOpenPacketCapture::Releases.clear();
         LootOpenPacketCapture::Capturing = true;
     }
 
@@ -102,6 +116,7 @@ protected:
         LootOpenPacketCapture::Capturing = false;
         LootOpenPacketCapture::Session = nullptr;
         LootOpenPacketCapture::Responses.clear();
+        LootOpenPacketCapture::Releases.clear();
 
         Looter->m_mover = Looter;
         Corpse->loot.clear();
@@ -140,6 +155,19 @@ TEST_F(LootOpenValidationTest, StunnedPlayerReceivesLootErrorStunned)
 }
 
 // cppcheck-suppress syntaxError
+TEST_F(LootOpenValidationTest, DeadPlayerReceivesLootRelease)
+{
+    Looter->setDeathState(DeathState::Dead);
+
+    SendOpenLoot();
+
+    EXPECT_TRUE(Looter->GetLootGUID().IsEmpty());
+    EXPECT_TRUE(LootOpenPacketCapture::Responses.empty());
+    ASSERT_EQ(LootOpenPacketCapture::Releases.size(), 1u);
+    EXPECT_EQ(LootOpenPacketCapture::Releases[0], Corpse->GetGUID());
+}
+
+// cppcheck-suppress syntaxError
 TEST_F(LootOpenValidationTest, CharmedPlayerCannotOpenLoot)
 {
     Looter->SetGuidValue(UNIT_FIELD_CHARMEDBY, OtherUnit->GetGUID());
@@ -148,6 +176,8 @@ TEST_F(LootOpenValidationTest, CharmedPlayerCannotOpenLoot)
 
     EXPECT_TRUE(Looter->GetLootGUID().IsEmpty());
     EXPECT_TRUE(LootOpenPacketCapture::Responses.empty());
+    ASSERT_EQ(LootOpenPacketCapture::Releases.size(), 1u);
+    EXPECT_EQ(LootOpenPacketCapture::Releases[0], Corpse->GetGUID());
 }
 
 // cppcheck-suppress syntaxError
@@ -159,6 +189,8 @@ TEST_F(LootOpenValidationTest, NonActiveMoverCannotOpenLoot)
 
     EXPECT_TRUE(Looter->GetLootGUID().IsEmpty());
     EXPECT_TRUE(LootOpenPacketCapture::Responses.empty());
+    ASSERT_EQ(LootOpenPacketCapture::Releases.size(), 1u);
+    EXPECT_EQ(LootOpenPacketCapture::Releases[0], Corpse->GetGUID());
 }
 
 // cppcheck-suppress syntaxError
@@ -170,6 +202,8 @@ TEST_F(LootOpenValidationTest, FearedPlayerCannotOpenLoot)
 
     EXPECT_TRUE(Looter->GetLootGUID().IsEmpty());
     EXPECT_TRUE(LootOpenPacketCapture::Responses.empty());
+    ASSERT_EQ(LootOpenPacketCapture::Releases.size(), 1u);
+    EXPECT_EQ(LootOpenPacketCapture::Releases[0], Corpse->GetGUID());
 }
 
 // cppcheck-suppress syntaxError
@@ -181,6 +215,8 @@ TEST_F(LootOpenValidationTest, ConfusedPlayerCannotOpenLoot)
 
     EXPECT_TRUE(Looter->GetLootGUID().IsEmpty());
     EXPECT_TRUE(LootOpenPacketCapture::Responses.empty());
+    ASSERT_EQ(LootOpenPacketCapture::Releases.size(), 1u);
+    EXPECT_EQ(LootOpenPacketCapture::Releases[0], Corpse->GetGUID());
 }
 
 // cppcheck-suppress syntaxError
@@ -192,6 +228,8 @@ TEST_F(LootOpenValidationTest, FallingFlagPlayerCannotOpenLoot)
 
     EXPECT_TRUE(Looter->GetLootGUID().IsEmpty());
     EXPECT_TRUE(LootOpenPacketCapture::Responses.empty());
+    ASSERT_EQ(LootOpenPacketCapture::Releases.size(), 1u);
+    EXPECT_EQ(LootOpenPacketCapture::Releases[0], Corpse->GetGUID());
 }
 
 // cppcheck-suppress syntaxError
@@ -203,6 +241,8 @@ TEST_F(LootOpenValidationTest, FallingFarFlagPlayerCannotOpenLoot)
 
     EXPECT_TRUE(Looter->GetLootGUID().IsEmpty());
     EXPECT_TRUE(LootOpenPacketCapture::Responses.empty());
+    ASSERT_EQ(LootOpenPacketCapture::Releases.size(), 1u);
+    EXPECT_EQ(LootOpenPacketCapture::Releases[0], Corpse->GetGUID());
 }
 
 // cppcheck-suppress syntaxError

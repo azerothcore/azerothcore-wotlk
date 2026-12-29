@@ -18,6 +18,7 @@
 #include "ArenaTeam.h"
 #include "ArenaTeamMgr.h"
 #include "BattlegroundMgr.h"
+#include "CharacterCache.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"

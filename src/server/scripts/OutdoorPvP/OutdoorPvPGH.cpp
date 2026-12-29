@@ -17,6 +17,7 @@
 
 #include "OutdoorPvPGH.h"
 #include "GameEventMgr.h"
+#include "GameObject.h"
 #include "MapMgr.h"
 #include "OutdoorPvPMgr.h"
 #include "OutdoorPvPScript.h"

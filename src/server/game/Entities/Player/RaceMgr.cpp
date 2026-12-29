@@ -18,6 +18,7 @@
 #include "RaceMgr.h"
 #include "AccountMgr.h"
 #include "DatabaseEnv.h"
+#include "DBCStores.h"
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "Util.h"

@@ -15,12 +15,13 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "eye_of_eternity.h"
+#include "GameObject.h"
 #include "InstanceMapScript.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "Vehicle.h"
-#include "eye_of_eternity.h"
 
 ObjectData const creatureData[] =
 {

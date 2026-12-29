@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "PathGenerator.h"
 #include "Player.h"
 #include "ScriptedCreature.h"

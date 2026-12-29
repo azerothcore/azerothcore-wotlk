@@ -16,6 +16,7 @@
  */
 
 #include "ChannelMgr.h"
+#include "DBCStores.h"
 #include "Language.h"
 #include "ObjectMgr.h"                                      // for normalizePlayerName
 #include "Opcodes.h"

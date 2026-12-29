@@ -100,6 +100,12 @@ if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND NOT NOJEM)
     ${CMAKE_CURRENT_SOURCE_DIR}/src/witness.c
   )
 
+  # Avoid LTO on jemalloc's standard malloc/free symbol overrides (builtin-allocator aliasing)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE OFF)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO OFF)
+  set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL OFF)
+
   add_library(jemalloc STATIC ${jemalloc_STAT_SRC})
 
   target_include_directories(jemalloc
