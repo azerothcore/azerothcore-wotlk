@@ -1335,8 +1335,10 @@ struct npc_eoe_wyrmrest_skytalon : public VehicleAI
         if (uint32 const gain = _energyTimer / 100)
         {
             _energyTimer %= 100;
-            if (me->GetPower(POWER_ENERGY) < me->GetMaxPower(POWER_ENERGY))
-                me->ModifyPower(POWER_ENERGY, int32(gain));
+            // Like player regeneration, and as sniffed: a values update, no power packet each time
+            uint32 const energy = me->GetPower(POWER_ENERGY);
+            if (energy < me->GetMaxPower(POWER_ENERGY))
+                me->SetPower(POWER_ENERGY, energy + gain, false, true);
         }
 
         VehicleAI::UpdateAI(diff);
