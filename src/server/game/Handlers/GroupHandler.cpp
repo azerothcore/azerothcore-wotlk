@@ -756,7 +756,7 @@ void WorldSession::HandleGroupChangeSubGroupOpcode(WorldPacket& recvData)
 {
     // we will get correct pointer for group here, so we don't have to check if group is BG raid
     Group* group = GetPlayer()->GetGroup();
-    if (!group)
+    if (!group || !group->isRaidGroup())
         return;
 
     std::string name;
@@ -772,7 +772,11 @@ void WorldSession::HandleGroupChangeSubGroupOpcode(WorldPacket& recvData)
         return;
 
     if (!group->HasFreeSlotSubGroup(groupNr))
+    {
+        // The client already shows the member in the new group, the list puts it back
+        group->SendUpdateToPlayer(senderGuid);
         return;
+    }
 
     Player* movedPlayer = ObjectAccessor::FindPlayerByName(name, false);
     ObjectGuid guid;
@@ -1297,6 +1301,5 @@ void WorldSession::HandleGroupSwapSubGroupOpcode(WorldPacket& recv_data)
         return;
     }
 
-    group->ChangeMembersGroup(guid1, groupId2);
-    group->ChangeMembersGroup(guid2, groupId1);
+    group->SwapMembersGroup(guid1, guid2);
 }

@@ -453,8 +453,8 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                 }
 
                 // Trial accounts can only whisper players who have them on their friend list, or players who whispered them first.
-                if (sWorld->getBoolConfig(CONFIG_TRIAL_RESTRICTION_CHAT) && IsTrialAccount() && receiver != sender
-                    && !receiver->GetSocial()->HasFriend(sender->GetGUID())
+                if (sWorld->getBoolConfig(CONFIG_TRIAL_RESTRICTION_CHAT) && IsTrialAccount() && lang != LANG_ADDON
+                    && receiver != sender && !receiver->GetSocial()->HasFriend(sender->GetGUID())
                     && !sender->IsInWhisperWhiteList(receiver->GetGUID()))
                 {
                     WorldPacket data;
@@ -476,15 +476,21 @@ void WorldSession::HandleMessagechatOpcode(WorldPacket& recvData)
                     return;
                 }
 
-                // If player is a Gamemaster and doesn't accept whisper, we auto-whitelist every player that the Gamemaster is talking to
-                // We also do that if a player is under the required level for whispers.
-                if (receiver->GetLevel() < sWorld->getIntConfig(CONFIG_CHAT_WHISPER_LEVEL_REQ) ||
-                    (HasPermission(rbac::RBAC_PERM_CAN_FILTER_WHISPERS) && !sender->isAcceptWhispers() && !sender->IsInWhisperWhiteList(receiver->GetGUID())))
-                    sender->AddWhisperWhiteList(receiver->GetGUID());
+                // Addon messages are not whispers of the player and allow nobody to whisper back
+                if (lang != LANG_ADDON)
+                {
+                    // If player is a Gamemaster and doesn't accept whisper,
+                    // we auto-whitelist every player that the Gamemaster is talking to
+                    // We also do that if a player is under the required level for whispers.
+                    if (receiver->GetLevel() < sWorld->getIntConfig(CONFIG_CHAT_WHISPER_LEVEL_REQ) ||
+                        (HasPermission(rbac::RBAC_PERM_CAN_FILTER_WHISPERS) && !sender->isAcceptWhispers()
+                         && !sender->IsInWhisperWhiteList(receiver->GetGUID())))
+                        sender->AddWhisperWhiteList(receiver->GetGUID());
 
-                // Allow a trial-account recipient to whisper back without being on the sender's friend list.
-                if (receiver->GetSession()->IsTrialAccount() && !receiver->IsInWhisperWhiteList(sender->GetGUID()))
-                    receiver->AddWhisperWhiteList(sender->GetGUID());
+                    // Allow a trial-account recipient to whisper back without being on the sender's friend list.
+                    if (receiver->GetSession()->IsTrialAccount() && !receiver->IsInWhisperWhiteList(sender->GetGUID()))
+                        receiver->AddWhisperWhiteList(sender->GetGUID());
+                }
 
                 GetPlayer()->Whisper(msg, Language(lang), receiver);
             }
