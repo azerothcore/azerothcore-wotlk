@@ -38,6 +38,7 @@
 #include "IntegrationTestFixture.h" // last: it has a using namespace testing
 #include <cstddef>
 #include <cstdlib>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -391,9 +392,11 @@ TEST(DynamicDifficultyPacketsTest, MapDifficultyDbcLoadsRecordId)
         GTEST_SKIP() << "AC_DATA_DIR is not set";
 
     std::string const path = std::string(dataDir) + "/dbc/MapDifficulty.dbc";
-    DBCStorage<MapDifficultyEntry> store(MapDifficultyEntryfmt);
-    if (!store.Load(path.c_str()))
+    if (!std::filesystem::exists(path))
         GTEST_SKIP() << "no MapDifficulty.dbc in " << dataDir;
+
+    DBCStorage<MapDifficultyEntry> store(MapDifficultyEntryfmt);
+    ASSERT_TRUE(store.Load(path.c_str()));
 
     uint32 icc10HeroicId = 0;
     bool hasMessage = false;
@@ -407,7 +410,7 @@ TEST(DynamicDifficultyPacketsTest, MapDifficultyDbcLoadsRecordId)
         }
     }
 
-    EXPECT_GT(icc10HeroicId, 0u);
+    EXPECT_EQ(icc10HeroicId, 487u);
     EXPECT_TRUE(hasMessage);
 }
 
