@@ -4592,6 +4592,7 @@ void Player::DeleteOldRecoveryItems(uint32 keepDays)
 */
 void Player::BuildPlayerRepop()
 {
+    m_deathTimer = 0;
     RemoveGhoul();
     SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
 
@@ -4648,6 +4649,7 @@ void Player::SendPreResurrect() const
 }
 
 static constexpr uint32 SPELL_DK_RAISE_ALLY = 46619;
+static constexpr uint32 NPC_RISEN_ALLY = 30230;
 
 bool Player::IsGhouled() const
 {
@@ -4665,6 +4667,7 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
     if (!sScriptMgr->OnPlayerCanResurrect(this))
         return;
 
+    m_deathTimer = 0;
     RemoveGhoul();
 
     // A release has sent it already
@@ -4694,7 +4697,6 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
     setDeathState(DeathState::Alive);
     SendMoveRoot(false);
     SetWaterWalking(false);
-    m_deathTimer = 0;
 
     // set health/powers (0- will be set in caller)
     if (restore_percent > 0.0f)
@@ -14001,6 +14003,16 @@ void Player::SetViewpoint(WorldObject* target, bool apply)
 
         // must immediately set seer back otherwise may crash
         SetSeer(this);
+
+        // The release timer of the client went on while the player was a ghoul: start it again on both sides
+        if (target->GetEntry() == NPC_RISEN_ALLY && m_deathTimer > 0 && IsInWorld() && !GetMap()->Instanceable() &&
+            !HasPreventResurectionAura())
+        {
+            m_deathTimer = 6 * MINUTE * IN_MILLISECONDS;
+
+            WorldPacket data(SMSG_FORCED_DEATH_UPDATE, 0);
+            SendDirectMessage(&data);
+        }
 
         //WorldPacket data(SMSG_CLEAR_FAR_SIGHT_IMMEDIATE, 0);
         //SendDirectMessage(&data);
