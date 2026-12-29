@@ -42,7 +42,7 @@ enum MovementInformPoints
     MI_POINT_VORTEX_CENTER,
     MI_POINT_VORTEX_LAND,
 
-    MI_POINT_CENTER_GROUND_PH_2,
+    MI_POINT_RISE_PH_2,
     MI_POINT_CENTER_AIR_PH_2,
     MI_POINT_CIRCLE_OUTSIDE_PH_2,
     MI_POINT_SURGE_OF_POWER_CENTER,
@@ -122,15 +122,17 @@ enum MalygosEvents
     EVENT_VORTEX_DROP_PLAYERS,
     EVENT_VORTEX_LAND_0,
     EVENT_VORTEX_LAND_1,
+    EVENT_VORTEX_UNLOCK_HEALTH_CHECK,
     EVENT_VORTEX_RESUME_POWER_SPARKS,
 
     // Phase 2:
     EVENT_START_PHASE_2,
-    EVENT_START_PHASE_2_FLY_UP,
-    EVENT_START_PHASE_2_FLY_UP_2,
+    EVENT_START_PHASE_2_FLY_TO_CENTER,
     EVENT_START_PHASE_2_MOVE_TO_SIDE,
     EVENT_PHASE_2_NOT_SELECTABLE,
+    EVENT_PHASE_2_APPROACH_PLAYER,
     EVENT_CHECK_TRASH_DEAD,
+    EVENT_END_PHASE_2,
     EVENT_CLEAR_TARGET,
 
     EVENT_SPELL_ARCANE_OVERLOAD,
@@ -243,6 +245,8 @@ struct boss_malygos : public BossAI
     bool _executingVortex;
     bool _sparkAfterVortex;
     bool _playersInVortex;
+    bool _addsDead;
+    bool _slayYellOnCooldown;
     ObjectGuid _surgeTargetGUID[NUM_MAX_SURGE_TARGETS];
 
     void Reset() override
@@ -254,6 +258,8 @@ struct boss_malygos : public BossAI
         _executingVortex = false;
         _sparkAfterVortex = false;
         _playersInVortex = false;
+        _addsDead = false;
+        _slayYellOnCooldown = false;
         for (uint8 i = 0; i < NUM_MAX_SURGE_TARGETS; ++i)
             _surgeTargetGUID[i].Clear();
 
@@ -326,11 +332,14 @@ struct boss_malygos : public BossAI
             me->GetMotionMaster()->MoveIdle();
             events.RescheduleEvent(EVENT_START_VORTEX_REAL, 3300ms, 1);
             break;
-        case MI_POINT_CENTER_GROUND_PH_2:
-            events.RescheduleEvent(EVENT_START_PHASE_2_FLY_UP, 0ms, 1);
+        case MI_POINT_RISE_PH_2:
+            events.RescheduleEvent(EVENT_START_PHASE_2_FLY_TO_CENTER, 400ms, 1);
+            break;
+        case MI_POINT_CIRCLE_OUTSIDE_PH_2:
+            events.RescheduleEvent(EVENT_PHASE_2_APPROACH_PLAYER, 1200ms, 1);
             break;
         case MI_POINT_SURGE_OF_POWER_CENTER:
-            events.RescheduleEvent(EVENT_SPELL_SURGE_OF_POWER, 0ms, 1);
+            events.RescheduleEvent(EVENT_SPELL_SURGE_OF_POWER, 500ms, 1);
             break;
         case MI_POINT_INTRO_LAND:
             me->SetDisableGravity(false);
@@ -386,6 +395,9 @@ struct boss_malygos : public BossAI
         // the events below wait out any cast, and the Portal Beam never ends by itself
         me->InterruptNonMeleeSpells(true);
         events.Reset();
+        // Attackable from the pull on. He stays pacified, and does not chase, until he has landed
+        me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE);
+        bLockHealthCheck = true;
         Talk(SAY_PHASE_1);
         events.RescheduleEvent(EVENT_INTRO_MOVE_CENTER, 0ms, 1);
         // The Iris goes on its own timer, not with the landing
@@ -450,11 +462,21 @@ struct boss_malygos : public BossAI
             summons.DespawnAll();
             me->InterruptNonMeleeSpells(true);
             me->RemoveAllAuras();
-            float angle = CenterPos.GetAngle(me);
-            float x = CenterPos.GetPositionX() + cos(angle) * 35.0f;
-            float y = CenterPos.GetPositionY() + std::sin(angle) * 35.0f;
-            float z = IntroCenterAirZ;
             me->RemoveUnitMovementFlag(MOVEMENTFLAG_WALKING);
+
+            float dist = me->GetExactDist(&IntroApproachPos);
+            if (dist <= IntroApproachDistance)
+            {
+                me->GetMotionMaster()->MoveIdle();
+                me->StopMoving();
+                events.RescheduleEvent(EVENT_INTRO_LAND, 1s, 1);
+                break;
+            }
+
+            float ratio = IntroApproachDistance / dist;
+            float x = IntroApproachPos.GetPositionX() + (me->GetPositionX() - IntroApproachPos.GetPositionX()) * ratio;
+            float y = IntroApproachPos.GetPositionY() + (me->GetPositionY() - IntroApproachPos.GetPositionY()) * ratio;
+            float z = IntroApproachPos.GetPositionZ() + (me->GetPositionZ() - IntroApproachPos.GetPositionZ()) * ratio;
             me->GetMotionMaster()->MovePoint(MI_POINT_INTRO_CENTER_AIR, x, y, z);
             break;
         }
@@ -469,7 +491,8 @@ struct boss_malygos : public BossAI
             instance->DoStopTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT); // just in case at reset some players already left the instance
             instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_YOU_DONT_HAVE_AN_ENTERNITY_EVENT);
 
-            me->RemoveUnitFlag(UNIT_FLAG_NON_ATTACKABLE | UNIT_FLAG_PACIFIED);
+            me->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
+            bLockHealthCheck = false;
             if (Unit* target = me->SelectNearestTarget(250.0f))
             {
                 AttackStart(target);
@@ -557,7 +580,7 @@ struct boss_malygos : public BossAI
             // Not fully triggered: the client hides triggered casts from the combat log
             me->CastSpell(me, SPELL_VORTEX_1, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
             // The visual comes from a trigger on the platform, not from him
-            if (Creature* trigger = me->SummonCreature(NPC_WORLD_TRIGGER_LAOI, VortexVisualPos, TEMPSUMMON_TIMED_DESPAWN, 15000))
+            if (Creature* trigger = me->FindNearestCreature(NPC_WORLD_TRIGGER_LAOI, 50.0f))
                 trigger->CastSpell(trigger, SPELL_VORTEX_VISUAL, true);
             events.RescheduleEvent(EVENT_VORTEX_SEAT_PLAYERS, 1200ms, 1);
             break;
@@ -578,7 +601,7 @@ struct boss_malygos : public BossAI
         case EVENT_VORTEX_LAND_1:
         {
             _executingVortex = false;
-            bLockHealthCheck = false;
+            events.RescheduleEvent(EVENT_VORTEX_UNLOCK_HEALTH_CHECK, 1200ms, 1);
             me->RemoveUnitFlag(UNIT_FLAG_PACIFIED);
             me->SetReactState(REACT_AGGRESSIVE);
             me->ResumeChasingVictim();
@@ -593,6 +616,9 @@ struct boss_malygos : public BossAI
             }
             break;
         }
+        case EVENT_VORTEX_UNLOCK_HEALTH_CHECK:
+            bLockHealthCheck = false;
+            break;
         case EVENT_VORTEX_RESUME_POWER_SPARKS:
         {
             EntryCheckPredicate pred(NPC_POWER_SPARK);
@@ -603,26 +629,24 @@ struct boss_malygos : public BossAI
             events.SetPhase(PHASE_TWO);
             Talk(SAY_END_P1);
             me->SetUnitFlag(UNIT_FLAG_PACIFIED);
-            me->SendMeleeAttackStop();
-            me->SetTarget();
-            me->GetMotionMaster()->MoveIdle();
-            me->DisableSpline();
-            me->GetMotionMaster()->MovePoint(MI_POINT_CENTER_GROUND_PH_2, CenterPos);
-            events.CancelEventGroup(1); // don't cancel berserk (group 0)
-            break;
-        case EVENT_START_PHASE_2_FLY_UP:
             me->SendMeleeAttackStop(me->GetVictim());
+            me->SetTarget();
+            events.CancelEventGroup(1); // don't cancel berserk (group 0)
+            // He rises where he stands, and only then flies to the center
             me->GetMotionMaster()->MoveIdle();
-            me->DisableSpline();
+            me->StopMoving();
             me->SetDisableGravity(true);
-            me->GetMotionMaster()->MovePoint(MI_POINT_CENTER_AIR_PH_2, me->GetPositionX(), me->GetPositionY(), me->GetPositionZ() + 33.8f, FORCED_MOVEMENT_RUN, 0.f, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
+            me->GetMotionMaster()->MovePoint(MI_POINT_RISE_PH_2, me->GetPositionX(), me->GetPositionY(), CenterPos.GetPositionZ() + 20.0f, FORCED_MOVEMENT_RUN, TakeoffLandSpeed, 0.f, true, true, MOTION_SLOT_ACTIVE, AnimTier::Fly);
             events.RescheduleEvent(EVENT_START_PHASE_2_MOVE_TO_SIDE, 20600ms, 1);
+            break;
+        case EVENT_START_PHASE_2_FLY_TO_CENTER:
+            me->GetMotionMaster()->MovePoint(MI_POINT_CENTER_AIR_PH_2, CenterPos.GetPositionX(), CenterPos.GetPositionY(), Phase2SidePos.GetPositionZ());
             break;
         case EVENT_START_PHASE_2_MOVE_TO_SIDE:
             me->GetMotionMaster()->MovePoint(MI_POINT_CIRCLE_OUTSIDE_PH_2, Phase2SidePos);
             // Sniffed: he can be attacked until 6.4-7.3 s after the adds spawn
             events.RescheduleEvent(EVENT_PHASE_2_NOT_SELECTABLE, 6500ms);
-            // He waits at the side, and circles from the first Arcane Overload on
+            // He circles from the first Arcane Overload on
             events.RescheduleEvent(EVENT_SPELL_ARCANE_OVERLOAD, 6500ms, 1);
             events.RescheduleEvent(EVENT_MOVE_TO_SURGE_OF_POWER, 66500ms, 1);
             events.RescheduleEvent(EVENT_CHECK_TRASH_DEAD, 3s, 1);
@@ -642,6 +666,11 @@ struct boss_malygos : public BossAI
             break;
         case EVENT_PHASE_2_NOT_SELECTABLE:
             me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE);
+            break;
+        case EVENT_PHASE_2_APPROACH_PLAYER:
+            // The first Arcane Overload stops him on the way
+            if (Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 200.0f, true))
+                me->GetMotionMaster()->MovePoint(0, target->GetPositionX(), target->GetPositionY(), target->GetPositionZ() + 8.0f);
             break;
         case EVENT_SPELL_ARCANE_OVERLOAD:
         {
@@ -686,24 +715,18 @@ struct boss_malygos : public BossAI
             me->SetTarget();
             break;
         case EVENT_CHECK_TRASH_DEAD:
-            if (me->FindNearestCreature(NPC_SCION_OF_ETERNITY, 250.0f, true) || me->FindNearestCreature(NPC_NEXUS_LORD, 250.0f, true))
-                events.Repeat(3s);
-            else
-            {
-                me->SendMeleeAttackStop();
-                me->SetTarget();
-                events.CancelEventGroup(1);
-                // Only the disks go now: the corpses keep their own timers, the Arcane Overloads go with the platform
-                summons.DespawnEntry(NPC_HOVER_DISK);
-                summons.DespawnEntry(NPC_HOVER_DISK_NEXUS_LORD);
-                // start phase 3
-                Talk(SAY_END_P2);
-                me->GetMotionMaster()->Clear();
-                me->GetMotionMaster()->MoveIdle();
-                me->StopMoving();
-                me->GetMotionMaster()->MovePoint(MI_POINT_START_PH_3, Phase3TransitionPos);
-                me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_CHANGE_DIMENSIONS, 2s);
-            }
+            // The deaths of the adds end the phase, this is only for adds that go without dying
+            events.Repeat(3s);
+            CheckAddsDead();
+            break;
+        case EVENT_END_PHASE_2:
+            // Waits out a Surge of Power, unlike the yell
+            me->SendMeleeAttackStop();
+            me->SetTarget();
+            me->GetMotionMaster()->Clear();
+            me->GetMotionMaster()->MoveIdle();
+            me->StopMoving();
+            me->GetMotionMaster()->MovePoint(MI_POINT_START_PH_3, Phase3TransitionPos);
             break;
         case EVENT_DESTROY_PLATFORM_0:
             DoCastSelf(SPELL_DESTROY_PLATFORM_CHANNEL);
@@ -773,7 +796,7 @@ struct boss_malygos : public BossAI
             if (Unit* target = me->GetVictim())
                 AttackStart(target);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_PULSE, 2400ms, 1);
-            events.RescheduleEvent(EVENT_SPELL_STATIC_FIELD, 15800ms, 20s, 1);
+            events.RescheduleEvent(EVENT_SPELL_STATIC_FIELD, DUNGEON_MODE(15800ms, 10900ms), DUNGEON_MODE(22000ms, 17000ms), 1);
             events.RescheduleEvent(EVENT_SPELL_PH3_SURGE_OF_POWER, 2400ms, 1);
             events.RescheduleEvent(EVENT_SPELL_ARCANE_STORM, 6s, 11s, 1);
             break;
@@ -797,7 +820,7 @@ struct boss_malygos : public BossAI
                 me->SetFacingToObject(target);
                 me->CastSpell(target, SPELL_STATIC_FIELD_MAIN, TRIGGERED_IGNORE_CAST_IN_PROGRESS);
             }
-            events.Repeat(15800ms, 20s);
+            events.Repeat(DUNGEON_MODE(15800ms, 10900ms), DUNGEON_MODE(22000ms, 17000ms));
             break;
         case EVENT_SPELL_PH3_SURGE_OF_POWER:
         {
@@ -860,8 +883,37 @@ struct boss_malygos : public BossAI
             Talk(SAY_SLAY_P1);
         else if (events.IsInPhase(PHASE_TWO))
             Talk(SAY_SLAY_P2);
-        else
+        else if (!_slayYellOnCooldown)
+        {
             Talk(SAY_SLAY_P3);
+            _slayYellOnCooldown = true;
+            me->m_Events.AddEventAtOffset([this] { _slayYellOnCooldown = false; }, 10s);
+        }
+    }
+
+    void DoAction(int32 param) override
+    {
+        // Not at once: the add that reports its death may still be leaving its disk, which goes too
+        if (param == ACTION_CHECK_ADDS_DEAD)
+            me->m_Events.AddEventAtOffset([this] { CheckAddsDead(); }, 1ms);
+    }
+
+    void CheckAddsDead()
+    {
+        if (_addsDead || !events.IsInPhase(PHASE_TWO))
+            return;
+
+        if (me->FindNearestCreature(NPC_SCION_OF_ETERNITY, 250.0f, true) || me->FindNearestCreature(NPC_NEXUS_LORD, 250.0f, true))
+            return;
+
+        _addsDead = true;
+        events.CancelEventGroup(1);
+        // Only the disks go now: the corpses keep their own timers, the Arcane Overloads go with the platform
+        summons.DespawnEntry(NPC_HOVER_DISK);
+        summons.DespawnEntry(NPC_HOVER_DISK_NEXUS_LORD);
+        Talk(SAY_END_P2);
+        me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_CHANGE_DIMENSIONS, 2s);
+        events.RescheduleEvent(EVENT_END_PHASE_2, 100ms, 1);
     }
 
     void JustSummoned(Creature* summon) override
@@ -885,18 +937,24 @@ struct boss_malygos : public BossAI
 
     void StartPhase2Circle()
     {
-        // Joins the loop at the point after the nearest one
+        // Joins the loop at the nearest point that is still ahead of him
         uint8 nearest = 0;
         for (uint8 i = 1; i < NUM_PHASE_2_CIRCLE_POINTS; ++i)
             if (me->GetExactDist2d(&Phase2CirclePath[i]) < me->GetExactDist2d(&Phase2CirclePath[nearest]))
                 nearest = i;
 
+        Position const& point = Phase2CirclePath[nearest];
+        Position const& next = Phase2CirclePath[(nearest + 1) % NUM_PHASE_2_CIRCLE_POINTS];
+        bool const ahead = (point.GetPositionX() - me->GetPositionX()) * (next.GetPositionX() - point.GetPositionX()) +
+            (point.GetPositionY() - me->GetPositionY()) * (next.GetPositionY() - point.GetPositionY()) > 0.0f;
+        uint8 const first = ahead ? nearest : nearest + 1;
+
         Movement::PointsArray path;
         path.emplace_back(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ());
-        for (uint8 i = 1; i <= NUM_PHASE_2_CIRCLE_POINTS; ++i)
+        for (uint8 i = 0; i < NUM_PHASE_2_CIRCLE_POINTS; ++i)
         {
-            Position const& point = Phase2CirclePath[(nearest + i) % NUM_PHASE_2_CIRCLE_POINTS];
-            path.emplace_back(point.GetPositionX(), point.GetPositionY(), point.GetPositionZ());
+            Position const& pathPoint = Phase2CirclePath[(first + i) % NUM_PHASE_2_CIRCLE_POINTS];
+            path.emplace_back(pathPoint.GetPositionX(), pathPoint.GetPositionY(), pathPoint.GetPositionZ());
         }
 
         Movement::MoveSplineInit init(me);
@@ -1052,6 +1110,16 @@ struct npc_power_spark : public NullCreatureAI
     }
 };
 
+// The adds report to Malygos: he comments on their kills, and their deaths end phase 2
+static CreatureAI* GetMalygosAI(Creature* add)
+{
+    if (InstanceScript* instance = add->GetInstanceScript())
+        if (Creature* malygos = instance->GetCreature(DATA_MALYGOS))
+            return malygos->AI();
+
+    return nullptr;
+}
+
 struct npc_nexus_lord : public ScriptedAI
 {
     npc_nexus_lord(Creature* creature) : ScriptedAI(creature)
@@ -1108,6 +1176,7 @@ struct npc_nexus_lord : public ScriptedAI
         scheduler.Schedule(12s, 23s, [this](TaskContext context)
         {
             DoCastSelf(SPELL_HASTE);
+            DoCastSelf(SPELL_HASTE_DISK, true);
             context.Repeat(33s, 39s);
         });
     }
@@ -1150,6 +1219,16 @@ struct npc_nexus_lord : public ScriptedAI
 
         // Creature::setDeathState skips the fall while the corpse still rides the disk
         me->GetMotionMaster()->MoveFall(0, true);
+
+        if (CreatureAI* malygosAI = GetMalygosAI(me))
+            malygosAI->DoAction(ACTION_CHECK_ADDS_DEAD);
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            if (CreatureAI* malygosAI = GetMalygosAI(me))
+                malygosAI->KilledUnit(victim);
     }
 };
 
@@ -1216,9 +1295,19 @@ struct npc_scion_of_eternity : public ScriptedAI
         me->GetMotionMaster()->MoveFall(0, true);
         me->DespawnOrUnsummon(5800ms);
 
+        if (CreatureAI* malygosAI = GetMalygosAI(me))
+            malygosAI->DoAction(ACTION_CHECK_ADDS_DEAD);
+
         if (killer)
             if (Player* player = killer->GetCharmerOrOwnerPlayerOrPlayerItself())
                 player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GET_KILLING_BLOWS, 1, 0, me);
+    }
+
+    void KilledUnit(Unit* victim) override
+    {
+        if (victim->IsPlayer())
+            if (CreatureAI* malygosAI = GetMalygosAI(me))
+                malygosAI->KilledUnit(victim);
     }
 
     void MoveInLineOfSight(Unit*  /*who*/) override {}
@@ -1392,7 +1481,12 @@ struct npc_alexstrasza : public ScriptedAI
         ScheduleUniqueTimedEvent(8100ms, [&]
         {
             me->SetFacingTo(me->GetAngle(&AlexstraszaGiftPos));
-            me->CastSpell(AlexstraszaGiftPos.GetPositionX(), AlexstraszaGiftPos.GetPositionY(), AlexstraszaGiftPos.GetPositionZ(), SPELL_ALEXSTRASZA_GIFT, true);
+            // The beam goes to the gift's own trigger, which lights up the chest
+            if (Creature* gift = me->SummonCreature(NPC_ALEXSTRASZA_GIFT, AlexstraszaGiftPos))
+            {
+                gift->CastSpell(gift, SPELL_ALEXSTRASZA_GIFT_VISUAL, true);
+                me->CastSpell(gift, SPELL_ALEXSTRASZA_GIFT, true);
+            }
             if (GameObject* chest = me->SummonGameObject(ALEXSTRASZA_GIFT, AlexstraszaGiftPos.GetPositionX(), AlexstraszaGiftPos.GetPositionY(), AlexstraszaGiftPos.GetPositionZ(), 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0))
                 chest->SetLootRecipient(me->GetMap());
 

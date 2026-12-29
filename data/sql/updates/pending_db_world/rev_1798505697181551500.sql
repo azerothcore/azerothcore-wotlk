@@ -16,6 +16,11 @@ DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13) AND (`SourceEntr
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
 (13, 1, 61210, 0, 0, 31, 0, 3, 30248, 0, 0, 0, 0, '', 'Align Disk Aggro - target Hover Disk (Scion of Eternity)'),
 (13, 1, 61210, 0, 1, 31, 0, 3, 30234, 0, 0, 0, 0, '', 'Align Disk Aggro - target Hover Disk (Nexus Lord)');
+-- Alexstrasza's Gift (61028)
+-- Her beam goes to the gift's trigger at the chest
+DELETE FROM `conditions` WHERE (`SourceTypeOrReferenceId` = 13) AND (`SourceEntry` = 61028);
+INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
+(13, 1, 61028, 0, 0, 31, 0, 3, 32448, 0, 0, 0, 0, '', 'Alexstrasza''s Gift - target Alexstrasza''s Gift');
 -- Alexstrasza the Life-Binder (Entry 31253, GUID 132302)
 -- Invisible stand-in at the platform center that destroys the platform
 UPDATE `creature` SET `position_x` = 754.255, `position_y` = 1301.72, `position_z` = 266.25336, `orientation` = 1.239183783531188964, `VerifiedBuild` = 48019, `CreateObject` = 1 WHERE (`guid` = 132302) AND (`id` = 31253);

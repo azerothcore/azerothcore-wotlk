@@ -39,6 +39,7 @@ enum NPCs
 {
     NPC_MALYGOS                 = 28859,
     NPC_WORLD_TRIGGER_LAOI      = 22517,
+    NPC_ALEXSTRASZA_GIFT        = 32448,
     NPC_POWER_SPARK             = 30084,
     NPC_VORTEX                  = 30090,
     NPC_NEXUS_LORD              = 30245,
@@ -83,8 +84,10 @@ enum eSpells
     SPELL_DUMMY_NUKE                    = 61215,
     SPELL_ARCANE_SHOCK                  = 57058,
     SPELL_HASTE                         = 57060,
+    SPELL_HASTE_DISK                    = 63150,
 
     SPELL_ALEXSTRASZA_GIFT              = 61028,
+    SPELL_ALEXSTRASZA_GIFT_VISUAL       = 61023,
     SPELL_SUMMON_RED_DRAGON_BUDDY       = 56070,
     SPELL_RIDE_RED_DRAGON               = 56072,
 };
@@ -110,6 +113,7 @@ enum EoEActions
 {
     ACTION_POWER_SPARK_FOLLOW   = 1,
     ACTION_POWER_SPARK_STOP     = 2,
+    ACTION_CHECK_ADDS_DEAD      = 3,
 };
 
 enum AlexstraszaEvents
@@ -218,7 +222,9 @@ const Position VortexPos = {754.0f, 1302.0f, 286.0f, 0.0f};
 const Position VortexLandPos = {754.0f, 1302.0f, 266.20786f, 0.0f};
 float const TakeoffLandSpeed = 10.0f; // yd/s, both ways in phase 1
 
-float const IntroCenterAirZ = 288.17f;
+// At the pull he flies toward this point, and lands from where he is 30 yd from it
+const Position IntroApproachPos = {754.395f, 1301.27f, 290.0f, 0.0f};
+float const IntroApproachDistance = 30.0f;
 
 const Position Phase2SidePos = {828.996f, 1298.84f, 300.0f, 0.0f};
 float const Phase2SurgeZ = 316.95f;
@@ -245,7 +251,6 @@ const Position AlexstraszaSpawnPos = {854.548f, 1225.3f, 300.08334f, 2.4783676f}
 const Position AlexstraszaGiftCastPos = {788.073f, 1276.091f, 246.906f, 0.0f};
 const Position AlexstraszaGiftPos = {754.544f, 1301.71f, 220.0f, 0.0f};
 const Position HeartOfMagicPos = {755.351f, 1298.31f, 223.909f, 0.0f};
-const Position VortexVisualPos = {754.40f, 1301.27f, 266.25f, 0.0f};
 
 float const IntroPortalDistance = 30.0f; // Malygos stops this far from the portal he flies to
 
