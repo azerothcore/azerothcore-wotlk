@@ -43,7 +43,10 @@
 #include "SpellAuras.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
+#include <algorithm>
+#include <map>
 #include <utility>
+#include <vector>
 
 namespace lfg
 {
@@ -538,6 +541,7 @@ namespace lfg
         float avgItemLevel = player->GetAverageItemLevelForDF();
         bool const overrideDbcLevel =
             sWorld->getBoolConfig(CONFIG_DUNGEON_ACCESS_REQUIREMENTS_LFG_DBC_LEVEL_OVERRIDE);
+        std::vector<LFGDungeonData const*> unlockedRandoms;
 
         for (LfgDungeonSet::const_iterator it = dungeons.begin(); it != dungeons.end(); ++it)
         {
@@ -631,6 +635,38 @@ namespace lfg
 
             if (lockData)
                 lock[dungeon->Entry()] = lockData;
+            else if (dungeon->type == LFG_TYPE_RANDOM && dungeon->group)
+                unlockedRandoms.push_back(dungeon);
+        }
+
+        // A random dungeon is offered unless its own entry is locked, so lock it when no dungeon behind it is left
+        bool const allowCompleted = sWorld->getBoolConfig(CONFIG_LFG_ALLOW_COMPLETED);
+        for (LFGDungeonData const* randomDungeon : unlockedRandoms)
+        {
+            bool joinable = false;
+            std::map<uint32, uint32> reasons;
+            for (uint32 dungeonId : GetDungeonsByRandom(randomDungeon->id))
+            {
+                LFGDungeonData const* dungeon = GetLFGDungeon(dungeonId);
+                if (!dungeon)
+                    continue;
+
+                // A completed heroic can still come up in a random queue, see GetCompatibleDungeons
+                auto itr = lock.find(dungeon->Entry());
+                joinable = itr == lock.end() || (allowCompleted && itr->second == LFG_LOCKSTATUS_RAID_LOCKED &&
+                    !IsDungeonDisabled(dungeon->map, dungeon->difficulty));
+                if (joinable)
+                    break;
+
+                ++reasons[itr->second];
+            }
+
+            if (joinable || reasons.empty())
+                continue;
+
+            // Show the reason that most of the dungeons have
+            lock[randomDungeon->Entry()] = std::max_element(reasons.begin(), reasons.end(),
+                [](auto const& left, auto const& right) { return left.second < right.second; })->first;
         }
 
         sScriptMgr->OnAfterInitializeLockedDungeons(player);
