@@ -14,6 +14,7 @@
  */
 
 #include "DBCStructure.h"
+#include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
@@ -22,7 +23,6 @@
 #include "Totem.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
-#include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <cstddef>
 #include <memory>
