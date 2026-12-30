@@ -17,6 +17,7 @@
 
 #include "Chat.h"
 #include "DatabaseEnv.h"
+#include "DBCStructure.h"
 #include "Group.h"
 #include "GroupMgr.h"
 #include "Language.h"
@@ -27,7 +28,6 @@
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
-#include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
@@ -54,6 +54,48 @@ class Aura;
 
 namespace
 {
+    uint16 BuildPartyMemberStatus(Player* player)
+    {
+        uint16 playerStatus = MEMBER_STATUS_ONLINE;
+        if (player->IsPvP())
+            playerStatus |= MEMBER_STATUS_PVP;
+
+        if (!player->IsAlive())
+        {
+            if (player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
+                playerStatus |= MEMBER_STATUS_GHOST;
+            else
+                playerStatus |= MEMBER_STATUS_DEAD;
+        }
+
+        if (player->IsFFAPvP())
+            playerStatus |= MEMBER_STATUS_PVP_FFA;
+
+        if (player->isAFK())
+            playerStatus |= MEMBER_STATUS_AFK;
+
+        if (player->isDND())
+            playerStatus |= MEMBER_STATUS_DND;
+
+        if (player->GetVehicle())
+            playerStatus |= MEMBER_STATUS_VEHICLE;
+
+        return playerStatus;
+    }
+
+    uint32 GetPartyMemberVehicleSeatId(Player const* player)
+    {
+        Vehicle const* veh = player->GetVehicle();
+        if (!veh || !veh->GetVehicleInfo())
+            return 0;
+
+        int8 const seat = player->m_movementInfo.transport.seat;
+        if (seat < 0 || seat >= MAX_VEHICLE_SEATS)
+            return 0;
+
+        return veh->GetVehicleInfo()->m_seatID[seat];
+    }
+
     // A unit's party aura list as the client keeps it: its visible auras packed in slot order
     PartyMemberAuraList BuildPartyMemberAuraList(Unit* unit)
     {
@@ -931,30 +973,7 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
     *data << uint32(mask);
 
     if (mask & GROUP_UPDATE_FLAG_STATUS)
-    {
-        uint16 playerStatus = MEMBER_STATUS_ONLINE;
-        if (player->IsPvP())
-            playerStatus |= MEMBER_STATUS_PVP;
-
-        if (!player->IsAlive())
-        {
-            if (player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
-                playerStatus |= MEMBER_STATUS_GHOST;
-            else
-                playerStatus |= MEMBER_STATUS_DEAD;
-        }
-
-        if (player->IsFFAPvP())
-            playerStatus |= MEMBER_STATUS_PVP_FFA;
-
-        if (player->isAFK())
-            playerStatus |= MEMBER_STATUS_AFK;
-
-        if (player->isDND())
-            playerStatus |= MEMBER_STATUS_DND;
-
-        *data << uint16(playerStatus);
-    }
+        *data << uint16(BuildPartyMemberStatus(player));
 
     if (mask & GROUP_UPDATE_FLAG_CUR_HP)
         *data << uint32(player->GetHealth());
@@ -976,7 +995,7 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
         *data << uint16(player->GetLevel());
 
     if (mask & GROUP_UPDATE_FLAG_ZONE)
-        *data << uint16(player->GetZoneId());
+        *data << uint16(player->GetAreaId());
 
     if (mask & GROUP_UPDATE_FLAG_POSITION)
     {
@@ -987,7 +1006,7 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
     if (mask & GROUP_UPDATE_FLAG_AURAS)
         player->SetSentPartyAuras(WritePartyMemberAuraChanges(*data, player, player->GetSentPartyAuras()));
 
-    Pet* pet = player->GetPet();
+    Unit* pet = player->GetGroupPet();
     if (mask & GROUP_UPDATE_FLAG_PET_GUID)
     {
         if (pet)
@@ -1028,45 +1047,26 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
             *data << uint32(0);
     }
 
+    Powers const petPowerType = pet ? pet->getPowerType() : POWER_MANA;
     if (mask & GROUP_UPDATE_FLAG_PET_POWER_TYPE)
-    {
-        if (pet)
-            *data << uint8(pet->getPowerType());
-        else
-            *data << uint8(0);
-    }
+        *data << uint8(petPowerType);
 
     if (mask & GROUP_UPDATE_FLAG_PET_CUR_POWER)
-    {
-        if (pet)
-            *data << uint16(pet->GetPower(pet->getPowerType()));
-        else
-            *data << uint16(0);
-    }
+        *data << uint16(pet && petPowerType < MAX_POWERS ? pet->GetPower(petPowerType) : 0);
 
     if (mask & GROUP_UPDATE_FLAG_PET_MAX_POWER)
-    {
-        if (pet)
-            *data << uint16(pet->GetMaxPower(pet->getPowerType()));
-        else
-            *data << uint16(0);
-    }
+        *data << uint16(pet && petPowerType < MAX_POWERS ? pet->GetMaxPower(petPowerType) : 0);
 
     if (mask & GROUP_UPDATE_FLAG_PET_AURAS)
     {
         if (pet)
-            pet->SetSentPartyAuras(WritePartyMemberAuraChanges(*data, pet, pet->GetSentPartyAuras()));
+            player->SetSentPartyPetAuras(WritePartyMemberAuraChanges(*data, pet, player->GetSentPartyPetAuras()));
         else
             *data << uint64(0);
     }
 
     if (mask & GROUP_UPDATE_FLAG_VEHICLE_SEAT)
-    {
-        if (Vehicle* veh = player->GetVehicle())
-            * data << uint32(veh->GetVehicleInfo()->m_seatID[player->m_movementInfo.transport.seat]);
-        else
-            *data << uint32(0);
-    }
+        *data << uint32(GetPartyMemberVehicleSeatId(player));
 }
 
 void Group::SyncSentPartyAuras(Player* player)
@@ -1076,8 +1076,12 @@ void Group::SyncSentPartyAuras(Player* player)
         player->SetSentPartyAuras(BuildPartyMemberAuraList(player));
 
     if (mask & GROUP_UPDATE_FLAG_PET_AURAS)
-        if (Pet* pet = player->GetPet())
-            pet->SetSentPartyAuras(BuildPartyMemberAuraList(pet));
+    {
+        if (Unit* pet = player->GetGroupPet())
+            player->SetSentPartyPetAuras(BuildPartyMemberAuraList(pet));
+        else
+            player->ResetSentPartyPetAuras();
+    }
 }
 
 /*this procedure handles clients CMSG_REQUEST_PARTY_MEMBER_STATS request*/
@@ -1098,7 +1102,7 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
         return;
     }
 
-    Pet* pet = player->GetPet();
+    Unit* pet = player->GetGroupPet();
     Powers powerType = player->getPowerType();
 
     WorldPacket data(SMSG_PARTY_MEMBER_STATS_FULL, 4 + 2 + 2 + 2 + 1 + 2 * 6 + 8 + 1 + 8);
@@ -1117,29 +1121,13 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
         updateFlags |= GROUP_UPDATE_FLAG_PET_GUID | GROUP_UPDATE_FLAG_PET_CUR_HP | GROUP_UPDATE_FLAG_PET_MAX_HP
                        | GROUP_UPDATE_FLAG_PET_POWER_TYPE | GROUP_UPDATE_FLAG_PET_CUR_POWER | GROUP_UPDATE_FLAG_PET_MAX_POWER;
 
-    if (player->GetVehicle())
+    uint32 const vehicleSeatId = GetPartyMemberVehicleSeatId(player);
+    if (vehicleSeatId)
         updateFlags |= GROUP_UPDATE_FLAG_VEHICLE_SEAT;
 
-    uint16 playerStatus = MEMBER_STATUS_ONLINE;
-    if (player->IsPvP())
-        playerStatus |= MEMBER_STATUS_PVP;
-
-    if (!player->IsAlive())
-    {
-        if (player->HasPlayerFlag(PLAYER_FLAGS_GHOST))
-            playerStatus |= MEMBER_STATUS_GHOST;
-        else
-            playerStatus |= MEMBER_STATUS_DEAD;
-    }
-
-    if (player->IsFFAPvP())
-        playerStatus |= MEMBER_STATUS_PVP_FFA;
-
-    if (player->isAFK())
-        playerStatus |= MEMBER_STATUS_AFK;
-
-    if (player->isDND())
-        playerStatus |= MEMBER_STATUS_DND;
+    uint16 playerStatus = BuildPartyMemberStatus(player);
+    if (AreAccountsRafLinked(this, player->GetSession()))
+        playerStatus |= MEMBER_STATUS_RAF;
 
     data << uint32(updateFlags);
     data << uint16(playerStatus);                           // GROUP_UPDATE_FLAG_STATUS
@@ -1151,7 +1139,7 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     data << uint16(player->GetPower(powerType));            // GROUP_UPDATE_FLAG_CUR_POWER
     data << uint16(player->GetMaxPower(powerType));         // GROUP_UPDATE_FLAG_MAX_POWER
     data << uint16(player->GetLevel());                     // GROUP_UPDATE_FLAG_LEVEL
-    data << uint16(player->GetZoneId());                    // GROUP_UPDATE_FLAG_ZONE
+    data << uint16(player->GetAreaId());                    // GROUP_UPDATE_FLAG_ZONE
     data << uint16(player->GetPositionX());                 // GROUP_UPDATE_FLAG_POSITION
     data << uint16(player->GetPositionY());                 // GROUP_UPDATE_FLAG_POSITION
 
@@ -1169,14 +1157,15 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_MAX_HP))
         data << uint32(pet->GetMaxHealth());
 
+    Powers const petPowerType = pet ? pet->getPowerType() : POWER_MANA;
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_POWER_TYPE))
-        data << (uint8)pet->getPowerType();
+        data << uint8(petPowerType);
 
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_CUR_POWER))
-        data << uint16(pet->GetPower(pet->getPowerType()));
+        data << uint16(petPowerType < MAX_POWERS ? pet->GetPower(petPowerType) : 0);
 
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_MAX_POWER))
-        data << uint16(pet->GetMaxPower(pet->getPowerType()));
+        data << uint16(petPowerType < MAX_POWERS ? pet->GetMaxPower(petPowerType) : 0);
 
     PartyMemberAuraList petAuras;
     if (pet)
@@ -1185,7 +1174,7 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
         data << uint64(0);
 
     if (updateFlags & GROUP_UPDATE_FLAG_VEHICLE_SEAT)
-        data << uint32(player->GetVehicle()->GetVehicleInfo()->m_seatID[player->m_movementInfo.transport.seat]);
+        data << uint32(vehicleSeatId);
 
     SendPacket(&data);
 
@@ -1198,10 +1187,10 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
 
     if (pet)
     {
-        PartyMemberAuraList petSent = pet->GetSentPartyAuras();
+        PartyMemberAuraList petSent = player->GetSentPartyPetAuras();
         if (MarkUnsyncedPartyMemberAuras(petSent, petAuras))
         {
-            pet->SetSentPartyAuras(petSent);
+            player->SetSentPartyPetAuras(petSent);
             player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_AURAS);
         }
     }

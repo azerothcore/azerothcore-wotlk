@@ -239,6 +239,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     m_groupUpdateMask = 0;
     m_auraRaidUpdateMask = 0;
     ResetSentPartyAuras();
+    ResetSentPartyPetAuras();
     m_bPassOnGroupLoot = false;
 
     m_GuildIdInvited = 0;
@@ -1251,6 +1252,9 @@ void Player::setDeathState(DeathState s, bool /*despawn = false*/)
 
     Unit::setDeathState(s);
 
+    if (IsAlive() != cur && GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
+
     if (NeedSendSpectatorData())
         ArenaSpectator::SendCommand_UInt32Value(FindMap(), GetGUID(), "STA", IsAlive() ? 1 : 0);
 
@@ -1496,6 +1500,9 @@ void Player::ToggleAFK()
     if (Guild* guild = GetGuild())
         guild->OnPlayerStatusChange(this, GUILDMEMBER_STATUS_AFK, isAFK());
 
+    if (GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
+
     // afk player not allowed in battleground
     if (!GetSession()->HasPermission(rbac::RBAC_PERM_CAN_AFK_ON_BATTLEGROUND) && isAFK() && InBattleground() && !InArena())
         LeaveBattleground();
@@ -1508,6 +1515,9 @@ void Player::ToggleDND()
 
     if (Guild* guild = GetGuild())
         guild->OnPlayerStatusChange(this, GUILDMEMBER_STATUS_DND, isDND());
+
+    if (GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
 }
 
 uint8 Player::GetChatTag() const
@@ -2948,9 +2958,13 @@ void Player::InitStatsForLevel(bool reapplyMods)
     SetUnitFlag2(UNIT_FLAG2_REGENERATE_POWER);// must be set
 
     // cleanup player flags (will be re-applied if need at aura load), to avoid have ghost flag without ghost aura, for example.
+    bool const hadGroupStatusFlags = HasPlayerFlag(PLAYER_FLAGS_AFK | PLAYER_FLAGS_DND | PLAYER_FLAGS_GHOST);
     RemovePlayerFlag(PLAYER_FLAGS_AFK | PLAYER_FLAGS_DND | PLAYER_FLAGS_GM | PLAYER_FLAGS_GHOST | PLAYER_ALLOW_ONLY_ABILITY);
     if (Guild* guild = GetGuild())
         guild->OnPlayerStatusChange(this, GUILDMEMBER_STATUS_AFK | GUILDMEMBER_STATUS_DND, false);
+
+    if (hadGroupStatusFlags && GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
 
     RemoveStandFlags(UNIT_STAND_FLAGS_ALL);                 // one form stealth modified bytes
     if (HasByteFlag(UNIT_FIELD_BYTES_2, 1, UNIT_BYTE2_FLAG_FFA_PVP))
@@ -9642,6 +9656,24 @@ Pet* Player::GetPet() const
     return nullptr;
 }
 
+Unit* Player::GetGroupPet() const
+{
+    if (!IsInWorld())
+        return nullptr;
+
+    if (Unit* charm = GetCharm())
+        return charm;
+
+    return GetPet();
+}
+
+void Player::ResendGroupPet()
+{
+    ResetSentPartyPetAuras();
+    if (GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_PET);
+}
+
 Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, PetType petType, Milliseconds duration /*= 0ms*/, uint32 healthPct /*= 0*/)
 {
     PetStable& petStable = GetOrInitPetStable();
@@ -9859,9 +9891,6 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
             WorldPacket data(SMSG_PET_SPELLS, 8);
             data << uint64(0);
             SendDirectMessage(&data);
-
-            if (GetGroup())
-                SetGroupUpdateFlag(GROUP_UPDATE_PET);
         }
 
         if (NeedSendSpectatorData() && pet->GetCreatureTemplate()->family)
@@ -13998,9 +14027,7 @@ void Player::RemoveFromBattlegroundOrBattlefieldRaid()
 void Player::ResendPartyAuras()
 {
     ResetSentPartyAuras();
-    if (Pet* pet = GetPet())
-        pet->ResetSentPartyAuras();
-
+    ResetSentPartyPetAuras();
     SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
 }
 
