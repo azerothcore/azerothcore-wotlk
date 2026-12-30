@@ -1,3 +1,4 @@
+-- DB update 2026_12_30_10 -> 2026_12_30_11
 -- These choices open a reply page, but the script closed the window right before it
 -- Lady Jaina Proudmoore
 DELETE FROM `smart_scripts` WHERE `entryorguid` = 4968 AND `source_type` = 0;
