@@ -67,6 +67,7 @@ struct DeclinedName;
 struct ItemTemplate;
 struct MovementInfo;
 struct TradeStatusInfo;
+enum InventoryResult : uint8;
 
 namespace lfg
 {
@@ -1442,6 +1443,7 @@ private:
     int64 _timeSyncClockDelta;
     void ComputeNewClockDelta();
     void ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficulty, bool isDynamicRequest);
+    InventoryResult SwapEquipItem(Item* pSrcItem, uint16 dest, bool suppressInventoryFull = false);
 
     std::map<uint32, uint32> _pendingTimeSyncRequests; // key: counter. value: server time when packet with that counter was sent.
     uint32 _timeSyncNextCounter;
