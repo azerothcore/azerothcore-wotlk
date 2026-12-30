@@ -63,19 +63,41 @@ BossBoundaryData const boundaries =
     { BOSS_KELTHUZAD, new CircleBoundary(Position(3716.0f, -5107.0f), 85.0f) }
 };
 
-struct LivingPoisonData
+struct LivingPoisonPath
 {
     Position Start {};
     Position End {};
-    Milliseconds DespawnTime {};
 };
 
-static LivingPoisonData const LivingPoisonDataList[]
-{
-    { Position { 3128.606f, -3118.985f, 293.429f, 4.73702f }, Position { 3129.536f, -3156.747f, 293.324f }, 16200ms },
-    { Position { 3154.534f, -3125.403f, 293.415f, 4.4585f },  Position { 3145.917f, -3158.671f, 293.324f }, 14600ms },
-    { Position { 3175.463f, -3134.274f, 293.366f, 4.18755f }, Position { 3158.178f, -3163.788f, 293.312f }, 14600ms }
-};
+// Every wave sends one slime down each of the 3 lanes. The lanes shift a little from wave to wave, 5 waves in all
+static std::array<std::array<LivingPoisonPath, 3>, 5> const LivingPoisonWaves
+{{
+    {{
+        { Position { 3128.606f, -3118.985f, 293.429f, 4.737f }, Position { 3129.536f, -3156.747f, 293.387f } },
+        { Position { 3154.352f, -3125.226f, 293.415f, 4.464f }, Position { 3145.817f, -3158.823f, 293.374f } },
+        { Position { 3175.414f, -3134.499f, 293.366f, 4.185f }, Position { 3157.736f, -3164.859f, 293.359f } }
+    }},
+    {{
+        { Position { 3128.606f, -3118.985f, 293.429f, 4.736f }, Position { 3129.476f, -3156.623f, 293.420f } },
+        { Position { 3154.534f, -3125.403f, 293.415f, 4.456f }, Position { 3145.856f, -3158.534f, 293.434f } },
+        { Position { 3175.463f, -3134.274f, 293.366f, 4.186f }, Position { 3158.216f, -3163.947f, 293.474f } }
+    }},
+    {{
+        { Position { 3128.338f, -3119.006f, 293.429f, 4.722f }, Position { 3128.709f, -3157.404f, 293.359f } },
+        { Position { 3154.749f, -3125.601f, 293.448f, 4.447f }, Position { 3145.818f, -3158.436f, 293.454f } },
+        { Position { 3175.463f, -3134.274f, 293.366f, 4.183f }, Position { 3158.178f, -3163.788f, 293.503f } }
+    }},
+    {{
+        { Position { 3128.606f, -3118.985f, 293.429f, 4.770f }, Position { 3130.790f, -3156.624f, 293.369f } },
+        { Position { 3154.420f, -3125.448f, 293.435f, 4.460f }, Position { 3145.851f, -3158.682f, 293.404f } },
+        { Position { 3175.463f, -3134.274f, 293.366f, 4.178f }, Position { 3158.128f, -3163.591f, 293.540f } }
+    }},
+    {{
+        { Position { 3128.606f, -3118.985f, 293.429f, 4.741f }, Position { 3129.679f, -3156.765f, 293.377f } },
+        { Position { 3154.534f, -3125.403f, 293.415f, 4.459f }, Position { 3145.917f, -3158.671f, 293.407f } },
+        { Position { 3175.463f, -3134.274f, 293.366f, 4.191f }, Position { 3158.429f, -3163.956f, 293.477f } }
+    }}
+}};
 
 // Time from each wave to the next one, 34 s in all
 static std::array<Milliseconds, 5> const LivingPoisonWaveInterval
@@ -84,6 +106,8 @@ static std::array<Milliseconds, 5> const LivingPoisonWaveInterval
 };
 
 static float const LivingPoisonExplodeRadius = 1.5f;
+static constexpr Milliseconds LivingPoisonDespawnDelay = 900ms; // after it reached the end
+static constexpr uint32 LivingPoisonCorpseTime = 17000;
 
 // Only creatures that spawn beyond this Y belong to Patchwerk's room, not to the corridor before it
 static float const PatchwerkRoomMinY = -3258.0f;
@@ -816,9 +840,18 @@ class npc_living_poison : public NullCreatureAI
 public:
     npc_living_poison(Creature* creature) : NullCreatureAI(creature) { }
 
+    void MovementInform(uint32 type, uint32 /*id*/) override
+    {
+        // dying ends the movement as well
+        if (type == POINT_MOTION_TYPE && me->IsAlive())
+            me->DespawnOrUnsummon(LivingPoisonDespawnDelay);
+    }
+
+    // players and their pets set it off
     void UpdateAI(uint32 /*diff*/) override
     {
-        if (me->SelectNearestTarget(LivingPoisonExplodeRadius, true))
+        Unit* target = me->SelectNearestTarget(LivingPoisonExplodeRadius);
+        if (target && target->IsCharmedOwnedByPlayerOrPlayer())
             me->CastSpell(me, SPELL_EXPLODE, true);
     }
 };
@@ -842,15 +875,15 @@ public:
         {
             case EVENT_SUMMON_LIVING_POISON:
             {
-                for (LivingPoisonData const& entry : LivingPoisonDataList)
+                for (LivingPoisonPath const& path : LivingPoisonWaves[_wave])
                 {
-                    Creature* poison = me->SummonCreature(NPC_LIVING_POISON, entry.Start, TEMPSUMMON_TIMED_DESPAWN,
-                        entry.DespawnTime.count());
+                    Creature* poison = me->SummonCreature(NPC_LIVING_POISON, path.Start,
+                        TEMPSUMMON_CORPSE_TIMED_DESPAWN, LivingPoisonCorpseTime);
                     if (!poison)
                         continue;
 
                     poison->AddUnitMovementFlag(MOVEMENTFLAG_WALKING);
-                    poison->GetMotionMaster()->MovePoint(0, entry.End, FORCED_MOVEMENT_NONE, 0.0f, false);
+                    poison->GetMotionMaster()->MovePoint(0, path.End, FORCED_MOVEMENT_NONE, 0.0f, false);
                 }
 
                 _events.Repeat(LivingPoisonWaveInterval[_wave]);

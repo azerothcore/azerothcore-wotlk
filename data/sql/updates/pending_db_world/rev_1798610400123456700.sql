@@ -656,3 +656,55 @@ INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 UPDATE `creature_template` SET `speed_run` = 1.42857, `VerifiedBuild` = 46368 WHERE `entry` = 29448;
 UPDATE `creature_template` SET `speed_walk` = 0.8, `VerifiedBuild` = 46368 WHERE `entry` IN (29446, 29447);
 UPDATE `creature_template` SET `speed_walk` = 1, `VerifiedBuild` = 46368 WHERE `entry` = 29388;
+
+-- Vigilant Shade (30085, GUID 128126, 128127): both roam the hallway to Thaddius, one from each end, not the ramps.
+-- The hallway and their walk are sniffed, the full route is taken over from the two Stitched Colossi
+UPDATE `creature` SET `position_x` = 3451.89, `position_y` = -3127.9, `position_z` = 294.759, `orientation` = 2.36, `wander_distance` = 0, `MovementType` = 2 WHERE `guid` = 128126 AND `id` = 30085;
+UPDATE `creature` SET `position_x` = 3311.19, `position_y` = -2990.61, `position_z` = 294.759, `orientation` = 5.56, `wander_distance` = 0, `MovementType` = 2 WHERE `guid` = 128127 AND `id` = 30085;
+DELETE FROM `creature_addon` WHERE `guid` IN (128126, 128127);
+INSERT INTO `creature_addon` (`guid`, `path_id`, `mount`, `bytes1`, `bytes2`, `emote`, `visibilityDistanceType`, `auras`) VALUES
+(128126, 1281260, 0, 0, 1, 0, 3, NULL),
+(128127, 1281270, 0, 0, 1, 0, 3, NULL);
+DELETE FROM `waypoint_data` WHERE `id` IN (1281260, 1281270);
+INSERT INTO `waypoint_data` (`id`, `point`, `position_x`, `position_y`, `position_z`, `orientation`, `delay`, `move_type`) VALUES
+(1281260, 1, 3425.89, -3100.78, 294.661, NULL, 0, 0),
+(1281260, 2, 3400.28, -3075.09, 294.663, NULL, 0, 0),
+(1281260, 3, 3373.18, -3047.74, 294.666, NULL, 0, 0),
+(1281260, 4, 3344.84, -3019.54, 294.661, NULL, 0, 0),
+(1281260, 5, 3341.91, -3012.74, 294.661, NULL, 0, 0),
+(1281260, 6, 3339.66, -2995.4, 294.66, NULL, 0, 0),
+(1281260, 7, 3337.08, -2977.52, 294.66, NULL, 0, 0),
+(1281260, 8, 3323.94, -2963.5, 294.66, NULL, 0, 0),
+(1281260, 9, 3299.76, -2962.28, 294.661, NULL, 0, 0),
+(1281260, 10, 3286.44, -2972.35, 294.659, NULL, 0, 0),
+(1281260, 11, 3280.71, -2995.57, 294.661, NULL, 0, 0),
+(1281260, 12, 3288.47, -3011.65, 294.66, NULL, 0, 0),
+(1281260, 13, 3307.81, -3020.18, 294.659, NULL, 0, 0),
+(1281260, 14, 3325.23, -3018.35, 294.661, NULL, 0, 0),
+(1281260, 15, 3338.51, -3016.63, 294.661, NULL, 0, 0),
+(1281260, 16, 3344.34, -3020.25, 294.661, NULL, 0, 0),
+(1281260, 17, 3372.67, -3048.44, 294.666, NULL, 0, 0),
+(1281260, 18, 3399.82, -3075.62, 294.663, NULL, 0, 0),
+(1281260, 19, 3425.41, -3101.14, 294.661, NULL, 0, 0),
+(1281260, 20, 3451.89, -3127.9, 294.661, NULL, 0, 0),
+(1281270, 1, 3331.3, -3008.49, 294.661, NULL, 0, 0),
+(1281270, 2, 3352.71, -3027.66, 294.661, NULL, 0, 0),
+(1281270, 3, 3378.29, -3052.88, 294.666, NULL, 0, 0),
+(1281270, 4, 3400.81, -3075.22, 294.663, NULL, 0, 0),
+(1281270, 5, 3420.53, -3095.16, 294.661, NULL, 0, 0),
+(1281270, 6, 3423.61, -3104.25, 294.661, NULL, 0, 0),
+(1281270, 7, 3424.38, -3123, 294.66, NULL, 0, 0),
+(1281270, 8, 3428.68, -3145.68, 294.659, NULL, 0, 0),
+(1281270, 9, 3444.72, -3157.38, 294.661, NULL, 0, 0),
+(1281270, 10, 3466.77, -3155.3, 294.66, NULL, 0, 0),
+(1281270, 11, 3481.49, -3139.17, 294.66, NULL, 0, 0),
+(1281270, 12, 3480.31, -3114.89, 294.66, NULL, 0, 0),
+(1281270, 13, 3467.19, -3102.66, 294.659, NULL, 0, 0),
+(1281270, 14, 3448.53, -3099.57, 294.661, NULL, 0, 0),
+(1281270, 15, 3428.41, -3099.18, 294.661, NULL, 0, 0),
+(1281270, 16, 3420.9, -3094.74, 294.661, NULL, 0, 0),
+(1281270, 17, 3401.06, -3074.81, 294.663, NULL, 0, 0),
+(1281270, 18, 3378.62, -3052.37, 294.666, NULL, 0, 0),
+(1281270, 19, 3352.98, -3027.29, 294.661, NULL, 0, 0),
+(1281270, 20, 3331.3, -3008.49, 294.661, NULL, 0, 0),
+(1281270, 21, 3311.19, -2990.61, 294.66, NULL, 0, 0);
