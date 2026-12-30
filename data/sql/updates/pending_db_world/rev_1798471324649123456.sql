@@ -26,7 +26,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (30924, 0, 10, 0, 6, 1, 100, 0, 0, 0, 0, 0, 0, 0, 12, 30945, 3, 600000, 0, 0, 0, 8, 0, 0, 0, 0, 7157.1426, 3639.4443, 867.5984, 0.154008, 'Possessed Iskalder - On Just Died - Summon Creature \'Vardmadra\' (Phase 1)'),
 (30924, 0, 11, 0, 17, 0, 100, 0, 30945, 0, 0, 0, 0, 0, 64, 1, 0, 0, 0, 0, 0, 7, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Summoned Unit \'Vardmadra\' - Store Target'),
 (30924, 0, 12, 0, 9, 0, 100, 0, 13000, 13000, 45000, 45000, 8, 25, 11, 60108, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Within 8-25 Range - Cast \'Heroic Leap\''),
-(30924, 0, 13, 0, 35, 0, 100, 0, 30945, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Summoned Unit \'Vardmadra\' Despawned - Set Event Phase 1');
+(30924, 0, 13, 0, 35, 0, 100, 0, 30945, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - On Summoned Unit \'Vardmadra\' Despawned - Set Event Phase 1'),
+(30924, 0, 14, 8, 1, 0, 100, 1, 175000, 175000, 0, 0, 0, 0, 45, 2, 2, 0, 0, 0, 0, 12, 1, 0, 0, 0, 0, 0, 0, 0, 'Possessed Iskalder - Out of Combat - Set Data 2 2 (Vardmadra) (No Repeat)');
 
 DELETE FROM `smart_scripts` WHERE (`entryorguid` = 3092400) AND (`source_type` = 9);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -47,19 +48,23 @@ DELETE FROM `smart_scripts` WHERE (`entryorguid` = 30945) AND (`source_type` = 0
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (30945, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 232, 3094501, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Just Summoned - Start Path 3094501'),
 (30945, 0, 1, 0, 109, 1, 100, 0, 0, 3094501, 0, 0, 0, 0, 1, 0, 5000, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Path 3094501 Finished - Say Line 0 (Phase 1)'),
-(30945, 0, 2, 0, 38, 0, 100, 0, 1, 1, 0, 0, 0, 0, 80, 3094500, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Data Set 1 1 - Run Script'),
+(30945, 0, 2, 0, 38, 4, 100, 0, 1, 1, 0, 0, 0, 0, 80, 3094500, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Data Set 1 1 - Run Script (Phase 3)'),
 (30945, 0, 3, 0, 38, 0, 100, 0, 3, 3, 0, 0, 0, 0, 80, 3094501, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Data Set 3 3 - Run Script'),
 (30945, 0, 4, 0, 8, 0, 100, 0, 25745, 0, 0, 0, 0, 0, 80, 3094502, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Spellhit \'Possession\' - Run Script'),
 (30945, 0, 5, 0, 109, 0, 100, 0, 0, 3094503, 0, 0, 0, 0, 41, 400, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Path 3094503 Finished - Despawn In 400 ms'),
 (30945, 0, 6, 0, 38, 0, 100, 0, 2, 2, 0, 0, 0, 0, 41, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Data Set 2 2 - Despawn Instant'),
-(30945, 0, 7, 0, 52, 1, 100, 0, 0, 30945, 0, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Text 0 Over - Say Line 5 (Phase 1)'),
-(30945, 0, 8, 0, 34, 0, 100, 0, 8, 2, 0, 0, 0, 0, 69, 3, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 7.3537, -3.9294, 4.8849, 0, 'Vardmadra - On Point 2 Reached - Move To Point 3 (Possessed Iskalder\'s Corpse)'),
-(30945, 0, 9, 0, 34, 0, 100, 0, 8, 3, 0, 0, 0, 0, 69, 4, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 19.7963, -4.5476, 4.8849, 0, 'Vardmadra - On Point 3 Reached - Move To Point 4 (Possessed Iskalder\'s Corpse)'),
+(30945, 0, 7, 0, 52, 4, 100, 0, 0, 30945, 0, 0, 0, 0, 1, 5, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Text 0 Over - Say Line 5 (Phase 3)'),
+(30945, 0, 8, 0, 34, 0, 100, 0, 8, 2, 0, 0, 0, 0, 67, 1, 1, 1, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Point 2 Reached - Create Timed Event'),
+(30945, 0, 9, 0, 34, 0, 100, 0, 8, 3, 0, 0, 0, 0, 67, 2, 1, 1, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Point 3 Reached - Create Timed Event'),
 (30945, 0, 10, 0, 109, 0, 100, 0, 0, 3094501, 0, 0, 0, 0, 66, 0, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Path 3094501 Finished - Set Orientation Summoner'),
 (30945, 0, 11, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Just Summoned - Set Event Phase 1 (Possessed Iskalder Alive)'),
 (30945, 0, 12, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Just Summoned - Set Event Phase 2 (Possessed Iskalder Dead)'),
 (30945, 0, 13, 0, 109, 2, 100, 0, 0, 3094501, 0, 0, 0, 0, 80, 3094500, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Path 3094501 Finished - Run Script (Phase 2)'),
-(30945, 0, 14, 0, 34, 0, 100, 0, 8, 1, 0, 0, 0, 0, 80, 3094503, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Point 1 Reached - Run Script');
+(30945, 0, 14, 0, 34, 0, 100, 0, 8, 1, 0, 0, 0, 0, 80, 3094503, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Point 1 Reached - Run Script'),
+(30945, 0, 15, 0, 109, 1, 100, 0, 0, 3094501, 0, 0, 0, 0, 22, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Path 3094501 Finished - Set Event Phase 3 (Phase 1)'),
+(30945, 0, 16, 0, 38, 1, 100, 0, 1, 1, 0, 0, 0, 0, 22, 2, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Vardmadra - On Data Set 1 1 - Set Event Phase 2 (Phase 1)'),
+(30945, 0, 17, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 69, 3, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 7.3537, -3.9294, 4.8849, 0, 'Vardmadra - On Timed Event 1 Triggered - Move To Point 3 (Possessed Iskalder\'s Corpse)'),
+(30945, 0, 18, 0, 59, 0, 100, 0, 2, 0, 0, 0, 0, 0, 69, 4, 0, 0, 0, 0, 0, 23, 0, 0, 0, 0, 19.7963, -4.5476, 4.8849, 0, 'Vardmadra - On Timed Event 2 Triggered - Move To Point 4 (Possessed Iskalder\'s Corpse)');
 
 DELETE FROM `smart_scripts` WHERE (`entryorguid` IN (3094500, 3094501, 3094502, 3094503)) AND (`source_type` = 9);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
@@ -95,7 +100,8 @@ UPDATE `creature_text` SET `Emote` = 0, `Sound` = 1168 WHERE (`CreatureID` = 309
 DELETE FROM `smart_scripts` WHERE (`entryorguid` = 30955) AND (`source_type` = 0);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
 (30955, 0, 0, 0, 54, 0, 100, 0, 0, 0, 0, 0, 0, 0, 80, 3095500, 2, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - On Just Summoned - Run Script'),
-(30955, 0, 1, 0, 34, 0, 100, 0, 8, 2, 0, 0, 0, 0, 69, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 13.0556, -2.1948, 0.29669, 0, 'Lady Nightswood - On Point 2 Reached - Move To Point 3 (Self Offset)');
+(30955, 0, 1, 0, 34, 0, 100, 0, 8, 2, 0, 0, 0, 0, 67, 1, 1, 1, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Lady Nightswood - On Point 2 Reached - Create Timed Event'),
+(30955, 0, 2, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 69, 3, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 13.0556, -2.1948, 0.29669, 0, 'Lady Nightswood - On Timed Event 1 Triggered - Move To Point 3 (Self Offset)');
 
 DELETE FROM `smart_scripts` WHERE (`entryorguid` = 3095500) AND (`source_type` = 9);
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
