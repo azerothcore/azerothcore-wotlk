@@ -40,6 +40,7 @@
 #include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
+#include "MoveSpline.h"
 #include "Object.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
