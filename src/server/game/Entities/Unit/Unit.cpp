@@ -14885,6 +14885,16 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     if (creature && creature->IsPet() && creature->GetOwnerGUID().IsPlayer())
         isRewardAllowed = false;
 
+    // Bind players before loot generation so members with a pending bind to this
+    // instance are not skipped for looter selection, boss loot, or currency tokens.
+    if (creature && creature->GetInstanceId())
+    {
+        Map* instanceMap = creature->GetMap();
+        if (instanceMap->IsDungeon() && player && instanceMap->IsRaidOrHeroicDungeon() &&
+            creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_INSTANCE_BIND))
+            instanceMap->ToInstanceMap()->PermBindAllPlayers();
+    }
+
     // Reward player, his pets, and group/raid members
     // call kill spell proc event (before real die and combat stop to triggering auras removed at death/combat stop)
     if (isRewardAllowed && player && player != victim)
@@ -15121,19 +15131,6 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
 
         if (player)
             sScriptMgr->OnPlayerCreatureKillCredit(player, creature);
-
-        // Dungeon specific stuff, only applies to players killing creatures
-        if (creature->GetInstanceId())
-        {
-            Map* instanceMap = creature->GetMap();
-            //Player* creditedPlayer = GetCharmerOrOwnerPlayerOrPlayerItself();
-            /// @todo: do instance binding anyway if the charmer/owner is offline
-
-            if (instanceMap->IsDungeon() && player)
-                if (instanceMap->IsRaidOrHeroicDungeon())
-                    if (creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_INSTANCE_BIND))
-                        instanceMap->ToInstanceMap()->PermBindAllPlayers();
-        }
     }
 
     // outdoor pvp things, do these after setting the death state, else the player activity notify won't work... doh...
