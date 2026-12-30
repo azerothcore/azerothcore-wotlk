@@ -1134,7 +1134,7 @@ class spell_oscillating_field : public SpellScript
     {
         if (Player* player = GetHitPlayer())
             if (player->GetAuraCount(SPELL_OSCILLATION_FIELD) == 5 && player->GetQuestStatus(QUEST_GAUGING_THE_RESONANT_FREQUENCY) == QUEST_STATUS_INCOMPLETE)
-                player->CompleteQuest(QUEST_GAUGING_THE_RESONANT_FREQUENCY);
+                player->AreaExploredOrEventHappens(QUEST_GAUGING_THE_RESONANT_FREQUENCY);
     }
 
     void Register() override
