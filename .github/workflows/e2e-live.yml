@@ -189,6 +189,7 @@ jobs:
           CC: clang-18
           CXX: clang++-18
           pch: false
+          testing: false
 
       # linux-build only clones ac-data (DBC). Real worldserver needs maps/vmaps/mmaps.
       - name: Client-data (dispatch / no artifact)

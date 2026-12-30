@@ -72,6 +72,9 @@ SmartScript::SmartScript()
     go = nullptr;
     me = nullptr;
     trigger = nullptr;
+    _basePlayer = nullptr;
+    _lookupObject = nullptr;
+    _eventId = 0;
     mEventPhase = 0;
     mPathId = 0;
     mTextTimer = 0;
@@ -143,16 +146,6 @@ bool SmartScript::IsSmart(GameObject* g, bool silent) const
     return smart;
 }
 
-bool SmartScript::IsSmart(bool silent) const
-{
-    if (me)
-        return IsSmart(me, silent);
-    if (go)
-        return IsSmart(go, silent);
-
-    return false;
-}
-
 void SmartScript::OnReset()
 {
     // xinef: check if we allow phase reset
@@ -166,6 +159,7 @@ void SmartScript::OnReset()
         {
             InitTimer((*i));
             (*i).runOnce = false;
+            (*i).event.event_flags &= ~SMART_EVENT_FLAG_TEMP_IGNORE_CHANCE_ROLL;
         }
 
         if ((*i).priority != SmartScriptHolder::DEFAULT_PRIORITY)
@@ -193,21 +187,23 @@ void SmartScript::ProcessEventsFor(SMART_EVENT e, Unit* unit, uint32 var0, uint3
 
         if (eventType == e)
         {
-            ConditionList conds = sConditionMgr->GetConditionsForSmartEvent((*i).entryOrGuid, (*i).event_id, (*i).source_type);
-            ConditionSourceInfo info = ConditionSourceInfo(unit, GetBaseObject(), me ? me->GetVictim() : nullptr);
-
-            if (sConditionMgr->IsObjectMeetToConditions(info, conds))
+            ConditionList const& conds = sConditionMgr->GetConditionsForSmartEvent((*i).entryOrGuid, (*i).event_id, (*i).source_type);
+            if (!conds.empty())
             {
-                _hasPendingEventTimers = true;
-                ASSERT(executionStack.empty());
-                executionStack.emplace_back(SmartScriptFrame{ &(*i), unit, var0, var1, bvar, spell, gob });
-                while (!executionStack.empty())
-                {
-                    auto [stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob] =
-                        executionStack.back();
-                    executionStack.pop_back();
-                    ProcessEvent(*stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob);
-                }
+                ConditionSourceInfo info = ConditionSourceInfo(unit, GetBaseObject(), me ? me->GetVictim() : nullptr);
+                if (!sConditionMgr->IsObjectMeetToConditions(info, conds))
+                    continue;
+            }
+
+            _hasPendingEventTimers = true;
+            ASSERT(executionStack.empty());
+            executionStack.emplace_back(SmartScriptFrame{ &(*i), unit, var0, var1, bvar, spell, gob });
+            while (!executionStack.empty())
+            {
+                auto [stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob] =
+                    executionStack.back();
+                executionStack.pop_back();
+                ProcessEvent(*stack_holder, stack_unit, stack_var0, stack_var1, stack_bvar, stack_spell, stack_gob);
             }
         }
     }
@@ -687,13 +683,23 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             if (targets.empty())
                 break;
 
-            Unit* caster = me;
+            WorldObject* baseObject = GetBaseObject();
+            Unit* caster = baseObject ? baseObject->ToUnit() : nullptr;
             // Areatrigger Cast!
             if (e.IsAreatriggerScript())
                 caster = unit->SummonTrigger(unit->GetPositionX(), unit->GetPositionY(), unit->GetPositionZ(), unit->GetOrientation(), 5000);
 
             if (e.action.cast.targetsLimit)
                 Acore::Containers::RandomResize(targets, e.action.cast.targetsLimit);
+
+            TriggerCastFlags triggerFlags = TRIGGERED_NONE;
+            if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
+            {
+                if (e.action.cast.triggerFlags)
+                    triggerFlags = TriggerCastFlags(e.action.cast.triggerFlags);
+                else
+                    triggerFlags = TRIGGERED_FULL_MASK;
+            }
 
             bool failedSpellCast = false, successfulSpellCast = false;
 
@@ -706,12 +712,21 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 if (!IsUnit(target))
                     continue;
 
-                if (caster && caster != me) // Areatrigger cast
+                if (caster && caster != me) // Areatrigger or player cast
                 {
-                    caster->CastSpell(target->ToUnit(), e.action.cast.spell, (e.action.cast.castFlags & SMARTCAST_TRIGGERED));
+                    if ((e.action.cast.castFlags & SMARTCAST_AURA_NOT_PRESENT) && target->ToUnit()->HasAura(e.action.cast.spell))
+                        continue;
+
+                    if (e.action.cast.castFlags & SMARTCAST_INTERRUPT_PREVIOUS)
+                        caster->InterruptNonMeleeSpells(false);
+
+                    caster->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlags);
                 }
                 else if (me)
                 {
+                    // nullptr when an event script runs on a creature without SmartAI
+                    SmartAI* smartAI = CAST_AI(SmartAI, me->AI());
+
                     // If target has the aura, skip
                     if ((e.action.cast.castFlags & SMARTCAST_AURA_NOT_PRESENT) && target->ToUnit()->HasAura(e.action.cast.spell))
                         continue;
@@ -744,7 +759,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     bool isSpellIgnoreLOS = spellInfo->HasAttribute(SPELL_ATTR2_IGNORE_LINE_OF_SIGHT);
 
                     // If target is rooted we move out of melee range before casting, but not further than spell max range.
-                    if (isWithinLOSInMap && isWithinMeleeRange && isRangedAttack && isTargetRooted && canCastSpell && !me->IsVehicle())
+                    if (smartAI && isWithinLOSInMap && isWithinMeleeRange && isRangedAttack && isTargetRooted && canCastSpell && !me->IsVehicle())
                     {
                         failedSpellCast = true; // Mark spellcast as failed so we can retry it later
 
@@ -752,7 +767,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             continue;
 
                         float minDistance = std::max(meleeRange, spellMinRange) - distanceToTarget + NOMINAL_MELEE_RANGE;
-                        CAST_AI(SmartAI, me->AI())->DistanceYourself(std::min(minDistance, spellMaxRange));
+                        smartAI->DistanceYourself(std::min(minDistance, spellMaxRange));
                         continue;
                     }
 
@@ -763,10 +778,10 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         if (me->IsRooted()) // Rooted inhabit type, never move/reposition
                             continue;
 
-                        if (e.action.cast.castFlags & SMARTCAST_COMBAT_MOVE)
+                        if (smartAI && (e.action.cast.castFlags & SMARTCAST_COMBAT_MOVE))
                         {
-                            CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
-                            CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
+                            smartAI->SetCombatMovement(true, false);
+                            smartAI->SetCurrentRangeMode(
                                 true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                         }
 
@@ -779,43 +794,39 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         if (me->IsRooted()) // Rooted inhabit type, never move/reposition
                             continue;
 
-                        CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(true, 0.f);
-                        if (e.action.cast.castFlags & (SMARTCAST_COMBAT_MOVE | SMARTCAST_ENABLE_COMBAT_MOVE_ON_LOS))
-                            CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, true);
-                        continue;
-                    }
+                        if (smartAI)
+                        {
+                            smartAI->SetCurrentRangeMode(true, 0.f);
+                            if (e.action.cast.castFlags & (SMARTCAST_COMBAT_MOVE | SMARTCAST_ENABLE_COMBAT_MOVE_ON_LOS))
+                                smartAI->SetCombatMovement(true, true);
+                        }
 
-                    TriggerCastFlags triggerFlags = TRIGGERED_NONE;
-                    if (e.action.cast.castFlags & SMARTCAST_TRIGGERED)
-                    {
-                        if (e.action.cast.triggerFlags)
-                            triggerFlags = TriggerCastFlags(e.action.cast.triggerFlags);
-                        else
-                            triggerFlags = TRIGGERED_FULL_MASK;
+                        continue;
                     }
 
                     SpellCastResult result = me->CastSpell(target->ToUnit(), e.action.cast.spell, triggerFlags);
                     bool spellCastFailed = (result != SPELL_CAST_OK && result != SPELL_FAILED_SPELL_IN_PROGRESS);
 
-                    if (e.action.cast.castFlags & SMARTCAST_COMBAT_MOVE)
+                    smartAI = CAST_AI(SmartAI, me->AI()); // the cast can replace the AI
+                    if (smartAI && (e.action.cast.castFlags & SMARTCAST_COMBAT_MOVE))
                     {
                         if (result == SPELL_CAST_OK || result == SPELL_FAILED_SPELL_IN_PROGRESS)
                         {
-                            CAST_AI(SmartAI, me->AI())->SetCombatMovement(false, true);
-                            CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
+                            smartAI->SetCombatMovement(false, true);
+                            smartAI->SetCurrentRangeMode(
                                 true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                         }
                         else if (result == SPELL_FAILED_OUT_OF_RANGE)
                         {
-                            CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
-                            CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
+                            smartAI->SetCombatMovement(true, false);
+                            smartAI->SetCurrentRangeMode(
                                 true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                         }
                         // SPELL_FAILED_MOVING (mid-air) keeps the current combat-movement and range settings
                         else if (result != SPELL_FAILED_NOT_READY && result != SPELL_FAILED_MOVING)
                         {
-                            CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
-                            CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(false, 0.f);
+                            smartAI->SetCombatMovement(true, false);
+                            smartAI->SetCurrentRangeMode(false, 0.f);
                         }
                     }
 
@@ -830,7 +841,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             }
 
             // If there is at least 1 failed cast and no successful casts at all, retry again on next loop
-            if (failedSpellCast && !successfulSpellCast)
+            // Event scripts have no next loop
+            if (failedSpellCast && !successfulSpellCast && mScriptType != SMART_SCRIPT_TYPE_EVENT)
             {
                 RetryLater(e, true);
                 // Don't execute linked events
@@ -1037,7 +1049,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_AUTO_ATTACK:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             CAST_AI(SmartAI, me->AI())->SetAutoAttack(e.action.autoAttack.attack);
@@ -1047,7 +1059,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_ALLOW_COMBAT_MOVEMENT:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             bool move = e.action.combatMove.move;
@@ -1058,30 +1070,21 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SET_EVENT_PHASE:
         {
-            if (!GetBaseObject())
-                break;
-
             SetPhase(e.action.setEventPhase.phase);
-            LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_SET_EVENT_PHASE: Creature {} set event phase {}",
-                           GetBaseObject()->GetGUID().ToString(), e.action.setEventPhase.phase);
+            LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_SET_EVENT_PHASE: Entry {} set event phase {}",
+                           e.entryOrGuid, e.action.setEventPhase.phase);
             break;
         }
         case SMART_ACTION_INC_EVENT_PHASE:
         {
-            if (!GetBaseObject())
-                break;
-
             IncPhase(e.action.incEventPhase.inc);
             DecPhase(e.action.incEventPhase.dec);
-            LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_INC_EVENT_PHASE: Creature {} inc event phase by {}, "
-                           "decrease by {}", GetBaseObject()->GetGUID().ToString(), e.action.incEventPhase.inc, e.action.incEventPhase.dec);
+            LOG_DEBUG("sql.sql", "SmartScript::ProcessAction:: SMART_ACTION_INC_EVENT_PHASE: Entry {} inc event phase by {}, "
+                           "decrease by {}", e.entryOrGuid, e.action.incEventPhase.inc, e.action.incEventPhase.dec);
             break;
         }
         case SMART_ACTION_EVADE:
         {
-            if (!GetBaseObject())
-                break;
-
             for (WorldObject* target : targets)
                 if (IsCreature(target))
                     if (target->ToCreature()->IsAIEnabled)
@@ -1123,6 +1126,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CALL_GROUPEVENTHAPPENS:
         {
+            WorldObject* eventObject = Coalesce<WorldObject>(GetBaseObject(), invoker);
+
             for (WorldObject* target : targets)
             {
                 if (!IsUnit(target))
@@ -1131,9 +1136,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 Unit* unitTarget = target->ToUnit();
                 // If invoker was pet or charm
                 Player* player = unitTarget->GetCharmerOrOwnerPlayerOrPlayerItself();
-                if (player && GetBaseObject())
+                if (player && eventObject)
                 {
-                    player->GroupEventHappens(e.action.quest.quest, GetBaseObject());
+                    player->GroupEventHappens(e.action.quest.quest, eventObject);
                     LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_CALL_GROUPEVENTHAPPENS: Player {}, group credit for quest {}",
                         player->GetGUID().ToString(), e.action.quest.quest);
                 }
@@ -1145,7 +1150,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     {
                         if (Player* player = ObjectAccessor::GetPlayer(*unitTarget, Seat.second.Passenger.Guid))
                         {
-                            player->GroupEventHappens(e.action.quest.quest, GetBaseObject());
+                            player->GroupEventHappens(e.action.quest.quest, eventObject);
                         }
                     }
                 }
@@ -1179,7 +1184,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_FOLLOW:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             if (e.target.type == SMART_TARGET_NONE || e.target.type == SMART_TARGET_SELF)
@@ -1203,28 +1208,22 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_RANDOM_PHASE:
         {
-            if (!GetBaseObject())
-                break;
-
             std::vector<uint32> phases;
             std::copy_if(e.action.randomPhase.phases.begin(), e.action.randomPhase.phases.end(),
                          std::back_inserter(phases), [](uint32 phase) { return phase != 0; });
 
             uint32 phase = Acore::Containers::SelectRandomContainerElement(phases);
             SetPhase(phase);
-            LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_RANDOM_PHASE: Creature {} sets event phase to {}",
-                      GetBaseObject()->GetGUID().ToString(), phase);
+            LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_RANDOM_PHASE: Entry {} sets event phase to {}",
+                      e.entryOrGuid, phase);
             break;
         }
         case SMART_ACTION_RANDOM_PHASE_RANGE:
         {
-            if (!GetBaseObject())
-                break;
-
             uint32 phase = urand(e.action.randomPhaseRange.phaseMin, e.action.randomPhaseRange.phaseMax);
             SetPhase(phase);
-            LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_RANDOM_PHASE_RANGE: Creature {} sets event phase to {}",
-                           GetBaseObject()->GetGUID().ToString(), phase);
+            LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_RANDOM_PHASE_RANGE: Entry {} sets event phase to {}",
+                           e.entryOrGuid, phase);
             break;
         }
         case SMART_ACTION_CALL_KILLEDMONSTER:
@@ -1269,7 +1268,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             WorldObject* obj = GetBaseObject();
             if (!obj)
-                obj = unit;
+                obj = invoker;
 
             if (!obj)
                 break;
@@ -1304,7 +1303,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             WorldObject* obj = GetBaseObject();
             if (!obj)
-                obj = unit;
+                obj = invoker;
 
             if (!obj)
                 break;
@@ -1337,13 +1336,14 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             {
                 if (me && !me->isDead())
                 {
-                    me->m_Events.AddEventAtOffset([&]
+                    // Must not capture the script, an event script is already destroyed by then
+                    me->m_Events.AddEventAtOffset([creature = me]
                         {
                             // We need to check again to see if we didn't die in the process.
-                            if (me && !me->isDead())
+                            if (!creature->isDead())
                             {
-                                me->KillSelf();
-                                LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_DIE: Creature {}", me->GetGUID().ToString());
+                                creature->KillSelf();
+                                LOG_DEBUG("sql.sql", "SmartScript::ProcessAction: SMART_ACTION_DIE: Creature {}", creature->GetGUID().ToString());
                             }
                         }, Milliseconds(e.action.die.milliseconds));
                 }
@@ -1357,7 +1357,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SET_IN_COMBAT_WITH_ZONE:
         {
-            if (targets.empty())
+            if (!me || targets.empty())
                 break;
 
             if (!me->GetMap()->IsDungeon())
@@ -1399,8 +1399,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                         Acore::BroadcastTextBuilder builder(target, CHAT_MSG_MONSTER_EMOTE, BROADCAST_TEXT_CALL_FOR_HELP, LANG_UNIVERSAL, nullptr);
                         sCreatureTextMgr->SendChatPacket(target, builder, CHAT_MSG_MONSTER_EMOTE);
                     }
-                    LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_CALL_FOR_HELP: Creature {}, target: {}",
-                              me->GetGUID().ToString(), target->GetGUID().ToString());
+                    LOG_DEBUG("scripts.ai", "SmartScript::ProcessAction: SMART_ACTION_CALL_FOR_HELP: target: {}", target->GetGUID().ToString());
                 }
             }
             break;
@@ -1621,7 +1620,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             EnumFlag<SmartActionSummonCreatureFlags> flags(static_cast<SmartActionSummonCreatureFlags>(e.action.summonCreature.flags));
             bool preferUnit = flags.HasFlag(SmartActionSummonCreatureFlags::PreferUnit);
-            WorldObject* summoner = preferUnit ? unit : Coalesce<WorldObject>(GetBaseObject(), unit);
+            WorldObject* scriptOwner = Coalesce<WorldObject>(GetBaseObject(), invoker);
+            WorldObject* summoner = preferUnit ? unit : scriptOwner;
             if (!summoner)
                 break;
 
@@ -1632,12 +1632,15 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 float range = (float)e.target.randomPoint.range;
                 Position randomPoint;
                 Position srcPos = { e.target.x, e.target.y, e.target.z, e.target.o };
+                if (e.target.randomPoint.self > 0 && !GetBaseObject())
+                    break;
+
                 for (uint32 i = 0; i < e.target.randomPoint.amount; i++)
                 {
                     if (e.target.randomPoint.self > 0)
-                        randomPoint = me->GetRandomPoint(me->GetPosition(), range);
+                        randomPoint = scriptOwner->GetRandomPoint(scriptOwner->GetPosition(), range);
                     else
-                        randomPoint = me->GetRandomPoint(srcPos, range);
+                        randomPoint = scriptOwner->GetRandomPoint(srcPos, range);
                     if (Creature* summon = summoner->SummonCreature(e.action.summonCreature.creature, randomPoint, (TempSummonType)e.action.summonCreature.type, e.action.summonCreature.duration, 0, nullptr, personalSpawn))
                     {
                         if (unit && e.action.summonCreature.attackInvoker)
@@ -1682,7 +1685,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SUMMON_GO:
         {
-            if (!GetBaseObject())
+            WorldObject* summoner = Coalesce<WorldObject>(GetBaseObject(), invoker);
+            if (!summoner)
                 break;
 
             if (!targets.empty())
@@ -1700,8 +1704,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                     z += e.target.z;
                     o += e.target.o;
                     if (!e.action.summonGO.targetsummon)
-                        GetBaseObject()->SummonGameObject(e.action.summonGO.entry, x, y, z, o, 0, 0, 0, 0, e.action.summonGO.despawnTime);
-                    else
+                        summoner->SummonGameObject(e.action.summonGO.entry, x, y, z, o, 0, 0, 0, 0, e.action.summonGO.despawnTime);
+                    else if (GetBaseObject())
                         target->SummonGameObject(e.action.summonGO.entry, GetBaseObject()->GetPositionX(), GetBaseObject()->GetPositionY(), GetBaseObject()->GetPositionZ(), GetBaseObject()->GetOrientation(), 0, 0, 0, 0, e.action.summonGO.despawnTime);
                 }
             }
@@ -1709,7 +1713,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             if (e.GetTargetType() != SMART_TARGET_POSITION)
                 break;
 
-            GetBaseObject()->SummonGameObject(e.action.summonGO.entry, e.target.x, e.target.y, e.target.z, e.target.o, 0, 0, 0, 0, e.action.summonGO.despawnTime);
+            summoner->SummonGameObject(e.action.summonGO.entry, e.target.x, e.target.y, e.target.z, e.target.o, 0, 0, 0, 0, e.action.summonGO.despawnTime);
             break;
         }
         case SMART_ACTION_KILL_UNIT:
@@ -1769,7 +1773,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SET_FLY:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             CAST_AI(SmartAI, me->AI())->SetFly(e.action.setFly.fly);
@@ -1795,7 +1799,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SET_SWIM:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             CAST_AI(SmartAI, me->AI())->SetSwim(e.action.setSwim.swim);
@@ -1829,7 +1833,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_ESCORT_START:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             ForcedMovement forcedMovement = static_cast<ForcedMovement>(e.action.wpStart.forcedMovement);
@@ -1856,7 +1860,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_ESCORT_PAUSE:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             uint32 delay = e.action.wpPause.delay;
@@ -1865,7 +1869,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_ESCORT_STOP:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             uint32 DespawnTime = e.action.wpStop.despawnTime;
@@ -1876,7 +1880,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_ESCORT_RESUME:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             CAST_AI(SmartAI, me->AI())->SetWPPauseTimer(0);
@@ -1939,7 +1943,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_MOVE_TO_POS:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             WorldObject* target = nullptr;
@@ -2151,9 +2155,6 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             break;
         case SMART_ACTION_SET_RANGED_MOVEMENT:
         {
-            if (!IsSmart())
-                break;
-
             float attackDistance = float(e.action.setRangedMovement.distance);
             float attackAngle = float(e.action.setRangedMovement.angle) / 180.0f * float(M_PI);
 
@@ -2475,7 +2476,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
             WorldObject* ref = GetBaseObject();
 
             if (!ref)
-                ref = unit;
+                ref = invoker;
 
             if (!ref)
                 break;
@@ -2592,8 +2593,12 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
     case SMART_ACTION_SUMMON_CREATURE_GROUP:
         {
+            WorldObject* baseObject = GetBaseObject();
+            if (!baseObject || baseObject->IsPlayer())
+                break;
+
             std::list<TempSummon*> summonList;
-            GetBaseObject()->SummonCreatureGroup(e.action.creatureGroup.group, &summonList);
+            baseObject->SummonCreatureGroup(e.action.creatureGroup.group, &summonList);
 
             for (std::list<TempSummon*>::const_iterator itr = summonList.begin(); itr != summonList.end(); ++itr)
             {
@@ -2752,8 +2757,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_ADD_THREAT:
         {
-            if (!me->CanHaveThreatList())
+            if (!me || !me->CanHaveThreatList())
                 break;
+
             for (WorldObject* const target : targets)
                 if (IsUnit(target))
                     me->GetThreatMgr().AddThreat(target->ToUnit(), float(e.action.threat.threatINC) - float(e.action.threat.threatDEC), nullptr, true, true);
@@ -2845,6 +2851,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_ZONE_UNDER_ATTACK:
         {
+            if (!me)
+                break;
+
             for (WorldObject* target : targets)
                 if (IsUnit(target))
                     if (Player* player = target->ToUnit()->GetCharmerOrOwnerPlayerOrPlayerItself())
@@ -2857,10 +2866,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_LOAD_GRID:
         {
-            if (me && me->FindMap())
-                me->FindMap()->LoadGrid(e.target.x, e.target.y);
-            else if (go && go->FindMap())
-                go->FindMap()->LoadGrid(e.target.x, e.target.y);
+            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), invoker);
+            if (obj && obj->FindMap())
+                obj->FindMap()->LoadGrid(e.target.x, e.target.y);
             break;
         }
         case SMART_ACTION_PLAYER_TALK:
@@ -2876,7 +2884,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_CUSTOM_CAST:
         {
-            if (!me)
+            WorldObject* baseObject = GetBaseObject();
+            Unit* caster = baseObject ? baseObject->ToUnit() : nullptr;
+            if (!caster)
                 break;
 
             for (WorldObject* target : targets)
@@ -2885,7 +2895,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (e.action.castCustom.flags & SMARTCAST_INTERRUPT_PREVIOUS)
                     {
-                        me->InterruptNonMeleeSpells(false);
+                        caster->InterruptNonMeleeSpells(false);
                     }
 
                     if (!(e.action.castCustom.flags & SMARTCAST_AURA_NOT_PRESENT) || !target->ToUnit()->HasAura(e.action.castCustom.spell))
@@ -2898,28 +2908,30 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                             values.AddSpellMod(SPELLVALUE_BASE_POINT1, e.action.castCustom.bp2);
                         if (e.action.castCustom.bp3)
                             values.AddSpellMod(SPELLVALUE_BASE_POINT2, e.action.castCustom.bp3);
-                        SpellCastResult result = me->CastCustomSpell(spellInfo, values, target->ToUnit(), (e.action.castCustom.flags & SMARTCAST_TRIGGERED) ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
+                        SpellCastResult result = caster->CastCustomSpell(spellInfo, values, target->ToUnit(), (e.action.castCustom.flags & SMARTCAST_TRIGGERED) ? TRIGGERED_FULL_MASK : TRIGGERED_NONE);
 
-                        float spellMaxRange = me->GetSpellMaxRangeForTarget(target->ToUnit(), spellInfo);
-                        if (e.action.castCustom.flags & SMARTCAST_COMBAT_MOVE)
+                        float spellMaxRange = caster->GetSpellMaxRangeForTarget(target->ToUnit(), spellInfo);
+                        // nullptr when an event script runs on a player or a creature without SmartAI
+                        SmartAI* smartAI = me ? CAST_AI(SmartAI, me->AI()) : nullptr;
+                        if (smartAI && (e.action.castCustom.flags & SMARTCAST_COMBAT_MOVE))
                         {
                             if (result == SPELL_CAST_OK || result == SPELL_FAILED_SPELL_IN_PROGRESS)
                             {
-                                CAST_AI(SmartAI, me->AI())->SetCombatMovement(false, true);
-                                CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
+                                smartAI->SetCombatMovement(false, true);
+                                smartAI->SetCurrentRangeMode(
                                     true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                             }
                             else if (result == SPELL_FAILED_OUT_OF_RANGE)
                             {
-                                CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
-                                CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(
+                                smartAI->SetCombatMovement(true, false);
+                                smartAI->SetCurrentRangeMode(
                                     true, std::max(spellMaxRange - NOMINAL_MELEE_RANGE, 0.0f));
                             }
                             // SPELL_FAILED_MOVING (mid-air) keeps the current combat-movement and range settings
                             else if (result != SPELL_FAILED_NOT_READY && result != SPELL_FAILED_MOVING)
                             {
-                                CAST_AI(SmartAI, me->AI())->SetCombatMovement(true, false);
-                                CAST_AI(SmartAI, me->AI())->SetCurrentRangeMode(false, 0.f);
+                                smartAI->SetCombatMovement(true, false);
+                                smartAI->SetCurrentRangeMode(false, 0.f);
                             }
                         }
                     }
@@ -3059,10 +3071,10 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     instanceScript = baseObj->GetInstanceScript();
                 }
-                    // Action is triggered by AreaTrigger
-                else if (trigger && IsPlayer(unit))
+                    // Area triggers and event scripts whose object is gone
+                else if (invoker)
                 {
-                    instanceScript = unit->GetInstanceScript();
+                    instanceScript = invoker->GetInstanceScript();
                 }
 
                 if (instanceScript)
@@ -3074,7 +3086,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_DISABLE_EVADE:
         {
-            if (!IsSmart())
+            if (!IsSmart(me))
                 break;
 
             CAST_AI(SmartAI, me->AI())->SetEvadeDisabled(e.action.disableEvade.disable != 0);
@@ -3121,7 +3133,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SPAWN_SPAWNGROUP:
         {
-            WorldObject* obj = GetBaseObject();
+            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), invoker);
             if (!obj)
                 break;
 
@@ -3132,7 +3144,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_DESPAWN_SPAWNGROUP:
         {
-            WorldObject* obj = GetBaseObject();
+            WorldObject* obj = Coalesce<WorldObject>(GetBaseObject(), invoker);
             if (!obj)
                 break;
 
@@ -3144,7 +3156,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         {
             for (WorldObject* target : targets)
             {
-                ObjectGuid guidToSend = me ? me->GetGUID() : go->GetGUID();
+                WorldObject* baseObject = GetBaseObject();
+                ObjectGuid guidToSend = baseObject ? baseObject->GetGUID() : ObjectGuid::Empty;
 
                 if (e.action.setGuid.invokerGUID)
                 {
@@ -3176,6 +3189,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (Creature* c = target->ToCreature())
                     {
+                        if (!IsSmart(c))
+                            continue;
+
                         CAST_AI(SmartAI, c->AI())->SetCanRespawn(false);
                         if (!e.action.scriptSpawn.dontDespawn)
                             c->DespawnOrUnsummon();
@@ -3189,6 +3205,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (Creature* c = target->ToCreature())
                     {
+                        if (!IsSmart(c))
+                            continue;
+
                         CAST_AI(SmartAI, c->AI())->SetCanRespawn(true);
                         c->Respawn(true);
                         CAST_AI(SmartAI, c->AI())->SetCanRespawn(false);
@@ -3202,6 +3221,9 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 {
                     if (Creature* c = target->ToCreature())
                     {
+                        if (!IsSmart(c))
+                            continue;
+
                         CAST_AI(SmartAI, c->AI())->SetCanRespawn(true);
 
                         // If 0, respawn immediately
@@ -3413,21 +3435,25 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
                 case 0: // Reset
                 {
                     for (WorldObject* target : targets)
-                        target->ToCreature()->SetFacingTo((target->ToCreature()->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) && target->ToCreature()->GetTransGUID() ? target->ToCreature()->GetTransportHomePosition() : target->ToCreature()->GetHomePosition()).GetOrientation());
+                        if (IsCreature(target))
+                            target->ToCreature()->SetFacingTo((target->ToCreature()->HasUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT) && target->ToCreature()->GetTransGUID() ? target->ToCreature()->GetTransportHomePosition() : target->ToCreature()->GetHomePosition()).GetOrientation());
 
                     break;
                 }
                 case 1: // Target target.o
                 {
                     for (WorldObject* target : targets)
-                        target->ToCreature()->SetFacingTo(e.target.o);
+                        if (IsCreature(target))
+                            target->ToCreature()->SetFacingTo(e.target.o);
 
                     break;
                 }
                 case 2: // Target source
                 {
-                    for (WorldObject* target : targets)
-                        target->ToCreature()->SetFacingToObject(me);
+                    if (WorldObject* baseObject = GetBaseObject())
+                        for (WorldObject* target : targets)
+                            if (IsCreature(target))
+                                target->ToCreature()->SetFacingToObject(baseObject);
 
                     break;
                 }
@@ -3438,7 +3464,8 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 
                     for (WorldObject* facingTarget : facingTargets)
                         for (WorldObject* target : targets)
-                            target->ToCreature()->SetFacingToObject(facingTarget);
+                            if (IsCreature(target))
+                                target->ToCreature()->SetFacingToObject(facingTarget);
 
                     break;
                 }
@@ -3541,7 +3568,7 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
         }
         case SMART_ACTION_SUMMON_GAMEOBJECT_GROUP:
         {
-            if (!GetBaseObject())
+            if (!GetBaseObject() || GetBaseObject()->IsPlayer())
                 break;
 
             GetBaseObject()->SummonGameObjectGroup(e.action.gameobjectGroup.group);
@@ -3571,13 +3598,14 @@ void SmartScript::ProcessAction(SmartScriptHolder& e, Unit* unit, uint32 var0, u
 void SmartScript::ProcessTimedAction(SmartScriptHolder& e, uint32 const& min, uint32 const& max, Unit* unit, uint32 var0, uint32 var1, bool bvar, SpellInfo const* spell, GameObject* gob)
 {
     // xinef: extended by selfs victim
-    ConditionList const conds = sConditionMgr->GetConditionsForSmartEvent(e.entryOrGuid, e.event_id, e.source_type);
+    ConditionList const& conds = sConditionMgr->GetConditionsForSmartEvent(e.entryOrGuid, e.event_id, e.source_type);
     ConditionSourceInfo info = ConditionSourceInfo(unit, GetBaseObject(), me ? me->GetVictim() : nullptr);
 
     if (sConditionMgr->IsObjectMeetToConditions(info, conds))
     {
-        ProcessAction(e, unit, var0, var1, bvar, spell, gob);
+        // Must come first: a failed cast sets its own, shorter retry timer
         RecalcTimer(e, min, max);
+        ProcessAction(e, unit, var0, var1, bvar, spell, gob);
     }
     else
         RecalcTimer(e, 5000, 5000);
@@ -4251,10 +4279,10 @@ void SmartScript::GetTargets(ObjectVector& targets, SmartScriptHolder const& e, 
         {
             InstanceScript* instance = nullptr;
 
-            if (e.IsAreatriggerScript() && scriptTrigger)
+            if (baseObject)
+                instance = baseObject->GetInstanceScript();
+            else if (scriptTrigger)
                 instance = scriptTrigger->GetInstanceScript();
-            else
-                instance = GetBaseObject()->GetInstanceScript();
 
             if (!instance)
             {
@@ -4826,6 +4854,14 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 ProcessAction(e, unit, var0);
                 break;
             }
+        case SMART_EVENT_SEND_EVENT_TRIGGER:
+            {
+                if (var0 != e.event.sendEvent.delay)
+                    return;
+
+                ProcessAction(e, unit, var0, var1, bvar, spell, gob);
+                break;
+            }
         case SMART_EVENT_TEXT_OVER:
             {
                 if (var0 != e.event.textOver.textGroupID || (e.event.textOver.creatureEntry && e.event.textOver.creatureEntry != var1))
@@ -5025,6 +5061,7 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             ObjectVector targets;
             GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearPlayer.radius));
 
+            RecalcTimer(e, e.event.nearPlayer.repeatMin, e.event.nearPlayer.repeatMax);
             if (!targets.empty())
             {
                 for (WorldObject* target : targets)
@@ -5034,7 +5071,6 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (playerCount >= e.event.nearPlayer.minCount)
                     ProcessAction(e, unit);
             }
-            RecalcTimer(e, e.event.nearPlayer.repeatMin, e.event.nearPlayer.repeatMax);
             break;
         }
         case SMART_EVENT_NEAR_PLAYERS_NEGATION:
@@ -5043,6 +5079,7 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             ObjectVector targets;
             GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearPlayerNegation.radius));
 
+            RecalcTimer(e, e.event.nearPlayerNegation.repeatMin, e.event.nearPlayerNegation.repeatMax);
             if (!targets.empty())
             {
                 for (WorldObject* target : targets)
@@ -5052,7 +5089,6 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (playerCount < e.event.nearPlayerNegation.maxCount)
                     ProcessAction(e, unit);
             }
-            RecalcTimer(e, e.event.nearPlayerNegation.repeatMin, e.event.nearPlayerNegation.repeatMax);
             break;
         }
         case SMART_EVENT_NEAR_UNIT:
@@ -5061,6 +5097,7 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             ObjectVector targets;
             GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearUnit.range));
 
+            RecalcTimer(e, e.event.nearUnit.timer, e.event.nearUnit.timer);
             if (!targets.empty())
             {
                 if (e.event.nearUnit.type)
@@ -5083,7 +5120,6 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (unitCount >= e.event.nearUnit.count)
                     ProcessAction(e, unit);
             }
-            RecalcTimer(e, e.event.nearUnit.timer, e.event.nearUnit.timer);
             break;
         }
         case SMART_EVENT_NEAR_UNIT_NEGATION:
@@ -5092,6 +5128,7 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
             ObjectVector targets;
             GetWorldObjectsInDist(targets, static_cast<float>(e.event.nearUnitNegation.range));
 
+            RecalcTimer(e, e.event.nearUnitNegation.timer, e.event.nearUnitNegation.timer);
             if (!targets.empty())
             {
                 if (e.event.nearUnitNegation.type)
@@ -5114,7 +5151,6 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                 if (unitCount < e.event.nearUnitNegation.count)
                     ProcessAction(e, unit);
             }
-            RecalcTimer(e, e.event.nearUnitNegation.timer, e.event.nearUnitNegation.timer);
             break;
         }
         case SMART_EVENT_AREA_CASTING:
@@ -5132,8 +5168,8 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                     if (!(me->IsInRange(target, (float)e.event.minMaxRepeat.rangeMin, (float)e.event.minMaxRepeat.rangeMax)))
                         continue;
 
-                    ProcessAction(e, target);
                     RecalcTimer(e, e.event.minMaxRepeat.repeatMin, e.event.minMaxRepeat.repeatMax);
+                    ProcessAction(e, target);
                     return;
                 }
             }
@@ -5155,8 +5191,8 @@ void SmartScript::ProcessEvent(SmartScriptHolder& e, Unit* unit, uint32 var0, ui
                     if (!(me->IsInRange(target, (float)e.event.minMaxRepeat.rangeMin, (float)e.event.minMaxRepeat.rangeMax)))
                         continue;
 
-                    ProcessAction(e, target);
                     RecalcTimer(e, e.event.minMaxRepeat.repeatMin, e.event.minMaxRepeat.repeatMax);
+                    ProcessAction(e, target);
                     return;
                 }
             }
@@ -5247,7 +5283,9 @@ void SmartScript::UpdateTimer(SmartScriptHolder& e, uint32 const diff)
             uint32 flags = (e.GetActionType() == SMART_ACTION_CAST)
                 ? e.action.cast.castFlags
                 : e.action.castCustom.flags;
-            if (!(flags & SMARTCAST_INTERRUPT_PREVIOUS))
+            // Only the first attempt may interrupt: a spell that keeps failing would cancel the current cast on every retry
+            bool const isRetry = e.event.event_flags & SMART_EVENT_FLAG_TEMP_IGNORE_CHANCE_ROLL;
+            if (isRetry || !(flags & SMARTCAST_INTERRUPT_PREVIOUS))
             {
                 if (me && me->IsActionPreventedByCasting())
                 {
@@ -5531,6 +5569,13 @@ void SmartScript::FillScript(SmartAIEventList const& e, WorldObject* obj, AreaTr
 
 void SmartScript::GetScript()
 {
+    // Its base object can be a creature or gameobject that has a script of its own
+    if (mScriptType == SMART_SCRIPT_TYPE_EVENT)
+    {
+        FillScript(sSmartScriptMgr->GetScript(int32(_eventId), mScriptType), GetBaseObject(), nullptr);
+        return;
+    }
+
     if (me)
     {
         bool usingEntryScript = false;
@@ -5571,9 +5616,27 @@ void SmartScript::GetScript()
     }
 }
 
-void SmartScript::OnInitialize(WorldObject* obj, AreaTrigger const* at)
+void SmartScript::OnInitialize(WorldObject* obj, AreaTrigger const* at, uint32 eventId)
 {
-    if (obj)//handle object based scripts
+    if (eventId)
+    {
+        mScriptType = SMART_SCRIPT_TYPE_EVENT;
+        _eventId = eventId;
+
+        if (obj)
+        {
+            me = obj->ToCreature();
+            go = obj->ToGameObject();
+            _basePlayer = obj->ToPlayer();
+        }
+
+        if (!GetBaseObject())
+        {
+            LOG_ERROR("scripts.ai.sai", "SmartScript::OnInitialize: Event {} has no creature, gameobject or player as base object.", eventId);
+            return;
+        }
+    }
+    else if (obj)//handle object based scripts
     {
         switch (obj->GetTypeId())
         {
@@ -5770,6 +5833,8 @@ WorldObject* SmartScript::GetLastInvoker(WorldObject* invoker) const
     // xinef: used for area triggers invoker cast
     else if (invoker)
         return ObjectAccessor::GetWorldObject(*invoker, mLastInvoker);
+    else if (_lookupObject)
+        return ObjectAccessor::GetWorldObject(*_lookupObject, mLastInvoker);
     return nullptr;
 }
 

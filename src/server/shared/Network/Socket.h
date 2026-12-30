@@ -186,20 +186,20 @@ public:
         if (IsClosed())
             return;
 
-        std::size_t const activeSize = buffer.GetActiveSize();
+        std::size_t const bufferBytes = buffer.GetCapacity();
         std::size_t const queuedBytes = _writeQueueBytes.load(std::memory_order_relaxed);
         if (_maxWriteQueueBytes > 0 &&
-            (queuedBytes > _maxWriteQueueBytes || activeSize > _maxWriteQueueBytes - queuedBytes))
+            (queuedBytes > _maxWriteQueueBytes || bufferBytes > _maxWriteQueueBytes - queuedBytes))
         {
             LOG_ERROR("network",
                 "Socket::QueuePacket: closing connection {} because write queue exceeded limit ({} + {} > {} bytes)",
-                GetRemoteIpAddress().to_string(), queuedBytes, activeSize, _maxWriteQueueBytes);
+                GetRemoteIpAddress().to_string(), queuedBytes, bufferBytes, _maxWriteQueueBytes);
             CloseSocket();
             return;
         }
 
         _writeQueue.push(std::move(buffer));
-        _writeQueueBytes.fetch_add(activeSize, std::memory_order_relaxed);
+        _writeQueueBytes.fetch_add(bufferBytes, std::memory_order_relaxed);
 
 #ifdef AC_SOCKET_USE_IOCP
         AsyncProcessQueue();
@@ -433,10 +433,12 @@ private:
         {
             _isWritingAsync = false;
             _writeQueue.front().ReadCompleted(transferedBytes);
-            _writeQueueBytes.fetch_sub(transferedBytes, std::memory_order_relaxed);
 
             if (!_writeQueue.front().GetActiveSize())
+            {
+                _writeQueueBytes.fetch_sub(_writeQueue.front().GetCapacity(), std::memory_order_relaxed);
                 _writeQueue.pop();
+            }
 
             if (!_writeQueue.empty())
                 AsyncProcessQueue();
@@ -475,7 +477,7 @@ private:
                 return AsyncProcessQueue();
             }
 
-            _writeQueueBytes.fetch_sub(bytesToSend, std::memory_order_relaxed);
+            _writeQueueBytes.fetch_sub(queuedMessage.GetCapacity(), std::memory_order_relaxed);
             _writeQueue.pop();
 
             if (_state.load() == SocketState::Closing && _writeQueue.empty())
@@ -487,7 +489,7 @@ private:
         }
         else if (bytesSent == 0)
         {
-            _writeQueueBytes.fetch_sub(bytesToSend, std::memory_order_relaxed);
+            _writeQueueBytes.fetch_sub(queuedMessage.GetCapacity(), std::memory_order_relaxed);
             _writeQueue.pop();
 
             if (_state.load() == SocketState::Closing && _writeQueue.empty())
@@ -500,11 +502,10 @@ private:
         else if (bytesSent < bytesToSend) // now n > 0
         {
             queuedMessage.ReadCompleted(bytesSent);
-            _writeQueueBytes.fetch_sub(bytesSent, std::memory_order_relaxed);
             return AsyncProcessQueue();
         }
 
-        _writeQueueBytes.fetch_sub(bytesToSend, std::memory_order_relaxed);
+        _writeQueueBytes.fetch_sub(queuedMessage.GetCapacity(), std::memory_order_relaxed);
         _writeQueue.pop();
 
         if (_state.load() == SocketState::Closing && _writeQueue.empty())

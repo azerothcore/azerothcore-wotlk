@@ -23,9 +23,11 @@
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
 #include <array>
+#include <string>
 #include <vector>
 
 namespace
@@ -56,6 +58,20 @@ public:
 
 // quest_template columns the Quest constructor reads
 constexpr std::size_t QUEST_TEMPLATE_FIELDS = 104;
+constexpr std::size_t QUEST_QUERY_FLAGS_OFFSET = 20 * sizeof(uint32);
+constexpr std::size_t EMPTY_QUEST_QUERY_SIZE =
+    65 * sizeof(uint32) + 5 +
+    (QUEST_OBJECTIVES_COUNT * 4 + QUEST_ITEM_OBJECTIVES_COUNT * 2) * sizeof(uint32) +
+    QUEST_OBJECTIVES_COUNT;
+
+class ReputationMaskQuest : public Quest
+{
+public:
+    ReputationMaskQuest(uint32 mask) : Quest(std::vector<::Field>(QUEST_TEMPLATE_FIELDS).data())
+    {
+        RewardReputationMask = mask;
+    }
+};
 
 struct QuestObjective
 {
@@ -95,6 +111,26 @@ QuestQueryObjectives ReadQuestQueryObjectives(WorldPacket packet)
     return read;
 }
 
+uint32 ReadUInt32At(WorldPacket packet, std::size_t offset)
+{
+    packet.rpos(offset);
+    return packet.read<uint32>();
+}
+
+// NULL fields: an empty quest
+Quest MakeQuest()
+{
+    std::vector<::Field> fields(QUEST_TEMPLATE_FIELDS);
+    return Quest(fields.data());
+}
+
+// The mask follows 25 4-byte fields (id to the arena points)
+uint32 ReadReputationMask(WorldPacket packet)
+{
+    packet.read_skip(25 * sizeof(uint32));
+    return packet.read<uint32>();
+}
+
 class QuestQueryResponseTest : public IntegrationTestFixture
 {
 protected:
@@ -121,9 +157,7 @@ TEST_F(QuestQueryResponseTest, SendsItemDropQuantities)
 {
     Player* player = CreateTestPlayer(9201, "Questquery");
 
-    // NULL fields: an empty quest
-    std::vector<::Field> fields(QUEST_TEMPLATE_FIELDS);
-    Quest quest(fields.data());
+    Quest quest = MakeQuest();
     quest.RequiredNpcOrGo[0] = 2152;
     quest.RequiredNpcOrGoCount[0] = 7;
     quest.ItemDrop[0] = 8049;
@@ -152,4 +186,84 @@ TEST_F(QuestQueryResponseTest, SendsItemDropQuantities)
 
     EXPECT_EQ(read.RequiredItems[0], 8050u);
     EXPECT_EQ(read.RequiredItems[1], 1u);
+}
+
+// The client needs 0x20000 to show a quest-drop usable item in the tracker and 0x40000 to show objectives instead of
+// completion text once done, while 0x10000 and 0x80000 stay masked
+TEST_F(QuestQueryResponseTest, KeepsTrackerItemAndObjectiveTextFlags)
+{
+    Player* player = CreateTestPlayer(9202, "Questflags");
+
+    Quest trackerQuest = MakeQuest();
+    trackerQuest.SetFlag(0x2108A);
+    player->PlayerTalkClass->SendQuestQueryResponse(&trackerQuest);
+
+    Quest objTextQuest = MakeQuest();
+    objTextQuest.SetFlag(0x4000C);
+    player->PlayerTalkClass->SendQuestQueryResponse(&objTextQuest);
+
+    Quest mixedQuest = MakeQuest();
+    mixedQuest.SetFlag(QUEST_FLAGS_SHARABLE | QUEST_FLAGS_AUTOCOMPLETE | QUEST_FLAGS_DISPLAY_ITEM_IN_TRACKER
+        | QUEST_FLAGS_OBJ_TEXT | QUEST_FLAGS_AUTO_ACCEPT);
+    player->PlayerTalkClass->SendQuestQueryResponse(&mixedQuest);
+
+    ASSERT_EQ(QuestQueryPacketCapture::Sent.size(), 3u);
+    EXPECT_EQ(ReadUInt32At(QuestQueryPacketCapture::Sent[0], QUEST_QUERY_FLAGS_OFFSET), 0x2108Au);
+    EXPECT_EQ(ReadUInt32At(QuestQueryPacketCapture::Sent[1], QUEST_QUERY_FLAGS_OFFSET), 0x4000Cu);
+    EXPECT_EQ(ReadUInt32At(QuestQueryPacketCapture::Sent[2], QUEST_QUERY_FLAGS_OFFSET),
+        uint32(QUEST_FLAGS_SHARABLE | QUEST_FLAGS_DISPLAY_ITEM_IN_TRACKER | QUEST_FLAGS_OBJ_TEXT));
+}
+
+// Answering an unknown quest query with a full zeroed record lets the client unpack to the exact end and deny the
+// pending cache entry instead of leaving it pending for the session
+TEST_F(QuestQueryResponseTest, RepliesToUnknownQuestQueryWithEmptyRecord)
+{
+    Player* player = CreateTestPlayer(9204, "Questunk");
+    constexpr uint32 unknownQuestId = 999999;
+
+    WorldPacket recv(CMSG_QUEST_QUERY, sizeof(uint32));
+    recv << unknownQuestId;
+    player->GetSession()->HandleQuestQueryOpcode(recv);
+
+    ASSERT_EQ(QuestQueryPacketCapture::Sent.size(), 1u);
+    WorldPacket packet = QuestQueryPacketCapture::Sent[0];
+    ASSERT_EQ(packet.size(), EMPTY_QUEST_QUERY_SIZE);
+
+    EXPECT_EQ(packet.read<uint32>(), unknownQuestId);
+    for (uint8 i = 1; i < 65; ++i)
+        EXPECT_EQ(packet.read<uint32>(), 0u);
+
+    for (uint8 i = 0; i < 5; ++i)
+    {
+        std::string text;
+        packet >> text;
+        EXPECT_TRUE(text.empty());
+    }
+
+    for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT * 4 + QUEST_ITEM_OBJECTIVES_COUNT * 2; ++i)
+        EXPECT_EQ(packet.read<uint32>(), 0u);
+
+    for (uint8 i = 0; i < QUEST_OBJECTIVES_COUNT; ++i)
+    {
+        std::string objectiveText;
+        packet >> objectiveText;
+        EXPECT_TRUE(objectiveText.empty());
+    }
+
+    EXPECT_EQ(packet.rpos(), packet.size());
+}
+
+// The client adds the allies of a reward faction to the rewards, unless the bit of that faction is set
+TEST_F(QuestQueryResponseTest, SendsReputationMask)
+{
+    Player* player = CreateTestPlayer(9201, "Questquery");
+
+    ReputationMaskQuest unmarked(0);
+    ReputationMaskQuest marked(0b101);
+    player->PlayerTalkClass->SendQuestQueryResponse(&unmarked);
+    player->PlayerTalkClass->SendQuestQueryResponse(&marked);
+
+    ASSERT_EQ(QuestQueryPacketCapture::Sent.size(), 2u);
+    EXPECT_EQ(ReadReputationMask(QuestQueryPacketCapture::Sent[0]), 0u);
+    EXPECT_EQ(ReadReputationMask(QuestQueryPacketCapture::Sent[1]), 0b101u);
 }

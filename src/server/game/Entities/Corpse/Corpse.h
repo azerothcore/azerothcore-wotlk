@@ -22,6 +22,7 @@
 #include "GridDefines.h"
 #include "LootMgr.h"
 #include "Object.h"
+#include "ObjectGuid.h"
 
 enum CorpseType
 {
@@ -77,7 +78,7 @@ public:
     void SetCellCoord(CellCoord const& cellCoord) { _cellCoord = cellCoord; }
 
     Loot loot;                                          // remove insignia ONLY at BG
-    Player* lootRecipient;
+    ObjectGuid lootRecipient;
 
     [[nodiscard]] bool IsExpired(time_t t) const;
 

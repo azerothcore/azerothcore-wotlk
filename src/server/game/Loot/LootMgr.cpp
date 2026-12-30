@@ -31,10 +31,12 @@
 #include "SpellMgr.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <utility>
 
 ServerConfigs const qualityToRate[] =
 {
@@ -116,8 +118,8 @@ public:
     ~LootGroup();
 
     void AddEntry(LootStoreItem* item);                     // Adds an entry to the group (at loading stage)
-    bool HasQuestDrop(LootTemplateMap const& store) const;  // True if group includes at least 1 quest drop entry
-    bool HasQuestDropForPlayer(Player const* player, LootTemplateMap const& store) const;
+    bool HasQuestDrop() const;  // True if group includes at least 1 quest drop entry
+    bool HasQuestDropForPlayer(Player const* player) const;
     // The same for active quests of the player
     // Rolls an item from the group (if any) and adds the item to the loot
     void Process(Loot& loot, Player const* player, LootStore const& lootstore,
@@ -245,14 +247,14 @@ bool LootStore::HaveQuestLootFor(uint32 loot_id) const
         return false;
 
     // scan loot for quest items
-    return itr->second->HasQuestDrop(m_LootTemplates);
+    return itr->second->HasQuestDrop();
 }
 
 bool LootStore::HaveQuestLootForPlayer(uint32 loot_id, Player const* player) const
 {
     LootTemplateMap::const_iterator tab = m_LootTemplates.find(loot_id);
     if (tab != m_LootTemplates.end())
-        if (tab->second->HasQuestDropForPlayer(m_LootTemplates, player))
+        if (tab->second->HasQuestDropForPlayer(player))
             return true;
 
     return false;
@@ -589,6 +591,8 @@ ServerConfigs RateForLootSource(LootStore const& store, uint32 lockSkillType, ui
 // --------- Loot ---------
 //
 
+QuestItemMap const Loot::_emptyQuestItemMap;
+
 // Inserts the item into the loot (called by LootTemplate processors)
 void Loot::AddItem(LootStoreItem const& item)
 {
@@ -617,7 +621,7 @@ void Loot::AddItem(LootStoreItem const& item)
         LootItem generatedLoot(item);
         generatedLoot.count = std::min(count, stackSize);
         generatedLoot.itemIndex = lootItems.size();
-        lootItems.push_back(generatedLoot);
+        lootItems.push_back(std::move(generatedLoot));
         count -= stackSize;
 
         // In some cases, a dropped item should be visible/lootable only for some players in group
@@ -632,7 +636,7 @@ void Loot::AddItem(LootStoreItem const& item)
                 {
                     if (auto member = itr->GetSource())
                     {
-                        if (generatedLoot.AllowedForPlayer(member, sourceWorldObjectGUID))
+                        if (lootItems.back().AllowedForPlayer(member, sourceWorldObjectGUID))
                         {
                             canSeeItemInLootWindow = true;
                             break;
@@ -640,7 +644,7 @@ void Loot::AddItem(LootStoreItem const& item)
                     }
                 }
             }
-            else if (generatedLoot.AllowedForPlayer(player, sourceWorldObjectGUID))
+            else if (lootItems.back().AllowedForPlayer(player, sourceWorldObjectGUID))
             {
                 canSeeItemInLootWindow = true;
             }
@@ -687,9 +691,6 @@ bool Loot::FillLoot(uint32 lootId, LootStore const& store, Player* lootOwner, bo
             LOG_ERROR("sql.sql", "Table '{}' loot id #{} used but it doesn't have records.", store.GetName(), lootId);
         return false;
     }
-
-    items.reserve(MAX_NR_LOOT_ITEMS);
-    quest_items.reserve(MAX_NR_QUEST_ITEMS);
 
     professionDropRate = 1.0f;
     uint32 lockSkillType = 0;
@@ -758,16 +759,13 @@ void Loot::FillNotNormalLootFor(Player* player, WorldObject const* lootSource)
 {
     ObjectGuid playerGuid = player->GetGUID();
 
-    QuestItemMap::const_iterator qmapitr = PlayerQuestItems.find(playerGuid);
-    if (qmapitr == PlayerQuestItems.end())
+    if (!_lootingState || !_lootingState->PlayerQuestItems.contains(playerGuid))
         FillQuestLoot(player, lootSource);
 
-    qmapitr = PlayerFFAItems.find(playerGuid);
-    if (qmapitr == PlayerFFAItems.end())
+    if (!_lootingState || !_lootingState->PlayerFFAItems.contains(playerGuid))
         FillFFALoot(player);
 
-    qmapitr = PlayerNonQuestNonFFAConditionalItems.find(playerGuid);
-    if (qmapitr == PlayerNonQuestNonFFAConditionalItems.end())
+    if (!_lootingState || !_lootingState->PlayerNonQuestNonFFAConditionalItems.contains(playerGuid))
         FillNonQuestNonFFAConditionalLoot(player);
 
     // Process currency items
@@ -793,24 +791,28 @@ void Loot::FillNotNormalLootFor(Player* player, WorldObject const* lootSource)
 
 QuestItemList* Loot::FillFFALoot(Player* player)
 {
-    QuestItemList* ql = new QuestItemList();
+    if (items.empty())
+        return nullptr;
+
+    QuestItemList* ql = nullptr;
 
     for (uint8 i = 0; i < items.size(); ++i)
     {
         LootItem& item = items[i];
         if (!item.is_looted && item.freeforall && item.AllowedForPlayer(player, containerGUID))
         {
+            if (!ql)
+                ql = new QuestItemList();
+
             ql->push_back(QuestItem(i));
             ++unlootedCount;
         }
     }
-    if (ql->empty())
-    {
-        delete ql;
-        return nullptr;
-    }
 
-    PlayerFFAItems[player->GetGUID()] = ql;
+    if (!ql)
+        return nullptr;
+
+    EnsureLootingState().PlayerFFAItems[player->GetGUID()] = ql;
     return ql;
 }
 
@@ -882,9 +884,12 @@ void Loot::UncountUnlistedItem(uint32 slot, Player const* masterLooter)
     if (item.is_looted || !item.is_counted || (!isQuestItem && item.conditions.empty()))
         return;
 
-    for (auto const& [guid, list] : isQuestItem ? PlayerQuestItems : PlayerNonQuestNonFFAConditionalItems)
-        if (std::ranges::any_of(*list, [&](QuestItem const& listed) { return listed.index == index; }))
-            return;
+    if (_lootingState)
+    {
+        for (auto const& [guid, list] : isQuestItem ? _lootingState->PlayerQuestItems : _lootingState->PlayerNonQuestNonFFAConditionalItems)
+            if (std::ranges::any_of(*list, [&](QuestItem const& listed) { return listed.index == index; }))
+                return;
+    }
 
     // The master looter sees conditional items without having them listed, but can't reopen a corpse for them
     if (masterLooter && !isQuestItem && (sourceGameObject || masterLooter->GetLootGUID() == sourceWorldObjectGUID) &&
@@ -898,8 +903,11 @@ void Loot::UncountUnlistedItem(uint32 slot, Player const* masterLooter)
 
 bool Loot::HasOpenWindow() const
 {
+    if (!_lootingState)
+        return false;
+
     // A player who released the loot from too far away is still in PlayersLooting
-    return std::ranges::any_of(PlayersLooting, [&](ObjectGuid const& guid)
+    return std::ranges::any_of(_lootingState->PlayersLooting, [&](ObjectGuid const& guid)
     {
         Player const* player = ObjectAccessor::FindPlayer(guid);
         return player && player->GetLootGUID() == sourceWorldObjectGUID;
@@ -908,10 +916,10 @@ bool Loot::HasOpenWindow() const
 
 QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource)
 {
-    if (items.size() == MAX_NR_LOOT_ITEMS)
+    if (quest_items.empty() || items.size() == MAX_NR_LOOT_ITEMS)
         return nullptr;
 
-    QuestItemList* ql = new QuestItemList();
+    QuestItemList* ql = nullptr;
 
     Group const* group = player->GetGroup();
     bool isMasterLooter = group && group->GetLootMethod() == MASTER_LOOT &&
@@ -930,6 +938,9 @@ QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource
         if (!allowed && (item.freeforall || !isMasterLooter ||
                          !IsAllowedForMasterLootCandidate(item, group, lootSource, sourceWorldObjectGUID)))
             continue;
+
+        if (!ql)
+            ql = new QuestItemList();
 
         ql->push_back(QuestItem(i));
 
@@ -953,19 +964,19 @@ QuestItemList* Loot::FillQuestLoot(Player* player, WorldObject const* lootSource
             break;
     }
 
-    if (ql->empty())
-    {
-        delete ql;
+    if (!ql)
         return nullptr;
-    }
 
-    PlayerQuestItems[player->GetGUID()] = ql;
+    EnsureLootingState().PlayerQuestItems[player->GetGUID()] = ql;
     return ql;
 }
 
 QuestItemList* Loot::FillNonQuestNonFFAConditionalLoot(Player* player)
 {
-    QuestItemList* ql = new QuestItemList();
+    if (items.empty())
+        return nullptr;
+
+    QuestItemList* ql = nullptr;
 
     for (uint8 i = 0; i < items.size(); ++i)
     {
@@ -977,6 +988,9 @@ QuestItemList* Loot::FillNonQuestNonFFAConditionalLoot(Player* player)
 
             if (!item.conditions.empty())
             {
+                if (!ql)
+                    ql = new QuestItemList();
+
                 ql->push_back(QuestItem(i));
                 if (!item.is_counted)
                 {
@@ -986,13 +1000,11 @@ QuestItemList* Loot::FillNonQuestNonFFAConditionalLoot(Player* player)
             }
         }
     }
-    if (ql->empty())
-    {
-        delete ql;
-        return nullptr;
-    }
 
-    PlayerNonQuestNonFFAConditionalItems[player->GetGUID()] = ql;
+    if (!ql)
+        return nullptr;
+
+    EnsureLootingState().PlayerNonQuestNonFFAConditionalItems[player->GetGUID()] = ql;
     return ql;
 }
 
@@ -1000,51 +1012,64 @@ QuestItemList* Loot::FillNonQuestNonFFAConditionalLoot(Player* player)
 
 void Loot::NotifyItemRemoved(uint8 lootIndex)
 {
+    if (!_lootingState)
+        return;
+
     // notify all players that are looting this that the item was removed
     // convert the index to the slot the player sees
+    PlayersLootingSet& playersLooting = _lootingState->PlayersLooting;
     PlayersLootingSet::iterator i_next;
-    for (PlayersLootingSet::iterator i = PlayersLooting.begin(); i != PlayersLooting.end(); i = i_next)
+    for (PlayersLootingSet::iterator i = playersLooting.begin(); i != playersLooting.end(); i = i_next)
     {
         i_next = i;
         ++i_next;
         if (Player* player = ObjectAccessor::FindPlayer(*i))
             player->SendNotifyLootItemRemoved(lootIndex);
         else
-            PlayersLooting.erase(i);
+            playersLooting.erase(i);
     }
 }
 
 void Loot::NotifyMoneyRemoved()
 {
+    if (!_lootingState)
+        return;
+
     // notify all players that are looting this that the money was removed
+    PlayersLootingSet& playersLooting = _lootingState->PlayersLooting;
     PlayersLootingSet::iterator i_next;
-    for (PlayersLootingSet::iterator i = PlayersLooting.begin(); i != PlayersLooting.end(); i = i_next)
+    for (PlayersLootingSet::iterator i = playersLooting.begin(); i != playersLooting.end(); i = i_next)
     {
         i_next = i;
         ++i_next;
         if (Player* player = ObjectAccessor::FindPlayer(*i))
             player->SendNotifyLootMoneyRemoved();
         else
-            PlayersLooting.erase(i);
+            playersLooting.erase(i);
     }
 }
 
 void Loot::NotifyQuestItemRemoved(uint8 questIndex)
 {
+    if (!_lootingState)
+        return;
+
     // when a free for all questitem is looted
     // all players will get notified of it being removed
     // (other questitems can be looted by each group member)
     // bit inefficient but isn't called often
 
+    PlayersLootingSet& playersLooting = _lootingState->PlayersLooting;
+    QuestItemMap const& playerQuestItems = _lootingState->PlayerQuestItems;
     PlayersLootingSet::iterator i_next;
-    for (PlayersLootingSet::iterator i = PlayersLooting.begin(); i != PlayersLooting.end(); i = i_next)
+    for (PlayersLootingSet::iterator i = playersLooting.begin(); i != playersLooting.end(); i = i_next)
     {
         i_next = i;
         ++i_next;
         if (Player* player = ObjectAccessor::FindPlayer(*i))
         {
-            QuestItemMap::const_iterator pq = PlayerQuestItems.find(player->GetGUID());
-            if (pq != PlayerQuestItems.end() && pq->second)
+            QuestItemMap::const_iterator pq = playerQuestItems.find(player->GetGUID());
+            if (pq != playerQuestItems.end() && pq->second)
             {
                 // find where/if the player has the given item in it's vector
                 QuestItemList& pql = *pq->second;
@@ -1059,7 +1084,7 @@ void Loot::NotifyQuestItemRemoved(uint8 questIndex)
             }
         }
         else
-            PlayersLooting.erase(i);
+            playersLooting.erase(i);
     }
 }
 
@@ -1083,17 +1108,21 @@ LootItem* Loot::LootItemInSlot(uint32 lootSlot, Player* player, QuestItem** qite
     bool is_looted = true;
     if (lootSlot >= items.size())
     {
-        uint32 questSlot = lootSlot - items.size();
-        QuestItemMap::const_iterator itr = PlayerQuestItems.find(player->GetGUID());
-        if (itr != PlayerQuestItems.end() && questSlot < itr->second->size())
+        if (_lootingState)
         {
-            QuestItem* qitem2 = &itr->second->at(questSlot);
-            if (qitem)
-                *qitem = qitem2;
-            item = &quest_items[qitem2->index];
-            if (checkAllowed && item->follow_loot_rules && !item->AllowedForPlayer(player, sourceWorldObjectGUID)) // pussywizard: such items (follow_loot_rules) are added to every player, but not everyone is allowed, check it here
-                return nullptr;
-            is_looted = qitem2->is_looted;
+            uint32 questSlot = lootSlot - items.size();
+            QuestItemMap const& playerQuestItems = _lootingState->PlayerQuestItems;
+            QuestItemMap::const_iterator itr = playerQuestItems.find(player->GetGUID());
+            if (itr != playerQuestItems.end() && questSlot < itr->second->size())
+            {
+                QuestItem* qitem2 = &itr->second->at(questSlot);
+                if (qitem)
+                    *qitem = qitem2;
+                item = &quest_items[qitem2->index];
+                if (checkAllowed && item->follow_loot_rules && !item->AllowedForPlayer(player, sourceWorldObjectGUID)) // pussywizard: such items (follow_loot_rules) are added to every player, but not everyone is allowed, check it here
+                    return nullptr;
+                is_looted = qitem2->is_looted;
+            }
         }
     }
     else
@@ -1102,34 +1131,42 @@ LootItem* Loot::LootItemInSlot(uint32 lootSlot, Player* player, QuestItem** qite
         is_looted = item->is_looted;
         if (item->freeforall)
         {
-            QuestItemMap::const_iterator itr = PlayerFFAItems.find(player->GetGUID());
-            if (itr != PlayerFFAItems.end())
+            if (_lootingState)
             {
-                for (QuestItemList::const_iterator iter = itr->second->begin(); iter != itr->second->end(); ++iter)
-                    if (iter->index == lootSlot)
-                    {
-                        QuestItem* ffaitem2 = (QuestItem*) & (*iter);
-                        if (ffaitem)
-                            *ffaitem = ffaitem2;
-                        is_looted = ffaitem2->is_looted;
-                        break;
-                    }
+                QuestItemMap const& playerFFAItems = _lootingState->PlayerFFAItems;
+                QuestItemMap::const_iterator itr = playerFFAItems.find(player->GetGUID());
+                if (itr != playerFFAItems.end())
+                {
+                    for (QuestItemList::const_iterator iter = itr->second->begin(); iter != itr->second->end(); ++iter)
+                        if (iter->index == lootSlot)
+                        {
+                            QuestItem* ffaitem2 = (QuestItem*) & (*iter);
+                            if (ffaitem)
+                                *ffaitem = ffaitem2;
+                            is_looted = ffaitem2->is_looted;
+                            break;
+                        }
+                }
             }
         }
         else if (!item->conditions.empty())
         {
-            QuestItemMap::const_iterator itr = PlayerNonQuestNonFFAConditionalItems.find(player->GetGUID());
-            if (itr != PlayerNonQuestNonFFAConditionalItems.end())
+            if (_lootingState)
             {
-                for (QuestItemList::const_iterator iter = itr->second->begin(); iter != itr->second->end(); ++iter)
+                QuestItemMap const& playerConditionalItems = _lootingState->PlayerNonQuestNonFFAConditionalItems;
+                QuestItemMap::const_iterator itr = playerConditionalItems.find(player->GetGUID());
+                if (itr != playerConditionalItems.end())
                 {
-                    if (iter->index == lootSlot)
+                    for (QuestItemList::const_iterator iter = itr->second->begin(); iter != itr->second->end(); ++iter)
                     {
-                        QuestItem* conditem2 = (QuestItem*) & (*iter);
-                        if (conditem)
-                            *conditem = conditem2;
-                        is_looted = conditem2->is_looted;
-                        break;
+                        if (iter->index == lootSlot)
+                        {
+                            QuestItem* conditem2 = (QuestItem*) & (*iter);
+                            if (conditem)
+                                *conditem = conditem2;
+                            is_looted = conditem2->is_looted;
+                            break;
+                        }
                     }
                 }
             }
@@ -1144,8 +1181,12 @@ LootItem* Loot::LootItemInSlot(uint32 lootSlot, Player* player, QuestItem** qite
 
 uint32 Loot::GetSlotFor(uint32 slot, ObjectGuid playerGuid) const
 {
-    QuestItemMap::const_iterator itr = PlayerQuestItems.find(playerGuid);
-    if (slot < items.size() || itr == PlayerQuestItems.end())
+    if (slot < items.size() || !_lootingState)
+        return slot;
+
+    QuestItemMap const& playerQuestItems = _lootingState->PlayerQuestItems;
+    QuestItemMap::const_iterator itr = playerQuestItems.find(playerGuid);
+    if (itr == playerQuestItems.end())
         return slot;
 
     uint32 const questIndex = slot - items.size();
@@ -1166,8 +1207,11 @@ bool Loot::IsRolledFor(uint32 slot) const
 
 Roll const* Loot::GetRollFor(uint32 slot) const
 {
+    if (!_lootingState)
+        return nullptr;
+
     // Only rolls are registered as validator references
-    RefMgr<Loot, LootValidatorRef> const& rolls = i_LootValidatorRefMgr;
+    RefMgr<Loot, LootValidatorRef> const& rolls = _lootingState->ValidatorRefMgr;
     for (auto const* ref = rolls.getFirst(); ref; ref = ref->next())
     {
         auto const* roll = static_cast<Roll const*>(ref);
@@ -1180,8 +1224,12 @@ Roll const* Loot::GetRollFor(uint32 slot) const
 
 uint32 Loot::GetMaxSlotInLootFor(Player* player) const
 {
-    QuestItemMap::const_iterator itr = PlayerQuestItems.find(player->GetGUID());
-    return items.size() + (itr != PlayerQuestItems.end() ?  itr->second->size() : 0);
+    if (!_lootingState)
+        return items.size();
+
+    QuestItemMap const& playerQuestItems = _lootingState->PlayerQuestItems;
+    QuestItemMap::const_iterator itr = playerQuestItems.find(player->GetGUID());
+    return items.size() + (itr != playerQuestItems.end() ? itr->second->size() : 0);
 }
 
 bool Loot::hasItemForAll() const
@@ -1201,6 +1249,9 @@ bool Loot::hasItemForAll() const
 // return true if there is any FFA, quest or conditional item for the player.
 bool Loot::hasItemFor(Player* player) const
 {
+    if (!_lootingState)
+        return false;
+
     QuestItemMap const& lootPlayerQuestItems = GetPlayerQuestItems();
     QuestItemMap::const_iterator q_itr = lootPlayerQuestItems.find(player->GetGUID());
     if (q_itr != lootPlayerQuestItems.end())
@@ -1655,28 +1706,22 @@ LootStoreItem const* LootTemplate::LootGroup::Roll(Loot& loot, Player const* pla
 }
 
 // True if group includes at least 1 quest drop entry
-bool LootTemplate::LootGroup::HasQuestDrop(LootTemplateMap const& store) const
+bool LootTemplate::LootGroup::HasQuestDrop() const
 {
     for (LootStoreItemList::const_iterator i = ExplicitlyChanced.begin(); i != ExplicitlyChanced.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (item->reference) // References
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
-            {
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue; // Error message [should be] already printed at loading stage
-            }
 
-            if (Referenced->second->HasQuestDrop(store))
-            {
+            if (Referenced->HasQuestDrop())
                 return true;
-            }
         }
         else if (item->needs_quest)
-        {
             return true;
-        }
     }
 
     for (LootStoreItemList::const_iterator i = EqualChanced.begin(); i != EqualChanced.end(); ++i)
@@ -1684,49 +1729,37 @@ bool LootTemplate::LootGroup::HasQuestDrop(LootTemplateMap const& store) const
         LootStoreItem* item = *i;
         if (item->reference) // References
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
-            {
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue; // Error message [should be] already printed at loading stage
-            }
 
-            if (Referenced->second->HasQuestDrop(store))
-            {
+            if (Referenced->HasQuestDrop())
                 return true;
-            }
         }
         else if (item->needs_quest)
-        {
             return true;
-        }
     }
 
     return false;
 }
 
 // True if group includes at least 1 quest drop entry for active quests of the player
-bool LootTemplate::LootGroup::HasQuestDropForPlayer(Player const* player, LootTemplateMap const& store) const
+bool LootTemplate::LootGroup::HasQuestDropForPlayer(Player const* player) const
 {
     for (LootStoreItemList::const_iterator i = ExplicitlyChanced.begin(); i != ExplicitlyChanced.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (item->reference)                        // References processing
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
-            {
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue;                                   // Error message already printed at loading stage
-            }
 
-            if (Referenced->second->HasQuestDropForPlayer(store, player))
-            {
+            if (Referenced->HasQuestDropForPlayer(player))
                 return true;
-            }
         }
         else if (player->HasQuestForItem(item->itemid))
-        {
             return true;                                    // active quest drop found
-        }
     }
 
     for (LootStoreItemList::const_iterator i = EqualChanced.begin(); i != EqualChanced.end(); ++i)
@@ -1734,21 +1767,15 @@ bool LootTemplate::LootGroup::HasQuestDropForPlayer(Player const* player, LootTe
         LootStoreItem* item = *i;
         if (item->reference)                        // References processing
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
-            {
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue;                                   // Error message already printed at loading stage
-            }
 
-            if (Referenced->second->HasQuestDropForPlayer(store, player))
-            {
+            if (Referenced->HasQuestDropForPlayer(player))
                 return true;
-            }
         }
         else if (player->HasQuestForItem(item->itemid))
-        {
             return true;                                    // active quest drop found
-        }
     }
 
     return false;
@@ -2139,18 +2166,18 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, uint16 lootMode, 
 }
 
 // True if template includes at least 1 quest drop entry
-bool LootTemplate::HasQuestDrop(LootTemplateMap const& store) const
+bool LootTemplate::HasQuestDrop() const
 {
     for (LootStoreItemList::const_iterator i = Entries.begin(); i != Entries.end(); ++i)
     {
         LootStoreItem* item = *i;
         if (item->reference)                                // References
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue;                                   // Error message [should be] already printed at loading stage
 
-            if (Referenced->second->HasQuestDrop(store))
+            if (Referenced->HasQuestDrop())
                 return true;
         }
         else if (item->needs_quest)
@@ -2162,10 +2189,8 @@ bool LootTemplate::HasQuestDrop(LootTemplateMap const& store) const
     {
         if (LootGroup* group = *i)
         {
-            if (group->HasQuestDrop(store))
-            {
+            if (group->HasQuestDrop())
                 return true;
-            }
         }
     }
 
@@ -2173,7 +2198,7 @@ bool LootTemplate::HasQuestDrop(LootTemplateMap const& store) const
 }
 
 // True if template includes at least 1 quest drop for an active quest of the player
-bool LootTemplate::HasQuestDropForPlayer(LootTemplateMap const& store, Player const* player) const
+bool LootTemplate::HasQuestDropForPlayer(Player const* player) const
 {
     // Checking non-grouped entries
     for (LootStoreItemList::const_iterator i = Entries.begin(); i != Entries.end(); ++i)
@@ -2181,10 +2206,11 @@ bool LootTemplate::HasQuestDropForPlayer(LootTemplateMap const& store, Player co
         LootStoreItem* item = *i;
         if (item->reference)                                // References processing
         {
-            LootTemplateMap::const_iterator Referenced = store.find(std::abs(item->reference));
-            if (Referenced == store.end())
+            LootTemplate const* Referenced = LootTemplates_Reference.GetLootFor(std::abs(item->reference));
+            if (!Referenced)
                 continue;                                   // Error message already printed at loading stage
-            if (Referenced->second->HasQuestDropForPlayer(store, player))
+
+            if (Referenced->HasQuestDropForPlayer(player))
                 return true;
         }
         else if (player->HasQuestForItem(item->itemid))
@@ -2196,10 +2222,8 @@ bool LootTemplate::HasQuestDropForPlayer(LootTemplateMap const& store, Player co
     {
         if (LootGroup* group = *i)
         {
-            if (group->HasQuestDropForPlayer(player, store))
-            {
+            if (group->HasQuestDropForPlayer(player))
                 return true;
-            }
         }
     }
 

@@ -22,7 +22,6 @@
 #include "Common.h"
 #include "DatabaseEnv.h"
 #include "GameTime.h"
-#include "Group.h"
 #include "InstanceScript.h"
 #include "Log.h"
 #include "ObjectMgr.h"
@@ -36,8 +35,10 @@
 #include "SpellMgr.h"
 #include "Unit.h"
 #include "Util.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <utility>
 
 Pet::Pet(Player* owner, PetType type) : Guardian(nullptr, owner ? owner->GetGUID() : ObjectGuid::Empty),
     m_usedTalentCount(0),
@@ -57,7 +58,6 @@ Pet::Pet(Player* owner, PetType type) : Guardian(nullptr, owner ? owner->GetGUID
     ASSERT(m_owner && m_owner->IsPlayer());
 
     m_unitTypeMask |= UNIT_MASK_PET;
-    ResetSentPartyAuras();
 
     if (type == HUNTER_PET)
         m_unitTypeMask |= UNIT_MASK_HUNTER_PET;
@@ -436,7 +436,9 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
         {
             _LoadSpells(holder.GetPreparedResult(PetLoadQueryHolder::SPELLS));
             InitTalentForLevel(); // re-init to check talent count
-            GetSpellHistory()->LoadFromDB<Pet>(holder.GetPreparedResult(PetLoadQueryHolder::COOLDOWNS));
+            if (PreparedQueryResult cooldownsResult = holder.GetPreparedResult(PetLoadQueryHolder::COOLDOWNS))
+                GetSpellHistory()->LoadFromDB<Pet>(std::move(cooldownsResult));
+
             LearnPetPassives();
             InitLevelupSpellsForLevel();
             if (GetMap()->IsBattleArena())
@@ -451,9 +453,6 @@ bool Pet::LoadPetFromDB(Player* owner, uint32 petEntry, uint32 petnumber, bool c
 
         owner->PetSpellInitialize();
         owner->SendTalentsInfoData(true);
-
-        if (owner->GetGroup())
-            owner->SetGroupUpdateFlag(GROUP_UPDATE_PET);
 
         if (getPetType() == HUNTER_PET)
         {
@@ -554,7 +553,9 @@ void Pet::SavePetToDB(PetSaveMode mode)
         RemoveAllAuras();
 
     _SaveSpells(trans);
-    GetSpellHistory()->SaveToDB<Pet>(trans);
+    if (HasSpellHistory())
+        GetSpellHistory()->SaveToDB<Pet>(trans);
+
     CharacterDatabase.CommitTransaction(trans);
 
     // current/stable/not_in_slot
@@ -697,7 +698,9 @@ void Pet::Update(uint32 diff)
     {
         case DeathState::Corpse:
             {
-                if (getPetType() != HUNTER_PET || m_corpseRemoveTime <= GameTime::GetGameTime().count())
+                // hits that wait for the spell batch land first (see SpellBatching.h)
+                if ((getPetType() != HUNTER_PET || m_corpseRemoveTime <= GameTime::GetGameTime().count()) &&
+                    !HasBatchedSpells())
                 {
                     Remove(PET_SAVE_NOT_IN_SLOT);               //hunters' pets never get removed because of death, NEVER!
                     return;
@@ -730,7 +733,7 @@ void Pet::Update(uint32 diff)
                 {
                     if (m_duration > _diff)
                         m_duration -= _diff;
-                    else
+                    else if (!HasBatchedSpells())           // they land first, as above
                     {
                         Remove(getPetType() != SUMMON_PET ? PET_SAVE_AS_DELETED : PET_SAVE_NOT_IN_SLOT);
                         return;
@@ -1115,6 +1118,8 @@ bool Guardian::InitStatsForLevel(uint8 petlevel)
 
         if (petType == HUNTER_PET || petType == SUMMON_PET)
         {
+            // The client plays the walk animation up to twice the walk speed, so a fast template walk hides the run
+            SetSpeed(MOVE_WALK, 1.0f);
             SetSpeed(MOVE_RUN, 1.15f);
         }
     }
@@ -1651,7 +1656,7 @@ void Pet::_SaveAuras(CharacterDatabaseTransaction trans)
             continue;
 
         Aura* aura = itr->second;
-        if (aura->GetDuration() < 60 * IN_MILLISECONDS)
+        if (aura->IsExpired() || (!aura->IsPermanent() && aura->GetDuration() < 60 * IN_MILLISECONDS))
             continue;
 
         // dont save infinite negative auras! (lavas, transformations etc)
@@ -2357,19 +2362,6 @@ void Pet::SynchronizeLevelWithOwner()
         default:
             break;
     }
-}
-
-void Pet::SetDisplayId(uint32 modelId, std::optional<float> displayScale /*= {}*/)
-{
-    Guardian::SetDisplayId(modelId, displayScale);
-
-    if (!isControlled())
-        return;
-
-    if (Unit* owner = GetOwner())
-        if (Player* player = owner->ToPlayer())
-            if (player->GetGroup())
-                player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_MODEL_ID);
 }
 
 void Pet::CastWhenWillAvailable(uint32 spellid, Unit* spellTarget, ObjectGuid oldTarget, bool spellIsPositive)

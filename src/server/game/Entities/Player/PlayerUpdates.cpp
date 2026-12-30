@@ -51,12 +51,14 @@
 #include "Vehicle.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldState.h"
 #include "WorldStatePackets.h"
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -1299,8 +1301,22 @@ void Player::UpdateSkillsToMaxSkillsForLevel()
 bool Player::UpdatePosition(float x, float y, float z, float orientation,
                             bool teleport)
 {
+    bool const relocated = teleport ||
+        std::fabs(GetPositionX() - x) > 0.001f ||
+        std::fabs(GetPositionY() - y) > 0.001f ||
+        std::fabs(GetPositionZ() - z) > 0.001f;
+    bool phaseChanged = GetLastPositionDataPhaseMask() != GetPhaseMask();
+
     if (!Unit::UpdatePosition(x, y, z, orientation, teleport))
         return false;
+
+    if (GetLastPositionDataPhaseMask() != GetPhaseMask())
+    {
+        phaseChanged = true;
+        UpdatePositionData();
+    }
+
+    bool const needZoneUpdate = m_needZoneUpdate;
 
     // Update player zone if needed
     if (m_needZoneUpdate)
@@ -1311,10 +1327,11 @@ bool Player::UpdatePosition(float x, float y, float z, float orientation,
         m_needZoneUpdate = false;
     }
 
-    if (GetGroup())
+    if (relocated && GetGroup())
         SetGroupUpdateFlag(GROUP_UPDATE_FLAG_POSITION);
 
-    CheckAreaExploreAndOutdoor();
+    if (relocated || needZoneUpdate || phaseChanged || IsPositionDataUpdatePending() || _wasOutdoor != IsOutdoors())
+        CheckAreaExploreAndOutdoor();
 
     return true;
 }
@@ -1360,6 +1377,9 @@ void Player::UpdateArea(uint32 newArea)
         instance->OnPlayerAreaUpdate(this, m_areaUpdateId, newArea);
 
     sScriptMgr->OnPlayerUpdateArea(this, m_areaUpdateId, newArea);
+
+    if (m_areaUpdateId != newArea && GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_ZONE);
 
     // FFA_PVP flags are area and not zone id dependent
     // so apply them accordingly
@@ -2023,7 +2043,7 @@ void Player::UpdateForQuestWorldObjects()
                 {
                     //! This code doesn't look right, but it was logically converted to condition system to do the exact
                     //! same thing it did before. It definitely needs to be overlooked for intended functionality.
-                    ConditionList conds = sConditionMgr->GetConditionsForSpellClickEvent(obj->GetEntry(), _itr->second.spellId);
+                    ConditionList const& conds = sConditionMgr->GetConditionsForSpellClickEvent(obj->GetEntry(), _itr->second.spellId);
                     bool buildUpdateBlock = false;
                     for (ConditionList::const_iterator jtr = conds.begin(); jtr != conds.end() && !buildUpdateBlock; ++jtr)
                         if ((*jtr)->ConditionType == CONDITION_QUESTREWARDED || (*jtr)->ConditionType == CONDITION_QUESTTAKEN)
@@ -2588,6 +2608,13 @@ Optional<SystemTimePoint> Player::GetQueuedCastEarliestGcdStart() const
 
     // Bounded by the queue window too, so a replay after a long world update still gets most of its GCD
     return std::max(*_executingCastRequestQueuedTime, GameTime::GetSystemTime() - Milliseconds(GetSpellQueueWindow()));
+}
+
+PendingSpellCastRequest::PendingSpellCastRequest(uint32 spellId, uint32 category, uint8 castCount, WorldPacket&& packet,
+    bool item /*= false*/, uint32 itemEntry /*= 0*/)
+    : spellId(spellId), category(category), CastCount(castCount), requestPacket(std::move(packet)), isItem(item),
+      ItemEntry(itemEntry), QueuedTime(GameTime::GetSystemTime())
+{
 }
 
 bool Player::CanExecutePendingSpellCastRequest(SpellInfo const* spellInfo, uint32 itemEntry /*= 0*/)

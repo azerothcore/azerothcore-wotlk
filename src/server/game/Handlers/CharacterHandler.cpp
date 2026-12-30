@@ -28,6 +28,7 @@
 #include "Common.h"
 #include "DatabaseEnv.h"
 #include "DBCEnums.h"
+#include "GameGraveyard.h"
 #include "GameTime.h"
 #include "GitRevision.h"
 #include "Group.h"
@@ -58,11 +59,14 @@
 #include "SpellAuras.h"
 #include "StringConvert.h"
 #include "TC9Sidecar.h"
+#include "TemporarySummon.h"
 #include "Tokenize.h"
+#include "Totem.h"
 #include "Transport.h"
 #include "Unit.h"
 #include "Util.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
@@ -1013,6 +1017,8 @@ void WorldSession::HandlePlayerLoginFromDB(LoginQueryHolder const& holder)
         AreaTriggerTeleport const* at = sObjectMgr->GetGoBackTrigger(pCurrChar->GetMapId());
         if (at)
             pCurrChar->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, pCurrChar->GetOrientation());
+        else if (GraveyardStruct const* graveyard = pCurrChar->GetReleaseGraveyard(false)) // no exit trigger, e.g. The Eye of Eternity
+            pCurrChar->TeleportTo(graveyard->Map, graveyard->x, graveyard->y, graveyard->z, pCurrChar->GetOrientation());
         else
             pCurrChar->TeleportTo(pCurrChar->m_homebindMapId, pCurrChar->m_homebindX, pCurrChar->m_homebindY, pCurrChar->m_homebindZ, pCurrChar->GetOrientation());
 
@@ -1296,6 +1302,10 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
     // The attack goes on, but the client has forgotten its swing error
     pCurrChar->ResetSwingErrorMsg();
 
+    // The new client doesn't show the homebind timer: UpdateHomebindTime restarts and sends it
+    if (!pCurrChar->m_InstanceValid)
+        pCurrChar->m_HomebindTimer = 0;
+
     // The client starts in the normal phase, and the phase auras aren't loaded again
     if (pCurrChar->GetPhaseMask() != PHASEMASK_NORMAL)
         SendSetPhaseShift(pCurrChar->GetPhaseMask());
@@ -1352,7 +1362,9 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
     if (pCurrChar->HasUnitState(UNIT_STATE_LOGOUT_TIMER))
     {
         pCurrChar->SetRooted(false, true, true);
-        pCurrChar->RemoveUnitFlag(UNIT_FLAG_STUNNED);
+
+        if (!pCurrChar->HasUnitState(UNIT_STATE_STUNNED))
+            pCurrChar->RemoveUnitFlag(UNIT_FLAG_STUNNED);
     }
 
     if (pCurrChar->GetPendingFlightChange() <= pCurrChar->GetMapChangeOrderCounter())
@@ -1363,13 +1375,32 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
 
     pCurrChar->SendInitialPacketsBeforeAddToMap();
 
+    // The player gets a fresh list of all objects on the next visibility update. Cleared before SendInitSelf, which
+    // would create a totem on a transport too early
+    pCurrChar->GetObjectVisibilityContainer().CleanVisibilityReferences();
+
     // necessary actions from AddPlayerToMap:
     pCurrChar->GetMap()->SendInitTransports(pCurrChar);
     pCurrChar->GetMap()->SendInitSelf(pCurrChar);
 
-    // If we are logging into an existing player, simply clear visibility references
-    // so player will receive a fresh list of new objects on the next vis update.
-    pCurrChar->GetObjectVisibilityContainer().CleanVisibilityReferences();
+    // The client empties its totem slots when it enters the world, and it needs SMSG_TOTEM_CREATED before the totem
+    for (uint8 slot = SUMMON_SLOT_TOTEM_FIRE; slot < MAX_TOTEM_SLOT; ++slot)
+    {
+        if (!pCurrChar->m_SummonSlot[slot])
+            continue;
+
+        Creature* summon = pCurrChar->GetMap()->GetCreature(pCurrChar->m_SummonSlot[slot]);
+        if (!summon || !summon->IsAlive() || !summon->IsSummon())
+            continue;
+
+        TempSummon* tempSummon = summon->ToTempSummon();
+        uint32 const duration = tempSummon->IsTotem()
+            ? tempSummon->ToTotem()->GetTotemDuration()
+            : tempSummon->GetTimer();
+        if (duration)
+            tempSummon->SendTotemCreated(pCurrChar, duration);
+    }
+
     pCurrChar->UpdateObjectVisibility(false);
 
     pCurrChar->CleanupChannels();
@@ -1573,13 +1604,12 @@ void WorldSession::HandleCharRenameOpcode(WorldPacket& recvData)
         }
     }
 
-    // Ensure that the character belongs to the current account, that rename at login is enabled
-    // and that there is no character with the desired new name
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_FREE_NAME);
+    // Load the character for this account and check whether the desired new name is already taken
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_RENAME_INFO);
 
-    stmt->SetData(0, renameInfo->Guid.GetCounter());
-    stmt->SetData(1, GetAccountId());
-    stmt->SetData(2, renameInfo->Name);
+    stmt->SetData(0, renameInfo->Name);
+    stmt->SetData(1, renameInfo->Guid.GetCounter());
+    stmt->SetData(2, GetAccountId());
 
     _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt)
         .WithPreparedCallback(std::bind(&WorldSession::HandleCharRenameCallBack, this, renameInfo, std::placeholders::_1)));
@@ -1611,6 +1641,12 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
     if (!(atLoginFlags & AT_LOGIN_RENAME))
     {
         SendCharRename(CHAR_CREATE_ERROR, renameInfo.get());
+        return;
+    }
+
+    if (fields[3].Get<uint64>())
+    {
+        SendCharRename(CHAR_CREATE_NAME_IN_USE, renameInfo.get());
         return;
     }
 

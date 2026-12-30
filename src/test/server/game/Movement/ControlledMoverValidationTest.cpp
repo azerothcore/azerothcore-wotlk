@@ -58,6 +58,8 @@ namespace
             _sent.push_back(*data);
         }
 
+        bool HasBroadcastRecipients(Player const* /*skipped_rcvr*/) const override { return true; }
+
         void ClearSentPackets() { _sent.clear(); }
         std::vector<WorldPacket> const& SentPackets() const { return _sent; }
 

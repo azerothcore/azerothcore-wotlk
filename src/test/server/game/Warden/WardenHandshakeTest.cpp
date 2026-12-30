@@ -31,6 +31,7 @@
 #include "StringFormat.h"
 #include "Warden.h"
 #include "WardenCheckMgr.h"
+#include "WorldConfig.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"

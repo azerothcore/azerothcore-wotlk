@@ -20,6 +20,7 @@
 #include "ObjectAccessor.h"
 #include "SocialMgr.h"
 #include "UpdateFields.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
 #include <array>

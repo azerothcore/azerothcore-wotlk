@@ -17,9 +17,10 @@
 
 #include "CreatureScript.h"
 #include "GameObject.h"
-#include "InstanceMapScript.h"
-#include "ScriptedCreature.h"
 #include "halls_of_stone.h"
+#include "InstanceMapScript.h"
+#include "InstanceScript.h"
+#include "ScriptedCreature.h"
 
 ObjectData const summonData[] =
 {
@@ -213,6 +214,25 @@ public:
             }
 
             return 0;
+        }
+
+        bool CheckRequiredBosses(uint32 bossId, Player const* player) const override
+        {
+            if (_SkipCheckRequiredBosses(player))
+                return true;
+
+            switch (bossId)
+            {
+                case BOSS_SJONNIR:
+                    if (GetBossState(BOSS_TRIBUNAL_OF_AGES) != DONE)
+                        return false;
+
+                    break;
+                default:
+                    break;
+            }
+
+            return true;
         }
 
         bool CheckAchievementCriteriaMeet(uint32 criteria_id, Player const*  /*source*/, Unit const*  /*target*/, uint32  /*miscvalue1*/) override

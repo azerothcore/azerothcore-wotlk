@@ -18,6 +18,8 @@
 // Game headers first: IntegrationTestFixture.h pulls in using namespace testing
 #include "MotionMaster.h"
 #include "MovementGenerator.h"
+#include "MoveSpline.h"
+#include "MoveSplineInit.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -98,6 +100,15 @@ namespace
                 MovementInfo mi;
                 mi.guid = guid;
                 session->ReadMovementInfo(copy, &mi);
+                float value = 0.0f;
+                copy >> value;
+                RelayedValues.push_back(RelayFloatEvent{ session->GetPlayer(), opcode, guid, value });
+            }
+            else if (opcode == SMSG_SPLINE_SET_RUN_SPEED)
+            {
+                WorldPacket copy(packet);
+                ObjectGuid guid;
+                copy >> guid.ReadAsPacked();
                 float value = 0.0f;
                 copy >> value;
                 RelayedValues.push_back(RelayFloatEvent{ session->GetPlayer(), opcode, guid, value });
@@ -456,15 +467,66 @@ TEST_F(ControlledUnitSpeedFearTest, OwnSpeedAckAfterTakingControlOfUnitCountsPen
 {
     uint32 const counter = Controller->GetSession()->GetOrderCounter();
     Controller->SetSpeed(MOVE_RUN, 2.0f, true);
+    float const serverSpeed = Controller->GetSpeed(MOVE_RUN);
     ASSERT_EQ(Controller->m_forced_speed_changes[MOVE_RUN], 1u);
 
     // Controller switches mover to the creature before its own speed ack arrives
     PossessCreature();
 
-    SendSpeedOrHeightAck(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, Controller, counter, Controller->GetSpeed(MOVE_RUN));
+    SendSpeedOrHeightAck(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, Controller, counter, serverSpeed + 50.0f);
 
     EXPECT_EQ(Controller->m_forced_speed_changes[MOVE_RUN], 0u);
-    EXPECT_TRUE(ControlledUnitPacketCapture::RelayedValues.empty());
+    ASSERT_EQ(ControlledUnitPacketCapture::RelayedValues.size(), 1u);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Receiver, Observer);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Opcode, SMSG_SPLINE_SET_RUN_SPEED);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].UnitGuid, Controller->GetGUID());
+    EXPECT_FLOAT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Value, serverSpeed);
+}
+
+TEST_F(ControlledUnitSpeedFearTest, OwnSpeedAckWhileDrivingRelaysEvenWithExtraPendingCount)
+{
+    PossessCreature();
+
+    uint32 const counter1 = Controller->GetSession()->GetOrderCounter();
+    Controller->SetSpeed(MOVE_RUN, 2.0f, true);
+    Controller->SetSpeed(MOVE_RUN, 1.0f, true);
+    float const finalSpeed = Controller->GetSpeed(MOVE_RUN);
+    ASSERT_EQ(Controller->m_forced_speed_changes[MOVE_RUN], 2u);
+    ControlledUnitPacketCapture::Clear();
+
+    SendSpeedOrHeightAck(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, Controller, counter1, finalSpeed + 20.0f);
+
+    EXPECT_EQ(Controller->m_forced_speed_changes[MOVE_RUN], 1u);
+    ASSERT_EQ(ControlledUnitPacketCapture::RelayedValues.size(), 1u);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Receiver, Observer);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Opcode, SMSG_SPLINE_SET_RUN_SPEED);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].UnitGuid, Controller->GetGUID());
+    EXPECT_FLOAT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Value, finalSpeed);
+}
+
+TEST_F(ControlledUnitSpeedFearTest, OwnSpeedAckDuringSplineRelaysServerSplineSpeedToObserver)
+{
+    uint32 const counter = Controller->GetSession()->GetOrderCounter();
+    Controller->SetSpeed(MOVE_RUN, 2.0f, true);
+    float const serverSpeed = Controller->GetSpeed(MOVE_RUN);
+
+    Movement::MoveSplineInit init(Controller);
+    init.MoveTo(MovedPos.GetPositionX(), MovedPos.GetPositionY(), MovedPos.GetPositionZ());
+    init.Launch();
+    ASSERT_FALSE(Controller->movespline->Finalized());
+    ControlledUnitPacketCapture::Clear();
+
+    SendSpeedOrHeightAck(CMSG_FORCE_RUN_SPEED_CHANGE_ACK, Controller, counter, serverSpeed + 50.0f);
+
+    EXPECT_EQ(Controller->m_forced_speed_changes[MOVE_RUN], 0u);
+    ASSERT_EQ(ControlledUnitPacketCapture::RelayedValues.size(), 1u);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Receiver, Observer);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Opcode, SMSG_SPLINE_SET_RUN_SPEED);
+    EXPECT_EQ(ControlledUnitPacketCapture::RelayedValues[0].UnitGuid, Controller->GetGUID());
+    EXPECT_FLOAT_EQ(ControlledUnitPacketCapture::RelayedValues[0].Value, serverSpeed);
+    EXPECT_FALSE(Controller->movespline->Finalized());
+
+    Movement::MoveSplineInit(Controller).Stop();
 }
 
 TEST_F(ControlledUnitSpeedFearTest, ControlledCreatureFearRevokesAndRestoresControlAndDropsMovement)

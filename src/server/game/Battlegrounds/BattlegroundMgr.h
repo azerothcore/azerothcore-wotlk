@@ -60,6 +60,12 @@ struct BattlegroundTemplate
     bool IsArena() const;
 };
 
+enum PvPQueueRemovalReason : uint32
+{
+    PVP_QUEUE_REMOVAL_GRANT_LEVEL = 0,
+    PVP_QUEUE_REMOVAL_XP_GAIN     = 1
+};
+
 class BattlegroundMgr
 {
 private:
@@ -105,6 +111,7 @@ public:
 
     /* Battleground queues */
     BattlegroundQueue& GetBattlegroundQueue(BattlegroundQueueTypeId bgQueueTypeId) { return m_BattlegroundQueues[bgQueueTypeId]; }
+    void RemovePlayerFromAllQueues(Player* player, PvPQueueRemovalReason reason);
     void ScheduleQueueUpdate(uint32 arenaMatchmakerRating, uint8 arenaType, BattlegroundQueueTypeId bgQueueTypeId, BattlegroundTypeId bgTypeId, BattlegroundBracketId bracket_id);
     uint32 GetPrematureFinishTime() const;
 

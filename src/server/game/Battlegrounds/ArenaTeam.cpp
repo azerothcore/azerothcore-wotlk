@@ -27,6 +27,7 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
@@ -813,6 +814,11 @@ void ArenaTeam::FinishGame(int32 mod, Map const* bgMap)
     Stats.WeekGames += 1;
     Stats.SeasonGames += 1;
 
+    UpdateRank();
+}
+
+void ArenaTeam::UpdateRank()
+{
     // Update team's rank, start with rank 1 and increase until no team with more rating was found
     Stats.Rank = 1;
     ArenaTeamMgr::ArenaTeamContainer::const_iterator i = sArenaTeamMgr->GetArenaTeamMapBegin();

@@ -28,7 +28,9 @@
 #include "ScriptMgr.h"
 #include "UpdateTime.h"
 #include "World.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
+#include "WorldSession.h"
 #include <algorithm>
 #include <functional>
 #include <vector>
@@ -141,7 +143,8 @@ void AuctionHouseMgr::SendAuctionWonMail(AuctionEntry* auction, CharacterDatabas
         if (bidder)
         {
             if (sendNotification) // can be changed in the hook
-                bidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, auction->bidder, 0, 0, auction->item_template);
+                bidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id,
+                    auction->bidder, 0, 0, auction->item_template, pItem->GetItemRandomPropertyId());
 
             if (updateAchievementCriteria) // can be changed in the hook
                 bidder->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_WON_AUCTIONS, 1);
@@ -291,7 +294,12 @@ void AuctionHouseMgr::SendAuctionOutbiddedMail(AuctionEntry* auction, uint32 new
         sScriptMgr->OnBeforeAuctionHouseMgrSendAuctionOutbiddedMail(this, auction, oldBidder, oldBidder_accId, newBidder, newPrice, sendNotification, sendMail);
 
         if (oldBidder && newBidder && sendNotification) // can be changed in the hook
-            oldBidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id, newBidder->GetGUID(), newPrice, AuctionEntry::CalculateAuctionOutBid(newPrice), auction->item_template);
+        {
+            Item const* pItem = GetAItem(auction->item_guid);
+            oldBidder->GetSession()->SendAuctionBidderNotification((uint32)auction->GetHouseId(), auction->Id,
+                newBidder->GetGUID(), newPrice, AuctionEntry::CalculateAuctionOutBid(newPrice), auction->item_template,
+                pItem ? pItem->GetItemRandomPropertyId() : 0);
+        }
 
         if (sendMail) // can be changed in the hook
             MailDraft(auction->BuildAuctionMailSubject(AUCTION_OUTBIDDED), AuctionEntry::BuildAuctionMailBody(auction->owner, auction->bid, auction->buyout, auction->deposit, auction->GetAuctionCut()))
@@ -640,6 +648,7 @@ uint32 AuctionHouseObject::UpdateExpired(uint32 maxExpired)
             //we should send an "item sold" message if the seller is online
             //we send the item to the winner
             //we send the money to the seller
+            sAuctionMgr->SendAuctionSalePendingMail(auction, trans);
             sAuctionMgr->SendAuctionSuccessfulMail(auction, trans);
             sAuctionMgr->SendAuctionWonMail(auction, trans);
             sScriptMgr->OnAuctionSuccessful(this, auction);
@@ -742,8 +751,11 @@ bool AuctionEntry::LoadFromDB(Field* fields)
 
 std::string AuctionEntry::BuildAuctionMailSubject(MailAuctionAnswers response) const
 {
+    Item const* item = sAuctionMgr->GetAItem(item_guid);
+    int32 const randomPropertyId = item ? item->GetItemRandomPropertyId() : 0;
+
     std::ostringstream strm;
-    strm << item_template << ":0:" << response << ':' << Id << ':' << itemCount;
+    strm << item_template << ':' << randomPropertyId << ':' << response << ':' << Id << ':' << itemCount;
     return strm.str();
 }
 

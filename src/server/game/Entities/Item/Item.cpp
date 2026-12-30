@@ -877,6 +877,21 @@ bool Item::IsBoundByTempEnchant() const
     return false;
 }
 
+int32 Item::GetOnUseSpellCharges() const
+{
+    ItemTemplate const* proto = GetTemplate();
+    if (!proto)
+        return 0;
+
+    for (uint8 i = 0; i < MAX_ITEM_PROTO_SPELLS; ++i)
+    {
+        if (proto->Spells[i].SpellId > 0 && proto->Spells[i].SpellTrigger == ITEM_SPELLTRIGGER_ON_USE)
+            return GetSpellCharges(i);
+    }
+
+    return 0;
+}
+
 uint32 Item::GetSellPrice() const
 {
     ItemTemplate const* proto = GetTemplate();

@@ -635,7 +635,7 @@ TEST_F(ObjectAccessorPerMapPerfTest, UpdatePlayerOutOfRangeKeepsAuraBaselineAcro
     caster->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
     caster->SendUpdateToOutOfRangeGroupMembers();
     EXPECT_EQ(caster->GetSentPartyAuras()[0].SpellId, TEST_BUFF_SPELL_ID_B);
-    EXPECT_EQ(pet->GetSentPartyAuras()[0].SpellId, TEST_PET_BUFF_SPELL_ID_B);
+    EXPECT_EQ(caster->GetSentPartyPetAuras()[0].SpellId, TEST_PET_BUFF_SPELL_ID_B);
 
     // Tick 2: everyone is in range; auras switch B -> A -> 0 packets sent, baseline updated to A
     memberX->Relocate(5.0f, 0.0f, 0.0f, 0.0f);
@@ -650,7 +650,7 @@ TEST_F(ObjectAccessorPerMapPerfTest, UpdatePlayerOutOfRangeKeepsAuraBaselineAcro
     PerfPacketCapture::Capturing = false;
     EXPECT_TRUE(PerfPacketCapture::Packets.empty());
     EXPECT_EQ(caster->GetSentPartyAuras()[0].SpellId, TEST_BUFF_SPELL_ID);
-    EXPECT_EQ(pet->GetSentPartyAuras()[0].SpellId, TEST_PET_BUFF_SPELL_ID_A);
+    EXPECT_EQ(caster->GetSentPartyPetAuras()[0].SpellId, TEST_PET_BUFF_SPELL_ID_A);
 
     // Tick 3: memberY moves out of range (holding A); auras switch A -> B -> delta MUST include slot 0 = B
     memberY->Relocate(500.0f, 0.0f, 0.0f, 0.0f);

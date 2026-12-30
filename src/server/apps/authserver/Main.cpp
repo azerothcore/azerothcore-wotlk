@@ -132,7 +132,7 @@ int main(int argc, char** argv)
 
     // Mark every realm offline on startup; each worldserver clears this flag for its own realm once it is ready.
     // This prevents realms from appearing online in the realm list when no worldserver is actually running.
-    LoginDatabase.DirectExecute("UPDATE realmlist SET flag = flag | {}", REALM_FLAG_OFFLINE);
+    LoginDatabase.DirectExecute("UPDATE realmlist SET flag = flag | {}, population = 0", REALM_FLAG_OFFLINE);
 
     std::shared_ptr<Acore::Asio::IoContext> ioContext = std::make_shared<Acore::Asio::IoContext>();
 
@@ -141,7 +141,7 @@ int main(int argc, char** argv)
 
     std::shared_ptr<void> sRealmListHandle(nullptr, [](void*) { sRealmList->Close(); });
 
-    if (sRealmList->GetRealms().empty())
+    if (sRealmList->GetRealms()->empty())
     {
         LOG_ERROR("server.authserver", "No valid realms specified. Possible reasons:");
         LOG_ERROR("server.authserver", "- the realmlist table of the auth database is empty");

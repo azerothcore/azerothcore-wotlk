@@ -31,6 +31,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <set>
@@ -106,7 +107,10 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
     // packet read complete, now do check
 
     if (!CanOpenMailBox(mailbox))
+    {
+        _player->SendMailResult(0, MAIL_SEND, MAIL_ERR_INTERNAL_ERROR);
         return;
+    }
 
     if (receiver.empty())
         return;
@@ -129,6 +133,7 @@ void WorldSession::HandleSendMail(WorldPacket& recvData)
     if (player->GetLevel() < sWorld->getIntConfig(CONFIG_MAIL_LEVEL_REQ))
     {
         ChatHandler(this).SendNotification(LANG_MAIL_SENDER_REQ, sWorld->getIntConfig(CONFIG_MAIL_LEVEL_REQ));
+        player->SendMailResult(0, MAIL_SEND, MAIL_ERR_NO_MESSAGE);
         return;
     }
 
@@ -415,7 +420,10 @@ void WorldSession::HandleMailDelete(WorldPacket& recvData)
     recvData.read_skip<uint32>();                          // mailTemplateId
 
     if (!CanOpenMailBox(mailbox))
+    {
+        _player->SendMailResult(mailId, MAIL_DELETED, MAIL_ERR_INTERNAL_ERROR);
         return;
+    }
 
     Mail* m = _player->GetMail(mailId);
     Player* player = _player;
@@ -451,7 +459,10 @@ void WorldSession::HandleMailReturnToSender(WorldPacket& recvData)
     recvData.read_skip<uint64>();                          // original sender GUID for return to, not used
 
     if (!CanOpenMailBox(mailbox))
+    {
+        _player->SendMailResult(mailId, MAIL_RETURNED_TO_SENDER, MAIL_ERR_INTERNAL_ERROR);
         return;
+    }
 
     Player* player = _player;
     time_t curTime = GameTime::GetGameTime().count();
@@ -537,7 +548,10 @@ void WorldSession::HandleMailTakeItem(WorldPacket& recvData)
     recvData >> itemLowGuid;    // item guid low
 
     if (!CanOpenMailBox(mailbox))
+    {
+        _player->SendMailResult(mailId, MAIL_ITEM_TAKEN, MAIL_ERR_INTERNAL_ERROR);
         return;
+    }
 
     Player* player = _player;
 
@@ -654,7 +668,10 @@ void WorldSession::HandleMailTakeMoney(WorldPacket& recvData)
     recvData >> mailId;
 
     if (!CanOpenMailBox(mailbox))
+    {
+        _player->SendMailResult(mailId, MAIL_MONEY_TAKEN, MAIL_ERR_INTERNAL_ERROR);
         return;
+    }
 
     Player* player = _player;
 
@@ -697,7 +714,11 @@ void WorldSession::HandleGetMailList(WorldPacket& recvData)
     recvData >> mailbox;
 
     if (!CanOpenMailBox(mailbox))
+    {
+        // Clear the client's pending mail command state; MAIL_SEND has no side effect on error.
+        _player->SendMailResult(0, MAIL_SEND, MAIL_ERR_INTERNAL_ERROR);
         return;
+    }
 
     SendMailList();
 
@@ -848,7 +869,7 @@ void WorldSession::SendMailList(bool keepShownOrder)
             // stack count
             data << uint32((item ? item->GetCount() : 0));
             // charges
-            data << uint32((item ? item->GetSpellCharges() : 0));
+            data << uint32((item ? item->GetOnUseSpellCharges() : 0));
             // durability
             data << uint32((item ? item->GetUInt32Value(ITEM_FIELD_MAXDURABILITY) : 0));
             // durability
@@ -900,7 +921,10 @@ void WorldSession::HandleMailCreateTextItem(WorldPacket& recvData)
     recvData >> mailId;
 
     if (!CanOpenMailBox(mailbox))
+    {
+        _player->SendMailResult(mailId, MAIL_MADE_PERMANENT, MAIL_ERR_INTERNAL_ERROR);
         return;
+    }
 
     Player* player = _player;
 

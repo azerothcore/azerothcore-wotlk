@@ -17,6 +17,7 @@
 
 #include "AreaTriggerScript.h"
 #include "CreatureScript.h"
+#include "GameObject.h"
 #include "MoveSplineInit.h"
 #include "Player.h"
 #include "ScriptMgr.h"

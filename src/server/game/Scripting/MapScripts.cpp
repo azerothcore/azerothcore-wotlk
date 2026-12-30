@@ -22,8 +22,8 @@
 #include "MapMgr.h"
 #include "ObjectMgr.h"
 #include "Pet.h"
-#include "ScriptMgr.h"
 #include "ScriptedCreature.h"
+#include "ScriptMgr.h"
 #include "Transport.h"
 #include "WaypointMgr.h"
 
@@ -92,6 +92,15 @@ void Map::ScriptCommandStart(ScriptInfo const& script, uint32 delay, Object* sou
         ScriptsProcess();
         i_scriptLock = false;
     }
+}
+
+void Map::TriggerEvent(uint32 eventId, WorldObject* invoker, WorldObject* target)
+{
+    if (!eventId)
+        return;
+
+    ScriptsStart(sEventScripts, eventId, invoker, target);
+    sScriptMgr->OnEventTrigger(target, invoker, eventId);
 }
 
 // Helpers for ScriptProcess method.

@@ -37,6 +37,9 @@ Copied events should probably have a new owner
 #include "CalendarPackets.h"
 #include "CharacterCache.h"
 #include "DatabaseEnv.h"
+#include "DBCEnums.h"
+#include "DBCStores.h"
+#include "DBCStructure.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameTime.h"
@@ -49,8 +52,22 @@ Copied events should probably have a new owner
 #include "Player.h"
 #include "SocialMgr.h"
 #include "StringFormat.h"
+#include "WorldConfig.h"
 #include "WorldSession.h"
+#include <cstddef>
 #include <utf8.h>
+
+namespace
+{
+constexpr std::size_t CALENDAR_MAX_TITLE_LENGTH = 31;
+constexpr std::size_t CALENDAR_MAX_DESCRIPTION_LENGTH = 255;
+
+// Reading the text from the packet has already refused invalid UTF-8
+bool IsCalendarTextTooLong(std::string const& text, std::size_t maxChars)
+{
+    return static_cast<std::size_t>(utf8::distance(text.begin(), text.end())) > maxChars;
+}
+} // namespace
 
 void WorldSession::HandleCalendarGetCalendar(WorldPacket& /*recvData*/)
 {
@@ -223,18 +240,6 @@ void WorldSession::HandleCalendarArenaTeam(WorldPackets::Calendar::ArenaTeam& pa
             team->MassInviteToEvent(this);
 }
 
-bool validUtf8String(WorldPacket& recvData, std::string& s, std::string action, ObjectGuid playerGUID)
-{
-    if (!utf8::is_valid(s.begin(), s.end()))
-    {
-        LOG_INFO("network.opcode", "CalendarHandler: Player ({}) attempt to {} an event with invalid name or description (packet modification)",
-            playerGUID.ToString(), action);
-        recvData.rfinish();
-        return false;
-    }
-    return true;
-}
-
 void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
 {
     ObjectGuid guid = _player->GetGUID();
@@ -254,9 +259,14 @@ void WorldSession::HandleCalendarAddEvent(WorldPacket& recvData)
     recvData.ReadPackedTime(unkPackedTime);
     recvData >> flags;
 
-    // prevent attacks with non-utf8 chars -> with multiple packets it will hang up the db due to errors.
-    if (!validUtf8String(recvData, title, "create", guid) || title.size() > 31 || !validUtf8String(recvData, description, "create", guid) || description.size() > 255)
+    // The client limits titles to 31 and descriptions to 255 UTF-8 characters
+    if (IsCalendarTextTooLong(title, CALENDAR_MAX_TITLE_LENGTH) ||
+        IsCalendarTextTooLong(description, CALENDAR_MAX_DESCRIPTION_LENGTH))
+    {
+        recvData.rfinish();
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
         return;
+    }
 
     // prevent events in the past
     // To Do: properly handle timezones and remove the "- time_t(86400L)" hack
@@ -395,15 +405,21 @@ void WorldSession::HandleCalendarUpdateEvent(WorldPacket& recvData)
     recvData.ReadPackedTime(timeZoneTime);
     recvData >> flags;
 
-    // prevent attacks with non-utf8 chars -> with multiple packets it will hang up the db due to errors.
-    if (!validUtf8String(recvData, title, "update", guid) || title.size() > 31 || !validUtf8String(recvData, description, "update", guid) || description.size() > 255)
+    // The client limits titles to 31 and descriptions to 255 UTF-8 characters
+    if (IsCalendarTextTooLong(title, CALENDAR_MAX_TITLE_LENGTH) ||
+        IsCalendarTextTooLong(description, CALENDAR_MAX_DESCRIPTION_LENGTH))
+    {
+        recvData.rfinish();
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_INTERNAL);
         return;
+    }
 
     // prevent events in the past
     // To Do: properly handle timezones and remove the "- time_t(86400L)" hack
     if (time_t(eventPackedTime) < (GameTime::GetGameTime().count() - time_t(86400L)))
     {
         recvData.rfinish();
+        sCalendarMgr->SendCalendarCommandResult(guid, CALENDAR_ERROR_EVENT_PASSED);
         return;
     }
 
@@ -1007,11 +1023,17 @@ void WorldSession::HandleSetSavedInstanceExtend(WorldPacket& recvData)
     recvData >> mapId >> difficulty >> toggleExtendOn;
 
     MapEntry const* entry = sMapStore.LookupEntry(mapId);
-    if (!entry || !entry->IsRaid())
+    if (!entry || !entry->IsDungeon() ||
+        difficulty >= (entry->IsRaid() ? MAX_RAID_DIFFICULTY : MAX_DUNGEON_DIFFICULTY))
         return;
 
-    InstancePlayerBind* instanceBind = sInstanceSaveMgr->PlayerGetBoundInstance(GetPlayer()->GetGUID(), mapId, Difficulty(difficulty));
-    if (!instanceBind || !instanceBind->perm || (bool)toggleExtendOn == instanceBind->extended)
+    if (!entry->IsRaid() && difficulty == DUNGEON_DIFFICULTY_NORMAL)
+        return;
+
+    InstancePlayerBind* instanceBind = sInstanceSaveMgr->PlayerGetBoundInstance(
+        GetPlayer()->GetGUID(), mapId, Difficulty(difficulty));
+    if (!instanceBind || !instanceBind->perm || !instanceBind->save->GetExtendedResetTime() ||
+        (bool)toggleExtendOn == instanceBind->extended)
         return;
 
     instanceBind->extended = (bool)toggleExtendOn;
