@@ -134,12 +134,15 @@ public:
 
     void UpdateObjectVisibility(bool /*forced*/ = true, bool /*fromUpdate*/ = false) override
     {
-        ++VisibilityUpdates;
+        // Auras are removed while the creature dies and still has health
+        if (getDeathState() == DeathState::JustDied && GetHealth() > 0)
+            ++VisibilityUpdatesWhileDying;
+
         for (Player* viewer : _visibilityViewers)
             viewer->UpdateVisibilityOf(this);
     }
 
-    uint32 VisibilityUpdates = 0;
+    uint32 VisibilityUpdatesWhileDying = 0;
 
 private:
     std::vector<Player*> _visibilityViewers;
@@ -374,7 +377,7 @@ protected:
         }
     }
 
-    Aura* AddInvisibilityAura(WorldTestCreature* creature, uint32 spellId)
+    void AddInvisibilityAura(WorldTestCreature* creature, uint32 spellId)
     {
         static SpellDurationEntry const PermanentDuration{ 1, { -1, 0, -1 } };
         std::unique_ptr<SpellInfo> spellInfo = SpellInfoBuilder()
@@ -387,7 +390,10 @@ protected:
 
         SpellInfo const* raw = spellInfo.get();
         _ownedSpells.push_back(std::move(spellInfo));
-        return Aura::TryCreate(raw, 1, creature, creature);
+        Aura* aura = Aura::TryCreate(raw, 1, creature, creature);
+        ASSERT_NE(aura, nullptr);
+        aura->ApplyForTargets();
+        ASSERT_TRUE(creature->HasInvisibilityAura());
     }
 
     TestPlayer* Owner = nullptr;
@@ -538,27 +544,25 @@ TEST_F(DestroyObjectDeathFlagTest, DeadCreatureSetsDeathFlagWhileLivingDespawnAn
     // Living creature with an aura whose removal refreshes visibility during setDeathState
     // sends one destroy packet with flag 0 and is not left at the client afterwards.
     WorldTestCreature* auraDespawn = CreateWorldCreature(311, true);
-    ASSERT_NE(AddInvisibilityAura(auraDespawn, 98101), nullptr);
+    ASSERT_NO_FATAL_FAILURE(AddInvisibilityAura(auraDespawn, 98101));
     MakeVisibleToBoth(auraDespawn);
     auraDespawn->SetVisibilityViewers({ Owner, Observer });
-    auraDespawn->VisibilityUpdates = 0;
 
     DestroyObjectCapture::Reset();
     auraDespawn->DespawnOrUnsummon();
-    EXPECT_GE(auraDespawn->VisibilityUpdates, 1u);
+    EXPECT_GE(auraDespawn->VisibilityUpdatesWhileDying, 1u);
     ExpectDestroyFlagForBoth("living aura forced despawn", auraDespawn->GetGUID(), 0u);
     EXPECT_FALSE(Owner->HaveAtClient(auraDespawn));
     EXPECT_FALSE(Observer->HaveAtClient(auraDespawn));
 
     WorldTestCreature* auraDisappear = CreateWorldCreature(312, true);
-    ASSERT_NE(AddInvisibilityAura(auraDisappear, 98102), nullptr);
+    ASSERT_NO_FATAL_FAILURE(AddInvisibilityAura(auraDisappear, 98102));
     MakeVisibleToBoth(auraDisappear);
     auraDisappear->SetVisibilityViewers({ Owner, Observer });
-    auraDisappear->VisibilityUpdates = 0;
 
     DestroyObjectCapture::Reset();
     auraDisappear->DisappearAndDie();
-    EXPECT_GE(auraDisappear->VisibilityUpdates, 1u);
+    EXPECT_GE(auraDisappear->VisibilityUpdatesWhileDying, 1u);
     ExpectDestroyFlagForBoth("living aura disappear and die", auraDisappear->GetGUID(), 0u);
     EXPECT_FALSE(Owner->HaveAtClient(auraDisappear));
     EXPECT_FALSE(Observer->HaveAtClient(auraDisappear));
