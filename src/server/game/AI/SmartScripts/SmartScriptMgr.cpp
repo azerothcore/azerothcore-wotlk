@@ -262,8 +262,13 @@ void SmartAIMgr::LoadSmartAIFromDB()
                         }
                         break;
                     }
+                case SMART_SCRIPT_TYPE_AREATRIGGER:
+                case SMART_SCRIPT_TYPE_EVENT:
+                case SMART_SCRIPT_TYPE_TIMED_ACTIONLIST:
+                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} uses a negative entryorguid, which source_type {} does not support, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
+                    continue;
                 default:
-                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} is negative, which source_type {} does not support, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
+                    LOG_ERROR("sql.sql", "SmartAIMgr::LoadSmartAIFromDB: entryorguid {}, id {} uses source_type {}, which is not implemented, skipped loading.", temp.entryOrGuid, fields[2].Get<uint16>(), uint32(source_type));
                     continue;
             }
         }
