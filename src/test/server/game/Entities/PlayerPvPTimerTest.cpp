@@ -15,11 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "GameTime.h"
-#include "IntegrationTestFixture.h"
 #include "PlayerMovementMgr.h"
 #include "WaypointMovementGenerator.h"
 #include "WorldPacket.h"
+#include "IntegrationTestFixture.h"
 #include <array>
 #include <cstddef>
 #include <gtest/gtest.h>

@@ -15,9 +15,10 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
+#include "PlayerMovementMgr.h"
 #include "IntegrationTestFixture.h"
 #include "gtest/gtest.h"
-#include "PlayerMovementMgr.h"
 
 // A SetCanFly change made while the player is feared/confused never reaches its own client,
 // so it must be replayed through the client-controlled path once control returns.

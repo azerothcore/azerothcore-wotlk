@@ -15,7 +15,7 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "IntegrationTestFixture.h"
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -23,6 +23,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
 #include <vector>
 
 namespace
