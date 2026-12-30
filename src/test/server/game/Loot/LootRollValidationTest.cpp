@@ -15,8 +15,8 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "Group.h"
-#include "IntegrationTestFixture.h"
 #include "ItemTemplate.h"
 #include "LootMgr.h"
 #include "ObjectAccessor.h"
@@ -25,6 +25,9 @@
 #include "ScriptDefines/ServerScript.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "IntegrationTestFixture.h"
+#include <algorithm>
+#include <memory>
 #include <vector>
 
 namespace
@@ -528,4 +531,124 @@ TEST_F(LootRollValidationTest, RemovePlayerFromRollsCleansUpInvalidatedRoll)
     _group->RemovePlayerFromRolls(_playerB->GetGUID());
 
     EXPECT_TRUE(_group->GetRolls().empty());
+}
+
+TEST_F(LootRollValidationTest, RemovePlayerFromRollsPassesLeaverAndStillSendsRollEnd)
+{
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(905030);
+    Roll* roll = _group->AddRollForTest(rollGuid, &_loot, 0, ROLL_ALL_TYPE_NO_DISENCHANT,
+                                        { { _playerA->GetGUID(), NOT_EMITED_YET },
+                                          { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    LootRollPacketCapture::Reset(_playerA->GetSession());
+
+    _playerB->SetGroup(nullptr);
+    _group->RemovePlayerFromRolls(_playerB->GetGUID());
+
+    ASSERT_EQ(_group->GetRolls().size(), 1u);
+    EXPECT_EQ(roll->totalPlayersRolling, 2u);
+    EXPECT_EQ(roll->totalPass, 1u);
+    EXPECT_EQ(roll->playerVote[_playerB->GetGUID()], PASS);
+    ASSERT_EQ(LootRollPacketCapture::Events.size(), 1u);
+    EXPECT_EQ(LootRollPacketCapture::Events[0].Opcode, SMSG_LOOT_ROLL);
+    EXPECT_EQ(LootRollPacketCapture::Events[0].TargetGuid, _playerB->GetGUID());
+    EXPECT_EQ(LootRollPacketCapture::Events[0].RollNumber, 128u);
+    EXPECT_EQ(LootRollPacketCapture::Events[0].RollType, uint8(ROLL_PASS));
+
+    LootRollPacketCapture::Reset(_playerB->GetSession());
+
+    WorldPacket aPass = BuildLootRollPacket(rollGuid, 0, ROLL_PASS);
+    _playerA->GetSession()->HandleLootRoll(aPass);
+
+    EXPECT_TRUE(_group->GetRolls().empty());
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ALL_PASSED), 1u);
+}
+
+TEST_F(LootRollValidationTest, LeaverNeedVoteIsWithdrawnAndLeaverStillGetsWinner)
+{
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(905031);
+    Roll* roll = _group->AddRollForTest(rollGuid, &_loot, 0, ROLL_ALL_TYPE_NO_DISENCHANT,
+                                        { { _playerA->GetGUID(), NOT_EMITED_YET },
+                                          { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    WorldPacket aNeed = BuildLootRollPacket(rollGuid, 0, ROLL_NEED);
+    _playerA->GetSession()->HandleLootRoll(aNeed);
+    ASSERT_EQ(roll->totalNeed, 1u);
+
+    LootRollPacketCapture::Reset(_playerA->GetSession());
+
+    _playerA->SetGroup(nullptr);
+    _group->RemovePlayerFromRolls(_playerA->GetGUID());
+
+    ASSERT_EQ(_group->GetRolls().size(), 1u);
+    EXPECT_EQ(roll->totalNeed, 0u);
+    EXPECT_EQ(roll->totalPass, 1u);
+    EXPECT_EQ(roll->playerVote[_playerA->GetGUID()], PASS);
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ROLL), 0u);
+
+    WorldPacket bGreed = BuildLootRollPacket(rollGuid, 0, ROLL_GREED);
+    _playerB->GetSession()->HandleLootRoll(bGreed);
+
+    EXPECT_TRUE(_group->GetRolls().empty());
+    EXPECT_EQ(_playerA->GetItemCount(TEST_ROLL_ITEM_ID), 0u);
+    EXPECT_EQ(_playerB->GetItemCount(TEST_ROLL_ITEM_ID), 1u);
+
+    auto const wonIt = std::ranges::find_if(LootRollPacketCapture::Events,
+                                            [](RollPacketEvent const& ev) { return ev.Opcode == SMSG_LOOT_ROLL_WON; });
+    ASSERT_NE(wonIt, LootRollPacketCapture::Events.end());
+    EXPECT_EQ(wonIt->TargetGuid, _playerB->GetGUID());
+    EXPECT_EQ(wonIt->RollType, uint8(ROLL_GREED));
+}
+
+TEST_F(LootRollValidationTest, MapTransferAcceptsOnlyPassAndHandlesMissingPlayer)
+{
+    if (!opcodeTable[CMSG_LOOT_ROLL])
+        opcodeTable.Initialize();
+
+    ASSERT_NE(opcodeTable[CMSG_LOOT_ROLL], nullptr);
+    ASSERT_EQ(opcodeTable[CMSG_LOOT_ROLL]->Status, STATUS_LOGGEDIN_OR_RECENTLY_LOGGOUT);
+
+    ObjectGuid const rollGuid = ObjectGuid::Create<HighGuid::Item>(905032);
+    Roll* roll = _group->AddRollForTest(rollGuid, &_loot, 0, ROLL_ALL_TYPE_MASK,
+                                        { { _playerA->GetGUID(), NOT_EMITED_YET },
+                                          { _playerB->GetGUID(), NOT_EMITED_YET } });
+
+    WorldSession* sessionA = _playerA->GetSession();
+    _playerA->RemoveFromWorld();
+    ASSERT_FALSE(_playerA->IsInWorld());
+
+    LootRollPacketCapture::Reset(_playerB->GetSession());
+
+    for (RollType rollType : { ROLL_NEED, ROLL_GREED, ROLL_DISENCHANT })
+    {
+        WorldPacket vote = BuildLootRollPacket(rollGuid, 0, uint8(rollType));
+        sessionA->HandleLootRoll(vote);
+    }
+
+    EXPECT_EQ(roll->totalNeed, 0u);
+    EXPECT_EQ(roll->totalGreed, 0u);
+    EXPECT_EQ(roll->playerVote[_playerA->GetGUID()], NOT_EMITED_YET);
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ROLL), 0u);
+
+    // Without a player nothing happens
+    sessionA->SetPlayer(nullptr);
+    WorldPacket detachedPass = BuildLootRollPacket(rollGuid, 0, ROLL_PASS);
+    sessionA->HandleLootRoll(detachedPass);
+    sessionA->SetPlayer(_playerA);
+
+    EXPECT_EQ(roll->totalPass, 0u);
+    EXPECT_EQ(roll->playerVote[_playerA->GetGUID()], NOT_EMITED_YET);
+
+    WorldPacket transferPass = BuildLootRollPacket(rollGuid, 0, ROLL_PASS);
+    sessionA->HandleLootRoll(transferPass);
+
+    EXPECT_EQ(roll->totalPass, 1u);
+    EXPECT_EQ(roll->playerVote[_playerA->GetGUID()], PASS);
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_ROLL), 1u);
+
+    // Re-entering a map after passing must not re-open the roll window
+    _playerA->AddToWorld();
+    LootRollPacketCapture::Reset(sessionA);
+    _group->SendPendingRollsToPlayer(_playerA, GetTestMap());
+    EXPECT_EQ(CountCapturedOpcode(SMSG_LOOT_START_ROLL), 0u);
 }

@@ -800,7 +800,7 @@ void OpcodeTable::Initialize()
     /*0x29D*/ DEFINE_SERVER_OPCODE_HANDLER(SMSG_STANDSTATE_UPDATE,                                  STATUS_NEVER);
     /*0x29E*/ DEFINE_SERVER_OPCODE_HANDLER(SMSG_LOOT_ALL_PASSED,                                    STATUS_NEVER);
     /*0x29F*/ DEFINE_SERVER_OPCODE_HANDLER(SMSG_LOOT_ROLL_WON,                                      STATUS_NEVER);
-    /*0x2A0*/ DEFINE_HANDLER(CMSG_LOOT_ROLL,                                                        STATUS_LOGGEDIN,   PROCESS_THREADUNSAFE,   &WorldSession::HandleLootRoll                           );
+    /*0x2A0*/ DEFINE_HANDLER(CMSG_LOOT_ROLL,                                                        STATUS_LOGGEDIN_OR_RECENTLY_LOGGOUT,   PROCESS_THREADUNSAFE,   &WorldSession::HandleLootRoll                           );
     /*0x2A1*/ DEFINE_SERVER_OPCODE_HANDLER(SMSG_LOOT_START_ROLL,                                    STATUS_NEVER);
     /*0x2A2*/ DEFINE_SERVER_OPCODE_HANDLER(SMSG_LOOT_ROLL,                                          STATUS_NEVER);
     /*0x2A3*/ DEFINE_HANDLER(CMSG_LOOT_MASTER_GIVE,                                                 STATUS_LOGGEDIN,   PROCESS_THREADSAFE,     &WorldSession::HandleLootMasterGiveOpcode               );

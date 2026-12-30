@@ -18,6 +18,7 @@
 #include "EscortMovementGenerator.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Player.h"
 

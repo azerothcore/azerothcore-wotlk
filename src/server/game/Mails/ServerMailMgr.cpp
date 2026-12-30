@@ -28,6 +28,7 @@
 #include "RaceMgr.h"
 #include "SharedDefines.h"
 #include "Timer.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
 

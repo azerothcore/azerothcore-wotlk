@@ -22,6 +22,7 @@
 #include "GameTime.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptedCreature.h"
 #include "Transport.h"
 #include "Vehicle.h"
@@ -97,7 +98,7 @@ void BattlegroundIC::DoAction(uint32 action, ObjectGuid guid)
     float z = offset.GetPositionZ();
     transport->CalculatePassengerPosition(x, y, z, &o);
 
-    player->TeleportTo(GetMapId(), x, y, z, o, TELE_TO_NOT_LEAVE_TRANSPORT);
+    player->GetMovementMgr().TeleportTo(GetMapId(), x, y, z, o, TELE_TO_NOT_LEAVE_TRANSPORT);
 }
 
 void BattlegroundIC::HandlePlayerResurrect(Player* player)
