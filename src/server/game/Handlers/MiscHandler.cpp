@@ -192,13 +192,18 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         _player->PlayerTalkClass->SendCloseGossip();
         return;
     }
+    uint32 const gossipSendCount = _player->PlayerTalkClass->GetGossipSendCount();
+
     if (!code.empty())
     {
         if (unit)
         {
             unit->AI()->sGossipSelectCode(_player, menuId, gossipListId, code.c_str());
             if (!sScriptMgr->OnGossipSelectCode(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId), code.c_str()))
-                _player->OnGossipSelect(unit, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(unit, gossipListId, menuId);
+            }
         }
         else if (go)
         {
@@ -220,13 +225,19 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         {
             unit->AI()->sGossipSelect(_player, menuId, gossipListId);
             if (!sScriptMgr->OnGossipSelect(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)))
-                _player->OnGossipSelect(unit, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(unit, gossipListId, menuId);
+            }
         }
         else if (go)
         {
             go->AI()->GossipSelect(_player, menuId, gossipListId);
             if (!sScriptMgr->OnGossipSelect(_player, go, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)))
-                _player->OnGossipSelect(go, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(go, gossipListId, menuId);
+            }
         }
         else if (item)
         {
