@@ -219,6 +219,7 @@ struct npc_naxxramas_eye_stalk : public ScriptedAI
         ScriptedAI::JustRespawned();
         scheduler.CancelAll();
         _submerged = false;
+        me->SetStandState(UNIT_STAND_STATE_STAND);
 
         // A killed one is back as fast as one that submerged
         me->SetReactState(REACT_AGGRESSIVE);
