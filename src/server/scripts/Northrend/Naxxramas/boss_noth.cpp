@@ -166,7 +166,6 @@ public:
         void Reset() override
         {
             BossAI::Reset();
-            me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE);
             me->SetControlled(false, UNIT_STATE_ROOT);
             me->SetReactState(REACT_AGGRESSIVE);
             timesInBalcony = 0;
@@ -174,9 +173,13 @@ public:
 
         void EnterEvadeMode(EvadeReason why) override
         {
+            me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE);
             me->SetControlled(false, UNIT_STATE_ROOT);
+            // On the balcony he has to come down first, then he runs home
+            if (me->GetPositionZ() > 270.27f)
+                DoCastSelf(SPELL_TELEPORT_BACK, true);
+
             BossAI::EnterEvadeMode(why);
-            me->DespawnOnEvade(30s);
         }
 
         void JustEngagedWith(Unit* who) override

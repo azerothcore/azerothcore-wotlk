@@ -61,12 +61,8 @@ struct boss_heigan : public BossAI
         _currentSection = 3;
         _moveRight = true;
         _eruptionScheduler.CancelAll();
-    }
-
-    void EnterEvadeMode(EvadeReason why) override
-    {
-        BossAI::EnterEvadeMode(why);
-        me->DespawnOnEvade(30s);
+        // He is passive during the dance
+        me->SetReactState(REACT_AGGRESSIVE);
     }
 
     void KilledUnit(Unit* who) override

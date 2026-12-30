@@ -86,12 +86,6 @@ public:
             fastDoom = false;
         }
 
-        void EnterEvadeMode(EvadeReason why) override
-        {
-            BossAI::EnterEvadeMode(why);
-            me->DespawnOnEvade(30s);
-        }
-
         void JustSummoned(Creature* cr) override
         {
             summons.Summon(cr);
