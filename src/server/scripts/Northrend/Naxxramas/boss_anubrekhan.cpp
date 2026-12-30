@@ -16,11 +16,15 @@
  */
 
 #include "AreaTriggerScript.h"
+#include "Containers.h"
 #include "CreatureScript.h"
 #include "InstanceScript.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
+#include "SpellMgr.h"
 #include "naxxramas.h"
+#include <vector>
 
 enum Says
 {
@@ -51,22 +55,51 @@ enum Misc
 };
 
 Position const cryptguardPositions[] = {
-    { 3299.732f, -3502.489f, 287.077f, 2.378f },
-    { 3299.086f, -3450.929f, 287.077f, 3.999f },
-    { 3331.217f, -3476.607f, 287.074f, 3.269f }
+    { 3300.5027f, -3503.5745f, 287.16058f, 2.3212879f },
+    { 3299.2830f, -3450.9380f, 287.16058f, 3.8397243f },
+    { 3334.4100f, -3476.8400f, 287.15533f, 0.0f }
 };
 
 struct boss_anubrekhan : public BossAI
 {
     boss_anubrekhan(Creature* creature) : BossAI(creature, BOSS_ANUB) { }
 
+    // The corpse has to stay: Corpse Scarabs burst out of it later in the fight
+    void SummonCryptGuard(Position const& position)
+    {
+        me->SummonCreature(NPC_CRYPT_GUARD, position, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 5 * MINUTE * IN_MILLISECONDS);
+    }
+
     void SummonCryptGuards()
     {
         if (Is25ManRaid())
         {
-            me->SummonCreature(NPC_CRYPT_GUARD, cryptguardPositions[0], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 60000);
-            me->SummonCreature(NPC_CRYPT_GUARD, cryptguardPositions[1], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 60000);
+            SummonCryptGuard(cryptguardPositions[0]);
+            SummonCryptGuard(cryptguardPositions[1]);
         }
+    }
+
+    bool HasLocustSwarm() const
+    {
+        return me->HasAura(sSpellMgr->GetSpellIdForDifficulty(SPELL_LOCUST_SWARM, me));
+    }
+
+    void SummonCorpseScarabs()
+    {
+        std::vector<Creature*> corpses;
+        for (ObjectGuid const& guid : summons)
+            if (Creature* guard = ObjectAccessor::GetCreature(*me, guid))
+                if (guard->GetEntry() == NPC_CRYPT_GUARD && !guard->IsAlive())
+                    corpses.push_back(guard);
+
+        if (corpses.empty())
+            return;
+
+        Creature* corpse = Acore::Containers::SelectRandomContainerElement(corpses);
+        corpse->CastSpell(corpse, RAID_MODE(SPELL_SUMMON_CORPSE_SCARABS_5, SPELL_SUMMON_CORPSE_SCARABS_10), true,
+            nullptr, nullptr, me->GetGUID());
+        corpse->AI()->Talk(EMOTE_SCARAB);
+        corpse->DespawnOrUnsummon(1200ms);
     }
 
     void Reset() override
@@ -86,17 +119,10 @@ struct boss_anubrekhan : public BossAI
         summons.Summon(cr);
     }
 
-    void SummonedCreatureDies(Creature* summon, Unit* /*killer*/) override
-    {
-        if (summon->GetEntry() == NPC_CRYPT_GUARD)
-        {
-            summon->CastSpell(summon, SPELL_SUMMON_CORPSE_SCARABS_10, true, nullptr, nullptr, me->GetGUID());
-            summon->AI()->Talk(EMOTE_SCARAB);
-        }
-    }
-
     void JustDied(Unit* killer) override
     {
+        // Crypt Guards and Corpse Scarabs keep fighting after his death
+        summons.clear();
         BossAI::JustDied(killer);
         instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_TIMED_START_EVENT);
     }
@@ -121,22 +147,27 @@ struct boss_anubrekhan : public BossAI
             SummonCryptGuards();
         if (!Is25ManRaid())
         {
-            me->m_Events.AddEventAtOffset([this]()
-            {
-                me->SummonCreature(NPC_CRYPT_GUARD, cryptguardPositions[2], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 60000);
-            }, 17500ms);
+            scheduler.Schedule(16s, [this](TaskContext /*context*/) {
+                SummonCryptGuard(cryptguardPositions[2]);
+            });
         }
 
-        ScheduleTimedEvent(15s, [&] {
-            DoCastRandomTarget(SPELL_IMPALE);
-        }, 20s);
+        ScheduleTimedEvent(11s, RAID_MODE(19s, 23s), [&] {
+            if (!HasLocustSwarm())
+                DoCastRandomTarget(SPELL_IMPALE);
+        }, RAID_MODE(14s, 12s), RAID_MODE(27s, 30s));
+
+        ScheduleTimedEvent(70s, 100s, [&] {
+            if (!HasLocustSwarm())
+                SummonCorpseScarabs();
+        }, 70s, 100s);
 
         ScheduleTimedEvent(70s, 2min, [&] {
             Talk(EMOTE_LOCUST);
             DoCastSelf(SPELL_LOCUST_SWARM);
 
             scheduler.Schedule(3s, [this](TaskContext /*context*/) {
-                me->SummonCreature(NPC_CRYPT_GUARD, cryptguardPositions[2], TEMPSUMMON_CORPSE_TIMED_DESPAWN, 60000);
+                SummonCryptGuard(cryptguardPositions[2]);
             });
         }, 90s);
 
