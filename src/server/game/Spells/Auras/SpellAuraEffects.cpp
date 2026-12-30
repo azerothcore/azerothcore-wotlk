@@ -35,6 +35,7 @@
 #include "OutdoorPvPMgr.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
@@ -2178,7 +2179,7 @@ void AuraEffect::HandleAuraModShapeshift(AuraApplication const* aurApp, uint8 mo
                 {
                     if (Player* player = target->ToPlayer())
                     {
-                        player->SetCanTeleport(true);
+                        player->GetMovementMgr().SetCanTeleport(true);
                     }
                     // remove movement affects
                     target->RemoveAurasByShapeShift();
@@ -3620,7 +3621,7 @@ void AuraEffect::HandleAuraFeatherFall(AuraApplication const* aurApp, uint8 mode
 
     // start fall from current height
     if (!apply && target->IsPlayer())
-        target->ToPlayer()->SetFallInformation(GameTime::GetGameTime().count(), target->GetPositionZ());
+        target->ToPlayer()->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), target->GetPositionZ());
 }
 
 void AuraEffect::HandleAuraHover(AuraApplication const* aurApp, uint8 mode, bool apply) const

@@ -57,6 +57,7 @@
 #include "PetAI.h"
 #include "PetPackets.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
@@ -727,7 +728,7 @@ void Unit::Update(uint32 p_time)
         return;
 
     // pussywizard:
-    if (!IsPlayer() || (!ToPlayer()->IsBeingTeleported() && !bRequestForcedVisibilityUpdate))
+    if (!IsPlayer() || (!ToPlayer()->GetMovementMgr().IsBeingTeleported() && !bRequestForcedVisibilityUpdate))
     {
         if (m_delayed_unit_relocation_timer)
         {
@@ -4970,7 +4971,7 @@ void SafeUnitPointer::UnitDeleted()
         if (Player* p = defaultValue->ToPlayer())
         {
             LOG_INFO("misc", "SafeUnitPointer::UnitDeleted (A1) - {}, {}, {}, {}, {}, {}, {}, {}",
-                p->GetGUID().ToString(), p->GetMapId(), p->GetInstanceId(), p->FindMap()->GetId(), p->IsInWorld() ? 1 : 0, p->IsDuringRemoveFromWorld() ? 1 : 0, p->IsBeingTeleported() ? 1 : 0, p->isBeingLoaded() ? 1 : 0);
+                p->GetGUID().ToString(), p->GetMapId(), p->GetInstanceId(), p->FindMap()->GetId(), p->IsInWorld() ? 1 : 0, p->IsDuringRemoveFromWorld() ? 1 : 0, p->GetMovementMgr().IsBeingTeleported() ? 1 : 0, p->isBeingLoaded() ? 1 : 0);
             if (ptr)
                 LOG_INFO("misc", "SafeUnitPointer::UnitDeleted (A2)");
 
@@ -12083,7 +12084,7 @@ void Unit::SetSpeed(UnitMoveType mtype, float rate, bool forced)
             if (Unit* critter = ObjectAccessor::GetUnit(*this, GetCritterGUID()))
                 critter->UpdateSpeed(mtype, forced);
         }
-        ToPlayer()->SetCanTeleport(true);
+        ToPlayer()->GetMovementMgr().SetCanTeleport(true);
     }
 }
 
@@ -14885,6 +14886,16 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
     if (creature && creature->IsPet() && creature->GetOwnerGUID().IsPlayer())
         isRewardAllowed = false;
 
+    // Bind players before loot generation so members with a pending bind to this
+    // instance are not skipped for looter selection, boss loot, or currency tokens.
+    if (creature && creature->GetInstanceId())
+    {
+        Map* instanceMap = creature->GetMap();
+        if (instanceMap->IsDungeon() && player && instanceMap->IsRaidOrHeroicDungeon() &&
+            creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_INSTANCE_BIND))
+            instanceMap->ToInstanceMap()->PermBindAllPlayers();
+    }
+
     // Reward player, his pets, and group/raid members
     // call kill spell proc event (before real die and combat stop to triggering auras removed at death/combat stop)
     if (isRewardAllowed && player && player != victim)
@@ -15121,19 +15132,6 @@ void Unit::Kill(Unit* killer, Unit* victim, bool durabilityLoss, WeaponAttackTyp
 
         if (player)
             sScriptMgr->OnPlayerCreatureKillCredit(player, creature);
-
-        // Dungeon specific stuff, only applies to players killing creatures
-        if (creature->GetInstanceId())
-        {
-            Map* instanceMap = creature->GetMap();
-            //Player* creditedPlayer = GetCharmerOrOwnerPlayerOrPlayerItself();
-            /// @todo: do instance binding anyway if the charmer/owner is offline
-
-            if (instanceMap->IsDungeon() && player)
-                if (instanceMap->IsRaidOrHeroicDungeon())
-                    if (creature->HasFlagsExtra(CREATURE_FLAG_EXTRA_INSTANCE_BIND))
-                        instanceMap->ToInstanceMap()->PermBindAllPlayers();
-        }
     }
 
     // outdoor pvp things, do these after setting the death state, else the player activity notify won't work... doh...
@@ -15425,7 +15423,7 @@ void Unit::SendMoveRoot(bool apply)
     if (!client)
     {
         if (Player* player = ToPlayer())
-            player->OnMoveRootSent(apply, std::nullopt);
+            player->GetMovementMgr().OnMoveRootSent(apply, std::nullopt);
 
         if (apply)
         {
@@ -15449,7 +15447,7 @@ void Unit::SendMoveRoot(bool apply)
     if (!IsInWorld())
     {
         if (Player* player = ToPlayer())
-            player->OnMoveRootSent(apply, std::nullopt);
+            player->GetMovementMgr().OnMoveRootSent(apply, std::nullopt);
 
         return;
     }
@@ -15474,7 +15472,7 @@ void Unit::SendMoveRoot(bool apply)
         client->GetSession()->IncrementOrderCounter();
 
         if (Player* player = ToPlayer())
-            player->OnMoveRootSent(apply, counter);
+            player->GetMovementMgr().OnMoveRootSent(apply, counter);
     }
 }
 
@@ -15516,7 +15514,7 @@ void Unit::SetFeared(bool apply, Unit* fearedBy /*= nullptr*/, bool isFear /*= f
         m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply, !IsPlayer()); // verified
 
     if (IsPlayer() && !apply)
-        ToPlayer()->ResyncCanFlyToClient();
+        ToPlayer()->GetMovementMgr().ResyncCanFlyToClient();
 }
 
 void Unit::SetConfused(bool apply)
@@ -15546,7 +15544,7 @@ void Unit::SetConfused(bool apply)
         m_movedByPlayer->ToPlayer()->SetClientControl(this, !apply, !IsPlayer()); // verified
 
     if (IsPlayer() && !apply)
-        ToPlayer()->ResyncCanFlyToClient();
+        ToPlayer()->GetMovementMgr().ResyncCanFlyToClient();
 }
 
 bool Unit::SetCharmedBy(Unit* charmer, CharmType type, AuraApplication const* aurApp)
@@ -16399,11 +16397,11 @@ void Unit::KnockbackFrom(float x, float y, float speedXY, float speedZ)
         player->SendDirectMessage(&data);
         player->GetSession()->IncrementOrderCounter();
 
-        player->SetPendingKnockback(counter);
+        player->GetMovementMgr().SetPendingKnockback(counter);
         if (Player* self = ToPlayer())
         {
-            self->SetCanKnockback(true);
-            self->OnKnockbackSent();
+            self->GetMovementMgr().SetCanKnockback(true);
+            self->GetMovementMgr().OnKnockbackSent();
         }
     }
 }
@@ -16705,7 +16703,7 @@ void Unit::ExitVehicle(Position const* /*exitPosition*/, bool voluntary)
     _vehicleExitVoluntary = false;
     if (Player* player = ToPlayer())
     {
-        player->SetCanTeleport(true);
+        player->GetMovementMgr().SetCanTeleport(true);
     }
     //! The following call would not even be executed successfully as the
     //! SPELL_AURA_CONTROL_VEHICLE unapply handler already calls _ExitVehicle without
@@ -16766,7 +16764,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
         return;
 
     if (IsPlayer())
-        ToPlayer()->SetExpectingChangeTransport(true);
+        ToPlayer()->GetMovementMgr().SetExpectingChangeTransport(true);
 
     SetControlled(false, UNIT_STATE_ROOT);      // SMSG_MOVE_FORCE_UNROOT, ~MOVEMENTFLAG_ROOT
 
@@ -16808,7 +16806,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
 
     if (player)
     {
-        player->SetFallInformation(GameTime::GetGameTime().count(), GetPositionZ());
+        player->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), GetPositionZ());
 
         sScriptMgr->AnticheatSetUnderACKmount(player);
     }
@@ -16894,7 +16892,7 @@ void Unit::_ExitVehicle(Position const* exitPosition)
     if (player)
     {
         player->ResummonPetTemporaryUnSummonedIfAny();
-        player->SetCanTeleport(true);
+        player->GetMovementMgr().SetCanTeleport(true);
     }
 }
 
@@ -16992,7 +16990,7 @@ void Unit::NearTeleportTo(float x, float y, float z, float orientation, bool cas
 {
     DisableSpline();
     if (IsPlayer())
-        ToPlayer()->TeleportTo(GetMapId(), x, y, z, orientation, TELE_TO_NOT_LEAVE_COMBAT | (removeTransport ? 0 : TELE_TO_NOT_LEAVE_TRANSPORT) | TELE_TO_NOT_UNSUMMON_PET | (casting ? TELE_TO_SPELL : 0) | (vehicleTeleport ? TELE_TO_NOT_LEAVE_VEHICLE : 0) | (withPet ? TELE_TO_WITH_PET : 0) | (transportTeleport ? TELE_TO_TRANSPORT_TELEPORT : 0));
+        ToPlayer()->GetMovementMgr().TeleportTo(GetMapId(), x, y, z, orientation, TELE_TO_NOT_LEAVE_COMBAT | (removeTransport ? 0 : TELE_TO_NOT_LEAVE_TRANSPORT) | TELE_TO_NOT_UNSUMMON_PET | (casting ? TELE_TO_SPELL : 0) | (vehicleTeleport ? TELE_TO_NOT_LEAVE_VEHICLE : 0) | (withPet ? TELE_TO_WITH_PET : 0) | (transportTeleport ? TELE_TO_TRANSPORT_TELEPORT : 0));
     else
     {
         Position pos = {x, y, z, orientation};
@@ -17017,7 +17015,7 @@ void Unit::SendTeleportPacket(Position& pos)
         Relocate(&pos);
     if (IsPlayer())
     {
-        ToPlayer()->SetCanTeleport(true);
+        ToPlayer()->GetMovementMgr().SetCanTeleport(true);
     }
     WorldPacket data2(MSG_MOVE_TELEPORT, 38);
     data2 << GetPackGUID();
@@ -17664,9 +17662,9 @@ void Unit::SetCanFly(bool enable)
     if (Player* player = ToPlayer())
     {
         if (isClientControlled)
-            player->ClearPendingCanFlyResync();
+            player->GetMovementMgr().ClearPendingCanFlyResync();
         else if (HasUnitFlag(UNIT_FLAG_FLEEING) || HasUnitFlag(UNIT_FLAG_CONFUSED))
-            player->SetPendingCanFlyResync(enable);
+            player->GetMovementMgr().SetPendingCanFlyResync(enable);
     }
 
     if (!isClientControlled)
@@ -17685,7 +17683,7 @@ void Unit::SetCanFly(bool enable)
         if (Player const* player = GetClientControlling())
         {
             uint32 const counter = player->GetSession()->GetOrderCounter();
-            const_cast<Player*>(player)->SetPendingFlightChange(counter);
+            const_cast<Player*>(player)->GetMovementMgr().SetPendingFlightChange(counter);
 
             WorldPacket data(enable ? SMSG_MOVE_SET_CAN_FLY : SMSG_MOVE_UNSET_CAN_FLY, GetPackGUID().size() + 4);
             data << GetPackGUID();
@@ -17731,7 +17729,7 @@ void Unit::SetFeatherFall(bool enable)
 
             // start fall from current height
             if (!enable)
-                const_cast<Player*>(player)->SetFallInformation(0, GetPositionZ());
+                const_cast<Player*>(player)->GetMovementMgr().SetFallInformation(0, GetPositionZ());
 
             return;
         }

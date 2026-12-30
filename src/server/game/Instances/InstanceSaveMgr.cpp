@@ -856,8 +856,14 @@ InstancePlayerBind* InstanceSaveMgr::PlayerBindToInstance(ObjectGuid guid, Insta
     if (permanent)
     {
         save->SetCanReset(false);
-        if (!bind.perm && player) // temporary changing to permanent
-            player->GetSession()->SendCalendarRaidLockout(save, true);
+        if (player)
+        {
+            if (player->GetPendingBind() == save->GetInstanceId())
+                player->SetPendingBind(0, 0);
+
+            if (!bind.perm) // temporary changing to permanent
+                player->GetSession()->SendCalendarRaidLockout(save, true);
+        }
     }
 
     bind.save = save;
