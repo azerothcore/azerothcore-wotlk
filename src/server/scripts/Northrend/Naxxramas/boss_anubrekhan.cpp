@@ -185,14 +185,14 @@ struct boss_anubrekhan : public BossAI
                 SummonCorpseScarabs();
         }, 60s, 100s);
 
-        ScheduleTimedEvent(90s, 2min, [&] {
+        ScheduleTimedEvent(80s, 2min, [&] {
             Talk(EMOTE_LOCUST);
             DoCastSelf(SPELL_LOCUST_SWARM);
 
             scheduler.Schedule(3s, [this](TaskContext /*context*/) {
                 SummonCryptGuard(cryptguardPositions[2]);
             });
-        }, 90s);
+        }, 70s, 2min);
 
         ScheduleEnrageTimer(SPELL_BERSERK, 10min);
     }
