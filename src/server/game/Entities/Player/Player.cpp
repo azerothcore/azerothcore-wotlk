@@ -11010,7 +11010,7 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
                           CanEquipNewItem(slot, uiDest, item, false);
     if (msg != EQUIP_ERR_OK)
     {
-        SendEquipError(msg, nullptr, nullptr, item);
+        SendEquipError(msg, nullptr, nullptr, item, 0, bStore ? bag : INVENTORY_SLOT_BAG_0);
         return false;
     }
 
