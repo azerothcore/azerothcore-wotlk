@@ -176,15 +176,28 @@ struct boss_anubrekhan : public BossAI
             });
         }
 
-        ScheduleTimedEvent(11s, RAID_MODE(19s, 23s), [&] {
-            if (!HasLocustSwarm())
-                CastImpale();
-        }, RAID_MODE(14s, 12s), RAID_MODE(27s, 30s));
+        // Both wait for a Locust Swarm to end
+        scheduler.Schedule(11s, RAID_MODE(19s, 23s), [this](TaskContext context) {
+            if (HasLocustSwarm())
+            {
+                context.Repeat(1s);
+                return;
+            }
 
-        ScheduleTimedEvent(60s, 100s, [&] {
-            if (!HasLocustSwarm())
-                SummonCorpseScarabs();
-        }, 60s, 100s);
+            CastImpale();
+            context.Repeat(RAID_MODE(14s, 12s), RAID_MODE(27s, 30s));
+        });
+
+        scheduler.Schedule(60s, 100s, [this](TaskContext context) {
+            if (HasLocustSwarm())
+            {
+                context.Repeat(1s);
+                return;
+            }
+
+            SummonCorpseScarabs();
+            context.Repeat(60s, 100s);
+        });
 
         ScheduleTimedEvent(80s, 2min, [&] {
             Talk(EMOTE_LOCUST);
