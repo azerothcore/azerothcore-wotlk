@@ -84,6 +84,27 @@ std::vector<WorldPacket> PacketsFor(ObjectGuid guid, uint16 opcode)
     }
     return out;
 }
+
+std::string ReadUpdateComment(WorldPacket packet)
+{
+    packet.rpos(0);
+    uint8 updateType = 0;
+    uint8 extraInfo = 0;
+    packet >> updateType >> extraInfo;
+    if (!extraInfo)
+        return std::string();
+
+    packet.read_skip(3);
+
+    uint8 count = 0;
+    packet >> count;
+    for (uint8 i = 0; i < count; ++i)
+        packet.read_skip<uint32>();
+
+    std::string comment;
+    packet >> comment;
+    return comment;
+}
 }
 
 class LFGRaidBrowserAndLevelsTest : public IntegrationTestFixture
@@ -185,6 +206,11 @@ protected:
         }
     }
 
+    static std::string RaidBrowserComment(Player const* player)
+    {
+        return sLFGMgr->RaidBrowserStore[TEAM_ALLIANCE][TEST_RAID_DUNGEON][player->GetGUID()].comment;
+    }
+
 private:
     uint32 _savedOptions = 0;
     std::vector<uint32> _addedDungeons;
@@ -226,6 +252,30 @@ TEST_F(LFGRaidBrowserAndLevelsTest, RaidBrowserPartyJoinAndLeaveUpdates)
     ASSERT_EQ(soloLeave.size(), 1u);
     EXPECT_EQ(soloLeave[0].read<uint8>(0), uint8(lfg::LFG_UPDATETYPE_REMOVED_FROM_QUEUE));
     EXPECT_EQ(soloLeave[0].read<uint8>(1), 0u);
+}
+
+// A comment has room for 63 characters, no matter how many bytes a character needs
+TEST_F(LFGRaidBrowserAndLevelsTest, RaidBrowserCommentIsCutByCharacters)
+{
+    Player* player = AddPlayer(9511, 80);
+    lfg::LfgDungeonSet dungeons = { TEST_RAID_DUNGEON };
+    std::string letters;
+    for (uint32 i = 0; i < 62; ++i)
+        letters += "\xD0\x96"; // Cyrillic Zhe
+
+    RaidBrowserPacketCapture::Sent.clear();
+    sLFGMgr->JoinLfg(player, lfg::PLAYER_ROLE_DAMAGE, dungeons, "1" + letters + "\xD0\x96");
+    EXPECT_EQ(RaidBrowserComment(player), "1" + letters);
+    EXPECT_EQ(sLFGMgr->GetComment(player->GetGUID()), "1" + letters);
+    std::vector<WorldPacket> updates = PacketsFor(player->GetGUID(), SMSG_LFG_UPDATE_PLAYER);
+    ASSERT_EQ(updates.size(), 1u);
+    EXPECT_EQ(ReadUpdateComment(updates[0]), "1" + letters);
+
+    WorldPacket setComment(CMSG_SET_LFG_COMMENT);
+    setComment << "2" + letters + "\xD0\x96";
+    player->GetSession()->HandleLfgSetCommentOpcode(setComment);
+    EXPECT_EQ(sLFGMgr->GetComment(player->GetGUID()), "2" + letters);
+    EXPECT_EQ(RaidBrowserComment(player), "2" + letters);
 }
 
 TEST_F(LFGRaidBrowserAndLevelsTest, DungeonExpansionOverridesLevelRangeByAccountExpansion)
