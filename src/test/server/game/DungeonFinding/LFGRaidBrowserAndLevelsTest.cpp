@@ -16,10 +16,12 @@
  */
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field clashes with Field.h
+#include "DatabaseEnv.h"
 #include "DBCfmt.h"
 #include "DBCStores.h"
 #include "Group.h"
 #include "GroupMgr.h"
+#include "InstanceSaveMgr.h"
 #include "LFGMgr.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
@@ -264,6 +266,8 @@ protected:
             _addedDungeons.push_back(id);
         }
     }
+
+    static lfg::LFGDungeonData& DungeonData(uint32 id) { return sLFGMgr->LfgDungeonStore[id]; }
 
     uint32 RegisterHeroicRandomPool()
     {
@@ -527,4 +531,49 @@ TEST_F(LFGRaidBrowserAndLevelsTest, PartyLockInfoReportsLockedRandomDungeonForIn
 
     ASSERT_EQ(memberLocks.count(randomEntry), 1u);
     EXPECT_EQ(memberLocks.at(randomEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_GEAR_SCORE));
+}
+
+TEST_F(LFGRaidBrowserAndLevelsTest, SavedHeroicKeepsTheReasonThatClosesIt)
+{
+    uint32 const randomEntry = RegisterHeroicRandomPool();
+    uint32 const savedMap = DungeonData(TEST_POOL_HEROIC_1).map;
+    uint32 const savedEntry = DungeonData(TEST_POOL_HEROIC_1).Entry();
+    Player* player = AddPlayer(9340, 80);
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_LFG_ALLOW_COMPLETED)).WillByDefault(Return(true));
+
+    MapDifficultyMap const oldDifficulties = sMapDifficultyMap;
+    sMapDifficultyMap[MAKE_PAIR32(savedMap, DUNGEON_DIFFICULTY_HEROIC)] = MapDifficulty(DAY, 5, false);
+    auto* map = new MapEntry{};
+    map->MapID = savedMap;
+    map->map_type = MAP_INSTANCE;
+    sMapStore.SetEntry(savedMap, map);
+    InstanceSave* save = sInstanceSaveMgr->AddInstanceSave(savedMap, 95010, DUNGEON_DIFFICULTY_HEROIC, true);
+    ASSERT_NE(save, nullptr);
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    sInstanceSaveMgr->PlayerCreateBoundInstancesMaps(player->GetGUID());
+    sInstanceSaveMgr->PlayerBindToInstance(player->GetGUID(), save, true);
+
+    // Only the save is in the way: the heroic is closed, the random dungeon is not
+    sLFGMgr->InitializeLockedDungeons(player, nullptr);
+    lfg::LfgLockMap locks = sLFGMgr->GetLockedDungeons(player->GetGUID());
+    ASSERT_EQ(locks.count(savedEntry), 1u);
+    EXPECT_EQ(locks.at(savedEntry), uint32(lfg::LFG_LOCKSTATUS_RAID_LOCKED));
+    EXPECT_EQ(locks.count(randomEntry), 0u);
+
+    // The player may not enter any heroic, saved or not: the random dungeon is closed too
+    for (uint32 id : { TEST_POOL_HEROIC_1, TEST_POOL_HEROIC_2, TEST_POOL_HEROIC_3 })
+        DungeonData(id).minlevel = 81;
+
+    sLFGMgr->InitializeLockedDungeons(player, nullptr);
+    locks = sLFGMgr->GetLockedDungeons(player->GetGUID());
+    ASSERT_EQ(locks.count(savedEntry), 1u);
+    EXPECT_EQ(locks.at(savedEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+    ASSERT_EQ(locks.count(randomEntry), 1u);
+    EXPECT_EQ(locks.at(randomEntry), uint32(lfg::LFG_LOCKSTATUS_TOO_LOW_LEVEL));
+
+    sInstanceSaveMgr->PlayerUnbindInstance(player->GetGUID(), savedMap, DUNGEON_DIFFICULTY_HEROIC, false);
+    sMapStore.SetEntry(savedMap, nullptr);
+    sMapDifficultyMap = oldDifficulties;
+    while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+        delete operation;
 }

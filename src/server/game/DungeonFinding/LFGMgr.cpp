@@ -559,8 +559,6 @@ namespace lfg
                 lockData = LFG_LOCKSTATUS_INSUFFICIENT_EXPANSION;
             else if (IsDungeonDisabled(dungeon->map, dungeon->difficulty))
                 lockData = LFG_LOCKSTATUS_RAID_LOCKED;
-            else if (dungeon->difficulty > DUNGEON_DIFFICULTY_NORMAL && (!mapEntry || !mapEntry->IsRaid()) && sInstanceSaveMgr->PlayerIsPermBoundToInstance(player->GetGUID(), dungeon->map, Difficulty(dungeon->difficulty)))
-                lockData = LFG_LOCKSTATUS_RAID_LOCKED;
             else if (uint32 levelLock = GetLevelLockStatus(*dungeon, ar, level, expansion, overrideDbcLevel))
                 lockData = levelLock;
             else if (dungeon->seasonal && !IsSeasonActive(dungeon->id))
@@ -623,6 +621,12 @@ namespace lfg
                     }
                 }
             }
+
+            // Last, because the save alone doesn't keep a heroic out of a random queue (CONFIG_LFG_ALLOW_COMPLETED)
+            if (!lockData && dungeon->difficulty > DUNGEON_DIFFICULTY_NORMAL && (!mapEntry || !mapEntry->IsRaid()) &&
+                sInstanceSaveMgr->PlayerIsPermBoundToInstance(player->GetGUID(), dungeon->map,
+                    Difficulty(dungeon->difficulty)))
+                lockData = LFG_LOCKSTATUS_RAID_LOCKED;
 
             sScriptMgr->OnInitializeLockedDungeons(player, level, lockData, dungeon);
 
