@@ -23,6 +23,7 @@
 #include "ScriptDefines/ServerScript.h"
 #include "SpellAuraEffects.h"
 #include "SpellAuras.h"
+#include "SpellMgr.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"

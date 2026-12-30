@@ -18,10 +18,14 @@
 #ifndef AZEROTHCORE_WORLDMOCK_H
 #define AZEROTHCORE_WORLDMOCK_H
 
-#include "ArenaSpectator.h"
+#include "Common.h"
 #include "Duration.h"
 #include "IWorld.h"
+#include "Optional.h"
 #include "gmock/gmock.h"
+#include <ctime>
+#include <string>
+#include <string_view>
 
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
