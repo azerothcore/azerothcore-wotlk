@@ -32,6 +32,8 @@
 #include "Define.h"
 #include "Duration.h"
 #include "GossipDef.h"
+#include "LockedQueue.h"
+#include "ObjectGuid.h"
 #include "Optional.h"
 #include "Packet.h"
 #include "QueryCallback.h"
@@ -39,7 +41,6 @@
 #include "SharedDefines.h"
 #include "StringFormat.h"
 #include "Transaction.h"
-#include "World.h"
 #include <array>
 #include <atomic>
 #include <cstddef>

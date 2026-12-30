@@ -24,6 +24,7 @@
 #include "TestCreature.h"
 #include "TestMap.h"
 #include "TestPlayer.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "WorldSession.h"
 #include "gmock/gmock.h"

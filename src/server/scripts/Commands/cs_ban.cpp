@@ -27,6 +27,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "RBAC.h"
+#include "World.h"
 #include "WorldConfig.h"
 
 /// Ban function modes

@@ -22,6 +22,7 @@
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "World.h"
 #include "WorldConfig.h"
 
 AutobroadcastMgr* AutobroadcastMgr::instance()

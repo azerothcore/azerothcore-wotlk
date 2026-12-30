@@ -17,6 +17,7 @@
 
 #include "ScriptedEscortAI.h"
 #include "Group.h"
+#include "MoveSpline.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 
