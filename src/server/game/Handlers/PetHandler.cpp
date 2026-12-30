@@ -887,6 +887,11 @@ void WorldSession::HandlePetSetAction(WorldPacket& recvData)
                             }
                         }
                     }
+
+                    if ((act_state == ACT_ENABLED || act_state == ACT_DISABLED) && spellInfo->IsAutocastable() &&
+                        SummonSavesPetAutocast(pet))
+                        _player->GetPetAutocastPreferences().Set(_player->GetGUID().GetCounter(), pet->GetEntry(),
+                                                                 spell_id, act_state == ACT_ENABLED);
                 }
 
                 charmInfo->SetActionBar(position[i], spell_id, ActiveStates(act_state));
