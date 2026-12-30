@@ -22,7 +22,6 @@
 #ifndef __WORLDSESSION_H
 #define __WORLDSESSION_H
 
-#include "AccountMgr.h"
 #include "AddonMgr.h"
 #include "AuthDefines.h"
 #include "CircularBuffer.h"
@@ -41,6 +40,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -77,6 +77,11 @@ namespace lfg
     struct LfgPlayerRewardData;
     struct LfgRoleCheck;
     struct LfgUpdateData;
+}
+
+namespace rbac
+{
+    class RBACData;
 }
 
 namespace WorldPackets

@@ -47,6 +47,7 @@
 #include "Player.h"
 #include "PlayerMovementMgr.h"
 #include "QueryHolder.h"
+#include "RBAC.h"
 #include "Realm.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
