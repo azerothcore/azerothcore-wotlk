@@ -1,3 +1,4 @@
+-- DB update 2026_12_30_09 -> 2026_12_30_10
 -- the figures of the vision run their scripts themselves, that only works with SmartAI
 UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` IN (18075, 18076, 19647);
 

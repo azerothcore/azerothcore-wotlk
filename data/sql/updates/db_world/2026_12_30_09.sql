@@ -1,3 +1,4 @@
+-- DB update 2026_12_30_08 -> 2026_12_30_09
 -- other creatures start the scripts of these two, that only works with SmartAI
 UPDATE `creature_template` SET `AIName` = 'SmartAI' WHERE `entry` IN (11327, 24717);
 
