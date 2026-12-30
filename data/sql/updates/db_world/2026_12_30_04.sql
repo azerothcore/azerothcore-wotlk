@@ -1,3 +1,4 @@
+-- DB update 2026_12_30_03 -> 2026_12_30_04
 -- Statue of Queen Azshara (181964): the statue itself summons Atoph the Bloodcursed (17715), so it learns of his death or despawn
 DELETE FROM `event_scripts` WHERE `id` = 11027;
 
