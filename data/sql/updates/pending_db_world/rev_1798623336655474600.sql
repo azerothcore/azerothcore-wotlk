@@ -259,7 +259,7 @@ DELETE FROM `game_event_gameobject` WHERE (`eventEntry` = 7) AND (`guid` IN (718
 
 -- enable all spawns for eventEntry 7
 DELETE FROM `game_event_gameobject` WHERE (`eventEntry` = 7) AND (`guid` IN (SELECT `guid` FROM `gameobject` WHERE `id` IN (180763, 180764, 180870, 180871, 180872, 180873)));
-INSERT INTO `game_event_gameobject` (SELECT 7, `guid` FROM `gameobject` WHERE `id` IN (180763, 180764, 180870, 180871, 180872, 180873));
+INSERT INTO `game_event_gameobject` (`eventEntry`, `guid`) (SELECT 7, `guid` FROM `gameobject` WHERE `id` IN (180763, 180764, 180870, 180871, 180872, 180873));
 
 -- random variant per spawn, VerifiedBuild 0 = not seen at that position yet
 -- the Dalaran spawns without rows only ever have one color
