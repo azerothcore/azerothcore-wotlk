@@ -422,7 +422,7 @@ namespace
             uint32 PetNumber;
         };
 
-        static std::vector<QueuedPetSlotUpdate> PopQueuedPetSlotUpdates()
+        static std::vector<QueuedPetSlotUpdate> PopQueuedPetSlotUpdates(uint32* transactionCount = nullptr)
         {
             std::vector<QueuedPetSlotUpdate> updates;
             auto record = [&updates](PreparedStatementBase const* stmt)
@@ -444,6 +444,9 @@ namespace
             {
                 if (auto* task = dynamic_cast<TransactionTask*>(operation))
                 {
+                    if (transactionCount)
+                        ++(*transactionCount);
+
                     for (SQLElementData const& elem : task->GetTransactionForTest()->GetQueriesForTest())
                     {
                         if (elem.type == SQL_ELEMENT_PREPARED)
@@ -459,31 +462,11 @@ namespace
             return updates;
         }
 
-        static std::vector<uint32> PopQueuedPreparedStatementIndices(uint32* transactionCount = nullptr)
+        static void ExpectSlotUpdate(QueuedPetSlotUpdate const& update, uint32 petNumber, PetSaveMode slot)
         {
-            std::vector<uint32> indices;
-            while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
-            {
-                if (auto* task = dynamic_cast<TransactionTask*>(operation))
-                {
-                    if (transactionCount)
-                        ++(*transactionCount);
-
-                    for (SQLElementData const& elem : task->GetTransactionForTest()->GetQueriesForTest())
-                    {
-                        if (elem.type != SQL_ELEMENT_PREPARED)
-                            continue;
-
-                        indices.push_back(std::get<PreparedStatementBase*>(elem.element)->GetIndex());
-                    }
-                }
-                else if (auto* stmtTask = dynamic_cast<PreparedStatementTask*>(operation))
-                    indices.push_back(stmtTask->GetStatementForTest()->GetIndex());
-
-                delete operation;
-            }
-
-            return indices;
+            EXPECT_EQ(update.Index, CHAR_UPD_CHAR_PET_SLOT_BY_ID);
+            EXPECT_EQ(update.PetNumber, petNumber);
+            EXPECT_EQ(update.Slot, uint8(slot));
         }
 
         TestPlayer* Hunter = nullptr;
@@ -825,8 +808,9 @@ TEST_F(PetSpellsAndStablesTest, MountedHunterStablesTemporarilyUnsummonedPet)
     EXPECT_EQ(Hunter->GetTemporaryUnsummonedPetNumber(), 0u);
     EXPECT_TRUE(Hunter->IsMounted());
 
-    std::vector<uint32> statements = PopQueuedPreparedStatementIndices();
-    EXPECT_EQ(statements, std::vector<uint32>{ CHAR_UPD_CHAR_PET_SLOT_BY_ID });
+    std::vector<QueuedPetSlotUpdate> updates = PopQueuedPetSlotUpdates();
+    ASSERT_EQ(updates.size(), 1u);
+    ExpectSlotUpdate(updates[0], 9671, static_cast<PetSaveMode>(PET_SAVE_FIRST_STABLE_SLOT + 1));
 }
 
 // Dragging a stabled pet onto the temporarily unsummoned active pet while mounted (CMSG_UNSTABLE_PET) swaps them
@@ -859,9 +843,11 @@ TEST_F(PetSpellsAndStablesTest, MountedHunterUnstablesPetOntoTemporarilyUnsummon
     EXPECT_TRUE(Hunter->IsMounted());
 
     uint32 transactionCount = 0;
-    std::vector<uint32> statements = PopQueuedPreparedStatementIndices(&transactionCount);
+    std::vector<QueuedPetSlotUpdate> updates = PopQueuedPetSlotUpdates(&transactionCount);
     EXPECT_EQ(transactionCount, 1u);
-    EXPECT_EQ(statements, (std::vector<uint32>{ CHAR_UPD_CHAR_PET_SLOT_BY_ID, CHAR_UPD_CHAR_PET_SLOT_BY_ID }));
+    ASSERT_EQ(updates.size(), 2u);
+    ExpectSlotUpdate(updates[0], 9674, PET_SAVE_FIRST_STABLE_SLOT);
+    ExpectSlotUpdate(updates[1], 9675, PET_SAVE_AS_CURRENT);
 }
 
 // Dragging the temporarily unsummoned active pet onto a stabled pet while mounted (CMSG_STABLE_SWAP_PET) swaps them
@@ -894,9 +880,11 @@ TEST_F(PetSpellsAndStablesTest, MountedHunterSwapsTemporarilyUnsummonedPetWithSt
     EXPECT_TRUE(Hunter->IsMounted());
 
     uint32 transactionCount = 0;
-    std::vector<uint32> statements = PopQueuedPreparedStatementIndices(&transactionCount);
+    std::vector<QueuedPetSlotUpdate> updates = PopQueuedPetSlotUpdates(&transactionCount);
     EXPECT_EQ(transactionCount, 1u);
-    EXPECT_EQ(statements, (std::vector<uint32>{ CHAR_UPD_CHAR_PET_SLOT_BY_ID, CHAR_UPD_CHAR_PET_SLOT_BY_ID }));
+    ASSERT_EQ(updates.size(), 2u);
+    ExpectSlotUpdate(updates[0], 9677, PET_SAVE_FIRST_STABLE_SLOT);
+    ExpectSlotUpdate(updates[1], 9678, PET_SAVE_AS_CURRENT);
 }
 
 // Refreshing or requesting the stable list (MSG_LIST_STABLED_PETS) must keep a mounted hunter mounted.
