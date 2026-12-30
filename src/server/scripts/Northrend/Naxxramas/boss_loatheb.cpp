@@ -188,7 +188,7 @@ public:
                                  me->GetHomePosition().GetPositionY(),
                                  me->GetHomePosition().GetPositionZ()) > 50.0f)
             {
-                EnterEvadeMode();
+                EnterEvadeMode(EVADE_REASON_BOUNDARY);
                 return false;
             }
             return true;
