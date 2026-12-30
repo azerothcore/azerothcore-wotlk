@@ -42,6 +42,7 @@ constexpr uint32 PLAIN_QUEST_ID = 99161;
 constexpr uint32 TIMED_QUEST_ID = 99162;
 constexpr uint32 ESCORT_QUEST_ID = 99163;
 constexpr uint32 OTHER_ESCORT_QUEST_ID = 99164;
+constexpr uint32 AUTO_ACCEPT_SHARABLE_QUEST_ID = 99165;
 constexpr uint32 NPC_ENTRY = 900916;
 
 class TestQuest : public Quest
@@ -115,6 +116,7 @@ protected:
         AddTestQuest(TIMED_QUEST_ID, 0, QUEST_SPECIAL_FLAGS_TIMED);
         AddTestQuest(ESCORT_QUEST_ID, QUEST_FLAGS_PARTY_ACCEPT, QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
         AddTestQuest(OTHER_ESCORT_QUEST_ID, QUEST_FLAGS_PARTY_ACCEPT, QUEST_SPECIAL_FLAGS_EXPLORATION_OR_EVENT);
+        AddTestQuest(AUTO_ACCEPT_SHARABLE_QUEST_ID, QUEST_FLAGS_SHARABLE | QUEST_FLAGS_AUTO_ACCEPT);
 
         QuestWindowCapture::Sent.clear();
         QuestWindowCapture::Capturing = true;
@@ -401,4 +403,75 @@ TEST_F(QuestWindowAnswersTest, RefusedEscortPopupEndsOffer)
 
     EXPECT_EQ(player->GetQuestStatus(ESCORT_QUEST_ID), QUEST_STATUS_NONE);
     EXPECT_EQ(player->GetQuestOfferer(ESCORT_QUEST_ID), ObjectGuid::Empty);
+}
+
+TEST_F(QuestWindowAnswersTest, LeavingWorldClearsPendingQuestShare)
+{
+    Group group;
+    TestPlayer* sharer = CreateQuestPlayer(9186, "MapChangeSharer");
+    TestPlayer* member = CreateQuestPlayer(9187, "MapChangeReceiver");
+    sharer->SetGroup(&group, 0);
+    member->SetGroup(&group, 0);
+    PutQuestInLog(sharer, PLAIN_QUEST_ID, QUEST_STATUS_INCOMPLETE);
+
+    ShareQuest(sharer, PLAIN_QUEST_ID);
+    ASSERT_EQ(member->GetDivider(), sharer->GetGUID());
+
+    member->Player::RemoveFromWorld();
+    EXPECT_EQ(member->GetDivider(), ObjectGuid::Empty);
+    member->AddToWorld();
+
+    QuestWindowCapture::Sent.clear();
+    ShareQuest(sharer, PLAIN_QUEST_ID);
+
+    std::vector<WorldPacket> results = SentTo(sharer, MSG_QUEST_PUSH_RESULT);
+    ASSERT_EQ(results.size(), 1u);
+    EXPECT_EQ(results[0].read<ObjectGuid>(), member->GetGUID());
+    EXPECT_EQ(results[0].read<uint8>(), QUEST_PARTY_MSG_SHARING_QUEST);
+    EXPECT_EQ(SentTo(member, SMSG_QUESTGIVER_QUEST_DETAILS).size(), 1u);
+}
+
+TEST_F(QuestWindowAnswersTest, SharedAutoAcceptQuestReportsAcceptedAndIgnoresWindowClose)
+{
+    Group group;
+    TestPlayer* sharer = CreateQuestPlayer(9188, "AutoAcceptSharer");
+    TestPlayer* member = CreateQuestPlayer(9189, "AutoAcceptReceiver");
+    sharer->SetGroup(&group, 0);
+    member->SetGroup(&group, 0);
+    PutQuestInLog(sharer, AUTO_ACCEPT_SHARABLE_QUEST_ID, QUEST_STATUS_INCOMPLETE);
+
+    ShareQuest(sharer, AUTO_ACCEPT_SHARABLE_QUEST_ID);
+
+    EXPECT_EQ(member->GetQuestStatus(AUTO_ACCEPT_SHARABLE_QUEST_ID), QUEST_STATUS_COMPLETE);
+    EXPECT_EQ(member->GetDivider(), ObjectGuid::Empty);
+
+    std::size_t detailsIdx = QuestWindowCapture::Sent.size();
+    std::size_t acceptIdx = QuestWindowCapture::Sent.size();
+    for (std::size_t i = 0; i < QuestWindowCapture::Sent.size(); ++i)
+    {
+        CapturedPacket const& captured = QuestWindowCapture::Sent[i];
+        if (captured.Session == member->GetSession()
+            && captured.Packet.GetOpcode() == SMSG_QUESTGIVER_QUEST_DETAILS)
+            detailsIdx = i;
+        else if (captured.Session == sharer->GetSession()
+                 && captured.Packet.GetOpcode() == MSG_QUEST_PUSH_RESULT
+                 && captured.Packet.read<uint8>(sizeof(ObjectGuid)) == QUEST_PARTY_MSG_ACCEPT_QUEST)
+            acceptIdx = i;
+    }
+
+    ASSERT_LT(detailsIdx, QuestWindowCapture::Sent.size());
+    ASSERT_LT(acceptIdx, QuestWindowCapture::Sent.size());
+    EXPECT_LT(detailsIdx, acceptIdx);
+
+    std::vector<WorldPacket> results = SentTo(sharer, MSG_QUEST_PUSH_RESULT);
+    ASSERT_EQ(results.size(), 2u);
+    EXPECT_EQ(results[0].read<ObjectGuid>(), member->GetGUID());
+    EXPECT_EQ(results[0].read<uint8>(), QUEST_PARTY_MSG_SHARING_QUEST);
+    EXPECT_EQ(results[1].read<ObjectGuid>(), member->GetGUID());
+    EXPECT_EQ(results[1].read<uint8>(), QUEST_PARTY_MSG_ACCEPT_QUEST);
+
+    QuestWindowCapture::Sent.clear();
+    DeclineSharedQuest(member, sharer->GetGUID(), AUTO_ACCEPT_SHARABLE_QUEST_ID);
+    EXPECT_TRUE(SentTo(sharer, MSG_QUEST_PUSH_RESULT).empty());
+    EXPECT_EQ(member->GetQuestStatus(AUTO_ACCEPT_SHARABLE_QUEST_ID), QUEST_STATUS_COMPLETE);
 }
