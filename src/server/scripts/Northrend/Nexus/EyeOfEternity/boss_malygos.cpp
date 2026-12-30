@@ -1033,13 +1033,7 @@ struct boss_malygos : public BossAI
         me->GetMap()->SetZoneOverrideLight(AREA_EYE_OF_ETERNITY, LIGHT_GET_DEFAULT_FOR_MAP, 1ms);
 
         me->SetControlled(false, UNIT_STATE_ROOT);
-
-        // Not through the base evade: CREATURE_FLAG_EXTRA_HARD_RESET would bring him back after 20 s there
-        if (!CreatureAI::_EnterEvadeMode(why))
-            return;
-
-        Reset();
-        me->DespawnOnEvade(30s);
+        ScriptedAI::EnterEvadeMode(why);
     }
 };
 
