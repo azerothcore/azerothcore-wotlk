@@ -39,6 +39,7 @@
 #include "SpellAuras.h"
 #include "TradeData.h"
 #include "Unit.h"
+#include "UpdateFields.h"
 #include "WorldPacket.h"
 #include <atomic>
 #include <map>
@@ -2177,7 +2178,11 @@ public:
 
     bool GetsRecruitAFriendBonus(bool forXP);
     [[nodiscard]] uint8 GetGrantableLevels() const { return m_grantableLevels; }
-    void SetGrantableLevels(uint8 val) { m_grantableLevels = val; }
+    void SetGrantableLevels(uint8 val)
+    {
+        m_grantableLevels = val;
+        SetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL, val > 0 ? 1 : 0);
+    }
     [[nodiscard]] ReferAFriendError GetLevelGrantError(Player const* target) const;
     void SetPendingLevelGrant(ObjectGuid granterGuid, Milliseconds duration = Minutes(1));
     bool ConsumePendingLevelGrant(ObjectGuid granterGuid);
