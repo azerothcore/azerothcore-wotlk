@@ -15,10 +15,12 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+// Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "GameTime.h"
-#include "IntegrationTestFixture.h"
+#include "PlayerMovementMgr.h"
 #include "WaypointMovementGenerator.h"
 #include "WorldPacket.h"
+#include "IntegrationTestFixture.h"
 #include <array>
 #include <cstddef>
 #include <gtest/gtest.h>
@@ -189,8 +191,8 @@ TEST_F(PlayerPvPTimerTest, TeleportToAFriendlyZoneKeepsPvPForTheTimer)
     GridRefMgr<Player> oldCell;
     Tester->AddToGrid(oldCell);
 
-    Tester->GetTeleportDest() = WorldLocation(0, 500.0f, 0.0f, 0.0f, 0.0f);
-    Tester->SetSemaphoreTeleportNear(Now);
+    Tester->GetMovementMgr().GetTeleportDest() = WorldLocation(0, 500.0f, 0.0f, 0.0f, 0.0f);
+    Tester->GetMovementMgr().SetSemaphoreTeleportNear(Now);
 
     WorldPacket ack(MSG_MOVE_TELEPORT_ACK);
     ack << Tester->GetPackGUID() << uint32(0) << uint32(0);

@@ -192,23 +192,10 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
 
     Item* pDstItem = _player->GetItemByPos(dest);
 
-    // Remove item enchantments for now and restore it later
-    // Needed for swap sanity checks
-    if (pDstItem)
-    {
-        _player->ApplyEnchantment(pDstItem, false);
-    }
-
     uint32 limitCategory = 0;
     InventoryResult msg = _player->CanEquipItem(NULL_SLOT, dest, pSrcItem, !pSrcItem->IsBag(), true, &limitCategory);
     if (msg != EQUIP_ERR_OK)
     {
-        // Restore enchantments
-        if (pDstItem)
-        {
-            _player->ApplyEnchantment(pDstItem, true);
-        }
-
         _player->SendEquipError(msg, pSrcItem, nullptr, 0, limitCategory);
         return;
     }
@@ -221,9 +208,6 @@ void WorldSession::HandleAutoEquipItemOpcode(WorldPackets::Item::AutoEquipItem& 
     }
     else                                                    // have currently equipped item, not simple case
     {
-        // Restore enchantments
-        _player->ApplyEnchantment(pDstItem, true);
-
         uint8 dstbag = pDstItem->GetBagSlot();
         uint8 dstslot = pDstItem->GetSlot();
 
@@ -1014,7 +998,7 @@ void WorldSession::HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBag
     InventoryResult msg = _player->CanStoreItem(packet.DestinationBag, NULL_SLOT, dest, pItem, false);
     if (msg != EQUIP_ERR_OK)
     {
-        _player->SendEquipError(msg, pItem, nullptr);
+        _player->SendEquipError(msg, pItem, nullptr, 0, 0, packet.DestinationBag);
         return;
     }
 

@@ -46,7 +46,6 @@
 #include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
-#include "DisableMgr.h"
 #include "Formulas.h"
 #include "GameEventMgr.h"
 #include "GameGraveyard.h"
@@ -67,8 +66,6 @@
 #include "LootItemStorage.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
-#include "MovementTypedefs.h"
-#include "MoveSpline.h"
 #include "Object.h"
 #include "ObjectAccessor.h"
 #include "ObjectMgr.h"
@@ -78,6 +75,7 @@
 #include "Pet.h"
 #include "PetitionMgr.h"
 #include "PetPackets.h"
+#include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "RBAC.h"
 #include "Realm.h"
@@ -181,7 +179,8 @@ static uint32 copseReclaimDelay[MAX_DEATH_COUNT] = { 30, 60, 120 };
 #ifdef _MSC_VER
 #pragma warning(disable:4355)
 #endif
-Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*this)
+Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*this),
+    _movementMgr(std::make_unique<PlayerMovementMgr>(*this))
 {
 #ifdef _MSC_VER
 #pragma warning(default:4355)
@@ -247,16 +246,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
 
     m_atLoginFlags = AT_LOGIN_NONE;
 
-    mSemaphoreTeleport_Near = 0;
-    mSemaphoreTeleport_Far = 0;
-
     m_DelayedOperations = 0;
-    m_bMustDelayTeleport = false;
-    m_bHasDelayedTeleport = false;
-    teleportStore_options = 0;
-    _teleportDestInstanceId = 0;
-    m_canTeleport = false;
-    m_canKnockback = false;
 
     m_trade = nullptr;
 
@@ -367,24 +357,9 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
 
     m_IsBGRandomWinner = false;
 
-    // Player summoning
-    m_summon_expire = 0;
-    m_summon_mapid = 0;
-    SummonInstanceId = 0;
-    m_summon_x = 0.0f;
-    m_summon_y = 0.0f;
-    m_summon_z = 0.0f;
-    m_summon_asSpectator = false;
-
     //m_mover = this;
     m_movedByPlayer.Initialize(this);
     m_seer = this;
-
-    m_recallMap = 0;
-    m_recallX = 0;
-    m_recallY = 0;
-    m_recallZ = 0;
-    m_recallO = 0;
 
     m_homebindMapId = 0;
     m_homebindAreaId = 0;
@@ -399,10 +374,6 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     m_isActive = true;
 
     m_runes = nullptr;
-
-    m_lastFallTime = 0;
-    m_lastFallZ = 0;
-    m_lastFallFromClient = false;
 
     m_grantableLevels = 0;
 
@@ -453,10 +424,6 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     GetObjectVisibilityContainer().InitForPlayer();
 
     sScriptMgr->OnConstructPlayer(this);
-
-    _expectingChangeTransport = false;
-    _pendingFlightChangeCounter = 0;
-    _mapChangeOrderCounter = 0;
 
     _suppressZoneChannelChangesTimer = 0;
 }
@@ -1536,309 +1503,9 @@ uint8 Player::GetChatTag() const
     return tag;
 }
 
-void Player::SetMapChangeOrderCounter()
+bool Player::IsFalling() const
 {
-    _mapChangeOrderCounter = GetSession()->GetOrderCounter();
-}
-
-void Player::SendTeleportAckPacket()
-{
-    // A new near teleport replaces one the client has not acked yet: its pending state now holds movement back
-    _nearTeleportAckCounter = GetSession()->GetOrderCounter();
-    _nearTeleportAckOverdue = false;
-
-    WorldPacket data(MSG_MOVE_TELEPORT_ACK, 41);
-    data << GetPackGUID();
-    data << _nearTeleportAckCounter; // movement counter
-    BuildMovementPacket(&data);
-    SendDirectMessage(&data);
-    GetSession()->IncrementOrderCounter();
-}
-
-bool Player::TeleportTo(uint32 mapid, float x, float y, float z, float orientation, uint32 options /*= 0*/, Unit* target /*= nullptr*/, bool newInstance /*= false*/, uint32 instanceId /*= 0*/)
-{
-    if (!MapMgr::IsValidMapCoord(mapid, x, y, z, orientation))
-    {
-        LOG_ERROR("entities.player", "TeleportTo: invalid map ({}) or invalid coordinates (X: {}, Y: {}, Z: {}, O: {}) given when teleporting player ({}, name: {}, map: {}, X: {}, Y: {}, Z: {}, O: {}).",
-                       mapid, x, y, z, orientation, GetGUID().ToString(), GetName(), GetMapId(), GetPositionX(), GetPositionY(), GetPositionZ(), GetOrientation());
-        return false;
-    }
-
-    if (!GetSession()->HasPermission(rbac::RBAC_PERM_SKIP_CHECK_DISABLE_MAP) && sDisableMgr->IsDisabledFor(DISABLE_TYPE_MAP, mapid, this))
-    {
-        LOG_ERROR("entities.player", "Player ({}, name: {}) tried to enter a forbidden map {}", GetGUID().ToString(), GetName(), mapid);
-        SendTransferAborted(mapid, TRANSFER_ABORT_MAP_NOT_ALLOWED);
-        return false;
-    }
-
-    // preparing unsummon pet if lost (we must get pet before teleportation or will not find it later)
-    Pet* pet = GetPet();
-
-    MapEntry const* mEntry = sMapStore.LookupEntry(mapid);
-
-    // don't let enter battlegrounds without assigned battleground id (for example through areatrigger)...
-    if (!InBattleground() && mEntry->IsBattlegroundOrArena())
-        return false;
-
-    // pussywizard: arena spectator, prevent teleporting from arena to instance/etc
-    if (GetMapId() != mapid && IsSpectator() && mEntry->Instanceable())
-    {
-        SendTransferAborted(mapid, TRANSFER_ABORT_MAP_NOT_ALLOWED);
-        return false;
-    }
-
-    // client without expansion support
-    if (GetSession()->Expansion() < mEntry->Expansion())
-    {
-        LOG_DEBUG("maps", "Player {} using client without required expansion tried teleport to non accessible map {}", GetName(), mapid);
-
-        if (GetTransport())
-        {
-            m_transport->RemovePassenger(this);
-            m_transport = nullptr;
-            m_movementInfo.transport.Reset();
-            m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
-            RepopAtGraveyard();                             // teleport to near graveyard if on transport, looks blizz like :)
-        }
-
-        SendTransferAborted(mapid, TRANSFER_ABORT_INSUF_EXPAN_LVL, mEntry->Expansion());
-
-        return false;                                       // normal client can't teleport to this map...
-    }
-    else
-        LOG_DEBUG("maps", "Player {} is being teleported to map {}", GetName(), mapid);
-
-    // xinef: do this here in case teleport failed in above checks
-    if (!(options & TELE_TO_NOT_LEAVE_TAXI) && IsInFlight())
-    {
-        GetMotionMaster()->MovementExpired();
-        CleanupAfterTaxiFlight();
-    }
-
-    if (!(options & TELE_TO_NOT_LEAVE_VEHICLE) && m_vehicle)
-        ExitVehicle();
-
-    // reset movement flags at teleport, because player will continue move with these flags after teleport
-    SetUnitMovementFlags(GetUnitMovementFlags() & MOVEMENTFLAG_MASK_HAS_PLAYER_STATUS_OPCODE);
-    DisableSpline();
-
-    // Xinef: Remove all movement imparing effects auras, skip small teleport like blink
-    if (mapid != GetMapId() || GetDistance2d(x, y) > 100)
-    {
-        RemoveAurasByType(SPELL_AURA_MOD_STUN);
-        RemoveAurasByType(SPELL_AURA_MOD_FEAR);
-        RemoveAurasByType(SPELL_AURA_MOD_CONFUSE);
-        RemoveAurasByType(SPELL_AURA_MOD_ROOT);
-        // remove auras that should be removed when being teleported
-        RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_TELEPORTED);
-    }
-
-    if (m_transport)
-    {
-        if (options & TELE_TO_NOT_LEAVE_TRANSPORT)
-            AddUnitMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
-        else
-        {
-            m_transport->RemovePassenger(this);
-            m_transport = nullptr;
-            m_movementInfo.transport.Reset();
-            m_movementInfo.RemoveMovementFlag(MOVEMENTFLAG_ONTRANSPORT);
-        }
-    }
-
-    // The player was ported to another map and loses the duel immediately.
-    // We have to perform this check before the teleport, otherwise the
-    // ObjectAccessor won't find the flag.
-    if (duel && GetMapId() != mapid && GetMap()->GetGameObject(GetGuidValue(PLAYER_DUEL_ARBITER)))
-        DuelComplete(DUEL_FLED);
-
-    if (!sScriptMgr->OnPlayerBeforeTeleport(this, mapid, x, y, z, orientation, options, target))
-        return false;
-
-    if (GetMapId() == mapid && !newInstance)
-    {
-        //lets reset far teleport flag if it wasn't reset during chained teleports
-        SetSemaphoreTeleportFar(0);
-
-        SetHasDelayedTeleport(false); // pussywizard: current teleport cancels stored one
-        //if teleport spell is casted in Unit::Update() func
-        //then we need to delay it until update process will be finished
-        if (MustDelayTeleport())
-        {
-            SetHasDelayedTeleport(true);
-            SetSemaphoreTeleportNear(GameTime::GetGameTime().count());
-            //lets save teleport destination for player
-            teleportStore_dest = WorldLocation(mapid, x, y, z, orientation);
-            _teleportDestInstanceId = instanceId;
-            teleportStore_options = options;
-            return true;
-        }
-
-        if (options & TELE_TO_WITH_PET)
-            UnsummonPetTemporaryIfAny();
-
-        if (!(options & TELE_TO_NOT_UNSUMMON_PET))
-        {
-            //same map, only remove pet if out of range for new position
-            if (pet && !pet->IsWithinDist3d(x, y, z, GetMap()->GetVisibilityRange()))
-                UnsummonPetTemporaryIfAny();
-        }
-
-        // a dead player releasing spirit on the same map must not end its killer's pvp timeout (#27967)
-        if (!(options & TELE_TO_NOT_LEAVE_COMBAT))
-            CombatStop(false, /*mutualPvP*/ true, /*keepPvPForOthers*/ !IsAlive());
-
-        // this will be used instead of the current location in SaveToDB
-        teleportStore_dest = WorldLocation(mapid, x, y, z, orientation);
-        _teleportDestInstanceId = instanceId;
-        SetFallInformation(GameTime::GetGameTime().count(), z);
-
-        // code for finish transfer called in WorldSession::HandleMovementOpcodes()
-        // at client packet MSG_MOVE_TELEPORT_ACK
-        SetSemaphoreTeleportNear(GameTime::GetGameTime().count());
-        // near teleport, triggering send MSG_MOVE_TELEPORT_ACK from client at landing
-        if (!GetSession()->PlayerLogout())
-        {
-            SetCanTeleport(true);
-            Position oldPos = GetPosition();
-            Relocate(x, y, z, orientation);
-
-            // Sync the transport offset with the teleport destination, otherwise the
-            // transport repositions us from the stale offset on the next tick.
-            // Not when the transport itself teleports: it has not moved yet, so the offset
-            // we already have is the right one (MotionTransport::TeleportTransport).
-            if (m_transport && !(options & TELE_TO_TRANSPORT_TELEPORT))
-            {
-                float offsetX = x;
-                float offsetY = y;
-                float offsetZ = z;
-                float offsetO = orientation;
-                m_transport->CalculatePassengerOffset(offsetX, offsetY, offsetZ, &offsetO);
-                m_movementInfo.transport.pos.Relocate(offsetX, offsetY, offsetZ, offsetO);
-            }
-
-            SendTeleportAckPacket();
-            SendTeleportPacket(oldPos); // this automatically relocates to oldPos in order to broadcast the packet in the right place
-        }
-    }
-    else
-    {
-        if (IsClass(CLASS_DEATH_KNIGHT, CLASS_CONTEXT_TELEPORT) && GetMapId() == MAP_EBON_HOLD && !IsGameMaster() && !HasSpell(50977))
-        {
-            SendTransferAborted(mapid, TRANSFER_ABORT_UNIQUE_MESSAGE, 1);
-            return false;
-        }
-
-        // far teleport to another map
-        Map* oldmap = IsInWorld() ? GetMap() : nullptr;
-        // check if we can enter before stopping combat / removing pet / totems / interrupting spells
-
-        // Check enter rights before map getting to avoid creating instance copy for player
-        // this check not dependent from map instance copy and same for all instance copies of selected map
-        if (!(options & TELE_TO_GM_MODE) && sMapMgr->PlayerCannotEnter(mapid, this, false))
-            return false;
-
-        // if PlayerCannotEnter -> CanEnter: checked above
-        {
-            //lets reset near teleport flag if it wasn't reset during chained teleports
-            SetSemaphoreTeleportNear(0);
-
-            SetHasDelayedTeleport(false); // pussywizard: current teleport cancels stored one
-            //if teleport spell is casted in Unit::Update() func
-            //then we need to delay it until update process will be finished
-            if (MustDelayTeleport())
-            {
-                SetHasDelayedTeleport(true);
-                SetSemaphoreTeleportFar(GameTime::GetGameTime().count());
-                //lets save teleport destination for player
-                teleportStore_dest = WorldLocation(mapid, x, y, z, orientation);
-                _teleportDestInstanceId = instanceId;
-                teleportStore_options = options;
-                return true;
-            }
-
-            SetSelection(ObjectGuid::Empty);
-
-            CombatStop();
-
-            // remove pet on map change
-            if (pet)
-                UnsummonPetTemporaryIfAny();
-
-            // remove all dyn objects
-            RemoveAllDynObjects();
-
-            // stop spellcasting
-            // not attempt interrupt teleportation spell at caster teleport
-            if (!(options & TELE_TO_SPELL))
-                if (IsNonMeleeSpellCast(true))
-                    InterruptNonMeleeSpells(true);
-
-            //remove auras before removing from map...
-            RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_CHANGE_MAP | AURA_INTERRUPT_FLAG_MOVE | AURA_INTERRUPT_FLAG_TURNING);
-
-            SetMapChangeOrderCounter();
-            // the map change replaces a near teleport the client has not acked yet
-            SetNearTeleportAckOverdue(false);
-
-            if (!GetSession()->PlayerLogout())
-            {
-                // send transfer packets
-                WorldPacket data(SMSG_TRANSFER_PENDING, 4 + 4 + 4);
-                data << uint32(mapid);
-                if (m_transport)
-                    data << m_transport->GetEntry() << GetMapId();
-
-                SendDirectMessage(&data);
-            }
-
-            // remove from old map now
-            if (oldmap)
-                oldmap->RemovePlayerFromMap(this, false);
-
-            teleportStore_dest = WorldLocation(mapid, x, y, z, orientation);
-            _teleportDestInstanceId = instanceId;
-            SetFallInformation(GameTime::GetGameTime().count(), z);
-            // if the player is saved before worldportack (at logout for example)
-            // this will be used instead of the current location in SaveToDB
-
-            if (!GetSession()->PlayerLogout())
-            {
-                SetCanTeleport(true);
-                WorldPacket data(SMSG_NEW_WORLD, 4 + 4 + 4 + 4 + 4);
-                data << uint32(mapid);
-                if (m_transport)
-                    data << m_movementInfo.transport.pos.PositionXYZOStream();
-                else
-                    data << teleportStore_dest.PositionXYZOStream();
-
-                SendDirectMessage(&data);
-                SendSavedInstances();
-            }
-
-            // move packet sent by client always after far teleport
-            // code for finish transfer to new map called in WorldSession::HandleMoveWorldportAckOpcode at client packet
-            SetSemaphoreTeleportFar(GameTime::GetGameTime().count());
-        }
-    }
-    return true;
-}
-
-bool Player::TeleportToEntryPoint()
-{
-    ScheduleDelayedOperation(DELAYED_BG_MOUNT_RESTORE);
-    ScheduleDelayedOperation(DELAYED_BG_TAXI_RESTORE);
-    ScheduleDelayedOperation(DELAYED_BG_GROUP_RESTORE);
-
-    WorldLocation loc = m_entryPointData.joinPos;
-    m_entryPointData.joinPos.m_mapId = MAPID_INVALID;
-
-    if (loc.m_mapId == MAPID_INVALID)
-    {
-        return TeleportTo(m_homebindMapId, m_homebindX, m_homebindY, m_homebindZ, GetOrientation());
-    }
-
-    return TeleportTo(loc);
+    return _movementMgr->IsFalling();
 }
 
 void Player::ProcessDelayedOperations()
@@ -1952,6 +1619,7 @@ void Player::RemoveFromWorld()
         sOutdoorPvPMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sBattlefieldMgr->HandlePlayerLeaveZone(this, m_zoneUpdateId);
         sWorldState->HandlePlayerLeaveZone(this, static_cast<AreaTableIDs>(m_zoneUpdateId));
+        SetDivider();
     }
 
     // Remove items from world before self - player must be found in Item::RemoveFromObjectUpdate
@@ -1985,6 +1653,7 @@ void Player::RegenerateAll()
     //    return;
 
     m_regenTimerCount += m_regenTimer;
+    _regenTimerCountTime = GameTime::GetGameTimeMS().count();
     m_foodEmoteTimerCount += m_regenTimer;
 
     Regenerate(POWER_ENERGY);
@@ -2376,12 +2045,6 @@ GameObject* Player::GetGameObjectIfCanInteractWith(ObjectGuid const& guid, Gameo
         }
     }
     return nullptr;
-}
-
-bool Player::IsFalling() const
-{
-    // Xinef: Added !IsInFlight check
-    return GetPositionZ() < m_lastFallZ && !IsInFlight();
 }
 
 void Player::SetInWater(bool apply)
@@ -3734,6 +3397,8 @@ void Player::removeSpell(uint32 spell_id, uint8 removeSpecMask, bool onlyTempora
     if (itr == m_spells.end())
         return;
 
+    bool const wasActive = itr->second->Active;
+
     itr->second->specMask = (((uint8)itr->second->specMask) & ~removeSpecMask); // pussywizard: update specMask in map
 
     // pussywizard: some more conditions needed for spells like pyroblast (shouldn't be fully removed when not available in any spec, should stay in db with specMask = 0)
@@ -3846,7 +3511,7 @@ void Player::removeSpell(uint32 spell_id, uint8 removeSpecMask, bool onlyTempora
     if (!onlyTemporary || ((!spellInfo->HasAttribute(SpellAttr0(SPELL_ATTR0_PASSIVE | SPELL_ATTR0_DO_NOT_DISPLAY)) || !spellInfo->HasAnyAura()) && !spellInfo->HasEffect(SPELL_EFFECT_LEARN_SPELL)))
     {
         sScriptMgr->OnPlayerForgotSpell(this, spell_id);
-        if (sendPacket)
+        if (sendPacket && wasActive)
             SendLearnPacket(spell_id, false);
     }
 }
@@ -5266,12 +4931,12 @@ void Player::RepopAtGraveyard()
     // and don't show spirit healer location
     if (ClosestGrave)
     {
-        TeleportTo(ClosestGrave->Map, ClosestGrave->x, ClosestGrave->y, ClosestGrave->z, GetOrientation());
+        _movementMgr->TeleportTo(ClosestGrave->Map, ClosestGrave->x, ClosestGrave->y, ClosestGrave->z, GetOrientation());
         if (isDead())                                        // not send if alive, because it used in TeleportTo()
             SendDeathReleaseLoc(*ClosestGrave);
     }
     else if (GetPositionZ() < GetMap()->GetMinHeight(GetPositionX(), GetPositionY()))
-        TeleportTo(m_homebindMapId, m_homebindX, m_homebindY, m_homebindZ, GetOrientation());
+        _movementMgr->TeleportTo(m_homebindMapId, m_homebindX, m_homebindY, m_homebindZ, GetOrientation());
 
     RemovePlayerFlag(PLAYER_FLAGS_IS_OUT_OF_BOUNDS);
 }
@@ -6082,15 +5747,6 @@ ActionButton const* Player::GetActionButton(uint8 button)
         return nullptr;
 
     return &buttonItr->second;
-}
-
-void Player::SaveRecallPosition()
-{
-    m_recallMap = GetMapId();
-    m_recallX = GetPositionX();
-    m_recallY = GetPositionY();
-    m_recallZ = GetPositionZ();
-    m_recallO = GetOrientation();
 }
 
 void Player::SendMessageToSet(WorldPacket const* data, bool self) const
@@ -6988,10 +6644,13 @@ void Player::EndDuelCombat()
         }
     };
 
-    auto stopCombatAgainst = [](Player* side, Player const* otherSide)
+    auto stopCombatAgainst = [](Player* side, Player* otherSide)
     {
         for (ObjectGuid const& unitGuid : GetDuelSideGuids(side, otherSide))
         {
+            // Swings that wait for their batch must not land after the duel
+            otherSide->DropBatchedSwings(unitGuid);
+
             Unit* unit = GetDuelSideUnit(side, unitGuid);
             if (!unit)
                 continue;
@@ -8397,8 +8056,9 @@ void Player::SendQuestGiverStatusMultiple()
         {
             // need also pet quests case support
             Creature* questgiver = worldObject->ToCreature();
-            if (!questgiver || questgiver->IsHostileTo(this))
+            if (!questgiver || questgiver->GetReactionTo(this) <= REP_UNFRIENDLY)
                 return;
+
             if (!questgiver->HasNpcFlag(UNIT_NPC_FLAG_QUESTGIVER))
                 return;
 
@@ -11121,7 +10781,7 @@ bool Player::ActivateTaxiPathTo(std::vector<uint32> const& nodes, Creature* npc 
         m_taxi.ClearTaxiDestinations();
         ModifyMoney(-(int32)totalcost);
         UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_GOLD_SPENT_FOR_TRAVELLING, totalcost);
-        TeleportTo(lastPathNode->map_id, lastPathNode->x, lastPathNode->y, lastPathNode->z, GetOrientation());
+        _movementMgr->TeleportTo(lastPathNode->map_id, lastPathNode->x, lastPathNode->y, lastPathNode->z, GetOrientation());
         return false;
     }
     else
@@ -11235,7 +10895,7 @@ void Player::ContinueTaxiFlight()
         RemoveAurasByType(SPELL_AURA_MOUNTED);
     }
 
-    SetCanTeleport(true);
+    _movementMgr->SetCanTeleport(true);
 
     GetSession()->SendDoFlight(mountDisplayId, path, startNode);
 }
@@ -11350,7 +11010,7 @@ inline bool Player::_StoreOrEquipNewItem(uint32 vendorslot, uint32 item, uint8 c
                           CanEquipNewItem(slot, uiDest, item, false);
     if (msg != EQUIP_ERR_OK)
     {
-        SendEquipError(msg, nullptr, nullptr, item);
+        SendEquipError(msg, nullptr, nullptr, item, 0, bStore ? bag : INVENTORY_SLOT_BAG_0);
         return false;
     }
 
@@ -11853,7 +11513,7 @@ void Player::LeaveBattleground(Battleground* bg)
     // pussywizard: clear movement, because after porting player will move to arena cords
     GetMotionMaster()->MovementExpired();
     StopMoving();
-    TeleportToEntryPoint();
+    _movementMgr->TeleportToEntryPoint();
 }
 
 bool Player::CanJoinToBattleground(Battleground const* bg) const
@@ -12192,7 +11852,7 @@ void Player::SendInitialPacketsAfterAddToMap()
         setCompoundState << GetPackGUID();
         setCompoundState << uint32(counter);
         GetSession()->IncrementOrderCounter();
-        OnMoveRootSent(true, counter);
+        _movementMgr->OnMoveRootSent(true, counter);
     }
 
     if (HasAuraType(SPELL_AURA_FEATHER_FALL))
@@ -13077,50 +12737,6 @@ bool Player::HasQuestForGO(int32 GOId) const
     return false;
 }
 
-void Player::SummonIfPossible(bool agree, ObjectGuid summoner_guid)
-{
-    if (!agree)
-    {
-        m_summon_expire = 0;
-        return;
-    }
-
-    // expire and auto declined
-    if (m_summon_expire < GameTime::GetGameTime().count())
-        return;
-
-    // The summoner's instance may have been reset since the request: don't drop the player at its spot in a fresh copy
-    MapEntry const* mapEntry = sMapStore.LookupEntry(m_summon_mapid);
-    if (mapEntry && mapEntry->IsDungeon() && SummonInstanceId != sInstanceSaveMgr->PlayerGetDestinationInstanceId(this, m_summon_mapid, GetDifficulty(mapEntry->IsRaid())))
-    {
-        m_summon_expire = 0;
-        SendTransferAborted(m_summon_mapid, TRANSFER_ABORT_NOT_FOUND);
-        return;
-    }
-
-    // drop flag at summon
-    // this code can be reached only when GM is summoning player who carries flag, because player should be immune to summoning spells when he carries flag
-    if (Battleground* bg = GetBattleground())
-        bg->EventPlayerDroppedFlag(this);
-
-    m_summon_expire = 0;
-
-    UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ACCEPTED_SUMMONINGS, 1);
-
-    TeleportTo(m_summon_mapid, m_summon_x, m_summon_y, m_summon_z, GetOrientation(), 0, ObjectAccessor::FindPlayer(summoner_guid), false, SummonInstanceId);
-}
-
-void Player::CancelSummonTo(uint32 mapId, uint32 instanceId)
-{
-    if (m_summon_mapid != mapId || SummonInstanceId != instanceId || m_summon_expire < GameTime::GetGameTime().count())
-        return;
-
-    m_summon_expire = 0;
-
-    WorldPacket data(SMSG_SUMMON_CANCEL, 0);
-    SendDirectMessage(&data);
-}
-
 void Player::RemoveItemDurations(Item* item)
 {
     for (ItemDurationList::iterator itr = m_itemDuration.begin(); itr != m_itemDuration.end(); ++itr)
@@ -13609,9 +13225,9 @@ void Player::ResurectUsingRequestData()
     RemoveGhoul();
 
     /// Teleport before resurrecting by player, otherwise the player might get attacked from creatures near his corpse
-    TeleportTo(m_resurrectMap, m_resurrectX, m_resurrectY, m_resurrectZ, GetOrientation());
+    _movementMgr->TeleportTo(m_resurrectMap, m_resurrectX, m_resurrectY, m_resurrectZ, GetOrientation());
 
-    if (IsBeingTeleported())
+    if (_movementMgr->IsBeingTeleported())
     {
         ScheduleDelayedOperation(DELAYED_RESURRECT_PLAYER);
         return;
@@ -13634,87 +13250,6 @@ void Player::ResurectUsingRequestData()
     SetPower(POWER_ENERGY, GetMaxPower(POWER_ENERGY));
 
     SpawnCorpseBones();
-}
-
-void Player::OnMoveRootSent(bool apply, Optional<uint32> counter)
-{
-    if (apply)
-    {
-        _pendingUnrootCounter.reset();
-        if (counter)
-        {
-            _pendingRootCounter = counter;
-            if (!_rootAppliedTime)
-            {
-                _rootAppliedTime = getMSTime();
-                _rootAcked = false;
-            }
-        }
-    }
-    else
-    {
-        _rootAppliedTime.reset();
-        _rootLandingGraceStartTime.reset();
-        _rootAcked = false;
-        _pendingRootCounter.reset();
-        _pendingUnrootCounter = counter;
-    }
-}
-
-void Player::OnMoveRootAcked(bool pendingLanding)
-{
-    _pendingRootCounter.reset();
-    if (!IsImmobilizedState())
-        return;
-
-    if (pendingLanding)
-    {
-        if (!_rootLandingGraceStartTime)
-            _rootLandingGraceStartTime = _rootAppliedTime ? *_rootAppliedTime : getMSTime();
-
-        _rootAcked = false;
-    }
-    else
-        _rootAcked = true;
-}
-
-void Player::OnKnockbackSent()
-{
-    if (IsImmobilizedState())
-    {
-        _rootLandingGraceStartTime = getMSTime();
-        _rootAcked = false;
-    }
-}
-
-void Player::OnMoveLanding()
-{
-    if (!_rootLandingGraceStartTime)
-        return;
-
-    _rootLandingGraceStartTime.reset();
-    if (IsImmobilizedState() && !_pendingRootCounter)
-        _rootAcked = true;
-}
-
-void Player::SetPendingKnockback(Optional<uint32> counter)
-{
-    _pendingKnockbackCounter = counter;
-}
-
-bool Player::IsRootEnforced() const
-{
-    if (!IsImmobilizedState())
-        return false;
-
-    uint32 const now = getMSTime();
-    if (_rootLandingGraceStartTime && getMSTimeDiff(*_rootLandingGraceStartTime, now) < ROOT_LANDING_GRACE_MS)
-        return false;
-
-    if (_rootAcked)
-        return true;
-
-    return _rootAppliedTime && getMSTimeDiff(*_rootAppliedTime, now) >= ROOT_ACK_GRACE_MS;
 }
 
 void Player::SetClientControl(Unit* target, bool allowMove, bool packetOnly /*= false*/)
@@ -13776,14 +13311,14 @@ void Player::SetMover(Unit* target)
 {
     if (this != target && target->m_movedByPlayer && target->m_movedByPlayer != target && target->m_movedByPlayer != this)
     {
-        LOG_INFO("misc", "Player::SetMover (A1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
-        LOG_INFO("misc", "Player::SetMover (A2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
-        LOG_INFO("misc", "Player::SetMover (A3) - {}, {}, {}, {}, {}, {}, {}, {}", target->m_movedByPlayer->GetGUID().ToString(), target->m_movedByPlayer->GetMapId(), target->m_movedByPlayer->GetInstanceId(), target->m_movedByPlayer->FindMap()->GetId(), target->m_movedByPlayer->IsInWorld() ? 1 : 0, target->m_movedByPlayer->IsDuringRemoveFromWorld() ? 1 : 0, target->m_movedByPlayer->ToPlayer()->IsBeingTeleported() ? 1 : 0, target->m_movedByPlayer->isBeingLoaded() ? 1 : 0);
+        LOG_INFO("misc", "Player::SetMover (A1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, _movementMgr->IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
+        LOG_INFO("misc", "Player::SetMover (A2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
+        LOG_INFO("misc", "Player::SetMover (A3) - {}, {}, {}, {}, {}, {}, {}, {}", target->m_movedByPlayer->GetGUID().ToString(), target->m_movedByPlayer->GetMapId(), target->m_movedByPlayer->GetInstanceId(), target->m_movedByPlayer->FindMap()->GetId(), target->m_movedByPlayer->IsInWorld() ? 1 : 0, target->m_movedByPlayer->IsDuringRemoveFromWorld() ? 1 : 0, target->m_movedByPlayer->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0, target->m_movedByPlayer->isBeingLoaded() ? 1 : 0);
     }
     if (this != target && (!target->IsInWorld() || target->IsDuringRemoveFromWorld() || GetMapId() != target->GetMapId() || GetInstanceId() != target->GetInstanceId()))
     {
-        LOG_INFO("misc", "Player::SetMover (B1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
-        LOG_INFO("misc", "Player::SetMover (B2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
+        LOG_INFO("misc", "Player::SetMover (B1) - {}, {}, {}, {}, {}, {}, {}, {}", GetGUID().ToString(), GetMapId(), GetInstanceId(), FindMap()->GetId(), IsInWorld() ? 1 : 0, IsDuringRemoveFromWorld() ? 1 : 0, _movementMgr->IsBeingTeleported() ? 1 : 0, isBeingLoaded() ? 1 : 0);
+        LOG_INFO("misc", "Player::SetMover (B2) - {}, {}, {}, {}, {}, {}, {}, {}", target->GetGUID().ToString(), target->GetMapId(), target->GetInstanceId(), target->FindMap()->GetId(), target->IsInWorld() ? 1 : 0, target->IsDuringRemoveFromWorld() ? 1 : 0, (target->ToPlayer() && target->ToPlayer()->GetMovementMgr().IsBeingTeleported() ? 1 : 0), target->isBeingLoaded() ? 1 : 0);
     }
     m_mover->m_movedByPlayer = nullptr;
     if (m_mover->IsCreature())
@@ -13793,20 +13328,6 @@ void Player::SetMover(Unit* target)
     m_mover->m_movedByPlayer = this;
     if (m_mover->IsCreature())
         m_mover->GetMotionMaster()->Initialize();
-}
-
-void Player::ResyncCanFlyToClient()
-{
-    if (!_pendingCanFlyResync || GetClientControlling() != this)
-        return;
-
-    // a queued fear/confuse keeps the client out of control as well
-    if (HasUnitState(UNIT_STATE_FLEEING | UNIT_STATE_CONFUSED))
-        return;
-
-    bool const enable = *_pendingCanFlyResync;
-    _pendingCanFlyResync.reset();
-    SetCanFly(enable);
 }
 
 uint32 Player::GetCorpseReclaimDelay(bool pvp) const
@@ -14518,6 +14039,8 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
         {
             SendEquipError(EQUIP_ERR_ALREADY_LOOTED, nullptr, nullptr);
         }
+
+        msg = EQUIP_ERR_ALREADY_LOOTED;
         return nullptr;
     }
 
@@ -14525,10 +14048,7 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
     // Xinef: only quest, ffa and conditioned items
     if (!item->is_underthreshold && loot->roundRobinPlayer && !GetLootGUID().IsItem() && GetGroup() && GetGroup()->GetLootMethod() == MASTER_LOOT && GetGUID() != GetGroup()->GetMasterLooterGuid())
         if (!qitem && !ffaitem && !conditem)
-        {
-            SendLootRelease(GetLootGUID());
             return nullptr;
-        }
 
     // The loot window hides the items reserved for the member whose turn it is, see operator<< for LootView
     // The winner of a roll is checked below
@@ -14556,31 +14076,19 @@ LootItem* Player::StoreLootItem(uint8 lootSlot, Loot* loot, InventoryResult& msg
             lootMethod = group->GetLootMethod();
 
         if (lootMethod == ROUND_ROBIN || (lootMethod != FREE_FOR_ALL && item->is_underthreshold))
-        {
-            SendLootRelease(GetLootGUID());
             return nullptr;
-        }
     }
 
     if (!item->AllowedForPlayer(this, loot->sourceWorldObjectGUID))
-    {
-        SendLootRelease(GetLootGUID());
         return nullptr;
-    }
 
     // master loot never unblocks quest items, so for those only a running roll counts
     if (item->is_blocked && (!qitem || loot->IsRolledFor(loot->items.size() + qitem->index)))
-    {
-        SendLootRelease(GetLootGUID());
         return nullptr;
-    }
 
     // xinef: dont allow protected item to be looted by someone else
     if (item->rollWinnerGUID && item->rollWinnerGUID != GetGUID())
-    {
-        SendLootRelease(GetLootGUID());
         return nullptr;
-    }
 
     ItemPosCountVec dest;
     msg = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, item->itemid, item->count);
@@ -14905,91 +14413,6 @@ InventoryResult Player::CanEquipUniqueItem(ItemTemplate const* itemProto, uint8 
     }
 
     return EQUIP_ERR_OK;
-}
-
-static constexpr float   FALL_DMG_EQU_SLOPE         = 0.018f;
-static constexpr float   FALL_DMG_EQU_INTERCEPT     = -0.2426f;
-static constexpr float   MIN_FALL_DMG_DIST          = 13.48f;       // Minimum fall distance that deals damage
-// 13.48 can be calculated by resolving damageperc to 0 in the fall damage equation below, and assuming safe_fall reduction = 0
-static constexpr float   FALL_TIME_TOLERANCE        = 0.1f;         // seconds, client frame granularity
-static constexpr float   FALL_DIST_TOLERANCE        = 5.0f;         // yards, start height comes from the last packet before the fall
-
-static constexpr uint32  SPELL_GUST_OF_WIND         = 43621;
-static constexpr uint32  SPELL_DIVINE_PROTECTION    = 498;
-
-void Player::HandleFall(MovementInfo const& movementInfo)
-{
-    // calculate total z distance of the fall
-    float z_diff = m_lastFallZ - movementInfo.pos.GetPositionZ();
-
-    // A glitched start height must not count more than the fall time allows: the longer of the client's fall
-    // timer and the time since the server received the start. Starts set server side (spline falls, vehicle exits,
-    // teleports) and transport falls (moving frame) keep the plain height difference.
-    if (m_lastFallFromClient && !movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT) &&
-        !m_movementInfo.HasMovementFlag(MOVEMENTFLAG_ONTRANSPORT))
-    {
-        uint32 const fallTime = std::max(movementInfo.fallTime, getMSTimeDiff(_lastFallServerTime, getMSTime()));
-
-        // m_movementInfo is the previous packet here, since relocation runs after HandleFall. zspeed is positive
-        // downwards (knockbacks send -speedZ); an upward start is ignored, which can only loosen the bound.
-        float startSpeed = 0.0f;
-        if (m_movementInfo.HasMovementFlag(MOVEMENTFLAG_FALLING) && m_movementInfo.jump.zspeed > 0.0f)
-            startSpeed = m_movementInfo.jump.zspeed;
-
-        float maxFallDist = Movement::computeFallElevation(Movement::MSToSec(fallTime) + FALL_TIME_TOLERANCE,
-            false, startSpeed) + FALL_DIST_TOLERANCE;
-
-        if (z_diff > maxFallDist)
-        {
-            LOG_DEBUG("entities.player", "Player::HandleFall: {} fall height {} capped to {} (fallTime {})",
-                GetGUID().ToString(), z_diff, maxFallDist, fallTime);
-            z_diff = maxFallDist;
-        }
-    }
-
-    //Players with low fall distance, Feather Fall or physical immunity (charges used) are ignored
-    if (z_diff >= MIN_FALL_DMG_DIST && !isDead() && !IsGameMaster() && !GetCommandStatus(CHEAT_GOD) &&
-            !HasHoverAura() && !HasFeatherFallAura() &&
-            !HasFlyAura())
-    {
-        //Safe fall, fall height reduction
-        int32 safe_fall = GetTotalAuraModifier(SPELL_AURA_SAFE_FALL);
-
-        float damageperc = FALL_DMG_EQU_SLOPE * (z_diff - safe_fall) + FALL_DMG_EQU_INTERCEPT;
-        uint32 original_health = GetHealth(), final_damage = 0;
-
-        if (damageperc > 0 && !IsImmunedToDamageOrSchool(SPELL_SCHOOL_MASK_NORMAL))
-        {
-            uint32 damage = (uint32)(damageperc * GetMaxHealth() * sWorld->getRate(RATE_DAMAGE_FALL));
-
-            if (damage > 0)
-            {
-                //Prevent fall damage from being more than the player maximum health
-                if (damage > GetMaxHealth())
-                    damage = GetMaxHealth();
-
-                if (HasAura(SPELL_GUST_OF_WIND))
-                    damage = GetMaxHealth() / 2;
-
-                if (HasAura(SPELL_DIVINE_PROTECTION))
-                    damage /= 2;
-
-                final_damage = EnvironmentalDamage(DAMAGE_FALL, damage);
-            }
-
-            //Z given by moveinfo, LastZ, FallTime, WaterZ, MapZ, Damage, Safefall reduction
-            LOG_DEBUG("entities.player", "FALLDAMAGE mZ={} z={} fallTime={} damage={} SF={}", movementInfo.pos.GetPositionZ(), GetPositionZ(), movementInfo.fallTime, damage, safe_fall);
-        }
-
-        // recheck alive, might have died of EnvironmentalDamage, avoid cases when player die in fact like Spirit of Redemption case
-        if (IsAlive() && final_damage < original_health)
-            UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_FALL_WITHOUT_DYING, uint32(z_diff * 100));
-    }
-}
-
-bool Player::IsFallingByClient() const
-{
-    return _clientFallSplineId == movespline->GetId();
 }
 
 void Player::CheckAllAchievementCriteria()
@@ -15348,7 +14771,7 @@ void Player::UnsummonPetTemporaryIfAny()
 bool Player::IsPetNeedBeTemporaryUnsummoned() const
 {
     return GetSession()->PlayerLogout() || !IsInWorld() || !IsAlive() ||
-        IsMounted()/*+in flight*/ || GetVehicle() || IsBeingTeleported();
+        IsMounted()/*+in flight*/ || GetVehicle() || _movementMgr->IsBeingTeleported();
 }
 
 void Player::ResummonPetTemporaryUnSummonedIfAny()
@@ -16132,7 +15555,7 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         stmt->SetData(index++, GetByteValue(PLAYER_BYTES_2, 3));
         stmt->SetData(index++, GetPlayerFlags());
 
-        if (!IsBeingTeleported())
+        if (!_movementMgr->IsBeingTeleported())
         {
             Difficulty dd = GetDungeonDifficulty(), rd = GetRaidDifficulty();
             if (Map* m = FindMap())
@@ -16151,13 +15574,13 @@ void Player::_SaveCharacter(bool create, CharacterDatabaseTransaction trans)
         }
         else
         {
-            stmt->SetData(index++, (uint16)GetTeleportDest().GetMapId());
+            stmt->SetData(index++, (uint16)_movementMgr->GetTeleportDest().GetMapId());
             stmt->SetData(index++, (uint32)0);
             stmt->SetData(index++, (uint8(GetDungeonDifficulty()) | uint8(GetRaidDifficulty()) << 4));
-            stmt->SetData(index++, finiteAlways(GetTeleportDest().GetPositionX()));
-            stmt->SetData(index++, finiteAlways(GetTeleportDest().GetPositionY()));
-            stmt->SetData(index++, finiteAlways(GetTeleportDest().GetPositionZ()));
-            stmt->SetData(index++, finiteAlways(GetTeleportDest().GetOrientation()));
+            stmt->SetData(index++, finiteAlways(_movementMgr->GetTeleportDest().GetPositionX()));
+            stmt->SetData(index++, finiteAlways(_movementMgr->GetTeleportDest().GetPositionY()));
+            stmt->SetData(index++, finiteAlways(_movementMgr->GetTeleportDest().GetPositionZ()));
+            stmt->SetData(index++, finiteAlways(_movementMgr->GetTeleportDest().GetOrientation()));
         }
 
         stmt->SetData(index++, finiteAlways(GetTransOffsetX()));
@@ -17564,20 +16987,6 @@ std::string Player::GetPlayerName()
     }
 
     return "|Hplayer:" + name + "|h" + color + name + "|h|r";
-}
-
-void Player::SetSummonPoint(WorldObject const* summoner, uint32 delay /*= 0*/, bool asSpectator /*= false*/)
-{
-    m_summon_expire = GameTime::GetGameTime().count() + (delay ? delay : MAX_PLAYER_SUMMON_DELAY);
-    m_summon_mapid = summoner->GetMapId();
-    SummonInstanceId = summoner->GetInstanceId();
-    summoner->GetPosition(m_summon_x, m_summon_y, m_summon_z);
-    m_summon_asSpectator = asSpectator;
-}
-
-bool Player::IsSummonAsSpectator() const
-{
-    return m_summon_asSpectator && m_summon_expire >= GameTime::GetGameTime().count();
 }
 
 std::string Player::GetDebugInfo() const

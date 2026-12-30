@@ -368,10 +368,6 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
 
     Player* pUser = _player;
 
-    // ignore for remote control state
-    if (pUser->m_mover != pUser)
-        return;
-
     uint8 bagIndex, slot;
 
     recvPacket >> bagIndex >> slot;
@@ -385,8 +381,17 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
         return;
     }
 
-    // The client locks the item when it sends CMSG_OPEN_ITEM and only unlocks it on a loot
-    // response for that item's guid, so a plain equip error would leave it grayed out until /reload.
+    // The client also waits for the loot of the item after CMSG_OPEN_ITEM. With the error alone it can't loot
+    // anything else anymore, so every refusal sends a release too
+
+    // ignore for remote control state
+    if (pUser->m_mover != pUser)
+    {
+        pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+        pUser->SendLootRelease(item->GetGUID());
+        return;
+    }
+
     if (!pUser->IsAlive())
     {
         pUser->SendEquipError(EQUIP_ERR_YOU_ARE_DEAD, item, nullptr);
@@ -408,6 +413,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
     if (!proto)
     {
         pUser->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, item, nullptr);
+        pUser->SendLootRelease(item->GetGUID());
         return;
     }
 
@@ -415,6 +421,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
     if (!proto->HasFlag(ITEM_FLAG_HAS_LOOT) && !item->IsWrapped())
     {
         pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, item, nullptr);
+        pUser->SendLootRelease(item->GetGUID());
         LOG_ERROR("network.opcode", "Possible hacking attempt: Player {} [{}] tried to open item [{}, entry: {}] which is not openable!",
                        pUser->GetName(), pUser->GetGUID().ToString(), item->GetGUID().ToString(), proto->ItemId);
         return;
@@ -429,6 +436,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
         if (!lockInfo)
         {
             pUser->SendEquipError(EQUIP_ERR_ITEM_LOCKED, item, nullptr);
+            pUser->SendLootRelease(item->GetGUID());
             LOG_ERROR("network.opcode", "WORLD::OpenItem: item [{}] has an unknown lockId: {}!", item->GetGUID().ToString(), lockId);
             return;
         }
@@ -437,6 +445,7 @@ void WorldSession::HandleOpenItemOpcode(WorldPacket& recvPacket)
         if (item->IsLocked())
         {
             pUser->SendEquipError(EQUIP_ERR_ITEM_LOCKED, item, nullptr);
+            pUser->SendLootRelease(item->GetGUID());
             return;
         }
     }
@@ -766,7 +775,8 @@ void WorldSession::HandleCancelCastOpcode(WorldPacket& recvPacket)
 
     _player->CancelSpellCastRequests();
 
-    _player->InterruptSpell(CURRENT_MELEE_SPELL);
+    // a melee spell that already swung lands with its spell batch
+    _player->InterruptSpell(CURRENT_MELEE_SPELL, true, true, false, false);
     if (_player->IsNonMeleeSpellCast(false))
         _player->InterruptNonMeleeSpells(false, spellId, false, true);
 }

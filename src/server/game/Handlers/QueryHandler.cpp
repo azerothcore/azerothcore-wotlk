@@ -346,10 +346,10 @@ void WorldSession::HandleNpcTextQueryOpcode(WorldPacket& recvData)
 
             data << gossip->Options[i].Language;
 
-            for (uint8 j = 0; j < MAX_GOSSIP_TEXT_EMOTES; ++j)
+            for (QEmote const& emote : ObjectMgr::GetGossipTextEmotes(gossip->Options[i], bct))
             {
-                data << gossip->Options[i].Emotes[j]._Delay;
-                data << gossip->Options[i].Emotes[j]._Emote;
+                data << emote._Delay;
+                data << emote._Emote;
             }
         }
     }
