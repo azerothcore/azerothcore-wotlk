@@ -1,3 +1,4 @@
+-- DB update 2026_12_30_04 -> 2026_12_30_05
 --
 CREATE TABLE IF NOT EXISTS `event_script_names` (
   `Id` int unsigned NOT NULL COMMENT 'Event id, SmartEventTrigger runs its smart_scripts rows with source_type 3',
