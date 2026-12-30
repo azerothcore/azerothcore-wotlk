@@ -122,8 +122,7 @@ static HeiganSectionBorder const HeiganSectionBorders[HeiganEruptSectionCount - 
 
 static Position const HeiganRoomCenter = { 2772.57f, -3685.28f, 273.6f };
 static float const HeiganRoomRadius = 60.0f;
-// The entry door stands diagonally: X - Y is higher on its outer side
-static float const HeiganEntryDoorDiagonal = 6508.5f;
+static float const HeiganEntryDoorX = 2823.0f;
 static float const HeiganExitDoorY = -3737.3f;
 
 // Players on the platform or its ramp are safe
@@ -287,8 +286,7 @@ public:
         if (player->GetExactDist(HeiganRoomCenter) > HeiganRoomRadius)
             return false;
 
-        if (player->GetPositionX() - player->GetPositionY() > HeiganEntryDoorDiagonal ||
-            player->GetPositionY() < HeiganExitDoorY)
+        if (player->GetPositionX() > HeiganEntryDoorX || player->GetPositionY() < HeiganExitDoorY)
             return false;
 
         // The height of the floor, so that a jump doesn't help
