@@ -315,7 +315,7 @@ void Battleground::Update(uint32 diff)
             {
                 if (GetStartTime() >= 46 * MINUTE * IN_MILLISECONDS) // pussywizard: 1min startup + 45min allowed duration
                 {
-                    EndBattleground(PVP_TEAM_NEUTRAL);
+                    EndBattleground(TEAM_NEUTRAL);
                     return;
                 }
             }
