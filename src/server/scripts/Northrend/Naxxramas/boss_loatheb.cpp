@@ -219,6 +219,9 @@ struct npc_naxxramas_eye_stalk : public ScriptedAI
         ScriptedAI::JustRespawned();
         scheduler.CancelAll();
         _submerged = false;
+        // The core only updates it while a player is near, but respawns it at any time. Without this, all of them would
+        // wait above ground for a player and then submerge together.
+        me->setActive(true);
         me->SetStandState(UNIT_STAND_STATE_STAND);
 
         // A killed one is back as fast as one that submerged
