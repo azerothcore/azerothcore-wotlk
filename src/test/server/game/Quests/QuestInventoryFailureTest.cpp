@@ -49,6 +49,8 @@ constexpr std::size_t CHOICE_COUNT_FIELD = 36;
 constexpr uint32 REWARD_QUEST_ID = 99240;
 constexpr uint32 UNIQUE_CHOICE_QUEST_ID = 99241;
 constexpr uint32 START_ITEM_QUEST_ID = 99242;
+constexpr uint32 AUTO_ACCEPT_QUEST_ID = 99243;
+constexpr uint32 CHAIN_QUEST_ID = 99244;
 constexpr uint32 QUEST_NPC_ENTRY = 900940;
 
 constexpr uint32 FILLER_ITEM_ID = 905401;
@@ -70,13 +72,16 @@ class TestInventoryQuest : public Quest
 {
 public:
     TestInventoryQuest(uint32 id, uint32 rewardItemId, uint16 rewardItemCount,
-        uint32 choiceItemId, uint16 choiceItemCount, uint32 startItemId = 0, uint32 startItemCount = 0)
+        uint32 choiceItemId, uint16 choiceItemCount, uint32 startItemId = 0, uint32 startItemCount = 0,
+        uint32 nextQuestId = 0, uint32 flags = 0)
         : Quest(Fields(rewardItemId, rewardItemCount, choiceItemId, choiceItemCount))
     {
         Id = id;
         Method = 2;
         StartItem = startItemId;
         StartItemCount = startItemCount;
+        RewardNextQuest = nextQuestId;
+        Flags = flags;
     }
 
 private:
@@ -158,6 +163,8 @@ protected:
         AddQuest(REWARD_QUEST_ID, REWARD_ITEM_ID, 1, 0, 0);
         AddQuest(UNIQUE_CHOICE_QUEST_ID, 0, 0, UNIQUE_REWARD_ITEM_ID, 1);
         AddQuest(START_ITEM_QUEST_ID, 0, 0, 0, 0, SOURCE_ITEM_ID, 1);
+        AddQuest(AUTO_ACCEPT_QUEST_ID, 0, 0, 0, 0, SOURCE_ITEM_ID, 1, 0, QUEST_FLAGS_AUTO_ACCEPT);
+        AddQuest(CHAIN_QUEST_ID, 0, 0, 0, 0, 0, 0, AUTO_ACCEPT_QUEST_ID);
 
         QuestInventoryPacketCapture::Sent.clear();
         QuestInventoryPacketCapture::Capturing = true;
@@ -203,10 +210,11 @@ protected:
     }
 
     void AddQuest(uint32 id, uint32 rewardItemId, uint16 rewardItemCount,
-        uint32 choiceItemId, uint16 choiceItemCount, uint32 startItemId = 0, uint32 startItemCount = 0)
+        uint32 choiceItemId, uint16 choiceItemCount, uint32 startItemId = 0, uint32 startItemCount = 0,
+        uint32 nextQuestId = 0, uint32 flags = 0)
     {
-        _quests.push_back(std::make_unique<TestInventoryQuest>(
-            id, rewardItemId, rewardItemCount, choiceItemId, choiceItemCount, startItemId, startItemCount));
+        _quests.push_back(std::make_unique<TestInventoryQuest>(id, rewardItemId, rewardItemCount, choiceItemId,
+            choiceItemCount, startItemId, startItemCount, nextQuestId, flags));
         sObjectMgr->AddQuestTemplateForTest(_quests.back().get());
     }
 
@@ -364,4 +372,29 @@ TEST_F(QuestInventoryFailureTest, SilentCanAddQuestProbeSendsNoError)
     EXPECT_TRUE(SentTo(player, SMSG_QUESTGIVER_QUEST_FAILED).empty());
     EXPECT_TRUE(SentTo(player, SMSG_INVENTORY_CHANGE_FAILURE).empty());
     EXPECT_TRUE(SentTo(player, SMSG_PLAY_SOUND).empty());
+}
+
+TEST_F(QuestInventoryFailureTest, FullBagForAutoAcceptedNextQuestSendsQuestFailed)
+{
+    TestCreature* npc = MakeNpc(9247, QUEST_NPC_ENTRY);
+    sObjectMgr->GetCreatureQuestInvolvedRelationMap()->insert({ QUEST_NPC_ENTRY, CHAIN_QUEST_ID });
+    sObjectMgr->GetCreatureQuestRelationMap()->insert({ QUEST_NPC_ENTRY, AUTO_ACCEPT_QUEST_ID });
+
+    TestPlayer* player = MakePlayer(9248, "FullBagNextQuest");
+    FillBackpack(player);
+    PutCompleteQuestInLog(player, CHAIN_QUEST_ID);
+    QuestInventoryPacketCapture::Sent.clear();
+
+    ChooseReward(player, npc->GetGUID(), CHAIN_QUEST_ID);
+
+    EXPECT_TRUE(player->IsQuestRewarded(CHAIN_QUEST_ID));
+    EXPECT_EQ(player->GetQuestStatus(AUTO_ACCEPT_QUEST_ID), QUEST_STATUS_NONE);
+
+    std::vector<WorldPacket> failed = SentTo(player, SMSG_QUESTGIVER_QUEST_FAILED);
+    ASSERT_EQ(failed.size(), 1u);
+    uint32 questId = 0;
+    uint32 reason = 0;
+    failed[0] >> questId >> reason;
+    EXPECT_EQ(questId, AUTO_ACCEPT_QUEST_ID);
+    EXPECT_EQ(reason, uint32(EQUIP_ERR_INVENTORY_FULL));
 }

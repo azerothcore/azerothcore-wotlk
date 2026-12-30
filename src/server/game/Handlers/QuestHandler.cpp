@@ -330,7 +330,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                     if (nextQuest->IsAutoAccept())
                                     {
                                         // QUEST_FLAGS_AUTO_ACCEPT was not used by Blizzard.
-                                        if (_player->CanAddQuest(nextQuest, false))
+                                        if (_player->CanAddQuest(nextQuest, true))
                                         {
                                             _player->AddQuestAndCheckCompletion(nextQuest, object);
                                         }
