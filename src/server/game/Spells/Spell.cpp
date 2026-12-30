@@ -4096,10 +4096,11 @@ SpellCastResult Spell::prepare(SpellCastTargets const* targets, AuraEffect const
             }
         }
 
+        bool castSucceeded = true;
         if (willCastDirectly)
-            cast(true);
+            castSucceeded = cast(true);
 
-        if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_GCD))
+        if (!HasTriggeredCastFlag(TRIGGERED_IGNORE_GCD) && (castSucceeded || !DropsGlobalCooldownOnFail()))
             TriggerGlobalCooldown();
     }
 
@@ -4197,7 +4198,7 @@ void Spell::cancel(bool bySelf)
     finish(false);
 }
 
-void Spell::cast(bool skipCheck)
+bool Spell::cast(bool skipCheck)
 {
     Player* modOwner = m_caster->GetSpellModOwner();
     Spell* lastMod = nullptr;
@@ -4208,14 +4209,16 @@ void Spell::cast(bool skipCheck)
             modOwner->SetSpellModTakingSpell(lastMod, false);
     }
 
-    _cast(skipCheck);
+    bool const castSucceeded = _cast(skipCheck);
     _spellGoCallback = nullptr;
 
     if (lastMod)
         modOwner->SetSpellModTakingSpell(lastMod, true);
+
+    return castSucceeded;
 }
 
-void Spell::_cast(bool skipCheck)
+bool Spell::_cast(bool skipCheck)
 {
     Unit* unitCaster = m_caster->ToUnit();
     // update pointers base at GUIDs to prevent access to non-existed already object
@@ -4223,14 +4226,14 @@ void Spell::_cast(bool skipCheck)
     {
         // cancel the spell if UpdatePointers() returned false, something wrong happened there
         cancel();
-        return;
+        return false;
     }
 
     // cancel at lost explicit target during cast
     if (m_targets.GetObjectTargetGUID() && !m_targets.GetObjectTarget())
     {
         cancel();
-        return;
+        return false;
     }
 
     // Xinef: implement attribute SPELL_ATTR1_DISMISS_PET_FIRST, on spell cast current pet is dismissed and charms are removed
@@ -4284,7 +4287,7 @@ void Spell::_cast(bool skipCheck)
 
             finish(false);
             SetExecutedCurrently(false);
-            return;
+            return castResult == SPELL_FAILED_DONT_REPORT;
         }
 
         // additional check after cast bar completes (must not be in CheckCast)
@@ -4304,7 +4307,7 @@ void Spell::_cast(bool skipCheck)
 
                         finish(false);
                         SetExecutedCurrently(false);
-                        return;
+                        return true;
                     }
                 }
             }
@@ -4326,7 +4329,7 @@ void Spell::_cast(bool skipCheck)
         SendInterrupted(0);
         finish(false);
         SetExecutedCurrently(false);
-        return;
+        return false;
     }
 
     if (modOwner)
@@ -4543,6 +4546,8 @@ void Spell::_cast(bool skipCheck)
     if (Creature* caster = unitCaster ? unitCaster->ToCreature() : nullptr)
         if (caster->IsAIEnabled)
             caster->AI()->OnSpellCast(GetSpellInfo());
+
+    return true;
 }
 
 void Spell::handle_immediate()
@@ -4888,8 +4893,11 @@ void Spell::update(uint32 difftime)
 
                 if (m_timer == 0 && (_missileTrajectoryWaitTimer == 0 || HasUpdatedMissileTrajectory()) &&
                     !IsNextMeleeSwingSpell() && !IsAutoRepeat())
+                {
                     // don't CheckCast for instant spells - done in spell::prepare, skip duplicate checks, needed for range checks for example
-                    cast(!m_casttime);
+                    if (!cast(!m_casttime) && DropsGlobalCooldownOnFail())
+                        CancelGlobalCooldown();
+                }
 
                 break;
             }
@@ -10288,7 +10296,14 @@ void Spell::TriggerGlobalCooldown()
 
     // Only players or controlled units have global cooldown
     if (unitCaster->GetCharmInfo() || unitCaster->IsPlayer())
-        unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, earliestStart);
+        _globalCooldownEnd = unitCaster->GetSpellHistory()->AddGlobalCooldown(m_spellInfo, gcd, earliestStart);
+}
+
+bool Spell::DropsGlobalCooldownOnFail() const
+{
+    // Pets keep their cooldown, PetAI would retry on every update. SendCastResult tells charmed players nothing.
+    Player const* player = m_caster->ToPlayer();
+    return player && (!player->IsCharmed() || _fromClient);
 }
 
 void Spell::CancelGlobalCooldown()
@@ -10301,11 +10316,15 @@ void Spell::CancelGlobalCooldown()
         return;
 
     // Cancel global cooldown when interrupting current cast
-    if (unitCaster->GetCurrentSpell(CURRENT_GENERIC_SPELL) != this)
+    if (unitCaster->GetCurrentSpell(GetCurrentContainer()) != this)
         return;
 
     // Only players or controlled units have global cooldown
-    if ((unitCaster->GetCharmInfo() || unitCaster->IsPlayer()) && unitCaster->HasSpellHistory())
+    if ((!unitCaster->GetCharmInfo() && !unitCaster->IsPlayer()) || !unitCaster->HasSpellHistory())
+        return;
+
+    // Some spells can be cast during this one and start their own global cooldown
+    if (unitCaster->GetSpellHistory()->GetGlobalCooldownEnd(m_spellInfo) == _globalCooldownEnd)
         unitCaster->GetSpellHistory()->CancelGlobalCooldown(m_spellInfo);
 }
 
