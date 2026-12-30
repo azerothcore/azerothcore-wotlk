@@ -26,6 +26,7 @@
 #include "CreatureData.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
+#include "Group.h"
 #include "Log.h"
 #include "ObjectAccessor.h"
 #include "ObjectGuid.h"
@@ -2017,20 +2018,27 @@ void AuraEffect::HandleAuraGhost(AuraApplication const* aurApp, uint8 mode, bool
     if (!target->IsPlayer())
         return;
 
+    Player* player = target->ToPlayer();
     if (apply)
     {
-        target->ToPlayer()->SetPlayerFlag(PLAYER_FLAGS_GHOST);
+        bool const wasGhost = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        player->SetPlayerFlag(PLAYER_FLAGS_GHOST);
         target->m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_GHOST);
         target->m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_GHOST);
+        if (!wasGhost && player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
     }
     else
     {
         if (target->HasGhostAura())
             return;
 
-        target->ToPlayer()->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
+        bool const wasGhost = player->HasPlayerFlag(PLAYER_FLAGS_GHOST);
+        player->RemovePlayerFlag(PLAYER_FLAGS_GHOST);
         target->m_serverSideVisibility.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
         target->m_serverSideVisibilityDetect.SetValue(SERVERSIDE_VISIBILITY_GHOST, GHOST_VISIBILITY_ALIVE);
+        if (wasGhost && player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_STATUS);
     }
 }
 
@@ -3123,7 +3131,8 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
         if (GetCasterGUID() == target->GetGUID() && target->GetCurrentSpell(CURRENT_GENERIC_SPELL))
             target->FinishSpell(CURRENT_GENERIC_SPELL, true);
 
-        target->InterruptNonMeleeSpells(true);
+        // a batched spell already cast still lands
+        target->InterruptNonMeleeSpells(true, 0, true, false, false);
 
         // stop handling the effect if it was removed by linked event
         if (aurApp->GetRemoveMode())

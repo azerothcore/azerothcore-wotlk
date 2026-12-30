@@ -17,17 +17,20 @@
 // Game headers before IntegrationTestFixture.h (which pulls in using namespace testing).
 #include "CharmInfo.h"
 #include "CreatureData.h"
+#include "DatabaseEnv.h"
 #include "DBCStores.h"
 #include "Item.h"
 #include "ItemTemplate.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Pet.h"
+#include "PreparedStatement.h"
 #include "ScriptDefines/ServerScript.h"
 #include "Spell.h"
 #include "SpellAuraDefines.h"
 #include "SpellInfo.h"
 #include "TemporarySummon.h"
+#include "Transaction.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "IntegrationTestFixture.h"
@@ -35,6 +38,7 @@
 #include "gtest/gtest.h"
 #include <cstddef>
 #include <memory>
+#include <variant>
 #include <vector>
 
 namespace
@@ -44,6 +48,9 @@ namespace
     constexpr uint32 TEST_STABLE_MASTER_ENTRY = 99603;
     constexpr uint32 TEST_GUARDIAN_ENTRY = 99604;
     constexpr uint32 TEST_FOOD_ITEM_ENTRY = 99605;
+    constexpr uint32 TEST_MOUNT_SPELL_ID = 458;
+    constexpr uint32 TEST_MODEL_ID = 99610;
+    constexpr uint32 TEST_DISPLAY_ID = 99610;
     constexpr uint32 TEST_MEAT_FOOD_TYPE = 1;
     constexpr uint32 TEST_SLOT_PRICE = 500;
 
@@ -134,9 +141,32 @@ namespace
             IntegrationTestFixture::SetUp();
             PetStablePacketCapture::EnsureRegistered();
 
+            if (!sCreatureModelDataStore.LookupEntry(TEST_MODEL_ID))
+            {
+                auto* modelData = new CreatureModelDataEntry{};
+                modelData->Id = TEST_MODEL_ID;
+                modelData->Scale = 1.0f;
+                modelData->CollisionWidth = 1.0f;
+                modelData->CollisionHeight = 2.0f;
+                sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, modelData);
+                _installedModelData = true;
+            }
+
+            if (!sCreatureDisplayInfoStore.LookupEntry(TEST_DISPLAY_ID))
+            {
+                auto* displayInfo = new CreatureDisplayInfoEntry{};
+                displayInfo->Displayid = TEST_DISPLAY_ID;
+                displayInfo->ModelId = TEST_MODEL_ID;
+                displayInfo->scale = 1.0f;
+                sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, displayInfo);
+                _installedDisplayInfo = true;
+            }
+
             Hunter = CreateTestPlayer(9601, "StableHunter");
             Hunter->SetLevel(80);
             Hunter->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
+            Hunter->SetDisplayId(TEST_DISPLAY_ID);
+            Hunter->SetNativeDisplayId(TEST_DISPLAY_ID);
 
             CreatureTemplate normalBeast{};
             normalBeast.Entry = TEST_NORMAL_BEAST_ENTRY;
@@ -202,6 +232,15 @@ namespace
             PetStablePacketCapture::Capturing = false;
             PetStablePacketCapture::Sent.clear();
 
+            if (Hunter)
+            {
+                Hunter->SetTemporaryUnsummonedPetNumber(0);
+                Hunter->RemoveAurasDueToSpell(TEST_MOUNT_SPELL_ID);
+            }
+
+            while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+                delete operation;
+
             DetachActiveMinion();
 
             if (StableMaster)
@@ -222,6 +261,12 @@ namespace
 
             if (_installedWolfFamily)
                 sCreatureFamilyStore.SetEntry(CREATURE_FAMILY_WOLF, nullptr);
+
+            if (_installedDisplayInfo)
+                sCreatureDisplayInfoStore.SetEntry(TEST_DISPLAY_ID, nullptr);
+
+            if (_installedModelData)
+                sCreatureModelDataStore.SetEntry(TEST_MODEL_ID, nullptr);
 
             sObjectMgr->RemoveCreatureTemplateForTest(TEST_NORMAL_BEAST_ENTRY);
             sObjectMgr->RemoveCreatureTemplateForTest(TEST_EXOTIC_BEAST_ENTRY);
@@ -339,6 +384,91 @@ namespace
             return results;
         }
 
+        void SpawnStableMaster(ObjectGuid::LowType guidLow)
+        {
+            StableMaster = CreateTestCreature(guidLow, TEST_STABLE_MASTER_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS);
+            StableMaster->SetNpcFlag(UNIT_NPC_FLAG_STABLEMASTER);
+            GetTestMap()->GetObjectsStore().Insert<Creature>(StableMaster->GetGUID(), StableMaster);
+        }
+
+        void MountHunter()
+        {
+            _mountSpell = SpellInfoBuilder()
+                .WithId(TEST_MOUNT_SPELL_ID)
+                .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOUNTED)
+                .WithEffectImplicitTargets(EFFECT_0, TARGET_UNIT_CASTER)
+                .BuildUnique();
+
+            ASSERT_NE(Hunter->AddAura(_mountSpell.get(), 0x1, Hunter), nullptr);
+            ASSERT_TRUE(Hunter->IsMounted());
+        }
+
+        static PetStable::PetInfo MakeHunterPetInfo(uint32 petNumber, uint32 createdBySpellId = 0)
+        {
+            PetStable::PetInfo info{};
+            info.PetNumber = petNumber;
+            info.CreatureId = TEST_NORMAL_BEAST_ENTRY;
+            info.Type = HUNTER_PET;
+            info.Level = 80;
+            info.Health = 5000;
+            info.CreatedBySpellId = createdBySpellId;
+            return info;
+        }
+
+        struct QueuedPetSlotUpdate
+        {
+            uint32 Index;
+            uint8 Slot;
+            uint32 PetNumber;
+        };
+
+        static std::vector<QueuedPetSlotUpdate> PopQueuedPetSlotUpdates(uint32* transactionCount = nullptr)
+        {
+            std::vector<QueuedPetSlotUpdate> updates;
+            auto record = [&updates](PreparedStatementBase const* stmt)
+            {
+                auto const& params = stmt->GetParameters();
+                uint8 slot = 0;
+                if (params.size() >= 3)
+                {
+                    if (std::holds_alternative<uint8>(params[0].data))
+                        slot = std::get<uint8>(params[0].data);
+                    else if (std::holds_alternative<int8>(params[0].data))
+                        slot = static_cast<uint8>(std::get<int8>(params[0].data));
+
+                    updates.push_back({ stmt->GetIndex(), slot, std::get<uint32>(params[2].data) });
+                }
+            };
+
+            while (SQLOperation* operation = CharacterDatabase.PopQueuedOperationForTest())
+            {
+                if (auto* task = dynamic_cast<TransactionTask*>(operation))
+                {
+                    if (transactionCount)
+                        ++(*transactionCount);
+
+                    for (SQLElementData const& elem : task->GetTransactionForTest()->GetQueriesForTest())
+                    {
+                        if (elem.type == SQL_ELEMENT_PREPARED)
+                            record(std::get<PreparedStatementBase*>(elem.element));
+                    }
+                }
+                else if (auto* stmtTask = dynamic_cast<PreparedStatementTask*>(operation))
+                    record(stmtTask->GetStatementForTest());
+
+                delete operation;
+            }
+
+            return updates;
+        }
+
+        static void ExpectSlotUpdate(QueuedPetSlotUpdate const& update, uint32 petNumber, PetSaveMode slot)
+        {
+            EXPECT_EQ(update.Index, CHAR_UPD_CHAR_PET_SLOT_BY_ID);
+            EXPECT_EQ(update.PetNumber, petNumber);
+            EXPECT_EQ(update.Slot, uint8(slot));
+        }
+
         TestPlayer* Hunter = nullptr;
         TestCreature* StableMaster = nullptr;
         CreatureTemplate const* NormalBeastTemplate = nullptr;
@@ -348,8 +478,11 @@ namespace
         TestPet* _activePet = nullptr;
         TestTempGuardian* _activeGuardian = nullptr;
         CreatureTemplate const* _guardianTemplate = nullptr;
+        std::unique_ptr<SpellInfo> _mountSpell;
         bool _installedWolfFamily = false;
         bool _installedSlotPrice = false;
+        bool _installedModelData = false;
+        bool _installedDisplayInfo = false;
         ItemTemplate _foodTemplate{};
         std::size_t _oldItemTemplateSize = 0;
         ItemTemplate* _oldFoodTemplate = nullptr;
@@ -647,4 +780,189 @@ TEST_F(PetSpellsAndStablesTest, FeedPetOnDeadPetSendsDead)
         EXPECT_EQ(spell.CheckCast(true), SPELL_FAILED_DONT_REPORT);
         EXPECT_EQ(CollectTameFailures(), std::vector<uint8>{ PET_TAME_DEAD });
     }
+}
+
+// A mounted hunter whose living pet is temporarily unsummoned can stable it into a free slot without dismounting,
+// clearing the pending resummon so no pet returns on dismount.
+// cppcheck-suppress syntaxError
+TEST_F(PetSpellsAndStablesTest, MountedHunterStablesTemporarilyUnsummonedPet)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    SpawnStableMaster(9670);
+    MountHunter();
+
+    PetStable& stable = Hunter->GetOrInitPetStable();
+    stable.MaxStabledPets = 2;
+    stable.CurrentPet = MakeHunterPetInfo(9671);
+    stable.StabledPets[0] = MakeHunterPetInfo(9672);
+    Hunter->SetTemporaryUnsummonedPetNumber(9671);
+
+    WorldPacket pkt(CMSG_STABLE_PET, 8);
+    pkt << StableMaster->GetGUID();
+    Hunter->GetSession()->HandleStablePet(pkt);
+
+    EXPECT_EQ(CollectStableResults(), std::vector<uint8>{ 0x08u });
+    EXPECT_FALSE(stable.CurrentPet.has_value());
+    ASSERT_TRUE(stable.StabledPets[1].has_value());
+    EXPECT_EQ(stable.StabledPets[1]->PetNumber, 9671u);
+    EXPECT_EQ(Hunter->GetTemporaryUnsummonedPetNumber(), 0u);
+    EXPECT_TRUE(Hunter->IsMounted());
+
+    std::vector<QueuedPetSlotUpdate> updates = PopQueuedPetSlotUpdates();
+    ASSERT_EQ(updates.size(), 1u);
+    ExpectSlotUpdate(updates[0], 9671, static_cast<PetSaveMode>(PET_SAVE_FIRST_STABLE_SLOT + 1));
+}
+
+// Dragging a stabled pet onto the temporarily unsummoned active pet while mounted (CMSG_UNSTABLE_PET) swaps them
+// atomically without spawning the pet while mounted and schedules the new pet to return on dismount.
+// cppcheck-suppress syntaxError
+TEST_F(PetSpellsAndStablesTest, MountedHunterUnstablesPetOntoTemporarilyUnsummonedPet)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    SpawnStableMaster(9673);
+    MountHunter();
+
+    PetStable& stable = Hunter->GetOrInitPetStable();
+    stable.MaxStabledPets = 2;
+    stable.CurrentPet = MakeHunterPetInfo(9674);
+    stable.StabledPets[0] = MakeHunterPetInfo(9675, 13481);
+    Hunter->SetTemporaryUnsummonedPetNumber(9674);
+
+    WorldPacket pkt(CMSG_UNSTABLE_PET, 12);
+    pkt << StableMaster->GetGUID() << uint32(9675);
+    Hunter->GetSession()->HandleUnstablePet(pkt);
+
+    EXPECT_EQ(CollectStableResults(), std::vector<uint8>{ 0x09u });
+    EXPECT_EQ(Hunter->GetPet(), nullptr);
+    ASSERT_TRUE(stable.CurrentPet.has_value());
+    EXPECT_EQ(stable.CurrentPet->PetNumber, 9675u);
+    ASSERT_TRUE(stable.StabledPets[0].has_value());
+    EXPECT_EQ(stable.StabledPets[0]->PetNumber, 9674u);
+    EXPECT_EQ(Hunter->GetTemporaryUnsummonedPetNumber(), 9675u);
+    EXPECT_EQ(Hunter->GetLastPetSpell(), 13481u);
+    EXPECT_TRUE(Hunter->IsMounted());
+
+    uint32 transactionCount = 0;
+    std::vector<QueuedPetSlotUpdate> updates = PopQueuedPetSlotUpdates(&transactionCount);
+    EXPECT_EQ(transactionCount, 1u);
+    ASSERT_EQ(updates.size(), 2u);
+    ExpectSlotUpdate(updates[0], 9674, PET_SAVE_FIRST_STABLE_SLOT);
+    ExpectSlotUpdate(updates[1], 9675, PET_SAVE_AS_CURRENT);
+}
+
+// Dragging the temporarily unsummoned active pet onto a stabled pet while mounted (CMSG_STABLE_SWAP_PET) swaps them
+// atomically without spawning the pet while mounted and schedules the new pet to return on dismount.
+// cppcheck-suppress syntaxError
+TEST_F(PetSpellsAndStablesTest, MountedHunterSwapsTemporarilyUnsummonedPetWithStabledPet)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    SpawnStableMaster(9676);
+    MountHunter();
+
+    PetStable& stable = Hunter->GetOrInitPetStable();
+    stable.MaxStabledPets = 2;
+    stable.CurrentPet = MakeHunterPetInfo(9677);
+    stable.StabledPets[0] = MakeHunterPetInfo(9678, 13481);
+    Hunter->SetTemporaryUnsummonedPetNumber(9677);
+
+    WorldPacket pkt(CMSG_STABLE_SWAP_PET, 12);
+    pkt << StableMaster->GetGUID() << uint32(9678);
+    Hunter->GetSession()->HandleStableSwapPet(pkt);
+
+    EXPECT_EQ(CollectStableResults(), std::vector<uint8>{ 0x09u });
+    EXPECT_EQ(Hunter->GetPet(), nullptr);
+    ASSERT_TRUE(stable.CurrentPet.has_value());
+    EXPECT_EQ(stable.CurrentPet->PetNumber, 9678u);
+    ASSERT_TRUE(stable.StabledPets[0].has_value());
+    EXPECT_EQ(stable.StabledPets[0]->PetNumber, 9677u);
+    EXPECT_EQ(Hunter->GetTemporaryUnsummonedPetNumber(), 9678u);
+    EXPECT_EQ(Hunter->GetLastPetSpell(), 13481u);
+    EXPECT_TRUE(Hunter->IsMounted());
+
+    uint32 transactionCount = 0;
+    std::vector<QueuedPetSlotUpdate> updates = PopQueuedPetSlotUpdates(&transactionCount);
+    EXPECT_EQ(transactionCount, 1u);
+    ASSERT_EQ(updates.size(), 2u);
+    ExpectSlotUpdate(updates[0], 9677, PET_SAVE_FIRST_STABLE_SLOT);
+    ExpectSlotUpdate(updates[1], 9678, PET_SAVE_AS_CURRENT);
+}
+
+// Refreshing or requesting the stable list (MSG_LIST_STABLED_PETS) must keep a mounted hunter mounted.
+// cppcheck-suppress syntaxError
+TEST_F(PetSpellsAndStablesTest, ListingStabledPetsKeepsPlayerMounted)
+{
+    SpawnStableMaster(9679);
+    MountHunter();
+
+    WorldPacket pkt(MSG_LIST_STABLED_PETS, 8);
+    pkt << StableMaster->GetGUID();
+    Hunter->GetSession()->HandleListStabledPetsOpcode(pkt);
+
+    EXPECT_EQ(CollectStableListGuids(), std::vector<ObjectGuid>{ StableMaster->GetGUID() });
+    EXPECT_TRUE(Hunter->IsMounted());
+    EXPECT_TRUE(Hunter->HasAuraType(SPELL_AURA_MOUNTED));
+}
+
+// Swapping while mounted updates the last pet number to the new active pet, and stabling clears it so a later
+// resurrection does not pull a stabled pet out of the stable.
+// cppcheck-suppress syntaxError
+TEST_F(PetSpellsAndStablesTest, MountedSwapUpdatesLastPetNumber)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    SpawnStableMaster(9683);
+    MountHunter();
+
+    PetStable& stable = Hunter->GetOrInitPetStable();
+    stable.MaxStabledPets = 2;
+    stable.CurrentPet = MakeHunterPetInfo(9684);
+    stable.StabledPets[0] = MakeHunterPetInfo(9685);
+    Hunter->SetTemporaryUnsummonedPetNumber(9684);
+    Hunter->SetLastPetNumber(9684);
+
+    WorldPacket swapPkt(CMSG_STABLE_SWAP_PET, 12);
+    swapPkt << StableMaster->GetGUID() << uint32(9685);
+    Hunter->GetSession()->HandleStableSwapPet(swapPkt);
+
+    EXPECT_EQ(Hunter->GetLastPetNumber(), 9685u);
+
+    WorldPacket stablePkt(CMSG_STABLE_PET, 8);
+    stablePkt << StableMaster->GetGUID();
+    Hunter->GetSession()->HandleStablePet(stablePkt);
+
+    EXPECT_EQ(Hunter->GetLastPetNumber(), 0u);
+}
+
+// When LoadPetFromDB fails during an on-foot unstable/swap, the old pet (moved to UnslottedPets) gets
+// PET_SAVE_NOT_IN_SLOT in the database while the stabled pet stays untouched in its slot.
+// cppcheck-suppress syntaxError
+TEST_F(PetSpellsAndStablesTest, FailedUnstableLoadUpdatesOldPetSlotNotStabledPet)
+{
+    CharacterDatabase.InitPreparedStatementSizesForTest(MAX_CHARACTERDATABASE_STATEMENTS);
+    SpawnStableMaster(9680);
+    Hunter->SetIsSpectator(true);
+
+    PetStable& stable = Hunter->GetOrInitPetStable();
+    stable.MaxStabledPets = 2;
+    stable.UnslottedPets.push_back(MakeHunterPetInfo(9681));
+    stable.StabledPets[0] = MakeHunterPetInfo(9682);
+
+    WorldPacket swapPkt(CMSG_UNSTABLE_PET, 12);
+    swapPkt << StableMaster->GetGUID() << uint32(9682);
+    Hunter->GetSession()->HandleUnstablePet(swapPkt);
+
+    EXPECT_EQ(CollectStableResults(), std::vector<uint8>{ 0x06u });
+    EXPECT_FALSE(stable.CurrentPet.has_value());
+    ASSERT_EQ(stable.UnslottedPets.size(), 1u);
+    EXPECT_EQ(stable.UnslottedPets[0].PetNumber, 9681u);
+    ASSERT_TRUE(stable.StabledPets[0].has_value());
+    EXPECT_EQ(stable.StabledPets[0]->PetNumber, 9682u);
+
+    std::vector<QueuedPetSlotUpdate> updates = PopQueuedPetSlotUpdates();
+    ASSERT_EQ(updates.size(), 2u);
+    EXPECT_EQ(updates[0].Index, CHAR_UPD_CHAR_PET_SLOT_BY_ID);
+    EXPECT_EQ(updates[0].Slot, uint8(PET_SAVE_FIRST_STABLE_SLOT));
+    EXPECT_EQ(updates[0].PetNumber, 9681u);
+    EXPECT_EQ(updates[1].Index, CHAR_UPD_CHAR_PET_SLOT_BY_ID);
+    EXPECT_EQ(updates[1].Slot, uint8(PET_SAVE_NOT_IN_SLOT));
+    EXPECT_EQ(updates[1].PetNumber, 9681u);
 }

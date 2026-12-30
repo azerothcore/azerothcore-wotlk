@@ -1378,6 +1378,9 @@ void Player::UpdateArea(uint32 newArea)
 
     sScriptMgr->OnPlayerUpdateArea(this, m_areaUpdateId, newArea);
 
+    if (m_areaUpdateId != newArea && GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_FLAG_ZONE);
+
     // FFA_PVP flags are area and not zone id dependent
     // so apply them accordingly
     m_areaUpdateId = newArea;

@@ -780,7 +780,7 @@ void MotionTransport::DoEventIfAny(KeyFrame const& node, bool departure)
     if (uint32 eventid = departure ? node.Node->departureEventID : node.Node->arrivalEventID)
     {
         //LOG_DEBUG("maps.script", "Taxi {} event {} of node {} of {} path", departure ? "departure" : "arrival", eventid, node.Node->index, GetName());
-        GetMap()->ScriptsStart(sEventScripts, eventid, this, this);
+        GetMap()->TriggerEvent(eventid, this, this);
         EventInform(eventid);
     }
 }

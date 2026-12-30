@@ -26,6 +26,7 @@
 #include "SpellAuras.h"
 #include "SpellInfoTestHelper.h"
 #include "ThreatManager.h"
+#include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include <algorithm>
@@ -242,7 +243,8 @@ protected:
     }
 
     // Without speed the spell hits at once, first the target, then the others
-    void CastDamageSpell(Unit* caster, Unit* target, float speed, std::vector<Unit*> const& others = {})
+    void CastDamageSpell(Unit* caster, Unit* target, float speed, std::vector<Unit*> const& others = {},
+        uint32 customAttributes = 0)
     {
         _spellRange.RangeMax[0] = _spellRange.RangeMax[1] = 40.0f;
         _castSpellInfo = SpellInfoBuilder()
@@ -253,7 +255,7 @@ protected:
             .BuildUnique();
         _castSpellInfo->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
         _castSpellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
-        _castSpellInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE;
+        _castSpellInfo->AttributesCu |= SPELL_ATTR0_CU_NEGATIVE | customAttributes;
         _castSpellInfo->CastTimeEntry = &_castTime;
         _castSpellInfo->RangeEntry = &_spellRange;
         _castSpellInfo->Speed = speed;
@@ -691,6 +693,81 @@ TEST_F(DuelEndCombatTest, DuelEnd_ProcOfTheDecidingHitDoesNotKillAnEnemy)
     ASSERT_TRUE(_playerB->CanFightPlayerUnit(_playerA));
     EXPECT_TRUE(_playerA->IsAlive());
     EXPECT_EQ(_playerA->GetHealth(), 1u);
+}
+
+// The next update forgets the duel, a proc that waited for its spell batch would land after that
+TEST_F(DuelEndCombatTest, DuelEnd_BatchedProcOfTheDecidingHitDoesNotKillAnEnemy)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_SPELL_BATCHING_ENABLED)).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SPELL_BATCHING_WINDOW)).WillByDefault(Return(400));
+    _playerA->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    _playerA->SetPvP(true);
+    StartActiveDuel(_playerA, _playerB);
+
+    Unit::DealDamage(_playerB, _playerA, PlayerMaxHealth, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr,
+        false);
+    ASSERT_EQ(_playerA->duel, nullptr);
+    CastDamageSpell(_playerB, _playerA, 0.0f, {}, SPELL_ATTR0_CU_DIRECT_DAMAGE);
+    _playerB->SetEndedDuelOpponent(ObjectGuid::Empty);
+    LandMissile(_playerB);
+
+    ASSERT_TRUE(_playerB->CanFightPlayerUnit(_playerA));
+    EXPECT_TRUE(_playerA->IsAlive());
+    EXPECT_EQ(_playerA->GetHealth(), 1u);
+}
+
+TEST_F(DuelEndCombatTest, DuelEnd_WaitingSpellDoesNotHitAnEnemy)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_SPELL_BATCHING_ENABLED)).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SPELL_BATCHING_WINDOW)).WillByDefault(Return(400));
+    _playerA->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    _playerA->SetPvP(true);
+    StartActiveDuel(_playerA, _playerB);
+
+    CastDamageSpell(_playerB, _playerA, 0.0f, {}, SPELL_ATTR0_CU_DIRECT_DAMAGE);
+    Unit::DealDamage(_playerB, _playerA, PlayerMaxHealth, nullptr, DIRECT_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr,
+        false);
+    ASSERT_EQ(_playerA->duel, nullptr);
+    _playerB->SetEndedDuelOpponent(ObjectGuid::Empty);
+    LandMissile(_playerB);
+
+    EXPECT_TRUE(_playerB->CanFightPlayerUnit(_playerA));
+    EXPECT_TRUE(_playerA->IsAlive());
+    EXPECT_EQ(_playerA->GetHealth(), 1u);
+}
+
+TEST_F(DuelEndCombatTest, DuelEnd_WaitingDispelDoesNotHitAnEnemy)
+{
+    ON_CALL(*GetWorldMock(), getBoolConfig(CONFIG_SPELL_BATCHING_ENABLED)).WillByDefault(Return(true));
+    ON_CALL(*GetWorldMock(), getIntConfig(CONFIG_SPELL_BATCHING_WINDOW)).WillByDefault(Return(400));
+    _playerA->SetFaction(TEST_FACTION_HOSTILE_TO_ALL);
+    _playerA->SetPvP(true);
+    DebuffDuration.Duration[0] = DebuffDuration.Duration[1] = DebuffDuration.Duration[2] = -1;
+    DebuffInfo = SpellInfoBuilder().WithId(900105)
+        .WithEffect(0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_DUMMY).BuildUnique();
+    DebuffInfo->Dispel = DISPEL_MAGIC;
+    DebuffInfo->DurationEntry = &DebuffDuration;
+    ASSERT_NE(_playerA->AddAura(DebuffInfo.get(), 0x1, _playerA), nullptr);
+    StartActiveDuel(_playerA, _playerB);
+
+    _spellRange.RangeMax[0] = _spellRange.RangeMax[1] = 40.0f;
+    _castSpellInfo = SpellInfoBuilder().WithId(900106).WithEffect(0, SPELL_EFFECT_DISPEL)
+        .WithEffectBasePoints(0, 1).WithEffectMiscValue(0, DISPEL_MAGIC)
+        .WithEffectImplicitTargets(0, TARGET_UNIT_TARGET_ANY).BuildUnique();
+    _castSpellInfo->AttributesEx2 |= SPELL_ATTR2_IGNORE_LINE_OF_SIGHT;
+    _castSpellInfo->AttributesEx3 |= SPELL_ATTR3_ALWAYS_HIT;
+    _castSpellInfo->CastTimeEntry = &_castTime;
+    _castSpellInfo->RangeEntry = &_spellRange;
+    _castSpellInfo->ExplicitTargetMask = TARGET_FLAG_UNIT;
+    SpellCastTargets targets;
+    targets.SetUnitTarget(_playerA);
+    ASSERT_EQ((new Spell(_playerB, _castSpellInfo.get(), TRIGGERED_NONE))->prepare(&targets), SPELL_CAST_OK);
+    _playerA->DuelComplete(DUEL_FLED);
+    ASSERT_EQ(_playerA->duel, nullptr);
+    LandMissile(_playerB);
+
+    EXPECT_TRUE(_playerB->CanFightPlayerUnit(_playerA));
+    EXPECT_TRUE(_playerA->HasAura(900105));
 }
 
 // An area spell can hit the opponent first and then the pet
