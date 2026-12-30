@@ -1,3 +1,4 @@
+-- DB update 2026_12_30_01 -> 2026_12_30_02
 -- Reference template: not in battlegrounds
 DELETE FROM `conditions` WHERE `SourceTypeOrReferenceId` = -10059;
 INSERT INTO `conditions` (`SourceTypeOrReferenceId`, `SourceGroup`, `SourceEntry`, `SourceId`, `ElseGroup`, `ConditionTypeOrReference`, `ConditionTarget`, `ConditionValue1`, `ConditionValue2`, `ConditionValue3`, `NegativeCondition`, `ErrorType`, `ErrorTextId`, `ScriptName`, `Comment`) VALUES
