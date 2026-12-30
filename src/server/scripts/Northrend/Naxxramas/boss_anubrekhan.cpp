@@ -168,6 +168,7 @@ struct boss_anubrekhan : public BossAI
 
         if (!summons.HasEntry(NPC_CRYPT_GUARD))
             SummonCryptGuards();
+
         if (!Is25ManRaid())
         {
             scheduler.Schedule(16s, [this](TaskContext /*context*/) {

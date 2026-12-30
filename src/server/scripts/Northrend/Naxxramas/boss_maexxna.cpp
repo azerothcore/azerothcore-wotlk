@@ -37,7 +37,7 @@ enum Spells
     SPELL_WEB_WRAP_STUN                 = 28622,
     SPELL_WEB_WRAP_SUMMON               = 28627,
     SPELL_WEB_WRAP_KILL_WEBS            = 52512,
-    SPELL_WEB_WRAP_PACIFY_5             = 28618 // 5 seconds pacify silence
+    SPELL_WEB_WRAP_PACIFY_5             = 28618 // 3 seconds pacify silence
 };
 
 enum Events
@@ -190,7 +190,7 @@ public:
                     + float(Movement::gravity) * flightTime / 2.0f - 1.0f;
 
                 target->KnockbackFrom(randomPos.GetPositionX(), randomPos.GetPositionY(), -horizontalSpeed, verticalSpeed);
-                me->CastSpell(target, SPELL_WEB_WRAP_PACIFY_5, true); // pacify silence for 5 seconds
+                me->CastSpell(target, SPELL_WEB_WRAP_PACIFY_5, true); // pacify silence for 3 seconds
 
                 wraps.push_back(target->GetGUID());
             }
