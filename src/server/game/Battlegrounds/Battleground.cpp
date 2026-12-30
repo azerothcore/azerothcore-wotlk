@@ -844,7 +844,10 @@ void Battleground::UpdateWorldState(uint32 variable, uint32 value)
     WorldPackets::WorldState::UpdateWorldState worldstate;
     worldstate.VariableID = variable;
     worldstate.Value = value;
-    SendPacketToAll(worldstate.Write());
+
+    WorldPacket const* packet = worldstate.Write();
+    SendPacketToAll(packet);
+    SpectatorsSendPacket(*packet);
 }
 
 void Battleground::EndBattleground(PvPTeamId winnerTeamId)
@@ -1400,7 +1403,7 @@ bool Battleground::HasFreeSlots() const
     return false;
 }
 
-void Battleground::SpectatorsSendPacket(WorldPacket& data)
+void Battleground::SpectatorsSendPacket(WorldPacket const& data)
 {
     for (SpectatorList::const_iterator itr = m_Spectators.begin(); itr != m_Spectators.end(); ++itr)
         (*itr)->SendDirectMessage(&data);
