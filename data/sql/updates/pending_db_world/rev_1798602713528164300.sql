@@ -1,5 +1,5 @@
 -- ----------------------------------------------------------------------------
--- Naxxramas, Arachnid Quarter: the adds of Anub'Rekhan and Grand Widow Faerlina
+-- Naxxramas, Arachnid Quarter: the adds of Anub'Rekhan and Grand Widow Faerlina, and Maexxna's poisons
 -- Timers and the Frenzy health come from sniffs, 10-man and 25-man apart.
 -- ----------------------------------------------------------------------------
 
@@ -43,3 +43,7 @@ INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Lan
 (15953, 6, 1, 'You cannot hide from me!', 14, 0, 100, 0, 0, 8795, 12857, 0, 'faerlina SAY_FRENZY'),
 (15953, 6, 2, 'Kneel before me, worm!', 14, 0, 100, 0, 0, 8796, 12858, 0, 'faerlina SAY_FRENZY'),
 (15953, 6, 3, 'Run while you still can!', 14, 0, 100, 0, 0, 8797, 61582, 0, 'faerlina SAY_FRENZY');
+
+-- Maexxna (15952): her script picks Poison Shock (28741, 54122) and Necrotic Poison (54121, 28776) itself,
+-- because in 25-man she uses the 10-man versions during Frenzy
+DELETE FROM `spelldifficulty_dbc` WHERE `ID` IN (28741, 54121);
