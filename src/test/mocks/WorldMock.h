@@ -21,6 +21,7 @@
 #include "ArenaSpectator.h"
 #include "Duration.h"
 #include "IWorld.h"
+#include "WorldConfig.h"
 #include "gmock/gmock.h"
 
 #pragma GCC diagnostic push
