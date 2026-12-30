@@ -159,9 +159,10 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPacket& recvData)
     LootItem* lootItem = player->StoreLootItem(lootSlot, loot, msg, trans);
     if (!lootItem)
     {
-        // The player can't have the item (anymore). The release may destroy the item that holds the loot
+        // The player can't have the item. Hide only that one: auto-loot asks for all items at once, and the client
+        // closes the window by itself when nothing is left
         if (msg != EQUIP_ERR_ALREADY_LOOTED)
-            DoLootRelease(lguid);
+            player->SendNotifyLootItemRemoved(lootSlot);
 
         return;
     }

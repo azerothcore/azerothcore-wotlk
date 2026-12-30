@@ -116,6 +116,14 @@ public:
                 }
                 break;
             }
+            case SMSG_LOOT_REMOVED:
+            {
+                uint8 slot = 0;
+                copy >> slot;
+                RemovedSlots.push_back({ session, slot });
+                Opcodes.push_back({ session, opcode });
+                break;
+            }
             default:
                 break;
         }
@@ -135,6 +143,7 @@ public:
         EquipErrors.clear();
         Responses.clear();
         Releases.clear();
+        RemovedSlots.clear();
         Opcodes.clear();
     }
 
@@ -165,11 +174,22 @@ public:
         return result;
     }
 
+    static std::vector<uint8> RemovedSlotsFor(WorldSession const* session)
+    {
+        std::vector<uint8> result;
+        for (auto const& entry : RemovedSlots)
+            if (entry.first == session)
+                result.push_back(entry.second);
+
+        return result;
+    }
+
     inline static bool Capturing = false;
     inline static std::vector<WorldSession*> Sessions;
     inline static std::vector<EquipErrorEvent> EquipErrors;
     inline static std::vector<LootResponseEvent> Responses;
     inline static std::vector<std::pair<WorldSession*, ObjectGuid>> Releases;
+    inline static std::vector<std::pair<WorldSession*, uint8>> RemovedSlots;
     inline static std::vector<std::pair<WorldSession*, uint16>> Opcodes;
 };
 
@@ -424,51 +444,40 @@ TEST_F(LootRefusedStateTest, LockedLockboxAndOpenItemRefusalsSendErrorThenReleas
               (std::vector<uint16>{ SMSG_INVENTORY_CHANGE_FAILURE, SMSG_LOOT_RELEASE_RESPONSE }));
 }
 
-TEST_F(LootRefusedStateTest, StoreLootItemRefusalReleasesLooterAndAllowsImmediateReopen)
+TEST_F(LootRefusedStateTest, RefusedItemIsHiddenAndAutoLootGoesOn)
 {
     FormGroup(FREE_FOR_ALL);
     DeadMob->SetLootRecipient(Looter, true);
     DeadMob->loot.gold = 50;
-    DeadMob->loot.items.push_back(MakeLootItem(TEST_LOOT_ITEM_ID, 0));
-    DeadMob->loot.items.push_back(MakeLootItem(TEST_QUEST_LOOT_ITEM_ID, 1, true));
+    DeadMob->loot.items.push_back(MakeLootItem(TEST_QUEST_LOOT_ITEM_ID, 0, true));
+    DeadMob->loot.items.push_back(MakeLootItem(TEST_LOOT_ITEM_ID, 1));
     DeadMob->loot.unlootedCount = 2;
 
     SendLoot(Looter, DeadMob->GetGUID());
     SendLoot(Member, DeadMob->GetGUID());
     ASSERT_EQ(Looter->GetLootGUID(), DeadMob->GetGUID());
     ASSERT_EQ(Member->GetLootGUID(), DeadMob->GetGUID());
-    ASSERT_TRUE(Looter->HasUnitFlag(UNIT_FLAG_LOOTING));
 
-    // An item that is gone already doesn't close the window
-    DeadMob->loot.items[0].is_looted = true;
+    // Auto-loot asks for every item without waiting for an answer
     LootRefusedPacketCapture::Clear();
     SendAutostoreLootItem(Looter, 0);
-    EXPECT_EQ(Looter->GetLootGUID(), DeadMob->GetGUID());
-    EXPECT_TRUE(LootRefusedPacketCapture::ReleasesFor(Looter->GetSession()).empty());
-
-    LootRefusedPacketCapture::Clear();
     SendAutostoreLootItem(Looter, 1);
 
-    EXPECT_TRUE(Looter->GetLootGUID().IsEmpty());
-    EXPECT_FALSE(Looter->HasUnitFlag(UNIT_FLAG_LOOTING));
-    EXPECT_FALSE(DeadMob->loot.HasLooter(Looter->GetGUID()));
-    EXPECT_EQ(LootRefusedPacketCapture::ReleasesFor(Looter->GetSession()),
-              (std::vector<ObjectGuid>{ DeadMob->GetGUID() }));
+    EXPECT_EQ(Looter->GetItemCount(TEST_QUEST_LOOT_ITEM_ID), 0u);
+    EXPECT_EQ(Looter->GetItemCount(TEST_LOOT_ITEM_ID), 1u);
+    EXPECT_EQ(LootRefusedPacketCapture::RemovedSlotsFor(Looter->GetSession()), (std::vector<uint8>{ 0, 1 }));
+    EXPECT_TRUE(LootRefusedPacketCapture::ReleasesFor(Looter->GetSession()).empty());
+    EXPECT_EQ(Looter->GetLootGUID(), DeadMob->GetGUID());
 
-    // Other group members looting the same corpse keep their window and loot intact.
-    EXPECT_EQ(Member->GetLootGUID(), DeadMob->GetGUID());
-    EXPECT_TRUE(DeadMob->loot.HasLooter(Member->GetGUID()));
-    EXPECT_TRUE(LootRefusedPacketCapture::ReleasesFor(Member->GetSession()).empty());
+    // The refused item stays for the others
+    EXPECT_FALSE(DeadMob->loot.items[0].is_looted);
+    EXPECT_EQ(LootRefusedPacketCapture::RemovedSlotsFor(Member->GetSession()), (std::vector<uint8>{ 1 }));
     EXPECT_EQ(DeadMob->loot.gold, 50u);
 
-    // Reopening the corpse immediately must answer with SMSG_LOOT_RESPONSE without a stale release.
+    // An item that is gone already is not hidden again
     LootRefusedPacketCapture::Clear();
-    SendLoot(Looter, DeadMob->GetGUID());
-
-    EXPECT_EQ(Looter->GetLootGUID(), DeadMob->GetGUID());
-    EXPECT_TRUE(LootRefusedPacketCapture::ReleasesFor(Looter->GetSession()).empty());
-    EXPECT_EQ(LootRefusedPacketCapture::OpcodesFor(Looter->GetSession()),
-              (std::vector<uint16>{ SMSG_LOOT_RESPONSE }));
+    SendAutostoreLootItem(Looter, 1);
+    EXPECT_TRUE(LootRefusedPacketCapture::OpcodesFor(Looter->GetSession()).empty());
 }
 
 TEST_F(LootRefusedStateTest, StoreLootItemForUnrelatedLootDoesNotCloseOpenWindow)
