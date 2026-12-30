@@ -26,6 +26,7 @@
 #include "Opcodes.h"
 #include "Pet.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ReputationMgr.h"
 #include "ScriptMgr.h"
 #include "SpellInfo.h"
@@ -34,7 +35,10 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <utility>
 
 enum StableResultCode
 {
@@ -45,6 +49,160 @@ enum StableResultCode
     STABLE_SUCCESS_BUY_SLOT = 0x0A,                         // buy slot success
     STABLE_ERR_EXOTIC       = 0x0C,                         // "you are unable to control exotic creatures"
 };
+
+namespace
+{
+bool CanStableActivePet(Player const* player, PetStable const& petStable, bool allowEmpty)
+{
+    if (Pet const* pet = player->GetPet())
+        return pet->IsAlive() && !pet->isBeingLoaded() && pet->getPetType() == HUNTER_PET;
+
+    if (petStable.CurrentPet)
+    {
+        return petStable.UnslottedPets.empty() && petStable.CurrentPet->Health &&
+               petStable.CurrentPet->Type == HUNTER_PET;
+    }
+
+    if (petStable.UnslottedPets.size() == 1)
+        return petStable.UnslottedPets[0].Health && petStable.UnslottedPets[0].Type == HUNTER_PET;
+
+    return allowEmpty && petStable.UnslottedPets.empty();
+}
+
+void QueuePetSlotUpdate(uint32 ownerGuid, uint32 petNumber, PetSaveMode slot, CharacterDatabaseTransaction const& trans)
+{
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
+    stmt->SetData(0, uint8(slot));
+    stmt->SetData(1, ownerGuid);
+    stmt->SetData(2, petNumber);
+
+    if (trans)
+        trans->Append(stmt);
+    else
+        CharacterDatabase.Execute(stmt);
+}
+
+// Moves the active pet (summoned, away while the player is mounted, or dismissed) into petStable.CurrentPet
+// and saves it in targetSlot
+void StageActivePetForStable(Player* player, PetStable& petStable, PetSaveMode targetSlot,
+                             CharacterDatabaseTransaction const& trans)
+{
+    if (Pet* pet = player->GetPet())
+    {
+        player->RemovePet(pet, targetSlot);
+        return;
+    }
+
+    if (!petStable.CurrentPet && petStable.UnslottedPets.size() == 1)
+    {
+        petStable.CurrentPet = std::move(petStable.UnslottedPets.back());
+        petStable.UnslottedPets.pop_back();
+    }
+
+    if (petStable.CurrentPet)
+        QueuePetSlotUpdate(player->GetGUID().GetCounter(), petStable.CurrentPet->PetNumber, targetSlot, trans);
+}
+
+void UnstableOrSwapPet(WorldSession* session, Player* player, ObjectGuid npcGUID, uint32 petNumber)
+{
+    if (!player->IsAlive() || !session->CheckStableMaster(npcGUID))
+    {
+        session->SendStableResult(STABLE_ERR_STABLE);
+        return;
+    }
+
+    // remove fake death
+    if (player->HasUnitState(UNIT_STATE_DIED))
+        player->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
+
+    PetStable* petStable = player->GetPetStable();
+    if (!petStable)
+    {
+        session->SendStableResult(STABLE_ERR_STABLE);
+        return;
+    }
+
+    auto stabledPet = std::find_if(petStable->StabledPets.begin(), petStable->StabledPets.end(),
+        [petNumber](Optional<PetStable::PetInfo> const& pet)
+        {
+            return pet && pet->PetNumber == petNumber;
+        });
+
+    if (stabledPet == petStable->StabledPets.end())
+    {
+        session->SendStableResult(STABLE_ERR_STABLE);
+        return;
+    }
+
+    CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate((*stabledPet)->CreatureId);
+    if (!creatureInfo || !creatureInfo->IsTameable(player->CanTameExoticPets()))
+    {
+        // if problem in exotic pet
+        if (creatureInfo && creatureInfo->IsTameable(true))
+            session->SendStableResult(STABLE_ERR_EXOTIC);
+        else
+            session->SendStableResult(STABLE_ERR_STABLE);
+
+        return;
+    }
+
+    if (!CanStableActivePet(player, *petStable, true))
+    {
+        session->SendStableResult(STABLE_ERR_STABLE);
+        return;
+    }
+
+    PetSaveMode const targetSlot = static_cast<PetSaveMode>(PET_SAVE_FIRST_STABLE_SLOT +
+        std::distance(petStable->StabledPets.begin(), stabledPet));
+
+    // Mounted or in a vehicle: only change the slots, the new pet comes when the player dismounts or gets out
+    if (player->IsPetNeedBeTemporaryUnsummoned())
+    {
+        bool const twoDbUpdates = !player->GetPet() && (petStable->CurrentPet || !petStable->UnslottedPets.empty());
+        CharacterDatabaseTransaction trans = twoDbUpdates ? CharacterDatabase.BeginTransaction() : nullptr;
+
+        StageActivePetForStable(player, *petStable, targetSlot, trans);
+        std::swap(*stabledPet, petStable->CurrentPet);
+        QueuePetSlotUpdate(player->GetGUID().GetCounter(), petNumber, PET_SAVE_AS_CURRENT, trans);
+
+        if (trans)
+            CharacterDatabase.CommitTransaction(trans);
+
+        player->SetLastPetNumber(petNumber);
+        player->SetLastPetSpell(petStable->CurrentPet->CreatedBySpellId);
+        player->SetTemporaryUnsummonedPetNumber(petNumber);
+        session->SendStableResult(STABLE_SUCCESS_UNSTABLE);
+        return;
+    }
+
+    StageActivePetForStable(player, *petStable, targetSlot, nullptr);
+    player->SetTemporaryUnsummonedPetNumber(0);
+
+    Pet* newPet = new Pet(player, HUNTER_PET);
+    if (!newPet->LoadPetFromDB(player, 0, petNumber, false))
+    {
+        delete newPet;
+
+        if (petStable->CurrentPet)
+        {
+            uint32 const oldPetNumber = petStable->CurrentPet->PetNumber;
+            petStable->UnslottedPets.push_back(std::move(*petStable->CurrentPet));
+            petStable->CurrentPet.reset();
+
+            // The old pet was already saved in targetSlot
+            QueuePetSlotUpdate(player->GetGUID().GetCounter(), oldPetNumber, PET_SAVE_NOT_IN_SLOT, nullptr);
+        }
+
+        session->SendStableResult(STABLE_ERR_STABLE);
+    }
+    else
+    {
+        // update current pet slot in db immediately to maintain slot consistency, dismissed pet was already saved
+        QueuePetSlotUpdate(player->GetGUID().GetCounter(), petNumber, PET_SAVE_AS_CURRENT, nullptr);
+        session->SendStableResult(STABLE_SUCCESS_UNSTABLE);
+    }
+}
+}
 
 void WorldSession::HandleTabardVendorActivateOpcode(WorldPacket& recvData)
 {
@@ -283,7 +441,7 @@ void WorldSession::SendSpiritResurrect()
         GraveyardStruct const* ghostGrave = sGraveyard->GetClosestGraveyard(_player, _player->GetTeamId());
 
         if (corpseGrave != ghostGrave)
-            _player->TeleportTo(corpseGrave->Map, corpseGrave->x, corpseGrave->y, corpseGrave->z, _player->GetOrientation());
+            _player->GetMovementMgr().TeleportTo(corpseGrave->Map, corpseGrave->x, corpseGrave->y, corpseGrave->z, _player->GetOrientation());
         // or update at original position
         //else
         //    _player->UpdateObjectVisibility(); // xinef: not needed, called in ResurrectPlayer
@@ -347,10 +505,6 @@ void WorldSession::HandleListStabledPetsOpcode(WorldPacket& recvData)
     // remove fake death
     if (GetPlayer()->HasUnitState(UNIT_STATE_DIED))
         GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
-
-    // remove mounts this fix bug where getting pet from stable while mounted deletes pet.
-    if (GetPlayer()->IsMounted())
-        GetPlayer()->RemoveAurasByType(SPELL_AURA_MOUNTED);
 
     SendStablePet(npcGUID);
 }
@@ -452,11 +606,8 @@ void WorldSession::HandleStablePet(WorldPacket& recvData)
     if (!petStable)
         return;
 
-    Pet* pet = _player->GetPet();
-
     // can't place in stable dead pet
-    if ((pet && (!pet->IsAlive() || pet->getPetType() != HUNTER_PET))
-        || (!pet && (petStable->UnslottedPets.size() != 1 || !petStable->UnslottedPets[0].Health || petStable->UnslottedPets[0].Type != HUNTER_PET)))
+    if (!CanStableActivePet(_player, *petStable, false))
     {
         SendStableResult(STABLE_ERR_STABLE);
         return;
@@ -466,24 +617,11 @@ void WorldSession::HandleStablePet(WorldPacket& recvData)
     {
         if (!petStable->StabledPets[freeSlot])
         {
-            if (pet)
-            {
-                // stable summoned pet
-                _player->RemovePet(pet, PetSaveMode(PET_SAVE_FIRST_STABLE_SLOT + freeSlot));
-                std::swap(petStable->StabledPets[freeSlot], petStable->CurrentPet);
-                SendStableResult(STABLE_SUCCESS_STABLE);
-                return;
-            }
-
-            CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
-            stmt->SetData(0, PetSaveMode(PET_SAVE_FIRST_STABLE_SLOT + freeSlot));
-            stmt->SetData(1, _player->GetGUID().GetCounter());
-            stmt->SetData(2, petStable->UnslottedPets[0].PetNumber);
-            CharacterDatabase.Execute(stmt);
-
-            // stable unsummoned pet
-            petStable->StabledPets[freeSlot] = std::move(petStable->UnslottedPets.back());
-            petStable->UnslottedPets.pop_back();
+            PetSaveMode const targetSlot = static_cast<PetSaveMode>(PET_SAVE_FIRST_STABLE_SLOT + freeSlot);
+            StageActivePetForStable(_player, *petStable, targetSlot, nullptr);
+            std::swap(petStable->StabledPets[freeSlot], petStable->CurrentPet);
+            _player->SetTemporaryUnsummonedPetNumber(0);
+            _player->SetLastPetNumber(0);
             SendStableResult(STABLE_SUCCESS_STABLE);
             return;
         }
@@ -501,110 +639,7 @@ void WorldSession::HandleUnstablePet(WorldPacket& recvData)
 
     recvData >> npcGUID >> petnumber;
 
-    if (!CheckStableMaster(npcGUID))
-    {
-        SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    // remove fake death
-    if (GetPlayer()->HasUnitState(UNIT_STATE_DIED))
-        GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
-
-    PetStable* petStable = GetPlayer()->GetPetStable();
-    if (!petStable)
-    {
-        SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    auto stabledPet = std::find_if(petStable->StabledPets.begin(), petStable->StabledPets.end(), [petnumber](Optional<PetStable::PetInfo> const& pet)
-    {
-        return pet && pet->PetNumber == petnumber;
-    });
-
-    if (stabledPet == petStable->StabledPets.end())
-    {
-        SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate((*stabledPet)->CreatureId);
-    if (!creatureInfo || !creatureInfo->IsTameable(_player->CanTameExoticPets()))
-    {
-        // if problem in exotic pet
-        if (creatureInfo && creatureInfo->IsTameable(true))
-            SendStableResult(STABLE_ERR_EXOTIC);
-        else
-            SendStableResult(STABLE_ERR_STABLE);
-
-        return;
-    }
-
-    Pet* oldPet = _player->GetPet();
-    if (oldPet)
-    {
-        // try performing a swap, client sends this packet instead of swap when starting from stabled slot
-        if (!oldPet->IsAlive() || !oldPet->IsHunterPet())
-        {
-            SendStableResult(STABLE_ERR_STABLE);
-            return;
-        }
-
-        _player->RemovePet(oldPet, PetSaveMode(PET_SAVE_FIRST_STABLE_SLOT + std::distance(petStable->StabledPets.begin(), stabledPet)));
-    }
-    else if (petStable->UnslottedPets.size() == 1)
-    {
-        if (petStable->CurrentPet || !petStable->UnslottedPets[0].Health || petStable->UnslottedPets[0].Type != HUNTER_PET)
-        {
-            SendStableResult(STABLE_ERR_STABLE);
-            return;
-        }
-
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
-        stmt->SetData(0, PetSaveMode(PET_SAVE_FIRST_STABLE_SLOT + std::distance(petStable->StabledPets.begin(), stabledPet)));
-        stmt->SetData(1, _player->GetGUID().GetCounter());
-        stmt->SetData(2, petStable->UnslottedPets[0].PetNumber);
-        CharacterDatabase.Execute(stmt);
-
-        // move unsummoned pet into CurrentPet slot so that it gets moved into stable slot later
-        petStable->CurrentPet = std::move(petStable->UnslottedPets.back());
-        petStable->UnslottedPets.pop_back();
-    }
-    else if (petStable->CurrentPet || !petStable->UnslottedPets.empty())
-    {
-        SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    Pet* newPet = new Pet(_player, HUNTER_PET);
-    if (!newPet->LoadPetFromDB(_player, 0, petnumber, false))
-    {
-        delete newPet;
-
-        petStable->UnslottedPets.push_back(std::move(*petStable->CurrentPet));
-        petStable->CurrentPet.reset();
-
-        // update current pet slot in db immediately to maintain slot consistency, dismissed pet was already saved
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
-        stmt->SetData(0, PET_SAVE_NOT_IN_SLOT);
-        stmt->SetData(1, _player->GetGUID().GetCounter());
-        stmt->SetData(2, petnumber);
-        CharacterDatabase.Execute(stmt);
-
-        SendStableResult(STABLE_ERR_STABLE);
-    }
-    else
-    {
-        // update current pet slot in db immediately to maintain slot consistency, dismissed pet was already saved
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
-        stmt->SetData(0, PET_SAVE_AS_CURRENT);
-        stmt->SetData(1, _player->GetGUID().GetCounter());
-        stmt->SetData(2, petnumber);
-        CharacterDatabase.Execute(stmt);
-
-        SendStableResult(STABLE_SUCCESS_UNSTABLE);
-    }
+    UnstableOrSwapPet(this, _player, npcGUID, petnumber);
 }
 
 void WorldSession::HandleBuyStableSlot(WorldPacket& recvData)
@@ -655,109 +690,7 @@ void WorldSession::HandleStableSwapPet(WorldPacket& recvData)
 
     recvData >> npcGUID >> petId;
 
-    if (!CheckStableMaster(npcGUID))
-    {
-        SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    // remove fake death
-    if (GetPlayer()->HasUnitState(UNIT_STATE_DIED))
-        GetPlayer()->RemoveAurasByType(SPELL_AURA_FEIGN_DEATH);
-
-    PetStable* petStable = GetPlayer()->GetPetStable();
-    if (!petStable)
-    {
-        SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    // Find swapped pet slot in stable
-    auto stabledPet = std::find_if(petStable->StabledPets.begin(), petStable->StabledPets.end(), [petId](Optional<PetStable::PetInfo> const& pet)
-    {
-        return pet && pet->PetNumber == petId;
-    });
-
-    if (stabledPet == petStable->StabledPets.end())
-    {
-        SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate((*stabledPet)->CreatureId);
-    if (!creatureInfo || !creatureInfo->IsTameable(_player->CanTameExoticPets()))
-    {
-        // if problem in exotic pet
-        if (creatureInfo && creatureInfo->IsTameable(true))
-            SendStableResult(STABLE_ERR_EXOTIC);
-        else
-            SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    Pet* oldPet = _player->GetPet();
-    if (oldPet)
-    {
-        if (!oldPet->IsAlive() || !oldPet->IsHunterPet())
-        {
-            SendStableResult(STABLE_ERR_STABLE);
-            return;
-        }
-
-        _player->RemovePet(oldPet, PetSaveMode(PET_SAVE_FIRST_STABLE_SLOT + std::distance(petStable->StabledPets.begin(), stabledPet)));
-    }
-    else if (petStable->UnslottedPets.size() == 1)
-    {
-        if (petStable->CurrentPet || !petStable->UnslottedPets[0].Health || petStable->UnslottedPets[0].Type != HUNTER_PET)
-        {
-            SendStableResult(STABLE_ERR_STABLE);
-            return;
-        }
-
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
-        stmt->SetData(0, PetSaveMode(PET_SAVE_FIRST_STABLE_SLOT + std::distance(petStable->StabledPets.begin(), stabledPet)));
-        stmt->SetData(1, _player->GetGUID().GetCounter());
-        stmt->SetData(2, petStable->UnslottedPets[0].PetNumber);
-        CharacterDatabase.Execute(stmt);
-
-        // move unsummoned pet into CurrentPet slot so that it gets moved into stable slot later
-        petStable->CurrentPet = std::move(petStable->UnslottedPets.back());
-        petStable->UnslottedPets.pop_back();
-    }
-    else if (petStable->CurrentPet || !petStable->UnslottedPets.empty())
-    {
-        SendStableResult(STABLE_ERR_STABLE);
-        return;
-    }
-
-    // summon unstabled pet
-    Pet* newPet = new Pet(_player, HUNTER_PET);
-    if (!newPet->LoadPetFromDB(_player, 0, petId, false))
-    {
-        delete newPet;
-        SendStableResult(STABLE_ERR_STABLE);
-
-        petStable->UnslottedPets.push_back(std::move(*petStable->CurrentPet));
-        petStable->CurrentPet.reset();
-
-        // update current pet slot in db immediately to maintain slot consistency, dismissed pet was already saved
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
-        stmt->SetData(0, PET_SAVE_NOT_IN_SLOT);
-        stmt->SetData(1, _player->GetGUID().GetCounter());
-        stmt->SetData(2, petId);
-        CharacterDatabase.Execute(stmt);
-    }
-    else
-    {
-        // update current pet slot in db immediately to maintain slot consistency, dismissed pet was already saved
-        CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_CHAR_PET_SLOT_BY_ID);
-        stmt->SetData(0, PET_SAVE_AS_CURRENT);
-        stmt->SetData(1, _player->GetGUID().GetCounter());
-        stmt->SetData(2, petId);
-        CharacterDatabase.Execute(stmt);
-
-        SendStableResult(STABLE_SUCCESS_UNSTABLE);
-    }
+    UnstableOrSwapPet(this, _player, npcGUID, petId);
 }
 
 void WorldSession::HandleRepairItemOpcode(WorldPacket& recvData)

@@ -38,6 +38,7 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "TC9Sidecar.h"
@@ -1402,7 +1403,7 @@ void Group::GroupLoot(Loot* loot, WorldObject* pLootedObject)
                 r->totalPlayersRolling++;
 
                 RollVote vote = NOT_EMITED_YET;
-                if (!CanRollOnItem(*i, member, loot, itemSlot))
+                if (member->GetPassOnGroupLoot() || !CanRollOnItem(*i, member, loot, itemSlot))
                 {
                     vote = PASS;
                     ++r->totalPass;
@@ -1710,20 +1711,37 @@ void Group::RemovePlayerFromRolls(ObjectGuid guid)
             continue;
         }
 
-        if (itr2->second == GREED || itr2->second == DISENCHANT)
-            --roll->totalGreed;
-        else if (itr2->second == NEED)
-            --roll->totalNeed;
-        else if (itr2->second == PASS)
-            --roll->totalPass;
-
-        if (itr2->second != NOT_VALID)
-            --roll->totalPlayersRolling;
-
-        roll->playerVote.erase(itr2);
-
         Loot* loot = roll->getLoot();
         bool const hasItems = loot && (!loot->items.empty() || !loot->quest_items.empty());
+
+        // Keep the leaver in the roll as passed so the end of the roll still reaches them
+        switch (itr2->second)
+        {
+            case NOT_EMITED_YET:
+                itr2->second = PASS;
+                ++roll->totalPass;
+                if (hasItems)
+                    SendLootRoll(roll->lootedGUID, guid, 128, ROLL_PASS, *roll);
+
+                break;
+            case NEED:
+                --roll->totalNeed;
+                itr2->second = PASS;
+                ++roll->totalPass;
+                break;
+            case GREED:
+            case DISENCHANT:
+                --roll->totalGreed;
+                itr2->second = PASS;
+                ++roll->totalPass;
+                break;
+            case PASS:
+                break;
+            case NOT_VALID:
+                ++it;
+                continue;
+        }
+
         if (!loot || (hasItems && roll->totalPass + roll->totalNeed + roll->totalGreed >= roll->totalPlayersRolling))
         {
             CountTheRoll(it);
@@ -2703,7 +2721,7 @@ void Group::ResetInstances(uint8 method, bool isRaid, Player* leader)
     {
         for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
             if (Player* member = itr->GetSource())
-                member->CancelSummonTo(save->GetMapId(), save->GetInstanceId());
+                member->GetMovementMgr().CancelSummonTo(save->GetMapId(), save->GetInstanceId());
     };
 
     switch (method)

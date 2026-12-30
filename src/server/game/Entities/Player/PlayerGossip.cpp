@@ -312,6 +312,8 @@ void Player::OnGossipSelect(WorldObject* source, uint32 gossipListId, uint32 men
                 PrepareGossipMenu(source, menuItemData->GossipActionMenuId);
                 SendPreparedGossip(source);
             }
+            else if (!gossipMenu.GetSenderGUID().IsEmpty())
+                PlayerTalkClass->SendCloseGossip();
 
             break;
         }

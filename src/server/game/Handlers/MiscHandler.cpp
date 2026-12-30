@@ -48,6 +48,7 @@
 #include "Pet.h"
 #include "PetPackets.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
@@ -192,13 +193,18 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         _player->PlayerTalkClass->SendCloseGossip();
         return;
     }
+    uint32 const gossipSendCount = _player->PlayerTalkClass->GetGossipSendCount();
+
     if (!code.empty())
     {
         if (unit)
         {
             unit->AI()->sGossipSelectCode(_player, menuId, gossipListId, code.c_str());
             if (!sScriptMgr->OnGossipSelectCode(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId), code.c_str()))
-                _player->OnGossipSelect(unit, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(unit, gossipListId, menuId);
+            }
         }
         else if (go)
         {
@@ -220,13 +226,19 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPacket& recv_data)
         {
             unit->AI()->sGossipSelect(_player, menuId, gossipListId);
             if (!sScriptMgr->OnGossipSelect(_player, unit, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)))
-                _player->OnGossipSelect(unit, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(unit, gossipListId, menuId);
+            }
         }
         else if (go)
         {
             go->AI()->GossipSelect(_player, menuId, gossipListId);
             if (!sScriptMgr->OnGossipSelect(_player, go, _player->PlayerTalkClass->GetGossipOptionSender(gossipListId), _player->PlayerTalkClass->GetGossipOptionAction(gossipListId)))
-                _player->OnGossipSelect(go, gossipListId, menuId);
+            {
+                if (_player->PlayerTalkClass->GetGossipSendCount() == gossipSendCount)
+                    _player->OnGossipSelect(go, gossipListId, menuId);
+            }
         }
         else if (item)
         {
@@ -865,11 +877,11 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPacket& recv_data)
 
         if (Group* group = player->GetGroup())
             if (group->isLFGGroup() && player->GetMap()->IsDungeon())
-                teleported = player->TeleportToEntryPoint();
+                teleported = player->GetMovementMgr().TeleportToEntryPoint();
     }
 
     if (!teleported)
-        player->TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, at->target_Orientation, TELE_TO_NOT_LEAVE_TRANSPORT);
+        player->GetMovementMgr().TeleportTo(at->target_mapId, at->target_X, at->target_Y, at->target_Z, at->target_Orientation, TELE_TO_NOT_LEAVE_TRANSPORT);
 }
 
 void WorldSession::HandleUpdateAccountData(WorldPacket& recv_data)
@@ -1140,7 +1152,7 @@ void WorldSession::HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport& 
         packet.PositionX, packet.PositionY, packet.PositionZ, packet.Orientation);
 
     if (HasPermission(rbac::RBAC_PERM_OPCODE_WORLD_TELEPORT))
-        GetPlayer()->TeleportTo(packet.MapID, packet.PositionX, packet.PositionY, packet.PositionZ, packet.Orientation);
+        GetPlayer()->GetMovementMgr().TeleportTo(packet.MapID, packet.PositionX, packet.PositionY, packet.PositionZ, packet.Orientation);
     else
         ChatHandler(this).SendNotification(LANG_PERMISSION_DENIED);
 }
@@ -1602,7 +1614,7 @@ void WorldSession::ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficu
         oldMap->AfterPlayerUnlinkFromMap();
         p->SetMap(homeMap0);
         p->Relocate(0.0f, 0.0f, 0.0f, 0.0f);
-        if (!p->TeleportTo(MAP_NORTHREND, 5790.20f, 2071.36f, 636.07f, 3.60f))
+        if (!p->GetMovementMgr().TeleportTo(MAP_NORTHREND, 5790.20f, 2071.36f, 636.07f, 3.60f))
             p->GetSession()->KickPlayer("HandleSetRaidDifficultyOpcode 1");
     }
 
@@ -1642,8 +1654,8 @@ void WorldSession::ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficu
     for (std::map<Player*, Position>::iterator itr = playerTeleport.begin(); itr != playerTeleport.end(); ++itr)
     {
         itr->first->SetRaidDifficulty(newDifficulty); // needed for teleport not to fail
-        if (!itr->first->TeleportTo(*(foundMaps.begin()), itr->second.GetPositionX(), itr->second.GetPositionY(),
-                                    itr->second.GetPositionZ(), itr->second.GetOrientation()))
+        if (!itr->first->GetMovementMgr().TeleportTo(*(foundMaps.begin()), itr->second.GetPositionX(), itr->second.GetPositionY(),
+                                                     itr->second.GetPositionZ(), itr->second.GetOrientation()))
             itr->first->GetSession()->KickPlayer("HandleSetRaidDifficultyOpcode 2");
     }
 }
@@ -1739,12 +1751,12 @@ void WorldSession::HandleMoveFlagChangeOpcode(WorldPacket& recv_data)
         recv_data >> isApplied;
 
     // old map - async processing, ignore
-    if (counter <= _player->GetMapChangeOrderCounter())
+    if (counter <= _player->GetMovementMgr().GetMapChangeOrderCounter())
         return;
 
     // Before the movement is processed: an ack whose movement is ignored still answers its change
-    if (_player->GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
-        _player->SetPendingFlightChange(false);
+    if (_player->GetMovementMgr().GetPendingFlightChange() == counter && opcode == CMSG_MOVE_SET_CAN_FLY_ACK)
+        _player->GetMovementMgr().SetPendingFlightChange(false);
 
     Opcodes response;
     uint32 ackFlag;
@@ -1939,7 +1951,7 @@ void WorldSession::HandleHearthAndResurrect(WorldPacket& /*recv_data*/)
     _player->BuildPlayerRepop();
     _player->ResurrectPlayer(1.0f);
     _player->SpawnCorpseBones();
-    _player->TeleportTo(_player->m_homebindMapId, _player->m_homebindX, _player->m_homebindY, _player->m_homebindZ, _player->GetOrientation());
+    _player->GetMovementMgr().TeleportTo(_player->m_homebindMapId, _player->m_homebindX, _player->m_homebindY, _player->m_homebindZ, _player->GetOrientation());
 }
 
 void WorldSession::HandleInstanceLockResponse(WorldPackets::Instance::InstanceLockResponse& packet)

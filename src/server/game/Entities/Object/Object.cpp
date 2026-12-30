@@ -42,6 +42,7 @@
 #include "SharedDefines.h"
 #include "Spell.h"
 #include "SpellAuraEffects.h"
+#include "SpellBatching.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
 #include "StringConvert.h"
@@ -1340,7 +1341,11 @@ void WorldObject::RemoveFromWorld()
 
     RemoveFromMapVisibilityOverrideContainers();
 
-    DestroyForVisiblePlayers();
+    bool onDeath = false;
+    if (Creature const* creature = ToCreature())
+        onDeath = creature->IsRemovedAsDead();
+
+    DestroyForVisiblePlayers(onDeath);
 
     GetObjectVisibilityContainer().CleanVisibilityReferences();
 
@@ -3184,7 +3189,7 @@ void WorldObject::PlayRadiusMusic(uint32 music_id, float radius)
 }
 
 // Removes us from visibility for all players who are currently able to see us
-void WorldObject::DestroyForVisiblePlayers()
+void WorldObject::DestroyForVisiblePlayers(bool onDeath)
 {
     if (!IsInWorld())
         return;
@@ -3194,7 +3199,7 @@ void WorldObject::DestroyForVisiblePlayers()
     {
         Player* player = itr->second;
 
-        DestroyForPlayer(player);
+        DestroyForPlayer(player, onDeath);
 
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);
@@ -4009,29 +4014,11 @@ void WorldObject::SendTriggeredSpellMiss(Unit* target, uint32 spellID, SpellMiss
 
 void WorldObject::SendSpellNonMeleeDamageLog(Unit* target, SpellInfo const* spellInfo, uint32 damage, SpellSchoolMask schoolMask, uint32 absorb, uint32 resist)
 {
-    // in cheat mode swap absorb with damage, this way damage stays visible while the hp bar will not drop
-    if (target->IsPlayer() && target->ToPlayer()->GetCommandStatus(CHEAT_GOD))
-    {
-        absorb = damage;
-        damage = 0;
-    }
-
-    WorldPacket data(SMSG_SPELLNONMELEEDAMAGELOG, (16 + 4 + 4 + 4 + 1 + 4 + 4 + 1 + 1 + 4 + 4 + 1));
-    data << target->GetPackGUID();
-    data << GetPackGUID();
-    data << uint32(spellInfo->Id);
-    data << uint32(damage);
-    int32 overkill = int32(damage) - int32(target->GetHealth());
-    data << uint32(overkill > 0 ? overkill : 0);
-    data << uint8(schoolMask);
-    data << uint32(absorb);
-    data << uint32(resist);
-    data << uint8(0);  // periodic
-    data << uint8(0);  // unused
-    data << uint32(0); // blocked
-    data << uint32(0); // HitInfo
-    data << uint8(0);  // debug flags
-    SendMessageToSet(&data, true);
+    SpellNonMeleeDamage log(ToUnit(), target, spellInfo, schoolMask);
+    log.damage = damage;
+    log.absorb = absorb;
+    log.resist = resist;
+    Unit::SendSpellNonMeleeDamageLog(&log, GetGUID());
 }
 
 FactionTemplateEntry const* WorldObject::GetFactionTemplateEntry() const
@@ -4223,12 +4210,12 @@ Unit* WorldObject::GetMagicHitRedirectTarget(Unit* victim, SpellInfo const* spel
                     && IsValidAttackTarget(magnet, spellInfo))
             {
                 // Flight time is unavailable during target selection, so use a short queue delay for the charge drop.
-                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect),
-                    magnet->m_Events.CalculateQueueTime(100));
+                // With spell batching it drops on the batch boundary: every spell redirected in that batch is grounded.
+                uint64 queueTime = SpellBatching::CalculateEventTime(magnet->m_Events, 100);
+                magnet->m_Events.AddEvent(new RedirectSpellEvent(*magnet, victim->GetGUID(), auraEffect), queueTime);
 
                 if (magnet->IsTotem())
                 {
-                    uint64 queueTime = magnet->m_Events.CalculateQueueTime(100);
                     if (spellInfo->Speed > 0.0f) // a bit later than the hit, the missile doesn't hit a dead totem
                         queueTime = magnet->m_Events.CalculateTime(
                             Spell::CalculateMissileFlightTime(GetExactDist(magnet), spellInfo->Speed) + 100);

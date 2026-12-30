@@ -19,6 +19,7 @@
 #include "BattlegroundAV.h"
 #include "Chat.h"
 #include "GameObjectAI.h"
+#include "GossipDef.h"
 #include "Group.h"
 #include "Language.h"
 #include "Log.h"
@@ -33,6 +34,18 @@
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+
+namespace
+{
+void SendQuestGiverQuestWindow(Player* player, Quest const* quest, ObjectGuid guid)
+{
+    if (quest->IsAutoComplete() || !quest->GetQuestMethod())
+        player->PlayerTalkClass->SendQuestGiverRequestItems(
+            quest, guid, player->CanCompleteRepeatableQuest(quest), true);
+    else
+        player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, guid, true);
+}
+}
 
 void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPacket& recvData)
 {
@@ -53,7 +66,7 @@ void WorldSession::HandleQuestgiverStatusQueryOpcode(WorldPacket& recvData)
         case TYPEID_UNIT:
         {
             LOG_DEBUG("network", "WORLD: Received CMSG_QUESTGIVER_STATUS_QUERY for npc {}", guid.ToString());
-            if (!questGiver->ToCreature()->IsHostileTo(_player)) // do not show quest status to enemies
+            if (questGiver->ToCreature()->GetReactionTo(_player) > REP_UNFRIENDLY)
                 questStatus = _player->GetQuestDialogStatus(questGiver);
             break;
         }
@@ -237,10 +250,7 @@ void WorldSession::HandleQuestgiverQueryQuestOpcode(WorldPacket& recvData)
         if (quest->IsAutoAccept() && object->hasQuest(questId) && _player->CanAddQuest(quest, true))
             _player->AddQuestAndCheckCompletion(quest, object);
 
-        if (quest->IsAutoComplete() || !quest->GetQuestMethod())
-            _player->PlayerTalkClass->SendQuestGiverRequestItems(quest, object->GetGUID(), _player->CanCompleteRepeatableQuest(quest), true);
-        else
-            _player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, object->GetGUID(), true);
+        SendQuestGiverQuestWindow(_player, quest, object->GetGUID());
     }
 }
 
@@ -332,7 +342,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                             break;
                                         }
                                     }
-                                    _player->PlayerTalkClass->SendQuestGiverQuestDetails(nextQuest, guid, true);
+                                    SendQuestGiverQuestWindow(_player, nextQuest, guid);
                                 }
                             }
 
@@ -353,7 +363,7 @@ void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
                                     if (nextQuest->IsAutoAccept() && _player->CanAddQuest(nextQuest, true))
                                         _player->AddQuestAndCheckCompletion(nextQuest, object);
 
-                                    _player->PlayerTalkClass->SendQuestGiverQuestDetails(nextQuest, guid, true);
+                                    SendQuestGiverQuestWindow(_player, nextQuest, guid);
                                 }
                             }
 
@@ -625,11 +635,18 @@ void WorldSession::HandlePushQuestToParty(WorldPackets::Quest::PushQuestToParty&
 
                 _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_SHARING_QUEST);
 
-                if (quest->IsAutoAccept() && player->CanAddQuest(quest, true) && player->CanTakeQuest(quest, true))
-                    player->AddQuestAndCheckCompletion(quest, _player);
-
                 if (quest->IsAutoComplete() || !quest->GetQuestMethod())
                     player->PlayerTalkClass->SendQuestGiverRequestItems(quest, _player->GetGUID(), player->CanCompleteRepeatableQuest(quest), true);
+                else if (quest->IsAutoAccept())
+                {
+                    if (player->CanAddQuest(quest, true))
+                    {
+                        player->PlayerTalkClass->SendQuestGiverQuestDetails(quest, player->GetGUID(), true,
+                            _player->GetGUID());
+                        player->AddQuestAndCheckCompletion(quest, _player);
+                        _player->SendPushToPartyResponse(player, QUEST_PARTY_MSG_ACCEPT_QUEST);
+                    }
+                }
                 else
                 {
                     player->SetDivider(_player->GetGUID());

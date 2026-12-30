@@ -25,6 +25,7 @@
 #include "MoveSplineInit.h"
 #include "ObjectMgr.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "SmartScriptMgr.h"
 #include "Spell.h"
 #include "Transport.h"
@@ -714,7 +715,7 @@ void FlightPathMovementGenerator::DoFinalize(Player* player)
         player->StopMoving();
 
         // When the player reaches the last flight point, teleport to destination taxi node location
-        player->SetFallInformation(GameTime::GetGameTime().count(), player->GetPositionZ());
+        player->GetMovementMgr().SetFallInformation(GameTime::GetGameTime().count(), player->GetPositionZ());
     }
 
     player->RemovePlayerFlag(PLAYER_FLAGS_TAXI_BENCHMARK);
@@ -825,7 +826,7 @@ void FlightPathMovementGenerator::DoEventIfAny(Player* player, TaxiPathNodeEntry
     if (uint32 eventid = departure ? node->departureEventID : node->arrivalEventID)
     {
         LOG_DEBUG("maps.script", "Taxi {} event {} of node {} of path {} for player {}", departure ? "departure" : "arrival", eventid, node->index, node->path, player->GetName());
-        player->GetMap()->ScriptsStart(sEventScripts, eventid, player, player);
+        player->GetMap()->TriggerEvent(eventid, player, player);
     }
 }
 
