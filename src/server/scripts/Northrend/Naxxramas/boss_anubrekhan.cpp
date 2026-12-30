@@ -185,7 +185,7 @@ struct boss_anubrekhan : public BossAI
                 SummonCorpseScarabs();
         }, 60s, 100s);
 
-        ScheduleTimedEvent(70s, 2min, [&] {
+        ScheduleTimedEvent(90s, 2min, [&] {
             Talk(EMOTE_LOCUST);
             DoCastSelf(SPELL_LOCUST_SWARM);
 
