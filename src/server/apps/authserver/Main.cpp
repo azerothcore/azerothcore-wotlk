@@ -141,7 +141,7 @@ int main(int argc, char** argv)
 
     std::shared_ptr<void> sRealmListHandle(nullptr, [](void*) { sRealmList->Close(); });
 
-    if (sRealmList->GetRealms().empty())
+    if (sRealmList->GetRealms()->empty())
     {
         LOG_ERROR("server.authserver", "No valid realms specified. Possible reasons:");
         LOG_ERROR("server.authserver", "- the realmlist table of the auth database is empty");
