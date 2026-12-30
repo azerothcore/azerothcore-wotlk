@@ -27,7 +27,6 @@
 #include "MiscPackets.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
-#include "Pet.h"
 #include "Player.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
@@ -1002,7 +1001,7 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
     if (mask & GROUP_UPDATE_FLAG_AURAS)
         player->SetSentPartyAuras(WritePartyMemberAuraChanges(*data, player, player->GetSentPartyAuras()));
 
-    Pet* pet = player->GetPet();
+    Unit* pet = player->GetGroupPet();
     if (mask & GROUP_UPDATE_FLAG_PET_GUID)
     {
         if (pet)
@@ -1043,34 +1042,20 @@ void WorldSession::BuildPartyMemberStatsChangedPacket(Player* player, WorldPacke
             *data << uint32(0);
     }
 
+    Powers const petPowerType = pet ? pet->getPowerType() : POWER_MANA;
     if (mask & GROUP_UPDATE_FLAG_PET_POWER_TYPE)
-    {
-        if (pet)
-            *data << uint8(pet->getPowerType());
-        else
-            *data << uint8(0);
-    }
+        *data << uint8(petPowerType);
 
     if (mask & GROUP_UPDATE_FLAG_PET_CUR_POWER)
-    {
-        if (pet)
-            *data << uint16(pet->GetPower(pet->getPowerType()));
-        else
-            *data << uint16(0);
-    }
+        *data << uint16(pet && petPowerType < MAX_POWERS ? pet->GetPower(petPowerType) : 0);
 
     if (mask & GROUP_UPDATE_FLAG_PET_MAX_POWER)
-    {
-        if (pet)
-            *data << uint16(pet->GetMaxPower(pet->getPowerType()));
-        else
-            *data << uint16(0);
-    }
+        *data << uint16(pet && petPowerType < MAX_POWERS ? pet->GetMaxPower(petPowerType) : 0);
 
     if (mask & GROUP_UPDATE_FLAG_PET_AURAS)
     {
         if (pet)
-            pet->SetSentPartyAuras(WritePartyMemberAuraChanges(*data, pet, pet->GetSentPartyAuras()));
+            player->SetSentPartyPetAuras(WritePartyMemberAuraChanges(*data, pet, player->GetSentPartyPetAuras()));
         else
             *data << uint64(0);
     }
@@ -1086,8 +1071,12 @@ void Group::SyncSentPartyAuras(Player* player)
         player->SetSentPartyAuras(BuildPartyMemberAuraList(player));
 
     if (mask & GROUP_UPDATE_FLAG_PET_AURAS)
-        if (Pet* pet = player->GetPet())
-            pet->SetSentPartyAuras(BuildPartyMemberAuraList(pet));
+    {
+        if (Unit* pet = player->GetGroupPet())
+            player->SetSentPartyPetAuras(BuildPartyMemberAuraList(pet));
+        else
+            player->ResetSentPartyPetAuras();
+    }
 }
 
 /*this procedure handles clients CMSG_REQUEST_PARTY_MEMBER_STATS request*/
@@ -1108,7 +1097,7 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
         return;
     }
 
-    Pet* pet = player->GetPet();
+    Unit* pet = player->GetGroupPet();
     Powers powerType = player->getPowerType();
 
     WorldPacket data(SMSG_PARTY_MEMBER_STATS_FULL, 4 + 2 + 2 + 2 + 1 + 2 * 6 + 8 + 1 + 8);
@@ -1163,14 +1152,15 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_MAX_HP))
         data << uint32(pet->GetMaxHealth());
 
+    Powers const petPowerType = pet ? pet->getPowerType() : POWER_MANA;
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_POWER_TYPE))
-        data << (uint8)pet->getPowerType();
+        data << uint8(petPowerType);
 
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_CUR_POWER))
-        data << uint16(pet->GetPower(pet->getPowerType()));
+        data << uint16(petPowerType < MAX_POWERS ? pet->GetPower(petPowerType) : 0);
 
     if (pet && (updateFlags & GROUP_UPDATE_FLAG_PET_MAX_POWER))
-        data << uint16(pet->GetMaxPower(pet->getPowerType()));
+        data << uint16(petPowerType < MAX_POWERS ? pet->GetMaxPower(petPowerType) : 0);
 
     PartyMemberAuraList petAuras;
     if (pet)
@@ -1192,10 +1182,10 @@ void WorldSession::HandleRequestPartyMemberStatsOpcode(WorldPacket& recvData)
 
     if (pet)
     {
-        PartyMemberAuraList petSent = pet->GetSentPartyAuras();
+        PartyMemberAuraList petSent = player->GetSentPartyPetAuras();
         if (MarkUnsyncedPartyMemberAuras(petSent, petAuras))
         {
-            pet->SetSentPartyAuras(petSent);
+            player->SetSentPartyPetAuras(petSent);
             player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_AURAS);
         }
     }

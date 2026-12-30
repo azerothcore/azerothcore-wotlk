@@ -1332,6 +1332,8 @@ public:
 
     [[nodiscard]] Unit* GetCharmer() const;
     [[nodiscard]] Unit* GetCharm() const;
+    // For the group of every player whose party frame shows this unit as the pet
+    void SetGroupPetUpdateFlag(uint32 flag) const;
     [[nodiscard]] Unit* GetCharmerOrOwner() const { return GetCharmerGUID() ? GetCharmer() : GetOwner(); }
     [[nodiscard]] Unit* GetCharmerOrOwnerOrSelf() const
     {

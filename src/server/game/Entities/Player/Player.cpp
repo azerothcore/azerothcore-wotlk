@@ -237,6 +237,7 @@ Player::Player(WorldSession* session): Unit(), m_mover(this), _cinematicMgr(*thi
     m_groupUpdateMask = 0;
     m_auraRaidUpdateMask = 0;
     ResetSentPartyAuras();
+    ResetSentPartyPetAuras();
     m_bPassOnGroupLoot = false;
 
     m_GuildIdInvited = 0;
@@ -9618,6 +9619,24 @@ Pet* Player::GetPet() const
     return nullptr;
 }
 
+Unit* Player::GetGroupPet() const
+{
+    if (!IsInWorld())
+        return nullptr;
+
+    if (Unit* charm = GetCharm())
+        return charm;
+
+    return GetPet();
+}
+
+void Player::ResendGroupPet()
+{
+    ResetSentPartyPetAuras();
+    if (GetGroup())
+        SetGroupUpdateFlag(GROUP_UPDATE_PET);
+}
+
 Pet* Player::SummonPet(uint32 entry, float x, float y, float z, float ang, PetType petType, Milliseconds duration /*= 0ms*/, uint32 healthPct /*= 0*/)
 {
     PetStable& petStable = GetOrInitPetStable();
@@ -9835,9 +9854,6 @@ void Player::RemovePet(Pet* pet, PetSaveMode mode, bool returnreagent)
             WorldPacket data(SMSG_PET_SPELLS, 8);
             data << uint64(0);
             SendDirectMessage(&data);
-
-            if (GetGroup())
-                SetGroupUpdateFlag(GROUP_UPDATE_PET);
         }
 
         if (NeedSendSpectatorData() && pet->GetCreatureTemplate()->family)
@@ -13956,9 +13972,7 @@ void Player::RemoveFromBattlegroundOrBattlefieldRaid()
 void Player::ResendPartyAuras()
 {
     ResetSentPartyAuras();
-    if (Pet* pet = GetPet())
-        pet->ResetSentPartyAuras();
-
+    ResetSentPartyPetAuras();
     SetGroupUpdateFlag(GROUP_UPDATE_FLAG_AURAS | GROUP_UPDATE_FLAG_PET_AURAS);
 }
 

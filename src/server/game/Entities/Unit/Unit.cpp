@@ -7471,20 +7471,11 @@ void Unit::setPowerType(Powers new_powertype)
 {
     SetByteValue(UNIT_FIELD_BYTES_0, 3, new_powertype);
 
-    if (IsPlayer())
-    {
-        if (ToPlayer()->GetGroup())
-            ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_POWER_TYPE);
-    }
-    else if (Pet* pet = ToCreature()->ToPet())
-    {
-        if (pet->isControlled())
-        {
-            Unit* owner = GetOwner();
-            if (owner && (owner->IsPlayer()) && owner->ToPlayer()->GetGroup())
-                owner->ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_POWER_TYPE);
-        }
-    }
+    if (Player* player = ToPlayer())
+        if (player->GetGroup())
+            player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_POWER_TYPE);
+
+    SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_POWER_TYPE);
 
     float powerMultiplier = 1.0f;
     if (!IsPet())
@@ -8328,6 +8319,24 @@ Unit* Unit::GetCharm() const
     return nullptr;
 }
 
+void Unit::SetGroupPetUpdateFlag(uint32 flag) const
+{
+    if (!IsInWorld())
+        return;
+
+    auto setFlag = [this, flag](Player* player)
+    {
+        if (player && player->GetGroup() && player->GetGroupPet() == this)
+            player->SetGroupUpdateFlag(flag);
+    };
+
+    if (GetCharmerGUID().IsPlayer())
+        setFlag(ObjectAccessor::GetPlayer(*this, GetCharmerGUID()));
+
+    if (IsPet() && static_cast<Pet const*>(this)->isControlled())
+        setFlag(static_cast<Pet const*>(this)->GetOwner());
+}
+
 void Unit::SetPvP(bool state)
 {
     bool const wasPvP = IsPvP();
@@ -8416,6 +8425,11 @@ void Unit::SetMinion(Minion* minion, bool apply)
                 SetPetGUID(minion->GetGUID());
                 SetMinionGUID(ObjectGuid::Empty);
             }
+
+            if (Player* player = ToPlayer())
+                if (minion->IsPet() && static_cast<Pet const*>(minion)->isControlled() &&
+                    GetPetGUID() == minion->GetGUID() && !GetCharmGUID())
+                    player->ResendGroupPet();
         }
 
         if (minion->HasUnitTypeMask(UNIT_MASK_CONTROLLABLE_GUARDIAN))
@@ -8479,7 +8493,12 @@ void Unit::SetMinion(Minion* minion, bool apply)
         if (minion->IsGuardianPet())
         {
             if (GetPetGUID() == minion->GetGUID())
+            {
                 SetPetGUID(ObjectGuid::Empty);
+                if (Player* player = ToPlayer())
+                    if (minion->IsPet() && static_cast<Pet const*>(minion)->isControlled() && !GetCharmGUID())
+                        player->ResendGroupPet();
+            }
         }
 
         if (IsPlayer())
@@ -8582,7 +8601,7 @@ void Unit::SetCharm(Unit* charm, bool apply)
 {
     if (apply)
     {
-        if (IsPlayer())
+        if (Player* player = ToPlayer())
         {
             if (!AddGuidValue(UNIT_FIELD_CHARM, charm->GetGUID()))
                 LOG_FATAL("entities.unit", "Player {} is trying to charm unit {}, but it already has a charmed unit {}", GetName(), charm->GetEntry(), GetCharmGUID().ToString());
@@ -8590,6 +8609,8 @@ void Unit::SetCharm(Unit* charm, bool apply)
             charm->m_ControlledByPlayer = true;
             /// @todo: maybe we can use this flag to check if controlled by player
             charm->SetUnitFlag(UNIT_FLAG_PLAYER_CONTROLLED);
+
+            player->ResendGroupPet();
         }
         else
         {
@@ -8622,10 +8643,12 @@ void Unit::SetCharm(Unit* charm, bool apply)
     {
         charm->ClearUnitState(UNIT_STATE_CHARMED);
 
-        if (IsPlayer())
+        if (Player* player = ToPlayer())
         {
             if (!RemoveGuidValue(UNIT_FIELD_CHARM, charm->GetGUID()))
                 LOG_FATAL("entities.unit", "Player {} is trying to uncharm unit {}, but it has another charmed unit {}", GetName(), charm->GetEntry(), GetCharmGUID().ToString());
+
+            player->ResendGroupPet();
         }
 
         if (!charm->RemoveGuidValue(UNIT_FIELD_CHARMEDBY, GetGUID()))
@@ -12942,18 +12965,13 @@ void Unit::SetHealth(uint32 val)
     else if (Pet* pet = ToCreature()->ToPet())
     {
         if (pet->isControlled())
-        {
             if (Unit* owner = GetOwner())
                 if (Player* player = owner->ToPlayer())
-                {
                     if (player->NeedSendSpectatorData() && pet->GetCreatureTemplate()->family)
                         ArenaSpectator::SendCommand_UInt32Value(player->FindMap(), player->GetGUID(), "PHP", (uint32)pet->GetHealthPct());
-
-                    if (player->GetGroup())
-                        player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_CUR_HP);
-                }
-        }
     }
+
+    SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_CUR_HP);
 }
 
 void Unit::SetMaxHealth(uint32 val)
@@ -12977,18 +12995,13 @@ void Unit::SetMaxHealth(uint32 val)
     else if (Pet* pet = ToCreature()->ToPet())
     {
         if (pet->isControlled())
-        {
             if (Unit* owner = GetOwner())
                 if (Player* player = owner->ToPlayer())
-                {
                     if (player->NeedSendSpectatorData() && pet->GetCreatureTemplate()->family)
                         ArenaSpectator::SendCommand_UInt32Value(player->FindMap(), player->GetGUID(), "PHP", (uint32)pet->GetHealthPct());
-
-                    if (player->GetGroup())
-                        player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_MAX_HP);
-                }
-        }
     }
+
+    SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_MAX_HP);
 
     if (val < health)
         SetHealth(val);
@@ -13032,17 +13045,13 @@ void Unit::SetPower(Powers power, uint32 val, bool withPowerUpdate /*= true*/, b
     }
     else if (Pet* pet = ToCreature()->ToPet())
     {
-        if (pet->isControlled())
-        {
-            Unit* owner = GetOwner();
-            if (owner && (owner->IsPlayer()) && owner->ToPlayer()->GetGroup())
-                owner->ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_CUR_POWER);
-        }
-
         // Update the pet's character sheet with happiness damage bonus
         if (pet->getPetType() == HUNTER_PET && power == POWER_HAPPINESS)
             pet->UpdateDamagePhysical(BASE_ATTACK);
     }
+
+    if (getPowerType() == power)
+        SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_CUR_POWER);
 }
 
 void Unit::SetMaxPower(Powers power, uint32 val)
@@ -13060,15 +13069,9 @@ void Unit::SetMaxPower(Powers power, uint32 val)
         if (player->GetGroup())
             player->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_MAX_POWER);
     }
-    else if (Pet* pet = ToCreature()->ToPet())
-    {
-        if (pet->isControlled())
-        {
-            Unit* owner = GetOwner();
-            if (owner && (owner->IsPlayer()) && owner->ToPlayer()->GetGroup())
-                owner->ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_MAX_POWER);
-        }
-    }
+
+    if (getPowerType() == power)
+        SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_MAX_POWER);
 
     if (val < cur_power)
         SetPower(power, val);
@@ -13773,6 +13776,8 @@ void Unit::SetDisplayId(uint32 modelId, std::optional<float> displayScale /*= {}
     _displayScale = displayScale;
     RecalculateObjectScale();
 
+    SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_MODEL_ID);
+
     sScriptMgr->OnDisplayIdChange(this, modelId);
 }
 
@@ -14186,6 +14191,7 @@ void Unit::UpdateAuraForGroup(uint8 slot)
 {
     if (slot >= MAX_AURAS)                        // slot not found, return
         return;
+
     if (Player* player = ToPlayer())
     {
         if (player->GetGroup())
@@ -14194,19 +14200,11 @@ void Unit::UpdateAuraForGroup(uint8 slot)
             player->SetAuraUpdateMaskForRaid(slot);
         }
     }
-    else if (IsCreature() && IsPet())
-    {
-        Pet* pet = ((Pet*)this);
-        if (pet->isControlled())
-        {
-            Unit* owner = GetOwner();
-            if (owner && (owner->IsPlayer()) && owner->ToPlayer()->GetGroup())
-            {
-                owner->ToPlayer()->SetGroupUpdateFlag(GROUP_UPDATE_FLAG_PET_AURAS);
-                pet->SetAuraUpdateMaskForRaid(slot);
-            }
-        }
-    }
+
+    if (Pet* pet = ToPet())
+        pet->SetAuraUpdateMaskForRaid(slot);
+
+    SetGroupPetUpdateFlag(GROUP_UPDATE_FLAG_PET_AURAS);
 }
 
 float Unit::CalculateDefaultCoefficient(SpellInfo const* spellInfo, DamageEffectType damagetype) const

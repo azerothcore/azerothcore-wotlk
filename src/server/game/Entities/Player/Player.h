@@ -2551,6 +2551,8 @@ public:
     [[nodiscard]] uint8 GetSubGroup() const { return m_group.getSubGroup(); }
     [[nodiscard]] uint32 GetGroupUpdateFlag() const { return m_groupUpdateMask; }
     void SetGroupUpdateFlag(uint32 flag) { m_groupUpdateMask |= flag; }
+    // Unit reported in this member's party pet fields (active charm if any, otherwise own pet)
+    [[nodiscard]] Unit* GetGroupPet() const;
     [[nodiscard]] uint64 GetAuraUpdateMaskForRaid() const { return m_auraRaidUpdateMask; }
     void SetAuraUpdateMaskForRaid(uint8 slot) { m_auraRaidUpdateMask |= (uint64(1) << slot); }
     // Aura list last sent to out-of-range group members in SMSG_PARTY_MEMBER_STATS
@@ -2558,6 +2560,12 @@ public:
     void SetSentPartyAuras(PartyMemberAuraList const& auras) { _sentPartyAuras = auras; }
     // The next update resends every entry, clearing what the viewers may still hold
     void ResetSentPartyAuras() { _sentPartyAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
+    // Aura list last sent for the pet fields to out-of-range group members in SMSG_PARTY_MEMBER_STATS
+    [[nodiscard]] PartyMemberAuraList const& GetSentPartyPetAuras() const { return _sentPartyPetAuras; }
+    void SetSentPartyPetAuras(PartyMemberAuraList const& auras) { _sentPartyPetAuras = auras; }
+    void ResetSentPartyPetAuras() { _sentPartyPetAuras.fill(PARTY_MEMBER_AURA_UNKNOWN); }
+    // Another unit stands in the pet fields now
+    void ResendGroupPet();
     // On joining a group: the next update resends this player's and its pet's whole aura lists
     void ResendPartyAuras();
     Player* GetNextRandomRaidMember(float radius);
@@ -3063,6 +3071,7 @@ protected:
 
 private:
     PartyMemberAuraList _sentPartyAuras;
+    PartyMemberAuraList _sentPartyPetAuras;
     std::vector<uint64> _deletedEquipmentSets;
 
     /// Leaves only the highest known rank active, returns false if the client needs no learn packet
