@@ -1,8 +1,4 @@
 -- Zeppelin event AI moved from GameObjectAI and event_scripts to SmartAI event scripts
--- The Zephyr Sky-Captain dialogue follows cmangos/wotlk-db relays 21010/21011 (author Grz3s):
--- https://github.com/cmangos/wotlk-db/commit/c159514263bbd918768c272caa4d39dc1263027f
--- Triggered by cmangos/mangos-wotlk relay support (author Grz3s):
--- https://github.com/cmangos/mangos-wotlk/commit/7dd81248a0ff96ed86f02cd9bc16b24dd3b90f9a
 UPDATE `gameobject_template` SET `ScriptName` = '' WHERE `entry` IN (164871, 175080, 176495, 186371);
 
 -- Horn sound rows are replaced by SmartAI event scripts
@@ -70,11 +66,5 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 (19137, 3, 1, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 11804, 0, 0, 24, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Zeppelin Mighty Wind - On Event 19137 - Play Sound 11804 (Radius 24)'),
 (19139, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 19, 26538, 32, 0, 0, 0, 0, 0, 0, 'Zeppelin Mighty Wind - On Event 19139 - Talk (group 0)'),
 (19139, 3, 1, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 11804, 0, 0, 24, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Zeppelin Mighty Wind - On Event 19139 - Play Sound 11804 (Radius 24)'),
-(21868, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 19, 34765, 32, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21868 - Talk (group 0)'),
-(21868, 3, 1, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 11804, 0, 0, 24, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21868 - Play Sound 11804 (Radius 24)'),
-(21868, 3, 2, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 19, 34715, 100, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21868 - Sky-Captain Blastnut Talk (group 0)'),
-(21868, 3, 3, 0, 87, 0, 100, 0, 60000, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 19, 34715, 100, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21868 (60s) - Sky-Captain Blastnut Talk (group 1)'),
-(21870, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 19, 34766, 32, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21870 - Talk (group 0)'),
-(21870, 3, 1, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 11804, 0, 0, 24, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21870 - Play Sound 11804 (Radius 24)'),
-(21870, 3, 2, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 0, 0, 0, 19, 34715, 100, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21870 - Sky-Captain Blastnut Talk (group 2)'),
-(21870, 3, 3, 0, 87, 0, 100, 0, 60000, 0, 0, 0, 0, 0, 1, 3, 0, 0, 0, 0, 0, 19, 34715, 100, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21870 (60s) - Sky-Captain Blastnut Talk (group 3)');
+(21868, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 11804, 0, 0, 24, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21868 - Play Sound 11804 (Radius 24)'),
+(21870, 3, 0, 0, 87, 0, 100, 0, 0, 0, 0, 0, 0, 0, 4, 11804, 0, 0, 24, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Zeppelin Zephyr - On Event 21870 - Play Sound 11804 (Radius 24)');
