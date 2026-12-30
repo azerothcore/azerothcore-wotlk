@@ -148,8 +148,6 @@ public:
 
         void JustDied(Unit*  killer) override
         {
-            // Worshippers and Followers keep fighting after her death
-            summons.clear();
             BossAI::JustDied(killer);
             Talk(SAY_DEATH);
         }
