@@ -23,6 +23,7 @@
 #include "SpellScriptLoader.h"
 #include "naxxramas.h"
 #include <algorithm>
+#include <vector>
 
 enum Spells
 {
@@ -196,6 +197,9 @@ public:
     };
 };
 
+// A player farther away than this is dropped from an Eye Stalk's fight
+static float const EyeStalkCombatRange = 100.0f;
+
 // 16236 - Eye Stalk
 struct npc_naxxramas_eye_stalk : public ScriptedAI
 {
@@ -244,6 +248,12 @@ struct npc_naxxramas_eye_stalk : public ScriptedAI
         else
             DoCastSelf(SPELL_BIRTH, true);
 
+        scheduler.Schedule(1s, [this](TaskContext context)
+        {
+            DropDistantEnemies();
+            context.Repeat(1s);
+        });
+
         scheduler.Schedule(upTime, [this](TaskContext context)
         {
             // Never submerges in a fight
@@ -288,6 +298,30 @@ struct npc_naxxramas_eye_stalk : public ScriptedAI
     }
 
 private:
+    // It can't follow, and in a raid distance alone never ends a fight
+    void DropDistantEnemies()
+    {
+        auto const& combatRefs = me->GetCombatManager().GetPvECombatRefs();
+
+        std::vector<ObjectGuid> distantEnemies;
+        for (auto const& [guid, combatRef] : combatRefs)
+            if (me->GetExactDist(combatRef->GetOther(me)) > EyeStalkCombatRange)
+                distantEnemies.push_back(guid);
+
+        if (distantEnemies.empty())
+            return;
+
+        for (ObjectGuid const& guid : distantEnemies)
+        {
+            auto itr = combatRefs.find(guid);
+            if (itr != combatRefs.end())
+                itr->second->EndCombat();
+        }
+
+        if (!me->IsInCombat())
+            EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+    }
+
     void Submerge(Milliseconds despawnDelay, Seconds respawnDelay)
     {
         _submerged = true;

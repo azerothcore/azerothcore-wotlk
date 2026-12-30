@@ -192,7 +192,7 @@ class spell_heigan_eruption : public SpellScript
 {
     PrepareSpellScript(spell_heigan_eruption);
 
-    // Its area is around the caster, but Heigan casts it once for every player a fissure hits
+    // Its area is around the caster, but Heigan casts it once for every player on an erupting section
     void FilterTargets(std::list<WorldObject*>& targets)
     {
         targets.clear();

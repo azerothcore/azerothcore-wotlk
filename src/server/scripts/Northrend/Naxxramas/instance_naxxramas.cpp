@@ -28,7 +28,6 @@
 #include <algorithm>
 #include <array>
 #include <set>
-#include <vector>
 
 BossBoundaryData const boundaries =
 {
@@ -104,8 +103,33 @@ static HeiganFissureRange const HeiganFissures[]
     { 181545, 181552, 0 }
 };
 
-// Measured from the edge of the player
-static float const HeiganFissureRadius = 6.0f;
+// Border between two floor sections, a straight line that starts next to Heigan's platform.
+// At any X it lies at StartY + Slope * (HeiganBorderStartX - X)
+struct HeiganSectionBorder
+{
+    float StartY;
+    float Slope;
+};
+
+static float const HeiganBorderStartX = 2796.0f;
+
+static HeiganSectionBorder const HeiganSectionBorders[HeiganEruptSectionCount - 1]
+{
+    { -3713.0f, 0.27f },
+    { -3708.0f, 0.82f },
+    { -3698.0f, 1.73f }
+};
+
+static Position const HeiganRoomCenter = { 2772.57f, -3685.28f, 273.6f };
+static float const HeiganRoomRadius = 60.0f;
+// The entry door stands diagonally: X - Y is higher on its outer side
+static float const HeiganEntryDoorDiagonal = 6508.5f;
+static float const HeiganExitDoorY = -3737.3f;
+
+// Players on the platform or its ramp are safe
+static Position const HeiganPlatformCenter = { 2794.61f, -3707.68f, 276.55f };
+static float const HeiganPlatformRadius = 20.0f;
+static float const HeiganPlatformMinFloorZ = 274.0f;
 
 static constexpr std::array<uint32, HorsemanCount> HorsemanDataGroup
 {
@@ -258,16 +282,41 @@ public:
         return nullptr;
     }
 
-    // The fissures only play the animation: Heigan casts Eruption, once per player hit
+    static bool IsOnHeiganFloor(Player const* player)
+    {
+        if (player->GetExactDist(HeiganRoomCenter) > HeiganRoomRadius)
+            return false;
+
+        if (player->GetPositionX() - player->GetPositionY() > HeiganEntryDoorDiagonal ||
+            player->GetPositionY() < HeiganExitDoorY)
+            return false;
+
+        // The height of the floor, so that a jump doesn't help
+        return player->GetExactDist2d(HeiganPlatformCenter) > HeiganPlatformRadius ||
+            player->GetFloorZ() < HeiganPlatformMinFloorZ;
+    }
+
+    static uint8 GetHeiganSection(Position const* position)
+    {
+        uint8 section = 0;
+        for (HeiganSectionBorder const& border : HeiganSectionBorders)
+        {
+            if (position->GetPositionY() < border.StartY + border.Slope * (HeiganBorderStartX - position->GetPositionX()))
+                break;
+
+            ++section;
+        }
+
+        return section;
+    }
+
+    // The fissures only play the animation: Heigan casts Eruption on every player whose section erupts
     void HeiganEruptSections(uint32 safeSection)
     {
-        std::vector<GameObject*> fissures;
         for (uint8 i = 0; i < HeiganEruptSectionCount; ++i)
             if (i != safeSection)
-                fissures.insert(fissures.end(), _heiganEruption[i].begin(), _heiganEruption[i].end());
-
-        for (GameObject* fissure : fissures)
-            fissure->SendCustomAnim(fissure->GetGoAnimProgress());
+                for (GameObject* fissure : _heiganEruption[i])
+                    fissure->SendCustomAnim(fissure->GetGoAnimProgress());
 
         Creature* heigan = GetCreature(DATA_HEIGAN_BOSS);
         if (!heigan)
@@ -276,11 +325,8 @@ public:
         SpellInfo const* eruption = sSpellMgr->GetSpellInfo(SPELL_ERUPTION);
         instance->DoForAllPlayers([&](Player* player)
         {
-            if (!heigan->IsValidAttackTarget(player, eruption))
-                return;
-
-            if (std::any_of(fissures.begin(), fissures.end(), [player](GameObject* fissure)
-                { return player->IsWithinDist3d(fissure, HeiganFissureRadius); }))
+            if (heigan->IsValidAttackTarget(player, eruption) && IsOnHeiganFloor(player) &&
+                GetHeiganSection(player) != safeSection)
                 heigan->CastSpell(player, SPELL_ERUPTION, true);
         });
     }
