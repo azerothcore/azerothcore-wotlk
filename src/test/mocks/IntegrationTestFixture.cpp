@@ -17,6 +17,7 @@
 
 // Game headers before IntegrationTestFixture.h: its using namespace testing brings in names that clash with World.h.
 #include "Common.h"
+#include "IWorld.h"
 #include "TestCreature.h"
 #include "TestMap.h"
 #include "TestPlayer.h"

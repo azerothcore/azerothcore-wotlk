@@ -18,6 +18,7 @@
 #ifndef AZEROTHCORE_INTEGRATION_TEST_FIXTURE_H
 #define AZEROTHCORE_INTEGRATION_TEST_FIXTURE_H
 
+#include "Common.h"
 #include "CreatureData.h"
 #include "DBCStores.h"
 #include "ObjectGuid.h"
