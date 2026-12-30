@@ -144,6 +144,8 @@ struct boss_anubrekhan : public BossAI
 
     void JustDied(Unit* killer) override
     {
+        // Crypt Guards and Corpse Scarabs keep fighting after his death
+        summons.clear();
         BossAI::JustDied(killer);
         instance->DoStartTimedAchievement(ACHIEVEMENT_TIMED_TYPE_EVENT, ACHIEV_TIMED_START_EVENT);
     }
