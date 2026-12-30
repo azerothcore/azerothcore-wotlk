@@ -94,7 +94,8 @@ enum Events
     EVENT_THADDIUS_CHAIN_LIGHTNING      = 7,
     EVENT_THADDIUS_POLARITY_SHIFT       = 8,
     EVENT_ALLOW_BALL_LIGHTNING          = 9,
-    EVENT_THADDIUS_DESPAWN_COILS        = 10
+    EVENT_THADDIUS_DESPAWN_COILS        = 10,
+    EVENT_THADDIUS_FACE_VICTIM          = 11
 };
 
 enum Misc
@@ -325,10 +326,21 @@ public:
                     }
 
                     if (Unit* target = SelectTarget(SelectTargetMethod::Random))
-                        DoCast(target, SPELL_CHAIN_LIGHTNING);
+                    {
+                        if (DoCast(target, SPELL_CHAIN_LIGHTNING) == SPELL_CAST_OK)
+                        {
+                            // the core doesn't show clients a turn for instant casts, so target the unit he hits
+                            me->SetTarget(target->GetGUID());
+                            events.RescheduleEvent(EVENT_THADDIUS_FACE_VICTIM, RAID_MODE(1600ms, 1200ms));
+                        }
+                    }
 
                     events.ScheduleEvent(EVENT_ALLOW_BALL_LIGHTNING, 1s);
                     events.Repeat(3600ms, 10900ms);
+                    break;
+                case EVENT_THADDIUS_FACE_VICTIM:
+                    if (Unit* victim = me->GetVictim())
+                        me->SetTarget(victim->GetGUID());
                     break;
                 case EVENT_THADDIUS_POLARITY_SHIFT:
                     if (me->HasUnitState(UNIT_STATE_CASTING))
