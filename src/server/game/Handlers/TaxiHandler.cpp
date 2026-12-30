@@ -15,9 +15,11 @@
  * with this program. If not, see <http://www.gnu.org/licenses/>.
  */
 
+#include "MoveSpline.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptMgr.h"
 #include "WaypointMovementGenerator.h"
 #include "WorldPacket.h"
@@ -226,7 +228,7 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
                     TaxiPathNodeEntry const* node = flight->GetPath()[flight->GetCurrentNode()];
                     flight->SkipCurrentNode();
 
-                    GetPlayer()->TeleportTo(curDestNode->map_id, node->x, node->y, node->z, GetPlayer()->GetOrientation(), TELE_TO_NOT_LEAVE_TAXI);
+                    GetPlayer()->GetMovementMgr().TeleportTo(curDestNode->map_id, node->x, node->y, node->z, GetPlayer()->GetOrientation(), TELE_TO_NOT_LEAVE_TAXI);
                 }
             }
         }
@@ -237,10 +239,10 @@ void WorldSession::HandleMoveSplineDoneOpcode(WorldPacket& recvData)
     if (mover->GetGUID() != guid)
         return;
 
-    if (!_player->IsExpectingChangeTransport() || !mover->movespline || mover->movespline->GetId() != movementCounter)
+    if (!_player->GetMovementMgr().IsExpectingChangeTransport() || !mover->movespline || mover->movespline->GetId() != movementCounter)
         return;
 
-    _player->SetExpectingChangeTransport(false);
+    _player->GetMovementMgr().SetExpectingChangeTransport(false);
 
     // The relay passes the client's movement info on: drop an invalid position and use server time,
     // as ProcessMovementInfo does
@@ -294,7 +296,7 @@ void WorldSession::HandleActivateTaxiOpcode(WorldPacket& recvData)
 void WorldSession::SendActivateTaxiReply(ActivateTaxiReply reply)
 {
     if (reply == ERR_TAXIOK)
-        GetPlayer()->SetCanTeleport(true);
+        GetPlayer()->GetMovementMgr().SetCanTeleport(true);
 
     WorldPacket data(SMSG_ACTIVATETAXIREPLY, 4);
     data << uint32(reply);

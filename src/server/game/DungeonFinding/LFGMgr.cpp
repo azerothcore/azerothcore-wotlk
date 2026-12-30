@@ -35,12 +35,14 @@
 #include "ObjectMgr.h"
 #include "Opcodes.h"
 #include "Player.h"
+#include "PlayerMovementMgr.h"
 #include "QuestDef.h"
 #include "RBAC.h"
 #include "ScriptMgr.h"
 #include "SharedDefines.h"
 #include "SocialMgr.h"
 #include "SpellAuras.h"
+#include "Util.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
 #include <utility>
@@ -875,6 +877,7 @@ namespace lfg
         }
 
         SetComment(guid, comment);
+        std::string const& lfgComment = GetComment(guid);
 
         if (isRaid)
         {
@@ -884,9 +887,9 @@ namespace lfg
                 roles &= (PLAYER_ROLE_TANK | PLAYER_ROLE_HEALER | PLAYER_ROLE_DAMAGE);
             if (!roles)
                 return;
-            JoinRaidBrowser(player, roles, dungeons, comment);
+            JoinRaidBrowser(player, roles, dungeons, lfgComment);
             SetState(guid, LFG_STATE_RAIDBROWSER);
-            SendRaidBrowserJoinedPacket(player, dungeons, comment);
+            SendRaidBrowserJoinedPacket(player, dungeons, lfgComment);
             return;
         }
 
@@ -901,7 +904,7 @@ namespace lfg
 
             SetState(gguid, LFG_STATE_ROLECHECK);
             // Send update to player
-            LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_JOIN_QUEUE, dungeons, comment);
+            LfgUpdateData updateData = LfgUpdateData(LFG_UPDATETYPE_JOIN_QUEUE, dungeons, lfgComment);
             for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
             {
                 if (Player* plrg = itr->GetSource())
@@ -933,7 +936,7 @@ namespace lfg
             }
             // Send update to player
             player->GetSession()->SendLfgJoinResult(joinData);
-            player->GetSession()->SendLfgUpdatePlayer(LfgUpdateData(LFG_UPDATETYPE_JOIN_QUEUE, dungeons, comment));
+            player->GetSession()->SendLfgUpdatePlayer(LfgUpdateData(LFG_UPDATETYPE_JOIN_QUEUE, dungeons, lfgComment));
             SetState(guid, LFG_STATE_QUEUED);
             SetRoles(guid, roles);
         }
@@ -1035,10 +1038,6 @@ namespace lfg
 
     void LFGMgr::JoinRaidBrowser(Player* player, uint8 roles, LfgDungeonSet& dungeons, std::string comment)
     {
-        // pussywizard: client limit for comment length is 64 @ 3.3.5a
-        if (comment.size() > 64)
-            comment = comment.substr(0, 64);
-
         RBEntryInfo entry(roles, comment);
         for (LfgDungeonSet::const_iterator itr = dungeons.begin(); itr != dungeons.end(); ++itr)
             if (GetLFGDungeon(*itr)) // ensure dungeon data exists for such dungeon id
@@ -1639,7 +1638,9 @@ namespace lfg
 
             if (itRoles == roleCheck.roles.end())
             {
-                roleCheck.state = CheckGroupRoles(roleCheck.roles) ? LFG_ROLECHECK_FINISHED : LFG_ROLECHECK_WRONG_ROLES;
+                // CheckGroupRoles takes roles away, check a copy
+                LfgRolesMap checkRoles = roleCheck.roles;
+                roleCheck.state = CheckGroupRoles(checkRoles) ? LFG_ROLECHECK_FINISHED : LFG_ROLECHECK_WRONG_ROLES;
             }
         }
 
@@ -2442,7 +2443,7 @@ namespace lfg
         else if (out && error == LFG_TELEPORTERROR_OK)
         {
             if (player->GetMapId() == uint32(dungeon->map))
-                player->TeleportToEntryPoint();
+                player->GetMovementMgr().TeleportToEntryPoint();
 
             return;
         }
@@ -2464,7 +2465,7 @@ namespace lfg
                 player->SetEntryPoint();
             }
 
-            if (!player->TeleportTo(mapid, x, y, z, orientation, 0, nullptr, mapid == player->GetMapId()))
+            if (!player->GetMovementMgr().TeleportTo(mapid, x, y, z, orientation, 0, nullptr, mapid == player->GetMapId()))
             {
                 error = LFG_TELEPORTERROR_INVALID_LOCATION;
             }
@@ -2808,16 +2809,15 @@ namespace lfg
 
     void LFGMgr::SetComment(ObjectGuid guid, std::string const& comment)
     {
-        LOG_DEBUG("lfg", "LFGMgr::SetComment: [{}] comment: {}", guid.ToString(), comment);
-        PlayersStore[guid].SetComment(comment);
+        // The client sends up to 63 characters
+        std::string cutComment = comment;
+        utf8truncate(cutComment, 63);
+        LOG_DEBUG("lfg", "LFGMgr::SetComment: [{}] comment: {}", guid.ToString(), cutComment);
+        PlayersStore[guid].SetComment(cutComment);
     }
 
     void LFGMgr::LfrSetComment(Player* p, std::string comment)
     {
-        // pussywizard: client limit for comment length is 64 @ 3.3.5a
-        if (comment.size() > 64)
-            comment = comment.substr(0, 64);
-
         uint8 teamId = p->GetTeamId();
         RBEntryInfoMap::iterator iter;
         for (RBStoreMap::iterator itr = RaidBrowserStore[teamId].begin(); itr != RaidBrowserStore[teamId].end(); ++itr)

@@ -19,6 +19,7 @@
 #include "MovementGenerator.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "PlayerMovementMgr.h"
 #include "ScriptDefines/MovementHandlerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
@@ -261,8 +262,8 @@ TEST_F(ControlledMoverRelayTest, KnockbackOfMindControlledPlayerSeenByVictimAndP
 {
     MindControlVictim();
     uint32 const counter = KnockBack(Victim);
-    Victim->SetCanTeleport(false);
-    Controller->SetCanTeleport(false);
+    Victim->GetMovementMgr().SetCanTeleport(false);
+    Controller->GetMovementMgr().SetCanTeleport(false);
 
     ControlledMoverRelayCapture::Watch(MSG_MOVE_KNOCK_BACK);
     SendKnockBackAck(Victim, counter);
@@ -270,8 +271,8 @@ TEST_F(ControlledMoverRelayTest, KnockbackOfMindControlledPlayerSeenByVictimAndP
     EXPECT_EQ(ControlledMoverRelayCapture::Receivers, (std::vector<Player*>{ Victim, NearUnit }));
     EXPECT_FLOAT_EQ(Victim->GetPositionX(), LaunchPos.GetPositionX());
     // The player that flies through the air is the one whose movement may look like a teleport
-    EXPECT_TRUE(Victim->CanTeleport());
-    EXPECT_FALSE(Controller->CanTeleport());
+    EXPECT_TRUE(Victim->GetMovementMgr().CanTeleport());
+    EXPECT_FALSE(Controller->GetMovementMgr().CanTeleport());
 }
 
 // cppcheck-suppress syntaxError
@@ -317,7 +318,7 @@ TEST_F(ControlledMoverRelayTest, KnockbackOfFlyingCreatureRestoresFlightAfterRel
         (std::vector<uint16>{ MSG_MOVE_KNOCK_BACK, SMSG_MOVE_SET_CAN_FLY }));
     EXPECT_EQ(ControlledMoverRelayCapture::Receivers, (std::vector<Player*>{ NearUnit, Controller }));
     EXPECT_EQ(ControlledMoverRelayCapture::Units, (std::vector<ObjectGuid>{ Pet->GetGUID(), Pet->GetGUID() }));
-    EXPECT_EQ(Controller->GetPendingFlightChange(), expectedFlightCounter);
+    EXPECT_EQ(Controller->GetMovementMgr().GetPendingFlightChange(), expectedFlightCounter);
 
     // If the server revoked flight before the knockback ack arrives, flight is not restored
     uint32 const revokedCounter = KnockBack(Pet);
@@ -341,7 +342,7 @@ TEST_F(ControlledMoverRelayTest, KnockbackOfFlyAuraCreatureRestoresFlightToContr
 
     EXPECT_EQ(ControlledMoverRelayCapture::Receivers, std::vector<Player*>{ Controller });
     EXPECT_EQ(ControlledMoverRelayCapture::Units, std::vector<ObjectGuid>{ Pet->GetGUID() });
-    EXPECT_EQ(Controller->GetPendingFlightChange(), expectedFlightCounter);
+    EXPECT_EQ(Controller->GetMovementMgr().GetPendingFlightChange(), expectedFlightCounter);
 }
 
 // cppcheck-suppress syntaxError

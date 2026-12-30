@@ -680,29 +680,34 @@ void WorldSession::HandleLootRoll(WorldPacket& recvData)
     if (rollType >= MAX_ROLL_TYPE)
         return;
 
-    Group* group = GetPlayer()->GetGroup();
+    // Pass votes also arrive while changing maps, when the client closes open roll windows
+    Player* player = GetPlayer();
+    if (!player || (!player->IsInWorld() && rollType != ROLL_PASS))
+        return;
+
+    Group* group = player->GetGroup();
     if (!group)
         return;
 
-    if (GetPlayer()->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
+    if (player->HasPlayerFlag(PLAYER_FLAGS_NO_PLAY_TIME))
     {
         SendPlayTimeWarning(PTF_UNHEALTHY_TIME, 0);
         rollType = ROLL_PASS;
     }
 
-    if (!group->CountRollVote(GetPlayer()->GetGUID(), guid, rollType, itemSlot))
+    if (!group->CountRollVote(player->GetGUID(), guid, rollType, itemSlot))
         return;
 
     switch (rollType)
     {
         case ROLL_NEED:
-            GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_NEED, 1);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_NEED, 1);
             break;
         case ROLL_GREED:
-            GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_GREED, 1);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_GREED, 1);
             break;
         case ROLL_DISENCHANT:
-            GetPlayer()->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_DISENCHANT, 1);
+            player->UpdateAchievementCriteria(ACHIEVEMENT_CRITERIA_TYPE_ROLL_DISENCHANT, 1);
             break;
     }
 }

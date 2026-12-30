@@ -19,6 +19,7 @@
 #include "CombatManager.h"
 #include "Creature.h"
 #include "CreatureAI.h"
+#include "MoveSpline.h"
 #include "MoveSplineInit.h"
 #include "Pet.h"
 #include "Player.h"
