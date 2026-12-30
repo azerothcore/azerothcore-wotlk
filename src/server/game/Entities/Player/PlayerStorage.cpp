@@ -972,7 +972,7 @@ InventoryResult Player::CanStoreItem_InSpecificSlot(uint8 bag, uint8 slot, ItemP
                 return EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG;
 
             if (!ItemCanGoIntoBag(pProto, pBagProto))
-                return EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG;
+                return EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG2;
         }
 
         // non empty stack with space
@@ -1025,7 +1025,7 @@ InventoryResult Player::CanStoreItem_InBag(uint8 bag, ItemPosCountVec& dest, Ite
         return EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG;
 
     if (!ItemCanGoIntoBag(pProto, pBagProto))
-        return EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG;
+        return EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG2;
 
     for (uint32 j = 0; j < pBag->GetBagSize(); j++)
     {
@@ -1244,7 +1244,7 @@ InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& des
             {
                 // we need check 2 time (specialized/non_specialized), use NULL_BAG to prevent skipping bag
                 res = CanStoreItem_InBag(bag, dest, pProto, count, true, false, pItem, NULL_BAG, slot);
-                if (res != EQUIP_ERR_OK)
+                if (res == EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG)
                     res = CanStoreItem_InBag(bag, dest, pProto, count, true, true, pItem, NULL_BAG, slot);
 
                 if (res != EQUIP_ERR_OK)
@@ -1333,7 +1333,7 @@ InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec& des
         else                                                // equipped bag
         {
             res = CanStoreItem_InBag(bag, dest, pProto, count, false, false, pItem, NULL_BAG, slot);
-            if (res != EQUIP_ERR_OK)
+            if (res == EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG)
                 res = CanStoreItem_InBag(bag, dest, pProto, count, false, true, pItem, NULL_BAG, slot);
 
             if (res != EQUIP_ERR_OK)
@@ -2197,7 +2197,7 @@ InventoryResult Player::CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec& dest
             else
             {
                 res = CanStoreItem_InBag(bag, dest, pProto, count, true, false, pItem, NULL_BAG, slot);
-                if (res != EQUIP_ERR_OK)
+                if (res == EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG)
                     res = CanStoreItem_InBag(bag, dest, pProto, count, true, true, pItem, NULL_BAG, slot);
 
                 if (res != EQUIP_ERR_OK)
@@ -2221,7 +2221,7 @@ InventoryResult Player::CanBankItem(uint8 bag, uint8 slot, ItemPosCountVec& dest
         else
         {
             res = CanStoreItem_InBag(bag, dest, pProto, count, false, false, pItem, NULL_BAG, slot);
-            if (res != EQUIP_ERR_OK)
+            if (res == EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG)
                 res = CanStoreItem_InBag(bag, dest, pProto, count, false, true, pItem, NULL_BAG, slot);
 
             if (res != EQUIP_ERR_OK)
@@ -3615,7 +3615,7 @@ void Player::SplitItem(uint16 src, uint16 dst, uint32 count)
         {
             delete pNewItem;
             pSrcItem->SetCount(pSrcItem->GetCount() + count);
-            SendEquipError(msg, pSrcItem, nullptr);
+            SendEquipError(msg, pSrcItem, nullptr, 0, 0, dstbag);
             return;
         }
 
@@ -3635,7 +3635,7 @@ void Player::SplitItem(uint16 src, uint16 dst, uint32 count)
         {
             delete pNewItem;
             pSrcItem->SetCount(pSrcItem->GetCount() + count);
-            SendEquipError(msg, pSrcItem, nullptr);
+            SendEquipError(msg, pSrcItem, nullptr, 0, 0, dstbag);
             return;
         }
 
@@ -3772,7 +3772,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
             InventoryResult msg = CanStoreItem(dstbag, dstslot, dest, pSrcItem, false);
             if (msg != EQUIP_ERR_OK)
             {
-                SendEquipError(msg, pSrcItem, nullptr);
+                SendEquipError(msg, pSrcItem, nullptr, 0, 0, dstbag);
                 return;
             }
 
@@ -3788,7 +3788,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
             InventoryResult msg = CanBankItem(dstbag, dstslot, dest, pSrcItem, false);
             if (msg != EQUIP_ERR_OK)
             {
-                SendEquipError(msg, pSrcItem, nullptr);
+                SendEquipError(msg, pSrcItem, nullptr, 0, 0, dstbag);
                 return;
             }
 
@@ -3903,7 +3903,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
             ApplyEnchantment(pDstItem, true);
         }
 
-        SendEquipError(msg, pSrcItem, pDstItem, 0, limitCategory);
+        SendEquipError(msg, pSrcItem, pDstItem, 0, limitCategory, dstbag);
         return;
     }
 
@@ -3931,7 +3931,7 @@ void Player::SwapItem(uint16 src, uint16 dst)
             ApplyEnchantment(pDstItem, true);
         }
 
-        SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory);
+        SendEquipError(msg, pDstItem, pSrcItem, 0, limitCategory, srcbag);
         return;
     }
 
@@ -4162,11 +4162,22 @@ void Player::RemoveItemFromBuyBackSlot(uint32 slot, bool del)
     }
 }
 
-void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint32 itemid, uint32 itemLimitCategory)
+void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint32 itemid, uint32 itemLimitCategory,
+    uint8 bagSlot)
 {
     uint32 limitCategory = 0;
+    uint8 containerSlot = 0;
     switch (msg)
     {
+        case EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG2:
+        {
+            if (IsBagPos((INVENTORY_SLOT_BAG_0 << 8) | bagSlot))
+                containerSlot = bagSlot;
+            else
+                msg = EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG;
+
+            break;
+        }
         case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED:
         case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_SOCKETED_EXCEEDED:
         case EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_EQUIPPED_EXCEEDED:
@@ -4204,7 +4215,7 @@ void Player::SendEquipError(InventoryResult msg, Item* pItem, Item* pItem2, uint
     {
         data << (pItem ? pItem->GetGUID() : ObjectGuid::Empty);
         data << (pItem2 ? pItem2->GetGUID() : ObjectGuid::Empty);
-        data << uint8(0);                                   // bag type subclass, used with EQUIP_ERR_EVENT_AUTOEQUIP_BIND_CONFIRM and EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG2
+        data << containerSlot;                              // bag slot, used with EQUIP_ERR_ITEM_DOESNT_GO_INTO_BAG2
 
         switch (msg)
         {
