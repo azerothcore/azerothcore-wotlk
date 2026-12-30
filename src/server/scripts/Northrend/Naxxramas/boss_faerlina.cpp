@@ -51,7 +51,9 @@ enum Groups
 enum Misc
 {
     NPC_NAXXRAMAS_WORSHIPPER            = 16506,
-    NPC_NAXXRAMAS_FOLLOWER              = 16505
+    NPC_NAXXRAMAS_FOLLOWER              = 16505,
+    NPC_NAXXRAMAS_CULTIST               = 15980,
+    NPC_NAXXRAMAS_ACOLYTE               = 15981
 };
 
 class boss_faerlina : public CreatureScript
@@ -97,6 +99,13 @@ public:
         {
             BossAI::JustEngagedWith(who);
             Talk(SAY_AGGRO);
+
+            // The cultists and acolytes left alive in front of her join the fight
+            std::list<Creature*> cultists;
+            me->GetCreatureListWithEntryInGrid(cultists, { NPC_NAXXRAMAS_CULTIST, NPC_NAXXRAMAS_ACOLYTE }, 100.0f);
+            for (Creature* cultist : cultists)
+                if (cultist->IsAlive() && !cultist->GetVictim() && cultist->IsValidAttackTarget(who))
+                    cultist->EngageWithTarget(who);
 
             scheduler.Schedule(1200ms, [this](TaskContext /*context*/) {
                 this->summons.DoZoneInCombat();
