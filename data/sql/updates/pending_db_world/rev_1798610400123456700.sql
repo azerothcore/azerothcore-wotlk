@@ -212,16 +212,22 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- Two of them stroll for about 70 s at the far end of their route, then walk it again. CREATURE_FLAG_EXTRA_DONT_OVERRIDE_ENTRY_SAI keeps their entry script running too
 UPDATE `creature_template` SET `flags_extra` = `flags_extra` | 0x08000000 WHERE `entry` IN (30071, 30075);
 DELETE FROM `waypoint_data` WHERE (`id` = 1280560 AND `point` > 20) OR (`id` = 1280570 AND `point` > 21);
+UPDATE `waypoint_data` SET `delay` = 5000 WHERE `id` = 1280560 AND `point` = 20;
 DELETE FROM `smart_scripts` WHERE `entryorguid` = -128056 AND `source_type` = 0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-128056, 0, 1000, 1001, 108, 0, 100, 0, 20, 1280560, 0, 0, 0, 0, 89, 20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 20 of Path 1280560 Reached - Start Random Movement'),
-(-128056, 0, 1001, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 67, 1, 63000, 79000, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 20 of Path 1280560 Reached - Create Timed Event'),
-(-128056, 0, 1002, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 232, 1280560, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Timed Event 1 Triggered - Start Path 1280560');
+(-128056, 0, 1000, 0, 108, 0, 100, 0, 20, 1280560, 0, 0, 0, 0, 80, 12805600, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 20 of Path 1280560 Reached - Run Script');
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 12805600 AND `source_type` = 9;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(12805600, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - Actionlist - Start Random Movement'),
+(12805600, 9, 1, 0, 0, 0, 100, 0, 63000, 79000, 0, 0, 0, 0, 232, 1280560, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - Actionlist - Start Path 1280560');
+UPDATE `waypoint_data` SET `delay` = 5000 WHERE `id` = 1280570 AND `point` = 21;
 DELETE FROM `smart_scripts` WHERE `entryorguid` = -128057 AND `source_type` = 0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(-128057, 0, 1000, 1001, 108, 0, 100, 0, 21, 1280570, 0, 0, 0, 0, 89, 20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 21 of Path 1280570 Reached - Start Random Movement'),
-(-128057, 0, 1001, 0, 61, 0, 100, 0, 0, 0, 0, 0, 0, 0, 67, 1, 63000, 79000, 0, 0, 100, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 21 of Path 1280570 Reached - Create Timed Event'),
-(-128057, 0, 1002, 0, 59, 0, 100, 0, 1, 0, 0, 0, 0, 0, 232, 1280570, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Timed Event 1 Triggered - Start Path 1280570');
+(-128057, 0, 1000, 0, 108, 0, 100, 0, 21, 1280570, 0, 0, 0, 0, 80, 12805700, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - On Point 21 of Path 1280570 Reached - Run Script');
+DELETE FROM `smart_scripts` WHERE `entryorguid` = 12805700 AND `source_type` = 9;
+INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
+(12805700, 9, 0, 0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 89, 20, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - Actionlist - Start Random Movement'),
+(12805700, 9, 1, 0, 0, 0, 100, 0, 63000, 79000, 0, 0, 0, 0, 232, 1280570, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 'Stitched Colossus - Actionlist - Start Path 1280570');
 
 -- Marauding Geist (30083): three leaders on their own routes, each with nine geists in a ring of 4 yards
 DELETE FROM `creature` WHERE `id` = 30083 AND `guid` IN (134935, 134936, 134937, 134938, 134939, 134940, 134941, 134942, 134943, 134944, 134945, 134946, 134947, 134948, 134949, 134950, 134951, 134952, 134953, 134954, 134955, 134956, 134957, 134958, 134959, 174049, 174050, 174051, 174052, 174053);
