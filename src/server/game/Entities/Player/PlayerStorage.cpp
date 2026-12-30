@@ -7103,11 +7103,11 @@ bool Player::Satisfy(DungeonProgressionRequirements const* ar, uint32 target_map
                     //Blizzlike method of printing out the requirements
                     if (missingPlayerQuests.size() && !missingPlayerQuests[0]->note.empty())
                     {
-                        ChatHandler(GetSession()).PSendSysMessage("{}", missingPlayerQuests[0]->note);
+                        GetSession()->SendAreaTriggerMessage(missingPlayerQuests[0]->note);
                     }
                     else if (missingLeaderQuests.size() && !missingLeaderQuests[0]->note.empty())
                     {
-                        ChatHandler(GetSession()).PSendSysMessage("{}", missingLeaderQuests[0]->note);
+                        GetSession()->SendAreaTriggerMessage(missingLeaderQuests[0]->note);
                     }
                     else if (mapDiff->hasErrorMessage)
                     {
