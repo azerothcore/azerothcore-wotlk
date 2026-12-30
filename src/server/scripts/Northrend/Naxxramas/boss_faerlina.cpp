@@ -114,7 +114,7 @@ public:
             });
 
             scheduler.Schedule(15s, 22s, GROUP_POISON_BOLT_VOLLEY, [this](TaskContext context) {
-                DoCastAOE(SPELL_POISON_BOLT_VOLLEY);
+                me->CastCustomSpell(SPELL_POISON_BOLT_VOLLEY, SPELLVALUE_MAX_TARGETS, RAID_MODE(3, 10), nullptr, false);
                 context.Repeat(7s, 15s);
             });
 

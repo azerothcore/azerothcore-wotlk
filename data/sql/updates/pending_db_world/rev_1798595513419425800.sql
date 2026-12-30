@@ -1345,8 +1345,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 -- Venom Stalker (15976): spells and timers
 DELETE FROM `smart_scripts` WHERE `entryorguid` = 15976 AND `source_type` = 0;
 INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_type`, `event_phase_mask`, `event_chance`, `event_flags`, `event_param1`, `event_param2`, `event_param3`, `event_param4`, `event_param5`, `event_param6`, `action_type`, `action_param1`, `action_param2`, `action_param3`, `action_param4`, `action_param5`, `action_param6`, `target_type`, `target_param1`, `target_param2`, `target_param3`, `target_param4`, `target_x`, `target_y`, `target_z`, `target_o`, `comment`) VALUES
-(15976, 0, 0, 0, 0, 0, 100, 2, 6000, 13000, 21000, 22700, 0, 0, 11, 28431, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Venom Stalker - In Combat - Cast ''Poison Charge'' (10-man)'),
-(15976, 0, 1, 0, 0, 0, 100, 4, 6000, 16000, 21000, 22700, 0, 0, 11, 53809, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 'Venom Stalker - In Combat - Cast ''Poison Charge'' (25-man)');
+(15976, 0, 0, 0, 0, 0, 100, 2, 6000, 13000, 21000, 22700, 0, 0, 11, 28431, 0, 0, 0, 0, 0, 28, 40, 0, 1, 0, 0, 0, 0, 0, 'Venom Stalker - In Combat - Cast ''Poison Charge'' (10-man)'),
+(15976, 0, 1, 0, 0, 0, 100, 4, 6000, 16000, 21000, 22700, 0, 0, 11, 53809, 0, 0, 0, 0, 0, 28, 40, 0, 1, 0, 0, 0, 0, 0, 'Venom Stalker - In Combat - Cast ''Poison Charge'' (25-man)');
 
 -- Crypt Reaver (15978): spells and timers
 DELETE FROM `smart_scripts` WHERE `entryorguid` = 15978 AND `source_type` = 0;
