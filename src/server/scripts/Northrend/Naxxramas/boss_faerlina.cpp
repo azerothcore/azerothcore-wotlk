@@ -68,6 +68,11 @@ public:
     {
         boss_faerlinaAI(Creature* c) : BossAI(c, BOSS_FAERLINA) { }
 
+        bool HasWidowsEmbrace() const
+        {
+            return me->HasAura(sSpellMgr->GetSpellIdForDifficulty(SPELL_WIDOWS_EMBRACE, me));
+        }
+
         void SummonHelpers()
         {
             me->SummonCreature(NPC_NAXXRAMAS_WORSHIPPER, 3362.66f, -3620.97f, 261.08f, 4.57276f);
@@ -98,7 +103,7 @@ public:
             });
 
             ScheduleTimedEvent(7s, 15s, [&]{
-                if (!me->HasAura(SPELL_WIDOWS_EMBRACE))
+                if (!HasWidowsEmbrace())
                     DoCastVictim(SPELL_POISON_BOLT_VOLLEY);
             }, 7s, 15s);
 
@@ -107,7 +112,7 @@ public:
             }, 8s, 18s);
 
             scheduler.Schedule(60s, 80s, GROUP_FRENZY, [this](TaskContext context) {
-                if (!me->HasAura(SPELL_WIDOWS_EMBRACE))
+                if (!HasWidowsEmbrace())
                 {
                     Talk(SAY_FRENZY);
                     Talk(EMOTE_FRENZY);
@@ -142,7 +147,7 @@ public:
             {
                 Talk(EMOTE_WIDOWS_EMBRACE);
                 scheduler.RescheduleGroup(GROUP_FRENZY, 1min);
-                me->RemoveAurasDueToSpell(SPELL_FRENZY);
+                me->RemoveAurasDueToSpell(sSpellMgr->GetSpellIdForDifficulty(SPELL_FRENZY, me));
                 instance->SetData(DATA_FRENZY_REMOVED, 0);
                 if (Is25ManRaid())
                     caster->KillSelf();
