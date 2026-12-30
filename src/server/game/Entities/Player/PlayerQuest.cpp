@@ -676,8 +676,9 @@ void Player::IncompleteQuest(uint32 quest_id)
 
         SetQuestStatus(quest_id, QUEST_STATUS_INCOMPLETE);
 
+        // an explored area stays done when another objective is lost
         uint16 log_slot = FindQuestSlot(quest_id);
-        if (log_slot < MAX_QUEST_LOG_SIZE)
+        if (log_slot < MAX_QUEST_LOG_SIZE && !m_QuestStatus[quest_id].Explored)
             RemoveQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
 
         // Xinef: area auras may change on quest completion!
@@ -1970,6 +1971,8 @@ void Player::AreaExploredOrEventHappens(uint32 questId)
                 q_status->Explored = true;
                 m_QuestStatusSave[questId] = true;
 
+                // set before the quest is complete, the client shows the area or event objective as done by this flag
+                SetQuestSlotState(log_slot, QUEST_STATE_COMPLETE);
                 SendQuestComplete(questId);
             }
         }
