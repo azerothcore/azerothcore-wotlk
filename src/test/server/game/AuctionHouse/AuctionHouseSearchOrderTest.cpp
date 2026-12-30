@@ -333,9 +333,9 @@ TEST(AuctionHouseSearchOrderTest, BuyoutColumnsLevelZeroAndStatusOrder)
     ScopedAuctionWorker guard(requestQueue, worker);
 
     worker.AddAuctionSearchUpdateToQueue(std::make_shared<AuctionSearchAdd>(
-        MakeSearchableEntry(1, searcher, 100, 100, 500, now + 3600, &lvlOne, L"item")));
+        MakeSearchableEntry(2, searcher, 100, 100, 500, now + 3600, &lvlOne, L"item")));
     worker.AddAuctionSearchUpdateToQueue(std::make_shared<AuctionSearchAdd>(
-        MakeSearchableEntry(2, otherBidder, 100, 100, 500, now + 3600, &lvlOne, L"item")));
+        MakeSearchableEntry(1, otherBidder, 100, 100, 500, now + 3600, &lvlOne, L"item")));
     worker.AddAuctionSearchUpdateToQueue(std::make_shared<AuctionSearchAdd>(
         MakeSearchableEntry(3, ObjectGuid::Empty, 100, 0, 500, now + 3600, &lvlOne, L"item")));
 
@@ -353,8 +353,8 @@ TEST(AuctionHouseSearchOrderTest, BuyoutColumnsLevelZeroAndStatusOrder)
     ASSERT_NE(resp, nullptr);
     ParsedAuctionPacket const parsed = ParseAuctionListPacket(resp->packet);
     ASSERT_GE(parsed.count, 3u);
-    EXPECT_EQ(parsed.auctionIds[0], 1u);
-    EXPECT_EQ(parsed.auctionIds[1], 2u);
+    EXPECT_EQ(parsed.auctionIds[0], 2u);
+    EXPECT_EQ(parsed.auctionIds[1], 1u);
     EXPECT_EQ(parsed.auctionIds[2], 3u);
 }
 
