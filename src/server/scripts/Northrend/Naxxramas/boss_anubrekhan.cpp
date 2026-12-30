@@ -192,7 +192,7 @@ struct boss_anubrekhan : public BossAI
             scheduler.Schedule(3s, [this](TaskContext /*context*/) {
                 SummonCryptGuard(cryptguardPositions[2]);
             });
-        }, 70s, 2min);
+        }, 90s);
 
         ScheduleEnrageTimer(SPELL_BERSERK, 10min);
     }
