@@ -284,7 +284,7 @@ struct npc_naxxramas_eye_stalk : public ScriptedAI
         // Casts again as soon as the channel ends, or shortly after a failed cast
         if (events.ExecuteEvent() == EVENT_MIND_FLAY)
         {
-            DoCastVictim(SPELL_MIND_FLAY);
+            DoCastRandomTarget(SPELL_MIND_FLAY, 0, RAID_MODE(45.0f, 35.0f));
             events.Repeat(500ms);
         }
 
