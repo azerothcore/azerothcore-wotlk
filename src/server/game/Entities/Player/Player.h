@@ -1963,6 +1963,8 @@ public:
     void SetRaidDifficulty(Difficulty raid_difficulty) { m_raidDifficulty = raid_difficulty; }
     void StoreRaidMapDifficulty() { m_raidMapDifficulty = GetMap()->GetDifficulty(); }
     void SetStoredRaidDifficulty(Difficulty difficulty) { m_raidMapDifficulty = difficulty; }
+    [[nodiscard]] bool HasPendingDynamicDifficultyChange() const { return _pendingDynamicDifficultyChange; }
+    void SetPendingDynamicDifficultyChange(bool pending) { _pendingDynamicDifficultyChange = pending; }
 
     bool UpdateSkill(uint32 skill_id, uint32 step);
     bool UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step);
@@ -3198,6 +3200,7 @@ private:
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;
     uint32 _builtInChannelMask = 0;
+    bool _pendingDynamicDifficultyChange = false;
 };
 
 void AddItemsSetItem(Player* player, Item* item);

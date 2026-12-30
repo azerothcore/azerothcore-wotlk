@@ -24,12 +24,14 @@
 #include "ByteBuffer.h"
 #include "Config.h"
 #include "DatabaseEnv.h"
+#include "DBCStructure.h"
 #include "GameTime.h"
 #include "GroupMgr.h"
 #include "InstanceSaveMgr.h"
 #include "LFG.h"
 #include "LFGMgr.h"
 #include "Log.h"
+#include "Map.h"
 #include "MapMgr.h"
 #include "MiscPackets.h"
 #include "ObjectAccessor.h"
@@ -2668,7 +2670,8 @@ void Group::SetRaidDifficulty(Difficulty difficulty)
     {
         Player* player = itr->GetSource();
         player->SetRaidDifficulty(difficulty);
-        player->SendRaidDifficulty(true);
+        bool isDynamicDifficulty = player->FindMap() && player->GetMap()->GetEntry()->IsDynamicDifficultyMap();
+        player->SendRaidDifficulty(!isDynamicDifficulty);
     }
 }
 

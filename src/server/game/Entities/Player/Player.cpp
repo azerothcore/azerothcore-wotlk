@@ -57,6 +57,7 @@
 #include "GroupMgr.h"
 #include "Guild.h"
 #include "GuildMgr.h"
+#include "InstancePackets.h"
 #include "InstanceSaveMgr.h"
 #include "InstanceScript.h"
 #include "Item.h"
@@ -12195,17 +12196,31 @@ void Player::SendInitialPacketsAfterAddToMap()
     SendTaxiNodeStatusMultiple();
 
     // raid downscaling - send difficulty to player
-    Difficulty raidDifficulty = GetMap()->IsRaid() ? GetMap()->GetDifficulty() : GetRaidDifficulty();
-    if (raidDifficulty != GetRaidDifficulty() || raidDifficulty != GetStoredRaidDifficulty())
-    {
-        // With dynamic difficulty the client takes the value of the group only from the group list
-        bool isDynamicDifficulty = GetMap()->GetEntry()->IsDynamicDifficultyMap();
-        SendRaidDifficulty(GetGroup() && !isDynamicDifficulty, raidDifficulty);
-        if (GetGroup() && isDynamicDifficulty)
-            GetGroup()->SendUpdateToPlayer(GetGUID());
-    }
+    bool const pendingDynamicDifficulty = HasPendingDynamicDifficultyChange();
+    SetPendingDynamicDifficultyChange(false);
 
-    SetStoredRaidDifficulty(raidDifficulty);
+    if (pendingDynamicDifficulty && GetMap()->GetEntry()->IsDynamicDifficultyMap())
+    {
+        // The client gets the difficulty of the group again when it leaves the raid
+        SetStoredRaidDifficulty(Difficulty(MAX_DIFFICULTY));
+        GetSession()->SendChangePlayerDifficultyResult(
+            WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_SET_HEROIC, GetMap()->IsHeroic() ? 1 : 0);
+        GetSession()->SendChangePlayerDifficultyResult(WorldPackets::Instance::DIFFICULTY_CHANGE_RESULT_COMPLETE);
+    }
+    else
+    {
+        Difficulty raidDifficulty = GetMap()->IsRaid() ? GetMap()->GetDifficulty() : GetRaidDifficulty();
+        if (raidDifficulty != GetRaidDifficulty() || raidDifficulty != GetStoredRaidDifficulty())
+        {
+            // With dynamic difficulty the client takes the value of the group only from the group list
+            bool isDynamicDifficulty = GetMap()->GetEntry()->IsDynamicDifficultyMap();
+            SendRaidDifficulty(GetGroup() && !isDynamicDifficulty, raidDifficulty);
+            if (GetGroup() && isDynamicDifficulty)
+                GetGroup()->SendUpdateToPlayer(GetGUID());
+        }
+
+        SetStoredRaidDifficulty(raidDifficulty);
+    }
 
     // Re-send any pending group loot rolls to this player when they enter a dungeon/raid.
     if (Map* map = GetMap())
