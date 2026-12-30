@@ -2286,6 +2286,16 @@ protected:
     bool _instantCast;
 
 private:
+    std::vector<AuraApplication*> _procAuras;
+    uint32 _procFlagsMask = 0;
+    uint32 _procAurasGeneration = 0;
+    bool _hasProcCooldownOnFailure = false;
+
+    void SyncProcAuras();
+    void RebuildProcAuras(uint32 generation);
+    void UpdateProcFlagsMask();
+    void GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTriggeringProc, std::list<AuraApplication*>* procAuras, ProcEventInfo eventInfo, TimePoint& cachedNow, bool& hasNow);
+
     // Legacy proc handlers removed - all procs now use AuraScripts and spell_proc table
     bool HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura);
     bool HandleAuraRaidProcFromCharge(AuraEffect* triggeredByAura);

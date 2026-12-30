@@ -25,6 +25,7 @@
 #include "SharedDefines.h"
 #include "SpellAuraDefines.h"
 #include "Unit.h"
+#include <atomic>
 #include <bitset>
 #include <set>
 #include <unordered_map>
@@ -719,6 +720,7 @@ public:
 
     // Spell proc table
     [[nodiscard]] SpellProcEntry const* GetSpellProcEntry(uint32 spellId) const;
+    [[nodiscard]] uint32 GetSpellProcGeneration() const { return _spellProcGeneration.load(std::memory_order_relaxed); }
     bool CanSpellTriggerProcOnEvent(SpellProcEntry const& procEntry, ProcEventInfo& eventInfo) const;
 
     // Spell bonus data table
@@ -861,6 +863,7 @@ private:
     std::unordered_map<SpellGroup, SameEffectStackEntry> _sameEffectStackEntries;
     std::bitset<TOTAL_AURAS>   _sameEffectStackAuraTypes;
     SpellProcMap               mSpellProcMap;
+    std::atomic<uint32>        _spellProcGeneration{0};
     CreatureImmunitiesMap      mCreatureImmunities;
     SpellBonusMap              mSpellBonusMap;
     SpellThreatMap             mSpellThreatMap;
