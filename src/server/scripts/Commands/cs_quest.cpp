@@ -26,6 +26,7 @@
 #include "Player.h"
 #include "RBAC.h"
 #include "ReputationMgr.h"
+#include "World.h"
 #include "WorldConfig.h"
 
 using namespace Acore::ChatCommands;

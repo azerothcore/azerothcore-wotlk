@@ -18,6 +18,7 @@
 #include "Chat.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
