@@ -11477,7 +11477,8 @@ bool Unit::_IsValidAssistTarget(Unit const* target, SpellInfo const* bySpell) co
             {
                 // can't assist player which is dueling someone
                 if (selfPlayerOwner != targetPlayerOwner
-                        && targetPlayerOwner->duel)
+                    && targetPlayerOwner->duel
+                    && targetPlayerOwner->duel->State == DUEL_STATE_IN_PROGRESS)
                     return false;
             }
             // can't assist player in ffa_pvp zone from outside
