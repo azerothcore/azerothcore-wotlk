@@ -23,12 +23,12 @@
 #define __WORLDSESSION_H
 
 #include "AccountMgr.h"
-#include "AddonMgr.h"
 #include "AsyncCallbackProcessor.h"
 #include "AuthDefines.h"
 #include "CircularBuffer.h"
 #include "Common.h"
 #include "DatabaseEnv.h"
+#include "Define.h"
 #include "Duration.h"
 #include "GossipDef.h"
 #include "LockedQueue.h"
@@ -44,10 +44,12 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
+class ByteBuffer;
 class Creature;
 class GameObject;
 class Group;
@@ -65,6 +67,7 @@ class Warden;
 class WorldPacket;
 class WorldSocket;
 class AsynchPetSummon;
+struct AddonInfo;
 struct AreaTableEntry;
 struct AuctionEntry;
 struct DeclinedName;
