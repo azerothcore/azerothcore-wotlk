@@ -224,7 +224,7 @@ public:
         {
             case GOSSIP_ACTION_INFO_DEF+1:
                 CloseGossipMenuFor(player);
-                player->CompleteQuest(QUEST_SCOOP);
+                player->AreaExploredOrEventHappens(QUEST_SCOOP);
                 break;
         }
         return true;
