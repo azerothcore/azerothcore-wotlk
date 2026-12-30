@@ -167,6 +167,15 @@ std::array<Milliseconds, 8> const AbominationWeaverGaps =
     30000ms, 30000ms, 20600ms, 20000ms, 20000ms, 20000ms, 16000ms, 15000ms
 };
 
+// Start to start: nothing for 2.43 s, then a 24% chance every 1.215 s
+static Milliseconds GetFrostBoltGap()
+{
+    Milliseconds gap = 2430ms;
+    while (!roll_chance_i(24))
+        gap += 1215ms;
+    return gap;
+}
+
 class boss_kelthuzad : public CreatureScript
 {
 public:
@@ -283,10 +292,10 @@ public:
             BossAI::JustEngagedWith(who);
             Talk(SAY_SUMMON_MINIONS);
             me->CastSpell(me, SPELL_KELTHUZAD_CHANNEL, false);
-            events.ScheduleEvent(EVENT_SUMMON_SOLDIER, RAID_MODE(5100ms, 6300ms), RAID_MODE(12200ms, 23500ms));
+            events.ScheduleEvent(EVENT_SUMMON_SOLDIER, 5s, 23500ms);
             events.ScheduleEvent(EVENT_ENRAGE, 15min);
 
-            Milliseconds const firstBatch = randtime(RAID_MODE(500ms, 900ms), RAID_MODE(2200ms, 4700ms));
+            Milliseconds const firstBatch = randtime(200ms, 5s);
             _firstPackTick = GameTime::GetGameTimeMS() + firstBatch;
             std::array<uint8, PackSummonGroupCount> groups;
             for (uint8 i = 0; i < PackSummonGroupCount; ++i)
@@ -325,6 +334,14 @@ public:
                     break;
                 case NPC_GUARDIAN_OF_ICECROWN:
                     cr->SetHomePosition(cr->GetPosition());
+                    break;
+                // each wave soldier and abomination runs at its own speed. The core goes back to the database speed,
+                // the middle of the range, after a slow and below 30% health
+                case NPC_SOLDIER_OF_THE_FROZEN_WASTES:
+                    cr->SetSpeed(MOVE_RUN, frand(2.5f, 3.5f) / 7.0f, true);
+                    break;
+                case NPC_UNSTOPPABLE_ABOMINATION:
+                    cr->SetSpeed(MOVE_RUN, frand(4.5f, 5.5f) / 7.0f, true);
                     break;
                 default:
                     break;
@@ -434,7 +451,7 @@ public:
                     break;
                 case EVENT_FROST_BOLT_SINGLE:
                     DoCastVictim(SPELL_FROST_BOLT_SINGLE);
-                    events.Repeat(2400ms, 4800ms);
+                    events.Repeat(GetFrostBoltGap());
                     break;
                 case EVENT_FROST_BOLT_MULTI:
                     // on a fixed cadence, but skipped when Shadow Fissure or Frost Blast went out in the last 6 s
@@ -676,7 +693,7 @@ public:
                     events.Repeat(8100ms, 11400ms);
                     break;
                 case EVENT_MINION_FRENZY:
-                    if (me->HealthBelowPct(35))
+                    if (me->HealthBelowPct(1))
                     {
                         me->CastSpell(me, SPELL_FRENZY, true);
                         break;

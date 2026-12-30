@@ -136,3 +136,24 @@ DELETE FROM `spell_script_names` WHERE (`spell_id` = 60539) AND (`ScriptName` = 
 INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
 (28560, 'spell_sapphiron_summon_blizzard'),
 (60539, 'spell_sapphiron_achievement_check');
+-- Sapphiron's Wing Buffet (Entry 17025)
+-- Knocks players back at every liftoff
+UPDATE `creature_template` SET `unit_flags` = 33554944, `ScriptName` = 'npc_sapphiron_wing_buffet', `VerifiedBuild` = 47168 WHERE (`entry` = 17025);
+
+DELETE FROM `spell_script_names` WHERE (`spell_id` = 29328) AND (`ScriptName` = 'spell_sapphiron_wing_buffet');
+INSERT INTO `spell_script_names` (`spell_id`, `ScriptName`) VALUES
+(29328, 'spell_sapphiron_wing_buffet');
+-- 25-man speeds: the same as in 10-man
+-- Sapphiron, Blizzard, Guardian of Icecrown (Entry 29991, 30000, 30057)
+UPDATE `creature_template` SET `speed_walk` = 1, `speed_run` = 2.14286, `VerifiedBuild` = 47168 WHERE (`entry` = 29991);
+UPDATE `creature_template` SET `speed_walk` = 1.2, `speed_run` = 0.42857, `VerifiedBuild` = 47168 WHERE (`entry` = 30000);
+UPDATE `creature_template` SET `speed_walk` = 4.8, `speed_run` = 1.71429, `VerifiedBuild` = 47168 WHERE (`entry` = 30057);
+-- Alcove packs: Soldier of the Frozen Wastes, Unstoppable Abomination, Soul Weaver (Entry 30016, 30049, 30047)
+UPDATE `creature_template` SET `speed_walk` = 1, `speed_run` = 0.42857, `VerifiedBuild` = 47168 WHERE (`entry` = 30016);
+UPDATE `creature_template` SET `speed_walk` = 1, `speed_run` = 0.71429, `VerifiedBuild` = 47168 WHERE (`entry` = 30049);
+UPDATE `creature_template` SET `speed_walk` = 0.28, `speed_run` = 0.1, `VerifiedBuild` = 47168 WHERE (`entry` = 30047);
+-- Waves: Soldier of the Frozen Wastes, Unstoppable Abomination, Soul Weaver (Entry 16427, 16428, 30018)
+-- Soldiers and abominations: the middle of the sniffed range, the script picks one for each add
+UPDATE `creature_template` SET `speed_walk` = 0.4, `speed_run` = 0.42857, `VerifiedBuild` = 47168 WHERE (`entry` IN (16427, 30015));
+UPDATE `creature_template` SET `speed_walk` = 0.4, `speed_run` = 0.71429, `VerifiedBuild` = 47168 WHERE (`entry` IN (16428, 30048));
+UPDATE `creature_template` SET `speed_walk` = 0.4, `speed_run` = 0.1, `VerifiedBuild` = 47168 WHERE (`entry` = 30018);

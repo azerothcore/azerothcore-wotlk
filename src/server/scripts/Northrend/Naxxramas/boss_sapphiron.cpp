@@ -16,6 +16,7 @@
  */
 
 #include "CreatureScript.h"
+#include "PassiveAI.h"
 #include "Player.h"
 #include "ScriptedCreature.h"
 #include "SpellInfo.h"
@@ -50,6 +51,8 @@ enum Spells
     SPELL_FROST_EXPLOSION           = 28524,
     SPELL_FROST_BREATH_ANTICHEAT    = 29318,
 
+    SPELL_WING_BUFFET               = 29328,
+
     // Visuals
     SPELL_SAPPHIRON_DIES            = 29357
 };
@@ -58,6 +61,7 @@ enum Misc
 {
     GO_ICE_BLOCK                    = 181247,
     NPC_BLIZZARD                    = 16474,
+    NPC_WING_BUFFET                 = 17025,
 
     POINT_CENTER                    = 1
 };
@@ -80,6 +84,8 @@ enum Events
     EVENT_FLIGHT_AIR_EMOTE          = 14,
     EVENT_FLIGHT_BREATH_EMOTE       = 15
 };
+
+Position const WingBuffetPosition = { 3521.13f, -5236.96f, 138.2f, 0.0f };
 
 class boss_sapphiron : public CreatureScript
 {
@@ -322,6 +328,7 @@ public:
                     me->HandleEmoteCommand(EMOTE_ONESHOT_LIFTOFF);
                     me->SetDisableGravity(true);
                     me->SetHover(true);
+                    me->SummonCreature(NPC_WING_BUFFET, WingBuffetPosition, TEMPSUMMON_TIMED_DESPAWN, 20500);
                     events.ScheduleEvent(EVENT_FLIGHT_AIR_EMOTE, 300ms);
                     return;
                 case EVENT_FLIGHT_AIR_EMOTE:
@@ -492,6 +499,52 @@ private:
     TaskScheduler _scheduler;
 };
 
+// 17025 - Sapphiron's Wing Buffet
+struct npc_sapphiron_wing_buffet : public NullCreatureAI
+{
+    npc_sapphiron_wing_buffet(Creature* creature) : NullCreatureAI(creature)
+    {
+        // knocks back everyone near the center 20 times, once a second
+        _scheduler.Schedule(1100ms, [this](TaskContext context)
+        {
+            DoCastSelf(SPELL_WING_BUFFET, true);
+            if (context.GetRepeatCounter() < 19)
+                context.Repeat(1s);
+        });
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        _scheduler.Update(diff);
+    }
+
+private:
+    TaskScheduler _scheduler;
+};
+
+// 29328 - Sapphiron's Wing Buffet
+class spell_sapphiron_wing_buffet : public SpellScript
+{
+    PrepareSpellScript(spell_sapphiron_wing_buffet);
+
+    // its area target takes everyone in range, Sapphiron included
+    void FilterTargets(std::list<WorldObject*>& targets)
+    {
+        Unit* caster = GetCaster();
+        targets.remove_if([caster](WorldObject* target) -> bool
+        {
+            Unit* unit = target->ToUnit();
+            return !unit || !caster->IsValidAttackTarget(unit);
+        });
+    }
+
+    void Register() override
+    {
+        OnObjectAreaTargetSelect += SpellObjectAreaTargetSelectFn(spell_sapphiron_wing_buffet::FilterTargets,
+            EFFECT_0, TARGET_UNIT_SRC_AREA_ENTRY);
+    }
+};
+
 // 28560 - Summon Blizzard
 class spell_sapphiron_summon_blizzard : public SpellScript
 {
@@ -548,7 +601,9 @@ void AddSC_boss_sapphiron()
 {
     new boss_sapphiron();
     RegisterNaxxramasCreatureAI(npc_sapphiron_blizzard);
+    RegisterNaxxramasCreatureAI(npc_sapphiron_wing_buffet);
     RegisterSpellScript(spell_sapphiron_frost_explosion);
+    RegisterSpellScript(spell_sapphiron_wing_buffet);
     RegisterSpellScript(spell_sapphiron_summon_blizzard);
     RegisterSpellScript(spell_sapphiron_achievement_check);
 }
