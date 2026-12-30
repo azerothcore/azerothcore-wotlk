@@ -180,10 +180,10 @@ struct boss_anubrekhan : public BossAI
                 CastImpale();
         }, RAID_MODE(14s, 12s), RAID_MODE(27s, 30s));
 
-        ScheduleTimedEvent(70s, 100s, [&] {
+        ScheduleTimedEvent(60s, 100s, [&] {
             if (!HasLocustSwarm())
                 SummonCorpseScarabs();
-        }, 70s, 100s);
+        }, 60s, 100s);
 
         ScheduleTimedEvent(70s, 2min, [&] {
             Talk(EMOTE_LOCUST);
