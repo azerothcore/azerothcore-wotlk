@@ -25,3 +25,8 @@ INSERT INTO `smart_scripts` (`entryorguid`, `source_type`, `id`, `link`, `event_
 DELETE FROM `spawn_group` WHERE `spawnType` = 0 AND `spawnId` = 12563;
 INSERT INTO `spawn_group` (`groupId`, `spawnType`, `spawnId`) VALUES
 (1, 0, 12563);
+
+-- Saul walks about 8 minutes before the show starts on the hour
+UPDATE `game_event` SET `start_time` = '2008-01-02 01:52:00' WHERE `eventEntry` = 82;
+-- daily at 8 PM
+UPDATE `game_event` SET `start_time` = '2008-01-02 20:00:00' WHERE `eventEntry` = 81;
