@@ -22,6 +22,7 @@
 #include "CombatAI.h"
 #include "CreatureScript.h"
 #include "DBCStores.h"
+#include "Define.h"
 #include "GameGraveyard.h"
 #include "GameObjectAI.h"
 #include "GameObjectScript.h"
@@ -31,6 +32,7 @@
 #include "PoolMgr.h"
 #include "ScriptedCreature.h"
 #include "ScriptedGossip.h"
+#include "SharedDefines.h"
 #include "SpellScript.h"
 #include "SpellScriptLoader.h"
 #include "Vehicle.h"
@@ -69,8 +71,10 @@ enum Spells
     // RP-GG
     SPELL_RP_GG_TRIGGER_MISSILE               = 49769,
 
-    // Teleport to fortress
+    // Portal to Wintergrasp
     SPELL_TELEPORT_TO_FORTRESS                = 59096,
+    SPELL_TELEPORT_TO_HORDE_CAMP              = 58632,
+    SPELL_TELEPORT_TO_ALLIANCE_CAMP           = 58633,
 };
 
 enum CreatureIds
@@ -1030,7 +1034,12 @@ class spell_wintergrasp_portal : public SpellScript
 
     bool Validate(SpellInfo const* /*spellInfo*/) override
     {
-        return ValidateSpellInfo({ SPELL_TELEPORT_TO_FORTRESS });
+        return ValidateSpellInfo(
+        {
+            SPELL_TELEPORT_TO_FORTRESS,
+            SPELL_TELEPORT_TO_HORDE_CAMP,
+            SPELL_TELEPORT_TO_ALLIANCE_CAMP
+        });
     }
 
     void HandleScript(SpellEffIndex effIndex)
@@ -1038,10 +1047,17 @@ class spell_wintergrasp_portal : public SpellScript
         PreventHitDefaultEffect(effIndex);
         Player* target = GetHitPlayer();
         Battlefield* wintergrasp = sBattlefieldMgr->GetBattlefieldByBattleId(BATTLEFIELD_BATTLEID_WG);
-        if (!wintergrasp || !target || target->GetLevel() < 75 || (wintergrasp->GetDefenderTeam() != target->GetTeamId()))
+        if (!wintergrasp || !target || target->GetLevel() < 75)
             return;
 
-        target->CastSpell(target, SPELL_TELEPORT_TO_FORTRESS, true);
+        TeamId team = target->GetTeamId();
+        if (team == wintergrasp->GetDefenderTeam())
+            target->CastSpell(target, SPELL_TELEPORT_TO_FORTRESS, true);
+        else if (wintergrasp->IsWarTime()) // the attackers only have a portal during the battle
+        {
+            uint32 campSpell = team == TEAM_HORDE ? SPELL_TELEPORT_TO_HORDE_CAMP : SPELL_TELEPORT_TO_ALLIANCE_CAMP;
+            target->CastSpell(target, campSpell, true);
+        }
     }
 
     void Register() override

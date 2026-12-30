@@ -439,6 +439,12 @@ public:
         return false;
     }
 protected:
+    /// Store the war status and the owner, which the conditions on world states read
+    void SaveControlWorldStates() const;
+
+    /// Show or hide the portals in Dalaran for the players who are already next to them
+    void UpdateDalaranPortals() const;
+
     bool IsRelicInteractible;
 
     Workshop WorkshopsList;
@@ -542,6 +548,7 @@ enum WintergraspGameObject
     GO_WINTERGRASP_FACTORY_BANNER_SW             = 194962,
 
     GO_WINTERGRASP_TITAN_S_RELIC                 = 192829,
+    GO_WINTERGRASP_PORTAL_TO_WINTERGRASP         = 193772,
 
     GO_WINTERGRASP_FORTRESS_TOWER_1              = 190221,
     GO_WINTERGRASP_FORTRESS_TOWER_2              = 190373,
