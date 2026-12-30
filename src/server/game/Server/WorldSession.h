@@ -46,6 +46,7 @@
 
 class Creature;
 class GameObject;
+class Group;
 class InstanceSave;
 class Item;
 class LoadPetFromDBQueryHolder;
@@ -236,6 +237,7 @@ namespace WorldPackets
 
     namespace Instance
     {
+        class ChangePlayerDifficulty;
         class SetDungeonDifficultyClient;
         class SetRaidDifficultyClient;
         class ResetInstances;
@@ -688,8 +690,9 @@ public:
     //auction
     void SendAuctionHello(ObjectGuid guid, Creature* unit);
     void SendAuctionCommandResult(AuctionEntry const* auction, uint32 action, uint32 errorCode, uint32 bagResult = 0);
-    void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff, uint32 item_template);
-    void SendAuctionOwnerNotification(AuctionEntry* auction);
+    void SendAuctionBidderNotification(uint32 location, uint32 auctionId, ObjectGuid bidder, uint32 bidSum, uint32 diff,
+        uint32 item_template, int32 randomPropertyId = 0);
+    void SendAuctionOwnerNotification(AuctionEntry* auction, bool isLiveBid = false);
 
     //Item Enchantment
     void SendEnchantmentLog(ObjectGuid target, ObjectGuid caster, uint32 itemId, uint32 enchantId);
@@ -1145,8 +1148,10 @@ public:                                                 // opcodes handlers
     void HandleMinimapPingOpcode(WorldPackets::Misc::MinimapPingClient& packet);
     void HandleRandomRollOpcode(WorldPackets::Misc::RandomRollClient& packet);
     void HandleFarSightOpcode(WorldPacket& recvData);
+    void HandleChangePlayerDifficultyOpcode(WorldPackets::Instance::ChangePlayerDifficulty& packet);
     void HandleSetDungeonDifficultyOpcode(WorldPackets::Instance::SetDungeonDifficultyClient& packet);
     void HandleSetRaidDifficultyOpcode(WorldPackets::Instance::SetRaidDifficultyClient& packet);
+    void SendChangePlayerDifficultyResult(uint32 result, uint32 param = 0);
     void HandleMoveFlagChangeOpcode(WorldPacket& recvData);
     void HandleSetTitleOpcode(WorldPacket& recvData);
     void HandleRealmSplitOpcode(WorldPacket& recvData);
@@ -1436,6 +1441,7 @@ private:
     CircularBuffer<std::pair<int64, uint32>> _timeSyncClockDeltaQueue; // first member: clockDelta. Second member: latency of the packet exchange that was used to compute that clockDelta.
     int64 _timeSyncClockDelta;
     void ComputeNewClockDelta();
+    void ChangeGroupRaidDifficulty(Group* group, Difficulty newDifficulty, bool isDynamicRequest);
 
     std::map<uint32, uint32> _pendingTimeSyncRequests; // key: counter. value: server time when packet with that counter was sent.
     uint32 _timeSyncNextCounter;

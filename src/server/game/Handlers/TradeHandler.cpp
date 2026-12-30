@@ -109,7 +109,7 @@ void WorldSession::SendUpdateTrade(bool trader_data /*= true*/)
                 data << uint32(item->GetEnchantmentId(EnchantmentSlot(enchant_slot)));
             // creator
             data << item->GetGuidValue(ITEM_FIELD_CREATOR);
-            data << uint32(item->GetSpellCharges());        // charges
+            data << uint32(item->GetOnUseSpellCharges());   // charges
             data << uint32(item->GetItemSuffixFactor());    // SuffixFactor
             data << int32(item->GetItemRandomPropertyId()); // random properties id
             data << uint32(item->GetTemplate()->LockID);       // lock id
@@ -315,7 +315,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_NOT_ENOUGH_MONEY;
         SendTradeStatus(info);
-        my_trade->SetAccepted(false, true);
+        _player->TradeCancel(false);
         return;
     }
 
@@ -325,7 +325,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_NOT_ENOUGH_MONEY;
         trader->GetSession()->SendTradeStatus(info);
-        his_trade->SetAccepted(false, true);
+        trader->TradeCancel(false);
         return;
     }
 
@@ -334,7 +334,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_TOO_MUCH_GOLD;
         SendTradeStatus(info);
-        my_trade->SetAccepted(false, true);
+        _player->TradeCancel(false);
         return;
     }
 
@@ -343,7 +343,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         info.Status = TRADE_STATUS_CLOSE_WINDOW;
         info.Result = EQUIP_ERR_TOO_MUCH_GOLD;
         trader->GetSession()->SendTradeStatus(info);
-        his_trade->SetAccepted(false, true);
+        trader->TradeCancel(false);
         return;
     }
 
@@ -354,8 +354,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         {
             if (!item->CanBeTraded(false, true))
             {
-                info.Status = TRADE_STATUS_TRADE_CANCELED;
-                SendTradeStatus(info);
+                _player->TradeCancel(true);
                 return;
             }
 
@@ -364,6 +363,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
                 info.Status = TRADE_STATUS_CLOSE_WINDOW;
                 info.Result = EQUIP_ERR_CANNOT_TRADE_THAT;
                 SendTradeStatus(info);
+                _player->TradeCancel(false);
                 return;
             }
         }
@@ -372,8 +372,7 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         {
             if (!item->CanBeTraded(false, true))
             {
-                info.Status = TRADE_STATUS_TRADE_CANCELED;
-                SendTradeStatus(info);
+                _player->TradeCancel(true);
                 return;
             }
             //if (item->IsBindedNotWith(_player))   // dont mark as invalid when his item isnt good (not exploitable because if item is invalid trade will fail anyway later on the same check)
@@ -479,32 +478,31 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPacket& recvPacket)
         clearAcceptTradeMode(myItems, hisItems);
 
         // in case of missing space report error
-        if (myCanCompleteInfo.Result != EQUIP_ERR_OK)
+        if (myCanCompleteInfo.Result != EQUIP_ERR_OK || hisCanCompleteInfo.Result != EQUIP_ERR_OK)
         {
             clearAcceptTradeMode(my_trade, his_trade);
 
-            myCanCompleteInfo.Status = TRADE_STATUS_CLOSE_WINDOW;
-            SendTradeStatus(myCanCompleteInfo);
-            myCanCompleteInfo.IsTargetResult = true;
-            trader->GetSession()->SendTradeStatus(myCanCompleteInfo);
-            my_trade->SetAccepted(false);
-            his_trade->SetAccepted(false);
-            delete my_spell;
-            delete his_spell;
-            return;
-        }
-        else if (hisCanCompleteInfo.Result != EQUIP_ERR_OK)
-        {
-            clearAcceptTradeMode(my_trade, his_trade);
+            if (myCanCompleteInfo.Result != EQUIP_ERR_OK)
+            {
+                myCanCompleteInfo.Status = TRADE_STATUS_CLOSE_WINDOW;
+                SendTradeStatus(myCanCompleteInfo);
+                myCanCompleteInfo.IsTargetResult = true;
+                trader->GetSession()->SendTradeStatus(myCanCompleteInfo);
+            }
+            else
+            {
+                hisCanCompleteInfo.Status = TRADE_STATUS_CLOSE_WINDOW;
+                trader->GetSession()->SendTradeStatus(hisCanCompleteInfo);
+                hisCanCompleteInfo.IsTargetResult = true;
+                SendTradeStatus(hisCanCompleteInfo);
+            }
 
-            hisCanCompleteInfo.Status = TRADE_STATUS_CLOSE_WINDOW;
-            trader->GetSession()->SendTradeStatus(hisCanCompleteInfo);
-            hisCanCompleteInfo.IsTargetResult = true;
-            SendTradeStatus(hisCanCompleteInfo);
-            my_trade->SetAccepted(false);
-            his_trade->SetAccepted(false);
             delete my_spell;
             delete his_spell;
+            delete _player->m_trade;
+            _player->m_trade = nullptr;
+            delete trader->m_trade;
+            trader->m_trade = nullptr;
             return;
         }
 

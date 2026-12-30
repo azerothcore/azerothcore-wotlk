@@ -465,8 +465,10 @@ void SpellHistory::StartCooldown(SpellInfo const* spellInfo, uint32 itemId, Spel
         {
             if (Player* playerOwner = GetPlayerOwner())
             {
+                // Without this flag the client puts a cooldown that starts on an event on hold again
                 WorldPacket data;
-                _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, spellInfo->Id, uint32(cooldown));
+                _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS, spellInfo->Id,
+                    uint32(cooldown));
                 playerOwner->SendDirectMessage(&data);
             }
         }
@@ -510,7 +512,8 @@ void SpellHistory::StartCooldown(SpellInfo const* spellInfo, uint32 itemId, Spel
             }
         }
 
-        if (!onHold && !_owner->IsPlayer())
+        // SMSG_COOLDOWN_EVENT already starts these cooldowns on the client
+        if (!onHold && !_owner->IsPlayer() && !IsCooldownStartedOnEvent(spellInfo, itemId))
             SendCreatureCooldowns(spellInfo, categoryId);
     }
 }
@@ -1029,9 +1032,18 @@ void SpellHistory::SendCreatureCooldowns(SpellInfo const* spellInfo, uint32 cate
                 if (!_owner->HasSpell(categorySpellId))
                     continue;
 
+                if (CooldownEntry const* entry = FindSpellCooldown(categorySpellId, 0); entry && entry->OnHold)
+                    continue;
+
                 if (SpellInfo const* categorySpellInfo = sSpellMgr->GetSpellInfo(categorySpellId))
+                {
+                    if (CooldownEntry const* catEntry = GetBlockingCategoryCooldown(categorySpellInfo, 0);
+                        catEntry && catEntry->OnHold)
+                        continue;
+
                     if (uint32 remaining = GetRemainingCooldown(categorySpellInfo))
                         cooldowns[categorySpellId] = remaining;
+                }
             }
         }
     }
@@ -1043,7 +1055,7 @@ void SpellHistory::SendCreatureCooldowns(SpellInfo const* spellInfo, uint32 cate
         return;
 
     WorldPacket data;
-    _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_NONE, cooldowns);
+    _owner->BuildCooldownPacket(data, SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS, cooldowns);
     player->SendDirectMessage(&data);
 }
 

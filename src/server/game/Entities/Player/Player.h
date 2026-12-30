@@ -40,6 +40,7 @@
 #include "SpellAuras.h"
 #include "TradeData.h"
 #include "Unit.h"
+#include "UpdateFields.h"
 #include "WorldPacket.h"
 #include <atomic>
 #include <map>
@@ -1266,8 +1267,9 @@ public:
     [[nodiscard]] uint32 GetFreeInventorySpace() const;
     [[nodiscard]] inline Item* GetUseableItemByPos(uint8 bag, uint8 slot) const //Does additional check for disarmed weapons
     {
-        if (!CanUseAttackType(GetAttackBySlot(slot)))
+        if (bag == INVENTORY_SLOT_BAG_0 && !CanUseAttackType(GetAttackBySlot(slot)))
             return nullptr;
+
         return GetItemByPos(bag, slot);
     }
     [[nodiscard]] Item* GetWeaponForAttack(WeaponAttackType attackType, bool useable = false) const;
@@ -1971,6 +1973,8 @@ public:
     void SetRaidDifficulty(Difficulty raid_difficulty) { m_raidDifficulty = raid_difficulty; }
     void StoreRaidMapDifficulty() { m_raidMapDifficulty = GetMap()->GetDifficulty(); }
     void SetStoredRaidDifficulty(Difficulty difficulty) { m_raidMapDifficulty = difficulty; }
+    [[nodiscard]] bool HasPendingDynamicDifficultyChange() const { return _pendingDynamicDifficultyChange; }
+    void SetPendingDynamicDifficultyChange(bool pending) { _pendingDynamicDifficultyChange = pending; }
 
     bool UpdateSkill(uint32 skill_id, uint32 step);
     bool UpdateSkillPro(uint16 SkillId, int32 Chance, uint32 step);
@@ -2186,7 +2190,11 @@ public:
 
     bool GetsRecruitAFriendBonus(bool forXP);
     [[nodiscard]] uint8 GetGrantableLevels() const { return m_grantableLevels; }
-    void SetGrantableLevels(uint8 val) { m_grantableLevels = val; }
+    void SetGrantableLevels(uint8 val)
+    {
+        m_grantableLevels = val;
+        SetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL, val > 0 ? 1 : 0);
+    }
     [[nodiscard]] ReferAFriendError GetLevelGrantError(Player const* target) const;
     void SetPendingLevelGrant(ObjectGuid granterGuid, Milliseconds duration = Minutes(1));
     bool ConsumePendingLevelGrant(ObjectGuid granterGuid);
@@ -3203,6 +3211,7 @@ private:
     // Defers zone channel changes during taxi flights, so a path zig-zagging between zones swaps channels at most once
     int32 _suppressZoneChannelChangesTimer;
     uint32 _builtInChannelMask = 0;
+    bool _pendingDynamicDifficultyChange = false;
 };
 
 void AddItemsSetItem(Player* player, Item* item);

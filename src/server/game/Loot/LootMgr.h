@@ -239,6 +239,7 @@ public:
     [[nodiscard]] bool IsRatesAllowed() const { return m_ratesAllowed; }
 
     friend class LootTemplateCollectItemIdsTest;
+    friend class LootQuestReferenceTest;
     friend class LootItemStorageTest;
     friend class SpellExecuteLogTest;
 protected:
@@ -269,9 +270,9 @@ public:
     bool CopyConditions(LootItem* li, uint32 conditionLootId = 0) const;
 
     // True if template includes at least 1 quest drop entry
-    [[nodiscard]] bool HasQuestDrop(LootTemplateMap const& store) const;
+    [[nodiscard]] bool HasQuestDrop() const;
     // True if template includes at least 1 quest drop for an active quest of the player
-    bool HasQuestDropForPlayer(LootTemplateMap const& store, Player const* player) const;
+    bool HasQuestDropForPlayer(Player const* player) const;
 
     // Checks integrity of the template
     void Verify(LootStore const& store, uint32 Id) const;

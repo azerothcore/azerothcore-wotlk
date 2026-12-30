@@ -99,9 +99,23 @@ bool ScriptMgr::ShouldTrackValuesUpdatePosByIndex(Unit const* unit, uint8 update
     CALL_ENABLED_BOOLEAN_HOOKS_WITH_DEFAULT_FALSE(UnitScript, UNITHOOK_SHOULD_TRACK_VALUES_UPDATE_POS_BY_INDEX, script->ShouldTrackValuesUpdatePosByIndex(unit, updateType, index));
 }
 
+bool ScriptMgr::HasEnabledShouldTrackValuesUpdatePosByIndex() const
+{
+    auto const& hooks = ScriptRegistry<UnitScript>::EnabledHooks;
+    return hooks.size() > UNITHOOK_SHOULD_TRACK_VALUES_UPDATE_POS_BY_INDEX &&
+           !hooks[UNITHOOK_SHOULD_TRACK_VALUES_UPDATE_POS_BY_INDEX].empty();
+}
+
 void ScriptMgr::OnPatchValuesUpdate(Unit const* unit, ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target)
 {
     CALL_ENABLED_HOOKS(UnitScript, UNITHOOK_ON_PATCH_VALUES_UPDATE, script->OnPatchValuesUpdate(unit, valuesUpdateBuf, posPointers, target));
+}
+
+bool ScriptMgr::HasEnabledOnPatchValuesUpdate() const
+{
+    auto const& hooks = ScriptRegistry<UnitScript>::EnabledHooks;
+    return hooks.size() > UNITHOOK_ON_PATCH_VALUES_UPDATE &&
+           !hooks[UNITHOOK_ON_PATCH_VALUES_UPDATE].empty();
 }
 
 void ScriptMgr::OnUnitUpdate(Unit* unit, uint32 diff)

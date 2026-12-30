@@ -1043,7 +1043,7 @@ void Aura::SetCharges(uint8 charges)
 uint8 Aura::CalcMaxCharges(Unit* caster) const
 {
     uint32 maxProcCharges = m_spellInfo->ProcCharges;
-    if (SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId()))
+    if (SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry())
         maxProcCharges = procEntry->Charges;
 
     if (caster)
@@ -2302,7 +2302,7 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
     if (!prepare)
         return;
 
-    SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId());
+    SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry();
 
     ASSERT(procEntry);
 
@@ -2327,7 +2327,7 @@ void Aura::PrepareProcToTrigger(AuraApplication* aurApp, ProcEventInfo& eventInf
 
 uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo, TimePoint now) const
 {
-    SpellProcEntry const* procEntry = sSpellMgr->GetSpellProcEntry(GetId());
+    SpellProcEntry const* procEntry = m_spellInfo->GetProcEntry();
 
     // only auras with spell proc entry can trigger proc
     if (!procEntry)
@@ -2387,10 +2387,13 @@ uint8 Aura::GetProcEffectMask(AuraApplication* aurApp, ProcEventInfo& eventInfo,
     }
 
     // do checks using conditions table
-    ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL_PROC, GetId());
-    ConditionSourceInfo condInfo = ConditionSourceInfo(eventInfo.GetActor(), eventInfo.GetActionTarget());
-    if (!sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
-        return 0;
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL_PROC, GetId());
+    if (!conditions.empty())
+    {
+        ConditionSourceInfo condInfo = ConditionSourceInfo(eventInfo.GetActor(), eventInfo.GetActionTarget());
+        if (!sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
+            return 0;
+    }
 
     // AuraScript Hook
     if (!const_cast<Aura*>(this)->CallScriptCheckProcHandlers(aurApp, eventInfo))
@@ -2518,7 +2521,7 @@ void Aura::TriggerProcOnEvent(uint8 procEffectMask, AuraApplication* aurApp, Pro
         CallScriptAfterProcHandlers(aurApp, eventInfo);
     }
 
-    ConsumeProcCharges(sSpellMgr->GetSpellProcEntry(GetId()), eventInfo.GetProcSpell());
+    ConsumeProcCharges(m_spellInfo->GetProcEntry(), eventInfo.GetProcSpell());
 }
 
 void Aura::ConsumeProcCharges(SpellProcEntry const* procEntry, Spell const* procSpell /*= nullptr*/)

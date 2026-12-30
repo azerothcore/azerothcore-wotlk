@@ -724,11 +724,17 @@ class spell_dk_dancing_rune_weapon : public AuraScript
         dancingRuneWeapon->SetOrientation(dancingRuneWeapon->GetAngle(target));
         if (SpellInfo const* procSpell = eventInfo.GetSpellInfo())
         {
-            // xinef: ugly hack
-            if (!procSpell->IsAffectingArea())
-                GetUnitOwner()->SetFloatValue(UNIT_FIELD_COMBATREACH, 10.0f);
+            // The weapon follows the death knight, a larger reach keeps the target of its copy in range.
+            // Area spells do not need it.
+            bool const extendReach = !procSpell->IsAffectingArea();
+            float const oldCombatReach = dancingRuneWeapon->GetCombatReach();
+            if (extendReach)
+                dancingRuneWeapon->SetFloatValue(UNIT_FIELD_COMBATREACH, 10.0f);
+
             dancingRuneWeapon->CastSpell(target, procSpell->Id, true, nullptr, aurEff, dancingRuneWeapon->GetGUID());
-            GetUnitOwner()->SetFloatValue(UNIT_FIELD_COMBATREACH, 0.01f);
+
+            if (extendReach)
+                dancingRuneWeapon->SetFloatValue(UNIT_FIELD_COMBATREACH, oldCombatReach);
         }
         else if (eventInfo.GetDamageInfo())
         {
@@ -1439,10 +1445,15 @@ class spell_dk_death_coil : public SpellScript
         Unit* caster = GetCaster();
         if (Unit* target = GetExplTargetUnit())
         {
-            if (!caster->IsFriendlyTo(target) && !caster->isInFront(target))
-                return SPELL_FAILED_UNIT_NOT_INFRONT;
+            if (!caster->IsFriendlyTo(target))
+            {
+                if (!caster->IsValidAttackTarget(target))
+                    return SPELL_FAILED_BAD_TARGETS;
 
-            if (target->IsFriendlyTo(caster) && target->GetCreatureType() != CREATURE_TYPE_UNDEAD)
+                if (!caster->isInFront(target))
+                    return SPELL_FAILED_UNIT_NOT_INFRONT;
+            }
+            else if (target->GetCreatureType() != CREATURE_TYPE_UNDEAD || !caster->IsValidAssistTarget(target))
                 return SPELL_FAILED_BAD_TARGETS;
         }
         else

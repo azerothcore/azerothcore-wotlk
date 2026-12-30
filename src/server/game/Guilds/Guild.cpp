@@ -541,7 +541,8 @@ void Guild::Member::SetStats(Player* player)
     m_accountId = player->GetSession()->GetAccountId();
 }
 
-void Guild::Member::SetStats(std::string_view name, uint8 level, uint8 _class, uint8 gender, uint32 zoneId, uint32 accountId)
+void Guild::Member::SetStats(std::string_view name, uint8 level, uint8 _class, uint8 gender, uint32 zoneId, uint32 accountId,
+    uint64 logoutTime)
 {
     m_name      = name;
     m_level     = level;
@@ -549,6 +550,7 @@ void Guild::Member::SetStats(std::string_view name, uint8 level, uint8 _class, u
     m_gender    = gender;
     m_zoneId    = zoneId;
     m_accountId = accountId;
+    m_logoutTime = logoutTime;
 }
 
 void Guild::Member::SetPublicNote(std::string_view publicNote)
@@ -623,8 +625,8 @@ bool Guild::Member::LoadFromDB(Field* fields)
              fields[14].Get<uint8>(),                         // characters.class
              fields[15].Get<uint8>(),                         // characters.gender
              fields[16].Get<uint16>(),                        // characters.zone
-             fields[17].Get<uint32>());                       // characters.account
-    m_logoutTime = fields[18].Get<uint32>();                  // characters.logout_time
+             fields[17].Get<uint32>(),                        // characters.account
+             fields[18].Get<uint32>());                       // characters.logout_time
 
     if (!CheckStats())
         return false;
@@ -912,9 +914,16 @@ void Guild::BankMoveItemData::LogBankEvent(CharacterDatabaseTransaction trans, M
 {
     ASSERT(pFrom->GetItem());
     if (pFrom->IsBank())
+    {
         // Bank -> Bank
-        m_pGuild->_LogBankEvent(trans, GUILD_BANK_LOG_MOVE_ITEM, pFrom->GetContainer(), m_pPlayer->GetGUID(),
-                                pFrom->GetItem()->GetEntry(), count, m_container);
+        if (pFrom->GetContainer() != m_container)
+        {
+            m_pGuild->_LogBankEvent(trans, GUILD_BANK_LOG_MOVE_ITEM, pFrom->GetContainer(), m_pPlayer->GetGUID(),
+                                    pFrom->GetItem()->GetEntry(), count, m_container);
+            m_pGuild->_LogBankEvent(trans, GUILD_BANK_LOG_MOVE_ITEM2, m_container, m_pPlayer->GetGUID(),
+                                    pFrom->GetItem()->GetEntry(), count, pFrom->GetContainer());
+        }
+    }
     else
         // Char -> Bank
         m_pGuild->_LogBankEvent(trans, GUILD_BANK_LOG_DEPOSIT_ITEM, m_container, m_pPlayer->GetGUID(),
@@ -1384,6 +1393,9 @@ void Guild::HandleSetLeader(WorldSession* session, std::string_view name)
         // New leader must be a member of guild
         if (Member* pNewLeader = GetMember(name))
         {
+            if (pNewLeader == pOldLeader)
+                return;
+
             _SetLeaderGUID(*pNewLeader);
             pOldLeader->ChangeRank(GR_OFFICER);
             _BroadcastEvent(GE_LEADER_CHANGED, ObjectGuid::Empty, player->GetName(), pNewLeader->GetName());
@@ -1742,6 +1754,15 @@ void Guild::HandleRemoveRank(WorldSession* session, uint8 rankId)
     if (_GetRanksSize() <= GUILD_RANKS_MIN_COUNT || rankId >= _GetRanksSize() || !_IsLeader(session->GetPlayer()))
         return;
 
+    for (auto const& [guid, member] : m_members)
+    {
+        if (member.GetRankId() >= rankId)
+        {
+            SendCommandResult(session, GUILD_COMMAND_CHANGE_RANK, ERR_GUILD_RANK_IN_USE);
+            return;
+        }
+    }
+
     // Delete bank rights for rank
     CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_DEL_GUILD_BANK_RIGHTS_FOR_RANK);
     stmt->SetData(0, m_id);
@@ -2017,27 +2038,36 @@ void Guild::SendMoneyInfo(WorldSession* session) const
 
 void Guild::SendLoginInfo(WorldSession* session, bool reconnect /*= false*/)
 {
+    Player* player = session->GetPlayer();
+
     WorldPackets::Guild::GuildEvent motd;
     motd.Type = GE_MOTD;
     motd.Params.emplace_back(m_motd);
     session->SendPacket(motd.Write());
-    session->GetPlayer()->SetGuildTimestamp(_timestamp);
+    player->SetGuildTimestamp(_timestamp);
 
     LOG_DEBUG("guild", "SMSG_GUILD_EVENT [{}] MOTD", session->GetPlayerInfo());
-
-    HandleRoster(session);
-
-    if (reconnect)
-        return;
-
-    Player* player = session->GetPlayer();
-    _BroadcastEvent(GE_SIGNED_ON, player->GetGUID(), player->GetName());
 
     if (Member* member = GetMember(player->GetGUID()))
     {
         member->SetStats(player);
         member->AddFlag(GUILDMEMBER_STATUS_ONLINE);
     }
+
+    if (!reconnect)
+    {
+        WorldPackets::Guild::GuildEvent signedOn;
+        signedOn.Type = GE_SIGNED_ON;
+        signedOn.Params.emplace_back(player->GetName());
+        signedOn.Guid = player->GetGUID();
+        WorldPacket const* packet = signedOn.Write();
+
+        session->SendPacket(packet);
+        auto sendToOther = [packet](Player* memberPlayer) { memberPlayer->SendDirectMessage(packet); };
+        BroadcastWorker(sendToOther, player);
+    }
+
+    HandleRoster(session);
 }
 
 // Loading methods
@@ -2241,7 +2271,7 @@ bool Guild::Validate()
 
     // Validate members' data
     for (auto& [guid, member] : m_members)
-        if (member.GetRankId() > _GetRanksSize())
+        if (member.GetRankId() >= _GetRanksSize())
             member.ChangeRank(_GetLowestRankId());
 
     // Repair the structure of the guild.
@@ -2401,7 +2431,8 @@ bool Guild::AddMember(ObjectGuid guid, uint8 rankId)
                 fields[2].Get<uint8>(),
                 fields[3].Get<uint8>(),
                 fields[4].Get<uint16>(),
-                fields[5].Get<uint32>());
+                fields[5].Get<uint32>(),
+                fields[6].Get<uint32>());
 
             ok = member.CheckStats();
         }
@@ -2628,7 +2659,7 @@ bool Guild::_HasRankRight(Player* player, uint32 right) const
 {
     if (player)
         if (Member const* member = GetMember(player->GetGUID()))
-            return (_GetRankRights(member->GetRankId()) & right) != GR_RIGHT_EMPTY;
+            return (_GetRankRights(member->GetRankId()) & (right & ~GR_RIGHT_EMPTY)) != 0;
 
     return false;
 }
@@ -2807,7 +2838,7 @@ void Guild::_LogBankEvent(CharacterDatabaseTransaction trans, GuildBankEventLogT
         return;
 
     // not logging moves within the same tab
-    if (eventType == GUILD_BANK_LOG_MOVE_ITEM && tabId == destTabId)
+    if ((eventType == GUILD_BANK_LOG_MOVE_ITEM || eventType == GUILD_BANK_LOG_MOVE_ITEM2) && tabId == destTabId)
         return;
 
     uint8 dbTabId = tabId;
@@ -3054,7 +3085,7 @@ void Guild::_SendBankList(WorldSession* session /*= nullptr*/, uint8 tabId /*= 0
                     itemInfo.Slot = *itr;
                     itemInfo.ItemID = tabItem->GetEntry();
                     itemInfo.Count = int32(tabItem->GetCount());
-                    itemInfo.Charges = int32(std::abs(tabItem->GetSpellCharges()));
+                    itemInfo.Charges = int32(std::abs(tabItem->GetOnUseSpellCharges()));
                     itemInfo.EnchantmentID = int32(tabItem->GetEnchantmentId(PERM_ENCHANTMENT_SLOT));
                     itemInfo.Flags = tabItem->GetInt32Value(ITEM_FIELD_FLAGS);
                     itemInfo.RandomPropertiesID = tabItem->GetItemRandomPropertyId();

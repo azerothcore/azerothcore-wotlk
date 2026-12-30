@@ -1,3 +1,4 @@
+-- DB update 2026_12_29_05 -> 2026_12_29_06
 -- Blood Guard Zar'shi (Orgrimmar) and Knight-Lieutenant Moonstrike (Stormwind) for Arena Seasons 6 and 7, on the same spots as in Season 5
 DELETE FROM `creature` WHERE `guid` IN (208452, 208453, 208454, 208455) AND `id` IN (34061, 34062, 34082, 34083);
 INSERT INTO `creature` (`guid`, `id`, `map`, `zoneId`, `areaId`, `spawnMask`, `phaseMask`, `equipment_id`, `position_x`, `position_y`, `position_z`, `orientation`, `spawntimesecs`, `wander_distance`, `currentwaypoint`, `curhealth`, `curmana`, `MovementType`, `npcflag`, `unit_flags`, `dynamicflags`, `ScriptName`, `VerifiedBuild`, `CreateObject`, `Comment`) VALUES

@@ -819,7 +819,10 @@ public:
     void SetExtraUnitMovementFlags(uint16 f) { m_movementInfo.flags2 = f; }
 
     inline bool IsCrowdControlled() const { return HasFlag(UNIT_FIELD_FLAGS, (UNIT_FLAG_CONFUSED | UNIT_FLAG_FLEEING | UNIT_FLAG_STUNNED)); }
-    inline bool IsImmobilizedState() const { return HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED); }
+    inline bool IsImmobilizedState() const
+    {
+        return HasUnitState(UNIT_STATE_ROOT | UNIT_STATE_STUNNED | UNIT_STATE_LOGOUT_TIMER);
+    }
 
     void SetAnimTier(AnimTier animTier);
 
@@ -1796,6 +1799,7 @@ public:
     [[nodiscard]] bool IsInFlight()  const { return HasUnitState(UNIT_STATE_IN_FLIGHT); }
     [[nodiscard]] bool IsLevitating() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_DISABLE_GRAVITY); }
     [[nodiscard]] bool IsGravityDisabled() const { return _disableGravity; }
+    [[nodiscard]] bool IsFlightEnabled() const { return _canFly; }
     [[nodiscard]] bool IsWalking() const { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_WALKING); }
     [[nodiscard]] bool isMoving() const   { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_MOVING); }
     [[nodiscard]] bool isTurning() const  { return m_movementInfo.HasMovementFlag(MOVEMENTFLAG_MASK_TURNING); }
@@ -2218,6 +2222,8 @@ public:
     // Movement info
     Movement::MoveSpline* movespline;
 
+    void BuildUpdate(UpdateDataMapType& data_map) override;
+
 protected:
     explicit Unit();
 
@@ -2326,6 +2332,16 @@ private:
         Spell* meleeSpell = nullptr, BatchedSwing const* batchedSwing = nullptr);
     void FinishMeleeHit(CalcDamageInfo& damageInfo);
 
+    std::vector<AuraApplication*> _procAuras;
+    uint32 _procFlagsMask = 0;
+    uint32 _procAurasGeneration = 0;
+    bool _hasProcCooldownOnFailure = false;
+
+    void SyncProcAuras();
+    void RebuildProcAuras(uint32 generation);
+    void UpdateProcFlagsMask();
+    void GetProcAurasTriggeredOnEvent(AuraApplicationProcContainer& aurasTriggeringProc, std::list<AuraApplication*>* procAuras, ProcEventInfo eventInfo, TimePoint& cachedNow, bool& hasNow);
+
     // Legacy proc handlers removed - all procs now use AuraScripts and spell_proc table
     bool HandleAuraRaidProcFromChargeWithValue(AuraEffect* triggeredByAura);
     bool HandleAuraRaidProcFromCharge(AuraEffect* triggeredByAura);
@@ -2338,9 +2354,13 @@ private:
     [[nodiscard]] float GetCombatRatingReduction(CombatRating cr) const;
     [[nodiscard]] uint32 GetCombatRatingDamageReduction(CombatRating cr, float rate, float cap, uint32 damage) const;
 
-    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers& posPointers, Player* target,
-        uint32 visibleFlag);
-    void InvalidateValuesUpdateCache() { _valuesUpdateCache.clear(); }
+    void PatchValuesUpdate(ByteBuffer& valuesUpdateBuf, BuildValuesCachePosPointers const& posPointers, uint32 posOffset,
+        Player* target, uint32 visibleFlag);
+    void InvalidateValuesUpdateCache()
+    {
+        if (!_valuesUpdateCache.empty())
+            _valuesUpdateCache.clear();
+    }
 
     [[nodiscard]] float processDummyAuras(float TakenTotalMod) const;
 
@@ -2354,6 +2374,7 @@ private:
     //TimeTrackerSmall m_movesplineTimer;
     bool _flightSplineSyncDue = false;                  // set by Heartbeat(), sent after the spline update
     bool _disableGravity = false;                       // server-set gravity state for client-controlled units
+    bool _canFly = false;                               // server-set flight state for client-controlled units
     bool _spellHistoryNeedsUpdate = false;
     mutable float _cachedCollisionHeight = -1.0f;
 
@@ -2390,7 +2411,7 @@ private:
 
     std::unique_ptr<SpellHistory> _spellHistory;
 
-    typedef std::unordered_map<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>  ValuesUpdateCache;
+    typedef std::vector<std::pair<uint64 /*visibleFlag(uint32) + updateType(uint8)*/, BuildValuesCachedBuffer>> ValuesUpdateCache;
     ValuesUpdateCache _valuesUpdateCache;
 
     float _attackPowerModPos[2]{}; // 0 = melee, 1 = ranged
