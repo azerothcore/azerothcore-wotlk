@@ -34,7 +34,9 @@ Reviewer conventions, not linted; apply them to new or changed code only, never 
   `.cpp`'s own header first (`"Foo.h"` for `Foo.cpp`), then quoted project headers alphabetically, then library
   headers (`<...>`) alphabetically.
 - Include directly the header of everything the file uses, never relying on another header or the PCH to bring it in
-  (PCH builds hide the gap). In a header, a type used only by pointer or reference is forward-declared instead.
+  (PCH builds hide the gap). Before finishing, match each type, constant, macro and function to its include: those in
+  new or changed code, or in the whole file when you drop an include. In a header, a type used only by pointer or
+  reference is forward-declared instead.
 - Data members per the [code standards](https://www.azerothcore.org/wiki/cpp-code-standards): public/protected
   `PascalCase` (`CachedScriptId`), private `_camelCase` (`_accountId`), never `m_`. This covers members of declarations
   you move or re-declare (e.g. a class moved from a `.cpp` into a header); don't rename untouched `m_` members.
