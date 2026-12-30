@@ -18,6 +18,7 @@
 #include "CharmInfo.h"
 #include "Common.h"
 #include "CreatureAI.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameTime.h"
 #include "Group.h"

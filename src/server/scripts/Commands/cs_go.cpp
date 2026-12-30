@@ -17,6 +17,7 @@
 
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DatabaseEnv.h"
 #include "GameGraveyard.h"
 #include "Language.h"
 #include "MapMgr.h"

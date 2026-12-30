@@ -18,6 +18,7 @@
 #include "Common.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
+#include "DatabaseEnv.h"
 #include "GameObjectAI.h"
 #include "Item.h"
 #include "ItemTemplate.h"

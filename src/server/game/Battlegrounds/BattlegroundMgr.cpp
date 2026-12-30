@@ -34,6 +34,7 @@
 #include "Chat.h"
 #include "Common.h"
 #include "DBCStores.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "Formulas.h"
 #include "GameEventMgr.h"

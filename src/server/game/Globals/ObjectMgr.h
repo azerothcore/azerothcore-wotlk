@@ -22,7 +22,8 @@
 #include "Bag.h"
 #include "ConditionMgr.h"
 #include "Creature.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "GameObject.h"
 #include "ItemTemplate.h"
 #include "Log.h"
@@ -37,12 +38,21 @@
 #include "Trainer.h"
 #include "VehicleDefines.h"
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <limits>
+#include <list>
 #include <map>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <string>
+#include <string_view>
+#include <tuple>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 class Item;
 struct DungeonProgressionRequirements;

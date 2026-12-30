@@ -23,6 +23,7 @@
 #include "Chat.h"
 #include "CommandScript.h"
 #include "CreatureTextMgr.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameGraveyard.h"
 #include "ItemEnchantmentMgr.h"

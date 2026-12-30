@@ -16,6 +16,7 @@
  */
 
 #include "OutdoorPvPMgr.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "ObjectMgr.h"
 #include "Player.h"

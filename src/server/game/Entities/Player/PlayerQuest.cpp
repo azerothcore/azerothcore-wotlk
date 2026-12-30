@@ -17,6 +17,7 @@
 
 #include "ConditionMgr.h"
 #include "CreatureAI.h"
+#include "DatabaseEnv.h"
 #include "DisableMgr.h"
 #include "GameEventMgr.h"
 #include "GameObjectAI.h"

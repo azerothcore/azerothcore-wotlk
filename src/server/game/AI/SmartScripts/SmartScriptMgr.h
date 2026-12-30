@@ -27,6 +27,7 @@
 #include "SpellMgr.h"
 #include "WaypointMgr.h"
 #include <limits>
+#include <tuple>
 
 typedef uint32 SAIBool;
 

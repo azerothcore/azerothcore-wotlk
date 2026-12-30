@@ -18,6 +18,7 @@
 #include "AutobroadcastMgr.h"
 #include "Chat.h"
 #include "Config.h"
+#include "DatabaseEnv.h"
 #include "GridNotifiers.h"
 #include "ObjectMgr.h"
 #include "Player.h"

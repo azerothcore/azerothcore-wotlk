@@ -20,6 +20,7 @@
 #include "CharacterCache.h"
 #include "Chat.h"
 #include "CommandScript.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "Language.h"
 #include "ObjectAccessor.h"

@@ -16,6 +16,7 @@
  */
 
 #include "AccountMgr.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "InstancePackets.h"
 #include "Mail.h"

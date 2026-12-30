@@ -17,8 +17,9 @@
 
 // Game headers first: IntegrationTestFixture.h has using namespace testing, whose Field and Optional clash with them
 #include "CharacterDatabase.h"
-#include "DBCfmt.h"
 #include "DBCStores.h"
+#include "DBCfmt.h"
+#include "DatabaseEnv.h"
 #include "Field.h"
 #include "GameTime.h"
 #include "Group.h"

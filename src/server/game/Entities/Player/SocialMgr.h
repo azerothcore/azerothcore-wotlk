@@ -18,9 +18,11 @@
 #ifndef __ACORE_SOCIALMGR_H
 #define __ACORE_SOCIALMGR_H
 
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
 #include "ObjectGuid.h"
 #include <map>
+#include <string>
 #include <unordered_map>
 #include <unordered_set>
 

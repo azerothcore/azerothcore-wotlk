@@ -21,10 +21,16 @@
 #include "Common.h"
 #include "DBCEnums.h"
 #include "DBCStores.h"
-#include "DatabaseEnv.h"
+#include "DatabaseEnvFwd.h"
+#include "Define.h"
+#include "Duration.h"
 #include "ObjectGuid.h"
+#include <ctime>
+#include <list>
 #include <map>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 typedef std::list<AchievementCriteriaEntry const*> AchievementCriteriaEntryList;
 typedef std::list<AchievementEntry const*>         AchievementEntryList;

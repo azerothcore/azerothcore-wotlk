@@ -16,6 +16,7 @@
  */
 
 #include "Common.h"
+#include "DatabaseEnv.h"
 #include "Item.h"
 #include "ItemPackets.h"
 #include "ItemRecovery.h"

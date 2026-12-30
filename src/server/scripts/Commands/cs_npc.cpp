@@ -20,6 +20,7 @@
 #include "CommandScript.h"
 #include "CreatureAI.h"
 #include "CreatureGroups.h"
+#include "DatabaseEnv.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "GridNotifiersImpl.h"
