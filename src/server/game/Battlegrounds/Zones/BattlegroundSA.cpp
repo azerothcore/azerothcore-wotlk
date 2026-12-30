@@ -24,6 +24,7 @@
 #include "ObjectMgr.h"
 #include "Player.h"
 #include "PlayerMovementMgr.h"
+#include "UpdateData.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
