@@ -1340,7 +1340,11 @@ void WorldObject::RemoveFromWorld()
 
     RemoveFromMapVisibilityOverrideContainers();
 
-    DestroyForVisiblePlayers();
+    bool onDeath = false;
+    if (Creature const* creature = ToCreature())
+        onDeath = creature->IsRemovedAsDead();
+
+    DestroyForVisiblePlayers(onDeath);
 
     GetObjectVisibilityContainer().CleanVisibilityReferences();
 
@@ -3184,7 +3188,7 @@ void WorldObject::PlayRadiusMusic(uint32 music_id, float radius)
 }
 
 // Removes us from visibility for all players who are currently able to see us
-void WorldObject::DestroyForVisiblePlayers()
+void WorldObject::DestroyForVisiblePlayers(bool onDeath)
 {
     if (!IsInWorld())
         return;
@@ -3194,7 +3198,7 @@ void WorldObject::DestroyForVisiblePlayers()
     {
         Player* player = itr->second;
 
-        DestroyForPlayer(player);
+        DestroyForPlayer(player, onDeath);
 
         // Clean up visibility references now
         itr = GetObjectVisibilityContainer().UnlinkVisibilityFromWorldObject(player, itr);

@@ -309,6 +309,7 @@ public:
             if (id == 0)
             {
                 me->setDeathState(DeathState::JustDied);
+                me->DestroyForVisiblePlayers(false);
                 me->RemoveCorpse();
                 me->SetHealth(0);
             }
