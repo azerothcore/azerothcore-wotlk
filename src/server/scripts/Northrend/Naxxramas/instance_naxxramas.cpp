@@ -23,11 +23,12 @@
 #include "ObjectAccessor.h"
 #include "PassiveAI.h"
 #include "Player.h"
+#include "SpellMgr.h"
 #include "naxxramas.h"
 #include <algorithm>
 #include <array>
-#include <iterator>
 #include <set>
+#include <vector>
 
 BossBoundaryData const boundaries =
 {
@@ -82,17 +83,29 @@ static float const LivingPoisonExplodeRadius = 1.5f;
 // Only Bile Retchers and Sludge Belchers beyond this Y stand inside Patchwerk's room, not in the corridor before it
 static float const PatchwerkRoomMinY = -3258.0f;
 
-static Position const HeiganPos = { 2796.0f, -3707.0f };
-
-// Tolerance on the axes through Heigan's position, which bound the first and last eruption sections
-static float const HeiganSectionEdgeMargin = 1.0f;
-
-static float const HeiganEruptionSlope[HeiganEruptSectionCount - 1]
+struct HeiganFissureRange
 {
-    (-3685.0f - HeiganPos.GetPositionY()) / (2724.0f - HeiganPos.GetPositionX()),
-    (-3647.0f - HeiganPos.GetPositionY()) / (2749.0f - HeiganPos.GetPositionX()),
-    (-3637.0f - HeiganPos.GetPositionY()) / (2771.0f - HeiganPos.GetPositionX())
+    uint32 FirstEntry;
+    uint32 LastEntry;
+    uint8 Section;
 };
+
+static HeiganFissureRange const HeiganFissures[]
+{
+    { 181510, 181511, 3 },
+    { 181512, 181516, 2 },
+    { 181517, 181524, 3 },
+    { 181525, 181525, 2 },
+    { 181526, 181526, 3 },
+    { 181527, 181531, 2 },
+    { 181532, 181536, 1 },
+    { 181537, 181539, 0 },
+    { 181540, 181544, 1 },
+    { 181545, 181552, 0 }
+};
+
+// Measured from the edge of the player
+static float const HeiganFissureRadius = 6.0f;
 
 static constexpr std::array<uint32, HorsemanCount> HorsemanDataGroup
 {
@@ -236,39 +249,40 @@ public:
         _events.RescheduleEvent(EVENT_KELTHUZAD_WING_TAUNT, 6s);
     }
 
-    static uint8 GetEruptionSection(float x, float y)
+    std::set<GameObject*>* GetHeiganFissures(uint32 entry)
     {
-        y -= HeiganPos.GetPositionY();
-        if (y < HeiganSectionEdgeMargin)
-            return 0;
+        for (HeiganFissureRange const& range : HeiganFissures)
+            if (entry >= range.FirstEntry && entry <= range.LastEntry)
+                return &_heiganEruption[range.Section];
 
-        x -= HeiganPos.GetPositionX();
-        if (x > -HeiganSectionEdgeMargin)
-            return HeiganEruptSectionCount - 1;
-
-        float slope = y / x;
-        for (uint8 i = 0; i < std::size(HeiganEruptionSlope); ++i)
-        {
-            if (slope > HeiganEruptionSlope[i])
-                return i;
-        }
-
-        return HeiganEruptSectionCount - 1;
+        return nullptr;
     }
 
-    void HeiganEruptSections(uint32 section)
+    // The fissures only play the animation: Heigan casts Eruption, once per player hit
+    void HeiganEruptSections(uint32 safeSection)
     {
+        std::vector<GameObject*> fissures;
         for (uint8 i = 0; i < HeiganEruptSectionCount; ++i)
-        {
-            if (i == section)
-                continue;
+            if (i != safeSection)
+                fissures.insert(fissures.end(), _heiganEruption[i].begin(), _heiganEruption[i].end());
 
-            for (GameObject* go : _heiganEruption[i])
-            {
-                go->SendCustomAnim(go->GetGoAnimProgress());
-                go->CastSpell(nullptr, SPELL_ERUPTION);
-            }
-        }
+        for (GameObject* fissure : fissures)
+            fissure->SendCustomAnim(fissure->GetGoAnimProgress());
+
+        Creature* heigan = GetCreature(DATA_HEIGAN_BOSS);
+        if (!heigan)
+            return;
+
+        SpellInfo const* eruption = sSpellMgr->GetSpellInfo(SPELL_ERUPTION);
+        instance->DoForAllPlayers([&](Player* player)
+        {
+            if (!heigan->IsValidAttackTarget(player, eruption))
+                return;
+
+            if (std::any_of(fissures.begin(), fissures.end(), [player](GameObject* fissure)
+                { return player->IsWithinDist3d(fissure, HeiganFissureRadius); }))
+                heigan->CastSpell(player, SPELL_ERUPTION, true);
+        });
     }
 
     void OnPlayerEnter(Player* player) override
@@ -306,6 +320,11 @@ public:
                     SetBossState(BOSS_HORSEMAN, GetBossState(BOSS_HORSEMAN));
 
                 break;
+            case NPC_EYE_STALK:
+                if (_eyeStalksSeen.insert(creature->GetSpawnId()).second)
+                    creature->AI()->DoAction(ACTION_EYE_STALK_FIRST_CYCLE);
+
+                break;
             default:
                 break;
         }
@@ -315,15 +334,8 @@ public:
 
     void OnGameObjectCreate(GameObject* go) override
     {
-        switch (go->GetGOInfo()->displayId)
-        {
-            case GO_DISPLAY_ID_HEIGAN_ERUPTION1:
-            case GO_DISPLAY_ID_HEIGAN_ERUPTION2:
-                _heiganEruption[GetEruptionSection(go->GetPositionX(), go->GetPositionY())].insert(go);
-                break;
-            default:
-                break;
-        }
+        if (std::set<GameObject*>* fissures = GetHeiganFissures(go->GetEntry()))
+            fissures->insert(go);
 
         switch (go->GetEntry())
         {
@@ -353,15 +365,8 @@ public:
 
     void OnGameObjectRemove(GameObject* go) override
     {
-        switch (go->GetGOInfo()->displayId)
-        {
-            case GO_DISPLAY_ID_HEIGAN_ERUPTION1:
-            case GO_DISPLAY_ID_HEIGAN_ERUPTION2:
-                _heiganEruption[GetEruptionSection(go->GetPositionX(), go->GetPositionY())].erase(go);
-                break;
-            default:
-                break;
-        }
+        if (std::set<GameObject*>* fissures = GetHeiganFissures(go->GetEntry()))
+            fissures->erase(go);
 
         switch (go->GetEntry())
         {
@@ -777,6 +782,7 @@ private:
 
     // NPCs
     GuidList _patchwerkRoomTrash;
+    std::set<ObjectGuid::LowType> _eyeStalksSeen;
 
     // Achievements
     uint8 _abominationsKilled;

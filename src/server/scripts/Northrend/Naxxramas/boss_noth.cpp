@@ -18,6 +18,7 @@
 #include "CreatureScript.h"
 #include "ScriptedCreature.h"
 #include "naxxramas.h"
+#include <initializer_list>
 
 enum Says
 {
@@ -36,11 +37,30 @@ enum Spells
 {
     SPELL_CURSE_OF_THE_PLAGUEBRINGER        = 29213,
     SPELL_CRIPPLE                           = 29212,
-    SPELL_SUMMON_PLAGUED_WARRIORS           = 29237,
     SPELL_TELEPORT                          = 29216,
     SPELL_TELEPORT_BACK                     = 29231,
     SPELL_BERSERK                           = 68378,
-    SPELL_BLINK                             = 29208
+    SPELL_BLINK_FRONT                       = 29208,
+    SPELL_BLINK_BACK                        = 29209,
+    SPELL_BLINK_RIGHT                       = 29210,
+    SPELL_BLINK_LEFT                        = 29211,
+
+    // Each summon spell has its own fixed spot (spell_target_position)
+    SPELL_SUMMON_WARRIOR_1                  = 29247,
+    SPELL_SUMMON_WARRIOR_2                  = 29248,
+    SPELL_SUMMON_WARRIOR_3                  = 29249,
+    SPELL_SUMMON_CHAMPION_1                 = 29224,
+    SPELL_SUMMON_CHAMPION_2                 = 29225,
+    SPELL_SUMMON_CHAMPION_3                 = 29217,
+    SPELL_SUMMON_CHAMPION_4                 = 29262,
+    SPELL_SUMMON_CHAMPION_5                 = 29227,
+    SPELL_SUMMON_CHAMPION_6                 = 29238,
+    SPELL_SUMMON_CHAMPION_7                 = 29255,
+    SPELL_SUMMON_CHAMPION_8                 = 29257,
+    SPELL_SUMMON_GUARDIAN_1                 = 29226,
+    SPELL_SUMMON_GUARDIAN_2                 = 29239,
+    SPELL_SUMMON_GUARDIAN_3                 = 29256,
+    SPELL_SUMMON_GUARDIAN_4                 = 29268
 };
 
 enum Events
@@ -48,31 +68,15 @@ enum Events
     EVENT_CURSE                             = 1,
     EVENT_CRIPPLE                           = 2,
     EVENT_SUMMON_PLAGUED_WARRIOR_ANNOUNCE   = 3,
-    EVENT_MOVE_TO_BALCONY                   = 4,
-    EVENT_BLINK                             = 5,
+    EVENT_BALCONY_PHASE                     = 4,
+    EVENT_MOVE_TO_BALCONY                   = 5,
     EVENT_MOVE_TO_GROUND                    = 6,
     EVENT_SUMMON_PLAGUED_WARRIOR_REAL       = 7,
     EVENT_BALCONY_SUMMON_ANNOUNCE           = 8,
     EVENT_BALCONY_SUMMON_REAL               = 9
 };
 
-enum Misc
-{
-    NPC_PLAGUED_WARRIOR                     = 16984,
-    NPC_PLAGUED_CHAMPION                    = 16983,
-    NPC_PLAGUED_GUARDIAN                    = 16981
-};
-
-const Position summoningPosition[5] =
-{
-    {2728.06f, -3535.38f, 263.21f, 2.75f},
-    {2725.71f, -3514.80f, 263.23f, 2.86f},
-    {2728.24f, -3465.08f, 264.20f, 3.56f},
-    {2704.79f, -3459.17f, 263.74f, 4.25f},
-    {2652.02f, -3459.13f, 262.50f, 5.39f}
-};
-
-const Position nothPosition = {2684.94f, -3502.53f, 261.31f, 4.7f};
+const Position nothPosition = {2685.06f, -3502.37f, 261.315f, 4.7f};
 
 class boss_noth : public CreatureScript
 {
@@ -97,13 +101,10 @@ public:
             me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE);
             me->SetControlled(false, UNIT_STATE_ROOT);
             events.Reset();
-            events.ScheduleEvent(EVENT_MOVE_TO_BALCONY, 110s);
-            events.ScheduleEvent(EVENT_CURSE, 15s);
-            events.ScheduleEvent(EVENT_SUMMON_PLAGUED_WARRIOR_ANNOUNCE, 10s);
-            if (Is25ManRaid())
-            {
-                events.ScheduleEvent(EVENT_BLINK, 26s);
-            }
+            events.ScheduleEvent(EVENT_BALCONY_PHASE, 90500ms);
+            events.ScheduleEvent(EVENT_CURSE, 10s, 15s);
+            events.ScheduleEvent(EVENT_CRIPPLE, 30s, 34s);
+            events.ScheduleEvent(EVENT_SUMMON_PLAGUED_WARRIOR_ANNOUNCE, 6s, 11s);
         }
 
         void StartBalconyPhase()
@@ -113,15 +114,42 @@ public:
             me->SetUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE);
             me->SetControlled(true, UNIT_STATE_ROOT);
             events.Reset();
-            events.ScheduleEvent(EVENT_BALCONY_SUMMON_ANNOUNCE, 4s);
-            events.ScheduleEvent(EVENT_MOVE_TO_GROUND, 70s);
+            events.ScheduleEvent(EVENT_MOVE_TO_BALCONY, RAID_MODE(3400ms, 2500ms));
+            // Two waves per balcony
+            events.ScheduleEvent(EVENT_BALCONY_SUMMON_ANNOUNCE, RAID_MODE(6700ms, 5000ms));
+            events.ScheduleEvent(EVENT_BALCONY_SUMMON_ANNOUNCE, RAID_MODE(37200ms, 35500ms));
+            events.ScheduleEvent(EVENT_MOVE_TO_GROUND, RAID_MODE(72800ms, 70400ms));
         }
 
-        void SummonHelper(uint32 entry, uint32 count)
+        void SummonHelper(std::initializer_list<uint32> spells)
         {
-            for (uint8 i = 0; i < count; ++i)
+            for (uint32 spell : spells)
+                DoCastSelf(spell, true);
+        }
+
+        void SummonBalconyWave()
+        {
+            switch (timesInBalcony)
             {
-                me->SummonCreature(entry, summoningPosition[urand(0, 4)]);
+                case 0:
+                    SummonHelper({ SPELL_SUMMON_CHAMPION_1, SPELL_SUMMON_CHAMPION_2 });
+                    if (Is25ManRaid())
+                        SummonHelper({ SPELL_SUMMON_CHAMPION_3, SPELL_SUMMON_CHAMPION_4 });
+
+                    break;
+                // Guardians replace half of the Champions from the second balcony on
+                case 1:
+                    SummonHelper({ SPELL_SUMMON_CHAMPION_5, SPELL_SUMMON_GUARDIAN_1 });
+                    if (Is25ManRaid())
+                        SummonHelper({ SPELL_SUMMON_CHAMPION_6, SPELL_SUMMON_GUARDIAN_2 });
+
+                    break;
+                default:
+                    SummonHelper({ SPELL_SUMMON_CHAMPION_7, SPELL_SUMMON_GUARDIAN_3 });
+                    if (Is25ManRaid())
+                        SummonHelper({ SPELL_SUMMON_CHAMPION_8, SPELL_SUMMON_GUARDIAN_4 });
+
+                    break;
             }
         }
 
@@ -138,7 +166,7 @@ public:
         void Reset() override
         {
             BossAI::Reset();
-            me->CastSpell(me, SPELL_TELEPORT_BACK, true);
+            me->RemoveUnitFlag(UNIT_FLAG_NOT_SELECTABLE | UNIT_FLAG_DISABLE_MOVE);
             me->SetControlled(false, UNIT_STATE_ROOT);
             me->SetReactState(REACT_AGGRESSIVE);
             timesInBalcony = 0;
@@ -147,7 +175,8 @@ public:
         void EnterEvadeMode(EvadeReason why) override
         {
             me->SetControlled(false, UNIT_STATE_ROOT);
-            ScriptedAI::EnterEvadeMode(why);
+            BossAI::EnterEvadeMode(why);
+            me->DespawnOnEvade(30s);
         }
 
         void JustEngagedWith(Unit* who) override
@@ -160,7 +189,13 @@ public:
         void JustSummoned(Creature* summon) override
         {
             summons.Summon(summon);
-            summon->SetInCombatWithZone();
+
+            // They wait at their spot until then, unless a player comes near
+            summon->m_Events.AddEventAtOffset([summon]
+            {
+                if (summon->IsAlive() && !summon->IsEngaged())
+                    summon->SetInCombatWithZone();
+            }, 6s);
         }
 
         void JustDied(Unit*  killer) override
@@ -199,59 +234,54 @@ public:
             {
                 // GROUND
                 case EVENT_CURSE:
-                    if (events.GetPhaseMask() == 0)
+                    me->CastCustomSpell(SPELL_CURSE_OF_THE_PLAGUEBRINGER, SPELLVALUE_MAX_TARGETS, RAID_MODE(3, 8),
+                        me, false);
+                    events.Repeat(52s, 58s);
+                    break;
+                case EVENT_CRIPPLE:
+                    me->CastCustomSpell(SPELL_CRIPPLE, SPELLVALUE_MAX_TARGETS, RAID_MODE(3, 8), me, false);
+                    if (Is25ManRaid())
                     {
-                        me->CastCustomSpell(SPELL_CURSE_OF_THE_PLAGUEBRINGER, SPELLVALUE_MAX_TARGETS, RAID_MODE(3, 10), me, false);
+                        DoResetThreatList();
+                        DoCastSelf(RAND(SPELL_BLINK_FRONT, SPELL_BLINK_BACK, SPELL_BLINK_RIGHT, SPELL_BLINK_LEFT),
+                            true);
+                        Talk(EMOTE_BLINK);
                     }
-                    events.Repeat(25s);
+                    events.Repeat(36s, 47s);
                     break;
                 case EVENT_SUMMON_PLAGUED_WARRIOR_ANNOUNCE:
                     Talk(SAY_SUMMON);
                     Talk(EMOTE_SUMMON);
-                    events.Repeat(30s);
-                    events.ScheduleEvent(EVENT_SUMMON_PLAGUED_WARRIOR_REAL, 4s);
+                    events.Repeat(30s, 33s);
+                    events.ScheduleEvent(EVENT_SUMMON_PLAGUED_WARRIOR_REAL, 5s);
                     break;
                 case EVENT_SUMMON_PLAGUED_WARRIOR_REAL:
-                    me->CastSpell(me, SPELL_SUMMON_PLAGUED_WARRIORS, true);
-                    SummonHelper(NPC_PLAGUED_WARRIOR, RAID_MODE(2, 3));
+                    SummonHelper({ SPELL_SUMMON_WARRIOR_1, SPELL_SUMMON_WARRIOR_2 });
+                    if (Is25ManRaid())
+                        SummonHelper({ SPELL_SUMMON_WARRIOR_3 });
+
                     break;
-                case EVENT_MOVE_TO_BALCONY:
-                    Talk(EMOTE_TELEPORT_BALCONY);
-                    me->CastSpell(me, SPELL_TELEPORT, true);
+                case EVENT_BALCONY_PHASE:
                     StartBalconyPhase();
-                    break;
-                case EVENT_BLINK:
-                    DoResetThreatList();
-                    me->CastSpell(me, SPELL_CRIPPLE, false);
-                    me->CastSpell(me, SPELL_BLINK, true);
-                    Talk(EMOTE_BLINK);
-                    events.Repeat(30s);
+                    if (Is25ManRaid())
+                        me->CastCustomSpell(SPELL_CRIPPLE, SPELLVALUE_MAX_TARGETS, 3, me, false);
+
                     break;
                 // BALCONY
+                case EVENT_MOVE_TO_BALCONY:
+                    Talk(EMOTE_TELEPORT_BALCONY);
+                    DoCastSelf(SPELL_TELEPORT, true);
+                    break;
                 case EVENT_BALCONY_SUMMON_ANNOUNCE:
                     Talk(EMOTE_SUMMON_WAVE);
-                    events.Repeat(30s);
-                    events.ScheduleEvent(EVENT_BALCONY_SUMMON_REAL, 4s);
+                    events.ScheduleEvent(EVENT_BALCONY_SUMMON_REAL, 5s);
                     break;
                 case EVENT_BALCONY_SUMMON_REAL:
-                    me->CastSpell(me, SPELL_SUMMON_PLAGUED_WARRIORS, true); // visual
-                    switch (timesInBalcony)
-                    {
-                         case 0:
-                             SummonHelper(NPC_PLAGUED_CHAMPION, RAID_MODE(2, 4));
-                             break;
-                         case 1:
-                             SummonHelper(NPC_PLAGUED_CHAMPION, RAID_MODE(1, 2));
-                             SummonHelper(NPC_PLAGUED_GUARDIAN, RAID_MODE(1, 2));
-                             break;
-                         default:
-                             SummonHelper(NPC_PLAGUED_GUARDIAN, RAID_MODE(2, 4));
-                             break;
-                    }
+                    SummonBalconyWave();
                     break;
                 case EVENT_MOVE_TO_GROUND:
                     Talk(EMOTE_TELEPORT_BACK);
-                    me->CastSpell(me, SPELL_TELEPORT_BACK, true);
+                    DoCastSelf(SPELL_TELEPORT_BACK, true);
                     timesInBalcony++;
                     if (timesInBalcony == 3)
                     {

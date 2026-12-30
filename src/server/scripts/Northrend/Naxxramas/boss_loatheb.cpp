@@ -16,16 +16,28 @@
  */
 
 #include "CreatureScript.h"
+#include "Random.h"
 #include "ScriptedCreature.h"
+#include "SpellAuraEffects.h"
+#include "SpellScript.h"
+#include "SpellScriptLoader.h"
 #include "naxxramas.h"
+#include <algorithm>
 
 enum Spells
 {
     SPELL_NECROTIC_AURA                         = 55593,
+    SPELL_NECROTIC_AURA_WARNING                 = 59481,
+    SPELL_NECROTIC_AURA_PRE_WARNING             = 60929,
     SPELL_SUMMON_SPORE                          = 29234,
     SPELL_DEATHBLOOM                            = 29865,
     SPELL_INEVITABLE_DOOM                       = 29204,
-    SPELL_BERSERK                               = 26662
+    SPELL_BERSERK                               = 26662,
+
+    // Eye Stalk
+    SPELL_BIRTH                                 = 26586,
+    SPELL_SUBMERGE_VISUAL                       = 28819,
+    SPELL_MIND_FLAY                             = 29407
 };
 
 enum Events
@@ -35,8 +47,10 @@ enum Events
     EVENT_INEVITABLE_DOOM                       = 3,
     EVENT_BERSERK                               = 4,
     EVENT_SUMMON_SPORE                          = 5,
-    EVENT_NECROTIC_AURA_FADING                  = 6,
-    EVENT_NECROTIC_AURA_REMOVED                 = 7
+    EVENT_FAST_DOOM                             = 6,
+
+    // Eye Stalk
+    EVENT_MIND_FLAY                             = 7
 };
 
 enum Texts
@@ -63,23 +77,36 @@ public:
             me->SetHomePosition(me->GetPositionX(), me->GetPositionY(), me->GetPositionZ(), me->GetOrientation());
         }
 
-        uint8 doomCounter;
+        bool fastDoom;
 
         void Reset() override
         {
             BossAI::Reset();
-            doomCounter = 0;
+            fastDoom = false;
+        }
+
+        void EnterEvadeMode(EvadeReason why) override
+        {
+            BossAI::EnterEvadeMode(why);
+            me->DespawnOnEvade(30s);
         }
 
         void JustSummoned(Creature* cr) override
         {
-            cr->SetInCombatWithZone();
             summons.Summon(cr);
+
+            // Spores start crawling shortly after they appear
+            cr->m_Events.AddEventAtOffset([cr]
+            {
+                if (cr->IsAlive())
+                    cr->SetInCombatWithZone();
+            }, 1200ms);
         }
 
-        void SummonedCreatureDies(Creature*  /*cr*/, Unit*) override
+        void SummonedCreatureDies(Creature* cr, Unit*) override
         {
             instance->SetData(DATA_SPORE_KILLED, 0);
+            cr->DespawnOrUnsummon(3700ms);
         }
 
         void KilledUnit(Unit* who) override
@@ -92,17 +119,22 @@ public:
         {
             BossAI::JustEngagedWith(who);
             me->SetInCombatWithZone();
-            events.ScheduleEvent(EVENT_NECROTIC_AURA, 10s);
-            events.ScheduleEvent(EVENT_DEATHBLOOM, 5s);
-            events.ScheduleEvent(EVENT_INEVITABLE_DOOM, 2min);
-            events.ScheduleEvent(EVENT_SUMMON_SPORE, 15s);
+
+            // The first spore comes together with the first aura
+            Milliseconds const firstAura = randtime(10000ms, 11300ms);
+            events.ScheduleEvent(EVENT_NECROTIC_AURA, firstAura);
+            events.ScheduleEvent(EVENT_SUMMON_SPORE, firstAura);
+            events.ScheduleEvent(EVENT_DEATHBLOOM, 5000ms, 6500ms);
+            events.ScheduleEvent(EVENT_INEVITABLE_DOOM, RAID_MODE(120s, 90s));
+            events.ScheduleEvent(EVENT_FAST_DOOM, 5min);
             events.ScheduleEvent(EVENT_BERSERK, 12min);
         }
 
         void JustDied(Unit* killer) override
         {
+            // Spores keep fighting after his death
+            summons.clear();
             BossAI::JustDied(killer);
-            summons.DespawnAll();
         }
 
         void UpdateAI(uint32 diff) override
@@ -117,33 +149,33 @@ public:
             switch (events.ExecuteEvent())
             {
                 case EVENT_SUMMON_SPORE:
-                    me->CastSpell(me, SPELL_SUMMON_SPORE, true);
-                    events.Repeat(35s);
+                    DoCastSelf(SPELL_SUMMON_SPORE, true);
+                    events.Repeat(RAID_MODE(35600ms, 15800ms));
                     break;
                 case EVENT_NECROTIC_AURA:
-                    me->CastSpell(me, SPELL_NECROTIC_AURA, true);
+                    DoCastSelf(SPELL_NECROTIC_AURA, true);
+                    DoCastSelf(SPELL_NECROTIC_AURA_WARNING, true);
+                    DoCastSelf(SPELL_NECROTIC_AURA_PRE_WARNING, true);
                     Talk(SAY_NECROTIC_AURA_APPLIED);
-                    events.ScheduleEvent(EVENT_NECROTIC_AURA_FADING, 14s);
-                    events.ScheduleEvent(EVENT_NECROTIC_AURA_REMOVED, 17s);
-                    events.Repeat(20s);
+                    events.Repeat(20200ms, 21500ms);
                     break;
                 case EVENT_DEATHBLOOM:
                     me->CastSpell(me, SPELL_DEATHBLOOM, false);
-                    events.Repeat(30s);
+                    events.Repeat(30s, 31s);
                     break;
                 case EVENT_INEVITABLE_DOOM:
                     me->CastSpell(me, SPELL_INEVITABLE_DOOM, false);
-                    doomCounter++;
-                    events.Repeat(doomCounter < 6 ? 30s : 15s);
+                    if (fastDoom)
+                        events.Repeat(15s);
+                    else
+                        events.Repeat(29s, 32s);
+
+                    break;
+                case EVENT_FAST_DOOM:
+                    fastDoom = true;
                     break;
                 case EVENT_BERSERK:
                     me->CastSpell(me, SPELL_BERSERK, true);
-                    break;
-                case EVENT_NECROTIC_AURA_FADING:
-                    Talk(SAY_NECROTIC_AURA_FADING);
-                    break;
-                case EVENT_NECROTIC_AURA_REMOVED:
-                    Talk(SAY_NECROTIC_AURA_REMOVED);
                     break;
             }
             DoMeleeAttackIfReady();
@@ -164,7 +196,137 @@ public:
     };
 };
 
+// 16236 - Eye Stalk
+struct npc_naxxramas_eye_stalk : public ScriptedAI
+{
+    npc_naxxramas_eye_stalk(Creature* creature) : ScriptedAI(creature)
+    {
+        me->SetCombatMovement(false);
+    }
+
+    void Reset() override
+    {
+        // The scheduler holds the time it stays up, which runs on through a fight
+        events.Reset();
+    }
+
+    void DoAction(int32 action) override
+    {
+        if (action == ACTION_EYE_STALK_FIRST_CYCLE)
+            _firstCycle = true;
+    }
+
+    void JustRespawned() override
+    {
+        ScriptedAI::JustRespawned();
+        scheduler.CancelAll();
+        _submerged = false;
+
+        // A killed one is back as fast as one that submerged
+        me->SetReactState(REACT_AGGRESSIVE);
+        me->SetCorpseDelay(20);
+        me->SetRespawnDelay(28);
+
+        Milliseconds upTime = randtime(20600ms, 31200ms);
+        if (_firstCycle)
+        {
+            // They all load at the same moment: start each one somewhere in its cycle of about 75 seconds
+            _firstCycle = false;
+            Milliseconds const elapsed = randtime(0ms, 75000ms);
+            if (elapsed >= upTime)
+            {
+                Submerge(1ms, Seconds(std::max<int64>(2, (75000 - elapsed.count()) / IN_MILLISECONDS)));
+                return;
+            }
+
+            upTime -= elapsed;
+        }
+        else
+            DoCastSelf(SPELL_BIRTH, true);
+
+        scheduler.Schedule(upTime, [this](TaskContext context)
+        {
+            // Never submerges in a fight
+            if (me->IsInCombat())
+            {
+                context.Repeat(1s);
+                return;
+            }
+
+            DoCastSelf(SPELL_SUBMERGE_VISUAL, true);
+            me->SetStandState(UNIT_STAND_STATE_SUBMERGED);
+            Submerge(400ms, randtime(46s, 52s));
+        });
+    }
+
+    void JustEngagedWith(Unit* /*who*/) override
+    {
+        events.ScheduleEvent(EVENT_MIND_FLAY, 0ms);
+    }
+
+    void UpdateAI(uint32 diff) override
+    {
+        if (_submerged)
+            return;
+
+        scheduler.Update(diff);
+        if (_submerged || !UpdateVictim())
+            return;
+
+        events.Update(diff);
+        if (me->HasUnitState(UNIT_STATE_CASTING))
+            return;
+
+        // Casts again as soon as the channel ends, or shortly after a failed cast
+        if (events.ExecuteEvent() == EVENT_MIND_FLAY)
+        {
+            DoCastVictim(SPELL_MIND_FLAY);
+            events.Repeat(500ms);
+        }
+
+        DoMeleeAttackIfReady();
+    }
+
+private:
+    void Submerge(Milliseconds despawnDelay, Seconds respawnDelay)
+    {
+        _submerged = true;
+        me->SetReactState(REACT_PASSIVE);
+        me->DespawnOrUnsummon(despawnDelay, respawnDelay);
+    }
+
+    bool _firstCycle = false;
+    bool _submerged = false;
+};
+
+// 59481 - Necrotic Aura Warning, 60929 - Necrotic Aura Pre Warning
+class spell_loatheb_necrotic_aura_warning : public AuraScript
+{
+    PrepareAuraScript(spell_loatheb_necrotic_aura_warning);
+
+    void HandleRemove(AuraEffect const* /*aurEff*/, AuraEffectHandleModes /*mode*/)
+    {
+        AuraRemoveMode const removeMode = GetTargetApplication()->GetRemoveMode();
+        if (removeMode != AURA_REMOVE_BY_EXPIRE && removeMode != AURA_REMOVE_BY_DEATH)
+            return;
+
+        if (Creature* loatheb = GetTarget()->ToCreature())
+        {
+            bool const isRemoved = GetId() == SPELL_NECROTIC_AURA_WARNING;
+            loatheb->AI()->Talk(isRemoved ? SAY_NECROTIC_AURA_REMOVED : SAY_NECROTIC_AURA_FADING);
+        }
+    }
+
+    void Register() override
+    {
+        AfterEffectRemove += AuraEffectRemoveFn(spell_loatheb_necrotic_aura_warning::HandleRemove,
+            EFFECT_0, SPELL_AURA_DUMMY, AURA_EFFECT_HANDLE_REAL);
+    }
+};
+
 void AddSC_boss_loatheb()
 {
     new boss_loatheb();
+    RegisterNaxxramasCreatureAI(npc_naxxramas_eye_stalk);
+    RegisterSpellScript(spell_loatheb_necrotic_aura_warning);
 }
