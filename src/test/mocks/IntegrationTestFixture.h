@@ -21,6 +21,7 @@
 #include "Common.h"
 #include "CreatureData.h"
 #include "DBCStores.h"
+#include "DBCStructure.h"
 #include "ObjectGuid.h"
 #include "ObjectMgr.h"
 #include "SharedDefines.h"
