@@ -255,6 +255,8 @@ void WorldSession::HandleQuestQueryOpcode(WorldPacket& recvData)
 
     if (Quest const* quest = sObjectMgr->GetQuestTemplate(questId))
         _player->PlayerTalkClass->SendQuestQueryResponse(quest);
+    else
+        _player->PlayerTalkClass->SendQuestQueryEmptyResponse(questId);
 }
 
 void WorldSession::HandleQuestgiverChooseRewardOpcode(WorldPacket& recvData)
