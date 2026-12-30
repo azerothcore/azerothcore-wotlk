@@ -1265,8 +1265,9 @@ public:
     [[nodiscard]] uint32 GetFreeInventorySpace() const;
     [[nodiscard]] inline Item* GetUseableItemByPos(uint8 bag, uint8 slot) const //Does additional check for disarmed weapons
     {
-        if (!CanUseAttackType(GetAttackBySlot(slot)))
+        if (bag == INVENTORY_SLOT_BAG_0 && !CanUseAttackType(GetAttackBySlot(slot)))
             return nullptr;
+
         return GetItemByPos(bag, slot);
     }
     [[nodiscard]] Item* GetWeaponForAttack(WeaponAttackType attackType, bool useable = false) const;
