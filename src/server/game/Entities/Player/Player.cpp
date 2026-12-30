@@ -8463,6 +8463,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
 
     Loot* loot = 0;
     PermissionTypes permission = ALL_PERMISSION;
+    WorldObject const* masterLootSource = nullptr;
 
     LOG_DEBUG("loot", "Player::SendLoot");
 
@@ -8502,6 +8503,7 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
         }
 
         loot = &go->loot;
+        masterLootSource = go;
 
         // Xinef: loot was generated and respawntime has passed since then, allow to recreate loot
         // Xinef: to avoid bugs, this rule covers spawned gameobjects only
@@ -8573,6 +8575,9 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                             break;
                         case MASTER_LOOT:
                             group->MasterLoot(loot, go);
+                            if (group->IsMasterLootCandidate(this, go))
+                                masterLootSource = nullptr;
+
                             break;
                         default:
                             break;
@@ -8764,6 +8769,8 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                 return;
             }
 
+            masterLootSource = creature;
+
             if (loot->loot_type == LOOT_NONE)
             {
                 // for creature, loot is filled when creature is killed.
@@ -8780,6 +8787,9 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
                             break;
                         case MASTER_LOOT:
                             recipientGroup->MasterLoot(loot, creature);
+                            if (recipientGroup->IsMasterLootCandidate(this, creature))
+                                masterLootSource = nullptr;
+
                             break;
                         default:
                             break;
@@ -8873,6 +8883,10 @@ void Player::SendLoot(ObjectGuid guid, LootType loot_type)
         SetLootGUID(guid);
 
         sScriptMgr->OnPlayerBeforeSendLoot(this, guid, loot);
+
+        if (permission == MASTER_PERMISSION && masterLootSource)
+            if (Group const* group = GetGroup())
+                group->SendMasterLootList(this, masterLootSource);
 
         WorldPacket data(SMSG_LOOT_RESPONSE, (9 + 50));         // we guess size
         data << guid;

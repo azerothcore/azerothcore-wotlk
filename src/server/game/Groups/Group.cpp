@@ -89,6 +89,30 @@ void NotifyRolledItemRemoved(Roll const& roll, Loot& loot)
     else
         loot.NotifyItemRemoved(roll.itemSlot);
 }
+
+std::vector<Player*> CollectMasterLootCandidates(Group const* group, WorldObject const* lootedObject)
+{
+    std::vector<Player*> looters;
+    for (GroupReference const* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+    {
+        Player* looter = itr->GetSource();
+        if (group->IsMasterLootCandidate(looter, lootedObject))
+            looters.push_back(looter);
+    }
+
+    return looters;
+}
+
+WorldPacket BuildMasterLootListPacket(std::vector<Player*> const& looters)
+{
+    WorldPacket data(SMSG_LOOT_MASTER_LIST, 1 + looters.size() * sizeof(ObjectGuid));
+    data << uint8(looters.size());
+
+    for (Player const* looter : looters)
+        data << looter->GetGUID();
+
+    return data;
+}
 }
 
 Roll::Roll(ObjectGuid _guid, LootItem const& li, bool _lootedInRaid) : itemGUID(_guid), itemid(li.itemid),
@@ -1522,6 +1546,15 @@ bool Group::IsMasterLootCandidate(Player const* player, WorldObject const* lootS
     return !lootSource->GetAllowedLooters().empty() && lootSource->HasAllowedLooter(player->GetGUID());
 }
 
+void Group::SendMasterLootList(Player* player, WorldObject const* lootedObject) const
+{
+    if (!player || !lootedObject)
+        return;
+
+    WorldPacket data = BuildMasterLootListPacket(CollectMasterLootCandidates(this, lootedObject));
+    player->SendDirectMessage(&data);
+}
+
 void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
 {
     LOG_DEBUG("network", "Group::MasterLoot (SMSG_LOOT_MASTER_LIST, 330)");
@@ -1542,26 +1575,11 @@ void Group::MasterLoot(Loot* loot, WorldObject* pLootedObject)
         i->is_blocked = !i->is_underthreshold;
     }
 
-    std::vector<Player*> looters;
-    for (GroupReference* itr = GetFirstMember(); itr != nullptr; itr = itr->next())
-    {
-        Player* looter = itr->GetSource();
-        if (IsMasterLootCandidate(looter, pLootedObject))
-            looters.push_back(looter);
-    }
-
-    WorldPacket data(SMSG_LOOT_MASTER_LIST, 1 + looters.size() * (1 + 8));
-    data << uint8(looters.size());
+    std::vector<Player*> looters = CollectMasterLootCandidates(this, pLootedObject);
+    WorldPacket data = BuildMasterLootListPacket(looters);
 
     for (Player* looter : looters)
-    {
-        data << looter->GetGUID();
-    }
-
-    for (Player* looter : looters)
-    {
         looter->SendDirectMessage(&data);
-    }
 }
 
 bool Group::CountRollVote(ObjectGuid playerGUID, ObjectGuid Guid, uint8 Choice, Optional<uint32> itemSlot)
