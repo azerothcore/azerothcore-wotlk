@@ -59,7 +59,9 @@
 #include "SpellAuras.h"
 #include "StringConvert.h"
 #include "TC9Sidecar.h"
+#include "TemporarySummon.h"
 #include "Tokenize.h"
+#include "Totem.h"
 #include "Transport.h"
 #include "Unit.h"
 #include "Util.h"
@@ -1373,13 +1375,32 @@ void WorldSession::HandlePlayerLoginToCharInWorld(Player* pCurrChar, WorldSessio
 
     pCurrChar->SendInitialPacketsBeforeAddToMap();
 
+    // The player gets a fresh list of all objects on the next visibility update. Cleared before SendInitSelf, which
+    // would create a totem on a transport too early
+    pCurrChar->GetObjectVisibilityContainer().CleanVisibilityReferences();
+
     // necessary actions from AddPlayerToMap:
     pCurrChar->GetMap()->SendInitTransports(pCurrChar);
     pCurrChar->GetMap()->SendInitSelf(pCurrChar);
 
-    // If we are logging into an existing player, simply clear visibility references
-    // so player will receive a fresh list of new objects on the next vis update.
-    pCurrChar->GetObjectVisibilityContainer().CleanVisibilityReferences();
+    // The client empties its totem slots when it enters the world, and it needs SMSG_TOTEM_CREATED before the totem
+    for (uint8 slot = SUMMON_SLOT_TOTEM_FIRE; slot < MAX_TOTEM_SLOT; ++slot)
+    {
+        if (!pCurrChar->m_SummonSlot[slot])
+            continue;
+
+        Creature* summon = pCurrChar->GetMap()->GetCreature(pCurrChar->m_SummonSlot[slot]);
+        if (!summon || !summon->IsAlive() || !summon->IsSummon())
+            continue;
+
+        TempSummon* tempSummon = summon->ToTempSummon();
+        uint32 const duration = tempSummon->IsTotem()
+            ? tempSummon->ToTotem()->GetTotemDuration()
+            : tempSummon->GetTimer();
+        if (duration)
+            tempSummon->SendTotemCreated(pCurrChar, duration);
+    }
+
     pCurrChar->UpdateObjectVisibility(false);
 
     pCurrChar->CleanupChannels();

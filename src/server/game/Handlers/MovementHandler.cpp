@@ -294,6 +294,10 @@ void WorldSession::HandleMoveWorldportAck()
     }
     newMap->LoadGrid(GetPlayer()->GetPositionX(), GetPlayer()->GetPositionY());
 
+    // Another copy of the same zone: UpdateZone has to send the world states of the new map
+    if (GetPlayer()->m_zoneUpdateId == GetPlayer()->GetZoneId())
+        GetPlayer()->m_zoneUpdateId = uint32(-1);
+
     GetPlayer()->SendInitialPacketsAfterAddToMap();
 
     // flight fast teleport case
