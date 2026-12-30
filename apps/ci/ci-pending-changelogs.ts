@@ -1,10 +1,19 @@
-import * as semver from "https://deno.land/x/semver/mod.ts";
-
 // specify the needed paths here
 const CHANGELOG_PATH = "doc/changelog";
 const CHANGELOG_PENDING_PATH = `${CHANGELOG_PATH}/pendings`;
 const CHANGELOG_MASTER_FILE = `${CHANGELOG_PATH}/master.md`;
 const ACORE_JSON = "./acore.json";
+
+// Upgrade the prerelease version number
+// (e.g. 1.0.0-dev.1 -> 1.0.0-dev.2, 1.0.0-dev -> 1.0.0-dev.0)
+function nextPrerelease(version: string): string {
+  const match = version.match(/^(\d+\.\d+\.\d+-dev)(?:\.(\d+))?$/);
+  if (!match) {
+    throw new Error(`Unexpected version in ${ACORE_JSON}: ${version}`);
+  }
+  const next = match[2] === undefined ? 0 : Number(match[2]) + 1;
+  return `${match[1]}.${next}`;
+}
 
 // read the acore.json file to work with the versioning
 const decoder = new TextDecoder("utf-8");
@@ -29,10 +38,7 @@ for await (const dirEntry of Deno.readDir(CHANGELOG_PENDING_PATH)) {
     continue;
   }
 
-  // Upgrade the prerelease version number (e.g. 1.0.0-dev.1 -> 1.0.0-dev.2)
-  acoreInfo.version = semver.inc(acoreInfo.version, "prerelease", {
-    includePrerelease: true,
-  });
+  acoreInfo.version = nextPrerelease(acoreInfo.version);
 
   // read the pending file found and add it at the beginning of the changelog text
   const data = await Deno.readTextFile(
