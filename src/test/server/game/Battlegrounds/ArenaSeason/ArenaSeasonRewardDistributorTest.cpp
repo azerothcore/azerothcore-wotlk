@@ -17,6 +17,7 @@
 
 #include "ArenaSeasonRewardsDistributor.h"
 #include "Define.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldMock.h"
 #include "gmock/gmock.h"

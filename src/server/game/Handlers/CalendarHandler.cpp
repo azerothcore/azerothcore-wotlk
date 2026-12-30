@@ -52,6 +52,7 @@ Copied events should probably have a new owner
 #include "Player.h"
 #include "SocialMgr.h"
 #include "StringFormat.h"
+#include "World.h"
 #include "WorldConfig.h"
 #include "WorldSession.h"
 #include <cstddef>

@@ -21,6 +21,7 @@
 #include "SpellInfoTestHelper.h"
 #include "TestCreature.h"
 #include "TestMap.h"
+#include "World.h"
 #include "WorldMock.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
