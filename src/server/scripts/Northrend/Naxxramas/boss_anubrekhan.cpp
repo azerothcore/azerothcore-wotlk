@@ -84,6 +84,23 @@ struct boss_anubrekhan : public BossAI
         return me->HasAura(sSpellMgr->GetSpellIdForDifficulty(SPELL_LOCUST_SWARM, me));
     }
 
+    void CastImpale()
+    {
+        Unit* target = SelectTarget(SelectTargetMethod::Random, 0, 0.0f, false);
+        if (!target || DoCast(target, SPELL_IMPALE) != SPELL_CAST_OK)
+            return;
+
+        // The spikes follow his facing. The core turns him back as soon as the cast ends, and not at all for the
+        // instant 25-man version, so he targets the unit and stands still until the spikes are gone.
+        me->SetTarget(target->GetGUID());
+        me->SetControlled(true, UNIT_STATE_ROOT);
+        scheduler.Schedule(RAID_MODE(1600ms, 1200ms), [this](TaskContext /*context*/) {
+            me->SetControlled(false, UNIT_STATE_ROOT);
+            if (Unit* victim = me->GetVictim())
+                me->SetTarget(victim->GetGUID());
+        });
+    }
+
     void SummonCorpseScarabs()
     {
         std::vector<Creature*> corpses;
@@ -106,6 +123,12 @@ struct boss_anubrekhan : public BossAI
     {
         BossAI::Reset();
         SummonCryptGuards();
+    }
+
+    void EnterEvadeMode(EvadeReason why) override
+    {
+        me->SetControlled(false, UNIT_STATE_ROOT);
+        BossAI::EnterEvadeMode(why);
     }
 
     void JustSummoned(Creature* cr) override
@@ -154,7 +177,7 @@ struct boss_anubrekhan : public BossAI
 
         ScheduleTimedEvent(11s, RAID_MODE(19s, 23s), [&] {
             if (!HasLocustSwarm())
-                DoCastRandomTarget(SPELL_IMPALE);
+                CastImpale();
         }, RAID_MODE(14s, 12s), RAID_MODE(27s, 30s));
 
         ScheduleTimedEvent(70s, 100s, [&] {

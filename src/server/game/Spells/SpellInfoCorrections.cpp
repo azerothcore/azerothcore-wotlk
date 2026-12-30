@@ -5206,6 +5206,12 @@ void SpellMgr::LoadSpellInfoCorrections()
         spellInfo->AttributesEx |= SPELL_ATTR1_NO_THREAT;
     });
 
+    // Summon Corpse Scarabs (Anub'Rekhan): all of them come out of the corpse, not up to 100 yards away
+    ApplySpellFix({ 28864, 29105 }, [](SpellInfo* spellInfo)
+    {
+        spellInfo->Effects[EFFECT_0].RadiusEntry = sSpellRadiusStore.LookupEntry(0);
+    });
+
     // Cannon Assault (Sorlof's Booty)
     ApplySpellFix({ 45008 }, [](SpellInfo* spellInfo)
     {
