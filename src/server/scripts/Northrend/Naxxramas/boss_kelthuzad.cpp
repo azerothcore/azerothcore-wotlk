@@ -38,7 +38,9 @@ enum Yells
     SAY_SUMMON_MINIONS                      = 14,
 
     EMOTE_GUARDIAN_FLEE                     = 0,
-    EMOTE_GUARDIAN_APPEAR                   = 1
+    EMOTE_GUARDIAN_APPEAR                   = 1,
+
+    EMOTE_ABOMINATION_FRENZY                = 0
 };
 
 enum Spells
@@ -167,6 +169,10 @@ std::array<Milliseconds, 8> const AbominationWeaverGaps =
     30000ms, 30000ms, 20600ms, 20000ms, 20000ms, 20000ms, 16000ms, 15000ms
 };
 
+// Abominations roll for their Frenzy and their first Mortal Wound on this tick
+static constexpr Milliseconds AbominationTick = 1620ms;
+static constexpr int32 AbominationTickChance  = 28;
+
 // Start to start: nothing for 2.43 s, then a 24% chance every 1.215 s
 static Milliseconds GetFrostBoltGap()
 {
@@ -198,8 +204,37 @@ public:
         {
             Position const& pos = WaveSpawnPositions[urand(0, 6)];
             if (Creature* cr = me->SummonCreature(entry, pos, TEMPSUMMON_CORPSE_TIMED_DESPAWN, 3000))
-                if (Unit* target = SelectTargetFromPlayerList(100.0f))
+                if (Player* target = GetNearestPlayer(cr))
                     cr->AI()->AttackStart(target);
+        }
+
+        // the waves go for whoever is nearest, from then on normal threat decides
+        Player* GetNearestPlayer(Creature* summon) const
+        {
+            Player* nearest = nullptr;
+            me->GetMap()->DoForAllPlayers([&](Player* player)
+            {
+                if (!player->IsAlive() || player->IsGameMaster() || !summon->IsWithinDistInMap(player, 100.0f))
+                    return;
+
+                if (!nearest || summon->GetDistance(player) < summon->GetDistance(nearest))
+                    nearest = player;
+            });
+            return nearest;
+        }
+
+        // Pulling one pack add brings its whole group, but neither the other groups of the alcove nor other alcoves
+        void PullPackGroup(ObjectGuid const& guid, Unit* target)
+        {
+            auto pulled = _packGroups.find(guid);
+            if (pulled == _packGroups.end())
+                return;
+
+            for (auto const& [memberGuid, group] : _packGroups)
+                if (group == pulled->second)
+                    if (Creature* member = ObjectAccessor::GetCreature(*me, memberGuid))
+                        if (member->IsAlive() && !member->IsEngaged())
+                            member->AI()->AttackStart(target);
         }
 
         void SummonPack(uint8 group)
@@ -337,7 +372,7 @@ public:
                 case NPC_PACK_SOLDIER_OF_THE_FROZEN_WASTES:
                 case NPC_PACK_UNSTOPPABLE_ABOMINATION:
                 case NPC_PACK_SOUL_WEAVER:
-                    cr->GetMotionMaster()->MoveRandom(3.0f);
+                    cr->GetMotionMaster()->MoveRandom(5.0f);
                     break;
                 case NPC_GUARDIAN_OF_ICECROWN:
                     cr->SetHomePosition(cr->GetPosition());
@@ -426,9 +461,15 @@ public:
                     events.CancelEvent(EVENT_SUMMON_UNSTOPPABLE_ABOMINATION);
                     events.CancelEvent(EVENT_SUMMON_SOUL_WEAVER);
                     scheduler.CancelGroup(GROUP_PACKS);
-                    summons.DespawnEntry(NPC_PACK_SOLDIER_OF_THE_FROZEN_WASTES);
-                    summons.DespawnEntry(NPC_PACK_UNSTOPPABLE_ABOMINATION);
-                    summons.DespawnEntry(NPC_PACK_SOUL_WEAVER);
+                    // packs that were pulled stay and fight on
+                    summons.DespawnMatching([this](ObjectGuid const& guid)
+                    {
+                        if (!_packGroups.contains(guid))
+                            return false;
+
+                        Creature* packAdd = ObjectAccessor::GetCreature(*me, guid);
+                        return packAdd && !packAdd->IsEngaged();
+                    });
                     _packGroups.clear();
                     events.ScheduleEvent(EVENT_PHASE_2, 14800ms, 16000ms);
                     break;
@@ -607,6 +648,7 @@ public:
         explicit boss_kelthuzad_minionAI(Creature* c) : ScriptedAI(c) { }
 
         EventMap events;
+        bool _mortalWoundUsed{};
 
         bool IsAbomination() const
         {
@@ -617,6 +659,7 @@ public:
         {
             me->SetNoCallAssistance(true);
             events.Reset();
+            _mortalWoundUsed = false;
         }
 
         void DoAction(int32 param) override
@@ -655,22 +698,23 @@ public:
                 me->GetInstanceScript()->SetData(DATA_ABOMINATION_KILLED, 0);
         }
 
-        void AttackStart(Unit* who) override
+        bool IsPackAdd() const
         {
-            ScriptedAI::AttackStart(who);
-            if (!IsAbomination() && me->GetEntry() != NPC_GUARDIAN_OF_ICECROWN)
-            {
-                me->AddThreat(who, 1000000.0f);
-            }
+            return me->GetEntry() == NPC_PACK_SOLDIER_OF_THE_FROZEN_WASTES || me->GetEntry() == NPC_PACK_SOUL_WEAVER ||
+                me->GetEntry() == NPC_PACK_UNSTOPPABLE_ABOMINATION;
         }
 
-        void JustEngagedWith(Unit*  /*who*/) override
+        void JustEngagedWith(Unit* who) override
         {
+            if (IsPackAdd())
+                if (Creature* kelthuzad = me->GetInstanceScript()->GetCreature(DATA_KELTHUZAD_BOSS))
+                    CAST_AI(boss_kelthuzad::boss_kelthuzadAI, kelthuzad->AI())->PullPackGroup(me->GetGUID(), who);
+
             me->SetInCombatWithZone();
             if (IsAbomination())
             {
-                events.ScheduleEvent(EVENT_MINION_FRENZY, 1s);
-                events.ScheduleEvent(EVENT_MINION_MORTAL_WOUND, 1200ms, 4800ms);
+                events.ScheduleEvent(EVENT_MINION_FRENZY, AbominationTick);
+                events.ScheduleEvent(EVENT_MINION_MORTAL_WOUND, 0ms);
             }
             else if (me->GetEntry() == NPC_GUARDIAN_OF_ICECROWN)
             {
@@ -696,16 +740,31 @@ public:
             switch (events.ExecuteEvent())
             {
                 case EVENT_MINION_MORTAL_WOUND:
-                    me->CastSpell(me->GetVictim(), SPELL_MORTAL_WOUND, false);
-                    events.Repeat(8100ms, 11400ms);
-                    break;
-                case EVENT_MINION_FRENZY:
-                    if (me->HealthBelowPct(1))
+                    if (!me->IsWithinMeleeRange(me->GetVictim()))
                     {
-                        me->CastSpell(me, SPELL_FRENZY, true);
+                        events.Repeat(250ms);
                         break;
                     }
-                    events.Repeat(1s);
+
+                    if (!_mortalWoundUsed && !roll_chance_i(AbominationTickChance))
+                    {
+                        events.Repeat(AbominationTick);
+                        break;
+                    }
+
+                    _mortalWoundUsed = true;
+                    me->CastSpell(me->GetVictim(), SPELL_MORTAL_WOUND, false);
+                    events.Repeat(8100ms, 12700ms);
+                    break;
+                case EVENT_MINION_FRENZY:
+                    // 6 of 338 sniffed Abominations got to it, all of them below 1%
+                    if (me->HealthBelowPct(1) && roll_chance_i(AbominationTickChance))
+                    {
+                        me->CastSpell(me, SPELL_FRENZY, true);
+                        Talk(EMOTE_ABOMINATION_FRENZY);
+                        break;
+                    }
+                    events.Repeat(AbominationTick);
                     break;
                 case EVENT_MINION_BLOOD_TAP:
                     me->CastSpell(me->GetVictim(), SPELL_BLOOD_TAP, false);

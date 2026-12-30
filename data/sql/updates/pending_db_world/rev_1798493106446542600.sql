@@ -160,3 +160,9 @@ UPDATE `creature_template` SET `speed_walk` = 0.28, `speed_run` = 0.1, `Verified
 UPDATE `creature_template` SET `speed_walk` = 0.4, `speed_run` = 0.42857, `VerifiedBuild` = 47168 WHERE (`entry` IN (16427, 30015));
 UPDATE `creature_template` SET `speed_walk` = 0.4, `speed_run` = 0.71429, `VerifiedBuild` = 47168 WHERE (`entry` IN (16428, 30048));
 UPDATE `creature_template` SET `speed_walk` = 0.4, `speed_run` = 0.1, `VerifiedBuild` = 47168 WHERE (`entry` = 30018);
+-- Unstoppable Abomination, waves and alcove packs (Entry 16428, 23562)
+-- Emote for the Frenzy below 1% health
+DELETE FROM `creature_text` WHERE (`CreatureID` IN (16428, 23562));
+INSERT INTO `creature_text` (`CreatureID`, `GroupID`, `ID`, `Text`, `Type`, `Language`, `Probability`, `Emote`, `Duration`, `Sound`, `BroadcastTextId`, `TextRange`, `comment`) VALUES
+(16428, 0, 0, '%s goes into a frenzy!', 16, 0, 100, 0, 0, 0, 38630, 0, 'Unstoppable Abomination EMOTE_ABOMINATION_FRENZY'),
+(23562, 0, 0, '%s goes into a frenzy!', 16, 0, 100, 0, 0, 0, 38630, 0, 'Unstoppable Abomination EMOTE_ABOMINATION_FRENZY');
