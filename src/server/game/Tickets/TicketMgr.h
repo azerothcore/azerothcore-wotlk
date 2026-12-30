@@ -69,12 +69,12 @@ enum GMTicketOpenedByGMStatus
 
 enum LagReportType
 {
-    LAG_REPORT_TYPE_LOOT                          = 1,
-    LAG_REPORT_TYPE_AUCTION_HOUSE                 = 2,
-    LAG_REPORT_TYPE_MAIL                          = 3,
-    LAG_REPORT_TYPE_CHAT                          = 4,
-    LAG_REPORT_TYPE_MOVEMENT                      = 5,
-    LAG_REPORT_TYPE_SPELL                         = 6
+    LAG_REPORT_TYPE_LOOT                          = 0,
+    LAG_REPORT_TYPE_AUCTION_HOUSE                 = 1,
+    LAG_REPORT_TYPE_MAIL                          = 2,
+    LAG_REPORT_TYPE_CHAT                          = 3,
+    LAG_REPORT_TYPE_MOVEMENT                      = 4,
+    LAG_REPORT_TYPE_SPELL                         = 5
 };
 
 enum TicketType
