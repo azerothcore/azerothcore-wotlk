@@ -1583,13 +1583,12 @@ void WorldSession::HandleCharRenameOpcode(WorldPacket& recvData)
         }
     }
 
-    // Ensure that the character belongs to the current account, that rename at login is enabled
-    // and that there is no character with the desired new name
-    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_FREE_NAME);
+    // Load the character for this account and check whether the desired new name is already taken
+    CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_SEL_CHAR_RENAME_INFO);
 
-    stmt->SetData(0, renameInfo->Guid.GetCounter());
-    stmt->SetData(1, GetAccountId());
-    stmt->SetData(2, renameInfo->Name);
+    stmt->SetData(0, renameInfo->Name);
+    stmt->SetData(1, renameInfo->Guid.GetCounter());
+    stmt->SetData(2, GetAccountId());
 
     _queryProcessor.AddCallback(CharacterDatabase.AsyncQuery(stmt)
         .WithPreparedCallback(std::bind(&WorldSession::HandleCharRenameCallBack, this, renameInfo, std::placeholders::_1)));
@@ -1621,6 +1620,12 @@ void WorldSession::HandleCharRenameCallBack(std::shared_ptr<CharacterRenameInfo>
     if (!(atLoginFlags & AT_LOGIN_RENAME))
     {
         SendCharRename(CHAR_CREATE_ERROR, renameInfo.get());
+        return;
+    }
+
+    if (fields[3].Get<uint64>())
+    {
+        SendCharRename(CHAR_CREATE_NAME_IN_USE, renameInfo.get());
         return;
     }
 
