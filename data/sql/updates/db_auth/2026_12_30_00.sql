@@ -1,3 +1,4 @@
+-- DB update 2026_11_29_00 -> 2026_12_30_00
 --
 DELETE FROM `rbac_permissions` WHERE `id` = 950;
 INSERT INTO `rbac_permissions` (`id`, `name`) VALUES

@@ -1,3 +1,4 @@
+-- DB update 2026_12_30_05 -> 2026_12_30_06
 --
 CREATE TABLE IF NOT EXISTS `spell_batching` (
   `SpellId` int NOT NULL COMMENT 'spell id, negative = every rank',
