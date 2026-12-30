@@ -24,6 +24,7 @@
 #include "GitRevision.h"
 #include "GossipDef.h"
 #include "Group.h"
+#include "Item.h"
 #include "Mail.h"
 #include "MapMgr.h"
 #include "ObjectMgr.h"
@@ -39,6 +40,17 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+
+namespace
+{
+void SendQuestGiverQuestFailed(Player* player, uint32 questId, InventoryResult reason)
+{
+    WorldPackets::Quest::QuestGiverQuestFailed questFailed;
+    questFailed.QuestId = questId;
+    questFailed.FailureReason = reason;
+    player->SendDirectMessage(questFailed.Write());
+}
+}
 
 /*********************************************************/
 /***                    QUEST SYSTEM                   ***/
@@ -287,8 +299,9 @@ bool Player::CanAddQuest(Quest const* quest, bool msg)
             return true;
         else if (msg2 != EQUIP_ERR_OK)
         {
-            SendEquipError(msg2, nullptr, nullptr, srcitem);
-            PlayDirectSound(QUEST_SOUND_FAILURE, this); // Play failure sound
+            if (msg)
+                SendQuestGiverQuestFailed(this, quest->GetQuestId(), msg2);
+
             return false;
         }
     }
@@ -499,7 +512,9 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
             InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->RewardChoiceItemId[reward], quest->RewardChoiceItemCount[reward]);
             if (res != EQUIP_ERR_OK)
             {
-                SendEquipError(res, nullptr, nullptr, quest->RewardChoiceItemId[reward]);
+                if (msg)
+                    SendQuestGiverQuestFailed(this, quest->GetQuestId(), res);
+
                 return false;
             }
         }
@@ -514,7 +529,9 @@ bool Player::CanRewardQuest(Quest const* quest, uint32 reward, bool msg)
                 InventoryResult res = CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, quest->RewardItemId[i], quest->RewardItemIdCount[i]);
                 if (res != EQUIP_ERR_OK)
                 {
-                    SendEquipError(res, nullptr, nullptr, quest->RewardItemId[i]);
+                    if (msg)
+                        SendQuestGiverQuestFailed(this, quest->GetQuestId(), res);
+
                     return false;
                 }
             }
