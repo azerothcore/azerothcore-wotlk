@@ -35,9 +35,9 @@ Reviewer conventions, not linted; apply them to new or changed code only, never 
   headers (`<...>`) alphabetically.
 - Include directly the header of everything the file uses, never relying on another header or the PCH to bring it in
   (PCH builds hide the gap). Before finishing, match each type, constant, macro and function in new or changed code
-  to its include. When you drop an include, do the same for what it supplied, directly or through its own includes, in
-  the rest of the file and, for a header, in the files that include it. In a header, a type used only by pointer or
-  reference is forward-declared instead.
+  to its include. When you drop an include, do the same in the rest of the file for what it supplied, directly or
+  through its own includes. For a header, also check the files that include it for what the dropped header itself
+  declares or they no longer reach. In a header, a type used only by pointer or reference is forward-declared instead.
 - Data members per the [code standards](https://www.azerothcore.org/wiki/cpp-code-standards): public/protected
   `PascalCase` (`CachedScriptId`), private `_camelCase` (`_accountId`), never `m_`. This covers members of declarations
   you move or re-declare (e.g. a class moved from a `.cpp` into a header); don't rename untouched `m_` members.
