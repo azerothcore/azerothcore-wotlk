@@ -65,15 +65,16 @@ void WorldSession::HandleAutoBankItemOpcode(WorldPackets::Bank::AutoBankItem& pa
 {
     LOG_DEBUG("network", "STORAGE: receive bag = {}, slot = {}", packet.Bag, packet.Slot);
 
-    if (!CanUseBank())
-    {
-        LOG_DEBUG("network", "WORLD: HandleAutoBankItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
     Item* item = _player->GetItemByPos(packet.Bag, packet.Slot);
     if (!item)
         return;
+
+    if (!CanUseBank())
+    {
+        LOG_DEBUG("network", "WORLD: HandleAutoBankItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK, item, nullptr);
+        return;
+    }
 
     ItemPosCountVec dest;
     InventoryResult msg = _player->CanBankItem(NULL_BAG, NULL_SLOT, dest, item, false);
@@ -99,15 +100,16 @@ void WorldSession::HandleAutoStoreBankItemOpcode(WorldPackets::Bank::AutoStoreBa
 {
     LOG_DEBUG("network", "STORAGE: receive bag = {}, slot = {}", packet.Bag, packet.Slot);
 
-    if (!CanUseBank())
-    {
-        LOG_DEBUG("network", "WORLD: HandleAutoStoreBankItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
-        return;
-    }
-
     Item* item = _player->GetItemByPos(packet.Bag, packet.Slot);
     if (!item)
         return;
+
+    if (!CanUseBank())
+    {
+        LOG_DEBUG("network", "WORLD: HandleAutoStoreBankItemOpcode - Unit ({}) not found or you can't interact with him.", m_currentBankerGUID.ToString());
+        _player->SendEquipError(EQUIP_ERR_TOO_FAR_AWAY_FROM_BANK, item, nullptr);
+        return;
+    }
 
     if (_player->IsBankPos(packet.Bag, packet.Slot))                    // moving from bank to inventory
     {

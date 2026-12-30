@@ -19,17 +19,25 @@
 #include "IntegrationTestFixture.h"
 #include "Opcodes.h"
 #include "ScriptDefines/ServerScript.h"
+#include "SharedDefines.h"
+#include "SpellAuraDefines.h"
 #include "SpellInfoTestHelper.h"
+#include "Unit.h"
+#include "UpdateFields.h"
 #include "WorldPacket.h"
 #include <memory>
 #include <optional>
 
 namespace
 {
-constexpr uint32 TEST_DISPLAY_ID  = 99102;
-constexpr uint32 ABSORB_SPELL_ID  = 17;
-constexpr uint32 MORTAL_STRIKE_ID = 12294;
-constexpr uint32 MAX_TEST_RAGE    = 100000;
+constexpr uint32 TEST_DISPLAY_ID   = 99102;
+constexpr uint32 ABSORB_SPELL_ID   = 17;
+constexpr uint32 MORTAL_STRIKE_ID  = 12294;
+constexpr uint32 REND_SPELL_ID     = 47465;
+constexpr uint32 SOUL_LINK_ID      = 25228;
+constexpr uint32 SPLIT_FLAT_ID     = 99103;
+constexpr uint32 SPLIT_FULL_PCT_ID = 99104;
+constexpr uint32 MAX_TEST_RAGE     = 100000;
 
 struct Swing
 {
@@ -139,6 +147,37 @@ protected:
             .WithEffect(EFFECT_0, SPELL_EFFECT_WEAPON_PERCENT_DAMAGE)
             .BuildUnique();
 
+        RendInfo = SpellInfoBuilder()
+            .WithId(REND_SPELL_ID)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_NORMAL)
+            .WithDmgClass(SPELL_DAMAGE_CLASS_MELEE)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_PERIODIC_DAMAGE)
+            .BuildUnique();
+
+        SplitPctInfo = SpellInfoBuilder()
+            .WithId(SOUL_LINK_ID)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_SHADOW)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_SPLIT_DAMAGE_PCT)
+            .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_ALL)
+            .WithEffectBasePoints(EFFECT_0, 20)
+            .BuildUnique();
+
+        SplitFullPctInfo = SpellInfoBuilder()
+            .WithId(SPLIT_FULL_PCT_ID)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_SHADOW)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_SPLIT_DAMAGE_PCT)
+            .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_ALL)
+            .WithEffectBasePoints(EFFECT_0, 100)
+            .BuildUnique();
+
+        SplitFlatInfo = SpellInfoBuilder()
+            .WithId(SPLIT_FLAT_ID)
+            .WithSchoolMask(SPELL_SCHOOL_MASK_SHADOW)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_SPLIT_DAMAGE_FLAT)
+            .WithEffectMiscValue(EFFECT_0, SPELL_SCHOOL_MASK_ALL)
+            .WithEffectBasePoints(EFFECT_0, 300)
+            .BuildUnique();
+
         Warrior = CreateTestPlayer(9601, "Ragewar");
         Warrior->SetFaction(TEST_FACTION_HOSTILE_TO_MONSTERS);
         Warrior->SetLevel(80);
@@ -149,8 +188,10 @@ protected:
         Warrior->SetMaxPower(POWER_RAGE, MAX_TEST_RAGE);
         Warrior->SetPower(POWER_RAGE, 0);
         Warrior->SetAttackTime(BASE_ATTACK, 3400);
+        Warrior->SetAttackTime(OFF_ATTACK, 1700);
         Warrior->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 1000.0f);
         Warrior->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 2000.0f);
+        Warrior->SetStatFlatModifier(UNIT_MOD_DAMAGE_OFFHAND, BASE_VALUE, 2000.0f);
         Warrior->Relocate(0.0f, 0.0f, 0.0f);
 
         Victim = CreateTestCreature(9602, 6, TEST_FACTION_HOSTILE_TO_ALL);
@@ -162,6 +203,14 @@ protected:
         Victim->SetOrientation(static_cast<float>(M_PI)); // facing the warrior, so it can dodge and parry
         GetTestMap()->GetObjectsStore().Insert<Creature>(Victim->GetGUID(), Victim);
 
+        SplitPartner = CreateTestCreature(9603, 6, TEST_FACTION_HOSTILE_TO_ALL);
+        SplitPartner->SetNativeDisplayId(TEST_DISPLAY_ID);
+        SplitPartner->SetIsCombatDisallowed(false);
+        SplitPartner->SetMaxHealth(100000000);
+        SplitPartner->SetHealth(100000000);
+        SplitPartner->Relocate(2.0f, 0.0f, 0.0f);
+        GetTestMap()->GetObjectsStore().Insert<Creature>(SplitPartner->GetGUID(), SplitPartner);
+
         SwingCapture::Session = Warrior->GetSession();
         SwingCapture::Last.reset();
     }
@@ -171,25 +220,34 @@ protected:
         SwingCapture::Session = nullptr;
         SwingCapture::Last.reset();
         Victim->RemoveAllAuras();
+        SplitPartner->RemoveAllAuras();
+        SplitPartner->GetObjectVisibilityContainer().CleanVisibilityReferences();
+        GetTestMap()->GetObjectsStore().Remove<Creature>(SplitPartner->GetGUID());
         Victim->GetObjectVisibilityContainer().CleanVisibilityReferences();
         GetTestMap()->GetObjectsStore().Remove<Creature>(Victim->GetGUID());
         IntegrationTestFixture::TearDown();
     }
 
     // Swings once with an empty rage bar and returns the rage really gained
-    uint32 SwingOnce()
+    uint32 SwingOnce(WeaponAttackType attackType = BASE_ATTACK)
     {
         SwingCapture::Last.reset();
         Warrior->SetPower(POWER_RAGE, 0);
         Victim->SetHealth(Victim->GetMaxHealth());
-        Warrior->AttackerStateUpdate(Victim);
+        SplitPartner->SetHealth(SplitPartner->GetMaxHealth());
+        Warrior->AttackerStateUpdate(Victim, attackType);
         return Warrior->GetPower(POWER_RAGE);
     }
 
     std::unique_ptr<SpellInfo> AbsorbInfo;
     std::unique_ptr<SpellInfo> MortalStrikeInfo;
+    std::unique_ptr<SpellInfo> RendInfo;
+    std::unique_ptr<SpellInfo> SplitPctInfo;
+    std::unique_ptr<SpellInfo> SplitFullPctInfo;
+    std::unique_ptr<SpellInfo> SplitFlatInfo;
     TestPlayer* Warrior = nullptr;
     TestCreature* Victim = nullptr;
+    TestCreature* SplitPartner = nullptr;
 };
 }
 
@@ -250,4 +308,138 @@ TEST_F(MeleeRageGainTest, FullyAbsorbedAbilityGivesAttackerNoRage)
         MortalStrikeInfo.get());
 
     EXPECT_EQ(Warrior->GetPower(POWER_RAGE), 0u);
+}
+
+TEST_F(MeleeRageGainTest, SplitDamageSwingGivesSameRageAsUnsplit)
+{
+    Warrior->SetBaseWeaponDamage(BASE_ATTACK, MINDAMAGE, 1500.0f);
+    Warrior->SetBaseWeaponDamage(BASE_ATTACK, MAXDAMAGE, 1500.0f);
+    Warrior->SetFloatValue(PLAYER_CRIT_PERCENTAGE, 50.0f);
+    Warrior->SetFloatValue(PLAYER_OFFHAND_CRIT_PERCENTAGE, 50.0f);
+
+    Victim->SetLevel(1);
+    Victim->setPowerType(POWER_RAGE);
+    Victim->SetMaxPower(POWER_RAGE, MAX_TEST_RAGE);
+    SplitPartner->setPowerType(POWER_RAGE);
+    SplitPartner->SetMaxPower(POWER_RAGE, MAX_TEST_RAGE);
+
+    auto measureSwing = [&](WeaponAttackType attackType, bool wantCrit) -> std::optional<uint32>
+    {
+        for (uint32 i = 0; i < 5000; ++i)
+        {
+            uint32 const gained = SwingOnce(attackType);
+            if (!SwingCapture::Last)
+                continue;
+
+            Swing const& swing = *SwingCapture::Last;
+            if (swing.TargetState != VICTIMSTATE_HIT || (swing.HitInfo & HITINFO_GLANCING))
+                continue;
+
+            if (bool(swing.HitInfo & HITINFO_CRITICALHIT) != wantCrit)
+                continue;
+
+            return gained;
+        }
+
+        return std::nullopt;
+    };
+
+    std::optional<uint32> const unsplitNormal = measureSwing(BASE_ATTACK, false);
+    std::optional<uint32> const unsplitCrit = measureSwing(BASE_ATTACK, true);
+    std::optional<uint32> const unsplitOffHand = measureSwing(OFF_ATTACK, false);
+    ASSERT_TRUE(unsplitNormal.has_value());
+    ASSERT_TRUE(unsplitCrit.has_value());
+    ASSERT_TRUE(unsplitOffHand.has_value());
+
+    auto checkSplitSwing = [&](SpellInfo const* splitSpell, WeaponAttackType attackType, bool wantCrit,
+                               uint32 expectedRage, bool expectFullAbsorb)
+    {
+        Victim->RemoveAllAuras();
+        ASSERT_NE(SplitPartner->AddAura(splitSpell, 1, Victim), nullptr);
+
+        bool matched = false;
+        for (uint32 i = 0; i < 5000 && !matched; ++i)
+        {
+            Victim->SetPower(POWER_RAGE, 0);
+            SplitPartner->SetPower(POWER_RAGE, 0);
+            uint32 const gained = SwingOnce(attackType);
+            ASSERT_TRUE(SwingCapture::Last);
+            Swing const& swing = *SwingCapture::Last;
+            if (swing.TargetState != VICTIMSTATE_HIT || (swing.HitInfo & HITINFO_GLANCING))
+                continue;
+
+            if (bool(swing.HitInfo & HITINFO_CRITICALHIT) != wantCrit)
+                continue;
+
+            matched = true;
+            uint32 const splitTaken = SplitPartner->GetMaxHealth() - SplitPartner->GetHealth();
+            ASSERT_GT(splitTaken, 0u);
+            ASSERT_GT(swing.Absorb, 0u);
+            if (expectFullAbsorb)
+            {
+                EXPECT_EQ(swing.Damage, 0u);
+                EXPECT_TRUE(swing.HitInfo & HITINFO_FULL_ABSORB);
+            }
+
+            // The split part is already in damageInfo's absorb, so the swing awards full rage once
+            ASSERT_TRUE(swing.RageGained.has_value());
+            EXPECT_EQ(gained, *swing.RageGained);
+            EXPECT_EQ(gained, expectedRage);
+
+            // Victim and split recipient keep their defensive rage
+            EXPECT_EQ(Victim->GetPower(POWER_RAGE), Victim->CalcRageReward(swing.Damage + swing.Absorb, 0.0f, false));
+            EXPECT_EQ(SplitPartner->GetPower(POWER_RAGE), SplitPartner->CalcRageReward(splitTaken, 0.0f, false));
+        }
+
+        EXPECT_TRUE(matched);
+    };
+
+    checkSplitSwing(SplitPctInfo.get(), BASE_ATTACK, false, *unsplitNormal, false);
+    checkSplitSwing(SplitPctInfo.get(), BASE_ATTACK, true, *unsplitCrit, false);
+    checkSplitSwing(SplitPctInfo.get(), OFF_ATTACK, false, *unsplitOffHand, false);
+    checkSplitSwing(SplitFullPctInfo.get(), BASE_ATTACK, false, *unsplitNormal, true);
+    checkSplitSwing(SplitFlatInfo.get(), BASE_ATTACK, false, *unsplitNormal, false);
+}
+
+TEST_F(MeleeRageGainTest, AbilityAndPeriodicOnSplitTargetGiveNoRage)
+{
+    SplitPartner->SetLevel(80);
+    SplitPartner->setPowerType(POWER_RAGE);
+    SplitPartner->SetMaxPower(POWER_RAGE, MAX_TEST_RAGE);
+
+    for (SpellInfo const* splitSpell : { SplitPctInfo.get(), SplitFlatInfo.get() })
+    {
+        Victim->RemoveAllAuras();
+        ASSERT_NE(SplitPartner->AddAura(splitSpell, 1, Victim), nullptr);
+
+        // Direct ability hit
+        Warrior->SetPower(POWER_RAGE, 0);
+        SplitPartner->SetHealth(SplitPartner->GetMaxHealth());
+        SplitPartner->SetPower(POWER_RAGE, 0);
+
+        SpellNonMeleeDamage abilityDmg(Warrior, Victim, MortalStrikeInfo.get(), SPELL_SCHOOL_MASK_NORMAL);
+        Warrior->CalculateSpellDamageTaken(&abilityDmg, 1000, MortalStrikeInfo.get(), BASE_ATTACK, false);
+        Warrior->DealSpellDamage(&abilityDmg, false);
+
+        uint32 const abilitySplit = SplitPartner->GetMaxHealth() - SplitPartner->GetHealth();
+        ASSERT_GT(abilitySplit, 0u);
+        EXPECT_EQ(Warrior->GetPower(POWER_RAGE), 0u);
+        EXPECT_EQ(SplitPartner->GetPower(POWER_RAGE), SplitPartner->CalcRageReward(abilitySplit, 0.0f, false));
+
+        // Periodic damage tick
+        Warrior->SetPower(POWER_RAGE, 0);
+        SplitPartner->SetHealth(SplitPartner->GetMaxHealth());
+        SplitPartner->SetPower(POWER_RAGE, 0);
+
+        DamageInfo dotDmg(Warrior, Victim, 500, RendInfo.get(), SPELL_SCHOOL_MASK_NORMAL, DOT);
+        Unit::CalcAbsorbResist(dotDmg);
+        CleanDamage const cleanDamage(0, dotDmg.GetAbsorb(), BASE_ATTACK, MELEE_HIT_NORMAL);
+        Unit::DealDamage(Warrior, Victim, dotDmg.GetDamage(), &cleanDamage, DOT, SPELL_SCHOOL_MASK_NORMAL,
+            RendInfo.get());
+
+        uint32 const dotSplit = SplitPartner->GetMaxHealth() - SplitPartner->GetHealth();
+        ASSERT_GT(dotSplit, 0u);
+        EXPECT_EQ(Warrior->GetPower(POWER_RAGE), 0u);
+        EXPECT_EQ(SplitPartner->GetPower(POWER_RAGE), SplitPartner->CalcRageReward(dotSplit, 0.0f, false));
+    }
 }

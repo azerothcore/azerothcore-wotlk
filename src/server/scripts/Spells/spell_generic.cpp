@@ -24,6 +24,7 @@
 #include "CellImpl.h"
 #include "Chat.h"
 #include "DBCStores.h"
+#include "Duration.h"
 #include "GameTime.h"
 #include "GridNotifiers.h"
 #include "Group.h"
@@ -39,8 +40,10 @@
 #include "Unit.h"
 #include "Vehicle.h"
 #include "WorldConfig.h"
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <list>
 /*
  * Scripts for spells with SPELLFAMILY_GENERIC which cannot be included in AI script file
  * of creature using it or can't be bound to any player class.
@@ -2462,43 +2465,63 @@ class spell_gen_turkey_marker : public AuraScript
         return ValidateSpellInfo({ SPELL_TURKEY_VENGEANCE });
     }
 
-    bool Load() override
+    void OnApply(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
-        _applyTimes.clear();
-        stackAmount = 0;
-        return true;
+        if (_removing)
+            return;
+
+        // store stack apply times, so we can pop them while they expire
+        // an aura loaded from the database has all its stacks at once
+        do
+            _applyTimes.push_back(GameTime::GetGameTimeMS());
+        while (_applyTimes.size() < GetStackAmount());
+
+        // at the maximum stack amount the new stack replaces the oldest one
+        if (_applyTimes.size() > GetStackAmount())
+            _applyTimes.pop_front();
+
+        Unit* target = GetTarget();
+
+        // cast the achievement crediting spell once, the turkeys it summons add stacks too
+        if (GetStackAmount() >= 15 && !_vengeanceCast && target->IsInWorld())
+        {
+            _vengeanceCast = true;
+            target->CastSpell(target, SPELL_TURKEY_VENGEANCE, true, nullptr, aurEff, GetCasterGUID());
+        }
     }
 
-    void OnPeriodic(AuraEffect const* aurEff)
+    void OnPeriodic(AuraEffect const* /*aurEff*/)
     {
-        if (GetStackAmount() > stackAmount)
+        int32 removeCount = 0;
+        Milliseconds const now = GameTime::GetGameTimeMS();
+        Milliseconds const maxDuration = Milliseconds(GetMaxDuration());
+
+        // pop expired times off of the stack
+        while (!_applyTimes.empty() && _applyTimes.front() + maxDuration < now)
         {
-            _applyTimes.push_back(GameTime::GetGameTimeMS().count());
-            stackAmount++;
+            _applyTimes.pop_front();
+            ++removeCount;
         }
 
-        // pop stack if it expired for us
-        if (_applyTimes.front() + GetMaxDuration() < GameTime::GetGameTimeMS().count())
+        if (removeCount)
         {
-            stackAmount--;
-            ModStackAmount(-1, AURA_REMOVE_BY_EXPIRE);
-        }
-
-        // dont cast this spell on every tick
-        if (stackAmount >= 15 && stackAmount < 40)
-        {
-            stackAmount = 40;
-            GetTarget()->CastSpell(GetTarget(), SPELL_TURKEY_VENGEANCE, true, nullptr, aurEff, GetCasterGUID());
+            // taking stacks away runs OnApply too
+            _removing = true;
+            ModStackAmount(-removeCount, AURA_REMOVE_BY_EXPIRE);
+            _removing = false;
         }
     }
 
     void Register() override
     {
+        AfterEffectApply += AuraEffectApplyFn(spell_gen_turkey_marker::OnApply, EFFECT_0,
+            SPELL_AURA_PERIODIC_DUMMY, AURA_EFFECT_HANDLE_REAL_OR_REAPPLY_MASK);
         OnEffectPeriodic += AuraEffectPeriodicFn(spell_gen_turkey_marker::OnPeriodic, EFFECT_0, SPELL_AURA_PERIODIC_DUMMY);
     }
 
-    std::list<uint32> _applyTimes;
-    int16 stackAmount;
+    std::list<Milliseconds> _applyTimes;
+    bool _removing = false;
+    bool _vengeanceCast = false;
 };
 
 // -55428 - Lifeblood
@@ -4396,7 +4419,7 @@ class spell_gen_replenishment_aura : public AuraScript
 
     bool Load() override
     {
-        return GetUnitOwner()->GetPower(POWER_MANA);
+        return GetUnitOwner()->GetMaxPower(POWER_MANA) > 0;
     }
 
     void CalculateAmount(AuraEffect const* /*aurEff*/, int32& amount, bool& /*canBeRecalculated*/)
@@ -4740,6 +4763,9 @@ class spell_gen_arcane_charge : public SpellScript
 
     SpellCastResult CheckRequirement()
     {
+        if (GetCaster() && GetCaster()->IsPlayer() && !GetCaster()->IsInFlight())
+            return SPELL_FAILED_NOT_ON_GROUND;
+
         if (Unit* target = GetExplTargetUnit())
         {
             if (target->GetCreatureType() != CREATURE_TYPE_DEMON && target->GetCreatureType() != CREATURE_TYPE_UNDEAD)
@@ -5338,7 +5364,7 @@ class spell_gen_sober_up : public AuraScript
     void OnRemove(AuraEffect const* aurEff, AuraEffectHandleModes /*mode*/)
     {
         Unit* target = GetTarget();
-        if (!target && !target->ToPlayer())
+        if (!target)
             return;
 
         SpellEffIndex InebriateEffIndex = EFFECT_0;
@@ -5354,8 +5380,10 @@ class spell_gen_sober_up : public AuraScript
                     break;
             }
 
-            uint16 level = aurEff->GetSpellInfo()->Effects[InebriateEffIndex].CalcValue();
-            player->SetDrunkValue(player->GetDrunkValue() - (level > 100 ? 100 : level)); // Some (maybe it's only 29690) spells can have over 100 inebriate points
+            // Some (maybe it's only 29690) spells can have over 100 inebriate points,
+            // and the player sobers up during the aura
+            int32 const level = aurEff->GetSpellInfo()->Effects[InebriateEffIndex].CalcValue();
+            player->SetDrunkValue(static_cast<uint8>(std::max<int32>(player->GetDrunkValue() - level, 0)));
         }
     }
 

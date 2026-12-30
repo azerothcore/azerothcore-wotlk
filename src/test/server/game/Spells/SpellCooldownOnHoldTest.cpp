@@ -33,10 +33,12 @@
 #include "ScriptDefines/ServerScript.h"
 #include "SharedDefines.h"
 #include "Spell.h"
+#include "SpellAuraDefines.h"
 #include "SpellDefines.h"
 #include "SpellHistory.h"
 #include "SpellInfo.h"
 #include "SpellMgr.h"
+#include "Unit.h"
 #include "WorldPacket.h"
 #include "IntegrationTestFixture.h"
 #include "SpellInfoTestHelper.h"
@@ -44,6 +46,7 @@
 #include "TestPlayer.h"
 #include "gtest/gtest.h"
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -55,12 +58,17 @@ constexpr uint32 TEST_CAT_POTION      = 4;
 constexpr uint32 TEST_CAT_TUBER       = 1153;
 constexpr uint32 TEST_CAT_RITUAL      = 1177;
 constexpr uint32 TEST_CAT_MASTERY     = 1202;
+constexpr uint32 TEST_CAT_PET_MIXED   = 1203;
 
 constexpr uint32 TEST_SPELL_CAT_ONLY  = 99401;
 constexpr uint32 TEST_SPELL_CAT_PEER  = 99402;
 constexpr uint32 TEST_SPELL_OWN_ONLY  = 99403;
 constexpr uint32 TEST_SPELL_TUBER     = 99404;
 constexpr uint32 TEST_SPELL_RITUAL    = 99405;
+constexpr uint32 TEST_SPELL_PET_PROWL = 99406;
+constexpr uint32 TEST_SPELL_PET_NORM  = 99407;
+constexpr uint32 TEST_SPELL_PET_HELD  = 99408;
+constexpr uint32 TEST_SPELL_CD_MOD    = 99409;
 
 constexpr uint32 TEST_ITEM_TUBER      = 59424;
 constexpr uint32 TEST_NPC_PET_ENTRY   = 99431;
@@ -124,6 +132,12 @@ std::vector<PetCooldownWire> ReadPetCooldownPacket(SpellHistory const& history)
     return out;
 }
 
+struct SpellCooldownWire
+{
+    uint8 Flags = 0;
+    std::map<uint32, uint32> Durations;
+};
+
 // Collects the messages about cooldowns (the test sessions have no socket)
 class CooldownPacketCapture : public ServerScript
 {
@@ -133,7 +147,27 @@ public:
     void OnPacketSent(WorldSession* /*session*/, WorldPacket const& packet) override
     {
         if (packet.GetOpcode() == SMSG_COOLDOWN_EVENT || packet.GetOpcode() == SMSG_CLEAR_COOLDOWN)
+        {
             Sent.push_back(packet.GetOpcode());
+            return;
+        }
+
+        if (packet.GetOpcode() != SMSG_SPELL_COOLDOWN)
+            return;
+
+        WorldPacket copy(packet);
+        SpellCooldownWire wire;
+        copy.read_skip<uint64>();
+        copy >> wire.Flags;
+        while (copy.rpos() < copy.size())
+        {
+            uint32 spellId = 0;
+            uint32 duration = 0;
+            copy >> spellId >> duration;
+            wire.Durations[spellId] = duration;
+        }
+
+        CooldownPackets.push_back(std::move(wire));
     }
 
     static void Start()
@@ -142,10 +176,12 @@ public:
             Instance = new CooldownPacketCapture();
 
         Sent.clear();
+        CooldownPackets.clear();
     }
 
     inline static CooldownPacketCapture* Instance = nullptr;
     inline static std::vector<uint16> Sent;
+    inline static std::vector<SpellCooldownWire> CooldownPackets;
 };
 
 class SpellCooldownOnHoldTest : public IntegrationTestFixture
@@ -174,6 +210,7 @@ protected:
         RegisterCategory(TEST_CAT_TUBER, 0);
         RegisterCategory(TEST_CAT_RITUAL, 0);
         RegisterCategory(TEST_CAT_MASTERY, 0);
+        RegisterCategory(TEST_CAT_PET_MIXED, 0);
 
         RegisterSpell(MakeSpell(TEST_SPELL_CAT_ONLY, SPELLFAMILY_SHAMAN, SPELL_ATTR0_COOLDOWN_ON_EVENT, 0,
             TEST_CAT_MASTERY, 180000));
@@ -181,6 +218,24 @@ protected:
             TEST_CAT_MASTERY, 120000));
         RegisterSpell(MakeSpell(TEST_SPELL_OWN_ONLY, SPELLFAMILY_WARLOCK, SPELL_ATTR0_COOLDOWN_ON_EVENT, 10000, 0, 0));
         RegisterSpell(MakeSpell(TEST_SPELL_TUBER, SPELLFAMILY_GENERIC, 0, 0, TEST_CAT_POTION, 10000));
+        RegisterSpell(MakeSpell(TEST_SPELL_PET_PROWL, SPELLFAMILY_HUNTER, SPELL_ATTR0_COOLDOWN_ON_EVENT, 0,
+            TEST_CAT_PET_MIXED, 10000));
+        RegisterSpell(MakeSpell(TEST_SPELL_PET_NORM, SPELLFAMILY_HUNTER, 0, 0, TEST_CAT_PET_MIXED, 10000));
+        RegisterSpell(MakeSpell(TEST_SPELL_PET_HELD, SPELLFAMILY_HUNTER, SPELL_ATTR0_COOLDOWN_ON_EVENT, 10000,
+            TEST_CAT_PET_MIXED, 0));
+
+        SpellInfo* cdModSpell = SpellInfoBuilder()
+            .WithId(TEST_SPELL_CD_MOD)
+            .WithEffect(EFFECT_0, SPELL_EFFECT_APPLY_AURA, SPELL_AURA_MOD_COOLDOWN)
+            .WithEffectBasePoints(EFFECT_0, 9)
+            .WithEffectDieSides(EFFECT_0, 1)
+            .Build();
+        cdModSpell->DurationEntry = &_ritualDuration;
+        RegisterSpell(cdModSpell);
+
+        RegisterCategorySpell(TEST_CAT_PET_MIXED, TEST_SPELL_PET_PROWL);
+        RegisterCategorySpell(TEST_CAT_PET_MIXED, TEST_SPELL_PET_NORM);
+        RegisterCategorySpell(TEST_CAT_PET_MIXED, TEST_SPELL_PET_HELD);
 
         SpellInfo* ritualSpell = MakeSpell(TEST_SPELL_RITUAL, SPELLFAMILY_MAGE, SPELL_ATTR0_COOLDOWN_ON_EVENT, 0,
             TEST_CAT_RITUAL, 300000);
@@ -198,10 +253,33 @@ protected:
 
     void TearDown() override
     {
+        _player->RemoveAllAuras();
         _player->InterruptNonMeleeSpells(true);
         _player->m_Events.KillAllEvents(true);
         _player->RemoveAllGameObjects();
+
+        for (uint32 spellId : _learnedPlayerSpells)
+        {
+            auto itr = _player->GetSpellMap().find(spellId);
+            if (itr != _player->GetSpellMap().end())
+            {
+                delete itr->second;
+                _player->GetSpellMap().erase(itr);
+            }
+        }
+
         ObjectAccessor::RemoveObject<Player>(_player);
+
+        for (auto const& [catId, spellId] : _registeredCategorySpells)
+        {
+            auto itr = sSpellsByCategoryStore.find(catId);
+            if (itr != sSpellsByCategoryStore.end())
+            {
+                itr->second.erase({ false, spellId });
+                if (itr->second.empty())
+                    sSpellsByCategoryStore.erase(itr);
+            }
+        }
 
         for (uint32 spellId : _registeredSpells)
             sSpellMgr->SetSpellInfoForTest(spellId, nullptr);
@@ -229,6 +307,18 @@ protected:
     }
 
     TestPlayer* GetPlayer() const { return _player; }
+
+    void LearnPlayerSpell(uint32 spellId)
+    {
+        _player->GetSpellMap()[spellId] = new PlayerSpell{ PLAYERSPELL_UNCHANGED, true, SPEC_MASK_ALL };
+        _learnedPlayerSpells.push_back(spellId);
+    }
+
+    void RegisterCategorySpell(uint32 categoryId, uint32 spellId)
+    {
+        sSpellsByCategoryStore[categoryId].insert({ false, spellId });
+        _registeredCategorySpells.emplace_back(categoryId, spellId);
+    }
 
     Spell* StartRitualChannel()
     {
@@ -348,6 +438,8 @@ private:
     SpellRangeEntry _anyRange{ 1, { 0.0f, 0.0f }, { 0.0f, 0.0f }, 0 };
     SpellDurationEntry _ritualDuration{ 2, { 60000, 0, 60000 } };
     std::vector<uint32> _registeredSpells;
+    std::vector<uint32> _learnedPlayerSpells;
+    std::vector<std::pair<uint32, uint32>> _registeredCategorySpells;
     std::vector<std::pair<uint32, std::optional<SpellCategoryEntry>>> _savedCategories;
     std::optional<GameObjectDisplayInfoEntry> _savedGoDisplay;
     std::optional<CreatureModelDataEntry> _savedModelData;
@@ -449,4 +541,71 @@ TEST_F(SpellCooldownOnHoldTest, ExpiredRitualReleasesClientCooldown)
 
     EXPECT_FALSE(player->GetSpellHistory()->HasCooldown(sSpellMgr->AssertSpellInfo(TEST_SPELL_RITUAL)));
     EXPECT_EQ(CooldownPacketCapture::Sent, std::vector<uint16>{ SMSG_CLEAR_COOLDOWN });
+}
+
+// Releasing a pet event cooldown sends only SMSG_COOLDOWN_EVENT; a trailing SMSG_SPELL_COOLDOWN without flag 0x2
+// re-arms the hold on the client
+TEST_F(SpellCooldownOnHoldTest, PetCooldownEventDoesNotSendSpellCooldownPacket)
+{
+    TestCreature* pet = CreateTestCreature(99498, TEST_NPC_PET_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS);
+    pet->SetOwnerGUID(GetPlayer()->GetGUID());
+    pet->m_spells[0] = TEST_SPELL_PET_PROWL;
+
+    SpellInfo const* prowl = sSpellMgr->AssertSpellInfo(TEST_SPELL_PET_PROWL);
+    pet->GetSpellHistory()->StartCooldown(prowl, 0, nullptr, true);
+
+    CooldownPacketCapture::Start();
+    pet->GetSpellHistory()->SendCooldownEvent(prowl);
+
+    EXPECT_EQ(CooldownPacketCapture::Sent, std::vector<uint16>{ SMSG_COOLDOWN_EVENT });
+    EXPECT_TRUE(CooldownPacketCapture::CooldownPackets.empty());
+    EXPECT_NEAR(pet->GetSpellHistory()->GetRemainingCooldown(prowl), 10000u, 500u);
+}
+
+// When SPELL_AURA_MOD_COOLDOWN modifies an event cooldown as it starts, SMSG_SPELL_COOLDOWN must carry flag 0x2
+// so the client starts the modified duration instead of locking the spell on hold
+TEST_F(SpellCooldownOnHoldTest, ModCooldownEventPacketIncludesEventFlag)
+{
+    TestPlayer* player = GetPlayer();
+    LearnPlayerSpell(TEST_SPELL_OWN_ONLY);
+    ASSERT_NE(player->AddAura(sSpellMgr->AssertSpellInfo(TEST_SPELL_CD_MOD), MAX_EFFECT_MASK, player), nullptr);
+
+    SpellInfo const* eventSpell = sSpellMgr->AssertSpellInfo(TEST_SPELL_OWN_ONLY);
+    player->GetSpellHistory()->StartCooldown(eventSpell, 0, nullptr, true);
+
+    CooldownPacketCapture::Start();
+    player->GetSpellHistory()->SendCooldownEvent(eventSpell);
+
+    EXPECT_EQ(CooldownPacketCapture::Sent, std::vector<uint16>{ SMSG_COOLDOWN_EVENT });
+    ASSERT_EQ(CooldownPacketCapture::CooldownPackets.size(), 1u);
+    EXPECT_EQ(CooldownPacketCapture::CooldownPackets[0].Flags, uint8(SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS));
+    ASSERT_TRUE(CooldownPacketCapture::CooldownPackets[0].Durations.contains(TEST_SPELL_OWN_ONLY));
+    EXPECT_EQ(CooldownPacketCapture::CooldownPackets[0].Durations.at(TEST_SPELL_OWN_ONLY), 20000u);
+}
+
+// A normal creature spell sharing a category with event-cooldown siblings must send flag 0x2 for the non-held
+// sibling and skip any sibling whose cooldown is currently on hold
+TEST_F(SpellCooldownOnHoldTest, CreatureCategoryCooldownIncludesEventFlagAndSkipsHeldSibling)
+{
+    TestCreature* pet = CreateTestCreature(99497, TEST_NPC_PET_ENTRY, TEST_FACTION_HOSTILE_TO_MONSTERS);
+    pet->SetOwnerGUID(GetPlayer()->GetGUID());
+    pet->m_spells[0] = TEST_SPELL_PET_NORM;
+    pet->m_spells[1] = TEST_SPELL_PET_PROWL;
+    pet->m_spells[2] = TEST_SPELL_PET_HELD;
+
+    SpellInfo const* normalSpell = sSpellMgr->AssertSpellInfo(TEST_SPELL_PET_NORM);
+    SpellInfo const* heldSibling = sSpellMgr->AssertSpellInfo(TEST_SPELL_PET_HELD);
+    pet->GetSpellHistory()->StartCooldown(heldSibling, 0, nullptr, true);
+
+    CooldownPacketCapture::Start();
+    pet->GetSpellHistory()->HandleCooldowns(normalSpell, uint32(0));
+
+    ASSERT_EQ(CooldownPacketCapture::CooldownPackets.size(), 1u);
+    SpellCooldownWire const& wire = CooldownPacketCapture::CooldownPackets[0];
+    EXPECT_EQ(wire.Flags, uint8(SPELL_COOLDOWN_FLAG_INCLUDE_EVENT_COOLDOWNS));
+    ASSERT_TRUE(wire.Durations.contains(TEST_SPELL_PET_NORM));
+    ASSERT_TRUE(wire.Durations.contains(TEST_SPELL_PET_PROWL));
+    EXPECT_NEAR(wire.Durations.at(TEST_SPELL_PET_NORM), 10000u, 500u);
+    EXPECT_NEAR(wire.Durations.at(TEST_SPELL_PET_PROWL), 10000u, 500u);
+    EXPECT_FALSE(wire.Durations.contains(TEST_SPELL_PET_HELD));
 }

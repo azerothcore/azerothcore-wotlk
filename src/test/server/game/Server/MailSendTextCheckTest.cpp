@@ -185,7 +185,10 @@ TEST_F(MailSendTextCheckTest, SubjectTextCheckRepliesAndAllowsValidMail)
     WorldPacket noMailbox = SendMailPacket(ObjectGuid::Empty, "hello| |world", "plain body");
 
     EXPECT_EQ(noMailbox.rpos(), noMailbox.size());
-    EXPECT_TRUE(MailSendPacketCapture::Results.empty());
+    ASSERT_EQ(MailSendPacketCapture::Results.size(), 1u);
+    EXPECT_EQ(MailSendPacketCapture::Results[0].MailId, 0u);
+    EXPECT_EQ(MailSendPacketCapture::Results[0].Action, uint32(MAIL_SEND));
+    EXPECT_EQ(MailSendPacketCapture::Results[0].Error, uint32(MAIL_ERR_INTERNAL_ERROR));
 
     MailSendPacketCapture::Clear();
     WorldPacket allowed = SendMailPacket(Mailbox->GetGUID(), "a|b||c", "plain body");

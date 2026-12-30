@@ -2122,7 +2122,7 @@ void Creature::Respawn(bool force)
         }
     }
 
-    ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_CREATURE_RESPAWN, GetEntry());
+    ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_CREATURE_RESPAWN, GetEntry());
 
     if (!sConditionMgr->IsObjectMeetToConditions(this, conditions) && !force)
     {
@@ -3574,7 +3574,7 @@ void Creature::UpdateMovementFlags()
     }
     else
     {
-        if (m_movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY))
+        if (m_movementInfo.HasMovementFlag(MOVEMENTFLAG_CAN_FLY) || IsFlightEnabled())
             SetCanFly(false);
 
         if (IsLevitating())

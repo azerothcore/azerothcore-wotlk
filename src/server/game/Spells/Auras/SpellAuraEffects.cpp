@@ -1888,11 +1888,7 @@ void AuraEffect::HandleModStealth(AuraApplication const* aurApp, uint8 mode, boo
             target->SetByteFlag(PLAYER_FIELD_BYTES2, 3, PLAYER_FIELD_BYTE2_STEALTH);
 
         // interrupt autoshot
-        if (target->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-        {
-            target->FinishSpell(CURRENT_AUTOREPEAT_SPELL);
-            target->ToPlayer()->SendAutoRepeatCancel(target);
-        }
+        target->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
     }
     else
     {
@@ -3124,18 +3120,8 @@ void AuraEffect::HandleFeignDeath(AuraApplication const* aurApp, uint8 mode, boo
         target->RemoveAurasWithInterruptFlags(AURA_INTERRUPT_FLAG_IMMUNE_OR_LOST_SELECTION);
 
         // prevent interrupt message
-        if (GetCasterGUID() == target->GetGUID())
-        {
-            if (target->GetCurrentSpell(CURRENT_GENERIC_SPELL))
-                target->FinishSpell(CURRENT_GENERIC_SPELL, true);
-
-            // interrupt autoshot
-            if (target->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-            {
-                target->FinishSpell(CURRENT_AUTOREPEAT_SPELL);
-                target->ToPlayer()->SendAutoRepeatCancel(target);
-            }
-        }
+        if (GetCasterGUID() == target->GetGUID() && target->GetCurrentSpell(CURRENT_GENERIC_SPELL))
+            target->FinishSpell(CURRENT_GENERIC_SPELL, true);
 
         target->InterruptNonMeleeSpells(true);
 
@@ -3416,12 +3402,19 @@ void AuraEffect::HandleAuraModStalked(AuraApplication const* aurApp, uint8 mode,
 
     // used by spells: Hunter's Mark, Mind Vision, Syndicate Tracker (MURP) DND
     if (apply)
-        target->SetDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+    {
+        if (target->HasDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT))
+            target->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
+        else
+            target->SetDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+    }
     else
     {
         // do not remove unit flag if there are more than this auraEffect of that kind on unit on unit
         if (!target->HasAuraType(GetAuraType()))
             target->RemoveDynamicFlag(UNIT_DYNFLAG_TRACK_UNIT);
+        else
+            target->ForceValuesUpdateAtIndex(UNIT_DYNAMIC_FLAGS);
     }
 
     // call functions which may have additional effects after chainging state of unit

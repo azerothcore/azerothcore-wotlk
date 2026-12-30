@@ -18,6 +18,7 @@
 #ifndef AZEROTHCORE_GROUP_H
 #define AZEROTHCORE_GROUP_H
 
+#include "DatabaseEnvFwd.h"
 #include "DataMap.h"
 #include "DBCEnums.h"
 #include "GroupRefMgr.h"
@@ -295,6 +296,7 @@ public:
     void DoMinimapPing(ObjectGuid sourceGuid, float mapX, float mapY);
 
     void ChangeMembersGroup(ObjectGuid guid, uint8 group);
+    void SwapMembersGroup(ObjectGuid guid1, ObjectGuid guid2);
     void SetTargetIcon(uint8 id, ObjectGuid whoGuid, ObjectGuid targetGuid);
     void SetGroupMemberFlag(ObjectGuid guid, bool apply, GroupMemberFlags flag);
     void RemoveUniqueGroupMemberFlag(GroupMemberFlags flag);
@@ -381,6 +383,7 @@ protected:
     void SubGroupCounterIncrease(uint8 subgroup);
     void SubGroupCounterDecrease(uint8 subgroup);
     void ToggleGroupMemberFlag(member_witerator slot, uint8 flag, bool apply);
+    Player* ChangeMemberSubGroup(member_witerator slot, uint8 group, CharacterDatabaseTransaction trans = nullptr);
 
     void AddMemberWithGuid(ObjectGuid guid);
     void ForcedDisband(bool hideDestroy = false);

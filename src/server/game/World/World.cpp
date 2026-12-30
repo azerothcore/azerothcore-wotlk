@@ -160,6 +160,35 @@ bool World::IsClosed() const
     return _isClosed;
 }
 
+float World::CalculateRealmPopulation(uint32 activeSessions, uint32 queuedSessions, uint32 playerLimit)
+{
+    if (!playerLimit)
+        return 0.0f;
+
+    if (queuedSessions > 0 || activeSessions >= playerLimit)
+        return REALM_POPULATION_FULL;
+
+    return 2.0f * static_cast<float>(activeSessions) / static_cast<float>(playerLimit);
+}
+
+void World::UpdateRealmStatus()
+{
+    if (IsStopped())
+        return;
+
+    float const population = CalculateRealmPopulation(
+        sWorldSessionMgr->GetActiveSessionCount(),
+        sWorldSessionMgr->GetQueuedSessionCount(),
+        sWorldSessionMgr->GetPlayerAmountLimit());
+    realm.PopulationLevel = population;
+
+    LoginDatabasePreparedStatement* statusStmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_REALM_STATUS);
+    statusStmt->SetData(0, uint8(REALM_FLAG_OFFLINE));
+    statusStmt->SetData(1, population);
+    statusStmt->SetData(2, realm.Id.Realm);
+    LoginDatabase.Execute(statusStmt);
+}
+
 void World::SetClosed(bool val)
 {
     _isClosed = val;
@@ -935,6 +964,8 @@ void World::SetInitialWorldSettings()
     // our speed up
     _timers[WUPDATE_5_SECS].SetInterval(5 * IN_MILLISECONDS);
 
+    _timers[WUPDATE_REALM_STATUS].SetInterval(REALM_STATUS_UPDATE_INTERVAL);
+
     _mail_expire_check_timer = GameTime::GetGameTime() + 6h;
 
     ///- Initialize MapMgr
@@ -1328,12 +1359,15 @@ void World::Update(uint32 diff)
         stmt->SetData(2, realm.Id.Realm);
         stmt->SetData(3, uint32(GameTime::GetStartTime().count()));
         LoginDatabase.Execute(stmt);
+    }
 
-        // Re-assert this realm as online in case the offline flag was set externally (e.g. an authserver restart).
-        LoginDatabasePreparedStatement* onlineStmt = LoginDatabase.GetPreparedStatement(LOGIN_UPD_REALM_ONLINE);
-        onlineStmt->SetData(0, uint8(REALM_FLAG_OFFLINE));
-        onlineStmt->SetData(1, realm.Id.Realm);
-        LoginDatabase.Execute(onlineStmt);
+    ///- Periodically update realm population and re-assert the realm as online
+    if (_timers[WUPDATE_REALM_STATUS].Passed())
+    {
+        METRIC_TIMER("world_update_time", METRIC_TAG("type", "Update realm status"));
+
+        _timers[WUPDATE_REALM_STATUS].Reset();
+        UpdateRealmStatus();
     }
 
     ///- Process Game events when necessary

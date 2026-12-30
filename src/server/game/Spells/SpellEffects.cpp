@@ -5178,6 +5178,14 @@ void Spell::EffectCharge(SpellEffIndex /*effIndex*/)
     if (!unitCaster)
         return;
 
+    if (effectHandleMode == SPELL_EFFECT_HANDLE_LAUNCH)
+    {
+        if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR && unitCaster->IsScriptOverriden(m_spellInfo, 6953))
+            unitCaster->RemoveMovementImpairingAuras(true);
+
+        return;
+    }
+
     if (effectHandleMode == SPELL_EFFECT_HANDLE_LAUNCH_TARGET)
     {
         if (!unitTarget)

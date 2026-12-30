@@ -23,6 +23,7 @@
 #include "CharmInfo.h"
 #include "Common.h"
 #include "ConditionMgr.h"
+#include "Creature.h"
 #include "DBCStores.h"
 #include "DBCStructure.h"
 #include "DisableMgr.h"
@@ -77,6 +78,26 @@ extern pEffect SpellEffects[TOTAL_SPELL_EFFECTS];
 
 namespace
 {
+bool CanClearRootWithMovementImpairingRemoval(Unit const* caster)
+{
+    if (caster->GetVehicle())
+        return false;
+
+    if (Creature const* creature = caster->ToCreature())
+        if (creature->GetMovementTemplate().IsRooted())
+            return false;
+
+    Unit::AuraEffectList const& rootAuras = caster->GetAuraEffectsByType(SPELL_AURA_MOD_ROOT);
+    if (rootAuras.empty())
+        return false;
+
+    constexpr uint64 removableMask = (1ULL << MECHANIC_ROOT) | (1ULL << MECHANIC_SNARE);
+    return std::all_of(rootAuras.begin(), rootAuras.end(), [](AuraEffect const* aurEff)
+    {
+        return (aurEff->GetSpellInfo()->GetAllEffectsMechanicMask() & removableMask) != 0;
+    });
+}
+
 bool CanSpellReflectOntoCaster(SpellInfo const* spellInfo)
 {
     return !spellInfo->HasAttribute(SPELL_ATTR7_REFLECTION_ONLY_DEFENDS);
@@ -4094,6 +4115,7 @@ void Spell::cancel(bool bySelf)
         return;
 
     uint32 oldState = m_spellState;
+    bool const autoRepeat = m_autoRepeat;
     m_spellState = SPELL_STATE_FINISHED;
 
     m_autoRepeat = false;
@@ -4101,7 +4123,8 @@ void Spell::cancel(bool bySelf)
     {
         case SPELL_STATE_PREPARING:
             CancelGlobalCooldown();
-            SendCastResult(SPELL_FAILED_INTERRUPTED);
+            if (!autoRepeat)
+                SendCastResult(SPELL_FAILED_INTERRUPTED);
 
             if (unitCaster && unitCaster->IsPlayer())
             {
@@ -4110,7 +4133,9 @@ void Spell::cancel(bool bySelf)
             }
             [[fallthrough]];
         case SPELL_STATE_DELAYED:
-            SendInterrupted(SPELL_FAILED_INTERRUPTED);
+            if (!autoRepeat)
+                SendInterrupted(SPELL_FAILED_INTERRUPTED);
+
             break;
         case SPELL_STATE_CASTING:
             if (!bySelf)
@@ -4365,12 +4390,8 @@ void Spell::_cast(bool skipCheck)
         if (Player* player = unitCaster->ToPlayer())
             player->SendAttackSwingCancelAttack();
 
-        // Depending on its settings, the client keeps Auto Shot on. Finished first, so that no error text shows
-        if (unitCaster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL))
-        {
-            unitCaster->FinishSpell(CURRENT_AUTOREPEAT_SPELL, false);
-            unitCaster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
-        }
+        // Depending on its settings, the client keeps Auto Shot on
+        unitCaster->InterruptSpell(CURRENT_AUTOREPEAT_SPELL);
 
         unitCaster->AttackStop();
     }
@@ -4828,6 +4849,9 @@ void Spell::update(uint32 difftime)
     if (m_targets.GetUnitTargetGUID() && !m_targets.GetUnitTarget())
     {
         LOG_DEBUG("spells.aura", "Spell {} is cancelled due to removal of target.", m_spellInfo->Id);
+        if (unitCaster && unitCaster->GetCurrentSpell(CURRENT_AUTOREPEAT_SPELL) == this)
+            unitCaster->SendAutoRepeatCancel(unitCaster);
+
         cancel();
         return;
     }
@@ -6631,7 +6655,7 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
     {
         ConditionSourceInfo condInfo = ConditionSourceInfo(m_caster);
         condInfo.mConditionTargets[1] = m_targets.GetObjectTarget();
-        ConditionList conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL, m_spellInfo->Id);
+        ConditionList const& conditions = sConditionMgr->GetConditionsForNotGroupedEntry(CONDITION_SOURCE_TYPE_SPELL, m_spellInfo->Id);
         if (!conditions.empty() && !sConditionMgr->IsObjectMeetToConditions(condInfo, conditions))
         {
             // mLastFailedCondition can be nullptr if there was an error processing the condition in Condition::Meets (i.e. wrong data for ConditionTarget or others)
@@ -7061,19 +7085,15 @@ SpellCastResult Spell::CheckCast(bool strict, uint32* param1, uint32* param2)
                         return SPELL_FAILED_DONT_REPORT;
                     }
 
-                    if (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR)
-                    {
-                        // Warbringer - can't be handled in proc system - should be done before checkcast root check and charge effect process
-                        if (strict && unitCaster && unitCaster->IsScriptOverriden(m_spellInfo, 6953))
-                            unitCaster->RemoveMovementImpairingAuras(true);
-                    }
                     if (unitCaster && unitCaster->HasUnitState(UNIT_STATE_ROOT))
                     {
-                        // Exception for Master's Call
-                        if (m_spellInfo->Id != 54216)
-                        {
+                        // Master's Call removes roots with its own effects; Warbringer removes them on charge launch
+                        bool const bypassRoot = m_spellInfo->Id == 54216 ||
+                            (m_spellInfo->SpellFamilyName == SPELLFAMILY_WARRIOR &&
+                             unitCaster->IsScriptOverriden(m_spellInfo, 6953) &&
+                             CanClearRootWithMovementImpairingRemoval(unitCaster));
+                        if (!bypassRoot)
                             return SPELL_FAILED_ROOTED;
-                        }
                     }
                     if (unitCaster && unitCaster->IsPlayer())
                         if (Unit* target = m_targets.GetUnitTarget())

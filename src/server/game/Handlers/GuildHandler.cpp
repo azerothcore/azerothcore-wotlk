@@ -75,16 +75,18 @@ void WorldSession::HandleGuildAcceptOpcode(WorldPackets::Guild::AcceptGuildInvit
 {
     LOG_DEBUG("guild", "CMSG_GUILD_ACCEPT [{}]", GetPlayer()->GetName());
 
+    uint32 guildId = GetPlayer()->GetGuildIdInvited();
+    GetPlayer()->SetGuildIdInvited(0);
+
     if (sWorld->getBoolConfig(CONFIG_TRIAL_RESTRICTION_GUILD) && IsTrialAccount())
     {
         Guild::SendCommandResult(this, GUILD_COMMAND_INVITE, ERR_GUILD_PERMISSIONS);
-        GetPlayer()->SetGuildIdInvited(0);
         GetPlayer()->SetInGuild(0);
         return;
     }
 
     if (!GetPlayer()->GetGuildId())
-        if (Guild* guild = sGuildMgr->GetGuildById(GetPlayer()->GetGuildIdInvited()))
+        if (Guild* guild = sGuildMgr->GetGuildById(guildId))
             guild->HandleAcceptMember(this);
 }
 
@@ -224,23 +226,9 @@ void WorldSession::HandleGuildRankOpcode(WorldPackets::Guild::GuildSetRankPermis
     std::array<GuildBankRightsAndSlots, GUILD_BANK_MAX_TABS> rightsAndSlots;
 
     for (uint8 tabId = 0; tabId < GUILD_BANK_MAX_TABS; ++tabId)
-    {
-        // For some reason the client is sending - 1 for guildmaster tab withdraw item limit, that's ilegal for us because we expect unsigned int.
-        // Probably core handling for this should be changed.
-        if (packet.TabWithdrawItemLimit[tabId] <= 0)
-        {
-            packet.TabWithdrawItemLimit[tabId] = uint32(GUILD_WITHDRAW_SLOT_UNLIMITED);
-        }
         rightsAndSlots[tabId] = GuildBankRightsAndSlots(tabId, uint8(packet.TabFlags[tabId]), packet.TabWithdrawItemLimit[tabId]);
-    }
 
     LOG_DEBUG("guild", "CMSG_GUILD_RANK [{}]: Rank: {} ({})", GetPlayerInfo(), packet.RankName, packet.RankID);
-
-    // Same as the issue above but this time with rights.
-    if (packet.Flags <= 0)
-    {
-        packet.Flags = GUILD_BANK_RIGHT_FULL;
-    }
 
     guild->HandleSetRankInfo(this, packet.RankID, packet.RankName, packet.Flags, packet.WithdrawGoldLimit, rightsAndSlots);
 }

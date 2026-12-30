@@ -23,11 +23,13 @@
 #include "Group.h"
 #include "ObjectAccessor.h"
 #include "Opcodes.h"
+#include "Player.h"
 #include "ScriptDefines/AllBattlegroundScript.h"
 #include "ScriptDefines/PlayerScript.h"
 #include "ScriptDefines/ServerScript.h"
 #include "ScriptMgr.h"
 #include "Spell.h"
+#include "UpdateFields.h"
 #include "WorldConfig.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -508,6 +510,32 @@ TEST_F(ReferAFriendTest, SummonFriendReachesEveryLinkedFriendUpToLevelSixty)
     EXPECT_TRUE(fromMiddle.CheckEffectTarget(Recruiter, EFFECT_0));
     EXPECT_TRUE(fromRecruiter.CheckEffectTarget(middle, EFFECT_0));
     EXPECT_FALSE(fromMiddle.CheckEffectTarget(OtherRecruit, EFFECT_0));
+}
+
+// cppcheck-suppress syntaxError
+TEST_F(ReferAFriendTest, GrantingLastLevelClearsGrantableFlag)
+{
+    Group group;
+    Recruiter->SetGroup(&group, 0);
+    Recruit->SetGroup(&group, 0);
+
+    Recruit->SetGrantableLevels(2);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 1u);
+    EXPECT_EQ(Recruit->GetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL), 1u);
+
+    SendGrantLevel(Recruit, Recruiter->GetGUID());
+    SendAcceptGrantLevel(Recruiter, Recruit->GetGUID());
+    EXPECT_EQ(Recruit->GetGrantableLevels(), 0u);
+    EXPECT_EQ(Recruit->GetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL), 0u);
+
+    Recruit->SetGrantableLevels(1);
+    EXPECT_EQ(Recruit->GetByteValue(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_RAF_GRANTABLE_LEVEL), 1u);
+
+    Recruiter->SetGroup(nullptr);
+    Recruit->SetGroup(nullptr);
 }
 
 // cppcheck-suppress syntaxError
